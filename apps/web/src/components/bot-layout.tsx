@@ -233,22 +233,21 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
   // is always an explicit click.
   const eventSession = segment === "event" || isEventSession(confirmedShown);
   const isChat = onMain || (openSession > 0 && !eventSession);
-  const hostChat = isChat && hostControls;
 
   const botSessionsQuery = useQuery({
     ...listSessionsOptions({ path: { botId } }),
-    enabled: hostChat,
+    enabled: isChat,
     refetchInterval: refreshRunningSessions,
   });
 
   const boardAttentionQuery = useQuery({
     ...boardAttentionOptions(),
-    enabled: hostChat,
+    enabled: isChat,
   });
 
   const botTasksQuery = useQuery({
     ...listTasksOptions({ query: { botId, includeClosed: false } }),
-    enabled: hostChat,
+    enabled: isChat,
   });
 
   const recents = useRecentSessions();
@@ -258,7 +257,7 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
 
   const [desktopOpen, setDesktopOpen] = useState(false);
   const foreground = useForeground();
-  const remote = hostChat && Boolean(effectiveRunnerId) && effectiveRunnerId !== "local";
+  const remote = isChat && Boolean(effectiveRunnerId) && effectiveRunnerId !== "local";
 
   const runners = useQuery({
     ...listRunnersOptions(),
@@ -297,12 +296,12 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
   const desktopAvailable =
     botConfirmed &&
     Boolean(confirmedShown) &&
-    hostChat &&
-    (effectiveRunnerId === "local" || desktopRunner?.kind === "runner");
+    isChat &&
+    ((hostControls && effectiveRunnerId === "local") || desktopRunner?.kind === "runner");
 
   const [desktopBinding, setDesktopBinding] = useState(`${botId}:${effectiveRunnerId}`);
 
-  const binding = `${botId}:${hostChat ? effectiveRunnerId : ""}`;
+  const binding = `${botId}:${isChat ? effectiveRunnerId : ""}`;
 
   if (binding !== desktopBinding) {
     setDesktopBinding(binding);
@@ -329,7 +328,7 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
     visitedSession.current = key;
   }, [recordVisit, botId, openSession, loadedTitle]);
 
-  const railLayout = hostChat && sessionRailMode(railPointer, paneWidth);
+  const railLayout = isChat && sessionRailMode(railPointer, paneWidth);
   const otherRightPanelOpen = desktopOpen && desktopAvailable;
 
   const railOpen =
@@ -361,12 +360,12 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
   const onToggleRail = useEffectEvent(toggleRail);
 
   useEffect(() => {
-    if (!hostChat || phone || !registerSessionRail) return;
+    if (!isChat || phone || !registerSessionRail) return;
 
     registerSessionRail(() => onToggleRail());
 
     return () => registerSessionRail(null);
-  }, [hostChat, phone, registerSessionRail]);
+  }, [isChat, phone, registerSessionRail]);
 
   const isMain = onMain || Boolean(shown?.main);
   const currentCycleTarget: SwitcherCycleTarget = isMain ? "main" : openSession;
@@ -416,7 +415,7 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
   );
 
   useEffect(() => {
-    if (!hostChat) return;
+    if (!isChat) return;
 
     const shortcut = (event: KeyboardEvent) => {
       if (hasOpenOverlay()) return;
@@ -476,7 +475,7 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
 
     return () => window.removeEventListener("keydown", shortcut);
   }, [
-    hostChat,
+    isChat,
     botId,
     currentCycleTarget,
     recents,
@@ -498,11 +497,7 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
   const botThinking =
     navModel.bots.find((entry) => entry.id === botId)?.status === "working" || Boolean(shown?.busy);
 
-  const mobileTitle = !hostControls ? (
-    <span id="page-title" className="min-w-0 flex-1 truncate text-center text-sm font-semibold">
-      {settings.bot.name}
-    </span>
-  ) : (
+  const mobileTitle = (
     <button
       type="button"
       onClick={openSwitcher}
@@ -650,7 +645,7 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
             )}
           </div>
           <div className="flex shrink-0 items-center justify-end gap-1">
-            {hostChat ? (
+            {isChat ? (
               <>
                 {!isMain && shown?.taskKey ? (
                   <Link
@@ -744,7 +739,7 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
           board={boardAttentionQuery.data}
           tasks={botTasksQuery.data?.tasks}
         />
-      ) : hostChat && !phone && !otherRightPanelOpen ? (
+      ) : isChat && !phone && !otherRightPanelOpen ? (
         <SideDrawer
           open={railDrawerOpen}
           onOpenChange={setRailDrawerOpen}

@@ -31,11 +31,6 @@ func TestUserOpensAccountDatabaseWithoutLegacyServices(t *testing.T) {
 		t.Fatalf("second enrollment: %v", err)
 	}
 	cfg := app.Config{DataDir: root, Home: t.TempDir(), Token: "legacy", ToolEnv: map[string]string{}}
-	if legacy, err := app.Start(ctx, cfg); err == nil {
-		_ = legacy.Close()
-		t.Fatal("legacy app opened accounts")
-	}
-	cfg.AccountMode = true
 	webDir := t.TempDir()
 	for _, page := range []string{"bots", "settings", "integrations", "artifacts"} {
 		if err := os.WriteFile(filepath.Join(webDir, page), []byte(page), 0600); err != nil {
@@ -57,7 +52,7 @@ func TestUserOpensAccountDatabaseWithoutLegacyServices(t *testing.T) {
 		{token, "/bots", http.StatusOK},
 		{token, "/settings", http.StatusOK},
 		{token, "/integrations", http.StatusOK},
-		{token, "/artifacts", http.StatusNotFound},
+		{token, "/artifacts", http.StatusOK},
 		{"legacy", "/api/bots", http.StatusUnauthorized},
 		{token, "/api/bots", http.StatusOK},
 		{token, "/api/settings/users", http.StatusOK},

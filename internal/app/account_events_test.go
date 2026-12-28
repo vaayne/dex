@@ -131,7 +131,7 @@ func TestUserManagesAccountEventSubscriptions(t *testing.T) {
 		}
 	}
 	instance, err := app.Start(ctx, app.Config{
-		AccountMode: true, DataDir: dir, Home: t.TempDir(), AccountProviderTransport: model.Client().Transport,
+		DataDir: dir, Home: t.TempDir(), AccountProviderTransport: model.Client().Transport,
 	})
 	if err != nil {
 		t.Fatal(err)

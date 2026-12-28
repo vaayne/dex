@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
 import {
   getBotIntegrationsOptions,
+  getHealthOptions,
   getBotIntegrationsQueryKey,
   getSharedIntegrationsQueryKey,
   reloadBotIntegrationsMutation,
@@ -37,6 +38,10 @@ export function BotIntegrationsPage({
 }) {
   const botId = useBotId();
   const mode = section ?? "mcp";
+  const health = useQuery(getHealthOptions());
+  const accounts = health.data?.manageUsers !== undefined;
+
+  if (!health.isSuccess) return health.isError ? <Failure error={health.error} /> : <Loading />;
 
   return (
     <FramedPage
@@ -46,16 +51,22 @@ export function BotIntegrationsPage({
         mode === "mcp"
           ? "Reload takes effect when the Bot is idle."
           : mode === "secrets"
-            ? "Bot secrets override shared secrets with the same name."
+            ? accounts
+              ? undefined
+              : "Bot secrets override shared secrets with the same name."
             : undefined
       }
       wide
-      toolbar={<IntegrationTabs mode={mode} onSectionChange={onSectionChange} />}
+      toolbar={<IntegrationTabs account={accounts} mode={mode} onSectionChange={onSectionChange} />}
     >
       {mode === "secrets" ? (
         <SecretsWorkbench key={botId} scope={{ kind: "bot", botId }} />
       ) : mode === "plugins" ? (
-        <BotPluginsWorkbench botId={botId} />
+        accounts ? (
+          <Note>Host plugin tools are unavailable in accounts mode.</Note>
+        ) : (
+          <BotPluginsWorkbench botId={botId} />
+        )
       ) : (
         <BotCatalog mode={mode} focus={section === mode} />
       )}

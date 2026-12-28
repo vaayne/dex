@@ -181,21 +181,7 @@ func NewWithContext(ctx context.Context, cfg Config) http.Handler {
 		},
 	})
 	if cfg.AccountDB != nil {
-		api.HandlerWithOptions(strict, api.StdHTTPServerOptions{BaseRouter: mux})
-		if cfg.PluginHost != nil {
-			mux.HandleFunc("POST /hooks/events/{id}", cfg.PluginHost.ServeWebhook)
-		}
-		if cfg.Pairing != nil {
-			mux.HandleFunc("GET "+pairing.ChannelApprovalPath+"{id}", h.channelApproval)
-			mux.HandleFunc("POST "+pairing.ChannelApprovalPath+"{id}", h.channelApproval)
-		}
-		if cfg.ChannelWebhooks != nil {
-			mux.Handle("POST /hooks/channels/{platform}/{botId}", http.MaxBytesHandler(cfg.ChannelWebhooks, 4<<20))
-		}
-		mux.HandleFunc("POST "+engine.CLIMCPPath, h.accountCLIMCP)
-		mux.HandleFunc("GET "+mcpStartPath, h.beginNativeMcpOAuth)
-		mux.HandleFunc("GET "+mcpCallbackPath, h.finishMcpOAuth)
-		h.machineRoutes(mux, false)
+		h.mountAccountRoutes(mux, strict)
 		return h.accountRoutes(mux)
 	}
 	api.HandlerWithOptions(strict, api.StdHTTPServerOptions{BaseRouter: mux, Middlewares: []api.MiddlewareFunc{h.withBot}})
@@ -298,6 +284,24 @@ func (w *responseWriter) FlushError() error {
 		w.WriteHeader(http.StatusOK)
 	}
 	return http.NewResponseController(w.ResponseWriter).Flush()
+}
+
+func (h *handler) mountAccountRoutes(mux *http.ServeMux, strict api.ServerInterface) {
+	api.HandlerWithOptions(strict, api.StdHTTPServerOptions{BaseRouter: mux})
+	if h.PluginHost != nil {
+		mux.HandleFunc("POST /hooks/events/{id}", h.PluginHost.ServeWebhook)
+	}
+	if h.Pairing != nil {
+		mux.HandleFunc("GET "+pairing.ChannelApprovalPath+"{id}", h.channelApproval)
+		mux.HandleFunc("POST "+pairing.ChannelApprovalPath+"{id}", h.channelApproval)
+	}
+	if h.ChannelWebhooks != nil {
+		mux.Handle("POST /hooks/channels/{platform}/{botId}", http.MaxBytesHandler(h.ChannelWebhooks, 4<<20))
+	}
+	mux.HandleFunc("POST "+engine.CLIMCPPath, h.accountCLIMCP)
+	mux.HandleFunc("GET "+mcpStartPath, h.beginNativeMcpOAuth)
+	mux.HandleFunc("GET "+mcpCallbackPath, h.finishMcpOAuth)
+	h.machineRoutes(mux, false)
 }
 
 func writeError(w http.ResponseWriter, status int, message string) {

@@ -63,7 +63,7 @@ func parseInstallConfig(m service.Manager, args []string) (service.Config, error
 	return c, err
 }
 func usage() {
-	fmt.Fprintln(os.Stderr, "Usage: dex [serve|version|service|update|open|doctor|token] [options]\n  No command: serve in the foreground.\n  dex service install: start now and at login.\n  Use dex <command> --help for options.")
+	fmt.Fprintln(os.Stderr, "Usage: dex [serve|version|service|update|open|doctor|token|account] [options]\n  No command: serve in the foreground.\n  dex service install: start now and at login.\n  Use dex <command> --help for options.")
 }
 func runFlags(f *flag.FlagSet, c *service.Config) {
 	f.StringVar(&c.Host, "host", c.Host, "Host IP; a host that is not loopback requires the access token")
@@ -102,6 +102,15 @@ func dispatch(args []string) error {
 		return cliproc.RunCLIMCPCommand(ctx, os.Stdin, os.Stdout, args)
 	case "update":
 		return updateCommand(ctx, args)
+	case "account":
+		if len(args) > 0 && args[0] == "enroll" {
+			return enrollAccount(ctx, args[1:])
+		}
+		fmt.Fprintln(os.Stderr, "Usage: dex account enroll --data-dir PATH")
+		if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+			return nil
+		}
+		return errUsage
 	case "open", "doctor", "token":
 		return localCommand(ctx, name, args)
 	default:

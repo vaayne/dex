@@ -9,6 +9,7 @@ import {
   createTelegramPairingMutation,
   deleteTelegramMutation,
   getChannelsOptions,
+  getHealthOptions,
   getNotificationTargetsOptions,
   setPrimaryNotificationTargetMutation,
   setTelegramMutation,
@@ -141,6 +142,8 @@ export function ChannelPage({ channel }: { channel: ChannelId }) {
 }
 
 function Telegram({ settings }: { settings: Settings }) {
+  const health = useQuery(getHealthOptions());
+  const hostControls = health.isSuccess && health.data.manageUsers === undefined;
   const botId = useBotId();
   const { notify } = useApp();
   const telegram = settings.telegram;
@@ -278,7 +281,7 @@ function Telegram({ settings }: { settings: Settings }) {
           <Notifications channel="telegram" />
         </>
       ) : null}
-      <TelegramManagerSettings telegram={telegram} />
+      {hostControls ? <TelegramManagerSettings telegram={telegram} /> : null}
       <HowToUse channel="telegram">
         <li>Send text, images or files in a private chat with the bot.</li>
         <li>Dex ignores Telegram messages outside private chats.</li>

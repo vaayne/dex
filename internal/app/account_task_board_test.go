@@ -177,7 +177,7 @@ func testAccountTaskBoard(t *testing.T, artifactsAndMonitors bool) {
 		}
 	}
 
-	config := app.Config{DataDir: dir, Home: t.TempDir(), AccountMode: true, AccountProviderTransport: model.Client().Transport}
+	config := app.Config{DataDir: dir, Home: t.TempDir(), AccountProviderTransport: model.Client().Transport}
 	var instance *app.App
 	var srv *httptest.Server
 	open := func() {

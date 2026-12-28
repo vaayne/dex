@@ -3,6 +3,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tansta
 import { Link } from "@tanstack/react-router";
 import {
   getEventSubscriptionOptions,
+  getHealthOptions,
   getEventSubscriptionPreferencesOptions,
   getEventSubscriptionSessionOptions,
   listPluginsOptions,
@@ -25,6 +26,7 @@ import { Confirm } from "../components/confirm";
 import { Failure, Loading } from "../components/feedback";
 import { Field, Textarea } from "../components/form";
 import { CopyChip } from "../components/integrations/workbench";
+import { accountWebhook } from "../components/integrations/event-catalog";
 import { EventEditor, EventStatus } from "../components/integrations/events-workbench";
 import { PluginEditDialog, PluginSecretDialog } from "../components/integrations/plugin-form";
 import { FramedPage, Note, Panel, Section } from "../components/page";
@@ -42,7 +44,7 @@ export function EventPage({ subscriptionId }: { subscriptionId: string }) {
     refetchInterval: 10000,
   });
 
-  const archived = session.data?.readOnly;
+  const archived = query.isError && session.data?.readOnly;
 
   return (
     <FramedPage headerTitle="Event" title={query.data?.name ?? "Event"} description={query.data?.plugin}>
@@ -60,7 +62,7 @@ export function EventPage({ subscriptionId }: { subscriptionId: string }) {
           </p>
           <EventSessionLink subscriptionId={subscriptionId} session={session.data} />
         </Panel>
-      ) : query.data && session.isSuccess ? (
+      ) : query.data ? (
         <EventDetails key={subscriptionId} subscription={query.data} session={session.data} />
       ) : query.isPending || session.isPending ? (
         <Loading />
@@ -74,9 +76,7 @@ export function EventPage({ subscriptionId }: { subscriptionId: string }) {
           }}
         />
       )}
-      {archived || (query.data && session.isSuccess) ? (
-        <EventHistory subscriptionId={subscriptionId} />
-      ) : null}
+      {archived || query.data ? <EventHistory subscriptionId={subscriptionId} /> : null}
     </FramedPage>
   );
 }
@@ -107,11 +107,19 @@ function EventDetails({
   session,
 }: {
   subscription: EventSubscription;
-  session: EventSubscriptionSession;
+  session: EventSubscriptionSession | undefined;
 }) {
   const path = { subscriptionId: subscription.id };
-  const plugins = useQuery(listPluginsOptions());
-  const plugin = plugins.data?.installed.find((item) => item.manifest.name === subscription.plugin);
+  const health = useQuery(getHealthOptions());
+  const account = health.data?.manageUsers !== undefined;
+  const plugins = useQuery({ ...listPluginsOptions(), enabled: health.isSuccess && !account });
+
+  const plugin = account
+    ? subscription.plugin === "webhook"
+      ? accountWebhook
+      : undefined
+    : plugins.data?.installed.find((item) => item.manifest.name === subscription.plugin);
+
   const module = plugin?.manifest.events;
   const client = useQueryClient();
   const [dialog, setDialog] = useState<"settings" | "delete" | "preferences" | "preview">();
@@ -216,10 +224,13 @@ function EventDetails({
           />
         ) : null}
       </Panel>
-      {dialog === "settings" && plugins.data && plugin ? (
+      {dialog === "settings" && plugin ? (
         <EventEditor
           plugin={plugin}
-          builtin={plugins.data.builtins.some((item) => item.manifest.name === subscription.plugin)}
+          account={account}
+          builtin={
+            account || !!plugins.data?.builtins.some((item) => item.manifest.name === subscription.plugin)
+          }
           subscription={subscription}
           close={close}
         />

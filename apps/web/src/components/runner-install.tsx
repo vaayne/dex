@@ -6,16 +6,19 @@ import type { IssueRunnerCodeResponse } from "../api/generated/types.gen";
 import { useApp } from "../lib/app-state";
 import { machineAddress, machineInstallCommand, tailcatCommand, tailcatInstallCommand } from "../lib/runners";
 import { Mono } from "./page";
+import { Field, Input } from "./form";
 import { Button } from "./ui/button";
 import { Failure, Spinner } from "./feedback";
 
 // RunnerInstall shows the one command that connects a machine to Dex. Dex issues the code only
 // for a saved environment, so the caller renders this after the save.
 export function RunnerInstall({
+  account = false,
   tailcat = false,
   runnerId,
   autoIssue = false,
 }: {
+  account?: boolean;
   tailcat?: boolean;
   runnerId: string;
   // autoIssue creates the first command without another click, for a new environment.
@@ -33,7 +36,7 @@ export function RunnerInstall({
   async function copy(value: string) {
     try {
       await navigator.clipboard.writeText(value);
-      notify("Copied install command.");
+      notify(account ? "Copied pairing code." : "Copied install command.");
     } catch {
       notify(
         tailcat
@@ -43,13 +46,22 @@ export function RunnerInstall({
     }
   }
 
-  const command = issued
-    ? tailcat
-      ? tailcatInstallCommand(runnerId, issued)
-      : machineInstallCommand(origin, runnerId, issued.code)
-    : null;
+  const command =
+    issued && !account
+      ? tailcat
+        ? tailcatInstallCommand(runnerId, issued)
+        : machineInstallCommand(origin, runnerId, issued.code)
+      : null;
 
-  const reachable = tailcat || machineAddress(origin) !== null;
+  const accountOrigin =
+    machineAddress(origin) ?? (/^http:\/\/127\.0\.0\.1(?::[0-9]+)?$/.test(origin) ? origin : null);
+
+  const localCommand =
+    accountOrigin && /^[a-z0-9-]+$/.test(runnerId)
+      ? `dex-agent enroll -url '${accountOrigin}' -id '${runnerId}' -mode user`
+      : null;
+
+  const reachable = account ? localCommand !== null : tailcat || machineAddress(origin) !== null;
 
   const issue = useMutation({
     ...issueRunnerCodeMutation(),
@@ -86,7 +98,22 @@ export function RunnerInstall({
           </p>
         </div>
       ) : null}
-      {issued && !command && !manual ? (
+      {account && issued && localCommand ? (
+        <div className="space-y-3">
+          <p className="text-sm">On your machine, use a verified dex-agent from this build.</p>
+          <code className="block wrap-anywhere text-xs">{localCommand}</code>
+          <Field label="Pairing code" hint="Paste the code into the command's input and press Enter.">
+            {(ids) => <Input {...ids} type="password" readOnly value={issued.code} />}
+          </Field>
+          <Button size="sm" variant="outline" onClick={() => copy(issued.code)}>
+            Copy pairing code
+          </Button>
+          <p className="text-sm text-muted-foreground">
+            After pairing, start the connection with <Mono>dex-agent run</Mono>.
+          </p>
+        </div>
+      ) : null}
+      {!account && issued && !command && !manual ? (
         <p role="alert">Invalid install command. Check the Runner connection mode.</p>
       ) : null}
       {command ? (
@@ -152,11 +179,15 @@ export function RunnerInstall({
           }}
         >
           {issue.isPending ? <Spinner /> : null}
-          {issue.isPending
-            ? "Getting install command…"
-            : command || manual
-              ? "New install command"
-              : "Get install command"}
+          {account
+            ? issued
+              ? "New pairing code"
+              : "Get pairing code"
+            : issue.isPending
+              ? "Getting install command…"
+              : command || manual
+                ? "New install command"
+                : "Get install command"}
         </Button>
       ) : null}
       {!reachable ? (

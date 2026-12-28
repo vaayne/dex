@@ -1,6 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { getSettingsQueryKey, listModelsOptions } from "../api/generated/@tanstack/react-query.gen";
+import {
+  getHealthOptions,
+  getSettingsQueryKey,
+  listModelsOptions,
+} from "../api/generated/@tanstack/react-query.gen";
 import { setContextWindow } from "../api/generated/sdk.gen";
 import { useApp } from "../lib/app-state";
 import type { BotSettings } from "../lib/bot-scope";
@@ -39,6 +43,8 @@ export function ModelSettings({ settings, global = false }: { settings: BotSetti
   const botId = bot.id!;
   const { notify } = useApp();
   const models = useQuery(listModelsOptions());
+  const health = useQuery(getHealthOptions());
+  const hostControls = health.isSuccess && health.data.manageUsers === undefined;
   const model = botModel(bot, models.data?.models);
   const fallback = findModel(bot.fallbackProvider, bot.fallbackModelId, models.data?.models);
   const provider = settings.providers.find((p) => p.id === bot.provider);
@@ -173,19 +179,23 @@ export function ModelSettings({ settings, global = false }: { settings: BotSetti
           <span className="text-sm text-muted-foreground">Choose a primary model first</span>
         )}
       </ModelRow>
-      <ContextWindowRow
-        global={global}
-        value={global ? settings.contextWindow : bot.contextWindow}
-        globalLimit={settings.contextWindow}
-        capacity={model.model?.contextWindow}
-        cli={provider?.api === "oar"}
-        save={async (contextWindow) => {
-          if (!global) return saveBot(botId, (saved) => ({ ...saved, contextWindow }));
-          await setContextWindow({ body: { contextWindow }, throwOnError: true });
-          await queryClient.invalidateQueries({ queryKey: getSettingsQueryKey() });
-        }}
-      />
-      <WorkdirRow providerId={bot.provider} botId={botId} workdir={bot.workdir} />
+      {hostControls ? (
+        <>
+          <ContextWindowRow
+            global={global}
+            value={global ? settings.contextWindow : bot.contextWindow}
+            globalLimit={settings.contextWindow}
+            capacity={model.model?.contextWindow}
+            cli={provider?.api === "oar"}
+            save={async (contextWindow) => {
+              if (!global) return saveBot(botId, (saved) => ({ ...saved, contextWindow }));
+              await setContextWindow({ body: { contextWindow }, throwOnError: true });
+              await queryClient.invalidateQueries({ queryKey: getSettingsQueryKey() });
+            }}
+          />
+          <WorkdirRow providerId={bot.provider} botId={botId} workdir={bot.workdir} />
+        </>
+      ) : null}
     </>
   );
 }

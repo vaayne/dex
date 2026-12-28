@@ -119,10 +119,10 @@ export function RunnerDialog({
   const create = useMutation({
     ...createRunnerMutation(),
     onSuccess: async (saved) => {
-      if (!accountMode && saved.kind === "runner") setPaired(saved);
+      if (saved.kind === "runner") setPaired(saved);
       await refreshRunners();
 
-      if (!accountMode && saved.kind === "runner") return;
+      if (saved.kind === "runner") return;
 
       onClose();
       notify(`Added ${saved.name}.`);
@@ -288,7 +288,7 @@ export function RunnerDialog({
           </Button>
         ) : kind ? (
           <>
-            {existing && !accountMode ? (
+            {existing ? (
               <Button
                 variant="ghost"
                 className="mr-auto text-red"
@@ -336,7 +336,7 @@ export function RunnerDialog({
             />
           ) : (
             <>
-              <RunnerInstall tailcat={tailcat} runnerId={paired.id} autoIssue />
+              <RunnerInstall account={accountMode} tailcat={tailcat} runnerId={paired.id} autoIssue />
               <p className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Spinner /> Waiting for the machine to connect
               </p>
@@ -351,7 +351,7 @@ export function RunnerDialog({
           autoOpen
         />
       ) : action === "install" && existing ? (
-        <RunnerInstall tailcat={tailcat} runnerId={existing.id} />
+        <RunnerInstall account={accountMode} tailcat={tailcat} runnerId={existing.id} />
       ) : !kind ? (
         <section aria-label="Quick Connect" className="grid gap-2">
           <h3 className="text-sm font-medium">Quick Connect</h3>
@@ -377,11 +377,7 @@ export function RunnerDialog({
         </section>
       ) : (
         <>
-          {accountMode ? (
-            <p className="text-sm text-muted-foreground">
-              Save a Runner for exclusive assignment. Pairing and execution are unavailable in account mode.
-            </p>
-          ) : !existing ? (
+          {!existing && !accountMode ? (
             <Button
               variant="ghost"
               size="sm"
@@ -391,7 +387,7 @@ export function RunnerDialog({
             >
               <ArrowLeft data-icon="inline-start" /> All Runner types
             </Button>
-          ) : (
+          ) : existing ? (
             <div className="flex flex-col gap-3 rounded-lg border border-border p-3">
               {kind === "runner" || attention ? (
                 <div className="flex flex-wrap items-center gap-2">
@@ -454,7 +450,7 @@ export function RunnerDialog({
                 {kind !== "runner" && !attention ? <BotAvatarStack bots={users} /> : null}
               </div>
             </div>
-          )}
+          ) : null}
 
           {!existing && kind === "ssh" ? (
             <SshConfigHosts

@@ -77,7 +77,7 @@ export function Sidebar({
   mobileDrawer?: boolean;
   resize?: SidebarResize;
 }) {
-  const { bots, hostControls } = useNavigation();
+  const { bots } = useNavigation();
   const [creating, setCreating] = useState(false);
   const [area] = path.split("/").filter(Boolean);
   const sidebar = useRef<HTMLElement>(null);
@@ -191,7 +191,7 @@ export function Sidebar({
     event.preventDefault();
   }
 
-  const workspace = hostControls && (
+  const workspace = (
     <WorkspaceNav
       area={area}
       attentionCount={attentionCount}
@@ -207,8 +207,29 @@ export function Sidebar({
     </Footer>
   );
 
-  const searchControl = !hostControls ? null : compact || mobileDrawer ? (
-    <div className="dex-sidebar-search contents">
+  const searchControl =
+    compact || mobileDrawer ? (
+      <div className="dex-sidebar-search contents">
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label="Search bots and sessions"
+          aria-haspopup="dialog"
+          title="Search bots and sessions (⌘K / Ctrl+K)"
+          onClick={onSearch}
+          className={cn(
+            "min-w-0 text-muted-foreground",
+            mobileDrawer && "min-h-11",
+            compact
+              ? "size-9 rounded-lg p-0 hover:bg-accent hover:text-foreground"
+              : "flex-1 justify-start gap-2 rounded-xl border border-border bg-card px-2 shadow-input hover:bg-popover hover:text-foreground dark:hover:bg-popover",
+          )}
+        >
+          <Search />
+          {compact ? null : <span className="truncate">Search</span>}
+        </Button>
+      </div>
+    ) : (
       <Button
         variant="ghost"
         size="sm"
@@ -216,42 +237,22 @@ export function Sidebar({
         aria-haspopup="dialog"
         title="Search bots and sessions (⌘K / Ctrl+K)"
         onClick={onSearch}
-        className={cn(
-          "min-w-0 text-muted-foreground",
-          mobileDrawer && "min-h-11",
-          compact
-            ? "size-9 rounded-lg p-0 hover:bg-accent hover:text-foreground"
-            : "flex-1 justify-start gap-2 rounded-xl border border-border bg-card px-2 shadow-input hover:bg-popover hover:text-foreground dark:hover:bg-popover",
-        )}
+        className="h-9 w-full min-w-0 justify-start gap-2.5 rounded-xl border border-border bg-card px-2 text-dex-detail text-muted-foreground shadow-input hover:bg-popover hover:text-foreground dark:hover:bg-popover"
       >
-        <Search />
-        {compact ? null : <span className="truncate">Search</span>}
+        <span className={sidebarRowLead}>
+          <Search size={16} aria-hidden />
+        </span>
+        <span className="truncate">Search</span>
+        <kbd
+          className={cn(
+            "ml-auto shrink-0 rounded-md border border-border bg-popover px-1.5 py-0.5 font-mono text-dex-micro text-muted-foreground",
+            showHints && "border-primary/40 text-foreground",
+          )}
+        >
+          ⌘K
+        </kbd>
       </Button>
-    </div>
-  ) : (
-    <Button
-      variant="ghost"
-      size="sm"
-      aria-label="Search bots and sessions"
-      aria-haspopup="dialog"
-      title="Search bots and sessions (⌘K / Ctrl+K)"
-      onClick={onSearch}
-      className="h-9 w-full min-w-0 justify-start gap-2.5 rounded-xl border border-border bg-card px-2 text-dex-detail text-muted-foreground shadow-input hover:bg-popover hover:text-foreground dark:hover:bg-popover"
-    >
-      <span className={sidebarRowLead}>
-        <Search size={16} aria-hidden />
-      </span>
-      <span className="truncate">Search</span>
-      <kbd
-        className={cn(
-          "ml-auto shrink-0 rounded-md border border-border bg-popover px-1.5 py-0.5 font-mono text-dex-micro text-muted-foreground",
-          showHints && "border-primary/40 text-foreground",
-        )}
-      >
-        ⌘K
-      </kbd>
-    </Button>
-  );
+    );
 
   const section = mobileDrawer
     ? "text-xs font-semibold tracking-wider uppercase text-muted-foreground"
@@ -286,7 +287,7 @@ export function Sidebar({
         {mobileDrawer ? null : lead}
         {compact || mobileDrawer ? searchControl : showHints ? <ShortcutBadge keys="⌘B" /> : null}
       </div>
-      {!hostControls || compact || mobileDrawer ? null : (
+      {compact || mobileDrawer ? null : (
         <div className="dex-sidebar-search shrink-0 px-2 pb-2">{searchControl}</div>
       )}
       {mobileDrawer ? null : workspace}
@@ -298,7 +299,7 @@ export function Sidebar({
             compact ? "items-center px-0" : "px-2",
           )}
         >
-          {mobileDrawer && hostControls ? (
+          {mobileDrawer ? (
             <>
               <h2 className={cn(section, "px-2 pt-1 pb-2")}>Workspace</h2>
               {workspace}

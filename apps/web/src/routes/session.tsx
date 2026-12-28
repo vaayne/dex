@@ -336,11 +336,10 @@ function Session({
   const isAutomation = confirmedSession?.channel === "automation";
   const health = useQuery(getHealthOptions());
   const accountMode = health.data?.manageUsers !== undefined;
-  const hostControls = health.isSuccess && !accountMode;
   const historyOnly = accountMode ? (confirmedSession?.readOnly ?? readOnly) : readOnly;
   const eventSession = historyOnly || isEventSession(confirmedSession);
 
-  useMarkSeen(botId, sessionId, hostControls && !eventSession);
+  useMarkSeen(botId, sessionId, !eventSession);
 
   const refetchSession = session.refetch;
 
@@ -366,7 +365,7 @@ function Session({
 
   const sessions = useQuery({
     ...listSessionsOptions({ path: { botId } }),
-    enabled: hostControls && hasSession,
+    enabled: hasSession,
   });
 
   // Main stops only the run that it shows. Stop never reaches child sessions.
@@ -402,7 +401,7 @@ function Session({
   const applyDraft = useEffectEvent((text: string, sharedFiles: File[]) => {
     if (text) setDraft((prior) => (prior ? `${prior}\n\n${text}` : text));
 
-    if (hostControls && sharedFiles.length) files.add(sharedFiles);
+    if (sharedFiles.length) files.add(sharedFiles);
   });
 
   useEffect(() => {
@@ -669,7 +668,7 @@ function Session({
     id: string;
   } | null>(null);
 
-  const runners = useQuery({ ...listBotRunnersOptions({ path: { botId } }), enabled: hostControls });
+  const runners = useQuery(listBotRunnersOptions({ path: { botId } }));
   const runnerList = useMemo(() => runners.data?.runners ?? [], [runners.data?.runners]);
 
   const runnerNames = useMemo(() => new Map(runnerList.map((env) => [env.id, env.name])), [runnerList]);
@@ -677,7 +676,8 @@ function Session({
   const runsIn = confirmedSession?.runnerId || runnerList.find((env) => env.default)?.id;
 
   const runnerName = (id: string) =>
-    runnerList.find((env) => env.id === id)?.name ?? (id === "local" ? "Local" : id);
+    runnerList.find((env) => env.id === id)?.name ??
+    (id === "local" ? (accountMode ? "Bot workspace" : "Local") : id);
 
   const forkPending = fork.isPending;
 
@@ -857,7 +857,7 @@ function Session({
     setJump(false);
 
     try {
-      await sendText(text, hostControls ? files.ready : [], undefined, mode, false, attempt, () => {
+      await sendText(text, files.ready, undefined, mode, false, attempt, () => {
         started = true;
       });
     } catch (cause) {
@@ -1093,7 +1093,7 @@ function Session({
             ))}
           </div>
         ) : null}
-        {hostControls && confirmedSession ? (
+        {confirmedSession ? (
           <SessionMonitors sessionId={confirmedSession.id} visible={visible} ready={connection === "ready"} />
         ) : null}
         {openQuestion ? (
@@ -1134,7 +1134,7 @@ function Session({
             confirmedSession ? (
               <>
                 <SessionModel session={confirmedSession} settings={settings} />
-                {hostControls ? (
+                {!historyOnly ? (
                   <SessionLocation
                     session={confirmedSession}
                     settings={settings}
@@ -1146,7 +1146,7 @@ function Session({
                     onOpenChange={setLocationOpen}
                   />
                 ) : null}
-                {hostControls ? (
+                {contextUsage || !historyOnly ? (
                   <ContextRing
                     usage={contextUsage}
                     botId={botId}
@@ -1160,7 +1160,7 @@ function Session({
                     compacting={compacting}
                     compactOutcome={lastBoundary?.boundary === "compaction" ? lastBoundary : undefined}
                     onCompact={
-                      canCompact && !empty && !running && !pending && !compacting
+                      !historyOnly && canCompact && !empty && !running && !pending && !compacting
                         ? async () => {
                             await compactCommand.run("");
                           }
@@ -1171,7 +1171,7 @@ function Session({
               </>
             ) : null
           }
-          commands={hostControls ? commands : []}
+          commands={commands}
           fix={
             modelReady ? (
               runnerBlock && !settingsPending ? (
@@ -1203,7 +1203,7 @@ function Session({
               </Link>
             )
           }
-          files={hostControls ? files : undefined}
+          files={files}
           running={running}
           queueOnly={!canSteer}
           stoppable={stoppable}
@@ -1308,8 +1308,8 @@ function Session({
               canRetry={canWrite && !isCli && !reason && !pending}
               memory={memory}
               runners={runnerNames}
-              queuedActions={hostControls && canWrite ? queuedActions : undefined}
-              messageActions={hostControls && canWrite ? messageActions : undefined}
+              queuedActions={canWrite ? queuedActions : undefined}
+              messageActions={canWrite ? messageActions : undefined}
             />
           </GenUIActionContext.Provider>
         </ArtifactPreviewVisibility.Provider>

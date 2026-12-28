@@ -6,6 +6,8 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import {
   getBotIntegrationsOptions,
+  getHealthOptions,
+  listOwnedResourcesOptions,
   listBotPluginToolsOptions,
   listModelsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
@@ -39,6 +41,14 @@ function WithSettings({ children }: { children: (settings: Settings) => React.Re
 export function BotPage() {
   const botId = useBotId();
   const saved = useBotSettings(botId);
+  const health = useQuery(getHealthOptions());
+  const accounts = health.data?.manageUsers !== undefined;
+  const owned = useQuery({ ...listOwnedResourcesOptions(), enabled: accounts });
+
+  const editable =
+    health.isSuccess &&
+    (!accounts || owned.data?.resources.some((item) => item.kind === "bot" && item.id === botId));
+
   const models = useQuery(listModelsOptions());
   const model = useBotModel(saved.data);
 
@@ -59,7 +69,18 @@ export function BotPage() {
         ) : null
       }
     >
-      <WithSettings>{(settings) => <Bot settings={settings} />}</WithSettings>
+      {editable ? (
+        <WithSettings>{(settings) => <Bot settings={settings} />}</WithSettings>
+      ) : accounts && owned.isSuccess ? (
+        <>
+          <BotChannelsSection />
+          <CapabilitiesSection />
+        </>
+      ) : owned.isError ? (
+        <Failure error={owned.error} />
+      ) : (
+        <Loading />
+      )}
     </FramedPage>
   );
 }
@@ -120,7 +141,12 @@ function Bot({ settings }: { settings: Settings }) {
 function CapabilitiesSection() {
   const botId = useBotId();
   const integrations = useQuery(getBotIntegrationsOptions({ path: { botId } }));
-  const plugins = useQuery(listBotPluginToolsOptions({ path: { botId } }));
+  const health = useQuery(getHealthOptions());
+
+  const plugins = useQuery({
+    ...listBotPluginToolsOptions({ path: { botId } }),
+    enabled: health.isSuccess && health.data.manageUsers === undefined,
+  });
 
   const skillCount = integrations.data?.skills.length ?? 0;
   const mcpCount = integrations.data?.servers.length ?? 0;

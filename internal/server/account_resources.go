@@ -15,6 +15,7 @@ import (
 	"github.com/vaayne/dex/internal/account"
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/runner/outbound"
 	"github.com/vaayne/dex/internal/settings"
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
@@ -150,16 +151,29 @@ func (h *accountHandler) SetProvider(ctx context.Context, req api.SetProviderReq
 }
 
 func accountRunner(row sqlc.AccountRunnersRow) api.Runner {
-	return api.Runner{Id: row.ID, Name: row.Name, Kind: api.RunnerKindRunner, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}
+	return api.Runner{Id: row.ID, Name: row.Name, Description: optional(row.Description), Kind: api.RunnerKindRunner, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}
 }
 func (h *accountHandler) ListRunners(ctx context.Context, _ api.ListRunnersRequestObject) (api.ListRunnersResponseObject, error) {
-	rows, err := sqlc.New(h.AccountDB).AccountRunners(ctx, accountID(ctx))
+	user := accountID(ctx)
+	rows, err := sqlc.New(h.AccountDB).AccountRunners(ctx, user)
 	if err != nil {
 		return nil, err
 	}
 	out := api.ListRunners200JSONResponse{Runners: []api.Runner{}}
 	for _, r := range rows {
-		out.Runners = append(out.Runners, accountRunner(r))
+		view := accountRunner(r)
+		if h.Runners != nil {
+			if client, err := h.Runners.PersonalConnection(ctx, user, r.ID); err == nil {
+				info := client.Info()
+				if h.Runners.CheckPersonalSession(ctx, user, r.ID, client) == nil {
+					view.Runner = &api.RunnerStatus{
+						Online: true, Os: optional(info.OS), Arch: optional(info.Arch), Version: optional(info.Version),
+						ReportsResources: new(info.HasCapability(outbound.CapResources)), Generation: new(client.Generation()),
+					}
+				}
+			}
+		}
+		out.Runners = append(out.Runners, view)
 	}
 	return out, nil
 }

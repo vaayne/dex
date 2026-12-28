@@ -76,7 +76,7 @@ func TestAccountChannelViewsSeparateOriginalBotSettings(t *testing.T) {
 		VALUES (?, 'cli_fixture_member', 'member-fixture-secret', 'feishu', 'ou_fixture_member')`, workspace); err != nil {
 		t.Fatal(err)
 	}
-	a, err := app.Start(ctx, app.Config{DataDir: dir, Home: t.TempDir(), AccountMode: true})
+	a, err := app.Start(ctx, app.Config{DataDir: dir, Home: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,7 +293,7 @@ func TestAccountTelegramUsesPrivateModelAndRejectsLateReply(t *testing.T) {
 	}))
 	defer registrar.Close()
 	a, err := app.Start(ctx, app.Config{
-		DataDir: dir, Home: t.TempDir(), AccountMode: true, TelegramAPIURL: fake.srv.URL,
+		DataDir: dir, Home: t.TempDir(), TelegramAPIURL: fake.srv.URL,
 		AccountProviderTransport: model.Client().Transport,
 		FeishuAPIURL:             lark.server.URL, FeishuAccountsURL: registrar.URL,
 		WechatAPIURL: wx.srv.URL, WechatHTTPClient: wx.srv.Client(),

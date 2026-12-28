@@ -2,7 +2,7 @@ import { GitBranch, Puzzle, Rss, Webhook } from "lucide-react";
 import { CapabilityActions, ManagePlugin } from "./capability-actions";
 import { Note } from "../page";
 import { WorkbenchSearch, WorkbenchSurface } from "./workbench";
-import { eventCatalog } from "./event-catalog";
+import { accountWebhook, eventCatalog } from "./event-catalog";
 import { useState, type RefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -34,11 +34,13 @@ const labels = new Map([
 
 export function EventsWorkbench({
   heading,
+  account = false,
   adding,
   close,
   target,
 }: {
   heading: RefObject<HTMLHeadingElement | null>;
+  account?: boolean;
   adding: boolean;
   close: () => void;
   target?: string;
@@ -52,7 +54,7 @@ export function EventsWorkbench({
   );
 
   const [choice, setChoice] = useState<ReturnType<typeof eventCatalog>[number]>();
-  const plugins = useQuery({ ...listPluginsOptions(), enabled: adding || !!term });
+  const plugins = useQuery({ ...listPluginsOptions(), enabled: !account && (adding || !!term) });
   const choices = plugins.data ? eventCatalog(plugins.data) : [];
 
   return (
@@ -69,7 +71,7 @@ export function EventsWorkbench({
           onChange={setSearch}
           className="sm:max-w-72"
         />
-        <ManagePlugin target={target} />
+        {!account ? <ManagePlugin target={target} /> : null}
       </div>
       {subscriptions.isError ? (
         <Failure
@@ -98,66 +100,78 @@ export function EventsWorkbench({
               </Button>
             ))
         : null}
-      <CapabilityActions
-        kind="Event"
-        target={target}
-        search={search}
-        empty={rows?.length === 0 && !choices.some((item) => item.manifest.name.toLowerCase().includes(term))}
-        adding={adding}
-        close={close}
-        onInstalled={(item) => {
-          setSearch("");
-          setChoice({ manifest: item.manifest, builtin: false, disabled: !item.enabled });
-        }}
-      >
-        {plugins.isPending ? (
-          <Loading rows={3} />
-        ) : plugins.isError ? (
-          <Failure
-            title="Could not load connections"
-            error={plugins.error}
-            retry={() => void plugins.refetch()}
-          />
-        ) : !plugins.data.available ? (
-          <Note>The plugin host is unavailable.</Note>
-        ) : choices.length ? (
-          <div className="space-y-2">
-            {choices.map((item) => {
-              const name = item.manifest.name;
-
-              const Icon =
-                name === "rss" ? Rss : name === "github" ? GitBranch : name === "webhook" ? Webhook : Puzzle;
-
-              return (
-                <Button
-                  key={name}
-                  variant="outline"
-                  className="h-auto min-h-11 w-full justify-start whitespace-normal break-all"
-                  disabled={item.disabled}
-                  onClick={() => {
-                    close();
-                    setChoice(item);
-                  }}
-                >
-                  <Icon aria-hidden />
-                  {labels.get(name) ?? name}
-                  {item.disabled ? " (disabled)" : null}
-                </Button>
-              );
-            })}
-          </div>
-        ) : (
-          <Note>No connections available.</Note>
-        )}
-      </CapabilityActions>
-      {choice ? (
-        <EventEditor
-          plugin={choice}
+      {!account ? (
+        <CapabilityActions
+          kind="Event"
           target={target}
-          builtin={choice.builtin}
+          search={search}
+          empty={
+            rows?.length === 0 && !choices.some((item) => item.manifest.name.toLowerCase().includes(term))
+          }
+          adding={adding}
+          close={close}
+          onInstalled={(item) => {
+            setSearch("");
+            setChoice({ manifest: item.manifest, builtin: false, disabled: !item.enabled });
+          }}
+        >
+          {plugins.isPending ? (
+            <Loading rows={3} />
+          ) : plugins.isError ? (
+            <Failure
+              title="Could not load connections"
+              error={plugins.error}
+              retry={() => void plugins.refetch()}
+            />
+          ) : !plugins.data.available ? (
+            <Note>The plugin host is unavailable.</Note>
+          ) : choices.length ? (
+            <div className="space-y-2">
+              {choices.map((item) => {
+                const name = item.manifest.name;
+
+                const Icon =
+                  name === "rss"
+                    ? Rss
+                    : name === "github"
+                      ? GitBranch
+                      : name === "webhook"
+                        ? Webhook
+                        : Puzzle;
+
+                return (
+                  <Button
+                    key={name}
+                    variant="outline"
+                    className="h-auto min-h-11 w-full justify-start whitespace-normal break-all"
+                    disabled={item.disabled}
+                    onClick={() => {
+                      close();
+                      setChoice(item);
+                    }}
+                  >
+                    <Icon aria-hidden />
+                    {labels.get(name) ?? name}
+                    {item.disabled ? " (disabled)" : null}
+                  </Button>
+                );
+              })}
+            </div>
+          ) : (
+            <Note>No connections available.</Note>
+          )}
+        </CapabilityActions>
+      ) : null}
+      {choice || (account && adding) ? (
+        <EventEditor
+          plugin={choice ?? accountWebhook}
+          target={target}
+          builtin={choice?.builtin ?? true}
+          account={account}
           close={() => {
             setSearch("");
             setChoice(undefined);
+            close();
           }}
         />
       ) : null}
@@ -224,12 +238,14 @@ export function EventStatus({ subscription }: { subscription: EventSubscription 
 
 export function EventEditor({
   plugin,
+  account = false,
   builtin,
   target,
   subscription,
   close,
 }: {
   plugin: PluginPackageView;
+  account?: boolean;
   builtin: boolean;
   target?: string;
   subscription?: EventSubscription;
@@ -256,7 +272,7 @@ export function EventEditor({
   const available = bots.data?.bots.some((bot) => bot.id === botId);
   const [name, setName] = useState(subscription?.name ?? "");
   const [enabled, setEnabled] = useState(subscription?.enabled ?? true);
-  const turningOn = builtin && enabled && !subscription?.enabled;
+  const turningOn = !account && builtin && enabled && !subscription?.enabled;
   const settings = plugin.manifest.events?.config;
   const { config, valid, editor } = useConfigEditor(settings?.schema, subscription?.config);
 
@@ -287,7 +303,7 @@ export function EventEditor({
           });
     },
     onSuccess: async ({ data }) => {
-      if (builtin) void client.invalidateQueries({ queryKey: listPluginsOptions().queryKey });
+      if (builtin && !account) void client.invalidateQueries({ queryKey: listPluginsOptions().queryKey });
 
       client.setQueryData(getEventSubscriptionOptions({ path: { subscriptionId: data.id } }).queryKey, data);
       await client.invalidateQueries({ queryKey: listEventSubscriptionsOptions().queryKey });

@@ -148,7 +148,7 @@ func TestUserManagesAccountAutomation(t *testing.T) {
 		}
 	}
 	instance, err := app.Start(ctx, app.Config{
-		AccountMode: true, DataDir: dir, Home: t.TempDir(), AccountProviderTransport: model.Client().Transport,
+		DataDir: dir, Home: t.TempDir(), AccountProviderTransport: model.Client().Transport,
 		AutomationCheck: 100 * time.Millisecond,
 	})
 	if err != nil {

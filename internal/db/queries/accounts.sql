@@ -203,7 +203,7 @@ WHERE providers.owner_id=excluded.owner_id
 RETURNING id,name,api,base_url,models,CAST(api_key<>'' AS INTEGER) AS has_key;
 
 -- name: AccountRunners :many
-SELECT r.id,r.name,r.kind,r.created_at,r.updated_at FROM runners r
+SELECT r.id,r.name,r.kind,r.description,r.created_at,r.updated_at FROM runners r
 LEFT JOIN resource_grants g ON g.resource_id=r.id AND g.kind='runner' AND g.revoked_at IS NULL
 WHERE r.kind='runner' AND r.cleanup_required=0
 AND ((r.owner_id=@user_id AND g.id IS NULL) OR (r.shareable=1 AND g.user_id=@user_id))
@@ -212,13 +212,13 @@ ORDER BY r.name,r.id;
 -- name: AddAccountRunner :one
 INSERT INTO runners(id,name,kind,owner_id,description,created_at,updated_at)
 VALUES(?,?,'runner',?,?,@now,@now)
-RETURNING id,name,kind,created_at,updated_at;
+RETURNING id,name,kind,description,created_at,updated_at;
 
 -- name: EditAccountRunner :one
 UPDATE runners SET name=@name,description=coalesce(sqlc.narg(description),description),updated_at=@now
 WHERE runners.id=@id AND owner_id=@user_id AND runners.kind='runner' AND cleanup_required=0
 AND NOT EXISTS (SELECT 1 FROM resource_grants g WHERE g.kind='runner' AND g.resource_id=runners.id AND g.revoked_at IS NULL)
-RETURNING id,name,kind,created_at,updated_at;
+RETURNING id,name,kind,description,created_at,updated_at;
 
 -- name: OwnedResources :many
 SELECT 'bot' AS kind,id,name,shareable FROM bots WHERE bots.owner_id=@user_id AND deleted_at IS NULL

@@ -1,7 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { Bot, Cable, ListTodo, Settings } from "lucide-react";
 import { formatTabBadge } from "../lib/mobile-nav";
-import { useNavigation } from "../lib/navigation-model";
 import { playHaptic } from "../lib/native-host";
 import { prefetchBoard, prefetchBots, prefetchIntegrations, prefetchSettings } from "../lib/prefetch";
 
@@ -13,14 +12,12 @@ const tabs = [
 ] as const;
 
 export function MobileTabBar({ attention, providerErrors }: { attention: number; providerErrors: number }) {
-  const { hostControls } = useNavigation();
   const badge = formatTabBadge(attention);
-  const visible = hostControls ? tabs : tabs.filter(({ to }) => to === "/bots" || to === "/settings");
 
   return (
     <nav aria-label="Primary navigation" className="dex-mobile-tabbar shrink-0 border-t border-border/80">
       <div className="grid min-h-14 grid-flow-col auto-cols-fr items-center gap-1 px-2">
-        {visible.map(({ to, label, icon: Icon, prefetch }) => (
+        {tabs.map(({ to, label, icon: Icon, prefetch }) => (
           <Link
             key={to}
             to={to}

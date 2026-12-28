@@ -127,7 +127,7 @@ func TestUserManagesPrivatePromptThroughAccountChat(t *testing.T) {
 		}
 	}
 
-	instance, err := app.Start(ctx, app.Config{DataDir: dir, Home: t.TempDir(), AccountMode: true, AccountProviderTransport: model.Client().Transport})
+	instance, err := app.Start(ctx, app.Config{DataDir: dir, Home: t.TempDir(), AccountProviderTransport: model.Client().Transport})
 	if err != nil {
 		t.Fatal(err)
 	}

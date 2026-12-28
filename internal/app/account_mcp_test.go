@@ -159,7 +159,7 @@ func TestUserManagesAccountMCP(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	instance, err := app.Start(ctx, app.Config{AccountMode: true, DataDir: dir, Home: t.TempDir(),
+	instance, err := app.Start(ctx, app.Config{DataDir: dir, Home: t.TempDir(),
 		AccountProviderTransport: model.Client().Transport, AccountMCPTransport: remote.Client().Transport})
 	if err != nil {
 		t.Fatal(err)

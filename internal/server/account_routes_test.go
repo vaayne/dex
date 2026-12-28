@@ -1,0 +1,181 @@
+package server
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/getkin/kin-openapi/openapi3"
+
+	"github.com/vaayne/dex/internal/account"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/automation"
+	"github.com/vaayne/dex/internal/change"
+	"github.com/vaayne/dex/internal/channel/feishu"
+	"github.com/vaayne/dex/internal/channel/pairing"
+	"github.com/vaayne/dex/internal/channel/telegram"
+	"github.com/vaayne/dex/internal/channel/wechat"
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/event"
+	"github.com/vaayne/dex/internal/pluginhost"
+	"github.com/vaayne/dex/internal/runner"
+	"github.com/vaayne/dex/internal/session"
+	"github.com/vaayne/dex/internal/vault"
+)
+
+func TestUserFindsEveryOpenAPIOperationInAccountRoutes(t *testing.T) {
+	t.Parallel()
+	spec, err := openapi3.NewLoader().LoadFromFile("../../api/openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile("testdata/account-operations.tsv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type entry struct{ pattern, access string }
+	inventory := make(map[string]entry)
+	for line := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {
+		if strings.HasPrefix(line, "#") {
+			continue
+		}
+		fields := strings.Split(line, "\t")
+		if len(fields) != 3 || inventory[fields[0]].pattern != "" {
+			t.Fatalf("invalid account operation line %q", line)
+		}
+		inventory[fields[0]] = entry{fields[1], fields[2]}
+	}
+
+	// Run the actual account middleware with a current Administrator credential.
+	// The strict probe identifies the generated operation before its business handler runs.
+	ctx, dir := t.Context(), t.TempDir()
+	token, err := account.Initialize(ctx, dir, func(string) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := db.Open(ctx, filepath.Join(dir, "control.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	cfg := Config{
+		AccountDB: conn, AccountChat: func(string) (*account.Chat, error) { return nil, nil },
+		AccountVault: new(vault.Store), Sessions: new(session.Service),
+		Automations: new(automation.Service), Events: new(event.Service), Changes: new(change.Broker),
+		Pairing: new(pairing.Service), Telegram: new(telegram.SetupService),
+		Feishu: new(feishu.SetupService), Wechat: new(wechat.SetupService),
+		PluginHost: new(pluginhost.Service), Runners: new(runner.Runners),
+	}
+	h := &handler{Config: cfg}
+	probe := func(_ api.StrictHandlerFunc, operation string) api.StrictHandlerFunc {
+		return func(_ context.Context, w http.ResponseWriter, _ *http.Request, _ any) (any, error) {
+			w.Header().Set("X-Operation", operation)
+			w.WriteHeader(http.StatusNoContent)
+			return nil, nil
+		}
+	}
+	mux := http.NewServeMux()
+	h.mountAccountRoutes(mux, api.NewStrictHandler(&accountHandler{handler: h}, []api.StrictMiddlewareFunc{probe}))
+	routes := h.accountRoutes(mux)
+
+	seen := make(map[string]bool)
+	for path, item := range spec.Paths.Map() {
+		for method, operation := range item.Operations() {
+			id := operation.OperationID
+			want, exists := inventory[id]
+			if !exists || seen[id] || want.pattern != method+" "+path {
+				t.Errorf("unclassified or mismatched operation %q for %s %s", id, method, path)
+				continue
+			}
+			seen[id] = true
+			t.Run(id, func(t *testing.T) {
+				newRequest := func() *http.Request {
+					return accountOperationRequest(ctx, token, method, path, item, operation)
+				}
+				req := newRequest()
+				if _, pattern := mux.Handler(req); pattern != want.pattern {
+					t.Fatalf("registered route %q, want %q", pattern, want.pattern)
+				}
+				rec := httptest.NewRecorder()
+				if want.access == "webhook" {
+					routes.ServeHTTP(rec, req)
+					if rec.Code != http.StatusNotFound {
+						t.Fatalf("unknown Event subscription did not reach webhook authentication: HTTP %d", rec.Code)
+					}
+					return
+				}
+				mux.ServeHTTP(rec, req)
+				if op := rec.Header().Get("X-Operation"); op != strings.ToUpper(id[:1])+id[1:] {
+					t.Fatalf("generated operation %q did not match %q (HTTP %d: %s)", op, id, rec.Code, rec.Body.String())
+				}
+
+				rec = httptest.NewRecorder()
+				routes.ServeHTTP(rec, newRequest())
+				switch want.access {
+				case "restricted":
+					reason := rec.Body.String()
+					restricted := strings.Contains(reason, "host operations") ||
+						strings.Contains(reason, "host plugins") ||
+						strings.Contains(reason, "Telegram Manager") ||
+						strings.Contains(reason, "1Password")
+					if rec.Code != http.StatusForbidden || !restricted {
+						t.Fatalf("expected a named account restriction, got HTTP %d: %s", rec.Code, reason)
+					}
+				case "available", "personal-boundary":
+					// Forgetting an SSH host key is scoped in the handler, which rejects personal outbound machines.
+					if rec.Code != http.StatusNoContent || rec.Header().Get("X-Operation") == "" {
+						t.Fatalf("operation did not reach its account handler: HTTP %d: %s", rec.Code, rec.Body.String())
+					}
+				default:
+					t.Fatalf("unknown account access %q", want.access)
+				}
+			})
+		}
+	}
+	for id := range inventory {
+		if !seen[id] {
+			t.Errorf("stale account operation %q", id)
+		}
+	}
+}
+
+var operationPathParam = regexp.MustCompile(`\{[^}]+\}`)
+
+func accountOperationRequest(ctx context.Context, token, method, path string, item *openapi3.PathItem, operation *openapi3.Operation) *http.Request {
+	values := url.Values{}
+	for _, ref := range slices.Concat(item.Parameters, operation.Parameters) {
+		p := ref.Value
+		if p != nil && p.In == "query" && p.Required {
+			value := "1"
+			if p.Schema != nil && p.Schema.Value != nil && p.Schema.Value.Type != nil && p.Schema.Value.Type.Is("boolean") {
+				value = "false"
+			}
+			values.Set(p.Name, value)
+		}
+	}
+	path = operationPathParam.ReplaceAllString(path, "1")
+	content, body := "application/json", "{}"
+	switch operation.OperationID {
+	case "setPreviewSettings":
+		body = `{"domain":""}`
+	case "setProviderGroups":
+		body = "[]"
+	}
+	if ref := operation.RequestBody; ref != nil && ref.Value.Content["multipart/form-data"] != nil {
+		content, body = "multipart/form-data; boundary=account-operation", "--account-operation--\r\n"
+	}
+	r := httptest.NewRequestWithContext(ctx, method, fmt.Sprintf("%s?%s", path, values.Encode()), strings.NewReader(body))
+	r.Header.Set("Content-Type", content)
+	if id := operation.OperationID; id != "claimAccount" && id != "recoverAccount" && id != "createSession" {
+		r.Header.Set("Authorization", "Bearer "+token)
+	}
+	return r
+}

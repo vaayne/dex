@@ -74,7 +74,7 @@ func TestUserManagesPersonalRunner(t *testing.T) {
 		_, _ = fmt.Fprint(w, `data: {"id":"runner-chat","object":"chat.completion.chunk","model":"test","choices":[{"index":0,"delta":{"role":"assistant","content":"Runner chat complete"},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
 	}))
 	defer model.Close()
-	dex, err := app.Start(ctx, app.Config{AccountMode: true, DataDir: dir, Home: t.TempDir(), Version: version, AccountProviderTransport: model.Client().Transport, CLIMCPURL: "http://localhost/api/cli/mcp"})
+	dex, err := app.Start(ctx, app.Config{DataDir: dir, Home: t.TempDir(), Version: version, AccountProviderTransport: model.Client().Transport, CLIMCPURL: "http://localhost/api/cli/mcp"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -2,7 +2,11 @@ import { Copy } from "lucide-react";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { Workdir } from "../api/generated/types.gen";
-import { getSettingsOptions, listBotRunnersOptions } from "../api/generated/@tanstack/react-query.gen";
+import {
+  getHealthOptions,
+  getSettingsOptions,
+  listBotRunnersOptions,
+} from "../api/generated/@tanstack/react-query.gen";
 import { useApp } from "../lib/app-state";
 import { saveBot } from "../lib/bot";
 import { errorText, refreshRunners } from "../lib/queries";
@@ -109,6 +113,8 @@ function useWorkdirForm({
 }: WorkdirFormProps) {
   const runners = useQuery(listBotRunnersOptions({ path: { botId } }));
   const list = runners.data?.runners ?? [];
+  const health = useQuery(getHealthOptions());
+  const accounts = health.data?.manageUsers !== undefined;
   const { notify } = useApp();
   const settings = useQuery(getSettingsOptions());
   const cli = settings.data?.providers.find((p) => p.id === providerId && p.api === "oar");
@@ -130,7 +136,9 @@ function useWorkdirForm({
       : mode === "session" || (!env.default && (env.kind === "local" || env.kind === "ssh")),
   );
 
-  const unavailable = !target || target.status !== "available";
+  const isolatedWorkspace = accounts && effective === "local";
+  const unavailable = !isolatedWorkspace && (!target || target.status !== "available");
+  const label = (id: string) => (accounts && id === "local" ? "Isolated workspace" : runnerName(id, list));
   const save = useMutation({ mutationKey, mutationFn: onSave, onSuccess: onClose });
   const busy = save.isPending;
   const title = mode === "session" ? "Session location" : mode === "bot" ? "Workdir" : "Automation location";
@@ -142,7 +150,7 @@ function useWorkdirForm({
       </label>
       {locked ? (
         <>
-          <p className="truncate text-sm">{runnerName(effective, list)}</p>
+          <p className="truncate text-sm">{label(effective)}</p>
           <p className="text-xs text-muted-foreground">
             The Runner is locked after a session starts or is forked.
           </p>
@@ -155,8 +163,11 @@ function useWorkdirForm({
           disabled={busy || !runners.data}
           onChange={(event) => setChoice(event.target.value)}
         >
-          <option value="" disabled={follow && list.find((env) => env.id === own)?.status !== "available"}>
-            {follow ? `Follow bot (${runnerName(own, list)})` : "Local"}
+          <option
+            value=""
+            disabled={follow && !accounts && list.find((env) => env.id === own)?.status !== "available"}
+          >
+            {follow ? `Follow bot (${label(own)})` : label("local")}
           </option>
           {runnerId && !choices.some((env) => env.id === runnerId) ? (
             <option value={runnerId} disabled>
@@ -179,7 +190,7 @@ function useWorkdirForm({
     <div className="space-y-1 rounded-lg bg-muted p-3 text-xs [overflow-wrap:anywhere]">
       <div className="flex items-center gap-2">
         <p className="min-w-0 flex-1 select-text font-medium">
-          {runnerName(effective, list)} · {preview || "Bot workspace"}
+          {label(effective)} · {preview || "Bot workspace"}
         </p>
         {preview ? (
           <Button
@@ -216,15 +227,17 @@ function useWorkdirForm({
 
   const directorySection = (
     <section aria-label={mode === "bot" ? "Workdir directory" : "Project directory"} className="min-w-0">
-      <DirectoryBrowser
-        key={effective + ":" + runnerId}
-        botId={botId}
-        runnerId={effective}
-        value={path}
-        inherited={inherited}
-        disabled={busy || unavailable}
-        onChange={(next) => setPaths(new Map(paths).set(runnerId, next))}
-      />
+      {!isolatedWorkspace ? (
+        <DirectoryBrowser
+          key={effective + ":" + runnerId}
+          botId={botId}
+          runnerId={effective}
+          value={path}
+          inherited={inherited}
+          disabled={busy || unavailable}
+          onChange={(next) => setPaths(new Map(paths).set(runnerId, next))}
+        />
+      ) : null}
       {save.isError ? (
         <p role="alert" className="my-2 text-sm text-destructive [overflow-wrap:anywhere]">
           {errorText(save.error)}

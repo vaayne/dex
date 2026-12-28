@@ -153,6 +153,48 @@ function isActiveOperation(state: SystemStatus["state"] | undefined) {
 }
 
 export function AboutPage() {
+  const health = useQuery(getHealthOptions());
+
+  if (health.isError) return <Failure error={health.error} />;
+
+  if (!health.isSuccess) return <Loading />;
+
+  if (health.data.manageUsers === undefined) return <HostAboutPage />;
+
+  return (
+    <SettingsPage page="/settings/about" title="About" headerTitle="About">
+      {health.data.manageUsers ? (
+        <AccountHostStatus />
+      ) : (
+        <Note>Only administrators can view host status.</Note>
+      )}
+    </SettingsPage>
+  );
+}
+
+function AccountHostStatus() {
+  const status = useQuery(getSystemStatusOptions());
+
+  if (status.isError) return <Failure title="Could not load host status" error={status.error} />;
+
+  if (!status.data) return <Loading />;
+
+  return (
+    <Section title="Server">
+      <dl>
+        <dt>Version</dt>
+        <dd>
+          <Mono>{status.data.version}</Mono>
+        </dd>
+        <dt>Status</dt>
+        <dd>{status.data.state}</dd>
+      </dl>
+      <Note>Host updates, restarts, backups, and logs are unavailable in accounts mode.</Note>
+    </Section>
+  );
+}
+
+function HostAboutPage() {
   const { notify } = useApp();
   const appInfo = useNativeAppInfo();
   const isLocal = getWorkspaceInfo()?.isLocal === true;

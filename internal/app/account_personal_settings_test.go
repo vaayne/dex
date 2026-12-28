@@ -60,7 +60,7 @@ func TestUserManagesAccountPersonalSettings(t *testing.T) {
 		}
 	}))
 	defer upstream.Close()
-	a, err := app.Start(ctx, app.Config{DataDir: dir, Home: t.TempDir(), AccountMode: true, AccountProviderTransport: upstream.Client().Transport})
+	a, err := app.Start(ctx, app.Config{DataDir: dir, Home: t.TempDir(), AccountProviderTransport: upstream.Client().Transport})
 	if err != nil {
 		t.Fatal(err)
 	}

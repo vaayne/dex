@@ -1,13 +1,17 @@
 # Accounts
 
-The CLI starts the single-user service. It refuses to start that service
-if the database has another user or an account token. On an isolated,
-offline data directory, `account.Initialize` holds the same directory lock
-as the running server while it opens the database and issues one token for the original
-owner. The transaction preserves the default Bot and prevents a second
-initialization. Tests can then set `app.Config.AccountMode`. This mode starts before
-the host Vault, Plugins, Channels and background services. It exposes
-only the routes in [accountRoutes](../../internal/server/accounts.go).
+Stop Dex and run `dex account enroll --data-dir PATH` from a private terminal.
+Save the recovery code in your private vault before you confirm enrollment.
+After enrollment, save the access token in the vault, start Dex, and sign in.
+The enrollment command uses the controlling terminal for both credentials.
+It holds the data directory lock while it confirms enrollment and issues the
+first owner token. The transaction preserves the default Bot and prevents a second
+enrollment.
+
+The CLI selects the account services from the enrollment record in the data
+directory. One enrolled administrator and multiple enrolled users use the
+same routes and services. A data directory that has never been enrolled
+continues to use the legacy single-user service.
 The API requires a user token even on loopback. Sign-in, sign-out, claims
 and recovery have their own credential rules.
 

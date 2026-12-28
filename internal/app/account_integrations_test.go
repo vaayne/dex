@@ -135,7 +135,7 @@ func TestUserManagesAccountIntegrations(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	instance, err := app.Start(ctx, app.Config{AccountMode: true, DataDir: dir, Home: t.TempDir(), SkillCatalogURL: upstream.URL, McpRegistryURL: upstream.URL, AccountProviderTransport: model.Client().Transport})
+	instance, err := app.Start(ctx, app.Config{DataDir: dir, Home: t.TempDir(), SkillCatalogURL: upstream.URL, McpRegistryURL: upstream.URL, AccountProviderTransport: model.Client().Transport})
 	if err != nil {
 		t.Fatal(err)
 	}

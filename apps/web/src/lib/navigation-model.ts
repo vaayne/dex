@@ -36,8 +36,8 @@ export function useNavigationModel() {
   const bots = useQuery(listBotsOptions());
   const health = useQuery(getHealthOptions());
   const hostControls = health.isSuccess && health.data.manageUsers === undefined;
-  const board = useQuery({ ...boardAttentionOptions(), enabled: hostControls });
-  const held = useQuery({ ...heldEventsOptions(), enabled: hostControls });
+  const board = useQuery(boardAttentionOptions());
+  const held = useQuery(heldEventsOptions());
   const settings = useQuery(getSettingsOptions());
   const now = useNow();
   const visits = useRecentSessions();

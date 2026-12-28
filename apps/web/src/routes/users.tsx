@@ -99,7 +99,7 @@ export function UsersPage() {
               </SettingRow>
               <SettingRow
                 label="Account enabled"
-                hint="Suspension blocks sign-in. Restoring access reactivates the existing token."
+                hint="Suspension revokes existing logins. After access is restored, the user must recover the account."
                 inline
               >
                 <Switch

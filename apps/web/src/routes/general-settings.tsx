@@ -2,13 +2,19 @@ import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import {
   getHealthOptions,
+  getSettingsOptions,
+  getSettingsQueryKey,
+  setQuietHoursMutation,
   listOwnedResourcesOptions,
   setResourceSharingMutation,
 } from "../api/generated/@tanstack/react-query.gen";
-import { createRecoveryCode, deleteSession } from "../api/generated/sdk.gen";
+import { createRecoveryCode, deleteSession, setContextWindow } from "../api/generated/sdk.gen";
 import { useBotSettings } from "../lib/bot-scope";
 import { hasNativeBridge, playHaptic } from "../lib/native-host";
 import { toggleChatWidth, useChatWidth } from "../lib/chat-width";
+import { queryClient } from "../lib/queries";
+import type { QuietHours } from "../api/generated/types.gen";
+import { ContextWindowRow } from "../components/context-window";
 import { clearSessionData } from "../lib/session";
 import { Field, Input } from "../components/form";
 import { Button } from "../components/ui/button";
@@ -21,7 +27,6 @@ import { WorkspaceSettings } from "../components/workspace-settings";
 import { Switch } from "../components/ui/switch";
 
 export function GeneralSettingsPage() {
-  const settings = useBotSettings("default");
   const health = useQuery(getHealthOptions());
   const chatWidth = useChatWidth();
   const wide = chatWidth === "wide";
@@ -57,24 +62,121 @@ export function GeneralSettingsPage() {
       {health.data?.manageUsers !== undefined ? (
         <>
           <AccountSettings />
+          <AccountPreferences />
           <SharingSettings />
         </>
-      ) : settings.isPending ? (
-        <Loading />
-      ) : settings.isError ? (
-        <Failure
-          title="Could not load settings"
-          error={settings.error}
-          retry={() => void settings.refetch()}
-        />
-      ) : (
-        <Section title="Bot defaults" caption="Only new Bots inherit these models and workdir.">
-          <Panel>
-            <ModelSettings settings={settings.data} global />
-          </Panel>
-        </Section>
-      )}
+      ) : health.isSuccess ? (
+        <LegacyBotDefaults />
+      ) : null}
     </SettingsPage>
+  );
+}
+
+function LegacyBotDefaults() {
+  const settings = useBotSettings("default");
+
+  return settings.isPending ? (
+    <Loading />
+  ) : settings.isError ? (
+    <Failure title="Could not load settings" error={settings.error} retry={() => void settings.refetch()} />
+  ) : (
+    <Section title="Bot defaults" caption="Only new Bots inherit these models and workdir.">
+      <Panel>
+        <ModelSettings settings={settings.data} global />
+      </Panel>
+    </Section>
+  );
+}
+
+function AccountPreferences() {
+  const settings = useQuery(getSettingsOptions());
+
+  if (settings.isError) return <Failure title="Could not load preferences" error={settings.error} />;
+
+  if (!settings.data) return <Loading />;
+
+  const quiet = settings.data.quietHours;
+
+  return (
+    <Section title="Personal preferences">
+      <Panel>
+        <ContextWindowRow
+          global
+          value={settings.data.contextWindow}
+          cli={false}
+          save={async (contextWindow) => {
+            await setContextWindow({ body: { contextWindow }, throwOnError: true });
+            await queryClient.invalidateQueries({ queryKey: getSettingsQueryKey() });
+          }}
+        />
+        <QuietHoursForm key={JSON.stringify(quiet)} saved={quiet} />
+      </Panel>
+    </Section>
+  );
+}
+
+function QuietHoursForm({ saved }: { saved: QuietHours }) {
+  const [values, setValues] = useState(saved);
+  const defaultTimezone = new Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+
+  const save = useMutation({
+    ...setQuietHoursMutation(),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: getSettingsQueryKey() }),
+  });
+
+  const changed =
+    values.start !== saved.start || values.end !== saved.end || values.timezone !== saved.timezone;
+
+  return (
+    <form
+      className="space-y-3 border-t border-border p-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+
+        if (!save.isPending && changed) {
+          save.mutate({ body: { ...values, timezone: values.timezone.trim() || defaultTimezone } });
+        }
+      }}
+    >
+      <h3 className="text-sm font-medium">Quiet hours</h3>
+      <p className="text-xs text-muted-foreground">Clear both times to turn off quiet hours.</p>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Field label="Start">
+          {(ids) => (
+            <Input
+              {...ids}
+              type="time"
+              value={values.start}
+              onChange={(event) => setValues({ ...values, start: event.target.value })}
+            />
+          )}
+        </Field>
+        <Field label="End">
+          {(ids) => (
+            <Input
+              {...ids}
+              type="time"
+              value={values.end}
+              onChange={(event) => setValues({ ...values, end: event.target.value })}
+            />
+          )}
+        </Field>
+        <Field label="Time zone">
+          {(ids) => (
+            <Input
+              {...ids}
+              value={values.timezone}
+              placeholder={defaultTimezone}
+              onChange={(event) => setValues({ ...values, timezone: event.target.value })}
+            />
+          )}
+        </Field>
+      </div>
+      <Button type="submit" variant="secondary" disabled={!changed || save.isPending}>
+        Save quiet hours
+      </Button>
+      {save.isError ? <Failure title="Could not save quiet hours" error={save.error} /> : null}
+    </form>
   );
 }
 

@@ -183,11 +183,15 @@ test.each(["Mozilla/5.0", "Mozilla/5.0 DexWorkspace/10"])(
   },
 );
 
-test.each([true, false])("account sidebar hides host routes for manageUsers=%s", async (manageUsers) => {
-  const sidebar = await renderSidebar(manageUsers);
+test.each([true, false])(
+  "account sidebar presents workspace routes for manageUsers=%s",
+  async (manageUsers) => {
+    const sidebar = await renderSidebar(manageUsers);
 
-  expect(sidebar).toContain('aria-label="Bots"');
-  expect(sidebar).toContain('aria-label="Settings"');
-  expect(sidebar).not.toContain('aria-label="Workspace"');
-  expect(sidebar).not.toContain('aria-label="Search bots and sessions"');
-});
+    expect(sidebar).toContain('aria-label="Bots"');
+    expect(sidebar).toContain('aria-label="Settings"');
+    expect(sidebar).toContain('aria-label="Workspace"');
+    expect(sidebar).toContain('href="/board"');
+    expect(sidebar).toContain('aria-label="Search bots and sessions"');
+  },
+);

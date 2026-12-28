@@ -4,6 +4,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { ChevronDown, ChevronRight, Plus } from "lucide-react";
 import {
   getBotIntegrationsQueryKey,
+  getHealthOptions,
   getSharedIntegrationsOptions,
   getSharedIntegrationsQueryKey,
   listBotsOptions,
@@ -72,7 +73,13 @@ export function IntegrationsPage({
   onAdd: () => void;
   onClose: () => void;
 }) {
-  const mode = add === "skill" ? "skills" : add === "mcp" ? "mcp" : (section ?? "plugins");
+  const health = useQuery(getHealthOptions());
+  const accounts = health.data?.manageUsers !== undefined;
+
+  const mode =
+    add === "skill" ? "skills" : add === "mcp" ? "mcp" : (section ?? (accounts ? "mcp" : "plugins"));
+
+  const restricted = accounts && (mode === "plugins" || mode === "secrets");
 
   const [adding, setAdding] = useState(false);
   const addLabel = mode === "events" ? "Add Event" : mode === "mcp" ? "Add MCP server" : "Add Tool";
@@ -131,6 +138,8 @@ export function IntegrationsPage({
     onAdd();
   }
 
+  if (!health.isSuccess) return health.isError ? <Failure error={health.error} /> : <Loading />;
+
   return (
     <FramedPage
       headerTitle="Integrations"
@@ -139,7 +148,8 @@ export function IntegrationsPage({
       toolbar={
         <IntegrationTabs
           shared
-          mode={mode === "tools" ? "mcp" : mode === "events" ? "plugins" : mode}
+          account={accounts}
+          mode={mode === "tools" ? "mcp" : mode === "events" && !accounts ? "plugins" : mode}
           onSectionChange={(next) => {
             setAdding(false);
             onSectionChange(next);
@@ -147,7 +157,7 @@ export function IntegrationsPage({
         />
       }
       actions={
-        mode === "tools" || mode === "mcp" || mode === "events" ? (
+        restricted ? null : mode === "tools" || mode === "mcp" || mode === "events" ? (
           <Button
             variant="ghost"
             size="icon"
@@ -184,7 +194,7 @@ export function IntegrationsPage({
         )
       }
       contentActions={
-        mode === "tools" || mode === "mcp" || mode === "events" ? (
+        restricted ? null : mode === "tools" || mode === "mcp" || mode === "events" ? (
           <Button
             size="sm"
             aria-label={addLabel}
@@ -221,8 +231,14 @@ export function IntegrationsPage({
         )
       }
     >
-      {mode === "events" ? (
+      {restricted ? (
+        <Note>
+          Host plugins and shared host secrets are unavailable in accounts mode. Use the Vault in a Bot to
+          store private credentials.
+        </Note>
+      ) : mode === "events" ? (
         <EventsWorkbench
+          account={accounts}
           heading={eventsHeading}
           adding={adding}
           close={() => setAdding(false)}
@@ -255,7 +271,7 @@ export function IntegrationsPage({
               servers={query.data?.servers}
               onAdd={openMcp}
               renderServices={
-                mode === "tools"
+                mode === "tools" && !accounts
                   ? (search, hasServers, clear) => (
                       <ToolServices
                         search={search}

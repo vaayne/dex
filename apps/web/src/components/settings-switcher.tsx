@@ -37,7 +37,7 @@ export function useSettingsPages() {
   return globalPages.filter((page) => {
     if (page.to === "/settings/users") return health.data?.manageUsers === true;
 
-    if (page.to === "/settings/about") return health.isSuccess && health.data.manageUsers === undefined;
+    if (page.to === "/settings/about") return health.isSuccess && health.data.manageUsers !== false;
 
     return true;
   });

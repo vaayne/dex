@@ -33,7 +33,7 @@ func (q *Queries) AccountBotAccess(ctx context.Context, arg AccountBotAccessPara
 }
 
 const accountRunners = `-- name: AccountRunners :many
-SELECT r.id,r.name,r.kind,r.created_at,r.updated_at FROM runners r
+SELECT r.id,r.name,r.kind,r.description,r.created_at,r.updated_at FROM runners r
 LEFT JOIN resource_grants g ON g.resource_id=r.id AND g.kind='runner' AND g.revoked_at IS NULL
 WHERE r.kind='runner' AND r.cleanup_required=0
 AND ((r.owner_id=?1 AND g.id IS NULL) OR (r.shareable=1 AND g.user_id=?1))
@@ -41,11 +41,12 @@ ORDER BY r.name,r.id
 `
 
 type AccountRunnersRow struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Kind      string `json:"kind"`
-	CreatedAt int64  `json:"created_at"`
-	UpdatedAt int64  `json:"updated_at"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Kind        string `json:"kind"`
+	Description string `json:"description"`
+	CreatedAt   int64  `json:"created_at"`
+	UpdatedAt   int64  `json:"updated_at"`
 }
 
 func (q *Queries) AccountRunners(ctx context.Context, userID string) ([]AccountRunnersRow, error) {
@@ -61,6 +62,7 @@ func (q *Queries) AccountRunners(ctx context.Context, userID string) ([]AccountR
 			&i.ID,
 			&i.Name,
 			&i.Kind,
+			&i.Description,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -185,7 +187,7 @@ func (q *Queries) AddAccountBot(ctx context.Context, arg AddAccountBotParams) (B
 const addAccountRunner = `-- name: AddAccountRunner :one
 INSERT INTO runners(id,name,kind,owner_id,description,created_at,updated_at)
 VALUES(?,?,'runner',?,?,?,?)
-RETURNING id,name,kind,created_at,updated_at
+RETURNING id,name,kind,description,created_at,updated_at
 `
 
 type AddAccountRunnerParams struct {
@@ -197,11 +199,12 @@ type AddAccountRunnerParams struct {
 }
 
 type AddAccountRunnerRow struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Kind      string `json:"kind"`
-	CreatedAt int64  `json:"created_at"`
-	UpdatedAt int64  `json:"updated_at"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Kind        string `json:"kind"`
+	Description string `json:"description"`
+	CreatedAt   int64  `json:"created_at"`
+	UpdatedAt   int64  `json:"updated_at"`
 }
 
 func (q *Queries) AddAccountRunner(ctx context.Context, arg AddAccountRunnerParams) (AddAccountRunnerRow, error) {
@@ -218,6 +221,7 @@ func (q *Queries) AddAccountRunner(ctx context.Context, arg AddAccountRunnerPara
 		&i.ID,
 		&i.Name,
 		&i.Kind,
+		&i.Description,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -643,7 +647,7 @@ const editAccountRunner = `-- name: EditAccountRunner :one
 UPDATE runners SET name=?1,description=coalesce(?2,description),updated_at=?3
 WHERE runners.id=?4 AND owner_id=?5 AND runners.kind='runner' AND cleanup_required=0
 AND NOT EXISTS (SELECT 1 FROM resource_grants g WHERE g.kind='runner' AND g.resource_id=runners.id AND g.revoked_at IS NULL)
-RETURNING id,name,kind,created_at,updated_at
+RETURNING id,name,kind,description,created_at,updated_at
 `
 
 type EditAccountRunnerParams struct {
@@ -655,11 +659,12 @@ type EditAccountRunnerParams struct {
 }
 
 type EditAccountRunnerRow struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Kind      string `json:"kind"`
-	CreatedAt int64  `json:"created_at"`
-	UpdatedAt int64  `json:"updated_at"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Kind        string `json:"kind"`
+	Description string `json:"description"`
+	CreatedAt   int64  `json:"created_at"`
+	UpdatedAt   int64  `json:"updated_at"`
 }
 
 func (q *Queries) EditAccountRunner(ctx context.Context, arg EditAccountRunnerParams) (EditAccountRunnerRow, error) {
@@ -675,6 +680,7 @@ func (q *Queries) EditAccountRunner(ctx context.Context, arg EditAccountRunnerPa
 		&i.ID,
 		&i.Name,
 		&i.Kind,
+		&i.Description,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)

@@ -109,7 +109,9 @@ export function prefetchArtifacts(client: QueryClient = queryClient) {
 }
 
 export function prefetchIntegrations(client: QueryClient = queryClient) {
-  void client.prefetchQuery(listPluginsOptions());
+  const health = client.getQueryData(getHealthOptions().queryKey);
+
+  if (health && health.manageUsers === undefined) void client.prefetchQuery(listPluginsOptions());
   void client.prefetchQuery(listEventSubscriptionsOptions());
   void client.prefetchQuery(getSharedIntegrationsOptions());
 }

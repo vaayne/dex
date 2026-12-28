@@ -54,8 +54,6 @@ const DefaultBotID = "default"
 
 // Config configures an App.
 type Config struct {
-	// AccountMode is internal until all execution paths are isolated.
-	AccountMode bool
 	// AccountProviderTransport connects account tests to a local model endpoint.
 	AccountProviderTransport http.RoundTripper
 	// AccountMCPTransport connects account tests to a local MCP and OAuth service.
@@ -173,7 +171,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	if err != nil {
 		return nil, errors.Join(err, conn.Close())
 	}
-	if cfg.AccountMode && legacy.Valid && !legacy.Bool {
+	if legacy.Valid && !legacy.Bool {
 		prefs := settings.New(conn, nil, nil, nil)
 		runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		chats := account.NewChats(runCtx, conn, cfg.DataDir, cfg.AccountProviderTransport, prefs)
@@ -286,21 +284,18 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		mux.Handle("/hooks/", apiHandler)
 		mux.Handle(pairing.ChannelApprovalPath, apiHandler)
 		mux.Handle("/machine/", apiHandler)
-		mux.Handle("GET /mcp/oauth/start", apiHandler)
-		mux.Handle("GET /mcp/oauth/callback", apiHandler)
+		mux.Handle("/mcp/", apiHandler)
+		mux.Handle("/install-machine.sh", apiHandler)
+		mux.Handle("/machine-release/", apiHandler)
 		if cfg.WebHandler != nil {
-			mux.Handle("GET /assets/", cfg.WebHandler)
-			mux.Handle("GET /{$}", cfg.WebHandler)
-			mux.Handle("GET /b/{botId}", cfg.WebHandler)
-			mux.Handle("GET /b/{botId}/integrations", cfg.WebHandler)
-			mux.Handle("GET /integrations", cfg.WebHandler)
-			mux.Handle("GET /bots", cfg.WebHandler)
-			mux.Handle("GET /settings", cfg.WebHandler)
-			mux.Handle("GET /settings/providers", cfg.WebHandler)
-			mux.Handle("GET /settings/runners", cfg.WebHandler)
-			mux.Handle("GET /settings/prompts", cfg.WebHandler)
-			mux.Handle("GET /settings/users", cfg.WebHandler)
-			mux.Handle("GET /settings/general", cfg.WebHandler)
+			mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet && r.Method != http.MethodHead {
+					w.Header().Set("Allow", "GET, HEAD")
+					w.WriteHeader(http.StatusMethodNotAllowed)
+					return
+				}
+				cfg.WebHandler.ServeHTTP(w, r)
+			})
 		}
 		jobs := scheduler.New()
 		if err := jobs.Every("automations", cmp.Or(cfg.AutomationCheck, time.Minute), func(ctx context.Context) {
@@ -335,7 +330,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		jobs.Start(runCtx)
 		return app, nil
 	}
-	if cfg.AccountMode || !legacy.Valid || !legacy.Bool {
+	if !legacy.Valid {
 		return nil, errors.Join(errors.New("account isolation is required for this database"), conn.Close())
 	}
 	err = q.CreateBotIfMissing(ctx, sqlc.CreateBotIfMissingParams{

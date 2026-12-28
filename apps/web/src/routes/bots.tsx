@@ -29,7 +29,7 @@ export function BotsPage() {
   const avatarSize = phone || globalThis.document?.documentElement.classList.contains("dex-mobile") ? 40 : 32;
   const [creating, setCreating] = useState(false);
   const [query, setQuery] = useState("");
-  const { bots, model, hostControls } = useNavigation();
+  const { bots, model } = useNavigation();
   const byId = new Map(model.bots.map((bot) => [bot.id, bot]));
 
   const needle = query.trim().toLowerCase();
@@ -44,30 +44,26 @@ export function BotsPage() {
       title="Bots"
       actions={
         <>
-          {hostControls ? (
-            <>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="Search bots and sessions"
-                aria-haspopup="dialog"
-                onClick={openSearch}
-                className="size-11 rounded-lg sm:hidden"
-              >
-                <Search aria-hidden />
-              </Button>
-              <Button
-                variant="outline"
-                size="icon"
-                aria-label="Search bots and sessions"
-                aria-haspopup="dialog"
-                onClick={openSearch}
-                className="hidden size-10 sm:inline-flex"
-              >
-                <Search aria-hidden />
-              </Button>
-            </>
-          ) : null}
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Search bots and sessions"
+            aria-haspopup="dialog"
+            onClick={openSearch}
+            className="size-11 rounded-lg sm:hidden"
+          >
+            <Search aria-hidden />
+          </Button>
+          <Button
+            variant="outline"
+            size="icon"
+            aria-label="Search bots and sessions"
+            aria-haspopup="dialog"
+            onClick={openSearch}
+            className="hidden size-10 sm:inline-flex"
+          >
+            <Search aria-hidden />
+          </Button>
           <Button
             variant="ghost"
             size="icon"

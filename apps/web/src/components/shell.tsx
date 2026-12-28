@@ -142,17 +142,15 @@ export function Shell() {
 
 function WorkspaceShell({ thinShell }: { thinShell: boolean }) {
   const navigation = useNavigationModel();
-  useChangeStream(navigation.hostControls);
+  useChangeStream(true);
 
   useEffect(() => {
-    if (!navigation.hostControls) return;
-
     return scheduleWorkspaceWarmup(queryClient, {
       preloadRoutes: () => {
         void preloadCoreRoutes();
       },
     });
-  }, [navigation.hostControls]);
+  }, []);
 
   return (
     <NavigationContext.Provider value={navigation}>
@@ -377,8 +375,6 @@ function FullShell({ thinShell, hostControls }: { thinShell: boolean; hostContro
       return;
     }
 
-    if (!hostControls && command !== "settings" && command !== "toggle-sidebar") return;
-
     switch (command) {
       case "help":
         setHelpOpen(true);
@@ -415,7 +411,7 @@ function FullShell({ thinShell, hostControls }: { thinShell: boolean; hostContro
         setCreatingBot(true);
         break;
       case "quota":
-        openQuota();
+        if (hostControls) openQuota();
         break;
     }
   });
@@ -492,7 +488,7 @@ function FullShell({ thinShell, hostControls }: { thinShell: boolean; hostContro
 
   const receiveShare = useEffectEvent((share: NativeShare) => {
     const targetBot = share.botId ?? routeBot ?? lastBot ?? "default";
-    putMainSessionDraft(targetBot, share.text, hostControls ? share.files : []);
+    putMainSessionDraft(targetBot, share.text, share.files);
     const targetHref = sessionRoute(targetBot, "main");
 
     if (location.href !== targetHref) void router.navigate({ href: targetHref });

@@ -46,8 +46,9 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
   });
 
   const healthQuery = useQuery(getHealthOptions());
-  const botsQuery = useQuery(listBotsOptions());
-  const sshConfigQuery = useQuery(discoverSshConfigOptions());
+  const hostControls = healthQuery.isSuccess && healthQuery.data.manageUsers === undefined;
+  const botsQuery = useQuery({ ...listBotsOptions(), enabled: hostControls });
+  const sshConfigQuery = useQuery({ ...discoverSshConfigOptions(), enabled: hostControls });
 
   const [selection, select] = useState<Selection | null>(
     desktopRunnerId ? { id: desktopRunnerId, action: "desktop" } : null,
@@ -112,6 +113,7 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
       ) : (
         <>
           <MachineList
+            includeLocal={hostControls}
             foreground={foreground}
             filter={filter}
             onFilterChange={setFilter}
@@ -190,16 +192,18 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
               </Panel>
             </section>
           ) : null}
-          <div className="mt-4">
-            <RunnerPreviews />
-          </div>
+          {hostControls ? (
+            <div className="mt-4">
+              <RunnerPreviews />
+            </div>
+          ) : null}
           {selectedId && selectedId !== "local" && !selected ? (
             <p className="mt-3 text-sm text-muted-foreground">No Runner with that ID.</p>
           ) : null}
         </>
       )}
 
-      {selectedId === "local" ? (
+      {selectedId === "local" && hostControls ? (
         <SettingsDrawer title="Local desktop" onClose={close} footer={null}>
           <RunnerDesktop runnerId="local" runnerName="Local" online autoOpen />
         </SettingsDrawer>
