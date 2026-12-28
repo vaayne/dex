@@ -1,3 +1,4 @@
+import { ReviewSummary } from "../components/task-review";
 import { playHaptic } from "../lib/native-host";
 import { lazy, Suspense, useContext, useEffect, useState, type MouseEvent } from "react";
 import { Link } from "@tanstack/react-router";
@@ -286,6 +287,7 @@ export function BoardPage({
             {boardNeedsYouCount > 0 ? (
               <BoardSection title="Needs you" count={boardNeedsYouCount} dotClass="bg-orange-solid">
                 <NeedsYouRows
+                  tasks={tasks.data?.tasks}
                   items={items}
                   groups={groups}
                   botOf={botOf}
@@ -705,7 +707,7 @@ function TaskRow({
         data-board-row
         className={cn(
           rowLinkClass,
-          task.blocked && "flex-wrap",
+          (task.blocked || task.review || task.status === "in_review") && "flex-wrap",
           "max-sm:flex-wrap max-sm:gap-x-2 max-sm:gap-y-1 max-sm:py-2.5 dex-touch:flex-wrap dex-touch:gap-x-2 dex-touch:gap-y-1 lg:flex-wrap lg:gap-x-2 lg:gap-y-1 lg:py-2.5",
           selected && "lg:bg-sidebar-accent/70 lg:text-sidebar-accent-foreground lg:hover:bg-sidebar-accent",
         )}
@@ -726,6 +728,11 @@ function TaskRow({
         >
           {task.title}
         </span>
+        {task.review ? (
+          <span className="order-4 basis-full">
+            <ReviewSummary task={task} />
+          </span>
+        ) : null}
         {/* The section already names the normal state. Show only what differs from it. */}
         {task.status !== "ready" && task.workState !== "waiting" ? (
           <span className="max-sm:order-2 dex-touch:order-2 lg:order-2">

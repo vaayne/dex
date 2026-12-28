@@ -10,6 +10,7 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/vaayne/dex/internal/artifact"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/runner/outbound"
@@ -19,6 +20,7 @@ import (
 // must hold the writer before it reads a Task and abort the transaction on error.
 // Call Service.Notify only after the transaction commits.
 type Ledger struct {
+	Artifacts         *artifact.Service
 	q                 *sqlc.Queries
 	lastEntryID       int64
 	affectedUsers     map[string]struct{}
@@ -172,6 +174,9 @@ func ReadEntryAttachments(meta string) (EntryAttachments, error) {
 }
 
 type PostEntryParams struct {
+	Review        *Review
+	ReviewEntryID int64
+	Items         []FeedbackItem
 	EntryAttachments
 	Kind              string
 	Content           string
@@ -213,6 +218,40 @@ func (l *Ledger) PostEntry(ctx context.Context, actor Actor, source string, task
 	}
 	content := strings.TrimSpace(p.Content)
 	var meta string
+	if p.Review != nil {
+		if role != RoleDelivery {
+			return sqlc.TaskEntry{}, ErrForbidden
+		}
+		if p.AnswersQuestionID != nil {
+			return sqlc.TaskEntry{}, ErrInvalid
+		}
+		p.Kind = KindDecision
+		meta, err = l.reviewMeta(ctx, task, p.Review, true)
+		if err != nil {
+			return sqlc.TaskEntry{}, err
+		}
+	}
+	if p.ReviewEntryID != 0 || p.Items != nil {
+		if actor.kind != ActorOwner || role != RoleManager {
+			return sqlc.TaskEntry{}, ErrForbidden
+		}
+		if p.AnswersQuestionID != nil || len(p.Attachments) > 0 || content != "" || p.Kind != KindNote {
+			return sqlc.TaskEntry{}, ErrInvalid
+		}
+		content, meta, err = l.feedback(ctx, task, p)
+		if err != nil {
+			return sqlc.TaskEntry{}, err
+		}
+		if l.authorizeDelivery != nil {
+			conv, err := l.q.GetSession(ctx, task.ResponsibleSessionID.Int64)
+			if err != nil {
+				return sqlc.TaskEntry{}, err
+			}
+			if _, err := l.authorizeDelivery(ctx, l.q, conv); err != nil {
+				return sqlc.TaskEntry{}, err
+			}
+		}
+	}
 	if len(p.Attachments) > 0 {
 		if actor.kind != ActorOwner {
 			return sqlc.TaskEntry{}, ErrForbidden
@@ -231,7 +270,7 @@ func (l *Ledger) PostEntry(ctx context.Context, actor Actor, source string, task
 		}
 		meta = string(data)
 	}
-	if content != "" || meta == "" {
+	if len(p.Attachments) == 0 || content != "" {
 		if _, err := Content(content); err != nil {
 			return sqlc.TaskEntry{}, err
 		}

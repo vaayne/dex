@@ -163,3 +163,191 @@ func TestUserChangeEventsRequireTheAccessToken(t *testing.T) {
 		t.Fatalf("authorized stream: %d %v", res.StatusCode, res.Header)
 	}
 }
+
+func TestUserReviewsDeliveryOnce(t *testing.T) {
+	t.Parallel()
+	// Given a delivery with a diagnostic result and a remaining gap.
+	d := startDex(t, t.TempDir(), "")
+	d.setModel(t, "echo")
+	conn := sessionDB(t, d)
+	var row api.TaskSummary
+	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"title": "Build probe", "assigneeBotId": "default", "status": "in_progress"}, &row, http.StatusCreated)
+	waitQuiet(t, conn)
+	var submitted tasktools.TaskInfo
+	taskToolJSON(t, d, *row.ResponsibleSessionId, "task_update", map[string]any{
+		"id": row.Key, "status": "in_review", "result": "Diagnosis complete",
+		"review": map[string]any{"type": "diagnostic", "summary": "Diagnosis complete", "gap": "Migration pending", "next": "Keep Mac", "items": []map[string]any{{"number": 2, "change": "Missing SDK", "sample": "Linux", "after": "No output"}}},
+	}, &submitted)
+	path := "/api/tasks/" + row.Key
+	var detail struct {
+		Entries []struct {
+			ID     int64 `json:"id"`
+			Review *struct {
+				Gap string `json:"gap"`
+			} `json:"review"`
+		} `json:"entries"`
+	}
+	d.must(t, http.MethodGet, path, nil, &detail)
+	var id int64
+	for _, e := range detail.Entries {
+		if e.Review != nil && e.Review.Gap == "Migration pending" {
+			id = e.ID
+		}
+	}
+	if id == 0 {
+		t.Fatal("missing diagnostic gap on review entry")
+	}
+	// When two tabs submit the same feedback.
+	statuses := make(chan int, 2)
+	submit := func() {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, d.srv.URL+path+"/entries", strings.NewReader(fmt.Sprintf(`{"reviewEntryId":%d,"items":[{"number":2,"action":"comment","text":"Show logs"}]}`, id)))
+		if err != nil {
+			t.Error(err)
+			statuses <- 0
+			return
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("If-Match", strconv.FormatInt(submitted.Revision, 10))
+		res, err := d.srv.Client().Do(req)
+		if err != nil {
+			t.Error(err)
+			statuses <- 0
+			return
+		}
+		res.Body.Close()
+		statuses <- res.StatusCode
+	}
+	go submit()
+	submit()
+	got := []int{<-statuses, <-statuses}
+	slices.Sort(got)
+	if !slices.Equal(got, []int{http.StatusCreated, http.StatusPreconditionFailed}) {
+		t.Fatalf("feedback statuses %v", got)
+	}
+	submit()
+	if status := <-statuses; status != http.StatusPreconditionFailed {
+		t.Fatalf("retry status %d", status)
+	}
+	// Then one entry returns the delivery to work.
+	var after api.TaskDetail
+	d.must(t, http.MethodGet, path, nil, &after)
+	if after.Task.Status != "in_progress" || len(after.Entries) != len(detail.Entries)+2 {
+		t.Fatalf("unexpected feedback: %+v", after)
+	}
+}
+
+func TestUserCannotSendAnOldPlanDraft(t *testing.T) {
+	t.Parallel()
+	// Given a plan from the current delivery.
+	d := startDex(t, t.TempDir(), "")
+	d.setModel(t, "echo")
+	conn := sessionDB(t, d)
+	var row api.TaskSummary
+	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"title": "Choose a design", "assigneeBotId": "default", "status": "in_progress"}, &row, http.StatusCreated)
+	waitQuiet(t, conn)
+	path := "/api/tasks/" + row.Key
+	plan := map[string]any{"id": row.Key, "content": "Plan", "review": map[string]any{
+		"type": "plan", "summary": "Share a Bot", "gap": "No implementation", "next": "Choose scope",
+		"items": []map[string]any{{"number": 1, "change": "Require consent", "sample": "Design", "after": "Owner chooses"}}}}
+	var first, second tasktools.TaskEntryInfo
+	taskToolJSON(t, d, *row.ResponsibleSessionId, "task_post", plan, &first)
+	var detail api.TaskDetail
+	check := func(id int64, want int) {
+		t.Helper()
+		detail = api.TaskDetail{}
+		d.must(t, http.MethodGet, path, nil, &detail)
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, d.srv.URL+path+"/entries", strings.NewReader(fmt.Sprintf(`{"reviewEntryId":%d,"items":[{"number":1,"action":"defer","text":"Needs scope","owner":"Design","resume":"After decision"}]}`, id)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("If-Match", strconv.FormatInt(detail.Task.Revision, 10))
+		res, err := d.srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		if res.StatusCode != want {
+			t.Fatalf("feedback status %d, want %d", res.StatusCode, want)
+		}
+	}
+	// When another revision replaces the plan, even a fresh Task revision cannot retarget old feedback.
+	taskToolJSON(t, d, *row.ResponsibleSessionId, "task_post", plan, &second)
+	check(first.ID, http.StatusPreconditionFailed)
+	d.send(t, *row.ResponsibleSessionId, "ask_user "+taskJSON(t, map[string]any{"planEntryId": second.ID, "question": "Use this scope?", "options": []string{"Yes", "No"}}))
+	eventually(t, "plan question", func() (bool, any) {
+		var current api.TaskDetail
+		d.must(t, http.MethodGet, path, nil, &current)
+		return len(current.Questions) == 1, current.Questions
+	})
+	check(second.ID, http.StatusCreated)
+	// Then feedback leaves the plan open. Stop fences the second draft too.
+	d.must(t, http.MethodGet, path, nil, &detail)
+	if detail.Task.Status != "in_progress" || len(detail.Questions) != 1 {
+		t.Fatal(detail.Task.Status)
+	}
+	d.must(t, http.MethodPatch, path, map[string]string{"deliveryAction": "stop"}, nil)
+	check(second.ID, http.StatusPreconditionFailed)
+	if detail.Task.Status != "ready" || detail.Task.Review != nil {
+		t.Fatal("stop left an active plan")
+	}
+}
+
+func TestUserReviewsResultsWithoutReusingPlanEvidence(t *testing.T) {
+	t.Parallel()
+	// Given a plan with one proposed outcome and a bound question.
+	d := startDex(t, t.TempDir(), "")
+	d.setModel(t, "echo")
+	conn := sessionDB(t, d)
+	var row api.TaskSummary
+	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"title": "Build", "assigneeBotId": "default", "status": "in_progress"}, &row, http.StatusCreated)
+	waitQuiet(t, conn)
+	path := "/api/tasks/" + row.Key
+	sid := *row.ResponsibleSessionId
+	review := map[string]any{"type": "plan", "summary": "Plan", "gap": "Unverified", "next": "Review", "items": []map[string]any{{"number": 1, "change": "Save", "sample": "Design", "after": "Expected"}}}
+	var plan tasktools.TaskEntryInfo
+	taskToolJSON(t, d, sid, "task_post", map[string]any{"id": row.Key, "content": "Plan", "review": review}, &plan)
+	d.send(t, sid, "ask_user "+taskJSON(t, map[string]any{"planEntryId": plan.ID, "question": "Proceed?", "options": []string{"Yes", "No"}}))
+	var question string
+	eventually(t, "plan question", func() (bool, any) {
+		var current api.TaskDetail
+		d.must(t, http.MethodGet, path, nil, &current)
+		if len(current.Questions) == 1 {
+			question = current.Questions[0].Id
+		}
+		return question != "", current.Questions
+	})
+	// When the Owner answers, a fresh revision cannot reopen the plan.
+	d.setModel(t, "echo")
+	d.must(t, http.MethodPost, path+"/entries", map[string]string{"answersQuestionId": question, "content": "Yes"}, nil, http.StatusCreated)
+	waitQuiet(t, conn)
+	var current api.TaskDetail
+	d.must(t, http.MethodGet, path, nil, &current)
+	if current.Task.Review != nil || current.Task.Status != "in_progress" {
+		t.Error("answered plan still active")
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, d.srv.URL+path+"/entries", strings.NewReader(fmt.Sprintf(`{"reviewEntryId":%d,"items":[{"number":1,"action":"comment","text":"old draft"}]}`, plan.ID)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("If-Match", strconv.FormatInt(current.Task.Revision, 10))
+	res, err := d.srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusPreconditionFailed {
+		t.Errorf("answered plan feedback status %d", res.StatusCode)
+	}
+	waitQuiet(t, conn)
+	// Then item 1 refers to the plan without treating the design as an earlier result.
+	review["type"] = "delivery"
+	review["items"] = []map[string]any{{"number": 1, "change": "Save", "sample": "Browser", "after": "Saved"}}
+	taskToolJSON(t, d, sid, "task_update", map[string]any{"id": row.Key, "result": "Saved", "status": "in_review", "review": review}, new(tasktools.TaskInfo))
+	var result api.TaskDetail
+	d.must(t, http.MethodGet, path, nil, &result)
+	if r := result.Task.Review; r == nil || r.PlanEntryID != plan.ID || r.PreviousEntryID != 0 {
+		t.Fatalf("incorrect result references: %+v", r)
+	}
+}

@@ -1180,11 +1180,6 @@ func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow
 		stage.Store("steer")
 		outcome, steerErr := s.engine.SteerDexOARInput(ctx, ref, input)
 		accepted := steerErr == nil && outcome.Kind == "accepted"
-		if accepted {
-			if err := s.engine.RecordCLISteer(ctx, ref, input); err != nil {
-				slog.WarnContext(ctx, "record CLI steer", "session", conv.ID, "reason", err.Error())
-			}
-		}
 		// A shutdown can cancel the attempt after the CLI receives the input.
 		receiptCtx, finish := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer finish()

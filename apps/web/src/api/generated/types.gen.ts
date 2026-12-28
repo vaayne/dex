@@ -433,6 +433,8 @@ export type TaskSummary = {
     nextCheckAt?: number;
     attentionReason?: string;
     acceptanceResult?: string;
+    reviewEntryId?: number;
+    review?: TaskReview;
     workState?: TaskWorkState;
     work?: TaskWork;
 };
@@ -464,7 +466,38 @@ export type TaskUpdate = {
     assigneeBotId?: string;
 };
 
+export type TaskReview = {
+    type: 'plan' | 'delivery' | 'diagnostic';
+    summary: string;
+    gap: string;
+    next: string;
+    previousEntryId?: number;
+    planEntryId?: number;
+    details?: string;
+    items: Array<{
+        number: number;
+        change: string;
+        sample: string;
+        before?: string;
+        after: string;
+        beforeUrl?: string;
+        afterUrl?: string;
+        mobileBeforeUrl?: string;
+        mobileAfterUrl?: string;
+    }>;
+};
+
+export type TaskFeedbackItem = {
+    number: number;
+    action: 'agree' | 'comment' | 'defer';
+    text?: string;
+    owner?: string;
+    resume?: string;
+};
+
 export type TaskEntryCreate = {
+    reviewEntryId?: number;
+    items?: Array<TaskFeedbackItem>;
     kind?: 'note' | 'decision' | 'artifact';
     content?: string;
     /**
@@ -488,6 +521,9 @@ export type TaskDetail = {
 };
 
 export type TaskEntry = {
+    review?: TaskReview;
+    reviewEntryId?: number;
+    items?: Array<TaskFeedbackItem>;
     id: number;
     seq: number;
     kind: 'note' | 'brief' | 'decision' | 'handoff' | 'update' | 'artifact' | 'status' | 'assign' | 'execution' | 'external' | 'tombstone';

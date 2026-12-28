@@ -13,8 +13,9 @@ import (
 
 // AskUserArgs is the input of the ask_user tool.
 type AskUserArgs struct {
-	Question string   `json:"question"`
-	Options  []string `json:"options"`
+	PlanEntryID int64    `json:"planEntryId,omitzero"`
+	Question    string   `json:"question"`
+	Options     []string `json:"options"`
 }
 
 // QuestionInfo is a saved question. The tool returns it to the model.
@@ -27,12 +28,27 @@ type QuestionInfo struct {
 // AskUserExtension adds the question tool. Only Main and top-level Web sessions have it. The question is
 // saved in control; the engine only ends the turn.
 func AskUserExtension(botID string, cli engine.CLITools, ask func(context.Context, engine.TaskContext, AskUserArgs) (QuestionInfo, error)) *engine.Extension {
-	const description = "Ask the user to decide between 2 to 4 options when this input permits questions. Never use for Automation runs or side-effect approvals. Call alone and end the turn without text. Replies start with \"Answer to:\". The user can pick an option or write another answer."
+	return askUserExtension(botID, cli, ask, false)
+}
+
+// AccountPlanQuestionExtension sends plan decisions from a pinned Task delivery.
+func AccountPlanQuestionExtension(runtimeID string, ask func(context.Context, engine.TaskContext, AskUserArgs) (QuestionInfo, error)) *engine.Extension {
+	return askUserExtension(runtimeID, engine.CLITools{}, ask, true)
+}
+
+func askUserExtension(botID string, cli engine.CLITools, ask func(context.Context, engine.TaskContext, AskUserArgs) (QuestionInfo, error), accountPlan bool) *engine.Extension {
+	description := "Ask the user to decide between 2 to 4 options when this input permits questions. Never use for Automation runs or side-effect approvals. Call alone and end the turn without text. Replies start with \"Answer to:\". The user can pick an option or write another answer."
+	required := []string{"question", "options"}
+	if accountPlan {
+		description = "Ask the Task owner to decide on the current plan in this delivery. Supply its planEntryId and 2 to 4 options. Call alone and end the turn without text."
+		required = append(required, "planEntryId")
+	}
 	schema := map[string]any{
-		"type": "object", "additionalProperties": false, "required": []string{"question", "options"},
+		"type": "object", "additionalProperties": false, "required": required,
 		"properties": map[string]any{
-			"question": map[string]any{"type": "string", "minLength": 1},
-			"options":  map[string]any{"type": "array", "minItems": 2, "maxItems": 4, "items": map[string]any{"type": "string", "minLength": 1}},
+			"planEntryId": map[string]any{"type": "integer", "minimum": 1},
+			"question":    map[string]any{"type": "string", "minLength": 1},
+			"options":     map[string]any{"type": "array", "minItems": 2, "maxItems": 4, "items": map[string]any{"type": "string", "minLength": 1}},
 		},
 	}
 	questionJSON := func(ctx context.Context, call engine.TaskContext, args AskUserArgs) (string, error) {
@@ -57,6 +73,12 @@ func AskUserExtension(botID string, cli engine.CLITools, ask func(context.Contex
 			call, err := invocation.TurnEnding(ctx, "ask_user")
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
+			}
+			if accountPlan {
+				call, err = invocation.AccountContext(ctx)
+				if err != nil {
+					return durable.ToolExecutionResult{}, err
+				}
 			}
 			data, err := questionJSON(ctx, call, args)
 			if err != nil {

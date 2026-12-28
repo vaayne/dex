@@ -33,14 +33,18 @@ import (
 )
 
 func TestUserStartsPrivateTaskFromAccountBoard(t *testing.T) {
-	testAccountTaskBoard(t, false)
+	testAccountTaskBoard(t, "board")
 }
 
 func TestUserManagesPrivateArtifactsAndMonitors(t *testing.T) {
-	testAccountTaskBoard(t, true)
+	testAccountTaskBoard(t, "artifacts")
 }
 
-func testAccountTaskBoard(t *testing.T, artifactsAndMonitors bool) {
+func TestUserReviewsPrivateTaskEvidence(t *testing.T) {
+	testAccountTaskBoard(t, "review")
+}
+
+func testAccountTaskBoard(t *testing.T, scenario string) {
 	t.Helper()
 	t.Parallel()
 	// Given an owner and a member who share a Bot and a Provider.
@@ -167,7 +171,7 @@ func testAccountTaskBoard(t *testing.T, artifactsAndMonitors bool) {
 	}
 
 	const legacyContent = "private historical Artifact"
-	if artifactsAndMonitors {
+	if scenario != "board" {
 		legacyDir := filepath.Join(dir, "users", member.ID, "agents", "coder", "artifacts")
 		if err := os.MkdirAll(legacyDir, 0o700); err != nil {
 			t.Fatal(err)
@@ -204,7 +208,7 @@ func testAccountTaskBoard(t *testing.T, artifactsAndMonitors bool) {
 	}
 	open()
 	t.Cleanup(closeApp)
-	request := func(token, method, path string, input any, want int, output any) []byte {
+	request := func(token, method, path string, input any, want int, output any, revision ...int64) []byte {
 		t.Helper()
 		var encoded []byte
 		if input != nil {
@@ -220,6 +224,9 @@ func testAccountTaskBoard(t *testing.T, artifactsAndMonitors bool) {
 		}
 		r.Header.Set("Authorization", "Bearer "+token)
 		r.Header.Set("Content-Type", "application/json")
+		if len(revision) != 0 {
+			r.Header.Set("If-Match", fmt.Sprint(revision[0]))
+		}
 		res, err := srv.Client().Do(r)
 		if err != nil {
 			t.Fatal(err)
@@ -365,7 +372,7 @@ func testAccountTaskBoard(t *testing.T, artifactsAndMonitors bool) {
 		t.Fatalf("first receipt: %+v", first)
 	}
 
-	if artifactsAndMonitors {
+	if scenario != "board" {
 		const artifactContent = "private document from the member"
 		upload := func(token, content string) engine.Attachment {
 			t.Helper()
@@ -480,6 +487,126 @@ func testAccountTaskBoard(t *testing.T, artifactsAndMonitors bool) {
 		}
 		if receipt := waitReceipt(artifactTask.Id, artifactDelivery); receipt.Status != "done" {
 			t.Fatalf("Artifact Task delivery: %+v", receipt)
+		}
+		if scenario == "review" {
+			const privateSummary = "Member-only delivery evidence"
+			privateReview := api.TaskReview{
+				Type: "plan", Summary: privateSummary, Gap: "Plan needs approval", Next: "Review",
+				Items: []tasksvc.ReviewItem{
+					{Number: 1, Change: "Record the first version", Sample: "Report", After: "Recorded", AfterURL: published.URL},
+					{Number: 2, Change: "Verify the revised report", Sample: "Report", After: "Verified", BeforeURL: published.URL, AfterURL: fromTask.URL},
+				},
+			}
+			ownerFile := upload(ownerToken, "owner-only evidence")
+			ownerVersion := readPublished(runMain(ownerToken, ownerMain.Id, "artifact_publish", session.ArtifactPublishArgs{Path: ownerFile.Path}))
+			badReview := privateReview
+			badReview.Items = []tasksvc.ReviewItem{{Number: 1, Change: "Read a report", Sample: "Report", After: "Read", AfterURL: ownerVersion.URL}}
+			foreignEvidence := create("Reject evidence from another account")
+			offered := queue("task_post", "foreign-evidence", tasktools.TaskPostArgs{ID: foreignEvidence.Id, Content: "Proposed plan", Review: &badReview}, nil)
+			foreignDelivery := start(foreignEvidence)
+			waitOffered("task_post", offered)
+			if got := waitTool(memberToken, foreignDelivery, "foreign-evidence"); got.Status != "error" {
+				t.Fatalf("foreign Artifact accepted as Task evidence: %+v", got)
+			}
+			if got := getTask(foreignEvidence).Task.Review; got != nil {
+				t.Fatalf("foreign evidence saved: %+v", got)
+			}
+
+			reviewTask := create("Review private versions")
+			taskPath := "/api/tasks/" + reviewTask.Key
+			offered = queue("task_post", "post-plan", tasktools.TaskPostArgs{ID: reviewTask.Id, Content: "Review the proposed plan", Review: &privateReview}, nil)
+			reviewDelivery := start(reviewTask)
+			waitOffered("task_post", offered)
+			if got := waitTool(memberToken, reviewDelivery, "post-plan"); got.Status != "done" {
+				t.Fatalf("private plan rejected: %+v", got)
+			}
+			waitReceipt(reviewTask.Id, reviewDelivery)
+			plan := getTask(reviewTask).Task
+			if plan.Review == nil || plan.ReviewEntryId == nil || plan.Review.Summary != privateSummary ||
+				len(plan.Review.Items) != 2 || plan.Review.Items[1].AfterURL != fromTask.URL {
+				t.Fatalf("missing private versioned plan: %+v", plan)
+			}
+			if body := request(memberToken, http.MethodGet, "/api/tasks", nil, http.StatusOK, nil); !bytes.Contains(body, []byte(privateSummary)) {
+				t.Fatalf("member's Task list did not contain the review: %s", body)
+			}
+			feedback := api.TaskEntryCreate{ReviewEntryId: plan.ReviewEntryId, Items: new([]api.TaskFeedbackItem{
+				{Number: 1, Action: "agree"},
+				{Number: 2, Action: "defer", Text: "Check the updated report", Owner: "Member", Resume: "When checks pass"},
+			})}
+			for _, user := range []struct {
+				token string
+				main  int64
+			}{{ownerToken, ownerMain.Id}, {otherToken, otherMain.Id}} {
+				if body := request(user.token, http.MethodGet, "/api/tasks", nil, http.StatusOK, nil); bytes.Contains(body, []byte(privateSummary)) {
+					t.Fatalf("foreign Task list disclosed evidence: %s", body)
+				}
+				if body := request(user.token, http.MethodGet, taskPath, nil, http.StatusNotFound, nil); bytes.Contains(body, []byte(privateSummary)) {
+					t.Fatalf("foreign Task response disclosed evidence: %s", body)
+				}
+				request(user.token, http.MethodPost, taskPath+"/entries", feedback, http.StatusNotFound, nil, plan.Revision)
+				if got := runMain(user.token, user.main, "task_read", tasktools.TaskReadArgs{ID: reviewTask.Id}); got.Status != "error" || strings.Contains(got.Output, privateSummary) {
+					t.Fatalf("foreign task_read disclosed evidence: %+v", got)
+				}
+				if got := runMain(user.token, user.main, "task_post", tasktools.TaskPostArgs{ID: reviewTask.Id, Content: "Foreign plan", Review: &privateReview}); got.Status != "error" {
+					t.Fatalf("foreign task_post submitted a review: %+v", got)
+				}
+				if got := runMain(user.token, user.main, "task_update", tasktools.TaskUpdateArgs{ID: reviewTask.Id, Status: "in_review", Review: &privateReview}); got.Status != "error" {
+					t.Fatalf("foreign task_update submitted a review: %+v", got)
+				}
+			}
+			if got := runMain(memberToken, memberMain.Id, "task_read", tasktools.TaskReadArgs{ID: reviewTask.Id}); got.Status != "done" || !strings.Contains(got.Output, privateSummary) {
+				t.Fatalf("member task_read did not contain the review: %+v", got)
+			}
+			offered = queue("ask_user", "ask-plan", session.AskUserArgs{PlanEntryID: *plan.ReviewEntryId, Question: "Proceed with this evidence?", Options: []string{"Yes", "No"}}, nil)
+			var posted api.TaskEntry
+			request(memberToken, http.MethodPost, taskPath+"/entries", feedback, http.StatusCreated, &posted, plan.Revision)
+			if posted.ReviewEntryId == nil || *posted.ReviewEntryId != *plan.ReviewEntryId || posted.Items == nil || len(*posted.Items) != 2 {
+				t.Fatalf("review feedback was not stored in one entry: %+v", posted)
+			}
+			waitOffered("ask_user", offered)
+			if got := waitTool(memberToken, reviewDelivery, "ask-plan"); got.Status != "done" {
+				t.Fatalf("private plan question: %+v", got)
+			}
+			waitReceipt(reviewTask.Id, reviewDelivery)
+			detail := getTask(reviewTask)
+			if len(detail.Questions) != 1 || detail.Questions[0].SessionId != reviewDelivery {
+				t.Fatalf("plan question was not bound to the private delivery: %+v", detail.Questions)
+			}
+			request(memberToken, http.MethodPost, taskPath+"/entries", feedback, http.StatusPreconditionFailed, nil, plan.Revision)
+			deliveryReview := privateReview
+			deliveryReview.Type = "delivery"
+			deliveryReview.Gap = "No remaining gaps"
+			offered = queue("task_update", "submit-review", tasktools.TaskUpdateArgs{ID: reviewTask.Id, Status: "in_review", Result: "Verified both versions", Review: &deliveryReview}, nil)
+			answer := api.TaskEntryCreate{AnswersQuestionId: new(detail.Questions[0].Id), Content: new("Yes")}
+			request(memberToken, http.MethodPost, taskPath+"/entries", answer, http.StatusCreated, nil, detail.Task.Revision)
+			waitOffered("task_update", offered)
+			if got := waitTool(memberToken, reviewDelivery, "submit-review"); got.Status != "done" {
+				t.Fatalf("private delivery review: %+v", got)
+			}
+			decision := getTask(reviewTask)
+			if decision.Task.Status != "in_review" || decision.Task.Review == nil || decision.Task.ReviewEntryId == nil ||
+				decision.Task.Review.PlanEntryID != *plan.ReviewEntryId || decision.Task.Review.PreviousEntryID != 0 ||
+				!slices.ContainsFunc(decision.Entries, func(item api.TaskEntry) bool {
+					return item.Id == posted.Id && item.Items != nil && len(*item.Items) == 2
+				}) {
+				t.Fatalf("private review history: %+v", decision)
+			}
+			waitReceipt(reviewTask.Id, reviewDelivery)
+			feedback.ReviewEntryId = decision.Task.ReviewEntryId
+			for _, resource := range []struct{ kind, id string }{{"bot", "coder"}, {"provider", "fixture"}} {
+				grant := account.Grant{Actor: "owner", User: member.ID, Kind: resource.kind, ID: resource.id}
+				if err := grant.Set(ctx, conn, false); err != nil {
+					t.Fatal(err)
+				}
+				request(memberToken, http.MethodPost, taskPath+"/entries", feedback, http.StatusForbidden, nil, decision.Task.Revision)
+				if history := getTask(reviewTask); history.Task.Revision != decision.Task.Revision || len(history.Entries) != len(decision.Entries) {
+					t.Fatalf("revoked %s changed the private review history: %+v", resource.kind, history)
+				}
+				if err := grant.Set(ctx, conn, true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			return
 		}
 		monitorPath := sessionPath(artifactDelivery) + "/monitors"
 		waitRequest := api.MonitorCreate{TaskId: artifactTask.Id, Wait: true, Prompt: "Private member wait"}

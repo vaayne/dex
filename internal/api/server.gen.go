@@ -31,6 +31,7 @@ import (
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/runner/resources"
 	"github.com/vaayne/dex/internal/session"
+	"github.com/vaayne/dex/internal/task"
 )
 
 // Defines values for AppendEventType.
@@ -3837,17 +3838,20 @@ type TaskEntry struct {
 	ActorKind  string `json:"actorKind"`
 
 	// AttachmentBotId Bot ID for preview and download through the Chat upload endpoint.
-	AttachmentBotId *string            `json:"attachmentBotId,omitempty"`
-	Attachments     *[]Attachment      `json:"attachments,omitempty"`
-	Content         string             `json:"content"`
-	CreatedAt       int64              `json:"createdAt"`
-	Decision        *TaskEntryDecision `json:"decision,omitempty"`
-	EventId         *string            `json:"eventId,omitempty"`
-	Id              int64              `json:"id"`
-	Kind            TaskEntryKind      `json:"kind"`
-	Seq             int64              `json:"seq"`
-	Status          *TaskStatus        `json:"status,omitempty"`
-	Trust           TaskEntryTrust     `json:"trust"`
+	AttachmentBotId *string             `json:"attachmentBotId,omitempty"`
+	Attachments     *[]Attachment       `json:"attachments,omitempty"`
+	Content         string              `json:"content"`
+	CreatedAt       int64               `json:"createdAt"`
+	Decision        *TaskEntryDecision  `json:"decision,omitempty"`
+	EventId         *string             `json:"eventId,omitempty"`
+	Id              int64               `json:"id"`
+	Items           *[]TaskFeedbackItem `json:"items,omitempty"`
+	Kind            TaskEntryKind       `json:"kind"`
+	Review          *TaskReview         `json:"review,omitempty"`
+	ReviewEntryId   *int64              `json:"reviewEntryId,omitempty"`
+	Seq             int64               `json:"seq"`
+	Status          *TaskStatus         `json:"status,omitempty"`
+	Trust           TaskEntryTrust      `json:"trust"`
 }
 
 // TaskEntryDecision defines model for TaskEntry.Decision.
@@ -3865,13 +3869,18 @@ type TaskEntryCreate struct {
 	AnswersQuestionId *string `json:"answersQuestionId,omitempty"`
 
 	// Attachments Upload IDs from the assigned Bot. Each file must be at most 16 MiB so it can be delivered to a remote Runner. Supply text, attachments, or both.
-	Attachments *[]string            `json:"attachments,omitempty"`
-	Content     *string              `json:"content,omitempty"`
-	Kind        *TaskEntryCreateKind `json:"kind,omitempty"`
+	Attachments   *[]string            `json:"attachments,omitempty"`
+	Content       *string              `json:"content,omitempty"`
+	Items         *[]TaskFeedbackItem  `json:"items,omitempty"`
+	Kind          *TaskEntryCreateKind `json:"kind,omitempty"`
+	ReviewEntryId *int64               `json:"reviewEntryId,omitempty"`
 }
 
 // TaskEntryCreateKind defines model for TaskEntryCreate.Kind.
 type TaskEntryCreateKind string
+
+// TaskFeedbackItem defines model for TaskFeedbackItem.
+type TaskFeedbackItem = task.FeedbackItem
 
 // TaskLink An external object linked to the Task, such as a GitHub PR. The source that owns the namespace gives the meaning of type and key.
 type TaskLink struct {
@@ -3894,6 +3903,9 @@ type TaskQuestion struct {
 	SessionId int64    `json:"sessionId"`
 	Text      string   `json:"text"`
 }
+
+// TaskReview defines model for TaskReview.
+type TaskReview = task.Review
 
 // TaskSession A Session linked to a Task as history. The state is the outcome of its latest parent turn.
 type TaskSession struct {
@@ -3928,6 +3940,8 @@ type TaskSummary struct {
 	NextCheckAt          *int64         `json:"nextCheckAt,omitempty"`
 	Number               int64          `json:"number"`
 	ResponsibleSessionId *int64         `json:"responsibleSessionId,omitempty"`
+	Review               *TaskReview    `json:"review,omitempty"`
+	ReviewEntryId        *int64         `json:"reviewEntryId,omitempty"`
 	Revision             int64          `json:"revision"`
 	Status               TaskStatus     `json:"status"`
 	Title                string         `json:"title"`

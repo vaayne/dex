@@ -113,10 +113,10 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 		AccountTools: func(runtime string) []*engine.Extension {
 			ext := []*engine.Extension{session.AccountArtifactExtension(runtime, c.artifactTools()), session.AccountCheckExtension(runtime, c.reportAutomation)}
 			if tasks != nil {
-				ext = append(ext, tasktools.AccountTaskExtension(runtime, tasks.Handlers()))
+				ext = append(ext, tasktools.AccountTaskExtension(runtime, tasks.WithArtifacts(c.artifacts).Handlers()))
 			}
 			if events != nil {
-				ext = append(ext, events.AccountEventExtension(runtime))
+				ext = append(ext, events.AccountEventExtension(runtime), session.AccountPlanQuestionExtension(runtime, events.ToolAskUser))
 			}
 			if integrations != nil && integrations.channels != nil {
 				ext = append(ext, pairing.ChannelExtensions(runtime, c.accountChannelTools(integrations.channels))...)

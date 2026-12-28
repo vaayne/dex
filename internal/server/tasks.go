@@ -116,6 +116,13 @@ func (h *handler) CreateTaskEntry(ctx context.Context, req api.CreateTaskEntryRe
 	}
 	tasks := h.taskRecords(ctx)
 	p := tasksvc.PostEntryParams{Kind: stringValue(b.Kind), Content: deref(b.Content), AnswersQuestionID: b.AnswersQuestionId}
+	if b.ReviewEntryId != nil || b.Items != nil {
+		if rev == nil || b.ReviewEntryId == nil || *b.ReviewEntryId <= 0 || b.Items == nil || b.Attachments != nil {
+			return nil, errInvalid
+		}
+		p.ReviewEntryID = *b.ReviewEntryId
+		p.Items = *b.Items
+	}
 	if ids := derefSlice(b.Attachments); len(ids) > 0 {
 		assignee, err := tasks.Assignee(ctx, req.TaskKey)
 		if err != nil {
@@ -165,6 +172,7 @@ func taskSummary(row tasksvc.Summary) api.TaskSummary {
 	out.Goal, out.AcceptanceCriteria = new(row.Goal), new(t.AcceptanceCriteria)
 	out.AttentionReason = new(t.AttentionReason)
 	out.AcceptanceResult = new(t.AcceptanceResult)
+	out.Review, out.ReviewEntryId = row.Review, nonzero(row.ReviewEntryID)
 
 	if state := row.State(t); state != "" {
 		out.WorkState = new(api.TaskWorkState(state))
@@ -185,6 +193,17 @@ func taskEntry(e sqlc.TaskEntry) (api.TaskEntry, error) {
 	out := api.TaskEntry{
 		Id: e.ID, Seq: e.Seq, Kind: api.TaskEntryKind(e.Kind), ActorKind: e.ActorKind,
 		ActorBotId: e.ActorBotID, Trust: api.TaskEntryTrust(e.Trust), Content: e.Content, CreatedAt: e.CreatedAt,
+	}
+	if e.Trust != tasksvc.TrustExternal {
+		m, err := tasksvc.ReadReview(e.MetaJson)
+		if err != nil {
+			return out, err
+		}
+		out.Review = m.Review
+		out.ReviewEntryId = nonzero(m.ReviewEntryID)
+		if len(m.Items) > 0 {
+			out.Items = new(m.Items)
+		}
 	}
 	if e.EventID.Valid {
 		out.EventId = new(e.EventID.String)

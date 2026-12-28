@@ -45,18 +45,20 @@ type TaskNewArgs struct {
 }
 
 type TaskUpdateArgs struct {
-	AssigneeBotID *string `json:"assigneeBotId,omitzero"`
-	Result        string  `json:"result,omitempty"`
-	ID            string  `json:"id"`
-	Title         string  `json:"title,omitempty"`
-	Status        string  `json:"status,omitempty"`
+	Review        *tasksvc.Review `json:"review,omitempty"`
+	AssigneeBotID *string         `json:"assigneeBotId,omitzero"`
+	Result        string          `json:"result,omitempty"`
+	ID            string          `json:"id"`
+	Title         string          `json:"title,omitempty"`
+	Status        string          `json:"status,omitempty"`
 }
 
 type TaskPostArgs struct {
-	ID                string  `json:"id"`
-	Kind              string  `json:"kind,omitempty"`
-	Content           string  `json:"content"`
-	AnswersQuestionID *string `json:"answersQuestionId,omitempty"`
+	Review            *tasksvc.Review `json:"review,omitempty"`
+	ID                string          `json:"id"`
+	Kind              string          `json:"kind,omitempty"`
+	Content           string          `json:"content"`
+	AnswersQuestionID *string         `json:"answersQuestionId,omitempty"`
 }
 
 type TaskSession struct {
@@ -86,6 +88,7 @@ type TaskInfo struct {
 
 // TaskEntryInfo omits content for entries from Event Plugins.
 type TaskEntryInfo struct {
+	tasksvc.ReviewMeta
 	tasksvc.EntryAttachments
 	ID          int64   `json:"id,omitzero"`
 	Seq         int64   `json:"seq"`
@@ -160,11 +163,13 @@ func taskExtension(handlers TaskTools, bind func(engine.ContextJSONTool, bool) *
 	str := map[string]any{"type": "string", "minLength": 1}
 	id := taskIDSchema()
 	enum := taskEnum
+	item := engine.ObjectSchema([]string{"number", "change", "sample", "after"}, map[string]any{"number": map[string]any{"type": "integer", "minimum": 1}, "change": str, "sample": str, "before": str, "after": str, "beforeUrl": str, "afterUrl": str, "mobileBeforeUrl": str, "mobileAfterUrl": str})
+	review := engine.ObjectSchema([]string{"type", "summary", "gap", "next", "items"}, map[string]any{"type": enum("plan", "delivery", "diagnostic"), "summary": str, "gap": str, "next": str, "details": str, "previousEntryId": map[string]any{"type": "integer"}, "planEntryId": map[string]any{"type": "integer"}, "items": map[string]any{"type": "array", "minItems": 1, "maxItems": 3, "items": item}})
 	statuses := []string{"ready", "in_progress", "in_review", "done", "cancelled"}
 	tools := []*durable.ToolRegistration{
 		bind(readTool(handlers), false),
 		bind(engine.NewContextJSONTool("task_post", "Post a note, decision, or artifact on any Task. Posts from the assignee Main on user, wake, or child input steer active delivery and return in_review to in_progress. On those inputs, use answersQuestionId from task_read to answer an ordinary question.",
-			engine.ObjectSchema([]string{"id", "content"}, map[string]any{"id": id, "content": str, "kind": enum("note", "decision", "artifact"), "answersQuestionId": str}), handlers.Post != nil, handlers.Post), false),
+			engine.ObjectSchema([]string{"id", "content"}, map[string]any{"id": id, "content": str, "review": review, "kind": enum("note", "decision", "artifact"), "answersQuestionId": str}), handlers.Post != nil, handlers.Post), false),
 	}
 	tools = append(tools,
 		bind(engine.NewContextJSONTool("task_list", "List up to 50 Tasks across Bots, newest update first. The default status filter is open. Set assigneeBotId to filter by Bot.",
@@ -175,7 +180,7 @@ func taskExtension(handlers TaskTools, bind func(engine.ContextJSONTool, bool) *
 			engine.ObjectSchema([]string{"id"}, map[string]any{
 				"id":     id,
 				"title":  map[string]any{"type": "string", "minLength": 1, "maxLength": 160},
-				"status": enum(statuses...), "result": str, "assigneeBotId": str,
+				"status": enum(statuses...), "result": str, "review": review, "assigneeBotId": str,
 			}), handlers.Update != nil, handlers.Update).WithRunInputs(), false),
 	)
 	return &durable.Extension{Name: "tasks", Tools: tools}

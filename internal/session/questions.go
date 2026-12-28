@@ -106,14 +106,18 @@ func (s *Service) askQuestion(ctx context.Context, r engine.TaskContext, a AskUs
 		return QuestionInfo{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	info, sessionID, err := s.askIn(ctx, q, r, text, options, encoded, action)
+	info, sessionID, err := s.askIn(ctx, q, r, text, options, encoded, action, a.PlanEntryID)
 	if err != nil || sessionID == 0 {
 		return info, err
 	}
 	if err := tx.Commit(); err != nil {
 		return QuestionInfo{}, err
 	}
-	s.Changes.Publish(change.TopicSessions, change.TopicBoard)
+	if s.accountTasks == nil {
+		s.Changes.Publish(change.TopicSessions, change.TopicBoard)
+	} else if conv, err := s.q.GetSession(context.WithoutCancel(ctx), sessionID); err == nil {
+		s.Changes.PublishFor(conv.UserID, change.TopicSessions, change.TopicBoard)
+	}
 	s.signal(sessionID)
 	return info, nil
 }
@@ -138,8 +142,26 @@ func questionText(a AskUserArgs) (string, []string, string, error) {
 
 // askIn saves a question in the write transaction of q. It returns the session of a new question,
 // or 0 for a replay of the same tool call, which writes nothing.
-func (s *Service) askIn(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, text string, options []string, encoded string, action *questionAction) (QuestionInfo, int64, error) {
+func (s *Service) askIn(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, text string, options []string, encoded string, action *questionAction, planID int64) (QuestionInfo, int64, error) {
+	var conv sqlc.Session
+	var source sqlc.Submission
+	if s.accountTasks != nil {
+		if planID <= 0 || action != nil || s.accountTasks.ToolSource == nil {
+			return QuestionInfo{}, 0, ErrQuestionInvalid
+		}
+		var err error
+		conv, source, err = s.accountTasks.ToolSource(ctx, q, r)
+		if err != nil {
+			return QuestionInfo{}, 0, err
+		}
+		if source.Source != db.SourceTask {
+			return QuestionInfo{}, 0, ErrQuestionInvalid
+		}
+	}
 	if prior, err := q.GetQuestionByOperation(ctx, r.Key); err == nil {
+		if s.accountTasks != nil && (prior.SessionID != conv.ID || prior.SourceSubmissionID != source.ID) {
+			return QuestionInfo{}, 0, ErrQuestionInvalid
+		}
 		stored, err := questionOf(prior)
 		if err != nil {
 			return QuestionInfo{}, 0, err
@@ -148,9 +170,12 @@ func (s *Service) askIn(ctx context.Context, q *sqlc.Queries, r engine.TaskConte
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return QuestionInfo{}, 0, err
 	}
-	conv, source, err := liveToolSource(ctx, q, r)
-	if err != nil {
-		return QuestionInfo{}, 0, err
+	if s.accountTasks == nil {
+		var err error
+		conv, source, err = liveToolSource(ctx, q, r)
+		if err != nil {
+			return QuestionInfo{}, 0, err
+		}
 	}
 	if dreaming, err := InDream(ctx, q, conv); err != nil {
 		return QuestionInfo{}, 0, err
@@ -176,13 +201,26 @@ func (s *Service) askIn(ctx context.Context, q *sqlc.Queries, r engine.TaskConte
 		return QuestionInfo{}, 0, errQuestionOpen
 	}
 	id := uuid.NewV7().String()
-	params := sqlc.CreateQuestionParams{ID: id, BotID: r.BotID, SessionID: conv.ID, SourceSubmissionID: source.ID, ToolOperationKey: r.Key, Text: text, OptionsJson: encoded, CreatedAt: s.now().UnixMilli()}
+	if planID != 0 {
+		t, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: source.ID, SessionID: conv.ID})
+		if err != nil || action != nil || t.UserID != conv.UserID || t.ResponsibleSessionID.Int64 != conv.ID {
+			return QuestionInfo{}, 0, ErrQuestionInvalid
+		}
+		if err := tasksvc.NewLedger(q).BindPlanQuestion(ctx, t, planID, id, s.now().UnixMilli()); err != nil {
+			if errors.Is(err, tasksvc.ErrRevision) {
+				return QuestionInfo{}, 0, ErrQuestionInvalid
+			}
+			return QuestionInfo{}, 0, err
+		}
+		text = fmt.Sprintf("[Plan #%d] %s", planID, text)
+	}
+	params := sqlc.CreateQuestionParams{ID: id, BotID: conv.BotID, SessionID: conv.ID, SourceSubmissionID: source.ID, ToolOperationKey: r.Key, Text: text, OptionsJson: encoded, CreatedAt: s.now().UnixMilli()}
 	action.store(&params)
 	if err := q.CreateQuestion(ctx, params); err != nil {
 		return QuestionInfo{}, 0, err
 	}
 	inputIDs := r.RunInputIDs
-	if len(inputIDs) == 0 {
+	if len(inputIDs) == 0 || s.accountTasks != nil {
 		inputIDs = []string{source.ID}
 	}
 	for _, inputID := range inputIDs {

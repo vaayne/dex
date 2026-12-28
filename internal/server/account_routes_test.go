@@ -145,6 +145,25 @@ func TestUserFindsEveryOpenAPIOperationInAccountRoutes(t *testing.T) {
 			t.Errorf("stale account operation %q", id)
 		}
 	}
+	for _, contract := range []struct {
+		schema     string
+		properties []string
+	}{
+		{"TaskSummary", []string{"review", "reviewEntryId"}},
+		{"TaskEntry", []string{"review", "reviewEntryId", "items"}},
+		{"TaskEntryCreate", []string{"reviewEntryId", "items"}},
+	} {
+		ref := spec.Components.Schemas[contract.schema]
+		if ref == nil || ref.Value == nil {
+			t.Errorf("missing Task review schema %s", contract.schema)
+			continue
+		}
+		for _, name := range contract.properties {
+			if ref.Value.Properties[name] == nil {
+				t.Errorf("missing Task review property %s.%s", contract.schema, name)
+			}
+		}
+	}
 }
 
 var operationPathParam = regexp.MustCompile(`\{[^}]+\}`)

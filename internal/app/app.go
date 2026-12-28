@@ -190,7 +190,8 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		tasks.SetDeliveryAuthorization(account.PinTaskDelivery)
 		sessions.ConfigureTasks(tasks)
 		sessions.ConfigureAccountTasks(session.AccountTaskExecution{
-			Check: account.CheckTaskDelivery,
+			ToolSource: account.TaskToolSource,
+			Check:      account.CheckTaskDelivery,
 			Submit: func(ctx context.Context, delivery sqlc.Session, input engine.Input) (*engine.Submission, error) {
 				chat, err := chats.For(delivery.UserID)
 				if err != nil {
@@ -514,6 +515,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		native.Catalog.SetDexOARConfig(dexoar.Config{ScriptPath: cfg.DexOARScript})
 	}
 	artifacts = artifact.New(cfg.DataDir, native.ReadWorkspaceFile)
+	taskToolService.Artifacts = artifacts
 	artifacts.Changes = changes
 	bg.ConfigureEnvOpener(native.ExecEnv)
 	sessions = session.New(conn, native, time.Now, func(key string) { bots.Notify(key) }, func(id int64) {

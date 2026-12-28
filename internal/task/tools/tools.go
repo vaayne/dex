@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vaayne/dex/internal/artifact"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/session"
@@ -22,6 +23,7 @@ var ErrInvalid = errors.New("invalid task tool call")
 
 // Service checks the caller and applies each change with its replay record in one transaction.
 type Service struct {
+	Artifacts         *artifact.Service
 	db                *sql.DB
 	q                 *sqlc.Queries
 	now               func() time.Time
@@ -58,6 +60,13 @@ func (s *Service) ConfigureAttachmentCopy(transfer func(context.Context, engine.
 // Handlers binds the engine tools to this service.
 func (s *Service) Handlers() TaskTools {
 	return TaskTools{List: s.List, Read: s.Read, New: s.New, Update: s.Update, Post: s.Post}
+}
+
+// WithArtifacts binds Task evidence to the calling account's Artifact store.
+func (s *Service) WithArtifacts(store *artifact.Service) *Service {
+	scoped := *s
+	scoped.Artifacts = store
+	return &scoped
 }
 
 func invalid(format string, args ...any) error {
@@ -130,6 +139,7 @@ func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action
 		return zero, err
 	}
 	ledger := s.tasks.Ledger(q)
+	ledger.Artifacts = s.Artifacts
 	result, err := change(q, ledger, conv, actor, session.ToolInput(source, s.channelUserOrigin), s.now().UnixMilli())
 	if err != nil {
 		return zero, err
@@ -172,13 +182,13 @@ func (s *Service) Post(ctx context.Context, c engine.TaskContext, a TaskPostArgs
 		if err != nil {
 			return TaskEntryInfo{}, err
 		}
-		entry, err := l.PostEntry(ctx, actor, source, task, tasksvc.PostEntryParams{Kind: a.Kind, Content: a.Content, AnswersQuestionID: a.AnswersQuestionID}, now)
+		entry, err := l.PostEntry(ctx, actor, source, task, tasksvc.PostEntryParams{Review: a.Review, Kind: a.Kind, Content: a.Content, AnswersQuestionID: a.AnswersQuestionID}, now)
 		return TaskEntryInfo{ID: entry.ID, Seq: entry.Seq, Kind: entry.Kind, Trust: entry.Trust, CreatedAt: entry.CreatedAt}, err
 	})
 }
 
 func (s *Service) Update(ctx context.Context, c engine.TaskContext, a TaskUpdateArgs) (TaskInfo, error) {
-	p := tasksvc.UpdateParams{AssigneeBotID: a.AssigneeBotID}
+	p := tasksvc.UpdateParams{Review: a.Review, AssigneeBotID: a.AssigneeBotID}
 	if a.Title != "" {
 		title, err := tasksvc.Title(a.Title)
 		if err != nil {

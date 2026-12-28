@@ -15,10 +15,11 @@ import (
 
 // AccountTaskExecution binds the receipt worker to an account's native engine.
 type AccountTaskExecution struct {
-	Check  func(context.Context, *sqlc.Queries, sqlc.Session, string) (string, error)
-	Submit func(context.Context, sqlc.Session, engine.Input) (*engine.Submission, error)
-	Stop   func(context.Context, sqlc.Session) error
-	Denied error
+	ToolSource func(context.Context, *sqlc.Queries, engine.TaskContext) (sqlc.Session, sqlc.Submission, error)
+	Check      func(context.Context, *sqlc.Queries, sqlc.Session, string) (string, error)
+	Submit     func(context.Context, sqlc.Session, engine.Input) (*engine.Submission, error)
+	Stop       func(context.Context, sqlc.Session) error
+	Denied     error
 }
 
 func (s *Service) ConfigureAccountTasks(execution AccountTaskExecution) {

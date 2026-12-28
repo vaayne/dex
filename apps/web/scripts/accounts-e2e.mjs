@@ -255,6 +255,10 @@ async function browserScenario() {
     });
 
     console.log("Desktop and mobile captures, with both themes");
+    await Promise.all([
+      owner.waitForResponse((r) => r.url().endsWith("/api/settings/users/grants") && r.status() === 204),
+      owner.getByRole("switch", { name: "Studio", exact: true }).click(),
+    ]);
     await mkdir(screenshots, { recursive: true, mode: 0o700 });
 
     for (const width of ["desktop", "mobile"]) {
@@ -271,11 +275,20 @@ async function browserScenario() {
         await restrictToLocalFixture(page);
         await call(page.request, "POST", "/api/session", 204, { token });
         await page.goto(origin + "/board");
-        await page.getByRole("link", { name: /Prepare the materials/ }).waitFor();
-
-        if (!mobile) {
-          await page.getByRole("heading", { name: "Prepare the materials", exact: true }).waitFor();
+        const taskLink = page.getByRole("link", { name: /Prepare the materials/ });
+        await taskLink.waitFor();
+        await page.getByText("Loading attention items…", { exact: true }).waitFor({ state: "hidden" });
+        if (mobile) {
+          await taskLink.click();
+        } else {
+          await page
+            .getByRole("navigation", { name: "Bots", exact: true })
+            .getByRole("link", { name: /^Studio/ })
+            .waitFor();
         }
+        await page.getByRole("heading", { name: "Prepare the materials", exact: true }).waitFor();
+        await page.getByRole("button", { name: "Assignee Bot" }).getByText("Studio", { exact: true }).waitFor();
+        await page.getByRole("status", { name: "Loading", exact: true }).first().waitFor({ state: "hidden" });
 
         await page.waitForFunction(
           (dark) => document.documentElement.classList.contains("dark") === dark,

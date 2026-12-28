@@ -1,9 +1,10 @@
+import { ReviewSummary } from "./task-review";
 import { useState } from "react";
 import { formatDistanceToNow } from "date-fns";
 import { Link } from "@tanstack/react-router";
 import { useMutation } from "@tanstack/react-query";
 import { Check, ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
-import type { AutomationResultSummary, BoardAttentionSession } from "../api/generated/types.gen";
+import type { AutomationResultSummary, BoardAttentionSession, TaskSummary } from "../api/generated/types.gen";
 import { sendMessage } from "../api/generated/sdk.gen";
 import { playHaptic } from "../lib/native-host";
 import { refreshBoardAttention, refreshSessions } from "../lib/queries";
@@ -70,6 +71,7 @@ function shortTime(timestamp: number) {
 }
 
 export function QuestionRow({
+  plan,
   bot,
   session,
   onNavigate,
@@ -79,6 +81,7 @@ export function QuestionRow({
 }: {
   bot: RowBotIdentity;
   session: BoardAttentionSession;
+  plan?: TaskSummary;
   onNavigate?: () => void;
   questionId: string;
   text: string;
@@ -142,6 +145,11 @@ export function QuestionRow({
 
   return (
     <li className="space-y-2.5 px-2 py-3">
+      {plan ? (
+        <Link className="block pl-8" to="/board/$taskKey" params={{ taskKey: plan.key }}>
+          <ReviewSummary task={plan} />
+        </Link>
+      ) : null}
       {summary}
       <div className="flex flex-wrap items-center gap-2 pl-8">
         {uniqueOptions.map((choice) => (
