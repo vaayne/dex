@@ -44,6 +44,12 @@ func (s *Service) userSubscription(ctx context.Context, q *sqlc.Queries, id stri
 func (s *Service) checkSubscriptionWrite(ctx context.Context, q *sqlc.Queries, id string) error {
 	row, err := s.userSubscription(ctx, q, id)
 	if err == nil && s.accountEvents != nil {
+		if row.Mode == "collect" && row.AccountGrant == "" {
+			if _, wsErr := q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: row.UserID, BotID: row.BotID}); wsErr != nil {
+				return s.accountEvents.Denied
+			}
+			return nil
+		}
 		err = s.accountEvents.Check(ctx, q, row.UserID, row.BotID, row.AccountGrant)
 	}
 	return err

@@ -143,7 +143,15 @@ func (h *accountHandler) checkPersonalCLISelection(ctx context.Context, q *sqlc.
 		return nil
 	}
 	if s.RunnerID == "" || s.RunnerID != p.RunnerID {
-		return account.ErrDenied
+		if _, err := q.AccountAdminEpoch(ctx, user); errors.Is(err, sql.ErrNoRows) {
+			return account.ErrDenied
+		} else if err != nil {
+			return err
+		}
+		if _, err := runner.PersonalEnrollment(ctx, q, user, p.RunnerID); err != nil {
+			return account.ErrDenied
+		}
+		return nil
 	}
 	bound, err := q.AccountSessionRunnerEnrollment(ctx, s.ID)
 	if err != nil {

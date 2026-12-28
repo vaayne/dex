@@ -7,7 +7,9 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
@@ -92,6 +94,20 @@ func PinAutomation(ctx context.Context, q *sqlc.Queries, a sqlc.Automation, targ
 		grant, skipped = string(raw), session.ErrAutomationNoModel
 	} else {
 		grant, err = pinChatAuthorization(ctx, q, a.UserID, a.BotID, ref.BotID, input.Model, binding)
+		if errors.Is(err, ErrDenied) && host {
+			p, pErr := q.GetOwnedAccountProvider(ctx, sqlc.GetOwnedAccountProviderParams{UserID: a.UserID, ID: input.Model.Provider})
+			if pErr == nil && p.Api == "oar" && slices.Contains(strings.Split(p.Models, ","), input.Model.ModelID) {
+				access, aErr := q.AccountBotAccess(ctx, sqlc.AccountBotAccessParams{UserID: a.UserID, RuntimeID: ref.BotID})
+				if aErr == nil {
+					cliAuth := cliAuthorization{Model: input.Model, ProviderVersion: p.CreatedAt, BotVersion: access, Runner: binding, Cwd: project.Cwd}
+					if _, checkErr := cliAuth.provider(ctx, q, a.UserID, ref.BotID); checkErr == nil {
+						var raw []byte
+						raw, err = json.Marshal(chatAuthorization{Runner: binding, CLI: &cliAuth})
+						grant = string(raw)
+					}
+				}
+			}
+		}
 		if err != nil {
 			return "", project, err
 		}

@@ -26,6 +26,7 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 	uploads := http.MaxBytesHandler(mux, upload.MaxSize+64<<10)
 	avatars := http.MaxBytesHandler(mux, bot.AvatarMaxSize+64<<10)
 	integrationRequests := http.MaxBytesHandler(mux, 2<<20)
+	pluginPackages := http.MaxBytesHandler(mux, 8<<20)
 	return http.NewCrossOriginProtection().Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if r.URL.Path != path.Clean(r.URL.Path) || r.URL.RawPath != "" {
@@ -227,6 +228,7 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 			"PUT /api/settings/plugins/{name}/tools/config", "PUT /api/settings/plugins/{name}/tools/secrets/{secret}",
 			"GET /api/bots/{botId}/integrations/plugin-tools", "PUT /api/bots/{botId}/integrations/plugin-tools":
 			admin = true
+			limited = pluginPackages
 			if h.PluginHost == nil {
 				writeError(w, http.StatusServiceUnavailable, "plugins unavailable")
 				return

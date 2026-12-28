@@ -446,7 +446,7 @@ func (h *accountHandler) SetProvider(ctx context.Context, req api.SetProviderReq
 }
 
 func accountRunner(row sqlc.AccountRunnersRow) api.Runner {
-	return api.Runner{Id: row.ID, Name: row.Name, Description: optional(row.Description), Kind: api.RunnerKindRunner, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}
+	return api.Runner{Id: row.ID, Name: row.Name, Description: optional(row.Description), Kind: api.RunnerKindRunner, Runner: &api.RunnerStatus{}, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}
 }
 func (h *accountHandler) ListRunners(ctx context.Context, _ api.ListRunnersRequestObject) (api.ListRunnersResponseObject, error) {
 	user := accountID(ctx)

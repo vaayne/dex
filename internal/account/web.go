@@ -101,6 +101,11 @@ func (c *Chat) PinWeb(ctx context.Context, q *sqlc.Queries, s sqlc.Session, id s
 				return session.AccountWebGrant{}, engine.ErrNoModel
 			}
 		}
+		if err == nil && ref.ID != 0 {
+			if busyErr := c.bots.CheckWakeModelBusy(ctx, ref, input.Model); busyErr != nil {
+				return session.AccountWebGrant{}, busyErr
+			}
+		}
 		return session.AccountWebGrant{Options: input.Options, Grant: input.ChatGrant}, err
 	}
 	if _, err := q.TaskDeliveryGrant(ctx, sqlc.TaskDeliveryGrantParams{UserID: s.UserID, SourceID: id}); err != nil {

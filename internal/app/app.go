@@ -128,6 +128,7 @@ type App struct {
 	sysops          *sysops.Manager
 	handler         http.Handler
 	sessions        *session.Service
+	bg              *background.Manager
 	jobs            *scheduler.Scheduler
 	cancel          context.CancelFunc
 	wg              sync.WaitGroup
@@ -195,6 +196,13 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	})
 	sessions.Changes = changes
 	sessions.SetRuntimeMaintenance(chats)
+	bg := background.New(conn, time.Now, cfg.Background, session.StoreProcessWake, sessions.WakeSession)
+	if err := bg.Recover(ctx); err != nil {
+		cancel()
+		_ = envs.Close(context.WithoutCancel(ctx))
+		return nil, errors.Join(err, chats.Close(context.WithoutCancel(ctx)), conn.Close())
+	}
+	sessions.ConfigureBackground(bg)
 	sessions.ConfigureAccountArtifacts(func(user string) (*artifact.Service, error) {
 		chat, err := chats.For(user)
 		if err != nil {
@@ -496,7 +504,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		_ = envs.Close(context.WithoutCancel(ctx))
 		return nil, errors.Join(err, chats.Close(context.WithoutCancel(ctx)), eventHost.Close(), conn.Close())
 	}
-	app := &App{queueDream: queueDream, dataLock: lock, db: conn, chats: chats, envs: envs, accountRunners: machines, accountChannels: channelHub, pluginHost: eventHost, sysops: system, jobs: jobs, cancel: cancel, handler: apiHandler, sessions: sessions}
+	app := &App{queueDream: queueDream, dataLock: lock, db: conn, chats: chats, envs: envs, accountRunners: machines, accountChannels: channelHub, pluginHost: eventHost, sysops: system, jobs: jobs, cancel: cancel, handler: apiHandler, sessions: sessions, bg: bg}
 	app.wg.Go(func() { sessions.Run(runCtx) })
 	jobs.Start(runCtx)
 	return app, nil
@@ -518,6 +526,9 @@ func (a *App) Cancel() { a.cancel() }
 func (a *App) Close() error {
 	a.sysops.Close()
 	a.Cancel()
+	if a.bg != nil {
+		a.bg.Close()
+	}
 	a.accountChannels.close()
 	envsErr := a.envs.Close(context.Background())
 	a.jobs.Close()

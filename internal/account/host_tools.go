@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"maps"
+	"path/filepath"
 
 	"github.com/vaayne/dex/harness/env"
 	"github.com/vaayne/dex/internal/db/sqlc"
@@ -83,6 +84,53 @@ func (c *Chat) openHostExecution(ctx context.Context, call engine.TaskContext, e
 		return nil, snapshot, nil, err
 	}
 	return execution, snapshot, release, nil
+}
+
+func (c *Chat) startHostProcess(ctx context.Context, call engine.TaskContext, args session.ProcessStartArgs, start func(context.Context, engine.TaskContext, session.ProcessStartArgs) (session.MonitorInfo, error)) (session.MonitorInfo, error) {
+	handle, cwd, err := c.openHostTool(ctx, call)
+	if err != nil {
+		return session.MonitorInfo{}, err
+	}
+	defer func() { _ = handle.Close(context.WithoutCancel(ctx)) }()
+	var vars map[string]string
+	if handle.Kind() == runner.KindLocal {
+		credentials, err := settings.HostOnePassword(ctx, c.q)
+		if err != nil {
+			return session.MonitorInfo{}, err
+		}
+		vars = c.bots.HostCommandEnv(ctx, credentials)
+	}
+	var snapshot vault.Snapshot
+	if c.vault != nil {
+		snapshot, err = c.vault.LoadWorkspace(ctx, call.BotID)
+		if err != nil {
+			return session.MonitorInfo{}, err
+		}
+	}
+	resolved, err := snapshot.CommandEnv(args.Env, args.Vault)
+	if err != nil {
+		return session.MonitorInfo{}, err
+	}
+	args.Env, args.MaskOutput = resolved, snapshot.Mask
+	args.RunnerID = runner.LocalID
+	if handle.Kind() != runner.KindLocal {
+		var auth chatAuthorization
+		if json.Unmarshal([]byte(call.AccountGrant), &auth) == nil && auth.Runner.ID != "" {
+			args.RunnerID = auth.Runner.ID
+		}
+	}
+	args.BaseEnv = vars
+	args.InheritEnv = handle.Kind() != runner.KindLocal
+	args.EnvKind = handle.Kind()
+	args.Workspace = handle.Workspace()
+	if args.Cwd == "" {
+		args.Cwd = cwd
+	}
+	args.OutputDir = filepath.Join(c.dir, "agents", call.BotID, "background")
+	if args.InheritEnv {
+		args.OutputDir = runner.JoinTargetPath(args.Workspace, ".dex", "background")
+	}
+	return start(ctx, call, args)
 }
 
 func (c *Chat) previewRunner(ctx context.Context, call engine.TaskContext, id string) (*outbound.Client, error) {

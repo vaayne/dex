@@ -119,8 +119,8 @@ func MonitorExtension(runtime engine.ExtensionRuntime, tools MonitorTools) *engi
 	})
 }
 
-func (s *Service) AccountMonitorExtension(bot string, cli engine.CLITools) *engine.Extension {
-	tools := MonitorTools{Set: s.ToolMonitorSet, List: s.ToolMonitorList, Stop: s.ToolMonitorStop}
+func (s *Service) AccountMonitorExtension(bot string, cli engine.CLITools, startProcess func(context.Context, engine.TaskContext, ProcessStartArgs) (MonitorInfo, error)) *engine.Extension {
+	tools := MonitorTools{StartProcess: startProcess, Set: s.ToolMonitorSet, List: s.ToolMonitorList, Stop: s.ToolMonitorStop}
 	return monitorExtension(engine.ExtensionRuntime{}, tools, func(tool engine.ContextJSONTool, readOnly bool) *durable.ToolRegistration {
 		return cli.Expose(tool.AccountNative(bot), tool, readOnly)
 	})
@@ -200,6 +200,9 @@ func monitorExtension(runtime engine.ExtensionRuntime, tools MonitorTools, bind 
 						return MonitorInfo{}, errors.New("a command that starts at once takes no schedule or prompt")
 					}
 					args := ProcessStartArgs{Command: command, Env: a.Env, Vault: a.Vault, Timeout: a.Timeout, Label: a.Label, Wake: a.Wake, Cwd: a.Cwd}
+					if runtime.Environment == nil {
+						return tools.StartProcess(ctx, source, args)
+					}
 					resolved, err := runtime.Secrets.CommandEnv(args.Env, args.Vault)
 					if err != nil {
 						return MonitorInfo{}, err

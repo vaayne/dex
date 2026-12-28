@@ -184,7 +184,9 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 					session.RoutineCheckInstructions(),
 					session.GenUIExtension(),
 					engine.TaskDeliveryTools(),
-					events.AccountMonitorExtension(runtime, cli),
+					events.AccountMonitorExtension(runtime, cli, func(ctx context.Context, call engine.TaskContext, args session.ProcessStartArgs) (session.MonitorInfo, error) {
+						return c.startHostProcess(ctx, call, args, events.ToolProcessStart)
+					}),
 					session.AccountDreamMessageExtension(runtime, cli, func(ctx context.Context, call engine.TaskContext, args session.DreamMessageRequest) (session.DreamMessagePage, error) {
 						if _, err := dreamToolUser(ctx, q, user, call); err != nil {
 							return session.DreamMessagePage{}, err

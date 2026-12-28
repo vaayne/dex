@@ -312,8 +312,13 @@ func TestAccountTelegramUsesPrivateModelAndRejectsLateReply(t *testing.T) {
 		}
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("Content-Type", "application/json")
-		if strings.HasPrefix(path, "/channel-approvals/") && method == "POST" {
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if strings.HasPrefix(path, "/channel-approvals/") {
+			if token != "" {
+				req.AddCookie(&http.Cookie{Name: "dex_session", Value: token})
+			}
+			if method == "POST" {
+				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			}
 		}
 		if path == telegramHook {
 			req.Header.Set("X-Telegram-Bot-Api-Secret-Token", token)
@@ -481,7 +486,7 @@ func TestAccountTelegramUsesPrivateModelAndRejectsLateReply(t *testing.T) {
 	pollBody := fmt.Sprintf(`{"session":%q}`, registered.Session)
 	for _, token := range []string{owner, other} {
 		call("POST", registration+"/poll", token, pollBody, 404)
-		call("DELETE", feishuPath, token, "", 404)
+		call("DELETE", feishuPath, token, "", 200)
 	}
 	eventually(t, "private Feishu registration", func() (bool, any) {
 		err := json.Unmarshal([]byte(call("POST", registration+"/poll", member, pollBody, 200)), &registered)
@@ -492,7 +497,7 @@ func TestAccountTelegramUsesPrivateModelAndRejectsLateReply(t *testing.T) {
 	lark.waitReply(t, "Feishu WebSocket private answer")
 	call("PUT", feishuPath, member, `{"appId":"app","brand":"feishu","transport":"webhook","webhook":{"verificationToken":"fixture-verification"}}`, 200)
 	payload := string(feishuHookText(t, "private-hook", "creator", "p2p", "fixture-verification", "private Feishu callback"))
-	call("POST", feishuHook, "", string(feishuHookText(t, "forged", "creator", "p2p", "incorrect", "invalid Feishu callback")), 404)
+	call("POST", feishuHook, "", string(feishuHookText(t, "forged", "creator", "p2p", "incorrect", "invalid Feishu callback")), 401)
 	plans <- plan{answer: "Feishu callback private answer"}
 	call("POST", feishuHook, "", payload, 200)
 	lark.waitReply(t, "Feishu callback private answer")

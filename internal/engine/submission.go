@@ -540,6 +540,33 @@ func (a *Bots) clearMissingThinking(input *Input) {
 	}
 }
 
+// CheckWakeModelBusy reports ErrBusy when an active Task attention wake holds a different model.
+func (a *Bots) CheckWakeModelBusy(ctx context.Context, ref Ref, model ModelRef) error {
+	if ref.ID == 0 || model.ModelID == "" {
+		return nil
+	}
+	conversation, release, err := a.acquireConversation(ctx, ref, false)
+	if errors.Is(err, ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer release()
+	_, err = conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
+		doc, err := durable.TxDoc[harness.AgentState](tx, harness.AgentDoc, conversation.ID())
+		if err != nil {
+			return nil, err
+		}
+		state, err := durable.DecodeDoc[harness.AgentState](doc.Snapshot())
+		if err != nil {
+			return nil, err
+		}
+		return nil, checkWakeModelIn(tx, conversation.ID(), state.Model, model)
+	})
+	return err
+}
+
 // A separate Task attention turn can only request its pinned model.
 func checkWakeModelIn(tx durable.Tx, id durable.ConversationID, current *durable.ModelRef, model ModelRef) error {
 	if current == nil || current.Provider == model.Provider && current.ModelID == model.ModelID {

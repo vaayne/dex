@@ -48,7 +48,18 @@ func (c *Chat) ListIntegrationVault(ctx context.Context, botID string, store *va
 	if err != nil {
 		return nil, err
 	}
-	return store.ListWorkspace(ctx, runtime)
+	list, err := store.ListWorkspace(ctx, runtime)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := accountAdminEpoch(ctx, c.q, c.user); err == nil {
+		dexList, err := store.ListDex(ctx)
+		if err != nil {
+			return nil, err
+		}
+		list = append(dexList, list...)
+	}
+	return list, nil
 }
 
 func (c *Chat) EditIntegrationVault(ctx context.Context, botID, scope, name string, value *string, store *vault.Store) error {

@@ -73,6 +73,18 @@ func (s *Store) EditWorkspace(ctx context.Context, q *sqlc.Queries, runtime, nam
 	})
 }
 
+func (s *Store) ListDex(ctx context.Context) ([]Metadata, error) {
+	rows, err := s.q.VaultListEntries(ctx, sqlc.VaultListEntriesParams{Kind: kindDex, Owner: ""})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Metadata, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, Metadata{Name: row.Name, Scope: kindDex, UpdatedAt: time.UnixMilli(row.UpdatedAt).UTC()})
+	}
+	return out, nil
+}
+
 func (s *Store) ListWorkspace(ctx context.Context, runtime string) ([]Metadata, error) {
 	rows, err := s.q.VaultListEntries(ctx, sqlc.VaultListEntriesParams{Kind: kindCredential, Owner: workspaceOwner(runtime)})
 	if err != nil {
