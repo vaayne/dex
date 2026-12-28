@@ -84,7 +84,7 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 			if err := json.Unmarshal([]byte(grant), &auth); err != nil {
 				return nil
 			}
-			primary := providerTransport{q: q, user: user, runtimeID: runtime, model: auth.Primary.Model, grant: auth.Primary.Version, base: transport, runner: auth.Runner}
+			primary := providerTransport{q: q, user: user, runtimeID: runtime, model: auth.Primary.Model, grant: auth.Primary.Version, base: transport, runner: auth.Runner, taskAttention: auth.TaskAttention}
 			switch model {
 			case auth.Primary.Model:
 				if _, err := primary.authorize(ctx); err == nil {
@@ -211,10 +211,11 @@ type chatModelGrant struct {
 }
 
 type chatAuthorization struct {
-	Primary  chatModelGrant
-	Fallback chatModelGrant
-	Runner   runnerGrant       `json:",omitzero"`
-	CLI      *cliAuthorization `json:",omitempty"`
+	Primary       chatModelGrant
+	Fallback      chatModelGrant
+	Runner        runnerGrant       `json:",omitzero"`
+	CLI           *cliAuthorization `json:",omitempty"`
+	TaskAttention string            `json:",omitempty"`
 }
 
 func accountToolUser(ctx context.Context, q *sqlc.Queries, user string, call engine.TaskContext) (string, error) {
@@ -249,7 +250,7 @@ func authorizeChatModel(ctx context.Context, q *sqlc.Queries, user, runtime stri
 		_, err := grant.CLI.provider(ctx, q, user, runtime)
 		return err
 	}
-	primary := providerTransport{q: q, user: user, runtimeID: runtime, model: grant.Primary.Model, grant: grant.Primary.Version, runner: grant.Runner}
+	primary := providerTransport{q: q, user: user, runtimeID: runtime, model: grant.Primary.Model, grant: grant.Primary.Version, runner: grant.Runner, taskAttention: grant.TaskAttention}
 	source := primary
 	switch model {
 	case grant.Primary.Model:

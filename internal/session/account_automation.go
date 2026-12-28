@@ -3,11 +3,13 @@ package session
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/task"
 )
 
 // AccountAutomationExecution binds Automations to the initiating user's engine and grants.
@@ -57,6 +59,7 @@ func (s *Service) acceptsAccountInput(p sqlc.ListPendingSubmissionsRow) bool {
 	source := p.Source
 	return source == db.SourceTask || source == db.SourceAutomation && s.accountAutomation != nil ||
 		source == db.SourceEvent && s.accountEvents != nil ||
+		source == db.SourceWake && strings.HasPrefix(p.ID, task.AttentionWakeRootPrefix) ||
 		source == db.SourceUser && s.accountChannels != nil && p.AccountChannel
 }
 

@@ -43,6 +43,22 @@ func (s *Service) admitAccountTask(parent context.Context, pending sqlc.ListPend
 	if conv.AbortPending != 0 {
 		return errStopPending
 	}
+	if current.Source == db.SourceWake {
+		if !current.SourceKey.Valid || current.SourceKey.String != current.ID || current.UserID != conv.UserID {
+			return s.accountTaskAdmissionError(parent, current.ID, s.accountTasks.Denied)
+		}
+		err := s.submitAccountTask(parent, ctx, conv, engine.Input{
+			RequestID: current.ID, Content: current.Content, Kind: nativeKind(current.Source),
+			Origin: engine.IndependentRequestOrigin + current.ID, WhenBusy: "reject",
+			Source: "dex:" + conv.BotID + "/task-attention", ModelSuffix: systemTurnSuffix,
+		})
+		if errors.Is(err, engine.ErrBusy) {
+			// Keep the receipt pending and let later user inputs proceed.
+			// The active turn's settlement wakes the Session again.
+			return nil
+		}
+		return err
+	}
 	active, err := s.q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: current.ID, SessionID: conv.ID})
 	if err != nil {
 		return s.accountTaskAdmissionError(parent, current.ID, err)
@@ -74,25 +90,30 @@ func (s *Service) admitAccountTask(parent context.Context, pending sqlc.ListPend
 		}
 		input.Attachments = files
 	}
-	input.BeforeAdmission = func(ctx context.Context) error {
-		if _, err := s.accountTasks.Check(ctx, s.q, conv, current.ID); err != nil {
-			return err
-		}
-		return checkAdmission(ctx, s.q, current.ID)
-	}
 	input.RefreshContent = func(ctx context.Context) (string, error) {
 		return s.freezeTaskWake(ctx, current.ID, input.Attachments)
 	}
+	return s.submitAccountTask(parent, ctx, conv, input)
+}
+
+func (s *Service) submitAccountTask(parent, ctx context.Context, conv sqlc.Session, input engine.Input) error {
+	id := input.RequestID
+	input.BeforeAdmission = func(ctx context.Context) error {
+		if _, err := s.accountTasks.Check(ctx, s.q, conv, id); err != nil {
+			return err
+		}
+		return checkAdmission(ctx, s.q, id)
+	}
 	sub, err := s.accountTasks.Submit(ctx, conv, input)
 	if err != nil {
-		return s.accountTaskAdmissionError(parent, current.ID, err)
+		return s.accountTaskAdmissionError(parent, id, err)
 	}
-	if err := s.markAdmitted(ctx, current.ID); err != nil {
+	if err := s.markAdmitted(ctx, id); err != nil {
 		return err
 	}
 	s.activityChanged()
 	s.signal(conv.ID)
-	s.waitForNative(conv.ID, current.ID, sub)
+	s.waitForNative(conv.ID, id, sub)
 	return nil
 }
 

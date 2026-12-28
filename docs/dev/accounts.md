@@ -109,11 +109,24 @@ access to the Bot and model. The server checks the signed-in user and token
 before it sends transcript or change stream events. It rechecks idle change
 streams and closes them when the account or token expires.
 
-The account API supports private Web Sessions and Board attention. The
-Board reads Tasks, Sessions, Automations and Monitors for the signed-in
-user. Change events go only to that user's stream. The account Web client
-still hides new Sessions, file selection and host controls. Its sidebar and
-mobile tabs omit the host Board, Artifacts and Integrations.
+The Web client opens the signed-in user's Board, Sessions, Prompts,
+Artifacts, Automations, Events and Integrations. It supports creating
+Sessions and attaching files in the user's Bot workspace. The Board reads
+Tasks, Sessions, Automations and Monitors for that user. Change events go
+only to that user's stream. Personal Runner, Channel and user settings
+use the same account scope. Administrators can manage Users and Sharing.
+
+Host controls and host plugin execution remain restricted in account mode.
+The OpenAPI coverage table records route and permission coverage. A route
+probe establishes that the request reaches the designated handler. Each
+feature's tests establish the supported behavior. Earlier batch results
+record the state at their respective commits.
+
+An unregistered database still starts the legacy single-user service.
+Enrolled and legacy installations still use separate startup and routing
+paths. Physical Apple and Android devices, external non-production
+services, and a complete old data directory restore need environment
+verification.
 
 The server checks execution access separately. Shared Runner assignments
 require verified cleanup before the first handoff and every reassignment.

@@ -6,11 +6,13 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"strconv"
 	"strings"
 
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/task"
 )
 
 // PinTaskDelivery saves the model and grants for one delivery generation.
@@ -43,14 +45,23 @@ func PinTaskDelivery(ctx context.Context, q *sqlc.Queries, delivery sqlc.Session
 // CheckTaskDelivery checks the original grant at the account receipt boundary.
 // A replacement grant cannot authorize a receipt from an older generation.
 func CheckTaskDelivery(ctx context.Context, q *sqlc.Queries, delivery sqlc.Session, requestID string) (string, error) {
-	grant, err := q.TaskDeliveryGrant(ctx, sqlc.TaskDeliveryGrantParams{UserID: delivery.UserID, SourceID: requestID})
+	runtime, err := q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: delivery.UserID, BotID: delivery.BotID})
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrDenied
 	}
 	if err != nil {
 		return "", err
 	}
-	runtime, err := q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: delivery.UserID, BotID: delivery.BotID})
+	attention := strings.HasPrefix(requestID, task.AttentionWakeRootPrefix)
+	var grant string
+	if attention {
+		if delivery.ChannelKey != "main" || delivery.ParentID.Valid {
+			return "", ErrDenied
+		}
+		grant, err = taskAttentionGrant(ctx, q, delivery.UserID, runtime, requestID)
+	} else {
+		grant, err = q.TaskDeliveryGrant(ctx, sqlc.TaskDeliveryGrantParams{UserID: delivery.UserID, SourceID: requestID})
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrDenied
 	}
@@ -65,7 +76,25 @@ func CheckTaskDelivery(ctx context.Context, q *sqlc.Queries, delivery sqlc.Sessi
 	if _, err := primary.authorize(ctx); err != nil {
 		return "", err
 	}
+	if attention {
+		auth.TaskAttention = requestID
+		encoded, err := json.Marshal(auth)
+		return string(encoded), err
+	}
 	return grant, nil
+}
+
+func taskAttentionGrant(ctx context.Context, q *sqlc.Queries, user, runtime, id string) (string, error) {
+	suffix, ok := strings.CutPrefix(id, task.AttentionWakeRootPrefix)
+	taskID, remaining, taskOK := strings.Cut(suffix, ":")
+	generation, _, generationOK := strings.Cut(remaining, ":")
+	number, err := strconv.ParseInt(generation, 10, 64)
+	if !ok || !taskOK || !generationOK || err != nil {
+		return "", ErrDenied
+	}
+	return q.AccountTaskAttentionGrant(ctx, sqlc.AccountTaskAttentionGrantParams{
+		ID: id, TaskID: taskID, Generation: number, UserID: user, RuntimeID: runtime,
+	})
 }
 
 // TaskToolSource resolves a Task tool's calling account from its native input.
@@ -93,7 +122,8 @@ func TaskToolSource(ctx context.Context, q *sqlc.Queries, call engine.TaskContex
 	if err != nil {
 		return conv, src, err
 	}
-	if src.Source != db.SourceTask || src.SessionID != conv.ID || src.UserID != conv.UserID {
+	attention := src.Source == db.SourceWake && strings.HasPrefix(src.ID, task.AttentionWakeRootPrefix)
+	if (src.Source != db.SourceTask && !attention) || src.SessionID != conv.ID || src.UserID != conv.UserID {
 		return conv, src, ErrDenied
 	}
 	grant, err := CheckTaskDelivery(ctx, q, conv, src.ID)
@@ -138,8 +168,13 @@ func (c *Chat) submitAccountInput(ctx context.Context, delivery sqlc.Session, in
 		return nil, err
 	}
 	input.Model = auth.Primary.Model
+	input.TaskAttention = auth.TaskAttention != ""
 	if input.Instructions == "" {
-		input.Instructions = strings.TrimSpace(bot.Instructions + "\n" + bot.WorkInstructions)
+		extra := bot.WorkInstructions
+		if input.TaskAttention {
+			extra = bot.MainInstructions
+		}
+		input.Instructions = strings.TrimSpace(bot.Instructions + "\n" + extra)
 	}
 	input.ChatGrant = grant
 	return c.bots.Submit(ctx, ref, input)

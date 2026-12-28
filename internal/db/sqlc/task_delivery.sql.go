@@ -296,6 +296,56 @@ func (q *Queries) ListAccountTaskStopPendingSessions(ctx context.Context) ([]int
 	return items, nil
 }
 
+const listDueAccountTasks = `-- name: ListDueAccountTasks :many
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.user_id FROM tasks t JOIN task_delivery_grants g
+  ON g.task_id = t.id AND g.user_id = t.user_id AND g.generation = t.generation
+WHERE t.next_check_at <= ?1 AND t.status = 'in_progress' AND g.grant <> ''
+ORDER BY t.next_check_at, t.id LIMIT 100
+`
+
+func (q *Queries) ListDueAccountTasks(ctx context.Context, at sql.NullInt64) ([]Task, error) {
+	rows, err := q.db.QueryContext(ctx, listDueAccountTasks, at)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Task{}
+	for rows.Next() {
+		var i Task
+		if err := rows.Scan(
+			&i.ID,
+			&i.AssigneeBotID,
+			&i.Title,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Number,
+			&i.Status,
+			&i.CreatorKind,
+			&i.CreatorID,
+			&i.NextEntrySeq,
+			&i.Revision,
+			&i.ResponsibleSessionID,
+			&i.Generation,
+			&i.AcceptanceCriteria,
+			&i.LastMilestoneAt,
+			&i.NextCheckAt,
+			&i.AttentionReason,
+			&i.AcceptanceResult,
+			&i.UserID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDueTasks = `-- name: ListDueTasks :many
 SELECT id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, user_id FROM tasks WHERE next_check_at <= ?1 AND status = 'in_progress'
 ORDER BY next_check_at, id LIMIT 100

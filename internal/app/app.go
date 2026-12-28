@@ -299,6 +299,16 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			})
 		}
 		jobs := scheduler.New()
+		if err := jobs.Every("task-due-checks", cmp.Or(cfg.AutomationCheck, time.Minute), func(ctx context.Context) {
+			if err := tasks.ReconcileDue(ctx, time.Now()); err != nil && ctx.Err() == nil {
+				slog.Error("reconcile account Tasks", "err", err)
+			}
+		}); err != nil {
+			cancel()
+			jobs.Close()
+			machines.Close()
+			return nil, errors.Join(err, eventHost.Close(), conn.Close())
+		}
 		if err := jobs.Every("automations", cmp.Or(cfg.AutomationCheck, time.Minute), func(ctx context.Context) {
 			if err := automations.Check(ctx); err != nil && ctx.Err() == nil {
 				slog.Error("dispatch account Automations", "err", err)

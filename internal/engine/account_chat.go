@@ -84,7 +84,7 @@ func (a *Bots) accountChatGrant(runtime string, store durable.Storage) *Extensio
 	return &Extension{Name: "account-chat-grant", Hooks: []durable.HookRegistration{
 		harness.Hook(harness.GenerationTask, &harness.GenerationHooks{
 			BeforeRequest: func(ctx context.Context, request harness.GenerationRequest, api harness.HookAPI) (*harness.GenerationRequest, error) {
-				grant, err := currentChatGrant(ctx, api, store)
+				grant, err := currentChatGrant(ctx, api, store, api.TaskID())
 				if err != nil {
 					return nil, err
 				}
@@ -97,7 +97,7 @@ func (a *Bots) accountChatGrant(runtime string, store durable.Storage) *Extensio
 				if message.StopReason != ai.StopReasonStop && message.StopReason != ai.StopReasonLength && message.StopReason != ai.StopReasonToolUse {
 					return nil
 				}
-				grant, err := currentChatGrant(ctx, api, store)
+				grant, err := currentChatGrant(ctx, api, store, api.TaskID())
 				if err != nil {
 					return err
 				}
@@ -110,11 +110,7 @@ func (a *Bots) accountChatGrant(runtime string, store durable.Storage) *Extensio
 		}),
 		harness.Hook(harness.CompactionTask, &harness.CompactionHooks{
 			BeforeCompact: func(ctx context.Context, request harness.CompactionRequest, api harness.HookAPI) (*harness.CompactionDecision, error) {
-				if request.Reason != durable.CompactionManual {
-					return nil, nil
-				}
-				key := compactGrantKey(api.TaskID())
-				grant, err := readAccountActionGrant(ctx, api, key)
+				grant, err := accountCompactionGrant(ctx, api, store, request.Reason)
 				if err != nil {
 					return nil, err
 				}
@@ -127,13 +123,50 @@ func (a *Bots) accountChatGrant(runtime string, store durable.Storage) *Extensio
 	}}
 }
 
-func currentChatGrant(ctx context.Context, api harness.HookAPI, store durable.Storage) (string, error) {
+func accountCompactionGrant(ctx context.Context, api harness.HookAPI, store durable.Storage, reason durable.CompactionReason) (*accountActionGrant, error) {
+	switch reason {
+	case durable.CompactionManual:
+		return readAccountActionGrant(ctx, api, compactGrantKey(api.TaskID()))
+	case durable.CompactionThreshold:
+		child, err := store.Task(ctx, api.TaskID())
+		if err != nil {
+			return nil, err
+		}
+		if child == nil || child.Owner == nil || child.AbortRequested || child.ConversationID != api.ConversationID() {
+			return nil, errChatGrant
+		}
+		parent, err := store.Task(ctx, *child.Owner)
+		if err != nil {
+			return nil, err
+		}
+		if parent == nil || parent.Kind != harness.GenerationTask.Kind() || parent.AbortRequested || parent.ConversationID != api.ConversationID() {
+			return nil, errChatGrant
+		}
+		grant, err := currentChatGrant(ctx, api, store, parent.ID)
+		if err != nil {
+			return nil, err
+		}
+		agent, err := durable.Snapshot(ctx, api, harness.AgentDoc, api.ConversationID())
+		if err != nil {
+			return nil, err
+		}
+		if agent == nil || agent.Model == nil {
+			return nil, errChatGrant
+		}
+		return &accountActionGrant{Grant: grant, Model: ModelRef{Provider: agent.Model.Provider, ModelID: agent.Model.ModelID}}, nil
+	case durable.CompactionOverflow:
+		// Overflow recovery requires a model. Account compaction stays local.
+	}
+	return nil, errChatGrant
+}
+
+func currentChatGrant(ctx context.Context, api harness.HookAPI, store durable.Storage, generation durable.TaskID) (string, error) {
 	id := api.ConversationID()
 	live, err := durable.Snapshot(ctx, api, harness.LiveDoc, id)
 	if err != nil {
 		return "", err
 	}
-	if live == nil || live.Run == nil || live.Run.TaskID != api.TaskID() {
+	if live == nil || live.Run == nil || live.Run.TaskID != generation {
 		return "", errChatGrant
 	}
 	var grant string

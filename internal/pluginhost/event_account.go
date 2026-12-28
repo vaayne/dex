@@ -37,11 +37,6 @@ func (s *Service) userSubscription(ctx context.Context, q *sqlc.Queries, id stri
 }
 
 func (s *Service) checkSubscriptionWrite(ctx context.Context, q *sqlc.Queries, id string) error {
-	if s.accountEvents != nil {
-		if err := q.LockTaskWriter(ctx); err != nil {
-			return err
-		}
-	}
 	row, err := s.userSubscription(ctx, q, id)
 	if err == nil && s.accountEvents != nil {
 		err = s.accountEvents.Check(ctx, q, row.UserID, row.BotID, row.AccountGrant)

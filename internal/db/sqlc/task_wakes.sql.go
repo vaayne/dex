@@ -10,6 +10,39 @@ import (
 	"database/sql"
 )
 
+const accountTaskAttentionGrant = `-- name: AccountTaskAttentionGrant :one
+SELECT g.grant FROM submissions n
+JOIN sessions s ON s.id = n.session_id AND s.user_id = n.user_id
+JOIN bot_workspaces w ON w.user_id = s.user_id AND w.bot_id = s.bot_id
+JOIN tasks t ON t.id = ?1 AND t.user_id = s.user_id AND t.assignee_bot_id = s.bot_id
+JOIN task_delivery_grants g ON g.task_id = t.id AND g.user_id = t.user_id AND g.generation = t.generation
+WHERE n.id = ?2 AND n.source_key = n.id AND n.source = 'wake' AND n.status = 'pending'
+  AND s.user_id = ?3 AND s.channel_key = 'main' AND s.parent_id IS NULL AND s.abort_pending = 0
+  AND w.runtime_id = ?4 AND t.generation = ?5 AND t.status IN ('in_progress','in_review')
+`
+
+type AccountTaskAttentionGrantParams struct {
+	TaskID     string `json:"task_id"`
+	ID         string `json:"id"`
+	UserID     string `json:"user_id"`
+	RuntimeID  string `json:"runtime_id"`
+	Generation int64  `json:"generation"`
+}
+
+// Historical wakes have no source key. Only the original Task generation can authorize this receipt.
+func (q *Queries) AccountTaskAttentionGrant(ctx context.Context, arg AccountTaskAttentionGrantParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, accountTaskAttentionGrant,
+		arg.TaskID,
+		arg.ID,
+		arg.UserID,
+		arg.RuntimeID,
+		arg.Generation,
+	)
+	var grant string
+	err := row.Scan(&grant)
+	return grant, err
+}
+
 const clearTaskWakeAssociation = `-- name: ClearTaskWakeAssociation :exec
 DELETE FROM task_inputs WHERE submission_id = ?
 `
@@ -21,24 +54,38 @@ func (q *Queries) ClearTaskWakeAssociation(ctx context.Context, submissionID str
 
 const createMainAttentionWake = `-- name: CreateMainAttentionWake :execrows
 INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, when_busy, status, created_at, channel_context, user_id)
-VALUES (?1, ?2, ?3, 'null', NULL, '', 'wake', 'followUp', 'pending', ?4, '{}', (SELECT user_id FROM sessions WHERE id = ?2))
+SELECT ?1, s.id, ?2, 'null',
+    CASE WHEN CAST(?3 AS INTEGER) = 1 THEN ?1 ELSE NULL END,
+    '', 'wake', 'followUp', 'pending', ?4, '{}', s.user_id
+FROM sessions s WHERE s.id = ?5 AND (
+    CAST(?3 AS INTEGER) = 0 OR EXISTS (
+        SELECT 1 FROM task_delivery_grants g
+        WHERE g.task_id = ?6 AND g.generation = ?7 AND g.user_id = s.user_id AND g.grant <> ''
+    )
+)
 ON CONFLICT DO NOTHING
 `
 
 type CreateMainAttentionWakeParams struct {
-	ID        string `json:"id"`
-	SessionID int64  `json:"session_id"`
-	Content   string `json:"content"`
-	CreatedAt int64  `json:"created_at"`
+	ID         string `json:"id"`
+	Content    string `json:"content"`
+	Account    int64  `json:"account"`
+	CreatedAt  int64  `json:"created_at"`
+	SessionID  int64  `json:"session_id"`
+	TaskID     string `json:"task_id"`
+	Generation int64  `json:"generation"`
 }
 
 // Route Task attention to the Assignee Bot's Main session.
 func (q *Queries) CreateMainAttentionWake(ctx context.Context, arg CreateMainAttentionWakeParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, createMainAttentionWake,
 		arg.ID,
-		arg.SessionID,
 		arg.Content,
+		arg.Account,
 		arg.CreatedAt,
+		arg.SessionID,
+		arg.TaskID,
+		arg.Generation,
 	)
 	if err != nil {
 		return 0, err

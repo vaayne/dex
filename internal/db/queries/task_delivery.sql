@@ -149,6 +149,12 @@ ORDER BY m.id;
 SELECT * FROM tasks WHERE next_check_at <= @at AND status = 'in_progress'
 ORDER BY next_check_at, id LIMIT 100;
 
+-- name: ListDueAccountTasks :many
+SELECT t.* FROM tasks t JOIN task_delivery_grants g
+  ON g.task_id = t.id AND g.user_id = t.user_id AND g.generation = t.generation
+WHERE t.next_check_at <= @at AND t.status = 'in_progress' AND g.grant <> ''
+ORDER BY t.next_check_at, t.id LIMIT 100;
+
 -- name: SetTaskCheck :exec
 UPDATE tasks SET next_check_at = CAST(sqlc.narg(next_check_at) AS INTEGER), attention_reason = @reason
 WHERE tasks.id = @id AND tasks.generation = @generation;

@@ -445,7 +445,9 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 		if err != nil {
 			return nil, err
 		}
-		extensions := []*Extension{a.memory.Extension(botID, CLITools{}, vault.Snapshot{}), accountUploads(dir), a.accountChatGrant(botID, store), automationReportPrompt(store), a.accountIntegrationTools(botID)}
+		memory := a.accountFileTools(botID, a.memory.Extension(botID, CLITools{}, vault.Snapshot{}))
+		uploads := a.accountFileTools(botID, accountUploads(dir))
+		extensions := []*Extension{memory, uploads, a.accountChatGrant(botID, store), automationReportPrompt(store), a.accountIntegrationTools(botID)}
 		loaded, err := a.loadAccountMCP(ctx, botID)
 		if err != nil {
 			return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)))

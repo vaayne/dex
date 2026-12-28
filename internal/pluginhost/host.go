@@ -323,6 +323,9 @@ func (s *Service) commitWithCredentials(ctx context.Context, changes map[string]
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := s.q.WithTx(tx)
+	if err := q.LockTaskWriter(ctx); err != nil {
+		return err
+	}
 	if err := write(q); err != nil {
 		return err
 	}

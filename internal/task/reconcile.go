@@ -118,15 +118,19 @@ func (l *Ledger) ReconcileReceipt(ctx context.Context, id string, now int64) (in
 // ReconcileDue checks only indexed due work, not every open Task or Session.
 func (s *Service) ReconcileDue(ctx context.Context, now time.Time) error {
 	at := now.UnixMilli()
-	tasks, err := s.q.ListDueTasks(ctx, nullableTime(at))
+	list := s.q.ListDueTasks
+	if s.authorizeDelivery != nil {
+		list = s.q.ListDueAccountTasks
+	}
+	tasks, err := list(ctx, nullableTime(at))
 	if err != nil {
 		return err
 	}
 	return scheduler.DispatchDue(ctx, tasks, func(ctx context.Context, snapshot sqlc.Task) error {
 		// Commit each Task independently. A new generation or progress update
 		// can move the check between the indexed scan and this writer.
-		err := s.write(ctx, func(l *Ledger, _ int64) error {
-			current, err := l.q.GetTask(ctx, snapshot.ID)
+		err := s.ForUser(snapshot.UserID).write(ctx, func(l *Ledger, _ int64) error {
+			current, err := l.q.GetUserTask(ctx, sqlc.GetUserTaskParams{ID: snapshot.ID, UserID: snapshot.UserID})
 			if errors.Is(err, sql.ErrNoRows) {
 				return nil
 			}
@@ -154,8 +158,12 @@ func (l *Ledger) wakeMain(ctx context.Context, t sqlc.Task, reason, key, body st
 		return err
 	}
 	wakeID := fmt.Sprintf("%s%s:%s", AttentionWakePrefix(t.ID, t.Generation), reason, key)
+	var account int64
+	if l.authorizeDelivery != nil {
+		account = 1
+	}
 	n, err := l.q.CreateMainAttentionWake(ctx, sqlc.CreateMainAttentionWakeParams{
-		ID: wakeID, SessionID: mainConv.ID, Content: body, CreatedAt: now,
+		ID: wakeID, SessionID: mainConv.ID, Content: body, CreatedAt: now, Account: account, TaskID: t.ID, Generation: t.Generation,
 	})
 	if err != nil {
 		return err

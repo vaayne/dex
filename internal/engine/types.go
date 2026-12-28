@@ -91,6 +91,8 @@ type Input struct {
 	AccountChannel bool
 	// TaskDelivery marks the current responsible Session of an active Task.
 	TaskDelivery bool
+	// TaskAttention marks a checked account Task wake for the assignee Main.
+	TaskAttention bool
 	// Title overrides the transcript label for an input linked to a Task.
 	Title string
 	// TaskContext is model context. It is not part of the owner's message.

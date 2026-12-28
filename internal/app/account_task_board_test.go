@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"uuid"
@@ -97,7 +99,8 @@ func testAccountTaskBoard(t *testing.T, scenario string) {
 	model := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
 			Messages []struct {
-				Role string `json:"role"`
+				Role    string         `json:"role"`
+				Content jsontext.Value `json:"content"`
 			} `json:"messages"`
 			Tools []struct {
 				Function struct {
@@ -117,7 +120,8 @@ func testAccountTaskBoard(t *testing.T, scenario string) {
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		if input.Messages[len(input.Messages)-1].Role == "tool" {
+		last := input.Messages[len(input.Messages)-1]
+		if last.Role == "tool" || bytes.Contains(last.Content, []byte("System wake for Task ")) {
 			_, _ = fmt.Fprint(w, `data: {"id":"board-turn","object":"chat.completion.chunk","model":"test","choices":[{"index":0,"delta":{"role":"assistant","content":"Tool complete"},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
 			return
 		}
@@ -182,6 +186,9 @@ func testAccountTaskBoard(t *testing.T, scenario string) {
 	}
 
 	config := app.Config{DataDir: dir, Home: t.TempDir(), AccountProviderTransport: model.Client().Transport}
+	if scenario == "review" {
+		config.AutomationCheck = 100 * time.Millisecond
+	}
 	var instance *app.App
 	var srv *httptest.Server
 	open := func() {
@@ -283,7 +290,7 @@ func testAccountTaskBoard(t *testing.T, scenario string) {
 			var page engine.History
 			request(token, http.MethodGet, sessionPath(session)+"/history?before=9000000000000", nil, http.StatusOK, &page)
 			for _, row := range page.Items {
-				if row.Kind == "tool" && row.ID == callID && row.EntryID > 0 && row.Output != "" {
+				if row.Kind == "tool" && row.ID == callID && row.EntryID > 0 && (row.Output != "" || row.Truncated) {
 					result = row
 					return true, row
 				}
@@ -573,6 +580,12 @@ func testAccountTaskBoard(t *testing.T, scenario string) {
 				t.Fatalf("plan question was not bound to the private delivery: %+v", detail.Questions)
 			}
 			request(memberToken, http.MethodPost, taskPath+"/entries", feedback, http.StatusPreconditionFailed, nil, plan.Revision)
+			mainRelease := make(chan struct{})
+			releaseMain := sync.OnceFunc(func() { close(mainRelease) })
+			defer releaseMain()
+			mainCall := queue("task_read", "main-before-review", tasktools.TaskReadArgs{ID: reviewTask.Id}, mainRelease)
+			request(memberToken, http.MethodPost, sessionPath(memberMain.Id)+"/messages", api.MessageInput{Id: uuid.NewV7().String(), Text: "Read this Task while I review it"}, http.StatusAccepted, nil)
+			waitOffered("task_read", mainCall)
 			deliveryReview := privateReview
 			deliveryReview.Type = "delivery"
 			deliveryReview.Gap = "No remaining gaps"
@@ -592,6 +605,124 @@ func testAccountTaskBoard(t *testing.T, scenario string) {
 				t.Fatalf("private review history: %+v", decision)
 			}
 			waitReceipt(reviewTask.Id, reviewDelivery)
+			// A waiting Main wake must not block a Web turn or join it under the
+			// wrong model grant.
+			var pendingWake string
+			if err := conn.QueryRowContext(ctx, `SELECT id FROM submissions
+				WHERE source = 'wake' AND id LIKE ? AND status = 'pending' AND admitted_at IS NULL`,
+				"task-attention:"+reviewTask.Id+":%:review:%").Scan(&pendingWake); err != nil {
+				t.Fatalf("read deferred Main wake: %v", err)
+			}
+			anotherMain := queue("task_read", "main-after-review", tasktools.TaskReadArgs{ID: reviewTask.Id}, nil)
+			request(memberToken, http.MethodPost, sessionPath(memberMain.Id)+"/messages", api.MessageInput{Id: uuid.NewV7().String(), Text: "Read the updated Task"}, http.StatusAccepted, nil)
+			releaseMain()
+			waitOffered("task_read", anotherMain)
+			if got := waitTool(memberToken, memberMain.Id, "main-after-review"); got.Status != "done" {
+				t.Fatalf("Web turn after deferred Main wake: %+v", got)
+			}
+			wakeCtx, cancelWake := context.WithTimeout(ctx, 10*time.Second)
+			defer cancelWake()
+			tick := time.NewTicker(20 * time.Millisecond)
+			defer tick.Stop()
+			for {
+				var rows, settled int
+				var state string
+				err := conn.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(status = 'done' AND user_id = ? AND session_id = ?), 0),
+					coalesce(group_concat(status || ':' || coalesce(reason, '') || ':' || session_id ||
+						':marked=' || (source_key IS NOT NULL) || ':admitted=' || (admitted_at IS NOT NULL)), '')
+					FROM submissions WHERE source = 'wake' AND id LIKE ?`, member.ID, memberMain.Id, "task-attention:"+reviewTask.Id+":%:review:%").Scan(&rows, &settled, &state)
+				if err != nil {
+					t.Fatalf("private review Main wake: %v", err)
+				}
+				if rows == 1 && settled == 1 {
+					break
+				}
+				if rows > 1 || rows == 1 && strings.HasPrefix(state, "unanswered:") {
+					t.Fatalf("private review Main wake for session %d: rows=%d, delivered=%d, state=%q", memberMain.Id, rows, settled, state)
+				}
+				select {
+				case <-wakeCtx.Done():
+					t.Fatalf("private review Main wake for session %d: rows=%d, delivered=%d, state=%q", memberMain.Id, rows, settled, state)
+				case <-tick.C:
+				}
+			}
+			taskRow, err := control.GetUserTask(ctx, sqlc.GetUserTaskParams{ID: reviewTask.Id, UserID: member.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			prefix := tasksvc.AttentionWakePrefix(taskRow.ID, taskRow.Generation)
+			questionWake := prefix + "question:" + detail.Questions[0].Id
+			insertWake := func(id string, main int64, accountMode int64) {
+				t.Helper()
+				rows, err := control.CreateMainAttentionWake(ctx, sqlc.CreateMainAttentionWakeParams{
+					ID: id, SessionID: main, Content: "System wake for Task " + reviewTask.Id,
+					CreatedAt: time.Now().UnixMilli(), TaskID: taskRow.ID, Generation: taskRow.Generation, Account: accountMode,
+				})
+				if err != nil || rows != 1 {
+					t.Fatalf("persist wake %s: %d rows, %v", id, rows, err)
+				}
+			}
+			checkWake := func(id string, want string) {
+				t.Helper()
+				wakeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+				defer cancel()
+				tick := time.NewTicker(20 * time.Millisecond)
+				defer tick.Stop()
+				for {
+					row, err := control.GetSubmission(wakeCtx, id)
+					if err != nil {
+						t.Fatalf("read wake %s: %v", id, err)
+					}
+					if row.Status != "pending" {
+						if row.Status != want || (want == "unanswered" && (row.Answer.Valid || row.Reason.String != account.ErrDenied.Error() || row.AdmittedAt.Valid)) {
+							t.Fatalf("wake %s: %+v", id, row)
+						}
+						return
+					}
+					select {
+					case <-wakeCtx.Done():
+						t.Fatalf("wake %s remained pending", id)
+					case <-tick.C:
+					}
+				}
+			}
+			closeApp()
+			insertWake(prefix+"stopped:restart", memberMain.Id, 1)
+			insertWake(prefix+"stopped:legacy", memberMain.Id, 0)
+			insertWake(prefix+"stopped:foreign", otherMain.Id, 0)
+			oldGeneration := tasksvc.AttentionWakePrefix(taskRow.ID, taskRow.Generation-1) + "stopped:old-generation"
+			insertWake(oldGeneration, memberMain.Id, 1)
+			if _, err := conn.ExecContext(ctx, "UPDATE submissions SET source_key = id WHERE id = ?", prefix+"stopped:foreign"); err != nil {
+				t.Fatal(err)
+			}
+			open()
+			checkWake(prefix+"stopped:restart", "done")
+			checkWake(prefix+"stopped:legacy", "unanswered")
+			checkWake(prefix+"stopped:foreign", "unanswered")
+			checkWake(oldGeneration, "unanswered")
+			checkWake(questionWake, "done")
+			if _, err := conn.ExecContext(ctx, "UPDATE tasks SET attention_reason = '', next_check_at = 1 WHERE id = ? AND user_id = ?", foreignEvidence.Id, member.ID); err != nil {
+				t.Fatal(err)
+			}
+			dueCtx, cancelDue := context.WithTimeout(ctx, 10*time.Second)
+			defer cancelDue()
+			dueTick := time.NewTicker(20 * time.Millisecond)
+			defer dueTick.Stop()
+			for {
+				var reason string
+				err := conn.QueryRowContext(dueCtx, "SELECT attention_reason FROM tasks WHERE id = ? AND user_id = ?", foreignEvidence.Id, member.ID).Scan(&reason)
+				if err != nil {
+					t.Fatalf("reconcile overdue Task: %v", err)
+				}
+				if reason == "stopped" {
+					break
+				}
+				select {
+				case <-dueCtx.Done():
+					t.Fatalf("scheduler did not reconcile the overdue Task: %q", reason)
+				case <-dueTick.C:
+				}
+			}
 			feedback.ReviewEntryId = decision.Task.ReviewEntryId
 			for _, resource := range []struct{ kind, id string }{{"bot", "coder"}, {"provider", "fixture"}} {
 				grant := account.Grant{Actor: "owner", User: member.ID, Kind: resource.kind, ID: resource.id}
@@ -602,9 +733,14 @@ func testAccountTaskBoard(t *testing.T, scenario string) {
 				if history := getTask(reviewTask); history.Task.Revision != decision.Task.Revision || len(history.Entries) != len(decision.Entries) {
 					t.Fatalf("revoked %s changed the private review history: %+v", resource.kind, history)
 				}
+				closeApp()
+				oldWake := prefix + "stopped:revoked-" + resource.kind
+				insertWake(oldWake, memberMain.Id, 1)
 				if err := grant.Set(ctx, conn, true); err != nil {
 					t.Fatal(err)
 				}
+				open()
+				checkWake(oldWake, "unanswered")
 			}
 			return
 		}

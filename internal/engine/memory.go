@@ -249,6 +249,27 @@ func (m *memoryRepo) wrapFileTool(base *durable.ToolRegistration, name, desc, bo
 	return confinedFileTool(base, name, desc, m.Dir, replay, func(raw string) (string, error) { return m.confineFile(botID, raw, allowCreate) })
 }
 
+func (a *Bots) accountFileTools(runtime string, extension *Extension) *Extension {
+	for _, tool := range extension.Tools {
+		execute, readOnly := tool.Execute, tool.Replay == durable.ReplaySafe
+		tool.Execute = func(ctx context.Context, args any, api durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
+			call, err := accountToolContext(ctx, api, runtime, false)
+			if err != nil {
+				return durable.ToolExecutionResult{}, err
+			}
+			if a.config.ChatClient(ctx, runtime, call.AccountModel, call.AccountGrant) == nil {
+				return durable.ToolExecutionResult{}, errChatGrant
+			}
+			result, err := execute(ctx, args, api)
+			if err == nil && readOnly && a.config.ChatClient(ctx, runtime, call.AccountModel, call.AccountGrant) == nil {
+				return durable.ToolExecutionResult{}, errChatGrant
+			}
+			return result, err
+		}
+	}
+	return extension
+}
+
 // The account Harness has no host file tools. Accept only a stored upload path.
 func accountUploads(dir string) *Extension {
 	root := filepath.Join(dir, "workspace")

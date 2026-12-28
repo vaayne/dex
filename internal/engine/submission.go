@@ -139,6 +139,13 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 					return nil, err
 				}
 			}
+			// A Task attention receipt carries its own generation grant. It must
+			// neither join a queued user turn nor take that turn's grant.
+			if input.TaskAttention {
+				if err := checkIdleIn(tx, conversation.ID()); err != nil {
+					return nil, err
+				}
+			}
 			if whenBusy == durable.WhenBusySteer {
 				isolated, err := independentRunIn(tx, conversation.ID())
 				if err != nil {
@@ -248,6 +255,8 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, input *Input) (string,
 		webMessage := input.Kind == "message" && input.Origin == "web"
 		deliveryWake := input.Kind == "task_wake" && input.TaskDelivery && input.Origin == "" &&
 			input.ChatGrant != "" && input.BeforeAdmission != nil && input.RefreshContent != nil
+		taskAttention := input.Kind == "wake" && input.TaskAttention && input.Origin == IndependentRequestOrigin+input.RequestID &&
+			input.ChatGrant != "" && input.BeforeAdmission != nil && len(input.Attachments) == 0
 		automation := input.Kind == "message" && input.Origin == "automation" &&
 			input.ChatGrant != "" && input.BeforeAdmission != nil
 		event := input.Kind == "message" && input.Origin == "event" && input.ChatGrant != "" && input.BeforeAdmission != nil
@@ -263,7 +272,7 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, input *Input) (string,
 			}
 			return "", a.Catalog.ModelReady(input.Model.Provider)
 		}
-		if input.RunnerID != "" || input.Cwd != "" || (!webMessage && !deliveryWake && !automation && !event && !channel) {
+		if input.RunnerID != "" || input.Cwd != "" || (!webMessage && !deliveryWake && !taskAttention && !automation && !event && !channel) {
 			return "", ErrInvalidInput
 		}
 		if input.Model.ModelID == "" {

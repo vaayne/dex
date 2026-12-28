@@ -29,6 +29,7 @@ type providerTransport struct {
 	base                   http.RoundTripper
 	primary                *providerTransport
 	runner                 runnerGrant
+	taskAttention          string
 }
 
 // Each provider retry goes through the captured grant in RoundTrip.
@@ -77,6 +78,14 @@ func (t providerTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 }
 
 func (t providerTransport) authorize(ctx context.Context) (sqlc.HTTPAccountRow, error) {
+	if t.taskAttention != "" {
+		if _, err := taskAttentionGrant(ctx, t.q, t.user, t.runtimeID, t.taskAttention); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				err = ErrDenied
+			}
+			return sqlc.HTTPAccountRow{}, err
+		}
+	}
 	if err := t.runner.check(ctx, t.q, t.user); err != nil {
 		return sqlc.HTTPAccountRow{}, err
 	}
