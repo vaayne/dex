@@ -2,6 +2,12 @@
 #MISE description="Bump VERSION and roll CHANGELOG.md [Unreleased] into a new release section"
 set -euo pipefail
 
+prepare_only=false
+if [[ ${1:-} == --prepare-only ]]; then
+  prepare_only=true
+  shift
+fi
+
 if [[ $# -ne 1 ]]; then
   echo "Usage: mise run release:bump <patch|minor|major|X.Y.Z|X.Y.Z-rc.N>" >&2
   exit 1
@@ -35,6 +41,7 @@ prev_tag="v${current}"
 next_tag="v${next}"
 today="$(date +%Y-%m-%d)"
 
+if [[ $prepare_only == true ]]; then today="${RELEASE_DATE:?Set the reserved release date}"; fi
 printf '%s\n' "$next" > VERSION
 
 if [[ -f CHANGELOG.md ]]; then
@@ -61,6 +68,7 @@ fi
 
 echo "Updated VERSION: $current -> $next"
 echo "Updated CHANGELOG.md for $next_tag ($today)"
+if [[ $prepare_only == true ]]; then exit 0; fi
 echo
 echo "Commits since $prev_tag:"
 git log "${prev_tag}..HEAD" --oneline 2>/dev/null || true
