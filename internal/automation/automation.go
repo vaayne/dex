@@ -770,14 +770,21 @@ func (s *Service) preflight(ctx context.Context, row sqlc.Automation, scheduled 
 		}
 	} else {
 		conv, err := session.AccountAutomationTarget(ctx, s.q, row, s.account.Denied)
-		if err != nil {
-			return target, nil
+		if err == nil {
+			var grant string
+			grant, project, err = s.account.Pin(ctx, s.q, row, conv)
+			target.PreflightGrant = grant
 		}
-		grant, effective, err := s.account.Pin(ctx, s.q, row, conv)
-		if err != nil || scheduled && grant != row.AccountGrant {
-			return target, nil
+		switch {
+		case errors.Is(err, s.account.Denied), errors.Is(err, sql.ErrNoRows), errors.Is(err, session.ErrNotFound),
+			errors.Is(err, session.ErrAutomationNoModel), errors.Is(err, session.ErrAutomationRunnerRemoved):
+			// The writer settles inaccessible or unavailable targets against current state.
+			return session.AutomationInput{Expected: row}, nil
+		case err != nil:
+			return target, err
+		case scheduled && target.PreflightGrant != row.AccountGrant:
+			return session.AutomationInput{Expected: row}, nil
 		}
-		project, target.PreflightGrant = effective, grant
 	}
 	target.Target = project
 	if project.Kind == runner.KindSSH && s.probe != nil {

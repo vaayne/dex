@@ -160,14 +160,15 @@ func (c *Chat) openHostTool(ctx context.Context, call engine.TaskContext) (runne
 		}
 		cwd := run.Cwd
 		var handle runner.Handle
-		if binding.ID == runner.LocalID {
+		switch {
+		case binding.ID == runner.LocalID:
 			cwd, err = c.resolveLocalProject(ctx, call.BotID, cwd)
 			if err == nil {
 				handle, err = runner.NewLocalProvider(c.dir, "").Open(ctx, call.BotID, binding.ID)
 			}
-		} else if binding.HostRevision != "" && c.hostEnvs != nil {
+		case binding.HostRevision != "" && c.hostEnvs != nil:
 			handle, err = c.hostEnvs.Open(ctx, s.BotID, binding.ID)
-		} else {
+		default:
 			return nil, "", ErrDenied
 		}
 		if err != nil {

@@ -150,7 +150,7 @@ func TestUserGetsLiveAttentionWithoutWebStatusMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 	anonymous := &workspaceClient{origin: remote.URL}
-	if err := anonymous.doJSON(t.Context(), http.MethodPost, "/api/recover", api.RecoverAccountJSONRequestBody{RecoveryCode: proof.RecoveryCode}, nil); err != nil {
+	if err := anonymous.doJSON(t.Context(), http.MethodPost, "/api/recover", api.RecoverAccountJSONRequestBody(proof), nil); err != nil {
 		t.Fatal(err)
 	}
 	remote.CloseClientConnections()
