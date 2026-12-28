@@ -100,6 +100,9 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 				return nil
 			}
 			primary := providerTransport{q: q, user: user, runtimeID: runtime, model: auth.Primary.Model, grant: auth.Primary.Version, base: transport, runner: auth.Runner, taskAttention: auth.TaskAttention}
+			if model == (engine.ModelRef{}) {
+				model = auth.Primary.Model
+			}
 			switch model {
 			case auth.Primary.Model:
 				if _, err := primary.authorize(ctx); err == nil {
@@ -508,7 +511,14 @@ func (c *Chat) configureProviders(ctx context.Context) error {
 		if c.fakeModel && p.ID == "faux" && p.BaseUrl == engine.FauxProviderURL {
 			continue
 		}
-		providers = append(providers, engine.ProviderSettings{ID: p.ID, Name: p.Name, API: p.Api, BaseURL: p.BaseUrl, Models: strings.Split(p.Models, ",")})
+		var conn engine.ProviderConnection
+		if p.Connection != "" && p.Connection != "{}" {
+			_ = json.Unmarshal([]byte(p.Connection), &conn)
+		}
+		providers = append(providers, engine.ProviderSettings{
+			ID: p.ID, Name: p.Name, API: p.Api, BaseURL: p.BaseUrl, Models: strings.Split(p.Models, ","),
+			APIKey: p.ApiKey, DirectoryID: p.DirectoryID, SessionToken: p.SessionToken, Connection: conn,
+		})
 	}
 	if c.machines != nil {
 		configured, err := c.q.ListAccountCLIProviders(ctx, c.user)

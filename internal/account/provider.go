@@ -50,20 +50,32 @@ func (t providerTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	if err != nil {
 		return nil, err
 	}
-	path := map[string]string{"openai-completions": "/chat/completions", "openai-responses": "/responses", "anthropic-messages": "/messages"}[p.Api]
-	if path == "" || req.Method != http.MethodPost || req.URL.String() != strings.TrimRight(p.BaseUrl, "/")+path || req.URL.User != nil || strings.HasPrefix(p.ApiKey, "op://") {
-		return nil, ErrDenied
-	}
-	out := req.Clone(req.Context())
-	out.Host = out.URL.Host
-	out.Header.Del("Authorization")
-	out.Header.Del("X-Api-Key")
-	out.Header.Del("Cookie")
-	if p.ApiKey != "" {
-		if p.Api == "anthropic-messages" {
-			out.Header.Set("X-Api-Key", p.ApiKey)
-		} else {
-			out.Header.Set("Authorization", "Bearer "+p.ApiKey)
+	enhanced := p.HostNetwork != 0 && (p.DirectoryID != "" || p.Api == "azure-openai" || p.Api == "bedrock-converse-stream")
+	var out *http.Request
+	if enhanced {
+		prefix := strings.TrimRight(p.BaseUrl, "/") + "/"
+		if req.Method != http.MethodPost || !strings.HasPrefix(req.URL.String(), prefix) || req.URL.User != nil || strings.HasPrefix(p.ApiKey, "op://") {
+			return nil, ErrDenied
+		}
+		out = req.Clone(req.Context())
+		out.Host = out.URL.Host
+		out.Header.Del("Cookie")
+	} else {
+		path := map[string]string{"openai-completions": "/chat/completions", "openai-responses": "/responses", "anthropic-messages": "/messages"}[p.Api]
+		if path == "" || req.Method != http.MethodPost || req.URL.String() != strings.TrimRight(p.BaseUrl, "/")+path || req.URL.User != nil || strings.HasPrefix(p.ApiKey, "op://") {
+			return nil, ErrDenied
+		}
+		out = req.Clone(req.Context())
+		out.Host = out.URL.Host
+		out.Header.Del("Authorization")
+		out.Header.Del("X-Api-Key")
+		out.Header.Del("Cookie")
+		if p.ApiKey != "" {
+			if p.Api == "anthropic-messages" {
+				out.Header.Set("X-Api-Key", p.ApiKey)
+			} else {
+				out.Header.Set("Authorization", "Bearer "+p.ApiKey)
+			}
 		}
 	}
 	handedOff = true

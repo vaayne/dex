@@ -54,15 +54,22 @@ func (h *accountHandler) CreateBot(ctx context.Context, req api.CreateBotRequest
 		return nil, err
 	}
 	user := accountID(ctx)
+	q := sqlc.New(h.AccountDB)
 	fallbackProvider, fallbackModel := nullableText(b.FallbackProvider), nullableText(b.FallbackModelId)
 	if (fallbackProvider.Valid || fallbackModel.Valid) && fallbackModel.String == "" {
 		fallbackProvider, fallbackModel = sql.NullString{Valid: true}, sql.NullString{Valid: true}
+	} else if !fallbackProvider.Valid && !fallbackModel.Valid && deref(b.ModelId) == "" {
+		if def, dErr := q.GetBot(ctx, requester(ctx).defaultBotID); dErr == nil && def.ModelProvider != "" {
+			if _, pErr := q.GetProvider(ctx, def.ModelProvider); errors.Is(pErr, sql.ErrNoRows) {
+				fallbackProvider, fallbackModel = sql.NullString{Valid: true}, sql.NullString{Valid: true}
+			}
+		}
 	}
 	var thinking string
 	if b.ThinkingLevel != nil {
 		thinking = string(*b.ThinkingLevel)
 	}
-	row, err := sqlc.New(h.AccountDB).AddAccountBot(ctx, sqlc.AddAccountBotParams{
+	row, err := q.AddAccountBot(ctx, sqlc.AddAccountBotParams{
 		ID: uuid.NewV7().String(), OwnerID: user, Name: strings.TrimSpace(b.Name), Avatar: avatar,
 		ModelProvider: deref(b.Provider), ModelID: deref(b.ModelId), ThinkingLevel: thinking,
 		Instructions: deref(b.Instructions), MainInstructions: deref(b.MainInstructions), WorkInstructions: deref(b.WorkInstructions),
@@ -355,8 +362,13 @@ var resourceSlug = regexp.MustCompile("^[a-z0-9-]{1,40}$")
 
 func (h *accountHandler) SetProvider(ctx context.Context, req api.SetProviderRequestObject) (api.SetProviderResponseObject, error) {
 	p := req.Body
-	if p == nil || !resourceSlug.MatchString(req.ProviderId) || p.ModelConfigs != nil ||
-		deref(p.DirectoryId) != "" || deref(p.SessionToken) != "" || p.Connection != nil && *p.Connection != (engine.ProviderConnection{}) {
+	if p == nil || !resourceSlug.MatchString(req.ProviderId) || p.ModelConfigs != nil {
+		return nil, errInvalid
+	}
+	enhanced := deref(p.DirectoryId) != "" || deref(p.SessionToken) != "" ||
+		(p.Connection != nil && *p.Connection != (engine.ProviderConnection{})) ||
+		p.Api == "azure-openai" || p.Api == "bedrock-converse-stream"
+	if enhanced && requester(ctx).role != "admin" {
 		return nil, errInvalid
 	}
 	models := make([]string, 0, len(derefSlice(p.Models)))
@@ -371,6 +383,9 @@ func (h *accountHandler) SetProvider(ctx context.Context, req api.SetProviderReq
 	}
 	if p.Api == "oar" {
 		return h.savePersonalCLIProvider(ctx, req)
+	}
+	if enhanced {
+		return h.saveAdminEnhancedProvider(ctx, req, models)
 	}
 	legacy := p.Api == ""
 	if _, _, builtin := ai.LegacyProvider(req.ProviderId); builtin && !legacy {
@@ -445,6 +460,53 @@ func (h *accountHandler) SetProvider(ctx context.Context, req api.SetProviderReq
 	} else {
 		h.providerErrors.Delete(row.ID)
 	}
+	h.Changes.PublishFor(user, change.TopicSettings)
+	return api.SetProvider200JSONResponse(providerView(saved)), nil
+}
+
+func (h *accountHandler) saveAdminEnhancedProvider(ctx context.Context, req api.SetProviderRequestObject, models []string) (api.SetProviderResponseObject, error) {
+	p := req.Body
+	if deref(p.Command) != "" || deref(p.Args) != "" || deref(p.RunnerId) != "" {
+		return nil, errInvalid
+	}
+	switch p.Api {
+	case "openai-completions", "openai-responses", "anthropic-messages", "azure-openai", "bedrock-converse-stream":
+	default:
+		return nil, errInvalid
+	}
+	var conn engine.ProviderConnection
+	if p.Connection != nil {
+		conn = *p.Connection
+	}
+	sessionToken := strings.TrimSpace(deref(p.SessionToken))
+	if sessionToken != "" && (p.Api != "bedrock-converse-stream" || conn.AccessKeyID == "") {
+		return nil, errInvalid
+	}
+	apiKey := strings.TrimSpace(deref(p.ApiKey))
+	baseURL := strings.TrimSpace(deref(p.BaseUrl))
+	if baseURL == "" || apiKey == "" {
+		return nil, errInvalid
+	}
+	encodedConn, err := json.Marshal(conn)
+	if err != nil {
+		return nil, err
+	}
+	user := accountID(ctx)
+	row, err := sqlc.New(h.AccountDB).SaveAdminAccountProvider(ctx, sqlc.SaveAdminAccountProviderParams{
+		ID: req.ProviderId, OwnerID: user, Name: cmp.Or(strings.TrimSpace(deref(p.Name)), req.ProviderId),
+		Api: p.Api, BaseUrl: baseURL, ApiKey: apiKey, Models: strings.Join(models, ","),
+		CreatedAt: time.Now().UnixMilli(), DirectoryID: strings.TrimSpace(deref(p.DirectoryId)),
+		Connection: string(encodedConn), SessionToken: sessionToken,
+	})
+	if err != nil {
+		return nil, err
+	}
+	saved := settings.Provider{
+		ID: row.ID, Name: row.Name, API: row.Api, BaseURL: row.BaseUrl, Models: models,
+		KeySet: row.Column7 != 0, ModelCount: len(models), DirectoryID: strings.TrimSpace(deref(p.DirectoryId)),
+		Connection: conn, SessionTokenSet: sessionToken != "",
+	}
+	h.providerErrors.Delete(row.ID)
 	h.Changes.PublishFor(user, change.TopicSettings)
 	return api.SetProvider200JSONResponse(providerView(saved)), nil
 }

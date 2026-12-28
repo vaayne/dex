@@ -490,9 +490,9 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 			return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)), loaded.Close(context.WithoutCancel(ctx)))
 		}
 		for _, ext := range extensions {
-			if ext != loaded.Extension {
+			if ext.Name == "tasks" {
 				for _, tool := range ext.Tools {
-					if !slices.Contains(eagerTools, tool.Name) {
+					if tool.Name == "task_list" || tool.Name == "task_new" {
 						tool.Deferred = true
 					}
 				}

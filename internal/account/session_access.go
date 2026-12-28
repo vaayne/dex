@@ -231,14 +231,10 @@ func (c *Chat) pinSessionInput(ctx context.Context, q *sqlc.Queries, s sqlc.Sess
 
 func (c *Chat) MarkSessionSeen(ctx context.Context, bot string, id int64) error {
 	return c.writeControl(ctx, func(q *sqlc.Queries) error {
-		s, err := q.AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{SessionID: id, UserID: c.user, BotID: bot})
-		if err != nil {
+		if _, err := q.AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{SessionID: id, UserID: c.user, BotID: bot}); err != nil {
 			return err
 		}
-		if _, _, err := c.actionInput(ctx, q, s); err != nil {
-			return err
-		}
-		_, err = q.MarkSessionSeen(ctx, sqlc.MarkSessionSeenParams{ID: id, BotID: bot, SeenAt: time.Now().UnixMilli()})
+		_, err := q.MarkSessionSeen(ctx, sqlc.MarkSessionSeenParams{ID: id, BotID: bot, SeenAt: time.Now().UnixMilli()})
 		return err
 	})
 }

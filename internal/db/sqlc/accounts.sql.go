@@ -137,10 +137,10 @@ VALUES(?1,?2,?3,?4,?5,?6,
     ?7,?8,?9,
     CASE WHEN ?4 = '' THEN '' ELSE CAST(?10 AS TEXT) END,
     ?11,
-    CASE WHEN ?4 = '' THEN '' ELSE coalesce(?12,(SELECT b.fallback_provider FROM users u JOIN bots b ON b.id=u.default_bot_id
-        WHERE u.id=?8 AND b.owner_id=u.id AND b.deleted_at IS NULL),'') END,
-    CASE WHEN ?4 = '' THEN '' ELSE coalesce(?13,(SELECT b.fallback_model_id FROM users u JOIN bots b ON b.id=u.default_bot_id
-        WHERE u.id=?8 AND b.owner_id=u.id AND b.deleted_at IS NULL),'') END,
+    coalesce(?12,(SELECT b.fallback_provider FROM users u JOIN bots b ON b.id=u.default_bot_id
+        WHERE u.id=?8 AND b.owner_id=u.id AND b.deleted_at IS NULL),''),
+    coalesce(?13,(SELECT b.fallback_model_id FROM users u JOIN bots b ON b.id=u.default_bot_id
+        WHERE u.id=?8 AND b.owner_id=u.id AND b.deleted_at IS NULL),''),
     coalesce((SELECT b.runner_id FROM users u JOIN bots b ON b.id=u.default_bot_id
         WHERE u.id=?8 AND b.owner_id=u.id AND b.deleted_at IS NULL),''),
     coalesce((SELECT b.cwd FROM users u JOIN bots b ON b.id=u.default_bot_id
@@ -373,20 +373,28 @@ func (q *Queries) ChatBackupModel(ctx context.Context, arg ChatBackupModelParams
 }
 
 const chatProviders = `-- name: ChatProviders :many
-SELECT p.id,p.name,p.api,p.base_url,p.models FROM providers p JOIN users u ON u.id=?1 AND u.disabled_at IS NULL
-WHERE p.models<>'' AND p.api IN ('openai-completions','openai-responses','anthropic-messages')
-AND p.session_token='' AND p.connection IN ('','{}')
+SELECT p.id,p.name,p.api,p.base_url,p.models,p.directory_id,p.connection,p.session_token,
+    CAST(CASE WHEN p.owner_id=u.id AND u.role='admin' AND (p.directory_id<>'' OR p.api IN ('azure-openai','bedrock-converse-stream')) THEN p.api_key ELSE '' END AS TEXT) AS api_key
+FROM providers p JOIN users u ON u.id=?1 AND u.disabled_at IS NULL
+WHERE p.models<>''
+AND (p.api IN ('openai-completions','openai-responses','anthropic-messages')
+    OR (p.owner_id=u.id AND u.role='admin' AND p.api IN ('azure-openai','bedrock-converse-stream')))
+AND (p.owner_id=u.id AND u.role='admin' OR (p.session_token='' AND p.connection IN ('','{}')))
 AND (p.base_url LIKE 'https://%' OR p.owner_id=u.id AND u.role='admin')
 AND (p.owner_id=u.id OR (p.shareable=1 AND EXISTS (
     SELECT 1 FROM resource_grants g WHERE g.kind='provider' AND g.resource_id=p.id AND g.user_id=u.id AND g.revoked_at IS NULL)))
 `
 
 type ChatProvidersRow struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Api     string `json:"api"`
-	BaseUrl string `json:"base_url"`
-	Models  string `json:"models"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Api          string `json:"api"`
+	BaseUrl      string `json:"base_url"`
+	Models       string `json:"models"`
+	DirectoryID  string `json:"directory_id"`
+	Connection   string `json:"connection"`
+	SessionToken string `json:"session_token"`
+	ApiKey       string `json:"api_key"`
 }
 
 func (q *Queries) ChatProviders(ctx context.Context, userID string) ([]ChatProvidersRow, error) {
@@ -404,6 +412,10 @@ func (q *Queries) ChatProviders(ctx context.Context, userID string) ([]ChatProvi
 			&i.Api,
 			&i.BaseUrl,
 			&i.Models,
+			&i.DirectoryID,
+			&i.Connection,
+			&i.SessionToken,
+			&i.ApiKey,
 		); err != nil {
 			return nil, err
 		}
@@ -941,7 +953,7 @@ func (q *Queries) GrantResource(ctx context.Context, arg GrantResourceParams) (i
 }
 
 const hTTPAccount = `-- name: HTTPAccount :one
-SELECT p.id,p.api,p.base_url,p.api_key,p.models,
+SELECT p.id,p.api,p.base_url,p.api_key,p.models,p.directory_id,p.connection,p.session_token,
     CAST(p.owner_id=u.id AND u.role='admin' AS INTEGER) AS host_network,
     CAST(json_array(p.id,p.created_at,b.created_at,u.auth_epoch,bu.auth_epoch,pu.auth_epoch,coalesce(bg.id,0),coalesce(pg.id,0)) AS TEXT) AS grant_version
 FROM providers p
@@ -953,8 +965,10 @@ JOIN users pu ON pu.id=p.owner_id AND pu.disabled_at IS NULL
 LEFT JOIN resource_grants bg ON bg.kind='bot' AND bg.resource_id=b.id AND bg.user_id=u.id AND bg.revoked_at IS NULL
 LEFT JOIN resource_grants pg ON pg.kind='provider' AND pg.resource_id=p.id AND pg.user_id=u.id AND pg.revoked_at IS NULL
 WHERE (b.owner_id=u.id OR b.shareable=1 AND bg.id IS NOT NULL)
-AND p.id=?3 AND p.api IN ('openai-completions','openai-responses','anthropic-messages')
-AND p.session_token='' AND p.connection IN ('','{}')
+AND p.id=?3
+AND (p.api IN ('openai-completions','openai-responses','anthropic-messages')
+    OR (p.owner_id=u.id AND u.role='admin' AND p.api IN ('azure-openai','bedrock-converse-stream')))
+AND (p.owner_id=u.id AND u.role='admin' OR (p.session_token='' AND p.connection IN ('','{}')))
 AND (p.base_url LIKE 'https://%' OR p.owner_id=u.id AND u.role='admin')
 AND (p.owner_id=u.id OR p.shareable=1 AND pg.id IS NOT NULL)
 `
@@ -971,6 +985,9 @@ type HTTPAccountRow struct {
 	BaseUrl      string `json:"base_url"`
 	ApiKey       string `json:"api_key"`
 	Models       string `json:"models"`
+	DirectoryID  string `json:"directory_id"`
+	Connection   string `json:"connection"`
+	SessionToken string `json:"session_token"`
 	HostNetwork  int64  `json:"host_network"`
 	GrantVersion string `json:"grant_version"`
 }
@@ -984,6 +1001,9 @@ func (q *Queries) HTTPAccount(ctx context.Context, arg HTTPAccountParams) (HTTPA
 		&i.BaseUrl,
 		&i.ApiKey,
 		&i.Models,
+		&i.DirectoryID,
+		&i.Connection,
+		&i.SessionToken,
 		&i.HostNetwork,
 		&i.GrantVersion,
 	)
@@ -1453,6 +1473,71 @@ func (q *Queries) SaveAccountSessionModel(ctx context.Context, arg SaveAccountSe
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const saveAdminAccountProvider = `-- name: SaveAdminAccountProvider :one
+INSERT INTO providers(id,owner_id,name,api,base_url,api_key,models,created_at,directory_id,connection,session_token)
+SELECT ?1, u.id, ?2, ?3, ?4, ?5, ?6,
+    max(CAST(?7 AS INTEGER), coalesce((SELECT last_created_at + 1 FROM account_deleted_providers WHERE provider_id = ?1), 0)),
+    ?8, ?9, ?10
+FROM users u WHERE u.id = ?11 AND u.role='admin' AND u.disabled_at IS NULL
+ON CONFLICT(id) DO UPDATE SET name=excluded.name, api=excluded.api, base_url=excluded.base_url,
+    api_key=CASE WHEN excluded.api_key='' THEN providers.api_key ELSE excluded.api_key END,
+    models=excluded.models, directory_id=excluded.directory_id, connection=excluded.connection,
+    session_token=CASE WHEN excluded.session_token='' AND excluded.api_key='' THEN providers.session_token ELSE excluded.session_token END
+WHERE providers.owner_id=excluded.owner_id
+RETURNING id,name,api,base_url,models,created_at,CAST(api_key<>'' AS INTEGER) AS has_key
+`
+
+type SaveAdminAccountProviderParams struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Api          string `json:"api"`
+	BaseUrl      string `json:"base_url"`
+	ApiKey       string `json:"api_key"`
+	Models       string `json:"models"`
+	CreatedAt    int64  `json:"created_at"`
+	DirectoryID  string `json:"directory_id"`
+	Connection   string `json:"connection"`
+	SessionToken string `json:"session_token"`
+	OwnerID      string `json:"owner_id"`
+}
+
+type SaveAdminAccountProviderRow struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Api       string `json:"api"`
+	BaseUrl   string `json:"base_url"`
+	Models    string `json:"models"`
+	CreatedAt int64  `json:"created_at"`
+	Column7   int64  `json:"column_7"`
+}
+
+func (q *Queries) SaveAdminAccountProvider(ctx context.Context, arg SaveAdminAccountProviderParams) (SaveAdminAccountProviderRow, error) {
+	row := q.db.QueryRowContext(ctx, saveAdminAccountProvider,
+		arg.ID,
+		arg.Name,
+		arg.Api,
+		arg.BaseUrl,
+		arg.ApiKey,
+		arg.Models,
+		arg.CreatedAt,
+		arg.DirectoryID,
+		arg.Connection,
+		arg.SessionToken,
+		arg.OwnerID,
+	)
+	var i SaveAdminAccountProviderRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Api,
+		&i.BaseUrl,
+		&i.Models,
+		&i.CreatedAt,
+		&i.Column7,
+	)
+	return i, err
 }
 
 const saveRecoveryCode = `-- name: SaveRecoveryCode :exec

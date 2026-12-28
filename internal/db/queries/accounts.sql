@@ -123,7 +123,7 @@ AND own.owner_id=u.id AND own.deleted_at IS NULL
 WHERE u.id=@user_id;
 
 -- name: HTTPAccount :one
-SELECT p.id,p.api,p.base_url,p.api_key,p.models,
+SELECT p.id,p.api,p.base_url,p.api_key,p.models,p.directory_id,p.connection,p.session_token,
     CAST(p.owner_id=u.id AND u.role='admin' AS INTEGER) AS host_network,
     CAST(json_array(p.id,p.created_at,b.created_at,u.auth_epoch,bu.auth_epoch,pu.auth_epoch,coalesce(bg.id,0),coalesce(pg.id,0)) AS TEXT) AS grant_version
 FROM providers p
@@ -135,8 +135,10 @@ JOIN users pu ON pu.id=p.owner_id AND pu.disabled_at IS NULL
 LEFT JOIN resource_grants bg ON bg.kind='bot' AND bg.resource_id=b.id AND bg.user_id=u.id AND bg.revoked_at IS NULL
 LEFT JOIN resource_grants pg ON pg.kind='provider' AND pg.resource_id=p.id AND pg.user_id=u.id AND pg.revoked_at IS NULL
 WHERE (b.owner_id=u.id OR b.shareable=1 AND bg.id IS NOT NULL)
-AND p.id=@provider_id AND p.api IN ('openai-completions','openai-responses','anthropic-messages')
-AND p.session_token='' AND p.connection IN ('','{}')
+AND p.id=@provider_id
+AND (p.api IN ('openai-completions','openai-responses','anthropic-messages')
+    OR (p.owner_id=u.id AND u.role='admin' AND p.api IN ('azure-openai','bedrock-converse-stream')))
+AND (p.owner_id=u.id AND u.role='admin' OR (p.session_token='' AND p.connection IN ('','{}')))
 AND (p.base_url LIKE 'https://%' OR p.owner_id=u.id AND u.role='admin')
 AND (p.owner_id=u.id OR p.shareable=1 AND pg.id IS NOT NULL);
 
@@ -199,9 +201,13 @@ LEFT JOIN resource_grants g ON g.kind=r.kind AND g.resource_id=r.id AND g.revoke
 ORDER BY r.kind,r.name,r.id;
 
 -- name: ChatProviders :many
-SELECT p.id,p.name,p.api,p.base_url,p.models FROM providers p JOIN users u ON u.id=@user_id AND u.disabled_at IS NULL
-WHERE p.models<>'' AND p.api IN ('openai-completions','openai-responses','anthropic-messages')
-AND p.session_token='' AND p.connection IN ('','{}')
+SELECT p.id,p.name,p.api,p.base_url,p.models,p.directory_id,p.connection,p.session_token,
+    CAST(CASE WHEN p.owner_id=u.id AND u.role='admin' AND (p.directory_id<>'' OR p.api IN ('azure-openai','bedrock-converse-stream')) THEN p.api_key ELSE '' END AS TEXT) AS api_key
+FROM providers p JOIN users u ON u.id=@user_id AND u.disabled_at IS NULL
+WHERE p.models<>''
+AND (p.api IN ('openai-completions','openai-responses','anthropic-messages')
+    OR (p.owner_id=u.id AND u.role='admin' AND p.api IN ('azure-openai','bedrock-converse-stream')))
+AND (p.owner_id=u.id AND u.role='admin' OR (p.session_token='' AND p.connection IN ('','{}')))
 AND (p.base_url LIKE 'https://%' OR p.owner_id=u.id AND u.role='admin')
 AND (p.owner_id=u.id OR (p.shareable=1 AND EXISTS (
     SELECT 1 FROM resource_grants g WHERE g.kind='provider' AND g.resource_id=p.id AND g.user_id=u.id AND g.revoked_at IS NULL)));
@@ -231,10 +237,10 @@ VALUES(sqlc.arg(id),sqlc.arg(name),sqlc.arg(model_provider),sqlc.arg(model_id),s
     sqlc.arg(work_instructions),sqlc.arg(owner_id),sqlc.arg(created_at),
     CASE WHEN sqlc.arg(model_id) = '' THEN '' ELSE CAST(sqlc.arg(thinking_level) AS TEXT) END,
     sqlc.arg(avatar),
-    CASE WHEN sqlc.arg(model_id) = '' THEN '' ELSE coalesce(sqlc.narg(fallback_provider),(SELECT b.fallback_provider FROM users u JOIN bots b ON b.id=u.default_bot_id
-        WHERE u.id=sqlc.arg(owner_id) AND b.owner_id=u.id AND b.deleted_at IS NULL),'') END,
-    CASE WHEN sqlc.arg(model_id) = '' THEN '' ELSE coalesce(sqlc.narg(fallback_model_id),(SELECT b.fallback_model_id FROM users u JOIN bots b ON b.id=u.default_bot_id
-        WHERE u.id=sqlc.arg(owner_id) AND b.owner_id=u.id AND b.deleted_at IS NULL),'') END,
+    coalesce(sqlc.narg(fallback_provider),(SELECT b.fallback_provider FROM users u JOIN bots b ON b.id=u.default_bot_id
+        WHERE u.id=sqlc.arg(owner_id) AND b.owner_id=u.id AND b.deleted_at IS NULL),''),
+    coalesce(sqlc.narg(fallback_model_id),(SELECT b.fallback_model_id FROM users u JOIN bots b ON b.id=u.default_bot_id
+        WHERE u.id=sqlc.arg(owner_id) AND b.owner_id=u.id AND b.deleted_at IS NULL),''),
     coalesce((SELECT b.runner_id FROM users u JOIN bots b ON b.id=u.default_bot_id
         WHERE u.id=sqlc.arg(owner_id) AND b.owner_id=u.id AND b.deleted_at IS NULL),''),
     coalesce((SELECT b.cwd FROM users u JOIN bots b ON b.id=u.default_bot_id
@@ -282,6 +288,19 @@ WHERE providers.owner_id=excluded.owner_id
     AND providers.session_token='' AND providers.connection IN ('','{}')
     AND (providers.legacy_route='' OR (providers.api=excluded.api AND providers.base_url=excluded.base_url))
     AND (providers.api_key='' OR excluded.api_key<>'' OR (providers.api=excluded.api AND providers.base_url=excluded.base_url))
+RETURNING id,name,api,base_url,models,created_at,CAST(api_key<>'' AS INTEGER) AS has_key;
+
+-- name: SaveAdminAccountProvider :one
+INSERT INTO providers(id,owner_id,name,api,base_url,api_key,models,created_at,directory_id,connection,session_token)
+SELECT sqlc.arg(id), u.id, sqlc.arg(name), sqlc.arg(api), sqlc.arg(base_url), sqlc.arg(api_key), sqlc.arg(models),
+    max(CAST(sqlc.arg(created_at) AS INTEGER), coalesce((SELECT last_created_at + 1 FROM account_deleted_providers WHERE provider_id = sqlc.arg(id)), 0)),
+    sqlc.arg(directory_id), sqlc.arg(connection), sqlc.arg(session_token)
+FROM users u WHERE u.id = sqlc.arg(owner_id) AND u.role='admin' AND u.disabled_at IS NULL
+ON CONFLICT(id) DO UPDATE SET name=excluded.name, api=excluded.api, base_url=excluded.base_url,
+    api_key=CASE WHEN excluded.api_key='' THEN providers.api_key ELSE excluded.api_key END,
+    models=excluded.models, directory_id=excluded.directory_id, connection=excluded.connection,
+    session_token=CASE WHEN excluded.session_token='' AND excluded.api_key='' THEN providers.session_token ELSE excluded.session_token END
+WHERE providers.owner_id=excluded.owner_id
 RETURNING id,name,api,base_url,models,created_at,CAST(api_key<>'' AS INTEGER) AS has_key;
 
 -- name: AccountRunners :many

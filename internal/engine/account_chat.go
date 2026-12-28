@@ -84,12 +84,32 @@ func (a *Bots) accountChatGrant(runtime string, store durable.Storage) *Extensio
 	return &Extension{Name: "account-chat-grant", Hooks: []durable.HookRegistration{
 		harness.Hook(harness.GenerationTask, &harness.GenerationHooks{
 			BeforeRequest: func(ctx context.Context, request harness.GenerationRequest, api harness.HookAPI) (*harness.GenerationRequest, error) {
-				grant, err := currentChatGrant(ctx, api, store, api.TaskID())
+				grants, err := currentChatGrants(ctx, api, store, api.TaskID())
 				if err != nil {
 					return nil, err
 				}
+				ticket := grants[0]
+				if len(grants) > 1 {
+					agent, err := durable.Snapshot(ctx, api, harness.AgentDoc, api.ConversationID())
+					if err != nil || agent == nil || agent.Model == nil {
+						return nil, errChatGrant
+					}
+					model := ModelRef{Provider: agent.Model.Provider, ModelID: agent.Model.ModelID}
+					matched := ""
+					for _, g := range grants {
+						if a.config.ChatClient(ctx, runtime, model, g) != nil {
+							matched = g
+						} else if a.config.ChatClient(ctx, runtime, ModelRef{}, g) == nil {
+							return nil, errChatGrant
+						}
+					}
+					if matched == "" {
+						return nil, errChatGrant
+					}
+					ticket = matched
+				}
 				messages := make([]ai.Message, 1, 1+len(request.Messages))
-				messages[0] = &chatTicket{grant: grant}
+				messages[0] = &chatTicket{grant: ticket}
 				request.Messages = append(messages, request.Messages...)
 				return &request, nil
 			},
@@ -97,12 +117,20 @@ func (a *Bots) accountChatGrant(runtime string, store durable.Storage) *Extensio
 				if message.StopReason != ai.StopReasonStop && message.StopReason != ai.StopReasonLength && message.StopReason != ai.StopReasonToolUse {
 					return nil
 				}
-				grant, err := currentChatGrant(ctx, api, store, api.TaskID())
+				grants, err := currentChatGrants(ctx, api, store, api.TaskID())
 				if err != nil {
 					return err
 				}
 				model := ModelRef{Provider: message.Provider, ModelID: message.Model}
-				if a.config.ChatClient(ctx, runtime, model, grant) == nil {
+				matched := false
+				for _, g := range grants {
+					if a.config.ChatClient(ctx, runtime, model, g) != nil {
+						matched = true
+					} else if a.config.ChatClient(ctx, runtime, ModelRef{}, g) == nil {
+						return errChatGrant
+					}
+				}
+				if !matched {
 					return errChatGrant
 				}
 				return nil
@@ -142,7 +170,7 @@ func accountCompactionGrant(ctx context.Context, api harness.HookAPI, store dura
 		if parent == nil || parent.Kind != harness.GenerationTask.Kind() || parent.AbortRequested || parent.ConversationID != api.ConversationID() {
 			return nil, errChatGrant
 		}
-		grant, err := currentChatGrant(ctx, api, store, parent.ID)
+		grants, err := currentChatGrants(ctx, api, store, parent.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -153,61 +181,69 @@ func accountCompactionGrant(ctx context.Context, api harness.HookAPI, store dura
 		if agent == nil || agent.Model == nil {
 			return nil, errChatGrant
 		}
-		return &accountActionGrant{Grant: grant, Model: ModelRef{Provider: agent.Model.Provider, ModelID: agent.Model.ModelID}}, nil
+		return &accountActionGrant{Grant: grants[0], Model: ModelRef{Provider: agent.Model.Provider, ModelID: agent.Model.ModelID}}, nil
 	case durable.CompactionOverflow:
 		// Overflow recovery requires a model. Account compaction stays local.
 	}
 	return nil, errChatGrant
 }
 
-func currentChatGrant(ctx context.Context, api harness.HookAPI, store durable.Storage, generation durable.TaskID) (string, error) {
+func currentChatGrants(ctx context.Context, api harness.HookAPI, store durable.Storage, generation durable.TaskID) ([]string, error) {
 	id := api.ConversationID()
 	live, err := durable.Snapshot(ctx, api, harness.LiveDoc, id)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if live == nil || live.Run == nil || live.Run.TaskID != generation {
-		return "", errChatGrant
+		return nil, errChatGrant
 	}
-	var grant string
+	var grants []string
+	add := func(g string) {
+		for _, existing := range grants {
+			if existing == g {
+				return
+			}
+		}
+		grants = append(grants, g)
+	}
 	for _, input := range live.Run.Inputs {
 		sub, err := store.Submission(ctx, input)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		if sub == nil || sub.ConversationID != id || sub.RequestID == nil {
-			return "", errChatGrant
+			return nil, errChatGrant
 		}
 		if sub.Type == durable.SubmissionTypeContinue {
 			key := continueGrantKey(id, *sub.RequestID)
 			receipt, err := readAccountActionGrant(ctx, api, key)
 			if err != nil {
-				return "", err
+				return nil, err
 			}
-			if receipt == nil || receipt.Grant == "" || (grant != "" && grant != receipt.Grant) {
-				return "", errChatGrant
+			if receipt == nil || receipt.Grant == "" {
+				return nil, errChatGrant
 			}
-			grant = receipt.Grant
+			add(receipt.Grant)
 			continue
 		}
 		if sub.Entry == nil {
-			return "", errChatGrant
+			return nil, errChatGrant
 		}
 		entry, err := api.Entry(ctx, *sub.Entry)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		if entry == nil || entry.ConversationID != id || !isDexInputEntry(entry.Kind) {
-			return "", errChatGrant
+			return nil, errChatGrant
 		}
 		m := metadata(entry.Data)
-		if m.ChatGrant == "" || m.RequestID != *sub.RequestID || (grant != "" && grant != m.ChatGrant) {
-			return "", errChatGrant
+		if m.ChatGrant == "" || m.RequestID != *sub.RequestID {
+			return nil, errChatGrant
 		}
-		grant = m.ChatGrant
+		add(m.ChatGrant)
 	}
-	if grant == "" {
-		return "", errChatGrant
+	if len(grants) == 0 {
+		return nil, errChatGrant
 	}
-	return grant, nil
+	return grants, nil
 }
