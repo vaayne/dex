@@ -75,7 +75,7 @@ start a new manual run.
 
 The [Apple client workflow](../../.github/workflows/apple-client.yml) runs the
 client tests on macOS, then reuses the Web build to build development apps for
-Apple silicon and iOS Simulator. The [Android client workflow](../../.github/workflows/android-client.yml)
+Apple silicon and iOS Simulator. See [Mac runners](#mac-runners) for the Nightly and manual runner settings. The [Android client workflow](../../.github/workflows/android-client.yml)
 builds and checks the debug ARM64 APK. Nightly passes no secrets and does not
 publish apps. See the [native client guide](../../apps/native/README.md) for
 device and distribution builds.
@@ -160,7 +160,7 @@ Never increment `R` or trigger a duplicate release before inspecting existing ta
 
 - **Failed before tagging/publishing (no remote tag and no GitHub release)**: fix or retry on the same `release/v<YY.MDD.R>` branch and the same `R`. Run `gh run rerun <run-id> --failed` for transient failures, or push a fix and re-dispatch `release.yml`.
 - **Tag or incomplete draft exists**. Stop any duplicate dispatch. Compare the remote tag commit after fetch (`git rev-parse "refs/tags/<tag>^{commit}"`) with the original run SHA (`gh run view <run-id> --json headSha`). Stop if they differ. A normal branch dispatch skips an existing tag. If only the tag exists and the commits match, retry the original failed publish job with `gh run rerun <run-id> --failed`. If a draft exists, record its assets and verify that it was never public. The [publish script](../../.mise/scripts/release-publish) creates a new release and cannot overwrite a draft. Obtain explicit owner approval before removing an incomplete draft. Keep the tag and retry the original failed job only after the draft conflict is resolved.
-- **Tag and initial public release already exist (Linux and Android published, macOS missing)**: do **not** increment `R` and do **not** delete the published release. Run `gh run rerun <run-id> --failed` for transient Mac failures, or use the [Optional self-hosted Mac](#optional-self-hosted-mac) resume flow (`gh workflow run release.yml --ref <release-branch> -f self_hosted_mac=true`), which verifies the tagged commit tree and uploads only missing macOS files.
+- **Tag and initial public release already exist (Linux and Android published, macOS missing)**: do **not** increment `R` and do **not** delete the published release. Run `gh run rerun <run-id> --failed` for transient Mac failures, or use the [Mac runners](#mac-runners) resume flow (`gh workflow run release.yml --ref <release-branch> -f resume_mac=true`), which verifies the tagged commit tree and uploads only missing macOS files.
 - **Public release already exists and requires a code change**: never delete or move a published tag. Cut a new release with `R + 1` (same UTC day) or `.1` on the new UTC day.
 
 ### One-click stable release
@@ -170,7 +170,7 @@ Never increment `R` or trigger a duplicate release before inspecting existing ta
    upgrade steps. The section must contain release text. Headings and HTML
    comments alone are insufficient.
 2. Open **Actions > Release Stable > Run workflow** and select `main`.
-   [Release Stable](../../.github/workflows/release-stable.yml) takes no inputs.
+   [Release Stable](../../.github/workflows/release-stable.yml) uses the Mac mini by default. Clear the Mac mini option to use GitHub-hosted macOS for the new Release run.
    Keep the manual [Release](../../.github/workflows/release.yml) workflow for
    maintenance, candidates, and recovery. Finish any manual release before
    starting Release Stable.
@@ -288,19 +288,19 @@ and publication order intact. A Mac-only resume keeps its existing checks.
 Run `mise exec -- bun test ./.mise/scripts/release-check.test.mjs` to check
 the evidence and publication conditions offline.
 
-### Optional self-hosted Mac
+### Mac runners
 
-Tag pushes and manual runs use GitHub-hosted `macos-26` by default. To use a dedicated Mac for one release:
+In `vaayne/dex`, trusted jobs use the Mac mini with all four labels `self-hosted`, `macOS`, `ARM64` and `dex-release`. The job waits for a matching runner. Linux and Android can publish while it waits. For a new manual run of Release, Release Stable, Apple client or Nightly, clear the Mac mini option or pass `-f self_hosted_mac=false` to use GitHub-hosted `macos-26`.
 
-1. Verify the commit and workflow on the trusted `release/*` branch. Restrict who can change and run that code.
-2. In **Actions > Release > Run workflow**, select that branch, leave **tag** empty and select **Use the dedicated dex-release Mac**. Or run `gh workflow run release.yml --ref <release-branch> -f self_hosted_mac=true`.
-3. Supply a runner with all four labels `self-hosted`, `macOS`, `ARM64` and `dex-release`. The Mac job waits for a match. Linux and Android can publish while it waits.
+- Apple client and Nightly use the Mac mini for manual or scheduled runs on `main` and single-level `release/*` branches. Other refs and events use GitHub-hosted macOS.
+- For a manual Release on the Mac mini, select a trusted `release/*` branch and leave **tag** empty. Release Stable passes the runner selection and the exact merge commit to Release. A tag push uses the Mac mini only if the commit is on `main` or the matching `release/<tag>` branch. Other tag pushes use GitHub-hosted macOS.
+- A normal branch dispatch skips an existing tag. Runner selection alone never requests recovery.
 
-If Linux and Android already published but the Mac files are still missing, run the same command again with `self_hosted_mac=true` on a `release/*` branch that carries the current workflow on top of the tagged commit. The workflow then resumes that release: it rebuilds the server archives, rebuilds and smoke-tests the Mac files on the self-hosted runner, and compares the rebuilt Linux archives against the published `checksums.txt` before uploading only the Mac files. It refuses to resume when the branch changes anything other than the workflow, its scripts and this document, or when the Mac app, shared update manifest, and darwin server archives are complete. For an older XML-only tag, the two legacy Mac uploads are sufficient. The server archives are rebuilt from the tagged commit, because the commit is embedded in the binaries and only that tree reproduces the published archives.
+If Linux and Android already published but the Mac files are still missing, run `gh workflow run release.yml --ref <release-branch> -f resume_mac=true` on a `release/*` branch that carries the current workflow on top of the tagged commit. The workflow then resumes that release: it rebuilds the server archives, rebuilds and smoke-tests the Mac files on the selected runner, and compares the rebuilt Linux archives against the published `checksums.txt` before uploading only the Mac files. It refuses to resume when the branch changes anything other than the workflow, its scripts and this document, or when the Mac app, shared update manifest, and darwin server archives are complete. For an older XML-only tag, the two legacy Mac uploads are sufficient. The server archives are rebuilt from the tagged commit, because the commit is embedded in the binaries and only that tree reproduces the published archives.
 
 Use an isolated, disposable Apple silicon macOS 26 VM with the [official ephemeral runner](https://docs.github.com/en/actions/reference/runners/self-hosted-runners#ephemeral-runners-for-autoscaling). Run the agent in a graphical login session for the WebKit tests. Provide Xcode with its license accepted and developer tools selected, Git, GitHub CLI, jq, curl and the standard macOS command-line tools. The workflow installs mise and the pinned tools. Destroy the VM after one job.
 
-This is a [public repository](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners). Labels route jobs. Other workflows can request the same labels. Never expose a persistent personal Mac to pull request jobs. Keep host files, credentials and private networks out of the VM. If you cannot restrict the runner to trusted release code, use the GitHub-hosted default.
+This is a [public repository](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners). Labels route jobs. Other workflows can request the same labels. Never expose a persistent personal Mac to pull request jobs. Keep host files, credentials and private networks out of the VM. Restrict changes to main, release branches and workflows. If you cannot isolate the runner and restrict it to trusted code, disconnect it and select GitHub-hosted macOS.
 
 ### Publication order
 
