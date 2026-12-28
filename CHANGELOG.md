@@ -9,6 +9,41 @@ where `N` starts at `1` on each release date; historical `v0.x.y` releases used
 
 ## [Unreleased]
 
+## [v26.1228.1] - 2026-12-28
+
+### Upgrade notes
+
+- **Back up the Dex data directory (`control.sqlite` and each Bot's `state.sqlite`) before upgrading.** Dex replaces the external PiG runtime with its native Go durable runtime while keeping SQLite schema v3 compatibility (#932). Wait for active Code Mode scripts to finish before upgrading; interrupted in-flight scripts with a changed runtime fingerprint report a tool error instead of replaying.
+- Releases now use date-based versions (`vYY.MMDD.N`, starting with `v26.1228.1`). Existing `v0.37.0` servers, `dex-agent` runners, and native apps upgrade directly to `v26.1228.1`.
+- The database migrations add an index for active Monitors (#905) and rebuild the `providers` table for multi-instance connections (#936). Existing provider routes, API keys, and Bot or Session model bindings stay intact. Changing a saved provider's endpoint or authentication target now requires re-entering its API key (#932, #936).
+- If a Bot's primary model uses a directory entry whose model ID is missing, Dex blocks automatic fallback until you restore or update the model ID (#932).
+- The native HTTP model converter in `harness/ai` uses RelayKit v0.3.9 (AGPL-3.0). Review license obligations before redistributing or deploying modified builds (#932).
+- Native apps from v0.32.0 through v0.37.0 (`DexShell/2`) continue working with Web navigation; update the macOS, iOS, or Android app to enable the slim native navigation shell (`DexNativeNav/1`) (#906).
+
+### Added
+
+- Add multiple independent provider instances with an embedded offline `models.dev` directory (refreshed automatically when online), including Azure OpenAI, Amazon Bedrock, xAI, and Cerebras (#936).
+- Add a slim native navigation shell for macOS, iOS, and Android with native sidebar chrome, Bot avatars, and aligned macOS window controls (#906).
+- Review versioned Task delivery evidence against the previous reviewed snapshot in a full-screen view from chat or the Board and send review feedback in one batch (#911).
+- Keep the Work panel visible across Bots, group Tasks with their delivery Sessions, add quick-add Tasks, and support a resizable docked Work panel (#934).
+
+### Changed
+
+- Replace the external PiG dependency with the in-repo native Go durable runtime (`harness`), using RelayKit v0.3.9 for OpenAI and Anthropic HTTP model protocols, preserving signed Claude tool continuations, displaying stored edit patches in transcripts, and resizing read images to model limits (#932).
+- Send only the final CLI answer in channel replies (such as Telegram) for OAR CLI turns while keeping the full transcript in Dex (#933).
+- Open existing Main chats directly on Bot switch without an extra lookup or SQLite write, preload routes sequentially so chat streams stay responsive, and speed up layout for paragraphs with long tokens (#935).
+- Reduce Board and Task database reads on refresh by indexing active Monitors, skipping Task work without current inputs, and omitting goals from Board reads (#905).
+
+### Fixed
+
+- Keep transcript cards (including direct Code Mode returns and Artifact receipts) and step summaries intact for long tool results (#931).
+- Preserve the OAR login cancellation callback and record accepted OAR steer inputs before turn completion (#917).
+
+### Development
+
+- Share Go build cache entries across worktrees by reading effective Go flags through `.mise/scripts/go-flags` (#908).
+- Enforce the one-way `Dex -> harness` package boundary via `.mise/scripts/check-harness-boundary` (#932).
+
 ## [v0.37.0] - 2026-12-27
 
 ### Upgrade notes
@@ -567,7 +602,8 @@ This release covers all changes since `v0.19.1`, including `v0.20.0-rc.1` to `v0
 
 - **Telegram**: Remove legacy text and delivery shims (#166).
 
-[Unreleased]: https://github.com/vaayne/dex/compare/v0.37.0...HEAD
+[Unreleased]: https://github.com/vaayne/dex/compare/v26.1228.1...HEAD
+[v26.1228.1]: https://github.com/vaayne/dex/compare/v0.37.0...v26.1228.1
 [v0.37.0]: https://github.com/vaayne/dex/compare/v0.36.0...v0.37.0
 [v0.36.0]: https://github.com/vaayne/dex/compare/v0.35.0...v0.36.0
 [v0.35.0]: https://github.com/vaayne/dex/compare/v0.34.0...v0.35.0
