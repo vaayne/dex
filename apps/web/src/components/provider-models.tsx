@@ -157,7 +157,7 @@ export function ProviderModels({
 
   const pending = !!input && (requested ? listing.isFetching : !isCli);
   // Keep manual entry available if the CLI does not report a model ID.
-  const showField = isCli || rows.length > 0 || (!!input && !pending);
+  const showField = !input || isCli || rows.length > 0 || (!!input && !pending);
   const needle = text.trim();
 
   const shown = needle

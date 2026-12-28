@@ -90,7 +90,14 @@ func (h *handler) listSessions(ctx context.Context, botID string) (api.ListSessi
 	if err != nil {
 		return api.ListSessions200JSONResponse{}, err
 	}
-	out := api.ListSessions200JSONResponse{Sessions: make([]api.Session, len(sessions))}
+	out, err := h.sessionList(ctx, botID, sessions)
+	return api.ListSessions200JSONResponse(out), err
+}
+
+func (h *handler) sessionList(ctx context.Context, botID string, sessions []session.Session) (api.SessionList, error) {
+	user := accountID(ctx)
+	q := sqlc.New(h.AccountDB)
+	out := api.SessionList{Sessions: make([]api.Session, len(sessions))}
 	sources := make([]sessionActivitySource, len(sessions))
 	for i, c := range sessions {
 		out.Sessions[i] = sessionView(c)
@@ -98,15 +105,15 @@ func (h *handler) listSessions(ctx context.Context, botID string) (api.ListSessi
 		if user != "" {
 			row, err := q.AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{UserID: user, BotID: sources[i].owner, SessionID: c.ID})
 			if err != nil {
-				return api.ListSessions200JSONResponse{}, err
+				return api.SessionList{}, err
 			}
 			readOnly, err := h.accountRowReadOnly(ctx, row)
 			if err != nil {
-				return api.ListSessions200JSONResponse{}, err
+				return api.SessionList{}, err
 			}
 			binding, err := q.AccountSessionRunnerEnrollment(ctx, row.ID)
 			if err != nil {
-				return api.ListSessions200JSONResponse{}, err
+				return api.SessionList{}, err
 			}
 			item := &out.Sessions[i]
 			item.ReadOnly = new(readOnly)

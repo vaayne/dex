@@ -1,11 +1,10 @@
+import { QuickAddTask } from "../components/quick-add-task";
 import { ReviewSummary } from "../components/task-review";
-import { playHaptic } from "../lib/native-host";
 import { lazy, Suspense, useContext, useEffect, useState, type MouseEvent } from "react";
 import { Link } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, ListFilter, Plus, X } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { ChevronDown, ChevronRight, ListFilter, X } from "lucide-react";
 import { listBotsOptions, listTasksOptions } from "../api/generated/@tanstack/react-query.gen";
-import { createTask } from "../api/generated/sdk.gen";
 import type { AutomationResultSummary, Bot, TaskSummary } from "../api/generated/types.gen";
 import { NeedsYouRows, RowBot, RowTime, rowLinkClass } from "../components/board-rows";
 import { BotAvatar, type RowBotIdentity } from "../components/bot-avatar";
@@ -26,7 +25,6 @@ import { ResultUpdateError, useBatchResults, useDismissResults } from "../lib/au
 import { attentionItems, boardAttentionOptions, heldEventsOptions } from "../lib/board-attention";
 import { isEditable, isPlainKey, hasOpenOverlay } from "../lib/keyboard";
 import { nextBoardFocusIndex } from "../lib/board-keyboard";
-import { invalidateTasks } from "../lib/change-stream";
 import { cancelHoverPrefetch, prefetchTask, scheduleHoverPrefetch } from "../lib/prefetch";
 import { cn } from "../lib/utils";
 import { taskPrimaryStatus, waitDescription, isClosed, partitionBoardTasks } from "../lib/tasks";
@@ -593,89 +591,6 @@ function BoardSection({
         </InsetCard>
       ) : null}
     </section>
-  );
-}
-
-function QuickAddTask({
-  bot,
-  bots,
-  selectionActive = false,
-}: {
-  bot?: string;
-  bots: Bot[];
-  selectionActive?: boolean;
-}) {
-  const [title, setTitle] = useState("");
-  const [selected, setSelected] = useState("");
-  const client = useQueryClient();
-  const assigneeBotId = selected || bots.find((item) => item.id === bot)?.id || bots[0]?.id || "";
-
-  const create = useMutation({
-    mutationFn: () =>
-      createTask({
-        body: { title: title.trim(), assigneeBotId, status: "ready" },
-        throwOnError: true,
-      }),
-    onSuccess: async () => {
-      setTitle("");
-      await invalidateTasks(client);
-    },
-  });
-
-  const canSubmit = Boolean(assigneeBotId && title.trim() && !create.isPending);
-
-  return (
-    <div className="space-y-2">
-      <form
-        className="flex items-center gap-2 rounded-xl border border-border bg-popover shadow-inset-card px-3 py-1.5 transition-[border-color,box-shadow] hover:border-ring/50 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30"
-        onSubmit={(event) => {
-          event.preventDefault();
-
-          if (canSubmit) {
-            playHaptic("medium");
-            create.mutate();
-          }
-        }}
-      >
-        <Plus className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-        <input
-          type="text"
-          aria-label="Task title"
-          placeholder="New task…"
-          value={title}
-          maxLength={160}
-          disabled={create.isPending}
-          onChange={(event) => setTitle(event.target.value)}
-          className="h-8 dex-touch-row dex-touch:min-h-dex-target min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground"
-        />
-        {bots.length > 0 ? (
-          <select
-            aria-label="Assignee Bot"
-            value={assigneeBotId}
-            disabled={create.isPending}
-            onChange={(event) => setSelected(event.target.value)}
-            className="h-8 dex-touch-row dex-touch:min-h-dex-target max-w-36 shrink-0 truncate rounded-md border border-input bg-background px-2 text-xs text-muted-foreground transition-colors outline-none hover:border-ring/50 hover:text-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
-          >
-            {bots.map((choice) => (
-              <option key={choice.id} value={choice.id}>
-                {choice.name}
-              </option>
-            ))}
-          </select>
-        ) : null}
-        {title.trim() ? (
-          <Button
-            type="submit"
-            size="xs"
-            variant={selectionActive ? "default" : "accent"}
-            disabled={!canSubmit}
-          >
-            Add
-          </Button>
-        ) : null}
-      </form>
-      {create.error ? <Failure title="Could not create task" error={create.error} /> : null}
-    </div>
   );
 }
 

@@ -96,11 +96,17 @@ func providerRequest(ctx context.Context, model *Model, options StreamOptions, e
 
 type streamConsumer func(io.Reader, *streamWriter) error
 
+var directProviderClient = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
+	return http.ErrUseLastResponse
+}}
+
 func consumeProvider(ctx context.Context, model *Model, options StreamOptions, request *http.Request, consumer streamConsumer) *AssistantMessageEventStream {
 	out := NewAssistantMessageEventStream()
 	go func() {
 		writer := &streamWriter{out: out, message: ResponseMessage(model)}
-		response, err := cmp.Or(options.Fetch, http.DefaultClient).Do(request)
+		client := *cmp.Or(options.Fetch, directProviderClient)
+		client.CheckRedirect = directProviderClient.CheckRedirect
+		response, err := client.Do(request)
 		if err != nil {
 			FailResponse(ctx, out, writer.message, err)
 			return

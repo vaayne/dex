@@ -736,7 +736,7 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 	if run.failed != "" {
 		return "", oarError("OAR run failed", run.failed, b)
 	}
-	return run.answer.String(), ""
+	return run.reply(), ""
 }
 
 func isDexOARResumeRefused(err error) bool {

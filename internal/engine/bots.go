@@ -1000,17 +1000,20 @@ func (a *Bots) Continue(ctx context.Context, ref Ref, requestID string, input In
 	}
 	defer release()
 	// The user can choose another model after a model error; the continued run uses it.
-	if err := a.configureAPI(ctx, ref, conversation, input); err != nil {
-		return nil, err
-	}
 	draft := durable.SubmissionDraft{Type: durable.SubmissionTypeContinue, RequestID: &requestID}
 	var native durable.Submission
 	if input.ChatGrant == "" {
+		if err := a.configureAPI(ctx, ref, conversation, input); err != nil {
+			return nil, err
+		}
 		native, err = conversation.Submit(ctx, draft)
 	} else {
 		if input.BeforeAdmission == nil {
 			return nil, errChatGrant
 		}
+		a.clearMissingThinking(&input)
+		change := a.botChange(ctx, ref, input.Options)
+		edit := a.inputExtensionEdit(input, a.pluginExtensions(ref.BotID))
 		var id durable.SubmissionID
 		_, err = conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
 			if err := input.BeforeAdmission(ctx); err != nil {
@@ -1028,6 +1031,9 @@ func (a *Bots) Continue(ctx context.Context, ref Ref, requestID string, input In
 				return nil, nil
 			}
 			if err := checkIdleIn(tx, conversation.ID()); err != nil {
+				return nil, err
+			}
+			if err := configureAPIIn(tx, conversation.ID(), input, change, edit); err != nil {
 				return nil, err
 			}
 			id, err = conversation.Admit(tx, draft)
@@ -1071,8 +1077,12 @@ func (a *Bots) Compact(ctx context.Context, ref Ref, instructions, requestID str
 	}
 	defer release()
 	// The summary uses the conversation model, so it must be the chat's current choice.
-	if err := a.configureAPI(ctx, ref, conversation, input); err != nil {
-		return err
+	if input.ChatGrant == "" {
+		if err := a.configureAPI(ctx, ref, conversation, input); err != nil {
+			return err
+		}
+	} else if requestID == "" || input.BeforeAdmission == nil {
+		return errChatGrant
 	}
 	h, err := a.harness(ctx, ref.BotID)
 	if err != nil {
@@ -1087,7 +1097,16 @@ func (a *Bots) Compact(ctx context.Context, ref Ref, instructions, requestID str
 		id, err = conversation.Compact(ctx, &harness.CompactionInput{Reason: durable.CompactionManual, Instructions: keep})
 	} else {
 		var admission compactAdmission
-		admission, err = compactOnce(ctx, conversation, durable.ConversationID(ref.ID), requestID, instructions, input)
+		var configure func(durable.Tx) error
+		if input.ChatGrant != "" {
+			a.clearMissingThinking(&input)
+			change := a.botChange(ctx, ref, input.Options)
+			edit := a.inputExtensionEdit(input, a.pluginExtensions(ref.BotID))
+			configure = func(tx durable.Tx) error {
+				return configureAPIIn(tx, conversation.ID(), input, change, edit)
+			}
+		}
+		admission, err = compactOnce(ctx, conversation, durable.ConversationID(ref.ID), requestID, instructions, input, configure)
 		id = admission.id
 		if err == nil && !admission.created {
 			return nil

@@ -24,8 +24,8 @@ func TestUserKeepsChannelSettingsAcrossWorkspaceMigration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			const before = 20261227233000
-			const after = 20261228005700
+			const before = 20261228160018
+			const after = 20261228160019
 			if _, err := p.UpTo(ctx, before); err != nil {
 				t.Fatal(err)
 			}

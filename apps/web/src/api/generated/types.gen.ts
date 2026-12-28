@@ -826,6 +826,40 @@ export type SessionSettingsInput = {
     thinkingLevel?: ThinkingLevel | '';
 };
 
+export type WorkUnread = {
+    botId: string;
+    id: number;
+};
+
+export type WorkTask = {
+    key: string;
+    title: string;
+    status: TaskStatus;
+    needsAttention: boolean;
+};
+
+export type WorkItem = {
+    botId: string;
+    key: string;
+    updatedAt: number;
+    session?: Session;
+    task?: WorkTask;
+};
+
+export type WorkBranch = {
+    root: WorkItem;
+    children: Array<WorkItem>;
+};
+
+export type WorkPage = {
+    pinned: Array<WorkBranch>;
+    needs: Array<WorkBranch>;
+    active: Array<WorkBranch>;
+    recent: Array<WorkBranch>;
+    remaining: number;
+    unread: Array<WorkUnread>;
+};
+
 export type SessionList = {
     sessions: Array<Session>;
 };
@@ -1605,6 +1639,7 @@ export type RunEvent = {
 export type RunTarget = string;
 
 export type Settings = {
+    directory?: Array<CatalogProvider>;
     /**
      * The providers that the user added, in the order of addition.
      */
@@ -1888,6 +1923,10 @@ export type Channels = {
 };
 
 export type BotActivity = {
+    /**
+     * ID of the existing Main session.
+     */
+    mainSessionId?: number;
     automationFailed: boolean;
     activeSessions: number;
     runningChannels: number;
@@ -2154,16 +2193,35 @@ export type CliRuntime = {
     resources?: CliResources;
 };
 
+export type CatalogProvider = {
+    id: string;
+    name: string;
+    baseUrl: string;
+    package: string;
+    api?: string;
+    env?: Array<string>;
+};
+
+export type ProviderConnection = {
+    region?: string;
+    accessKeyId?: string;
+    deployment?: string;
+    apiVersion?: string;
+    accountId?: string;
+    gatewayId?: string;
+    resource?: string;
+};
+
 export type Provider = {
+    directoryId?: string;
+    connection?: ProviderConnection;
+    sessionTokenSet?: boolean;
     id: string;
     /**
      * Opaque CLI registration ID.
      */
     generation?: string;
     name: string;
-    /**
-     * Empty for a built-in provider.
-     */
     api: string;
     baseUrl: string;
     /**
@@ -2181,7 +2239,7 @@ export type Provider = {
     cliCapabilities?: CliCapabilities;
     keySet: boolean;
     /**
-     * Built-in providers need explicit IDs. An empty list enables discovery for custom providers.
+     * An empty list uses the directory for catalog instances or endpoint discovery for Generic instances.
      */
     models: Array<string>;
     /**
@@ -2201,6 +2259,12 @@ export type Provider = {
 };
 
 export type ProviderInput = {
+    directoryId?: string;
+    connection?: ProviderConnection;
+    /**
+     * Write-only Bedrock session token.
+     */
+    sessionToken?: string;
     api: string;
     name?: string;
     baseUrl?: string;
@@ -2221,7 +2285,7 @@ export type ProviderInput = {
      */
     apiKey?: string;
     /**
-     * Built-in providers need explicit IDs. An empty list enables discovery for custom providers.
+     * An empty list uses the directory for catalog instances or endpoint discovery for Generic instances.
      *
      */
     models?: Array<string>;
@@ -2234,6 +2298,7 @@ export type ProviderInput = {
 };
 
 export type ProviderModelsInput = {
+    directoryId?: string;
     /**
      * Use the saved key only if apiKey is empty and api and baseUrl match.
      */
@@ -3221,6 +3286,10 @@ export type ListTasksData = {
     body?: never;
     path?: never;
     query?: {
+        /**
+         * Comma-separated Task keys referenced by the transcript.
+         */
+        keys?: string;
         botId?: string;
         status?: TaskStatus;
         blocked?: boolean;
@@ -6466,6 +6535,64 @@ export type GetMainSessionResponses = {
 };
 
 export type GetMainSessionResponse = GetMainSessionResponses[keyof GetMainSessionResponses];
+
+export type ListWorkSessionsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        botId?: string;
+        q?: string;
+        /**
+         * Comma-separated pinned Work keys.
+         */
+        pins?: string;
+        limit?: number;
+    };
+    url: '/api/work/sessions';
+};
+
+export type ListWorkSessionsErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type ListWorkSessionsError = ListWorkSessionsErrors[keyof ListWorkSessionsErrors];
+
+export type ListWorkSessionsResponses = {
+    /**
+     * Work groups and all matching unread Sessions.
+     */
+    200: WorkPage;
+};
+
+export type ListWorkSessionsResponse = ListWorkSessionsResponses[keyof ListWorkSessionsResponses];
+
+export type MarkWorkSeenData = {
+    body: Array<WorkUnread>;
+    path?: never;
+    query?: never;
+    url: '/api/work/seen';
+};
+
+export type MarkWorkSeenErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type MarkWorkSeenError = MarkWorkSeenErrors[keyof MarkWorkSeenErrors];
+
+export type MarkWorkSeenResponses = {
+    /**
+     * The selected Sessions are read.
+     */
+    204: void;
+};
+
+export type MarkWorkSeenResponse = MarkWorkSeenResponses[keyof MarkWorkSeenResponses];
 
 export type ListSessionsData = {
     body?: never;

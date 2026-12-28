@@ -119,7 +119,22 @@ func (p builtinProvider) model(id string) *Model {
 	return m
 }
 
-func streamProvider(ctx context.Context, model *Model, t TranscriptContext, o StreamOptions) (*AssistantMessageEventStream, error) {
+// LegacyProvider returns the frozen defaults used by settings clients that still send an empty API.
+func LegacyProvider(id string) (base string, api API, ok bool) {
+	for _, p := range providers {
+		if p.ID == id {
+			return p.Base, p.API, true
+		}
+	}
+	return "", "", false
+}
+
+// LegacyProviderModel preserves model-specific routes for migrated instances.
+func LegacyProviderModel(route, base string, api API, id string) *Model {
+	return (builtinProvider{ID: route, Base: base, API: api}).model(id)
+}
+
+func StreamProvider(ctx context.Context, model *Model, t TranscriptContext, o StreamOptions) (*AssistantMessageEventStream, error) {
 	stream, err := ProviderStream(model.ProviderMeta.API)
 	if err != nil {
 		return nil, err
@@ -205,7 +220,7 @@ func RegisterProviders(models *Models, ids map[string][]string, keys map[string]
 			ID:      p.ID,
 			Name:    p.Name,
 			BaseURL: p.Base,
-			API:     streamProvider,
+			API:     StreamProvider,
 			Auth:    auth,
 			Models:  configured,
 		}))
@@ -214,7 +229,7 @@ func RegisterProviders(models *Models, ids map[string][]string, keys map[string]
 
 func ProviderStream(api API) (ModelsStreamFunction, error) {
 	switch api {
-	case APIOpenAICompletions:
+	case APIOpenAICompletions, APIAzureOpenAI:
 		return OpenAICompletionsAPI(), nil
 	case APIOpenAIResponses:
 		return OpenAIResponsesAPI(), nil

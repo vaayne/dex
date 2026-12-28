@@ -20,7 +20,7 @@ import (
 
 func (h *accountHandler) ListProviderModels(ctx context.Context, req api.ListProviderModelsRequestObject) (api.ListProviderModelsResponseObject, error) {
 	b := req.Body
-	if b == nil || deref(b.Command) != "" || deref(b.Args) != "" || deref(b.RunnerId) != "" {
+	if b == nil || deref(b.DirectoryId) != "" || deref(b.Command) != "" || deref(b.Args) != "" || deref(b.RunnerId) != "" {
 		return nil, errInvalid
 	}
 	models, err := account.DiscoverProviderModels(ctx, sqlc.New(h.AccountDB), h.AccountProviderTransport, accountID(ctx), engine.ProviderSettings{

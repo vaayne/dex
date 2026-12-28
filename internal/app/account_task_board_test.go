@@ -95,6 +95,7 @@ func testAccountTaskBoard(t *testing.T, scenario string) {
 		release  <-chan struct{}
 		fail     bool
 		model    string
+		provider string
 	}
 	const modelWake = "Check model admission"
 	calls := make(chan toolCall, 1)
@@ -145,7 +146,8 @@ func testAccountTaskBoard(t *testing.T, scenario string) {
 		for _, tool := range input.Tools {
 			registered = registered || tool.Function.Name == call.name
 		}
-		call.offered <- registered && (call.model == "" || call.model == input.Model)
+		call.offered <- registered && (call.model == "" || call.model == input.Model) &&
+			(call.provider == "" || r.Header.Get("Authorization") == "Bearer "+call.provider)
 		if call.release != nil {
 			select {
 			case <-call.release:
@@ -165,8 +167,9 @@ func testAccountTaskBoard(t *testing.T, scenario string) {
 		INSERT INTO bots (id,name,model_provider,model_id,owner_id,created_at,shareable)
 		    VALUES ('coder','Coder','fixture','test','owner',1,1);
 		INSERT INTO providers (id,name,api,models,base_url,api_key,created_at,shareable)
-		    VALUES ('fixture','Fixture','openai-completions','test,alternate',?,'fixture',1,1);
-	`, model.URL); err != nil {
+		    VALUES ('fixture','Fixture','openai-completions','test,alternate',?,'fixture',1,1),
+                   ('fixture-b','Second fixture','openai-completions','test',?,'fixture-b',2,1);
+	`, model.URL, model.URL); err != nil {
 		t.Fatal(err)
 	}
 	for _, user := range []string{member.ID, other.ID} {
@@ -192,6 +195,10 @@ func testAccountTaskBoard(t *testing.T, scenario string) {
 	if scenario == "review" {
 		config.AutomationCheck = 100 * time.Millisecond
 	}
+	if err := (account.Grant{Actor: "owner", User: member.ID, Kind: "provider", ID: "fixture-b"}).Set(ctx, conn, true); err != nil {
+		t.Fatal(err)
+	}
+
 	var instance *app.App
 	var srv *httptest.Server
 	open := func() {
@@ -380,6 +387,39 @@ func testAccountTaskBoard(t *testing.T, scenario string) {
 	first := waitReceipt(card.Id, delivery)
 	if first.Status != "done" {
 		t.Fatalf("first receipt: %+v", first)
+	}
+
+	if scenario == "board" {
+		const sessionTitle = "Member-only Work session"
+		var workSession api.Session
+		request(memberToken, http.MethodPost, botPath+"/sessions", nil, http.StatusCreated, &workSession)
+		if _, err := conn.ExecContext(ctx, "UPDATE sessions SET title = ? WHERE id = ?", sessionTitle, workSession.Id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := conn.ExecContext(ctx, `
+          INSERT INTO submissions(id,session_id,user_id,content,source_key,origin,source,status,created_at,settled_at,answer)
+          VALUES ('work-test',?,?,'Read my work','work-test','web','user','done',1,2,'Member-only answer')
+        `, workSession.Id, member.ID); err != nil {
+			t.Fatal(err)
+		}
+		seen := []api.WorkUnread{{BotId: "coder", Id: workSession.Id}}
+		for _, user := range []string{ownerToken, otherToken} {
+			foreign := request(user, http.MethodGet, "/api/work/sessions?botId=coder", nil, http.StatusOK, nil)
+			if bytes.Contains(foreign, []byte(privateTitle)) || bytes.Contains(foreign, []byte(sessionTitle)) {
+				t.Fatal("Work disclosed another account's Task or Session")
+			}
+			request(user, http.MethodPost, "/api/work/seen", seen, http.StatusNoContent, nil)
+		}
+		var page api.WorkPage
+		body := request(memberToken, http.MethodGet, "/api/work/sessions", nil, http.StatusOK, &page)
+		if !bytes.Contains(body, []byte(privateTitle)) || !bytes.Contains(body, []byte(sessionTitle)) || !slices.Contains(page.Unread, seen[0]) {
+			t.Fatal("Member's Work omitted their Task or an unread Session")
+		}
+		request(memberToken, http.MethodPost, "/api/work/seen", seen, http.StatusNoContent, nil)
+		request(memberToken, http.MethodGet, "/api/work/sessions?botId=coder", nil, http.StatusOK, &page)
+		if slices.Contains(page.Unread, seen[0]) {
+			t.Fatal("Member could not mark their Work session seen")
+		}
 	}
 
 	if scenario != "board" {
@@ -588,7 +628,7 @@ func testAccountTaskBoard(t *testing.T, scenario string) {
 			defer releaseMain()
 			mainCall := queue("task_read", "main-before-review", tasktools.TaskReadArgs{ID: reviewTask.Id}, mainRelease)
 			request(memberToken, http.MethodPost, sessionPath(memberMain.Id)+"/messages", api.MessageInput{Id: uuid.NewV7().String(), Text: "Read this Task while I review it"}, http.StatusAccepted, nil)
-			waitOffered("task_read", mainCall)
+			waitOffered("task_read before review feedback", mainCall)
 			deliveryReview := privateReview
 			deliveryReview.Type = "delivery"
 			deliveryReview.Gap = "No remaining gaps"
@@ -619,7 +659,7 @@ func testAccountTaskBoard(t *testing.T, scenario string) {
 			anotherMain := queue("task_read", "main-after-review", tasktools.TaskReadArgs{ID: reviewTask.Id}, nil)
 			request(memberToken, http.MethodPost, sessionPath(memberMain.Id)+"/messages", api.MessageInput{Id: uuid.NewV7().String(), Text: "Read the updated Task"}, http.StatusAccepted, nil)
 			releaseMain()
-			waitOffered("task_read", anotherMain)
+			waitOffered("task_read after review feedback", anotherMain)
 			if got := waitTool(memberToken, memberMain.Id, "main-after-review"); got.Status != "done" {
 				t.Fatalf("Web turn after deferred Main wake: %+v", got)
 			}
@@ -704,11 +744,15 @@ func testAccountTaskBoard(t *testing.T, scenario string) {
 			checkWake(prefix+"stopped:foreign", "unanswered")
 			checkWake(oldGeneration, "unanswered")
 			checkWake(questionWake, "done")
-			for _, modelID := range []string{"alternate", "test"} {
+			for _, selection := range []struct{ provider, model string }{
+				{"fixture", "alternate"}, {"fixture-b", "test"}, {"fixture", "test"},
+			} {
 				mainPath := sessionPath(memberMain.Id)
-				request(memberToken, http.MethodPut, mainPath+"/settings", map[string]string{"provider": "fixture", "modelId": modelID}, http.StatusOK, nil)
+				label := selection.provider + "-" + selection.model
+				same := selection.provider == "fixture" && selection.model == "test"
+				request(memberToken, http.MethodPut, mainPath+"/settings", map[string]string{"provider": selection.provider, "modelId": selection.model}, http.StatusOK, nil)
 				closeApp()
-				id := prefix + "stopped:model-" + modelID
+				id := prefix + "stopped:model-" + label
 				insertWake(id, memberMain.Id, 1)
 				if _, err := conn.ExecContext(ctx, "UPDATE submissions SET content = ? WHERE id = ?", modelWake, id); err != nil {
 					t.Fatal(err)
@@ -718,25 +762,31 @@ func testAccountTaskBoard(t *testing.T, scenario string) {
 				defer releaseWake()
 				offered := make(chan bool, 1)
 				args := tasktools.TaskReadArgs{ID: reviewTask.Id}
-				calls <- toolCall{name: "task_read", id: "wake-" + modelID, args: args, offered: offered, release: release, model: "test"}
+				calls <- toolCall{name: "task_read", id: "wake-" + label, args: args, offered: offered, release: release, model: "test", provider: "fixture"}
 				open()
 				waitOffered("task_read on the pinned model", offered)
 				message := api.MessageInput{Id: uuid.NewV7().String(), Text: "Read this Task from Web"}
-				if modelID == "alternate" {
+				compact := map[string]string{"id": uuid.NewV7().String()}
+				continuation := map[string]string{"id": uuid.NewV7().String()}
+				request(memberToken, http.MethodPost, mainPath+"/continue", continuation, http.StatusConflict, nil)
+				if same {
+					request(memberToken, http.MethodPost, mainPath+"/compact", compact, http.StatusAccepted, nil)
+				} else {
 					request(memberToken, http.MethodPost, mainPath+"/messages", message, http.StatusConflict, nil)
+					request(memberToken, http.MethodPost, mainPath+"/compact", compact, http.StatusConflict, nil)
 				}
-				calls <- toolCall{name: "task_read", id: "web-" + modelID, args: args, offered: offered, model: modelID}
-				if modelID == "test" {
+				calls <- toolCall{name: "task_read", id: "web-" + label, args: args, offered: offered, model: selection.model, provider: selection.provider}
+				if same {
 					request(memberToken, http.MethodPost, mainPath+"/messages", message, http.StatusAccepted, nil)
 				}
 				releaseWake()
 				checkWake(id, "done")
-				if modelID == "alternate" {
+				if !same {
 					request(memberToken, http.MethodPost, mainPath+"/messages", message, http.StatusAccepted, nil)
 				}
 				waitOffered("task_read on the Web model", offered)
-				if got := waitTool(memberToken, memberMain.Id, "web-"+modelID); got.Status != "done" {
-					t.Fatalf("Web tool on %s: %+v", modelID, got)
+				if got := waitTool(memberToken, memberMain.Id, "web-"+label); got.Status != "done" {
+					t.Fatalf("Web tool on %s: %+v", label, got)
 				}
 			}
 			if _, err := conn.ExecContext(ctx, "UPDATE tasks SET attention_reason = '', next_check_at = 1 WHERE id = ? AND user_id = ?", foreignEvidence.Id, member.ID); err != nil {

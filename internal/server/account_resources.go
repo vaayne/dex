@@ -15,6 +15,7 @@ import (
 	"github.com/vaayne/dex/internal/account"
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/runner/outbound"
 	"github.com/vaayne/dex/internal/settings"
 	"modernc.org/sqlite"
@@ -76,7 +77,7 @@ func (h *accountHandler) GetSettings(ctx context.Context, _ api.GetSettingsReque
 	}
 	out := api.GetSettings200JSONResponse{Providers: []api.Provider{}, ProviderGroups: []api.ProviderGroup{}, Builtins: []api.ProviderInfo{}, Apis: map[string]string{}}
 	for id, name := range settings.APIs {
-		if id != "oar" {
+		if id == "openai-completions" || id == "openai-responses" || id == "anthropic-messages" {
 			out.Apis[id] = name
 		}
 	}
@@ -118,7 +119,8 @@ var resourceSlug = regexp.MustCompile("^[a-z0-9-]{1,40}$")
 
 func (h *accountHandler) SetProvider(ctx context.Context, req api.SetProviderRequestObject) (api.SetProviderResponseObject, error) {
 	p := req.Body
-	if p == nil || !resourceSlug.MatchString(req.ProviderId) || len(derefSlice(p.Models)) == 0 || p.ModelConfigs != nil {
+	if p == nil || !resourceSlug.MatchString(req.ProviderId) || len(derefSlice(p.Models)) == 0 || p.ModelConfigs != nil ||
+		deref(p.DirectoryId) != "" || deref(p.SessionToken) != "" || p.Connection != nil && *p.Connection != (engine.ProviderConnection{}) {
 		return nil, errInvalid
 	}
 	for _, model := range *p.Models {

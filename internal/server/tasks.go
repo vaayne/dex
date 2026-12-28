@@ -23,7 +23,7 @@ func (h *handler) taskRecords(ctx context.Context) *tasksvc.Service {
 func (h *handler) ListTasks(ctx context.Context, req api.ListTasksRequestObject) (api.ListTasksResponseObject, error) {
 	p := req.Params
 	rows, err := h.taskRecords(ctx).ListTasks(ctx, tasksvc.Filter{
-		BotID: deref(p.BotId), Status: stringValue(p.Status), Source: deref(p.Source),
+		Keys: deref(p.Keys), BotID: deref(p.BotId), Status: stringValue(p.Status), Source: deref(p.Source),
 		IncludeClosed: p.IncludeClosed != nil && *p.IncludeClosed, Blocked: p.Blocked, InReview: p.InReview,
 	})
 	if err != nil {

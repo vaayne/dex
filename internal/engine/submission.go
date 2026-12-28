@@ -424,15 +424,9 @@ func (a *Bots) configureAdmission(tx durable.Tx, id durable.ConversationID, inpu
 	if err != nil {
 		return err
 	}
-	if a.config.ChatClient != nil && state.Model != nil &&
-		(state.Model.Provider != input.Model.Provider || state.Model.ModelID != input.Model.ModelID) {
-		first, err := activeInputIn(tx, id)
-		if err != nil {
+	if a.config.ChatClient != nil {
+		if err := checkWakeModelIn(tx, id, state.Model, input.Model); err != nil {
 			return err
-		}
-		// The separate attention turn can only request its pinned model.
-		if first.Kind == "wake" && first.ChatGrant != "" && first.Origin == IndependentRequestOrigin+first.RequestID {
-			return ErrBusy
 		}
 	}
 	role := eventExtension(input.Origin)
@@ -485,31 +479,54 @@ func (a *Bots) clearMissingThinking(input *Input) {
 	}
 }
 
+// A separate Task attention turn can only request its pinned model.
+func checkWakeModelIn(tx durable.Tx, id durable.ConversationID, current *durable.ModelRef, model ModelRef) error {
+	if current == nil || current.Provider == model.Provider && current.ModelID == model.ModelID {
+		return nil
+	}
+	first, err := activeInputIn(tx, id)
+	if err != nil {
+		return err
+	}
+	if first.Kind == "wake" && first.ChatGrant != "" && first.Origin == IndependentRequestOrigin+first.RequestID {
+		return ErrBusy
+	}
+	return nil
+}
+
 // An action keeps the saved selection unless it switches from CLI.
 func (a *Bots) configureAPI(ctx context.Context, ref Ref, conversation harness.Conversation, input Input) error {
 	defer warnSlow(ref, "configure_api").Stop()
 	a.clearMissingThinking(&input)
 	change := a.botChange(ctx, ref, input.Options)
 	edit := a.inputExtensionEdit(input, a.pluginExtensions(ref.BotID))
-	id := conversation.ID()
 	_, err := conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
-		doc, err := durable.TxDoc[harness.AgentState](tx, harness.AgentDoc, id)
-		if err != nil {
-			return nil, err
-		}
-		state, err := durable.DecodeDoc[harness.AgentState](doc.Snapshot())
-		if err != nil {
-			return nil, err
-		}
-		if hasCLIExtension(&state) {
-			change.Extensions = harness.SetTo(harness.ExtensionChange{Edit: edit.native()})
-			if err := checkIdleIn(tx, id); err != nil {
-				return nil, err
-			}
-		}
-		return nil, harness.Configure(tx, id, change)
+		return nil, configureAPIIn(tx, conversation.ID(), input, change, edit)
 	})
 	return err
+}
+
+func configureAPIIn(tx durable.Tx, id durable.ConversationID, input Input, change harness.AgentChange, edit ExtensionEdit) error {
+	doc, err := durable.TxDoc[harness.AgentState](tx, harness.AgentDoc, id)
+	if err != nil {
+		return err
+	}
+	state, err := durable.DecodeDoc[harness.AgentState](doc.Snapshot())
+	if err != nil {
+		return err
+	}
+	if input.ChatGrant != "" {
+		if err := checkWakeModelIn(tx, id, state.Model, input.Model); err != nil {
+			return err
+		}
+	}
+	if hasCLIExtension(&state) {
+		if err := checkIdleIn(tx, id); err != nil {
+			return err
+		}
+		change.Extensions = harness.SetTo(harness.ExtensionChange{Edit: edit.native()})
+	}
+	return harness.Configure(tx, id, change)
 }
 
 func (a *Bots) settleSubmission(ctx context.Context, ref Ref, conversation harness.Conversation, input Input, native durable.Submission) *Submission {

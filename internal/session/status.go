@@ -9,6 +9,7 @@ import (
 	"github.com/vaayne/dex/internal/change"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/runner"
+	tasksvc "github.com/vaayne/dex/internal/task"
 )
 
 // Status states that the sidebar and the Board show. A Session in no state is idle.
@@ -69,6 +70,19 @@ func (s *Service) MarkSeen(ctx context.Context, botID string, id int64) error {
 		s.Changes.Publish(change.TopicSessions, change.TopicBoard)
 	}
 	return nil
+}
+
+// MarkWorkSeen updates only the selected Bot and Session pairs from Work.
+func (s *Service) MarkWorkSeen(ctx context.Context, user, selections string) error {
+	n, err := s.q.MarkWorkSeen(ctx, sqlc.MarkWorkSeenParams{UserID: cmp.Or(user, "owner"), Selections: selections, SeenAt: s.now().UnixMilli()})
+	if err == nil && n > 0 {
+		if user == "" {
+			s.Changes.Publish(change.TopicSessions, change.TopicBoard)
+		} else {
+			s.Changes.PublishFor(user, change.TopicSessions, change.TopicBoard)
+		}
+	}
+	return err
 }
 
 // ListDescendantSessions returns the root session and all non-automation, non-task-delivery
@@ -141,9 +155,9 @@ func (s *Service) BoardSessions(ctx context.Context, user string) ([]Session, er
 	if err != nil {
 		return nil, err
 	}
-	open := make(map[int64]sqlc.Question, len(questions))
+	open := make(map[int64]sqlc.ListBoardQuestionsRow, len(questions))
 	for _, q := range questions {
-		open[q.SessionID] = q
+		open[q.Question.SessionID] = q
 	}
 	out := make([]Session, 0, len(rows))
 	for _, r := range rows {
@@ -154,12 +168,15 @@ func (s *Service) BoardSessions(ctx context.Context, user string) ([]Session, er
 			ExecutionID: r.ExecutionID.Int64, SeenAt: r.SeenAt, UpdatedAt: r.UpdatedAt, Busy: r.Busy != 0, RunningSince: r.RunningSince,
 			effectiveRunnerID: cmp.Or(r.RunnerID, r.BotRunnerID, runner.LocalID), AutomationID: r.AutomationID, HasOwnerMessage: r.HasOwnerMessage != 0}
 		c.Ended, c.EndedAt = lastEnd(r.LastStatus, r.LastReason, r.LastSettledAt)
-		if row, ok := open[c.ID]; ok && row.BotID == c.BotID {
-			q, err := questionOf(row)
+		if row, ok := open[c.ID]; ok && row.Question.BotID == c.BotID {
+			q, err := questionOf(row.Question)
 			if err != nil {
 				return nil, err
 			}
 			c.Question = &q
+			if row.TaskNumber.Valid {
+				c.TaskKey, c.TaskTitle = tasksvc.FormatKey(row.TaskNumber.Int64), row.TaskTitle.String
+			}
 		}
 		out = append(out, c)
 	}

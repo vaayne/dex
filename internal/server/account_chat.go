@@ -11,6 +11,7 @@ import (
 
 	"github.com/vaayne/dex/internal/account"
 	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/bot"
 	"github.com/vaayne/dex/internal/change"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/live"
@@ -35,7 +36,11 @@ func (h *accountHandler) ListBots(ctx context.Context, _ api.ListBotsRequestObje
 	}
 	out := api.ListBots200JSONResponse{Bots: []api.Bot{}}
 	for _, b := range rows {
-		out.Bots = append(out.Bots, api.Bot{ID: b.ID, Name: b.Name, Avatar: b.Avatar})
+		view := api.Bot{ID: b.ID, Name: b.Name, Avatar: b.Avatar}
+		if b.MainSessionID != 0 {
+			view.Activity = &bot.Activity{MainSessionID: b.MainSessionID}
+		}
+		out.Bots = append(out.Bots, view)
 	}
 	return out, nil
 }

@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"uuid"
@@ -759,7 +760,7 @@ func TestUserProviderKeyIsSavedAndNeverShown(t *testing.T) {
 	}) {
 		t.Fatalf("the worker has no key for anthropic: %s", raw)
 	}
-	if len(s.Providers) != 1 || s.Providers[0].Name != "Anthropic" || !s.Providers[0].KeySet || s.Providers[0].ModelCount != 0 {
+	if len(s.Providers) != 1 || s.Providers[0].Name != "Anthropic" || !s.Providers[0].KeySet || s.Providers[0].ModelCount == 0 {
 		t.Fatalf("providers = %+v", s.Providers)
 	}
 }
@@ -999,7 +1000,19 @@ func TestUserChangesProviderEndpointWithoutSendingSavedKey(t *testing.T) {
 	// Given a saved key for the first gateway.
 	const models = `{"data":[{"id":"local"}]}`
 	first := fakeModelsEndpoint(t, "/models", "Authorization", "Bearer k1", models)
-	second := fakeModelsEndpoint(t, "/models", "Authorization", "", models)
+	var previewedWithoutKey, savedWithNewKey atomic.Bool
+	second := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Header.Get("Authorization") {
+		case "":
+			previewedWithoutKey.Store(true)
+		case "Bearer k2":
+			savedWithNewKey.Store(true)
+		default:
+			t.Error("replacement endpoint received the previous key")
+		}
+		_, _ = w.Write([]byte(models))
+	}))
+	defer second.Close()
 	d := startDex(t, t.TempDir(), "")
 	const path = "/api/settings/providers/gw"
 	d.must(t, http.MethodPut, path, map[string]string{
@@ -1008,18 +1021,23 @@ func TestUserChangesProviderEndpointWithoutSendingSavedKey(t *testing.T) {
 
 	// When the user previews and saves a different gateway without a key.
 	status, _ := d.call(t, http.MethodPost, "/api/settings/provider-models", map[string]string{
-		"providerId": "gw", "api": "openai-completions", "baseUrl": second,
+		"providerId": "gw", "api": "openai-completions", "baseUrl": second.URL,
 	})
 	var saved struct {
 		KeySet bool   `json:"keySet"`
 		Error  string `json:"error"`
 	}
 	d.must(t, http.MethodPut, path, map[string]string{
-		"api": "openai-completions", "baseUrl": second,
+		"api": "openai-completions", "baseUrl": second.URL,
+	}, nil, http.StatusBadRequest)
+	if status != http.StatusOK || !previewedWithoutKey.Load() || savedWithNewKey.Load() {
+		t.Fatalf("preview did not use an anonymous connection: %d", status)
+	}
+	d.must(t, http.MethodPut, path, map[string]string{
+		"api": "openai-completions", "baseUrl": second.URL, "apiKey": "k2",
 	}, &saved)
-
-	// Then both requests work without credentials.
-	if status != http.StatusOK || saved.KeySet || saved.Error != "" {
+	// Then the replacement endpoint receives only the explicitly supplied key.
+	if !savedWithNewKey.Load() || !saved.KeySet || saved.Error != "" {
 		t.Fatalf("preview status %d, saved key %t, listing error %q", status, saved.KeySet, saved.Error)
 	}
 }

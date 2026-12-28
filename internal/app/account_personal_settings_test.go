@@ -136,6 +136,28 @@ func TestUserManagesAccountPersonalSettings(t *testing.T) {
 		call("GET", provider+"/quota", foreign, "", 404)
 		call("DELETE", provider, foreign, "", 404)
 	}
+	// An enhanced legacy connection has transport-specific credentials. Account
+	// model discovery must not reduce it to a plain endpoint and reuse its key.
+	if _, err := conn.ExecContext(ctx, `
+        INSERT INTO providers(id,name,api,base_url,models,created_at,owner_id,directory_id,connection,session_token,api_key)
+        VALUES ('legacy-config','Legacy AWS','bedrock-converse-stream',?,'local-model',1,?,
+                'amazon-bedrock','{"accessKeyId":"synthetic-private-access-id"}','synthetic-private-session','synthetic-private-key')
+    `, endpoint, memberRow.ID); err != nil {
+		t.Fatal(err)
+	}
+	legacy := "/api/settings/providers/legacy-config"
+	call("PUT", legacy, member, `{"api":"openai-completions","baseUrl":"`+endpoint+`","models":["local-model"]}`, 404)
+	for _, metadata := range []string{`"directoryId":"openai"`, `"connection":{"region":"us-east-1"}`, `"sessionToken":"synthetic-new-token"`} {
+		call("PUT", provider, member, `{"api":"openai-completions","baseUrl":"`+endpoint+`","models":["local-model"],`+metadata+`}`, 400)
+	}
+	call("POST", discovery, member, `{"providerId":"legacy-config","api":"openai-completions","baseUrl":"`+endpoint+`"}`, 400)
+	call("POST", discovery, member, `{"directoryId":"azure","providerId":"member-provider","api":"openai-completions","baseUrl":"`+endpoint+`"}`, 400)
+	for _, token := range []string{owner, member, other} {
+		if body := call("GET", "/api/settings", token, "", 200); strings.Contains(body, "synthetic-private-") {
+			t.Fatal("Settings disclosed enhanced Provider credentials")
+		}
+	}
+
 	if modelsCalls.Load() != 1 {
 		t.Fatal("a denied discovery reached upstream")
 	}

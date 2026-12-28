@@ -291,36 +291,59 @@ func (q *Queries) GetQuestionBySource(ctx context.Context, sourceSubmissionID st
 }
 
 const listBoardQuestions = `-- name: ListBoardQuestions :many
-SELECT q.id, q.bot_id, q.session_id, q.source_submission_id, q.tool_operation_key, q.text, q.options_json, q.status, q.answer_submission_id, q.created_at, q.settled_at, q."action", q.action_bot_id, q.approve_text, q.outcome, q.approval FROM questions q JOIN sessions c ON c.id = q.session_id
-WHERE q.status = 'open' AND c.user_id = ?1
+WITH RECURSIVE line(question_id, id, parent_id) AS (
+    SELECT q.id AS question_id, c.id AS id, c.parent_id FROM questions q JOIN sessions c ON c.id = q.session_id WHERE q.status = 'open' AND c.user_id = ?1
+    UNION ALL
+    SELECT l.question_id, p.id, p.parent_id FROM sessions p JOIN line l ON p.id = l.parent_id AND p.user_id = ?1
+), scope AS (
+    SELECT l.question_id, t.id AS task_id, 0 AS priority FROM line l JOIN tasks t ON t.responsible_session_id = l.id AND t.user_id = ?1
+    UNION ALL
+    SELECT l.question_id, i.task_id, 1 FROM line l JOIN submissions s ON s.session_id = l.id AND s.user_id = ?1
+    JOIN task_inputs i ON i.submission_id = s.id
+    JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation AND t.user_id = ?1
+    WHERE s.session_sender_id IS NOT NULL AND t.responsible_session_id IS NOT NULL
+)
+SELECT q.id, q.bot_id, q.session_id, q.source_submission_id, q.tool_operation_key, q.text, q.options_json, q.status, q.answer_submission_id, q.created_at, q.settled_at, q."action", q.action_bot_id, q.approve_text, q.outcome, q.approval, t.number AS task_number, t.title AS task_title FROM questions q
+LEFT JOIN tasks t ON t.id = (SELECT task_id FROM scope WHERE question_id = q.id ORDER BY priority LIMIT 1)
+WHERE q.id IN (SELECT question_id FROM line)
 `
 
-func (q *Queries) ListBoardQuestions(ctx context.Context, userID string) ([]Question, error) {
+type ListBoardQuestionsRow struct {
+	Question   Question       `json:"question"`
+	TaskNumber sql.NullInt64  `json:"task_number"`
+	TaskTitle  sql.NullString `json:"task_title"`
+}
+
+// Resolve the same responsible ancestor or managed fork as SessionDeliveryTask
+// for all open questions in a single read.
+func (q *Queries) ListBoardQuestions(ctx context.Context, userID string) ([]ListBoardQuestionsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listBoardQuestions, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Question{}
+	items := []ListBoardQuestionsRow{}
 	for rows.Next() {
-		var i Question
+		var i ListBoardQuestionsRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.BotID,
-			&i.SessionID,
-			&i.SourceSubmissionID,
-			&i.ToolOperationKey,
-			&i.Text,
-			&i.OptionsJson,
-			&i.Status,
-			&i.AnswerSubmissionID,
-			&i.CreatedAt,
-			&i.SettledAt,
-			&i.Action,
-			&i.ActionBotID,
-			&i.ApproveText,
-			&i.Outcome,
-			&i.Approval,
+			&i.Question.ID,
+			&i.Question.BotID,
+			&i.Question.SessionID,
+			&i.Question.SourceSubmissionID,
+			&i.Question.ToolOperationKey,
+			&i.Question.Text,
+			&i.Question.OptionsJson,
+			&i.Question.Status,
+			&i.Question.AnswerSubmissionID,
+			&i.Question.CreatedAt,
+			&i.Question.SettledAt,
+			&i.Question.Action,
+			&i.Question.ActionBotID,
+			&i.Question.ApproveText,
+			&i.Question.Outcome,
+			&i.Question.Approval,
+			&i.TaskNumber,
+			&i.TaskTitle,
 		); err != nil {
 			return nil, err
 		}
@@ -336,45 +359,53 @@ func (q *Queries) ListBoardQuestions(ctx context.Context, userID string) ([]Ques
 }
 
 const listCurrentQuestions = `-- name: ListCurrentQuestions :many
-SELECT q.id, q.bot_id, q.session_id, q.source_submission_id, q.tool_operation_key, q.text, q.options_json, q.status, q.answer_submission_id, q.created_at, q.settled_at, q."action", q.action_bot_id, q.approve_text, q.outcome, q.approval FROM questions q
+SELECT q.id, q.bot_id, q.session_id, q.source_submission_id, q.tool_operation_key, q.text, q.options_json, q.status, q.answer_submission_id, q.created_at, q.settled_at, q."action", q.action_bot_id, q.approve_text, q.outcome, q.approval, a.content AS answer_content FROM questions q
+LEFT JOIN submissions a ON a.id = q.answer_submission_id
 JOIN sessions c ON c.id = q.session_id
 LEFT JOIN sessions p ON p.id = c.parent_id AND p.user_id = c.user_id
-WHERE c.user_id = ?1 AND (q.bot_id = ?2 OR p.bot_id = ?2)
+WHERE c.user_id = ?1 AND (CAST(?2 AS INTEGER) = 1 OR q.bot_id = ?3 OR p.bot_id = ?3)
   AND q.status IN ('open', 'answered')
 `
 
 type ListCurrentQuestionsParams struct {
-	UserID string `json:"user_id"`
-	BotID  string `json:"bot_id"`
+	UserID  string `json:"user_id"`
+	AllBots int64  `json:"all_bots"`
+	BotID   string `json:"bot_id"`
+}
+
+type ListCurrentQuestionsRow struct {
+	Question      Question       `json:"question"`
+	AnswerContent sql.NullString `json:"answer_content"`
 }
 
 // Match the Bot and cross-Bot children in ListSessionSummaries.
-func (q *Queries) ListCurrentQuestions(ctx context.Context, arg ListCurrentQuestionsParams) ([]Question, error) {
-	rows, err := q.db.QueryContext(ctx, listCurrentQuestions, arg.UserID, arg.BotID)
+func (q *Queries) ListCurrentQuestions(ctx context.Context, arg ListCurrentQuestionsParams) ([]ListCurrentQuestionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCurrentQuestions, arg.UserID, arg.AllBots, arg.BotID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Question{}
+	items := []ListCurrentQuestionsRow{}
 	for rows.Next() {
-		var i Question
+		var i ListCurrentQuestionsRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.BotID,
-			&i.SessionID,
-			&i.SourceSubmissionID,
-			&i.ToolOperationKey,
-			&i.Text,
-			&i.OptionsJson,
-			&i.Status,
-			&i.AnswerSubmissionID,
-			&i.CreatedAt,
-			&i.SettledAt,
-			&i.Action,
-			&i.ActionBotID,
-			&i.ApproveText,
-			&i.Outcome,
-			&i.Approval,
+			&i.Question.ID,
+			&i.Question.BotID,
+			&i.Question.SessionID,
+			&i.Question.SourceSubmissionID,
+			&i.Question.ToolOperationKey,
+			&i.Question.Text,
+			&i.Question.OptionsJson,
+			&i.Question.Status,
+			&i.Question.AnswerSubmissionID,
+			&i.Question.CreatedAt,
+			&i.Question.SettledAt,
+			&i.Question.Action,
+			&i.Question.ActionBotID,
+			&i.Question.ApproveText,
+			&i.Question.Outcome,
+			&i.Question.Approval,
+			&i.AnswerContent,
 		); err != nil {
 			return nil, err
 		}

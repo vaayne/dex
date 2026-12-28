@@ -907,7 +907,7 @@ func (q *Queries) GetPreviousFinishedAutomationRun(ctx context.Context, runID st
 }
 
 const getProvider = `-- name: GetProvider :one
-SELECT id, name, api, base_url, api_key, models, created_at, command, runner_id, args, model_configs, owner_id, shareable, builtin_id FROM providers WHERE id = ?
+SELECT id, name, api, base_url, api_key, models, created_at, command, runner_id, args, model_configs, directory_id, legacy_route, connection, session_token, owner_id, shareable, builtin_id FROM providers WHERE id = ?
 `
 
 func (q *Queries) GetProvider(ctx context.Context, id string) (Provider, error) {
@@ -925,6 +925,10 @@ func (q *Queries) GetProvider(ctx context.Context, id string) (Provider, error) 
 		&i.RunnerID,
 		&i.Args,
 		&i.ModelConfigs,
+		&i.DirectoryID,
+		&i.LegacyRoute,
+		&i.Connection,
+		&i.SessionToken,
 		&i.OwnerID,
 		&i.Shareable,
 		&i.BuiltinID,
@@ -1196,22 +1200,22 @@ func (q *Queries) GetSubmission(ctx context.Context, id string) (Submission, err
 
 const getSubmissionReply = `-- name: GetSubmissionReply :one
 SELECT
-    s.origin,
-    c.id AS session_id
+    EXISTS (SELECT 1 FROM questions q WHERE q.source_submission_id = s.id) AS has_question,
+    a.answer
 FROM submissions s
-JOIN sessions c ON c.id = s.session_id
+LEFT JOIN cli_attempts a ON a.submission_id = s.id
 WHERE s.id = ?
 `
 
 type GetSubmissionReplyRow struct {
-	Origin    string `json:"origin"`
-	SessionID int64  `json:"session_id"`
+	HasQuestion bool           `json:"has_question"`
+	Answer      sql.NullString `json:"answer"`
 }
 
 func (q *Queries) GetSubmissionReply(ctx context.Context, id string) (GetSubmissionReplyRow, error) {
 	row := q.db.QueryRowContext(ctx, getSubmissionReply, id)
 	var i GetSubmissionReplyRow
-	err := row.Scan(&i.Origin, &i.SessionID)
+	err := row.Scan(&i.HasQuestion, &i.Answer)
 	return i, err
 }
 
@@ -1568,7 +1572,7 @@ SELECT c.id, c.bot_id, c.channel_key, c.title, c.parent_id, c.execution_id, c.se
     CAST(p.session_id IS NOT NULL AS INTEGER) AS busy,
     CAST(coalesce(p.started, 0) AS INTEGER) AS running_since,
     CAST(max(c.created_at, coalesce((
-        SELECT x.created_at FROM submissions x WHERE x.session_id = c.id ORDER BY x.created_at DESC LIMIT 1
+        SELECT x.created_at FROM submissions x WHERE x.session_id = c.id AND x.user_id = c.user_id ORDER BY x.created_at DESC LIMIT 1
     ), c.created_at), coalesce(e.settled_at, c.created_at)) AS INTEGER) AS updated_at,
     e.status AS last_status, e.reason AS last_reason, e.settled_at AS last_settled_at,
     CAST(EXISTS (SELECT 1 FROM submissions u WHERE u.session_id = c.id AND u.source = 'user' AND u.origin = 'web') AS INTEGER) AS has_owner_message,
@@ -1577,7 +1581,7 @@ FROM sessions c
 JOIN bots b ON b.id = c.bot_id
 LEFT JOIN pending p ON p.session_id = c.id
 LEFT JOIN submissions e ON e.rowid = (
-    SELECT x.rowid FROM submissions x WHERE x.session_id = c.id AND x.status <> 'pending'
+    SELECT x.rowid FROM submissions x WHERE x.session_id = c.id AND x.user_id = c.user_id AND x.status <> 'pending'
     ORDER BY x.settled_at DESC, x.rowid DESC LIMIT 1
 )
 WHERE c.user_id = ?1
@@ -1957,7 +1961,7 @@ func (q *Queries) ListPendingSubmissions(ctx context.Context, sessionID int64) (
 }
 
 const listProviders = `-- name: ListProviders :many
-SELECT id, name, api, base_url, api_key, models, created_at, command, runner_id, args, model_configs, owner_id, shareable, builtin_id FROM providers ORDER BY created_at
+SELECT id, name, api, base_url, api_key, models, created_at, command, runner_id, args, model_configs, directory_id, legacy_route, connection, session_token, owner_id, shareable, builtin_id FROM providers ORDER BY created_at
 `
 
 func (q *Queries) ListProviders(ctx context.Context) ([]Provider, error) {
@@ -1981,6 +1985,10 @@ func (q *Queries) ListProviders(ctx context.Context) ([]Provider, error) {
 			&i.RunnerID,
 			&i.Args,
 			&i.ModelConfigs,
+			&i.DirectoryID,
+			&i.LegacyRoute,
+			&i.Connection,
+			&i.SessionToken,
 			&i.OwnerID,
 			&i.Shareable,
 			&i.BuiltinID,
@@ -2095,6 +2103,10 @@ func (q *Queries) ListSessionQueuedUserSubmissions(ctx context.Context, sessionI
 }
 
 const listSessionSummaries = `-- name: ListSessionSummaries :many
+WITH pending AS (
+    SELECT session_id, count(*) AS total, min(admitted_at) AS started
+    FROM submissions WHERE status = 'pending' AND user_id = ?1 GROUP BY session_id
+)
 SELECT
     c.id,
     c.bot_id,
@@ -2114,18 +2126,16 @@ SELECT
     c.created_at,
     c.parent_id,
     c.execution_id,
-    -- Match the start guard in SetSessionRunner. The existing join checks all receipts.
-    CAST(c.execution_id IS NULL AND c.forked_from IS NULL AND count(s.id) = 0 AS INTEGER) AS runner_editable,
+    CAST(c.execution_id IS NULL AND c.forked_from IS NULL AND NOT EXISTS (SELECT 1 FROM submissions u WHERE u.session_id = c.id) AS INTEGER) AS runner_editable,
     CAST(coalesce((SELECT r.automation_id FROM automation_runs r WHERE r.session_id = c.id LIMIT 1), '') AS TEXT) AS automation_id,
     CAST(max(
         c.created_at,
-        coalesce(max(s.created_at), c.created_at),
-        coalesce(max(s.settled_at), c.created_at)
+        coalesce((SELECT max(u.created_at) FROM submissions u WHERE u.session_id = c.id), c.created_at),
+        coalesce(e.settled_at, c.created_at)
     ) AS INTEGER) AS last_activity_at,
-    CAST(coalesce(max(s.source = 'user' AND s.origin = 'web'), 0) AS INTEGER) AS has_owner_message,
-    CAST(coalesce(sum(s.status = 'pending'), 0) AS INTEGER) AS pending,
-    -- Admitted pending input is running. Other pending input waits in the queue.
-    CAST(coalesce(min(CASE WHEN s.status = 'pending' THEN s.admitted_at END), 0) AS INTEGER) AS running_since,
+    CAST(EXISTS (SELECT 1 FROM submissions u WHERE u.session_id = c.id AND u.source = 'user' AND u.origin = 'web') AS INTEGER) AS has_owner_message,
+    CAST(coalesce(b.total, 0) AS INTEGER) AS pending,
+    CAST(coalesce(b.started, 0) AS INTEGER) AS running_since,
     c.seen_at,
     e.status AS last_status,
     e.reason AS last_reason,
@@ -2136,9 +2146,9 @@ FROM sessions c
 JOIN bots a ON a.id = c.bot_id
 LEFT JOIN sessions p ON p.id = c.parent_id AND p.user_id = c.user_id
 LEFT JOIN bots pa ON pa.id = p.bot_id
-LEFT JOIN submissions s ON s.session_id = c.id AND s.user_id = c.user_id
-LEFT JOIN submissions e ON e.id = (
-    SELECT x.id FROM submissions x WHERE x.session_id = c.id AND x.user_id = c.user_id AND x.status <> 'pending'
+LEFT JOIN pending b ON b.session_id = c.id
+LEFT JOIN submissions e ON e.rowid = (
+    SELECT x.rowid FROM submissions x WHERE x.session_id = c.id AND x.user_id = c.user_id AND x.status <> 'pending'
     ORDER BY x.settled_at DESC, x.rowid DESC LIMIT 1
 )
 LEFT JOIN tasks tk ON tk.user_id = c.user_id AND tk.id = coalesce(
@@ -2152,19 +2162,19 @@ LEFT JOIN tasks tk ON tk.user_id = c.user_id AND tk.id = coalesce(
      ORDER BY ts.linked_at DESC, ts.task_id DESC
      LIMIT 1)
 )
-WHERE c.user_id = ?1 AND (c.bot_id = ?2 OR p.bot_id = ?2)
+WHERE c.user_id = ?1 AND (CAST(?2 AS INTEGER) = 1 OR c.bot_id = ?3 OR p.bot_id = ?3)
     AND (c.channel_key LIKE 'chat:%' OR c.parent_id IS NOT NULL)
     AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
     AND (c.parent_id IS NOT NULL OR c.forked_from IS NOT NULL OR (c.execution_id IS NOT NULL AND c.title <> '') OR EXISTS (
         SELECT 1 FROM submissions m WHERE m.session_id = c.id AND m.source IN ('user', 'parent', 'automation', 'task')
     ))
-GROUP BY c.id
 ORDER BY last_activity_at DESC, c.id DESC
 `
 
 type ListSessionSummariesParams struct {
-	UserID string `json:"user_id"`
-	BotID  string `json:"bot_id"`
+	UserID  string `json:"user_id"`
+	AllBots int64  `json:"all_bots"`
+	BotID   string `json:"bot_id"`
 }
 
 type ListSessionSummariesRow struct {
@@ -2200,10 +2210,10 @@ type ListSessionSummariesRow struct {
 	TaskTitle         sql.NullString `json:"task_title"`
 }
 
-// The sessions of one bot, and the children of its sessions that belong to another bot.
+// The sessions of one bot and its cross-Bot children, or all Work sessions.
 // The input that ended last decides the unread result.
 func (q *Queries) ListSessionSummaries(ctx context.Context, arg ListSessionSummariesParams) ([]ListSessionSummariesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listSessionSummaries, arg.UserID, arg.BotID)
+	rows, err := q.db.QueryContext(ctx, listSessionSummaries, arg.UserID, arg.AllBots, arg.BotID)
 	if err != nil {
 		return nil, err
 	}
@@ -2697,8 +2707,8 @@ func (q *Queries) UpdateBotSettings(ctx context.Context, arg UpdateBotSettingsPa
 }
 
 const upsertProvider = `-- name: UpsertProvider :exec
-INSERT INTO providers (id, name, api, base_url, api_key, models, created_at, command, runner_id, args, model_configs, builtin_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO providers (id, name, api, base_url, api_key, models, created_at, command, runner_id, args, model_configs, directory_id, legacy_route, connection, session_token, builtin_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET
     name = excluded.name,
     api = excluded.api,
@@ -2709,6 +2719,10 @@ ON CONFLICT (id) DO UPDATE SET
     runner_id = excluded.runner_id,
     args = excluded.args,
     model_configs = excluded.model_configs,
+    directory_id = excluded.directory_id,
+    legacy_route = excluded.legacy_route,
+    connection = excluded.connection,
+    session_token = excluded.session_token,
     builtin_id = excluded.builtin_id
 `
 
@@ -2724,6 +2738,10 @@ type UpsertProviderParams struct {
 	RunnerID     string `json:"runner_id"`
 	Args         string `json:"args"`
 	ModelConfigs string `json:"model_configs"`
+	DirectoryID  string `json:"directory_id"`
+	LegacyRoute  string `json:"legacy_route"`
+	Connection   string `json:"connection"`
+	SessionToken string `json:"session_token"`
 	BuiltinID    string `json:"builtin_id"`
 }
 
@@ -2740,6 +2758,10 @@ func (q *Queries) UpsertProvider(ctx context.Context, arg UpsertProviderParams) 
 		arg.RunnerID,
 		arg.Args,
 		arg.ModelConfigs,
+		arg.DirectoryID,
+		arg.LegacyRoute,
+		arg.Connection,
+		arg.SessionToken,
 		arg.BuiltinID,
 	)
 	return err

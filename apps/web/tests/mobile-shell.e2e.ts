@@ -399,7 +399,7 @@ test("thin macOS shell reserves title bar space, expands narrow rail safely, and
 
   const hideSidebar = screen.getByRole("button", "Hide sidebar", { exact: true });
   const searchButton = screen.getByRole("button", "Search bots and sessions", { exact: true });
-  const switcherButton = screen.getByRole("button", { name: "Collapse sessions", exact: true });
+  const switcherButton = screen.getByRole("button", { name: "Collapse Work", exact: true });
 
   // When macOS reports host titlebar geometry (both standard 52pt and legacy 48pt),
   // traffic lights, sidebar toggle, and main titlebar share one horizontal centerline,
@@ -519,7 +519,7 @@ test("thin macOS shell reserves title bar space, expands narrow rail safely, and
   await expect(palette.getByRole("button", "New session", { exact: true })).toBeVisible();
   await back();
   await expect(palette).toBeHidden();
-  await expect(screen.getByRole("button", "New session", { exact: true })).toBeVisible();
+  await expect(screen.getByRole("button", "New task or session", { exact: true })).toBeVisible();
   await command("search");
   const search = screen.getByRole("dialog", "Search bots and sessions");
   await expect(search).toBeVisible();

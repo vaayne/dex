@@ -15,6 +15,7 @@ import (
 type API string
 
 const (
+	APIAzureOpenAI           API = "azure-openai"
 	APIOpenAICompletions     API = "openai-completions"
 	APIOpenAIResponses       API = "openai-responses"
 	APIAnthropicMessages     API = "anthropic-messages"
@@ -58,6 +59,9 @@ const (
 
 type ProviderMetadata struct {
 	ProviderID string
+	Deployment string
+	APIVersion string
+	AuthHeader string
 	API        API
 	BaseURL    string
 	Headers    map[string]string
@@ -71,6 +75,7 @@ type ModelCapabilities struct {
 	SupportsToolUse bool
 }
 type Model struct {
+	route            string
 	ID               string
 	DisplayName      string
 	Input            []ModelInputModality
@@ -119,6 +124,8 @@ type StreamOptions struct {
 type ModelsStreamFunction func(context.Context, *Model, TranscriptContext, StreamOptions) (*AssistantMessageEventStream, error)
 
 type ModelsProvider struct {
+	routeBound        bool
+	route             string
 	ID, Name, BaseURL string
 	Auth              func() *AuthResult
 	StreamSimple      ModelsStreamFunction
@@ -127,6 +134,8 @@ type ModelsProvider struct {
 }
 
 type CreateProviderOptions struct {
+	BindRoute         bool
+	Route             string
 	ID, Name, BaseURL string
 	Auth              func() *AuthResult
 	API               ModelsStreamFunction
@@ -134,7 +143,7 @@ type CreateProviderOptions struct {
 }
 
 func CreateProvider(o CreateProviderOptions) *ModelsProvider {
-	p := &ModelsProvider{ID: o.ID, Name: cmp.Or(o.Name, o.ID), BaseURL: o.BaseURL, Auth: o.Auth, StreamSimple: o.API}
+	p := &ModelsProvider{ID: o.ID, Name: cmp.Or(o.Name, o.ID), BaseURL: o.BaseURL, Auth: o.Auth, StreamSimple: o.API, routeBound: o.BindRoute, route: o.Route}
 	p.SetModels(o.Models)
 	return p
 }
@@ -146,6 +155,7 @@ func (p *ModelsProvider) SetModels(models []*Model) {
 			continue
 		}
 		model := *m
+		model.route = p.route
 		model.ProviderMeta.ProviderID = p.ID
 		model.ProviderMeta.BaseURL = cmp.Or(model.ProviderMeta.BaseURL, p.BaseURL)
 		prepared = append(prepared, &model)
@@ -264,6 +274,18 @@ func (m *Models) stream(ctx context.Context, model *Model, request Context, comp
 	p := m.GetProvider(model.ProviderID())
 	if p == nil {
 		return failedStream(ctx, model, fmt.Errorf("provider %q is not registered", model.ProviderID()))
+	}
+	if p.routeBound {
+		p.mu.RLock()
+		current := slices.ContainsFunc(p.models, func(candidate *Model) bool {
+			a, b := candidate.ProviderMeta, model.ProviderMeta
+			return candidate.ID == model.ID && candidate.route == model.route &&
+				a.BaseURL == b.BaseURL && a.API == b.API && a.Deployment == b.Deployment && a.APIVersion == b.APIVersion && a.AuthHeader == b.AuthHeader
+		})
+		p.mu.RUnlock()
+		if !current {
+			return failedStream(ctx, model, fmt.Errorf("provider connection or model changed"))
+		}
 	}
 	if o.APIKey == "" && p.Auth != nil {
 		auth := p.Auth()

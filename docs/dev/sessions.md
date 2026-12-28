@@ -34,7 +34,10 @@ or automatic retry chain.
 
 Each user has one Main session per Bot with channel key `main`. The unique
 user, Bot and channel key constraint makes `GET /api/bots/{botId}/sessions/main` safe to repeat.
-It creates the control record on demand. Messages use
+It reads an existing record and creates one only on the first visit. The Bot list
+includes `activity.mainSessionId` when Main exists. Web uses this ID to request
+the Session details and event stream in parallel. Each request checks access.
+If the list has no ID, Web uses the Main endpoint. Messages use
 `POST /api/bots/{botId}/sessions/{sessionId}/messages`. In single-user mode, Main defaults to the Bot's model and
 thinking settings. In [account mode](accounts.md), a user must select a model for a shared Bot.
 `POST /api/bots/{botId}/sessions` takes no body and returns a

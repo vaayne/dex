@@ -2159,6 +2159,9 @@ type CLITask struct {
 // CLIUsage defines model for CLIUsage.
 type CLIUsage = engine.CLIUsage
 
+// CatalogProvider defines model for CatalogProvider.
+type CatalogProvider = engine.CatalogProvider
+
 // ChannelStatus defines model for ChannelStatus.
 type ChannelStatus = channel.Status
 
@@ -3079,7 +3082,6 @@ type PromptUpdate struct {
 
 // Provider defines model for Provider.
 type Provider struct {
-	// Api Empty for a built-in provider.
 	Api string `json:"api"`
 
 	// Args OAR runtime ID.
@@ -3088,7 +3090,9 @@ type Provider struct {
 	CliCapabilities *CLICapabilities `json:"cliCapabilities,omitempty"`
 
 	// Command Executable for an OAR provider.
-	Command *string `json:"command,omitempty"`
+	Command     *string             `json:"command,omitempty"`
+	Connection  *ProviderConnection `json:"connection,omitempty"`
+	DirectoryId *string             `json:"directoryId,omitempty"`
 
 	// Error Why the engine could not list this provider's models.
 	Error *string `json:"error,omitempty"`
@@ -3104,13 +3108,17 @@ type Provider struct {
 	// ModelCount The number of models in the catalog for this provider.
 	ModelCount *int `json:"modelCount,omitempty"`
 
-	// Models Built-in providers need explicit IDs. An empty list enables discovery for custom providers.
+	// Models An empty list uses the directory for catalog instances or endpoint discovery for Generic instances.
 	Models []string `json:"models"`
 	Name   string   `json:"name"`
 
 	// RunnerId Runner that lists models and runs this CLI. Empty selects Local.
-	RunnerId *string `json:"runnerId,omitempty"`
+	RunnerId        *string `json:"runnerId,omitempty"`
+	SessionTokenSet *bool   `json:"sessionTokenSet,omitempty"`
 }
+
+// ProviderConnection defines model for ProviderConnection.
+type ProviderConnection = engine.ProviderConnection
 
 // ProviderGroup defines model for ProviderGroup.
 type ProviderGroup = db.ProviderGroup
@@ -3134,17 +3142,22 @@ type ProviderInput struct {
 	BaseUrl *string `json:"baseUrl,omitempty"`
 
 	// Command Executable for an OAR provider.
-	Command *string `json:"command,omitempty"`
+	Command     *string             `json:"command,omitempty"`
+	Connection  *ProviderConnection `json:"connection,omitempty"`
+	DirectoryId *string             `json:"directoryId,omitempty"`
 
 	// ModelConfigs Per-model capability overrides for custom HTTP providers, keyed by model ID.
 	ModelConfigs *map[string]ModelConfig `json:"modelConfigs,omitempty"`
 
-	// Models Built-in providers need explicit IDs. An empty list enables discovery for custom providers.
+	// Models An empty list uses the directory for catalog instances or endpoint discovery for Generic instances.
 	Models *[]string `json:"models,omitempty"`
 	Name   *string   `json:"name,omitempty"`
 
 	// RunnerId Runner that lists models and runs this CLI. Empty selects Local. A saved OAR provider cannot change its Runner.
 	RunnerId *string `json:"runnerId,omitempty"`
+
+	// SessionToken Write-only Bedrock session token.
+	SessionToken *string `json:"sessionToken,omitempty"`
 }
 
 // ProviderModel defines model for ProviderModel.
@@ -3179,7 +3192,8 @@ type ProviderModelsInput struct {
 	BaseUrl *string `json:"baseUrl,omitempty"`
 
 	// Command Executable for an OAR provider.
-	Command *string `json:"command,omitempty"`
+	Command     *string `json:"command,omitempty"`
+	DirectoryId *string `json:"directoryId,omitempty"`
 
 	// ProviderId Use the saved key only if apiKey is empty and api and baseUrl match.
 	ProviderId *string `json:"providerId,omitempty"`
@@ -3599,8 +3613,9 @@ type Settings struct {
 	Builtins []ProviderInfo `json:"builtins"`
 
 	// ContextWindow Default API model context window cap in tokens. Absent to use the model window.
-	ContextWindow  *int            `json:"contextWindow,omitempty"`
-	ProviderGroups []ProviderGroup `json:"providerGroups"`
+	ContextWindow  *int               `json:"contextWindow,omitempty"`
+	Directory      *[]CatalogProvider `json:"directory,omitempty"`
+	ProviderGroups []ProviderGroup    `json:"providerGroups"`
 
 	// Providers The providers that the user added, in the order of addition.
 	Providers []Provider `json:"providers"`
@@ -4190,6 +4205,45 @@ type WithdrawnMessage struct {
 	Text        string       `json:"text"`
 }
 
+// WorkBranch defines model for WorkBranch.
+type WorkBranch struct {
+	Children []WorkItem `json:"children"`
+	Root     WorkItem   `json:"root"`
+}
+
+// WorkItem defines model for WorkItem.
+type WorkItem struct {
+	BotId     string    `json:"botId"`
+	Key       string    `json:"key"`
+	Session   *Session  `json:"session,omitempty"`
+	Task      *WorkTask `json:"task,omitempty"`
+	UpdatedAt int64     `json:"updatedAt"`
+}
+
+// WorkPage defines model for WorkPage.
+type WorkPage struct {
+	Active    []WorkBranch `json:"active"`
+	Needs     []WorkBranch `json:"needs"`
+	Pinned    []WorkBranch `json:"pinned"`
+	Recent    []WorkBranch `json:"recent"`
+	Remaining int          `json:"remaining"`
+	Unread    []WorkUnread `json:"unread"`
+}
+
+// WorkTask defines model for WorkTask.
+type WorkTask struct {
+	Key            string     `json:"key"`
+	NeedsAttention bool       `json:"needsAttention"`
+	Status         TaskStatus `json:"status"`
+	Title          string     `json:"title"`
+}
+
+// WorkUnread defines model for WorkUnread.
+type WorkUnread struct {
+	BotId string `json:"botId"`
+	Id    int64  `json:"id"`
+}
+
 // Workdir defines model for Workdir.
 type Workdir = bot.Workdir
 
@@ -4571,6 +4625,8 @@ type UpgradeSystemJSONBody struct {
 
 // ListTasksParams defines parameters for ListTasks.
 type ListTasksParams struct {
+	// Keys Comma-separated Task keys referenced by the transcript.
+	Keys     *string     `form:"keys,omitempty" json:"keys,omitempty"`
 	BotId    *string     `form:"botId,omitempty" json:"botId,omitempty"`
 	Status   *TaskStatus `form:"status,omitempty" json:"status,omitempty"`
 	Blocked  *bool       `form:"blocked,omitempty" json:"blocked,omitempty"`
@@ -4596,6 +4652,19 @@ type CreateTaskEntryParams struct {
 // SetTelegramManagerJSONBody defines body for SetTelegramManager for application/json ContentType.
 type SetTelegramManagerJSONBody struct {
 	Token *string `json:"token,omitempty"`
+}
+
+// MarkWorkSeenJSONBody defines body for MarkWorkSeen for application/json ContentType.
+type MarkWorkSeenJSONBody = []WorkUnread
+
+// ListWorkSessionsParams defines parameters for ListWorkSessions.
+type ListWorkSessionsParams struct {
+	BotId *string `form:"botId,omitempty" json:"botId,omitempty"`
+	Q     *string `form:"q,omitempty" json:"q,omitempty"`
+
+	// Pins Comma-separated pinned Work keys.
+	Pins  *string `form:"pins,omitempty" json:"pins,omitempty"`
+	Limit *int    `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // RenameArtifactJSONRequestBody defines body for RenameArtifact for application/json ContentType.
@@ -4834,6 +4903,9 @@ type CreateTaskEntryJSONRequestBody = TaskEntryCreate
 
 // SetTelegramManagerJSONRequestBody defines body for SetTelegramManager for application/json ContentType.
 type SetTelegramManagerJSONRequestBody SetTelegramManagerJSONBody
+
+// MarkWorkSeenJSONRequestBody defines body for MarkWorkSeen for application/json ContentType.
+type MarkWorkSeenJSONRequestBody = MarkWorkSeenJSONBody
 
 // AsUserItem returns the union data inside the Item as a UserItem
 func (t Item) AsUserItem() (UserItem, error) {
@@ -6095,6 +6167,12 @@ type ServerInterface interface {
 
 	// (PUT /api/telegram/manager)
 	SetTelegramManager(w http.ResponseWriter, r *http.Request)
+
+	// (POST /api/work/seen)
+	MarkWorkSeen(w http.ResponseWriter, r *http.Request)
+
+	// (GET /api/work/sessions)
+	ListWorkSessions(w http.ResponseWriter, r *http.Request, params ListWorkSessionsParams)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -11311,6 +11389,19 @@ func (siw *ServerInterfaceWrapper) ListTasks(w http.ResponseWriter, r *http.Requ
 	// Parameter object where we will unmarshal all parameters from the context
 	var params ListTasksParams
 
+	// ------------- Optional query parameter "keys" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "keys", r.URL.Query(), &params.Keys, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "keys"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "keys", Err: err})
+		}
+		return
+	}
+
 	// ------------- Optional query parameter "botId" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "botId", r.URL.Query(), &params.BotId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
@@ -11545,6 +11636,92 @@ func (siw *ServerInterfaceWrapper) SetTelegramManager(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SetTelegramManager(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// MarkWorkSeen operation middleware
+func (siw *ServerInterfaceWrapper) MarkWorkSeen(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.MarkWorkSeen(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListWorkSessions operation middleware
+func (siw *ServerInterfaceWrapper) ListWorkSessions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListWorkSessionsParams
+
+	// ------------- Optional query parameter "botId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "botId", r.URL.Query(), &params.BotId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "botId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "pins" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "pins", r.URL.Query(), &params.Pins, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "pins"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "pins", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListWorkSessions(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -11795,6 +11972,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/runners", wrapper.ListBotRunners)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/runner/reset", wrapper.ResetBotRunner)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/main", wrapper.GetMainSession)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/work/sessions", wrapper.ListWorkSessions)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/work/seen", wrapper.MarkWorkSeen)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions", wrapper.ListSessions)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/sessions", wrapper.CreateBotSession)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}", wrapper.GetSession)
@@ -22395,6 +22574,78 @@ func (response SetTelegramManagerdefaultJSONResponse) VisitSetTelegramManagerRes
 	return err
 }
 
+type MarkWorkSeenRequestObject struct {
+	Body *MarkWorkSeenJSONRequestBody
+}
+
+type MarkWorkSeenResponseObject interface {
+	VisitMarkWorkSeenResponse(w http.ResponseWriter) error
+}
+
+type MarkWorkSeen204Response struct {
+}
+
+func (response MarkWorkSeen204Response) VisitMarkWorkSeenResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type MarkWorkSeendefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response MarkWorkSeendefaultJSONResponse) VisitMarkWorkSeenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkSessionsRequestObject struct {
+	Params ListWorkSessionsParams
+}
+
+type ListWorkSessionsResponseObject interface {
+	VisitListWorkSessionsResponse(w http.ResponseWriter) error
+}
+
+type ListWorkSessions200JSONResponse WorkPage
+
+func (response ListWorkSessions200JSONResponse) VisitListWorkSessionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkSessionsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListWorkSessionsdefaultJSONResponse) VisitListWorkSessionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 
@@ -22985,6 +23236,12 @@ type StrictServerInterface interface {
 
 	// (PUT /api/telegram/manager)
 	SetTelegramManager(ctx context.Context, request SetTelegramManagerRequestObject) (SetTelegramManagerResponseObject, error)
+
+	// (POST /api/work/seen)
+	MarkWorkSeen(ctx context.Context, request MarkWorkSeenRequestObject) (MarkWorkSeenResponseObject, error)
+
+	// (GET /api/work/sessions)
+	ListWorkSessions(ctx context.Context, request ListWorkSessionsRequestObject) (ListWorkSessionsResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -28644,6 +28901,63 @@ func (sh *strictHandler) SetTelegramManager(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SetTelegramManagerResponseObject); ok {
 		if err := validResponse.VisitSetTelegramManagerResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// MarkWorkSeen operation middleware
+func (sh *strictHandler) MarkWorkSeen(w http.ResponseWriter, r *http.Request) {
+	var request MarkWorkSeenRequestObject
+
+	var body MarkWorkSeenJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.MarkWorkSeen(ctx, request.(MarkWorkSeenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "MarkWorkSeen")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(MarkWorkSeenResponseObject); ok {
+		if err := validResponse.VisitMarkWorkSeenResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListWorkSessions operation middleware
+func (sh *strictHandler) ListWorkSessions(w http.ResponseWriter, r *http.Request, params ListWorkSessionsParams) {
+	var request ListWorkSessionsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListWorkSessions(ctx, request.(ListWorkSessionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListWorkSessions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListWorkSessionsResponseObject); ok {
+		if err := validResponse.VisitListWorkSessionsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

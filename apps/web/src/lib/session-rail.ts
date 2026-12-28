@@ -1,4 +1,6 @@
-import { switcherGroups, switcherKey, type SwitcherSession } from "./session-switcher";
+import type { Bot, WorkItem, WorkPage, WorkBranch } from "../api/generated/types.gen";
+import { switcherRowStatus, switcherSessionState, type SwitcherSession } from "./session-switcher";
+import { sessionDisplayTitle } from "./session-title";
 
 // Persisted preferences and layout thresholds for the desktop Chat session rail.
 // The rail lives only in the Web Chat layout. Keep these pure helpers separate so
@@ -6,8 +8,35 @@ import { switcherGroups, switcherKey, type SwitcherSession } from "./session-swi
 
 export const sessionRailStorageKey = "dex-chat-session-rail";
 
-/** The rail width in CSS pixels. The Chat column keeps at least 512px at the fit threshold. */
-export const sessionRailWidth = 272;
+export const sessionRailWidth = 320;
+export const sessionRailMinWidth = 280;
+const sessionRailMaxWidth = 480;
+const widthKey = sessionRailStorageKey + "-width";
+
+export function readSessionRailWidth() {
+  try {
+    const saved = Number(globalThis.localStorage?.getItem(widthKey));
+
+    if (saved >= sessionRailMinWidth && saved <= sessionRailMaxWidth) return saved;
+  } catch {
+    // Storage can be blocked in restricted contexts.
+  }
+
+  return sessionRailWidth;
+}
+
+export function writeSessionRailWidth(width: number) {
+  try {
+    globalThis.localStorage?.setItem(widthKey, String(width));
+  } catch {
+    // Keep the in-memory width.
+  }
+}
+
+// Reserve the actual shell gap and 512px for Chat without overwriting the preferred width.
+export function sessionRailLimit(paneWidth: number, gap: number) {
+  return Math.min(sessionRailMaxWidth, Math.floor(paneWidth - gap - 512));
+}
 
 /** The minimum stage width beside the left sidebar that fits the Chat column and the rail together. */
 export const sessionRailMinPaneWidth = 840;
@@ -63,33 +92,94 @@ export function sessionRailVisible({
   return sessionRailMode(desktop, paneWidth) && !otherPanelOpen && preference === "open";
 }
 
-export type SessionRailShortcut =
-  | { slot: number; target: "main" }
-  | { slot: number; target: "session"; key: string; botId: string; sessionId: number };
+export type WorkBot = Bot & { id: string };
 
-export function sessionRailShortcutTargets(
-  groups: Record<
-    (typeof switcherGroups)[number],
-    readonly { root: { session: Pick<SwitcherSession, "id" | "botId"> } }[]
-  >,
-): SessionRailShortcut[] {
-  const shortcuts: SessionRailShortcut[] = [{ slot: 1, target: "main" }];
+export type WorkFilter = {
+  bot: string;
+  query: string;
+  limit: number;
+  pins: string[];
+  expanded: Record<string, boolean>;
+};
 
-  for (const id of switcherGroups) {
-    for (const entry of groups[id]) {
-      if (shortcuts.length >= 9) return shortcuts;
+export const initialWork: WorkFilter = { bot: "", query: "", limit: 5, pins: [], expanded: {} };
 
-      const { session } = entry.root;
+export function workLink(row: WorkRow) {
+  if (row.session && row.task?.status !== "in_review")
+    return {
+      to: "/b/$botId/s/$sessionId" as const,
+      params: { botId: row.bot.id, sessionId: String(row.session.id) },
+    };
 
-      shortcuts.push({
-        slot: shortcuts.length + 1,
-        target: "session",
-        key: switcherKey(session),
-        botId: session.botId,
-        sessionId: session.id,
+  return { to: "/board/$taskKey" as const, params: { taskKey: row.task!.key } };
+}
+
+function workRow(item: WorkItem, bot: WorkBot, now: number) {
+  const { task, key, updatedAt } = item;
+  const session: SwitcherSession | undefined = item.session && { ...item.session, botId: item.botId };
+  const state = session && switcherSessionState(session, now);
+
+  const needs = task?.status === "in_review" || task?.needsAttention || state === "attention";
+
+  const status = session && state && switcherRowStatus(session, state, false);
+  const active = task?.status === "in_progress" || Boolean(status && state !== "failed");
+
+  const label =
+    task?.status === "in_review"
+      ? "In review"
+      : state === "attention"
+        ? "Awaiting answer"
+        : needs
+          ? "Needs you"
+          : (status?.label ?? (active ? "In progress" : undefined));
+
+  return {
+    key,
+    session,
+    task,
+    bot,
+    needs,
+    active,
+    label,
+    status,
+    title: task?.title ?? sessionDisplayTitle(session!),
+    updatedAt,
+    unread: state === "done" || state === "failed",
+  };
+}
+
+export type WorkRow = ReturnType<typeof workRow>;
+
+export function workView(bots: WorkBot[], page: WorkPage | undefined, now: number) {
+  const owners = new Map(bots.map((bot) => [bot.id, bot]));
+
+  function branches(group: WorkBranch[] = []) {
+    return group.flatMap(({ root, children }) => {
+      const owner = owners.get(root.botId);
+
+      if (!owner) return [];
+
+      const rows = children.flatMap((item) => {
+        const bot = owners.get(item.botId);
+
+        return bot ? [workRow(item, bot, now)] : [];
       });
-    }
+
+      return [{ root: workRow(root, owner, now), children: rows }];
+    });
   }
 
-  return shortcuts;
+  const groups = {
+    Pinned: branches(page?.pinned),
+    "Needs you": branches(page?.needs),
+    "In progress": branches(page?.active),
+    Recent: branches(page?.recent),
+  };
+
+  const shortcuts = Object.values(groups)
+    .flat()
+    .slice(0, 9)
+    .map((branch) => branch.root);
+
+  return { groups, shortcuts, extra: page?.remaining ?? 0, unreadRows: page?.unread ?? [] };
 }

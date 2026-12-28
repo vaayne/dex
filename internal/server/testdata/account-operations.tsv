@@ -122,7 +122,9 @@ listSessions	GET /api/bots/{botId}/sessions	available
 listTasks	GET /api/tasks	available
 listUsers	GET /api/settings/users	available
 listVault	GET /api/bots/{botId}/vault	available
+listWorkSessions	GET /api/work/sessions	available
 markSessionSeen	POST /api/bots/{botId}/sessions/{sessionId}/seen	available
+markWorkSeen	POST /api/work/seen	available
 patchSessionSettings	PATCH /api/bots/{botId}/sessions/{sessionId}/settings	available
 pollFeishu	POST /api/bots/{botId}/channels/feishu/registration/poll	available
 pollWechatLogin	POST /api/bots/{botId}/channels/wechat/login/{loginId}/poll	available

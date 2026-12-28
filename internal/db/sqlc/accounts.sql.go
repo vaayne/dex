@@ -334,6 +334,7 @@ func (q *Queries) ChatBackupModel(ctx context.Context, arg ChatBackupModelParams
 const chatProviders = `-- name: ChatProviders :many
 SELECT p.id,p.name,p.api,p.base_url,p.models FROM providers p JOIN users u ON u.id=?1 AND u.disabled_at IS NULL
 WHERE p.models<>'' AND p.api IN ('openai-completions','openai-responses','anthropic-messages')
+AND p.session_token='' AND p.connection IN ('','{}')
 AND (p.owner_id=u.id OR (p.shareable=1 AND EXISTS (
     SELECT 1 FROM resource_grants g WHERE g.kind='provider' AND g.resource_id=p.id AND g.user_id=u.id AND g.revoked_at IS NULL)))
 `
@@ -786,7 +787,7 @@ func (q *Queries) GetAccountPreferences(ctx context.Context, userID string) (Acc
 }
 
 const getOwnedAccountProvider = `-- name: GetOwnedAccountProvider :one
-SELECT p.id, p.name, p.api, p.base_url, p.api_key, p.models, p.created_at, p.command, p.runner_id, p.args, p.model_configs, p.owner_id, p.shareable, p.builtin_id FROM providers p JOIN users u ON u.id = p.owner_id
+SELECT p.id, p.name, p.api, p.base_url, p.api_key, p.models, p.created_at, p.command, p.runner_id, p.args, p.model_configs, p.directory_id, p.legacy_route, p.connection, p.session_token, p.owner_id, p.shareable, p.builtin_id FROM providers p JOIN users u ON u.id = p.owner_id
 WHERE p.id = ?1 AND u.id = ?2 AND u.disabled_at IS NULL
 `
 
@@ -810,6 +811,10 @@ func (q *Queries) GetOwnedAccountProvider(ctx context.Context, arg GetOwnedAccou
 		&i.RunnerID,
 		&i.Args,
 		&i.ModelConfigs,
+		&i.DirectoryID,
+		&i.LegacyRoute,
+		&i.Connection,
+		&i.SessionToken,
 		&i.OwnerID,
 		&i.Shareable,
 		&i.BuiltinID,
@@ -826,7 +831,7 @@ AND CASE ?1
     WHEN 'bot' THEN EXISTS (SELECT 1 FROM bots WHERE id=?2 AND owner_id<>?3
         AND shareable=1 AND deleted_at IS NULL)
     WHEN 'provider' THEN EXISTS (SELECT 1 FROM providers WHERE id=?2 AND owner_id<>?3
-        AND shareable=1 AND api IN ('openai-completions','openai-responses','anthropic-messages'))
+        AND session_token='' AND connection IN ('','{}') AND shareable=1 AND api IN ('openai-completions','openai-responses','anthropic-messages'))
     WHEN 'runner' THEN EXISTS (SELECT 1 FROM runners WHERE id=?2 AND owner_id<>?3
         AND shareable=1 AND kind='runner' AND cleanup_required=0)
         AND NOT EXISTS (SELECT 1 FROM resource_grants WHERE kind='runner'
@@ -870,6 +875,7 @@ LEFT JOIN resource_grants bg ON bg.kind='bot' AND bg.resource_id=b.id AND bg.use
 LEFT JOIN resource_grants pg ON pg.kind='provider' AND pg.resource_id=p.id AND pg.user_id=u.id AND pg.revoked_at IS NULL
 WHERE (b.owner_id=u.id OR b.shareable=1 AND bg.id IS NOT NULL)
 AND p.id=?3 AND p.api IN ('openai-completions','openai-responses','anthropic-messages')
+AND p.session_token='' AND p.connection IN ('','{}')
 AND (p.owner_id=u.id OR p.shareable=1 AND pg.id IS NOT NULL)
 `
 
@@ -1113,6 +1119,23 @@ func (q *Queries) RecordAccessChange(ctx context.Context, arg RecordAccessChange
 	return err
 }
 
+const rejectLegacyUserInputs = `-- name: RejectLegacyUserInputs :exec
+UPDATE submissions SET status = 'unanswered', reason = ?1, answer = NULL, settled_at = ?2
+WHERE source = 'user' AND status = 'pending'
+  AND NOT EXISTS (SELECT 1 FROM account_channel_inputs i WHERE i.submission_id = submissions.id)
+`
+
+type RejectLegacyUserInputsParams struct {
+	Reason sql.NullString `json:"reason"`
+	Now    sql.NullInt64  `json:"now"`
+}
+
+// Enrollment cannot authorize work queued by the previous single-user server.
+func (q *Queries) RejectLegacyUserInputs(ctx context.Context, arg RejectLegacyUserInputsParams) error {
+	_, err := q.db.ExecContext(ctx, rejectLegacyUserInputs, arg.Reason, arg.Now)
+	return err
+}
+
 const rememberDeletedAccountProvider = `-- name: RememberDeletedAccountProvider :exec
 INSERT INTO account_deleted_providers(provider_id, last_created_at) VALUES (?, ?)
 ON CONFLICT(provider_id) DO UPDATE SET last_created_at = max(last_created_at, excluded.last_created_at)
@@ -1224,6 +1247,8 @@ ON CONFLICT(id) DO UPDATE SET name=excluded.name, api=excluded.api, base_url=exc
     api_key=CASE WHEN excluded.api_key='' THEN providers.api_key ELSE excluded.api_key END, models=excluded.models
 WHERE providers.owner_id=excluded.owner_id
     AND providers.api IN ('openai-completions','openai-responses','anthropic-messages')
+    AND providers.session_token='' AND providers.connection IN ('','{}')
+    AND (providers.legacy_route='' OR (providers.api=excluded.api AND providers.base_url=excluded.base_url))
     AND (providers.api_key='' OR excluded.api_key<>'' OR (providers.api=excluded.api AND providers.base_url=excluded.base_url))
 RETURNING id,name,api,base_url,models,CAST(api_key<>'' AS INTEGER) AS has_key
 `
@@ -1506,15 +1531,18 @@ func (q *Queries) StoreUserToken(ctx context.Context, arg StoreUserTokenParams) 
 }
 
 const visibleBots = `-- name: VisibleBots :many
-SELECT b.id,b.name,b.avatar FROM bots b JOIN bot_workspaces w ON w.bot_id=b.id
+SELECT b.id,b.name,b.avatar, CAST(coalesce(m.id, 0) AS INTEGER) AS main_session_id
+FROM bots b JOIN bot_workspaces w ON w.bot_id=b.id
+LEFT JOIN sessions m ON m.bot_id=b.id AND m.user_id=w.user_id AND m.channel_key='main'
 JOIN users u ON u.id=w.user_id AND u.disabled_at IS NULL
 WHERE w.user_id=? ORDER BY b.id<>u.default_bot_id,b.name,b.id
 `
 
 type VisibleBotsRow struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Avatar string `json:"avatar"`
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	Avatar        string `json:"avatar"`
+	MainSessionID int64  `json:"main_session_id"`
 }
 
 func (q *Queries) VisibleBots(ctx context.Context, userID string) ([]VisibleBotsRow, error) {
@@ -1526,7 +1554,12 @@ func (q *Queries) VisibleBots(ctx context.Context, userID string) ([]VisibleBots
 	items := []VisibleBotsRow{}
 	for rows.Next() {
 		var i VisibleBotsRow
-		if err := rows.Scan(&i.ID, &i.Name, &i.Avatar); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Avatar,
+			&i.MainSessionID,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -802,3 +802,140 @@ func waitTelegramState(t *testing.T, d *dex, state string) {
 		return got.Telegram.Status.State == state, got.Telegram.Status
 	})
 }
+
+func useTelegramCLI(t *testing.T, d *dex) int64 {
+	t.Helper()
+	registerCLIProvider(t, d)
+	id := d.mainSession(t)
+	d.must(t, http.MethodPut, sessionPath(id, "settings"), map[string]string{"provider": cliProviderID, "modelId": "default"}, nil)
+	return id
+}
+
+const telegramFinalHTML = `<p>Done.</p>
+
+<table><tr><th>Item</th><th>State</th></tr><tr><td>A</td><td>OK</td></tr></table>
+
+<p><a href="https://example.org/">Report</a></p>`
+
+func TestUserGetsOnlyFinalCLIReplyInTelegram(t *testing.T) {
+	t.Parallel()
+	// Given a Telegram conversation with an OAR provider and a live Dex reader.
+	f := newFakeTelegram(t)
+	d := startTelegram(t, f, t.TempDir(), 42)
+	id := useTelegramCLI(t, d)
+	live := d.watch(t, id)
+	// When the CLI streams progress, eight tools and a multi-part answer.
+	f.message(1, 42, 7, "telegram-final-fixture")
+	got := f.next(t)
+	// Then Telegram receives the complete answer once, without the progress.
+	t.Logf("Telegram: %s", got.RichHTML)
+	if got.ChatID != 7 || got.RichHTML != telegramFinalHTML {
+		t.Errorf("unexpected Telegram answer: %s", got.RichHTML)
+	}
+	for _, w := range []*watcher{live, d.watch(t, id)} {
+		w.until(t, "CLI history", answeredWith("[Report]"))
+		var tools int
+		var body strings.Builder
+		for _, it := range w.tr.items {
+			if it.Kind == "tool" {
+				tools++
+			}
+			if it.Kind == "assistant" {
+				body.WriteString(it.Text)
+			}
+		}
+		t.Logf("Dex: %d tools, %q", tools, body.String())
+		if tools != 8 || !strings.HasPrefix(body.String(), "Progress AProgress BCheckingDone.") {
+			t.Fatalf("history: %+v", w.tr.items)
+		}
+	}
+	if f.sendCount.Load() != 1 {
+		t.Fatalf("sends: %d", f.sendCount.Load())
+	}
+}
+
+func TestUserGetsTelegramReplyAfterSettlementRestart(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, prompt, lastText, body string }{
+		{"phased", "telegram-final-fixture", "CheckingDone.\n\n| Item | State |\n| --- | --- |\n| A | OK |\n\n[Report](https://example.org/)", telegramFinalHTML},
+		{"unphased", "telegram-unphased-fixture", "First\n\nSecond", "<p>First</p>\n\n<p>Second</p>"},
+		{"empty", "telegram-empty-fixture", "Starting", ""},
+		{"native", "hi", "echo: hi", "<p>echo: hi</p>"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Given a channel input whose business settlement cannot commit.
+			data := t.TempDir()
+			f := newFakeTelegram(t)
+			d := startTelegram(t, f, data, 42)
+			id := d.mainSession(t)
+			if tc.name != "native" {
+				useTelegramCLI(t, d)
+			}
+			conn := controlWriteDB(t, data)
+			execSQL(t, conn, `CREATE TRIGGER reject_settlement BEFORE UPDATE OF status ON submissions
+ WHEN OLD.source_key='telegram:123:1' AND NEW.status='done' BEGIN SELECT RAISE(ABORT, 'settlement failed'); END`)
+			// When Dex restarts with a saved native answer and a pending input.
+			f.message(1, 42, 7, tc.prompt)
+			d.watch(t, id).until(t, "native answer", answered(tc.lastText))
+			d.stop()
+			if count(t, conn, "SELECT count(*) FROM submissions WHERE source_key='telegram:123:1' AND status='pending'") != 1 {
+				t.Fatal("expected a pending input")
+			}
+			execSQL(t, conn, "DROP TRIGGER reject_settlement")
+			startDex(t, data, f.srv.URL)
+			// Then only a nonempty reply reaches Telegram.
+			eventually(t, "replayed settlement", func() (bool, any) {
+				n := count(t, conn, "SELECT count(*) FROM submissions WHERE source_key='telegram:123:1' AND status='done'")
+				return n == 1, n
+			})
+			if tc.body == "" {
+				if n := count(t, conn, "SELECT count(*) FROM outbox_messages WHERE kind='reply'"); n != 0 {
+					t.Fatalf("expected silence, got %d replies", n)
+				}
+				return
+			}
+			if got := f.next(t); got.RichHTML != tc.body || got.ChatID != 7 || f.sendCount.Load() != 1 {
+				t.Fatalf("replayed reply: %+v", got)
+			}
+		})
+	}
+}
+
+func TestUserGetsLongCLIReplyWithoutProgressInTelegram(t *testing.T) {
+	t.Parallel()
+	// Given a CLI turn that ends with commentary alone.
+	f := newFakeTelegram(t)
+	d := startTelegram(t, f, t.TempDir(), 42)
+	id := useTelegramCLI(t, d)
+	f.message(1, 42, 7, "telegram-progress-fixture")
+	d.watch(t, id).until(t, "progress in Dex", answered("Working"))
+	// When the next turn streams a long answer without tools or phases.
+	f.message(2, 42, 7, "telegram-long-fixture")
+	// Then the only sends are the parts of the second answer.
+	var body strings.Builder
+	for !strings.HasSuffix(body.String(), "Last") {
+		body.WriteString(f.next(t).Text)
+	}
+	if f.sendCount.Load() < 2 || strings.ReplaceAll(body.String(), "\n", "") != "First"+strings.Repeat("x", 34000)+"Last" {
+		t.Fatalf("unexpected Telegram parts: %d bytes", body.Len())
+	}
+}
+
+func TestUserGetsWholeCLIMessageAcrossToolCalls(t *testing.T) {
+	t.Parallel()
+	// Given a provider that identifies messages without reporting their phase.
+	f := newFakeTelegram(t)
+	d := startTelegram(t, f, t.TempDir(), 42)
+	id := useTelegramCLI(t, d)
+	f.message(1, 42, 7, "telegram-empty-fixture")
+	d.watch(t, id).until(t, "progress with an empty final answer", answered("Starting"))
+	// When a tool runs before all text, with or without a second tool during the answer.
+	for i, prompt := range []string{"telegram-message-id-fixture", "telegram-message-id-fixture only-initial-tool"} {
+		f.message(int64(i+2), 42, 7, prompt)
+		// Then the reply includes both fragments of the answer and no progress.
+		if got := f.next(t); got.RichHTML != "<p>First</p>\n\n<p>Second</p>" {
+			t.Fatalf("%s reply: %s", prompt, got.RichHTML)
+		}
+	}
+}

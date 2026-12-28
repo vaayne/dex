@@ -180,3 +180,31 @@ test("shows a read-only task preview until the detail arrives", async ({ app, br
     });
   }
 });
+
+test("opens Artifacts on demand while Board warmup is blocked", async ({ app, browser, screen }) => {
+  const board = /\/assets\/board-[^/]+\.js$/;
+  const artifacts = /\/assets\/artifacts-[^/]+\.js$/;
+  const release = Promise.withResolvers<void>();
+  let requested = false;
+
+  await browser.route(board, async (route) => {
+    await release.promise;
+    await route.continue();
+  });
+  await browser.route(artifacts, async (route) => {
+    requested = true;
+    await route.continue();
+  });
+
+  try {
+    await Promise.all([browser.waitForRequest(board, { timeout: 10_000 }), app.open("/b/default")]);
+    await expect(screen.getByRole("textbox", "Message Dex")).toBeVisible();
+    expect(requested).toBe(false);
+
+    await screen.getByRole("link", "Artifacts", { exact: true }).click();
+    await expect(browser).toHaveURL("/artifacts");
+    expect(requested).toBe(true);
+  } finally {
+    release.resolve();
+  }
+});

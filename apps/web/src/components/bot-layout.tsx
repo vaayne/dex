@@ -1,3 +1,4 @@
+import { WorkContext } from "./work-state";
 import {
   lazy,
   Suspense,
@@ -19,8 +20,8 @@ import {
   getMainSessionOptions,
   listBotsOptions,
   listRunnersOptions,
+  listWorkSessionsOptions,
   listSessionsOptions,
-  listTasksOptions,
 } from "../api/generated/@tanstack/react-query.gen";
 import { MainTimeline } from "../routes/session";
 import { commandDigit, hasOpenOverlay, isCommandKey } from "../lib/keyboard";
@@ -31,8 +32,11 @@ import {
   nextSessionRailPreference,
   readSessionRailPreference,
   sessionRailMediaQuery,
+  sessionRailLimit,
   sessionRailMode,
-  sessionRailShortcutTargets,
+  workLink,
+  workView,
+  type WorkBot,
   sessionRailVisible,
   writeSessionRailPreference,
 } from "../lib/session-rail";
@@ -48,9 +52,7 @@ import { isEventSession, refreshRunningSessions } from "../lib/sessions";
 import {
   stepSessionCycle,
   switcherCycleTargets,
-  switcherSessions,
   switcherTaskAttentionMap,
-  switcherView,
   type SwitcherCycleSnapshot,
   type SwitcherCycleTarget,
 } from "../lib/session-switcher";
@@ -113,10 +115,10 @@ export function BotLayout() {
 function BotView() {
   const botId = useBotId();
   const bots = useQuery(listBotsOptions());
-  const missing = bots.data && !bots.data.bots.some((bot) => bot.id === botId);
+  const listed = bots.data?.bots.find((bot) => bot.id === botId);
   const settings = useBotSettings(botId);
 
-  return missing ? (
+  return bots.data && !listed ? (
     <MainPane>
       <div className="p-8">
         <h1 id="page-title" className="text-xl font-semibold">
@@ -143,11 +145,23 @@ function BotView() {
       </div>
     </MainPane>
   ) : (
-    <BotPane settings={settings.data} botConfirmed={!settings.isPlaceholderData} />
+    <BotPane
+      mainId={listed?.activity?.mainSessionId}
+      settings={settings.data}
+      botConfirmed={!settings.isPlaceholderData}
+    />
   );
 }
 
-function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed: boolean }) {
+function BotPane({
+  settings,
+  botConfirmed,
+  mainId,
+}: {
+  settings: Settings;
+  botConfirmed: boolean;
+  mainId?: number;
+}) {
   const { activity, phone, openSwitcher, switcherOpen, registerSessionRail } = useContext(ShellContext);
   const { model: navModel, hostControls } = useNavigation();
   const botId = useBotId();
@@ -163,7 +177,8 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
     () => globalThis.matchMedia?.(sessionRailMediaQuery).matches ?? false,
   );
 
-  const [paneWidth, setPaneWidth] = useState(0);
+  const [{ width: paneWidth, gap }, setPane] = useState({ width: 0, gap: 0 });
+  const railToggle = useRef<HTMLButtonElement>(null);
   // Read the matched path with the Bot params. The pending location can already name another Bot.
   const path = useRouterState({ select: (s) => s.matches.at(-1)!.pathname });
 
@@ -183,7 +198,12 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
     const target = paneRef.current?.parentElement ?? paneRef.current;
 
     if (!target) return;
-    const update = () => setPaneWidth(target.getBoundingClientRect().width);
+
+    const update = () =>
+      setPane({
+        width: target.getBoundingClientRect().width,
+        gap: parseFloat(getComputedStyle(target).columnGap) || 0,
+      });
 
     update();
     const observer = new ResizeObserver(update);
@@ -209,20 +229,17 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
   const sessionId = Number(sessionSegment);
   const openSession = segment === "s" && Number.isSafeInteger(sessionId) && sessionId > 0 ? sessionId : 0;
 
-  // The session page reads the same query, so this adds no request.
+  // The list supplies only the ID. The normal detail query confirms the Runner binding.
+  const detailId = onMain ? mainId : openSession;
+
   const session = useQuery({
-    ...sessionDetailOptions(botId, openSession, queryClient),
-    enabled: openSession > 0,
+    ...sessionDetailOptions(botId, detailId ?? 0, queryClient),
+    enabled: !!detailId,
   });
 
-  const main = useQuery({ ...getMainSessionOptions({ path: { botId } }), enabled: onMain });
-  const shown = onMain ? main.data : openSession > 0 ? session.data : undefined;
-
-  const confirmedShown = onMain
-    ? main.data
-    : openSession > 0 && !session.isPlaceholderData
-      ? session.data
-      : undefined;
+  const main = useQuery({ ...getMainSessionOptions({ path: { botId } }), enabled: onMain && !mainId });
+  const shown = detailId ? session.data : onMain ? main.data : undefined;
+  const confirmedShown = detailId && session.isPlaceholderData ? undefined : shown;
 
   // The chat desktop follows the session's effective Runner, but only once
   // that binding is confirmed. While the session is loading there is no safe
@@ -234,19 +251,12 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
   const eventSession = segment === "event" || isEventSession(confirmedShown);
   const isChat = onMain || (openSession > 0 && !eventSession);
 
-  const botSessionsQuery = useQuery({
-    ...listSessionsOptions({ path: { botId } }),
-    enabled: isChat,
-    refetchInterval: refreshRunningSessions,
-  });
+  const work = useContext(WorkContext)!;
+  const botList = useQuery(listBotsOptions()).data?.bots;
+  const bots = useMemo(() => botList?.filter((bot): bot is WorkBot => !!bot.id) ?? [], [botList]);
 
   const boardAttentionQuery = useQuery({
     ...boardAttentionOptions(),
-    enabled: isChat,
-  });
-
-  const botTasksQuery = useQuery({
-    ...listTasksOptions({ query: { botId, includeClosed: false } }),
     enabled: isChat,
   });
 
@@ -340,7 +350,7 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
       otherPanelOpen: otherRightPanelOpen,
     });
 
-  if (railDrawerOpen && (railLayout || otherRightPanelOpen || !isChat || phone)) {
+  if (railDrawerOpen && (railLayout || otherRightPanelOpen || !isChat)) {
     setRailDrawerOpen(false);
   }
 
@@ -360,12 +370,12 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
   const onToggleRail = useEffectEvent(toggleRail);
 
   useEffect(() => {
-    if (!isChat || phone || !registerSessionRail) return;
+    if (!isChat || !registerSessionRail) return;
 
     registerSessionRail(() => onToggleRail());
 
     return () => registerSessionRail(null);
-  }, [isChat, phone, registerSessionRail]);
+  }, [isChat, registerSessionRail]);
 
   const isMain = onMain || Boolean(shown?.main);
   const currentCycleTarget: SwitcherCycleTarget = isMain ? "main" : openSession;
@@ -391,53 +401,92 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
   );
 
   const attentionTasks = useMemo(
-    () => switcherTaskAttentionMap(botTasksQuery.data?.tasks, boardAttentionQuery.data?.taskAttention),
-    [botTasksQuery.data?.tasks, boardAttentionQuery.data?.taskAttention],
+    () => switcherTaskAttentionMap(undefined, boardAttentionQuery.data?.taskAttention),
+    [boardAttentionQuery.data?.taskAttention],
   );
 
-  const railRows = useMemo(
-    () => switcherSessions(botId, botSessionsQuery.data?.sessions ?? []),
-    [botId, botSessionsQuery.data?.sessions],
-  );
+  const { bot, query, pins, limit } = work.filter;
+  const [search, setSearch] = useState(query.trim());
 
-  const sessionShortcuts = useMemo(
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(query.trim()), query.trim() ? 150 : 0);
+
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  const workOptions = useMemo(
     () =>
-      sessionRailShortcutTargets(
-        switcherView(railRows, {
-          query: "",
-          now,
-          recent: unreadKeys,
-          current: !onMain && openSession > 0 ? `${botId}:${openSession}` : undefined,
-          attentionTasks,
-        }).groups,
-      ),
-    [railRows, now, unreadKeys, onMain, openSession, botId, attentionTasks],
+      listWorkSessionsOptions({
+        query: {
+          botId: bot || undefined,
+          q: search || undefined,
+          pins: pins.join(",") || undefined,
+          limit: search ? undefined : limit,
+        },
+      }),
+    [bot, search, pins, limit],
   );
+
+  const sessionsQuery = useQuery({
+    ...workOptions,
+    refetchInterval: refreshRunningSessions,
+    enabled: isChat && sessionsShown && search === query.trim(),
+    placeholderData: (data, previous) => {
+      const old = previous?.queryKey[0].query;
+
+      return old?.botId === workOptions.queryKey[0].query?.botId &&
+        old?.q === workOptions.queryKey[0].query?.q
+        ? data
+        : undefined;
+    },
+  });
+
+  const page = search === query.trim() ? sessionsQuery.data : undefined;
+  const view = useMemo(() => workView(bots, page, now), [bots, page, now]);
+  const sessionShortcuts = view.shortcuts;
+
+  const railProps = {
+    view,
+    bots,
+    botId,
+    currentSessionId: onMain ? undefined : openSession,
+    now,
+    loading: search !== query.trim() || sessionsQuery.isPending || sessionsQuery.isPlaceholderData,
+    error: sessionsQuery.error,
+    onRetry: () => {
+      void sessionsQuery.refetch();
+    },
+  };
 
   useEffect(() => {
     if (!isChat) return;
 
-    const shortcut = (event: KeyboardEvent) => {
-      if (hasOpenOverlay()) return;
-
+    const shortcut = async (event: KeyboardEvent) => {
       const sessionDigit = commandDigit(event, true);
+      const drawer = sessionDigit !== undefined ? document.querySelector(".dex-session-drawer") : null;
+
+      const initialPath = window.location.pathname;
+      const blocked = () => initialPath !== window.location.pathname || hasOpenOverlay(drawer);
+
+      if (blocked()) return;
 
       if (sessionDigit !== undefined) {
-        const match = sessionShortcuts[sessionDigit - 1];
+        event.preventDefault();
+
+        const hidden = sessionsShown
+          ? undefined
+          : await queryClient.fetchQuery(workOptions).catch(() => undefined);
+
+        if (blocked()) return;
+
+        const shortcuts = sessionsShown ? sessionShortcuts : workView(bots, hidden, Date.now()).shortcuts;
+        const match = shortcuts[sessionDigit - 1];
 
         if (!match) return;
 
-        event.preventDefault();
         setRailDrawerOpen(false);
 
-        if (match.target === "main") {
-          void navigate({ to: "/b/$botId", params: { botId } });
-        } else {
-          void navigate({
-            to: "/b/$botId/s/$sessionId",
-            params: { botId: match.botId, sessionId: String(match.sessionId) },
-          });
-        }
+        void navigate(workLink(match));
 
         return;
       }
@@ -448,8 +497,16 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
 
       const direction = event.key === "[" ? 1 : -1;
 
+      event.preventDefault();
+
+      const list = await queryClient
+        .fetchQuery(listSessionsOptions({ path: { botId } }))
+        .catch(() => undefined);
+
+      if (!list || blocked()) return;
+
       const stepped = stepSessionCycle(cycleRef.current, botId, currentCycleTarget, direction, () =>
-        switcherCycleTargets(botId, currentCycleTarget, recents, botSessionsQuery.data?.sessions ?? [], {
+        switcherCycleTargets(botId, currentCycleTarget, recents, list.sessions, {
           now: Date.now(),
           unreadKeys,
           attentionTasks,
@@ -458,7 +515,6 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
 
       if (!stepped) return;
 
-      event.preventDefault();
       cycleRef.current = stepped.next;
 
       if (stepped.target === "main") {
@@ -479,7 +535,10 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
     botId,
     currentCycleTarget,
     recents,
-    botSessionsQuery.data?.sessions,
+    workOptions,
+    bots,
+    sessionsShown,
+    queryClient,
     unreadKeys,
     attentionTasks,
     sessionShortcuts,
@@ -670,14 +729,15 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
                     setDesktopOpen((value) => !value);
                   }}
                 />
-                {!phone && !otherRightPanelOpen ? (
+                {!otherRightPanelOpen ? (
                   <Button
                     type="button"
                     variant="ghost"
                     size="icon-sm"
-                    aria-label={sessionsShown ? "Collapse sessions" : "Expand sessions"}
-                    title={sessionsShown ? "Collapse sessions (⌘⌥B)" : "Expand sessions (⌘⌥B)"}
+                    aria-label={sessionsShown ? "Collapse Work" : "Expand Work"}
+                    title={sessionsShown ? "Collapse Work (⌘⌥B)" : "Expand Work (⌘⌥B)"}
                     aria-expanded={sessionsShown}
+                    ref={railToggle}
                     aria-controls="chat-session-rail"
                     onClick={toggleRail}
                     className="size-8 shrink-0 text-muted-foreground hover:text-foreground aria-expanded:bg-transparent aria-expanded:text-muted-foreground hover:aria-expanded:bg-muted hover:aria-expanded:text-foreground dark:hover:aria-expanded:bg-muted/50"
@@ -703,7 +763,7 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
           )}
         >
           <div inert={!onMain} className={cn("min-h-0 min-w-0 flex-1 flex-col", onMain ? "flex" : "hidden")}>
-            {mountMain ? <MainTimeline settings={settings} visible={onMain} /> : null}
+            {mountMain ? <MainTimeline mainId={mainId} settings={settings} visible={onMain} /> : null}
           </div>
           {!onMain ? <Outlet /> : null}
           {otherRightPanelOpen && desktopRunner ? (
@@ -726,41 +786,28 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
       </section>
       {isChat && railLayout ? (
         <SessionRail
-          key={botId}
+          {...railProps}
           open={railOpen}
-          botId={botId}
-          bot={settings.bot}
-          currentSessionId={onMain ? undefined : openSession || undefined}
-          onMain={onMain}
-          sessions={botSessionsQuery.data?.sessions}
-          loading={botSessionsQuery.isPending}
-          error={botSessionsQuery.isError ? botSessionsQuery.error : undefined}
-          onRetry={() => void botSessionsQuery.refetch()}
-          board={boardAttentionQuery.data}
-          tasks={botTasksQuery.data?.tasks}
+          resize={{
+            max: sessionRailLimit(paneWidth, gap),
+            onCollapse: () => {
+              railToggle.current?.focus();
+              toggleRail();
+            },
+          }}
         />
-      ) : isChat && !phone && !otherRightPanelOpen ? (
+      ) : isChat && !otherRightPanelOpen ? (
         <SideDrawer
           open={railDrawerOpen}
           onOpenChange={setRailDrawerOpen}
-          title="Sessions"
-          className="dex-session-drawer fixed inset-y-0 right-0 top-0 left-auto z-50 flex h-full w-72 max-w-[85vw] translate-x-0 translate-y-0 dex-anim-drawer-in-right flex-col gap-0 rounded-none border-l border-border bg-sidebar p-0 shadow-raised outline-none"
+          title="Work"
+          className="dex-session-drawer fixed inset-y-0 right-0 top-0 left-auto z-50 flex h-full w-96 max-w-[95vw] translate-x-0 translate-y-0 dex-anim-drawer-in-right flex-col gap-0 rounded-none border-l border-border bg-sidebar p-0 shadow-raised outline-none"
         >
           <SessionRail
-            key={botId}
+            {...railProps}
             drawer
             open={railDrawerOpen}
             onNavigate={() => setRailDrawerOpen(false)}
-            botId={botId}
-            bot={settings.bot}
-            currentSessionId={onMain ? undefined : openSession || undefined}
-            onMain={onMain}
-            sessions={botSessionsQuery.data?.sessions}
-            loading={botSessionsQuery.isPending}
-            error={botSessionsQuery.isError ? botSessionsQuery.error : undefined}
-            onRetry={() => void botSessionsQuery.refetch()}
-            board={boardAttentionQuery.data}
-            tasks={botTasksQuery.data?.tasks}
           />
         </SideDrawer>
       ) : null}

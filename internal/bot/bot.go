@@ -72,6 +72,7 @@ func New(q *sqlc.Queries, conn *sql.DB, mu *sync.Mutex, resolveModel func(contex
 
 // Activity summarizes one bot for the bot list.
 type Activity struct {
+	MainSessionID      int64 `json:"mainSessionId,omitzero"`
 	AutomationFailed   bool  `json:"automationFailed"`
 	ActiveSessions     int64 `json:"activeSessions"`
 	RunningChannels    int64 `json:"runningChannels"`
@@ -131,7 +132,10 @@ func (s *Service) ListBots(ctx context.Context) ([]Bot, error) {
 	bots := make([]Bot, len(rows))
 	for i, row := range rows {
 		bots[i] = botView(row.Bot)
-		current := Activity{AutomationFailed: row.AutomationFailed == 1, ActiveSessions: row.ActiveSessions, EnabledAutomations: row.EnabledAutomations}
+		current := Activity{
+			MainSessionID: row.MainSessionID, AutomationFailed: row.AutomationFailed == 1,
+			ActiveSessions: row.ActiveSessions, EnabledAutomations: row.EnabledAutomations,
+		}
 		if s.RunningChannelCount != nil {
 			current.RunningChannels = s.RunningChannelCount(row.Bot.ID)
 		}

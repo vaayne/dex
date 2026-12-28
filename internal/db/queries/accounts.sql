@@ -2,6 +2,12 @@
 SELECT EXISTS(SELECT 1 FROM users WHERE id='owner' AND role='admin' AND disabled_at IS NULL)
     AND NOT EXISTS(SELECT 1 FROM account_enrollment);
 
+-- name: RejectLegacyUserInputs :exec
+-- Enrollment cannot authorize work queued by the previous single-user server.
+UPDATE submissions SET status = 'unanswered', reason = @reason, answer = NULL, settled_at = @now
+WHERE source = 'user' AND status = 'pending'
+  AND NOT EXISTS (SELECT 1 FROM account_channel_inputs i WHERE i.submission_id = submissions.id);
+
 -- name: AuthenticateUser :one
 SELECT u.id, u.name, u.role, u.default_bot_id FROM user_tokens t
 JOIN users u ON u.id=t.user_id
@@ -17,7 +23,7 @@ AND CASE @kind
     WHEN 'bot' THEN EXISTS (SELECT 1 FROM bots WHERE id=@resource_id AND owner_id<>@user_id
         AND shareable=1 AND deleted_at IS NULL)
     WHEN 'provider' THEN EXISTS (SELECT 1 FROM providers WHERE id=@resource_id AND owner_id<>@user_id
-        AND shareable=1 AND api IN ('openai-completions','openai-responses','anthropic-messages'))
+        AND session_token='' AND connection IN ('','{}') AND shareable=1 AND api IN ('openai-completions','openai-responses','anthropic-messages'))
     WHEN 'runner' THEN EXISTS (SELECT 1 FROM runners WHERE id=@resource_id AND owner_id<>@user_id
         AND shareable=1 AND kind='runner' AND cleanup_required=0)
         AND NOT EXISTS (SELECT 1 FROM resource_grants WHERE kind='runner'
@@ -86,6 +92,7 @@ LEFT JOIN resource_grants bg ON bg.kind='bot' AND bg.resource_id=b.id AND bg.use
 LEFT JOIN resource_grants pg ON pg.kind='provider' AND pg.resource_id=p.id AND pg.user_id=u.id AND pg.revoked_at IS NULL
 WHERE (b.owner_id=u.id OR b.shareable=1 AND bg.id IS NOT NULL)
 AND p.id=@provider_id AND p.api IN ('openai-completions','openai-responses','anthropic-messages')
+AND p.session_token='' AND p.connection IN ('','{}')
 AND (p.owner_id=u.id OR p.shareable=1 AND pg.id IS NOT NULL);
 
 -- name: CreateAccount :execrows
@@ -148,11 +155,14 @@ ORDER BY r.kind,r.name,r.id;
 -- name: ChatProviders :many
 SELECT p.id,p.name,p.api,p.base_url,p.models FROM providers p JOIN users u ON u.id=@user_id AND u.disabled_at IS NULL
 WHERE p.models<>'' AND p.api IN ('openai-completions','openai-responses','anthropic-messages')
+AND p.session_token='' AND p.connection IN ('','{}')
 AND (p.owner_id=u.id OR (p.shareable=1 AND EXISTS (
     SELECT 1 FROM resource_grants g WHERE g.kind='provider' AND g.resource_id=p.id AND g.user_id=u.id AND g.revoked_at IS NULL)));
 
 -- name: VisibleBots :many
-SELECT b.id,b.name,b.avatar FROM bots b JOIN bot_workspaces w ON w.bot_id=b.id
+SELECT b.id,b.name,b.avatar, CAST(coalesce(m.id, 0) AS INTEGER) AS main_session_id
+FROM bots b JOIN bot_workspaces w ON w.bot_id=b.id
+LEFT JOIN sessions m ON m.bot_id=b.id AND m.user_id=w.user_id AND m.channel_key='main'
 JOIN users u ON u.id=w.user_id AND u.disabled_at IS NULL
 WHERE w.user_id=? ORDER BY b.id<>u.default_bot_id,b.name,b.id;
 
@@ -199,6 +209,8 @@ ON CONFLICT(id) DO UPDATE SET name=excluded.name, api=excluded.api, base_url=exc
     api_key=CASE WHEN excluded.api_key='' THEN providers.api_key ELSE excluded.api_key END, models=excluded.models
 WHERE providers.owner_id=excluded.owner_id
     AND providers.api IN ('openai-completions','openai-responses','anthropic-messages')
+    AND providers.session_token='' AND providers.connection IN ('','{}')
+    AND (providers.legacy_route='' OR (providers.api=excluded.api AND providers.base_url=excluded.base_url))
     AND (providers.api_key='' OR excluded.api_key<>'' OR (providers.api=excluded.api AND providers.base_url=excluded.base_url))
 RETURNING id,name,api,base_url,models,CAST(api_key<>'' AS INTEGER) AS has_key;
 

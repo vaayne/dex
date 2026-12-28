@@ -215,6 +215,10 @@ paths:
       operationId: listTasks
       parameters:
         - in: query
+          name: keys
+          description: Comma-separated Task keys referenced by the transcript.
+          schema: { type: string }
+        - in: query
           name: botId
           schema: { type: string }
         - in: query
@@ -2106,6 +2110,44 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/work/sessions:
+    get:
+      operationId: listWorkSessions
+      description: Open Work groups and a consistent prefix of Recent. Search returns all matches.
+      parameters:
+        - in: query
+          name: botId
+          schema: { type: string }
+        - in: query
+          name: q
+          schema: { type: string }
+        - in: query
+          name: pins
+          schema: { type: string }
+          description: Comma-separated pinned Work keys.
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: Work groups and all matching unread Sessions.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkPage" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/work/seen:
+    post:
+      operationId: markWorkSeen
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items: { $ref: "#/components/schemas/WorkUnread" }
+      responses:
+        "204": { description: The selected Sessions are read. }
+        default: { $ref: "#/components/responses/Error" }
   /api/bots/{botId}/sessions:
     parameters:
       - in: path
@@ -5165,6 +5207,57 @@ components:
             - $ref: "#/components/schemas/ThinkingLevel"
             - { type: string, enum: [""] }
 
+    WorkUnread:
+      type: object
+      required: [botId, id]
+      properties:
+        botId: { type: string }
+        id: { type: integer, format: int64 }
+    WorkTask:
+      type: object
+      required: [key, title, status, needsAttention]
+      properties:
+        key: { type: string }
+        title: { type: string }
+        status: { $ref: "#/components/schemas/TaskStatus" }
+        needsAttention: { type: boolean }
+    WorkItem:
+      type: object
+      required: [botId, key, updatedAt]
+      properties:
+        botId: { type: string }
+        key: { type: string }
+        updatedAt: { type: integer, format: int64 }
+        session: { $ref: "#/components/schemas/Session" }
+        task: { $ref: "#/components/schemas/WorkTask" }
+    WorkBranch:
+      type: object
+      required: [root, children]
+      properties:
+        root: { $ref: "#/components/schemas/WorkItem" }
+        children:
+          type: array
+          items: { $ref: "#/components/schemas/WorkItem" }
+    WorkPage:
+      type: object
+      required: [pinned, needs, active, recent, remaining, unread]
+      properties:
+        pinned:
+          type: array
+          items: { $ref: "#/components/schemas/WorkBranch" }
+        needs:
+          type: array
+          items: { $ref: "#/components/schemas/WorkBranch" }
+        active:
+          type: array
+          items: { $ref: "#/components/schemas/WorkBranch" }
+        recent:
+          type: array
+          items: { $ref: "#/components/schemas/WorkBranch" }
+        remaining: { type: integer }
+        unread:
+          type: array
+          items: { $ref: "#/components/schemas/WorkUnread" }
     SessionList:
       type: object
       required: [sessions]
@@ -6120,6 +6213,9 @@ components:
       type: object
       required: [providers, providerGroups, builtins, apis, quietHours]
       properties:
+        directory:
+          type: array
+          items: { $ref: "#/components/schemas/CatalogProvider" }
         providers:
           type: array
           description: The providers that the user added, in the order of addition.
@@ -6487,6 +6583,11 @@ components:
         enabledAutomations,
       ]
       properties:
+        mainSessionId: {
+          type: integer,
+          format: int64,
+          description: ID of the existing Main session.,
+        }
         automationFailed: { type: boolean }
         activeSessions: { type: integer, format: int64 }
         runningChannels: { type: integer, format: int64 }
@@ -6819,14 +6920,43 @@ components:
         contextBreakdown: { $ref: "#/components/schemas/CLIContextBreakdown" }
         resources: { $ref: "#/components/schemas/CLIResources" }
 
+    CatalogProvider:
+      type: object
+      x-go-type: engine.CatalogProvider
+      required: [id, name, baseUrl, package]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        baseUrl: { type: string }
+        package: { type: string }
+        api: { type: string }
+        env:
+          type: array
+          items: { type: string }
+
+    ProviderConnection:
+      type: object
+      x-go-type: engine.ProviderConnection
+      properties:
+        region: { type: string }
+        accessKeyId: { type: string }
+        deployment: { type: string }
+        apiVersion: { type: string }
+        accountId: { type: string }
+        gatewayId: { type: string }
+        resource: { type: string }
+
     Provider:
       type: object
       required: [id, name, api, baseUrl, keySet, models]
       properties:
+        directoryId: { type: string }
+        connection: { $ref: "#/components/schemas/ProviderConnection" }
+        sessionTokenSet: { type: boolean }
         id: { type: string }
         generation: { type: string, description: Opaque CLI registration ID. }
         name: { type: string }
-        api: { type: string, description: Empty for a built-in provider. }
+        api: { type: string }
         baseUrl: { type: string }
         command: {
           type: string,
@@ -6844,7 +6974,7 @@ components:
         keySet: { type: boolean }
         models:
           type: array
-          description: Built-in providers need explicit IDs. An empty list enables discovery for custom providers.
+          description: An empty list uses the directory for catalog instances or endpoint discovery for Generic instances.
           items: { type: string }
         modelConfigs:
           type: object
@@ -6861,6 +6991,12 @@ components:
       type: object
       required: [api]
       properties:
+        directoryId: { type: string }
+        connection: { $ref: "#/components/schemas/ProviderConnection" }
+        sessionToken: {
+          type: string,
+          description: Write-only Bedrock session token.,
+        }
         api: { type: string }
         name: { type: string }
         baseUrl: { type: string }
@@ -6882,8 +7018,7 @@ components:
         models:
           type: array
           description: >
-            Built-in providers need explicit IDs. An empty list enables discovery
-            for custom providers.
+            An empty list uses the directory for catalog instances or endpoint discovery for Generic instances.
           items: { type: string }
         modelConfigs:
           type: object
@@ -6894,6 +7029,7 @@ components:
       type: object
       required: [api]
       properties:
+        directoryId: { type: string }
         providerId:
           type: string
           description: Use the saved key only if apiKey is empty and api and baseUrl match.

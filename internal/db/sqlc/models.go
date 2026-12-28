@@ -513,6 +513,10 @@ type Provider struct {
 	RunnerID     string `json:"runner_id"`
 	Args         string `json:"args"`
 	ModelConfigs string `json:"model_configs"`
+	DirectoryID  string `json:"directory_id"`
+	LegacyRoute  string `json:"legacy_route"`
+	Connection   string `json:"connection"`
+	SessionToken string `json:"session_token"`
 	OwnerID      string `json:"owner_id"`
 	Shareable    int64  `json:"shareable"`
 	BuiltinID    string `json:"builtin_id"`

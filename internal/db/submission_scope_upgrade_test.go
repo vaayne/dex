@@ -23,7 +23,7 @@ func TestUserUpgradeKeepsTaskReceiptAndScopesDuplicateSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.UpTo(ctx, 20261227112144); err != nil {
+	if _, err := provider.UpTo(ctx, 20261228160012); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := old.ExecContext(ctx, `

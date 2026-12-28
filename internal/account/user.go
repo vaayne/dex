@@ -211,6 +211,9 @@ func initialize(ctx context.Context, conn *sql.DB, code string) (string, error) 
 	if err = storeRecoveryCode(ctx, q, "owner", code, now); err != nil {
 		return "", err
 	}
+	if err = q.RejectLegacyUserInputs(ctx, sqlc.RejectLegacyUserInputsParams{Reason: sql.NullString{String: ErrDenied.Error(), Valid: true}, Now: sql.NullInt64{Int64: now.UnixMilli(), Valid: true}}); err != nil {
+		return "", err
+	}
 	token, err := issueToken(ctx, q, "owner", now.UnixMilli())
 	if err != nil {
 		return "", err

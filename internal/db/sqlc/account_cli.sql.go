@@ -91,7 +91,7 @@ ON CONFLICT(id) DO UPDATE SET name = excluded.name, args = excluded.args,
     runner_id = excluded.runner_id, models = excluded.models,
     created_at = max(providers.created_at + 1, excluded.created_at)
 WHERE providers.owner_id = excluded.owner_id AND providers.api = 'oar' AND providers.runner_id = excluded.runner_id
-RETURNING id, name, api, base_url, api_key, models, created_at, command, runner_id, args, model_configs, owner_id, shareable, builtin_id
+RETURNING id, name, api, base_url, api_key, models, created_at, command, runner_id, args, model_configs, directory_id, legacy_route, connection, session_token, owner_id, shareable, builtin_id
 `
 
 type SaveAccountCLIProviderParams struct {
@@ -127,6 +127,10 @@ func (q *Queries) SaveAccountCLIProvider(ctx context.Context, arg SaveAccountCLI
 		&i.RunnerID,
 		&i.Args,
 		&i.ModelConfigs,
+		&i.DirectoryID,
+		&i.LegacyRoute,
+		&i.Connection,
+		&i.SessionToken,
 		&i.OwnerID,
 		&i.Shareable,
 		&i.BuiltinID,

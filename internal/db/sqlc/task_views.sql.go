@@ -7,6 +7,7 @@ package sqlc
 
 import (
 	"context"
+	"database/sql"
 )
 
 const hasTaskSession = `-- name: HasTaskSession :one
@@ -101,11 +102,12 @@ SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t
 FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE t.user_id=?1 AND (t.status NOT IN ('done', 'cancelled') OR ?2)
   AND (CAST(?3 AS TEXT) = '' OR t.assignee_bot_id = ?3)
-  AND (CAST(?4 AS TEXT) = '' OR t.status = ?4)
-  AND (?5 IS NULL OR (t.status = 'in_review') = CAST(?5 AS INTEGER))
-  AND (CAST(?6 AS TEXT) = '' OR EXISTS (
+  AND (CAST(?4 AS TEXT) = '' OR t.number IN (SELECT value FROM json_each(?4)))
+  AND (CAST(?5 AS TEXT) = '' OR t.status = ?5)
+  AND (?6 IS NULL OR (t.status = 'in_review') = CAST(?6 AS INTEGER))
+  AND (CAST(?7 AS TEXT) = '' OR EXISTS (
     SELECT 1 FROM task_objects o WHERE o.task_id = t.id
-    AND (o.namespace = ?6 OR instr(o.namespace, ?6 || '/') = 1)
+    AND (o.namespace = ?7 OR instr(o.namespace, ?7 || '/') = 1)
   ))
 ORDER BY t.updated_at DESC, t.id DESC
 `
@@ -114,6 +116,7 @@ type ListTasksParams struct {
 	UserID        string `json:"user_id"`
 	IncludeClosed any    `json:"include_closed"`
 	BotID         string `json:"bot_id"`
+	Keys          string `json:"keys"`
 	StatusFilter  string `json:"status_filter"`
 	InReview      any    `json:"in_review"`
 	Source        string `json:"source"`
@@ -129,6 +132,7 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]ListTas
 		arg.UserID,
 		arg.IncludeClosed,
 		arg.BotID,
+		arg.Keys,
 		arg.StatusFilter,
 		arg.InReview,
 		arg.Source,
@@ -161,6 +165,95 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]ListTas
 			&i.Task.AcceptanceResult,
 			&i.Task.UserID,
 			&i.HasInputs,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWorkTasks = `-- name: ListWorkTasks :many
+SELECT t.number, t.title, t.status, t.assignee_bot_id, a.name AS bot_name, t.updated_at,
+  t.responsible_session_id,
+  CAST(coalesce(t.responsible_session_id, (
+    SELECT s.session_id FROM task_inputs i JOIN submissions s ON s.id = i.submission_id
+    JOIN sessions c ON c.id = s.session_id
+    WHERE i.task_id = t.id AND s.user_id = t.user_id AND c.user_id = t.user_id AND s.source = 'task' AND c.bot_id = t.assignee_bot_id
+    ORDER BY i.generation DESC, s.created_at DESC LIMIT 1
+  ), 0) AS INTEGER) AS delivery_id,
+  -- Match Work.State: live inputs and processes precede attention, then blockers.
+  CAST(t.status = 'in_progress' AND (
+    NOT EXISTS (SELECT 1 FROM task_inputs i WHERE i.task_id=t.id AND i.generation=t.generation)
+    OR (
+      (t.responsible_session_id IS NULL OR NOT EXISTS (
+        SELECT 1 FROM task_inputs i JOIN submissions s ON s.id=i.submission_id
+        WHERE i.task_id=t.id AND i.generation=t.generation AND s.status='pending' AND s.stop_requested=0
+      ) AND NOT EXISTS (
+        SELECT 1 FROM task_inputs i JOIN monitors m ON m.source_submission_id=i.submission_id
+        WHERE i.task_id=t.id AND i.generation=t.generation AND m.kind='command' AND m.state IN ('starting','running')
+      ))
+      AND (t.attention_reason NOT IN ('','delayed') OR NOT EXISTS (
+        SELECT 1 FROM task_inputs i JOIN monitors m ON m.source_submission_id=i.submission_id
+        WHERE i.task_id=t.id AND i.generation=t.generation AND m.wait_for=1 AND m.state='scheduled'
+      ) AND NOT EXISTS (
+        SELECT 1 FROM task_inputs i JOIN questions q ON q.source_submission_id=i.submission_id
+        JOIN submissions s ON s.id=i.submission_id
+        WHERE i.task_id=t.id AND i.generation=t.generation AND q.status='open' AND s.status='done'
+      ))
+    )
+  ) AS INTEGER) AS needs_attention
+FROM tasks t JOIN bots a ON a.id=t.assignee_bot_id
+WHERE t.user_id = ?1 AND (CAST(?2 AS INTEGER) = 0 OR t.status IN ('in_progress','in_review'))
+  AND (CAST(?3 AS TEXT)='' OR t.assignee_bot_id=?3)
+ORDER BY t.updated_at DESC, t.id DESC
+`
+
+type ListWorkTasksParams struct {
+	UserID     string `json:"user_id"`
+	ActiveOnly int64  `json:"active_only"`
+	BotID      string `json:"bot_id"`
+}
+
+type ListWorkTasksRow struct {
+	Number               int64         `json:"number"`
+	Title                string        `json:"title"`
+	Status               string        `json:"status"`
+	AssigneeBotID        string        `json:"assignee_bot_id"`
+	BotName              string        `json:"bot_name"`
+	UpdatedAt            int64         `json:"updated_at"`
+	ResponsibleSessionID sql.NullInt64 `json:"responsible_session_id"`
+	DeliveryID           int64         `json:"delivery_id"`
+	NeedsAttention       int64         `json:"needs_attention"`
+}
+
+// A Task wake proves delivery after the responsibility fence. Other links
+// (including worker Sessions) must keep their own rows.
+func (q *Queries) ListWorkTasks(ctx context.Context, arg ListWorkTasksParams) ([]ListWorkTasksRow, error) {
+	rows, err := q.db.QueryContext(ctx, listWorkTasks, arg.UserID, arg.ActiveOnly, arg.BotID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListWorkTasksRow{}
+	for rows.Next() {
+		var i ListWorkTasksRow
+		if err := rows.Scan(
+			&i.Number,
+			&i.Title,
+			&i.Status,
+			&i.AssigneeBotID,
+			&i.BotName,
+			&i.UpdatedAt,
+			&i.ResponsibleSessionID,
+			&i.DeliveryID,
+			&i.NeedsAttention,
 		); err != nil {
 			return nil, err
 		}

@@ -9,7 +9,6 @@ import (
 	"io"
 	"log/slog"
 	"maps"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -21,7 +20,6 @@ import (
 	"time"
 
 	"github.com/vaayne/dex/harness/ai"
-	"github.com/vaayne/dex/internal/publichttp"
 )
 
 const (
@@ -33,7 +31,7 @@ const (
 	DefaultCustomReasoning = true
 
 	defaultModelsDevURL    = "https://models.dev/api.json"
-	modelsDevCacheVersion  = 2
+	modelsDevCacheVersion  = 3
 	modelsDevTTL           = 24 * time.Hour
 	modelsDevMaxBytes      = 16 << 20
 	modelsDevFetchTimeout  = 15 * time.Second
@@ -174,14 +172,25 @@ func (idx *specIndex) lookup(key string) (modelSpec, bool) {
 	return modelSpec{}, false
 }
 
+type CatalogProvider struct {
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	BaseURL string   `json:"baseUrl"`
+	Package string   `json:"package"`
+	Env     []string `json:"env,omitempty"`
+	API     string   `json:"api,omitempty"`
+}
+
 type modelsDevCacheFile struct {
-	Version   int         `json:"version"`
-	ETag      string      `json:"etag,omitempty"`
-	FetchedAt int64       `json:"fetchedAt"`
-	Models    []modelSpec `json:"models"`
+	Providers []CatalogProvider `json:"providers,omitempty"`
+	Version   int               `json:"version"`
+	ETag      string            `json:"etag,omitempty"`
+	FetchedAt int64             `json:"fetchedAt"`
+	Models    []modelSpec       `json:"models"`
 }
 
 type modelsDevSnapshot struct {
+	providers  []CatalogProvider
 	index      *specIndex
 	models     []modelSpec
 	byProvider map[string]map[string]modelSpec
@@ -202,17 +211,16 @@ func newModelsDevStore(dataDir, overrideURL string, fakeModel bool) *modelsDevSt
 	if dataDir != "" {
 		s.cachePath = filepath.Join(dataDir, "cache", "models-dev.json")
 	}
-	noRedirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	if s.url != "" {
-		s.client = &http.Client{Timeout: modelsDevFetchTimeout, CheckRedirect: noRedirect}
-	} else if !fakeModel {
-		s.url = defaultModelsDevURL
-		transport := &http.Transport{}
-		if base, ok := http.DefaultTransport.(*http.Transport); ok {
-			transport = base.Clone()
+	if s.url == "" {
+		if !fakeModel {
+			s.url = defaultModelsDevURL
 		}
-		transport.DialContext = publichttp.DialContext(&net.Dialer{Timeout: 10 * time.Second})
-		s.client = &http.Client{Timeout: modelsDevFetchTimeout, Transport: transport, CheckRedirect: noRedirect}
+		if file, ok := embeddedModelsDev(); ok {
+			s.storeSnapshot(file)
+		}
+	}
+	if s.url != "" {
+		s.client = modelsDevClient()
 	}
 	s.loadDisk()
 	return s
@@ -220,7 +228,7 @@ func newModelsDevStore(dataDir, overrideURL string, fakeModel bool) *modelsDevSt
 
 func (s *modelsDevStore) storeSnapshot(file modelsDevCacheFile) {
 	// Keep the wire ID for built-ins. Only custom model templates share canonical IDs.
-	snap := &modelsDevSnapshot{models: file.Models, byProvider: make(map[string]map[string]modelSpec), fetchedAt: time.UnixMilli(file.FetchedAt), etag: file.ETag}
+	snap := &modelsDevSnapshot{providers: file.Providers, models: file.Models, byProvider: make(map[string]map[string]modelSpec), fetchedAt: time.UnixMilli(file.FetchedAt), etag: file.ETag}
 	templates := make(map[string]modelSpec)
 	for _, m := range file.Models {
 		if m.Provider != "" && m.ModelID != "" {
@@ -242,7 +250,7 @@ func (s *modelsDevStore) loadDisk() {
 	if s.cachePath == "" {
 		return
 	}
-	raw, err := os.ReadFile(s.cachePath)
+	raw, err := readCatalogFile(s.cachePath)
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
 			slog.Warn("models.dev cache read failed", "err", err)
@@ -250,12 +258,16 @@ func (s *modelsDevStore) loadDisk() {
 		return
 	}
 	var file modelsDevCacheFile
-	if err := json.Unmarshal(raw, &file); err != nil || (file.Version != 1 && file.Version != modelsDevCacheVersion) || len(file.Models) == 0 {
+	if err := json.Unmarshal(raw, &file); err != nil || !file.usable() {
 		slog.Warn("models.dev cache ignored", "err", err)
 		return
 	}
+	if prev := s.snap.Load(); prev != nil && (file.Version != modelsDevCacheVersion ||
+		file.FetchedAt <= prev.fetchedAt.UnixMilli()) {
+		return
+	}
 	// Version 1 lacks provider identity. Keep its templates offline and force a full refresh.
-	if file.Version == 1 {
+	if file.Version != modelsDevCacheVersion {
 		file.ETag = ""
 		file.FetchedAt = 0
 	}
@@ -287,6 +299,7 @@ func (s *modelsDevStore) saveDisk(file modelsDevCacheFile) error {
 		_ = os.Remove(tmp.Name())
 		return err
 	}
+	defer os.Remove(tmp.Name())
 	return os.Rename(tmp.Name(), s.cachePath)
 }
 
@@ -308,9 +321,13 @@ func (s *modelSpec) setEffort(values []string) {
 	}
 }
 
-func parseModelsDevRaw(raw []byte) ([]modelSpec, error) {
+func parseModelsDevRaw(raw []byte) (modelsDevCacheFile, error) {
 	var providers map[string]struct {
-		Models map[string]struct {
+		Name    string   `json:"name"`
+		BaseURL string   `json:"api"`
+		Package string   `json:"npm"`
+		Env     []string `json:"env"`
+		Models  map[string]struct {
 			ID               string `json:"id"`
 			Name             string `json:"name"`
 			Type             string `json:"type"`
@@ -332,10 +349,17 @@ func parseModelsDevRaw(raw []byte) ([]modelSpec, error) {
 		} `json:"models"`
 	}
 	if err := json.Unmarshal(raw, &providers); err != nil {
-		return nil, err
+		return modelsDevCacheFile{}, err
 	}
+	file := modelsDevCacheFile{Version: modelsDevCacheVersion}
 	var out []modelSpec
 	for pk, pv := range providers {
+		if strings.TrimSpace(pk) == "" {
+			continue
+		}
+		file.Providers = append(file.Providers, CatalogProvider{
+			ID: pk, Name: cmp.Or(pv.Name, pk), BaseURL: pv.BaseURL, Package: pv.Package, Env: pv.Env,
+		})
 		for mk, mv := range pv.Models {
 			if (len(mv.Modalities.Output) > 0 && !slices.Contains(mv.Modalities.Output, "text")) || (mv.Type != "" && mv.Type != "chat") || mv.Limit.Context <= 0 || mv.Limit.Context > 100_000_000 {
 				continue
@@ -379,7 +403,9 @@ func parseModelsDevRaw(raw []byte) ([]modelSpec, error) {
 	slices.SortFunc(out, func(a, b modelSpec) int {
 		return cmp.Or(cmp.Compare(a.Provider, b.Provider), cmp.Compare(a.ModelID, b.ModelID))
 	})
-	return out, nil
+	file.Models = out
+	slices.SortFunc(file.Providers, func(a, b CatalogProvider) int { return cmp.Compare(a.ID, b.ID) })
+	return file, nil
 }
 
 // SyncIfStale fetches models.dev when the cache is absent or older than modelsDevTTL.
@@ -403,7 +429,7 @@ func (s *modelsDevStore) SyncIfStale(ctx context.Context) bool {
 		return false
 	}
 	req.Header.Set("Accept", "application/json")
-	if prev != nil && prev.etag != "" {
+	if prev != nil && len(prev.providers) > 0 && prev.etag != "" {
 		req.Header.Set("If-None-Match", prev.etag)
 	}
 	resp, err := s.client.Do(req)
@@ -416,10 +442,11 @@ func (s *modelsDevStore) SyncIfStale(ctx context.Context) bool {
 	defer resp.Body.Close()
 
 	now := time.Now().UnixMilli()
-	if resp.StatusCode == http.StatusNotModified && prev != nil {
-		file := modelsDevCacheFile{Version: modelsDevCacheVersion, ETag: cmp.Or(resp.Header.Get("ETag"), prev.etag), FetchedAt: now, Models: prev.models}
-		_ = s.saveDisk(file)
-		s.storeSnapshot(file)
+	if resp.StatusCode == http.StatusNotModified && prev != nil && len(prev.providers) > 0 {
+		file := modelsDevCacheFile{Version: modelsDevCacheVersion, ETag: cmp.Or(resp.Header.Get("ETag"), prev.etag), FetchedAt: now, Models: prev.models, Providers: prev.providers}
+		if err := s.saveDisk(file); err == nil {
+			s.storeSnapshot(file)
+		}
 		return false
 	}
 	if resp.StatusCode != http.StatusOK {
@@ -430,14 +457,15 @@ func (s *modelsDevStore) SyncIfStale(ctx context.Context) bool {
 	if err != nil || len(raw) > modelsDevMaxBytes {
 		return false
 	}
-	entries, err := parseModelsDevRaw(raw)
-	if err != nil || len(entries) == 0 {
+	file, err := parseModelsDevRaw(raw)
+	file.ETag, file.FetchedAt = resp.Header.Get("ETag"), now
+	if err != nil || !file.usable() {
 		slog.Warn("models.dev parse failed", "err", err)
 		return false
 	}
-	file := modelsDevCacheFile{Version: modelsDevCacheVersion, ETag: resp.Header.Get("ETag"), FetchedAt: now, Models: entries}
 	if err := s.saveDisk(file); err != nil {
 		slog.Warn("models.dev cache write failed", "err", err)
+		return false
 	}
 	s.storeSnapshot(file)
 	return true
@@ -537,11 +565,27 @@ func (c *Catalog) resolveCustomModel(p ProviderSettings, id string, upstream *up
 		}
 	}
 	matched := false
-	if spec, ok := c.lookupKnownModel(id); ok {
+	if p.LegacyRoute != "" {
+		m = ai.LegacyProviderModel(p.LegacyRoute, p.BaseURL, ai.API(p.API), id)
+		m.ProviderMeta.ProviderID = p.ID
+	}
+	if p.DirectoryID == "cloudflare-ai-gateway" && p.LegacyRoute == "" && p.API == string(ai.APIOpenAICompletions) {
+		m.ProviderMeta.AuthHeader = "cf-aig-authorization"
+	}
+	m.ProviderMeta.Deployment = p.Connection.Deployment
+	m.ProviderMeta.APIVersion = p.Connection.APIVersion
+	spec, known := c.directoryModels(p.DirectoryID)[id]
+	if !known && p.DirectoryID == "" {
+		spec, known = c.lookupKnownModel(id)
+	}
+	if known {
 		matched = true
 		m.DisplayName = cmp.Or(spec.Name, id)
 		m.Capabilities.ContextWindow, m.Capabilities.MaxOutputTokens = spec.ContextWindow, spec.MaxOutputTokens
 		m.Input = slices.Clone(spec.Input)
+		if spec.ToolCall != nil {
+			m.Capabilities.SupportsToolUse = *spec.ToolCall
+		}
 		setReasoning(spec.Reasoning, spec.MaxThinking, spec.ThinkingLevelMap)
 	}
 	if upstream != nil {

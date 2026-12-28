@@ -1,5 +1,5 @@
 import { ReviewPanel } from "../task-review";
-import { useId, useState } from "react";
+import { createContext, useContext, useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight, Check, ChevronDown, FileText, GitPullRequest, Send, X } from "lucide-react";
@@ -28,6 +28,8 @@ import { BotAvatar } from "../bot-avatar";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import type { StatusBadgeStatus } from "../ui/status-badge";
+
+export const TranscriptTaskKeys = createContext("");
 
 class TaskConflict extends Error {}
 
@@ -237,8 +239,9 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
   const [reviewFeedback, setReviewFeedback] = useState("");
   const drawerId = useId();
 
-  // Collapsed state shares the Board list cache (zero N+1 fetches).
-  const listQuery = useQuery(listTasksOptions({ query: { includeClosed: true } }));
+  // All cards in the same transcript share one scoped list query.
+  const keys = useContext(TranscriptTaskKeys) || taskRef.key;
+  const listQuery = useQuery(listTasksOptions({ query: { includeClosed: true, keys } }));
   const botsQuery = useQuery(listBotsOptions());
 
   // Expanded state fetches detail + timeline strictly on demand.

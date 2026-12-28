@@ -94,7 +94,7 @@ func TestUserUpgradeRetiresTokensSeenByAdministrators(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = p.UpTo(ctx, 20261227034824); err != nil {
+	if _, err = p.UpTo(ctx, 20261228160004); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = conn.ExecContext(ctx, `INSERT INTO users(id,name,role,default_bot_id,created_at) VALUES('m','Member','user','private',1);
@@ -105,7 +105,7 @@ func TestUserUpgradeRetiresTokensSeenByAdministrators(t *testing.T) {
 	if err = conn.QueryRowContext(ctx, "SELECT digest FROM user_tokens WHERE user_id='m'").Scan(&member); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = p.UpTo(ctx, 20261227042504); err != nil {
+	if _, err = p.UpTo(ctx, 20261228160006); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = conn.ExecContext(ctx, `
@@ -166,7 +166,7 @@ func TestUserRetiresUnverifiedPreviewRunnerAssignment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = p.UpTo(ctx, 20261227042600); err != nil {
+	if _, err = p.UpTo(ctx, 20261228160007); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = conn.ExecContext(ctx, `

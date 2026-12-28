@@ -67,7 +67,7 @@ not configure providers.
 One scheduler job checks automations across all bots and posts each prompt
 with the saved bot ID. See [Skills and Integrations](skills-and-integrations.md) for the reload lifecycle.
 
-`GET /api/settings` returns global providers, built-ins, and APIs.
+`GET /api/settings` returns saved provider instances, directory entries, and API protocols.
 **Settings → General** edits the `default` Bot with `PUT /api/bots/default`.
 The model and workdir are independent. A workdir pairs `runnerId` and `path`.
 An empty Runner ID selects Local. An empty path selects the Bot workspace.
@@ -130,24 +130,28 @@ Session uses those settings. The thinking levels and
 the `reasoning` and `input` of a model come from model metadata; the model adapter sends the nearest level that the model
 supports, and `off` to a model without reasoning.
 
-The user adds any number of providers, and then chooses one model from all of
-their models. A provider is one of:
+Add provider instances in **Settings → Providers**. Each instance has its own ID,
+name, endpoint, protocol, and credentials. Select a model from a saved instance.
 
-- **Built-in**: save an API key to list models from models.dev for the exact
-  provider ID. The list does not grant account access or select a model.
-  Enter comma-separated IDs to replace the list. Matching IDs still use
-  catalog metadata. Dex keeps the configured endpoint and protocol rules.
-  Dex loads the local cache at startup and refreshes it in the background
-  every 24 hours. It keeps the last successful list on failure. Older
-  template caches lack provider IDs and need one successful refresh.
-  If a model is missing, Dex keeps the Bot and Session bindings. Enter the
-  original ID manually or wait for a refresh. Check protocol, token limits,
-  and image support before use. For capability overrides, use custom HTTP.
-- **Custom**: an ID, a base URL, an optional API key, and one of the APIs
-  `openai-completions`, `openai-responses`, or `anthropic-messages`. Its
-  models are the listed model IDs, or else the ones that the endpoint's
-  `/models` (OpenAI) or `/v1/models` (Anthropic) returns. A custom provider
-  without a key sends the key `none`, for local servers.
+- **Directory** copies the endpoint and protocol from models.dev into the form.
+  An empty model list uses the directory entry for the saved directory ID.
+  Select models or enter model IDs to set an explicit list. Dex keeps Bot and
+  Session bindings when a directory model disappears.
+- **Generic** takes a base URL, a protocol, and an optional API key for local
+  servers. For OpenAI-compatible and Anthropic connections, an empty model list
+  starts discovery. To use Azure OpenAI or Amazon Bedrock with Generic, enter at
+  least one model ID.
+- **CLI** runs the selected runtime on the saved Runner.
+
+The build fetches and validates a compressed directory snapshot. If the fetch
+fails, the build uses a bundled snapshot. At startup Dex can also load a newer
+complete local cache. Dex refreshes the cache after 24 hours and retains the
+last valid directory when a refresh or cache write fails.
+
+Dex uses the saved connection and credentials for requests. Changing the
+endpoint or authentication target requires a new key when the instance has a
+saved key. Discovery and model requests stop at redirects. A directory refresh
+can change the available models and their capabilities.
 
 For session tools, custom `openai-responses` providers send `strict:false`.
 This keeps optional parameters optional at Responses endpoints.

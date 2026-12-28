@@ -707,6 +707,29 @@ func (q *Queries) MarkSubmissionReportedFinal(ctx context.Context, id string) (i
 	return result.RowsAffected()
 }
 
+const markWorkSeen = `-- name: MarkWorkSeen :execrows
+UPDATE sessions SET seen_at = ?1
+WHERE sessions.user_id = ?2 AND (id, bot_id) IN (
+    SELECT json_extract(value, '$.id'), json_extract(value, '$.botId') FROM json_each(?3)
+) AND channel_key LIKE 'chat:%' AND parent_id IS NULL
+  AND NOT EXISTS (SELECT 1 FROM submissions d WHERE d.session_id = sessions.id AND d.source = 'dream')
+  AND seen_at < coalesce((SELECT max(s.settled_at) FROM submissions s WHERE s.session_id = sessions.id), 0)
+`
+
+type MarkWorkSeenParams struct {
+	SeenAt     int64  `json:"seen_at"`
+	UserID     string `json:"user_id"`
+	Selections any    `json:"selections"`
+}
+
+func (q *Queries) MarkWorkSeen(ctx context.Context, arg MarkWorkSeenParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, markWorkSeen, arg.SeenAt, arg.UserID, arg.Selections)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const pendingCount = `-- name: PendingCount :one
 SELECT CAST(count(*) AS INTEGER) FROM submissions WHERE session_id = ? AND status = 'pending'
 `

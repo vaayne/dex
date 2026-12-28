@@ -56,9 +56,17 @@ func TestUserOnNetworkHostNeedsTheStoredToken(t *testing.T) {
 	d := startDexWith(t, cfg)
 
 	// When a client has no token, then the API refuses it, health included.
-	for _, path := range []string{"/api/bots/default/sessions", "/api/health", "/api/bots/default/uploads/x", "/api/bots/default/sessions/1/events"} {
+	for _, path := range []string{"/api/work/sessions", "/api/bots/default/sessions", "/api/health", "/api/bots/default/uploads/x", "/api/bots/default/sessions/1/events"} {
 		if resp := d.request(t, http.MethodGet, path, "", nil); resp.StatusCode != http.StatusUnauthorized {
 			t.Fatalf("GET %s without a token: %d", path, resp.StatusCode)
+		}
+	}
+	for _, route := range []struct{ method, path string }{
+		{http.MethodPut, "/api/settings/providers/no-token"},
+		{http.MethodPost, "/api/settings/provider-models"},
+	} {
+		if resp := d.request(t, route.method, route.path, `{"api":"openai-completions"}`, nil); resp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("%s %s without a token: %d", route.method, route.path, resp.StatusCode)
 		}
 	}
 	// The web UI files stay public, so the browser can show the sign-in form.
@@ -95,7 +103,7 @@ func TestUserOnNetworkHostNeedsTheStoredToken(t *testing.T) {
 		t.Fatalf("session cookie: %+v", c)
 	}
 	session := map[string]string{"Cookie": c.String()}
-	for _, path := range []string{"/api/bots/default/sessions", "/api/health"} {
+	for _, path := range []string{"/api/work/sessions", "/api/bots/default/sessions", "/api/health"} {
 		if resp := d.request(t, http.MethodGet, path, "", session); resp.StatusCode/100 != 2 {
 			t.Fatalf("GET %s with the cookie: %d", path, resp.StatusCode)
 		}

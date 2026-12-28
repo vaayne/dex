@@ -145,6 +145,7 @@ func TestUserFindsEveryOpenAPIOperationInAccountRoutes(t *testing.T) {
 			t.Errorf("stale account operation %q", id)
 		}
 	}
+	t.Logf("verified %d OpenAPI operations", len(seen))
 	for _, contract := range []struct {
 		schema     string
 		properties []string
@@ -185,7 +186,7 @@ func accountOperationRequest(ctx context.Context, token, method, path string, it
 	switch operation.OperationID {
 	case "setPreviewSettings":
 		body = `{"domain":""}`
-	case "setProviderGroups":
+	case "setProviderGroups", "markWorkSeen":
 		body = "[]"
 	}
 	if ref := operation.RequestBody; ref != nil && ref.Value.Content["multipart/form-data"] != nil {

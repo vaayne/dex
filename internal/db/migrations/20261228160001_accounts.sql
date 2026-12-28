@@ -45,7 +45,8 @@ ALTER TABLE runners ADD COLUMN shareable INTEGER NOT NULL DEFAULT 0 CHECK(sharea
 CREATE INDEX runners_owner ON runners(owner_id);
 ALTER TABLE bots ADD COLUMN deleted_at INTEGER;
 ALTER TABLE providers ADD COLUMN builtin_id TEXT NOT NULL DEFAULT '';
-UPDATE providers SET builtin_id=id WHERE api='';
+UPDATE providers SET builtin_id=CASE WHEN legacy_route<>'' THEN legacy_route ELSE id END
+WHERE api='' OR legacy_route<>'';
 ALTER TABLE runners ADD COLUMN cleanup_required INTEGER NOT NULL DEFAULT 0 CHECK(cleanup_required IN (0,1));
 
 CREATE TABLE bot_workspaces (

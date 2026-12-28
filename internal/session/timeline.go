@@ -72,6 +72,11 @@ func (s *Service) ExistingMain(ctx context.Context, botID string) (*Session, err
 
 // Main creates only the control record. The execution conversation opens on first use.
 func (s *Service) Main(ctx context.Context, botID string) (Session, error) {
+	if main, err := s.ExistingMain(ctx, botID); err != nil {
+		return Session{}, err
+	} else if main != nil {
+		return *main, nil
+	}
 	bot, err := s.q.GetBot(ctx, botID)
 	if err != nil {
 		return Session{}, err

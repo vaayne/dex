@@ -14,10 +14,11 @@ ORDER BY rowid DESC LIMIT 1;
 
 -- name: ListCurrentQuestions :many
 -- Match the Bot and cross-Bot children in ListSessionSummaries.
-SELECT q.* FROM questions q
+SELECT sqlc.embed(q), a.content AS answer_content FROM questions q
+LEFT JOIN submissions a ON a.id = q.answer_submission_id
 JOIN sessions c ON c.id = q.session_id
 LEFT JOIN sessions p ON p.id = c.parent_id AND p.user_id = c.user_id
-WHERE c.user_id = @user_id AND (q.bot_id = @bot_id OR p.bot_id = @bot_id)
+WHERE c.user_id = @user_id AND (CAST(@all_bots AS INTEGER) = 1 OR q.bot_id = @bot_id OR p.bot_id = @bot_id)
   AND q.status IN ('open', 'answered');
 
 -- name: GetQuestion :one
@@ -60,5 +61,20 @@ INSERT OR IGNORE INTO question_messages (bot_id, peer, remote_id, question_id) V
 SELECT question_id FROM question_messages WHERE bot_id = ? AND peer = ? AND remote_id = ?;
 
 -- name: ListBoardQuestions :many
-SELECT q.* FROM questions q JOIN sessions c ON c.id = q.session_id
-WHERE q.status = 'open' AND c.user_id = @user_id;
+-- Resolve the same responsible ancestor or managed fork as SessionDeliveryTask
+-- for all open questions in a single read.
+WITH RECURSIVE line(question_id, id, parent_id) AS (
+    SELECT q.id AS question_id, c.id AS id, c.parent_id FROM questions q JOIN sessions c ON c.id = q.session_id WHERE q.status = 'open' AND c.user_id = @user_id
+    UNION ALL
+    SELECT l.question_id, p.id, p.parent_id FROM sessions p JOIN line l ON p.id = l.parent_id AND p.user_id = @user_id
+), scope AS (
+    SELECT l.question_id, t.id AS task_id, 0 AS priority FROM line l JOIN tasks t ON t.responsible_session_id = l.id AND t.user_id = @user_id
+    UNION ALL
+    SELECT l.question_id, i.task_id, 1 FROM line l JOIN submissions s ON s.session_id = l.id AND s.user_id = @user_id
+    JOIN task_inputs i ON i.submission_id = s.id
+    JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation AND t.user_id = @user_id
+    WHERE s.session_sender_id IS NOT NULL AND t.responsible_session_id IS NOT NULL
+)
+SELECT sqlc.embed(q), t.number AS task_number, t.title AS task_title FROM questions q
+LEFT JOIN tasks t ON t.id = (SELECT task_id FROM scope WHERE question_id = q.id ORDER BY priority LIMIT 1)
+WHERE q.id IN (SELECT question_id FROM line);

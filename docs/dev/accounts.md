@@ -6,7 +6,9 @@ After enrollment, save the access token in the vault, start Dex, and sign in.
 The enrollment command uses the controlling terminal for both credentials.
 It holds the data directory lock while it confirms enrollment and issues the
 first owner token. The transaction preserves the default Bot and prevents a second
-enrollment.
+enrollment. It settles pending user inputs from the legacy server as
+unanswered. Their history remains available and enrollment gives them no
+execution grant.
 
 The CLI selects the account services from the enrollment record in the data
 directory. One enrolled administrator and multiple enrolled users use the
@@ -22,7 +24,7 @@ sends the one-time code privately to the recipient. In a signed-out browser,
 the recipient selects **Use a claim code** and enters the code within 15
 minutes. The recipient saves the personal token before signing in.
 
-The [claim migration](../../internal/db/migrations/20261227040538_account_claims.sql)
+The [claim migration](../../internal/db/migrations/20261228160005_account_claims.sql)
 adds `account_claims`. It stores the code digest, unique name, role, issuer
 and expiry. A claim code cannot authenticate a request. The first browser
 to redeem it receives the token. There is no separate identity check.
@@ -68,7 +70,7 @@ personal token itself. Signing out with that cookie revokes that token.
 
 ## Ownership
 
-The [account migration](../../internal/db/migrations/20261227015852_accounts.sql)
+The [account migration](../../internal/db/migrations/20261228160001_accounts.sql)
 creates five tables in `control.sqlite`.
 
 - `users` stores a unique name, a role, the default Bot and an optional
@@ -86,13 +88,18 @@ creates five tables in `control.sqlite`.
 - `audit_events` records the actor, subject, action, resource and time.
   It excludes messages and credentials.
 
+Account migrations start after
+[`20261228160000`](../../internal/db/migrations/20261228160000_provider_instances.sql).
+That migration rebuilds the Provider table. The account migrations retain
+its directory, legacy route and connection fields.
+
 The migration adds `owner_id` and `shareable` to `bots`, `providers` and
 `runners`. It adds `bots.deleted_at`, `providers.builtin_id` and
 `runners.cleanup_required`. Existing resources belong to `owner`.
 The migration keeps their IDs. The initial account is an administrator.
 The default Bot for that account is `default`.
 
-The [Session migration](../../internal/db/migrations/20261227021012_session_accounts.sql)
+The [Session migration](../../internal/db/migrations/20261228160002_session_accounts.sql)
 adds `sessions.user_id`. It preserves Session IDs, parent links and the ID
 watermark. Channel keys and native execution IDs are unique within a user
 and Bot. Event source keys are unique per user. Old Sessions belong to
@@ -112,7 +119,8 @@ streams and closes them when the account or token expires.
 The Web client opens the signed-in user's Board, Sessions, Prompts,
 Artifacts, Automations, Events and Integrations. It supports creating
 Sessions and attaching files in the user's Bot workspace. The Board reads
-Tasks, Sessions, Automations and Monitors for that user. Change events go
+Tasks, Sessions, Automations and Monitors for that user. The Work list and its
+bulk seen action use the same user scope. Change events go
 only to that user's stream. Personal Runner, Channel and user settings
 use the same account scope. Administrators can manage Users and Sharing.
 
@@ -134,9 +142,9 @@ No backend in this preview provides that proof. The API returns a conflict
 when an administrator tries to assign one. Personal Runners keep their
 owner and credentials.
 
-The [database guards](../../internal/db/migrations/20261227034824_account_guards.sql)
+The [database guards](../../internal/db/migrations/20261228160004_account_guards.sql)
 quarantine a Runner in the same statement that revokes its grant. The
-[handoff guard](../../internal/db/migrations/20261227042700_runner_handoff_guard.sql)
+[handoff guard](../../internal/db/migrations/20261228160008_runner_handoff_guard.sql)
 revokes preview assignments, quarantines those Runners and removes their
 machine credentials. It rejects new assignments while verified cleanup
 is unavailable. A release or connection close does not prove cleanup.
@@ -223,8 +231,11 @@ each outbound request. Each admitted input records the grant versions
 and the selected model. Revoking and restoring a grant requires a new
 input. The transport discards response bytes read after a grant changes.
 It sets the credential only for the configured API endpoint and rejects redirects.
-The [Provider migration](../../internal/db/migrations/20261227042504_pin_shared_provider.sql)
-blocks changes to the base URL or API protocol while any grant is active.
+The [Provider migration](../../internal/db/migrations/20261228160006_pin_shared_provider.sql)
+blocks changes to the connection or route while any grant is active. Account
+mode accepts explicit HTTPS endpoints for the supported HTTP protocols. It
+keeps directory, connection and session token data from the legacy server in
+storage and excludes transport-specific credentials from account requests.
 To change either field, revoke all grants or stop sharing first. The owner
 can then save the new destination. An administrator must grant access again
 before a member can use it. Shared Bot users select
@@ -234,10 +245,10 @@ provides these settings. Both grants must still be valid before a backup
 request. The account service limits host execution and Vault lookup. It
 allows remote MCP connections from account-owned declarations.
 
-The [record migration](../../internal/db/migrations/20261227031151_account_records.sql)
+The [record migration](../../internal/db/migrations/20261228160003_account_records.sql)
 adds `user_id` to Tasks, Prompts, Automations, Dreams and Operations. It
 assigns existing rows to the original administrator. Prompt names are
-unique per user. The [Prompt ownership migration](../../internal/db/migrations/20261227091014_prompt_owner_required.sql)
+unique per user. The [Prompt ownership migration](../../internal/db/migrations/20261228160010_prompt_owner_required.sql)
 requires a user on every write and preserves existing owners. Monitors
 belong to their Session through a foreign key.
 Task entries belong to their Task. Users can create ready Tasks, update

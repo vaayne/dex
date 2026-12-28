@@ -23,7 +23,7 @@ func TestUserUpgradesRollsBackAndEnrollsAnExistingWorkspace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const legacy = 20261227001328
+	const legacy = 20261228160000
 	if _, err := p.UpTo(ctx, legacy); err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +31,13 @@ func TestUserUpgradesRollsBackAndEnrollsAnExistingWorkspace(t *testing.T) {
 		INSERT INTO bots (id, name, model_provider, model_id, created_at) VALUES ('default', 'Legacy Bot', '', '', 1);
 		INSERT INTO prompts (id, name, body) VALUES ('existing', 'Legacy Prompt', 'Keep this text');
 		INSERT INTO access_token (id, token) VALUES (1, 'fixture');
-		INSERT INTO telegram_settings (bot_id, token, allowed_users) VALUES ('default', '42:fixture', '91');
+		INSERT INTO providers (id,name,api,base_url,models,created_at,directory_id,legacy_route,connection,session_token)
+            VALUES ('aws','AWS','bedrock-converse-stream','https://bedrock.example','test',1,'amazon-bedrock','','{"region":"us-east-1"}','synthetic'),
+                   ('openai','OpenAI','openai-responses','https://api.openai.com/v1','test',1,'openai','openai','',''),
+                   ('azure','Azure','azure-openai','https://azure.example','test',1,'azure','','{"deployment":"test"}','');
+        INSERT INTO sessions (id,bot_id,channel_key,created_at) VALUES (9,'default','main',1);
+        INSERT INTO submissions (id,session_id,content,source_key,origin,source,status,created_at) VALUES ('drill-web',9,'Legacy queued message','drill-web','web','user','pending',1);
+        INSERT INTO telegram_settings (bot_id, token, allowed_users) VALUES ('default', '42:fixture', '91');
 	`); err != nil {
 		t.Fatal(err)
 	}
@@ -44,6 +50,11 @@ func TestUserUpgradesRollsBackAndEnrollsAnExistingWorkspace(t *testing.T) {
 		assertTaskBoardRows(t, conn, "SELECT body FROM prompts WHERE id = 'existing'", "Keep this text")
 		assertTaskBoardRows(t, conn, "SELECT allowed_users FROM telegram_settings WHERE bot_id = 'default'", "91")
 		assertTaskBoardRows(t, conn, "SELECT * FROM pragma_foreign_key_check")
+		assertTaskBoardRows(t, conn, "PRAGMA integrity_check", "ok")
+		assertTaskBoardRows(t, conn, `SELECT directory_id || ':' || api || ':' || connection || ':' || (session_token <> '') FROM providers WHERE id = 'aws'`,
+			`amazon-bedrock:bedrock-converse-stream:{"region":"us-east-1"}:1`)
+		assertTaskBoardRows(t, conn, "SELECT directory_id || ':' || legacy_route FROM providers WHERE id = 'openai'", "openai:openai")
+		assertTaskBoardRows(t, conn, "SELECT directory_id || ':' || api FROM providers WHERE id = 'azure'", "azure:azure-openai")
 	}
 	check(legacy)
 	if _, err := p.Up(ctx); err != nil {
@@ -64,10 +75,16 @@ func TestUserUpgradesRollsBackAndEnrollsAnExistingWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(latest)
+	assertTaskBoardRows(t, conn, "SELECT owner_id || ':' || shareable || ':' || builtin_id FROM providers WHERE id = 'openai'", "owner:0:openai")
+	assertTaskBoardRows(t, conn, "SELECT status FROM submissions WHERE id = 'drill-web'", "pending")
 	if _, err := account.Initialize(ctx, dir, func(string) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	assertTaskBoardRows(t, conn, "SELECT CAST(id AS TEXT) FROM account_enrollment", "1")
+	assertTaskBoardRows(t, conn, "SELECT status FROM submissions WHERE id = 'drill-web'", "unanswered")
+	assertTaskBoardRows(t, conn,
+		"SELECT reason || ':' || (answer IS NULL) || ':' || (admitted_at IS NULL) FROM submissions WHERE id = 'drill-web'",
+		"resource access denied:1:1")
 	if _, err := p.DownTo(ctx, legacy); err == nil || !strings.Contains(err.Error(), "CHECK constraint failed") {
 		t.Fatalf("enrolled downgrade should fail: %v", err)
 	}

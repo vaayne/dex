@@ -68,12 +68,13 @@ export function workspaceCommand(event: Keys): NativeCommand | "help" | undefine
   }
 }
 
-export function hasOpenOverlay() {
-  return (
-    document.querySelector(
-      '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-slot="popover-content"], [popover]:popover-open',
-    ) !== null
-  );
+export function hasOpenOverlay(except?: Element | null) {
+  const selector =
+    '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-slot="popover-content"], [popover]:popover-open';
+
+  if (!except) return document.querySelector(selector) !== null;
+
+  return Array.from(document.querySelectorAll(selector)).some((overlay) => overlay !== except);
 }
 
 export function isEditable(target: EventTarget | null): boolean {

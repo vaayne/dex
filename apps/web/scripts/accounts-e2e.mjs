@@ -136,10 +136,23 @@ async function browserScenario() {
     assert.equal(memberTask.assigneeBotId, "studio");
     await call(owner.request, "GET", "/api/tasks/" + memberTask.key, 404);
     await call(member.request, "GET", "/api/tasks/" + ownerTask.key, 404);
-    await member.getByText("Prepare the materials", { exact: true }).waitFor();
+
+    for (const [page, own, foreign] of [
+      [owner, "Plan the studio tour", "Prepare the materials"],
+      [member, "Prepare the materials", "Plan the studio tour"],
+    ]) {
+      const work = JSON.stringify(await call(page.request, "GET", "/api/work/sessions", 200));
+      assert.ok(work.includes(own), "Work lists this account's Task");
+      assert.ok(!work.includes(foreign), "Work omits the other account's Task");
+    }
+
+    await member
+      .getByRole("region", { name: "Up Next", exact: true })
+      .getByRole("link", { name: /Prepare the materials/ })
+      .waitFor();
     assert.equal(await member.getByText("Plan the studio tour", { exact: true }).count(), 0);
     await member.goto(origin + "/board/" + memberTask.key);
-    await member.getByText("Prepare the materials", { exact: true }).first().waitFor();
+    await member.getByRole("heading", { name: "Prepare the materials", exact: true }).waitFor();
 
     const ownerPrompt = await prompt(owner, "Administrator studio instructions");
     const memberPrompt = await prompt(member, "Member studio instructions");
@@ -297,7 +310,11 @@ async function browserScenario() {
         await restrictToLocalFixture(page);
         await call(page.request, "POST", "/api/session", 204, { token });
         await page.goto(origin + "/board");
-        const taskLink = page.getByRole("link", { name: /Prepare the materials/ });
+
+        const taskLink = page
+          .getByRole("region", { name: "Up Next", exact: true })
+          .getByRole("link", { name: /Prepare the materials/ });
+
         await taskLink.waitFor();
         await page.getByText("Loading attention items…", { exact: true }).waitFor({ state: "hidden" });
 

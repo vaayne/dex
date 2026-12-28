@@ -38,6 +38,9 @@ func DiscoverProviderModels(ctx context.Context, q *sqlc.Queries, base http.Roun
 		if err != nil {
 			return nil, err
 		}
+		if saved.SessionToken != "" || saved.Connection != "" && saved.Connection != "{}" {
+			return nil, ErrProviderEndpoint
+		}
 		if useStored {
 			if p.API != saved.Api || p.BaseURL != saved.BaseUrl || strings.HasPrefix(saved.ApiKey, "op://") {
 				return nil, ErrProviderEndpoint
@@ -59,7 +62,7 @@ func DiscoverProviderModels(ctx context.Context, q *sqlc.Queries, base http.Roun
 	if err != nil {
 		return nil, err
 	}
-	if current.CreatedAt != saved.CreatedAt || useStored && (current.Api != saved.Api || current.BaseUrl != saved.BaseUrl || current.ApiKey != saved.ApiKey) {
+	if current.CreatedAt != saved.CreatedAt || current.SessionToken != saved.SessionToken || current.Connection != saved.Connection || useStored && (current.Api != saved.Api || current.BaseUrl != saved.BaseUrl || current.ApiKey != saved.ApiKey) {
 		return nil, ErrDenied
 	}
 	return models, nil

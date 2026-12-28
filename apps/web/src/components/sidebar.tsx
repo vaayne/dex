@@ -1,5 +1,5 @@
 import { QuotaButton } from "./provider-quota";
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { Cable, Files, ListTodo, Plus, Search, Settings } from "lucide-react";
 import type { Bot } from "../api/generated/types.gen";
@@ -23,6 +23,7 @@ import { useShortcutHints } from "../lib/shortcut-hints";
 import { BotAvatar, usePrefersReducedMotion } from "./bot-avatar";
 import { BotCreateDialog } from "./bot-create-dialog";
 import { ScrollFadeOverlay, useScrollFade } from "./scroll-fade";
+import { SidebarResizer } from "./sidebar-resizer";
 import { ShortcutBadge } from "./shortcut-badge";
 import { Button, buttonVariants } from "./ui/button";
 import { WorkspaceSwitcher } from "./workspace-settings";
@@ -44,11 +45,9 @@ const statusLabel = { needs: "Needs attention", working: "Working" } as const;
 export const sidebarRowLead = "flex w-7 shrink-0 items-center justify-center";
 export const sidebarWidth = { min: 180, max: 380, default: 260, rail: 52 } as const;
 
-const sidebarSize = (compact: boolean, width: number) => (compact ? `${sidebarWidth.rail}px` : `${width}px`);
-
 type SidebarResize = {
   width: number;
-  onCommit: (compact: boolean, width: number) => void;
+  onCommit: (width: number) => void;
   onCollapse: () => void;
 };
 
@@ -61,7 +60,7 @@ export function Sidebar({
   onSearch,
   onNavigate,
   className,
-  compact: savedCompact = false,
+  compact = false,
   mobileDrawer = false,
   resize,
 }: {
@@ -80,116 +79,9 @@ export function Sidebar({
   const { bots } = useNavigation();
   const [creating, setCreating] = useState(false);
   const [area] = path.split("/").filter(Boolean);
-  const sidebar = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const scrolled = useScrollFade(scrollRef);
-  const compact = savedCompact;
   const showHints = useShortcutHints() && !compact && !mobileDrawer;
-
-  const drag = useRef<{
-    pointer: number;
-    left: number;
-    handle: HTMLDivElement;
-    next?: { compact: boolean; width: number };
-    cleanup: () => void;
-  } | null>(null);
-
-  useEffect(() => () => drag.current?.cleanup(), []);
-
-  function finishDrag(commit: boolean) {
-    const active = drag.current;
-
-    if (!resize || !active) return;
-    drag.current = null;
-    active.cleanup();
-    const next = commit && active.next ? active.next : { compact: savedCompact, width: resize.width };
-
-    if (sidebar.current) sidebar.current.style.width = sidebarSize(next.compact, next.width);
-
-    if (commit && active.next) resize.onCommit(next.compact, next.width);
-  }
-
-  function startResize(event: PointerEvent<HTMLDivElement>) {
-    if (!resize || event.button !== 0 || !event.isPrimary || drag.current) return;
-    event.preventDefault();
-    const handle = event.currentTarget;
-    const pointer = event.pointerId;
-    const left = sidebar.current!.getBoundingClientRect().left;
-    const prevCursor = document.documentElement.style.cursor;
-    const prevSelect = document.documentElement.style.userSelect;
-
-    handle.dataset.resizing = "";
-    document.documentElement.style.cursor = "col-resize";
-    document.documentElement.style.userSelect = "none";
-
-    // Track on window instead of relying on pointer capture: WebKit can fire lostpointercapture
-    // before pointerup (or during compact layout flips), which would otherwise cancel every drag.
-    const onMove = (move: globalThis.PointerEvent) => {
-      const active = drag.current;
-
-      if (!active || move.pointerId !== active.pointer) return;
-      const raw = move.clientX - active.left;
-      const width = Math.min(sidebarWidth.max, Math.max(sidebarWidth.min, raw));
-
-      active.next = { compact: false, width };
-
-      if (sidebar.current) sidebar.current.style.width = sidebarSize(false, width);
-    };
-
-    const onUp = (up: globalThis.PointerEvent) => {
-      if (drag.current?.pointer === up.pointerId) finishDrag(true);
-    };
-
-    const onCancel = (cancel: globalThis.PointerEvent) => {
-      if (drag.current?.pointer === cancel.pointerId) finishDrag(false);
-    };
-
-    const onBlur = () => finishDrag(false);
-
-    const cleanup = () => {
-      delete handle.dataset.resizing;
-      document.documentElement.style.cursor = prevCursor;
-      document.documentElement.style.userSelect = prevSelect;
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onCancel);
-      window.removeEventListener("blur", onBlur);
-    };
-
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onCancel);
-    window.addEventListener("blur", onBlur);
-    drag.current = { pointer, left, handle, cleanup };
-  }
-
-  function resizeByKey(event: KeyboardEvent<HTMLDivElement>) {
-    if (!resize) return;
-    const { min, max } = sidebarWidth;
-    const { width, onCommit, onCollapse } = resize;
-
-    switch (event.key) {
-      case "ArrowLeft":
-        onCommit(false, Math.max(min, width - 20));
-        break;
-      case "ArrowRight":
-        onCommit(false, Math.min(max, width + 20));
-        break;
-      case "Home":
-        onCommit(false, min);
-        break;
-      case "End":
-        onCommit(false, max);
-        break;
-      case "Enter":
-        onCollapse();
-        break;
-      default:
-        return;
-    }
-
-    event.preventDefault();
-  }
 
   const workspace = (
     <WorkspaceNav
@@ -260,11 +152,10 @@ export function Sidebar({
 
   return (
     <aside
-      ref={sidebar}
       id={resize ? "desktop-sidebar" : undefined}
       aria-label="Sidebar"
       data-compact={compact ? "" : undefined}
-      style={resize ? { width: sidebarSize(compact, resize.width) } : undefined}
+      style={resize ? { width: compact ? sidebarWidth.rail : resize.width } : undefined}
       className={cn(
         "dex-sidebar relative flex h-full shrink-0 flex-col border-r border-border bg-sidebar",
         compact ? "w-13" : "w-[260px]",
@@ -377,20 +268,14 @@ export function Sidebar({
         </>
       )}
       {resize ? (
-        <div
-          role="separator"
-          aria-label="Resize sidebar"
-          aria-controls="desktop-sidebar"
-          aria-orientation="vertical"
-          aria-valuemin={sidebarWidth.rail}
-          aria-valuemax={sidebarWidth.max}
-          aria-valuenow={compact ? sidebarWidth.rail : resize.width}
-          aria-valuetext={compact ? "Icon rail" : undefined}
-          tabIndex={0}
-          className="dex-sidebar-resize absolute inset-y-0 -right-1.5 z-20 w-3 cursor-col-resize touch-none outline-none before:absolute before:inset-y-0 before:left-1/2 before:w-0.5 before:-translate-x-1/2 hover:before:bg-ring/60 focus-visible:before:bg-ring data-resizing:before:bg-ring"
-          onPointerDown={startResize}
-          onDoubleClick={() => resize.onCommit(false, sidebarWidth.default)}
-          onKeyDown={resizeByKey}
+        <SidebarResizer
+          side="left"
+          label="Resize sidebar"
+          controls="desktop-sidebar"
+          min={sidebarWidth.min}
+          max={sidebarWidth.max}
+          defaultWidth={sidebarWidth.default}
+          {...resize}
         />
       ) : null}
       {creating ? (

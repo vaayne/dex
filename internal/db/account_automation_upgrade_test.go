@@ -24,8 +24,8 @@ func TestUserKeepsAutomationHistoryAndCannotDowngradeAnEnrolledDatabase(t *testi
 			if err != nil {
 				t.Fatal(err)
 			}
-			const before = 20261227134500
-			const after = 20261227195000
+			const before = 20261228160014
+			const after = 20261228160015
 			if _, err := p.UpTo(ctx, before); err != nil {
 				t.Fatal(err)
 			}

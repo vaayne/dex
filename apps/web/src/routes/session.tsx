@@ -119,9 +119,19 @@ export function SessionPage({ sessionId, readOnly }: { sessionId?: number; readO
   );
 }
 
-export function MainTimeline({ settings, visible = true }: { settings: Settings; visible?: boolean }) {
+export function MainTimeline({
+  settings,
+  visible = true,
+  mainId,
+}: {
+  settings: Settings;
+  visible?: boolean;
+  mainId?: number;
+}) {
   const botId = useBotId();
-  const main = useQuery(getMainSessionOptions({ path: { botId } }));
+  const main = useQuery({ ...getMainSessionOptions({ path: { botId } }), enabled: !mainId });
+
+  if (mainId) return <Session key={mainId} sessionId={mainId} settings={settings} main visible={visible} />;
 
   return main.isPending ? (
     <MainPane>
@@ -362,11 +372,6 @@ function Session({
       document.removeEventListener("visibilitychange", poll);
     };
   }, [accountMode, answerWaiting, eventSession, refetchSession, visible]);
-
-  const sessions = useQuery({
-    ...listSessionsOptions({ path: { botId } }),
-    enabled: hasSession,
-  });
 
   // Main stops only the run that it shows. Stop never reaches child sessions.
   const isMain = main || confirmedSession?.main === true;
@@ -622,6 +627,11 @@ function Session({
   const bots = useQuery(listBotsOptions());
 
   const channelsRunning = bots.data?.bots.find((item) => item.id === botId)?.activity?.runningChannels ?? 0;
+
+  const sessions = useQuery({
+    ...listSessionsOptions({ path: { botId } }),
+    enabled: hasSession && blank,
+  });
 
   const recent = (sessions.data?.sessions ?? [])
     .filter((item) => !item.main && item.id !== sessionId && item.botId === undefined)

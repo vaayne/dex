@@ -2,7 +2,7 @@
 /* eslint-disable anti-slop/no-runtime-typeof */
 import type { TaskEntry, TaskStatus, TaskSummary, TaskWorkState, ToolItem } from "../api/generated/types.gen";
 import { waitDescription, boardState, statusLabel } from "./tasks";
-import { arg, resultPayloads, toolCalls, wrappedToolNames, type Step } from "./tools";
+import { arg, resultPayloads, resultTool, type Step } from "./tools";
 
 export type TaskCardRef = {
   key: string;
@@ -71,13 +71,14 @@ function nonEmptyString(value: string) {
 export function taskCardRef(tool: ToolItem): TaskCardRef | undefined {
   if (tool.status !== "done") return undefined;
 
-  const wrapped = wrappedToolNames(tool);
-  const isUpdate = wrapped.length ? wrapped.includes("task_update") : toolCalls(tool, "task_update");
-  const isNew = wrapped.length ? wrapped.includes("task_new") : toolCalls(tool, "task_new");
+  const source = resultTool(tool);
+  const wrapped = tool.name === "codemode";
+  const isUpdate = source === "task_update";
+  const isNew = source === "task_new";
 
   if (!isNew && !isUpdate) return undefined;
 
-  if (!wrapped.length && isUpdate && !arg(tool, "status").trim()) return undefined;
+  if (!wrapped && isUpdate && !arg(tool, "status").trim()) return undefined;
 
   const data = resultPayloads<RawTaskPayload>(tool.output).find(
     (payload) => typeof payload.key === "string" && payload.key.trim(),
@@ -85,7 +86,7 @@ export function taskCardRef(tool: ToolItem): TaskCardRef | undefined {
 
   if (!data) return undefined;
 
-  if (wrapped.length && isUpdate && !isNew && typeof data.status !== "string") return undefined;
+  if (wrapped && isUpdate && typeof data.status !== "string") return undefined;
 
   const key = typeof data.key === "string" ? nonEmptyString(data.key) : undefined;
 

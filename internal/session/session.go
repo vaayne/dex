@@ -185,11 +185,6 @@ type Service struct {
 	runningCheck atomic.Pointer[runningCheck] // at most one check under monitorFireMu
 }
 
-// DeliveryTask returns the task responsible for a session, including its ancestors.
-func (s *Service) DeliveryTask(ctx context.Context, sessionID int64) (sqlc.Task, bool, error) {
-	return tasksvc.DeliveryTask(ctx, s.q, sessionID)
-}
-
 // New connects durable business receipts to native execution.
 func New(db *sql.DB, bots *engine.Bots, now func() time.Time, notify func(string), changed func(int64)) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -817,17 +812,27 @@ func (s *Service) List(ctx context.Context, botID string) ([]Session, error) {
 }
 
 func (s *Service) ListForUser(ctx context.Context, user, botID string) ([]Session, error) {
-	rows, err := s.q.ListSessionSummaries(ctx, sqlc.ListSessionSummariesParams{UserID: user, BotID: botID})
+	return s.list(ctx, user, botID, false)
+}
+
+// ListWork returns each Session once and identifies both sides of a cross-Bot link.
+func (s *Service) ListWork(ctx context.Context, user, botID string) ([]Session, error) {
+	return s.list(ctx, user, botID, true)
+}
+
+func (s *Service) list(ctx context.Context, user, botID string, work bool) ([]Session, error) {
+	all := work && botID == ""
+	rows, err := s.q.ListSessionSummaries(ctx, sqlc.ListSessionSummariesParams{UserID: user, BotID: botID, AllBots: boolInt(all)})
 	if err != nil {
 		return nil, err
 	}
-	questions, err := s.q.ListCurrentQuestions(ctx, sqlc.ListCurrentQuestionsParams{UserID: user, BotID: botID})
+	questions, err := s.q.ListCurrentQuestions(ctx, sqlc.ListCurrentQuestionsParams{UserID: user, BotID: botID, AllBots: boolInt(all)})
 	if err != nil {
 		return nil, err
 	}
 	bySession := make(map[int64]*Question, len(questions))
 	for _, row := range questions {
-		if bySession[row.SessionID], err = s.questionView(ctx, row); err != nil {
+		if bySession[row.Question.SessionID], err = questionWithAnswer(row.Question, row.AnswerContent); err != nil {
 			return nil, err
 		}
 	}
@@ -844,7 +849,7 @@ func (s *Service) ListForUser(ctx context.Context, user, botID string) ([]Sessio
 			ExecutionID: r.ExecutionID.Int64, RunningSince: r.RunningSince, SeenAt: r.SeenAt, effectiveProvider: r.EffectiveProvider, effectiveModelID: r.EffectiveModelID, effectiveRunnerID: cmp.Or(r.RunnerID, r.BotRunnerID, runner.LocalID),
 		}
 		item.Ended, item.EndedAt = lastEnd(r.LastStatus, r.LastReason, r.LastSettledAt)
-		if r.BotID != botID {
+		if work || r.BotID != botID {
 			item.BotID, item.BotName = r.BotID, r.BotName
 		}
 		item.ParentBotID, item.ParentBotName = otherBot(botID, r.ParentBotID, r.ParentBotName)

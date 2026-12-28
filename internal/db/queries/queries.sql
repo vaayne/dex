@@ -140,10 +140,10 @@ AND (status = 'pending' OR (status = 'unanswered' AND reason = 'aborted'));
 
 -- name: GetSubmissionReply :one
 SELECT
-    s.origin,
-    c.id AS session_id
+    EXISTS (SELECT 1 FROM questions q WHERE q.source_submission_id = s.id) AS has_question,
+    a.answer
 FROM submissions s
-JOIN sessions c ON c.id = s.session_id
+LEFT JOIN cli_attempts a ON a.submission_id = s.id
 WHERE s.id = ?;
 
 -- name: ListPendingSubmissions :many
@@ -184,7 +184,11 @@ WHERE session_id = ?
 ORDER BY received_at, id;
 
 -- name: ListSessionSummaries :many
--- The sessions of one bot, and the children of its sessions that belong to another bot.
+-- The sessions of one bot and its cross-Bot children, or all Work sessions.
+WITH pending AS (
+    SELECT session_id, count(*) AS total, min(admitted_at) AS started
+    FROM submissions WHERE status = 'pending' AND user_id = @user_id GROUP BY session_id
+)
 SELECT
     c.id,
     c.bot_id,
@@ -204,18 +208,16 @@ SELECT
     c.created_at,
     c.parent_id,
     c.execution_id,
-    -- Match the start guard in SetSessionRunner. The existing join checks all receipts.
-    CAST(c.execution_id IS NULL AND c.forked_from IS NULL AND count(s.id) = 0 AS INTEGER) AS runner_editable,
+    CAST(c.execution_id IS NULL AND c.forked_from IS NULL AND NOT EXISTS (SELECT 1 FROM submissions u WHERE u.session_id = c.id) AS INTEGER) AS runner_editable,
     CAST(coalesce((SELECT r.automation_id FROM automation_runs r WHERE r.session_id = c.id LIMIT 1), '') AS TEXT) AS automation_id,
     CAST(max(
         c.created_at,
-        coalesce(max(s.created_at), c.created_at),
-        coalesce(max(s.settled_at), c.created_at)
+        coalesce((SELECT max(u.created_at) FROM submissions u WHERE u.session_id = c.id), c.created_at),
+        coalesce(e.settled_at, c.created_at)
     ) AS INTEGER) AS last_activity_at,
-    CAST(coalesce(max(s.source = 'user' AND s.origin = 'web'), 0) AS INTEGER) AS has_owner_message,
-    CAST(coalesce(sum(s.status = 'pending'), 0) AS INTEGER) AS pending,
-    -- Admitted pending input is running. Other pending input waits in the queue.
-    CAST(coalesce(min(CASE WHEN s.status = 'pending' THEN s.admitted_at END), 0) AS INTEGER) AS running_since,
+    CAST(EXISTS (SELECT 1 FROM submissions u WHERE u.session_id = c.id AND u.source = 'user' AND u.origin = 'web') AS INTEGER) AS has_owner_message,
+    CAST(coalesce(b.total, 0) AS INTEGER) AS pending,
+    CAST(coalesce(b.started, 0) AS INTEGER) AS running_since,
     c.seen_at,
     e.status AS last_status,
     e.reason AS last_reason,
@@ -226,10 +228,10 @@ FROM sessions c
 JOIN bots a ON a.id = c.bot_id
 LEFT JOIN sessions p ON p.id = c.parent_id AND p.user_id = c.user_id
 LEFT JOIN bots pa ON pa.id = p.bot_id
-LEFT JOIN submissions s ON s.session_id = c.id AND s.user_id = c.user_id
+LEFT JOIN pending b ON b.session_id = c.id
 -- The input that ended last decides the unread result.
-LEFT JOIN submissions e ON e.id = (
-    SELECT x.id FROM submissions x WHERE x.session_id = c.id AND x.user_id = c.user_id AND x.status <> 'pending'
+LEFT JOIN submissions e ON e.rowid = (
+    SELECT x.rowid FROM submissions x WHERE x.session_id = c.id AND x.user_id = c.user_id AND x.status <> 'pending'
     ORDER BY x.settled_at DESC, x.rowid DESC LIMIT 1
 )
 LEFT JOIN tasks tk ON tk.user_id = c.user_id AND tk.id = coalesce(
@@ -243,13 +245,12 @@ LEFT JOIN tasks tk ON tk.user_id = c.user_id AND tk.id = coalesce(
      ORDER BY ts.linked_at DESC, ts.task_id DESC
      LIMIT 1)
 )
-WHERE c.user_id = @user_id AND (c.bot_id = @bot_id OR p.bot_id = @bot_id)
+WHERE c.user_id = @user_id AND (CAST(@all_bots AS INTEGER) = 1 OR c.bot_id = @bot_id OR p.bot_id = @bot_id)
     AND (c.channel_key LIKE 'chat:%' OR c.parent_id IS NOT NULL)
     AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
     AND (c.parent_id IS NOT NULL OR c.forked_from IS NOT NULL OR (c.execution_id IS NOT NULL AND c.title <> '') OR EXISTS (
         SELECT 1 FROM submissions m WHERE m.session_id = c.id AND m.source IN ('user', 'parent', 'automation', 'task')
     ))
-GROUP BY c.id
 ORDER BY last_activity_at DESC, c.id DESC;
 
 -- name: GetSessionDetails :one
@@ -323,8 +324,8 @@ SELECT * FROM providers ORDER BY created_at;
 SELECT * FROM providers WHERE id = ?;
 
 -- name: UpsertProvider :exec
-INSERT INTO providers (id, name, api, base_url, api_key, models, created_at, command, runner_id, args, model_configs, builtin_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO providers (id, name, api, base_url, api_key, models, created_at, command, runner_id, args, model_configs, directory_id, legacy_route, connection, session_token, builtin_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET
     name = excluded.name,
     api = excluded.api,
@@ -335,6 +336,10 @@ ON CONFLICT (id) DO UPDATE SET
     runner_id = excluded.runner_id,
     args = excluded.args,
     model_configs = excluded.model_configs,
+    directory_id = excluded.directory_id,
+    legacy_route = excluded.legacy_route,
+    connection = excluded.connection,
+    session_token = excluded.session_token,
     builtin_id = excluded.builtin_id;
 
 -- name: DeleteProvider :exec
@@ -611,7 +616,7 @@ SELECT c.id, c.bot_id, c.channel_key, c.title, c.parent_id, c.execution_id, c.se
     CAST(p.session_id IS NOT NULL AS INTEGER) AS busy,
     CAST(coalesce(p.started, 0) AS INTEGER) AS running_since,
     CAST(max(c.created_at, coalesce((
-        SELECT x.created_at FROM submissions x WHERE x.session_id = c.id ORDER BY x.created_at DESC LIMIT 1
+        SELECT x.created_at FROM submissions x WHERE x.session_id = c.id AND x.user_id = c.user_id ORDER BY x.created_at DESC LIMIT 1
     ), c.created_at), coalesce(e.settled_at, c.created_at)) AS INTEGER) AS updated_at,
     e.status AS last_status, e.reason AS last_reason, e.settled_at AS last_settled_at,
     CAST(EXISTS (SELECT 1 FROM submissions u WHERE u.session_id = c.id AND u.source = 'user' AND u.origin = 'web') AS INTEGER) AS has_owner_message,
@@ -620,7 +625,7 @@ FROM sessions c
 JOIN bots b ON b.id = c.bot_id
 LEFT JOIN pending p ON p.session_id = c.id
 LEFT JOIN submissions e ON e.rowid = (
-    SELECT x.rowid FROM submissions x WHERE x.session_id = c.id AND x.status <> 'pending'
+    SELECT x.rowid FROM submissions x WHERE x.session_id = c.id AND x.user_id = c.user_id AND x.status <> 'pending'
     ORDER BY x.settled_at DESC, x.rowid DESC LIMIT 1
 )
 WHERE c.user_id = @user_id

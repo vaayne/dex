@@ -125,6 +125,11 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 				writeError(w, http.StatusForbidden, "events unavailable")
 				return
 			}
+		case "GET /api/work/sessions", "POST /api/work/seen":
+			if h.Sessions == nil {
+				writeError(w, http.StatusServiceUnavailable, "sessions unavailable")
+				return
+			}
 		case "GET /api/board/attention", "GET /api/events/stream":
 			if h.Sessions == nil || h.Automations == nil || h.Changes == nil {
 				writeError(w, http.StatusForbidden, "board unavailable")
