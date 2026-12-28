@@ -94,10 +94,13 @@ func testAccountTaskBoard(t *testing.T, scenario string) {
 		offered  chan bool
 		release  <-chan struct{}
 		fail     bool
+		model    string
 	}
+	const modelWake = "Check model admission"
 	calls := make(chan toolCall, 1)
 	model := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
+			Model    string `json:"model"`
 			Messages []struct {
 				Role    string         `json:"role"`
 				Content jsontext.Value `json:"content"`
@@ -121,8 +124,8 @@ func testAccountTaskBoard(t *testing.T, scenario string) {
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		last := input.Messages[len(input.Messages)-1]
-		if last.Role == "tool" || bytes.Contains(last.Content, []byte("System wake for Task ")) {
-			_, _ = fmt.Fprint(w, `data: {"id":"board-turn","object":"chat.completion.chunk","model":"test","choices":[{"index":0,"delta":{"role":"assistant","content":"Tool complete"},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
+		if last.Role == "tool" || bytes.Contains(last.Content, []byte("System wake for Task ")) && !bytes.Contains(last.Content, []byte(modelWake)) {
+			_, _ = fmt.Fprintf(w, `data: {"id":"board-turn","object":"chat.completion.chunk","model":%q,"choices":[{"index":0,"delta":{"role":"assistant","content":"Tool complete"},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n", input.Model)
 			return
 		}
 		var call toolCall
@@ -142,7 +145,7 @@ func testAccountTaskBoard(t *testing.T, scenario string) {
 		for _, tool := range input.Tools {
 			registered = registered || tool.Function.Name == call.name
 		}
-		call.offered <- registered
+		call.offered <- registered && (call.model == "" || call.model == input.Model)
 		if call.release != nil {
 			select {
 			case <-call.release:
@@ -155,14 +158,14 @@ func testAccountTaskBoard(t *testing.T, scenario string) {
 			t.Error(err)
 			return
 		}
-		_, _ = fmt.Fprintf(w, `data: {"id":"board-turn","object":"chat.completion.chunk","model":"test","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":%q,"type":"function","function":{"name":%q,"arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n", call.id, call.name, args)
+		_, _ = fmt.Fprintf(w, `data: {"id":"board-turn","object":"chat.completion.chunk","model":%q,"choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":%q,"type":"function","function":{"name":%q,"arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n", input.Model, call.id, call.name, args)
 	}))
 	t.Cleanup(model.Close)
 	if _, err := conn.ExecContext(ctx, `
 		INSERT INTO bots (id,name,model_provider,model_id,owner_id,created_at,shareable)
 		    VALUES ('coder','Coder','fixture','test','owner',1,1);
 		INSERT INTO providers (id,name,api,models,base_url,api_key,created_at,shareable)
-		    VALUES ('fixture','Fixture','openai-completions','test',?,'fixture',1,1);
+		    VALUES ('fixture','Fixture','openai-completions','test,alternate',?,'fixture',1,1);
 	`, model.URL); err != nil {
 		t.Fatal(err)
 	}
@@ -701,6 +704,41 @@ func testAccountTaskBoard(t *testing.T, scenario string) {
 			checkWake(prefix+"stopped:foreign", "unanswered")
 			checkWake(oldGeneration, "unanswered")
 			checkWake(questionWake, "done")
+			for _, modelID := range []string{"alternate", "test"} {
+				mainPath := sessionPath(memberMain.Id)
+				request(memberToken, http.MethodPut, mainPath+"/settings", map[string]string{"provider": "fixture", "modelId": modelID}, http.StatusOK, nil)
+				closeApp()
+				id := prefix + "stopped:model-" + modelID
+				insertWake(id, memberMain.Id, 1)
+				if _, err := conn.ExecContext(ctx, "UPDATE submissions SET content = ? WHERE id = ?", modelWake, id); err != nil {
+					t.Fatal(err)
+				}
+				release := make(chan struct{})
+				releaseWake := sync.OnceFunc(func() { close(release) })
+				defer releaseWake()
+				offered := make(chan bool, 1)
+				args := tasktools.TaskReadArgs{ID: reviewTask.Id}
+				calls <- toolCall{name: "task_read", id: "wake-" + modelID, args: args, offered: offered, release: release, model: "test"}
+				open()
+				waitOffered("task_read on the pinned model", offered)
+				message := api.MessageInput{Id: uuid.NewV7().String(), Text: "Read this Task from Web"}
+				if modelID == "alternate" {
+					request(memberToken, http.MethodPost, mainPath+"/messages", message, http.StatusConflict, nil)
+				}
+				calls <- toolCall{name: "task_read", id: "web-" + modelID, args: args, offered: offered, model: modelID}
+				if modelID == "test" {
+					request(memberToken, http.MethodPost, mainPath+"/messages", message, http.StatusAccepted, nil)
+				}
+				releaseWake()
+				checkWake(id, "done")
+				if modelID == "alternate" {
+					request(memberToken, http.MethodPost, mainPath+"/messages", message, http.StatusAccepted, nil)
+				}
+				waitOffered("task_read on the Web model", offered)
+				if got := waitTool(memberToken, memberMain.Id, "web-"+modelID); got.Status != "done" {
+					t.Fatalf("Web tool on %s: %+v", modelID, got)
+				}
+			}
 			if _, err := conn.ExecContext(ctx, "UPDATE tasks SET attention_reason = '', next_check_at = 1 WHERE id = ? AND user_id = ?", foreignEvidence.Id, member.ID); err != nil {
 				t.Fatal(err)
 			}

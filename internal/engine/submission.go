@@ -390,20 +390,28 @@ func (a *Bots) stageAttachments(ctx context.Context, botID string, h runner.Hand
 
 // independentRunIn checks the first placed input, which owns the run's reply.
 func independentRunIn(tx durable.Tx, id durable.ConversationID) (bool, error) {
+	first, err := activeInputIn(tx, id)
+	return strings.HasPrefix(first.Origin, IndependentRequestOrigin), err
+}
+
+func activeInputIn(tx durable.Tx, id durable.ConversationID) (inputMetadata, error) {
 	doc, err := durable.TxDoc[harness.LiveState](tx, harness.LiveDoc, id)
 	if err != nil {
-		return false, err
+		return inputMetadata{}, err
 	}
 	state, err := durable.DecodeDoc[harness.LiveState](doc.Snapshot())
 	if err != nil || state.Run == nil || len(state.Run.Inputs) == 0 {
-		return false, err
+		return inputMetadata{}, err
 	}
 	first, err := tx.Submission(state.Run.Inputs[0])
 	if err != nil || first == nil || first.Entry == nil {
-		return false, err
+		return inputMetadata{}, err
 	}
 	entry, err := tx.Entry(*first.Entry)
-	return entry != nil && strings.HasPrefix(metadata(entry.Data).Origin, IndependentRequestOrigin), err
+	if err != nil || entry == nil {
+		return inputMetadata{}, err
+	}
+	return metadata(entry.Data), nil
 }
 
 // configureAdmission commits tool selection with the input it authorizes.
@@ -415,6 +423,17 @@ func (a *Bots) configureAdmission(tx durable.Tx, id durable.ConversationID, inpu
 	state, err := durable.DecodeDoc[harness.AgentState](doc.Snapshot())
 	if err != nil {
 		return err
+	}
+	if a.config.ChatClient != nil && state.Model != nil &&
+		(state.Model.Provider != input.Model.Provider || state.Model.ModelID != input.Model.ModelID) {
+		first, err := activeInputIn(tx, id)
+		if err != nil {
+			return err
+		}
+		// The separate attention turn can only request its pinned model.
+		if first.Kind == "wake" && first.ChatGrant != "" && first.Origin == IndependentRequestOrigin+first.RequestID {
+			return ErrBusy
+		}
 	}
 	role := eventExtension(input.Origin)
 	previousRole := storedEventExtension(&state)
