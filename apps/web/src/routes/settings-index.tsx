@@ -1,5 +1,6 @@
 import { useContext } from "react";
 import { NavigationContext } from "../lib/navigation-model";
+import { cancelHoverPrefetch, prefetchSettings, scheduleHoverPrefetch } from "../lib/prefetch";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
 import { FramedPage, Panel } from "../components/page";
@@ -19,7 +20,16 @@ export function SettingsIndexPage() {
     <FramedPage title="Settings">
       <Panel className="divide-y divide-border">
         {globalPages.map(({ to, label }) => (
-          <Link key={to} to={to} aria-label={label} className={rowClass}>
+          <Link
+            key={to}
+            to={to}
+            aria-label={label}
+            onPointerEnter={() => scheduleHoverPrefetch(`settings:${to}`, () => prefetchSettings(to))}
+            onPointerLeave={() => cancelHoverPrefetch(`settings:${to}`)}
+            onPointerDown={() => prefetchSettings(to)}
+            onFocus={() => prefetchSettings(to)}
+            className={rowClass}
+          >
             <span className="flex-1 text-sm font-medium">{label}</span>
             {to === "/settings/general" ? (
               <span className="text-xs text-muted-foreground">{themeLabel}</span>

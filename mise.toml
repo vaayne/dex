@@ -23,3 +23,7 @@ run = ".mise/tasks/check full"
 description = "Start the web UI with the local API proxy"
 dir = "apps/web"
 run = "bunx --no-install vp dev"
+
+[env]
+# Resolve Go before reading its per-user flags.
+_.source = { path = ".mise/scripts/go-flags", tools = true }

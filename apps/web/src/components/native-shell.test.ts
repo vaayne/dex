@@ -229,3 +229,38 @@ test.each([
   if (linked) expect(html).toContain('href="https://github.com/vaayne/dex/releases"');
   else expect(html).not.toContain("href=");
 });
+
+test.each(["macOS", "iOS", "Android"])(
+  "native %s with DexNativeNav/1 hides Web Sidebar and MobileTabBar",
+  async (platform) => {
+    vi.stubGlobal("navigator", {
+      userAgent: `DexWorkspace/1 DexPlatform/${platform} DexShell/2 DexNativeNav/1`,
+    });
+    vi.stubGlobal("window", {
+      location: { origin: "https://local.dex.internal", host: "local.dex.internal", protocol: "https:" },
+      matchMedia: () => ({ matches: platform !== "macOS", addEventListener() {}, removeEventListener() {} }),
+    });
+    const root = createRootRoute({ component: Shell });
+    const bots = createRoute({ getParentRoute: () => root, path: "/bots", component: () => null });
+
+    const router = createRouter({
+      routeTree: root.addChildren([bots]),
+      history: createMemoryHistory({ initialEntries: ["/bots"] }),
+    });
+
+    const client = new QueryClient();
+    await router.load();
+
+    const html = renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client },
+        createElement(AppProvider, null, createElement(RouterProvider, { router })),
+      ),
+    );
+
+    expect(html).toContain('data-native-nav="true"');
+    expect(html).not.toContain('aria-label="Primary navigation"');
+    expect(html).not.toContain('aria-label="Hide sidebar"');
+  },
+);

@@ -1,3 +1,4 @@
+import { ReviewPanel } from "../task-review";
 import { useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -226,6 +227,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
   const client = useQueryClient();
   const currentBotId = useBotId();
   const [expanded, setExpanded] = useState(false);
+  const [dirty, setDirty] = useState(false);
   const [mounted, setMounted] = useState(false);
 
   if (expanded && !mounted) setMounted(true);
@@ -242,11 +244,11 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
   // Expanded state fetches detail + timeline strictly on demand.
   const detailQuery = useQuery({
     ...getTaskOptions({ path: { taskKey: taskRef.key } }),
-    enabled: expanded,
+    enabled: expanded || dirty,
   });
 
   const listTask = listQuery.data?.tasks.find((item) => item.key === taskRef.key);
-  const detail = expanded ? detailQuery.data : undefined;
+  const detail = expanded || dirty ? detailQuery.data : undefined;
   const detailTask = detail?.task;
 
   const liveTask: TaskSummary | undefined =
@@ -323,6 +325,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
       await createTaskEntry({
         path: { taskKey: key },
         body: { content: trimmed },
+        headers: { "If-Match": liveTask?.revision },
         throwOnError: true,
       });
     },
@@ -334,7 +337,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
     },
   });
 
-  const busy = patchTask.isPending || sendUpdate.isPending;
+  const busy = dirty || patchTask.isPending || sendUpdate.isPending;
   const mutationError = patchTask.error ?? sendUpdate.error;
   const canMessageDelivery = Boolean(liveTask && status === "in_progress" && responsibleSessionId);
   const canMutate = Boolean(liveTask);
@@ -391,7 +394,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
               <SessionAction botId={assigneeBotId} sessionId={responsibleSessionId} />
             ) : null}
 
-            {status === "in_review" ? (
+            {status === "in_review" && !liveTask?.review ? (
               <Button
                 type="button"
                 size="xs"
@@ -439,19 +442,25 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
         {title}
       </button>
 
-      {/* Row 3: Live Progress Summary + Optional PR Chip */}
-      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-        <button
-          type="button"
-          onClick={toggleExpanded}
-          className="min-w-0 flex-1 truncate text-left hover:text-foreground max-sm:line-clamp-2 max-sm:whitespace-normal"
-          title={summary.text}
-        >
-          {summary.text}
-        </button>
-        {summary.pr ? <PrChip pr={summary.pr} /> : null}
-      </div>
-
+      {liveTask && (liveTask.review || dirty) ? (
+        <ReviewPanel task={liveTask} entries={entries} onDirty={setDirty} onOpen={() => setExpanded(true)} />
+      ) : null}
+      {!liveTask?.review ? (
+        <>
+          {/* Row 3: Live Progress Summary + Optional PR Chip */}
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+            <button
+              type="button"
+              onClick={toggleExpanded}
+              className="min-w-0 flex-1 truncate text-left hover:text-foreground max-sm:line-clamp-2 max-sm:whitespace-normal"
+              title={summary.text}
+            >
+              {summary.text}
+            </button>
+            {summary.pr ? <PrChip pr={summary.pr} /> : null}
+          </div>
+        </>
+      ) : null}
       {/* Narrow-viewport primary action sits cleanly below summary so the eyebrow never collides */}
       {!expanded &&
       (status === "ready" ||
@@ -474,7 +483,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
             <SessionAction botId={assigneeBotId} sessionId={responsibleSessionId} className="-ml-1.5" />
           ) : null}
 
-          {status === "in_review" ? (
+          {status === "in_review" && !liveTask?.review ? (
             <Button
               type="button"
               size="xs"
@@ -713,7 +722,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
                       </>
                     ) : null}
 
-                    {status === "in_review" ? (
+                    {status === "in_review" && !liveTask?.review ? (
                       <>
                         <Button
                           type="button"

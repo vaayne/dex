@@ -9,7 +9,15 @@ import { type BotStatus } from "../lib/board-attention";
 import { BotContext } from "../lib/bot-scope";
 import { useApp } from "../lib/app-state";
 import { instructionsDirty } from "../lib/instructions";
-import { cancelHoverPrefetch, prefetchBot, scheduleHoverPrefetch } from "../lib/prefetch";
+import {
+  cancelHoverPrefetch,
+  prefetchArtifacts,
+  prefetchBoard,
+  prefetchBot,
+  prefetchIntegrations,
+  prefetchSettings,
+  scheduleHoverPrefetch,
+} from "../lib/prefetch";
 import { cn } from "../lib/utils";
 import { useShortcutHints } from "../lib/shortcut-hints";
 import { BotAvatar, usePrefersReducedMotion } from "./bot-avatar";
@@ -438,6 +446,10 @@ function WorkspaceNav({
         aria-current={area === "board" ? "page" : undefined}
         aria-label={boardLabel}
         title={compact ? boardLabel : undefined}
+        onPointerEnter={() => scheduleHoverPrefetch("nav:board", () => prefetchBoard())}
+        onPointerLeave={() => cancelHoverPrefetch("nav:board")}
+        onPointerDown={() => prefetchBoard()}
+        onFocus={() => prefetchBoard()}
         className={link}
       >
         <span className={sidebarRowLead}>
@@ -464,6 +476,10 @@ function WorkspaceNav({
         aria-current={area === "artifacts" ? "page" : undefined}
         aria-label="Artifacts"
         title={compact ? "Artifacts" : undefined}
+        onPointerEnter={() => scheduleHoverPrefetch("nav:artifacts", () => prefetchArtifacts())}
+        onPointerLeave={() => cancelHoverPrefetch("nav:artifacts")}
+        onPointerDown={() => prefetchArtifacts()}
+        onFocus={() => prefetchArtifacts()}
         className={link}
       >
         <span className={sidebarRowLead}>
@@ -476,6 +492,10 @@ function WorkspaceNav({
         aria-current={area === "integrations" ? "page" : undefined}
         aria-label="Integrations"
         title={compact ? "Integrations" : undefined}
+        onPointerEnter={() => scheduleHoverPrefetch("nav:integrations", () => prefetchIntegrations())}
+        onPointerLeave={() => cancelHoverPrefetch("nav:integrations")}
+        onPointerDown={() => prefetchIntegrations()}
+        onFocus={() => prefetchIntegrations()}
         className={link}
       >
         <span className={sidebarRowLead}>
@@ -534,6 +554,10 @@ function Footer({
         aria-current={area === "settings" ? "page" : undefined}
         aria-label={compact ? settingsLabel : undefined}
         title={compact ? settingsLabel : undefined}
+        onPointerEnter={() => scheduleHoverPrefetch("nav:settings", () => prefetchSettings())}
+        onPointerLeave={() => cancelHoverPrefetch("nav:settings")}
+        onPointerDown={() => prefetchSettings()}
+        onFocus={() => prefetchSettings()}
         className={link}
       >
         <span className={sidebarRowLead}>

@@ -24,6 +24,7 @@ import {
 } from "../api/generated/@tanstack/react-query.gen";
 import { MainTimeline } from "../routes/session";
 import { commandDigit, hasOpenOverlay, isCommandKey } from "../lib/keyboard";
+import { useForeground } from "../lib/use-foreground";
 import { useNow } from "../lib/clock";
 import { useShortcutHints } from "../lib/shortcut-hints";
 import {
@@ -254,10 +255,16 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
   const effectiveRunnerId =
     botConfirmed && confirmedShown ? effectiveSessionRunner(confirmedShown, settings.bot) : "";
 
+  const [desktopOpen, setDesktopOpen] = useState(false);
+  const foreground = useForeground();
+  const remote = chatRoute && Boolean(effectiveRunnerId) && effectiveRunnerId !== "local";
+
   const runners = useQuery({
     ...listRunnersOptions(),
-    refetchInterval: ({ state }) =>
-      state.data?.runners.some((env) => env.kind === "runner") ? 10000 : false,
+    enabled: remote && foreground,
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+    refetchInterval: desktopOpen ? 10_000 : false,
   });
 
   // The local Runner is the workspace host itself; it is not a registered
@@ -272,8 +279,7 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
   const refetchRunners = runners.refetch;
   const lastMissingRunner = useRef("");
 
-  const runnerMissing =
-    Boolean(effectiveRunnerId) && effectiveRunnerId !== "local" && runners.isSuccess && !desktopRunner;
+  const runnerMissing = remote && foreground && runners.isSuccess && !desktopRunner;
 
   useEffect(() => {
     if (!runnerMissing) {
@@ -292,8 +298,6 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
     Boolean(confirmedShown) &&
     chatRoute &&
     (effectiveRunnerId === "local" || desktopRunner?.kind === "runner");
-
-  const [desktopOpen, setDesktopOpen] = useState(false);
 
   const [desktopBinding, setDesktopBinding] = useState(`${botId}:${effectiveRunnerId}`);
 
@@ -662,7 +666,10 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
                   desktopAvailable={desktopEntryAvailable}
                   desktopRunnerName={desktopRunnerName}
                   showReadingWidth={!phone}
-                  onToggleDesktop={() => setDesktopOpen((value) => !value)}
+                  onToggleDesktop={() => {
+                    if (!desktopOpen && remote) void refetchRunners();
+                    setDesktopOpen((value) => !value);
+                  }}
                 />
                 {!phone && !otherRightPanelOpen ? (
                   <Button

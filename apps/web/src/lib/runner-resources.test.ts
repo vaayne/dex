@@ -24,10 +24,14 @@ describe("Runner resource comparisons", () => {
     expect(second).toMatchObject({ cpu: 85, received: 2, sent: 0 });
     expect(resourceIssues(second)).toEqual(["High CPU"]);
   });
+  it("compares counters one minute apart", () => {
+    const reading = readResources({ ...next, sampledAt: 61000, receivedBytes: 220 }, first);
+    expect(reading).toMatchObject({ cpu: 85, received: 2, sent: 0 });
+  });
   it("discards old counters after a replacement, gap or reset", () => {
     for (const change of [
       { generation: "b" },
-      { sampledAt: 22000 },
+      { sampledAt: 121001 },
       { busyTicks: 1, receivedBytes: 1 },
       { busyTicks: undefined, receivedBytes: undefined },
     ]) {

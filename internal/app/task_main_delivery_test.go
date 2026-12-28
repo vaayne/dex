@@ -181,11 +181,14 @@ func TestUserTaskSessionOwnUpdateDoesNotSteerOrWakeMain(t *testing.T) {
 // S4a: Task Session submits in_review -> Main wakes and accepts with done, preserving result.
 func TestUserMainAcceptsDeliveryInReview(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	d := startDex(t, dir, "")
+	e := newMainEntry(t, "telegram")
+	d := e.d
 	d.setModel(t, "echo")
-	conn := controlWriteDB(t, dir)
+	conn := sessionDB(t, d)
 	mainID := d.mainSession(t)
+	e.send("channel ready")
+	e.wait(t, "echo: channel ready")
+	sent := len(e.sends())
 
 	var task api.TaskSummary
 	d.must(t, http.MethodPost, "/api/tasks", map[string]string{
@@ -196,25 +199,30 @@ func TestUserMainAcceptsDeliveryInReview(t *testing.T) {
 
 	// Delivery Session submits in_review with verified result.
 	var submitted tasktools.TaskInfo
-	taskToolJSON(t, d, sid, "task_update", map[string]string{
+	taskToolJSON(t, d, sid, "task_update", map[string]any{
 		"id": task.Key, "status": "in_review", "result": "All checks green",
+		"review": map[string]any{"type": "delivery", "summary": "Checks passed", "gap": "Device untested", "next": "Accept", "items": []map[string]any{{"number": 1, "change": "Build", "sample": "CI", "after": "Green"}}},
 	}, &submitted)
 	if submitted.Status != "in_review" || submitted.AcceptanceResult != "All checks green" {
 		t.Fatalf("submitted = %+v", submitted)
 	}
 
 	// Main receives a review wake with no automatic Owner outbox row.
+	waitQuiet(t, conn)
 	eventually(t, "Main receives review wake", func() (bool, any) {
 		var wakes int
-		err := conn.QueryRowContext(t.Context(), `SELECT count(*) FROM submissions WHERE session_id = ? AND source = 'wake' AND id LIKE ?`,
+		err := conn.QueryRowContext(t.Context(), `SELECT count(*) FROM submissions WHERE session_id = ? AND source = 'wake' AND origin = '' AND id LIKE ?`,
 			mainID, tasksvc.AttentionWakePrefix(task.Id, 1)+"review:%").Scan(&wakes)
 		return err == nil && wakes == 1, fmt.Sprintf("wakes=%d err=%v", wakes, err)
 	})
 	var outbox int
-	if err := conn.QueryRowContext(t.Context(), `SELECT count(*) FROM outbox_messages`).Scan(&outbox); err != nil || outbox != 0 {
+	if err := conn.QueryRowContext(t.Context(), `SELECT count(*) FROM outbox_messages WHERE source_submission_id IN (SELECT id FROM submissions WHERE source = 'wake')`).Scan(&outbox); err != nil || outbox != 0 {
 		t.Fatalf("outbox rows = %d, %v; want 0", outbox, err)
 	}
-	waitQuiet(t, conn)
+
+	if len(e.sends()) != sent {
+		t.Fatal("review wake reached the channel")
+	}
 
 	// Main accepts by setting done without overriding result -> preserves delivery result and fences delivery.
 	var accepted tasktools.TaskInfo

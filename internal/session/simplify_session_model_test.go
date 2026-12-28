@@ -425,6 +425,9 @@ func TestUserDreamSessionRemainsIsolated(t *testing.T) {
 	if ok, err := AutomationTargetEligible(ctx, r.q, conv, "bot"); err != nil || ok {
 		t.Fatalf("AutomationTargetEligible on dream = (%v, %v), want false", ok, err)
 	}
+	if _, err := r.service.LiveState(ctx, "bot", conv.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("LiveState exposed dream: %v", err)
+	}
 	if _, err := r.q.GetSessionDetails(ctx, sqlc.GetSessionDetailsParams{ID: conv.ID, BotID: "bot"}); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("GetSessionDetails exposed dream session: %v", err)
 	}

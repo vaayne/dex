@@ -25,32 +25,48 @@ import { Button, buttonVariants } from "./components/ui/button";
 import { applySavedTheme } from "./components/theme";
 import { applySavedChatWidth } from "./lib/chat-width";
 import { SignIn } from "./components/sign-in";
-import { reportNativeAuthRequired, useSignedOut } from "./lib/session";
+import { clearLegacyQueryCache, reportNativeAuthRequired, useSignedOut } from "./lib/session";
+import {
+  loadAboutPage,
+  loadArtifactsPage,
+  loadAutomationsPage,
+  loadBoardPage,
+  loadBotIntegrationsPage,
+  loadBotPage,
+  loadBotsPage,
+  loadChannelPage,
+  loadEventPage,
+  loadGeneralSettingsPage,
+  loadIntegrationsPage,
+  loadPromptsPage,
+  loadProvidersPage,
+  loadRunnersPage,
+  loadSessionsPage,
+  loadSettingsIndexPage,
+  loadTaskDetailPage,
+} from "./lib/route-preload";
 import { applyNativeShellClass, hasNativeBridge, isNativeMobileThinShell } from "./lib/native-host";
 import "./styles.css";
 
-const BoardPage = lazyRouteComponent(() => import("./routes/board"), "BoardPage");
-const BotsPage = lazyRouteComponent(() => import("./routes/bots"), "BotsPage");
-const SessionsPage = lazyRouteComponent(() => import("./routes/sessions"), "SessionsPage");
-const IntegrationsPage = lazyRouteComponent(() => import("./routes/integrations"), "IntegrationsPage");
-const TaskDetailPage = lazyRouteComponent(() => import("./routes/task-detail"), "TaskDetailPage");
-const ArtifactsPage = lazyRouteComponent(() => import("./routes/artifacts"), "ArtifactsPage");
-const AutomationPage = lazyRouteComponent(() => import("./routes/automations"), "AutomationPage");
-const AutomationsPage = lazyRouteComponent(() => import("./routes/automations"), "AutomationsPage");
-const BotPage = lazyRouteComponent(() => import("./routes/bot"), "BotPage");
+const BoardPage = lazyRouteComponent(loadBoardPage, "BoardPage");
+const BotsPage = lazyRouteComponent(loadBotsPage, "BotsPage");
+const SessionsPage = lazyRouteComponent(loadSessionsPage, "SessionsPage");
+const IntegrationsPage = lazyRouteComponent(loadIntegrationsPage, "IntegrationsPage");
+const TaskDetailPage = lazyRouteComponent(loadTaskDetailPage, "TaskDetailPage");
+const ArtifactsPage = lazyRouteComponent(loadArtifactsPage, "ArtifactsPage");
+const AutomationPage = lazyRouteComponent(loadAutomationsPage, "AutomationPage");
+const AutomationsPage = lazyRouteComponent(loadAutomationsPage, "AutomationsPage");
+const BotPage = lazyRouteComponent(loadBotPage, "BotPage");
 
-const GeneralSettingsPage = lazyRouteComponent(
-  () => import("./routes/general-settings"),
-  "GeneralSettingsPage",
-);
+const GeneralSettingsPage = lazyRouteComponent(loadGeneralSettingsPage, "GeneralSettingsPage");
 
-const PromptsPage = lazyRouteComponent(() => import("./routes/prompts"), "PromptsPage");
-const SettingsIndexPage = lazyRouteComponent(() => import("./routes/settings-index"), "SettingsIndexPage");
-const ProvidersPage = lazyRouteComponent(() => import("./routes/providers"), "ProvidersPage");
-const ChannelPage = lazyRouteComponent(() => import("./routes/channels"), "ChannelPage");
-const BotIntegrationsPage = lazyRouteComponent(() => import("./routes/skills"), "BotIntegrationsPage");
-const RunnersPage = lazyRouteComponent(() => import("./routes/runners"), "RunnersPage");
-const AboutPage = lazyRouteComponent(() => import("./routes/about"), "AboutPage");
+const PromptsPage = lazyRouteComponent(loadPromptsPage, "PromptsPage");
+const SettingsIndexPage = lazyRouteComponent(loadSettingsIndexPage, "SettingsIndexPage");
+const ProvidersPage = lazyRouteComponent(loadProvidersPage, "ProvidersPage");
+const ChannelPage = lazyRouteComponent(loadChannelPage, "ChannelPage");
+const BotIntegrationsPage = lazyRouteComponent(loadBotIntegrationsPage, "BotIntegrationsPage");
+const RunnersPage = lazyRouteComponent(loadRunnersPage, "RunnersPage");
+const AboutPage = lazyRouteComponent(loadAboutPage, "AboutPage");
 
 function Missing({ title, description }: { title: string; description: string }) {
   return (
@@ -284,7 +300,7 @@ function IntegrationsRoute() {
   );
 }
 
-const EventPage = lazyRouteComponent(() => import("./routes/event"), "EventPage");
+const EventPage = lazyRouteComponent(loadEventPage, "EventPage");
 const eventDetail = page("/integrations/events/$subscriptionId", withPagePreload(EventRoute, EventPage));
 
 function EventRoute() {
@@ -619,6 +635,8 @@ applySavedTheme();
 applySavedChatWidth();
 
 applyNativeShellClass();
+
+clearLegacyQueryCache();
 
 function NativeSignInHandoff() {
   useEffect(() => {

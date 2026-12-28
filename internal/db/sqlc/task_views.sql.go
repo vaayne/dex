@@ -25,6 +25,32 @@ func (q *Queries) HasTaskSession(ctx context.Context, sessionID int64) (bool, er
 	return exists, err
 }
 
+const latestTaskReview = `-- name: LatestTaskReview :one
+SELECT e.id, e.meta_json FROM task_entries e
+WHERE e.task_id = ?1 AND e.kind = 'decision' AND e.actor_kind = 'bot'
+  AND json_extract(e.meta_json, '$.reviewGeneration') = CAST(?2 AS INTEGER)
+  AND NOT EXISTS (SELECT 1 FROM task_entries r WHERE r.task_id = e.task_id AND r.kind = 'tombstone'
+    AND CAST(json_extract(r.meta_json, '$.targetSeq') AS INTEGER) = e.seq)
+ORDER BY e.seq DESC LIMIT 1
+`
+
+type LatestTaskReviewParams struct {
+	TaskID     string `json:"task_id"`
+	Generation int64  `json:"generation"`
+}
+
+type LatestTaskReviewRow struct {
+	ID       int64  `json:"id"`
+	MetaJson string `json:"meta_json"`
+}
+
+func (q *Queries) LatestTaskReview(ctx context.Context, arg LatestTaskReviewParams) (LatestTaskReviewRow, error) {
+	row := q.db.QueryRowContext(ctx, latestTaskReview, arg.TaskID, arg.Generation)
+	var i LatestTaskReviewRow
+	err := row.Scan(&i.ID, &i.MetaJson)
+	return i, err
+}
+
 const listTaskEntries = `-- name: ListTaskEntries :many
 SELECT e.id, e.task_id, e.seq, e.actor_kind, e.actor_bot_id, e.actor_execution_id, e.trust, e.event_id, e.meta_json, e.content, e.created_at, e.kind FROM task_entries e
 WHERE e.task_id = ?1 AND e.kind <> 'tombstone'
@@ -70,7 +96,9 @@ func (q *Queries) ListTaskEntries(ctx context.Context, taskID string) ([]TaskEnt
 }
 
 const listTasks = `-- name: ListTasks :many
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, CAST(EXISTS (SELECT 1 FROM task_inputs i
+  WHERE i.task_id = t.id AND i.generation = t.generation) AS INTEGER) AS has_inputs
+FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE (t.status NOT IN ('done', 'cancelled') OR ?1)
   AND (CAST(?2 AS TEXT) = '' OR t.assignee_bot_id = ?2)
   AND (CAST(?3 AS TEXT) = '' OR t.status = ?3)
@@ -90,7 +118,12 @@ type ListTasksParams struct {
 	Source        string `json:"source"`
 }
 
-func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, error) {
+type ListTasksRow struct {
+	Task      Task  `json:"task"`
+	HasInputs int64 `json:"has_inputs"`
+}
+
+func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]ListTasksRow, error) {
 	rows, err := q.db.QueryContext(ctx, listTasks,
 		arg.IncludeClosed,
 		arg.BotID,
@@ -102,28 +135,29 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, e
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Task{}
+	items := []ListTasksRow{}
 	for rows.Next() {
-		var i Task
+		var i ListTasksRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.AssigneeBotID,
-			&i.Title,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.Number,
-			&i.Status,
-			&i.CreatorKind,
-			&i.CreatorID,
-			&i.NextEntrySeq,
-			&i.Revision,
-			&i.ResponsibleSessionID,
-			&i.Generation,
-			&i.AcceptanceCriteria,
-			&i.LastMilestoneAt,
-			&i.NextCheckAt,
-			&i.AttentionReason,
-			&i.AcceptanceResult,
+			&i.Task.ID,
+			&i.Task.AssigneeBotID,
+			&i.Task.Title,
+			&i.Task.CreatedAt,
+			&i.Task.UpdatedAt,
+			&i.Task.Number,
+			&i.Task.Status,
+			&i.Task.CreatorKind,
+			&i.Task.CreatorID,
+			&i.Task.NextEntrySeq,
+			&i.Task.Revision,
+			&i.Task.ResponsibleSessionID,
+			&i.Task.Generation,
+			&i.Task.AcceptanceCriteria,
+			&i.Task.LastMilestoneAt,
+			&i.Task.NextCheckAt,
+			&i.Task.AttentionReason,
+			&i.Task.AcceptanceResult,
+			&i.HasInputs,
 		); err != nil {
 			return nil, err
 		}
@@ -136,6 +170,28 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, e
 		return nil, err
 	}
 	return items, nil
+}
+
+const planQuestionClosed = `-- name: PlanQuestionClosed :one
+SELECT EXISTS (
+  SELECT 1 FROM task_entries e
+  JOIN questions q ON q.id = json_extract(e.meta_json, '$.questionId')
+  WHERE e.task_id = ?1 AND e.kind = 'update' AND e.actor_kind = 'system'
+    AND json_extract(e.meta_json, '$.planEntryId') = CAST(?2 AS INTEGER)
+    AND q.status <> 'open'
+)
+`
+
+type PlanQuestionClosedParams struct {
+	TaskID  string `json:"task_id"`
+	EntryID int64  `json:"entry_id"`
+}
+
+func (q *Queries) PlanQuestionClosed(ctx context.Context, arg PlanQuestionClosedParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, planQuestionClosed, arg.TaskID, arg.EntryID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const updateTaskRoles = `-- name: UpdateTaskRoles :one

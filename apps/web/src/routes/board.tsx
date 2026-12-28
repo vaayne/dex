@@ -1,3 +1,4 @@
+import { ReviewSummary } from "../components/task-review";
 import { playHaptic } from "../lib/native-host";
 import { lazy, Suspense, useContext, useEffect, useState, type MouseEvent } from "react";
 import { Link } from "@tanstack/react-router";
@@ -26,6 +27,7 @@ import { attentionItems, boardAttentionOptions, heldEventsOptions } from "../lib
 import { isEditable, isPlainKey, hasOpenOverlay } from "../lib/keyboard";
 import { nextBoardFocusIndex } from "../lib/board-keyboard";
 import { invalidateTasks } from "../lib/change-stream";
+import { cancelHoverPrefetch, prefetchTask, scheduleHoverPrefetch } from "../lib/prefetch";
 import { cn } from "../lib/utils";
 import { taskPrimaryStatus, waitDescription, isClosed, partitionBoardTasks } from "../lib/tasks";
 
@@ -192,11 +194,11 @@ export function BoardPage({
           }
         />
         <DropdownMenuContent align="end" className="w-56">
-          <DropdownMenuLabel>Filter by Bot</DropdownMenuLabel>
           <DropdownMenuRadioGroup
             value={bot ?? ""}
             onValueChange={(value) => onBotChange(value || undefined)}
           >
+            <DropdownMenuLabel>Filter by Bot</DropdownMenuLabel>
             <DropdownMenuRadioItem value="">All Bots</DropdownMenuRadioItem>
             {bots.map((item) => (
               <DropdownMenuRadioItem key={item.id} value={item.id}>
@@ -285,6 +287,7 @@ export function BoardPage({
             {boardNeedsYouCount > 0 ? (
               <BoardSection title="Needs you" count={boardNeedsYouCount} dotClass="bg-orange-solid">
                 <NeedsYouRows
+                  tasks={tasks.data?.tasks}
                   items={items}
                   groups={groups}
                   botOf={botOf}
@@ -697,11 +700,14 @@ function TaskRow({
         to="/board/$taskKey"
         params={{ taskKey: task.key }}
         aria-current={selected ? "page" : undefined}
+        onPointerEnter={() => scheduleHoverPrefetch(`task:${task.key}`, () => prefetchTask(task.key))}
+        onPointerLeave={() => cancelHoverPrefetch(`task:${task.key}`)}
+        onPointerDown={() => prefetchTask(task.key)}
         onClick={(event) => onSelectTask?.(task.key, event)}
         data-board-row
         className={cn(
           rowLinkClass,
-          task.blocked && "flex-wrap",
+          (task.blocked || task.review || task.status === "in_review") && "flex-wrap",
           "max-sm:flex-wrap max-sm:gap-x-2 max-sm:gap-y-1 max-sm:py-2.5 dex-touch:flex-wrap dex-touch:gap-x-2 dex-touch:gap-y-1 lg:flex-wrap lg:gap-x-2 lg:gap-y-1 lg:py-2.5",
           selected && "lg:bg-sidebar-accent/70 lg:text-sidebar-accent-foreground lg:hover:bg-sidebar-accent",
         )}
@@ -722,6 +728,11 @@ function TaskRow({
         >
           {task.title}
         </span>
+        {task.review ? (
+          <span className="order-4 basis-full">
+            <ReviewSummary task={task} />
+          </span>
+        ) : null}
         {/* The section already names the normal state. Show only what differs from it. */}
         {task.status !== "ready" && task.workState !== "waiting" ? (
           <span className="max-sm:order-2 dex-touch:order-2 lg:order-2">

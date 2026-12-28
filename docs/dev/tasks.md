@@ -87,6 +87,40 @@ The same Session continues with its context and generation. Acceptance
 preserves the submitted result unless Main supplies a replacement. Main or
 the Owner can also close an open Task directly without a review.
 
+### Review snapshots
+
+The delivery Session can attach a plan to a Timeline decision or a delivery
+or diagnosis to its review decision. The entry ID identifies the snapshot.
+The metadata contains the generation, stable item numbers, observations and
+optional exact Artifact Version paths. Plain text remains the fallback.
+The Board and chat read the current summary without fetching each Timeline.
+Task details retain earlier snapshots after a revision or a change of assignee.
+Chat and Task details open the same full-screen review. Each item can include
+a second pair of Artifact Versions for phones (`mobileBeforeUrl` and
+`mobileAfterUrl`). An explicit baseline applies to both device sizes.
+
+An ordinary question can name the active plan entry. Dex checks the delivery
+input and entry in the question transaction. The Session cannot replace the
+plan while the question is open. A system entry links the question ID to
+the plan. An answer ends feedback on that plan and leaves the Task open.
+
+Only reviews of the same type share a previous snapshot. A delivery can
+refer to a plan without using its expected outcome as a baseline. An
+explicit baseline replaces both the text and the image from the previous
+result. A stale draft keeps its original summary and evidence read-only.
+
+The Owner can send item feedback with `reviewEntryId`, `items` and the
+original `If-Match` revision on the entries endpoint. The writer checks the
+current snapshot and item numbers before it appends one note. A comment or
+deferral on a result returns it to work once. Plan feedback leaves questions
+open. A deferral records the dependency, owner and resume condition. It does
+not create a Monitor. Acceptance uses the existing conditional status update.
+No review action grants permission for external operations.
+
+Drafts stay in page memory. Review later stores only a flag in the Owner's
+browser for this Task and entry. A new review has a different key. Review
+data does not add a channel notification or an external action handler.
+
 **Stop delivery** returns the Task to **Ready**. Starting it again reuses
 the Assignee Bot's earliest linked top-level Session, by link time then
 Session ID, with its conversation, model, project, and Runner settings.

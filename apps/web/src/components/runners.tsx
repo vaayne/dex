@@ -11,6 +11,8 @@ import {
   listRunnersOptions,
   testRunnerMutation,
 } from "../api/generated/@tanstack/react-query.gen";
+import { sampleInterval } from "../lib/runner-resources";
+import { useForeground } from "../lib/use-foreground";
 import { useApp } from "../lib/app-state";
 import { reassignedBot, saveBot } from "../lib/bot";
 import { runnerAttention, runnerKindBadge, runnerOptionLabel, formatSshTarget } from "../lib/runners";
@@ -32,9 +34,15 @@ import { StatusBadge } from "./ui/status-badge";
 type Selection = { kind: RunnerKind | null } | { id: string; action?: "desktop" | "install" };
 
 export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
+  const foreground = useForeground();
+
   const query = useQuery({
     ...listRunnersOptions(),
-    refetchInterval: ({ state }) => (state.data?.runners.some((env) => env.kind === "runner") ? 5000 : false),
+    enabled: foreground,
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+    refetchInterval: ({ state }) =>
+      state.data?.runners.some((env) => env.kind === "runner") ? sampleInterval : false,
   });
 
   const healthQuery = useQuery(getHealthOptions());
@@ -104,6 +112,7 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
       ) : (
         <>
           <MachineList
+            foreground={foreground}
             filter={filter}
             onFilterChange={setFilter}
             runners={envs}

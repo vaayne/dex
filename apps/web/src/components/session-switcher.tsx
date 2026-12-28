@@ -637,7 +637,6 @@ export function SessionSwitcherPanel({
             />
             <Input
               ref={inputRef}
-              autoFocus
               aria-label="Search bots and sessions"
               placeholder="Search…"
               value={query}

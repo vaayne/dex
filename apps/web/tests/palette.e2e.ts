@@ -4,6 +4,120 @@ import { expect } from "e2e";
 import { createClient } from "../src/api/generated/client";
 import { createBot, createBotSession, listSessions, sendMessage } from "../src/api/generated/sdk.gen";
 
+test("TestUserSwitchesSessionsWithoutFocusingSearchOnPhone", async ({ app, browser, screen }) => {
+  // Given a phone-width Bot chat with a scrollable session list.
+  await browser.setViewport({ width: 390, height: 844 });
+  await app.open("/bots");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Phone focus fixture", provider: "faux", modelId: "echo" },
+    throwOnError: true,
+  });
+
+  const path = { botId: bot.id };
+
+  const titles = [
+    "Lighthouse",
+    "Orchard",
+    ...Array.from({ length: 14 }, (_, index) => `Scroll row ${index}`),
+  ];
+
+  const sessions: { id: number; title: string }[] = [];
+
+  /* eslint-disable no-await-in-loop -- Send a message before asking for the next draft. */
+  for (const title of titles) {
+    const { data } = await createBotSession({ client, path, throwOnError: true });
+    await sendMessage({
+      client,
+      path: { ...path, sessionId: data.id },
+      body: { id: randomUUID(), text: title },
+      throwOnError: true,
+    });
+    sessions.push({ id: data.id, title });
+  }
+  /* eslint-enable no-await-in-loop */
+
+  await expect
+    .poll(async () => {
+      const { data } = await listSessions({ client, path, throwOnError: true });
+
+      return data.sessions.filter((session) => !session.busy).length;
+    })
+    .toBe(sessions.length);
+
+  const mainPath = `/b/${bot.id}`;
+  await app.open(mainPath);
+  const trigger = screen.getByRole("button", `Switch session: ${bot.name}, Main chat`);
+  const panel = screen.getByRole("dialog", "Search bots and sessions");
+  const input = panel.getByRole("textbox", "Search bots and sessions");
+  const navigation = panel.getByRole("navigation", "Sessions");
+  const rows = navigation.getByRole("link");
+  await browser.evaluate(() => {
+    document.documentElement.dataset.switcherSearchFocus = "0";
+    document.addEventListener("focusin", (event) => {
+      if (
+        !(event.target instanceof HTMLInputElement) ||
+        !event.target.closest('[data-testid="session-switcher"]')
+      )
+        return;
+
+      const data = document.documentElement.dataset;
+      data.switcherSearchFocus = String(Number(data.switcherSearchFocus) + 1);
+    });
+  });
+
+  const readSearchFocus = () =>
+    browser.evaluate(() => Number(document.documentElement.dataset.switcherSearchFocus));
+
+  // When the user opens, dismisses, and reopens from the chat title.
+  await trigger.click();
+  await expect(panel).toBeVisible();
+  expect(await readSearchFocus()).toBe(0);
+  await expect(panel).toBeFocused();
+  await browser.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await expect(panel).toBeFocused();
+  await expect(rows).toHaveCount(sessions.length);
+
+  // Then the user can scroll and switch without any search input focus.
+  const { x, y, width } = (await rows.first().boundingBox())!;
+
+  const scrollTop = () =>
+    browser.evaluate(
+      () =>
+        document.querySelector('nav[aria-label="Sessions"]')?.parentElement?.parentElement?.scrollTop ?? 0,
+    );
+
+  await browser.mouse.move(x + width / 2, y + 10);
+  await browser.mouse.wheel(0, 1000);
+  await expect.poll(scrollTop).toBeGreaterThan(0);
+  const target = rows.last();
+  const href = (await target.getAttribute("href"))!;
+  expect(await readSearchFocus()).toBe(0);
+  await target.click();
+  await expect(browser).toHaveURL(href);
+  await expect(panel).toBeHidden();
+  expect(await readSearchFocus()).toBe(0);
+
+  // An explicit click enables typing, filtering, and opening another session.
+  await screen.getByRole("button", new RegExp(`^Switch session: ${bot.name},`)).click();
+  await expect(panel).toBeFocused();
+  expect(await readSearchFocus()).toBe(0);
+  const other = sessions.slice(0, 2).find(({ id }) => `${mainPath}/s/${id}` !== href)!;
+  await input.click();
+  await expect(input).toBeFocused();
+  expect(await readSearchFocus()).toBe(1);
+  await browser.keyboard.type(other.title);
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toHaveAttribute("href", `${mainPath}/s/${other.id}`);
+  await navigation.getByRole("link", new RegExp(`^${other.title},`)).click();
+  await expect(browser).toHaveURL(`${mainPath}/s/${other.id}`);
+});
+
 test("opens one focused palette with either shortcut and navigates to a workspace page", async ({
   app,
   browser,
@@ -45,6 +159,11 @@ test("opens one focused palette with either shortcut and navigates to a workspac
   await expect(panel.getByRole("link", "Board", { exact: true })).toBeVisible();
   await input.press("Escape");
   await expect(panel).toBeHidden();
+  await expect(trigger).toBeFocused();
+
+  await trigger.click();
+  await expect(input).toBeFocused();
+  await browser.keyboard.press("Escape");
   await expect(trigger).toBeFocused();
 
   // Then global search opens the same panel in All bots and includes workspace routes.

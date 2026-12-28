@@ -71,7 +71,7 @@ func (h *Hub) OpenWeb(ctx context.Context, botID string, sessionID int64) (io.Re
 }
 
 func (h *Hub) open(ctx context.Context, botID string, sessionID int64, web bool) (io.ReadCloser, error) {
-	c, err := h.sessions.Get(ctx, botID, sessionID)
+	c, err := h.sessions.LiveState(ctx, botID, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +97,7 @@ type streamReader struct {
 
 func (r *streamReader) Close() error { r.cancel(); return r.PipeReader.Close() }
 
-func (h *Hub) serve(ctx context.Context, botID string, c session.Session, sub *subscriber, writer io.Writer, web bool) error {
+func (h *Hub) serve(ctx context.Context, botID string, c session.LiveState, sub *subscriber, writer io.Writer, web bool) error {
 	children := map[int64]string{}
 	states := map[int64]string{}
 	defer func() {
@@ -245,7 +245,7 @@ func (h *Hub) serve(ctx context.Context, botID string, c session.Session, sub *s
 		if watch != nil {
 			return nil
 		}
-		latest, err := h.sessions.Get(ctx, botID, c.ID)
+		latest, err := h.sessions.LiveState(ctx, botID, c.ID)
 		if err != nil {
 			return err
 		}

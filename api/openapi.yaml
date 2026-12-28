@@ -4342,6 +4342,8 @@ components:
         nextCheckAt: { type: integer, format: int64 }
         attentionReason: { type: string }
         acceptanceResult: { type: string }
+        reviewEntryId: { type: integer, format: int64 }
+        review: { $ref: "#/components/schemas/TaskReview" }
         workState: { $ref: "#/components/schemas/TaskWorkState" }
         work: { $ref: "#/components/schemas/TaskWork" }
     TaskSession:
@@ -4389,9 +4391,54 @@ components:
           type: string
           enum: [ready, in_progress, done, cancelled]
         assigneeBotId: { type: string }
+    TaskReview:
+      x-go-type: task.Review
+      x-go-type-import:
+        path: github.com/vaayne/dex/internal/task
+      type: object
+      required: [type, summary, gap, next, items]
+      properties:
+        type: { type: string, enum: [plan, delivery, diagnostic] }
+        summary: { type: string }
+        gap: { type: string }
+        next: { type: string }
+        previousEntryId: { type: integer, format: int64 }
+        planEntryId: { type: integer, format: int64 }
+        details: { type: string }
+        items:
+          type: array
+          items:
+            type: object
+            required: [number, change, sample, after]
+            properties:
+              number: { type: integer }
+              change: { type: string }
+              sample: { type: string }
+              before: { type: string }
+              after: { type: string }
+              beforeUrl: { type: string }
+              afterUrl: { type: string }
+              mobileBeforeUrl: { type: string }
+              mobileAfterUrl: { type: string }
+    TaskFeedbackItem:
+      x-go-type: task.FeedbackItem
+      x-go-type-import:
+        path: github.com/vaayne/dex/internal/task
+      type: object
+      required: [number, action]
+      properties:
+        number: { type: integer }
+        action: { type: string, enum: [agree, comment, defer] }
+        text: { type: string }
+        owner: { type: string }
+        resume: { type: string }
     TaskEntryCreate:
       type: object
       properties:
+        reviewEntryId: { type: integer, format: int64 }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/TaskFeedbackItem" }
         kind: {
           type: string,
           enum: [note, decision, artifact],
@@ -4453,6 +4500,11 @@ components:
         createdAt,
       ]
       properties:
+        review: { $ref: "#/components/schemas/TaskReview" }
+        reviewEntryId: { type: integer, format: int64 }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/TaskFeedbackItem" }
         id: { type: integer, format: int64 }
         seq: { type: integer, format: int64 }
         kind: {

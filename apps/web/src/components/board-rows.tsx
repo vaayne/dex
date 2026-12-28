@@ -1,9 +1,11 @@
+import { ReviewSummary } from "./task-review";
 import type { MouseEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import type { TaskSummary } from "../api/generated/types.gen";
 import { type attentionItems, compactAgo } from "../lib/board-attention";
 import type { partitionBoardTasks } from "../lib/tasks";
 import { useNow } from "../lib/clock";
+import { cancelHoverPrefetch, prefetchTask, scheduleHoverPrefetch } from "../lib/prefetch";
 import { cn } from "../lib/utils";
 import { BotAvatar, BotMeta, type RowBotIdentity } from "./bot-avatar";
 import { QuestionRow } from "./board-results";
@@ -11,6 +13,7 @@ import { HeldEventRows } from "./held-events";
 import { buttonVariants } from "./ui/button";
 
 export function NeedsYouRows({
+  tasks,
   items,
   groups,
   botOf,
@@ -19,6 +22,7 @@ export function NeedsYouRows({
   onSelectTask,
 }: {
   items: ReturnType<typeof attentionItems>;
+  tasks?: TaskSummary[];
   groups: ReturnType<typeof partitionBoardTasks>;
   botOf: (id: string) => RowBotIdentity;
   onNavigate?: () => void;
@@ -31,6 +35,12 @@ export function NeedsYouRows({
     <>
       {questions.map(({ session, question }) => (
         <QuestionRow
+          plan={tasks?.find(
+            (t) =>
+              t.review?.type === "plan" &&
+              t.responsibleSessionId === session.id &&
+              t.assigneeBotId === session.botId,
+          )}
           key={`${session.botId}:${session.id}:${question.id}`}
           bot={botOf(session.botId)}
           session={session}
@@ -168,6 +178,9 @@ function NeedsYouTaskRow({
         to="/board/$taskKey"
         params={{ taskKey: task.key }}
         aria-current={selected ? "page" : undefined}
+        onPointerEnter={() => scheduleHoverPrefetch(`task:${task.key}`, () => prefetchTask(task.key))}
+        onPointerLeave={() => cancelHoverPrefetch(`task:${task.key}`)}
+        onPointerDown={() => prefetchTask(task.key)}
         onClick={(event) => {
           onNavigate?.();
           onSelectTask?.(task.key, event);
@@ -208,6 +221,7 @@ function NeedsYouTaskRow({
           >
             {task.title}
           </span>
+          {!onNavigate && <ReviewSummary task={task} />}
           {onNavigate && <BotMeta bot={bot} suffix={task.key} />}
         </span>
         <span

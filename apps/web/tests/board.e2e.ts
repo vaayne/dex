@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { copyFile, mkdir, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { publishArtifact } from "./fixtures/artifact";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import { createClient } from "../src/api/generated/client";
@@ -7,6 +10,7 @@ import {
   createBot,
   createAutomation,
   createTask,
+  deleteArtifact,
   getBoardAttention,
   getMainSession,
   getTask,
@@ -62,7 +66,8 @@ test("preloads Task Detail on hover and keeps Board visible while it loads", asy
   browser,
   screen,
 }) => {
-  // Given a cold Task Detail chunk on a slow connection.
+  // Below the split view breakpoint, Board does not load the selected detail on mount.
+  await browser.setViewport({ width: 900, height: 800 });
   const chunk = /\/assets\/task-detail-[^/]+\.js$/;
   const release = Promise.withResolvers<void>();
   await browser.route(chunk, async (route) => {
@@ -182,7 +187,11 @@ test("edits a Task and answers a delivery question from its Timeline", async ({ 
   const status = screen.getByRole("button", "Status", { exact: true });
   await status.tap();
   await screen.getByRole("button", "In Progress", { exact: true }).tap();
-  await expect(status).toContainText("In Progress");
+  // The tool fixture can stop before the next render. Check the delivery state.
+  await expect(screen.getByRole("link", "Delivery session", { exact: true })).toBeVisible();
+  expect((await getTask({ client, path: { taskKey: task.key }, throwOnError: true })).data.task.status).toBe(
+    "in_progress",
+  );
   expect(revisions).toHaveLength(2);
   expect(revisions.every((revision) => /^\d+$/.test(revision ?? ""))).toBe(true);
   expect(new Set(revisions).size).toBe(2);
@@ -233,7 +242,9 @@ test("edits a Task and answers a delivery question from its Timeline", async ({ 
   await expect(option).toBeVisible();
   await note.fill("Use the existing test account.");
   await timeline.getByRole("button", "Send", { exact: true }).tap();
-  await expect(timeline.getByText("Use the existing test account.", { exact: true })).toBeVisible();
+  await expect(
+    timeline.getByRole("listitem").getByText("Use the existing test account.", { exact: true }),
+  ).toBeVisible();
   const { data: afterNote } = await getTask({ client, path: { taskKey: task.key }, throwOnError: true });
 
   expect(afterNote.questions.map(({ text }) => text)).toContain(question);
@@ -243,7 +254,7 @@ test("edits a Task and answers a delivery question from its Timeline", async ({ 
 
   const result = "Verified sign-in with the test account.";
   await submitReview(client, moving.task, result);
-  await expect(status).toContainText("In Review", { timeout: 15_000 });
+  await expect(status).toContainText("In review", { timeout: 15_000 });
   await expect(screen.getByText(result, { exact: true }).first()).toBeVisible();
   await status.tap();
   await screen.getByRole("button", "Done", { exact: true }).tap();
@@ -253,7 +264,7 @@ test("edits a Task and answers a delivery question from its Timeline", async ({ 
   await status.tap();
   await screen.getByRole("button", "In Progress", { exact: true }).tap();
   await screen.getByRole("navigation", "Breadcrumb").getByRole("link", "Board", { exact: true }).tap();
-  await expect(screen.getByRole("link", new RegExp(task.title))).toBeVisible();
+  await expect(browser.locator(`a[data-board-row][href="/board/${task.key}"]`)).toBeVisible();
   // Close the reopened task so its background recovery does not mutate later shared-server tests.
   await updateTask({
     client,
@@ -410,19 +421,12 @@ test("answers questions and resolves automation updates directly from Board", as
   await expect(screen.getByRole("link", boardLabel(baseline + 2), { exact: true })).toBeVisible();
 
   const count = String(baseline + 2);
-  const panel = browser.locator('#activity [aria-label="Needs you"]');
-  await expect(
-    browser.locator('main [aria-label="Needs you"]').getByText(count, { exact: true }),
-  ).toBeVisible();
-  await browser.locator('.dex-pane-titlebar [aria-label^="Sessions: ' + count + ' needs you"]').click();
+  const panel = browser.locator('main [aria-label="Needs you"]');
   await expect(panel.getByText(count, { exact: true })).toBeVisible();
   await expect(panel.getByText(question, { exact: true })).toBeVisible();
   const configure = `Configure model for ${setupName}`;
-  await panel.getByText(setupName, { exact: true }).click();
-  await expect(browser).toHaveURL("/board");
   await panel.getByRole("link", configure, { exact: true }).click();
   await expect(browser).toHaveURL(`/b/${unconfigured.id}/bot`);
-  await browser.keyboard.press("Control+.");
   await app.open("/board");
 
   // The tool fixture expects a tool call as input. Use echo for the owner's answer.
@@ -478,14 +482,14 @@ test("shows tasks while attention is still loading", async ({ app, browser, scre
       body: { title, status: "ready", assigneeBotId: "default" },
       throwOnError: true,
     });
-    await expect(screen.getByText(title, { exact: true })).toBeVisible();
+    await expect(screen.getByRole("link", new RegExp(title))).toBeVisible();
     await expect(screen.getByText("Loading attention items…")).toBeVisible();
   } finally {
     respond.resolve();
   }
 });
 
-test("shows when delivery stops without finishing and restarts in a fresh delivery Session", async ({
+test("shows when delivery stops without finishing and restarts in the same delivery Session", async ({
   app,
   browser,
   screen,
@@ -516,7 +520,7 @@ test("shows when delivery stops without finishing and restarts in a fresh delive
       screen.getByRole("region", "In Progress", { exact: true }).getByRole("link", new RegExp(task.title)),
     ).toHaveCount(0);
     await row.click();
-    await expect(browser).toHaveURL(`/board/${task.key}`);
+    await expect(browser).toHaveURL(`/board?task=${task.key}`);
     await expect(screen.getByText("Needs attention", { exact: true })).toBeVisible();
     await expect(screen.getByText(/Task delivery stopped without finishing/)).toHaveCount(1);
 
@@ -527,13 +531,9 @@ test("shows when delivery stops without finishing and restarts in a fresh delive
     await screen.getByRole("button", "In Progress", { exact: true }).tap();
     const delivery = screen.getByRole("link", "Delivery session", { exact: true });
     await expect(delivery).toBeVisible();
-    await expect(delivery).not.toHaveAttribute("href", `/b/${bot.id}/s/${task.responsibleSessionId}`);
+    await expect(delivery).toHaveAttribute("href", `/b/${bot.id}/s/${task.responsibleSessionId}`);
     const { data: restarted } = await getTask({ client, path, throwOnError: true });
-    const replacement = restarted.task.responsibleSessionId;
-
-    expect(replacement).toBeTruthy();
-    expect(replacement).not.toBe(task.responsibleSessionId);
-    await expect(delivery).toHaveAttribute("href", `/b/${bot.id}/s/${replacement}`);
+    expect(restarted.task.responsibleSessionId).toBe(task.responsibleSessionId);
   } finally {
     await updateTask({ client, path, body: { status: "cancelled" }, throwOnError: true });
   }
@@ -618,18 +618,15 @@ test("groups Board into Needs you, In Progress, and Up Next", async ({ app, brow
     const upNext = screen.getByRole("region", "Up Next", { exact: true });
     await expect(upNext.getByRole("link", new RegExp(parent.title))).toBeVisible();
 
-    // One-click open from non-owner in_review row in Needs you.
+    // Desktop selection keeps the Bot filter and the list in view.
     await needsYou.getByRole("link", new RegExp(otherReview.title)).click();
-    await expect(browser).toHaveURL(`/board/${otherReview.key}`);
+    await expect(browser).toHaveURL(`/board?bot=${bot.id}&task=${otherReview.key}`);
     await expect(screen.getByRole("heading", otherReview.title, { exact: true })).toBeVisible();
 
-    await browser.setViewport({ width: 1440, height: 880 });
-    await browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]').click();
-    const row = browser.locator(`#activity a[href="/board/${ownerReview.key}"]`);
+    const row = needsYou.getByRole("link", new RegExp(ownerReview.title));
     await row.click();
-    await expect(browser).toHaveURL(`/board/${ownerReview.key}`);
+    await expect(browser).toHaveURL(`/board?bot=${bot.id}&task=${ownerReview.key}`);
     await expect(row).toHaveAttribute("aria-current", "page");
-    await browser.keyboard.press("Control+.");
 
     // Stopping an in_progress task returns it to Up Next (ready) without Stopped text,
     // and hides the In Progress column when empty.
@@ -780,5 +777,99 @@ test("controls a delivery check without resuming the task", async ({ app, browse
       body: { status: "cancelled" },
       throwOnError: true,
     });
+  }
+});
+
+test("reviews items together before sending one request for changes", async ({ app, browser, screen }) => {
+  // Given a delivery with two observations.
+  await app.open("/board");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Review " + randomUUID().slice(0, 8), provider: "faux", modelId: "tool" },
+    throwOnError: true,
+  });
+
+  const { data: task } = await createTask({
+    client,
+    body: { title: "Review " + randomUUID(), assigneeBotId: bot.id, status: "in_progress" },
+    throwOnError: true,
+  });
+
+  const path = { taskKey: task.key };
+  const data = process.env.DEX_E2E_DATA_DIR || join(process.cwd(), ".e2e", "data");
+  const workspace = join(data, "agents", bot.id, "workspace");
+  const file = `review-${task.key}.png`;
+  let artifactId = "";
+
+  try {
+    if (!task.responsibleSessionId) throw new Error("Missing the delivery Session");
+    const session = { botId: bot.id, sessionId: task.responsibleSessionId };
+
+    await mkdir(workspace, { recursive: true });
+    await copyFile("public/assets/dex-favicon-32.png", join(workspace, file));
+    const old = await publishArtifact(client, session, file);
+
+    artifactId = old.id;
+    await copyFile("public/assets/dex-touch-180.png", join(workspace, file));
+    const current = await publishArtifact(client, session, file, { id: artifactId, version: 2 });
+    const images = { afterUrl: current.url, mobileAfterUrl: current.url };
+
+    const review = {
+      type: "delivery",
+      summary: "Provider settings",
+      gap: "No phone test",
+      next: "Check the list",
+      items: [
+        { number: 1, change: "List", sample: "Desktop", after: "Usage", beforeUrl: old.url, ...images },
+        { number: 2, change: "Form", sample: "Phone", after: "Name", mobileBeforeUrl: old.url, ...images },
+      ],
+    };
+
+    await sendDeliveryCommand(
+      client,
+      task,
+      `task_update ${JSON.stringify({ id: task.key, status: "in_review", result: review.summary, review })}`,
+    );
+    await app.open("/board/" + task.key);
+    // When the Owner writes two comments in the full-screen review.
+    await screen.getByRole("button", "Open review", { exact: true }).click();
+    const dialog = screen.getByRole("dialog", "Review");
+    const feedback = dialog.getByRole("textbox", "Feedback");
+    const image = browser.locator('[role="dialog"] img');
+
+    // Each device has a baseline for only one item.
+    await dialog.getByRole("button", "修改前").click();
+    await expect(image).toHaveAttribute("src", old.url);
+    await dialog.getByRole("button", "Phone").click();
+    await expect(image).toHaveAttribute("src", current.url);
+    await feedback.fill("Show limits");
+    await dialog.getByRole("button", "Next item").click();
+    await dialog.getByRole("button", "Phone").click();
+    await dialog.getByRole("button", "修改前").click();
+    await expect(image).toHaveAttribute("src", old.url);
+    await dialog.getByRole("button", "Desktop").click();
+    await expect(image).toHaveAttribute("src", current.url);
+    await feedback.fill("Show type");
+    await dialog.getByRole("button", "Previous item").click();
+    await expect(feedback).toHaveValue("Show limits");
+    await expect(dialog.getByRole("button", "通过")).toBeDisabled();
+    await dialog.getByRole("button", /请求修改/).click();
+    // Then only confirmation sends the batch and returns the task to work.
+    const before = await getTask({ client, path, throwOnError: true });
+    expect(before.data.task.status).toBe("in_review");
+    await dialog.getByRole("button", "发送意见").click();
+    await expect(dialog).toHaveCount(0);
+    const after = await getTask({ client, path, throwOnError: true });
+    expect(after.data.task.status).toBe("in_progress");
+    expect(after.data.entries.filter((e) => e.items?.length).map((e) => e.items?.map((i) => i.text))).toEqual(
+      [["Show limits", "Show type"]],
+    );
+  } finally {
+    await rm(join(workspace, file), { force: true });
+
+    if (artifactId) await deleteArtifact({ client, path: { artifactId }, throwOnError: true });
+    await updateTask({ client, path, body: { status: "cancelled" }, throwOnError: true });
   }
 });

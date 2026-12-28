@@ -58,3 +58,6 @@ INSERT OR IGNORE INTO question_messages (bot_id, peer, remote_id, question_id) V
 
 -- name: GetQuestionByMessage :one
 SELECT question_id FROM question_messages WHERE bot_id = ? AND peer = ? AND remote_id = ?;
+
+-- name: ListBoardQuestions :many
+SELECT * FROM questions WHERE status = 'open';

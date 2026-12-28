@@ -1,3 +1,4 @@
+import { ReviewPanel } from "../components/task-review";
 import { isCommandKey } from "../lib/keyboard";
 import { useRef, useState } from "react";
 import { playHaptic, useNativeBackOverlay } from "../lib/native-host";
@@ -54,6 +55,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popove
 import { Textarea } from "../components/ui/textarea";
 import { useAttachments } from "../lib/attachments";
 import { BotContext } from "../lib/bot-scope";
+import { taskPreview } from "../lib/prefetch";
 import { invalidateTasks } from "../lib/change-stream";
 import {
   taskPrimaryStatus,
@@ -77,20 +79,31 @@ export function TaskDetailPage({ taskKey }: { taskKey: string }) {
 }
 
 export function TaskDetailPane({ taskKey, embedded = false }: { taskKey: string; embedded?: boolean }) {
+  const client = useQueryClient();
   const detail = useQuery(getTaskOptions({ path: { taskKey } }));
   const bots = useQuery(listBotsOptions()).data?.bots ?? [];
 
   if (detail.isPending) {
-    return embedded ? (
-      <div className="p-2">
+    const preview = taskPreview(taskKey, client);
+
+    const content = (
+      <>
+        {preview ? <TaskBriefCard task={preview} /> : null}
         <Loading />
+      </>
+    );
+
+    return embedded ? (
+      <div className="space-y-5 p-2">
+        {preview ? <h2 className="text-2xl font-dex-display">{preview.title}</h2> : null}
+        {content}
       </div>
     ) : (
       <FramedPage
         breadcrumb={<HeaderBreadcrumb items={[{ label: "Board", to: "/board" }]} current={taskKey} />}
-        title={taskKey}
+        title={preview?.title ?? taskKey}
       >
-        <Loading />
+        {content}
       </FramedPage>
     );
   }
@@ -108,7 +121,7 @@ export function TaskDetailPane({ taskKey, embedded = false }: { taskKey: string;
     );
   }
 
-  return <TaskWorkspace detail={detail.data} bots={bots} embedded={embedded} />;
+  return <TaskWorkspace key={taskKey} detail={detail.data} bots={bots} embedded={embedded} />;
 }
 
 function TaskWorkspace({
@@ -146,6 +159,8 @@ function TaskWorkspace({
       : undefined;
 
   const hasContext = detail.sessions.length > 0 || detail.links.length > 0 || deliverables.length > 0;
+
+  const [dirty, setDirty] = useState(false);
 
   const patchTask = useMutation({
     mutationFn: async (changes: TaskUpdate) => {
@@ -206,6 +221,7 @@ function TaskWorkspace({
   const mainColumn = (
     <div className="min-w-0 space-y-6">
       <BlockerActionCard key={task.key} detail={detail} />
+      <ReviewPanel task={task} entries={detail.entries} onDirty={setDirty} />
       <TaskBriefCard task={task} />
 
       <TaskTimeline task={task} entries={detail.entries} assigneeName={assignee.name} botOf={botOf} />
@@ -219,7 +235,7 @@ function TaskWorkspace({
         assignee={assignee}
         bots={bots}
         latestSession={latestSession}
-        pending={patchTask.isPending}
+        pending={dirty || patchTask.isPending}
         onPatch={(changes) => patchTask.mutate(changes)}
       />
 
@@ -488,7 +504,7 @@ function TaskPropertyStrip({
 function TaskBriefCard({ task }: { task: TaskSummary }) {
   const [expanded, setExpanded] = useState(false);
 
-  if (!task.acceptanceResult && !task.goal && !task.acceptanceCriteria) return null;
+  if ((!task.acceptanceResult || task.review) && !task.goal && !task.acceptanceCriteria) return null;
 
   const collapsible = isLongBrief([task.acceptanceResult, task.goal, task.acceptanceCriteria]);
 
@@ -496,7 +512,7 @@ function TaskBriefCard({ task }: { task: TaskSummary }) {
     <section aria-label="Brief">
       <Panel className="p-3.5">
         <dl className="space-y-3 text-sm">
-          {task.acceptanceResult ? (
+          {task.acceptanceResult && !task.review ? (
             <div>
               <dt className="mb-1 text-xs font-medium text-muted-foreground">Result</dt>
               <dd

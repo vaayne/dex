@@ -11,6 +11,7 @@ function render(props: Partial<ComponentProps<typeof Composer>>) {
     running: false,
     stoppable: false,
     pending: false,
+    sendPaused: false,
     placeholder: "Message Dex",
     onTextChange: () => {},
     onSend: async () => {},
