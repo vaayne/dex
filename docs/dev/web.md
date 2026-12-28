@@ -53,54 +53,39 @@ warning. Only Test connection can start the temporary Sandbox for a test.
 After Dex creates an Outbound Machine, use its ID to read the connection
 state from the Runner list. The user can close the drawer while Dex waits.
 
-## Session controls
+## Board and Session navigation
 
-Wide desktop Chat places Work on the right beside the inset
-`.dex-main-pane` card, matching the outer left sidebar. Work defaults to 320 px.
-The Web sidebars share a window pointer listener and keyboard controls. Work
-stores its own width (280 to 480 px). The layout reserves 512 px for Chat
-without changing the saved width. The native left sidebar stays host-owned.
-Docking Work requires
-`(min-width: 1024px) and (pointer: fine)` and a main stage beside the left
-sidebar at least 840 px wide, measured with `ResizeObserver`. Other Chat layouts
-open Work in a right drawer. The visible panel reads one Owner-scoped page from
-`GET /api/work/sessions`. The server filters before it groups Sessions and Tasks. A Task shares its row with the current delivery Session or
-the last delivery Session of the same Bot after delivery ends. A Task wake
-identifies this history. Other linked Sessions keep their own rows. Recent
-shows five roots by default. Show more requests 30 roots first, then doubles
-the limit to keep cumulative transfer linear as the list grows. Each
-response replaces the visible prefix so activity cannot split a group or
-duplicate a row across pages. Search shows all matches. Mark all read uses
-the matching unread IDs from the full scope, including collapsed groups. Main stays in Bot
-navigation. The Shell keeps search, Bot filter, pins, expansion, and scroll position
-across Chat and Board routes. The trailing `PanelRight` button or
-`⌘⌥B` toggles the docked rail (storing `dex-chat-session-rail`) or the narrow
-drawer. The left sidebar uses two states (`open` / `collapsed`, toggled with
-`⌘B`), places `Search ⌘K` directly above Board, and opens as a left drawer on
-narrow desktop windows. The header title is static on desktop and tablet
-(phones keep the two-line switcher trigger), with trailing controls ordered
-`[⋮] [PanelRight]`. An open Remote desktop panel or a stage narrower than the
-threshold yields the docked rail without changing the stored preference, and
-closing the other panel or widening restores it.
+Board uses the same daily list in the Chat rail, the Chat drawer, and
+`/board`. The full page also shows planned, waiting, and completed Tasks.
+The Shell keeps the Bot filter, unread filter, search, pins, expanded groups,
+and scroll position when users move between these views. Task details keep
+their `/board/$taskKey` links. Back from a Task opened in the Chat drawer
+restores the drawer.
 
-Use `⌘1`–`⌘9` to switch Bots and `⌘⌥1`–`⌘⌥9` to open visible Work roots.
-Holding `⌘` (or `Ctrl` off Apple platforms) displays matching shortcut
-hint badges. On macOS, the native shell forwards unhandled `Escape` presses to
-the ready WebView so dialogs and stop-run respond consistently.
+The Chat rail docks at 1024 px and above with a fine pointer and at least
+840 px of space beside the left sidebar. Its default width is 320 px. Users
+can set a width from 280 to 480 px. The layout reserves 512 px for Chat.
+On narrow windows Board opens from the Chat header into a right drawer. On
+phones it opens into a bottom drawer. Chat titles are static at all widths.
+The global count comes from Board. The Chat rail or drawer owns the Board
+indicator when available. The left navigation shows the count when the desktop
+rail is closed. On phones the Board tab shows it on the other root pages.
 
-The Shell owns one search dialog for Web and native commands. The sidebar
-and `⌘K` open All bots. The Chat title trigger on narrow or touch layouts and
-`⌘J` select the Bot from the route. Outside a Bot route, `⌘J` opens All bots. The scope selector changes
-the results in place. Use Left and Right in an empty search field to cycle
-through All and the Bots. With text in the field, hold Control to switch Bots
-and keep the query. Tab moves between controls. On a Bot route, press `Ctrl+J` in the search field to
-switch between that Bot and All bots. The dialog focuses the field on open.
-Both scopes use the same search ranking and show the Bot name on each Session.
-The scope filters Bots, Sessions, and the All sessions link. Workspace pages
-remain available. On a Bot route, New and Main use the selected Bot or the route
-Bot when the scope is All bots.
-Use the arrow keys or `Ctrl+N` and `Ctrl+P` to move through visible results.
-Enter opens the selection. Escape returns focus to the opener.
+The server returns the list from `GET /api/work/sessions`. A Task shares
+a row with its delivery Session, related Automation results, and expandable
+child Sessions. Main appears when it has an open question. Failed Automation
+runs stay in Needs you until handled. Recent shows five roots by default.
+Show more requests a larger prefix of the same ordering. Search includes
+older history. Mark this page as read writes the Session versions returned
+in that page, and uses the Automation result read endpoint for run IDs.
+Reading leaves pending questions, reviews, and failed runs open for action.
+
+Use `⌘J` to focus Board search and `⌘⌥B` to toggle the rail or drawer. Use
+`⌘⌥1`–`⌘⌥9` to open Board roots in display order. Use `⌘[` and `⌘]`
+to cycle Sessions, including Main. The global palette on `⌘K` searches
+workspace pages and Bots. Use Up and Down to select a result and Enter to
+open it. Escape returns focus to the opener. The old `/sessions` route
+redirects to Board with its Bot and query filters.
 
 Use `⌘/` outside an editor to see keyboard shortcuts. Use Ctrl in place of
 Command on Windows and Linux. Browsers can reserve key combinations.
@@ -141,8 +126,8 @@ appearance, authentication, shares, Back, haptics, and other host services.
 - Send `ready` with `embedded: false` after installing the listeners and on
   `dex-host-ready`. Publish the Board badge after each handshake and when
   the count changes.
-- Use `dex-native-command` for Search, the Session Switcher, the sidebar
-  toggle, Settings, Board, and New Session. Back closes the top Web overlay
+- Use `dex-native-command` for workspace Search, Board search, the sidebar and
+  Board rail toggles, Settings, Board, and New Session. Back closes the top Web overlay
   first. If no overlay is open, Back on a subpage opens its parent route.
 - Use the keyboard height from `dex-native-geometry` to hide the phone tabs.
   On macOS, use the optional title bar height above the sidebar and the

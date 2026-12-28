@@ -17,7 +17,7 @@ menuSwitchWorkspace: Switch Workspace…
 menuOpenBoard: Open Board
 menuSearch: Search…
 menuToggleSidebar: Toggle Sidebar
-menuToggleSessions: Toggle Sessions
+menuToggleSessions: Toggle Board Rail
 localWorkspace: Local Workspace
 localHelp: Private to this device. No server or token needed.
 remoteServer: Remote Server
@@ -88,7 +88,7 @@ attachTitle: Add Attachment
 attachPhotoLibrary: Photo Library
 attachChooseFiles: Choose Files
 menuNewSession: New Session
-menuSessions: Sessions…
+menuSessions: Search Board…
 incompatibleServer: Update the server to use this version of Dex.
 navBots: Bots
 navBoard: Board

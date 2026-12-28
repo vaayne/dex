@@ -41,7 +41,6 @@ import {
   loadPromptsPage,
   loadProvidersPage,
   loadRunnersPage,
-  loadSessionsPage,
   loadSettingsIndexPage,
   loadTaskDetailPage,
 } from "./lib/route-preload";
@@ -50,7 +49,6 @@ import "./styles.css";
 
 const BoardPage = lazyRouteComponent(loadBoardPage, "BoardPage");
 const BotsPage = lazyRouteComponent(loadBotsPage, "BotsPage");
-const SessionsPage = lazyRouteComponent(loadSessionsPage, "SessionsPage");
 const IntegrationsPage = lazyRouteComponent(loadIntegrationsPage, "IntegrationsPage");
 const TaskDetailPage = lazyRouteComponent(loadTaskDetailPage, "TaskDetailPage");
 const ArtifactsPage = lazyRouteComponent(loadArtifactsPage, "ArtifactsPage");
@@ -225,39 +223,17 @@ function AutomationsRoute() {
 const board = createRoute({
   getParentRoute: () => root,
   path: "/board",
-  // The router parses the query string before it checks the Board search fields.
-  validateSearch: (search: { bot?: unknown; task?: unknown }) => {
-    // eslint-disable-next-line anti-slop/no-runtime-typeof
-    const bot = typeof search.bot === "string" && search.bot ? search.bot : undefined;
-
-    // eslint-disable-next-line anti-slop/no-runtime-typeof
-    const task = typeof search.task === "string" && search.task ? search.task : undefined;
-
-    if (bot && task) return { bot, task };
-
-    if (bot) return { bot };
-
-    if (task) return { task };
-
-    return {};
-  },
+  validateSearch: z.object({
+    bot: z.string().optional().catch(undefined),
+    q: z.union([z.string(), z.number(), z.boolean()]).transform(String).optional().catch(undefined),
+  }),
   component: withPagePreload(BoardRoute, BoardPage),
 });
 
 function BoardRoute() {
-  const { bot, task } = board.useSearch();
-  const navigate = board.useNavigate();
+  const { bot, q } = board.useSearch();
 
-  return (
-    <BoardPage
-      bot={bot}
-      task={task}
-      onBotChange={(id) => void navigate({ search: (prev) => ({ ...prev, bot: id }) })}
-      onTaskChange={(taskKey) =>
-        void navigate({ search: (prev) => ({ ...prev, task: taskKey }), replace: true })
-      }
-    />
-  );
+  return <BoardPage initialBot={bot} initialQuery={q} />;
 }
 
 const integrations = createRoute({
@@ -430,24 +406,10 @@ const sessions = createRoute({
     bot: z.string().optional().catch(undefined),
     q: z.union([z.string(), z.number(), z.boolean()]).transform(String).optional().catch(undefined),
   }),
-  component: withPagePreload(SessionsRoute, SessionsPage),
+  beforeLoad: ({ search }) => {
+    throw redirect({ to: "/board", search, replace: true });
+  },
 });
-
-function SessionsRoute() {
-  const { bot, q } = sessions.useSearch();
-  const navigate = sessions.useNavigate();
-
-  return (
-    <SessionsPage
-      botFilter={bot}
-      query={q ?? ""}
-      onFilter={(next) => void navigate({ search: (search) => ({ ...search, bot: next }) })}
-      onQuery={(next) =>
-        void navigate({ search: (search) => ({ ...search, q: next || undefined }), replace: true })
-      }
-    />
-  );
-}
 
 const legacySessions = createRoute({
   getParentRoute: () => botPages,

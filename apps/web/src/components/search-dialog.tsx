@@ -1,6 +1,10 @@
 import { useRef, useState } from "react";
-import { useRouterState } from "@tanstack/react-router";
-import { SessionSwitcherPanel } from "./session-switcher";
+import { useNavigate } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { listBotsOptions } from "../api/generated/@tanstack/react-query.gen";
+import { BotAvatar } from "./bot-avatar";
+import { workspaceMatches } from "./search-results";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "./ui/command";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from "./ui/drawer";
 
@@ -8,40 +12,62 @@ type SearchDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   returnFocus: () => HTMLElement | true;
-  botId?: string;
-  currentBotId?: string;
 };
 
-const title = "Search bots and sessions";
+const title = "Search workspace";
 
-const instructions =
-  "Use Left and Right to switch Bots. Hold Control if the field has text. Use Up and Down to select a result and Enter to open it. Tab moves between controls.";
+const instructions = "Use Up and Down to select a result and Enter to open it.";
 
 export function SearchDialog({ open, ...props }: SearchDialogProps) {
   return open ? <OpenPalette {...props} /> : null;
 }
 
-function OpenPalette({ onOpenChange, returnFocus, botId, currentBotId }: Omit<SearchDialogProps, "open">) {
+function OpenPalette({ onOpenChange, returnFocus }: Omit<SearchDialogProps, "open">) {
   const inputRef = useRef<HTMLInputElement>(null);
   const navigated = useRef(false);
   const finalFocus = () => (navigated.current ? false : returnFocus());
   const [mobile] = useState(() => matchMedia("(width < 40rem)").matches);
-  const path = useRouterState({ select: (state) => state.location.pathname });
-  const sessionId = path.match(/^\/b\/[^/]+\/s\/(\d+)\/?$/)?.[1];
+  const navigate = useNavigate();
+  const bots = useQuery(listBotsOptions()).data?.bots ?? [];
+
+  function open(href: string) {
+    navigated.current = true;
+    onOpenChange(false);
+    void navigate({ href });
+  }
 
   const panel = (
-    <SessionSwitcherPanel
-      inputRef={inputRef}
-      initialBotId={botId}
-      routeBotId={currentBotId}
-      currentSessionId={sessionId === undefined ? undefined : Number(sessionId)}
-      onMain={currentBotId !== undefined && path === `/b/${currentBotId}`}
-      onClose={(navigating) => {
-        navigated.current = navigating;
-        onOpenChange(false);
-      }}
-      mobile={mobile}
-    />
+    <Command className="rounded-none">
+      <CommandInput ref={inputRef} aria-label="Search workspace" placeholder="Search pages and Bots" />
+      <CommandList>
+        <CommandEmpty>No matching pages or Bots.</CommandEmpty>
+        <CommandGroup heading="Workspace">
+          {workspaceMatches("").map(({ to, label, Icon }) => (
+            <CommandItem key={to} value={label} onSelect={() => open(to)}>
+              <Icon />
+              {label}
+            </CommandItem>
+          ))}
+        </CommandGroup>
+        <CommandGroup heading="Bots">
+          {bots.flatMap((bot) =>
+            bot.id
+              ? [
+                  <CommandItem
+                    key={bot.id}
+                    value={bot.id}
+                    keywords={[bot.name]}
+                    onSelect={() => open(`/b/${bot.id}`)}
+                  >
+                    <BotAvatar bot={bot} size={20} />
+                    {bot.name}
+                  </CommandItem>,
+                ]
+              : [],
+          )}
+        </CommandGroup>
+      </CommandList>
+    </Command>
   );
 
   if (mobile) {
@@ -63,7 +89,7 @@ function OpenPalette({ onOpenChange, returnFocus, botId, currentBotId }: Omit<Se
         showCloseButton={false}
         initialFocus={inputRef}
         finalFocus={finalFocus}
-        className="flex h-[min(80dvh,800px)] w-[calc(100%-2rem)] max-w-[800px] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-[800px]"
+        className="flex max-h-[80dvh] w-[calc(100%-2rem)] max-w-[800px] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-[800px]"
       >
         <DialogTitle className="sr-only">{title}</DialogTitle>
         <DialogDescription className="sr-only">{instructions}</DialogDescription>

@@ -21,7 +21,14 @@ type HostMessage =
   | { op: "tailRemote"; url?: string; x?: number; y?: number; width?: number; height?: number }
   | { op: "tailRemoteExternal"; url: string }
   | { op: "ready"; embedded: false; nativeNav?: boolean }
-  | { op: "routeState"; path: string; tabRoot: boolean; overlays: number; providerErrors: number }
+  | {
+      op: "routeState";
+      path: string;
+      tabRoot: boolean;
+      overlays: number;
+      providerErrors: number;
+      boardAttentionInWeb?: boolean;
+    }
   | { op: "toggleSidebar" }
   | { op: "canGoBack"; canGoBack: boolean }
   | { op: "authRequired" }

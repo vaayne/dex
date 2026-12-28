@@ -294,14 +294,14 @@ var keyOfText = [numTexts]string{
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("Connect to DexSwitch WorkspaceShow DexSwitch WorkspaceCheck for Updates…Quit DexFileEditViewAbout DexHide DexClose WindowSettings…Switch Workspace…Open BoardSearch…Toggle SidebarToggle SessionsLocal WorkspacePrivate to this device. No server or token needed.Remote ServerCurrentOpen Local WorkspaceOpening local workspace…Closing local workspace…Forget local selectionCould not open the local workspace. Try again.Server addresshttps://dex.example.comConnectSign inAccess tokenEnter the Dex access tokenEnter the access token from `dex token` on the server.The access token is not valid or has expired. Try again.The secure store is not available. Unlock it before you sign in.Could not read the saved access token. Enter it again.Could not save the access token in the secure store. Try again.Could not delete the saved access token. Try again.Dex: Question for youBack to workspaceRetryForget serverConnecting…Could not load the workspace view. Try again.Offline. Could not open the Dex server.Enable authentication on the Dex server, then retry.Start the existing Dex service on this Mac with `dex service start`, then retry. You can also enter an HTTPS address.Use the HTTPS address of a Dex server this device can reach.Use an HTTPS address or Dex on this Mac at 127.0.0.1.Enter a server address with no sign-in details, path, query, or fragment.Could not clear the WebView sign-in. Try again.Could not save the workspace selection. Try again.Clearing sign-in…Open Link in Browser?Open BrowserCancelNavigation BlockedTo complete OAuth, open Dex in your browser and restart OAuth there.Quick Ask…Quick AskOpen in DexOpen Main WindowConnect to a workspaceSign in with DexMessage MainMessage this Bot…SendStopWorking…Connecting to Main…Connection lostReconnectCould not send. Try again.Could not stop the run. Try again.That run has already changed.Show workToolJump to latestLoading…ArtifactsCould not save artifactAdd AttachmentPhoto LibraryChoose FilesNew SessionSessions…Update the server to use this version of Dex.BotsBoardArtifactsIntegrationsSettingsQuotaSearchPrimary navigationCreate botNeeds youLaunch at LoginHide sidebarShow sidebar",
+var textsEn = i18n.NewTexts("Connect to DexSwitch WorkspaceShow DexSwitch WorkspaceCheck for Updates…Quit DexFileEditViewAbout DexHide DexClose WindowSettings…Switch Workspace…Open BoardSearch…Toggle SidebarToggle Board RailLocal WorkspacePrivate to this device. No server or token needed.Remote ServerCurrentOpen Local WorkspaceOpening local workspace…Closing local workspace…Forget local selectionCould not open the local workspace. Try again.Server addresshttps://dex.example.comConnectSign inAccess tokenEnter the Dex access tokenEnter the access token from `dex token` on the server.The access token is not valid or has expired. Try again.The secure store is not available. Unlock it before you sign in.Could not read the saved access token. Enter it again.Could not save the access token in the secure store. Try again.Could not delete the saved access token. Try again.Dex: Question for youBack to workspaceRetryForget serverConnecting…Could not load the workspace view. Try again.Offline. Could not open the Dex server.Enable authentication on the Dex server, then retry.Start the existing Dex service on this Mac with `dex service start`, then retry. You can also enter an HTTPS address.Use the HTTPS address of a Dex server this device can reach.Use an HTTPS address or Dex on this Mac at 127.0.0.1.Enter a server address with no sign-in details, path, query, or fragment.Could not clear the WebView sign-in. Try again.Could not save the workspace selection. Try again.Clearing sign-in…Open Link in Browser?Open BrowserCancelNavigation BlockedTo complete OAuth, open Dex in your browser and restart OAuth there.Quick Ask…Quick AskOpen in DexOpen Main WindowConnect to a workspaceSign in with DexMessage MainMessage this Bot…SendStopWorking…Connecting to Main…Connection lostReconnectCould not send. Try again.Could not stop the run. Try again.That run has already changed.Show workToolJump to latestLoading…ArtifactsCould not save artifactAdd AttachmentPhoto LibraryChoose FilesNew SessionSearch Board…Update the server to use this version of Dex.BotsBoardArtifactsIntegrationsSettingsQuotaSearchPrimary navigationCreate botNeeds youLaunch at LoginHide sidebarShow sidebar",
 	[]uint16{
 		14, 16, 8, 16, 20, 8, 4, 4, 4, 9, 8, 12, 11, 19, 10, 9,
-		14, 15, 15, 50, 13, 7, 20, 26, 26, 22, 46, 14, 23, 7, 7, 12,
+		14, 17, 15, 50, 13, 7, 20, 26, 26, 22, 46, 14, 23, 7, 7, 12,
 		26, 54, 56, 64, 54, 63, 51, 21, 17, 5, 13, 13, 45, 39, 52, 117,
 		60, 53, 73, 47, 50, 19, 21, 12, 6, 18, 68, 12, 9, 11, 16, 22,
 		16, 12, 19, 4, 4, 10, 21, 15, 9, 26, 34, 29, 9, 4, 14, 10,
-		9, 23, 14, 13, 12, 11, 11, 45, 4, 5, 9, 12, 8, 5, 6, 18,
+		9, 23, 14, 13, 12, 11, 15, 45, 4, 5, 9, 12, 8, 5, 6, 18,
 		10, 9, 15, 12, 12,
 	})
 
@@ -641,7 +641,7 @@ func MenuToggleSidebar(cx *core.Scope) string { return textFor(cx, textMenuToggl
 // MenuToggleSidebar is the package's MenuToggleSidebar in the language of msgs.
 func (msgs Messages) MenuToggleSidebar() string { return msgs.text(textMenuToggleSidebar) }
 
-// MenuToggleSessions says "Toggle Sessions"
+// MenuToggleSessions says "Toggle Board Rail"
 // in the language the app shows under cx.
 func MenuToggleSessions(cx *core.Scope) string { return textFor(cx, textMenuToggleSessions) }
 
@@ -1206,7 +1206,7 @@ func MenuNewSession(cx *core.Scope) string { return textFor(cx, textMenuNewSessi
 // MenuNewSession is the package's MenuNewSession in the language of msgs.
 func (msgs Messages) MenuNewSession() string { return msgs.text(textMenuNewSession) }
 
-// MenuSessions says "Sessions…"
+// MenuSessions says "Search Board…"
 // in the language the app shows under cx.
 func MenuSessions(cx *core.Scope) string { return textFor(cx, textMenuSessions) }
 

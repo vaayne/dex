@@ -18,8 +18,8 @@ export const heldEventsOptions = listHeldEventsOptions;
  * The one "Needs you" list: work that cannot move until the Owner acts. The sidebar badge, the
  * app icon badge, the Activity pill, and the Board section all show `count`.
  *
- * Counts open questions and approvals, Tasks in review or needing attention, Automations that
- * need setup, and held events. Unread results are not counted: they are Board Updates.
+ * The server counts open questions, Tasks that need attention, Automation setup and unhandled
+ * failures, and held events. Reading a result does not resolve a failure.
  */
 export function attentionItems(
   attention: BoardAttention | undefined,
@@ -45,7 +45,9 @@ export function attentionItems(
     setup,
     taskAttention,
     held,
-    count: questions.length + setup.length + taskAttention.length + (held?.total ?? 0),
+    count:
+      (!bot ? attention?.attentionCount : undefined) ??
+      questions.length + setup.length + taskAttention.length + (held?.total ?? 0),
     working: sessions.some((session) => session.busy),
   };
 }

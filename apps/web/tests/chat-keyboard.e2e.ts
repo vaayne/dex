@@ -28,7 +28,11 @@ test("the composer takes focus after creating a Session and returning to Main", 
   const composer = screen.getByRole("textbox", `Message ${bot.name}`, { exact: true });
   await composer.fill("Draft in Main");
 
-  // When the user creates a Session from the rail, then focus goes to the empty composer.
+  // Board search can take focus without changing the saved draft.
+  await browser.keyboard.press("Meta+j");
+  await expect(screen.getByRole("searchbox", "Search tasks and sessions")).toBeFocused();
+
+  // Creating a Session from Board focuses the empty composer.
   await browser
     .locator("#chat-session-rail")
     .getByRole("button", { name: "New task or session", exact: true })

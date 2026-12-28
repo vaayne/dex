@@ -14,31 +14,11 @@ import {
   getBoardAttention,
   getMainSession,
   getTask,
-  listHeldEvents,
   runAutomation,
   sendMessage,
   updateBot,
   updateTask,
 } from "../src/api/generated/sdk.gen";
-
-// Tests share a server. Snapshot existing attention before this test adds any work.
-async function attentionBaseline(client: ReturnType<typeof createClient>) {
-  const [{ data: board }, { data: held }] = await Promise.all([
-    getBoardAttention({ client, throwOnError: true }),
-    listHeldEvents({ client, throwOnError: true }),
-  ]);
-
-  return (
-    board.sessions.filter((session) => session.question || session.state === "attention").length +
-    (board.taskAttention?.length ?? 0) +
-    board.automations.filter((automation) => automation.setup).length +
-    held.total
-  );
-}
-
-function boardLabel(count: number) {
-  return count === 0 ? "Board" : `Board, ${count} ${count === 1 ? "item needs" : "items need"} attention`;
-}
 
 async function sendDeliveryCommand(client: ReturnType<typeof createClient>, task: TaskSummary, text: string) {
   const sessionId = task.responsibleSessionId;
@@ -140,8 +120,7 @@ test("quick-adds a Task and shows it live on another Bot-filtered Board", async 
   await expect(added).toBeVisible({ timeout: 4_000 });
   await expect(added).toHaveAttribute("href", /^\/board\/T-\d+$/);
   await expect(screen.getByRole("link", new RegExp(other.title))).toHaveCount(0);
-  await screen.getByRole("button", "Dex", { exact: true }).tap();
-  await expect(browser).toHaveURL("/board");
+  await screen.getByRole("combobox", "Filter Board by Bot").selectOption({ value: "" });
   await expect(screen.getByRole("link", new RegExp(other.title))).toBeVisible();
 });
 
@@ -264,7 +243,7 @@ test("edits a Task and answers a delivery question from its Timeline", async ({ 
   await status.tap();
   await screen.getByRole("button", "In Progress", { exact: true }).tap();
   await screen.getByRole("navigation", "Breadcrumb").getByRole("link", "Board", { exact: true }).tap();
-  await expect(browser.locator(`a[data-board-row][href="/board/${task.key}"]`)).toBeVisible();
+  await expect(browser.locator(`a[data-rail-key="${task.key}"]`)).toBeVisible();
   // Close the reopened task so its background recovery does not mutate later shared-server tests.
   await updateTask({
     client,
@@ -336,11 +315,7 @@ test("opens a collaborator Session from a Board Task", async ({ app, browser, sc
   await updateTask({ client, path, body: { status: "done" }, throwOnError: true });
 });
 
-test("answers questions and resolves automation updates directly from Board", async ({
-  app,
-  browser,
-  screen,
-}) => {
+test("uses Board to find questions and handle automation results", async ({ app, browser, screen }) => {
   await app.open("/");
   const origin = new URL(await browser.url());
 
@@ -352,7 +327,6 @@ test("answers questions and resolves automation updates directly from Board", as
   );
 
   await browser.setViewport({ width: 1440, height: 880 });
-  const baseline = await attentionBaseline(client);
   const marker = randomUUID().slice(0, 8);
   const question = `Which color should the bot use for ${marker}?`;
   const setupName = `Board missing model fixture ${marker}`;
@@ -413,17 +387,12 @@ test("answers questions and resolves automation updates directly from Board", as
   // The stream refreshes Board if the initial response comes before settlement.
   await app.open("/board");
 
-  const update = screen
-    .getByRole("region", "Updates", { exact: true })
-    .getByRole("button", new RegExp(`^${changed.name}`));
+  const rail = screen.getByTestId("session-rail");
+  const panel = rail.getByRole("region", "Needs you", { exact: true });
+  const result = rail.getByRole("link", new RegExp(changed.name));
+  await expect(result).toBeVisible({ timeout: 15_000 });
+  await expect(panel.getByRole("link", new RegExp(question))).toHaveAttribute("href", `/b/${bot.id}`);
 
-  await expect(update).toBeVisible({ timeout: 15_000 });
-  await expect(screen.getByRole("link", boardLabel(baseline + 2), { exact: true })).toBeVisible();
-
-  const count = String(baseline + 2);
-  const panel = browser.locator('main [aria-label="Needs you"]');
-  await expect(panel.getByText(count, { exact: true })).toBeVisible();
-  await expect(panel.getByText(question, { exact: true })).toBeVisible();
   const configure = `Configure model for ${setupName}`;
   await panel.getByRole("link", configure, { exact: true }).click();
   await expect(browser).toHaveURL(`/b/${unconfigured.id}/bot`);
@@ -436,33 +405,21 @@ test("answers questions and resolves automation updates directly from Board", as
     body: { name: bot.name, provider: "faux", modelId: "echo", thinkingLevel: "off" },
     throwOnError: true,
   });
-  const setup = screen.getByRole("listitem").filter({ hasText: setupName });
-  await setup.getByText(setupName, { exact: false }).click();
-  await expect(browser).toHaveURL("/board");
-  await expect(setup.getByRole("link", configure, { exact: true })).toBeVisible();
+  await panel.getByRole("link", new RegExp(question)).click();
+  await screen.getByRole("button", "A Blue", { exact: true }).tap();
+  await app.open("/board");
+  await expect(panel.getByText(question, { exact: true })).toHaveCount(0);
+  await rail.getByRole("button", `Mark ${changed.name} as read`).tap();
+  await expect
+    .poll(async () => {
+      const { data } = await getBoardAttention({ client, throwOnError: true });
 
-  await screen
-    .getByRole("listitem")
-    .filter({ hasText: question })
-    .getByRole("button", "Blue", { exact: true })
-    .tap();
-  await expect(screen.getByText(question, { exact: true })).toHaveCount(0);
-  await expect(screen.getByRole("link", boardLabel(baseline + 1), { exact: true })).toBeVisible();
-
-  const resultRead = async () => {
-    const { data } = await getBoardAttention({ client, throwOnError: true });
-
-    return data.results.find((result) => result.automationId === changed.id)?.read;
-  };
-
-  expect(await resultRead()).toBe(false);
-  await update.tap();
-  await expect(screen.getByText(summary, { exact: true })).toBeVisible();
-  await expect.poll(resultRead).toBe(true);
-  await screen.getByRole("button", "Done", { exact: true }).tap();
-  // Unread results do not count in Needs you, so the count stays at the setup item.
-  await expect(screen.getByRole("link", boardLabel(baseline + 1), { exact: true })).toBeVisible();
-  await expect(screen.getByText(changed.name, { exact: true })).toHaveCount(0);
+      return data.results.find((item) => item.automationId === changed.id)?.read;
+    })
+    .toBe(true);
+  await expect(result).toBeVisible();
+  await rail.getByRole("button", `Mark result for ${changed.name} as handled`).tap();
+  await expect(result).toHaveCount(0);
 });
 
 test("shows tasks while attention is still loading", async ({ app, browser, screen }) => {
@@ -483,7 +440,7 @@ test("shows tasks while attention is still loading", async ({ app, browser, scre
       throwOnError: true,
     });
     await expect(screen.getByRole("link", new RegExp(title))).toBeVisible();
-    await expect(screen.getByText("Loading attention items…")).toBeVisible();
+    await expect(screen.getByRole("heading", "Board", { exact: true })).toBeVisible();
   } finally {
     respond.resolve();
   }
@@ -514,13 +471,13 @@ test("shows when delivery stops without finishing and restarts in the same deliv
   try {
     await app.open("/board");
     const needsYou = screen.getByRole("main").getByRole("region", "Needs you", { exact: true });
-    const row = needsYou.getByRole("link", new RegExp(`${task.title}.*Stopped`));
+    const row = needsYou.getByRole("link", new RegExp(`${task.title}.*Needs you`));
     await expect(row).toBeVisible({ timeout: 15_000 });
     await expect(
-      screen.getByRole("region", "In Progress", { exact: true }).getByRole("link", new RegExp(task.title)),
+      screen.getByRole("region", "In progress", { exact: true }).getByRole("link", new RegExp(task.title)),
     ).toHaveCount(0);
     await row.click();
-    await expect(browser).toHaveURL(`/board?task=${task.key}`);
+    await expect(browser).toHaveURL(`/board/${task.key}`);
     await expect(screen.getByText("Needs attention", { exact: true })).toBeVisible();
     await expect(screen.getByText(/Task delivery stopped without finishing/)).toHaveCount(1);
 
@@ -604,10 +561,10 @@ test("groups Board into Needs you, In Progress, and Up Next", async ({ app, brow
 
     const needsYou = screen.getByRole("main").getByRole("region", "Needs you", { exact: true });
     await expect(needsYou.getByRole("link", new RegExp(ownerReview.title))).toBeVisible();
-    await expect(needsYou.getByRole("link", new RegExp(`${otherReview.title}.*Review`))).toBeVisible();
-    await expect(needsYou.getByText("2", { exact: true })).toBeVisible();
+    await expect(needsYou.getByRole("link", new RegExp(`${otherReview.title}.*In review`))).toBeVisible();
+    await expect(needsYou.getByRole("heading", "Needs you · 2", { exact: true })).toBeVisible();
 
-    const inProgress = screen.getByRole("region", "In Progress", { exact: true });
+    const inProgress = screen.getByRole("region", "In progress", { exact: true });
     await expect(inProgress.getByRole("link", new RegExp(activeInProgress.title))).toBeVisible();
     await expect(inProgress.getByRole("link", new RegExp(otherReview.title))).toHaveCount(0);
 
@@ -618,15 +575,13 @@ test("groups Board into Needs you, In Progress, and Up Next", async ({ app, brow
     const upNext = screen.getByRole("region", "Up Next", { exact: true });
     await expect(upNext.getByRole("link", new RegExp(parent.title))).toBeVisible();
 
-    // Desktop selection keeps the Bot filter and the list in view.
+    // Each review opens its Task and browser Back restores the filtered Board.
     await needsYou.getByRole("link", new RegExp(otherReview.title)).click();
-    await expect(browser).toHaveURL(`/board?bot=${bot.id}&task=${otherReview.key}`);
+    await expect(browser).toHaveURL(`/board/${otherReview.key}`);
     await expect(screen.getByRole("heading", otherReview.title, { exact: true })).toBeVisible();
-
-    const row = needsYou.getByRole("link", new RegExp(ownerReview.title));
-    await row.click();
-    await expect(browser).toHaveURL(`/board?bot=${bot.id}&task=${ownerReview.key}`);
-    await expect(row).toHaveAttribute("aria-current", "page");
+    await browser.back();
+    await expect(screen.getByRole("combobox", "Filter Board by Bot")).toHaveValue(bot.id);
+    await expect(needsYou.getByRole("link", new RegExp(ownerReview.title))).toBeVisible();
 
     // Stopping an in_progress task returns it to Up Next (ready) without Stopped text,
     // and hides the In Progress column when empty.
@@ -637,7 +592,7 @@ test("groups Board into Needs you, In Progress, and Up Next", async ({ app, brow
       body: { deliveryAction: "stop" },
       throwOnError: true,
     });
-    await expect(screen.getByRole("region", "In Progress", { exact: true })).toHaveCount(0);
+    await expect(screen.getByRole("region", "In progress", { exact: true })).toHaveCount(0);
     const upNextAfterStop = screen.getByRole("region", "Up Next", { exact: true });
     await expect(upNextAfterStop.getByRole("link", new RegExp(activeInProgress.title))).toBeVisible();
     await expect(upNextAfterStop.getByText(/Stopped/)).toHaveCount(0);
@@ -693,9 +648,15 @@ test("waits for external progress and resumes the original delivery", async ({ a
   await app.open("/board");
   const client = createClient({ baseUrl: new URL(await browser.url()).origin });
 
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Wait fixture " + randomUUID().slice(0, 8), provider: "faux", modelId: "echo" },
+    throwOnError: true,
+  });
+
   const { data: task } = await createTask({
     client,
-    body: { title: `External review ${randomUUID()}`, assigneeBotId: "default", status: "in_progress" },
+    body: { title: `External review ${randomUUID()}`, assigneeBotId: bot.id, status: "in_progress" },
     throwOnError: true,
   });
 
@@ -710,7 +671,7 @@ test("waits for external progress and resumes the original delivery", async ({ a
     const waiting = screen.getByRole("region", "Waiting", { exact: true });
     await expect(waiting.getByRole("link", /Maintainer review/)).toBeVisible();
     await expect(
-      screen.getByRole("region", "In Progress", { exact: true }).getByRole("link", new RegExp(task.title)),
+      screen.getByRole("region", "In progress", { exact: true }).getByRole("link", new RegExp(task.title)),
     ).toHaveCount(0);
     await expect(waiting.getByRole("combobox")).toHaveCount(0);
     await expect(waiting.getByText("Manual")).toHaveCount(0);

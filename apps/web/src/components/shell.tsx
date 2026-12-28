@@ -1,7 +1,7 @@
-import { WorkProvider } from "./work-state";
+import { WorkContext, WorkProvider } from "./work-state";
 import { commandDigit, workspaceCommand, hasOpenOverlay, isEditable } from "../lib/keyboard";
 import { KeyboardHelp } from "./keyboard-help";
-import { buttonVariants } from "./ui/button";
+import { Button, buttonVariants } from "./ui/button";
 import { BotCreateDialog } from "./bot-create-dialog";
 import { QuotaScope, useOpenQuota } from "./provider-quota";
 import { BotContext } from "../lib/bot-scope";
@@ -9,7 +9,16 @@ import { useChangeStream } from "../lib/change-stream";
 import { scheduleWorkspaceWarmup } from "../lib/prefetch";
 import { queryClient } from "../lib/queries";
 import { preloadCoreRoutes } from "../lib/route-preload";
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Outlet, useBlocker, useRouter, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { getMainSessionOptions } from "../api/generated/@tanstack/react-query.gen";
@@ -44,6 +53,7 @@ import { SearchDialog } from "./search-dialog";
 import { useSystemTheme } from "./theme";
 import { isMobileTabRoot, mobileBackLabel, mobileParentRoute } from "../lib/mobile-nav";
 import { MobileTabBar } from "./mobile-tab-bar";
+import { cn } from "../lib/utils";
 
 const sidebarKey = "dex-sidebar";
 const sidebarWidthKey = "dex-sidebar-width";
@@ -155,7 +165,9 @@ function WorkspaceShell({ thinShell }: { thinShell: boolean }) {
   return (
     <NavigationContext.Provider value={navigation}>
       <QuotaScope>
-        <FullShell thinShell={thinShell} />
+        <WorkProvider>
+          <FullShell thinShell={thinShell} />
+        </WorkProvider>
       </QuotaScope>
     </NavigationContext.Provider>
   );
@@ -257,7 +269,6 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   const nativeNav = useNativeNav();
   const openQuota = useOpenQuota();
   const { model, attention: attentionCount, errors } = useNavigation();
-  const attention = attentionCount > 0;
   const statuses = new Map(model.bots.map((bot) => [bot.id, bot.status]));
 
   const [menu, setMenu] = useState(false);
@@ -265,9 +276,11 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   const [search, setSearch] = useState<{ botId?: string } | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const searchOpener = useRef<HTMLElement | null>(null);
-  const sessionRailToggle = useRef<(() => void) | null>(null);
+  const work = useContext(WorkContext)!;
+  const [dockedBoard, setDockedBoard] = useState(false);
+  const sessionRailToggle = useRef<((search?: boolean) => void) | null>(null);
 
-  const registerSessionRail = useCallback((toggle: (() => void) | null) => {
+  const registerSessionRail = useCallback((toggle: ((search?: boolean) => void) | null) => {
     sessionRailToggle.current = toggle;
   }, []);
 
@@ -314,6 +327,26 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   const location = useRouterState({ select: (s) => s.location });
   const { pathname: path, searchStr } = location;
   const tabRoot = isMobileTabRoot(path);
+  const chat = /^\/b\/[^/]+(?:\/s\/\d+)?\/?$/.test(path);
+  const boardRoot = /^\/board\/?$/.test(path);
+
+  const boardAttentionInWeb = boardRoot || (chat && (dockedBoard || phone || !desktop));
+  const navAttention = boardAttentionInWeb ? 0 : attentionCount;
+
+  const taskReturn = path.startsWith("/board/") ? work.drawerReturn : null;
+  const parentHref = taskReturn ?? mobileParentRoute(path, searchStr);
+
+  const clearDrawerAfterNavigation = useEffectEvent((href: string, taskDetail: boolean) => {
+    if (work.drawerReturn && !taskDetail && href !== work.drawerReturn) {
+      work.setDrawerReturn(null);
+      work.setDrawer(false);
+    }
+  });
+
+  useEffect(() => {
+    clearDrawerAfterNavigation(path + searchStr, !boardRoot && path.startsWith("/board/"));
+  }, [path, searchStr, boardRoot]);
+
   const shown = useRef(path);
   // The drawer closes when the page changes.
   const [menuPath, setMenuPath] = useState(path);
@@ -372,7 +405,13 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   );
 
   const receiveCommand = useEffectEvent((command: NativeCommand | "help") => {
-    if (hasOpenOverlay() && !(menu && command === "toggle-sidebar") && command !== "toggle-session-rail") {
+    const boardDrawer = command === "switcher" ? document.querySelector(".dex-session-drawer") : null;
+
+    if (
+      hasOpenOverlay(boardDrawer) &&
+      !(menu && command === "toggle-sidebar") &&
+      command !== "toggle-session-rail"
+    ) {
       return;
     }
 
@@ -384,7 +423,13 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
         changeSearch(true);
         break;
       case "switcher":
-        changeSearch(true, routeBot);
+        if (sessionRailToggle.current) sessionRailToggle.current(true);
+        else {
+          work.setSearchRequest((value) => value + 1);
+
+          if (!boardRoot) void router.navigate({ to: "/board" });
+        }
+
         break;
       case "toggle-sidebar":
         if (nativeNav.active) {
@@ -484,7 +529,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
       return;
     }
 
-    void router.navigate({ href: mobileParentRoute(path, searchStr) });
+    void router.navigate({ href: parentHref });
   });
 
   const receiveShare = useEffectEvent((share: NativeShare) => {
@@ -522,6 +567,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
         tabRoot,
         overlays,
         providerErrors: errors,
+        boardAttentionInWeb,
       });
     }
   });
@@ -548,9 +594,10 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
         tabRoot,
         overlays,
         providerErrors: errors,
+        boardAttentionInWeb,
       });
     }
-  }, [thinShell, nativeNav.active, path, tabRoot, overlays, errors]);
+  }, [thinShell, nativeNav.active, path, tabRoot, overlays, errors, boardAttentionInWeb]);
 
   useEffect(() => {
     if (thinShell) postNativeHost({ op: "badge", count: attentionCount });
@@ -559,15 +606,18 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   const shell = useMemo(() => {
     return {
       phone,
+      boardBack: taskReturn ?? undefined,
       mobileBack:
         phone && !tabRoot
-          ? { href: mobileParentRoute(path, searchStr), label: mobileBackLabel(path, searchStr) }
+          ? { href: parentHref, label: taskReturn ? "Back to Board" : mobileBackLabel(path, searchStr) }
           : undefined,
       openSearch: () => changeSearch(true),
-      openSwitcher: () => changeSearch(true, routeBot),
-      switcherOpen: !!search,
       sidebar: {
-        open: nativeNav.active ? nativeNav.sidebarOpen : desktop ? sidebarOpen : padTouch,
+        open: nativeNav.active
+          ? nativeNav.sidebarOpen
+          : thinShell
+            ? padTouch || (desktop && sidebarOpen)
+            : !phone,
         toggle: nativeNav.active
           ? requestNativeSidebarToggle
           : desktop
@@ -575,12 +625,15 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
             : padTouch
               ? togglePad
               : () => setMenu((open) => !open),
-        attention,
+        attention: navAttention > 0,
       },
       registerSessionRail,
+      reportDockedBoard: setDockedBoard,
     };
   }, [
-    attention,
+    navAttention,
+    parentHref,
+    taskReturn,
     changeSearch,
     desktop,
     nativeNav.active,
@@ -588,11 +641,10 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
     padTouch,
     path,
     phone,
-    registerSessionRail,
-    routeBot,
-    search,
-    searchStr,
     sidebarOpen,
+    thinShell,
+    registerSessionRail,
+    searchStr,
     tabRoot,
     togglePad,
     toggleSidebar,
@@ -630,6 +682,15 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
     };
 
     const focusTitle = () => {
+      const main = document.getElementById("main");
+      const active = document.activeElement;
+
+      if (main !== active && main?.contains(active)) {
+        stop();
+
+        return;
+      }
+
       const title = document.querySelector<HTMLElement>('#main [id="page-title"]:not([inert] *)');
 
       if (!title) return;
@@ -672,7 +733,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
             path={path}
             openBot={routeBot}
             statuses={statuses}
-            attentionCount={attentionCount}
+            attentionCount={navAttention}
             className="w-[320px]"
             mobileDrawer={false}
             onSearch={shell.openSearch}
@@ -695,7 +756,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
             path={path}
             openBot={routeBot}
             statuses={statuses}
-            attentionCount={attentionCount}
+            attentionCount={navAttention}
             className="hidden sm:flex lg:hidden"
             compact
             onSearch={shell.openSearch}
@@ -719,7 +780,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
             path={path}
             openBot={routeBot}
             statuses={statuses}
-            attentionCount={attentionCount}
+            attentionCount={navAttention}
             className="hidden lg:flex"
             compact={false}
             resize={{
@@ -741,16 +802,30 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
             }
           />
         ) : null}
+        {!nativeNav.active && !padTouch && !thinShell ? (
+          <Sidebar
+            path={path}
+            openBot={routeBot}
+            statuses={statuses}
+            attentionCount={navAttention}
+            compact
+            className={cn("hidden sm:flex", sidebarOpen && "lg:hidden")}
+            onSearch={shell.openSearch}
+            lead={
+              <Button variant="ghost" size="icon-sm" aria-label="Show sidebar" onClick={shell.sidebar.toggle}>
+                <PanelLeft />
+              </Button>
+            }
+          />
+        ) : null}
         <div className="flex min-w-0 flex-1 flex-col">
           <main id="main" tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 outline-none">
             <BotContext.Provider value={routeBot ?? lastBot ?? "default"}>
-              <WorkProvider>
-                <Outlet />
-              </WorkProvider>
+              <Outlet />
             </BotContext.Provider>
           </main>
           {!nativeNav.active && phone && tabRoot && overlays === 0 && !keyboardOpen ? (
-            <MobileTabBar attention={attentionCount} providerErrors={errors} />
+            <MobileTabBar attention={navAttention} providerErrors={errors} />
           ) : null}
         </div>
       </div>
@@ -764,7 +839,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
             path={path}
             openBot={routeBot}
             statuses={statuses}
-            attentionCount={attentionCount}
+            attentionCount={navAttention}
             className="max-w-[85vw]"
             compact={false}
             mobileDrawer
@@ -785,8 +860,6 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
       {nativeNav.active && creatingBot ? <BotCreateDialog onClose={() => setCreatingBot(false)} /> : null}
       <SearchDialog
         open={!!search}
-        botId={search?.botId}
-        currentBotId={routeBot}
         onOpenChange={(open) => changeSearch(open)}
         returnFocus={() => {
           const opener = searchOpener.current;
@@ -797,7 +870,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
           return (
             [
               ...document.querySelectorAll<HTMLElement>(
-                'button[aria-label^="Open navigation"], button[aria-label="Search bots and sessions"]',
+                'button[aria-label^="Open navigation"], button[aria-label="Search workspace"]',
               ),
             ].find((button) => button.getClientRects().length > 0) ?? true
           );
