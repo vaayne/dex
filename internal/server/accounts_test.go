@@ -219,7 +219,7 @@ func TestUserManagementRejectsLegacyAndNonAdminAccess(t *testing.T) {
 	call(admin, http.MethodPut, path+"/grants", strings.Replace(body, "true", "false", 1), http.StatusNoContent, nil)
 	call(admin, http.MethodGet, fmt.Sprintf("%s%d/history?before=100", base, shared.Id), "", http.StatusOK, nil)
 	call(admin, http.MethodGet, fmt.Sprintf("%s%d/events", base, shared.Id), "", http.StatusOK, nil)
-	call(admin, http.MethodPost, fmt.Sprintf("%s%d/messages", base, shared.Id), `{"text":"after revoke"}`, http.StatusForbidden, nil)
+	call(admin, http.MethodPost, fmt.Sprintf("%s%d/messages", base, shared.Id), `{"id":"00000000-0000-4000-8000-000000000001","text":"after revoke"}`, http.StatusForbidden, nil)
 	call(admin, http.MethodPut, path+"/grants", body, http.StatusNoContent, nil)
 	call(created.Token, http.MethodPut, sharing, strings.Replace(share, "true", "false", 1), http.StatusNoContent, nil)
 	call(created.Token, http.MethodPut, sharing, share, http.StatusNoContent, nil)

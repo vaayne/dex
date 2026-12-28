@@ -6,11 +6,12 @@ import { web } from "@e2e-dev/web";
 const fixtureBin = join(dirname(fileURLToPath(import.meta.url)), "tests", "fixtures", "bin");
 
 const binary = process.env.DEX_E2E_BINARY;
+const token = process.env.APP_URL ? undefined : process.env.DEX_E2E_TOKEN;
 
 export default {
   targets: [
     {
-      engine: web(),
+      engine: web(token ? { headers: { authorization: `Bearer ${token}` } } : {}),
       app: {
         url: process.env.APP_URL ?? "http://127.0.0.1:0",
         command: {
@@ -28,6 +29,7 @@ export default {
           cwd: "../..",
           env: {
             DEX_FAKE_MODEL: "1",
+            ...(token ? { DEX_TOKEN: token } : {}),
             DEX_E2E_SSH_STATE_DIR: "apps/web/.e2e/ssh",
             DEX_E2E_OAR_SCRIPT: "apps/web/tests/fixtures/oar-dexoar.mjs",
             PATH: `${fixtureBin}:${process.env.PATH ?? ""}`,

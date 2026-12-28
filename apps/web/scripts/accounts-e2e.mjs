@@ -165,6 +165,23 @@ async function browserScenario() {
     await call(owner.request, "GET", "/api/settings/prompts/" + memberPrompt, 404);
     await call(member.request, "GET", "/api/settings/prompts/" + ownerPrompt, 404);
 
+    const main = await call(member.request, "GET", bot + "/sessions/main", 200);
+    const ownerMain = await call(owner.request, "GET", bot + "/sessions/main", 200);
+    assert.notEqual(main.id, ownerMain.id);
+    const noticeHistory = bot + "/sessions/" + main.id + "/history?beforeNotification=unknown";
+    const ownNotices = await call(member.request, "GET", noticeHistory, 200);
+    assert.deepEqual(ownNotices.notifications, []);
+    await call(owner.request, "GET", noticeHistory, 404);
+
+    const memberBots = await call(member.request, "GET", "/api/bots", 200);
+    const sharedStudio = memberBots.bots.find(({ id }) => id === "studio");
+    assert.ok(sharedStudio, "Member can see the shared Bot");
+    assert.ok(!sharedStudio.modelId, "Member does not inherit the owner's model");
+    await call(member.request, "PUT", bot + "/sessions/" + main.id + "/settings", 200, {
+      provider: "browser-provider",
+      modelId: "browser-model",
+    });
+
     console.log("Administrator and member Automation controls");
     await mkdir(screenshots, { recursive: true, mode: 0o700 });
 
@@ -212,9 +229,11 @@ async function browserScenario() {
     await call(owner.request, "GET", "/api/integrations/skills/member-studio", 404);
     await call(member.request, "GET", "/api/integrations/skills/owner-studio", 404);
 
-    for (const [path, name] of [
-      ["/sessions", "All sessions"],
+    await member.goto(origin + "/sessions");
+    await member.waitForURL(origin + "/board");
+    await member.getByRole("textbox", { name: "Task title" }).waitFor();
 
+    for (const [path, name] of [
       ["/automations", "Automations"],
       ["/integrations?section=events", "Events"],
       ["/integrations?section=mcp", "MCP"],
@@ -229,12 +248,13 @@ async function browserScenario() {
     console.log("Account Provider form and endpoint credential boundary");
     await member.getByRole("button", { name: "Add provider", exact: true }).click();
     const addProvider = member.getByRole("dialog", { name: "Add provider" });
-    await addProvider.getByLabel("API Base").fill("http://provider.example.invalid/v1");
-    await addProvider.getByRole("button", { name: "Save provider" }).click();
-    await addProvider.getByText("Enter an HTTPS URL.", { exact: true }).waitFor();
-    await addProvider.getByText("Enter at least one model ID.", { exact: true }).waitFor();
-    assert.equal(await addProvider.getByText("CLI", { exact: true }).count(), 0);
-    await addProvider.getByRole("button", { name: "Cancel", exact: true }).click();
+    await addProvider.getByRole("button", { name: "Generic", exact: true }).click();
+    const connectProvider = member.getByRole("dialog", { name: "Connect Generic" });
+    await connectProvider.getByLabel("API Base").fill("http://provider.example.invalid/v1");
+    await connectProvider.getByRole("button", { name: "Save provider" }).click();
+    await connectProvider.getByText("Enter an HTTPS URL.", { exact: true }).waitFor();
+    await connectProvider.getByText("Enter at least one model ID.", { exact: true }).waitFor();
+    await connectProvider.getByRole("button", { name: "Cancel", exact: true }).click();
 
     await owner.goto(origin + "/settings/providers");
     await owner.getByRole("button", { name: "Edit Browser model", exact: true }).click();
@@ -243,23 +263,11 @@ async function browserScenario() {
     await editProvider.getByLabel("API Base").fill("https://provider.example.invalid/v1");
     assert.equal(await editProvider.getByLabel("API Key").inputValue(), "");
     await editProvider.getByRole("button", { name: "Save changes" }).click();
-    await editProvider.getByText("Enter a key for the new endpoint.", { exact: true }).last().waitFor();
+    await editProvider.getByText("Enter a key for this connection.", { exact: true }).last().waitFor();
     await editProvider.getByRole("button", { name: "Cancel", exact: true }).click();
 
     await member.goto(origin + "/artifacts");
     await member.getByText("No artifacts yet", { exact: true }).waitFor();
-
-    const main = await call(member.request, "GET", bot + "/sessions/main", 200);
-    const ownerMain = await call(owner.request, "GET", bot + "/sessions/main", 200);
-    assert.notEqual(main.id, ownerMain.id);
-    const noticeHistory = bot + "/sessions/" + main.id + "/history?beforeNotification=unknown";
-    const ownNotices = await call(member.request, "GET", noticeHistory, 200);
-    assert.deepEqual(ownNotices.notifications, []);
-    await call(owner.request, "GET", noticeHistory, 404);
-    await call(member.request, "PUT", bot + "/sessions/" + main.id + "/settings", 200, {
-      provider: "browser-provider",
-      modelId: "browser-model",
-    });
 
     await member.goto(origin + "/integrations?section=events");
     await member.getByRole("button", { name: "Add Event", exact: true }).filter({ visible: true }).click();
@@ -354,14 +362,14 @@ async function browserScenario() {
         await taskLink.waitFor();
         await page.getByText("Loading attention items…", { exact: true }).waitFor({ state: "hidden" });
 
-        if (mobile) {
-          await taskLink.click();
-        } else {
+        if (!mobile) {
           await page
             .getByRole("navigation", { name: "Bots", exact: true })
             .getByRole("link", { name: /^Studio/ })
             .waitFor();
         }
+
+        await taskLink.click();
 
         await page.getByRole("heading", { name: "Prepare the materials", exact: true }).waitFor();
         await page

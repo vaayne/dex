@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
-import { chromium } from "playwright-core";
+import { chromium, type Page } from "playwright-core";
 import { createClient } from "../src/api/generated/client";
 import {
   createBot,
@@ -14,6 +14,47 @@ import {
   sendMessage,
   updateTask,
 } from "../src/api/generated/sdk.gen";
+
+const fixtureToken = process.env.APP_URL ? undefined : process.env.DEX_E2E_TOKEN;
+
+function fixtureAuthorization(url: string) {
+  const { protocol, hostname } = new URL(url);
+
+  if (fixtureToken && protocol === "http:" && hostname === "127.0.0.1") {
+    return `Bearer ${fixtureToken}`;
+  }
+}
+
+function fixtureClient(baseUrl: string) {
+  const authorization = fixtureAuthorization(baseUrl);
+
+  return createClient({
+    baseUrl,
+    headers: authorization ? { authorization } : undefined,
+  });
+}
+
+function fixtureFetch(url: string, options?: RequestInit) {
+  const headers = new Headers(options?.headers);
+
+  const authorization = fixtureAuthorization(url);
+
+  if (authorization) headers.set("authorization", authorization);
+
+  return fetch(url, { ...options, headers, redirect: "error" });
+}
+
+async function openFixturePage(page: Page, url: string) {
+  if (fixtureAuthorization(url)) {
+    const response = await page.request.post(new URL("/api/session", url).href, {
+      data: { token: fixtureToken },
+      maxRedirects: 0,
+    });
+    expect(response.status(), "The browser signed in for the design contract").toBe(204);
+  }
+
+  await page.goto(url);
+}
 
 const coreRoutes = ["/", "/board", "/settings"] as const;
 
@@ -350,10 +391,10 @@ test.describe("design contracts", () => {
   }) => {
     await app.open("/");
     const baseUrl = new URL(await browser.url()).origin;
-    const botRes = await fetch(`${baseUrl}/api/bots/default`);
+    const botRes = await fixtureFetch(`${baseUrl}/api/bots/default`);
     const bot = await botRes.json();
 
-    await fetch(`${baseUrl}/api/bots/default`, {
+    await fixtureFetch(`${baseUrl}/api/bots/default`, {
       method: "PUT",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ ...bot, provider: "faux", modelId: "echo" }),
@@ -457,7 +498,7 @@ test.describe("design contracts", () => {
     const ownerName = `Avatar contract ${Date.now()}`;
 
     const ownerBot = await (
-      await fetch(`${boardBaseUrl}/api/bots`, {
+      await fixtureFetch(`${boardBaseUrl}/api/bots`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ name: ownerName, provider: "faux", modelId: "tool" }),
@@ -467,7 +508,7 @@ test.describe("design contracts", () => {
     // SAFETY: the create response above always carries the new bot's id.
     const owner = ownerBot.id as string;
 
-    const client = createClient({ baseUrl: boardBaseUrl });
+    const client = fixtureClient(boardBaseUrl);
     const readyTitle = `Avatar contract task ${randomUUID()}`;
 
     const { data: ready } = await createTask({
@@ -490,13 +531,13 @@ test.describe("design contracts", () => {
         (candidate) => candidate !== currentSpec,
       ) ?? "bloub:flat:ghost:purple";
 
-    await fetch(`${boardBaseUrl}/api/bots/${owner}`, {
+    await fixtureFetch(`${boardBaseUrl}/api/bots/${owner}`, {
       method: "PUT",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ ...ownerBot, avatar: chosenAvatar }),
     });
 
-    const pinnedBot = await (await fetch(`${boardBaseUrl}/api/bots/${owner}`)).json();
+    const pinnedBot = await (await fixtureFetch(`${boardBaseUrl}/api/bots/${owner}`)).json();
 
     expect(pinnedBot.avatar, "bot accepts the pinned Bloub avatar").toBe(chosenAvatar);
     await app.open("/board");
@@ -810,7 +851,7 @@ test.describe("design contracts", () => {
     await expect(screen.getByRole("link", "General")).toBeVisible();
 
     await browser.setViewport({ width: 1280, height: 800 });
-    const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+    const client = fixtureClient(new URL(await browser.url()).origin);
 
     const { data: task } = await createTask({
       client,
@@ -927,7 +968,7 @@ test("the main pane floats on desktop browsers and macOS desktop hosts, staying 
 
   try {
     const touch = await touchBrowser.newPage({ viewport: { width: 1440, height: 900 }, hasTouch: true });
-    await touch.goto(await browser.url());
+    await openFixturePage(touch, await browser.url());
     const touchPane = touch.locator(".dex-main-pane");
 
     await touchPane.waitFor({ state: "visible" });
@@ -973,7 +1014,7 @@ test("page titles, the Chat welcome, and Markdown headings use Newsreader", asyn
   await expect(title).toHaveText("General");
   expect(await titleFont()).toContain("Newsreader");
 
-  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+  const client = fixtureClient(new URL(await browser.url()).origin);
 
   const { data: bot } = await createBot({
     client,
@@ -1210,7 +1251,7 @@ for (const theme of ["light", "dark"] as const) {
     await browser.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
     await app.open("/board");
 
-    const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+    const client = fixtureClient(new URL(await browser.url()).origin);
 
     const { data: bot } = await createBot({
       client,
@@ -1294,7 +1335,7 @@ for (const theme of ["light", "dark"] as const) {
       .poll(() => browser.evaluate(() => getComputedStyle(document.documentElement).colorScheme))
       .toBe(theme);
 
-    const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+    const client = fixtureClient(new URL(await browser.url()).origin);
 
     const { data: task } = await createTask({
       client,
@@ -1355,7 +1396,7 @@ for (const theme of ["light", "dark"] as const) {
       .poll(() => browser.evaluate(() => getComputedStyle(document.documentElement).colorScheme))
       .toBe(theme);
 
-    const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+    const client = fixtureClient(new URL(await browser.url()).origin);
 
     const { data: bot } = await createBot({
       client,
@@ -1401,7 +1442,7 @@ for (const theme of ["light", "dark"] as const) {
       .poll(() => browser.evaluate(() => getComputedStyle(document.documentElement).colorScheme))
       .toBe(theme);
 
-    const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+    const client = fixtureClient(new URL(await browser.url()).origin);
 
     const { data: bot } = await createBot({
       client,
@@ -1445,7 +1486,7 @@ for (const theme of ["light", "dark"] as const) {
     await browser.setViewport({ width: 1440, height: 900 });
     await browser.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
     await app.open("/");
-    const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+    const client = fixtureClient(new URL(await browser.url()).origin);
 
     const { data: task } = await createTask({
       client,
@@ -1633,7 +1674,7 @@ test("touch users can tap outside a compact Wrap button without activating Copy"
   browser,
 }) => {
   await app.open("/b/default");
-  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+  const client = fixtureClient(new URL(await browser.url()).origin);
 
   const { data: bot } = await createBot({
     client,
@@ -1646,7 +1687,7 @@ test("touch users can tap outside a compact Wrap button without activating Copy"
 
   try {
     const page = await instance.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
-    await page.goto(await browser.url());
+    await openFixturePage(page, await browser.url());
     await page.getByRole("textbox", { name: /^Message / }).fill("```ts\nconst sample = 1;\n```");
     await page.getByRole("button", { name: "Send message", exact: true }).tap();
     const wraps = page.getByRole("button", { name: "Wrap", exact: true });

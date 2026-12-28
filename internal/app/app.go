@@ -127,6 +127,7 @@ type App struct {
 	accountChannels *accountChannelHub
 	sysops          *sysops.Manager
 	handler         http.Handler
+	sessions        *session.Service
 	bots            *channelRegistry
 	jobs            *scheduler.Scheduler
 	cancel          context.CancelFunc
@@ -481,7 +482,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		_ = envs.Close(context.WithoutCancel(ctx))
 		return nil, errors.Join(err, chats.Close(context.WithoutCancel(ctx)), eventHost.Close(), conn.Close())
 	}
-	app := &App{queueDream: queueDream, dataLock: lock, db: conn, chats: chats, envs: envs, accountRunners: machines, accountChannels: channelHub, pluginHost: eventHost, sysops: system, jobs: jobs, cancel: cancel, handler: apiHandler}
+	app := &App{queueDream: queueDream, dataLock: lock, db: conn, chats: chats, envs: envs, accountRunners: machines, accountChannels: channelHub, pluginHost: eventHost, sysops: system, jobs: jobs, cancel: cancel, handler: apiHandler, sessions: sessions}
 	app.wg.Go(func() { sessions.Run(runCtx) })
 	jobs.Start(runCtx)
 	return app, nil

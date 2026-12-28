@@ -36,7 +36,7 @@ func TestUserNotifyFileReplayDoesNotPublishOrQueueAgain(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(workspace, "report.txt"), []byte("report"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	sessions := a.bots.sessions
+	sessions := a.sessions
 	if err := sqlc.New(a.db).UpdateBotSettings(t.Context(), sqlc.UpdateBotSettingsParams{ID: DefaultBotID, Name: "Bot", ModelProvider: "faux", ModelID: "tool", ThinkingLevel: "off"}); err != nil {
 		t.Fatal(err)
 	}

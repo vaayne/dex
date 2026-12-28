@@ -207,7 +207,11 @@ AND (p.owner_id=u.id OR (p.shareable=1 AND EXISTS (
     SELECT 1 FROM resource_grants g WHERE g.kind='provider' AND g.resource_id=p.id AND g.user_id=u.id AND g.revoked_at IS NULL)));
 
 -- name: VisibleBots :many
-SELECT b.id,b.name,b.avatar, CAST(coalesce(m.id, 0) AS INTEGER) AS main_session_id
+SELECT b.id,b.name,b.avatar, CAST(coalesce(m.id, 0) AS INTEGER) AS main_session_id,
+    CAST(CASE WHEN m.model_provider <> '' OR m.model_id <> '' THEN m.model_provider
+        WHEN b.owner_id = w.user_id THEN b.model_provider ELSE '' END AS TEXT) AS model_provider,
+    CAST(CASE WHEN m.model_provider <> '' OR m.model_id <> '' THEN m.model_id
+        WHEN b.owner_id = w.user_id THEN b.model_id ELSE '' END AS TEXT) AS model_id
 FROM bots b JOIN bot_workspaces w ON w.bot_id=b.id
 LEFT JOIN sessions m ON m.bot_id=b.id AND m.user_id=w.user_id AND m.channel_key='main'
 JOIN users u ON u.id=w.user_id AND u.disabled_at IS NULL

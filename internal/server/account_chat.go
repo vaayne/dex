@@ -35,7 +35,7 @@ func (h *accountHandler) ListBots(ctx context.Context, _ api.ListBotsRequestObje
 	}
 	out := api.ListBots200JSONResponse{Bots: []api.Bot{}}
 	for _, b := range rows {
-		view := api.Bot{ID: b.ID, Name: b.Name, Avatar: b.Avatar}
+		view := api.Bot{ID: b.ID, Name: b.Name, Avatar: b.Avatar, Provider: b.ModelProvider, ModelID: b.ModelID}
 		if b.MainSessionID != 0 {
 			view.Activity = &bot.Activity{MainSessionID: b.MainSessionID}
 		}

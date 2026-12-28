@@ -1754,7 +1754,11 @@ func (q *Queries) UnpinnedInstallationHistory(ctx context.Context, arg UnpinnedI
 }
 
 const visibleBots = `-- name: VisibleBots :many
-SELECT b.id,b.name,b.avatar, CAST(coalesce(m.id, 0) AS INTEGER) AS main_session_id
+SELECT b.id,b.name,b.avatar, CAST(coalesce(m.id, 0) AS INTEGER) AS main_session_id,
+    CAST(CASE WHEN m.model_provider <> '' OR m.model_id <> '' THEN m.model_provider
+        WHEN b.owner_id = w.user_id THEN b.model_provider ELSE '' END AS TEXT) AS model_provider,
+    CAST(CASE WHEN m.model_provider <> '' OR m.model_id <> '' THEN m.model_id
+        WHEN b.owner_id = w.user_id THEN b.model_id ELSE '' END AS TEXT) AS model_id
 FROM bots b JOIN bot_workspaces w ON w.bot_id=b.id
 LEFT JOIN sessions m ON m.bot_id=b.id AND m.user_id=w.user_id AND m.channel_key='main'
 JOIN users u ON u.id=w.user_id AND u.disabled_at IS NULL
@@ -1766,6 +1770,8 @@ type VisibleBotsRow struct {
 	Name          string `json:"name"`
 	Avatar        string `json:"avatar"`
 	MainSessionID int64  `json:"main_session_id"`
+	ModelProvider string `json:"model_provider"`
+	ModelID       string `json:"model_id"`
 }
 
 func (q *Queries) VisibleBots(ctx context.Context, userID string) ([]VisibleBotsRow, error) {
@@ -1782,6 +1788,8 @@ func (q *Queries) VisibleBots(ctx context.Context, userID string) ([]VisibleBots
 			&i.Name,
 			&i.Avatar,
 			&i.MainSessionID,
+			&i.ModelProvider,
+			&i.ModelID,
 		); err != nil {
 			return nil, err
 		}
