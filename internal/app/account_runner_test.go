@@ -748,10 +748,26 @@ func TestUserManagesPersonalRunner(t *testing.T) {
 	for _, token := range tokens[1:] {
 		call(token, "GET", "/api/system/status", nil, 403)
 	}
+	const backupPath = "/api/system/backup"
+	var backup api.BackupSystemDatabase200JSONResponse
+	call(tokens[1], "POST", backupPath, nil, 403)
+	if err := json.Unmarshal(call(owner, "POST", backupPath, nil, 200), &backup); err != nil {
+		t.Fatal(err)
+	}
+	if !filepath.IsLocal(backup.Name) || filepath.Base(backup.Name) != backup.Name {
+		t.Fatalf("invalid backup name in metadata: %q", backup.Name)
+	}
+	info, err := os.Stat(filepath.Join(dir, "backups", backup.Name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if backup.CreatedAt <= 0 || info.Size() != backup.SizeBytes || info.Mode().Perm() != 0o600 {
+		t.Fatalf("unexpected backup metadata or permissions: %+v, %v", backup, info.Mode())
+	}
 	for _, path := range []string{
 		"POST /api/maintenance", "DELETE /api/maintenance", "PUT /api/system/settings",
 		"POST /api/system/check-update", "POST /api/system/upgrade", "POST /api/system/restart",
-		"POST /api/system/cancel", "POST /api/system/backup", "GET /api/system/logs",
+		"POST /api/system/cancel", "GET /api/system/logs",
 		"POST /api/settings/oar-runtimes", "POST /api/settings/oar-setup", "GET /api/settings/preview", "PUT /api/settings/preview",
 		"POST /api/settings/runners/probe",
 	} {

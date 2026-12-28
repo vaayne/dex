@@ -3,7 +3,7 @@ abortSession	POST /api/bots/{botId}/sessions/{sessionId}/abort	any-user
 acquireMaintenance	POST /api/maintenance	restricted
 archiveBot	POST /api/bots/{botId}/archive	any-user
 attachHeldEvent	POST /api/events/held/{eventId}/attach	any-user
-backupSystemDatabase	POST /api/system/backup	restricted
+backupSystemDatabase	POST /api/system/backup	admin-only
 beginFeishu	POST /api/bots/{botId}/channels/feishu/registration	any-user
 beginTelegramManagedSetup	POST /api/bots/{botId}/channels/telegram/managed	restricted
 beginWechatLogin	POST /api/bots/{botId}/channels/wechat/login	any-user

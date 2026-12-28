@@ -272,7 +272,9 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		}
 		chats.SetCLI(machines, accountMCP)
 		channelHub := newAccountChannelHub(runCtx, conn, cfg, sessions, chats, changes, secrets)
+		system := sysops.New(sysops.Config{DB: conn, DataDir: cfg.DataDir, Version: cfg.Version})
 		apiHandler := server.NewWithContext(runCtx, server.Config{
+			System:    system,
 			AccountDB: conn, AccountChat: chats.For, AccountProviderTransport: cfg.AccountProviderTransport, AccountVault: secrets, Settings: prefs, Tasks: tasks, Sessions: sessions,
 			Automations: automations, Changes: changes, Version: cfg.Version, Events: events, PluginHost: eventHost,
 			Runners: machines, CLIMCP: accountMCP, DataDir: cfg.DataDir, ReleaseBase: cfg.ReleaseBase,
@@ -337,7 +339,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			machines.Close()
 			return nil, errors.Join(err, chats.Close(context.WithoutCancel(ctx)), eventHost.Close(), conn.Close())
 		}
-		app := &App{dataLock: lock, db: conn, chats: chats, accountRunners: machines, accountChannels: channelHub, pluginHost: eventHost, jobs: jobs, cancel: cancel, handler: mux}
+		app := &App{dataLock: lock, db: conn, chats: chats, accountRunners: machines, accountChannels: channelHub, pluginHost: eventHost, sysops: system, jobs: jobs, cancel: cancel, handler: mux}
 		app.wg.Go(func() { sessions.Run(runCtx) })
 		jobs.Start(runCtx)
 		return app, nil
@@ -912,6 +914,7 @@ func (a *App) Cancel() { a.cancel() }
 // Close stops business services, closes native execution, and closes business storage.
 func (a *App) Close() error {
 	if a.chats != nil {
+		a.sysops.Close()
 		a.Cancel()
 		a.accountChannels.close()
 		a.accountRunners.Close()

@@ -164,7 +164,9 @@ The host operating system is a separate trust boundary. A local Runner or
 host plugin runs with the Dex process user's OS permissions and can read
 files that user can access. Dex provides no per-account OS sandbox for this
 execution. An operator who can read host files can also read a control
-database backup. The backup API must return metadata only.
+database backup. The administrator can create a backup through the API. The response
+contains the snapshot name, size and creation time. The snapshot file
+uses mode 0600 and stays on the host.
 
 ## Personal Runners
 
