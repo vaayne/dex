@@ -93,7 +93,7 @@ import {
 import { Spinner } from "../feedback";
 import { ChildCard, ResultLine } from "./thread";
 import { FailureDetails } from "./failure-details";
-import { TaskCard } from "./task-card";
+import { TaskCard, TranscriptTaskKeys } from "./task-card";
 import { VersionCard } from "./version-card";
 import { dedupeTaskCards, extractTaskCards, taskCardRef, type TaskCardRef } from "../../lib/task-card";
 import {
@@ -1491,6 +1491,11 @@ export function Transcript({
     return cards;
   }, [grouped]);
 
+  const taskKeys = useMemo(
+    () => [...new Set([...turnTaskCards.values()].flat().map((card) => card.key))].sort().join(","),
+    [turnTaskCards],
+  );
+
   function renderCards(block: ContentBlock) {
     return block.kind === "steps" ? (
       <Steps
@@ -1653,7 +1658,9 @@ export function Transcript({
   return (
     <TranscriptSession.Provider value={sessionId}>
       <TranscriptDisclosure.Provider value={disclosure}>
-        <TranscriptRunners.Provider value={effectiveRunners}>{rows}</TranscriptRunners.Provider>
+        <TranscriptRunners.Provider value={effectiveRunners}>
+          <TranscriptTaskKeys.Provider value={taskKeys}>{rows}</TranscriptTaskKeys.Provider>
+        </TranscriptRunners.Provider>
       </TranscriptDisclosure.Provider>
     </TranscriptSession.Provider>
   );

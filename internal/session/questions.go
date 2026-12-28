@@ -66,16 +66,27 @@ func (s *Service) currentQuestion(ctx context.Context, sessionID int64) (*Questi
 }
 
 func (s *Service) questionView(ctx context.Context, row sqlc.Question) (*Question, error) {
-	q, err := questionOf(row)
-	if err != nil {
-		return nil, err
-	}
+	var answer sql.NullString
 	if row.Status == "answered" {
 		sub, err := s.q.GetSubmission(ctx, row.AnswerSubmissionID.String)
 		if err != nil {
 			return nil, err
 		}
-		q.Answer = strings.TrimSuffix(strings.TrimPrefix(sub.Content, answerPrefix+row.Text+"\n"), outcomeSeparator+row.Outcome.String)
+		answer = sql.NullString{String: sub.Content, Valid: true}
+	}
+	return questionWithAnswer(row, answer)
+}
+
+func questionWithAnswer(row sqlc.Question, answer sql.NullString) (*Question, error) {
+	q, err := questionOf(row)
+	if err != nil {
+		return nil, err
+	}
+	if row.Status == "answered" {
+		if !answer.Valid {
+			return nil, sql.ErrNoRows
+		}
+		q.Answer = strings.TrimSuffix(strings.TrimPrefix(answer.String, answerPrefix+row.Text+"\n"), outcomeSeparator+row.Outcome.String)
 	}
 	return &q, nil
 }

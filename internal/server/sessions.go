@@ -77,14 +77,6 @@ func (h *handler) ListSessions(ctx context.Context, _ api.ListSessionsRequestObj
 	return api.ListSessions200JSONResponse(h.sessionList(ctx, id, sessions)), nil
 }
 
-func (h *handler) ListWorkSessions(ctx context.Context, _ api.ListWorkSessionsRequestObject) (api.ListWorkSessionsResponseObject, error) {
-	sessions, err := h.Sessions.ListWork(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return api.ListWorkSessions200JSONResponse(h.sessionList(ctx, "", sessions)), nil
-}
-
 func (h *handler) sessionList(ctx context.Context, botID string, sessions []session.Session) api.SessionList {
 	out := api.SessionList{Sessions: make([]api.Session, len(sessions))}
 	sources := make([]sessionActivitySource, len(sessions))

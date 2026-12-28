@@ -1,16 +1,10 @@
 -- name: ListTasks :many
 SELECT sqlc.embed(t), CAST(EXISTS (SELECT 1 FROM task_inputs i
-  WHERE i.task_id = t.id AND i.generation = t.generation) AS INTEGER) AS has_inputs,
-  -- Only a Task wake proves delivery. Ordinary links and worker inputs also survive a stop.
-  CAST(CASE WHEN t.responsible_session_id IS NULL THEN coalesce((
-    SELECT s.session_id FROM task_inputs i JOIN submissions s ON s.id = i.submission_id
-    JOIN sessions c ON c.id = s.session_id
-    WHERE i.task_id = t.id AND s.source = 'task' AND c.bot_id = t.assignee_bot_id
-    ORDER BY i.generation DESC, s.created_at DESC LIMIT 1
-  ), 0) ELSE 0 END AS INTEGER) AS previous_delivery_session_id
+  WHERE i.task_id = t.id AND i.generation = t.generation) AS INTEGER) AS has_inputs
 FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE (t.status NOT IN ('done', 'cancelled') OR @include_closed)
   AND (CAST(@bot_id AS TEXT) = '' OR t.assignee_bot_id = @bot_id)
+  AND (CAST(@keys AS TEXT) = '' OR t.number IN (SELECT value FROM json_each(@keys)))
   AND (CAST(@status_filter AS TEXT) = '' OR t.status = @status_filter)
   AND (sqlc.narg(in_review) IS NULL OR (t.status = 'in_review') = CAST(sqlc.narg(in_review) AS INTEGER))
   AND (CAST(@source AS TEXT) = '' OR EXISTS (
@@ -54,3 +48,40 @@ SELECT EXISTS (
     AND json_extract(e.meta_json, '$.planEntryId') = CAST(@entry_id AS INTEGER)
     AND q.status <> 'open'
 );
+
+-- name: ListWorkTasks :many
+-- A Task wake proves delivery after the responsibility fence. Other links
+-- (including worker Sessions) must keep their own rows.
+SELECT t.number, t.title, t.status, t.assignee_bot_id, a.name AS bot_name, t.updated_at,
+  t.responsible_session_id,
+  CAST(coalesce(t.responsible_session_id, (
+    SELECT s.session_id FROM task_inputs i JOIN submissions s ON s.id = i.submission_id
+    JOIN sessions c ON c.id = s.session_id
+    WHERE i.task_id = t.id AND s.source = 'task' AND c.bot_id = t.assignee_bot_id
+    ORDER BY i.generation DESC, s.created_at DESC LIMIT 1
+  ), 0) AS INTEGER) AS delivery_id,
+  -- Match Work.State: live inputs and processes precede attention, then blockers.
+  CAST(t.status = 'in_progress' AND (
+    NOT EXISTS (SELECT 1 FROM task_inputs i WHERE i.task_id=t.id AND i.generation=t.generation)
+    OR (
+      (t.responsible_session_id IS NULL OR NOT EXISTS (
+        SELECT 1 FROM task_inputs i JOIN submissions s ON s.id=i.submission_id
+        WHERE i.task_id=t.id AND i.generation=t.generation AND s.status='pending' AND s.stop_requested=0
+      ) AND NOT EXISTS (
+        SELECT 1 FROM task_inputs i JOIN monitors m ON m.source_submission_id=i.submission_id
+        WHERE i.task_id=t.id AND i.generation=t.generation AND m.kind='command' AND m.state IN ('starting','running')
+      ))
+      AND (t.attention_reason NOT IN ('','delayed') OR NOT EXISTS (
+        SELECT 1 FROM task_inputs i JOIN monitors m ON m.source_submission_id=i.submission_id
+        WHERE i.task_id=t.id AND i.generation=t.generation AND m.wait_for=1 AND m.state='scheduled'
+      ) AND NOT EXISTS (
+        SELECT 1 FROM task_inputs i JOIN questions q ON q.source_submission_id=i.submission_id
+        JOIN submissions s ON s.id=i.submission_id
+        WHERE i.task_id=t.id AND i.generation=t.generation AND q.status='open' AND s.status='done'
+      ))
+    )
+  ) AS INTEGER) AS needs_attention
+FROM tasks t JOIN bots a ON a.id=t.assignee_bot_id
+WHERE (CAST(@active_only AS INTEGER) = 0 OR t.status IN ('in_progress','in_review'))
+  AND (CAST(@bot_id AS TEXT)='' OR t.assignee_bot_id=@bot_id)
+ORDER BY t.updated_at DESC, t.id DESC;

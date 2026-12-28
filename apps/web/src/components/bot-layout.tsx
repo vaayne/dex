@@ -21,7 +21,7 @@ import {
   listBotsOptions,
   listRunnersOptions,
   listWorkSessionsOptions,
-  listTasksOptions,
+  listSessionsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
 import { MainTimeline } from "../routes/session";
 import { commandDigit, hasOpenOverlay, isCommandKey } from "../lib/keyboard";
@@ -47,11 +47,10 @@ import { SideDrawer } from "./dialog";
 import { boardAttentionOptions } from "../lib/board-attention";
 import { sessionDetailOptions } from "../lib/prefetch";
 import { readableSessionTitle } from "../lib/session-title";
-import { isEventSession, refreshRunningSessions } from "../lib/sessions";
+import { isEventSession } from "../lib/sessions";
 import {
   stepSessionCycle,
   switcherCycleTargets,
-  type SwitcherSession,
   switcherTaskAttentionMap,
   type SwitcherCycleSnapshot,
   type SwitcherCycleTarget,
@@ -237,23 +236,11 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
   const chatRoute = onMain || (openSession > 0 && !eventSession);
 
   const work = useContext(WorkContext)!;
-  const bots = useQuery(listBotsOptions()).data?.bots.filter((bot): bot is WorkBot => !!bot.id) ?? [];
-
-  const sessionsQuery = useQuery({
-    ...listWorkSessionsOptions(),
-    enabled: chatRoute,
-    refetchInterval: refreshRunningSessions,
-  });
-
-  const workSessions = sessionsQuery.data?.sessions;
+  const botList = useQuery(listBotsOptions()).data?.bots;
+  const bots = useMemo(() => botList?.filter((bot): bot is WorkBot => !!bot.id) ?? [], [botList]);
 
   const boardAttentionQuery = useQuery({
     ...boardAttentionOptions(),
-    enabled: chatRoute,
-  });
-
-  const tasksQuery = useQuery({
-    ...listTasksOptions({ query: { includeClosed: true } }),
     enabled: chatRoute,
   });
 
@@ -399,14 +386,47 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
   );
 
   const attentionTasks = useMemo(
-    () => switcherTaskAttentionMap(tasksQuery.data?.tasks, boardAttentionQuery.data?.taskAttention),
-    [tasksQuery.data?.tasks, boardAttentionQuery.data?.taskAttention],
+    () => switcherTaskAttentionMap(undefined, boardAttentionQuery.data?.taskAttention),
+    [boardAttentionQuery.data?.taskAttention],
   );
 
-  const rows = workSessions?.filter((row): row is SwitcherSession => !!row.botId) ?? [];
+  const { bot, query, pins, limit } = work.filter;
+  const [search, setSearch] = useState(query.trim());
 
-  const view = workView(bots, rows, tasksQuery.data?.tasks ?? [], boardAttentionQuery.data, work.filter, now);
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(query.trim()), query.trim() ? 150 : 0);
 
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  const workOptions = useMemo(
+    () =>
+      listWorkSessionsOptions({
+        query: {
+          botId: bot || undefined,
+          q: search || undefined,
+          pins: pins.join(",") || undefined,
+          limit: search ? undefined : limit,
+        },
+      }),
+    [bot, search, pins, limit],
+  );
+
+  const sessionsQuery = useQuery({
+    ...workOptions,
+    enabled: isChat && sessionsShown && search === query.trim(),
+    placeholderData: (data, previous) => {
+      const old = previous?.queryKey[0].query;
+
+      return old?.botId === workOptions.queryKey[0].query?.botId &&
+        old?.q === workOptions.queryKey[0].query?.q
+        ? data
+        : undefined;
+    },
+  });
+
+  const page = search === query.trim() ? sessionsQuery.data : undefined;
+  const view = useMemo(() => workView(bots, page, now), [bots, page, now]);
   const sessionShortcuts = view.shortcuts;
 
   const railProps = {
@@ -415,28 +435,38 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
     botId,
     currentSessionId: onMain ? undefined : openSession,
     now,
-    loading: sessionsQuery.isPending || tasksQuery.isPending,
-    error: sessionsQuery.error ?? tasksQuery.error,
+    loading: search !== query.trim() || sessionsQuery.isPending || sessionsQuery.isPlaceholderData,
+    error: sessionsQuery.error,
     onRetry: () => {
-      for (const q of [sessionsQuery, tasksQuery]) if (q.error) void q.refetch();
+      void sessionsQuery.refetch();
     },
   };
 
   useEffect(() => {
     if (!isChat) return;
 
-    const shortcut = (event: KeyboardEvent) => {
+    const shortcut = async (event: KeyboardEvent) => {
       const sessionDigit = commandDigit(event, true);
       const drawer = sessionDigit !== undefined ? document.querySelector(".dex-session-drawer") : null;
 
       if (hasOpenOverlay(drawer)) return;
 
       if (sessionDigit !== undefined) {
-        const match = sessionShortcuts[sessionDigit - 1];
+        event.preventDefault();
+
+        const initialPath = window.location.pathname;
+
+        const hidden = sessionsShown
+          ? undefined
+          : await queryClient.fetchQuery(workOptions).catch(() => undefined);
+
+        if (initialPath !== window.location.pathname) return;
+
+        const shortcuts = sessionsShown ? sessionShortcuts : workView(bots, hidden, Date.now()).shortcuts;
+        const match = shortcuts[sessionDigit - 1];
 
         if (!match) return;
 
-        event.preventDefault();
         setRailDrawerOpen(false);
 
         void navigate(workLink(match));
@@ -450,8 +480,18 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
 
       const direction = event.key === "[" ? 1 : -1;
 
+      event.preventDefault();
+
+      const initialPath = window.location.pathname;
+
+      const list = await queryClient
+        .fetchQuery(listSessionsOptions({ path: { botId } }))
+        .catch(() => undefined);
+
+      if (!list || initialPath !== window.location.pathname) return;
+
       const stepped = stepSessionCycle(cycleRef.current, botId, currentCycleTarget, direction, () =>
-        switcherCycleTargets(botId, currentCycleTarget, recents, workSessions ?? [], {
+        switcherCycleTargets(botId, currentCycleTarget, recents, list.sessions, {
           now: Date.now(),
           unreadKeys,
           attentionTasks,
@@ -460,7 +500,6 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
 
       if (!stepped) return;
 
-      event.preventDefault();
       cycleRef.current = stepped.next;
 
       if (stepped.target === "main") {
@@ -481,7 +520,10 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
     botId,
     currentCycleTarget,
     recents,
-    workSessions,
+    workOptions,
+    bots,
+    sessionsShown,
+    queryClient,
     unreadKeys,
     attentionTasks,
     sessionShortcuts,

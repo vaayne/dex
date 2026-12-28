@@ -150,7 +150,7 @@ menu groups concise icon-backed actions (`Wide width` / `Centered width`,
 `Desktop <Runner>`, separator, `Artifacts`, `Automations`, `Bot settings`).
 The Work header contains a Bot filter and a create button. Search matches Tasks and Sessions.
 Keep Main chat in the Bot navigation. Group work by pins, decisions, activity, and recent history.
-Show five recent roots until the user expands the list. Keep the Bot avatar on each row.
+Show five recent roots first. Expand by 25 roots per page. Show all search matches. Keep the Bot avatar on each row.
 Preserve the filter, child expansion, and scroll position across navigation.
 Collapse or expand the rail from `PanelRight` or `⌘⌥B`; a collapse releases
 the full width and the explicit local choice survives reload. A narrow window,

@@ -57,7 +57,7 @@ func (h *handler) readBoard(ctx context.Context) (api.GetBoardAttentionResponseO
 	if err != nil {
 		return nil, err
 	}
-	tasks, err := h.Tasks.BoardTasks(ctx)
+	tasks, err := h.Tasks.WorkTasks(ctx, "", true)
 	if err != nil {
 		return nil, err
 	}
@@ -65,9 +65,9 @@ func (h *handler) readBoard(ctx context.Context) (api.GetBoardAttentionResponseO
 	// Tasks that need attention. The Board, the sidebar badge, and the Activity pill share this count.
 	taskAttention := make([]api.BoardAttentionTaskReview, 0)
 	for _, t := range tasks {
-		if t.Task.Status == task.StatusInReview || t.Task.Status == task.StatusInProgress && t.State(t.Task) == "needs_attention" {
+		if t.Status == task.StatusInReview || t.NeedsAttention != 0 {
 			taskAttention = append(taskAttention, api.BoardAttentionTaskReview{
-				Key: task.FormatKey(t.Task.Number), Title: t.Task.Title, AssigneeBotId: t.Task.AssigneeBotID,
+				Key: task.FormatKey(t.Number), Title: t.Title, AssigneeBotId: t.AssigneeBotID,
 			})
 		}
 	}
@@ -147,12 +147,7 @@ func (h *handler) readBoard(ctx context.Context) (api.GetBoardAttentionResponseO
 		}
 		if q := c.Question; q != nil && q.Status == "open" {
 			item.Question = &api.BoardAttentionQuestion{Id: q.ID, Text: q.Text, Options: q.Options}
-			if delivery, ok, taskErr := h.Sessions.DeliveryTask(ctx, c.ID); taskErr != nil {
-				return nil, taskErr
-			} else if ok {
-				item.TaskKey = new(task.FormatKey(delivery.Number))
-				item.TaskTitle = &delivery.Title
-			}
+			item.TaskKey, item.TaskTitle = optional(c.TaskKey), optional(c.TaskTitle)
 		}
 		out.Sessions = append(out.Sessions, item)
 	}

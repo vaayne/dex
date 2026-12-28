@@ -17,7 +17,8 @@ import {
 import { playHaptic } from "../lib/native-host";
 import { cancelHoverPrefetch, prefetchSession, scheduleHoverPrefetch } from "../lib/prefetch";
 import { workLink, type WorkBot, type WorkRow, type workView } from "../lib/session-rail";
-import { markSessionsSeen } from "../lib/session-seen";
+import { markWorkSeen } from "../api/generated/sdk.gen";
+import { refreshBoardAttention, queryClient } from "../lib/queries";
 import { useShortcutHints } from "../lib/shortcut-hints";
 import { switcherTime } from "../lib/session-switcher";
 import { cn } from "../lib/utils";
@@ -78,7 +79,15 @@ export function SessionRail({
 
   const readLabel = `Mark all read (${unreadRows.length}) · ${filter.query.trim() ? "Matches" : filter.bot ? target?.name : "All bots"}`;
 
-  const seen = useMutation({ mutationFn: (selected: typeof unreadRows) => markSessionsSeen(selected) });
+  const seen = useMutation({
+    mutationFn: (selected: typeof unreadRows) => markWorkSeen({ body: selected, throwOnError: true }),
+    onSuccess: () =>
+      Promise.all([
+        refreshBoardAttention(),
+        queryClient.invalidateQueries({ queryKey: [{ _id: "listWorkSessions" }] }),
+      ]),
+  });
+
   useLayoutEffect(() => {
     if (open && !loading && scroller.current) scroller.current.scrollTop = scroll.current;
   }, [open, loading, scroll]);
@@ -250,7 +259,7 @@ export function SessionRail({
           aria-label="Filter work by Bot"
           className={cn(fieldClass, "h-9 w-auto max-w-28 px-2 text-sm")}
           value={filter.bot}
-          onChange={(event) => setFilter({ ...filter, bot: event.target.value })}
+          onChange={(event) => setFilter({ ...filter, bot: event.target.value, limit: 5 })}
         >
           <option value="">All bots</option>
           {bots.map((bot) => (
@@ -359,15 +368,30 @@ export function SessionRail({
                       </div>
                     );
                   })}
-                  {name === "Recent" && extra > 0 ? (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="text-muted-foreground"
-                      onClick={() => setFilter({ ...filter, more: !filter.more })}
-                    >
-                      {filter.more ? "Show less" : `Show more · ${extra}`}
-                    </Button>
+                  {name === "Recent" && !filter.query.trim() && (extra > 0 || filter.limit > 5) ? (
+                    <div className="flex items-center justify-center">
+                      {extra > 0 ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="text-muted-foreground"
+                          disabled={loading}
+                          onClick={() => setFilter({ ...filter, limit: filter.limit + 25 })}
+                        >
+                          Show more · {extra}
+                        </Button>
+                      ) : null}
+                      {filter.limit > 5 ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="text-muted-foreground"
+                          onClick={() => setFilter({ ...filter, limit: 5 })}
+                        >
+                          Show less
+                        </Button>
+                      ) : null}
+                    </div>
                   ) : null}
                 </section>
               ) : null,

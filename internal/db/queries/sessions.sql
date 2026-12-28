@@ -173,3 +173,11 @@ WITH RECURSIVE tree(id, title, depth) AS (
         AND NOT EXISTS (SELECT 1 FROM tasks tk WHERE tk.responsible_session_id = s.id)
 )
 SELECT tree.id, tree.title FROM tree;
+
+-- name: MarkWorkSeen :execrows
+UPDATE sessions SET seen_at = @seen_at
+WHERE (id, bot_id) IN (
+    SELECT json_extract(value, '$.id'), json_extract(value, '$.botId') FROM json_each(@selections)
+) AND channel_key LIKE 'chat:%' AND parent_id IS NULL
+  AND NOT EXISTS (SELECT 1 FROM submissions d WHERE d.session_id = sessions.id AND d.source = 'dream')
+  AND seen_at < coalesce((SELECT max(s.settled_at) FROM submissions s WHERE s.session_id = sessions.id), 0);

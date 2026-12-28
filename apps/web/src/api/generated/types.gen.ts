@@ -400,10 +400,6 @@ export type TaskSummary = {
     createdAt: number;
     updatedAt: number;
     responsibleSessionId?: number;
-    /**
-     * Task lists can show the last delivery Session of the current Assignee after responsibility ends. This ID grants no delivery authority.
-     */
-    previousDeliverySessionId?: number;
     goal?: string;
     acceptanceCriteria?: string;
     lastMilestoneAt?: number;
@@ -799,6 +795,40 @@ export type SessionSettingsInput = {
     provider?: string;
     modelId?: string;
     thinkingLevel?: ThinkingLevel | '';
+};
+
+export type WorkUnread = {
+    botId: string;
+    id: number;
+};
+
+export type WorkTask = {
+    key: string;
+    title: string;
+    status: TaskStatus;
+    needsAttention: boolean;
+};
+
+export type WorkItem = {
+    botId: string;
+    key: string;
+    updatedAt: number;
+    session?: Session;
+    task?: WorkTask;
+};
+
+export type WorkBranch = {
+    root: WorkItem;
+    children: Array<WorkItem>;
+};
+
+export type WorkPage = {
+    pinned: Array<WorkBranch>;
+    needs: Array<WorkBranch>;
+    active: Array<WorkBranch>;
+    recent: Array<WorkBranch>;
+    remaining: number;
+    unread: Array<WorkUnread>;
 };
 
 export type SessionList = {
@@ -2994,6 +3024,10 @@ export type ListTasksData = {
     body?: never;
     path?: never;
     query?: {
+        /**
+         * Comma-separated Task keys referenced by the transcript.
+         */
+        keys?: string;
         botId?: string;
         status?: TaskStatus;
         blocked?: boolean;
@@ -6120,7 +6154,15 @@ export type GetMainSessionResponse = GetMainSessionResponses[keyof GetMainSessio
 export type ListWorkSessionsData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        botId?: string;
+        q?: string;
+        /**
+         * Comma-separated pinned Work keys.
+         */
+        pins?: string;
+        limit?: number;
+    };
     url: '/api/work/sessions';
 };
 
@@ -6135,12 +6177,37 @@ export type ListWorkSessionsError = ListWorkSessionsErrors[keyof ListWorkSession
 
 export type ListWorkSessionsResponses = {
     /**
-     * The Sessions available in Work.
+     * Work groups and all matching unread Sessions.
      */
-    200: SessionList;
+    200: WorkPage;
 };
 
 export type ListWorkSessionsResponse = ListWorkSessionsResponses[keyof ListWorkSessionsResponses];
+
+export type MarkWorkSeenData = {
+    body: Array<WorkUnread>;
+    path?: never;
+    query?: never;
+    url: '/api/work/seen';
+};
+
+export type MarkWorkSeenErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type MarkWorkSeenError = MarkWorkSeenErrors[keyof MarkWorkSeenErrors];
+
+export type MarkWorkSeenResponses = {
+    /**
+     * The selected Sessions are read.
+     */
+    204: void;
+};
+
+export type MarkWorkSeenResponse = MarkWorkSeenResponses[keyof MarkWorkSeenResponses];
 
 export type ListSessionsData = {
     body?: never;

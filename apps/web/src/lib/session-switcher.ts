@@ -85,7 +85,7 @@ export function switcherTree(botId: string, sessions: readonly Session[], query 
   return buildTree(switcherSessions(botId, sessions), query);
 }
 
-export function buildTree(
+function buildTree(
   rows: readonly SwitcherSession[],
   query: string,
   score: (session: SwitcherSession, query: string) => number = (session, term) =>

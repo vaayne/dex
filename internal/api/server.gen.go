@@ -3841,32 +3841,29 @@ type TaskStatus string
 
 // TaskSummary defines model for TaskSummary.
 type TaskSummary struct {
-	AcceptanceCriteria *string        `json:"acceptanceCriteria,omitempty"`
-	AcceptanceResult   *string        `json:"acceptanceResult,omitempty"`
-	AssigneeBotId      string         `json:"assigneeBotId"`
-	AttentionReason    *string        `json:"attentionReason,omitempty"`
-	Blocked            bool           `json:"blocked"`
-	BlockerCount       int64          `json:"blockerCount"`
-	Blockers           *[]TaskBlocker `json:"blockers,omitempty"`
-	CreatedAt          int64          `json:"createdAt"`
-	Goal               *string        `json:"goal,omitempty"`
-	Id                 string         `json:"id"`
-	Key                string         `json:"key"`
-	LastMilestoneAt    *int64         `json:"lastMilestoneAt,omitempty"`
-	NextCheckAt        *int64         `json:"nextCheckAt,omitempty"`
-	Number             int64          `json:"number"`
-
-	// PreviousDeliverySessionId Task lists can show the last delivery Session of the current Assignee after responsibility ends. This ID grants no delivery authority.
-	PreviousDeliverySessionId *int64         `json:"previousDeliverySessionId,omitempty"`
-	ResponsibleSessionId      *int64         `json:"responsibleSessionId,omitempty"`
-	Review                    *TaskReview    `json:"review,omitempty"`
-	ReviewEntryId             *int64         `json:"reviewEntryId,omitempty"`
-	Revision                  int64          `json:"revision"`
-	Status                    TaskStatus     `json:"status"`
-	Title                     string         `json:"title"`
-	UpdatedAt                 int64          `json:"updatedAt"`
-	Work                      *TaskWork      `json:"work,omitempty"`
-	WorkState                 *TaskWorkState `json:"workState,omitempty"`
+	AcceptanceCriteria   *string        `json:"acceptanceCriteria,omitempty"`
+	AcceptanceResult     *string        `json:"acceptanceResult,omitempty"`
+	AssigneeBotId        string         `json:"assigneeBotId"`
+	AttentionReason      *string        `json:"attentionReason,omitempty"`
+	Blocked              bool           `json:"blocked"`
+	BlockerCount         int64          `json:"blockerCount"`
+	Blockers             *[]TaskBlocker `json:"blockers,omitempty"`
+	CreatedAt            int64          `json:"createdAt"`
+	Goal                 *string        `json:"goal,omitempty"`
+	Id                   string         `json:"id"`
+	Key                  string         `json:"key"`
+	LastMilestoneAt      *int64         `json:"lastMilestoneAt,omitempty"`
+	NextCheckAt          *int64         `json:"nextCheckAt,omitempty"`
+	Number               int64          `json:"number"`
+	ResponsibleSessionId *int64         `json:"responsibleSessionId,omitempty"`
+	Review               *TaskReview    `json:"review,omitempty"`
+	ReviewEntryId        *int64         `json:"reviewEntryId,omitempty"`
+	Revision             int64          `json:"revision"`
+	Status               TaskStatus     `json:"status"`
+	Title                string         `json:"title"`
+	UpdatedAt            int64          `json:"updatedAt"`
+	Work                 *TaskWork      `json:"work,omitempty"`
+	WorkState            *TaskWorkState `json:"workState,omitempty"`
 }
 
 // TaskUpdate defines model for TaskUpdate.
@@ -4101,6 +4098,45 @@ type WithdrawnMessage struct {
 	Attachments []Attachment `json:"attachments"`
 	Id          string       `json:"id"`
 	Text        string       `json:"text"`
+}
+
+// WorkBranch defines model for WorkBranch.
+type WorkBranch struct {
+	Children []WorkItem `json:"children"`
+	Root     WorkItem   `json:"root"`
+}
+
+// WorkItem defines model for WorkItem.
+type WorkItem struct {
+	BotId     string    `json:"botId"`
+	Key       string    `json:"key"`
+	Session   *Session  `json:"session,omitempty"`
+	Task      *WorkTask `json:"task,omitempty"`
+	UpdatedAt int64     `json:"updatedAt"`
+}
+
+// WorkPage defines model for WorkPage.
+type WorkPage struct {
+	Active    []WorkBranch `json:"active"`
+	Needs     []WorkBranch `json:"needs"`
+	Pinned    []WorkBranch `json:"pinned"`
+	Recent    []WorkBranch `json:"recent"`
+	Remaining int          `json:"remaining"`
+	Unread    []WorkUnread `json:"unread"`
+}
+
+// WorkTask defines model for WorkTask.
+type WorkTask struct {
+	Key            string     `json:"key"`
+	NeedsAttention bool       `json:"needsAttention"`
+	Status         TaskStatus `json:"status"`
+	Title          string     `json:"title"`
+}
+
+// WorkUnread defines model for WorkUnread.
+type WorkUnread struct {
+	BotId string `json:"botId"`
+	Id    int64  `json:"id"`
 }
 
 // Workdir defines model for Workdir.
@@ -4438,6 +4474,8 @@ type UpgradeSystemJSONBody struct {
 
 // ListTasksParams defines parameters for ListTasks.
 type ListTasksParams struct {
+	// Keys Comma-separated Task keys referenced by the transcript.
+	Keys     *string     `form:"keys,omitempty" json:"keys,omitempty"`
 	BotId    *string     `form:"botId,omitempty" json:"botId,omitempty"`
 	Status   *TaskStatus `form:"status,omitempty" json:"status,omitempty"`
 	Blocked  *bool       `form:"blocked,omitempty" json:"blocked,omitempty"`
@@ -4463,6 +4501,19 @@ type CreateTaskEntryParams struct {
 // SetTelegramManagerJSONBody defines body for SetTelegramManager for application/json ContentType.
 type SetTelegramManagerJSONBody struct {
 	Token *string `json:"token,omitempty"`
+}
+
+// MarkWorkSeenJSONBody defines body for MarkWorkSeen for application/json ContentType.
+type MarkWorkSeenJSONBody = []WorkUnread
+
+// ListWorkSessionsParams defines parameters for ListWorkSessions.
+type ListWorkSessionsParams struct {
+	BotId *string `form:"botId,omitempty" json:"botId,omitempty"`
+	Q     *string `form:"q,omitempty" json:"q,omitempty"`
+
+	// Pins Comma-separated pinned Work keys.
+	Pins  *string `form:"pins,omitempty" json:"pins,omitempty"`
+	Limit *int    `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // RenameArtifactJSONRequestBody defines body for RenameArtifact for application/json ContentType.
@@ -4683,6 +4734,9 @@ type CreateTaskEntryJSONRequestBody = TaskEntryCreate
 
 // SetTelegramManagerJSONRequestBody defines body for SetTelegramManager for application/json ContentType.
 type SetTelegramManagerJSONRequestBody SetTelegramManagerJSONBody
+
+// MarkWorkSeenJSONRequestBody defines body for MarkWorkSeen for application/json ContentType.
+type MarkWorkSeenJSONRequestBody = MarkWorkSeenJSONBody
 
 // AsUserItem returns the union data inside the Item as a UserItem
 func (t Item) AsUserItem() (UserItem, error) {
@@ -5912,8 +5966,11 @@ type ServerInterface interface {
 	// (PUT /api/telegram/manager)
 	SetTelegramManager(w http.ResponseWriter, r *http.Request)
 
+	// (POST /api/work/seen)
+	MarkWorkSeen(w http.ResponseWriter, r *http.Request)
+
 	// (GET /api/work/sessions)
-	ListWorkSessions(w http.ResponseWriter, r *http.Request)
+	ListWorkSessions(w http.ResponseWriter, r *http.Request, params ListWorkSessionsParams)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -10952,6 +11009,19 @@ func (siw *ServerInterfaceWrapper) ListTasks(w http.ResponseWriter, r *http.Requ
 	// Parameter object where we will unmarshal all parameters from the context
 	var params ListTasksParams
 
+	// ------------- Optional query parameter "keys" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "keys", r.URL.Query(), &params.Keys, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "keys"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "keys", Err: err})
+		}
+		return
+	}
+
 	// ------------- Optional query parameter "botId" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "botId", r.URL.Query(), &params.BotId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
@@ -11195,11 +11265,83 @@ func (siw *ServerInterfaceWrapper) SetTelegramManager(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
+// MarkWorkSeen operation middleware
+func (siw *ServerInterfaceWrapper) MarkWorkSeen(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.MarkWorkSeen(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListWorkSessions operation middleware
 func (siw *ServerInterfaceWrapper) ListWorkSessions(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListWorkSessionsParams
+
+	// ------------- Optional query parameter "botId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "botId", r.URL.Query(), &params.BotId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "botId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "pins" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "pins", r.URL.Query(), &params.Pins, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "pins"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "pins", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListWorkSessions(w, r)
+		siw.Handler.ListWorkSessions(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -11440,6 +11582,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/runner/reset", wrapper.ResetBotRunner)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/main", wrapper.GetMainSession)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/work/sessions", wrapper.ListWorkSessions)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/work/seen", wrapper.MarkWorkSeen)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions", wrapper.ListSessions)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/sessions", wrapper.CreateBotSession)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}", wrapper.GetSession)
@@ -21584,14 +21727,48 @@ func (response SetTelegramManagerdefaultJSONResponse) VisitSetTelegramManagerRes
 	return err
 }
 
+type MarkWorkSeenRequestObject struct {
+	Body *MarkWorkSeenJSONRequestBody
+}
+
+type MarkWorkSeenResponseObject interface {
+	VisitMarkWorkSeenResponse(w http.ResponseWriter) error
+}
+
+type MarkWorkSeen204Response struct {
+}
+
+func (response MarkWorkSeen204Response) VisitMarkWorkSeenResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type MarkWorkSeendefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response MarkWorkSeendefaultJSONResponse) VisitMarkWorkSeenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListWorkSessionsRequestObject struct {
+	Params ListWorkSessionsParams
 }
 
 type ListWorkSessionsResponseObject interface {
 	VisitListWorkSessionsResponse(w http.ResponseWriter) error
 }
 
-type ListWorkSessions200JSONResponse SessionList
+type ListWorkSessions200JSONResponse WorkPage
 
 func (response ListWorkSessions200JSONResponse) VisitListWorkSessionsResponse(w http.ResponseWriter) error {
 
@@ -22179,6 +22356,9 @@ type StrictServerInterface interface {
 
 	// (PUT /api/telegram/manager)
 	SetTelegramManager(ctx context.Context, request SetTelegramManagerRequestObject) (SetTelegramManagerResponseObject, error)
+
+	// (POST /api/work/seen)
+	MarkWorkSeen(ctx context.Context, request MarkWorkSeenRequestObject) (MarkWorkSeenResponseObject, error)
 
 	// (GET /api/work/sessions)
 	ListWorkSessions(ctx context.Context, request ListWorkSessionsRequestObject) (ListWorkSessionsResponseObject, error)
@@ -27538,9 +27718,42 @@ func (sh *strictHandler) SetTelegramManager(w http.ResponseWriter, r *http.Reque
 	}
 }
 
+// MarkWorkSeen operation middleware
+func (sh *strictHandler) MarkWorkSeen(w http.ResponseWriter, r *http.Request) {
+	var request MarkWorkSeenRequestObject
+
+	var body MarkWorkSeenJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.MarkWorkSeen(ctx, request.(MarkWorkSeenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "MarkWorkSeen")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(MarkWorkSeenResponseObject); ok {
+		if err := validResponse.VisitMarkWorkSeenResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListWorkSessions operation middleware
-func (sh *strictHandler) ListWorkSessions(w http.ResponseWriter, r *http.Request) {
+func (sh *strictHandler) ListWorkSessions(w http.ResponseWriter, r *http.Request, params ListWorkSessionsParams) {
 	var request ListWorkSessionsRequestObject
+
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.ListWorkSessions(ctx, request.(ListWorkSessionsRequestObject))

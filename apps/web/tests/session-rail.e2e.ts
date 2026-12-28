@@ -552,7 +552,7 @@ test("the rail scrolls a long list and keeps scroll position across switches", a
   const prefix = `Long list ${randomUUID().slice(0, 6)}`;
   const seeded: { id: number; title: string }[] = [];
 
-  for (let index = 0; index < 20; index++) {
+  for (let index = 0; index < 32; index++) {
     const title = `${prefix} ${index < 6 ? "match" : "other"} ${index}`;
     // eslint-disable-next-line no-await-in-loop -- each Session must be non-empty before the next create
     const session = await seedSession(client, bot.id, title);
@@ -583,10 +583,22 @@ test("the rail scrolls a long list and keeps scroll position across switches", a
   await search.fill("");
   await expect(inRail("[data-rail-row]")).toHaveCount(5);
   await rail.getByRole("button", /^Show more/).click();
+  await expect(inRail("[data-rail-row]")).toHaveCount(30);
   await search.fill(prefix + " match");
   await expect(rail.getByRole("button", "Show less")).toHaveCount(0);
   await search.fill("");
-  await expect(inRail('a[href^="/b/' + bot.id + '/s/"]')).toHaveCount(20);
+  await expect(inRail("[data-rail-row]")).toHaveCount(30);
+
+  // Activity outside the loaded prefix must move into it before the next page.
+  const newer = await seedSession(client, bot.id, prefix + " new");
+  await expect(inRail(`a[href="/b/${bot.id}/s/${newer.id}"]`)).toBeVisible();
+  await rail.getByRole("button", /^Show more/).click();
+  await expect(inRail('a[href^="/b/' + bot.id + '/s/"]')).toHaveCount(33);
+  await expect(inRail(`a[href="/b/${bot.id}/s/${seeded[0].id}"]`)).toHaveCount(1);
+  await rail.getByRole("button", "Show less").click();
+  await expect(inRail("[data-rail-row]")).toHaveCount(5);
+  await rail.getByRole("button", /^Show more/).click();
+  await expect(inRail("[data-rail-row]")).toHaveCount(30);
 
   // Settle unread state so every row keeps the quiet single-line height.
   const markAll = rail.getByRole("button", /^Mark all read/);

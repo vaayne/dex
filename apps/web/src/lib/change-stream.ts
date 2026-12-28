@@ -7,14 +7,14 @@ const queries = new Map([
   ["settings", ["getSettings", "listModels"]],
   // Live CLI requests can change while the session stays active.
   ["sessions", ["listWorkSessions", "listSessions", "getMainSession", "getSession"]],
-  ["board", ["getBoardAttention", "listHeldEvents", "listTasks", "getTask"]],
+  ["board", ["listWorkSessions", "getBoardAttention", "listHeldEvents", "listTasks", "getTask"]],
   ["automations", ["listAutomationResults", "listAutomations", "listAllAutomations", "listAutomationRuns"]],
   ["prompts", ["listPrompts", "getPrompt"]],
   ["artifacts", ["listArtifacts", "listArtifactVersions"]],
 ]);
 
 async function invalidateTopics(client: QueryClient, dirty: Iterable<string>) {
-  const ids = Array.from(dirty).flatMap((topic) => queries.get(topic) ?? []);
+  const ids = [...new Set(Array.from(dirty).flatMap((topic) => queries.get(topic) ?? []))];
 
   await Promise.all(
     ids.map(async (_id) => {

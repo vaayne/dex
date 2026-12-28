@@ -82,6 +82,10 @@ paths:
       operationId: listTasks
       parameters:
         - in: query
+          name: keys
+          description: Comma-separated Task keys referenced by the transcript.
+          schema: { type: string }
+        - in: query
           name: botId
           schema: { type: string }
         - in: query
@@ -1892,13 +1896,40 @@ paths:
   /api/work/sessions:
     get:
       operationId: listWorkSessions
-      description: Session summaries across the Owner’s Bots. Each non-Main Session appears once with its execution Bot ID.
+      description: Open Work groups and a consistent prefix of Recent. Search returns all matches.
+      parameters:
+        - in: query
+          name: botId
+          schema: { type: string }
+        - in: query
+          name: q
+          schema: { type: string }
+        - in: query
+          name: pins
+          schema: { type: string }
+          description: Comma-separated pinned Work keys.
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1 }
       responses:
         "200":
-          description: The Sessions available in Work.
+          description: Work groups and all matching unread Sessions.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/SessionList" }
+              schema: { $ref: "#/components/schemas/WorkPage" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/work/seen:
+    post:
+      operationId: markWorkSeen
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items: { $ref: "#/components/schemas/WorkUnread" }
+      responses:
+        "204": { description: The selected Sessions are read. }
         default: { $ref: "#/components/responses/Error" }
   /api/bots/{botId}/sessions:
     parameters:
@@ -4347,10 +4378,6 @@ components:
         createdAt: { type: integer, format: int64 }
         updatedAt: { type: integer, format: int64 }
         responsibleSessionId: { type: integer, format: int64 }
-        previousDeliverySessionId:
-          type: integer
-          format: int64
-          description: Task lists can show the last delivery Session of the current Assignee after responsibility ends. This ID grants no delivery authority.
         goal: { type: string }
         acceptanceCriteria: { type: string }
         lastMilestoneAt: { type: integer, format: int64 }
@@ -4922,6 +4949,57 @@ components:
             - $ref: "#/components/schemas/ThinkingLevel"
             - { type: string, enum: [""] }
 
+    WorkUnread:
+      type: object
+      required: [botId, id]
+      properties:
+        botId: { type: string }
+        id: { type: integer, format: int64 }
+    WorkTask:
+      type: object
+      required: [key, title, status, needsAttention]
+      properties:
+        key: { type: string }
+        title: { type: string }
+        status: { $ref: "#/components/schemas/TaskStatus" }
+        needsAttention: { type: boolean }
+    WorkItem:
+      type: object
+      required: [botId, key, updatedAt]
+      properties:
+        botId: { type: string }
+        key: { type: string }
+        updatedAt: { type: integer, format: int64 }
+        session: { $ref: "#/components/schemas/Session" }
+        task: { $ref: "#/components/schemas/WorkTask" }
+    WorkBranch:
+      type: object
+      required: [root, children]
+      properties:
+        root: { $ref: "#/components/schemas/WorkItem" }
+        children:
+          type: array
+          items: { $ref: "#/components/schemas/WorkItem" }
+    WorkPage:
+      type: object
+      required: [pinned, needs, active, recent, remaining, unread]
+      properties:
+        pinned:
+          type: array
+          items: { $ref: "#/components/schemas/WorkBranch" }
+        needs:
+          type: array
+          items: { $ref: "#/components/schemas/WorkBranch" }
+        active:
+          type: array
+          items: { $ref: "#/components/schemas/WorkBranch" }
+        recent:
+          type: array
+          items: { $ref: "#/components/schemas/WorkBranch" }
+        remaining: { type: integer }
+        unread:
+          type: array
+          items: { $ref: "#/components/schemas/WorkUnread" }
     SessionList:
       type: object
       required: [sessions]

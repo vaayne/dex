@@ -389,19 +389,33 @@ func TestUserWebSeesAChildInAnotherBotWithItsBots(t *testing.T) {
 	other := s.echoSession(s.b.ID, "session of b")
 	childA, childB := inA.conversation(t), inB.conversation(t)
 	// Work lists each Session once and identifies the execution Bot and parent.
+	type item struct {
+		Session crossBotSession `json:"session"`
+	}
+	type branch struct {
+		Root     item   `json:"root"`
+		Children []item `json:"children"`
+	}
 	var work struct {
-		Sessions []crossBotSession `json:"sessions"`
+		Active []branch `json:"active"`
+		Needs  []branch `json:"needs"`
+		Recent []branch `json:"recent"`
 	}
 	s.d.must(t, http.MethodGet, "/api/work/sessions", nil, &work)
 	owners := map[int64]string{parent.id: "default", childA: "default", childB: s.b.ID, other.id: s.b.ID}
-	for _, row := range work.Sessions {
-		if row.BotID == "" || row.BotID != owners[row.ID] {
-			t.Fatalf("unexpected Work session %+v", row)
+	for _, group := range [][]branch{work.Active, work.Needs, work.Recent} {
+		for _, b := range group {
+			for _, item := range append(b.Children, b.Root) {
+				row := item.Session
+				if row.BotID == "" || row.BotID != owners[row.ID] {
+					t.Fatalf("unexpected Work session %+v", row)
+				}
+				if row.ID == childB && (row.ParentBotID != "default" || row.ParentID == nil || *row.ParentID != parent.id) {
+					t.Fatalf("Work child lost its parent %+v", row)
+				}
+				delete(owners, row.ID)
+			}
 		}
-		if row.ID == childB && (row.ParentBotID != "default" || row.ParentID == nil || *row.ParentID != parent.id) {
-			t.Fatalf("Work child lost its parent %+v", row)
-		}
-		delete(owners, row.ID)
 	}
 	if len(owners) > 0 {
 		t.Fatalf("missing Work sessions %v", owners)
