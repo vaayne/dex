@@ -20,12 +20,13 @@ import (
 // must hold the writer before it reads a Task and abort the transaction on error.
 // Call Service.Notify only after the transaction commits.
 type Ledger struct {
-	Artifacts       *artifact.Service
-	q               *sqlc.Queries
-	lastEntryID     int64
-	wakeSessions    []int64
-	pendingDelivery sqlc.Task
-	preparedRunner  string
+	Artifacts           *artifact.Service
+	q                   *sqlc.Queries
+	lastEntryID         int64
+	wakeSessions        []int64
+	pendingDelivery     sqlc.Task
+	pendingDeliveryWake WakeItem
+	preparedRunner      string
 }
 
 func NewLedger(q *sqlc.Queries) *Ledger { return &Ledger{q: q} }
@@ -136,7 +137,7 @@ func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams
 	}
 	// The creation receipt is written only after this call returns.
 	if actor.sourceID != "" {
-		return l.startDeliveryFrom(ctx, updated, actor.sourceID, now)
+		return l.startDeliveryFrom(ctx, updated, actor.sourceID, WakeItem{}, now)
 	}
 	return l.startDelivery(ctx, updated, now)
 }
@@ -312,22 +313,23 @@ func (l *Ledger) PostEntry(ctx context.Context, actor Actor, source string, task
 		}
 	}
 	if updated.Status == StatusInProgress {
+		wake := WakeItem{
+			Reason:  WakeTimelineEntry,
+			CauseID: fmt.Sprintf("entry:%d", entry.ID),
+			Output:  renderSteerEntry(actor, updated, entry, content),
+		}
 		expired, err := l.taskRunnerDeliveryExpired(ctx, updated)
 		if err != nil {
 			return entry, err
 		}
 		if expired {
-			_, err := l.startDelivery(ctx, updated, now)
+			_, err := l.startDeliveryFrom(ctx, updated, "", wake, now)
 			return entry, err
 		}
-	}
-	if updated.Status == StatusInProgress && updated.ResponsibleSessionID.Valid {
-		if _, err := l.queueDecision(ctx, updated.AssigneeBotID, updated, WakeItem{
-			Reason:  WakeTimelineEntry,
-			CauseID: fmt.Sprintf("entry:%d", entry.ID),
-			Output:  renderSteerEntry(actor, updated, entry, content),
-		}, "steer", now); err != nil {
-			return sqlc.TaskEntry{}, err
+		if updated.ResponsibleSessionID.Valid {
+			if _, err := l.queueDecision(ctx, updated.AssigneeBotID, updated, wake, "steer", now); err != nil {
+				return sqlc.TaskEntry{}, err
+			}
 		}
 	}
 	return entry, nil

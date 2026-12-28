@@ -76,11 +76,20 @@ func TestUserTaskRunnerRefusesUnreadyAndRetiredLeases(t *testing.T) {
 	if _, err := conn.ExecContext(ctx, "UPDATE task_runner_leases SET review_deadline = ?", now.UnixMilli()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.beginDestroyAt(ctx, id, false, now); !errors.Is(err, ErrDockerConflict) {
+	if _, err := d.beginDestroyAt(ctx, id, false, now, nil); !errors.Is(err, ErrDockerConflict) {
 		t.Fatalf("stale review sweep after rework = %v", err)
 	}
 	if row, err := q.GetDockerRunner(ctx, id); err != nil || row.Phase != "ready" {
 		t.Fatalf("Runner after stale review sweep = %+v, %v", row, err)
+	}
+	if _, err := conn.ExecContext(ctx, "UPDATE tasks SET status = 'in_review' WHERE id = ?", task); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.ReapTaskRunners(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	if row, err := q.GetDockerRunner(ctx, id); err != nil || row.Phase != "ready" {
+		t.Fatalf("reap retired an offline Runner without an activity record: %+v, %v", row, err)
 	}
 	// A failed create or a forced cleanup retires its exact lease immediately.
 	if err := d.Destroy(ctx, id); !errors.Is(err, ErrDockerUnavailable) {
