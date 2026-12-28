@@ -207,7 +207,20 @@ END;
 
 -- +goose Down
 CREATE TEMP TABLE reject_account_channel_downgrade (blocked INTEGER CHECK (blocked = 0)) STRICT;
-INSERT INTO reject_account_channel_downgrade SELECT id FROM account_enrollment;
+-- Validate ownership before the first destructive change. Some rows keep
+-- their user ID without a foreign key because the original table predates users.
+INSERT INTO reject_account_channel_downgrade
+SELECT 1 WHERE EXISTS (SELECT 1 FROM account_enrollment)
+    OR EXISTS (SELECT 1 FROM users WHERE id <> 'owner')
+    OR EXISTS (SELECT 1 FROM bots WHERE owner_id <> 'owner')
+    OR EXISTS (SELECT 1 FROM providers WHERE owner_id <> 'owner')
+    OR EXISTS (SELECT 1 FROM runners WHERE owner_id <> 'owner')
+    OR EXISTS (SELECT 1 FROM tasks WHERE user_id <> 'owner')
+    OR EXISTS (SELECT 1 FROM automations WHERE user_id <> 'owner')
+    OR EXISTS (SELECT 1 FROM dreams WHERE user_id <> 'owner')
+    OR EXISTS (SELECT 1 FROM event_subscriptions WHERE user_id <> 'owner')
+    OR EXISTS (SELECT 1 FROM events WHERE user_id <> 'owner')
+    OR EXISTS (SELECT 1 FROM task_delivery_grants WHERE user_id <> 'owner');
 DROP TABLE reject_account_channel_downgrade;
 
 DROP TRIGGER fail_unpaired_outbox;

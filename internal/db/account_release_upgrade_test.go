@@ -86,6 +86,19 @@ func TestUserUpgradesRollsBackAndEnrollsAnExistingWorkspace(t *testing.T) {
 	check(latest)
 	assertTaskBoardRows(t, conn, "SELECT owner_id || ':' || shareable || ':' || builtin_id FROM providers WHERE id = 'openai'", "owner:0:openai")
 	assertTaskBoardRows(t, conn, "SELECT status FROM submissions WHERE id = 'drill-web'", "pending")
+	// Legacy tables do not all have a foreign key to users. The downgrade
+	// must keep a non-owner resource even if its user record is missing.
+	if _, err := conn.ExecContext(ctx, "UPDATE providers SET owner_id='unregistered' WHERE id='aws'"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.DownTo(ctx, legacy); err == nil || !strings.Contains(err.Error(), "CHECK constraint failed") {
+		t.Fatalf("downgrade with non-owner data should fail: %v", err)
+	}
+	check(latest)
+	assertTaskBoardRows(t, conn, "SELECT owner_id FROM providers WHERE id = 'aws'", "unregistered")
+	if _, err := conn.ExecContext(ctx, "UPDATE providers SET owner_id='owner' WHERE id='aws'"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := account.Initialize(ctx, dir, func(string) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
