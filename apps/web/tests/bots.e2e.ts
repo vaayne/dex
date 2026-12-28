@@ -9,6 +9,7 @@ import {
   createBot,
   createBotSession,
   deleteTelegram,
+  getMainSession,
   listBots,
   sendMessage,
   setTelegram,
@@ -170,5 +171,39 @@ test("TestUserSeesOnlyNamesAndAvatarsInPhoneBotsList", async ({ app, browser, sc
   } finally {
     await rmdir(gate).catch(() => undefined);
     await deleteTelegram({ client, path, throwOnError: true });
+  }
+});
+
+test("switches to an existing Main without waiting for a Main lookup", async ({ app, browser, screen }) => {
+  // Given the Bot list includes a Bot with an existing Main.
+  await app.open("/board");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Existing Main", provider: "faux", modelId: "echo" },
+    throwOnError: true,
+  });
+
+  await getMainSession({ client, path: { botId: bot.id }, throwOnError: true });
+  await app.open("/b/default");
+
+  // When the Owner switches Bots while the Main lookup is unavailable.
+  const release = Promise.withResolvers<void>();
+  await browser.route(`**/api/bots/${bot.id}/sessions/main`, async (route) => {
+    await release.promise;
+    await route.continue();
+  });
+
+  try {
+    const bots = screen.getByRole("navigation", "Bots", { exact: true });
+    await bots.getByRole("link", bot.name, { exact: true }).tap();
+
+    // Then the live chat accepts a message for the selected Bot.
+    await screen.getByRole("textbox", "Message Existing Main").fill("hello from Main");
+    await screen.getByRole("button", "Send message").tap();
+    await expect(screen.getByText("echo: hello from Main", { exact: true })).toBeVisible();
+  } finally {
+    release.resolve();
   }
 });

@@ -1893,6 +1893,10 @@ export type Channels = {
 };
 
 export type BotActivity = {
+    /**
+     * ID of the existing Main session.
+     */
+    mainSessionId?: number;
     automationFailed: boolean;
     activeSessions: number;
     runningChannels: number;

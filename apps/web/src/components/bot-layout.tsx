@@ -115,10 +115,10 @@ export function BotLayout() {
 function BotView() {
   const botId = useBotId();
   const bots = useQuery(listBotsOptions());
-  const missing = bots.data && !bots.data.bots.some((bot) => bot.id === botId);
+  const listed = bots.data?.bots.find((bot) => bot.id === botId);
   const settings = useBotSettings(botId);
 
-  return missing ? (
+  return bots.data && !listed ? (
     <MainPane>
       <div className="p-8">
         <h1 id="page-title" className="text-xl font-semibold">
@@ -145,11 +145,23 @@ function BotView() {
       </div>
     </MainPane>
   ) : (
-    <BotPane settings={settings.data} botConfirmed={!settings.isPlaceholderData} />
+    <BotPane
+      mainId={listed?.activity?.mainSessionId}
+      settings={settings.data}
+      botConfirmed={!settings.isPlaceholderData}
+    />
   );
 }
 
-function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed: boolean }) {
+function BotPane({
+  settings,
+  botConfirmed,
+  mainId,
+}: {
+  settings: Settings;
+  botConfirmed: boolean;
+  mainId?: number;
+}) {
   const { activity, phone, openSwitcher, switcherOpen, registerSessionRail } = useContext(ShellContext);
   const { model: navModel } = useNavigation();
   const botId = useBotId();
@@ -217,20 +229,17 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
   const sessionId = Number(sessionSegment);
   const openSession = segment === "s" && Number.isSafeInteger(sessionId) && sessionId > 0 ? sessionId : 0;
 
-  // The session page reads the same query, so this adds no request.
+  // The list supplies only the ID. The normal detail query confirms the Runner binding.
+  const detailId = onMain ? mainId : openSession;
+
   const session = useQuery({
-    ...sessionDetailOptions(botId, openSession, queryClient),
-    enabled: openSession > 0,
+    ...sessionDetailOptions(botId, detailId ?? 0, queryClient),
+    enabled: !!detailId,
   });
 
-  const main = useQuery({ ...getMainSessionOptions({ path: { botId } }), enabled: onMain });
-  const shown = onMain ? main.data : openSession > 0 ? session.data : undefined;
-
-  const confirmedShown = onMain
-    ? main.data
-    : openSession > 0 && !session.isPlaceholderData
-      ? session.data
-      : undefined;
+  const main = useQuery({ ...getMainSessionOptions({ path: { botId } }), enabled: onMain && !mainId });
+  const shown = detailId ? session.data : onMain ? main.data : undefined;
+  const confirmedShown = detailId && session.isPlaceholderData ? undefined : shown;
 
   // The chat desktop follows the session's effective Runner, but only once
   // that binding is confirmed. While the session is loading there is no safe
@@ -755,7 +764,7 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
           )}
         >
           <div inert={!onMain} className={cn("min-h-0 min-w-0 flex-1 flex-col", onMain ? "flex" : "hidden")}>
-            {mountMain ? <MainTimeline settings={settings} visible={onMain} /> : null}
+            {mountMain ? <MainTimeline mainId={mainId} settings={settings} visible={onMain} /> : null}
           </div>
           {!onMain ? <Outlet /> : null}
           {otherRightPanelOpen && desktopRunner ? (
