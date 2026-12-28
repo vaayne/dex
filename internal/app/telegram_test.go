@@ -811,6 +811,12 @@ func useTelegramCLI(t *testing.T, d *dex) int64 {
 	return id
 }
 
+const telegramFinalHTML = `<p>Done.</p>
+
+<table><tr><th>Item</th><th>State</th></tr><tr><td>A</td><td>OK</td></tr></table>
+
+<p><a href="https://example.org/">Report</a></p>`
+
 func TestUserGetsOnlyFinalCLIReplyInTelegram(t *testing.T) {
 	t.Parallel()
 	// Given a Telegram conversation with an OAR provider and a live Dex reader.
@@ -823,12 +829,7 @@ func TestUserGetsOnlyFinalCLIReplyInTelegram(t *testing.T) {
 	got := f.next(t)
 	// Then Telegram receives the complete answer once, without the progress.
 	t.Logf("Telegram: %s", got.RichHTML)
-	const want = `<p>Done.</p>
-
-<table><tr><th>Item</th><th>State</th></tr><tr><td>A</td><td>OK</td></tr></table>
-
-<p><a href="https://example.org/">Report</a></p>`
-	if got.ChatID != 7 || got.RichHTML != want {
+	if got.ChatID != 7 || got.RichHTML != telegramFinalHTML {
 		t.Errorf("unexpected Telegram answer: %s", got.RichHTML)
 	}
 	for _, w := range []*watcher{live, d.watch(t, id)} {
@@ -853,25 +854,51 @@ func TestUserGetsOnlyFinalCLIReplyInTelegram(t *testing.T) {
 	}
 }
 
-func TestUserGetsUnphasedCLIReplyAfterRestart(t *testing.T) {
+func TestUserGetsTelegramReplyAfterSettlementRestart(t *testing.T) {
 	t.Parallel()
-	// Given a CLI without phases and an outbox that cannot commit the reply.
-	data := t.TempDir()
-	f := newFakeTelegram(t)
-	d := startTelegram(t, f, data, 42)
-	id := useTelegramCLI(t, d)
-	conn := controlWriteDB(t, data)
-	execSQL(t, conn, `CREATE TRIGGER reject_reply BEFORE INSERT ON outbox_messages
- WHEN NEW.kind='reply' BEGIN SELECT RAISE(ABORT, 'reply insert failed'); END`)
-	// When Dex restarts after the CLI has recorded the answer.
-	f.message(1, 42, 7, "telegram-unphased-fixture")
-	d.watch(t, id).until(t, "native answer", answered("First\n\nSecond"))
-	d.stop()
-	execSQL(t, conn, "DROP TRIGGER reject_reply")
-	startDex(t, data, f.srv.URL)
-	// Then both paragraphs after the last tool arrive once.
-	if got := f.next(t); got.RichHTML != "<p>First</p>\n\n<p>Second</p>" || got.ChatID != 7 || f.sendCount.Load() != 1 {
-		t.Fatalf("replayed reply: %+v", got)
+	for _, tc := range []struct{ name, prompt, lastText, body string }{
+		{"phased", "telegram-final-fixture", "CheckingDone.\n\n| Item | State |\n| --- | --- |\n| A | OK |\n\n[Report](https://example.org/)", telegramFinalHTML},
+		{"unphased", "telegram-unphased-fixture", "First\n\nSecond", "<p>First</p>\n\n<p>Second</p>"},
+		{"empty", "telegram-empty-fixture", "Starting", ""},
+		{"native", "hi", "echo: hi", "<p>echo: hi</p>"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Given a channel input whose business settlement cannot commit.
+			data := t.TempDir()
+			f := newFakeTelegram(t)
+			d := startTelegram(t, f, data, 42)
+			id := d.mainSession(t)
+			if tc.name != "native" {
+				useTelegramCLI(t, d)
+			}
+			conn := controlWriteDB(t, data)
+			execSQL(t, conn, `CREATE TRIGGER reject_settlement BEFORE UPDATE OF status ON submissions
+ WHEN OLD.source_key='telegram:123:1' AND NEW.status='done' BEGIN SELECT RAISE(ABORT, 'settlement failed'); END`)
+			// When Dex restarts with a saved native answer and a pending input.
+			f.message(1, 42, 7, tc.prompt)
+			d.watch(t, id).until(t, "native answer", answered(tc.lastText))
+			d.stop()
+			if count(t, conn, "SELECT count(*) FROM submissions WHERE source_key='telegram:123:1' AND status='pending'") != 1 {
+				t.Fatal("expected a pending input")
+			}
+			execSQL(t, conn, "DROP TRIGGER reject_settlement")
+			startDex(t, data, f.srv.URL)
+			// Then only a nonempty reply reaches Telegram.
+			eventually(t, "replayed settlement", func() (bool, any) {
+				n := count(t, conn, "SELECT count(*) FROM submissions WHERE source_key='telegram:123:1' AND status='done'")
+				return n == 1, n
+			})
+			if tc.body == "" {
+				if n := count(t, conn, "SELECT count(*) FROM outbox_messages WHERE kind='reply'"); n != 0 {
+					t.Fatalf("expected silence, got %d replies", n)
+				}
+				return
+			}
+			if got := f.next(t); got.RichHTML != tc.body || got.ChatID != 7 || f.sendCount.Load() != 1 {
+				t.Fatalf("replayed reply: %+v", got)
+			}
+		})
 	}
 }
 

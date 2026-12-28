@@ -93,7 +93,7 @@ func (a *Bots) RecoveryOutcome(ctx context.Context, ref Ref, requestID string) (
 		if entry == nil {
 			return Recovered{}, errors.New("completed native input has no answer entry")
 		}
-		outcome.setAnswer(entry.Entry.Model)
+		outcome.Answer = answerText(entry.Entry.Model)
 		runInputs, err := runInputIDsForAnswer(storeEntryScanner{ctx: readCtx, store: store}, durable.ConversationID(ref.ID), *record.Answer)
 		if err != nil {
 			slog.Warn("resolve recovered run input membership", "agent", ref.BotID, "conversation", ref.ID, "answer_id", *record.Answer, "error", err)

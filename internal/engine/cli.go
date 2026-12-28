@@ -199,9 +199,6 @@ func (a *Bots) streamCLI(ctx context.Context, botID string, model *ai.Model, tic
 		if failure == "" && answer != "" && !response.hasText {
 			response.chunk(answer, false)
 		}
-		if failure == "" && (answer == "" || answer != ai.ContentText(response.msg.Content, "")) {
-			response.msg.Reply = &answer
-		}
 		response.finish(failure)
 	})
 	return response.stream

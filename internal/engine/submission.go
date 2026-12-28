@@ -499,7 +499,7 @@ func (a *Bots) settleSubmission(ctx context.Context, ref Ref, conversation harne
 				case entry == nil:
 					result.err = errors.New("completed native input has no answer entry")
 				default:
-					result.outcome.setAnswer(entry.Model)
+					result.outcome.Answer = answerText(entry.Model)
 					result.outcome.RunInputIDs = runInputs
 				}
 			}
@@ -542,16 +542,6 @@ func inputText(input Input, workspace string) string {
 		text.WriteString(runner.JoinTargetPath(workspace, filepath.ToSlash(attachment.Path)))
 	}
 	return text.String()
-}
-
-func (o *Outcome) setAnswer(messages []ai.Message) {
-	o.Answer = answerText(messages)
-	// One CLI turn commits one assistant message, including any tool records.
-	if len(messages) == 1 {
-		if m, ok := messages[0].(ai.AssistantMessage); ok && cliMessage(m.API) {
-			o.Reply = m.Reply
-		}
-	}
 }
 
 func answerText(messages []ai.Message) string {
