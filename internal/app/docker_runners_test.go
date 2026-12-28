@@ -28,6 +28,7 @@ import (
 	"github.com/vaayne/dex/harness/env/node"
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/app"
+	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
@@ -267,23 +268,32 @@ func TestUserDockerRunners(t *testing.T) {
 		d.must(t, http.MethodPost, path+"/messages", map[string]string{"id": id, "text": tool + " " + string(raw)}, nil, http.StatusAccepted)
 		return id
 	}
-	call := func(path, tool string, args map[string]any, want string) {
+	callResult := func(path, tool string, args map[string]any) string {
 		t.Helper()
 		w := d.watchPath(t, path+"/events")
 		defer w.cancel()
 		id := send(path, tool, args)
-		w.until(t, tool+" => "+want, func(tr *transcript) bool {
+		var result string
+		w.until(t, tool+" result", func(tr *transcript) bool {
 			found := false
 			for _, entry := range tr.items {
 				if entry.ID == id {
 					found = true
 				}
-				if found && !tr.running && entry.Kind == "assistant" && strings.Contains(entry.Text, want) {
+				if found && !tr.running && entry.Kind == "assistant" {
+					result = entry.Text
 					return true
 				}
 			}
 			return false
 		})
+		return result
+	}
+	call := func(path, tool string, args map[string]any, want string) {
+		t.Helper()
+		if got := callResult(path, tool, args); !strings.Contains(got, want) {
+			t.Fatalf("%s result = %q, want %q", tool, got, want)
+		}
 	}
 	as, bs, cs := session("default"), session(botB), session(botC)
 	call(as, "bash", map[string]any{"command": `set -eu
@@ -345,6 +355,68 @@ printf build-ok`}, "build-ok")
 	aw.cancel()
 	bw.cancel()
 	t.Log("A/B shared working tree and build, independent cancel, C denied by ID/name and isolated")
+
+	// A Docker Bot can read declarations, but only Owner settings can change them.
+	for _, scope := range []struct{ level, base string }{
+		{"agent", "/api/bots/" + botC + "/integrations/mcp"},
+		{"dex", "/api/integrations/mcp"},
+	} {
+		cfg := map[string]string{"name": "fixture", "url": "http://127.0.0.1:1/mcp"}
+		d.must(t, http.MethodPost, scope.base, cfg, nil, http.StatusCreated)
+		args := map[string]any{"name": "fixture", "level": scope.level}
+		call(cs, "mcp_server_get", args, cfg["url"])
+		if got := callResult(cs, "mcp_server_remove", args); !strings.Contains(got, "runner access denied") {
+			t.Errorf("managed mcp_server_remove %s = %q, want runner access denied", scope.level, got)
+		}
+		args["config"] = map[string]any{"disabled": true}
+		if got := callResult(cs, "mcp_server_set", args); !strings.Contains(got, "runner access denied") {
+			t.Errorf("managed mcp_server_set %s = %q, want runner access denied", scope.level, got)
+		}
+		d.must(t, http.MethodDelete, scope.base+"/fixture", nil, nil)
+	}
+	legacy := newBot("Legacy")
+	bind(legacy, "", "", http.StatusOK)
+	for _, attempt := range []struct{ source, target string }{
+		{cs, botB}, {cs, legacy}, {session(legacy), botB},
+	} {
+		if got := callResult(attempt.source, "bot_update", map[string]any{"bot": attempt.target, "instructions": "synthetic cross-boundary edit"}); !strings.Contains(got, "runner access denied") {
+			t.Errorf("cross-boundary bot_update = %q, want runner access denied", got)
+		}
+	}
+	call(as, "bot_update", map[string]any{"bot": botB, "instructions": "shared Runner edit"}, "shared Runner edit")
+	var edited apiBot
+	d.must(t, http.MethodGet, "/api/bots/"+botB, nil, &edited)
+	edited.Instructions = "Owner edit"
+	d.must(t, http.MethodPut, "/api/bots/"+botB, edited, nil)
+	d.must(t, http.MethodGet, "/api/bots/"+botB, nil, &edited)
+	if edited.Instructions != "Owner edit" {
+		t.Fatal("Owner Bot settings did not save the instructions")
+	}
+	if status, _ := d.call(t, http.MethodPut, "/api/settings/providers/docker-host-cli",
+		map[string]string{"api": "oar", "args": "demo", "runnerId": "Dedicated Docker manager"}); status != http.StatusForbidden {
+		t.Errorf("management host CLI settings status = %d, want 403", status)
+	}
+	// A group may choose a different execution provider, but cannot move a
+	// Docker Bot's CLI to the control host.
+	promptLog := filepath.Join(work, "local-cli")
+	control.SetDexOARScript(writeTestDexOAR(t, groupOARFixture(t, "null", promptLog)))
+	for _, id := range []string{"docker-cli-a", "docker-cli-b"} {
+		d.must(t, http.MethodPut, "/api/settings/providers/"+id, map[string]string{"api": "oar", "args": "demo"}, nil)
+	}
+	setTestGroup(t, d, 95, "docker-cli-a", "docker-cli-b")
+	cli := session(botC)
+	d.must(t, http.MethodPut, cli+"/settings", map[string]string{"provider": "docker-cli-a", "modelId": "default"}, nil)
+	input := uuid.NewV7().String()
+	d.must(t, http.MethodPost, cli+"/messages", map[string]string{"id": input, "text": "synthetic CLI turn"}, nil, http.StatusAccepted)
+	eventually(t, "Docker CLI group denied", func() (bool, any) {
+		receipt, err := sqlc.New(conn).GetCliAttempt(t.Context(), input)
+		return err == nil && strings.Contains(receipt.Failure.String, "docker-cli-a: execution environment is unavailable: runner access denied") &&
+			strings.Contains(receipt.Failure.String, "docker-cli-b: execution environment is unavailable: runner access denied"), receipt
+	})
+	if _, err := os.Stat(promptLog); !os.IsNotExist(err) {
+		t.Fatalf("restricted CLI received a prompt: %v", err)
+	}
+	t.Log("Owner settings retained; Docker MCP writes, cross-boundary Bot edits, and restricted CLI group members denied")
 
 	// Agent identity is private per container; restart keeps it and the same working tree.
 	stateFile := "/home/dex/.local/state/dex-agent/device.json"
@@ -448,6 +520,17 @@ printf build-ok`}, "build-ok")
 	if res.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("destroyed identity status = %d", res.StatusCode)
 	}
+	missingImage := "sha256:" + strings.Repeat("0", 64)
+	d.must(t, http.MethodPut, dockerAPI+"/hosts/"+host.envID, map[string]string{"imageId": missingImage, "origin": hostOrigin}, nil)
+	status, _ = d.call(t, http.MethodPost, dockerAPI, map[string]string{"hostId": host.envID})
+	if status != http.StatusServiceUnavailable {
+		t.Errorf("missing image create status = %d, want 503", status)
+	}
+	d.must(t, http.MethodGet, dockerAPI, nil, &instances)
+	if len(instances.Runners) != 0 {
+		t.Errorf("missing image create left %d Runner records", len(instances.Runners))
+	}
+	t.Log("Missing local image rejected before reserving a Runner")
 	docker("rm", unmanagedID)
 	docker("image", "rm", tag)
 	docker("buildx", "rm", builder)

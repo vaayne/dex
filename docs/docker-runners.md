@@ -61,8 +61,12 @@ Set the Bot workdir in the Owner console or with the Owner bot settings
 endpoint. Its saved Runner ID grants access. Session selections, child
 sessions, and cross-Runner tools use the same authorization. A Bot with a
 Docker Runner binding can execute only on that instance. Bot tools cannot
-assign a Docker Runner or remove its binding. Choose another instance for a
-Bot that needs its own files and credentials.
+assign a Docker Runner or remove its binding. A Bot can use its settings tool
+to edit another Bot only if it can access the target Bot's saved Runner.
+CLI turns require access to both the project and the provider Runner. This
+also applies to provider group members. Management hosts cannot run CLI
+providers. Use Owner settings to change MCP declarations for a Docker Bot.
+Choose another instance for a Bot that needs its own files and credentials.
 
 To share a repository, set the same Runner ID **and** the same absolute workdir
 on each Bot. Use the same path for each Session that needs that repository.
@@ -85,6 +89,10 @@ The control database saves the host and a unique ownership label before Docker
 creates a container. Dex checks the label and the full container ID before it
 stops, starts, or removes the container. A container with only a similar name
 does not satisfy that check.
+
+Dex checks that the configured image ID exists on the management host before
+it records a new Runner. If the image is unavailable, build it on that host
+and save its full ID before you retry.
 
 If creation or destruction fails, check the collection for `creating` or
 `deleting`. Dex retries cleanup when the management host reconnects, including

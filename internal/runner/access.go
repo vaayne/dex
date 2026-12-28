@@ -38,3 +38,16 @@ func (m *Manager) ProtectedRunner(ctx context.Context, id string) (bool, error) 
 	access, err := m.q.RunnerAccess(ctx, sqlc.RunnerAccessParams{TargetID: id})
 	return access.ManagementHost || access.ManagedTarget, err
 }
+
+// CheckCLIHost prevents provider discovery and other CLI controls from using a
+// management host, even for declarations saved before the host was reserved.
+func (rt *Runners) CheckCLIHost(ctx context.Context, id string) error {
+	access, err := rt.q.RunnerAccess(ctx, sqlc.RunnerAccessParams{TargetID: id})
+	if err != nil {
+		return err
+	}
+	if access.ManagementHost {
+		return fmt.Errorf("%w for %s", ErrRunnerDenied, id)
+	}
+	return nil
+}

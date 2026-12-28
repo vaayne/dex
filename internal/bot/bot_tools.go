@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/session"
 )
 
@@ -47,7 +49,7 @@ func applyPatch(a *Bot, p Patch) {
 
 // patchBot merges a patch into a saved active bot and applies the checks of SaveBot. The
 // read and the write share one lock, so two patches cannot lose each other's fields.
-func (s *Service) patchBot(ctx context.Context, id string, p Patch) (Bot, error) {
+func (s *Service) patchBot(ctx context.Context, caller, id string, p Patch) (Bot, error) {
 	var (
 		oldRow sqlc.Bot
 		out    Bot
@@ -62,6 +64,9 @@ func (s *Service) patchBot(ctx context.Context, id string, p Patch) (Bot, error)
 		}
 		if getErr != nil {
 			return getErr
+		}
+		if err := runner.CheckRunnerAccess(ctx, s.q, caller, cmp.Or(oldRow.RunnerID, runner.LocalID)); err != nil {
+			return err
 		}
 		a := botView(oldRow)
 		applyPatch(&a, p)
@@ -208,7 +213,7 @@ func (t *Tools) update(ctx context.Context, c engine.TaskContext, p ToolPatch) (
 	if err != nil {
 		return Info{}, err
 	}
-	updated, err := t.Bots.patchBot(ctx, target.ID, Patch{
+	updated, err := t.Bots.patchBot(ctx, c.BotID, target.ID, Patch{
 		Name: p.Name, Avatar: p.Avatar, Instructions: p.Instructions, MainInstructions: p.MainInstructions, WorkInstructions: p.WorkInstructions, Provider: p.Provider, ModelID: p.ModelID,
 		ThinkingLevel: p.ThinkingLevel, FallbackProvider: p.FallbackProvider, FallbackModelID: p.FallbackModelID,
 		Workdir: p.Workdir,

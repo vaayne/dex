@@ -103,6 +103,10 @@ func (d *DockerRunners) Create(ctx context.Context, hostID string) (DockerInstan
 	if err := json.Unmarshal([]byte(security), &options); err != nil || !slices.Contains(options, "name=rootless") {
 		return DockerInstance{}, fmt.Errorf("%w: the management host must use rootless Docker", ErrInvalidConfig)
 	}
+	image, err := dockerCommand(ctx, client, nil, "image", "inspect", "--format", "{{.Id}}", host.ImageID)
+	if err != nil || image != host.ImageID {
+		return DockerInstance{}, fmt.Errorf("%w: configured image %s is unavailable on the management host", ErrDockerUnavailable, host.ImageID)
+	}
 	marker := uuid.NewV7().String()
 	id := dockerRunnerPrefix + strings.ReplaceAll(marker, "-", "")
 	row := sqlc.DockerRunner{RunnerID: id, HostID: hostID, Marker: marker, Phase: "creating"}
