@@ -903,10 +903,12 @@ func TestUserGetsWholeCLIMessageAcrossToolCalls(t *testing.T) {
 	id := useTelegramCLI(t, d)
 	f.message(1, 42, 7, "telegram-empty-fixture")
 	d.watch(t, id).until(t, "progress with an empty final answer", answered("Starting"))
-	// When the answer starts before the last tool and continues after it.
-	f.message(2, 42, 7, "telegram-message-id-fixture")
-	// Then the reply includes both fragments of the answer.
-	if got := f.next(t); got.RichHTML != "<p>First</p>\n\n<p>Second</p>" {
-		t.Fatalf("reply: %s", got.RichHTML)
+	// When a tool runs before all text, with or without a second tool during the answer.
+	for i, prompt := range []string{"telegram-message-id-fixture", "telegram-message-id-fixture only-initial-tool"} {
+		f.message(int64(i+2), 42, 7, prompt)
+		// Then the reply includes both fragments of the answer and no progress.
+		if got := f.next(t); got.RichHTML != "<p>First</p>\n\n<p>Second</p>" {
+			t.Fatalf("%s reply: %s", prompt, got.RichHTML)
+		}
 	}
 }

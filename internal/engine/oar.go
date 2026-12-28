@@ -194,6 +194,7 @@ type oarRun struct {
 	failed               string
 	parts                []*oarText
 	phases               map[string]string
+	sawTool              bool
 	afterTool, textBytes int
 	inputs               map[string]string
 }
@@ -210,7 +211,7 @@ func (r *oarRun) reply() string {
 	// Without a phase, a message ID can join text across a tool call.
 	// Do not split ordinary multi-message answers when no tool ran.
 	var lastID string
-	if r.afterTool > 0 && r.afterTool < len(r.parts) {
+	if r.sawTool && r.afterTool < len(r.parts) {
 		lastID = r.parts[len(r.parts)-1].id
 	}
 	for i, part := range r.parts {
@@ -288,6 +289,7 @@ func (r *oarRun) event(kind string, raw jsontext.Value) error {
 		}
 	case "tool_call_started", "tool_call_input", "tool_call_input_delta", "tool_call_ended":
 		if kind == "tool_call_started" {
+			r.sawTool = true
 			r.afterTool = len(r.parts)
 		}
 		return r.tool(kind, raw)

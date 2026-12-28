@@ -147,8 +147,10 @@ rl.on("line", (line) => {
           emit({ kind: "tool_call_ended", callId: "read", result: "completed" });
           emit({ kind: "text_delta", messageId: "progress", text: "Working" });
           emit({ kind: "text_delta", messageId: "answer", text: "First\n\n" });
-          emit({ kind: "tool_call_started", callId: "check", tool: "check" });
-          emit({ kind: "tool_call_ended", callId: "check", result: "completed" });
+          if (!text.includes("only-initial-tool")) {
+            emit({ kind: "tool_call_started", callId: "check", tool: "check" });
+            emit({ kind: "tool_call_ended", callId: "check", result: "completed" });
+          }
           emit({ kind: "text_delta", messageId: "status", text: "Checking" });
           emit({ kind: "text_delta", messageId: "answer", text: "Second" });
         } else if (text.includes("telegram-unphased-fixture")) {
@@ -163,9 +165,9 @@ rl.on("line", (line) => {
           emit({ kind: "text_delta", messageId: "start", text: "Starting" });
           emit({ kind: "text_delta", messageId: "empty", phase: "final_answer", text: "" });
         } else if (text.includes("telegram-long-fixture")) {
-          emit({ kind: "text_delta", text: "First\n\n" });
-          emit({ kind: "text_delta", text: "x".repeat(34000) });
-          emit({ kind: "text_delta", text: "\n\nLast" });
+          emit({ kind: "text_delta", messageId: "intro", text: "First\n\n" });
+          emit({ kind: "text_delta", messageId: "body", text: "x".repeat(34000) });
+          emit({ kind: "text_delta", messageId: "end", text: "\n\nLast" });
         } else if (text.includes("telegram-final-fixture")) {
           for (let i = 0; i < 8; i++) {
             if (i === 0 || i === 7) emit({ kind: "text_delta", text: i === 0 ? "Progress A" : "Progress B", messageId: String(i), phase: "commentary" });
