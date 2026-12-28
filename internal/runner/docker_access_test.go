@@ -39,6 +39,9 @@ func TestUserCannotSelectDockerManagementHostOrAnotherBotsInstance(t *testing.T)
 		if err := q.CreateDockerRunner(ctx, sqlc.CreateDockerRunnerParams{RunnerID: id, HostID: hostID, Marker: id}); err != nil {
 			t.Fatal(err)
 		}
+		if err := q.SetDockerRunnerPhase(ctx, sqlc.SetDockerRunnerPhaseParams{RunnerID: id, Phase: "ready"}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for id, runnerID := range map[string]string{"a": managedID, "b": managedID, "c": otherID, "legacy": hostID, "local-bot": ""} {
 		if _, err := q.CreateBot(ctx, sqlc.CreateBotParams{ID: id, Name: id, RunnerID: runnerID}); err != nil {

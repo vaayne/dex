@@ -27,10 +27,14 @@ func CheckRunnerAccess(ctx context.Context, q *sqlc.Queries, botID, targetID str
 	}
 	owner, _ := ctx.Value(ownerWorkdirKey{}).(sqlc.RunnerAccessParams)
 	bindingRequired := access.ManagedTarget || ReservedDockerRunnerID(access.SavedRunnerID)
-	if access.ManagementHost || bindingRequired && !access.BotBound && params != owner {
+	if access.ManagementHost || dockerRunnerUnavailable(targetID, access) || bindingRequired && !access.BotBound && params != owner {
 		return fmt.Errorf("%w: %w for %s", ErrUnavailable, ErrRunnerDenied, targetID)
 	}
 	return nil
+}
+
+func dockerRunnerUnavailable(id string, access sqlc.RunnerAccessRow) bool {
+	return (access.ManagedTarget || ReservedDockerRunnerID(id)) && !access.ManagedReady
 }
 
 // ProtectedRunner reports whether the Docker management API owns any part of the registration.
@@ -46,7 +50,7 @@ func (rt *Runners) CheckCLIHost(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if access.ManagementHost {
+	if access.ManagementHost || dockerRunnerUnavailable(id, access) {
 		return fmt.Errorf("%w for %s", ErrRunnerDenied, id)
 	}
 	return nil

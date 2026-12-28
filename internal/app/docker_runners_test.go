@@ -63,7 +63,7 @@ func TestUserDockerRunners(t *testing.T) {
 	d := &dex{srv: server}
 	unauthenticated := *server.Client()
 	server.Client().Transport = dockerOwnerTransport{base: unauthenticated.Transport, token: owner}
-	anonymous, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+dockerAPI, nil)
+	anonymous, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+dockerAPI+"/hosts", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,6 +149,17 @@ func TestUserDockerRunners(t *testing.T) {
 	t.Log("Owner authentication and non-managed sentinel ready")
 
 	host := addMachine(t, d, "Dedicated Docker manager")
+	paired := addMachine(t, d, "Previously paired Machine")
+	_ = paired.issue(d)
+	var tailcat api.Runner
+	d.must(t, http.MethodPost, "/api/settings/runners", map[string]any{
+		"name": "Tailcat Machine", "kind": "runner", "config": map[string]string{"transport": "tailcat"},
+	}, &tailcat, http.StatusCreated)
+	var hosts api.DockerRunnerHostList
+	d.must(t, http.MethodGet, dockerAPI+"/hosts", nil, &hosts)
+	if len(hosts.Hosts) != 0 || len(hosts.Candidates) != 1 || hosts.Candidates[0].RunnerId != host.envID {
+		t.Fatalf("Docker host candidates = %+v", hosts)
+	}
 	hostOrigin := "https://" + net.JoinHostPort(gateway, fmt.Sprint(server.Listener.Addr().(*net.TCPAddr).Port))
 	d.must(t, http.MethodPut, dockerAPI+"/hosts/"+host.envID, map[string]string{"imageId": image, "origin": hostOrigin}, nil)
 	certPath := filepath.Join(work, "agent-ca.pem")
@@ -208,6 +219,13 @@ func TestUserDockerRunners(t *testing.T) {
 		return result
 	}
 	a, c := create(), create()
+	d.must(t, http.MethodGet, dockerAPI+"/hosts", nil, &hosts)
+	if len(hosts.Candidates) != 0 || len(hosts.Hosts) != 1 || hosts.Hosts[0] != (api.DockerRunnerHost{
+		RunnerId: host.envID, Name: "Dedicated Docker manager", Online: true,
+		ImageId: image, Origin: hostOrigin, InstanceCount: 2,
+	}) {
+		t.Fatalf("configured Docker hosts = %+v", hosts)
+	}
 	var instances api.DockerRunnerList
 	d.must(t, http.MethodGet, dockerAPI, nil, &instances)
 	if len(instances.Runners) != 2 || a.ContainerId == c.ContainerId || len(a.ContainerId) != 64 || len(c.ContainerId) != 64 {
