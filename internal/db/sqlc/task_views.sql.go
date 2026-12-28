@@ -97,7 +97,14 @@ func (q *Queries) ListTaskEntries(ctx context.Context, taskID string) ([]TaskEnt
 
 const listTasks = `-- name: ListTasks :many
 SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, CAST(EXISTS (SELECT 1 FROM task_inputs i
-  WHERE i.task_id = t.id AND i.generation = t.generation) AS INTEGER) AS has_inputs
+  WHERE i.task_id = t.id AND i.generation = t.generation) AS INTEGER) AS has_inputs,
+  -- Only a Task wake proves delivery. Ordinary links and worker inputs also survive a stop.
+  CAST(CASE WHEN t.responsible_session_id IS NULL THEN coalesce((
+    SELECT s.session_id FROM task_inputs i JOIN submissions s ON s.id = i.submission_id
+    JOIN sessions c ON c.id = s.session_id
+    WHERE i.task_id = t.id AND s.source = 'task' AND c.bot_id = t.assignee_bot_id
+    ORDER BY i.generation DESC, s.created_at DESC LIMIT 1
+  ), 0) ELSE 0 END AS INTEGER) AS previous_delivery_session_id
 FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE (t.status NOT IN ('done', 'cancelled') OR ?1)
   AND (CAST(?2 AS TEXT) = '' OR t.assignee_bot_id = ?2)
@@ -119,8 +126,9 @@ type ListTasksParams struct {
 }
 
 type ListTasksRow struct {
-	Task      Task  `json:"task"`
-	HasInputs int64 `json:"has_inputs"`
+	Task                      Task  `json:"task"`
+	HasInputs                 int64 `json:"has_inputs"`
+	PreviousDeliverySessionID int64 `json:"previous_delivery_session_id"`
 }
 
 func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]ListTasksRow, error) {
@@ -158,6 +166,7 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]ListTas
 			&i.Task.AttentionReason,
 			&i.Task.AcceptanceResult,
 			&i.HasInputs,
+			&i.PreviousDeliverySessionID,
 		); err != nil {
 			return nil, err
 		}

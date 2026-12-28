@@ -3841,29 +3841,32 @@ type TaskStatus string
 
 // TaskSummary defines model for TaskSummary.
 type TaskSummary struct {
-	AcceptanceCriteria   *string        `json:"acceptanceCriteria,omitempty"`
-	AcceptanceResult     *string        `json:"acceptanceResult,omitempty"`
-	AssigneeBotId        string         `json:"assigneeBotId"`
-	AttentionReason      *string        `json:"attentionReason,omitempty"`
-	Blocked              bool           `json:"blocked"`
-	BlockerCount         int64          `json:"blockerCount"`
-	Blockers             *[]TaskBlocker `json:"blockers,omitempty"`
-	CreatedAt            int64          `json:"createdAt"`
-	Goal                 *string        `json:"goal,omitempty"`
-	Id                   string         `json:"id"`
-	Key                  string         `json:"key"`
-	LastMilestoneAt      *int64         `json:"lastMilestoneAt,omitempty"`
-	NextCheckAt          *int64         `json:"nextCheckAt,omitempty"`
-	Number               int64          `json:"number"`
-	ResponsibleSessionId *int64         `json:"responsibleSessionId,omitempty"`
-	Review               *TaskReview    `json:"review,omitempty"`
-	ReviewEntryId        *int64         `json:"reviewEntryId,omitempty"`
-	Revision             int64          `json:"revision"`
-	Status               TaskStatus     `json:"status"`
-	Title                string         `json:"title"`
-	UpdatedAt            int64          `json:"updatedAt"`
-	Work                 *TaskWork      `json:"work,omitempty"`
-	WorkState            *TaskWorkState `json:"workState,omitempty"`
+	AcceptanceCriteria *string        `json:"acceptanceCriteria,omitempty"`
+	AcceptanceResult   *string        `json:"acceptanceResult,omitempty"`
+	AssigneeBotId      string         `json:"assigneeBotId"`
+	AttentionReason    *string        `json:"attentionReason,omitempty"`
+	Blocked            bool           `json:"blocked"`
+	BlockerCount       int64          `json:"blockerCount"`
+	Blockers           *[]TaskBlocker `json:"blockers,omitempty"`
+	CreatedAt          int64          `json:"createdAt"`
+	Goal               *string        `json:"goal,omitempty"`
+	Id                 string         `json:"id"`
+	Key                string         `json:"key"`
+	LastMilestoneAt    *int64         `json:"lastMilestoneAt,omitempty"`
+	NextCheckAt        *int64         `json:"nextCheckAt,omitempty"`
+	Number             int64          `json:"number"`
+
+	// PreviousDeliverySessionId Task lists can show the last delivery Session of the current Assignee after responsibility ends. This ID grants no delivery authority.
+	PreviousDeliverySessionId *int64         `json:"previousDeliverySessionId,omitempty"`
+	ResponsibleSessionId      *int64         `json:"responsibleSessionId,omitempty"`
+	Review                    *TaskReview    `json:"review,omitempty"`
+	ReviewEntryId             *int64         `json:"reviewEntryId,omitempty"`
+	Revision                  int64          `json:"revision"`
+	Status                    TaskStatus     `json:"status"`
+	Title                     string         `json:"title"`
+	UpdatedAt                 int64          `json:"updatedAt"`
+	Work                      *TaskWork      `json:"work,omitempty"`
+	WorkState                 *TaskWorkState `json:"workState,omitempty"`
 }
 
 // TaskUpdate defines model for TaskUpdate.

@@ -426,9 +426,10 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
     if (!isChat) return;
 
     const shortcut = (event: KeyboardEvent) => {
-      if (hasOpenOverlay()) return;
-
       const sessionDigit = commandDigit(event, true);
+      const drawer = sessionDigit !== undefined ? document.querySelector(".dex-session-drawer") : null;
+
+      if (hasOpenOverlay(drawer)) return;
 
       if (sessionDigit !== undefined) {
         const match = sessionShortcuts[sessionDigit - 1];

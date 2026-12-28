@@ -1,6 +1,13 @@
 -- name: ListTasks :many
 SELECT sqlc.embed(t), CAST(EXISTS (SELECT 1 FROM task_inputs i
-  WHERE i.task_id = t.id AND i.generation = t.generation) AS INTEGER) AS has_inputs
+  WHERE i.task_id = t.id AND i.generation = t.generation) AS INTEGER) AS has_inputs,
+  -- Only a Task wake proves delivery. Ordinary links and worker inputs also survive a stop.
+  CAST(CASE WHEN t.responsible_session_id IS NULL THEN coalesce((
+    SELECT s.session_id FROM task_inputs i JOIN submissions s ON s.id = i.submission_id
+    JOIN sessions c ON c.id = s.session_id
+    WHERE i.task_id = t.id AND s.source = 'task' AND c.bot_id = t.assignee_bot_id
+    ORDER BY i.generation DESC, s.created_at DESC LIMIT 1
+  ), 0) ELSE 0 END AS INTEGER) AS previous_delivery_session_id
 FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE (t.status NOT IN ('done', 'cancelled') OR @include_closed)
   AND (CAST(@bot_id AS TEXT) = '' OR t.assignee_bot_id = @bot_id)

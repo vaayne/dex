@@ -16,9 +16,10 @@ var ErrRevision = errors.New("task changed since you opened it")
 
 // Summary contains the projection used in Board cards and mutation responses.
 type Summary struct {
-	Review        *Review
-	ReviewEntryID int64
-	Task          sqlc.Task
+	PreviousDeliverySessionID int64
+	Review                    *Review
+	ReviewEntryID             int64
+	Task                      sqlc.Task
 	Work
 	Goal     string
 	Sessions []sqlc.ListTaskSessionsRow
@@ -61,7 +62,7 @@ func (s *Service) listTasks(ctx context.Context, f Filter, board bool) ([]Summar
 		if board && task.Status != StatusInProgress && task.Status != StatusInReview {
 			continue
 		}
-		view := Summary{Task: task}
+		view := Summary{Task: task, PreviousDeliverySessionID: row.PreviousDeliverySessionID}
 		// All work and blockers join through inputs of the current generation.
 		if row.HasInputs != 0 && (!board || task.Status == StatusInProgress) {
 			view.Work, err = InspectWork(ctx, q, task)

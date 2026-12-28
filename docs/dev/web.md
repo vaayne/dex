@@ -60,7 +60,10 @@ Wide desktop Chat uses a 320 px right Work sidebar beside the inset
 `(min-width: 1024px) and (pointer: fine)` and a main stage beside the left
 sidebar at least 840 px wide, measured with `ResizeObserver`. Other Chat layouts
 open Work in a right drawer. Work combines one Owner-wide Session query
-with Board Tasks. The responsible Session and Task share a row. Main stays in Bot
+with Board Tasks. A Task shares its row with the current delivery Session or
+the last delivery Session of the same Bot after delivery ends. A Task wake
+identifies this history. Other linked Sessions keep their own rows. Recent
+shows five roots by default. Search shows all matches. Main stays in Bot
 navigation. The Shell keeps search, Bot filter, pins, expansion, and scroll position
 across Chat and Board routes. The trailing `PanelRight` button or
 `⌘⌥B` toggles the docked rail (storing `dex-chat-session-rail`) or the narrow

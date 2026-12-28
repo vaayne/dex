@@ -10,11 +10,13 @@ import { sessionRailWidth } from "../src/lib/session-rail";
 import {
   createBot,
   createBotSession,
+  createTask,
   getBoardAttention,
   getSessionHistory,
   listSessions,
   sendMessage,
   setSessionSettings,
+  updateTask,
 } from "../src/api/generated/sdk.gen";
 
 const railSelector = "#chat-session-rail";
@@ -248,6 +250,18 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
   const drawer = screen.getByRole("dialog", "Work");
 
   await expect(drawer).toBeVisible();
+  await rail.getByRole("combobox").selectOption({ value: bot.id });
+  await rail.getByRole("searchbox").fill("Rail alpha");
+  await expect(alphaLink).toBeVisible();
+  await rail.getByRole("button", "New task or session").click();
+  await browser.keyboard.press("Meta+Alt+1");
+  await expect(browser).toHaveURL(main);
+  await browser.keyboard.press("Escape");
+  await expect(drawer).toBeVisible();
+  await browser.keyboard.press("Meta+Alt+1");
+  await expect(browser).toHaveURL(`/b/${bot.id}/s/${alpha.id}`);
+  await expect(drawer).toBeHidden();
+  await expandDrawer.click();
   await browser.keyboard.press("Escape");
   await expect(drawer).toBeHidden();
 
@@ -539,7 +553,7 @@ test("the rail scrolls a long list and keeps scroll position across switches", a
   const seeded: { id: number; title: string }[] = [];
 
   for (let index = 0; index < 20; index++) {
-    const title = `${prefix} ${index}`;
+    const title = `${prefix} ${index < 6 ? "match" : "other"} ${index}`;
     // eslint-disable-next-line no-await-in-loop -- each Session must be non-empty before the next create
     const session = await seedSession(client, bot.id, title);
 
@@ -562,7 +576,16 @@ test("the rail scrolls a long list and keeps scroll position across switches", a
   await expect(screen.getByRole("textbox", `Message ${bot.name}`, { exact: true })).toBeFocused();
   await rail.getByRole("combobox").selectOption({ value: bot.id });
   await expect(inRail('section[aria-label="Recent"] [data-rail-row]')).toHaveCount(5);
+  const search = rail.getByRole("searchbox");
+  await search.fill(prefix + " match");
+  await expect(inRail("[data-rail-row]")).toHaveCount(6);
+  await expect(rail.getByRole("button", /^Show more/)).toHaveCount(0);
+  await search.fill("");
+  await expect(inRail("[data-rail-row]")).toHaveCount(5);
   await rail.getByRole("button", /^Show more/).click();
+  await search.fill(prefix + " match");
+  await expect(rail.getByRole("button", "Show less")).toHaveCount(0);
+  await search.fill("");
   await expect(inRail('a[href^="/b/' + bot.id + '/s/"]')).toHaveCount(20);
 
   // Settle unread state so every row keeps the quiet single-line height.
@@ -1136,7 +1159,45 @@ test("Work keeps both Bots visible across navigation and excludes Main", async (
   await expect(browser).toHaveURL(`/b/${b.id}/s/${second.id}`);
   await rail.getByRole("button", "Unpin Implement work " + tag).click();
   await expect(browser).toHaveURL(`/b/${b.id}/s/${second.id}`);
-  await expect(browser.locator(`${railSelector} a[href="/b/${b.id}"]`)).toHaveCount(0);
   await link(a.id, first.id).click();
   await expect(browser).toHaveURL(`/b/${a.id}/s/${first.id}`);
+  await rail.getByRole("searchbox").fill("");
+  await expect(rail.getByRole("combobox")).toHaveValue("");
+  await expect(
+    browser.locator(`${railSelector} a[href="/b/${a.id}"], ${railSelector} a[href="/b/${b.id}"]`),
+  ).toHaveCount(0);
+});
+
+test("Work shows one Task after delivery stops and after completion", async ({ app, browser }) => {
+  await browser.setViewport({ width: 1360, height: 940 });
+  await app.open("/");
+  const client = createFauxClient(await browser.url());
+  const bot = await seedBot(client, "Delivery");
+
+  const { data: task } = await createTask({
+    client,
+    body: { title: "Check delivery", assigneeBotId: bot.id, status: "in_progress" },
+    throwOnError: true,
+  });
+
+  const path = { taskKey: task.key };
+
+  async function checkDelivery() {
+    await app.open(`/b/${bot.id}`);
+    const rail = browser.locator(railSelector);
+    await rail.getByRole("combobox").selectOption({ value: bot.id });
+    await rail.getByRole("searchbox").fill(task.key);
+    await expect(browser.locator(`${railSelector} [data-rail-key="${task.key}"]`)).toHaveAttribute(
+      "href",
+      `/b/${bot.id}/s/${task.responsibleSessionId}`,
+    );
+    await expect(browser.locator(`${railSelector} [data-rail-row]`)).toHaveCount(1);
+  }
+
+  await checkDelivery();
+  await updateTask({ client, path, body: { deliveryAction: "stop" }, throwOnError: true });
+  await checkDelivery();
+  await updateTask({ client, path, body: { status: "in_progress" }, throwOnError: true });
+  await updateTask({ client, path, body: { status: "done" }, throwOnError: true });
+  await checkDelivery();
 });

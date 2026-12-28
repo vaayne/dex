@@ -400,6 +400,10 @@ export type TaskSummary = {
     createdAt: number;
     updatedAt: number;
     responsibleSessionId?: number;
+    /**
+     * Task lists can show the last delivery Session of the current Assignee after responsibility ends. This ID grants no delivery authority.
+     */
+    previousDeliverySessionId?: number;
     goal?: string;
     acceptanceCriteria?: string;
     lastMilestoneAt?: number;

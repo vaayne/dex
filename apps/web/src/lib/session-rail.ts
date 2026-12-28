@@ -154,11 +154,17 @@ export function workView(
     ),
   );
 
-  const taskBySession = new Map<string, TaskSummary>(
-    tasks.flatMap((t) =>
-      t.responsibleSessionId ? [[`${t.assigneeBotId}:${t.responsibleSessionId}`, t] as const] : [],
-    ),
-  );
+  const taskBySession = new Map<string, TaskSummary>();
+  const standalone = new Set(tasks);
+
+  for (const task of tasks) {
+    const id = task.responsibleSessionId ?? task.previousDeliverySessionId;
+
+    if (!id) continue;
+    const key = `${task.assigneeBotId}:${id}`;
+
+    if (task.responsibleSessionId || !taskBySession.has(key)) taskBySession.set(key, task);
+  }
 
   const rows = new Map<string, WorkRow>();
   const term = filter.query.trim().toLowerCase();
@@ -202,7 +208,8 @@ export function workView(
   for (const session of sessions) {
     const id = switcherKey(session);
     const task = taskBySession.get(id);
-    taskBySession.delete(id);
+
+    if (task) standalone.delete(task);
     const bot = owners.get(session.botId);
 
     if (!bot || session.main) continue;
@@ -220,11 +227,10 @@ export function workView(
     );
   }
 
-  for (const task of tasks) {
+  for (const task of standalone) {
     const bot = owners.get(task.assigneeBotId);
 
-    if (!bot || (task.responsibleSessionId && !taskBySession.has(`${bot.id}:${task.responsibleSessionId}`)))
-      continue;
+    if (!bot) continue;
     const row = workRow(bot, undefined, task, now, unread);
 
     if (matches(row)) add(row, []);
@@ -232,9 +238,9 @@ export function workView(
 
   for (const group of Object.values(groups))
     group.sort((a, b) => b.updatedAt - a.updatedAt || a.root.key.localeCompare(b.root.key));
-  const extra = Math.max(0, groups.Recent.length - 5);
+  const extra = term ? 0 : Math.max(0, groups.Recent.length - 5);
 
-  if (!filter.more) groups.Recent = groups.Recent.slice(0, 5);
+  if (extra && !filter.more) groups.Recent = groups.Recent.slice(0, 5);
 
   const shortcuts = Object.values(groups)
     .flat()

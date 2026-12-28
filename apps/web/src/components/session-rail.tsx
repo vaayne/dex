@@ -80,8 +80,8 @@ export function SessionRail({
 
   const seen = useMutation({ mutationFn: (selected: typeof unreadRows) => markSessionsSeen(selected) });
   useLayoutEffect(() => {
-    if (open && scroller.current) scroller.current.scrollTop = scroll.current;
-  }, [open, scroll]);
+    if (open && !loading && scroller.current) scroller.current.scrollTop = scroll.current;
+  }, [open, loading, scroll]);
 
   function followLink(event: MouseEvent<HTMLAnchorElement>) {
     if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;

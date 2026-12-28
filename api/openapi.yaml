@@ -4347,6 +4347,10 @@ components:
         createdAt: { type: integer, format: int64 }
         updatedAt: { type: integer, format: int64 }
         responsibleSessionId: { type: integer, format: int64 }
+        previousDeliverySessionId:
+          type: integer
+          format: int64
+          description: Task lists can show the last delivery Session of the current Assignee after responsibility ends. This ID grants no delivery authority.
         goal: { type: string }
         acceptanceCriteria: { type: string }
         lastMilestoneAt: { type: integer, format: int64 }

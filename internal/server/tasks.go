@@ -143,6 +143,7 @@ func taskSummary(row tasksvc.Summary) api.TaskSummary {
 		Blockers: new(taskBlockers(row.Blockers)), Blocked: len(row.Blockers) > 0, BlockerCount: int64(len(row.Blockers)),
 	}
 	out.ResponsibleSessionId = nonzero(t.ResponsibleSessionID.Int64)
+	out.PreviousDeliverySessionId = nonzero(row.PreviousDeliverySessionID)
 	out.NextCheckAt = nonzero(t.NextCheckAt.Int64)
 	out.LastMilestoneAt = nonzero(t.LastMilestoneAt)
 	out.Goal, out.AcceptanceCriteria = new(row.Goal), new(t.AcceptanceCriteria)
