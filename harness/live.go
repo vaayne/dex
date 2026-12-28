@@ -148,7 +148,17 @@ var LiveDoc = durable.DefineDoc(durable.DocDefinition[LiveState]{
 	Fork:    durable.ForkInitial,
 	Initial: func() LiveState { return LiveState{} },
 	Migrate: migrateLive,
-	CheckpointWhen: func(value durable.JSONObject, _ []durable.Op, _ durable.CheckpointInfo) bool {
+	CheckpointWhen: func(value durable.JSONObject, ops []durable.Op, info durable.CheckpointInfo) bool {
+		if info.DeltasSinceBase >= 16 {
+			return true
+		}
+		for _, op := range ops {
+			if len(op) >= 2 {
+				if path, ok := op[1].([]any); ok && len(path) == 1 && path[0] == "generation" {
+					return true
+				}
+			}
+		}
 		_, generating := value["generation"]
 		return !generating && !runningSlot(value["tools"]) && !runningSlot(value["nestedTools"])
 	},

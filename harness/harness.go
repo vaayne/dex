@@ -64,6 +64,21 @@ type InspectionTask struct {
 	Blocked string
 }
 
+type docWatchKey struct {
+	scope  durable.DocumentRecordScope
+	kind   string
+	key    string
+	family bool
+}
+
+func makeDocWatchKey(addr durable.DocumentAddress) docWatchKey {
+	k := docWatchKey{scope: addr.Scope, kind: addr.Kind}
+	if addr.Key != nil {
+		k.key, k.family = *addr.Key, true
+	}
+	return k
+}
+
 type harness struct {
 	store   durable.Storage
 	session *durable.Session
@@ -76,6 +91,9 @@ type harness struct {
 	unsubscribe      func()
 	signals          sync.Mutex
 	changed          chan struct{}
+	convChanged      map[durable.ConversationID]chan struct{}
+	convEntryRev     map[durable.ConversationID]uint64
+	docChanged       map[docWatchKey]chan struct{}
 	revision         uint64
 	mu               sync.Mutex
 	running          map[durable.TaskID]context.CancelFunc
@@ -90,13 +108,24 @@ func OpenHarness(ctx context.Context, store durable.Storage, options Options) (H
 		options.SetTimer = durable.SystemTimer
 	}
 	lifetime, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	h := &harness{store: store, options: options, ctx: lifetime, cancel: cancel,
-		closed: make(chan struct{}), changed: make(chan struct{}),
-		running: make(map[durable.TaskID]context.CancelFunc), abortedOutput: make(map[durable.TaskID]string)}
+	h := &harness{
+		store: store, options: options, ctx: lifetime, cancel: cancel,
+		closed:        make(chan struct{}),
+		changed:       make(chan struct{}),
+		convChanged:   make(map[durable.ConversationID]chan struct{}),
+		convEntryRev:  make(map[durable.ConversationID]uint64),
+		docChanged:    make(map[docWatchKey]chan struct{}),
+		running:       make(map[durable.TaskID]context.CancelFunc),
+		abortedOutput: make(map[durable.TaskID]string),
+	}
 	if h.options.Registry == nil {
 		h.options.Registry = CreateRegistry()
 	}
-	session, err := durable.OpenSession(ctx, store, durable.SessionOptions{OnChange: h.publish, ReadOnly: options.ReadOnly, SetTimer: options.SetTimer})
+	session, err := durable.OpenSession(ctx, store, durable.SessionOptions{
+		OnSessionChange: h.publishSessionChange,
+		ReadOnly:        options.ReadOnly,
+		SetTimer:        options.SetTimer,
+	})
 	if err != nil {
 		cancel()
 		return nil, err
@@ -132,12 +161,71 @@ func (h *harness) publish() {
 	h.revision++
 	close(h.changed)
 	h.changed = make(chan struct{})
+	for id, ch := range h.convChanged {
+		close(ch)
+		delete(h.convChanged, id)
+	}
+}
+
+func (h *harness) publishSessionChange(change durable.SessionChange) {
+	h.signals.Lock()
+	defer h.signals.Unlock()
+	if change.Control {
+		h.revision++
+		close(h.changed)
+		h.changed = make(chan struct{})
+	}
+	for _, id := range change.EntryConvs {
+		h.convEntryRev[id]++
+	}
+	for _, id := range change.Conversations {
+		if ch := h.convChanged[id]; ch != nil {
+			close(ch)
+			delete(h.convChanged, id)
+		}
+	}
+	for _, addr := range change.Documents {
+		key := makeDocWatchKey(addr)
+		if ch := h.docChanged[key]; ch != nil {
+			close(ch)
+			delete(h.docChanged, key)
+		}
+	}
 }
 
 func (h *harness) change() <-chan struct{} {
 	h.signals.Lock()
 	defer h.signals.Unlock()
 	return h.changed
+}
+
+func (h *harness) convChange(id durable.ConversationID) <-chan struct{} {
+	h.signals.Lock()
+	defer h.signals.Unlock()
+	ch := h.convChanged[id]
+	if ch == nil {
+		ch = make(chan struct{})
+		h.convChanged[id] = ch
+	}
+	return ch
+}
+
+func (h *harness) entryRev(id durable.ConversationID) uint64 {
+	h.signals.Lock()
+	defer h.signals.Unlock()
+	return h.convEntryRev[id]
+}
+
+func (h *harness) docChange(addr durable.DocumentAddress) <-chan struct{} {
+	h.signals.Lock()
+	defer h.signals.Unlock()
+	key := makeDocWatchKey(addr)
+	ch := h.docChanged[key]
+	if ch == nil {
+		ch = make(chan struct{})
+		h.docChanged[key] = ch
+	}
+	return ch
 }
 
 func (h *harness) commit(ctx context.Context, fn func(durable.Tx) (any, error), options ...durable.CommitOptions) (any, error) {

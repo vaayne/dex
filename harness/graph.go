@@ -136,9 +136,12 @@ func (h *harness) WatchDocument(ctx context.Context, address durable.DocumentAdd
 	if address.Key != nil {
 		address.Key = new(*address.Key)
 	}
-	return observe(ctx, h, func(ctx context.Context) (*durable.StoredDocument, <-chan struct{}, error) {
-		changed := h.change()
-		doc, err := h.Snapshot(ctx, address, durable.CurrentDocumentPoint)
+	return observe(ctx, h, func(ctx context.Context) (doc *durable.StoredDocument, changed <-chan struct{}, err error) {
+		err = h.session.ReadView(ctx, func(read durable.DocumentReader) error {
+			changed = h.docChange(address)
+			doc, err = read.Snapshot(ctx, address, durable.CurrentDocumentPoint)
+			return err
+		})
 		return doc, changed, err
 	})
 }

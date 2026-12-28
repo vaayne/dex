@@ -780,7 +780,7 @@ func (h *harness) toolAgent(ctx context.Context, t durable.RawTask, input toolIn
 		}
 	}()
 	for {
-		changed := h.change()
+		changed := h.convChange(t.ConversationID)
 		agent, registry, err := h.agent(ctx, t.ConversationID)
 		if err != nil || input.Namespace == "" || input.Kind != "nested" || resolveToolFromAgent(agent, registry, input, name) != nil {
 			return agent, registry, err

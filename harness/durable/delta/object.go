@@ -39,6 +39,16 @@ func (o *Object) Ops() []Op {
 	return out
 }
 
+// Detach returns the object's owned root value and accumulated ops without cloning.
+// Callers must not use the Object after Detach.
+func (o *Object) Detach() (map[string]any, []Op) {
+	value, _ := o.changes.value.(map[string]any)
+	ops := o.changes.ops
+	o.changes.value = nil
+	o.changes.ops = nil
+	return value, ops
+}
+
 func (o *Object) Get(key string) any { return Clone(o.current()[key]) }
 
 func (o *Object) Has(key string) bool {
@@ -90,7 +100,13 @@ func (a *Array) Splice(index, count int, values ...any) (int, error) {
 }
 
 func (c *changeSet) change(op Op) error {
-	value, err := Apply(c.value, []Op{op})
+	path, ok := op[1].([]any)
+	if !ok {
+		return fmt.Errorf("change document: invalid delta path: %v", op[1])
+	}
+	// Mutate c.value in place (it is owned by changeSet), but clone the leaf from op so
+	// subsequent in-place mutations to c.value cannot retroactively mutate c.ops.
+	value, err := apply(c.value, path, op, true)
 	if err != nil {
 		return fmt.Errorf("change document: %w", err)
 	}
