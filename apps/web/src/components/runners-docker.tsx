@@ -6,6 +6,7 @@ import {
   createDockerRunnerMutation,
   listDockerRunnerHostsOptions,
   listDockerRunnersOptions,
+  revokeRunnerMutation,
   startDockerRunnerMutation,
   stopDockerRunnerMutation,
 } from "../api/generated/@tanstack/react-query.gen";
@@ -22,6 +23,7 @@ import { maxGap, sampleInterval } from "../lib/runner-resources";
 import { useNow } from "../lib/clock";
 import { validateRunnerName } from "../lib/runners";
 import { BotAvatarStack } from "./bot-avatar";
+import { Confirm } from "./confirm";
 import { AdaptiveOverlay } from "./dialog";
 import { Failure } from "./feedback";
 import { Field, Input, Select } from "./form";
@@ -55,6 +57,7 @@ export function useDockerRunners(foreground: boolean) {
 type DockerDialog =
   | { kind: "configure"; host?: DockerRunnerHost }
   | { kind: "pair"; host: DockerRunnerHost }
+  | { kind: "revoke"; host: DockerRunnerHost }
   | { kind: "create"; host: DockerRunnerHost }
   | { kind: "destroy"; instance: DockerRunnerInstance };
 
@@ -120,6 +123,14 @@ export function DockerRunners({
                     Edit configuration
                   </Button>
                   <Button
+                    variant="ghost"
+                    className="min-h-11"
+                    aria-label={`Revoke ${host.name}`}
+                    onClick={() => setDialog({ kind: "revoke", host })}
+                  >
+                    Revoke
+                  </Button>
+                  <Button
                     className="min-h-11"
                     disabled={!host.online}
                     onClick={() => setDialog({ kind: "create", host })}
@@ -179,11 +190,37 @@ export function DockerRunners({
           <RunnerInstall runnerId={dialog.host.runnerId} origin={dialog.host.origin} />
         </AdaptiveOverlay>
       ) : null}
+      {dialog?.kind === "revoke" ? <RevokeHost host={dialog.host} close={close} /> : null}
       {dialog?.kind === "create" ? (
         <InstanceForm hosts={hosts} initialHost={dialog.host} close={close} />
       ) : null}
       {dialog?.kind === "destroy" ? <DestroyForm instance={dialog.instance} close={close} /> : null}
     </section>
+  );
+}
+
+function RevokeHost({ host, close }: { host: DockerRunnerHost; close: () => void }) {
+  const { notify } = useApp();
+
+  const revoke = useMutation({
+    ...revokeRunnerMutation(),
+    onSuccess: async () => {
+      await refreshRunners();
+      close();
+      notify(`Revoked ${host.name}.`);
+    },
+  });
+
+  return (
+    <Confirm
+      title={`Revoke ${host.name}?`}
+      description="Disconnect this host and revoke its access to Dex. Use Pair Host to connect it again."
+      confirmLabel="Disconnect and revoke"
+      pending={revoke.isPending}
+      error={revoke.error}
+      onCancel={close}
+      onConfirm={() => revoke.mutate({ path: { runnerId: host.runnerId } })}
+    />
   );
 }
 

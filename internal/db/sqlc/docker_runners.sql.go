@@ -302,6 +302,7 @@ const runnerAccess = `-- name: RunnerAccess :one
 SELECT
     EXISTS(SELECT 1 FROM docker_runner_hosts WHERE docker_runner_hosts.runner_id = ?1) AS management_host,
     EXISTS(SELECT 1 FROM docker_runners WHERE docker_runners.runner_id = ?1) AS managed_target,
+    EXISTS(SELECT 1 FROM docker_runners WHERE runner_id = ?1 AND phase = 'ready') AS managed_ready,
     CAST(coalesce((SELECT bots.runner_id FROM bots WHERE bots.id = ?2), '') AS TEXT) AS saved_runner_id,
     EXISTS(SELECT 1 FROM bots WHERE bots.id = ?2 AND bots.runner_id = ?1) AS bot_bound
 `
@@ -314,6 +315,7 @@ type RunnerAccessParams struct {
 type RunnerAccessRow struct {
 	ManagementHost bool   `json:"management_host"`
 	ManagedTarget  bool   `json:"managed_target"`
+	ManagedReady   bool   `json:"managed_ready"`
 	SavedRunnerID  string `json:"saved_runner_id"`
 	BotBound       bool   `json:"bot_bound"`
 }
@@ -324,6 +326,7 @@ func (q *Queries) RunnerAccess(ctx context.Context, arg RunnerAccessParams) (Run
 	err := row.Scan(
 		&i.ManagementHost,
 		&i.ManagedTarget,
+		&i.ManagedReady,
 		&i.SavedRunnerID,
 		&i.BotBound,
 	)

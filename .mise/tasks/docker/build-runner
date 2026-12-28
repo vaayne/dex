@@ -38,5 +38,5 @@ tags=(-t "$tag")
 if (( $# == 0 )); then
   tags+=(-t dex-runner:local)
 fi
-docker buildx build --load -f "$context/packaging/docker-runner/$dockerfile" "${tags[@]}" "$context"
+docker build -f "$context/packaging/docker-runner/$dockerfile" "${tags[@]}" "$context"
 docker image inspect --format '{{.Id}}' "$tag"

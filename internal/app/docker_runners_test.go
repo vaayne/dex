@@ -595,6 +595,9 @@ printf build-ok`}, "build-ok")
 	})
 	d.must(t, http.MethodDelete, dockerAPI+"/"+c.RunnerId, nil, nil, http.StatusConflict)
 	d.must(t, http.MethodDelete, dockerAPI+"/"+c.RunnerId+"?force=true", nil, nil, http.StatusNoContent)
+	d.must(t, http.MethodPost, cs+"/messages", map[string]string{
+		"id": uuid.NewV7().String(), "text": "No new work after destruction",
+	}, nil, http.StatusForbidden)
 	d.must(t, http.MethodDelete, dockerAPI+"/"+a.RunnerId, nil, nil, http.StatusNoContent)
 	for _, item := range []api.DockerRunnerInstance{a, c} {
 		d.must(t, http.MethodGet, dockerAPI+"/"+item.RunnerId, nil, nil, http.StatusNotFound)

@@ -37,6 +37,7 @@ test("configures a Docker host and manages an instance from Settings", async ({ 
     let configured: unknown;
     const registrations: Runner[] = [];
     let pairingRequests = 0;
+    let revocations = 0;
 
     const registration = (id: string, name: string): Runner => ({
       id,
@@ -60,9 +61,18 @@ test("configures a Docker host and manages an instance from Settings", async ({ 
       return route.fulfill({ json: { runners: registrations } });
     });
     await page.route(`**/api/settings/runners/${hostId}/pairing`, (route) => {
+      if (host && route.request().method() === "DELETE") {
+        revocations++;
+        host.online = false;
+
+        return route.fulfill({ json: { ok: true } });
+      }
+
       pairingRequests++;
 
-      return route.fulfill({ status: 403, json: { error: "Pair the host after configuration" } });
+      if (host && !host.online) return route.fulfill({ json: { code: "ABCDEFGH23456789ABCDEFGH" } });
+
+      return route.fulfill({ status: 409, json: { error: "Revoke the current Machine first" } });
     });
     await page.route("**/api/bots", async (route) => {
       const { data: payload } = await listBots({ client, throwOnError: true });
@@ -224,6 +234,20 @@ test("configures a Docker host and manages an instance from Settings", async ({ 
     await row.waitFor({ state: "hidden" });
     await section.getByText("No managed instances.").waitFor();
     expect(forceRequests).toBe(1);
+
+    const revoke = section.getByRole("button", { name: `Revoke ${hostName}` });
+    await revoke.click();
+    await dialog.getByRole("heading", { name: `Revoke ${hostName}?` }).waitFor();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    expect(revocations).toBe(0);
+    await revoke.click();
+    await dialog.getByRole("button", { name: "Disconnect and revoke" }).click();
+    await dialog.waitFor({ state: "hidden" });
+    expect(revocations).toBe(1);
+    await section.getByRole("button", { name: "Pair Host" }).click();
+    await dialog.getByRole("button", { name: "Get install command" }).click();
+    await dialog.getByRole("button", { name: "Copy install command" }).waitFor();
+    expect(pairingRequests).toBe(1);
   } finally {
     await chromiumBrowser.close();
   }

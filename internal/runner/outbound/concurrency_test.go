@@ -207,3 +207,40 @@ func TestUserRunnerCapsRawCallsAndSendsStartBeforeOutput(t *testing.T) {
 		t.Fatalf("raw replacement call returned %d, %v", result.ExitCode, err)
 	}
 }
+
+func TestUserDockerDestroyClosesRPCAdmissionAtCommit(t *testing.T) {
+	client, _ := connect(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	started, finished := make(chan struct{}, 1), make(chan error, 1)
+	callCtx, stopCall := context.WithCancel(ctx)
+	defer stopCall()
+	go func() {
+		_, err := client.Exec(callCtx, "printf started; exec sleep 60", outbound.ExecParams{}, func(_ string, _ env.ShellStream) {
+			started <- struct{}{}
+		})
+		finished <- err
+	}()
+	receive(ctx, t, started)
+	if committed, err := client.StopAdmission(false, func() error {
+		t.Error("commit with an active RPC")
+		return nil
+	}); committed || err != nil {
+		t.Fatalf("stop admission with active RPC = %t, %v", committed, err)
+	}
+	stopCall()
+	if err := receive(ctx, t, finished); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+
+	raced := make(chan error, 1)
+	if committed, err := client.StopAdmission(false, func() error {
+		go func() { raced <- client.WriteFile(ctx, "cannot-start", nil) }()
+		return nil
+	}); !committed || err != nil {
+		t.Fatalf("stop admission after RPC settled = %t, %v", committed, err)
+	}
+	if err := receive(ctx, t, raced); !errors.Is(err, outbound.ErrOffline) {
+		t.Fatalf("RPC racing the commit = %v; want offline", err)
+	}
+}

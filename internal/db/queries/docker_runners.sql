@@ -59,6 +59,7 @@ DELETE FROM runners WHERE id = ?;
 SELECT
     EXISTS(SELECT 1 FROM docker_runner_hosts WHERE docker_runner_hosts.runner_id = @target_id) AS management_host,
     EXISTS(SELECT 1 FROM docker_runners WHERE docker_runners.runner_id = @target_id) AS managed_target,
+    EXISTS(SELECT 1 FROM docker_runners WHERE runner_id = @target_id AND phase = 'ready') AS managed_ready,
     CAST(coalesce((SELECT bots.runner_id FROM bots WHERE bots.id = @bot_id), '') AS TEXT) AS saved_runner_id,
     EXISTS(SELECT 1 FROM bots WHERE bots.id = @bot_id AND bots.runner_id = @target_id) AS bot_bound;
 
