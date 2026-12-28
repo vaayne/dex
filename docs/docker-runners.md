@@ -108,7 +108,10 @@ In **Board → New Task → Runner settings**, select **Bot Default**, **Existin
 Runner**, or **New Docker Runner**. Select a Docker host for a new instance.
 Use a full local image ID to override the host image. **Create as Ready** saves
 the configuration. Starting the Task reserves, pairs, and prepares the
-container. **Start immediately** saves the Task before it starts the Runner.
+container. The assignee can also start a Ready Task from a writable
+`task_update` call. **Start immediately** saves the Task before it starts the
+Runner. If the start fails, the create response includes the Ready Task and
+`startError`. Use **Retry Start** on Board to start that same Task.
 
 The default workdir is `/home/dex/workspace/<task-key-lower>`. You can supply
 an absolute path and a credential-free HTTPS repository URL with an optional

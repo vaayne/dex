@@ -3,7 +3,9 @@ package runner
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/vaayne/dex/internal/db/sqlc"
 )
@@ -35,6 +37,9 @@ func CheckRunnerAccess(ctx context.Context, q *sqlc.Queries, botID, targetID str
 	}
 	resolved, err := ResolveRunner(ctx, q, targetID)
 	if err != nil {
+		if ReservedDockerRunnerID(strings.TrimSpace(targetID)) && errors.Is(err, ErrNotFound) {
+			return fmt.Errorf("%w: %w: %w", ErrUnavailable, ErrRunnerDenied, err)
+		}
 		return fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	targetID = resolved.ID
@@ -44,7 +49,9 @@ func CheckRunnerAccess(ctx context.Context, q *sqlc.Queries, botID, targetID str
 		return err
 	}
 	denied := fmt.Errorf("%w: %w for %s", ErrUnavailable, ErrRunnerDenied, targetID)
-	if access.ManagementHost || ReservedDockerRunnerID(access.SavedRunnerID) && !access.BotBound || dockerRunnerUnavailable(targetID, access) {
+	owner, hasOwner := ctx.Value(ownerWorkdirKey{}).(sqlc.RunnerAccessParams)
+	ownerWorkdir := hasOwner && params == owner && !access.TaskTemporary
+	if access.ManagementHost || ReservedDockerRunnerID(access.SavedRunnerID) && !access.BotBound && !ownerWorkdir || dockerRunnerUnavailable(targetID, access) {
 		return denied
 	}
 	if access.TaskTemporary {
@@ -65,8 +72,7 @@ func CheckRunnerAccess(ctx context.Context, q *sqlc.Queries, botID, targetID str
 		}
 		return nil
 	}
-	owner, _ := ctx.Value(ownerWorkdirKey{}).(sqlc.RunnerAccessParams)
-	if access.ManagedTarget && !access.BotBound && params != owner {
+	if access.ManagedTarget && !access.BotBound && !ownerWorkdir {
 		return denied
 	}
 	return nil

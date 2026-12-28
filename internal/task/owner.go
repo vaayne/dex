@@ -154,27 +154,9 @@ func (s *Service) UpdateTask(ctx context.Context, key string, p UpdateParams) (o
 		if err := checkRevision(snapshot, p.Revision); err != nil {
 			return out, err
 		}
-		config, err := s.q.GetTaskDockerProvision(ctx, snapshot.ID)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		p, err = s.prepareUpdateWorkspace(ctx, snapshot, p)
+		if err != nil {
 			return out, err
-		}
-		reassign := p.AssigneeBotID != nil && *p.AssigneeBotID != snapshot.AssigneeBotID
-		start := p.Status != nil && *p.Status == StatusInProgress
-		if config.Mode == "create_docker" && (start || reassign && (snapshot.Status == StatusInProgress || snapshot.Status == StatusInReview)) {
-			if s.runners == nil {
-				return out, ErrConflict
-			}
-			assignee := snapshot.AssigneeBotID
-			if p.AssigneeBotID != nil {
-				assignee = *p.AssigneeBotID
-			}
-			if err := s.checkDockerAssignee(ctx, assignee); err != nil {
-				return out, err
-			}
-			if err := s.runners.Docker().PrepareTaskWorkspace(ctx, snapshot.ID); err != nil {
-				return out, err
-			}
-			p.Revision = new(snapshot.Revision)
 		}
 	}
 	err = s.write(ctx, func(l *Ledger, now int64) error {
@@ -195,6 +177,48 @@ func (s *Service) UpdateTask(ctx context.Context, key string, p UpdateParams) (o
 	return out, err
 }
 
+// prepareUpdateWorkspace runs Docker RPCs outside the writer. Preparation pins
+// the Task revision so the caller can recheck it in the write transaction.
+func (s *Service) prepareUpdateWorkspace(ctx context.Context, snapshot sqlc.Task, p UpdateParams) (UpdateParams, error) {
+	config, err := s.q.GetTaskDockerProvision(ctx, snapshot.ID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return p, err
+	}
+	start := p.Status != nil && *p.Status == StatusInProgress
+	reassign := p.AssigneeBotID != nil && *p.AssigneeBotID != snapshot.AssigneeBotID
+	active := snapshot.Status == StatusInProgress || snapshot.Status == StatusInReview
+	if config.Mode != "create_docker" || !start && (!reassign || !active) {
+		return p, nil
+	}
+	if s.runners == nil {
+		return p, ErrConflict
+	}
+	assignee := snapshot.AssigneeBotID
+	if p.AssigneeBotID != nil {
+		assignee = *p.AssigneeBotID
+	}
+	if err := s.checkDockerAssignee(ctx, assignee); err != nil {
+		return p, err
+	}
+	if err := s.runners.Docker().PrepareTaskWorkspace(ctx, snapshot.ID); err != nil {
+		return p, err
+	}
+	p.Revision = new(snapshot.Revision)
+	return p, nil
+}
+
+// PrepareBotStart prepares an Owner-configured Ready Task before the tool's
+// transaction. UpdateFromBot rechecks the revision and the tool permissions.
+func (s *Service) PrepareBotStart(ctx context.Context, actor Actor, source string, snapshot sqlc.Task, p UpdateParams) (UpdateParams, error) {
+	if err := checkBotUpdate(actor, source, p); err != nil {
+		return p, err
+	}
+	if snapshot.Status != StatusReady {
+		return p, nil
+	}
+	return s.prepareUpdateWorkspace(ctx, snapshot, p)
+}
+
 func (l *Ledger) updateTask(ctx context.Context, task sqlc.Task, p UpdateParams, now int64) (sqlc.Task, error) {
 	if p.DeliveryAction != "" {
 		if p.Title != nil || p.Status != nil || p.AssigneeBotID != nil {
@@ -208,17 +232,27 @@ func (l *Ledger) updateTask(ctx context.Context, task sqlc.Task, p UpdateParams,
 
 // UpdateFromBot applies the tool fields together in the caller's transaction.
 func (l *Ledger) UpdateFromBot(ctx context.Context, actor Actor, source string, task sqlc.Task, p UpdateParams, result string, now int64) (sqlc.Task, error) {
+	if err := checkBotUpdate(actor, source, p); err != nil {
+		return task, err
+	}
+	if err := checkRevision(task, p.Revision); err != nil {
+		return task, err
+	}
+	return l.updateFields(ctx, actor, source, task, p, result, now)
+}
+
+func checkBotUpdate(actor Actor, source string, p UpdateParams) error {
 	if p.Review != nil && (p.Status == nil || *p.Status != StatusInReview) {
-		return task, ErrInvalid
+		return ErrInvalid
 	}
 	if !actor.isBot() || !actor.canWriteTask(source) {
-		return task, ErrForbidden
+		return ErrForbidden
 	}
 	if p.Status != nil && (*p.Status == StatusDone || *p.Status == StatusInReview) &&
 		(p.Title != nil || p.AssigneeBotID != nil) {
-		return task, fmt.Errorf("%w: acceptance is a separate decision", ErrInvalid)
+		return fmt.Errorf("%w: acceptance is a separate decision", ErrInvalid)
 	}
-	return l.updateFields(ctx, actor, source, task, p, result, now)
+	return nil
 }
 
 func (l *Ledger) updateFields(ctx context.Context, actor Actor, source string, task sqlc.Task, p UpdateParams, result string, now int64) (sqlc.Task, error) {

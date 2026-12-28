@@ -38,6 +38,11 @@ func ValidateTaskDockerConfig(in sqlc.CreateTaskDockerProvisionParams) error {
 	if in.Workdir != "" && (!path.IsAbs(in.Workdir) || strings.ContainsRune(in.Workdir, 0)) {
 		return fmt.Errorf("%w: workdir must be an absolute path", ErrInvalidConfig)
 	}
+	for segment := range strings.SplitSeq(in.Workdir, "/") {
+		if segment == ".." {
+			return fmt.Errorf("%w: workdir must not contain parent directory segments", ErrInvalidConfig)
+		}
+	}
 	if in.RepoUrl != "" {
 		repo, err := url.Parse(in.RepoUrl)
 		if err != nil || repo.Scheme != "https" || repo.Hostname() == "" || repo.User != nil ||
@@ -209,6 +214,9 @@ func (d *DockerRunners) ensureDockerAvailableLocked(ctx context.Context, row sql
 	}
 	switch {
 	case state.Status == "running":
+		if row.StopReason == "idle" {
+			return d.q.RecordDockerStart(ctx, sqlc.RecordDockerStartParams{RunnerID: row.RunnerID, LastActivityAt: time.Now().UnixMilli()})
+		}
 		return nil
 	case state.Status == "missing":
 		return fmt.Errorf("%w: Task workspace is missing", ErrDockerConflict)

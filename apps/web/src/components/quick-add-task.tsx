@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
-import { createTask } from "../api/generated/sdk.gen";
+import { createTask, updateTask } from "../api/generated/sdk.gen";
 import type { Bot, TaskCreate } from "../api/generated/types.gen";
 import { invalidateTasks } from "../lib/change-stream";
 import { playHaptic } from "../lib/native-host";
@@ -27,6 +27,7 @@ export function QuickAddTask({
   const client = useQueryClient();
   const runnerFields = useId();
   const [runnerOpen, setRunnerOpen] = useState(false);
+  const [startFailure, setStartFailure] = useState<{ key: string; error: unknown } | null>(null);
   const [mode, setMode] = useState<TaskRunnerMode>("default");
   const assigneeBotId = selected || bots.find((item) => item.id === bot)?.id || bots[0]?.id || "";
 
@@ -36,7 +37,8 @@ export function QuickAddTask({
         body,
         throwOnError: true,
       }),
-    onSuccess: async () => {
+    onSuccess: async ({ data }) => {
+      if (data.startError) setStartFailure({ key: data.key, error: data.startError });
       setTitle("");
       setRunnerOpen(false);
       setMode("default");
@@ -45,7 +47,17 @@ export function QuickAddTask({
     },
   });
 
-  const canSubmit = Boolean(assigneeBotId && title.trim() && !create.isPending);
+  const retryStart = useMutation({
+    mutationFn: (key: string) =>
+      updateTask({ path: { taskKey: key }, body: { status: "in_progress" }, throwOnError: true }),
+    onSuccess: async () => {
+      setStartFailure(null);
+      await invalidateTasks(client);
+    },
+    onError: (error, key) => setStartFailure({ key, error }),
+  });
+
+  const canSubmit = Boolean(assigneeBotId && title.trim() && !create.isPending && !retryStart.isPending);
 
   return (
     <div className="space-y-2">
@@ -130,6 +142,20 @@ export function QuickAddTask({
         ) : null}
       </form>
       {create.error ? <Failure title="Could not create task" error={create.error} /> : null}
+      {startFailure ? (
+        <Failure title={`Task ${startFailure.key} was saved. Start failed.`} error={startFailure.error}>
+          <Button
+            type="button"
+            size="xs"
+            variant="secondary"
+            className="mt-1"
+            disabled={retryStart.isPending || create.isPending}
+            onClick={() => retryStart.mutate(startFailure.key)}
+          >
+            Retry Start
+          </Button>
+        </Failure>
+      ) : null}
     </div>
   );
 }

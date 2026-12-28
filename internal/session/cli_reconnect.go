@@ -90,6 +90,9 @@ func (s *Service) runUntilDispatch(ctx context.Context, request engine.CLIReques
 		} else if !errors.Is(err, outbound.ErrOffline) {
 			return "", err.Error()
 		}
+		if err := runner.CheckRunnerAccess(ctx, s.q, request.Ref.BotID, target.RunnerID); err != nil {
+			return "", err.Error()
+		}
 		s.showRunnerWait(id, waiting, true)
 		select {
 		case <-ctx.Done():

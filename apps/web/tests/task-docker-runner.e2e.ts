@@ -36,6 +36,9 @@ test("selects a Task Runner on Board and revokes collaborators and Sessions", as
     };
 
     let request: TaskCreate | undefined;
+    let taskKey: string | undefined;
+    let posts = 0;
+    const starts: { path: string; body: unknown }[] = [];
 
     await page.route("**/api/settings/docker-runners/hosts", (route) =>
       route.fulfill({
@@ -49,15 +52,24 @@ test("selects a Task Runner on Board and revokes collaborators and Sessions", as
 
       // SAFETY: this POST is the JSON TaskCreate body sent by the form under test.
       request = route.request().postDataJSON() as TaskCreate;
+      posts += 1;
 
       const response = await route.fetch({
         postData: { assigneeBotId: request.assigneeBotId, title: request.title, status: "ready" },
       });
 
-      await route.fulfill({ response });
+      const saved = await response.json();
+      taskKey = saved.key;
+      await route.fulfill({ response, json: { ...saved, startError: "Docker host is offline" } });
     });
     await page.route(/\/api\/tasks\/T-\d+/, async (route) => {
       const path = new URL(route.request().url()).pathname;
+
+      if (route.request().method() === "PATCH") {
+        starts.push({ path, body: route.request().postDataJSON() });
+
+        return route.continue();
+      }
 
       if (route.request().method() === "DELETE") {
         if (path.endsWith(`/collaborators/${reviewer.id}`)) {
@@ -103,6 +115,21 @@ test("selects a Task Runner on Board and revokes collaborators and Sessions", as
     }
 
     await page.getByRole("button", { name: "Add", exact: true }).click();
+    const failure = page.getByRole("alert").filter({ hasText: "Docker host is offline" });
+    await failure.waitFor();
+    expect(await failure.textContent()).toContain(`Task ${taskKey} was saved. Start failed.`);
+    expect(await page.getByLabel("Task title").inputValue()).toBe("");
+    await page.getByRole("link", { name: new RegExp(title) }).waitFor();
+
+    if (directory) {
+      await failure.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: join(directory, "retry-start-390-light.png"), animations: "disabled" });
+    }
+
+    await failure.getByRole("button", { name: "Retry Start" }).click();
+    await failure.waitFor({ state: "hidden" });
+    expect(posts).toBe(1);
+    expect(starts).toEqual([{ path: `/api/tasks/${taskKey}`, body: { status: "in_progress" } }]);
     await page.getByRole("link", { name: new RegExp(title) }).click();
     expect(request?.status).toBe("in_progress");
     expect(request?.runnerConfig).toMatchObject({

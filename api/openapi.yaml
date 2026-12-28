@@ -120,11 +120,12 @@ paths:
             schema: { $ref: "#/components/schemas/TaskCreate" }
       responses:
         "201":
-          description: Created Task.
+          description: Created Task. A failed immediate start leaves the Task saved.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/TaskSummary" }
         "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
 
   /api/tasks/{taskKey}:
@@ -4541,6 +4542,9 @@ components:
         review: { $ref: "#/components/schemas/TaskReview" }
         workState: { $ref: "#/components/schemas/TaskWorkState" }
         work: { $ref: "#/components/schemas/TaskWork" }
+        startError:
+          type: string
+          description: Present only in a create response when the requested immediate start failed after the Task was saved.
     TaskSession:
       type: object
       description: A Session linked to a Task as history. The state is the outcome of its latest parent turn.

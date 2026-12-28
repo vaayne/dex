@@ -410,6 +410,10 @@ export type TaskSummary = {
     review?: TaskReview;
     workState?: TaskWorkState;
     work?: TaskWork;
+    /**
+     * Present only in a create response when the requested immediate start failed after the Task was saved.
+     */
+    startError?: string;
 };
 
 /**
@@ -3219,6 +3223,10 @@ export type CreateTaskErrors = {
     /**
      * The request failed.
      */
+    403: Error;
+    /**
+     * The request failed.
+     */
     404: Error;
 };
 
@@ -3226,7 +3234,7 @@ export type CreateTaskError = CreateTaskErrors[keyof CreateTaskErrors];
 
 export type CreateTaskResponses = {
     /**
-     * Created Task.
+     * Created Task. A failed immediate start leaves the Task saved.
      */
     201: TaskSummary;
 };

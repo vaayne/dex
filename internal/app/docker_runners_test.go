@@ -234,6 +234,23 @@ func TestUserDockerRunners(t *testing.T) {
 	if err := json.Unmarshal(device, &managerIdentity); err != nil || managerIdentity.Token == "" {
 		t.Fatal("management agent identity missing")
 	}
+	// Fail one stop receipt after the real daemon has stopped the container.
+	failStop := filepath.Join(work, "lose-stop-receipt")
+	dockerBin, err := exec.LookPath("docker")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrapper := `#!/bin/sh
+if [ "$1" = stop ] && [ -f "$DEX_TEST_FAIL_STOP" ] && [ "$2" = "$(cat "$DEX_TEST_FAIL_STOP")" ]; then
+	rm "$DEX_TEST_FAIL_STOP"
+	"$DEX_TEST_DOCKER_BIN" "$@" || exit $?
+	exit 1
+fi
+exec "$DEX_TEST_DOCKER_BIN" "$@"
+`
+	if err := os.WriteFile(filepath.Join(work, "docker"), []byte(wrapper), 0700); err != nil {
+		t.Fatal(err)
+	}
 	connectHost := func() {
 		t.Helper()
 		address := "wss" + strings.TrimPrefix(server.URL, "https") + "/machine/" + host.envID + "/connect"
@@ -250,7 +267,10 @@ func TestUserDockerRunners(t *testing.T) {
 		host.ws, host.done = socket, make(chan struct{})
 		go func(done chan struct{}) {
 			defer close(done)
-			local := node.NewNodeExecutionEnv(node.ExecutionEnvOptions{Cwd: host.state})
+			local := node.NewNodeExecutionEnv(node.ExecutionEnvOptions{Cwd: host.state, ShellEnv: map[string]string{
+				"PATH":               work + string(os.PathListSeparator) + os.Getenv("PATH"),
+				"DEX_TEST_FAIL_STOP": failStop, "DEX_TEST_DOCKER_BIN": dockerBin,
+			}})
 			_ = outbound.Serve(t.Context(), socket, local)
 		}(host.done)
 		host.waitOnline(d, true)
@@ -353,6 +373,9 @@ func TestUserDockerRunners(t *testing.T) {
 	bind("default", host.envID, "", http.StatusForbidden)
 	bind("default", a.RunnerId, project, http.StatusOK)
 	bind(botB, a.RunnerId, project, http.StatusOK)
+	bind(botC, c.RunnerId, project, http.StatusOK)
+	// An Owner can save the new Runner and directory together.
+	bind(botC, a.RunnerId, project, http.StatusOK)
 	bind(botC, c.RunnerId, project, http.StatusOK)
 
 	session := func(bot string) string {
@@ -586,7 +609,7 @@ printf build-ok`}, "build-ok")
 		t.Fatal("stop/start lost identity or files")
 	}
 
-	interruptedTask := taskCreate("Interrupted Task", 0, "")
+	var interruptedTask api.TaskSummary
 	// Fail the durable container-ID write after Docker create. The same fault also interrupts
 	// immediate cleanup when it tries to record the recovered ID, leaving the full recovery case.
 	if _, err := conn.ExecContext(t.Context(), `CREATE TRIGGER test_interrupt_docker_id
@@ -594,9 +617,12 @@ printf build-ok`}, "build-ok")
 		BEGIN SELECT RAISE(ABORT, 'synthetic interruption'); END`); err != nil {
 		t.Fatal(err)
 	}
-	status, _ = d.call(t, http.MethodPatch, taskPath(interruptedTask), map[string]string{"status": "in_progress"})
-	if status != http.StatusInternalServerError {
-		t.Fatalf("interrupted create: %d", status)
+	d.must(t, http.MethodPost, "/api/tasks", map[string]any{
+		"title": "Interrupted Task", "assigneeBotId": coder, "status": "in_progress",
+		"runnerConfig": map[string]any{"mode": "create_docker", "hostId": host.envID},
+	}, &interruptedTask, http.StatusCreated)
+	if interruptedTask.Status != "ready" || interruptedTask.Key == "" || interruptedTask.StartError == nil || *interruptedTask.StartError == "" {
+		t.Fatalf("interrupted start did not return the saved Ready Task: %+v", interruptedTask)
 	}
 	var pending, marker string
 	if err := conn.QueryRowContext(t.Context(), "SELECT runner_id, marker FROM docker_runners WHERE container_id = '' AND phase = 'deleting'").Scan(&pending, &marker); err != nil {
@@ -705,7 +731,6 @@ printf build-ok`}, "build-ok")
 		body   string
 	}
 	results := make(chan startResult, 2)
-	siblingResult := make(chan startResult, 1)
 	for range 2 {
 		go func() {
 			<-startTogether
@@ -713,12 +738,8 @@ printf build-ok`}, "build-ok")
 			results <- startResult{status, body}
 		}()
 	}
-	go func() {
-		<-startTogether
-		status, body := d.call(t, http.MethodPatch, taskPath(taskB), map[string]string{"status": "in_progress"})
-		siblingResult <- startResult{status, body}
-	}()
 	close(startTogether)
+	call(session(coder), "task_update", map[string]any{"id": taskB.Key, "status": "in_progress"}, `"status":"in_progress"`)
 	success := 0
 	for range 2 {
 		result := <-results
@@ -730,9 +751,6 @@ printf build-ok`}, "build-ok")
 	}
 	if success == 0 {
 		t.Fatal("neither Task start succeeded")
-	}
-	if result := <-siblingResult; result.status != http.StatusOK {
-		t.Fatalf("concurrent sibling Task start: %d %s", result.status, result.body)
 	}
 	detail := func(task api.TaskSummary) api.TaskDetail {
 		t.Helper()
@@ -771,6 +789,11 @@ printf build-ok`}, "build-ok")
 	d.must(t, http.MethodPut, "/api/settings/providers/task-docker-cli",
 		map[string]string{"api": "oar", "args": "demo", "runnerId": idA}, nil, http.StatusForbidden)
 	call(pathA, "read", map[string]any{"path": "marker.txt"}, "base-marker")
+	subdir := da.Runner.Workdir + "/subdir"
+	call(pathA, "bash", map[string]any{"command": "mkdir subdir && echo created"}, "created")
+	call(pathA, "session_update", map[string]any{"session": fmt.Sprint(*da.Task.ResponsibleSessionId), "cwd": subdir}, "Changes apply to inputs")
+	call(pathA, "bash", map[string]any{"command": "pwd"}, subdir)
+	d.must(t, http.MethodPut, pathA+"/project", map[string]string{"cwd": da.Runner.Workdir}, nil)
 	call(pathA, "bash", map[string]any{"command": "printf dirty >> marker.txt; printf shared > untracked.txt; git -c user.email=synthetic@example.invalid -c user.name=Fixture commit --allow-empty -qm unpushed; echo prepared"}, "prepared")
 	call(pathB, "bash", map[string]any{"command": "test ! -e marker.txt && echo isolated"}, "isolated")
 	ordinary := session(coder)
@@ -897,7 +920,15 @@ printf build-ok`}, "build-ok")
 			}
 		}
 	}
+	var firstIdle api.DockerRunnerInstance
+	d.must(t, http.MethodGet, dockerAPI+"/"+idA, nil, &firstIdle)
+	if err := os.WriteFile(failStop, []byte(firstIdle.ContainerId), 0600); err != nil {
+		t.Fatal(err)
+	}
 	idle := waitForIdle()
+	if _, err := os.Stat(failStop); !os.IsNotExist(err) {
+		t.Fatalf("idle stop did not exercise the lost receipt: %v", err)
+	}
 	d.must(t, http.MethodGet, dockerAPI+"/"+idA+"/preflight", nil, &preflight)
 	if preflight.Status != "unverified" {
 		t.Fatalf("offline Git preflight = %+v", preflight)

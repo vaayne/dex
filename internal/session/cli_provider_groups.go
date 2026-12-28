@@ -153,6 +153,9 @@ func (s *Service) promptCLITurn(ctx context.Context, request engine.CLIRequest, 
 		if ctx.Err() != nil {
 			return "", engine.CLIUnknownOutcome, false
 		}
+		if err := runner.CheckRunnerAccess(ctx, s.q, request.Ref.BotID, target.RunnerID); err != nil {
+			return "", err.Error(), false
+		}
 		id := member.ID
 		if seen[id] {
 			continue

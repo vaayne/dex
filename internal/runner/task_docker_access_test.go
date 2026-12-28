@@ -76,3 +76,15 @@ func TestUserTaskDockerRunnerRequiresCurrentSessionGrant(t *testing.T) {
 		t.Fatalf("prior delivery access = %v; want Runner access denied", err)
 	}
 }
+
+func TestUserTaskDockerWorkdirRejectsParentSegments(t *testing.T) {
+	t.Parallel()
+	for _, dir := range []string{"/home/dex/workspace/../other", "/home/dex/workspace/.."} {
+		if err := runner.ValidateTaskDockerConfig(sqlc.CreateTaskDockerProvisionParams{Workdir: dir}); !errors.Is(err, runner.ErrInvalidConfig) {
+			t.Errorf("workdir %q: got %v, want invalid config", dir, err)
+		}
+	}
+	if err := runner.ValidateTaskDockerConfig(sqlc.CreateTaskDockerProvisionParams{Workdir: "/home/dex/workspace/notes..old"}); err != nil {
+		t.Errorf("literal dots in a directory name: %v", err)
+	}
+}

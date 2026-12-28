@@ -97,7 +97,7 @@ func (d *DockerRunners) stopIdle(ctx context.Context, id string) error {
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
-	if err != nil || row.Phase != "ready" || row.StopReason != "" || row.IdleStopMinutes <= 0 {
+	if err != nil || row.Phase != "ready" || row.StopReason == "manual" || row.IdleStopMinutes <= 0 {
 		return err
 	}
 	activity := client.LastBusinessActivity()
@@ -132,10 +132,24 @@ func (d *DockerRunners) stopIdle(ctx context.Context, id string) error {
 		if pending || monitors {
 			return errDockerBusy
 		}
-		if _, err := dockerCommand(ctx, host, nil, "stop", state.ID); err != nil {
+		// Keep the wake intent even if the daemon stops the container without returning a receipt.
+		intent := sqlc.SetDockerStopReasonParams{RunnerID: id, StopReason: "idle"}
+		if err := d.q.SetDockerStopReason(ctx, intent); err != nil {
 			return err
 		}
-		return d.q.SetDockerStopReason(ctx, sqlc.SetDockerStopReasonParams{RunnerID: id, StopReason: "idle"})
+		if _, err := dockerCommand(ctx, host, nil, "stop", state.ID); err != nil {
+			current, inspectErr := inspectDocker(ctx, host, row)
+			switch {
+			case inspectErr == nil && current.Status == "exited":
+				return nil
+			case inspectErr == nil && current.Status == "running":
+				intent.StopReason = ""
+				return errors.Join(err, d.q.SetDockerStopReason(ctx, intent))
+			default:
+				return err
+			}
+		}
+		return nil
 	})
 	if stopped {
 		client.Close()

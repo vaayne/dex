@@ -4085,11 +4085,14 @@ type TaskSummary struct {
 	Review               *TaskReview    `json:"review,omitempty"`
 	ReviewEntryId        *int64         `json:"reviewEntryId,omitempty"`
 	Revision             int64          `json:"revision"`
-	Status               TaskStatus     `json:"status"`
-	Title                string         `json:"title"`
-	UpdatedAt            int64          `json:"updatedAt"`
-	Work                 *TaskWork      `json:"work,omitempty"`
-	WorkState            *TaskWorkState `json:"workState,omitempty"`
+
+	// StartError Present only in a create response when the requested immediate start failed after the Task was saved.
+	StartError *string        `json:"startError,omitempty"`
+	Status     TaskStatus     `json:"status"`
+	Title      string         `json:"title"`
+	UpdatedAt  int64          `json:"updatedAt"`
+	Work       *TaskWork      `json:"work,omitempty"`
+	WorkState  *TaskWorkState `json:"workState,omitempty"`
 }
 
 // TaskUpdate defines model for TaskUpdate.
@@ -22427,6 +22430,20 @@ func (response CreateTask400JSONResponse) VisitCreateTaskResponse(w http.Respons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTask403JSONResponse Error
+
+func (response CreateTask403JSONResponse) VisitCreateTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }

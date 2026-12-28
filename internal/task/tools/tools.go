@@ -82,11 +82,38 @@ func lookupTask(ctx context.Context, q *sqlc.Queries, id string) (sqlc.Task, err
 	return task, err
 }
 
+func mutationActor(ctx context.Context, q *sqlc.Queries, c engine.TaskContext, conv sqlc.Session, source sqlc.Submission) (tasksvc.Actor, error) {
+	if conv.AbortPending != 0 {
+		return tasksvc.Actor{}, fmt.Errorf("%w: the source Session is stopping", tasksvc.ErrForbidden)
+	}
+	if err := session.CheckToolWrite(ctx, q, conv, source); err != nil {
+		return tasksvc.Actor{}, errors.Join(tasksvc.ErrForbidden, err)
+	}
+	return tasksvc.BotForInput(ctx, q, conv, source, c.RunInputIDs...)
+}
+
 // mutate commits the change, its wake pointers, and its replay result together.
-func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action string, change func(*sqlc.Queries, *tasksvc.Ledger, tasksvc.Actor, string, int64) (R, error)) (R, error) {
+func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action string, prepare func(tasksvc.Actor, string) error, change func(*sqlc.Queries, *tasksvc.Ledger, tasksvc.Actor, string, int64) (R, error)) (R, error) {
 	var zero R
 	if c.Key == "" || !strings.HasPrefix(c.Key, c.BotID+"/") {
 		return zero, invalid("a durable tool key is required")
+	}
+	if prepare != nil {
+		if _, err := s.q.GetOperation(ctx, c.Key); errors.Is(err, sql.ErrNoRows) {
+			conv, source, err := caller(ctx, s.q, c)
+			if err != nil {
+				return zero, err
+			}
+			actor, err := mutationActor(ctx, s.q, c, conv, source)
+			if err != nil {
+				return zero, err
+			}
+			if err := prepare(actor, session.ToolInput(source, s.channelUserOrigin)); err != nil {
+				return zero, err
+			}
+		} else if err != nil {
+			return zero, err
+		}
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -113,14 +140,8 @@ func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action
 	if !errors.Is(err, sql.ErrNoRows) {
 		return zero, err
 	}
-	if conv.AbortPending != 0 {
-		return zero, fmt.Errorf("%w: the source Session is stopping", tasksvc.ErrForbidden)
-	}
-	if err := session.CheckToolWrite(ctx, q, conv, source); err != nil {
-		return zero, errors.Join(tasksvc.ErrForbidden, err)
-	}
 	ctx = runner.WithSession(ctx, conv.ID)
-	actor, err := tasksvc.BotForInput(ctx, q, conv, source, c.RunInputIDs...)
+	actor, err := mutationActor(ctx, q, c, conv, source)
 	if err != nil {
 		return zero, err
 	}
@@ -152,7 +173,7 @@ func (s *Service) New(ctx context.Context, c engine.TaskContext, a TaskNewArgs) 
 	if a.AssigneeBotID != nil {
 		assignee = *a.AssigneeBotID
 	}
-	return mutate(ctx, s, c, "new", func(_ *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, source string, now int64) (TaskInfo, error) {
+	return mutate(ctx, s, c, "new", nil, func(_ *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, source string, now int64) (TaskInfo, error) {
 		task, err := l.CreateTask(ctx, actor, source, tasksvc.CreateTaskParams{
 			AssigneeBotID: assignee, Title: a.Title, Note: strings.TrimSpace(a.Note), Status: a.Status, AcceptanceCriteria: a.AcceptanceCriteria,
 		}, now)
@@ -166,7 +187,7 @@ func (s *Service) New(ctx context.Context, c engine.TaskContext, a TaskNewArgs) 
 }
 
 func (s *Service) Post(ctx context.Context, c engine.TaskContext, a TaskPostArgs) (TaskEntryInfo, error) {
-	return mutate(ctx, s, c, "post", func(q *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, source string, now int64) (TaskEntryInfo, error) {
+	return mutate(ctx, s, c, "post", nil, func(q *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, source string, now int64) (TaskEntryInfo, error) {
 		task, err := lookupTask(ctx, q, a.ID)
 		if err != nil {
 			return TaskEntryInfo{}, err
@@ -191,7 +212,18 @@ func (s *Service) Update(ctx context.Context, c engine.TaskContext, a TaskUpdate
 	if p.Title == nil && p.Status == nil && p.AssigneeBotID == nil {
 		return TaskInfo{}, invalid("give at least one field to change")
 	}
-	return mutate(ctx, s, c, "update", func(q *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, source string, now int64) (TaskInfo, error) {
+	var prepare func(tasksvc.Actor, string) error
+	if a.Status == tasksvc.StatusInProgress {
+		prepare = func(actor tasksvc.Actor, source string) error {
+			row, err := lookupTask(ctx, s.q, a.ID)
+			if err != nil {
+				return err
+			}
+			p, err = s.tasks.PrepareBotStart(ctx, actor, source, row, p)
+			return err
+		}
+	}
+	return mutate(ctx, s, c, "update", prepare, func(q *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, source string, now int64) (TaskInfo, error) {
 		task, err := lookupTask(ctx, q, a.ID)
 		if err != nil {
 			return TaskInfo{}, err

@@ -87,6 +87,8 @@ func (s *Service) write(ctx context.Context, change func(*Ledger, int64) error) 
 	return nil
 }
 
+// CreateTask returns a saved Task with the start error if immediate Docker
+// delivery fails after the Ready Task has been committed.
 func (s *Service) CreateTask(ctx context.Context, actor Actor, source string, p CreateTaskParams) (task sqlc.Task, err error) {
 	startDocker := p.RunnerConfig != nil && p.RunnerConfig.Mode == "create_docker" && p.Status == StatusInProgress
 	if p.RunnerConfig != nil {

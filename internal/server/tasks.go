@@ -6,7 +6,7 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
-	"fmt"
+	"strings"
 
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/bot"
@@ -58,15 +58,17 @@ func (h *handler) CreateTask(ctx context.Context, req api.CreateTaskRequestObjec
 			CollaboratorBotIDs:              derefSlice(input.CollaboratorBotIds),
 		}
 	}
-	row, err := h.Tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{
+	row, startErr := h.Tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{
 		AssigneeBotID: b.AssigneeBotId, Title: b.Title, Status: stringValue(b.Status), Note: deref(b.Note),
 		AcceptanceCriteria: deref(b.AcceptanceCriteria), RunnerConfig: config,
 	})
-	if err != nil {
-		if row.ID != "" {
-			err = fmt.Errorf("%s was saved as Ready and could not start: %w", tasksvc.FormatKey(row.Number), err)
+	if startErr != nil {
+		if row.ID == "" {
+			return nil, taskError(startErr)
 		}
-		return nil, taskError(err)
+		out := taskSummary(tasksvc.Summary{Task: row, Goal: strings.TrimSpace(deref(b.Note))})
+		out.StartError = new(startErr.Error())
+		return api.CreateTask201JSONResponse(out), nil
 	}
 	detail, err := h.Tasks.Detail(ctx, row.ID)
 	if err != nil {
