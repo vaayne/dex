@@ -6,22 +6,26 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vaayne/dex/internal/artifact"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/notify"
 	"github.com/vaayne/dex/internal/task"
 )
 
 // AccountAutomationExecution binds Automations to the initiating user's engine and grants.
 type AccountAutomationExecution struct {
-	Pin       func(context.Context, *sqlc.Queries, sqlc.Automation, sqlc.Session) (string, ScheduledProject, error)
-	Check     func(context.Context, *sqlc.Queries, sqlc.Session, string) (string, error)
-	Submit    func(context.Context, sqlc.Session, engine.Input, string) (*engine.Submission, error)
-	Host      func(context.Context, *sqlc.Queries, string, string) error
-	Project   func(context.Context, string, string, string, string) (string, error)
-	CanNotify func(context.Context, *sqlc.Queries, sqlc.Session, string) (bool, error)
-	Notify    func(string, string)
-	Denied    error
+	Pin             func(context.Context, *sqlc.Queries, sqlc.Automation, sqlc.Session) (string, ScheduledProject, error)
+	Check           func(context.Context, *sqlc.Queries, sqlc.Session, string) (string, error)
+	Submit          func(context.Context, sqlc.Session, engine.Input, string) (*engine.Submission, error)
+	Host            func(context.Context, *sqlc.Queries, string, string) error
+	Project         func(context.Context, string, string, string, string) (string, error)
+	CanNotify       func(context.Context, *sqlc.Queries, sqlc.Session, string) (bool, error)
+	Notify          func(string, string)
+	Artifacts       func(string) (*artifact.Service, error)
+	ShapeAttachment notify.ShapeAttachment
+	Denied          error
 }
 
 func (s *Service) ConfigureAccountAutomations(execution *AccountAutomationExecution) {

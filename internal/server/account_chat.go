@@ -14,6 +14,7 @@ import (
 	"github.com/vaayne/dex/internal/bot"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/live"
+	"github.com/vaayne/dex/internal/session"
 )
 
 // accountRoutes authenticates the caller and admits only the scoped methods.
@@ -240,6 +241,10 @@ func (h *accountHandler) SendMessage(ctx context.Context, req api.SendMessageReq
 	if req.Body == nil {
 		return nil, errInvalid
 	}
+	msg, err := parseMessageInput(*req.Body)
+	if err != nil {
+		return nil, err
+	}
 	user := accountID(ctx)
 	q := sqlc.New(h.AccountDB)
 	if _, err := q.AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{UserID: user, BotID: req.BotId, SessionID: req.SessionId}); err != nil {
@@ -256,7 +261,7 @@ func (h *accountHandler) SendMessage(ctx context.Context, req api.SendMessageReq
 	if err != nil {
 		return nil, err
 	}
-	msg, err := parseMessage(store, *req.Body)
+	msg.Attachments, err = resolveAttachments(store, derefSlice(req.Body.Attachments))
 	if err != nil {
 		return nil, err
 	}
@@ -267,34 +272,44 @@ func (h *accountHandler) SendMessage(ctx context.Context, req api.SendMessageReq
 }
 
 func (h *accountHandler) GetSessionHistory(ctx context.Context, req api.GetSessionHistoryRequestObject) (api.GetSessionHistoryResponseObject, error) {
-	if req.Params.Before == nil || *req.Params.Before < 1 || req.Params.BeforeNotification != nil {
-		return nil, errInvalid
-	}
+	before, beforeNotice := req.Params.Before, req.Params.BeforeNotification
 	limit := 100
 	if req.Params.Limit != nil {
 		limit = *req.Params.Limit
 	}
-	if limit < 1 || limit > 200 {
+	if req.SessionId < 1 || (before == nil && beforeNotice == nil) ||
+		(before != nil && *before < 1) || (beforeNotice != nil && *beforeNotice == "") || limit < 1 || limit > 200 {
 		return nil, errInvalid
 	}
-	if req.SessionId < 1 {
-		return nil, errInvalid
+	user := accountID(ctx)
+	out := api.GetSessionHistory200JSONResponse{Items: []api.Item{}}
+	if before != nil {
+		chat, err := h.AccountChat(user)
+		if err != nil {
+			return nil, err
+		}
+		page, err := chat.SessionHistory(ctx, req.BotId, req.SessionId, *before, limit)
+		if err != nil {
+			return nil, err
+		}
+		raw, err := json.Marshal(page)
+		if err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(raw, &out); err != nil {
+			return nil, err
+		}
 	}
-	chat, err := h.AccountChat(accountID(ctx))
-	if err != nil {
-		return nil, err
-	}
-	page, err := chat.SessionHistory(ctx, req.BotId, req.SessionId, *req.Params.Before, limit)
-	if err != nil {
-		return nil, err
-	}
-	raw, err := json.Marshal(page)
-	if err != nil {
-		return nil, err
-	}
-	var out api.GetSessionHistory200JSONResponse
-	if err = json.Unmarshal(raw, &out); err != nil {
-		return nil, err
+	if beforeNotice != nil {
+		q := sqlc.New(h.AccountDB)
+		if _, err := q.AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{UserID: user, BotID: req.BotId, SessionID: req.SessionId}); err != nil {
+			return nil, err
+		}
+		page, err := h.Sessions.AccountTimelineNotifications(ctx, user, req.BotId, req.SessionId, *beforeNotice, 0, limit)
+		if err != nil {
+			return nil, err
+		}
+		attachTimelineNotifications(&out, page)
 	}
 	return out, nil
 }
@@ -315,7 +330,11 @@ func (h *accountHandler) WatchSession(ctx context.Context, req api.WatchSessionR
 	if err != nil {
 		return nil, err
 	}
-	return api.WatchSession200TexteventStreamResponse{Body: live.OpenTranscript(ctx, watch, verify)}, nil
+	user := accountID(ctx)
+	notices := func(ctx context.Context, after int64, limit int) (session.NotificationPage, error) {
+		return h.Sessions.AccountTimelineNotifications(ctx, user, req.BotId, req.SessionId, "", after, limit)
+	}
+	return api.WatchSession200TexteventStreamResponse{Body: live.OpenAccountTranscript(ctx, watch, verify, notices)}, nil
 }
 
 func (h *accountHandler) PatchSessionSettings(ctx context.Context, req api.PatchSessionSettingsRequestObject) (api.PatchSessionSettingsResponseObject, error) {

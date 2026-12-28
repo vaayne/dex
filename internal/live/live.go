@@ -278,28 +278,11 @@ func (h *Hub) serve(ctx context.Context, botID string, c session.LiveState, sub 
 	if err := emitQueue(true); err != nil {
 		return err
 	}
-	var noticePosition int64
-	notifications := func(initial bool) error {
-		if !web {
-			return nil
-		}
-		limit := -1
-		if initial {
-			limit = 30
-		}
-		page, err := h.sessions.TimelineNotifications(ctx, botID, c.ID, "", noticePosition, limit)
-		if err != nil {
-			return err
-		}
-		if !initial && len(page.Notifications) == 0 {
-			return nil
-		}
-		noticePosition = page.Position
-		return writeJSONEvent(writer, "notifications", struct {
-			Type    string `json:"type"`
-			Initial bool   `json:"initial"`
-			session.NotificationPage
-		}{"notifications", initial, page})
+	notifications := notificationStream(ctx, writer, func(ctx context.Context, after int64, limit int) (session.NotificationPage, error) {
+		return h.sessions.TimelineNotifications(ctx, botID, c.ID, "", after, limit)
+	})
+	if !web {
+		notifications = func(bool) error { return nil }
 	}
 	if err := notifications(true); err != nil {
 		return err
@@ -376,6 +359,29 @@ func (h *Hub) serve(ctx context.Context, botID string, c session.LiveState, sub 
 	}
 }
 
+func notificationStream(ctx context.Context, writer io.Writer, read func(context.Context, int64, int) (session.NotificationPage, error)) func(bool) error {
+	var position int64
+	return func(initial bool) error {
+		limit := -1
+		if initial {
+			limit = 30
+		}
+		page, err := read(ctx, position, limit)
+		if err != nil {
+			return err
+		}
+		if !initial && len(page.Notifications) == 0 {
+			return nil
+		}
+		position = page.Position
+		return writeJSONEvent(writer, "notifications", struct {
+			Type    string `json:"type"`
+			Initial bool   `json:"initial"`
+			session.NotificationPage
+		}{"notifications", initial, page})
+	}
+}
+
 func writeEvent(w io.Writer, event engine.Event) error {
 	return writeJSONEvent(w, event.Type, event)
 }
@@ -435,6 +441,11 @@ func (r *transcriptReader) Read(p []byte) (int, error) {
 // OpenTranscript streams only the native conversation. An empty archived Main
 // has no execution and must not start one to show an empty snapshot.
 func OpenTranscript(ctx context.Context, watch *engine.Watch, verify func(context.Context) error) io.ReadCloser {
+	return OpenAccountTranscript(ctx, watch, verify, nil)
+}
+
+// OpenAccountTranscript sends notifications from the caller's Session projection.
+func OpenAccountTranscript(ctx context.Context, watch *engine.Watch, verify func(context.Context) error, notices func(context.Context, int64, int) (session.NotificationPage, error)) io.ReadCloser {
 	ctx, cancel := context.WithCancel(ctx)
 	reader, writer := io.Pipe()
 	stop := context.AfterFunc(ctx, func() { _ = writer.CloseWithError(ctx.Err()) })
@@ -450,7 +461,14 @@ func OpenTranscript(ctx context.Context, watch *engine.Watch, verify func(contex
 		}
 		tick := time.NewTicker(heartbeat)
 		defer tick.Stop()
+		emit := func(bool) error { return nil }
+		if notices != nil {
+			emit = notificationStream(ctx, writer, notices)
+		}
 		err := writeEvent(writer, snapshot)
+		if err == nil {
+			err = emit(true)
+		}
 		for err == nil {
 			select {
 			case <-ctx.Done():
@@ -461,8 +479,14 @@ func OpenTranscript(ctx context.Context, watch *engine.Watch, verify func(contex
 					break
 				}
 				err = writeEvent(writer, event)
+				if err == nil && (event.Type == "run" || event.Type == "snapshot") {
+					err = emit(false)
+				}
 			case <-tick.C:
-				_, err = io.WriteString(writer, ": ping\n\n")
+				err = emit(false)
+				if err == nil {
+					_, err = io.WriteString(writer, ": ping\n\n")
+				}
 			}
 		}
 		_ = writer.CloseWithError(err)

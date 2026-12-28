@@ -167,6 +167,15 @@ func (h *handler) GetSession(ctx context.Context, req api.GetSessionRequestObjec
 // message validates a message from the client. The text can be empty when the message has an
 // attachment.
 func parseMessage(store *upload.Store, in api.MessageInput) (session.Message, error) {
+	message, err := parseMessageInput(in)
+	if err != nil {
+		return message, err
+	}
+	message.Attachments, err = resolveAttachments(store, derefSlice(in.Attachments))
+	return message, err
+}
+
+func parseMessageInput(in api.MessageInput) (session.Message, error) {
 	id, err := uuid.Parse(in.Id)
 	if err != nil {
 		return session.Message{}, errors.Join(errInvalid, errors.New("the message ID must be a UUID"))
@@ -185,8 +194,7 @@ func parseMessage(store *upload.Store, in api.MessageInput) (session.Message, er
 	if (m.Content == "" && len(ids) == 0) || utf8.RuneCountInString(m.Content) > maxMessage {
 		return session.Message{}, errors.Join(errInvalid, errors.New("the message must have 1 to 32000 characters"))
 	}
-	m.Attachments, err = resolveAttachments(store, ids)
-	return m, err
+	return m, nil
 }
 
 func (h *handler) CreateBotSession(ctx context.Context, req api.CreateBotSessionRequestObject) (api.CreateBotSessionResponseObject, error) {

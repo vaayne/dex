@@ -136,11 +136,13 @@ async function browserScenario() {
     await call(owner.request, "GET", "/api/tasks/" + memberTask.key, 404);
     await call(member.request, "GET", "/api/tasks/" + ownerTask.key, 404);
 
+    const pins = new URLSearchParams({ pins: [ownerTask.key, memberTask.key].join(",") });
+
     for (const [page, own, foreign] of [
       [owner, "Plan the studio tour", "Prepare the materials"],
       [member, "Prepare the materials", "Plan the studio tour"],
     ]) {
-      const work = JSON.stringify(await call(page.request, "GET", "/api/work/sessions", 200));
+      const work = JSON.stringify(await call(page.request, "GET", "/api/work/sessions?" + pins, 200));
       assert.ok(work.includes(own), "Work lists this account's Task");
       assert.ok(!work.includes(foreign), "Work omits the other account's Task");
     }
@@ -157,6 +159,33 @@ async function browserScenario() {
     const memberPrompt = await prompt(member, "Member studio instructions");
     await call(owner.request, "GET", "/api/settings/prompts/" + memberPrompt, 404);
     await call(member.request, "GET", "/api/settings/prompts/" + ownerPrompt, 404);
+
+    console.log("Administrator and member Automation controls");
+    await mkdir(screenshots, { recursive: true, mode: 0o700 });
+
+    for (const [page, role, hostControls] of [
+      [owner, "administrator", true],
+      [member, "member", false],
+    ]) {
+      await page.goto(origin + "/automations");
+      await page.getByRole("button", { name: "New automation", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "New automation", exact: true });
+      await dialog.getByLabel("Name", { exact: true }).fill("Studio report");
+      await dialog.getByLabel("Prompt", { exact: true }).fill("Summarize the studio updates.");
+      const location = dialog.getByRole("button", { name: "Automation location", exact: true });
+      const channel = dialog.getByLabel("Send result to", { exact: true });
+
+      if (hostControls) {
+        await location.waitFor();
+        await channel.waitFor();
+      } else {
+        assert.equal(await location.count(), 0, "Member does not see the host location");
+        assert.equal(await channel.count(), 0, "Member does not see the host notification target");
+      }
+
+      await page.screenshot({ path: join(screenshots, "automation-" + role + ".png") });
+      await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    }
 
     console.log("Private Skills and Bot Vault and supported navigation");
 
@@ -218,6 +247,10 @@ async function browserScenario() {
     const main = await call(member.request, "GET", bot + "/sessions/main", 200);
     const ownerMain = await call(owner.request, "GET", bot + "/sessions/main", 200);
     assert.notEqual(main.id, ownerMain.id);
+    const noticeHistory = bot + "/sessions/" + main.id + "/history?beforeNotification=unknown";
+    const ownNotices = await call(member.request, "GET", noticeHistory, 200);
+    assert.deepEqual(ownNotices.notifications, []);
+    await call(owner.request, "GET", noticeHistory, 404);
     await call(member.request, "PUT", bot + "/sessions/" + main.id + "/settings", 200, {
       provider: "browser-provider",
       modelId: "browser-model",
@@ -293,32 +326,6 @@ async function browserScenario() {
       owner.waitForResponse((r) => r.url().endsWith("/api/settings/users/grants") && r.status() === 204),
       owner.getByRole("switch", { name: "Studio", exact: true }).click(),
     ]);
-    await mkdir(screenshots, { recursive: true, mode: 0o700 });
-
-    for (const [page, role, hostControls] of [
-      [owner, "administrator", true],
-      [member, "member", false],
-    ]) {
-      await page.goto(origin + "/automations");
-      await page.getByRole("button", { name: "New automation", exact: true }).click();
-      const dialog = page.getByRole("dialog", { name: "New automation", exact: true });
-      await dialog.getByLabel("Name", { exact: true }).fill("Studio report");
-      await dialog.getByLabel("Prompt", { exact: true }).fill("Summarize the studio updates.");
-      const location = dialog.getByRole("button", { name: "Automation location", exact: true });
-      const channel = dialog.getByLabel("Send result to", { exact: true });
-
-      if (hostControls) {
-        await location.waitFor();
-        await channel.waitFor();
-      } else {
-        assert.equal(await location.count(), 0, "Member does not see the host location");
-        assert.equal(await channel.count(), 0, "Member does not see the host notification target");
-      }
-
-      await page.screenshot({ path: join(screenshots, "automation-" + role + ".png") });
-      await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
-    }
-
     for (const width of ["desktop", "mobile"]) {
       for (const theme of ["light", "dark"]) {
         const mobile = width === "mobile";

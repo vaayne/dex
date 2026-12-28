@@ -182,8 +182,9 @@ The snapshot file uses mode 0600 and stays on the host.
 
 Personal Outbound Machines use the existing HTTPS connection protocol.
 Only the owner can issue a code, revoke enrollment, delete the Runner or
-read its connection, resources and desktop status. Account mode rejects
-host SSH probing. Outbound Machines do not use SSH host keys.
+read its connection, resources and desktop status. Outbound Machines do
+not use SSH host keys. Host SSH discovery and probing require an
+administrator.
 
 A machine code and token belong to the personal Runner and the owner's
 account epoch. Legacy enrollments require a new code. Deleting a Runner,
@@ -331,7 +332,9 @@ The original account can still read its stored RSS archive. Poll previews
 require a poll handler. Archive refresh and retry require an isolated poll
 runtime.
 
-Account mode denies Dream and Operation routes and keeps their workers off.
+Dream execution and host maintenance require an administrator.
+Maintenance responses expose operation status, logs and backup metadata.
+The API does not serve the backup file.
 
 ## Recovery
 
@@ -345,6 +348,8 @@ The current server removes the stored token when the initial
 administrator's login epoch changes. For example, recovery increments
 the epoch and returns a replacement token. The original token remains
 invalid after restart and is absent from a subsequent schema rollback.
+The server rotates its separate maintenance credential in the same
+transaction. The recovery response does not expose that credential.
 The old release at `bf08c7b7` attempts to create the default Bot on startup.
 The account schema rejects that insert when there is account data. This
 guard also applies to snapshots from `VACUUM INTO`. Keep old binaries and

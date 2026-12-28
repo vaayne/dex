@@ -486,18 +486,20 @@ LEFT JOIN submissions s ON s.id = o.source_submission_id AND s.session_id = o.se
 JOIN sessions c ON c.id = o.session_id AND c.bot_id = o.bot_id
 JOIN bots a ON a.id = c.bot_id
 WHERE o.channel = 'web' AND o.session_id = ?1 AND o.bot_id = ?2
+  AND c.user_id = coalesce(nullif(CAST(?3 AS TEXT), ''), 'owner')
   AND (c.channel_key = 'main' OR c.channel_key LIKE 'chat:%')
   AND (o.source_submission_id IS NULL OR s.origin = 'web' OR s.source <> 'user')
-  AND o.rowid > CAST(?3 AS INTEGER)
-  AND (CAST(?4 AS TEXT) = '' OR o.rowid < (SELECT CAST(prior.rowid AS INTEGER) FROM outbox_messages prior
-      WHERE prior.id = ?4 AND prior.channel = 'web' AND prior.session_id = ?1 AND prior.bot_id = ?2))
+  AND o.rowid > CAST(?4 AS INTEGER)
+  AND (CAST(?5 AS TEXT) = '' OR o.rowid < (SELECT CAST(prior.rowid AS INTEGER) FROM outbox_messages prior
+      WHERE prior.id = ?5 AND prior.channel = 'web' AND prior.session_id = ?1 AND prior.bot_id = ?2))
 ORDER BY o.rowid DESC
-LIMIT ?5
+LIMIT ?6
 `
 
 type ListTimelineNotificationsParams struct {
 	SessionID     int64  `json:"session_id"`
 	BotID         string `json:"bot_id"`
+	UserID        string `json:"user_id"`
 	AfterPosition int64  `json:"after_position"`
 	BeforeID      string `json:"before_id"`
 	PageSize      int64  `json:"page_size"`
@@ -516,6 +518,7 @@ func (q *Queries) ListTimelineNotifications(ctx context.Context, arg ListTimelin
 	rows, err := q.db.QueryContext(ctx, listTimelineNotifications,
 		arg.SessionID,
 		arg.BotID,
+		arg.UserID,
 		arg.AfterPosition,
 		arg.BeforeID,
 		arg.PageSize,

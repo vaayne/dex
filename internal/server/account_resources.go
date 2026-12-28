@@ -215,10 +215,25 @@ func (h *accountHandler) UpdateBot(ctx context.Context, req api.UpdateBotRequest
 	}
 	defer func() { _ = tx.Rollback() }()
 	q = q.WithTx(tx)
-	if setWorkdir {
-		if err := q.LockBotWriter(ctx); err != nil {
+	if err := q.LockBotWriter(ctx); err != nil {
+		return nil, err
+	}
+	for _, selection := range [...]struct{ provider, model, currentProvider, currentModel string }{
+		{b.Provider, b.ModelId, current.ModelProvider, current.ModelID},
+		{deref(b.FallbackProvider), deref(b.FallbackModelId), current.FallbackProvider, current.FallbackModelID},
+	} {
+		if selection.model == "" || (selection.provider == selection.currentProvider && selection.model == selection.currentModel) {
+			continue
+		}
+		provider, err := q.GetOwnedAccountProvider(ctx, sqlc.GetOwnedAccountProviderParams{UserID: user, ID: selection.provider})
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
 		}
+		if provider.Models != "" && !slices.Contains(strings.Split(provider.Models, ","), selection.model) {
+			return nil, fmt.Errorf("%w: unknown model %q", errInvalid, selection.model)
+		}
+	}
+	if setWorkdir {
 		if enrollment != "" {
 			current, err := runner.PersonalEnrollment(ctx, q, user, runnerID)
 			if err != nil || current != enrollment {

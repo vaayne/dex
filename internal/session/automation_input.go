@@ -156,7 +156,7 @@ func (s *Service) EnqueueAutomation(ctx context.Context, in AutomationInput) (Au
 	s.Changes.PublishFor(user, change.TopicBots, change.TopicBoard, change.TopicAutomations)
 	if out.SessionID != 0 {
 		s.WakeSession(out.SessionID)
-	} else if s.accountAutomation == nil {
+	} else {
 		s.WakeAutomationOutbox(ctx, in.Run.ID)
 	}
 	return out, nil
@@ -252,7 +252,7 @@ func storeAutomationInput(ctx context.Context, q *sqlc.Queries, in AutomationInp
 		if err == nil {
 			in.Run.AccountGrant, in.Target, err = account.Pin(ctx, q, current, conv)
 		}
-		if err == nil && in.Run.DueAt.Valid && in.Run.AccountGrant != current.AccountGrant {
+		if (err == nil || errors.Is(err, ErrAutomationNoModel)) && in.Run.DueAt.Valid && in.Run.AccountGrant != current.AccountGrant {
 			err = account.Denied
 		}
 		switch {
@@ -302,7 +302,15 @@ func storeAutomationInput(ctx context.Context, q *sqlc.Queries, in AutomationInp
 		return AutomationInputResult{}, err
 	}
 	if in.Skip != "" {
-		if account == nil {
+		notify := account == nil
+		if account != nil && in.Run.AccountGrant != "" {
+			scope := sqlc.Session{UserID: current.UserID, BotID: current.BotID}
+			notify, err = account.CanNotify(ctx, q, scope, in.Run.ID)
+			if err != nil {
+				return AutomationInputResult{}, err
+			}
+		}
+		if notify {
 			if err := queueAutomationOutbox(ctx, q, in.Run.ID, 0, in.Run.CreatedAt, nil, nil); err != nil {
 				return AutomationInputResult{}, err
 			}

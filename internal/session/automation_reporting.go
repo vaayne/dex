@@ -162,7 +162,11 @@ func (s *Service) settleIn(ctx context.Context, q *sqlc.Queries, ledger *tasksvc
 			}
 		}
 		if notify && !routineCanceled(event.Status, event.Reason) {
-			if err = queueAutomationOutbox(ctx, q, id, conv.ID, now, attachment, s.channelPolicy.ShapeAttachment); err != nil {
+			shape := s.channelPolicy.ShapeAttachment
+			if s.accountAutomation != nil {
+				shape = s.accountAutomation.ShapeAttachment
+			}
+			if err = queueAutomationOutbox(ctx, q, id, conv.ID, now, attachment, shape); err != nil {
 				return settlement{}, err
 			}
 		}

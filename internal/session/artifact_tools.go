@@ -155,10 +155,14 @@ func (s *Service) ToolArtifactGet(ctx context.Context, r engine.TaskContext, a A
 
 // notifyArtifact reads one published Version for a notice. A retry reads the same Version again.
 func (s *Service) notifyArtifact(id string, version int, operationKey string) (*notify.Attachment, *ArtifactRef, error) {
-	if s.artifacts == nil {
+	return notificationArtifact(s.artifacts, id, version, operationKey)
+}
+
+func notificationArtifact(store *artifact.Service, id string, version int, operationKey string) (*notify.Attachment, *ArtifactRef, error) {
+	if store == nil {
 		return nil, nil, errors.New("artifact service is unavailable")
 	}
-	v, f, err := s.artifacts.Open(id, version)
+	v, f, err := store.Open(id, version)
 	if errors.Is(err, artifact.ErrNotFound) {
 		return nil, nil, errors.New("artifact Version not found: publish the file with artifact_publish first")
 	}

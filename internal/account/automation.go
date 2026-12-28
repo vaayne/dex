@@ -82,16 +82,29 @@ func PinAutomation(ctx context.Context, q *sqlc.Queries, a sqlc.Automation, targ
 			binding.HostRevision = hostRunnerRevision(host)
 		}
 	}
-	if input.Model == (engine.ModelRef{}) && bot.OwnerID == a.UserID {
-		return "", project, session.ErrAutomationNoModel
+	var grant string
+	var skipped error
+	if input.Model.ModelID == "" && bot.OwnerID == a.UserID {
+		raw, err := json.Marshal(chatAuthorization{Runner: binding})
+		if err != nil {
+			return "", project, err
+		}
+		grant, skipped = string(raw), session.ErrAutomationNoModel
+	} else {
+		grant, err = pinChatAuthorization(ctx, q, a.UserID, a.BotID, ref.BotID, input.Model, binding)
+		if err != nil {
+			return "", project, err
+		}
 	}
-	grant, err := pinChatAuthorization(ctx, q, a.UserID, a.BotID, ref.BotID, input.Model, binding)
-	if err != nil || a.NotificationRoute == "none" {
-		return grant, project, err
+	if !host || a.NotificationRoute == "none" {
+		return grant, project, skipped
 	}
 	destination, err := automationDestination(ctx, q, a)
-	if err != nil || destination == "" {
-		return grant, project, err
+	if err != nil {
+		return "", project, err
+	}
+	if destination == "" {
+		return grant, project, skipped
 	}
 	var auth chatAuthorization
 	if err := json.Unmarshal([]byte(grant), &auth); err != nil {
@@ -99,7 +112,10 @@ func PinAutomation(ctx context.Context, q *sqlc.Queries, a sqlc.Automation, targ
 	}
 	auth.AutomationDestination = destination
 	pinned, err := json.Marshal(auth)
-	return string(pinned), project, err
+	if err != nil {
+		return "", project, err
+	}
+	return string(pinned), project, skipped
 }
 
 func automationDestination(ctx context.Context, q *sqlc.Queries, a sqlc.Automation) (string, error) {
@@ -117,29 +133,45 @@ func automationDestination(ctx context.Context, q *sqlc.Queries, a sqlc.Automati
 
 // CanNotifyAutomation checks the original channel selection and the account's current access.
 func CanNotifyAutomation(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, id string) (bool, error) {
-	grant, err := CheckAutomationRun(ctx, q, conv, id)
-	if errors.Is(err, ErrDenied) {
+	a, err := q.OwnedAutomationByRun(ctx, sqlc.OwnedAutomationByRunParams{RunID: id, UserID: conv.UserID})
+	if errors.Is(err, sql.ErrNoRows) || err == nil && a.BotID != conv.BotID {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
+	run, err := q.GetAutomationRun(ctx, id)
+	if err != nil || run.AccountGrant == "" {
+		return false, err
+	}
 	var auth chatAuthorization
-	if err := json.Unmarshal([]byte(grant), &auth); err != nil {
+	if err := json.Unmarshal([]byte(run.AccountGrant), &auth); err != nil {
 		return false, err
 	}
 	if auth.AutomationDestination == "" || auth.Runner.HostEpoch == "" {
 		return false, nil
 	}
-	run, err := q.GetAutomationRun(ctx, id)
-	if err != nil {
-		return false, err
+	if run.Status == "skipped" && !run.SessionID.Valid {
+		target, err := session.AccountAutomationTarget(ctx, q, a, ErrDenied)
+		if errors.Is(err, ErrDenied) || errors.Is(err, sql.ErrNoRows) || errors.Is(err, session.ErrNotFound) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		grant, _, pinErr := PinAutomation(ctx, q, a, target)
+		if pinErr != nil && !errors.Is(pinErr, session.ErrAutomationNoModel) {
+			if errors.Is(pinErr, ErrDenied) || errors.Is(pinErr, session.ErrAutomationRunnerRemoved) {
+				return false, nil
+			}
+			return false, pinErr
+		}
+		return grant == run.AccountGrant, nil
 	}
-	a, err := q.GetAutomation(ctx, sqlc.GetAutomationParams{ID: run.AutomationID, BotID: conv.BotID, UserID: conv.UserID})
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
+	if _, err := CheckAutomationRun(ctx, q, conv, id); err != nil {
+		if errors.Is(err, ErrDenied) {
+			return false, nil
+		}
 		return false, err
 	}
 	destination, err := automationDestination(ctx, q, a)

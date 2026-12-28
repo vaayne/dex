@@ -524,7 +524,7 @@ func routineFailure(run sqlc.AutomationRun) bool {
 // transaction. Any missing or unreadable artifact degrades to a plain-text notification so settlement
 // never fails or loops.
 func (s *Service) automationAttachment(ctx context.Context, runID string, event engine.Outcome) *notify.Attachment {
-	if s.artifacts == nil || s.channelPolicy.ShapeAttachment == nil || event.Status != "done" {
+	if event.Status != "done" {
 		return nil
 	}
 	run, err := s.q.GetAutomationRun(ctx, runID)
@@ -538,7 +538,26 @@ func (s *Service) automationAttachment(ctx context.Context, runID string, event 
 	if run.Outcome != "changed" || run.Duplicate != 0 {
 		return nil
 	}
-	artifactID, v, err := s.artifacts.LatestFromRequest(runID)
+	store := s.artifacts
+	if s.accountAutomation != nil && run.SessionID.Valid {
+		conv, err := s.q.GetSession(ctx, run.SessionID.Int64)
+		if err != nil {
+			return nil
+		}
+		allowed, err := s.accountAutomation.CanNotify(ctx, s.q, conv, runID)
+		if err != nil || !allowed {
+			return nil
+		}
+		store, err = s.accountAutomation.Artifacts(conv.UserID)
+		if err != nil {
+			slog.WarnContext(ctx, "open automation artifacts", "run_id", runID, "error", err)
+			return nil
+		}
+	}
+	if store == nil {
+		return nil
+	}
+	artifactID, v, err := store.LatestFromRequest(runID)
 	if errors.Is(err, artifact.ErrNotFound) {
 		return nil
 	}
@@ -546,7 +565,7 @@ func (s *Service) automationAttachment(ctx context.Context, runID string, event 
 		slog.WarnContext(ctx, "scan automation artifacts", "run_id", runID, "error", err)
 		return nil
 	}
-	att, _, err := s.notifyArtifact(artifactID, v.Number, "automation:"+runID)
+	att, _, err := notificationArtifact(store, artifactID, v.Number, "automation:"+runID)
 	if err != nil {
 		slog.WarnContext(ctx, "read automation artifact for delivery", "run_id", runID, "artifact_id", artifactID, "version", v.Number, "error", err)
 		return nil
@@ -587,7 +606,7 @@ func queueAutomationOutbox(ctx context.Context, q *sqlc.Queries, runID string, c
 	}
 	source := sql.NullString{String: runID, Valid: convID != 0}
 	if convID == 0 {
-		convID, err = q.GetAutomationOutboxSession(ctx, info.BotID)
+		convID, err = q.GetAutomationOutboxSession(ctx, sqlc.GetAutomationOutboxSessionParams{BotID: info.BotID, UserID: info.UserID})
 		if errors.Is(err, sql.ErrNoRows) {
 			return q.SetAutomationRunNotificationNote(ctx, sqlc.SetAutomationRunNotificationNoteParams{ID: runID, NotificationNote: "not delivered: no existing bot conversation"})
 		}

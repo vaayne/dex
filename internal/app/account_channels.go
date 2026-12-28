@@ -490,7 +490,7 @@ func (h *accountChannelHub) notifyAutomation(bot, peer string) {
 func (r *accountChannelRuntime) canSendAutomation(ctx context.Context, runtime, id string) (bool, error) {
 	q := r.hub.q
 	row, err := q.GetOutboxMessage(ctx, id)
-	if err != nil || row.Status != "pending" || !row.SourceSubmissionID.Valid {
+	if err != nil || row.Status != "pending" {
 		return false, err
 	}
 	conv, err := q.GetSession(ctx, row.SessionID)
@@ -511,7 +511,11 @@ func (r *accountChannelRuntime) canSendAutomation(ctx context.Context, runtime, 
 	if route.Generation != r.binding.Generation {
 		return false, nil
 	}
-	allowed, err := account.CanNotifyAutomation(ctx, q, conv, row.SourceSubmissionID.String)
+	runID, ok := strings.CutPrefix(strings.TrimPrefix(row.EventID, "file:"), "remind:")
+	if !ok || runID == "" || row.SourceSubmissionID.Valid && row.SourceSubmissionID.String != runID {
+		return false, nil
+	}
+	allowed, err := account.CanNotifyAutomation(ctx, q, conv, runID)
 	if err != nil || !allowed {
 		return false, err
 	}

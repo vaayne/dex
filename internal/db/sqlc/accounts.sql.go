@@ -1047,26 +1047,34 @@ func (q *Queries) InvalidateAccountLogin(ctx context.Context, id string) error {
 }
 
 const isPersonalAccountSession = `-- name: IsPersonalAccountSession :one
+WITH admin AS (
+    SELECT id FROM users WHERE id = ?1 AND role = 'admin' AND disabled_at IS NULL
+)
 SELECT EXISTS (
     SELECT 1 FROM sessions s
-    WHERE s.id = ?1 AND s.user_id = ?2 AND s.parent_id IS NULL
+    WHERE s.id = ?2 AND s.user_id = ?1 AND s.parent_id IS NULL
       AND (s.channel_key = 'main' OR s.channel_key LIKE 'chat:%')
       AND NOT EXISTS (
           SELECT 1 FROM submissions i WHERE i.session_id = s.id
-            AND i.source IN ('task', 'automation', 'dream', 'parent')
+            AND (i.source IN ('task', 'dream', 'parent')
+                 OR i.source = 'automation' AND NOT EXISTS (SELECT 1 FROM admin))
       )
-      AND NOT EXISTS (SELECT 1 FROM automation_runs r WHERE r.session_id = s.id)
+      AND NOT EXISTS (
+          SELECT 1 FROM automation_runs r
+          JOIN automations a ON a.id = r.automation_id
+          WHERE r.session_id = s.id AND (a.user_id <> s.user_id OR NOT EXISTS (SELECT 1 FROM admin))
+      )
       AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.responsible_session_id = s.id)
 ) AS writable
 `
 
 type IsPersonalAccountSessionParams struct {
-	SessionID int64  `json:"session_id"`
 	UserID    string `json:"user_id"`
+	SessionID int64  `json:"session_id"`
 }
 
 func (q *Queries) IsPersonalAccountSession(ctx context.Context, arg IsPersonalAccountSessionParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, isPersonalAccountSession, arg.SessionID, arg.UserID)
+	row := q.db.QueryRowContext(ctx, isPersonalAccountSession, arg.UserID, arg.SessionID)
 	var writable bool
 	err := row.Scan(&writable)
 	return writable, err

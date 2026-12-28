@@ -184,7 +184,7 @@ func (c *Chat) actionInput(ctx context.Context, q *sqlc.Queries, s sqlc.Session)
 	}
 	input, err = c.pinSessionInput(ctx, q, s, ref, input)
 	if err != nil {
-		return engine.Ref{}, engine.Input{}, err
+		return ref, input, err
 	}
 	grant, model, runtime := input.ChatGrant, input.Model, ref.BotID
 	input.BeforeAdmission = func(ctx context.Context) error {

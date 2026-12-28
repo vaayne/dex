@@ -37,7 +37,7 @@ WHERE w.user_id=@user_id AND w.bot_id=@bot_id;
 
 -- name: GetAutomationOutboxInfo :one
 -- The run ID is the ID of its submission, which keeps the final answer of the run.
-SELECT a.name, a.bot_id, CAST(b.account_id AS TEXT) AS account_id, CAST(b.peer AS TEXT) AS peer,
+SELECT a.name, a.bot_id, a.user_id, CAST(b.account_id AS TEXT) AS account_id, CAST(b.peer AS TEXT) AS peer,
     CAST(COALESCE(s.answer, '') AS TEXT) AS answer, coalesce(c.generation,'') AS generation
 FROM automation_runs r
 JOIN automations a ON a.id = r.automation_id
@@ -52,7 +52,7 @@ WHERE r.id = ?;
 -- name: GetAutomationOutboxSession :one
 -- An owner for the Outbox FK only. This is not a source input or delivery route.
 SELECT id FROM sessions
-WHERE bot_id = ? AND parent_id IS NULL
+WHERE bot_id = @bot_id AND user_id = @user_id AND parent_id IS NULL
 ORDER BY (channel_key = 'main') DESC, id
 LIMIT 1;
 

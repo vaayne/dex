@@ -6,6 +6,7 @@ import (
 
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/session"
 )
 
 func (h *handler) WatchSession(ctx context.Context, req api.WatchSessionRequestObject) (api.WatchSessionResponseObject, error) {
@@ -71,14 +72,18 @@ func (h *handler) GetSessionHistory(ctx context.Context, req api.GetSessionHisto
 		if err != nil {
 			return nil, err
 		}
-		notices := make([]api.TimelineNotification, len(page.Notifications))
-		for i, notice := range page.Notifications {
-			notices[i] = api.TimelineNotification{Id: notice.ID, Text: notice.Text, At: notice.At}
-		}
-		out.Notifications = &notices
-		if page.NextBeforeNotification != "" {
-			out.NextBeforeNotification = &page.NextBeforeNotification
-		}
+		attachTimelineNotifications(&out, page)
 	}
 	return out, nil
+}
+
+func attachTimelineNotifications(out *api.GetSessionHistory200JSONResponse, page session.NotificationPage) {
+	notices := make([]api.TimelineNotification, len(page.Notifications))
+	for i, notice := range page.Notifications {
+		notices[i] = api.TimelineNotification{Id: notice.ID, Text: notice.Text, At: notice.At}
+	}
+	out.Notifications = &notices
+	if page.NextBeforeNotification != "" {
+		out.NextBeforeNotification = &page.NextBeforeNotification
+	}
 }

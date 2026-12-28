@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/vaayne/dex/internal/account"
+	"github.com/vaayne/dex/internal/artifact"
 	"github.com/vaayne/dex/internal/automation"
 	"github.com/vaayne/dex/internal/background"
 	"github.com/vaayne/dex/internal/change"
@@ -247,6 +248,14 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	})
 	automationExecution := &session.AccountAutomationExecution{
 		Pin: account.PinAutomation, Check: account.CheckAutomationRun, Host: account.CheckAutomationHost, CanNotify: account.CanNotifyAutomation, Denied: account.ErrDenied,
+		ShapeAttachment: shapeChannelAttachment,
+		Artifacts: func(user string) (*artifact.Service, error) {
+			chat, err := chats.For(user)
+			if err != nil {
+				return nil, err
+			}
+			return chat.Artifacts(), nil
+		},
 		Project: func(ctx context.Context, user, bot, runnerID, path string) (string, error) {
 			chat, err := chats.For(user)
 			if err != nil {

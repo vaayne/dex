@@ -47,7 +47,7 @@ func (q *Queries) AutomationDestination(ctx context.Context, arg AutomationDesti
 }
 
 const getAutomationOutboxInfo = `-- name: GetAutomationOutboxInfo :one
-SELECT a.name, a.bot_id, CAST(b.account_id AS TEXT) AS account_id, CAST(b.peer AS TEXT) AS peer,
+SELECT a.name, a.bot_id, a.user_id, CAST(b.account_id AS TEXT) AS account_id, CAST(b.peer AS TEXT) AS peer,
     CAST(COALESCE(s.answer, '') AS TEXT) AS answer, coalesce(c.generation,'') AS generation
 FROM automation_runs r
 JOIN automations a ON a.id = r.automation_id
@@ -63,6 +63,7 @@ WHERE r.id = ?
 type GetAutomationOutboxInfoRow struct {
 	Name       string `json:"name"`
 	BotID      string `json:"bot_id"`
+	UserID     string `json:"user_id"`
 	AccountID  string `json:"account_id"`
 	Peer       string `json:"peer"`
 	Answer     string `json:"answer"`
@@ -76,6 +77,7 @@ func (q *Queries) GetAutomationOutboxInfo(ctx context.Context, id string) (GetAu
 	err := row.Scan(
 		&i.Name,
 		&i.BotID,
+		&i.UserID,
 		&i.AccountID,
 		&i.Peer,
 		&i.Answer,
@@ -86,14 +88,19 @@ func (q *Queries) GetAutomationOutboxInfo(ctx context.Context, id string) (GetAu
 
 const getAutomationOutboxSession = `-- name: GetAutomationOutboxSession :one
 SELECT id FROM sessions
-WHERE bot_id = ? AND parent_id IS NULL
+WHERE bot_id = ?1 AND user_id = ?2 AND parent_id IS NULL
 ORDER BY (channel_key = 'main') DESC, id
 LIMIT 1
 `
 
+type GetAutomationOutboxSessionParams struct {
+	BotID  string `json:"bot_id"`
+	UserID string `json:"user_id"`
+}
+
 // An owner for the Outbox FK only. This is not a source input or delivery route.
-func (q *Queries) GetAutomationOutboxSession(ctx context.Context, botID string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, getAutomationOutboxSession, botID)
+func (q *Queries) GetAutomationOutboxSession(ctx context.Context, arg GetAutomationOutboxSessionParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, getAutomationOutboxSession, arg.BotID, arg.UserID)
 	var id int64
 	err := row.Scan(&id)
 	return id, err

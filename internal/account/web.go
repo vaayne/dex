@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/session"
 	"github.com/vaayne/dex/internal/task"
 )
@@ -38,7 +39,16 @@ func (c *Chat) PinWeb(ctx context.Context, q *sqlc.Queries, s sqlc.Session, id s
 		return session.AccountWebGrant{}, ErrDenied
 	}
 	if !delivery {
-		_, input, err := c.actionInput(ctx, q, s)
+		ref, input, err := c.actionInput(ctx, q, s)
+		if errors.Is(err, ErrDenied) && ref.BotID != "" && input.Model.ModelID == "" {
+			bot, readErr := q.GetBot(ctx, s.BotID)
+			if readErr != nil {
+				return session.AccountWebGrant{}, readErr
+			}
+			if bot.OwnerID == c.user {
+				return session.AccountWebGrant{}, engine.ErrNoModel
+			}
+		}
 		return session.AccountWebGrant{Options: input.Options, Grant: input.ChatGrant}, err
 	}
 	if _, err := q.TaskDeliveryGrant(ctx, sqlc.TaskDeliveryGrantParams{UserID: s.UserID, SourceID: id}); err != nil {
