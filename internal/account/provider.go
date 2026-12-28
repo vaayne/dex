@@ -67,7 +67,11 @@ func (t providerTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 		}
 	}
 	handedOff = true
-	res, err := t.base.RoundTrip(out)
+	base := t.base
+	if p.HostNetwork != 0 && base == providerHTTP {
+		base = http.DefaultTransport
+	}
+	res, err := base.RoundTrip(out)
 	if res != nil {
 		res.Request = req
 		if res.Body != nil {

@@ -112,7 +112,7 @@ func (c *Chat) pinCLI(ctx context.Context, q *sqlc.Queries, s sqlc.Session, ref 
 func (c *Chat) cliDispatchScope(ctx context.Context, q *sqlc.Queries, request engine.CLIRequest, a cliAuthorization) (sqlc.Session, sqlc.Provider, error) {
 	target := request.Target
 	if target == nil || target.Model != a.Model || target.RunnerID != a.Runner.ID ||
-		target.Cwd != a.Cwd || len(request.Attachments) != 0 || request.Origin != "web" {
+		target.Cwd != a.Cwd || len(request.Attachments) != 0 || (request.Origin != "web" && request.Origin != "dream") {
 		return sqlc.Session{}, sqlc.Provider{}, ErrDenied
 	}
 	s, err := q.RuntimeSession(ctx, sqlc.RuntimeSessionParams{
@@ -121,7 +121,11 @@ func (c *Chat) cliDispatchScope(ctx context.Context, q *sqlc.Queries, request en
 	if err != nil {
 		return s, sqlc.Provider{}, cliScopeError(err)
 	}
-	if s.UserID != c.user || s.AbortPending != 0 || request.Source != "dex:"+request.Ref.BotID+"/"+s.ChannelKey {
+	source := "dex:" + request.Ref.BotID + "/" + s.ChannelKey
+	if request.Origin == "dream" {
+		source = "dex:" + request.Ref.BotID + "/dream/" + request.RequestID
+	}
+	if s.UserID != c.user || s.AbortPending != 0 || request.Source != source {
 		return s, sqlc.Provider{}, ErrDenied
 	}
 	binding, cwd, err := c.cliLocation(ctx, q, s, request.Ref.BotID, a.Runner.ID)
@@ -134,12 +138,18 @@ func (c *Chat) cliDispatchScope(ctx context.Context, q *sqlc.Queries, request en
 	if cwd != a.Cwd {
 		return s, sqlc.Provider{}, ErrDenied
 	}
-	personal, err := q.IsPersonalAccountSession(ctx, sqlc.IsPersonalAccountSessionParams{SessionID: s.ID, UserID: c.user})
-	if err != nil {
-		return s, sqlc.Provider{}, err
-	}
-	if !personal {
-		return s, sqlc.Provider{}, ErrDenied
+	if request.Origin == "dream" {
+		if err := checkDreamReceipt(ctx, q, s, request.RequestID, request.AccountGrant); err != nil {
+			return s, sqlc.Provider{}, err
+		}
+	} else {
+		personal, err := q.IsPersonalAccountSession(ctx, sqlc.IsPersonalAccountSessionParams{SessionID: s.ID, UserID: c.user})
+		if err != nil {
+			return s, sqlc.Provider{}, err
+		}
+		if !personal {
+			return s, sqlc.Provider{}, ErrDenied
+		}
 	}
 	p, err := a.provider(ctx, q, c.user, request.Ref.BotID)
 	return s, p, err

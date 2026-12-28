@@ -9,12 +9,12 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
-func TestUserCannotDowngradeRunnerLocationsAfterAccountEnrollment(t *testing.T) {
+func TestUserCannotDowngradeRunnerLocationsWithAnotherAccount(t *testing.T) {
 	t.Parallel()
-	for _, enrolled := range []bool{false, true} {
+	for _, anotherAccount := range []bool{false, true} {
 		name := "single user"
-		if enrolled {
-			name = "enrolled"
+		if anotherAccount {
+			name = "disabled second account"
 		}
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -33,8 +33,8 @@ func TestUserCannotDowngradeRunnerLocationsAfterAccountEnrollment(t *testing.T) 
 			if _, err := p.UpTo(ctx, before); err != nil {
 				t.Fatal(err)
 			}
-			if enrolled {
-				if _, err := conn.ExecContext(ctx, "INSERT INTO account_enrollment (id) VALUES (1)"); err != nil {
+			if anotherAccount {
+				if _, err := conn.ExecContext(ctx, "INSERT INTO users (id,name,role,default_bot_id,created_at,disabled_at) VALUES ('member','Member','user','default',1,2)"); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -42,9 +42,9 @@ func TestUserCannotDowngradeRunnerLocationsAfterAccountEnrollment(t *testing.T) 
 				t.Fatal(err)
 			}
 			_, err = p.DownTo(ctx, before)
-			if enrolled {
+			if anotherAccount {
 				if err == nil || !strings.Contains(err.Error(), "CHECK constraint failed") {
-					t.Fatalf("enrolled downgrade: %v", err)
+					t.Fatalf("downgrade with disabled second account: %v", err)
 				}
 				assertTaskBoardRows(t, conn, "SELECT name FROM sqlite_schema WHERE name IN ('account_runner_workspaces', 'account_session_runner_bindings') ORDER BY name", "account_runner_workspaces", "account_session_runner_bindings")
 			} else {

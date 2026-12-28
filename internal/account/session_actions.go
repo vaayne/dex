@@ -10,6 +10,7 @@ import (
 	"uuid"
 
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/dream"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/session"
 )
@@ -20,9 +21,18 @@ func (c *Chat) SubmitWeb(ctx context.Context, s sqlc.Session, input engine.Input
 	if c.user != s.UserID {
 		return nil, ErrDenied
 	}
-	s, err := c.readSession(ctx, s.BotID, s.ID)
-	if err != nil {
-		return nil, err
+	if input.Origin == "dream" {
+		bot, err := c.q.GetBot(ctx, s.BotID)
+		if err != nil {
+			return nil, err
+		}
+		input.Instructions = dream.Instructions(s.BotID, bot.Instructions)
+	} else {
+		current, err := c.readSession(ctx, s.BotID, s.ID)
+		if err != nil {
+			return nil, err
+		}
+		s = current
 	}
 	runtime, err := c.q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: c.user, BotID: s.BotID})
 	if err != nil {
@@ -36,6 +46,9 @@ func (c *Chat) SubmitWeb(ctx context.Context, s sqlc.Session, input engine.Input
 		return nil, err
 	}
 	input.Source = "dex:" + runtime + "/" + s.ChannelKey
+	if input.Origin == "dream" {
+		input.Source = "dex:" + runtime + "/dream/" + input.RequestID
+	}
 	return c.bots.Submit(ctx, ref, input)
 }
 

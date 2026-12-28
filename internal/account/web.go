@@ -60,6 +60,9 @@ func (c *Chat) PinWeb(ctx context.Context, q *sqlc.Queries, s sqlc.Session, id s
 }
 
 func CheckWeb(ctx context.Context, q *sqlc.Queries, s sqlc.Session, id string, pinned session.AccountWebGrant) error {
+	if pinned.DreamEpoch != nil {
+		return checkDream(ctx, q, s, id, pinned)
+	}
 	current, err := q.AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{UserID: s.UserID, BotID: s.BotID, SessionID: s.ID})
 	if err != nil {
 		return cliScopeError(err)

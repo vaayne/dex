@@ -12,7 +12,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
+
+	"github.com/vaayne/dex/harness/ai"
 )
 
 //go:embed catalog/*.json.gz
@@ -68,6 +72,36 @@ var embeddedModelsDev = sync.OnceValues(func() (modelsDevCacheFile, bool) {
 	}
 	return latest, latest.FetchedAt > 0
 })
+
+// EmbeddedBuiltinProvider returns the frozen endpoint and offline models for a built-in ID.
+func EmbeddedBuiltinProvider(id string) (ProviderSettings, bool) {
+	base, protocol, ok := ai.LegacyProvider(id)
+	if !ok || base == "" {
+		return ProviderSettings{}, false
+	}
+	out := ProviderSettings{ID: id, Name: id, BaseURL: base, API: string(protocol)}
+	if out.API == "anthropic-messages" {
+		out.BaseURL = strings.TrimRight(out.BaseURL, "/")
+		if !strings.HasSuffix(out.BaseURL, "/v1") {
+			out.BaseURL += "/v1"
+		}
+	}
+	snapshot, _ := embeddedModelsDev()
+	for _, spec := range snapshot.Models {
+		if spec.Provider == id && spec.ModelID != "" && !strings.Contains(spec.ModelID, ",") {
+			out.Models = append(out.Models, spec.ModelID)
+		}
+	}
+	slices.Sort(out.Models)
+	out.Models = slices.Compact(out.Models)
+	for _, provider := range snapshot.Providers {
+		if provider.ID == id && provider.Name != "" {
+			out.Name = provider.Name
+			break
+		}
+	}
+	return out, len(out.Models) != 0
+}
 
 // BuildModelsDevSnapshot updates the ignored build resource, using an embedded
 // snapshot when the directory is offline.

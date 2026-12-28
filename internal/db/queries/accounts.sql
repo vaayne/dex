@@ -102,6 +102,7 @@ WHERE u.id=@user_id;
 
 -- name: HTTPAccount :one
 SELECT p.id,p.api,p.base_url,p.api_key,p.models,
+    CAST(p.owner_id=u.id AND u.role='admin' AS INTEGER) AS host_network,
     CAST(json_array(p.id,p.created_at,b.created_at,u.auth_epoch,bu.auth_epoch,pu.auth_epoch,coalesce(bg.id,0),coalesce(pg.id,0)) AS TEXT) AS grant_version
 FROM providers p
 JOIN users u ON u.id=@user_id AND u.disabled_at IS NULL
@@ -114,6 +115,7 @@ LEFT JOIN resource_grants pg ON pg.kind='provider' AND pg.resource_id=p.id AND p
 WHERE (b.owner_id=u.id OR b.shareable=1 AND bg.id IS NOT NULL)
 AND p.id=@provider_id AND p.api IN ('openai-completions','openai-responses','anthropic-messages')
 AND p.session_token='' AND p.connection IN ('','{}')
+AND (p.base_url LIKE 'https://%' OR p.owner_id=u.id AND u.role='admin')
 AND (p.owner_id=u.id OR p.shareable=1 AND pg.id IS NOT NULL);
 
 -- name: CreateAccount :execrows
@@ -178,6 +180,7 @@ ORDER BY r.kind,r.name,r.id;
 SELECT p.id,p.name,p.api,p.base_url,p.models FROM providers p JOIN users u ON u.id=@user_id AND u.disabled_at IS NULL
 WHERE p.models<>'' AND p.api IN ('openai-completions','openai-responses','anthropic-messages')
 AND p.session_token='' AND p.connection IN ('','{}')
+AND (p.base_url LIKE 'https://%' OR p.owner_id=u.id AND u.role='admin')
 AND (p.owner_id=u.id OR (p.shareable=1 AND EXISTS (
     SELECT 1 FROM resource_grants g WHERE g.kind='provider' AND g.resource_id=p.id AND g.user_id=u.id AND g.revoked_at IS NULL)));
 
@@ -232,7 +235,7 @@ UPDATE bots SET deleted_at=@now,shareable=0 WHERE bots.id=@id AND owner_id=@user
 AND bots.id<>(SELECT default_bot_id FROM users WHERE users.id=@user_id);
 
 -- name: OwnHTTPProviders :many
-SELECT id,name,api,base_url,models,CAST(api_key<>'' AS INTEGER) AS has_key
+SELECT id,name,api,base_url,models,created_at,CAST(api_key<>'' AS INTEGER) AS has_key
 FROM providers WHERE owner_id=? AND api IN ('openai-completions','openai-responses','anthropic-messages')
 ORDER BY name,id;
 
@@ -241,6 +244,7 @@ INSERT INTO providers(id,owner_id,name,api,base_url,api_key,models,created_at)
 SELECT sqlc.arg(id), u.id, sqlc.arg(name), sqlc.arg(api), sqlc.arg(base_url), sqlc.arg(api_key), sqlc.arg(models),
     max(CAST(sqlc.arg(created_at) AS INTEGER), coalesce((SELECT last_created_at + 1 FROM account_deleted_providers WHERE provider_id = sqlc.arg(id)), 0))
 FROM users u WHERE u.id = sqlc.arg(owner_id) AND u.disabled_at IS NULL
+    AND (CAST(sqlc.arg(base_url) AS TEXT) LIKE 'https://%' OR u.role='admin')
 ON CONFLICT(id) DO UPDATE SET name=excluded.name, api=excluded.api, base_url=excluded.base_url,
     api_key=CASE WHEN excluded.api_key='' THEN providers.api_key ELSE excluded.api_key END, models=excluded.models
 WHERE providers.owner_id=excluded.owner_id
@@ -248,7 +252,7 @@ WHERE providers.owner_id=excluded.owner_id
     AND providers.session_token='' AND providers.connection IN ('','{}')
     AND (providers.legacy_route='' OR (providers.api=excluded.api AND providers.base_url=excluded.base_url))
     AND (providers.api_key='' OR excluded.api_key<>'' OR (providers.api=excluded.api AND providers.base_url=excluded.base_url))
-RETURNING id,name,api,base_url,models,CAST(api_key<>'' AS INTEGER) AS has_key;
+RETURNING id,name,api,base_url,models,created_at,CAST(api_key<>'' AS INTEGER) AS has_key;
 
 -- name: AccountRunners :many
 SELECT r.id,r.name,r.kind,r.description,r.created_at,r.updated_at FROM runners r
@@ -286,13 +290,20 @@ UPDATE runners SET shareable=? WHERE id=? AND owner_id=? AND kind='runner' AND c
 UPDATE resource_grants SET revoked_at=? WHERE kind=? AND resource_id=? AND revoked_at IS NULL;
 
 -- name: ChangeUserAccess :execrows
-UPDATE users SET auth_epoch=auth_epoch+1,role=coalesce(sqlc.narg(new_role),role),
- disabled_at=CASE WHEN CAST(@suspend AS INTEGER)=1 THEN @now WHEN CAST(@suspend AS INTEGER)=0 THEN NULL ELSE disabled_at END
+UPDATE users SET auth_epoch=auth_epoch+CASE
+    WHEN sqlc.narg(new_role) IS NOT NULL AND sqlc.narg(new_role) <> role
+      OR CAST(@suspend AS INTEGER)=1 AND disabled_at IS NULL
+      OR CAST(@suspend AS INTEGER)=0 AND disabled_at IS NOT NULL THEN 1 ELSE 0 END,
+ role=coalesce(sqlc.narg(new_role),role),
+ disabled_at=CASE WHEN CAST(@suspend AS INTEGER)=1 THEN coalesce(disabled_at,@now) WHEN CAST(@suspend AS INTEGER)=0 THEN NULL ELSE disabled_at END
 WHERE users.id=@user_id AND EXISTS (
     SELECT 1 FROM users actor WHERE actor.id=@actor_id AND actor.role='admin' AND actor.disabled_at IS NULL
 ) AND (role<>'admin' OR disabled_at IS NOT NULL
-    OR (CAST(@suspend AS INTEGER)=0 OR sqlc.narg(new_role)='admin') OR EXISTS (
+    OR (coalesce(sqlc.narg(new_role),role)='admin' AND CAST(@suspend AS INTEGER)<>1) OR EXISTS (
     SELECT 1 FROM users other WHERE other.id<>@user_id AND other.role='admin' AND other.disabled_at IS NULL
+      AND (EXISTS (SELECT 1 FROM active_account_credentials t WHERE t.user_id=other.id)
+           OR EXISTS (SELECT 1 FROM account_recovery r WHERE r.user_id=other.id
+                      AND r.expires_at>@now))
 ));
 
 -- name: StoreClaim :execrows

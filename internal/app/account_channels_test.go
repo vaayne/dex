@@ -160,7 +160,7 @@ func TestAccountChannelViewsSeparateOriginalBotSettings(t *testing.T) {
 	}
 	call("PUT", targets, owner, `{"targetId":""}`, 200)
 	checkPrimary("")
-	for _, token := range []string{owner, member, other} {
+	for _, token := range []string{member, other} {
 		call("PUT", "/api/telegram/manager", token, `{"token":"manager-fixture"}`, 403)
 		call("POST", channels+"/telegram/managed", token, "", 403)
 		call("GET", channels+"/telegram/managed/fixture", token, "", 403)

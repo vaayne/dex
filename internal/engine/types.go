@@ -145,7 +145,7 @@ type Config struct {
 	ChatFallback func(grant string) ModelRef
 	// AccountTools provides only the tools authorized for the account chat engine.
 	AccountTools         func(runtimeID string) []*Extension
-	AccountCLITools      func(runtimeID string, cli CLITools) *Extension
+	AccountCLITools      func(runtimeID string, cli CLITools) []*Extension
 	AccountVaultMetadata func(ctx context.Context, runtimeID string) ([]vault.Metadata, error)
 	MCPServers           *MCPStore
 	// BotExists prevents a stale native reference from reopening deleted Bot state.

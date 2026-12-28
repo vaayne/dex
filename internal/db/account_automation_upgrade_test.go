@@ -9,9 +9,9 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
-func TestUserKeepsAutomationHistoryAndCannotDowngradeAnEnrolledDatabase(t *testing.T) {
+func TestUserKeepsAutomationHistoryAndCannotDowngradeWithAnotherAccount(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"single user", "enrolled"} {
+	for _, name := range []string{"single user", "disabled second account"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
@@ -38,8 +38,8 @@ func TestUserKeepsAutomationHistoryAndCannotDowngradeAnEnrolledDatabase(t *testi
 			`); err != nil {
 				t.Fatal(err)
 			}
-			if name == "enrolled" {
-				if _, err := conn.ExecContext(ctx, "INSERT INTO account_enrollment (id) VALUES (1)"); err != nil {
+			if name == "disabled second account" {
+				if _, err := conn.ExecContext(ctx, "INSERT INTO users (id,name,role,default_bot_id,created_at,disabled_at) VALUES ('member','Member','user','default',1,2)"); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -49,9 +49,9 @@ func TestUserKeepsAutomationHistoryAndCannotDowngradeAnEnrolledDatabase(t *testi
 			assertTaskBoardRows(t, conn, `SELECT json_array(user_id, account_grant, name) FROM automations`, `["owner","","Existing automation"]`)
 			assertTaskBoardRows(t, conn, `SELECT json_array(id, summary, account_grant) FROM automation_runs`, `["run","Existing result",""]`)
 			_, err = p.DownTo(ctx, before)
-			if name == "enrolled" {
+			if name == "disabled second account" {
 				if err == nil || !strings.Contains(err.Error(), "CHECK constraint failed") {
-					t.Fatalf("enrolled downgrade: %v", err)
+					t.Fatalf("downgrade with disabled second account: %v", err)
 				}
 				assertTaskBoardRows(t, conn, `SELECT json_array(id, summary, account_grant) FROM automation_runs`, `["run","Existing result",""]`)
 			} else {

@@ -22,6 +22,7 @@ import (
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/dexoar"
+	"github.com/vaayne/dex/internal/dream"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/event"
 	"github.com/vaayne/dex/internal/host/loginenv"
@@ -118,7 +119,7 @@ type App struct {
 	chats           *account.Chats
 	dataLock        *os.File
 	db              *sql.DB
-	engine          *engine.Bots
+	queueDream      func(context.Context, string, string, string) error
 	pluginHost      *pluginhost.Service
 	envs            *runner.Manager
 	accountRunners  *runner.Runners
@@ -360,6 +361,24 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		_ = envs.Close(context.WithoutCancel(ctx))
 		return nil, errors.Join(err, eventHost.Close(), conn.Close())
 	}
+	dreamEvery := cmp.Or(cfg.DreamEvery, 24*time.Hour)
+	queueDream := func(ctx context.Context, bot, id, content string) error {
+		row, err := q.GetBot(ctx, bot)
+		if err != nil {
+			return err
+		}
+		chat, err := chats.For(row.OwnerID)
+		if err != nil {
+			return err
+		}
+		return sessions.QueueAccountDream(ctx, bot, id, content, chat.PinDream)
+	}
+	dreamer := dream.New(q, queueDream, dreamEvery, time.Now)
+	if err := jobs.Every("dream", min(dreamEvery, time.Hour), dreamer.Check); err != nil {
+		cancel()
+		jobs.Close()
+		return nil, errors.Join(err, envs.Close(context.WithoutCancel(ctx)), eventHost.Close(), conn.Close())
+	}
 	if err := jobs.Every("telegram-manager", time.Second, channelHub.telegram.ManagerPoll()); err != nil {
 		cancel()
 		jobs.Close()
@@ -414,7 +433,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		_ = envs.Close(context.WithoutCancel(ctx))
 		return nil, errors.Join(err, chats.Close(context.WithoutCancel(ctx)), eventHost.Close(), conn.Close())
 	}
-	app := &App{dataLock: lock, db: conn, chats: chats, envs: envs, accountRunners: machines, accountChannels: channelHub, pluginHost: eventHost, sysops: system, jobs: jobs, cancel: cancel, handler: apiHandler}
+	app := &App{queueDream: queueDream, dataLock: lock, db: conn, chats: chats, envs: envs, accountRunners: machines, accountChannels: channelHub, pluginHost: eventHost, sysops: system, jobs: jobs, cancel: cancel, handler: apiHandler}
 	app.wg.Go(func() { sessions.Run(runCtx) })
 	jobs.Start(runCtx)
 	return app, nil
@@ -422,6 +441,11 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 
 // Handler serves the API and the web UI.
 func (a *App) Handler() http.Handler { return a.handler }
+
+// EmbeddedHandler serves the trusted, in-process native workspace.
+func (a *App) EmbeddedHandler(next http.Handler) http.Handler {
+	return server.EmbeddedHandler(next, a.db)
+}
 
 // Cancel stops background operations and CLI grants without closing their resources.
 // Call Close after active requests return.

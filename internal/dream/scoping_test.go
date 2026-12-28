@@ -118,6 +118,24 @@ func TestUserIdleBotDreamsWhileAnotherBotIsBusy(t *testing.T) {
 		ids[id] = sessionID
 		waitDone(id + "-first")
 	}
+	// Give a second account a settled conversation in the same Bot's workspace.
+	if _, err := q.CreateAccount(t.Context(), sqlc.CreateAccountParams{
+		ActorID: "owner", ID: "member", Name: "Dream Member", Role: "user", BotID: "member-bot", Now: now.Load(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	private, err := q.EnsureSession(t.Context(), sqlc.EnsureSessionParams{
+		UserID: "member", BotID: "idle", ChannelKey: "chat:private", CreatedAt: now.Load(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(t.Context(), `INSERT INTO submissions
+        (id, session_id, user_id, source, origin, content, status, attachments, created_at, settled_at)
+        VALUES ('member-private', ?, 'member', 'user', 'web', 'member confidential evidence', 'done', 'null', ?, ?)`,
+		private.ID, now.Load(), now.Load()); err != nil {
+		t.Fatal(err)
+	}
 	now.Add((25 * time.Hour).Milliseconds())
 	if _, err := chats.Send(t.Context(), "busy", "chat:active", session.Message{ID: "busy-pending", Content: "working"}); err != nil {
 		t.Fatal(err)
@@ -144,7 +162,7 @@ func TestUserIdleBotDreamsWhileAnotherBotIsBusy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(input.Content, fmt.Sprintf(`"chat":"dex:idle/chat/%d"`, ids["idle"])) || strings.Contains(input.Content, "busy evidence") {
+	if !strings.Contains(input.Content, fmt.Sprintf(`"chat":"dex:idle/chat/%d"`, ids["idle"])) || strings.Contains(input.Content, "busy evidence") || strings.Contains(input.Content, "member confidential evidence") {
 		t.Fatal("dream input crosses bots or has an old source")
 	}
 

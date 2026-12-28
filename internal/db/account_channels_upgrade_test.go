@@ -11,7 +11,7 @@ import (
 
 func TestUserKeepsChannelSettingsAcrossWorkspaceMigration(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"single user", "enrolled"} {
+	for _, name := range []string{"single user", "disabled second account"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
@@ -37,8 +37,8 @@ func TestUserKeepsChannelSettingsAcrossWorkspaceMigration(t *testing.T) {
 			`); err != nil {
 				t.Fatal(err)
 			}
-			if name == "enrolled" {
-				if _, err := conn.ExecContext(ctx, "INSERT INTO account_enrollment (id) VALUES (1)"); err != nil {
+			if name == "disabled second account" {
+				if _, err := conn.ExecContext(ctx, "INSERT INTO users (id,name,role,default_bot_id,created_at,disabled_at) VALUES ('member','Member','user','default',1,2)"); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -53,9 +53,9 @@ func TestUserKeepsChannelSettingsAcrossWorkspaceMigration(t *testing.T) {
 			}
 			check()
 			_, err = p.DownTo(ctx, before)
-			if name == "enrolled" {
+			if name == "disabled second account" {
 				if err == nil || !strings.Contains(err.Error(), "CHECK constraint failed") {
-					t.Fatalf("enrolled downgrade: %v", err)
+					t.Fatalf("downgrade with disabled second account: %v", err)
 				}
 			} else if err != nil {
 				t.Fatal(err)

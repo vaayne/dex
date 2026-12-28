@@ -59,8 +59,9 @@ func (s *Service) acceptsAccountInput(p sqlc.ListPendingSubmissionsRow) bool {
 	source := p.Source
 	return source == db.SourceTask || source == db.SourceAutomation && s.accountAutomation != nil ||
 		source == db.SourceEvent && s.accountEvents != nil ||
+		s.accountWeb != nil && p.AccountWeb && (source == db.SourceDream || source == db.SourceUser) ||
 		source == db.SourceWake && (strings.HasPrefix(p.ID, task.AttentionWakeRootPrefix) || s.accountWeb != nil && isMonitorEvent(p.ID)) ||
-		source == db.SourceUser && (s.accountWeb != nil && p.AccountWeb || s.accountChannels != nil && p.AccountChannel || s.accountTasks.FollowCLI != nil && p.DispatchedCli)
+		source == db.SourceUser && (s.accountChannels != nil && p.AccountChannel || s.accountTasks.FollowCLI != nil && p.DispatchedCli)
 }
 
 func (s *Service) admitAccountAutomation(parent context.Context, p sqlc.ListPendingSubmissionsRow) error {

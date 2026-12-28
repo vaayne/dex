@@ -368,8 +368,9 @@ INSERT INTO access_token (id, token) VALUES (1, ?) ON CONFLICT (id) DO NOTHING;
 SELECT token FROM access_token WHERE id = 1;
 
 -- name: CreateDream :exec
-INSERT INTO dreams (id, bot_id, through_settled_at, through_id, created_at)
-VALUES (?, ?, ?, ?, ?);
+INSERT INTO dreams (id, bot_id, through_settled_at, through_id, created_at, user_id)
+SELECT @id, b.id, @through_settled_at, @through_id, @created_at, b.owner_id
+FROM bots b WHERE b.id = @bot_id;
 
 -- name: LatestDream :one
 -- The newest dream of a bot. status is NULL when its message was never stored.
@@ -378,7 +379,8 @@ SELECT
     d.created_at,
     s.status
 FROM dreams d
-LEFT JOIN submissions s ON s.id = d.id
+JOIN bots b ON b.id = d.bot_id AND b.owner_id = d.user_id
+LEFT JOIN submissions s ON s.id = d.id AND s.user_id = d.user_id
 WHERE d.bot_id = ?
 ORDER BY d.created_at DESC, d.id DESC
 LIMIT 1;
@@ -389,7 +391,8 @@ SELECT
     d.through_settled_at,
     d.through_id
 FROM dreams d
-JOIN submissions s ON s.id = d.id
+JOIN bots b ON b.id = d.bot_id AND b.owner_id = d.user_id
+JOIN submissions s ON s.id = d.id AND s.user_id = d.user_id
 WHERE d.bot_id = ? AND s.status = 'done'
 ORDER BY d.created_at DESC, d.id DESC
 LIMIT 1;
@@ -410,6 +413,8 @@ FROM submissions s
 JOIN sessions c ON c.id = s.session_id
 WHERE
     c.bot_id = @bot_id
+    AND c.user_id = (SELECT owner_id FROM bots WHERE id = @bot_id)
+    AND s.user_id = c.user_id
     AND c.parent_id IS NULL AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
     AND s.source IN ('user', 'parent', 'automation', 'dream')
     AND s.status != 'pending'
@@ -418,7 +423,9 @@ ORDER BY s.settled_at, s.id
 LIMIT @max_rows;
 
 -- name: ListBotIDs :many
-SELECT id FROM bots ORDER BY id;
+SELECT b.id FROM bots b JOIN users u ON u.id = b.owner_id
+WHERE u.role = 'admin' AND u.disabled_at IS NULL AND b.deleted_at IS NULL
+ORDER BY b.id;
 
 -- name: CreateAutomation :exec
 INSERT INTO automations (

@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"net/http"
 	"strings"
@@ -27,6 +28,28 @@ func requester(ctx context.Context) requestIdentity {
 func requestUserID(ctx context.Context) string { return requester(ctx).id }
 
 const signIn = "sign in with the access token; run `dex token` on the dex host to print it"
+
+// EmbeddedHandler supplies the installation credential on the in-process native
+// workspace bridge. Every API request still passes through account authentication.
+func EmbeddedHandler(next http.Handler, conn *sql.DB) http.Handler {
+	q := sqlc.New(conn)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, cookieErr := r.Cookie(sessionCookie)
+		if strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/claim" &&
+			r.Header.Get("Authorization") == "" && errors.Is(cookieErr, http.ErrNoCookie) {
+			token, err := q.GetAccessToken(r.Context())
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				writeError(w, http.StatusInternalServerError, "could not read the installation credential")
+				return
+			}
+			if token != "" {
+				r = r.Clone(r.Context())
+				r.Header.Set("Authorization", "Bearer "+token)
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
 
 func requestToken(r *http.Request) string {
 	got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")

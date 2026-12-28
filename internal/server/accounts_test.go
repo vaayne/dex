@@ -250,6 +250,13 @@ func TestUserManagementRejectsLegacyAndNonAdminAccess(t *testing.T) {
 	call("", http.MethodPost, "/api/recover", recovery, http.StatusForbidden, nil)
 	call(replacement.Token, http.MethodGet, "/api/bots", "", http.StatusOK, nil)
 	call(replacement.Token, http.MethodGet, path, "", http.StatusForbidden, nil)
+	// An administrator with no claimed credential or recovery code cannot
+	// take over as the only administrator.
+	call(admin, http.MethodPost, path, `{"name":"Pending admin","role":"admin"}`, http.StatusCreated, nil)
+	call(admin, http.MethodPatch, path+"/owner", `{"role":"user"}`, http.StatusForbidden, nil)
+	call(admin, http.MethodPatch, path+"/owner", `{"disabled":true}`, http.StatusForbidden, nil)
+	call(admin, http.MethodPatch, path+"/owner", `{"role":"admin"}`, http.StatusNoContent, nil)
+	call(admin, http.MethodGet, path, "", http.StatusOK, nil)
 	call("", http.MethodGet, "/install-machine.sh", "", http.StatusOK, nil)
 	for _, blocked := range []string{"/api/settings/preview", "/api/automations", "/api/../api/bots", "/hooks/events/a"} {
 		call(admin, http.MethodGet, blocked, "", http.StatusForbidden, nil)

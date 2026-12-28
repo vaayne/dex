@@ -259,11 +259,14 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, input *Input) (string,
 			input.ChatGrant != "" && input.BeforeAdmission != nil && len(input.Attachments) == 0
 		automation := input.Kind == "message" && input.Origin == "automation" &&
 			input.ChatGrant != "" && input.BeforeAdmission != nil
-		event := input.Kind == "message" && input.Origin == "event" && input.ChatGrant != "" && input.BeforeAdmission != nil
+		event := input.Kind == "message" && eventExtension(input.Origin) != "" && input.ChatGrant != "" && input.BeforeAdmission != nil
+		dreamInput := input.Kind == "message" && input.Origin == "dream" &&
+			input.Source == "dex:"+ref.BotID+"/dream/"+input.RequestID && input.ChatGrant != "" &&
+			input.BeforeAdmission != nil && len(input.Attachments) == 0
 		channel := input.Kind == "message" && input.AccountChannel && input.ChatGrant != "" && input.BeforeAdmission != nil
 		monitor := input.Kind == "wake" && input.AccountMonitor && input.ChatGrant != "" && input.BeforeAdmission != nil && len(input.Attachments) == 0
 		if input.CLI {
-			if (!webMessage && !monitor) || a.config.CLITurn == nil || input.BeforeAdmission == nil ||
+			if (!webMessage && !monitor && !dreamInput) || a.config.CLITurn == nil || input.BeforeAdmission == nil ||
 				input.ChatGrant == "" || input.RunnerID == "" ||
 				input.RunnerID != runner.LocalID && input.Cwd == "" || len(input.Attachments) != 0 || input.WhenBusy == "steer" {
 				return "", ErrInvalidInput
@@ -273,7 +276,7 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, input *Input) (string,
 			}
 			return "", a.Catalog.ModelReady(input.Model.Provider)
 		}
-		if input.RunnerID != "" || input.Cwd != "" || (!webMessage && !deliveryWake && !taskAttention && !automation && !event && !channel && !monitor) {
+		if input.RunnerID != "" || input.Cwd != "" || (!webMessage && !deliveryWake && !taskAttention && !automation && !event && !channel && !monitor && !dreamInput) {
 			return "", ErrInvalidInput
 		}
 		if input.Model.ModelID == "" {
@@ -457,12 +460,21 @@ func (a *Bots) configureAdmission(tx durable.Tx, id durable.ConversationID, inpu
 	}
 	switch role {
 	case EventReportToolsExtension:
+		if a.config.ChatClient != nil {
+			change.Extensions = harness.SetTo(harness.ExtensionChange{
+				List: extensionNames([]string{"account-chat-grant", EventToolsExtension, role}),
+			})
+			break
+		}
 		report := eventReportTools()
 		change.Extensions, change.Tools = report.Extensions, report.Tools
 	case EventToolsExtension, EventResearchToolsExtension:
 		builtins := []string{"local-compaction", role}
 		if a.config.ChatClient != nil {
 			builtins = []string{"account-chat-grant", role}
+			if role == EventResearchToolsExtension {
+				builtins = append(builtins, EventToolsExtension)
+			}
 		}
 		change.Extensions = harness.SetTo(harness.ExtensionChange{List: extensionNames(builtins)})
 	default:

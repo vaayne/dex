@@ -111,29 +111,45 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 			}
 			return int(prefs.ContextWindow.Int64)
 		},
-		AccountCLITools: func(runtime string, cli engine.CLITools) *engine.Extension {
+		InputExtensions: func(input engine.Input) engine.ExtensionEdit {
+			if input.Origin != "dream" {
+				return engine.ExtensionEdit{Remove: []string{"dream-message"}}
+			}
+			return engine.ExtensionEdit{Remove: []string{
+				"artifact-tools", "automation-check", "automation-reporting", "tasks", "event-tools", "ask-user",
+				"channel-read", "channel-manage", "account-integrations", "account-mcp", "uploads", "plugin-management", "previews", "monitors",
+			}}
+		},
+		AccountCLITools: func(runtime string, cli engine.CLITools) []*engine.Extension {
 			prompts := prefs.AccountPromptTools(runtime, cli, func(ctx context.Context, q *sqlc.Queries, call engine.TaskContext) (string, error) {
 				return accountToolUser(ctx, q, user, call)
 			})
+			extensions := []*engine.Extension{prompts}
 			if machines != nil && prefs.Previews != nil {
-				previews := prefs.AccountPreviewTools(user, runtime, cli, c.previewRunner)
-				prompts.Tools = append(prompts.Tools, previews.Tools...)
+				extensions = append(extensions, prefs.AccountPreviewTools(user, runtime, cli, c.previewRunner))
 			}
 			if integrations != nil && integrations.hostTools != nil {
-				host := integrations.hostTools(runtime, cli, func(ctx context.Context, call engine.TaskContext) error {
+				extensions = append(extensions, integrations.hostTools(runtime, cli, func(ctx context.Context, call engine.TaskContext) error {
+					if call.AccountOrigin != "web" {
+						return ErrDenied
+					}
 					if _, err := accountAdminEpoch(ctx, q, user); err != nil {
 						return err
 					}
 					_, err := accountToolUser(ctx, q, user, call)
 					return err
-				})
-				prompts.Tools = append(prompts.Tools, host.Tools...)
+				}))
 			}
 			if events != nil {
-				monitors := events.AccountMonitorExtension(runtime, cli)
-				prompts.Tools = append(prompts.Tools, monitors.Tools...)
+				extensions = append(extensions, events.AccountMonitorExtension(runtime, cli),
+					session.AccountDreamMessageExtension(runtime, cli, func(ctx context.Context, call engine.TaskContext, args session.DreamMessageRequest) (session.DreamMessagePage, error) {
+						if _, err := dreamToolUser(ctx, q, user, call); err != nil {
+							return session.DreamMessagePage{}, err
+						}
+						return events.ToolReadDreamMessage(ctx, call, args)
+					}))
 			}
-			return prompts
+			return extensions
 		},
 		AccountTools: func(runtimeID string) []*engine.Extension {
 			ext := []*engine.Extension{session.AccountArtifactExtension(runtimeID, c.artifactTools()), session.AccountCheckExtension(runtimeID, c.reportAutomation)}
@@ -266,6 +282,9 @@ func accountToolUser(ctx context.Context, q *sqlc.Queries, user string, call eng
 	})
 	if err != nil {
 		return "", err
+	}
+	if call.AccountOrigin == "dream" {
+		return dreamToolUser(ctx, q, user, call)
 	}
 	if s.UserID != user || s.AbortPending != 0 || call.AccountOrigin != "web" || call.AccountSource != "dex:"+call.BotID+"/"+s.ChannelKey {
 		return "", ErrDenied

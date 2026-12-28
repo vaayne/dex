@@ -49,7 +49,7 @@ type Runtime struct {
 }
 
 // Start starts the services and embeds the API and web UI in the caller's process.
-// The handler has no sign-in. Do not expose it to a network.
+// The native workspace handler is for trusted in-process requests.
 func Start(ctx context.Context, cfg Config) (*Runtime, error) {
 	config := app.Config{
 		RequireToken:   false,
@@ -87,12 +87,12 @@ func Start(ctx context.Context, cfg Config) (*Runtime, error) {
 			Addr:              listener.Addr().String(),
 			ReadHeaderTimeout: 5 * time.Second,
 			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				// The rest of the unauthenticated workspace API stays in process.
+				// The workspace API stays in process.
 				if r.URL.EscapedPath() != engine.CLIMCPPath {
 					http.NotFound(w, r)
 					return
 				}
-				rt.serve(w, r)
+				rt.serve(w, r, a.Handler())
 			}),
 		}
 		go func() {
@@ -106,9 +106,14 @@ func Start(ctx context.Context, cfg Config) (*Runtime, error) {
 }
 
 // Handler serves the local API and embedded web UI directly.
-func (rt *Runtime) Handler() http.Handler { return http.HandlerFunc(rt.serve) }
+func (rt *Runtime) Handler() http.Handler {
+	handler := rt.app.EmbeddedHandler(rt.app.Handler())
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rt.serve(w, r, handler)
+	})
+}
 
-func (rt *Runtime) serve(w http.ResponseWriter, r *http.Request) {
+func (rt *Runtime) serve(w http.ResponseWriter, r *http.Request, handler http.Handler) {
 	rt.gate.Lock()
 	if rt.lifetime.Err() != nil {
 		rt.gate.Unlock()
@@ -134,7 +139,7 @@ func (rt *Runtime) serve(w http.ResponseWriter, r *http.Request) {
 	} else {
 		r = r.WithContext(ctx)
 	}
-	rt.app.Handler().ServeHTTP(w, r)
+	handler.ServeHTTP(w, r)
 }
 
 func isMCPOAuthStartPath(path string) bool {
@@ -178,7 +183,7 @@ func (rt *Runtime) ensureOAuthRelay() (string, error) {
 					rt.touchOAuthRelayLocked()
 				}
 				rt.oauthMu.Unlock()
-				rt.serve(w, r)
+				rt.serve(w, r, rt.app.Handler())
 			}),
 		}
 		rt.oauthAddr, rt.oauthServer, rt.oauthListener = srv.Addr, srv, listener

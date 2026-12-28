@@ -65,7 +65,9 @@ func (b *Bots) GrantAccountCLIMCP(ctx context.Context, a *CLIMCP, source TaskCon
 	if resource == nil {
 		return nil, ErrClosed
 	}
-	tools := resource.cli.selectTools(resource.cli.defaults)
+	input := Input{Origin: source.AccountOrigin, Source: source.AccountSource}
+	extensions := resource.cli.selectExtensions(b.inputExtensionEdit(input, resource.plugins))
+	tools := resource.cli.selectTools(extensions)
 	if len(tools) == 0 {
 		return nil, nil
 	}

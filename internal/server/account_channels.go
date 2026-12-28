@@ -120,13 +120,6 @@ func (h *accountHandler) DeleteTelegram(ctx context.Context, req api.DeleteTeleg
 	if err != nil {
 		return nil, err
 	}
-	config, err := h.Telegram.Config(ctx, botID(ctx))
-	if err != nil {
-		return nil, err
-	}
-	if config == nil {
-		return nil, bot.ErrNotFound
-	}
 	return h.handler.DeleteTelegram(ctx, req)
 }
 
@@ -150,13 +143,6 @@ func (h *accountHandler) DeleteFeishu(ctx context.Context, req api.DeleteFeishuR
 	ctx, err := h.channelSettingsContext(ctx, req.BotId)
 	if err != nil {
 		return nil, err
-	}
-	config, err := h.Feishu.Config(ctx, botID(ctx))
-	if err != nil {
-		return nil, err
-	}
-	if config == nil {
-		return nil, bot.ErrNotFound
 	}
 	return h.handler.DeleteFeishu(ctx, req)
 }
@@ -197,13 +183,6 @@ func (h *accountHandler) DeleteWechat(ctx context.Context, req api.DeleteWechatR
 	ctx, err := h.channelSettingsContext(ctx, req.BotId)
 	if err != nil {
 		return nil, err
-	}
-	config, err := h.Wechat.Config(ctx, botID(ctx))
-	if err != nil {
-		return nil, err
-	}
-	if config == nil {
-		return nil, bot.ErrNotFound
 	}
 	return h.handler.DeleteWechat(ctx, req)
 }

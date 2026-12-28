@@ -446,9 +446,13 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 		if err != nil {
 			return nil, err
 		}
-		memory := a.accountFileTools(botID, a.memory.Extension(botID, CLITools{}, vault.Snapshot{}))
+		cli := newCLITools()
+		memory := a.accountFileTools(botID, a.memory.Extension(botID, cli, vault.Snapshot{}))
 		uploads := a.accountFileTools(botID, accountUploads(dir))
-		extensions := []*Extension{memory, uploads, a.accountChatGrant(botID, store), automationReportPrompt(store), a.accountIntegrationTools(botID)}
+		extensions := []*Extension{
+			compactionExtension(), toolSearchExtension(), a.codeModeExtension(),
+			memory, uploads, a.accountChatGrant(botID, store), automationReportPrompt(store), a.accountIntegrationTools(botID),
+		}
 		loaded, err := a.loadAccountMCP(ctx, botID)
 		if err != nil {
 			return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)))
@@ -457,15 +461,19 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 		if a.config.AccountTools != nil {
 			extensions = append(extensions, a.config.AccountTools(botID)...)
 		}
-		cli := newCLITools()
 		if a.config.AccountCLITools != nil {
-			extensions = append(extensions, a.config.AccountCLITools(botID, cli))
+			extensions = append(extensions, a.config.AccountCLITools(botID, cli)...)
 			if err := cli.compile(); err != nil {
 				return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)), loaded.Close(context.WithoutCancel(ctx)))
 			}
 		}
 		if a.config.CLITurn != nil {
 			if err := registry.Install(a.cliExtension(botID, store)); err != nil {
+				return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)), loaded.Close(context.WithoutCancel(ctx)))
+			}
+		}
+		for _, name := range []string{EventReportToolsExtension, EventResearchToolsExtension} {
+			if err := registry.Install(&Extension{Name: name}); err != nil {
 				return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)), loaded.Close(context.WithoutCancel(ctx)))
 			}
 		}
@@ -543,8 +551,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 	for _, tool := range loaded.Extension.Tools {
 		cliTools.tools[tool] = cliMCPTool{native: tool}
 	}
-	code := codemode.CreateExtension(codemode.ToolOptions{Sandbox: a.codeSandbox})
-	code.Tools[0].Description = "Run JavaScript that calls other tools. Supply a raw async function body. No Node, filesystem, network or timers. Use await searchTools(query), await describeTool(name), then return await tools.name(args). Catch errors and check object results for failures. Pending calls cancel on exit. Use text(value), image(dataUrl), store(key,value), load(key). Use tool_search and call tools directly for Owner approval or to end a turn."
+	code := a.codeModeExtension()
 	coding := codingTools(session, a.config.BashTimeout, loaded.Vault)
 	runnerCoding := runnerCodingTools(cliTools, envs, coding)
 	skills := files.skillExtension(cliTools, envs, builtinSkills)
@@ -1912,4 +1919,10 @@ func (r *botResources) closeExtras(ctx context.Context) error {
 		errs = append(errs, r.envs.close(ctx))
 	}
 	return errors.Join(errs...)
+}
+
+func (a *Bots) codeModeExtension() *Extension {
+	code := codemode.CreateExtension(codemode.ToolOptions{Sandbox: a.codeSandbox})
+	code.Tools[0].Description = "Run JavaScript that calls other tools. Supply a raw async function body. No Node, filesystem, network or timers. Use await searchTools(query), await describeTool(name), then return await tools.name(args). Catch errors and check object results for failures. Pending calls cancel on exit. Use text(value), image(dataUrl), store(key,value), load(key). Use tool_search and call tools directly for Owner approval or to end a turn."
+	return code
 }

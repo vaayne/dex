@@ -11,23 +11,51 @@ import (
 
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/publichttp"
 )
 
 var ErrProviderEndpoint = errors.New("invalid account provider endpoint or protocol")
+var ErrProviderDiscovery = errors.New("provider model discovery failed")
 
-func ValidHTTPProvider(protocol, endpoint string) bool {
-	switch protocol {
+func providerDiscoveryClient(ctx context.Context, q *sqlc.Queries, base http.RoundTripper, user string, p engine.ProviderSettings) (*http.Client, error) {
+	switch p.API {
 	case "openai-completions", "openai-responses", "anthropic-messages":
 	default:
-		return false
+		return nil, ErrProviderEndpoint
 	}
-	u, err := url.Parse(endpoint)
-	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && !u.ForceQuery && u.RawQuery == "" && !strings.Contains(endpoint, "#")
+	u, err := url.Parse(p.BaseURL)
+	if err != nil || u.Hostname() == "" || u.User != nil || u.ForceQuery || u.RawQuery != "" ||
+		strings.Contains(p.BaseURL, "#") || (u.Scheme != "http" && u.Scheme != "https") || strings.HasPrefix(p.APIKey, "op://") {
+		return nil, ErrProviderEndpoint
+	}
+	_, err = q.AccountAdminEpoch(ctx, user)
+	admin := err == nil
+	if !admin {
+		if !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		if _, err := q.PersonalMCPAccess(ctx, user); err != nil {
+			return nil, cliScopeError(err)
+		}
+	}
+	if !admin && u.Scheme != "https" {
+		return nil, ErrDenied
+	}
+	if base == nil {
+		base = providerHTTP
+		if admin {
+			base = http.DefaultTransport
+		}
+	}
+	return &http.Client{Transport: base, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}, nil
 }
 
 func DiscoverProviderModels(ctx context.Context, q *sqlc.Queries, base http.RoundTripper, user string, p engine.ProviderSettings) ([]engine.ListedModel, error) {
-	if !ValidHTTPProvider(p.API, p.BaseURL) || strings.HasPrefix(p.APIKey, "op://") {
-		return nil, ErrProviderEndpoint
+	client, err := providerDiscoveryClient(ctx, q, base, user, p)
+	if err != nil {
+		return nil, err
 	}
 	ref := sqlc.GetOwnedAccountProviderParams{ID: p.ID, UserID: user}
 	var saved sqlc.Provider
@@ -42,21 +70,23 @@ func DiscoverProviderModels(ctx context.Context, q *sqlc.Queries, base http.Roun
 			return nil, ErrProviderEndpoint
 		}
 		if useStored {
-			if p.API != saved.Api || p.BaseURL != saved.BaseUrl || strings.HasPrefix(saved.ApiKey, "op://") {
-				return nil, ErrProviderEndpoint
+			if p.API == saved.Api && p.BaseURL == saved.BaseUrl {
+				if strings.HasPrefix(saved.ApiKey, "op://") {
+					return nil, ErrProviderEndpoint
+				}
+				p.APIKey = saved.ApiKey
 			}
-			p.APIKey = saved.ApiKey
 		}
 	}
-	if base == nil {
-		base = providerHTTP
-	}
-	client := &http.Client{Transport: base, CheckRedirect: func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
-	}}
 	models, err := engine.ListAccountProviderModels(ctx, client, p)
-	if err != nil || p.ID == "" {
-		return models, err
+	if errors.Is(err, publichttp.ErrNotPublic) {
+		return nil, ErrDenied
+	}
+	if err != nil {
+		return nil, errors.Join(ErrProviderDiscovery, err)
+	}
+	if p.ID == "" {
+		return models, nil
 	}
 	current, err := q.GetOwnedAccountProvider(ctx, ref)
 	if err != nil {
@@ -66,6 +96,15 @@ func DiscoverProviderModels(ctx context.Context, q *sqlc.Queries, base http.Roun
 		return nil, ErrDenied
 	}
 	return models, nil
+}
+
+// ProbeProvider validates a proposed endpoint and lists its models when requested.
+func ProbeProvider(ctx context.Context, q *sqlc.Queries, base http.RoundTripper, user string, p engine.ProviderSettings, discover bool) ([]engine.ListedModel, error) {
+	if discover {
+		return DiscoverProviderModels(ctx, q, base, user, p)
+	}
+	_, err := providerDiscoveryClient(ctx, q, base, user, p)
+	return nil, err
 }
 
 func DeleteProvider(ctx context.Context, conn *sql.DB, user, id string) error {

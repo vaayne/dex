@@ -304,22 +304,29 @@ func (q *Queries) CanCreateInstallationToken(ctx context.Context) (sql.NullBool,
 }
 
 const changeUserAccess = `-- name: ChangeUserAccess :execrows
-UPDATE users SET auth_epoch=auth_epoch+1,role=coalesce(?1,role),
- disabled_at=CASE WHEN CAST(?2 AS INTEGER)=1 THEN ?3 WHEN CAST(?2 AS INTEGER)=0 THEN NULL ELSE disabled_at END
+UPDATE users SET auth_epoch=auth_epoch+CASE
+    WHEN ?1 IS NOT NULL AND ?1 <> role
+      OR CAST(?2 AS INTEGER)=1 AND disabled_at IS NULL
+      OR CAST(?2 AS INTEGER)=0 AND disabled_at IS NOT NULL THEN 1 ELSE 0 END,
+ role=coalesce(?1,role),
+ disabled_at=CASE WHEN CAST(?2 AS INTEGER)=1 THEN coalesce(disabled_at,?3) WHEN CAST(?2 AS INTEGER)=0 THEN NULL ELSE disabled_at END
 WHERE users.id=?4 AND EXISTS (
     SELECT 1 FROM users actor WHERE actor.id=?5 AND actor.role='admin' AND actor.disabled_at IS NULL
 ) AND (role<>'admin' OR disabled_at IS NOT NULL
-    OR (CAST(?2 AS INTEGER)=0 OR ?1='admin') OR EXISTS (
+    OR (coalesce(?1,role)='admin' AND CAST(?2 AS INTEGER)<>1) OR EXISTS (
     SELECT 1 FROM users other WHERE other.id<>?4 AND other.role='admin' AND other.disabled_at IS NULL
+      AND (EXISTS (SELECT 1 FROM active_account_credentials t WHERE t.user_id=other.id)
+           OR EXISTS (SELECT 1 FROM account_recovery r WHERE r.user_id=other.id
+                      AND r.expires_at>?3))
 ))
 `
 
 type ChangeUserAccessParams struct {
-	NewRole sql.NullString `json:"new_role"`
-	Suspend int64          `json:"suspend"`
-	Now     sql.NullInt64  `json:"now"`
-	UserID  string         `json:"user_id"`
-	ActorID string         `json:"actor_id"`
+	NewRole any           `json:"new_role"`
+	Suspend int64         `json:"suspend"`
+	Now     sql.NullInt64 `json:"now"`
+	UserID  string        `json:"user_id"`
+	ActorID string        `json:"actor_id"`
 }
 
 func (q *Queries) ChangeUserAccess(ctx context.Context, arg ChangeUserAccessParams) (int64, error) {
@@ -365,6 +372,7 @@ const chatProviders = `-- name: ChatProviders :many
 SELECT p.id,p.name,p.api,p.base_url,p.models FROM providers p JOIN users u ON u.id=?1 AND u.disabled_at IS NULL
 WHERE p.models<>'' AND p.api IN ('openai-completions','openai-responses','anthropic-messages')
 AND p.session_token='' AND p.connection IN ('','{}')
+AND (p.base_url LIKE 'https://%' OR p.owner_id=u.id AND u.role='admin')
 AND (p.owner_id=u.id OR (p.shareable=1 AND EXISTS (
     SELECT 1 FROM resource_grants g WHERE g.kind='provider' AND g.resource_id=p.id AND g.user_id=u.id AND g.revoked_at IS NULL)))
 `
@@ -930,6 +938,7 @@ func (q *Queries) GrantResource(ctx context.Context, arg GrantResourceParams) (i
 
 const hTTPAccount = `-- name: HTTPAccount :one
 SELECT p.id,p.api,p.base_url,p.api_key,p.models,
+    CAST(p.owner_id=u.id AND u.role='admin' AS INTEGER) AS host_network,
     CAST(json_array(p.id,p.created_at,b.created_at,u.auth_epoch,bu.auth_epoch,pu.auth_epoch,coalesce(bg.id,0),coalesce(pg.id,0)) AS TEXT) AS grant_version
 FROM providers p
 JOIN users u ON u.id=?1 AND u.disabled_at IS NULL
@@ -942,6 +951,7 @@ LEFT JOIN resource_grants pg ON pg.kind='provider' AND pg.resource_id=p.id AND p
 WHERE (b.owner_id=u.id OR b.shareable=1 AND bg.id IS NOT NULL)
 AND p.id=?3 AND p.api IN ('openai-completions','openai-responses','anthropic-messages')
 AND p.session_token='' AND p.connection IN ('','{}')
+AND (p.base_url LIKE 'https://%' OR p.owner_id=u.id AND u.role='admin')
 AND (p.owner_id=u.id OR p.shareable=1 AND pg.id IS NOT NULL)
 `
 
@@ -957,6 +967,7 @@ type HTTPAccountRow struct {
 	BaseUrl      string `json:"base_url"`
 	ApiKey       string `json:"api_key"`
 	Models       string `json:"models"`
+	HostNetwork  int64  `json:"host_network"`
 	GrantVersion string `json:"grant_version"`
 }
 
@@ -969,6 +980,7 @@ func (q *Queries) HTTPAccount(ctx context.Context, arg HTTPAccountParams) (HTTPA
 		&i.BaseUrl,
 		&i.ApiKey,
 		&i.Models,
+		&i.HostNetwork,
 		&i.GrantVersion,
 	)
 	return i, err
@@ -1092,18 +1104,19 @@ func (q *Queries) OpenDeviceSession(ctx context.Context, arg OpenDeviceSessionPa
 }
 
 const ownHTTPProviders = `-- name: OwnHTTPProviders :many
-SELECT id,name,api,base_url,models,CAST(api_key<>'' AS INTEGER) AS has_key
+SELECT id,name,api,base_url,models,created_at,CAST(api_key<>'' AS INTEGER) AS has_key
 FROM providers WHERE owner_id=? AND api IN ('openai-completions','openai-responses','anthropic-messages')
 ORDER BY name,id
 `
 
 type OwnHTTPProvidersRow struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Api     string `json:"api"`
-	BaseUrl string `json:"base_url"`
-	Models  string `json:"models"`
-	HasKey  int64  `json:"has_key"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Api       string `json:"api"`
+	BaseUrl   string `json:"base_url"`
+	Models    string `json:"models"`
+	CreatedAt int64  `json:"created_at"`
+	HasKey    int64  `json:"has_key"`
 }
 
 func (q *Queries) OwnHTTPProviders(ctx context.Context, ownerID string) ([]OwnHTTPProvidersRow, error) {
@@ -1121,6 +1134,7 @@ func (q *Queries) OwnHTTPProviders(ctx context.Context, ownerID string) ([]OwnHT
 			&i.Api,
 			&i.BaseUrl,
 			&i.Models,
+			&i.CreatedAt,
 			&i.HasKey,
 		); err != nil {
 			return nil, err
@@ -1347,6 +1361,7 @@ INSERT INTO providers(id,owner_id,name,api,base_url,api_key,models,created_at)
 SELECT ?1, u.id, ?2, ?3, ?4, ?5, ?6,
     max(CAST(?7 AS INTEGER), coalesce((SELECT last_created_at + 1 FROM account_deleted_providers WHERE provider_id = ?1), 0))
 FROM users u WHERE u.id = ?8 AND u.disabled_at IS NULL
+    AND (CAST(?4 AS TEXT) LIKE 'https://%' OR u.role='admin')
 ON CONFLICT(id) DO UPDATE SET name=excluded.name, api=excluded.api, base_url=excluded.base_url,
     api_key=CASE WHEN excluded.api_key='' THEN providers.api_key ELSE excluded.api_key END, models=excluded.models
 WHERE providers.owner_id=excluded.owner_id
@@ -1354,7 +1369,7 @@ WHERE providers.owner_id=excluded.owner_id
     AND providers.session_token='' AND providers.connection IN ('','{}')
     AND (providers.legacy_route='' OR (providers.api=excluded.api AND providers.base_url=excluded.base_url))
     AND (providers.api_key='' OR excluded.api_key<>'' OR (providers.api=excluded.api AND providers.base_url=excluded.base_url))
-RETURNING id,name,api,base_url,models,CAST(api_key<>'' AS INTEGER) AS has_key
+RETURNING id,name,api,base_url,models,created_at,CAST(api_key<>'' AS INTEGER) AS has_key
 `
 
 type SaveAccountProviderParams struct {
@@ -1369,12 +1384,13 @@ type SaveAccountProviderParams struct {
 }
 
 type SaveAccountProviderRow struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Api     string `json:"api"`
-	BaseUrl string `json:"base_url"`
-	Models  string `json:"models"`
-	Column6 int64  `json:"column_6"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Api       string `json:"api"`
+	BaseUrl   string `json:"base_url"`
+	Models    string `json:"models"`
+	CreatedAt int64  `json:"created_at"`
+	Column7   int64  `json:"column_7"`
 }
 
 func (q *Queries) SaveAccountProvider(ctx context.Context, arg SaveAccountProviderParams) (SaveAccountProviderRow, error) {
@@ -1395,7 +1411,8 @@ func (q *Queries) SaveAccountProvider(ctx context.Context, arg SaveAccountProvid
 		&i.Api,
 		&i.BaseUrl,
 		&i.Models,
-		&i.Column6,
+		&i.CreatedAt,
+		&i.Column7,
 	)
 	return i, err
 }

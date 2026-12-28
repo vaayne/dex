@@ -272,7 +272,7 @@ func startTestBridge(t *testing.T) *Bridge {
 			t.Error(err)
 		}
 	})
-	return New(instance.Handler())
+	return New(instance.EmbeddedHandler(instance.Handler()))
 }
 
 func fetchLocal(t *testing.T, bridge *Bridge, method, path string, body []byte, contentType string, want int) Response {

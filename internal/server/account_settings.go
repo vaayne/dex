@@ -31,8 +31,10 @@ func (h *accountHandler) ListProviderModels(ctx context.Context, req api.ListPro
 		return nil, err
 	case errors.Is(err, account.ErrProviderEndpoint):
 		return nil, fmt.Errorf("%w: %w", errInvalid, err)
+	case errors.Is(err, account.ErrProviderDiscovery):
+		return nil, fmt.Errorf("%w: %w", errInvalid, err)
 	case err != nil:
-		return nil, fmt.Errorf("%w: provider model discovery failed", errInvalid)
+		return nil, err
 	}
 	return providerModelsView(b.Api, models), nil
 }
@@ -51,6 +53,7 @@ func (h *accountHandler) DeleteProvider(ctx context.Context, req api.DeleteProvi
 	if err := account.DeleteProvider(ctx, h.AccountDB, user, req.ProviderId); err != nil {
 		return nil, err
 	}
+	h.providerErrors.Delete(req.ProviderId)
 	h.Changes.PublishFor(user, change.TopicSettings)
 	return api.DeleteProvider200JSONResponse(ok), nil
 }

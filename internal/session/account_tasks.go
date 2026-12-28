@@ -191,7 +191,7 @@ func (s *Service) authorizeAccountOutcome(ctx context.Context, q *sqlc.Queries, 
 	if err != nil {
 		return event, err
 	}
-	if current.Source == db.SourceUser && current.Origin == "web" && s.accountWeb != nil {
+	if s.accountWeb != nil && (current.Source == db.SourceDream || current.Source == db.SourceUser && current.Origin == "web") {
 		binding, err := q.AccountWebInput(ctx, sqlc.AccountWebInputParams{ID: id, SessionID: conv.ID, UserID: conv.UserID})
 		if err == nil {
 			err := s.checkAccountWeb(ctx, q, conv, id, binding.Grant)

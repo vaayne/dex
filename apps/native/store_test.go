@@ -20,10 +20,11 @@ import (
 
 func startNativeTestHTTP(t *testing.T) *workspaceClient {
 	t.Helper()
-	dex := startNativeDex(t, "")
+	const token = "native-test-token"
+	dex := startNativeDex(t, token)
 	remote := httptest.NewServer(dex.Handler())
 	t.Cleanup(func() { remote.CloseClientConnections(); remote.Close() })
-	return &workspaceClient{origin: remote.URL}
+	return &workspaceClient{origin: remote.URL, token: token}
 }
 
 func desktopTestWorkspace(t *testing.T, client *workspaceClient) *nsgotest.App {

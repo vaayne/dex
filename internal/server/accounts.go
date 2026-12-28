@@ -132,7 +132,7 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 		case "POST /api/cli/mcp", "GET /", "GET /install-machine.sh", "GET /machine-release/{file}":
 			mux.ServeHTTP(w, r)
 			return
-		case "POST /hooks/events/{id}":
+		case "POST /hooks/events/{id}", "POST /hooks/":
 			mux.ServeHTTP(w, r)
 			return
 		case "GET /api/events/held", "POST /api/events/held/{eventId}/attach", "POST /api/events/held/{eventId}/dismiss",

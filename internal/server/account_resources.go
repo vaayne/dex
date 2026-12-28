@@ -6,12 +6,15 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"uuid"
 
+	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/internal/account"
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/bot"
@@ -184,6 +187,12 @@ func (h *accountHandler) UpdateBot(ctx context.Context, req api.UpdateBotRequest
 	return api.UpdateBot200JSONResponse(accountBot(row, user)), nil
 }
 
+type providerDiscoveryResult struct {
+	owner     string
+	createdAt int64
+	message   string
+}
+
 func (h *accountHandler) GetSettings(ctx context.Context, _ api.GetSettingsRequestObject) (api.GetSettingsResponseObject, error) {
 	q := sqlc.New(h.AccountDB)
 	user := accountID(ctx)
@@ -198,11 +207,27 @@ func (h *accountHandler) GetSettings(ctx context.Context, _ api.GetSettingsReque
 		}
 	}
 	for _, p := range rows {
+		if p.ID == "faux" && p.BaseUrl == engine.FauxProviderURL {
+			continue
+		}
 		var models []string
 		if p.Models != "" {
 			models = strings.Split(p.Models, ",")
 		}
-		out.Providers = append(out.Providers, providerView(settings.Provider{ID: p.ID, API: p.Api, Name: p.Name, BaseURL: p.BaseUrl, Models: models, ModelCount: len(models), KeySet: p.HasKey != 0}))
+		var failure string
+		if result, exists := h.providerErrors.Load(p.ID); exists && len(models) == 0 {
+			if discovery, ok := result.(providerDiscoveryResult); ok && discovery.owner == user && discovery.createdAt == p.CreatedAt {
+				failure = discovery.message
+			}
+		}
+		if builtin, ok := engine.EmbeddedBuiltinProvider(p.ID); ok && p.Api == builtin.API && p.BaseUrl == builtin.BaseURL {
+			info := api.ProviderInfo{Id: p.ID, Name: builtin.Name}
+			if p.HasKey != 0 {
+				info.Source = new("settings")
+			}
+			out.Builtins = append(out.Builtins, info)
+		}
+		out.Providers = append(out.Providers, providerView(settings.Provider{ID: p.ID, API: p.Api, Name: p.Name, BaseURL: p.BaseUrl, Models: models, ModelCount: len(models), KeySet: p.HasKey != 0, Error: failure}))
 	}
 	personalCLI, err := q.ListAccountCLIProviders(ctx, user)
 	if err != nil {
@@ -239,26 +264,76 @@ func (h *accountHandler) SetProvider(ctx context.Context, req api.SetProviderReq
 		deref(p.DirectoryId) != "" || deref(p.SessionToken) != "" || p.Connection != nil && *p.Connection != (engine.ProviderConnection{}) {
 		return nil, errInvalid
 	}
+	models := make([]string, 0, len(derefSlice(p.Models)))
 	for _, model := range derefSlice(p.Models) {
-		if model == "" || strings.Contains(model, ",") || strings.TrimSpace(model) != model {
+		model = strings.TrimSpace(model)
+		if model == "" || strings.Contains(model, ",") {
 			return nil, errInvalid
+		}
+		if !slices.Contains(models, model) {
+			models = append(models, model)
 		}
 	}
 	if p.Api == "oar" {
 		return h.savePersonalCLIProvider(ctx, req)
 	}
-	if len(derefSlice(p.Models)) == 0 {
+	legacy := p.Api == ""
+	if _, _, builtin := ai.LegacyProvider(req.ProviderId); builtin && !legacy {
+		_, err := sqlc.New(h.AccountDB).GetOwnedAccountProvider(ctx, sqlc.GetOwnedAccountProviderParams{UserID: accountID(ctx), ID: req.ProviderId})
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("%w: choose an ID that is not built in", errInvalid)
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	if deref(p.Command) != "" || deref(p.Args) != "" || deref(p.RunnerId) != "" {
 		return nil, errInvalid
 	}
-	raw := strings.TrimSpace(deref(p.BaseUrl))
-	if !account.ValidHTTPProvider(p.Api, raw) || deref(p.Command) != "" || deref(p.Args) != "" || deref(p.RunnerId) != "" {
-		return nil, errInvalid
+	user, q := accountID(ctx), sqlc.New(h.AccountDB)
+	provider := engine.ProviderSettings{
+		API: p.Api, BaseURL: strings.TrimSpace(deref(p.BaseUrl)), APIKey: strings.TrimSpace(deref(p.ApiKey)),
 	}
-	key := strings.TrimSpace(deref(p.ApiKey))
-	if strings.HasPrefix(key, "op://") {
-		return nil, errInvalid
+	if legacy {
+		defaults, ok := engine.EmbeddedBuiltinProvider(req.ProviderId)
+		if !ok || provider.BaseURL != "" && provider.BaseURL != defaults.BaseURL {
+			return nil, fmt.Errorf("%w: choose a known built-in provider", errInvalid)
+		}
+		provider.ID, provider.API, provider.BaseURL, provider.Name = defaults.ID, defaults.API, defaults.BaseURL, defaults.Name
+		if len(models) == 0 {
+			models = defaults.Models
+		}
 	}
-	row, err := sqlc.New(h.AccountDB).SaveAccountProvider(ctx, sqlc.SaveAccountProviderParams{ID: req.ProviderId, OwnerID: accountID(ctx), Name: cmp.Or(strings.TrimSpace(deref(p.Name)), req.ProviderId), Api: p.Api, BaseUrl: raw, ApiKey: key, Models: strings.Join(*p.Models, ","), CreatedAt: time.Now().UnixMilli()})
+	discover := len(models) == 0
+	if discover {
+		saved, err := q.GetOwnedAccountProvider(ctx, sqlc.GetOwnedAccountProviderParams{UserID: user, ID: req.ProviderId})
+		switch {
+		case err == nil:
+			if provider.APIKey == "" && saved.ApiKey != "" && (saved.Api != provider.API || saved.BaseUrl != provider.BaseURL) {
+				return nil, fmt.Errorf("%w: enter a new API key for the changed connection", errInvalid)
+			}
+			provider.ID = saved.ID
+		case !errors.Is(err, sql.ErrNoRows):
+			return nil, err
+		}
+	}
+	listed, probeErr := account.ProbeProvider(ctx, q, h.AccountProviderTransport, user, provider, discover)
+	if errors.Is(probeErr, account.ErrProviderEndpoint) {
+		return nil, fmt.Errorf("%w: %w", errInvalid, probeErr)
+	}
+	if probeErr != nil && !errors.Is(probeErr, account.ErrProviderDiscovery) {
+		return nil, probeErr
+	}
+	for _, model := range listed {
+		if model.ID == "" || strings.Contains(model.ID, ",") {
+			return nil, errInvalid
+		}
+		models = append(models, model.ID)
+	}
+	row, err := q.SaveAccountProvider(ctx, sqlc.SaveAccountProviderParams{
+		ID: req.ProviderId, OwnerID: user, Name: cmp.Or(strings.TrimSpace(deref(p.Name)), provider.Name, req.ProviderId),
+		Api: provider.API, BaseUrl: provider.BaseURL, ApiKey: provider.APIKey, Models: strings.Join(models, ","), CreatedAt: time.Now().UnixMilli(),
+	})
 	if constraint, ok := errors.AsType[*sqlite.Error](err); ok && constraint.Code() == sqlite3.SQLITE_CONSTRAINT_TRIGGER {
 		return api.SetProviderdefaultJSONResponse{
 			StatusCode: http.StatusConflict,
@@ -268,7 +343,15 @@ func (h *accountHandler) SetProvider(ctx context.Context, req api.SetProviderReq
 	if err != nil {
 		return nil, err
 	}
-	return api.SetProvider200JSONResponse(providerView(settings.Provider{ID: row.ID, Name: row.Name, API: row.Api, BaseURL: row.BaseUrl, Models: *p.Models, KeySet: row.Column6 != 0, ModelCount: len(*p.Models)})), nil
+	saved := settings.Provider{ID: row.ID, Name: row.Name, API: row.Api, BaseURL: row.BaseUrl, Models: models, KeySet: row.Column7 != 0, ModelCount: len(models)}
+	if probeErr != nil {
+		saved.Error = probeErr.Error()
+		h.providerErrors.Store(row.ID, providerDiscoveryResult{owner: user, createdAt: row.CreatedAt, message: saved.Error})
+	} else {
+		h.providerErrors.Delete(row.ID)
+	}
+	h.Changes.PublishFor(user, change.TopicSettings)
+	return api.SetProvider200JSONResponse(providerView(saved)), nil
 }
 
 func accountRunner(row sqlc.AccountRunnersRow) api.Runner {

@@ -242,6 +242,7 @@ func (h *handler) mountAccountRoutes(mux *http.ServeMux, strict api.ServerInterf
 	h.machineRoutes(mux, false)
 	mux.HandleFunc("GET /api/", http.NotFound)
 	mux.HandleFunc("GET /hooks/", http.NotFound)
+	mux.HandleFunc("POST /hooks/", http.NotFound)
 	if h.WebHandler != nil {
 		mux.Handle("GET /", h.WebHandler)
 	}
@@ -261,6 +262,7 @@ type handler struct {
 	*pluginhost.Service
 	samples         sampleGate
 	runnerReleaseMu sync.Mutex
+	providerErrors  sync.Map
 	mcpOAuth        mcpOAuthRequests
 }
 

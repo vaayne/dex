@@ -17,9 +17,10 @@ import (
 )
 
 type AccountWebGrant struct {
-	Options engine.Options
-	Grant   string
-	Task    bool
+	Options    engine.Options
+	Grant      string
+	Task       bool
+	DreamEpoch *int64 `json:",omitzero"`
 }
 
 type AccountWebExecution struct {
@@ -192,6 +193,9 @@ func (s *Service) admitAccountWeb(parent context.Context, pending sqlc.ListPendi
 			s.Changes.PublishFor(conv.UserID, change.TopicSessions, change.TopicBoard)
 		},
 		TaskDelivery: pinned.Task, FrontDesk: conv.ChannelKey == MainKey,
+	}
+	if current.Source == db.SourceDream {
+		input.Origin = "dream"
 	}
 	if err := json.Unmarshal([]byte(current.Attachments), &input.Attachments); err != nil {
 		return err

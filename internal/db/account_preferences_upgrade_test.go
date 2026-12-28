@@ -9,9 +9,9 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
-func TestUserKeepsPersonalSettingsAndCannotDowngradeAnEnrolledDatabase(t *testing.T) {
+func TestUserKeepsPersonalSettingsAndCannotDowngradeWithAnotherAccount(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"single user", "enrolled"} {
+	for _, name := range []string{"single user", "disabled second account"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
@@ -25,7 +25,7 @@ func TestUserKeepsPersonalSettingsAndCannotDowngradeAnEnrolledDatabase(t *testin
 				t.Fatal(err)
 			}
 			const before = 20261228160016
-			const after = 20261228160017
+			const after = 20261228160020
 			if _, err := p.UpTo(ctx, before); err != nil {
 				t.Fatal(err)
 			}
@@ -35,21 +35,19 @@ func TestUserKeepsPersonalSettingsAndCannotDowngradeAnEnrolledDatabase(t *testin
 			`); err != nil {
 				t.Fatal(err)
 			}
-			if name == "enrolled" {
-				if _, err := conn.ExecContext(ctx, "INSERT INTO account_enrollment (id) VALUES (1)"); err != nil {
+			if name == "disabled second account" {
+				if _, err := conn.ExecContext(ctx, "INSERT INTO users (id,name,role,default_bot_id,created_at,disabled_at) VALUES ('member','Member','user','default',1,2)"); err != nil {
 					t.Fatal(err)
 				}
 			}
 			if _, err := p.UpTo(ctx, after); err != nil {
 				t.Fatal(err)
 			}
-			if name == "enrolled" {
-				assertTaskBoardRows(t, conn, `SELECT json_array(user_id, context_window, quiet_hours_start) FROM account_preferences`, `["owner",10000,"22:00"]`)
-			}
+			assertTaskBoardRows(t, conn, `SELECT json_array(user_id, context_window, quiet_hours_start) FROM account_preferences`, `["owner",10000,"22:00"]`)
 			_, err = p.DownTo(ctx, before)
-			if name == "enrolled" {
+			if name == "disabled second account" {
 				if err == nil || !strings.Contains(err.Error(), "CHECK constraint failed") {
-					t.Fatalf("enrolled downgrade: %v", err)
+					t.Fatalf("downgrade with disabled second account: %v", err)
 				}
 				assertTaskBoardRows(t, conn, `SELECT context_window FROM account_preferences`, "10000")
 			} else {
