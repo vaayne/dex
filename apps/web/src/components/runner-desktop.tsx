@@ -281,9 +281,9 @@ export function RunnerDesktop({
   ) : (
     <>
       <p>
-        Start TailRemote on {runnerName} and check <code>tailremote status</code>. The Tailnet address needs
-        Tailscale HTTPS on the Runner and this device on the same tailnet; a Direct address needs Direct
-        Network on the Runner and this device on the same Wi-Fi or VPN.
+        Start TailRemote on {runnerName} and check <code>tailremote status</code>. For Tailnet, enable
+        Tailscale HTTPS on the Runner and join the same tailnet on this device. For Direct, enable Direct
+        Network on the Runner and connect this device to its LAN or VPN.
       </p>
       <a
         className="underline"
@@ -292,6 +292,18 @@ export function RunnerDesktop({
         rel="noreferrer"
       >
         TailRemote setup guide
+      </a>
+      <p>
+        On Linux, run the TailRemote user service as the logged-in Wayland desktop user. Grant screen and
+        input access if prompted. X11 is unsupported.
+      </p>
+      <a
+        className="underline"
+        href="https://github.com/LewisOrton/tailremote/tree/v2.5.1/linux#install"
+        target="_blank"
+        rel="noreferrer"
+      >
+        Linux setup guide
       </a>
     </>
   );

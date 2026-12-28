@@ -262,6 +262,11 @@ func (s *Service) DeleteRunner(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
+	if protected, err := s.envs.ProtectedRunner(ctx, id); err != nil {
+		return err
+	} else if protected {
+		return fmt.Errorf("%w: use Docker Runner management", ErrConflict)
+	}
 	rows, err := s.q.DeleteRunnerIfUnused(ctx, id)
 	if err != nil {
 		return err
@@ -395,7 +400,7 @@ func (s *Service) prepareRunnerInput(envID string, in RunnerInput, secret string
 }
 
 func isReservedRunnerID(id string) bool {
-	return slices.Contains(reservedRunnerIDs, id)
+	return runner.ReservedDockerRunnerID(id) || slices.Contains(reservedRunnerIDs, id)
 }
 
 func validateCustomRunnerID(raw string) (string, error) {

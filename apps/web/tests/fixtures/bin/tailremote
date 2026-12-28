@@ -1,7 +1,20 @@
 #!/bin/sh
-# E2E fixture: a TailRemote host reporting both a Tailnet and a Direct address.
-echo 'Status:   Ready'
-echo 'URL:      https://runner.example.ts.net:7443/'
-echo 'Direct:   enabled (port 7444)'
-echo '  - http://192.168.1.42:7444/t/A3K9M7'
-echo 'Displays: none'
+# E2E fixture based on the TailRemote v2.5.1 status formats.
+case "$*" in
+    status)
+        echo 'Status:     Running'
+        echo 'URL:        https://runner.example.ts.net:7443/'
+        echo 'Direct:     enabled (port 7444)'
+        if [ "$(uname -s)" != Linux ]; then
+            echo '  - http://192.168.1.42:7444/t/A3K9M7'
+        fi
+        echo 'Displays:   none'
+        ;;
+    'direct status')
+        echo 'Direct:   enabled (port 7444)'
+        echo 'Token:    A3K9M7'
+        echo 'URLs:'
+        echo '  - http://192.168.1.42:7444/t/A3K9M7'
+        ;;
+    *) exit 2 ;;
+esac

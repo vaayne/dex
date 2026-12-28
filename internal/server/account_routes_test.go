@@ -43,6 +43,7 @@ func TestUserFindsEveryOpenAPIOperationInAccountRoutes(t *testing.T) {
 	}
 	type entry struct{ pattern, access string }
 	inventory := make(map[string]entry)
+	counts := make(map[string]int)
 	for line := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {
 		if strings.HasPrefix(line, "#") {
 			continue
@@ -52,6 +53,12 @@ func TestUserFindsEveryOpenAPIOperationInAccountRoutes(t *testing.T) {
 			t.Fatalf("invalid account operation line %q", line)
 		}
 		inventory[fields[0]] = entry{fields[1], fields[2]}
+		counts[fields[2]]++
+	}
+	for access, want := range map[string]int{"available": 163, "restricted": 41, "personal-boundary": 1, "webhook": 1} {
+		if got := counts[access]; got != want {
+			t.Errorf("%s operations: got %d, want %d", access, got, want)
+		}
 	}
 
 	// Run the actual account middleware with a current Administrator credential.
@@ -128,6 +135,10 @@ func TestUserFindsEveryOpenAPIOperationInAccountRoutes(t *testing.T) {
 						strings.Contains(reason, "1Password")
 					if rec.Code != http.StatusForbidden || !restricted {
 						t.Fatalf("expected a named account restriction, got HTTP %d: %s", rec.Code, reason)
+					}
+					if strings.HasPrefix(path, "/api/settings/docker-runners") &&
+						!strings.Contains(reason, "Docker Runner host operations") {
+						t.Fatalf("expected the Docker Runner host restriction, got %s", reason)
 					}
 				case "available", "personal-boundary":
 					// Forgetting an SSH host key is scoped in the handler, which rejects personal outbound machines.

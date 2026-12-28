@@ -74,6 +74,7 @@ test("the desktop entry opens the chosen TailRemote address directly", async ({ 
     // When the Direct route is chosen, then it becomes the selected route.
     await directChoice.click();
     await expect.poll(() => directChoice.getAttribute("aria-pressed")).toBe("true");
+    expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain("A3K9M7");
 
     // Given a fresh page in the same context (popup blocking gone, choice
     // remembered in storage), when the entry is opened, then the Direct

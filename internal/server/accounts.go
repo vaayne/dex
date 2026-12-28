@@ -93,6 +93,12 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 				writeError(w, http.StatusServiceUnavailable, "personal runners unavailable")
 				return
 			}
+		case "PUT /api/settings/docker-runners/hosts/{runnerId}",
+			"GET /api/settings/docker-runners", "POST /api/settings/docker-runners",
+			"GET /api/settings/docker-runners/{runnerId}", "DELETE /api/settings/docker-runners/{runnerId}",
+			"POST /api/settings/docker-runners/{runnerId}/start", "POST /api/settings/docker-runners/{runnerId}/stop":
+			writeError(w, http.StatusForbidden, "Docker Runner host operations are unavailable in account mode")
+			return
 		case "POST /api/maintenance", "DELETE /api/maintenance",
 			"PUT /api/system/settings", "POST /api/system/check-update", "POST /api/system/upgrade",
 			"POST /api/system/restart", "POST /api/system/cancel", "POST /api/system/backup", "GET /api/system/logs",

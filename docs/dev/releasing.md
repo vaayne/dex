@@ -82,30 +82,186 @@ device and distribution builds.
 
 ## Releases
 
-Prepare and tag releases on a `release/*` branch. On `main`, `VERSION` tracks the newest stable release prepared for publication. Keep candidate versions on their release branches.
+Prepare and tag releases on a `release/*` branch. On `main`, `VERSION` tracks the newest stable release prepared for publication. Keep candidate versions on their release branches. This convention does not grant automatic release permission; every release still runs through the manual workflow below.
 
-1. For a new release series, cut a release branch from the reviewed commit that
-   starts that series. For example, cut `release/v0.20.0` from the selected
-   `main` commit before making release changes. For a patch, use the existing
-   branch for that series. If it does not exist, cut it from the last published
-   tag. For example, branch from `v0.19.0` for `v0.19.1`.
-2. For a patch, start the fix branch from the release branch and target that
-   release branch in the pull request. Merge the fix after Check passes. Do not
-   merge `main` into a maintenance branch.
-3. On the release branch, run
-   `mise run release:bump <patch|minor|major|X.Y.Z|X.Y.Z-rc.N>` to update
-   [VERSION](../../VERSION) and roll `[Unreleased]` in
-   [CHANGELOG.md](../../CHANGELOG.md) into a dated section. A version with a
-   hyphen, such as `0.20.0-rc.1`, makes a prerelease. Review the notes and commit
-   the version bump separately from the fixes.
+### Version numbering (CalVer)
+
+Starting with `v26.1228.1`, Dex releases use date-based CalVer in the form `YY.MDD.R` (Git tag `vYY.MDD.R`, for example `v26.1228.1`):
+
+- `YY`: last two digits of the UTC release year (`26` for 2026, `27` for 2027).
+- `MDD`: UTC `month * 100 + day` — month `1`–`12` with **no leading zero** and a fixed two-digit day `01`–`31` (for example, `101` for January 1, `109` for January 9, `110` for January 10, `930` for September 30, `1001` for October 1, `1228` for December 28).
+- `R`: positive sequence number for official releases on that UTC date.
+
+Always use **UTC** (`date -u`) for `YY.MDD` and for the [CHANGELOG.md](../../CHANGELOG.md) date heading. [`.mise/tasks/release/bump`](../../.mise/tasks/release/bump) uses `date -u +%Y-%m-%d`, so `mise run release:bump <YY.MDD.R>` matches GitHub Actions and GitHub Releases regardless of the operator's host timezone.
+
+- **First release of the UTC date**: use `R = 1` (for example, `v26.1228.1`).
+- **Additional releases on the same UTC date**: increment `R` (`v26.1228.2`, `v26.1228.3`, ...).
+- **New UTC date**: advance `MDD` and reset `R` to `1` (for example, `v26.1229.1`).
+- **Prerelease candidates**: append a hyphen suffix such as `26.1228.1-rc.1` (tag `v26.1228.1-rc.1`). Candidates never become `latest` and do not advance the stable `R` sequence.
+- **What does not consume `R`**: local builds, GoReleaser snapshots (`--snapshot`), Nightly runs, PR checks, and failed CI or release workflow runs that did not push a tag or publish a GitHub release do **not** consume an `R` number. Fix the issue and retry with the same `YY.MDD.R` instead of incrementing `R`.
+
+Relationship between `VERSION`, Git tag, and branch:
+
+- [VERSION](../../VERSION) stores the bare version without `v` (for example, `26.1228.1` or `26.1228.1-rc.1`).
+- The Git tag and GitHub release use `v<VERSION>` (for example, `v26.1228.1`). [`.mise/scripts/release-notes`](../../.mise/scripts/release-notes) requires `tag == "v$(<VERSION)"`.
+- The release branch is `release/v<VERSION>` (for example, `release/v26.1228.1` or `release/v26.1228.1-rc.1`).
+- `main` tracks only the newest **stable** release in `VERSION` and `CHANGELOG.md`. Do not copy candidate versions to `main`, and do not let an older maintenance release overwrite a newer `VERSION` on `main`.
+
+Legacy `0.x.y` maintenance and SemVer deprecation:
+
+- Do **not** use SemVer `major` or `minor` bump modes for CalVer releases (`minor` writes `.0` instead of `.1`, and `major` writes `.0.0`).
+- Explicit `0.x.y` versions and `patch` remain supported only for historical `0.x.y` maintenance branches (for example, cutting `release/v0.37.0` from tag `v0.37.0` to ship `v0.37.1`). For current releases, always pass an explicit `YY.MDD.R`.
+
+Year rollover and SemVer compatibility:
+
+- At year end, advance `YY` and reset the date and sequence, for example `v26.1231.2` → `v27.101.1` → `v27.109.1` → `v27.110.1` → `v27.930.1` → `v27.1001.1`.
+- Because `MDD = month * 100 + day` omits leading zeros on months `1`–`9` while keeping a two-digit day, every `vYY.MDD.R` tag is strictly monotonic (`101 < 109 < 110 < 930 < 1001 < 1231`) and valid SemVer 2.0.0.
+- Existing `golang.org/x/mod/semver` validation in server self-update (`internal/host/update/update.go`), runner alignment (`cmd/dex-agent/selfupdate.go`), and machine endpoints (`internal/server/runner.go`), as well as GNU `sort -V` and GoReleaser, work across all months and upgrades from `v0.37.0` without modification.
+- Never zero-pad the month: non-canonical tags such as `v27.0101.1` are invalid SemVer and [`.mise/tasks/release/bump`](../../.mise/tasks/release/bump) rejects leading-zero numeric segments.
+
+### Check existing versions and prepare a release
+
+Before choosing `R`, check existing tags, releases (including drafts), and workflow runs for the current UTC date:
+
+```sh
+day="$(date -u +%y.%m%d | sed 's/\.0/./')"
+git fetch origin --tags
+git ls-remote --tags origin "refs/tags/v${day}.*"
+gh release list --limit 20
+gh run list --workflow release.yml --limit 10
+```
+
+If no `v${day}.*` tag, draft release, or active workflow exists, use `${day}.1`. If official releases for `${day}` already exist and no draft or run is in progress, use `${day}.<max R + 1>`.
+
+1. Cut the release branch `release/v<YY.MDD.R>` from the reviewed `main` commit before making release changes. For a historical `0.x.y` maintenance fix, use the existing maintenance branch or branch from the last published tag (for example, branch from `v0.37.0` for `v0.37.1`).
+2. For a hotfix on an existing release or maintenance branch, start the fix branch from that release branch and target that release branch in the pull request. Merge the fix after Check passes. Do not merge `main` into a maintenance branch.
+3. Write user-readable English notes under `## [Unreleased]` in [CHANGELOG.md](../../CHANGELOG.md), then run `mise run release:bump <YY.MDD.R>` (or `<YY.MDD.R-rc.N>` for a prerelease candidate) to update [VERSION](../../VERSION) and roll `[Unreleased]` into a dated section. A version with a hyphen, such as `26.1228.1-rc.1`, makes a prerelease. Review `git diff`, run `mise exec -- dprint fmt && mise run check`, and commit the version bump separately from fixes.
 4. For a stable release, open a PR to `main` before publication. Copy the final dated changelog section and its compare link. Remove only the shipped entries from `[Unreleased]`. Update `VERSION` and the `[Unreleased]` compare link for the newest stable line. For an older maintenance release, keep the newer version and compare baseline on `main`. Do not replace the whole changelog or copy candidate bumps. Merge this PR after Check passes.
-5. Push the updated release branch. Start
-   [Release](../../.github/workflows/release.yml) with
-   `gh workflow run release.yml --ref <release-branch>`. The workflow reads the
-   branch's `VERSION` and requires a nonempty changelog section for the exact tag. For a stable tag, it also checks `origin/main` for matching notes and a stable version at least as new. It then checks the [Full Check result](#full-check-reuse), builds the server with [GoReleaser](../../.goreleaser.yaml), and packages the Apple silicon and Android ARM64 apps in parallel. See [Publication order](#publication-order).
-6. For fixes that are not yet on `main`, start a separate branch from `main`,
-   cherry-pick the fix commits with `git cherry-pick -x`, and open a pull request
-   to `main`. Reconcile the notes in step 4 so that these fixes do not appear twice.
+5. Push the updated release branch. Start [Release](../../.github/workflows/release.yml) with `gh workflow run release.yml --ref release/v<YY.MDD.R>`. The workflow reads the branch's `VERSION` and requires a nonempty changelog section for the exact tag. For a stable tag, it also checks `origin/main` for matching notes and a stable version at least as new. It then checks the [Full Check result](#full-check-reuse), builds the server with [GoReleaser](../../.goreleaser.yaml), and packages the Apple silicon and Android ARM64 apps in parallel. See [Publication order](#publication-order).
+6. For fixes that landed only on a release or maintenance branch, start a separate branch from `main`, cherry-pick the fix commits with `git cherry-pick -x`, and open a pull request to `main`. Reconcile the notes in step 4 so that these fixes do not appear twice.
+
+Example commands for preparing and dispatching `v26.1228.1`:
+
+```sh
+ver="26.1228.1"
+git switch -c "release/v${ver}" origin/main
+# Edit CHANGELOG.md under ## [Unreleased], then bump with UTC date:
+mise run release:bump "$ver"
+mise exec -- dprint fmt && mise run check
+git add VERSION CHANGELOG.md && git commit -m "release: prepare v${ver}"
+git push -u origin "release/v${ver}"
+# Open and merge the PR syncing VERSION and CHANGELOG.md to main, then dispatch:
+gh workflow run release.yml --ref "release/v${ver}"
+```
+
+### Safe resume when a tag, draft, or partial release exists
+
+Never increment `R` or trigger a duplicate release before inspecting existing tags, drafts, and workflow runs with the check commands above and `gh release view <tag> --json isDraft,tagName,targetCommitish,assets`.
+
+- **Failed before tagging/publishing (no remote tag and no GitHub release)**: fix or retry on the same `release/v<YY.MDD.R>` branch and the same `R`. Run `gh run rerun <run-id> --failed` for transient failures, or push a fix and re-dispatch `release.yml`.
+- **Tag or incomplete draft exists**. Stop any duplicate dispatch. Compare the remote tag commit after fetch (`git rev-parse "refs/tags/<tag>^{commit}"`) with the original run SHA (`gh run view <run-id> --json headSha`). Stop if they differ. A normal branch dispatch skips an existing tag. If only the tag exists and the commits match, retry the original failed publish job with `gh run rerun <run-id> --failed`. If a draft exists, record its assets and verify that it was never public. The [publish script](../../.mise/scripts/release-publish) creates a new release and cannot overwrite a draft. Obtain explicit owner approval before removing an incomplete draft. Keep the tag and retry the original failed job only after the draft conflict is resolved.
+- **Tag and initial public release already exist (Linux and Android published, macOS missing)**: do **not** increment `R` and do **not** delete the published release. Run `gh run rerun <run-id> --failed` for transient Mac failures, or use the [Optional self-hosted Mac](#optional-self-hosted-mac) resume flow (`gh workflow run release.yml --ref <release-branch> -f self_hosted_mac=true`), which verifies the tagged commit tree and uploads only missing macOS files.
+- **Public release already exists and requires a code change**: never delete or move a published tag. Cut a new release with `R + 1` (same UTC day) or `.1` on the new UTC day.
+
+### One-click stable release
+
+1. Merge the changes to ship into `main`. Add the release notes to
+   `## [Unreleased]` in [CHANGELOG.md](../../CHANGELOG.md). Include any
+   upgrade steps. The section must contain release text. Headings and HTML
+   comments alone are insufficient.
+2. Open **Actions > Release Stable > Run workflow** and select `main`.
+   [Release Stable](../../.github/workflows/release-stable.yml) takes no inputs.
+   Keep the manual [Release](../../.github/workflows/release.yml) workflow for
+   maintenance, candidates, and recovery. Finish any manual release before
+   starting Release Stable.
+3. Open the run summary for the preparation PR, the fixed release commit, and
+   the Release run. Wait for verification of the public tag, Linux and macOS
+   archives, Android and Mac apps, checksums, and update feeds.
+
+Release Stable pins the selected `main` commit. It uses the UTC date when it
+reserves `vYY.MDD.R` and keeps that date across retries. The first public
+stable release for that date has sequence `1`. The next sequence follows the
+highest public stable tag for that date. Candidates, drafts, and failed builds
+do not count. A reserved version with an incomplete release must be recovered
+before the next release. A tag or branch collision stops the workflow.
+
+The date segment is the UTC month times 100 plus the day. The month has no
+leading zero. The day always has two digits. January 1 gives `v27.101.1` and
+October 1 gives `v27.1001.1`. The workflow compares the year, date segment,
+and sequence as numbers. The changelog uses a zero-padded ISO date, such as
+`2027-01-01`. The workflow stops before any release write if a reserved
+version is noncanonical, such as `v27.0101.1`, or has an invalid date.
+
+The workflow moves the maintained notes into a dated section and updates the
+compare links. It opens or resumes a PR from `release-prep/<tag>`. It waits for
+Check and PR policy on that PR and its exact head. GitHub applies the normal
+protection rules to a squash merge. The workflow verifies the merge's parent
+and tree, creates `release/<tag>` at the merge SHA, and starts Release with that
+expected SHA. Release can reuse Full Check or run it on that exact commit.
+
+#### Set up the automation
+
+- Create the `stable-release` GitHub Environment. Allow deployments only from
+  branch `main`. Store the GitHub App client ID as the Environment variable
+  `DEX_RELEASE_APP_CLIENT_ID`. Store the App private key as the Environment
+  secret `DEX_RELEASE_APP_PRIVATE_KEY`.
+- Install the App only on `vaayne/dex`. Give it **Contents: Read and write**
+  and **Pull requests: Read and write**. Keep the App out of ruleset and
+  branch-protection bypass lists. Keep normal squash merges enabled.
+  Repository Auto-merge can stay off. The App token lets GitHub run Check
+  on the PR and run Full Check on the resulting push to `main`. The job also
+  uses this token to detect draft release collisions.
+- The job uses `GITHUB_TOKEN` for repository and PR reads, run lookup, and
+  Release dispatch with **Actions: Write**. Existing Release jobs still own
+  publication and use the existing signing setup. If repository policy blocks
+  the App, the check triggers, or dispatch, keep the protection rules in
+  place and use the manual release steps above with a maintainer account.
+
+#### Recover a stable release
+
+- Before merge, inspect the preparation PR and re-run its failed checks if
+  the head still matches. Start Release Stable again from `main`. It reuses
+  the branch and its version. If `main` moved, review the stale preparation PR
+  and retire its branch before preparing from the new commit. First verify
+  that the old PR did not merge and that no release uses that version. A
+  closed, unmerged PR can remain in the history when a new PR uses that
+  version.
+- After merge, start Release Stable again from the current `main`. It can
+  recover a verified merged PR even if the preparation branch was deleted.
+  If a fixed release branch exists but the summary has no run ID, inspect the
+  branch, its Release history, and the tag and release state. If there is no
+  Release run and the branch still points to the verified squash commit,
+  dispatch Release once on that branch with its SHA in **expected_sha**.
+- If the squash parent or tree differs from the original preparation, the
+  version bump is already on `main`. Release Stable stops before dispatch.
+  A re-run stops again. Recover the same version as follows.
+
+  1. Find the original preparation head in the run summary and the PR.
+     Compare it with its parent. Verify that the preparation changed only
+     `VERSION` and `CHANGELOG.md`. Compare its full tree with the squash commit
+     to identify changes that entered during the merge.
+  2. Review and test the original preparation head as the release source.
+     Verify that `main` has the same dated notes and a stable version at least
+     as new. Check the notes with `release-notes` on the intended source after
+     fetching `main`. If the notes need a correction, use a protected PR to
+     sync them before publication.
+  3. Check that the release branch, tag, and Release history are consistent
+     with the reviewed source. Create `release/<tag>` at the verified
+     preparation head if the ref is absent. Use the manual Release workflow
+     with that head in **expected_sha**. Leave the version unchanged. The
+     squash commit with concurrent changes must never be the release source.
+- If Release started, open the original run and use **Re-run failed jobs**.
+  If its tag exists but the Mac files are incomplete, use the
+  [Mac recovery procedure](#optional-self-hosted-mac). If an orphaned tag or
+  draft remains, inspect it and the original run before recovering the same
+  version. Keep the pinned SHA and version for the retry.
+- Release Stable serializes its own attempts and checks for active Release
+  runs. The manual entry has its own controls. Coordinate manual and
+  automated releases to avoid concurrent starts.
+
+Run `mise exec -- node --test .mise/scripts/release-stable.test.mjs` to exercise
+the orchestration offline. The test uses local Git repositories and simulated
+GitHub responses.
 
 ### Full Check reuse
 
@@ -159,9 +315,9 @@ Until the macOS archives appear in `checksums.txt`, Mac installation and server 
 
 ### Release artifacts
 
-GoReleaser builds `dex_<tag>_<os>_<arch>.tar.gz` and `dex-agent_<tag>_<os>_<arch>.tar.gz` for Linux and macOS on x64 and arm64, and `checksums.txt` for these archives. It builds the web UI once and embeds it in each `dex` binary. It does not publish. Smoke tests start the Linux (amd64 and arm64) and macOS arm64 binaries on their own platforms. The release notes come from [CHANGELOG.md](../../CHANGELOG.md). dex reads its version from the tag, so the build job makes a local tag that it does not push. The workflow also accepts a `v*` tag push. Use the release-branch procedure above for planned releases and patches.
+GoReleaser builds `dex_<tag>_<os>_<arch>.tar.gz` and `dex-agent_<tag>_<os>_<arch>.tar.gz` for Linux and macOS on x64 and arm64, and `checksums.txt` for these archives. It builds the web UI once and embeds it in each `dex` binary. It does not publish. Smoke tests start the Linux (amd64 and arm64) and macOS arm64 binaries on their own platforms. The release notes come from [CHANGELOG.md](../../CHANGELOG.md). GoReleaser embeds the local tag into `dex` and `dex-agent` via `-X main.buildVersion` (because Go's VCS build info only stamps `v0`/`v1` tags for a non-suffixed module path), so the build job creates a local tag that it does not push. The workflow also accepts a `v*` tag push. Use the release-branch procedure above for planned releases and patches.
 
-Stable and candidate releases include `dex-<X.Y.Z>-macos-arm64.dmg`, its `.sha256` file, and `appcast-macos_arm64.xml`. A candidate's disk image has only the stable version in its name, because Apple's short version holds only numbers. The Mac job verifies the appcast signature entry, mounts the disk image, and checks the code signature, architecture, version, and build number of `Dex.app`. NSGo preflight verifies the signed update files against the staged package. The app uses an ad hoc signature; the release does not need Apple credentials. This workflow does not publish iPhone or simulator builds.
+Stable and candidate releases include `dex-<version>-macos-arm64.dmg`, its `.sha256` file, and `appcast-macos_arm64.xml`. A candidate's disk image has only the numeric prefix in its name (without `-rc.N`), because Apple's short version holds only numbers. The Mac job verifies the appcast signature entry, mounts the disk image, and checks the code signature, architecture, version, and build number of `Dex.app`. NSGo preflight verifies the signed update files against the staged package. The app uses an ad hoc signature; the release does not need Apple credentials. This workflow does not publish iPhone or simulator builds.
 
 Each release includes `dex-<version>-android-arm64.apk`, its `.sha256` file, and `appcast-android_arm64.xml`. The Android job checks the APK signature, certificate digest, ABI, version name, and build number. NSGo preflight verifies the signed update files against the staged package.
 
@@ -169,7 +325,7 @@ Keep the Android distribution key and a recovery copy outside Git. Updates must 
 
 The repository secret `NSGO_UPDATES_KEY` holds the app update key. Both app jobs stop without it. See [app update setup](../../apps/native/README.md#configure-app-updates). Do not rename the app files or the appcasts: the appcasts name the app files, and legacy apps read the appcasts from the latest release by name.
 
-On an Apple silicon Mac, run `.mise/scripts/release-mac-app` to build the same disk image and appcast without creating a tag or publishing a release. Set `NSGO_UPDATES_KEY` first; the task stops without it. The task reads `VERSION` by default, or accepts a tag such as `v1.2.3`, and needs that tag's section in `CHANGELOG.md`. Find `dex-<X.Y.Z>-macos-arm64.dmg` and `appcast-macos_arm64.xml` in `.local/release/<tag>/`. The app uses the numeric part for `CFBundleShortVersionString` and the workflow run number (locally, `1`) for `CFBundleVersion`.
+On an Apple silicon Mac, run `.mise/scripts/release-mac-app` to build the same disk image and appcast without creating a tag or publishing a release. Set `NSGO_UPDATES_KEY` first; the task stops without it. The task reads `VERSION` by default, or accepts a tag such as `v26.1228.1`, and needs that tag's section in `CHANGELOG.md`. Find `dex-<version>-macos-arm64.dmg` and `appcast-macos_arm64.xml` in `.local/release/<tag>/`. The app uses the numeric part for `CFBundleShortVersionString` and the workflow run number (locally, `1`) for `CFBundleVersion`.
 
 To try the server build locally, run
 `mise exec -- goreleaser release --snapshot --clean --parallelism 1`. The output goes to

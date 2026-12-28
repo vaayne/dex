@@ -11,6 +11,8 @@ forward WebSocket upgrades on `/machine/`.
 A machine runs work as an account of a person by default, so a bot on that machine can read the
 files and the credentials of that person. Use a Machine Runner only with Bots you trust.
 
+For an Owner-managed Docker development container, see [Manage Docker Runners](docker-runners.md).
+
 ## Use Tailcat (experimental)
 
 Choose **Connect a Machine** and select **Tailcat** if the machine cannot reach
@@ -299,7 +301,8 @@ do not provide desktop discovery. Use a different device to view the host:
 TailRemote refuses to show a machine its own desktop, so open Dex on a
 phone, tablet, or another computer on the same tailnet. In the macOS app,
 Dex names this case before opening the Viewer; in a browser on the host
-Mac itself, the TailRemote page explains the refusal.
+Mac itself, the TailRemote page explains the refusal. For Direct Network,
+the viewing device needs a route to the host on its LAN or VPN.
 
 Install [TailRemote](https://github.com/LewisOrton/tailremote) on the host
 and check `tailremote status`. The desktop entry offers every address the
@@ -308,7 +311,36 @@ tailnet) and any Direct LAN addresses (the viewing device joins the same
 Wi-Fi or VPN). Dex remembers your choice per Runner and opens the Viewer
 directly. A Direct address carries the host's access token — Dex passes it
 only to your viewing device and never displays or logs it; rotate it with
-`tailremote direct rotate-token` if it leaks.
+`tailremote direct rotate-token` if it leaks. On Linux, check whether Direct
+is enabled in `tailremote status`. To inspect Direct URLs, use
+`tailremote direct status` in a private terminal because it prints the
+access token.
+
+For a Runner connected through Tailcat, select **Remote desktop** in the
+chat as usual. Dex gets the addresses from the Runner. You can open a Direct
+Viewer without entering an address or installing Tailscale if the viewing
+device can reach the TailRemote Host. Allow both its Direct HTTP port for
+the Viewer and signalling, and the UDP path negotiated by WebRTC for video
+and input. A reachable LAN or a routed private network can provide both.
+If the networks have no route between the devices, the Runner can still
+appear online in Dex while the Viewer fails to load or connect.
+
+### Linux desktop and headless hosts
+
+Follow the [official Linux setup guide](https://github.com/LewisOrton/tailremote/tree/v2.5.1/linux#install).
+Use a supported Wayland session. The official Host requires Wayland and does
+not support X11 sessions. Start `tailremote-host.service` as a user service
+under the logged-in desktop account. Run Local Dex or the outbound
+`dex-agent` under that account and make the `tailremote` CLI available on
+its PATH. Grant screen capture and remote input access when the desktop
+portal prompts. For Tailnet, enable Tailscale HTTPS and join the same
+tailnet from the viewing device. For Direct, enable Direct Network and
+allow the viewing device to reach the Host's Direct port.
+
+A host without a physical monitor can work if the Wayland compositor and
+TailRemote support a virtual display. Follow the compositor requirements
+in the Linux guide, including an active session and local approval where
+required. A server with no Wayland session has no desktop for Dex to open.
 
 See [Remote desktop](dev/remote-desktop.md) for the protocol and limits.
 

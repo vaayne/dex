@@ -14,6 +14,7 @@ import (
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
@@ -26,7 +27,7 @@ type cliProviderGroup struct {
 // If no member can ever serve this input, let normal selection report the error.
 func (s *Service) checkCLIProviders(ctx context.Context, botID string, options engine.Options, createdAt int64) error {
 	target := engine.CLITarget{Model: options.Model, RunnerID: options.RunnerID, CliRunnerID: options.CLIRunnerID, ThinkingLevel: options.ThinkingLevel}
-	_, group, err := s.cliSelection(ctx, target)
+	selected, group, err := s.cliSelection(ctx, target)
 	if errors.Is(err, errCLINotRun) {
 		return fmt.Errorf("%w: %s", engine.ErrInvalidInput, cliNotRun)
 	}
@@ -34,6 +35,9 @@ func (s *Service) checkCLIProviders(ctx context.Context, botID string, options e
 		return err
 	}
 	if group == nil {
+		if err := runner.CheckRunnerAccess(ctx, s.q, botID, cliRunnerID(selected)); err != nil {
+			return err
+		}
 		if s.engine.RunnerOffline(ctx, botID, options.CLIRunnerID) {
 			return outbound.ErrOffline
 		}
@@ -232,6 +236,9 @@ func (s *Service) cliMemberStatus(ctx context.Context, botID string, p sqlc.Prov
 	// The selected Machine was checked with the workdir. A different group
 	// member can lose its enrollment while the turn waits for its Runner.
 	machine := cliRunnerID(p)
+	if err := runner.CheckRunnerAccess(ctx, s.q, botID, machine); err != nil {
+		return err.Error(), false
+	}
 	if machine != target.CliRunnerID {
 		if err := checkRunnerPairing(ctx, s.q, machine, machine, createdAt); err != nil {
 			if errors.Is(err, errRunnerPairingChanged) {

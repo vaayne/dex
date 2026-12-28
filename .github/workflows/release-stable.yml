@@ -1,0 +1,43 @@
+name: Release Stable
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release-stable-orchestration-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.repository == 'vaayne/dex' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    environment: stable-release
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jdx/mise-action@v5.7.0
+        with:
+          install: false
+      - uses: actions/create-github-app-token@v3
+        id: app
+        with:
+          client-id: ${{ vars.DEX_RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DEX_RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Prepare, merge and verify the stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_APP_TOKEN: ${{ steps.app.outputs.token }}
+          RELEASE_APP_SLUG: ${{ steps.app.outputs.app-slug }}
+        run: mise exec bun -- node .mise/scripts/release-stable.mjs

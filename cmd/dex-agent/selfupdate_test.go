@@ -153,6 +153,22 @@ func TestUserRunnerSelfUpdateBackoffAndVersionAlignmentPolicy(t *testing.T) {
 	if !shouldAlignVersion("v1.0.0", "v1.1.0-rc.1", capOK) || !shouldAlignVersion("v1.1.0-rc.1", "v1.0.0", capOK) {
 		t.Fatal("should align to exact differing server release tag")
 	}
+	if capDate := probeSelfUpdate("v26.1228.1", exe, false); !capDate.Supported {
+		t.Fatalf("expected date-based version to support self-update: %+v", capDate)
+	}
+	if !shouldAlignVersion("v0.37.0", "v26.1228.1", capOK) ||
+		!shouldAlignVersion("v26.1228.1", "v26.1228.2", capOK) ||
+		!shouldAlignVersion("v26.1228.2", "v26.1229.1", capOK) ||
+		!shouldAlignVersion("v26.1231.2", "v27.101.1", capOK) ||
+		!shouldAlignVersion("v27.930.1", "v27.1001.1", capOK) {
+		t.Fatal("should align across legacy, same-day, cross-day, and year-rollover date-based tags")
+	}
+	if shouldAlignVersion("v26.1228.1", "v26.1228.1", capOK) {
+		t.Fatal("should not align matching date-based versions")
+	}
+	if shouldAlignVersion("v26.1228.1", "v27.0101.1", capOK) || probeSelfUpdate("v27.0101.1", exe, false).Supported {
+		t.Fatal("should reject non-canonical leading-zero month v27.0101.1")
+	}
 
 	b := updateBackoff{initialDelay: time.Minute}
 	now := time.Now()

@@ -344,6 +344,15 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	if !legacy.Valid {
 		return nil, errors.Join(errors.New("account isolation is required for this database"), conn.Close())
 	}
+	if cfg.Token == "" && !cfg.RequireToken {
+		configured, err := q.HasDockerHosts(ctx)
+		if err != nil {
+			return nil, errors.Join(err, conn.Close())
+		}
+		if configured {
+			return nil, errors.Join(errors.New("owner authentication is required for Docker management hosts"), conn.Close())
+		}
+	}
 	err = q.CreateBotIfMissing(ctx, sqlc.CreateBotIfMissingParams{
 		ID: DefaultBotID, Name: "Dex", CreatedAt: time.Now().UnixMilli(),
 	})
@@ -394,6 +403,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		DataDir:    cfg.DataDir,
 		SSHHome:    cfg.Home,
 		Queries:    q,
+		DB:         conn,
 		SSHProgram: cfg.SSHProgram,
 		E2BAPIURL:  cfg.E2BAPIURL,
 		E2BEnvdURL: cfg.E2BEnvdURL,
@@ -751,6 +761,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	}
 	// Restore the default even when no input is waiting for the machine.
 	envs.Runners().OnOnline(func(id string) {
+		envs.Docker().Reconcile(runCtx, id)
 		forRunnerBots(runCtx, id, func(botID string) { native.MarkRestorable(runCtx, botID) })
 		sessions.RetryNow()
 		changes.Publish(change.TopicSessions, change.TopicBoard)

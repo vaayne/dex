@@ -38,6 +38,13 @@ func TestUserUpgradesRollsBackAndEnrollsAnExistingWorkspace(t *testing.T) {
         INSERT INTO sessions (id,bot_id,channel_key,created_at) VALUES (9,'default','main',1);
         INSERT INTO submissions (id,session_id,content,source_key,origin,source,status,created_at) VALUES ('drill-web',9,'Legacy queued message','drill-web','web','user','pending',1);
         INSERT INTO telegram_settings (bot_id, token, allowed_users) VALUES ('default', '42:fixture', '91');
+        INSERT INTO runners (id, name, kind, created_at, updated_at)
+            VALUES ('docker-host', 'Docker Host', 'outbound', 1, 1),
+                   ('docker-child', 'Docker Child', 'outbound', 1, 1);
+        INSERT INTO docker_runner_hosts (runner_id, image_id, origin)
+            VALUES ('docker-host', 'sha256:fixture', 'https://dex.example');
+        INSERT INTO docker_runners (runner_id, host_id, marker, container_id, phase)
+            VALUES ('docker-child', 'docker-host', 'fixture-marker', 'fixture-container', 'ready');
 	`); err != nil {
 		t.Fatal(err)
 	}
@@ -55,6 +62,8 @@ func TestUserUpgradesRollsBackAndEnrollsAnExistingWorkspace(t *testing.T) {
 			`amazon-bedrock:bedrock-converse-stream:{"region":"us-east-1"}:1`)
 		assertTaskBoardRows(t, conn, "SELECT directory_id || ':' || legacy_route FROM providers WHERE id = 'openai'", "openai:openai")
 		assertTaskBoardRows(t, conn, "SELECT directory_id || ':' || api FROM providers WHERE id = 'azure'", "azure:azure-openai")
+		assertTaskBoardRows(t, conn, "SELECT image_id FROM docker_runner_hosts WHERE runner_id = 'docker-host'", "sha256:fixture")
+		assertTaskBoardRows(t, conn, "SELECT host_id || ':' || phase FROM docker_runners WHERE runner_id = 'docker-child'", "docker-host:ready")
 	}
 	check(legacy)
 	if _, err := p.Up(ctx); err != nil {

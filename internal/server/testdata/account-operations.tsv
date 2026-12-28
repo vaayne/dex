@@ -13,11 +13,13 @@ checkSystemUpdate	POST /api/system/check-update	restricted
 claimAccount	POST /api/claim	available
 clearContext	POST /api/bots/{botId}/sessions/{sessionId}/clear	available
 compactSession	POST /api/bots/{botId}/sessions/{sessionId}/compact	available
+configureDockerRunnerHost	PUT /api/settings/docker-runners/hosts/{runnerId}	restricted
 continueSession	POST /api/bots/{botId}/sessions/{sessionId}/continue	available
 createAutomation	POST /api/bots/{botId}/automations	available
 createBot	POST /api/bots	available
 createBotSession	POST /api/bots/{botId}/sessions	available
 createBotSkill	POST /api/bots/{botId}/integrations/skills	available
+createDockerRunner	POST /api/settings/docker-runners	restricted
 createEventSubscription	POST /api/settings/events	available
 createMcpServer	POST /api/bots/{botId}/integrations/mcp	available
 createPrompt	POST /api/settings/prompts	available
@@ -49,6 +51,7 @@ deleteSharedSkill	DELETE /api/integrations/skills/{name}	available
 deleteTelegram	DELETE /api/bots/{botId}/channels/telegram	available
 deleteVault	DELETE /api/bots/{botId}/vault	available
 deleteWechat	DELETE /api/bots/{botId}/channels/wechat	available
+destroyDockerRunner	DELETE /api/settings/docker-runners/{runnerId}	restricted
 discoverSshConfig	GET /api/settings/runners/ssh-config	restricted
 dismissAutomationResult	POST /api/automations/results/{runId}/dismiss	available
 dismissHeldEvent	POST /api/events/held/{eventId}/dismiss	available
@@ -63,6 +66,7 @@ getBotIntegrations	GET /api/bots/{botId}/integrations	available
 getBotMcpServer	GET /api/bots/{botId}/integrations/mcp/{name}	available
 getBotSkill	GET /api/bots/{botId}/integrations/skills/{name}	available
 getChannels	GET /api/bots/{botId}/channels	available
+getDockerRunner	GET /api/settings/docker-runners/{runnerId}	restricted
 getEventSubscription	GET /api/settings/events/{subscriptionId}	available
 getEventSubscriptionPreferences	GET /api/settings/events/{subscriptionId}/preferences	available
 getEventSubscriptionSession	GET /api/settings/events/{subscriptionId}/session	available
@@ -105,6 +109,7 @@ listBotPluginTools	GET /api/bots/{botId}/integrations/plugin-tools	restricted
 listBotRunners	GET /api/bots/{botId}/runners	available
 listBots	GET /api/bots	available
 listDirectories	GET /api/directories	available
+listDockerRunners	GET /api/settings/docker-runners	restricted
 listEventDeliveries	GET /api/settings/events/{subscriptionId}/deliveries	available
 listEventSubscriptions	GET /api/settings/events	available
 listHeldEvents	GET /api/events/held	available
@@ -175,8 +180,10 @@ setTelegram	PUT /api/bots/{botId}/channels/telegram	available
 setTelegramManager	PUT /api/telegram/manager	restricted
 setUserGrant	PUT /api/settings/users/grants	available
 setupOar	POST /api/settings/oar-setup	restricted
+startDockerRunner	POST /api/settings/docker-runners/{runnerId}/start	restricted
 startMcpOAuth	POST /api/bots/{botId}/integrations/mcp/{name}/oauth	available
 startSharedMcpOAuth	POST /api/integrations/mcp/{name}/oauth	available
+stopDockerRunner	POST /api/settings/docker-runners/{runnerId}/stop	restricted
 stopSessionCliTask	POST /api/bots/{botId}/sessions/{sessionId}/cli-tasks/{taskId}/stop	available
 stopSessionMonitor	DELETE /api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId}	available
 streamChanges	GET /api/events/stream	available

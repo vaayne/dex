@@ -104,7 +104,7 @@ func serveStream(ctx context.Context, stream func(context.Context) jsonrpc2.Obje
 		Version:          meta.Version,
 		CanSelfUpdate:    meta.CanSelfUpdate,
 		SelfUpdateReason: meta.SelfUpdateReason,
-		Capabilities:     append([]string{CapDesktopStatus, CapDexOAR, CapPreview, CapResources}, meta.Capabilities...),
+		Capabilities:     append([]string{CapDesktopStatus, CapDexOAR, CapPreview, CapResources, CapExecStdin}, meta.Capabilities...),
 		CLIHostKey:       meta.CLIHostKey,
 		CLIMCPCommand:    meta.CLIMCPCommand,
 		CLIMCPURL:        meta.CLIMCPURL,
@@ -243,7 +243,7 @@ func (m *machine) execute(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc
 			command = params.Argv
 		}
 		result, err := m.local.Exec(ctx, command, &env.ShellExecOptions{
-			Cwd: params.Cwd, Env: params.Env, InheritEnv: params.InheritEnv, Timeout: params.Timeout,
+			Stdin: params.Stdin, Cwd: params.Cwd, Env: params.Env, InheritEnv: params.InheritEnv, Timeout: params.Timeout,
 			OnOutput: func(outputCtx context.Context, text string, info env.ShellOutputInfo) {
 				if outputCtx.Err() != nil {
 					return

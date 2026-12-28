@@ -36,6 +36,9 @@ func checkRunnerPairing(ctx context.Context, q *sqlc.Queries, workdir, provider 
 }
 
 func (s *Service) checkCLIWorkdir(ctx context.Context, botID, workdir, provider string, createdAt int64) error {
+	if err := runner.CheckRunnerAccess(ctx, s.q, botID, workdir); err != nil {
+		return err
+	}
 	if err := checkRunnerPairing(ctx, s.q, workdir, provider, createdAt); err != nil {
 		return err
 	}
@@ -109,6 +112,11 @@ func (s *Service) dispatchCLI(ctx context.Context, request engine.CLIRequest, tu
 	defer func() { _ = tx.Rollback() }()
 	if err := checkAdmission(ctx, q, request.RequestID); err != nil {
 		return errCLIDispatchDenied
+	}
+	for _, id := range []string{workdir, provider} {
+		if err := runner.CheckRunnerAccess(ctx, q, request.Ref.BotID, id); err != nil {
+			return err
+		}
 	}
 	source, err := q.GetSubmission(ctx, request.RequestID)
 	if err != nil || source.ChannelRevoked != 0 {

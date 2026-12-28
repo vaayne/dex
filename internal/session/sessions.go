@@ -17,6 +17,7 @@ import (
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/runner"
 	tasksvc "github.com/vaayne/dex/internal/task"
 )
 
@@ -162,6 +163,9 @@ func storeChildTurn(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, 
 	if err != nil {
 		return nil, err
 	}
+	if err := checkSessionDelegation(ctx, q, r.BotID, child); err != nil {
+		return nil, err
+	}
 	if !child.ParentID.Valid || child.ParentID.Int64 != parent.ID {
 		return nil, ErrNotFound
 	}
@@ -278,6 +282,9 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 		return Ref{}, err
 	} else if effectiveRunner(target, environment) != effectiveRunner(source, parent.RunnerID) {
 		cwd = ""
+	}
+	if err := runner.CheckRunnerAccess(ctx, s.q, r.BotID, effectiveRunner(target, environment)); err != nil {
+		return Ref{}, err
 	}
 	if a.Cwd != "" {
 		if cwd, err = s.engine.ResolveProjectPath(ctx, target.ID, environment, a.Cwd); err != nil {
@@ -403,6 +410,9 @@ func (s *Service) ToolSessionFork(ctx context.Context, r engine.TaskContext, a F
 			return err
 		}
 		if !fork.ParentID.Valid {
+			if err := checkSessionDelegation(ctx, q, r.BotID, fork); err != nil {
+				return err
+			}
 			caller, source, err := liveToolSource(ctx, q, r)
 			if err != nil {
 				return err

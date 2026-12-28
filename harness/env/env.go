@@ -139,6 +139,7 @@ type ShellOutputInfo struct {
 	Skipped *ShellOutputSkip
 }
 type ShellExecOptions struct {
+	Stdin      []byte `json:"-"`
 	Cwd        string
 	Env        map[string]string
 	InheritEnv *bool

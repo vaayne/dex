@@ -319,3 +319,77 @@ func TestUserUpdatesExactRelease(t *testing.T) {
 		t.Fatalf("exact release: %s: %v", got, err)
 	}
 }
+
+func TestUserUpdatesAcrossLegacyAndDateBasedReleases(t *testing.T) {
+	t.Parallel()
+	// Given legacy and canonical vYY.MDD.R tags covering transition, prerelease, same-day, cross-day, and year rollover.
+	ordered := []string{
+		"v0.37.0",
+		"v26.1228.1-rc.1",
+		"v26.1228.1",
+		"v26.1228.2",
+		"v26.1228.10",
+		"v26.1229.1",
+		"v26.1231.2",
+		"v27.101.1",
+		"v27.109.1",
+		"v27.110.1",
+		"v27.930.1",
+		"v27.1001.1",
+		"v27.1001.2-rc.1",
+	}
+	for i := range len(ordered) - 1 {
+		order, err := compare(ordered[i], ordered[i+1])
+		if err != nil || order >= 0 {
+			t.Fatalf("compare(%q, %q) = (%d, %v), want < 0", ordered[i], ordered[i+1], order, err)
+		}
+	}
+	if _, err := compare("v27.0101.1", "v27.0101.1"); err == nil {
+		t.Fatal("compare accepted non-canonical leading-zero month v27.0101.1")
+	}
+
+	// When selecting from a mixed release list, stable picks the newest canonical stable and prerelease picks the RC.
+	fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/repos/vaayne/dex/releases/tags/v26.1228.1" {
+			_ = json.MarshalWrite(w, release{Tag: "v26.1228.1"})
+			return
+		}
+		_ = json.MarshalWrite(w, []release{
+			{Tag: "v0.37.0"},
+			{Tag: "v26.1228.1"},
+			{Tag: "v26.1228.2"},
+			{Tag: "v26.1228.10"},
+			{Tag: "v26.1229.1"},
+			{Tag: "v26.1231.2"},
+			{Tag: "v27.101.1"},
+			{Tag: "v27.109.1"},
+			{Tag: "v27.110.1"},
+			{Tag: "v27.930.1"},
+			{Tag: "v27.1001.1"},
+			{Tag: "v27.1001.2-rc.1", Prerelease: true},
+		})
+	}))
+	defer fixture.Close()
+
+	u := Updater{base: fixture.URL, client: releaseClient(time.Second)}
+	for channel, want := range map[string]string{"stable": "v27.1001.1", "prerelease": "v27.1001.2-rc.1"} {
+		got, err := u.selectRelease(t.Context(), Options{Channel: channel})
+		if err != nil || got.Tag != want {
+			t.Fatalf("selectRelease(%s) = (%+v, %v), want %q", channel, got, err, want)
+		}
+	}
+
+	// Then Probe accepts date-based binaries and CheckRelease offers v26.1228.1 from v0.37.0.
+	path := filepath.Join(t.TempDir(), "dex")
+	if err := os.WriteFile(path, []byte(fixtureBinary("v26.1228.1")), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if capInfo := Probe("v26.1228.1", path); !capInfo.Supported {
+		t.Fatalf("Probe(v26.1228.1) = %+v, want supported", capInfo)
+	}
+	checker := NewForCheck("v0.37.0", fixture.URL)
+	info, available, err := checker.CheckRelease(t.Context(), Options{Channel: "stable", Tag: "v26.1228.1"})
+	if err != nil || !available || info.Tag != "v26.1228.1" {
+		t.Fatalf("CheckRelease(v0.37.0 -> v26.1228.1) = (%+v, %t, %v)", info, available, err)
+	}
+}
