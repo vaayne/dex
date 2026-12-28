@@ -3,12 +3,14 @@ package app_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/vaayne/dex/internal/app"
+	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/engine"
 )
 
@@ -102,5 +104,124 @@ func TestUserSendsProtocolSpecificAuthenticationFromSavedConnection(t *testing.T
 			}
 			t.Logf("captured POST %s using %s", tc.path, tc.header)
 		})
+	}
+}
+
+// OpenRouter uses Messages for this model even though its directory default is Completions.
+func TestUserDirectoryProtocolSurvivesRestartAndToolPatch(t *testing.T) {
+	t.Parallel()
+	const model = "anthropic/claude-sonnet-4.6"
+	const api = "openai-completions"
+	for _, mode := range []string{"auto", "explicit"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			received := make(chan string, 8)
+			endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				received <- r.URL.Path
+				w.WriteHeader(http.StatusBadRequest)
+			}))
+			defer endpoint.Close()
+			cfg := app.Config{DataDir: t.TempDir()}
+			d := startDexWith(t, cfg)
+			// Given a new directory instance with the default API.
+			const id = "router-local"
+			body := map[string]any{"api": api, "directoryId": "openrouter", "baseUrl": endpoint.URL + "/v1", "apiKey": "fixture", "models": []string{model}}
+			d.must(t, http.MethodPut, "/api/settings/providers/"+id, body, nil)
+			main := d.mainSession(t)
+			patch := map[string]string{"id": id, "name": "Renamed"}
+			if mode == "explicit" {
+				patch["api"] = api
+			}
+			var result struct {
+				Mode string `json:"apiMode"`
+			}
+			taskToolJSON(t, d, main, "provider_update", patch, &result)
+			if result.Mode != mode {
+				t.Errorf("tool returned mode %q, want %s", result.Mode, mode)
+			}
+			// When the saved configuration is loaded by a new process.
+			d.stop()
+			d = startDexWith(t, cfg)
+			var settings struct {
+				Providers []struct {
+					ID   string `json:"id"`
+					Mode string `json:"apiMode"`
+				} `json:"providers"`
+				Protocols map[string]struct {
+					Discovery bool `json:"discovery"`
+				} `json:"protocols"`
+			}
+			d.must(t, http.MethodGet, "/api/settings", nil, &settings)
+			if !settings.Protocols[api].Discovery {
+				t.Error("missing protocol description")
+			}
+			var saved string
+			for _, p := range settings.Providers {
+				if p.ID == id {
+					saved = p.Mode
+				}
+			}
+			if saved != mode {
+				t.Errorf("saved mode = %q, want %s", saved, mode)
+			}
+			d.must(t, http.MethodPut, "/api/bots/default", map[string]string{"name": "Dex", "provider": id, "modelId": model, "thinkingLevel": "off"}, nil)
+			d.newSessionWithMessage(t, "Local fixture")
+			// Then explicit selection of the same API changes the protocol on the wire.
+			want := "/v1/messages"
+			if mode == "explicit" {
+				want = "/v1/chat/completions"
+			}
+			select {
+			case path := <-received:
+				if path != want {
+					t.Fatalf("request path = %q, want %q", path, want)
+				}
+				t.Logf("%s sent %s", mode, path)
+			case <-time.After(15 * time.Second):
+				t.Fatal("no local request")
+			}
+		})
+	}
+}
+
+func TestUserEditsHistoricalDirectoryProviderWithoutChangingProtocol(t *testing.T) {
+	t.Parallel()
+	// Given a historical directory row with no record of how the API was chosen.
+	paths := make(chan string, 4)
+	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths <- r.URL.Path
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer endpoint.Close()
+	dir := t.TempDir()
+	conn, err := db.Open(t.Context(), filepath.Join(dir, "control.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = conn.ExecContext(t.Context(), `INSERT INTO providers
+ (id,name,api,base_url,api_key,models,created_at,directory_id)
+ VALUES ('old-router','Old','openai-completions',?,'local-only','anthropic/claude-sonnet-4.6',1,'openrouter')`, endpoint.URL+"/v1")
+	if closeErr := conn.Close(); err != nil || closeErr != nil {
+		t.Fatalf("fixture: %v, %v", err, closeErr)
+	}
+	// When a tool updates an unrelated setting.
+	d := startDex(t, dir, "")
+	var result struct {
+		Mode string `json:"apiMode"`
+	}
+	taskToolJSON(t, d, d.mainSession(t), "provider_update", map[string]string{"id": "old-router", "name": "Edited"}, &result)
+	if result.Mode != "" {
+		t.Fatalf("inferred mode %q from historical API", result.Mode)
+	}
+	d.must(t, http.MethodPut, "/api/bots/default", map[string]string{"name": "Dex", "provider": "old-router", "modelId": "anthropic/claude-sonnet-4.6", "thinkingLevel": "off"}, nil)
+	d.newSessionWithMessage(t, "Local fixture")
+	// Then the previous protocol is still in use.
+	select {
+	case path := <-paths:
+		if path != "/v1/chat/completions" {
+			t.Fatalf("unexpected route %q", path)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("no local request")
 	}
 }

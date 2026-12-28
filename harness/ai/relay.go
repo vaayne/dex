@@ -35,6 +35,20 @@ func relayAPI(format types.RelayFormat) ModelsStreamFunction {
 			token = o.APIKey
 		}
 		key = cmp.Or(model.ProviderMeta.AuthHeader, key)
+		if key == "cf-aig-authorization" {
+			token = "Bearer " + o.APIKey
+			// Preserve the registered ID for lookups. Passthroughs take the upstream ID.
+			wire := *model
+			switch model.ProviderMeta.API {
+			case APIAnthropicMessages:
+				wire.ID = strings.ReplaceAll(strings.TrimPrefix(model.ID, "anthropic/"), ".", "-")
+			case APIOpenAIResponses:
+				wire.ID = strings.TrimPrefix(model.ID, "openai/")
+			case APIOpenAICompletions, APIAzureOpenAI, APIBedrockConverseStream:
+				// Keep the registered ID.
+			}
+			model = &wire
+		}
 		if model.ProviderMeta.API == APIAzureOpenAI {
 			key, token = "api-key", o.APIKey
 		}

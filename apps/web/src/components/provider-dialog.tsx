@@ -21,17 +21,13 @@ import { ProviderQuota } from "./provider-quota";
 // The same rule as customID in internal/settings.
 const providerId = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
-const examples = new Map([
-  ["openai-completions", "http://127.0.0.1:1234/v1"],
-  ["openai-responses", "https://api.openai.com/v1"],
-  ["anthropic-messages", "https://api.anthropic.com"],
-]);
-
-const notes = new Map([
-  ["openai-completions", "Session Completions. Works with local servers such as LM Studio or Ollama."],
-  ["openai-responses", "OpenAI Responses API."],
-  ["anthropic-messages", "Anthropic Messages API."],
-]);
+function fieldDefaults(settings: Settings, api: string): ProviderConnection {
+  return Object.fromEntries(
+    (settings.protocols?.[api]?.fields ?? [])
+      .filter((field) => field.defaultValue)
+      .map((field) => [field.key, field.defaultValue]),
+  );
+}
 
 function slug(name: string) {
   return name
@@ -78,7 +74,13 @@ export function ProviderDialog({
   const picked = choice && choice !== "browse-cli" ? choice : null;
   const kind = initial ? (initial.api === "oar" ? "oar" : initial.api ? "custom" : "builtin") : picked?.kind;
   const builtin = initial?.id ?? "";
-  const directory = picked?.kind === "custom" ? picked.directory : undefined;
+
+  const directory = existing?.directoryId
+    ? settings.directory?.find((item) => item.id === existing.directoryId)
+    : picked?.kind === "custom"
+      ? picked.directory
+      : undefined;
+
   const directoryId = existing?.directoryId ?? directory?.id;
   const [connection, setConnection] = useState<ProviderConnection>(initial?.connection ?? {});
   const [sessionToken, setSessionToken] = useState("");
@@ -87,69 +89,32 @@ export function ProviderDialog({
   const [idEdited, setIdEdited] = useState(false);
   const [nameEdited, setNameEdited] = useState(false);
   const [advanced, setAdvanced] = useState(false);
-  const defaultApi = apis.includes("openai-completions") ? "openai-completions" : (apis[0] ?? "");
-  const missingAzureAddress = initial?.directoryId === "azure" && !initial.baseUrl;
-  const missingCloudflareAccount = initial?.baseUrl.includes("{CLOUDFLARE_");
-
-  const initialApi = missingAzureAddress
-    ? "azure-openai"
-    : missingCloudflareAccount
-      ? "openai-completions"
-      : initial?.api;
-
+  const defaultApi = apis.find((value) => settings.protocols?.[value]?.default) ?? apis[0] ?? "";
+  const initialApi = initial?.setupApi ?? initial?.api;
   const [api, setApi] = useState(initialApi && initialApi !== "oar" ? initialApi : defaultApi);
-  const [url, setUrl] = useState(missingCloudflareAccount ? "" : (initial?.baseUrl ?? ""));
+  const [apiMode, setApiMode] = useState(initial?.apiMode);
+  const [url, setUrl] = useState(initial?.setupApi ? "" : (initial?.baseUrl ?? ""));
   const [args, setArgs] = useState(initial?.args ?? "");
 
   const [runnerId, setRunnerId] = useState(initial?.runnerId === "local" ? "" : (initial?.runnerId ?? ""));
 
-  const connectionFields = [
-    ...(api === "azure-openai"
-      ? ([
-          ["resource", "Azure resource"],
-          ["deployment", "Deployment"],
-          ["apiVersion", "API version"],
-        ] as const)
-      : []),
-    ...(api === "bedrock-converse-stream"
-      ? ([
-          ["region", "AWS region"],
-          ["accessKeyId", "Access key ID (optional)"],
-        ] as const)
-      : []),
-    ...(directoryId === "cloudflare-workers-ai" || directoryId === "cloudflare-ai-gateway"
-      ? ([["accountId", "Cloudflare account ID"]] as const)
-      : []),
-    ...(directoryId === "cloudflare-ai-gateway" ? ([["gatewayId", "Cloudflare gateway ID"]] as const) : []),
-  ];
+  const protocol = settings.protocols?.[api];
+
+  const connectionFields = [...(protocol?.fields ?? []), ...(directory?.fields ?? [])];
 
   const endpointChanged =
     !!existing?.api &&
     existing.api !== "oar" &&
     (existing.api !== api ||
       existing.baseUrl !== url.trim() ||
-      connectionFields.some(([field]) => (existing.connection?.[field] ?? "") !== (connection[field] ?? "")));
+      (!!existing.legacyRoute && !!apiMode) ||
+      connectionFields.some(({ key }) => (existing.connection?.[key] ?? "") !== (connection[key] ?? "")));
 
-  const derivedBase =
-    (api === "azure-openai" && !!connection.resource) ||
-    (api === "bedrock-converse-stream" && !!connection.region) ||
-    (!!connection.accountId &&
-      (directoryId === "cloudflare-workers-ai" ||
-        (directoryId === "cloudflare-ai-gateway" && !!connection.gatewayId)));
-
-  const requiresKey =
-    !!directoryId ||
-    (endpointChanged && existing?.keySet) ||
-    api === "azure-openai" ||
-    api === "bedrock-converse-stream";
-
-  const keyLabel =
-    api === "bedrock-converse-stream"
-      ? connection.accessKeyId
-        ? "AWS secret access key"
-        : "AWS bearer token"
-      : "API Key";
-
+  const addressFields = connectionFields.filter((field) => field.address);
+  const derivedBase = addressFields.length > 0 && addressFields.every(({ key }) => connection[key]);
+  const requiresKey = !!directoryId || (endpointChanged && existing?.keySet) || protocol?.requiresKey;
+  const keyLabel = (connection.accessKeyId && protocol?.accessKeyLabel) || protocol?.keyLabel || "API Key";
+  const manualOnly = protocol?.discovery === false && !directoryId;
   const savedKey = existing?.keySet && !endpointChanged;
   const [key, setKey] = useState("");
   const [replace, setReplace] = useState(!initial?.keySet);
@@ -226,22 +191,21 @@ export function ProviderDialog({
     if (isCli) {
       if (invalidRuntime) errors.args = "Enter one runtime name without spaces or a leading dash.";
     } else {
-      const materialized = derivedBase && (!url.trim() || url.includes("{CLOUDFLARE_"));
+      const keepLegacy = existing?.legacyRoute && !endpointChanged;
+      const problem = !url.trim() && (derivedBase || keepLegacy) ? "" : urlError(url.trim());
 
-      const keepsLegacyBedrock =
-        api === "bedrock-converse-stream" && !!existing && !endpointChanged && !url.trim();
+      const missing = connectionFields.find(
+        (field) => (field.required || (field.address && !url.trim())) && !connection[field.key],
+      );
 
-      const problem = materialized || keepsLegacyBedrock ? "" : urlError(url.trim());
+      if (missing && !keepLegacy) errors.url = `Enter ${missing.label}.`;
 
       if (requiresKey && !savedKey && !key.trim()) errors.key = "Enter a key for this connection.";
 
-      if (problem) errors.url = problem;
+      if (problem && !errors.url) errors.url = problem;
     }
 
-    if (
-      (!allModels || (!directoryId && (api === "azure-openai" || api === "bedrock-converse-stream"))) &&
-      !models.length
-    )
+    if ((!allModels || manualOnly) && !models.length)
       errors.models = "Choose at least one model, or enable all models.";
 
     if (!isCli && !errors.models) {
@@ -276,7 +240,7 @@ export function ProviderDialog({
 
     if (directoryId) return { directoryId, api };
 
-    if (api === "azure-openai" || api === "bedrock-converse-stream") return null;
+    if (manualOnly && kind !== "oar") return null;
 
     if (kind === "oar") {
       return invalidRuntime ? null : { api: kind, command: "dex-oar", args: args.trim(), runnerId };
@@ -290,7 +254,19 @@ export function ProviderDialog({
           baseUrl: url.trim(),
           apiKey: key.trim() || undefined,
         };
-  }, [kind, directoryId, endpointChanged, existing?.id, api, url, key, invalidRuntime, args, runnerId]);
+  }, [
+    kind,
+    directoryId,
+    manualOnly,
+    endpointChanged,
+    existing?.id,
+    api,
+    url,
+    key,
+    invalidRuntime,
+    args,
+    runnerId,
+  ]);
 
   function choose(next: ProviderChoice | "browse-cli" | null) {
     setAdvanced(false);
@@ -310,7 +286,8 @@ export function ProviderDialog({
     setRunnerId(runtime && runtime.runnerId !== "local" ? runtime.runnerId : "");
     setArgs(runtime?.runtime ?? "");
     setApi(entry?.api ?? defaultApi);
-    setConnection(entry?.api === "bedrock-converse-stream" ? { region: "us-east-1" } : {});
+    setConnection(fieldDefaults(settings, entry?.api ?? defaultApi));
+    setApiMode(entry ? "auto" : undefined);
     setUrl(entry?.baseUrl.includes("{") ? "" : (entry?.baseUrl ?? ""));
     setSessionToken("");
     setKey("");
@@ -340,6 +317,7 @@ export function ProviderDialog({
 
     const customBody = {
       api,
+      apiMode,
       baseUrl: url.trim(),
       apiKey: key.trim(),
       directoryId,
@@ -490,7 +468,7 @@ export function ProviderDialog({
             }}
           >
             <fieldset disabled={save.isPending} className="flex min-w-0 flex-col gap-4">
-              {connectionFields.map(([field, label]) => (
+              {connectionFields.map(({ key: field, label, address }) => (
                 <Field key={field} label={label}>
                   {({ id: inputId }) => (
                     <Input
@@ -501,7 +479,7 @@ export function ProviderDialog({
                         setKey("");
                         setSessionToken("");
 
-                        if (["resource", "accountId", "gatewayId", "region"].includes(field)) setUrl("");
+                        if (address) setUrl("");
                       }}
                     />
                   )}
@@ -522,7 +500,7 @@ export function ProviderDialog({
                       aria-describedby={describedBy}
                       aria-invalid={invalid}
                       className="font-mono"
-                      placeholder={examples.get(api)}
+                      placeholder={protocol?.example}
                       value={url}
                       onChange={(e) => {
                         const value = e.target.value;
@@ -584,8 +562,8 @@ export function ProviderDialog({
                 </Field>
               )}
 
-              {api === "bedrock-converse-stream" && connection.accessKeyId && (!savedKey || replace) && (
-                <Field label="AWS session token" hint="Optional for long-term access keys.">
+              {protocol?.sessionTokenLabel && connection.accessKeyId && (!savedKey || replace) && (
+                <Field label={protocol.sessionTokenLabel} hint="Optional for long-term access keys.">
                   {({ id: inputId }) => (
                     <Input
                       id={inputId}
@@ -716,19 +694,33 @@ export function ProviderDialog({
                           </Field>
                         )
                       ) : (
-                        <Field label="Protocol" hint={existing ? undefined : notes.get(api)}>
+                        <Field
+                          label="Protocol"
+                          hint={existing || apiMode === "auto" ? undefined : protocol?.hint}
+                        >
                           {({ id: field, describedBy }) => (
                             <Select
                               id={field}
                               aria-describedby={describedBy}
-                              value={api}
+                              value={apiMode === "auto" ? "auto" : api}
                               onChange={(e) => {
-                                setApi(e.target.value);
-                                setConnection({});
+                                const next = e.target.value === "auto" ? directory?.api : e.target.value;
+
+                                if (!next) return;
+                                setApiMode(
+                                  directoryId ? (e.target.value === "auto" ? "auto" : "explicit") : undefined,
+                                );
+
+                                if (next === api) return;
+                                setApi(next);
+                                setConnection(fieldDefaults(settings, next));
                                 setKey("");
                                 setSessionToken("");
                               }}
                             >
+                              {(directory?.api || apiMode === "auto") && (
+                                <option value="auto">Automatic by model</option>
+                              )}
                               {apis.map((value) => (
                                 <option key={value} value={value}>
                                   {settings.apis[value]}

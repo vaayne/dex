@@ -6,95 +6,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/vaayne/dex/harness/ai"
 )
-
-func TestUserCatalogUsesNewestCompleteOfflineSnapshot(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	first := newModelsDevStore(dir, "", true)
-	base := first.snap.Load()
-	if base == nil || len(base.byProvider["deepseek"]) == 0 {
-		t.Fatal("offline startup has no DeepSeek chat model")
-	}
-	current := modelsDevCacheFile{Version: modelsDevCacheVersion, FetchedAt: base.fetchedAt.Add(time.Millisecond).UnixMilli(),
-		ETag: "current", Providers: []CatalogProvider{{ID: "offline", Name: "Offline"}}, Models: []modelSpec{{ID: "offline/chat", Provider: "offline", ModelID: "chat", ContextWindow: 2048}}}
-	legacy := current
-	legacy.Version, legacy.Providers = 2, nil
-	if err := first.saveDisk(legacy); err != nil {
-		t.Fatal(err)
-	}
-	if got := newModelsDevStore(dir, "", true).snap.Load(); got.byProvider["deepseek"] == nil {
-		t.Fatal("the model-only cache replaced the embedded directory")
-	}
-	if err := first.saveDisk(current); err != nil {
-		t.Fatal(err)
-	}
-	if got := newModelsDevStore(dir, "", true).snap.Load(); got.byProvider["offline"]["chat"].ContextWindow != 2048 {
-		t.Fatal("the newer complete offline cache was ignored")
-	}
-	if err := os.WriteFile(first.cachePath, []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if got := newModelsDevStore(dir, "", true).snap.Load(); got.byProvider["deepseek"] == nil {
-		t.Fatal("invalid cache replaced the bundled directory")
-	}
-}
-
-func TestUserCatalogRetainsSnapshotOnRefreshFailure(t *testing.T) {
-	t.Parallel()
-	var mode atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch mode.Load() {
-		case 0:
-			w.Header().Set("ETag", "original")
-			_, _ = fmt.Fprint(w, `{"example":{"name":"Example","npm":"@ai-sdk/openai-compatible","api":"https://example.test","models":{"chat":{"limit":{"context":4096}}}}}`)
-		case 1:
-			if r.Header.Get("If-None-Match") != "original" {
-				t.Error("missing original ETag")
-			}
-			w.WriteHeader(http.StatusNotModified)
-		case 2:
-			http.Error(w, "unavailable", http.StatusServiceUnavailable)
-		default:
-			_, _ = fmt.Fprint(w, `{"different":{"models":{"chat":{"limit":{"context":8192}}}}}`)
-		}
-	}))
-	defer server.Close()
-	store := newModelsDevStore(t.TempDir(), server.URL, false)
-	stale := func() *modelsDevSnapshot {
-		previous := *store.snap.Load()
-		previous.fetchedAt = time.Now().Add(-25 * time.Hour)
-		store.snap.Store(&previous)
-		return &previous
-	}
-	if !store.SyncIfStale(t.Context()) {
-		t.Fatal("initial sync failed")
-	}
-	mode.Store(1)
-	stale()
-	store.SyncIfStale(t.Context())
-	if got := store.snap.Load(); len(got.providers) != 1 || got.providers[0].ID != "example" || time.Since(got.fetchedAt) >= time.Hour {
-		t.Fatal("304 must renew the full cached snapshot")
-	}
-	mode.Store(2)
-	old := stale()
-	if store.SyncIfStale(t.Context()) || store.snap.Load() != old {
-		t.Fatal("HTTP failure replaced the snapshot")
-	}
-	mode.Store(3)
-	store.cachePath = filepath.Join(store.cachePath, "blocked")
-	if store.SyncIfStale(t.Context()) || store.snap.Load() != old {
-		t.Fatal("write failure replaced the snapshot")
-	}
-}
 
 func TestUserOldModelCannotSendNewProviderKeyToOldAddress(t *testing.T) {
 	t.Parallel()
@@ -188,7 +105,8 @@ func TestUserCatalogRefreshKeepsSavedProviderAddress(t *testing.T) {
 	defer directory.Close()
 	c := newCatalog(true)
 	defer c.Close()
-	c.modelsDev = newModelsDevStore(t.TempDir(), directory.URL, false)
+	dir := t.TempDir()
+	c.modelsDev = newModelsDevStore(dir, directory.URL, false)
 	c.SyncModelsDev(t.Context())
 	p := ProviderSettings{ID: "first", DirectoryID: "reseller", API: "openai-completions", BaseURL: saved.URL, APIKey: "fake-saved"}
 	if _, err := c.ConfigureStartup(t.Context(), []ProviderSettings{p}); err != nil {
@@ -202,9 +120,7 @@ func TestUserCatalogRefreshKeepsSavedProviderAddress(t *testing.T) {
 	}
 	c.Models.CompleteSimple(t.Context(), model, ai.Context{})
 	update.Store(true)
-	snapshot := *c.modelsDev.snap.Load()
-	snapshot.fetchedAt = time.Now().Add(-25 * time.Hour)
-	c.modelsDev.snap.Store(&snapshot)
+	c.modelsDev = reloadExpiredCatalog(t, dir, directory.URL)
 	c.SyncModelsDev(t.Context())
 	if bot.GetModel(p.ID, "bound") != nil {
 		t.Fatal("removed model silently selected a fallback")

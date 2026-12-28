@@ -105,6 +105,14 @@ test("the owner saves offline directory models and a manual model ID", async ({ 
     const edit = screen.getByRole("dialog", "Edit DeepSeek");
     await expect(edit.getByRole("checkbox", "manual-private-id")).toBeVisible();
     await expect(edit.getByRole("button", "Replace key")).toBeVisible();
+    await edit.getByRole("button", "Advanced").click();
+    const protocol = edit.getByLabel("Protocol", { exact: true });
+    await expect(protocol).toHaveValue("auto");
+    await protocol.selectOption({ value: "openai-completions" });
+    await edit.getByRole("button", "Save changes").click();
+    await screen.getByRole("button", "Edit DeepSeek").click();
+    await edit.getByRole("button", "Advanced").click();
+    await expect(protocol).toHaveValue("openai-completions");
   } finally {
     await deleteProvider({ client, path: { providerId: "deepseek-connection" } });
   }
@@ -119,6 +127,8 @@ test("the owner can connect xAI and Cerebras and find unsupported Google", async
   await screen.getByRole("button", "SpaceXSI", { exact: true }).click();
   await expect(screen.getByLabel("API Base", { exact: true })).toHaveValue("https://api.x.ai/v1");
   await screen.getByRole("button", "Advanced").click();
+  await expect(screen.getByLabel("Protocol", { exact: true })).toHaveValue("auto");
+  await screen.getByLabel("Protocol", { exact: true }).selectOption({ value: "openai-responses" });
   await expect(screen.getByLabel("Protocol", { exact: true })).toHaveValue("openai-responses");
 
   await screen.getByRole("button", "Change provider").click();
@@ -126,7 +136,7 @@ test("the owner can connect xAI and Cerebras and find unsupported Google", async
   await screen.getByRole("button", "Cerebras", { exact: true }).click();
   await expect(screen.getByLabel("API Base", { exact: true })).toHaveValue("https://api.cerebras.ai/v1");
   await screen.getByRole("button", "Advanced").click();
-  await expect(screen.getByLabel("Protocol", { exact: true })).toHaveValue("openai-completions");
+  await expect(screen.getByLabel("Protocol", { exact: true })).toHaveValue("auto");
 
   await screen.getByRole("button", "Change provider").click();
   await search.fill("google");
