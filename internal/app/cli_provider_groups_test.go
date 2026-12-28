@@ -528,3 +528,55 @@ func TestUserDisconnectsAfterClaimBeforePin(t *testing.T) {
 		})
 	}
 }
+
+func TestCLIProviderGroupDoesNotDispatchFallbackAfterTaskRunnerRevocation(t *testing.T) {
+	t.Parallel()
+	log := t.TempDir()
+	firstProbe := filepath.Join(log, "first-probe")
+	fallbackProbe := filepath.Join(log, "fallback-probe")
+	release := filepath.Join(log, "release")
+	local := groupOARFixture(t, "null", filepath.Join(log, "local"))
+	local = strings.Replace(local, `case "runtime.accountUsage":`, fmt.Sprintf(`case "runtime.accountUsage":
+      fs.writeFileSync(%q, "probing");
+      while (!fs.existsSync(%q)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+`, fallbackProbe, release), 1)
+	remote := groupOARFixture(t, "null", filepath.Join(log, "mini"))
+	remote = strings.Replace(remote, `case "runtime.accountUsage":`, fmt.Sprintf(`case "runtime.accountUsage":
+      fs.writeFileSync(%q, "probing");
+      return;
+`, firstProbe), 1)
+	d, first, _ := startReconnectGroup(t, local, remote)
+	t.Cleanup(func() { _ = os.WriteFile(release, nil, 0o600) })
+
+	workspace := enrollMachine(t, d)
+	workspace.connect(d)
+	id := newMachineCLISession(t, d, "", "")
+	task, conn := seedTaskWorkspace(t, d, workspace, id, filepath.Join(workspace.state, "workspace"))
+	request := d.send(t, id, "private Task work")
+	waitTaskFile(t, firstProbe)
+	input, err := sqlc.New(conn).GetSubmission(t.Context(), request)
+	if err != nil || !input.AdmittedAt.Valid {
+		t.Fatalf("input not admitted before first candidate: %+v, %v", input, err)
+	}
+
+	// Disconnect the first account before it receives input. Revoke the grant
+	// while the fallback candidate is being considered, before it can dispatch.
+	first.disconnect()
+	waitTaskFile(t, fallbackProbe)
+	writeTaskRunnerFixture(t, conn, "UPDATE task_runner_sessions SET revoked_at = 1 WHERE task_id = ? AND session_id = ?", task.Id, id)
+	if err := os.WriteFile(release, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if receipt := waitResultSubmission(t, conn, request, "unanswered"); !strings.Contains(receipt.reason, "runner access denied") {
+		t.Fatalf("revoked CLI Turn settled with reason %q", receipt.reason)
+	}
+	attempt, err := sqlc.New(conn).GetCliAttempt(t.Context(), request)
+	if err != nil || !attempt.Failure.Valid || attempt.Unsent != 0 || attempt.ProviderID != "" {
+		t.Fatalf("CLI attempt dispatched or stayed queued: %+v, %v", attempt, err)
+	}
+	for _, account := range []string{"mini", "local"} {
+		if _, err := os.Stat(filepath.Join(log, account)); !os.IsNotExist(err) {
+			t.Fatalf("unexpected %s input: %v", account, err)
+		}
+	}
+}

@@ -5,6 +5,7 @@ import { createTask, updateTask } from "../api/generated/sdk.gen";
 import type { Bot, TaskCreate } from "../api/generated/types.gen";
 import { invalidateTasks } from "../lib/change-stream";
 import { playHaptic } from "../lib/native-host";
+import { errorText } from "../lib/queries";
 import { TaskRunnerFields, taskRunnerConfig, type TaskRunnerMode } from "./task-runner-fields";
 import { Failure } from "./feedback";
 import { Button } from "./ui/button";
@@ -27,7 +28,11 @@ export function QuickAddTask({
   const client = useQueryClient();
   const runnerFields = useId();
   const [runnerOpen, setRunnerOpen] = useState(false);
-  const [startFailure, setStartFailure] = useState<{ key: string; error: unknown } | null>(null);
+
+  const [startFailure, setStartFailure] = useState<{ key: string; revision?: number; error: unknown } | null>(
+    null,
+  );
+
   const [mode, setMode] = useState<TaskRunnerMode>("default");
   const assigneeBotId = selected || bots.find((item) => item.id === bot)?.id || bots[0]?.id || "";
 
@@ -38,7 +43,10 @@ export function QuickAddTask({
         throwOnError: true,
       }),
     onSuccess: async ({ data }) => {
-      if (data.startError) setStartFailure({ key: data.key, error: data.startError });
+      if (data.startError) {
+        setStartFailure({ key: data.key, revision: data.revision, error: data.startError });
+      }
+
       setTitle("");
       setRunnerOpen(false);
       setMode("default");
@@ -48,15 +56,31 @@ export function QuickAddTask({
   });
 
   const retryStart = useMutation({
-    mutationFn: (key: string) =>
-      updateTask({ path: { taskKey: key }, body: { status: "in_progress" }, throwOnError: true }),
-    onSuccess: async () => {
-      setStartFailure(null);
+    mutationFn: async ({ key, revision }: { key: string; revision: number }) => {
+      const { error, response } = await updateTask({
+        path: { taskKey: key },
+        headers: { "If-Match": revision },
+        body: { status: "in_progress" },
+      });
+
+      if (response?.status === 409 || response?.status === 412) return "conflict";
+
+      if (error) throw new Error(errorText(error));
+
+      return "started";
+    },
+    onSuccess: async (outcome, { key }) => {
+      setStartFailure(
+        outcome === "conflict"
+          ? { key, error: "This task changed. Open the task to review its current status." }
+          : null,
+      );
       await invalidateTasks(client);
     },
-    onError: (error, key) => setStartFailure({ key, error }),
+    onError: (error, task) => setStartFailure({ ...task, error }),
   });
 
+  const revision = startFailure?.revision;
   const canSubmit = Boolean(assigneeBotId && title.trim() && !create.isPending && !retryStart.isPending);
 
   return (
@@ -144,16 +168,18 @@ export function QuickAddTask({
       {create.error ? <Failure title="Could not create task" error={create.error} /> : null}
       {startFailure ? (
         <Failure title={`Task ${startFailure.key} was saved. Start failed.`} error={startFailure.error}>
-          <Button
-            type="button"
-            size="xs"
-            variant="secondary"
-            className="mt-1"
-            disabled={retryStart.isPending || create.isPending}
-            onClick={() => retryStart.mutate(startFailure.key)}
-          >
-            Retry Start
-          </Button>
+          {revision !== undefined ? (
+            <Button
+              type="button"
+              size="xs"
+              variant="secondary"
+              className="mt-1"
+              disabled={retryStart.isPending || create.isPending}
+              onClick={() => retryStart.mutate({ key: startFailure.key, revision })}
+            >
+              Retry Start
+            </Button>
+          ) : null}
         </Failure>
       ) : null}
     </div>

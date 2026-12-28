@@ -5,8 +5,8 @@ import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import { chromium } from "playwright-core";
 import { createClient } from "../src/api/generated/client";
-import { createBot } from "../src/api/generated/sdk.gen";
-import type { TaskCreate, TaskRunnerWorkspace } from "../src/api/generated/types.gen";
+import { createBot, updateTask } from "../src/api/generated/sdk.gen";
+import type { TaskCreate, TaskList, TaskRunnerWorkspace } from "../src/api/generated/types.gen";
 
 test("selects a Task Runner on Board and revokes collaborators and Sessions", async ({ app, browser }) => {
   await app.open("/board");
@@ -36,9 +36,13 @@ test("selects a Task Runner on Board and revokes collaborators and Sessions", as
     };
 
     let request: TaskCreate | undefined;
-    let taskKey: string | undefined;
+    let taskKey = "";
+    let revision = 0;
+    let staleStartStatus: number | undefined;
     let posts = 0;
-    const starts: { path: string; body: unknown }[] = [];
+    const starts: { path: string; body: unknown; ifMatch: string | undefined }[] = [];
+
+    await page.route("**/api/events/stream", (route) => route.abort());
 
     await page.route("**/api/settings/docker-runners/hosts", (route) =>
       route.fulfill({
@@ -60,13 +64,29 @@ test("selects a Task Runner on Board and revokes collaborators and Sessions", as
 
       const saved = await response.json();
       taskKey = saved.key;
+      revision = saved.revision;
       await route.fulfill({ response, json: { ...saved, startError: "Docker host is offline" } });
     });
     await page.route(/\/api\/tasks\/T-\d+/, async (route) => {
       const path = new URL(route.request().url()).pathname;
 
       if (route.request().method() === "PATCH") {
-        starts.push({ path, body: route.request().postDataJSON() });
+        starts.push({
+          path,
+          body: route.request().postDataJSON(),
+          ifMatch: route.request().headers()["if-match"],
+        });
+
+        if (posts === 2) {
+          const stale = await route.fetch();
+
+          staleStartStatus = stale.status();
+
+          // Exercise the 409 response in addition to the API's 412 revision check.
+          if (stale.status() === 412) return route.fulfill({ response: stale, status: 409 });
+
+          return route.fulfill({ response: stale });
+        }
 
         return route.continue();
       }
@@ -129,7 +149,9 @@ test("selects a Task Runner on Board and revokes collaborators and Sessions", as
     await failure.getByRole("button", { name: "Retry Start" }).click();
     await failure.waitFor({ state: "hidden" });
     expect(posts).toBe(1);
-    expect(starts).toEqual([{ path: `/api/tasks/${taskKey}`, body: { status: "in_progress" } }]);
+    expect(starts).toEqual([
+      { path: `/api/tasks/${taskKey}`, body: { status: "in_progress" }, ifMatch: String(revision) },
+    ]);
     await page.getByRole("link", { name: new RegExp(title) }).click();
     expect(request?.status).toBe("in_progress");
     expect(request?.runnerConfig).toMatchObject({
@@ -158,6 +180,48 @@ test("selects a Task Runner on Board and revokes collaborators and Sessions", as
     await remove.waitFor({ state: "hidden" });
     await panel.getByRole("button", { name: "Revoke Session 273 access" }).click();
     await panel.getByText("Revoked", { exact: true }).waitFor();
+
+    await page.goto(origin + "/board");
+    const cancelledTitle = `Cancelled before retry ${run}`;
+
+    await page.getByRole("button", { name: "Runner settings" }).click();
+    await page.getByLabel("Start", { exact: true }).selectOption("in_progress");
+    await page.getByLabel("Task title").fill(cancelledTitle);
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await failure.waitFor();
+    await page.getByRole("link", { name: new RegExp(cancelledTitle) }).waitFor();
+
+    const { data: cancelled } = await updateTask({
+      client,
+      path: { taskKey },
+      headers: { "If-Match": revision },
+      body: { status: "cancelled" },
+      throwOnError: true,
+    });
+
+    expect(cancelled.status).toBe("cancelled");
+
+    const refreshed = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === "/api/tasks" && response.request().method() === "GET",
+    );
+
+    await failure.getByRole("button", { name: "Retry Start" }).click();
+    const conflict = page.getByRole("alert").filter({ hasText: "This task changed" });
+
+    await conflict.waitFor();
+    expect(await conflict.getByRole("button", { name: "Retry Start" }).count()).toBe(0);
+    const board: TaskList = await (await refreshed).json();
+
+    expect(board.tasks.find((task) => task.key === taskKey)?.status).toBe("cancelled");
+    expect(staleStartStatus).toBe(412);
+    expect(posts).toBe(2);
+    expect(starts).toHaveLength(2);
+    expect(starts[1]).toEqual({
+      path: `/api/tasks/${taskKey}`,
+      body: { status: "in_progress" },
+      ifMatch: String(revision),
+    });
   } finally {
     await chromiumBrowser.close();
   }
