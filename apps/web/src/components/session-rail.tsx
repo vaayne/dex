@@ -376,7 +376,7 @@ export function SessionRail({
                           size="sm"
                           className="text-muted-foreground"
                           disabled={loading}
-                          onClick={() => setFilter({ ...filter, limit: filter.limit + 25 })}
+                          onClick={() => setFilter({ ...filter, limit: Math.max(30, filter.limit * 2) })}
                         >
                           Show more · {extra}
                         </Button>

@@ -63,7 +63,8 @@ open Work in a right drawer. The visible panel reads one Owner-scoped page from
 `GET /api/work/sessions`. The server filters before it groups Sessions and Tasks. A Task shares its row with the current delivery Session or
 the last delivery Session of the same Bot after delivery ends. A Task wake
 identifies this history. Other linked Sessions keep their own rows. Recent
-shows five roots by default. Show more requests 25 additional roots. Each
+shows five roots by default. Show more requests 30 roots first, then doubles
+the limit to keep cumulative transfer linear as the list grows. Each
 response replaces the visible prefix so activity cannot split a group or
 duplicate a row across pages. Search shows all matches. Mark all read uses
 the matching unread IDs from the full scope, including collapsed groups. Main stays in Bot
