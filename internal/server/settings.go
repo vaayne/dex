@@ -23,6 +23,7 @@ func (h *handler) GetSettings(ctx context.Context, _ api.GetSettingsRequestObjec
 		ProviderGroups: s.ProviderGroups,
 		Providers:      make([]api.Provider, len(s.Providers)),
 		Builtins:       make([]api.ProviderInfo, len(s.Builtins)),
+		Directory:      &s.Directory,
 		Apis:           s.APIs,
 		ContextWindow:  s.ContextWindow,
 		QuietHours:     api.QuietHours{Start: s.QuietHours.Start, End: s.QuietHours.End, Timezone: s.QuietHours.Timezone},
@@ -107,9 +108,13 @@ func onePasswordView(o settings.OnePassword) api.OnePassword {
 
 func providerView(p settings.Provider) api.Provider {
 	out := api.Provider{
-		Generation: optional(p.Generation),
-		Id:         p.ID, Name: p.Name, Api: p.API, BaseUrl: p.BaseURL, KeySet: p.KeySet, Models: p.Models,
+		Generation:  optional(p.Generation),
+		DirectoryId: optional(p.DirectoryID), SessionTokenSet: optionalBool(p.SessionTokenSet),
+		Id: p.ID, Name: p.Name, Api: p.API, BaseUrl: p.BaseURL, KeySet: p.KeySet, Models: p.Models,
 		Command: optional(p.Command), Args: optional(p.Args), RunnerId: optional(p.RunnerID), ModelCount: &p.ModelCount, Error: optional(p.Error),
+	}
+	if (p.Connection != engine.ProviderConnection{}) {
+		out.Connection = &p.Connection
 	}
 	if p.CLICapabilities != nil {
 		out.CliCapabilities = &api.CLICapabilities{
@@ -152,8 +157,12 @@ func (h *handler) SetProvider(ctx context.Context, req api.SetProviderRequestObj
 			}
 		}
 	}
+	var connection engine.ProviderConnection
+	if b.Connection != nil {
+		connection = *b.Connection
+	}
 	p, err := h.Settings.SetProvider(ctx, settings.Provider{
-		ID: req.ProviderId, API: b.Api, Name: deref(b.Name), BaseURL: deref(b.BaseUrl),
+		ID: req.ProviderId, DirectoryID: deref(b.DirectoryId), Connection: connection, SessionToken: deref(b.SessionToken), API: b.Api, Name: deref(b.Name), BaseURL: deref(b.BaseUrl),
 		APIKey: deref(b.ApiKey), Command: deref(b.Command), Args: deref(b.Args),
 		RunnerID: deref(b.RunnerId),
 		Models:   derefSlice(b.Models), ModelConfigs: modelConfigs,

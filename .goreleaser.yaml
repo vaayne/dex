@@ -5,6 +5,7 @@ before:
   hooks:
     - mise run build web
     - mise run build dexoar
+    - mise run build catalog
 
 builds:
   - id: dex

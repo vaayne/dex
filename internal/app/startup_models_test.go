@@ -43,7 +43,7 @@ data: [DONE]
 				return
 			}
 			if fail {
-				http.Error(w, "SECRET remote failure", http.StatusServiceUnavailable)
+				http.Error(w, "fake-private-startup-provider-value remote failure", http.StatusServiceUnavailable)
 				return
 			}
 		}
@@ -54,9 +54,9 @@ data: [DONE]
 	data, home := t.TempDir(), t.TempDir()
 	first := startDexHome(t, app.Config{DataDir: data}, home)
 	first.setModel(t, "echo")
-	first.must(t, http.MethodPut, "/api/settings/providers/lan", map[string]any{"api": "openai-completions", "baseUrl": endpoint.URL, "apiKey": "SECRET"}, nil)
+	first.must(t, http.MethodPut, "/api/settings/providers/lan", map[string]any{"api": "openai-completions", "baseUrl": endpoint.URL, "apiKey": "fake-private-startup-provider-value"}, nil)
 	first.must(t, http.MethodPut, "/api/settings/providers/fixed", map[string]any{"api": "openai-completions", "baseUrl": endpoint.URL, "models": []string{"static"}}, nil)
-	first.must(t, http.MethodPut, "/api/settings/providers/openai", map[string]any{"apiKey": "SECRET", "models": []string{"my-id"}}, nil)
+	first.must(t, http.MethodPut, "/api/settings/providers/openai", map[string]any{"apiKey": "fake-private-startup-provider-value", "models": []string{"my-id"}}, nil)
 	first.must(t, http.MethodPut, "/api/bots/default", map[string]string{"name": "Dex", "provider": "lan", "modelId": "remote", "thinkingLevel": "off"}, nil)
 	savedSession := first.newSessionWithMessage(t, "before restart")
 	first.watch(t, savedSession).until(t, "saved native dynamic conversation", answered("remote answer"))
@@ -176,7 +176,7 @@ func TestUserStartupDiscoveryFailureAppearsInSettings(t *testing.T) {
 	release()
 	eventually(t, "provider discovery error", func() (bool, any) {
 		status, body := d.call(t, http.MethodGet, "/api/settings", nil)
-		if strings.Contains(body, "SECRET") {
+		if strings.Contains(body, "fake-private-startup-provider-value") {
 			t.Fatal("settings exposed discovery secret")
 		}
 		return status == http.StatusOK && strings.Contains(body, "model discovery HTTP 503"), body

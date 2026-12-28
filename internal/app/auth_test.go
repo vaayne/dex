@@ -61,6 +61,14 @@ func TestUserOnNetworkHostNeedsTheStoredToken(t *testing.T) {
 			t.Fatalf("GET %s without a token: %d", path, resp.StatusCode)
 		}
 	}
+	for _, route := range []struct{ method, path string }{
+		{http.MethodPut, "/api/settings/providers/no-token"},
+		{http.MethodPost, "/api/settings/provider-models"},
+	} {
+		if resp := d.request(t, route.method, route.path, `{"api":"openai-completions"}`, nil); resp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("%s %s without a token: %d", route.method, route.path, resp.StatusCode)
+		}
+	}
 	// The web UI files stay public, so the browser can show the sign-in form.
 	if status, body := d.call(t, http.MethodGet, "/", nil); status != http.StatusOK || body != index {
 		t.Fatalf("GET / without a token: status %d, body %q; want %d, %q", status, body, http.StatusOK, index)

@@ -3,8 +3,14 @@ package app_test
 import (
 	"encoding/json/v2"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/vaayne/dex/internal/db"
 )
 
 func TestUserManagesProvidersWithoutExposingKeys(t *testing.T) {
@@ -175,5 +181,80 @@ func TestUserManagesProvidersWithBoundedModelSearch(t *testing.T) {
 	want := model{ID: "vision-11", Context: "256k", MaxOut: "16k", Reasoning: true, Image: true}
 	if detail.ModelCount != 15 || detail.MatchedModels != 1 || detail.Truncated == nil || *detail.Truncated || len(detail.Models) != 1 || detail.Models[0] != want {
 		t.Fatalf("model lookup: %+v, want %+v", detail, want)
+	}
+}
+
+func TestUserUpdatesMigratedProviderWithoutInheritingItsOldRoute(t *testing.T) {
+	t.Parallel()
+	// Given a migrated router with an enabled non-Claude model.
+	type request struct{ path, authorization string }
+	received := make(chan request, 4)
+	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		received <- request{r.URL.Path, r.Header.Get("Authorization")}
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer endpoint.Close()
+	dir := t.TempDir()
+	conn, err := db.Open(t.Context(), filepath.Join(dir, "control.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = conn.ExecContext(t.Context(), `INSERT INTO providers
+ (id,name,api,base_url,api_key,models,created_at,directory_id,legacy_route)
+ VALUES ('openrouter','Router','anthropic-messages',?,'fake-legacy-router','openai/router-model',1,'openrouter','openrouter')`, endpoint.URL+"/old")
+	closeErr := conn.Close()
+	if err != nil || closeErr != nil {
+		t.Fatalf("save fixture: %v %v", err, closeErr)
+	}
+	d := startDex(t, dir, "")
+	main := d.mainSession(t)
+	update := func(fields map[string]string) string {
+		t.Helper()
+		fields["id"] = "openrouter"
+		return taskTool(t, d, main, "provider_update", fields)
+	}
+	checkRequest := func(want request) {
+		t.Helper()
+		d.must(t, http.MethodPut, "/api/bots/default", map[string]string{
+			"name": "Dex", "provider": "openrouter", "modelId": "openai/router-model", "thinkingLevel": "off",
+		}, nil)
+		d.newSessionWithMessage(t, "Verify the provider route")
+		select {
+		case got := <-received:
+			if got != want {
+				t.Errorf("wrong path or credential for %s", got.path)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("configured provider did not receive a request")
+		}
+	}
+
+	// A name change keeps the key and the historical model-specific route.
+	if got := update(map[string]string{"name": "Renamed Router"}); !strings.Contains(got, `"name":"Renamed Router"`) {
+		t.Fatalf("rename: %s", got)
+	}
+	checkRequest(request{"/old/v1/chat/completions", "Bearer fake-legacy-router"})
+
+	// A changed target needs a valid address and a freshly entered key.
+	for _, scenario := range []struct {
+		fields map[string]string
+		want   string
+	}{
+		{map[string]string{"baseUrl": endpoint.URL + "/new", "api": "openai-responses"}, "enter a new API key"},
+		{map[string]string{"baseUrl": endpoint.URL + "/new?invalid=query", "apiKey": "fake-replacement"}, "base URL"},
+	} {
+		if got := update(scenario.fields); !strings.HasPrefix(got, "tool error:") || !strings.Contains(got, scenario.want) {
+			t.Fatalf("changed connection should fail with %q: %s", scenario.want, got)
+		}
+	}
+	if got := update(map[string]string{"baseUrl": endpoint.URL + "/new", "api": "openai-responses", "apiKey": "fake-replacement"}); !strings.HasPrefix(got, "tool: ") {
+		t.Fatalf("replace connection: %s", got)
+	}
+
+	// Then the configured protocol sends to the new endpoint without the old route rewrite.
+	checkRequest(request{"/new/responses", "Bearer fake-replacement"})
+	var legacyRoute string
+	if err := sessionDB(t, d).QueryRowContext(t.Context(), "SELECT legacy_route FROM providers WHERE id = 'openrouter'").Scan(&legacyRoute); err != nil || legacyRoute != "" {
+		t.Fatalf("the updated provider still has a legacy route: %q, %v", legacyRoute, err)
 	}
 }

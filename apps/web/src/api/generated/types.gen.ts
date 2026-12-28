@@ -1610,6 +1610,7 @@ export type RunEvent = {
 export type RunTarget = string;
 
 export type Settings = {
+    directory?: Array<CatalogProvider>;
     /**
      * The providers that the user added, in the order of addition.
      */
@@ -2163,16 +2164,35 @@ export type CliRuntime = {
     resources?: CliResources;
 };
 
+export type CatalogProvider = {
+    id: string;
+    name: string;
+    baseUrl: string;
+    package: string;
+    api?: string;
+    env?: Array<string>;
+};
+
+export type ProviderConnection = {
+    region?: string;
+    accessKeyId?: string;
+    deployment?: string;
+    apiVersion?: string;
+    accountId?: string;
+    gatewayId?: string;
+    resource?: string;
+};
+
 export type Provider = {
+    directoryId?: string;
+    connection?: ProviderConnection;
+    sessionTokenSet?: boolean;
     id: string;
     /**
      * Opaque CLI registration ID.
      */
     generation?: string;
     name: string;
-    /**
-     * Empty for a built-in provider.
-     */
     api: string;
     baseUrl: string;
     /**
@@ -2190,7 +2210,7 @@ export type Provider = {
     cliCapabilities?: CliCapabilities;
     keySet: boolean;
     /**
-     * Built-in providers need explicit IDs. An empty list enables discovery for custom providers.
+     * An empty list uses the directory for catalog instances or endpoint discovery for Generic instances.
      */
     models: Array<string>;
     /**
@@ -2210,6 +2230,12 @@ export type Provider = {
 };
 
 export type ProviderInput = {
+    directoryId?: string;
+    connection?: ProviderConnection;
+    /**
+     * Write-only Bedrock session token.
+     */
+    sessionToken?: string;
     api: string;
     name?: string;
     baseUrl?: string;
@@ -2230,7 +2256,7 @@ export type ProviderInput = {
      */
     apiKey?: string;
     /**
-     * Built-in providers need explicit IDs. An empty list enables discovery for custom providers.
+     * An empty list uses the directory for catalog instances or endpoint discovery for Generic instances.
      *
      */
     models?: Array<string>;
@@ -2243,6 +2269,7 @@ export type ProviderInput = {
 };
 
 export type ProviderModelsInput = {
+    directoryId?: string;
     /**
      * Use the saved key only if apiKey is empty and api and baseUrl match.
      */

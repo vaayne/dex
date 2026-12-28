@@ -34,6 +34,10 @@ func relayAPI(format types.RelayFormat) ModelsStreamFunction {
 			headers["anthropic-version"] = "2023-06-01"
 			token = o.APIKey
 		}
+		key = cmp.Or(model.ProviderMeta.AuthHeader, key)
+		if model.ProviderMeta.API == APIAzureOpenAI {
+			key, token = "api-key", o.APIKey
+		}
 		if o.APIKey != "" && o.APIKey != "none" {
 			headers[key] = token
 		}
@@ -48,6 +52,12 @@ func relayAPI(format types.RelayFormat) ModelsStreamFunction {
 		switch format {
 		case types.RelayFormatOpenAI:
 			endpoint, err = url.JoinPath(base, "chat/completions")
+			if model.ProviderMeta.API == APIAzureOpenAI {
+				endpoint, err = url.JoinPath(base, "openai/deployments", url.PathEscape(model.ProviderMeta.Deployment), "chat/completions")
+				if err == nil {
+					endpoint += "?" + url.Values{"api-version": {model.ProviderMeta.APIVersion}}.Encode()
+				}
+			}
 		case types.RelayFormatOpenAIResponses:
 			endpoint, err = url.JoinPath(base, "responses")
 		case types.RelayFormatClaude:

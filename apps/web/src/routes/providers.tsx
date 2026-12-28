@@ -173,7 +173,16 @@ function ProviderRow({
       >
         <span className="flex min-w-0 items-center gap-2.5">
           <span className="grid size-7 shrink-0 place-items-center">
-            <ProviderLogo kind={p.api && !isCli ? "http" : providerKind(p)} className="size-5 shrink-0" />
+            <ProviderLogo
+              kind={
+                p.directoryId
+                  ? providerKind({ id: p.directoryId, name: p.name })
+                  : p.api && !isCli
+                    ? "http"
+                    : providerKind(p)
+              }
+              className="size-5 shrink-0"
+            />
           </span>
           <span className="flex min-w-0 flex-col">
             <span className="truncate font-medium">{p.name}</span>
@@ -217,6 +226,8 @@ function ProviderRow({
                   args: p.args,
                   runnerId: p.runnerId,
                   baseUrl: p.baseUrl,
+                  directoryId: p.directoryId,
+                  connection: p.connection,
                   modelConfigs: p.modelConfigs,
                 },
               })
