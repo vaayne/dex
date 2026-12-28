@@ -60,6 +60,7 @@ type Config struct {
 	Artifacts                *artifact.Service
 	Live                     *live.Hub
 	DataDir                  string
+	SSHHome                  string
 	Version                  string
 	ReleaseBase              string
 

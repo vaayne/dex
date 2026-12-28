@@ -81,7 +81,7 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 			"DELETE /api/bots/{botId}/channels/telegram/managed/{setupId}":
 			writeError(w, http.StatusForbidden, "the host Telegram Manager is unavailable in account mode")
 			return
-		case "GET /api/system/status":
+		case "GET /api/system/status", "GET /api/settings/runners/ssh-config":
 			admin = true
 		case "GET /api/bots/{botId}/runners", "GET /api/directories", "GET /api/bots/{botId}/projects":
 			if h.Runners == nil {
@@ -103,7 +103,7 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 			"PUT /api/system/settings", "POST /api/system/check-update", "POST /api/system/upgrade",
 			"POST /api/system/restart", "POST /api/system/cancel", "POST /api/system/backup", "GET /api/system/logs",
 			"POST /api/settings/oar-runtimes", "POST /api/settings/oar-setup", "GET /api/settings/preview", "PUT /api/settings/preview",
-			"GET /api/settings/runners/ssh-config", "POST /api/settings/runners/probe":
+			"POST /api/settings/runners/probe":
 			writeError(w, http.StatusForbidden, "host operations are unavailable in account mode")
 			return
 		case "DELETE /api/settings/runners/{runnerId}", "POST /api/settings/runners/{runnerId}/test",

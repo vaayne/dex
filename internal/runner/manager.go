@@ -37,8 +37,6 @@ type TestResult struct {
 // ManagerConfig configures the execution environment Manager.
 type ManagerConfig struct {
 	DataDir string
-	// SSHHome overrides the directory scanned for ~/.ssh/config and key discovery (falls back to OS home).
-	SSHHome string
 	// Queries reads bots and environments. Probes work without it; Open, Stamp, and the bot methods need it.
 	Queries    *sqlc.Queries
 	DB         *sql.DB
@@ -51,7 +49,6 @@ type ManagerConfig struct {
 // and dispatches each environment to its backend.
 type Manager struct {
 	docker   *DockerRunners
-	sshHome  string
 	q        *sqlc.Queries
 	local    *localProvider
 	pienv    *piEnvRuntime
@@ -70,7 +67,6 @@ func NewManager(cfg ManagerConfig) *Manager {
 	e2b := newE2BRuntime(cfg.Queries, cfg.E2BAPIURL, cfg.E2BEnvdURL)
 	return &Manager{
 		docker:  &DockerRunners{db: cfg.DB, q: cfg.Queries, runners: runners},
-		sshHome: cfg.SSHHome,
 		q:       cfg.Queries,
 		local:   newLocalProvider(dataDir, ""),
 		pienv:   pienv,
@@ -86,11 +82,6 @@ func NewManager(cfg ManagerConfig) *Manager {
 
 // Runners returns the enrollment and live sessions of remote machines.
 func (m *Manager) Runners() *Runners { return m.runners }
-
-// DiscoverSSHConfig discovers concrete host entries and private key path candidates under the configured SSH home directory.
-func (m *Manager) DiscoverSSHConfig() (SSHConfigDiscovery, error) {
-	return DiscoverSSHConfig(m.sshHome)
-}
 
 func (m *Manager) backend(kind Kind) (backend, error) {
 	if b, ok := m.backends[kind]; ok {

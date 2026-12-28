@@ -110,7 +110,10 @@ func (h *handler) ProbeRunner(ctx context.Context, req api.ProbeRunnerRequestObj
 }
 
 func (h *handler) DiscoverSshConfig(ctx context.Context, _ api.DiscoverSshConfigRequestObject) (api.DiscoverSshConfigResponseObject, error) { //nolint:revive // implements generated api.StrictServerInterface.
-	disc, err := h.Settings.DiscoverSSHConfig(ctx)
+	if requester(ctx).role != "admin" {
+		return nil, runner.ErrRunnerDenied
+	}
+	disc, err := runner.DiscoverSSHConfig(h.SSHHome)
 	if err != nil {
 		return nil, err
 	}

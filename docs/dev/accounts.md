@@ -124,7 +124,10 @@ bulk seen action use the same user scope. Change events go
 only to that user's stream. Personal Runner, Channel and user settings
 use the same account scope. Administrators can manage Users and Sharing.
 
-Host controls and host plugin execution remain restricted in account mode.
+An administrator can discover the host's SSH configuration. The response
+includes configured aliases and candidate identity file paths. It contains
+no private key contents. A user cannot call this operation.
+Other host controls and host plugin execution remain restricted in account mode.
 The OpenAPI coverage table records route and permission coverage. A route
 probe establishes that the request reaches the designated handler. Each
 feature's tests establish the supported behavior. Earlier batch results
@@ -150,11 +153,25 @@ machine credentials. It rejects new assignments while verified cleanup
 is unavailable. A release or connection close does not prove cleanup.
 A new Bot or Provider with a reused ID needs fresh grants.
 
+## Application and host access
+
+The application uses the caller's user ID for private Sessions, chats,
+Tasks, Memory, uploads, Artifacts and workspaces. An administrator has the
+same ownership checks as a user. These checks apply to the API, database
+queries and tools that access application data.
+
+The host operating system is a separate trust boundary. A local Runner or
+host plugin runs with the Dex process user's OS permissions and can read
+files that user can access. Dex provides no per-account OS sandbox for this
+execution. An operator who can read host files can also read a control
+database backup. The backup API must return metadata only.
+
+## Personal Runners
+
 Personal Outbound Machines use the existing HTTPS connection protocol.
 Only the owner can issue a code, revoke enrollment, delete the Runner or
 read its connection, resources and desktop status. Account mode rejects
-host SSH config discovery and probing. Outbound Machines do not use SSH
-host keys.
+host SSH probing. Outbound Machines do not use SSH host keys.
 
 A machine code and token belong to the personal Runner and the owner's
 account epoch. Legacy enrollments require a new code. Deleting a Runner,

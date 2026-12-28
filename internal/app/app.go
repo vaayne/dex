@@ -276,6 +276,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			AccountDB: conn, AccountChat: chats.For, AccountProviderTransport: cfg.AccountProviderTransport, AccountVault: secrets, Settings: prefs, Tasks: tasks, Sessions: sessions,
 			Automations: automations, Changes: changes, Version: cfg.Version, Events: events, PluginHost: eventHost,
 			Runners: machines, CLIMCP: accountMCP, DataDir: cfg.DataDir, ReleaseBase: cfg.ReleaseBase,
+			SSHHome: cfg.Home,
 			Pairing: channelHub.pairing, Feishu: channelHub.feishu, Wechat: channelHub.wechat, Telegram: channelHub.telegram,
 			ChannelWebhooks: http.HandlerFunc(channelHub.webhook),
 			SkillCatalogURL: cfg.SkillCatalogURL, McpRegistryURL: cfg.McpRegistryURL,
@@ -401,7 +402,6 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	taskTools := taskToolService.Handlers()
 	envs := runner.NewManager(runner.ManagerConfig{
 		DataDir:    cfg.DataDir,
-		SSHHome:    cfg.Home,
 		Queries:    q,
 		DB:         conn,
 		SSHProgram: cfg.SSHProgram,
@@ -770,6 +770,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	envs.Runners().OnOffline(func(string) { changes.Publish(change.TopicSessions, change.TopicBoard) })
 	sessions.ConfigureCLIMCP(cliMCP)
 	a.handler = server.NewWithContext(runCtx, server.Config{
+		SSHHome:                 cfg.Home,
 		CLIMCP:                  cliMCP,
 		WebHandler:              cfg.WebHandler,
 		ChannelWebhooks:         http.HandlerFunc(bots.webhook),

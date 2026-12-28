@@ -55,7 +55,7 @@ func TestUserFindsEveryOpenAPIOperationInAccountRoutes(t *testing.T) {
 		inventory[fields[0]] = entry{fields[1], fields[2]}
 		counts[fields[2]]++
 	}
-	for access, want := range map[string]int{"available": 163, "restricted": 41, "personal-boundary": 1, "webhook": 1} {
+	for access, want := range map[string]int{"any-user": 155, "restricted": 40, "admin-only": 6, "public": 5} {
 		if got := counts[access]; got != want {
 			t.Errorf("%s operations: got %d, want %d", access, got, want)
 		}
@@ -73,6 +73,14 @@ func TestUserFindsEveryOpenAPIOperationInAccountRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
+	claim, err := account.Create(ctx, conn, "owner", "Member", "user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	memberToken, err := account.Claim(ctx, conn, claim)
+	if err != nil {
+		t.Fatal(err)
+	}
 	cfg := Config{
 		AccountDB: conn, AccountChat: func(string) (*account.Chat, error) { return nil, nil },
 		AccountVault: new(vault.Store), Sessions: new(session.Service),
@@ -104,15 +112,15 @@ func TestUserFindsEveryOpenAPIOperationInAccountRoutes(t *testing.T) {
 			}
 			seen[id] = true
 			t.Run(id, func(t *testing.T) {
-				newRequest := func() *http.Request {
-					return accountOperationRequest(ctx, token, method, path, item, operation)
+				newRequest := func(credential string) *http.Request {
+					return accountOperationRequest(ctx, credential, method, path, item, operation)
 				}
-				req := newRequest()
+				req := newRequest("")
 				if _, pattern := mux.Handler(req); pattern != want.pattern {
 					t.Fatalf("registered route %q, want %q", pattern, want.pattern)
 				}
 				rec := httptest.NewRecorder()
-				if want.access == "webhook" {
+				if id == "receiveEventSubscriptionWebhook" {
 					routes.ServeHTTP(rec, req)
 					if rec.Code != http.StatusNotFound {
 						t.Fatalf("unknown Event subscription did not reach webhook authentication: HTTP %d", rec.Code)
@@ -125,7 +133,11 @@ func TestUserFindsEveryOpenAPIOperationInAccountRoutes(t *testing.T) {
 				}
 
 				rec = httptest.NewRecorder()
-				routes.ServeHTTP(rec, newRequest())
+				credential := token
+				if want.access == "public" {
+					credential = ""
+				}
+				routes.ServeHTTP(rec, newRequest(credential))
 				switch want.access {
 				case "restricted":
 					reason := rec.Body.String()
@@ -140,10 +152,26 @@ func TestUserFindsEveryOpenAPIOperationInAccountRoutes(t *testing.T) {
 						!strings.Contains(reason, "Docker Runner host operations") {
 						t.Fatalf("expected the Docker Runner host restriction, got %s", reason)
 					}
-				case "available", "personal-boundary":
-					// Forgetting an SSH host key is scoped in the handler, which rejects personal outbound machines.
+				case "admin-only", "any-user", "public":
 					if rec.Code != http.StatusNoContent || rec.Header().Get("X-Operation") == "" {
-						t.Fatalf("operation did not reach its account handler: HTTP %d: %s", rec.Code, rec.Body.String())
+						t.Fatalf("operation did not reach its handler: HTTP %d: %s", rec.Code, rec.Body.String())
+					}
+					if want.access == "public" {
+						return
+					}
+					guest := httptest.NewRecorder()
+					routes.ServeHTTP(guest, newRequest(""))
+					if guest.Code != http.StatusUnauthorized || guest.Header().Get("X-Operation") != "" {
+						t.Fatalf("expected sign-in before dispatch: HTTP %d: %s", guest.Code, guest.Body.String())
+					}
+					member := httptest.NewRecorder()
+					routes.ServeHTTP(member, newRequest(memberToken))
+					status := http.StatusNoContent
+					if want.access == "admin-only" {
+						status = http.StatusForbidden
+					}
+					if op := member.Header().Get("X-Operation"); member.Code != status || (op != "") != (status == http.StatusNoContent) {
+						t.Fatalf("member expected HTTP %d, got HTTP %d: %s", status, member.Code, member.Body.String())
 					}
 				default:
 					t.Fatalf("unknown account access %q", want.access)
@@ -205,7 +233,7 @@ func accountOperationRequest(ctx context.Context, token, method, path string, it
 	}
 	r := httptest.NewRequestWithContext(ctx, method, fmt.Sprintf("%s?%s", path, values.Encode()), strings.NewReader(body))
 	r.Header.Set("Content-Type", content)
-	if id := operation.OperationID; id != "claimAccount" && id != "recoverAccount" && id != "createSession" {
+	if token != "" {
 		r.Header.Set("Authorization", "Bearer "+token)
 	}
 	return r

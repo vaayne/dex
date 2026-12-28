@@ -314,14 +314,6 @@ func (s *Service) TestRunner(ctx context.Context, id string) (runner.TestResult,
 	return res, wrapInvalidConfig(err)
 }
 
-// DiscoverSSHConfig discovers concrete host aliases and candidate identity files from the control host's ~/.ssh.
-func (s *Service) DiscoverSSHConfig(_ context.Context) (runner.SSHConfigDiscovery, error) {
-	if s.envs == nil {
-		return runner.SSHConfigDiscovery{Hosts: []runner.SSHHostEntry{}, IdentityFiles: []string{}}, nil
-	}
-	return s.envs.DiscoverSSHConfig()
-}
-
 // ProbeRunner tests connectivity for an unsaved or edited environment input without persisting changes.
 func (s *Service) ProbeRunner(ctx context.Context, existingID string, in RunnerInput) (runner.TestResult, error) {
 	if s.envs == nil {

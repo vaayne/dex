@@ -74,7 +74,12 @@ func TestUserManagesPersonalRunner(t *testing.T) {
 		_, _ = fmt.Fprint(w, `data: {"id":"runner-chat","object":"chat.completion.chunk","model":"test","choices":[{"index":0,"delta":{"role":"assistant","content":"Runner chat complete"},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
 	}))
 	defer model.Close()
-	dex, err := app.Start(ctx, app.Config{DataDir: dir, Home: t.TempDir(), Version: version, AccountProviderTransport: model.Client().Transport, CLIMCPURL: "http://localhost/api/cli/mcp"})
+	home := t.TempDir()
+	if err := os.Mkdir(filepath.Join(home, ".ssh"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(home, ".ssh", "config"), "Host operations-fixture\n    HostName runner.example.test\n")
+	dex, err := app.Start(ctx, app.Config{DataDir: dir, Home: home, Version: version, AccountProviderTransport: model.Client().Transport, CLIMCPURL: "http://localhost/api/cli/mcp"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,6 +122,18 @@ func TestUserManagesPersonalRunner(t *testing.T) {
 			t.Fatalf("%s %s: got %d, want %d", method, path, status, want)
 		}
 		return body
+	}
+	const sshConfig = "/api/settings/runners/ssh-config"
+	var discovery api.DiscoverSshConfig200JSONResponse
+	if err := json.Unmarshal(call(owner, "GET", sshConfig, nil, 200), &discovery); err != nil {
+		t.Fatal(err)
+	}
+	if len(discovery.Hosts) != 1 || discovery.Hosts[0].Alias != "operations-fixture" {
+		t.Fatalf("SSH config discovery returned %#v", discovery.Hosts)
+	}
+	call("", "GET", sshConfig, nil, 401)
+	for _, member := range tokens[1:] {
+		call(member, "GET", sshConfig, nil, 403)
 	}
 	const runners = "/api/settings/runners"
 	ids := []string{"owner-runner", "personal", "other-runner"}
@@ -736,7 +753,7 @@ func TestUserManagesPersonalRunner(t *testing.T) {
 		"POST /api/system/check-update", "POST /api/system/upgrade", "POST /api/system/restart",
 		"POST /api/system/cancel", "POST /api/system/backup", "GET /api/system/logs",
 		"POST /api/settings/oar-runtimes", "POST /api/settings/oar-setup", "GET /api/settings/preview", "PUT /api/settings/preview",
-		"GET /api/settings/runners/ssh-config", "POST /api/settings/runners/probe",
+		"POST /api/settings/runners/probe",
 	} {
 		method, endpoint, _ := strings.Cut(path, " ")
 		for _, token := range tokens {
