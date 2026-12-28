@@ -175,9 +175,20 @@ WITH RECURSIVE tree(id, title, depth) AS (
 SELECT tree.id, tree.title FROM tree;
 
 -- name: MarkWorkSeen :execrows
-UPDATE sessions SET seen_at = @seen_at
-WHERE (id, bot_id) IN (
-    SELECT json_extract(value, '$.id'), json_extract(value, '$.botId') FROM json_each(@selections)
-) AND channel_key LIKE 'chat:%' AND parent_id IS NULL
+WITH selected AS (
+    SELECT json_extract(value, '$.id') AS id,
+        json_extract(value, '$.botId') AS bot_id,
+        json_extract(value, '$.seenAt') AS seen_at
+    FROM json_each(@selections)
+), versions AS (
+    SELECT id, bot_id, max(seen_at) AS seen_at FROM selected GROUP BY id, bot_id
+)
+UPDATE sessions
+SET seen_at = min(versions.seen_at, @now,
+    coalesce((SELECT max(s.settled_at) FROM submissions s WHERE s.session_id = sessions.id), 0))
+FROM versions
+WHERE sessions.id = versions.id AND sessions.bot_id = versions.bot_id
+  AND channel_key LIKE 'chat:%' AND parent_id IS NULL
   AND NOT EXISTS (SELECT 1 FROM submissions d WHERE d.session_id = sessions.id AND d.source = 'dream')
-  AND seen_at < coalesce((SELECT max(s.settled_at) FROM submissions s WHERE s.session_id = sessions.id), 0);
+  AND sessions.seen_at < min(versions.seen_at, @now,
+    coalesce((SELECT max(s.settled_at) FROM submissions s WHERE s.session_id = sessions.id), 0));

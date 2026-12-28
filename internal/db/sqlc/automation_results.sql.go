@@ -38,6 +38,9 @@ SELECT r.id AS run_id, a.bot_id, b.name AS bot_name,
     CAST(coalesce(s.session_id, 0) AS INTEGER) AS session_id,
     CAST(CASE WHEN r.status = 'failed' OR s.status = 'unanswered' THEN 'failed' ELSE r.outcome END AS TEXT) AS outcome,
     CAST(CASE WHEN r.summary = '' THEN coalesce(r.reason, s.reason, '') ELSE r.summary END AS TEXT) AS summary, r.created_at,
+    CAST(coalesce(s.settled_at, r.created_at) AS INTEGER) AS ended_at,
+    CAST(coalesce((SELECT t.number FROM task_inputs i JOIN tasks t ON t.id = i.task_id
+      WHERE i.submission_id = r.id LIMIT 1), 0) AS INTEGER) AS task_number,
     r.read_at, r.dismissed_at, r.runner_id, r.cwd
 FROM automation_runs r
 JOIN automations a ON a.id = r.automation_id
@@ -59,6 +62,8 @@ type ListAutomationResultsRow struct {
 	Outcome        string        `json:"outcome"`
 	Summary        string        `json:"summary"`
 	CreatedAt      int64         `json:"created_at"`
+	EndedAt        int64         `json:"ended_at"`
+	TaskNumber     int64         `json:"task_number"`
 	ReadAt         sql.NullInt64 `json:"read_at"`
 	DismissedAt    sql.NullInt64 `json:"dismissed_at"`
 	RunnerID       string        `json:"runner_id"`
@@ -84,6 +89,8 @@ func (q *Queries) ListAutomationResults(ctx context.Context, includeDismissed an
 			&i.Outcome,
 			&i.Summary,
 			&i.CreatedAt,
+			&i.EndedAt,
+			&i.TaskNumber,
 			&i.ReadAt,
 			&i.DismissedAt,
 			&i.RunnerID,

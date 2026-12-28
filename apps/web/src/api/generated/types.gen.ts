@@ -800,6 +800,7 @@ export type SessionSettingsInput = {
 export type WorkUnread = {
     botId: string;
     id: number;
+    seenAt: number;
 };
 
 export type WorkTask = {
@@ -815,6 +816,7 @@ export type WorkItem = {
     updatedAt: number;
     session?: Session;
     task?: WorkTask;
+    results?: Array<AutomationResultSummary>;
 };
 
 export type WorkBranch = {
@@ -828,6 +830,7 @@ export type WorkPage = {
     active: Array<WorkBranch>;
     recent: Array<WorkBranch>;
     remaining: number;
+    attentionCount: number;
     unread: Array<WorkUnread>;
 };
 
@@ -1057,6 +1060,10 @@ export type Automation = AutomationInput & {
 };
 
 export type BoardAttention = {
+    /**
+     * Global actionable Board rows, including unassigned held events.
+     */
+    attentionCount?: number;
     sessions: Array<BoardAttentionSession>;
     /**
      * Sidebar candidates per Bot. Includes regular Sessions and children with an Owner Web message. Excludes Main and dedicated Automation runs. Idle Sessions must have an ended turn and activity within the last seven days, inclusive. Separate from Board attention counts.
@@ -1145,6 +1152,8 @@ export type BoardAttentionAutomation = {
 };
 
 export type AutomationResultSummary = {
+    taskKey?: string;
+    endedAt?: number;
     runId: string;
     botId: string;
     automationId: string;
@@ -6408,6 +6417,7 @@ export type ListWorkSessionsData = {
          * Comma-separated pinned Work keys.
          */
         pins?: string;
+        unreadOnly?: boolean;
         limit?: number;
     };
     url: '/api/work/sessions';
@@ -6424,7 +6434,7 @@ export type ListWorkSessionsError = ListWorkSessionsErrors[keyof ListWorkSession
 
 export type ListWorkSessionsResponses = {
     /**
-     * Work groups and all matching unread Sessions.
+     * Board groups and the unread Session versions in this page.
      */
     200: WorkPage;
 };

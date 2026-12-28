@@ -178,7 +178,21 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]ListTas
 
 const listWorkTasks = `-- name: ListWorkTasks :many
 SELECT t.number, t.title, t.status, t.assignee_bot_id, a.name AS bot_name, t.updated_at,
-  t.responsible_session_id,
+  t.responsible_session_id, t.created_at,
+  CAST(coalesce((
+    SELECT max(coalesce(nullif(m.process_started_at, 0), m.created_at))
+    FROM task_inputs i JOIN monitors m ON m.source_submission_id = i.submission_id
+    WHERE i.task_id = t.id AND i.generation = t.generation AND m.kind = 'command'
+      AND m.state IN ('starting','running')
+  ), 0) AS INTEGER) AS monitor_at,
+  CAST(coalesce((
+    SELECT e.created_at FROM task_entries e
+    WHERE e.task_id = t.id AND e.kind = 'decision' AND e.actor_kind = 'bot'
+      AND json_extract(e.meta_json, '$.reviewGeneration') = t.generation
+      AND NOT EXISTS (SELECT 1 FROM task_entries r WHERE r.task_id = e.task_id AND r.kind = 'tombstone'
+        AND CAST(json_extract(r.meta_json, '$.targetSeq') AS INTEGER) = e.seq)
+    ORDER BY e.seq DESC LIMIT 1
+  ), 0) AS INTEGER) AS review_at,
   CAST(coalesce(t.responsible_session_id, (
     SELECT s.session_id FROM task_inputs i JOIN submissions s ON s.id = i.submission_id
     JOIN sessions c ON c.id = s.session_id
@@ -225,6 +239,9 @@ type ListWorkTasksRow struct {
 	BotName              string        `json:"bot_name"`
 	UpdatedAt            int64         `json:"updated_at"`
 	ResponsibleSessionID sql.NullInt64 `json:"responsible_session_id"`
+	CreatedAt            int64         `json:"created_at"`
+	MonitorAt            int64         `json:"monitor_at"`
+	ReviewAt             int64         `json:"review_at"`
 	DeliveryID           int64         `json:"delivery_id"`
 	NeedsAttention       int64         `json:"needs_attention"`
 }
@@ -248,6 +265,9 @@ func (q *Queries) ListWorkTasks(ctx context.Context, arg ListWorkTasksParams) ([
 			&i.BotName,
 			&i.UpdatedAt,
 			&i.ResponsibleSessionID,
+			&i.CreatedAt,
+			&i.MonitorAt,
+			&i.ReviewAt,
 			&i.DeliveryID,
 			&i.NeedsAttention,
 		); err != nil {
