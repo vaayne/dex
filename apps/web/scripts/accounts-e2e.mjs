@@ -139,20 +139,25 @@ async function browserScenario() {
     const pins = new URLSearchParams({ pins: [ownerTask.key, memberTask.key].join(",") });
 
     for (const [page, own, foreign] of [
-      [owner, "Plan the studio tour", "Prepare the materials"],
-      [member, "Prepare the materials", "Plan the studio tour"],
+      [owner, ownerTask, memberTask],
+      [member, memberTask, ownerTask],
     ]) {
-      const work = JSON.stringify(await call(page.request, "GET", "/api/work/sessions?" + pins, 200));
-      assert.ok(work.includes(own), "Work lists this account's Task");
-      assert.ok(!work.includes(foreign), "Work omits the other account's Task");
+      const work = await call(page.request, "GET", "/api/work/sessions?" + pins, 200);
+      assert.ok(
+        work.pinned.some(({ root }) => root.task?.key === own.key),
+        "Work pins this account's Task",
+      );
+      assert.ok(!JSON.stringify(work).includes(foreign.title), "Work omits the other account's Task");
     }
 
-    await member
-      .getByRole("region", { name: "Up Next", exact: true })
+    const memberTaskLink = member
       .getByRole("link", { name: /Prepare the materials/ })
-      .waitFor();
-    assert.equal(await member.getByText("Plan the studio tour", { exact: true }).count(), 0);
-    await member.goto(origin + "/board/" + memberTask.key);
+      .and(member.locator(`[href="/board/${memberTask.key}"]`))
+      .filter({ visible: true });
+
+    await memberTaskLink.waitFor();
+    assert.equal(await member.getByRole("link", { name: /Plan the studio tour/ }).count(), 0);
+    await memberTaskLink.click();
     await member.getByRole("heading", { name: "Prepare the materials", exact: true }).waitFor();
 
     const ownerPrompt = await prompt(owner, "Administrator studio instructions");
@@ -326,6 +331,7 @@ async function browserScenario() {
       owner.waitForResponse((r) => r.url().endsWith("/api/settings/users/grants") && r.status() === 204),
       owner.getByRole("switch", { name: "Studio", exact: true }).click(),
     ]);
+
     for (const width of ["desktop", "mobile"]) {
       for (const theme of ["light", "dark"]) {
         const mobile = width === "mobile";

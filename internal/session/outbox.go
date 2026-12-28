@@ -625,14 +625,10 @@ func queueAutomationOutbox(ctx context.Context, q *sqlc.Queries, runID string, c
 	if !failure {
 		topicKey = "automation:" + run.AutomationID
 	}
-	identity := ChannelContext{AccountID: info.AccountID}
-	if sender, ok := strings.CutPrefix(info.Peer, "telegram:"); ok {
-		identity.SenderID = sender
-	}
 	chCtx, err := json.Marshal(struct {
 		ChannelContext       `json:",inline"`
 		AutomationGeneration string `json:"automationGeneration,omitempty"`
-	}{ChannelContext: identity, AutomationGeneration: info.Generation})
+	}{ChannelContext: ChannelContext{AccountID: info.AccountID}, AutomationGeneration: info.Generation})
 	if err != nil {
 		return err
 	}

@@ -345,23 +345,15 @@ DELETE FROM account_claims WHERE digest=? AND expires_at>? AND EXISTS (
 RETURNING name,role,issued_by;
 
 -- name: IsPersonalAccountSession :one
-WITH admin AS (
-    SELECT id FROM users WHERE id = @user_id AND role = 'admin' AND disabled_at IS NULL
-)
 SELECT EXISTS (
     SELECT 1 FROM sessions s
     WHERE s.id = @session_id AND s.user_id = @user_id AND s.parent_id IS NULL
       AND (s.channel_key = 'main' OR s.channel_key LIKE 'chat:%')
       AND NOT EXISTS (
           SELECT 1 FROM submissions i WHERE i.session_id = s.id
-            AND (i.source IN ('task', 'dream', 'parent')
-                 OR i.source = 'automation' AND NOT EXISTS (SELECT 1 FROM admin))
+            AND i.source IN ('task', 'automation', 'dream', 'parent')
       )
-      AND NOT EXISTS (
-          SELECT 1 FROM automation_runs r
-          JOIN automations a ON a.id = r.automation_id
-          WHERE r.session_id = s.id AND (a.user_id <> s.user_id OR NOT EXISTS (SELECT 1 FROM admin))
-      )
+      AND NOT EXISTS (SELECT 1 FROM automation_runs r WHERE r.session_id = s.id)
       AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.responsible_session_id = s.id)
 ) AS writable;
 

@@ -519,6 +519,10 @@ func (r *accountChannelRuntime) canSendAutomation(ctx context.Context, runtime, 
 	if err != nil || !allowed {
 		return false, err
 	}
+	// An Automation target names the paired Telegram user directly.
+	if sender, ok := strings.CutPrefix(row.Peer, "telegram:"); ok {
+		route.SenderID = sender
+	}
 	return r.canSendNotice(ctx, q, row.Peer, route.ChannelContext)
 }
 
