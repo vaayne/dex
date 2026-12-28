@@ -8,14 +8,14 @@ const fixtureBin = join(dirname(fileURLToPath(import.meta.url)), "tests", "fixtu
 const binary = process.env.DEX_E2E_BINARY;
 const token = process.env.APP_URL ? undefined : process.env.DEX_E2E_TOKEN;
 
-const appEnv: Record<string, string> = {
+const baseEnv = {
   DEX_FAKE_MODEL: "1",
   DEX_E2E_SSH_STATE_DIR: "apps/web/.e2e/ssh",
   DEX_E2E_OAR_SCRIPT: "apps/web/tests/fixtures/oar-dexoar.mjs",
   PATH: `${fixtureBin}:${process.env.PATH ?? ""}`,
 };
 
-if (token) appEnv.DEX_TOKEN = token;
+const appEnv = token ? { ...baseEnv, DEX_TOKEN: token } : baseEnv;
 
 export default {
   targets: [

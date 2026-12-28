@@ -100,6 +100,7 @@ type botChannels struct {
 	*telegrampolicy.Policy
 }
 
+//nolint:unparam // Test helper keeps botID explicit for callers.
 func newBotChannels(ctx context.Context, db *sql.DB, sessions *session.Service, botID string) *botChannels {
 	policy := telegrampolicy.New(db, sessions, botID)
 	q := sqlc.New(db)
