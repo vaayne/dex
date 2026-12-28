@@ -152,7 +152,7 @@ func (h *harness) generate(ctx context.Context, task durable.RawTask) error {
 		if model == nil {
 			return h.endGeneration(ctx, task, 0, RunNoModel, "")
 		}
-		view, err := c.Context(ctx, nil)
+		view, err := c.generationContext(ctx)
 		if err != nil {
 			return err
 		}

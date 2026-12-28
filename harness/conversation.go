@@ -85,20 +85,44 @@ func (c *conversation) Context(ctx context.Context, options *durable.ContextOpti
 		if err != nil {
 			return err
 		}
-		query := durable.EntryQuery{MaxEntryID: at, Order: new(durable.ScanAscending)}
-		if marker != nil {
-			query.MinEntryID = marker.Head
-		}
-		entries, err := scanAll(func(cursor durable.Cursor) (durable.Page[durable.EntryRecord, durable.Cursor], error) {
-			return c.Entries(ctx, query, 256, cursor)
-		})
-		if err != nil {
-			return err
-		}
-		view = deriveContext(marker, entries)
-		return nil
+		view, err = c.readContext(ctx, marker, durable.EntryQuery{MaxEntryID: at})
+		return err
 	})
 	return view, err
+}
+
+// Generation only needs model contributions. Pin the immutable range under
+// the publication lock so later commits cannot change the head between pages.
+func (c *conversation) generationContext(ctx context.Context) (durable.ContextView, error) {
+	var marker *durable.EntryRecord
+	var tail durable.EntryID
+	err := c.h.session.ReadView(ctx, func(durable.DocumentReader) error {
+		page, err := c.Entries(ctx, durable.EntryQuery{Order: new(durable.ScanDescending), OmitData: true}, 1, nil)
+		if err != nil || len(page.Items) == 0 {
+			return err
+		}
+		tail = page.Items[0].ID
+		marker, err = c.h.store.FindLatestHeadMarker(ctx, c.id, &tail)
+		return err
+	})
+	if err != nil || tail == 0 {
+		return durable.ContextView{}, err
+	}
+	return c.readContext(ctx, marker, durable.EntryQuery{MaxEntryID: &tail, OmitData: true})
+}
+
+func (c *conversation) readContext(ctx context.Context, marker *durable.EntryRecord, query durable.EntryQuery) (durable.ContextView, error) {
+	query.Order = new(durable.ScanAscending)
+	if marker != nil {
+		query.MinEntryID = marker.Head
+	}
+	entries, err := scanAll(func(cursor durable.Cursor) (durable.Page[durable.EntryRecord, durable.Cursor], error) {
+		return c.Entries(ctx, query, 256, cursor)
+	})
+	if err != nil {
+		return durable.ContextView{}, err
+	}
+	return deriveContext(marker, entries), nil
 }
 
 func (c *conversation) Fork(ctx context.Context, at durable.EntryID, options ConversationCreateOptions) (Conversation, error) {

@@ -25,6 +25,8 @@ type ConversationQuery struct {
 	Order               *ScanOrder
 }
 type EntryQuery struct {
+	// OmitData skips extension payloads when only model context is needed.
+	OmitData               bool
 	ConversationID         ConversationID
 	MinEntryID, MaxEntryID *EntryID
 	Order                  *ScanOrder

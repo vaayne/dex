@@ -26,7 +26,7 @@ func TestUserKeepsToolResultsAcrossNativeHistoryWindow(t *testing.T) {
 		if _, err := tx.AppendEntry(conversation.ID(), durable.EntryDraft{Kind: "pi.assistant", Model: []ai.Message{call}}); err != nil {
 			return nil, err
 		}
-		for range 120 {
+		for range snapshotEntries + 1 {
 			if _, err := tx.AppendEntry(conversation.ID(), durable.EntryDraft{Kind: "test.progress"}); err != nil {
 				return nil, err
 			}

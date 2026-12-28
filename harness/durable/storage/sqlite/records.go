@@ -74,10 +74,10 @@ const lineageCTE = `WITH RECURSIVE visible(conversation_id, max_entry) AS (
 	WHERE json_type(c.record, '$.parent') = 'object'
 ) `
 
-func (s *Storage) readLineage(ctx context.Context, id durable.ConversationID) (*sql.Tx, error) {
+func (s *Storage) readLineage(ctx context.Context, id durable.ConversationID) (*sql.Tx, bool, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	record, err := readRecord[durable.ConversationRecord](tx.QueryRowContext(ctx, "SELECT record FROM conversations WHERE id = ?", id))
 	if err == nil && record == nil {
@@ -85,13 +85,13 @@ func (s *Storage) readLineage(ctx context.Context, id durable.ConversationID) (*
 	}
 	if err != nil {
 		_ = tx.Rollback()
-		return nil, err
+		return nil, false, err
 	}
-	return tx, nil
+	return tx, record.Parent != nil, nil
 }
 
 func (s *Storage) VisibleEntry(ctx context.Context, conversation durable.ConversationID, id durable.EntryID) (*durable.EntryAt, error) {
-	tx, err := s.readLineage(ctx, conversation)
+	tx, _, err := s.readLineage(ctx, conversation)
 	if err != nil {
 		return nil, err
 	}
@@ -102,7 +102,7 @@ func (s *Storage) VisibleEntry(ctx context.Context, conversation durable.Convers
 }
 
 func (s *Storage) FindLatestHeadMarker(ctx context.Context, conversation durable.ConversationID, upper *durable.EntryID) (*durable.EntryRecord, error) {
-	tx, err := s.readLineage(ctx, conversation)
+	tx, _, err := s.readLineage(ctx, conversation)
 	if err != nil {
 		return nil, err
 	}
@@ -256,7 +256,7 @@ func (s *Storage) ScanSubmissions(ctx context.Context, q durable.SubmissionQuery
 }
 
 func (s *Storage) ScanEntries(ctx context.Context, q durable.EntryQuery, limit int, cursor durable.Cursor) (durable.Page[durable.EntryRecord, durable.Cursor], error) {
-	tx, err := s.readLineage(ctx, q.ConversationID)
+	tx, fork, err := s.readLineage(ctx, q.ConversationID)
 	if err != nil {
 		return durable.Page[durable.EntryRecord, durable.Cursor]{}, err
 	}
@@ -265,10 +265,22 @@ func (s *Storage) ScanEntries(ctx context.Context, q durable.EntryQuery, limit i
 	if q.MaxEntryID != nil {
 		upper = *q.MaxEntryID
 	}
-	query := scan{args: []any{upper, q.ConversationID}}
+	record := "e.record"
+	if q.OmitData {
+		record = "json_remove(e.record, '$.data')"
+	}
+	from := "SELECT e.id, " + record + " FROM entries e"
+	var query scan
+	if fork {
+		from = lineageCTE + from + " JOIN visible v ON e.conversation_id = v.conversation_id AND e.id <= v.max_entry"
+		query.args = []any{upper, q.ConversationID}
+	} else {
+		// Keep the index order for the common single-conversation range.
+		query.filter("e.conversation_id", q.ConversationID)
+		query.add("e.id <= ?", upper)
+	}
 	if q.MinEntryID != nil {
 		query.add("e.id >= ?", *q.MinEntryID)
 	}
-	from := lineageCTE + "SELECT e.id, e.record FROM entries e JOIN visible v ON e.conversation_id = v.conversation_id AND e.id <= v.max_entry"
 	return scanRecords[durable.EntryRecord](ctx, tx, from, "e.id", query, limit, cursor, q.Order, durable.ScanDescending)
 }
