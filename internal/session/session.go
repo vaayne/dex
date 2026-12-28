@@ -1056,6 +1056,7 @@ func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow
 			return err
 		}
 		var runnerErr error
+		ctx = runner.WithSession(ctx, current.SessionID)
 		if input.CLI {
 			runnerErr = s.checkCLIWorkdir(ctx, p.BotID, options.RunnerID, options.CLIRunnerID, current.CreatedAt)
 			if runnerErr == nil && !providersChecked {
@@ -1063,6 +1064,9 @@ func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow
 				providersChecked = runnerErr == nil
 			}
 		} else if options.RunnerID != runner.LocalID {
+			if err := runner.CheckRunnerAccess(ctx, s.q, p.BotID, options.RunnerID); err != nil {
+				return err
+			}
 			// An explicit, paired Machine must wait too. Unpaired environments
 			// keep their normal tool and configuration errors.
 			changedAt, err := s.q.GetRunnerPairingTime(ctx, sqlc.GetRunnerPairingTimeParams{

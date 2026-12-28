@@ -36,21 +36,22 @@ var (
 
 // Client owns one admitted session. It never reconnects or replays a call.
 type Client struct {
-	conn             *jsonrpc2.Conn
-	info             Ready
-	generation       string
-	environment      string
-	done             chan struct{}
-	stop             context.CancelFunc
-	once             sync.Once
-	gate             chan struct{}
-	admissionMu      sync.Mutex
-	admissionStopped bool
-	nextID           atomic.Uint64
-	mu               sync.Mutex
-	calls            map[uint64]*clientCall
-	oarMu            sync.Mutex
-	oarListeners     map[string]*oarSessionStream
+	conn                 *jsonrpc2.Conn
+	info                 Ready
+	generation           string
+	environment          string
+	done                 chan struct{}
+	stop                 context.CancelFunc
+	once                 sync.Once
+	gate                 chan struct{}
+	admissionMu          sync.Mutex
+	admissionStopped     bool
+	nextID               atomic.Uint64
+	lastBusinessActivity atomic.Int64
+	mu                   sync.Mutex
+	calls                map[uint64]*clientCall
+	oarMu                sync.Mutex
+	oarListeners         map[string]*oarSessionStream
 }
 
 // Connect takes ownership of socket and waits for the machine to report ready.
@@ -82,6 +83,7 @@ func connect(ctx context.Context, environment string, stream func(context.Contex
 	c.conn = jsonrpc2.NewConn(lifetime, stream(lifetime), &clientHandler{client: c, ready: ready})
 	select {
 	case c.info = <-ready:
+		c.lastBusinessActivity.Store(time.Now().UnixMilli())
 		c.gate = make(chan struct{}, maxInFlight)
 	case <-ctx.Done():
 		c.Close()
@@ -122,6 +124,9 @@ func (c *Client) Generation() string { return c.generation }
 
 // Info reports the platform and the workspace of the machine.
 func (c *Client) Info() Ready { return c.info }
+
+// LastBusinessActivity reports the last completed non-resource call or the connection time.
+func (c *Client) LastBusinessActivity() int64 { return c.lastBusinessActivity.Load() }
 
 // StopAdmission commits a lifecycle change with RPC admission paused. A normal
 // shutdown cannot commit while any call has an execution slot.
@@ -186,7 +191,12 @@ func (c *Client) run(ctx context.Context, method string, params Tagger, result a
 		return ctx.Err()
 	case c.gate <- struct{}{}:
 	}
-	defer func() { <-c.gate }()
+	defer func() {
+		if sent && method != CapResources {
+			c.lastBusinessActivity.Store(time.Now().UnixMilli())
+		}
+		<-c.gate
+	}()
 	c.admissionMu.Lock()
 	stopped := c.admissionStopped
 	c.admissionMu.Unlock()

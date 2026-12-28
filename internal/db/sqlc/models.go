@@ -613,6 +613,11 @@ type TaskEntry struct {
 	Kind             string         `json:"kind"`
 }
 
+type TaskEphemeralConfig struct {
+	TaskID  string `json:"task_id"`
+	Workdir string `json:"workdir"`
+}
+
 type TaskInput struct {
 	SubmissionID string `json:"submission_id"`
 	TaskID       string `json:"task_id"`
@@ -628,6 +633,26 @@ type TaskObject struct {
 	ObjectType string `json:"object_type"`
 	ObjectKey  string `json:"object_key"`
 	TaskID     string `json:"task_id"`
+}
+
+type TaskRunnerCollaborator struct {
+	TaskID    string `json:"task_id"`
+	BotID     string `json:"bot_id"`
+	CreatedAt int64  `json:"created_at"`
+}
+
+type TaskRunnerLease struct {
+	RunnerID       string        `json:"runner_id"`
+	TaskID         string        `json:"task_id"`
+	Generation     int64         `json:"generation"`
+	ReviewDeadline sql.NullInt64 `json:"review_deadline"`
+}
+
+type TaskRunnerSession struct {
+	TaskID     string `json:"task_id"`
+	Generation int64  `json:"generation"`
+	SessionID  int64  `json:"session_id"`
+	BotID      string `json:"bot_id"`
 }
 
 type TaskSession struct {

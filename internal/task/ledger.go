@@ -20,10 +20,12 @@ import (
 // must hold the writer before it reads a Task and abort the transaction on error.
 // Call Service.Notify only after the transaction commits.
 type Ledger struct {
-	Artifacts    *artifact.Service
-	q            *sqlc.Queries
-	lastEntryID  int64
-	wakeSessions []int64
+	Artifacts       *artifact.Service
+	q               *sqlc.Queries
+	lastEntryID     int64
+	wakeSessions    []int64
+	pendingDelivery sqlc.Task
+	preparedRunner  string
 }
 
 func NewLedger(q *sqlc.Queries) *Ledger { return &Ledger{q: q} }
@@ -72,6 +74,7 @@ type CreateTaskParams struct {
 	AcceptanceCriteria string
 	Note               string
 	Status             string
+	EphemeralRunner    *EphemeralRunnerConfig
 }
 
 func (l *Ledger) CreateTask(ctx context.Context, actor Actor, source string, p CreateTaskParams, now int64) (sqlc.Task, error) {
@@ -125,6 +128,11 @@ func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams
 	})
 	if err != nil {
 		return updated, err
+	}
+	if p.EphemeralRunner != nil {
+		if err := l.configureEphemeralRunner(ctx, actor, updated, *p.EphemeralRunner, now); err != nil {
+			return updated, err
+		}
 	}
 	// The creation receipt is written only after this call returns.
 	if actor.sourceID != "" {
@@ -301,6 +309,16 @@ func (l *Ledger) PostEntry(ctx context.Context, actor Actor, source string, task
 		updated, _, err = l.changeStatusEntry(ctx, actor, updated, StatusInProgress, now)
 		if err != nil {
 			return sqlc.TaskEntry{}, err
+		}
+	}
+	if updated.Status == StatusInProgress {
+		expired, err := l.taskRunnerDeliveryExpired(ctx, updated)
+		if err != nil {
+			return entry, err
+		}
+		if expired {
+			_, err := l.startDelivery(ctx, updated, now)
+			return entry, err
 		}
 	}
 	if updated.Status == StatusInProgress && updated.ResponsibleSessionID.Valid {

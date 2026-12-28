@@ -158,13 +158,20 @@ func repeatedTurn(ctx context.Context, q *sqlc.Queries, caller engine.TaskContex
 
 // storeChildTurn is the receipt boundary for session_new, session_send and
 // session_fork. Re-read the parent under the writer after any Runner work.
-func storeChildTurn(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, child sqlc.Session, message, whenBusy string, now int64) (*tasksvc.Ledger, error) {
+func storeChildTurn(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, child sqlc.Session, message, whenBusy string, now int64, taskRunnerNew bool) (*tasksvc.Ledger, error) {
 	parent, source, err := liveToolSource(ctx, q, r)
 	if err != nil {
 		return nil, err
 	}
-	if err := checkSessionDelegation(ctx, q, r.BotID, child); err != nil {
-		return nil, err
+	if !taskRunnerNew {
+		if err := checkSessionDelegation(runner.WithSession(ctx, parent.ID), q, r.BotID, child); err != nil {
+			return nil, err
+		}
+	}
+	if runner.ReservedDockerRunnerID(child.RunnerID) {
+		if err := checkSessionDelegation(runner.WithSession(ctx, child.ID), q, child.BotID, child); err != nil {
+			return nil, err
+		}
 	}
 	if !child.ParentID.Valid || child.ParentID.Int64 != parent.ID {
 		return nil, ErrNotFound
@@ -179,7 +186,21 @@ func storeChildTurn(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, 
 		return nil, err
 	}
 	ledger := tasksvc.NewLedger(q)
-	return ledger, bindTaskChild(ctx, q, ledger, parent, child, source.ID, turn, now)
+	if err := bindTaskChild(ctx, q, ledger, parent, child, source.ID, turn, now); err != nil {
+		return nil, err
+	}
+	if taskRunnerNew && parent.ChannelKey == MainKey {
+		lease, err := q.TaskRunnerLeaseByRunner(ctx, child.RunnerID)
+		if err != nil {
+			return nil, err
+		}
+		task, err := q.GetTask(ctx, lease.TaskID)
+		if err != nil {
+			return nil, err
+		}
+		return ledger, ledger.LinkSession(ctx, tasksvc.System, task, child.ID, now)
+	}
+	return ledger, nil
 }
 
 func insertParentTurn(ctx context.Context, q *sqlc.Queries, turn string, childID int64, source, message, whenBusy string, now int64) error {
@@ -283,20 +304,65 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 	} else if effectiveRunner(target, environment) != effectiveRunner(source, parent.RunnerID) {
 		cwd = ""
 	}
-	if err := runner.CheckRunnerAccess(ctx, s.q, r.BotID, effectiveRunner(target, environment)); err != nil {
+	ctx = runner.WithSession(ctx, parent.ID)
+	var scope sqlc.Task
+	var config sqlc.TaskEphemeralConfig
+	if a.TaskKey != "" || a.RunnerID == "" || environment == parent.RunnerID {
+		scope, config, err = s.taskRunnerChildScope(ctx, s.q, r, parent, source, a.TaskKey, target.ID)
+	}
+	if err != nil {
 		return Ref{}, err
 	}
-	if a.Cwd != "" {
-		if cwd, err = s.engine.ResolveProjectPath(ctx, target.ID, environment, a.Cwd); err != nil {
+	useTaskRunner := config.TaskID != "" && (a.RunnerID == "" || environment == parent.RunnerID)
+	if a.TaskKey != "" && !useTaskRunner {
+		return Ref{}, fmt.Errorf("%w: choose a Task workspace or a Runner", errSessionInvalid)
+	}
+	if useTaskRunner {
+		row, err := s.tasks.EnsureTaskRunner(ctx, scope)
+		if err != nil {
 			return Ref{}, err
 		}
+		environment, cwd = row.RunnerID, config.Workdir
+		if a.Cwd != "" && a.Cwd != cwd {
+			// The new Session has no grant yet. Probe on behalf of the authorized caller.
+			cwd, err = s.engine.ResolveProjectPath(ctx, parent.BotID, environment, a.Cwd)
+			if err != nil {
+				return Ref{}, err
+			}
+		}
+	} else {
+		if err := runner.CheckRunnerAccess(ctx, s.q, r.BotID, effectiveRunner(target, environment)); err != nil {
+			return Ref{}, err
+		}
+		if a.Cwd != "" {
+			if cwd, err = s.engine.ResolveProjectPath(ctx, target.ID, environment, a.Cwd); err != nil {
+				return Ref{}, err
+			}
+		}
 	}
-	return s.sendChildTurn(ctx, r, parent, a.Message, "followUp", func(q *sqlc.Queries, now int64) (sqlc.Session, error) {
-		return q.CreateRelatedSession(ctx, sqlc.CreateRelatedSessionParams{
+	return s.sendChildTurn(ctx, r, parent, a.Message, "followUp", useTaskRunner, func(q *sqlc.Queries, now int64) (sqlc.Session, error) {
+		if useTaskRunner {
+			current, err := s.checkTaskRunnerChild(ctx, q, r, a.TaskKey, target.ID)
+			if err != nil {
+				return sqlc.Session{}, err
+			}
+			lease, err := q.GetTaskRunnerLease(ctx, sqlc.GetTaskRunnerLeaseParams{TaskID: scope.ID, Generation: scope.Generation})
+			if err != nil || current.ID != scope.ID || current.Generation != scope.Generation || lease.RunnerID != environment {
+				return sqlc.Session{}, errors.Join(runner.ErrRunnerDenied, err)
+			}
+		}
+		child, err := q.CreateRelatedSession(ctx, sqlc.CreateRelatedSessionParams{
 			BotID: target.ID, ChannelKey: sessionPrefix + uuid.NewV7().String(), Title: a.Title,
 			ModelProvider: settings.Provider, ModelID: settings.ModelID, ThinkingLevel: settings.ThinkingLevel, Cwd: cwd, RunnerID: environment,
 			ParentID: sql.NullInt64{Int64: parent.ID, Valid: true}, CreatedAt: now,
 		})
+		if err != nil || !useTaskRunner {
+			return child, err
+		}
+		err = q.GrantTaskRunnerSession(ctx, sqlc.GrantTaskRunnerSessionParams{TaskID: scope.ID,
+			Generation: scope.Generation, SessionID: child.ID, BotID: child.BotID,
+		})
+		return child, err
 	})
 }
 
@@ -321,7 +387,7 @@ func (s *Service) ToolSessionSend(ctx context.Context, r engine.TaskContext, a S
 	} else if err != nil {
 		return Ref{}, err
 	}
-	return s.sendChildTurn(ctx, r, parent, a.Message, whenBusy, func(q *sqlc.Queries, _ int64) (sqlc.Session, error) {
+	return s.sendChildTurn(ctx, r, parent, a.Message, whenBusy, false, func(q *sqlc.Queries, _ int64) (sqlc.Session, error) {
 		child, err := s.childOf(ctx, q, parent, a.ID)
 		if err == nil && isolatedEventSession(child.ChannelKey) {
 			err = eventScopeError()
@@ -330,7 +396,7 @@ func (s *Service) ToolSessionSend(ctx context.Context, r engine.TaskContext, a S
 	})
 }
 
-func (s *Service) sendChildTurn(ctx context.Context, r engine.TaskContext, parent sqlc.Session, message, whenBusy string, destination func(*sqlc.Queries, int64) (sqlc.Session, error)) (Ref, error) {
+func (s *Service) sendChildTurn(ctx context.Context, r engine.TaskContext, parent sqlc.Session, message, whenBusy string, taskRunnerNew bool, destination func(*sqlc.Queries, int64) (sqlc.Session, error)) (Ref, error) {
 	var child sqlc.Session
 	var committed *tasksvc.Ledger
 	defer func() {
@@ -356,7 +422,7 @@ func (s *Service) sendChildTurn(ctx context.Context, r engine.TaskContext, paren
 	if err != nil {
 		return Ref{}, err
 	}
-	ledger, err := storeChildTurn(ctx, q, r, child, message, whenBusy, now)
+	ledger, err := storeChildTurn(ctx, q, r, child, message, whenBusy, now, taskRunnerNew)
 	if err != nil {
 		return Ref{}, err
 	}
@@ -430,7 +496,7 @@ func (s *Service) ToolSessionFork(ctx context.Context, r engine.TaskContext, a F
 			return nil
 		}
 		var err error
-		ledger, err = storeChildTurn(ctx, q, r, fork, a.Message, "followUp", s.now().UnixMilli())
+		ledger, err = storeChildTurn(ctx, q, r, fork, a.Message, "followUp", s.now().UnixMilli(), false)
 		return err
 	})
 	if errors.Is(err, errRepeatedTurn) {

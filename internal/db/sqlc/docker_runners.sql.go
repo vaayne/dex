@@ -280,7 +280,8 @@ SELECT
     EXISTS(SELECT 1 FROM docker_runners WHERE docker_runners.runner_id = ?1) AS managed_target,
     EXISTS(SELECT 1 FROM docker_runners WHERE runner_id = ?1 AND phase = 'ready') AS managed_ready,
     CAST(coalesce((SELECT bots.runner_id FROM bots WHERE bots.id = ?2), '') AS TEXT) AS saved_runner_id,
-    EXISTS(SELECT 1 FROM bots WHERE bots.id = ?2 AND bots.runner_id = ?1) AS bot_bound
+    EXISTS(SELECT 1 FROM bots WHERE bots.id = ?2 AND bots.runner_id = ?1) AS bot_bound,
+    EXISTS(SELECT 1 FROM task_runner_leases WHERE runner_id = ?1) AS task_temporary
 `
 
 type RunnerAccessParams struct {
@@ -294,6 +295,7 @@ type RunnerAccessRow struct {
 	ManagedReady   bool   `json:"managed_ready"`
 	SavedRunnerID  string `json:"saved_runner_id"`
 	BotBound       bool   `json:"bot_bound"`
+	TaskTemporary  bool   `json:"task_temporary"`
 }
 
 func (q *Queries) RunnerAccess(ctx context.Context, arg RunnerAccessParams) (RunnerAccessRow, error) {
@@ -305,6 +307,7 @@ func (q *Queries) RunnerAccess(ctx context.Context, arg RunnerAccessParams) (Run
 		&i.ManagedReady,
 		&i.SavedRunnerID,
 		&i.BotBound,
+		&i.TaskTemporary,
 	)
 	return i, err
 }
@@ -335,4 +338,32 @@ type SetDockerRunnerPhaseParams struct {
 func (q *Queries) SetDockerRunnerPhase(ctx context.Context, arg SetDockerRunnerPhaseParams) error {
 	_, err := q.db.ExecContext(ctx, setDockerRunnerPhase, arg.Phase, arg.RunnerID)
 	return err
+}
+
+const taskRunnerSessionAccess = `-- name: TaskRunnerSessionAccess :one
+SELECT EXISTS (
+    SELECT 1 FROM task_runner_leases l
+    JOIN docker_runners d ON d.runner_id = l.runner_id AND d.phase = 'ready'
+    JOIN tasks t ON t.id = l.task_id AND t.generation = l.generation
+    JOIN task_runner_sessions g ON g.task_id = l.task_id AND g.generation = l.generation
+    JOIN sessions s ON s.id = g.session_id AND s.bot_id = g.bot_id AND s.runner_id = l.runner_id
+    WHERE l.runner_id = ?1 AND g.session_id = ?2 AND g.bot_id = ?3
+      AND t.status IN ('in_progress', 'in_review') AND t.responsible_session_id IS NOT NULL
+      AND (t.assignee_bot_id = ?3 OR EXISTS (
+          SELECT 1 FROM task_runner_collaborators c WHERE c.task_id = t.id AND c.bot_id = ?3
+      ))
+)
+`
+
+type TaskRunnerSessionAccessParams struct {
+	TargetID  string `json:"target_id"`
+	SessionID int64  `json:"session_id"`
+	BotID     string `json:"bot_id"`
+}
+
+func (q *Queries) TaskRunnerSessionAccess(ctx context.Context, arg TaskRunnerSessionAccessParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, taskRunnerSessionAccess, arg.TargetID, arg.SessionID, arg.BotID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }

@@ -16,6 +16,7 @@ import (
 	"uuid"
 
 	"github.com/vaayne/dex/harness/env"
+	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/runner/outbound"
 )
@@ -37,10 +38,11 @@ var (
 
 // DockerRunners owns the fixed Docker operations on dedicated outbound hosts.
 type DockerRunners struct {
-	db      *sql.DB
-	q       *sqlc.Queries
-	runners *Runners
-	mu      sync.Mutex
+	db          *sql.DB
+	q           *sqlc.Queries
+	runners     *Runners
+	mu          sync.Mutex
+	wakeSession func(int64)
 }
 
 type DockerInstance struct {
@@ -119,6 +121,13 @@ func (d *DockerRunners) Create(ctx context.Context, hostID string) (DockerInstan
 	if err != nil {
 		return DockerInstance{}, err
 	}
+	return d.create(ctx, host, nil, "")
+}
+
+const dockerCreateTimeout = 90 * time.Second
+
+func (d *DockerRunners) create(ctx context.Context, host sqlc.DockerRunnerHost, lease *sqlc.CreateTaskRunnerLeaseParams, workdir string) (DockerInstance, error) {
+	hostID := host.RunnerID
 	client, err := d.host(ctx, hostID)
 	if err != nil {
 		return DockerInstance{}, err
@@ -138,13 +147,13 @@ func (d *DockerRunners) Create(ctx context.Context, hostID string) (DockerInstan
 	marker := uuid.NewV7().String()
 	id := dockerRunnerPrefix + strings.ReplaceAll(marker, "-", "")
 	row := sqlc.DockerRunner{RunnerID: id, HostID: hostID, Marker: marker, Phase: "creating"}
-	if err := d.reserve(ctx, row); err != nil {
+	if err := d.reserve(ctx, row, lease); err != nil {
 		return DockerInstance{}, err
 	}
 	// Once the record exists, finish or leave it for reconciliation even if the HTTP caller leaves.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 90*time.Second)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dockerCreateTimeout)
 	defer cancel()
-	if err := d.provision(ctx, client, host, row); err != nil {
+	if err := d.provision(ctx, client, host, row, workdir); err != nil {
 		cleanupCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
 		defer stop()
 		cleanupErr := d.destroy(cleanupCtx, id, true)
@@ -153,7 +162,7 @@ func (d *DockerRunners) Create(ctx context.Context, hostID string) (DockerInstan
 	return d.get(ctx, id)
 }
 
-func (d *DockerRunners) reserve(ctx context.Context, row sqlc.DockerRunner) error {
+func (d *DockerRunners) reserve(ctx context.Context, row sqlc.DockerRunner, lease *sqlc.CreateTaskRunnerLeaseParams) error {
 	tx, err := d.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -172,10 +181,25 @@ func (d *DockerRunners) reserve(ctx context.Context, row sqlc.DockerRunner) erro
 	}); err != nil {
 		return err
 	}
+	if lease != nil {
+		task, err := q.GetTask(ctx, lease.TaskID)
+		if err != nil || task.Generation != lease.Generation || (task.Status != "in_progress" && task.Status != "in_review") {
+			return errors.Join(fmt.Errorf("%w: Task delivery changed", ErrDockerUnavailable), err)
+		}
+		params := *lease
+		params.RunnerID = row.RunnerID
+		n, err := q.CreateTaskRunnerLease(ctx, params)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return errTaskRunnerReserved
+		}
+	}
 	return tx.Commit()
 }
 
-func (d *DockerRunners) provision(ctx context.Context, client *outbound.Client, host sqlc.DockerRunnerHost, row sqlc.DockerRunner) error {
+func (d *DockerRunners) provision(ctx context.Context, client *outbound.Client, host sqlc.DockerRunnerHost, row sqlc.DockerRunner, workdir string) error {
 	id, err := dockerCommand(ctx, client, nil, "create", "--pull=never", "--label", dockerLabel+"="+row.Marker,
 		"--name", row.RunnerID, "--user", "10001:10001", "--cap-drop=ALL",
 		"--security-opt=no-new-privileges", "--restart=unless-stopped",
@@ -207,6 +231,19 @@ func (d *DockerRunners) provision(ctx context.Context, client *outbound.Client, 
 	if _, err := dockerCommand(ctx, client, []byte(code+"\n"), "exec", "-i", id, dockerAgent,
 		"enroll", "-state", dockerState, "-url", host.Origin, "-id", row.RunnerID); err != nil {
 		return err
+	}
+	if workdir != "" {
+		client, err := d.runners.WaitConnection(ctx, row.RunnerID)
+		if err != nil {
+			return err
+		}
+		code, err := client.Exec(ctx, []string{"mkdir", "-p", "--", workdir}, outbound.ExecParams{Timeout: new(30.0)}, nil)
+		if err != nil {
+			return err
+		}
+		if code != 0 {
+			return fmt.Errorf("%w: create Task workdir (exit %d)", ErrDockerUnavailable, code)
+		}
 	}
 	return d.phase(ctx, row.RunnerID, "ready")
 }
@@ -256,6 +293,12 @@ func (d *DockerRunners) SetRunning(ctx context.Context, id string, running bool)
 	if err != nil {
 		return DockerInstance{}, err
 	}
+	if _, err := d.q.TaskRunnerLeaseByRunner(ctx, id); !errors.Is(err, sql.ErrNoRows) {
+		if err != nil {
+			return DockerInstance{}, err
+		}
+		return DockerInstance{}, fmt.Errorf("%w: Task Runners follow the Task lifecycle", ErrDockerConflict)
+	}
 	if row.Phase != "ready" {
 		return DockerInstance{}, fmt.Errorf("%w: destroy the incomplete Runner", ErrDockerConflict)
 	}
@@ -290,6 +333,10 @@ func (d *DockerRunners) Destroy(ctx context.Context, id string) error {
 // Start the writer before checking pending Turns. A submission either commits first
 // and is counted, or waits until the instance no longer accepts new Turns.
 func (d *DockerRunners) beginDestroy(ctx context.Context, id string, force bool) (sqlc.DockerRunner, error) {
+	return d.beginDestroyAt(ctx, id, force, time.Now())
+}
+
+func (d *DockerRunners) beginDestroyAt(ctx context.Context, id string, force bool, reviewAt time.Time) (sqlc.DockerRunner, error) {
 	// Enrollment and connection replacement also acquire this lock before the DB.
 	d.runners.mu.Lock()
 	defer d.runners.mu.Unlock()
@@ -306,35 +353,96 @@ func (d *DockerRunners) beginDestroy(ctx context.Context, id string, force bool)
 	if err != nil {
 		return row, err
 	}
+	lease, err := q.TaskRunnerLeaseByRunner(ctx, id)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return row, err
+	}
+	client := d.runners.sessions[id].client
+	commit := tx.Commit
+	var sessions []int64
+	if lease.RunnerID != "" {
+		if !force {
+			task, err := q.GetTask(ctx, lease.TaskID)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return row, err
+			}
+			if task.Status != "in_review" || task.Generation != lease.Generation ||
+				!lease.ReviewDeadline.Valid || reviewAt.UnixMilli() < lease.ReviewDeadline.Int64 {
+				return row, errActiveDockerWork
+			}
+			commit = func() error {
+				if client != nil && reviewAt.UnixMilli() < client.LastBusinessActivity()+taskRunnerReviewGrace.Milliseconds() {
+					return errActiveDockerWork
+				}
+				return tx.Commit()
+			}
+		} else {
+			sessions, err = q.TaskRunnerBoundSessions(ctx, id)
+			if err != nil {
+				return row, err
+			}
+			now := time.Now().UnixMilli()
+			for _, sessionID := range sessions {
+				if _, err := q.StopSessionSubmissions(ctx, sqlc.StopSessionSubmissionsParams{
+					SessionID: sessionID, Now: sql.NullInt64{Int64: now, Valid: true},
+				}); err != nil {
+					return row, err
+				}
+				if err := db.RequestSessionStop(ctx, q, sessionID, now); err != nil {
+					return row, err
+				}
+			}
+		}
+		if err := q.RemoveTaskRunnerLease(ctx, id); err != nil {
+			return row, err
+		}
+	}
 	if !force {
 		pending, err := q.DockerRunnerHasPendingTurns(ctx, id)
 		if err != nil {
 			return row, err
 		}
 		if pending {
-			return row, activeDockerWork()
+			return row, errActiveDockerWork
+		}
+		if lease.RunnerID != "" {
+			active, err := q.DockerRunnerHasActiveMonitors(ctx, id)
+			if err != nil {
+				return row, err
+			}
+			if active {
+				return row, errActiveDockerWork
+			}
 		}
 	}
-	client := d.runners.sessions[id].client
 	if client == nil {
-		return row, tx.Commit()
+		err = commit()
+	} else {
+		var committed bool
+		committed, err = client.StopAdmission(force, commit)
+		if err == nil && !committed {
+			err = errActiveDockerWork
+		}
 	}
-	committed, err := client.StopAdmission(force, tx.Commit)
-	if err == nil && !committed {
-		err = activeDockerWork()
+	if err == nil && d.wakeSession != nil {
+		for _, id := range sessions {
+			d.wakeSession(id)
+		}
 	}
 	return row, err
 }
 
-func activeDockerWork() error {
-	return fmt.Errorf("%w: the instance has active work", ErrDockerConflict)
-}
+var errActiveDockerWork = fmt.Errorf("%w: the instance has active work", ErrDockerConflict)
 
 func (d *DockerRunners) destroy(ctx context.Context, id string, force bool) error {
 	row, err := d.beginDestroy(ctx, id, force)
 	if err != nil {
 		return err
 	}
+	return d.removeInstance(ctx, row)
+}
+
+func (d *DockerRunners) removeInstance(ctx context.Context, row sqlc.DockerRunner) error {
 	if err := d.runners.Revoke(ctx, row.RunnerID); err != nil {
 		return err
 	}

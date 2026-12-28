@@ -131,3 +131,46 @@ The test uses temporary homes, an authenticated control database, a bridge-only
 TLS listener, synthetic credentials, and a synthetic Git repository. It uses a
 unique buildx builder, image tag, and sentinel container. It removes its
 resources and does not prune the daemon.
+
+## Task ephemeral Runners
+
+The Owner can enable a temporary workspace with `ephemeralRunner` on
+`POST /api/tasks`. Set `enabled: true`, optionally set an absolute Linux
+`workdir`, and list review Bots in `collaboratorBotIds`. The default path
+is `/home/dex/workspace`. A path cannot contain a `..` segment.
+
+Starting delivery selects an online configured Docker host with the fewest
+creating and ready instances. Dex creates the directory as UID 10001.
+The delivery Session can use `session_new` to open a child in the workspace.
+The Assignee's Main can use `session_new` with `taskKey` to open a review
+Session for a Task it manages. Each authorized Session in that generation
+runs as UID 10001. A collaborator can read and write the shared working
+tree, including uncommitted changes and untracked files.
+
+Dex checks leases every minute. A Task in review keeps its container for
+at least 10 minutes from the first review scan and 10 minutes from the
+last business call. Heartbeats and resource probes do not extend the
+deadline. Dex waits for in-flight calls, pending Turns, and active
+Monitors to finish before review cleanup. Closing or deleting the Task
+or replacing its generation triggers forced cleanup on the next scan.
+
+Docker removes the writable layer when it destroys the container.
+For work that must survive, record the work and evidence in the Timeline
+and push the branch to an authorized remote. Restart delivery or open a
+new review Session and use that history to resume. If provisioning fails
+after the Task moves to `in_progress`, retry Start on the same Task.
+
+`GET /api/tasks/{taskKey}/ephemeral-runner` reports the workspace,
+collaborators, current lease, and review deadline. Owner DELETE on the
+same path stops work and destroys the container. Owner DELETE on
+`/api/tasks/{taskKey}/ephemeral-runner/collaborators/{botId}` removes that
+Bot's grants for the current generation and stops affected work.
+Task leases control the container lifecycle and grant access per Session.
+
+When merging with #907, apply its Owner authorization to `POST /api/tasks`
+when `ephemeralRunner` is present and to both Task Runner DELETE routes.
+Verify unauthenticated and non-Owner requests, Owner requests, and Session
+grant checks independently of route authorization.
+
+See [Task Runners on remote hosts](cloud-runners-vm.md) for placement
+and how to measure net offload.
