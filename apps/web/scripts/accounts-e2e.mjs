@@ -120,6 +120,7 @@ async function browserScenario() {
 
     const board = member.getByRole("link", { name: "Board", exact: true }).filter({ visible: true });
     await board.click();
+    await member.getByRole("combobox", { name: "Assignee Bot" }).selectOption({ label: "Studio" });
     const taskTitle = member.getByRole("textbox", { name: "Task title" });
     await taskTitle.fill("Prepare the materials");
 
@@ -132,6 +133,7 @@ async function browserScenario() {
 
     assert.equal(savedTask.status(), 201, "Create a private Task from Board");
     const memberTask = await savedTask.json();
+    assert.equal(memberTask.assigneeBotId, "studio");
     await call(owner.request, "GET", "/api/tasks/" + memberTask.key, 404);
     await call(member.request, "GET", "/api/tasks/" + ownerTask.key, 404);
     await member.getByText("Prepare the materials", { exact: true }).waitFor();
