@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
-  destroyTaskEphemeralRunnerMutation,
+  destroyDockerRunnerMutation,
   getTaskEphemeralRunnerOptions,
   removeTaskRunnerCollaboratorMutation,
 } from "../api/generated/@tanstack/react-query.gen";
@@ -16,10 +16,11 @@ import { StatusBadge } from "./ui/status-badge";
 export function TaskEphemeralRunner({ task, bots }: { task: TaskSummary; bots: Bot[] }) {
   const heading = useId();
   const [confirmRunner, setConfirmRunner] = useState<string>();
-  const path = { taskKey: task.key };
+  const [failedDestroy, setFailedDestroy] = useState<{ runnerId: string; error: unknown }>();
+  const taskPath = { taskKey: task.key };
 
   const runner = useQuery({
-    ...getTaskEphemeralRunnerOptions({ path }),
+    ...getTaskEphemeralRunnerOptions({ path: taskPath }),
     retry: false,
     staleTime: 0,
     refetchInterval: (query) => (query.state.data?.enabled && !query.state.error ? 10_000 : false),
@@ -33,10 +34,15 @@ export function TaskEphemeralRunner({ task, bots }: { task: TaskSummary; bots: B
   });
 
   const destroy = useMutation({
-    ...destroyTaskEphemeralRunnerMutation(),
-    onSuccess: async () => {
+    ...destroyDockerRunnerMutation(),
+    onSuccess: async (_, { path }) => {
       await runner.refetch();
       setConfirmRunner(undefined);
+      setFailedDestroy((failure) => (failure?.runnerId === path.runnerId ? undefined : failure));
+    },
+    onError: (error, { path }) => {
+      setConfirmRunner(undefined);
+      setFailedDestroy({ runnerId: path.runnerId, error });
     },
   });
 
@@ -114,7 +120,7 @@ export function TaskEphemeralRunner({ task, bots }: { task: TaskSummary; bots: B
                       className="shrink-0 pointer-coarse:min-h-11"
                       aria-label={`Remove ${name}`}
                       disabled={pending}
-                      onClick={() => remove.mutate({ path: { ...path, botId: id } })}
+                      onClick={() => remove.mutate({ path: { ...taskPath, botId: id } })}
                     >
                       Remove
                     </Button>
@@ -133,24 +139,49 @@ export function TaskEphemeralRunner({ task, bots }: { task: TaskSummary; bots: B
             variant="destructive"
             className="min-h-11"
             disabled={pending}
-            onClick={() => {
-              destroy.reset();
-              setConfirmRunner(lease.runnerId);
-            }}
+            onClick={() => setConfirmRunner(lease.runnerId)}
           >
             Destroy Container
           </Button>
         ) : null}
+        {failedDestroy ? (
+          <Failure title="Could not destroy container" error={failedDestroy.error}>
+            <p className="font-mono wrap-anywhere">{failedDestroy.runnerId}</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="pointer-coarse:min-h-11"
+                disabled={pending}
+                onClick={() => destroy.mutate({ path: { runnerId: failedDestroy.runnerId } })}
+              >
+                {destroy.isPending && destroy.variables.path.runnerId === failedDestroy.runnerId
+                  ? "Destroying…"
+                  : "Retry destroy"}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="pointer-coarse:min-h-11"
+                disabled={pending}
+                onClick={() => setFailedDestroy(undefined)}
+              >
+                Dismiss
+              </Button>
+            </div>
+          </Failure>
+        ) : null}
       </Panel>
-      {lease && confirmRunner === lease.runnerId ? (
+      {confirmRunner ? (
         <Confirm
           title="Destroy container?"
-          description="This permanently destroys the container and any unpushed local files."
+          description={`This permanently destroys the container and any unpushed local files for ${confirmRunner}.`}
           confirmLabel="Destroy permanently"
           pending={destroy.isPending}
-          error={destroy.error}
           onCancel={() => setConfirmRunner(undefined)}
-          onConfirm={() => destroy.mutate({ path })}
+          onConfirm={() => destroy.mutate({ path: { runnerId: confirmRunner } })}
         />
       ) : null}
     </section>
@@ -159,13 +190,13 @@ export function TaskEphemeralRunner({ task, bots }: { task: TaskSummary; bots: B
 
 function LeaseStatus({ lease }: { lease: TaskRunnerLease }) {
   const state = lease.state || "unknown";
-  const phaseLabel = lease.phase === "ready" ? "Ready" : lease.phase === "creating" ? "Creating" : "Deleting";
+  const creating = lease.phase === "creating";
   const stateLabel = state.charAt(0).toUpperCase() + state.slice(1);
 
   const attention = [
-    lease.phase !== "ready" && phaseLabel,
-    state !== "running" && stateLabel,
-    !lease.online && "Offline",
+    lease.phase === "deleting" && "Deleting",
+    state !== "running" && !(creating && (state === "created" || state === "unknown")) && stateLabel,
+    !lease.online && !creating && "Offline",
   ];
 
   const badge = attention.filter(Boolean).join(" · ");
@@ -173,6 +204,7 @@ function LeaseStatus({ lease }: { lease: TaskRunnerLease }) {
   return (
     <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
       {lease.phase === "ready" && <span>Ready</span>}
+      {creating && <span>Creating</span>}
       {state === "running" && <span>Running</span>}
       {lease.online && <span>Online</span>}
       {badge ? <StatusBadge size="sm" status="needs_attention" label={badge} /> : null}

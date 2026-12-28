@@ -165,9 +165,13 @@ function NewTaskDialog({
   const assigneeBotId = bots.find((bot) => bot.id === selected)?.id ?? bots[0]?.id ?? "";
   const [enabled, setEnabled] = useState(false);
   const hosts = useTaskDockerHosts();
-  const configuredHosts = hosts.isSuccess ? hosts.data : null;
 
-  const canSubmit = title.trim() && assigneeBotId && !pending && (!enabled || configuredHosts !== null);
+  const configuredHosts =
+    hosts.isFetchedAfterMount && hosts.isSuccess && !hosts.isFetching ? hosts.data : undefined;
+
+  if (configuredHosts === null && enabled) setEnabled(false);
+
+  const canSubmit = title.trim() && assigneeBotId && !pending && (!enabled || Boolean(configuredHosts));
 
   const choices = bots.filter((bot) => bot.id !== assigneeBotId);
   const switchLabel = "Run in ephemeral Docker container";
@@ -236,7 +240,13 @@ function NewTaskDialog({
               title="Could not check Docker hosts"
               error={hosts.error}
               retry={() => void hosts.refetch()}
-            />
+            >
+              {enabled ? (
+                <Button type="button" size="xs" variant="secondary" onClick={() => setEnabled(false)}>
+                  Turn off ephemeral container
+                </Button>
+              ) : null}
+            </Failure>
           ) : null}
           {configuredHosts ? (
             <div className="space-y-3 border-t border-border pt-3">
