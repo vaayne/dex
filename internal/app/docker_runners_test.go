@@ -396,13 +396,33 @@ printf build-ok`}, "build-ok")
 		map[string]string{"api": "oar", "args": "demo", "runnerId": "Dedicated Docker manager"}); status != http.StatusForbidden {
 		t.Errorf("management host CLI settings status = %d, want 403", status)
 	}
-	// A group may choose a different execution provider, but cannot move a
-	// Docker Bot's CLI to the control host.
 	promptLog := filepath.Join(work, "local-cli")
 	control.SetDexOARScript(writeTestDexOAR(t, groupOARFixture(t, "null", promptLog)))
-	for _, id := range []string{"docker-cli-a", "docker-cli-b"} {
-		d.must(t, http.MethodPut, "/api/settings/providers/"+id, map[string]string{"api": "oar", "args": "demo"}, nil)
+	localCLI := map[string]string{"api": "oar", "args": "demo"}
+	d.must(t, http.MethodPut, "/api/settings/providers/docker-cli-a", localCLI, nil)
+
+	// Denying a single Local CLI provider must release the Session queue.
+	single := session(botC)
+	d.must(t, http.MethodPut, single+"/settings", map[string]string{"provider": "docker-cli-a", "modelId": "default"}, nil)
+	denied := uuid.NewV7().String()
+	deniedStatus, deniedBody := d.call(t, http.MethodPost, single+"/messages", map[string]string{"id": denied, "text": "synthetic denied CLI turn"})
+	if row := waitResultSubmission(t, conn, denied, "unanswered"); !strings.Contains(row.reason, "runner access denied") {
+		t.Fatalf("single CLI denial reason = %q", row.reason)
 	}
+	if deniedStatus != http.StatusBadRequest || !strings.Contains(deniedBody, "runner access denied") {
+		t.Fatalf("single CLI denial response = %d %s", deniedStatus, deniedBody)
+	}
+	d.must(t, http.MethodPut, single+"/settings", map[string]string{"provider": "faux", "modelId": "echo"}, nil)
+	next := uuid.NewV7().String()
+	d.must(t, http.MethodPost, single+"/messages", map[string]string{"id": next, "text": "next legal turn"}, nil, http.StatusAccepted)
+	if row := waitResultSubmission(t, conn, next, "done"); row.answer != "echo: next legal turn" {
+		t.Fatalf("answer after single CLI denial = %q", row.answer)
+	}
+	t.Log("Single Local CLI denial settled as unanswered; the same Session completed its next legal input")
+
+	// A group may choose a different execution provider, but cannot move a
+	// Docker Bot's CLI to the control host.
+	d.must(t, http.MethodPut, "/api/settings/providers/docker-cli-b", localCLI, nil)
 	setTestGroup(t, d, 95, "docker-cli-a", "docker-cli-b")
 	cli := session(botC)
 	d.must(t, http.MethodPut, cli+"/settings", map[string]string{"provider": "docker-cli-a", "modelId": "default"}, nil)

@@ -1291,7 +1291,8 @@ func (s *Service) markAdmitted(ctx context.Context, id string) error {
 }
 
 func (s *Service) admissionError(ctx context.Context, id string, err error) error {
-	if errors.Is(err, engine.ErrInvalidInput) || errors.Is(err, engine.ErrNotFound) || errors.Is(err, ErrNoModel) {
+	if errors.Is(err, engine.ErrInvalidInput) || errors.Is(err, engine.ErrNotFound) ||
+		errors.Is(err, ErrNoModel) || errors.Is(err, runner.ErrRunnerDenied) {
 		return s.settle(ctx, id, engine.Outcome{Status: "unanswered", Reason: err.Error()})
 	}
 	return err
