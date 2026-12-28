@@ -12,10 +12,7 @@ import (
 	"github.com/vaayne/dex/harness/durable/delta"
 )
 
-const (
-	maxCachedDocs   = 256
-	maxCoalescedOps = 32
-)
+const documentRetention = 10 * time.Minute
 
 type documentIdentity struct {
 	scope  DocumentRecordScope
@@ -49,14 +46,16 @@ type sessionBatch struct {
 }
 
 type cachedDoc struct {
-	key  documentIdentity
-	doc  StoredDocument
-	elem *list.Element
+	key     documentIdentity
+	doc     StoredDocument
+	elem    *list.Element
+	expires time.Time
 }
 
 type heldDeferred struct {
 	doc     StoredDocument
 	content DocumentContent
+	leaves  map[string]int
 }
 
 type SessionCommit struct {
@@ -83,8 +82,10 @@ type Session struct {
 	lru         *list.List
 	held        map[documentIdentity]*heldDeferred
 	heldOrder   []documentIdentity
+	cancelSweep func()
 	timer       func()
 	timerGen    uint64
+	deadline    time.Time
 	observer    func(SessionCommit)
 	changed     func()
 	changeScope func(SessionChange)
@@ -136,7 +137,7 @@ func (s *Session) getCached(key documentIdentity) (StoredDocument, bool) {
 	if !ok {
 		return StoredDocument{}, false
 	}
-	s.lru.MoveToFront(entry.elem)
+	s.touch(entry)
 	return entry.doc, true
 }
 
@@ -144,38 +145,63 @@ func (s *Session) putCached(key documentIdentity, doc StoredDocument) {
 	if s.readOnly {
 		return
 	}
-	if entry, ok := s.docs[key]; ok {
-		entry.doc = doc
-		s.lru.MoveToFront(entry.elem)
+	entry := s.docs[key]
+	if entry == nil {
+		entry = &cachedDoc{key: key}
+		s.docs[key] = entry
+	}
+	entry.doc = doc
+	s.touch(entry)
+}
+
+// Only idle documents participate in expiry. Held changes have no other
+// readable copy until their transaction reaches Storage.
+func (s *Session) touch(entry *cachedDoc) {
+	if s.held[entry.key] != nil {
+		if entry.elem != nil {
+			s.lru.Remove(entry.elem)
+			entry.elem = nil
+		}
 		return
 	}
-	entry := &cachedDoc{key: key, doc: doc}
-	entry.elem = s.lru.PushFront(entry)
-	s.docs[key] = entry
-	for len(s.docs) > maxCachedDocs {
-		var victim *cachedDoc
-		for elem := s.lru.Back(); elem != nil; elem = elem.Prev() {
-			candidate, ok := elem.Value.(*cachedDoc)
-			if !ok {
-				continue
-			}
-			if _, pinned := s.held[candidate.key]; !pinned {
-				victim = candidate
+	entry.expires = time.Now().Add(documentRetention)
+	if entry.elem == nil {
+		entry.elem = s.lru.PushFront(entry)
+	} else {
+		s.lru.MoveToFront(entry.elem)
+	}
+	s.scheduleSweep()
+}
+
+func (s *Session) scheduleSweep() {
+	if s.cancelSweep != nil || s.lru.Len() == 0 {
+		return
+	}
+	oldest, _ := s.lru.Back().Value.(*cachedDoc)
+	// Cache expiry uses the process clock and must not wake a host-scheduled task.
+	s.cancelSweep = SystemTimer(time.Until(oldest.expires), func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.cancelSweep = nil
+		now := time.Now()
+		for s.lru.Len() > 0 {
+			entry, _ := s.lru.Back().Value.(*cachedDoc)
+			if entry.expires.After(now) {
 				break
 			}
+			delete(s.docs, entry.key)
+			s.lru.Remove(entry.elem)
 		}
-		if victim == nil {
-			break
-		}
-		s.lru.Remove(victim.elem)
-		delete(s.docs, victim.key)
-	}
+		s.scheduleSweep()
+	})
 }
 
 func (s *Session) removeCachedByID(id DocumentID) (DocumentAddress, bool) {
 	for key, entry := range s.docs {
 		if entry.doc.Record.ID == id {
-			s.lru.Remove(entry.elem)
+			if entry.elem != nil {
+				s.lru.Remove(entry.elem)
+			}
 			delete(s.docs, key)
 			return key.address(), true
 		}
@@ -184,6 +210,10 @@ func (s *Session) removeCachedByID(id DocumentID) (DocumentAddress, bool) {
 }
 
 func (s *Session) clearCache() {
+	if s.cancelSweep != nil {
+		s.cancelSweep()
+		s.cancelSweep = nil
+	}
 	clear(s.docs)
 	s.lru.Init()
 	clear(s.held)
@@ -236,12 +266,13 @@ func (s *Session) Commit(ctx context.Context, update func(Tx) error, options Com
 	if options.Persistence == PersistDeferred && deferEligible(batch) {
 		change := s.coalesceDeferred(batch)
 		s.notify(change)
-		s.ensureDeadline(ctx)
+		s.ensureDeadline(ctx, options.Within)
 		return nil
 	}
-	batches := s.takePending()
-	batches = append(batches, batch)
-	return s.flush(context.WithoutCancel(ctx), batches)
+	if len(s.held) > 0 {
+		s.takeTouched(&batch, tx.documents)
+	}
+	return s.flush(context.WithoutCancel(ctx), []sessionBatch{batch})
 }
 
 func deferEligible(batch sessionBatch) bool {
@@ -280,18 +311,15 @@ func (s *Session) coalesceDeferred(batch sessionBatch) SessionChange {
 		stored := batch.docs[key]
 		content := changeWrite.Content
 		if prev, exists := s.held[key]; exists {
-			if prev.content.Kind == ContentBase || content.Kind == ContentBase || prev.content.Version != content.Version || len(prev.content.Ops)+len(content.Ops) > maxCoalescedOps {
-				content = DocumentContent{Kind: ContentBase, Version: stored.Version, Value: stored.Value}
-				stored.DeltasSinceBase = 0
-			} else {
-				content = DocumentContent{Kind: ContentDelta, Version: content.Version, Ops: append(prev.content.Ops, content.Ops...)}
-				stored.DeltasSinceBase = prev.doc.DeltasSinceBase
-			}
-			prev.doc = stored
-			prev.content = content
+			prev.merge(stored, content)
+			stored = prev.doc
 		} else {
 			s.held[key] = &heldDeferred{doc: stored, content: content}
 			s.heldOrder = append(s.heldOrder, key)
+		}
+		// CheckpointWhen counts only revisions Storage has received.
+		if cached := s.docs[key]; cached != nil {
+			stored.DeltasSinceBase = cached.doc.DeltasSinceBase
 		}
 		s.putCached(key, stored)
 		change.Documents = append(change.Documents, key.address())
@@ -305,14 +333,22 @@ func (s *Session) coalesceDeferred(batch sessionBatch) SessionChange {
 	return change
 }
 
-func (s *Session) ensureDeadline(ctx context.Context) {
-	if s.timer != nil {
-		return
+func (s *Session) ensureDeadline(ctx context.Context, within time.Duration) {
+	if within <= 0 {
+		within = time.Second
 	}
+	deadline := time.Now().Add(within)
+	if s.timer != nil {
+		if !deadline.Before(s.deadline) {
+			return
+		}
+		s.stopDeadline()
+	}
+	s.deadline = deadline
 	flushCtx := context.WithoutCancel(ctx)
 	s.timerGen++
 	gen := s.timerGen
-	s.timer = s.setTimer(time.Second, func() {
+	s.timer = s.setTimer(within, func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if s.timerGen != gen {
@@ -325,12 +361,16 @@ func (s *Session) ensureDeadline(ctx context.Context) {
 	})
 }
 
-func (s *Session) takePending() []sessionBatch {
+func (s *Session) stopDeadline() {
 	s.timerGen++
 	if s.timer != nil {
 		s.timer()
 		s.timer = nil
 	}
+}
+
+func (s *Session) takePending() []sessionBatch {
+	s.stopDeadline()
 	if len(s.heldOrder) == 0 {
 		return nil
 	}
@@ -378,7 +418,8 @@ func (s *Session) flush(ctx context.Context, batches []sessionBatch) error {
 		}
 		addConv(id)
 	}
-	for i, seq := range received {
+	for i, batch := range batches {
+		seq := received[i]
 		if seq == 0 {
 			if err == nil {
 				err = result.Refused
@@ -388,10 +429,10 @@ func (s *Session) flush(ctx context.Context, batches []sessionBatch) error {
 			}
 			break
 		}
-		adopted := batches[i].adopted
+		adopted := batch.adopted
 		if !adopted {
 			notifyNeeded = true
-			for _, w := range writes[i] {
+			for _, w := range batch.writes {
 				switch v := w.(type) {
 				case TaskWrite, SubmissionWrite, ConversationWrite:
 					change.Control = true
@@ -413,13 +454,13 @@ func (s *Session) flush(ctx context.Context, batches []sessionBatch) error {
 				}
 			}
 		} else {
-			for _, w := range writes[i] {
+			for _, w := range batch.writes {
 				if v, ok := w.(DocumentRetireWrite); ok {
 					_, _ = s.removeCachedByID(v.ID)
 				}
 			}
 		}
-		for key, stored := range batches[i].docs {
+		for key, stored := range batch.docs {
 			if stored.Record.CreatedAt == 0 && seq != 0 {
 				stored.Record.CreatedAt = seq
 			}
@@ -432,7 +473,7 @@ func (s *Session) flush(ctx context.Context, batches []sessionBatch) error {
 			}
 		}
 		if s.observer != nil {
-			s.observer(SessionCommit{Seq: seq, Writes: slices.Clone(writes[i])})
+			s.observer(SessionCommit{Seq: seq, Writes: slices.Clone(batch.writes)})
 		}
 	}
 	if err != nil {

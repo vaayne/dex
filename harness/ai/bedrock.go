@@ -276,13 +276,21 @@ func readBedrock(reader io.Reader, w *streamWriter) error {
 				}
 				item.args += delta.ToolUse.Input
 				blocks[id] = item
-				w.emit(EventToolCallDelta)
+				w.emit(EventToolCallDelta, item.index, delta.ToolUse.Input)
 			}
 		case eventstream.StringValue("contentBlockStop"):
-			if item, ok := blocks[id]; ok && item.tool {
+			item, ok := blocks[id]
+			if !ok {
+				continue
+			}
+			if item.tool {
 				if err := w.args(item.index, item.args); err != nil {
 					return err
 				}
+			} else if _, thinking := w.block(item.index).(ThinkingContent); thinking {
+				w.emit(EventThinkingEnd, item.index, "")
+			} else {
+				w.emit(EventTextEnd, item.index, "")
 			}
 		case eventstream.StringValue("messageStop"):
 			w.message.RawStopReason = payload.Stop

@@ -14,7 +14,7 @@ import (
 	"github.com/vaayne/dex/harness/durable/storage/sqlite"
 )
 
-func TestUserLiveDocCheckpointsGenerationAndToolProgress(t *testing.T) {
+func TestUserLiveDocCheckpointsOnlyWhenIdle(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
@@ -36,7 +36,6 @@ func TestUserLiveDocCheckpointsGenerationAndToolProgress(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Repeated generation updates must checkpoint immediately so document_revisions stays at 1 row.
 	for i := range 25 {
 		msg := &ai.AssistantMessage{
 			StopReason: ai.StopReasonPending,
@@ -70,11 +69,10 @@ func TestUserLiveDocCheckpointsGenerationAndToolProgress(t *testing.T) {
 	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM document_revisions WHERE document_id = ?", liveDocID).Scan(&revCount); err != nil {
 		t.Fatal(err)
 	}
-	if revCount != 1 {
-		t.Fatalf("pi.live revision count after 25 generation updates = %d, want 1", revCount)
+	if revCount != 25 {
+		t.Fatalf("pi.live revision count after 25 generation updates = %d, want 25", revCount)
 	}
 
-	// Tool progress updates without generation updates must bound deltas via DeltasSinceBase >= 16.
 	for i := range 40 {
 		output := fmt.Sprintf("line-%d", i)
 		slots, err := durable.ToJSONValue([]harness.ToolSlot{{
@@ -88,7 +86,20 @@ func TestUserLiveDocCheckpointsGenerationAndToolProgress(t *testing.T) {
 			if err != nil {
 				return nil, err
 			}
-			return nil, live.Set("tools", slots)
+			if err := live.Delete("generation"); err != nil {
+				return nil, err
+			}
+			key := "tools"
+			if i >= 20 {
+				key = "nestedTools"
+			}
+			if err := live.Set(key, slots); err != nil {
+				return nil, err
+			}
+			if i >= 20 {
+				return nil, live.Delete("tools")
+			}
+			return nil, nil
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -97,8 +108,21 @@ func TestUserLiveDocCheckpointsGenerationAndToolProgress(t *testing.T) {
 	if err != nil || stored == nil {
 		t.Fatalf("store.Document = %+v, %v", stored, err)
 	}
-	if stored.DeltasSinceBase > 16 {
-		t.Fatalf("DeltasSinceBase after 40 tool updates = %d, want <= 16", stored.DeltasSinceBase)
+	if stored.DeltasSinceBase != 64 {
+		t.Fatalf("active tool deltas = %d, want 64", stored.DeltasSinceBase)
+	}
+	if _, err := conv.Commit(ctx, func(tx durable.Tx) (any, error) {
+		live, err := durable.TxDoc(tx, harness.LiveDoc, conv.ID())
+		if err != nil {
+			return nil, err
+		}
+		return nil, live.Delete("nestedTools")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	stored, err = store.Document(ctx, durable.DocumentID(liveDocID), durable.CurrentDocumentPoint)
+	if err != nil || stored == nil || stored.DeltasSinceBase != 0 {
+		t.Fatalf("idle = %+v, %v", stored, err)
 	}
 }
 

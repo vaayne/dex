@@ -76,7 +76,7 @@ func newToolAPI(
 	streams bool,
 ) *toolAPI {
 	limits := ToolOutputLimits(tool)
-	intervalMs := h.settings().Progress.PartialIntervalMs
+	intervalMs := h.settings().Progress.OutputIntervalMs
 	if intervalMs <= 0 {
 		intervalMs = 100
 	}
@@ -91,7 +91,7 @@ func newToolAPI(
 		hasCheckpoint: hasCheckpoint,
 		forbidSpawn:   forbidSpawn,
 		streams:       streams,
-		interval:      time.Duration(intervalMs) * time.Millisecond,
+		interval:      time.Duration(intervalMs * float64(time.Millisecond)),
 		buffer:        output.NewOutputBuffer(limits),
 		diagnostics:   append([]durable.ToolDiagnostic(nil), initialDiagnostics...),
 		details:       initialDetails,
@@ -151,10 +151,11 @@ func (a *toolAPI) scheduleOutputFlushLocked() {
 		}
 		a.outFlushing = true
 		a.outPending = false
-		text := a.buffer.Snapshot().Text
+		snapshot := a.buffer.Snapshot()
+		diagnostics := a.diagnostics
 		a.lastFlush = time.Now()
 		a.outWG.Go(func() {
-			a.writeOutputSlot(text)
+			a.writeOutputSlot(snapshot, diagnostics)
 			a.mu.Lock()
 			a.outFlushing = false
 			if a.outPending && !a.outClosed {
@@ -174,7 +175,7 @@ func (a *toolAPI) scheduleOutputFlushLocked() {
 	}
 }
 
-func (a *toolAPI) writeOutputSlot(text string) {
+func (a *toolAPI) writeOutputSlot(snapshot output.Snapshot, diagnostics []durable.ToolDiagnostic) {
 	_, _ = a.commit(a.ctx, func(tx durable.Tx) (any, error) {
 		current, err := tx.Task(a.TaskID())
 		if err != nil || current == nil || current.State.Status != durable.TaskRunning {
@@ -189,7 +190,29 @@ func (a *toolAPI) writeOutputSlot(text string) {
 			for index := range slots.Len() {
 				slot := slots.Object(index)
 				if slot.Get("taskId") == float64(a.TaskID()) {
-					return nil, slot.Set("output", text)
+					if len(diagnostics) > slot.Array("diagnostics").Len() {
+						raw, err := durable.ToJSONValue(diagnostics)
+						if err != nil {
+							return nil, err
+						}
+						if err := slot.Assign("diagnostics", raw, delta.Plan{}); err != nil {
+							return nil, err
+						}
+					}
+					if snapshot.DroppedBytes > 0 {
+						if err := slot.Assign("droppedBytes", float64(snapshot.DroppedBytes), delta.Plan{}); err != nil {
+							return nil, err
+						}
+					}
+					if snapshot.DroppedLines > 0 {
+						if err := slot.Assign("droppedLines", float64(snapshot.DroppedLines), delta.Plan{}); err != nil {
+							return nil, err
+						}
+					}
+					if snapshot.Text == "" && !slot.Has("output") {
+						return nil, nil
+					}
+					return nil, slot.Assign("output", snapshot.Text, delta.Plan{})
 				}
 			}
 		}
@@ -248,6 +271,10 @@ func (a *toolAPI) Diagnostic(diagnostic durable.ToolDiagnostic) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.diagnostics = append(a.diagnostics, diagnostic)
+	if a.streams && !a.outClosed {
+		a.outPending = true
+		a.scheduleOutputFlushLocked()
+	}
 }
 func (a *toolAPI) Details(ctx context.Context, value durable.JSONValue) error {
 	a.mu.Lock()
@@ -264,7 +291,11 @@ func (a *toolAPI) Details(ctx context.Context, value durable.JSONValue) error {
 			for index := range slots.Len() {
 				slot := slots.Object(index)
 				if slot.Get("taskId") == float64(a.TaskID()) {
-					return nil, setObject(slot, "details", value)
+					raw, err := durable.ToJSONValue(value)
+					if err != nil {
+						return nil, err
+					}
+					return nil, slot.Assign("details", raw, delta.Plan{})
 				}
 			}
 		}

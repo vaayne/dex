@@ -3,6 +3,7 @@ package delta
 import (
 	"fmt"
 	"slices"
+	"strings"
 )
 
 type Op = []any
@@ -119,6 +120,18 @@ func apply(value any, path []any, op Op, cloneValues bool) (any, error) {
 			}
 		}
 		return nil, fmt.Errorf("invalid delta path component: %v", key)
+	}
+	if text, ok := value.(string); ok && len(op) == 3 {
+		switch op[0] {
+		case "a":
+			if suffix, ok := op[2].(string); ok {
+				return text + suffix, nil
+			}
+		case "t":
+			if n, ok := index(op[2]); ok && n <= len(text) {
+				return strings.Clone(text[n:]), nil
+			}
+		}
 	}
 	if len(op) == 3 && op[0] == "s" {
 		if cloneValues {

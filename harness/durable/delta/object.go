@@ -8,6 +8,7 @@ import (
 type changeSet struct {
 	value any
 	ops   []Op
+	text  map[int]string
 }
 
 // Object is a mutable view of a JSON object in one transaction.
@@ -44,6 +45,12 @@ func (o *Object) Ops() []Op {
 func (o *Object) Detach() (map[string]any, []Op) {
 	value, _ := o.changes.value.(map[string]any)
 	ops := o.changes.ops
+	// pi.live v4 readers only know s/d/p. Capture the leaf at the time
+	// of each edit, before a later splice can move or remove its path.
+	for i, text := range o.changes.text {
+		ops[i] = Op{"s", ops[i][1], text}
+	}
+	o.changes.text = nil
 	o.changes.value = nil
 	o.changes.ops = nil
 	return value, ops
@@ -65,6 +72,10 @@ func (o *Object) Delete(key string) error {
 		return nil
 	}
 	return o.changes.change(Op{"d", extend(o.path, key)})
+}
+
+func (o *Object) Object(key string) *Object {
+	return &Object{changes: o.changes, path: extend(o.path, key)}
 }
 
 func (o *Object) Array(key string) *Array {
@@ -111,6 +122,13 @@ func (c *changeSet) change(op Op) error {
 		return fmt.Errorf("change document: %w", err)
 	}
 	c.value = value
+	if op[0] == "a" || op[0] == "t" {
+		if c.text == nil {
+			c.text = make(map[int]string)
+		}
+		text, _ := valueAt(value, path).(string)
+		c.text[len(c.ops)] = text
+	}
 	c.ops = append(c.ops, op)
 	return nil
 }

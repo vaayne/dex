@@ -614,8 +614,10 @@ func updateSlotForRun(live *delta.Object, id durable.TaskID, keepProgress bool) 
 			if err := slot.Set("status", string(ToolSlotRunning)); err != nil {
 				return err
 			}
-			if err := slot.Delete("output"); err != nil {
-				return err
+			for _, field := range []string{"output", "droppedBytes", "droppedLines"} {
+				if err := slot.Delete(field); err != nil {
+					return err
+				}
 			}
 			if !keepProgress {
 				_ = slot.Delete("details")
@@ -645,8 +647,10 @@ func updateSlotForPark(live *delta.Object, id durable.TaskID, status ToolSlotSta
 					return err
 				}
 			}
-			if err := slot.Delete("output"); err != nil {
-				return err
+			for _, field := range []string{"output", "droppedBytes", "droppedLines"} {
+				if err := slot.Delete(field); err != nil {
+					return err
+				}
 			}
 			return slot.Set("status", string(status))
 		}

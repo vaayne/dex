@@ -135,7 +135,7 @@ func consumeProvider(ctx context.Context, model *Model, options StreamOptions, r
 			return
 		}
 		writer.contentType = response.Header.Get("Content-Type")
-		writer.emit(EventStart)
+		writer.emit(EventStart, 0, "")
 		if err := consumer(response.Body, writer); err != nil {
 			FailResponse(ctx, out, writer.message, err)
 			return
@@ -155,8 +155,8 @@ type streamWriter struct {
 	message     *AssistantMessage
 }
 
-func (w *streamWriter) emit(kind AssistantEventType) {
-	_ = w.out.Push(StreamEvent{Type: kind, Message: w.message})
+func (w *streamWriter) emit(kind AssistantEventType, index int, delta string) {
+	_ = w.out.Push(StreamEvent{Type: kind, ContentIndex: index, Delta: delta, Message: w.message})
 }
 
 func (w *streamWriter) append(block AssistantContentBlock) int {
@@ -164,11 +164,11 @@ func (w *streamWriter) append(block AssistantContentBlock) int {
 	w.message.Content = append(w.message.Content, block)
 	switch block.(type) {
 	case TextContent:
-		w.emit(EventTextStart)
+		w.emit(EventTextStart, index, "")
 	case ThinkingContent:
-		w.emit(EventThinkingStart)
+		w.emit(EventThinkingStart, index, "")
 	case ToolCall:
-		w.emit(EventToolCallStart)
+		w.emit(EventToolCallStart, index, "")
 	}
 	return index
 }
@@ -180,7 +180,7 @@ func (w *streamWriter) text(index int, delta string) error {
 	}
 	item.Text += delta
 	w.message.Content[index] = item
-	w.emit(EventTextDelta)
+	w.emit(EventTextDelta, index, delta)
 	return nil
 }
 
@@ -191,7 +191,7 @@ func (w *streamWriter) thinking(index int, delta string) error {
 	}
 	item.Thinking += delta
 	w.message.Content[index] = item
-	w.emit(EventThinkingDelta)
+	w.emit(EventThinkingDelta, index, delta)
 	return nil
 }
 
@@ -208,7 +208,7 @@ func (w *streamWriter) args(index int, raw string) error {
 		call.ArgumentsError = "Provider returned invalid tool arguments."
 	}
 	w.message.Content[index] = call
-	w.emit(EventToolCallEnd)
+	w.emit(EventToolCallEnd, index, "")
 	return nil
 }
 

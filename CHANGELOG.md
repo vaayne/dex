@@ -12,7 +12,7 @@ two-digit day, and `R` starts at `1` on each UTC release date; historical
 
 ### Fixed
 
-- Fix severe memory growth, swap thrashing, and admission stalls during long streaming turns by checkpointing `pi.live` on generation updates and every 16 deltas, coalescing deferred document writes in `durable.Session`, retaining a bounded 256-document LRU cache without flushing on read-only commits, applying deltas in place when owned, and scoping `harness` change notifications and entry reads to the affected conversation or document.
+- Reduce memory use and admission delays during long streaming turns. Save changes to live text, thinking, tool arguments, and output together. Keep active progress as deltas and checkpoint `pi.live` when generation and running tools finish.
 
 ## [v26.1228.1] - 2026-12-28
 

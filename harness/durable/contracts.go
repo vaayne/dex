@@ -2,6 +2,7 @@ package durable
 
 import (
 	"context"
+	"time"
 
 	"github.com/vaayne/dex/harness/durable/delta"
 )
@@ -37,6 +38,7 @@ const (
 
 type CommitOptions struct {
 	Persistence CommitPersistence
+	Within      time.Duration // Maximum deferral. Zero selects the one-second default.
 }
 
 type AnyTask interface {
