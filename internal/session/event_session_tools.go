@@ -64,9 +64,12 @@ func (s *Service) eventTools() (engine.ContextJSONTool, engine.ContextJSONTool) 
 	return read, report
 }
 
-func (s *Service) AccountEventExtension(runtime string) *engine.Extension {
+func (s *Service) AccountEventExtension(runtime string, cli engine.CLITools) *engine.Extension {
 	read, report := s.eventTools()
-	return &engine.Extension{Name: engine.EventToolsExtension, Tools: []*durable.ToolRegistration{read.AccountNative(runtime), report.AccountNative(runtime)}}
+	return &engine.Extension{Name: engine.EventToolsExtension, Tools: []*durable.ToolRegistration{
+		cli.Expose(read.AccountNative(runtime), read, true),
+		cli.Expose(report.AccountNative(runtime), report, false),
+	}}
 }
 
 func (s *Service) eventToolSource(ctx context.Context, q *sqlc.Queries, call engine.TaskContext) (sqlc.Session, sqlc.Submission, error) {

@@ -216,6 +216,16 @@ func (c *Chat) pinSessionInput(ctx context.Context, q *sqlc.Queries, s sqlc.Sess
 	if errors.Is(err, ErrDenied) {
 		err = c.pinCLI(ctx, q, s, ref, &input)
 	}
+	if errors.Is(err, ErrDenied) {
+		if fallback, fbErr := q.ChatBackupModel(ctx, sqlc.ChatBackupModelParams{UserID: c.user, BotID: s.BotID}); fbErr == nil && fallback.FallbackModelID != "" {
+			backup := engine.ModelRef{Provider: fallback.FallbackProvider, ModelID: fallback.FallbackModelID}
+			if backup != model {
+				if grant, gErr := pinChatAuthorization(ctx, q, c.user, s.BotID, runtime, backup, binding); gErr == nil {
+					input.Model, input.ChatGrant, err = backup, grant, nil
+				}
+			}
+		}
+	}
 	return input, err
 }
 

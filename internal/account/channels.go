@@ -84,7 +84,7 @@ func (c *Chat) accountChannelTools(channels *pairing.Service) pairing.ChannelToo
 				}
 				return authorizeChatModel(ctx, q, c.user, call.BotID, call.AccountModel, call.AccountGrant)
 			}
-			return channels.AccountChannelChange(ctx, c.user, targetRuntime, targetBot, conv.ID, check, operation, target)
+			return channels.AccountChannelChange(ctx, c.user, conv.BotID, targetRuntime, targetBot, conv.ID, check, operation, target)
 		},
 	}
 }

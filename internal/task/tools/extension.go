@@ -153,9 +153,9 @@ func TaskExtension(botID string, cli engine.CLITools, handlers TaskTools) *durab
 }
 
 // AccountTaskExtension binds Task tools to each native call's persisted grants.
-func AccountTaskExtension(runtimeID string, handlers TaskTools) *durable.Extension {
-	return taskExtension(handlers, func(tool engine.ContextJSONTool, _ bool) *durable.ToolRegistration {
-		return tool.AccountNative(runtimeID)
+func AccountTaskExtension(runtimeID string, cli engine.CLITools, handlers TaskTools) *durable.Extension {
+	return taskExtension(handlers, func(tool engine.ContextJSONTool, readOnly bool) *durable.ToolRegistration {
+		return cli.Expose(tool.AccountNative(runtimeID), tool, readOnly)
 	})
 }
 

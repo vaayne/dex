@@ -35,7 +35,7 @@ func (a *Bots) CheckAccountSkillDirs(runtime string) error {
 	return nil
 }
 
-func (a *Bots) accountIntegrationTools(runtime string) *Extension {
+func (a *Bots) accountIntegrationTools(runtime string, cli CLITools) *Extension {
 	check := func(ctx context.Context, call TaskContext) error {
 		if call.AccountGrant == "" || a.config.ChatClient(ctx, runtime, call.AccountModel, call.AccountGrant) == nil {
 			return errChatGrant
@@ -45,18 +45,14 @@ func (a *Bots) accountIntegrationTools(runtime string) *Extension {
 	wrapSkill := func(base *durable.ToolRegistration, name, description string) *durable.ToolRegistration {
 		wrapped := a.files(runtime, nil).wrapSkillFileTool(builtinSkillStore{}, base, name, description)
 		execute := wrapped.Execute
-		wrapped.Execute = BindTool(runtime, func(ctx context.Context, args any, call ToolCall) (durable.ToolExecutionResult, error) {
-			source, err := accountToolContext(ctx, call.api, runtime, false)
-			if err != nil {
-				return durable.ToolExecutionResult{}, err
-			}
+		runSkill := func(ctx context.Context, source TaskContext, args any, api durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
 			if err := check(ctx, source); err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
 			var input struct {
 				Path string `json:"path"`
 			}
-			input, err = durable.FromJSONValue[struct {
+			input, err := durable.FromJSONValue[struct {
 				Path string `json:"path"`
 			}](args)
 			if err != nil {
@@ -78,7 +74,7 @@ func (a *Bots) accountIntegrationTools(runtime string) *Extension {
 					return durable.ToolExecutionResult{}, err
 				}
 			}
-			result, err := execute(ctx, args, call.api)
+			result, err := execute(ctx, args, api)
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
@@ -89,7 +85,23 @@ func (a *Bots) accountIntegrationTools(runtime string) *Extension {
 				a.MarkStale(runtime, "account "+name)
 			}
 			return result, nil
+		}
+		wrapped.Execute = BindTool(runtime, func(ctx context.Context, args any, call ToolCall) (durable.ToolExecutionResult, error) {
+			source, err := accountToolContext(ctx, call.api, runtime, false)
+			if err != nil {
+				return durable.ToolExecutionResult{}, err
+			}
+			return runSkill(ctx, source, args, call.api)
 		})
+		if cli.tools != nil {
+			cli.tools[wrapped] = cliMCPTool{
+				tool: ContextJSONTool{name: name, description: description, schema: wrapped.Parameters},
+				readOnly: name == "skill_read",
+				rich: func(ctx context.Context, call TaskContext, args map[string]any) (durable.ToolExecutionResult, error) {
+					return runSkill(ctx, call, args, nil)
+				},
+			}
+		}
 		return wrapped
 	}
 	writeBase := tools.CreateWriteTool()
@@ -107,7 +119,7 @@ func (a *Bots) accountIntegrationTools(runtime string) *Extension {
 		"Edit a Skill file in your account with exact oldText replacements.")
 	remove := wrapSkill(nil, "skill_delete",
 		"Delete <dex|agent>/<directory>/<file> or a whole Skill at <dex|agent>/<directory>.")
-	list := NewContextJSONTool("skill_list", "List your personal and Bot Skills. Use skill_read to read a Skill.",
+	listTool := NewContextJSONTool("skill_list", "List your personal and Bot Skills. Use skill_read to read a Skill.",
 		ObjectSchema(nil, map[string]any{}), true,
 		func(ctx context.Context, call TaskContext, _ struct{}) ([]SkillInfo, error) {
 			if err := check(ctx, call); err != nil {
@@ -118,10 +130,11 @@ func (a *Bots) accountIntegrationTools(runtime string) *Extension {
 				return nil, err
 			}
 			return info.Skills, check(ctx, call)
-		}).AccountNative(runtime)
+		})
+	list := cli.Expose(listTool.AccountNative(runtime), listTool, true)
 	tools := []*durable.ToolRegistration{list, read, write, edit, remove}
 	if a.config.AccountVaultMetadata != nil {
-		tool := NewContextJSONTool("secret_list", "List the names of the secrets in your Bot workspace Vault. It does not return their values.",
+		secretTool := NewContextJSONTool("secret_list", "List the names of the secrets in your Bot workspace Vault. It does not return their values.",
 			ObjectSchema(nil, map[string]any{}), true,
 			func(ctx context.Context, call TaskContext, _ struct{}) ([]vault.Metadata, error) {
 				if err := check(ctx, call); err != nil {
@@ -132,8 +145,8 @@ func (a *Bots) accountIntegrationTools(runtime string) *Extension {
 					return nil, err
 				}
 				return list, check(ctx, call)
-			}).AccountNative(runtime)
-		tools = append(tools, tool)
+			})
+		tools = append(tools, cli.Expose(secretTool.AccountNative(runtime), secretTool, true))
 	}
 	return &Extension{Name: "account-integrations", Tools: tools}
 }

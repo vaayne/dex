@@ -485,6 +485,12 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		_ = envs.Close(context.WithoutCancel(ctx))
 		return nil, errors.Join(err, eventHost.Close(), conn.Close())
 	}
+	if err := jobs.Every("plugin-polls", cmp.Or(cfg.PluginPollCheck, pluginhost.PollCheck), eventHost.PollDue); err != nil {
+		cancel()
+		jobs.Close()
+		_ = envs.Close(context.WithoutCancel(ctx))
+		return nil, errors.Join(err, eventHost.Close(), conn.Close())
+	}
 	if err := jobs.Every("task-due-checks", cmp.Or(cfg.AutomationCheck, time.Minute), func(ctx context.Context) {
 		if err := tasks.ReconcileDue(ctx, time.Now()); err != nil && ctx.Err() == nil {
 			slog.Error("reconcile account Tasks", "err", err)

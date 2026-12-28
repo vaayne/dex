@@ -455,8 +455,9 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 		memory := a.accountFileTools(botID, a.memory.Extension(botID, cli, vault.Snapshot{}), cli)
 		uploads := a.accountFileTools(botID, accountUploads(dir), cli)
 		extensions := []*Extension{
+			{Name: "dex-guide", Sections: []*durable.PromptSection{cli.ExposeSection(DexGuideSection())}},
 			toolSearchExtension(), a.codeModeExtension(),
-			memory, uploads, a.accountChatGrant(botID, store), automationReportPrompt(store), a.accountIntegrationTools(botID),
+			memory, uploads, a.accountChatGrant(botID, store), automationReportPrompt(store), a.accountIntegrationTools(botID, cli),
 		}
 		loaded, err := a.loadAccountMCP(ctx, botID)
 		if err != nil {
@@ -485,7 +486,17 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 				return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)), loaded.Close(context.WithoutCancel(ctx)))
 			}
 		}
+		if err := registry.Install(TaskDeliveryTools()); err != nil {
+			return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)), loaded.Close(context.WithoutCancel(ctx)))
+		}
 		for _, ext := range extensions {
+			if ext != loaded.Extension {
+				for _, tool := range ext.Tools {
+					if !slices.Contains(eagerTools, tool.Name) {
+						tool.Deferred = true
+					}
+				}
+			}
 			if err := registry.Install(ext); err != nil {
 				return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)), loaded.Close(context.WithoutCancel(ctx)))
 			}

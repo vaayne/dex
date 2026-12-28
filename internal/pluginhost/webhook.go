@@ -415,7 +415,7 @@ func (s *Service) finishDelivery(ctx context.Context, q *sqlc.Queries, state sub
 }
 
 func (s *Service) failHook(w http.ResponseWriter, r *http.Request, state subscriptionState, message string, cause error) {
-	if s.accountEvents != nil {
+	if s.accountEvents != nil && s.isBuiltin(state, "webhook") {
 		http.Error(w, "webhook failed", http.StatusInternalServerError)
 		return
 	}

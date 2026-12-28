@@ -60,7 +60,7 @@ func (h *handler) channelApproval(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := h.Pairing.ConfirmChannelChangeFor(r.Context(), id, user); err != nil {
-			http.Error(w, err.Error(), http.StatusNotFound)
+			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}
 	} else {

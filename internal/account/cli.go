@@ -112,7 +112,7 @@ func (c *Chat) pinCLI(ctx context.Context, q *sqlc.Queries, s sqlc.Session, ref 
 func (c *Chat) cliDispatchScope(ctx context.Context, q *sqlc.Queries, request engine.CLIRequest, a cliAuthorization) (sqlc.Session, sqlc.Provider, error) {
 	target := request.Target
 	if target == nil || target.Model != a.Model || target.RunnerID != a.Runner.ID ||
-		target.Cwd != a.Cwd || len(request.Attachments) != 0 {
+		(a.Cwd != "" && target.Cwd != a.Cwd) || len(request.Attachments) != 0 {
 		return sqlc.Session{}, sqlc.Provider{}, ErrDenied
 	}
 	s, err := q.RuntimeSession(ctx, sqlc.RuntimeSessionParams{
@@ -144,7 +144,10 @@ func (c *Chat) cliDispatchScope(ctx context.Context, q *sqlc.Queries, request en
 	if binding != a.Runner {
 		return s, sqlc.Provider{}, ErrDenied
 	}
-	if cwd != a.Cwd {
+	if a.Cwd != "" && cwd != a.Cwd {
+		return s, sqlc.Provider{}, ErrDenied
+	}
+	if a.Cwd == "" && target.Cwd != cwd {
 		return s, sqlc.Provider{}, ErrDenied
 	}
 	switch request.Origin {

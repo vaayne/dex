@@ -12,6 +12,7 @@ import (
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/session"
 	"github.com/vaayne/dex/internal/task"
 )
@@ -193,6 +194,11 @@ func (c *Chat) submitAccountInput(ctx context.Context, delivery sqlc.Session, in
 		input.RunnerID = auth.CLI.Runner.ID
 		input.CLIRunnerID = auth.CLI.Runner.ID
 		input.Cwd = auth.CLI.Cwd
+		if input.Cwd == "" && auth.CLI.Runner.ID == runner.LocalID {
+			if resolved, rErr := c.resolveLocalProject(ctx, runtime, delivery.Cwd); rErr == nil {
+				input.Cwd = resolved
+			}
+		}
 	} else {
 		input.Model = auth.Primary.Model
 	}

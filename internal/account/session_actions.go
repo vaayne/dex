@@ -95,7 +95,11 @@ func (c *Chat) CompactSession(ctx context.Context, bot string, id int64, keep, r
 	if request == "" {
 		request = uuid.NewV7().String()
 	}
-	return c.bots.Compact(ctx, ref, keep, request, input)
+	err = c.bots.Compact(ctx, ref, keep, request, input)
+	if errors.Is(err, engine.ErrInvalidInput) && strings.Contains(err.Error(), "compact request ID") {
+		return session.ErrOperationID
+	}
+	return err
 }
 
 func (c *Chat) ClearSession(ctx context.Context, bot string, id int64, request, handoff string) error {
@@ -113,7 +117,11 @@ func (c *Chat) ClearSession(ctx context.Context, bot string, id int64, request, 
 	if err != nil {
 		return err
 	}
-	return c.bots.ResetChecked(ctx, ref, request, handoff, input.BeforeAdmission)
+	err = c.bots.ResetChecked(ctx, ref, request, strings.TrimSpace(handoff), input.BeforeAdmission)
+	if errors.Is(err, engine.ErrInvalidInput) {
+		return session.ErrResetID
+	}
+	return err
 }
 
 func (c *Chat) WithdrawSessionInput(ctx context.Context, bot string, id int64, request string) (session.WithdrawnMessage, error) {

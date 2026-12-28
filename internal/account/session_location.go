@@ -11,6 +11,7 @@ import (
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/session"
+	"github.com/vaayne/dex/internal/task"
 )
 
 type SessionLocation struct {
@@ -283,7 +284,9 @@ func (c *Chat) SetSessionLocation(ctx context.Context, machines *runner.Runners,
 				return ErrDenied
 			}
 			if err := authorizeAutomationLocation(ctx, q, prev); err != nil {
-				return err
+				if delivery, active, tErr := task.ActiveDeliveryTask(ctx, q, prev.ID); tErr != nil || !active || delivery.UserID != prev.UserID || delivery.ResponsibleSessionID.Int64 != prev.ID {
+					return err
+				}
 			}
 		}
 		if err := pinned.check(ctx, q, c.user); err != nil {
@@ -399,6 +402,19 @@ func (c *Chat) authorizeSessionLocation(ctx context.Context, s sqlc.Session, bin
 			}, err
 		} else if !errors.Is(err, ErrDenied) {
 			return engine.Ref{}, nil, err
+		}
+		if delivery, active, err := task.ActiveDeliveryTask(ctx, c.q, s.ID); err == nil && active && delivery.UserID == s.UserID && delivery.ResponsibleSessionID.Int64 == s.ID {
+			runtime, err := c.q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: s.UserID, BotID: s.BotID})
+			return engine.Ref{BotID: runtime, ID: s.ExecutionID.Int64}, func(ctx context.Context, q *sqlc.Queries) error {
+				cur, ok, err := task.ActiveDeliveryTask(ctx, q, s.ID)
+				if err != nil {
+					return err
+				}
+				if !ok || cur.UserID != s.UserID || cur.ResponsibleSessionID.Int64 != s.ID {
+					return ErrDenied
+				}
+				return nil
+			}, err
 		}
 	}
 	ref, input, err := c.actionInput(ctx, c.q, s)

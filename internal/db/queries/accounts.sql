@@ -231,10 +231,10 @@ VALUES(sqlc.arg(id),sqlc.arg(name),sqlc.arg(model_provider),sqlc.arg(model_id),s
     sqlc.arg(work_instructions),sqlc.arg(owner_id),sqlc.arg(created_at),
     CASE WHEN sqlc.arg(model_id) = '' THEN '' ELSE CAST(sqlc.arg(thinking_level) AS TEXT) END,
     sqlc.arg(avatar),
-    coalesce(sqlc.narg(fallback_provider),(SELECT b.fallback_provider FROM users u JOIN bots b ON b.id=u.default_bot_id
-        WHERE u.id=sqlc.arg(owner_id) AND b.owner_id=u.id AND b.deleted_at IS NULL),''),
-    coalesce(sqlc.narg(fallback_model_id),(SELECT b.fallback_model_id FROM users u JOIN bots b ON b.id=u.default_bot_id
-        WHERE u.id=sqlc.arg(owner_id) AND b.owner_id=u.id AND b.deleted_at IS NULL),''),
+    CASE WHEN sqlc.arg(model_id) = '' THEN '' ELSE coalesce(sqlc.narg(fallback_provider),(SELECT b.fallback_provider FROM users u JOIN bots b ON b.id=u.default_bot_id
+        WHERE u.id=sqlc.arg(owner_id) AND b.owner_id=u.id AND b.deleted_at IS NULL),'') END,
+    CASE WHEN sqlc.arg(model_id) = '' THEN '' ELSE coalesce(sqlc.narg(fallback_model_id),(SELECT b.fallback_model_id FROM users u JOIN bots b ON b.id=u.default_bot_id
+        WHERE u.id=sqlc.arg(owner_id) AND b.owner_id=u.id AND b.deleted_at IS NULL),'') END,
     coalesce((SELECT b.runner_id FROM users u JOIN bots b ON b.id=u.default_bot_id
         WHERE u.id=sqlc.arg(owner_id) AND b.owner_id=u.id AND b.deleted_at IS NULL),''),
     coalesce((SELECT b.cwd FROM users u JOIN bots b ON b.id=u.default_bot_id

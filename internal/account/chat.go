@@ -122,10 +122,16 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 		},
 		InputExtensions: func(input engine.Input) engine.ExtensionEdit {
 			if input.Origin != "dream" {
+				if input.TaskDelivery {
+					return engine.ExtensionEdit{
+						Add:    []string{engine.TaskDeliveryToolsExtension},
+						Remove: []string{"dream-message"},
+					}
+				}
 				return engine.ExtensionEdit{Remove: []string{"dream-message"}}
 			}
 			return engine.ExtensionEdit{Remove: []string{
-				"artifact-tools", "automations", "automation-check", "automation-reporting", "tasks", "event-tools", "ask-user",
+				"dex-guide", "artifact-tools", "automations", "automation-check", "automation-reporting", "tasks", "event-tools", "ask-user",
 				"channel-read", "channel-manage", "account-integrations", "account-mcp", "uploads", "plugin-management", "previews", "monitors",
 				"outbox", "child-outbox", "sessions", "session-read", "mcp-servers",
 			}}
@@ -134,7 +140,18 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 			prompts := prefs.AccountPromptTools(runtime, cli, func(ctx context.Context, q *sqlc.Queries, call engine.TaskContext) (string, error) {
 				return accountToolUser(ctx, q, user, call)
 			})
-			extensions := []*engine.Extension{prompts, engine.AccountRunnerTools(runtime, cli, c.openHostExecutionForRunner)}
+			extensions := []*engine.Extension{
+				prompts,
+				engine.AccountRunnerTools(runtime, cli, c.openHostExecutionForRunner),
+				session.AccountArtifactExtension(runtime, cli, c.artifactTools()),
+				session.AccountCheckExtension(runtime, cli, c.reportAutomation),
+			}
+			if tasks != nil {
+				extensions = append(extensions, tasktools.AccountTaskExtension(runtime, cli, tasks.WithArtifacts(c.artifacts).Handlers()))
+			}
+			if events != nil {
+				extensions = append(extensions, events.AccountEventExtension(runtime, cli), session.AccountQuestionExtension(runtime, cli, events.ToolAskUser))
+			}
 			if machines != nil && prefs.Previews != nil {
 				extensions = append(extensions, prefs.AccountPreviewTools(user, runtime, cli, c.previewRunner))
 			}
@@ -183,7 +200,6 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 					session.WorkLoopExtension(cli),
 					session.RoutineCheckInstructions(),
 					session.GenUIExtension(),
-					engine.TaskDeliveryTools(),
 					events.AccountMonitorExtension(runtime, cli, func(ctx context.Context, call engine.TaskContext, args session.ProcessStartArgs) (session.MonitorInfo, error) {
 						return c.startHostProcess(ctx, call, args, events.ToolProcessStart)
 					}),
@@ -197,14 +213,7 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 			return extensions
 		},
 		AccountTools: func(runtimeID string) []*engine.Extension {
-			ext := []*engine.Extension{session.AccountArtifactExtension(runtimeID, c.artifactTools()), session.AccountCheckExtension(runtimeID, c.reportAutomation)}
-			ext = append(ext, engine.AccountBash(runtimeID, c.openHostExecution))
-			if tasks != nil {
-				ext = append(ext, tasktools.AccountTaskExtension(runtimeID, tasks.WithArtifacts(c.artifacts).Handlers()))
-			}
-			if events != nil {
-				ext = append(ext, events.AccountEventExtension(runtimeID), session.AccountQuestionExtension(runtimeID, events.ToolAskUser))
-			}
+			ext := []*engine.Extension{engine.AccountBash(runtimeID, c.openHostExecution)}
 			if integrations != nil && integrations.channels != nil {
 				ext = append(ext, pairing.ChannelExtensions(runtimeID, c.accountChannelTools(integrations.channels))...)
 			}
@@ -217,6 +226,7 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 			}
 			return auth.Fallback.Model
 		},
+		HideToolArguments: pairing.IsChannelTool,
 	}
 	if integrations != nil {
 		c.vault, c.hostEnvs = integrations.vault, integrations.hostEnvs
@@ -399,15 +409,20 @@ func accountToolUser(ctx context.Context, q *sqlc.Queries, user string, call eng
 	if call.AccountOrigin == "dream" {
 		return dreamToolUser(ctx, q, user, call)
 	}
-	if s.UserID != user || s.AbortPending != 0 || call.AccountOrigin != "web" || call.AccountSource != "dex:"+call.BotID+"/"+s.ChannelKey {
+	if s.UserID != user || s.AbortPending != 0 {
 		return "", ErrDenied
 	}
-	personal, err := q.IsPersonalAccountSession(ctx, sqlc.IsPersonalAccountSessionParams{SessionID: s.ID, UserID: user})
-	if err != nil {
-		return "", err
-	}
-	if !personal {
-		return "", ErrDenied
+	if call.AccountOrigin == "web" {
+		if call.AccountSource != "dex:"+call.BotID+"/"+s.ChannelKey {
+			return "", ErrDenied
+		}
+		personal, err := q.IsPersonalAccountSession(ctx, sqlc.IsPersonalAccountSessionParams{SessionID: s.ID, UserID: user})
+		if err != nil {
+			return "", err
+		}
+		if !personal {
+			return "", ErrDenied
+		}
 	}
 	return user, authorizeChatModel(ctx, q, user, call.BotID, call.AccountModel, call.AccountGrant)
 }
@@ -778,10 +793,16 @@ func (c *Chat) StopSession(ctx context.Context, bot string, sessionID int64, tar
 		return err
 	}
 	if !s.ExecutionID.Valid {
+		if s.ChannelKey == session.MainKey && target == "" {
+			return engine.ErrInvalidInput
+		}
 		if target != "" {
 			return engine.ErrStaleRunTarget
 		}
 		return nil
+	}
+	if s.ChannelKey == session.MainKey && target == "" {
+		return engine.ErrInvalidInput
 	}
 	ref := engine.Ref{BotID: runtime, ID: s.ExecutionID.Int64}
 	if target == "" {

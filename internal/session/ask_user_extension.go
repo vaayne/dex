@@ -32,8 +32,8 @@ func AskUserExtension(botID string, cli engine.CLITools, ask func(context.Contex
 }
 
 // AccountQuestionExtension verifies the calling account before asking a question.
-func AccountQuestionExtension(runtimeID string, ask func(context.Context, engine.TaskContext, AskUserArgs) (QuestionInfo, error)) *engine.Extension {
-	return askUserExtension(runtimeID, engine.CLITools{}, ask, true)
+func AccountQuestionExtension(runtimeID string, cli engine.CLITools, ask func(context.Context, engine.TaskContext, AskUserArgs) (QuestionInfo, error)) *engine.Extension {
+	return askUserExtension(runtimeID, cli, ask, true)
 }
 
 func askUserExtension(botID string, cli engine.CLITools, ask func(context.Context, engine.TaskContext, AskUserArgs) (QuestionInfo, error), accountScoped bool) *engine.Extension {

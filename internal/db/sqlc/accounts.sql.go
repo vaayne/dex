@@ -137,10 +137,10 @@ VALUES(?1,?2,?3,?4,?5,?6,
     ?7,?8,?9,
     CASE WHEN ?4 = '' THEN '' ELSE CAST(?10 AS TEXT) END,
     ?11,
-    coalesce(?12,(SELECT b.fallback_provider FROM users u JOIN bots b ON b.id=u.default_bot_id
-        WHERE u.id=?8 AND b.owner_id=u.id AND b.deleted_at IS NULL),''),
-    coalesce(?13,(SELECT b.fallback_model_id FROM users u JOIN bots b ON b.id=u.default_bot_id
-        WHERE u.id=?8 AND b.owner_id=u.id AND b.deleted_at IS NULL),''),
+    CASE WHEN ?4 = '' THEN '' ELSE coalesce(?12,(SELECT b.fallback_provider FROM users u JOIN bots b ON b.id=u.default_bot_id
+        WHERE u.id=?8 AND b.owner_id=u.id AND b.deleted_at IS NULL),'') END,
+    CASE WHEN ?4 = '' THEN '' ELSE coalesce(?13,(SELECT b.fallback_model_id FROM users u JOIN bots b ON b.id=u.default_bot_id
+        WHERE u.id=?8 AND b.owner_id=u.id AND b.deleted_at IS NULL),'') END,
     coalesce((SELECT b.runner_id FROM users u JOIN bots b ON b.id=u.default_bot_id
         WHERE u.id=?8 AND b.owner_id=u.id AND b.deleted_at IS NULL),''),
     coalesce((SELECT b.cwd FROM users u JOIN bots b ON b.id=u.default_bot_id

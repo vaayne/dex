@@ -97,11 +97,11 @@ func (s *Service) requestChannelChange(ctx context.Context, caller string, sessi
 }
 
 // AccountChannelChange records a proposal whose caller must confirm it from their own account.
-func (s *Service) AccountChannelChange(ctx context.Context, user, runtime, bot string, session int64, authorize func(context.Context, *sqlc.Queries) error, op, target string) (any, error) {
+func (s *Service) AccountChannelChange(ctx context.Context, user, caller, runtime, bot string, session int64, authorize func(context.Context, *sqlc.Queries) error, op, target string) (any, error) {
 	if authorize == nil {
 		return nil, ErrChannelApproval
 	}
-	p := channelApproval{caller: bot, user: user, runtime: runtime, session: session, authorize: authorize}
+	p := channelApproval{caller: cmp.Or(caller, bot), user: user, runtime: runtime, session: session, authorize: authorize}
 	return s.queueChannelChange(ctx, p, bot, op, target)
 }
 

@@ -144,7 +144,9 @@ func (s *Service) QueryEventArchive(ctx context.Context, req api.QueryEventArchi
 		return nil, invalid("archive unavailable")
 	}
 	if s.accountEvents != nil && b.Action != api.QueryEventArchiveJSONBodyActionList && b.Action != api.QueryEventArchiveJSONBodyActionRead {
-		return nil, s.accountEvents.Denied
+		if _, err := s.q.AccountAdminEpoch(ctx, eventUser(ctx)); err != nil {
+			return nil, s.accountEvents.Denied
+		}
 	}
 	out := api.QueryEventArchive200JSONResponse{}
 	switch b.Action {

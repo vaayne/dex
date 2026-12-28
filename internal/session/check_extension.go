@@ -43,12 +43,12 @@ func automationReportSchema() map[string]any {
 
 const automationReportSaved = "Automation report saved."
 
-func AccountCheckExtension(runtime string, report func(context.Context, engine.TaskContext, CheckReport) error) *engine.Extension {
+func AccountCheckExtension(runtime string, cli engine.CLITools, report func(context.Context, engine.TaskContext, CheckReport) error) *engine.Extension {
 	tool := engine.NewContextTextTool("automation_report", automationReportDescription, automationReportSchema(), true,
 		func(ctx context.Context, call engine.TaskContext, args CheckReport) (string, error) {
 			return automationReportSaved, report(ctx, call, args)
 		})
-	return &engine.Extension{Name: "automation-reporting", Tools: []*durable.ToolRegistration{tool.AccountNative(runtime)}}
+	return &engine.Extension{Name: "automation-reporting", Tools: []*durable.ToolRegistration{cli.Expose(tool.AccountNative(runtime), tool, false)}}
 }
 
 func CheckExtension(botID string, cli engine.CLITools, report func(context.Context, engine.TaskContext, CheckReport) error) *engine.Extension {

@@ -203,9 +203,9 @@ func ArtifactExtension(botID string, cli engine.CLITools, tools ArtifactTools) *
 }
 
 // AccountArtifactExtension binds each call to its original account grant.
-func AccountArtifactExtension(runtime string, tools ArtifactTools) *engine.Extension {
-	return artifactExtension(tools, func(tool engine.ContextJSONTool, _ bool) *durable.ToolRegistration {
-		return tool.AccountNative(runtime)
+func AccountArtifactExtension(runtime string, cli engine.CLITools, tools ArtifactTools) *engine.Extension {
+	return artifactExtension(tools, func(tool engine.ContextJSONTool, readOnly bool) *durable.ToolRegistration {
+		return cli.Expose(tool.AccountNative(runtime), tool, readOnly)
 	}, "this Bot's uploads", "Copy an Artifact Version to this Bot's uploads. Returns the upload path.")
 }
 
