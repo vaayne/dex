@@ -3,9 +3,10 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   configureDockerRunnerHostMutation,
   destroyDockerRunnerMutation,
-  listDockerRunnerHostsOptions,
+  listDockerRunnerHostsQueryKey,
   listDockerRunnersOptions,
 } from "../api/generated/@tanstack/react-query.gen";
+import { listDockerRunnerHosts } from "../api/generated/sdk.gen";
 import type { DockerRunnerHostCandidate, DockerRunnerInstance } from "../api/generated/types.gen";
 import { refreshRunners } from "../lib/queries";
 import { Confirm } from "./confirm";
@@ -18,7 +19,17 @@ import { StatusBadge } from "./ui/status-badge";
 
 export function useDockerRunners(foreground: boolean) {
   const hosts = useQuery({
-    ...listDockerRunnerHostsOptions(),
+    queryKey: listDockerRunnerHostsQueryKey(),
+    queryFn: async ({ signal }) => {
+      const { data, error, response } = await listDockerRunnerHosts({ signal });
+
+      // The Owner endpoints require token authentication.
+      if (response?.status === 403) return null;
+
+      if (!data) throw error;
+
+      return data;
+    },
     enabled: foreground,
     retry: false,
     staleTime: 0,
@@ -50,14 +61,18 @@ export function DockerRunners({ data }: { data: ReturnType<typeof useDockerRunne
     },
   });
 
-  // The Owner endpoints require token authentication.
-  if (!hosts.data) return null;
+  const hostFailure = hosts.isError ? (
+    <Failure title="Could not load Docker hosts" error={hosts.error} retry={() => void hosts.refetch()} />
+  ) : null;
+
+  if (!hosts.data) return hostFailure;
 
   const { hosts: configured, candidates } = hosts.data;
   const hostNames = new Map(configured.map((host) => [host.runnerId, host.name]));
 
   return (
     <div className="mt-5 space-y-4">
+      {hostFailure}
       <section aria-labelledby={hostsTitle} className="space-y-2">
         <div className="flex items-center justify-between gap-2">
           <h2 id={hostsTitle} className="text-sm font-semibold">
@@ -112,21 +127,17 @@ export function DockerRunners({ data }: { data: ReturnType<typeof useDockerRunne
                     <p className="text-sm text-muted-foreground wrap-anywhere">
                       {hostNames.get(instance.hostId) ?? instance.hostId}
                     </p>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <StatusBadge
-                        size="sm"
-                        status="needs_attention"
-                        label={instance.phase}
-                        tone={instance.phase === "ready" ? "neutral" : "notice"}
-                        className="capitalize"
-                      />
-                      <StatusBadge
-                        size="sm"
-                        status="needs_attention"
-                        label={instance.state}
-                        tone="neutral"
-                        className="capitalize"
-                      />
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground capitalize">
+                      {instance.phase === "ready" ? (
+                        <span>ready</span>
+                      ) : (
+                        <StatusBadge size="sm" status="needs_attention" label={instance.phase} />
+                      )}
+                      {instance.state === "running" ? (
+                        <span>running</span>
+                      ) : (
+                        <StatusBadge size="sm" status="needs_attention" label={instance.state} />
+                      )}
                       <Online online={instance.online} />
                     </div>
                   </div>
@@ -174,13 +185,10 @@ export function DockerRunners({ data }: { data: ReturnType<typeof useDockerRunne
 }
 
 function Online({ online }: { online: boolean }) {
-  return (
-    <StatusBadge
-      size="sm"
-      status="needs_attention"
-      label={online ? "Online" : "Offline"}
-      tone={online ? "positive" : "notice"}
-    />
+  return online ? (
+    <span className="text-xs text-muted-foreground">Online</span>
+  ) : (
+    <StatusBadge size="sm" status="offline" tone="notice" />
   );
 }
 
