@@ -86,19 +86,19 @@ Prepare and tag releases on a `release/*` branch. On `main`, `VERSION` tracks th
 
 ### Version numbering (CalVer)
 
-Starting with `v26.1228.1`, Dex releases use date-based CalVer in the form `YY.MMDD.R` (Git tag `vYY.MMDD.R`, for example `v26.1228.1`):
+Starting with `v26.1228.1`, Dex releases use date-based CalVer in the form `YY.MDD.R` (Git tag `vYY.MDD.R`, for example `v26.1228.1`):
 
 - `YY`: last two digits of the UTC release year (`26` for 2026, `27` for 2027).
-- `MMDD`: two-digit UTC month and day of the official release date (`1228` for December 28).
+- `MDD`: UTC `month * 100 + day` — month `1`–`12` with **no leading zero** and a fixed two-digit day `01`–`31` (for example, `101` for January 1, `109` for January 9, `110` for January 10, `930` for September 30, `1001` for October 1, `1228` for December 28).
 - `R`: positive sequence number for official releases on that UTC date.
 
-Always use **UTC** (`date -u`) for `YY.MMDD` and for the [CHANGELOG.md](../../CHANGELOG.md) date heading (`TZ=UTC mise run release:bump ...`). This keeps versions aligned with GitHub Actions and GitHub Releases regardless of the operator's host timezone.
+Always use **UTC** (`date -u`) for `YY.MDD` and for the [CHANGELOG.md](../../CHANGELOG.md) date heading. [`.mise/tasks/release/bump`](../../.mise/tasks/release/bump) uses `date -u +%Y-%m-%d`, so `mise run release:bump <YY.MDD.R>` matches GitHub Actions and GitHub Releases regardless of the operator's host timezone.
 
 - **First release of the UTC date**: use `R = 1` (for example, `v26.1228.1`).
 - **Additional releases on the same UTC date**: increment `R` (`v26.1228.2`, `v26.1228.3`, ...).
-- **New UTC date**: advance `MMDD` and reset `R` to `1` (for example, `v26.1229.1`).
+- **New UTC date**: advance `MDD` and reset `R` to `1` (for example, `v26.1229.1`).
 - **Prerelease candidates**: append a hyphen suffix such as `26.1228.1-rc.1` (tag `v26.1228.1-rc.1`). Candidates never become `latest` and do not advance the stable `R` sequence.
-- **What does not consume `R`**: local builds, GoReleaser snapshots (`--snapshot`), Nightly runs, PR checks, and failed CI or release workflow runs that did not push a tag or publish a GitHub release do **not** consume an `R` number. Fix the issue and retry with the same `YY.MMDD.R` instead of incrementing `R`.
+- **What does not consume `R`**: local builds, GoReleaser snapshots (`--snapshot`), Nightly runs, PR checks, and failed CI or release workflow runs that did not push a tag or publish a GitHub release do **not** consume an `R` number. Fix the issue and retry with the same `YY.MDD.R` instead of incrementing `R`.
 
 Relationship between `VERSION`, Git tag, and branch:
 
@@ -110,19 +110,21 @@ Relationship between `VERSION`, Git tag, and branch:
 Legacy `0.x.y` maintenance and SemVer deprecation:
 
 - Do **not** use SemVer `major` or `minor` bump modes for CalVer releases (`minor` writes `.0` instead of `.1`, and `major` writes `.0.0`).
-- Explicit `0.x.y` versions and `patch` remain supported only for historical `0.x.y` maintenance branches (for example, cutting `release/v0.37.0` from tag `v0.37.0` to ship `v0.37.1`). For current releases, always pass an explicit `YY.MMDD.R`.
+- Explicit `0.x.y` versions and `patch` remain supported only for historical `0.x.y` maintenance branches (for example, cutting `release/v0.37.0` from tag `v0.37.0` to ship `v0.37.1`). For current releases, always pass an explicit `YY.MDD.R`.
 
-Year rollover and January–September leading-zero compatibility:
+Year rollover and SemVer compatibility:
 
-- At year end, reset the sequence from, for example, `26.1231.2` to `27.0101.1`. The release scripts use GNU `sort -V` to compare these versions. GoReleaser can embed the full tag, including the zero in `v27.0101.1`.
-- **Known incompatibility for months 01–09 (leading zero in `MMDD`)**: `internal/host/update/update.go`, `cmd/dex-agent/selfupdate.go`, and `internal/server/runner.go` currently validate and compare tags with `golang.org/x/mod/semver`, which rejects leading zeros in numeric segments (`semver.IsValid("v27.0105.1") == false`). Publishing a leading-zero tag breaks server self-update (including already-shipped `v0.37.0` and `v26.1228.1` servers during `selectRelease`), runner auto-update, and machine release endpoints. Resolve this compatibility path or explicitly update the convention before `2027-01-01`; do not silently change the version format.
+- At year end, advance `YY` and reset the date and sequence, for example `v26.1231.2` → `v27.101.1` → `v27.109.1` → `v27.110.1` → `v27.930.1` → `v27.1001.1`.
+- Because `MDD = month * 100 + day` omits leading zeros on months `1`–`9` while keeping a two-digit day, every `vYY.MDD.R` tag is strictly monotonic (`101 < 109 < 110 < 930 < 1001 < 1231`) and valid SemVer 2.0.0.
+- Existing `golang.org/x/mod/semver` validation in server self-update (`internal/host/update/update.go`), runner alignment (`cmd/dex-agent/selfupdate.go`), and machine endpoints (`internal/server/runner.go`), as well as GNU `sort -V` and GoReleaser, work across all months and upgrades from `v0.37.0` without modification.
+- Never zero-pad the month: non-canonical tags such as `v27.0101.1` are invalid SemVer and [`.mise/tasks/release/bump`](../../.mise/tasks/release/bump) rejects leading-zero numeric segments.
 
 ### Check existing versions and prepare a release
 
 Before choosing `R`, check existing tags, releases (including drafts), and workflow runs for the current UTC date:
 
 ```sh
-day="$(date -u +%y.%m%d)"
+day="$(date -u +%y.%m%d | sed 's/\.0/./')"
 git fetch origin --tags
 git ls-remote --tags origin "refs/tags/v${day}.*"
 gh release list --limit 20
@@ -131,11 +133,11 @@ gh run list --workflow release.yml --limit 10
 
 If no `v${day}.*` tag, draft release, or active workflow exists, use `${day}.1`. If official releases for `${day}` already exist and no draft or run is in progress, use `${day}.<max R + 1>`.
 
-1. Cut the release branch `release/v<YY.MMDD.R>` from the reviewed `main` commit before making release changes. For a historical `0.x.y` maintenance fix, use the existing maintenance branch or branch from the last published tag (for example, branch from `v0.37.0` for `v0.37.1`).
+1. Cut the release branch `release/v<YY.MDD.R>` from the reviewed `main` commit before making release changes. For a historical `0.x.y` maintenance fix, use the existing maintenance branch or branch from the last published tag (for example, branch from `v0.37.0` for `v0.37.1`).
 2. For a hotfix on an existing release or maintenance branch, start the fix branch from that release branch and target that release branch in the pull request. Merge the fix after Check passes. Do not merge `main` into a maintenance branch.
-3. Write user-readable English notes under `## [Unreleased]` in [CHANGELOG.md](../../CHANGELOG.md), then run `TZ=UTC mise run release:bump <YY.MMDD.R>` (or `<YY.MMDD.R-rc.N>` for a prerelease candidate) to update [VERSION](../../VERSION) and roll `[Unreleased]` into a dated section. A version with a hyphen, such as `26.1228.1-rc.1`, makes a prerelease. Review `git diff`, run `mise exec -- dprint fmt && mise run check`, and commit the version bump separately from fixes.
+3. Write user-readable English notes under `## [Unreleased]` in [CHANGELOG.md](../../CHANGELOG.md), then run `mise run release:bump <YY.MDD.R>` (or `<YY.MDD.R-rc.N>` for a prerelease candidate) to update [VERSION](../../VERSION) and roll `[Unreleased]` into a dated section. A version with a hyphen, such as `26.1228.1-rc.1`, makes a prerelease. Review `git diff`, run `mise exec -- dprint fmt && mise run check`, and commit the version bump separately from fixes.
 4. For a stable release, open a PR to `main` before publication. Copy the final dated changelog section and its compare link. Remove only the shipped entries from `[Unreleased]`. Update `VERSION` and the `[Unreleased]` compare link for the newest stable line. For an older maintenance release, keep the newer version and compare baseline on `main`. Do not replace the whole changelog or copy candidate bumps. Merge this PR after Check passes.
-5. Push the updated release branch. Start [Release](../../.github/workflows/release.yml) with `gh workflow run release.yml --ref release/v<YY.MMDD.R>`. The workflow reads the branch's `VERSION` and requires a nonempty changelog section for the exact tag. For a stable tag, it also checks `origin/main` for matching notes and a stable version at least as new. It then checks the [Full Check result](#full-check-reuse), builds the server with [GoReleaser](../../.goreleaser.yaml), and packages the Apple silicon and Android ARM64 apps in parallel. See [Publication order](#publication-order).
+5. Push the updated release branch. Start [Release](../../.github/workflows/release.yml) with `gh workflow run release.yml --ref release/v<YY.MDD.R>`. The workflow reads the branch's `VERSION` and requires a nonempty changelog section for the exact tag. For a stable tag, it also checks `origin/main` for matching notes and a stable version at least as new. It then checks the [Full Check result](#full-check-reuse), builds the server with [GoReleaser](../../.goreleaser.yaml), and packages the Apple silicon and Android ARM64 apps in parallel. See [Publication order](#publication-order).
 6. For fixes that landed only on a release or maintenance branch, start a separate branch from `main`, cherry-pick the fix commits with `git cherry-pick -x`, and open a pull request to `main`. Reconcile the notes in step 4 so that these fixes do not appear twice.
 
 Example commands for preparing and dispatching `v26.1228.1`:
@@ -144,7 +146,7 @@ Example commands for preparing and dispatching `v26.1228.1`:
 ver="26.1228.1"
 git switch -c "release/v${ver}" origin/main
 # Edit CHANGELOG.md under ## [Unreleased], then bump with UTC date:
-TZ=UTC mise run release:bump "$ver"
+mise run release:bump "$ver"
 mise exec -- dprint fmt && mise run check
 git add VERSION CHANGELOG.md && git commit -m "release: prepare v${ver}"
 git push -u origin "release/v${ver}"
@@ -156,7 +158,7 @@ gh workflow run release.yml --ref "release/v${ver}"
 
 Never increment `R` or trigger a duplicate release before inspecting existing tags, drafts, and workflow runs with the check commands above and `gh release view <tag> --json isDraft,tagName,targetCommitish,assets`.
 
-- **Failed before tagging/publishing (no remote tag and no GitHub release)**: fix or retry on the same `release/v<YY.MMDD.R>` branch and the same `R`. Run `gh run rerun <run-id> --failed` for transient failures, or push a fix and re-dispatch `release.yml`.
+- **Failed before tagging/publishing (no remote tag and no GitHub release)**: fix or retry on the same `release/v<YY.MDD.R>` branch and the same `R`. Run `gh run rerun <run-id> --failed` for transient failures, or push a fix and re-dispatch `release.yml`.
 - **Tag or incomplete draft exists**. Stop any duplicate dispatch. Compare the remote tag commit after fetch (`git rev-parse "refs/tags/<tag>^{commit}"`) with the original run SHA (`gh run view <run-id> --json headSha`). Stop if they differ. A normal branch dispatch skips an existing tag. If only the tag exists and the commits match, retry the original failed publish job with `gh run rerun <run-id> --failed`. If a draft exists, record its assets and verify that it was never public. The [publish script](../../.mise/scripts/release-publish) creates a new release and cannot overwrite a draft. Obtain explicit owner approval before removing an incomplete draft. Keep the tag and retry the original failed job only after the draft conflict is resolved.
 - **Tag and initial public release already exist (Linux and Android published, macOS missing)**: do **not** increment `R` and do **not** delete the published release. Run `gh run rerun <run-id> --failed` for transient Mac failures, or use the [Optional self-hosted Mac](#optional-self-hosted-mac) resume flow (`gh workflow run release.yml --ref <release-branch> -f self_hosted_mac=true`), which verifies the tagged commit tree and uploads only missing macOS files.
 - **Public release already exists and requires a code change**: never delete or move a published tag. Cut a new release with `R + 1` (same UTC day) or `.1` on the new UTC day.
