@@ -141,7 +141,31 @@ rl.on("line", (line) => {
 
       const finish = () => {
         active.abortState = null;
-        if (!text.includes("silent")) {
+        const emit = (event) => send({ jsonrpc: "2.0", method: "session.event", params: { handleId: active.handleId, sessionId: active.sessionId, event } });
+        if (text.includes("telegram-unphased-fixture")) {
+          emit({ kind: "text_delta", text: "Working" });
+          emit({ kind: "tool_call_started", callId: "read", tool: "read" });
+          emit({ kind: "tool_call_ended", callId: "read", result: "completed" });
+          emit({ kind: "text_delta", text: "First\n\n" });
+          emit({ kind: "text_delta", text: "Second" });
+        } else if (text.includes("telegram-progress-fixture")) {
+          emit({ kind: "text_delta", text: "Working", phase: "commentary" });
+        } else if (text.includes("telegram-long-fixture")) {
+          emit({ kind: "text_delta", text: "First\n\n" });
+          emit({ kind: "text_delta", text: "x".repeat(34000) });
+          emit({ kind: "text_delta", text: "\n\nLast" });
+        } else if (text.includes("telegram-final-fixture")) {
+          for (let i = 0; i < 8; i++) {
+            if (i === 0 || i === 7) emit({ kind: "text_delta", text: i === 0 ? "Progress A" : "Progress B", messageId: String(i), phase: "commentary" });
+            emit({ kind: "tool_call_started", callId: String(i), tool: "read" });
+            emit({ kind: "tool_call_ended", callId: String(i), result: "completed" });
+          }
+          emit({ kind: "text_delta", text: "Checking", messageId: "check" });
+          emit({ kind: "text_delta", text: "", messageId: "check", phase: "commentary" });
+          emit({ kind: "text_delta", text: "Done.\n\n", messageId: "answer" });
+          emit({ kind: "text_delta", text: "| Item | State |\n| --- | --- |\n| A | OK |\n\n[Report](https://example.org/)", messageId: "answer" });
+          emit({ kind: "text_delta", text: "", messageId: "answer", phase: "final_answer" });
+        } else if (!text.includes("silent")) {
           const firstLine = text.split("\n")[0].replaceAll('"', "").replaceAll("\\", "").slice(0, 120);
           send({
             jsonrpc: "2.0",

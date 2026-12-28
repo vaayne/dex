@@ -187,27 +187,74 @@ type oarOutcome struct {
 }
 
 type oarRun struct {
-	stream      CLIStream
-	hooks       CLITurnHooks
-	rootSession string
-	finished    bool
-	failed      string
-	answer      strings.Builder
-	inputs      map[string]string
+	stream               CLIStream
+	hooks                CLITurnHooks
+	rootSession          string
+	finished             bool
+	failed               string
+	parts                []*oarText
+	phases               map[string]string
+	afterTool, textBytes int
+	inputs               map[string]string
+}
+
+type oarText struct {
+	id, phase string
+	text      strings.Builder
+}
+
+// OAR can report a message's phase after its last text delta. Keep the
+// streamed text intact and select the reply only when the turn ends.
+func (r *oarRun) reply() string {
+	var final, fallback strings.Builder
+	for i, part := range r.parts {
+		phase := part.phase
+		if part.id != "" {
+			phase = r.phases[part.id]
+		}
+		if phase == "final_answer" {
+			final.WriteString(part.text.String())
+		} else if phase != "commentary" && i >= r.afterTool {
+			fallback.WriteString(part.text.String())
+		}
+	}
+	if final.Len() > 0 {
+		return final.String()
+	}
+	return fallback.String()
 }
 
 func (r *oarRun) event(kind string, raw jsontext.Value) error {
 	switch kind {
 	case "text_delta":
 		var e struct {
-			Text string `json:"text"`
+			ID    string `json:"messageId"`
+			Phase string `json:"phase"`
+			Text  string `json:"text"`
 		}
 		if err := json.Unmarshal(raw, &e); err != nil {
 			return err
 		}
-		delta := cliPrefix(e.Text, cliTextLimit-r.answer.Len())
-		r.answer.WriteString(delta)
-		if r.stream.OnText != nil && delta != "" {
+		if e.ID != "" && e.Phase != "" {
+			if r.phases == nil {
+				r.phases = make(map[string]string)
+			}
+			r.phases[e.ID] = e.Phase
+		}
+		delta := cliPrefix(e.Text, cliTextLimit-r.textBytes)
+		n := len(r.parts)
+		if delta == "" {
+			if e.ID == "" && e.Phase != "" && n > r.afterTool && r.parts[n-1].id == "" {
+				r.parts[n-1].phase = e.Phase
+			}
+			return nil
+		}
+		if n == r.afterTool || r.parts[n-1].id != e.ID || r.parts[n-1].phase != e.Phase {
+			r.parts = append(r.parts, &oarText{id: e.ID, phase: e.Phase})
+		}
+		r.parts[len(r.parts)-1].text.WriteString(delta)
+		r.textBytes += len(delta)
+		if r.stream.OnText != nil {
 			r.stream.OnText(delta)
 		}
 	case "reasoning":
@@ -224,6 +271,9 @@ func (r *oarRun) event(kind string, raw jsontext.Value) error {
 			r.stream.OnThinking(e.Content.Text)
 		}
 	case "tool_call_started", "tool_call_input", "tool_call_input_delta", "tool_call_ended":
+		if kind == "tool_call_started" {
+			r.afterTool = len(r.parts)
+		}
 		return r.tool(kind, raw)
 	case "turn_ended":
 		var e struct {

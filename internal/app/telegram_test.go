@@ -802,3 +802,95 @@ func waitTelegramState(t *testing.T, d *dex, state string) {
 		return got.Telegram.Status.State == state, got.Telegram.Status
 	})
 }
+
+func useTelegramCLI(t *testing.T, d *dex) int64 {
+	t.Helper()
+	registerCLIProvider(t, d)
+	id := d.mainSession(t)
+	d.must(t, http.MethodPut, sessionPath(id, "settings"), map[string]string{"provider": cliProviderID, "modelId": "default"}, nil)
+	return id
+}
+
+func TestUserGetsOnlyFinalCLIReplyInTelegram(t *testing.T) {
+	t.Parallel()
+	// Given a Telegram conversation with an OAR provider and a live Dex reader.
+	f := newFakeTelegram(t)
+	d := startTelegram(t, f, t.TempDir(), 42)
+	id := useTelegramCLI(t, d)
+	live := d.watch(t, id)
+	// When the CLI streams progress, eight tools and a multi-part answer.
+	f.message(1, 42, 7, "telegram-final-fixture")
+	got := f.next(t)
+	// Then Telegram receives the complete answer once, without the progress.
+	t.Logf("Telegram: %s", got.RichHTML)
+	const want = `<p>Done.</p>
+
+<table><tr><th>Item</th><th>State</th></tr><tr><td>A</td><td>OK</td></tr></table>
+
+<p><a href="https://example.org/">Report</a></p>`
+	if got.ChatID != 7 || got.RichHTML != want {
+		t.Errorf("unexpected Telegram answer: %s", got.RichHTML)
+	}
+	for _, w := range []*watcher{live, d.watch(t, id)} {
+		w.until(t, "CLI history", answeredWith("[Report]"))
+		var tools int
+		var body strings.Builder
+		for _, it := range w.tr.items {
+			if it.Kind == "tool" {
+				tools++
+			}
+			if it.Kind == "assistant" {
+				body.WriteString(it.Text)
+			}
+		}
+		t.Logf("Dex: %d tools, %q", tools, body.String())
+		if tools != 8 || !strings.HasPrefix(body.String(), "Progress AProgress BCheckingDone.") {
+			t.Fatalf("history: %+v", w.tr.items)
+		}
+	}
+	if f.sendCount.Load() != 1 {
+		t.Fatalf("sends: %d", f.sendCount.Load())
+	}
+}
+
+func TestUserGetsUnphasedCLIReplyAfterRestart(t *testing.T) {
+	t.Parallel()
+	// Given a CLI without phases and an outbox that cannot commit the reply.
+	data := t.TempDir()
+	f := newFakeTelegram(t)
+	d := startTelegram(t, f, data, 42)
+	id := useTelegramCLI(t, d)
+	conn := controlWriteDB(t, data)
+	execSQL(t, conn, `CREATE TRIGGER reject_reply BEFORE INSERT ON outbox_messages
+ WHEN NEW.kind='reply' BEGIN SELECT RAISE(ABORT, 'reply insert failed'); END`)
+	// When Dex restarts after the CLI has recorded the answer.
+	f.message(1, 42, 7, "telegram-unphased-fixture")
+	d.watch(t, id).until(t, "native answer", answered("First\n\nSecond"))
+	d.stop()
+	execSQL(t, conn, "DROP TRIGGER reject_reply")
+	startDex(t, data, f.srv.URL)
+	// Then both paragraphs after the last tool arrive once.
+	if got := f.next(t); got.RichHTML != "<p>First</p>\n\n<p>Second</p>" || got.ChatID != 7 || f.sendCount.Load() != 1 {
+		t.Fatalf("replayed reply: %+v", got)
+	}
+}
+
+func TestUserGetsLongCLIReplyWithoutProgressInTelegram(t *testing.T) {
+	t.Parallel()
+	// Given a CLI turn that ends with commentary alone.
+	f := newFakeTelegram(t)
+	d := startTelegram(t, f, t.TempDir(), 42)
+	id := useTelegramCLI(t, d)
+	f.message(1, 42, 7, "telegram-progress-fixture")
+	d.watch(t, id).until(t, "progress in Dex", answered("Working"))
+	// When the next turn streams a long answer without tools or phases.
+	f.message(2, 42, 7, "telegram-long-fixture")
+	// Then the only sends are the parts of the second answer.
+	var body strings.Builder
+	for !strings.HasSuffix(body.String(), "Last") {
+		body.WriteString(f.next(t).Text)
+	}
+	if f.sendCount.Load() < 2 || strings.ReplaceAll(body.String(), "\n", "") != "First"+strings.Repeat("x", 34000)+"Last" {
+		t.Fatalf("unexpected Telegram parts: %d bytes", body.Len())
+	}
+}
