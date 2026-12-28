@@ -43,6 +43,15 @@ func (h *harness) compact(ctx context.Context, task durable.RawTask) error {
 	if err != nil {
 		return err
 	}
+	if task.State.Checkpoint != nil {
+		pinned, err := durable.FromJSONValue[summaryRequest](*task.State.Checkpoint)
+		if err != nil {
+			return err
+		}
+		if pinned.Phase == "summarize" {
+			return h.summarize(ctx, task, pinned, input.Instructions)
+		}
+	}
 	agent, _, err := h.agent(ctx, task.ConversationID)
 	if err != nil {
 		return err
@@ -91,14 +100,22 @@ func (h *harness) compact(ctx context.Context, task durable.RawTask) error {
 		}
 		if decision != nil && decision.Kind == CompactionSummary {
 			summary = decision.Summary
+			if summary == "" {
+				return fmt.Errorf("compaction hook returned an empty summary")
+			}
 			break
 		}
 	}
-	if summary == "" {
-		return fmt.Errorf("compaction produced no summary")
+	if summary != "" {
+		return h.placeSummary(ctx, task, firstKept, summary, nil)
 	}
-	entry := durable.EntryDraft{Kind: durable.CompactionEntry.Kind, Head: &firstKept, Data: durable.JSONObject{"reason": input.Reason},
-		Model: []ai.Message{ai.UserMessage{Content: ai.UserText("The conversation history before this point was compacted into the following summary:\n\n<summary>\n" + summary + "\n</summary>"), Timestamp: int64(now())}}, ByTaskID: &task.ID}
+	if agent.Model == nil {
+		return fmt.Errorf("compaction requires an agent model")
+	}
+	pinned := summaryRequest{Phase: "summarize", Model: *agent.Model, FirstKept: firstKept, Attempt: 1}
+	for _, entry := range view.Entries {
+		pinned.Tail = max(pinned.Tail, entry.ID)
+	}
 	_, err = h.commit(ctx, func(tx durable.Tx) (any, error) {
 		current, err := tx.Task(task.ID)
 		if err != nil {
@@ -106,6 +123,35 @@ func (h *harness) compact(ctx context.Context, task durable.RawTask) error {
 		}
 		if current.AbortRequested {
 			return nil, context.Canceled
+		}
+		return nil, saveCheckpoint(tx, current, pinned)
+	})
+	if err != nil {
+		return err
+	}
+	return h.summarize(ctx, task, pinned, input.Instructions)
+}
+
+func (h *harness) placeSummary(ctx context.Context, task durable.RawTask, firstKept durable.EntryID, summary string, message *ai.AssistantMessage) error {
+	conversation := &conversation{h: h, id: task.ConversationID}
+	input, err := durable.FromJSONValue[CompactionInput](task.Input)
+	if err != nil {
+		return err
+	}
+	entry := durable.EntryDraft{Kind: durable.CompactionEntry.Kind, Head: &firstKept, Data: durable.JSONObject{"reason": input.Reason},
+		Model: []ai.Message{ai.UserMessage{Content: ai.UserText("The conversation history before this point was compacted into the following summary:\n\n<summary>\n" + summary + "\n</summary>"), Timestamp: int64(h.now())}}, ByTaskID: &task.ID}
+	_, err = h.commit(ctx, func(tx durable.Tx) (any, error) {
+		current, err := tx.Task(task.ID)
+		if err != nil {
+			return nil, err
+		}
+		if current.AbortRequested {
+			return nil, context.Canceled
+		}
+		if message != nil {
+			if err := RecordUsage(tx, task.ConversationID, UsageModels, message.Provider+"/"+message.Model, message.Usage); err != nil {
+				return nil, err
+			}
 		}
 		result := CompactionResult{}
 		if task.Owner != nil {

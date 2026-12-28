@@ -5,7 +5,7 @@ import (
 	"context"
 	"errors"
 
-	durableenv "github.com/vaayne/dex/harness/durable/env"
+	durableenv "github.com/vaayne/dex/harness/env"
 )
 
 // Kind identifies a bot execution environment backend.

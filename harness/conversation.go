@@ -10,6 +10,7 @@ import (
 )
 
 type Conversation interface {
+	Usage(context.Context) (UsageState, error)
 	durable.ConversationHandle
 	Commit(context.Context, func(durable.Tx) (any, error), ...durable.CommitOptions) (any, error)
 	Configure(context.Context, AgentChange) error
@@ -46,6 +47,9 @@ func (c *conversation) Admit(tx durable.Tx, draft durable.SubmissionDraft) (dura
 }
 
 func (c *conversation) Submit(ctx context.Context, draft durable.SubmissionDraft) (durable.Submission, error) {
+	if c.h.options.ReadOnly {
+		return nil, &durable.ReadOnlySessionError{}
+	}
 	var id durable.SubmissionID
 	_, err := c.Commit(ctx, func(tx durable.Tx) (any, error) {
 		var err error
@@ -118,6 +122,9 @@ func (c *conversation) Compact(ctx context.Context, input *CompactionInput) (dur
 }
 
 func (c *conversation) Abort(ctx context.Context, options *durable.ConversationAbortOptions) (durable.ConversationAbortResult, error) {
+	if c.h.options.ReadOnly {
+		return durable.ConversationAbortResult{}, &durable.ReadOnlySessionError{}
+	}
 	background := options != nil && options.Background
 	var reached []durable.TaskID
 	var withdrawn []durable.WithdrawnInput
@@ -175,6 +182,9 @@ func (c *conversation) Abort(ctx context.Context, options *durable.ConversationA
 }
 
 func (c *conversation) WaitForIdle(ctx context.Context) error {
+	if c.h.options.ReadOnly {
+		return &durable.ReadOnlySessionError{}
+	}
 	c.h.Resume()
 	for {
 		changed := c.h.change()

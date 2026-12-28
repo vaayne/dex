@@ -6,7 +6,7 @@ import (
 
 	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/harness/durable"
-	"github.com/vaayne/dex/harness/durable/toolsearch"
+	toolsearch "github.com/vaayne/dex/harness/tools/search"
 )
 
 func toolSearchExtension() *durable.Extension {

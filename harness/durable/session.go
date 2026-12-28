@@ -39,18 +39,22 @@ type SessionCommit struct {
 }
 
 type Session struct {
+	readOnly bool
+	setTimer SetTimer
 	storage  Storage
 	mu       sync.Mutex
 	closed   bool
 	failure  error
 	live     map[documentIdentity]StoredDocument
 	pending  []sessionBatch
-	timer    *time.Timer
+	timer    func()
 	observer func(SessionCommit)
 	changed  func()
 }
 
 type SessionOptions struct {
+	ReadOnly      bool
+	SetTimer      SetTimer
 	ObserveCommit func(SessionCommit)
 	OnChange      func()
 }
@@ -59,7 +63,11 @@ func OpenSession(ctx context.Context, storage Storage, options SessionOptions) (
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if options.SetTimer == nil {
+		options.SetTimer = SystemTimer
+	}
 	return &Session{
+		readOnly: options.ReadOnly, setTimer: options.SetTimer,
 		storage:  storage,
 		observer: options.ObserveCommit,
 		changed:  options.OnChange,
@@ -105,6 +113,9 @@ func (s *Session) Commit(ctx context.Context, update func(Tx) error, options Com
 	if err != nil {
 		return err
 	}
+	if s.readOnly && len(batch.writes) > 0 {
+		return &ReadOnlySessionError{}
+	}
 	if options.Persistence == PersistDeferred && deferEligible(batch) {
 		batch.adopted = true
 		s.pending = append(s.pending, batch)
@@ -139,7 +150,7 @@ func (s *Session) ensureDeadline(ctx context.Context) {
 		return
 	}
 	flushCtx := context.WithoutCancel(ctx)
-	s.timer = time.AfterFunc(time.Second, func() {
+	s.timer = s.setTimer(time.Second, func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if s.ready() == nil {
@@ -150,7 +161,7 @@ func (s *Session) ensureDeadline(ctx context.Context) {
 
 func (s *Session) takePending() []sessionBatch {
 	if s.timer != nil {
-		s.timer.Stop()
+		s.timer()
 		s.timer = nil
 	}
 	batches := s.pending
@@ -269,4 +280,16 @@ func (s *Session) ReadView(ctx context.Context, read func(DocumentReader) error)
 		return err
 	}
 	return read(snapshotReader(s.snapshot))
+}
+
+type ReadOnlySessionError struct{}
+
+func (*ReadOnlySessionError) Error() string { return "session is read-only" }
+
+// SetTimer schedules an asynchronous callback. The result cancels it without waiting.
+type SetTimer func(time.Duration, func()) func()
+
+func SystemTimer(delay time.Duration, run func()) func() {
+	timer := time.AfterFunc(delay, run)
+	return func() { timer.Stop() }
 }

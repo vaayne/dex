@@ -37,14 +37,56 @@ serialized protocol or backend subprocess. The plugin host uses the native
 Go code mode sandbox (`harness/codemode`) only for plugin scripts.
 
 The root Go package `harness` owns scheduling, recovery, and tool execution.
+The host can supply a compaction hook. Otherwise the agent model summarizes the
+selected messages. The checkpoint pins the model and entry range. The session
+records model attempts and tool usage in each conversation’s `pi.usage` document.
+A fork starts with an empty ledger. Costs come from reported usage.
+
+An extension registers versioned tasks by name. A phase runs outside the storage
+lock and returns a transaction that stores its checkpoint with any child tasks.
+Missing definitions and incompatible versions block execution until a registry
+change. An abort drains child tasks before the parent cleanup runs. A phase can
+run again after a crash. Use a durable memo and an idempotency key for external
+effects. A memo alone cannot make a remote write atomic with a local commit.
+
 `harness/durable` defines the session and transaction contracts.
 `harness/durable/storage/sqlite` implements these contracts for existing bot databases.
+Use `:memory:` for a temporary SQLite index. The JSONL adapter uses this index
+for reads. It writes task and document records before a commit marker in
+`main.jsonl`. Give each directory one writer. A read-only open loads a snapshot
+without repairing incomplete tails. Recovery loads the log into memory.
+A read-only viewer opens both the SQLite store and the harness with `ReadOnly`.
+The viewer can inspect records and watch local snapshots. It does not resume tasks.
+A host that supplies `OnWake` owns the alarm for sleeping tasks. Call `Resume`
+when the alarm fires. Without this callback, the scheduler uses `SetTimer` or Go timers.
 `harness/ai` handles protocol streams. The engine supplies model IDs and credentials.
-`harness/durable/codemode` connects durable tool calls to the sandbox.
+`harness/codemode` runs scripts and connects durable tool calls to the sandbox.
+`harness/env` defines file and process access. `harness/tools` provides built-in tools.
+Tool argument repair runs before hooks and schema validation. Recovery uses the saved arguments.
+Code Mode can wait up to one minute for tools in a pending namespace. A namespace
+declaration grants no access. The current agent must allow the nested call.
+`harness/mcp` owns the MCP client and OAuth protocol. Dex provides credentials and checks access.
 
-Drain active Code Mode scripts before an upgrade that changes the module version
-or the sandbox fingerprint, including its memory limit. Recovery rejects a changed
-sandbox and reports a tool error. A stored final result needs no script replay.
+Local processes and paged reads use `harness/env/node`. The host supplies the SSH
+target and host-key policy to `harness/env/ssh`. The Dex Runner uses its own
+Outbound session after SSH connects. `harness/env/remote` speaks the pi-env
+daemon protocol on a separate connection. The file adapter requires a POSIX
+daemon. The caller owns the connection and must reconnect after disconnect.
+Search requires the daemon to advertise `search`. Set `PI_ENV_TEST_DAEMON` to
+the executable path to run the daemon integration tests.
+The caller must explicitly open HTTP access and set its redirect policy.
+This requires a daemon with the `http` subcommand. Closing a kept terminal
+attachment leaves its process running. Use `CloseTerminal` to end it.
+
+Before changing the Code Mode module version or sandbox fingerprint (including the
+heap limit), stop admitting scripts. Let active scripts and their nested calls finish
+on the old runtime. Check that the task graph has no live Code Mode calls and that
+history contains their final results. Reconcile any unknown external effects before
+retrying. Recovery reuses a stored final result even if the sandbox changed. Without
+a stored result, a version or fingerprint mismatch produces a visible tool error.
+Old journals can omit an empty argument object. Recovery accepts `{}` only for a
+non-global tool when its nested task receipt confirms the name and empty arguments.
+A missing receipt or changed call produces a replay error.
 
 The engine registers each provider with its configured key and model IDs.
 Server requests never read keys from the host environment. Each discovery

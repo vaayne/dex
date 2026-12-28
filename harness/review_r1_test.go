@@ -17,11 +17,10 @@ import (
 	"github.com/vaayne/dex/harness/ai/aitest"
 	cm "github.com/vaayne/dex/harness/codemode"
 	"github.com/vaayne/dex/harness/durable"
-	dcm "github.com/vaayne/dex/harness/durable/codemode"
-	"github.com/vaayne/dex/harness/durable/env"
-	nodeenv "github.com/vaayne/dex/harness/durable/env/node"
 	"github.com/vaayne/dex/harness/durable/storage/sqlite"
-	dtools "github.com/vaayne/dex/harness/durable/tools"
+	"github.com/vaayne/dex/harness/env"
+	nodeenv "github.com/vaayne/dex/harness/env/node"
+	dtools "github.com/vaayne/dex/harness/tools"
 )
 
 func TestOpenHarnessIsolateBeforeSchedule(t *testing.T) {
@@ -486,7 +485,7 @@ func TestCodemodeTimeoutAndRaceAbortNestedTools(t *testing.T) {
 			if err := reg.Install(&durable.Extension{Name: "tools", Tools: []*durable.ToolRegistration{bashTool}}); err != nil {
 				t.Fatal(err)
 			}
-			if err := reg.Install(dcm.CreateExtension(dcm.ToolOptions{Sandbox: sb})); err != nil {
+			if err := reg.Install(cm.CreateExtension(cm.ToolOptions{Sandbox: sb})); err != nil {
 				t.Fatal(err)
 			}
 			models := ai.CreateModels()
@@ -599,7 +598,7 @@ func TestCodemodeTimeoutAndRaceAbortNestedTools(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if err := reg.Install(dcm.CreateExtension(dcm.ToolOptions{Sandbox: sb})); err != nil {
+		if err := reg.Install(cm.CreateExtension(cm.ToolOptions{Sandbox: sb})); err != nil {
 			t.Fatal(err)
 		}
 		models := ai.CreateModels()

@@ -11,6 +11,9 @@ import (
 )
 
 func (h *harness) Resume() {
+	if h.options.ReadOnly {
+		panic(&durable.ReadOnlySessionError{})
+	}
 	h.mu.Lock()
 	if h.closing {
 		h.mu.Unlock()
@@ -36,46 +39,26 @@ func (h *harness) schedule() {
 			}
 			return
 		}
-		currentNow := h.now()
-		var nextWake *float64
-		for _, item := range state.Tasks {
-			task := item.Record
-			switch task.State.Status {
-			case durable.TaskPending, durable.TaskRunning:
-				h.launch(task.ID)
-			case durable.TaskSleeping:
-				if task.AbortRequested || durable.SleepDue(task.State, task.Memos, currentNow) {
-					h.launch(task.ID)
-				} else if task.State.Until != nil && (nextWake == nil || *task.State.Until < *nextWake) {
-					until := *task.State.Until
-					nextWake = &until
-				}
-			case durable.TaskWaiting:
-				if task.AbortRequested {
-					h.launch(task.ID)
-				} else if _, ready, err := h.waitReadyStore(h.ctx, task); err == nil && ready {
-					h.launch(task.ID)
-				}
-			case durable.TaskCompleting:
-				if task.AbortRequested {
-					h.launch(task.ID)
-				}
-			case durable.TaskTerminal:
+		wake, err := h.plan(h.ctx, state, h.launch)
+		if err != nil {
+			if h.ctx.Err() == nil {
+				h.shutdown(h.ctx, err)
 			}
+			return
 		}
-		if nextWake != nil {
+		if nextWake := wake.At; nextWake != nil && h.options.OnWake == nil {
 			delay := time.Duration(*nextWake-h.now()) * time.Millisecond
 			if delay <= 0 {
 				continue
 			}
-			timer := time.NewTimer(delay)
+			timer, stop := h.timer(delay)
 			select {
 			case <-h.ctx.Done():
-				timer.Stop()
+				stop()
 				return
 			case <-changed:
-				timer.Stop()
-			case <-timer.C:
+				stop()
+			case <-timer:
 			}
 			continue
 		}
@@ -140,6 +123,10 @@ func (h *harness) launch(id durable.TaskID) {
 		h.mu.Lock()
 		delete(h.running, id)
 		h.mu.Unlock()
+		// A failed migration changes the graph without a storage commit.
+		if _, failed := h.failedMigration.Load(id); err == nil || failed {
+			h.publish()
+		}
 		if err != nil && h.ctx.Err() == nil && h.options.OnReport != nil {
 			h.options.OnReport(durable.Report{Kind: "task", Error: err})
 		}
@@ -151,6 +138,7 @@ func (h *harness) launch(id durable.TaskID) {
 
 func (h *harness) executeTask(ctx context.Context, id durable.TaskID) error {
 	var previous durable.TaskStatus
+	var custom *TaskDefinition
 	commitCtx := context.WithoutCancel(ctx)
 	result, err := h.commit(commitCtx, func(tx durable.Tx) (any, error) {
 		task, err := tx.Task(id)
@@ -158,10 +146,25 @@ func (h *harness) executeTask(ctx context.Context, id durable.TaskID) error {
 			return (*durable.RawTask)(nil), err
 		}
 		previous = task.State.Status
+		definition := h.options.Registry.Snapshot().Task(task.Kind)
+		if h.blockedBy(*task, definition) != "" {
+			return (*durable.RawTask)(nil), nil
+		}
+		custom, _ = definition.(*TaskDefinition)
+		if custom != nil && task.Version < custom.Revision && h.definitionBlock(*task, custom) == "" {
+			if err := migrateTask(custom, task); err != nil {
+				h.failedMigration.Store(id, custom)
+				return nil, err
+			}
+			h.failedMigration.Delete(id)
+		}
 		switch previous {
 		case durable.TaskCompleting:
 			if !task.AbortRequested {
-				return (*durable.RawTask)(nil), nil
+				if task.State.Outcome == nil {
+					return nil, fmt.Errorf("missing outcome for completing task %d", id)
+				}
+				return (*durable.RawTask)(nil), finishTask(tx, task, *task.State.Outcome)
 			}
 		case durable.TaskSleeping:
 			if !task.AbortRequested {
@@ -216,6 +219,18 @@ func (h *harness) executeTask(ctx context.Context, id durable.TaskID) error {
 	if previous == durable.TaskRunning && task.AbandonOnRestart {
 		return h.settleTask(commitCtx, task.ID, durable.TaskOutcome[durable.JSONValue]{Status: durable.OutcomeAborted, Reason: new("restart")})
 	}
+	if custom != nil && task.Restarts > 0 {
+		limit := h.settings().RestartLimit
+		if limit <= 0 {
+			limit = 5
+		}
+		if float64(task.Restarts) >= limit {
+			if err := h.abortOwnedChildren(*task); err != nil {
+				return err
+			}
+			return h.settleTask(commitCtx, id, durable.TaskOutcome[any]{Status: durable.OutcomeFaulted, Error: &durable.TaskOutcomeError{Message: "task restart limit reached", Detail: durable.JSONObject{"reason": "restart_limit"}}})
+		}
+	}
 	switch task.Kind {
 	case GenerationTask.Kind():
 		err = h.generate(ctx, *task)
@@ -224,7 +239,10 @@ func (h *harness) executeTask(ctx context.Context, id durable.TaskID) error {
 	case CompactionTask.Kind():
 		err = h.compact(ctx, *task)
 	default:
-		err = fmt.Errorf("unavailable task kind %q", task.Kind)
+		if custom == nil {
+			return nil
+		}
+		err = h.runCustom(ctx, *task, custom)
 	}
 	if err == nil || h.ctx.Err() != nil {
 		return err
@@ -234,6 +252,11 @@ func (h *harness) executeTask(ctx context.Context, id durable.TaskID) error {
 	}
 	if task.Kind == GenerationTask.Kind() {
 		return errors.Join(err, h.endGeneration(commitCtx, *task, 0, RunFaulted, err.Error()))
+	}
+	if custom != nil {
+		if abortErr := h.abortOwnedChildren(*task); abortErr != nil {
+			return errors.Join(err, abortErr)
+		}
 	}
 	return errors.Join(err, h.settleTask(commitCtx, id, durable.TaskOutcome[durable.JSONValue]{
 		Status: durable.OutcomeFaulted, Error: &durable.TaskOutcomeError{Message: err.Error()},
@@ -264,22 +287,6 @@ func (h *harness) abortOwnedChildren(task durable.RawTask) error {
 	return nil
 }
 
-func (h *harness) abortTask(task durable.RawTask) error {
-	if task.Kind == GenerationTask.Kind() {
-		if err := h.abortOwnedChildren(task); err != nil {
-			return err
-		}
-		return h.endGeneration(h.ctx, task, 0, RunAborted, "")
-	}
-	if task.Kind == ToolTask.Kind() {
-		if err := h.abortOwnedChildren(task); err != nil {
-			return err
-		}
-		return h.abortTool(task)
-	}
-	return h.settleTask(h.ctx, task.ID, durable.TaskOutcome[durable.JSONValue]{Status: durable.OutcomeAborted})
-}
-
 func (h *harness) settleTask(ctx context.Context, id durable.TaskID, outcome durable.TaskOutcome[durable.JSONValue]) error {
 	_, err := h.commit(ctx, func(tx durable.Tx) (any, error) {
 		task, err := tx.Task(id)
@@ -295,4 +302,33 @@ func finishTask(tx durable.Tx, task *durable.RawTask, outcome durable.TaskOutcom
 	task.State = durable.TaskState[durable.JSONValue, durable.JSONValue]{Status: durable.TaskTerminal, Outcome: &outcome}
 	task.EndedAt = new(now())
 	return tx.SaveTask(*task)
+}
+func (h *harness) abortTask(task durable.RawTask) error {
+	if err := h.abortOwnedChildren(task); err != nil {
+		return err
+	}
+	switch task.Kind {
+	case GenerationTask.Kind():
+		return h.endGeneration(h.ctx, task, 0, RunAborted, "")
+	case ToolTask.Kind():
+		return h.abortTool(task)
+	}
+	def := h.options.Registry.Snapshot().Task(task.Kind)
+	if def == nil || def.Version() != task.Version {
+		reason := h.definitionBlock(task, def)
+		if reason == "" {
+			reason = "unavailable task definition"
+		}
+		h.failedMigration.Delete(task.ID)
+		return h.settleTask(h.ctx, task.ID, durable.TaskOutcome[any]{Status: durable.OutcomeOrphaned, Reason: &reason})
+	}
+	if d, ok := def.(*TaskDefinition); ok && d.Abort != nil {
+		if err := h.abortCustom(task, d); err != nil {
+			if h.ctx.Err() != nil {
+				return err
+			}
+			return errors.Join(err, h.settleTask(h.ctx, task.ID, durable.TaskOutcome[any]{Status: durable.OutcomeFaulted, Error: &durable.TaskOutcomeError{Message: err.Error()}}))
+		}
+	}
+	return h.settleTask(h.ctx, task.ID, durable.TaskOutcome[any]{Status: durable.OutcomeAborted})
 }

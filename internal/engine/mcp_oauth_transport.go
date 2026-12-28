@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/vaayne/dex/internal/mcp/oauth"
+	"github.com/vaayne/dex/harness/mcp/oauth"
 	"github.com/vaayne/dex/internal/vault"
 )
 

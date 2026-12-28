@@ -72,7 +72,7 @@ type DocumentRecord struct {
 	Scope     DocumentRecordScope `json:"scope"`
 	History   DocumentHistory     `json:"history,omitempty"`
 	Fork      DocumentFork        `json:"fork,omitempty"`
-	CreatedAt Seq                 `json:"createdAt"`
+	CreatedAt Seq                 `json:"createdAt,omitzero"`
 	RetiredAt *Seq                `json:"retiredAt,omitempty"`
 }
 type DocumentCreate = DocumentRecord
@@ -94,10 +94,10 @@ type DocumentQuery struct {
 	Kind  *string
 }
 type DocumentContent struct {
-	Version int
-	Kind    DocumentContentKind
-	Value   JSONObject
-	Ops     []Op
+	Version int                 `json:"version"`
+	Kind    DocumentContentKind `json:"kind"`
+	Value   JSONObject          `json:"value,omitzero"`
+	Ops     []Op                `json:"ops,omitzero"`
 }
 type DocumentCopySource struct {
 	ID DocumentID
@@ -127,6 +127,10 @@ type DocumentCopyWrite struct {
 	Record DocumentCreate
 	Source DocumentCopySource
 }
+type DocumentRetireWrite struct{ ID DocumentID }
+
+func (DocumentRetireWrite) storageWrite() {}
+
 type DocumentChangeWrite struct {
 	ID      DocumentID
 	Content DocumentContent

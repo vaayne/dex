@@ -15,6 +15,7 @@ type TaskGraph struct {
 type TaskGraphNode struct {
 	ID                         durable.TaskID
 	Kind                       string
+	Blocked                    string
 	ConversationID             durable.ConversationID
 	Owner                      *durable.TaskID
 	Background, AbortRequested bool
@@ -39,10 +40,11 @@ func (h *harness) taskGraph(ctx context.Context) (graph TaskGraph, changed <-cha
 		if err != nil {
 			return err
 		}
+		registry := h.options.Registry.Snapshot()
 		graph.Tasks = make(map[durable.TaskID]TaskGraphNode, len(tasks))
 		for _, t := range tasks {
 			state := t.State
-			node := TaskGraphNode{ID: t.ID, Kind: t.Kind, ConversationID: t.ConversationID, Owner: t.Owner, Background: t.Background, AbortRequested: t.AbortRequested,
+			node := TaskGraphNode{Blocked: h.blockedBy(t, registry.Task(t.Kind)), ID: t.ID, Kind: t.Kind, ConversationID: t.ConversationID, Owner: t.Owner, Background: t.Background, AbortRequested: t.AbortRequested,
 				State: TaskGraphState{Status: state.Status, On: state.On, Policy: state.Policy, Until: state.Until, Signals: state.Signals}}
 			if state.Checkpoint != nil {
 				cp, _ := (*state.Checkpoint).(durable.JSONObject)
@@ -67,21 +69,27 @@ func (h *harness) taskGraph(ctx context.Context) (graph TaskGraph, changed <-cha
 	return
 }
 
-type TaskGraphWatch struct {
-	Snapshot TaskGraph
-	Changes  <-chan TaskGraph
+type TaskGraphWatch = Watch[TaskGraph]
+
+type Watch[T any] struct {
+	Snapshot T
+	Changes  <-chan T
 	cancel   context.CancelFunc
 	closed   <-chan struct{}
 }
 
-func (w *TaskGraphWatch) Close() {
+func (w *Watch[T]) Close() {
 	w.cancel()
 	<-w.closed
 }
 
 // WatchTaskGraph coalesces commits while the observer processes a snapshot.
 func (h *harness) WatchTaskGraph(ctx context.Context) (*TaskGraphWatch, error) {
-	first, changed, err := h.taskGraph(ctx)
+	return observe(ctx, h, h.taskGraph)
+}
+
+func observe[T any](ctx context.Context, h *harness, read func(context.Context) (T, <-chan struct{}, error)) (*Watch[T], error) {
+	first, changed, err := read(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -91,14 +99,14 @@ func (h *harness) WatchTaskGraph(ctx context.Context) (*TaskGraphWatch, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	changes := make(chan TaskGraph)
+	changes := make(chan T)
 	closed := make(chan struct{})
 	go func() {
 		defer close(closed)
 		defer close(changes)
 		defer cancel()
 		for h.wait(ctx, changed) == nil {
-			next, signal, err := h.taskGraph(ctx)
+			next, signal, err := read(ctx)
 			if err != nil {
 				return
 			}
@@ -120,5 +128,17 @@ func (h *harness) WatchTaskGraph(ctx context.Context) (*TaskGraphWatch, error) {
 			}
 		}
 	}()
-	return &TaskGraphWatch{Snapshot: first, Changes: changes, cancel: cancel, closed: closed}, nil
+	return &Watch[T]{Snapshot: first, Changes: changes, cancel: cancel, closed: closed}, nil
+}
+
+// WatchDocument delivers a nil snapshot when the document does not exist.
+func (h *harness) WatchDocument(ctx context.Context, address durable.DocumentAddress) (*Watch[*durable.StoredDocument], error) {
+	if address.Key != nil {
+		address.Key = new(*address.Key)
+	}
+	return observe(ctx, h, func(ctx context.Context) (*durable.StoredDocument, <-chan struct{}, error) {
+		changed := h.change()
+		doc, err := h.Snapshot(ctx, address, durable.CurrentDocumentPoint)
+		return doc, changed, err
+	})
 }

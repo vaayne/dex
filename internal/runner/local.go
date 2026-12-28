@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	durableenv "github.com/vaayne/dex/harness/durable/env"
-	envnode "github.com/vaayne/dex/harness/durable/env/node"
+	durableenv "github.com/vaayne/dex/harness/env"
+	envnode "github.com/vaayne/dex/harness/env/node"
 )
 
 const localStamp = string(KindLocal)

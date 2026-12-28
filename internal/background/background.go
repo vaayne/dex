@@ -31,7 +31,7 @@ import (
 	"time"
 	"uuid"
 
-	durableenv "github.com/vaayne/dex/harness/durable/env"
+	durableenv "github.com/vaayne/dex/harness/env"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/runner"
 )

@@ -12,7 +12,7 @@ import (
 	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/harness/durable"
 	"github.com/vaayne/dex/harness/durable/delta"
-	"github.com/vaayne/dex/harness/durable/env"
+	"github.com/vaayne/dex/harness/env"
 	"github.com/vaayne/dex/harness/output"
 )
 
@@ -35,7 +35,7 @@ type toolAPI struct {
 	hasDetails    bool
 	baseParks     map[*durable.ToolPark]struct{}
 	nested        int
-	outTimer      *time.Timer
+	outTimer      func()
 	lastFlush     time.Time
 	outClosed     bool
 	outFlushing   bool
@@ -102,9 +102,7 @@ func (a *toolAPI) CallID() string                        { return a.call }
 func (a *toolAPI) Wake() *durable.WakeReason             { return a.wake }
 func (a *toolAPI) Checkpoint() (durable.JSONValue, bool) { return a.checkpoint, a.hasCheckpoint }
 func (a *toolAPI) Registry() durable.RegistrySnapshot    { return a.registry }
-func (a *toolAPI) Models() durable.Models                { return a.options.Models }
 func (a *toolAPI) Env() env.ExecutionEnv                 { return a.env }
-func (a *toolAPI) Now() float64                          { return a.now() }
 func (a *toolAPI) recordBasePark(park *durable.ToolPark) {
 	if park == nil {
 		return
@@ -121,10 +119,6 @@ func (a *toolAPI) hasBasePark(park *durable.ToolPark) bool {
 	defer a.mu.Unlock()
 	_, ok := a.baseParks[park]
 	return ok
-}
-func (a *toolAPI) Agent(ctx context.Context) (durable.Agent, error) {
-	agent, _, err := a.agent(ctx, a.ConversationID())
-	return agent, err
 }
 func (a *toolAPI) Commit(ctx context.Context, update func(durable.Tx) (any, error), options ...durable.CommitOptions) (any, error) {
 	return a.commit(ctx, update, options...)
@@ -152,7 +146,7 @@ func (a *toolAPI) scheduleOutputFlushLocked() {
 	wait := a.interval - time.Since(a.lastFlush)
 	if a.lastFlush.IsZero() || wait <= 0 {
 		if a.outTimer != nil {
-			a.outTimer.Stop()
+			a.outTimer()
 			a.outTimer = nil
 		}
 		a.outFlushing = true
@@ -171,7 +165,7 @@ func (a *toolAPI) scheduleOutputFlushLocked() {
 		return
 	}
 	if a.outTimer == nil {
-		a.outTimer = time.AfterFunc(wait, func() {
+		a.outTimer = a.options.SetTimer(wait, func() {
 			a.mu.Lock()
 			a.outTimer = nil
 			a.scheduleOutputFlushLocked()
@@ -208,7 +202,7 @@ func (a *toolAPI) stopOutputFlush() {
 	a.outClosed = true
 	a.outPending = false
 	if a.outTimer != nil {
-		a.outTimer.Stop()
+		a.outTimer()
 		a.outTimer = nil
 	}
 	a.mu.Unlock()
@@ -279,7 +273,7 @@ func (a *toolAPI) Details(ctx context.Context, value durable.JSONValue) error {
 	return err
 }
 
-func (a *toolAPI) Memo(ctx context.Context, key string) (durable.JSONValue, bool, error) {
+func (a hookAPI) Memo(ctx context.Context, key string) (durable.JSONValue, bool, error) {
 	task, err := a.GetTask(ctx, a.TaskID())
 	if err != nil || task == nil {
 		return nil, false, err
@@ -287,7 +281,7 @@ func (a *toolAPI) Memo(ctx context.Context, key string) (durable.JSONValue, bool
 	value, ok := task.Memos[key]
 	return value, ok, nil
 }
-func (a *toolAPI) MemoCandidate(ctx context.Context, key string, value durable.JSONValue) (durable.JSONValue, error) {
+func (a hookAPI) MemoCandidate(ctx context.Context, key string, value durable.JSONValue) (durable.JSONValue, error) {
 	if err := durable.CheckIdentity("Document key", key); err != nil {
 		return nil, err
 	}
@@ -309,7 +303,7 @@ func (a *toolAPI) MemoCandidate(ctx context.Context, key string, value durable.J
 		return value, tx.SaveTask(*task)
 	})
 }
-func (a *toolAPI) ReadSignalErased(ctx context.Context, source durable.AnySignalSource, key string) (*durable.ErasedSignalState, error) {
+func (a hookAPI) ReadSignalErased(ctx context.Context, source durable.AnySignalSource, key string) (*durable.ErasedSignalState, error) {
 	task, err := a.GetTask(ctx, a.TaskID())
 	if err != nil || task == nil {
 		return nil, err
@@ -378,6 +372,30 @@ func validateKey(key string) error {
 		return fmt.Errorf("numeric nested call key %q is reserved", key)
 	}
 	return durable.CheckIdentity("Document key", key)
+}
+
+// RecordedNestedTool reads a previous call without dispatching a new one.
+func (a *toolAPI) RecordedNestedTool(ctx context.Context, key string) (*ai.ToolCall, error) {
+	doc, err := a.Snapshot(ctx, nestedAddress(a.TaskID(), key), durable.CurrentDocumentPoint)
+	if err != nil || doc == nil {
+		return nil, err
+	}
+	id, ok := doc.Value["taskId"].(float64)
+	if !ok || doc.Value["kind"] != "nested" {
+		return nil, nil
+	}
+	task, err := a.GetTask(ctx, durable.TaskID(id))
+	if err != nil || task == nil {
+		return nil, err
+	}
+	input, err := durable.FromJSONValue[toolInput](task.Input)
+	if err != nil {
+		return nil, err
+	}
+	if input.Kind != "nested" || input.Parent != a.TaskID() || input.Key != key {
+		return nil, nil
+	}
+	return input.Call, nil
 }
 
 func (a *toolAPI) ExecuteTool(ctx context.Context, name string, args map[string]any, options ...durable.NestedCallOptions) (durable.NestedToolExecutionResult, error) {

@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/vaayne/dex/harness/durable"
-	"github.com/vaayne/dex/harness/durable/tools"
+	"github.com/vaayne/dex/harness/tools"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/vault"
 )

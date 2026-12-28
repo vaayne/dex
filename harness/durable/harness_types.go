@@ -3,9 +3,11 @@ package durable
 import (
 	"context"
 	"encoding/json/jsontext"
+	"slices"
+	"strings"
 
 	"github.com/vaayne/dex/harness/ai"
-	"github.com/vaayne/dex/harness/durable/env"
+	"github.com/vaayne/dex/harness/env"
 )
 
 type ModelRef struct {
@@ -248,19 +250,24 @@ type SectionWrap struct {
 func (SectionWrap) extensionWrap() {}
 
 type ToolNamespace struct {
-	Name         string
-	Description  string
-	Instructions string
-	Pending      bool
+	Name         string `json:"name"`
+	Description  string `json:"description"`
+	Instructions string `json:"instructions"`
+	Pending      bool   `json:"pending"`
 }
 type Extension struct {
-	Name     string
-	Tools    []*ToolRegistration
-	Sections []*PromptSection
-	Hooks    []HookRegistration
-	Wraps    []Wrap
+	Namespace  *ToolNamespace
+	Namespaces []*ToolNamespace
+	Tasks      []AnyTask
+	Name       string
+	Tools      []*ToolRegistration
+	Sections   []*PromptSection
+	Hooks      []HookRegistration
+	Wraps      []Wrap
 }
 type RegistrySnapshot interface {
+	Tasks() []AnyTask
+	Task(string) AnyTask
 	Installed() []*Extension
 	Extension(string) *Extension
 }
@@ -344,4 +351,27 @@ type ContextView struct {
 	Entries       []EntryRecord
 	Contributions [][]ai.Message
 	Messages      []ai.Message
+}
+
+// DeclaredNamespaces returns the first declaration of each name, in name order.
+func (a Agent) DeclaredNamespaces() []ToolNamespace {
+	seen := map[string]bool{}
+	var declared []ToolNamespace
+	add := func(ns *ToolNamespace) {
+		if ns != nil && ns.Name != "" && !seen[ns.Name] {
+			declared = append(declared, *ns)
+			seen[ns.Name] = true
+		}
+	}
+	for _, ext := range a.Extensions {
+		add(ext.Namespace)
+		for _, ns := range ext.Namespaces {
+			add(ns)
+		}
+		for _, tool := range ext.Tools {
+			add(tool.Namespace)
+		}
+	}
+	slices.SortFunc(declared, func(x, y ToolNamespace) int { return strings.Compare(x.Name, y.Name) })
+	return declared
 }

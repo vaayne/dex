@@ -211,6 +211,11 @@ func resolveAgent(state AgentState, registry durable.RegistrySnapshot, defaults 
 		selected[name] = true
 		agent.Extensions = append(agent.Extensions, extension)
 		for _, tool := range extension.Tools {
+			if tool.Namespace == nil && extension.Namespace != nil {
+				copyTool := *tool
+				copyTool.Namespace = extension.Namespace
+				tool = &copyTool
+			}
 			tools.Set(tool.Name, tool)
 		}
 		for _, section := range extension.Sections {

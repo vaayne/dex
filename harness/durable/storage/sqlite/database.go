@@ -25,23 +25,45 @@ var schemaV3 string
 
 const CurrentSqliteSchemaVersion = 3
 
-type Options struct{}
+type Options struct {
+	ReadOnly bool
+	// Publish runs before committing one validated batch to an in-memory index.
+	// A journal uses it to publish durable data before readers can see it.
+	Publish func(durable.Seq, []durable.StorageWrite) error
+}
 
 type Storage struct {
-	db     *sql.DB
-	mu     sync.Mutex
-	nextID int64
-	closed bool
+	db       *sql.DB
+	mu       sync.Mutex
+	nextID   int64
+	closed   bool
+	readOnly bool
+	publish  func(durable.Seq, []durable.StorageWrite) error
 }
 
 var _ durable.Storage = (*Storage)(nil)
 
-func Open(ctx context.Context, path string, _ Options) (*Storage, error) {
-	db, err := openDatabase(path)
+func Open(ctx context.Context, path string, options Options) (*Storage, error) {
+	if options.Publish != nil && path != ":memory:" {
+		return nil, fmt.Errorf("publication requires an in-memory index")
+	}
+	db, err := openDatabase(path, options.ReadOnly)
 	if err != nil {
 		return nil, err
 	}
-	store := &Storage{db: db}
+	store := &Storage{db: db, readOnly: options.ReadOnly, publish: options.Publish}
+	if options.ReadOnly {
+		var version int
+		err = db.QueryRowContext(ctx, "SELECT version FROM durable_schema WHERE singleton=1").Scan(&version)
+		if err == nil && version != CurrentSqliteSchemaVersion {
+			err = fmt.Errorf("read-only storage requires schema %d, got %d", CurrentSqliteSchemaVersion, version)
+		}
+		if err != nil {
+			_ = db.Close()
+			return nil, err
+		}
+		return store, nil
+	}
 	if err = store.initialize(ctx); err != nil {
 		_ = db.Close()
 		return nil, err
@@ -91,6 +113,9 @@ func (s *Storage) initialize(ctx context.Context) error {
 }
 
 func (s *Storage) MintID() (int64, error) {
+	if s.readOnly {
+		return 0, &durable.ReadOnlySessionError{}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
@@ -114,13 +139,16 @@ func (s *Storage) Close(context.Context) error {
 	return s.db.Close()
 }
 
-func openDatabase(path string) (*sql.DB, error) {
+func openDatabase(path string, readOnly bool) (*sql.DB, error) {
 	// A URI keeps file paths containing '?' and '#' distinct from connection options.
 	if path != ":memory:" {
 		location := url.URL{
 			Scheme:   "file",
 			Path:     path,
 			RawQuery: url.Values{"_pragma": {"busy_timeout(5000)", "journal_mode(WAL)"}}.Encode(),
+		}
+		if readOnly {
+			location.RawQuery = url.Values{"mode": {"ro"}, "_pragma": {"busy_timeout(5000)"}}.Encode()
 		}
 		path = location.String()
 	}

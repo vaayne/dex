@@ -17,7 +17,7 @@ import (
 	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/harness/codemode"
 	"github.com/vaayne/dex/harness/durable"
-	"github.com/vaayne/dex/harness/durable/toolsearch"
+	toolsearch "github.com/vaayne/dex/harness/tools/search"
 	"github.com/vaayne/dex/internal/vault"
 	"github.com/vaayne/dex/internal/vmbudget"
 )

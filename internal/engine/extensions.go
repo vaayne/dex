@@ -18,8 +18,8 @@ import (
 
 	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/harness/durable"
-	durableenv "github.com/vaayne/dex/harness/durable/env"
-	"github.com/vaayne/dex/internal/mcp"
+	durableenv "github.com/vaayne/dex/harness/env"
+	"github.com/vaayne/dex/harness/mcp"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/vault"
 	"go.yaml.in/yaml/v3"

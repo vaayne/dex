@@ -24,7 +24,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/vaayne/dex/harness/durable/env/node"
+	"github.com/vaayne/dex/harness/env/node"
 	"github.com/vaayne/dex/internal/cliproc"
 	"github.com/vaayne/dex/internal/host/loginenv"
 	"github.com/vaayne/dex/internal/runner/outbound"

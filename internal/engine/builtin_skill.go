@@ -10,7 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vaayne/dex/harness/durable"
-	"github.com/vaayne/dex/harness/durable/tools"
+	"github.com/vaayne/dex/harness/tools"
 )
 
 //go:embed builtin

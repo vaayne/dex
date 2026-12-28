@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/vaayne/dex/harness/durable"
-	"github.com/vaayne/dex/harness/durable/env"
+	"github.com/vaayne/dex/harness/env"
 )
 
 type Settings = durable.Settings
@@ -20,6 +20,9 @@ type EnvTarget struct {
 }
 
 type Options struct {
+	ReadOnly bool
+	SetTimer durable.SetTimer
+	OnWake   func(Wake)
 	Registry Registry
 	Models   durable.Models
 	Settings func() *Settings
@@ -29,11 +32,13 @@ type Options struct {
 }
 
 type Harness interface {
+	Usage(context.Context) (UsageState, error)
 	durable.DocumentReader
 	CreateConversation(context.Context, ConversationCreateOptions) (Conversation, error)
 	Conversation(context.Context, durable.ConversationID) (Conversation, error)
 	Inspect(context.Context) (Inspection, error)
 	WatchTaskGraph(context.Context) (*TaskGraphWatch, error)
+	WatchDocument(context.Context, durable.DocumentAddress) (*Watch[*durable.StoredDocument], error)
 	GetTask(context.Context, durable.TaskID) (*durable.RawTask, error)
 	WaitForTask(context.Context, durable.TaskID) (durable.SettledTask[durable.JSONValue], error)
 	AbortTask(context.Context, durable.TaskID) (string, error)
@@ -41,6 +46,8 @@ type Harness interface {
 	Submission(context.Context, durable.SubmissionID) (durable.Submission, error)
 	AbortSubmission(context.Context, durable.SubmissionID, ...*durable.ConversationID) (durable.SubmissionAbortResult, error)
 	Resume()
+	Wake(context.Context) (Wake, error)
+	WaitForIdle(context.Context) error
 	Close(context.Context) error
 	Closed() <-chan struct{}
 	End() End
@@ -52,7 +59,10 @@ type Inspection struct {
 	Tasks       []InspectionTask
 	Submissions []durable.SubmissionRecord
 }
-type InspectionTask struct{ Record durable.RawTask }
+type InspectionTask struct {
+	Record  durable.RawTask
+	Blocked string
+}
 
 type harness struct {
 	store   durable.Storage
@@ -62,6 +72,8 @@ type harness struct {
 	cancel  context.CancelFunc
 	closed  chan struct{}
 
+	failedMigration  sync.Map
+	unsubscribe      func()
 	signals          sync.Mutex
 	changed          chan struct{}
 	revision         uint64
@@ -74,6 +86,9 @@ type harness struct {
 }
 
 func OpenHarness(ctx context.Context, store durable.Storage, options Options) (Harness, error) {
+	if options.SetTimer == nil {
+		options.SetTimer = durable.SystemTimer
+	}
 	lifetime, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	h := &harness{store: store, options: options, ctx: lifetime, cancel: cancel,
 		closed: make(chan struct{}), changed: make(chan struct{}),
@@ -81,12 +96,16 @@ func OpenHarness(ctx context.Context, store durable.Storage, options Options) (H
 	if h.options.Registry == nil {
 		h.options.Registry = CreateRegistry()
 	}
-	session, err := durable.OpenSession(ctx, store, durable.SessionOptions{OnChange: h.publish})
+	session, err := durable.OpenSession(ctx, store, durable.SessionOptions{OnChange: h.publish, ReadOnly: options.ReadOnly, SetTimer: options.SetTimer})
 	if err != nil {
 		cancel()
 		return nil, err
 	}
 	h.session = session
+	h.unsubscribe = h.options.Registry.Subscribe(h.publish)
+	if !options.ReadOnly && options.OnWake != nil {
+		h.workers.Go(h.watchWake)
+	}
 	return h, nil
 }
 
@@ -227,6 +246,9 @@ func (h *harness) GetTask(ctx context.Context, id durable.TaskID) (*durable.RawT
 }
 
 func (h *harness) WaitForTask(ctx context.Context, id durable.TaskID) (durable.SettledTask[durable.JSONValue], error) {
+	if h.options.ReadOnly {
+		return durable.RawTask{}, &durable.ReadOnlySessionError{}
+	}
 	h.Resume()
 	for {
 		changed := h.change()
@@ -358,6 +380,9 @@ func (s submissionHandle) Abort(ctx context.Context) (durable.SubmissionAbortRes
 	return s.h.AbortSubmission(ctx, s.id)
 }
 func (s submissionHandle) Wait(ctx context.Context) (durable.SettledSubmissionRecord, error) {
+	if s.h.options.ReadOnly {
+		return durable.SubmissionRecord{}, &durable.ReadOnlySessionError{}
+	}
 	s.h.Resume()
 	for {
 		changed := s.h.change()
@@ -401,8 +426,9 @@ func (h *harness) Inspect(ctx context.Context) (Inspection, error) {
 		if err != nil {
 			return err
 		}
+		registry := h.options.Registry.Snapshot()
 		for _, task := range tasks {
-			state.Tasks = append(state.Tasks, InspectionTask{Record: task})
+			state.Tasks = append(state.Tasks, InspectionTask{Record: task, Blocked: h.blockedBy(task, registry.Task(task.Kind))})
 		}
 		for _, status := range []durable.SubmissionStatus{durable.SubmissionQueued, durable.SubmissionPlaced} {
 			submissions, err := scanAll(func(cursor durable.Cursor) (durable.Page[durable.SubmissionRecord, durable.Cursor], error) {
@@ -461,6 +487,7 @@ func (h *harness) shutdown(ctx context.Context, cause error) {
 	closeCtx := context.WithoutCancel(ctx)
 	go func() {
 		h.workers.Wait()
+		h.unsubscribe()
 		err := h.session.Close(closeCtx)
 		h.mu.Lock()
 		h.end.Error = errors.Join(cause, err)
