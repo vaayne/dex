@@ -16,8 +16,12 @@ builds:
     goos: [linux, darwin]
     goarch: [amd64, arm64]
     flags: [-trimpath]
-    # dex reads its version from the VCS tag, not from -X.
-    ldflags: [-s, -w]
+    # Go's VCS build info only stamps v0/v1 tags for a non-suffixed module path,
+    # so pass the release tag explicitly (empty in snapshots to keep "dev").
+    ldflags:
+      - -s
+      - -w
+      - -X main.buildVersion={{ if not .IsSnapshot }}{{ .Tag }}{{ end }}
 
   - id: dex-agent
     main: ./cmd/dex-agent
@@ -27,7 +31,10 @@ builds:
     goos: [linux, darwin]
     goarch: [amd64, arm64]
     flags: [-trimpath]
-    ldflags: [-s, -w]
+    ldflags:
+      - -s
+      - -w
+      - -X main.buildVersion={{ if not .IsSnapshot }}{{ .Tag }}{{ end }}
 
 archives:
   - ids: [dex]

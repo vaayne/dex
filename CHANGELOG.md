@@ -2,8 +2,10 @@
 
 All notable changes to `dex` will be documented in this file.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/).
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+Starting with `v26.1228.1`, releases use date-based versions (`vYY.MMDD.N`,
+where `N` starts at `1` on each release date; historical `v0.x.y` releases used
+[Semantic Versioning](https://semver.org/)).
 
 ## [Unreleased]
 

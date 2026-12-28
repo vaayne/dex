@@ -84,20 +84,25 @@ device and distribution builds.
 
 Prepare and tag releases on a `release/*` branch. On `main`, `VERSION` tracks the newest stable release prepared for publication. Keep candidate versions on their release branches.
 
+Starting with `v26.1228.1`, stable releases use explicit date-based versions in the form `YY.MMDD.N` (tag `vYY.MMDD.N`, for example `v26.1228.1` for 2026-12-28). `N` starts at `1` on the official release date, increments (`.2`, `.3`) for additional releases on the same day, and resets to `.1` on a new date. Prereleases append a hyphen suffix, such as `26.1228.1-rc.1`. Legacy `0.x.y` maintenance branches continue using `patch` or explicit `0.x.y` versions.
+
+> **Leading-zero month constraint**: `internal/host/update`, `cmd/dex-agent`, and `internal/server/runner.go` currently validate tags with `golang.org/x/mod/semver`, which rejects leading zeros in numeric segments (for example, `v27.0105.1` in January through September). Apple App Store Connect also rejects leading zeros in `CFBundleShortVersionString`. Do not publish a tag with a leading-zero segment until that compatibility path is resolved or the version convention is updated.
+
 1. For a new release series, cut a release branch from the reviewed commit that
-   starts that series. For example, cut `release/v0.20.0` from the selected
+   starts that series. For example, cut `release/v26.1228.1` from the selected
    `main` commit before making release changes. For a patch, use the existing
    branch for that series. If it does not exist, cut it from the last published
-   tag. For example, branch from `v0.19.0` for `v0.19.1`.
+   tag. For example, branch from `v0.37.0` for `v0.37.1`.
 2. For a patch, start the fix branch from the release branch and target that
    release branch in the pull request. Merge the fix after Check passes. Do not
    merge `main` into a maintenance branch.
-3. On the release branch, run
-   `mise run release:bump <patch|minor|major|X.Y.Z|X.Y.Z-rc.N>` to update
-   [VERSION](../../VERSION) and roll `[Unreleased]` in
-   [CHANGELOG.md](../../CHANGELOG.md) into a dated section. A version with a
-   hyphen, such as `0.20.0-rc.1`, makes a prerelease. Review the notes and commit
-   the version bump separately from the fixes.
+3. Write user-readable English notes under `[Unreleased]` in
+   [CHANGELOG.md](../../CHANGELOG.md), then run
+   `mise run release:bump <YY.MMDD.N|YY.MMDD.N-rc.N|patch|minor|major|X.Y.Z|X.Y.Z-rc.N>`
+   (for example, `mise run release:bump 26.1228.1` or `26.1228.1-rc.1`) to
+   update [VERSION](../../VERSION) and roll `[Unreleased]` into a dated section.
+   A version with a hyphen, such as `26.1228.1-rc.1`, makes a prerelease. Review
+   the notes and commit the version bump separately from the fixes.
 4. For a stable release, open a PR to `main` before publication. Copy the final dated changelog section and its compare link. Remove only the shipped entries from `[Unreleased]`. Update `VERSION` and the `[Unreleased]` compare link for the newest stable line. For an older maintenance release, keep the newer version and compare baseline on `main`. Do not replace the whole changelog or copy candidate bumps. Merge this PR after Check passes.
 5. Push the updated release branch. Start
    [Release](../../.github/workflows/release.yml) with
@@ -159,9 +164,9 @@ Until the macOS archives appear in `checksums.txt`, Mac installation and server 
 
 ### Release artifacts
 
-GoReleaser builds `dex_<tag>_<os>_<arch>.tar.gz` and `dex-agent_<tag>_<os>_<arch>.tar.gz` for Linux and macOS on x64 and arm64, and `checksums.txt` for these archives. It builds the web UI once and embeds it in each `dex` binary. It does not publish. Smoke tests start the Linux (amd64 and arm64) and macOS arm64 binaries on their own platforms. The release notes come from [CHANGELOG.md](../../CHANGELOG.md). dex reads its version from the tag, so the build job makes a local tag that it does not push. The workflow also accepts a `v*` tag push. Use the release-branch procedure above for planned releases and patches.
+GoReleaser builds `dex_<tag>_<os>_<arch>.tar.gz` and `dex-agent_<tag>_<os>_<arch>.tar.gz` for Linux and macOS on x64 and arm64, and `checksums.txt` for these archives. It builds the web UI once and embeds it in each `dex` binary. It does not publish. Smoke tests start the Linux (amd64 and arm64) and macOS arm64 binaries on their own platforms. The release notes come from [CHANGELOG.md](../../CHANGELOG.md). GoReleaser embeds the local tag into `dex` and `dex-agent` via `-X main.buildVersion` (because Go's VCS build info only stamps `v0`/`v1` tags for a non-suffixed module path), so the build job creates a local tag that it does not push. The workflow also accepts a `v*` tag push. Use the release-branch procedure above for planned releases and patches.
 
-Stable and candidate releases include `dex-<X.Y.Z>-macos-arm64.dmg`, its `.sha256` file, and `appcast-macos_arm64.xml`. A candidate's disk image has only the stable version in its name, because Apple's short version holds only numbers. The Mac job verifies the appcast signature entry, mounts the disk image, and checks the code signature, architecture, version, and build number of `Dex.app`. NSGo preflight verifies the signed update files against the staged package. The app uses an ad hoc signature; the release does not need Apple credentials. This workflow does not publish iPhone or simulator builds.
+Stable and candidate releases include `dex-<version>-macos-arm64.dmg`, its `.sha256` file, and `appcast-macos_arm64.xml`. A candidate's disk image has only the numeric prefix in its name (without `-rc.N`), because Apple's short version holds only numbers. The Mac job verifies the appcast signature entry, mounts the disk image, and checks the code signature, architecture, version, and build number of `Dex.app`. NSGo preflight verifies the signed update files against the staged package. The app uses an ad hoc signature; the release does not need Apple credentials. This workflow does not publish iPhone or simulator builds.
 
 Each release includes `dex-<version>-android-arm64.apk`, its `.sha256` file, and `appcast-android_arm64.xml`. The Android job checks the APK signature, certificate digest, ABI, version name, and build number. NSGo preflight verifies the signed update files against the staged package.
 
@@ -169,7 +174,7 @@ Keep the Android distribution key and a recovery copy outside Git. Updates must 
 
 The repository secret `NSGO_UPDATES_KEY` holds the app update key. Both app jobs stop without it. See [app update setup](../../apps/native/README.md#configure-app-updates). Do not rename the app files or the appcasts: the appcasts name the app files, and legacy apps read the appcasts from the latest release by name.
 
-On an Apple silicon Mac, run `.mise/scripts/release-mac-app` to build the same disk image and appcast without creating a tag or publishing a release. Set `NSGO_UPDATES_KEY` first; the task stops without it. The task reads `VERSION` by default, or accepts a tag such as `v1.2.3`, and needs that tag's section in `CHANGELOG.md`. Find `dex-<X.Y.Z>-macos-arm64.dmg` and `appcast-macos_arm64.xml` in `.local/release/<tag>/`. The app uses the numeric part for `CFBundleShortVersionString` and the workflow run number (locally, `1`) for `CFBundleVersion`.
+On an Apple silicon Mac, run `.mise/scripts/release-mac-app` to build the same disk image and appcast without creating a tag or publishing a release. Set `NSGO_UPDATES_KEY` first; the task stops without it. The task reads `VERSION` by default, or accepts a tag such as `v26.1228.1`, and needs that tag's section in `CHANGELOG.md`. Find `dex-<version>-macos-arm64.dmg` and `appcast-macos_arm64.xml` in `.local/release/<tag>/`. The app uses the numeric part for `CFBundleShortVersionString` and the workflow run number (locally, `1`) for `CFBundleVersion`.
 
 To try the server build locally, run
 `mise exec -- goreleaser release --snapshot --clean --parallelism 1`. The output goes to
