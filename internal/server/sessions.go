@@ -9,7 +9,6 @@ import (
 	"unicode/utf8"
 	"uuid"
 
-	"github.com/vaayne/dex/internal/account"
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/background"
 	"github.com/vaayne/dex/internal/change"
@@ -706,14 +705,11 @@ func (h *handler) ForkSession(ctx context.Context, req api.ForkSessionRequestObj
 	}
 	before := req.Body.Before != nil && *req.Body.Before
 	if user := accountID(ctx); user != "" {
-		if runnerID != "" {
-			return nil, account.ErrDenied
-		}
 		chat, err := h.AccountChat(user)
 		if err != nil {
 			return nil, err
 		}
-		id, err := chat.ForkSession(ctx, req.BotId, req.SessionId, req.Body.EntryId, before, requestID)
+		id, err := chat.ForkSession(ctx, req.BotId, req.SessionId, req.Body.EntryId, before, requestID, runnerID)
 		if err != nil {
 			return nil, err
 		}

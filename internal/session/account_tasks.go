@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/vaayne/dex/internal/change"
@@ -23,6 +24,8 @@ type AccountTaskExecution struct {
 	CheckSession  func(context.Context, *sqlc.Queries, sqlc.Session) error
 	SubmitSession func(context.Context, sqlc.Session, engine.Input) (*engine.Submission, error)
 	Stop          func(context.Context, sqlc.Session) error
+	Clear         func(context.Context, sqlc.Session, string, string) error
+	Fork          func(context.Context, sqlc.Session, int64, bool, func(string) (engine.Move, error)) (engine.Ref, bool, error)
 	FollowCLI     func(context.Context, sqlc.Session, string) (*engine.Submission, error)
 	Denied        error
 }
@@ -277,7 +280,7 @@ func (s *Service) authorizeAccountOutcome(ctx context.Context, q *sqlc.Queries, 
 		check = s.accountAutomation.Check
 	case current.Source == db.SourceEvent && s.accountEvents != nil:
 		check = s.accountEventGrant
-	case (current.Source == db.SourceParent || current.Source == db.SourceChild) && s.accountTasks.CheckSession != nil:
+	case (current.Source == db.SourceParent || current.Source == db.SourceChild || current.Source == db.SourceWake && strings.HasPrefix(current.ID, "background:")) && s.accountTasks.CheckSession != nil:
 		check = func(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, _ string) (string, error) {
 			return "", s.accountTasks.CheckSession(ctx, q, conv)
 		}

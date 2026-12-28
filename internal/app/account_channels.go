@@ -20,6 +20,7 @@ import (
 	"github.com/vaayne/dex/internal/channel/feishu"
 	"github.com/vaayne/dex/internal/channel/pairing"
 	"github.com/vaayne/dex/internal/channel/telegram"
+	telegrampolicy "github.com/vaayne/dex/internal/channel/telegram/policy"
 	"github.com/vaayne/dex/internal/channel/wechat"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
@@ -34,6 +35,7 @@ type accountChannelKey struct{ runtime, platform string }
 
 type accountChannelRuntime struct {
 	*delivery.Manager
+	policy  *telegrampolicy.Policy
 	binding sqlc.AccountChannelBindingRow
 	hub     *accountChannelHub
 	hook    *channel.Webhook
@@ -130,8 +132,16 @@ func (h *accountChannelHub) replace(key accountChannelKey, build func(*accountCh
 	if err != nil {
 		return
 	}
-	manager := delivery.New(h.ctx, h.db, h.sessions, key.runtime, pairing.RequirePairedChannel, nil, nil)
-	r := &accountChannelRuntime{Manager: manager, binding: binding, hub: h}
+	policy := telegrampolicy.New(h.db, h.sessions, key.runtime)
+	manager := delivery.New(h.ctx, h.db, h.sessions, key.runtime, pairing.RequirePairedChannel, map[string]delivery.Policy{"telegram": policy}, map[string]delivery.ReactionAuthorizer{
+		"telegram": func(ctx context.Context, peer string, source session.ChannelContext) bool {
+			return verifyAccountChannelBinding(ctx, h.q, binding) == nil && policy.ReactionAllowed(ctx, peer, source)
+		},
+		"feishu": func(ctx context.Context, peer string, source session.ChannelContext) bool {
+			return verifyAccountChannelBinding(ctx, h.q, binding) == nil && feishu.ReactionAllowed(ctx, h.q, key.runtime, peer, source)
+		},
+	})
+	r := &accountChannelRuntime{Manager: manager, policy: policy, binding: binding, hub: h}
 	manager.ScopeDelivery(delivery.AccountDelivery{
 		User: binding.UserID, Bot: binding.BotID, Denied: account.ErrDenied,
 		CheckReply: r.canSend,
@@ -164,7 +174,7 @@ func (h *accountChannelHub) setTelegram(runtime string, cfg *telegram.Config) {
 	h.replace(key, func(r *accountChannelRuntime, files *upload.Store) channel.Bot {
 		safe := *cfg
 		safe.DirectMedia, safe.Uploads = true, files
-		safe.Options.STT.Enabled = false
+		safe.Speech = r.speechEndpoint
 		pair := safe.Pair
 		safe.Pair = func(ctx context.Context, code string, user int64) ([]int64, error) {
 			active, err := r.setupContext(ctx)
@@ -372,6 +382,22 @@ func (r *accountChannelRuntime) Receive(ctx context.Context, peer, source string
 		}
 		return r.queueChannelNotice(ctx, peer, source, message.ChannelContext, "", reply)
 	}
+	cmd := strings.TrimSpace(message.Content)
+	isCommand := cmd == "/clear" || cmd == "/new" || cmd == "/stop" || cmd == "/help" || r.policy.IsCommand(cmd)
+	if isCommand && message.AlbumSource == "" && len(message.Attachments) == 0 {
+		if err := verifyAccountChannelBinding(ctx, r.hub.q, r.binding); err != nil {
+			if errors.Is(err, account.ErrDenied) {
+				return nil
+			}
+			return err
+		}
+		if err := requireAccountChannelPeer(ctx, r.hub.q, r.binding.RuntimeID, peer, message.ChannelContext); errors.Is(err, pairing.ErrNotPaired) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		return r.Manager.Receive(ctx, peer, source, message)
+	}
 	grant := session.ChannelExecutionGrant(ctx)
 	var err error
 	if grant == "" {
@@ -413,14 +439,8 @@ func (r *accountChannelRuntime) ReceivedSource(ctx context.Context, source strin
 	return id != "", err
 }
 
-// Account transports use only the workspace receipt flow.
-func (*accountChannelRuntime) IsCommand(string) bool { return false }
-func (*accountChannelRuntime) CommandReceived(context.Context, string) (bool, error) {
-	return false, nil
-}
-func (*accountChannelRuntime) Pending(context.Context, string) (bool, error) { return false, nil }
-func (*accountChannelRuntime) ClaimTelegramCallback(context.Context, string, string, string, session.ChannelContext) (bool, error) {
-	return false, nil
+func (r *accountChannelRuntime) IsCommand(text string) bool {
+	return r.policy.IsCommand(text)
 }
 func (r *accountChannelRuntime) QueueChannelNotice(ctx context.Context, peer, source string, identity session.ChannelContext, body string) error {
 	return r.queueChannelNotice(ctx, peer, source, identity, body, "")
@@ -530,20 +550,26 @@ func (r *accountChannelRuntime) canSend(ctx context.Context, runtime, id string)
 	if strings.HasPrefix(id, "automation:") || strings.HasPrefix(id, "file:automation:") {
 		return r.canSendAutomation(ctx, runtime, id)
 	}
-	if !strings.HasPrefix(id, "account-notice:") {
-		return r.hub.sessions.CanSendAccountChannelReply(ctx, runtime, id)
-	}
 	row, err := r.hub.q.GetOutboxMessage(ctx, id)
 	if err != nil {
 		return false, err
 	}
-	conv, err := r.hub.q.GetSession(ctx, row.SessionID)
-	if err != nil {
-		return false, err
+	if !strings.HasPrefix(id, "account-notice:") && row.SourceSubmissionID.Valid {
+		return r.hub.sessions.CanSendAccountChannelReply(ctx, runtime, id)
 	}
-	if row.Status != "pending" || (row.Kind != "control" && row.Kind != "feedback") || row.SourceSubmissionID.Valid ||
-		runtime != r.binding.RuntimeID || row.BotID != r.binding.BotID || conv.BotID != r.binding.BotID ||
-		conv.UserID != r.binding.UserID || row.TopicKey != r.binding.Generation {
+	if row.Status != "pending" || row.SourceSubmissionID.Valid || runtime != r.binding.RuntimeID {
+		return false, nil
+	}
+	if strings.HasPrefix(id, "account-notice:") {
+		conv, err := r.hub.q.GetSession(ctx, row.SessionID)
+		if err != nil {
+			return false, err
+		}
+		if (row.Kind != "control" && row.Kind != "feedback") || row.BotID != r.binding.BotID ||
+			conv.BotID != r.binding.BotID || conv.UserID != r.binding.UserID || row.TopicKey != r.binding.Generation {
+			return false, nil
+		}
+	} else if row.Kind != "command" && row.Kind != "control" && row.Kind != "feedback" {
 		return false, nil
 	}
 	var identity session.ChannelContext
@@ -606,21 +632,60 @@ func (r *accountChannelRuntime) TelegramInputAllowed(ctx context.Context, peer s
 func (r *accountChannelRuntime) SetTelegramRetryAt(ctx context.Context, token string, until int64) error {
 	return r.hub.q.SetTelegramRetryAt(ctx, sqlc.SetTelegramRetryAtParams{BotID: r.binding.RuntimeID, Token: token, RetryAt: until})
 }
-func (*accountChannelRuntime) SpeechInput(context.Context, string) (*session.Message, bool, error) {
-	return nil, false, nil
-}
-func (*accountChannelRuntime) FinishSpeechInput(context.Context, string, bool) error { return nil }
-func (*accountChannelRuntime) StoreTelegramAlbum(context.Context, string, string, session.Message) error {
-	return account.ErrDenied
-}
-func (*accountChannelRuntime) ReadyTelegramAlbums(context.Context) ([]telegram.Album, time.Duration, error) {
-	return nil, time.Minute, nil
-}
-func (*accountChannelRuntime) FinishTelegramAlbum(context.Context, string) error { return nil }
-func (*accountChannelRuntime) CleanupTelegramAlbums(context.Context, *upload.Store) error {
-	return nil
+func (r *accountChannelRuntime) ClaimTelegramCallback(ctx context.Context, id, peer, remote string, identity session.ChannelContext) (bool, error) {
+	if err := verifyAccountChannelBinding(ctx, r.hub.q, r.binding); err != nil {
+		if errors.Is(err, account.ErrDenied) {
+			return false, nil
+		}
+		return false, err
+	}
+	return r.policy.ClaimTelegramCallback(ctx, id, peer, remote, identity, r.CompleteCommand)
 }
 
-func (*accountChannelRuntime) Transcribe(_ context.Context, _, _ string, msg session.Message, _ int, _ speech.Options, _ speech.Resolve, _ *upload.Store) (session.Message, error) {
-	return msg, nil
+func (r *accountChannelRuntime) speechEndpoint(ctx context.Context, id string) (speech.Endpoint, error) {
+	if err := verifyAccountChannelBinding(ctx, r.hub.q, r.binding); err != nil {
+		return speech.Endpoint{}, err
+	}
+	row, err := r.hub.q.GetOwnedAccountProvider(ctx, sqlc.GetOwnedAccountProviderParams{ID: id, UserID: r.binding.UserID})
+	if err != nil {
+		return speech.Endpoint{}, errors.New("speech provider is not configured")
+	}
+	if row.BaseUrl == "" || row.LegacyRoute != "" || row.DirectoryID == "cloudflare-ai-gateway" || (row.Api != "openai-completions" && row.Api != "openai-responses") {
+		return speech.Endpoint{}, errors.New("speech needs an explicit OpenAI-compatible provider base URL")
+	}
+	key := row.ApiKey
+	if strings.HasPrefix(key, "op://") {
+		chat, err := r.hub.chats.For(r.binding.UserID)
+		if err != nil {
+			return speech.Endpoint{}, errors.New("speech provider credentials are unavailable")
+		}
+		key, err = chat.ResolveProviderAPIKey(ctx, key)
+		if err != nil {
+			return speech.Endpoint{}, errors.New("speech provider credentials are unavailable")
+		}
+	}
+	return speech.Endpoint{URL: row.BaseUrl, APIKey: key}, nil
+}
+
+func (r *accountChannelRuntime) SpeechInput(ctx context.Context, source string) (*session.Message, bool, error) {
+	return r.policy.SpeechInput(ctx, source)
+}
+func (r *accountChannelRuntime) FinishSpeechInput(ctx context.Context, source string, album bool) error {
+	return r.policy.FinishSpeechInput(ctx, source, album)
+}
+func (r *accountChannelRuntime) StoreTelegramAlbum(ctx context.Context, peer, source string, msg session.Message) error {
+	return r.policy.StoreTelegramAlbum(ctx, peer, source, msg)
+}
+func (r *accountChannelRuntime) ReadyTelegramAlbums(ctx context.Context) ([]telegram.Album, time.Duration, error) {
+	return r.policy.ReadyTelegramAlbums(ctx)
+}
+func (r *accountChannelRuntime) FinishTelegramAlbum(ctx context.Context, source string) error {
+	return r.policy.FinishTelegramAlbum(ctx, source)
+}
+func (r *accountChannelRuntime) CleanupTelegramAlbums(ctx context.Context, store *upload.Store) error {
+	return r.policy.CleanupTelegramAlbums(ctx, store)
+}
+
+func (r *accountChannelRuntime) Transcribe(ctx context.Context, peer, source string, msg session.Message, duration int, options speech.Options, resolve speech.Resolve, store *upload.Store) (session.Message, error) {
+	return r.policy.Transcribe(ctx, peer, source, msg, duration, options, resolve, store)
 }

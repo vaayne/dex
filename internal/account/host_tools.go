@@ -43,6 +43,94 @@ func (c *Chat) SetOnePassword(ctx context.Context, input settings.OnePasswordInp
 	return c.OnePassword(ctx)
 }
 
+func (c *Chat) openHostExecutionForRunner(ctx context.Context, call engine.TaskContext, runnerID string, extra map[string]string, all bool) (env.ExecutionEnv, vault.Snapshot, func(), error) {
+	if runnerID == "" {
+		return c.openHostExecution(ctx, call, extra, all)
+	}
+	var snapshot vault.Snapshot
+	s, err := c.q.RuntimeSession(ctx, sqlc.RuntimeSessionParams{
+		RuntimeID: call.BotID, ExecutionID: sql.NullInt64{Int64: call.ConversationID, Valid: true},
+	})
+	if err != nil {
+		return nil, snapshot, nil, err
+	}
+	if s.UserID != c.user || s.AbortPending != 0 {
+		return nil, snapshot, nil, ErrDenied
+	}
+	if err := authorizeChatModel(ctx, c.q, s.UserID, call.BotID, call.AccountModel, call.AccountGrant); err != nil {
+		return nil, snapshot, nil, err
+	}
+	var handle runner.Handle
+	if runnerID == runner.LocalID {
+		if _, err := accountAdminEpoch(ctx, c.q, c.user); err != nil {
+			return nil, snapshot, nil, err
+		}
+		handle, err = runner.NewLocalProvider(c.dir, "").Open(ctx, call.BotID, runner.LocalID)
+	} else if _, found, rErr := registeredHostBinding(ctx, c.q, s, runnerID); found || rErr != nil {
+		if rErr != nil {
+			return nil, snapshot, nil, rErr
+		}
+		if c.hostEnvs == nil {
+			return nil, snapshot, nil, ErrDenied
+		}
+		handle, err = c.hostEnvs.Open(ctx, s.BotID, runnerID)
+	} else {
+		if c.machines == nil {
+			return nil, snapshot, nil, ErrDenied
+		}
+		enrollment, pErr := runner.PersonalEnrollment(ctx, c.q, c.user, runnerID)
+		if pErr != nil {
+			return nil, snapshot, nil, cliScopeError(pErr)
+		}
+		workspace, _ := c.q.AccountRunnerWorkspace(ctx, sqlc.AccountRunnerWorkspaceParams{
+			UserID: s.UserID, BotID: s.BotID, RunnerID: runnerID, RunnerEnrollment: enrollment,
+		})
+		handle, err = c.machines.OpenPersonalWorkspace(ctx, c.user, runnerID, enrollment, workspace)
+	}
+	if err != nil {
+		return nil, snapshot, nil, err
+	}
+	release := func() { _ = handle.Close(context.WithoutCancel(ctx)) }
+	var vars map[string]string
+	if handle.Kind() == runner.KindLocal {
+		credentials, err := settings.HostOnePassword(ctx, c.q)
+		if err != nil {
+			release()
+			return nil, snapshot, nil, err
+		}
+		vars = c.bots.HostCommandEnv(ctx, credentials)
+	}
+	if c.vault != nil && (all || len(extra) != 0) {
+		if _, adminErr := accountAdminEpoch(ctx, c.q, c.user); adminErr == nil {
+			snapshot, err = c.vault.LoadWorkspaceWithDex(ctx, call.BotID)
+		} else {
+			snapshot, err = c.vault.LoadWorkspace(ctx, call.BotID)
+		}
+		if err != nil {
+			release()
+			return nil, snapshot, nil, err
+		}
+	}
+	resolved, err := snapshot.CommandEnv(extra, all)
+	if err != nil {
+		release()
+		return nil, snapshot, nil, err
+	}
+	if len(resolved) > 0 {
+		if vars == nil {
+			vars = resolved
+		} else {
+			maps.Copy(vars, resolved)
+		}
+	}
+	execution, err := handle.Env(ctx, "", vars)
+	if err != nil {
+		release()
+		return nil, snapshot, nil, err
+	}
+	return execution, snapshot, release, nil
+}
+
 func (c *Chat) openHostExecution(ctx context.Context, call engine.TaskContext, extra map[string]string, all bool) (env.ExecutionEnv, vault.Snapshot, func(), error) {
 	var snapshot vault.Snapshot
 	handle, cwd, err := c.openHostTool(ctx, call)

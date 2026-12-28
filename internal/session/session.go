@@ -930,6 +930,9 @@ func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow
 		if p.Source == db.SourceWake && s.accountWeb != nil && isMonitorEvent(p.ID) {
 			return s.admitAccountMonitor(parent, p)
 		}
+		if p.Source == db.SourceWake && strings.HasPrefix(p.ID, "background:") && s.accountTasks.SubmitSession != nil {
+			return s.admitAccountSession(parent, p)
+		}
 		if p.AccountWeb && s.accountWeb != nil {
 			return s.admitAccountWeb(parent, p)
 		}

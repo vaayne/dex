@@ -183,8 +183,12 @@ func TestUserManagesAccountPersonalSettings(t *testing.T) {
 		if private != (token == member) || strings.Contains(body, "member-group-a") != (token == member) || strings.Contains(body, "discovery-fixture") {
 			t.Fatal("wrong private settings projection")
 		}
-		call("GET", "/api/settings/onepassword", token, "", 403)
-		call("PUT", "/api/settings/onepassword", token, `{"mode":"local"}`, 403)
+		if token == owner {
+			call("GET", "/api/settings/onepassword", token, "", 200)
+		} else {
+			call("GET", "/api/settings/onepassword", token, "", 403)
+			call("PUT", "/api/settings/onepassword", token, `{"mode":"local"}`, 403)
+		}
 	}
 
 	botID := memberRow.DefaultBotID

@@ -25,7 +25,7 @@ func providerDiscoveryClient(ctx context.Context, q *sqlc.Queries, base http.Rou
 	}
 	u, err := url.Parse(p.BaseURL)
 	if err != nil || u.Hostname() == "" || u.User != nil || u.ForceQuery || u.RawQuery != "" ||
-		strings.Contains(p.BaseURL, "#") || (u.Scheme != "http" && u.Scheme != "https") || strings.HasPrefix(p.APIKey, "op://") {
+		strings.Contains(p.BaseURL, "#") || (u.Scheme != "http" && u.Scheme != "https") {
 		return nil, ErrProviderEndpoint
 	}
 	_, err = q.AccountAdminEpoch(ctx, user)
@@ -33,6 +33,9 @@ func providerDiscoveryClient(ctx context.Context, q *sqlc.Queries, base http.Rou
 	if !admin {
 		if !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
+		}
+		if strings.HasPrefix(p.APIKey, "op://") {
+			return nil, ErrProviderEndpoint
 		}
 		if _, err := q.PersonalMCPAccess(ctx, user); err != nil {
 			return nil, cliScopeError(err)
@@ -70,12 +73,13 @@ func DiscoverProviderModels(ctx context.Context, q *sqlc.Queries, base http.Roun
 			return nil, ErrProviderEndpoint
 		}
 		if useStored {
-			if p.API == saved.Api && p.BaseURL == saved.BaseUrl {
-				if strings.HasPrefix(saved.ApiKey, "op://") {
-					return nil, ErrProviderEndpoint
-				}
-				p.APIKey = saved.ApiKey
+			if p.API != saved.Api || p.BaseURL != saved.BaseUrl {
+				return nil, ErrProviderEndpoint
 			}
+			if strings.HasPrefix(saved.ApiKey, "op://") {
+				return nil, ErrProviderEndpoint
+			}
+			p.APIKey = saved.ApiKey
 		}
 	}
 	models, err := engine.ListAccountProviderModels(ctx, client, p)

@@ -77,7 +77,14 @@ func (s *Service) ToolSessionUpdate(ctx context.Context, r engine.TaskContext, a
 		if err != nil {
 			return UpdateResult{}, err
 		}
-		path, err := s.engine.ResolveProjectPath(ctx, target.BotID, target.RunnerID, *a.Cwd)
+		var path string
+		if s.engine != nil {
+			path, err = s.engine.ResolveProjectPath(ctx, target.BotID, target.RunnerID, *a.Cwd)
+		} else if s.accountAutomation != nil && s.accountAutomation.Project != nil {
+			path, err = s.accountAutomation.Project(ctx, target.UserID, target.BotID, target.RunnerID, *a.Cwd)
+		} else {
+			err = ErrNotFound
+		}
 		if err != nil {
 			return UpdateResult{}, err
 		}

@@ -187,7 +187,15 @@ func (c *Chat) submitAccountInput(ctx context.Context, delivery sqlc.Session, in
 	if err != nil {
 		return nil, err
 	}
-	input.Model = auth.Primary.Model
+	if auth.CLI != nil {
+		input.Model = auth.CLI.Model
+		input.CLI = true
+		input.RunnerID = auth.CLI.Runner.ID
+		input.CLIRunnerID = auth.CLI.Runner.ID
+		input.Cwd = auth.CLI.Cwd
+	} else {
+		input.Model = auth.Primary.Model
+	}
 	input.TaskAttention = auth.TaskAttention != ""
 	if input.Instructions == "" {
 		extra := bot.WorkInstructions

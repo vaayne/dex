@@ -94,6 +94,47 @@ func (s *Service) Main(ctx context.Context, botID string) (Session, error) {
 // Clear stores a reset only when both owners are idle. Delivery cannot pass this check. A
 // handoff is the first message of the new context; it does not start a run.
 func (s *Service) Clear(ctx context.Context, botID string, sessionID int64, requestID, origin, handoff string) error {
+	if s.accountTasks != nil && s.accountTasks.Clear != nil {
+		if isChannelOrigin(origin) && s.accountChannels == nil {
+			return ErrChannelUnauthorized
+		}
+		conv, err := s.q.GetSession(ctx, sessionID)
+		if err != nil {
+			return err
+		}
+		if err := s.accountTasks.Clear(ctx, conv, requestID, handoff); err != nil {
+			if errors.Is(err, engine.ErrBusy) {
+				return ErrSessionBusy
+			}
+			return err
+		}
+		now := s.now().UnixMilli()
+		tx, q, err := s.writeTransaction(ctx)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		if _, err := q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
+			ID: requestID, SessionID: sessionID, Content: handoff, Attachments: "null", Origin: origin, Source: db.SourceReset, CreatedAt: now,
+		}); err != nil {
+			return err
+		}
+		if _, err := q.SettleSubmission(ctx, sqlc.SettleSubmissionParams{
+			ID: requestID, Status: "done", SettledAt: sql.NullInt64{Int64: now, Valid: true},
+		}); err != nil {
+			return err
+		}
+		if err := q.DismissQuestions(ctx, sqlc.DismissQuestionsParams{SessionID: sessionID, Now: sql.NullInt64{Int64: now, Valid: true}}); err != nil {
+			return err
+		}
+		if err := q.CancelPendingQuestionOutboxBySession(ctx, sessionID); err != nil {
+			return err
+		}
+		if _, err := q.CancelMonitorsBySession(ctx, sqlc.CancelMonitorsBySessionParams{SessionID: sessionID, UpdatedAt: now}); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
 	channel := isChannelOrigin(origin)
 	if channel {
 		if err := s.checkChannelPeer(origin); err != nil {

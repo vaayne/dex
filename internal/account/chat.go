@@ -134,7 +134,7 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 			prompts := prefs.AccountPromptTools(runtime, cli, func(ctx context.Context, q *sqlc.Queries, call engine.TaskContext) (string, error) {
 				return accountToolUser(ctx, q, user, call)
 			})
-			extensions := []*engine.Extension{prompts}
+			extensions := []*engine.Extension{prompts, engine.AccountRunnerTools(runtime, cli, c.openHostExecutionForRunner)}
 			if machines != nil && prefs.Previews != nil {
 				extensions = append(extensions, prefs.AccountPreviewTools(user, runtime, cli, c.previewRunner))
 			}
@@ -306,6 +306,18 @@ func (c *Chat) runReloads(ctx context.Context) {
 
 func (c *Chat) Health(ctx context.Context) error {
 	return c.bots.Health(ctx)
+}
+
+func (c *Chat) ResolveProviderAPIKey(ctx context.Context, key string) (string, error) {
+	if _, err := c.q.AccountAdminEpoch(ctx, c.user); err != nil {
+		return "", cliScopeError(err)
+	}
+	credentials, err := settings.HostOnePassword(ctx, c.q)
+	if err != nil {
+		return "", err
+	}
+	c.bots.SetOnePassword(credentials)
+	return c.bots.ResolveProviderAPIKey(ctx, key)
 }
 
 func (c *Chat) Close(ctx context.Context) error {

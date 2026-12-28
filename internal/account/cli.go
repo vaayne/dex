@@ -112,7 +112,7 @@ func (c *Chat) pinCLI(ctx context.Context, q *sqlc.Queries, s sqlc.Session, ref 
 func (c *Chat) cliDispatchScope(ctx context.Context, q *sqlc.Queries, request engine.CLIRequest, a cliAuthorization) (sqlc.Session, sqlc.Provider, error) {
 	target := request.Target
 	if target == nil || target.Model != a.Model || target.RunnerID != a.Runner.ID ||
-		target.Cwd != a.Cwd || len(request.Attachments) != 0 || (request.Origin != "web" && request.Origin != "dream") {
+		target.Cwd != a.Cwd || len(request.Attachments) != 0 {
 		return sqlc.Session{}, sqlc.Provider{}, ErrDenied
 	}
 	s, err := q.RuntimeSession(ctx, sqlc.RuntimeSessionParams{
@@ -121,11 +121,20 @@ func (c *Chat) cliDispatchScope(ctx context.Context, q *sqlc.Queries, request en
 	if err != nil {
 		return s, sqlc.Provider{}, cliScopeError(err)
 	}
-	source := "dex:" + request.Ref.BotID + "/" + s.ChannelKey
-	if request.Origin == "dream" {
-		source = "dex:" + request.Ref.BotID + "/dream/" + request.RequestID
+	if s.UserID != c.user || s.AbortPending != 0 {
+		return s, sqlc.Provider{}, ErrDenied
 	}
-	if s.UserID != c.user || s.AbortPending != 0 || request.Source != source {
+	switch request.Origin {
+	case "web":
+		if request.Source != "dex:"+request.Ref.BotID+"/"+s.ChannelKey {
+			return s, sqlc.Provider{}, ErrDenied
+		}
+	case "dream":
+		if request.Source != "dex:"+request.Ref.BotID+"/dream/"+request.RequestID {
+			return s, sqlc.Provider{}, ErrDenied
+		}
+	case "automation", "task", "event", "parent", "child", "telegram", "feishu", "wechat":
+	default:
 		return s, sqlc.Provider{}, ErrDenied
 	}
 	binding, cwd, err := c.cliLocation(ctx, q, s, request.Ref.BotID, a.Runner.ID)
@@ -138,17 +147,32 @@ func (c *Chat) cliDispatchScope(ctx context.Context, q *sqlc.Queries, request en
 	if cwd != a.Cwd {
 		return s, sqlc.Provider{}, ErrDenied
 	}
-	if request.Origin == "dream" {
+	switch request.Origin {
+	case "dream":
 		if err := checkDreamReceipt(ctx, q, s, request.RequestID, request.AccountGrant); err != nil {
 			return s, sqlc.Provider{}, err
 		}
-	} else {
+	case "automation":
+		if _, err := CheckAutomationRun(ctx, q, s, request.RequestID); err != nil {
+			return s, sqlc.Provider{}, err
+		}
+	case "event":
+		if err := CheckEventGrant(ctx, q, s.UserID, s.BotID, request.AccountGrant); err != nil {
+			return s, sqlc.Provider{}, err
+		}
+	case "task":
+		if _, err := CheckTaskDelivery(ctx, q, s, request.RequestID); err != nil {
+			return s, sqlc.Provider{}, err
+		}
+	default:
 		personal, err := q.IsPersonalAccountSession(ctx, sqlc.IsPersonalAccountSessionParams{SessionID: s.ID, UserID: c.user})
 		if err != nil {
 			return s, sqlc.Provider{}, err
 		}
 		if !personal {
-			return s, sqlc.Provider{}, ErrDenied
+			if _, taskErr := CheckTaskDelivery(ctx, q, s, request.RequestID); taskErr != nil {
+				return s, sqlc.Provider{}, ErrDenied
+			}
 		}
 	}
 	p, err := a.provider(ctx, q, c.user, request.Ref.BotID)

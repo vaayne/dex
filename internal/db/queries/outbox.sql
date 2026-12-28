@@ -73,9 +73,11 @@ WHERE o.status = 'pending'
   AND o.bot_id = @bot_id AND o.channel = @channel AND o.deliver_after <= @now
   AND (sqlc.narg(account_user) IS NULL OR c.user_id = sqlc.narg(account_user)
        AND (EXISTS (SELECT 1 FROM account_channel_inputs a WHERE a.submission_id = src.id AND a.runtime_id = sqlc.narg(runtime_id))
-            OR (o.kind IN ('control', 'feedback') AND o.id GLOB 'account-notice:*' AND EXISTS (
-                SELECT 1 FROM account_channel_bindings b
-                WHERE b.runtime_id = sqlc.narg(runtime_id) AND b.platform = o.channel AND b.generation = o.topic_key))
+            OR (o.kind IN ('control', 'feedback') AND (
+                (o.id GLOB 'account-notice:*' AND EXISTS (
+                    SELECT 1 FROM account_channel_bindings b
+                    WHERE b.runtime_id = sqlc.narg(runtime_id) AND b.platform = o.channel AND b.generation = o.topic_key))
+                OR (o.event_id GLOB 'control:*' AND o.source_submission_id IS NULL)))
             OR ((o.kind = 'automation' OR o.kind = 'file' AND o.id GLOB 'file:automation:*')
                 AND EXISTS (
                     SELECT 1 FROM account_channel_bindings b

@@ -311,10 +311,10 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, input *Input) (string,
 			input.BeforeAdmission != nil && len(input.Attachments) == 0
 		channel := input.Kind == "message" && input.AccountChannel && input.ChatGrant != "" && input.BeforeAdmission != nil
 		monitor := input.Kind == "wake" && input.AccountMonitor && input.ChatGrant != "" && input.BeforeAdmission != nil && len(input.Attachments) == 0
-		sessionTurn := (input.Kind == "session_result" || (input.Kind == "message" && (input.Child || strings.HasPrefix(input.Origin, IndependentRequestOrigin)))) &&
+		sessionTurn := (input.Kind == "session_result" || input.Kind == "wake" || (input.Kind == "message" && (input.Child || strings.HasPrefix(input.Origin, IndependentRequestOrigin)))) &&
 			input.ChatGrant != "" && input.BeforeAdmission != nil
 		if input.CLI {
-			if (!webMessage && !monitor && !dreamInput && !sessionTurn) || a.config.CLITurn == nil || input.BeforeAdmission == nil ||
+			if (!webMessage && !monitor && !dreamInput && !sessionTurn && !automation && !deliveryWake && !event && !channel) || a.config.CLITurn == nil || input.BeforeAdmission == nil ||
 				input.ChatGrant == "" || input.RunnerID == "" ||
 				input.RunnerID != runner.LocalID && input.Cwd == "" || len(input.Attachments) != 0 || input.WhenBusy == "steer" {
 				return "", ErrInvalidInput

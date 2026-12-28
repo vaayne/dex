@@ -20,14 +20,13 @@ const (
 )
 
 func (m *Manager) flush(ctx context.Context, name string, rt *runtime) (time.Duration, error) {
+	if err := m.flushCommands(ctx, name, rt); err != nil {
+		return 0, err
+	}
 	params := sqlc.ListPendingOutboxMessagesParams{
 		BotID: m.botID, Channel: sql.NullString{String: name, Valid: true}, Now: m.now().UnixMilli(),
 	}
-	if m.account == nil {
-		if err := m.flushCommands(ctx, name, rt); err != nil {
-			return 0, err
-		}
-	} else {
+	if m.account != nil {
 		params.BotID = m.account.Bot
 		params.AccountUser = sql.NullString{String: m.account.User, Valid: true}
 		params.RuntimeID = sql.NullString{String: m.botID, Valid: true}

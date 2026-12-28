@@ -222,8 +222,12 @@ func (m *Manager) queueCommandReply(ctx context.Context, bot channel.Bot, r sqlc
 	if err != nil {
 		return err
 	}
+	botID := m.botID
+	if m.account != nil {
+		botID = m.account.Bot
+	}
 	params := sqlc.InsertOutboxMessageParams{
-		ID: r.SourceKey, EventID: "control:" + r.SourceKey, BotID: m.botID, SessionID: target.ID,
+		ID: r.SourceKey, EventID: "control:" + r.SourceKey, BotID: botID, SessionID: target.ID,
 		Kind: kind, Peer: r.Peer, ChannelContext: r.ChannelContext, RenderedMessage: encoded,
 		Status: "pending", CreatedAt: now,
 	}

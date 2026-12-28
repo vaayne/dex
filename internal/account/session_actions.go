@@ -1,10 +1,12 @@
 package account
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 	"uuid"
@@ -12,6 +14,7 @@ import (
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/dream"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/session"
 )
 
@@ -137,27 +140,50 @@ func (c *Chat) WithdrawSessionInput(ctx context.Context, bot string, id int64, r
 }
 
 type accountForkResult struct {
-	EntryID int64 `json:"entryId"`
-	Before  bool  `json:"before"`
-	ForkID  int64 `json:"forkId"`
+	EntryID  int64  `json:"entryId"`
+	Before   bool   `json:"before"`
+	RunnerID string `json:"runnerId,omitempty"`
+	ForkID   int64  `json:"forkId"`
 }
 
-func (c *Chat) ForkSession(ctx context.Context, bot string, id, entry int64, before bool, request string) (int64, error) {
+func (c *Chat) ForkSession(ctx context.Context, bot string, id, entry int64, before bool, request, runnerID string) (int64, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	source, err := c.readSession(ctx, bot, id)
 	if err != nil {
 		return 0, err
 	}
-	ref, input, err := c.actionInput(ctx, c.q, source)
+	actionSource := source
+	if strings.TrimSpace(runnerID) != "" {
+		// Forking to a new Runner is the way out of a Session whose Runner was deleted.
+		actionSource.RunnerID = ""
+	}
+	ref, input, err := c.actionInput(ctx, c.q, actionSource)
 	if err != nil {
 		return 0, err
+	}
+	botRow, err := c.q.GetBot(ctx, bot)
+	if err != nil {
+		return 0, err
+	}
+	from := cmp.Or(source.RunnerID, botRow.RunnerID, runner.LocalID)
+	forkRunnerID, forkCwd := source.RunnerID, source.Cwd
+	forkEnrollment, err := c.q.AccountSessionRunnerEnrollment(ctx, source.ID)
+	if err != nil {
+		return 0, err
+	}
+	selected := strings.TrimSpace(runnerID)
+	if selected != "" {
+		if strings.EqualFold(selected, runner.LocalID) {
+			selected = runner.LocalID
+		}
+		forkRunnerID = selected
 	}
 	if request != "" {
 		prior, err := c.q.GetOperation(ctx, sqlc.GetOperationParams{UserID: c.user, Key: request})
 		if err == nil {
 			var saved accountForkResult
-			if prior.Action != "fork" || prior.SessionID != id || json.Unmarshal([]byte(prior.Result), &saved) != nil || saved.EntryID != entry || saved.Before != before {
+			if prior.Action != "fork" || prior.SessionID != id || json.Unmarshal([]byte(prior.Result), &saved) != nil || saved.EntryID != entry || saved.Before != before || saved.RunnerID != forkRunnerID {
 				return 0, session.ErrOperationID
 			}
 			target, err := c.readSession(ctx, bot, saved.ForkID)
@@ -167,10 +193,54 @@ func (c *Chat) ForkSession(ctx context.Context, bot string, id, entry int64, bef
 			return 0, err
 		}
 	}
+	if selected != "" {
+		forkEnrollment = ""
+		if selected == runner.LocalID {
+			if _, err := accountAdminEpoch(ctx, c.q, c.user); err != nil {
+				return 0, err
+			}
+		} else if _, found, err := registeredHostBinding(ctx, c.q, source, selected); found || err != nil {
+			if err != nil {
+				return 0, err
+			}
+		} else {
+			enrollment, err := runner.PersonalEnrollment(ctx, c.q, c.user, selected)
+			if err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					if _, rErr := c.q.GetRunner(ctx, selected); errors.Is(rErr, sql.ErrNoRows) {
+						return 0, runner.ErrNotFound
+					}
+				}
+				return 0, cliScopeError(err)
+			}
+			forkEnrollment = enrollment
+		}
+		if forkRunnerID != from {
+			forkCwd = ""
+		}
+	}
 	if ref.ID == 0 {
 		return 0, engine.ErrItemNotFound
 	}
-	forkRef, copied, err := c.bots.Fork(ctx, ref, entry, before, nil)
+	to := cmp.Or(forkRunnerID, botRow.RunnerID, runner.LocalID)
+	runnerName := func(rid string) string {
+		if rid == runner.LocalID {
+			return rid
+		}
+		if row, err := c.q.GetRunner(ctx, rid); err == nil && row.Name != "" {
+			return row.Name
+		}
+		return rid
+	}
+	move := func(ranIn string) (engine.Move, error) {
+		ran := cmp.Or(ranIn, from)
+		if ran == to {
+			return engine.Move{}, nil
+		}
+		text := fmt.Sprintf("This session moved from `%s` to `%s`. Session history was kept. Files and background tasks were not moved. Check that the files you need exist before continuing.", runnerName(ran), runnerName(to))
+		return engine.Move{From: ran, Text: text}, nil
+	}
+	forkRef, copied, err := c.bots.Fork(ctx, ref, entry, before, move)
 	if err != nil {
 		return 0, err
 	}
@@ -189,13 +259,23 @@ func (c *Chat) ForkSession(ctx context.Context, bot string, id, entry int64, bef
 		var err error
 		target, err = q.CreateRelatedSession(ctx, sqlc.CreateRelatedSessionParams{
 			UserID: c.user, BotID: bot, ChannelKey: session.NewChannelKey(), Title: title,
-			ModelProvider: input.Model.Provider, ModelID: input.Model.ModelID, CreatedAt: time.Now().UnixMilli(),
+			ModelProvider: input.Model.Provider, ModelID: input.Model.ModelID, Cwd: forkCwd, RunnerID: forkRunnerID, CreatedAt: time.Now().UnixMilli(),
 			ForkedFrom: sql.NullInt64{Int64: id, Valid: true}, ExecutionID: sql.NullInt64{Int64: forkRef.ID, Valid: copied},
 		})
-		if err != nil || request == "" {
+		if err != nil {
 			return err
 		}
-		result, err := json.Marshal(accountForkResult{EntryID: entry, Before: before, ForkID: target.ID})
+		if forkEnrollment != "" {
+			if err := q.SaveAccountSessionRunnerEnrollment(ctx, sqlc.SaveAccountSessionRunnerEnrollmentParams{
+				SessionID: target.ID, RunnerEnrollment: forkEnrollment,
+			}); err != nil {
+				return err
+			}
+		}
+		if request == "" {
+			return nil
+		}
+		result, err := json.Marshal(accountForkResult{EntryID: entry, Before: before, RunnerID: forkRunnerID, ForkID: target.ID})
 		if err != nil {
 			return err
 		}
@@ -208,6 +288,17 @@ func (c *Chat) ForkSession(ctx context.Context, bot string, id, entry int64, bef
 		return err
 	})
 	return target.ID, err
+}
+
+func (c *Chat) ForkExecution(ctx context.Context, conv sqlc.Session, entry int64, before bool, move func(string) (engine.Move, error)) (engine.Ref, bool, error) {
+	if conv.UserID != c.user || !conv.ExecutionID.Valid {
+		return engine.Ref{}, false, ErrDenied
+	}
+	runtime, err := c.q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: c.user, BotID: conv.BotID})
+	if err != nil {
+		return engine.Ref{}, false, cliScopeError(err)
+	}
+	return c.bots.Fork(ctx, engine.Ref{BotID: runtime, ID: conv.ExecutionID.Int64}, entry, before, move)
 }
 
 func (c *Chat) sessionAction(ctx context.Context, bot string, id int64) (engine.Ref, engine.Input, error) {

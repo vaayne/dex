@@ -153,12 +153,20 @@ func (s *Service) fork(ctx context.Context, conv sqlc.Session, entryID int64, be
 		text, err := s.moveNotice(ctx, ran, to)
 		return engine.Move{From: ran, Text: text}, err
 	}
-	ref, copied, err := s.engine.Fork(ctx, engine.Ref{BotID: conv.BotID, ID: conv.ExecutionID.Int64}, entryID, before, move)
+	var ref engine.Ref
+	var copied bool
+	if s.engine != nil {
+		ref, copied, err = s.engine.Fork(ctx, engine.Ref{BotID: conv.BotID, ID: conv.ExecutionID.Int64}, entryID, before, move)
+	} else if s.accountTasks != nil && s.accountTasks.Fork != nil {
+		ref, copied, err = s.accountTasks.Fork(ctx, conv, entryID, before, move)
+	} else {
+		err = ErrNotFound
+	}
 	if err != nil {
 		return sqlc.Session{}, err
 	}
 	var forkedCLI *nativeCLIFork
-	if copied && from == to {
+	if copied && from == to && s.engine != nil {
 		forkedCLI = s.tryForkDexOAR(ctx, bot, conv, ref)
 	}
 	title := conv.Title

@@ -90,6 +90,15 @@ func (s *Service) DismissUserHeld(ctx context.Context, user, eventID string) err
 	if err := decideHold(ctx, q, user, eventID, "dismissed", time.Now().UnixMilli()); err != nil {
 		return err
 	}
+	if s.Account != nil {
+		event, err := q.GetEvent(ctx, eventID)
+		if err != nil {
+			return err
+		}
+		if err := s.checkHeldGrant(ctx, q, event); err != nil {
+			return err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}

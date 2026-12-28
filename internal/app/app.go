@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	durableenv "github.com/vaayne/dex/harness/env"
 	"github.com/vaayne/dex/internal/account"
 	"github.com/vaayne/dex/internal/artifact"
 	"github.com/vaayne/dex/internal/automation"
@@ -179,9 +180,11 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	})
 	prefs := settings.New(conn, nil, nil, envs)
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	if err := prefs.LoadPreview(runCtx, cfg.ListenAddr, true); err != nil {
-		cancel()
-		return nil, errors.Join(err, envs.Close(context.WithoutCancel(ctx)), conn.Close())
+	if cfg.RequireToken || cfg.Token != "" || cfg.ListenAddr.IsValid() {
+		if err := prefs.LoadPreview(runCtx, cfg.ListenAddr, cfg.RequireToken || cfg.Token != ""); err != nil {
+			cancel()
+			return nil, errors.Join(err, envs.Close(context.WithoutCancel(ctx)), conn.Close())
+		}
 	}
 	chats := account.NewChats(runCtx, conn, cfg.DataDir, cfg.AccountProviderTransport, prefs)
 	chats.SetRuntimeConfig(engine.Config{
@@ -197,6 +200,18 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	sessions.Changes = changes
 	sessions.SetRuntimeMaintenance(chats)
 	bg := background.New(conn, time.Now, cfg.Background, session.StoreProcessWake, sessions.WakeSession)
+	bg.ConfigureEnvOpener(func(ctx context.Context, botID, runnerID, cwd string, extraEnv map[string]string) (durableenv.ExecutionEnv, string, runner.Kind, func(), error) {
+		handle, err := envs.Open(ctx, botID, runnerID)
+		if err != nil {
+			return nil, "", "", nil, err
+		}
+		execution, err := handle.Env(ctx, cwd, extraEnv)
+		if err != nil {
+			_ = handle.Close(context.WithoutCancel(ctx))
+			return nil, "", "", nil, err
+		}
+		return execution, handle.Workspace(), handle.Kind(), func() { _ = handle.Close(context.WithoutCancel(ctx)) }, nil
+	})
 	if err := bg.Recover(ctx); err != nil {
 		cancel()
 		_ = envs.Close(context.WithoutCancel(ctx))
@@ -259,6 +274,20 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 				return err
 			}
 			return chat.StopTaskDelivery(ctx, delivery)
+		},
+		Clear: func(ctx context.Context, conv sqlc.Session, requestID, handoff string) error {
+			chat, err := chats.For(conv.UserID)
+			if err != nil {
+				return err
+			}
+			return chat.ClearSession(ctx, conv.BotID, conv.ID, requestID, handoff)
+		},
+		Fork: func(ctx context.Context, conv sqlc.Session, entryID int64, before bool, move func(string) (engine.Move, error)) (engine.Ref, bool, error) {
+			chat, err := chats.For(conv.UserID)
+			if err != nil {
+				return engine.Ref{}, false, err
+			}
+			return chat.ForkExecution(ctx, conv, entryID, before, move)
 		},
 		FollowCLI: func(ctx context.Context, conv sqlc.Session, id string) (*engine.Submission, error) {
 			chat, err := chats.For(conv.UserID)

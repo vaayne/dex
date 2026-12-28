@@ -98,13 +98,18 @@ func (h *accountHandler) recheckRunnerBotAccess(ctx context.Context, bot, access
 
 func (h *accountHandler) ListDirectories(ctx context.Context, req api.ListDirectoriesRequestObject) (api.ListDirectoriesResponseObject, error) {
 	id := strings.TrimSpace(deref(req.Params.RunnerId))
-	host := id == "" || strings.EqualFold(id, runner.LocalID)
-	if host && requester(ctx).role != "admin" {
-		return nil, account.ErrDenied
-	}
 	bot := strings.TrimSpace(deref(req.Params.BotId))
 	if bot == "" {
 		bot = requester(ctx).defaultBotID
+	}
+	if id == "" && requester(ctx).role == "admin" {
+		if row, err := sqlc.New(h.AccountDB).GetBot(ctx, bot); err == nil && row.RunnerID != "" {
+			id = row.RunnerID
+		}
+	}
+	host := id == "" || strings.EqualFold(id, runner.LocalID)
+	if host && requester(ctx).role != "admin" {
+		return nil, account.ErrDenied
 	}
 	access, err := h.runnerBotAccess(ctx, bot)
 	if err != nil {
@@ -113,6 +118,18 @@ func (h *accountHandler) ListDirectories(ctx context.Context, req api.ListDirect
 	var listing runner.DirectoryListing
 	if host {
 		listing, err = h.listHostDirectories(ctx, bot, req.Params.Path)
+	} else if requester(ctx).role == "admin" && h.Envs != nil {
+		if saved, rErr := sqlc.New(h.AccountDB).GetRunner(ctx, id); rErr == nil && saved.OwnerID == accountID(ctx) &&
+			(saved.Kind == string(runner.KindSSH) || saved.Kind == string(runner.KindE2B)) {
+			handle, oErr := h.Envs.Open(ctx, bot, id)
+			if oErr != nil {
+				return nil, oErr
+			}
+			defer func() { _ = handle.Close(context.WithoutCancel(ctx)) }()
+			listing, err = runner.ListDirectories(ctx, handle, req.Params.Path)
+		} else {
+			listing, err = h.Runners.PersonalDirectories(ctx, accountID(ctx), id, req.Params.Path)
+		}
 	} else {
 		listing, err = h.Runners.PersonalDirectories(ctx, accountID(ctx), id, req.Params.Path)
 	}
@@ -147,6 +164,11 @@ func (h *accountHandler) listHostDirectories(ctx context.Context, bot string, pa
 
 func (h *accountHandler) ListRecentProjects(ctx context.Context, req api.ListRecentProjectsRequestObject) (api.ListRecentProjectsResponseObject, error) {
 	id := strings.TrimSpace(deref(req.Params.RunnerId))
+	if id == "" && requester(ctx).role == "admin" {
+		if row, err := sqlc.New(h.AccountDB).GetBot(ctx, req.BotId); err == nil && row.RunnerID != "" {
+			id = row.RunnerID
+		}
+	}
 	host := id == "" || strings.EqualFold(id, runner.LocalID)
 	if host && requester(ctx).role != "admin" {
 		return nil, account.ErrDenied
@@ -164,6 +186,17 @@ func (h *accountHandler) ListRecentProjects(ctx context.Context, req api.ListRec
 		projects, err = chat.LocalRecentProjects(ctx, req.BotId)
 		if err != nil {
 			return nil, err
+		}
+	} else if requester(ctx).role == "admin" {
+		if saved, rErr := sqlc.New(h.AccountDB).GetRunner(ctx, id); rErr == nil && saved.OwnerID == accountID(ctx) &&
+			(saved.Kind == string(runner.KindSSH) || saved.Kind == string(runner.KindE2B)) {
+			if strings.TrimSpace(deref(req.Params.RunnerId)) == "" {
+				projects, err = sqlc.New(h.AccountDB).ListRecentProjects(ctx, req.BotId)
+			} else {
+				projects, err = sqlc.New(h.AccountDB).ListAccountRecentProjects(ctx, sqlc.ListAccountRecentProjectsParams{UserID: accountID(ctx), BotID: req.BotId, RunnerID: id})
+			}
+		} else {
+			projects, err = h.Runners.PersonalRecentProjects(ctx, accountID(ctx), req.BotId, id)
 		}
 	} else {
 		projects, err = h.Runners.PersonalRecentProjects(ctx, accountID(ctx), req.BotId, id)
