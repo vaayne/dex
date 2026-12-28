@@ -60,7 +60,11 @@ func (c *Chat) openHostExecution(ctx context.Context, call engine.TaskContext, e
 		vars = c.bots.HostCommandEnv(ctx, credentials)
 	}
 	if c.vault != nil && (all || len(extra) != 0) {
-		snapshot, err = c.vault.LoadWorkspace(ctx, call.BotID)
+		if _, adminErr := accountAdminEpoch(ctx, c.q, c.user); adminErr == nil {
+			snapshot, err = c.vault.LoadWorkspaceWithDex(ctx, call.BotID)
+		} else {
+			snapshot, err = c.vault.LoadWorkspace(ctx, call.BotID)
+		}
 		if err != nil {
 			release()
 			return nil, snapshot, nil, err
@@ -102,7 +106,11 @@ func (c *Chat) startHostProcess(ctx context.Context, call engine.TaskContext, ar
 	}
 	var snapshot vault.Snapshot
 	if c.vault != nil {
-		snapshot, err = c.vault.LoadWorkspace(ctx, call.BotID)
+		if _, adminErr := accountAdminEpoch(ctx, c.q, c.user); adminErr == nil {
+			snapshot, err = c.vault.LoadWorkspaceWithDex(ctx, call.BotID)
+		} else {
+			snapshot, err = c.vault.LoadWorkspace(ctx, call.BotID)
+		}
 		if err != nil {
 			return session.MonitorInfo{}, err
 		}

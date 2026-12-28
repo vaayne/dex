@@ -94,7 +94,31 @@ func AccountBash(runtime string, authorize func(context.Context, TaskContext, ma
 		}
 		return result, err
 	}
-	return &Extension{Name: "account-host-command", Tools: []*durable.ToolRegistration{tool}}
+	wrapFile := func(fileTool *durable.ToolRegistration) *durable.ToolRegistration {
+		if fileTool.Name == "write" || fileTool.Name == "edit" {
+			protectSkillTool(fileTool)
+		}
+		run := fileTool.Execute
+		fileTool.Execute = func(ctx context.Context, args any, api durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
+			call, err := accountToolContext(ctx, api, runtime, false)
+			if err != nil {
+				return durable.ToolExecutionResult{}, err
+			}
+			execution, _, release, err := authorize(ctx, call, nil, false)
+			if err != nil {
+				return durable.ToolExecutionResult{}, err
+			}
+			defer release()
+			return run(ctx, args, hostToolAPI{ToolExecutionAPI: api, execution: execution})
+		}
+		return fileTool
+	}
+	return &Extension{Name: "account-host-command", Tools: []*durable.ToolRegistration{
+		tool,
+		wrapFile(tools.CreateReadTool(nil)),
+		wrapFile(tools.CreateWriteTool()),
+		wrapFile(tools.CreateEditTool()),
+	}}
 }
 
 func CommandVaultSchema() map[string]any {

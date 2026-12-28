@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -36,15 +37,28 @@ func (h *accountHandler) ListBotRunners(ctx context.Context, req api.ListBotRunn
 		return nil, err
 	}
 	choices := make([]engine.RunnerInfo, 0, len(rows)+1)
+	var defaultID string
 	if requester(ctx).role == "admin" {
 		bot, err := sqlc.New(h.AccountDB).GetBot(ctx, req.BotId)
 		if err != nil {
 			return nil, err
 		}
 		if bot.OwnerID == user {
+			defaultID = cmp.Or(bot.RunnerID, runner.LocalID)
 			choices = append(choices, engine.RunnerInfo{
-				ID: runner.LocalID, Name: runner.LocalID, Kind: string(runner.KindLocal), Status: "available",
+				ID: runner.LocalID, Name: runner.LocalID, Kind: string(runner.KindLocal), Status: "available", Default: defaultID == runner.LocalID,
 			})
+			if h.Settings != nil {
+				host, err := h.Settings.OwnedHostRunners(ctx, user)
+				if err != nil {
+					return nil, err
+				}
+				for _, r := range host {
+					choices = append(choices, engine.RunnerInfo{
+						ID: r.ID, Name: r.Name, Kind: string(r.Kind), Description: r.Description, Status: "available", Default: r.ID == defaultID,
+					})
+				}
+			}
 		}
 	}
 	for _, row := range rows {
@@ -58,7 +72,15 @@ func (h *accountHandler) ListBotRunners(ctx context.Context, req api.ListBotRunn
 		case err != nil:
 			return nil, err
 		}
-		choices = append(choices, engine.RunnerInfo{ID: row.ID, Name: row.Name, Kind: string(runner.KindRunner), Description: row.Description, Status: status})
+		choices = append(choices, engine.RunnerInfo{ID: row.ID, Name: row.Name, Kind: string(runner.KindRunner), Description: row.Description, Status: status, Default: row.ID == defaultID})
+	}
+	for i := range choices {
+		if choices[i].Default && i != 0 {
+			def := choices[i]
+			copy(choices[1:i+1], choices[0:i])
+			choices[0] = def
+			break
+		}
 	}
 	return api.ListBotRunners200JSONResponse{Runners: choices}, h.recheckRunnerBotAccess(ctx, req.BotId, access)
 }

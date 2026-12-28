@@ -461,6 +461,23 @@ func authorizeAutomationLocation(ctx context.Context, q *sqlc.Queries, conv sqlc
 func (c *Chat) ResetRunner(ctx context.Context, machines *runner.Runners, bot string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if _, adminErr := accountAdminEpoch(ctx, c.q, c.user); adminErr == nil {
+		row, err := c.q.GetBot(ctx, bot)
+		if err != nil {
+			return err
+		}
+		if row.OwnerID == c.user {
+			if row.RunnerID == "" || row.RunnerID == runner.LocalID {
+				return engine.ErrInvalidInput
+			}
+			host, err := c.q.GetRunner(ctx, row.RunnerID)
+			if err == nil && (host.Kind == string(runner.KindE2B) || host.Kind == string(runner.KindSSH)) && host.OwnerID == c.user && c.hostEnvs != nil {
+				return c.bots.ResetBot(ctx, bot, func(ctx context.Context) error {
+					return c.hostEnvs.ResetBot(ctx, bot)
+				})
+			}
+		}
+	}
 	main, err := c.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{UserID: c.user, BotID: bot, ChannelKey: session.MainKey})
 	if err != nil {
 		return err

@@ -147,7 +147,7 @@ func (h *accountHandler) GetSession(ctx context.Context, req api.GetSessionReque
 
 func accountSessionLocation(ctx context.Context, out *api.Session, s sqlc.Session, binding string, editable bool) {
 	out.RunnerEditable = editable
-	if binding != "" || requester(ctx).role == "admin" && s.UserID == accountID(ctx) && localRunner(s.RunnerID) {
+	if binding != "" || requester(ctx).role == "admin" && s.UserID == accountID(ctx) && s.RunnerID != "" {
 		out.RunnerId, out.Cwd = optional(s.RunnerID), s.Cwd
 	} else {
 		out.RunnerId, out.Cwd = nil, ""

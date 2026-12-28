@@ -354,11 +354,16 @@ func (s *Service) readSubscriptionState(ctx context.Context, id string) (subscri
 }
 
 func (s *Service) subscriptionState(ctx context.Context, id string) (subscriptionState, error) {
-	lookup := s.q.GetEventSubscriptionState
+	var row sqlc.EventSubscription
+	var err error
 	if s.accountEvents != nil {
-		lookup = s.q.GetAccountWebhookSubscriptionState
+		row, err = s.q.GetAccountWebhookSubscriptionState(ctx, id)
+		if errors.Is(err, sql.ErrNoRows) {
+			row, err = s.q.GetEventSubscriptionState(ctx, id)
+		}
+	} else {
+		row, err = s.q.GetEventSubscriptionState(ctx, id)
 	}
-	row, err := lookup(ctx, id)
 	if err != nil {
 		return subscriptionState{}, err
 	}

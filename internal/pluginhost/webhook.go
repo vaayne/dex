@@ -79,6 +79,22 @@ type callInput struct {
 }
 
 // ServeWebhook handles public deliveries. The plugin authenticates the sender.
+func (s *Service) checkAccountWebhook(ctx context.Context, q *sqlc.Queries, state subscriptionState) error {
+	row := state.Subscription
+	if !s.isBuiltin(state, "webhook") {
+		if _, err := q.AccountAdminEpoch(ctx, row.UserID); err != nil {
+			return s.accountEvents.Denied
+		}
+	}
+	if row.AccountGrant == "" && (row.Mode == "collect" || !s.isBuiltin(state, "webhook")) {
+		if _, err := q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: row.UserID, BotID: row.BotID}); err != nil {
+			return s.accountEvents.Denied
+		}
+		return nil
+	}
+	return s.accountEvents.Check(ctx, q, row.UserID, row.BotID, row.AccountGrant)
+}
+
 func (s *Service) ServeWebhook(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if _, err := uuid.Parse(id); err != nil || !s.available() {
@@ -96,7 +112,7 @@ func (s *Service) ServeWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.accountEvents != nil {
-		if !s.isBuiltin(state, "webhook") || s.accountEvents.Check(ctx, s.q, state.Subscription.UserID, state.Subscription.BotID, state.Subscription.AccountGrant) != nil {
+		if err := s.checkAccountWebhook(ctx, s.q, state); err != nil {
 			http.NotFound(w, r)
 			return
 		}
@@ -170,10 +186,13 @@ func (s *Service) ServeWebhook(w http.ResponseWriter, r *http.Request) {
 				if err := q.LockTaskWriter(ctx); err != nil {
 					return err
 				}
-				row := state.Subscription
-				if err := s.accountEvents.Check(ctx, q, row.UserID, row.BotID, row.AccountGrant); err != nil {
+				if err := s.checkAccountWebhook(ctx, q, state); err != nil {
 					return err
 				}
+				if !s.isBuiltin(state, "webhook") {
+					return s.finishDelivery(ctx, q, state, "")
+				}
+				row := state.Subscription
 				n, err := q.FinishAccountWebhookDelivery(ctx, sqlc.FinishAccountWebhookDeliveryParams{
 					ID: row.ID, SubscriptionGeneration: row.Generation,
 					LastRun: sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true},

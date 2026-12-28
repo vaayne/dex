@@ -99,6 +99,37 @@ func (s *Store) ListWorkspace(ctx context.Context, runtime string) ([]Metadata, 
 	return out, nil
 }
 
+// LoadWorkspaceWithDex loads dex-level secrets overlaid with the workspace's own secrets.
+func (s *Store) LoadWorkspaceWithDex(ctx context.Context, runtime string) (Snapshot, error) {
+	wide, err := s.read(ctx, s.q, kindDex, "")
+	if err != nil {
+		return Snapshot{}, err
+	}
+	owner := workspaceOwner(runtime)
+	rows, err := s.q.VaultListEntries(ctx, sqlc.VaultListEntriesParams{Kind: kindCredential, Owner: owner})
+	if err != nil {
+		return Snapshot{}, err
+	}
+	values := make(map[string]entry)
+	if len(rows) > 0 {
+		identity, err := s.workspaceKey(ctx, s.q, owner)
+		if err != nil {
+			return Snapshot{}, err
+		}
+		for _, row := range rows {
+			if row.Name == workspaceIdentityName {
+				continue
+			}
+			value, err := decryptWith(identity, row.Ciphertext)
+			if err != nil {
+				return Snapshot{}, err
+			}
+			values[row.Name] = entry{Value: value, UpdatedAt: time.UnixMilli(row.UpdatedAt).UTC()}
+		}
+	}
+	return snapshot(wide, values), nil
+}
+
 // LoadWorkspace loads only the secrets of one authorized execution workspace.
 func (s *Store) LoadWorkspace(ctx context.Context, runtime string) (Snapshot, error) {
 	owner := workspaceOwner(runtime)

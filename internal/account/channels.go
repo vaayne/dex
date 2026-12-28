@@ -11,15 +11,26 @@ import (
 )
 
 func (c *Chat) accountChannelTools(channels *pairing.Service) pairing.ChannelTools {
-	caller := func(ctx context.Context, call engine.TaskContext, bot string) (sqlc.Session, error) {
+	caller := func(ctx context.Context, call engine.TaskContext, bot string) (sqlc.Session, string, string, error) {
 		conv, err := c.q.RuntimeSession(ctx, sqlc.RuntimeSessionParams{
 			RuntimeID: call.BotID, ExecutionID: sql.NullInt64{Int64: call.ConversationID, Valid: true},
 		})
-		if err != nil || conv.UserID != c.user || bot != "" && bot != conv.BotID || conv.AbortPending != 0 || conv.ParentID.Valid {
-			return sqlc.Session{}, ErrDenied
+		if err != nil || conv.UserID != c.user || conv.AbortPending != 0 || conv.ParentID.Valid {
+			return sqlc.Session{}, "", "", ErrDenied
+		}
+		targetBot, targetRuntime := conv.BotID, call.BotID
+		if bot != "" && bot != conv.BotID {
+			if _, err := accountAdminEpoch(ctx, c.q, c.user); err != nil {
+				return sqlc.Session{}, "", "", ErrDenied
+			}
+			rt, err := c.q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: c.user, BotID: bot})
+			if err != nil {
+				return sqlc.Session{}, "", "", ErrDenied
+			}
+			targetBot, targetRuntime = bot, rt
 		}
 		if err := authorizeChatModel(ctx, c.q, c.user, call.BotID, call.AccountModel, call.AccountGrant); err != nil {
-			return sqlc.Session{}, err
+			return sqlc.Session{}, "", "", err
 		}
 		switch {
 		case call.AccountOrigin == "web" && call.AccountSource == "dex:"+call.BotID+"/"+conv.ChannelKey:
@@ -28,24 +39,24 @@ func (c *Chat) accountChannelTools(channels *pairing.Service) pairing.ChannelToo
 				ID: call.SourceRequestID, SessionID: conv.ID, UserID: c.user,
 			})
 			if err != nil || receipt.RuntimeID != call.BotID {
-				return sqlc.Session{}, ErrDenied
+				return sqlc.Session{}, "", "", ErrDenied
 			}
 		default:
-			return sqlc.Session{}, ErrDenied
+			return sqlc.Session{}, "", "", ErrDenied
 		}
-		return conv, nil
+		return conv, targetBot, targetRuntime, nil
 	}
 	return pairing.ChannelTools{
 		AccountScoped: true,
 		Read: func(ctx context.Context, call engine.TaskContext, view, bot string) (any, error) {
-			conv, err := caller(ctx, call, bot)
+			_, targetBot, targetRuntime, err := caller(ctx, call, bot)
 			if err != nil {
 				return nil, err
 			}
 			if view == "channel_notification_targets" {
-				return channels.WorkspaceNotificationTargets(ctx, conv.BotID, call.BotID)
+				return channels.WorkspaceNotificationTargets(ctx, targetBot, targetRuntime)
 			}
-			state, err := channels.Channels(ctx, call.BotID)
+			state, err := channels.Channels(ctx, targetRuntime)
 			if err != nil {
 				return nil, err
 			}
@@ -55,7 +66,7 @@ func (c *Chat) accountChannelTools(channels *pairing.Service) pairing.ChannelToo
 			return map[string]string{"telegram": state.Telegram.Status.State, "feishu": state.Feishu.Status, "wechat": state.Wechat.Status.State}, nil
 		},
 		Request: func(ctx context.Context, call engine.TaskContext, bot, operation, target string) (any, error) {
-			conv, err := caller(ctx, call, bot)
+			conv, targetBot, targetRuntime, err := caller(ctx, call, bot)
 			if err != nil {
 				return nil, err
 			}
@@ -73,7 +84,7 @@ func (c *Chat) accountChannelTools(channels *pairing.Service) pairing.ChannelToo
 				}
 				return authorizeChatModel(ctx, q, c.user, call.BotID, call.AccountModel, call.AccountGrant)
 			}
-			return channels.AccountChannelChange(ctx, c.user, call.BotID, conv.BotID, conv.ID, check, operation, target)
+			return channels.AccountChannelChange(ctx, c.user, targetRuntime, targetBot, conv.ID, check, operation, target)
 		},
 	}
 }

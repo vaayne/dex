@@ -35,7 +35,7 @@ func EmbeddedHandler(next http.Handler, conn *sql.DB) http.Handler {
 	q := sqlc.New(conn)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, cookieErr := r.Cookie(sessionCookie)
-		if strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/claim" &&
+		if (strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/claim" || r.URL.Path == mcpStartPath) &&
 			r.Header.Get("Authorization") == "" && errors.Is(cookieErr, http.ErrNoCookie) {
 			token, err := q.GetAccessToken(r.Context())
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {

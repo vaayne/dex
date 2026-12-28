@@ -118,7 +118,7 @@ func (s *Service) subscriptionView(ctx context.Context, row sqlc.EventSubscripti
 	case batch.LastError != "":
 		view.ProcessingStatus = new(api.EventSubscriptionProcessingStatus("failed"))
 		view.ProcessingReason = new(batch.LastError)
-	case row.Mode != "collect" && s.EventSessionModelReady != nil && s.EventSessionModelReady(ctx, conv.BotID, conv.ID) != nil:
+	case row.Mode != "collect" && (row.AccountGrant == "" && s.accountEvents != nil || s.EventSessionModelReady != nil && s.EventSessionModelReady(ctx, conv.BotID, conv.ID) != nil):
 		view.ProcessingStatus = new(api.EventSubscriptionProcessingStatus("paused"))
 		view.ProcessingReason = new("Sorting requires an available native API model. Intake continues.")
 	}
@@ -303,7 +303,7 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 			return out, err
 		}
 		grant, err = s.accountEvents.Pin(ctx, q, user, botID)
-		if errors.Is(err, s.accountEvents.Denied) && mode == "collect" {
+		if errors.Is(err, s.accountEvents.Denied) && (mode == "collect" || plugin != "webhook") {
 			if _, wsErr := q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: user, BotID: botID}); wsErr == nil {
 				grant, err = "", nil
 			}

@@ -132,7 +132,7 @@ func (q *Queries) ActivateAccountBotAvatar(ctx context.Context, arg ActivateAcco
 
 const addAccountBot = `-- name: AddAccountBot :one
 INSERT INTO bots(id,name,model_provider,model_id,instructions,main_instructions,work_instructions,owner_id,created_at,
-    thinking_level,avatar,fallback_provider,fallback_model_id)
+    thinking_level,avatar,fallback_provider,fallback_model_id,runner_id,cwd)
 VALUES(?1,?2,?3,?4,?5,?6,
     ?7,?8,?9,
     CASE WHEN ?4 = '' THEN '' ELSE CAST(?10 AS TEXT) END,
@@ -140,6 +140,10 @@ VALUES(?1,?2,?3,?4,?5,?6,
     coalesce(?12,(SELECT b.fallback_provider FROM users u JOIN bots b ON b.id=u.default_bot_id
         WHERE u.id=?8 AND b.owner_id=u.id AND b.deleted_at IS NULL),''),
     coalesce(?13,(SELECT b.fallback_model_id FROM users u JOIN bots b ON b.id=u.default_bot_id
+        WHERE u.id=?8 AND b.owner_id=u.id AND b.deleted_at IS NULL),''),
+    coalesce((SELECT b.runner_id FROM users u JOIN bots b ON b.id=u.default_bot_id
+        WHERE u.id=?8 AND b.owner_id=u.id AND b.deleted_at IS NULL),''),
+    coalesce((SELECT b.cwd FROM users u JOIN bots b ON b.id=u.default_bot_id
         WHERE u.id=?8 AND b.owner_id=u.id AND b.deleted_at IS NULL),'')) RETURNING id, name, model_provider, model_id, instructions, created_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, main_instructions, work_instructions, avatar, owner_id, shareable, deleted_at
 `
 

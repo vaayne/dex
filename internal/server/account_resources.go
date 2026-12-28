@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 	"uuid"
 
 	"github.com/vaayne/dex/harness/ai"
@@ -165,6 +166,9 @@ func (h *accountHandler) UpdateBot(ctx context.Context, req api.UpdateBotRequest
 				}
 				enrollment, err = runner.PersonalEnrollment(ctx, q, user, runnerID)
 				if errors.Is(err, sql.ErrNoRows) || errors.Is(err, runner.ErrRunnerCredential) {
+					if _, getErr := q.GetRunner(ctx, runnerID); errors.Is(getErr, sql.ErrNoRows) {
+						return nil, errInvalid
+					}
 					return nil, account.ErrDenied
 				}
 				if err != nil {
@@ -486,7 +490,8 @@ func (h *accountHandler) ListRunners(ctx context.Context, _ api.ListRunnersReque
 	return out, nil
 }
 func validAccountRunner(r *api.RunnerInput) bool {
-	return r != nil && r.Kind == api.RunnerKindRunner && strings.TrimSpace(r.Name) != "" && r.Secret == nil && r.Config == nil
+	return r != nil && r.Kind == api.RunnerKindRunner && strings.TrimSpace(r.Name) != "" && r.Secret == nil && r.Config == nil &&
+		utf8.RuneCountInString(strings.TrimSpace(deref(r.Description))) <= 500
 }
 func (h *accountHandler) CreateRunner(ctx context.Context, req api.CreateRunnerRequestObject) (api.CreateRunnerResponseObject, error) {
 	r := req.Body
@@ -515,7 +520,7 @@ func (h *accountHandler) CreateRunner(ctx context.Context, req api.CreateRunnerR
 	if !resourceSlug.MatchString(id) || len(id) > 32 || id == "local" {
 		return nil, errInvalid
 	}
-	row, err := sqlc.New(h.AccountDB).AddAccountRunner(ctx, sqlc.AddAccountRunnerParams{OwnerID: accountID(ctx), ID: id, Name: strings.TrimSpace(r.Name), Description: deref(r.Description), Now: time.Now().UnixMilli()})
+	row, err := sqlc.New(h.AccountDB).AddAccountRunner(ctx, sqlc.AddAccountRunnerParams{OwnerID: accountID(ctx), ID: id, Name: strings.TrimSpace(r.Name), Description: strings.TrimSpace(deref(r.Description)), Now: time.Now().UnixMilli()})
 	if err != nil {
 		return nil, err
 	}
@@ -534,7 +539,12 @@ func (h *accountHandler) UpdateRunner(ctx context.Context, req api.UpdateRunnerR
 	if !validAccountRunner(r) || r.Id != nil && *r.Id != req.RunnerId {
 		return nil, errInvalid
 	}
-	row, err := sqlc.New(h.AccountDB).EditAccountRunner(ctx, sqlc.EditAccountRunnerParams{UserID: accountID(ctx), ID: req.RunnerId, Name: strings.TrimSpace(r.Name), Description: nullableText(r.Description), Now: time.Now().UnixMilli()})
+	var desc *string
+	if r.Description != nil {
+		trimmed := strings.TrimSpace(*r.Description)
+		desc = &trimmed
+	}
+	row, err := sqlc.New(h.AccountDB).EditAccountRunner(ctx, sqlc.EditAccountRunnerParams{UserID: accountID(ctx), ID: req.RunnerId, Name: strings.TrimSpace(r.Name), Description: nullableText(desc), Now: time.Now().UnixMilli()})
 	if err != nil {
 		return nil, err
 	}

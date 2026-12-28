@@ -183,7 +183,7 @@ func (rt *Runtime) ensureOAuthRelay() (string, error) {
 					rt.touchOAuthRelayLocked()
 				}
 				rt.oauthMu.Unlock()
-				rt.serve(w, r, rt.app.Handler())
+				rt.serve(w, r, rt.app.EmbeddedHandler(rt.app.Handler()))
 			}),
 		}
 		rt.oauthAddr, rt.oauthServer, rt.oauthListener = srv.Addr, srv, listener
