@@ -165,8 +165,10 @@ func (c *Chat) SubmitTaskDelivery(ctx context.Context, delivery sqlc.Session, in
 	if err != nil {
 		return nil, err
 	}
-	if fresh, fErr := PinTaskDelivery(ctx, c.q, delivery); fErr == nil && fresh != "" {
-		grant = fresh
+	if input.WhenBusy == "steer" {
+		if fresh, fErr := PinTaskDelivery(ctx, c.q, delivery); fErr == nil && fresh != "" {
+			grant = fresh
+		}
 	}
 	return c.submitAccountInput(ctx, delivery, input, grant)
 }

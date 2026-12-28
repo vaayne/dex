@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/vaayne/dex/harness"
@@ -199,12 +200,9 @@ func currentChatGrants(ctx context.Context, api harness.HookAPI, store durable.S
 	}
 	var grants []string
 	add := func(g string) {
-		for _, existing := range grants {
-			if existing == g {
-				return
-			}
+		if !slices.Contains(grants, g) {
+			grants = append(grants, g)
 		}
-		grants = append(grants, g)
 	}
 	for _, input := range live.Run.Inputs {
 		sub, err := store.Submission(ctx, input)
