@@ -1716,6 +1716,37 @@ export type OnePasswordInput = {
     serviceAccountToken?: string;
 };
 
+export type DockerRunnerHostInput = {
+    /**
+     * Full local Docker image ID
+     */
+    imageId: string;
+    /**
+     * HTTPS origin for outbound pairing and connections
+     */
+    origin: string;
+};
+
+export type DockerRunnerInput = {
+    hostId: string;
+};
+
+export type DockerRunnerInstance = {
+    runnerId: string;
+    hostId: string;
+    containerId: string;
+    phase: 'creating' | 'ready' | 'deleting';
+    /**
+     * Docker state or unknown when ownership or availability cannot be verified
+     */
+    state: string;
+    online: boolean;
+};
+
+export type DockerRunnerList = {
+    runners: Array<DockerRunnerInstance>;
+};
+
 export type RunnerKind = 'ssh' | 'e2b' | 'runner';
 
 export type RunnerConfig = {
@@ -4782,6 +4813,191 @@ export type SetPreviewSettingsResponses = {
 };
 
 export type SetPreviewSettingsResponse = SetPreviewSettingsResponses[keyof SetPreviewSettingsResponses];
+
+export type ConfigureDockerRunnerHostData = {
+    body: DockerRunnerHostInput;
+    path: {
+        runnerId: string;
+    };
+    query?: never;
+    url: '/api/settings/docker-runners/hosts/{runnerId}';
+};
+
+export type ConfigureDockerRunnerHostErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type ConfigureDockerRunnerHostError = ConfigureDockerRunnerHostErrors[keyof ConfigureDockerRunnerHostErrors];
+
+export type ConfigureDockerRunnerHostResponses = {
+    /**
+     * Success.
+     */
+    200: DockerRunnerHostInput;
+};
+
+export type ConfigureDockerRunnerHostResponse = ConfigureDockerRunnerHostResponses[keyof ConfigureDockerRunnerHostResponses];
+
+export type ListDockerRunnersData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/settings/docker-runners';
+};
+
+export type ListDockerRunnersErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type ListDockerRunnersError = ListDockerRunnersErrors[keyof ListDockerRunnersErrors];
+
+export type ListDockerRunnersResponses = {
+    /**
+     * Success.
+     */
+    200: DockerRunnerList;
+};
+
+export type ListDockerRunnersResponse = ListDockerRunnersResponses[keyof ListDockerRunnersResponses];
+
+export type CreateDockerRunnerData = {
+    body: DockerRunnerInput;
+    path?: never;
+    query?: never;
+    url: '/api/settings/docker-runners';
+};
+
+export type CreateDockerRunnerErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type CreateDockerRunnerError = CreateDockerRunnerErrors[keyof CreateDockerRunnerErrors];
+
+export type CreateDockerRunnerResponses = {
+    /**
+     * Success.
+     */
+    201: DockerRunnerInstance;
+};
+
+export type CreateDockerRunnerResponse = CreateDockerRunnerResponses[keyof CreateDockerRunnerResponses];
+
+export type DestroyDockerRunnerData = {
+    body?: never;
+    path: {
+        runnerId: string;
+    };
+    query?: never;
+    url: '/api/settings/docker-runners/{runnerId}';
+};
+
+export type DestroyDockerRunnerErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type DestroyDockerRunnerError = DestroyDockerRunnerErrors[keyof DestroyDockerRunnerErrors];
+
+export type DestroyDockerRunnerResponses = {
+    /**
+     * Success.
+     */
+    204: void;
+};
+
+export type DestroyDockerRunnerResponse = DestroyDockerRunnerResponses[keyof DestroyDockerRunnerResponses];
+
+export type GetDockerRunnerData = {
+    body?: never;
+    path: {
+        runnerId: string;
+    };
+    query?: never;
+    url: '/api/settings/docker-runners/{runnerId}';
+};
+
+export type GetDockerRunnerErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type GetDockerRunnerError = GetDockerRunnerErrors[keyof GetDockerRunnerErrors];
+
+export type GetDockerRunnerResponses = {
+    /**
+     * Success.
+     */
+    200: DockerRunnerInstance;
+};
+
+export type GetDockerRunnerResponse = GetDockerRunnerResponses[keyof GetDockerRunnerResponses];
+
+export type StartDockerRunnerData = {
+    body?: never;
+    path: {
+        runnerId: string;
+    };
+    query?: never;
+    url: '/api/settings/docker-runners/{runnerId}/start';
+};
+
+export type StartDockerRunnerErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type StartDockerRunnerError = StartDockerRunnerErrors[keyof StartDockerRunnerErrors];
+
+export type StartDockerRunnerResponses = {
+    /**
+     * Success.
+     */
+    200: DockerRunnerInstance;
+};
+
+export type StartDockerRunnerResponse = StartDockerRunnerResponses[keyof StartDockerRunnerResponses];
+
+export type StopDockerRunnerData = {
+    body?: never;
+    path: {
+        runnerId: string;
+    };
+    query?: never;
+    url: '/api/settings/docker-runners/{runnerId}/stop';
+};
+
+export type StopDockerRunnerErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type StopDockerRunnerError = StopDockerRunnerErrors[keyof StopDockerRunnerErrors];
+
+export type StopDockerRunnerResponses = {
+    /**
+     * Success.
+     */
+    200: DockerRunnerInstance;
+};
+
+export type StopDockerRunnerResponse = StopDockerRunnerResponses[keyof StopDockerRunnerResponses];
 
 export type ListRunnersData = {
     body?: never;

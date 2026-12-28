@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+#MISE description="Build the local Debian Docker Runner image"
+set -euo pipefail
+
+root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
+cd "$root"
+mise run build dexoar
+
+context="$(mktemp -d)"
+trap 'rm -rf -- "$context"' EXIT
+mkdir -p "$context/packaging/docker-runner"
+cp packaging/docker-runner/{Dockerfile,start.sh} "$context/packaging/docker-runner/"
+CGO_ENABLED=0 go build -o "$context/dex-agent" ./cmd/dex-agent
+docker build -f "$context/packaging/docker-runner/Dockerfile" -t dex-runner:local "$context"
+docker image inspect --format '{{.Id}}' dex-runner:local

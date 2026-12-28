@@ -66,7 +66,7 @@ func (s *Service) patchBot(ctx context.Context, id string, p Patch) (Bot, error)
 		a := botView(oldRow)
 		applyPatch(&a, p)
 		var cleanErr error
-		a, cleanErr = s.cleanBot(ctx, id, &oldRow, a)
+		a, cleanErr = s.cleanBot(ctx, id, &oldRow, a, false)
 		if cleanErr != nil {
 			return cleanErr
 		}
@@ -193,10 +193,10 @@ func (t *Tools) create(ctx context.Context, c engine.TaskContext, p ToolPatch) (
 	if err := t.Sessions.ToolBotCaller(ctx, c, true); err != nil {
 		return Info{}, err
 	}
-	created, err := t.Bots.CreateBot(ctx, Patch{
+	created, err := t.Bots.createBot(ctx, Patch{
 		Name: p.Name, Avatar: p.Avatar, Instructions: p.Instructions, MainInstructions: p.MainInstructions, WorkInstructions: p.WorkInstructions, Provider: p.Provider, ModelID: p.ModelID,
 		ThinkingLevel: p.ThinkingLevel, FallbackProvider: p.FallbackProvider, FallbackModelID: p.FallbackModelID,
-	})
+	}, false)
 	return botInfo(created), err
 }
 
