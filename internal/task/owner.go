@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
@@ -25,21 +26,12 @@ type Summary struct {
 }
 
 type Filter struct {
-	BotID, Status, Source string
-	IncludeClosed         bool
-	Blocked, InReview     *bool
+	BotID, Status, Source, Keys string
+	IncludeClosed               bool
+	Blocked, InReview           *bool
 }
 
 func (s *Service) ListTasks(ctx context.Context, f Filter) ([]Summary, error) {
-	return s.listTasks(ctx, f, false)
-}
-
-// BoardTasks omits goals and work that cannot affect the attention list.
-func (s *Service) BoardTasks(ctx context.Context) ([]Summary, error) {
-	return s.listTasks(ctx, Filter{}, true)
-}
-
-func (s *Service) listTasks(ctx context.Context, f Filter, board bool) ([]Summary, error) {
 	if f.Status != "" && !IsOpenStatus(f.Status) && f.Status != StatusDone && f.Status != StatusCancelled {
 		return nil, ErrInvalid
 	}
@@ -49,7 +41,24 @@ func (s *Service) listTasks(ctx context.Context, f Filter, board bool) ([]Summar
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := s.q.WithTx(tx)
+	var keys string
+	if f.Keys != "" {
+		var numbers []int64
+		for key := range strings.SplitSeq(f.Keys, ",") {
+			n, ok := ParseKey(key)
+			if !ok {
+				return nil, ErrInvalid
+			}
+			numbers = append(numbers, n)
+		}
+		raw, err := json.Marshal(numbers)
+		if err != nil {
+			return nil, err
+		}
+		keys = string(raw)
+	}
 	tasks, err := q.ListTasks(ctx, sqlc.ListTasksParams{
+		Keys:  keys,
 		BotID: f.BotID, StatusFilter: f.Status, Source: f.Source, IncludeClosed: f.IncludeClosed, InReview: f.InReview,
 	})
 	if err != nil {
@@ -58,31 +67,35 @@ func (s *Service) listTasks(ctx context.Context, f Filter, board bool) ([]Summar
 	out := make([]Summary, 0, len(tasks))
 	for _, row := range tasks {
 		task := row.Task
-		if board && task.Status != StatusInProgress && task.Status != StatusInReview {
-			continue
-		}
 		view := Summary{Task: task}
 		// All work and blockers join through inputs of the current generation.
-		if row.HasInputs != 0 && (!board || task.Status == StatusInProgress) {
+		if row.HasInputs != 0 {
 			view.Work, err = InspectWork(ctx, q, task)
 			if err != nil {
 				return nil, err
 			}
 		}
-		if !board {
-			if err := view.loadReview(ctx, q); err != nil {
-				return nil, err
-			}
-			view.Goal, err = q.GetTaskGoal(ctx, task.ID)
-			if err != nil {
-				return nil, err
-			}
+		if err := view.loadReview(ctx, q); err != nil {
+			return nil, err
+		}
+		view.Goal, err = q.GetTaskGoal(ctx, task.ID)
+		if err != nil {
+			return nil, err
 		}
 		if f.Blocked == nil || *f.Blocked == (len(view.Blockers) > 0) {
 			out = append(out, view)
 		}
 	}
 	return out, tx.Commit()
+}
+
+// WorkTasks omits goals, reviews and timeline details on navigation surfaces.
+func (s *Service) WorkTasks(ctx context.Context, botID string, activeOnly bool) ([]sqlc.ListWorkTasksRow, error) {
+	params := sqlc.ListWorkTasksParams{BotID: botID}
+	if activeOnly {
+		params.ActiveOnly = 1
+	}
+	return s.q.ListWorkTasks(ctx, params)
 }
 
 // Lookup reads an active Bot's Task by key or UUID.

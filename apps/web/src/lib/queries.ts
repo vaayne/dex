@@ -29,6 +29,7 @@ export async function refreshRunners() {
 export async function refreshSessions(botId: string) {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: [{ _id: "listSessions", path: { botId } }] }),
+    queryClient.invalidateQueries({ queryKey: [{ _id: "listWorkSessions" }] }, { cancelRefetch: false }),
     queryClient.invalidateQueries({ queryKey: [{ _id: "getSession", path: { botId } }] }),
   ]);
 }

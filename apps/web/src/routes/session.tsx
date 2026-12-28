@@ -353,11 +353,6 @@ function Session({
     };
   }, [answerWaiting, eventSession, refetchSession, visible]);
 
-  const sessions = useQuery({
-    ...listSessionsOptions({ path: { botId } }),
-    enabled: hasSession,
-  });
-
   // Main stops only the run that it shows. Stop never reaches child sessions.
   const isMain = main || confirmedSession?.main === true;
 
@@ -613,6 +608,11 @@ function Session({
   const bots = useQuery(listBotsOptions());
 
   const channelsRunning = bots.data?.bots.find((item) => item.id === botId)?.activity?.runningChannels ?? 0;
+
+  const sessions = useQuery({
+    ...listSessionsOptions({ path: { botId } }),
+    enabled: hasSession && blank,
+  });
 
   const recent = (sessions.data?.sessions ?? [])
     .filter((item) => !item.main && item.id !== sessionId && item.botId === undefined)

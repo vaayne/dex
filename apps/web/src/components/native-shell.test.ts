@@ -207,8 +207,8 @@ test("the desktop Web header opens the uniform Session Switcher and keeps tools 
   expect(html).toContain("Main chat");
   expect(html).not.toContain('aria-label="Switch session: Dex QA, Main chat"');
   expect(html).toContain('aria-label="More"');
-  expect(html).toContain('aria-label="Expand sessions"');
-  expect(html.indexOf('aria-label="More"')).toBeLessThan(html.indexOf('aria-label="Expand sessions"'));
+  expect(html).toContain('aria-label="Expand Work"');
+  expect(html.indexOf('aria-label="More"')).toBeLessThan(html.indexOf('aria-label="Expand Work"'));
   expect(html).not.toContain('aria-label="New isolated session"');
   expect(html).not.toContain('aria-label="Session artifacts"');
   expect(html).not.toContain('aria-label="Remote desktop: Local"');

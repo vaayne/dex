@@ -44,7 +44,9 @@ function seededClient(tasks: TaskSummary[] = []) {
     ],
   });
 
-  client.setQueryData(listTasksOptions({ query: { includeClosed: true } }).queryKey, { tasks });
+  client.setQueryData(listTasksOptions({ query: { includeClosed: true, keys: "T-161" } }).queryKey, {
+    tasks,
+  });
 
   return client;
 }

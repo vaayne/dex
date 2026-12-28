@@ -55,16 +55,25 @@ state from the Runner list. The user can close the drawer while Dex waits.
 
 ## Session controls
 
-Wide desktop Chat uses a 272 px right Sessions sidebar beside the inset
-`.dex-main-pane` card, matching the outer left sidebar. It requires
+Wide desktop Chat places Work on the right beside the inset
+`.dex-main-pane` card, matching the outer left sidebar. Work defaults to 320 px.
+The Web sidebars share a window pointer listener and keyboard controls. Work
+stores its own width (280 to 480 px). The layout reserves 512 px for Chat
+without changing the saved width. The native left sidebar stays host-owned.
+Docking Work requires
 `(min-width: 1024px) and (pointer: fine)` and a main stage beside the left
-sidebar at least 840 px wide, measured with `ResizeObserver`. Narrow desktop
-and tablet Chat open the same Sessions list in a right slide-over drawer. The
-header shows only `Sessions` and a quiet `+` button (no duplicate search box),
-and leads Main chat and every session row with a 20 px `BotAvatar` slot. The
-rail stays mounted across Session switches in `BotPane` and reuses its
-Session, Task, and Board attention queries. One click opens a Session and keeps
-the rail open with its scroll position. The trailing `PanelRight` button or
+sidebar at least 840 px wide, measured with `ResizeObserver`. Other Chat layouts
+open Work in a right drawer. The visible panel reads one Owner-scoped page from
+`GET /api/work/sessions`. The server filters before it groups Sessions and Tasks. A Task shares its row with the current delivery Session or
+the last delivery Session of the same Bot after delivery ends. A Task wake
+identifies this history. Other linked Sessions keep their own rows. Recent
+shows five roots by default. Show more requests 30 roots first, then doubles
+the limit to keep cumulative transfer linear as the list grows. Each
+response replaces the visible prefix so activity cannot split a group or
+duplicate a row across pages. Search shows all matches. Mark all read uses
+the matching unread IDs from the full scope, including collapsed groups. Main stays in Bot
+navigation. The Shell keeps search, Bot filter, pins, expansion, and scroll position
+across Chat and Board routes. The trailing `PanelRight` button or
 `⌘⌥B` toggles the docked rail (storing `dex-chat-session-rail`) or the narrow
 drawer. The left sidebar uses two states (`open` / `collapsed`, toggled with
 `⌘B`), places `Search ⌘K` directly above Board, and opens as a left drawer on
@@ -74,8 +83,8 @@ narrow desktop windows. The header title is static on desktop and tablet
 threshold yields the docked rail without changing the stored preference, and
 closing the other panel or widening restores it.
 
-Use `⌘1`–`⌘9` to switch Bots and `⌘⌥1`–`⌘⌥9` to switch Sessions (`1` is Main
-chat). Holding `⌘` (or `Ctrl` off Apple platforms) displays matching shortcut
+Use `⌘1`–`⌘9` to switch Bots and `⌘⌥1`–`⌘⌥9` to open visible Work roots.
+Holding `⌘` (or `Ctrl` off Apple platforms) displays matching shortcut
 hint badges. On macOS, the native shell forwards unhandled `Escape` presses to
 the ready WebView so dialogs and stop-run respond consistently.
 

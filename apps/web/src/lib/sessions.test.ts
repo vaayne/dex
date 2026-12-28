@@ -4,33 +4,34 @@ import {
   formatDuration,
   isStalled,
   parentName,
+  refreshRunningSessions,
   sessionBotId,
   sessionKind,
   sortSessions,
   sessionState,
 } from "./sessions";
 
+const row = (
+  id: number,
+  state: NonNullable<Session["activity"]>["state"],
+  rest: Partial<Session> = {},
+): Session => ({
+  id,
+  channel: "web",
+  main: false,
+  runnerEditable: false,
+  cwd: "",
+  title: "",
+  createdAt: 0,
+  updatedAt: 0,
+  busy: false,
+  settings: {},
+  activity: { state },
+  ...rest,
+});
+
 test("Users find Owner waits before other work", () => {
   const now = 10_000_000;
-
-  const row = (
-    id: number,
-    state: NonNullable<Session["activity"]>["state"],
-    rest: Partial<Session> = {},
-  ): Session => ({
-    id,
-    channel: "web",
-    main: false,
-    runnerEditable: false,
-    cwd: "",
-    title: "",
-    createdAt: 0,
-    updatedAt: 0,
-    busy: false,
-    settings: {},
-    activity: { state },
-    ...rest,
-  });
 
   const wait = row(1, "attention", { botId: "other" });
   const offline = row(2, "offline", { busy: true });
@@ -94,4 +95,31 @@ test("a child row names its parent by ID: Main only for the ID of Main, and a pa
 test("a child session in another bot opens in that bot and names it", () => {
   expect(sessionBotId({}, "default")).toBe("default");
   expect(sessionBotId({ botId: "coder" }, "default")).toBe("coder");
+});
+
+test("Work refreshes running Sessions even inside pinned or waiting groups", () => {
+  const running = row(2, "running");
+  const root = { key: "a:1", botId: "a", updatedAt: 0, session: row(1, "idle") };
+  const child = { key: "b:2", botId: "b", updatedAt: 0, session: running };
+
+  const page = {
+    pinned: [],
+    needs: [],
+    active: [],
+    recent: [{ root, children: [] }],
+    remaining: 0,
+    unread: [],
+  };
+
+  expect(refreshRunningSessions({ state: { data: page } })).toBe(false);
+
+  for (const group of ["pinned", "needs", "active"]) {
+    const data = { ...page, [group]: [{ root, children: [child] }] };
+
+    expect(refreshRunningSessions({ state: { data } })).toBe(30_000);
+  }
+
+  const pinned = [{ root: child, children: [] }];
+
+  expect(refreshRunningSessions({ state: { data: { ...page, pinned } } })).toBe(30_000);
 });

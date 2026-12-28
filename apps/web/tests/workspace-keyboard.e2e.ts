@@ -58,15 +58,13 @@ test("Workspace commands open help, toggle the sidebar, navigate and start a cha
   await browser.keyboard.press("Meta+1");
   await expect(browser).toHaveURL(/\/b\/[^/]+$/);
 
-  const firstSession = browser
-    .locator('#chat-session-rail nav[aria-label="Sessions"] a[href*="/s/"]')
-    .first();
+  const firstSession = browser.locator('#chat-session-rail nav[aria-label="Work"] a').first();
 
   const firstSessionHref = await firstSession.getAttribute("href");
   expect(firstSessionHref).toBeTruthy();
-  await browser.keyboard.press("Meta+Alt+2");
-  await expect(browser).toHaveURL(firstSessionHref!);
   await browser.keyboard.press("Meta+Alt+1");
+  await expect(browser).toHaveURL(firstSessionHref!);
+  await browser.keyboard.press("Meta+1");
   await expect(browser).toHaveURL(/\/b\/[^/]+$/);
 });
 

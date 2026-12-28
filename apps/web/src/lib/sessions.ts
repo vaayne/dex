@@ -6,6 +6,7 @@ import type {
   Session,
   SessionActivity,
   SessionList,
+  WorkPage,
 } from "../api/generated/types.gen";
 
 const STALLED_IDLE_MS = 5 * 60 * 1000;
@@ -126,8 +127,26 @@ export function sortSessions<T extends NavigationState & { id: number; updatedAt
   );
 }
 
-export function refreshRunningSessions(query: { state: { data: SessionList | undefined } }): number | false {
-  return query.state.data?.sessions.some((session) => session.activity?.state === "running") ? 30_000 : false;
+export function refreshRunningSessions(query: {
+  state: { data: SessionList | WorkPage | undefined };
+}): number | false {
+  const { data } = query.state;
+
+  if (!data) return false;
+
+  // Tool activity can move the stall deadline without a change of state.
+  const running = (session?: Session) => session?.activity?.state === "running";
+
+  const live =
+    "sessions" in data
+      ? data.sessions.some(running)
+      : [data.pinned, data.needs, data.active, data.recent].some((group) =>
+          group.some(
+            ({ root, children }) => running(root.session) || children.some((child) => running(child.session)),
+          ),
+        );
+
+  return live ? 30_000 : false;
 }
 
 export function sessionTime(at: number) {

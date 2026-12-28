@@ -198,7 +198,7 @@ export function scheduleWorkspaceWarmup(
     if (cancelled) return;
 
     warmedClients.add(client);
-    prefetchBoard(client);
+    void client.prefetchQuery(boardAttentionOptions());
     prefetchSettings(undefined, client);
     prefetchSettings("/settings/prompts", client);
     prefetchArtifacts(client);
