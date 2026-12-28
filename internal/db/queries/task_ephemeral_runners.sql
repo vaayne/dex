@@ -4,6 +4,9 @@ INSERT INTO task_ephemeral_configs (task_id, workdir) VALUES (?, ?);
 -- name: GetTaskEphemeralConfig :one
 SELECT * FROM task_ephemeral_configs WHERE task_id = ?;
 
+-- name: SetTaskRunnerPendingWake :exec
+UPDATE task_ephemeral_configs SET pending_wake_entry_id = sqlc.narg(entry_id) WHERE task_id = @task_id;
+
 -- name: LeastLoadedDockerHost :one
 SELECT h.* FROM docker_runner_hosts h
 LEFT JOIN docker_runners d ON d.host_id = h.runner_id AND d.phase IN ('creating', 'ready')

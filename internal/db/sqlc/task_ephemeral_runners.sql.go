@@ -107,13 +107,13 @@ func (q *Queries) DockerRunnerHasActiveMonitors(ctx context.Context, runnerID st
 }
 
 const getTaskEphemeralConfig = `-- name: GetTaskEphemeralConfig :one
-SELECT task_id, workdir FROM task_ephemeral_configs WHERE task_id = ?
+SELECT task_id, workdir, pending_wake_entry_id FROM task_ephemeral_configs WHERE task_id = ?
 `
 
 func (q *Queries) GetTaskEphemeralConfig(ctx context.Context, taskID string) (TaskEphemeralConfig, error) {
 	row := q.db.QueryRowContext(ctx, getTaskEphemeralConfig, taskID)
 	var i TaskEphemeralConfig
-	err := row.Scan(&i.TaskID, &i.Workdir)
+	err := row.Scan(&i.TaskID, &i.Workdir, &i.PendingWakeEntryID)
 	return i, err
 }
 
@@ -316,6 +316,20 @@ DELETE FROM task_runner_leases WHERE runner_id = ?
 
 func (q *Queries) RemoveTaskRunnerLease(ctx context.Context, runnerID string) error {
 	_, err := q.db.ExecContext(ctx, removeTaskRunnerLease, runnerID)
+	return err
+}
+
+const setTaskRunnerPendingWake = `-- name: SetTaskRunnerPendingWake :exec
+UPDATE task_ephemeral_configs SET pending_wake_entry_id = ?1 WHERE task_id = ?2
+`
+
+type SetTaskRunnerPendingWakeParams struct {
+	EntryID sql.NullInt64 `json:"entry_id"`
+	TaskID  string        `json:"task_id"`
+}
+
+func (q *Queries) SetTaskRunnerPendingWake(ctx context.Context, arg SetTaskRunnerPendingWakeParams) error {
+	_, err := q.db.ExecContext(ctx, setTaskRunnerPendingWake, arg.EntryID, arg.TaskID)
 	return err
 }
 

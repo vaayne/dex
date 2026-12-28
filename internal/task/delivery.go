@@ -72,10 +72,10 @@ func BindInput(ctx context.Context, q *sqlc.Queries, id string) error {
 }
 
 func (l *Ledger) startDelivery(ctx context.Context, t sqlc.Task, now int64) (sqlc.Task, error) {
-	return l.startDeliveryFrom(ctx, t, "", WakeItem{}, now)
+	return l.startDeliveryFrom(ctx, t, "", now)
 }
 
-func (l *Ledger) startDeliveryFrom(ctx context.Context, t sqlc.Task, sourceID string, wake WakeItem, now int64) (sqlc.Task, error) {
+func (l *Ledger) startDeliveryFrom(ctx context.Context, t sqlc.Task, sourceID string, now int64) (sqlc.Task, error) {
 	if t.Status != StatusInProgress {
 		return t, nil
 	}
@@ -89,10 +89,7 @@ func (l *Ledger) startDeliveryFrom(ctx context.Context, t sqlc.Task, sourceID st
 			return t, err
 		}
 		if !expired {
-			if wake.Reason != "" {
-				_, err = l.queueDecision(ctx, t.AssigneeBotID, t, wake, "steer", now)
-			}
-			return t, err
+			return t, nil
 		}
 		t, err = l.q.ClearTaskRunnerResponsibility(ctx, t.ID)
 		if err != nil {
@@ -101,7 +98,6 @@ func (l *Ledger) startDeliveryFrom(ctx context.Context, t sqlc.Task, sourceID st
 	}
 	if config.TaskID != "" && l.preparedRunner == "" {
 		l.pendingDelivery = t
-		l.pendingDeliveryWake = wake
 		return t, nil
 	}
 	if config.TaskID != "" {
@@ -188,12 +184,23 @@ func (l *Ledger) startDeliveryFrom(ctx context.Context, t sqlc.Task, sourceID st
 	if _, err := l.q.LinkTaskSession(ctx, sqlc.LinkTaskSessionParams{TaskID: t.ID, SessionID: conv.ID, LinkedAt: now}); err != nil {
 		return t, err
 	}
-	if wake.Reason != "" {
-		_, err = l.queueDecision(ctx, t.AssigneeBotID, t, wake, "steer", now)
-	} else {
+	if !config.PendingWakeEntryID.Valid {
 		_, err = l.queueWake(ctx, t.AssigneeBotID, t, WakeAssigned, now)
+		return t, err
 	}
-	return t, err
+	entry, err := l.q.GetTaskEntryByID(ctx, sqlc.GetTaskEntryByIDParams{ID: config.PendingWakeEntryID.Int64, TaskID: t.ID})
+	if err != nil {
+		return t, err
+	}
+	l.lastEntryID = max(l.lastEntryID, entry.ID)
+	queued, err := l.queueDecision(ctx, t.AssigneeBotID, t, timelineEntryWake(t, entry), "steer", now)
+	if err != nil {
+		return t, err
+	}
+	if !queued {
+		return t, ErrConflict
+	}
+	return t, l.q.SetTaskRunnerPendingWake(ctx, sqlc.SetTaskRunnerPendingWakeParams{TaskID: t.ID})
 }
 
 func (l *Ledger) taskRunnerDeliveryExpired(ctx context.Context, t sqlc.Task) (bool, error) {
@@ -252,6 +259,9 @@ func (l *Ledger) fenceDelivery(ctx context.Context, t sqlc.Task, now int64) (sql
 	}
 	updated, err := q.FenceTaskScope(ctx, t.ID)
 	if err != nil {
+		return updated, err
+	}
+	if err := q.SetTaskRunnerPendingWake(ctx, sqlc.SetTaskRunnerPendingWakeParams{TaskID: t.ID}); err != nil {
 		return updated, err
 	}
 	if _, err := q.StopSupersededTaskInputs(ctx, sqlc.StopSupersededTaskInputsParams{TaskID: updated.ID, Now: sql.NullInt64{Int64: now, Valid: true}}); err != nil {

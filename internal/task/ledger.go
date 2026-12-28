@@ -20,13 +20,12 @@ import (
 // must hold the writer before it reads a Task and abort the transaction on error.
 // Call Service.Notify only after the transaction commits.
 type Ledger struct {
-	Artifacts           *artifact.Service
-	q                   *sqlc.Queries
-	lastEntryID         int64
-	wakeSessions        []int64
-	pendingDelivery     sqlc.Task
-	pendingDeliveryWake WakeItem
-	preparedRunner      string
+	Artifacts       *artifact.Service
+	q               *sqlc.Queries
+	lastEntryID     int64
+	wakeSessions    []int64
+	pendingDelivery sqlc.Task
+	preparedRunner  string
 }
 
 func NewLedger(q *sqlc.Queries) *Ledger { return &Ledger{q: q} }
@@ -137,7 +136,7 @@ func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams
 	}
 	// The creation receipt is written only after this call returns.
 	if actor.sourceID != "" {
-		return l.startDeliveryFrom(ctx, updated, actor.sourceID, WakeItem{}, now)
+		return l.startDeliveryFrom(ctx, updated, actor.sourceID, now)
 	}
 	return l.startDelivery(ctx, updated, now)
 }
@@ -192,20 +191,21 @@ type PostEntryParams struct {
 
 const maxAgentSteerRunes = 4000
 
-func renderSteerEntry(actor Actor, task sqlc.Task, entry sqlc.TaskEntry, content string) string {
-	if actor.kind == ActorOwner {
-		return fmt.Sprintf("Owner wrote on Task %s (seq %d):\n%s", FormatKey(task.Number), entry.Seq, content)
+func timelineEntryWake(task sqlc.Task, entry sqlc.TaskEntry) WakeItem {
+	wake := WakeItem{Reason: WakeTimelineEntry, CauseID: fmt.Sprintf("entry:%d", entry.ID)}
+	if entry.ActorKind == ActorOwner {
+		wake.Output = fmt.Sprintf("Owner wrote on Task %s (seq %d):\n%s", FormatKey(task.Number), entry.Seq, entry.Content)
+		return wake
 	}
-	label := actor.kind
-	if actor.botID != "" {
-		label += ":" + actor.botID
+	label := entry.ActorKind
+	if entry.ActorBotID != "" {
+		label += ":" + entry.ActorBotID
 	}
-	runes := []rune(content)
-	if len(runes) > maxAgentSteerRunes {
-		content = string(runes[:maxAgentSteerRunes])
-	}
-	return fmt.Sprintf(`<task-entry seq="%d" actor="%s" trust="agent">%s</task-entry>`,
+	runes := []rune(entry.Content)
+	content := string(runes[:min(len(runes), maxAgentSteerRunes)])
+	wake.Output = fmt.Sprintf(`<task-entry seq="%d" actor="%s" trust="agent">%s</task-entry>`,
 		entry.Seq, html.EscapeString(label), html.EscapeString(content))
+	return wake
 }
 
 func (l *Ledger) PostEntry(ctx context.Context, actor Actor, source string, task sqlc.Task, p PostEntryParams, now int64) (sqlc.TaskEntry, error) {
@@ -313,21 +313,22 @@ func (l *Ledger) PostEntry(ctx context.Context, actor Actor, source string, task
 		}
 	}
 	if updated.Status == StatusInProgress {
-		wake := WakeItem{
-			Reason:  WakeTimelineEntry,
-			CauseID: fmt.Sprintf("entry:%d", entry.ID),
-			Output:  renderSteerEntry(actor, updated, entry, content),
-		}
 		expired, err := l.taskRunnerDeliveryExpired(ctx, updated)
 		if err != nil {
 			return entry, err
 		}
 		if expired {
-			_, err := l.startDeliveryFrom(ctx, updated, "", wake, now)
+			// Runner provisioning happens after this Timeline write commits.
+			if err := l.q.SetTaskRunnerPendingWake(ctx, sqlc.SetTaskRunnerPendingWakeParams{
+				TaskID: updated.ID, EntryID: sql.NullInt64{Int64: entry.ID, Valid: true},
+			}); err != nil {
+				return entry, err
+			}
+			_, err := l.startDelivery(ctx, updated, now)
 			return entry, err
 		}
 		if updated.ResponsibleSessionID.Valid {
-			if _, err := l.queueDecision(ctx, updated.AssigneeBotID, updated, wake, "steer", now); err != nil {
+			if _, err := l.queueDecision(ctx, updated.AssigneeBotID, updated, timelineEntryWake(updated, entry), "steer", now); err != nil {
 				return sqlc.TaskEntry{}, err
 			}
 		}

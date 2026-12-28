@@ -343,7 +343,8 @@ exec "$REAL_DOCKER" "$@"
 `), 0700); err != nil {
 		t.Fatal(err)
 	}
-	connectHost(lessBusy, map[string]string{"PATH": lessBusy.state + string(os.PathListSeparator) + os.Getenv("PATH"), "REAL_DOCKER": realDocker})
+	lessBusyShell := map[string]string{"PATH": lessBusy.state + string(os.PathListSeparator) + os.Getenv("PATH"), "REAL_DOCKER": realDocker}
+	connectHost(lessBusy, lessBusyShell)
 	if !t.Run("Task leases share only authorized Sessions and reap on review or deletion", func(t *testing.T) {
 		coder, reviewer := newBot("Task Coder"), newBot("Task Reviewer")
 		// New Bots inherit the default Bot's isolated Docker selection. Use Local
@@ -561,6 +562,14 @@ touch review-finished`})
 		awaitDockerCondition(t, "idle Task container destroyed", func() bool {
 			return docker("ps", "-aq", "--filter", "id="+instance.ContainerId) == ""
 		})
+		awaitDockerCondition(t, "replacement review Runner gets a deadline", func() bool {
+			current := getLease()
+			return current != nil && current.ReviewDeadline != nil
+		})
+		reviewClock.Store(*getLease().ReviewDeadline)
+		awaitDockerCondition(t, "replacement review Runner reaped before rework", func() bool {
+			return getLease() == nil && docker("ps", "-aq", "--filter", "id="+reopened.ContainerId) == ""
+		})
 		uploadEvidence := func(name, content string) attachment {
 			t.Helper()
 			status, body := d.uploadForBot(t, coder, "file", name, []byte(content))
@@ -576,12 +585,26 @@ touch review-finished`})
 		coderSettings.ModelID = "context"
 		d.must(t, http.MethodPut, "/api/bots/"+coder, coderSettings, nil)
 		const rework = "Rework from the timeline"
-		var entry timelineEntryWithFiles
-		d.must(t, http.MethodPost, path+"/entries", map[string]any{"content": rework, "attachments": []string{file.ID}}, &entry, http.StatusCreated)
+		host.disconnect()
+		lessBusy.disconnect()
+		host.waitOnline(d, false)
+		lessBusy.waitOnline(d, false)
+		d.must(t, http.MethodPost, path+"/entries", map[string]any{"content": rework, "attachments": []string{file.ID}}, nil, http.StatusServiceUnavailable)
+		var retryDetail api.TaskDetail
+		d.must(t, http.MethodGet, path, nil, &retryDetail)
+		entryIndex := slices.IndexFunc(retryDetail.Entries, func(entry api.TaskEntry) bool { return entry.Content == rework })
+		if retryDetail.Task.Status != "in_progress" || retryDetail.Task.ResponsibleSessionId != nil || entryIndex < 0 {
+			t.Fatalf("rework did not persist after provisioning failed: task=%+v entry index=%d", retryDetail.Task, entryIndex)
+		}
+		entryID := retryDetail.Entries[entryIndex].Id
+		connectHost(host, nil)
+		connectHost(lessBusy, lessBusyShell)
+		d.must(t, http.MethodPatch, path, map[string]string{"status": "in_progress"}, nil)
 		d.must(t, http.MethodGet, path, nil, &detail)
 		if detail.Task.ResponsibleSessionId == nil || *detail.Task.ResponsibleSessionId == 0 || getLease() == nil || getLease().RunnerId == lease.RunnerId {
-			t.Fatalf("rework did not provision a replacement: %+v", detail.Task)
+			t.Fatalf("retry did not provision a replacement: %+v", detail.Task)
 		}
+		d.must(t, http.MethodGet, dockerAPI+"/"+getLease().RunnerId, nil, &reopened)
 		replacement := fmt.Sprintf("/api/bots/%s/sessions/%d", coder, *detail.Task.ResponsibleSessionId)
 		if replacement == delivery {
 			t.Fatal("rework reused the expired delivery Session")
@@ -606,7 +629,7 @@ touch review-finished`})
 		if err := json.Unmarshal([]byte(files), &refs); err != nil {
 			t.Fatal(err)
 		}
-		if payload.HighWaterEntryID < entry.ID || len(payload.Items) != 1 || payload.Items[0].Reason != tasksvc.WakeTimelineEntry || payload.Items[0].CauseID != fmt.Sprintf("entry:%d", entry.ID) ||
+		if payload.HighWaterEntryID < entryID || len(payload.Items) != 1 || payload.Items[0].Reason != tasksvc.WakeTimelineEntry || payload.Items[0].CauseID != fmt.Sprintf("entry:%d", entryID) ||
 			!strings.Contains(payload.Items[0].Output, rework) || !slices.Equal(refs, []attachment{file}) {
 			t.Fatalf("first replacement input lost the Timeline entry or its attachment: %s %s", input, files)
 		}

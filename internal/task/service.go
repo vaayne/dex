@@ -104,7 +104,7 @@ func (s *Service) CompleteDelivery(ctx context.Context, ledger *Ledger) error {
 		l.preparedRunner = row.RunnerID
 		// The Timeline entry and status change were committed before provisioning.
 		l.lastEntryID = ledger.lastEntryID
-		_, err = l.startDeliveryFrom(ctx, current, "", ledger.pendingDeliveryWake, now)
+		_, err = l.startDelivery(ctx, current, now)
 		return err
 	})
 }
