@@ -47,7 +47,7 @@ import { SideDrawer } from "./dialog";
 import { boardAttentionOptions } from "../lib/board-attention";
 import { sessionDetailOptions } from "../lib/prefetch";
 import { readableSessionTitle } from "../lib/session-title";
-import { isEventSession } from "../lib/sessions";
+import { isEventSession, refreshRunningSessions } from "../lib/sessions";
 import {
   stepSessionCycle,
   switcherCycleTargets,
@@ -414,6 +414,7 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
 
   const sessionsQuery = useQuery({
     ...workOptions,
+    refetchInterval: refreshRunningSessions,
     enabled: isChat && sessionsShown && search === query.trim(),
     placeholderData: (data, previous) => {
       const old = previous?.queryKey[0].query;
@@ -449,18 +450,19 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
       const sessionDigit = commandDigit(event, true);
       const drawer = sessionDigit !== undefined ? document.querySelector(".dex-session-drawer") : null;
 
-      if (hasOpenOverlay(drawer)) return;
+      const initialPath = window.location.pathname;
+      const blocked = () => initialPath !== window.location.pathname || hasOpenOverlay(drawer);
+
+      if (blocked()) return;
 
       if (sessionDigit !== undefined) {
         event.preventDefault();
-
-        const initialPath = window.location.pathname;
 
         const hidden = sessionsShown
           ? undefined
           : await queryClient.fetchQuery(workOptions).catch(() => undefined);
 
-        if (initialPath !== window.location.pathname) return;
+        if (blocked()) return;
 
         const shortcuts = sessionsShown ? sessionShortcuts : workView(bots, hidden, Date.now()).shortcuts;
         const match = shortcuts[sessionDigit - 1];
@@ -482,13 +484,11 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
 
       event.preventDefault();
 
-      const initialPath = window.location.pathname;
-
       const list = await queryClient
         .fetchQuery(listSessionsOptions({ path: { botId } }))
         .catch(() => undefined);
 
-      if (!list || initialPath !== window.location.pathname) return;
+      if (!list || blocked()) return;
 
       const stepped = stepSessionCycle(cycleRef.current, botId, currentCycleTarget, direction, () =>
         switcherCycleTargets(botId, currentCycleTarget, recents, list.sessions, {
