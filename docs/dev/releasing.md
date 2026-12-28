@@ -163,6 +163,106 @@ Never increment `R` or trigger a duplicate release before inspecting existing ta
 - **Tag and initial public release already exist (Linux and Android published, macOS missing)**: do **not** increment `R` and do **not** delete the published release. Run `gh run rerun <run-id> --failed` for transient Mac failures, or use the [Optional self-hosted Mac](#optional-self-hosted-mac) resume flow (`gh workflow run release.yml --ref <release-branch> -f self_hosted_mac=true`), which verifies the tagged commit tree and uploads only missing macOS files.
 - **Public release already exists and requires a code change**: never delete or move a published tag. Cut a new release with `R + 1` (same UTC day) or `.1` on the new UTC day.
 
+### One-click stable release
+
+1. Merge the changes to ship into `main`. Add the release notes to
+   `## [Unreleased]` in [CHANGELOG.md](../../CHANGELOG.md). Include any
+   upgrade steps. The section must contain release text. Headings and HTML
+   comments alone are insufficient.
+2. Open **Actions > Release Stable > Run workflow** and select `main`.
+   [Release Stable](../../.github/workflows/release-stable.yml) takes no inputs.
+   Keep the manual [Release](../../.github/workflows/release.yml) workflow for
+   maintenance, candidates, and recovery. Finish any manual release before
+   starting Release Stable.
+3. Open the run summary for the preparation PR, the fixed release commit, and
+   the Release run. Wait for verification of the public tag, Linux and macOS
+   archives, Android and Mac apps, checksums, and update feeds.
+
+Release Stable pins the selected `main` commit. It uses the UTC date when it
+reserves `vYY.MDD.R` and keeps that date across retries. The first public
+stable release for that date has sequence `1`. The next sequence follows the
+highest public stable tag for that date. Candidates, drafts, and failed builds
+do not count. A reserved version with an incomplete release must be recovered
+before the next release. A tag or branch collision stops the workflow.
+
+The date segment is the UTC month times 100 plus the day. The month has no
+leading zero. The day always has two digits. January 1 gives `v27.101.1` and
+October 1 gives `v27.1001.1`. The workflow compares the year, date segment,
+and sequence as numbers. The changelog uses a zero-padded ISO date, such as
+`2027-01-01`. The workflow stops before any release write if a reserved
+version is noncanonical, such as `v27.0101.1`, or has an invalid date.
+
+The workflow moves the maintained notes into a dated section and updates the
+compare links. It opens or resumes a PR from `release-prep/<tag>`. It waits for
+Check and PR policy on that PR and its exact head. GitHub applies the normal
+protection rules to a squash merge. The workflow verifies the merge's parent
+and tree, creates `release/<tag>` at the merge SHA, and starts Release with that
+expected SHA. Release can reuse Full Check or run it on that exact commit.
+
+#### Set up the automation
+
+- Create the `stable-release` GitHub Environment. Allow deployments only from
+  branch `main`. Store the GitHub App client ID as the Environment variable
+  `DEX_RELEASE_APP_CLIENT_ID`. Store the App private key as the Environment
+  secret `DEX_RELEASE_APP_PRIVATE_KEY`.
+- Install the App only on `vaayne/dex`. Give it **Contents: Read and write**
+  and **Pull requests: Read and write**. Keep the App out of ruleset and
+  branch-protection bypass lists. Keep normal squash merges enabled.
+  Repository Auto-merge can stay off. The App token lets GitHub run Check
+  on the PR and run Full Check on the resulting push to `main`. The job also
+  uses this token to detect draft release collisions.
+- The job uses `GITHUB_TOKEN` for repository and PR reads, run lookup, and
+  Release dispatch with **Actions: Write**. Existing Release jobs still own
+  publication and use the existing signing setup. If repository policy blocks
+  the App, the check triggers, or dispatch, keep the protection rules in
+  place and use the manual release steps above with a maintainer account.
+
+#### Recover a stable release
+
+- Before merge, inspect the preparation PR and re-run its failed checks if
+  the head still matches. Start Release Stable again from `main`. It reuses
+  the branch and its version. If `main` moved, review the stale preparation PR
+  and retire its branch before preparing from the new commit. First verify
+  that the old PR did not merge and that no release uses that version. A
+  closed, unmerged PR can remain in the history when a new PR uses that
+  version.
+- After merge, start Release Stable again from the current `main`. It can
+  recover a verified merged PR even if the preparation branch was deleted.
+  If a fixed release branch exists but the summary has no run ID, inspect the
+  branch, its Release history, and the tag and release state. If there is no
+  Release run and the branch still points to the verified squash commit,
+  dispatch Release once on that branch with its SHA in **expected_sha**.
+- If the squash parent or tree differs from the original preparation, the
+  version bump is already on `main`. Release Stable stops before dispatch.
+  A re-run stops again. Recover the same version as follows.
+
+  1. Find the original preparation head in the run summary and the PR.
+     Compare it with its parent. Verify that the preparation changed only
+     `VERSION` and `CHANGELOG.md`. Compare its full tree with the squash commit
+     to identify changes that entered during the merge.
+  2. Review and test the original preparation head as the release source.
+     Verify that `main` has the same dated notes and a stable version at least
+     as new. Check the notes with `release-notes` on the intended source after
+     fetching `main`. If the notes need a correction, use a protected PR to
+     sync them before publication.
+  3. Check that the release branch, tag, and Release history are consistent
+     with the reviewed source. Create `release/<tag>` at the verified
+     preparation head if the ref is absent. Use the manual Release workflow
+     with that head in **expected_sha**. Leave the version unchanged. The
+     squash commit with concurrent changes must never be the release source.
+- If Release started, open the original run and use **Re-run failed jobs**.
+  If its tag exists but the Mac files are incomplete, use the
+  [Mac recovery procedure](#optional-self-hosted-mac). If an orphaned tag or
+  draft remains, inspect it and the original run before recovering the same
+  version. Keep the pinned SHA and version for the retry.
+- Release Stable serializes its own attempts and checks for active Release
+  runs. The manual entry has its own controls. Coordinate manual and
+  automated releases to avoid concurrent starts.
+
+Run `mise exec -- node --test .mise/scripts/release-stable.test.mjs` to exercise
+the orchestration offline. The test uses local Git repositories and simulated
+GitHub responses.
+
 ### Full Check reuse
 
 Release compares the checkout commit with the event SHA. The prepare job
