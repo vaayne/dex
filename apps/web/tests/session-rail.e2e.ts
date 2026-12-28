@@ -143,6 +143,8 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
   expect(geometry.title).toBe("Main chat");
   expect(geometry.overflow).toBeLessThanOrEqual(0);
 
+  // Other browser tests can add five newer rows while this test runs.
+  await rail.getByRole("combobox").selectOption({ value: bot.id });
   await expect(inRail('a[href="/b/' + bot.id + '"]')).toHaveCount(0);
   await expect(inRail('[aria-current="page"]')).toHaveCount(0);
   const alphaLink = inRail(`a[href="/b/${bot.id}/s/${alpha.id}"]`);
@@ -558,6 +560,7 @@ test("the rail scrolls a long list and keeps scroll position across switches", a
 
   await expect(rail).toBeVisible();
   await expect(screen.getByRole("textbox", `Message ${bot.name}`, { exact: true })).toBeFocused();
+  await rail.getByRole("combobox").selectOption({ value: bot.id });
   await expect(inRail('section[aria-label="Recent"] [data-rail-row]')).toHaveCount(5);
   await rail.getByRole("button", /^Show more/).click();
   await expect(inRail('a[href^="/b/' + bot.id + '/s/"]')).toHaveCount(20);
@@ -622,6 +625,7 @@ test("retries a dropped message across a rail switch with the same ID and clears
 
   try {
     await app.open(main);
+    await browser.locator(railSelector).getByRole("combobox").selectOption({ value: bot.id });
     const inRail = (selector: string) => browser.locator(`${railSelector} ${selector}`);
     const composer = () => screen.getByRole("textbox", `Message ${bot.name}`, { exact: true });
 
@@ -717,6 +721,7 @@ test("keeps a retried attachment draft across a rail switch and uses a new ID af
 
   try {
     await app.open(main);
+    await browser.locator(railSelector).getByRole("combobox").selectOption({ value: bot.id });
     const inRail = (selector: string) => browser.locator(`${railSelector} ${selector}`);
     const composer = () => screen.getByRole("textbox", `Message ${bot.name}`, { exact: true });
 
@@ -796,6 +801,7 @@ test("a late send result does not overwrite a newer draft", async ({ app, browse
 
   try {
     await app.open(main);
+    await browser.locator(railSelector).getByRole("combobox").selectOption({ value: bot.id });
     const inRail = (selector: string) => browser.locator(`${railSelector} ${selector}`);
     const composer = () => screen.getByRole("textbox", `Message ${bot.name}`, { exact: true });
 
@@ -896,6 +902,7 @@ test("a late success keeps a newer failed draft's attachment and retry identity"
 
   try {
     await app.open(main);
+    await browser.locator(railSelector).getByRole("combobox").selectOption({ value: bot.id });
     const inRail = (selector: string) => browser.locator(`${railSelector} ${selector}`);
     const composer = () => screen.getByRole("textbox", `Message ${bot.name}`, { exact: true });
 
@@ -1031,6 +1038,7 @@ test("a late failure does not restore old text over a newer successful send", as
 
   try {
     await app.open(main);
+    await browser.locator(railSelector).getByRole("combobox").selectOption({ value: bot.id });
     const inRail = (selector: string) => browser.locator(`${railSelector} ${selector}`);
     const composer = () => screen.getByRole("textbox", `Message ${bot.name}`, { exact: true });
 
@@ -1107,9 +1115,11 @@ test("Work keeps both Bots visible across navigation and excludes Main", async (
   const client = createFauxClient(await browser.url());
   const a = await seedBot(client, "Planner");
   const b = await seedBot(client, "Coder");
-  const first = await seedSession(client, a.id, "Plan work");
-  const second = await seedSession(client, b.id, "Implement work");
+  const tag = randomUUID().slice(0, 8);
+  const first = await seedSession(client, a.id, "Plan work " + tag);
+  const second = await seedSession(client, b.id, "Implement work " + tag);
   await app.open(`/b/${a.id}`);
+  await browser.locator(railSelector).getByRole("searchbox").fill(tag);
   const link = (bot: string, id: number) => browser.locator(`${railSelector} a[href="/b/${bot}/s/${id}"]`);
   await expect(link(a.id, first.id)).toBeVisible();
   await expect(link(b.id, second.id)).toBeVisible();
@@ -1121,10 +1131,10 @@ test("Work keeps both Bots visible across navigation and excludes Main", async (
   await expect(link(b.id, second.id)).not.toHaveAttribute("aria-label", /Unread/);
   await filter.selectOption({ value: "" });
   await expect(link(a.id, first.id)).toHaveAttribute("aria-label", /Unread/);
-  await rail.getByRole("button", "Pin Implement work").click();
+  await rail.getByRole("button", "Pin Implement work " + tag).click();
   await browser.keyboard.press("Meta+Alt+1");
   await expect(browser).toHaveURL(`/b/${b.id}/s/${second.id}`);
-  await rail.getByRole("button", "Unpin Implement work").click();
+  await rail.getByRole("button", "Unpin Implement work " + tag).click();
   await expect(browser).toHaveURL(`/b/${b.id}/s/${second.id}`);
   await expect(browser.locator(`${railSelector} a[href="/b/${b.id}"]`)).toHaveCount(0);
   await link(a.id, first.id).click();
