@@ -5,6 +5,8 @@ import { web } from "@e2e-dev/web";
 
 const fixtureBin = join(dirname(fileURLToPath(import.meta.url)), "tests", "fixtures", "bin");
 
+const binary = process.env.DEX_E2E_BINARY;
+
 export default {
   targets: [
     {
@@ -12,12 +14,9 @@ export default {
       app: {
         url: process.env.APP_URL ?? "http://127.0.0.1:0",
         command: {
-          executable: "go",
+          executable: binary || "go",
           args: [
-            "run",
-            "-tags",
-            "dex_e2e",
-            "./cmd/dex",
+            ...(binary ? [] : ["run", "-tags", "dex_e2e", "./cmd/dex"]),
             "serve",
             "--host",
             "127.0.0.1",

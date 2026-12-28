@@ -1815,22 +1815,7 @@ p:has(+ .stream-caret) {
   animation-delay: calc(var(--context-cell-column) * var(--dex-duration-900) / 30);
 }
 
-/* ── Session Switcher & Thinking Slider motion ─────────── */
-
-.dex-switcher-row {
-  transition:
-    transform var(--dex-duration-150) var(--ease-out-strong),
-    background-color var(--dex-duration-150) ease,
-    color var(--dex-duration-150) ease;
-}
-
-.dex-switcher-row:active {
-  transform: scale(0.99);
-}
-
-.dex-switcher-children {
-  animation: dex-step-in var(--dex-duration-160) var(--ease-out-strong) both;
-}
+/* ── Chat title & Thinking Slider motion ─────────── */
 
 .dex-title-swap {
   animation: fade-in var(--dex-duration-150) var(--ease-out-strong) both;
@@ -1881,15 +1866,10 @@ p:has(+ .stream-caret) {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dex-switcher-row,
   .dex-thinking-fill,
   .dex-thinking-knob-anchor,
   .dex-thinking-knob {
     transition: none;
-  }
-
-  .dex-switcher-row:active {
-    transform: none;
   }
 
   .dex-thinking-track:hover .dex-thinking-knob,
@@ -1897,7 +1877,6 @@ p:has(+ .stream-caret) {
     transform: translate(-50%, -50%) scale(1);
   }
 
-  .dex-switcher-children,
   .dex-title-swap {
     animation: none;
   }

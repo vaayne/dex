@@ -17,14 +17,31 @@ import { ModelPicker } from "./model-picker";
 import type { Bot, Model } from "../api/generated/types.gen";
 
 export function BotCreateDialog({ onClose }: { onClose: () => void }) {
+  // The loading placeholder and form use different overlays.
+  const [opener] = useState(() =>
+    document.activeElement instanceof HTMLElement ? document.activeElement : null,
+  );
+
+  const finalFocus = () => (opener?.isConnected ? opener : true);
+
   // A new bot starts with a copy of the default bot's model, fallback, and workdir.
   const template = useQuery(getBotOptions({ path: { botId: "default" } }));
   const models = useQuery(listModelsOptions());
 
   return template.data ? (
-    <CreateForm defaults={template.data} models={models.data?.models} onClose={onClose} />
+    <CreateForm
+      defaults={template.data}
+      models={models.data?.models}
+      onClose={onClose}
+      finalFocus={finalFocus}
+    />
   ) : (
-    <AdaptiveOverlay title="Create bot" onClose={onClose} footer={<Button onClick={onClose}>Cancel</Button>}>
+    <AdaptiveOverlay
+      title="Create bot"
+      onClose={onClose}
+      finalFocus={finalFocus}
+      footer={<Button onClick={onClose}>Cancel</Button>}
+    >
       {template.error ? <Failure error={template.error} /> : <Loading rows={2} />}
     </AdaptiveOverlay>
   );
@@ -34,10 +51,12 @@ function CreateForm({
   defaults,
   models,
   onClose,
+  finalFocus,
 }: {
   defaults: Bot;
   models: Model[] | undefined;
   onClose: () => void;
+  finalFocus: () => HTMLElement | true;
 }) {
   const [name, setName] = useState("");
 
@@ -81,6 +100,7 @@ function CreateForm({
       title="Create bot"
       pending={create.isPending}
       onClose={onClose}
+      finalFocus={finalFocus}
       footer={
         <>
           <Button variant="secondary" disabled={create.isPending} onClick={onClose}>

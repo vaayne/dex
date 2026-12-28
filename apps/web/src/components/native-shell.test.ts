@@ -141,7 +141,7 @@ test.each(["Android", "iOS"])(
   },
 );
 
-test("the desktop Web header opens the uniform Session Switcher and keeps tools in the ••• menu", async () => {
+test("the Web header is read-only and Board precedes the tools menu", async () => {
   // Given a signed-in browser chat with the Local Runner.
   vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 DexWebTest" });
   const root = createRootRoute({ component: Shell });
@@ -207,8 +207,8 @@ test("the desktop Web header opens the uniform Session Switcher and keeps tools 
   expect(html).toContain("Main chat");
   expect(html).not.toContain('aria-label="Switch session: Dex QA, Main chat"');
   expect(html).toContain('aria-label="More"');
-  expect(html).toContain('aria-label="Expand Work"');
-  expect(html.indexOf('aria-label="More"')).toBeLessThan(html.indexOf('aria-label="Expand Work"'));
+  expect(html).toContain('aria-controls="chat-session-rail"');
+  expect(html.indexOf('aria-controls="chat-session-rail"')).toBeLessThan(html.indexOf('aria-label="More"'));
   expect(html).not.toContain('aria-label="New isolated session"');
   expect(html).not.toContain('aria-label="Session artifacts"');
   expect(html).not.toContain('aria-label="Remote desktop: Local"');

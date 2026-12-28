@@ -1,4 +1,4 @@
-import { WorkContext } from "./work-state";
+import { WorkContext, useWorkQuery } from "./work-state";
 import {
   lazy,
   Suspense,
@@ -14,13 +14,12 @@ import type { BotSettings as Settings } from "../lib/bot-scope";
 import { BotContext, useBotSettings, useBotId } from "../lib/bot-scope";
 import { Link, Outlet, useNavigate, useParams, useRouterState } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, PanelRight } from "lucide-react";
+import { PanelRight } from "lucide-react";
 
 import {
   getMainSessionOptions,
   listBotsOptions,
   listRunnersOptions,
-  listWorkSessionsOptions,
   listSessionsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
 import { MainTimeline } from "../routes/session";
@@ -48,7 +47,7 @@ import { SideDrawer } from "./dialog";
 import { boardAttentionOptions } from "../lib/board-attention";
 import { sessionDetailOptions } from "../lib/prefetch";
 import { readableSessionTitle } from "../lib/session-title";
-import { isEventSession, refreshRunningSessions } from "../lib/sessions";
+import { isEventSession } from "../lib/sessions";
 import {
   stepSessionCycle,
   switcherCycleTargets,
@@ -162,8 +161,8 @@ function BotPane({
   botConfirmed: boolean;
   mainId?: number;
 }) {
-  const { activity, phone, openSwitcher, switcherOpen, registerSessionRail } = useContext(ShellContext);
-  const { model: navModel } = useNavigation();
+  const { phone, registerSessionRail, reportDockedBoard } = useContext(ShellContext);
+  const { model: navModel, attention: attentionCount } = useNavigation();
   const botId = useBotId();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -171,7 +170,8 @@ function BotPane({
   const now = useNow();
   const showHints = useShortcutHints();
   const [railPreference, setRailPreference] = useState(readSessionRailPreference);
-  const [railDrawerOpen, setRailDrawerOpen] = useState(false);
+  const work = useContext(WorkContext)!;
+  const { drawer: drawerRequested, setDrawer: setRailDrawerOpen, drawerReturn, setDrawerReturn } = work;
 
   const [railPointer, setRailPointer] = useState(
     () => globalThis.matchMedia?.(sessionRailMediaQuery).matches ?? false,
@@ -251,7 +251,6 @@ function BotPane({
   const eventSession = segment === "event" || isEventSession(confirmedShown);
   const chatRoute = onMain || (openSession > 0 && !eventSession);
 
-  const work = useContext(WorkContext)!;
   const botList = useQuery(listBotsOptions()).data?.bots;
   const bots = useMemo(() => botList?.filter((bot): bot is WorkBot => !!bot.id) ?? [], [botList]);
 
@@ -351,21 +350,38 @@ function BotPane({
       otherPanelOpen: otherRightPanelOpen,
     });
 
-  if (railDrawerOpen && (railLayout || otherRightPanelOpen || !isChat)) {
-    setRailDrawerOpen(false);
+  useLayoutEffect(() => {
+    reportDockedBoard?.(railOpen || (isChat && !railLayout));
+
+    return () => reportDockedBoard?.(false);
+  }, [railOpen, isChat, railLayout, reportDockedBoard]);
+
+  const href = useRouterState({ select: ({ location }) => location.pathname + location.searchStr });
+  const railDrawerOpen = drawerRequested && (!drawerReturn || drawerReturn === href);
+
+  function changeDrawer(open: boolean) {
+    setDrawerReturn(null);
+    setRailDrawerOpen(open);
   }
 
   const sessionsShown = railLayout ? railOpen : railDrawerOpen;
 
-  function toggleRail() {
+  function toggleRail(search = false) {
     if (railLayout) {
-      const next = nextSessionRailPreference(railPreference);
+      const next = search ? "open" : nextSessionRailPreference(railPreference);
 
       writeSessionRailPreference(next);
       setRailPreference(next);
+
+      if (search && otherRightPanelOpen) setDesktopOpen(false);
     } else {
-      setRailDrawerOpen((open) => !open);
+      const open = search || !railDrawerOpen;
+
+      if (open && otherRightPanelOpen) setDesktopOpen(false);
+      changeDrawer(open);
     }
+
+    if (search) work.setSearchRequest((value) => value + 1);
   }
 
   const onToggleRail = useEffectEvent(toggleRail);
@@ -373,7 +389,7 @@ function BotPane({
   useEffect(() => {
     if (!isChat || !registerSessionRail) return;
 
-    registerSessionRail(() => onToggleRail());
+    registerSessionRail((search) => onToggleRail(search));
 
     return () => registerSessionRail(null);
   }, [isChat, registerSessionRail]);
@@ -406,43 +422,7 @@ function BotPane({
     [boardAttentionQuery.data?.taskAttention],
   );
 
-  const { bot, query, pins, limit } = work.filter;
-  const [search, setSearch] = useState(query.trim());
-
-  useEffect(() => {
-    const timer = setTimeout(() => setSearch(query.trim()), query.trim() ? 150 : 0);
-
-    return () => clearTimeout(timer);
-  }, [query]);
-
-  const workOptions = useMemo(
-    () =>
-      listWorkSessionsOptions({
-        query: {
-          botId: bot || undefined,
-          q: search || undefined,
-          pins: pins.join(",") || undefined,
-          limit: search ? undefined : limit,
-        },
-      }),
-    [bot, search, pins, limit],
-  );
-
-  const sessionsQuery = useQuery({
-    ...workOptions,
-    refetchInterval: refreshRunningSessions,
-    enabled: isChat && sessionsShown && search === query.trim(),
-    placeholderData: (data, previous) => {
-      const old = previous?.queryKey[0].query;
-
-      return old?.botId === workOptions.queryKey[0].query?.botId &&
-        old?.q === workOptions.queryKey[0].query?.q
-        ? data
-        : undefined;
-    },
-  });
-
-  const page = search === query.trim() ? sessionsQuery.data : undefined;
+  const { options: workOptions, page, loading, error, refetch } = useWorkQuery(isChat && sessionsShown);
   const view = useMemo(() => workView(bots, page, now), [bots, page, now]);
   const sessionShortcuts = view.shortcuts;
 
@@ -452,10 +432,10 @@ function BotPane({
     botId,
     currentSessionId: onMain ? undefined : openSession,
     now,
-    loading: search !== query.trim() || sessionsQuery.isPending || sessionsQuery.isPlaceholderData,
-    error: sessionsQuery.error,
+    loading,
+    error,
     onRetry: () => {
-      void sessionsQuery.refetch();
+      void refetch();
     },
   };
 
@@ -485,9 +465,16 @@ function BotPane({
 
         if (!match) return;
 
-        setRailDrawerOpen(false);
+        const link = workLink(match);
 
-        void navigate(workLink(match));
+        if (railDrawerOpen && link.to === "/board/$taskKey") {
+          setDrawerReturn(href);
+        } else {
+          setDrawerReturn(null);
+          setRailDrawerOpen(false);
+        }
+
+        void navigate(link);
 
         return;
       }
@@ -543,6 +530,10 @@ function BotPane({
     unreadKeys,
     attentionTasks,
     sessionShortcuts,
+    railDrawerOpen,
+    href,
+    setDrawerReturn,
+    setRailDrawerOpen,
     navigate,
   ]);
 
@@ -557,15 +548,8 @@ function BotPane({
   const botThinking =
     navModel.bots.find((entry) => entry.id === botId)?.status === "working" || Boolean(shown?.busy);
 
-  const mobileTrigger = (
-    <button
-      type="button"
-      onClick={openSwitcher}
-      aria-label={`Switch session: ${settings.bot.name}, ${sessionTitle}`}
-      aria-haspopup="dialog"
-      aria-expanded={switcherOpen}
-      className="flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-md px-1.5 py-0.5 text-center outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8"
-    >
+  const mobileTitle = (
+    <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-1.5 py-0.5 text-center">
       <span className="flex min-w-0 max-w-full items-center gap-1 text-xs text-muted-foreground">
         <BotAvatar bot={settings.bot} size={20} thinking={botThinking} className="size-5 shrink-0 text-xs" />
         <span className="truncate">{settings.bot.name}</span>
@@ -575,9 +559,8 @@ function BotPane({
         <span id="page-title" className="min-w-0 truncate outline-none">
           {sessionTitle}
         </span>
-        <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
       </span>
-    </button>
+    </div>
   );
 
   return (
@@ -597,20 +580,10 @@ function BotPane({
           <div className="flex min-w-0 flex-1 items-center">
             {isChat ? (
               phone ? (
-                mobileTrigger
+                mobileTitle
               ) : (
                 <div className="flex min-w-0 max-w-full items-center gap-1">
-                  <Link
-                    to="/b/$botId"
-                    params={{ botId }}
-                    aria-label={
-                      isMain ? `${settings.bot.name} Main chat` : `Back to ${settings.bot.name} Main chat`
-                    }
-                    title={
-                      isMain ? `${settings.bot.name} · Main chat` : `Back to ${settings.bot.name} Main chat`
-                    }
-                    className="flex min-h-8 min-w-0 max-w-36 shrink-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-sm text-muted-foreground outline-none transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                  >
+                  <span className="flex min-h-8 min-w-0 max-w-36 shrink-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-sm text-muted-foreground ">
                     <BotAvatar
                       bot={settings.bot}
                       size={28}
@@ -618,7 +591,7 @@ function BotPane({
                       className="size-7 shrink-0 text-xs"
                     />
                     <span className="min-w-0 truncate">{settings.bot.name}</span>
-                  </Link>
+                  </span>
                   <span className="shrink-0 text-muted-foreground/70 select-none" aria-hidden>
                     /
                   </span>
@@ -707,43 +680,35 @@ function BotPane({
           <div className="flex shrink-0 items-center justify-end gap-1">
             {isChat ? (
               <>
-                {!isMain && shown?.taskKey ? (
-                  <Link
-                    to="/board/$taskKey"
-                    params={{ taskKey: shown.taskKey }}
-                    title={shown.taskTitle || shown.taskKey}
-                    aria-label={
-                      shown.taskTitle ? `Task ${shown.taskKey}: ${shown.taskTitle}` : `Task ${shown.taskKey}`
-                    }
-                    className="inline-flex h-7 shrink-0 items-center rounded-full bg-secondary px-2 font-mono text-xs font-medium text-secondary-foreground transition-colors hover:bg-secondary/80 max-sm:h-8 max-sm:px-2.5"
-                  >
-                    {shown.taskKey}
-                  </Link>
-                ) : null}
-                <SessionToolsMenu
-                  bot={settings.bot}
-                  desktopAvailable={desktopEntryAvailable}
-                  desktopRunnerName={desktopRunnerName}
-                  showReadingWidth={!phone}
-                  onToggleDesktop={() => {
-                    if (!desktopOpen && remote) void refetchRunners();
-                    setDesktopOpen((value) => !value);
-                  }}
-                />
-                {!otherRightPanelOpen ? (
+                {!otherRightPanelOpen || !railLayout ? (
                   <Button
                     type="button"
                     variant="ghost"
-                    size="icon-sm"
-                    aria-label={sessionsShown ? "Collapse Work" : "Expand Work"}
-                    title={sessionsShown ? "Collapse Work (⌘⌥B)" : "Expand Work (⌘⌥B)"}
+                    size={railLayout ? "icon-sm" : "sm"}
+                    aria-label={railLayout ? (sessionsShown ? "Collapse Board" : "Expand Board") : undefined}
+                    title={sessionsShown ? "Collapse Board (⌘⌥B)" : "Expand Board (⌘⌥B)"}
                     aria-expanded={sessionsShown}
                     ref={railToggle}
                     aria-controls="chat-session-rail"
-                    onClick={toggleRail}
-                    className="size-8 shrink-0 text-muted-foreground hover:text-foreground aria-expanded:bg-transparent aria-expanded:text-muted-foreground hover:aria-expanded:bg-muted hover:aria-expanded:text-foreground dark:hover:aria-expanded:bg-muted/50"
+                    onClick={() => toggleRail()}
+                    className={cn(
+                      railLayout ? "size-8" : "min-h-11",
+                      " shrink-0 text-muted-foreground hover:text-foreground aria-expanded:bg-transparent aria-expanded:text-muted-foreground hover:aria-expanded:bg-muted hover:aria-expanded:text-foreground dark:hover:aria-expanded:bg-muted/50",
+                    )}
                   >
-                    <PanelRight className="size-4" aria-hidden />
+                    {railLayout ? (
+                      <PanelRight className="size-4" aria-hidden />
+                    ) : (
+                      <>
+                        Board{" "}
+                        {attentionCount > 0 && !sessionsShown && (
+                          <span className="rounded-full bg-orange-tint px-1.5 text-xs text-orange">
+                            {Math.min(attentionCount, 99)}
+                            {attentionCount > 99 ? "+" : ""}
+                          </span>
+                        )}
+                      </>
+                    )}
                     {showHints ? (
                       <ShortcutBadge
                         keys="⌘⌥B"
@@ -752,9 +717,17 @@ function BotPane({
                     ) : null}
                   </Button>
                 ) : null}
+                <SessionToolsMenu
+                  bot={settings.bot}
+                  desktopAvailable={desktopEntryAvailable}
+                  desktopRunnerName={desktopRunnerName}
+                  onToggleDesktop={() => {
+                    if (!desktopOpen && remote) void refetchRunners();
+                    setDesktopOpen((value) => !value);
+                  }}
+                />
               </>
             ) : null}
-            {activity}
           </div>
         </header>
         <div
@@ -800,16 +773,13 @@ function BotPane({
       ) : isChat && !otherRightPanelOpen ? (
         <SideDrawer
           open={railDrawerOpen}
-          onOpenChange={setRailDrawerOpen}
-          title="Work"
+          onOpenChange={changeDrawer}
+          title="Board"
+          sheet={phone}
+          initialFocus={work.searchRequest !== work.consumedSearchRef.current ? false : undefined}
           className="dex-session-drawer fixed inset-y-0 right-0 top-0 left-auto z-50 flex h-full w-96 max-w-[95vw] translate-x-0 translate-y-0 dex-anim-drawer-in-right flex-col gap-0 rounded-none border-l border-border bg-sidebar p-0 shadow-raised outline-none"
         >
-          <SessionRail
-            {...railProps}
-            drawer
-            open={railDrawerOpen}
-            onNavigate={() => setRailDrawerOpen(false)}
-          />
+          <SessionRail {...railProps} drawer open={railDrawerOpen} onNavigate={() => changeDrawer(false)} />
         </SideDrawer>
       ) : null}
     </InPaneContext.Provider>
