@@ -159,6 +159,43 @@ func (q *Queries) ListAutomationResults(ctx context.Context, arg ListAutomationR
 	return items, nil
 }
 
+const ownedAutomationByRun = `-- name: OwnedAutomationByRun :one
+SELECT a.id, a.bot_id, a.name, a.prompt, a.schedule, a.time_zone, a.enabled, a.next_due_at, a.created_at, a.updated_at, a.cwd, a.notification_route, a.runner_id, a.session, a.target_session_id, a.notification_target, a.user_id, a.account_grant FROM automations a
+JOIN automation_runs r ON r.automation_id = a.id
+WHERE r.id = ?1 AND a.user_id = ?2
+`
+
+type OwnedAutomationByRunParams struct {
+	RunID  string `json:"run_id"`
+	UserID string `json:"user_id"`
+}
+
+func (q *Queries) OwnedAutomationByRun(ctx context.Context, arg OwnedAutomationByRunParams) (Automation, error) {
+	row := q.db.QueryRowContext(ctx, ownedAutomationByRun, arg.RunID, arg.UserID)
+	var i Automation
+	err := row.Scan(
+		&i.ID,
+		&i.BotID,
+		&i.Name,
+		&i.Prompt,
+		&i.Schedule,
+		&i.TimeZone,
+		&i.Enabled,
+		&i.NextDueAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Cwd,
+		&i.NotificationRoute,
+		&i.RunnerID,
+		&i.Session,
+		&i.TargetSessionID,
+		&i.NotificationTarget,
+		&i.UserID,
+		&i.AccountGrant,
+	)
+	return i, err
+}
+
 const readAutomationResult = `-- name: ReadAutomationResult :execrows
 UPDATE automation_runs SET read_at = coalesce(read_at, ?1)
 WHERE automation_runs.id = ?2 AND automation_runs.status <> 'skipped'

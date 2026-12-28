@@ -18,6 +18,7 @@ import (
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/host/sysops"
 	"github.com/vaayne/dex/internal/server"
+	"github.com/vaayne/dex/internal/session"
 )
 
 func TestUserManagementRejectsLegacyAndNonAdminAccess(t *testing.T) {
@@ -40,7 +41,7 @@ func TestUserManagementRejectsLegacyAndNonAdminAccess(t *testing.T) {
 	defer sessions.Close(ctx)
 	system := sysops.New(sysops.Config{DB: conn, DataDir: root})
 	t.Cleanup(system.Close)
-	srv := httptest.NewServer(server.New(server.Config{AccountDB: conn, AccountChat: sessions.For, System: system}))
+	srv := httptest.NewServer(server.New(server.Config{AccountDB: conn, AccountChat: sessions.For, Sessions: session.New(conn, nil, nil, nil, nil), System: system}))
 	defer srv.Close()
 	call := func(token, method, path, body string, want int, out any) {
 		t.Helper()

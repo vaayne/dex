@@ -44,7 +44,7 @@ func (c *Chat) PinWeb(ctx context.Context, q *sqlc.Queries, s sqlc.Session, id s
 	if _, err := q.TaskDeliveryGrant(ctx, sqlc.TaskDeliveryGrantParams{UserID: s.UserID, SourceID: id}); err != nil {
 		return session.AccountWebGrant{}, cliScopeError(err)
 	}
-	ref, input, err := c.resolveSessionInput(ctx, q, s)
+	ref, input, err := resolveSessionInput(ctx, q, c.user, s)
 	if err != nil {
 		return session.AccountWebGrant{}, err
 	}

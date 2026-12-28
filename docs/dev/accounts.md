@@ -305,10 +305,14 @@ Save the Automation after a grant changes to authorize future scheduled
 runs. Old queued or running work cannot use the new grant. The Automation
 keeps past runs and results for the account.
 
-Account Automations use Web results. Host project paths, Runner selections
-and channel notification targets are blocked. Existing schedules keep their
-settings and history on upgrade. Save an existing Automation to authorize
-its future scheduled runs.
+Automation results stay in the initiating account. An administrator can
+choose a host project and send results to a paired channel for a Bot they
+own. The run records its host and channel grant. Admission and channel
+delivery check the initiating account and the recorded grant again.
+
+Existing schedules keep their settings and history on upgrade. A due
+schedule without a host or model grant needs the account owner to save
+the Automation again. Check the run history for skipped work.
 
 Event subscriptions, deliveries, credentials, preferences and Held Events
 belong to the initiating account. The embedded webhook accepts signed

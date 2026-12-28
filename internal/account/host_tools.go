@@ -42,10 +42,11 @@ func (c *Chat) SetOnePassword(ctx context.Context, input settings.OnePasswordInp
 	return c.OnePassword(ctx)
 }
 
-func (c *Chat) openHostExecution(ctx context.Context, call engine.TaskContext) (env.ExecutionEnv, func(), error) {
+func (c *Chat) openHostExecution(ctx context.Context, call engine.TaskContext, extra map[string]string, all bool) (env.ExecutionEnv, vault.Snapshot, func(), error) {
+	var snapshot vault.Snapshot
 	handle, cwd, err := c.openHostTool(ctx, call)
 	if err != nil {
-		return nil, nil, err
+		return nil, snapshot, nil, err
 	}
 	release := func() { _ = handle.Close(context.WithoutCancel(ctx)) }
 	var vars map[string]string
@@ -53,16 +54,35 @@ func (c *Chat) openHostExecution(ctx context.Context, call engine.TaskContext) (
 		credentials, err := settings.HostOnePassword(ctx, c.q)
 		if err != nil {
 			release()
-			return nil, nil, err
+			return nil, snapshot, nil, err
 		}
 		vars = c.bots.HostCommandEnv(ctx, credentials)
+	}
+	if c.vault != nil && (all || len(extra) != 0) {
+		snapshot, err = c.vault.LoadWorkspace(ctx, call.BotID)
+		if err != nil {
+			release()
+			return nil, snapshot, nil, err
+		}
+	}
+	resolved, err := snapshot.CommandEnv(extra, all)
+	if err != nil {
+		release()
+		return nil, snapshot, nil, err
+	}
+	if len(resolved) > 0 {
+		if vars == nil {
+			vars = resolved
+		} else {
+			maps.Copy(vars, resolved)
+		}
 	}
 	execution, err := handle.Env(ctx, cwd, vars)
 	if err != nil {
 		release()
-		return nil, nil, err
+		return nil, snapshot, nil, err
 	}
-	return execution, release, nil
+	return execution, snapshot, release, nil
 }
 
 func (c *Chat) previewRunner(ctx context.Context, call engine.TaskContext, id string) (*outbound.Client, error) {
@@ -122,6 +142,77 @@ func (c *Chat) openHostTool(ctx context.Context, call engine.TaskContext) (runne
 	}
 	if s.UserID != c.user || s.AbortPending != 0 {
 		return nil, "", ErrDenied
+	}
+	if call.AccountOrigin == "automation" {
+		grant, err := CheckAutomationRun(ctx, c.q, s, call.SourceRequestID)
+		if err != nil {
+			return nil, "", err
+		}
+		if grant != call.AccountGrant {
+			return nil, "", ErrDenied
+		}
+		run, err := c.q.GetAutomationRun(ctx, call.SourceRequestID)
+		if err != nil {
+			return nil, "", err
+		}
+		if run.RunnerID != binding.ID {
+			return nil, "", ErrDenied
+		}
+		cwd := run.Cwd
+		var handle runner.Handle
+		if binding.ID == runner.LocalID {
+			cwd, err = c.resolveLocalProject(ctx, call.BotID, cwd)
+			if err == nil {
+				handle, err = runner.NewLocalProvider(c.dir, "").Open(ctx, call.BotID, binding.ID)
+			}
+		} else if binding.HostRevision != "" && c.hostEnvs != nil {
+			handle, err = c.hostEnvs.Open(ctx, s.BotID, binding.ID)
+		} else {
+			return nil, "", ErrDenied
+		}
+		if err != nil {
+			return nil, "", err
+		}
+		if _, err := CheckAutomationRun(ctx, c.q, s, call.SourceRequestID); err != nil {
+			_ = handle.Close(context.WithoutCancel(ctx))
+			return nil, "", err
+		}
+		return handle, cwd, nil
+	}
+	if binding.HostRevision != "" {
+		if c.hostEnvs == nil || auth.CLI != nil {
+			return nil, "", ErrDenied
+		}
+		active, err := sessionRunnerGrant(ctx, c.q, s)
+		cwd := s.Cwd
+		if err == nil && active.ID == "" {
+			active, err = c.defaultHostRunner(ctx, c.q, s)
+			if err == nil && cwd == "" {
+				row, err := c.q.GetBot(ctx, s.BotID)
+				if err != nil {
+					return nil, "", err
+				}
+				cwd = row.Cwd
+			}
+		}
+		if err != nil {
+			return nil, "", err
+		}
+		if active != binding {
+			return nil, "", ErrDenied
+		}
+		if err := authorizeChatModel(ctx, c.q, s.UserID, call.BotID, call.AccountModel, call.AccountGrant); err != nil {
+			return nil, "", err
+		}
+		handle, err := c.hostEnvs.Open(ctx, s.BotID, binding.ID)
+		if err != nil {
+			return nil, "", err
+		}
+		if err := binding.check(ctx, c.q, s.UserID); err != nil {
+			_ = handle.Close(context.WithoutCancel(ctx))
+			return nil, "", err
+		}
+		return handle, cwd, nil
 	}
 	active, cwd, err := c.cliLocation(ctx, c.q, s, call.BotID, binding.ID)
 	if err != nil {

@@ -178,10 +178,10 @@ func (s *Service) write(ctx context.Context, apply func(*Service) error) error {
 	return nil
 }
 
-func (s *Service) checkInput(in Input) error {
+func (s *Service) checkInput(ctx context.Context, botID string, in Input) error {
 	if s.account != nil && (in.Cwd != "" || in.RunnerID != "" ||
 		in.Notification != nil && (in.Notification.Mode != "none" || in.Notification.TargetID != "")) {
-		return s.account.Denied
+		return s.account.Host(ctx, s.q, s.owner(), botID)
 	}
 	return nil
 }
@@ -194,7 +194,10 @@ func (s *Service) pin(ctx context.Context, row *sqlc.Automation) error {
 	if err != nil {
 		return err
 	}
-	row.AccountGrant, err = s.account.Pin(ctx, s.q, *row, conv)
+	row.AccountGrant, _, err = s.account.Pin(ctx, s.q, *row, conv)
+	if errors.Is(err, session.ErrAutomationNoModel) || errors.Is(err, session.ErrAutomationRunnerRemoved) {
+		return nil
+	}
 	return err
 }
 
@@ -302,7 +305,7 @@ func (s *Service) Create(ctx context.Context, botID string, in Input) (Automatio
 }
 
 func (s *Service) create(ctx context.Context, botID string, in Input) (Automation, error) {
-	if err := s.checkInput(in); err != nil {
+	if err := s.checkInput(ctx, botID, in); err != nil {
 		return Automation{}, err
 	}
 	in, loc, err := clean(in)
@@ -352,7 +355,7 @@ func (s *Service) Update(ctx context.Context, botID string, id string, in Input)
 }
 
 func (s *Service) update(ctx context.Context, botID string, id string, in Input) (Automation, error) {
-	if err := s.checkInput(in); err != nil {
+	if err := s.checkInput(ctx, botID, in); err != nil {
 		return Automation{}, err
 	}
 	in, loc, err := clean(in)
@@ -433,7 +436,13 @@ func (s *Service) project(ctx context.Context, botID string, in Input, saved sql
 	if in.Cwd == "" || (in.Cwd == saved.Cwd && in.RunnerID == saved.RunnerID) {
 		return in.Cwd, nil
 	}
-	cwd, err := s.resolveProject(ctx, botID, in.RunnerID, in.Cwd)
+	resolve := s.resolveProject
+	if resolve == nil && s.account != nil {
+		resolve = func(ctx context.Context, bot, runner, path string) (string, error) {
+			return s.account.Project(ctx, s.owner(), bot, runner, path)
+		}
+	}
+	cwd, err := resolve(ctx, botID, in.RunnerID, in.Cwd)
 	if errors.Is(err, runner.ErrInvalidPath) {
 		return "", fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
@@ -528,9 +537,17 @@ func (s *Service) ListTargetCandidates(ctx context.Context, botID string) ([]sql
 	if err != nil {
 		return nil, err
 	}
+	hostAllowed := false
+	if s.account != nil {
+		err := s.account.Host(ctx, s.q, s.owner(), botID)
+		if err != nil && !errors.Is(err, s.account.Denied) {
+			return nil, err
+		}
+		hostAllowed = err == nil
+	}
 	targets := rows[:0]
 	for _, row := range rows {
-		if s.account != nil && (row.Cwd != "" || row.RunnerID != "" ||
+		if s.account != nil && (!hostAllowed && (row.Cwd != "" || row.RunnerID != "") ||
 			row.ChannelKey != session.MainKey && !strings.HasPrefix(row.ChannelKey, "chat:")) {
 			continue
 		}
@@ -651,7 +668,7 @@ func (s *Service) RunNow(ctx context.Context, botID string, id string) (Run, err
 	if err != nil {
 		return Run{}, err
 	}
-	input, err := s.preflight(ctx, row)
+	input, err := s.preflight(ctx, row, false)
 	if err != nil {
 		return Run{}, err
 	}
@@ -691,7 +708,7 @@ func (s *Service) check(ctx context.Context, row sqlc.Automation, now time.Time)
 	latest := sched.latest(anchor, now, anchor, loc)
 	input := session.AutomationInput{Expected: row, Skip: session.RoutineSkipMissed}
 	if now.Sub(latest) <= grace {
-		input, err = s.preflight(ctx, row)
+		input, err = s.preflight(ctx, row, true)
 		if err != nil {
 			return err
 		}
@@ -742,15 +759,27 @@ func (s *Service) admit(ctx context.Context, input session.AutomationInput, due 
 
 // Preflight performs network I/O outside the input transaction. Never open a
 // Sandbox or Outbound Machine here: that would start the run's work.
-func (s *Service) preflight(ctx context.Context, row sqlc.Automation) (session.AutomationInput, error) {
-	if s.account != nil {
-		return session.AutomationInput{Expected: row}, nil
+func (s *Service) preflight(ctx context.Context, row sqlc.Automation, scheduled bool) (session.AutomationInput, error) {
+	target := session.AutomationInput{Expected: row}
+	var project session.ScheduledProject
+	if s.account == nil {
+		var err error
+		_, project, target.Skip, err = session.ResolveAutomation(ctx, s.q, row)
+		if err != nil || target.Skip != "" {
+			return target, err
+		}
+	} else {
+		conv, err := session.AccountAutomationTarget(ctx, s.q, row, s.account.Denied)
+		if err != nil {
+			return target, nil
+		}
+		grant, effective, err := s.account.Pin(ctx, s.q, row, conv)
+		if err != nil || scheduled && grant != row.AccountGrant {
+			return target, nil
+		}
+		project, target.PreflightGrant = effective, grant
 	}
-	_, project, skip, err := session.ResolveAutomation(ctx, s.q, row)
-	target := session.AutomationInput{Expected: row, Target: project, Skip: skip}
-	if err != nil || skip != "" {
-		return target, err
-	}
+	target.Target = project
 	if project.Kind == runner.KindSSH && s.probe != nil {
 		if err := s.probe(ctx, row.BotID, project.RunnerID); err != nil {
 			// Never store host details or credentials from a probe error.

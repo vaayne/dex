@@ -5,9 +5,16 @@ SELECT * FROM runners ORDER BY created_at, id;
 SELECT * FROM runners WHERE id = ?;
 
 -- name: CreateRunner :one
-INSERT INTO runners (id, name, kind, config, secret, created_at, updated_at, description)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO runners (id, name, kind, config, secret, created_at, updated_at, description, owner_id)
+SELECT @id, @name, @kind, @config, @secret, @created_at, @updated_at, @description, u.id
+FROM users u WHERE u.id=coalesce(nullif(CAST(@owner_id AS TEXT),''),'owner')
+  AND u.role='admin' AND u.disabled_at IS NULL
 RETURNING *;
+
+-- name: ListOwnedHostRunners :many
+SELECT runners.* FROM runners JOIN users ON users.id=runners.owner_id
+WHERE owner_id=? AND users.role='admin' AND users.disabled_at IS NULL AND runners.kind IN ('ssh','e2b')
+ORDER BY runners.name,runners.id;
 
 -- name: UpdateRunner :one
 UPDATE runners

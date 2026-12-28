@@ -43,7 +43,7 @@ func TestUserLosesOpenTranscriptWhenIdentityExpires(t *testing.T) {
 				t.Fatal(err)
 			}
 			started, release := make(chan struct{}, 1), make(chan struct{})
-			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				select {
 				case started <- struct{}{}:
 				case <-r.Context().Done():

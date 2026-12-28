@@ -104,7 +104,8 @@ func ToolExtension(botID string, cli engine.CLITools, handlers ToolHandlers) *en
 	idSchema := map[string]any{"type": "object", "properties": map[string]any{"id": str()}, "required": []string{"id"}, "additionalProperties": false}
 	var tools []*durable.ToolRegistration
 	add := func(readOnly bool, name, desc string, schema map[string]any, invoke func(context.Context, engine.TaskContext, ToolPatch) (any, error)) {
-		tools = append(tools, engine.NewContextJSONTool(name, desc, schema, true, invoke).CLINative(botID, cli, readOnly))
+		tool := engine.NewContextJSONTool(name, desc, schema, true, invoke)
+		tools = append(tools, cli.Expose(tool.AccountNative(botID), tool, readOnly))
 	}
 	unavailable := errors.New("automation service is unavailable")
 	add(true, "automation_list", "List this bot's automations and latest results. Resolve an existing automation before changing it.", map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}, func(ctx context.Context, c engine.TaskContext, _ ToolPatch) (any, error) {

@@ -135,8 +135,10 @@ func (q *Queries) CountPendingBot(ctx context.Context, botID string) (int64, err
 }
 
 const createRunner = `-- name: CreateRunner :one
-INSERT INTO runners (id, name, kind, config, secret, created_at, updated_at, description)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO runners (id, name, kind, config, secret, created_at, updated_at, description, owner_id)
+SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, u.id
+FROM users u WHERE u.id=coalesce(nullif(CAST(?9 AS TEXT),''),'owner')
+  AND u.role='admin' AND u.disabled_at IS NULL
 RETURNING id, name, kind, config, secret, created_at, updated_at, description, owner_id, shareable, cleanup_required
 `
 
@@ -149,6 +151,7 @@ type CreateRunnerParams struct {
 	CreatedAt   int64  `json:"created_at"`
 	UpdatedAt   int64  `json:"updated_at"`
 	Description string `json:"description"`
+	OwnerID     string `json:"owner_id"`
 }
 
 func (q *Queries) CreateRunner(ctx context.Context, arg CreateRunnerParams) (Runner, error) {
@@ -161,6 +164,7 @@ func (q *Queries) CreateRunner(ctx context.Context, arg CreateRunnerParams) (Run
 		arg.CreatedAt,
 		arg.UpdatedAt,
 		arg.Description,
+		arg.OwnerID,
 	)
 	var i Runner
 	err := row.Scan(
@@ -393,6 +397,47 @@ func (q *Queries) ListDefaultSessionPending(ctx context.Context, botID string) (
 			&i.StopRequested,
 			&i.ParentRequestID,
 			&i.ExecutionID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOwnedHostRunners = `-- name: ListOwnedHostRunners :many
+SELECT runners.id, runners.name, runners.kind, runners.config, runners.secret, runners.created_at, runners.updated_at, runners.description, runners.owner_id, runners.shareable, runners.cleanup_required FROM runners JOIN users ON users.id=runners.owner_id
+WHERE owner_id=? AND users.role='admin' AND users.disabled_at IS NULL AND runners.kind IN ('ssh','e2b')
+ORDER BY runners.name,runners.id
+`
+
+func (q *Queries) ListOwnedHostRunners(ctx context.Context, ownerID string) ([]Runner, error) {
+	rows, err := q.db.QueryContext(ctx, listOwnedHostRunners, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Runner{}
+	for rows.Next() {
+		var i Runner
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Kind,
+			&i.Config,
+			&i.Secret,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Description,
+			&i.OwnerID,
+			&i.Shareable,
+			&i.CleanupRequired,
 		); err != nil {
 			return nil, err
 		}

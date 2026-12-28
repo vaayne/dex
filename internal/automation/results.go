@@ -3,6 +3,7 @@ package automation
 import (
 	"context"
 	"database/sql"
+	"errors"
 
 	"github.com/vaayne/dex/internal/db/sqlc"
 )
@@ -56,6 +57,18 @@ func (s *Service) DismissResult(ctx context.Context, id string) error {
 
 func (s *Service) markResult(ctx context.Context, id string, dismiss bool) error {
 	return s.write(ctx, func(sc *Service) error {
+		if sc.account != nil {
+			owner, err := sc.q.OwnedAutomationByRun(ctx, sqlc.OwnedAutomationByRunParams{RunID: id, UserID: sc.owner()})
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
+			if err != nil {
+				return err
+			}
+			if err := sc.pin(ctx, &owner); err != nil {
+				return err
+			}
+		}
 		now := sql.NullInt64{Int64: sc.now().UnixMilli(), Valid: true}
 		var n int64
 		var err error

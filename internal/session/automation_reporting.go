@@ -154,7 +154,14 @@ func (s *Service) settleIn(ctx context.Context, q *sqlc.Queries, ledger *tasksvc
 		if err != nil {
 			return settlement{}, err
 		}
-		if s.accountAutomation == nil && !routineCanceled(event.Status, event.Reason) {
+		notify := s.accountAutomation == nil
+		if s.accountAutomation != nil && event.Reason != s.accountAutomation.Denied.Error() {
+			notify, err = s.accountAutomation.CanNotify(ctx, q, conv, id)
+			if err != nil {
+				return settlement{}, err
+			}
+		}
+		if notify && !routineCanceled(event.Status, event.Reason) {
 			if err = queueAutomationOutbox(ctx, q, id, conv.ID, now, attachment, s.channelPolicy.ShapeAttachment); err != nil {
 				return settlement{}, err
 			}

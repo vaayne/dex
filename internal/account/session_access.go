@@ -134,14 +134,14 @@ func (c *Chat) sessionInput(ctx context.Context, q *sqlc.Queries, s sqlc.Session
 	if !writable {
 		return engine.Ref{}, engine.Input{}, ErrDenied
 	}
-	return c.resolveSessionInput(ctx, q, s)
+	return resolveSessionInput(ctx, q, c.user, s)
 }
 
-func (c *Chat) resolveSessionInput(ctx context.Context, q *sqlc.Queries, s sqlc.Session) (engine.Ref, engine.Input, error) {
-	if s.UserID != c.user || s.AbortPending != 0 {
+func resolveSessionInput(ctx context.Context, q *sqlc.Queries, user string, s sqlc.Session) (engine.Ref, engine.Input, error) {
+	if s.UserID != user || s.AbortPending != 0 {
 		return engine.Ref{}, engine.Input{}, ErrDenied
 	}
-	scope := sqlc.ExecutionWorkspaceParams{UserID: c.user, BotID: s.BotID}
+	scope := sqlc.ExecutionWorkspaceParams{UserID: user, BotID: s.BotID}
 	runtime, err := q.ExecutionWorkspace(ctx, scope)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrDenied
@@ -156,14 +156,14 @@ func (c *Chat) resolveSessionInput(ctx context.Context, q *sqlc.Queries, s sqlc.
 	model := engine.ModelRef{Provider: s.ModelProvider, ModelID: s.ModelID}
 	thinking := s.ThinkingLevel
 	if model == (engine.ModelRef{}) && s.ChannelKey != session.MainKey {
-		main, err := q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{UserID: c.user, BotID: s.BotID, ChannelKey: session.MainKey})
+		main, err := q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{UserID: user, BotID: s.BotID, ChannelKey: session.MainKey})
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return engine.Ref{}, engine.Input{}, err
 		}
 		model = engine.ModelRef{Provider: main.ModelProvider, ModelID: main.ModelID}
 		thinking = main.ThinkingLevel
 	}
-	if model == (engine.ModelRef{}) && bot.OwnerID == c.user {
+	if model == (engine.ModelRef{}) && bot.OwnerID == user {
 		model = engine.ModelRef{Provider: bot.ModelProvider, ModelID: bot.ModelID}
 		thinking = bot.ThinkingLevel
 	}

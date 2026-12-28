@@ -192,6 +192,6 @@ test.each([true, false])(
     expect(sidebar).toContain('aria-label="Settings"');
     expect(sidebar).toContain('aria-label="Workspace"');
     expect(sidebar).toContain('href="/board"');
-    expect(sidebar).toContain('aria-label="Search bots and sessions"');
+    expect(sidebar).toContain('aria-label="Search workspace"');
   },
 );

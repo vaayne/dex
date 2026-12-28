@@ -492,6 +492,13 @@ func (s *Service) notificationRoute(ctx context.Context, q *sqlc.Queries, conv s
 
 // WakeAutomationOutbox nudges channel delivery after commit without waking any conversation.
 func (s *Service) WakeAutomationOutbox(ctx context.Context, runID string) {
+	if s.accountAutomation != nil {
+		row, err := s.q.GetOutboxMessage(ctx, "automation:"+runID)
+		if err == nil && row.Status == "pending" {
+			s.accountAutomation.Notify(row.BotID, row.Peer)
+		}
+		return
+	}
 	if s.notify != nil {
 		if peer, err := s.q.GetPendingAutomationOutboxPeer(ctx, "remind:"+runID); err == nil {
 			s.notify(peer)
@@ -599,9 +606,14 @@ func queueAutomationOutbox(ctx context.Context, q *sqlc.Queries, runID string, c
 	if !failure {
 		topicKey = "automation:" + run.AutomationID
 	}
+	identity := ChannelContext{AccountID: info.AccountID}
+	if sender, ok := strings.CutPrefix(info.Peer, "telegram:"); ok {
+		identity.SenderID = sender
+	}
 	chCtx, err := json.Marshal(struct {
-		AccountID string `json:"accountId"`
-	}{AccountID: info.AccountID})
+		ChannelContext       `json:",inline"`
+		AutomationGeneration string `json:"automationGeneration,omitempty"`
+	}{ChannelContext: identity, AutomationGeneration: info.Generation})
 	if err != nil {
 		return err
 	}

@@ -6,6 +6,7 @@ import (
 	"maps"
 	"time"
 
+	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/harness/durable"
 	"github.com/vaayne/dex/harness/env"
 	"github.com/vaayne/dex/harness/tools"
@@ -44,21 +45,54 @@ type hostToolAPI struct {
 func (a hostToolAPI) Env() env.ExecutionEnv { return a.execution }
 
 // AccountBash requires the originating turn's authorization before opening the host.
-func AccountBash(runtime string, authorize func(context.Context, TaskContext) (env.ExecutionEnv, func(), error)) *Extension {
+func AccountBash(runtime string, authorize func(context.Context, TaskContext, map[string]string, bool) (env.ExecutionEnv, vault.Snapshot, func(), error)) *Extension {
 	tool := tools.CreateBashTool(nil)
 	tool.PrepareArguments = bashDefaultTimeout(600)
+	properties, _ := tool.Parameters["properties"].(map[string]any)
+	properties["env"] = CommandEnvSchema("Environment variables for this call only. Use vault:NAME for secrets.")
+	properties["vault"] = CommandVaultSchema()
 	execute := tool.Execute
 	tool.Execute = func(ctx context.Context, args any, api durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
 		call, err := accountToolContext(ctx, api, runtime, false)
 		if err != nil {
 			return durable.ToolExecutionResult{}, err
 		}
-		execution, release, err := authorize(ctx, call)
+		input, err := durable.FromJSONValue[map[string]any](args)
+		if err != nil {
+			return durable.ToolExecutionResult{}, err
+		}
+		extra, err := durable.FromJSONValue[map[string]string](input["env"])
+		if err != nil {
+			return durable.ToolExecutionResult{}, err
+		}
+		all, _ := input["vault"].(bool)
+		input = maps.Clone(input)
+		delete(input, "env")
+		delete(input, "vault")
+		execution, secrets, release, err := authorize(ctx, call, extra, all)
 		if err != nil {
 			return durable.ToolExecutionResult{}, err
 		}
 		defer release()
-		return execute(ctx, args, hostToolAPI{ToolExecutionAPI: api, execution: execution})
+		if !secrets.HasMask() {
+			return execute(ctx, input, hostToolAPI{ToolExecutionAPI: api, execution: execution})
+		}
+		// Keep raw command output out of the durable progress stream. Mask the
+		// bounded output after chunks have been collected.
+		result, err := execute(ctx, input, newRunnerToolAPI(execution, tool))
+		for i, block := range result.Output {
+			if part, ok := block.(ai.TextContent); ok {
+				part.Text = secrets.Mask(part.Text)
+				result.Output[i] = part
+			}
+		}
+		for i := range result.Diagnostics {
+			result.Diagnostics[i].Message = secrets.Mask(result.Diagnostics[i].Message)
+		}
+		if result.HasStructuredOutput {
+			result.StructuredOutput = maskVaultJSON(result.StructuredOutput, secrets)
+		}
+		return result, err
 	}
 	return &Extension{Name: "account-host-command", Tools: []*durable.ToolRegistration{tool}}
 }

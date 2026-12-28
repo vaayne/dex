@@ -24,15 +24,28 @@ WHERE b.id = ?;
 -- name: SetPrimaryNotificationTarget :execrows
 UPDATE bots SET primary_notification_target = ? WHERE id = ?;
 
+-- name: AutomationDestination :one
+SELECT CAST(a.id AS TEXT) AS id, coalesce(b.generation,'') AS generation
+FROM bot_workspaces w
+JOIN bots bot ON bot.id=w.bot_id AND bot.owner_id=w.user_id
+JOIN configured_channel_addresses a ON a.bot_id=w.runtime_id AND a.id =
+    CASE CAST(@route AS TEXT)
+    WHEN 'default' THEN coalesce(w.primary_notification_target,bot.primary_notification_target)
+    WHEN 'target' THEN @target END
+LEFT JOIN account_channel_bindings b ON b.runtime_id=w.runtime_id AND b.platform=a.platform
+WHERE w.user_id=@user_id AND w.bot_id=@bot_id;
+
 -- name: GetAutomationOutboxInfo :one
 -- The run ID is the ID of its submission, which keeps the final answer of the run.
 SELECT a.name, a.bot_id, CAST(b.account_id AS TEXT) AS account_id, CAST(b.peer AS TEXT) AS peer,
-    CAST(COALESCE(s.answer, '') AS TEXT) AS answer
+    CAST(COALESCE(s.answer, '') AS TEXT) AS answer, coalesce(c.generation,'') AS generation
 FROM automation_runs r
 JOIN automations a ON a.id = r.automation_id
 JOIN bots bot ON bot.id = a.bot_id
-JOIN configured_channel_addresses b ON b.bot_id = a.bot_id AND b.id =
-    CASE a.notification_route WHEN 'default' THEN bot.primary_notification_target WHEN 'target' THEN a.notification_target END
+LEFT JOIN bot_workspaces w ON w.bot_id=a.bot_id AND w.user_id=a.user_id
+JOIN configured_channel_addresses b ON b.bot_id = coalesce(w.runtime_id,a.bot_id) AND b.id =
+    CASE a.notification_route WHEN 'default' THEN coalesce(w.primary_notification_target,bot.primary_notification_target) WHEN 'target' THEN a.notification_target END
+LEFT JOIN account_channel_bindings c ON c.runtime_id=w.runtime_id AND c.platform=b.platform
 LEFT JOIN submissions s ON s.id = r.id
 WHERE r.id = ?;
 

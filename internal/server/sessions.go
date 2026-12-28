@@ -117,7 +117,7 @@ func (h *handler) sessionList(ctx context.Context, botID string, sessions []sess
 			}
 			item := &out.Sessions[i]
 			item.ReadOnly = new(readOnly)
-			accountSessionLocation(item, row, binding, !readOnly && c.RunnerEditable)
+			accountSessionLocation(ctx, item, row, binding, !readOnly && c.RunnerEditable)
 		}
 	}
 	for i, activity := range h.sessionActivities(ctx, sources) {

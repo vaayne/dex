@@ -390,11 +390,18 @@ func TestUserManagesAccountAutomation(t *testing.T) {
 		}) {
 			t.Fatalf("run history exposed a provisional result: %+v", items)
 		}
-		total := len(runs())
-		waitCursor(dueNow())
-		if len(runs()) != total || modelCalls.Load() != calls {
-			t.Fatal("revoked schedule started an Automation")
+		assertSkippedSchedule := func() {
+			t.Helper()
+			due := dueNow()
+			waitCursor(due)
+			if !slices.ContainsFunc(runs(), func(r automation.Run) bool {
+				return r.DueAt == due && r.Status == "skipped" && r.SessionID == 0 &&
+					r.Reason == "save the Automation to authorize its schedule" && r.Summary == ""
+			}) || modelCalls.Load() != calls {
+				t.Fatal("revoked schedule did not record a skip without starting an Automation")
+			}
 		}
+		assertSkippedSchedule()
 		if err := grant.Set(ctx, conn, true); err != nil {
 			t.Fatal(err)
 		}
@@ -405,9 +412,9 @@ func TestUserManagesAccountAutomation(t *testing.T) {
 			denied.Reason != account.ErrDenied.Error() || denied.Summary != "" {
 			t.Fatalf("late Automation result: %+v, %+v, %v", denied, sub, err)
 		}
-		waitCursor(dueNow())
-		if len(runs()) != total || modelCalls.Load() != calls || len(results(member, true)) != 2 {
-			t.Fatal("replacement grant revived the prior schedule or delivered its old result")
+		assertSkippedSchedule()
+		if len(results(member, true)) != 2 {
+			t.Fatal("replacement grant delivered the old result")
 		}
 		request(member, http.MethodPut, path, input, nil, http.StatusOK)
 	}

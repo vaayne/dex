@@ -14,21 +14,22 @@ import (
 
 // AccountAutomationExecution binds Automations to the initiating user's engine and grants.
 type AccountAutomationExecution struct {
-	Pin    func(context.Context, *sqlc.Queries, sqlc.Automation, sqlc.Session) (string, error)
-	Check  func(context.Context, *sqlc.Queries, sqlc.Session, string) (string, error)
-	Submit func(context.Context, sqlc.Session, engine.Input, string) (*engine.Submission, error)
-	Denied error
+	Pin       func(context.Context, *sqlc.Queries, sqlc.Automation, sqlc.Session) (string, ScheduledProject, error)
+	Check     func(context.Context, *sqlc.Queries, sqlc.Session, string) (string, error)
+	Submit    func(context.Context, sqlc.Session, engine.Input, string) (*engine.Submission, error)
+	Host      func(context.Context, *sqlc.Queries, string, string) error
+	Project   func(context.Context, string, string, string, string) (string, error)
+	CanNotify func(context.Context, *sqlc.Queries, sqlc.Session, string) (bool, error)
+	Notify    func(string, string)
+	Denied    error
 }
 
 func (s *Service) ConfigureAccountAutomations(execution *AccountAutomationExecution) {
 	s.accountAutomation = execution
 }
 
-// AccountAutomationTarget resolves a personal Session without consulting a host Runner.
+// AccountAutomationTarget resolves a personal Session. Pin checks its Runner.
 func AccountAutomationTarget(ctx context.Context, q *sqlc.Queries, a sqlc.Automation, denied error) (sqlc.Session, error) {
-	if a.RunnerID != "" || a.Cwd != "" || a.NotificationRoute != "none" || a.NotificationTarget.Valid {
-		return sqlc.Session{}, denied
-	}
 	switch a.Session {
 	case "new", "reuse":
 		return sqlc.Session{}, nil
@@ -45,7 +46,7 @@ func AccountAutomationTarget(ctx context.Context, q *sqlc.Queries, a sqlc.Automa
 	if err != nil {
 		return conv, err
 	}
-	if conv.RunnerID != "" || conv.Cwd != "" || conv.AbortPending != 0 {
+	if conv.AbortPending != 0 {
 		return conv, denied
 	}
 	ok, err := AutomationTargetEligible(ctx, q, conv, a.BotID)
@@ -89,7 +90,7 @@ func (s *Service) admitAccountAutomation(parent context.Context, p sqlc.ListPend
 	input := engine.Input{
 		RequestID: current.ID, Content: current.Content, Kind: nativeKind(current.Source), WhenBusy: current.WhenBusy,
 		Origin: "automation", Source: "dex:" + conv.BotID + "/automation",
-		ModelSuffix: "\n\n" + automationLimits + " " + routineCheckRules,
+		ModelSuffix: BoundRoutineCheckSuffix,
 		BeforeAdmission: func(ctx context.Context) error {
 			if _, err := auth.Check(ctx, s.q, conv, current.ID); err != nil {
 				return err

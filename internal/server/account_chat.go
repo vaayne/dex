@@ -116,7 +116,7 @@ func (h *accountHandler) main(ctx context.Context, bot string, id int64) (api.Se
 	}
 	out := sessionView(view)
 	out.ReadOnly = new(readOnly)
-	accountSessionLocation(&out, s, binding, !readOnly && view.RunnerEditable)
+	accountSessionLocation(ctx, &out, s, binding, !readOnly && view.RunnerEditable)
 	h.sessionActivities(ctx, []sessionActivitySource{{owner: bot, Session: view}})[0].apply(&out)
 	return out, nil
 }
@@ -144,9 +144,9 @@ func (h *accountHandler) GetSession(ctx context.Context, req api.GetSessionReque
 	return api.GetSession200JSONResponse(out), err
 }
 
-func accountSessionLocation(out *api.Session, s sqlc.Session, binding string, editable bool) {
+func accountSessionLocation(ctx context.Context, out *api.Session, s sqlc.Session, binding string, editable bool) {
 	out.RunnerEditable = editable
-	if binding != "" {
+	if binding != "" || requester(ctx).role == "admin" && s.UserID == accountID(ctx) && localRunner(s.RunnerID) {
 		out.RunnerId, out.Cwd = optional(s.RunnerID), s.Cwd
 	} else {
 		out.RunnerId, out.Cwd = nil, ""
@@ -178,7 +178,7 @@ func (h *accountHandler) accountSession(ctx context.Context, bot string, id int6
 		return api.Session{}, err
 	}
 	out := sessionView(view)
-	accountSessionLocation(&out, s, binding, !readOnly && view.RunnerEditable)
+	accountSessionLocation(ctx, &out, s, binding, !readOnly && view.RunnerEditable)
 	h.sessionActivities(ctx, []sessionActivitySource{{owner: s.BotID, Session: view}})[0].apply(&out)
 	out.ReadOnly = new(readOnly)
 	return out, nil

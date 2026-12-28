@@ -1419,9 +1419,7 @@ func (s *Service) settle(ctx context.Context, id string, event engine.Outcome) e
 	}
 	if result.automation {
 		s.Changes.PublishFor(result.automationUser, change.TopicAutomations)
-		if s.accountAutomation == nil {
-			s.WakeAutomationOutbox(ctx, id)
-		}
+		s.WakeAutomationOutbox(ctx, id)
 	}
 	receiptTrace(result.sessionID, id).InfoContext(ctx, "session input", "phase", "settled", "reason", settlementTraceReason(event))
 	s.coordinationMu.Lock()

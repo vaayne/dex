@@ -17,6 +17,11 @@ WHERE a.user_id = @user_id AND r.status <> 'skipped' AND (r.outcome = 'failed' O
     AND (r.dismissed_at IS NULL OR sqlc.arg(include_dismissed) = 1)
 ORDER BY r.created_at DESC, r.id DESC;
 
+-- name: OwnedAutomationByRun :one
+SELECT a.* FROM automations a
+JOIN automation_runs r ON r.automation_id = a.id
+WHERE r.id = @run_id AND a.user_id = @user_id;
+
 -- name: ReadAutomationResult :execrows
 UPDATE automation_runs SET read_at = coalesce(read_at, sqlc.arg(now))
 WHERE automation_runs.id = sqlc.arg(id) AND automation_runs.status <> 'skipped'

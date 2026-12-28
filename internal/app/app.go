@@ -208,6 +208,13 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	})
 	automations := automation.New(q, sessions, time.Now)
 	automations.Changes = changes
+	automations.ConfigureProbe(func(ctx context.Context, bot, id string) error {
+		handle, err := envs.Open(ctx, bot, id)
+		if err != nil {
+			return err
+		}
+		return handle.Close(context.WithoutCancel(ctx))
+	})
 	tasks := tasksvc.New(conn, sessions.WakeSession)
 	tasks.SetOnChange(func(user string) { changes.PublishFor(user, change.TopicBoard) })
 	tasks.SetDeliveryAuthorization(account.PinTaskDelivery)
@@ -239,7 +246,36 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		Denied: account.ErrDenied,
 	})
 	automationExecution := &session.AccountAutomationExecution{
-		Pin: account.PinAutomation, Check: account.CheckAutomationRun, Denied: account.ErrDenied,
+		Pin: account.PinAutomation, Check: account.CheckAutomationRun, Host: account.CheckAutomationHost, CanNotify: account.CanNotifyAutomation, Denied: account.ErrDenied,
+		Project: func(ctx context.Context, user, bot, runnerID, path string) (string, error) {
+			chat, err := chats.For(user)
+			if err != nil {
+				return "", err
+			}
+			if runnerID == "" {
+				b, err := q.GetBot(ctx, bot)
+				if err != nil {
+					return "", err
+				}
+				runnerID = b.RunnerID
+			}
+			if runnerID == "" || runnerID == runner.LocalID {
+				return chat.LocalBotProject(ctx, bot, path)
+			}
+			saved, err := q.GetRunner(ctx, runnerID)
+			if err != nil {
+				return "", err
+			}
+			if saved.OwnerID != user || (saved.Kind != string(runner.KindSSH) && saved.Kind != string(runner.KindE2B)) {
+				return "", account.ErrDenied
+			}
+			handle, err := envs.Open(ctx, bot, runnerID)
+			if err != nil {
+				return "", err
+			}
+			defer func() { _ = handle.Close(context.WithoutCancel(ctx)) }()
+			return runner.ResolveProjectPath(ctx, handle, path)
+		},
 		Submit: func(ctx context.Context, conv sqlc.Session, input engine.Input, grant string) (*engine.Submission, error) {
 			chat, err := chats.For(conv.UserID)
 			if err != nil {
@@ -285,6 +321,8 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		return nil, errors.Join(err, envs.Close(context.WithoutCancel(ctx)), conn.Close())
 	}
 	chats.SetIntegrationVault(secrets, cfg.AccountMCPTransport)
+	chats.SetAutomationTools(automation.NewToolService(conn, automations, sessions.WakeSession))
+	chats.SetHostRunners(envs)
 	sessions.ConfigureAccountWeb(session.AccountWebExecution{
 		Check: account.CheckWeb, LegacyPin: account.PinLegacyMonitor,
 		Submit: func(ctx context.Context, conv sqlc.Session, input engine.Input) (*engine.Submission, error) {
@@ -323,6 +361,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	chats.SetCLI(machines, accountMCP)
 	chats.SetDexOARConfig(dexoar.Config{ScriptPath: cfg.DexOARScript})
 	channelHub := newAccountChannelHub(runCtx, conn, cfg, sessions, chats, changes, secrets)
+	automationExecution.Notify = channelHub.notifyAutomation
 	system := sysops.New(sysops.Config{
 		DB:                 conn,
 		DataDir:            cfg.DataDir,

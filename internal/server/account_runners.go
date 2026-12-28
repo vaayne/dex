@@ -2,11 +2,13 @@ package server
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"strings"
 
 	"github.com/vaayne/dex/internal/account"
 	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/runner/outbound"
 )
@@ -15,6 +17,26 @@ func localRunner(id string) bool { return strings.EqualFold(strings.TrimSpace(id
 
 func memberTargetsLocalRunner(ctx context.Context, id string) bool {
 	return requester(ctx).role != "admin" && localRunner(id)
+}
+
+func (h *accountHandler) ownedHostRunner(ctx context.Context, id string) (bool, error) {
+	row, err := sqlc.New(h.AccountDB).GetRunner(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if row.Kind != string(runner.KindSSH) && row.Kind != string(runner.KindE2B) {
+		return false, nil
+	}
+	if requester(ctx).role != "admin" {
+		return false, account.ErrDenied
+	}
+	if row.OwnerID != accountID(ctx) {
+		return false, sql.ErrNoRows
+	}
+	return true, nil
 }
 
 func (h *accountHandler) IssueRunnerCode(ctx context.Context, req api.IssueRunnerCodeRequestObject) (api.IssueRunnerCodeResponseObject, error) {
@@ -42,6 +64,11 @@ func (h *accountHandler) DeleteRunner(ctx context.Context, req api.DeleteRunnerR
 	if memberTargetsLocalRunner(ctx, req.RunnerId) {
 		return nil, account.ErrDenied
 	}
+	if host, err := h.ownedHostRunner(ctx, req.RunnerId); err != nil {
+		return nil, err
+	} else if host {
+		return h.handler.DeleteRunner(ctx, req)
+	}
 	if err := h.Runners.RemovePersonalPairing(ctx, accountID(ctx), req.RunnerId, true); err != nil {
 		return nil, err
 	}
@@ -55,6 +82,11 @@ func (h *accountHandler) TestRunner(ctx context.Context, req api.TestRunnerReque
 			return nil, account.ErrDenied
 		}
 		req.RunnerId = runner.LocalID
+		return h.handler.TestRunner(ctx, req)
+	}
+	if host, err := h.ownedHostRunner(ctx, id); err != nil {
+		return nil, err
+	} else if host {
 		return h.handler.TestRunner(ctx, req)
 	}
 	client, err := h.Runners.PersonalConnection(ctx, user, id)
@@ -113,6 +145,11 @@ func (h *accountHandler) GetRunnerDesktop(ctx context.Context, req api.GetRunner
 func (h *accountHandler) ForgetRunnerHostKey(ctx context.Context, req api.ForgetRunnerHostKeyRequestObject) (api.ForgetRunnerHostKeyResponseObject, error) {
 	if memberTargetsLocalRunner(ctx, req.RunnerId) {
 		return nil, account.ErrDenied
+	}
+	if host, err := h.ownedHostRunner(ctx, req.RunnerId); err != nil {
+		return nil, err
+	} else if host {
+		return h.handler.ForgetRunnerHostKey(ctx, req)
 	}
 	if err := h.Runners.CheckPersonalRunner(ctx, accountID(ctx), req.RunnerId); err != nil {
 		return nil, err

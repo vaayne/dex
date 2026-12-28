@@ -87,8 +87,30 @@ func (s *Service) ListRunners(ctx context.Context) ([]Runner, error) {
 	return out, nil
 }
 
+// OwnedHostRunners lists only the active administrator's host Runners.
+func (s *Service) OwnedHostRunners(ctx context.Context, owner string) ([]Runner, error) {
+	rows, err := s.q.ListOwnedHostRunners(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Runner, 0, len(rows))
+	for _, row := range rows {
+		view, err := runnerView(row)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, view)
+	}
+	return out, nil
+}
+
 // CreateRunner validates and persists a new execution environment.
 func (s *Service) CreateRunner(ctx context.Context, in RunnerInput) (Runner, error) {
+	return s.CreateOwnedRunner(ctx, "owner", in)
+}
+
+// CreateOwnedRunner assigns the new host Runner to its administrator.
+func (s *Service) CreateOwnedRunner(ctx context.Context, owner string, in RunnerInput) (Runner, error) {
 	desc, err := normalizeRunnerDescription(in.Description)
 	if err != nil {
 		return Runner{}, err
@@ -105,6 +127,7 @@ func (s *Service) CreateRunner(ctx context.Context, in RunnerInput) (Runner, err
 	}
 	now := time.Now().UnixMilli()
 	params := sqlc.CreateRunnerParams{
+		OwnerID:     owner,
 		Name:        name,
 		Description: desc.String,
 		Kind:        string(kind),

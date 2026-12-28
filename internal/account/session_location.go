@@ -22,6 +22,32 @@ type SessionLocation struct {
 type runnerGrant struct {
 	ID, Enrollment string
 	HostEpoch      string `json:",omitempty"`
+	HostRevision   string `json:",omitempty"`
+}
+
+// registeredHostBinding pins an administrator's SSH or E2B Runner.
+func registeredHostBinding(ctx context.Context, q *sqlc.Queries, s sqlc.Session, id string) (runnerGrant, bool, error) {
+	row, err := q.GetRunner(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return runnerGrant{}, false, nil
+	}
+	if err != nil {
+		return runnerGrant{}, false, err
+	}
+	if row.Kind != string(runner.KindSSH) && row.Kind != string(runner.KindE2B) {
+		return runnerGrant{}, false, nil
+	}
+	epoch, err := accountAdminEpoch(ctx, q, s.UserID)
+	if err != nil {
+		return runnerGrant{}, true, err
+	}
+	if row.OwnerID != s.UserID {
+		return runnerGrant{}, true, ErrDenied
+	}
+	if err := runner.CheckRunnerAccess(ctx, q, s.BotID, id); err != nil {
+		return runnerGrant{}, true, err
+	}
+	return runnerGrant{ID: id, HostEpoch: strconv.FormatInt(epoch, 10), HostRevision: hostRunnerRevision(row)}, true, nil
 }
 
 // Only an admin's own Bot can supply an implicit host Runner.
@@ -34,6 +60,9 @@ func (c *Chat) defaultHostRunner(ctx context.Context, q *sqlc.Queries, s sqlc.Se
 		return runnerGrant{}, nil
 	}
 	if bot.RunnerID != "" && bot.RunnerID != runner.LocalID {
+		if binding, found, err := registeredHostBinding(ctx, q, s, bot.RunnerID); found || err != nil {
+			return binding, err
+		}
 		enrollment, err := runner.PersonalEnrollment(ctx, q, c.user, bot.RunnerID)
 		return runnerGrant{ID: bot.RunnerID, Enrollment: enrollment}, cliScopeError(err)
 	}
@@ -62,6 +91,9 @@ func sessionRunnerGrant(ctx context.Context, q *sqlc.Queries, s sqlc.Session) (r
 		}
 		return runnerGrant{ID: runner.LocalID, Enrollment: enrollment, HostEpoch: strconv.FormatInt(epoch, 10)}, nil
 	}
+	if binding, found, err := registeredHostBinding(ctx, q, s, s.RunnerID); found || err != nil {
+		return binding, err
+	}
 	if enrollment == "" {
 		return runnerGrant{}, ErrDenied
 	}
@@ -87,14 +119,25 @@ func accountAdminEpoch(ctx context.Context, q *sqlc.Queries, user string) (int64
 }
 
 func (g runnerGrant) check(ctx context.Context, q *sqlc.Queries, owner string) error {
-	if g.ID == runner.LocalID {
+	if g.ID == runner.LocalID || g.HostEpoch != "" {
 		epoch, err := accountAdminEpoch(ctx, q, owner)
-		if err == nil && g.HostEpoch != strconv.FormatInt(epoch, 10) {
+		if err != nil {
+			return err
+		}
+		if g.HostEpoch != strconv.FormatInt(epoch, 10) {
 			return ErrDenied
 		}
-		return err
 	}
-	if g.Enrollment == "" {
+	if g.HostRevision != "" {
+		row, err := q.GetRunner(ctx, g.ID)
+		if err != nil {
+			return cliScopeError(err)
+		}
+		if row.OwnerID != owner || hostRunnerRevision(row) != g.HostRevision {
+			return ErrDenied
+		}
+	}
+	if g.ID == runner.LocalID || g.Enrollment == "" {
 		return nil
 	}
 	current, err := runner.PersonalEnrollment(ctx, q, owner, g.ID)
@@ -147,7 +190,7 @@ func (c *Chat) SetSessionLocation(ctx context.Context, machines *runner.Runners,
 		}
 		allowWithoutModel = host.ID == runner.LocalID
 	}
-	ref, authorize, err := c.authorizeSessionLocation(ctx, bindingSession, allowWithoutModel)
+	ref, authorize, err := c.authorizeSessionLocation(ctx, bindingSession, allowWithoutModel, !location.SwitchRunner)
 	if err != nil {
 		return err
 	}
@@ -162,7 +205,7 @@ func (c *Chat) SetSessionLocation(ctx context.Context, machines *runner.Runners,
 				return err
 			}
 		}
-		if previousBinding.Enrollment == "" && previousBinding.ID != runner.LocalID {
+		if previousBinding.Enrollment == "" && previousBinding.HostRevision == "" && previousBinding.ID != runner.LocalID {
 			return ErrDenied
 		}
 		selected = previousBinding.ID
@@ -182,6 +225,24 @@ func (c *Chat) SetSessionLocation(ctx context.Context, machines *runner.Runners,
 		path, err = c.resolveLocalProject(ctx, ref.BotID, location.Cwd)
 		if err != nil {
 			return err
+		}
+	} else if binding, host, err := registeredHostBinding(ctx, c.q, prev, selected); err != nil {
+		return err
+	} else if host {
+		pinned = binding
+		if strings.TrimSpace(location.Cwd) != "" {
+			if c.hostEnvs == nil {
+				return ErrDenied
+			}
+			handle, err := c.hostEnvs.Open(ctx, bot, selected)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = handle.Close(context.WithoutCancel(ctx)) }()
+			path, err = runner.ResolveProjectPath(ctx, handle, location.Cwd)
+			if err != nil {
+				return err
+			}
 		}
 	} else {
 		digest, err := runner.PersonalEnrollment(ctx, c.q, c.user, selected)
@@ -218,7 +279,12 @@ func (c *Chat) SetSessionLocation(ctx context.Context, machines *runner.Runners,
 			return err
 		}
 		if !personal {
-			return ErrDenied
+			if location.SwitchRunner {
+				return ErrDenied
+			}
+			if err := authorizeAutomationLocation(ctx, q, prev); err != nil {
+				return err
+			}
 		}
 		if err := pinned.check(ctx, q, c.user); err != nil {
 			return err
@@ -324,7 +390,17 @@ func (c *Chat) resolveLocalProject(ctx context.Context, runtime, raw string) (st
 
 // authorizeSessionLocation also allows an unused Session to select its first
 // personal Runner before it has a model. An existing model must be authorized.
-func (c *Chat) authorizeSessionLocation(ctx context.Context, s sqlc.Session, bind bool) (engine.Ref, func(context.Context, *sqlc.Queries) error, error) {
+func (c *Chat) authorizeSessionLocation(ctx context.Context, s sqlc.Session, bind, editProject bool) (engine.Ref, func(context.Context, *sqlc.Queries) error, error) {
+	if editProject {
+		if err := authorizeAutomationLocation(ctx, c.q, s); err == nil {
+			runtime, err := c.q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: s.UserID, BotID: s.BotID})
+			return engine.Ref{BotID: runtime, ID: s.ExecutionID.Int64}, func(ctx context.Context, q *sqlc.Queries) error {
+				return authorizeAutomationLocation(ctx, q, s)
+			}, err
+		} else if !errors.Is(err, ErrDenied) {
+			return engine.Ref{}, nil, err
+		}
+	}
 	ref, input, err := c.actionInput(ctx, c.q, s)
 	if err == nil {
 		return ref, func(ctx context.Context, q *sqlc.Queries) error {
@@ -364,6 +440,20 @@ func (c *Chat) authorizeSessionLocation(ctx context.Context, s sqlc.Session, bin
 		}
 		return err
 	}, nil
+}
+
+func authorizeAutomationLocation(ctx context.Context, q *sqlc.Queries, conv sqlc.Session) error {
+	owner, err := q.GetSessionOwner(ctx, conv.ID)
+	if err != nil {
+		return err
+	}
+	if owner.AutomationID == "" {
+		return ErrDenied
+	}
+	if _, err := q.GetAutomation(ctx, sqlc.GetAutomationParams{ID: owner.AutomationID, UserID: conv.UserID, BotID: conv.BotID}); err != nil {
+		return cliScopeError(err)
+	}
+	return CheckAutomationHost(ctx, q, conv.UserID, conv.BotID)
 }
 
 // ResetRunner replaces the caller's default workspace on their Main Session's

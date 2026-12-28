@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -139,6 +140,60 @@ func TestUserAutomationReportsStructuredOutcomesAndDuplicates(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestUserReauthorizesAnUpgradedHostAutomation(t *testing.T) {
+	t.Parallel()
+	// Given a saved host schedule from a version that did not store account grants.
+	data, project := t.TempDir(), t.TempDir()
+	d := startDexWith(t, app.Config{DataDir: data, AutomationCheck: 100 * time.Millisecond})
+	d.setModel(t, "bash")
+	body := map[string]any{
+		"name": "Write a report", "prompt": "printf ran > report.txt",
+		"schedule": map[string]any{"kind": "daily", "time": "09:00"}, "timeZone": "UTC",
+		"session": "new", "enabled": true, "runnerId": "local", "cwd": project,
+	}
+	const path = "/api/bots/default/automations"
+	var a automationInfo
+	d.must(t, http.MethodPost, path, body, &a, http.StatusCreated)
+	conn, err := db.Open(t.Context(), filepath.Join(data, "control.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	if _, err := conn.ExecContext(t.Context(), "UPDATE automations SET account_grant='' WHERE id=?", a.ID); err != nil {
+		t.Fatal(err)
+	}
+	dueNow := func() int64 {
+		t.Helper()
+		due := time.Now().UnixMilli()
+		if _, err := conn.ExecContext(t.Context(), "UPDATE automations SET next_due_at=? WHERE id=?", due, a.ID); err != nil {
+			t.Fatal(err)
+		}
+		return due
+	}
+
+	// When it becomes due, its history gives the owner a way to authorize it again.
+	firstDue := dueNow()
+	eventually(t, "visible skipped run", func() (bool, any) {
+		runs := d.runs(t, a.ID)
+		return len(runs) == 1 && runs[0].DueAt == firstDue && runs[0].Status == "skipped" &&
+			runs[0].Reason == "save the Automation to authorize its schedule", runs
+	})
+	report := filepath.Join(project, "report.txt")
+	if _, err := os.Stat(report); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unapproved run wrote to the project: %v", err)
+	}
+
+	// Then saving the Automation authorizes the next run in the same project.
+	d.must(t, http.MethodPut, path+"/"+a.ID, body, nil, http.StatusOK)
+	nextDue := dueNow()
+	eventually(t, "authorized run writes its report", func() (bool, any) {
+		payload, err := os.ReadFile(report)
+		runs := routineRuns(t, d, a.ID)
+		return err == nil && string(payload) == "ran" && len(runs) == 2 &&
+			runs[0].DueAt == nextDue && runs[0].Cwd == project && runs[0].Status != "running", runs
+	})
 }
 
 func TestUserAutomationRestoresItsProjectOnReuse(t *testing.T) {

@@ -111,6 +111,7 @@ func (h *accountHandler) UpdateBot(ctx context.Context, req api.UpdateBotRequest
 		avatar = sql.NullString{String: value, Valid: true}
 	}
 	var setWorkdir bool
+	var hostRunner *sqlc.Runner
 	var runnerID, cwd, enrollment, workspace string
 	if len(b.Workdir) != 0 {
 		var workdir struct {
@@ -136,6 +137,28 @@ func (h *accountHandler) UpdateBot(ctx context.Context, req api.UpdateBotRequest
 					return nil, err
 				}
 				runnerID = ""
+			} else if ownsHost, err := h.ownedHostRunner(ctx, runnerID); err != nil {
+				return nil, err
+			} else if ownsHost {
+				row, err := q.GetRunner(ctx, runnerID)
+				if err != nil {
+					return nil, err
+				}
+				if err := runner.CheckRunnerAccess(ctx, q, req.BotId, runnerID); err != nil {
+					return nil, err
+				}
+				if strings.TrimSpace(*workdir.Path) != "" {
+					handle, err := h.Envs.Open(ctx, req.BotId, runnerID)
+					if err != nil {
+						return nil, err
+					}
+					defer func() { _ = handle.Close(context.WithoutCancel(ctx)) }()
+					cwd, err = runner.ResolveProjectPath(ctx, handle, *workdir.Path)
+					if err != nil {
+						return nil, err
+					}
+				}
+				hostRunner = &row
 			} else {
 				if h.Runners == nil {
 					return nil, runner.ErrUnavailable
@@ -208,6 +231,12 @@ func (h *accountHandler) UpdateBot(ctx context.Context, req api.UpdateBotRequest
 			}
 		} else if _, err := q.AccountAdminEpoch(ctx, user); err != nil {
 			return nil, account.ErrDenied
+		}
+		if hostRunner != nil {
+			row, err := q.GetRunner(ctx, runnerID)
+			if err != nil || row.OwnerID != user || row.CreatedAt != hostRunner.CreatedAt || row.UpdatedAt != hostRunner.UpdatedAt {
+				return nil, account.ErrDenied
+			}
 		}
 	}
 	row, err := q.EditAccountBot(ctx, sqlc.EditAccountBotParams{
@@ -411,6 +440,19 @@ func (h *accountHandler) ListRunners(ctx context.Context, _ api.ListRunnersReque
 		return nil, err
 	}
 	out := api.ListRunners200JSONResponse{Runners: []api.Runner{}}
+	if requester(ctx).role == "admin" {
+		host, err := h.Settings.OwnedHostRunners(ctx, user)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range host {
+			view, err := h.runnerView(row)
+			if err != nil {
+				return nil, err
+			}
+			out.Runners = append(out.Runners, view)
+		}
+	}
 	for _, r := range rows {
 		view := accountRunner(r)
 		if h.Runners != nil {
@@ -436,6 +478,21 @@ func (h *accountHandler) CreateRunner(ctx context.Context, req api.CreateRunnerR
 	if r != nil && memberTargetsLocalRunner(ctx, deref(r.Id)) {
 		return nil, account.ErrDenied
 	}
+	if r != nil && (r.Kind == api.RunnerKindSsh || r.Kind == api.RunnerKindE2b) {
+		if requester(ctx).role != "admin" {
+			return nil, account.ErrDenied
+		}
+		in, err := runnerInput(*r)
+		if err != nil {
+			return nil, err
+		}
+		row, err := h.Settings.CreateOwnedRunner(ctx, accountID(ctx), in)
+		if err != nil {
+			return nil, err
+		}
+		view, err := h.runnerView(row)
+		return api.CreateRunner201JSONResponse(view), err
+	}
 	if !validAccountRunner(r) {
 		return nil, errInvalid
 	}
@@ -453,6 +510,11 @@ func (h *accountHandler) UpdateRunner(ctx context.Context, req api.UpdateRunnerR
 	r := req.Body
 	if memberTargetsLocalRunner(ctx, req.RunnerId) || r != nil && memberTargetsLocalRunner(ctx, deref(r.Id)) {
 		return nil, account.ErrDenied
+	}
+	if host, err := h.ownedHostRunner(ctx, req.RunnerId); err != nil {
+		return nil, err
+	} else if host {
+		return h.handler.UpdateRunner(ctx, req)
 	}
 	if !validAccountRunner(r) || r.Id != nil && *r.Id != req.RunnerId {
 		return nil, errInvalid

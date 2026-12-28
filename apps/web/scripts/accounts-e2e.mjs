@@ -295,6 +295,30 @@ async function browserScenario() {
     ]);
     await mkdir(screenshots, { recursive: true, mode: 0o700 });
 
+    for (const [page, role, hostControls] of [
+      [owner, "administrator", true],
+      [member, "member", false],
+    ]) {
+      await page.goto(origin + "/automations");
+      await page.getByRole("button", { name: "New automation", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "New automation", exact: true });
+      await dialog.getByLabel("Name", { exact: true }).fill("Studio report");
+      await dialog.getByLabel("Prompt", { exact: true }).fill("Summarize the studio updates.");
+      const location = dialog.getByRole("button", { name: "Automation location", exact: true });
+      const channel = dialog.getByLabel("Send result to", { exact: true });
+
+      if (hostControls) {
+        await location.waitFor();
+        await channel.waitFor();
+      } else {
+        assert.equal(await location.count(), 0, "Member does not see the host location");
+        assert.equal(await channel.count(), 0, "Member does not see the host notification target");
+      }
+
+      await page.screenshot({ path: join(screenshots, "automation-" + role + ".png") });
+      await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    }
+
     for (const width of ["desktop", "mobile"]) {
       for (const theme of ["light", "dark"]) {
         const mobile = width === "mobile";

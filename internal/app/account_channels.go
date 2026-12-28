@@ -477,7 +477,51 @@ func (r *accountChannelRuntime) queueChannelNotice(ctx context.Context, peer, so
 	return nil
 }
 
+func (h *accountChannelHub) notifyAutomation(bot, peer string) {
+	platform, _, _ := strings.Cut(peer, ":")
+	h.mu.Lock()
+	active := h.active[accountChannelKey{bot, platform}]
+	h.mu.Unlock()
+	if active != nil {
+		active.Notify(peer)
+	}
+}
+
+func (r *accountChannelRuntime) canSendAutomation(ctx context.Context, runtime, id string) (bool, error) {
+	q := r.hub.q
+	row, err := q.GetOutboxMessage(ctx, id)
+	if err != nil || row.Status != "pending" || !row.SourceSubmissionID.Valid {
+		return false, err
+	}
+	conv, err := q.GetSession(ctx, row.SessionID)
+	if err != nil {
+		return false, err
+	}
+	if runtime != r.binding.RuntimeID || row.BotID != r.binding.BotID ||
+		conv.BotID != r.binding.BotID || conv.UserID != r.binding.UserID {
+		return false, nil
+	}
+	var route struct {
+		session.ChannelContext `json:",inline"`
+		Generation             string `json:"automationGeneration"`
+	}
+	if err := json.Unmarshal([]byte(row.ChannelContext), &route); err != nil {
+		return false, err
+	}
+	if route.Generation != r.binding.Generation {
+		return false, nil
+	}
+	allowed, err := account.CanNotifyAutomation(ctx, q, conv, row.SourceSubmissionID.String)
+	if err != nil || !allowed {
+		return false, err
+	}
+	return r.canSendNotice(ctx, q, row.Peer, route.ChannelContext)
+}
+
 func (r *accountChannelRuntime) canSend(ctx context.Context, runtime, id string) (bool, error) {
+	if strings.HasPrefix(id, "automation:") || strings.HasPrefix(id, "file:automation:") {
+		return r.canSendAutomation(ctx, runtime, id)
+	}
 	if !strings.HasPrefix(id, "account-notice:") {
 		return r.hub.sessions.CanSendAccountChannelReply(ctx, runtime, id)
 	}

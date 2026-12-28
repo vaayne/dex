@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/vaayne/dex/internal/artifact"
+	"github.com/vaayne/dex/internal/automation"
 	"github.com/vaayne/dex/internal/change"
 	"github.com/vaayne/dex/internal/channel/pairing"
 	"github.com/vaayne/dex/internal/db/sqlc"
@@ -40,7 +41,9 @@ type Chat struct {
 	q             *sqlc.Queries
 	bots          *engine.Bots
 	artifacts     *artifact.Service
+	vault         *vault.Store
 	machines      *runner.Runners
+	hostEnvs      *runner.Manager
 	fakeModel     bool
 	cliMCP        *engine.CLIMCP
 	cliChanges    *change.Broker
@@ -90,7 +93,7 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 	}
 	cfg := engine.Config{DataDir: dir, Home: home,
 		BaseEnv: runtime.BaseEnv, LoginEnv: runtime.LoginEnv, CLITimeout: runtime.CLITimeout,
-		FakeModel: runtime.FakeModel,
+		FakeModel: runtime.FakeModel, FakeInputSuffixes: session.ModelSuffixes(),
 		ChatClient: func(ctx context.Context, runtime string, model engine.ModelRef, grant string) *http.Client {
 			var auth chatAuthorization
 			if err := json.Unmarshal([]byte(grant), &auth); err != nil {
@@ -122,7 +125,7 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 				return engine.ExtensionEdit{Remove: []string{"dream-message"}}
 			}
 			return engine.ExtensionEdit{Remove: []string{
-				"artifact-tools", "automation-check", "automation-reporting", "tasks", "event-tools", "ask-user",
+				"artifact-tools", "automations", "automation-check", "automation-reporting", "tasks", "event-tools", "ask-user",
 				"channel-read", "channel-manage", "account-integrations", "account-mcp", "uploads", "plugin-management", "previews", "monitors",
 			}}
 		},
@@ -144,6 +147,12 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 					}
 					_, err := accountToolUser(ctx, q, user, call)
 					return err
+				}))
+			}
+			if integrations != nil && integrations.automations != nil {
+				tools := integrations.automations.ForAccount(user, TaskToolSource)
+				extensions = append(extensions, automation.ToolExtension(runtime, cli, automation.ToolHandlers{
+					List: tools.List, Get: tools.Get, Create: tools.Create, Update: tools.Update, Run: tools.Run,
 				}))
 			}
 			if events != nil {
@@ -180,6 +189,7 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 		},
 	}
 	if integrations != nil {
+		c.vault, c.hostEnvs = integrations.vault, integrations.hostEnvs
 		cfg.AccountVaultMetadata = integrations.vault.ListWorkspace
 		cfg.Vault = integrations.vault
 		cfg.MCPServers = engine.NewAccountMCPStore(conn, user, integrations.mcpTransport)
@@ -329,11 +339,12 @@ type chatModelGrant struct {
 }
 
 type chatAuthorization struct {
-	Primary       chatModelGrant
-	Fallback      chatModelGrant
-	Runner        runnerGrant       `json:",omitzero"`
-	CLI           *cliAuthorization `json:",omitempty"`
-	TaskAttention string            `json:",omitempty"`
+	Primary               chatModelGrant
+	Fallback              chatModelGrant
+	Runner                runnerGrant       `json:",omitzero"`
+	CLI                   *cliAuthorization `json:",omitempty"`
+	TaskAttention         string            `json:",omitempty"`
+	AutomationDestination string            `json:",omitempty"`
 }
 
 func accountToolUser(ctx context.Context, q *sqlc.Queries, user string, call engine.TaskContext) (string, error) {
@@ -509,7 +520,9 @@ func (c *Chat) Send(ctx context.Context, bot, requestID, text string, model engi
 }
 
 type chatIntegrations struct {
+	automations  *automation.ToolService
 	vault        *vault.Store
+	hostEnvs     *runner.Manager
 	channels     *pairing.Service
 	mcpTransport http.RoundTripper
 	hostTools    func(string, engine.CLITools, func(context.Context, engine.TaskContext) error) *engine.Extension
@@ -551,6 +564,12 @@ func (c *Chats) SetEventTools(events *session.Service) { c.events = events }
 func (c *Chats) SetIntegrationVault(store *vault.Store, transport http.RoundTripper) {
 	c.integrations = &chatIntegrations{vault: store, mcpTransport: transport}
 }
+
+// SetAutomationTools supplies scoped Automation tools before account runtimes open.
+func (c *Chats) SetAutomationTools(tools *automation.ToolService) { c.integrations.automations = tools }
+
+// SetHostRunners supplies the host backend for owner-checked Automation runs.
+func (c *Chats) SetHostRunners(envs *runner.Manager) { c.integrations.hostEnvs = envs }
 
 // SetHostTools installs tools whose calls require a current administrator grant.
 func (c *Chats) SetHostTools(build func(string, engine.CLITools, func(context.Context, engine.TaskContext) error) *engine.Extension) {
@@ -647,9 +666,15 @@ func (c *Chats) Close(ctx context.Context) error {
 
 // The caller holds mu and has checked access to this workspace.
 func (c *Chat) conversation(ctx context.Context, runtime string, s sqlc.Session) (engine.Ref, error) {
-	var err error
 	ref := engine.Ref{BotID: runtime, ID: s.ExecutionID.Int64}
 	if !s.ExecutionID.Valid {
+		current, err := c.readSession(ctx, s.BotID, s.ID)
+		if err != nil {
+			return engine.Ref{}, err
+		}
+		if current.ExecutionID.Valid {
+			return engine.Ref{BotID: runtime, ID: current.ExecutionID.Int64}, nil
+		}
 		ref, err = c.bots.Create(ctx, runtime, engine.Options{})
 		if err != nil {
 			return engine.Ref{}, err
@@ -677,9 +702,6 @@ func (c *Chat) WatchSession(ctx context.Context, bot string, sessionID int64) (*
 		return nil, err
 	}
 	if !s.ExecutionID.Valid {
-		if s.ChannelKey != "main" {
-			return nil, nil
-		}
 		if _, err = c.q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: c.user, BotID: bot}); errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
 		} else if err != nil {

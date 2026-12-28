@@ -387,7 +387,12 @@ WHERE o.status = 'pending'
        AND (EXISTS (SELECT 1 FROM account_channel_inputs a WHERE a.submission_id = src.id AND a.runtime_id = ?5)
             OR (o.kind IN ('control', 'feedback') AND o.id GLOB 'account-notice:*' AND EXISTS (
                 SELECT 1 FROM account_channel_bindings b
-                WHERE b.runtime_id = ?5 AND b.platform = o.channel AND b.generation = o.topic_key))))
+                WHERE b.runtime_id = ?5 AND b.platform = o.channel AND b.generation = o.topic_key))
+            OR ((o.kind = 'automation' OR o.kind = 'file' AND o.id GLOB 'file:automation:*')
+                AND EXISTS (
+                    SELECT 1 FROM account_channel_bindings b
+                    WHERE b.runtime_id = ?5 AND b.platform = o.channel
+                      AND b.generation = o.channel_context ->> 'automationGeneration'))))
   AND (
       o.kind != 'reply'
       OR NOT EXISTS (
