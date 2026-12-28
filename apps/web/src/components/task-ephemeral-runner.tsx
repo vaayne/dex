@@ -1,10 +1,10 @@
 import { useId, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
-  destroyDockerRunnerMutation,
   getTaskEphemeralRunnerOptions,
   removeTaskRunnerCollaboratorMutation,
 } from "../api/generated/@tanstack/react-query.gen";
+import { destroyDockerRunner } from "../api/generated/sdk.gen";
 import type { Bot, TaskRunnerLease, TaskSummary } from "../api/generated/types.gen";
 import { collaboratorHint, taskRunnerWorkdir, useTaskDockerHosts } from "../lib/task-ephemeral-runner";
 import { Confirm } from "./confirm";
@@ -34,15 +34,19 @@ export function TaskEphemeralRunner({ task, bots }: { task: TaskSummary; bots: B
   });
 
   const destroy = useMutation({
-    ...destroyDockerRunnerMutation(),
-    onSuccess: async (_, { path }) => {
+    mutationFn: async (runnerId: string) => {
+      const { error, response } = await destroyDockerRunner({ path: { runnerId }, throwOnError: false });
+
+      if (error && response?.status !== 404) throw error;
+    },
+    onSuccess: async (_, runnerId) => {
       await runner.refetch();
       setConfirmRunner(undefined);
-      setFailedDestroy((failure) => (failure?.runnerId === path.runnerId ? undefined : failure));
+      setFailedDestroy((failure) => (failure?.runnerId === runnerId ? undefined : failure));
     },
-    onError: (error, { path }) => {
+    onError: (error, runnerId) => {
       setConfirmRunner(undefined);
-      setFailedDestroy({ runnerId: path.runnerId, error });
+      setFailedDestroy({ runnerId, error });
     },
   });
 
@@ -154,9 +158,9 @@ export function TaskEphemeralRunner({ task, bots }: { task: TaskSummary; bots: B
                 size="sm"
                 className="pointer-coarse:min-h-11"
                 disabled={pending}
-                onClick={() => destroy.mutate({ path: { runnerId: failedDestroy.runnerId } })}
+                onClick={() => destroy.mutate(failedDestroy.runnerId)}
               >
-                {destroy.isPending && destroy.variables.path.runnerId === failedDestroy.runnerId
+                {destroy.isPending && destroy.variables === failedDestroy.runnerId
                   ? "Destroying…"
                   : "Retry destroy"}
               </Button>
@@ -181,7 +185,7 @@ export function TaskEphemeralRunner({ task, bots }: { task: TaskSummary; bots: B
           confirmLabel="Destroy permanently"
           pending={destroy.isPending}
           onCancel={() => setConfirmRunner(undefined)}
-          onConfirm={() => destroy.mutate({ path: { runnerId: confirmRunner } })}
+          onConfirm={() => destroy.mutate(confirmRunner)}
         />
       ) : null}
     </section>

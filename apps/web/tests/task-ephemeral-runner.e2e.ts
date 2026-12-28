@@ -1,5 +1,11 @@
-import { mkdir } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { createServer, type AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { ManagedProcess } from "@e2e-dev/core/lib/run/managed-process";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import { chromium, type Page } from "playwright-core";
@@ -9,6 +15,7 @@ import type {
   DockerRunnerHostList,
   TaskEphemeralRunner,
   TaskRunnerLease,
+  TaskSummary,
 } from "../src/api/generated/types.gen";
 
 const hostsApi = "**/api/settings/docker-runners/hosts";
@@ -44,6 +51,51 @@ async function screenshot(page: Page, name: string) {
   await mkdir(output, { recursive: true });
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   await page.screenshot({ path: join(output, `${name}.png`), animations: "disabled" });
+}
+
+async function withOwnerDex(run: (baseURL: string, token: string) => Promise<void>) {
+  const listener = createServer().listen(0, "127.0.0.1");
+  await once(listener, "listening");
+  // SAFETY: The server is listening on a TCP socket, so its address includes a port.
+  const { port } = listener.address() as AddressInfo;
+  await once(listener.close(), "close");
+
+  const baseURL = `http://127.0.0.1:${port}`;
+  const token = randomUUID();
+  const binary = process.env.DEX_E2E_BINARY;
+  const dataDir = await mkdtemp(join(tmpdir(), "dex-e2e-owner-"));
+
+  const dex = new ManagedProcess(
+    "Owner Task test server",
+    {
+      executable: binary || "go",
+      args: [
+        ...(binary ? [] : ["run", "-tags", "dex_e2e", "./cmd/dex"]),
+        "serve",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        String(port),
+        "--data-dir",
+        dataDir,
+      ],
+      env: { DEX_TOKEN: token, DEX_FAKE_MODEL: "1" },
+      log: "apps/web/.e2e/logs/task-ephemeral-owner.log",
+    },
+    fileURLToPath(new URL("../../..", import.meta.url)),
+    { readyUrl: baseURL },
+  );
+
+  try {
+    await dex.start();
+    await run(baseURL, token);
+  } finally {
+    try {
+      await dex.stop();
+    } finally {
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  }
 }
 
 test("Owner creates an ephemeral Task and manages its container from Task Detail", async ({
@@ -282,12 +334,22 @@ test("Owner confirms an exact Runner and can retry a failed destroy after its le
       expect(route.request().method()).toBe("DELETE");
       deletes.push(id);
 
-      if (id === runnerId) return route.fulfill({ status: 404, json: { error: "Runner not found" } });
+      if (id === replacementId) {
+        if (lease) {
+          lease = undefined;
 
-      if (id === replacementId && lease) {
-        lease = undefined;
+          return route.fulfill({ status: 503, json: { error: "Docker host is offline" } });
+        }
 
-        return route.fulfill({ status: 503, json: { error: "Docker host is offline" } });
+        lease = {
+          runnerId: `docker-${"3".repeat(32)}`,
+          hostId,
+          phase: "creating",
+          state: "unknown",
+          online: false,
+        };
+
+        return route.fulfill({ status: 404, json: { error: "Runner not found" } });
       }
 
       return route.fulfill({ status: 204 });
@@ -306,8 +368,6 @@ test("Owner confirms an exact Runner and can retry a failed destroy after its le
     expect(deletes).toEqual([runnerId]);
     await card.getByText(replacementId, { exact: true }).waitFor();
     const failure = card.getByRole("alert");
-    await failure.getByText(runnerId, { exact: true }).waitFor();
-    await failure.getByRole("button", { name: "Dismiss" }).click();
 
     await card.getByRole("button", { name: "Destroy Container" }).click();
     await confirm.getByRole("button", { name: "Destroy permanently" }).click();
@@ -321,14 +381,6 @@ test("Owner confirms an exact Runner and can retry a failed destroy after its le
     await failure.waitFor({ state: "hidden" });
     expect(deletes).toEqual([runnerId, replacementId, replacementId]);
 
-    lease = {
-      runnerId: `docker-${"3".repeat(32)}`,
-      hostId,
-      phase: "creating",
-      state: "unknown",
-      online: false,
-    };
-    await page.clock.fastForward(11_000);
     await card.getByText("Creating", { exact: true }).waitFor();
     expect(await card.locator('[data-slot="status-badge"]').count()).toBe(0);
     await card.scrollIntoViewIfNeeded();
@@ -412,78 +464,88 @@ test("403 hides the container switch and leaves ordinary Task creation available
   }
 });
 
-test("Owner sees a host check failure and can retry to find the setup guidance", async ({ app, browser }) => {
-  await app.open("/board");
-  const chrome = await chromium.launch();
+test("Owner can save an ephemeral Ready Task after a failed host check with zero hosts", async () => {
+  await withOwnerDex(async (baseURL, token) => {
+    const chrome = await chromium.launch();
 
-  try {
-    const page = await chrome.newPage({ baseURL: new URL(await browser.url()).origin });
-    page.setDefaultTimeout(7500);
-    let hostResult = "available";
-    await page.route(hostsApi, (route) => {
-      if (hostResult === "error") return route.fulfill({ status: 500, json: { error: "Host check failed" } });
+    try {
+      const page = await chrome.newPage({ baseURL });
+      page.setDefaultTimeout(7500);
+      const signIn = await page.request.post("/api/session", { data: { token } });
+      expect(signIn.status()).toBe(204);
 
-      return route.fulfill({ json: hostResult === "available" ? hosts : { hosts: [], candidates: [] } });
-    });
-    await page.goto("/board");
-    const open = page.getByRole("button", { name: "New task", exact: true });
-    const dialog = page.getByRole("dialog", { name: "New task" });
-    await open.click();
-    await dialog.getByRole("switch", { name: switchLabel }).click();
-    await dialog.getByRole("button", { name: "Cancel" }).click();
-    await dialog.waitFor({ state: "hidden" });
-    hostResult = "error";
-    await open.click();
-    await dialog.getByRole("alert").getByText("Could not check Docker hosts").waitFor();
-    const create = dialog.getByRole("button", { name: "Create task" });
-    await dialog.getByLabel("Task title").fill("Keep working after the host check");
+      let hostResult = "available";
+      await page.route(hostsApi, (route) => {
+        if (hostResult === "error")
+          return route.fulfill({ status: 500, json: { error: "Host check failed" } });
 
-    const regular = page.waitForRequest(
-      (req) => new URL(req.url()).pathname === "/api/tasks" && req.method() === "POST",
-    );
+        if (hostResult === "available") return route.fulfill({ json: hosts });
 
-    await create.click();
-    expect((await regular).postDataJSON()).toEqual({
-      title: "Keep working after the host check",
-      assigneeBotId: "default",
-      status: "ready",
-    });
-    await page.getByRole("link", { name: /Keep working after the host check/ }).waitFor();
+        return route.fallback();
+      });
+      await page.goto("/board");
+      const open = page.getByRole("button", { name: "New task", exact: true });
+      const dialog = page.getByRole("dialog", { name: "New task" });
+      await open.click();
+      await dialog.getByRole("switch", { name: switchLabel }).click();
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await dialog.waitFor({ state: "hidden" });
+      hostResult = "error";
+      await open.click();
+      await dialog.getByRole("alert").getByText("Could not check Docker hosts").waitFor();
+      const create = dialog.getByRole("button", { name: "Create task" });
+      await dialog.getByLabel("Task title").fill("Keep working after the host check");
 
-    await open.click();
-    await dialog.getByLabel("Task title").fill("Test the container setup");
-    await dialog.getByRole("alert").getByText("Could not check Docker hosts").waitFor();
-    hostResult = "empty";
-    await dialog.getByRole("button", { name: "Try again" }).click();
-    await dialog.getByRole("switch", { name: switchLabel }).click();
-    await dialog.getByRole("link", { name: "Settings → Runners" }).waitFor();
-    // Let the real Board persist the Ready Task. The browser request still carries the Owner-only input.
-    await page.route("**/api/tasks", async (route) => {
-      if (route.request().method() !== "POST") return route.fallback();
+      const regular = page.waitForRequest(
+        (req) => new URL(req.url()).pathname === "/api/tasks" && req.method() === "POST",
+      );
 
-      const body = route.request().postDataJSON();
-      const response = await route.fetch({ postData: { ...body, ephemeralRunner: undefined } });
+      await create.click();
+      expect((await regular).postDataJSON()).toEqual({
+        title: "Keep working after the host check",
+        assigneeBotId: "default",
+        status: "ready",
+      });
+      await page.getByRole("link", { name: /Keep working after the host check/ }).waitFor();
 
-      return route.fulfill({ response });
-    });
+      await open.click();
+      await dialog.getByLabel("Task title").fill("Test the container setup");
+      await dialog.getByRole("alert").getByText("Could not check Docker hosts").waitFor();
+      hostResult = "live";
+      await dialog.getByRole("button", { name: "Try again" }).click();
+      await dialog.getByRole("switch", { name: switchLabel }).click();
+      await dialog.getByRole("link", { name: "Settings → Runners" }).waitFor();
 
-    const saved = page.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname === "/api/tasks" && response.request().method() === "POST",
-    );
+      const saved = page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === "/api/tasks" && response.request().method() === "POST",
+      );
 
-    await create.click();
-    const response = await saved;
-    expect(response.status()).toBe(201);
-    expect((await response.json()).status).toBe("ready");
-    expect(response.request().postDataJSON()).toEqual({
-      title: "Test the container setup",
-      assigneeBotId: "default",
-      status: "ready",
-      ephemeralRunner: { enabled: true, workdir, collaboratorBotIds: [] },
-    });
-    await page.getByRole("link", { name: /Test the container setup/ }).waitFor();
-  } finally {
-    await chrome.close();
-  }
+      await create.click();
+      const response = await saved;
+      expect(response.status()).toBe(201);
+      const task: TaskSummary = await response.json();
+      expect(task.status).toBe("ready");
+      expect(response.request().postDataJSON()).toEqual({
+        title: "Test the container setup",
+        assigneeBotId: "default",
+        status: "ready",
+        ephemeralRunner: { enabled: true, workdir, collaboratorBotIds: [] },
+      });
+      await page
+        .getByRole("region", { name: "Up Next", exact: true })
+        .getByRole("link", { name: /Test the container setup/ })
+        .waitFor();
+
+      const workspace = await page.request.get(`/api/tasks/${task.key}/ephemeral-runner`);
+      expect(workspace.status()).toBe(200);
+      expect(await workspace.json()).toEqual({
+        enabled: true,
+        workdir,
+        collaboratorBotIds: [],
+      });
+    } finally {
+      await chrome.close();
+    }
+  });
 });
