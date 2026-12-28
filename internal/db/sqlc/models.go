@@ -159,6 +159,20 @@ type ConfiguredChannelAddress struct {
 	ID        any    `json:"id"`
 }
 
+type DockerRunner struct {
+	RunnerID    string `json:"runner_id"`
+	HostID      string `json:"host_id"`
+	Marker      string `json:"marker"`
+	ContainerID string `json:"container_id"`
+	Phase       string `json:"phase"`
+}
+
+type DockerRunnerHost struct {
+	RunnerID string `json:"runner_id"`
+	ImageID  string `json:"image_id"`
+	Origin   string `json:"origin"`
+}
+
 type Dream struct {
 	ID               string `json:"id"`
 	BotID            string `json:"bot_id"`

@@ -1094,6 +1094,101 @@ paths:
         "204": { description: Saved. }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/settings/docker-runners/hosts/{runnerId}:
+    parameters:
+      - $ref: "#/components/parameters/RunnerId"
+    put:
+      operationId: configureDockerRunnerHost
+      description: Requires an authenticated Owner.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DockerRunnerHostInput" }
+      responses:
+        "200":
+          description: Success.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DockerRunnerHostInput" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /api/settings/docker-runners:
+    get:
+      operationId: listDockerRunners
+      description: Requires an authenticated Owner.
+      responses:
+        "200":
+          description: Success.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DockerRunnerList" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createDockerRunner
+      description: Requires an authenticated Owner.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DockerRunnerInput" }
+      responses:
+        "201":
+          description: Success.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DockerRunnerInstance" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /api/settings/docker-runners/{runnerId}:
+    parameters:
+      - $ref: "#/components/parameters/RunnerId"
+    get:
+      operationId: getDockerRunner
+      description: Requires an authenticated Owner.
+      responses:
+        "200":
+          description: Success.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DockerRunnerInstance" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: destroyDockerRunner
+      description: Requires an authenticated Owner.
+      responses:
+        "204":
+          description: Success.
+        default: { $ref: "#/components/responses/Error" }
+
+  /api/settings/docker-runners/{runnerId}/start:
+    parameters:
+      - $ref: "#/components/parameters/RunnerId"
+    post:
+      operationId: startDockerRunner
+      description: Requires an authenticated Owner.
+      responses:
+        "200":
+          description: Success.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DockerRunnerInstance" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /api/settings/docker-runners/{runnerId}/stop:
+    parameters:
+      - $ref: "#/components/parameters/RunnerId"
+    post:
+      operationId: stopDockerRunner
+      description: Requires an authenticated Owner.
+      responses:
+        "200":
+          description: Success.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DockerRunnerInstance" }
+        default: { $ref: "#/components/responses/Error" }
+
   /api/settings/runners:
     get:
       operationId: listRunners
@@ -6097,6 +6192,44 @@ components:
         connectToken: { type: string }
         serviceAccountToken: { type: string }
 
+    DockerRunnerHostInput:
+      type: object
+      required: [imageId, origin]
+      properties:
+        imageId: {
+          type: string,
+          description: Full local Docker image ID,
+          pattern: "^sha256:[0-9a-f]{64}$",
+        }
+        origin: {
+          type: string,
+          description: HTTPS origin for outbound pairing and connections,
+        }
+    DockerRunnerInput:
+      type: object
+      required: [hostId]
+      properties:
+        hostId: { type: string }
+    DockerRunnerInstance:
+      type: object
+      required: [runnerId, hostId, containerId, phase, state, online]
+      properties:
+        runnerId: { type: string }
+        hostId: { type: string }
+        containerId: { type: string }
+        phase: { type: string, enum: [creating, ready, deleting] }
+        state: {
+          type: string,
+          description: Docker state or unknown when ownership or availability cannot be verified,
+        }
+        online: { type: boolean }
+    DockerRunnerList:
+      type: object
+      required: [runners]
+      properties:
+        runners:
+          type: array
+          items: { $ref: "#/components/schemas/DockerRunnerInstance" }
     RunnerKind:
       type: string
       enum: [ssh, e2b, runner]

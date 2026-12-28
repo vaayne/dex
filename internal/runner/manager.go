@@ -41,6 +41,7 @@ type ManagerConfig struct {
 	SSHHome string
 	// Queries reads bots and environments. Probes work without it; Open, Stamp, and the bot methods need it.
 	Queries    *sqlc.Queries
+	DB         *sql.DB
 	SSHProgram string
 	E2BAPIURL  string
 	E2BEnvdURL string
@@ -49,6 +50,7 @@ type ManagerConfig struct {
 // Manager resolves each bot's configured execution environment from control storage
 // and dispatches each environment to its backend.
 type Manager struct {
+	docker   *DockerRunners
 	sshHome  string
 	q        *sqlc.Queries
 	local    *localProvider
@@ -67,6 +69,7 @@ func NewManager(cfg ManagerConfig) *Manager {
 	runners := newRunners(cfg.Queries)
 	e2b := newE2BRuntime(cfg.Queries, cfg.E2BAPIURL, cfg.E2BEnvdURL)
 	return &Manager{
+		docker:  &DockerRunners{db: cfg.DB, q: cfg.Queries, runners: runners},
 		sshHome: cfg.SSHHome,
 		q:       cfg.Queries,
 		local:   newLocalProvider(dataDir, ""),
@@ -147,20 +150,24 @@ func (m *Manager) Resolve(ctx context.Context, ref string) (Resolved, error) {
 // ResolveForBot resolves ref for botID. An empty ref resolves the bot's default Runner
 // (returning LocalID / KindLocal when the bot has no explicit Runner).
 func (m *Manager) ResolveForBot(ctx context.Context, botID, ref string) (Resolved, error) {
-	if strings.TrimSpace(ref) != "" {
-		return ResolveRunner(ctx, m.q, ref)
-	}
 	if m.q == nil {
-		return Resolved{}, nil
+		return m.Resolve(ctx, ref)
 	}
-	bot, err := m.q.GetBot(ctx, botID)
+	if strings.TrimSpace(ref) == "" {
+		bot, err := m.q.GetBot(ctx, botID)
+		if err != nil {
+			return Resolved{}, err
+		}
+		ref = bot.RunnerID
+		if ref == "" {
+			ref = LocalID
+		}
+	}
+	res, err := m.Resolve(ctx, ref)
 	if err != nil {
 		return Resolved{}, err
 	}
-	if bot.RunnerID == "" {
-		return Resolved{ID: LocalID, Name: LocalID, Kind: KindLocal}, nil
-	}
-	return ResolveRunner(ctx, m.q, bot.RunnerID)
+	return res, CheckRunnerAccess(ctx, m.q, botID, res.ID)
 }
 
 // binding resolves runnerID for botID. Empty selects the environment of the bot, with
@@ -173,10 +180,13 @@ func (m *Manager) binding(ctx context.Context, botID, runnerID string) (binding,
 		}
 		return binding{}, err
 	}
-	switch res.ID {
-	case "":
+	if res.ID == "" {
 		return m.botBinding(ctx, botID)
-	case LocalID:
+	}
+	if err := CheckRunnerAccess(ctx, m.q, botID, res.ID); err != nil {
+		return binding{}, err
+	}
+	if res.ID == LocalID {
 		return binding{}, nil
 	}
 	if !IsRegisteredKind(res.Kind) {
@@ -194,10 +204,13 @@ func (m *Manager) botBinding(ctx context.Context, botID string) (binding, error)
 		return binding{}, err
 	}
 	if row.RunnerID == "" {
-		return binding{}, nil
+		return binding{}, CheckRunnerAccess(ctx, m.q, botID, LocalID)
 	}
 	if row.FoundID == "" {
 		return binding{}, fmt.Errorf("%w: execution environment %s was removed", ErrUnavailable, row.RunnerID)
+	}
+	if err := CheckRunnerAccess(ctx, m.q, botID, row.FoundID); err != nil {
+		return binding{}, err
 	}
 	spec := Spec{ID: row.FoundID, Kind: Kind(row.Kind), Config: row.Config, Secret: row.Secret, UpdatedAt: row.UpdatedAt}
 	return binding{spec: spec, sandboxID: row.RunnerSandboxID}, nil

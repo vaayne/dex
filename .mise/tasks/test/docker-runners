@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+#MISE description="Test Docker Runners against a local rootless Docker daemon"
+set -euo pipefail
+
+root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
+cd "$root"
+mise run build dexoar
+
+runtime="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+socket="${DEX_DOCKER_TEST_SOCKET:-$runtime/docker.sock}"
+namespace_pid_file="${DEX_DOCKER_TEST_NAMESPACE_PID_FILE:-$runtime/dockerd-rootless/child_pid}"
+work="$(mktemp -d)"
+trap 'rm -rf -- "$work"' EXIT
+mkdir -m 700 "$work/home" "$work/docker-config"
+docker_host="unix://$socket"
+docker_test() {
+  env -i HOME="$work/home" PATH="$PATH" DOCKER_CONFIG="$work/docker-config" DOCKER_HOST="$docker_host" docker "$@"
+}
+# Prove that a shell with the management daemon owner's UID can use its socket.
+docker_test --host "$docker_host" info --format 'same UID socket: {{json .SecurityOptions}}' | tee "$work/security"
+grep -q rootless "$work/security"
+pid="$(cat "$namespace_pid_file")"
+gateway="$(docker_test network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')"
+CGO_ENABLED=0 go build -o "$work/dex-agent" ./cmd/dex-agent
+go test -c -o "$work/app.test" ./internal/app
+cd "$root/internal/app"
+# Enter only the daemon's user/network namespaces. Bind the TLS test listener to its bridge,
+# where the development containers can reach it without host networking or a published port.
+env -i HOME="$work/home" PATH="$PATH" TMPDIR="$work" \
+  DOCKER_CONFIG="$work/docker-config" DOCKER_HOST="$docker_host" \
+  DEX_DOCKER_TEST_AGENT="$work/dex-agent" DEX_DOCKER_TEST_GATEWAY="$gateway" DEX_DOCKER_TEST_ROOT="$root" \
+  nsenter --target "$pid" --user --net --preserve-credentials "$work/app.test" -test.v -test.run '^TestUserDockerRunners$'

@@ -26,6 +26,9 @@ import (
 )
 
 func (h *handler) IssueRunnerCode(ctx context.Context, req api.IssueRunnerCodeRequestObject) (api.IssueRunnerCodeResponseObject, error) {
+	if runner.ReservedDockerRunnerID(req.RunnerId) {
+		return nil, runner.ErrDockerConflict
+	}
 	if h.Runners == nil {
 		return api.IssueRunnerCodedefaultJSONResponse{StatusCode: http.StatusServiceUnavailable, Body: api.Error{Error: "Remote machines are unavailable in this build."}}, nil
 	}
@@ -56,6 +59,9 @@ func (h *handler) IssueRunnerCode(ctx context.Context, req api.IssueRunnerCodeRe
 }
 
 func (h *handler) RevokeRunner(ctx context.Context, req api.RevokeRunnerRequestObject) (api.RevokeRunnerResponseObject, error) {
+	if runner.ReservedDockerRunnerID(req.RunnerId) {
+		return nil, runner.ErrDockerConflict
+	}
 	if h.Runners == nil {
 		return api.RevokeRunnerdefaultJSONResponse{StatusCode: http.StatusServiceUnavailable, Body: api.Error{Error: "Remote machines are unavailable in this build."}}, nil
 	}

@@ -8,6 +8,8 @@ import (
 
 	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/harness/durable"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/runner"
 )
 
 // mcpServerView is the mcp_server_get result. Error explains why dex refuses
@@ -31,6 +33,7 @@ func (a *Bots) mcpServerTools(botID string, loaded *loadedExtensions) []*durable
 	strMap := map[string]any{"type": "object", "additionalProperties": str}
 	var tools []*durable.ToolRegistration
 	add := func(action, description string, invoke func(context.Context, string, arguments) (any, error)) {
+		write := action == "set" || action == "remove"
 		props := map[string]any{}
 		required := []string{}
 		if action != "list" {
@@ -51,7 +54,7 @@ func (a *Bots) mcpServerTools(botID string, loaded *loadedExtensions) []*durable
 			}}
 			required = append(required, "config")
 		}
-		if action == "set" || action == "remove" {
+		if write {
 			replay = durable.ReplayUnsafe
 		}
 		tools = append(tools, &durable.ToolRegistration{
@@ -59,6 +62,12 @@ func (a *Bots) mcpServerTools(botID string, loaded *loadedExtensions) []*durable
 			Replay: replay,
 
 			Execute: func(ctx context.Context, raw any, _ durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
+				if write {
+					// These declarations can launch stdio processes on the control host.
+					if err := runner.CheckRunnerAccess(ctx, sqlc.New(store.db), botID, runner.LocalID); err != nil {
+						return durable.ToolExecutionResult{}, err
+					}
+				}
 				var args arguments
 				var levelID string
 				if action != "list" {
@@ -82,7 +91,7 @@ func (a *Bots) mcpServerTools(botID string, loaded *loadedExtensions) []*durable
 				if err != nil {
 					return durable.ToolExecutionResult{}, err
 				}
-				if action == "set" || action == "remove" {
+				if write {
 					a.markExtensionChange(botID, args.Level, "MCP server "+action)
 				}
 				data, err := json.Marshal(result)

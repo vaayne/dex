@@ -104,6 +104,9 @@ func (s *Service) sendIndependent(ctx context.Context, r engine.TaskContext, a S
 	if err := db.RequireBotExists(ctx, q, target.BotID); err != nil {
 		return Ref{}, err
 	}
+	if err := checkSessionDelegation(ctx, q, r.BotID, target); err != nil {
+		return Ref{}, err
+	}
 	if err := s.queueIndependentTurn(ctx, q, caller, source, target, r.Key, a.Message); err != nil {
 		return Ref{}, err
 	}
