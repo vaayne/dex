@@ -58,14 +58,15 @@ const (
 )
 
 type ProviderMetadata struct {
-	ProviderID string
-	Deployment string
-	APIVersion string
-	AuthHeader string
-	API        API
-	BaseURL    string
-	Headers    map[string]string
-	Reasoning  bool
+	ProviderID  string
+	DirectoryID string
+	Deployment  string
+	APIVersion  string
+	AuthHeader  string
+	API         API
+	BaseURL     string
+	Headers     map[string]string
+	Reasoning   bool
 }
 type ModelCapabilities struct {
 	ContextWindow   int
@@ -111,6 +112,7 @@ type ProviderResponse struct {
 }
 type StreamOptions struct {
 	complete    bool
+	SessionID   string
 	APIKey      string
 	Headers     map[string]string
 	Env         map[string]string
@@ -279,7 +281,7 @@ func (m *Models) stream(ctx context.Context, model *Model, request Context, comp
 		p.mu.RLock()
 		current := slices.ContainsFunc(p.models, func(candidate *Model) bool {
 			a, b := candidate.ProviderMeta, model.ProviderMeta
-			return candidate.ID == model.ID && candidate.route == model.route &&
+			return candidate.ID == model.ID && candidate.route == model.route && a.DirectoryID == b.DirectoryID &&
 				a.BaseURL == b.BaseURL && a.API == b.API && a.Deployment == b.Deployment && a.APIVersion == b.APIVersion && a.AuthHeader == b.AuthHeader
 		})
 		p.mu.RUnlock()
