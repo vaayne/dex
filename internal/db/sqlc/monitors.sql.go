@@ -117,11 +117,11 @@ const createCommand = `-- name: CreateCommand :execrows
 INSERT INTO monitors (
     id, operation_key, bot_id, session_id, root_request_id, source_submission_id,
     chain_depth, due_at, time_zone, prompt, state, created_at, updated_at,
-    max_runs, kind, label, command, cwd, output_path, timeout_ms, wake
+    max_runs, kind, label, command, cwd, output_path, timeout_ms, wake, target_runner_id
 ) VALUES (
     ?1, ?2, ?3, ?4, ?5, ?6,
     ?7, 0, 'UTC', '', 'starting', ?8, ?8,
-    1, 'command', ?9, ?10, ?11, ?12, ?13, ?14
+    1, 'command', ?9, ?10, ?11, ?12, ?13, ?14, ?15
 )
 ON CONFLICT (operation_key) DO NOTHING
 `
@@ -141,6 +141,7 @@ type CreateCommandParams struct {
 	OutputPath         string        `json:"output_path"`
 	TimeoutMs          sql.NullInt64 `json:"timeout_ms"`
 	Wake               string        `json:"wake"`
+	TargetRunnerID     string        `json:"target_runner_id"`
 }
 
 // A command Monitor. The row exists before the process, in state starting, so a crash between the
@@ -162,6 +163,7 @@ func (q *Queries) CreateCommand(ctx context.Context, arg CreateCommandParams) (i
 		arg.OutputPath,
 		arg.TimeoutMs,
 		arg.Wake,
+		arg.TargetRunnerID,
 	)
 	if err != nil {
 		return 0, err

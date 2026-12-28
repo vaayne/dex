@@ -14,6 +14,7 @@ import (
 	"github.com/vaayne/dex/internal/artifact"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/session"
 	tasksvc "github.com/vaayne/dex/internal/task"
 )
@@ -118,6 +119,7 @@ func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action
 	if err := session.CheckToolWrite(ctx, q, conv, source); err != nil {
 		return zero, errors.Join(tasksvc.ErrForbidden, err)
 	}
+	ctx = runner.WithSession(ctx, conv.ID)
 	actor, err := tasksvc.BotForInput(ctx, q, conv, source, c.RunInputIDs...)
 	if err != nil {
 		return zero, err
@@ -143,6 +145,9 @@ func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action
 }
 
 func (s *Service) New(ctx context.Context, c engine.TaskContext, a TaskNewArgs) (TaskInfo, error) {
+	if a.RunnerConfig != nil {
+		return TaskInfo{}, tasksvc.ErrForbidden
+	}
 	assignee := c.BotID
 	if a.AssigneeBotID != nil {
 		assignee = *a.AssigneeBotID

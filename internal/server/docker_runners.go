@@ -6,6 +6,7 @@ import (
 
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/runner"
+	"github.com/vaayne/dex/internal/task"
 )
 
 func (h *handler) dockerRunners() (*runner.DockerRunners, error) {
@@ -138,11 +139,42 @@ func (h *handler) DestroyDockerRunner(ctx context.Context, req api.DestroyDocker
 	return api.DestroyDockerRunner204Response{}, nil
 }
 
+func (h *handler) PreflightDockerRunner(ctx context.Context, req api.PreflightDockerRunnerRequestObject) (api.PreflightDockerRunnerResponseObject, error) {
+	service, err := h.dockerRunners()
+	if err != nil {
+		return nil, err
+	}
+	check, err := service.Preflight(ctx, req.RunnerId)
+	if err != nil {
+		return nil, err
+	}
+	out := api.PreflightDockerRunner200JSONResponse{
+		Status: api.DockerRunnerPreflightStatus("checked"), Reason: optional(check.Reason),
+		ActiveTasks: check.ActiveTasks, ActiveSessions: check.ActiveSessions,
+		Workspaces: make([]api.DockerRunnerWorkspaceCheck, len(check.Workspaces)),
+	}
+	if check.Reason != "" {
+		out.Status = api.DockerRunnerPreflightStatus("unverified")
+	}
+	for i, workspace := range check.Workspaces {
+		out.Workspaces[i] = api.DockerRunnerWorkspaceCheck{
+			Path: workspace.Path, Reason: optional(workspace.Reason),
+			Modified: workspace.Modified, Untracked: workspace.Untracked, Unpushed: workspace.Unpushed,
+		}
+	}
+	return out, nil
+}
+
 func dockerRunnerView(item runner.DockerInstance) api.DockerRunnerInstance {
 	out := api.DockerRunnerInstance{
 		RunnerId: item.RunnerID, HostId: item.HostID, ContainerId: item.ContainerID,
 		Name: item.Name, ImageId: item.ImageID, CreatedAt: item.CreatedAt,
 		Phase: api.DockerRunnerInstancePhase(item.Phase), State: item.State, Online: item.Online,
+	}
+	out.IdleStopMinutes = new(item.IdleStopMinutes)
+	out.StopReason = new(api.DockerRunnerInstanceStopReason(item.StopReason))
+	if item.TaskNumber > 0 {
+		out.TaskKey = new(task.FormatKey(item.TaskNumber))
 	}
 	if item.Cpus > 0 {
 		out.Cpus = new(item.Cpus)

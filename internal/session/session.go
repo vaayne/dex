@@ -164,6 +164,7 @@ type Service struct {
 	resolveSettings func(context.Context, Settings) (Settings, error)
 	background      *background.Manager
 	tasks           *tasksvc.Service
+	dockerRunners   *runner.DockerRunners
 
 	admissionMu    sync.RWMutex             // receipt changes, withdrawals and maintenance lease confirmation
 	delivery       map[int64]*deliveryGate  // One entry per Session that used a gate since startup.
@@ -185,6 +186,20 @@ type Service struct {
 func New(db *sql.DB, bots *engine.Bots, now func() time.Time, notify func(string), changed func(int64)) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Service{db: db, q: sqlc.New(db), engine: bots, now: now, notify: notify, changed: changed, wake: make(chan struct{}, 1), ctx: ctx, cancel: cancel, delivery: make(map[int64]*deliveryGate), rebind: make(map[string]*sync.RWMutex)}
+}
+
+// ConfigureDockerRunners installs Task Runner wake support before serving requests.
+func (s *Service) ConfigureDockerRunners(d *runner.DockerRunners) { s.dockerRunners = d }
+
+func (s *Service) wakeDockerRunner(ctx context.Context, botID, id string) error {
+	if s.dockerRunners == nil {
+		return nil
+	}
+	err := s.dockerRunners.WakeForSession(ctx, botID, id)
+	if errors.Is(err, runner.ErrDockerConflict) || errors.Is(err, runner.ErrDockerUnavailable) {
+		return errors.Join(engine.ErrInvalidInput, err)
+	}
+	return err
 }
 
 // Run reconciles receipts at startup and after a failed cross-store write.
@@ -1039,6 +1054,8 @@ func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow
 	// The first check runs before preparation. Later checks can run inside
 	// the native commit, where a network quota probe would hold the writer.
 	providersChecked := false
+	runnerChecked := false
+	ctx = runner.WithSession(ctx, conv.ID)
 	input.BeforeAdmission = func(ctx context.Context) error {
 		if eventModelErr != nil {
 			return eventModelErr
@@ -1052,6 +1069,25 @@ func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow
 		}
 		if err := checkAdmission(ctx, s.q, p.ID); err != nil {
 			return err
+		}
+		ctx = runner.WithSession(ctx, conv.ID)
+		if runner.ReservedDockerRunnerID(options.RunnerID) {
+			if err := runner.CheckRunnerAccess(ctx, s.q, p.BotID, options.RunnerID); err != nil {
+				return err
+			}
+			if !runnerChecked {
+				if err := s.wakeDockerRunner(ctx, p.BotID, options.RunnerID); err != nil {
+					return err
+				}
+				runnerChecked = true
+			}
+			state, err := s.q.GetDockerRunner(ctx, options.RunnerID)
+			if err != nil {
+				return err
+			}
+			if state.StopReason == "manual" {
+				return fmt.Errorf("%w: use Settings → Runners → Start to resume this manually stopped Runner", engine.ErrInvalidInput)
+			}
 		}
 		var runnerErr error
 		if input.CLI {

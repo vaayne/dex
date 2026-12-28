@@ -68,6 +68,7 @@ func (s *Service) runUntilDispatch(ctx context.Context, request engine.CLIReques
 	id := turn.session.ID
 	waiting := &s.sessionGate(id).turnOffline
 	defer s.showRunnerWait(id, waiting, false)
+	ctx = runner.WithSession(ctx, id)
 	target := request.Target
 	provider := cmp.Or(target.CliRunnerID, target.RunnerID)
 	for delay := initialRetry; ctx.Err() == nil; delay = min(delay*2, 30*time.Second) {
@@ -77,6 +78,9 @@ func (s *Service) runUntilDispatch(ctx context.Context, request engine.CLIReques
 		}
 		online := s.runnerOnline
 		s.coordinationMu.Unlock()
+		if err := s.wakeDockerRunner(ctx, request.Ref.BotID, target.RunnerID); err != nil && !errors.Is(err, outbound.ErrOffline) {
+			return "", err.Error()
+		}
 		err := s.checkCLIWorkdir(ctx, request.Ref.BotID, target.RunnerID, provider, turn.source.CreatedAt)
 		if err == nil {
 			answer, failure, offline := s.promptCLITurn(ctx, request, turn, stream, anchor)
@@ -99,7 +103,13 @@ func (s *Service) runUntilDispatch(ctx context.Context, request engine.CLIReques
 // Recheck authority after opening the runtime. Commit before session.input so
 // a crash with no reply can never cause a second dispatch.
 func (s *Service) dispatchCLI(ctx context.Context, request engine.CLIRequest, turn cliTurn) error {
+	ctx = runner.WithSession(ctx, turn.session.ID)
 	workdir, provider := request.Target.RunnerID, turn.pin.RunnerID
+	for _, id := range []string{workdir, provider} {
+		if err := runner.CheckRunnerAccess(ctx, s.q, request.Ref.BotID, id); err != nil {
+			return err
+		}
+	}
 	if s.engine.RunnerOffline(ctx, request.Ref.BotID, workdir) || s.engine.RunnerOffline(ctx, request.Ref.BotID, provider) {
 		return outbound.ErrOffline
 	}

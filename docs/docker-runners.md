@@ -102,11 +102,63 @@ A process with the same container UID can read that identity. Use a separate
 instance for each trust boundary. Existing Session transcript sharing rules
 apply. Use network controls appropriate to the host. This feature does not configure outbound network policy.
 
+## Use a Task workspace
+
+In **Board → New Task → Runner settings**, select **Bot Default**, **Existing
+Runner**, or **New Docker Runner**. Select a Docker host for a new instance.
+Use a full local image ID to override the host image. **Create as Ready** saves
+the configuration. Starting the Task reserves, pairs, and prepares the
+container. **Start immediately** saves the Task before it starts the Runner.
+
+The default workdir is `/home/dex/workspace/<task-key-lower>`. You can supply
+an absolute path and a credential-free HTTPS repository URL with an optional
+branch. Git prompts are disabled. The agent skips clone if the workdir has
+a `.git` entry. If a delivered container is missing, Dex reports that its
+workspace is missing.
+
+Temporary Docker Runner access belongs to the current Task generation and
+the real Session ID. Each generation uses a dedicated delivery Session.
+A collaborating Bot can join through an authorized child Session. Ordinary
+Sessions of either Bot have separate access checks. The Coder and Reviewer
+share UID 10001 in the same container. Both can read and write the tracked
+and untracked files. Give access only to Bots you trust with the worktree.
+
+In Task details, remove a collaborator or revoke a Session. Removal revokes
+that Bot's current grants. An old Session stays revoked if its Bot later
+regains collaborator access. Stopping, reassigning, cancelling, or completing
+the Task revokes the old generation and requests cancellation of its work.
+
+The Owner-checked `TaskCreate.runnerConfig` field uses separate provisions and
+grants from the `sessionSettings` work in #919. Creating a Task Docker Runner
+requires Owner authentication even when the Task API runs without a token,
+as required by the #907 field boundary. A temporary Runner cannot be the
+default for a Bot or the global host of a CLI Provider. Settings-created
+Docker Runners continue to use their normal Bot binding.
+
+### Stop and recover
+
+Idle stop defaults to 30 minutes. Use 0 to disable it. An idle stop keeps the
+container, worktree, and original agent pairing. A new authorized Turn can
+wake it. Resource samples and heartbeats do not extend the idle window.
+**Stop** records manual intent even when the container already stopped for
+idleness. Only **Start** in Settings clears manual intent. Both stop reasons
+survive a control restart.
+
+Before destruction, the dialog reports Git status and unpushed commit counts
+for recorded workspace paths. It marks the result **Unverified** if it cannot
+run a check, the Runner is offline, a path is outside Git, or the branch has
+no upstream. Counts describe the time of the check. Destroy removes the
+working layer even if a Git check cannot finish.
+
+A same-host container provides workspace isolation on shared CPU. For
+independent compute and the offload benchmark, see
+[On-demand VM Runners](cloud-runners-vm.md).
+
 ## Choose where the CLI runs
 
-- **Mode A (planned for P1)**. The CLI and its credentials stay on the Provider
+- **Mode A**. The CLI and its credentials stay on the Provider
   Runner. Build and file tools run inside the container. Task authorization
-  will grant access to the container for those tools.
+  grants access to the container for those tools.
 - **Mode B**. Install the CLI inside the container and log in there with
   credentials for that instance. Dex never mounts credentials from the host.
   Use an instance dedicated to the Bots that can share those credentials.

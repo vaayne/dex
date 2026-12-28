@@ -268,6 +268,45 @@ func (e DockerRunnerInstancePhase) Valid() bool {
 	}
 }
 
+// Defines values for DockerRunnerInstanceStopReason.
+const (
+	DockerRunnerInstanceStopReasonEmpty  DockerRunnerInstanceStopReason = ""
+	DockerRunnerInstanceStopReasonIdle   DockerRunnerInstanceStopReason = "idle"
+	DockerRunnerInstanceStopReasonManual DockerRunnerInstanceStopReason = "manual"
+)
+
+// Valid indicates whether the value is a known member of the DockerRunnerInstanceStopReason enum.
+func (e DockerRunnerInstanceStopReason) Valid() bool {
+	switch e {
+	case DockerRunnerInstanceStopReasonEmpty:
+		return true
+	case DockerRunnerInstanceStopReasonIdle:
+		return true
+	case DockerRunnerInstanceStopReasonManual:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DockerRunnerPreflightStatus.
+const (
+	Checked    DockerRunnerPreflightStatus = "checked"
+	Unverified DockerRunnerPreflightStatus = "unverified"
+)
+
+// Valid indicates whether the value is a known member of the DockerRunnerPreflightStatus enum.
+func (e DockerRunnerPreflightStatus) Valid() bool {
+	switch e {
+	case Checked:
+		return true
+	case Unverified:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ErrorItemKind.
 const (
 	ErrorItemKindError ErrorItemKind = "error"
@@ -1294,6 +1333,24 @@ func (e TaskEntryCreateKind) Valid() bool {
 	}
 }
 
+// Defines values for TaskRunnerConfigMode.
+const (
+	CreateDocker TaskRunnerConfigMode = "create_docker"
+	Existing     TaskRunnerConfigMode = "existing"
+)
+
+// Valid indicates whether the value is a known member of the TaskRunnerConfigMode enum.
+func (e TaskRunnerConfigMode) Valid() bool {
+	switch e {
+	case CreateDocker:
+		return true
+	case Existing:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TaskSessionState.
 const (
 	TaskSessionStateCancelled TaskSessionState = "cancelled"
@@ -2245,25 +2302,52 @@ type DockerRunnerInstance struct {
 	Cpus        *float64 `json:"cpus,omitempty"`
 
 	// CreatedAt Creation time in Unix milliseconds.
-	CreatedAt int64                     `json:"createdAt"`
-	HostId    string                    `json:"hostId"`
-	ImageId   string                    `json:"imageId"`
-	MemoryMb  *int64                    `json:"memoryMb,omitempty"`
-	Name      string                    `json:"name"`
-	Online    bool                      `json:"online"`
-	Phase     DockerRunnerInstancePhase `json:"phase"`
-	RunnerId  string                    `json:"runnerId"`
+	CreatedAt       int64                     `json:"createdAt"`
+	HostId          string                    `json:"hostId"`
+	IdleStopMinutes *int64                    `json:"idleStopMinutes,omitempty"`
+	ImageId         string                    `json:"imageId"`
+	MemoryMb        *int64                    `json:"memoryMb,omitempty"`
+	Name            string                    `json:"name"`
+	Online          bool                      `json:"online"`
+	Phase           DockerRunnerInstancePhase `json:"phase"`
+	RunnerId        string                    `json:"runnerId"`
 
 	// State Docker state or unknown when ownership or availability cannot be verified
-	State string `json:"state"`
+	State      string                          `json:"state"`
+	StopReason *DockerRunnerInstanceStopReason `json:"stopReason,omitempty"`
+	TaskKey    *string                         `json:"taskKey,omitempty"`
 }
 
 // DockerRunnerInstancePhase defines model for DockerRunnerInstance.Phase.
 type DockerRunnerInstancePhase string
 
+// DockerRunnerInstanceStopReason defines model for DockerRunnerInstance.StopReason.
+type DockerRunnerInstanceStopReason string
+
 // DockerRunnerList defines model for DockerRunnerList.
 type DockerRunnerList struct {
 	Runners []DockerRunnerInstance `json:"runners"`
+}
+
+// DockerRunnerPreflight defines model for DockerRunnerPreflight.
+type DockerRunnerPreflight struct {
+	ActiveSessions int64                        `json:"activeSessions"`
+	ActiveTasks    int64                        `json:"activeTasks"`
+	Reason         *string                      `json:"reason,omitempty"`
+	Status         DockerRunnerPreflightStatus  `json:"status"`
+	Workspaces     []DockerRunnerWorkspaceCheck `json:"workspaces"`
+}
+
+// DockerRunnerPreflightStatus defines model for DockerRunnerPreflight.Status.
+type DockerRunnerPreflightStatus string
+
+// DockerRunnerWorkspaceCheck defines model for DockerRunnerWorkspaceCheck.
+type DockerRunnerWorkspaceCheck struct {
+	Modified  *int64  `json:"modified,omitempty"`
+	Path      string  `json:"path"`
+	Reason    *string `json:"reason,omitempty"`
+	Unpushed  *int64  `json:"unpushed,omitempty"`
+	Untracked *int64  `json:"untracked,omitempty"`
 }
 
 // Error defines model for Error.
@@ -3834,6 +3918,7 @@ type TaskCreate struct {
 	AcceptanceCriteria *string           `json:"acceptanceCriteria,omitempty"`
 	AssigneeBotId      string            `json:"assigneeBotId"`
 	Note               *string           `json:"note,omitempty"`
+	RunnerConfig       *TaskRunnerConfig `json:"runnerConfig,omitempty"`
 	Status             *TaskCreateStatus `json:"status,omitempty"`
 	Title              string            `json:"title"`
 }
@@ -3843,12 +3928,13 @@ type TaskCreateStatus string
 
 // TaskDetail defines model for TaskDetail.
 type TaskDetail struct {
-	Blockers  []TaskBlocker  `json:"blockers"`
-	Entries   []TaskEntry    `json:"entries"`
-	Links     []TaskLink     `json:"links"`
-	Questions []TaskQuestion `json:"questions"`
-	Sessions  []TaskSession  `json:"sessions"`
-	Task      TaskSummary    `json:"task"`
+	Blockers  []TaskBlocker        `json:"blockers"`
+	Entries   []TaskEntry          `json:"entries"`
+	Links     []TaskLink           `json:"links"`
+	Questions []TaskQuestion       `json:"questions"`
+	Runner    *TaskRunnerWorkspace `json:"runner,omitempty"`
+	Sessions  []TaskSession        `json:"sessions"`
+	Task      TaskSummary          `json:"task"`
 }
 
 // TaskEntry defines model for TaskEntry.
@@ -3925,6 +4011,43 @@ type TaskQuestion struct {
 
 // TaskReview defines model for TaskReview.
 type TaskReview = task.Review
+
+// TaskRunnerConfig defines model for TaskRunnerConfig.
+type TaskRunnerConfig struct {
+	Branch             *string              `json:"branch,omitempty"`
+	CollaboratorBotIds *[]string            `json:"collaboratorBotIds,omitempty"`
+	Cpus               *float64             `json:"cpus,omitempty"`
+	Cwd                *string              `json:"cwd,omitempty"`
+	HostId             *string              `json:"hostId,omitempty"`
+	IdleStopMinutes    *int64               `json:"idleStopMinutes,omitempty"`
+	ImageId            *string              `json:"imageId,omitempty"`
+	MemoryMb           *int64               `json:"memoryMb,omitempty"`
+	Mode               TaskRunnerConfigMode `json:"mode"`
+	Name               *string              `json:"name,omitempty"`
+	RepoUrl            *string              `json:"repoUrl,omitempty"`
+	RunnerId           *string              `json:"runnerId,omitempty"`
+	Workdir            *string              `json:"workdir,omitempty"`
+}
+
+// TaskRunnerConfigMode defines model for TaskRunnerConfig.Mode.
+type TaskRunnerConfigMode string
+
+// TaskRunnerSessionGrant defines model for TaskRunnerSessionGrant.
+type TaskRunnerSessionGrant struct {
+	BotId     string `json:"botId"`
+	RevokedAt *int64 `json:"revokedAt,omitempty"`
+	SessionId int64  `json:"sessionId"`
+}
+
+// TaskRunnerWorkspace defines model for TaskRunnerWorkspace.
+type TaskRunnerWorkspace struct {
+	CollaboratorBotIds []string                 `json:"collaboratorBotIds"`
+	RunnerId           *string                  `json:"runnerId,omitempty"`
+	Sessions           []TaskRunnerSessionGrant `json:"sessions"`
+	State              string                   `json:"state"`
+	StopReason         *string                  `json:"stopReason,omitempty"`
+	Workdir            string                   `json:"workdir"`
+}
 
 // TaskSession A Session linked to a Task as history. The state is the outcome of its latest parent turn.
 type TaskSession struct {
@@ -5895,6 +6018,9 @@ type ServerInterface interface {
 	// (GET /api/settings/docker-runners/{runnerId})
 	GetDockerRunner(w http.ResponseWriter, r *http.Request, runnerId RunnerId)
 
+	// (GET /api/settings/docker-runners/{runnerId}/preflight)
+	PreflightDockerRunner(w http.ResponseWriter, r *http.Request, runnerId RunnerId)
+
 	// (POST /api/settings/docker-runners/{runnerId}/start)
 	StartDockerRunner(w http.ResponseWriter, r *http.Request, runnerId RunnerId)
 
@@ -6101,6 +6227,12 @@ type ServerInterface interface {
 
 	// (POST /api/tasks/{taskKey}/entries)
 	CreateTaskEntry(w http.ResponseWriter, r *http.Request, taskKey TaskKey, params CreateTaskEntryParams)
+
+	// (DELETE /api/tasks/{taskKey}/runner/collaborators/{botId})
+	RemoveTaskRunnerCollaborator(w http.ResponseWriter, r *http.Request, taskKey TaskKey, botId BotId)
+
+	// (DELETE /api/tasks/{taskKey}/runner/sessions/{sessionId})
+	RevokeTaskRunnerSession(w http.ResponseWriter, r *http.Request, taskKey TaskKey, sessionId SessionId)
 
 	// (PUT /api/telegram/manager)
 	SetTelegramManager(w http.ResponseWriter, r *http.Request)
@@ -9851,6 +9983,32 @@ func (siw *ServerInterfaceWrapper) GetDockerRunner(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// PreflightDockerRunner operation middleware
+func (siw *ServerInterfaceWrapper) PreflightDockerRunner(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "runnerId" -------------
+	var runnerId RunnerId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "runnerId", r.PathValue("runnerId"), &runnerId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "runnerId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PreflightDockerRunner(w, r, runnerId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // StartDockerRunner operation middleware
 func (siw *ServerInterfaceWrapper) StartDockerRunner(w http.ResponseWriter, r *http.Request) {
 
@@ -11578,6 +11736,76 @@ func (siw *ServerInterfaceWrapper) CreateTaskEntry(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// RemoveTaskRunnerCollaborator operation middleware
+func (siw *ServerInterfaceWrapper) RemoveTaskRunnerCollaborator(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "taskKey" -------------
+	var taskKey TaskKey
+
+	err = runtime.BindStyledParameterWithOptions("simple", "taskKey", r.PathValue("taskKey"), &taskKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "taskKey", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "botId" -------------
+	var botId BotId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RemoveTaskRunnerCollaborator(w, r, taskKey, botId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RevokeTaskRunnerSession operation middleware
+func (siw *ServerInterfaceWrapper) RevokeTaskRunnerSession(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "taskKey" -------------
+	var taskKey TaskKey
+
+	err = runtime.BindStyledParameterWithOptions("simple", "taskKey", r.PathValue("taskKey"), &taskKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "taskKey", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "sessionId" -------------
+	var sessionId SessionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sessionId", r.PathValue("sessionId"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sessionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RevokeTaskRunnerSession(w, r, taskKey, sessionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SetTelegramManager operation middleware
 func (siw *ServerInterfaceWrapper) SetTelegramManager(w http.ResponseWriter, r *http.Request) {
 
@@ -11807,6 +12035,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/tasks", wrapper.CreateTask)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/tasks/{taskKey}", wrapper.GetTask)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/tasks/{taskKey}", wrapper.UpdateTask)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/tasks/{taskKey}/runner/sessions/{sessionId}", wrapper.RevokeTaskRunnerSession)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/tasks/{taskKey}/runner/collaborators/{botId}", wrapper.RemoveTaskRunnerCollaborator)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/tasks/{taskKey}/entries", wrapper.CreateTaskEntry)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/board/attention", wrapper.GetBoardAttention)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/automations/results", wrapper.ListAutomationResults)
@@ -11868,6 +12098,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/docker-runners", wrapper.CreateDockerRunner)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/settings/docker-runners/{runnerId}", wrapper.DestroyDockerRunner)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/docker-runners/{runnerId}", wrapper.GetDockerRunner)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/docker-runners/{runnerId}/preflight", wrapper.PreflightDockerRunner)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/docker-runners/{runnerId}/start", wrapper.StartDockerRunner)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/docker-runners/{runnerId}/stop", wrapper.StopDockerRunner)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/runners", wrapper.ListRunners)
@@ -19326,6 +19557,45 @@ func (response GetDockerRunnerdefaultJSONResponse) VisitGetDockerRunnerResponse(
 	return err
 }
 
+type PreflightDockerRunnerRequestObject struct {
+	RunnerId RunnerId `json:"runnerId"`
+}
+
+type PreflightDockerRunnerResponseObject interface {
+	VisitPreflightDockerRunnerResponse(w http.ResponseWriter) error
+}
+
+type PreflightDockerRunner200JSONResponse DockerRunnerPreflight
+
+func (response PreflightDockerRunner200JSONResponse) VisitPreflightDockerRunnerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreflightDockerRunnerdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PreflightDockerRunnerdefaultJSONResponse) VisitPreflightDockerRunnerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type StartDockerRunnerRequestObject struct {
 	RunnerId RunnerId `json:"runnerId"`
 }
@@ -22343,6 +22613,74 @@ func (response CreateTaskEntry412JSONResponse) VisitCreateTaskEntryResponse(w ht
 	return err
 }
 
+type RemoveTaskRunnerCollaboratorRequestObject struct {
+	TaskKey TaskKey `json:"taskKey"`
+	BotId   BotId   `json:"botId"`
+}
+
+type RemoveTaskRunnerCollaboratorResponseObject interface {
+	VisitRemoveTaskRunnerCollaboratorResponse(w http.ResponseWriter) error
+}
+
+type RemoveTaskRunnerCollaborator204Response struct {
+}
+
+func (response RemoveTaskRunnerCollaborator204Response) VisitRemoveTaskRunnerCollaboratorResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type RemoveTaskRunnerCollaboratordefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response RemoveTaskRunnerCollaboratordefaultJSONResponse) VisitRemoveTaskRunnerCollaboratorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeTaskRunnerSessionRequestObject struct {
+	TaskKey   TaskKey   `json:"taskKey"`
+	SessionId SessionId `json:"sessionId"`
+}
+
+type RevokeTaskRunnerSessionResponseObject interface {
+	VisitRevokeTaskRunnerSessionResponse(w http.ResponseWriter) error
+}
+
+type RevokeTaskRunnerSession204Response struct {
+}
+
+func (response RevokeTaskRunnerSession204Response) VisitRevokeTaskRunnerSessionResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type RevokeTaskRunnerSessiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response RevokeTaskRunnerSessiondefaultJSONResponse) VisitRevokeTaskRunnerSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SetTelegramManagerRequestObject struct {
 	Body *SetTelegramManagerJSONRequestBody
 }
@@ -22826,6 +23164,9 @@ type StrictServerInterface interface {
 	// (GET /api/settings/docker-runners/{runnerId})
 	GetDockerRunner(ctx context.Context, request GetDockerRunnerRequestObject) (GetDockerRunnerResponseObject, error)
 
+	// (GET /api/settings/docker-runners/{runnerId}/preflight)
+	PreflightDockerRunner(ctx context.Context, request PreflightDockerRunnerRequestObject) (PreflightDockerRunnerResponseObject, error)
+
 	// (POST /api/settings/docker-runners/{runnerId}/start)
 	StartDockerRunner(ctx context.Context, request StartDockerRunnerRequestObject) (StartDockerRunnerResponseObject, error)
 
@@ -23032,6 +23373,12 @@ type StrictServerInterface interface {
 
 	// (POST /api/tasks/{taskKey}/entries)
 	CreateTaskEntry(ctx context.Context, request CreateTaskEntryRequestObject) (CreateTaskEntryResponseObject, error)
+
+	// (DELETE /api/tasks/{taskKey}/runner/collaborators/{botId})
+	RemoveTaskRunnerCollaborator(ctx context.Context, request RemoveTaskRunnerCollaboratorRequestObject) (RemoveTaskRunnerCollaboratorResponseObject, error)
+
+	// (DELETE /api/tasks/{taskKey}/runner/sessions/{sessionId})
+	RevokeTaskRunnerSession(ctx context.Context, request RevokeTaskRunnerSessionRequestObject) (RevokeTaskRunnerSessionResponseObject, error)
 
 	// (PUT /api/telegram/manager)
 	SetTelegramManager(ctx context.Context, request SetTelegramManagerRequestObject) (SetTelegramManagerResponseObject, error)
@@ -26621,6 +26968,32 @@ func (sh *strictHandler) GetDockerRunner(w http.ResponseWriter, r *http.Request,
 	}
 }
 
+// PreflightDockerRunner operation middleware
+func (sh *strictHandler) PreflightDockerRunner(w http.ResponseWriter, r *http.Request, runnerId RunnerId) {
+	var request PreflightDockerRunnerRequestObject
+
+	request.RunnerId = runnerId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PreflightDockerRunner(ctx, request.(PreflightDockerRunnerRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PreflightDockerRunner")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PreflightDockerRunnerResponseObject); ok {
+		if err := validResponse.VisitPreflightDockerRunnerResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // StartDockerRunner operation middleware
 func (sh *strictHandler) StartDockerRunner(w http.ResponseWriter, r *http.Request, runnerId RunnerId) {
 	var request StartDockerRunnerRequestObject
@@ -28576,6 +28949,60 @@ func (sh *strictHandler) CreateTaskEntry(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateTaskEntryResponseObject); ok {
 		if err := validResponse.VisitCreateTaskEntryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RemoveTaskRunnerCollaborator operation middleware
+func (sh *strictHandler) RemoveTaskRunnerCollaborator(w http.ResponseWriter, r *http.Request, taskKey TaskKey, botId BotId) {
+	var request RemoveTaskRunnerCollaboratorRequestObject
+
+	request.TaskKey = taskKey
+	request.BotId = botId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RemoveTaskRunnerCollaborator(ctx, request.(RemoveTaskRunnerCollaboratorRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RemoveTaskRunnerCollaborator")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RemoveTaskRunnerCollaboratorResponseObject); ok {
+		if err := validResponse.VisitRemoveTaskRunnerCollaboratorResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RevokeTaskRunnerSession operation middleware
+func (sh *strictHandler) RevokeTaskRunnerSession(w http.ResponseWriter, r *http.Request, taskKey TaskKey, sessionId SessionId) {
+	var request RevokeTaskRunnerSessionRequestObject
+
+	request.TaskKey = taskKey
+	request.SessionId = sessionId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RevokeTaskRunnerSession(ctx, request.(RevokeTaskRunnerSessionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RevokeTaskRunnerSession")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RevokeTaskRunnerSessionResponseObject); ok {
+		if err := validResponse.VisitRevokeTaskRunnerSessionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

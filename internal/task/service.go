@@ -4,11 +4,13 @@ package task
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/runner"
 )
 
 // Title returns the trimmed title, or ErrInvalid when it is empty or longer than 160 characters.
@@ -35,6 +37,7 @@ type Service struct {
 	q        *sqlc.Queries
 	wake     func(sessionID int64)
 	onChange func()
+	runners  *runner.Manager
 }
 
 // New opens a Task service on the existing control database. wake can be nil.
@@ -44,6 +47,9 @@ func New(conn *sql.DB, wake func(sessionID int64)) *Service {
 
 // SetOnChange sets a Board invalidation callback. Set it before serving requests.
 func (s *Service) SetOnChange(onChange func()) { s.onChange = onChange }
+
+// ConfigureRunners installs Task workspace support before serving requests.
+func (s *Service) ConfigureRunners(m *runner.Manager) { s.runners = m }
 
 // Notify invalidates the Board and signals Sessions after the Ledger commits.
 func (s *Service) Notify(l *Ledger) {
@@ -82,11 +88,91 @@ func (s *Service) write(ctx context.Context, change func(*Ledger, int64) error) 
 }
 
 func (s *Service) CreateTask(ctx context.Context, actor Actor, source string, p CreateTaskParams) (task sqlc.Task, err error) {
+	startDocker := p.RunnerConfig != nil && p.RunnerConfig.Mode == "create_docker" && p.Status == StatusInProgress
+	if p.RunnerConfig != nil {
+		if actor.kind != ActorOwner || s.runners == nil {
+			return task, ErrForbidden
+		}
+		if err := s.validateRunnerConfig(ctx, p.AssigneeBotID, p.RunnerConfig); err != nil {
+			return task, err
+		}
+		if startDocker {
+			p.Status = StatusReady
+		}
+	}
 	err = s.write(ctx, func(l *Ledger, now int64) error {
 		task, err = l.CreateTask(ctx, actor, source, p, now)
 		return err
 	})
+	if err != nil {
+		return sqlc.Task{}, err
+	}
+	if startDocker {
+		started, err := s.UpdateTask(ctx, task.ID, UpdateParams{Status: new(StatusInProgress), Revision: new(task.Revision)})
+		if err != nil {
+			return task, err
+		}
+		task = started.Task
+	}
 	return task, err
+}
+
+type RunnerConfig struct {
+	sqlc.CreateTaskDockerProvisionParams
+	CollaboratorBotIDs []string
+}
+
+func (s *Service) validateRunnerConfig(ctx context.Context, botID string, config *RunnerConfig) error {
+	switch config.Mode {
+	case "existing":
+		if !config.RunnerID.Valid || strings.TrimSpace(config.RunnerID.String) == "" {
+			return ErrInvalid
+		}
+		target, err := s.runners.ResolveForBot(ctx, botID, config.RunnerID.String)
+		if err != nil {
+			return err
+		}
+		config.RunnerID.String = target.ID
+		if config.Workdir != "" {
+			h, err := s.runners.Open(ctx, botID, target.ID)
+			if err != nil {
+				return err
+			}
+			defer h.Close(context.WithoutCancel(ctx))
+			config.Workdir, err = runner.ResolveProjectPath(ctx, h, config.Workdir)
+			if err != nil {
+				return errors.Join(ErrInvalid, err)
+			}
+		}
+	case "create_docker":
+		if err := s.checkDockerAssignee(ctx, botID); err != nil {
+			return err
+		}
+		config.RunnerID = sql.NullString{}
+		if err := runner.ValidateTaskDockerConfig(config.CreateTaskDockerProvisionParams); err != nil {
+			return errors.Join(ErrInvalid, err)
+		}
+		if _, err := s.q.GetDockerHost(ctx, config.HostID); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return errors.Join(ErrInvalid, errors.New("select a configured Docker host"))
+			}
+			return err
+		}
+	default:
+		return ErrInvalid
+	}
+	return nil
+}
+
+func (s *Service) checkDockerAssignee(ctx context.Context, botID string) error {
+	bot, err := s.q.GetBot(ctx, botID)
+	if err != nil {
+		return err
+	}
+	if runner.ReservedDockerRunnerID(bot.RunnerID) {
+		return runner.ErrRunnerDenied
+	}
+	return nil
 }
 
 // Detail holds a Task and its related records from one snapshot.

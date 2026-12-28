@@ -82,7 +82,7 @@ func (s *Service) fireMonitor(ctx context.Context, scheduled sqlc.Monitor) error
 	if row.ExpiresAt > 0 {
 		runFor = min(runFor, time.UnixMilli(row.ExpiresAt).Sub(s.now()))
 	}
-	checkCtx, cancel := context.WithTimeout(ctx, runFor)
+	checkCtx, cancel := context.WithTimeout(runner.WithSession(ctx, row.SessionID), runFor)
 	defer cancel()
 	verify := func(ctx context.Context) error {
 		current, err := s.q.GetMonitor(ctx, row.ID)
@@ -106,6 +106,9 @@ func (s *Service) fireMonitor(ctx context.Context, scheduled sqlc.Monitor) error
 		}
 	}})
 	defer s.runningCheck.Store(nil)
+	if err := s.wakeDockerRunner(checkCtx, row.BotID, row.TargetRunnerID); err != nil {
+		return s.finishMonitor(ctx, row, monitorResult{err: err})
+	}
 	hash, terminal, checkErr := s.engine.MonitorCheck(checkCtx, engine.Ref{BotID: row.BotID, ID: target.ExecutionID.Int64}, cwd, row.Command, env, row.CheckVault == 1, verify)
 
 	if ctx.Err() != nil {

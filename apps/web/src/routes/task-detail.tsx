@@ -11,6 +11,8 @@ import {
   listArtifactVersionsOptions,
   listBotsOptions,
   listSessionMonitorsOptions,
+  removeTaskRunnerCollaboratorMutation,
+  revokeTaskRunnerSessionMutation,
 } from "../api/generated/@tanstack/react-query.gen";
 import {
   createSessionMonitor,
@@ -158,7 +160,11 @@ function TaskWorkspace({
       ? { botId: latestSession.botId, sessionId: String(latestSession.sessionId) }
       : undefined;
 
-  const hasContext = detail.sessions.length > 0 || detail.links.length > 0 || deliverables.length > 0;
+  const hasContext =
+    detail.sessions.length > 0 ||
+    detail.links.length > 0 ||
+    deliverables.length > 0 ||
+    Boolean(detail.runner);
 
   const [dirty, setDirty] = useState(false);
 
@@ -250,6 +256,9 @@ function TaskWorkspace({
         >
           {mainColumn}
           <aside aria-label="Task context" className="min-w-0 space-y-3">
+            {detail.runner ? (
+              <TaskRunnerCard taskKey={task.key} workspace={detail.runner} bots={bots} />
+            ) : null}
             <TaskContextCards detail={detail} deliverables={deliverables} />
           </aside>
         </div>
@@ -818,6 +827,96 @@ function BlockerActionCard({ detail }: { detail: TaskDetail }) {
         </section>
       ) : null}
     </div>
+  );
+}
+
+function TaskRunnerCard({
+  taskKey,
+  workspace,
+  bots,
+}: {
+  taskKey: string;
+  workspace: NonNullable<TaskDetail["runner"]>;
+  bots: Bot[];
+}) {
+  const client = useQueryClient();
+  const refresh = () => client.invalidateQueries(getTaskOptions({ path: { taskKey } }));
+  const remove = useMutation({ ...removeTaskRunnerCollaboratorMutation(), onSuccess: refresh });
+  const revoke = useMutation({ ...revokeTaskRunnerSessionMutation(), onSuccess: refresh });
+  const pending = remove.isPending || revoke.isPending;
+  const name = (id: string) => bots.find((bot) => bot.id === id)?.name ?? id;
+
+  return (
+    <section aria-label="Task Docker Runner">
+      <Panel className="space-y-3 p-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold">Docker Runner</h3>
+          <StatusBadge
+            size="sm"
+            status={workspace.state === "running" ? "in_progress" : "idle"}
+            tone={workspace.state === "running" ? "positive" : "neutral"}
+            label={
+              workspace.stopReason && workspace.state === "exited"
+                ? `Stopped (${workspace.stopReason})`
+                : workspace.state
+            }
+          />
+        </div>
+        <p className="wrap-anywhere font-mono text-xs">{workspace.workdir}</p>
+        <p className="text-xs text-muted-foreground">
+          Collaborators share read and write access as UID 10001.
+        </p>
+        {workspace.collaboratorBotIds.length > 0 ? (
+          <ul aria-label="Collaborators" className="divide-y divide-border">
+            {workspace.collaboratorBotIds.map((botId) => (
+              <li key={botId} className="flex flex-wrap items-center justify-between gap-2 py-1 text-sm">
+                <span className="wrap-anywhere">{name(botId)}</span>
+                <Button
+                  variant="outline"
+                  type="button"
+                  disabled={pending}
+                  aria-label={`Remove collaborator ${name(botId)}`}
+                  onClick={() => remove.mutate({ path: { taskKey, botId } })}
+                >
+                  Remove
+                </Button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {workspace.sessions.length > 0 ? (
+          <ul aria-label="Runner Session grants" className="divide-y divide-border">
+            {workspace.sessions.map(({ sessionId, botId, revokedAt }) => (
+              <li key={sessionId} className="flex flex-wrap items-center justify-between gap-2 py-1 text-sm">
+                <Link
+                  to="/b/$botId/s/$sessionId"
+                  params={{ botId, sessionId: String(sessionId) }}
+                  className="wrap-anywhere hover:underline"
+                >
+                  {name(botId)} · Session {sessionId}
+                </Link>
+                {revokedAt ? (
+                  <span className="text-muted-foreground">Revoked</span>
+                ) : (
+                  <Button
+                    variant="outline"
+                    type="button"
+                    disabled={pending}
+                    aria-label={`Revoke Session ${sessionId} access`}
+                    onClick={() => revoke.mutate({ path: { taskKey, sessionId } })}
+                  >
+                    Revoke
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {remove.error || revoke.error ? (
+          <Failure title="Could not revoke Runner access" error={remove.error ?? revoke.error} />
+        ) : null}
+      </Panel>
+    </section>
   );
 }
 

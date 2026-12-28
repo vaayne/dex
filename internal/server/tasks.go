@@ -1,14 +1,18 @@
 package server
 
 import (
+	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/bot"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/runner"
 	tasksvc "github.com/vaayne/dex/internal/task"
 	"github.com/vaayne/dex/internal/upload"
 )
@@ -34,11 +38,34 @@ func (h *handler) CreateTask(ctx context.Context, req api.CreateTaskRequestObjec
 	if b == nil {
 		return nil, errInvalid
 	}
+	var config *tasksvc.RunnerConfig
+	if input := b.RunnerConfig; input != nil {
+		if input.Mode == "create_docker" && h.Token == "" {
+			return nil, runner.ErrRunnerDenied
+		}
+		id := deref(input.RunnerId)
+		params := sqlc.CreateTaskDockerProvisionParams{
+			Mode: string(input.Mode), RunnerID: sql.NullString{String: id, Valid: id != ""},
+			Workdir: cmp.Or(deref(input.Workdir), deref(input.Cwd)), HostID: deref(input.HostId),
+			Name: deref(input.Name), ImageID: deref(input.ImageId), RepoUrl: deref(input.RepoUrl),
+			Branch: deref(input.Branch), IdleStopMinutes: 30, Cpus: valueOrZero(input.Cpus), MemoryMb: valueOrZero(input.MemoryMb),
+		}
+		if input.IdleStopMinutes != nil {
+			params.IdleStopMinutes = *input.IdleStopMinutes
+		}
+		config = &tasksvc.RunnerConfig{
+			CreateTaskDockerProvisionParams: params,
+			CollaboratorBotIDs:              derefSlice(input.CollaboratorBotIds),
+		}
+	}
 	row, err := h.Tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{
 		AssigneeBotID: b.AssigneeBotId, Title: b.Title, Status: stringValue(b.Status), Note: deref(b.Note),
-		AcceptanceCriteria: deref(b.AcceptanceCriteria),
+		AcceptanceCriteria: deref(b.AcceptanceCriteria), RunnerConfig: config,
 	})
 	if err != nil {
+		if row.ID != "" {
+			err = fmt.Errorf("%s was saved as Ready and could not start: %w", tasksvc.FormatKey(row.Number), err)
+		}
 		return nil, taskError(err)
 	}
 	detail, err := h.Tasks.Detail(ctx, row.ID)
@@ -59,6 +86,24 @@ func (h *handler) GetTask(ctx context.Context, req api.GetTaskRequestObject) (ap
 		Sessions:  make([]api.TaskSession, len(detail.Sessions)),
 		Questions: make([]api.TaskQuestion, len(detail.Questions)),
 		Blockers:  taskBlockers(detail.Blockers), Links: taskLinks(detail),
+	}
+	if h.Token != "" {
+		workspace, err := h.Tasks.RunnerWorkspace(ctx, detail.Task)
+		if err != nil {
+			return nil, err
+		}
+		if workspace.Provision.Mode == "create_docker" {
+			out.Runner = &api.TaskRunnerWorkspace{
+				RunnerId: optional(workspace.Provision.RunnerID.String), Workdir: workspace.Provision.Workdir,
+				State: cmp.Or(workspace.Instance.State, "pending"), StopReason: optional(workspace.Instance.StopReason),
+				CollaboratorBotIds: workspace.Collaborators, Sessions: make([]api.TaskRunnerSessionGrant, len(workspace.Sessions)),
+			}
+			for i, grant := range workspace.Sessions {
+				out.Runner.Sessions[i] = api.TaskRunnerSessionGrant{
+					BotId: grant.BotID, SessionId: grant.SessionID, RevokedAt: nonzero(grant.RevokedAt.Int64),
+				}
+			}
+		}
 	}
 	for i, e := range detail.Entries {
 		entry, err := taskEntry(e)
@@ -84,6 +129,26 @@ func (h *handler) GetTask(ctx context.Context, req api.GetTaskRequestObject) (ap
 		}
 	}
 	return out, nil
+}
+
+func (h *handler) RevokeTaskRunnerSession(ctx context.Context, req api.RevokeTaskRunnerSessionRequestObject) (api.RevokeTaskRunnerSessionResponseObject, error) {
+	if h.Token == "" {
+		return nil, runner.ErrRunnerDenied
+	}
+	if err := h.Tasks.RevokeRunnerSession(ctx, req.TaskKey, req.SessionId); err != nil {
+		return nil, taskError(err)
+	}
+	return api.RevokeTaskRunnerSession204Response{}, nil
+}
+
+func (h *handler) RemoveTaskRunnerCollaborator(ctx context.Context, req api.RemoveTaskRunnerCollaboratorRequestObject) (api.RemoveTaskRunnerCollaboratorResponseObject, error) {
+	if h.Token == "" {
+		return nil, runner.ErrRunnerDenied
+	}
+	if err := h.Tasks.RemoveRunnerCollaborator(ctx, req.TaskKey, req.BotId); err != nil {
+		return nil, taskError(err)
+	}
+	return api.RemoveTaskRunnerCollaborator204Response{}, nil
 }
 
 func (h *handler) UpdateTask(ctx context.Context, req api.UpdateTaskRequestObject) (api.UpdateTaskResponseObject, error) {
@@ -211,6 +276,13 @@ func nonzero(n int64) *int64 {
 		return nil
 	}
 	return new(n)
+}
+
+func valueOrZero[T ~int64 | ~float64](p *T) T {
+	if p == nil {
+		return 0
+	}
+	return *p
 }
 
 func stringValue[S ~string](s *S) string {

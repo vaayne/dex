@@ -146,6 +146,37 @@ type UpdateParams struct {
 }
 
 func (s *Service) UpdateTask(ctx context.Context, key string, p UpdateParams) (out Summary, err error) {
+	if p.Status != nil && *p.Status == StatusInProgress || p.AssigneeBotID != nil && p.Status == nil {
+		snapshot, err := Lookup(ctx, s.q, key)
+		if err != nil {
+			return out, err
+		}
+		if err := checkRevision(snapshot, p.Revision); err != nil {
+			return out, err
+		}
+		config, err := s.q.GetTaskDockerProvision(ctx, snapshot.ID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return out, err
+		}
+		reassign := p.AssigneeBotID != nil && *p.AssigneeBotID != snapshot.AssigneeBotID
+		start := p.Status != nil && *p.Status == StatusInProgress
+		if config.Mode == "create_docker" && (start || reassign && (snapshot.Status == StatusInProgress || snapshot.Status == StatusInReview)) {
+			if s.runners == nil {
+				return out, ErrConflict
+			}
+			assignee := snapshot.AssigneeBotID
+			if p.AssigneeBotID != nil {
+				assignee = *p.AssigneeBotID
+			}
+			if err := s.checkDockerAssignee(ctx, assignee); err != nil {
+				return out, err
+			}
+			if err := s.runners.Docker().PrepareTaskWorkspace(ctx, snapshot.ID); err != nil {
+				return out, err
+			}
+			p.Revision = new(snapshot.Revision)
+		}
+	}
 	err = s.write(ctx, func(l *Ledger, now int64) error {
 		task, err := Lookup(ctx, l.q, key)
 		if err != nil {

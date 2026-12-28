@@ -31,26 +31,30 @@ const (
 )
 
 var (
-	dockerID             = regexp.MustCompile(`^[a-f0-9]{64}$`)
-	dockerRunnerID       = regexp.MustCompile(`^docker-[a-f0-9]{32}$`)
-	ErrDockerConflict    = errors.New("Docker Runner conflict")
-	ErrDockerUnavailable = errors.New("Docker Runner unavailable")
-	ErrRunnerDenied      = errors.New("runner access denied")
+	dockerID               = regexp.MustCompile(`^[a-f0-9]{64}$`)
+	dockerRunnerID         = regexp.MustCompile(`^docker-[a-f0-9]{32}$`)
+	errDockerPendingCreate = errors.New("no container found for the pending create; cleanup record retained")
+	ErrDockerConflict      = errors.New("Docker Runner conflict")
+	ErrDockerUnavailable   = errors.New("Docker Runner unavailable")
+	ErrRunnerDenied        = errors.New("runner access denied")
 )
 
 // DockerRunners owns the fixed Docker operations on dedicated outbound hosts.
 type DockerRunners struct {
-	db      *sql.DB
-	q       *sqlc.Queries
-	runners *Runners
-	mu      sync.Mutex
+	db            *sql.DB
+	q             *sqlc.Queries
+	runners       *Runners
+	mu            sync.Mutex
+	preparationMu sync.Mutex
+	preparation   map[string]*taskPreparation
 }
 
 type DockerInstance struct {
 	sqlc.DockerRunner
-	Name   string
-	State  string
-	Online bool
+	Name       string
+	State      string
+	Online     bool
+	TaskNumber int64
 }
 
 type DockerInstanceInput struct {
@@ -131,6 +135,10 @@ func (d *DockerRunners) Configure(ctx context.Context, host, image, origin strin
 func (d *DockerRunners) Create(ctx context.Context, in DockerInstanceInput) (DockerInstance, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	return d.create(ctx, in, sqlc.TaskDockerProvision{})
+}
+
+func (d *DockerRunners) create(ctx context.Context, in DockerInstanceInput, task sqlc.TaskDockerProvision) (DockerInstance, error) {
 	host, err := d.q.GetDockerHost(ctx, in.HostID)
 	if err != nil {
 		return DockerInstance{}, err
@@ -150,7 +158,7 @@ func (d *DockerRunners) Create(ctx context.Context, in DockerInstanceInput) (Doc
 	}
 	row := sqlc.DockerRunner{
 		RunnerID: id, HostID: in.HostID, Marker: marker, Phase: "creating",
-		ImageID: image, CreatedAt: time.Now().UnixMilli(),
+		ImageID: image, CreatedAt: time.Now().UnixMilli(), IdleStopMinutes: task.IdleStopMinutes,
 	}
 	if in.Cpus != nil {
 		row.Cpus = *in.Cpus
@@ -171,7 +179,7 @@ func (d *DockerRunners) Create(ctx context.Context, in DockerInstanceInput) (Doc
 	if err := checkDockerHost(ctx, client, row); err != nil {
 		return DockerInstance{}, err
 	}
-	if err := d.reserve(ctx, row, name); err != nil {
+	if err := d.reserve(ctx, row, name, task.TaskID); err != nil {
 		return DockerInstance{}, err
 	}
 	// Once the record exists, finish or leave it for reconciliation even if the HTTP caller leaves.
@@ -213,7 +221,7 @@ func checkDockerHost(ctx context.Context, client *outbound.Client, row sqlc.Dock
 	return nil
 }
 
-func (d *DockerRunners) reserve(ctx context.Context, row sqlc.DockerRunner, name string) error {
+func (d *DockerRunners) reserve(ctx context.Context, row sqlc.DockerRunner, name, taskID string) error {
 	tx, err := d.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -229,8 +237,20 @@ func (d *DockerRunners) reserve(ctx context.Context, row sqlc.DockerRunner, name
 	if err := q.CreateDockerRunner(ctx, sqlc.CreateDockerRunnerParams{
 		RunnerID: row.RunnerID, HostID: row.HostID, Marker: row.Marker,
 		ImageID: row.ImageID, Cpus: row.Cpus, MemoryMb: row.MemoryMb, CreatedAt: row.CreatedAt,
+		IdleStopMinutes: row.IdleStopMinutes, LastActivityAt: row.CreatedAt,
 	}); err != nil {
 		return err
+	}
+	if taskID != "" {
+		n, err := q.ReserveTaskDockerRunner(ctx, sqlc.ReserveTaskDockerRunnerParams{
+			TaskID: taskID, RunnerID: sql.NullString{String: row.RunnerID, Valid: true},
+		})
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return ErrDockerConflict
+		}
 	}
 	return tx.Commit()
 }
@@ -304,6 +324,9 @@ func (d *DockerRunners) get(ctx context.Context, id string) (DockerInstance, err
 
 func (d *DockerRunners) view(ctx context.Context, row sqlc.DockerRunner) DockerInstance {
 	result := DockerInstance{DockerRunner: row, Name: row.RunnerID, State: "unknown", Online: d.runners.online(row.RunnerID) != nil}
+	if task, err := d.q.DockerRunnerTask(ctx, sql.NullString{String: row.RunnerID, Valid: true}); err == nil {
+		result.TaskNumber = task.Number
+	}
 	if saved, err := d.q.GetRunner(ctx, row.RunnerID); err == nil {
 		result.Name = saved.Name
 	}
@@ -330,6 +353,11 @@ func (d *DockerRunners) SetRunning(ctx context.Context, id string, running bool)
 	if row.Phase != "ready" {
 		return DockerInstance{}, fmt.Errorf("%w: destroy the incomplete Runner", ErrDockerConflict)
 	}
+	if !running {
+		if err := d.q.SetDockerStopReason(ctx, sqlc.SetDockerStopReasonParams{RunnerID: id, StopReason: "manual"}); err != nil {
+			return DockerInstance{}, err
+		}
+	}
 	client, err := d.host(ctx, row.HostID)
 	if err != nil {
 		return DockerInstance{}, err
@@ -348,6 +376,23 @@ func (d *DockerRunners) SetRunning(ctx context.Context, id string, running bool)
 	}
 	if err != nil {
 		return DockerInstance{}, err
+	}
+	if !running {
+		if client := d.runners.online(id); client != nil {
+			client.Close()
+		}
+	}
+	if running {
+		state, err = inspectDocker(ctx, client, row)
+		if err != nil {
+			return DockerInstance{}, err
+		}
+		if state.Status != "running" {
+			return DockerInstance{}, fmt.Errorf("%w: container is not running", ErrDockerConflict)
+		}
+		if err := d.q.RecordDockerStart(ctx, sqlc.RecordDockerStartParams{RunnerID: id, LastActivityAt: time.Now().UnixMilli()}); err != nil {
+			return DockerInstance{}, err
+		}
 	}
 	return d.get(ctx, id)
 }
@@ -430,7 +475,7 @@ func (d *DockerRunners) destroy(ctx context.Context, id string, force bool) erro
 	} else if row.ContainerID == "" {
 		// A Docker create RPC with no receipt can still complete on the daemon.
 		// Keep the marker so a later retry can find and remove that container.
-		return fmt.Errorf("%w: no container found for the pending create; cleanup record retained", ErrDockerConflict)
+		return fmt.Errorf("%w: %w", ErrDockerConflict, errDockerPendingCreate)
 	}
 	tx, err := d.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -438,6 +483,9 @@ func (d *DockerRunners) destroy(ctx context.Context, id string, force bool) erro
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := d.q.WithTx(tx)
+	if err := q.ClearUnpreparedTaskDockerRunner(ctx, sql.NullString{String: id, Valid: true}); err != nil {
+		return err
+	}
 	if err := q.RemoveDockerRunner(ctx, row.RunnerID); err != nil {
 		return err
 	}
@@ -465,6 +513,11 @@ func (d *DockerRunners) Reconcile(ctx context.Context, host string) {
 	for _, row := range rows {
 		cleanup, cancel := context.WithTimeout(ctx, 45*time.Second)
 		err := d.destroy(cleanup, row.RunnerID, true)
+		if errors.Is(err, errDockerPendingCreate) {
+			// A late Docker create still needs its cleanup marker. An
+			// unprepared Task can reserve a new marker on its next start.
+			err = errors.Join(err, d.q.ClearUnpreparedTaskDockerRunner(cleanup, sql.NullString{String: row.RunnerID, Valid: true}))
+		}
 		cancel()
 		if err != nil {
 			slog.Warn("Docker Runner cleanup pending", "runner", row.RunnerID, "host", host, "err", err)

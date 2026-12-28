@@ -6,6 +6,7 @@ import {
   createDockerRunnerMutation,
   listDockerRunnerHostsOptions,
   listDockerRunnersOptions,
+  preflightDockerRunnerOptions,
   revokeRunnerMutation,
   startDockerRunnerMutation,
   stopDockerRunnerMutation,
@@ -284,6 +285,13 @@ function InstanceRow({
   const path = { runnerId: instance.runnerId };
   const error = start.error ?? stop.error;
 
+  const stoppedLabel =
+    instance.state === "exited" && instance.stopReason === "manual"
+      ? "Stopped (Manual)"
+      : instance.state === "exited" && instance.stopReason === "idle"
+        ? "Stopped (Idle · auto-wakes)"
+        : `Container: ${instance.state}`;
+
   return (
     <article aria-label={instance.name} className="space-y-2 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -304,11 +312,19 @@ function InstanceRow({
           size="sm"
           status={instance.state === "running" ? "in_progress" : "idle"}
           tone={instance.state === "running" ? "positive" : "neutral"}
-          label={`Container: ${instance.state}`}
+          label={stoppedLabel}
         />
         <AgentBadge online={instance.online} label={instance.online ? "Agent online" : "Agent offline"} />
       </div>
       <ImageID image={instance.imageId} />
+      {instance.taskKey || instance.idleStopMinutes ? (
+        <p className="text-xs text-muted-foreground">
+          {instance.taskKey ? `${instance.taskKey} · ` : ""}
+          {instance.idleStopMinutes
+            ? `Stops after ${instance.idleStopMinutes} idle minutes`
+            : "Idle stop off"}
+        </p>
+      ) : null}
       <p className="text-xs text-muted-foreground">
         {instance.cpus == null && instance.memoryMb == null
           ? "Shared host resources"
@@ -320,7 +336,11 @@ function InstanceRow({
         <Button
           className="min-h-11"
           variant="outline"
-          disabled={pending || instance.phase !== "ready" || instance.state !== "running"}
+          disabled={
+            pending ||
+            instance.phase !== "ready" ||
+            (instance.state !== "running" && !(instance.state === "exited" && instance.stopReason === "idle"))
+          }
           onClick={() => {
             start.reset();
             stop.mutate({ path });
@@ -331,7 +351,11 @@ function InstanceRow({
         <Button
           className="min-h-11"
           variant="outline"
-          disabled={pending || instance.phase !== "ready" || !["created", "exited"].includes(instance.state)}
+          disabled={
+            pending ||
+            instance.phase !== "ready" ||
+            (!["created", "exited"].includes(instance.state) && instance.stopReason !== "manual")
+          }
           onClick={() => {
             stop.reset();
             start.mutate({ path });
@@ -343,7 +367,9 @@ function InstanceRow({
           Destroy
         </Button>
       </div>
-      <p className="text-xs text-muted-foreground">Stop keeps the container files and Agent identity.</p>
+      <p className="text-xs text-muted-foreground">
+        A manual stop keeps the container off until you choose Start. Files and Agent identity are kept.
+      </p>
     </article>
   );
 }
@@ -660,6 +686,11 @@ function DestroyForm({ instance, close }: { instance: DockerRunnerInstance; clos
   const [conflict, setConflict] = useState(false);
   const [force, setForce] = useState(false);
 
+  const preflight = useQuery({
+    ...preflightDockerRunnerOptions({ path: { runnerId: instance.runnerId } }),
+    ...dockerPoll,
+  });
+
   const mutation = useMutation({
     mutationFn: async (forceDestroy: boolean) => {
       const result = await destroyDockerRunner({
@@ -717,7 +748,7 @@ function DestroyForm({ instance, close }: { instance: DockerRunnerInstance; clos
             <Button
               className="min-h-11"
               variant="destructive"
-              disabled={!matches || mutation.isPending}
+              disabled={!matches || mutation.isPending || preflight.isPending}
               onClick={() => mutation.mutate(force)}
             >
               {mutation.isPending ? "Destroying…" : force ? "Force Destroy" : "Destroy Instance"}
@@ -727,6 +758,37 @@ function DestroyForm({ instance, close }: { instance: DockerRunnerInstance; clos
       }
     >
       <div className="space-y-3">
+        {preflight.isPending ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            Checking Git workspaces…
+          </p>
+        ) : null}
+        {preflight.isError ? <Failure title="Git preflight unverified" error={preflight.error} /> : null}
+        {preflight.data ? (
+          <div className="space-y-2 text-sm">
+            {preflight.data.status === "unverified" ? (
+              <Failure title="Git preflight unverified">{preflight.data.reason}</Failure>
+            ) : null}
+            <p>
+              {preflight.data.activeTasks} active Tasks · {preflight.data.activeSessions} active Sessions
+            </p>
+            {preflight.data.workspaces.map((workspace) => (
+              <div key={workspace.path}>
+                <code className="wrap-anywhere">{workspace.path}</code>
+                {workspace.reason ? <p>{workspace.reason}</p> : null}
+                {(workspace.modified ?? 0) + (workspace.untracked ?? 0) + (workspace.unpushed ?? 0) > 0 ? (
+                  <Failure title="This workspace has changes that may be lost." />
+                ) : null}
+                {workspace.modified != null && workspace.untracked != null ? (
+                  <p>
+                    {workspace.modified} modified · {workspace.untracked} untracked
+                  </p>
+                ) : null}
+                {workspace.unpushed != null ? <p>{workspace.unpushed} unpushed commits</p> : null}
+              </div>
+            ))}
+          </div>
+        ) : null}
         {conflict ? (
           <Failure title="This instance has active work.">
             Force Destroy interrupts the active jobs and permanently removes the instance.

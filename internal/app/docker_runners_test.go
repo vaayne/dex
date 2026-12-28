@@ -43,12 +43,42 @@ func TestUserDockerRunners(t *testing.T) {
 	work := t.TempDir()
 	data, home := filepath.Join(work, "control"), filepath.Join(work, "home")
 	gateway := os.Getenv("DEX_DOCKER_TEST_GATEWAY")
-	server, cert, current := dockerTestServer(t, gateway)
+	repository := filepath.Join(work, "git")
+	osGit := func(dir string, args ...string) {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("fixture git %s: %v: %s", args[0], err, out)
+		}
+	}
+	src := filepath.Join(work, "src")
+	if err := os.MkdirAll(src, 0700); err != nil {
+		t.Fatal(err)
+	}
+	osGit(src, "init", "-b", "main")
+	if err := os.WriteFile(filepath.Join(src, "marker.txt"), []byte("base-marker\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	osGit(src, "add", "marker.txt")
+	osGit(src, "-c", "user.email=synthetic@example.invalid", "-c", "user.name=Fixture", "commit", "-m", "base")
+	osGit(work, "clone", "--bare", src, filepath.Join(repository, "fixture.git"))
+	osGit(filepath.Join(repository, "fixture.git"), "update-server-info")
+	var clones atomic.Int64
+	gitFiles := http.FileServer(http.Dir(repository))
+	server, cert, current := dockerTestServer(t, gateway, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/fixture.git/info/refs" {
+			clones.Add(1)
+		}
+		gitFiles.ServeHTTP(w, r)
+	}))
 	owner := rand.Text()
+	promptLog := filepath.Join(work, "local-cli")
+	cliScript := writeTestDexOAR(t, groupOARFixture(t, "null", promptLog))
 	start := func() *app.App {
 		t.Helper()
 		a, err := app.Start(t.Context(), app.Config{
-			DataDir: data, Home: home, Token: owner, FakeModel: true,
+			DataDir: data, Home: home, Token: owner, FakeModel: true, DexOARScript: cliScript, DockerIdleCheckInterval: time.Second,
 			ToolEnv: map[string]string{"HOME": home, "PATH": os.Getenv("PATH")},
 		})
 		if err != nil {
@@ -142,7 +172,7 @@ func TestUserDockerRunners(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(build, "test-ca.pem"), cert, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(build, "Dockerfile"), append(base, []byte("\nCOPY --chmod=0644 test-ca.pem /tmp/test-ca.pem\nENV SSL_CERT_FILE=/tmp/test-ca.pem\n")...), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(build, "Dockerfile"), append(base, []byte("\nCOPY --chmod=0644 test-ca.pem /tmp/test-ca.pem\nENV SSL_CERT_FILE=/tmp/test-ca.pem GIT_SSL_CAINFO=/tmp/test-ca.pem\n")...), 0600); err != nil {
 		t.Fatal(err)
 	}
 	docker("buildx", "create", "--name", builder, "--driver", "docker-container")
@@ -282,6 +312,7 @@ func TestUserDockerRunners(t *testing.T) {
 	if _, err := conn.ExecContext(t.Context(), "UPDATE docker_runners SET container_id = ? WHERE runner_id = ?", a.ContainerId, a.RunnerId); err != nil {
 		t.Fatal(err)
 	}
+	d.must(t, http.MethodPost, dockerAPI+"/"+a.RunnerId+"/start", nil, nil)
 
 	for _, item := range []api.DockerRunnerInstance{a, c} {
 		hardened := docker("inspect", "--format", "{{.Config.User}} {{.HostConfig.Privileged}} {{json .HostConfig.Binds}} {{json .Mounts}} {{json .HostConfig.CapDrop}} {{json .HostConfig.SecurityOpt}}", item.ContainerId)
@@ -299,6 +330,18 @@ func TestUserDockerRunners(t *testing.T) {
 		return b.ID
 	}
 	botB, botC := newBot("B"), newBot("C")
+	coder, reviewer := newBot("Task coder"), newBot("Task reviewer")
+	taskCreate := func(title string, minutes int, repo string) api.TaskSummary {
+		t.Helper()
+		var result api.TaskSummary
+		d.must(t, http.MethodPost, "/api/tasks", map[string]any{
+			"title": title, "assigneeBotId": coder, "status": "ready",
+			"runnerConfig": map[string]any{"mode": "create_docker", "hostId": host.envID, "name": title,
+				"repoUrl": repo, "collaboratorBotIds": []string{reviewer}, "idleStopMinutes": minutes},
+		}, &result, http.StatusCreated)
+		return result
+	}
+	taskPath := func(task api.TaskSummary) string { return "/api/tasks/" + task.Key }
 	bind := func(bot, id, path string, status int) {
 		t.Helper()
 		var b apiBot
@@ -465,8 +508,6 @@ printf build-ok`}, "build-ok")
 		map[string]string{"api": "oar", "args": "demo", "runnerId": "Dedicated Docker manager"}); status != http.StatusForbidden {
 		t.Errorf("management host CLI settings status = %d, want 403", status)
 	}
-	promptLog := filepath.Join(work, "local-cli")
-	control.SetDexOARScript(writeTestDexOAR(t, groupOARFixture(t, "null", promptLog)))
 	localCLI := map[string]string{"api": "oar", "args": "demo"}
 	d.must(t, http.MethodPut, "/api/settings/providers/docker-cli-a", localCLI, nil)
 
@@ -545,6 +586,7 @@ printf build-ok`}, "build-ok")
 		t.Fatal("stop/start lost identity or files")
 	}
 
+	interruptedTask := taskCreate("Interrupted Task", 0, "")
 	// Fail the durable container-ID write after Docker create. The same fault also interrupts
 	// immediate cleanup when it tries to record the recovered ID, leaving the full recovery case.
 	if _, err := conn.ExecContext(t.Context(), `CREATE TRIGGER test_interrupt_docker_id
@@ -552,13 +594,17 @@ printf build-ok`}, "build-ok")
 		BEGIN SELECT RAISE(ABORT, 'synthetic interruption'); END`); err != nil {
 		t.Fatal(err)
 	}
-	status, _ = d.call(t, http.MethodPost, dockerAPI, map[string]string{"hostId": host.envID})
+	status, _ = d.call(t, http.MethodPatch, taskPath(interruptedTask), map[string]string{"status": "in_progress"})
 	if status != http.StatusInternalServerError {
 		t.Fatalf("interrupted create: %d", status)
 	}
 	var pending, marker string
 	if err := conn.QueryRowContext(t.Context(), "SELECT runner_id, marker FROM docker_runners WHERE container_id = '' AND phase = 'deleting'").Scan(&pending, &marker); err != nil {
 		t.Fatal(err)
+	}
+	var reserved string
+	if err := conn.QueryRowContext(t.Context(), "SELECT runner_id FROM task_docker_provisions WHERE task_id = ? AND provisioned_at = 0", interruptedTask.Id).Scan(&reserved); err != nil || reserved != pending {
+		t.Fatalf("interrupted Task reservation = %q, err = %v", reserved, err)
 	}
 	stranded := docker("ps", "-aq", "--no-trunc", "--filter", "label=com.vaayne.dex.runner="+marker)
 	if len(stranded) != 64 || stranded == unmanagedID {
@@ -577,6 +623,17 @@ printf build-ok`}, "build-ok")
 		status, _ := d.call(t, http.MethodGet, dockerAPI+"/"+pending, nil)
 		return status == http.StatusNotFound
 	})
+	var cleared bool
+	if err := conn.QueryRowContext(t.Context(), "SELECT runner_id IS NULL FROM task_docker_provisions WHERE task_id = ?", interruptedTask.Id).Scan(&cleared); err != nil || !cleared {
+		t.Fatalf("reconciled Task reservation cleared = %v, err = %v", cleared, err)
+	}
+	d.must(t, http.MethodPatch, taskPath(interruptedTask), map[string]string{"status": "in_progress"}, nil)
+	var recovered string
+	if err := conn.QueryRowContext(t.Context(), "SELECT runner_id FROM task_docker_provisions WHERE task_id = ? AND provisioned_at > 0", interruptedTask.Id).Scan(&recovered); err != nil || recovered == pending {
+		t.Fatalf("recovered Task reservation = %q, err = %v", recovered, err)
+	}
+	d.must(t, http.MethodPatch, taskPath(interruptedTask), map[string]string{"status": "cancelled"}, nil)
+	d.must(t, http.MethodDelete, dockerAPI+"/"+recovered+"?force=true", nil, nil, http.StatusNoContent)
 	if got := docker("ps", "-aq", "--no-trunc", "--filter", "id="+stranded); got != "" {
 		t.Fatal("stranded container still exists")
 	}
@@ -618,6 +675,299 @@ printf build-ok`}, "build-ok")
 	if res.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("destroyed identity status = %d", res.StatusCode)
 	}
+	for _, invalid := range []struct{ field, value string }{
+		{"repoUrl", "https://synthetic:fixture@example.invalid/fixture.git"},
+		{"repoUrl", "file:///tmp/fixture.git"},
+		{"repoUrl", "http://example.invalid/fixture.git"},
+		{"branch", "--literal"},
+		{"branch", "topic..base"},
+	} {
+		d.must(t, http.MethodPost, "/api/tasks", map[string]any{
+			"title": "Reject invalid configuration", "assigneeBotId": coder, "status": "ready",
+			"runnerConfig": map[string]any{"mode": "create_docker", "hostId": host.envID, invalid.field: invalid.value},
+		}, nil, http.StatusBadRequest)
+	}
+	// The same Bot can deliver two Tasks without changing its default Runner.
+	taskA := taskCreate("Temporary A", 1, hostOrigin+"/fixture/fixture.git")
+	taskB := taskCreate("Temporary B", 0, "")
+	d.must(t, http.MethodGet, dockerAPI, nil, &instances)
+	if len(instances.Runners) != 0 {
+		t.Fatalf("creating Ready Tasks allocated %d containers", len(instances.Runners))
+	}
+	startTask := func(task api.TaskSummary) {
+		t.Helper()
+		d.must(t, http.MethodPatch, taskPath(task), map[string]string{"status": "in_progress"}, nil)
+	}
+	// Release both starts together. One may receive a revision error.
+	startTogether := make(chan struct{})
+	type startResult struct {
+		status int
+		body   string
+	}
+	results := make(chan startResult, 2)
+	siblingResult := make(chan startResult, 1)
+	for range 2 {
+		go func() {
+			<-startTogether
+			status, body := d.call(t, http.MethodPatch, taskPath(taskA), map[string]string{"status": "in_progress"})
+			results <- startResult{status, body}
+		}()
+	}
+	go func() {
+		<-startTogether
+		status, body := d.call(t, http.MethodPatch, taskPath(taskB), map[string]string{"status": "in_progress"})
+		siblingResult <- startResult{status, body}
+	}()
+	close(startTogether)
+	success := 0
+	for range 2 {
+		result := <-results
+		if result.status == http.StatusOK {
+			success++
+		} else if result.status != http.StatusPreconditionFailed {
+			t.Fatalf("concurrent Task start: %d %s", result.status, result.body)
+		}
+	}
+	if success == 0 {
+		t.Fatal("neither Task start succeeded")
+	}
+	if result := <-siblingResult; result.status != http.StatusOK {
+		t.Fatalf("concurrent sibling Task start: %d %s", result.status, result.body)
+	}
+	detail := func(task api.TaskSummary) api.TaskDetail {
+		t.Helper()
+		var result api.TaskDetail
+		d.must(t, http.MethodGet, taskPath(task), nil, &result)
+		if result.Runner == nil || result.Runner.RunnerId == nil || result.Task.ResponsibleSessionId == nil {
+			t.Fatalf("missing Task workspace or delivery: %+v", result)
+		}
+		return result
+	}
+	da, db := detail(taskA), detail(taskB)
+	idA, idB := *da.Runner.RunnerId, *db.Runner.RunnerId
+	sessionPath := func(bot string, id int64) string { return fmt.Sprintf("/api/bots/%s/sessions/%d", bot, id) }
+	pathA, pathB := sessionPath(coder, *da.Task.ResponsibleSessionId), sessionPath(coder, *db.Task.ResponsibleSessionId)
+	d.must(t, http.MethodGet, dockerAPI, nil, &instances)
+	if len(instances.Runners) != 2 || idA == idB || len(da.Runner.Sessions) != 1 {
+		t.Fatalf("Task Runners = %+v, Task A grants = %+v", instances.Runners, da.Runner.Sessions)
+	}
+	if count := clones.Load(); count != 1 {
+		t.Fatalf("concurrent Task start made %d clone requests, want one", count)
+	}
+	var wakes int
+	if err := conn.QueryRowContext(t.Context(), "SELECT count(*) FROM submissions WHERE session_id = ? AND source = 'task'", *da.Task.ResponsibleSessionId).Scan(&wakes); err != nil || wakes != 1 {
+		t.Fatalf("concurrent Task start scheduled %d delivery wakes, err = %v", wakes, err)
+	}
+	var bot apiBot
+	d.must(t, http.MethodGet, "/api/bots/"+coder, nil, &bot)
+	if bot.Workdir.RunnerID != "" {
+		t.Fatalf("Task changed the Bot default: %+v", bot.Workdir)
+	}
+	bind(coder, idA, "", http.StatusForbidden)
+	d.must(t, http.MethodPost, "/api/tasks", map[string]any{
+		"title": "Invalid reuse", "assigneeBotId": coder, "status": "ready",
+		"runnerConfig": map[string]any{"mode": "existing", "runnerId": idA, "cwd": da.Runner.Workdir},
+	}, nil, http.StatusForbidden)
+	d.must(t, http.MethodPut, "/api/settings/providers/task-docker-cli",
+		map[string]string{"api": "oar", "args": "demo", "runnerId": idA}, nil, http.StatusForbidden)
+	call(pathA, "read", map[string]any{"path": "marker.txt"}, "base-marker")
+	call(pathA, "bash", map[string]any{"command": "printf dirty >> marker.txt; printf shared > untracked.txt; git -c user.email=synthetic@example.invalid -c user.name=Fixture commit --allow-empty -qm unpushed; echo prepared"}, "prepared")
+	call(pathB, "bash", map[string]any{"command": "test ! -e marker.txt && echo isolated"}, "isolated")
+	ordinary := session(coder)
+	for _, caller := range []string{ordinary, pathA} {
+		listed := callResult(caller, "runner_list", map[string]any{})
+		if strings.Contains(listed, idB) || strings.Contains(listed, "Temporary B") {
+			t.Fatalf("runner_list disclosed the sibling workspace: %s", listed)
+		}
+	}
+	call(ordinary, "task_new", map[string]any{"title": "Denied provisioning", "runnerConfig": map[string]any{"mode": "create_docker"}}, "tool error:")
+	for _, ref := range []string{idB, "Temporary B"} {
+		for _, caller := range []string{ordinary, pathA} {
+			file := db.Runner.Workdir + "/marker.txt"
+			call(caller, "runner_read", map[string]any{"runnerId": ref, "path": file}, "runner access denied")
+			call(caller, "runner_write", map[string]any{"runnerId": ref, "path": file, "content": "denied"}, "runner access denied")
+			call(caller, "runner_edit", map[string]any{"runnerId": ref, "path": file,
+				"edits": []map[string]string{{"oldText": "marker", "newText": "denied"}}}, "runner access denied")
+			call(caller, "runner_bash", map[string]any{"runnerId": ref, "command": "echo denied"}, "runner access denied")
+		}
+	}
+	var sandboxRunner api.DockerRunnerInstance
+	d.must(t, http.MethodPost, dockerAPI, map[string]string{"hostId": host.envID}, &sandboxRunner, http.StatusCreated)
+	sandbox := newBot("Sandbox fixture")
+	bind(sandbox, sandboxRunner.RunnerId, "", http.StatusOK)
+	sandboxPath := session(sandbox)
+	_, sandboxSession, _ := strings.Cut(sandboxPath, "/sessions/")
+	if _, err := conn.ExecContext(t.Context(), "INSERT INTO task_runner_collaborators (task_id, bot_id, created_at) VALUES (?, ?, ?)", taskB.Id, sandbox, time.Now().UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(t.Context(), "INSERT INTO task_runner_sessions (task_id, generation, session_id, bot_id) SELECT id, generation, ?, ? FROM tasks WHERE id = ?", sandboxSession, sandbox, taskB.Id); err != nil {
+		t.Fatal(err)
+	}
+	call(sandboxPath, "runner_bash", map[string]any{"runnerId": idB, "command": "echo denied"}, "runner access denied")
+	d.must(t, http.MethodDelete, dockerAPI+"/"+sandboxRunner.RunnerId+"?force=true", nil, nil, http.StatusNoContent)
+	call(pathA, "session_new", map[string]any{"bot": reviewer, "title": "Task sharing", "runnerId": idA,
+		"cwd": da.Runner.Workdir, "provider": "faux", "modelId": "tool", "message": `bash {"command":"cat marker.txt untracked.txt"}`}, "Task sharing")
+	var reviewID int64
+	awaitDockerCondition(t, "collaborator grant", func() bool {
+		err := conn.QueryRowContext(t.Context(), "SELECT session_id FROM task_runner_sessions WHERE task_id = ? AND bot_id = ? AND revoked_at IS NULL", taskA.Id, reviewer).Scan(&reviewID)
+		return err == nil
+	})
+	reviewPath := sessionPath(reviewer, reviewID)
+	reviewWatch := d.watchPath(t, reviewPath+"/events")
+	reviewWatch.until(t, "reviewer can read tracked and untracked changes", answeredWith("dirtyshared"))
+	reviewWatch.cancel()
+	waitQuiet(t, conn)
+	call(pathA, "task_update", map[string]any{"id": taskA.Key, "status": "in_review", "result": "Verified the shared files."}, `"status":"in_review"`)
+	if status := detail(taskA).Task.Status; status != "in_review" {
+		t.Fatalf("Task review status = %s", status)
+	}
+	call(reviewPath, "read", map[string]any{"path": "untracked.txt"}, "shared")
+	call(reviewPath, "monitor_create", map[string]any{
+		"command": "while :; do sleep 0.1; done", "label": "Review process", "wake": "none",
+	}, "Review process")
+	call(reviewPath, "monitor_create", map[string]any{
+		"command": "touch .monitor-started; while :; do sleep 0.1; done", "prompt": "Review check", "delaySeconds": 60,
+	}, "Review check")
+	if _, err := conn.ExecContext(t.Context(), "UPDATE monitors SET due_at = ? WHERE session_id = ? AND prompt = 'Review check'", time.Now().UnixMilli(), reviewID); err != nil {
+		t.Fatal(err)
+	}
+	var instanceA api.DockerRunnerInstance
+	d.must(t, http.MethodGet, dockerAPI+"/"+idA, nil, &instanceA)
+	awaitDockerCondition(t, "deferred check started inside the authorized workspace", func() bool {
+		return docker("exec", instanceA.ContainerId, "sh", "-c", "if test -f \"$1\"; then echo ready; fi", "check", da.Runner.Workdir+"/.monitor-started") == "ready"
+	})
+	docker("exec", instanceA.ContainerId, "rm", da.Runner.Workdir+"/.monitor-started")
+	var preflight api.DockerRunnerPreflight
+	d.must(t, http.MethodGet, dockerAPI+"/"+idA+"/preflight", nil, &preflight)
+	if preflight.Status != "checked" || len(preflight.Workspaces) != 1 {
+		t.Fatalf("Git preflight = %+v", preflight)
+	}
+	check := preflight.Workspaces[0]
+	if check.Modified == nil || *check.Modified != 1 || check.Untracked == nil || *check.Untracked != 1 || check.Unpushed == nil || *check.Unpushed != 1 {
+		t.Fatalf("Git preflight counts = %+v", check)
+	}
+	d.must(t, http.MethodDelete, taskPath(taskA)+"/runner/collaborators/"+reviewer, nil, nil, http.StatusNoContent)
+	eventually(t, "revocation stops the reviewer process", func() (bool, any) {
+		var state string
+		err := conn.QueryRowContext(t.Context(), "SELECT state FROM monitors WHERE session_id = ? AND label = 'Review process'", reviewID).Scan(&state)
+		return err == nil && state == "stopped", state
+	})
+	eventually(t, "revocation cancels the running check", func() (bool, any) {
+		var state string
+		err := conn.QueryRowContext(t.Context(), "SELECT state FROM monitors WHERE session_id = ? AND prompt = 'Review check'", reviewID).Scan(&state)
+		return err == nil && state == "cancelled", state
+	})
+	if _, err := conn.ExecContext(t.Context(), "INSERT INTO task_runner_collaborators (task_id, bot_id, created_at) VALUES (?, ?, ?)", taskA.Id, reviewer, time.Now().UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	stale := uuid.NewV7().String()
+	status, _ = d.call(t, http.MethodPost, reviewPath+"/messages", map[string]string{"id": stale, "text": `read {"path":"untracked.txt"}`})
+	if status != http.StatusForbidden {
+		if row := waitResultSubmission(t, conn, stale, "unanswered"); !strings.Contains(row.reason, "runner access denied") {
+			t.Fatalf("revoked reviewer received workspace access: %+v", row)
+		}
+	}
+	d.must(t, http.MethodDelete, taskPath(taskA)+"/runner/sessions/"+fmt.Sprint(*da.Task.ResponsibleSessionId), nil, nil, http.StatusNoContent)
+	d.must(t, http.MethodPatch, taskPath(taskA), map[string]string{"deliveryAction": "stop"}, nil)
+	startTask(taskA)
+	restarted := detail(taskA)
+	if *restarted.Task.ResponsibleSessionId == *da.Task.ResponsibleSessionId || *restarted.Runner.RunnerId != idA {
+		t.Fatal("restart did not rotate the delivery Session and keep the workspace")
+	}
+	pathA = sessionPath(coder, *restarted.Task.ResponsibleSessionId)
+	call(pathA, "read", map[string]any{"path": "marker.txt"}, "dirty")
+	call(pathB, "bash", map[string]any{"command": "echo sibling-active"}, "sibling-active")
+
+	waitForIdle := func() api.DockerRunnerInstance {
+		t.Helper()
+		timeout, cancel := context.WithTimeout(t.Context(), 85*time.Second)
+		defer cancel()
+		tick := time.NewTicker(time.Second)
+		defer tick.Stop()
+		for {
+			var instance api.DockerRunnerInstance
+			d.must(t, http.MethodGet, dockerAPI+"/"+idA, nil, &instance)
+			if instance.State == "exited" && instance.StopReason != nil && *instance.StopReason == "idle" {
+				return instance
+			}
+			select {
+			case <-timeout.Done():
+				t.Fatalf("idle stop timeout: %+v", instance)
+			case <-tick.C:
+			}
+		}
+	}
+	idle := waitForIdle()
+	d.must(t, http.MethodGet, dockerAPI+"/"+idA+"/preflight", nil, &preflight)
+	if preflight.Status != "unverified" {
+		t.Fatalf("offline Git preflight = %+v", preflight)
+	}
+	call(pathA, "read", map[string]any{"path": "untracked.txt"}, "shared")
+	if next := waitForIdle(); next.ContainerId != idle.ContainerId {
+		t.Fatal("idle wake recreated the container")
+	}
+	var manual api.DockerRunnerInstance
+	d.must(t, http.MethodPost, dockerAPI+"/"+idA+"/stop", nil, &manual)
+	if manual.StopReason == nil || *manual.StopReason != "manual" {
+		t.Fatalf("manual stop did not override idle stop: %+v", manual)
+	}
+	if err := control.Close(); err != nil {
+		t.Fatal(err)
+	}
+	host.disconnect()
+	control = start()
+	connectHost()
+	manualRequest := uuid.NewV7().String()
+	d.call(t, http.MethodPost, pathA+"/messages", map[string]string{"id": manualRequest, "text": `read {"path":"untracked.txt"}`})
+	if row := waitResultSubmission(t, conn, manualRequest, "unanswered"); !strings.Contains(row.reason, "Settings → Runners → Start") {
+		t.Fatalf("manual stop Turn reason = %+v", row)
+	}
+	d.must(t, http.MethodPatch, taskPath(taskA), map[string]string{"deliveryAction": "stop"}, nil)
+	d.must(t, http.MethodPatch, taskPath(taskA), map[string]string{"status": "in_progress"}, nil, http.StatusConflict)
+	d.must(t, http.MethodPost, dockerAPI+"/"+idA+"/start", nil, nil)
+	startTask(taskA)
+	restarted = detail(taskA)
+	call(sessionPath(coder, *restarted.Task.ResponsibleSessionId), "read", map[string]any{"path": "untracked.txt"}, "shared")
+
+	d.must(t, http.MethodPut, "/api/settings/providers/task-cli-guard", localCLI, nil)
+	cliSession := session(coder)
+	eventually(t, "synthetic CLI provider is discovered", func() (bool, any) {
+		status, body := d.call(t, http.MethodPut, cliSession+"/settings", map[string]string{"provider": "task-cli-guard", "modelId": "default"})
+		return status == http.StatusOK, body
+	})
+	// Simulate saved CLI Sessions with an unauthorized project Runner. Admission
+	// must use the source Session grant regardless of any ordinary Task link.
+	for _, caller := range []string{cliSession, sessionPath(coder, *restarted.Task.ResponsibleSessionId)} {
+		_, cliID, _ := strings.Cut(caller, "/sessions/")
+		if _, err := conn.ExecContext(t.Context(), "UPDATE sessions SET runner_id = ?, model_provider = 'task-cli-guard', model_id = 'default' WHERE id = ?", idB, cliID); err != nil {
+			t.Fatal(err)
+		}
+		cliRequest := uuid.NewV7().String()
+		cliStatus, cliBody := d.call(t, http.MethodPost, caller+"/messages", map[string]string{"id": cliRequest, "text": "unauthorized CLI turn"})
+		if cliStatus != http.StatusForbidden {
+			if row := waitResultSubmission(t, conn, cliRequest, "unanswered"); !strings.Contains(row.reason, "runner access denied") {
+				t.Fatalf("Task CLI route did not report access denial: %+v", row)
+			}
+		} else if !strings.Contains(cliBody, "runner access denied") {
+			t.Fatalf("Task CLI route returned an unrelated denial: %s", cliBody)
+		}
+	}
+	if count := clones.Load(); count != 1 {
+		t.Fatalf("restarted Task made %d clone requests, want one", count)
+	}
+
+	// An out-of-band container removal must never cause a blank replacement.
+	d.must(t, http.MethodPatch, taskPath(taskA), map[string]string{"deliveryAction": "stop"}, nil)
+	docker("rm", "-f", manual.ContainerId)
+	d.must(t, http.MethodPatch, taskPath(taskA), map[string]string{"status": "in_progress"}, nil, http.StatusConflict)
+	d.must(t, http.MethodGet, dockerAPI+"/"+idA, nil, &manual)
+	if manual.State != "missing" {
+		t.Fatalf("removed delivered workspace = %+v", manual)
+	}
+	for _, id := range []string{idA, idB} {
+		d.must(t, http.MethodDelete, dockerAPI+"/"+id+"?force=true", nil, nil, http.StatusNoContent)
+	}
+	t.Log("Task workspace grants, lazy allocation, clone, preflight, idle wake, and manual stop verified")
 	missingImage := "sha256:" + strings.Repeat("0", 64)
 	d.must(t, http.MethodPut, dockerAPI+"/hosts/"+host.envID, map[string]string{"imageId": missingImage, "origin": hostOrigin}, nil)
 	status, _ = d.call(t, http.MethodPost, dockerAPI, map[string]string{"hostId": host.envID})
@@ -651,7 +1001,7 @@ func (tr dockerOwnerTransport) RoundTrip(req *http.Request) (*http.Response, err
 	return tr.base.RoundTrip(out)
 }
 
-func dockerTestServer(t *testing.T, gateway string) (*httptest.Server, []byte, *atomic.Pointer[http.Handler]) {
+func dockerTestServer(t *testing.T, gateway string, repository http.Handler) (*httptest.Server, []byte, *atomic.Pointer[http.Handler]) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -668,6 +1018,10 @@ func dockerTestServer(t *testing.T, gateway string) (*httptest.Server, []byte, *
 	}
 	current := new(atomic.Pointer[http.Handler])
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/fixture/") {
+			http.StripPrefix("/fixture", repository).ServeHTTP(w, r)
+			return
+		}
 		if h := current.Load(); h != nil {
 			(*h).ServeHTTP(w, r)
 		} else {
@@ -709,5 +1063,19 @@ func awaitDockerCondition(t *testing.T, label string, ready func() bool) {
 			t.Fatalf("timed out: %s", label)
 		case <-tick.C:
 		}
+	}
+}
+
+func TestUserOpenConsoleCannotCreateTaskDockerRunner(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	d.must(t, http.MethodPost, "/api/tasks", map[string]any{
+		"assigneeBotId": "default", "title": "Open console Docker request",
+		"runnerConfig": map[string]string{"mode": "create_docker", "hostId": "unavailable"},
+	}, nil, http.StatusForbidden)
+	var tasks api.TaskList
+	d.must(t, http.MethodGet, "/api/tasks", nil, &tasks)
+	if len(tasks.Tasks) != 0 {
+		t.Fatal("declined request created a Task")
 	}
 }

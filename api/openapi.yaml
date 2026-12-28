@@ -158,6 +158,28 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "412": { $ref: "#/components/responses/Error" }
 
+  /api/tasks/{taskKey}/runner/sessions/{sessionId}:
+    delete:
+      operationId: revokeTaskRunnerSession
+      description: Revoke a current Task Runner grant. Requires an authenticated Owner.
+      parameters:
+        - $ref: "#/components/parameters/TaskKey"
+        - $ref: "#/components/parameters/SessionId"
+      responses:
+        "204": { description: Success. }
+        default: { $ref: "#/components/responses/Error" }
+
+  /api/tasks/{taskKey}/runner/collaborators/{botId}:
+    delete:
+      operationId: removeTaskRunnerCollaborator
+      description: Remove a collaborator and revoke its current Task Runner grants. Requires an authenticated Owner.
+      parameters:
+        - $ref: "#/components/parameters/TaskKey"
+        - $ref: "#/components/parameters/BotId"
+      responses:
+        "204": { description: Success. }
+        default: { $ref: "#/components/responses/Error" }
+
   /api/tasks/{taskKey}/entries:
     parameters:
       - $ref: "#/components/parameters/TaskKey"
@@ -1181,6 +1203,20 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /api/settings/docker-runners/{runnerId}/preflight:
+    parameters:
+      - $ref: "#/components/parameters/RunnerId"
+    get:
+      operationId: preflightDockerRunner
+      description: Check registered Git workspaces before a destroy. Requires an authenticated Owner.
+      responses:
+        "200":
+          description: Success.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DockerRunnerPreflight" }
         default: { $ref: "#/components/responses/Error" }
 
   /api/settings/docker-runners/{runnerId}/start:
@@ -4541,6 +4577,24 @@ components:
         assigneeBotId: { type: string }
         acceptanceCriteria: { type: string, maxLength: 32000 }
         note: { type: string, maxLength: 32000 }
+        runnerConfig: { $ref: "#/components/schemas/TaskRunnerConfig" }
+    TaskRunnerConfig:
+      type: object
+      required: [mode]
+      properties:
+        mode: { type: string, enum: [existing, create_docker] }
+        runnerId: { type: string }
+        cwd: { type: string }
+        hostId: { type: string }
+        name: { type: string }
+        imageId: { type: string }
+        cpus: { type: number, format: double }
+        memoryMb: { type: integer, format: int64 }
+        collaboratorBotIds: { type: array, items: { type: string } }
+        repoUrl: { type: string }
+        branch: { type: string }
+        workdir: { type: string }
+        idleStopMinutes: { type: integer, format: int64, minimum: 0 }
     TaskUpdate:
       type: object
       properties:
@@ -4614,6 +4668,25 @@ components:
           type: string
           minLength: 1
           description: ID of an open non-action question from this Task's current delivery.
+    TaskRunnerWorkspace:
+      type: object
+      required: [workdir, state, collaboratorBotIds, sessions]
+      properties:
+        runnerId: { type: string }
+        workdir: { type: string }
+        state: { type: string }
+        stopReason: { type: string }
+        collaboratorBotIds: { type: array, items: { type: string } }
+        sessions:
+          type: array
+          items: { $ref: "#/components/schemas/TaskRunnerSessionGrant" }
+    TaskRunnerSessionGrant:
+      type: object
+      required: [sessionId, botId]
+      properties:
+        sessionId: { type: integer, format: int64 }
+        botId: { type: string }
+        revokedAt: { type: integer, format: int64 }
     TaskDetail:
       type: object
       required: [
@@ -4625,6 +4698,7 @@ components:
         links,
       ]
       properties:
+        runner: { $ref: "#/components/schemas/TaskRunnerWorkspace" }
         task: { $ref: "#/components/schemas/TaskSummary" }
         entries: {
           type: array,
@@ -6298,7 +6372,30 @@ components:
           type: string,
           description: Docker state or unknown when ownership or availability cannot be verified,
         }
+        idleStopMinutes: { type: integer, format: int64 }
+        stopReason: { type: string, enum: ["", manual, idle] }
+        taskKey: { type: string }
         online: { type: boolean }
+    DockerRunnerPreflight:
+      type: object
+      required: [status, workspaces, activeTasks, activeSessions]
+      properties:
+        status: { type: string, enum: [checked, unverified] }
+        reason: { type: string }
+        workspaces:
+          type: array
+          items: { $ref: "#/components/schemas/DockerRunnerWorkspaceCheck" }
+        activeTasks: { type: integer, format: int64 }
+        activeSessions: { type: integer, format: int64 }
+    DockerRunnerWorkspaceCheck:
+      type: object
+      required: [path]
+      properties:
+        path: { type: string }
+        reason: { type: string }
+        modified: { type: integer, format: int64 }
+        untracked: { type: integer, format: int64 }
+        unpushed: { type: integer, format: int64 }
     DockerRunnerList:
       type: object
       required: [runners]

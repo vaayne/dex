@@ -163,7 +163,7 @@ func storeChildTurn(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, 
 	if err != nil {
 		return nil, err
 	}
-	if err := checkSessionDelegation(ctx, q, r.BotID, child); err != nil {
+	if err := checkSessionDelegation(runner.WithSession(ctx, parent.ID), q, r.BotID, child); err != nil {
 		return nil, err
 	}
 	if !child.ParentID.Valid || child.ParentID.Int64 != parent.ID {
@@ -172,6 +172,12 @@ func storeChildTurn(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, 
 	if whenBusy == "steer" {
 		if ok, err := acceptsIndependentInput(ctx, q, parent); err != nil || !ok {
 			return nil, cmp.Or(err, ErrTaskConflict)
+		}
+	}
+	// The child must still have its own Task Runner grant when the input is queued.
+	if runner.ReservedDockerRunnerID(child.RunnerID) {
+		if err := runner.CheckRunnerAccess(runner.WithSession(ctx, child.ID), q, child.BotID, child.RunnerID); err != nil {
+			return nil, err
 		}
 	}
 	turn := turnID(r.Key)
@@ -283,20 +289,55 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 	} else if effectiveRunner(target, environment) != effectiveRunner(source, parent.RunnerID) {
 		cwd = ""
 	}
-	if err := runner.CheckRunnerAccess(ctx, s.q, r.BotID, effectiveRunner(target, environment)); err != nil {
+	ctx = runner.WithSession(ctx, parent.ID)
+	runnerID := effectiveRunner(target, environment)
+	if err := runner.CheckRunnerAccess(ctx, s.q, r.BotID, runnerID); err != nil {
 		return Ref{}, err
 	}
+	access, err := s.q.RunnerAccess(ctx, sqlc.RunnerAccessParams{BotID: target.ID, TargetID: runnerID})
+	if err != nil {
+		return Ref{}, err
+	}
+	if access.TaskTemporary {
+		if runner.ReservedDockerRunnerID(access.SavedRunnerID) && !access.BotBound {
+			return Ref{}, runner.ErrRunnerDenied
+		}
+		task, err := s.q.DockerRunnerTask(ctx, sql.NullString{String: runnerID, Valid: true})
+		if err != nil {
+			return Ref{}, err
+		}
+		environment = runnerID
+		cwd = cmp.Or(cwd, task.Workdir)
+	}
 	if a.Cwd != "" {
-		if cwd, err = s.engine.ResolveProjectPath(ctx, target.ID, environment, a.Cwd); err != nil {
+		probeBot := target.ID
+		if access.TaskTemporary {
+			probeBot = parent.BotID
+		}
+		if cwd, err = s.engine.ResolveProjectPath(ctx, probeBot, environment, a.Cwd); err != nil {
 			return Ref{}, err
 		}
 	}
 	return s.sendChildTurn(ctx, r, parent, a.Message, "followUp", func(q *sqlc.Queries, now int64) (sqlc.Session, error) {
-		return q.CreateRelatedSession(ctx, sqlc.CreateRelatedSessionParams{
+		if err := runner.CheckRunnerAccess(ctx, q, parent.BotID, runnerID); err != nil {
+			return sqlc.Session{}, err
+		}
+		child, err := q.CreateRelatedSession(ctx, sqlc.CreateRelatedSessionParams{
 			BotID: target.ID, ChannelKey: sessionPrefix + uuid.NewV7().String(), Title: a.Title,
 			ModelProvider: settings.Provider, ModelID: settings.ModelID, ThinkingLevel: settings.ThinkingLevel, Cwd: cwd, RunnerID: environment,
 			ParentID: sql.NullInt64{Int64: parent.ID, Valid: true}, CreatedAt: now,
 		})
+		if err != nil || !access.TaskTemporary {
+			return child, err
+		}
+		n, err := q.GrantTaskRunnerChild(ctx, sqlc.GrantTaskRunnerChildParams{ChildID: child.ID, TargetID: runnerID})
+		if err == nil && n != 1 {
+			err = runner.ErrRunnerDenied
+		}
+		if err == nil {
+			err = runner.CheckRunnerAccess(runner.WithSession(ctx, child.ID), q, child.BotID, runnerID)
+		}
+		return child, err
 	})
 }
 
@@ -391,6 +432,7 @@ func (s *Service) ToolSessionFork(ctx context.Context, r engine.TaskContext, a F
 		}
 		return s.ref(ctx, s.q, c)
 	}
+	ctx = runner.WithSession(ctx, parent.ID)
 	target, err := s.toolControlTarget(ctx, s.q, r, a.ID)
 	if err != nil {
 		return Ref{}, err
@@ -403,9 +445,16 @@ func (s *Service) ToolSessionFork(ctx context.Context, r engine.TaskContext, a F
 			return Ref{}, err
 		}
 	}
+	if err := checkSessionDelegation(ctx, s.q, r.BotID, child); err != nil {
+		return Ref{}, err
+	}
 	var ledger *tasksvc.Ledger
 	fork, err := s.fork(ctx, child, a.Entry, false, targetRunner, func(ctx context.Context, q *sqlc.Queries, fork sqlc.Session) error {
 		if err := s.recheckControl(r, a.ID, target)(ctx, q); err != nil {
+			return err
+		}
+		// A fork is a separate Session and has no Task Runner grant.
+		if err := checkSessionDelegation(runner.WithSession(ctx, 0), q, fork.BotID, fork); err != nil {
 			return err
 		}
 		if !fork.ParentID.Valid {

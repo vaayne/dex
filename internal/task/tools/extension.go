@@ -37,11 +37,12 @@ type TaskReadArgs struct {
 }
 
 type TaskNewArgs struct {
-	AssigneeBotID      *string `json:"assigneeBotId,omitzero"`
-	AcceptanceCriteria string  `json:"acceptanceCriteria,omitempty"`
-	Title              string  `json:"title"`
-	Note               string  `json:"note,omitempty"`
-	Status             string  `json:"status,omitempty"`
+	RunnerConfig       map[string]any `json:"runnerConfig,omitempty"`
+	AssigneeBotID      *string        `json:"assigneeBotId,omitzero"`
+	AcceptanceCriteria string         `json:"acceptanceCriteria,omitempty"`
+	Title              string         `json:"title"`
+	Note               string         `json:"note,omitempty"`
+	Status             string         `json:"status,omitempty"`
 }
 
 type TaskUpdateArgs struct {

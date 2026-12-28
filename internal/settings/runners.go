@@ -533,6 +533,18 @@ func (s *Service) SessionRunners(ctx context.Context, botID string) ([]engine.Ru
 		out = append(out, engine.RunnerInfo{ID: runner.LocalID, Name: runner.LocalID, Kind: string(runner.KindLocal), Status: "available"})
 	}
 	for _, r := range rows {
+		access, err := s.q.RunnerAccess(ctx, sqlc.RunnerAccessParams{BotID: botID, TargetID: r.ID})
+		if err != nil {
+			return nil, err
+		}
+		if access.TaskTemporary {
+			if err := runner.CheckRunnerAccess(ctx, s.q, botID, r.ID); err != nil {
+				if errors.Is(err, runner.ErrRunnerDenied) {
+					continue
+				}
+				return nil, err
+			}
+		}
 		if r.ID == bot.RunnerID {
 			out[0].ID, out[0].Name, out[0].Kind, out[0].Description = r.ID, r.Name, r.Kind, r.Description
 			continue

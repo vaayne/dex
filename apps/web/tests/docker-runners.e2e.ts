@@ -146,9 +146,28 @@ test("configures a Docker host and manages an instance from Settings", async ({ 
         return route.fulfill({ status: 201, json: instance });
       }
 
+      if (method === "GET" && path === `${root}/${instanceId}/preflight`) {
+        const workspacePath = "/home/dex/workspace/t-273";
+
+        const workspace = instance?.online
+          ? { path: workspacePath, modified: 1, untracked: 2, unpushed: 3 }
+          : { path: workspacePath };
+
+        return route.fulfill({
+          json: {
+            status: instance?.online ? "checked" : "unverified",
+            reason: instance?.online ? undefined : "The Runner is offline.",
+            activeTasks: 1,
+            activeSessions: 0,
+            workspaces: [workspace],
+          },
+        });
+      }
+
       if (method === "POST" && instance && (path.endsWith("/stop") || path.endsWith("/start"))) {
         instance.online = path.endsWith("/start");
         instance.state = instance.online ? "running" : "exited";
+        instance.stopReason = instance.online ? "" : "manual";
 
         return route.fulfill({ json: instance });
       }
@@ -208,16 +227,42 @@ test("configures a Docker host and manages an instance from Settings", async ({ 
     await row.getByRole("img", { name: "Dex", exact: true }).waitFor();
     expect(await page.getByRole("button", { name: `Details for ${instanceName}` }).count()).toBe(0);
 
-    const directory = process.env.DEX_DOCKER_RUNNER_SCREENSHOTS;
-
-    if (directory) await captureDockerRunners(page, directory);
-
+    if (!instance) throw new Error("Missing test instance");
+    Object.assign(instance, {
+      state: "exited",
+      online: false,
+      stopReason: "idle",
+      taskKey: "T-273",
+      idleStopMinutes: 30,
+    });
+    await page.reload();
+    await row.getByText("Stopped (Idle · auto-wakes)").waitFor();
     await row.getByRole("button", { name: "Stop" }).click();
-    await row.getByText("Container: exited").waitFor();
+    await row.getByText("Stopped (Manual)").waitFor();
     await row.getByRole("button", { name: "Start" }).click();
     await row.getByText("Container: running").waitFor();
 
     await row.getByRole("button", { name: "Destroy", exact: true }).click();
+    await dialog.getByText("This workspace has changes that may be lost.").waitFor();
+    await dialog.getByText("1 modified · 2 untracked").waitFor();
+    await dialog.getByText("3 unpushed commits").waitFor();
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await row.getByRole("button", { name: "Stop" }).click();
+    await row.getByText("Stopped (Manual)").waitFor();
+    await row.getByRole("button", { name: "Destroy", exact: true }).click();
+    await dialog.getByText("Git preflight unverified").waitFor();
+    await dialog.getByText("/home/dex/workspace/t-273", { exact: true }).waitFor();
+
+    const directory = process.env.DEX_DOCKER_RUNNER_SCREENSHOTS;
+
+    if (directory) {
+      await captureDockerRunners(page, directory, async () => {
+        await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+        await row.getByRole("button", { name: "Destroy", exact: true }).click();
+        await dialog.getByText("Git preflight unverified").waitFor();
+      });
+    }
+
     const confirmation = dialog.getByLabel("Type the instance name or Runner ID to confirm");
     const destroy = dialog.getByRole("button", { name: "Destroy Instance", exact: true });
     expect(await destroy.isDisabled()).toBe(true);
@@ -253,33 +298,17 @@ test("configures a Docker host and manages an instance from Settings", async ({ 
   }
 });
 
-async function captureDockerRunners(page: Page, directory: string) {
+async function captureDockerRunners(page: Page, directory: string, reopen: () => Promise<void>) {
   await mkdir(directory, { recursive: true });
-  const section = page.getByRole("region", { name: "Docker Runners" });
+  const dialog = page.getByRole("dialog");
 
-  /* eslint-disable eslint/no-await-in-loop */
-  for (const width of [1280, 390]) {
-    await page.setViewportSize({ width, height: width === 1280 ? 900 : 844 });
-
-    for (const colorScheme of ["light", "dark"] as const) {
-      await page.emulateMedia({ colorScheme });
-      await page.waitForFunction(
-        (dark) => document.documentElement.classList.contains("dark") === dark,
-        colorScheme === "dark",
-      );
-
-      if (width === 390) await section.evaluate((element) => element.scrollIntoView({ block: "start" }));
-      else
-        await section.evaluate((element) => {
-          for (let parent = element.parentElement; parent; parent = parent.parentElement)
-            parent.scrollTop = 0;
-        });
-      expect(await section.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
-      await page.screenshot({
-        path: join(directory, `docker-runners-${width}-${colorScheme}.png`),
-        animations: "disabled",
-      });
-    }
-  }
-  /* eslint-enable eslint/no-await-in-loop */
+  await page.screenshot({ path: join(directory, "docker-runners-1280-light.png"), animations: "disabled" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.waitForFunction(() => document.documentElement.classList.contains("dark"));
+  await reopen();
+  expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await page.screenshot({ path: join(directory, "docker-runners-390-dark.png"), animations: "disabled" });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await reopen();
 }

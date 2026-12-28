@@ -7,6 +7,7 @@ package sqlc
 
 import (
 	"context"
+	"database/sql"
 )
 
 const configureDockerHost = `-- name: ConfigureDockerHost :execrows
@@ -32,18 +33,20 @@ func (q *Queries) ConfigureDockerHost(ctx context.Context, arg ConfigureDockerHo
 }
 
 const createDockerRunner = `-- name: CreateDockerRunner :exec
-INSERT INTO docker_runners (runner_id, host_id, marker, phase, image_id, cpus, memory_mb, created_at)
-VALUES (?, ?, ?, 'creating', ?, ?, ?, ?)
+INSERT INTO docker_runners (runner_id, host_id, marker, phase, image_id, cpus, memory_mb, created_at, idle_stop_minutes, last_activity_at)
+VALUES (?, ?, ?, 'creating', ?, ?, ?, ?, ?, ?)
 `
 
 type CreateDockerRunnerParams struct {
-	RunnerID  string  `json:"runner_id"`
-	HostID    string  `json:"host_id"`
-	Marker    string  `json:"marker"`
-	ImageID   string  `json:"image_id"`
-	Cpus      float64 `json:"cpus"`
-	MemoryMb  int64   `json:"memory_mb"`
-	CreatedAt int64   `json:"created_at"`
+	RunnerID        string  `json:"runner_id"`
+	HostID          string  `json:"host_id"`
+	Marker          string  `json:"marker"`
+	ImageID         string  `json:"image_id"`
+	Cpus            float64 `json:"cpus"`
+	MemoryMb        int64   `json:"memory_mb"`
+	CreatedAt       int64   `json:"created_at"`
+	IdleStopMinutes int64   `json:"idle_stop_minutes"`
+	LastActivityAt  int64   `json:"last_activity_at"`
 }
 
 func (q *Queries) CreateDockerRunner(ctx context.Context, arg CreateDockerRunnerParams) error {
@@ -55,6 +58,8 @@ func (q *Queries) CreateDockerRunner(ctx context.Context, arg CreateDockerRunner
 		arg.Cpus,
 		arg.MemoryMb,
 		arg.CreatedAt,
+		arg.IdleStopMinutes,
+		arg.LastActivityAt,
 	)
 	return err
 }
@@ -102,6 +107,58 @@ func (q *Queries) DockerHostCandidates(ctx context.Context) ([]DockerHostCandida
 	return items, nil
 }
 
+const dockerRunnerActiveSessions = `-- name: DockerRunnerActiveSessions :one
+SELECT count(*) FROM sessions s
+JOIN bots b ON b.id = s.bot_id
+WHERE (coalesce(nullif(s.runner_id, ''), b.runner_id) = CAST(?1 AS TEXT)
+       AND EXISTS (SELECT 1 FROM submissions t WHERE t.session_id = s.id AND t.status = 'pending'))
+   OR EXISTS (
+       SELECT 1 FROM monitors m WHERE m.session_id = s.id
+       AND coalesce(nullif(m.target_runner_id, ''), nullif(s.runner_id, ''), b.runner_id) = CAST(?1 AS TEXT)
+       AND (m.running = 1 OR m.state IN ('starting', 'running'))
+   )
+`
+
+func (q *Queries) DockerRunnerActiveSessions(ctx context.Context, targetID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, dockerRunnerActiveSessions, targetID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const dockerRunnerActiveTasks = `-- name: DockerRunnerActiveTasks :one
+SELECT count(*) FROM tasks t
+LEFT JOIN task_docker_provisions p ON p.task_id = t.id
+LEFT JOIN sessions s ON s.id = t.responsible_session_id
+LEFT JOIN bots b ON b.id = s.bot_id
+WHERE t.status IN ('in_progress', 'in_review')
+AND (p.runner_id = CAST(?1 AS TEXT) OR coalesce(nullif(s.runner_id, ''), b.runner_id) = CAST(?1 AS TEXT))
+`
+
+func (q *Queries) DockerRunnerActiveTasks(ctx context.Context, targetID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, dockerRunnerActiveTasks, targetID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const dockerRunnerHasActiveMonitors = `-- name: DockerRunnerHasActiveMonitors :one
+SELECT EXISTS (
+    SELECT 1 FROM monitors m
+    JOIN sessions s ON s.id = m.session_id
+    JOIN bots b ON b.id = s.bot_id
+    WHERE coalesce(nullif(m.target_runner_id, ''), nullif(s.runner_id, ''), b.runner_id) = CAST(?1 AS TEXT)
+    AND (m.running = 1 OR m.state IN ('starting', 'running'))
+)
+`
+
+func (q *Queries) DockerRunnerHasActiveMonitors(ctx context.Context, targetID string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, dockerRunnerHasActiveMonitors, targetID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const dockerRunnerHasPendingTurns = `-- name: DockerRunnerHasPendingTurns :one
 SELECT EXISTS (
     SELECT 1 FROM sessions s JOIN submissions t ON t.session_id = s.id
@@ -119,6 +176,59 @@ func (q *Queries) DockerRunnerHasPendingTurns(ctx context.Context, runnerID stri
 	return exists, err
 }
 
+const dockerRunnerTask = `-- name: DockerRunnerTask :one
+SELECT t.number, t.status, p.workdir
+FROM task_docker_provisions p JOIN tasks t ON t.id = p.task_id
+WHERE p.runner_id = ?1 AND p.mode = 'create_docker'
+`
+
+type DockerRunnerTaskRow struct {
+	Number  int64  `json:"number"`
+	Status  string `json:"status"`
+	Workdir string `json:"workdir"`
+}
+
+func (q *Queries) DockerRunnerTask(ctx context.Context, targetID sql.NullString) (DockerRunnerTaskRow, error) {
+	row := q.db.QueryRowContext(ctx, dockerRunnerTask, targetID)
+	var i DockerRunnerTaskRow
+	err := row.Scan(&i.Number, &i.Status, &i.Workdir)
+	return i, err
+}
+
+const dockerRunnerWorkspaces = `-- name: DockerRunnerWorkspaces :many
+SELECT cwd FROM bots WHERE runner_id = CAST(?1 AS TEXT) AND cwd <> ''
+UNION
+SELECT s.cwd FROM sessions s JOIN bots b ON b.id = s.bot_id
+WHERE coalesce(nullif(s.runner_id, ''), b.runner_id) = CAST(?1 AS TEXT) AND s.cwd <> ''
+UNION
+SELECT p.workdir FROM task_docker_provisions p
+WHERE p.runner_id = CAST(?1 AS TEXT) AND p.mode = 'create_docker' AND p.workdir <> ''
+ORDER BY 1
+`
+
+func (q *Queries) DockerRunnerWorkspaces(ctx context.Context, targetID string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, dockerRunnerWorkspaces, targetID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var cwd string
+		if err := rows.Scan(&cwd); err != nil {
+			return nil, err
+		}
+		items = append(items, cwd)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getDockerHost = `-- name: GetDockerHost :one
 SELECT runner_id, image_id, origin FROM docker_runner_hosts WHERE runner_id = ?
 `
@@ -131,7 +241,7 @@ func (q *Queries) GetDockerHost(ctx context.Context, runnerID string) (DockerRun
 }
 
 const getDockerRunner = `-- name: GetDockerRunner :one
-SELECT runner_id, host_id, marker, container_id, phase, image_id, cpus, memory_mb, created_at FROM docker_runners WHERE runner_id = ?
+SELECT runner_id, host_id, marker, container_id, phase, image_id, cpus, memory_mb, created_at, idle_stop_minutes, stop_reason, last_activity_at FROM docker_runners WHERE runner_id = ?
 `
 
 func (q *Queries) GetDockerRunner(ctx context.Context, runnerID string) (DockerRunner, error) {
@@ -147,6 +257,9 @@ func (q *Queries) GetDockerRunner(ctx context.Context, runnerID string) (DockerR
 		&i.Cpus,
 		&i.MemoryMb,
 		&i.CreatedAt,
+		&i.IdleStopMinutes,
+		&i.StopReason,
+		&i.LastActivityAt,
 	)
 	return i, err
 }
@@ -207,7 +320,7 @@ func (q *Queries) ListDockerHosts(ctx context.Context) ([]ListDockerHostsRow, er
 }
 
 const listDockerRunners = `-- name: ListDockerRunners :many
-SELECT runner_id, host_id, marker, container_id, phase, image_id, cpus, memory_mb, created_at FROM docker_runners ORDER BY runner_id
+SELECT runner_id, host_id, marker, container_id, phase, image_id, cpus, memory_mb, created_at, idle_stop_minutes, stop_reason, last_activity_at FROM docker_runners ORDER BY runner_id
 `
 
 func (q *Queries) ListDockerRunners(ctx context.Context) ([]DockerRunner, error) {
@@ -229,6 +342,9 @@ func (q *Queries) ListDockerRunners(ctx context.Context) ([]DockerRunner, error)
 			&i.Cpus,
 			&i.MemoryMb,
 			&i.CreatedAt,
+			&i.IdleStopMinutes,
+			&i.StopReason,
+			&i.LastActivityAt,
 		); err != nil {
 			return nil, err
 		}
@@ -244,7 +360,7 @@ func (q *Queries) ListDockerRunners(ctx context.Context) ([]DockerRunner, error)
 }
 
 const pendingDockerRunners = `-- name: PendingDockerRunners :many
-SELECT runner_id, host_id, marker, container_id, phase, image_id, cpus, memory_mb, created_at FROM docker_runners WHERE host_id = ? AND phase <> 'ready' ORDER BY runner_id
+SELECT runner_id, host_id, marker, container_id, phase, image_id, cpus, memory_mb, created_at, idle_stop_minutes, stop_reason, last_activity_at FROM docker_runners WHERE host_id = ? AND phase <> 'ready' ORDER BY runner_id
 `
 
 func (q *Queries) PendingDockerRunners(ctx context.Context, hostID string) ([]DockerRunner, error) {
@@ -266,6 +382,9 @@ func (q *Queries) PendingDockerRunners(ctx context.Context, hostID string) ([]Do
 			&i.Cpus,
 			&i.MemoryMb,
 			&i.CreatedAt,
+			&i.IdleStopMinutes,
+			&i.StopReason,
+			&i.LastActivityAt,
 		); err != nil {
 			return nil, err
 		}
@@ -278,6 +397,35 @@ func (q *Queries) PendingDockerRunners(ctx context.Context, hostID string) ([]Do
 		return nil, err
 	}
 	return items, nil
+}
+
+const recordDockerActivity = `-- name: RecordDockerActivity :exec
+UPDATE docker_runners SET last_activity_at = max(last_activity_at, ?1)
+WHERE runner_id = CAST(?2 AS TEXT)
+`
+
+type RecordDockerActivityParams struct {
+	At       any    `json:"at"`
+	TargetID string `json:"target_id"`
+}
+
+func (q *Queries) RecordDockerActivity(ctx context.Context, arg RecordDockerActivityParams) error {
+	_, err := q.db.ExecContext(ctx, recordDockerActivity, arg.At, arg.TargetID)
+	return err
+}
+
+const recordDockerStart = `-- name: RecordDockerStart :exec
+UPDATE docker_runners SET stop_reason = '', last_activity_at = ? WHERE runner_id = ?
+`
+
+type RecordDockerStartParams struct {
+	LastActivityAt int64  `json:"last_activity_at"`
+	RunnerID       string `json:"runner_id"`
+}
+
+func (q *Queries) RecordDockerStart(ctx context.Context, arg RecordDockerStartParams) error {
+	_, err := q.db.ExecContext(ctx, recordDockerStart, arg.LastActivityAt, arg.RunnerID)
+	return err
 }
 
 const removeDockerRunner = `-- name: RemoveDockerRunner :exec
@@ -303,6 +451,7 @@ SELECT
     EXISTS(SELECT 1 FROM docker_runner_hosts WHERE docker_runner_hosts.runner_id = ?1) AS management_host,
     EXISTS(SELECT 1 FROM docker_runners WHERE docker_runners.runner_id = ?1) AS managed_target,
     EXISTS(SELECT 1 FROM docker_runners WHERE runner_id = ?1 AND phase = 'ready') AS managed_ready,
+    EXISTS(SELECT 1 FROM task_docker_provisions WHERE runner_id = ?1 AND mode = 'create_docker') AS task_temporary,
     CAST(coalesce((SELECT bots.runner_id FROM bots WHERE bots.id = ?2), '') AS TEXT) AS saved_runner_id,
     EXISTS(SELECT 1 FROM bots WHERE bots.id = ?2 AND bots.runner_id = ?1) AS bot_bound
 `
@@ -316,6 +465,7 @@ type RunnerAccessRow struct {
 	ManagementHost bool   `json:"management_host"`
 	ManagedTarget  bool   `json:"managed_target"`
 	ManagedReady   bool   `json:"managed_ready"`
+	TaskTemporary  bool   `json:"task_temporary"`
 	SavedRunnerID  string `json:"saved_runner_id"`
 	BotBound       bool   `json:"bot_bound"`
 }
@@ -327,6 +477,7 @@ func (q *Queries) RunnerAccess(ctx context.Context, arg RunnerAccessParams) (Run
 		&i.ManagementHost,
 		&i.ManagedTarget,
 		&i.ManagedReady,
+		&i.TaskTemporary,
 		&i.SavedRunnerID,
 		&i.BotBound,
 	)
@@ -359,4 +510,47 @@ type SetDockerRunnerPhaseParams struct {
 func (q *Queries) SetDockerRunnerPhase(ctx context.Context, arg SetDockerRunnerPhaseParams) error {
 	_, err := q.db.ExecContext(ctx, setDockerRunnerPhase, arg.Phase, arg.RunnerID)
 	return err
+}
+
+const setDockerStopReason = `-- name: SetDockerStopReason :exec
+UPDATE docker_runners SET stop_reason = ? WHERE runner_id = ?
+`
+
+type SetDockerStopReasonParams struct {
+	StopReason string `json:"stop_reason"`
+	RunnerID   string `json:"runner_id"`
+}
+
+func (q *Queries) SetDockerStopReason(ctx context.Context, arg SetDockerStopReasonParams) error {
+	_, err := q.db.ExecContext(ctx, setDockerStopReason, arg.StopReason, arg.RunnerID)
+	return err
+}
+
+const taskDockerRunnerAccess = `-- name: TaskDockerRunnerAccess :one
+SELECT EXISTS (
+    SELECT 1
+    FROM task_docker_provisions p
+    JOIN tasks t ON t.id = p.task_id
+    JOIN task_runner_sessions g ON g.task_id = t.id AND g.generation = t.generation
+    JOIN sessions s ON s.id = g.session_id AND s.bot_id = g.bot_id
+    WHERE p.mode = 'create_docker' AND p.runner_id = ?1
+        AND t.status IN ('in_progress', 'in_review') AND t.responsible_session_id IS NOT NULL
+        AND g.session_id = ?2 AND g.bot_id = ?3 AND g.revoked_at IS NULL
+        AND (t.assignee_bot_id = g.bot_id OR EXISTS (
+            SELECT 1 FROM task_runner_collaborators c WHERE c.task_id = t.id AND c.bot_id = g.bot_id
+        ))
+)
+`
+
+type TaskDockerRunnerAccessParams struct {
+	TargetID  sql.NullString `json:"target_id"`
+	SessionID int64          `json:"session_id"`
+	BotID     string         `json:"bot_id"`
+}
+
+func (q *Queries) TaskDockerRunnerAccess(ctx context.Context, arg TaskDockerRunnerAccessParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, taskDockerRunnerAccess, arg.TargetID, arg.SessionID, arg.BotID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }

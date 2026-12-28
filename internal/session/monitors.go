@@ -15,6 +15,7 @@ import (
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/runner"
 	tasksvc "github.com/vaayne/dex/internal/task"
 )
 
@@ -540,9 +541,9 @@ func monitorProject(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (Sched
 	bot, err := q.GetBot(ctx, c.BotID)
 	var p ScheduledProject
 	if err == nil {
-		p, err = scheduledProject(ctx, q, bot, c.RunnerID, c.Cwd)
+		p, err = scheduledProject(runner.WithSession(ctx, c.ID), q, bot, c.RunnerID, c.Cwd)
 	}
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, sql.ErrNoRows) || errors.Is(err, runner.ErrRunnerDenied) {
 		return p, errMonitorTarget
 	}
 	return p, err
@@ -565,6 +566,17 @@ func monitorTarget(ctx context.Context, q *sqlc.Queries, row sqlc.Monitor) (sqlc
 	}
 	if row.TargetExecutionID != 0 && (c.ExecutionID.Int64 != row.TargetExecutionID || project.Cwd != row.TargetCwd || project.RunnerID != row.TargetRunnerID || project.Revision != row.TargetRunnerRevision) {
 		return c, errMonitorTarget
+	}
+	if row.Command != "" && runner.ReservedDockerRunnerID(project.RunnerID) {
+		access, err := q.RunnerAccess(ctx, sqlc.RunnerAccessParams{BotID: c.BotID, TargetID: project.RunnerID})
+		if err != nil {
+			return c, err
+		}
+		// The project check already validated the current generation grant.
+		// Owner inputs in review have no ordinary Task input binding.
+		if access.TaskTemporary {
+			return c, nil
+		}
 	}
 	if scoped, err := deliveryScope(ctx, q, c, row.SourceSubmissionID); err != nil {
 		return c, err

@@ -160,15 +160,18 @@ type ConfiguredChannelAddress struct {
 }
 
 type DockerRunner struct {
-	RunnerID    string  `json:"runner_id"`
-	HostID      string  `json:"host_id"`
-	Marker      string  `json:"marker"`
-	ContainerID string  `json:"container_id"`
-	Phase       string  `json:"phase"`
-	ImageID     string  `json:"image_id"`
-	Cpus        float64 `json:"cpus"`
-	MemoryMb    int64   `json:"memory_mb"`
-	CreatedAt   int64   `json:"created_at"`
+	RunnerID        string  `json:"runner_id"`
+	HostID          string  `json:"host_id"`
+	Marker          string  `json:"marker"`
+	ContainerID     string  `json:"container_id"`
+	Phase           string  `json:"phase"`
+	ImageID         string  `json:"image_id"`
+	Cpus            float64 `json:"cpus"`
+	MemoryMb        int64   `json:"memory_mb"`
+	CreatedAt       int64   `json:"created_at"`
+	IdleStopMinutes int64   `json:"idle_stop_minutes"`
+	StopReason      string  `json:"stop_reason"`
+	LastActivityAt  int64   `json:"last_activity_at"`
 }
 
 type DockerRunnerHost struct {
@@ -602,6 +605,22 @@ type Task struct {
 	AcceptanceResult     string        `json:"acceptance_result"`
 }
 
+type TaskDockerProvision struct {
+	TaskID          string         `json:"task_id"`
+	Mode            string         `json:"mode"`
+	HostID          string         `json:"host_id"`
+	Name            string         `json:"name"`
+	Cpus            float64        `json:"cpus"`
+	MemoryMb        int64          `json:"memory_mb"`
+	ImageID         string         `json:"image_id"`
+	RepoUrl         string         `json:"repo_url"`
+	Branch          string         `json:"branch"`
+	Workdir         string         `json:"workdir"`
+	IdleStopMinutes int64          `json:"idle_stop_minutes"`
+	RunnerID        sql.NullString `json:"runner_id"`
+	ProvisionedAt   int64          `json:"provisioned_at"`
+}
+
 type TaskEntry struct {
 	ID               int64          `json:"id"`
 	TaskID           string         `json:"task_id"`
@@ -632,6 +651,20 @@ type TaskObject struct {
 	ObjectType string `json:"object_type"`
 	ObjectKey  string `json:"object_key"`
 	TaskID     string `json:"task_id"`
+}
+
+type TaskRunnerCollaborator struct {
+	TaskID    string `json:"task_id"`
+	BotID     string `json:"bot_id"`
+	CreatedAt int64  `json:"created_at"`
+}
+
+type TaskRunnerSession struct {
+	TaskID     string        `json:"task_id"`
+	Generation int64         `json:"generation"`
+	SessionID  int64         `json:"session_id"`
+	BotID      string        `json:"bot_id"`
+	RevokedAt  sql.NullInt64 `json:"revoked_at"`
 }
 
 type TaskSession struct {

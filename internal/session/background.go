@@ -13,6 +13,7 @@ import (
 	"github.com/vaayne/dex/internal/background"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/runner"
 	tasksvc "github.com/vaayne/dex/internal/task"
 )
 
@@ -53,6 +54,11 @@ func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a 
 	if err != nil {
 		return MonitorInfo{}, err
 	}
+	ctx = runner.WithSession(ctx, conv.ID)
+	targetRunner := cmp.Or(a.RunnerID, wantRunner)
+	if err := runner.CheckRunnerAccess(ctx, s.q, conv.BotID, targetRunner); err != nil {
+		return MonitorInfo{}, err
+	}
 	params := background.StartParams{
 		OperationKey: r.Key, BotID: conv.BotID, SessionID: conv.ID, SourceSubmissionID: source.ID,
 		RootRequestID: rootRequestID, ChainDepth: chainDepth,
@@ -78,6 +84,9 @@ func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a 
 		if _, _, err := s.monitorChain(ctx, q, source); err != nil {
 			return err
 		}
+		if err := runner.CheckRunnerAccess(runner.WithSession(ctx, current.ID), q, current.BotID, targetRunner); err != nil {
+			return err
+		}
 		return checkMonitorCapacity(ctx, q, current.ID)
 	}
 	row, err := s.background.Start(ctx, params)
@@ -89,6 +98,9 @@ func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a 
 	// command would run on. The row exists now, so a stop that commits later lists it. If the stop
 	// committed before, the source is no longer live: end the command at once.
 	_, _, err = liveToolSource(ctx, s.q, r)
+	if err == nil {
+		err = runner.CheckRunnerAccess(ctx, s.q, conv.BotID, targetRunner)
+	}
 	if err != nil {
 		if _, stopErr := s.background.Stop(context.WithoutCancel(ctx), conv.ID, row.ID); stopErr != nil {
 			err = errors.Join(err, stopErr)

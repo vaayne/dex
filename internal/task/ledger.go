@@ -72,6 +72,7 @@ type CreateTaskParams struct {
 	AcceptanceCriteria string
 	Note               string
 	Status             string
+	RunnerConfig       *RunnerConfig
 }
 
 func (l *Ledger) CreateTask(ctx context.Context, actor Actor, source string, p CreateTaskParams, now int64) (sqlc.Task, error) {
@@ -125,6 +126,32 @@ func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams
 	})
 	if err != nil {
 		return updated, err
+	}
+	if p.RunnerConfig != nil {
+		if actor.kind != ActorOwner {
+			return updated, ErrForbidden
+		}
+		config := p.RunnerConfig.CreateTaskDockerProvisionParams
+		config.TaskID = updated.ID
+		if config.Mode == "create_docker" && config.Workdir == "" {
+			config.Workdir = "/home/dex/workspace/" + strings.ToLower(FormatKey(updated.Number))
+		}
+		if err := l.q.CreateTaskDockerProvision(ctx, config); err != nil {
+			return updated, err
+		}
+		for _, botID := range p.RunnerConfig.CollaboratorBotIDs {
+			if _, err := l.q.GetActiveTaskAssignee(ctx, botID); err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					return updated, ErrInvalid
+				}
+				return updated, err
+			}
+			if err := l.q.AddTaskRunnerCollaborator(ctx, sqlc.AddTaskRunnerCollaboratorParams{
+				TaskID: updated.ID, BotID: botID, CreatedAt: now,
+			}); err != nil {
+				return updated, err
+			}
+		}
 	}
 	// The creation receipt is written only after this call returns.
 	if actor.sourceID != "" {

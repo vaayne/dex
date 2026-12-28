@@ -62,6 +62,8 @@ type Config struct {
 	// ToolEnv.
 	LoginEnv  func(ctx context.Context, base map[string]string) (map[string]string, error)
 	FakeModel bool
+	// DockerIdleCheckInterval overrides the idle scan interval in local tests.
+	DockerIdleCheckInterval time.Duration
 	// CLITimeout limits CLI idle time. Zero uses the engine default.
 	CLITimeout time.Duration
 	// CLIMCPURL is the local server endpoint for CLI tools. Leave it empty to disable the bridge.
@@ -236,6 +238,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		E2BAPIURL:  cfg.E2BAPIURL,
 		E2BEnvdURL: cfg.E2BEnvdURL,
 	})
+	tasks.ConfigureRunners(envs)
 	execProvider := cfg.ExecEnv
 	if execProvider == nil {
 		execProvider = envs
@@ -263,6 +266,19 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		SessionRunner: func(ctx context.Context, ref engine.Ref) (string, error) {
 			return sessions.SessionRunner(ctx, ref)
 		},
+		RunnerSession: func(ctx context.Context, ref engine.Ref) (int64, error) {
+			row, err := q.GetSessionByExecution(ctx, sqlc.GetSessionByExecutionParams{
+				BotID: ref.BotID, ExecutionID: sql.NullInt64{Int64: ref.ID, Valid: true},
+			})
+			if errors.Is(err, sql.ErrNoRows) {
+				return 0, nil
+			}
+			return row.ID, err
+		},
+		RunnerToolSource: func(ctx context.Context, source engine.TaskContext) (int64, error) {
+			row, _, err := session.ToolSource(ctx, q, source)
+			return row.ID, err
+		},
 		OpenUpload: func(botID, uploadID string) (io.ReadCloser, engine.Attachment, error) {
 			return upload.New(bot.Home(cfg.DataDir, botID)).Open(uploadID)
 		},
@@ -285,7 +301,11 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 					Fork: sessions.ToolSessionFork, List: sessions.ToolSessionList, Read: sessions.ToolSessionRead, Search: sessions.ToolSessionSearch,
 				},
 				Runners: func(ctx context.Context, c engine.TaskContext) ([]engine.RunnerInfo, error) {
-					return prefs.SessionRunners(ctx, c.BotID)
+					row, _, err := session.ToolSource(ctx, q, c)
+					if err != nil {
+						return nil, err
+					}
+					return prefs.SessionRunners(runner.WithSession(ctx, row.ID), c.BotID)
 				},
 			}
 			outbox := session.OutboxTools{
@@ -381,6 +401,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	sessions.Changes = changes
 	sessions.ConfigureArtifacts(artifacts)
 	sessions.ConfigureTasks(tasks)
+	sessions.ConfigureDockerRunners(envs.Docker())
 	sessions.ConfigureBackground(bg)
 	automations := automation.New(q, sessions, time.Now)
 	automations.Changes = changes
@@ -655,6 +676,11 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	}
 	a.wg.Go(func() { native.Catalog.SyncModelsDev(runCtx) })
 	a.wg.Go(func() { sessions.Run(runCtx) })
+	idleInterval := cfg.DockerIdleCheckInterval
+	if idleInterval <= 0 {
+		idleInterval = time.Minute
+	}
+	a.wg.Go(func() { envs.Docker().RunIdleStop(runCtx, idleInterval) })
 	a.wg.Go(func() { runReloads(runCtx, native, sessions) })
 	a.wg.Go(func() {
 		select {

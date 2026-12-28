@@ -364,6 +364,7 @@ func (m *Manager) Start(ctx context.Context, p StartParams) (sqlc.Monitor, error
 		ID: id, OperationKey: p.OperationKey, BotID: p.BotID, SessionID: p.SessionID,
 		SourceSubmissionID: p.SourceSubmissionID, RootRequestID: p.RootRequestID, ChainDepth: p.ChainDepth, Wake: p.Wake,
 		Label: label, Command: p.Command, Cwd: cwd, OutputPath: output, TimeoutMs: timeoutMs, CreatedAt: m.now().UnixMilli(),
+		TargetRunnerID: p.RunnerID,
 	})
 	if err != nil {
 		return sqlc.Monitor{}, err

@@ -21,11 +21,11 @@ ON CONFLICT (operation_key) DO NOTHING;
 INSERT INTO monitors (
     id, operation_key, bot_id, session_id, root_request_id, source_submission_id,
     chain_depth, due_at, time_zone, prompt, state, created_at, updated_at,
-    max_runs, kind, label, command, cwd, output_path, timeout_ms, wake
+    max_runs, kind, label, command, cwd, output_path, timeout_ms, wake, target_runner_id
 ) VALUES (
     @id, @operation_key, @bot_id, @session_id, @root_request_id, @source_submission_id,
     @chain_depth, 0, 'UTC', '', 'starting', @created_at, @created_at,
-    1, 'command', @label, @command, @cwd, @output_path, @timeout_ms, @wake
+    1, 'command', @label, @command, @cwd, @output_path, @timeout_ms, @wake, @target_runner_id
 )
 ON CONFLICT (operation_key) DO NOTHING;
 

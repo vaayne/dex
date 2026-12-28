@@ -250,7 +250,13 @@ export function BoardPage({
             <BoardKpi name="completed" label="Completed" count={tasks.isSuccess ? completedDoneCount : "—"} />
           </div>
 
-          <QuickAddTask key={bot ?? "all"} bot={bot} bots={bots} selectionActive={selectionActive} />
+          <QuickAddTask
+            key={bot ?? "all"}
+            bot={bot}
+            bots={bots}
+            selectionActive={selectionActive}
+            configureRunner
+          />
 
           {tasks.isError ? (
             <div className="mt-4">

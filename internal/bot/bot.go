@@ -359,6 +359,13 @@ func (s *Service) cleanWorkdir(ctx context.Context, botID string, old sqlc.Bot, 
 	inputRunner := normalizeWorkdirRunner(w.RunnerID)
 	path := strings.TrimSpace(w.Path)
 	if inputRunner == old.RunnerID && path == old.Cwd {
+		access, err := s.q.RunnerAccess(ctx, sqlc.RunnerAccessParams{BotID: botID, TargetID: old.RunnerID})
+		if err != nil {
+			return Workdir{}, err
+		}
+		if access.TaskTemporary {
+			return Workdir{}, fmt.Errorf("%w: %w", ErrInvalid, runner.ErrRunnerDenied)
+		}
 		return Workdir{RunnerID: old.RunnerID, Path: old.Cwd}, nil
 	}
 	resolved, err := runner.ResolveRunner(ctx, s.q, inputRunner)
@@ -380,7 +387,7 @@ func (s *Service) cleanWorkdir(ctx context.Context, botID string, old sqlc.Bot, 
 	if err != nil {
 		return Workdir{}, err
 	}
-	if access.ManagementHost || !owner && (runner.ReservedDockerRunnerID(old.RunnerID) || access.ManagedTarget) {
+	if access.ManagementHost || access.TaskTemporary || !owner && (runner.ReservedDockerRunnerID(old.RunnerID) || access.ManagedTarget) {
 		return Workdir{}, fmt.Errorf("%w: %w", ErrInvalid, runner.ErrRunnerDenied)
 	}
 	if path == "" {

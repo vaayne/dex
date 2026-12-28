@@ -22,7 +22,8 @@ work and active Processes. Queued means that input awaits admission.
 **Waiting** lists idle deliveries with a Monitor dependency. Each row shows the reason
 and any check schedule or error. A pending question appears in **Needs you**. Idle work
 without a dependency or question needs attention. **Up Next** shows Ready
-Tasks. **Completed** stays collapsed. Quick add creates a Ready Task.
+Tasks. **Completed** stays collapsed. Quick add creates a Ready Task by default. Board Runner settings can start the Task immediately.
+See [Task Docker workspaces](../docker-runners.md#use-a-task-workspace) for provisioning and Session grants.
 Moving it to In Progress starts delivery.
 
 ## Monitor dependencies

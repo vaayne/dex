@@ -430,6 +430,23 @@ export type TaskCreate = {
     assigneeBotId: string;
     acceptanceCriteria?: string;
     note?: string;
+    runnerConfig?: TaskRunnerConfig;
+};
+
+export type TaskRunnerConfig = {
+    mode: 'existing' | 'create_docker';
+    runnerId?: string;
+    cwd?: string;
+    hostId?: string;
+    name?: string;
+    imageId?: string;
+    cpus?: number;
+    memoryMb?: number;
+    collaboratorBotIds?: Array<string>;
+    repoUrl?: string;
+    branch?: string;
+    workdir?: string;
+    idleStopMinutes?: number;
 };
 
 export type TaskUpdate = {
@@ -484,7 +501,23 @@ export type TaskEntryCreate = {
     answersQuestionId?: string;
 };
 
+export type TaskRunnerWorkspace = {
+    runnerId?: string;
+    workdir: string;
+    state: string;
+    stopReason?: string;
+    collaboratorBotIds: Array<string>;
+    sessions: Array<TaskRunnerSessionGrant>;
+};
+
+export type TaskRunnerSessionGrant = {
+    sessionId: number;
+    botId: string;
+    revokedAt?: number;
+};
+
 export type TaskDetail = {
+    runner?: TaskRunnerWorkspace;
     task: TaskSummary;
     entries: Array<TaskEntry>;
     sessions: Array<TaskSession>;
@@ -1771,7 +1804,26 @@ export type DockerRunnerInstance = {
      * Docker state or unknown when ownership or availability cannot be verified
      */
     state: string;
+    idleStopMinutes?: number;
+    stopReason?: '' | 'manual' | 'idle';
+    taskKey?: string;
     online: boolean;
+};
+
+export type DockerRunnerPreflight = {
+    status: 'checked' | 'unverified';
+    reason?: string;
+    workspaces: Array<DockerRunnerWorkspaceCheck>;
+    activeTasks: number;
+    activeSessions: number;
+};
+
+export type DockerRunnerWorkspaceCheck = {
+    path: string;
+    reason?: string;
+    modified?: number;
+    untracked?: number;
+    unpushed?: number;
 };
 
 export type DockerRunnerList = {
@@ -3254,6 +3306,68 @@ export type UpdateTaskResponses = {
 };
 
 export type UpdateTaskResponse = UpdateTaskResponses[keyof UpdateTaskResponses];
+
+export type RevokeTaskRunnerSessionData = {
+    body?: never;
+    path: {
+        /**
+         * A Task key such as T-42, or the Task UUID.
+         */
+        taskKey: string;
+        sessionId: number;
+    };
+    query?: never;
+    url: '/api/tasks/{taskKey}/runner/sessions/{sessionId}';
+};
+
+export type RevokeTaskRunnerSessionErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type RevokeTaskRunnerSessionError = RevokeTaskRunnerSessionErrors[keyof RevokeTaskRunnerSessionErrors];
+
+export type RevokeTaskRunnerSessionResponses = {
+    /**
+     * Success.
+     */
+    204: void;
+};
+
+export type RevokeTaskRunnerSessionResponse = RevokeTaskRunnerSessionResponses[keyof RevokeTaskRunnerSessionResponses];
+
+export type RemoveTaskRunnerCollaboratorData = {
+    body?: never;
+    path: {
+        /**
+         * A Task key such as T-42, or the Task UUID.
+         */
+        taskKey: string;
+        botId: string;
+    };
+    query?: never;
+    url: '/api/tasks/{taskKey}/runner/collaborators/{botId}';
+};
+
+export type RemoveTaskRunnerCollaboratorErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type RemoveTaskRunnerCollaboratorError = RemoveTaskRunnerCollaboratorErrors[keyof RemoveTaskRunnerCollaboratorErrors];
+
+export type RemoveTaskRunnerCollaboratorResponses = {
+    /**
+     * Success.
+     */
+    204: void;
+};
+
+export type RemoveTaskRunnerCollaboratorResponse = RemoveTaskRunnerCollaboratorResponses[keyof RemoveTaskRunnerCollaboratorResponses];
 
 export type CreateTaskEntryData = {
     body: TaskEntryCreate;
@@ -5009,6 +5123,33 @@ export type GetDockerRunnerResponses = {
 };
 
 export type GetDockerRunnerResponse = GetDockerRunnerResponses[keyof GetDockerRunnerResponses];
+
+export type PreflightDockerRunnerData = {
+    body?: never;
+    path: {
+        runnerId: string;
+    };
+    query?: never;
+    url: '/api/settings/docker-runners/{runnerId}/preflight';
+};
+
+export type PreflightDockerRunnerErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type PreflightDockerRunnerError = PreflightDockerRunnerErrors[keyof PreflightDockerRunnerErrors];
+
+export type PreflightDockerRunnerResponses = {
+    /**
+     * Success.
+     */
+    200: DockerRunnerPreflight;
+};
+
+export type PreflightDockerRunnerResponse = PreflightDockerRunnerResponses[keyof PreflightDockerRunnerResponses];
 
 export type StartDockerRunnerData = {
     body?: never;
