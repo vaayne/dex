@@ -1,6 +1,5 @@
 export const loadBoardPage = () => import("../routes/board");
 export const loadBotsPage = () => import("../routes/bots");
-export const loadSessionsPage = () => import("../routes/sessions");
 export const loadIntegrationsPage = () => import("../routes/integrations");
 export const loadTaskDetailPage = () => import("../routes/task-detail");
 export const loadArtifactsPage = () => import("../routes/artifacts");
@@ -43,7 +42,6 @@ async function warmCoreRoutes() {
     loadArtifactsPage,
     loadBotsPage,
     loadBotPage,
-    loadSessionsPage,
     loadAutomationsPage,
   ]) {
     // eslint-disable-next-line no-await-in-loop -- Parallel warmup can block the active chat stream.

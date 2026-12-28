@@ -16,9 +16,8 @@ import { ShortcutBadge } from "./shortcut-badge";
 export const ShellContext = createContext<{
   phone?: boolean;
   mobileBack?: { href: string; label: string };
+  boardBack?: string;
   openSearch: () => void;
-  openSwitcher?: () => void;
-  switcherOpen?: boolean;
   activity?: ReactNode;
   /** The desktop sidebar. Shows Board attention while the sidebar is hidden. */
   sidebar?: {
@@ -26,7 +25,8 @@ export const ShellContext = createContext<{
     toggle: () => void;
     attention: boolean;
   };
-  registerSessionRail?: (toggle: (() => void) | null) => void;
+  registerSessionRail?: (toggle: ((search?: boolean) => void) | null) => void;
+  reportDockedBoard?: (open: boolean) => void;
 }>({
   openSearch: () => {},
 });
@@ -38,12 +38,18 @@ export function HeaderBreadcrumb({
   items: readonly { label: string; to: string }[];
   current: string;
 }) {
+  const { boardBack, phone } = useContext(ShellContext);
+
+  if (phone && boardBack && items.some(({ to }) => to === "/board")) return <span>{current}</span>;
+
   return (
     <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-sm font-normal">
       {items.map((item) => (
         <span key={item.to} className="flex shrink-0 items-center gap-1">
           <Link
-            to={item.to}
+            href={item.to === "/board" && boardBack ? boardBack : undefined}
+            to={item.to === "/board" && boardBack ? undefined : item.to}
+            aria-label={item.to === "/board" && boardBack ? "Back to Board" : undefined}
             className="rounded-md px-1.5 py-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           >
             {item.label}

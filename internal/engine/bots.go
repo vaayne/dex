@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -440,6 +441,10 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 	if err := a.memory.Open(ctx); err != nil {
 		return nil, err
 	}
+	modelSessionID := func(id durable.ConversationID) string {
+		// Conversation IDs are local to each bot's SQLite database.
+		return fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "dex:model-session:v1\x00%s\x00%d", botID, id)))
+	}
 	if a.config.ChatClient != nil {
 		registry := harness.CreateRegistry()
 		store, err := storage.Open(ctx, filepath.Join(dir, "state.sqlite"), storage.Options{})
@@ -447,10 +452,10 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 			return nil, err
 		}
 		cli := newCLITools()
-		memory := a.accountFileTools(botID, a.memory.Extension(botID, cli, vault.Snapshot{}))
-		uploads := a.accountFileTools(botID, accountUploads(dir))
+		memory := a.accountFileTools(botID, a.memory.Extension(botID, cli, vault.Snapshot{}), cli)
+		uploads := a.accountFileTools(botID, accountUploads(dir), cli)
 		extensions := []*Extension{
-			compactionExtension(), toolSearchExtension(), a.codeModeExtension(),
+			toolSearchExtension(), a.codeModeExtension(),
 			memory, uploads, a.accountChatGrant(botID, store), automationReportPrompt(store), a.accountIntegrationTools(botID),
 		}
 		loaded, err := a.loadAccountMCP(ctx, botID)
@@ -484,6 +489,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 		}
 		h, err := harness.OpenHarness(ctx, store, harness.Options{
 			Models: a.modelsFor(botID, store), Registry: registry,
+			ModelSessionID: modelSessionID,
 			Settings: func() *harness.Settings {
 				return &harness.Settings{Extensions: extensions, AfterFailedRun: durable.AfterFailedRunContinue, SteeringMode: durable.QueueAll, FollowUpMode: durable.QueueAll}
 			},
@@ -605,6 +611,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 	cli := cliCatalog{tools: cliTools, defaults: extensions, registry: registry.Snapshot()}
 	h, err := harness.OpenHarness(ctx, store, harness.Options{
 		Models: a.modelsFor(botID, store), Registry: registry,
+		ModelSessionID: modelSessionID,
 		Settings: func() *harness.Settings {
 			return &harness.Settings{Extensions: extensions, AfterFailedRun: durable.AfterFailedRunContinue, SteeringMode: durable.QueueAll, FollowUpMode: durable.QueueAll}
 		},

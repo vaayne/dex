@@ -91,6 +91,12 @@ func providerRequest(ctx context.Context, model *Model, options StreamOptions, e
 			request.Header.Set(k, v)
 		}
 	}
+	// Apply the session to the selected route after merging shared headers.
+	api := model.ProviderMeta.API
+	if model.ProviderMeta.DirectoryID == "opencode-go" && options.SessionID != "" &&
+		(api == APIOpenAICompletions || api == APIOpenAIResponses || api == APIAnthropicMessages) {
+		request.Header.Set("x-opencode-session", options.SessionID)
+	}
 	return request, nil
 }
 

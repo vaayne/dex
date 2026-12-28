@@ -31,18 +31,14 @@ func AskUserExtension(botID string, cli engine.CLITools, ask func(context.Contex
 	return askUserExtension(botID, cli, ask, false)
 }
 
-// AccountPlanQuestionExtension sends plan decisions from a pinned Task delivery.
-func AccountPlanQuestionExtension(runtimeID string, ask func(context.Context, engine.TaskContext, AskUserArgs) (QuestionInfo, error)) *engine.Extension {
+// AccountQuestionExtension verifies the calling account before asking a question.
+func AccountQuestionExtension(runtimeID string, ask func(context.Context, engine.TaskContext, AskUserArgs) (QuestionInfo, error)) *engine.Extension {
 	return askUserExtension(runtimeID, engine.CLITools{}, ask, true)
 }
 
-func askUserExtension(botID string, cli engine.CLITools, ask func(context.Context, engine.TaskContext, AskUserArgs) (QuestionInfo, error), accountPlan bool) *engine.Extension {
-	description := "Ask the user to decide between 2 to 4 options when this input permits questions. Never use for Automation runs or side-effect approvals. Call alone and end the turn without text. Replies start with \"Answer to:\". The user can pick an option or write another answer."
+func askUserExtension(botID string, cli engine.CLITools, ask func(context.Context, engine.TaskContext, AskUserArgs) (QuestionInfo, error), accountScoped bool) *engine.Extension {
+	description := "Ask the user to decide between 2 to 4 options when this input permits questions. Supply planEntryId for a plan decision. Never use for Automation runs or side-effect approvals. Call alone and end the turn without text. Replies start with \"Answer to:\". The user can pick an option or write another answer."
 	required := []string{"question", "options"}
-	if accountPlan {
-		description = "Ask the Task owner to decide on the current plan in this delivery. Supply its planEntryId and 2 to 4 options. Call alone and end the turn without text."
-		required = append(required, "planEntryId")
-	}
 	schema := map[string]any{
 		"type": "object", "additionalProperties": false, "required": required,
 		"properties": map[string]any{
@@ -75,7 +71,7 @@ func askUserExtension(botID string, cli engine.CLITools, ask func(context.Contex
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
-			if accountPlan {
+			if accountScoped {
 				call, err = invocation.AccountContext(ctx)
 				if err != nil {
 					return durable.ToolExecutionResult{}, err

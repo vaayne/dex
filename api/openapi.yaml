@@ -2208,7 +2208,7 @@ paths:
   /api/work/sessions:
     get:
       operationId: listWorkSessions
-      description: Open Work groups and a consistent prefix of Recent. Search returns all matches.
+      description: Open Board groups and a consistent prefix of Recent. Search returns all matches.
       parameters:
         - in: query
           name: botId
@@ -2221,11 +2221,14 @@ paths:
           schema: { type: string }
           description: Comma-separated pinned Work keys.
         - in: query
+          name: unreadOnly
+          schema: { type: boolean }
+        - in: query
           name: limit
           schema: { type: integer, minimum: 1 }
       responses:
         "200":
-          description: Work groups and all matching unread Sessions.
+          description: Board groups and the unread Session versions in this page.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/WorkPage" }
@@ -5305,10 +5308,11 @@ components:
 
     WorkUnread:
       type: object
-      required: [botId, id]
+      required: [botId, id, seenAt]
       properties:
         botId: { type: string }
         id: { type: integer, format: int64 }
+        seenAt: { type: integer, format: int64, minimum: 1 }
     WorkTask:
       type: object
       required: [key, title, status, needsAttention]
@@ -5326,6 +5330,9 @@ components:
         updatedAt: { type: integer, format: int64 }
         session: { $ref: "#/components/schemas/Session" }
         task: { $ref: "#/components/schemas/WorkTask" }
+        results:
+          type: array
+          items: { $ref: "#/components/schemas/AutomationResultSummary" }
     WorkBranch:
       type: object
       required: [root, children]
@@ -5336,7 +5343,15 @@ components:
           items: { $ref: "#/components/schemas/WorkItem" }
     WorkPage:
       type: object
-      required: [pinned, needs, active, recent, remaining, unread]
+      required: [
+        pinned,
+        needs,
+        active,
+        recent,
+        remaining,
+        unread,
+        attentionCount,
+      ]
       properties:
         pinned:
           type: array
@@ -5351,6 +5366,7 @@ components:
           type: array
           items: { $ref: "#/components/schemas/WorkBranch" }
         remaining: { type: integer }
+        attentionCount: { type: integer }
         unread:
           type: array
           items: { $ref: "#/components/schemas/WorkUnread" }
@@ -5665,6 +5681,9 @@ components:
       type: object
       required: [sessions, recent, automations, results]
       properties:
+        attentionCount:
+          type: integer
+          description: Global actionable Board rows, including unassigned held events.
         sessions:
           type: array
           items: { $ref: "#/components/schemas/BoardAttentionSession" }
@@ -5776,6 +5795,8 @@ components:
         cwd,
       ]
       properties:
+        taskKey: { type: string }
+        endedAt: { type: integer, format: int64 }
         runId: { type: string }
         botId: { type: string }
         automationId: { type: string }

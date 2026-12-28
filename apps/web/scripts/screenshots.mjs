@@ -10,12 +10,9 @@ const design = args[0] === "--design";
 const [origin, out, before] = design ? args.slice(1) : args;
 
 async function captureGlobal(page, size, theme) {
-  await page.keyboard.press("Escape");
-  await page.getByTestId("session-switcher").waitFor({ state: "hidden" });
   await page.keyboard.press("Meta+k");
-  const panel = page.getByTestId("session-switcher");
-  await panel.getByRole("button", { name: "Show all bots", pressed: true }).waitFor();
-  await panel.getByRole("link", { name: /^All sessions · / }).waitFor();
+  const panel = page.getByRole("dialog", { name: "Search workspace" });
+  await panel.getByRole("option", { name: "Board", exact: true }).waitFor();
   await page.screenshot({ path: `${out}/global-${size}-${theme}.png`, animations: "disabled" });
 }
 
@@ -277,7 +274,7 @@ async function seed() {
     return rows;
   }, "task states settle");
 
-  // Seed a parent/child tree for the Session Switcher shots.
+  // Seed a parent and child for the Board shots.
   const treeParent = sessionId(await j("POST", "/api/bots/default/sessions"));
 
   await say("default", treeParent, "发布前检查清单");
@@ -376,7 +373,33 @@ async function seed() {
     });
   }
 
-  return { featuredTaskKey, childTitle, treePath: "/b/default" };
+  // Use disabled, local-only schedules so screenshots can show both result states.
+  const automationBot = bots[1];
+  await j("PUT", `/api/bots/${automationBot.id}`, { ...automationBot, provider: "faux", modelId: "tool" });
+
+  for (const [name, outcome, summary] of [
+    ["日报推送失败", "failed", "The fixture webhook did not respond."],
+    ["每日市场与工程简报", "changed", "The engineering and market digest is ready."],
+  ]) {
+    const path = `/api/bots/${automationBot.id}/automations`;
+
+    const automation = await j("POST", path, {
+      name,
+      schedule: { kind: "daily", time: "09:00" },
+      timeZone: "UTC",
+      session: "new",
+      enabled: false,
+      notification: { mode: "none" },
+      prompt: "automation_report " + JSON.stringify({ outcome, summary }),
+    });
+
+    await j("POST", `${path}/${automation.id}/run`);
+    await poll(async () =>
+      (await j("GET", "/api/board/attention")).results.find((row) => row.automationId === automation.id),
+    );
+  }
+
+  return { featuredTaskKey, treePath: "/b/default" };
 }
 
 const desktop = { width: 1440, height: 900 };
@@ -401,7 +424,7 @@ if (design) await captureDesign({ origin, out, before, request: j, say });
 else await stock();
 
 async function stock() {
-  const { featuredTaskKey, childTitle, treePath } = await seed();
+  const { featuredTaskKey, treePath } = await seed();
 
   const shots = featuredTaskKey
     ? [
@@ -450,9 +473,9 @@ async function stock() {
     }
 
     for (const theme of ["light", "dark"]) {
-      // Desktop 1280: slim sidebar and Session Switcher with parent/child tree.
+      // Wide Chat shares the Board list with the full page and drawer.
       const desktopCtx = await browser.newContext({
-        viewport: { width: 1280, height: 800 },
+        viewport: desktop,
         deviceScaleFactor: 2,
         colorScheme: theme,
       });
@@ -461,16 +484,13 @@ async function stock() {
       const desktopPage = await desktopCtx.newPage();
       await desktopPage.goto(origin + treePath);
       await desktopPage.getByRole("main").waitFor();
-      await desktopPage.keyboard.press("Meta+j");
-      await desktopPage.getByTestId("session-switcher").waitFor();
-      await desktopPage.getByTestId("session-switcher").getByText(childTitle, { exact: true }).waitFor();
-      await desktopPage.waitForTimeout(300);
+      await desktopPage.getByTestId("session-rail").locator("[data-rail-row]").first().waitFor();
       await desktopPage.evaluate(() => document.fonts.ready.then(() => undefined));
-      await desktopPage.screenshot({ path: `${out}/t137-desktop-switcher-${theme}.png` });
+      await desktopPage.screenshot({ path: `${out}/board-rail-${theme}.png`, animations: "disabled" });
       await captureGlobal(desktopPage, "desktop", theme);
       await desktopCtx.close();
 
-      // Mobile Web 390: normal unified header, More menu, Bottom Sheet Switcher.
+      // Mobile Web 390: static title, contextual menu, and the shared Board drawer.
       const mobileCtx = await browser.newContext({
         viewport: { width: 390, height: 844 },
         deviceScaleFactor: 2,
@@ -483,7 +503,7 @@ async function stock() {
       const mobilePage = await mobileCtx.newPage();
       await mobilePage.goto(origin + treePath);
       await mobilePage.getByRole("main").waitFor();
-      await mobilePage.getByRole("button", { name: /^Switch session: Dex,/ }).waitFor();
+      await mobilePage.getByRole("button", { name: /^Board(?: |$)/ }).waitFor();
       await mobilePage.evaluate(() => document.fonts.ready.then(() => undefined));
       await mobilePage.screenshot({ path: `${out}/t137-mobile-header-${theme}.png` });
 
@@ -494,11 +514,15 @@ async function stock() {
       await mobilePage.keyboard.press("Escape");
       await mobilePage.getByRole("menuitem", { name: "Artifacts", exact: true }).waitFor({ state: "hidden" });
 
-      await mobilePage.getByRole("button", { name: /^Switch session: Dex,/ }).press("Meta+j");
-      await mobilePage.getByTestId("session-switcher").waitFor();
-      await mobilePage.getByTestId("session-switcher").getByText(childTitle, { exact: true }).waitFor();
-      await mobilePage.waitForTimeout(300);
-      await mobilePage.screenshot({ path: `${out}/t137-mobile-switcher-${theme}.png` });
+      await mobilePage.getByRole("button", { name: /^Board(?: |$)/ }).click();
+      const drawer = mobilePage.getByRole("dialog", { name: "Board", exact: true });
+      await drawer.locator("[data-rail-row]").first().waitFor();
+      await mobilePage.screenshot({
+        path: `${out}/board-drawer-mobile-${theme}.png`,
+        animations: "disabled",
+      });
+      await drawer.getByRole("button", { name: "Close Board" }).click();
+      await drawer.waitFor({ state: "hidden" });
       await captureGlobal(mobilePage, "mobile", theme);
       await mobileCtx.close();
 
@@ -586,7 +610,7 @@ async function stock() {
 
       for (const theme of ["light", "dark"]) {
         comparisons.push(`integrations-plugins-desktop-${theme}`, `integrations-plugins-mobile-${theme}`);
-        comparisons.push(`t137-desktop-switcher-${theme}`, `t137-mobile-switcher-${theme}`);
+        comparisons.push(`board-rail-${theme}`, `board-drawer-mobile-${theme}`);
       }
 
       for (const name of comparisons) {

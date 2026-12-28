@@ -402,9 +402,9 @@ func testAccountTaskBoard(t *testing.T, scenario string) {
         `, workSession.Id, member.ID); err != nil {
 			t.Fatal(err)
 		}
-		seen := []api.WorkUnread{{BotId: "coder", Id: workSession.Id}}
+		seen := []api.WorkUnread{{BotId: "coder", Id: workSession.Id, SeenAt: 2}}
 		for _, user := range []string{ownerToken, otherToken} {
-			foreign := request(user, http.MethodGet, "/api/work/sessions?botId=coder", nil, http.StatusOK, nil)
+			foreign := request(user, http.MethodGet, "/api/work/sessions?botId=coder&unreadOnly=true", nil, http.StatusOK, nil)
 			if bytes.Contains(foreign, []byte(privateTitle)) || bytes.Contains(foreign, []byte(sessionTitle)) {
 				t.Fatal("Work disclosed another account's Task or Session")
 			}

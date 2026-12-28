@@ -9,6 +9,7 @@ import (
 
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/session"
+	"github.com/vaayne/dex/internal/task"
 )
 
 // PinLegacyMonitor restores execution for a stored Monitor from the original
@@ -71,6 +72,13 @@ func CheckWeb(ctx context.Context, q *sqlc.Queries, s sqlc.Session, id string, p
 		return ErrDenied
 	}
 	if pinned.Task {
+		delivery, active, err := task.ActiveDeliveryTask(ctx, q, current.ID)
+		if err != nil {
+			return err
+		}
+		if !active || delivery.UserID != current.UserID || delivery.ResponsibleSessionID.Int64 != current.ID {
+			return ErrDenied
+		}
 		if _, err := q.TaskDeliveryGrant(ctx, sqlc.TaskDeliveryGrantParams{UserID: current.UserID, SourceID: id}); err != nil {
 			return cliScopeError(err)
 		}

@@ -311,7 +311,7 @@ func TestUserSeesAnOldSessionWhileContinueRuns(t *testing.T) {
 	// When the Owner continues from history, listen only to workspace changes, not the transcript.
 	observe := func() (*bufio.Scanner, func()) {
 		t.Helper()
-		stream, closeStream := openTestSSE(t, d, "/api/events/stream")
+		stream, closeStream := openTestSSE(t, d)
 		if frame := readTestSSE(t, stream); frame != "event: ready\ndata: {}" {
 			t.Fatalf("workspace stream ready = %q", frame)
 		}

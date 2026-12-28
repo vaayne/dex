@@ -48,12 +48,15 @@ func (c *Chat) openHostExecution(ctx context.Context, call engine.TaskContext) (
 		return nil, nil, err
 	}
 	release := func() { _ = handle.Close(context.WithoutCancel(ctx)) }
-	credentials, err := settings.HostOnePassword(ctx, c.q)
-	if err != nil {
-		release()
-		return nil, nil, err
+	var vars map[string]string
+	if handle.Kind() == runner.KindLocal {
+		credentials, err := settings.HostOnePassword(ctx, c.q)
+		if err != nil {
+			release()
+			return nil, nil, err
+		}
+		vars = c.bots.HostCommandEnv(ctx, credentials)
 	}
-	vars := c.bots.HostCommandEnv(ctx, credentials)
 	execution, err := handle.Env(ctx, cwd, vars)
 	if err != nil {
 		release()
@@ -108,7 +111,7 @@ func (c *Chat) openHostTool(ctx context.Context, call engine.TaskContext) (runne
 	if auth.CLI != nil {
 		binding = auth.CLI.Runner
 	}
-	if binding.ID != runner.LocalID {
+	if binding.ID == "" {
 		return nil, "", ErrDenied
 	}
 	s, err := c.q.RuntimeSession(ctx, sqlc.RuntimeSessionParams{
@@ -120,7 +123,7 @@ func (c *Chat) openHostTool(ctx context.Context, call engine.TaskContext) (runne
 	if s.UserID != c.user || s.AbortPending != 0 {
 		return nil, "", ErrDenied
 	}
-	active, cwd, err := c.cliLocation(ctx, c.q, s, call.BotID, runner.LocalID)
+	active, cwd, err := c.cliLocation(ctx, c.q, s, call.BotID, binding.ID)
 	if err != nil {
 		return nil, "", err
 	}
@@ -129,6 +132,17 @@ func (c *Chat) openHostTool(ctx context.Context, call engine.TaskContext) (runne
 	}
 	if err := authorizeChatModel(ctx, c.q, s.UserID, call.BotID, call.AccountModel, call.AccountGrant); err != nil {
 		return nil, "", err
+	}
+	if binding.ID != runner.LocalID {
+		if c.machines == nil {
+			return nil, "", ErrDenied
+		}
+		workspace, err := c.q.AccountRunnerWorkspace(ctx, workspaceKey(s, binding))
+		if err != nil {
+			return nil, "", cliScopeError(err)
+		}
+		handle, err := c.machines.OpenPersonalWorkspace(ctx, c.user, binding.ID, binding.Enrollment, workspace)
+		return handle, cwd, err
 	}
 	handle, err := runner.NewLocalProvider(c.dir, "").Open(ctx, call.BotID, runner.LocalID)
 	return handle, cwd, err
@@ -160,6 +174,9 @@ func (c *Chat) RunHostMonitor(ctx context.Context, conv sqlc.Session, pinned ses
 		return "", false, err
 	}
 	defer func() { _ = handle.Close(context.WithoutCancel(ctx)) }()
+	if handle.Kind() != runner.KindLocal {
+		return "", false, ErrDenied
+	}
 	snapshot, err := secrets.LoadWorkspace(ctx, runtime)
 	if err != nil {
 		return "", false, err

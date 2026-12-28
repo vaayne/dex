@@ -1,9 +1,8 @@
 import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { Clock, EllipsisVertical, Files, Maximize2, Minimize2, Monitor, Settings } from "lucide-react";
+import { Clock, EllipsisVertical, Files, Monitor, Settings } from "lucide-react";
 import type { Bot } from "../api/generated/types.gen";
 import { useApp } from "../lib/app-state";
-import { toggleChatWidth, useChatWidth } from "../lib/chat-width";
 import { instructionsDirty } from "../lib/instructions";
 import { useNativeBackOverlay } from "../lib/native-host";
 import { Button } from "./ui/button";
@@ -20,19 +19,17 @@ const iconClass = "size-4 text-muted-foreground";
 
 /**
  * The unified ••• menu: tools and Bot management only, in one order on every platform.
- * Session switching (including New session and Main chat) lives in the Session Switcher.
+ * Board owns navigation and Session creation.
  */
 export function SessionToolsMenu({
   bot,
   desktopAvailable,
   desktopRunnerName,
-  showReadingWidth = false,
   onToggleDesktop,
 }: {
   bot: Bot;
   desktopAvailable: boolean;
   desktopRunnerName: string;
-  showReadingWidth?: boolean;
   onToggleDesktop: () => void;
 }) {
   const botId = bot.id!;
@@ -40,10 +37,7 @@ export function SessionToolsMenu({
   const { draft } = useApp();
   const dirty = instructionsDirty(draft, bot);
   const automationFailed = Boolean(bot.activity?.automationFailed);
-  const wide = useChatWidth() === "wide";
   const [open, setOpen] = useState(false);
-
-  const hasTools = showReadingWidth || desktopAvailable;
 
   useNativeBackOverlay(open, () => setOpen(false));
 
@@ -63,22 +57,6 @@ export function SessionToolsMenu({
         <EllipsisVertical aria-hidden />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-52 rounded-xl p-1 max-sm:[&_[role=menuitem]]:min-h-11">
-        {showReadingWidth ? (
-          <DropdownMenuItem
-            className={itemClass}
-            onClick={() => {
-              setOpen(false);
-              toggleChatWidth();
-            }}
-          >
-            {wide ? (
-              <Minimize2 className={iconClass} aria-hidden />
-            ) : (
-              <Maximize2 className={iconClass} aria-hidden />
-            )}
-            <span>{wide ? "Centered width" : "Wide width"}</span>
-          </DropdownMenuItem>
-        ) : null}
         {desktopAvailable ? (
           <DropdownMenuItem
             className={itemClass}
@@ -88,13 +66,13 @@ export function SessionToolsMenu({
             }}
           >
             <Monitor className={iconClass} aria-hidden />
-            <span>Desktop</span>
+            <span>Remote desktop</span>
             {desktopRunnerName ? (
               <span className="ml-auto truncate text-xs text-muted-foreground">{desktopRunnerName}</span>
             ) : null}
           </DropdownMenuItem>
         ) : null}
-        {hasTools ? <DropdownMenuSeparator /> : null}
+        {desktopAvailable ? <DropdownMenuSeparator /> : null}
         <DropdownMenuItem
           className={itemClass}
           onClick={() => {

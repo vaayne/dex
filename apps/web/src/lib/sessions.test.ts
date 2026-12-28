@@ -108,6 +108,7 @@ test("Work refreshes running Sessions even inside pinned or waiting groups", () 
     active: [],
     recent: [{ root, children: [] }],
     remaining: 0,
+    attentionCount: 0,
     unread: [],
   };
 

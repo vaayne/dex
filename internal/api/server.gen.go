@@ -1862,14 +1862,16 @@ type AutomationResultSummary struct {
 
 	// Cwd The cwd on the Runner when the run started.
 	Cwd     string                         `json:"cwd"`
+	EndedAt *int64                         `json:"endedAt,omitempty"`
 	Outcome AutomationResultSummaryOutcome `json:"outcome"`
 	Read    bool                           `json:"read"`
 	RunId   string                         `json:"runId"`
 
 	// RunnerId The Runner on which the run started. Empty if no Runner was recorded.
-	RunnerId  string `json:"runnerId"`
-	SessionId int64  `json:"sessionId"`
-	Summary   string `json:"summary"`
+	RunnerId  string  `json:"runnerId"`
+	SessionId int64   `json:"sessionId"`
+	Summary   string  `json:"summary"`
+	TaskKey   *string `json:"taskKey,omitempty"`
 }
 
 // AutomationResultSummaryOutcome defines model for AutomationResultSummary.Outcome.
@@ -1892,7 +1894,9 @@ type AutomationTarget struct {
 
 // BoardAttention defines model for BoardAttention.
 type BoardAttention struct {
-	Automations []BoardAttentionAutomation `json:"automations"`
+	// AttentionCount Global actionable Board rows, including unassigned held events.
+	AttentionCount *int                       `json:"attentionCount,omitempty"`
+	Automations    []BoardAttentionAutomation `json:"automations"`
 
 	// Recent Sidebar candidates per Bot. Includes regular Sessions and children with an Owner Web message. Excludes Main and dedicated Automation runs. Idle Sessions must have an ended turn and activity within the last seven days, inclusive. Separate from Board attention counts.
 	Recent []BoardRecentSession `json:"recent"`
@@ -4290,21 +4294,23 @@ type WorkBranch struct {
 
 // WorkItem defines model for WorkItem.
 type WorkItem struct {
-	BotId     string    `json:"botId"`
-	Key       string    `json:"key"`
-	Session   *Session  `json:"session,omitempty"`
-	Task      *WorkTask `json:"task,omitempty"`
-	UpdatedAt int64     `json:"updatedAt"`
+	BotId     string                     `json:"botId"`
+	Key       string                     `json:"key"`
+	Results   *[]AutomationResultSummary `json:"results,omitempty"`
+	Session   *Session                   `json:"session,omitempty"`
+	Task      *WorkTask                  `json:"task,omitempty"`
+	UpdatedAt int64                      `json:"updatedAt"`
 }
 
 // WorkPage defines model for WorkPage.
 type WorkPage struct {
-	Active    []WorkBranch `json:"active"`
-	Needs     []WorkBranch `json:"needs"`
-	Pinned    []WorkBranch `json:"pinned"`
-	Recent    []WorkBranch `json:"recent"`
-	Remaining int          `json:"remaining"`
-	Unread    []WorkUnread `json:"unread"`
+	Active         []WorkBranch `json:"active"`
+	AttentionCount int          `json:"attentionCount"`
+	Needs          []WorkBranch `json:"needs"`
+	Pinned         []WorkBranch `json:"pinned"`
+	Recent         []WorkBranch `json:"recent"`
+	Remaining      int          `json:"remaining"`
+	Unread         []WorkUnread `json:"unread"`
 }
 
 // WorkTask defines model for WorkTask.
@@ -4317,8 +4323,9 @@ type WorkTask struct {
 
 // WorkUnread defines model for WorkUnread.
 type WorkUnread struct {
-	BotId string `json:"botId"`
-	Id    int64  `json:"id"`
+	BotId  string `json:"botId"`
+	Id     int64  `json:"id"`
+	SeenAt int64  `json:"seenAt"`
 }
 
 // Workdir defines model for Workdir.
@@ -4740,8 +4747,9 @@ type ListWorkSessionsParams struct {
 	Q     *string `form:"q,omitempty" json:"q,omitempty"`
 
 	// Pins Comma-separated pinned Work keys.
-	Pins  *string `form:"pins,omitempty" json:"pins,omitempty"`
-	Limit *int    `form:"limit,omitempty" json:"limit,omitempty"`
+	Pins       *string `form:"pins,omitempty" json:"pins,omitempty"`
+	UnreadOnly *bool   `form:"unreadOnly,omitempty" json:"unreadOnly,omitempty"`
+	Limit      *int    `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // RenameArtifactJSONRequestBody defines body for RenameArtifact for application/json ContentType.
@@ -11965,6 +11973,19 @@ func (siw *ServerInterfaceWrapper) ListWorkSessions(w http.ResponseWriter, r *ht
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "pins"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "pins", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "unreadOnly" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "unreadOnly", r.URL.Query(), &params.UnreadOnly, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "unreadOnly"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "unreadOnly", Err: err})
 		}
 		return
 	}

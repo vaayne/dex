@@ -52,18 +52,18 @@ func (c *Chat) cliLocation(ctx context.Context, q *sqlc.Queries, s sqlc.Session,
 		return runnerGrant{}, "", err
 	}
 	cwd := s.Cwd
-	if cliRunner == runner.LocalID {
-		if binding.ID == "" {
-			bot, err := q.GetBot(ctx, s.BotID)
-			if err != nil {
-				return runnerGrant{}, "", err
-			}
-			binding, err = c.defaultHostRunner(ctx, q, s)
-			if err != nil {
-				return runnerGrant{}, "", err
-			}
-			cwd = cmp.Or(cwd, bot.Cwd)
+	if binding.ID == "" {
+		binding, err = c.defaultHostRunner(ctx, q, s)
+		if err != nil {
+			return runnerGrant{}, "", err
 		}
+		bot, err := q.GetBot(ctx, s.BotID)
+		if err != nil {
+			return runnerGrant{}, "", err
+		}
+		cwd = cmp.Or(cwd, bot.Cwd)
+	}
+	if cliRunner == runner.LocalID {
 		if binding.ID != runner.LocalID {
 			return runnerGrant{}, "", ErrDenied
 		}

@@ -111,7 +111,7 @@ func (h *accountHandler) UpdateBot(ctx context.Context, req api.UpdateBotRequest
 		avatar = sql.NullString{String: value, Valid: true}
 	}
 	var setWorkdir bool
-	var runnerID, cwd string
+	var runnerID, cwd, enrollment, workspace string
 	if len(b.Workdir) != 0 {
 		var workdir struct {
 			RunnerID *string `json:"runnerId"`
@@ -126,19 +126,48 @@ func (h *accountHandler) UpdateBot(ctx context.Context, req api.UpdateBotRequest
 			return nil, account.ErrDenied
 		}
 		if *workdir.RunnerID != current.RunnerID || *workdir.Path != current.Cwd {
-			if !host {
-				return nil, errInvalid
-			}
-			if runnerID != "" {
-				runnerID = runner.LocalID
-			}
-			chat, err := h.AccountChat(user)
-			if err != nil {
-				return nil, err
-			}
-			cwd, err = chat.LocalBotProject(ctx, req.BotId, *workdir.Path)
-			if err != nil {
-				return nil, err
+			if host {
+				chat, err := h.AccountChat(user)
+				if err != nil {
+					return nil, err
+				}
+				cwd, err = chat.LocalBotProject(ctx, req.BotId, *workdir.Path)
+				if err != nil {
+					return nil, err
+				}
+				runnerID = ""
+			} else {
+				if h.Runners == nil {
+					return nil, runner.ErrUnavailable
+				}
+				enrollment, err = runner.PersonalEnrollment(ctx, q, user, runnerID)
+				if errors.Is(err, sql.ErrNoRows) || errors.Is(err, runner.ErrRunnerCredential) {
+					return nil, account.ErrDenied
+				}
+				if err != nil {
+					return nil, err
+				}
+				cwd, err = h.Runners.ResolvePersonalProject(ctx, user, runnerID, enrollment, *workdir.Path)
+				if err != nil {
+					return nil, err
+				}
+				key := sqlc.AccountRunnerWorkspaceParams{UserID: user, BotID: current.ID, RunnerID: runnerID, RunnerEnrollment: enrollment}
+				if _, err := q.AccountRunnerWorkspace(ctx, key); errors.Is(err, sql.ErrNoRows) {
+					runtime, err := q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: user, BotID: current.ID})
+					if err != nil {
+						return nil, err
+					}
+					if user == "owner" {
+						workspace, err = h.Runners.PreparePersonalWorkspace(ctx, user, runnerID, enrollment, runtime)
+					} else {
+						workspace, err = h.Runners.CreatePersonalWorkspace(ctx, user, runnerID, enrollment, runtime)
+					}
+					if err != nil {
+						return nil, err
+					}
+				} else if err != nil {
+					return nil, err
+				}
 			}
 			setWorkdir = true
 		}
@@ -163,6 +192,24 @@ func (h *accountHandler) UpdateBot(ctx context.Context, req api.UpdateBotRequest
 	}
 	defer func() { _ = tx.Rollback() }()
 	q = q.WithTx(tx)
+	if setWorkdir {
+		if err := q.LockBotWriter(ctx); err != nil {
+			return nil, err
+		}
+		if enrollment != "" {
+			current, err := runner.PersonalEnrollment(ctx, q, user, runnerID)
+			if err != nil || current != enrollment {
+				return nil, account.ErrDenied
+			}
+			if workspace != "" {
+				if err := q.SetAccountRunnerWorkspace(ctx, sqlc.SetAccountRunnerWorkspaceParams{UserID: user, BotID: req.BotId, RunnerID: runnerID, RunnerEnrollment: enrollment, Cwd: workspace}); err != nil {
+					return nil, err
+				}
+			}
+		} else if _, err := q.AccountAdminEpoch(ctx, user); err != nil {
+			return nil, account.ErrDenied
+		}
+	}
 	row, err := q.EditAccountBot(ctx, sqlc.EditAccountBotParams{
 		ID: req.BotId, UserID: user, Name: strings.TrimSpace(b.Name), Provider: b.Provider, Model: b.ModelId,
 		Avatar:       avatar,

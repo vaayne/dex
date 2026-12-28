@@ -34,7 +34,7 @@ type Status struct {
 func (s *Service) Status(c Session) Status {
 	switch {
 	case c.WaitsForOwner():
-		return Status{State: StatusAttention}
+		return Status{State: StatusAttention, Since: c.Question.CreatedAt}
 	case c.Busy && s.waitingForRunner(c):
 		return Status{State: StatusOffline}
 	case c.RunningSince > 0:
@@ -74,7 +74,7 @@ func (s *Service) MarkSeen(ctx context.Context, botID string, id int64) error {
 
 // MarkWorkSeen updates only the selected Bot and Session pairs from Work.
 func (s *Service) MarkWorkSeen(ctx context.Context, user, selections string) error {
-	n, err := s.q.MarkWorkSeen(ctx, sqlc.MarkWorkSeenParams{UserID: cmp.Or(user, "owner"), Selections: selections, SeenAt: s.now().UnixMilli()})
+	n, err := s.q.MarkWorkSeen(ctx, sqlc.MarkWorkSeenParams{UserID: cmp.Or(user, "owner"), Selections: selections, Now: s.now().UnixMilli()})
 	if err == nil && n > 0 {
 		if user == "" {
 			s.Changes.Publish(change.TopicSessions, change.TopicBoard)

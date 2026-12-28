@@ -3,13 +3,14 @@ package automation
 import (
 	"context"
 	"database/sql"
-	"errors"
 
 	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
 // Result is a settled result that needs the owner's attention.
 type Result struct {
+	EndedAt        int64  `json:"-"`
+	TaskNumber     int64  `json:"-"`
 	RunID          string `json:"runId"`
 	BotID          string `json:"botId"`
 	BotName        string `json:"botName"`
@@ -38,7 +39,7 @@ func (s *Service) ResultsForUser(ctx context.Context, user string, includeDismis
 	}
 	items := make([]Result, len(rows))
 	for i, r := range rows {
-		items[i] = Result{RunID: r.RunID, BotID: r.BotID, BotName: r.BotName, AutomationID: r.AutomationID, AutomationName: r.AutomationName, SessionID: r.SessionID, Outcome: r.Outcome, Summary: r.Summary, CreatedAt: r.CreatedAt, Read: r.ReadAt.Valid, Dismissed: r.DismissedAt.Valid, RunnerID: r.RunnerID, Cwd: r.Cwd}
+		items[i] = Result{EndedAt: r.EndedAt, TaskNumber: r.TaskNumber, RunID: r.RunID, BotID: r.BotID, BotName: r.BotName, AutomationID: r.AutomationID, AutomationName: r.AutomationName, SessionID: r.SessionID, Outcome: r.Outcome, Summary: r.Summary, CreatedAt: r.CreatedAt, Read: r.ReadAt.Valid, Dismissed: r.DismissedAt.Valid, RunnerID: r.RunnerID, Cwd: r.Cwd}
 	}
 	return items, nil
 }
@@ -55,26 +56,6 @@ func (s *Service) DismissResult(ctx context.Context, id string) error {
 
 func (s *Service) markResult(ctx context.Context, id string, dismiss bool) error {
 	return s.write(ctx, func(sc *Service) error {
-		if sc.account != nil {
-			row, err := sc.q.GetUserAutomationForRun(ctx, sqlc.GetUserAutomationForRunParams{RunID: id, UserID: sc.owner()})
-			if errors.Is(err, sql.ErrNoRows) {
-				return ErrNotFound
-			}
-			if err != nil {
-				return err
-			}
-			sub, err := sc.q.GetSubmission(ctx, id)
-			if errors.Is(err, sql.ErrNoRows) {
-				return ErrNotFound
-			}
-			if err != nil {
-				return err
-			}
-			conv := sqlc.Session{ID: sub.SessionID, UserID: row.UserID, BotID: row.BotID}
-			if _, err := sc.account.Check(ctx, sc.q, conv, id); err != nil {
-				return err
-			}
-		}
 		now := sql.NullInt64{Int64: sc.now().UnixMilli(), Valid: true}
 		var n int64
 		var err error

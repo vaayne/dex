@@ -21,15 +21,17 @@ func (h *handler) integrationEngine(ctx context.Context) *engine.Bots {
 // withAccountIntegrations binds the existing Skill handlers to the caller's engine.
 // Vault handlers keep authorization and the encrypted write in the same transaction.
 func (h *handler) withAccountIntegrations(next api.StrictHandlerFunc, operation string) api.StrictHandlerFunc {
-	checkedWriter := false
+	checkedWriter, oauthStart := false, false
 	switch operation {
 	case "GetSharedIntegrations", "GetBotIntegrations",
 		"CreateSharedSkill", "GetSharedSkill", "UpdateSharedSkill", "DeleteSharedSkill",
 		"CreateBotSkill", "GetBotSkill", "UpdateBotSkill", "DeleteBotSkill":
 		checkedWriter = true
+	case "StartMcpOAuth", "StartSharedMcpOAuth":
+		oauthStart = true
 	case "ReloadBotIntegrations",
-		"CreateSharedMcpServer", "GetSharedMcpServer", "UpdateSharedMcpServer", "DeleteSharedMcpServer", "SetSharedMcpServerEnabled", "StartSharedMcpOAuth",
-		"CreateMcpServer", "GetBotMcpServer", "UpdateBotMcpServer", "DeleteBotMcpServer", "SetBotMcpServerEnabled", "StartMcpOAuth":
+		"CreateSharedMcpServer", "GetSharedMcpServer", "UpdateSharedMcpServer", "DeleteSharedMcpServer", "SetSharedMcpServerEnabled",
+		"CreateMcpServer", "GetBotMcpServer", "UpdateBotMcpServer", "DeleteBotMcpServer", "SetBotMcpServerEnabled":
 	default:
 		return next
 	}
@@ -38,14 +40,23 @@ func (h *handler) withAccountIntegrations(next api.StrictHandlerFunc, operation 
 		if err != nil {
 			return nil, err
 		}
-		err = chat.WithIntegrations(ctx, r.PathValue("botId"), checkedWriter && r.Method != http.MethodGet, func(bots *engine.Bots, runtime string) error {
+		botID := r.PathValue("botId")
+		err = chat.WithIntegrations(ctx, botID, checkedWriter && r.Method != http.MethodGet, func(bots *engine.Bots, runtime string) error {
 			ctx = context.WithValue(ctx, integrationEngineKey{}, bots)
 			ctx = context.WithValue(ctx, botKey{}, runtime)
-			ctx = context.WithValue(ctx, integrationBotKey{}, r.PathValue("botId"))
+			ctx = context.WithValue(ctx, integrationBotKey{}, botID)
+			if oauthStart {
+				// Discovery may wait on the network. The OAuth flow checks the
+				// selected declaration and its current access before saving a grant.
+				return nil
+			}
 			var runErr error
 			response, runErr = next(ctx, w, r, request)
 			return runErr
 		})
+		if err == nil && oauthStart {
+			return next(ctx, w, r, request)
+		}
 		return response, err
 	}
 }

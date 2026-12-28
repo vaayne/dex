@@ -88,36 +88,71 @@ func (s *Service) saveAccountWeb(ctx context.Context, user, bot string, id int64
 	if err != nil {
 		return err
 	}
-	inDelivery := active && taskBinding.Status == task.StatusInProgress && taskBinding.UserID == user && taskBinding.ResponsibleSessionID.Int64 == id
+	inDelivery := active && taskBinding.UserID == user && taskBinding.ResponsibleSessionID.Int64 == id
 	attachments, err := json.Marshal(message.Attachments)
 	if err != nil {
 		return err
 	}
 	now := s.now().UnixMilli()
 	mode := cmp.Or(message.WhenBusy, "followUp")
+	duplicate, err := q.AccountWebInput(ctx, sqlc.AccountWebInputParams{ID: key, SessionID: id, UserID: user})
+	if err == nil {
+		if duplicate.RequestID != message.ID {
+			return ErrMessageID
+		}
+		prior, err := q.GetSubmission(ctx, key)
+		if err != nil {
+			return err
+		}
+		original, err := originalMessageContent(ctx, q, prior, message.AnswersQuestion)
+		if err != nil {
+			return err
+		}
+		if original != message.Content || cmp.Or(prior.WhenBusy, "followUp") != mode || prior.Attachments != string(attachments) {
+			return ErrMessageID
+		}
+		return s.checkAccountWeb(ctx, q, conv, key, duplicate.Grant)
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	content := message.Content
+	var answerSource string
+	if message.AnswersQuestion != "" {
+		question, err := q.GetQuestion(ctx, message.AnswersQuestion)
+		if errors.Is(err, sql.ErrNoRows) || err == nil && (question.SessionID != conv.ID || question.BotID != conv.BotID || question.Status != "open" || question.Action.Valid) {
+			return ErrQuestionClosed
+		}
+		if err != nil {
+			return err
+		}
+		content = answerPrefix + question.Text + "\n" + message.Content
+		answerSource = question.SourceSubmissionID
+	}
 	n, err := q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
-		ID: key, SessionID: id, Content: message.Content, Attachments: string(attachments),
+		ID: key, SessionID: id, Content: content, Attachments: string(attachments),
 		Source: db.SourceUser, Origin: "web", WhenBusy: mode, CreatedAt: now,
 	})
 	if err != nil {
 		return err
 	}
 	if n == 0 {
-		duplicate, err := q.AccountWebInput(ctx, sqlc.AccountWebInputParams{ID: key, SessionID: id, UserID: user})
-		if errors.Is(err, sql.ErrNoRows) || (err == nil && duplicate.RequestID != message.ID) {
-			return ErrMessageID
-		}
+		return ErrMessageID
+	}
+	if message.AnswersQuestion != "" {
+		n, err := q.AnswerQuestion(ctx, sqlc.AnswerQuestionParams{
+			ID: message.AnswersQuestion, SessionID: conv.ID, BotID: conv.BotID,
+			SubmissionID: sql.NullString{String: key, Valid: true},
+		})
 		if err != nil {
 			return err
 		}
-		prior, err := q.GetSubmission(ctx, key)
-		if err != nil {
+		if n == 0 {
+			return ErrQuestionClosed
+		}
+		if err := q.CancelPendingQuestionOutboxBySource(ctx, sql.NullString{String: answerSource, Valid: true}); err != nil {
 			return err
 		}
-		if prior.Content != message.Content || prior.WhenBusy != mode || prior.Attachments != string(attachments) {
-			return ErrMessageID
-		}
-		return s.checkAccountWeb(ctx, q, conv, key, duplicate.Grant)
 	}
 	if inDelivery {
 		if err := task.BindInput(ctx, q, key); err != nil {

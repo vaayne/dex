@@ -39,7 +39,7 @@
 // Wired into .mise/scripts/check-web and .mise/scripts/check-native-colors,
 // so `mise run check` locally and PR CI run the identical rules.
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -70,7 +70,7 @@ function trackedFiles(patterns) {
     ["ls-files", "--cached", "--others", "--exclude-standard", "--", ...patterns],
     { encoding: "utf8", cwd: root },
   );
-  return out.split("\n").filter(Boolean);
+  return out.split("\n").filter((file) => file && existsSync(`${root}/${file}`));
 }
 
 const SPACING = /^(?:padding|margin|scroll-(?:margin|padding)|inset|gap|translate)(?:-|$)|^(?:top|right|bottom|left|column-gap|row-gap)$/;

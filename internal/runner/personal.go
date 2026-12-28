@@ -147,6 +147,44 @@ func (rt *Runners) ResolvePersonalProject(ctx context.Context, owner, id, enroll
 	return resolved, err
 }
 
+// PreparePersonalWorkspace preserves the original workspace for the runtime ID.
+func (rt *Runners) PreparePersonalWorkspace(ctx context.Context, owner, id, enrollment, runtime string) (string, error) {
+	if validateBotID(runtime) != nil {
+		return "", ErrInvalidPath
+	}
+	client, err := rt.PersonalConnectionAt(ctx, owner, id, enrollment)
+	if err != nil {
+		return "", err
+	}
+	if err := checkWorkHost(ctx, rt.q, id); err != nil {
+		return "", err
+	}
+	dir, err := PrepareMachineBotWorkspace(ctx, client, runtime)
+	if err != nil {
+		return "", err
+	}
+	return dir, rt.CheckPersonalSession(ctx, owner, id, client)
+}
+
+// OpenPersonalWorkspace opens exactly the enrollment and workspace pinned by the caller.
+// Calls on the lease retain the Runner credential check across reconnects.
+func (rt *Runners) OpenPersonalWorkspace(ctx context.Context, owner, id, enrollment, workspace string) (Handle, error) {
+	if enrollment == "" || !path.IsAbs(workspace) || workspace == "/" {
+		return nil, ErrInvalidPath
+	}
+	if err := checkWorkHost(ctx, rt.q, id); err != nil {
+		return nil, err
+	}
+	client, err := rt.PersonalConnectionAt(ctx, owner, id, enrollment)
+	if err != nil {
+		return nil, err
+	}
+	if err := rt.CheckPersonalSession(ctx, owner, id, client); err != nil {
+		return nil, err
+	}
+	return stampedHandle{lease: &runnerHandle{runners: rt, id: id, digest: enrollment, ready: client.Info(), workspace: workspace}}, nil
+}
+
 // CreatePersonalWorkspace provisions a fresh directory without removing user files.
 func (rt *Runners) CreatePersonalWorkspace(ctx context.Context, owner, id, enrollment, runtime string) (string, error) {
 	var dir string

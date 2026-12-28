@@ -2150,6 +2150,7 @@ SELECT
     CAST(coalesce(b.total, 0) AS INTEGER) AS pending,
     CAST(coalesce(b.started, 0) AS INTEGER) AS running_since,
     c.seen_at,
+    e.source AS last_source,
     e.status AS last_status,
     e.reason AS last_reason,
     e.settled_at AS last_settled_at,
@@ -2216,6 +2217,7 @@ type ListSessionSummariesRow struct {
 	Pending           int64          `json:"pending"`
 	RunningSince      int64          `json:"running_since"`
 	SeenAt            int64          `json:"seen_at"`
+	LastSource        sql.NullString `json:"last_source"`
 	LastStatus        sql.NullString `json:"last_status"`
 	LastReason        sql.NullString `json:"last_reason"`
 	LastSettledAt     sql.NullInt64  `json:"last_settled_at"`
@@ -2260,6 +2262,7 @@ func (q *Queries) ListSessionSummaries(ctx context.Context, arg ListSessionSumma
 			&i.Pending,
 			&i.RunningSince,
 			&i.SeenAt,
+			&i.LastSource,
 			&i.LastStatus,
 			&i.LastReason,
 			&i.LastSettledAt,

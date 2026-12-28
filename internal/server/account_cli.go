@@ -90,6 +90,12 @@ func (h *accountHandler) savePersonalCLIProvider(ctx context.Context, req api.Se
 
 func (h *handler) accountCLIMCP(w http.ResponseWriter, r *http.Request) {
 	token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !strings.HasPrefix(token, cliproc.CLIMCPTokenPrefix) && token != "" {
+		if _, err := account.Authenticate(r.Context(), sqlc.New(h.AccountDB), token); err == nil {
+			writeError(w, http.StatusForbidden, "account CLI tools require an active turn")
+			return
+		}
+	}
 	if h.CLIMCP == nil || !strings.HasPrefix(token, cliproc.CLIMCPTokenPrefix) {
 		writeError(w, http.StatusUnauthorized, "account CLI tools require an active turn")
 		return

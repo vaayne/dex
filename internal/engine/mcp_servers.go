@@ -36,11 +36,32 @@ func NewMCPStore(db *sql.DB) *MCPStore {
 func NewAccountMCPStore(db *sql.DB, user string, fixture http.RoundTripper) *MCPStore {
 	s := NewMCPStore(db)
 	s.account = user
-	s.transport = mcpOAuthPublic
+	s.transport = &http.Client{Transport: accountMCPTransport{store: s}, CheckRedirect: mcpOAuthNoRedirect}
 	if fixture != nil {
 		s.transport = &http.Client{Transport: fixture, CheckRedirect: mcpOAuthNoRedirect}
 	}
 	return s
+}
+
+// Host-local MCP endpoints are available only while the acting account is an
+// admin. Validate each dial path, including OAuth discovery and token refresh.
+type accountMCPTransport struct {
+	store *MCPStore
+}
+
+func (t accountMCPTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	_, err := sqlc.New(t.store.db).AccountAdminEpoch(req.Context(), t.store.account)
+	switch {
+	case err == nil:
+		return mcpOAuthDirect.Transport.RoundTrip(req)
+	case errors.Is(err, sql.ErrNoRows):
+		return mcpOAuthPublic.Transport.RoundTrip(req)
+	default:
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+		return nil, err
+	}
 }
 
 func (s *MCPStore) scopeID(runtime string) string {

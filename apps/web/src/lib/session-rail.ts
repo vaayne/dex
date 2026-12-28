@@ -97,6 +97,7 @@ export type WorkBot = Bot & { id: string };
 export type WorkFilter = {
   bot: string;
   query: string;
+  unreadOnly?: boolean;
   limit: number;
   pins: string[];
   expanded: Record<string, boolean>;
@@ -105,21 +106,37 @@ export type WorkFilter = {
 export const initialWork: WorkFilter = { bot: "", query: "", limit: 5, pins: [], expanded: {} };
 
 export function workLink(row: WorkRow) {
-  if (row.session && row.task?.status !== "in_review")
+  if (row.session?.main) return { to: "/b/$botId" as const, params: { botId: row.bot.id } };
+
+  if (row.task && (row.task.status === "in_review" || row.task.needsAttention || !row.session))
+    return { to: "/board/$taskKey" as const, params: { taskKey: row.task.key } };
+
+  if (row.session)
     return {
       to: "/b/$botId/s/$sessionId" as const,
       params: { botId: row.bot.id, sessionId: String(row.session.id) },
     };
 
-  return { to: "/board/$taskKey" as const, params: { taskKey: row.task!.key } };
+  const result = row.results[0];
+
+  return result?.sessionId
+    ? {
+        to: "/b/$botId/s/$sessionId" as const,
+        params: { botId: row.bot.id, sessionId: String(result.sessionId) },
+      }
+    : {
+        to: "/b/$botId/automations/$automationId" as const,
+        params: { botId: row.bot.id, automationId: result.automationId },
+      };
 }
 
-function workRow(item: WorkItem, bot: WorkBot, now: number) {
-  const { task, key, updatedAt } = item;
+function workRow(item: WorkItem, bot: WorkBot, now: number, unread: boolean) {
+  const { task, key, updatedAt, results = [] } = item;
+  const failed = results.some((result) => result.outcome === "failed");
   const session: SwitcherSession | undefined = item.session && { ...item.session, botId: item.botId };
   const state = session && switcherSessionState(session, now);
 
-  const needs = task?.status === "in_review" || task?.needsAttention || state === "attention";
+  const needs = failed || task?.status === "in_review" || task?.needsAttention || state === "attention";
 
   const status = session && state && switcherRowStatus(session, state, false);
   const active = task?.status === "in_progress" || Boolean(status && state !== "failed");
@@ -127,14 +144,17 @@ function workRow(item: WorkItem, bot: WorkBot, now: number) {
   const label =
     task?.status === "in_review"
       ? "In review"
-      : state === "attention"
-        ? "Awaiting answer"
-        : needs
-          ? "Needs you"
-          : (status?.label ?? (active ? "In progress" : undefined));
+      : failed
+        ? "Failed"
+        : state === "attention"
+          ? "Awaiting answer"
+          : needs
+            ? "Needs you"
+            : (status?.label ?? (active ? "In progress" : undefined));
 
   return {
     key,
+    results,
     session,
     task,
     bot,
@@ -142,9 +162,13 @@ function workRow(item: WorkItem, bot: WorkBot, now: number) {
     active,
     label,
     status,
-    title: task?.title ?? sessionDisplayTitle(session!),
+    title:
+      task?.title ??
+      (session
+        ? (needs ? session.question?.text : undefined) || sessionDisplayTitle(session)
+        : results[0]?.automationName),
     updatedAt,
-    unread: state === "done" || state === "failed",
+    unread: results.some((result) => !result.read) || unread,
   };
 }
 
@@ -152,6 +176,12 @@ export type WorkRow = ReturnType<typeof workRow>;
 
 export function workView(bots: WorkBot[], page: WorkPage | undefined, now: number) {
   const owners = new Map(bots.map((bot) => [bot.id, bot]));
+
+  const unreadKeys = new Set(page?.unread.map((item) => `${item.botId}:${item.id}`));
+
+  function row(item: WorkItem, bot: WorkBot) {
+    return workRow(item, bot, now, unreadKeys.has(`${item.botId}:${item.session?.id}`));
+  }
 
   function branches(group: WorkBranch[] = []) {
     return group.flatMap(({ root, children }) => {
@@ -162,16 +192,16 @@ export function workView(bots: WorkBot[], page: WorkPage | undefined, now: numbe
       const rows = children.flatMap((item) => {
         const bot = owners.get(item.botId);
 
-        return bot ? [workRow(item, bot, now)] : [];
+        return bot ? [row(item, bot)] : [];
       });
 
-      return [{ root: workRow(root, owner, now), children: rows }];
+      return [{ root: row(root, owner), children: rows }];
     });
   }
 
   const groups = {
-    Pinned: branches(page?.pinned),
     "Needs you": branches(page?.needs),
+    Pinned: branches(page?.pinned),
     "In progress": branches(page?.active),
     Recent: branches(page?.recent),
   };
@@ -181,5 +211,20 @@ export function workView(bots: WorkBot[], page: WorkPage | undefined, now: numbe
     .slice(0, 9)
     .map((branch) => branch.root);
 
-  return { groups, shortcuts, extra: page?.remaining ?? 0, unreadRows: page?.unread ?? [] };
+  const unreadResults = Object.values(groups).flatMap((group) =>
+    group.flatMap(({ root, children }) =>
+      [root, ...children].flatMap(({ results }) =>
+        results.filter((result) => !result.read).map((result) => result.runId),
+      ),
+    ),
+  );
+
+  return {
+    groups,
+    shortcuts,
+    unreadResults,
+    attentionCount: page?.attentionCount,
+    extra: page?.remaining ?? 0,
+    unreadRows: page?.unread ?? [],
+  };
 }

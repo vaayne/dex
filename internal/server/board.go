@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/vaayne/dex/internal/account"
@@ -17,13 +18,15 @@ import (
 
 const idleSidebarAge = 7 * 24 * time.Hour
 
-// A request can share only a read that starts after it arrives. Group waiters
-// behind the current read so a change event never receives the previous result.
 func (h *handler) GetBoardAttention(ctx context.Context, _ api.GetBoardAttentionRequestObject) (api.GetBoardAttentionResponseObject, error) {
-	return h.readBoard(ctx)
+	out, err := h.boardAttention(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return api.GetBoardAttention200JSONResponse(*out), nil
 }
 
-func (h *handler) readBoard(ctx context.Context) (api.GetBoardAttentionResponseObject, error) {
+func (h *handler) boardAttention(ctx context.Context) (*api.BoardAttention, error) {
 	user := cmp.Or(requestUserID(ctx), "owner")
 	sessions, err := h.Sessions.BoardSessions(ctx, user)
 	if err != nil {
@@ -33,15 +36,18 @@ func (h *handler) readBoard(ctx context.Context) (api.GetBoardAttentionResponseO
 	if err != nil {
 		return nil, err
 	}
-	tasks, err := h.taskRecords(ctx).WorkTasks(ctx, "", true)
+	tasks, err := h.taskRecords(ctx).WorkTasks(ctx, "", false)
 	if err != nil {
 		return nil, err
 	}
 	// Keep this in step with the Board "Needs you" section: every Task in review, and in-progress
 	// Tasks that need attention. The Board, the sidebar badge, and the Activity pill share this count.
 	taskAttention := make([]api.BoardAttentionTaskReview, 0)
+	delivery := deliveryTasks(tasks)
+	needs := make(map[string]bool)
 	for _, t := range tasks {
 		if t.Status == task.StatusInReview || t.NeedsAttention != 0 {
+			needs[task.FormatKey(t.Number)] = true
 			taskAttention = append(taskAttention, api.BoardAttentionTaskReview{
 				Key: task.FormatKey(t.Number), Title: t.Title, AssigneeBotId: t.AssigneeBotID,
 			})
@@ -53,8 +59,17 @@ func (h *handler) readBoard(ctx context.Context) (api.GetBoardAttentionResponseO
 		TaskAttention: &taskAttention,
 	}
 	for _, r := range results {
+		key := ""
+		if r.TaskNumber != 0 {
+			key = task.FormatKey(r.TaskNumber)
+		} else if index, ok := delivery[r.SessionID]; ok && tasks[index].AssigneeBotID == r.BotID {
+			key = task.FormatKey(tasks[index].Number)
+		}
+		if r.Outcome == "failed" {
+			needs[cmp.Or(key, "run:"+r.RunID)] = true
+		}
 		out.Results = append(out.Results, api.AutomationResultSummary{
-			RunId: r.RunID, BotId: r.BotID, AutomationId: r.AutomationID, AutomationName: r.AutomationName,
+			TaskKey: optional(key), EndedAt: new(r.EndedAt), RunId: r.RunID, BotId: r.BotID, AutomationId: r.AutomationID, AutomationName: r.AutomationName,
 			SessionId: r.SessionID, Outcome: api.AutomationResultSummaryOutcome(r.Outcome), Summary: r.Summary,
 			CreatedAt: r.CreatedAt, Read: r.Read, RunnerId: r.RunnerID, Cwd: r.Cwd,
 		})
@@ -78,6 +93,9 @@ func (h *handler) readBoard(ctx context.Context) (api.GetBoardAttentionResponseO
 		}
 		if item.Setup && a.Session == "session" && a.TargetSessionID.Int64 != 0 {
 			item.TargetSessionId = new(a.TargetSessionID.Int64)
+		}
+		if item.Setup {
+			needs["setup:"+item.Id] = true
 		}
 		out.Automations = append(out.Automations, item)
 	}
@@ -124,10 +142,24 @@ func (h *handler) readBoard(ctx context.Context) (api.GetBoardAttentionResponseO
 		if q := c.Question; q != nil && q.Status == "open" {
 			item.Question = &api.BoardAttentionQuestion{Id: q.ID, Text: q.Text, Options: q.Options}
 			item.TaskKey, item.TaskTitle = optional(c.TaskKey), optional(c.TaskTitle)
+			if index, ok := delivery[c.ID]; ok && tasks[index].AssigneeBotID == c.BotID {
+				needs[task.FormatKey(tasks[index].Number)] = true
+			} else {
+				needs[fmt.Sprintf("session:%d", c.ID)] = true
+			}
 		}
 		out.Sessions = append(out.Sessions, item)
 	}
-	return api.GetBoardAttention200JSONResponse(out), nil
+	held, err := h.Events.ListUserHeld(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	count := len(needs)
+	if len(held) > 0 {
+		count += int(held[0].Total)
+	}
+	out.AttentionCount = new(count)
+	return &out, nil
 }
 
 // sidebarCandidate runs on the same sources as Board, but does not decide which states appear on Board.

@@ -14,7 +14,6 @@ import (
 	"github.com/vaayne/dex/internal/bot"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/live"
-	"github.com/vaayne/dex/internal/session"
 )
 
 // accountRoutes authenticates the caller and admits only the scoped methods.
@@ -111,8 +110,14 @@ func (h *accountHandler) main(ctx context.Context, bot string, id int64) (api.Se
 		}
 		readOnly = restricted
 	}
-	out := api.Session{Id: s.ID, Main: true, Channel: api.SessionChannelWeb, ReadOnly: new(readOnly), CreatedAt: s.CreatedAt, UpdatedAt: s.CreatedAt, Settings: session.Settings{Provider: s.ModelProvider, ModelID: s.ModelID, ThinkingLevel: s.ThinkingLevel}}
-	accountSessionLocation(&out, s, binding, !readOnly && !s.ExecutionID.Valid && !s.ForkedFrom.Valid)
+	view, err := h.Sessions.Get(ctx, bot, id)
+	if err != nil {
+		return api.Session{}, err
+	}
+	out := sessionView(view)
+	out.ReadOnly = new(readOnly)
+	accountSessionLocation(&out, s, binding, !readOnly && view.RunnerEditable)
+	h.sessionActivities(ctx, []sessionActivitySource{{owner: bot, Session: view}})[0].apply(&out)
 	return out, nil
 }
 
@@ -232,7 +237,7 @@ func (h *accountHandler) saveModel(ctx context.Context, req api.SetSessionSettin
 }
 
 func (h *accountHandler) SendMessage(ctx context.Context, req api.SendMessageRequestObject) (api.SendMessageResponseObject, error) {
-	if req.Body == nil || req.Body.AnswersQuestionId != nil {
+	if req.Body == nil {
 		return nil, errInvalid
 	}
 	user := accountID(ctx)

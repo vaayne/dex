@@ -44,6 +44,8 @@ type Chat struct {
 	fakeModel     bool
 	cliMCP        *engine.CLIMCP
 	cliChanges    *change.Broker
+	reloadCancel  context.CancelFunc
+	reloadDone    chan struct{}
 	cliRuntime    sync.Map // engine.Ref to the authorization of its active CLI handle
 }
 
@@ -82,7 +84,11 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 	if err := c.artifacts.Start(); err != nil {
 		return nil, errors.Join(err, c.artifacts.Close())
 	}
-	cfg := engine.Config{DataDir: dir, Home: cmp.Or(runtime.Home, filepath.Join(dir, "home")),
+	home := runtime.Home
+	if user != "owner" {
+		home = cmp.Or(home, filepath.Join(dir, "home"))
+	}
+	cfg := engine.Config{DataDir: dir, Home: home,
 		BaseEnv: runtime.BaseEnv, LoginEnv: runtime.LoginEnv, CLITimeout: runtime.CLITimeout,
 		FakeModel: runtime.FakeModel,
 		ChatClient: func(ctx context.Context, runtime string, model engine.ModelRef, grant string) *http.Client {
@@ -158,7 +164,7 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 				ext = append(ext, tasktools.AccountTaskExtension(runtimeID, tasks.WithArtifacts(c.artifacts).Handlers()))
 			}
 			if events != nil {
-				ext = append(ext, events.AccountEventExtension(runtimeID), session.AccountPlanQuestionExtension(runtimeID, events.ToolAskUser))
+				ext = append(ext, events.AccountEventExtension(runtimeID), session.AccountQuestionExtension(runtimeID, events.ToolAskUser))
 			}
 			if integrations != nil && integrations.channels != nil {
 				ext = append(ext, pairing.ChannelExtensions(runtimeID, c.accountChannelTools(integrations.channels))...)
@@ -205,7 +211,26 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 			return nil, errors.Join(err, bots.Close(ctx), c.artifacts.Close())
 		}
 	}
+	reloads, cancel := context.WithCancel(ctx)
+	c.reloadCancel, c.reloadDone = cancel, make(chan struct{})
+	go c.runReloads(reloads)
 	return c, nil
+}
+
+func (c *Chat) runReloads(ctx context.Context) {
+	defer close(c.reloadDone)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-c.bots.ReloadWake():
+		}
+		for _, id := range c.bots.ReadyReloads() {
+			if err := c.bots.ReloadDirty(ctx, id); err == nil && c.cliChanges != nil {
+				c.cliChanges.PublishFor(c.user, change.TopicBots, change.TopicBoard)
+			}
+		}
+	}
 }
 
 func (c *Chat) Health(ctx context.Context) error {
@@ -213,6 +238,10 @@ func (c *Chat) Health(ctx context.Context) error {
 }
 
 func (c *Chat) Close(ctx context.Context) error {
+	if c.reloadCancel != nil {
+		c.reloadCancel()
+		<-c.reloadDone
+	}
 	if err := c.bots.Close(ctx); err != nil {
 		return err
 	}

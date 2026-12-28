@@ -52,7 +52,7 @@ func (s *Service) AttachUserHeld(ctx context.Context, user, eventID, botID, task
 		if err != nil {
 			return err
 		}
-		if _, err := s.Account.Pin(ctx, q, user, target.AssigneeBotID); err != nil {
+		if _, err := q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: user, BotID: target.AssigneeBotID}); err != nil {
 			return err
 		}
 	}
@@ -90,15 +90,6 @@ func (s *Service) DismissUserHeld(ctx context.Context, user, eventID string) err
 	if err := decideHold(ctx, q, user, eventID, "dismissed", time.Now().UnixMilli()); err != nil {
 		return err
 	}
-	if s.Account != nil {
-		row, err := q.GetEvent(ctx, eventID)
-		if err != nil {
-			return err
-		}
-		if err := s.checkHeldGrant(ctx, q, row); err != nil {
-			return err
-		}
-	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
@@ -111,6 +102,11 @@ func (s *Service) DismissUserHeld(ctx context.Context, user, eventID string) err
 }
 
 func (s *Service) checkHeldGrant(ctx context.Context, q *sqlc.Queries, row sqlc.Event) error {
+	// Historical events can predate subscriptions. The hold and destination
+	// checks still require the initial account to own both records.
+	if row.UserID == "owner" && !row.SubscriptionID.Valid && row.AccountGrant == "" {
+		return nil
+	}
 	subscription, err := q.GetUserEventSubscription(ctx, sqlc.GetUserEventSubscriptionParams{ID: row.SubscriptionID.String, UserID: row.UserID})
 	if err != nil {
 		return err

@@ -1812,7 +1812,7 @@ export const getMainSession = <ThrowOnError extends boolean = false>(options: Op
 });
 
 /**
- * Open Work groups and a consistent prefix of Recent. Search returns all matches.
+ * Open Board groups and a consistent prefix of Recent. Search returns all matches.
  */
 export const listWorkSessions = <ThrowOnError extends boolean = false>(options?: Options<ListWorkSessionsData, ThrowOnError>): RequestResult<ListWorkSessionsResponses, ListWorkSessionsErrors, ThrowOnError> => (options?.client ?? client).get<ListWorkSessionsResponses, ListWorkSessionsErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {

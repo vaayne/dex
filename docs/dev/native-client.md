@@ -24,7 +24,7 @@ Dex uses a native shell with one warm WebView for each open workspace. See
   root. Keep it mounted across routes, window sizes, and rotation.
   Switching workspaces, forgetting a workspace, or returning to sign-in
   removes the WebView.
-- **Workspace UI:** Web owns routes, tabs, the sidebar, the Session Switcher,
+- **Workspace UI:** Web owns routes, tabs, the sidebar, the Board list,
   and workspace pages at every size. See the [thin shell contract](web.md#thin-native-shell-contract).
 - **OS services:** Native owns the connection screen, secure credentials,
   the workspace switcher, file pickers, the separate HTML preview, notices,

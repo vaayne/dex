@@ -53,7 +53,21 @@ SELECT EXISTS (
 -- A Task wake proves delivery after the responsibility fence. Other links
 -- (including worker Sessions) must keep their own rows.
 SELECT t.number, t.title, t.status, t.assignee_bot_id, a.name AS bot_name, t.updated_at,
-  t.responsible_session_id,
+  t.responsible_session_id, t.created_at,
+  CAST(coalesce((
+    SELECT max(coalesce(nullif(m.process_started_at, 0), m.created_at))
+    FROM task_inputs i JOIN monitors m ON m.source_submission_id = i.submission_id
+    WHERE i.task_id = t.id AND i.generation = t.generation AND m.kind = 'command'
+      AND m.state IN ('starting','running')
+  ), 0) AS INTEGER) AS monitor_at,
+  CAST(coalesce((
+    SELECT e.created_at FROM task_entries e
+    WHERE e.task_id = t.id AND e.kind = 'decision' AND e.actor_kind = 'bot'
+      AND json_extract(e.meta_json, '$.reviewGeneration') = t.generation
+      AND NOT EXISTS (SELECT 1 FROM task_entries r WHERE r.task_id = e.task_id AND r.kind = 'tombstone'
+        AND CAST(json_extract(r.meta_json, '$.targetSeq') AS INTEGER) = e.seq)
+    ORDER BY e.seq DESC LIMIT 1
+  ), 0) AS INTEGER) AS review_at,
   CAST(coalesce(t.responsible_session_id, (
     SELECT s.session_id FROM task_inputs i JOIN submissions s ON s.id = i.submission_id
     JOIN sessions c ON c.id = s.session_id

@@ -8,7 +8,11 @@ on:
   workflow_dispatch:
     inputs:
       self_hosted_mac:
-        description: "Use the dedicated dex-release Mac on a trusted release/* branch. Leave tag empty."
+        description: "Use the Mac mini for trusted refs. Clear to use GitHub-hosted macOS."
+        type: boolean
+        default: true
+      resume_mac:
+        description: "Resume missing Mac files for an existing release only"
         type: boolean
         default: false
       tag:
@@ -44,7 +48,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
-      - if: inputs.self_hosted_mac == true
+      - if: inputs.resume_mac == true
         uses: jdx/mise-action@v5.7.0
         with:
           install: true
@@ -52,6 +56,7 @@ jobs:
       - id: resolve
         env:
           SELF_HOSTED_MAC: ${{ inputs.self_hosted_mac }}
+          RESUME_MAC: ${{ inputs.resume_mac }}
           INPUT_TAG: ${{ inputs.tag }}
           EXPECTED_SHA: ${{ inputs.expected_sha }}
           GH_TOKEN: ${{ github.token }}
@@ -61,15 +66,23 @@ jobs:
             echo 'Release branch moved before dispatch. Restore the reviewed commit and inspect the run.' >&2
             exit 1
           fi
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$SELF_HOSTED_MAC" == true ]]; then
+          runner='["macos-26"]'
+          if [[ $GITHUB_EVENT_NAME == workflow_dispatch && ( $SELF_HOSTED_MAC == true || $RESUME_MAC == true ) ]]; then
             if [[ ! $GITHUB_REF =~ ^refs/heads/release/[^/]+$ || -n "$INPUT_TAG" ]]; then
-              echo 'Select a trusted release/* branch and leave tag empty for a self-hosted Mac.' >&2
+              echo 'Select a trusted release/* branch and leave tag empty for the Mac mini or a resume.' >&2
               exit 1
             fi
-            echo 'mac_runner=["self-hosted","macOS","ARM64","dex-release"]' >> "$GITHUB_OUTPUT"
-          else
-            echo 'mac_runner=["macos-26"]' >> "$GITHUB_OUTPUT"
+            if [[ $SELF_HOSTED_MAC == true && $GITHUB_REPOSITORY == vaayne/dex ]]; then
+              runner='["self-hosted","macOS","ARM64","dex-release"]'
+            fi
+          elif [[ $GITHUB_EVENT_NAME == push && $GITHUB_REF_TYPE == tag && $GITHUB_REPOSITORY == vaayne/dex ]]; then
+            # A tag name alone does not establish trust in its commit.
+            if git merge-base --is-ancestor HEAD refs/remotes/origin/main ||
+               git merge-base --is-ancestor HEAD "refs/remotes/origin/release/$GITHUB_REF_NAME" 2>/dev/null; then
+              runner='["self-hosted","macOS","ARM64","dex-release"]'
+            fi
           fi
+          echo "mac_runner=$runner" >> "$GITHUB_OUTPUT"
 
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && -n "$INPUT_TAG" ]]; then
             tag="$INPUT_TAG"
@@ -87,9 +100,9 @@ jobs:
           bash .mise/scripts/release-notes "$tag" > /dev/null
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
-          if [[ "${{ github.ref_type }}" != "tag" ]] && git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+          if [[ "$GITHUB_REF_TYPE" != "tag" ]] && git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
             echo "Tag $tag already exists."
-            if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$SELF_HOSTED_MAC" == true ]]; then
+            if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$RESUME_MAC" == true ]]; then
               # Resume a stable release whose Mac files are still missing. The checks and
               # uploads of linux and android are idempotent, so only the Mac remains.
               # The branch carries the release workflow on top of the tagged commit, so
@@ -112,6 +125,9 @@ jobs:
               echo "should_release=false" >> "$GITHUB_OUTPUT"
               echo "mac_only=false" >> "$GITHUB_OUTPUT"
             fi
+          elif [[ $RESUME_MAC == true ]]; then
+            echo "Cannot resume: tag $tag does not exist." >&2
+            exit 1
           else
             echo "should_release=true" >> "$GITHUB_OUTPUT"
             echo "mac_only=false" >> "$GITHUB_OUTPUT"

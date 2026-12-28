@@ -47,6 +47,7 @@ type Session struct {
 	// Ended names how the input that ended last ended (see turnOutcome), at EndedAt. It is empty
 	// before the first input ends.
 	Ended             string
+	LastSource        string
 	EndedAt           int64
 	SeenAt            int64 // when the Owner last saw the session
 	Settings          Settings
@@ -851,6 +852,7 @@ func (s *Service) list(ctx context.Context, user, botID string, work bool) ([]Se
 			ExecutionID: r.ExecutionID.Int64, RunningSince: r.RunningSince, SeenAt: r.SeenAt, effectiveProvider: r.EffectiveProvider, effectiveModelID: r.EffectiveModelID, effectiveRunnerID: cmp.Or(r.RunnerID, r.BotRunnerID, runner.LocalID),
 		}
 		item.Ended, item.EndedAt = lastEnd(r.LastStatus, r.LastReason, r.LastSettledAt)
+		item.LastSource = r.LastSource.String
 		if work || r.BotID != botID {
 			item.BotID, item.BotName = r.BotID, r.BotName
 		}

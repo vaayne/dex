@@ -185,11 +185,10 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 				writeError(w, http.StatusForbidden, "sessions unavailable")
 				return
 			}
-		case "GET " + mcpCallbackPath:
+		case "GET " + mcpCallbackPath, "GET " + mcpStartPath:
 			mux.ServeHTTP(w, r)
 			return
-		case "GET " + mcpStartPath,
-			"POST /api/integrations/mcp", "GET /api/integrations/mcp/{name}",
+		case "POST /api/integrations/mcp", "GET /api/integrations/mcp/{name}",
 			"PUT /api/integrations/mcp/{name}", "DELETE /api/integrations/mcp/{name}",
 			"PUT /api/integrations/mcp/{name}/enabled", "POST /api/integrations/mcp/{name}/oauth",
 			"POST /api/bots/{botId}/integrations/mcp", "GET /api/bots/{botId}/integrations/mcp/{name}",

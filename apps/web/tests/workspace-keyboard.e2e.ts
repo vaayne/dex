@@ -4,13 +4,10 @@ import { createBot, createBotSession, sendMessage, setSessionSettings } from "..
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
-test("Command J opens all bots outside chat", async ({ app, browser, screen }) => {
+test("Command J focuses the shared Board search outside chat", async ({ app, browser, screen }) => {
   await app.open("/board");
-  await expect(screen.getByRole("heading", "Board")).toBeVisible();
   await browser.keyboard.press("Meta+j");
-  await expect(screen.getByRole("dialog")).toBeVisible();
-  await expect(screen.getByRole("button", "Show all bots")).toHaveAttribute("aria-pressed", "true");
-  await browser.keyboard.press("Escape");
+  await expect(screen.getByRole("searchbox", "Search tasks and sessions")).toBeFocused();
   await expect(screen.getByRole("dialog")).toBeHidden();
 });
 
@@ -21,7 +18,7 @@ test("Workspace commands open help, toggle the sidebar, navigate and start a cha
 }) => {
   await browser.setViewport({ width: 1280, height: 800 });
   await app.open("/board");
-  const sidebar = screen.getByRole("complementary", "Sidebar");
+  const sidebar = browser.locator("#desktop-sidebar");
   await expect(sidebar).toBeVisible();
   await browser.keyboard.press("Meta+/");
   const help = screen.getByRole("dialog", "Keyboard shortcuts");
@@ -58,7 +55,7 @@ test("Workspace commands open help, toggle the sidebar, navigate and start a cha
   await browser.keyboard.press("Meta+1");
   await expect(browser).toHaveURL(/\/b\/[^/]+$/);
 
-  const firstSession = browser.locator('#chat-session-rail nav[aria-label="Work"] a').first();
+  const firstSession = browser.locator('#chat-session-rail nav[aria-label="Board"] [data-rail-row]').first();
 
   const firstSessionHref = await firstSession.getAttribute("href");
   expect(firstSessionHref).toBeTruthy();
@@ -68,7 +65,7 @@ test("Workspace commands open help, toggle the sidebar, navigate and start a cha
   await expect(browser).toHaveURL(/\/b\/[^/]+$/);
 });
 
-test("Global search opens a different Bot's Session and focuses its composer", async ({
+test("Board search opens a different Bot's Session and focuses its composer", async ({
   app,
   browser,
   screen,
@@ -94,12 +91,10 @@ test("Global search opens a different Bot's Session and focuses its composer", a
 
   await app.open("/b/default");
   await expect(screen.getByTestId("session-rail")).toBeVisible();
-  await browser.keyboard.press("Meta+k");
-  const input = screen.getByRole("textbox", "Search bots and sessions");
+  await browser.keyboard.press("Meta+j");
+  const input = screen.getByRole("searchbox", "Search tasks and sessions");
   await input.fill(title);
-  await expect(browser.locator(`[role="dialog"] a[href="${path}"]`)).toBeVisible();
-  await input.press("ArrowDown");
-  await input.press("Enter");
+  await browser.locator(`[data-rail-row][href="${path}"]`).click();
   await expect(browser).toHaveURL(path);
   await expect(screen.getByRole("textbox", `Message ${bot.name}`)).toBeFocused();
 });

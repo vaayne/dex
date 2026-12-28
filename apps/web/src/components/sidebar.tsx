@@ -105,9 +105,9 @@ export function Sidebar({
         <Button
           variant="ghost"
           size="sm"
-          aria-label="Search bots and sessions"
+          aria-label="Search workspace"
           aria-haspopup="dialog"
-          title="Search bots and sessions (⌘K / Ctrl+K)"
+          title="Search workspace (⌘K / Ctrl+K)"
           onClick={onSearch}
           className={cn(
             "min-w-0 text-muted-foreground",
@@ -125,9 +125,9 @@ export function Sidebar({
       <Button
         variant="ghost"
         size="sm"
-        aria-label="Search bots and sessions"
+        aria-label="Search workspace"
         aria-haspopup="dialog"
-        title="Search bots and sessions (⌘K / Ctrl+K)"
+        title="Search workspace (⌘K / Ctrl+K)"
         onClick={onSearch}
         className="h-9 w-full min-w-0 justify-start gap-2.5 rounded-xl border border-border bg-card px-2 text-dex-detail text-muted-foreground shadow-input hover:bg-popover hover:text-foreground dark:hover:bg-popover"
       >

@@ -261,7 +261,7 @@ func (s *workspaceShell) thinWebView(cx *core.Scope) core.Node {
 			}
 		case "routeState":
 			if ready.GetUntracked() {
-				s.applyRouteState(msg.Path, msg.TabRoot, msg.Overlays, msg.ProviderErrors)
+				s.applyRouteState(msg.Path, msg.TabRoot, msg.Overlays, msg.ProviderErrors, msg.BoardAttentionInWeb)
 			}
 		case "toggleSidebar":
 			if ready.GetUntracked() && s.isNativeNavActive() && s.toggleSidebar != nil {

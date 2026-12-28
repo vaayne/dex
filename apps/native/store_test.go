@@ -191,6 +191,19 @@ func TestAttentionForBotCountsTaskAttention(t *testing.T) {
 	}
 }
 
+func TestUserGetsTheServerBoardCountWithoutCountingHeldEventsAgain(t *testing.T) {
+	t.Parallel()
+	board := &api.BoardAttention{AttentionCount: new(1)}
+	held := &api.ListHeldEvents200JSONResponse{Total: 7}
+	if got, _ := workspaceCounts(board, held); got != 1 {
+		t.Fatalf("workspace badge = %d, want the server count of 1", got)
+	}
+	board.AttentionCount = new(0)
+	if got, _ := workspaceCounts(board, held); got != 0 {
+		t.Fatalf("workspace badge = %d after the last item was handled", got)
+	}
+}
+
 func TestQuestionNotificationTitleIncludesTaskKeyAndBotName(t *testing.T) {
 	t.Parallel()
 	bots := []api.Bot{

@@ -50,7 +50,8 @@ const activeTaskInput = `-- name: ActiveTaskInput :one
 SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.user_id FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
 JOIN submissions s ON s.id = i.submission_id
 WHERE s.id = ?1 AND s.session_id = ?2 AND s.status = 'pending' AND s.stop_requested = 0
-    AND (t.status = 'in_progress' OR (t.status = 'in_review' AND s.session_sender_id IS NOT NULL))
+    AND (t.status = 'in_progress' OR (t.status = 'in_review' AND
+         (s.session_sender_id IS NOT NULL OR (s.source = 'user' AND s.origin = 'web' AND s.user_id = t.user_id))))
 `
 
 type ActiveTaskInputParams struct {
@@ -110,7 +111,8 @@ func (q *Queries) BindManagedForkInput(ctx context.Context, arg BindManagedForkI
 const bindTaskInput = `-- name: BindTaskInput :execrows
 INSERT INTO task_inputs (submission_id, task_id, generation, user_id)
 SELECT CAST(?1 AS TEXT), t.id, t.generation, t.user_id FROM tasks t
-WHERE t.id = ?2 AND t.generation = ?3 AND t.status = 'in_progress'
+WHERE t.id = ?2 AND t.generation = ?3 AND (t.status = 'in_progress' OR
+  (t.status = 'in_review' AND EXISTS (SELECT 1 FROM submissions s WHERE s.id = ?1 AND s.source = 'user' AND s.origin = 'web' AND s.user_id = t.user_id)))
 `
 
 type BindTaskInputParams struct {

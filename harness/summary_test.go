@@ -28,7 +28,10 @@ func TestIndependentCompaction(t *testing.T) {
 		return m
 	}
 	provider := aitest.NewProvider(aitest.Config{ProviderID: "fixture", Models: []aitest.ModelDefinition{{ID: "small", ContextWindow: 64000}}, TokensPerSecond: 100000})
-	provider.SetResponses([]aitest.ResponseStep{response("old answer"), response("recent answer"), response(""), aitest.ResponseFactory(func(_ context.Context, tc ai.TranscriptContext, _ ai.StreamOptions, _ *ai.Model) (ai.AssistantMessage, error) {
+	provider.SetResponses([]aitest.ResponseStep{response("old answer"), response("recent answer"), response(""), aitest.ResponseFactory(func(_ context.Context, tc ai.TranscriptContext, opts ai.StreamOptions, _ *ai.Model) (ai.AssistantMessage, error) {
+		if opts.SessionID != "compact-session" {
+			return ai.AssistantMessage{}, fmt.Errorf("unexpected summary session %q", opts.SessionID)
+		}
 		prompt := fmt.Sprint(tc.Messages())
 		if !strings.Contains(prompt, "old answer") || !strings.Contains(prompt, "remember fruits") || strings.Contains(prompt, "recent answer") || strings.Contains(prompt, "session_search") {
 			return ai.AssistantMessage{}, fmt.Errorf("unexpected summary input %q", prompt)
@@ -40,7 +43,7 @@ func TestIndependentCompaction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := harness.OpenHarness(ctx, db, harness.Options{Models: models})
+	h, err := harness.OpenHarness(ctx, db, harness.Options{Models: models, ModelSessionID: func(durable.ConversationID) string { return "compact-session" }})
 	if err != nil {
 		t.Fatal(err)
 	}

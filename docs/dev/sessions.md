@@ -88,17 +88,14 @@ The Session list can also show `idle`, which does not add to Board attention. `d
 A stop, a withdrawal, or a rejection while busy does not make an unread result.
 Child Sessions report to their parent.
 
-Activity groups work across Bots. It uses the Board attention snapshot and held events.
-
-The sidebar Sessions group (below Bots, a parallel first-level group) shows these as subgroups at the same left edge as the rows, each with a count; empty subgroups are hidden. Session rows carry a status glyph in a column as wide as the Bot avatar (Bots rows keep the avatar itself), so titles align across both groups:
-
-- **Needs you** lists open questions and approvals, and failures. Tasks never appear as Session rows: Task state stays on the Board, whose counts also include Tasks needing attention, held totals, and automation setup; none of those are Session rows. Opening Board to decide on a held event or configure an Automation uses those Board counts. Automation results stay in Updates.
-- **Running** lists running, queued, stalled, and offline Sessions, plus Sessions with active Monitors. Main appears here only with an active Monitor. Sessions in Needs you do not repeat here.
-- **Unread** lists finished top-level results the Owner has not read. Each row can be marked read in place, and the subgroup heading offers Mark all read; opening the Session also marks it read (see below).
-- **Recent** lists local visits not already shown above, at most five rows. The Sessions footer opens **All sessions**.
-
-Web shows Sessions in the sidebar or drawer. The [native client](native-client.md)
-uses the same groups in its sidebar, drawer or Sessions sheet.
+Board groups Tasks, Sessions and automation results across Bots. The desktop rail,
+narrow or phone drawer, and full Board use the same list. Needs you shows open
+questions, Task reviews and blockers, failed automation runs, setup, and held
+events. The server counts each Task and its delivery question once. A failed
+automation run remains in Needs you until handled. Pinned work returns to Pinned
+after its pending action closes. In progress uses the current run's start time.
+Recent shows five rows by default, ordered by when work ended. Board search also
+covers older history. Main appears in the list while it has an open question.
 
 Recently opened keeps up to twenty visits on this device, newest visit first.
 Only opening a loaded non-Main Session records a visit. A title change
@@ -120,12 +117,10 @@ session. Opening the Session marks its result as read. Neither changes
 Admission, seen changes, and Runner connections
 refresh both navigation and Board data.
 
-**All sessions** opens `/sessions`. The list searches by title or Bot name
-and filters by Bot or kind. It merges the existing Bot lists by executing Bot
-and Session ID. `/b/{botId}/sessions` opens it with a preselected Bot filter.
-A filter also matches Sessions from the selected Bot's list. Navigation and
-writes always use the executing Bot. Blank Sessions can appear in Recently
-opened before the server lists them.
+The legacy `/sessions?bot=…&q=…` and `/b/{botId}/sessions` URLs open Board with
+the supplied filter. The executing Bot owns a row and its operations. Bulk read
+uses the visible page's session versions, leaving newer results unread.
+Automation results use the read operation for their run ID.
 
 The list of a bot also holds the children of its sessions that belong to another
 bot. Such a child has `botId` and `botName`, and its row opens under that bot.

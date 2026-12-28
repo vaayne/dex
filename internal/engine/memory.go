@@ -249,10 +249,13 @@ func (m *memoryRepo) wrapFileTool(base *durable.ToolRegistration, name, desc, bo
 	return confinedFileTool(base, name, desc, m.Dir, replay, func(raw string) (string, error) { return m.confineFile(botID, raw, allowCreate) })
 }
 
-func (a *Bots) accountFileTools(runtime string, extension *Extension) *Extension {
-	for _, tool := range extension.Tools {
+func (a *Bots) accountFileTools(runtime string, extension *Extension, cli CLITools) *Extension {
+	for i, tool := range extension.Tools {
+		// CLI invocation already validates the dispatched input on the bridge.
+		// Keep its confined executor independent of the Harness tool API.
+		native := *tool
 		execute, readOnly := tool.Execute, tool.Replay == durable.ReplaySafe
-		tool.Execute = func(ctx context.Context, args any, api durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
+		native.Execute = func(ctx context.Context, args any, api durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
 			call, err := accountToolContext(ctx, api, runtime, false)
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
@@ -265,6 +268,11 @@ func (a *Bots) accountFileTools(runtime string, extension *Extension) *Extension
 				return durable.ToolExecutionResult{}, errChatGrant
 			}
 			return result, err
+		}
+		extension.Tools[i] = &native
+		if descriptor, ok := cli.tools[tool]; ok {
+			cli.tools[&native] = descriptor
+			delete(cli.tools, tool)
 		}
 	}
 	return extension

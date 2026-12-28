@@ -48,7 +48,7 @@ func TestUserSharesBotWithoutSharingConversation(t *testing.T) {
 		}
 	}
 	var calls atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer sample" {
 			t.Error("wrong account")
 		}

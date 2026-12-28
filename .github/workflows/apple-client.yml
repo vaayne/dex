@@ -2,7 +2,17 @@ name: Apple client
 
 on:
   workflow_dispatch:
+    inputs:
+      self_hosted_mac:
+        description: "Use the Mac mini for trusted refs. Clear to use GitHub-hosted macOS."
+        type: boolean
+        default: true
   workflow_call:
+    inputs:
+      self_hosted_mac:
+        description: "Use the Mac mini for trusted refs. Clear to use GitHub-hosted macOS."
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -12,13 +22,31 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    outputs:
+      mac_runner: ${{ steps.route.outputs.mac_runner }}
+    steps:
+      - id: route
+        env:
+          SELF_HOSTED_MAC: ${{ inputs.self_hosted_mac }}
+        run: |
+          if [[ $GITHUB_REPOSITORY == vaayne/dex && $SELF_HOSTED_MAC == true &&
+                ( $GITHUB_EVENT_NAME == schedule || $GITHUB_EVENT_NAME == workflow_dispatch ) &&
+                ( $GITHUB_REF == refs/heads/main || $GITHUB_REF =~ ^refs/heads/release/[^/]+$ ) ]]; then
+            echo 'mac_runner=["self-hosted","macOS","ARM64","dex-release"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'mac_runner=["macos-26"]' >> "$GITHUB_OUTPUT"
+          fi
+
   apple:
-    runs-on: macos-26
-    # macOS arm64 hosted runners can queue for over 15 minutes under capacity
-    # pressure. The timeout covers queue wait, so keep enough room for it.
+    needs: prepare
+    runs-on: ${{ fromJSON(needs.prepare.outputs.mac_runner) }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
       - uses: jdx/mise-action@v5.7.0
         with:
           install: false

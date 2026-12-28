@@ -100,7 +100,8 @@ WHERE status = 'pending' AND EXISTS (
 -- name: BindTaskInput :execrows
 INSERT INTO task_inputs (submission_id, task_id, generation, user_id)
 SELECT CAST(@id AS TEXT), t.id, t.generation, t.user_id FROM tasks t
-WHERE t.id = @task_id AND t.generation = @generation AND t.status = 'in_progress';
+WHERE t.id = @task_id AND t.generation = @generation AND (t.status = 'in_progress' OR
+  (t.status = 'in_review' AND EXISTS (SELECT 1 FROM submissions s WHERE s.id = @id AND s.source = 'user' AND s.origin = 'web' AND s.user_id = t.user_id)));
 
 -- name: BindManagedForkInput :execrows
 -- The first input of a managed fork is fenced with the source Task.
@@ -113,7 +114,8 @@ WHERE t.id = @task_id AND t.generation = @generation AND t.status IN ('in_progre
 SELECT t.* FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
 JOIN submissions s ON s.id = i.submission_id
 WHERE s.id = @id AND s.session_id = @session_id AND s.status = 'pending' AND s.stop_requested = 0
-    AND (t.status = 'in_progress' OR (t.status = 'in_review' AND s.session_sender_id IS NOT NULL));
+    AND (t.status = 'in_progress' OR (t.status = 'in_review' AND
+         (s.session_sender_id IS NOT NULL OR (s.source = 'user' AND s.origin = 'web' AND s.user_id = t.user_id))));
 
 -- name: TaskForScopedReceipt :one
 SELECT t.* FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation

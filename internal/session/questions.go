@@ -33,9 +33,10 @@ const (
 
 // Question is the question that waits for the user in a session.
 type Question struct {
-	ID      string
-	Text    string
-	Options []string
+	CreatedAt int64
+	ID        string
+	Text      string
+	Options   []string
 	// Status is "open", or "answered" while the answer waits in the queue.
 	Status string
 	// Answer is the text of an answered question.
@@ -49,7 +50,7 @@ type Question struct {
 const answerPrefix = "Answer to: "
 
 func questionOf(row sqlc.Question) (Question, error) {
-	q := Question{ID: row.ID, Text: row.Text, Status: row.Status, Action: row.Action.String, Outcome: row.Outcome.String}
+	q := Question{CreatedAt: row.CreatedAt, ID: row.ID, Text: row.Text, Status: row.Status, Action: row.Action.String, Outcome: row.Outcome.String}
 	return q, json.Unmarshal([]byte(row.OptionsJson), &q.Options)
 }
 
@@ -157,7 +158,7 @@ func (s *Service) askIn(ctx context.Context, q *sqlc.Queries, r engine.TaskConte
 	var conv sqlc.Session
 	var source sqlc.Submission
 	if s.accountTasks != nil {
-		if planID <= 0 || action != nil || s.accountTasks.ToolSource == nil {
+		if action != nil || s.accountTasks.ToolSource == nil {
 			return QuestionInfo{}, 0, ErrQuestionInvalid
 		}
 		var err error
@@ -165,7 +166,7 @@ func (s *Service) askIn(ctx context.Context, q *sqlc.Queries, r engine.TaskConte
 		if err != nil {
 			return QuestionInfo{}, 0, err
 		}
-		if source.Source != db.SourceTask {
+		if source.UserID != conv.UserID || conv.ParentID.Valid || (source.Source != db.SourceUser && (source.Source != db.SourceTask || planID <= 0)) {
 			return QuestionInfo{}, 0, ErrQuestionInvalid
 		}
 	}

@@ -238,29 +238,17 @@ describe("Sessions", () => {
   });
 
   test("opens, forks, clears, and revisits a Session", async ({ screen, browser }) => {
-    const openSwitcher = async () => {
+    const openBoard = async () => {
       await browser.keyboard.press("Meta+j");
-      const dialog = screen.getByRole("dialog", "Search bots and sessions");
+      const board = screen.getByTestId("session-rail");
+      await board.getByRole("searchbox").waitFor();
 
-      await dialog.getByRole("textbox", "Search bots and sessions").waitFor();
-
-      return dialog;
+      return board;
     };
 
-    const openAllSessions = async () => {
-      const dialog = await openSwitcher();
-
-      await dialog.getByRole("link", { name: /^All sessions · \d+$/ }).click();
-    };
-
-    await openAllSessions();
-    await expect(browser).toHaveURL("/sessions?bot=default");
-    await screen.getByRole("heading", "All sessions", { level: 1 }).waitFor();
-    await browser.back();
-
-    const switcher = await openSwitcher();
-
-    await switcher.getByRole("button", { name: "New session", exact: true }).click();
+    const board = await openBoard();
+    await board.getByRole("button", "New task or session").click();
+    await screen.getByRole("button", "New session · Dex").click();
     await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
     await expect(browser.locator("#page-title")).toHaveText("New session");
     const source = new URL(await browser.url()).pathname;
@@ -292,15 +280,9 @@ describe("Sessions", () => {
     await send.tap();
     await screen.getByText(`echo: ${handoff}`, { exact: true }).waitFor();
 
-    await openAllSessions();
-
-    const row = screen
-      .getByRole("main")
-      .getByRole("listitem")
-      .filter({ has: browser.locator(`a[href="${source}"]`) });
-
-    await expect(row.getByRole("button")).toHaveCount(0);
-    await row.getByRole("link").tap();
+    const recentBoard = await openBoard();
+    await recentBoard.getByRole("searchbox").fill(`Session #${source.split("/").at(-1)}`);
+    await recentBoard.locator(`a[href="${source}"]`).click();
     await expect(browser).toHaveURL(source);
     await expect(screen.getByText(`echo: ${handoff}`, { exact: true })).toBeVisible();
   });
@@ -900,7 +882,7 @@ test("reopening a visited session shows cached preview immediately while SSE rec
 
   // Global search opens the shared palette and focuses its input.
   await browser.keyboard.press("Control+k");
-  await expect(screen.getByRole("dialog", "Search bots and sessions")).toBeVisible();
-  await expect(screen.getByRole("textbox", "Search bots and sessions")).toBeFocused();
+  await expect(screen.getByRole("dialog", "Search workspace")).toBeVisible();
+  await expect(screen.getByRole("combobox", "Search workspace")).toBeFocused();
   await browser.keyboard.press("Escape");
 });

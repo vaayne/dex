@@ -569,6 +569,7 @@ func (c *Catalog) resolveCustomModel(p ProviderSettings, id string, upstream *up
 		m = ai.LegacyProviderModel(p.LegacyRoute, p.BaseURL, ai.API(p.API), id)
 		m.ProviderMeta.ProviderID = p.ID
 	}
+	m.ProviderMeta.DirectoryID = cmp.Or(p.DirectoryID, m.ProviderMeta.DirectoryID)
 	if p.DirectoryID == "cloudflare-ai-gateway" && p.LegacyRoute == "" && p.API == string(ai.APIOpenAICompletions) {
 		m.ProviderMeta.AuthHeader = "cf-aig-authorization"
 	}

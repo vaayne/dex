@@ -1,18 +1,10 @@
-import { defaultFilter } from "cmdk";
 import { format, isSameDay, subDays } from "date-fns";
 import type { BoardAttentionTaskReview, Session, TaskSummary } from "../api/generated/types.gen";
 import type { StatusBadgeStatus, StatusBadgeTone } from "../components/ui/status-badge";
 import type { RecentSession } from "./recent-sessions";
 import { isEventSession, sessionBotId, sessionState, type SessionState } from "./sessions";
-import { sessionDisplayTitle } from "./session-title";
 
 export type SwitcherSession = Session & { botId: string };
-
-export type SwitcherNode = {
-  session: SwitcherSession;
-  depth: number;
-  children: SwitcherNode[];
-};
 
 export const switcherKey = (session: Pick<SwitcherSession, "botId" | "id">) =>
   `${session.botId}:${session.id}`;
@@ -54,128 +46,9 @@ function compareSessions(a: SwitcherSession, b: SwitcherSession) {
   return b.updatedAt - a.updatedAt || b.id - a.id || a.botId.localeCompare(b.botId);
 }
 
-function matchesSession(session: Session, query: string) {
-  const needle = query.trim().toLowerCase();
-
-  if (!needle) return true;
-
-  return (
-    sessionDisplayTitle(session).toLowerCase().includes(needle) ||
-    (session.taskKey ?? "").toLowerCase().includes(needle)
-  );
-}
-
-export function scoreGlobalSession(session: Session, term: string, botName: string) {
-  const title = sessionDisplayTitle(session);
-
-  if (title.toLowerCase() === term.toLowerCase()) return 2;
-
-  const score = defaultFilter(title, term, [botName]);
-
-  // Task keys and literal title matches remain searchable even when the fuzzy filter returns zero.
-  return score || (matchesSession(session, term) ? Number.MIN_VALUE : 0);
-}
-
-/**
- * Parent/child tree of the selected Bot, ordered by latest activity. A parent outside the list
- * (or in another Bot) returns as a root; search matches title or Task key and returns a flat result
- * list so a deep match is never hidden under a collapsed-looking indent.
- */
-export function switcherTree(botId: string, sessions: readonly Session[], query = ""): SwitcherNode[] {
-  return buildTree(switcherSessions(botId, sessions), query);
-}
-
-function buildTree(
-  rows: readonly SwitcherSession[],
-  query: string,
-  score: (session: SwitcherSession, query: string) => number = (session, term) =>
-    Number(matchesSession(session, term)),
-): SwitcherNode[] {
-  const term = query.trim();
-
-  if (term) {
-    return rows
-      .flatMap((session) => {
-        const relevance = score(session, term);
-
-        return relevance > 0 ? [{ session, relevance }] : [];
-      })
-      .sort((a, b) => b.relevance - a.relevance || compareSessions(a.session, b.session))
-      .map(({ session }) => ({ session, depth: 0, children: [] }));
-  }
-
-  const ordered = rows.toSorted(compareSessions);
-  const keys = new Set(ordered.map(switcherKey));
-  const children = new Map<string, SwitcherNode[]>();
-  const roots: SwitcherNode[] = [];
-  const nodes = new Map<string, SwitcherNode>();
-
-  for (const session of ordered) nodes.set(switcherKey(session), { session, depth: 0, children: [] });
-
-  for (const session of ordered) {
-    const node = nodes.get(switcherKey(session))!;
-
-    const parentKey =
-      session.parentId !== undefined ? `${session.parentBotId ?? session.botId}:${session.parentId}` : "";
-
-    if (parentKey && keys.has(parentKey) && parentKey !== switcherKey(session)) {
-      const bucket = children.get(parentKey) ?? [];
-      bucket.push(node);
-      children.set(parentKey, bucket);
-    } else {
-      roots.push(node);
-    }
-  }
-
-  const place = (node: SwitcherNode, depth: number, seen: Set<string>): SwitcherNode => {
-    const key = switcherKey(node.session);
-    const keyCycle = seen.has(key);
-
-    seen.add(key);
-
-    const kids = keyCycle
-      ? []
-      : (children.get(key) ?? []).toSorted((a, b) => compareSessions(a.session, b.session));
-
-    const placed = { ...node, depth, children: kids.map((child) => place(child, depth + 1, new Set(seen))) };
-
-    return placed;
-  };
-
-  return roots
-    .toSorted((a, b) => compareSessions(a.session, b.session))
-    .map((node) => place(node, 0, new Set()));
-}
-
-export function flattenSwitcherTree(nodes: readonly SwitcherNode[]): SwitcherNode[] {
-  const out: SwitcherNode[] = [];
-
-  for (const node of nodes) {
-    out.push(node);
-    out.push(...flattenSwitcherTree(node.children));
-  }
-
-  return out;
-}
-
-export const switcherStatusLabels: Record<SessionState, string> = {
-  attention: "Needs you",
-  stalled: "Stalled",
-  offline: "Offline",
-  running: "Running",
-  queued: "Queued",
-  done: "Done",
-  failed: "Failed",
-  idle: "Idle",
-};
-
 export function switcherSessionState(session: Session, now: number): SessionState {
   return sessionState(session, now);
 }
-
-export const switcherGroups = ["active", "recent"] as const;
-
-type SwitcherGroup = (typeof switcherGroups)[number];
 
 export function switcherUnread(row: SwitcherSession, state: SessionState, recent: ReadonlySet<string>) {
   return state === "done" && recent.has(switcherKey(row));
@@ -218,7 +91,7 @@ export function switcherTaskAttentionMap(
 }
 
 /**
- * Classifies a session's active signal for the Session Switcher. Returns undefined for quiet
+ * Classifies a session's active signal for Board and keyboard cycling. Returns undefined for quiet
  * history rows so completed work stays visually understated.
  */
 export function switcherRowStatus(
@@ -319,78 +192,6 @@ export function switcherRowStatus(
   }
 
   return undefined;
-}
-
-export function switcherView(
-  rows: readonly SwitcherSession[],
-  {
-    query,
-    now,
-    recent,
-    current,
-    attentionTasks,
-    score,
-  }: {
-    query: string;
-    now: number;
-    recent: ReadonlySet<string>;
-    current?: string;
-    score?: (session: SwitcherSession, query: string) => number;
-    attentionTasks?: ReadonlyMap<string, SwitcherTaskAttentionKind>;
-  },
-) {
-  const tree = buildTree(rows, query, score);
-
-  const groups: Record<SwitcherGroup, SwitcherBranch[]> = { active: [], recent: [] };
-
-  if (query.trim()) return { matches: tree, groups };
-
-  for (const root of tree) {
-    const descendants = flattenSwitcherTree(root.children);
-    const subtree = [root, ...descendants];
-    const unread = subtree.some(({ session }) => switcherUnread(session, sessionState(session, now), recent));
-
-    let priority = Number.POSITIVE_INFINITY;
-
-    for (const { session } of subtree) {
-      const state = sessionState(session, now);
-      const rowUnread = switcherUnread(session, state, recent);
-      const meta = switcherRowStatus(session, state, rowUnread, attentionTasks);
-
-      if (meta && meta.priority < priority) priority = meta.priority;
-    }
-
-    const active = priority !== Number.POSITIVE_INFINITY;
-    const updatedAt = subtree.reduce((latest, { session }) => Math.max(latest, session.updatedAt), 0);
-    const group = active ? "active" : "recent";
-
-    groups[group].push({
-      root,
-      descendants,
-      unread,
-      expanded: active || subtree.some(({ session }) => switcherKey(session) === current),
-      updatedAt,
-      priority,
-    });
-  }
-
-  groups.active.sort((a, b) => a.priority - b.priority || b.updatedAt - a.updatedAt);
-  groups.recent.sort((a, b) => b.updatedAt - a.updatedAt);
-
-  return { matches: [], groups };
-}
-
-type SwitcherBranch = {
-  root: SwitcherNode;
-  descendants: SwitcherNode[];
-  unread: boolean;
-  expanded: boolean;
-  updatedAt: number;
-  priority: number;
-};
-
-export function switcherTaskKey({ session, depth }: SwitcherNode) {
-  return depth === 0 ? session.taskKey : undefined;
 }
 
 export function switcherTime(updatedAt: number, now: number) {

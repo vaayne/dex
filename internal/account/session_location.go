@@ -1,7 +1,6 @@
 package account
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -31,8 +30,12 @@ func (c *Chat) defaultHostRunner(ctx context.Context, q *sqlc.Queries, s sqlc.Se
 	if err != nil {
 		return runnerGrant{}, err
 	}
-	if bot.OwnerID != c.user || cmp.Or(bot.RunnerID, runner.LocalID) != runner.LocalID {
+	if bot.OwnerID != c.user {
 		return runnerGrant{}, nil
+	}
+	if bot.RunnerID != "" && bot.RunnerID != runner.LocalID {
+		enrollment, err := runner.PersonalEnrollment(ctx, q, c.user, bot.RunnerID)
+		return runnerGrant{ID: bot.RunnerID, Enrollment: enrollment}, cliScopeError(err)
 	}
 	epoch, err := accountAdminEpoch(ctx, q, c.user)
 	if errors.Is(err, ErrDenied) {
@@ -194,7 +197,11 @@ func (c *Chat) SetSessionLocation(ctx context.Context, machines *runner.Runners,
 			return err
 		}
 		if _, err := c.q.AccountRunnerWorkspace(ctx, workspaceKey(prev, pinned)); errors.Is(err, sql.ErrNoRows) {
-			newWorkspace, err = machines.CreatePersonalWorkspace(ctx, c.user, selected, digest, ref.BotID)
+			if c.user == "owner" {
+				newWorkspace, err = machines.PreparePersonalWorkspace(ctx, c.user, selected, digest, ref.BotID)
+			} else {
+				newWorkspace, err = machines.CreatePersonalWorkspace(ctx, c.user, selected, digest, ref.BotID)
+			}
 			if err != nil {
 				return err
 			}

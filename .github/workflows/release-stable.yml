@@ -2,6 +2,11 @@ name: Release Stable
 
 on:
   workflow_dispatch:
+    inputs:
+      self_hosted_mac:
+        description: "Use the Mac mini. Clear to use GitHub-hosted macOS."
+        type: boolean
+        default: true
 
 permissions: {}
 
@@ -38,6 +43,7 @@ jobs:
       - name: Prepare, merge and verify the stable release
         env:
           GH_TOKEN: ${{ github.token }}
+          SELF_HOSTED_MAC: ${{ inputs.self_hosted_mac }}
           RELEASE_APP_TOKEN: ${{ steps.app.outputs.token }}
           RELEASE_APP_SLUG: ${{ steps.app.outputs.app-slug }}
         run: mise exec bun -- node .mise/scripts/release-stable.mjs

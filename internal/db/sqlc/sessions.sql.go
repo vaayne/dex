@@ -708,22 +708,34 @@ func (q *Queries) MarkSubmissionReportedFinal(ctx context.Context, id string) (i
 }
 
 const markWorkSeen = `-- name: MarkWorkSeen :execrows
-UPDATE sessions SET seen_at = ?1
-WHERE sessions.user_id = ?2 AND (id, bot_id) IN (
-    SELECT json_extract(value, '$.id'), json_extract(value, '$.botId') FROM json_each(?3)
-) AND channel_key LIKE 'chat:%' AND parent_id IS NULL
+WITH selected AS (
+    SELECT json_extract(value, '$.id') AS id,
+        json_extract(value, '$.botId') AS bot_id,
+        json_extract(value, '$.seenAt') AS seen_at
+    FROM json_each(?1)
+), versions AS (
+    SELECT id, bot_id, max(seen_at) AS seen_at FROM selected GROUP BY id, bot_id
+)
+UPDATE sessions
+SET seen_at = min(versions.seen_at, ?2,
+    coalesce((SELECT max(s.settled_at) FROM submissions s WHERE s.session_id = sessions.id), 0))
+FROM versions
+WHERE sessions.id = versions.id AND sessions.bot_id = versions.bot_id
+  AND sessions.user_id = ?3
+  AND channel_key LIKE 'chat:%' AND parent_id IS NULL
   AND NOT EXISTS (SELECT 1 FROM submissions d WHERE d.session_id = sessions.id AND d.source = 'dream')
-  AND seen_at < coalesce((SELECT max(s.settled_at) FROM submissions s WHERE s.session_id = sessions.id), 0)
+  AND sessions.seen_at < min(versions.seen_at, ?2,
+    coalesce((SELECT max(s.settled_at) FROM submissions s WHERE s.session_id = sessions.id), 0))
 `
 
 type MarkWorkSeenParams struct {
-	SeenAt     int64  `json:"seen_at"`
-	UserID     string `json:"user_id"`
 	Selections any    `json:"selections"`
+	Now        any    `json:"now"`
+	UserID     string `json:"user_id"`
 }
 
 func (q *Queries) MarkWorkSeen(ctx context.Context, arg MarkWorkSeenParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, markWorkSeen, arg.SeenAt, arg.UserID, arg.Selections)
+	result, err := q.db.ExecContext(ctx, markWorkSeen, arg.Selections, arg.Now, arg.UserID)
 	if err != nil {
 		return 0, err
 	}

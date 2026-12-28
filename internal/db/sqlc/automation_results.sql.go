@@ -58,7 +58,7 @@ WHERE automation_runs.id = ?2 AND automation_runs.status <> 'skipped'
 AND EXISTS (SELECT 1 FROM automations a WHERE a.id = automation_runs.automation_id
     AND a.user_id = coalesce(nullif(CAST(?3 AS TEXT), ''), 'owner')) AND (
     (automation_runs.status = 'failed' AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.id = automation_runs.id)) OR
-    EXISTS (SELECT 1 FROM submissions s WHERE s.id = automation_runs.id AND s.status <> 'pending'
+    EXISTS (SELECT 1 FROM submissions s WHERE s.id = automation_runs.id AND s.user_id = coalesce(nullif(CAST(?3 AS TEXT), ''), 'owner') AND s.status <> 'pending'
         AND (outcome = 'failed' OR automation_runs.status = 'failed' OR s.status = 'unanswered' OR (outcome = 'changed' AND duplicate = 0)))
 )
 `
@@ -77,49 +77,15 @@ func (q *Queries) DismissAutomationResult(ctx context.Context, arg DismissAutoma
 	return result.RowsAffected()
 }
 
-const getUserAutomationForRun = `-- name: GetUserAutomationForRun :one
-SELECT a.id, a.bot_id, a.name, a.prompt, a.schedule, a.time_zone, a.enabled, a.next_due_at, a.created_at, a.updated_at, a.cwd, a.notification_route, a.runner_id, a.session, a.target_session_id, a.notification_target, a.user_id, a.account_grant FROM automations a
-JOIN automation_runs r ON r.automation_id = a.id
-WHERE r.id = ?1 AND a.user_id = ?2
-`
-
-type GetUserAutomationForRunParams struct {
-	RunID  string `json:"run_id"`
-	UserID string `json:"user_id"`
-}
-
-func (q *Queries) GetUserAutomationForRun(ctx context.Context, arg GetUserAutomationForRunParams) (Automation, error) {
-	row := q.db.QueryRowContext(ctx, getUserAutomationForRun, arg.RunID, arg.UserID)
-	var i Automation
-	err := row.Scan(
-		&i.ID,
-		&i.BotID,
-		&i.Name,
-		&i.Prompt,
-		&i.Schedule,
-		&i.TimeZone,
-		&i.Enabled,
-		&i.NextDueAt,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.Cwd,
-		&i.NotificationRoute,
-		&i.RunnerID,
-		&i.Session,
-		&i.TargetSessionID,
-		&i.NotificationTarget,
-		&i.UserID,
-		&i.AccountGrant,
-	)
-	return i, err
-}
-
 const listAutomationResults = `-- name: ListAutomationResults :many
 SELECT r.id AS run_id, a.bot_id, b.name AS bot_name,
     a.id AS automation_id, a.name AS automation_name,
     CAST(coalesce(s.session_id, 0) AS INTEGER) AS session_id,
     CAST(CASE WHEN r.status = 'failed' OR s.status = 'unanswered' THEN 'failed' ELSE r.outcome END AS TEXT) AS outcome,
     CAST(CASE WHEN r.summary = '' THEN coalesce(r.reason, s.reason, '') ELSE r.summary END AS TEXT) AS summary, r.created_at,
+    CAST(coalesce(s.settled_at, r.created_at) AS INTEGER) AS ended_at,
+    CAST(coalesce((SELECT t.number FROM task_inputs i JOIN tasks t ON t.id = i.task_id
+      WHERE i.submission_id = r.id LIMIT 1), 0) AS INTEGER) AS task_number,
     r.read_at, r.dismissed_at, r.runner_id, r.cwd
 FROM automation_runs r
 JOIN automations a ON a.id = r.automation_id
@@ -146,6 +112,8 @@ type ListAutomationResultsRow struct {
 	Outcome        string        `json:"outcome"`
 	Summary        string        `json:"summary"`
 	CreatedAt      int64         `json:"created_at"`
+	EndedAt        int64         `json:"ended_at"`
+	TaskNumber     int64         `json:"task_number"`
 	ReadAt         sql.NullInt64 `json:"read_at"`
 	DismissedAt    sql.NullInt64 `json:"dismissed_at"`
 	RunnerID       string        `json:"runner_id"`
@@ -171,6 +139,8 @@ func (q *Queries) ListAutomationResults(ctx context.Context, arg ListAutomationR
 			&i.Outcome,
 			&i.Summary,
 			&i.CreatedAt,
+			&i.EndedAt,
+			&i.TaskNumber,
 			&i.ReadAt,
 			&i.DismissedAt,
 			&i.RunnerID,
@@ -195,7 +165,7 @@ WHERE automation_runs.id = ?2 AND automation_runs.status <> 'skipped'
 AND EXISTS (SELECT 1 FROM automations a WHERE a.id = automation_runs.automation_id
     AND a.user_id = coalesce(nullif(CAST(?3 AS TEXT), ''), 'owner')) AND (
     (automation_runs.status = 'failed' AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.id = automation_runs.id)) OR
-    EXISTS (SELECT 1 FROM submissions s WHERE s.id = automation_runs.id AND s.status <> 'pending'
+    EXISTS (SELECT 1 FROM submissions s WHERE s.id = automation_runs.id AND s.user_id = coalesce(nullif(CAST(?3 AS TEXT), ''), 'owner') AND s.status <> 'pending'
         AND (outcome = 'failed' OR automation_runs.status = 'failed' OR s.status = 'unanswered' OR (outcome = 'changed' AND duplicate = 0)))
 )
 `
