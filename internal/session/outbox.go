@@ -628,7 +628,7 @@ func queueAutomationOutbox(ctx context.Context, q *sqlc.Queries, runID string, c
 	chCtx, err := json.Marshal(struct {
 		ChannelContext       `json:",inline"`
 		AutomationGeneration string `json:"automationGeneration,omitempty"`
-	}{ChannelContext: ChannelContext{AccountID: info.AccountID}, AutomationGeneration: info.Generation})
+	}{AccountID: info.AccountID, AutomationGeneration: info.Generation})
 	if err != nil {
 		return err
 	}
