@@ -249,8 +249,10 @@ The HTTP contract is [`api/openapi.yaml`](../../api/openapi.yaml): schemas
   load as history. The window start stays fixed for one subscription.
 - Snapshots, events, and history pages leave out a done tool output or a
   committed thought longer than 2 KiB and set `truncated`. A thought keeps its
-  first line. A failed call and a session call keep their output, because the
-  web shows them without a click. `GET .../sessions/{sessionId}/items/{itemId}?entry=`
+  first line. Failed calls and Dex calls that supply session or task cards
+  (`session_new`, `session_fork`, `session_send`, `task_new`, `task_update`) keep
+  their output so the Web client can show it without a click.
+  `GET .../sessions/{sessionId}/items/{itemId}?entry=`
   returns the full item when the user opens the step.
 - A text-only increase sends `append`. Other item changes send `item`.
   Removal, reordering, a committed partial ID change, or a new history boundary

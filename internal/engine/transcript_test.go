@@ -493,3 +493,41 @@ func TestUserStopKeepsToolOutputAcrossHistory(t *testing.T) {
 		})
 	}
 }
+
+func TestUserSeesLongCLITaskResultInSnapshotAndHistory(t *testing.T) {
+	t.Parallel()
+	// Given a CLI turn that runs a command and creates a task with long acceptance criteria.
+	ctx := t.Context()
+	bots, ref, conversation := transcriptBots(t)
+	output := `{"key":"T-42","title":"Review release","status":"ready","acceptanceCriteria":"` + strings.Repeat("x", detailLimit) + `"}`
+	response := newCLIResponse(nil)
+	response.tool(1, CLIToolUpdate{ID: "cmd", Name: "commandExecution", Status: "completed", Output: new("/workspace")})
+	response.tool(1, CLIToolUpdate{ID: "new", Name: "mcp__dex__call_tool", Input: map[string]any{"name": "task_new", "arguments": map[string]any{"title": "Review release"}}})
+	response.tool(1, CLIToolUpdate{ID: "new", Status: "completed", Output: &output})
+	response.finish("")
+	_, err := conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
+		return appendEntry(tx, conversation, "pi.assistant", response.msg)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// When the user opens the chat and loads its history.
+	watch, err := bots.Watch(ctx, ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer watch.Close()
+	history, err := bots.History(ctx, ref, math.MaxInt64, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Then both steps remain visible and the card can read the complete task result.
+	for name, items := range map[string][]Item{"snapshot": watch.Snapshot.Items, "history": history.Items} {
+		if len(items) != 2 || items[0].Name != "commandExecution" || items[1].Name != "task_new" {
+			t.Fatalf("%s: unexpected steps: %+v", name, items)
+		}
+		if task := items[1]; task.Output != output || task.Truncated || task.CLIKind != "" || task.Status != "done" {
+			t.Errorf("%s task_new: %d bytes, truncated %v, CLI kind %q, status %q", name, len(task.Output), task.Truncated, task.CLIKind, task.Status)
+		}
+	}
+}

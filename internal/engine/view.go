@@ -569,17 +569,17 @@ func (p projection) assistantItems(m ai.AssistantMessage, key string, results ma
 // The transcript shows these bodies only in an opened step, and they are most of a long chat.
 const detailLimit = 2048
 
-// sessionCalls are the tools whose result the web thread card reads (apps/web/src/lib/threads.ts).
-var sessionCalls = []string{"session_new", "session_fork", "session_send"}
+// The Web client reads these results to render session and task cards.
+var cardCalls = []string{"session_new", "session_fork", "session_send", "task_new", "task_update"}
 
 // brief leaves out long bodies that the transcript shows only in an opened step. A thought keeps
-// its first line, which titles its step. A failed call opens by itself and a session call shows
-// its result in a card, so both keep their output. A streaming thought has no entry and stays.
+// its first line. Failed calls and calls that supply cards keep their output because the Web
+// client shows it without a click. A streaming thought has no entry and stays.
 func brief(items []Item) []Item {
 	for i := range items {
 		item := &items[i]
 		switch {
-		case item.Kind == "tool" && item.Status == "done" && len(item.Output) > detailLimit && (item.CLIKind != "" || !slices.Contains(sessionCalls, item.Name)):
+		case item.Kind == "tool" && item.Status == "done" && len(item.Output) > detailLimit && (item.CLIKind != "" || !slices.Contains(cardCalls, item.Name)):
 			item.Output, item.Truncated = "", true
 		case item.Kind == "thinking" && item.EntryID != 0 && len(item.Text) > detailLimit:
 			line, _, _ := strings.Cut(item.Text, "\n")
