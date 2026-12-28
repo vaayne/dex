@@ -16,6 +16,7 @@ import (
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/host/sysops"
 	"github.com/vaayne/dex/internal/server"
 )
 
@@ -23,18 +24,23 @@ func TestUserManagementRejectsLegacyAndNonAdminAccess(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	root := t.TempDir()
-	admin, err := account.Initialize(ctx, root, confirmTestRecovery)
+	conn, err := db.Open(ctx, filepath.Join(root, "control.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn, err := db.Open(ctx, filepath.Join(root, "control.sqlite"))
+	if err := account.InitializeInstallation(ctx, conn, ""); err != nil {
+		t.Fatal(err)
+	}
+	admin, err := sqlc.New(conn).GetAccessToken(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer conn.Close()
 	sessions := account.NewChats(ctx, conn, root, nil, nil)
 	defer sessions.Close(ctx)
-	srv := httptest.NewServer(server.New(server.Config{AccountDB: conn, AccountChat: sessions.For, Token: "legacy"}))
+	system := sysops.New(sysops.Config{DB: conn, DataDir: root})
+	t.Cleanup(system.Close)
+	srv := httptest.NewServer(server.New(server.Config{AccountDB: conn, AccountChat: sessions.For, System: system}))
 	defer srv.Close()
 	call := func(token, method, path, body string, want int, out any) {
 		t.Helper()
@@ -63,7 +69,7 @@ func TestUserManagementRejectsLegacyAndNonAdminAccess(t *testing.T) {
 	}
 	const path = "/api/settings/users"
 	call("legacy", http.MethodGet, path, "", http.StatusUnauthorized, nil)
-	call(admin, http.MethodPost, "/api/system/backup", "", http.StatusForbidden, nil)
+	call(admin, http.MethodPost, "/api/system/backup", "", http.StatusOK, nil)
 	call(admin, http.MethodPatch, path+"/owner", `{"role":"user"}`, http.StatusForbidden, nil)
 	call(admin, http.MethodPatch, path+"/owner", `{"disabled":true}`, http.StatusForbidden, nil)
 	var invite struct {
@@ -85,6 +91,7 @@ func TestUserManagementRejectsLegacyAndNonAdminAccess(t *testing.T) {
 	call("", http.MethodPost, "/api/claim", claim, http.StatusForbidden, nil)
 	call(invite.ClaimCode, http.MethodGet, "/api/bots", "", http.StatusUnauthorized, nil)
 	call(created.Token, http.MethodGet, path, "", http.StatusForbidden, nil)
+	call(created.Token, http.MethodPost, "/api/system/backup", "", http.StatusForbidden, nil)
 	member, err := account.Authenticate(ctx, sqlc.New(conn), created.Token)
 	if err != nil {
 		t.Fatal(err)
@@ -243,7 +250,8 @@ func TestUserManagementRejectsLegacyAndNonAdminAccess(t *testing.T) {
 	call("", http.MethodPost, "/api/recover", recovery, http.StatusForbidden, nil)
 	call(replacement.Token, http.MethodGet, "/api/bots", "", http.StatusOK, nil)
 	call(replacement.Token, http.MethodGet, path, "", http.StatusForbidden, nil)
-	for _, blocked := range []string{"/api/settings/preview", "/api/automations", "/api/../api/bots", "/install-machine.sh", "/hooks/events/a"} {
+	call("", http.MethodGet, "/install-machine.sh", "", http.StatusOK, nil)
+	for _, blocked := range []string{"/api/settings/preview", "/api/automations", "/api/../api/bots", "/hooks/events/a"} {
 		call(admin, http.MethodGet, blocked, "", http.StatusForbidden, nil)
 	}
 }
@@ -251,11 +259,14 @@ func TestUserManagementRejectsLegacyAndNonAdminAccess(t *testing.T) {
 func TestUserSigningOutOnlyRevokesCurrentDevice(t *testing.T) {
 	t.Parallel()
 	ctx, dir := t.Context(), t.TempDir()
-	token, err := account.Initialize(ctx, dir, confirmTestRecovery)
+	conn, err := db.Open(ctx, filepath.Join(dir, "control.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn, err := db.Open(ctx, filepath.Join(dir, "control.sqlite"))
+	if err := account.InitializeInstallation(ctx, conn, ""); err != nil {
+		t.Fatal(err)
+	}
+	token, err := sqlc.New(conn).GetAccessToken(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -317,4 +328,3 @@ func TestUserSigningOutOnlyRevokesCurrentDevice(t *testing.T) {
 }
 
 // The isolated tests discard the enrollment code unless they test recovery.
-func confirmTestRecovery(string) error { return nil }

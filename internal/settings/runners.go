@@ -315,7 +315,7 @@ func (s *Service) TestRunner(ctx context.Context, id string) (runner.TestResult,
 }
 
 // ProbeRunner tests connectivity for an unsaved or edited environment input without persisting changes.
-func (s *Service) ProbeRunner(ctx context.Context, existingID string, in RunnerInput) (runner.TestResult, error) {
+func (s *Service) ProbeRunner(ctx context.Context, user, existingID string, in RunnerInput) (runner.TestResult, error) {
 	if s.envs == nil {
 		return runner.TestResult{}, errors.New("execution environment manager is not configured")
 	}
@@ -330,6 +330,9 @@ func (s *Service) ProbeRunner(ctx context.Context, existingID string, in RunnerI
 		}
 		if err != nil {
 			return runner.TestResult{}, err
+		}
+		if saved.OwnerID != user {
+			return runner.TestResult{}, runner.ErrRunnerDenied
 		}
 		spec := runner.SpecFromRow(saved)
 		savedSpec = &spec

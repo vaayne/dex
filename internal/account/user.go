@@ -6,14 +6,11 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"errors"
-	"path/filepath"
 	"strings"
 	"time"
 	"uuid"
 
-	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
-	"github.com/vaayne/dex/internal/host/workspacelock"
 )
 
 // Create reserves the name. Only the claimant receives an account credential.
@@ -148,83 +145,6 @@ func Update(ctx context.Context, conn *sql.DB, actor, user, role string, disable
 		return err
 	}
 	return tx.Commit()
-}
-
-// Initialize asks the original owner to save a recovery code before it
-// enables accounts. The offline caller confirms through a private channel.
-func Initialize(ctx context.Context, dir string, confirm func(string) error) (_ string, err error) {
-	if confirm == nil {
-		return "", ErrDenied
-	}
-	lock, err := workspacelock.Acquire(dir)
-	if err != nil {
-		return "", err
-	}
-	defer func() { err = errors.Join(err, workspacelock.Release(lock)) }()
-	conn, err := db.Open(ctx, filepath.Join(dir, "control.sqlite"))
-	if err != nil {
-		return "", err
-	}
-	defer func() { err = errors.Join(err, conn.Close()) }()
-	q := sqlc.New(conn)
-	if err := enrollmentAllowed(ctx, q); err != nil {
-		return "", err
-	}
-	code := newRecoveryCode()
-	if err := confirm(code); err != nil {
-		return "", err
-	}
-	return initialize(ctx, conn, code)
-}
-
-func enrollmentAllowed(ctx context.Context, q *sqlc.Queries) error {
-	legacy, err := q.LegacyAccessAllowed(ctx)
-	if err != nil {
-		return err
-	}
-	if !legacy.Valid || !legacy.Bool {
-		return ErrDenied
-	}
-	return nil
-}
-
-func initialize(ctx context.Context, conn *sql.DB, code string) (string, error) {
-	tx, err := conn.BeginTx(ctx, nil)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = tx.Rollback() }()
-	q := sqlc.New(tx)
-	if err = q.LockOperations(ctx); err != nil {
-		return "", err
-	}
-	if err = enrollmentAllowed(ctx, q); err != nil {
-		return "", err
-	}
-	now := time.Now()
-	if err = q.CreateBotIfMissing(ctx, sqlc.CreateBotIfMissingParams{ID: "default", Name: "Dex", CreatedAt: now.UnixMilli()}); err != nil {
-		return "", err
-	}
-	if err = q.SeedOwnerAccountPreferences(ctx); err != nil {
-		return "", err
-	}
-	if err = storeRecoveryCode(ctx, q, "owner", code, now); err != nil {
-		return "", err
-	}
-	if err = q.RejectLegacyUserInputs(ctx, sqlc.RejectLegacyUserInputsParams{Reason: sql.NullString{String: ErrDenied.Error(), Valid: true}, Now: sql.NullInt64{Int64: now.UnixMilli(), Valid: true}}); err != nil {
-		return "", err
-	}
-	token, err := issueToken(ctx, q, "owner", now.UnixMilli())
-	if err != nil {
-		return "", err
-	}
-	if err = q.RecordAccessChange(ctx, sqlc.RecordAccessChangeParams{ActorID: "owner", UserID: "owner", Action: "initialize", Kind: "user", ResourceID: "owner", CreatedAt: now.UnixMilli()}); err != nil {
-		return "", err
-	}
-	if err = tx.Commit(); err != nil {
-		return "", err
-	}
-	return token, nil
 }
 
 func issueToken(ctx context.Context, q *sqlc.Queries, id string, now int64) (string, error) {

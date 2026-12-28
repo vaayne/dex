@@ -16,6 +16,6 @@ END;
 
 -- +goose Down
 CREATE TEMP TABLE reject_runner_handoff_downgrade (blocked INTEGER CHECK (blocked=0)) STRICT;
-INSERT INTO reject_runner_handoff_downgrade SELECT id FROM account_enrollment;
+INSERT INTO reject_runner_handoff_downgrade SELECT 1 FROM users WHERE id<>'owner';
 DROP TABLE reject_runner_handoff_downgrade;
 DROP TRIGGER require_runner_handoff_cleanup;

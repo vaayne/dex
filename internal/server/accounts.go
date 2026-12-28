@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"net/http"
 	"path"
@@ -35,6 +36,12 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 		limited := small
 		admin := false
 		switch pattern {
+		case "GET /hooks/":
+			writeError(w, http.StatusForbidden, "unsupported webhook path")
+			return
+		case "", "GET /api/":
+			mux.ServeHTTP(w, r)
+			return
 		case "POST /api/claim":
 			if _, err := r.Cookie(sessionCookie); err == nil || r.Header.Get("Authorization") != "" {
 				writeError(w, http.StatusForbidden, "use a signed-out browser to claim an account")
@@ -79,8 +86,7 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 			"POST /api/bots/{botId}/channels/telegram/managed",
 			"GET /api/bots/{botId}/channels/telegram/managed/{setupId}",
 			"DELETE /api/bots/{botId}/channels/telegram/managed/{setupId}":
-			writeError(w, http.StatusForbidden, "the host Telegram Manager is unavailable in account mode")
-			return
+			admin = true
 		case "GET /api/system/status", "GET /api/settings/runners/ssh-config", "POST /api/system/backup":
 			admin = true
 		case "GET /api/bots/{botId}/runners", "GET /api/directories", "GET /api/bots/{botId}/projects":
@@ -97,24 +103,33 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 			"GET /api/settings/docker-runners", "POST /api/settings/docker-runners",
 			"GET /api/settings/docker-runners/{runnerId}", "DELETE /api/settings/docker-runners/{runnerId}",
 			"POST /api/settings/docker-runners/{runnerId}/start", "POST /api/settings/docker-runners/{runnerId}/stop":
-			writeError(w, http.StatusForbidden, "Docker Runner host operations are unavailable in account mode")
-			return
+			admin = true
 		case "POST /api/maintenance", "DELETE /api/maintenance",
 			"PUT /api/system/settings", "POST /api/system/check-update", "POST /api/system/upgrade",
-			"POST /api/system/restart", "POST /api/system/cancel", "GET /api/system/logs",
-			"POST /api/settings/oar-runtimes", "POST /api/settings/oar-setup", "GET /api/settings/preview", "PUT /api/settings/preview",
-			"POST /api/settings/runners/probe":
-			writeError(w, http.StatusForbidden, "host operations are unavailable in account mode")
-			return
+			"POST /api/system/restart", "POST /api/system/cancel", "GET /api/system/logs":
+			admin = true
+		case "POST /api/settings/runners/probe":
+			admin = true
+		case "POST /api/settings/oar-runtimes", "POST /api/settings/oar-setup":
+			if h.AccountChat == nil {
+				writeError(w, http.StatusServiceUnavailable, "CLI runtimes unavailable")
+				return
+			}
+		case "GET /api/settings/preview", "PUT /api/settings/preview":
+			if h.Settings == nil || h.Settings.Previews == nil {
+				writeError(w, http.StatusForbidden, previewsDisabled.Error)
+				return
+			}
+			admin = true
+		case "GET /api/settings/runners/{runnerId}/resources", "GET /api/settings/runners/{runnerId}/desktop":
 		case "DELETE /api/settings/runners/{runnerId}", "POST /api/settings/runners/{runnerId}/test",
-			"GET /api/settings/runners/{runnerId}/resources", "GET /api/settings/runners/{runnerId}/desktop",
 			"POST /api/settings/runners/{runnerId}/forget-host-key", "POST /api/settings/runners/{runnerId}/pairing",
 			"DELETE /api/settings/runners/{runnerId}/pairing":
 			if h.Runners == nil {
 				writeError(w, http.StatusServiceUnavailable, "personal runners unavailable")
 				return
 			}
-		case "POST /api/cli/mcp":
+		case "POST /api/cli/mcp", "GET /", "GET /install-machine.sh", "GET /machine-release/{file}":
 			mux.ServeHTTP(w, r)
 			return
 		case "POST /hooks/events/{id}":
@@ -170,7 +185,10 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 				writeError(w, http.StatusForbidden, "sessions unavailable")
 				return
 			}
-		case "GET " + mcpStartPath, "GET " + mcpCallbackPath,
+		case "GET " + mcpCallbackPath:
+			mux.ServeHTTP(w, r)
+			return
+		case "GET " + mcpStartPath,
 			"POST /api/integrations/mcp", "GET /api/integrations/mcp/{name}",
 			"PUT /api/integrations/mcp/{name}", "DELETE /api/integrations/mcp/{name}",
 			"PUT /api/integrations/mcp/{name}/enabled", "POST /api/integrations/mcp/{name}/oauth",
@@ -209,11 +227,13 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 			"PUT /api/settings/plugins/{name}/enabled", "PUT /api/settings/plugins/{name}/tools/scope",
 			"PUT /api/settings/plugins/{name}/tools/config", "PUT /api/settings/plugins/{name}/tools/secrets/{secret}",
 			"GET /api/bots/{botId}/integrations/plugin-tools", "PUT /api/bots/{botId}/integrations/plugin-tools":
-			writeError(w, http.StatusForbidden, "host plugins require an isolated account runtime")
-			return
+			admin = true
+			if h.PluginHost == nil {
+				writeError(w, http.StatusServiceUnavailable, "plugins unavailable")
+				return
+			}
 		case "GET /api/settings/onepassword", "PUT /api/settings/onepassword":
-			writeError(w, http.StatusForbidden, "1Password requires an isolated account runtime")
-			return
+			admin = true
 		case "GET /api/health", "GET /api/settings/sharing", "PUT /api/settings/sharing", "POST /api/bots/{botId}/archive":
 		case "PATCH /api/settings/users/{userId}", "GET /api/settings/users", "POST /api/settings/users", "PUT /api/settings/users/grants":
 			admin = true
@@ -234,6 +254,14 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 			return
 		}
 		token := requestToken(r)
+		if token == "" {
+			writeError(w, http.StatusUnauthorized, signIn)
+			return
+		}
+		if h.AccountDB == nil {
+			writeError(w, http.StatusServiceUnavailable, "account storage unavailable")
+			return
+		}
 		user, err := account.Authenticate(r.Context(), sqlc.New(h.AccountDB), token)
 		if errors.Is(err, account.ErrDenied) {
 			writeError(w, http.StatusUnauthorized, signIn)
@@ -247,9 +275,12 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 			writeError(w, http.StatusForbidden, "admin required")
 			return
 		}
-		identity := requestIdentity{id: user.ID, role: user.Role, defaultBotID: user.DefaultBotID, enrolled: true}
+		identity := requestIdentity{id: user.ID, role: user.Role, defaultBotID: user.DefaultBotID}
 		ctx := pluginhost.WithEventUser(context.WithValue(r.Context(), identityKey{}, identity), user.ID)
 		if pattern == "POST /api/integrations/mcp/{name}/oauth" || pattern == "POST /api/bots/{botId}/integrations/mcp/{name}/oauth" {
+			ctx = context.WithValue(ctx, mcpOAuthRequestKey{}, mcpOAuthOrigin{origin: r.Header.Get("Origin"), host: r.Host, credential: sha256.Sum256([]byte(token))})
+		}
+		if pattern == "PUT /api/settings/preview" {
 			ctx = context.WithValue(ctx, mcpOAuthRequestKey{}, mcpOAuthOrigin{origin: r.Header.Get("Origin"), host: r.Host})
 		}
 		if pattern == "POST /api/session/recovery-code" {
@@ -272,7 +303,7 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 }
 
 func (h *handler) ListUsers(ctx context.Context, _ api.ListUsersRequestObject) (api.ListUsersResponseObject, error) {
-	if user := requester(ctx); !user.enrolled || user.role != "admin" {
+	if user := requester(ctx); user.role != "admin" {
 		return api.ListUsers403JSONResponse{}, nil
 	}
 	q := sqlc.New(h.AccountDB)
@@ -303,7 +334,7 @@ func (h *handler) ListUsers(ctx context.Context, _ api.ListUsersRequestObject) (
 
 func (h *handler) CreateUser(ctx context.Context, req api.CreateUserRequestObject) (api.CreateUserResponseObject, error) {
 	actor := requester(ctx)
-	if !actor.enrolled || actor.role != "admin" || req.Body == nil {
+	if actor.role != "admin" || req.Body == nil {
 		return api.CreateUser403JSONResponse{}, nil
 	}
 	code, err := account.Create(ctx, h.AccountDB, actor.id, req.Body.Name, string(req.Body.Role))
@@ -365,7 +396,7 @@ func (h *handler) RecoverAccount(ctx context.Context, req api.RecoverAccountRequ
 
 func (h *handler) SetUserGrant(ctx context.Context, req api.SetUserGrantRequestObject) (api.SetUserGrantResponseObject, error) {
 	actor := requester(ctx)
-	if !actor.enrolled || actor.role != "admin" || req.Body == nil {
+	if actor.role != "admin" || req.Body == nil {
 		return api.SetUserGrant403JSONResponse{}, nil
 	}
 	g := account.Grant{Actor: actor.id, User: req.Body.UserId, Kind: string(req.Body.Kind), ID: req.Body.ResourceId}

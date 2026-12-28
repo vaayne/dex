@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"net/http"
 
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/event"
@@ -22,9 +23,13 @@ func eventUser(ctx context.Context) string {
 	return cmp.Or(user, "owner")
 }
 
-// NewAccountEvents loads only Dex's embedded webhook implementation.
-func NewAccountEvents(ctx context.Context, conn *sql.DB, events *event.Service, credentials *vault.Store, dir string, execution *event.AccountAuthorization) (*Service, error) {
-	service, err := New(ctx, conn, events, credentials, dir, []Builtin{{Source: plugins.Source("webhook")}}, nil)
+// NewAccountEvents uses the same host plugin catalog for administration and
+// keeps Event subscription execution subject to account grants.
+func NewAccountEvents(ctx context.Context, conn *sql.DB, events *event.Service, credentials *vault.Store, dir string, builtins []Builtin, client *http.Client, execution *event.AccountAuthorization) (*Service, error) {
+	if len(builtins) == 0 {
+		builtins = []Builtin{{Source: plugins.Source("webhook")}}
+	}
+	service, err := New(ctx, conn, events, credentials, dir, builtins, client)
 	if err != nil {
 		return nil, err
 	}

@@ -20,8 +20,20 @@ WHERE s.id = 1 AND n.id = 1 AND EXISTS (SELECT 1 FROM account_enrollment);
 
 -- +goose Down
 CREATE TEMP TABLE reject_personal_settings_downgrade (blocked INTEGER CHECK (blocked = 0)) STRICT;
-INSERT INTO reject_personal_settings_downgrade SELECT id FROM account_enrollment;
+INSERT INTO reject_personal_settings_downgrade SELECT 1 FROM users WHERE id<>'owner';
 DROP TABLE reject_personal_settings_downgrade;
+
+UPDATE system_settings
+SET (provider_groups, context_window) = (
+    SELECT provider_groups, context_window FROM account_preferences WHERE user_id='owner'
+)
+WHERE id=1 AND EXISTS (SELECT 1 FROM account_preferences WHERE user_id='owner');
+
+UPDATE notification_settings
+SET (quiet_hours_start, quiet_hours_end, quiet_hours_timezone) = (
+    SELECT quiet_hours_start, quiet_hours_end, quiet_hours_timezone FROM account_preferences WHERE user_id='owner'
+)
+WHERE id=1 AND EXISTS (SELECT 1 FROM account_preferences WHERE user_id='owner');
 
 DROP TABLE account_deleted_providers;
 DROP TABLE account_preferences;

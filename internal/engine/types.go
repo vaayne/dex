@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/vaayne/dex/internal/runner"
+	"github.com/vaayne/dex/internal/runner/outbound"
 	"github.com/vaayne/dex/internal/vault"
 )
 
@@ -89,6 +90,7 @@ type Input struct {
 	OwnerInput bool
 	// AccountChannel marks an input with a checked workspace delivery receipt.
 	AccountChannel bool
+	AccountMonitor bool
 	// TaskDelivery marks the current responsible Session of an active Task.
 	TaskDelivery bool
 	// TaskAttention marks a checked account Task wake for the assignee Main.
@@ -175,6 +177,8 @@ type Config struct {
 	BashTimeout       time.Duration
 	CLITimeout        time.Duration
 	CLIRunners        *runner.Runners
+	// AccountRemoteCLI resolves only the configured account's current enrollment.
+	AccountRemoteCLI func(context.Context, string) (*outbound.Client, error)
 	// OpenUpload opens a Bot upload by ID and reports the type detected from its content.
 	OpenUpload func(botID, uploadID string) (io.ReadCloser, Attachment, error)
 	// CLITurn runs or recovers the claimed CLI turn for one admitted request.

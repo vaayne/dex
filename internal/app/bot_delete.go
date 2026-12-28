@@ -13,19 +13,8 @@ import (
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/runner"
+	"github.com/vaayne/dex/internal/session"
 )
-
-// startBotDeletion registers cleanup before Close waits. If shutdown has already
-// begun, the caller still owns the reservation and the receipt is retried at startup.
-func (a *App) startBotDeletion(cleanup func()) bool {
-	a.deletionMu.Lock()
-	defer a.deletionMu.Unlock()
-	if a.deletionClosed {
-		return false
-	}
-	a.wg.Go(cleanup)
-	return true
-}
 
 func pendingBotDeletion(row sqlc.BotDeletion) (db.DeletedBot, error) {
 	d := db.DeletedBot{BotID: row.BotID, RunnerID: row.RunnerID, RunnerSandboxID: row.RunnerSandboxID}
@@ -33,28 +22,18 @@ func pendingBotDeletion(row sqlc.BotDeletion) (db.DeletedBot, error) {
 	return d, err
 }
 
-func reconcileBotDeletion(ctx context.Context, dataDir string, q *sqlc.Queries, native *engine.Bots, envs *runner.Manager, pairing *pairing.Service, cancelMCP func(string), d db.DeletedBot, lease *engine.DeleteLease) {
+func reconcileBotDeletion(ctx context.Context, dataDir string, q *sqlc.Queries, envs *runner.Manager, pairing *pairing.Service, d db.DeletedBot) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	id := d.BotID
 	pairing.StopChannels(id)
-	if cancelMCP != nil {
-		cancelMCP(id)
-	}
-	closeBot := func() error {
-		if lease != nil {
-			return lease.CommitClose(ctx)
-		}
-		return native.CloseDeletedBot(ctx, id)
-	}
 	steps := []struct {
 		name string
 		run  func() error
 	}{
-		{"close runtime", closeBot},
 		{"release sandbox", func() error { return envs.ReleaseDeletedBot(ctx, id, d.RunnerID, d.RunnerSandboxID) }},
 		{"remove Bot home", func() error { return bot.RemoveBotHome(dataDir, id) }},
-		{"remove Bot memory", func() error { return native.RemoveBotMemory(ctx, id) }},
+		{"remove Bot memory", func() error { return engine.RemoveBotMemory(ctx, dataDir, id) }},
 		{"remove legacy vault files", func() error { return bot.RemoveBotLegacyVaultFiles(dataDir, d.LegacyVaultFiles) }},
 		{"finish cleanup receipt", func() error { return q.FinishBotDeletion(ctx, id) }},
 	}
@@ -70,5 +49,23 @@ func reconcileBotDeletion(ctx context.Context, dataDir string, q *sqlc.Queries, 
 			}
 			return
 		}
+	}
+}
+
+func reconcilePendingBotDeletions(ctx context.Context, q *sqlc.Queries, sessions *session.Service) {
+	rows, err := q.ListBotDeletions(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			slog.WarnContext(ctx, "list Bot deletions", "err", err)
+		}
+		return
+	}
+	for _, row := range rows {
+		deleted, err := pendingBotDeletion(row)
+		if err != nil {
+			slog.WarnContext(ctx, "invalid Bot deletion receipt", "bot", row.BotID)
+			continue
+		}
+		sessions.ReconcileBotDeletion(ctx, deleted)
 	}
 }

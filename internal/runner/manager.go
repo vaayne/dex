@@ -39,6 +39,7 @@ type ManagerConfig struct {
 	DataDir string
 	// Queries reads bots and environments. Probes work without it; Open, Stamp, and the bot methods need it.
 	Queries    *sqlc.Queries
+	Runners    *Runners
 	DB         *sql.DB
 	SSHProgram string
 	E2BAPIURL  string
@@ -63,7 +64,10 @@ var _ Provider = (*Manager)(nil)
 func NewManager(cfg ManagerConfig) *Manager {
 	dataDir := filepath.Clean(cfg.DataDir)
 	pienv := newPiEnvRuntime(dataDir, cfg.SSHProgram)
-	runners := newRunners(cfg.Queries)
+	runners := cfg.Runners
+	if runners == nil {
+		runners = newRunners(cfg.Queries)
+	}
 	e2b := newE2BRuntime(cfg.Queries, cfg.E2BAPIURL, cfg.E2BEnvdURL)
 	return &Manager{
 		docker:  &DockerRunners{db: cfg.DB, q: cfg.Queries, runners: runners},

@@ -1,21 +1,11 @@
 # Accounts
 
-Stop Dex and run `dex account enroll --data-dir PATH` from a private terminal.
-Save the recovery code in your private vault before you confirm enrollment.
-After enrollment, save the access token in the vault, start Dex, and sign in.
-The enrollment command uses the controlling terminal for both credentials.
-It holds the data directory lock while it confirms enrollment and issues the
-first owner token. The transaction preserves the default Bot and prevents a second
-enrollment. It settles pending user inputs from the legacy server as
-unanswered. Their history remains available and enrollment gives them no
-execution grant.
-
-The CLI selects the account services from the enrollment record in the data
-directory. One enrolled administrator and multiple enrolled users use the
-same routes and services. A data directory that has never been enrolled
-continues to use the legacy single-user service.
-The API requires a user token even on loopback. Sign-in, sign-out, claims
-and recovery have their own credential rules.
+Dex starts with one administrator. Run `dex token` on the host and use the
+access token to sign in. Existing installations keep their stored token.
+The server links its digest to the initial administrator and verifies it
+with the same account checks that apply to other credentials. The API
+requires a user credential on loopback. Sign-in, sign-out, claims and
+recovery have their own credential rules.
 
 ## Account claims
 
@@ -42,11 +32,6 @@ members cannot sign in again with the exposed tokens.
 
 ## Personal recovery
 
-Offline enrollment confirms that the owner saved a recovery code before
-it issues the first personal token. The directory lock covers confirmation
-and the enrollment transaction. Canceling confirmation leaves the legacy
-account eligible for enrollment.
-
 A signed-in holder can open **Settings → General → Account** and create
 a one-time recovery code. The page uses `POST /api/session/recovery-code`.
 The server stores only the digest. The code expires after one year. An
@@ -65,8 +50,9 @@ the replacement token.
 credential. A browser credential cannot start another session. **Sign out**
 in **Settings → General → Account** revokes the credential in the current
 cookie, clears the cookie, and reloads the Web console. Other browser
-sessions can continue. A cookie from the earlier preview contains the
-personal token itself. Signing out with that cookie revokes that token.
+sessions can continue. If an earlier browser stored the access token itself
+in the session cookie, sign-out clears the cookie. Recovery revokes the
+access token and all its browser sessions.
 
 ## Ownership
 
@@ -105,6 +91,20 @@ watermark. Channel keys and native execution IDs are unique within a user
 and Bot. Event source keys are unique per user. Old Sessions belong to
 `owner`. The migrations remove no application columns or files.
 
+The [installation migration](../../internal/db/migrations/20261228160020_account_installation.sql)
+removes the startup switch used by earlier Draft builds. It retains existing
+account credentials and workspace IDs. An earlier Draft might have deleted
+the original access token when the operator enabled accounts. Sign in with
+the remaining account credential or its recovery code in that case.
+
+Run an explicit schema rollback before you start a pre-account release.
+Rollback checks for other user IDs and other owners before it removes
+account data. A disabled account still blocks rollback. Archived Bots
+also block rollback because an old release would open them as active Bots.
+For a downgrade to the previous Draft, the migration restores its
+account startup marker if account credentials exist. A rollback to the
+pre-account schema retains the original access token if it is still valid.
+
 ## Access and execution
 
 An owner can use a resource without a grant. The owner must first permit
@@ -127,17 +127,19 @@ use the same account scope. Administrators can manage Users and Sharing.
 An administrator can discover the host's SSH configuration. The response
 includes configured aliases and candidate identity file paths. It contains
 no private key contents. A user cannot call this operation.
-Other host controls and host plugin execution remain restricted in account mode.
+Administrators can use the host maintenance and update controls,
+read system operation logs, create database snapshots and browse host
+project directories outside Dex's private data directory. They can also
+configure HTTPS Previews and manage Docker Runner hosts. A Preview link
+can be opened by the administrator who created it in an authorized turn.
+Administrators can configure host plugins and manage the Telegram Manager.
+Managed Telegram setup is available on Bots they own. A pending setup keeps
+the initiating administrator's login epoch and cannot install a credential
+after that authorization changes.
 The OpenAPI coverage table records route and permission coverage. A route
 probe establishes that the request reaches the designated handler. Each
 feature's tests establish the supported behavior. Earlier batch results
 record the state at their respective commits.
-
-An unregistered database still starts the legacy single-user service.
-Enrolled and legacy installations still use separate startup and routing
-paths. Physical Apple and Android devices, external non-production
-services, and a complete old data directory restore need environment
-verification.
 
 The server checks execution access separately. Shared Runner assignments
 require verified cleanup before the first handoff and every reassignment.
@@ -164,9 +166,8 @@ The host operating system is a separate trust boundary. A local Runner or
 host plugin runs with the Dex process user's OS permissions and can read
 files that user can access. Dex provides no per-account OS sandbox for this
 execution. An operator who can read host files can also read a control
-database backup. The administrator can create a backup through the API. The response
-contains the snapshot name, size and creation time. The snapshot file
-uses mode 0600 and stays on the host.
+database backup. An administrator can create a backup through the API. The response contains the snapshot name, size and creation time.
+The snapshot file uses mode 0600 and stays on the host.
 
 ## Personal Runners
 
@@ -212,9 +213,11 @@ the personal Prompt tools during that input. The account's Dex transcript
 supplies context to the next CLI input. Dex closes the OAR handle and
 expires the grant when the input ends.
 
-Administrators can read the control process version, start time and
-status. They cannot read host paths, logs or backup names. Host
-maintenance, update, backup, OAR setup and Preview settings return 403.
+The host status and maintenance APIs require an administrator. Backup
+and status responses list snapshot metadata. The host filesystem controls
+access to the snapshot itself. Local OAR discovery and setup require an
+administrator. Users can discover and set up OAR on their own enrolled
+Runner.
 
 Each user has one Engine with a separate catalog and Memory repository.
 The original account uses the original data directory and Bot IDs.
@@ -283,7 +286,8 @@ authorization.
 Users can list, create, resume and stop quiet Task wait Monitors through
 their own Delivery Sessions. The original delivery grant must still be
 valid. The Monitor detail route can read a stored scheduled check command
-for the same account and Session. Account mode keeps the host Monitor scheduler off.
+for the same account and Session. Host command Monitors also require a
+current administrator grant and an authorized local Runner.
 
 Automation settings, runs and results belong to the account that creates
 the Automation. Manual and scheduled runs use the account's Bot workspace
@@ -324,13 +328,14 @@ Never restore an old control database over a directory with newer private
 files. A pre-upgrade backup can still contain the old access token. Keep
 the upgraded directory separate for recovery.
 
-Enrollment removes the stored host token and records enrollment even if all
-login token records are later removed. The server
-at `bf08c7b7` always tries to create the default Bot at startup. A database
-trigger rejects that insert even if the Bot already exists. The guard also
-applies to snapshots from `VACUUM INTO`. This check depends on the startup
-sequence of that version. Keep older binaries and direct database readers
-away from account data.
+The current server removes the stored token when the initial
+administrator's login epoch changes. For example, recovery increments
+the epoch and returns a replacement token. The original token remains
+invalid after restart and is absent from a subsequent schema rollback.
+The old release at `bf08c7b7` attempts to create the default Bot on startup.
+The account schema rejects that insert when there is account data. This
+guard also applies to snapshots from `VACUUM INTO`. Keep old binaries and
+direct database readers away from an account data directory.
 
 ## Personal settings and Bot avatars
 
@@ -347,9 +352,9 @@ Each account has a separate context limit, Quiet Hours schedule and Provider
 group configuration. The limit applies to the account's API models. A
 Provider group can reference an OAR Provider that the caller owns. Changing
 a group does not start an OAR runtime.
-Quiet Hours are available for readback. Account channel delivery still
-requires isolated channel bindings. Both 1Password operations return 403
-because the host CLI connection does not have per-account credentials.
+Account channel delivery requires an authorized workspace binding. The
+administrator can manage the host 1Password connection. Members cannot
+query its status or change it.
 
 A Bot owner can upload an avatar to the database. A user with an active
 Bot grant can read the image. When the grant ends, the image request
@@ -361,8 +366,8 @@ Each account configures Telegram, Feishu, and WeChat in its own Bot
 workspace. Other accounts that share the Bot cannot read or change those
 settings or select its notification targets. The API omits credentials.
 The control Vault stores new platform credentials under the workspace
-runtime ID. Existing settings remain visible to the original owner. Save
-the configuration again to activate an existing channel in AccountMode.
+runtime ID. Existing settings remain visible to the original owner. Dex
+restores valid workspace channel connections on startup.
 
 A verified Telegram or Feishu webhook goes to the workspace that installed
 the credentials. WeChat uses the account's QR login and polling worker.
@@ -373,9 +378,10 @@ save the channel configuration again to start its transport.
 
 Channel approvals require the account that requested the change. The
 confirmation checks its grants again before it writes settings. The
-host Telegram Manager and its managed setup operations return 403 in
-AccountMode. Legacy channel menus and automatic IM notifications from
-AccountMode Automations still require separate support.
+host Telegram Manager and managed setup require an administrator. Private
+feedback uses a scoped delivery receipt and clears the draft after
+terminal delivery. Legacy channel menus and automatic IM notifications
+from Automations still require compatibility work.
 
 ## Skills and Vault
 
@@ -415,4 +421,6 @@ New account browser logins use a SameSite=Lax cookie for the OAuth
 return. Sign in again if the browser has a Strict cookie from an older
 version. The callback checks the original host and the browser binding. The commit checks the
 declaration and access version again before storing the encrypted token.
-Host plugin installation, source, settings, secrets, and tools return 403.
+Host plugin installation, source, settings, secrets, and tools require
+an administrator. The application checks the initiating account before
+it opens host access.

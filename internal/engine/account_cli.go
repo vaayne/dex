@@ -46,11 +46,17 @@ func (s AccountCLITurn) allows(ctx context.Context, user, runnerID string) bool 
 // GrantAccountCLIMCP exposes only context-aware tools registered by the account
 // Harness. Every invocation keeps the initiating native input's authorization.
 func (b *Bots) GrantAccountCLIMCP(ctx context.Context, a *CLIMCP, source TaskContext, pin *CLIBinding, scope AccountCLITurn) (func(), error) {
-	if pin.remote == nil || scope.Runner != pin.RunnerID || scope.Authorize == nil || scope.Dispatched == nil || scope.Authorize(ctx) != nil {
+	if scope.Runner != pin.RunnerID || scope.Authorize == nil || scope.Dispatched == nil || scope.Authorize(ctx) != nil {
 		return nil, ErrInvalidInput
 	}
-	ready := pin.remote.Info()
-	if ready.CLIMCPURL == "" {
+	endpoint, command := a.url, a.executable
+	if pin.RunnerID != runner.LocalID {
+		if pin.remote == nil {
+			return nil, ErrInvalidInput
+		}
+		endpoint, command = pin.remote.Info().CLIMCPURL, ""
+	}
+	if endpoint == "" {
 		return nil, nil
 	}
 	b.mu.Lock()
@@ -63,7 +69,7 @@ func (b *Bots) GrantAccountCLIMCP(ctx context.Context, a *CLIMCP, source TaskCon
 	if len(tools) == 0 {
 		return nil, nil
 	}
-	bridge, revoke := a.grantScoped(ctx, tools, source, vault.Snapshot{}, "", ready.CLIMCPURL, b.config.DataDir, "", &scope)
+	bridge, revoke := a.grantScoped(ctx, tools, source, vault.Snapshot{}, command, endpoint, b.config.DataDir, "", &scope)
 	pin.bridge = bridge
 	return revoke, nil
 }

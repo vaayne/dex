@@ -3,7 +3,8 @@ SELECT providers.id, providers.name, args, runner_id, models
 FROM providers
 JOIN users ON users.id = providers.owner_id
 WHERE users.id = @user_id AND users.disabled_at IS NULL
-  AND api = 'oar' AND runner_id NOT IN ('', 'local') AND models <> ''
+  AND api = 'oar' AND models <> ''
+  AND (runner_id NOT IN ('', 'local') OR users.role = 'admin')
 ORDER BY providers.name, providers.id;
 
 -- name: SaveAccountCLIProvider :one

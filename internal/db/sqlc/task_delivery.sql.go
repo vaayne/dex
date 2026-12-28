@@ -13,7 +13,6 @@ import (
 const accountTranscriptSession = `-- name: AccountTranscriptSession :one
 SELECT s.id, s.bot_id, s.channel_key, s.execution_id, s.created_at, s.title, s.model_provider, s.model_id, s.thinking_level, s.abort_pending, s.cwd, s.forked_from, s.parent_id, s.runner_id, s.seen_at, s.user_id FROM sessions s
 WHERE s.id = ?1 AND s.user_id = ?2 AND s.bot_id = ?3
-  AND (s.channel_key = 'main' OR s.channel_key LIKE 'chat:%' OR s.channel_key LIKE 'event:%')
   AND NOT EXISTS (SELECT 1 FROM submissions x WHERE x.session_id = s.id AND x.source = 'dream')
 `
 
@@ -265,12 +264,42 @@ func (q *Queries) HasTaskDeliveryHistory(ctx context.Context, sessionID int64) (
 	return exists, err
 }
 
+const listAccountRecoveryAborts = `-- name: ListAccountRecoveryAborts :many
+SELECT w.runtime_id, s.execution_id
+FROM sessions s JOIN bot_workspaces w ON w.user_id = s.user_id AND w.bot_id = s.bot_id
+WHERE s.user_id = ? AND s.abort_pending != 0 AND s.execution_id IS NOT NULL
+`
+
+type ListAccountRecoveryAbortsRow struct {
+	RuntimeID   string        `json:"runtime_id"`
+	ExecutionID sql.NullInt64 `json:"execution_id"`
+}
+
+func (q *Queries) ListAccountRecoveryAborts(ctx context.Context, userID string) ([]ListAccountRecoveryAbortsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAccountRecoveryAborts, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAccountRecoveryAbortsRow{}
+	for rows.Next() {
+		var i ListAccountRecoveryAbortsRow
+		if err := rows.Scan(&i.RuntimeID, &i.ExecutionID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAccountTaskStopPendingSessions = `-- name: ListAccountTaskStopPendingSessions :many
-SELECT s.id FROM sessions s WHERE s.abort_pending != 0 AND EXISTS (
-    SELECT 1 FROM task_sessions link
-    JOIN task_delivery_grants g ON g.task_id = link.task_id AND g.user_id = link.user_id
-    WHERE link.session_id = s.id AND link.user_id = s.user_id
-)
+SELECT id FROM sessions WHERE abort_pending != 0
 `
 
 func (q *Queries) ListAccountTaskStopPendingSessions(ctx context.Context) ([]int64, error) {

@@ -25,7 +25,7 @@ func TestUserManagesAccountPersonalSettings(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	dir := t.TempDir()
-	owner, err := account.Initialize(ctx, dir, confirmTestRecovery)
+	owner, err := installationTokenForTest(ctx, dir)
 	if err != nil {
 		t.Fatal(err)
 	}

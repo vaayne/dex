@@ -35,7 +35,7 @@ export function buildNavigationModel(input: {
 export function useNavigationModel() {
   const bots = useQuery(listBotsOptions());
   const health = useQuery(getHealthOptions());
-  const hostControls = health.isSuccess && health.data.manageUsers === undefined;
+  const hostControls = health.data?.role === "admin";
   const board = useQuery(boardAttentionOptions());
   const held = useQuery(heldEventsOptions());
   const settings = useQuery(getSettingsOptions());

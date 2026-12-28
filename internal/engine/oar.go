@@ -15,6 +15,7 @@ import (
 	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/internal/cliproc"
 	"github.com/vaayne/dex/internal/dexoar"
+	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
@@ -159,8 +160,11 @@ func (a *Bots) promptOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stream 
 		return "", err.Error()
 	}
 	mode := caps.bridgeMode(b)
-	if p.Request.AccountGrant != "" {
-		// Use HTTP for account turns so the per-turn credential stays in memory.
+	if p.Request.AccountGrant != "" && mode == oarTokenFile {
+		mode = ""
+	}
+	if p.Request.AccountGrant != "" && b.RunnerID != runner.LocalID {
+		// Remote account turns use HTTP without writing a credential on the Runner.
 		mode = ""
 		if b.bridge != nil && !caps.refuses("mcpServers") && !caps.refuses("mcpServerCredentials") && slices.Contains(caps.MCPTransports, "http") {
 			mode = oarHTTP

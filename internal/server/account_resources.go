@@ -14,8 +14,11 @@ import (
 
 	"github.com/vaayne/dex/internal/account"
 	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/bot"
+	"github.com/vaayne/dex/internal/change"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/runner/outbound"
 	"github.com/vaayne/dex/internal/settings"
 	"modernc.org/sqlite"
@@ -28,24 +31,43 @@ func accountBot(b sqlc.Bot, user string) api.Bot {
 		out.Instructions, out.MainInstructions, out.WorkInstructions = b.Instructions, b.MainInstructions, b.WorkInstructions
 		out.Provider, out.ModelID = b.ModelProvider, b.ModelID
 		out.FallbackProvider, out.FallbackModelID = b.FallbackProvider, b.FallbackModelID
+		out.ThinkingLevel = b.ThinkingLevel
+		out.Workdir = bot.Workdir{RunnerID: b.RunnerID, Path: b.Cwd}
+		if b.ContextWindow.Valid {
+			out.ContextWindow = new(int(b.ContextWindow.Int64))
+		}
 	}
 	return out
 }
 
 func (h *accountHandler) CreateBot(ctx context.Context, req api.CreateBotRequestObject) (api.CreateBotResponseObject, error) {
 	b := req.Body
-	if b == nil || strings.TrimSpace(b.Name) == "" || invalidAccountFallback(b.FallbackProvider, b.FallbackModelId) || deref(b.Avatar) != "" || b.ThinkingLevel != nil && *b.ThinkingLevel != "" {
+	if b == nil || strings.TrimSpace(b.Name) == "" || invalidAccountFallback(b.FallbackProvider, b.FallbackModelId) || b.ThinkingLevel != nil && !b.ThinkingLevel.Valid() {
 		return nil, errInvalid
+	}
+	avatar, err := bot.CleanAvatar(deref(b.Avatar), "", false)
+	if err != nil {
+		return nil, err
 	}
 	user := accountID(ctx)
 	fallbackProvider, fallbackModel := nullableText(b.FallbackProvider), nullableText(b.FallbackModelId)
 	if (fallbackProvider.Valid || fallbackModel.Valid) && fallbackModel.String == "" {
 		fallbackProvider, fallbackModel = sql.NullString{Valid: true}, sql.NullString{Valid: true}
 	}
-	row, err := sqlc.New(h.AccountDB).AddAccountBot(ctx, sqlc.AddAccountBotParams{ID: uuid.NewV7().String(), OwnerID: user, Name: strings.TrimSpace(b.Name), ModelProvider: deref(b.Provider), ModelID: deref(b.ModelId), Instructions: deref(b.Instructions), MainInstructions: deref(b.MainInstructions), WorkInstructions: deref(b.WorkInstructions), CreatedAt: time.Now().UnixMilli(), FallbackProvider: fallbackProvider, FallbackModelID: fallbackModel})
+	var thinking string
+	if b.ThinkingLevel != nil {
+		thinking = string(*b.ThinkingLevel)
+	}
+	row, err := sqlc.New(h.AccountDB).AddAccountBot(ctx, sqlc.AddAccountBotParams{
+		ID: uuid.NewV7().String(), OwnerID: user, Name: strings.TrimSpace(b.Name), Avatar: avatar,
+		ModelProvider: deref(b.Provider), ModelID: deref(b.ModelId), ThinkingLevel: thinking,
+		Instructions: deref(b.Instructions), MainInstructions: deref(b.MainInstructions), WorkInstructions: deref(b.WorkInstructions),
+		CreatedAt: time.Now().UnixMilli(), FallbackProvider: fallbackProvider, FallbackModelID: fallbackModel,
+	})
 	if err != nil {
 		return nil, err
 	}
+	h.Changes.PublishFor(user, change.TopicBots, change.TopicBoard)
 	return api.CreateBot201JSONResponse(accountBot(row, user)), nil
 }
 
@@ -57,14 +79,108 @@ func nullableText(v *string) sql.NullString { return sql.NullString{String: dere
 
 func (h *accountHandler) UpdateBot(ctx context.Context, req api.UpdateBotRequestObject) (api.UpdateBotResponseObject, error) {
 	b := req.Body
-	if b == nil || strings.TrimSpace(b.Name) == "" || invalidAccountFallback(b.FallbackProvider, b.FallbackModelId) || deref(b.Avatar) != "" || b.Workdir != nil || len(b.ContextWindow) > 0 || b.ThinkingLevel != nil && *b.ThinkingLevel != "" {
+	if b == nil || strings.TrimSpace(b.Name) == "" || invalidAccountFallback(b.FallbackProvider, b.FallbackModelId) || b.ThinkingLevel != nil && !b.ThinkingLevel.Valid() {
 		return nil, errInvalid
 	}
 	user := accountID(ctx)
-	row, err := sqlc.New(h.AccountDB).EditAccountBot(ctx, sqlc.EditAccountBotParams{ID: req.BotId, UserID: user, Name: strings.TrimSpace(b.Name), Provider: b.Provider, Model: b.ModelId, Instructions: nullableText(b.Instructions), MainInstructions: nullableText(b.MainInstructions), WorkInstructions: nullableText(b.WorkInstructions), FallbackProvider: deref(b.FallbackProvider), FallbackModelID: deref(b.FallbackModelId)})
+	q := sqlc.New(h.AccountDB)
+	current, err := q.GetBot(ctx, req.BotId)
 	if err != nil {
 		return nil, err
 	}
+	if current.OwnerID != user {
+		return nil, bot.ErrNotFound
+	}
+	var avatar sql.NullString
+	if b.Avatar != nil {
+		var hasUpload bool
+		if *b.Avatar == bot.AvatarUpload {
+			_, err := q.GetBotAvatarImage(ctx, current.ID)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return nil, err
+			}
+			hasUpload = err == nil
+		}
+		value, err := bot.CleanAvatar(*b.Avatar, current.Avatar, hasUpload)
+		if err != nil {
+			return nil, err
+		}
+		avatar = sql.NullString{String: value, Valid: true}
+	}
+	var setWorkdir bool
+	var runnerID, cwd string
+	if len(b.Workdir) != 0 {
+		var workdir struct {
+			RunnerID *string `json:"runnerId"`
+			Path     *string `json:"path"`
+		}
+		if err := json.Unmarshal(b.Workdir, &workdir); err != nil || workdir.RunnerID == nil || workdir.Path == nil {
+			return nil, errInvalid
+		}
+		runnerID = strings.TrimSpace(*workdir.RunnerID)
+		host := runnerID == "" || strings.EqualFold(runnerID, runner.LocalID)
+		if host && requester(ctx).role != "admin" && (runnerID != "" || *workdir.Path != "" || current.RunnerID != "" || current.Cwd != "") {
+			return nil, account.ErrDenied
+		}
+		if *workdir.RunnerID != current.RunnerID || *workdir.Path != current.Cwd {
+			if !host {
+				return nil, errInvalid
+			}
+			if runnerID != "" {
+				runnerID = runner.LocalID
+			}
+			chat, err := h.AccountChat(user)
+			if err != nil {
+				return nil, err
+			}
+			cwd, err = chat.LocalBotProject(ctx, req.BotId, *workdir.Path)
+			if err != nil {
+				return nil, err
+			}
+			setWorkdir = true
+		}
+	}
+	var thinking sql.NullString
+	if b.ThinkingLevel != nil {
+		thinking = sql.NullString{String: string(*b.ThinkingLevel), Valid: true}
+	}
+	var window sql.NullInt64
+	if len(b.ContextWindow) != 0 {
+		value, err := parseContextWindow(b.ContextWindow)
+		if err != nil {
+			return nil, err
+		}
+		if value != nil {
+			window = sql.NullInt64{Int64: int64(*value), Valid: true}
+		}
+	}
+	tx, err := h.AccountDB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q = q.WithTx(tx)
+	row, err := q.EditAccountBot(ctx, sqlc.EditAccountBotParams{
+		ID: req.BotId, UserID: user, Name: strings.TrimSpace(b.Name), Provider: b.Provider, Model: b.ModelId,
+		Avatar:       avatar,
+		Instructions: nullableText(b.Instructions), MainInstructions: nullableText(b.MainInstructions),
+		WorkInstructions: nullableText(b.WorkInstructions), FallbackProvider: deref(b.FallbackProvider),
+		FallbackModelID: deref(b.FallbackModelId), ThinkingLevel: thinking,
+		SetContextWindow: len(b.ContextWindow) != 0, ContextWindow: window,
+		SetWorkdir: setWorkdir, RunnerID: runnerID, Cwd: cwd,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if avatar.Valid && avatar.String != bot.AvatarUpload {
+		if err := q.DeleteBotAvatarImage(ctx, row.ID); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	h.Changes.PublishFor(user, change.TopicBots, change.TopicBoard)
 	return api.UpdateBot200JSONResponse(accountBot(row, user)), nil
 }
 
@@ -119,17 +235,20 @@ var resourceSlug = regexp.MustCompile("^[a-z0-9-]{1,40}$")
 
 func (h *accountHandler) SetProvider(ctx context.Context, req api.SetProviderRequestObject) (api.SetProviderResponseObject, error) {
 	p := req.Body
-	if p == nil || !resourceSlug.MatchString(req.ProviderId) || len(derefSlice(p.Models)) == 0 || p.ModelConfigs != nil ||
+	if p == nil || !resourceSlug.MatchString(req.ProviderId) || p.ModelConfigs != nil ||
 		deref(p.DirectoryId) != "" || deref(p.SessionToken) != "" || p.Connection != nil && *p.Connection != (engine.ProviderConnection{}) {
 		return nil, errInvalid
 	}
-	for _, model := range *p.Models {
+	for _, model := range derefSlice(p.Models) {
 		if model == "" || strings.Contains(model, ",") || strings.TrimSpace(model) != model {
 			return nil, errInvalid
 		}
 	}
 	if p.Api == "oar" {
 		return h.savePersonalCLIProvider(ctx, req)
+	}
+	if len(derefSlice(p.Models)) == 0 {
+		return nil, errInvalid
 	}
 	raw := strings.TrimSpace(deref(p.BaseUrl))
 	if !account.ValidHTTPProvider(p.Api, raw) || deref(p.Command) != "" || deref(p.Args) != "" || deref(p.RunnerId) != "" {
@@ -184,6 +303,9 @@ func validAccountRunner(r *api.RunnerInput) bool {
 }
 func (h *accountHandler) CreateRunner(ctx context.Context, req api.CreateRunnerRequestObject) (api.CreateRunnerResponseObject, error) {
 	r := req.Body
+	if r != nil && memberTargetsLocalRunner(ctx, deref(r.Id)) {
+		return nil, account.ErrDenied
+	}
 	if !validAccountRunner(r) {
 		return nil, errInvalid
 	}
@@ -199,6 +321,9 @@ func (h *accountHandler) CreateRunner(ctx context.Context, req api.CreateRunnerR
 }
 func (h *accountHandler) UpdateRunner(ctx context.Context, req api.UpdateRunnerRequestObject) (api.UpdateRunnerResponseObject, error) {
 	r := req.Body
+	if memberTargetsLocalRunner(ctx, req.RunnerId) || r != nil && memberTargetsLocalRunner(ctx, deref(r.Id)) {
+		return nil, account.ErrDenied
+	}
 	if !validAccountRunner(r) || r.Id != nil && *r.Id != req.RunnerId {
 		return nil, errInvalid
 	}

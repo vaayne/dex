@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import {
-  getHealthOptions,
   getSettingsOptions,
   getSettingsQueryKey,
   setQuietHoursMutation,
@@ -9,7 +8,6 @@ import {
   setResourceSharingMutation,
 } from "../api/generated/@tanstack/react-query.gen";
 import { createRecoveryCode, deleteSession, setContextWindow } from "../api/generated/sdk.gen";
-import { useBotSettings } from "../lib/bot-scope";
 import { hasNativeBridge, playHaptic } from "../lib/native-host";
 import { toggleChatWidth, useChatWidth } from "../lib/chat-width";
 import { queryClient } from "../lib/queries";
@@ -19,7 +17,6 @@ import { clearSessionData } from "../lib/session";
 import { Field, Input } from "../components/form";
 import { Button } from "../components/ui/button";
 import { Failure, Loading } from "../components/feedback";
-import { ModelSettings } from "../components/model-settings";
 import { Panel, Section, SettingRow } from "../components/page";
 import { SettingsPage } from "../components/settings-switcher";
 import { AppearanceSegments } from "../components/theme";
@@ -27,7 +24,6 @@ import { WorkspaceSettings } from "../components/workspace-settings";
 import { Switch } from "../components/ui/switch";
 
 export function GeneralSettingsPage() {
-  const health = useQuery(getHealthOptions());
   const chatWidth = useChatWidth();
   const wide = chatWidth === "wide";
 
@@ -59,32 +55,10 @@ export function GeneralSettingsPage() {
         </Panel>
       </Section>
       {hasNativeBridge() ? <WorkspaceSettings /> : null}
-      {health.data?.manageUsers !== undefined ? (
-        <>
-          <AccountSettings />
-          <AccountPreferences />
-          <SharingSettings />
-        </>
-      ) : health.isSuccess ? (
-        <LegacyBotDefaults />
-      ) : null}
+      <AccountSettings />
+      <AccountPreferences />
+      <SharingSettings />
     </SettingsPage>
-  );
-}
-
-function LegacyBotDefaults() {
-  const settings = useBotSettings("default");
-
-  return settings.isPending ? (
-    <Loading />
-  ) : settings.isError ? (
-    <Failure title="Could not load settings" error={settings.error} retry={() => void settings.refetch()} />
-  ) : (
-    <Section title="Bot defaults" caption="Only new Bots inherit these models and workdir.">
-      <Panel>
-        <ModelSettings settings={settings.data} global />
-      </Panel>
-    </Section>
   );
 }
 

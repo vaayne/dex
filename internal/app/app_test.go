@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -24,6 +25,7 @@ import (
 	"github.com/vaayne/dex/internal/app"
 	"github.com/vaayne/dex/internal/cliproc"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/host/service"
 	"github.com/vaayne/dex/internal/mcptest"
 	"github.com/vaayne/dex/internal/pluginhost"
 	"github.com/vaayne/dex/internal/runner/runnertest"
@@ -95,6 +97,18 @@ func startDexHome(t *testing.T, cfg app.Config, home string) *dex {
 	srv.Start()
 	d := &dex{app: a, srv: srv}
 	t.Cleanup(d.stop)
+	if !cfg.RequireToken && cfg.Token == "" {
+		token, err := service.StoredToken(t.Context(), cfg.DataDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		jar, err := cookiejar.New(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		srv.Client().Jar = jar
+		d.must(t, http.MethodPost, "/api/session", map[string]string{"token": token}, nil, http.StatusNoContent)
+	}
 	return d
 }
 

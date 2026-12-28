@@ -40,11 +40,11 @@ type Status struct {
 // LoopbackClient never uses a proxy or follows redirects. Callers set request deadlines.
 var LoopbackClient = &http.Client{Transport: &http.Transport{Proxy: nil}, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
 
-// Request reads the stored token from the data directory when the service requires it.
+// Request reads the stored token from the data directory for the configured service.
 func Request(ctx context.Context, c Config, method, path string) (*http.Request, error) {
 	//nolint:gosec // G704: the configured local service address.
 	req, err := http.NewRequestWithContext(ctx, method, c.URL()+path, nil)
-	if err != nil || !c.RequiresToken() {
+	if err != nil {
 		return req, err
 	}
 	token, err := StoredToken(ctx, c.DataDir)

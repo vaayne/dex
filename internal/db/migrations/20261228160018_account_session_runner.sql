@@ -16,7 +16,7 @@ CREATE TABLE account_runner_workspaces (
 
 -- +goose Down
 CREATE TEMP TABLE reject_account_session_runner_downgrade (blocked INTEGER CHECK (blocked = 0)) STRICT;
-INSERT INTO reject_account_session_runner_downgrade SELECT id FROM account_enrollment;
+INSERT INTO reject_account_session_runner_downgrade SELECT 1 FROM users WHERE id<>'owner';
 DROP TABLE reject_account_session_runner_downgrade;
 DROP TABLE account_runner_workspaces;
 DROP TABLE account_session_runner_bindings;

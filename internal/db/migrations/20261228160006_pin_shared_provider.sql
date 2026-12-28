@@ -14,6 +14,6 @@ END;
 
 -- +goose Down
 CREATE TEMP TABLE reject_provider_downgrade (blocked INTEGER CHECK (blocked=0)) STRICT;
-INSERT INTO reject_provider_downgrade SELECT active FROM enrolled_accounts;
+INSERT INTO reject_provider_downgrade SELECT 1 FROM users WHERE id<>'owner';
 DROP TABLE reject_provider_downgrade;
 DROP TRIGGER pin_shared_provider;

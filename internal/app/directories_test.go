@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/vaayne/dex/internal/app"
 )
 
 type directoryListing struct {
@@ -26,7 +28,6 @@ type directoryListing struct {
 func TestUserBrowsesHostDirectories(t *testing.T) {
 	// Given a host tree with visible, hidden, git, file and symlink entries.
 	home := t.TempDir()
-	t.Setenv("HOME", home)
 	for _, name := range []string{"Zulu", "alpha/.git", "Beta", ".hidden"} {
 		if err := os.MkdirAll(filepath.Join(home, name), 0700); err != nil {
 			t.Fatal(err)
@@ -37,7 +38,7 @@ func TestUserBrowsesHostDirectories(t *testing.T) {
 	if err := os.Symlink(filepath.Join(home, "Zulu"), filepath.Join(home, "linked")); err != nil {
 		t.Fatal(err)
 	}
-	d := startDex(t, t.TempDir(), "")
+	d := startDexHome(t, app.Config{DataDir: t.TempDir()}, home)
 	// When the user lists home through each supported path form.
 	for _, path := range []string{"", "?path=~", "?path=" + url.QueryEscape("~/./"), "?path=" + url.QueryEscape(home)} {
 		var got directoryListing

@@ -12,6 +12,7 @@ import (
 
 	"github.com/pressly/goose/v3"
 	"github.com/vaayne/dex/internal/app"
+	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/engine/enginetest"
 )
@@ -20,7 +21,7 @@ func TestUserReadsLegacyCLIHistoryAndSelectsOARAfterUpgrade(t *testing.T) {
 	t.Parallel()
 	// Given a mixed provider setup, one completed turn and two unsettled CLI turns.
 	ctx, dir, project := t.Context(), t.TempDir(), t.TempDir()
-	conn, err := sql.Open("sqlite", "file:"+filepath.Join(dir, "control.sqlite")+"?_pragma=foreign_keys(1)")
+	conn, err := sql.Open("sqlite", "file:"+filepath.Join(dir, "control.sqlite")+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +141,6 @@ rl.on("close", () => process.exit(0));
 	cfg := app.Config{
 		DataDir:      dir,
 		Home:         t.TempDir(),
-		FakeModel:    true,
 		ToolEnv:      map[string]string{"PATH": os.Getenv("PATH")},
 		DexOARScript: script,
 	}
@@ -149,10 +149,16 @@ rl.on("close", () => process.exit(0));
 		if err != nil {
 			t.Fatal(err)
 		}
+		token, err := sqlc.New(conn).GetAccessToken(ctx)
+		if err != nil {
+			_ = d.Close()
+			t.Fatal(err)
+		}
 		call := func(session, method, path, body string) string {
 			t.Helper()
 			req := httptest.NewRequestWithContext(ctx, method, "/api/bots/default/sessions/"+session+"/"+path, strings.NewReader(body))
 			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer "+token)
 			w := httptest.NewRecorder()
 			d.Handler().ServeHTTP(w, req)
 			if w.Code/100 != 2 {

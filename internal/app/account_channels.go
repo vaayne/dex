@@ -133,7 +133,7 @@ func (h *accountChannelHub) replace(key accountChannelKey, build func(*accountCh
 	r := &accountChannelRuntime{Manager: manager, binding: binding, hub: h}
 	manager.ScopeDelivery(delivery.AccountDelivery{
 		User: binding.UserID, Bot: binding.BotID, Denied: account.ErrDenied,
-		CheckReply: h.sessions.CanSendAccountChannelReply,
+		CheckReply: r.canSend,
 		PinWebhook: func(ctx context.Context, q *sqlc.Queries, _ string) (string, error) {
 			return r.pin(ctx, q)
 		},
@@ -307,12 +307,7 @@ func (h *accountChannelHub) check(ctx context.Context, q *sqlc.Queries, conv sql
 	if err := verifyAccountChannelBinding(ctx, q, current); err != nil {
 		return err
 	}
-	if platform == "telegram" {
-		if identity.SenderID == "" || peer != "telegram:"+identity.SenderID {
-			return account.ErrDenied
-		}
-	}
-	if err := pairing.RequirePairedChannel(ctx, q, runtime, peer, identity.AccountID); errors.Is(err, pairing.ErrNotPaired) {
+	if err := requireAccountChannelPeer(ctx, q, runtime, peer, identity); errors.Is(err, pairing.ErrNotPaired) {
 		return account.ErrDenied
 	} else if err != nil {
 		return err
@@ -341,20 +336,27 @@ func (h *accountChannelHub) webhook(w http.ResponseWriter, req *http.Request) {
 	}
 	h.mu.Unlock()
 	var chosen *accountChannelRuntime
+	rejected, status := 0, http.StatusNotFound
 	for _, r := range candidates {
 		if err := verifyAccountChannelBinding(req.Context(), h.q, r.binding); err != nil {
 			continue
 		}
-		if _, status := r.hook.Decode(req.Header, payload); status == http.StatusOK {
+		if _, decoded := r.hook.Decode(req.Header, payload); decoded == http.StatusOK {
 			if chosen != nil {
 				w.WriteHeader(http.StatusForbidden)
 				return
 			}
 			chosen = r
+		} else {
+			rejected++
+			status = decoded
 		}
 	}
 	if chosen == nil {
-		w.WriteHeader(http.StatusNotFound)
+		if rejected != 1 {
+			status = http.StatusNotFound
+		}
+		w.WriteHeader(status)
 		return
 	}
 	req.Body = io.NopCloser(bytes.NewReader(payload))
@@ -362,6 +364,13 @@ func (h *accountChannelHub) webhook(w http.ResponseWriter, req *http.Request) {
 }
 
 func (r *accountChannelRuntime) Receive(ctx context.Context, peer, source string, message session.Message) error {
+	if channel.IsFeedbackCommand(message.Content) {
+		reply, err := r.RenderFeedback(r.binding.Platform, message.Content)
+		if err != nil {
+			return err
+		}
+		return r.queueChannelNotice(ctx, peer, source, message.ChannelContext, "", reply)
+	}
 	grant := session.ChannelExecutionGrant(ctx)
 	var err error
 	if grant == "" {
@@ -412,9 +421,120 @@ func (*accountChannelRuntime) Pending(context.Context, string) (bool, error) { r
 func (*accountChannelRuntime) ClaimTelegramCallback(context.Context, string, string, string, session.ChannelContext) (bool, error) {
 	return false, nil
 }
-func (*accountChannelRuntime) QueueChannelNotice(context.Context, string, string, session.ChannelContext, string) error {
+func (r *accountChannelRuntime) QueueChannelNotice(ctx context.Context, peer, source string, identity session.ChannelContext, body string) error {
+	return r.queueChannelNotice(ctx, peer, source, identity, body, "")
+}
+
+func (r *accountChannelRuntime) queueChannelNotice(ctx context.Context, peer, source string, identity session.ChannelContext, body, feedback string) error {
+	tx, err := r.hub.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := r.hub.q.WithTx(tx)
+	if err := q.LockTaskWriter(ctx); err != nil {
+		return err
+	}
+	allowed, err := r.canSendNotice(ctx, q, peer, identity)
+	if err != nil || !allowed {
+		return err
+	}
+	now := time.Now().UnixMilli()
+	target, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{
+		BotID: r.binding.BotID, UserID: r.binding.UserID, ChannelKey: session.MainKey, CreatedAt: now,
+	})
+	if err != nil {
+		return err
+	}
+	encoded, err := json.Marshal(identity)
+	if err != nil {
+		return err
+	}
+	id := "account-notice:" + r.binding.Generation + ":" + source
+	kind := "control"
+	if feedback != "" {
+		kind = "feedback"
+		if err := q.CreateFeedbackCommand(ctx, sqlc.CreateFeedbackCommandParams{
+			BotID: r.binding.BotID, SourceKey: id, Peer: peer, ChannelContext: string(encoded),
+			ReceivedAt: session.ChannelReceiptAt(ctx),
+		}); err != nil {
+			return err
+		}
+	}
+	if _, err := q.InsertOutboxMessage(ctx, sqlc.InsertOutboxMessageParams{
+		ID: id, EventID: id, BotID: r.binding.BotID, SessionID: target.ID,
+		Kind: kind, Peer: peer, ChannelContext: string(encoded), Body: body, TopicKey: r.binding.Generation,
+		RenderedMessage: feedback,
+		Status:          "pending", CreatedAt: now,
+	}); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	r.Notify(peer)
 	return nil
 }
+
+func (r *accountChannelRuntime) canSend(ctx context.Context, runtime, id string) (bool, error) {
+	if !strings.HasPrefix(id, "account-notice:") {
+		return r.hub.sessions.CanSendAccountChannelReply(ctx, runtime, id)
+	}
+	row, err := r.hub.q.GetOutboxMessage(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	conv, err := r.hub.q.GetSession(ctx, row.SessionID)
+	if err != nil {
+		return false, err
+	}
+	var identity session.ChannelContext
+	if row.Status != "pending" || (row.Kind != "control" && row.Kind != "feedback") || row.SourceSubmissionID.Valid ||
+		runtime != r.binding.RuntimeID || row.BotID != r.binding.BotID || conv.BotID != r.binding.BotID ||
+		conv.UserID != r.binding.UserID || row.TopicKey != r.binding.Generation ||
+		json.Unmarshal([]byte(row.ChannelContext), &identity) != nil {
+		return false, nil
+	}
+	return r.canSendNotice(ctx, r.hub.q, row.Peer, identity)
+}
+
+func (r *accountChannelRuntime) canSendNotice(ctx context.Context, q *sqlc.Queries, peer string, identity session.ChannelContext) (bool, error) {
+	binding, err := q.AccountChannelBinding(ctx, sqlc.AccountChannelBindingParams{
+		RuntimeID: r.binding.RuntimeID, Platform: r.binding.Platform,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if binding.Generation != r.binding.Generation {
+		return false, nil
+	}
+	if err := verifyAccountChannelBinding(ctx, q, r.binding); err != nil {
+		if errors.Is(err, account.ErrDenied) {
+			return false, nil
+		}
+		return false, err
+	}
+	err = requireAccountChannelPeer(ctx, q, r.binding.RuntimeID, peer, identity)
+	if errors.Is(err, pairing.ErrNotPaired) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// Telegram authorizes the sender. Its destination chat ID is used for delivery.
+func requireAccountChannelPeer(ctx context.Context, q *sqlc.Queries, runtime, peer string, identity session.ChannelContext) error {
+	if strings.HasPrefix(peer, "telegram:") {
+		if identity.SenderID == "" {
+			return pairing.ErrNotPaired
+		}
+		peer = "telegram:" + identity.SenderID
+	}
+	return pairing.RequirePairedChannel(ctx, q, runtime, peer, identity.AccountID)
+}
+
 func (r *accountChannelRuntime) TelegramInputAllowed(ctx context.Context, peer string, identity session.ChannelContext) (bool, error) {
 	if err := verifyAccountChannelBinding(ctx, r.hub.q, r.binding); err != nil {
 		if errors.Is(err, account.ErrDenied) {
@@ -422,7 +542,7 @@ func (r *accountChannelRuntime) TelegramInputAllowed(ctx context.Context, peer s
 		}
 		return false, err
 	}
-	err := pairing.RequirePairedChannel(ctx, r.hub.q, r.binding.RuntimeID, peer, identity.AccountID)
+	err := requireAccountChannelPeer(ctx, r.hub.q, r.binding.RuntimeID, peer, identity)
 	if errors.Is(err, pairing.ErrNotPaired) {
 		return false, nil
 	}

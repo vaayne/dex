@@ -98,7 +98,7 @@ func (h *handler) ProbeRunner(ctx context.Context, req api.ProbeRunnerRequestObj
 	if err != nil {
 		return nil, err
 	}
-	res, err := h.Settings.ProbeRunner(ctx, deref(req.Body.RunnerId), settings.RunnerInput{
+	res, err := h.Settings.ProbeRunner(ctx, requestUserID(ctx), deref(req.Body.RunnerId), settings.RunnerInput{
 		Kind:   string(req.Body.Kind),
 		Config: rawConfig,
 		Secret: deref(req.Body.Secret),

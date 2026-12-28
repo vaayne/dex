@@ -74,12 +74,11 @@ export function IntegrationsPage({
   onClose: () => void;
 }) {
   const health = useQuery(getHealthOptions());
-  const accounts = health.data?.manageUsers !== undefined;
+  const admin = health.data?.role === "admin";
 
-  const mode =
-    add === "skill" ? "skills" : add === "mcp" ? "mcp" : (section ?? (accounts ? "mcp" : "plugins"));
+  const mode = add === "skill" ? "skills" : add === "mcp" ? "mcp" : (section ?? "mcp");
 
-  const restricted = accounts && (mode === "plugins" || mode === "secrets");
+  const restricted = !admin && (mode === "plugins" || mode === "secrets");
 
   const [adding, setAdding] = useState(false);
   const addLabel = mode === "events" ? "Add Event" : mode === "mcp" ? "Add MCP server" : "Add Tool";
@@ -148,8 +147,8 @@ export function IntegrationsPage({
       toolbar={
         <IntegrationTabs
           shared
-          account={accounts}
-          mode={mode === "tools" ? "mcp" : mode === "events" && !accounts ? "plugins" : mode}
+          admin={admin}
+          mode={mode === "tools" ? "mcp" : mode}
           onSectionChange={(next) => {
             setAdding(false);
             onSectionChange(next);
@@ -232,13 +231,10 @@ export function IntegrationsPage({
       }
     >
       {restricted ? (
-        <Note>
-          Host plugins and shared host secrets are unavailable in accounts mode. Use the Vault in a Bot to
-          store private credentials.
-        </Note>
+        <Note>Use the Vault in a Bot to store private credentials.</Note>
       ) : mode === "events" ? (
         <EventsWorkbench
-          account={accounts}
+          account
           heading={eventsHeading}
           adding={adding}
           close={() => setAdding(false)}
@@ -271,7 +267,7 @@ export function IntegrationsPage({
               servers={query.data?.servers}
               onAdd={openMcp}
               renderServices={
-                mode === "tools" && !accounts
+                mode === "tools" && admin
                   ? (search, hasServers, clear) => (
                       <ToolServices
                         search={search}

@@ -87,6 +87,31 @@ func (s *Store) ListWorkspace(ctx context.Context, runtime string) ([]Metadata, 
 	return out, nil
 }
 
+// LoadWorkspace loads only the secrets of one authorized execution workspace.
+func (s *Store) LoadWorkspace(ctx context.Context, runtime string) (Snapshot, error) {
+	owner := workspaceOwner(runtime)
+	rows, err := s.q.VaultListEntries(ctx, sqlc.VaultListEntriesParams{Kind: kindCredential, Owner: owner})
+	if err != nil || len(rows) == 0 {
+		return Snapshot{}, err
+	}
+	identity, err := s.workspaceKey(ctx, s.q, owner)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	values := make(map[string]entry)
+	for _, row := range rows {
+		if row.Name == workspaceIdentityName {
+			continue
+		}
+		value, err := decryptWith(identity, row.Ciphertext)
+		if err != nil {
+			return Snapshot{}, err
+		}
+		values[row.Name] = entry{Value: value, UpdatedAt: time.UnixMilli(row.UpdatedAt).UTC()}
+	}
+	return snapshot(map[string]entry{}, values), nil
+}
+
 // ExactWorkspace resolves a reference only in the selected workspace.
 func (s *Store) ExactWorkspace(ctx context.Context, runtime, name string) (string, error) {
 	if !namePattern.MatchString(name) {

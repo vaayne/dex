@@ -10,6 +10,17 @@ import (
 	"database/sql"
 )
 
+const accountAdminEpoch = `-- name: AccountAdminEpoch :one
+SELECT auth_epoch FROM users WHERE id=? AND role='admin' AND disabled_at IS NULL
+`
+
+func (q *Queries) AccountAdminEpoch(ctx context.Context, id string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, accountAdminEpoch, id)
+	var auth_epoch int64
+	err := row.Scan(&auth_epoch)
+	return auth_epoch, err
+}
+
 const accountBotAccess = `-- name: AccountBotAccess :one
 SELECT CAST(json_array(u.auth_epoch, owner.auth_epoch, b.created_at, coalesce(g.id, 0)) AS TEXT)
 FROM bot_workspaces w JOIN users u ON u.id=w.user_id AND u.disabled_at IS NULL
@@ -121,12 +132,14 @@ func (q *Queries) ActivateAccountBotAvatar(ctx context.Context, arg ActivateAcco
 
 const addAccountBot = `-- name: AddAccountBot :one
 INSERT INTO bots(id,name,model_provider,model_id,instructions,main_instructions,work_instructions,owner_id,created_at,
-    fallback_provider,fallback_model_id)
+    thinking_level,avatar,fallback_provider,fallback_model_id)
 VALUES(?1,?2,?3,?4,?5,?6,
     ?7,?8,?9,
-    coalesce(?10,(SELECT b.fallback_provider FROM users u JOIN bots b ON b.id=u.default_bot_id
+    CASE WHEN ?4 = '' THEN '' ELSE CAST(?10 AS TEXT) END,
+    ?11,
+    coalesce(?12,(SELECT b.fallback_provider FROM users u JOIN bots b ON b.id=u.default_bot_id
         WHERE u.id=?8 AND b.owner_id=u.id AND b.deleted_at IS NULL),''),
-    coalesce(?11,(SELECT b.fallback_model_id FROM users u JOIN bots b ON b.id=u.default_bot_id
+    coalesce(?13,(SELECT b.fallback_model_id FROM users u JOIN bots b ON b.id=u.default_bot_id
         WHERE u.id=?8 AND b.owner_id=u.id AND b.deleted_at IS NULL),'')) RETURNING id, name, model_provider, model_id, instructions, created_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, main_instructions, work_instructions, avatar, owner_id, shareable, deleted_at
 `
 
@@ -140,6 +153,8 @@ type AddAccountBotParams struct {
 	WorkInstructions string `json:"work_instructions"`
 	OwnerID          string `json:"owner_id"`
 	CreatedAt        int64  `json:"created_at"`
+	ThinkingLevel    string `json:"thinking_level"`
+	Avatar           string `json:"avatar"`
 	FallbackProvider any    `json:"fallback_provider"`
 	FallbackModelID  any    `json:"fallback_model_id"`
 }
@@ -155,6 +170,8 @@ func (q *Queries) AddAccountBot(ctx context.Context, arg AddAccountBotParams) (B
 		arg.WorkInstructions,
 		arg.OwnerID,
 		arg.CreatedAt,
+		arg.ThinkingLevel,
+		arg.Avatar,
 		arg.FallbackProvider,
 		arg.FallbackModelID,
 	)
@@ -248,10 +265,9 @@ func (q *Queries) ArchiveAccountBot(ctx context.Context, arg ArchiveAccountBotPa
 }
 
 const authenticateUser = `-- name: AuthenticateUser :one
-SELECT u.id, u.name, u.role, u.default_bot_id FROM user_tokens t
+SELECT u.id, u.name, u.role, u.default_bot_id FROM active_account_credentials t
 JOIN users u ON u.id=t.user_id
-WHERE t.digest=? AND t.revoked_at IS NULL AND u.disabled_at IS NULL
-AND t.auth_epoch=u.auth_epoch AND (t.expires_at IS NULL OR t.expires_at>unixepoch('subsec')*1000)
+WHERE t.digest=?
 `
 
 type AuthenticateUserRow struct {
@@ -271,6 +287,20 @@ func (q *Queries) AuthenticateUser(ctx context.Context, digest []byte) (Authenti
 		&i.DefaultBotID,
 	)
 	return i, err
+}
+
+const canCreateInstallationToken = `-- name: CanCreateInstallationToken :one
+SELECT EXISTS (SELECT 1 FROM users WHERE id='owner' AND role='admin' AND disabled_at IS NULL)
+    AND NOT EXISTS (SELECT 1 FROM users WHERE id<>'owner')
+    AND NOT EXISTS (SELECT 1 FROM user_tokens WHERE configured=0)
+    AND NOT EXISTS (SELECT 1 FROM access_token)
+`
+
+func (q *Queries) CanCreateInstallationToken(ctx context.Context) (sql.NullBool, error) {
+	row := q.db.QueryRowContext(ctx, canCreateInstallationToken)
+	var column_1 sql.NullBool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const changeUserAccess = `-- name: ChangeUserAccess :execrows
@@ -585,19 +615,38 @@ func (q *Queries) DirectoryUsers(ctx context.Context) ([]DirectoryUsersRow, erro
 
 const editAccountBot = `-- name: EditAccountBot :one
 UPDATE bots SET name=?1, model_provider=?2, model_id=?3,
-    fallback_provider=?4, fallback_model_id=?5,
-    instructions=coalesce(?6,instructions),
-    main_instructions=coalesce(?7,main_instructions),
-    work_instructions=coalesce(?8,work_instructions)
-WHERE id=?9 AND owner_id=?10 AND deleted_at IS NULL RETURNING id, name, model_provider, model_id, instructions, created_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, main_instructions, work_instructions, avatar, owner_id, shareable, deleted_at
+    avatar=coalesce(?4,avatar),
+    runner_id=CASE WHEN CAST(?5 AS BOOLEAN) THEN ?6 ELSE runner_id END,
+    cwd=CASE WHEN CAST(?5 AS BOOLEAN) THEN ?7 ELSE cwd END,
+    fallback_provider=?8, fallback_model_id=?9,
+    thinking_level=CASE
+        WHEN ?3 = '' THEN ''
+        ELSE coalesce(CAST(?10 AS TEXT),
+            CASE WHEN model_provider=?2 AND model_id=?3 THEN thinking_level ELSE '' END)
+        END,
+    context_window=CASE WHEN CAST(?11 AS BOOLEAN) THEN ?12 ELSE context_window END,
+    instructions=coalesce(?13,instructions),
+    main_instructions=coalesce(?14,main_instructions),
+    work_instructions=coalesce(?15,work_instructions)
+WHERE bots.id=?16 AND bots.owner_id=?17 AND bots.deleted_at IS NULL
+AND (NOT CAST(?5 AS BOOLEAN)
+    OR EXISTS (SELECT 1 FROM users u WHERE u.id=?17 AND u.role='admin' AND u.disabled_at IS NULL))
+RETURNING id, name, model_provider, model_id, instructions, created_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, main_instructions, work_instructions, avatar, owner_id, shareable, deleted_at
 `
 
 type EditAccountBotParams struct {
 	Name             string         `json:"name"`
 	Provider         string         `json:"provider"`
 	Model            string         `json:"model"`
+	Avatar           sql.NullString `json:"avatar"`
+	SetWorkdir       bool           `json:"set_workdir"`
+	RunnerID         string         `json:"runner_id"`
+	Cwd              string         `json:"cwd"`
 	FallbackProvider string         `json:"fallback_provider"`
 	FallbackModelID  string         `json:"fallback_model_id"`
+	ThinkingLevel    sql.NullString `json:"thinking_level"`
+	SetContextWindow bool           `json:"set_context_window"`
+	ContextWindow    sql.NullInt64  `json:"context_window"`
 	Instructions     sql.NullString `json:"instructions"`
 	MainInstructions sql.NullString `json:"main_instructions"`
 	WorkInstructions sql.NullString `json:"work_instructions"`
@@ -610,8 +659,15 @@ func (q *Queries) EditAccountBot(ctx context.Context, arg EditAccountBotParams) 
 		arg.Name,
 		arg.Provider,
 		arg.Model,
+		arg.Avatar,
+		arg.SetWorkdir,
+		arg.RunnerID,
+		arg.Cwd,
 		arg.FallbackProvider,
 		arg.FallbackModelID,
+		arg.ThinkingLevel,
+		arg.SetContextWindow,
+		arg.ContextWindow,
 		arg.Instructions,
 		arg.MainInstructions,
 		arg.WorkInstructions,
@@ -686,6 +742,16 @@ func (q *Queries) EditAccountRunner(ctx context.Context, arg EditAccountRunnerPa
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const ensureInitialAccountBot = `-- name: EnsureInitialAccountBot :exec
+INSERT INTO bots(id,name,model_provider,model_id,created_at)
+SELECT 'default','Dex','','',?1 WHERE NOT EXISTS (SELECT 1 FROM bots WHERE id='default')
+`
+
+func (q *Queries) EnsureInitialAccountBot(ctx context.Context, createdAt int64) error {
+	_, err := q.db.ExecContext(ctx, ensureInitialAccountBot, createdAt)
+	return err
 }
 
 const ensureWorkspace = `-- name: EnsureWorkspace :exec
@@ -925,6 +991,40 @@ func (q *Queries) HistoryWorkspace(ctx context.Context, arg HistoryWorkspacePara
 	return runtime_id, err
 }
 
+const importConfiguredToken = `-- name: ImportConfiguredToken :exec
+INSERT INTO user_tokens(digest,user_id,created_at,auth_epoch,configured)
+SELECT ?1,id,?2,auth_epoch,1 FROM users
+WHERE id='owner' AND role='admin' AND disabled_at IS NULL
+ON CONFLICT(digest) DO NOTHING
+`
+
+type ImportConfiguredTokenParams struct {
+	Digest    []byte `json:"digest"`
+	CreatedAt int64  `json:"created_at"`
+}
+
+func (q *Queries) ImportConfiguredToken(ctx context.Context, arg ImportConfiguredTokenParams) error {
+	_, err := q.db.ExecContext(ctx, importConfiguredToken, arg.Digest, arg.CreatedAt)
+	return err
+}
+
+const importInstallationToken = `-- name: ImportInstallationToken :exec
+INSERT INTO user_tokens(digest,user_id,created_at,auth_epoch)
+SELECT ?1,id,?2,auth_epoch FROM users
+WHERE id='owner' AND role='admin' AND disabled_at IS NULL
+ON CONFLICT(digest) DO NOTHING
+`
+
+type ImportInstallationTokenParams struct {
+	Digest    []byte `json:"digest"`
+	CreatedAt int64  `json:"created_at"`
+}
+
+func (q *Queries) ImportInstallationToken(ctx context.Context, arg ImportInstallationTokenParams) error {
+	_, err := q.db.ExecContext(ctx, importInstallationToken, arg.Digest, arg.CreatedAt)
+	return err
+}
+
 const invalidateAccountLogin = `-- name: InvalidateAccountLogin :exec
 UPDATE users SET auth_epoch=auth_epoch+1 WHERE id=?
 `
@@ -960,26 +1060,21 @@ func (q *Queries) IsPersonalAccountSession(ctx context.Context, arg IsPersonalAc
 	return writable, err
 }
 
-const legacyAccessAllowed = `-- name: LegacyAccessAllowed :one
-SELECT EXISTS(SELECT 1 FROM users WHERE id='owner' AND role='admin' AND disabled_at IS NULL)
-    AND NOT EXISTS(SELECT 1 FROM account_enrollment)
+const linkInstallationToken = `-- name: LinkInstallationToken :exec
+UPDATE access_token SET credential_digest=?1 WHERE id=1 AND credential_digest IS NULL
 `
 
-func (q *Queries) LegacyAccessAllowed(ctx context.Context) (sql.NullBool, error) {
-	row := q.db.QueryRowContext(ctx, legacyAccessAllowed)
-	var column_1 sql.NullBool
-	err := row.Scan(&column_1)
-	return column_1, err
+func (q *Queries) LinkInstallationToken(ctx context.Context, digest []byte) error {
+	_, err := q.db.ExecContext(ctx, linkInstallationToken, digest)
+	return err
 }
 
 const openDeviceSession = `-- name: OpenDeviceSession :execrows
 INSERT INTO user_tokens(digest,user_id,created_at,auth_epoch,expires_at,device_session)
 SELECT ?1,u.id,CAST(unixepoch('subsec')*1000 AS INTEGER),u.auth_epoch,
     min(CAST(?2 AS INTEGER),coalesce(t.expires_at,?2)),1
-FROM user_tokens t JOIN users u ON u.id=t.user_id
-WHERE t.digest=?3 AND t.device_session=0 AND t.revoked_at IS NULL
-    AND u.disabled_at IS NULL AND t.auth_epoch=u.auth_epoch
-    AND (t.expires_at IS NULL OR t.expires_at>unixepoch('subsec')*1000)
+FROM active_account_credentials t JOIN users u ON u.id=t.user_id
+WHERE t.digest=?3 AND t.device_session=0
 `
 
 type OpenDeviceSessionParams struct {
@@ -1093,6 +1188,17 @@ func (q *Queries) PersonalMCPAccess(ctx context.Context, id string) (int64, erro
 	return auth_epoch, err
 }
 
+const readUnlinkedInstallationToken = `-- name: ReadUnlinkedInstallationToken :one
+SELECT token FROM access_token WHERE id=1 AND credential_digest IS NULL
+`
+
+func (q *Queries) ReadUnlinkedInstallationToken(ctx context.Context) (string, error) {
+	row := q.db.QueryRowContext(ctx, readUnlinkedInstallationToken)
+	var token string
+	err := row.Scan(&token)
+	return token, err
+}
+
 const recordAccessChange = `-- name: RecordAccessChange :exec
 INSERT INTO audit_events(actor_id,user_id,action,kind,resource_id,created_at)
 VALUES (?,?,?,?,?,?)
@@ -1116,23 +1222,6 @@ func (q *Queries) RecordAccessChange(ctx context.Context, arg RecordAccessChange
 		arg.ResourceID,
 		arg.CreatedAt,
 	)
-	return err
-}
-
-const rejectLegacyUserInputs = `-- name: RejectLegacyUserInputs :exec
-UPDATE submissions SET status = 'unanswered', reason = ?1, answer = NULL, settled_at = ?2
-WHERE source = 'user' AND status = 'pending'
-  AND NOT EXISTS (SELECT 1 FROM account_channel_inputs i WHERE i.submission_id = submissions.id)
-`
-
-type RejectLegacyUserInputsParams struct {
-	Reason sql.NullString `json:"reason"`
-	Now    sql.NullInt64  `json:"now"`
-}
-
-// Enrollment cannot authorize work queued by the previous single-user server.
-func (q *Queries) RejectLegacyUserInputs(ctx context.Context, arg RejectLegacyUserInputsParams) error {
-	_, err := q.db.ExecContext(ctx, rejectLegacyUserInputs, arg.Reason, arg.Now)
 	return err
 }
 
@@ -1166,6 +1255,21 @@ func (q *Queries) RevokeAllGrants(ctx context.Context, arg RevokeAllGrantsParams
 	return err
 }
 
+const revokeOtherConfiguredTokens = `-- name: RevokeOtherConfiguredTokens :exec
+UPDATE user_tokens SET revoked_at=?1
+WHERE configured=1 AND revoked_at IS NULL AND (?2 IS NULL OR digest<>?2)
+`
+
+type RevokeOtherConfiguredTokensParams struct {
+	Now    sql.NullInt64 `json:"now"`
+	Digest any           `json:"digest"`
+}
+
+func (q *Queries) RevokeOtherConfiguredTokens(ctx context.Context, arg RevokeOtherConfiguredTokensParams) error {
+	_, err := q.db.ExecContext(ctx, revokeOtherConfiguredTokens, arg.Now, arg.Digest)
+	return err
+}
+
 const revokeResource = `-- name: RevokeResource :execrows
 UPDATE resource_grants SET revoked_at=?1
 WHERE kind=?2 AND resource_id=?3 AND user_id=?4 AND revoked_at IS NULL
@@ -1196,7 +1300,7 @@ func (q *Queries) RevokeResource(ctx context.Context, arg RevokeResourceParams) 
 
 const revokeUserToken = `-- name: RevokeUserToken :exec
 UPDATE user_tokens SET revoked_at=CAST(unixepoch('subsec')*1000 AS INTEGER)
-WHERE digest=? AND revoked_at IS NULL
+WHERE digest=? AND revoked_at IS NULL AND device_session=1
 `
 
 func (q *Queries) RevokeUserToken(ctx context.Context, digest []byte) error {
@@ -1296,26 +1400,28 @@ func (q *Queries) SaveAccountProvider(ctx context.Context, arg SaveAccountProvid
 	return i, err
 }
 
-const saveMainModel = `-- name: SaveMainModel :execrows
-UPDATE sessions SET model_provider=?1,model_id=?2
-WHERE sessions.id=?3 AND sessions.bot_id=?4 AND sessions.user_id=?5 AND channel_key='main'
-AND EXISTS (SELECT 1 FROM bots b WHERE b.id=?4 AND b.deleted_at IS NULL
-    AND (b.owner_id=?5 OR (b.shareable=1 AND EXISTS (
-        SELECT 1 FROM resource_grants g WHERE g.kind='bot' AND g.resource_id=b.id AND g.user_id=?5 AND g.revoked_at IS NULL))))
+const saveAccountSessionModel = `-- name: SaveAccountSessionModel :execrows
+UPDATE sessions SET model_provider=?1,model_id=?2,thinking_level=?3
+WHERE sessions.id=?4 AND sessions.bot_id=?5 AND sessions.user_id=?6
+AND EXISTS (SELECT 1 FROM bots b WHERE b.id=?5 AND b.deleted_at IS NULL
+    AND (b.owner_id=?6 OR (b.shareable=1 AND EXISTS (
+        SELECT 1 FROM resource_grants g WHERE g.kind='bot' AND g.resource_id=b.id AND g.user_id=?6 AND g.revoked_at IS NULL))))
 `
 
-type SaveMainModelParams struct {
-	Provider  string `json:"provider"`
-	Model     string `json:"model"`
-	SessionID int64  `json:"session_id"`
-	BotID     string `json:"bot_id"`
-	UserID    string `json:"user_id"`
+type SaveAccountSessionModelParams struct {
+	Provider      string `json:"provider"`
+	Model         string `json:"model"`
+	ThinkingLevel string `json:"thinking_level"`
+	SessionID     int64  `json:"session_id"`
+	BotID         string `json:"bot_id"`
+	UserID        string `json:"user_id"`
 }
 
-func (q *Queries) SaveMainModel(ctx context.Context, arg SaveMainModelParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, saveMainModel,
+func (q *Queries) SaveAccountSessionModel(ctx context.Context, arg SaveAccountSessionModelParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, saveAccountSessionModel,
 		arg.Provider,
 		arg.Model,
+		arg.ThinkingLevel,
 		arg.SessionID,
 		arg.BotID,
 		arg.UserID,

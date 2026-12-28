@@ -6,18 +6,13 @@ import (
 	"errors"
 
 	"github.com/vaayne/dex/internal/api"
-	"github.com/vaayne/dex/internal/bot"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	tasksvc "github.com/vaayne/dex/internal/task"
-	"github.com/vaayne/dex/internal/upload"
 )
 
 func (h *handler) taskRecords(ctx context.Context) *tasksvc.Service {
-	if h.AccountDB != nil {
-		return h.Tasks.ForUser(accountID(ctx))
-	}
-	return h.Tasks
+	return h.Tasks.ForUser(accountID(ctx))
 }
 
 func (h *handler) ListTasks(ctx context.Context, req api.ListTasksRequestObject) (api.ListTasksResponseObject, error) {
@@ -128,21 +123,16 @@ func (h *handler) CreateTaskEntry(ctx context.Context, req api.CreateTaskEntryRe
 		if err != nil {
 			return nil, taskError(err)
 		}
-		var store *upload.Store
-		if h.AccountDB != nil {
-			if h.AccountChat == nil {
-				return nil, errInvalid
-			}
-			chat, err := h.AccountChat(accountID(ctx))
-			if err != nil {
-				return nil, err
-			}
-			store, err = chat.Uploads(ctx, assignee, true)
-			if err != nil {
-				return nil, err
-			}
-		} else {
-			store = upload.New(bot.Home(h.DataDir, assignee))
+		if h.AccountChat == nil {
+			return nil, errInvalid
+		}
+		chat, err := h.AccountChat(accountID(ctx))
+		if err != nil {
+			return nil, err
+		}
+		store, err := chat.Uploads(ctx, assignee, true)
+		if err != nil {
+			return nil, err
 		}
 		files, err := resolveAttachments(store, ids)
 		if err != nil {

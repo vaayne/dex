@@ -14,6 +14,6 @@ WHERE user_id<>'owner' AND revoked_at IS NULL;
 
 -- +goose Down
 CREATE TEMP TABLE reject_claim_downgrade (blocked INTEGER CHECK (blocked=0)) STRICT;
-INSERT INTO reject_claim_downgrade SELECT active FROM enrolled_accounts;
+INSERT INTO reject_claim_downgrade SELECT 1 FROM users WHERE id<>'owner';
 DROP TABLE reject_claim_downgrade;
 DROP TABLE account_claims;

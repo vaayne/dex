@@ -15,6 +15,18 @@ import (
 	"github.com/vaayne/dex/harness/ai/aitest"
 )
 
+// FauxProviderURL identifies the in-process model fixture in account storage.
+const FauxProviderURL = "https://dex-faux.invalid/v1"
+
+func FauxModelIDs() []string {
+	models := fakeProvider().GetModels()
+	ids := make([]string, 0, len(models))
+	for _, model := range models {
+		ids = append(ids, model.ID)
+	}
+	return ids
+}
+
 func fakeProvider(inputSuffixes ...string) *ai.ModelsProvider {
 	defs := []aitest.ModelDefinition{}
 	for _, id := range []string{"echo", "context", "prompt", "direct", "direct-content", "shout", "clear-project", "bash", "memory", "section", "tool", "tool-report-fail", "spawn", "spawn-notify", "spawn-monitor", "spawn-quiet", "report-series", "think", "mixed", "files", "tool-retry", "tool-names", "all-tools"} {

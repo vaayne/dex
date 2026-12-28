@@ -12,7 +12,6 @@ import (
 	"github.com/vaayne/dex/internal/account"
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/bot"
-	"github.com/vaayne/dex/internal/change"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/live"
 	"github.com/vaayne/dex/internal/session"
@@ -23,7 +22,7 @@ type accountHandler struct{ *handler }
 
 func accountID(ctx context.Context) string {
 	u := requester(ctx)
-	if !u.enrolled {
+	if u.id == "" {
 		return ""
 	}
 	return u.id
@@ -112,7 +111,7 @@ func (h *accountHandler) main(ctx context.Context, bot string, id int64) (api.Se
 		}
 		readOnly = restricted
 	}
-	out := api.Session{Id: s.ID, Main: true, Channel: api.SessionChannelWeb, ReadOnly: new(readOnly), CreatedAt: s.CreatedAt, UpdatedAt: s.CreatedAt, Settings: session.Settings{Provider: s.ModelProvider, ModelID: s.ModelID}}
+	out := api.Session{Id: s.ID, Main: true, Channel: api.SessionChannelWeb, ReadOnly: new(readOnly), CreatedAt: s.CreatedAt, UpdatedAt: s.CreatedAt, Settings: session.Settings{Provider: s.ModelProvider, ModelID: s.ModelID, ThinkingLevel: s.ThinkingLevel}}
 	accountSessionLocation(&out, s, binding, !readOnly && !s.ExecutionID.Valid && !s.ForkedFrom.Valid)
 	return out, nil
 }
@@ -186,7 +185,7 @@ func (h *accountHandler) SetSessionSettings(ctx context.Context, req api.SetSess
 }
 
 func (h *accountHandler) saveModel(ctx context.Context, req api.SetSessionSettingsRequestObject) (api.Session, error) {
-	if req.Body == nil || req.Body.ThinkingLevel != "" {
+	if req.Body == nil || !api.ThinkingLevel(req.Body.ThinkingLevel).Valid() {
 		return api.Session{}, errInvalid
 	}
 	tx, err := h.AccountDB.BeginTx(ctx, nil)
@@ -216,7 +215,10 @@ func (h *accountHandler) saveModel(ctx context.Context, req api.SetSessionSettin
 			}
 		}
 	}
-	n, err := q.SaveMainModel(ctx, sqlc.SaveMainModelParams{UserID: user, BotID: req.BotId, SessionID: req.SessionId, Provider: req.Body.Provider, Model: req.Body.ModelID})
+	n, err := q.SaveAccountSessionModel(ctx, sqlc.SaveAccountSessionModelParams{
+		UserID: user, BotID: req.BotId, SessionID: req.SessionId, Provider: req.Body.Provider, Model: req.Body.ModelID,
+		ThinkingLevel: req.Body.ThinkingLevel,
+	})
 	if err != nil {
 		return api.Session{}, err
 	}
@@ -226,11 +228,11 @@ func (h *accountHandler) saveModel(ctx context.Context, req api.SetSessionSettin
 	if err := tx.Commit(); err != nil {
 		return api.Session{}, err
 	}
-	return h.main(ctx, req.BotId, req.SessionId)
+	return h.accountSession(ctx, req.BotId, req.SessionId)
 }
 
 func (h *accountHandler) SendMessage(ctx context.Context, req api.SendMessageRequestObject) (api.SendMessageResponseObject, error) {
-	if req.Body == nil || req.Body.AnswersQuestionId != nil || req.Body.Mode != nil && *req.Body.Mode != "followUp" {
+	if req.Body == nil || req.Body.AnswersQuestionId != nil {
 		return nil, errInvalid
 	}
 	user := accountID(ctx)
@@ -253,12 +255,9 @@ func (h *accountHandler) SendMessage(ctx context.Context, req api.SendMessageReq
 	if err != nil {
 		return nil, err
 	}
-	changed := func() { h.Changes.PublishFor(user, change.TopicSessions, change.TopicBoard) }
-	_, err = chat.SendSession(ctx, req.BotId, req.SessionId, msg, changed)
-	if err != nil {
+	if err := h.Sessions.SendAccountWeb(ctx, user, req.BotId, req.SessionId, msg, chat.PinWeb); err != nil {
 		return nil, err
 	}
-	changed()
 	return api.SendMessage202JSONResponse{SubmissionId: msg.ID}, nil
 }
 
@@ -318,7 +317,7 @@ func (h *accountHandler) PatchSessionSettings(ctx context.Context, req api.Patch
 	if req.Body == nil {
 		return nil, errInvalid
 	}
-	s, err := h.main(ctx, req.BotId, req.SessionId)
+	s, err := h.accountSession(ctx, req.BotId, req.SessionId)
 	if err != nil {
 		return nil, err
 	}

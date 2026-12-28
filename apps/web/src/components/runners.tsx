@@ -46,7 +46,7 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
   });
 
   const healthQuery = useQuery(getHealthOptions());
-  const hostControls = healthQuery.isSuccess && healthQuery.data.manageUsers === undefined;
+  const hostControls = healthQuery.data?.role === "admin";
   const botsQuery = useQuery({ ...listBotsOptions(), enabled: hostControls });
   const sshConfigQuery = useQuery({ ...discoverSshConfigOptions(), enabled: hostControls });
 

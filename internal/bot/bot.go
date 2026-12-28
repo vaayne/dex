@@ -344,7 +344,7 @@ func (s *Service) cleanBot(ctx context.Context, botID string, old *sqlc.Bot, a B
 	if old != nil {
 		savedAvatar = old.Avatar
 	}
-	avatar, err := cleanAvatar(a.Avatar, savedAvatar, hasUpload)
+	avatar, err := CleanAvatar(a.Avatar, savedAvatar, hasUpload)
 	if err != nil {
 		return a, err
 	}

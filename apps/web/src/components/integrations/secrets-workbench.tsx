@@ -5,6 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { Plus, Shield, Trash2 } from "lucide-react";
 import {
   deleteVaultMutation,
+  getHealthOptions,
   getOnePasswordOptions,
   getOnePasswordQueryKey,
   listVaultOptions,
@@ -97,7 +98,9 @@ export function SecretsWorkbench({
   const path = { botId };
 
   const vaultQuery = useQuery(listVaultOptions({ path }));
-  const onePasswordQuery = useQuery({ ...getOnePasswordOptions(), enabled: scope.kind === "shared" });
+  const health = useQuery(getHealthOptions());
+  const canManageOnePassword = scope.kind === "shared" && health.data?.role === "admin";
+  const onePasswordQuery = useQuery({ ...getOnePasswordOptions(), enabled: canManageOnePassword });
 
   const [search, setSearch] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -348,7 +351,7 @@ export function SecretsWorkbench({
         </Section>
       ) : null}
 
-      {scope.kind === "shared" ? (
+      {canManageOnePassword ? (
         <OnePasswordWorkbench
           isPending={onePasswordQuery.isPending}
           isError={onePasswordQuery.isError}

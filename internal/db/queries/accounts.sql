@@ -1,18 +1,39 @@
--- name: LegacyAccessAllowed :one
-SELECT EXISTS(SELECT 1 FROM users WHERE id='owner' AND role='admin' AND disabled_at IS NULL)
-    AND NOT EXISTS(SELECT 1 FROM account_enrollment);
+-- name: EnsureInitialAccountBot :exec
+INSERT INTO bots(id,name,model_provider,model_id,created_at)
+SELECT 'default','Dex','','',@created_at WHERE NOT EXISTS (SELECT 1 FROM bots WHERE id='default');
 
--- name: RejectLegacyUserInputs :exec
--- Enrollment cannot authorize work queued by the previous single-user server.
-UPDATE submissions SET status = 'unanswered', reason = @reason, answer = NULL, settled_at = @now
-WHERE source = 'user' AND status = 'pending'
-  AND NOT EXISTS (SELECT 1 FROM account_channel_inputs i WHERE i.submission_id = submissions.id);
+-- name: ReadUnlinkedInstallationToken :one
+SELECT token FROM access_token WHERE id=1 AND credential_digest IS NULL;
+
+-- name: CanCreateInstallationToken :one
+SELECT EXISTS (SELECT 1 FROM users WHERE id='owner' AND role='admin' AND disabled_at IS NULL)
+    AND NOT EXISTS (SELECT 1 FROM users WHERE id<>'owner')
+    AND NOT EXISTS (SELECT 1 FROM user_tokens WHERE configured=0)
+    AND NOT EXISTS (SELECT 1 FROM access_token);
+
+-- name: ImportInstallationToken :exec
+INSERT INTO user_tokens(digest,user_id,created_at,auth_epoch)
+SELECT @digest,id,@created_at,auth_epoch FROM users
+WHERE id='owner' AND role='admin' AND disabled_at IS NULL
+ON CONFLICT(digest) DO NOTHING;
+
+-- name: LinkInstallationToken :exec
+UPDATE access_token SET credential_digest=@digest WHERE id=1 AND credential_digest IS NULL;
+
+-- name: RevokeOtherConfiguredTokens :exec
+UPDATE user_tokens SET revoked_at=@now
+WHERE configured=1 AND revoked_at IS NULL AND (sqlc.narg(digest) IS NULL OR digest<>sqlc.narg(digest));
+
+-- name: ImportConfiguredToken :exec
+INSERT INTO user_tokens(digest,user_id,created_at,auth_epoch,configured)
+SELECT @digest,id,@created_at,auth_epoch,1 FROM users
+WHERE id='owner' AND role='admin' AND disabled_at IS NULL
+ON CONFLICT(digest) DO NOTHING;
 
 -- name: AuthenticateUser :one
-SELECT u.id, u.name, u.role, u.default_bot_id FROM user_tokens t
+SELECT u.id, u.name, u.role, u.default_bot_id FROM active_account_credentials t
 JOIN users u ON u.id=t.user_id
-WHERE t.digest=? AND t.revoked_at IS NULL AND u.disabled_at IS NULL
-AND t.auth_epoch=u.auth_epoch AND (t.expires_at IS NULL OR t.expires_at>unixepoch('subsec')*1000);
+WHERE t.digest=?;
 
 -- name: GrantResource :execrows
 INSERT INTO resource_grants(kind,resource_id,user_id,granted_by,created_at)
@@ -112,14 +133,12 @@ SELECT @digest,id,@created_at,auth_epoch,@expires_at FROM users WHERE id=@user_i
 INSERT INTO user_tokens(digest,user_id,created_at,auth_epoch,expires_at,device_session)
 SELECT @new_digest,u.id,CAST(unixepoch('subsec')*1000 AS INTEGER),u.auth_epoch,
     min(CAST(@new_expiry AS INTEGER),coalesce(t.expires_at,@new_expiry)),1
-FROM user_tokens t JOIN users u ON u.id=t.user_id
-WHERE t.digest=@access_digest AND t.device_session=0 AND t.revoked_at IS NULL
-    AND u.disabled_at IS NULL AND t.auth_epoch=u.auth_epoch
-    AND (t.expires_at IS NULL OR t.expires_at>unixepoch('subsec')*1000);
+FROM active_account_credentials t JOIN users u ON u.id=t.user_id
+WHERE t.digest=@access_digest AND t.device_session=0;
 
 -- name: RevokeUserToken :exec
 UPDATE user_tokens SET revoked_at=CAST(unixepoch('subsec')*1000 AS INTEGER)
-WHERE digest=? AND revoked_at IS NULL;
+WHERE digest=? AND revoked_at IS NULL AND device_session=1;
 
 -- name: SaveRecoveryCode :exec
 INSERT INTO account_recovery(user_id,digest,expires_at) VALUES(?,?,?)
@@ -137,6 +156,9 @@ UPDATE users SET auth_epoch=auth_epoch+1 WHERE id=?;
 -- name: RuntimeSession :one
 SELECT s.* FROM sessions s JOIN bot_workspaces w ON w.user_id=s.user_id AND w.bot_id=s.bot_id
 WHERE w.runtime_id=? AND s.execution_id=?;
+
+-- name: AccountAdminEpoch :one
+SELECT auth_epoch FROM users WHERE id=? AND role='admin' AND disabled_at IS NULL;
 
 -- name: DirectoryUsers :many
 SELECT id,name,role,disabled_at FROM users ORDER BY name;
@@ -166,18 +188,20 @@ LEFT JOIN sessions m ON m.bot_id=b.id AND m.user_id=w.user_id AND m.channel_key=
 JOIN users u ON u.id=w.user_id AND u.disabled_at IS NULL
 WHERE w.user_id=? ORDER BY b.id<>u.default_bot_id,b.name,b.id;
 
--- name: SaveMainModel :execrows
-UPDATE sessions SET model_provider=@provider,model_id=@model
-WHERE sessions.id=@session_id AND sessions.bot_id=@bot_id AND sessions.user_id=@user_id AND channel_key='main'
+-- name: SaveAccountSessionModel :execrows
+UPDATE sessions SET model_provider=@provider,model_id=@model,thinking_level=@thinking_level
+WHERE sessions.id=@session_id AND sessions.bot_id=@bot_id AND sessions.user_id=@user_id
 AND EXISTS (SELECT 1 FROM bots b WHERE b.id=@bot_id AND b.deleted_at IS NULL
     AND (b.owner_id=@user_id OR (b.shareable=1 AND EXISTS (
         SELECT 1 FROM resource_grants g WHERE g.kind='bot' AND g.resource_id=b.id AND g.user_id=@user_id AND g.revoked_at IS NULL))));
 
 -- name: AddAccountBot :one
 INSERT INTO bots(id,name,model_provider,model_id,instructions,main_instructions,work_instructions,owner_id,created_at,
-    fallback_provider,fallback_model_id)
+    thinking_level,avatar,fallback_provider,fallback_model_id)
 VALUES(sqlc.arg(id),sqlc.arg(name),sqlc.arg(model_provider),sqlc.arg(model_id),sqlc.arg(instructions),sqlc.arg(main_instructions),
     sqlc.arg(work_instructions),sqlc.arg(owner_id),sqlc.arg(created_at),
+    CASE WHEN sqlc.arg(model_id) = '' THEN '' ELSE CAST(sqlc.arg(thinking_level) AS TEXT) END,
+    sqlc.arg(avatar),
     coalesce(sqlc.narg(fallback_provider),(SELECT b.fallback_provider FROM users u JOIN bots b ON b.id=u.default_bot_id
         WHERE u.id=sqlc.arg(owner_id) AND b.owner_id=u.id AND b.deleted_at IS NULL),''),
     coalesce(sqlc.narg(fallback_model_id),(SELECT b.fallback_model_id FROM users u JOIN bots b ON b.id=u.default_bot_id
@@ -185,11 +209,23 @@ VALUES(sqlc.arg(id),sqlc.arg(name),sqlc.arg(model_provider),sqlc.arg(model_id),s
 
 -- name: EditAccountBot :one
 UPDATE bots SET name=@name, model_provider=@provider, model_id=@model,
+    avatar=coalesce(sqlc.narg(avatar),avatar),
+    runner_id=CASE WHEN CAST(@set_workdir AS BOOLEAN) THEN @runner_id ELSE runner_id END,
+    cwd=CASE WHEN CAST(@set_workdir AS BOOLEAN) THEN @cwd ELSE cwd END,
     fallback_provider=@fallback_provider, fallback_model_id=@fallback_model_id,
+    thinking_level=CASE
+        WHEN @model = '' THEN ''
+        ELSE coalesce(CAST(sqlc.narg(thinking_level) AS TEXT),
+            CASE WHEN model_provider=@provider AND model_id=@model THEN thinking_level ELSE '' END)
+        END,
+    context_window=CASE WHEN CAST(@set_context_window AS BOOLEAN) THEN sqlc.narg(context_window) ELSE context_window END,
     instructions=coalesce(sqlc.narg(instructions),instructions),
     main_instructions=coalesce(sqlc.narg(main_instructions),main_instructions),
     work_instructions=coalesce(sqlc.narg(work_instructions),work_instructions)
-WHERE id=@id AND owner_id=@user_id AND deleted_at IS NULL RETURNING *;
+WHERE bots.id=@id AND bots.owner_id=@user_id AND bots.deleted_at IS NULL
+AND (NOT CAST(@set_workdir AS BOOLEAN)
+    OR EXISTS (SELECT 1 FROM users u WHERE u.id=@user_id AND u.role='admin' AND u.disabled_at IS NULL))
+RETURNING *;
 
 -- name: ArchiveAccountBot :execrows
 UPDATE bots SET deleted_at=@now,shareable=0 WHERE bots.id=@id AND owner_id=@user_id AND deleted_at IS NULL

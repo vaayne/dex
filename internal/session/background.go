@@ -30,7 +30,7 @@ func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a 
 		return MonitorInfo{}, err
 	}
 	defer release()
-	conv, source, replay, err := monitorCaller(ctx, s.q, r, "process")
+	conv, source, replay, err := s.monitorCaller(ctx, s.q, r, "process")
 	if err != nil {
 		return MonitorInfo{}, err
 	}
@@ -61,7 +61,7 @@ func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a 
 		InheritEnv: a.InheritEnv, EnvKind: a.EnvKind, OutputDir: a.OutputDir, MaskOutput: a.MaskOutput,
 	}
 	params.Claim = func(ctx context.Context, q *sqlc.Queries) error {
-		current, source, replay, err := monitorCaller(ctx, q, r, "process")
+		current, source, replay, err := s.monitorCaller(ctx, q, r, "process")
 		if err != nil {
 			return err
 		}

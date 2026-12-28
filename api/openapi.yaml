@@ -5030,6 +5030,7 @@ components:
         dataDir: { type: string }
         runtimeReady: { type: boolean }
         manageUsers: { type: boolean }
+        role: { type: string, enum: [admin, user] }
         defaultBotId: { type: string }
 
     SystemUpdateChannel:

@@ -94,15 +94,9 @@ type Config struct {
 // errInvalid is a request that the handler refuses with 400.
 var errInvalid = errors.New("invalid request")
 
-// New returns the handler for the API under /api/ and the optional web UI at /. The API requires
-// cfg.Token when it is set. It refuses cross-site writes, so a web page in the user's browser
-// cannot send messages or change settings, and cannot sign in.
+// New serves the account API and the optional web UI. The API checks the caller's
+// account credential and refuses cross-site writes.
 func New(cfg Config) http.Handler {
-	return NewWithContext(context.Background(), cfg)
-}
-
-// NewWithContext uses the application lifetime during listener startup.
-func NewWithContext(ctx context.Context, cfg Config) http.Handler {
 	if cfg.Changes == nil {
 		cfg.Changes = new(change.Broker)
 	}
@@ -120,12 +114,8 @@ func NewWithContext(ctx context.Context, cfg Config) http.Handler {
 	if cfg.BindMCPFlowCancellation != nil {
 		cfg.BindMCPFlowCancellation(h.mcpOAuth.cancelBot)
 	}
-	var endpoints api.StrictServerInterface = h
-	var strictMiddleware []api.StrictMiddlewareFunc
-	if cfg.AccountDB != nil {
-		endpoints = &accountHandler{handler: h}
-		strictMiddleware = append(strictMiddleware, h.withAccountIntegrations)
-	}
+	endpoints := &accountHandler{handler: h}
+	strictMiddleware := []api.StrictMiddlewareFunc{h.withAccountIntegrations}
 	strict := api.NewStrictHandlerWithOptions(endpoints, strictMiddleware, api.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
 			if r.Context().Err() != nil {
@@ -164,7 +154,7 @@ func NewWithContext(ctx context.Context, cfg Config) http.Handler {
 				status = http.StatusBadRequest
 			case errors.Is(err, pluginhost.ErrConflict), errors.Is(err, runner.ErrRunnerQuarantined), errors.Is(err, runner.ErrRunnerInUse), errors.Is(err, runner.ErrRunnerConflict):
 				status = http.StatusConflict
-			case errors.Is(err, pluginhost.ErrUnavailable), errors.Is(err, vmbudget.ErrFull), cfg.AccountDB != nil && errors.Is(err, runner.ErrUnavailable):
+			case errors.Is(err, pluginhost.ErrUnavailable), errors.Is(err, vmbudget.ErrFull), errors.Is(err, runner.ErrUnavailable):
 				status = http.StatusServiceUnavailable
 			case errors.Is(err, session.ErrProcessStateUnknown), errors.Is(err, sysops.ErrBusy), errors.Is(err, sysops.ErrUnsupported), errors.Is(err, tasksvc.ErrConflict):
 				status = http.StatusConflict
@@ -174,7 +164,7 @@ func NewWithContext(ctx context.Context, cfg Config) http.Handler {
 				status = http.StatusRequestEntityTooLarge
 			case errors.Is(err, engine.ErrModelsPending):
 				status = http.StatusServiceUnavailable
-			case errors.Is(err, account.ErrDenied), errors.Is(err, session.ErrCLIAction), errors.Is(err, tasksvc.ErrForbidden):
+			case errors.Is(err, account.ErrDenied), errors.Is(err, session.ErrCLIAction), errors.Is(err, tasksvc.ErrForbidden), errors.Is(err, telegram.ErrManagerDenied):
 				status = http.StatusForbidden
 			case errors.Is(err, runner.ErrRunnerCredential), os.IsNotExist(err), errors.Is(err, os.ErrNotExist), errors.Is(err, sql.ErrNoRows), errors.Is(err, bot.ErrNotFound), errors.Is(err, settings.ErrNotFound), errors.Is(err, session.ErrNotFound), errors.Is(err, automation.ErrNotFound), errors.Is(err, upload.ErrNotFound), errors.Is(err, artifact.ErrNotFound), errors.Is(err, db.ErrBotMissing), errors.Is(err, engine.ErrItemNotFound), errors.Is(err, engine.ErrNoCLIProvider):
 				status = http.StatusNotFound
@@ -189,76 +179,13 @@ func NewWithContext(ctx context.Context, cfg Config) http.Handler {
 			}
 		},
 	})
-	if cfg.AccountDB != nil {
-		h.mountAccountRoutes(mux, strict)
-		return h.accountRoutes(mux)
-	}
-	api.HandlerWithOptions(strict, api.StdHTTPServerOptions{BaseRouter: mux, Middlewares: []api.MiddlewareFunc{h.withBot}})
-	if cfg.CLIMCP != nil {
-		mux.Handle(engine.CLIMCPPath, cfg.CLIMCP)
-	}
-	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
-		writeError(w, http.StatusNotFound, "not found")
-	})
-	// A machine reads these paths before it has a token, and it authenticates with its own
-	// token afterwards, so they sit outside the admin API.
-	h.machineRoutes(mux, false)
-	if h.Runners != nil {
-		if _, err := h.Runners.StartTailcat(ctx, h.tunnelRoutes(), false); err != nil {
-			slog.Warn("Tailcat listener unavailable; check control storage and DERP")
-		}
-	}
-	mux.HandleFunc("GET "+pairing.ChannelApprovalPath+"{id}", h.channelApproval)
-	mux.HandleFunc("POST "+pairing.ChannelApprovalPath+"{id}", h.channelApproval)
-	mux.HandleFunc("GET /install-machine.sh", h.machineFile)
-	mux.HandleFunc("GET "+mcpStartPath, h.beginNativeMcpOAuth)
-	mux.HandleFunc("GET "+mcpCallbackPath, h.finishMcpOAuth)
-	mux.HandleFunc("GET /machine-release/{file}", h.machineRelease)
-	if cfg.ChannelWebhooks != nil {
-		mux.Handle("POST /hooks/channels/{platform}/{botId}", http.MaxBytesHandler(cfg.ChannelWebhooks, 4<<20))
-	}
-	mux.HandleFunc("POST /hooks/events/{id}", cfg.PluginHost.ServeWebhook)
-	mux.HandleFunc("/hooks/", http.NotFound)
-	if cfg.WebHandler != nil {
-		mux.Handle("/", cfg.WebHandler)
-	}
-	// The longest message is 32000 characters of up to 4 bytes. An upload has room for its
-	// multipart headers.
-	small, uploads := http.MaxBytesHandler(mux, 256<<10), http.MaxBytesHandler(mux, upload.MaxSize+64<<10)
-	avatarImages := http.MaxBytesHandler(mux, bot.AvatarMaxSize+64<<10)
-	packages := http.MaxBytesHandler(mux, pluginhost.PackageRequestLimit)
-	limited := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w = &responseWriter{ResponseWriter: w}
-		parts := strings.Split(r.URL.Path, "/")
-		switch {
-		case strings.HasPrefix(r.URL.Path, "/hooks/"):
-			// Each hook sets its own body limit.
-			mux.ServeHTTP(w, r)
-		case cfg.CLIMCP != nil && (r.URL.Path == engine.CLIMCPPath ||
-			r.Method == http.MethodPost && len(parts) == 4 && parts[1] == "machine" && parts[3] == "mcp"):
-			// The CLI MCP handler uses the same body limit as the stdio bridge.
-			mux.ServeHTTP(w, r)
-		case r.Method == http.MethodPost && r.URL.Path == "/api/settings/plugins",
-			r.Method == http.MethodPut && r.URL.Path == "/api/settings/plugins/source/file":
-			packages.ServeHTTP(w, r)
-		case len(parts) == 5 && parts[1] == "api" && parts[2] == "bots" && parts[4] == "uploads":
-			uploads.ServeHTTP(w, r)
-		case r.Method == http.MethodPut && len(parts) == 5 && parts[1] == "api" && parts[2] == "bots" && parts[4] == "avatar-image":
-			avatarImages.ServeHTTP(w, r)
-		default:
-			small.ServeHTTP(w, r)
-		}
-	})
-	origins := http.NewCrossOriginProtection()
-	origins.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, pairing.ChannelApprovalPath) {
-			auditDeniedChannelApproval()
-		}
-		http.Error(w, origins.Check(r).Error(), http.StatusForbidden)
-	}))
-	console := origins.Handler(requireToken(cfg.Token, limited))
-	if cfg.Settings != nil && cfg.Settings.Previews != nil {
-		return cfg.Settings.Previews.Handler(console, func(r *http.Request) bool { return cfg.Token != "" && authorized(r, cfg.Token) })
+	h.mountAccountRoutes(mux, strict)
+	console := h.accountRoutes(mux)
+	if cfg.Settings != nil && cfg.Settings.Previews != nil && cfg.AccountDB != nil {
+		return cfg.Settings.Previews.AccountHandler(console, func(r *http.Request, owner string) bool {
+			user, err := account.Authenticate(r.Context(), sqlc.New(cfg.AccountDB), requestToken(r))
+			return err == nil && user.ID == owner && user.Role == "admin"
+		})
 	}
 	return console
 }
@@ -310,7 +237,14 @@ func (h *handler) mountAccountRoutes(mux *http.ServeMux, strict api.ServerInterf
 	mux.HandleFunc("POST "+engine.CLIMCPPath, h.accountCLIMCP)
 	mux.HandleFunc("GET "+mcpStartPath, h.beginNativeMcpOAuth)
 	mux.HandleFunc("GET "+mcpCallbackPath, h.finishMcpOAuth)
+	mux.HandleFunc("GET /install-machine.sh", h.machineFile)
+	mux.HandleFunc("GET /machine-release/{file}", h.machineRelease)
 	h.machineRoutes(mux, false)
+	mux.HandleFunc("GET /api/", http.NotFound)
+	mux.HandleFunc("GET /hooks/", http.NotFound)
+	if h.WebHandler != nil {
+		mux.Handle("GET /", h.WebHandler)
+	}
 }
 
 func writeError(w http.ResponseWriter, status int, message string) {
@@ -326,7 +260,6 @@ type handler struct {
 	Config
 	*pluginhost.Service
 	samples         sampleGate
-	board           boardReads
 	runnerReleaseMu sync.Mutex
 	mcpOAuth        mcpOAuthRequests
 }
@@ -336,42 +269,6 @@ type botKey struct{}
 func botID(ctx context.Context) string {
 	return ctx.Value(botKey{}).(string) //nolint:forcetypeassert // withBot sets this value on every bot route.
 }
-
-// withBot checks the path before the strict handler decodes the body or opens storage.
-func (h *handler) withBot(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		id := r.PathValue("botId")
-		if r.Pattern == legacyArtifactRoute {
-			// The Bot ID only keys the lookup, so the link works after the Bot is deleted.
-			next.ServeHTTP(w, r)
-			return
-		}
-		if id != "" {
-			_, err := h.Bots.Bot(r.Context(), id)
-			if err != nil {
-				if r.Context().Err() != nil {
-					return
-				}
-				status := http.StatusInternalServerError
-				if errors.Is(err, bot.ErrNotFound) {
-					status = http.StatusNotFound
-				} else {
-					slog.Error("read request bot", "err", err)
-				}
-				writeError(w, status, err.Error())
-				return
-			}
-			r = r.WithContext(context.WithValue(r.Context(), botKey{}, id))
-		}
-		if (id != "" && strings.HasSuffix(r.URL.Path, "/oauth")) || r.Pattern == "PUT /api/settings/preview" || r.Pattern == "POST /api/integrations/mcp/{name}/oauth" {
-			w.Header().Set("Cache-Control", "no-store")
-			r = r.WithContext(context.WithValue(r.Context(), mcpOAuthRequestKey{}, mcpOAuthOrigin{origin: r.Header.Get("Origin"), host: r.Host}))
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
-const legacyArtifactRoute = "GET /api/bots/{botId}/artifacts/{artifactName}"
 
 var ok = api.Ok{Status: api.OkStatusOk}
 

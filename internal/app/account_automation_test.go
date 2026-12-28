@@ -30,7 +30,7 @@ func TestUserManagesAccountAutomation(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	dir := t.TempDir()
-	owner, err := account.Initialize(ctx, dir, confirmTestRecovery)
+	owner, err := installationTokenForTest(ctx, dir)
 	if err != nil {
 		t.Fatal(err)
 	}

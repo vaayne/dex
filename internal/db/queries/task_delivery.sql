@@ -36,15 +36,15 @@ SELECT runtime_id FROM bot_workspaces WHERE user_id = @user_id AND bot_id = @bot
 -- name: AccountTranscriptSession :one
 SELECT s.* FROM sessions s
 WHERE s.id = @session_id AND s.user_id = @user_id AND s.bot_id = @bot_id
-  AND (s.channel_key = 'main' OR s.channel_key LIKE 'chat:%' OR s.channel_key LIKE 'event:%')
   AND NOT EXISTS (SELECT 1 FROM submissions x WHERE x.session_id = s.id AND x.source = 'dream');
 
 -- name: ListAccountTaskStopPendingSessions :many
-SELECT s.id FROM sessions s WHERE s.abort_pending != 0 AND EXISTS (
-    SELECT 1 FROM task_sessions link
-    JOIN task_delivery_grants g ON g.task_id = link.task_id AND g.user_id = link.user_id
-    WHERE link.session_id = s.id AND link.user_id = s.user_id
-);
+SELECT id FROM sessions WHERE abort_pending != 0;
+
+-- name: ListAccountRecoveryAborts :many
+SELECT w.runtime_id, s.execution_id
+FROM sessions s JOIN bot_workspaces w ON w.user_id = s.user_id AND w.bot_id = s.bot_id
+WHERE s.user_id = ? AND s.abort_pending != 0 AND s.execution_id IS NOT NULL;
 
 -- name: SessionDeliveryTask :one
 -- Delivery starts at the responsible Session or a managed fork in this generation.

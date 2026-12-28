@@ -114,9 +114,9 @@ DETACH DATABASE fixture;`); err != nil {
 	// When Dex upgrades and the real native admission dispatcher processes the due prompt.
 	d = startDex(t, dir, "")
 	eventually(t, "migrated follow-up receipt", func() (bool, any) {
-		var status string
-		err := conn.QueryRowContext(t.Context(), `SELECT status FROM submissions WHERE id = 'monitor:legacy-armed:1'`).Scan(&status)
-		return err == nil && status == "done", status
+		var status, reason string
+		err := conn.QueryRowContext(t.Context(), `SELECT status, coalesce(reason, '') FROM submissions WHERE id = 'monitor:legacy-armed:1'`).Scan(&status, &reason)
+		return err == nil && status == "done", fmt.Sprintf("%s %s (%v)", status, reason, err)
 	})
 	d.stop()
 	// Then a second startup still exposes all three records and does not replay either prompt.

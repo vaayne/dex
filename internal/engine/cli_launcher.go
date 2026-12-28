@@ -58,6 +58,9 @@ func (a *Bots) pinCLI(ctx context.Context, cwd string) (CLIBinding, error) {
 }
 
 func (c *Catalog) remoteCLILauncher(ctx context.Context, id string) (*outbound.Client, error) {
+	if c.accountRemoteCLI != nil {
+		return c.accountRemoteCLI(ctx, id)
+	}
 	if c.cliRunners == nil {
 		return nil, &privateError{message: cliRunnerOffline}
 	}

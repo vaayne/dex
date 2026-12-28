@@ -1,0 +1,91 @@
+package account
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json/v2"
+	"errors"
+	"strings"
+
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/session"
+)
+
+// PinLegacyMonitor restores execution for a stored Monitor from the original
+// installation. The existing session and root receipt are checked by the dispatcher.
+func PinLegacyMonitor(ctx context.Context, q *sqlc.Queries, conv sqlc.Session) (session.AccountWebGrant, error) {
+	grant, err := PinTaskDelivery(ctx, q, conv)
+	if err != nil {
+		return session.AccountWebGrant{}, err
+	}
+	var pinned chatAuthorization
+	if err := json.Unmarshal([]byte(grant), &pinned); err != nil {
+		return session.AccountWebGrant{}, ErrDenied
+	}
+	bot, err := q.GetBot(ctx, conv.BotID)
+	if err != nil {
+		return session.AccountWebGrant{}, err
+	}
+	out := session.AccountWebGrant{Grant: grant}
+	out.Options.Model = pinned.Primary.Model
+	out.Options.Instructions = bot.Instructions
+	return out, nil
+}
+
+func (c *Chat) PinWeb(ctx context.Context, q *sqlc.Queries, s sqlc.Session, id string, delivery bool) (session.AccountWebGrant, error) {
+	if s.UserID != c.user || s.AbortPending != 0 {
+		return session.AccountWebGrant{}, ErrDenied
+	}
+	if !delivery {
+		_, input, err := c.actionInput(ctx, q, s)
+		return session.AccountWebGrant{Options: input.Options, Grant: input.ChatGrant}, err
+	}
+	if _, err := q.TaskDeliveryGrant(ctx, sqlc.TaskDeliveryGrantParams{UserID: s.UserID, SourceID: id}); err != nil {
+		return session.AccountWebGrant{}, cliScopeError(err)
+	}
+	ref, input, err := c.resolveSessionInput(ctx, q, s)
+	if err != nil {
+		return session.AccountWebGrant{}, err
+	}
+	input, err = c.pinSessionInput(ctx, q, s, ref, input)
+	if err != nil {
+		return session.AccountWebGrant{}, err
+	}
+	bot, err := q.GetBot(ctx, s.BotID)
+	if err != nil {
+		return session.AccountWebGrant{}, err
+	}
+	input.Instructions = strings.TrimSpace(bot.Instructions + "\n" + bot.WorkInstructions)
+	return session.AccountWebGrant{Options: input.Options, Grant: input.ChatGrant, Task: true}, nil
+}
+
+func CheckWeb(ctx context.Context, q *sqlc.Queries, s sqlc.Session, id string, pinned session.AccountWebGrant) error {
+	current, err := q.AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{UserID: s.UserID, BotID: s.BotID, SessionID: s.ID})
+	if err != nil {
+		return cliScopeError(err)
+	}
+	if current.AbortPending != 0 {
+		return ErrDenied
+	}
+	if pinned.Task {
+		if _, err := q.TaskDeliveryGrant(ctx, sqlc.TaskDeliveryGrantParams{UserID: current.UserID, SourceID: id}); err != nil {
+			return cliScopeError(err)
+		}
+	} else {
+		personal, err := q.IsPersonalAccountSession(ctx, sqlc.IsPersonalAccountSessionParams{SessionID: current.ID, UserID: current.UserID})
+		if err != nil {
+			return err
+		}
+		if !personal {
+			return ErrDenied
+		}
+	}
+	runtime, err := q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: current.UserID, BotID: current.BotID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrDenied
+	}
+	if err != nil {
+		return err
+	}
+	return authorizeChatModel(ctx, q, current.UserID, runtime, pinned.Options.Model, pinned.Grant)
+}

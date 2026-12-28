@@ -26,7 +26,7 @@ CREATE INDEX event_subscriptions_by_user ON event_subscriptions(user_id, plugin_
 
 -- +goose Down
 CREATE TEMP TABLE reject_account_event_downgrade (blocked INTEGER CHECK (blocked = 0)) STRICT;
-INSERT INTO reject_account_event_downgrade SELECT id FROM account_enrollment;
+INSERT INTO reject_account_event_downgrade SELECT 1 FROM users WHERE id<>'owner';
 DROP TABLE reject_account_event_downgrade;
 
 DROP INDEX event_subscriptions_by_user;

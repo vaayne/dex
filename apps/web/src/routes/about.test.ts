@@ -15,6 +15,7 @@ const baseHealth: Health = {
   startedAt: 1_700_000_000_000,
   dataDir: "/tmp/dex",
   runtimeReady: true,
+  role: "admin",
 };
 
 const baseStatus: SystemStatus = {

@@ -261,10 +261,11 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, input *Input) (string,
 			input.ChatGrant != "" && input.BeforeAdmission != nil
 		event := input.Kind == "message" && input.Origin == "event" && input.ChatGrant != "" && input.BeforeAdmission != nil
 		channel := input.Kind == "message" && input.AccountChannel && input.ChatGrant != "" && input.BeforeAdmission != nil
+		monitor := input.Kind == "wake" && input.AccountMonitor && input.ChatGrant != "" && input.BeforeAdmission != nil && len(input.Attachments) == 0
 		if input.CLI {
-			if !webMessage || a.config.CLITurn == nil || input.BeforeAdmission == nil ||
-				input.ChatGrant == "" || input.RunnerID == "" || input.RunnerID == runner.LocalID ||
-				input.Cwd == "" || len(input.Attachments) != 0 || input.WhenBusy == "steer" {
+			if (!webMessage && !monitor) || a.config.CLITurn == nil || input.BeforeAdmission == nil ||
+				input.ChatGrant == "" || input.RunnerID == "" ||
+				input.RunnerID != runner.LocalID && input.Cwd == "" || len(input.Attachments) != 0 || input.WhenBusy == "steer" {
 				return "", ErrInvalidInput
 			}
 			if input.Model.ModelID == "" || !a.Catalog.IsCLI(input.Model.Provider) {
@@ -272,7 +273,7 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, input *Input) (string,
 			}
 			return "", a.Catalog.ModelReady(input.Model.Provider)
 		}
-		if input.RunnerID != "" || input.Cwd != "" || (!webMessage && !deliveryWake && !taskAttention && !automation && !event && !channel) {
+		if input.RunnerID != "" || input.Cwd != "" || (!webMessage && !deliveryWake && !taskAttention && !automation && !event && !channel && !monitor) {
 			return "", ErrInvalidInput
 		}
 		if input.Model.ModelID == "" {

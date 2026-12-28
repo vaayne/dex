@@ -345,8 +345,7 @@ function Session({
 
   const isAutomation = confirmedSession?.channel === "automation";
   const health = useQuery(getHealthOptions());
-  const accountMode = health.data?.manageUsers !== undefined;
-  const historyOnly = accountMode ? (confirmedSession?.readOnly ?? readOnly) : readOnly;
+  const historyOnly = confirmedSession?.readOnly ?? readOnly;
   const eventSession = historyOnly || isEventSession(confirmedSession);
 
   useMarkSeen(botId, sessionId, !eventSession);
@@ -355,10 +354,8 @@ function Session({
 
   // Native events contain neither grant changes nor the end of an answered question.
   // Refresh the existing session while visible, including after a grant is restored.
-  const answerWaiting = confirmedSession?.question?.status === "answered";
-
   useEffect(() => {
-    if (!visible || (!accountMode && (!answerWaiting || eventSession))) return;
+    if (!visible) return;
 
     const poll = () => {
       if (!document.hidden) void refetchSession({ cancelRefetch: false });
@@ -371,7 +368,7 @@ function Session({
       clearInterval(timer);
       document.removeEventListener("visibilitychange", poll);
     };
-  }, [accountMode, answerWaiting, eventSession, refetchSession, visible]);
+  }, [refetchSession, visible]);
 
   // Main stops only the run that it shows. Stop never reaches child sessions.
   const isMain = main || confirmedSession?.main === true;
@@ -686,8 +683,7 @@ function Session({
   const runsIn = confirmedSession?.runnerId || runnerList.find((env) => env.default)?.id;
 
   const runnerName = (id: string) =>
-    runnerList.find((env) => env.id === id)?.name ??
-    (id === "local" ? (accountMode ? "Bot workspace" : "Local") : id);
+    runnerList.find((env) => env.id === id)?.name ?? (id === "local" ? "Local" : id);
 
   const forkPending = fork.isPending;
 
@@ -1400,7 +1396,7 @@ function Session({
                 </div>
               ) : null}
             </div>
-            {accountMode && historyOnly ? (
+            {historyOnly ? (
               <p
                 role="status"
                 className="shrink-0 border-t px-4 py-3 text-center text-sm text-muted-foreground"

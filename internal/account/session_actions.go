@@ -14,33 +14,29 @@ import (
 	"github.com/vaayne/dex/internal/session"
 )
 
-func (c *Chat) SendSession(ctx context.Context, bot string, id int64, message session.Message, changed func()) (*engine.Submission, error) {
+func (c *Chat) SubmitWeb(ctx context.Context, s sqlc.Session, input engine.Input) (*engine.Submission, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	s, err := c.readSession(ctx, bot, id)
+	if c.user != s.UserID {
+		return nil, ErrDenied
+	}
+	s, err := c.readSession(ctx, s.BotID, s.ID)
 	if err != nil {
 		return nil, err
 	}
-	ref, input, err := c.actionInput(ctx, c.q, s)
+	runtime, err := c.q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: c.user, BotID: s.BotID})
 	if err != nil {
-		return nil, err
-	}
-	if input.CLI && len(message.Attachments) != 0 {
-		return nil, engine.ErrInvalidInput
+		return nil, cliScopeError(err)
 	}
 	if err := c.configureProviders(ctx); err != nil {
 		return nil, err
 	}
-	ref, err = c.conversation(ctx, ref.BotID, s)
+	ref, err := c.conversation(ctx, runtime, s)
 	if err != nil {
 		return nil, err
 	}
-	input.RequestID, input.Content, input.Attachments, input.Changed = message.ID, message.Content, message.Attachments, changed
-	sub, err := c.bots.Submit(ctx, ref, input)
-	if err == nil && s.ChannelKey != session.MainKey {
-		_ = c.q.SetFirstSessionTitle(ctx, sqlc.SetFirstSessionTitleParams{ID: id, Title: session.MessageTitle(message)})
-	}
-	return sub, err
+	input.Source = "dex:" + runtime + "/" + s.ChannelKey
+	return c.bots.Submit(ctx, ref, input)
 }
 
 func (c *Chat) ContinueSession(ctx context.Context, bot string, id int64, request string, changed func()) error {

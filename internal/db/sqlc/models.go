@@ -9,8 +9,9 @@ import (
 )
 
 type AccessToken struct {
-	ID    int64  `json:"id"`
-	Token string `json:"token"`
+	ID               int64  `json:"id"`
+	Token            string `json:"token"`
+	CredentialDigest []byte `json:"credential_digest"`
 }
 
 type AccountChannelBinding struct {
@@ -40,10 +41,6 @@ type AccountDeletedProvider struct {
 	LastCreatedAt int64  `json:"last_created_at"`
 }
 
-type AccountEnrollment struct {
-	ID int64 `json:"id"`
-}
-
 type AccountPreference struct {
 	UserID             string        `json:"user_id"`
 	ProviderGroups     string        `json:"provider_groups"`
@@ -70,6 +67,23 @@ type AccountRunnerWorkspace struct {
 type AccountSessionRunnerBinding struct {
 	SessionID        int64  `json:"session_id"`
 	RunnerEnrollment string `json:"runner_enrollment"`
+}
+
+type AccountWebInput struct {
+	SubmissionID string `json:"submission_id"`
+	RequestID    string `json:"request_id"`
+	Grant        string `json:"grant"`
+}
+
+type ActiveAccountCredential struct {
+	Digest        []byte        `json:"digest"`
+	UserID        string        `json:"user_id"`
+	CreatedAt     int64         `json:"created_at"`
+	RevokedAt     sql.NullInt64 `json:"revoked_at"`
+	AuthEpoch     int64         `json:"auth_epoch"`
+	ExpiresAt     sql.NullInt64 `json:"expires_at"`
+	DeviceSession int64         `json:"device_session"`
+	Configured    int64         `json:"configured"`
 }
 
 type AuditEvent struct {
@@ -816,6 +830,8 @@ type TelegramManagedSetup struct {
 	OwnerID       int64         `json:"owner_id"`
 	TelegramBotID sql.NullInt64 `json:"telegram_bot_id"`
 	State         string        `json:"state"`
+	AppUserID     string        `json:"app_user_id"`
+	AppAuthEpoch  int64         `json:"app_auth_epoch"`
 }
 
 type TelegramManager struct {
@@ -859,6 +875,7 @@ type UserToken struct {
 	AuthEpoch     int64         `json:"auth_epoch"`
 	ExpiresAt     sql.NullInt64 `json:"expires_at"`
 	DeviceSession int64         `json:"device_session"`
+	Configured    int64         `json:"configured"`
 }
 
 type VaultEntry struct {

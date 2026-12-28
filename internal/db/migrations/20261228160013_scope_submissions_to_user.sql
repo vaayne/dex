@@ -117,7 +117,7 @@ PRAGMA foreign_keys=ON;
 PRAGMA foreign_keys=OFF;
 BEGIN IMMEDIATE;
 CREATE TEMP TABLE reject_submission_user_downgrade (blocked INTEGER CHECK (blocked=0)) STRICT;
-INSERT INTO reject_submission_user_downgrade SELECT id FROM account_enrollment;
+INSERT INTO reject_submission_user_downgrade SELECT 1 FROM users WHERE id<>'owner';
 CREATE TABLE submissions_before_scope (
     id TEXT PRIMARY KEY,
     session_id INTEGER NOT NULL REFERENCES "sessions" (id),

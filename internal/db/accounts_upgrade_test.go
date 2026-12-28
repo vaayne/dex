@@ -55,20 +55,8 @@ func TestUserKeepsOriginalWorkspaceAndLastAdmin(t *testing.T) {
 	if _, err := conn.ExecContext(ctx, `INSERT INTO prompts(id,name,body) VALUES ('missing-owner','missing-owner','private')`); err == nil {
 		t.Fatal("Prompt without an owner was accepted")
 	}
-	if allowed, err := q.LegacyAccessAllowed(ctx); err != nil || !allowed.Bool {
-		t.Fatalf("owner access: %v %v", allowed, err)
-	}
-	if _, err = conn.ExecContext(ctx, `INSERT INTO user_tokens(digest,user_id,created_at) VALUES(randomblob(32),'owner',1)`); err != nil {
+	if _, err := conn.ExecContext(ctx, `INSERT INTO users(id,name,role,default_bot_id,created_at,disabled_at) VALUES('b','B','user','b',2,3)`); err != nil {
 		t.Fatal(err)
-	}
-	if allowed, err := q.LegacyAccessAllowed(ctx); err != nil || allowed.Bool {
-		t.Fatalf("legacy access after first account token: %v %v", allowed, err)
-	}
-	if _, err := conn.ExecContext(ctx, `INSERT INTO users(id,name,role,default_bot_id,created_at) VALUES('b','B','user','b',2)`); err != nil {
-		t.Fatal(err)
-	}
-	if allowed, err := q.LegacyAccessAllowed(ctx); err != nil || allowed.Bool {
-		t.Fatalf("legacy access after upgrade: %v %v", allowed, err)
 	}
 	upgraded, err := goose.NewProvider(goose.DialectSQLite3, conn, migrationFS(t, func(string) bool { return true }))
 	if err != nil {
@@ -77,9 +65,7 @@ func TestUserKeepsOriginalWorkspaceAndLastAdmin(t *testing.T) {
 	if _, err = upgraded.Down(ctx); err == nil {
 		t.Fatal("downgraded a multi-user database")
 	}
-	if allowed, err := q.LegacyAccessAllowed(ctx); err != nil || allowed.Bool {
-		t.Fatalf("legacy access after rejected downgrade: %v %v", allowed, err)
-	}
+	assertTaskBoardRows(t, conn, "SELECT name FROM users WHERE disabled_at IS NOT NULL", "B")
 }
 
 func TestUserUpgradeRetiresTokensSeenByAdministrators(t *testing.T) {

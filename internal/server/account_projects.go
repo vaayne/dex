@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"path/filepath"
 	"strings"
 
 	"github.com/vaayne/dex/internal/account"
@@ -34,7 +35,18 @@ func (h *accountHandler) ListBotRunners(ctx context.Context, req api.ListBotRunn
 	if err != nil {
 		return nil, err
 	}
-	choices := make([]engine.RunnerInfo, 0, len(rows))
+	choices := make([]engine.RunnerInfo, 0, len(rows)+1)
+	if requester(ctx).role == "admin" {
+		bot, err := sqlc.New(h.AccountDB).GetBot(ctx, req.BotId)
+		if err != nil {
+			return nil, err
+		}
+		if bot.OwnerID == user {
+			choices = append(choices, engine.RunnerInfo{
+				ID: runner.LocalID, Name: runner.LocalID, Kind: string(runner.KindLocal), Status: "available",
+			})
+		}
+	}
 	for _, row := range rows {
 		status := "available"
 		_, err := h.Runners.PersonalConnection(ctx, user, row.ID)
@@ -62,18 +74,11 @@ func (h *accountHandler) recheckRunnerBotAccess(ctx context.Context, bot, access
 	return nil
 }
 
-func accountProjectRunner(id *string) (string, error) {
-	selected := strings.TrimSpace(deref(id))
-	if selected == "" || selected == runner.LocalID {
-		return "", account.ErrDenied
-	}
-	return selected, nil
-}
-
 func (h *accountHandler) ListDirectories(ctx context.Context, req api.ListDirectoriesRequestObject) (api.ListDirectoriesResponseObject, error) {
-	id, err := accountProjectRunner(req.Params.RunnerId)
-	if err != nil {
-		return nil, err
+	id := strings.TrimSpace(deref(req.Params.RunnerId))
+	host := id == "" || strings.EqualFold(id, runner.LocalID)
+	if host && requester(ctx).role != "admin" {
+		return nil, account.ErrDenied
 	}
 	bot := strings.TrimSpace(deref(req.Params.BotId))
 	if bot == "" {
@@ -83,23 +88,64 @@ func (h *accountHandler) ListDirectories(ctx context.Context, req api.ListDirect
 	if err != nil {
 		return nil, err
 	}
-	listing, err := h.Runners.PersonalDirectories(ctx, accountID(ctx), id, req.Params.Path)
+	var listing runner.DirectoryListing
+	if host {
+		listing, err = h.listHostDirectories(ctx, bot, req.Params.Path)
+	} else {
+		listing, err = h.Runners.PersonalDirectories(ctx, accountID(ctx), id, req.Params.Path)
+	}
 	if err != nil {
 		return nil, err
 	}
 	return api.ListDirectories200JSONResponse(listing), h.recheckRunnerBotAccess(ctx, bot, access)
 }
 
-func (h *accountHandler) ListRecentProjects(ctx context.Context, req api.ListRecentProjectsRequestObject) (api.ListRecentProjectsResponseObject, error) {
-	id, err := accountProjectRunner(req.Params.RunnerId)
+func (h *accountHandler) listHostDirectories(ctx context.Context, bot string, path *string) (runner.DirectoryListing, error) {
+	user := accountID(ctx)
+	q := sqlc.New(h.AccountDB)
+	runtime, err := q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: user, BotID: bot})
 	if err != nil {
-		return nil, err
+		return runner.DirectoryListing{}, err
+	}
+	visible, err := runner.HostDirectoryPolicy(h.DataDir)
+	if err != nil {
+		return runner.DirectoryListing{}, err
+	}
+	workspace := h.DataDir
+	if user != "owner" {
+		workspace = filepath.Join(workspace, "users", user)
+	}
+	handle, err := runner.NewLocalProvider(workspace, h.SSHHome).Open(ctx, runtime, runner.LocalID)
+	if err != nil {
+		return runner.DirectoryListing{}, err
+	}
+	defer func() { _ = handle.Close(context.WithoutCancel(ctx)) }()
+	return runner.ListVisibleDirectories(ctx, handle, path, visible)
+}
+
+func (h *accountHandler) ListRecentProjects(ctx context.Context, req api.ListRecentProjectsRequestObject) (api.ListRecentProjectsResponseObject, error) {
+	id := strings.TrimSpace(deref(req.Params.RunnerId))
+	host := id == "" || strings.EqualFold(id, runner.LocalID)
+	if host && requester(ctx).role != "admin" {
+		return nil, account.ErrDenied
 	}
 	access, err := h.runnerBotAccess(ctx, req.BotId)
 	if err != nil {
 		return nil, err
 	}
-	projects, err := h.Runners.PersonalRecentProjects(ctx, accountID(ctx), req.BotId, id)
+	var projects []string
+	if host {
+		chat, err := h.AccountChat(accountID(ctx))
+		if err != nil {
+			return nil, err
+		}
+		projects, err = chat.LocalRecentProjects(ctx, req.BotId)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		projects, err = h.Runners.PersonalRecentProjects(ctx, accountID(ctx), req.BotId, id)
+	}
 	if err != nil {
 		return nil, err
 	}

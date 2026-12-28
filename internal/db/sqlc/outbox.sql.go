@@ -384,7 +384,10 @@ LEFT JOIN submissions src ON src.id = o.source_submission_id
 WHERE o.status = 'pending'
   AND o.bot_id = ?1 AND o.channel = ?2 AND o.deliver_after <= ?3
   AND (?4 IS NULL OR c.user_id = ?4
-       AND EXISTS (SELECT 1 FROM account_channel_inputs a WHERE a.submission_id = src.id AND a.runtime_id = ?5))
+       AND (EXISTS (SELECT 1 FROM account_channel_inputs a WHERE a.submission_id = src.id AND a.runtime_id = ?5)
+            OR (o.kind IN ('control', 'feedback') AND o.id GLOB 'account-notice:*' AND EXISTS (
+                SELECT 1 FROM account_channel_bindings b
+                WHERE b.runtime_id = ?5 AND b.platform = o.channel AND b.generation = o.topic_key))))
   AND (
       o.kind != 'reply'
       OR NOT EXISTS (

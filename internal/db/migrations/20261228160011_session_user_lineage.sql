@@ -33,7 +33,7 @@ END;
 
 -- +goose Down
 CREATE TEMP TABLE reject_session_lineage_downgrade (blocked INTEGER CHECK (blocked=0)) STRICT;
-INSERT INTO reject_session_lineage_downgrade SELECT id FROM account_enrollment;
+INSERT INTO reject_session_lineage_downgrade SELECT 1 FROM users WHERE id<>'owner';
 DROP TABLE reject_session_lineage_downgrade;
 DROP TRIGGER keep_session_user_and_lineage;
 DROP TRIGGER require_same_user_session_lineage;

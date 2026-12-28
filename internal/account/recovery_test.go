@@ -13,10 +13,6 @@ import (
 func TestUserRecoversOnceAfterRestart(t *testing.T) {
 	t.Parallel()
 	ctx, dir := t.Context(), t.TempDir()
-	token, err := Initialize(ctx, dir, func(string) error { return nil })
-	if err != nil {
-		t.Fatal(err)
-	}
 	open := func() *sql.DB {
 		t.Helper()
 		conn, err := db.Open(ctx, filepath.Join(dir, "control.sqlite"))
@@ -27,6 +23,13 @@ func TestUserRecoversOnceAfterRestart(t *testing.T) {
 		return conn
 	}
 	initial := open()
+	if err := InitializeInstallation(ctx, initial, ""); err != nil {
+		t.Fatal(err)
+	}
+	token, err := sqlc.New(initial).GetAccessToken(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
 	code, err := CreateRecoveryCode(ctx, initial, token)
 	if err != nil {
 		t.Fatal(err)

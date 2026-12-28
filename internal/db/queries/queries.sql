@@ -158,7 +158,9 @@ SELECT
     s.session_id,
     c.bot_id,
     c.channel_key,
-    EXISTS (SELECT 1 FROM account_channel_inputs i WHERE i.submission_id = s.id) AS account_channel
+    EXISTS (SELECT 1 FROM account_channel_inputs i WHERE i.submission_id = s.id) AS account_channel,
+    EXISTS (SELECT 1 FROM account_web_inputs i WHERE i.submission_id = s.id) AS account_web,
+    EXISTS (SELECT 1 FROM cli_attempts a WHERE a.submission_id = s.id AND a.unsent = 0) AS dispatched_cli
 FROM submissions s
 JOIN sessions c ON c.id = s.session_id
 WHERE s.status = 'pending' AND (CAST(@session_id AS INTEGER) = 0 OR s.session_id = @session_id)

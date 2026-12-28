@@ -210,8 +210,7 @@ CREATE TEMP TABLE reject_account_channel_downgrade (blocked INTEGER CHECK (block
 -- Validate ownership before the first destructive change. Some rows keep
 -- their user ID without a foreign key because the original table predates users.
 INSERT INTO reject_account_channel_downgrade
-SELECT 1 WHERE EXISTS (SELECT 1 FROM account_enrollment)
-    OR EXISTS (SELECT 1 FROM users WHERE id <> 'owner')
+SELECT 1 WHERE EXISTS (SELECT 1 FROM users WHERE id <> 'owner')
     OR EXISTS (SELECT 1 FROM bots WHERE owner_id <> 'owner')
     OR EXISTS (SELECT 1 FROM providers WHERE owner_id <> 'owner')
     OR EXISTS (SELECT 1 FROM runners WHERE owner_id <> 'owner')

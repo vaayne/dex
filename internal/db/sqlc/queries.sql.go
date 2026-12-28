@@ -1903,7 +1903,9 @@ SELECT
     s.session_id,
     c.bot_id,
     c.channel_key,
-    EXISTS (SELECT 1 FROM account_channel_inputs i WHERE i.submission_id = s.id) AS account_channel
+    EXISTS (SELECT 1 FROM account_channel_inputs i WHERE i.submission_id = s.id) AS account_channel,
+    EXISTS (SELECT 1 FROM account_web_inputs i WHERE i.submission_id = s.id) AS account_web,
+    EXISTS (SELECT 1 FROM cli_attempts a WHERE a.submission_id = s.id AND a.unsent = 0) AS dispatched_cli
 FROM submissions s
 JOIN sessions c ON c.id = s.session_id
 WHERE s.status = 'pending' AND (CAST(?1 AS INTEGER) = 0 OR s.session_id = ?1)
@@ -1923,6 +1925,8 @@ type ListPendingSubmissionsRow struct {
 	BotID          string        `json:"bot_id"`
 	ChannelKey     string        `json:"channel_key"`
 	AccountChannel bool          `json:"account_channel"`
+	AccountWeb     bool          `json:"account_web"`
+	DispatchedCli  bool          `json:"dispatched_cli"`
 }
 
 // SQLite assigns rowids under the writer lock. An offline assignment keeps its place.
@@ -1946,6 +1950,8 @@ func (q *Queries) ListPendingSubmissions(ctx context.Context, sessionID int64) (
 			&i.BotID,
 			&i.ChannelKey,
 			&i.AccountChannel,
+			&i.AccountWeb,
+			&i.DispatchedCli,
 		); err != nil {
 			return nil, err
 		}

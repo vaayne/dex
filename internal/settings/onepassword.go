@@ -29,17 +29,17 @@ type OnePasswordInput struct {
 	Mode, ConnectHost, ConnectToken, ServiceAccountToken string
 }
 
-func (s *Service) storedOnePassword(ctx context.Context) (sqlc.GetOnePasswordRow, error) {
-	row, err := s.q.GetOnePassword(ctx)
+func storedOnePassword(ctx context.Context, q *sqlc.Queries) (sqlc.GetOnePasswordRow, error) {
+	row, err := q.GetOnePassword(ctx)
 	if errors.Is(err, sql.ErrNoRows) {
 		return sqlc.GetOnePasswordRow{}, nil
 	}
 	return row, err
 }
 
-// OnePassword returns the settings without tokens.
-func (s *Service) OnePassword(ctx context.Context) (OnePassword, error) {
-	row, err := s.storedOnePassword(ctx)
+// ReadOnePassword returns the settings without tokens.
+func ReadOnePassword(ctx context.Context, q *sqlc.Queries) (OnePassword, error) {
+	row, err := storedOnePassword(ctx, q)
 	if err != nil {
 		return OnePassword{}, err
 	}
@@ -47,17 +47,14 @@ func (s *Service) OnePassword(ctx context.Context) (OnePassword, error) {
 	if mode == "" {
 		mode = "off"
 	}
-	return OnePassword{Mode: mode, ConnectHost: row.ConnectHost, ConnectTokenSet: row.ConnectToken != "", ServiceAccountTokenSet: row.ServiceAccountToken != "", CLI: s.bots.OnePasswordCLI(ctx)}, nil
+	return OnePassword{Mode: mode, ConnectHost: row.ConnectHost, ConnectTokenSet: row.ConnectToken != "", ServiceAccountTokenSet: row.ServiceAccountToken != ""}, nil
 }
 
-// SetOnePassword saves the settings and gives them to tools. Open bots apply them at their
-// next automatic reload.
-func (s *Service) SetOnePassword(ctx context.Context, in OnePasswordInput) (OnePassword, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	row, err := s.storedOnePassword(ctx)
+// SetOnePassword saves the host settings in the caller's authorized transaction.
+func SetOnePassword(ctx context.Context, q *sqlc.Queries, in OnePasswordInput) error {
+	row, err := storedOnePassword(ctx, q)
 	if err != nil {
-		return OnePassword{}, err
+		return err
 	}
 	next := sqlc.SetOnePasswordParams{
 		Mode: in.Mode, ConnectHost: strings.TrimSpace(in.ConnectHost),
@@ -75,33 +72,28 @@ func (s *Service) SetOnePassword(ctx context.Context, in OnePasswordInput) (OneP
 	case "connect":
 		u, err := url.Parse(next.ConnectHost)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return OnePassword{}, fmt.Errorf("%w: the Connect host must be an http or https URL", ErrInvalid)
+			return fmt.Errorf("%w: the Connect host must be an http or https URL", ErrInvalid)
 		}
 		if next.ConnectToken == "" {
-			return OnePassword{}, fmt.Errorf("%w: enter the Connect token", ErrInvalid)
+			return fmt.Errorf("%w: enter the Connect token", ErrInvalid)
 		}
 	case "service-account":
 		if next.ServiceAccountToken == "" {
-			return OnePassword{}, fmt.Errorf("%w: enter the service account token", ErrInvalid)
+			return fmt.Errorf("%w: enter the service account token", ErrInvalid)
 		}
 	default:
-		return OnePassword{}, fmt.Errorf("%w: the 1Password mode must be off, connect, or service-account", ErrInvalid)
+		return fmt.Errorf("%w: the 1Password mode must be off, connect, or service-account", ErrInvalid)
 	}
-	if err := s.q.SetOnePassword(ctx, next); err != nil {
-		return OnePassword{}, err
-	}
-	s.bots.SetOnePassword(onePasswordConfig(next.Mode, next.ConnectHost, next.ConnectToken, next.ServiceAccountToken))
-	return s.OnePassword(ctx)
+	return q.SetOnePassword(ctx, next)
 }
 
-// ApplyOnePassword gives the saved settings to tools. Call it before bots open.
-func (s *Service) ApplyOnePassword(ctx context.Context) error {
-	row, err := s.storedOnePassword(ctx)
+// HostOnePassword supplies credentials only to an authorized local operation.
+func HostOnePassword(ctx context.Context, q *sqlc.Queries) (engine.OnePassword, error) {
+	row, err := storedOnePassword(ctx, q)
 	if err != nil {
-		return err
+		return engine.OnePassword{}, err
 	}
-	s.bots.SetOnePassword(onePasswordConfig(row.Mode, row.ConnectHost, row.ConnectToken, row.ServiceAccountToken))
-	return nil
+	return onePasswordConfig(row.Mode, row.ConnectHost, row.ConnectToken, row.ServiceAccountToken), nil
 }
 
 func onePasswordConfig(mode, host, connectToken, serviceToken string) engine.OnePassword {

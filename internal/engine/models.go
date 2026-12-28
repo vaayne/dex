@@ -55,21 +55,22 @@ type ModelInfo struct {
 	MaxOutputTokens int                     `json:"maxOutputTokens,omitzero"`
 }
 type Catalog struct {
-	quotaQueue      []*quotaJob
-	quotaBusy       map[string]bool
-	Models          *ai.Models
-	hostEnv         *toolEnv
-	cliRunners      *runner.Runners
-	modelsDev       *modelsDevStore
-	dexoarCfg       dexoar.Config
-	dexoarSup       *dexoar.Supervisor
-	onDiscoveryDone func()
-	builtins        map[string]ProviderSettings
-	pendingCatalog  bool
-	custom          map[string]*providerRegistration
-	closed          bool
-	work            sync.WaitGroup
-	mu              sync.Mutex
+	quotaQueue       []*quotaJob
+	quotaBusy        map[string]bool
+	Models           *ai.Models
+	hostEnv          *toolEnv
+	cliRunners       *runner.Runners
+	accountRemoteCLI func(context.Context, string) (*outbound.Client, error)
+	modelsDev        *modelsDevStore
+	dexoarCfg        dexoar.Config
+	dexoarSup        *dexoar.Supervisor
+	onDiscoveryDone  func()
+	builtins         map[string]ProviderSettings
+	pendingCatalog   bool
+	custom           map[string]*providerRegistration
+	closed           bool
+	work             sync.WaitGroup
+	mu               sync.Mutex
 }
 
 // Server credentials must come from settings, never from the host process.

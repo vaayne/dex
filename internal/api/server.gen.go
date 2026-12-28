@@ -340,6 +340,24 @@ func (e FeishuInputTransport) Valid() bool {
 	}
 }
 
+// Defines values for HealthRole.
+const (
+	HealthRoleAdmin HealthRole = "admin"
+	HealthRoleUser  HealthRole = "user"
+)
+
+// Valid indicates whether the value is a known member of the HealthRole enum.
+func (e HealthRole) Valid() bool {
+	switch e {
+	case HealthRoleAdmin:
+		return true
+	case HealthRoleUser:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for HealthStatus.
 const (
 	HealthStatusOk HealthStatus = "ok"
@@ -2495,11 +2513,15 @@ type Health struct {
 	DataDir      string       `json:"dataDir"`
 	DefaultBotId *string      `json:"defaultBotId,omitempty"`
 	ManageUsers  *bool        `json:"manageUsers,omitempty"`
+	Role         *HealthRole  `json:"role,omitempty"`
 	RuntimeReady bool         `json:"runtimeReady"`
 	StartedAt    int64        `json:"startedAt"`
 	Status       HealthStatus `json:"status"`
 	Version      string       `json:"version"`
 }
+
+// HealthRole defines model for Health.Role.
+type HealthRole string
 
 // HealthStatus defines model for Health.Status.
 type HealthStatus string

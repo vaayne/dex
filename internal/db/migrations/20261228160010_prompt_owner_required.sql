@@ -12,7 +12,7 @@ ALTER TABLE owned_prompts RENAME TO prompts;
 
 -- +goose Down
 CREATE TEMP TABLE reject_prompt_downgrade (blocked INTEGER CHECK (blocked=0)) STRICT;
-INSERT INTO reject_prompt_downgrade SELECT id FROM account_enrollment;
+INSERT INTO reject_prompt_downgrade SELECT 1 FROM users WHERE id<>'owner';
 DROP TABLE reject_prompt_downgrade;
 CREATE TABLE prompts_with_default_owner (
     id TEXT PRIMARY KEY NOT NULL,

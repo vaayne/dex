@@ -139,7 +139,7 @@ func (s *Service) ServeWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A public request must not make Dex call other hosts, so a webhook has no dex.fetch.
-	vmCtx := callContext(ctx, manifest.Name, in.secrets, nil)
+	vmCtx := callContext(WithEventUser(ctx, state.Subscription.UserID), manifest.Name, in.secrets, nil)
 	result, err := s.execute(vmCtx, in.script, callWebhook, data, webhookTimeout)
 	if isBudgetError(err) {
 		http.Error(w, vmbudget.ErrFull.Error(), http.StatusServiceUnavailable)

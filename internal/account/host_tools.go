@@ -1,0 +1,185 @@
+package account
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json/v2"
+	"errors"
+	"maps"
+
+	"github.com/vaayne/dex/harness/env"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/runner"
+	"github.com/vaayne/dex/internal/runner/outbound"
+	"github.com/vaayne/dex/internal/session"
+	"github.com/vaayne/dex/internal/settings"
+	"github.com/vaayne/dex/internal/vault"
+)
+
+func (c *Chat) OnePassword(ctx context.Context) (settings.OnePassword, error) {
+	if _, err := accountAdminEpoch(ctx, c.q, c.user); err != nil {
+		return settings.OnePassword{}, err
+	}
+	view, err := settings.ReadOnePassword(ctx, c.q)
+	if err != nil {
+		return view, err
+	}
+	view.CLI = c.bots.OnePasswordCLI(ctx)
+	return view, nil
+}
+
+func (c *Chat) SetOnePassword(ctx context.Context, input settings.OnePasswordInput) (settings.OnePassword, error) {
+	err := c.writeControl(ctx, func(q *sqlc.Queries) error {
+		if _, err := accountAdminEpoch(ctx, q, c.user); err != nil {
+			return err
+		}
+		return settings.SetOnePassword(ctx, q, input)
+	})
+	if err != nil {
+		return settings.OnePassword{}, err
+	}
+	return c.OnePassword(ctx)
+}
+
+func (c *Chat) openHostExecution(ctx context.Context, call engine.TaskContext) (env.ExecutionEnv, func(), error) {
+	handle, cwd, err := c.openHostTool(ctx, call)
+	if err != nil {
+		return nil, nil, err
+	}
+	release := func() { _ = handle.Close(context.WithoutCancel(ctx)) }
+	credentials, err := settings.HostOnePassword(ctx, c.q)
+	if err != nil {
+		release()
+		return nil, nil, err
+	}
+	vars := c.bots.HostCommandEnv(ctx, credentials)
+	execution, err := handle.Env(ctx, cwd, vars)
+	if err != nil {
+		release()
+		return nil, nil, err
+	}
+	return execution, release, nil
+}
+
+func (c *Chat) previewRunner(ctx context.Context, call engine.TaskContext, id string) (*outbound.Client, error) {
+	if _, err := accountAdminEpoch(ctx, c.q, c.user); err != nil {
+		return nil, err
+	}
+	if _, err := accountToolUser(ctx, c.q, c.user, call); err != nil {
+		return nil, err
+	}
+	var auth chatAuthorization
+	if err := json.Unmarshal([]byte(call.AccountGrant), &auth); err != nil {
+		return nil, ErrDenied
+	}
+	binding := auth.Runner
+	if auth.CLI != nil {
+		binding = auth.CLI.Runner
+	}
+	if id == "" || id == binding.ID {
+		if binding.ID == "" {
+			return nil, ErrDenied
+		}
+		if err := binding.check(ctx, c.q, c.user); err != nil {
+			return nil, err
+		}
+		if binding.ID == runner.LocalID {
+			return nil, nil
+		}
+		return c.machines.PersonalConnectionAt(ctx, c.user, binding.ID, binding.Enrollment)
+	}
+	enrollment, err := runner.PersonalEnrollment(ctx, c.q, c.user, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, errors.New("runner does not exist")
+	}
+	if err != nil {
+		return nil, err
+	}
+	return c.machines.PersonalConnectionAt(ctx, c.user, id, enrollment)
+}
+
+func (c *Chat) openHostTool(ctx context.Context, call engine.TaskContext) (runner.Handle, string, error) {
+	var auth chatAuthorization
+	if err := json.Unmarshal([]byte(call.AccountGrant), &auth); err != nil {
+		return nil, "", ErrDenied
+	}
+	binding := auth.Runner
+	if auth.CLI != nil {
+		binding = auth.CLI.Runner
+	}
+	if binding.ID != runner.LocalID {
+		return nil, "", ErrDenied
+	}
+	s, err := c.q.RuntimeSession(ctx, sqlc.RuntimeSessionParams{
+		RuntimeID: call.BotID, ExecutionID: sql.NullInt64{Int64: call.ConversationID, Valid: true},
+	})
+	if err != nil {
+		return nil, "", err
+	}
+	if s.UserID != c.user || s.AbortPending != 0 {
+		return nil, "", ErrDenied
+	}
+	active, cwd, err := c.cliLocation(ctx, c.q, s, call.BotID, runner.LocalID)
+	if err != nil {
+		return nil, "", err
+	}
+	if active != binding || auth.CLI != nil && cwd != auth.CLI.Cwd {
+		return nil, "", ErrDenied
+	}
+	if err := authorizeChatModel(ctx, c.q, s.UserID, call.BotID, call.AccountModel, call.AccountGrant); err != nil {
+		return nil, "", err
+	}
+	handle, err := runner.NewLocalProvider(c.dir, "").Open(ctx, call.BotID, runner.LocalID)
+	return handle, cwd, err
+}
+
+func CheckHostMonitor(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, pinned session.AccountWebGrant) error {
+	var auth chatAuthorization
+	if json.Unmarshal([]byte(pinned.Grant), &auth) != nil {
+		return ErrDenied
+	}
+	binding := auth.Runner
+	if auth.CLI != nil {
+		binding = auth.CLI.Runner
+	}
+	if binding.ID != runner.LocalID {
+		return ErrDenied
+	}
+	return binding.check(ctx, q, conv.UserID)
+}
+
+func (c *Chat) RunHostMonitor(ctx context.Context, conv sqlc.Session, pinned session.AccountWebGrant, secrets *vault.Store, command string, vars map[string]string, all bool, verify func(context.Context) error) (string, bool, error) {
+	runtime, err := c.q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: conv.UserID, BotID: conv.BotID})
+	if err != nil {
+		return "", false, err
+	}
+	call := engine.TaskContext{BotID: runtime, ConversationID: conv.ExecutionID.Int64, AccountGrant: pinned.Grant, AccountModel: pinned.Options.Model}
+	handle, cwd, err := c.openHostTool(ctx, call)
+	if err != nil {
+		return "", false, err
+	}
+	defer func() { _ = handle.Close(context.WithoutCancel(ctx)) }()
+	snapshot, err := secrets.LoadWorkspace(ctx, runtime)
+	if err != nil {
+		return "", false, err
+	}
+	extra, err := snapshot.CommandEnv(vars, all)
+	if err != nil {
+		return "", false, err
+	}
+	credentials, err := settings.HostOnePassword(ctx, c.q)
+	if err != nil {
+		return "", false, err
+	}
+	environment := c.bots.HostCommandEnv(ctx, credentials)
+	maps.Copy(environment, extra)
+	execution, err := handle.Env(ctx, cwd, environment)
+	if err != nil {
+		return "", false, err
+	}
+	if err := verify(ctx); err != nil {
+		return "", false, err
+	}
+	return engine.RunMonitorCheck(ctx, execution, command, environment, false)
+}

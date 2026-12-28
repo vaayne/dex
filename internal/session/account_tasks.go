@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json/v2"
@@ -19,11 +20,41 @@ type AccountTaskExecution struct {
 	Check      func(context.Context, *sqlc.Queries, sqlc.Session, string) (string, error)
 	Submit     func(context.Context, sqlc.Session, engine.Input) (*engine.Submission, error)
 	Stop       func(context.Context, sqlc.Session) error
+	FollowCLI  func(context.Context, sqlc.Session, string) (*engine.Submission, error)
 	Denied     error
 }
 
 func (s *Service) ConfigureAccountTasks(execution AccountTaskExecution) {
 	s.accountTasks = &execution
+}
+
+func (s *Service) followDispatchedCLI(ctx context.Context, pending sqlc.ListPendingSubmissionsRow) error {
+	conv, err := s.q.GetSession(ctx, pending.SessionID)
+	if err != nil {
+		return err
+	}
+	if conv.AbortPending != 0 {
+		return errStopPending
+	}
+	sub, err := s.accountTasks.FollowCLI(ctx, conv, pending.ID)
+	if errors.Is(err, engine.ErrNotFound) {
+		// Retirement migrations can persist a failure without a native input.
+		// Keep that result as the replay barrier when no Harness receipt exists.
+		attempt, err := s.q.GetCliAttempt(ctx, pending.ID)
+		if err != nil {
+			return err
+		}
+		if attempt.Answer.Valid {
+			return s.settle(ctx, pending.ID, engine.Outcome{Status: "done", Answer: attempt.Answer.String})
+		}
+		return s.settle(ctx, pending.ID, engine.Outcome{Status: "unanswered", Reason: cmp.Or(attempt.Failure.String, engine.CLIUnknownOutcome)})
+	}
+	if err != nil {
+		return err
+	}
+	s.sessionGate(conv.ID).cliBlocked.Store(true)
+	s.waitForNative(conv.ID, pending.ID, sub)
+	return nil
 }
 
 func (s *Service) admitAccountTask(parent context.Context, pending sqlc.ListPendingSubmissionsRow) error {
@@ -148,12 +179,38 @@ func (s *Service) authorizeAccountOutcome(ctx context.Context, q *sqlc.Queries, 
 	if err != nil || current.Status != "pending" {
 		return event, err
 	}
+	if current.Source == db.SourceUser && current.Origin == "web" && s.accountTasks.FollowCLI != nil {
+		if receipt, err := q.GetCliAttempt(ctx, id); err == nil && receipt.Unsent == 0 {
+			// Project existing CLI results without admitting new work or sending a reply.
+			return event, nil
+		} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return event, err
+		}
+	}
 	conv, err := q.GetSession(ctx, current.SessionID)
 	if err != nil {
 		return event, err
 	}
+	if current.Source == db.SourceUser && current.Origin == "web" && s.accountWeb != nil {
+		binding, err := q.AccountWebInput(ctx, sqlc.AccountWebInputParams{ID: id, SessionID: conv.ID, UserID: conv.UserID})
+		if err == nil {
+			err := s.checkAccountWeb(ctx, q, conv, id, binding.Grant)
+			if errors.Is(err, s.accountTasks.Denied) {
+				return engine.Outcome{Status: "unanswered", Reason: s.accountTasks.Denied.Error()}, nil
+			}
+			return event, err
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return event, err
+		}
+	}
 	check := s.accountTasks.Check
 	switch {
+	case current.Source == db.SourceWake && s.accountWeb != nil && isMonitorEvent(current.ID):
+		check = func(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, _ string) (string, error) {
+			pinned, err := s.accountMonitorGrant(ctx, q, conv, current)
+			return pinned.Grant, err
+		}
 	case current.Source == db.SourceAutomation && s.accountAutomation != nil:
 		check = s.accountAutomation.Check
 	case current.Source == db.SourceEvent && s.accountEvents != nil:

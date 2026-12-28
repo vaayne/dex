@@ -9,7 +9,7 @@ CREATE TABLE task_delivery_grants (
 
 -- +goose Down
 CREATE TEMP TABLE reject_task_delivery_grant_downgrade (blocked INTEGER CHECK (blocked = 0)) STRICT;
-INSERT INTO reject_task_delivery_grant_downgrade SELECT id FROM account_enrollment;
+INSERT INTO reject_task_delivery_grant_downgrade SELECT 1 FROM users WHERE id<>'owner';
 DROP TABLE reject_task_delivery_grant_downgrade;
 
 DROP TABLE task_delivery_grants;

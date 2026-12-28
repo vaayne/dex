@@ -126,8 +126,8 @@ func (s *Service) pluginData(ctx context.Context, a dataRequest) (any, error) {
 type pluginLogs struct {
 	mu      sync.Mutex
 	entries [256]struct {
-		plugin string
-		entry  api.PluginLogEntry
+		plugin, user string
+		entry        api.PluginLogEntry
 	}
 	next int
 }
@@ -159,19 +159,20 @@ func (s *Service) writeLog(ctx context.Context, a pluginLogRequest) (bool, error
 	defer logs.mu.Unlock()
 	slot := &logs.entries[logs.next]
 	slot.plugin = info.plugin
+	slot.user = eventUser(ctx)
 	slot.entry = api.PluginLogEntry{Level: a.Level, Message: message, Timestamp: s.now().UnixMilli()}
 	logs.next = (logs.next + 1) % len(logs.entries)
 	return true, nil
 }
 
-func (s *Service) ListPluginLogs(_ context.Context, req api.ListPluginLogsRequestObject) (api.ListPluginLogsResponseObject, error) {
+func (s *Service) ListPluginLogs(ctx context.Context, req api.ListPluginLogsRequestObject) (api.ListPluginLogsResponseObject, error) {
 	out := api.ListPluginLogs200JSONResponse{}
 	logs := &s.logs
 	logs.mu.Lock()
 	defer logs.mu.Unlock()
 	for i := range logs.entries {
 		slot := &logs.entries[(logs.next+i)%len(logs.entries)]
-		if slot.plugin != "" && slot.plugin == req.Name {
+		if slot.plugin != "" && slot.plugin == req.Name && slot.user == eventUser(ctx) {
 			out = append(out, slot.entry)
 		}
 	}

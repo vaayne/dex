@@ -126,7 +126,7 @@ END;
 
 -- +goose Down
 CREATE TEMP TABLE reject_legacy_access (blocked INTEGER CHECK (blocked=0)) STRICT;
-INSERT INTO reject_legacy_access SELECT active FROM enrolled_accounts;
+INSERT INTO reject_legacy_access SELECT 1 FROM users WHERE id<>'owner';
 DROP TABLE reject_legacy_access;
 DROP TRIGGER fresh_provider_grants;
 DROP TRIGGER fresh_bot_grants;

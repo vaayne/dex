@@ -143,7 +143,7 @@ export function ChannelPage({ channel }: { channel: ChannelId }) {
 
 function Telegram({ settings }: { settings: Settings }) {
   const health = useQuery(getHealthOptions());
-  const hostControls = health.isSuccess && health.data.manageUsers === undefined;
+  const hostControls = health.data?.role === "admin";
   const botId = useBotId();
   const { notify } = useApp();
   const telegram = settings.telegram;

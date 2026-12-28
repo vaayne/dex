@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"fmt"
 	"maps"
@@ -12,7 +13,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vaayne/dex/internal/account"
 	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
 )
 
@@ -25,7 +28,10 @@ const (
 )
 
 type mcpOAuthRequestKey struct{}
-type mcpOAuthOrigin struct{ origin, host string }
+type mcpOAuthOrigin struct {
+	origin, host string
+	credential   [sha256.Size]byte
+}
 
 type mcpOAuthRequests struct {
 	mu      sync.Mutex
@@ -38,6 +44,7 @@ type pendingMCPGrant struct {
 	host            string
 	botID           string
 	user, publicBot string
+	credential      [sha256.Size]byte
 	secure          bool
 	expires         time.Time
 	grant           *engine.MCPAuthorization
@@ -123,7 +130,7 @@ func (h *handler) startMcpOAuth(ctx context.Context, id, scope, name string, nat
 	}
 	now := time.Now()
 	publicBot, _ := ctx.Value(integrationBotKey{}).(string)
-	p := pendingMCPGrant{binding: rand.Text(), host: origin.Host, secure: secure, botID: id, expires: now.Add(mcpOAuthTTL), grant: grant, native: native, user: accountID(ctx), publicBot: publicBot}
+	p := pendingMCPGrant{binding: rand.Text(), host: origin.Host, secure: secure, botID: id, expires: now.Add(mcpOAuthTTL), grant: grant, native: native, user: accountID(ctx), publicBot: publicBot, credential: request.credential}
 	start := mcpOAuthStart{link: link}
 	if native {
 		p.startTicket, p.nonce = rand.Text(), rand.Text()
@@ -203,19 +210,45 @@ func (h *handler) finishMcpOAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state := query.Get("state")
+	cookie, cookieErr := r.Cookie(mcpOAuthCookie(state, "", false, 0).Name)
+	token := requestToken(r)
+	if h.AccountDB == nil || token == "" && cookieErr != nil {
+		writeError(w, http.StatusUnauthorized, signIn)
+		return
+	}
+	q := sqlc.New(h.AccountDB)
+	var callerID string
+	if token != "" {
+		caller, err := account.Authenticate(r.Context(), q, token)
+		if err != nil {
+			writeError(w, http.StatusUnauthorized, signIn)
+			return
+		}
+		callerID = caller.ID
+	}
 	requests := &h.mcpOAuth
 	requests.mu.Lock()
 	p, ok := requests.pending[state]
-	cookie, cookieErr := r.Cookie(mcpOAuthCookie(state, "", false, 0).Name)
-	valid := ok && p.user == accountID(r.Context()) && p.grant != nil && time.Now().Before(p.expires) && strings.EqualFold(r.Host, p.host) && cookieErr == nil && subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(p.binding)) == 1
+	valid := ok && p.grant != nil && time.Now().Before(p.expires) &&
+		strings.EqualFold(r.Host, p.host) && cookieErr == nil &&
+		subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(p.binding)) == 1 &&
+		(callerID == "" || callerID == p.user)
 	if valid {
 		delete(requests.pending, state)
 	}
 	requests.mu.Unlock()
 	if !valid {
-		writeError(w, 400, "invalid or expired MCP authorization state; start again from Integrations")
+		writeError(w, http.StatusBadRequest, "invalid or expired MCP authorization state; start again from Integrations")
 		return
 	}
+	// The callback can carry the OAuth cookie without the Strict session cookie.
+	// Verify the credential that started the attempt before using the grant.
+	user, err := q.AuthenticateUser(r.Context(), p.credential[:])
+	if err != nil || user.ID != p.user {
+		writeError(w, http.StatusUnauthorized, signIn)
+		return
+	}
+
 	http.SetCookie(w, mcpOAuthCookie(state, "", p.secure, -1))
 	redirectNative := func(status, message string) {
 		values := url.Values{"nonce": {p.nonce}, "status": {status}}

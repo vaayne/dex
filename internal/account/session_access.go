@@ -81,10 +81,20 @@ func (c *Chat) SessionCLIRuntime(ctx context.Context, bot string, id int64) (eng
 func (c *Chat) CreateSession(ctx context.Context, bot string) (sqlc.Session, error) {
 	var created sqlc.Session
 	err := c.writeControl(ctx, func(q *sqlc.Queries) error {
-		if _, err := PinTaskDelivery(ctx, q, sqlc.Session{UserID: c.user, BotID: bot}); err != nil {
+		if _, err := q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: c.user, BotID: bot}); err != nil {
+			return cliScopeError(err)
+		}
+		row, err := q.GetBot(ctx, bot)
+		if err != nil {
 			return err
 		}
-		var err error
+		// An owner can create an empty Session and then select its model.
+		// Creating a Session on a shared Bot still requires a provider grant.
+		if row.OwnerID != c.user {
+			if _, err := PinTaskDelivery(ctx, q, sqlc.Session{UserID: c.user, BotID: bot}); err != nil {
+				return err
+			}
+		}
 		created, _, err = session.CreateEmpty(ctx, q, c.user, bot, time.Now())
 		return err
 	})
@@ -117,6 +127,20 @@ func (c *Chat) writeControl(ctx context.Context, write func(*sqlc.Queries) error
 }
 
 func (c *Chat) sessionInput(ctx context.Context, q *sqlc.Queries, s sqlc.Session) (engine.Ref, engine.Input, error) {
+	writable, err := q.IsPersonalAccountSession(ctx, sqlc.IsPersonalAccountSessionParams{SessionID: s.ID, UserID: c.user})
+	if err != nil {
+		return engine.Ref{}, engine.Input{}, err
+	}
+	if !writable {
+		return engine.Ref{}, engine.Input{}, ErrDenied
+	}
+	return c.resolveSessionInput(ctx, q, s)
+}
+
+func (c *Chat) resolveSessionInput(ctx context.Context, q *sqlc.Queries, s sqlc.Session) (engine.Ref, engine.Input, error) {
+	if s.UserID != c.user || s.AbortPending != 0 {
+		return engine.Ref{}, engine.Input{}, ErrDenied
+	}
 	scope := sqlc.ExecutionWorkspaceParams{UserID: c.user, BotID: s.BotID}
 	runtime, err := q.ExecutionWorkspace(ctx, scope)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -125,27 +149,23 @@ func (c *Chat) sessionInput(ctx context.Context, q *sqlc.Queries, s sqlc.Session
 	if err != nil {
 		return engine.Ref{}, engine.Input{}, err
 	}
-	writable, err := q.IsPersonalAccountSession(ctx, sqlc.IsPersonalAccountSessionParams{SessionID: s.ID, UserID: c.user})
-	if err != nil {
-		return engine.Ref{}, engine.Input{}, err
-	}
-	if !writable || s.AbortPending != 0 {
-		return engine.Ref{}, engine.Input{}, ErrDenied
-	}
 	bot, err := q.GetBot(ctx, s.BotID)
 	if err != nil {
 		return engine.Ref{}, engine.Input{}, err
 	}
 	model := engine.ModelRef{Provider: s.ModelProvider, ModelID: s.ModelID}
+	thinking := s.ThinkingLevel
 	if model == (engine.ModelRef{}) && s.ChannelKey != session.MainKey {
 		main, err := q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{UserID: c.user, BotID: s.BotID, ChannelKey: session.MainKey})
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return engine.Ref{}, engine.Input{}, err
 		}
 		model = engine.ModelRef{Provider: main.ModelProvider, ModelID: main.ModelID}
+		thinking = main.ThinkingLevel
 	}
 	if model == (engine.ModelRef{}) && bot.OwnerID == c.user {
 		model = engine.ModelRef{Provider: bot.ModelProvider, ModelID: bot.ModelID}
+		thinking = bot.ThinkingLevel
 	}
 	instructions := bot.Instructions
 	if s.ChannelKey == session.MainKey {
@@ -153,7 +173,7 @@ func (c *Chat) sessionInput(ctx context.Context, q *sqlc.Queries, s sqlc.Session
 	}
 	ref := engine.Ref{BotID: runtime, ID: s.ExecutionID.Int64}
 	input := engine.Input{Model: model, Instructions: strings.TrimSpace(instructions), Kind: "message", Origin: "web",
-		Source: "dex:" + runtime + "/" + s.ChannelKey}
+		Source: "dex:" + runtime + "/" + s.ChannelKey, ThinkingLevel: thinking}
 	return ref, input, nil
 }
 
@@ -162,19 +182,11 @@ func (c *Chat) actionInput(ctx context.Context, q *sqlc.Queries, s sqlc.Session)
 	if err != nil {
 		return ref, input, err
 	}
-	binding, err := sessionRunnerGrant(ctx, q, s)
+	input, err = c.pinSessionInput(ctx, q, s, ref, input)
 	if err != nil {
 		return engine.Ref{}, engine.Input{}, err
 	}
-	model, runtime := input.Model, ref.BotID
-	input.ChatGrant, err = pinChatAuthorization(ctx, q, c.user, s.BotID, runtime, model, binding)
-	if errors.Is(err, ErrDenied) {
-		err = c.pinCLI(ctx, q, s, ref, &input)
-	}
-	if err != nil {
-		return engine.Ref{}, engine.Input{}, err
-	}
-	grant := input.ChatGrant
+	grant, model, runtime := input.ChatGrant, input.Model, ref.BotID
 	input.BeforeAdmission = func(ctx context.Context) error {
 		ok, err := c.q.IsPersonalAccountSession(ctx, sqlc.IsPersonalAccountSessionParams{SessionID: s.ID, UserID: c.user})
 		if err != nil {
@@ -186,6 +198,25 @@ func (c *Chat) actionInput(ctx context.Context, q *sqlc.Queries, s sqlc.Session)
 		return authorizeChatModel(ctx, c.q, c.user, runtime, model, grant)
 	}
 	return ref, input, nil
+}
+
+func (c *Chat) pinSessionInput(ctx context.Context, q *sqlc.Queries, s sqlc.Session, ref engine.Ref, input engine.Input) (engine.Input, error) {
+	binding, err := sessionRunnerGrant(ctx, q, s)
+	if err != nil {
+		return engine.Input{}, err
+	}
+	if binding.ID == "" {
+		binding, err = c.defaultHostRunner(ctx, q, s)
+		if err != nil {
+			return engine.Input{}, err
+		}
+	}
+	model, runtime := input.Model, ref.BotID
+	input.ChatGrant, err = pinChatAuthorization(ctx, q, c.user, s.BotID, runtime, model, binding)
+	if errors.Is(err, ErrDenied) {
+		err = c.pinCLI(ctx, q, s, ref, &input)
+	}
+	return input, err
 }
 
 func (c *Chat) MarkSessionSeen(ctx context.Context, bot string, id int64) error {

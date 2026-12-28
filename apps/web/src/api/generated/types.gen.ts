@@ -617,6 +617,7 @@ export type Health = {
     dataDir: string;
     runtimeReady: boolean;
     manageUsers?: boolean;
+    role?: 'admin' | 'user';
     defaultBotId?: string;
 };
 

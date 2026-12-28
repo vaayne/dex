@@ -18,11 +18,6 @@ import (
 // FireDueMonitors uses the scheduler's single job. A persisted script claim with no
 // live job means execution may have started before a restart. Do not replay it.
 func (s *Service) FireDueMonitors(ctx context.Context) error {
-	// Account delivery supports quiet waits released through the authorized Task.
-	// The legacy scheduler can start host commands and has no account event ingress.
-	if s.accountTasks != nil {
-		return nil
-	}
 	if !s.monitorFireMu.TryLock() {
 		return nil
 	}
@@ -111,14 +106,30 @@ func (s *Service) fireMonitor(ctx context.Context, scheduled sqlc.Monitor) error
 		}
 	}})
 	defer s.runningCheck.Store(nil)
-	hash, terminal, checkErr := s.engine.MonitorCheck(checkCtx, engine.Ref{BotID: row.BotID, ID: target.ExecutionID.Int64}, cwd, row.Command, env, row.CheckVault == 1, verify)
+	var result monitorResult
+	if s.accountTasks != nil {
+		grant, err := s.hostMonitorGrant(checkCtx, s.q, target, row.SourceSubmissionID, "")
+		if err != nil {
+			result.err = err
+		} else {
+			result.hash, result.terminal, result.err = s.accountWeb.RunHostMonitor(checkCtx, target, grant, row.Command, env, row.CheckVault == 1, func(ctx context.Context) error {
+				if err := verify(ctx); err != nil {
+					return err
+				}
+				_, err := s.hostMonitorGrant(ctx, s.q, target, row.SourceSubmissionID, grant.Grant)
+				return err
+			})
+		}
+	} else {
+		result.hash, result.terminal, result.err = s.engine.MonitorCheck(checkCtx, engine.Ref{BotID: row.BotID, ID: target.ExecutionID.Int64}, cwd, row.Command, env, row.CheckVault == 1, verify)
+	}
 
 	if ctx.Err() != nil {
 		// Leave the durable claim for startup to settle as interrupted. Never replay an
 		// ambiguous shell operation, and do not dispatch a late event during shutdown.
 		return ctx.Err()
 	}
-	return s.finishMonitor(ctx, row, monitorResult{hash: hash, terminal: terminal, err: checkErr})
+	return s.finishMonitor(ctx, row, result)
 }
 
 func (s *Service) claimMonitor(ctx context.Context, id string) (sqlc.Monitor, sqlc.Session, error) {
@@ -136,6 +147,12 @@ func (s *Service) claimMonitor(ctx context.Context, id string) (sqlc.Monitor, sq
 	now := s.now()
 	params := monitorResultParams(row, now)
 	target, err := monitorTarget(ctx, q, row)
+	if err == nil && s.accountTasks != nil && row.Command != "" {
+		_, err = s.hostMonitorGrant(ctx, q, target, row.SourceSubmissionID, "")
+		if errors.Is(err, s.accountTasks.Denied) {
+			err = errMonitorTarget
+		}
+	}
 	switch {
 	case errors.Is(err, errMonitorTarget):
 		params.State, params.Outcome = "cancelled", errMonitorTarget.Error()
@@ -215,6 +232,12 @@ func (s *Service) finishMonitor(ctx context.Context, row sqlc.Monitor, result mo
 	now := s.now()
 	params := monitorResultParams(row, now)
 	conv, err := monitorTarget(ctx, q, current)
+	if err == nil && s.accountTasks != nil && row.Command != "" {
+		_, err = s.hostMonitorGrant(ctx, q, conv, row.SourceSubmissionID, "")
+		if errors.Is(err, s.accountTasks.Denied) {
+			err = errMonitorTarget
+		}
+	}
 	var content string
 	recheck := true
 	switch {

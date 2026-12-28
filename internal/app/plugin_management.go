@@ -25,11 +25,12 @@ func pluginManagementTool[A, R any](rt engine.ExtensionRuntime, scope pluginTool
 				return zero, err
 			}
 			return invoke(ctx, args)
-		}).CLINative(rt.BotID, rt.CLITools, readOnly)
+		})
+	registration := rt.CLITools.Expose(tool.AccountNative(rt.BotID), tool, readOnly)
 	if !readOnly {
-		tool.Replay = durable.ReplayUnsafe
+		registration.Replay = durable.ReplayUnsafe
 	}
-	return tool
+	return registration
 }
 
 func pluginManagementExtension(rt engine.ExtensionRuntime, host *pluginhost.Service, scope pluginToolScope) *engine.Extension {

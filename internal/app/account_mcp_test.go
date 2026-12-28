@@ -31,7 +31,7 @@ func TestUserManagesAccountMCP(t *testing.T) {
 	dir := t.TempDir()
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
-	owner, err := account.Initialize(ctx, dir, confirmTestRecovery)
+	owner, err := installationTokenForTest(ctx, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,8 +215,8 @@ func TestUserManagesAccountMCP(t *testing.T) {
 	for _, token := range tokens {
 		cookies, _ := call("", "POST", "/api/session", map[string]string{"token": token}, 204)
 		if len(cookies) != 1 || cookies[0].Name != "dex_session" ||
-			cookies[0].SameSite != http.SameSiteLaxMode || !cookies[0].HttpOnly {
-			t.Fatal("account browser session cookie cannot return on the OAuth navigation")
+			cookies[0].SameSite != http.SameSiteStrictMode || !cookies[0].HttpOnly {
+			t.Fatal("account browser session cookie must stay on the Dex site")
 		}
 		browserSessions[token] = cookies[0]
 	}
@@ -343,13 +343,13 @@ func TestUserManagesAccountMCP(t *testing.T) {
 		t.Fatal("missing native browser binding")
 	}
 	end := callback(native)
-	call("", "GET", end, nil, 401, begin...)
+	call("", "GET", end, nil, 401)
 	call(tokens[0], "GET", end, nil, 400, begin...)
 	call(tokens[2], "GET", end, nil, 400, begin...)
 	if oauth.exchanges.Load() != 0 {
 		t.Fatal("unauthorized callback exchanged a code")
 	}
-	call(member, "GET", end, nil, 303, begin...)
+	call("", "GET", end, nil, 303, begin...)
 	call(member, "GET", end, nil, 400, begin...)
 	if oauth.exchanges.Load() != 1 {
 		t.Fatal("account OAuth completion did not exchange once")

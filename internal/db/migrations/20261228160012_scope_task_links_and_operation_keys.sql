@@ -145,7 +145,7 @@ END;
 
 -- +goose Down
 CREATE TEMP TABLE reject_user_operation_downgrade (blocked INTEGER CHECK (blocked=0)) STRICT;
-INSERT INTO reject_user_operation_downgrade SELECT id FROM account_enrollment;
+INSERT INTO reject_user_operation_downgrade SELECT 1 FROM users WHERE id<>'owner';
 DROP TABLE reject_user_operation_downgrade;
 
 CREATE TABLE operations_before_scope (
@@ -167,7 +167,7 @@ CREATE INDEX task_creation_by_id ON operations (json_extract(result, '$.id'))
     WHERE action = 'new' AND json_valid(result);
 
 CREATE TEMP TABLE reject_task_user_downgrade (blocked INTEGER CHECK (blocked=0)) STRICT;
-INSERT INTO reject_task_user_downgrade SELECT id FROM account_enrollment;
+INSERT INTO reject_task_user_downgrade SELECT 1 FROM users WHERE id<>'owner';
 DROP TABLE reject_task_user_downgrade;
 DROP TRIGGER require_task_responsible_user_on_update;
 DROP TRIGGER require_task_responsible_user_on_insert;

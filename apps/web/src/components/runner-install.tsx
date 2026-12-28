@@ -4,7 +4,7 @@ import { Copy, SquareTerminal } from "lucide-react";
 import { issueRunnerCodeMutation } from "../api/generated/@tanstack/react-query.gen";
 import type { IssueRunnerCodeResponse } from "../api/generated/types.gen";
 import { useApp } from "../lib/app-state";
-import { machineAddress, machineInstallCommand, tailcatCommand, tailcatInstallCommand } from "../lib/runners";
+import { machineAddress, tailcatCommand, tailcatInstallCommand } from "../lib/runners";
 import { Mono } from "./page";
 import { Field, Input } from "./form";
 import { Button } from "./ui/button";
@@ -13,12 +13,10 @@ import { Failure, Spinner } from "./feedback";
 // RunnerInstall shows the one command that connects a machine to Dex. Dex issues the code only
 // for a saved environment, so the caller renders this after the save.
 export function RunnerInstall({
-  account = false,
   tailcat = false,
   runnerId,
   autoIssue = false,
 }: {
-  account?: boolean;
   tailcat?: boolean;
   runnerId: string;
   // autoIssue creates the first command without another click, for a new environment.
@@ -36,7 +34,7 @@ export function RunnerInstall({
   async function copy(value: string) {
     try {
       await navigator.clipboard.writeText(value);
-      notify(account ? "Copied pairing code." : "Copied install command.");
+      notify(tailcat ? "Copied install command." : "Copied pairing code.");
     } catch {
       notify(
         tailcat
@@ -46,12 +44,7 @@ export function RunnerInstall({
     }
   }
 
-  const command =
-    issued && !account
-      ? tailcat
-        ? tailcatInstallCommand(runnerId, issued)
-        : machineInstallCommand(origin, runnerId, issued.code)
-      : null;
+  const command = issued && tailcat ? tailcatInstallCommand(runnerId, issued) : null;
 
   const accountOrigin =
     machineAddress(origin) ?? (/^http:\/\/127\.0\.0\.1(?::[0-9]+)?$/.test(origin) ? origin : null);
@@ -61,7 +54,7 @@ export function RunnerInstall({
       ? `dex-agent enroll -url '${accountOrigin}' -id '${runnerId}' -mode user`
       : null;
 
-  const reachable = account ? localCommand !== null : tailcat || machineAddress(origin) !== null;
+  const reachable = tailcat || localCommand !== null;
 
   const issue = useMutation({
     ...issueRunnerCodeMutation(),
@@ -98,7 +91,7 @@ export function RunnerInstall({
           </p>
         </div>
       ) : null}
-      {account && issued && localCommand ? (
+      {!tailcat && issued && localCommand ? (
         <div className="space-y-3">
           <p className="text-sm">On your machine, use a verified dex-agent from this build.</p>
           <code className="block wrap-anywhere text-xs">{localCommand}</code>
@@ -113,7 +106,7 @@ export function RunnerInstall({
           </p>
         </div>
       ) : null}
-      {!account && issued && !command && !manual ? (
+      {tailcat && issued && !command && !manual ? (
         <p role="alert">Invalid install command. Check the Runner connection mode.</p>
       ) : null}
       {command ? (
@@ -179,7 +172,7 @@ export function RunnerInstall({
           }}
         >
           {issue.isPending ? <Spinner /> : null}
-          {account
+          {!tailcat
             ? issued
               ? "New pairing code"
               : "Get pairing code"

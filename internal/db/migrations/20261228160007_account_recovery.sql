@@ -69,9 +69,8 @@ END;
 -- +goose StatementEnd
 
 -- +goose Down
--- An enrolled directory can only roll back by restoring a matching backup.
 CREATE TEMP TABLE reject_account_downgrade (blocked INTEGER CHECK (blocked=0)) STRICT;
-INSERT INTO reject_account_downgrade SELECT id FROM account_enrollment;
+INSERT INTO reject_account_downgrade SELECT 1 FROM users WHERE id<>'owner';
 DROP TABLE reject_account_downgrade;
 
 DROP TRIGGER invalidate_account_login;
@@ -90,8 +89,6 @@ CREATE VIEW enrolled_accounts AS
 SELECT 1 AS active WHERE EXISTS (SELECT 1 FROM user_tokens)
     OR EXISTS (SELECT 1 FROM users WHERE id<>'owner');
 
--- The old CLI reads this table without starting the server or running migrations.
-DELETE FROM access_token WHERE EXISTS (SELECT 1 FROM enrolled_accounts);
 -- +goose StatementBegin
 CREATE TRIGGER retire_token AFTER INSERT ON user_tokens
 BEGIN

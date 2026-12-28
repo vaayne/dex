@@ -12,10 +12,31 @@ import (
 
 func toolsCredentialName(plugin string) string { return "plugin-tools/" + plugin }
 
+func (s *Service) pluginBotAccess(ctx context.Context, q *sqlc.Queries, botID string) error {
+	if s.accountEvents == nil {
+		return db.RequireBotExists(ctx, q, botID)
+	}
+	user := eventUser(ctx)
+	if _, err := q.AccountAdminEpoch(ctx, user); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return s.accountEvents.Denied
+		}
+		return err
+	}
+	bot, err := q.GetBot(ctx, botID)
+	if err != nil {
+		return err
+	}
+	if bot.OwnerID != user || bot.DeletedAt.Valid {
+		return sql.ErrNoRows
+	}
+	return nil
+}
+
 func (s *Service) ListBotPluginTools(ctx context.Context, req api.ListBotPluginToolsRequestObject) (api.ListBotPluginToolsResponseObject, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if err := db.RequireBotExists(ctx, s.q, req.BotId); err != nil {
+	if err := s.pluginBotAccess(ctx, s.q, req.BotId); err != nil {
 		return nil, err
 	}
 	list, err := s.botTools(ctx, req.BotId)
@@ -42,7 +63,7 @@ func (s *Service) SetBotPluginTools(ctx context.Context, req api.SetBotPluginToo
 	if err := q.LockBotWriter(ctx); err != nil {
 		return nil, err
 	}
-	if err := db.RequireBotExists(ctx, q, req.BotId); err != nil {
+	if err := s.pluginBotAccess(ctx, q, req.BotId); err != nil {
 		return nil, err
 	}
 	selected, err := selectedTools(ctx, q, req.BotId)

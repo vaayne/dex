@@ -160,15 +160,11 @@ func (h *handler) machineRunnerRelease(w http.ResponseWriter, r *http.Request) {
 	}
 	cached, err := h.openRunnerRelease(r.Context(), tag, file)
 	if err != nil {
-		message := "cannot fetch runner release asset"
-		if h.AccountDB == nil {
-			message = fmt.Sprintf("fetch runner release asset: %v", err)
-		}
-		writeError(w, http.StatusBadGateway, message)
+		writeError(w, http.StatusBadGateway, "cannot fetch runner release asset")
 		return
 	}
 	defer cached.Close()
-	if h.AccountDB != nil && h.Runners.Verify(r.Context(), id, token) != nil {
+	if h.Runners.Verify(r.Context(), id, token) != nil {
 		writeError(w, http.StatusUnauthorized, "the machine token is not valid")
 		return
 	}

@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
@@ -207,14 +206,7 @@ func (m *Manager) queueCommandReply(ctx context.Context, bot channel.Bot, r sqlc
 	}
 	var parts []channel.Part
 	if kind == "feedback" {
-		// The private draft is not part of Web history. Never send an extract of it.
-		parts = bot.Parts(channel.Reply{Status: "done", Answer: r.Answer})
-		if len(parts) != 1 {
-			parts, err = finalParts(bot, feedbackTooLong, "")
-			if err == nil && len(parts) != 1 {
-				return fmt.Errorf("%w: cannot render private draft notice", channel.ErrPermanent)
-			}
-		}
+		parts, err = feedbackParts(bot, r.Answer)
 	} else {
 		parts, err = finalParts(bot, r.Answer, "")
 	}

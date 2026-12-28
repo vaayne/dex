@@ -34,7 +34,7 @@ func TestUserManagesPersonalRunner(t *testing.T) {
 	dir := t.TempDir()
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
-	owner, err := account.Initialize(ctx, dir, confirmTestRecovery)
+	owner, err := installationTokenForTest(ctx, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,10 @@ func TestUserManagesPersonalRunner(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(home, ".ssh", "config"), "Host operations-fixture\n    HostName runner.example.test\n")
-	dex, err := app.Start(ctx, app.Config{DataDir: dir, Home: home, Version: version, AccountProviderTransport: model.Client().Transport, CLIMCPURL: "http://localhost/api/cli/mcp"})
+	dex, err := app.Start(ctx, app.Config{
+		DataDir: dir, Home: home, Version: version, Executable: filepath.Join(dir, "missing-dex"),
+		AccountProviderTransport: model.Client().Transport, CLIMCPURL: "http://localhost/api/cli/mcp",
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,6 +177,23 @@ func TestUserManagesPersonalRunner(t *testing.T) {
 	browse := directories + "?botId=" + memberRow.DefaultBotID + "&runnerId="
 	call(member, "GET", directories, nil, 403)
 	call(member, "GET", browse+"local&path=/", nil, 403)
+	private := filepath.Join(dir, "users", users[1])
+	if err := os.MkdirAll(private, 0700); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(home, "private-alias")
+	if err := os.Symlink(private, alias); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(home, "visible-project"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	hostList := call(owner, "GET", directories+"?runnerId=local", nil, 200)
+	if !bytes.Contains(hostList, []byte("visible-project")) || bytes.Contains(hostList, []byte("private-alias")) {
+		t.Fatal("administrator directory listing did not filter the private path alias")
+	}
+	call(owner, "GET", directories+"?runnerId=local&path="+private, nil, 403)
+	call(owner, "GET", directories+"?runnerId=local&path="+alias, nil, 403)
 	call(member, "GET", browse+"other-runner", nil, 404)
 	call(member, "GET", browse+"personal", nil, 503)
 	const project = "/fixture/private/runner/project"
@@ -201,9 +221,15 @@ func TestUserManagesPersonalRunner(t *testing.T) {
 				call(token, method, runners+"/"+id+suffix, nil, 404)
 			}
 		}
-		call(token, "GET", runners+"/local/resources", nil, 404)
-		call(token, "GET", runners+"/local/desktop", nil, 404)
 	}
+	for _, path := range []string{"/local/resources", "/local/desktop"} {
+		call(owner, "GET", runners+path, nil, 200)
+		for _, member := range tokens[1:] {
+			call(member, "GET", runners+path, nil, 403)
+		}
+	}
+	call(member, "POST", runners+"/LOCAL/test", nil, 403)
+	call(member, "DELETE", runners+"/local", nil, 403)
 	call(member, "POST", ownRunner+"/forget-host-key", nil, 400)
 	call(member, "GET", ownRunner+"/resources", nil, 503)
 
@@ -391,8 +417,18 @@ func TestUserManagesPersonalRunner(t *testing.T) {
 	if err := json.Unmarshal(call(member, "GET", sessionPath, nil, 200), &saved); err != nil || saved.RunnerId == nil || *saved.RunnerId != "personal" || saved.Cwd != location {
 		t.Fatal("account Session did not keep its personal Runner and project")
 	}
+	localRunner := map[string]string{"runnerId": "local"}
+	call(owner, "PUT", sessionPath+"/runner", localRunner, 404)
+	for _, credential := range tokens[1:] {
+		call(credential, "PUT", sessionPath+"/runner", localRunner, 403)
+	}
+	var adminMain api.Session
+	if err := json.Unmarshal(call(owner, "GET", "/api/bots/default/sessions/main", nil, 200), &adminMain); err != nil {
+		t.Fatal(err)
+	}
+	adminRunnerPath := fmt.Sprintf("/api/bots/default/sessions/%d/runner", adminMain.Id)
+	call(owner, "PUT", adminRunnerPath, localRunner, 200)
 	for _, credential := range tokens {
-		call(credential, "PUT", sessionPath+"/runner", map[string]string{"runnerId": "local", "cwd": "/"}, 403)
 		call(credential, "POST", "/api/cli/mcp", nil, 403)
 	}
 	for _, foreign := range []string{owner, other} {
@@ -768,13 +804,33 @@ func TestUserManagesPersonalRunner(t *testing.T) {
 		"POST /api/maintenance", "DELETE /api/maintenance", "PUT /api/system/settings",
 		"POST /api/system/check-update", "POST /api/system/upgrade", "POST /api/system/restart",
 		"POST /api/system/cancel", "GET /api/system/logs",
-		"POST /api/settings/oar-runtimes", "POST /api/settings/oar-setup", "GET /api/settings/preview", "PUT /api/settings/preview",
 		"POST /api/settings/runners/probe",
 	} {
 		method, endpoint, _ := strings.Cut(path, " ")
-		for _, token := range tokens {
+		for _, token := range tokens[1:] {
 			call(token, method, endpoint, nil, 403)
 		}
+	}
+	for _, path := range []string{"GET /api/settings/preview", "PUT /api/settings/preview"} {
+		method, endpoint, _ := strings.Cut(path, " ")
+		for _, token := range tokens[1:] {
+			call(token, method, endpoint, nil, 403)
+		}
+	}
+	call(owner, "GET", "/api/settings/preview", nil, 200)
+	call(member, "POST", "/api/settings/oar-runtimes", map[string]string{"runnerId": "local"}, 403)
+	call(member, "POST", "/api/settings/oar-setup", map[string]string{"runnerId": "local", "runtimeId": "codex", "action": "login"}, 403)
+	const docker = "/api/settings/docker-runners"
+	call(owner, "GET", docker, nil, 200)
+	call(owner, "PUT", docker+"/hosts/"+ids[0], map[string]string{
+		"imageId": "sha256:" + strings.Repeat("a", 64),
+		"origin":  "https://dex.example.test",
+	}, 200)
+	for _, path := range []string{"PUT " + docker + "/hosts/" + ids[0],
+		"GET " + docker, "POST " + docker, "GET " + docker + "/missing",
+		"DELETE " + docker + "/missing", "POST " + docker + "/missing/start", "POST " + docker + "/missing/stop"} {
+		method, endpoint, _ := strings.Cut(path, " ")
+		call(member, method, endpoint, nil, 403)
 	}
 	// Re-creating a personal ID starts a fresh enrollment. Suspending its
 	// owner closes that socket, and restoring the owner cannot restore the lease.

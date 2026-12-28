@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/vaayne/dex/harness/durable"
+	"github.com/vaayne/dex/harness/env"
 	"github.com/vaayne/dex/harness/tools"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/vault"
@@ -34,6 +35,33 @@ type bashEnvKey struct{}
 // toolSessionEnvKey lets an explicitly targeted runner tool reuse the same
 // bash environment preparation as the session-bound coding tools.
 type toolSessionEnvKey struct{}
+
+type hostToolAPI struct {
+	durable.ToolExecutionAPI
+	execution env.ExecutionEnv
+}
+
+func (a hostToolAPI) Env() env.ExecutionEnv { return a.execution }
+
+// AccountBash requires the originating turn's authorization before opening the host.
+func AccountBash(runtime string, authorize func(context.Context, TaskContext) (env.ExecutionEnv, func(), error)) *Extension {
+	tool := tools.CreateBashTool(nil)
+	tool.PrepareArguments = bashDefaultTimeout(600)
+	execute := tool.Execute
+	tool.Execute = func(ctx context.Context, args any, api durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
+		call, err := accountToolContext(ctx, api, runtime, false)
+		if err != nil {
+			return durable.ToolExecutionResult{}, err
+		}
+		execution, release, err := authorize(ctx, call)
+		if err != nil {
+			return durable.ToolExecutionResult{}, err
+		}
+		defer release()
+		return execute(ctx, args, hostToolAPI{ToolExecutionAPI: api, execution: execution})
+	}
+	return &Extension{Name: "account-host-command", Tools: []*durable.ToolRegistration{tool}}
+}
 
 func CommandVaultSchema() map[string]any {
 	return map[string]any{"type": "boolean", "description": "Give the command, its child processes, and the Runner every effective vault secret. Explicit env takes priority. Default: false."}

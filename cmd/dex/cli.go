@@ -102,15 +102,6 @@ func dispatch(args []string) error {
 		return cliproc.RunCLIMCPCommand(ctx, os.Stdin, os.Stdout, args)
 	case "update":
 		return updateCommand(ctx, args)
-	case "account":
-		if len(args) > 0 && args[0] == "enroll" {
-			return enrollAccount(ctx, args[1:])
-		}
-		fmt.Fprintln(os.Stderr, "Usage: dex account enroll --data-dir PATH")
-		if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-			return nil
-		}
-		return errUsage
 	case "open", "doctor", "token":
 		return localCommand(ctx, name, args)
 	default:
@@ -168,7 +159,7 @@ func serviceCommand(ctx context.Context, args []string) error {
 		fmt.Printf("dex is running: %s\nBinary: %s\nLogs: dex service logs\nLog location: %s\nStatus: dex service status\nUninstall: dex service uninstall\n", c.URL(), c.Executable, m.LogPath())
 		if !c.Loopback() {
 			fmt.Printf("dex accepts connections on %s over plain HTTP. Sign in with the token from: dex token\n", c.Addr())
-		} else if c.RequireToken {
+		} else {
 			fmt.Println("Sign in with the token from: dex token")
 		}
 		if _, set := os.LookupEnv("DEX_TOKEN"); set {

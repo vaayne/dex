@@ -35,9 +35,9 @@ export function useSettingsPages() {
   const health = useQuery(getHealthOptions());
 
   return globalPages.filter((page) => {
-    if (page.to === "/settings/users") return health.data?.manageUsers === true;
-
-    if (page.to === "/settings/about") return health.isSuccess && health.data.manageUsers !== false;
+    if (page.to === "/settings/users" || page.to === "/settings/about") {
+      return health.data?.role === "admin";
+    }
 
     return true;
   });

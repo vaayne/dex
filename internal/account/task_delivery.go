@@ -12,6 +12,7 @@ import (
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/session"
 	"github.com/vaayne/dex/internal/task"
 )
 
@@ -112,6 +113,25 @@ func TaskToolSource(ctx context.Context, q *sqlc.Queries, call engine.TaskContex
 		return conv, sqlc.Submission{}, err
 	}
 	if call.AccountOrigin == "web" && call.AccountSource == "dex:"+call.BotID+"/"+conv.ChannelKey {
+		key := session.AccountWebReceiptID(conv.UserID, conv.ID, call.SourceRequestID)
+		web, err := q.AccountWebInput(ctx, sqlc.AccountWebInputParams{ID: key, SessionID: conv.ID, UserID: conv.UserID})
+		if err == nil {
+			var pinned session.AccountWebGrant
+			if err := json.Unmarshal([]byte(web.Grant), &pinned); err != nil || pinned.Grant != call.AccountGrant {
+				return conv, sqlc.Submission{}, ErrDenied
+			}
+			if err := CheckWeb(ctx, q, conv, key, pinned); err != nil {
+				return conv, sqlc.Submission{}, err
+			}
+			src, err := q.GetSubmission(ctx, key)
+			if err == nil && (src.Status != "pending" || src.StopRequested != 0) {
+				err = ErrDenied
+			}
+			return conv, src, err
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return conv, sqlc.Submission{}, err
+		}
 		personal, err := q.IsPersonalAccountSession(ctx, sqlc.IsPersonalAccountSessionParams{SessionID: conv.ID, UserID: conv.UserID})
 		if err != nil || !personal {
 			return conv, sqlc.Submission{}, cmp.Or(err, ErrDenied)

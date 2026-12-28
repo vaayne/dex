@@ -69,7 +69,7 @@ export function ProviderDialog({
   onClose: () => void;
 }) {
   const { notify } = useApp();
-  const accountMode = useQuery(getHealthOptions()).data?.manageUsers !== undefined;
+  const canUseLocalRunner = useQuery(getHealthOptions()).data?.role === "admin";
   const [modelNames, setModelNames] = useState(initial?.models.join(", ") ?? "");
 
   const explicitModels = modelNames
@@ -86,15 +86,7 @@ export function ProviderDialog({
   const [choice, setChoice] = useState<ProviderChoice | "browse-cli" | null>(null);
   const picked = choice && choice !== "browse-cli" ? choice : null;
 
-  const kind = accountMode
-    ? "custom"
-    : initial
-      ? initial.api === "oar"
-        ? "oar"
-        : initial.api
-          ? "custom"
-          : "builtin"
-      : picked?.kind;
+  const kind = initial ? (initial.api === "oar" ? "oar" : initial.api ? "custom" : "builtin") : picked?.kind;
 
   const builtin = initial?.id ?? "";
   const directory = picked?.kind === "custom" ? picked.directory : undefined;
@@ -244,6 +236,9 @@ export function ProviderDialog({
 
     if (isCli) {
       if (invalidRuntime) errors.args = "Enter one runtime name without spaces or a leading dash.";
+
+      if (!canUseLocalRunner && (!runnerId || runnerId === "local"))
+        errors.args = "Select a personal Runner.";
     } else {
       const materialized = derivedBase && (!url.trim() || url.includes("{CLOUDFLARE_"));
 
@@ -257,19 +252,9 @@ export function ProviderDialog({
       if (problem) errors.url = problem;
     }
 
-    if (accountMode && !url.trim().startsWith("https://")) errors.url = "Enter an HTTPS URL.";
+    if (!isCli && !url.trim().startsWith("https://")) errors.url = "Enter an HTTPS URL.";
 
-    if (accountMode && !explicitModels.length) errors.models = "Enter at least one model ID.";
-
-    if (accountMode && endpointChanged && existing.keySet && !key.trim())
-      errors.key = "Enter a key for the new endpoint.";
-
-    if (
-      !accountMode &&
-      (!allModels || (!directoryId && (api === "azure-openai" || api === "bedrock-converse-stream"))) &&
-      !models.length
-    )
-      errors.models = "Choose at least one model, or enable all models.";
+    if (!explicitModels.length) errors.models = "Enter at least one model ID.";
 
     if (!isCli && !errors.models) {
       for (const [modelId, cfg] of Object.entries(modelConfigs)) {
@@ -342,6 +327,7 @@ export function ProviderDialog({
     setSessionToken("");
     setKey("");
     setBuiltinIDs("");
+    setModelNames("");
     setAllModels(true);
     setModels([]);
     setModelConfigs({});
@@ -385,12 +371,11 @@ export function ProviderDialog({
               ...(isCli
                 ? {
                     api: kind,
-                    command: "dex-oar",
                     args: args.trim(),
                     runnerId,
                   }
                 : customBody),
-              models: accountMode ? explicitModels : allModels ? [] : models,
+              models: explicitModels,
             },
     });
   }
@@ -435,7 +420,7 @@ export function ProviderDialog({
         ) : null
       }
     >
-      {!accountMode && !existing ? (
+      {!existing ? (
         <fieldset disabled={save.isPending} className="flex min-w-0 flex-col gap-4">
           <RadioSegments
             label="Provider type"
@@ -471,6 +456,7 @@ export function ProviderDialog({
       {browseCli ? (
         <CliProviderPicker
           settings={settings}
+          allowLocal={canUseLocalRunner}
           onManual={(runner, runtime, label, runnerName) =>
             choose({ kind: "oar", runnerId: runner, runtime, name: label, runnerName })
           }
@@ -624,7 +610,7 @@ export function ProviderDialog({
                   )}
                 </Field>
               )}
-              {!accountMode && directoryId ? (
+              {directoryId ? (
                 <ProviderModels
                   input={listInput}
                   autoList
@@ -638,7 +624,7 @@ export function ProviderDialog({
                   error={show("models")}
                 />
               ) : null}
-              {!accountMode && !isCli ? (
+              {!isCli ? (
                 <Button
                   type="button"
                   variant="ghost"
@@ -650,7 +636,7 @@ export function ProviderDialog({
                   Advanced <ChevronDown aria-hidden className={advanced ? "rotate-180" : ""} />
                 </Button>
               ) : null}
-              {accountMode || isCli || advanced ? (
+              {isCli || advanced || kind === "custom" ? (
                 <div className="flex min-w-0 flex-col gap-4">
                   {isCli && !existing ? (
                     <Field label="Runner" hint="Dex lists models and runs the CLI here.">
@@ -664,7 +650,7 @@ export function ProviderDialog({
                             setRunnerId(e.target.value);
                           }}
                         >
-                          <option value="">Local</option>
+                          {canUseLocalRunner ? <option value="">Local</option> : null}
                           {machines.map((machine) => (
                             <option key={machine.id} value={machine.id}>
                               {machine.name}
@@ -768,7 +754,7 @@ export function ProviderDialog({
                     </>
                   ) : null}
 
-                  {accountMode ? (
+                  {kind !== "builtin" ? (
                     <Field
                       label="Model IDs"
                       hint="Separate IDs with commas. Only these models are available."
@@ -784,7 +770,7 @@ export function ProviderDialog({
                         />
                       )}
                     </Field>
-                  ) : directoryId ? null : kind === "builtin" ? (
+                  ) : (
                     <Field
                       label="Model IDs"
                       hint="Leave blank to use models.dev, or enter IDs separated by commas. Check access with your provider."
@@ -802,26 +788,13 @@ export function ProviderDialog({
                         />
                       )}
                     </Field>
-                  ) : (
-                    <ProviderModels
-                      input={listInput}
-                      autoList={!!existing}
-                      isCli={isCli}
-                      all={allModels}
-                      onAllChange={setAllModels}
-                      selected={models}
-                      onSelectedChange={setModels}
-                      configs={modelConfigs}
-                      onConfigsChange={kind === "custom" ? setModelConfigs : undefined}
-                      error={show("models")}
-                    />
                   )}
                 </div>
               ) : null}
               <button type="submit" hidden />
             </fieldset>
           </form>
-          {existing && !accountMode ? (
+          {existing ? (
             <Button
               className="self-start"
               variant="destructive"

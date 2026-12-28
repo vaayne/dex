@@ -49,7 +49,9 @@ ORDER BY r.name, r.id;
 WITH activity AS (
     SELECT c.cwd, c.id, max(c.created_at, coalesce(max(s.created_at), 0), coalesce(max(s.settled_at), 0)) AS updated_at
     FROM sessions c LEFT JOIN submissions s ON s.session_id = c.id
-    WHERE c.user_id = @user_id AND c.bot_id = @bot_id AND c.runner_id = @runner_id AND c.cwd <> ''
+    WHERE c.user_id = @user_id AND c.bot_id = @bot_id AND c.cwd <> ''
+    AND (c.runner_id = @runner_id OR (@runner_id = 'local' AND c.runner_id = ''
+        AND EXISTS (SELECT 1 FROM bots b WHERE b.id=c.bot_id AND b.owner_id=c.user_id AND b.runner_id IN ('', 'local'))))
     AND (c.channel_key = 'main' OR c.channel_key LIKE 'chat:%')
     GROUP BY c.id
 )

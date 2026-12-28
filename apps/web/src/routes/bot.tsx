@@ -41,13 +41,8 @@ function WithSettings({ children }: { children: (settings: Settings) => React.Re
 export function BotPage() {
   const botId = useBotId();
   const saved = useBotSettings(botId);
-  const health = useQuery(getHealthOptions());
-  const accounts = health.data?.manageUsers !== undefined;
-  const owned = useQuery({ ...listOwnedResourcesOptions(), enabled: accounts });
-
-  const editable =
-    health.isSuccess &&
-    (!accounts || owned.data?.resources.some((item) => item.kind === "bot" && item.id === botId));
+  const owned = useQuery(listOwnedResourcesOptions());
+  const editable = owned.data?.resources.some((item) => item.kind === "bot" && item.id === botId);
 
   const models = useQuery(listModelsOptions());
   const model = useBotModel(saved.data);
@@ -71,7 +66,7 @@ export function BotPage() {
     >
       {editable ? (
         <WithSettings>{(settings) => <Bot settings={settings} />}</WithSettings>
-      ) : accounts && owned.isSuccess ? (
+      ) : owned.isSuccess ? (
         <>
           <BotChannelsSection />
           <CapabilitiesSection />
@@ -145,7 +140,7 @@ function CapabilitiesSection() {
 
   const plugins = useQuery({
     ...listBotPluginToolsOptions({ path: { botId } }),
-    enabled: health.isSuccess && health.data.manageUsers === undefined,
+    enabled: health.data?.role === "admin",
   });
 
   const skillCount = integrations.data?.skills.length ?? 0;

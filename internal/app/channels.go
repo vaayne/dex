@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"net/http"
 	"strings"
 	"sync"
 
@@ -16,7 +15,6 @@ import (
 	"github.com/vaayne/dex/internal/channel/telegram"
 	telegrampolicy "github.com/vaayne/dex/internal/channel/telegram/policy"
 	"github.com/vaayne/dex/internal/db/sqlc"
-	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/session"
 )
 
@@ -140,22 +138,6 @@ func (r *channelRegistry) Bot(id string) *botChannels {
 	return r.managers[id]
 }
 
-func (r *channelRegistry) webhook(w http.ResponseWriter, req *http.Request) {
-	platform := req.PathValue("platform")
-	if platform != "telegram" && platform != "feishu" {
-		http.NotFound(w, req)
-		return
-	}
-	r.mu.Lock()
-	manager := r.managers[req.PathValue("botId")]
-	r.mu.Unlock()
-	if manager == nil {
-		http.NotFound(w, req)
-		return
-	}
-	manager.Webhook(w, req, platform)
-}
-
 func (r *channelRegistry) Status(botID, platform string) channel.Status {
 	r.mu.Lock()
 	m := r.managers[botID]
@@ -174,24 +156,6 @@ func (r *channelRegistry) RunningCount(botID string) int64 {
 		}
 	}
 	return count
-}
-
-func (r *channelRegistry) reactionIntake(botID, peer, id string, source session.ChannelContext) {
-	r.mu.Lock()
-	m := r.managers[botID]
-	r.mu.Unlock()
-	if m != nil {
-		m.TrackReaction(peer, id, source)
-	}
-}
-
-func (r *channelRegistry) reactionAdmission(botID, peer, id string, sub *engine.Submission) {
-	r.mu.Lock()
-	m := r.managers[botID]
-	r.mu.Unlock()
-	if m != nil {
-		m.ReactionAdmission(peer, id, sub)
-	}
 }
 
 func (r *channelRegistry) Notify(key string) {

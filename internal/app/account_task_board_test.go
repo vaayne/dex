@@ -53,7 +53,7 @@ func testAccountTaskBoard(t *testing.T, scenario string) {
 	ctx, cancel := context.WithTimeout(t.Context(), 65*time.Second)
 	defer cancel()
 	dir := t.TempDir()
-	ownerToken, err := account.Initialize(ctx, dir, confirmTestRecovery)
+	ownerToken, err := installationTokenForTest(ctx, dir)
 	if err != nil {
 		t.Fatal(err)
 	}

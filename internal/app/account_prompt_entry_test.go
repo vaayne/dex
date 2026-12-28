@@ -30,7 +30,7 @@ func TestUserManagesPrivatePromptThroughAccountChat(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	dir := t.TempDir()
-	ownerToken, err := account.Initialize(ctx, dir, confirmTestRecovery)
+	ownerToken, err := installationTokenForTest(ctx, dir)
 	if err != nil {
 		t.Fatal(err)
 	}

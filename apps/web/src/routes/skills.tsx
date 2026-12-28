@@ -39,7 +39,7 @@ export function BotIntegrationsPage({
   const botId = useBotId();
   const mode = section ?? "mcp";
   const health = useQuery(getHealthOptions());
-  const accounts = health.data?.manageUsers !== undefined;
+  const admin = health.data?.role === "admin";
 
   if (!health.isSuccess) return health.isError ? <Failure error={health.error} /> : <Loading />;
 
@@ -47,25 +47,17 @@ export function BotIntegrationsPage({
     <FramedPage
       titleInBotBreadcrumb
       title="Integrations"
-      description={
-        mode === "mcp"
-          ? "Reload takes effect when the Bot is idle."
-          : mode === "secrets"
-            ? accounts
-              ? undefined
-              : "Bot secrets override shared secrets with the same name."
-            : undefined
-      }
+      description={mode === "mcp" ? "Reload takes effect when the Bot is idle." : undefined}
       wide
-      toolbar={<IntegrationTabs account={accounts} mode={mode} onSectionChange={onSectionChange} />}
+      toolbar={<IntegrationTabs admin={admin} mode={mode} onSectionChange={onSectionChange} />}
     >
       {mode === "secrets" ? (
         <SecretsWorkbench key={botId} scope={{ kind: "bot", botId }} />
       ) : mode === "plugins" ? (
-        accounts ? (
-          <Note>Host plugin tools are unavailable in accounts mode.</Note>
-        ) : (
+        admin ? (
           <BotPluginsWorkbench botId={botId} />
+        ) : (
+          <Note>Administrator access required.</Note>
         )
       ) : (
         <BotCatalog mode={mode} focus={section === mode} />

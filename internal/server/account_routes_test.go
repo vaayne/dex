@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -24,10 +25,12 @@ import (
 	"github.com/vaayne/dex/internal/channel/telegram"
 	"github.com/vaayne/dex/internal/channel/wechat"
 	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/event"
 	"github.com/vaayne/dex/internal/pluginhost"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/session"
+	"github.com/vaayne/dex/internal/settings"
 	"github.com/vaayne/dex/internal/vault"
 )
 
@@ -55,7 +58,7 @@ func TestUserFindsEveryOpenAPIOperationInAccountRoutes(t *testing.T) {
 		inventory[fields[0]] = entry{fields[1], fields[2]}
 		counts[fields[2]]++
 	}
-	for access, want := range map[string]int{"any-user": 155, "restricted": 39, "admin-only": 7, "public": 5} {
+	for access, want := range map[string]int{"any-user": 157, "admin-only": 44, "public": 5} {
 		if got := counts[access]; got != want {
 			t.Errorf("%s operations: got %d, want %d", access, got, want)
 		}
@@ -64,11 +67,14 @@ func TestUserFindsEveryOpenAPIOperationInAccountRoutes(t *testing.T) {
 	// Run the actual account middleware with a current Administrator credential.
 	// The strict probe identifies the generated operation before its business handler runs.
 	ctx, dir := t.Context(), t.TempDir()
-	token, err := account.Initialize(ctx, dir, func(string) error { return nil })
+	conn, err := db.Open(ctx, filepath.Join(dir, "control.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn, err := db.Open(ctx, filepath.Join(dir, "control.sqlite"))
+	if err := account.InitializeInstallation(ctx, conn, ""); err != nil {
+		t.Fatal(err)
+	}
+	token, err := sqlc.New(conn).GetAccessToken(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,8 +87,13 @@ func TestUserFindsEveryOpenAPIOperationInAccountRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	prefs := settings.New(conn, nil, nil, nil)
+	if err := prefs.LoadPreview(ctx, netip.AddrPort{}, true); err != nil {
+		t.Fatal(err)
+	}
 	cfg := Config{
 		AccountDB: conn, AccountChat: func(string) (*account.Chat, error) { return nil, nil },
+		Settings:     prefs,
 		AccountVault: new(vault.Store), Sessions: new(session.Service),
 		Automations: new(automation.Service), Events: new(event.Service), Changes: new(change.Broker),
 		Pairing: new(pairing.Service), Telegram: new(telegram.SetupService),
@@ -139,19 +150,6 @@ func TestUserFindsEveryOpenAPIOperationInAccountRoutes(t *testing.T) {
 				}
 				routes.ServeHTTP(rec, newRequest(credential))
 				switch want.access {
-				case "restricted":
-					reason := rec.Body.String()
-					restricted := strings.Contains(reason, "host operations") ||
-						strings.Contains(reason, "host plugins") ||
-						strings.Contains(reason, "Telegram Manager") ||
-						strings.Contains(reason, "1Password")
-					if rec.Code != http.StatusForbidden || !restricted {
-						t.Fatalf("expected a named account restriction, got HTTP %d: %s", rec.Code, reason)
-					}
-					if strings.HasPrefix(path, "/api/settings/docker-runners") &&
-						!strings.Contains(reason, "Docker Runner host operations") {
-						t.Fatalf("expected the Docker Runner host restriction, got %s", reason)
-					}
 				case "admin-only", "any-user", "public":
 					if rec.Code != http.StatusNoContent || rec.Header().Get("X-Operation") == "" {
 						t.Fatalf("operation did not reach its handler: HTTP %d: %s", rec.Code, rec.Body.String())

@@ -3,6 +3,7 @@ package server
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"errors"
 	"net/http"
 	"slices"
@@ -14,16 +15,41 @@ import (
 	"github.com/vaayne/dex/internal/change"
 	"github.com/vaayne/dex/internal/cliproc"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/settings"
 )
 
 func (h *accountHandler) savePersonalCLIProvider(ctx context.Context, req api.SetProviderRequestObject) (api.SetProviderResponseObject, error) {
 	b := req.Body
-	runtime, runnerID := deref(b.Args), deref(b.RunnerId)
-	if !resourceSlug.MatchString(runtime) || runnerID == "" || runnerID == runner.LocalID ||
+	runtime, runnerID := deref(b.Args), strings.TrimSpace(deref(b.RunnerId))
+	if runnerID == "" || strings.EqualFold(runnerID, runner.LocalID) {
+		runnerID = runner.LocalID
+	}
+	if !resourceSlug.MatchString(runtime) ||
 		deref(b.Command) != "" || deref(b.BaseUrl) != "" || deref(b.ApiKey) != "" {
 		return nil, errInvalid
+	}
+	user := accountID(ctx)
+	models := derefSlice(b.Models)
+	if len(models) == 0 {
+		if h.AccountChat == nil {
+			return nil, engine.ErrInvalidInput
+		}
+		chat, err := h.AccountChat(user)
+		if err != nil {
+			return nil, err
+		}
+		listed, err := chat.OARModels(ctx, req.ProviderId, runnerID, runtime)
+		if err != nil {
+			return nil, err
+		}
+		for _, model := range listed {
+			if model.ID == "" || strings.Contains(model.ID, ",") || strings.TrimSpace(model.ID) != model.ID {
+				return nil, engine.ErrInvalidInput
+			}
+			models = append(models, model.ID)
+		}
 	}
 	tx, err := h.AccountDB.BeginTx(ctx, nil)
 	if err != nil {
@@ -34,8 +60,13 @@ func (h *accountHandler) savePersonalCLIProvider(ctx context.Context, req api.Se
 	if err := q.LockTaskWriter(ctx); err != nil {
 		return nil, err
 	}
-	user := accountID(ctx)
-	if _, err := runner.PersonalEnrollment(ctx, q, user, runnerID); err != nil {
+	if runnerID == runner.LocalID {
+		if _, err := q.AccountAdminEpoch(ctx, user); errors.Is(err, sql.ErrNoRows) {
+			return nil, account.ErrDenied
+		} else if err != nil {
+			return nil, err
+		}
+	} else if _, err := runner.PersonalEnrollment(ctx, q, user, runnerID); err != nil {
 		if errors.Is(err, runner.ErrRunnerCredential) {
 			return nil, account.ErrDenied
 		}
@@ -43,7 +74,7 @@ func (h *accountHandler) savePersonalCLIProvider(ctx context.Context, req api.Se
 	}
 	p, err := q.SaveAccountCLIProvider(ctx, sqlc.SaveAccountCLIProviderParams{
 		ID: req.ProviderId, UserID: user, Name: cmp.Or(strings.TrimSpace(deref(b.Name)), req.ProviderId),
-		Args: runtime, RunnerID: runnerID, Models: strings.Join(*b.Models, ","), Now: time.Now().UnixMilli(),
+		Args: runtime, RunnerID: runnerID, Models: strings.Join(models, ","), Now: time.Now().UnixMilli(),
 	})
 	if err != nil {
 		return nil, err
@@ -53,7 +84,7 @@ func (h *accountHandler) savePersonalCLIProvider(ctx context.Context, req api.Se
 	}
 	h.Changes.PublishFor(user, change.TopicSettings, change.TopicSessions)
 	return api.SetProvider200JSONResponse(providerView(settings.Provider{
-		ID: p.ID, Name: p.Name, API: p.Api, Args: p.Args, RunnerID: p.RunnerID, Models: *b.Models, ModelCount: len(*b.Models),
+		ID: p.ID, Name: p.Name, API: p.Api, Args: p.Args, RunnerID: p.RunnerID, Models: models, ModelCount: len(models),
 	})), nil
 }
 
@@ -86,6 +117,24 @@ func (h *accountHandler) checkPersonalCLISelection(ctx context.Context, q *sqlc.
 	s, err := q.AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{UserID: user, BotID: req.BotId, SessionID: req.SessionId})
 	if err != nil {
 		return err
+	}
+	if cmp.Or(p.RunnerID, runner.LocalID) == runner.LocalID {
+		if _, err := q.AccountAdminEpoch(ctx, user); errors.Is(err, sql.ErrNoRows) {
+			return account.ErrDenied
+		} else if err != nil {
+			return err
+		}
+		if s.RunnerID == runner.LocalID {
+			return nil
+		}
+		bot, err := q.GetBot(ctx, s.BotID)
+		if err != nil {
+			return err
+		}
+		if s.RunnerID != "" || bot.OwnerID != user || cmp.Or(bot.RunnerID, runner.LocalID) != runner.LocalID {
+			return account.ErrDenied
+		}
+		return nil
 	}
 	if s.RunnerID == "" || s.RunnerID != p.RunnerID {
 		return account.ErrDenied

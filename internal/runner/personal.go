@@ -69,6 +69,9 @@ func PersonalEnrollment(ctx context.Context, q *sqlc.Queries, owner, id string) 
 	if err != nil {
 		return "", err
 	}
+	if err := checkWorkHost(ctx, q, id); err != nil {
+		return "", err
+	}
 	if digest := personalDigest(row); digest != "" {
 		return digest, nil
 	}
@@ -100,6 +103,9 @@ func (rt *Runners) PersonalConnectionAt(ctx context.Context, owner, id, enrollme
 func (rt *Runners) withPersonalWorkspace(ctx context.Context, owner, id, enrollment string, use func(Handle) error) error {
 	rt.mu.Lock()
 	row, err := personalRunner(ctx, rt.q, owner, id)
+	if err == nil {
+		err = checkWorkHost(ctx, rt.q, id)
+	}
 	var client *outbound.Client
 	digest := personalDigest(row)
 	if err == nil && enrollment != "" && enrollment != digest {

@@ -1,6 +1,7 @@
 package account
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json/v2"
@@ -38,11 +39,44 @@ func (a cliAuthorization) provider(ctx context.Context, q *sqlc.Queries, user, r
 		return sqlc.Provider{}, cliScopeError(err)
 	}
 	if p.Api != "oar" || p.CreatedAt != a.ProviderVersion ||
-		p.RunnerID != a.Runner.ID || !slices.Contains(strings.Split(p.Models, ","), a.Model.ModelID) ||
-		a.Runner.Enrollment == "" || a.Runner.ID == runner.LocalID || a.Cwd == "" {
+		cmp.Or(p.RunnerID, runner.LocalID) != a.Runner.ID || !slices.Contains(strings.Split(p.Models, ","), a.Model.ModelID) ||
+		a.Runner.ID != runner.LocalID && (a.Runner.Enrollment == "" || a.Cwd == "") {
 		return sqlc.Provider{}, ErrDenied
 	}
 	return p, a.Runner.check(ctx, q, user)
+}
+
+func (c *Chat) cliLocation(ctx context.Context, q *sqlc.Queries, s sqlc.Session, runtime, cliRunner string) (runnerGrant, string, error) {
+	binding, err := sessionRunnerGrant(ctx, q, s)
+	if err != nil {
+		return runnerGrant{}, "", err
+	}
+	cwd := s.Cwd
+	if cliRunner == runner.LocalID {
+		if binding.ID == "" {
+			bot, err := q.GetBot(ctx, s.BotID)
+			if err != nil {
+				return runnerGrant{}, "", err
+			}
+			binding, err = c.defaultHostRunner(ctx, q, s)
+			if err != nil {
+				return runnerGrant{}, "", err
+			}
+			cwd = cmp.Or(cwd, bot.Cwd)
+		}
+		if binding.ID != runner.LocalID {
+			return runnerGrant{}, "", ErrDenied
+		}
+		cwd, err = c.resolveLocalProject(ctx, runtime, cwd)
+		return binding, cwd, err
+	}
+	if binding.Enrollment == "" || binding.ID != cliRunner {
+		return runnerGrant{}, "", ErrDenied
+	}
+	if cwd == "" {
+		cwd, err = q.AccountRunnerWorkspace(ctx, workspaceKey(s, binding))
+	}
+	return binding, cwd, err
 }
 
 func (c *Chat) pinCLI(ctx context.Context, q *sqlc.Queries, s sqlc.Session, ref engine.Ref, input *engine.Input) error {
@@ -53,19 +87,9 @@ func (c *Chat) pinCLI(ctx context.Context, q *sqlc.Queries, s sqlc.Session, ref 
 	if p.Api != "oar" || c.machines == nil {
 		return ErrDenied
 	}
-	binding, err := sessionRunnerGrant(ctx, q, s)
+	binding, cwd, err := c.cliLocation(ctx, q, s, ref.BotID, cmp.Or(p.RunnerID, runner.LocalID))
 	if err != nil {
 		return err
-	}
-	if binding.Enrollment == "" || binding.ID != p.RunnerID {
-		return ErrDenied
-	}
-	cwd := s.Cwd
-	if cwd == "" {
-		cwd, err = q.AccountRunnerWorkspace(ctx, workspaceKey(s, binding))
-		if err != nil {
-			return err
-		}
 	}
 	access, err := q.AccountBotAccess(ctx, sqlc.AccountBotAccessParams{UserID: c.user, RuntimeID: ref.BotID})
 	if err != nil {
@@ -80,6 +104,7 @@ func (c *Chat) pinCLI(ctx context.Context, q *sqlc.Queries, s sqlc.Session, ref 
 		return err
 	}
 	input.CLI, input.RunnerID, input.Cwd = true, binding.ID, cwd
+	input.CLIRunnerID = binding.ID
 	input.ChatGrant = string(receipt)
 	return nil
 }
@@ -99,19 +124,12 @@ func (c *Chat) cliDispatchScope(ctx context.Context, q *sqlc.Queries, request en
 	if s.UserID != c.user || s.AbortPending != 0 || request.Source != "dex:"+request.Ref.BotID+"/"+s.ChannelKey {
 		return s, sqlc.Provider{}, ErrDenied
 	}
-	binding, err := sessionRunnerGrant(ctx, q, s)
+	binding, cwd, err := c.cliLocation(ctx, q, s, request.Ref.BotID, a.Runner.ID)
 	if err != nil {
 		return s, sqlc.Provider{}, err
 	}
 	if binding != a.Runner {
 		return s, sqlc.Provider{}, ErrDenied
-	}
-	cwd := s.Cwd
-	if cwd == "" {
-		cwd, err = q.AccountRunnerWorkspace(ctx, workspaceKey(s, binding))
-		if err != nil {
-			return s, sqlc.Provider{}, ErrDenied
-		}
 	}
 	if cwd != a.Cwd {
 		return s, sqlc.Provider{}, ErrDenied
@@ -128,6 +146,21 @@ func (c *Chat) cliDispatchScope(ctx context.Context, q *sqlc.Queries, request en
 }
 
 func (c *Chat) runCLITurn(ctx context.Context, request engine.CLIRequest, stream engine.CLIStream) (string, string) {
+	// Older inputs can have a committed CLI result without an account grant.
+	// Project that result only in its original account and Session.
+	if request.AccountGrant == "" {
+		receipt, err := c.dispatchedCLIReceipt(ctx, request)
+		if err != nil {
+			return "", engine.CLIUnknownOutcome
+		}
+		if receipt.ProviderID != "" && stream.OnProvider != nil {
+			stream.OnProvider(receipt.ProviderID)
+		}
+		if receipt.Answer.Valid {
+			return receipt.Answer.String, ""
+		}
+		return "", cmp.Or(receipt.Failure.String, engine.CLIUnknownOutcome)
+	}
 	var grant chatAuthorization
 	if c.machines == nil || json.Unmarshal([]byte(request.AccountGrant), &grant) != nil || grant.CLI == nil {
 		return "", ErrDenied.Error()
@@ -155,11 +188,16 @@ func (c *Chat) runCLITurn(ctx context.Context, request engine.CLIRequest, stream
 	if !errors.Is(err, sql.ErrNoRows) {
 		return "", engine.CLIUnknownOutcome
 	}
-	client, err := c.machines.PersonalConnectionAt(ctx, c.user, a.Runner.ID, a.Runner.Enrollment)
-	if err != nil {
-		return "", "The personal Runner for this CLI input is unavailable."
+	var pin engine.CLIBinding
+	if a.Runner.ID == runner.LocalID {
+		pin, err = c.bots.PinCLITurn(ctx, runner.LocalID, request.Ref.BotID, s.ID, *request.Target)
+	} else {
+		client, connectErr := c.machines.PersonalConnectionAt(ctx, c.user, a.Runner.ID, a.Runner.Enrollment)
+		if connectErr != nil {
+			return "", "The personal Runner for this CLI input is unavailable."
+		}
+		pin, err = engine.PinAccountCLI(ctx, client, a.Runner.ID, a.Cwd)
 	}
-	pin, err := engine.PinAccountCLI(ctx, client, a.Runner.ID, a.Cwd)
 	if err != nil {
 		return "", "The Runner or project for this CLI input is unavailable."
 	}
@@ -189,9 +227,14 @@ func (c *Chat) runCLITurn(ctx context.Context, request engine.CLIRequest, stream
 		dispatched.Store(err == nil)
 		return err
 	}
-	hooks.SetExternalID = func(ctx context.Context, _ string) error { return check(ctx) }
-	// Account CLI supplies context from the private Dex transcript for each
-	// prompt, so it has no persisted OAR resume ID to invalidate on failure.
+	hooks.SetExternalID = func(ctx context.Context, externalID string) error {
+		if pin.RunnerID != runner.LocalID {
+			return check(ctx)
+		}
+		return c.recordLocalCLIBinding(ctx, request, a, pin, externalID)
+	}
+	// Each account turn sends its private transcript as context. The saved
+	// local binding is available to older releases after an explicit rollback.
 	hooks.ReplaceSession = func(context.Context, string) error { return nil }
 	hooks.Authorize = check
 	if c.cliChanges != nil {
@@ -264,6 +307,72 @@ func (c *Chat) runCLITurn(ctx context.Context, request engine.CLIRequest, stream
 		return "", engine.CLIUnknownOutcome
 	}
 	return answer, failure
+}
+
+func (c *Chat) recordLocalCLIBinding(ctx context.Context, request engine.CLIRequest, a cliAuthorization, pin engine.CLIBinding, externalID string) error {
+	return c.writeControl(ctx, func(q *sqlc.Queries) error {
+		s, p, err := c.cliDispatchScope(ctx, q, request, a)
+		if err != nil {
+			return err
+		}
+		previous, err := q.GetCliBinding(ctx, s.ID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		// An older process still needs its host and process group for cleanup.
+		if previous.ProcessGroup != 0 {
+			return nil
+		}
+		if err := q.DeleteCliBinding(ctx, s.ID); err != nil {
+			return err
+		}
+		if err := q.CreateCliBinding(ctx, sqlc.CreateCliBindingParams{
+			SessionID: s.ID, ProviderID: p.ID, ModelID: a.Model.ModelID, Command: p.Command, Runtime: p.Args,
+			RunnerID: pin.RunnerID, Cwd: pin.Cwd, HostKey: pin.HostKey,
+		}); err != nil {
+			return err
+		}
+		_, err = q.SetCliExternalID(ctx, sqlc.SetCliExternalIDParams{
+			SessionID: s.ID, ExternalID: sql.NullString{String: externalID, Valid: externalID != ""},
+		})
+		return err
+	})
+}
+
+func (c *Chat) dispatchedCLIReceipt(ctx context.Context, request engine.CLIRequest) (sqlc.CliAttempt, error) {
+	conv, err := c.q.RuntimeSession(ctx, sqlc.RuntimeSessionParams{
+		RuntimeID: request.Ref.BotID, ExecutionID: sql.NullInt64{Int64: request.Ref.ID, Valid: true},
+	})
+	if err != nil {
+		return sqlc.CliAttempt{}, err
+	}
+	sub, err := c.q.GetSubmission(ctx, request.RequestID)
+	if err != nil {
+		return sqlc.CliAttempt{}, err
+	}
+	if conv.UserID != c.user || sub.UserID != c.user || sub.SessionID != conv.ID || conv.AbortPending != 0 {
+		return sqlc.CliAttempt{}, ErrDenied
+	}
+	receipt, err := c.q.GetCliAttempt(ctx, sub.ID)
+	if err == nil && receipt.Unsent != 0 {
+		return sqlc.CliAttempt{}, ErrDenied
+	}
+	return receipt, err
+}
+
+// FollowDispatchedCLI reads the outcome of an existing native input.
+func (c *Chat) FollowDispatchedCLI(ctx context.Context, conv sqlc.Session, id string) (*engine.Submission, error) {
+	if conv.UserID != c.user || !conv.ExecutionID.Valid {
+		return nil, engine.ErrNotFound
+	}
+	runtime, err := c.q.StoredTaskRuntime(ctx, sqlc.StoredTaskRuntimeParams{UserID: conv.UserID, BotID: conv.BotID})
+	if err != nil {
+		return nil, err
+	}
+	return c.bots.Submit(ctx, engine.Ref{BotID: runtime, ID: conv.ExecutionID.Int64}, engine.Input{
+		RequestID:       id,
+		BeforeAdmission: func(context.Context) error { return engine.ErrNotFound },
+	})
 }
 
 func cliScopeError(err error) error {

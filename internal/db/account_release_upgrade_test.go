@@ -2,24 +2,28 @@ package db_test
 
 import (
 	"database/sql"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/pressly/goose/v3"
 	"github.com/vaayne/dex/internal/account"
+	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
-func TestUserUpgradesRollsBackAndEnrollsAnExistingWorkspace(t *testing.T) {
+func TestUserUpgradesRollsBackAndKeepsTheOriginalAdmin(t *testing.T) {
 	t.Parallel()
 
 	ctx, dir := t.Context(), t.TempDir()
-	conn, err := sql.Open("sqlite", "file:"+filepath.Join(dir, "control.sqlite")+"?_pragma=foreign_keys(1)")
+	oldPath := filepath.Join(dir, "control.sqlite")
+	conn, err := sql.Open("sqlite", "file:"+oldPath+"?_pragma=foreign_keys(1)")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	p, err := goose.NewProvider(goose.DialectSQLite3, conn, migrationFS(t, func(string) bool { return true }))
+	migrations := migrationFS(t, func(string) bool { return true })
+	p, err := goose.NewProvider(goose.DialectSQLite3, conn, migrations)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,6 +52,27 @@ func TestUserUpgradesRollsBackAndEnrollsAnExistingWorkspace(t *testing.T) {
 	`); err != nil {
 		t.Fatal(err)
 	}
+	// Close the old database before taking the cold copy. Exercise upgrades and
+	// rollback only on a separate copy, as with a restored backup.
+	if err := conn.Close(); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := os.ReadFile(oldPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restore := filepath.Join(t.TempDir(), "control.sqlite")
+	if err := os.WriteFile(restore, snapshot, 0600); err != nil {
+		t.Fatal(err)
+	}
+	conn, err = sql.Open("sqlite", "file:"+restore+"?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err = goose.NewProvider(goose.DialectSQLite3, conn, migrations)
+	if err != nil {
+		t.Fatal(err)
+	}
 	check := func(wantVersion int64) {
 		t.Helper()
 		if version, err := p.GetDBVersion(ctx); err != nil || version != wantVersion {
@@ -74,12 +99,22 @@ func TestUserUpgradesRollsBackAndEnrollsAnExistingWorkspace(t *testing.T) {
 		t.Fatalf("upgraded schema: %d, %v", latest, err)
 	}
 	check(latest)
-	assertTaskBoardRows(t, conn, "SELECT id FROM account_enrollment")
+	assertTaskBoardRows(t, conn, "SELECT name FROM sqlite_schema WHERE name='account_enrollment'")
+	if err := account.InitializeInstallation(ctx, conn, ""); err != nil {
+		t.Fatal(err)
+	}
+	if owner, err := account.Authenticate(ctx, sqlc.New(conn), "fixture"); err != nil || owner.ID != "owner" {
+		t.Fatalf("stored credential for initial admin: %v", err)
+	}
+	if _, err := conn.ExecContext(ctx, "UPDATE account_preferences SET context_window=32768 WHERE user_id='owner'"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := p.DownTo(ctx, legacy); err != nil {
 		t.Fatal(err)
 	}
 	check(legacy)
 	assertTaskBoardRows(t, conn, "SELECT token FROM access_token", "fixture")
+	assertTaskBoardRows(t, conn, "SELECT CAST(context_window AS TEXT) FROM system_settings WHERE id=1", "32768")
 	if _, err := p.Up(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -99,17 +134,22 @@ func TestUserUpgradesRollsBackAndEnrollsAnExistingWorkspace(t *testing.T) {
 	if _, err := conn.ExecContext(ctx, "UPDATE providers SET owner_id='owner' WHERE id='aws'"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := account.Initialize(ctx, dir, func(string) error { return nil }); err != nil {
+	if err := account.InitializeInstallation(ctx, conn, ""); err != nil {
 		t.Fatal(err)
 	}
-	assertTaskBoardRows(t, conn, "SELECT CAST(id AS TEXT) FROM account_enrollment", "1")
-	assertTaskBoardRows(t, conn, "SELECT status FROM submissions WHERE id = 'drill-web'", "unanswered")
-	assertTaskBoardRows(t, conn,
-		"SELECT reason || ':' || (answer IS NULL) || ':' || (admitted_at IS NULL) FROM submissions WHERE id = 'drill-web'",
-		"resource access denied:1:1")
+	if owner, err := account.Authenticate(ctx, sqlc.New(conn), "fixture"); err != nil || owner.ID != "owner" {
+		t.Fatalf("stored credential after re-upgrade: %v", err)
+	}
+	code, err := account.Create(ctx, conn, "owner", "Member", "user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := account.Claim(ctx, conn, code); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := p.DownTo(ctx, legacy); err == nil || !strings.Contains(err.Error(), "CHECK constraint failed") {
-		t.Fatalf("enrolled downgrade should fail: %v", err)
+		t.Fatalf("downgrade after adding a member should fail: %v", err)
 	}
 	check(latest)
-	assertTaskBoardRows(t, conn, "SELECT CAST(id AS TEXT) FROM account_enrollment", "1")
+	assertTaskBoardRows(t, conn, "SELECT name FROM users WHERE id<>'owner'", "Member")
 }

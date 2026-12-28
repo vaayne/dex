@@ -1,0 +1,226 @@
+package session
+
+import (
+	"cmp"
+	"context"
+	"database/sql"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/vaayne/dex/internal/change"
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/task"
+)
+
+type AccountWebGrant struct {
+	Options engine.Options
+	Grant   string
+	Task    bool
+}
+
+type AccountWebExecution struct {
+	Check            func(context.Context, *sqlc.Queries, sqlc.Session, string, AccountWebGrant) error
+	LegacyPin        func(context.Context, *sqlc.Queries, sqlc.Session) (AccountWebGrant, error)
+	Submit           func(context.Context, sqlc.Session, engine.Input) (*engine.Submission, error)
+	CheckHostMonitor func(context.Context, *sqlc.Queries, sqlc.Session, AccountWebGrant) error
+	RunHostMonitor   func(context.Context, sqlc.Session, AccountWebGrant, string, map[string]string, bool, func(context.Context) error) (string, bool, error)
+}
+
+func (s *Service) ConfigureAccountWeb(execution AccountWebExecution) {
+	s.accountWeb = &execution
+}
+
+// AccountWebReceiptID keeps the original installation's receipt IDs readable
+// by older versions and separates other accounts' native request IDs.
+func AccountWebReceiptID(user string, id int64, request string) string {
+	if user == "owner" {
+		return request
+	}
+	return fmt.Sprintf("web:%d:%s", id, request)
+}
+
+func (s *Service) SendAccountWeb(ctx context.Context, user, bot string, id int64, message Message, pin func(context.Context, *sqlc.Queries, sqlc.Session, string, bool) (AccountWebGrant, error)) error {
+	key := AccountWebReceiptID(user, id, message.ID)
+	if err := s.saveAccountWeb(ctx, user, bot, id, key, message, pin); err != nil {
+		return err
+	}
+	s.signal(id)
+	s.Wake()
+	unlock, err := s.lockSession(ctx, id)
+	if err != nil {
+		// The receipt is already committed and the worker owns its delivery.
+		return nil
+	}
+	defer unlock()
+	s.deliverSession(ctx, id, key)
+	row, err := s.q.GetSubmission(ctx, key)
+	if err != nil {
+		s.retrySession(ctx, id)
+		return nil
+	}
+	if !row.AdmittedAt.Valid && row.Status == "unanswered" && row.Reason.String == s.accountTasks.Denied.Error() {
+		return s.accountTasks.Denied
+	}
+	return receiptError(row)
+}
+
+func (s *Service) saveAccountWeb(ctx context.Context, user, bot string, id int64, key string, message Message, pin func(context.Context, *sqlc.Queries, sqlc.Session, string, bool) (AccountWebGrant, error)) error {
+	s.admissionMu.RLock()
+	defer s.admissionMu.RUnlock()
+	if s.leaseUntil.Load() != 0 {
+		return engine.ErrMaintenance
+	}
+	tx, q, err := s.writeTransaction(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	conv, err := q.AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{UserID: user, BotID: bot, SessionID: id})
+	if err != nil {
+		return err
+	}
+	taskBinding, active, err := task.ActiveDeliveryTask(ctx, q, id)
+	if err != nil {
+		return err
+	}
+	inDelivery := active && taskBinding.Status == task.StatusInProgress && taskBinding.UserID == user && taskBinding.ResponsibleSessionID.Int64 == id
+	attachments, err := json.Marshal(message.Attachments)
+	if err != nil {
+		return err
+	}
+	now := s.now().UnixMilli()
+	mode := cmp.Or(message.WhenBusy, "followUp")
+	n, err := q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
+		ID: key, SessionID: id, Content: message.Content, Attachments: string(attachments),
+		Source: db.SourceUser, Origin: "web", WhenBusy: mode, CreatedAt: now,
+	})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		duplicate, err := q.AccountWebInput(ctx, sqlc.AccountWebInputParams{ID: key, SessionID: id, UserID: user})
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && duplicate.RequestID != message.ID) {
+			return ErrMessageID
+		}
+		if err != nil {
+			return err
+		}
+		prior, err := q.GetSubmission(ctx, key)
+		if err != nil {
+			return err
+		}
+		if prior.Content != message.Content || prior.WhenBusy != mode || prior.Attachments != string(attachments) {
+			return ErrMessageID
+		}
+		return s.checkAccountWeb(ctx, q, conv, key, duplicate.Grant)
+	}
+	if inDelivery {
+		if err := task.BindInput(ctx, q, key); err != nil {
+			return err
+		}
+	}
+	pinned, err := pin(ctx, q, conv, key, inDelivery)
+	if err != nil {
+		return err
+	}
+	if pinned.Options.CLI && len(message.Attachments) != 0 {
+		return engine.ErrInvalidInput
+	}
+	encoded, err := json.Marshal(pinned)
+	if err != nil {
+		return err
+	}
+	if err := q.SaveAccountWebInput(ctx, sqlc.SaveAccountWebInputParams{SubmissionID: key, RequestID: message.ID, Grant: string(encoded)}); err != nil {
+		return err
+	}
+	if conv.ChannelKey != MainKey {
+		if err := q.SetFirstSessionTitle(ctx, sqlc.SetFirstSessionTitleParams{ID: id, Title: MessageTitle(message)}); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *Service) checkAccountWeb(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, id, grant string) error {
+	var pinned AccountWebGrant
+	if err := json.Unmarshal([]byte(grant), &pinned); err != nil {
+		return s.accountTasks.Denied
+	}
+	return s.accountWeb.Check(ctx, q, conv, id, pinned)
+}
+
+func (s *Service) admitAccountWeb(parent context.Context, pending sqlc.ListPendingSubmissionsRow) error {
+	ctx, cancel := context.WithTimeout(parent, 90*time.Second)
+	defer cancel()
+	current, err := pendingInput(ctx, s.q, pending.ID)
+	if errors.Is(err, errInputSettled) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	conv, err := s.q.GetSession(ctx, current.SessionID)
+	if err != nil {
+		return err
+	}
+	binding, err := s.q.AccountWebInput(ctx, sqlc.AccountWebInputParams{ID: current.ID, UserID: conv.UserID, SessionID: conv.ID})
+	if err != nil {
+		return s.accountTaskAdmissionError(parent, current.ID, err)
+	}
+	check := func(ctx context.Context) error {
+		if err := checkAdmission(ctx, s.q, current.ID); err != nil {
+			return err
+		}
+		return s.checkAccountWeb(ctx, s.q, conv, current.ID, binding.Grant)
+	}
+	if err := check(ctx); err != nil {
+		return s.accountTaskAdmissionError(parent, current.ID, err)
+	}
+	var pinned AccountWebGrant
+	if err := json.Unmarshal([]byte(binding.Grant), &pinned); err != nil {
+		return s.accountTaskAdmissionError(parent, current.ID, s.accountTasks.Denied)
+	}
+	input := engine.Input{
+		RequestID: binding.RequestID, Content: current.Content, Options: pinned.Options,
+		Kind: "message", Origin: "web", WhenBusy: current.WhenBusy, ChatGrant: pinned.Grant,
+		BeforeAdmission: check,
+		Changed: func() {
+			s.Changes.PublishFor(conv.UserID, change.TopicSessions, change.TopicBoard)
+		},
+		TaskDelivery: pinned.Task, FrontDesk: conv.ChannelKey == MainKey,
+	}
+	if err := json.Unmarshal([]byte(current.Attachments), &input.Attachments); err != nil {
+		return err
+	}
+	if pinned.Task {
+		active, err := s.q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: current.ID, SessionID: conv.ID})
+		if err != nil {
+			return s.accountTaskAdmissionError(parent, current.ID, err)
+		}
+		input.TaskContext, err = task.DecisionContext(ctx, s.q, active)
+		if err != nil {
+			return err
+		}
+	}
+	sub, err := s.accountWeb.Submit(ctx, conv, input)
+	if current.WhenBusy == "reject" && errors.Is(err, engine.ErrBusy) {
+		return s.settle(parent, current.ID, engine.Outcome{Status: "unanswered", Reason: rejectedBusy})
+	}
+	if errors.Is(err, engine.ErrCLIQueueFull) {
+		s.sessionGate(conv.ID).cliBlocked.Store(true)
+		return nil
+	}
+	if err != nil {
+		return s.accountTaskAdmissionError(parent, current.ID, err)
+	}
+	if err := s.markAdmitted(ctx, current.ID); err != nil {
+		return err
+	}
+	s.signal(conv.ID)
+	s.waitForNative(conv.ID, current.ID, sub)
+	return nil
+}

@@ -69,7 +69,9 @@ type Link struct {
 type site struct {
 	Link
 	bot      string
+	user     string
 	console  string
+	check    func(context.Context) bool
 	cookie   string
 	mu       sync.Mutex
 	grants   map[string]grant
@@ -125,10 +127,14 @@ func (s *Service) remove(p *site) {
 }
 
 func (s *Service) Stop(bot, id string) error {
+	return s.StopFor("", bot, id)
+}
+
+func (s *Service) StopFor(user, bot, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p := s.live[id]
-	if p == nil || p.bot != bot {
+	if p == nil || p.bot != bot || p.user != user {
 		return errors.New("preview not found for this Bot")
 	}
 	s.remove(p)
@@ -136,6 +142,10 @@ func (s *Service) Stop(bot, id string) error {
 }
 
 func (s *Service) Open(bot string, remote *outbound.Client, port, minutes int) (Link, error) {
+	return s.OpenFor("", bot, remote, port, minutes, nil)
+}
+
+func (s *Service) OpenFor(user, bot string, remote *outbound.Client, port, minutes int, check func(context.Context) bool) (Link, error) {
 	if port < 1 || port > 65535 {
 		return Link{}, errors.New("port must be between 1 and 65535")
 	}
@@ -148,10 +158,14 @@ func (s *Service) Open(bot string, remote *outbound.Client, port, minutes int) (
 	if remote != nil && !remote.Info().HasCapability(outbound.CapPreview) {
 		return Link{}, errors.New("upgrade dex-agent for previews")
 	}
-	return s.open(bot, remote, port, time.Now().UTC().Add(time.Duration(minutes)*time.Minute))
+	return s.openFor(user, bot, remote, port, time.Now().UTC().Add(time.Duration(minutes)*time.Minute), check)
 }
 
 func (s *Service) open(bot string, remote *outbound.Client, port int, expires time.Time) (Link, error) {
+	return s.openFor("", bot, remote, port, expires, nil)
+}
+
+func (s *Service) openFor(user, bot string, remote *outbound.Client, port int, expires time.Time, check func(context.Context) bool) (Link, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if (!s.local && s.config.Domain == "") || s.ctx.Err() != nil {
@@ -164,9 +178,11 @@ func (s *Service) open(bot string, remote *outbound.Client, port int, expires ti
 	ctx, cancel := context.WithDeadline(s.ctx, expires)
 	link := Link{ID: id, Expires: expires}
 	p := &site{
-		Link: link,
-		bot:  bot,
-		ctx:  ctx, cancel: cancel, remote: remote, slots: make(chan struct{}, 32),
+		Link:  link,
+		bot:   bot,
+		user:  user,
+		check: check,
+		ctx:   ctx, cancel: cancel, remote: remote, slots: make(chan struct{}, 32),
 	}
 	var offline <-chan struct{}
 	if remote != nil {
@@ -232,7 +248,7 @@ func (s *Service) listen(p *site, source string) error {
 		ReadHeaderTimeout: 10 * time.Second,
 		BaseContext:       func(net.Listener) context.Context { return p.ctx },
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Host != host || !p.active() || r.Header.Values(loopHeader) != nil {
+			if r.Host != host || !p.allowed(r.Context()) || r.Header.Values(loopHeader) != nil {
 				http.NotFound(w, r)
 				return
 			}
@@ -244,6 +260,10 @@ func (s *Service) listen(p *site, source string) error {
 		_ = p.server.Serve(ln)
 	}()
 	return nil
+}
+
+func (p *site) allowed(ctx context.Context) bool {
+	return p.active() && (p.check == nil || p.check(ctx))
 }
 
 func (p *site) active() bool {

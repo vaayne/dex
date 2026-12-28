@@ -72,8 +72,15 @@ func monitorInfo(row sqlc.Monitor) MonitorInfo {
 
 // Replay is bound to both the creating input and the Monitor type. A
 // committed tool call can replay after Stop without starting work again.
-func monitorCaller(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, kind string) (sqlc.Session, sqlc.Submission, *MonitorInfo, error) {
-	conv, source, err := ToolSource(ctx, q, r)
+func (s *Service) monitorToolSource(ctx context.Context, q *sqlc.Queries, r engine.TaskContext) (sqlc.Session, sqlc.Submission, error) {
+	if s.accountTasks != nil {
+		return s.accountTasks.ToolSource(ctx, q, r)
+	}
+	return ToolSource(ctx, q, r)
+}
+
+func (s *Service) monitorCaller(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, kind string) (sqlc.Session, sqlc.Submission, *MonitorInfo, error) {
+	conv, source, err := s.monitorToolSource(ctx, q, r)
 	if err != nil {
 		return conv, source, nil, err
 	}
@@ -110,9 +117,14 @@ func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a Mo
 		return MonitorInfo{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	conv, source, replay, err := monitorCaller(ctx, q, r, kind)
+	conv, source, replay, err := s.monitorCaller(ctx, q, r, kind)
 	if err != nil {
 		return MonitorInfo{}, err
+	}
+	if s.accountTasks != nil && a.Command != "" {
+		if _, err := s.hostMonitorGrant(ctx, q, conv, source.ID, r.AccountGrant); err != nil {
+			return MonitorInfo{}, err
+		}
 	}
 	if replay != nil {
 		return *replay, nil
@@ -323,7 +335,7 @@ func (s *Service) registerMonitor(ctx context.Context, q *sqlc.Queries, ledger *
 }
 
 func (s *Service) ToolMonitorList(ctx context.Context, r engine.TaskContext) ([]MonitorInfo, error) {
-	conv, _, err := ToolSource(ctx, s.q, r)
+	conv, _, err := s.monitorToolSource(ctx, s.q, r)
 	if err != nil {
 		return nil, err
 	}
@@ -331,9 +343,15 @@ func (s *Service) ToolMonitorList(ctx context.Context, r engine.TaskContext) ([]
 }
 
 func (s *Service) ToolMonitorStop(ctx context.Context, r engine.TaskContext, id string) (MonitorInfo, error) {
-	conv, _, err := liveToolSource(ctx, s.q, r)
+	conv, source, err := s.monitorToolSource(ctx, s.q, r)
 	if err != nil {
 		return MonitorInfo{}, err
+	}
+	if err := CheckToolWrite(ctx, s.q, conv, source); err != nil {
+		return MonitorInfo{}, err
+	}
+	if s.accountTasks != nil {
+		return s.StopUserMonitor(ctx, conv.UserID, conv.BotID, conv.ID, id)
 	}
 	return s.stopMonitor(ctx, conv.BotID, conv.ID, id)
 }
@@ -547,6 +565,7 @@ func parseMonitorTimestamp(raw string, loc *time.Location) (time.Time, error) {
 }
 
 var errMonitorTarget = errors.New("monitor target is no longer valid")
+var errMonitorHostUnavailable = errors.New("host command execution is unavailable for this Monitor")
 
 func activeMonitorTarget(c sqlc.Session) bool {
 	return c.ExecutionID.Valid && c.AbortPending == 0

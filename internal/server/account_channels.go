@@ -29,6 +29,12 @@ func (h *accountHandler) GetChannels(ctx context.Context, req api.GetChannelsReq
 	if err != nil {
 		return nil, err
 	}
+	if requester(ctx).role != "admin" {
+		channels.Telegram.ManagerConfigured = false
+	}
+	if requester(ctx).role != "admin" || runtime != req.BotId {
+		channels.Telegram.ManagedCreationAvailable = false
+	}
 	return api.GetChannels200JSONResponse(channels), nil
 }
 

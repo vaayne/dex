@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/vaayne/dex/internal/account"
 	"github.com/vaayne/dex/internal/api"
@@ -10,17 +11,16 @@ import (
 	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
-func (h *accountHandler) GetSystemStatus(ctx context.Context, _ api.GetSystemStatusRequestObject) (api.GetSystemStatusResponseObject, error) {
-	if requester(ctx).role != "admin" {
-		return nil, account.ErrDenied
-	}
-	return api.GetSystemStatus200JSONResponse{
-		Version: h.Version, StartedAt: h.startedAt, State: api.SystemStatusStateIdle,
-		UpdateChannel: "stable", Backups: []api.SystemBackup{},
-	}, nil
+func localRunner(id string) bool { return strings.EqualFold(strings.TrimSpace(id), runner.LocalID) }
+
+func memberTargetsLocalRunner(ctx context.Context, id string) bool {
+	return requester(ctx).role != "admin" && localRunner(id)
 }
 
 func (h *accountHandler) IssueRunnerCode(ctx context.Context, req api.IssueRunnerCodeRequestObject) (api.IssueRunnerCodeResponseObject, error) {
+	if memberTargetsLocalRunner(ctx, req.RunnerId) {
+		return nil, account.ErrDenied
+	}
 	code, err := h.Runners.IssuePersonalCode(ctx, accountID(ctx), req.RunnerId)
 	if err != nil {
 		return nil, err
@@ -29,6 +29,9 @@ func (h *accountHandler) IssueRunnerCode(ctx context.Context, req api.IssueRunne
 }
 
 func (h *accountHandler) RevokeRunner(ctx context.Context, req api.RevokeRunnerRequestObject) (api.RevokeRunnerResponseObject, error) {
+	if memberTargetsLocalRunner(ctx, req.RunnerId) {
+		return nil, account.ErrDenied
+	}
 	if err := h.Runners.RemovePersonalPairing(ctx, accountID(ctx), req.RunnerId, false); err != nil {
 		return nil, err
 	}
@@ -36,6 +39,9 @@ func (h *accountHandler) RevokeRunner(ctx context.Context, req api.RevokeRunnerR
 }
 
 func (h *accountHandler) DeleteRunner(ctx context.Context, req api.DeleteRunnerRequestObject) (api.DeleteRunnerResponseObject, error) {
+	if memberTargetsLocalRunner(ctx, req.RunnerId) {
+		return nil, account.ErrDenied
+	}
 	if err := h.Runners.RemovePersonalPairing(ctx, accountID(ctx), req.RunnerId, true); err != nil {
 		return nil, err
 	}
@@ -44,6 +50,13 @@ func (h *accountHandler) DeleteRunner(ctx context.Context, req api.DeleteRunnerR
 
 func (h *accountHandler) TestRunner(ctx context.Context, req api.TestRunnerRequestObject) (api.TestRunnerResponseObject, error) {
 	user, id := accountID(ctx), req.RunnerId
+	if localRunner(id) {
+		if requester(ctx).role != "admin" {
+			return nil, account.ErrDenied
+		}
+		req.RunnerId = runner.LocalID
+		return h.handler.TestRunner(ctx, req)
+	}
 	client, err := h.Runners.PersonalConnection(ctx, user, id)
 	switch {
 	case errors.Is(err, runner.ErrUnavailable):
@@ -59,11 +72,27 @@ func (h *accountHandler) TestRunner(ctx context.Context, req api.TestRunnerReque
 }
 
 func (h *accountHandler) GetRunnerResources(ctx context.Context, req api.GetRunnerResourcesRequestObject) (api.GetRunnerResourcesResponseObject, error) {
+	if localRunner(req.RunnerId) {
+		if requester(ctx).role != "admin" {
+			return nil, account.ErrDenied
+		}
+		return h.runnerResources(ctx, runner.LocalID, "")
+	}
 	return h.runnerResources(ctx, req.RunnerId, accountID(ctx))
 }
 
 func (h *accountHandler) GetRunnerDesktop(ctx context.Context, req api.GetRunnerDesktopRequestObject) (api.GetRunnerDesktopResponseObject, error) {
 	user, id := accountID(ctx), req.RunnerId
+	if localRunner(id) {
+		if requester(ctx).role != "admin" {
+			return nil, account.ErrDenied
+		}
+		req.RunnerId = runner.LocalID
+		return h.handler.GetRunnerDesktop(ctx, req)
+	}
+	if h.Runners == nil {
+		return api.GetRunnerDesktop200JSONResponse{Supported: false, Running: false}, nil
+	}
 	client, err := h.Runners.PersonalConnection(ctx, user, id)
 	switch {
 	case errors.Is(err, runner.ErrUnavailable):
@@ -82,6 +111,9 @@ func (h *accountHandler) GetRunnerDesktop(ctx context.Context, req api.GetRunner
 }
 
 func (h *accountHandler) ForgetRunnerHostKey(ctx context.Context, req api.ForgetRunnerHostKeyRequestObject) (api.ForgetRunnerHostKeyResponseObject, error) {
+	if memberTargetsLocalRunner(ctx, req.RunnerId) {
+		return nil, account.ErrDenied
+	}
 	if err := h.Runners.CheckPersonalRunner(ctx, accountID(ctx), req.RunnerId); err != nil {
 		return nil, err
 	}

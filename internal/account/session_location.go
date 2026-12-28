@@ -1,9 +1,11 @@
 package account
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
+	"strconv"
 	"strings"
 
 	"github.com/vaayne/dex/internal/db/sqlc"
@@ -20,6 +22,26 @@ type SessionLocation struct {
 
 type runnerGrant struct {
 	ID, Enrollment string
+	HostEpoch      string `json:",omitempty"`
+}
+
+// Only an admin's own Bot can supply an implicit host Runner.
+func (c *Chat) defaultHostRunner(ctx context.Context, q *sqlc.Queries, s sqlc.Session) (runnerGrant, error) {
+	bot, err := q.GetBot(ctx, s.BotID)
+	if err != nil {
+		return runnerGrant{}, err
+	}
+	if bot.OwnerID != c.user || cmp.Or(bot.RunnerID, runner.LocalID) != runner.LocalID {
+		return runnerGrant{}, nil
+	}
+	epoch, err := accountAdminEpoch(ctx, q, c.user)
+	if errors.Is(err, ErrDenied) {
+		return runnerGrant{}, nil
+	}
+	if err != nil {
+		return runnerGrant{}, err
+	}
+	return runnerGrant{ID: runner.LocalID, HostEpoch: strconv.FormatInt(epoch, 10)}, nil
 }
 
 func sessionRunnerGrant(ctx context.Context, q *sqlc.Queries, s sqlc.Session) (runnerGrant, error) {
@@ -27,8 +49,18 @@ func sessionRunnerGrant(ctx context.Context, q *sqlc.Queries, s sqlc.Session) (r
 		return runnerGrant{}, nil
 	}
 	enrollment, err := q.AccountSessionRunnerEnrollment(ctx, s.ID)
-	if err != nil || enrollment == "" {
+	if err != nil {
 		return runnerGrant{}, err
+	}
+	if strings.EqualFold(s.RunnerID, runner.LocalID) {
+		epoch, err := accountAdminEpoch(ctx, q, s.UserID)
+		if err != nil {
+			return runnerGrant{}, err
+		}
+		return runnerGrant{ID: runner.LocalID, Enrollment: enrollment, HostEpoch: strconv.FormatInt(epoch, 10)}, nil
+	}
+	if enrollment == "" {
+		return runnerGrant{}, ErrDenied
 	}
 	return runnerGrant{ID: s.RunnerID, Enrollment: enrollment}, nil
 }
@@ -43,7 +75,22 @@ func saveRunnerWorkspace(ctx context.Context, q *sqlc.Queries, key sqlc.AccountR
 	})
 }
 
+func accountAdminEpoch(ctx context.Context, q *sqlc.Queries, user string) (int64, error) {
+	epoch, err := q.AccountAdminEpoch(ctx, user)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrDenied
+	}
+	return epoch, err
+}
+
 func (g runnerGrant) check(ctx context.Context, q *sqlc.Queries, owner string) error {
+	if g.ID == runner.LocalID {
+		epoch, err := accountAdminEpoch(ctx, q, owner)
+		if err == nil && g.HostEpoch != strconv.FormatInt(epoch, 10) {
+			return ErrDenied
+		}
+		return err
+	}
 	if g.Enrollment == "" {
 		return nil
 	}
@@ -62,8 +109,14 @@ func (g runnerGrant) check(ctx context.Context, q *sqlc.Queries, owner string) e
 
 func (c *Chat) SetSessionLocation(ctx context.Context, machines *runner.Runners, bot string, id int64, location SessionLocation) error {
 	selected := strings.TrimSpace(location.Runner)
-	if location.SwitchRunner && (selected == "" || selected == runner.LocalID) {
+	if location.SwitchRunner && selected == "" {
 		return ErrDenied
+	}
+	if strings.EqualFold(selected, runner.LocalID) {
+		selected = runner.LocalID
+		if _, err := accountAdminEpoch(ctx, c.q, c.user); err != nil {
+			return err
+		}
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -71,45 +124,83 @@ func (c *Chat) SetSessionLocation(ctx context.Context, machines *runner.Runners,
 	if err != nil {
 		return err
 	}
-	ref, authorize, err := c.authorizeSessionLocation(ctx, prev, location.SwitchRunner)
+	// A stored legacy path has no enrollment. Only an explicit first binding
+	// to that same Runner can attach one, and the write still requires no work.
+	bindingSession := prev
+	if location.SwitchRunner && selected == prev.RunnerID && selected != runner.LocalID && !prev.ExecutionID.Valid {
+		enrollment, err := c.q.AccountSessionRunnerEnrollment(ctx, prev.ID)
+		if err != nil {
+			return err
+		}
+		if enrollment == "" {
+			bindingSession.RunnerID = ""
+		}
+	}
+	allowWithoutModel := location.SwitchRunner
+	if !allowWithoutModel {
+		host, err := c.defaultHostRunner(ctx, c.q, bindingSession)
+		if err != nil {
+			return err
+		}
+		allowWithoutModel = host.ID == runner.LocalID
+	}
+	ref, authorize, err := c.authorizeSessionLocation(ctx, bindingSession, allowWithoutModel)
 	if err != nil {
 		return err
 	}
-	previousBinding, err := sessionRunnerGrant(ctx, c.q, prev)
+	previousBinding, err := sessionRunnerGrant(ctx, c.q, bindingSession)
 	if err != nil {
 		return err
 	}
 	if !location.SwitchRunner {
-		if previousBinding.Enrollment == "" {
+		if previousBinding.ID == "" {
+			previousBinding, err = c.defaultHostRunner(ctx, c.q, prev)
+			if err != nil {
+				return err
+			}
+		}
+		if previousBinding.Enrollment == "" && previousBinding.ID != runner.LocalID {
 			return ErrDenied
 		}
-		selected = prev.RunnerID
+		selected = previousBinding.ID
 	}
 	if (location.ExpectedRunner != nil && *location.ExpectedRunner != prev.RunnerID) ||
 		(location.ExpectedHost != nil && *location.ExpectedHost != selected) {
 		return engine.ErrBusy
 	}
-	digest, err := runner.PersonalEnrollment(ctx, c.q, c.user, selected)
-	if errors.Is(err, runner.ErrRunnerCredential) {
-		return ErrDenied
-	}
-	if err != nil {
-		return err
-	}
-	pinned := runnerGrant{ID: selected, Enrollment: digest}
-	path, err := machines.ResolvePersonalProject(ctx, c.user, selected, digest, location.Cwd)
-	if err != nil {
-		return err
-	}
-	key := workspaceKey(prev, pinned)
-	var newWorkspace string
-	if _, err := c.q.AccountRunnerWorkspace(ctx, key); errors.Is(err, sql.ErrNoRows) {
-		newWorkspace, err = machines.CreatePersonalWorkspace(ctx, c.user, selected, digest, ref.BotID)
+	var pinned runnerGrant
+	var path, newWorkspace string
+	if selected == runner.LocalID {
+		epoch, err := accountAdminEpoch(ctx, c.q, c.user)
 		if err != nil {
 			return err
 		}
-	} else if err != nil {
-		return err
+		pinned = runnerGrant{ID: runner.LocalID, Enrollment: "local", HostEpoch: strconv.FormatInt(epoch, 10)}
+		path, err = c.resolveLocalProject(ctx, ref.BotID, location.Cwd)
+		if err != nil {
+			return err
+		}
+	} else {
+		digest, err := runner.PersonalEnrollment(ctx, c.q, c.user, selected)
+		if errors.Is(err, runner.ErrRunnerCredential) {
+			return ErrDenied
+		}
+		if err != nil {
+			return err
+		}
+		pinned = runnerGrant{ID: selected, Enrollment: digest}
+		path, err = machines.ResolvePersonalProject(ctx, c.user, selected, digest, location.Cwd)
+		if err != nil {
+			return err
+		}
+		if _, err := c.q.AccountRunnerWorkspace(ctx, workspaceKey(prev, pinned)); errors.Is(err, sql.ErrNoRows) {
+			newWorkspace, err = machines.CreatePersonalWorkspace(ctx, c.user, selected, digest, ref.BotID)
+			if err != nil {
+				return err
+			}
+		} else if err != nil {
+			return err
+		}
 	}
 	return c.writeControl(ctx, func(q *sqlc.Queries) error {
 		if err := authorize(ctx, q); err != nil {
@@ -126,13 +217,17 @@ func (c *Chat) SetSessionLocation(ctx context.Context, machines *runner.Runners,
 			return err
 		}
 		if newWorkspace != "" {
-			if err := saveRunnerWorkspace(ctx, q, key, newWorkspace); err != nil {
+			if err := saveRunnerWorkspace(ctx, q, workspaceKey(prev, pinned), newWorkspace); err != nil {
 				return err
 			}
 		}
+		storedRunner, enrollment := selected, pinned.Enrollment
+		if !location.SwitchRunner {
+			storedRunner, enrollment = prev.RunnerID, previousBinding.Enrollment
+		}
 		n, err := q.SetAccountSessionLocation(ctx, sqlc.SetAccountSessionLocationParams{
 			UserID: c.user, ID: id, BotID: bot, SwitchRunner: location.SwitchRunner,
-			NewRunner: selected, NewCwd: path,
+			NewRunner: storedRunner, NewCwd: path,
 			PreviousRunner: prev.RunnerID, PreviousCwd: prev.Cwd, PreviousEnrollment: previousBinding.Enrollment,
 		})
 		if err != nil {
@@ -141,10 +236,83 @@ func (c *Chat) SetSessionLocation(ctx context.Context, machines *runner.Runners,
 		if n == 0 {
 			return session.ErrRunnerLocked
 		}
+		if enrollment == "" {
+			return nil
+		}
 		return q.SaveAccountSessionRunnerEnrollment(ctx, sqlc.SaveAccountSessionRunnerEnrollmentParams{
-			SessionID: id, RunnerEnrollment: digest,
+			SessionID: id, RunnerEnrollment: enrollment,
 		})
 	})
+}
+
+func (c *Chat) LocalRecentProjects(ctx context.Context, bot string) ([]string, error) {
+	epoch, err := accountAdminEpoch(ctx, c.q, c.user)
+	if err != nil {
+		return nil, err
+	}
+	runtime, err := c.q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: c.user, BotID: bot})
+	if err != nil {
+		return nil, err
+	}
+	paths, err := c.q.ListAccountRecentProjects(ctx, sqlc.ListAccountRecentProjectsParams{
+		UserID: c.user, BotID: bot, RunnerID: runner.LocalID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	projects := make([]string, 0, min(len(paths), 8))
+	for _, path := range paths {
+		if dir, err := c.resolveLocalProject(ctx, runtime, path); err == nil {
+			projects = append(projects, dir)
+			if len(projects) == 8 {
+				break
+			}
+		}
+	}
+	grant := runnerGrant{ID: runner.LocalID, HostEpoch: strconv.FormatInt(epoch, 10)}
+	return projects, grant.check(ctx, c.q, c.user)
+}
+
+// LocalBotProject resolves a host path for a Bot owned by the acting admin.
+func (c *Chat) LocalBotProject(ctx context.Context, bot, path string) (string, error) {
+	if _, err := accountAdminEpoch(ctx, c.q, c.user); err != nil {
+		return "", err
+	}
+	row, err := c.q.GetBot(ctx, bot)
+	if err != nil {
+		return "", err
+	}
+	if row.OwnerID != c.user {
+		return "", ErrDenied
+	}
+	runtime, err := c.q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: c.user, BotID: bot})
+	if err != nil {
+		return "", err
+	}
+	return c.resolveLocalProject(ctx, runtime, path)
+}
+
+func (c *Chat) resolveLocalProject(ctx context.Context, runtime, raw string) (string, error) {
+	if strings.TrimSpace(raw) == "" {
+		return "", nil
+	}
+	handle, err := runner.NewLocalProvider(c.dir, "").Open(ctx, runtime, runner.LocalID)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = handle.Close(context.WithoutCancel(ctx)) }()
+	project, err := runner.ResolveProjectPath(ctx, handle, raw)
+	if err != nil {
+		return "", err
+	}
+	visible, err := runner.HostDirectoryPolicy(c.root)
+	if err != nil {
+		return "", err
+	}
+	if !visible(project) {
+		return "", ErrDenied
+	}
+	return project, nil
 }
 
 // authorizeSessionLocation also allows an unused Session to select its first

@@ -88,10 +88,10 @@ CREATE TABLE audit_events (
 ) STRICT;
 
 -- +goose Down
--- Restore a pre-upgrade backup. Older builds cannot enforce account boundaries.
+-- The original schema has no account ownership or archive fields.
 CREATE TEMP TABLE reject_account_downgrade (blocked INTEGER CHECK (blocked=0)) STRICT;
 INSERT INTO reject_account_downgrade SELECT 1 WHERE EXISTS (SELECT 1 FROM users WHERE id <> 'owner')
-    OR EXISTS (SELECT 1 FROM user_tokens) OR EXISTS (SELECT 1 FROM bots WHERE deleted_at IS NOT NULL);
+    OR EXISTS (SELECT 1 FROM bots WHERE deleted_at IS NOT NULL);
 DROP TABLE reject_account_downgrade;
 DROP TRIGGER bot_owner_workspace;
 DROP TABLE audit_events;

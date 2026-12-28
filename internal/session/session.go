@@ -168,6 +168,7 @@ type Service struct {
 	accountAutomation *AccountAutomationExecution
 	accountChannels   *AccountChannelExecution
 	accountEvents     *AccountEventExecution
+	accountWeb        *AccountWebExecution
 
 	admissionMu    sync.RWMutex             // receipt changes, withdrawals and maintenance lease confirmation
 	delivery       map[int64]*deliveryGate  // One entry per Session that used a gate since startup.
@@ -178,9 +179,10 @@ type Service struct {
 	admissionTimeout time.Duration
 	dispatchRetry    retryBackoff
 
-	maintenanceMu    sync.Mutex
-	maintenanceTimer *time.Timer
-	leaseUntil       atomic.Int64
+	maintenanceMu      sync.Mutex
+	maintenanceTimer   *time.Timer
+	runtimeMaintenance runtimeMaintenance
+	leaseUntil         atomic.Int64
 
 	runningCheck atomic.Pointer[runningCheck] // at most one check under monitorFireMu
 }
@@ -922,6 +924,15 @@ func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow
 		return nil
 	}
 	if s.accountTasks != nil {
+		if p.Source == db.SourceWake && s.accountWeb != nil && isMonitorEvent(p.ID) {
+			return s.admitAccountMonitor(parent, p)
+		}
+		if p.AccountWeb && s.accountWeb != nil {
+			return s.admitAccountWeb(parent, p)
+		}
+		if p.Source == db.SourceUser && p.DispatchedCli && s.accountTasks.FollowCLI != nil {
+			return s.followDispatchedCLI(parent, p)
+		}
 		if p.Source == db.SourceAutomation && s.accountAutomation != nil {
 			return s.admitAccountAutomation(parent, p)
 		}

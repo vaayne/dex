@@ -4,8 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/vaayne/dex/internal/account"
@@ -21,36 +19,8 @@ const idleSidebarAge = 7 * 24 * time.Hour
 
 // A request can share only a read that starts after it arrives. Group waiters
 // behind the current read so a change event never receives the previous result.
-type boardReads struct {
-	mu   sync.Mutex
-	next atomic.Pointer[boardRead]
-}
-
-type boardRead struct {
-	result api.GetBoardAttentionResponseObject
-}
-
 func (h *handler) GetBoardAttention(ctx context.Context, _ api.GetBoardAttentionRequestObject) (api.GetBoardAttentionResponseObject, error) {
-	if requester(ctx).enrolled {
-		return h.readBoard(ctx)
-	}
-	g := &h.board
-	batch := g.next.Load()
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if batch != nil && batch.result != nil {
-		return batch.result, nil
-	}
-	// Only callers already waiting on the mutex can use this result.
-	g.next.Store(&boardRead{})
-	result, err := h.readBoard(ctx)
-	if batch != nil && err == nil {
-		batch.result = result
-	}
-	return result, err
+	return h.readBoard(ctx)
 }
 
 func (h *handler) readBoard(ctx context.Context) (api.GetBoardAttentionResponseObject, error) {
@@ -195,18 +165,10 @@ func (h *handler) automationNeedsModel(ctx context.Context, a sqlc.ListBoardAuto
 		if model.ModelID == "" {
 			continue
 		}
-		key := boardModel{model: model}
-		if requester(ctx).enrolled {
-			key.bot = a.BotID
-		}
+		key := boardModel{model: model, bot: a.BotID}
 		usable, ok := checked[key]
 		if !ok {
-			var err error
-			if key.bot != "" {
-				err = account.CheckModel(ctx, sqlc.New(h.AccountDB), accountID(ctx), key.bot, model)
-			} else {
-				err = h.Settings.CheckModel(ctx, model.Provider, model.ModelID)
-			}
+			err := account.CheckModel(ctx, sqlc.New(h.AccountDB), accountID(ctx), key.bot, model)
 			usable = err == nil || errors.Is(err, engine.ErrModelsPending)
 			if !usable && !errors.Is(err, settings.ErrInvalid) && !errors.Is(err, account.ErrDenied) {
 				return false, err

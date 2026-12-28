@@ -1,6 +1,7 @@
 package account
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json/v2"
@@ -17,6 +18,7 @@ import (
 	"github.com/vaayne/dex/internal/change"
 	"github.com/vaayne/dex/internal/channel/pairing"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/dexoar"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/privatepath"
 	"github.com/vaayne/dex/internal/runner"
@@ -33,11 +35,13 @@ type Chat struct {
 	integrationMu sync.Mutex
 	user          string
 	dir           string
+	root          string
 	db            *sql.DB
 	q             *sqlc.Queries
 	bots          *engine.Bots
 	artifacts     *artifact.Service
 	machines      *runner.Runners
+	fakeModel     bool
 	cliMCP        *engine.CLIMCP
 	cliChanges    *change.Broker
 	cliRuntime    sync.Map // engine.Ref to the authorization of its active CLI handle
@@ -48,10 +52,10 @@ func OpenChat(conn *sql.DB, root, user string) (*Chat, error) {
 }
 
 func openChat(conn *sql.DB, root, user string, transport http.RoundTripper) (*Chat, error) {
-	return openChatWithCLI(context.Background(), conn, root, user, transport, nil, nil, nil, nil, nil, nil, nil)
+	return openChatWithCLI(context.Background(), conn, root, user, transport, nil, nil, nil, nil, nil, nil, nil, engine.Config{})
 }
 
-func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, transport http.RoundTripper, prefs *settings.Service, tasks *tasktools.Service, events *session.Service, integrations *chatIntegrations, machines *runner.Runners, cliMCP *engine.CLIMCP, changes *change.Broker) (*Chat, error) {
+func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, transport http.RoundTripper, prefs *settings.Service, tasks *tasktools.Service, events *session.Service, integrations *chatIntegrations, machines *runner.Runners, cliMCP *engine.CLIMCP, changes *change.Broker, runtime engine.Config) (*Chat, error) {
 	if !filepath.IsLocal(user) || filepath.Base(user) != user || user == "." {
 		return nil, ErrDenied
 	}
@@ -72,13 +76,15 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 	if prefs == nil {
 		prefs = settings.New(conn, nil, nil, nil)
 	}
-	c := &Chat{user: user, dir: dir, db: conn, q: q, machines: machines, cliMCP: cliMCP, cliChanges: changes}
+	c := &Chat{user: user, dir: dir, root: root, db: conn, q: q, machines: machines, cliMCP: cliMCP, cliChanges: changes, fakeModel: runtime.FakeModel}
 	c.artifacts = artifact.New(dir, c.readArtifactUpload)
 	c.artifacts.ChangeUser = user
 	if err := c.artifacts.Start(); err != nil {
 		return nil, errors.Join(err, c.artifacts.Close())
 	}
-	cfg := engine.Config{DataDir: dir, Home: filepath.Join(dir, "home"), BaseEnv: map[string]string{},
+	cfg := engine.Config{DataDir: dir, Home: cmp.Or(runtime.Home, filepath.Join(dir, "home")),
+		BaseEnv: runtime.BaseEnv, LoginEnv: runtime.LoginEnv, CLITimeout: runtime.CLITimeout,
+		FakeModel: runtime.FakeModel,
 		ChatClient: func(ctx context.Context, runtime string, model engine.ModelRef, grant string) *http.Client {
 			var auth chatAuthorization
 			if err := json.Unmarshal([]byte(grant), &auth); err != nil {
@@ -106,20 +112,40 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 			return int(prefs.ContextWindow.Int64)
 		},
 		AccountCLITools: func(runtime string, cli engine.CLITools) *engine.Extension {
-			return prefs.AccountPromptTools(runtime, cli, func(ctx context.Context, q *sqlc.Queries, call engine.TaskContext) (string, error) {
+			prompts := prefs.AccountPromptTools(runtime, cli, func(ctx context.Context, q *sqlc.Queries, call engine.TaskContext) (string, error) {
 				return accountToolUser(ctx, q, user, call)
 			})
-		},
-		AccountTools: func(runtime string) []*engine.Extension {
-			ext := []*engine.Extension{session.AccountArtifactExtension(runtime, c.artifactTools()), session.AccountCheckExtension(runtime, c.reportAutomation)}
-			if tasks != nil {
-				ext = append(ext, tasktools.AccountTaskExtension(runtime, tasks.WithArtifacts(c.artifacts).Handlers()))
+			if machines != nil && prefs.Previews != nil {
+				previews := prefs.AccountPreviewTools(user, runtime, cli, c.previewRunner)
+				prompts.Tools = append(prompts.Tools, previews.Tools...)
+			}
+			if integrations != nil && integrations.hostTools != nil {
+				host := integrations.hostTools(runtime, cli, func(ctx context.Context, call engine.TaskContext) error {
+					if _, err := accountAdminEpoch(ctx, q, user); err != nil {
+						return err
+					}
+					_, err := accountToolUser(ctx, q, user, call)
+					return err
+				})
+				prompts.Tools = append(prompts.Tools, host.Tools...)
 			}
 			if events != nil {
-				ext = append(ext, events.AccountEventExtension(runtime), session.AccountPlanQuestionExtension(runtime, events.ToolAskUser))
+				monitors := events.AccountMonitorExtension(runtime, cli)
+				prompts.Tools = append(prompts.Tools, monitors.Tools...)
+			}
+			return prompts
+		},
+		AccountTools: func(runtimeID string) []*engine.Extension {
+			ext := []*engine.Extension{session.AccountArtifactExtension(runtimeID, c.artifactTools()), session.AccountCheckExtension(runtimeID, c.reportAutomation)}
+			ext = append(ext, engine.AccountBash(runtimeID, c.openHostExecution))
+			if tasks != nil {
+				ext = append(ext, tasktools.AccountTaskExtension(runtimeID, tasks.WithArtifacts(c.artifacts).Handlers()))
+			}
+			if events != nil {
+				ext = append(ext, events.AccountEventExtension(runtimeID), session.AccountPlanQuestionExtension(runtimeID, events.ToolAskUser))
 			}
 			if integrations != nil && integrations.channels != nil {
-				ext = append(ext, pairing.ChannelExtensions(runtime, c.accountChannelTools(integrations.channels))...)
+				ext = append(ext, pairing.ChannelExtensions(runtimeID, c.accountChannelTools(integrations.channels))...)
 			}
 			return ext
 		},
@@ -138,12 +164,24 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 	}
 	if machines != nil {
 		cfg.CLITurn = c.runCLITurn
+		cfg.AccountRemoteCLI = c.remoteOAR
 	}
 	bots, err := engine.New(cfg)
 	if err != nil {
 		return nil, errors.Join(err, c.artifacts.Close())
 	}
 	c.bots = bots
+	aborts, err := q.ListAccountRecoveryAborts(ctx, user)
+	if err != nil {
+		return nil, errors.Join(err, c.Close(ctx))
+	}
+	refs := make([]engine.Ref, 0, len(aborts))
+	for _, row := range aborts {
+		refs = append(refs, engine.Ref{BotID: row.RuntimeID, ID: row.ExecutionID.Int64})
+	}
+	if err := bots.Recover(ctx, refs); err != nil {
+		return nil, errors.Join(err, c.Close(ctx))
+	}
 	if machines != nil {
 		// Configure private models before a transcript read can reopen the Harness
 		// and resume a native task. Configured account models do not use discovery.
@@ -152,6 +190,10 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 		}
 	}
 	return c, nil
+}
+
+func (c *Chat) Health(ctx context.Context) error {
+	return c.bots.Health(ctx)
 }
 
 func (c *Chat) Close(ctx context.Context) error {
@@ -316,6 +358,9 @@ func (c *Chat) configureProviders(ctx context.Context) error {
 	}
 	providers := make([]engine.ProviderSettings, 0, len(resources))
 	for _, p := range resources {
+		if c.fakeModel && p.ID == "faux" && p.BaseUrl == engine.FauxProviderURL {
+			continue
+		}
 		providers = append(providers, engine.ProviderSettings{ID: p.ID, Name: p.Name, API: p.Api, BaseURL: p.BaseUrl, Models: strings.Split(p.Models, ",")})
 	}
 	if c.machines != nil {
@@ -388,10 +433,13 @@ type chatIntegrations struct {
 	vault        *vault.Store
 	channels     *pairing.Service
 	mcpTransport http.RoundTripper
+	hostTools    func(string, engine.CLITools, func(context.Context, engine.TaskContext) error) *engine.Extension
 }
 
 // Chats holds exactly one engine per account for the lifetime of the server.
 type Chats struct {
+	quiesced     bool
+	oar          dexoar.Config
 	mu           sync.Mutex
 	db           *sql.DB
 	root         string
@@ -405,6 +453,7 @@ type Chats struct {
 	lifetime     context.Context
 	machines     *runner.Runners
 	cliMCP       *engine.CLIMCP
+	runtime      engine.Config
 }
 
 func NewChats(lifetime context.Context, db *sql.DB, root string, transport http.RoundTripper, prefs *settings.Service) *Chats {
@@ -424,6 +473,11 @@ func (c *Chats) SetIntegrationVault(store *vault.Store, transport http.RoundTrip
 	c.integrations = &chatIntegrations{vault: store, mcpTransport: transport}
 }
 
+// SetHostTools installs tools whose calls require a current administrator grant.
+func (c *Chats) SetHostTools(build func(string, engine.CLITools, func(context.Context, engine.TaskContext) error) *engine.Extension) {
+	c.integrations.hostTools = build
+}
+
 // SetChannelTools supplies private channel tools before an account runtime opens.
 func (c *Chats) SetChannelTools(channels *pairing.Service) { c.integrations.channels = channels }
 
@@ -435,6 +489,19 @@ func (c *Chats) SetCLI(machines *runner.Runners, bridge *engine.CLIMCP) {
 	c.machines, c.cliMCP = machines, bridge
 }
 
+// SetRuntimeConfig supplies the host process settings before the first account runtime opens.
+func (c *Chats) SetRuntimeConfig(config engine.Config) { c.runtime = config }
+
+// SetDexOARConfig applies the configured bundle to current and future account engines.
+func (c *Chats) SetDexOARConfig(config dexoar.Config) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.oar = config
+	for _, chat := range c.active {
+		chat.bots.Catalog.SetDexOARConfig(config)
+	}
+}
+
 func (c *Chats) For(user string) (*Chat, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -444,13 +511,47 @@ func (c *Chats) For(user string) (*Chat, error) {
 	if chat := c.active[user]; chat != nil {
 		return chat, nil
 	}
-	chat, err := openChatWithCLI(c.lifetime, c.db, c.root, user, c.transport, c.prefs, c.tasks, c.events, c.integrations, c.machines, c.cliMCP, c.changes)
+	chat, err := openChatWithCLI(c.lifetime, c.db, c.root, user, c.transport, c.prefs, c.tasks, c.events, c.integrations, c.machines, c.cliMCP, c.changes, c.runtime)
 	if err != nil {
 		return nil, err
 	}
+	if c.quiesced {
+		if err := chat.bots.Quiesce(c.lifetime); err != nil {
+			return nil, errors.Join(err, chat.Close(c.lifetime))
+		}
+	}
+	chat.bots.Catalog.SetDexOARConfig(c.oar)
 	chat.artifacts.Changes = c.changes
 	c.active[user] = chat
 	return chat, nil
+}
+
+// Quiesce pauses admission to all account runtimes until Resume.
+func (c *Chats) Quiesce(ctx context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var paused []*Chat
+	for _, chat := range c.active {
+		if err := chat.bots.Quiesce(ctx); err != nil {
+			for _, prior := range paused {
+				prior.bots.Resume()
+			}
+			return err
+		}
+		paused = append(paused, chat)
+	}
+	c.quiesced = true
+	return nil
+}
+
+// Resume opens admission to all account runtimes.
+func (c *Chats) Resume() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, chat := range c.active {
+		chat.bots.Resume()
+	}
+	c.quiesced = false
 }
 
 func (c *Chats) Close(ctx context.Context) error {

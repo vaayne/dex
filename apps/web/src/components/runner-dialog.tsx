@@ -88,9 +88,9 @@ export function RunnerDialog({
   onClose: () => void;
 }) {
   const { notify } = useApp();
-  const accountMode = useQuery(getHealthOptions()).data?.manageUsers !== undefined;
+  const canManageHostRunners = useQuery(getHealthOptions()).data?.role === "admin";
   const [selection, setKind] = useState<RunnerKind | null>(existing?.kind ?? initialKind);
-  const kind = accountMode ? "runner" : selection;
+  const kind = canManageHostRunners ? selection : "runner";
   const [action, setAction] = useState(initialAction);
   const [confirmRevoke, setConfirmRevoke] = useState(false);
   const [tried, setTried] = useState(false);
@@ -193,14 +193,10 @@ export function RunnerDialog({
 
     if (kind === "runner" ? serviceNameError : active.hasErrors) return;
 
-    const fields =
-      kind === "runner"
-        ? { name: serviceName.trim(), kind, config: tailcat ? { transport } : {} }
-        : active.submitBody();
+    const body: RunnerInput =
+      kind === "runner" ? { name: serviceName.trim(), kind, desc } : { ...active.submitBody(), desc };
 
-    const body: RunnerInput = accountMode
-      ? { name: serviceName.trim(), kind: "runner", desc }
-      : { ...fields, desc };
+    if (kind === "runner" && tailcat) body.config = { transport };
 
     if (existing) update.mutate({ path: { runnerId: existing.id }, body });
     else create.mutate({ body: runnerId.trim() ? { ...body, id: runnerId.trim() } : body });
@@ -302,13 +298,7 @@ export function RunnerDialog({
             {!existing ? sandboxWarning : null}
             {kind !== "runner" && !existing ? testButton : null}
             <Button onClick={submit} disabled={pending || testPending}>
-              {pending
-                ? "Saving…"
-                : existing
-                  ? "Save changes"
-                  : kind === "runner" && !accountMode
-                    ? "Get install command"
-                    : "Add Runner"}
+              {pending ? "Saving…" : existing ? "Save changes" : "Add Runner"}
             </Button>
           </>
         ) : null
@@ -336,7 +326,7 @@ export function RunnerDialog({
             />
           ) : (
             <>
-              <RunnerInstall account={accountMode} tailcat={tailcat} runnerId={paired.id} autoIssue />
+              <RunnerInstall tailcat={tailcat} runnerId={paired.id} autoIssue />
               <p className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Spinner /> Waiting for the machine to connect
               </p>
@@ -351,7 +341,7 @@ export function RunnerDialog({
           autoOpen
         />
       ) : action === "install" && existing ? (
-        <RunnerInstall account={accountMode} tailcat={tailcat} runnerId={existing.id} />
+        <RunnerInstall tailcat={tailcat} runnerId={existing.id} />
       ) : !kind ? (
         <section aria-label="Quick Connect" className="grid gap-2">
           <h3 className="text-sm font-medium">Quick Connect</h3>
@@ -377,7 +367,7 @@ export function RunnerDialog({
         </section>
       ) : (
         <>
-          {!existing && !accountMode ? (
+          {!existing && canManageHostRunners ? (
             <Button
               variant="ghost"
               size="sm"
@@ -514,7 +504,7 @@ export function RunnerDialog({
               </Field>
             )}
 
-            {!existing && kind === "runner" && !accountMode ? (
+            {!existing && kind === "runner" && canManageHostRunners ? (
               <div className="space-y-2">
                 <RadioSegments
                   label="Connection"

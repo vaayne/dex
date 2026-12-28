@@ -2,12 +2,14 @@ package server
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"net/http"
 	"time"
 
+	"github.com/vaayne/dex/internal/account"
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/dexoar"
 	"github.com/vaayne/dex/internal/engine"
@@ -25,11 +27,15 @@ func (s oarRuntimesResponse) VisitListOarRuntimesResponse(w http.ResponseWriter)
 	return s.ListOarRuntimesResponseObject.VisitListOarRuntimesResponse(w)
 }
 
-func (h *handler) ListOarRuntimes(ctx context.Context, req api.ListOarRuntimesRequestObject) (api.ListOarRuntimesResponseObject, error) {
+func (h *accountHandler) ListOarRuntimes(ctx context.Context, req api.ListOarRuntimesRequestObject) (api.ListOarRuntimesResponseObject, error) {
 	if req.Body == nil || req.Body.RunnerId == "" {
 		return nil, errInvalid
 	}
-	runtimes, err := h.Settings.OARRuntimes(ctx, req.Body.RunnerId)
+	chat, err := h.AccountChat(accountID(ctx))
+	if err != nil {
+		return nil, err
+	}
+	runtimes, err := chat.OARRuntimes(ctx, req.Body.RunnerId)
 	if err != nil {
 		status, message := oarFailure(err, "Could not detect OAR runtimes on the selected Runner.")
 		return oarRuntimesResponse{api.ListOarRuntimesdefaultJSONResponse{
@@ -47,7 +53,7 @@ func (h *handler) ListOarRuntimes(ctx context.Context, req api.ListOarRuntimesRe
 	return oarRuntimesResponse{response}, nil
 }
 
-func (h *handler) SetupOar(ctx context.Context, req api.SetupOarRequestObject) (api.SetupOarResponseObject, error) {
+func (h *accountHandler) SetupOar(ctx context.Context, req api.SetupOarRequestObject) (api.SetupOarResponseObject, error) {
 	body := req.Body
 	if body == nil || body.RunnerId == "" || body.RuntimeId == "" || !body.Action.Valid() ||
 		(body.Line != nil && (body.Action != api.Install || !body.Line.Valid())) {
@@ -57,10 +63,18 @@ func (h *handler) SetupOar(ctx context.Context, req api.SetupOarRequestObject) (
 	if body.Line != nil {
 		line = string(*body.Line)
 	}
+	chat, err := h.AccountChat(accountID(ctx))
+	if err != nil {
+		return nil, err
+	}
+	target, err := chat.AuthorizeOARTarget(ctx, body.RunnerId)
+	if err != nil {
+		return nil, err
+	}
 	return oarSetupStream{
 		ctx: ctx,
 		run: func(emit func(engine.OAREvent) error) error {
-			return h.Settings.SetupOAR(ctx, body.RunnerId, string(body.Action), body.RuntimeId, line, emit)
+			return chat.SetupOAR(ctx, target, string(body.Action), body.RuntimeId, line, emit)
 		},
 	}, nil
 }
@@ -115,13 +129,15 @@ func (s oarSetupStream) VisitSetupOarResponse(w http.ResponseWriter) error {
 
 func oarFailure(err error, fallback string) (int, string) {
 	switch {
+	case errors.Is(err, account.ErrDenied), errors.Is(err, runner.ErrRunnerDenied):
+		return http.StatusForbidden, "Runner access denied."
 	case errors.Is(err, dexoar.ErrNodeNotFound):
 		return http.StatusBadGateway, "Node.js 24 or newer is required on the selected Runner."
 	case errors.Is(err, dexoar.ErrNodeUnsupported):
 		return http.StatusBadGateway, "Upgrade Node.js to version 24 or newer on the selected Runner."
 	case errors.Is(err, outbound.ErrDexOARUnsupported):
 		return http.StatusBadGateway, "Update dex-agent on the selected Runner to use OAR."
-	case errors.Is(err, runner.ErrNotFound), errors.Is(err, settings.ErrNotFound):
+	case errors.Is(err, sql.ErrNoRows), errors.Is(err, runner.ErrNotFound), errors.Is(err, settings.ErrNotFound):
 		return http.StatusNotFound, "Runner not found."
 	case errors.Is(err, runner.ErrUnavailable):
 		return http.StatusServiceUnavailable, "The selected Runner is unavailable."

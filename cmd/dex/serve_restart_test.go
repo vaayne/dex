@@ -15,6 +15,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/vaayne/dex/internal/host/service"
 )
 
 type lockedBuffer struct {
@@ -45,11 +47,16 @@ func pickFreePort(t *testing.T) int {
 	return port
 }
 
-func fetchHealth(ctx context.Context, base string) (int64, error) {
+func fetchHealth(ctx context.Context, base, dataDir string) (int64, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/api/health", nil)
 	if err != nil {
 		return 0, err
 	}
+	token, err := service.StoredToken(ctx, dataDir)
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return 0, err
@@ -104,7 +111,7 @@ func TestUserServeLogsReexecsInPlaceAndExitsOnSIGTERM(t *testing.T) {
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
 		if strings.Contains(stderr.String(), "dex is running") {
-			if started, err := fetchHealth(t.Context(), base); err == nil && started > 0 {
+			if started, err := fetchHealth(t.Context(), base, dataDir); err == nil && started > 0 {
 				firstStarted = started
 				break
 			}
@@ -125,6 +132,11 @@ func TestUserServeLogsReexecsInPlaceAndExitsOnSIGTERM(t *testing.T) {
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	token, err := service.StoredToken(t.Context(), dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -137,7 +149,7 @@ func TestUserServeLogsReexecsInPlaceAndExitsOnSIGTERM(t *testing.T) {
 	var secondStarted int64
 	deadline = time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
-		if started, err := fetchHealth(t.Context(), base); err == nil && started > firstStarted {
+		if started, err := fetchHealth(t.Context(), base, dataDir); err == nil && started > firstStarted {
 			secondStarted = started
 			break
 		}
