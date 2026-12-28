@@ -3,8 +3,8 @@
 All notable changes to `dex` will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
-Starting with `v26.1228.1`, releases use date-based versions (`vYY.MMDD.N`,
-where `N` starts at `1` on each release date; historical `v0.x.y` releases used
+Starting with `v26.1228.1`, releases use date-based versions (`vYY.MMDD.R`,
+where `R` starts at `1` on each UTC release date; historical `v0.x.y` releases used
 [Semantic Versioning](https://semver.org/)).
 
 ## [Unreleased]
@@ -14,7 +14,7 @@ where `N` starts at `1` on each release date; historical `v0.x.y` releases used
 ### Upgrade notes
 
 - **Back up the Dex data directory (`control.sqlite` and each Bot's `state.sqlite`) before upgrading.** Dex replaces the external PiG runtime with its native Go durable runtime while keeping SQLite schema v3 compatibility (#932). Wait for active Code Mode scripts to finish before upgrading; interrupted in-flight scripts with a changed runtime fingerprint report a tool error instead of replaying.
-- Releases now use date-based versions (`vYY.MMDD.N`, starting with `v26.1228.1`). Existing `v0.37.0` servers, `dex-agent` runners, and native apps upgrade directly to `v26.1228.1`.
+- Releases now use date-based versions (`vYY.MMDD.R`, starting with `v26.1228.1`). Existing `v0.37.0` servers, `dex-agent` runners, and native apps upgrade directly to `v26.1228.1`.
 - The database migrations add an index for active Monitors (#905) and rebuild the `providers` table for multi-instance connections (#936). Existing provider routes, API keys, and Bot or Session model bindings stay intact. Changing a saved provider's endpoint or authentication target now requires re-entering its API key (#932, #936).
 - If a Bot's primary model uses a directory entry whose model ID is missing, Dex blocks automatic fallback until you restore or update the model ID (#932).
 - The native HTTP model converter in `harness/ai` uses RelayKit v0.3.9 (AGPL-3.0). Review license obligations before redistributing or deploying modified builds (#932).
