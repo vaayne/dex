@@ -567,7 +567,18 @@ func TestCLIProviderGroupDoesNotDispatchFallbackAfterTaskRunnerRevocation(t *tes
 	if err := os.WriteFile(release, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if receipt := waitResultSubmission(t, conn, request, "unanswered"); !strings.Contains(receipt.reason, "runner access denied") {
+	path := fmt.Sprintf("/api/bots/default/sessions/%d", id)
+	var receipt resultSubmissionState
+	eventually(t, "revoked CLI Turn to settle", func() (bool, any) {
+		receipt = resultSubmission(t, conn, request)
+		var detail api.Session
+		d.must(t, http.MethodGet, path, nil, &detail)
+		if detail.Activity != nil && detail.Activity.State == api.SessionActivityStateOffline {
+			t.Fatal("revoked CLI Turn entered offline waiting")
+		}
+		return receipt.status == "unanswered", receipt
+	})
+	if !strings.Contains(receipt.reason, "runner access denied") {
 		t.Fatalf("revoked CLI Turn settled with reason %q", receipt.reason)
 	}
 	attempt, err := sqlc.New(conn).GetCliAttempt(t.Context(), request)
