@@ -5,6 +5,7 @@ import { parseAnsi } from "../../lib/ansi";
 import { highlightCode } from "../../lib/code-highlight";
 import { useLineOverflow } from "../../lib/line-overflow";
 import {
+  editPreviewOmitted,
   fileListEntries,
   highlightLimit,
   pathExtension,
@@ -241,6 +242,7 @@ export function ToolDetails({
   const terminal = kind === "execute";
   const edit = isEditTool(tool);
   const diff = !notice && edit ? toolDiff(tool) : null;
+  const hideDiffArgs = diff || editPreviewOmitted(tool);
   const content = tool.args.content ?? tool.args.Content;
 
   // eslint-disable-next-line anti-slop/no-runtime-typeof -- Tool arguments are untrusted JSON values.
@@ -271,7 +273,7 @@ export function ToolDetails({
                 key === "description" ||
                 key === "timeout")) ||
             (written !== undefined && (key === "content" || key === "Content")) ||
-            (diff && diffKeys.has(key))
+            (hideDiffArgs && diffKeys.has(key))
           )
             return [];
 

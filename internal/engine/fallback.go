@@ -5,8 +5,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable"
+	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/durable"
 )
 
 func (a *Bots) modelsFor(botID string, store durable.Storage) durable.Models {
@@ -47,6 +47,9 @@ type botModels struct {
 func (m *botModels) GetModel(provider, id string) *ai.Model {
 	if resolved := m.Models.GetModel(provider, id); resolved != nil {
 		return m.limitContextWindow(context.Background(), resolved)
+	}
+	if m.catalog.needsModelIDs(provider) {
+		return nil
 	}
 	fb := m.fallback(context.Background())
 	if !m.catalog.IsCLI(provider) && fb.ModelID != "" && (fb.Provider != provider || fb.ModelID != id) {
@@ -104,7 +107,11 @@ func (m *botModels) limitContextWindow(ctx context.Context, model *ai.Model) *ai
 }
 
 func (m *botModels) CompleteSimple(ctx context.Context, model *ai.Model, request ai.Context, options ...ai.StreamOptions) *ai.AssistantMessage {
-	return m.StreamSimple(ctx, model, request, options...).Result()
+	msg, err := m.StreamSimple(ctx, model, request, options...).ResultContext(ctx)
+	if err != nil {
+		return &ai.AssistantMessage{StopReason: ai.StopReasonAborted, ErrorMessage: err.Error()}
+	}
+	return msg
 }
 
 func (m *botModels) StreamSimple(ctx context.Context, model *ai.Model, request ai.Context, options ...ai.StreamOptions) *ai.AssistantMessageEventStream {
@@ -211,7 +218,7 @@ func (m *botModels) streamWithFallback(
 ) {
 	primary := m.Models.StreamSimple(ctx, primaryModel, request, options...)
 	// An empty start is held back so a failover can replace the whole response.
-	var pendingStart *ai.StartEvent
+	var pendingStart *ai.StreamEvent
 	flush := func() {
 		if pendingStart != nil {
 			_ = out.Push(*pendingStart)
@@ -221,17 +228,14 @@ func (m *botModels) streamWithFallback(
 	emitted := false
 	failover := false
 	for event := range primary.Events(ctx) {
-		switch e := event.(type) {
-		case ai.StartEvent:
-			if !emitted && (e.Partial == nil || len(e.Partial.Content) == 0) {
-				pendingStart = &e
+		if event.Type == ai.EventStart {
+			if !emitted && (event.Message == nil || len(event.Message.Content) == 0) {
+				pendingStart = &event
 				continue
 			}
-		case ai.ErrorEvent:
-			if shouldFailover(ctx, emitted, e) {
-				// Leave the primary iteration before reading the fallback. PiG runs each stream
-				// iteration as a turn of one shared continuation executor, so a fallback read
-				// nested in this loop would wait for the turn that this loop holds.
+		} else if event.Type == ai.EventError {
+			if shouldFailover(ctx, emitted, event) {
+				// Leave the primary iteration before reading the fallback.
 				failover = true
 				break
 			}
@@ -246,7 +250,7 @@ func (m *botModels) streamWithFallback(
 		flush()
 		emitted = true
 		_ = out.Push(event)
-		if _, done := event.(ai.DoneEvent); done {
+		if event.Type == ai.EventDone {
 			out.End()
 			return
 		}
@@ -265,8 +269,7 @@ func (m *botModels) streamWithFallback(
 func forward(ctx context.Context, out, src *ai.AssistantMessageEventStream, model *ai.Model) {
 	for event := range src.Events(ctx) {
 		_ = out.Push(event)
-		switch event.(type) {
-		case ai.DoneEvent, ai.ErrorEvent:
+		if event.Type == ai.EventDone || event.Type == ai.EventError {
 			out.End()
 			return
 		}
@@ -289,15 +292,15 @@ func finish(ctx context.Context, out, src *ai.AssistantMessageEventStream, model
 		ErrorMessage: "Request was aborted",
 		Timestamp:    time.Now().UnixMilli(),
 	}
-	_ = out.Push(ai.ErrorEvent{Reason: ai.StopReasonAborted, Error: msg})
+	_ = out.Push(ai.StreamEvent{Type: ai.EventError, Reason: ai.StopReasonAborted, Message: msg})
 	out.End(msg)
 }
 
-func shouldFailover(ctx context.Context, emitted bool, errEv ai.ErrorEvent) bool {
+func shouldFailover(ctx context.Context, emitted bool, errEv ai.StreamEvent) bool {
 	if emitted || ctx.Err() != nil || errEv.Reason != ai.StopReasonError {
 		return false
 	}
-	return errEv.Error == nil || !ai.IsContextOverflow(*errEv.Error, 0)
+	return errEv.Message == nil || !ai.IsContextOverflow(*errEv.Message, 0)
 }
 
 func fallbackStreamOptions(options []ai.StreamOptions) []ai.StreamOptions {

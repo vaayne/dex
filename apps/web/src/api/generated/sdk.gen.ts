@@ -1107,7 +1107,7 @@ export const listModels = <ThrowOnError extends boolean = false>(options?: Optio
 });
 
 /**
- * Searches built-in and cached models.dev model capability presets for filling custom HTTP provider model settings.
+ * Searches cached models.dev model capability presets for filling custom HTTP provider model settings.
  *
  */
 export const searchModelTemplates = <ThrowOnError extends boolean = false>(options?: Options<SearchModelTemplatesData, ThrowOnError>): RequestResult<SearchModelTemplatesResponses, SearchModelTemplatesErrors, ThrowOnError> => (options?.client ?? client).get<SearchModelTemplatesResponses, SearchModelTemplatesErrors, ThrowOnError>({
@@ -1121,7 +1121,7 @@ export const searchModelTemplates = <ThrowOnError extends boolean = false>(optio
 });
 
 /**
- * Lists the models of a custom provider endpoint and saves nothing. An empty apiKey uses the saved key of the custom provider providerId. 400 when the endpoint does not give a model list.
+ * Lists the models of a custom provider endpoint and saves nothing. An empty apiKey uses the saved key only if providerId, api and baseUrl match. 400 when the endpoint does not give a model list.
  *
  */
 export const listProviderModels = <ThrowOnError extends boolean = false>(options: Options<ListProviderModelsData, ThrowOnError>): RequestResult<ListProviderModelsResponses, ListProviderModelsErrors, ThrowOnError> => (options.client ?? client).post<ListProviderModelsResponses, ListProviderModelsErrors, ThrowOnError>({
@@ -1149,7 +1149,7 @@ export const deleteProvider = <ThrowOnError extends boolean = false>(options: Op
 });
 
 /**
- * Adds or changes a provider. An empty apiKey keeps the saved key. When the model list of a custom provider fails, the provider is saved and the response has the reason in `error`.
+ * Adds or changes a provider. An empty apiKey keeps the saved key only if api and baseUrl stay the same. When the model list of a custom provider fails, the provider is saved and the response has the reason in `error`.
  *
  */
 export const setProvider = <ThrowOnError extends boolean = false>(options: Options<SetProviderData, ThrowOnError>): RequestResult<SetProviderResponses, SetProviderErrors, ThrowOnError> => (options.client ?? client).put<SetProviderResponses, SetProviderErrors, ThrowOnError>({

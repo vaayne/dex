@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,6 +23,8 @@ func TestUserMCPDisconnectDuringLoadingKeepsFailedStatus(t *testing.T) {
 		dir := os.Getenv("MCP_DIR")
 		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 		t.Cleanup(cancel)
+		var disconnecting atomic.Bool
+		disconnectedDone := make(chan struct{})
 		if role == "later" {
 			extensionFile(t, filepath.Join(dir, "connecting"), "")
 			if err := waitMCPLoadingFile(ctx, filepath.Join(dir, "release")); err != nil {
@@ -29,9 +32,13 @@ func TestUserMCPDisconnectDuringLoadingKeepsFailedStatus(t *testing.T) {
 			}
 		} else {
 			go func() {
+				defer close(disconnectedDone)
 				if err := waitMCPLoadingFile(ctx, filepath.Join(dir, "disconnect")); err != nil {
 					os.Exit(8)
 				}
+				// Mark disconnecting before closing stdout so stdin EOF cannot exit
+				// the process before the disconnected marker file is written.
+				disconnecting.Store(true)
 				// Closing stdout gives the real client EOF while the later server waits.
 				_ = os.Stdout.Close()
 				if err := os.WriteFile(filepath.Join(dir, "disconnected"), nil, 0600); err != nil {
@@ -42,6 +49,9 @@ func TestUserMCPDisconnectDuringLoadingKeepsFailedStatus(t *testing.T) {
 		}
 		if err := (&mcptest.Server{Dir: dir}).ServeStdio(os.Stdin, os.Stdout); err != nil {
 			t.Fatal(err)
+		}
+		if disconnecting.Load() {
+			<-disconnectedDone
 		}
 		cancel()
 		os.Exit(0)

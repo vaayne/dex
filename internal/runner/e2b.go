@@ -15,7 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	durableenv "github.com/Pi-in-Go/PiG/durable/env"
+	durableenv "github.com/vaayne/dex/harness/env"
 	"github.com/vaayne/dex/internal/db/sqlc"
 )
 

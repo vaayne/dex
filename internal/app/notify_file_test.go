@@ -206,8 +206,8 @@ func TestUserChildCanPublishFilesAndNotify(t *testing.T) {
 
 	// A delegated turn can also notify its own Web session.
 	notice := spawnChild(t, d, parent, "Notify owner", `notify_user {"content":"Child report is ready"}`, "tool")
-	waitTimelineNotice(t, d.watch(t, notice.conversation(t)), "Child report is ready", true)
 	waitResults(t, conn, parent, 2)
+	waitTimelineNotice(t, d.watch(t, notice.conversation(t)), "Child report is ready", true)
 	published := artifactNamed(t, d, "default", "child.txt")
 	spawnChild(t, d, parent, "Copy report", `artifact_get {"id":"`+published.ID+`"}`, "tool")
 	eventually(t, "parent receives the child's upload path", func() (bool, any) {

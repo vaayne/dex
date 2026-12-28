@@ -239,3 +239,74 @@ test("the owner reads model pools and stale quota on desktop and phone", async (
     await fetch(new URL(runnerUrl.pathname + "/" + runnerId, runnerUrl), { method: "DELETE" });
   }
 });
+
+test("the owner compares usage and resets before opening a connection", async ({ app, browser, screen }) => {
+  // Given a CLI with several model pools.
+  await browser.setViewport({ width: 390, height: 844 });
+  await app.open("/settings/providers");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+  const path = { providerId: "limits-work" };
+
+  try {
+    await setProvider({
+      client,
+      path,
+      body: { api: "oar", args: "antigravity", name: "Work limits" },
+      throwOnError: true,
+    });
+    // When the owner opens Providers, the row shows the highest reading for each period.
+    await app.open("/settings/providers");
+    const row = screen.getByRole("button", "Edit Work limits", { exact: true });
+    await expect(row).toContainText("100% used");
+    await expect(row).toContainText("80% used");
+    await expect(row).toContainText("Resets in");
+    await expect(row).toContainText("+2 more limits");
+    // Then the editor includes every limit.
+    await row.click();
+    await expect(screen.getByRole("dialog", "Edit Work limits").getByRole("meter")).toHaveCount(4);
+  } finally {
+    await deleteProvider({ client, path });
+  }
+});
+
+test("the owner can distinguish connections with the same accessible name", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  // Given two connections with the same name on the same Runner.
+  await app.open("/settings/providers");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+  const paths = [{ providerId: "work" }, { providerId: "work-team" }];
+
+  try {
+    await Promise.all(
+      paths.map((path, index) =>
+        setProvider({
+          client,
+          path,
+          body: { api: "oar", name: "Work", args: index ? "codex" : "antigravity" },
+          throwOnError: true,
+        }),
+      ),
+    );
+    // When both quotas load, the edit buttons keep their original names.
+    await app.open("/settings/providers");
+    await expect(screen.getByRole("button", "Edit Work", { exact: true })).toHaveCount(2);
+    // Then each description identifies its own connection and quota.
+    await expect
+      .poll(() =>
+        browser.evaluate(() =>
+          Array.from(document.querySelectorAll('button[aria-label="Edit Work"]'), (button) =>
+            Array.from(button.ariaDescribedByElements ?? [], (element) => element.textContent).join(" "),
+          ).sort(),
+        ),
+      )
+      .toEqual([
+        expect.stringMatching(/CLI · Local · work .*100% used.*Resets in/),
+        expect.stringMatching(/CLI · Local · work-team .*Rate limited/),
+      ]);
+  } finally {
+    await Promise.all(paths.map((path) => deleteProvider({ client, path })));
+  }
+});

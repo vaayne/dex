@@ -1,11 +1,13 @@
 package session
 
 import (
+	"context"
 	"database/sql"
 	"strings"
 	"testing"
 
-	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/ai/aitest"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
@@ -25,7 +27,7 @@ func TestUserChildReportIsHandledBeforeSilentExit(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			// Given a parent with a delegated child and a scripted local model for both.
 			r := startNative(t, "echo")
-			provider := ai.NewFauxProvider(ai.FauxConfig{ProviderID: "child-report-fixture", Models: []ai.FauxModelDefinition{{ID: "script"}}, TokensPerSecond: 10000})
+			provider := aitest.NewProvider(aitest.Config{ProviderID: "child-report-fixture", Models: []aitest.ModelDefinition{{ID: "script"}}, TokensPerSecond: 10000})
 			r.bots.Catalog.Models.SetProvider(provider.Provider())
 			if err := r.q.UpdateBotSettings(t.Context(), sqlc.UpdateBotSettingsParams{
 				ID: "bot", Name: "Bot", ModelProvider: "child-report-fixture", ModelID: "script", ThinkingLevel: "off",
@@ -34,13 +36,13 @@ func TestUserChildReportIsHandledBeforeSilentExit(t *testing.T) {
 			}
 
 			tool := func(name string, args map[string]any) ai.AssistantMessage {
-				return ai.FauxAssistantMessage(ai.FauxContentBlocks{ai.FauxToolCall(name, args, nil)}, ai.FauxAssistantMessageOptions{StopReason: "toolUse"})
+				return aitest.AssistantMessage([]ai.AssistantContentBlock{aitest.ToolCall(name, args, nil)}, aitest.AssistantMessageOptions{StopReason: "toolUse"})
 			}
 			text := func(value string) ai.AssistantMessage {
-				return ai.FauxResponse{Content: ai.FauxContentBlocks{ai.FauxText(value)}}.AssistantMessage()
+				return aitest.AssistantMessage(value, aitest.AssistantMessageOptions{})
 			}
-			step := func(run func(ai.TranscriptContext) ai.AssistantMessage) ai.FauxResponseStep {
-				return ai.FauxFactoryStep(func(req ai.TranscriptContext, _ ai.StreamOptions, _ *ai.FauxProviderState, _ *ai.Model) (ai.AssistantMessage, error) {
+			step := func(run func(ai.TranscriptContext) ai.AssistantMessage) aitest.ResponseStep {
+				return aitest.ResponseFactory(func(_ context.Context, req ai.TranscriptContext, _ ai.StreamOptions, _ *ai.Model) (ai.AssistantMessage, error) {
 					return run(req), nil
 				})
 			}
@@ -64,7 +66,7 @@ func TestUserChildReportIsHandledBeforeSilentExit(t *testing.T) {
 				report = "The delegated check is ready. Verify the registered child before closing."
 			}
 			const notice = "The local verifier was interrupted by a restart; I checked its session before reporting."
-			steps := []ai.FauxResponseStep{
+			steps := []aitest.ResponseStep{
 				step(func(ai.TranscriptContext) ai.AssistantMessage {
 					return tool("tool_search", map[string]any{"query": "session_new"})
 				}),

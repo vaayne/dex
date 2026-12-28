@@ -17,7 +17,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/internal/change"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
@@ -120,7 +120,7 @@ func (s *Service) Get(ctx context.Context) (Settings, error) {
 	providers := make([]Provider, len(rows))
 	for i, r := range rows {
 		providers[i] = s.provider(r, models)
-		// pi-ai owns the names of built-in providers.
+		// The harness owns the names of built-in providers.
 		if j := slices.IndexFunc(builtins, func(b engine.ProviderInfo) bool { return b.ID == r.ID }); r.Api == "" && j >= 0 {
 			providers[i].Name = builtins[j].Name
 		}
@@ -178,6 +178,9 @@ func (s *Service) provider(r sqlc.Provider, models []engine.ModelInfo) Provider 
 			available = append(available, m)
 		}
 	}
+	if r.Api == "" && r.Models == "" && len(available) == 0 {
+		msg = "No models are available from models.dev. Enter model IDs manually or retry after sync."
+	}
 	p := Provider{
 		Generation: s.catalog.QuotaGeneration(r.ID),
 		ID:         r.ID, Name: r.Name, API: r.Api, BaseURL: r.BaseUrl, KeySet: r.ApiKey != "", Models: splitModels(r.Models),
@@ -196,7 +199,7 @@ func (s *Service) Models(ctx context.Context) ([]engine.ModelInfo, error) {
 	return s.catalog.Available(ctx)
 }
 
-// SearchModelTemplates searches built-in and cached models.dev model capability presets.
+// SearchModelTemplates searches cached models.dev model capability presets.
 func (s *Service) SearchModelTemplates(query string, limit int) []engine.ModelTemplate {
 	return s.catalog.SearchModelTemplates(query, limit)
 }
@@ -223,7 +226,7 @@ func (s *Service) ResolveSession(ctx context.Context, c session.Settings) (sessi
 }
 
 // SetProvider adds provider p or changes it, gives all providers to the runtime, and returns the
-// saved provider. An empty APIKey keeps the saved key for HTTP providers. When the runtime cannot list the models of
+// saved provider. An empty APIKey keeps the saved key only for the same endpoint. When the runtime cannot list the models of
 // p, p stays saved and the returned provider has the reason in Error.
 func (s *Service) SetProvider(ctx context.Context, p Provider) (Provider, error) {
 	return s.saveProvider(ctx, p.ID, providerUpsert, func(Provider) Provider { return p })
@@ -277,7 +280,7 @@ func (s *Service) saveProvider(ctx context.Context, id string, mode providerSave
 		if i < 0 {
 			return Provider{}, fmt.Errorf("%w: unknown built-in provider %q", ErrInvalid, p.ID)
 		}
-		p.Name, p.BaseURL, p.Models = builtins[i].Name, "", nil
+		p.Name, p.BaseURL = builtins[i].Name, ""
 	} else {
 		if _, ok := APIs[p.API]; !ok {
 			return Provider{}, fmt.Errorf("%w: unknown API %q", ErrInvalid, p.API)
@@ -305,7 +308,7 @@ func (s *Service) saveProvider(ctx context.Context, id string, mode providerSave
 	if saved.Api == "oar" && saved.Args != p.Args {
 		return Provider{}, fmt.Errorf("%w: add a new OAR provider to use a different runtime", ErrConflict)
 	}
-	if !engine.IsCLIAPI(p.API) {
+	if p.API == saved.Api && p.BaseURL == saved.BaseUrl && !engine.IsCLIAPI(p.API) {
 		p.APIKey = cmp.Or(p.APIKey, saved.ApiKey)
 	}
 	if p.API == "" && p.APIKey == "" {
@@ -350,7 +353,7 @@ func (s *Service) saveProvider(ctx context.Context, id string, mode providerSave
 }
 
 // ListProviderModels lists the models of a custom provider and saves nothing.
-// For HTTP providers, an empty APIKey uses the saved key. A failed listing wraps
+// For HTTP providers, an empty APIKey uses the saved key only for the same endpoint. A failed listing wraps
 // ErrInvalid, because the user can fix it in the input.
 func (s *Service) ListProviderModels(ctx context.Context, p Provider) ([]engine.ListedModel, error) {
 	if _, ok := APIs[p.API]; !ok {
@@ -366,8 +369,7 @@ func (s *Service) ListProviderModels(ctx context.Context, p Provider) ([]engine.
 	if !engine.IsCLIAPI(p.API) && p.APIKey == "" && p.ID != "" {
 		saved, err := s.q.GetProvider(ctx, p.ID)
 		switch {
-		// A built-in key must not go to a custom URL.
-		case err == nil && saved.Api != "":
+		case err == nil && p.API == saved.Api && p.BaseURL == saved.BaseUrl:
 			p.APIKey = saved.ApiKey
 		case err != nil && !errors.Is(err, sql.ErrNoRows):
 			return nil, err

@@ -11,7 +11,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/ai/aitest"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 )
@@ -25,14 +26,14 @@ func TestUserFinalBoundaryBatch(t *testing.T) {
 			entered, release := make(chan struct{}), make(chan struct{})
 			releaseRun := sync.OnceFunc(func() { close(release) })
 			t.Cleanup(releaseRun)
-			provider := ai.NewFauxProvider(ai.FauxConfig{ProviderID: "review-boundary", Models: []ai.FauxModelDefinition{{ID: "model"}}, TokensPerSecond: 10000})
-			provider.SetResponses([]ai.FauxResponseStep{
-				ai.FauxResponseFactory(func(ai.TranscriptContext, ai.StreamOptions, *ai.FauxProviderState, *ai.Model) (ai.AssistantMessage, error) {
+			provider := aitest.NewProvider(aitest.Config{ProviderID: "review-boundary", Models: []aitest.ModelDefinition{{ID: "model"}}, TokensPerSecond: 10000})
+			provider.SetResponses([]aitest.ResponseStep{
+				aitest.ResponseFactory(func(context.Context, ai.TranscriptContext, ai.StreamOptions, *ai.Model) (ai.AssistantMessage, error) {
 					close(entered)
 					<-release
-					return ai.FauxAssistantMessage(ai.FauxContentString("root answer"), ai.FauxAssistantMessageOptions{}), nil
+					return aitest.AssistantMessage("root answer", aitest.AssistantMessageOptions{}), nil
 				}),
-				ai.FauxAssistantMessage(ai.FauxContentString("one batch answer"), ai.FauxAssistantMessageOptions{}),
+				aitest.AssistantMessage("one batch answer", aitest.AssistantMessageOptions{}),
 			})
 			r.bots.Catalog.Models.SetProvider(provider.Provider())
 			child, err := r.service.ToolSessionNew(t.Context(), source, NewArgs{Title: "Batch", Message: "root", Provider: "review-boundary", ModelID: "model"})
@@ -197,21 +198,21 @@ func TestUserFollowUpQueueAllBatchesSameOriginWakes(t *testing.T) {
 	t.Cleanup(releaseRun)
 
 	var calls int
-	provider := ai.NewFauxProvider(ai.FauxConfig{
+	provider := aitest.NewProvider(aitest.Config{
 		ProviderID:      "followup-batch",
-		Models:          []ai.FauxModelDefinition{{ID: "model"}},
+		Models:          []aitest.ModelDefinition{{ID: "model"}},
 		TokensPerSecond: 10000,
 	})
-	provider.SetResponses([]ai.FauxResponseStep{
-		ai.FauxResponseFactory(func(ai.TranscriptContext, ai.StreamOptions, *ai.FauxProviderState, *ai.Model) (ai.AssistantMessage, error) {
+	provider.SetResponses([]aitest.ResponseStep{
+		aitest.ResponseFactory(func(context.Context, ai.TranscriptContext, ai.StreamOptions, *ai.Model) (ai.AssistantMessage, error) {
 			calls++
 			close(entered)
 			<-release
-			return ai.FauxAssistantMessage(ai.FauxContentString("first done"), ai.FauxAssistantMessageOptions{}), nil
+			return aitest.AssistantMessage("first done", aitest.AssistantMessageOptions{}), nil
 		}),
-		ai.FauxResponseFactory(func(ai.TranscriptContext, ai.StreamOptions, *ai.FauxProviderState, *ai.Model) (ai.AssistantMessage, error) {
+		aitest.ResponseFactory(func(context.Context, ai.TranscriptContext, ai.StreamOptions, *ai.Model) (ai.AssistantMessage, error) {
 			calls++
-			return ai.FauxAssistantMessage(ai.FauxContentString("batched followup"), ai.FauxAssistantMessageOptions{}), nil
+			return aitest.AssistantMessage("batched followup", aitest.AssistantMessageOptions{}), nil
 		}),
 	})
 	r.bots.Catalog.Models.SetProvider(provider.Provider())

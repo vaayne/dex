@@ -9,7 +9,7 @@ import (
 	"strings"
 	"uuid"
 
-	"github.com/Pi-in-Go/PiG/durable"
+	"github.com/vaayne/dex/harness/durable"
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/change"
 	"github.com/vaayne/dex/internal/db/sqlc"

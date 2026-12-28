@@ -4,6 +4,9 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -298,16 +301,25 @@ func TestUserEventCollectionWaitsForANativeModel(t *testing.T) {
 
 func TestUserEventReportWaitsWhileMainIsBusy(t *testing.T) {
 	t.Parallel()
-	r := startNative(t, "echo")
+	r := startNative(t, "bash")
 	ctx := t.Context()
 	main, err := r.service.Main(ctx, "bot")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Given a native Main run still responding to the Owner.
-	if _, err := r.service.Send(ctx, "bot", MainKey, Message{ID: "owner", Content: strings.Repeat("Owner message. ", 1000)}); err != nil {
+	// Given a native Main run deterministically held open by a gated tool turn.
+	gateDir := t.TempDir()
+	started := filepath.Join(gateDir, "started")
+	release := filepath.Join(gateDir, "release")
+	t.Cleanup(func() { _ = os.WriteFile(release, []byte("go"), 0o600) })
+	cmd := fmt.Sprintf("touch %q; while [ ! -f %q ]; do sleep 0.05; done; echo done", started, release)
+	if _, err := r.service.Send(ctx, "bot", MainKey, Message{ID: "owner", Content: cmd}); err != nil {
 		t.Fatal(err)
 	}
+	waitFor(t, func() bool {
+		_, err := os.Stat(started)
+		return err == nil
+	})
 	conv, err := r.q.GetSession(ctx, main.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -328,6 +340,9 @@ func TestUserEventReportWaitsWhileMainIsBusy(t *testing.T) {
 	report, err := r.q.GetSubmission(ctx, reportID)
 	if err != nil || report.Status != "pending" || report.AdmittedAt.Valid {
 		t.Fatalf("busy Main did not leave the report queued: %+v, %v", report, err)
+	}
+	if err := os.WriteFile(release, []byte("go"), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
 

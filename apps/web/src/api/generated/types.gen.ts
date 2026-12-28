@@ -1582,7 +1582,7 @@ export type Settings = {
     providers: Array<Provider>;
     providerGroups: Array<ProviderGroup>;
     /**
-     * All pi-ai built-in providers that take an API key.
+     * Built-in provider endpoints that take an API key.
      */
     builtins: Array<ProviderInfo>;
     /**
@@ -2152,7 +2152,7 @@ export type Provider = {
     cliCapabilities?: CliCapabilities;
     keySet: boolean;
     /**
-     * The enabled model IDs; empty enables all models that the endpoint lists.
+     * Built-in providers need explicit IDs. An empty list enables discovery for custom providers.
      */
     models: Array<string>;
     /**
@@ -2188,11 +2188,11 @@ export type ProviderInput = {
      */
     runnerId?: string;
     /**
-     * Write-only. Empty keeps the saved key.
+     * Write-only. Empty keeps the saved key only if api and baseUrl stay the same.
      */
     apiKey?: string;
     /**
-     * The enabled model IDs. Empty enables all models that the endpoint lists.
+     * Built-in providers need explicit IDs. An empty list enables discovery for custom providers.
      *
      */
     models?: Array<string>;
@@ -2206,7 +2206,7 @@ export type ProviderInput = {
 
 export type ProviderModelsInput = {
     /**
-     * A saved custom provider whose key to use when apiKey is empty.
+     * Use the saved key only if apiKey is empty and api and baseUrl match.
      */
     providerId?: string;
     api: string;
@@ -2244,7 +2244,7 @@ export type ProviderModel = {
     reasoning?: boolean;
     input?: Array<ModelInput>;
     /**
-     * True when auto-completed from upstream metadata, PiG built-in catalog, or models.dev cache.
+     * True when auto-completed from upstream metadata or the models.dev cache.
      */
     matched?: boolean;
 };

@@ -10,9 +10,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable"
-	"github.com/Pi-in-Go/PiG/durable/harness"
+	"github.com/vaayne/dex/harness"
+	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/durable"
 )
 
 // PiG saves the extension name with each agent. Keep this durable identifier.
@@ -53,12 +53,12 @@ func hasCLIExtension(agent *harness.AgentState) bool {
 		return false
 	}
 	selected := agent.Extensions
-	return selected != nil && selected.Exact && len(selected.Names) == 1 && selected.Names[0] == cliExtensionName
+	return selected != nil && selected.Names != nil && len(selected.Names) == 1 && selected.Names[0] == cliExtensionName
 }
 
 func cliChange(model ModelRef) harness.AgentChange {
 	return harness.AgentChange{
-		Model:        harness.SetTo(durable.ModelRef{Provider: model.Provider, ModelId: model.ModelID}),
+		Model:        harness.SetTo(durable.ModelRef{Provider: model.Provider, ModelID: model.ModelID}),
 		Instructions: harness.Cleared[string](),
 		Extensions:   harness.SetTo(harness.ExtensionChange{List: []*Extension{{Name: cliExtensionName}}}),
 		Compaction:   harness.SetTo(durable.CompactionSettings{Enabled: new(false)}),
@@ -68,8 +68,8 @@ func cliChange(model ModelRef) harness.AgentChange {
 func (a *Bots) cliExtension(botID string, store durable.Storage) *Extension {
 	return &Extension{Name: cliExtensionName, Hooks: []durable.HookRegistration{
 		harness.Hook(harness.GenerationTask, &harness.GenerationHooks{
-			BeforeRequest: func(ctx context.Context, _ harness.GenerationRequest, api harness.HookApi) (*harness.GenerationRequest, error) {
-				id := api.ConversationId()
+			BeforeRequest: func(ctx context.Context, _ harness.GenerationRequest, api harness.HookAPI) (*harness.GenerationRequest, error) {
+				id := api.ConversationID()
 				agent, err := durable.Snapshot(ctx, api, harness.AgentDoc, id)
 				if err != nil {
 					return nil, err
@@ -87,7 +87,7 @@ func (a *Bots) cliExtension(botID string, store durable.Storage) *Extension {
 				request.Ref = Ref{BotID: botID, ID: int64(id)}
 				ticket := &cliTicket{
 					owner: a, request: request,
-					routing: ModelRef{Provider: agent.Model.Provider, ModelID: agent.Model.ModelId},
+					routing: ModelRef{Provider: agent.Model.Provider, ModelID: agent.Model.ModelID},
 				}
 				return &harness.GenerationRequest{Messages: []ai.Message{ticket}}, nil
 			},
@@ -95,10 +95,10 @@ func (a *Bots) cliExtension(botID string, store durable.Storage) *Extension {
 	}}
 }
 
-func cliInput(ctx context.Context, store durable.Storage, api harness.HookApi) (CLIRequest, error) {
-	id := api.ConversationId()
+func cliInput(ctx context.Context, store durable.Storage, api harness.HookAPI) (CLIRequest, error) {
+	id := api.ConversationID()
 	live, err := durable.Snapshot(ctx, api, harness.LiveDoc, id)
-	if err != nil || live == nil || live.Run == nil || live.Run.TaskId != api.TaskId() {
+	if err != nil || live == nil || live.Run == nil || live.Run.TaskID != api.TaskID() {
 		return CLIRequest{}, err
 	}
 	inputs := live.Run.Inputs
@@ -106,7 +106,7 @@ func cliInput(ctx context.Context, store durable.Storage, api harness.HookApi) (
 		// Main Stop admits a Continue after placing the one queued input.
 		resume, err := store.Submission(ctx, inputs[1])
 		if err != nil || resume == nil || resume.Type != durable.SubmissionTypeContinue ||
-			resume.RequestId == nil || !strings.HasPrefix(*resume.RequestId, stopResumePrefix) {
+			resume.RequestID == nil || !strings.HasPrefix(*resume.RequestID, stopResumePrefix) {
 			return CLIRequest{}, err
 		}
 		inputs = inputs[:1]
@@ -116,15 +116,15 @@ func cliInput(ctx context.Context, store durable.Storage, api harness.HookApi) (
 	}
 	// Run.First can be a context write that precedes the placed input.
 	sub, err := store.Submission(ctx, inputs[0])
-	if err != nil || sub == nil || sub.ConversationId != id || sub.Entry == nil || sub.RequestId == nil || *sub.RequestId == "" {
+	if err != nil || sub == nil || sub.ConversationID != id || sub.Entry == nil || sub.RequestID == nil || *sub.RequestID == "" {
 		return CLIRequest{}, err
 	}
 	entry, err := api.Entry(ctx, *sub.Entry)
-	if err != nil || entry == nil || entry.ConversationId != id || !isDexInputEntry(entry.Kind) {
+	if err != nil || entry == nil || entry.ConversationID != id || !isDexInputEntry(entry.Kind) {
 		return CLIRequest{}, err
 	}
 	m := metadata(entry.Data)
-	if m.CLI == nil || m.RequestID != *sub.RequestId {
+	if m.CLI == nil || m.RequestID != *sub.RequestID {
 		return CLIRequest{}, nil
 	}
 	// Older inputs do not distinguish a direct CLI from OAR. Recover receipts only.
@@ -133,7 +133,7 @@ func cliInput(ctx context.Context, store durable.Storage, api harness.HookApi) (
 	}
 	for _, message := range entry.Model {
 		if input, ok := message.(ai.UserMessage); ok {
-			return CLIRequest{RequestID: m.RequestID, InputID: int64(entry.Id), TaskID: int64(api.TaskId()), Target: m.CLI, EntryKind: entry.Kind, Origin: m.Origin, Text: userText(input.Content), Attachments: m.Attachments}, nil
+			return CLIRequest{RequestID: m.RequestID, InputID: int64(entry.ID), TaskID: int64(api.TaskID()), Target: m.CLI, EntryKind: entry.Kind, Origin: m.Origin, Text: userText(input.Content), Attachments: m.Attachments}, nil
 		}
 	}
 	return CLIRequest{}, nil
@@ -187,12 +187,12 @@ func (a *Bots) streamCLI(ctx context.Context, botID string, model *ai.Model, tic
 	}
 	// Catalog.Close joins this work so process cleanup and the final receipt can still use storage.
 	a.Catalog.work.Go(func() {
-		_ = response.stream.Push(ai.StartEvent{Partial: &response.msg})
+		_ = response.stream.Push(ai.StreamEvent{Type: ai.EventStart, Message: &response.msg})
 		answer, failure := a.config.CLITurn(ctx, ticket.request, CLIStream{
 			OnProvider: func(id string) { response.msg.Provider = id },
 			OnText:     func(delta string) { response.chunk(delta, false) },
 			OnThinking: func(delta string) { response.chunk(delta, true) },
-			OnTool:     func(update CLIToolUpdate) { response.tool(durable.TaskId(ticket.request.TaskID), update) },
+			OnTool:     func(update CLIToolUpdate) { response.tool(durable.TaskID(ticket.request.TaskID), update) },
 			OnUsage:    func(usage ai.Usage) { response.msg.Usage = usage },
 		})
 		// An existing receipt can supply a confirmed answer without any deltas.
@@ -282,20 +282,20 @@ func (r *cliResponse) chunk(delta string, thinking bool) {
 		r.open, r.thinking = len(r.msg.Content), thinking
 		if thinking {
 			r.msg.Content = append(r.msg.Content, ai.ThinkingContent{})
-			_ = r.stream.Push(ai.ThinkingStartEvent{ContentIndex: r.open, Partial: &r.msg})
+			_ = r.stream.Push(ai.StreamEvent{Type: ai.EventThinkingStart, Message: &r.msg})
 		} else {
 			r.msg.Content = append(r.msg.Content, ai.TextContent{})
-			_ = r.stream.Push(ai.TextStartEvent{ContentIndex: r.open, Partial: &r.msg})
+			_ = r.stream.Push(ai.StreamEvent{Type: ai.EventTextStart, Message: &r.msg})
 		}
 	}
 	r.text.WriteString(delta)
 	if thinking {
 		r.msg.Content[r.open] = ai.ThinkingContent{Thinking: r.text.String()}
-		_ = r.stream.Push(ai.ThinkingDeltaEvent{ContentIndex: r.open, Delta: delta, Partial: &r.msg})
+		_ = r.stream.Push(ai.StreamEvent{Type: ai.EventThinkingDelta, Message: &r.msg})
 	} else {
 		r.hasText = true
 		r.msg.Content[r.open] = ai.TextContent{Text: r.text.String()}
-		_ = r.stream.Push(ai.TextDeltaEvent{ContentIndex: r.open, Delta: delta, Partial: &r.msg})
+		_ = r.stream.Push(ai.StreamEvent{Type: ai.EventTextDelta, Message: &r.msg})
 	}
 }
 
@@ -304,15 +304,15 @@ func (r *cliResponse) endBlock() {
 		return
 	}
 	if r.thinking {
-		_ = r.stream.Push(ai.ThinkingEndEvent{ContentIndex: r.open, Content: r.text.String(), Partial: &r.msg})
+		_ = r.stream.Push(ai.StreamEvent{Type: ai.EventThinkingEnd, Message: &r.msg})
 	} else {
-		_ = r.stream.Push(ai.TextEndEvent{ContentIndex: r.open, Content: r.text.String(), Partial: &r.msg})
+		_ = r.stream.Push(ai.StreamEvent{Type: ai.EventTextEnd, Message: &r.msg})
 	}
 	r.open = -1
 	r.text.Reset()
 }
 
-func (r *cliResponse) tool(taskID durable.TaskId, update CLIToolUpdate) {
+func (r *cliResponse) tool(taskID durable.TaskID, update CLIToolUpdate) {
 	prefix := "cli:"
 
 	id := prefix + strconv.FormatInt(int64(taskID), 10) + ":" + update.ID
@@ -329,7 +329,7 @@ func (r *cliResponse) tool(taskID durable.TaskId, update CLIToolUpdate) {
 	}
 	args := maps.Clone(call.Arguments)
 	if args == nil {
-		args = ai.JsonObject{}
+		args = ai.JSONObject{}
 	}
 	if update.Name != "" {
 		args["name"] = update.Name
@@ -351,7 +351,7 @@ func (r *cliResponse) tool(taskID durable.TaskId, update CLIToolUpdate) {
 	r.msg.Content[index] = call
 	// CLI sends whole tool fields, not JSON argument deltas. PiG assigns the
 	// complete block from ToolCallEndEvent, including on subsequent updates.
-	_ = r.stream.Push(ai.ToolCallEndEvent{ContentIndex: index, ToolCall: call, Partial: &r.msg})
+	_ = r.stream.Push(ai.StreamEvent{Type: ai.EventToolCallEnd, Message: &r.msg})
 }
 
 func (r *cliResponse) finish(failure string) {
@@ -360,10 +360,10 @@ func (r *cliResponse) finish(failure string) {
 	// records of calls owned by the CLI, never requests for Dex to run them.
 	if failure != "" {
 		r.msg.StopReason, r.msg.ErrorMessage = ai.StopReasonError, failure
-		_ = r.stream.Push(ai.ErrorEvent{Reason: r.msg.StopReason, Error: &r.msg})
+		_ = r.stream.Push(ai.StreamEvent{Type: ai.EventError, Reason: r.msg.StopReason, Message: &r.msg})
 	} else {
 		r.msg.StopReason = ai.StopReasonStop
-		_ = r.stream.Push(ai.DoneEvent{Reason: r.msg.StopReason, Message: &r.msg})
+		_ = r.stream.Push(ai.StreamEvent{Type: ai.EventDone, Reason: r.msg.StopReason, Message: &r.msg})
 	}
 	r.stream.End(&r.msg)
 }

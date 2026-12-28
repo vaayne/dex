@@ -1,11 +1,13 @@
 package engine
 
 import (
+	"context"
 	"strings"
 	"testing"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable/harness"
+	"github.com/vaayne/dex/harness"
+	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/ai/aitest"
 )
 
 func TestAnswerTextIncludesLengthNotice(t *testing.T) {
@@ -62,13 +64,13 @@ func TestTruncatedToolCallAcrossTurns(t *testing.T) {
 	t.Parallel()
 	// Given a complete tool call without text at the output limit.
 	a := coreEngine(t, Config{})
-	provider := ai.NewFauxProvider(ai.FauxConfig{ProviderID: "faux", Models: []ai.FauxModelDefinition{{ID: "limited"}}, TokensPerSecond: 10000})
+	provider := aitest.NewProvider(aitest.Config{ProviderID: "faux", Models: []aitest.ModelDefinition{{ID: "limited"}}, TokensPerSecond: 10000})
 	request := make(chan []ai.Message, 1)
-	call := ai.FauxToolCall("bash", map[string]any{"command": "echo hello"}, &ai.FauxToolCallOptions{ID: "c1"})
-	provider.SetResponses([]ai.FauxResponseStep{
-		ai.FauxAssistantMessage(call, ai.FauxAssistantMessageOptions{StopReason: string(ai.StopReasonLength)}),
-		ai.FauxResponseFactory(func(ctx ai.TranscriptContext, _ ai.StreamOptions, _ *ai.FauxProviderState, _ *ai.Model) (ai.AssistantMessage, error) {
-			request <- ctx.Messages()
+	call := aitest.ToolCall("bash", map[string]any{"command": "echo hello"}, &aitest.ToolCallOptions{ID: "c1"})
+	provider.SetResponses([]aitest.ResponseStep{
+		aitest.AssistantMessage(call, aitest.AssistantMessageOptions{StopReason: string(ai.StopReasonLength)}),
+		aitest.ResponseFactory(func(_ context.Context, tc ai.TranscriptContext, _ ai.StreamOptions, _ *ai.Model) (ai.AssistantMessage, error) {
+			request <- tc.Messages()
 			return fakeText("continued"), nil
 		}),
 	})

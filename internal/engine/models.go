@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -15,8 +16,7 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	_ "github.com/Pi-in-Go/PiG/ai/providers/bedrock" // Register the built-in Bedrock API.
+	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/internal/dexoar"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/runner/outbound"
@@ -54,22 +54,26 @@ type Catalog struct {
 	quotaQueue      []*quotaJob
 	quotaBusy       map[string]bool
 	Models          *ai.Models
-	credentials     *ai.InMemoryCredentialStore
 	hostEnv         *toolEnv
 	cliRunners      *runner.Runners
 	modelsDev       *modelsDevStore
 	dexoarCfg       dexoar.Config
 	dexoarSup       *dexoar.Supervisor
 	onDiscoveryDone func()
+	builtins        map[string]ProviderSettings
+	pendingCatalog  bool
 	custom          map[string]*providerRegistration
 	closed          bool
 	work            sync.WaitGroup
 	mu              sync.Mutex
 }
 
+// Server credentials must come from settings, never from the host process.
+func noProviderEnv(string) (string, bool) { return "", false }
+
 func newCatalog(fake bool, fakeInputSuffixes ...string) *Catalog {
-	credentials := ai.NewInMemoryCredentialStore()
-	c := &Catalog{credentials: credentials, custom: map[string]*providerRegistration{}, Models: ai.BuiltinModels(ai.CreateModelsOptions{Credentials: credentials, AuthContext: &ai.AuthContext{Env: func(string) (string, bool) { return "", false }, FileExists: func(string) bool { return false }}})}
+	c := &Catalog{custom: map[string]*providerRegistration{}, Models: ai.CreateModels()}
+	ai.RegisterProviders(c.Models, nil, nil, noProviderEnv, nil)
 	if fake {
 		c.Models.SetProvider(fakeProvider(fakeInputSuffixes...))
 	}
@@ -133,19 +137,13 @@ func (c *Catalog) ConfigureAsync(ctx context.Context, providers []ProviderSettin
 			return nil, fmt.Errorf("unsupported provider API")
 		}
 	}
+	builtins := map[string]ProviderSettings{}
 	desired := make(map[string]ProviderSettings, len(providers))
 	for _, p := range providers {
 		desired[p.ID] = p
-	}
-	stored, err := c.credentials.List(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, credential := range stored {
-		if p, ok := desired[credential.ProviderID]; !ok || p.API != "" {
-			if err := c.credentials.Delete(ctx, credential.ProviderID); err != nil {
-				return nil, err
-			}
+		if p.API == "" {
+			p.Models = slices.Clone(p.Models)
+			builtins[p.ID] = p
 		}
 	}
 	for id, current := range c.custom {
@@ -156,14 +154,15 @@ func (c *Catalog) ConfigureAsync(ctx context.Context, providers []ProviderSettin
 			delete(c.custom, id)
 		}
 	}
+	c.registerBuiltins(builtins)
+	c.builtins = builtins
+	if ctx.Value(startupDiscoveryKey{}) == true && c.modelsDev != nil && c.modelsDev.url != "" {
+		snap := c.modelsDev.snap.Load()
+		c.pendingCatalog = snap == nil || len(snap.byProvider) == 0
+	}
 	changes := map[string]*Discovery{}
 	for _, p := range providers {
 		if p.API == "" {
-			if _, err := c.credentials.Modify(ctx, p.ID, func(*ai.Credential) (*ai.Credential, error) {
-				return &ai.Credential{Type: ai.CredentialAPIKey, Key: p.APIKey}, nil
-			}); err != nil {
-				return nil, err
-			}
 			continue
 		}
 		current := c.custom[p.ID]
@@ -179,7 +178,7 @@ func (c *Catalog) ConfigureAsync(ctx context.Context, providers []ProviderSettin
 		}
 		if current != nil {
 			current.cancel()
-			// Refresh returns on cancellation before network callbacks finish.
+			// Discovery returns on cancellation before network callbacks finish.
 			// Join its registration loop before a replacement can start a newer generation.
 			<-current.discovery.done
 		}
@@ -209,6 +208,53 @@ func (c *Catalog) ConfigureAsync(ctx context.Context, providers []ProviderSettin
 	return operation, nil
 }
 
+// The caller holds c.mu. Rebuild from current settings so a sync cannot restore removed credentials.
+func (c *Catalog) registerBuiltins(settings map[string]ProviderSettings) {
+	ids := map[string][]string{}
+	keys := map[string]string{}
+	var providers map[string]map[string]modelSpec
+	if c.modelsDev != nil {
+		if snap := c.modelsDev.snap.Load(); snap != nil {
+			providers = snap.byProvider
+		}
+	}
+	for id := range c.builtins {
+		ids[id] = nil
+	}
+	for id, p := range settings {
+		keys[id] = p.APIKey
+		ids[id] = p.Models
+		if len(p.Models) == 0 && p.APIKey != "" {
+			ids[id] = slices.Sorted(maps.Keys(providers[id]))
+		}
+	}
+	ai.RegisterProviders(c.Models, ids, keys, noProviderEnv, func(m *ai.Model) {
+		spec, ok := providers[m.ProviderID()][m.ID]
+		if !ok {
+			return
+		}
+		m.DisplayName = spec.Name
+		m.Input = slices.Clone(spec.Input)
+		m.Capabilities.ContextWindow = spec.ContextWindow
+		m.Capabilities.MaxOutputTokens = spec.MaxOutputTokens
+		m.Capabilities.SupportsImages = slices.Contains(m.Input, ai.ModelInputImage)
+		if spec.ToolCall != nil {
+			m.Capabilities.SupportsToolUse = *spec.ToolCall
+		}
+		m.ProviderMeta.Reasoning = spec.Reasoning
+		switch {
+		case !spec.Reasoning:
+			m.Capabilities.MaxThinking = ""
+			m.ThinkingLevelMap = nil
+		case spec.MaxThinking != "":
+			m.Capabilities.MaxThinking = spec.MaxThinking
+			m.ThinkingLevelMap = maps.Clone(spec.ThinkingLevelMap)
+		case m.Capabilities.MaxThinking == "":
+			m.Capabilities.MaxThinking = ai.ThinkingLevelHigh
+		}
+	})
+}
+
 // registerProvider starts one discovery generation. The caller holds c.mu.
 func (c *Catalog) registerProvider(ctx context.Context, p ProviderSettings) *Discovery {
 	discovery := &Discovery{done: make(chan struct{}), failures: map[string]string{}}
@@ -218,7 +264,8 @@ func (c *Catalog) registerProvider(ctx context.Context, p ProviderSettings) *Dis
 		registration.generation = uuid.NewV4().String()
 	}
 	c.custom[p.ID] = registration
-	c.Models.SetProvider(c.configuredProvider(registration)) //nolint:contextcheck // Refresh callbacks use PiG's operation context.
+	provider := c.configuredProvider(registration)
+	c.Models.SetProvider(provider)
 	if p.staticModels() {
 		close(discovery.done)
 		cancel()
@@ -233,10 +280,22 @@ func (c *Catalog) registerProvider(ctx context.Context, p ProviderSettings) *Dis
 				c.onDiscoveryDone()
 			}
 		}()
-		result := c.Models.Refresh(refreshCtx, ai.ModelsRefreshOptions{Providers: []string{p.ID}, AllowNetwork: new(true)})
-		for id, err := range result.Errors {
-			discovery.failures[id] = err.Error()
-			discovery.runnerOffline = errors.Is(err, outbound.ErrOffline) || errors.Is(err, outbound.ErrUnknown)
+		// A canceled registration must not block its replacement on a slow runner.
+		done := make(chan error, 1)
+		c.work.Go(func() {
+			models, err := c.fetchModels(refreshCtx, p, registration)
+			if err == nil && refreshCtx.Err() == nil {
+				provider.SetModels(models)
+			}
+			done <- err
+		})
+		select {
+		case err := <-done:
+			if err != nil {
+				discovery.failures[p.ID] = err.Error()
+				discovery.runnerOffline = errors.Is(err, outbound.ErrOffline) || errors.Is(err, outbound.ErrUnknown)
+			}
+		case <-refreshCtx.Done():
 		}
 		discovery.err = context.Cause(refreshCtx)
 	})
@@ -251,6 +310,13 @@ func sameProviderSettings(a, b ProviderSettings) bool {
 func (c *Catalog) discoveryReady() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.pendingCatalog {
+		for _, p := range c.builtins {
+			if len(p.Models) == 0 {
+				return ErrModelsPending
+			}
+		}
+	}
 	for _, current := range c.custom {
 		select {
 		case <-current.discovery.done:
@@ -261,10 +327,21 @@ func (c *Catalog) discoveryReady() error {
 	return nil
 }
 
+// A saved key alone does not authorize a replacement model during migration.
+func (c *Catalog) needsModelIDs(provider string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	p, ok := c.builtins[provider]
+	return ok && len(p.Models) == 0
+}
+
 // ModelReady distinguishes a pending catalog from an invalid model selection.
 func (c *Catalog) ModelReady(provider string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if p, ok := c.builtins[provider]; ok && len(p.Models) == 0 && c.pendingCatalog {
+		return ErrModelsPending
+	}
 	if current := c.custom[provider]; current != nil {
 		select {
 		case <-current.discovery.done:
@@ -341,7 +418,7 @@ func (c *Catalog) cancelDiscovery() {
 	c.mu.Unlock()
 }
 
-// Close cancels discovery and joins both catalog and SDK work.
+// Close cancels discovery and joins outstanding provider requests.
 func (c *Catalog) Close() error {
 	c.cancelDiscovery()
 	c.work.Wait()
@@ -360,19 +437,15 @@ func (c *Catalog) Builtins(ctx context.Context) ([]ProviderInfo, error) {
 	defer c.mu.Unlock()
 	out := []ProviderInfo{}
 	for _, p := range c.Models.GetProviders() {
-		if p.Auth.APIKey == nil || p.ID == "faux" || c.custom[p.ID] != nil {
+		if p.Auth == nil || p.ID == "faux" || c.custom[p.ID] != nil {
 			continue
 		}
 		info := ProviderInfo{ID: p.ID, Name: p.Name}
-		auth, err := c.Models.CheckAuth(ctx, p.ID)
-		if err != nil {
+		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if auth != nil {
+		if auth := p.Auth(); auth != nil {
 			info.Source = auth.Source
-			if info.Source == "stored credential" {
-				info.Source = "settings"
-			}
 		}
 		out = append(out, info)
 	}
@@ -383,14 +456,19 @@ func (c *Catalog) Builtins(ctx context.Context) ([]ProviderInfo, error) {
 func (c *Catalog) ProviderAPIKey(ctx context.Context, id string) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	auth, err := c.Models.GetAuth(ctx, id)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	if auth == nil {
-		return "", nil
+	p := c.Models.GetProvider(id)
+	if p == nil {
+		return "", fmt.Errorf("unknown provider %q", id)
 	}
-	return auth.Auth.APIKey, nil
+	if p.Auth != nil {
+		if auth := p.Auth(); auth != nil {
+			return auth.APIKey, nil
+		}
+	}
+	return "", nil
 }
 
 func (c *Catalog) Available(ctx context.Context) ([]ModelInfo, error) {
@@ -418,15 +496,11 @@ func (c *Catalog) configuredProvider(r *providerRegistration) *ai.ModelsProvider
 		api = ai.AnthropicMessagesAPI()
 	}
 	if IsCLIAPI(p.API) {
-		api = &ai.ProviderStreams{Stream: streamCLI, StreamSimple: streamCLI}
+		api = streamCLI
 	}
-	opts := ai.CreateProviderOptions{ID: p.ID, Name: new(p.Name), BaseURL: p.BaseURL, API: api, Auth: ai.ProviderAuth{APIKey: &ai.APIKeyAuth{Name: p.Name + " API key", Resolve: func(context.Context, ai.APIKeyAuthInput) (*ai.AuthResult, error) {
-		key := p.APIKey
-		if key == "" {
-			key = "none"
-		}
-		return &ai.AuthResult{Auth: ai.ModelAuth{APIKey: key}, Source: "settings"}, nil
-	}}}}
+	opts := ai.CreateProviderOptions{ID: p.ID, Name: p.Name, BaseURL: p.BaseURL, API: api, Auth: func() *ai.AuthResult {
+		return &ai.AuthResult{APIKey: cmp.Or(p.APIKey, "none"), Source: "settings"}
+	}}
 	if p.staticModels() {
 		for _, id := range p.Models {
 			if IsCLIAPI(p.API) {
@@ -438,25 +512,8 @@ func (c *Catalog) configuredProvider(r *providerRegistration) *ai.ModelsProvider
 				opts.Models = append(opts.Models, m)
 			}
 		}
-	} else {
-		opts.FetchModels = func(refresh ai.RefreshModelsContext) ([]ai.AnyModel, error) {
-			models, err := c.fetchModels(refresh.Signal, p, r)
-			out := make([]ai.AnyModel, len(models))
-			for i, m := range models {
-				out[i] = m
-			}
-			return out, err
-		}
 	}
-	provider := ai.CreateProvider(opts)
-	if refresh := provider.RefreshModels; refresh != nil {
-		provider.RefreshModels = func(ctx ai.RefreshModelsContext) error {
-			// SDK storage is keyed by ID, so a saved catalog can have a previous BaseURL.
-			ctx.Stored = nil
-			return refresh(ctx)
-		}
-	}
-	return provider
+	return ai.CreateProvider(opts)
 }
 
 func (p ProviderSettings) remoteCLI() bool {
