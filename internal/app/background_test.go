@@ -16,6 +16,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"uuid"
 
 	"github.com/vaayne/dex/internal/app"
 	"github.com/vaayne/dex/internal/background"
@@ -152,6 +153,57 @@ func killAtEnd(t *testing.T, pid int) {
 func bgSession(t *testing.T, d *dex) int64 {
 	t.Helper()
 	return newParent(t, d)
+}
+
+func TestUserCanMoveBotAfterDestroyedDockerRunnerProcessExits(t *testing.T) {
+	t.Parallel()
+	for _, phase := range []string{"deleting", "deleted"} {
+		t.Run(phase, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			d := startDex(t, dir, "")
+			conn := controlWriteDB(t, dir)
+			session := bgSession(t, d)
+			leader := filepath.Join(dir, "process.pid")
+			release := filepath.Join(dir, "process.done")
+			info := bgStart(t, d, session, map[string]any{
+				"command": fmt.Sprintf("echo $$ > %q; while ! test -f %q; do sleep 0.05; done; exit 3", leader, release),
+			})
+			killAtEnd(t, pidFile(t, leader))
+			d.awaitIdle(t, session)
+			desktop := addMachine(t, d, "Desktop")
+
+			// Use a real shell for the Process and reproduce the Docker lifecycle
+			// in control storage so either side of the removal can be held fixed.
+			execSQL(t, conn, `INSERT INTO runners (id, name, kind, created_at, updated_at) VALUES
+				('host', 'Docker Host', 'runner', 1, 1), ('docker-11111111111111111111111111111111', 'Managed', 'runner', 1, 1);
+				INSERT INTO docker_runner_hosts (runner_id, image_id, origin) VALUES ('host', '', '');
+				INSERT INTO docker_runners (runner_id, host_id, marker, phase)
+					VALUES ('docker-11111111111111111111111111111111', 'host', 'test-container', 'deleting');
+				UPDATE bots SET runner_id = 'docker-11111111111111111111111111111111' WHERE id = 'default';`)
+			if phase == "deleted" {
+				execSQL(t, conn, `DELETE FROM docker_runners WHERE marker = 'test-container';
+					DELETE FROM runners WHERE id = 'docker-11111111111111111111111111111111';`)
+			}
+			d.must(t, http.MethodPost, sessionPath(session, "messages"), map[string]string{
+				"id": uuid.NewV7().String(), "text": "No new work on the destroyed Runner",
+			}, nil, http.StatusForbidden)
+
+			if err := os.WriteFile(release, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			waitBgState(t, conn, info.ID, "exited")
+			var status int
+			if err := conn.QueryRowContext(t.Context(), `SELECT exit_status FROM monitors WHERE id = ? AND ended_at IS NOT NULL`,
+				strings.TrimPrefix(info.ID, "command-")).Scan(&status); err != nil || status != 3 {
+				t.Fatalf("stored exit status = %d, %v; want 3", status, err)
+			}
+			if wakes := bgWakes(t, conn, session); len(wakes) != 0 {
+				t.Fatalf("wakes after Docker Runner destruction: %+v", wakes)
+			}
+			moveBot(t, d, desktop.envID)
+		})
+	}
 }
 
 func TestUserGetsAWakeUpWithTheExitStatusWhenABackgroundCommandEnds(t *testing.T) {
