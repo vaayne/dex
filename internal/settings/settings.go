@@ -308,10 +308,8 @@ func (s *Service) saveProvider(ctx context.Context, id string, mode providerSave
 	if saved.Api == "oar" && saved.Args != p.Args {
 		return Provider{}, fmt.Errorf("%w: add a new OAR provider to use a different runtime", ErrConflict)
 	}
-	if !engine.IsCLIAPI(p.API) {
-		if err := p.useStoredKey(saved); err != nil {
-			return Provider{}, err
-		}
+	if p.API == saved.Api && p.BaseURL == saved.BaseUrl && !engine.IsCLIAPI(p.API) {
+		p.APIKey = cmp.Or(p.APIKey, saved.ApiKey)
 	}
 	if p.API == "" && p.APIKey == "" {
 		return Provider{}, fmt.Errorf("%w: enter an API key", ErrInvalid)
@@ -361,17 +359,6 @@ func (s *Service) saveProvider(ctx context.Context, id string, mode providerSave
 	return result, nil
 }
 
-func (p *Provider) useStoredKey(saved sqlc.Provider) error {
-	if p.APIKey != "" || saved.ApiKey == "" {
-		return nil
-	}
-	if saved.Api != p.API || saved.BaseUrl != p.BaseURL {
-		return fmt.Errorf("%w: enter a new API key after changing the API or endpoint", ErrInvalid)
-	}
-	p.APIKey = saved.ApiKey
-	return nil
-}
-
 // ListProviderModels lists the models of a custom provider and saves nothing.
 // For HTTP providers, an empty APIKey uses the saved key only for the same endpoint. A failed listing wraps
 // ErrInvalid, because the user can fix it in the input.
@@ -389,10 +376,8 @@ func (s *Service) ListProviderModels(ctx context.Context, p Provider) ([]engine.
 	if !engine.IsCLIAPI(p.API) && p.APIKey == "" && p.ID != "" {
 		saved, err := s.q.GetProvider(ctx, p.ID)
 		switch {
-		case err == nil:
-			if err := p.useStoredKey(saved); err != nil {
-				return nil, err
-			}
+		case err == nil && p.API == saved.Api && p.BaseURL == saved.BaseUrl:
+			p.APIKey = saved.ApiKey
 		case err != nil && !errors.Is(err, sql.ErrNoRows):
 			return nil, err
 		}

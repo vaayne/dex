@@ -193,7 +193,8 @@ export function ProviderDialog({
 
     if (accountMode && !explicitModels.length) errors.models = "Enter at least one model ID.";
 
-    if (endpointChanged && existing.keySet && !key.trim()) errors.key = "Enter a key for the new endpoint.";
+    if (accountMode && endpointChanged && existing.keySet && !key.trim())
+      errors.key = "Enter a key for the new endpoint.";
 
     if (!accountMode && !allModels && !models.length)
       errors.models = "Choose at least one model, or enable all models.";
@@ -467,7 +468,9 @@ export function ProviderDialog({
                   label="API Key"
                   hint={
                     endpointChanged && existing.keySet
-                      ? "Enter a key for the new endpoint."
+                      ? accountMode
+                        ? "Enter a key for the new endpoint."
+                        : "This endpoint needs a new key. Leave blank to save without a key."
                       : kind === "custom"
                         ? "Optional for local servers."
                         : "Dex never displays a saved key."

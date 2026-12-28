@@ -97,6 +97,7 @@ func TestUserManagesAccountPersonalSettings(t *testing.T) {
 	provider := "/api/settings/providers/member-provider"
 	endpoint := upstream.URL + "/original"
 	call("PUT", provider, member, `{"api":"openai-completions","baseUrl":"`+endpoint+`","apiKey":"discovery-fixture","models":["local-model"]}`, 200)
+	call("PUT", provider, member, `{"api":"openai-completions","baseUrl":"`+upstream.URL+`/different","models":["local-model"]}`, 404)
 	discover := func(base string) string {
 		return `{"providerId":"member-provider","api":"openai-completions","baseUrl":"` + base + `"}`
 	}
