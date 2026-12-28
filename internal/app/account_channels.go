@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -488,12 +489,14 @@ func (r *accountChannelRuntime) canSend(ctx context.Context, runtime, id string)
 	if err != nil {
 		return false, err
 	}
-	var identity session.ChannelContext
 	if row.Status != "pending" || (row.Kind != "control" && row.Kind != "feedback") || row.SourceSubmissionID.Valid ||
 		runtime != r.binding.RuntimeID || row.BotID != r.binding.BotID || conv.BotID != r.binding.BotID ||
-		conv.UserID != r.binding.UserID || row.TopicKey != r.binding.Generation ||
-		json.Unmarshal([]byte(row.ChannelContext), &identity) != nil {
+		conv.UserID != r.binding.UserID || row.TopicKey != r.binding.Generation {
 		return false, nil
+	}
+	var identity session.ChannelContext
+	if err := json.Unmarshal([]byte(row.ChannelContext), &identity); err != nil {
+		return false, fmt.Errorf("decode channel notice context: %w", err)
 	}
 	return r.canSendNotice(ctx, r.hub.q, row.Peer, identity)
 }
