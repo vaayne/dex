@@ -148,6 +148,7 @@ type Config struct {
 	AccountTools         func(runtimeID string) []*Extension
 	AccountCLITools      func(runtimeID string, cli CLITools) []*Extension
 	AccountVaultMetadata func(ctx context.Context, runtimeID string) ([]vault.Metadata, error)
+	AccountVaultSnapshot func(ctx context.Context, runtimeID string) (vault.Snapshot, error)
 	MCPServers           *MCPStore
 	// BotExists prevents a stale native reference from reopening deleted Bot state.
 	BotExists func(context.Context, string) (bool, error)

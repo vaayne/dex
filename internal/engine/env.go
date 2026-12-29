@@ -77,20 +77,23 @@ func AccountBash(runtime string, authorize func(context.Context, TaskContext, ma
 		if !secrets.HasMask() {
 			return execute(ctx, input, hostToolAPI{ToolExecutionAPI: api, execution: execution})
 		}
-		// Keep raw command output out of the durable progress stream. Mask the
-		// bounded output after chunks have been collected.
+		// Keep raw command output out of the durable progress stream. For direct CLI
+		// calls (api == nil), mask here; native/codemode calls mask at the outer tool
+		// boundary in vaultMaskHooks so codemode scripts can inspect values before redaction.
 		result, err := execute(ctx, input, newRunnerToolAPI(execution, tool))
-		for i, block := range result.Output {
-			if part, ok := block.(ai.TextContent); ok {
-				part.Text = secrets.Mask(part.Text)
-				result.Output[i] = part
+		if api == nil {
+			for i, block := range result.Output {
+				if part, ok := block.(ai.TextContent); ok {
+					part.Text = secrets.Mask(part.Text)
+					result.Output[i] = part
+				}
 			}
-		}
-		for i := range result.Diagnostics {
-			result.Diagnostics[i].Message = secrets.Mask(result.Diagnostics[i].Message)
-		}
-		if result.HasStructuredOutput {
-			result.StructuredOutput = maskVaultJSON(result.StructuredOutput, secrets)
+			for i := range result.Diagnostics {
+				result.Diagnostics[i].Message = secrets.Mask(result.Diagnostics[i].Message)
+			}
+			if result.HasStructuredOutput {
+				result.StructuredOutput = maskVaultJSON(result.StructuredOutput, secrets)
+			}
 		}
 		return result, err
 	}

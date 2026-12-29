@@ -293,6 +293,13 @@ func (c *Chat) submitAccountInput(ctx context.Context, delivery sqlc.Session, in
 	} else {
 		input.Model = auth.Primary.Model
 	}
+	if input.ThinkingLevel == "" {
+		if delivery.ModelProvider != "" || delivery.ModelID != "" {
+			input.ThinkingLevel = delivery.ThinkingLevel
+		} else if bot.OwnerID == c.user {
+			input.ThinkingLevel = bot.ThinkingLevel
+		}
+	}
 	input.TaskAttention = auth.TaskAttention != ""
 	if input.Instructions == "" {
 		input.Instructions = bot.Instructions

@@ -292,6 +292,11 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 			}
 		}
 		cfg.AccountVaultMetadata = integrations.vault.ListWorkspace
+		if _, err := accountAdminEpoch(ctx, q, user); err == nil {
+			cfg.AccountVaultSnapshot = integrations.vault.LoadWorkspaceWithDex
+		} else {
+			cfg.AccountVaultSnapshot = integrations.vault.LoadWorkspace
+		}
 		cfg.Vault = integrations.vault
 		cfg.MCPServers = engine.NewAccountMCPStore(conn, user, integrations.mcpTransport)
 	}

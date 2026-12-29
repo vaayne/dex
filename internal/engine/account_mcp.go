@@ -119,6 +119,15 @@ func (a *Bots) loadAccountMCP(ctx context.Context, runtime string) (*loadedExten
 		return nil
 	}
 	loaded := &loadedExtensions{Extension: &Extension{Name: "account-mcp"}, stamp: files.mcp.stamp(runtime)}
+	var secrets vault.Snapshot
+	if a.config.AccountVaultSnapshot != nil {
+		var err error
+		secrets, err = a.config.AccountVaultSnapshot(ctx, runtime)
+		if err != nil {
+			return nil, err
+		}
+	}
+	loaded.Vault = secrets
 	if files.mcp == nil {
 		return loaded, nil
 	}
@@ -127,7 +136,7 @@ func (a *Bots) loadAccountMCP(ctx context.Context, runtime string) (*loadedExten
 		return nil, err
 	}
 	loaded.Servers = scan.info.Servers
-	return files.loadMCP(ctx, scan, loaded, vault.Snapshot{})
+	return files.loadMCP(ctx, scan, loaded, secrets)
 }
 
 func (a *botExtensions) accountMCPScan(ctx context.Context) (extensionScan, error) {

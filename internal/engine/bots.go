@@ -452,19 +452,19 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 		if err != nil {
 			return nil, err
 		}
-		cli := newCLITools()
-		memory := a.accountFileTools(botID, a.memory.Extension(botID, cli, vault.Snapshot{}), cli)
-		uploads := a.accountFileTools(botID, accountUploads(dir), cli)
-		extensions := []*Extension{
-			{Name: "dex-guide", Sections: []*durable.PromptSection{cli.ExposeSection(DexGuideSection())}},
-			toolSearchExtension(), a.codeModeExtension(),
-			memory, uploads, a.accountChatGrant(botID, store), automationReportPrompt(store), a.accountIntegrationTools(botID, cli),
-		}
 		loaded, err := a.loadAccountMCP(ctx, botID)
 		if err != nil {
 			return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)))
 		}
-		extensions = append(extensions, loaded.Extension)
+		cli := newCLITools()
+		memory := a.accountFileTools(botID, a.memory.Extension(botID, cli, loaded.Vault), cli)
+		uploads := a.accountFileTools(botID, accountUploads(dir), cli)
+		extensions := []*Extension{
+			{Name: "dex-guide", Sections: []*durable.PromptSection{cli.ExposeSection(DexGuideSection())}},
+			toolSearchExtension(), a.codeModeExtension(), vaultMaskExtension(loaded.Vault),
+			memory, uploads, a.accountChatGrant(botID, store), automationReportPrompt(store), a.accountIntegrationTools(botID, cli),
+			loaded.Extension,
+		}
 		if tools := a.mcpServerTools(botID, loaded); len(tools) > 0 {
 			extensions = append(extensions, &Extension{Name: "mcp-servers", Tools: tools})
 		}
