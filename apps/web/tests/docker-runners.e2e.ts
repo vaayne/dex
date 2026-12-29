@@ -763,3 +763,242 @@ test("invalidates host checks on disconnect, guides paired offline hosts without
     await chrome.close();
   }
 });
+
+test("requires explicit confirmation to revoke a paired offline host and never auto-issues a pairing code after revoke", async ({
+  app,
+  browser,
+}) => {
+  await app.open("/settings/runners");
+  const url = await browser.url();
+  const chrome = await chromium.launch();
+  const pairingSecret = "REPAIRED1234567890ABCDEF";
+  let paired = true;
+  let revokeCalls = 0;
+  let pairingCalls = 0;
+
+  try {
+    const page = await chrome.newPage({ viewport: { width: 1280, height: 900 } });
+    page.setDefaultTimeout(7500);
+
+    await page.route("**/api/settings/runners", (route) =>
+      route.fulfill({
+        json: {
+          runners: [
+            {
+              id: hostId,
+              name: hostName,
+              kind: "runner",
+              config: {},
+              secretSet: false,
+              createdAt: 0,
+              updatedAt: 0,
+            },
+          ],
+        },
+      }),
+    );
+
+    await page.route(`**/api/settings/runners/${hostId}/pairing`, (route) => {
+      const method = route.request().method();
+
+      if (method === "DELETE") {
+        revokeCalls++;
+
+        if (revokeCalls === 1) {
+          return route.fulfill({ status: 500, json: { error: "Temporary revoke failure" } });
+        }
+
+        paired = false;
+
+        return route.fulfill({ json: { ok: true } });
+      }
+
+      if (method === "POST") {
+        pairingCalls++;
+
+        return route.fulfill({ json: { code: pairingSecret, expiresAt: Date.now() + 600_000 } });
+      }
+
+      return route.fallback();
+    });
+
+    await page.route(`**${api}**`, (route) => {
+      const request = route.request();
+      const { pathname } = new URL(request.url());
+
+      if (pathname === api + "/hosts" && request.method() === "GET") {
+        return route.fulfill({
+          json: {
+            hosts: [
+              {
+                runnerId: hostId,
+                name: hostName,
+                online: false,
+                paired,
+                instanceCount: 0,
+                ...config,
+              },
+            ],
+            candidates: [],
+          },
+        });
+      }
+
+      if (pathname === api && request.method() === "GET") {
+        return route.fulfill({ json: { runners: [] } });
+      }
+
+      return route.fallback();
+    });
+
+    await page.goto(url);
+    const hosts = page.getByRole("region", { name: "Docker Hosts" });
+    await hosts.getByRole("button", { name: "Reconnect" }).click();
+
+    const dialog = page.getByRole("dialog", { name: `Reconnect ${hostName}` });
+    await dialog.getByText("Reconnect this paired Docker host").waitFor();
+    expect(revokeCalls).toBe(0);
+    expect(pairingCalls).toBe(0);
+
+    // Cancel confirmation must not invoke revoke API.
+    await dialog.getByRole("button", { name: "Revoke credential to re-pair" }).click();
+    const confirm = page.getByRole("dialog", { name: `Revoke credential for ${hostName}?` });
+    await confirm.getByText(/same rootless Docker daemon and data store/i).waitFor();
+    await confirm.getByRole("button", { name: "Cancel" }).click();
+    await confirm.waitFor({ state: "hidden" });
+    expect(revokeCalls).toBe(0);
+    expect(pairingCalls).toBe(0);
+
+    // Confirm failure keeps the user in confirmation with the error visible.
+    await dialog.getByRole("button", { name: "Revoke credential to re-pair" }).click();
+    await confirm.getByRole("button", { name: "Revoke credential" }).click();
+    await confirm.getByText("Temporary revoke failure").waitFor();
+    expect(revokeCalls).toBe(1);
+    expect(pairingCalls).toBe(0);
+
+    // Confirm retry succeeds, moves to unpaired state, and does NOT auto-issue a pairing code.
+    await confirm.getByRole("button", { name: "Revoke credential" }).click();
+    await confirm.waitFor({ state: "hidden" });
+    await dialog.getByText(/Credential revoked\./i).waitFor();
+    expect(revokeCalls).toBe(2);
+    expect(pairingCalls).toBe(0);
+
+    // User explicitly requests a new pairing command.
+    await dialog.getByRole("button", { name: "Get install command" }).click();
+    await dialog.getByText("Private pairing command").waitFor();
+    expect(pairingCalls).toBe(1);
+    expect(await dialog.getByText(pairingSecret).count()).toBe(0);
+  } finally {
+    await chrome.close();
+  }
+});
+
+test("ignores stale delayed host checks across config changes and clears prior pass when re-check fails", async ({
+  app,
+  browser,
+}) => {
+  await app.open("/settings/runners");
+  const url = await browser.url();
+  const chrome = await chromium.launch();
+  const updatedImageId = `sha256:${"b9e4d7c8".repeat(8)}`;
+  const firstCheckGate = Promise.withResolvers<void>();
+  let activeImageId = config.imageId;
+  let checkCalls = 0;
+
+  try {
+    const page = await chrome.newPage({ viewport: { width: 1280, height: 900 } });
+    page.setDefaultTimeout(7500);
+
+    await page.route("**/api/settings/runners", (route) =>
+      route.fulfill({
+        json: {
+          runners: [
+            {
+              id: hostId,
+              name: hostName,
+              kind: "runner",
+              config: {},
+              secretSet: false,
+              createdAt: 0,
+              updatedAt: 0,
+            },
+          ],
+        },
+      }),
+    );
+
+    await page.route(`**${api}**`, async (route) => {
+      const request = route.request();
+      const { pathname } = new URL(request.url());
+
+      if (pathname === api + "/hosts" && request.method() === "GET") {
+        return route.fulfill({
+          json: {
+            hosts: [
+              {
+                runnerId: hostId,
+                name: hostName,
+                online: true,
+                paired: true,
+                instanceCount: 0,
+                imageId: activeImageId,
+                origin: config.origin,
+              },
+            ],
+            candidates: [],
+          },
+        });
+      }
+
+      if (pathname === `${api}/hosts/${hostId}/check` && request.method() === "POST") {
+        checkCalls++;
+
+        if (checkCalls === 1) {
+          await firstCheckGate.promise;
+
+          return route.fulfill({ json: checkPassed });
+        }
+
+        if (checkCalls === 2) {
+          return route.fulfill({ json: checkPassed });
+        }
+
+        return route.fulfill({ status: 500, json: { error: "Host check timed out" } });
+      }
+
+      if (pathname === api && request.method() === "GET") {
+        return route.fulfill({ json: { runners: [] } });
+      }
+
+      return route.fallback();
+    });
+
+    await page.goto(url);
+    const hosts = page.getByRole("region", { name: "Docker Hosts" });
+    await hosts.getByText(config.imageId, { exact: true }).waitFor();
+
+    // 1. Start Check host while config.imageId is active, then change config before the delayed response settles.
+    await hosts.getByRole("button", { name: "Check host" }).click();
+    activeImageId = updatedImageId;
+    await hosts.getByText(updatedImageId, { exact: true }).waitFor({ timeout: 13000 });
+    firstCheckGate.resolve();
+
+    // Stale delayed pass from old imageId must NOT apply to updatedImageId.
+    await hosts.getByRole("button", { name: "Check host" }).waitFor();
+    expect(await hosts.getByText("Host checks passed", { exact: true }).count()).toBe(0);
+    expect(await hosts.getByText("Online · Not checked", { exact: true }).count()).toBe(1);
+
+    // 2. Fresh check passes on updatedImageId; then Re-check fails with HTTP 500 and must clear the prior pass.
+    await hosts.getByRole("button", { name: "Check host" }).click();
+    await hosts.getByText("Host checks passed", { exact: true }).waitFor();
+    await hosts.getByRole("link", { name: "Create ephemeral task" }).waitFor();
+
+    await hosts.getByRole("button", { name: "Re-check" }).click();
+    await hosts.getByText("Host check timed out").waitFor();
+    expect(await hosts.getByText("Host checks passed", { exact: true }).count()).toBe(0);
+    expect(await hosts.getByRole("link", { name: "Create ephemeral task" }).count()).toBe(0);
+  } finally {
+    firstCheckGate.resolve();
+    await chrome.close();
+  }
+});

@@ -3,14 +3,14 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowLeft, CheckCircle2, Circle, Copy, RefreshCw, SquareTerminal, XCircle } from "lucide-react";
 import {
-  checkDockerRunnerHostMutation,
   configureDockerRunnerHostMutation,
   createRunnerMutation,
   destroyDockerRunnerMutation,
   listDockerRunnerHostsQueryKey,
   listDockerRunnersOptions,
+  revokeRunnerMutation,
 } from "../api/generated/@tanstack/react-query.gen";
-import { listDockerRunnerHosts } from "../api/generated/sdk.gen";
+import { checkDockerRunnerHost, listDockerRunnerHosts } from "../api/generated/sdk.gen";
 import type {
   DockerRunnerHost,
   DockerRunnerHostCandidate,
@@ -30,7 +30,7 @@ import {
   validateDockerImageId,
   validateDockerOrigin,
 } from "../lib/docker-runners";
-import { refreshRunners } from "../lib/queries";
+import { errorText, refreshRunners } from "../lib/queries";
 import { slugifyRunnerId, validateRunnerId, validateRunnerName } from "../lib/runners";
 import { Confirm } from "./confirm";
 import { AdaptiveOverlay } from "./dialog";
@@ -93,9 +93,11 @@ export function useDockerRunners(foreground: boolean) {
   return { hosts, instances };
 }
 
-type CheckEntry = { result: DockerRunnerHostCheck; fingerprint: string };
+type CheckState =
+  | { kind: "ok"; result: DockerRunnerHostCheck; fingerprint: string; seq: number }
+  | { kind: "error"; error: string; fingerprint: string; seq: number };
 
-type CheckErrorEntry = { error: Error; fingerprint: string };
+type HostCheckRequest = { runnerId: string; fingerprint: string; seq: number };
 
 function hostCheckFingerprint(host: Pick<DockerRunnerHost, "imageId" | "origin">, epoch: number): string {
   return `${host.imageId}\0${host.origin}\0${epoch}`;
@@ -112,8 +114,8 @@ export function DockerRunners({
 }) {
   const [overlay, setOverlay] = useState<OverlayState | null>(null);
   const [destroying, setDestroying] = useState<DockerRunnerInstance | null>(null);
-  const [checks, setChecks] = useState<Record<string, CheckEntry>>({});
-  const [checkErrors, setCheckErrors] = useState<Record<string, CheckErrorEntry>>({});
+  const [checkStates, setCheckStates] = useState<Record<string, CheckState>>({});
+  const checkSeq = useRef(0);
   const hostsTitle = useId();
   const instancesTitle = useId();
   const { hosts, instances } = data;
@@ -137,14 +139,29 @@ export function DockerRunners({
   }
 
   const hostCheck = useMutation({
-    ...checkDockerRunnerHostMutation(),
-    onSuccess: (result, { path }) => {
-      recordCheck(path.runnerId, result, currentFingerprint(path.runnerId));
+    mutationFn: async ({ runnerId }: HostCheckRequest) => {
+      const { data: result } = await checkDockerRunnerHost({ path: { runnerId }, throwOnError: true });
+
+      return result;
     },
-    onError: (error, { path }) => {
-      const normalized = error instanceof Error ? error : new Error(String(error));
-      const fingerprint = currentFingerprint(path.runnerId);
-      setCheckErrors((current) => ({ ...current, [path.runnerId]: { error: normalized, fingerprint } }));
+    onSuccess: (result, { runnerId, fingerprint, seq }) => {
+      setCheckStates((current) => {
+        const existing = current[runnerId];
+
+        if (existing && existing.seq > seq) return current;
+
+        return { ...current, [runnerId]: { kind: "ok", result, fingerprint, seq } };
+      });
+    },
+    onError: (error, { runnerId, fingerprint, seq }) => {
+      const message = errorText(error);
+      setCheckStates((current) => {
+        const existing = current[runnerId];
+
+        if (existing && existing.seq > seq) return current;
+
+        return { ...current, [runnerId]: { kind: "error", error: message, fingerprint, seq } };
+      });
     },
   });
 
@@ -160,45 +177,42 @@ export function DockerRunners({
   const pairedMachines = machines.filter((env) => env.kind === "runner" && !candidateIds.has(env.id));
 
   const validChecks: Record<string, DockerRunnerHostCheck> = {};
-  const validCheckErrors: Record<string, Error> = {};
+  const validCheckErrors: Record<string, string> = {};
 
   for (const host of configured) {
     if (!host.online) continue;
 
     const fingerprint = hostCheckFingerprint(host, hostEpochs[host.runnerId] ?? 0);
-    const entry = checks[host.runnerId];
+    const entry = checkStates[host.runnerId];
 
-    if (entry && entry.fingerprint === fingerprint) {
+    if (!entry || entry.fingerprint !== fingerprint) continue;
+
+    if (entry.kind === "ok") {
       validChecks[host.runnerId] = entry.result;
-    }
-
-    const errorEntry = checkErrors[host.runnerId];
-
-    if (errorEntry && errorEntry.fingerprint === fingerprint) {
-      validCheckErrors[host.runnerId] = errorEntry.error;
+    } else {
+      validCheckErrors[host.runnerId] = entry.error;
     }
   }
 
-  const canStartTask = configured.some((host) => host.online && validChecks[host.runnerId]?.ready !== false);
+  const checkingHostId = hostCheck.isPending ? hostCheck.variables?.runnerId : undefined;
 
-  function recordCheck(runnerId: string, result: DockerRunnerHostCheck, fingerprint: string) {
-    setCheckErrors((current) => {
-      const next = { ...current };
-      delete next[runnerId];
+  const canStartTask = configured.some(
+    (host) => host.online && validChecks[host.runnerId]?.ready !== false && !validCheckErrors[host.runnerId],
+  );
 
-      return next;
-    });
-    setChecks((current) => ({ ...current, [runnerId]: { result, fingerprint } }));
+  function runHostCheck(runnerId: string) {
+    const fingerprint = currentFingerprint(runnerId);
+
+    if (!fingerprint) return;
+
+    const seq = ++checkSeq.current;
+    hostCheck.mutate({ runnerId, fingerprint, seq });
   }
 
   function clearCheck(runnerId: string) {
-    setChecks((current) => {
-      const next = { ...current };
-      delete next[runnerId];
+    setCheckStates((current) => {
+      if (!(runnerId in current)) return current;
 
-      return next;
-    });
-    setCheckErrors((current) => {
       const next = { ...current };
       delete next[runnerId];
 
@@ -243,7 +257,7 @@ export function DockerRunners({
             configured.map((host) => {
               const check = validChecks[host.runnerId];
               const checkError = validCheckErrors[host.runnerId];
-              const checking = hostCheck.isPending && hostCheck.variables?.path.runnerId === host.runnerId;
+              const checking = checkingHostId === host.runnerId;
               const status = classifyDockerHostStatus(host, check);
 
               return (
@@ -281,7 +295,7 @@ export function DockerRunners({
                           size="sm"
                           className="min-h-11"
                           disabled={checking}
-                          onClick={() => hostCheck.mutate({ path: { runnerId: host.runnerId } })}
+                          onClick={() => runHostCheck(host.runnerId)}
                         >
                           {checking ? <Spinner /> : <RefreshCw data-icon="inline-start" />}
                           {checking ? "Checking…" : check ? "Re-check" : "Check host"}
@@ -309,7 +323,7 @@ export function DockerRunners({
                     <Failure
                       title="Could not verify Docker host"
                       error={checkError}
-                      retry={() => hostCheck.mutate({ path: { runnerId: host.runnerId } })}
+                      retry={() => runHostCheck(host.runnerId)}
                     />
                   ) : null}
                 </div>
@@ -395,7 +409,9 @@ export function DockerRunners({
           candidates={candidates}
           pairedMachines={pairedMachines}
           checks={validChecks}
-          onCheckResult={(runnerId, result) => recordCheck(runnerId, result, currentFingerprint(runnerId))}
+          checkErrors={validCheckErrors}
+          checkingHostId={checkingHostId}
+          onRunCheck={runHostCheck}
           onClearCheck={clearCheck}
           onRefresh={async () => {
             await Promise.all([hosts.refetch(), refreshRunners()]);
@@ -436,7 +452,9 @@ function DockerHostWizard({
   candidates,
   pairedMachines,
   checks,
-  onCheckResult,
+  checkErrors,
+  checkingHostId,
+  onRunCheck,
   onClearCheck,
   onRefresh,
   onClose,
@@ -448,7 +466,9 @@ function DockerHostWizard({
   candidates: readonly DockerRunnerHostCandidate[];
   pairedMachines: readonly Runner[];
   checks: Record<string, DockerRunnerHostCheck>;
-  onCheckResult: (runnerId: string, result: DockerRunnerHostCheck) => void;
+  checkErrors: Record<string, string>;
+  checkingHostId?: string;
+  onRunCheck: (runnerId: string) => void;
   onClearCheck: (runnerId: string) => void;
   onRefresh: () => Promise<void>;
   onClose: () => void;
@@ -475,6 +495,8 @@ function DockerHostWizard({
 
   const [triedHost, setTriedHost] = useState(false);
   const [triedConfig, setTriedConfig] = useState(false);
+  const [confirmRevoke, setConfirmRevoke] = useState(false);
+  const [revokedInDialog, setRevokedInDialog] = useState(false);
 
   const [savedHost, setSavedHost] = useState<{ runnerId: string; name: string; origin: string } | null>(
     initialHost
@@ -484,13 +506,6 @@ function DockerHostWizard({
 
   const createRunner = useMutation({ ...createRunnerMutation() });
   const configureHost = useMutation({ ...configureDockerRunnerHostMutation() });
-
-  const checkHost = useMutation({
-    ...checkDockerRunnerHostMutation(),
-    onSuccess: (result, { path }) => {
-      onCheckResult(path.runnerId, result);
-    },
-  });
 
   const liveHost = savedHost
     ? configuredHosts.find((item) => item.runnerId === savedHost.runnerId)
@@ -502,6 +517,18 @@ function DockerHostWizard({
   const isOnline = Boolean(liveHost?.online);
   const isPaired = Boolean(liveHost?.paired ?? initialHost?.paired ?? isOnline);
   const activeCheck = isOnline && activeHostId ? checks[activeHostId] : undefined;
+  const activeCheckError = isOnline && activeHostId ? checkErrors[activeHostId] : undefined;
+  const checkingActiveHost = Boolean(activeHostId && checkingHostId === activeHostId);
+
+  const revokeHost = useMutation({
+    ...revokeRunnerMutation(),
+    onSuccess: async () => {
+      setConfirmRevoke(false);
+      setRevokedInDialog(true);
+      await onRefresh();
+      notify(`Revoked ${activeHostName}. Request a new pairing command when you are ready.`);
+    },
+  });
 
   const activeFingerprint =
     liveHost && activeHostId ? hostCheckFingerprint(liveHost, hostEpochs[activeHostId] ?? 0) : null;
@@ -527,7 +554,8 @@ function DockerHostWizard({
       !isOnline ||
       !activeFingerprint ||
       activeCheck ||
-      checkHost.isPending
+      activeCheckError ||
+      checkingActiveHost
     ) {
       return;
     }
@@ -537,8 +565,17 @@ function DockerHostWizard({
     if (autoChecked.current === checkKey) return;
 
     autoChecked.current = checkKey;
-    checkHost.mutate({ path: { runnerId: activeHostId } });
-  }, [step, activeHostId, isOnline, activeFingerprint, activeCheck, checkHost]);
+    onRunCheck(activeHostId);
+  }, [
+    step,
+    activeHostId,
+    isOnline,
+    activeFingerprint,
+    activeCheck,
+    activeCheckError,
+    checkingActiveHost,
+    onRunCheck,
+  ]);
 
   const effectiveSource = candidates.length > 0 ? source : "new";
   const selectedCandidate = candidates.find((c) => c.runnerId === selectedCandidateId) ?? candidates[0];
@@ -653,458 +690,508 @@ function DockerHostWizard({
   const stepIndex = step === "host" ? 1 : step === "config" ? 2 : 3;
 
   return (
-    <AdaptiveOverlay
-      title={title}
-      pending={pending}
-      wide
-      onClose={onClose}
-      footer={
-        step === "host" ? (
-          <>
-            <Button variant="secondary" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="button" onClick={continueFromHost}>
-              Next: Image &amp; HTTPS
-            </Button>
-          </>
-        ) : step === "config" ? (
-          <>
-            {mode === "setup" && !savedHost ? (
-              <Button
-                variant="ghost"
-                className="mr-auto"
-                disabled={pending}
-                onClick={() => {
-                  setLockedCandidate(null);
-                  setCreatedHost(null);
-                  configureHost.reset();
-                  createRunner.reset();
-                  setStep("host");
-                }}
-              >
-                <ArrowLeft data-icon="inline-start" /> Back
+    <>
+      <AdaptiveOverlay
+        title={title}
+        pending={pending}
+        wide
+        onClose={onClose}
+        footer={
+          step === "host" ? (
+            <>
+              <Button variant="secondary" onClick={onClose}>
+                Cancel
               </Button>
-            ) : null}
-            <Button variant="secondary" disabled={pending} onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" form={formId} disabled={pending || lockedCandidateMissing}>
-              {pending ? "Saving…" : mode === "edit" ? "Save & verify" : "Save & continue to pairing"}
-            </Button>
-          </>
-        ) : (
-          <>
-            <Button variant="secondary" onClick={onClose}>
-              Done
-            </Button>
-            {isOnline && activeCheck?.ready ? (
-              <Link
-                to="/board"
-                search={{ newTask: "ephemeral" }}
-                className={buttonVariants({ variant: "default" })}
-                onClick={onClose}
-              >
-                Create ephemeral task
-              </Link>
-            ) : null}
-          </>
-        )
-      }
-    >
-      <div className="space-y-4">
-        {mode === "setup" ? (
-          <ol
-            aria-label="Setup steps"
-            className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"
-          >
-            {(
-              [
-                [1, "Dedicated host"],
-                [2, "Image & HTTPS"],
-                [3, "Pair & verify"],
-              ] as const
-            ).map(([index, label]) => (
-              <li
-                key={index}
-                aria-current={stepIndex === index ? "step" : undefined}
-                className={
-                  stepIndex === index
-                    ? "font-semibold text-foreground"
-                    : stepIndex > index
-                      ? "text-foreground"
-                      : undefined
-                }
-              >
-                {index}. {label}
-              </li>
-            ))}
-          </ol>
-        ) : null}
-
-        {step === "host" ? (
-          <div className="space-y-4">
-            <p className="text-sm text-muted-foreground">
-              A dedicated Linux machine runs rootless Docker to create fresh, ephemeral containers for Tasks.
-            </p>
-            <div className="rounded-dex-row border border-border bg-orange-tint p-3 text-sm">
-              <p className="font-medium text-foreground">Configure before pairing</p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Once saved as a Docker host, this machine is reserved for Docker management and cannot run
-                ordinary Bot sessions or CLI providers.
-              </p>
-            </div>
-
-            {candidates.length > 0 ? (
-              <RadioSegments
-                label="Host source"
-                value={effectiveSource}
-                options={[
-                  { label: `Unpaired machine (${candidates.length})`, value: "existing" },
-                  { label: "Create new host", value: "new" },
-                ]}
-                onChange={setSource}
-              />
-            ) : null}
-
-            {effectiveSource === "existing" ? (
-              <Field
-                label="Unpaired HTTPS machine"
-                hint="Only HTTPS Outbound Runners that have never received a pairing code appear here."
-              >
-                {({ id }) => (
-                  <Select
-                    id={id}
-                    className="min-h-11"
-                    value={selectedCandidate?.runnerId ?? ""}
-                    onChange={(event) => setSelectedCandidateId(event.target.value)}
-                  >
-                    {candidates.map((candidate) => (
-                      <option key={candidate.runnerId} value={candidate.runnerId}>
-                        {candidate.name}
-                      </option>
-                    ))}
-                  </Select>
-                )}
-              </Field>
-            ) : (
-              <div className="space-y-3">
-                <Field
-                  label="Host name"
-                  hint="Dex saves an unpaired HTTPS machine first, then reserves it as a Docker host before issuing any pairing code."
-                  error={triedHost ? nameError : undefined}
+              <Button type="button" onClick={continueFromHost}>
+                Next: Image &amp; HTTPS
+              </Button>
+            </>
+          ) : step === "config" ? (
+            <>
+              {mode === "setup" && !savedHost ? (
+                <Button
+                  variant="ghost"
+                  className="mr-auto"
+                  disabled={pending}
+                  onClick={() => {
+                    setLockedCandidate(null);
+                    setCreatedHost(null);
+                    configureHost.reset();
+                    createRunner.reset();
+                    setStep("host");
+                  }}
                 >
-                  {(ids) => (
-                    <Input
-                      {...ids}
+                  <ArrowLeft data-icon="inline-start" /> Back
+                </Button>
+              ) : null}
+              <Button variant="secondary" disabled={pending} onClick={onClose}>
+                Cancel
+              </Button>
+              <Button type="submit" form={formId} disabled={pending || lockedCandidateMissing}>
+                {pending ? "Saving…" : mode === "edit" ? "Save & verify" : "Save & continue to pairing"}
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button variant="secondary" onClick={onClose}>
+                Done
+              </Button>
+              {isOnline && activeCheck?.ready ? (
+                <Link
+                  to="/board"
+                  search={{ newTask: "ephemeral" }}
+                  className={buttonVariants({ variant: "default" })}
+                  onClick={onClose}
+                >
+                  Create ephemeral task
+                </Link>
+              ) : null}
+            </>
+          )
+        }
+      >
+        <div className="space-y-4">
+          {mode === "setup" ? (
+            <ol
+              aria-label="Setup steps"
+              className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"
+            >
+              {(
+                [
+                  [1, "Dedicated host"],
+                  [2, "Image & HTTPS"],
+                  [3, "Pair & verify"],
+                ] as const
+              ).map(([index, label]) => (
+                <li
+                  key={index}
+                  aria-current={stepIndex === index ? "step" : undefined}
+                  className={
+                    stepIndex === index
+                      ? "font-semibold text-foreground"
+                      : stepIndex > index
+                        ? "text-foreground"
+                        : undefined
+                  }
+                >
+                  {index}. {label}
+                </li>
+              ))}
+            </ol>
+          ) : null}
+
+          {step === "host" ? (
+            <div className="space-y-4">
+              <p className="text-sm text-muted-foreground">
+                A dedicated Linux machine runs rootless Docker to create fresh, ephemeral containers for
+                Tasks.
+              </p>
+              <div className="rounded-dex-row border border-border bg-orange-tint p-3 text-sm">
+                <p className="font-medium text-foreground">Configure before pairing</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Once saved as a Docker host, this machine is reserved for Docker management and cannot run
+                  ordinary Bot sessions or CLI providers.
+                </p>
+              </div>
+
+              {candidates.length > 0 ? (
+                <RadioSegments
+                  label="Host source"
+                  value={effectiveSource}
+                  options={[
+                    { label: `Unpaired machine (${candidates.length})`, value: "existing" },
+                    { label: "Create new host", value: "new" },
+                  ]}
+                  onChange={setSource}
+                />
+              ) : null}
+
+              {effectiveSource === "existing" ? (
+                <Field
+                  label="Unpaired HTTPS machine"
+                  hint="Only HTTPS Outbound Runners that have never received a pairing code appear here."
+                >
+                  {({ id }) => (
+                    <Select
+                      id={id}
                       className="min-h-11"
-                      maxLength={60}
-                      placeholder="Linux Docker Host"
-                      value={hostName}
-                      onChange={(event) => setHostName(event.target.value)}
-                    />
+                      value={selectedCandidate?.runnerId ?? ""}
+                      onChange={(event) => setSelectedCandidateId(event.target.value)}
+                    >
+                      {candidates.map((candidate) => (
+                        <option key={candidate.runnerId} value={candidate.runnerId}>
+                          {candidate.name}
+                        </option>
+                      ))}
+                    </Select>
                   )}
                 </Field>
-                <details className="space-y-2" open={(triedHost && Boolean(idError)) || undefined}>
-                  <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
-                    Advanced ID
-                  </summary>
+              ) : (
+                <div className="space-y-3">
                   <Field
-                    label="Runner ID"
-                    hint="Generated automatically if blank. Fixed after creation."
-                    error={customId.trim() || triedHost ? idError : undefined}
+                    label="Host name"
+                    hint="Dex saves an unpaired HTTPS machine first, then reserves it as a Docker host before issuing any pairing code."
+                    error={triedHost ? nameError : undefined}
                   >
                     {(ids) => (
                       <Input
                         {...ids}
-                        className="min-h-11 font-mono"
-                        maxLength={32}
-                        spellCheck={false}
-                        placeholder={slugifyRunnerId(hostName) || "Automatic"}
-                        value={customId}
-                        onChange={(event) => setCustomId(event.target.value)}
+                        className="min-h-11"
+                        maxLength={60}
+                        placeholder="Linux Docker Host"
+                        value={hostName}
+                        onChange={(event) => setHostName(event.target.value)}
                       />
                     )}
                   </Field>
-                </details>
-              </div>
-            )}
-
-            {pairedMachines.length > 0 ? (
-              <p className="text-xs text-muted-foreground">
-                {pairedMachines.length} already-paired ordinary{" "}
-                {pairedMachines.length === 1 ? "machine is" : "machines are"} excluded. Dex never converts an
-                ordinary machine into a Docker host automatically.
-              </p>
-            ) : null}
-          </div>
-        ) : null}
-
-        {step === "config" ? (
-          <form
-            id={formId}
-            className="space-y-4"
-            noValidate
-            onSubmit={(event) => {
-              event.preventDefault();
-              void saveConfiguration();
-            }}
-          >
-            {lockedCandidateMissing && lockedCandidate ? (
-              <div
-                role="alert"
-                className="space-y-2 rounded-dex-row border border-border bg-orange-tint p-3 text-sm"
-              >
-                <p className="font-medium text-foreground">Selected host is no longer available</p>
-                <p className="text-xs text-muted-foreground">
-                  {lockedCandidate.name} is no longer an unpaired Docker host candidate (it may have been
-                  paired or configured in another window). Go back and choose another host.
-                </p>
-              </div>
-            ) : null}
-            <div className="space-y-2 rounded-dex-row border border-border bg-card p-3">
-              <div className="space-y-1">
-                <p className="text-sm font-medium">Build the runner image on the dedicated Linux host</p>
-                <p className="text-xs text-muted-foreground">
-                  Run this command on the dedicated Linux host inside the matching Dex checkout directory
-                  using its rootless Docker daemon.
-                </p>
-              </div>
-              <RadioSegments
-                label="Image profile"
-                value={profile}
-                options={[
-                  { label: DOCKER_BUILD_PROFILES.base.label, value: "base" },
-                  { label: DOCKER_BUILD_PROFILES.dex.label, value: "dex" },
-                ]}
-                onChange={setProfile}
-              />
-              <p className="text-xs text-muted-foreground">{DOCKER_BUILD_PROFILES[profile].summary}</p>
-              <div className="dark space-y-2 rounded-lg border border-border bg-background p-3 text-foreground">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-2 text-xs font-medium">
-                    <SquareTerminal className="size-4" aria-hidden /> Dedicated Linux host · Dex checkout
-                  </span>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    aria-label="Copy build command"
-                    onClick={() => void copyBuildCommand()}
-                  >
-                    <Copy data-icon="inline-start" /> Copy
-                  </Button>
+                  <details className="space-y-2" open={(triedHost && Boolean(idError)) || undefined}>
+                    <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
+                      Advanced ID
+                    </summary>
+                    <Field
+                      label="Runner ID"
+                      hint="Generated automatically if blank. Fixed after creation."
+                      error={customId.trim() || triedHost ? idError : undefined}
+                    >
+                      {(ids) => (
+                        <Input
+                          {...ids}
+                          className="min-h-11 font-mono"
+                          maxLength={32}
+                          spellCheck={false}
+                          placeholder={slugifyRunnerId(hostName) || "Automatic"}
+                          value={customId}
+                          onChange={(event) => setCustomId(event.target.value)}
+                        />
+                      )}
+                    </Field>
+                  </details>
                 </div>
-                <code className="block font-mono text-xs wrap-anywhere select-all">
-                  {DOCKER_BUILD_PROFILES[profile].command}
-                </code>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Copy the last line printed by the build, for example{" "}
-                <Mono>{DOCKER_IMAGE_ID_EXAMPLE.slice(0, 23)}…</Mono> (full 64-character sha256 digest).
-              </p>
-            </div>
-
-            <Field
-              label="Image ID"
-              hint={
-                imageId.trim() && !imageError
-                  ? "Valid full sha256 digest. Dex pins this exact local image and never pulls images."
-                  : "Dex pins this exact local image ID (--pull=never) and never pulls from a registry."
-              }
-              error={imageId.trim() || triedConfig ? imageError : undefined}
-            >
-              {(ids) => (
-                <Input
-                  {...ids}
-                  name="imageId"
-                  className="min-h-11 font-mono"
-                  spellCheck={false}
-                  placeholder="sha256:a8f3c6b7…"
-                  value={imageId}
-                  onChange={(event) => setImageId(event.target.value)}
-                />
               )}
-            </Field>
 
-            <Field
-              label="Dex HTTPS Origin"
-              hint="The HTTPS address that containers on the Linux host use to connect back to Dex."
-              error={origin.trim() || triedConfig ? originError : undefined}
-            >
-              {(ids) => (
-                <Input
-                  {...ids}
-                  name="origin"
-                  type="url"
-                  className="min-h-11"
-                  spellCheck={false}
-                  placeholder="https://dex.example.org"
-                  value={origin}
-                  onChange={(event) => setOrigin(event.target.value)}
-                />
-              )}
-            </Field>
-
-            {createRunner.isError ? (
-              <Failure title="Could not create dedicated host" error={createRunner.error} />
-            ) : null}
-            {configureHost.isError ? (
-              <Failure title="Could not save Docker host" error={configureHost.error} />
-            ) : null}
-          </form>
-        ) : null}
-
-        {step === "pair" && activeHostId ? (
-          <div className="space-y-4" aria-live="polite">
-            <div className="space-y-2 rounded-dex-row border border-border bg-card p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm font-medium wrap-anywhere">{activeHostName}</p>
-                <StatusBadge
-                  size="sm"
-                  status={activeCheck?.ready ? "done" : "needs_attention"}
-                  label={classifyDockerHostStatus({ online: isOnline, paired: isPaired }, activeCheck).label}
-                  tone={classifyDockerHostStatus({ online: isOnline, paired: isPaired }, activeCheck).tone}
-                />
-              </div>
-              <ul className="space-y-1.5 text-xs">
-                <StageItem state="done" label="Saved and reserved as Docker management host" />
-                <StageItem
-                  state={isOnline ? "done" : "pending"}
-                  label={
-                    isOnline
-                      ? "Connected online to Dex"
-                      : isPaired
-                        ? "Host is already paired but currently offline"
-                        : "Waiting for host to pair and come online"
-                  }
-                />
-                <StageItem
-                  state={
-                    !isOnline
-                      ? "idle"
-                      : checkHost.isPending
-                        ? "pending"
-                        : activeCheck?.ready
-                          ? "done"
-                          : activeCheck || checkHost.isError
-                            ? "error"
-                            : "idle"
-                  }
-                  label={
-                    !isOnline
-                      ? "Host checks (Linux agent, rootless Docker, pinned image — run once online)"
-                      : checkHost.isPending
-                        ? "Checking Linux dex-agent, rootless Docker, and pinned image…"
-                        : activeCheck?.ready
-                          ? "Host checks passed (Linux agent, rootless Docker, and pinned image verified)"
-                          : activeCheck
-                            ? activeCheck.message
-                            : "Run host checks"
-                  }
-                />
-              </ul>
-              {isOnline && activeCheck?.ready ? (
+              {pairedMachines.length > 0 ? (
                 <p className="text-xs text-muted-foreground">
-                  Host checks only verify this Linux host. Creating a Task does not test {activeOrigin} yet;
-                  when multiple online hosts exist, starting delivery picks the least-loaded host, so confirm
-                  the assigned host after the Task starts.
+                  {pairedMachines.length} already-paired ordinary{" "}
+                  {pairedMachines.length === 1 ? "machine is" : "machines are"} excluded. Dex never converts
+                  an ordinary machine into a Docker host automatically.
                 </p>
               ) : null}
             </div>
+          ) : null}
 
-            {isOnline && activeCheck ? (
-              <div className="space-y-2 rounded-dex-row border border-border p-3">
-                <p className="text-xs font-medium text-muted-foreground">Host verification</p>
-                <ul className="space-y-1 text-xs">
-                  <StageItem
-                    state={activeCheck.linuxAgent ? "done" : "error"}
-                    label="Current Linux dex-agent"
-                  />
-                  <StageItem
-                    state={activeCheck.linuxAgent ? (activeCheck.rootlessDocker ? "done" : "error") : "idle"}
-                    label="Dedicated rootless Docker daemon"
-                  />
-                  <StageItem
-                    state={
-                      activeCheck.linuxAgent && activeCheck.rootlessDocker
-                        ? activeCheck.imagePresent
-                          ? "done"
-                          : "error"
-                        : "idle"
-                    }
-                    label="Pinned local image available"
-                  />
-                </ul>
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={checkHost.isPending}
-                    onClick={() => checkHost.mutate({ path: { runnerId: activeHostId } })}
-                  >
-                    {checkHost.isPending ? <Spinner /> : <RefreshCw data-icon="inline-start" />}
-                    Re-check
-                  </Button>
-                  {!activeCheck.ready ? (
+          {step === "config" ? (
+            <form
+              id={formId}
+              className="space-y-4"
+              noValidate
+              onSubmit={(event) => {
+                event.preventDefault();
+                void saveConfiguration();
+              }}
+            >
+              {lockedCandidateMissing && lockedCandidate ? (
+                <div
+                  role="alert"
+                  className="space-y-2 rounded-dex-row border border-border bg-orange-tint p-3 text-sm"
+                >
+                  <p className="font-medium text-foreground">Selected host is no longer available</p>
+                  <p className="text-xs text-muted-foreground">
+                    {lockedCandidate.name} is no longer an unpaired Docker host candidate (it may have been
+                    paired or configured in another window). Go back and choose another host.
+                  </p>
+                </div>
+              ) : null}
+              <div className="space-y-2 rounded-dex-row border border-border bg-card p-3">
+                <div className="space-y-1">
+                  <p className="text-sm font-medium">Build the runner image on the dedicated Linux host</p>
+                  <p className="text-xs text-muted-foreground">
+                    Run this command on the dedicated Linux host inside the matching Dex checkout directory
+                    using its rootless Docker daemon.
+                  </p>
+                </div>
+                <RadioSegments
+                  label="Image profile"
+                  value={profile}
+                  options={[
+                    { label: DOCKER_BUILD_PROFILES.base.label, value: "base" },
+                    { label: DOCKER_BUILD_PROFILES.dex.label, value: "dex" },
+                  ]}
+                  onChange={setProfile}
+                />
+                <p className="text-xs text-muted-foreground">{DOCKER_BUILD_PROFILES[profile].summary}</p>
+                <div className="dark space-y-2 rounded-lg border border-border bg-background p-3 text-foreground">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-2 text-xs font-medium">
+                      <SquareTerminal className="size-4" aria-hidden /> Dedicated Linux host · Dex checkout
+                    </span>
                     <Button
                       type="button"
                       size="sm"
-                      variant="ghost"
-                      onClick={() => {
-                        setStep("config");
-                      }}
+                      variant="outline"
+                      aria-label="Copy build command"
+                      onClick={() => void copyBuildCommand()}
                     >
-                      Edit image / origin
+                      <Copy data-icon="inline-start" /> Copy
                     </Button>
-                  ) : null}
+                  </div>
+                  <code className="block font-mono text-xs wrap-anywhere select-all">
+                    {DOCKER_BUILD_PROFILES[profile].command}
+                  </code>
                 </div>
+                <p className="text-xs text-muted-foreground">
+                  Copy the last line printed by the build, for example{" "}
+                  <Mono>{DOCKER_IMAGE_ID_EXAMPLE.slice(0, 23)}…</Mono> (full 64-character sha256 digest).
+                </p>
               </div>
-            ) : null}
 
-            {checkHost.isError ? (
-              <Failure
-                title="Could not verify Docker host"
-                error={checkHost.error}
-                retry={() => checkHost.mutate({ path: { runnerId: activeHostId } })}
-              />
-            ) : null}
+              <Field
+                label="Image ID"
+                hint={
+                  imageId.trim() && !imageError
+                    ? "Valid full sha256 digest. Dex pins this exact local image and never pulls images."
+                    : "Dex pins this exact local image ID (--pull=never) and never pulls from a registry."
+                }
+                error={imageId.trim() || triedConfig ? imageError : undefined}
+              >
+                {(ids) => (
+                  <Input
+                    {...ids}
+                    name="imageId"
+                    className="min-h-11 font-mono"
+                    spellCheck={false}
+                    placeholder="sha256:a8f3c6b7…"
+                    value={imageId}
+                    onChange={(event) => setImageId(event.target.value)}
+                  />
+                )}
+              </Field>
 
-            {!isOnline ? (
-              isPaired ? (
-                <div className="space-y-2 rounded-dex-row border border-border bg-card p-3 text-xs text-muted-foreground">
-                  <p className="text-sm font-medium text-foreground">Reconnect this paired Docker host</p>
-                  <p>
-                    This host already has a pairing credential, so Dex cannot issue a new pairing code without
-                    revoking it first.
-                  </p>
-                  <p>
-                    On the dedicated Linux host, check and restart the <Mono>dex-agent</Mono> user service
-                    (for example <Mono>systemctl --user status dex-agent</Mono> and{" "}
-                    <Mono>systemctl --user restart dex-agent</Mono>) and confirm HTTPS access to{" "}
-                    <Mono>{activeOrigin}</Mono>. To pair from scratch instead, revoke this machine manually in
-                    Settings → Runners first.
-                  </p>
-                  <p className="flex items-center gap-2 pt-1">
-                    <Spinner /> Waiting for {activeHostName} to reconnect. Host checks will run again
-                    automatically once it comes online.
-                  </p>
+              <Field
+                label="Dex HTTPS Origin"
+                hint="The HTTPS address that containers on the Linux host use to connect back to Dex."
+                error={origin.trim() || triedConfig ? originError : undefined}
+              >
+                {(ids) => (
+                  <Input
+                    {...ids}
+                    name="origin"
+                    type="url"
+                    className="min-h-11"
+                    spellCheck={false}
+                    placeholder="https://dex.example.org"
+                    value={origin}
+                    onChange={(event) => setOrigin(event.target.value)}
+                  />
+                )}
+              </Field>
+
+              {createRunner.isError ? (
+                <Failure title="Could not create dedicated host" error={createRunner.error} />
+              ) : null}
+              {configureHost.isError ? (
+                <Failure title="Could not save Docker host" error={configureHost.error} />
+              ) : null}
+            </form>
+          ) : null}
+
+          {step === "pair" && activeHostId ? (
+            <div className="space-y-4" aria-live="polite">
+              <div className="space-y-2 rounded-dex-row border border-border bg-card p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm font-medium wrap-anywhere">{activeHostName}</p>
+                  <StatusBadge
+                    size="sm"
+                    status={activeCheck?.ready ? "done" : "needs_attention"}
+                    label={
+                      classifyDockerHostStatus({ online: isOnline, paired: isPaired }, activeCheck).label
+                    }
+                    tone={classifyDockerHostStatus({ online: isOnline, paired: isPaired }, activeCheck).tone}
+                  />
                 </div>
-              ) : (
-                <div className="space-y-2">
-                  <RunnerInstall runnerId={activeHostId} origin={activeOrigin} dedicatedDocker autoIssue />
-                  <p className="flex items-center gap-2 text-xs text-muted-foreground">
-                    <Spinner /> Waiting for {activeHostName} to connect. You can close this dialog and resume
-                    pairing later from Docker Hosts.
+                <ul className="space-y-1.5 text-xs">
+                  <StageItem state="done" label="Saved and reserved as Docker management host" />
+                  <StageItem
+                    state={isOnline ? "done" : "pending"}
+                    label={
+                      isOnline
+                        ? "Connected online to Dex"
+                        : isPaired
+                          ? "Host is already paired but currently offline"
+                          : "Waiting for host to pair and come online"
+                    }
+                  />
+                  <StageItem
+                    state={
+                      !isOnline
+                        ? "idle"
+                        : checkingActiveHost
+                          ? "pending"
+                          : activeCheck?.ready
+                            ? "done"
+                            : activeCheck || activeCheckError
+                              ? "error"
+                              : "idle"
+                    }
+                    label={
+                      !isOnline
+                        ? "Host checks (Linux agent, rootless Docker, pinned image — run once online)"
+                        : checkingActiveHost
+                          ? "Checking Linux dex-agent, rootless Docker, and pinned image…"
+                          : activeCheck?.ready
+                            ? "Host checks passed (Linux agent, rootless Docker, and pinned image verified)"
+                            : activeCheck
+                              ? activeCheck.message
+                              : activeCheckError
+                                ? "Host check failed"
+                                : "Run host checks"
+                    }
+                  />
+                </ul>
+                {isOnline && activeCheck?.ready ? (
+                  <p className="text-xs text-muted-foreground">
+                    Host checks only verify this Linux host. Creating a Task does not test {activeOrigin} yet;
+                    when multiple online hosts exist, starting delivery picks the least-loaded host, so
+                    confirm the assigned host after the Task starts.
                   </p>
+                ) : null}
+              </div>
+
+              {isOnline && activeCheck ? (
+                <div className="space-y-2 rounded-dex-row border border-border p-3">
+                  <p className="text-xs font-medium text-muted-foreground">Host verification</p>
+                  <ul className="space-y-1 text-xs">
+                    <StageItem
+                      state={activeCheck.linuxAgent ? "done" : "error"}
+                      label="Current Linux dex-agent"
+                    />
+                    <StageItem
+                      state={
+                        activeCheck.linuxAgent ? (activeCheck.rootlessDocker ? "done" : "error") : "idle"
+                      }
+                      label="Dedicated rootless Docker daemon"
+                    />
+                    <StageItem
+                      state={
+                        activeCheck.linuxAgent && activeCheck.rootlessDocker
+                          ? activeCheck.imagePresent
+                            ? "done"
+                            : "error"
+                          : "idle"
+                      }
+                      label="Pinned local image available"
+                    />
+                  </ul>
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={checkingActiveHost}
+                      onClick={() => onRunCheck(activeHostId)}
+                    >
+                      {checkingActiveHost ? <Spinner /> : <RefreshCw data-icon="inline-start" />}
+                      Re-check
+                    </Button>
+                    {!activeCheck.ready ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          setStep("config");
+                        }}
+                      >
+                        Edit image / origin
+                      </Button>
+                    ) : null}
+                  </div>
                 </div>
-              )
-            ) : null}
-          </div>
-        ) : null}
-      </div>
-    </AdaptiveOverlay>
+              ) : null}
+
+              {activeCheckError ? (
+                <Failure
+                  title="Could not verify Docker host"
+                  error={activeCheckError}
+                  retry={() => onRunCheck(activeHostId)}
+                />
+              ) : null}
+
+              {!isOnline ? (
+                isPaired ? (
+                  <div className="space-y-2 rounded-dex-row border border-border bg-card p-3 text-xs text-muted-foreground">
+                    <p className="text-sm font-medium text-foreground">Reconnect this paired Docker host</p>
+                    <p>
+                      This host already has a pairing credential, so Dex cannot issue a new pairing code
+                      without revoking it first.
+                    </p>
+                    <p>
+                      On the dedicated Linux host, check and restart the <Mono>dex-agent</Mono> user service
+                      (for example <Mono>systemctl --user status dex-agent</Mono> and{" "}
+                      <Mono>systemctl --user restart dex-agent</Mono>) and confirm HTTPS access to{" "}
+                      <Mono>{activeOrigin}</Mono>.
+                    </p>
+                    <p className="flex items-center gap-2 pt-1">
+                      <Spinner /> Waiting for {activeHostName} to reconnect. Host checks will run again
+                      automatically once it comes online.
+                    </p>
+                    <div className="border-t border-border pt-2">
+                      <p className="mb-2">
+                        Lost the local credential on this host? Revoke the current credential only if you will
+                        re-pair the same Linux host with the same rootless Docker daemon and data store.
+                      </p>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          revokeHost.reset();
+                          setConfirmRevoke(true);
+                        }}
+                      >
+                        Revoke credential to re-pair
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {revokedInDialog ? (
+                      <p className="text-xs text-muted-foreground">
+                        Credential revoked. Request a new pairing command below when you are ready to re-pair
+                        on the same dedicated Linux host and rootless Docker daemon.
+                      </p>
+                    ) : null}
+                    <RunnerInstall
+                      runnerId={activeHostId}
+                      origin={activeOrigin}
+                      dedicatedDocker
+                      autoIssue={!revokedInDialog}
+                    />
+                    <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <Spinner /> Waiting for {activeHostName} to connect. You can close this dialog and
+                      resume pairing later from Docker Hosts.
+                    </p>
+                  </div>
+                )
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      </AdaptiveOverlay>
+      {confirmRevoke && activeHostId ? (
+        <Confirm
+          title={`Revoke credential for ${activeHostName}?`}
+          description="This invalidates the current credential so you can pair again. Only re-pair on the same dedicated Linux host with the same rootless Docker daemon and data store. If you are replacing the daemon or moving to another host, destroy its managed Docker instances first. Dex will not issue a new pairing code until you request one."
+          confirmLabel="Revoke credential"
+          pending={revokeHost.isPending}
+          error={revokeHost.error}
+          onCancel={() => {
+            revokeHost.reset();
+            setConfirmRevoke(false);
+          }}
+          onConfirm={() => revokeHost.mutate({ path: { runnerId: activeHostId } })}
+        />
+      ) : null}
+    </>
   );
 }
 

@@ -50,7 +50,11 @@ image ID and never pulls an image during provisioning.
    dedicated socket by default. Keep the Docker CLI and its configuration under
    Owner control.
 
-Dex keeps a management host reserved after configuration. Use the Outbound Runner pairing API to revoke or renew its device identity. Keep the same Docker
+Dex keeps a management host reserved after configuration. If an already-paired
+offline host lost its local credential, open **Reconnect** in **Settings →
+Runners → Docker Hosts** to confirm revoking its credential, then request a new
+pairing command manually (Dex never revokes or issues a new code automatically).
+You can also use the Outbound Runner pairing API directly. Keep the same Docker
 daemon and data store when you renew. Destroy its managed Runners before you
 replace the daemon or move the registration to another host.
 
