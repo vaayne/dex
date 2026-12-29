@@ -1013,10 +1013,9 @@ test("keeps desktop tablet layout and composer focus while typing and rotating",
     await composer.tap();
 
     // When the soft keyboard reduces the height below 500px, the tablet keeps desktop layout and focus.
+    /* eslint-disable no-await-in-loop -- sequential viewport resizes on one page */
     for (const height of [671, 500, 499, 480, 1152]) {
-      // eslint-disable-next-line no-await-in-loop -- sequential viewport resizes on one page
       await page.setViewportSize({ width: 768, height });
-      // eslint-disable-next-line no-await-in-loop -- wait two frames for layout
       await page.evaluate(
         () =>
           new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
@@ -1025,6 +1024,7 @@ test("keeps desktop tablet layout and composer focus while typing and rotating",
       expect(await show.isVisible()).toBe(true);
       expect(await composer.evaluate((field) => field === document.activeElement)).toBe(true);
     }
+    /* eslint-enable no-await-in-loop */
 
     // Rotating to landscape (>= 1024px) docks the desktop sidebar; rotating back to portrait collapses to 0px.
     await page.setViewportSize({ width: 1152, height: 768 });
