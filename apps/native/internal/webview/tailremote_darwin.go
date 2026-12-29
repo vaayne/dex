@@ -64,7 +64,7 @@ func validViewerToken(token string) bool {
 
 func dexTailRemoteRecall(self objc.ID, _ objc.SEL, _ objc.ID) {
 	if w := dexWebViews[self]; w != nil && w.view != 0 {
-		w.command("hostEvent", `{"name":"dex-native-back","detail":true}`)
+		w.command("hostEvent", `{"name":"dex-native-tailremote-recall","detail":true}`)
 	}
 }
 
@@ -90,14 +90,14 @@ func (w *dexAppleWebView) updateViewerRecall(frame dexRect, recall bool) {
 		bg := dexClass("UIColor").Send(dexSel("colorWithRed:green:blue:alpha:"), 0.12, 0.12, 0.12, 0.72)
 		btn.Send(dexSel("setBackgroundColor:"), bg)
 		layer := btn.Send(dexSel("layer"))
-		layer.Send(dexSel("setCornerRadius:"), 18.0)
+		layer.Send(dexSel("setCornerRadius:"), 22.0)
 		layer.Send(dexSel("setMasksToBounds:"), true)
 		btn.Send(dexSel("setAccessibilityLabel:"), dexNSString("Show desktop controls"))
 		btn.Send(dexSel("addTarget:action:forControlEvents:"), w.delegate, dexSel("dexTailRemoteRecall:"), uintptr(1<<6))
 		w.view.Send(dexSel("addSubview:"), btn)
 		w.viewerRecall = btn
 	}
-	const btnW, btnH, inset = 44.0, 36.0, 8.0
+	const btnW, btnH, inset = 44.0, 44.0, 8.0
 	x := frame.X + frame.Width - btnW - inset
 	if x < frame.X+inset {
 		x = frame.X + inset

@@ -371,7 +371,7 @@ public final class WorkspaceView extends FrameLayout {
         }
         float density = getResources().getDisplayMetrics().density;
         int btnW = Math.round(44 * density);
-        int btnH = Math.round(36 * density);
+        int btnH = Math.round(44 * density);
         int inset = Math.round(8 * density);
         if (viewerRecall == null) {
             TextView pill = new TextView(getContext());
@@ -384,9 +384,9 @@ public final class WorkspaceView extends FrameLayout {
             pill.setElevation(8 * density);
             GradientDrawable bg = new GradientDrawable();
             bg.setColor(Color.argb(184, 30, 30, 30));
-            bg.setCornerRadius(18 * density);
+            bg.setCornerRadius(22 * density);
             pill.setBackground(bg);
-            pill.setOnClickListener(v -> hostEvent("{\"name\":\"dex-native-back\",\"detail\":true}"));
+            pill.setOnClickListener(v -> hostEvent("{\"name\":\"dex-native-tailremote-recall\",\"detail\":true}"));
             viewerRecall = pill;
             addView(viewerRecall);
         }

@@ -312,14 +312,20 @@ test("native mobile fullscreen hides toolbar with unobstructed recall and no rec
     expect(Math.abs(viewerLandscape.height - (390 - 21))).toBeLessThan(1);
     expect((await readTailRemoteMessages(page)).filter((m) => m.url).length).toBe(2);
 
-    // Native recall tap dispatches dex-native-back -> exits fullscreen without reconnecting,
-    // clears recall flag, and restores Chat, Reconnect, Switch connection, and Close.
+    // Native recall tap dispatches idempotent dex-native-tailremote-recall; dispatching it twice
+    // consecutively exits fullscreen without reconnecting, keeps desktop visible, and sends no close message.
+    const beforeLandscapeRecall = (await readTailRemoteMessages(page)).length;
     await page.evaluate(() => {
-      window.dispatchEvent(new CustomEvent("dex-native-back", { detail: true }));
+      window.dispatchEvent(new CustomEvent("dex-native-tailremote-recall", { detail: true }));
+      window.dispatchEvent(new CustomEvent("dex-native-tailremote-recall", { detail: true }));
     });
     await expect.poll(() => view.getAttribute("data-immersive")).toBe("false");
     await expect.poll(async () => Boolean((await readTailRemoteMessages(page)).at(-1)?.recall)).toBe(false);
-    expect((await readTailRemoteMessages(page)).filter((m) => m.url).length).toBe(2);
+    expect(await view.count()).toBe(1);
+    expect(await viewer.isVisible()).toBe(true);
+    const messagesAfterDoubleRecall = (await readTailRemoteMessages(page)).slice(beforeLandscapeRecall);
+    expect(messagesAfterDoubleRecall.some((m) => Boolean(m.url))).toBe(false);
+    expect(messagesAfterDoubleRecall.some((m) => !m.url && !m.width && !m.height)).toBe(false);
 
     // Regression: in 844x390 landscape Chat sheet + expanded Switch connection, Viewer must stay strictly
     // above .chat-handle (both DOM box and posted native frame) with no reconnect.
@@ -360,7 +366,7 @@ test("native mobile fullscreen hides toolbar with unobstructed recall and no rec
     await expect.poll(() => view.getAttribute("data-layout")).toBe("full");
     expect((await readTailRemoteMessages(page)).filter((m) => m.url).length).toBe(2);
 
-    // Also verify portrait fullscreen recall via native Back without reconnecting.
+    // Also verify portrait fullscreen double-recall is idempotent and keeps connection alive without close.
     await page.setViewportSize({ width: 390, height: 844 });
     await page.evaluate(() => {
       window.dispatchEvent(
@@ -371,11 +377,17 @@ test("native mobile fullscreen hides toolbar with unobstructed recall and no rec
     });
     await view.getByRole("button", { name: "Full screen", exact: true }).click();
     await expect.poll(() => view.getAttribute("data-immersive")).toBe("true");
+    const beforePortraitRecall = (await readTailRemoteMessages(page)).length;
     await page.evaluate(() => {
-      window.dispatchEvent(new CustomEvent("dex-native-back", { detail: true }));
+      window.dispatchEvent(new CustomEvent("dex-native-tailremote-recall", { detail: true }));
+      window.dispatchEvent(new CustomEvent("dex-native-tailremote-recall", { detail: true }));
     });
     await expect.poll(() => view.getAttribute("data-immersive")).toBe("false");
-    expect((await readTailRemoteMessages(page)).filter((m) => m.url).length).toBe(2);
+    expect(await view.count()).toBe(1);
+    expect(await viewer.isVisible()).toBe(true);
+    const messagesAfterPortraitRecall = (await readTailRemoteMessages(page)).slice(beforePortraitRecall);
+    expect(messagesAfterPortraitRecall.some((m) => Boolean(m.url))).toBe(false);
+    expect(messagesAfterPortraitRecall.some((m) => !m.url && !m.width && !m.height)).toBe(false);
 
     // Reconnect failure allows switching connection and recovering cleanly.
     failDesktop = true;

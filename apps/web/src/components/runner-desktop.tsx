@@ -31,6 +31,7 @@ import {
   postNativeHost,
   supportsNativeTailRemoteRecall,
   useNativeBackOverlay,
+  useNativeTailRemoteRecall,
 } from "../lib/native-host";
 import "./runner-desktop.css";
 
@@ -294,6 +295,8 @@ export function RunnerDesktop({
   const showWebRecallBar = hideToolbar && !nativeRecall;
   const showSwitcher = hasMultipleAddresses && switcherOpen && !hideToolbar;
   const framed = active || Boolean(onClose);
+
+  useNativeTailRemoteRecall(canImmersive, () => setImmersive(false));
 
   const body = !online ? (
     <p>{runnerName} is offline. Reconnect the Runner and try again.</p>

@@ -153,6 +153,18 @@ export function useNativeBackOverlay(open: boolean, onBack: () => void) {
   }, [open]);
 }
 
+export function useNativeTailRemoteRecall(active: boolean, onRecall: () => void) {
+  const recall = useEffectEvent(onRecall);
+
+  useEffect(() => {
+    if (!active) return;
+    const handle = () => recall();
+    window.addEventListener("dex-native-tailremote-recall", handle);
+
+    return () => window.removeEventListener("dex-native-tailremote-recall", handle);
+  }, [active]);
+}
+
 declare global {
   interface Window {
     webkit?: { messageHandlers?: { dexHost?: { postMessage(json: string): void } } };
