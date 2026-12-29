@@ -94,7 +94,7 @@ func TestUserAndAdminIsolateEphemeralTaskRunners(t *testing.T) {
 	srv := httptest.NewServer(instance.Handler())
 	t.Cleanup(srv.Close)
 
-	request := func(token, method, path string, input any, want int, output any) []byte {
+	request := func(token, method, path string, input any, want int, output any) {
 		t.Helper()
 		var encoded []byte
 		if input != nil {
@@ -127,7 +127,6 @@ func TestUserAndAdminIsolateEphemeralTaskRunners(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		return body
 	}
 
 	// 1. Docker host list is admin-only.

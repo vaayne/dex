@@ -8,6 +8,7 @@ export const collaboratorHint = "Bots share read and write access in the contain
 export function useTaskDockerHosts(enabled = true) {
   const health = useQuery(getHealthOptions());
   const isAdmin = health.data?.role === "admin";
+
   return useQuery({
     queryKey: [...listDockerRunnerHostsQueryKey(), "task-owner"],
     queryFn: async ({ signal }) => {
