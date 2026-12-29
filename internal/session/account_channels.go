@@ -261,14 +261,38 @@ func (s *Service) CanSendAccountChannelReply(ctx context.Context, runtime, id st
 	if err != nil {
 		return false, err
 	}
-	binding, err := q.AccountChannelInput(ctx, sqlc.AccountChannelInputParams{ID: row.SourceSubmissionID.String, SessionID: conv.ID, UserID: conv.UserID})
+	sourceID := row.SourceSubmissionID.String
+	sourceConv := conv
+	binding, err := q.AccountChannelInput(ctx, sqlc.AccountChannelInputParams{ID: sourceID, SessionID: sourceConv.ID, UserID: sourceConv.UserID})
+	if errors.Is(err, sql.ErrNoRows) && row.Kind == "question" {
+		if cur, sErr := q.GetSubmission(ctx, sourceID); sErr == nil {
+			seen := make(map[string]bool, 4)
+			for range maxLineageDepth {
+				if cur.Source == db.SourceUser || !cur.ParentRequestID.Valid || seen[cur.ID] {
+					break
+				}
+				seen[cur.ID] = true
+				parent, pErr := q.GetSubmission(ctx, cur.ParentRequestID.String)
+				if pErr != nil {
+					break
+				}
+				cur = parent
+			}
+			if cur.Source == db.SourceUser && cur.UserID == conv.UserID {
+				if rootConv, rErr := q.GetSession(ctx, cur.SessionID); rErr == nil && rootConv.UserID == conv.UserID {
+					sourceID, sourceConv = cur.ID, rootConv
+					binding, err = q.AccountChannelInput(ctx, sqlc.AccountChannelInputParams{ID: sourceID, SessionID: sourceConv.ID, UserID: sourceConv.UserID})
+				}
+			}
+		}
+	}
 	if errors.Is(err, sql.ErrNoRows) || err == nil && binding.RuntimeID != runtime {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	if _, err := s.accountChannelGrant(ctx, q, conv, row.SourceSubmissionID.String); errors.Is(err, s.accountChannels.Denied) {
+	if _, err := s.accountChannelGrant(ctx, q, sourceConv, sourceID); errors.Is(err, s.accountChannels.Denied) {
 		if err := q.FailOutboxMessage(ctx, sqlc.FailOutboxMessageParams{ID: id, Reason: s.accountChannels.Denied.Error()}); err != nil {
 			return false, err
 		}

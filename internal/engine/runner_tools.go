@@ -373,7 +373,26 @@ func AccountRunnerTools(runtime string, cli CLITools, open func(context.Context,
 		return base.Execute(ctx, args, hostToolAPI{ToolExecutionAPI: api, execution: execution})
 	}
 
-	extension := &Extension{Name: "runner-coding-tools"}
+	extension := &Extension{
+		Name: "runner-coding-tools",
+		Sections: []*durable.PromptSection{
+			cli.ExposeSection(&durable.PromptSection{
+				Key: "runner-tools",
+				Render: func(ctx context.Context, _ durable.PromptInput) (*string, error) {
+					project, connected := CLIProjectForTool(ctx)
+					if !connected {
+						return nil, nil
+					}
+					id := project.RunnerID
+					if project.Remote {
+						return new(fmt.Sprintf("Your workdir is on Runner %s at %q. Use runner_read, runner_write, runner_edit, and runner_bash for all file and shell work. Omit runnerId to start in the workdir."+
+							cliDirectRunnerTools, id, project.Cwd)), nil
+					}
+					return new(formatRunnerPrompt("", id) + cliDirectRunnerTools), nil
+				},
+			}),
+		},
+	}
 	for _, base := range []*durable.ToolRegistration{readTool, writeTool, editTool, bash} {
 		b := base
 		name := "runner_" + b.Name

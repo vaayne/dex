@@ -48,6 +48,41 @@ func ModelToolAssistant(task durable.RawTask, callID string) (durable.EntryID, e
 	return input.Assistant, nil
 }
 
+// ModelToolAssistantTx resolves the model assistant entry for a direct or nested (e.g. codemode) tool call.
+func ModelToolAssistantTx(tx durable.Tx, task durable.RawTask, callID string) (durable.EntryID, error) {
+	cur, curCallID := task, callID
+	for range 8 {
+		if cur.Kind != ToolTask.Kind() {
+			return 0, nil
+		}
+		input, err := durable.FromJSONValue[toolInput](cur.Input)
+		if err != nil {
+			return 0, err
+		}
+		if input.Kind == "model" {
+			if input.CallID != curCallID {
+				return 0, nil
+			}
+			return input.Assistant, nil
+		}
+		if input.Parent == 0 || input.ParentCallID == "" {
+			return 0, nil
+		}
+		if input.Call != nil && input.Call.ID != "" && input.Call.ID != curCallID {
+			return 0, nil
+		}
+		parent, err := tx.Task(input.Parent)
+		if err != nil {
+			return 0, err
+		}
+		if parent == nil || parent.ConversationID != task.ConversationID || parent.AbortRequested {
+			return 0, nil
+		}
+		cur, curCallID = *parent, input.ParentCallID
+	}
+	return 0, nil
+}
+
 type toolCheckpoint struct {
 	Phase         string              `json:"phase"`
 	Arguments     durable.JSONObject  `json:"arguments,omitempty"`

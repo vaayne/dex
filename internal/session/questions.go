@@ -158,7 +158,7 @@ func (s *Service) askIn(ctx context.Context, q *sqlc.Queries, r engine.TaskConte
 	var conv sqlc.Session
 	var source sqlc.Submission
 	if s.accountTasks != nil {
-		if action != nil || s.accountTasks.ToolSource == nil {
+		if s.accountTasks.ToolSource == nil {
 			return QuestionInfo{}, 0, ErrQuestionInvalid
 		}
 		var err error
@@ -166,7 +166,17 @@ func (s *Service) askIn(ctx context.Context, q *sqlc.Queries, r engine.TaskConte
 		if err != nil {
 			return QuestionInfo{}, 0, err
 		}
-		if source.UserID != conv.UserID || conv.ParentID.Valid || (source.Source != db.SourceUser && (source.Source != db.SourceTask || planID <= 0)) {
+		if source.UserID != conv.UserID {
+			return QuestionInfo{}, 0, ErrQuestionInvalid
+		}
+		if action != nil {
+			if _, err := q.AccountAdminEpoch(ctx, conv.UserID); err != nil {
+				return QuestionInfo{}, 0, ErrQuestionInvalid
+			}
+		}
+		switch source.Source {
+		case db.SourceUser, db.SourceParent, db.SourceChild, db.SourceTask:
+		default:
 			return QuestionInfo{}, 0, ErrQuestionInvalid
 		}
 	}

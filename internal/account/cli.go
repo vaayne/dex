@@ -16,6 +16,8 @@ import (
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/runner"
+	"github.com/vaayne/dex/internal/session"
+	"github.com/vaayne/dex/internal/task"
 )
 
 type cliAuthorization struct {
@@ -283,8 +285,20 @@ func (c *Chat) runCLITurn(ctx context.Context, request engine.CLIRequest, stream
 			AccountModel: a.Model, AccountGrant: request.AccountGrant, AccountOrigin: request.Origin, AccountSource: request.Source,
 			RunInputIDs: []string{request.RequestID},
 		}
+		cliInput := engine.Input{
+			Origin:       request.Origin,
+			Source:       request.Source,
+			Child:        s.ParentID.Valid,
+			FrontDesk:    s.ChannelKey == session.MainKey && !s.ParentID.Valid,
+			ReportToMain: !s.ParentID.Valid && s.ChannelKey != session.MainKey,
+		}
+		if request.Origin == "task" {
+			cliInput.TaskDelivery = true
+		} else if delivery, active, dErr := task.ActiveDeliveryTask(ctx, c.q, s.ID); dErr == nil && active && delivery.UserID == s.UserID && delivery.ResponsibleSessionID.Int64 == s.ID {
+			cliInput.TaskDelivery = true
+		}
 		hooks.Revoke, err = c.bots.GrantAccountCLIMCP(ctx, c.cliMCP, source, &pin,
-			engine.AccountCLITurn{User: c.user, Runner: a.Runner.ID, Authorize: check, Dispatched: dispatched.Load})
+			engine.AccountCLITurn{User: c.user, Runner: a.Runner.ID, Input: cliInput, Authorize: check, Dispatched: dispatched.Load})
 		if err != nil {
 			return "", "Dex could not grant the CLI tool scope."
 		}

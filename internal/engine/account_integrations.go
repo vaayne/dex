@@ -43,7 +43,7 @@ func (a *Bots) accountIntegrationTools(runtime string, cli CLITools) *Extension 
 		return nil
 	}
 	wrapSkill := func(base *durable.ToolRegistration, name, description string) *durable.ToolRegistration {
-		wrapped := a.files(runtime, nil).wrapSkillFileTool(builtinSkillStore{}, base, name, description)
+		wrapped := a.files(runtime, nil).wrapSkillFileTool(builtinSkills, base, name, description)
 		execute := wrapped.Execute
 		runSkill := func(ctx context.Context, source TaskContext, args any, api durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
 			if err := check(ctx, source); err != nil {
@@ -59,7 +59,7 @@ func (a *Bots) accountIntegrationTools(runtime string, cli CLITools) *Extension 
 				return durable.ToolExecutionResult{}, err
 			}
 			scope, _, _ := strings.Cut(input.Path, "/")
-			if scope != "agent" && scope != "dex" {
+			if scope != "agent" && scope != "dex" && (name != "skill_read" || scope != "builtin") {
 				return durable.ToolExecutionResult{}, ErrInvalidInput
 			}
 			if err := a.CheckAccountSkillDirs(runtime); err != nil {

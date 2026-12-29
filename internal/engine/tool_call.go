@@ -176,7 +176,7 @@ func accountToolContext(ctx context.Context, api durable.ToolExecutionAPI, botID
 		if task == nil || task.ConversationID != api.ConversationID() || task.AbortRequested {
 			return nil, errChatGrant
 		}
-		assistant, err := harness.ModelToolAssistant(*task, api.CallID())
+		assistant, err := harness.ModelToolAssistantTx(tx, *task, api.CallID())
 		if err != nil || assistant == 0 {
 			return nil, errChatGrant
 		}

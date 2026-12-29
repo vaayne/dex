@@ -99,6 +99,14 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 			if err := json.Unmarshal([]byte(grant), &auth); err != nil {
 				return nil
 			}
+			if auth.CLI != nil {
+				if model == (engine.ModelRef{}) || model == auth.CLI.Model {
+					if _, err := auth.CLI.provider(ctx, q, user, runtime); err == nil {
+						return &http.Client{Transport: transport}
+					}
+				}
+				return nil
+			}
 			primary := providerTransport{q: q, user: user, runtimeID: runtime, model: auth.Primary.Model, grant: auth.Primary.Version, base: transport, runner: auth.Runner, taskAttention: auth.TaskAttention}
 			if model == (engine.ModelRef{}) {
 				model = auth.Primary.Model

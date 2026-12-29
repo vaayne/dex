@@ -3,10 +3,12 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
+	"maps"
+	"strings"
 
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/runner/outbound"
-	"github.com/vaayne/dex/internal/vault"
 )
 
 // PinAccountCLI binds the account's already authorized outbound connection.
@@ -34,6 +36,7 @@ func PinAccountCLI(ctx context.Context, client *outbound.Client, runnerID, cwd s
 // outbound enrollment. Authorize also checks this turn's saved model grant.
 type AccountCLITurn struct {
 	User, Runner string
+	Input        Input
 	Authorize    func(context.Context) error
 	Dispatched   func() bool
 }
@@ -65,14 +68,53 @@ func (b *Bots) GrantAccountCLIMCP(ctx context.Context, a *CLIMCP, source TaskCon
 	if resource == nil {
 		return nil, ErrClosed
 	}
-	input := Input{Origin: source.AccountOrigin, Source: source.AccountSource}
+	input := scope.Input
+	if input.Origin == "" {
+		input.Origin = source.AccountOrigin
+	}
+	if input.Source == "" {
+		input.Source = source.AccountSource
+	}
 	extensions := resource.cli.selectExtensions(b.inputExtensionEdit(input, resource.plugins))
 	tools := resource.cli.selectTools(extensions)
+	if input.TaskDelivery {
+		for _, name := range deliveryToolNames {
+			if tool, ok := tools[name]; ok {
+				tool.direct = true
+				tools[name] = tool
+			}
+		}
+	}
+	secrets := resource.loaded.Vault
+	maps.DeleteFunc(tools, func(name string, tool cliMCPTool) bool {
+		return tool.native != nil && secrets.Mask(name) != name
+	})
 	if len(tools) == 0 {
 		return nil, nil
 	}
-	bridge, revoke := a.grantScoped(ctx, tools, source, vault.Snapshot{}, command, endpoint, b.config.DataDir, "", &scope)
-	pin.bridge = bridge
+	proj := pin.project
+	if proj.RunnerID == "" {
+		proj = CLIToolProject{RunnerID: pin.RunnerID, Cwd: pin.Cwd}
+	}
+	renderCtx := context.WithValue(ctx, cliToolProjectKey{}, proj)
+	prompt, err := resource.cli.renderPrompt(renderCtx, extensions, tools, source.ConversationID)
+	if err != nil {
+		return nil, err
+	}
+	bridge, revoke := a.grantScoped(ctx, tools, source, secrets, command, endpoint, b.config.DataDir, "", &scope)
+	if bridge != nil {
+		pin.bridge = bridge
+		bridge.prompt = prompt
+		var index []string
+		for _, server := range resource.loaded.serverInfo() {
+			if server.State == "connected" {
+				index = append(index, fmt.Sprintf("%s (%d tools)", secrets.Mask(server.Name), len(server.Tools)))
+			}
+		}
+		if len(index) > 0 {
+			bridge.routing = "\nConnected user MCP servers: " + strings.Join(index, ", ") + ". Search by server name with tool_search."
+		}
+	}
 	return revoke, nil
 }
 
