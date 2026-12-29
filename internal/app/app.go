@@ -433,7 +433,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	chats.SetIntegrationVault(secrets, cfg.AccountMCPTransport)
 	chats.SetAutomationTools(automation.NewToolService(conn, automations, sessions.WakeSession))
 	chats.SetHostRunners(envs)
-	botSvc := bot.New(q, conn, new(sync.Mutex), func(ctx context.Context, provider, modelID, level string) (string, error) {
+	botSvc := bot.New(q, conn, new(sync.Mutex), func(ctx context.Context, provider, modelID, _ string) (string, error) {
 		if provider == "" && modelID == "" {
 			return "", nil
 		}
@@ -511,7 +511,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	bindSessionChannels(sessions)
 	automationExecution.Notify = channelHub.notifyAutomation
 	sessions.ReclaimBotDeletion = func(ctx context.Context, deleted db.DeletedBot) {
-		channelHub.stopBot(deleted.BotID)
+		channelHub.stopBot(deleted.BotID) //nolint:contextcheck // Channel runtimes use the app lifetime.
 		reconcileBotDeletion(ctx, cfg.DataDir, q, envs, channelHub.pairing, deleted)
 	}
 	sessions.StartBotDeletion = func(_ context.Context, deleted db.DeletedBot, _ *engine.DeleteLease, finish func()) bool {

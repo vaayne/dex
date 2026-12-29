@@ -62,9 +62,6 @@ func (b *Bots) GrantAccountCLIMCP(ctx context.Context, a *CLIMCP, source TaskCon
 		endpoint, command = info.CLIMCPURL, info.CLIMCPCommand
 	}
 	if endpoint == "" || command == "" {
-		if pin.project.Remote {
-			return nil, fmt.Errorf("This model needs the Dex MCP bridge to work on Runner %s.", pin.project.RunnerID)
-		}
 		return nil, nil
 	}
 	b.mu.Lock()

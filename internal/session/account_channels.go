@@ -246,14 +246,15 @@ func (s *Service) queueAccountChannelReply(ctx context.Context, q *sqlc.Queries,
 			if err != nil {
 				return "", err
 			}
-			if reply.HasQuestion {
+			switch {
+			case reply.HasQuestion:
 				msg.Kind = "question"
-			} else if reply.Answer.Valid {
+			case reply.Answer.Valid:
 				msg.Body = reply.Answer.String
 				if strings.TrimSpace(msg.Body) == "" {
 					return "", nil
 				}
-			} else if strings.TrimSpace(msg.Body) == "" {
+			case strings.TrimSpace(msg.Body) == "":
 				return "", nil
 			}
 		}
