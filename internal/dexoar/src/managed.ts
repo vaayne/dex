@@ -1,0 +1,72 @@
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, lstatSync, readFileSync, realpathSync, unlinkSync } from "node:fs";
+import { homedir } from "node:os";
+import path from "node:path";
+import { promisify } from "node:util";
+
+// OAR 0.159.1 shared/install-managed-paths.js. A changed layout needs manual removal.
+const packages = new Map([
+  ["bottega", "@botiverse/bottega"],
+  ["codebuddy", "@tencent-ai/codebuddy-code"],
+  ["dsh", "@deepseek-ai/dsh"],
+  ["pi", "@earendil-works/pi-coding-agent"],
+]);
+
+export function managedPackage(id: string, command: string) {
+  const name = packages.get(id);
+  if (!name || process.platform === "win32") return;
+  const xdg = process.env.XDG_DATA_HOME;
+  const data = xdg && path.isAbsolute(xdg) ? xdg : path.join(homedir(), ".local/share");
+  const root = path.resolve(process.env.OAR_DATA_DIR || path.join(data, "oar"), "npm");
+  const launcher = path.join(root, "bin", id);
+  if (command !== launcher) return;
+  const prefix = path.join(root, "packages");
+  const link = path.join(prefix, "bin", id);
+  const dir = path.join(prefix, "lib/node_modules", name);
+  try {
+    if ([launcher, dir, path.dirname(link)].some((p) => realpathSync(p) !== p)) return;
+    const stat = lstatSync(launcher);
+    if (!stat.isFile() || stat.size > 4096 || !lstatSync(link).isSymbolicLink()) return;
+    const script = readFileSync(launcher, "utf8");
+    if (
+      !/^#!\/bin\/sh\nPATH='[^'\n]+'\$\{PATH:\+":\$PATH"\}\nexport PATH\n/.test(script) ||
+      script.split("\n").length !== 5 ||
+      !script.endsWith("exec '" + link + '\' "$@"\n')
+    )
+      return;
+    const manifest = JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8"));
+    const bin = typeof manifest.bin === "string" ? manifest.bin : manifest.bin?.[id];
+    const entry = realpathSync(link);
+    if (
+      manifest.name !== name ||
+      !bin ||
+      !entry.startsWith(dir + "/") ||
+      entry !== path.resolve(dir, bin)
+    )
+      return;
+    const target = createHash("sha256")
+      .update(JSON.stringify([script, stat.dev, stat.ino, manifest.version, entry]))
+      .digest("hex");
+    return {
+      target,
+      async remove() {
+        await promisify(execFile)(
+          "npm",
+          ["uninstall", "--global", "--ignore-scripts", "--offline", "--prefix", prefix, name],
+          { timeout: 120000 },
+        );
+        if (
+          existsSync(dir) ||
+          lstatSync(link, { throwIfNoEntry: false }) ||
+          lstatSync(launcher).ino !== stat.ino ||
+          readFileSync(launcher, "utf8") !== script
+        )
+          throw new Error("Cannot verify npm removal");
+        unlinkSync(launcher);
+      },
+    };
+  } catch {
+    return;
+  }
+}

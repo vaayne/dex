@@ -882,7 +882,7 @@ export const listOarRuntimes = <ThrowOnError extends boolean = false>(options: O
 });
 
 /**
- * Installs a runtime or signs in on the selected Runner.
+ * Runs one explicit runtime action on the selected Runner.
  */
 export const setupOar = <ThrowOnError extends boolean = false>(options: Options<SetupOarData, ThrowOnError>): RequestResult<SetupOarResponses, SetupOarErrors, ThrowOnError> => (options.client ?? client).post<SetupOarResponses, SetupOarErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {

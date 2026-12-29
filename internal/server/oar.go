@@ -40,7 +40,7 @@ func (h *handler) ListOarRuntimes(ctx context.Context, req api.ListOarRuntimesRe
 	response := api.ListOarRuntimes200JSONResponse{Runtimes: make([]api.OarRuntime, len(runtimes))}
 	for i, runtime := range runtimes {
 		response.Runtimes[i] = api.OarRuntime{
-			Id: runtime.ID, Installation: runtime.Installation, Version: optional(runtime.Version),
+			Actions: &runtime.Actions, Source: optional(runtime.Source), Target: optional(runtime.Target), Id: runtime.ID, Installation: runtime.Installation, Version: optional(runtime.Version),
 			Command: optional(runtime.Command), Status: optional(runtime.Status),
 		}
 	}
@@ -50,17 +50,20 @@ func (h *handler) ListOarRuntimes(ctx context.Context, req api.ListOarRuntimesRe
 func (h *handler) SetupOar(ctx context.Context, req api.SetupOarRequestObject) (api.SetupOarResponseObject, error) {
 	body := req.Body
 	if body == nil || body.RunnerId == "" || body.RuntimeId == "" || !body.Action.Valid() ||
-		(body.Line != nil && (body.Action != api.Install || !body.Line.Valid())) {
+		(body.Line != nil && (body.Action != api.SetupOarJSONBodyActionInstall || !body.Line.Valid())) {
 		return nil, errInvalid
 	}
-	var line string
+	var line, target string
+	if body.Target != nil {
+		target = *body.Target
+	}
 	if body.Line != nil {
 		line = string(*body.Line)
 	}
 	return oarSetupStream{
 		ctx: ctx,
 		run: func(emit func(engine.OAREvent) error) error {
-			return h.Settings.SetupOAR(ctx, body.RunnerId, string(body.Action), body.RuntimeId, line, emit)
+			return h.Settings.SetupOAR(ctx, body.RunnerId, string(body.Action), body.RuntimeId, line, target, emit)
 		},
 	}, nil
 }
@@ -95,7 +98,7 @@ func (s oarSetupStream) VisitSetupOarResponse(w http.ResponseWriter) error {
 	err := s.run(func(event engine.OAREvent) error {
 		kind := api.OarEventKind(event.Kind)
 		manual = kind == api.OarEventKindManual
-		responseErr = send(api.OarEvent{Kind: kind, Url: optional(event.URL), Code: optional(event.Code)})
+		responseErr = send(api.OarEvent{Kind: kind, Message: optional(event.Message), Url: optional(event.URL), Code: optional(event.Code)})
 		return responseErr
 	})
 	select {
@@ -114,6 +117,9 @@ func (s oarSetupStream) VisitSetupOarResponse(w http.ResponseWriter) error {
 }
 
 func oarFailure(err error, fallback string) (int, string) {
+	if actionErr, ok := errors.AsType[*engine.OARActionError](err); ok {
+		return http.StatusBadGateway, actionErr.Message
+	}
 	switch {
 	case errors.Is(err, dexoar.ErrNodeNotFound):
 		return http.StatusBadGateway, "Node.js 24 or newer is required on the selected Runner."

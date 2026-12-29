@@ -206,7 +206,12 @@ waiting message and shows when the Runner reconnects and work resumes.
 
 In **Settings > Providers**, select **Add provider > CLI**. Dex probes
 runtime installations and account status through `dex-oar` on the selected
-Runner. Only the Install and Sign in actions run vendor installation or login.
+Runner. Registration does not install a CLI. Select a runtime to see its source,
+version and account state. Check and Upgrade are independent actions. Dex
+refreshes the Runner after each action. A session blocks changes to its runtime.
+On POSIX, Uninstall requires an exact OAR npm launcher, package and bin link.
+Confirm the Runner and runtime to remove only that package and launcher.
+Use the original installer for system, bundled and unverified copies.
 If a runtime needs terminal input, run the `npx -y @botiverse/oar-cli` command
 shown in the UI on that Runner and refresh the list. All OAR CLI providers use
 the embedded `dex-oar` daemon. Use **Manual setup** only to enter a runtime ID

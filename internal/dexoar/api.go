@@ -79,9 +79,13 @@ func (a *API) Models(ctx context.Context, runtimeID, cwd string, timeout time.Du
 	return rpcCall[ModelsReport](ctx, a.t, "runtime.models", params)
 }
 
-// Install installs one runtime using OAR's non-interactive installer.
-func (a *API) Install(ctx context.Context, params InstallParams) (InstallReport, error) {
-	return rpcCall[InstallReport](ctx, a.t, "runtime.install", params)
+// Manage runs a validated runtime action and forwards installer progress.
+func (a *API) Manage(ctx context.Context, action string, params InstallParams, progress func(SessionEvent)) (InstallReport, error) {
+	if action == "install" {
+		params.HandleID = uuid.NewV4().String()
+		defer a.t.Subscribe(params.HandleID, progress)()
+	}
+	return rpcCall[InstallReport](ctx, a.t, "runtime."+action, params)
 }
 
 // Login runs a runtime's non-interactive login flow and delivers progress events to onEvent.

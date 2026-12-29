@@ -80,6 +80,9 @@ type DeclaredCapabilities struct {
 
 // InstallationReport is one entry returned by runtime.installation.
 type InstallationReport struct {
+	Actions      []string              `json:"actions,omitempty"`
+	Source       string                `json:"source,omitempty"`
+	Target       string                `json:"target,omitempty"`
 	RuntimeID    string                `json:"runtimeId"`
 	Installation *Installation         `json:"installation,omitempty"`
 	Capabilities *DeclaredCapabilities `json:"capabilities,omitempty"`
@@ -238,6 +241,8 @@ type SessionEvent struct {
 
 // InstallParams configures a runtime.install request.
 type InstallParams struct {
+	HandleID  string `json:"handleId,omitempty"`
+	Target    string `json:"target,omitempty"`
 	RuntimeID string `json:"runtimeId"`
 	Line      string `json:"line,omitempty"`
 	TimeoutMS int64  `json:"timeoutMs,omitzero"`
@@ -245,8 +250,10 @@ type InstallParams struct {
 
 // InstallResult is the outcome of runtime.install.
 type InstallResult struct {
-	Kind   string `json:"kind"`
-	Reason string `json:"reason,omitempty"`
+	Latest          string `json:"latest,omitempty"`
+	UpdateAvailable bool   `json:"updateAvailable,omitempty"`
+	Kind            string `json:"kind"`
+	Reason          string `json:"reason,omitempty"`
 }
 
 // InstallReport is returned by runtime.install.

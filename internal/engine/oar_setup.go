@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"sync"
 	"time"
 
@@ -14,14 +16,20 @@ import (
 	"github.com/vaayne/dex/internal/runner"
 )
 
+// OARActionError carries only a public action and a validated outcome.
+type OARActionError struct{ Message string }
+
+func (e *OARActionError) Error() string { return e.Message }
+
 // OARRuntime describes one CLI runtime on the selected Runner.
 type OARRuntime struct {
-	ID, Installation, Version, Command, Status string
+	ID, Installation, Version, Command, Status, Source, Target string
+	Actions                                                    []string
 }
 
 // OAREvent contains a browser action or a handoff to the Runner's terminal.
 type OAREvent struct {
-	Kind, URL, Code string
+	Kind, URL, Code, Message string
 }
 
 var oarRuntimeID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
@@ -68,7 +76,7 @@ func (c *Catalog) OARRuntimes(ctx context.Context, runnerID string) ([]OARRuntim
 		if !validOARRuntimeID(row.RuntimeID) {
 			continue
 		}
-		rt := OARRuntime{ID: row.RuntimeID, Installation: "unknown", Status: "unknown"}
+		rt := OARRuntime{ID: row.RuntimeID, Actions: row.Actions, Source: row.Source, Target: row.Target, Installation: "unknown", Status: "unknown"}
 		if row.Installation != nil {
 			switch row.Installation.Kind {
 			case "available", "not_found", "unsupported":
@@ -88,13 +96,13 @@ func (c *Catalog) OARRuntimes(ctx context.Context, runnerID string) ([]OARRuntim
 	return runtimes, nil
 }
 
-// SetupOAR runs runtime install or sign-in through dex-oar on the selected Runner.
-func (c *Catalog) SetupOAR(ctx context.Context, runnerID, action, runtimeID, line string, emit func(OAREvent) error) error {
+// SetupOAR runs one runtime action through dex-oar on the selected Runner.
+func (c *Catalog) SetupOAR(ctx context.Context, runnerID, action, runtimeID, line, target string, emit func(OAREvent) error) error {
 	switch {
 	case !validOARRuntimeID(runtimeID):
 		return errors.Join(ErrInvalidInput, errors.New("choose one OAR runtime"))
-	case action != "install" && action != "login":
-		return errors.Join(ErrInvalidInput, errors.New("choose install or sign in"))
+	case !slices.Contains([]string{"install", "login", "logout", "check", "upgrade", "uninstall"}, action) || (action == "uninstall") != (target != ""):
+		return errors.Join(ErrInvalidInput, errors.New("choose a runtime action and target"))
 	case line != "" && (action != "install" || runtimeID != "opencode" || (line != "v1" && line != "v2")):
 		return errors.Join(ErrInvalidInput, errors.New("choose a valid OpenCode release line"))
 	}
@@ -114,21 +122,65 @@ func (c *Catalog) SetupOAR(ctx context.Context, runnerID, action, runtimeID, lin
 		}
 		return &privateError{message: fallback, cause: err}
 	}
-	if action == "install" {
-		report, err := api.Install(ctx, dexoar.InstallParams{
-			RuntimeID: runtimeID, Line: line, TimeoutMS: (10 * time.Minute).Milliseconds(),
+	if action != "login" {
+		var mu sync.Mutex
+		var finished bool
+		var streamErr error
+		report, err := api.Manage(ctx, action, dexoar.InstallParams{RuntimeID: runtimeID, Line: line, Target: target, TimeoutMS: (10 * time.Minute).Milliseconds()}, func(ev dexoar.SessionEvent) {
+			var step struct {
+				Kind  string `json:"kind"`
+				Index int    `json:"stageIndex"`
+				Count int    `json:"totalStages"`
+				Phase string `json:"phase"`
+			}
+			if json.Unmarshal(ev.Event, &step) != nil || step.Kind != "install_progress" || !slices.Contains([]string{"started", "progress", "completed", "failed"}, step.Phase) {
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if !finished && streamErr == nil {
+				streamErr = emit(OAREvent{Kind: "progress", Message: fmt.Sprintf("Stage %d of %d · %s", step.Index+1, step.Count, step.Phase)})
+			}
 		})
+		mu.Lock()
+		finished = true
+		mu.Unlock()
+		if streamErr != nil {
+			return streamErr
+		}
 		if err != nil {
-			return setupErr(err, "OAR could not install this runtime")
+			return setupErr(err, "OAR could not complete "+action)
 		}
-		switch report.Result.Kind {
-		case "installed", "already_installed":
+		r := report.Result
+		switch r.Kind {
+		case "installed", "already_installed", "logged_out", "uninstalled":
 			return nil
+		case "ok", "current", "upgraded":
+			message := "Up to date"
+			if r.Kind == "upgraded" {
+				message = "Upgraded"
+			} else if r.UpdateAvailable {
+				message = "Update available"
+			}
+			if r.Latest != "" {
+				message += " · " + r.Latest
+			}
+			return emit(OAREvent{Kind: "result", Message: message})
 		case "unsupported":
-			return emit(OAREvent{Kind: "manual"})
-		default:
-			return errors.New("OAR could not install this runtime")
+			if action == "install" {
+				return emit(OAREvent{Kind: "manual"})
+			}
+		case "busy":
+			return &OARActionError{Message: "Runtime in use. Finish active sessions or setup and retry."}
 		}
+		message := "Could not complete " + action + ". Refresh the Runner and retry."
+		if slices.Contains([]string{"failed", "unsupported", "unchanged", "unavailable"}, r.Kind) {
+			message = action + " · " + r.Kind
+			if validOARRuntimeID(r.Reason) {
+				message += " · " + r.Reason
+			}
+		}
+		return &OARActionError{Message: message}
 	}
 
 	loginCtx, loginCancel := context.WithCancel(ctx)
@@ -178,6 +230,8 @@ func (c *Catalog) SetupOAR(ctx context.Context, runnerID, action, runtimeID, lin
 		return context.Cause(ctx)
 	}
 	switch report.Result.Kind {
+	case "busy":
+		return &OARActionError{Message: "Runtime in use. Finish active sessions or setup and retry."}
 	case "logged_in":
 		return nil
 	case "manual", "unsupported":

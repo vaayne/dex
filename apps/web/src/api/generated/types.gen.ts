@@ -2032,10 +2032,13 @@ export type OarRuntime = {
     version?: string;
     command?: string;
     status?: string;
+    source?: string;
+    actions?: Array<string>;
+    target?: string;
 };
 
 export type OarEvent = {
-    kind: 'auth_url' | 'device_code' | 'manual' | 'done' | 'error';
+    kind: 'auth_url' | 'device_code' | 'manual' | 'progress' | 'result' | 'done' | 'error';
     url?: string;
     code?: string;
     message?: string;
@@ -4718,9 +4721,10 @@ export type SetupOarData = {
          * Use local for the built-in Local Runner.
          */
         runnerId: string;
-        action: 'install' | 'login';
+        action: 'install' | 'login' | 'logout' | 'check' | 'upgrade' | 'uninstall';
         runtimeId: string;
         line?: 'v1' | 'v2';
+        target?: string;
     };
     path?: never;
     query?: never;
