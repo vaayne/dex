@@ -229,6 +229,39 @@ func (e ChildEventType) Valid() bool {
 	}
 }
 
+// Defines values for ConnectionFieldKey.
+const (
+	AccessKeyId ConnectionFieldKey = "accessKeyId"
+	AccountId   ConnectionFieldKey = "accountId"
+	ApiVersion  ConnectionFieldKey = "apiVersion"
+	Deployment  ConnectionFieldKey = "deployment"
+	GatewayId   ConnectionFieldKey = "gatewayId"
+	Region      ConnectionFieldKey = "region"
+	Resource    ConnectionFieldKey = "resource"
+)
+
+// Valid indicates whether the value is a known member of the ConnectionFieldKey enum.
+func (e ConnectionFieldKey) Valid() bool {
+	switch e {
+	case AccessKeyId:
+		return true
+	case AccountId:
+		return true
+	case ApiVersion:
+		return true
+	case Deployment:
+		return true
+	case GatewayId:
+		return true
+	case Region:
+		return true
+	case Resource:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for DesktopAddressKind.
 const (
 	Direct    DesktopAddressKind = "direct"
@@ -2159,6 +2192,19 @@ type ChildEventState string
 // ChildEventType defines model for ChildEvent.Type.
 type ChildEventType string
 
+// ConnectionField defines model for ConnectionField.
+type ConnectionField struct {
+	// Address Required when the base URL is empty.
+	Address      *bool              `json:"address,omitempty"`
+	DefaultValue *string            `json:"defaultValue,omitempty"`
+	Key          ConnectionFieldKey `json:"key"`
+	Label        string             `json:"label"`
+	Required     *bool              `json:"required,omitempty"`
+}
+
+// ConnectionFieldKey defines model for ConnectionField.Key.
+type ConnectionFieldKey string
+
 // ContextWindowInput defines model for ContextWindowInput.
 type ContextWindowInput struct {
 	// ContextWindow Cap in tokens, or null to use the model window.
@@ -3101,6 +3147,9 @@ type PromptUpdate struct {
 type Provider struct {
 	Api string `json:"api"`
 
+	// ApiMode Directory protocol selection. auto selects by model. explicit pins the supplied API. Absent on historical records with unknown origin.
+	ApiMode *string `json:"apiMode,omitempty"`
+
 	// Args OAR runtime ID.
 	Args            *string          `json:"args,omitempty"`
 	BaseUrl         string           `json:"baseUrl"`
@@ -3115,9 +3164,10 @@ type Provider struct {
 	Error *string `json:"error,omitempty"`
 
 	// Generation Opaque CLI registration ID.
-	Generation *string `json:"generation,omitempty"`
-	Id         string  `json:"id"`
-	KeySet     bool    `json:"keySet"`
+	Generation  *string `json:"generation,omitempty"`
+	Id          string  `json:"id"`
+	KeySet      bool    `json:"keySet"`
+	LegacyRoute *bool   `json:"legacyRoute,omitempty"`
 
 	// ModelConfigs Per-model capability overrides for custom HTTP providers, keyed by model ID.
 	ModelConfigs *map[string]ModelConfig `json:"modelConfigs,omitempty"`
@@ -3132,6 +3182,9 @@ type Provider struct {
 	// RunnerId Runner that lists models and runs this CLI. Empty selects Local.
 	RunnerId        *string `json:"runnerId,omitempty"`
 	SessionTokenSet *bool   `json:"sessionTokenSet,omitempty"`
+
+	// SetupApi Suggested protocol for an incomplete migrated endpoint.
+	SetupApi *string `json:"setupApi,omitempty"`
 }
 
 // ProviderConnection defines model for ProviderConnection.
@@ -3153,6 +3206,9 @@ type ProviderInput struct {
 
 	// ApiKey Write-only. Empty keeps the saved key only if api and baseUrl stay the same.
 	ApiKey *string `json:"apiKey,omitempty"`
+
+	// ApiMode Directory protocol selection. auto selects by model. explicit pins the supplied API. Absent on historical records with unknown origin.
+	ApiMode *string `json:"apiMode,omitempty"`
 
 	// Args OAR runtime ID.
 	Args    *string `json:"args,omitempty"`
@@ -3218,6 +3274,9 @@ type ProviderModelsInput struct {
 	// RunnerId Runner for an OAR probe. Empty selects Local.
 	RunnerId *string `json:"runnerId,omitempty"`
 }
+
+// ProviderProtocol defines model for ProviderProtocol.
+type ProviderProtocol = engine.ProviderProtocol
 
 // ProviderQuota OAR account usage. An unsupported runtime returns supported=false and no windows.
 type ProviderQuota = engine.CLIQuota
@@ -3630,9 +3689,10 @@ type Settings struct {
 	Builtins []ProviderInfo `json:"builtins"`
 
 	// ContextWindow Default API model context window cap in tokens. Absent to use the model window.
-	ContextWindow  *int               `json:"contextWindow,omitempty"`
-	Directory      *[]CatalogProvider `json:"directory,omitempty"`
-	ProviderGroups []ProviderGroup    `json:"providerGroups"`
+	ContextWindow  *int                         `json:"contextWindow,omitempty"`
+	Directory      *[]CatalogProvider           `json:"directory,omitempty"`
+	Protocols      *map[string]ProviderProtocol `json:"protocols,omitempty"`
+	ProviderGroups []ProviderGroup              `json:"providerGroups"`
 
 	// Providers The providers that the user added, in the order of addition.
 	Providers []Provider `json:"providers"`

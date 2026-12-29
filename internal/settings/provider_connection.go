@@ -3,64 +3,72 @@ package settings
 import (
 	"encoding/json/v2"
 	"fmt"
-	"regexp"
-	"strings"
 
+	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
 )
 
-var connectionPart = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]*$`)
+// Keep the origin next to the saved endpoint parameters. Old records have
+// no mode, even when their API happens to equal today's directory default.
+type storedConnection struct {
+	ai.ProviderConnection
+	APIMode string `json:"apiMode,omitempty"`
+}
 
-func decodeConnection(raw string) engine.ProviderConnection {
-	var connection engine.ProviderConnection
+func decodeConnection(raw string) storedConnection {
+	var connection storedConnection
 	if raw != "" {
 		_ = json.Unmarshal([]byte(raw), &connection)
 	}
 	return connection
 }
 
-// Materialize the address once, before persisting it and comparing credentials.
-func configureConnection(p *Provider) error {
-	c := p.Connection
-	for _, part := range []string{c.Region, c.Deployment, c.APIVersion, c.AccountID, c.GatewayID, c.Resource} {
-		if part != "" && !connectionPart.MatchString(part) {
-			return fmt.Errorf("%w: connection parameters must contain only letters, digits, periods, underscores or hyphens", ErrInvalid)
+func (p Provider) httpConfig() ai.ProviderConfig {
+	return ai.ProviderConfig{ID: p.ID, API: ai.API(p.API), APIMode: p.APIMode, BaseURL: p.BaseURL, DirectoryID: p.DirectoryID,
+		LegacyRoute: p.LegacyRoute, Connection: p.Connection, APIKey: p.APIKey, SessionToken: p.SessionToken}
+}
+
+func (s *Service) selectProtocol(p *Provider, saved sqlc.Provider, previous storedConnection) error {
+	if saved.ID != "" {
+		p.DirectoryID = saved.DirectoryID
+	}
+	if p.DirectoryID != "" && engine.IsCLIAPI(p.API) {
+		return fmt.Errorf("%w: a directory connection requires an HTTP protocol", ErrInvalid)
+	}
+	if p.DirectoryID == "" {
+		if p.APIMode != "" {
+			return fmt.Errorf("%w: protocol mode requires a directory provider", ErrInvalid)
+		}
+		return nil
+	}
+	if saved.LegacyRoute != "" && p.API == "" && p.APIMode == "" {
+		return nil
+	}
+	if saved.ID != "" && p.API == saved.Api && (p.APIMode == "" || p.APIMode == previous.APIMode) {
+		p.APIMode = previous.APIMode
+		return nil
+	}
+	var entry ai.CatalogProvider
+	for _, candidate := range s.catalog.Directory() {
+		if candidate.ID == p.DirectoryID {
+			entry = candidate
+			break
 		}
 	}
-	switch p.API {
-	case "azure-openai":
-		if c.Deployment == "" || c.APIVersion == "" {
-			return fmt.Errorf("%w: enter the Azure deployment and API version", ErrInvalid)
-		}
-		if p.BaseURL == "" && c.Resource != "" {
-			p.BaseURL = "https://" + c.Resource + ".openai.azure.com"
-		}
-	case "bedrock-converse-stream":
-		if c.Region == "" {
-			return fmt.Errorf("%w: enter the AWS region", ErrInvalid)
-		}
-		if p.BaseURL == "" {
-			p.BaseURL = "https://bedrock-runtime." + c.Region + ".amazonaws.com"
-		}
+	if entry.ID == "" && saved.ID == "" {
+		return fmt.Errorf("%w: unknown directory provider", ErrInvalid)
 	}
-	switch p.DirectoryID {
-	case "cloudflare-workers-ai", "cloudflare-ai-gateway":
-		if strings.Contains(p.BaseURL, "{CLOUDFLARE_") || p.BaseURL == "" {
-			if c.AccountID == "" {
-				return fmt.Errorf("%w: enter the Cloudflare account ID", ErrInvalid)
-			}
-			switch {
-			case p.DirectoryID == "cloudflare-ai-gateway":
-				if c.GatewayID == "" {
-					return fmt.Errorf("%w: enter the Cloudflare gateway ID", ErrInvalid)
-				}
-				p.BaseURL = "https://gateway.ai.cloudflare.com/v1/" + c.AccountID + "/" + c.GatewayID + "/compat"
-			case p.BaseURL == "":
-				p.BaseURL = "https://api.cloudflare.com/client/v4/accounts/" + c.AccountID + "/ai/v1"
-			default:
-				p.BaseURL = strings.NewReplacer("${CLOUDFLARE_ACCOUNT_ID}", c.AccountID, "{CLOUDFLARE_ACCOUNT_ID}", c.AccountID).Replace(p.BaseURL)
-			}
-		}
+	if saved.ID != "" && p.APIMode == "" {
+		p.APIMode = ai.APIExplicit
 	}
-	return checkBaseURL(p.BaseURL)
+	var err error
+	p.API, p.APIMode, err = entry.SelectProtocol(p.API, p.APIMode)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	if saved.ID == "" && p.BaseURL == "" && p.API == entry.API {
+		p.BaseURL = entry.BaseURL
+	}
+	return nil
 }

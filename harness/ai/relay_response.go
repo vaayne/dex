@@ -40,11 +40,16 @@ func wireResponse(format types.RelayFormat, stream bool) any {
 }
 
 func (w *streamWriter) readRelay(ctx context.Context, meta *convmeta.Values, format types.RelayFormat, reader io.Reader, model *Model) error {
+	var reasoning completionReasoning
 	a := relayOutput{streamWriter: w, textIndex: -1, thinkingIndex: -1, calls: map[int]int{}, args: map[int]string{}}
 	if strings.HasPrefix(w.contentType, "application/json") || (!meta.IsStream && !strings.HasPrefix(w.contentType, "text/event-stream")) {
 		meta.IsStream = false
 		value := wireResponse(format, false)
-		if err := json.UnmarshalRead(io.LimitReader(reader, 16<<20), value); err != nil {
+		var opts json.Options
+		if format == types.RelayFormatOpenAI {
+			opts = json.WithUnmarshalers(json.UnmarshalFunc(unmarshalCompletionUsage))
+		}
+		if err := json.UnmarshalRead(io.LimitReader(reader, 16<<20), value, opts); err != nil {
 			return err
 		}
 		var signed *dto.ClaudeMediaMessage
@@ -109,6 +114,16 @@ func (w *streamWriter) readRelay(ctx context.Context, meta *convmeta.Values, for
 		return err
 	}
 	defer func() { w.diagnostics(state.Diagnostics()) }()
+	var chatUsage *dto.Usage
+	a.completions = format == types.RelayFormatOpenAI && model.ProviderMeta.API == APIOpenAICompletions
+	if a.completions {
+		// A transport failure does not close blocks, but the partial thinking still carries replay data.
+		defer func() {
+			if a.thinkingIndex >= 0 && w.message.StopReason == StopReasonPending {
+				_ = reasoning.finish(&a, model)
+			}
+		}()
+	}
 	for raw, err := range streamSSE(reader) {
 		if err != nil {
 			return err
@@ -123,9 +138,29 @@ func (w *streamWriter) readRelay(ctx context.Context, meta *convmeta.Values, for
 		if event["error"] != nil || event["type"] == "error" || event["type"] == "response.failed" {
 			return fmt.Errorf("provider stream error: %v", cmp.Or(event["error"], event["message"], event["type"]))
 		}
+		if format == types.RelayFormatOpenAI && !a.completions {
+			if err := reasoning.delta(&a, event); err != nil {
+				return err
+			}
+		}
 		value := wireResponse(format, true)
 		if err := json.Unmarshal(raw, value); err != nil {
 			return err
+		}
+		if chunk, ok := value.(*dto.ChatCompletionsStreamResponse); ok {
+			if a.completions {
+				if err := a.completionMetadata(chunk, event, model.ProviderMeta); err != nil {
+					return err
+				}
+				if err := reasoning.delta(&a, event); err != nil {
+					return err
+				}
+			} else if chunk.Usage != nil {
+				usage, _ := event["usage"].(JSONObject)
+				u := *chunk.Usage
+				normalizeCompletionUsage(&u, usage)
+				chatUsage = &u
+			}
 		}
 		if v, ok := value.(*dto.ClaudeResponse); ok {
 			if v.ContentBlock != nil {
@@ -152,12 +187,19 @@ func (w *streamWriter) readRelay(ctx context.Context, meta *convmeta.Values, for
 		if err != nil {
 			return err
 		}
-		if err := a.chunks(chunks); err != nil {
+		if err := a.chunks(chunks, format); err != nil {
 			return err
 		}
 		if format == types.RelayFormatOpenAIResponses && w.message.RawStopReason != "" {
 			break
 		}
+	}
+	if a.completions {
+		if err := reasoning.finish(&a, model); err != nil {
+			return err
+		}
+		a.thinkingIndex = -1
+		return a.endCompletion(ctx, model.Capabilities.Completions)
 	}
 	// RelayKit can synthesize a successful finish on EOF. Never commit partial tools.
 	if w.message.RawStopReason == "" {
@@ -167,20 +209,31 @@ func (w *streamWriter) readRelay(ctx context.Context, meta *convmeta.Values, for
 	if err != nil {
 		return err
 	}
-	if err := a.chunks(chunks); err != nil {
+	if err := a.chunks(chunks, format); err != nil {
 		return err
+	}
+	if format == types.RelayFormatOpenAI {
+		if err := reasoning.finish(&a, model); err != nil {
+			return err
+		}
+	}
+	if chatUsage != nil {
+		return a.end(ctx, chatUsage)
 	}
 	return a.end(ctx, state.Usage())
 }
 
 type relayOutput struct {
+	completions  bool
+	nativeFinish string
+	finishReason string // Unqualified reason used for Completions stop mapping.
 	*streamWriter
 	textIndex, thinkingIndex int
 	calls                    map[int]int
 	args                     map[int]string
 }
 
-func (a *relayOutput) chunks(chunks []relayconvert.ResponseResult) error {
+func (a *relayOutput) chunks(chunks []relayconvert.ResponseResult, format types.RelayFormat) error {
 	for _, result := range chunks {
 		var chunk *dto.ChatCompletionsStreamResponse
 		switch value := result.Value.(type) {
@@ -197,7 +250,11 @@ func (a *relayOutput) chunks(chunks []relayconvert.ResponseResult) error {
 			if choice.Index != 0 {
 				continue
 			}
-			if err := a.content(choice.Delta.GetReasoningContent(), choice.Delta.GetContentString()); err != nil {
+			thought := choice.Delta.GetReasoningContent()
+			if format == types.RelayFormatOpenAI {
+				thought = ""
+			}
+			if err := a.content(thought, choice.Delta.GetContentString()); err != nil {
 				return err
 			}
 			for i, t := range choice.Delta.ToolCalls {
@@ -208,6 +265,13 @@ func (a *relayOutput) chunks(chunks []relayconvert.ResponseResult) error {
 			}
 			if choice.FinishReason != nil && *choice.FinishReason != "" {
 				a.message.RawStopReason = *choice.FinishReason
+				if a.completions {
+					// A later native reason can flag an empty reply, but cannot rewrite this finish.
+					a.finishReason = *choice.FinishReason
+					if a.nativeFinish != "" && a.nativeFinish != a.finishReason {
+						a.message.RawStopReason += "." + a.nativeFinish
+					}
+				}
 			}
 		}
 	}
@@ -245,7 +309,7 @@ func (a *relayOutput) tool(index int, id, name, delta string) {
 		call.Name = cmp.Or(name, call.Name)
 		a.message.Content[pos] = call
 	}
-	if delta != "" {
+	if delta != "" || a.completions {
 		a.args[pos] += delta
 		a.emit(EventToolCallDelta, pos, delta)
 	}
@@ -255,12 +319,7 @@ func (a *relayOutput) end(ctx context.Context, u *dto.Usage) error {
 		return err
 	}
 	if u != nil {
-		d := u.PromptTokensDetails
-		write := cmp.Or(d.CacheWriteTokens, d.CachedCreationTokens)
-		a.message.Usage = Usage{Input: max(0, u.PromptTokens-d.CachedTokens-write), Output: u.CompletionTokens, TotalTokens: u.TotalTokens, CacheRead: d.CachedTokens, CacheWrite: write, CacheWrite1h: u.ClaudeCacheCreation1hTokens}
-		if n := u.CompletionTokenDetails.ReasoningTokens; n > 0 {
-			a.message.Usage.Reasoning = &n
-		}
+		a.setUsage(u)
 	}
 	var reason StopReason
 	switch a.message.RawStopReason {
@@ -273,6 +332,23 @@ func (a *relayOutput) end(ctx context.Context, u *dto.Usage) error {
 	default:
 		return fmt.Errorf("provider ended with finish reason %q", a.message.RawStopReason)
 	}
+	if err := a.closeBlocks(); err != nil {
+		return err
+	}
+	a.finish(reason)
+	return nil
+}
+
+func (a *relayOutput) setUsage(u *dto.Usage) {
+	d := u.PromptTokensDetails
+	write := cmp.Or(d.CacheWriteTokens, d.CachedCreationTokens)
+	a.message.Usage = Usage{Input: max(0, u.PromptTokens-d.CachedTokens-write), Output: u.CompletionTokens, TotalTokens: u.TotalTokens, CacheRead: d.CachedTokens, CacheWrite: write, CacheWrite1h: u.ClaudeCacheCreation1hTokens}
+	if n := u.CompletionTokenDetails.ReasoningTokens; n > 0 {
+		a.message.Usage.Reasoning = &n
+	}
+}
+
+func (a *relayOutput) closeBlocks() error {
 	for i, b := range a.message.Content {
 		switch b.(type) {
 		case TextContent:
@@ -285,6 +361,81 @@ func (a *relayOutput) end(ctx context.Context, u *dto.Usage) error {
 			}
 		}
 	}
-	a.finish(reason)
+
+	return nil
+}
+
+// Each usage report replaces the previous snapshot, even on a later stream failure.
+func (a *relayOutput) completionMetadata(chunk *dto.ChatCompletionsStreamResponse, event JSONObject, provider ProviderMetadata) error {
+	choices, _ := event["choices"].([]any)
+	var first JSONObject
+	if len(choices) > 0 {
+		first, _ = choices[0].(JSONObject)
+	}
+	// Pi also recognizes regional URLs for response parsing only.
+	if provider.DirectoryID == "openrouter" || strings.Contains(provider.BaseURL, "openrouter.ai") {
+		native, _ := first["native_finish_reason"].(string)
+		a.nativeFinish = cmp.Or(native, a.nativeFinish)
+	}
+	usage, _ := event["usage"].(JSONObject)
+	var u dto.Usage
+	if chunk.Usage != nil {
+		u = *chunk.Usage
+	} else {
+		// Some providers attach usage to the first choice instead of the chunk.
+		usage, _ = first["usage"].(JSONObject)
+		if usage == nil {
+			return nil
+		}
+		data, err := json.Marshal(usage)
+		if err != nil {
+			return err
+		}
+		if err := json.Unmarshal(data, &u); err != nil {
+			return err
+		}
+	}
+	normalizeCompletionUsage(&u, usage)
+	a.setUsage(&u)
+	return nil
+}
+
+// Completions closes blocks on clean EOF even when the terminal reason is missing or invalid.
+func (a *relayOutput) endCompletion(ctx context.Context, compat CompletionsCompat) error {
+	if err := a.closeBlocks(); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	raw := a.finishReason
+	switch raw {
+	case "":
+		if overrideBool(compat.SupportsFinishReason, true) {
+			return fmt.Errorf("stream ended without finish_reason")
+		}
+		a.finish(StopReasonStop)
+	case "stop", "end":
+		a.message.StopReason = StopReasonStop
+	case "length":
+		a.message.StopReason = StopReasonLength
+	case "tool_calls", "function_call":
+		a.message.StopReason = StopReasonToolUse
+	default:
+		return fmt.Errorf("provider finish_reason: %s", raw)
+	}
+	if a.message.StopReason == StopReasonStop && strings.EqualFold(a.nativeFinish, "MALFORMED_RESPONSE") {
+		for _, b := range a.message.Content {
+			switch item := b.(type) {
+			case ToolCall:
+				return nil
+			case TextContent:
+				if strings.TrimSpace(item.Text) != "" {
+					return nil
+				}
+			}
+		}
+		return fmt.Errorf("OpenRouter returned an empty response (native_finish_reason: %s)", a.nativeFinish)
+	}
 	return nil
 }

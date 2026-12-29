@@ -521,7 +521,12 @@ func (h *harness) commitLiveRun(ctx context.Context, task durable.RawTask, fn fu
 }
 
 func (h *harness) commitAssistant(ctx context.Context, task durable.RawTask, agent durable.Agent, message *ai.AssistantMessage, tools []ai.ToolSchema) (bool, generationCheckpoint, error) {
-	if message.StopReason == ai.StopReasonToolUse {
+	// Completions can finish with an explicit stop while returning tool calls.
+	// Keep the provider stop reason in history and dispatch through the normal checks.
+	reason, _, _ := strings.Cut(message.RawStopReason, ".")
+	dispatch := message.StopReason == ai.StopReasonToolUse ||
+		message.API == ai.APIOpenAICompletions && message.StopReason == ai.StopReasonStop && (reason == "stop" || reason == "end")
+	if dispatch {
 		if err := validateToolCallIDs(message); err != nil {
 			return true, generationCheckpoint{}, h.endGeneration(ctx, task, 0, RunModelError, err.Error())
 		}
@@ -543,7 +548,7 @@ func (h *harness) commitAssistant(ctx context.Context, task durable.RawTask, age
 			return err
 		}
 		var calls []ai.ToolCall
-		if message.StopReason == ai.StopReasonToolUse {
+		if dispatch {
 			for _, block := range message.Content {
 				if call, ok := block.(ai.ToolCall); ok {
 					calls = append(calls, call)

@@ -338,10 +338,7 @@ func TestUserKeepsBindingAcrossCatalogVersions(t *testing.T) {
 	}))
 	defer server.Close()
 	dir := t.TempDir()
-	store := newModelsDevStore(dir, server.URL, false)
-	if err := store.saveDisk(modelsDevCacheFile{Version: 1, ETag: "legacy", FetchedAt: time.Now().UnixMilli(), Models: []modelSpec{{ID: "openai/bound", ContextWindow: 1024}}}); err != nil {
-		t.Fatal(err)
-	}
+	writeCatalogCache(t, dir, []byte(`{"version":1,"etag":"legacy","fetchedAt":1,"models":[{"id":"openai/bound","contextWindow":1024}]}`))
 	c := newCatalog(true)
 	defer c.Close()
 	c.modelsDev = newModelsDevStore(dir, server.URL, false)
@@ -360,7 +357,7 @@ func TestUserKeepsBindingAcrossCatalogVersions(t *testing.T) {
 		t.Fatalf("refreshed model = %+v", m)
 	}
 	// Then a later catalog can remove the model without selecting a replacement.
-	c.modelsDev.snap.Load().fetchedAt = time.Time{}
+	c.modelsDev = reloadExpiredCatalog(t, dir, server.URL)
 	c.SyncModelsDev(t.Context())
 	if bot.GetModel(p.ID, "bound") != nil || c.Models.GetModel(p.ID, "next") == nil {
 		t.Fatal("stale binding or silent fallback after catalog refresh")

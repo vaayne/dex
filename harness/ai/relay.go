@@ -35,6 +35,19 @@ func relayAPI(format types.RelayFormat) ModelsStreamFunction {
 			token = o.APIKey
 		}
 		key = cmp.Or(model.ProviderMeta.AuthHeader, key)
+		wireID := model.ID
+		if key == "cf-aig-authorization" {
+			token = "Bearer " + o.APIKey
+			// Preserve the registered ID for lookups. Passthroughs take the upstream ID.
+			switch model.ProviderMeta.API {
+			case APIAnthropicMessages:
+				wireID = strings.ReplaceAll(strings.TrimPrefix(model.ID, "anthropic/"), ".", "-")
+			case APIOpenAIResponses:
+				wireID = strings.TrimPrefix(model.ID, "openai/")
+			case APIOpenAICompletions, APIAzureOpenAI, APIBedrockConverseStream, APIGoogleGenerativeAI:
+				// Keep the registered ID.
+			}
+		}
 		if model.ProviderMeta.API == APIAzureOpenAI {
 			key, token = "api-key", o.APIKey
 		}
@@ -69,13 +82,13 @@ func relayAPI(format types.RelayFormat) ModelsStreamFunction {
 			return nil, err
 		}
 		meta := &convmeta.Values{
-			OriginModelName: model.ID, UpstreamModelName: model.ID, ChannelMetaAttached: true, IsStream: !o.complete,
+			OriginModelName: wireID, UpstreamModelName: wireID, ChannelMetaAttached: true, IsStream: !o.complete,
 			Options: &convmeta.Options{
 				ToolLossPolicy: types.ConversionLossPolicySafe,
 				Claude:         convmeta.ClaudeOptions{DefaultMaxTokens: func(string) int { return cmp.Or(model.Capabilities.MaxOutputTokens, 4096) }},
 			},
 		}
-		converted, err := relayRequest(ctx, meta, format, model, t, o)
+		converted, err := relayRequest(ctx, meta, format, model, t, o, endpoint)
 		if err != nil {
 			return nil, fmt.Errorf("relay request: %w", err)
 		}
@@ -97,7 +110,39 @@ func relayAPI(format types.RelayFormat) ModelsStreamFunction {
 }
 
 // Responses input keeps call IDs and multimodal tool results together.
-func relayRequest(ctx context.Context, meta *convmeta.Values, format types.RelayFormat, model *Model, t TranscriptContext, o StreamOptions) (*relayconvert.RequestResult, error) {
+func relayRequest(ctx context.Context, meta *convmeta.Values, format types.RelayFormat, model *Model, t TranscriptContext, o StreamOptions, endpoint string) (*relayconvert.RequestResult, error) {
+	var losses []types.ConversionDiagnostic
+	omitted := func(path string) {
+		losses = append(losses, types.ConversionDiagnostic{Code: "transcript_field_omitted", Path: path, Message: "Responses input cannot represent this transcript field", Severity: types.ConversionDiagnosticWarning, From: "harness", To: types.RelayFormatOpenAIResponses})
+	}
+	source := dto.OpenAIResponsesRequest{Model: meta.UpstreamModelName, Stream: new(meta.IsStream)}
+	if format == types.RelayFormatOpenAIResponses {
+		source.Store = []byte("false")
+	}
+	if model.ProviderMeta.API != APIOpenAICompletions && model.ProviderMeta.Reasoning {
+		requested := string(o.Thinking)
+		if requested == "" || requested == string(ThinkingOff) {
+			if mapped, ok := resolveMappedThinking(model, ThinkingLevel(ThinkingOff)); ok {
+				source.Reasoning = &dto.Reasoning{Effort: mapped}
+			}
+		} else if mapped, ok := resolveMappedThinking(model, ThinkingLevel(requested)); ok {
+			source.Reasoning = &dto.Reasoning{Effort: mapped, Summary: "auto"}
+		}
+	}
+
+	// Responses input cannot represent per-turn reasoning or tool-bearing system messages.
+	if format == types.RelayFormatOpenAI {
+		body, err := completionPayload(&source, model, t, o, endpoint)
+		if err != nil {
+			return nil, err
+		}
+		for _, message := range t.messages {
+			if tool, ok := message.(ToolResultMessage); ok && tool.IsError {
+				omitted("isError")
+			}
+		}
+		return &relayconvert.RequestResult{Value: body, Diagnostics: losses}, nil
+	}
 	input := make([]any, 0, len(t.messages))
 	var tools []any
 	// RelayKit can merge a text answer and its calls. Anchor each signature to
@@ -109,14 +154,6 @@ func relayRequest(ctx context.Context, meta *convmeta.Values, format types.Relay
 	signed := map[int]anchor{}
 	assistantBlocks := 0
 	failed := map[string]bool{}
-	var losses []types.ConversionDiagnostic
-	omitted := func(path string) {
-		losses = append(losses, types.ConversionDiagnostic{Code: "transcript_field_omitted", Path: path, Message: "Responses input cannot represent this transcript field", Severity: types.ConversionDiagnosticWarning, From: "harness", To: types.RelayFormatOpenAIResponses})
-	}
-	source := dto.OpenAIResponsesRequest{Model: model.ID, Stream: new(meta.IsStream)}
-	if format == types.RelayFormatOpenAIResponses {
-		source.Store = []byte("false")
-	}
 	var err error
 	if system := GetCurrentSystemMessage(t.messages); system != nil {
 		if text := GetSystemMessageText(*system); text != "" {
@@ -126,7 +163,8 @@ func relayRequest(ctx context.Context, meta *convmeta.Values, format types.Relay
 			}
 		}
 		for _, tool := range system.ToolsAdded {
-			tools = append(tools, JSONObject{"type": "function", "name": tool.Name, "description": tool.Description, "parameters": tool.Parameters})
+			declaration := JSONObject{"type": "function", "name": tool.Name, "description": tool.Description, "parameters": tool.Parameters}
+			tools = append(tools, declaration)
 		}
 	}
 	for _, message := range t.messages {
@@ -152,6 +190,9 @@ func relayRequest(ctx context.Context, meta *convmeta.Values, format types.Relay
 					assistantBlocks++
 					input = append(input, JSONObject{"role": "assistant", "content": block.Text})
 				case ThinkingContent:
+					if !message.fromModel(model) {
+						continue
+					}
 					if block.Redacted {
 						return nil, fmt.Errorf("cannot replay redacted thinking")
 					}
@@ -206,16 +247,6 @@ func relayRequest(ctx context.Context, meta *convmeta.Values, format types.Relay
 	if o.MaxTokens > 0 {
 		source.MaxOutputTokens = new(uint(o.MaxTokens))
 	}
-	if model.ProviderMeta.Reasoning {
-		requested := string(o.Thinking)
-		if requested == "" || requested == string(ThinkingOff) {
-			if mapped, ok := resolveMappedThinking(model, ThinkingLevel(ThinkingOff)); ok {
-				source.Reasoning = &dto.Reasoning{Effort: mapped}
-			}
-		} else if mapped, ok := resolveMappedThinking(model, ThinkingLevel(requested)); ok {
-			source.Reasoning = &dto.Reasoning{Effort: mapped, Summary: "auto"}
-		}
-	}
 
 	if format == types.RelayFormatClaude && source.Reasoning != nil {
 		limit := cmp.Or(o.MaxTokens, model.Capabilities.MaxOutputTokens, 4096)
@@ -230,11 +261,6 @@ func relayRequest(ctx context.Context, meta *convmeta.Values, format types.Relay
 	result, err := relayconvert.ConvertRequest(ctx, meta, format, &source)
 	if err != nil {
 		return nil, err
-	}
-	if chat, ok := result.Value.(*dto.GeneralOpenAIRequest); ok {
-		if meta.IsStream {
-			chat.StreamOptions = &dto.StreamOptions{IncludeUsage: true}
-		}
 	}
 	// Restore fields that have no representation in the intermediate Responses DTO.
 	if len(signed)+len(failed) > 0 {

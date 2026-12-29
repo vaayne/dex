@@ -77,3 +77,46 @@ func TestUserProviderMigrationKeepsRoutesAndReferences(t *testing.T) {
 		}
 	}
 }
+
+func TestUserGoogleMigrationPreservesConnectionFields(t *testing.T) {
+	t.Parallel()
+	// Given a connection with all fields introduced by the previous migration.
+	ctx := t.Context()
+	conn, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "control.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	migrator, err := goose.NewProvider(goose.DialectSQLite3, conn, migrationFS(t, func(string) bool { return true }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := migrator.UpTo(ctx, 20261228160000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(ctx, `INSERT INTO providers (id,name,api,created_at,directory_id,legacy_route,connection,session_token,api_key) VALUES ('old','Old','bedrock-converse-stream',1,'amazon-bedrock','amazon-bedrock','{"region":"us-west-2"}','fake-session','fake-key')`); err != nil {
+		t.Fatal(err)
+	}
+	q := sqlc.New(conn)
+	before, err := q.GetProvider(ctx, "old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// When a Google account is added after the upgrade.
+	if _, err := migrator.UpTo(ctx, 20261228163237); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(ctx, `INSERT INTO providers (id,name,api,created_at) VALUES ('new','New','google-generative-ai',2)`); err != nil {
+		t.Fatal(err)
+	}
+	// Then the old account survives, and a downgrade cannot silently discard either account.
+	if _, err := migrator.Down(ctx); err == nil {
+		t.Fatal("downgrade discarded an unsupported connection")
+	}
+	if after, err := q.GetProvider(ctx, "old"); err != nil || before != after {
+		t.Fatalf("old connection changed: %v", err)
+	}
+	if got, err := q.GetProvider(ctx, "new"); err != nil || got.Api != "google-generative-ai" {
+		t.Fatalf("Google connection lost: %v", err)
+	}
+}

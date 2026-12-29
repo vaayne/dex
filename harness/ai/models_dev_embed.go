@@ -1,4 +1,4 @@
-package engine
+package ai
 
 import (
 	"bytes"
@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 )
 
@@ -40,7 +41,7 @@ func readCatalog(r io.Reader) ([]byte, error) {
 }
 
 func readCatalogFile(path string) ([]byte, error) {
-	f, err := os.Open(path) //nolint:gosec // The path is fixed within the configured data directory.
+	f, err := os.Open(path) //nolint:gosec // The host supplies the cache file path.
 	if err != nil {
 		return nil, err
 	}
@@ -66,13 +67,22 @@ var embeddedModelsDev = sync.OnceValues(func() (modelsDevCacheFile, bool) {
 			latest = file
 		}
 	}
+	// The embedded fallback predates this Pi 1.12 model. Never amend a live directory response.
+	const id = "gemini-robotics-er-2-preview"
+	if latest.FetchedAt > 0 && !slices.ContainsFunc(latest.Models, func(m CatalogModel) bool { return m.Provider == "google" && m.ModelID == id }) {
+		latest.Models = append(latest.Models, CatalogModel{
+			Provider: "google", ModelID: id, ID: "google/" + id, Name: "Gemini Robotics-ER 2 Preview",
+			ContextWindow: 131072, MaxOutputTokens: 65536, Reasoning: true, Input: []string{ModelInputText, ModelInputImage},
+			MaxThinking: ThinkingLevelHigh, ThinkingLevelMap: ThinkingLevelMap{ThinkingOff: nil},
+		})
+	}
 	return latest, latest.FetchedAt > 0
 })
 
 // BuildModelsDevSnapshot updates the ignored build resource, using an embedded
 // snapshot when the directory is offline.
 func BuildModelsDevSnapshot(ctx context.Context, path string) error {
-	s := modelsDevStore{url: defaultModelsDevURL, client: modelsDevClient()}
+	s := Catalog{url: DefaultModelsDevURL, client: modelsDevClient()}
 	if !s.SyncIfStale(ctx) {
 		if _, ok := embeddedModelsDev(); ok {
 			slog.Info("Using the embedded models.dev snapshot")
@@ -101,9 +111,10 @@ func BuildModelsDevSnapshot(ctx context.Context, path string) error {
 
 func (c *Catalog) Directory() []CatalogProvider {
 	out := []CatalogProvider{}
-	if c.modelsDev != nil {
-		if snap := c.modelsDev.snap.Load(); snap != nil {
+	if c != nil {
+		if snap := c.snap.Load(); snap != nil {
 			for _, p := range snap.providers {
+				p.Env = slices.Clone(p.Env)
 				out = append(out, directoryProtocol(p))
 			}
 		}

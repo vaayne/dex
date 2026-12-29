@@ -26,6 +26,7 @@ var providers = []builtinProvider{
 	{"deepseek", "DeepSeek", "https://api.deepseek.com", "DEEPSEEK_API_KEY", "openai-completions"},
 	{"fireworks", "fireworks", "https://api.fireworks.ai/inference", "FIREWORKS_API_KEY", "anthropic-messages"},
 	{"github-copilot", "github-copilot", "https://api.individual.githubcopilot.com", "GITHUB_TOKEN", "anthropic-messages"},
+	{"google", "Google", googleBaseURL, "GEMINI_API_KEY", APIGoogleGenerativeAI},
 	{"groq", "groq", "https://api.groq.com/openai/v1", "GROQ_API_KEY", "openai-completions"},
 	{"huggingface", "huggingface", "https://router.huggingface.co/v1", "HF_TOKEN", "openai-completions"},
 	{"kimi-coding", "kimi-coding", "https://api.kimi.com/coding/v1", "KIMI_API_KEY", "openai-completions"},
@@ -55,7 +56,7 @@ var providers = []builtinProvider{
 }
 
 // Gateways can expose different wire protocols on different paths.
-func (p builtinProvider) model(id string) *Model {
+func (p builtinProvider) baseModel(id string) *Model {
 	api, base := p.API, p.Base
 	claude := strings.HasPrefix(id, "claude-") || strings.HasPrefix(strings.TrimPrefix(id, "~"), "anthropic/claude-")
 	gpt := strings.HasPrefix(id, "gpt-")
@@ -73,7 +74,9 @@ func (p builtinProvider) model(id string) *Model {
 		if p.ID == "opencode-go" {
 			messages = claude || strings.HasPrefix(id, "qwen") || id == "minimax-m3" || id == "minimax-m4"
 		}
-		if !messages {
+		if openCodeGoogleModel(p.ID, id) {
+			api, base = APIGoogleGenerativeAI, strings.TrimSuffix(base, "/anthropic")+"/google/v1beta"
+		} else if !messages {
 			base = strings.TrimSuffix(base, "/anthropic") + "/openai/v1"
 			api = APIOpenAICompletions
 			if gpt || strings.HasPrefix(id, "grok-") || strings.HasPrefix(id, "muse-") || strings.HasPrefix(id, "subq-") {
@@ -116,6 +119,23 @@ func (p builtinProvider) model(id string) *Model {
 		m.Capabilities.MaxThinking = ThinkingLevelHigh
 	}
 	m.ProviderMeta.Reasoning = m.Capabilities.MaxThinking != ""
+	if api == APIGoogleGenerativeAI {
+		m.Input = append(m.Input, ModelInputImage)
+		m.Capabilities.SupportsImages = true
+		m.setReasoning(true, ThinkingLevelHigh, nil)
+	}
+	return m
+}
+
+// Built-ins can be registered without a catalog. Apply protocol defaults
+// after any available metadata and before the caller configures the model.
+func (p builtinProvider) model(id string, specs map[string]CatalogModel) *Model {
+	m := p.baseModel(id)
+	spec, known := specs[id]
+	if known {
+		spec.apply(m)
+	}
+	m.applyCompletionDefaults(known, specs != nil)
 	return m
 }
 
@@ -131,7 +151,7 @@ func LegacyProvider(id string) (base string, api API, ok bool) {
 
 // LegacyProviderModel preserves model-specific routes for migrated instances.
 func LegacyProviderModel(route, base string, api API, id string) *Model {
-	return (builtinProvider{ID: route, Base: base, API: api}).model(id)
+	return (builtinProvider{ID: route, Base: base, API: api}).model(id, nil)
 }
 
 func StreamProvider(ctx context.Context, model *Model, t TranscriptContext, o StreamOptions) (*AssistantMessageEventStream, error) {
@@ -177,13 +197,17 @@ func collectExtraEnv(lookup func(string) (string, bool), providerID string, api 
 
 // RegisterProviders uses only the supplied credentials and environment.
 func RegisterProviders(models *Models, ids map[string][]string, keys map[string]string, lookup func(string) (string, bool), configure func(*Model)) {
+	registerProviders(models, ids, keys, lookup, nil, configure)
+}
+
+func registerProviders(models *Models, ids map[string][]string, keys map[string]string, lookup func(string) (string, bool), catalog map[string]map[string]CatalogModel, configure func(*Model)) {
 	for _, p := range providers {
 		if _, ok := ids[p.ID]; ids != nil && !ok {
 			continue
 		}
 		var configured []*Model
 		for _, id := range ids[p.ID] {
-			model := p.model(id)
+			model := p.model(id, catalog[p.ID])
 			if configure != nil {
 				configure(model)
 			}
@@ -229,6 +253,8 @@ func RegisterProviders(models *Models, ids map[string][]string, keys map[string]
 
 func ProviderStream(api API) (ModelsStreamFunction, error) {
 	switch api {
+	case APIGoogleGenerativeAI:
+		return GoogleGenerativeAIAPI(), nil
 	case APIOpenAICompletions, APIAzureOpenAI:
 		return OpenAICompletionsAPI(), nil
 	case APIOpenAIResponses:

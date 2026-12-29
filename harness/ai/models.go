@@ -15,6 +15,7 @@ import (
 type API string
 
 const (
+	APIGoogleGenerativeAI    API = "google-generative-ai"
 	APIAzureOpenAI           API = "azure-openai"
 	APIOpenAICompletions     API = "openai-completions"
 	APIOpenAIResponses       API = "openai-responses"
@@ -69,6 +70,8 @@ type ProviderMetadata struct {
 	Reasoning   bool
 }
 type ModelCapabilities struct {
+	Google          GoogleCompat
+	Completions     CompletionsCompat
 	ContextWindow   int
 	MaxOutputTokens int
 	MaxThinking     ThinkingLevel
@@ -76,13 +79,15 @@ type ModelCapabilities struct {
 	SupportsToolUse bool
 }
 type Model struct {
-	route            string
-	ID               string
-	DisplayName      string
-	Input            []ModelInputModality
-	ProviderMeta     ProviderMetadata
-	Capabilities     ModelCapabilities
-	ThinkingLevelMap ThinkingLevelMap
+	route                         string
+	ID                            string
+	DisplayName                   string
+	Input                         []ModelInputModality
+	ProviderMeta                  ProviderMetadata
+	Capabilities                  ModelCapabilities
+	ThinkingLevelMap              ThinkingLevelMap
+	SamplingParams                JSONObject
+	SamplingParamsByThinkingLevel map[ModelThinkingLevel]JSONObject
 }
 
 func (m *Model) ProviderID() string { return m.ProviderMeta.ProviderID }
@@ -111,17 +116,32 @@ type ProviderResponse struct {
 	Headers map[string]string `json:"headers"`
 }
 type StreamOptions struct {
-	complete    bool
-	SessionID   string
-	APIKey      string
-	Headers     map[string]string
-	Env         map[string]string
-	Fetch       *http.Client
-	Thinking    ThinkingLevel
-	MaxTokens   int
-	Region      string
-	BearerToken string
-	OnResponse  func(context.Context, ProviderResponse, *Model) error
+	complete          bool
+	nativeGoogle      bool
+	nativeCompletions bool
+	nativeThinking    *GoogleThinking
+	// MaxTokensSet distinguishes an explicit zero from the legacy default.
+	MaxTokensSet    bool
+	Temperature     *float64
+	ThinkingBudgets map[ThinkingLevel]int
+	ToolChoice      string
+	// Completions accepts structured native tool choices and sampling overrides.
+	ToolChoiceObject JSONObject
+	SamplingParams   JSONObject
+	// Google hooks run on the request body before encoding and on each decoded SSE event.
+	OnPayload             func(context.Context, JSONObject, *Model) error
+	OnProviderStreamEvent func(context.Context, JSONObject, *Model) error
+	SessionID             string
+	CacheRetention        string // Completions: "none", "short" (default), or "long".
+	APIKey                string
+	Headers               map[string]string
+	Env                   map[string]string
+	Fetch                 *http.Client
+	Thinking              ThinkingLevel
+	MaxTokens             int
+	Region                string
+	BearerToken           string
+	OnResponse            func(context.Context, ProviderResponse, *Model) error
 }
 type ModelsStreamFunction func(context.Context, *Model, TranscriptContext, StreamOptions) (*AssistantMessageEventStream, error)
 

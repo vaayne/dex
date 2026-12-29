@@ -129,7 +129,10 @@ supports, and `off` to a model without reasoning.
 Add provider instances in **Settings → Providers**. Each instance has its own ID,
 name, endpoint, protocol, and credentials. Select a model from a saved instance.
 
-- **Directory** copies the endpoint and protocol from models.dev into the form.
+- **Directory** copies the endpoint from models.dev. New connections use
+  **Automatic by model**. Select a protocol under **Advanced** to use it for all
+  models, even when it matches the directory default. Saved connections without
+  a recorded selection keep their previous behavior.
   An empty model list uses the directory entry for the saved directory ID.
   Select models or enter model IDs to set an explicit list. Dex keeps Bot and
   Session bindings when a directory model disappears.
@@ -138,6 +141,14 @@ name, endpoint, protocol, and credentials. Select a model from a saved instance.
   starts discovery. To use Azure OpenAI or Amazon Bedrock with Generic, enter at
   least one model ID.
 - **CLI** runs the selected runtime on the saved Runner.
+
+The [AI package](../../harness/ai/catalog.go) owns the models.dev directory.
+The package also defines connection fields, protocol selection, credential
+mapping, and HTTP model discovery. The host supplies the cache path, starts a
+refresh, and controls credential access. A standalone caller can
+[select models offline](../../harness/ai/catalog_test.go) without starting Dex.
+For a saved provider, explicit model settings take priority over discovery
+data, directory capabilities, and defaults, in that order.
 
 The build fetches and validates a compressed directory snapshot. If the fetch
 fails, the build uses a bundled snapshot. At startup Dex can also load a newer

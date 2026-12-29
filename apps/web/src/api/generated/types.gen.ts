@@ -1655,6 +1655,9 @@ export type Settings = {
      * Built-in provider endpoints that take an API key.
      */
     builtins: Array<ProviderInfo>;
+    protocols?: {
+        [key: string]: ProviderProtocol;
+    };
     /**
      * The APIs of custom providers, ID → name.
      */
@@ -2228,11 +2231,36 @@ export type CliRuntime = {
     resources?: CliResources;
 };
 
+export type ConnectionField = {
+    key: 'region' | 'accessKeyId' | 'deployment' | 'apiVersion' | 'accountId' | 'gatewayId' | 'resource';
+    label: string;
+    required?: boolean;
+    /**
+     * Required when the base URL is empty.
+     */
+    address?: boolean;
+    defaultValue?: string;
+};
+
+export type ProviderProtocol = {
+    name: string;
+    discovery: boolean;
+    default?: boolean;
+    requiresKey?: boolean;
+    example?: string;
+    hint?: string;
+    keyLabel?: string;
+    accessKeyLabel?: string;
+    sessionTokenLabel?: string;
+    fields?: Array<ConnectionField>;
+};
+
 export type CatalogProvider = {
     id: string;
     name: string;
     baseUrl: string;
     package: string;
+    fields?: Array<ConnectionField>;
     api?: string;
     env?: Array<string>;
 };
@@ -2249,7 +2277,16 @@ export type ProviderConnection = {
 
 export type Provider = {
     directoryId?: string;
+    /**
+     * Directory protocol selection. auto selects by model. explicit pins the supplied API. Absent on historical records with unknown origin.
+     */
+    apiMode?: string;
     connection?: ProviderConnection;
+    /**
+     * Suggested protocol for an incomplete migrated endpoint.
+     */
+    setupApi?: string;
+    legacyRoute?: boolean;
     sessionTokenSet?: boolean;
     id: string;
     /**
@@ -2295,6 +2332,10 @@ export type Provider = {
 
 export type ProviderInput = {
     directoryId?: string;
+    /**
+     * Directory protocol selection. auto selects by model. explicit pins the supplied API. Absent on historical records with unknown origin.
+     */
+    apiMode?: string;
     connection?: ProviderConnection;
     /**
      * Write-only Bedrock session token.
