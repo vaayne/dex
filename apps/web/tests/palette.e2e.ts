@@ -127,7 +127,10 @@ test("tablet Board drawer finds history beyond Recent, returns to Main, and phon
   await expect(browser).toHaveURL(paths[5]!);
 
   await entry.click();
+  await expect(drawer.getByRole("searchbox")).toHaveCount(0);
+  await drawer.getByRole("button", "Search Board").click();
   const search = drawer.getByRole("searchbox");
+  await expect(search).toBeFocused();
   await search.fill(historyTitle);
   await drawer.getByRole("link", new RegExp(historyTitle)).click();
   await expect(browser).toHaveURL(paths[0]!);
@@ -154,4 +157,67 @@ test("tablet Board drawer finds history beyond Recent, returns to Main, and phon
   await expect(browser).toHaveURL(/\/board\?/);
   await expect(screen.getByRole("combobox", "Filter Board by Bot")).toHaveValue(bot.id);
   await expect(screen.getByRole("searchbox")).toHaveValue(historyTitle);
+});
+
+test("clearing a query carried from full-page Board keeps rail and drawer search mounted until second Escape", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  // Desktop docked rail: query set on /board leaves searchExpanded=false in WorkContext.
+  await browser.setViewport({ width: 1440, height: 900 });
+  await app.open("/board");
+  const fullSearch = screen.getByRole("searchbox", "Search tasks");
+  await fullSearch.fill("carried-query");
+
+  // Navigate in-app to Dex chat so WorkContext preserves filter.query with searchExpanded=false.
+  await screen.getByRole("navigation", "Bots").getByRole("link", "Dex").click();
+  await expect(browser).toHaveURL("/b/default");
+
+  const rail = screen.getByTestId("session-rail");
+  const railSearch = rail.getByRole("searchbox");
+  await expect(railSearch).toHaveValue("carried-query");
+
+  // Clearing to empty (simulating deleting the last character) keeps the input mounted & focused.
+  await railSearch.click();
+  await railSearch.fill("");
+  await expect(railSearch).toBeVisible();
+  await expect(railSearch).toBeFocused();
+  await railSearch.fill("next-term");
+  await expect(railSearch).toHaveValue("next-term");
+
+  // Clicking Clear search clears and keeps focus; second Escape collapses and returns focus to Search Board.
+  await rail.getByRole("button", "Clear search").click();
+  await expect(railSearch).toBeVisible();
+  await expect(railSearch).toHaveValue("");
+  await expect(railSearch).toBeFocused();
+  await browser.keyboard.press("Escape");
+  await expect(rail.getByRole("searchbox")).toHaveCount(0);
+  await expect(rail.getByRole("button", "Search Board")).toBeFocused();
+
+  // Narrow drawer: query carried from /board stays mounted on first Escape without closing the drawer.
+  await browser.setViewport({ width: 800, height: 900 });
+  await app.open("/board");
+  await screen.getByRole("searchbox", "Search tasks").fill("drawer-carried");
+  await browser.keyboard.press("Meta+k");
+  const paletteInput = browser.locator("[cmdk-input]");
+  await paletteInput.fill("Dex");
+  await paletteInput.press("Enter");
+  await expect(browser).toHaveURL("/b/default");
+
+  await screen.getByRole("button", { name: /^Board(?: |$)/ }).click();
+  const drawer = screen.getByRole("dialog", "Board");
+  const drawerSearch = drawer.getByRole("searchbox");
+  await expect(drawerSearch).toHaveValue("drawer-carried");
+  await drawerSearch.click();
+  await browser.keyboard.press("Escape");
+  await expect(drawer).toBeVisible();
+  await expect(drawerSearch).toBeVisible();
+  await expect(drawerSearch).toHaveValue("");
+  await expect(drawerSearch).toBeFocused();
+
+  await browser.keyboard.press("Escape");
+  await expect(drawer).toBeVisible();
+  await expect(drawer.getByRole("searchbox")).toHaveCount(0);
+  await expect(drawer.getByRole("button", "Search Board")).toBeFocused();
 });

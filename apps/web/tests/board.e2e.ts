@@ -900,16 +900,33 @@ test("shows structured Task sections with Sessions above Timeline and Task conte
     await expect(screen.getByRole("region", "Goal", { exact: true })).toBeVisible();
     await expect(screen.getByRole("region", "Sessions", { exact: true })).toBeVisible();
 
-    // Clicking the Session link opens the standalone Session view with the persistent Task Context Bar.
+    // Clicking the Session link opens the standalone Session view with the inline Task key link in the header.
     await screen.getByRole("link", "Delivery session", { exact: true }).click();
     await expect(browser).toHaveURL(`/b/${bot.id}/s/${task.responsibleSessionId}`);
-    const bar = browser.locator("[data-task-context-bar]");
-    await expect(bar).toBeVisible();
-    await expect(bar).toContainText(task.key);
-    await expect(bar).toContainText(task.title);
-    await bar.getByRole("link", "Open Task Timeline").click();
+    await expect(browser.locator("[data-task-context-bar]")).toHaveCount(0);
+    const header = browser.locator("header.dex-chat-titlebar");
+    await expect(browser.locator("header.dex-chat-titlebar #page-title")).toContainText(task.title);
+    const taskLink = header.getByRole("link", `${task.key}: Open Task Timeline`);
+    await expect(taskLink).toBeVisible();
+    await expect(taskLink).toHaveText(task.key);
+    await taskLink.click();
     await expect(browser).toHaveURL(`/board/${task.key}`);
     await expect(screen.getByRole("textbox", "Task note")).toBeVisible();
+
+    // Mobile touch viewport: single compact task strip with >= 44px tap target opens Timeline.
+    await browser.setViewport({ width: 390, height: 844 });
+    await app.open(`/b/${bot.id}/s/${task.responsibleSessionId}`);
+    const mobileBar = browser.locator("[data-task-context-bar]");
+    await expect(mobileBar).toBeVisible();
+    const mobileLink = mobileBar.getByRole("link", `${task.key}: Open Task Timeline`);
+
+    const mobileHeight = await browser.evaluate(
+      () => document.querySelector("[data-task-context-bar] a")?.getBoundingClientRect().height ?? 0,
+    );
+
+    expect(mobileHeight).toBeGreaterThanOrEqual(44);
+    await mobileLink.tap();
+    await expect(browser).toHaveURL(`/board/${task.key}`);
   } finally {
     await updateTask({
       client,

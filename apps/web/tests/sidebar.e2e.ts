@@ -418,6 +418,8 @@ test("Board shows statuses, marks unread without navigating, and searches", asyn
     const markPage = board.getByRole("button", /Mark this page as read/);
     await markPage.click();
     await expect(markPage).toHaveCount(0);
+    await board.getByRole("link", `Open ${bot.name} Main`).click();
+    await expect(browser).toHaveURL(`/b/${bot.id}`);
   } finally {
     await rm(gate, { recursive: true, force: true });
   }
@@ -485,8 +487,24 @@ test("Board keeps the title read-only and supports ⌘[/⌘] cycling and mobile 
   await browser.locator("#page-title").click();
   await expect(screen.getByRole("dialog", "Board")).toBeHidden();
   await expect(board).toBeVisible();
+  await expect(board.getByRole("searchbox")).toHaveCount(0);
   await browser.keyboard.press("Meta+j");
   await expect(board.getByRole("searchbox")).toBeFocused();
+  await board.getByRole("searchbox").fill("Alpha");
+  await expect(board.getByRole("button", "Close Board search")).toHaveAttribute(
+    "title",
+    "Close Board search",
+  );
+  await board.getByRole("button", "Close Board search").click();
+  await expect(board.getByRole("searchbox")).toHaveCount(0);
+  await browser.keyboard.press("Meta+j");
+  await expect(board.getByRole("searchbox")).toBeFocused();
+  await expect(board.getByRole("searchbox")).toHaveValue("");
+  await board.getByRole("searchbox").fill("Alpha");
+  await browser.keyboard.press("Escape");
+  await expect(board.getByRole("searchbox")).toHaveValue("");
+  await browser.keyboard.press("Escape");
+  await expect(board.getByRole("searchbox")).toHaveCount(0);
   await expect(board.getByRole("link", `Back to ${botA.name} Main`)).toBeVisible();
 
   // Consecutive Ctrl+[ steps across 3 sessions of the same Bot (C -> B -> A) and Ctrl+] returns to B.
@@ -933,6 +951,7 @@ test("finds a cross-Bot child once in history and opens it on its executing Bot"
   await app.open("/b/default");
   await expect(screen.getByRole("textbox", "Message Dex")).toBeVisible();
   const board = screen.getByTestId("session-rail");
+  await board.getByRole("button", "Search Board").click();
   await board.getByRole("searchbox").fill(title);
   const link = browser.locator(`#chat-session-rail a[href="${path}"]`);
   await expect(link).toHaveCount(1);

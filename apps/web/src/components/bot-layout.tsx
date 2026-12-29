@@ -52,7 +52,7 @@ import {
 import { SessionRail } from "./session-rail";
 import { useNewSession } from "./bot-navigation";
 import { ShortcutBadge } from "./shortcut-badge";
-import { Button, buttonVariants } from "./ui/button";
+import { Button } from "./ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -65,7 +65,7 @@ import { taskPrimaryStatus } from "../lib/tasks";
 import { SideDrawer } from "./dialog";
 import { boardAttentionOptions } from "../lib/board-attention";
 import { sessionDetailOptions } from "../lib/prefetch";
-import { readableSessionTitle } from "../lib/session-title";
+import { chatHeaderTitles } from "../lib/session-title";
 import { isEventSession } from "../lib/sessions";
 import {
   stepSessionCycle,
@@ -417,7 +417,10 @@ function BotPane({
       changeDrawer(open);
     }
 
-    if (search) work.setSearchRequest((value) => value + 1);
+    if (search) {
+      work.setSearchExpanded(true);
+      work.setSearchRequest((value) => value + 1);
+    }
   }
 
   const onToggleRail = useEffectEvent(toggleRail);
@@ -581,12 +584,16 @@ function BotPane({
   });
 
   const taskStatus = taskDetail.data?.task ? taskPrimaryStatus(taskDetail.data.task) : undefined;
+  const taskTitle = taskKey ? (taskDetail.data?.task.title ?? confirmedShown?.taskTitle) : undefined;
 
-  const sessionTitle = isMain
-    ? "Main chat"
-    : shown
-      ? readableSessionTitle(shown.title) || "New session"
-      : "Session";
+  const headerTitles = chatHeaderTitles({
+    isMain,
+    sessionTitle: shown?.title,
+    taskTitle,
+    loaded: Boolean(shown),
+  });
+
+  const sessionTitle = headerTitles.primary;
 
   const childSession = !isMain && shown?.parentId !== undefined;
 
@@ -654,26 +661,76 @@ function BotPane({
               phone ? (
                 mobileTitle
               ) : (
-                <div className="flex min-w-0 max-w-full items-center gap-1">
-                  <span className="flex min-h-8 min-w-0 max-w-36 shrink-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-sm text-muted-foreground ">
-                    <BotAvatar
-                      bot={settings.bot}
-                      size={28}
-                      thinking={botThinking}
-                      className="size-7 shrink-0 text-xs"
-                    />
-                    <span className="min-w-0 truncate">{settings.bot.name}</span>
-                  </span>
+                <div className="flex min-w-0 max-w-full items-center gap-1.5">
+                  {isMain ? (
+                    <span className="flex min-h-8 min-w-0 max-w-36 shrink-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-sm text-muted-foreground">
+                      <BotAvatar
+                        bot={settings.bot}
+                        size={28}
+                        thinking={botThinking}
+                        className="size-7 shrink-0 text-xs"
+                      />
+                      <span className="min-w-0 truncate">{settings.bot.name}</span>
+                    </span>
+                  ) : (
+                    <Link
+                      to="/b/$botId"
+                      params={{ botId }}
+                      title={`Back to ${settings.bot.name} Main`}
+                      className="flex min-h-8 min-w-0 max-w-36 shrink-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-sm text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <BotAvatar
+                        bot={settings.bot}
+                        size={28}
+                        thinking={botThinking}
+                        className="size-7 shrink-0 text-xs"
+                      />
+                      <span className="min-w-0 truncate">{settings.bot.name}</span>
+                    </Link>
+                  )}
                   <span className="shrink-0 text-muted-foreground/70 select-none" aria-hidden>
                     /
                   </span>
+                  {taskKey ? (
+                    <Link
+                      to="/board/$taskKey"
+                      params={{ taskKey }}
+                      title={`Open Task Timeline (${taskKey})`}
+                      aria-label={`${taskKey}: Open Task Timeline`}
+                      className="inline-flex h-6 shrink-0 items-center rounded-dex-row bg-muted px-1.5 font-mono text-dex-micro font-medium text-foreground outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:justify-center pointer-coarse:px-2.5"
+                    >
+                      {taskKey}
+                    </Link>
+                  ) : null}
+                  {headerTitles.taskCrumb ? (
+                    <>
+                      <span
+                        title={headerTitles.taskCrumb}
+                        className="min-w-0 max-w-44 shrink truncate text-sm text-muted-foreground"
+                      >
+                        {headerTitles.taskCrumb}
+                      </span>
+                      <span className="shrink-0 text-muted-foreground/70 select-none" aria-hidden>
+                        /
+                      </span>
+                    </>
+                  ) : null}
                   <span
                     key={path}
                     id="page-title"
+                    title={sessionTitle}
                     className="dex-title-swap min-w-0 truncate font-semibold text-foreground outline-none"
                   >
                     {sessionTitle}
                   </span>
+                  {taskStatus ? (
+                    <StatusBadge
+                      status={taskStatus.status}
+                      label={taskStatus.label}
+                      size="sm"
+                      className="shrink-0"
+                    />
+                  ) : null}
                 </div>
               )
             ) : (
@@ -893,28 +950,34 @@ function BotPane({
             ) : null}
           </div>
         </header>
-        {taskKey ? (
-          <div
-            data-task-context-bar=""
-            className="flex shrink-0 items-center justify-between gap-3 border-b border-border/60 bg-muted/40 px-3 py-2 text-xs sm:px-4"
-          >
-            <div className="flex min-w-0 items-center gap-2">
-              <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-dex-micro font-medium text-foreground">
-                {taskKey}
-              </span>
-              <span className="min-w-0 truncate font-medium text-foreground">
-                {taskDetail.data?.task.title ?? confirmedShown?.taskTitle ?? taskKey}
-              </span>
-              {taskStatus ? (
-                <StatusBadge status={taskStatus.status} label={taskStatus.label} size="sm" />
-              ) : null}
-            </div>
+        {phone && taskKey ? (
+          <div data-task-context-bar="" className="shrink-0 border-b border-border/60 bg-muted/40">
             <Link
               to="/board/$taskKey"
               params={{ taskKey }}
-              className={buttonVariants({ variant: "secondary", size: "xs", className: "shrink-0" })}
+              aria-label={`${taskKey}: Open Task Timeline`}
+              className="flex min-h-11 w-full min-w-0 items-center justify-between gap-2 px-3 text-xs outline-none transition-colors active:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring"
             >
-              Open Task Timeline
+              <span className="flex min-w-0 flex-1 items-center gap-2">
+                <span className="shrink-0 rounded-dex-row bg-muted px-1.5 py-0.5 font-mono text-dex-micro font-medium text-foreground">
+                  {taskKey}
+                </span>
+                {headerTitles.taskCrumb ? (
+                  <span className="min-w-0 truncate font-medium text-muted-foreground">
+                    {headerTitles.taskCrumb}
+                  </span>
+                ) : (
+                  <span className="truncate font-medium text-muted-foreground">Task Timeline</span>
+                )}
+              </span>
+              {taskStatus ? (
+                <StatusBadge
+                  status={taskStatus.status}
+                  label={taskStatus.label}
+                  size="sm"
+                  className="shrink-0"
+                />
+              ) : null}
             </Link>
           </div>
         ) : null}

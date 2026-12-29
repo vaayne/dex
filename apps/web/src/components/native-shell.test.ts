@@ -14,6 +14,7 @@ import {
   getMainSessionOptions,
   getSessionOptions,
   getSettingsOptions,
+  getTaskOptions,
   listBotsOptions,
   listModelsOptions,
   listRunnersOptions,
@@ -211,6 +212,102 @@ test("the Web header is read-only and Board precedes the tools menu", async () =
   expect(html).not.toContain('aria-label="New isolated session"');
   expect(html).not.toContain('aria-label="Session artifacts"');
   expect(html).toContain('aria-label="Remote desktop: Local"');
+});
+
+test("desktop task session header merges task key, status, and single title without a second bar", async () => {
+  vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 DexWebTest" });
+  const root = createRootRoute({ component: Shell });
+  const bot = createRoute({ getParentRoute: () => root, path: "/b/$botId", component: BotLayout });
+
+  const sessionRoute = createRoute({
+    getParentRoute: () => bot,
+    path: "/s/$sessionId",
+    component: () => null,
+  });
+
+  const router = createRouter({
+    routeTree: root.addChildren([bot.addChildren([sessionRoute])]),
+    history: createMemoryHistory({ initialEntries: ["/b/default/s/42"] }),
+  });
+
+  const client = new QueryClient();
+
+  const fixture: Bot = {
+    id: "default",
+    name: "Dex",
+    provider: "faux",
+    modelId: "echo",
+    thinkingLevel: "off",
+    fallbackProvider: "",
+    fallbackModelId: "",
+    instructions: "",
+    workdir: { runnerId: "", path: "" },
+  };
+
+  const sameTitle = "修复 macOS 客户端左侧栏无法拖动调宽";
+
+  const session: Session = {
+    id: 42,
+    channel: "web",
+    main: false,
+    runnerEditable: false,
+    cwd: "",
+    title: sameTitle,
+    taskKey: "T-285",
+    taskTitle: sameTitle,
+    createdAt: 0,
+    updatedAt: 0,
+    busy: false,
+    settings: {},
+  };
+
+  client.setQueryData(listBotsOptions().queryKey, { bots: [fixture] });
+  client.setQueryData(getBotOptions({ path: { botId: "default" } }).queryKey, fixture);
+  client.setQueryData(getSettingsOptions().queryKey, {
+    providers: [],
+    providerGroups: [],
+    builtins: [],
+    apis: {},
+    quietHours: { start: "", end: "", timezone: "UTC" },
+  });
+  client.setQueryData(getSessionOptions({ path: { botId: "default", sessionId: 42 } }).queryKey, session);
+  client.setQueryData(getTaskOptions({ path: { taskKey: "T-285" } }).queryKey, {
+    task: {
+      id: "task-285",
+      number: 285,
+      key: "T-285",
+      title: sameTitle,
+      status: "in_progress",
+      blocked: false,
+      blockerCount: 0,
+      assigneeBotId: "default",
+      responsibleSessionId: 42,
+      createdAt: 0,
+      updatedAt: 0,
+      revision: 1,
+    },
+    entries: [],
+    sessions: [],
+    blockers: [],
+    questions: [],
+    links: [],
+  });
+  await router.load();
+
+  const html = renderToStaticMarkup(
+    createElement(
+      QueryClientProvider,
+      { client },
+      createElement(AppProvider, null, createElement(RouterProvider, { router })),
+    ),
+  );
+
+  expect(html).not.toContain("data-task-context-bar");
+  expect(html).toContain('aria-label="T-285: Open Task Timeline"');
+  expect(html).toContain('href="/board/T-285"');
+  expect(html).toContain("In Progress");
+  // The task title appears once in the header text (plus once in its title attribute), never in a second bar.
+  expect(html.split(`>${sameTitle}<`).length - 1).toBe(1);
 });
 
 test.each([
