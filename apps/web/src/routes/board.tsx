@@ -126,26 +126,51 @@ export function BoardPage({
 
   const work = useMemo(() => workView(bots, workPage, now), [bots, workPage, now]);
 
-  const standaloneSessions = useMemo(() => {
-    const seen = new Set<string>();
-    const list: WorkBranchView[] = [];
+  const { standaloneSessions, matchedTaskKeys, matchedTaskChildSessions } = useMemo(() => {
+    const seenRoots = new Set<string>();
+    const seenChildren = new Set<string>();
+    const standalone: WorkBranchView[] = [];
+    const taskKeys = new Set<string>();
+    const taskChildren: Array<{ child: WorkRow; taskKey: string }> = [];
 
     for (const group of Object.values(work.groups)) {
       for (const branch of group) {
-        if (branch.root.task || !branch.root.session || seen.has(branch.root.key)) continue;
-        seen.add(branch.root.key);
-        list.push(branch);
+        if (branch.root.task) {
+          if (term) {
+            taskKeys.add(branch.root.task.key);
+
+            for (const child of branch.children) {
+              if (!child.session || seenChildren.has(child.key)) continue;
+
+              if ([child.title, child.bot.name].some((value) => value.toLowerCase().includes(term))) {
+                seenChildren.add(child.key);
+                taskChildren.push({ child, taskKey: branch.root.task.key });
+              }
+            }
+          }
+
+          continue;
+        }
+
+        if (!branch.root.session || seenRoots.has(branch.root.key)) continue;
+        seenRoots.add(branch.root.key);
+        standalone.push(branch);
       }
     }
 
-    return list;
-  }, [work.groups]);
+    return {
+      standaloneSessions: standalone,
+      matchedTaskKeys: taskKeys,
+      matchedTaskChildSessions: taskChildren,
+    };
+  }, [work.groups, term]);
 
   const allWorkspaceTasks = tasks.data?.tasks ?? [];
   const botTasks = bot ? allWorkspaceTasks.filter((item) => item.assigneeBotId === bot) : allWorkspaceTasks;
 
   const filteredTasks = term
     ? botTasks.filter((item) => {
+        if (matchedTaskKeys.has(item.key)) return true;
         const botName = botOf(item.assigneeBotId).name;
 
         return [item.key, item.title, item.goal ?? "", item.acceptanceResult ?? "", botName].some((value) =>
@@ -208,9 +233,13 @@ export function BoardPage({
     groups.upNextReady.length > 0 ||
     results.length > 0;
 
-  const completedExpanded = completedOverride ?? (!hasOpenWork && standaloneSessions.length === 0);
+  const sessionCount = standaloneSessions.length + matchedTaskChildSessions.length;
+  const canLoadMoreSessions = !term && work.extra > 0;
+  const showSessionsSection = sessionCount > 0 || canLoadMoreSessions || (!term && filter.limit > 5);
 
-  const hasAnyContent = hasOpenWork || groups.completed.length > 0 || standaloneSessions.length > 0;
+  const completedExpanded = completedOverride ?? (!hasOpenWork && sessionCount === 0);
+
+  const hasAnyContent = hasOpenWork || groups.completed.length > 0 || sessionCount > 0 || canLoadMoreSessions;
 
   const loadingAttention = summary.isPending || held.isPending;
   const kpiReady = tasks.isSuccess;
@@ -410,14 +439,14 @@ export function BoardPage({
             <Failure title="Could not load sessions" error={workError} retry={() => void refetchWork()} />
           ) : null}
 
-          {standaloneSessions.length > 0 ? (
+          {showSessionsSection ? (
             <BoardSection
               title="Sessions"
-              count={standaloneSessions.length}
+              count={sessionCount}
               footer={
-                !term && (work.extra > 0 || filter.limit > 5) ? (
+                canLoadMoreSessions || (!term && filter.limit > 5) ? (
                   <div className="flex items-center justify-center gap-2">
-                    {work.extra > 0 ? (
+                    {canLoadMoreSessions ? (
                       <Button
                         type="button"
                         variant="ghost"
@@ -426,10 +455,10 @@ export function BoardPage({
                         disabled={workLoading}
                         onClick={() => setFilter({ ...filter, limit: Math.max(30, filter.limit * 2) })}
                       >
-                        Show more · {work.extra}
+                        Show more
                       </Button>
                     ) : null}
-                    {filter.limit > 5 ? (
+                    {!term && filter.limit > 5 ? (
                       <Button
                         type="button"
                         variant="ghost"
@@ -464,6 +493,14 @@ export function BoardPage({
                   />
                 );
               })}
+              {matchedTaskChildSessions.map(({ child, taskKey }) => (
+                <BoardTaskChildSessionRow key={child.key} child={child} taskKey={taskKey} botOf={botOf} />
+              ))}
+              {sessionCount === 0 && canLoadMoreSessions ? (
+                <li className="px-3 py-2.5 text-xs text-muted-foreground">
+                  No standalone sessions in the latest items.
+                </li>
+              ) : null}
             </BoardSection>
           ) : null}
 
@@ -967,6 +1004,66 @@ function BoardSessionBranch({
           })}
         </ul>
       ) : null}
+    </li>
+  );
+}
+
+function BoardTaskChildSessionRow({
+  child,
+  taskKey,
+  botOf,
+}: {
+  child: WorkRow;
+  taskKey: string;
+  botOf: (id: string) => RowBotIdentity;
+}) {
+  const hoverKey = `board-task-child:${child.key}`;
+
+  return (
+    <li>
+      <div className="flex min-w-0 items-center gap-1">
+        <Link
+          {...workLink(child)}
+          data-board-row
+          onPointerEnter={() => {
+            if (child.session)
+              scheduleHoverPrefetch(hoverKey, () => prefetchSession(child.bot.id, child.session!.id));
+          }}
+          onPointerLeave={() => cancelHoverPrefetch(hoverKey)}
+          onPointerDown={() => {
+            if (child.session) prefetchSession(child.bot.id, child.session.id);
+          }}
+          className={cn(
+            rowLinkClass,
+            "flex-1 max-sm:flex-wrap max-sm:gap-x-2 max-sm:gap-y-1 max-sm:py-2.5 dex-touch:flex-wrap dex-touch:gap-x-2 dex-touch:gap-y-1",
+          )}
+        >
+          <span
+            aria-hidden
+            className={cn(sessionDotClass(child, child.unread), "max-sm:order-2 dex-touch:order-2")}
+          />
+          <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground max-sm:order-1 max-sm:basis-full max-sm:line-clamp-2 max-sm:whitespace-normal dex-touch:order-1 dex-touch:basis-full dex-touch:line-clamp-2 dex-touch:whitespace-normal">
+            {child.title}
+          </span>
+          {child.label && child.badgeStatus ? (
+            <span className="max-sm:order-2 dex-touch:order-2">
+              <StatusBadge status={child.badgeStatus} tone={child.badgeTone} label={child.label} size="sm" />
+            </span>
+          ) : null}
+          <span className="flex shrink-0 items-center gap-2 max-sm:order-3 max-sm:ml-auto dex-touch:order-3">
+            <RowBot bot={botOf(child.bot.id)} />
+            <RowTime at={child.updatedAt} />
+          </span>
+        </Link>
+        <Link
+          to="/board/$taskKey"
+          params={{ taskKey }}
+          aria-label={`Open linked task ${taskKey}`}
+          className="inline-flex h-8 shrink-0 items-center rounded-dex-row border border-border/70 px-2 font-mono text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-sm:h-11 pointer-coarse:h-11"
+        >
+          {taskKey}
+        </Link>
+      </div>
     </li>
   );
 }

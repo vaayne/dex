@@ -1353,13 +1353,14 @@ test("phone Chat opens Board from More without duplicate controls and standalone
   });
 
   try {
-    // Assert no duplicate Board / PanelRight controls across desktop, narrow, and phone viewports.
+    // Assert no duplicate Board / PanelRight controls across desktop, narrow, and phone viewports,
+    // and verify the Board menu item exposes accessible open/closed state.
     /* eslint-disable no-await-in-loop -- check each viewport sequentially */
-    for (const viewport of [
-      { width: 1280, height: 800 },
-      { width: 800, height: 900 },
-      { width: 390, height: 844 },
-    ]) {
+    for (const [viewport, expectedExpanded] of [
+      [{ width: 1280, height: 800 }, "true"],
+      [{ width: 800, height: 900 }, "false"],
+      [{ width: 390, height: 844 }, "false"],
+    ] as const) {
       await browser.setViewport(viewport);
       await app.open(`/b/${bot.id}`);
       await expect(screen.getByRole("button", "More", { exact: true })).toHaveCount(1);
@@ -1367,13 +1368,15 @@ test("phone Chat opens Board from More without duplicate controls and standalone
       await expect(screen.getByRole("button", { name: "Expand Board", exact: true })).toHaveCount(0);
       await expect(screen.getByRole("button", { name: /^Board(?: |$)/ })).toHaveCount(0);
       await screen.getByRole("button", "More", { exact: true }).click();
-      await expect(screen.getByRole("menuitem", { name: /^Board(?: |$)/ })).toHaveCount(1);
+      const boardItem = screen.getByRole("menuitem", { name: /^Board(?: |$)/ });
+      await expect(boardItem).toHaveCount(1);
+      await expect(boardItem).toHaveAttribute("aria-expanded", expectedExpanded);
       await expect(screen.getByRole("menuitem", { name: /^Sessions$/ })).toHaveCount(0);
       await browser.keyboard.press("Escape");
     }
     /* eslint-enable no-await-in-loop */
 
-    // Phone Chat preserves draft across Board sheet open/close/reopen and navigates to Sessions.
+    // Phone Chat preserves draft, restores focus to More on close, and navigates to Sessions.
     await browser.setViewport({ width: 390, height: 844 });
     await app.open(`/b/${bot.id}`);
     const composer = screen.getByRole("textbox", `Message ${bot.name}`, { exact: true });
@@ -1393,6 +1396,7 @@ test("phone Chat opens Board from More without duplicate controls and standalone
 
     await drawer.getByRole("button", "Close Board", { exact: true }).click();
     await expect(drawer).toBeHidden();
+    await expect(screen.getByRole("button", "More", { exact: true })).toBeFocused();
     await expect(composer).toHaveValue("Keep phone draft intact");
 
     // Reopen Board sheet after close and navigate to the standalone Session.
@@ -1426,6 +1430,37 @@ test("phone Chat opens Board from More without duplicate controls and standalone
     ).toBeLessThanOrEqual(0);
     await childLink.click();
     await expect(browser).toHaveURL(`/b/${bot.id}/s/${childId}`);
+
+    // Regression: when 5 newer Tasks fill mixed Recent on /board, Sessions still exposes
+    // Show more (without a misleading mixed count) so older standalone Sessions remain reachable.
+    const fillerTasks: string[] = [];
+
+    try {
+      /* eslint-disable no-await-in-loop -- create newer tasks after standalone session */
+      for (let index = 1; index <= 5; index += 1) {
+        const { data: extraTask } = await createTask({
+          client,
+          body: { title: `Newer filler task ${index}`, assigneeBotId: bot.id, status: "ready" },
+          throwOnError: true,
+        });
+
+        fillerTasks.push(extraTask.key);
+      }
+      /* eslint-enable no-await-in-loop */
+
+      await app.open(`/board?bot=${bot.id}`);
+      const filledSessions = screen.getByRole("region", "Sessions", { exact: true });
+      const showMore = filledSessions.getByRole("button", { name: "Show more", exact: true });
+      await expect(showMore).toBeVisible();
+      await showMore.click();
+      await expect(filledSessions.getByRole("link", new RegExp("Standalone mobile session"))).toBeVisible();
+    } finally {
+      await Promise.all(
+        fillerTasks.map((key) =>
+          updateTask({ client, path: { taskKey: key }, body: { status: "cancelled" } }),
+        ),
+      );
+    }
   } finally {
     await updateTask({ client, path: { taskKey: task.key }, body: { status: "cancelled" } });
   }

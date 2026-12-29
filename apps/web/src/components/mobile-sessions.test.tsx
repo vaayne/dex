@@ -19,15 +19,15 @@ import {
   listTasksOptions,
   listWorkSessionsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
-import type { Session, WorkPage } from "../api/generated/types.gen";
+import type { Session, TaskSummary, WorkPage } from "../api/generated/types.gen";
 import { AppProvider } from "../lib/app-state";
 import type { WorkBot } from "../lib/session-rail";
-import { workView } from "../lib/session-rail";
+import { initialWork, workView } from "../lib/session-rail";
 import { BoardPage } from "../routes/board";
 import { BotLayout } from "./bot-layout";
 import { Shell } from "./shell";
 import { SessionRail } from "./session-rail";
-import { WorkProvider } from "./work-state";
+import { WorkContext, WorkProvider } from "./work-state";
 
 const fixtureBot: WorkBot = {
   id: "default",
@@ -197,6 +197,73 @@ async function renderBoardPage() {
   return renderToStaticMarkup(<RouterProvider router={router} />);
 }
 
+async function renderBoardWithState({
+  tasks,
+  workPage,
+  query = "",
+  limit = 5,
+}: {
+  tasks: TaskSummary[];
+  workPage: WorkPage;
+  query?: string;
+  limit?: number;
+}) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  const trimmed = query.trim();
+
+  client.setQueryData(listBotsOptions().queryKey, { bots });
+  client.setQueryData(listTasksOptions({ query: { includeClosed: true } }).queryKey, { tasks });
+  client.setQueryData(
+    listWorkSessionsOptions({
+      query: {
+        q: trimmed || undefined,
+        limit: trimmed ? undefined : limit,
+      },
+    }).queryKey,
+    workPage,
+  );
+
+  const workValue = {
+    filter: { ...initialWork, query, limit },
+    setFilter: () => {},
+    scroll: { current: 0 },
+    saveScroll: () => {},
+    drawer: false,
+    setDrawer: () => {},
+    drawerReturn: null,
+    setDrawerReturn: () => {},
+    fullBoardReturn: null,
+    setFullBoardReturn: () => {},
+    searchExpanded: false,
+    setSearchExpanded: () => {},
+    searchRequest: 0,
+    consumedSearchRef: { current: 0 },
+    setSearchRequest: () => {},
+  };
+
+  const root = createRootRoute({
+    component: () =>
+      createElement(
+        QueryClientProvider,
+        { client },
+        createElement(
+          AppProvider,
+          null,
+          createElement(WorkContext.Provider, { value: workValue }, createElement(BoardPage)),
+        ),
+      ),
+  });
+
+  const router = createRouter({
+    routeTree: root,
+    history: createMemoryHistory({ initialEntries: ["/board"] }),
+  });
+
+  await router.load();
+
+  return renderToStaticMarkup(<RouterProvider router={router} />);
+}
+
 describe("T-289 unified Chat header More entry and Board Sessions", () => {
   test.each([
     ["desktop", { phone: false, desktop: true }],
@@ -261,5 +328,149 @@ describe("T-289 unified Chat header More entry and Board Sessions", () => {
     expect(html).toContain(">Board</h2>");
     expect(html).toContain('aria-label="Close Board"');
     expect(html).toContain("max-sm:size-11");
+  });
+
+  test("Board keeps Show more reachable when 5 newer Tasks fill mixed Recent and omits misleading mixed remaining count", async () => {
+    const recentTasks: TaskSummary[] = Array.from({ length: 5 }, (_, index) => ({
+      id: `task-${index + 1}`,
+      number: index + 1,
+      key: `T-${index + 1}`,
+      title: `Recent task ${index + 1}`,
+      status: "ready",
+      assigneeBotId: "default",
+      revision: 1,
+      blocked: false,
+      blockerCount: 0,
+      createdAt: 1_700_000_000_000 + index,
+      updatedAt: 1_700_000_000_000 + index,
+    }));
+
+    const workPage: WorkPage = {
+      needs: [],
+      pinned: [],
+      active: [],
+      recent: recentTasks.map((task) => ({
+        root: {
+          key: `task:${task.key}`,
+          botId: "default",
+          updatedAt: task.updatedAt,
+          task: {
+            key: task.key,
+            title: task.title,
+            status: task.status,
+            workState: task.workState,
+            needsAttention: false,
+          },
+          results: [],
+        },
+        children: [],
+      })),
+      unread: [],
+      remaining: 3,
+      attentionCount: 0,
+    };
+
+    const html = await renderBoardWithState({ tasks: recentTasks, workPage });
+
+    expect(html).toContain('aria-label="Sessions"');
+    expect(html).toContain(">Show more<");
+    expect(html).not.toContain("Show more · 3");
+  });
+
+  test("Board search matching a Task child session shows both the child session and its linked Task once", async () => {
+    const linkedTask: TaskSummary = {
+      id: "task-42",
+      number: 42,
+      key: "T-42",
+      title: "Ship release pipeline",
+      status: "in_progress",
+      workState: "working",
+      assigneeBotId: "default",
+      revision: 1,
+      blocked: false,
+      blockerCount: 0,
+      createdAt: 1_700_000_000_000,
+      updatedAt: 1_700_000_000_000,
+    };
+
+    const workPage: WorkPage = {
+      needs: [],
+      pinned: [],
+      active: [
+        {
+          root: {
+            key: "task:T-42",
+            botId: "default",
+            updatedAt: 1_700_000_000_000,
+            task: {
+              key: linkedTask.key,
+              title: linkedTask.title,
+              status: linkedTask.status,
+              workState: linkedTask.workState,
+              needsAttention: false,
+            },
+            results: [],
+          },
+          children: [
+            {
+              key: "session:coder:19",
+              botId: "coder",
+              updatedAt: 1_700_000_000_000,
+              session: {
+                id: 19,
+                channel: "web",
+                main: false,
+                parentId: 12,
+                runnerEditable: false,
+                cwd: "",
+                title: "Child verification run",
+                createdAt: 1_700_000_000_000,
+                updatedAt: 1_700_000_000_000,
+                busy: false,
+                settings: {},
+              },
+              results: [],
+            },
+            {
+              key: "session:coder:20",
+              botId: "coder",
+              updatedAt: 1_700_000_000_000,
+              session: {
+                id: 20,
+                channel: "web",
+                main: false,
+                parentId: 12,
+                runnerEditable: false,
+                cwd: "",
+                title: "Unrelated sibling session",
+                createdAt: 1_700_000_000_000,
+                updatedAt: 1_700_000_000_000,
+                busy: false,
+                settings: {},
+              },
+              results: [],
+            },
+          ],
+        },
+      ],
+      recent: [],
+      unread: [],
+      remaining: 0,
+      attentionCount: 0,
+    };
+
+    const html = await renderBoardWithState({
+      tasks: [linkedTask],
+      workPage,
+      query: "Child verification run",
+    });
+
+    expect(html).not.toContain("No matching items.");
+    expect(html).toContain("Ship release pipeline");
+    expect(html.match(/Ship release pipeline/g)?.length ?? 0).toBe(1);
+    expect(html).toContain("Child verification run");
+    expect(html).toContain('href="/b/coder/s/19"');
+    expect(html).toContain('href="/board/T-42"');
+    expect(html).not.toContain("Unrelated sibling session");
   });
 });

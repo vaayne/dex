@@ -844,6 +844,8 @@ function BotPane({
                   />
                   <DropdownMenuContent align="end" className="w-56">
                     <DropdownMenuItem
+                      aria-expanded={sessionsShown}
+                      aria-controls={railLayout ? "chat-session-rail" : undefined}
                       onClick={() => {
                         setMobileMenuOpen(false);
                         toggleRail();
@@ -998,6 +1000,7 @@ function BotPane({
           title="Board"
           sheet={phone}
           initialFocus={work.searchRequest !== work.consumedSearchRef.current ? false : undefined}
+          finalFocus={railToggle}
           className="dex-session-drawer fixed inset-y-0 right-0 top-0 left-auto z-50 flex h-full w-96 max-w-[95vw] translate-x-0 translate-y-0 dex-anim-drawer-in-right flex-col gap-0 rounded-none border-l border-border bg-sidebar p-0 shadow-raised outline-none"
         >
           <SessionRail {...railProps} drawer open={railDrawerOpen} onNavigate={() => changeDrawer(false)} />
