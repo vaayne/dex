@@ -330,7 +330,13 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, input *Input) (string,
 		if input.Model.ModelID == "" {
 			return "", ErrNoModel
 		}
-		return "", a.Catalog.ModelReady(input.Model.Provider)
+		if err := a.Catalog.ModelReady(input.Model.Provider); err != nil {
+			return "", err
+		}
+		if len(input.Attachments) != 0 && a.config.ExecEnv != nil {
+			return filepath.Join(a.config.DataDir, "agents", ref.BotID, "workspace"), nil
+		}
+		return "", nil
 	}
 	if eventExtension(input.Origin) != "" {
 		if len(input.Attachments) != 0 {
@@ -339,7 +345,13 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, input *Input) (string,
 		if input.Model.ModelID == "" {
 			return "", ErrNoModel
 		}
-		return "", a.Catalog.ModelReady(input.Model.Provider)
+		if err := a.Catalog.ModelReady(input.Model.Provider); err != nil {
+			return "", err
+		}
+		if len(input.Attachments) != 0 && a.config.ExecEnv != nil {
+			return filepath.Join(a.config.DataDir, "agents", ref.BotID, "workspace"), nil
+		}
+		return "", nil
 	}
 	if input.CLI {
 		switch input.Kind {

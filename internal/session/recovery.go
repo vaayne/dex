@@ -23,25 +23,79 @@ func (s *Service) RecoverSessions(ctx context.Context) error {
 			return err
 		}
 	}
+	if s.engine == nil && (s.accountTasks == nil || s.accountTasks.Recover == nil) {
+		return nil
+	}
 	aborts, err := s.q.ListPendingExecutionAborts(ctx)
 	if err != nil {
 		return err
-	}
-	refs := make([]engine.Ref, 0, len(aborts))
-	for _, c := range aborts {
-		if c.ExecutionID.Valid {
-			refs = append(refs, engine.Ref{BotID: c.BotID, ID: c.ExecutionID.Int64})
-		}
 	}
 	stops, err := s.q.ListRecoveryParentInputStops(ctx)
 	if err != nil {
 		return err
 	}
-	var withdrawals []engine.RecoveryWithdrawal
-	for _, stop := range stops {
-		withdrawals = append(withdrawals, engine.RecoveryWithdrawal{Ref: engine.Ref{BotID: stop.BotID, ID: stop.ExecutionID.Int64}, RequestID: stop.ID})
+	if s.engine != nil {
+		refs := make([]engine.Ref, 0, len(aborts))
+		for _, c := range aborts {
+			if c.ExecutionID.Valid {
+				refs = append(refs, engine.Ref{BotID: c.BotID, ID: c.ExecutionID.Int64})
+			}
+		}
+		var withdrawals []engine.RecoveryWithdrawal
+		for _, stop := range stops {
+			withdrawals = append(withdrawals, engine.RecoveryWithdrawal{Ref: engine.Ref{BotID: stop.BotID, ID: stop.ExecutionID.Int64}, RequestID: stop.ID})
+		}
+		return s.engine.Recover(ctx, refs, withdrawals...)
 	}
-	return s.engine.Recover(ctx, refs, withdrawals...)
+	userRefs := map[string][]engine.Ref{}
+	userWithdrawals := map[string][]engine.RecoveryWithdrawal{}
+	for _, c := range aborts {
+		if !c.ExecutionID.Valid {
+			continue
+		}
+		conv, err := s.q.GetSession(ctx, c.ID)
+		if err != nil {
+			continue
+		}
+		runtime, err := s.q.StoredTaskRuntime(ctx, sqlc.StoredTaskRuntimeParams{UserID: conv.UserID, BotID: conv.BotID})
+		if err != nil {
+			continue
+		}
+		userRefs[conv.UserID] = append(userRefs[conv.UserID], engine.Ref{BotID: runtime, ID: c.ExecutionID.Int64})
+	}
+	for _, stop := range stops {
+		if !stop.ExecutionID.Valid {
+			continue
+		}
+		sub, err := s.q.GetSubmission(ctx, stop.ID)
+		if err != nil {
+			continue
+		}
+		conv, err := s.q.GetSession(ctx, sub.SessionID)
+		if err != nil {
+			continue
+		}
+		runtime, err := s.q.StoredTaskRuntime(ctx, sqlc.StoredTaskRuntimeParams{UserID: conv.UserID, BotID: conv.BotID})
+		if err != nil {
+			continue
+		}
+		userWithdrawals[conv.UserID] = append(userWithdrawals[conv.UserID], engine.RecoveryWithdrawal{
+			Ref: engine.Ref{BotID: runtime, ID: stop.ExecutionID.Int64}, RequestID: stop.ID,
+		})
+	}
+	seenUsers := map[string]bool{}
+	for user := range userRefs {
+		seenUsers[user] = true
+	}
+	for user := range userWithdrawals {
+		seenUsers[user] = true
+	}
+	for user := range seenUsers {
+		if err := s.accountTasks.Recover(ctx, user, userRefs[user], userWithdrawals[user]...); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type recoveredInput struct {
@@ -70,7 +124,18 @@ func (s *Service) recoverChild(ctx context.Context, c sqlc.ListRecoveryChildrenR
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		recovered, err := s.engine.RecoveryOutcome(ctx, ref, p.ID)
+		var recovered engine.Recovered
+		if s.engine != nil {
+			recovered, err = s.engine.RecoveryOutcome(ctx, ref, p.ID)
+		} else if s.accountTasks != nil && s.accountTasks.RecoveryOutcome != nil {
+			conv, cErr := s.q.GetSession(ctx, c.ID)
+			if cErr != nil {
+				return cErr
+			}
+			recovered, err = s.accountTasks.RecoveryOutcome(ctx, conv, p.ID)
+		} else {
+			continue
+		}
 		if err != nil {
 			return err
 		}

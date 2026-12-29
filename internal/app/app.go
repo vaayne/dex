@@ -345,6 +345,20 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			}
 			return chat.FollowDispatchedCLI(ctx, conv, id)
 		},
+		Recover: func(ctx context.Context, user string, refs []engine.Ref, withdrawals ...engine.RecoveryWithdrawal) error {
+			chat, err := chats.For(user)
+			if err != nil {
+				return err
+			}
+			return chat.Recover(ctx, refs, withdrawals...)
+		},
+		RecoveryOutcome: func(ctx context.Context, conv sqlc.Session, requestID string) (engine.Recovered, error) {
+			chat, err := chats.For(conv.UserID)
+			if err != nil {
+				return engine.Recovered{}, err
+			}
+			return chat.RecoveryOutcome(ctx, conv, requestID)
+		},
 		Denied: account.ErrDenied,
 	})
 	automationExecution := &session.AccountAutomationExecution{

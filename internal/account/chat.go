@@ -147,6 +147,9 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 				Remove:  []string{"dream-message", "automation-check"},
 				Plugins: !strings.HasPrefix(input.Origin, "event"),
 			}
+			if input.Origin != "web" {
+				edit.Remove = append(edit.Remove, "plugin-management", "previews")
+			}
 			if input.TaskDelivery {
 				edit.Add = append(edit.Add, engine.TaskDeliveryToolsExtension)
 			}
@@ -587,6 +590,23 @@ func (c *Chat) ExtensionInfo(ctx context.Context, botID string) (engine.Extensio
 		return engine.ExtensionInfo{}, err
 	}
 	return c.bots.Extensions(ctx, runtime)
+}
+
+// RecoveryOutcome inspects the native recovery state of one pending input in this account's engine.
+func (c *Chat) RecoveryOutcome(ctx context.Context, conv sqlc.Session, requestID string) (engine.Recovered, error) {
+	if conv.UserID != c.user || !conv.ExecutionID.Valid {
+		return engine.Recovered{}, ErrDenied
+	}
+	runtime, err := c.q.StoredTaskRuntime(ctx, sqlc.StoredTaskRuntimeParams{UserID: c.user, BotID: conv.BotID})
+	if err != nil {
+		return engine.Recovered{}, err
+	}
+	return c.bots.RecoveryOutcome(ctx, engine.Ref{BotID: runtime, ID: conv.ExecutionID.Int64}, requestID)
+}
+
+// Recover registers pending execution aborts and parent-input withdrawals on this account's engine.
+func (c *Chat) Recover(ctx context.Context, refs []engine.Ref, withdrawals ...engine.RecoveryWithdrawal) error {
+	return c.bots.Recover(ctx, refs, withdrawals...)
 }
 
 func (c *Chat) configureProvidersMode(ctx context.Context, startup bool) error {
