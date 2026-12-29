@@ -47,9 +47,7 @@ Add provider offers API and CLI. Generic API connections use the host name
 for the initial name and derive an available ID from it.
 
 Add Runner contains Quick Connect. It opens the form for the selected connection.
-Issues shows only Local and Machines that need attention. All restores SSH and
-Sandbox connections. The Sandbox test shortcut opens the drawer with a cost
-warning. Only Test connection can start the temporary Sandbox for a test.
+Issues shows only Local and Machines that need attention. All restores SSH connections.
 After Dex creates an Outbound Machine, use its ID to read the connection
 state from the Runner list. The user can close the drawer while Dex waits.
 
@@ -119,7 +117,7 @@ Use default clears both Session overrides.
 
 The location editor keeps a separate draft path for each Runner until it
 closes. Only Follow bot inherits a custom Bot path. A new explicit selection
-starts in the Bot workspace. Recent and Browse can open a sandbox, so the
+starts in the Bot workspace. Recent and Browse can open a remote connection, so the
 editor loads them only on request. Apply saves a Session or Bot location.
 For an Automation it updates the form until the Owner saves the Automation.
 If a Session write fails, read the location back. Block input until Dex can

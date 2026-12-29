@@ -893,18 +893,18 @@ func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow
 	if s.leaseUntil.Load() != 0 {
 		return nil
 	}
-	timeoutCtx, cancel := context.WithTimeout(parent, cmp.Or(s.admissionTimeout, 90*time.Second))
+	ctx, cancel := context.WithTimeout(parent, cmp.Or(s.admissionTimeout, 90*time.Second))
 	defer cancel()
 	startedAt := time.Now()
 	var stage atomic.Value
 	stage.Store("prepare")
 	logAttempt := func(phase, reason string) {
-		receiptTrace(p.SessionID, p.ID).WarnContext(timeoutCtx, "session input", "agent", p.BotID, "phase", phase, "stage", stage.Load(), "reason", reason, "elapsed_ms", time.Since(startedAt).Milliseconds())
+		receiptTrace(p.SessionID, p.ID).WarnContext(ctx, "session input", "agent", p.BotID, "phase", phase, "stage", stage.Load(), "reason", reason, "elapsed_ms", time.Since(startedAt).Milliseconds())
 	}
 	slow := time.AfterFunc(5*time.Second, func() { logAttempt("admission_slow", "in_progress") })
 	defer func() {
 		slow.Stop()
-		if timeoutCtx.Err() == context.DeadlineExceeded && parent.Err() == nil {
+		if ctx.Err() == context.DeadlineExceeded && parent.Err() == nil {
 			logAttempt("admission_timeout", "deadline")
 		}
 	}()
@@ -917,15 +917,14 @@ func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow
 		return err
 	}
 	defer release()
-	bot, err := s.q.GetBot(timeoutCtx, p.BotID)
+	bot, err := s.q.GetBot(ctx, p.BotID)
 	if err != nil {
 		return err
 	}
-	conv, err := botSession(timeoutCtx, s.q, p.BotID, p.SessionID)
+	conv, err := botSession(ctx, s.q, p.BotID, p.SessionID)
 	if err != nil {
 		return err
 	}
-	ctx := runner.WithSession(timeoutCtx, conv.ID)
 	var trace *slog.Logger
 	var admissionErr error
 	if nativeKind(p.Source) == "message" {
@@ -1057,7 +1056,6 @@ func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow
 			return err
 		}
 		var runnerErr error
-		ctx = runner.WithSession(ctx, conv.ID)
 		if input.CLI {
 			runnerErr = s.checkCLIWorkdir(ctx, p.BotID, options.RunnerID, options.CLIRunnerID, current.CreatedAt)
 			if runnerErr == nil && !providersChecked {
@@ -1065,9 +1063,6 @@ func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow
 				providersChecked = runnerErr == nil
 			}
 		} else if options.RunnerID != runner.LocalID {
-			if err := runner.CheckRunnerAccess(ctx, s.q, p.BotID, options.RunnerID); err != nil {
-				return err
-			}
 			// An explicit, paired Machine must wait too. Unpaired environments
 			// keep their normal tool and configuration errors.
 			changedAt, err := s.q.GetRunnerPairingTime(ctx, sqlc.GetRunnerPairingTimeParams{
@@ -1284,8 +1279,7 @@ func (s *Service) markAdmitted(ctx context.Context, id string) error {
 }
 
 func (s *Service) admissionError(ctx context.Context, id string, err error) error {
-	if errors.Is(err, engine.ErrInvalidInput) || errors.Is(err, engine.ErrNotFound) ||
-		errors.Is(err, ErrNoModel) || errors.Is(err, runner.ErrRunnerDenied) {
+	if errors.Is(err, engine.ErrInvalidInput) || errors.Is(err, engine.ErrNotFound) || errors.Is(err, ErrNoModel) {
 		return s.settle(ctx, id, engine.Outcome{Status: "unanswered", Reason: err.Error()})
 	}
 	return err

@@ -81,11 +81,9 @@ func TestUserBrowsesWithoutProbingOtherConnections(t *testing.T) {
 	}
 	// Then even direct requests cannot run work on these targets.
 	d.must(t, http.MethodGet, "/api/settings/runners/"+m.envID+"/resources", nil, nil, http.StatusServiceUnavailable)
-	for kind, config := range map[string]map[string]string{"ssh": {"host": "example.invalid", "user": "dev"}, "e2b": {"apiUrl": "http://127.0.0.1:1"}} {
-		var r apiRunner
-		d.must(t, http.MethodPost, "/api/settings/runners", map[string]any{"kind": kind, "config": config, "name": kind}, &r, http.StatusCreated)
-		d.must(t, http.MethodGet, "/api/settings/runners/"+r.ID+"/resources", nil, nil, http.StatusNotFound)
-	}
+	var r apiRunner
+	d.must(t, http.MethodPost, "/api/settings/runners", map[string]any{"kind": "ssh", "config": map[string]string{"host": "example.invalid", "user": "dev"}, "name": "ssh"}, &r, http.StatusCreated)
+	d.must(t, http.MethodGet, "/api/settings/runners/"+r.ID+"/resources", nil, nil, http.StatusNotFound)
 }
 
 func TestUserReplacesMachineDuringResourceRead(t *testing.T) {

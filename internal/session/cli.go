@@ -203,11 +203,10 @@ func (s *Service) promptCLIMember(ctx context.Context, request engine.CLIRequest
 			log.WarnContext(write, "save CLI instructions record", "err", err)
 		}
 	}
-	dispatched, denied := false, false
+	dispatched := false
 	hooks.BeforeInput = func(ctx context.Context) error {
 		err := s.dispatchCLI(ctx, request, turn)
 		dispatched = err == nil
-		denied = errors.Is(err, runner.ErrRunnerDenied)
 		if dispatched {
 			s.showRunnerWait(sessionID, &s.sessionGate(sessionID).turnOffline, false)
 		}
@@ -220,9 +219,6 @@ func (s *Service) promptCLIMember(ctx context.Context, request engine.CLIRequest
 		stream.OnProvider(request.Target.Model.Provider)
 	}
 	answer, failure = s.engine.PromptCLI(ctx, turn.pin, turn.prompt, stream, hooks)
-	if denied {
-		return answer, failure, false, false
-	}
 	if dispatched && (offline || rejected) {
 		// Only an unsent RPC or an explicit quota refusal permits a new dispatch.
 		if err := cliWrite(s.q.ResetUnsentCliAttempt(ctx, id)); err != nil {

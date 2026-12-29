@@ -529,9 +529,6 @@ func (s *Service) checkCLI(ctx context.Context, p *Provider) error {
 		if res.Kind != runner.KindRunner {
 			return fmt.Errorf("%w: CLI providers are not supported on this Runner", ErrInvalid)
 		}
-		if err := s.envs.Runners().CheckCLIHost(ctx, res.ID); err != nil {
-			return err
-		}
 		p.RunnerID = res.ID
 	}
 	p.Command = "dex-oar"

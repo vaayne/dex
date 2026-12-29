@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"encoding/json/v2"
-	"fmt"
 	"slices"
 
 	"github.com/vaayne/dex/internal/api"
@@ -145,23 +144,6 @@ func (h *handler) ForgetRunnerHostKey(ctx context.Context, req api.ForgetRunnerH
 		return nil, err
 	}
 	return api.ForgetRunnerHostKey200JSONResponse(ok), nil
-}
-
-func (h *handler) ResetBotRunner(ctx context.Context, _ api.ResetBotRunnerRequestObject) (api.ResetBotRunnerResponseObject, error) {
-	id := botID(ctx)
-	canReset, err := h.Envs.CanResetBot(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if !canReset {
-		return nil, fmt.Errorf("%w: environment reset applies only to disposable sandboxes", settings.ErrInvalid)
-	}
-	if err := h.Sessions.ResetRunner(ctx, id, func(rctx context.Context) error {
-		return h.Envs.ResetBot(rctx, id)
-	}); err != nil {
-		return nil, err
-	}
-	return api.ResetBotRunner200JSONResponse(ok), nil
 }
 
 func encodeRunnerConfig(cfg *api.RunnerConfig) ([]byte, error) {

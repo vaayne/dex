@@ -1,5 +1,4 @@
 import { ReviewPanel } from "../components/task-review";
-import { TaskEphemeralRunner } from "../components/task-ephemeral-runner";
 import { isCommandKey } from "../lib/keyboard";
 import { useRef, useState } from "react";
 import { playHaptic, useNativeBackOverlay } from "../lib/native-host";
@@ -246,7 +245,6 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
           <BlockerActionCard key={task.key} detail={detail} />
           <ReviewPanel task={task} entries={detail.entries} onDirty={setDirty} />
           <TaskStructuredSections task={task} />
-          <TaskEphemeralRunner task={task} bots={bots} />
         </div>
 
         {hasContext ? (

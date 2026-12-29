@@ -294,7 +294,7 @@ func (s *Service) Update(ctx context.Context, botID string, id string, in Input)
 
 // checkRunner resolves and validates an Automation's Runner selection. It allows
 // an empty ID, LocalID, or a saved SSH Runner (by ID or unique name). An Automation
-// can use E2B or Outbound only if it follows the Bot's Runner. The current ID
+// can use Outbound only if it follows the Bot's Runner. The current ID
 // stays valid for editing or pausing the Automation after its Runner is removed.
 func (s *Service) checkRunner(ctx context.Context, id, current string) (string, error) {
 	id = strings.TrimSpace(id)
@@ -618,7 +618,7 @@ func (s *Service) admit(ctx context.Context, input session.AutomationInput, due 
 }
 
 // Preflight performs network I/O outside the input transaction. Never open a
-// Sandbox or Outbound Machine here: that would start the run's work.
+// Outbound Machine here: that would start the run's work.
 func (s *Service) preflight(ctx context.Context, row sqlc.Automation) (session.AutomationInput, error) {
 	_, project, skip, err := session.ResolveAutomation(ctx, s.q, row)
 	target := session.AutomationInput{Expected: row, Target: project, Skip: skip}

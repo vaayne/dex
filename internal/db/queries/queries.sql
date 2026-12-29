@@ -15,7 +15,6 @@ UPDATE bots SET
     avatar = @avatar,
     context_window = @context_window,
     cwd = @cwd,
-    runner_sandbox_id = CASE WHEN runner_id = @runner_id THEN runner_sandbox_id ELSE '' END,
     runner_id = @runner_id
 WHERE id = @id;
 

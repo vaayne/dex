@@ -101,18 +101,7 @@ func runnerTool(cli CLITools, envs *environments, base *durable.ToolRegistration
 				// The Session environment already has the workdir, as for the native tools.
 				return base.Execute(ctx, args, api)
 			}
-			if envs.sourceID != nil {
-				source, err := sourceContext(ctx, api, envs.botID)
-				if err != nil {
-					return durable.ToolExecutionResult{}, err
-				}
-				id, err := envs.sourceID(ctx, source)
-				if err != nil {
-					return durable.ToolExecutionResult{}, err
-				}
-				ctx = runner.WithSession(ctx, id)
-			}
-			target, err := envs.byID(ctx, runnerID)
+			target, err := envs.byRef(ctx, runnerID)
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
@@ -128,14 +117,7 @@ func runnerTool(cli CLITools, envs *environments, base *durable.ToolRegistration
 	reg.Name, reg.Description, reg.Parameters = name, description, schema
 	// CLI calls need the same behavior without a Harness call, so they use a buffer API.
 	cli.exposeRich(reg, ContextJSONTool{name: name, description: description, schema: schema}, base.Name == "read",
-		func(ctx context.Context, source TaskContext, args map[string]any) (durable.ToolExecutionResult, error) {
-			if envs.sourceID != nil {
-				id, err := envs.sourceID(ctx, source)
-				if err != nil {
-					return durable.ToolExecutionResult{}, err
-				}
-				ctx = runner.WithSession(ctx, id)
-			}
+		func(ctx context.Context, _ TaskContext, args map[string]any) (durable.ToolExecutionResult, error) {
 			return executeRunnerToolForCLI(ctx, args, envs, base)
 		})
 	return reg
@@ -180,14 +162,17 @@ func executeRunnerToolForCLI(ctx context.Context, args map[string]any, envs *env
 	}
 	// Without runnerId, use the workdir that the grant pinned. Relative paths then start there.
 	var cwd string
+	var target sessionEnv
 	if runnerID == "" {
 		project, ok := CLIProjectForTool(ctx)
 		if !ok || project.RunnerID == "" {
 			return durable.ToolExecutionResult{}, errors.New("runnerId is required")
 		}
-		runnerID, cwd = project.RunnerID, project.Cwd
+		cwd = project.Cwd
+		target, err = envs.byID(ctx, project.RunnerID)
+	} else {
+		target, err = envs.byRef(ctx, runnerID)
 	}
-	target, err := envs.byID(ctx, runnerID)
 	if err != nil {
 		return durable.ToolExecutionResult{}, err
 	}
@@ -238,8 +223,10 @@ func (e *environments) currentRunner(ctx context.Context, conversationID int64) 
 
 func (e *environments) describeRunner(ctx context.Context, ref string) (name, id string) {
 	if e != nil {
-		if res, err := resolveProviderRunner(ctx, e.provider, ref); err == nil && res.ID != "" {
-			return res.Name, res.ID
+		if p, ok := e.provider.(botRunnerResolver); ok {
+			if res, err := p.ResolveForBot(ctx, e.botID, ref); err == nil {
+				return res.Name, res.ID
+			}
 		}
 	}
 	ref = strings.TrimSpace(ref)

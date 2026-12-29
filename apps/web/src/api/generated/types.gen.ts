@@ -430,32 +430,6 @@ export type TaskCreate = {
     assigneeBotId: string;
     acceptanceCriteria?: string;
     note?: string;
-    ephemeralRunner?: TaskEphemeralRunnerInput;
-};
-
-export type TaskEphemeralRunnerInput = {
-    enabled: boolean;
-    workdir?: string;
-    collaboratorBotIds?: Array<string>;
-};
-
-export type TaskEphemeralRunner = {
-    enabled: boolean;
-    workdir?: string;
-    collaboratorBotIds: Array<string>;
-    lease?: TaskRunnerLease;
-};
-
-export type TaskRunnerLease = {
-    runnerId: string;
-    hostId: string;
-    phase: 'creating' | 'ready' | 'deleting';
-    state: string;
-    online: boolean;
-    /**
-     * Unix time in milliseconds.
-     */
-    reviewDeadline?: number;
 };
 
 export type TaskUpdate = {
@@ -1756,57 +1730,7 @@ export type OnePasswordInput = {
     serviceAccountToken?: string;
 };
 
-export type DockerRunnerHostInput = {
-    /**
-     * Full local Docker image ID
-     */
-    imageId: string;
-    /**
-     * HTTPS origin for outbound pairing and connections
-     */
-    origin: string;
-};
-
-export type DockerRunnerHost = {
-    runnerId: string;
-    name: string;
-    online: boolean;
-    imageId: string;
-    origin: string;
-    instanceCount: number;
-};
-
-export type DockerRunnerHostCandidate = {
-    runnerId: string;
-    name: string;
-};
-
-export type DockerRunnerHostList = {
-    hosts: Array<DockerRunnerHost>;
-    candidates: Array<DockerRunnerHostCandidate>;
-};
-
-export type DockerRunnerInput = {
-    hostId: string;
-};
-
-export type DockerRunnerInstance = {
-    runnerId: string;
-    hostId: string;
-    containerId: string;
-    phase: 'creating' | 'ready' | 'deleting';
-    /**
-     * Docker state or unknown when ownership or availability cannot be verified
-     */
-    state: string;
-    online: boolean;
-};
-
-export type DockerRunnerList = {
-    runners: Array<DockerRunnerInstance>;
-};
-
-export type RunnerKind = 'ssh' | 'e2b' | 'runner';
+export type RunnerKind = 'ssh' | 'runner';
 
 export type RunnerConfig = {
     transport?: string;
@@ -1819,12 +1743,6 @@ export type RunnerConfig = {
      */
     loginShell?: boolean;
     workspaceDir?: string;
-    apiUrl?: string;
-    domain?: string;
-    envdUrl?: string;
-    template?: string;
-    timeoutSeconds?: number;
-    autoPause?: boolean;
 };
 
 export type RunnerDesktop = {
@@ -1930,7 +1848,7 @@ export type RunnerInput = {
     kind: RunnerKind;
     config?: RunnerConfig;
     /**
-     * Write-only secret. Required for E2B Cloud; optional for custom E2B endpoints. Empty or omitted on update keeps the saved secret.
+     * Write-only secret. Empty or omitted on update keeps the saved secret.
      */
     secret?: string;
 };
@@ -3200,10 +3118,6 @@ export type CreateTaskErrors = {
     /**
      * The request failed.
      */
-    403: Error;
-    /**
-     * The request failed.
-     */
     404: Error;
 };
 
@@ -3291,105 +3205,6 @@ export type UpdateTaskResponses = {
 };
 
 export type UpdateTaskResponse = UpdateTaskResponses[keyof UpdateTaskResponses];
-
-export type DestroyTaskEphemeralRunnerData = {
-    body?: never;
-    path: {
-        /**
-         * A Task key such as T-42, or the Task UUID.
-         */
-        taskKey: string;
-    };
-    query?: never;
-    url: '/api/tasks/{taskKey}/ephemeral-runner';
-};
-
-export type DestroyTaskEphemeralRunnerErrors = {
-    /**
-     * The request failed.
-     */
-    403: Error;
-    /**
-     * The request failed.
-     */
-    404: Error;
-};
-
-export type DestroyTaskEphemeralRunnerError = DestroyTaskEphemeralRunnerErrors[keyof DestroyTaskEphemeralRunnerErrors];
-
-export type DestroyTaskEphemeralRunnerResponses = {
-    /**
-     * Current Task Runner destroyed or absent.
-     */
-    204: void;
-};
-
-export type DestroyTaskEphemeralRunnerResponse = DestroyTaskEphemeralRunnerResponses[keyof DestroyTaskEphemeralRunnerResponses];
-
-export type GetTaskEphemeralRunnerData = {
-    body?: never;
-    path: {
-        /**
-         * A Task key such as T-42, or the Task UUID.
-         */
-        taskKey: string;
-    };
-    query?: never;
-    url: '/api/tasks/{taskKey}/ephemeral-runner';
-};
-
-export type GetTaskEphemeralRunnerErrors = {
-    /**
-     * The request failed.
-     */
-    404: Error;
-};
-
-export type GetTaskEphemeralRunnerError = GetTaskEphemeralRunnerErrors[keyof GetTaskEphemeralRunnerErrors];
-
-export type GetTaskEphemeralRunnerResponses = {
-    /**
-     * Task Runner configuration and current lease.
-     */
-    200: TaskEphemeralRunner;
-};
-
-export type GetTaskEphemeralRunnerResponse = GetTaskEphemeralRunnerResponses[keyof GetTaskEphemeralRunnerResponses];
-
-export type RemoveTaskRunnerCollaboratorData = {
-    body?: never;
-    path: {
-        /**
-         * A Task key such as T-42, or the Task UUID.
-         */
-        taskKey: string;
-        botId: string;
-    };
-    query?: never;
-    url: '/api/tasks/{taskKey}/ephemeral-runner/collaborators/{botId}';
-};
-
-export type RemoveTaskRunnerCollaboratorErrors = {
-    /**
-     * The request failed.
-     */
-    403: Error;
-    /**
-     * The request failed.
-     */
-    404: Error;
-};
-
-export type RemoveTaskRunnerCollaboratorError = RemoveTaskRunnerCollaboratorErrors[keyof RemoveTaskRunnerCollaboratorErrors];
-
-export type RemoveTaskRunnerCollaboratorResponses = {
-    /**
-     * Task Runner collaborator removed.
-     */
-    204: void;
-};
-
-export type RemoveTaskRunnerCollaboratorResponse = RemoveTaskRunnerCollaboratorResponses[keyof RemoveTaskRunnerCollaboratorResponses];
 
 export type CreateTaskEntryData = {
     body: TaskEntryCreate;
@@ -4931,216 +4746,6 @@ export type SetupOarResponses = {
 
 export type SetupOarResponse = SetupOarResponses[keyof SetupOarResponses];
 
-export type ListDockerRunnerHostsData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/settings/docker-runners/hosts';
-};
-
-export type ListDockerRunnerHostsErrors = {
-    /**
-     * The request failed.
-     */
-    default: Error;
-};
-
-export type ListDockerRunnerHostsError = ListDockerRunnerHostsErrors[keyof ListDockerRunnerHostsErrors];
-
-export type ListDockerRunnerHostsResponses = {
-    /**
-     * Success.
-     */
-    200: DockerRunnerHostList;
-};
-
-export type ListDockerRunnerHostsResponse = ListDockerRunnerHostsResponses[keyof ListDockerRunnerHostsResponses];
-
-export type ConfigureDockerRunnerHostData = {
-    body: DockerRunnerHostInput;
-    path: {
-        runnerId: string;
-    };
-    query?: never;
-    url: '/api/settings/docker-runners/hosts/{runnerId}';
-};
-
-export type ConfigureDockerRunnerHostErrors = {
-    /**
-     * The request failed.
-     */
-    default: Error;
-};
-
-export type ConfigureDockerRunnerHostError = ConfigureDockerRunnerHostErrors[keyof ConfigureDockerRunnerHostErrors];
-
-export type ConfigureDockerRunnerHostResponses = {
-    /**
-     * Success.
-     */
-    200: DockerRunnerHostInput;
-};
-
-export type ConfigureDockerRunnerHostResponse = ConfigureDockerRunnerHostResponses[keyof ConfigureDockerRunnerHostResponses];
-
-export type ListDockerRunnersData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/settings/docker-runners';
-};
-
-export type ListDockerRunnersErrors = {
-    /**
-     * The request failed.
-     */
-    default: Error;
-};
-
-export type ListDockerRunnersError = ListDockerRunnersErrors[keyof ListDockerRunnersErrors];
-
-export type ListDockerRunnersResponses = {
-    /**
-     * Success.
-     */
-    200: DockerRunnerList;
-};
-
-export type ListDockerRunnersResponse = ListDockerRunnersResponses[keyof ListDockerRunnersResponses];
-
-export type CreateDockerRunnerData = {
-    body: DockerRunnerInput;
-    path?: never;
-    query?: never;
-    url: '/api/settings/docker-runners';
-};
-
-export type CreateDockerRunnerErrors = {
-    /**
-     * The request failed.
-     */
-    default: Error;
-};
-
-export type CreateDockerRunnerError = CreateDockerRunnerErrors[keyof CreateDockerRunnerErrors];
-
-export type CreateDockerRunnerResponses = {
-    /**
-     * Success.
-     */
-    201: DockerRunnerInstance;
-};
-
-export type CreateDockerRunnerResponse = CreateDockerRunnerResponses[keyof CreateDockerRunnerResponses];
-
-export type DestroyDockerRunnerData = {
-    body?: never;
-    path: {
-        runnerId: string;
-    };
-    query?: never;
-    url: '/api/settings/docker-runners/{runnerId}';
-};
-
-export type DestroyDockerRunnerErrors = {
-    /**
-     * The request failed.
-     */
-    default: Error;
-};
-
-export type DestroyDockerRunnerError = DestroyDockerRunnerErrors[keyof DestroyDockerRunnerErrors];
-
-export type DestroyDockerRunnerResponses = {
-    /**
-     * Success.
-     */
-    204: void;
-};
-
-export type DestroyDockerRunnerResponse = DestroyDockerRunnerResponses[keyof DestroyDockerRunnerResponses];
-
-export type GetDockerRunnerData = {
-    body?: never;
-    path: {
-        runnerId: string;
-    };
-    query?: never;
-    url: '/api/settings/docker-runners/{runnerId}';
-};
-
-export type GetDockerRunnerErrors = {
-    /**
-     * The request failed.
-     */
-    default: Error;
-};
-
-export type GetDockerRunnerError = GetDockerRunnerErrors[keyof GetDockerRunnerErrors];
-
-export type GetDockerRunnerResponses = {
-    /**
-     * Success.
-     */
-    200: DockerRunnerInstance;
-};
-
-export type GetDockerRunnerResponse = GetDockerRunnerResponses[keyof GetDockerRunnerResponses];
-
-export type StartDockerRunnerData = {
-    body?: never;
-    path: {
-        runnerId: string;
-    };
-    query?: never;
-    url: '/api/settings/docker-runners/{runnerId}/start';
-};
-
-export type StartDockerRunnerErrors = {
-    /**
-     * The request failed.
-     */
-    default: Error;
-};
-
-export type StartDockerRunnerError = StartDockerRunnerErrors[keyof StartDockerRunnerErrors];
-
-export type StartDockerRunnerResponses = {
-    /**
-     * Success.
-     */
-    200: DockerRunnerInstance;
-};
-
-export type StartDockerRunnerResponse = StartDockerRunnerResponses[keyof StartDockerRunnerResponses];
-
-export type StopDockerRunnerData = {
-    body?: never;
-    path: {
-        runnerId: string;
-    };
-    query?: never;
-    url: '/api/settings/docker-runners/{runnerId}/stop';
-};
-
-export type StopDockerRunnerErrors = {
-    /**
-     * The request failed.
-     */
-    default: Error;
-};
-
-export type StopDockerRunnerError = StopDockerRunnerErrors[keyof StopDockerRunnerErrors];
-
-export type StopDockerRunnerResponses = {
-    /**
-     * Success.
-     */
-    200: DockerRunnerInstance;
-};
-
-export type StopDockerRunnerResponse = StopDockerRunnerResponses[keyof StopDockerRunnerResponses];
-
 export type ListRunnersData = {
     body?: never;
     path?: never;
@@ -6469,45 +6074,6 @@ export type ListBotRunnersResponses = {
 };
 
 export type ListBotRunnersResponse = ListBotRunnersResponses[keyof ListBotRunnersResponses];
-
-export type ResetBotRunnerData = {
-    body?: never;
-    path: {
-        botId: string;
-    };
-    query?: never;
-    url: '/api/bots/{botId}/runner/reset';
-};
-
-export type ResetBotRunnerErrors = {
-    /**
-     * The request failed.
-     */
-    400: Error;
-    /**
-     * The request failed.
-     */
-    404: Error;
-    /**
-     * The request failed.
-     */
-    409: Error;
-    /**
-     * The request failed.
-     */
-    default: Error;
-};
-
-export type ResetBotRunnerError = ResetBotRunnerErrors[keyof ResetBotRunnerErrors];
-
-export type ResetBotRunnerResponses = {
-    /**
-     * Reset completed.
-     */
-    200: Ok;
-};
-
-export type ResetBotRunnerResponse = ResetBotRunnerResponses[keyof ResetBotRunnerResponses];
 
 export type GetMainSessionData = {
     body?: never;

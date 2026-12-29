@@ -222,7 +222,7 @@ gives the command, its child processes, and the Runner every effective secret
 under its vault name. The default is `false`. Vault variables override Session
 base variables. Explicit `env` takes priority and can rename a secret.
 
-Dex resolves values on the control host. Local, SSH, runner, and E2B use the
+Dex resolves values on the control host. Local, SSH, and Outbound use the
 same path. Remote targets need no extra program for vault access. A missing
 explicit reference stops the command before it starts. For Monitors, see
 [Session Monitors](execution.md#session-monitors).

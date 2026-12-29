@@ -1,17 +1,14 @@
 import { useId, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
 import { createTask } from "../api/generated/sdk.gen";
 import type { Bot, TaskCreate } from "../api/generated/types.gen";
 import { invalidateTasks } from "../lib/change-stream";
 import { playHaptic } from "../lib/native-host";
-import { collaboratorHint, taskRunnerWorkdir, useTaskDockerHosts } from "../lib/task-ephemeral-runner";
 import { AdaptiveOverlay } from "./dialog";
 import { Failure } from "./feedback";
 import { Field, Input, Select } from "./form";
 import { Button } from "./ui/button";
-import { Switch } from "./ui/switch";
 
 export function QuickAddTask({
   bot,
@@ -163,18 +160,7 @@ function NewTaskDialog({
   const [title, setTitle] = useState(initialTitle);
   const [selected, setAssignee] = useState(initialAssignee);
   const assigneeBotId = bots.find((bot) => bot.id === selected)?.id ?? bots[0]?.id ?? "";
-  const [enabled, setEnabled] = useState(false);
-  const hosts = useTaskDockerHosts();
-
-  const configuredHosts =
-    hosts.isFetchedAfterMount && hosts.isSuccess && !hosts.isFetching ? hosts.data : undefined;
-
-  if (configuredHosts === null && enabled) setEnabled(false);
-
-  const canSubmit = title.trim() && assigneeBotId && !pending && (!enabled || Boolean(configuredHosts));
-
-  const choices = bots.filter((bot) => bot.id !== assigneeBotId);
-  const switchLabel = "Run in ephemeral Docker container";
+  const canSubmit = title.trim() && assigneeBotId && !pending;
 
   return (
     <AdaptiveOverlay
@@ -200,17 +186,7 @@ function NewTaskDialog({
 
           if (!canSubmit) return;
 
-          const fields = new FormData(event.currentTarget);
-          const workdir = String(fields.get("workdir") ?? "").trim();
-          const collaboratorBotIds = fields.getAll("collaborator").map(String);
-          onSubmit({
-            title: title.trim(),
-            assigneeBotId,
-            status: "ready",
-            ephemeralRunner: enabled
-              ? { enabled: true, workdir: workdir || undefined, collaboratorBotIds }
-              : undefined,
-          });
+          onSubmit({ title: title.trim(), assigneeBotId, status: "ready" });
         }}
       >
         <fieldset disabled={pending} className="min-w-0 space-y-3">
@@ -235,68 +211,6 @@ function NewTaskDialog({
               </Select>
             )}
           </Field>
-          {hosts.isError ? (
-            <Failure
-              title="Could not check Docker hosts"
-              error={hosts.error}
-              retry={() => void hosts.refetch()}
-            >
-              {enabled ? (
-                <Button type="button" size="xs" variant="secondary" onClick={() => setEnabled(false)}>
-                  Turn off ephemeral container
-                </Button>
-              ) : null}
-            </Failure>
-          ) : null}
-          {configuredHosts ? (
-            <div className="space-y-3 border-t border-border pt-3">
-              <label className="flex min-h-11 items-center justify-between gap-3 text-sm font-medium">
-                {switchLabel}
-                <Switch
-                  checked={enabled}
-                  onCheckedChange={setEnabled}
-                  aria-label={switchLabel}
-                  disabled={pending}
-                />
-              </label>
-              {enabled ? (
-                <>
-                  {!configuredHosts.length ? (
-                    <p className="text-sm text-muted-foreground">
-                      Configure a Docker host in{" "}
-                      <Link to="/settings/runners" className="underline" onClick={onClose}>
-                        Settings → Runners
-                      </Link>{" "}
-                      before starting delivery.
-                    </p>
-                  ) : null}
-                  <Field label="Workdir">
-                    {({ id }) => (
-                      <Input id={id} name="workdir" defaultValue={taskRunnerWorkdir} className="font-mono" />
-                    )}
-                  </Field>
-                  <fieldset className="min-w-0">
-                    <legend className="text-xs font-medium">Collaborators</legend>
-                    <p className="mt-1 text-xs text-muted-foreground">{collaboratorHint}</p>
-                    {choices.map((bot) => (
-                      <label key={bot.id} className="flex min-h-9 items-center gap-2 text-sm dex-touch-row">
-                        <input
-                          type="checkbox"
-                          name="collaborator"
-                          value={bot.id}
-                          className="size-4 shrink-0 accent-primary"
-                        />
-                        <span className="wrap-anywhere">{bot.name}</span>
-                      </label>
-                    ))}
-                    {choices.length === 0 ? (
-                      <p className="mt-2 text-sm text-muted-foreground">No other Bots available.</p>
-                    ) : null}
-                  </fieldset>
-                </>
-              ) : null}
-            </div>
-          ) : null}
         </fieldset>
       </form>
       {error ? <Failure title="Could not create task" error={error} /> : null}

@@ -170,8 +170,8 @@ turn. Do not detach work with `&` or `nohup`. See [Session Monitors](#session-mo
 [`internal/background`](../../internal/background/background.go) owns the
 processes. [`internal/session/background.go`](../../internal/session/background.go)
 binds each command to its session. The Local executor owns a POSIX process
-group, so it can stop and sweep the group after the shell exits. Machine and
-Sandbox executors use the Session's selected Runner through its execution
+group, so it can stop and sweep the group after the shell exits. Machine
+executors use the Session's selected Runner through its execution
 lease. See [Session Runner selection](sessions.md#session-runners). That interface
 supports cancellation but does not give the control host a process group
 that it can signal.
@@ -224,11 +224,10 @@ The tool call key is unique. `monitor_create` stores the row in state
 replay that finds any row returns it and never starts a process, so a crash
 between the process start and the row write cannot run a command twice. After
 the row is stored, the start checks the session again. If a stop withdrew the
-session in between, dex stops the new command at once. dex stores the final
-state and its end wake-up in one transaction. If a Docker Runner rejects the
-wake-up because it is being deleted or is gone, dex stores the final state
-without the wake-up. dex does not retry a failed write of a `lines` batch.
-dex retries the end transaction up to 5 times with backoff (100 ms, doubling), then
+session in between, dex stops the new command at once. The final state and the
+end wake-up are one transaction, so an ended row always has its wake-up. A
+failed write of a `lines` batch can lose that batch: dex does not retry it. dex
+retries the end transaction up to 5 times with backoff (100 ms, doubling), then
 logs the failure and leaves the row for the next start to mark `unknown`. If the
 process started and its row cannot become `running`, dex ends the process and
 keeps the row as `stopped` with reason `start_failed`, so the call key stays

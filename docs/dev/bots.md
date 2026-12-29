@@ -45,7 +45,7 @@ exception: they use the former Bot ID as a lookup key.
 
 A pending `bot_deletions` receipt retains only the information necessary to
 finish reclaiming resources. The app stops channels, invalidates MCP OAuth
-attempts, closes native execution, and releases any recorded sandbox before
+attempts and closes native execution before
 removing private files, memory, and attributable legacy Vault files. On any
 failure, startup and a periodic job retry. The Bot never opens again while
 cleanup is pending. Memory removal commits the current change and does not
@@ -74,7 +74,6 @@ An empty Runner ID selects Local. An empty path selects the Bot workspace.
 On update, Dex ignores the legacy top-level `runnerId` and keeps an omitted workdir.
 It checks a changed directory on the selected Runner. A save with an unchanged
 workdir does not need a connection to that Runner. Existing Bots keep their copies.
-A change to the default Runner cannot delete an existing E2B sandbox.
 See [Session Runners](sessions.md#session-runners) for the limits.
 See [Channels](channels.md) for pairing and runtime status.
 

@@ -126,12 +126,10 @@ export function resultQuote(item: ResultQuote) {
 
 // continuationRunner returns the environment that a session about a run selects. The run's
 // paths and files exist only where it ran, so the session pins local, SSH, or Runner.
-// An E2B selection does not identify the exact sandbox. Older runs may record
-// no environment. Stop rather than guess.
 export function continuationRunner(ranIn: string, runners: BotRunners["runners"]) {
   const env = runners.find((e) => e.id === ranIn);
 
-  if (env && env.kind !== "e2b" && env.status === "available") return env.id;
+  if (env && env.status === "available") return env.id;
 
   if (env?.kind === "runner" && env.status === "offline") {
     throw new Error(

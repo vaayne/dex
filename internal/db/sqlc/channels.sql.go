@@ -164,7 +164,7 @@ WITH active AS (
 ), enabled AS (
     SELECT bot_id, count(*) AS automations FROM automations WHERE enabled = 1 GROUP BY bot_id
 )
-SELECT a.id, a.name, a.model_provider, a.model_id, a.instructions, a.created_at, a.runner_id, a.runner_sandbox_id, a.fallback_provider, a.fallback_model_id, a.context_window, a.primary_notification_target, a.cwd, a.thinking_level, a.avatar,
+SELECT a.id, a.name, a.model_provider, a.model_id, a.instructions, a.created_at, a.runner_id, a.fallback_provider, a.fallback_model_id, a.context_window, a.primary_notification_target, a.cwd, a.thinking_level, a.avatar,
     CAST(coalesce((SELECT id FROM sessions WHERE bot_id = a.id AND channel_key = 'main'), 0) AS INTEGER) AS main_session_id,
     CAST(coalesce(active.sessions, 0) AS INTEGER) AS active_sessions,
     CAST(coalesce(enabled.automations, 0) AS INTEGER) AS enabled_automations,
@@ -201,7 +201,6 @@ func (q *Queries) ListBotActivity(ctx context.Context) ([]ListBotActivityRow, er
 			&i.Bot.Instructions,
 			&i.Bot.CreatedAt,
 			&i.Bot.RunnerID,
-			&i.Bot.RunnerSandboxID,
 			&i.Bot.FallbackProvider,
 			&i.Bot.FallbackModelID,
 			&i.Bot.ContextWindow,

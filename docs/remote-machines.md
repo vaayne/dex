@@ -11,8 +11,6 @@ forward WebSocket upgrades on `/machine/`.
 A machine runs work as an account of a person by default, so a bot on that machine can read the
 files and the credentials of that person. Use a Machine Runner only with Bots you trust.
 
-For an Owner-managed Docker development container, see [Manage Docker Runners](docker-runners.md).
-
 ## Use Tailcat (experimental)
 
 Choose **Connect a Machine** and select **Tailcat** if the machine cannot reach

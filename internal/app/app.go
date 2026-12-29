@@ -87,18 +87,12 @@ type Config struct {
 	DreamEvery time.Duration
 	// AutomationCheck is the time between two checks for due automations; zero means 1 minute.
 	AutomationCheck time.Duration
-	// Task Runner clock and interval overrides support deterministic integration tests.
-	TaskRunnerNow   func() time.Time
-	TaskRunnerCheck time.Duration
 	// Background sets the limits of background commands; a zero field takes its default.
 	Background background.Limits
 	// ExecEnv overrides the Bot's Runner backend. A nil value uses the default manager.
 	ExecEnv runner.Provider
 	// SSHProgram replaces the ssh executable used by the SSH Runner in tests.
 	SSHProgram string
-	// E2BAPIURL and E2BEnvdURL replace the E2B Cloud and sandbox envd endpoints in tests.
-	E2BAPIURL  string
-	E2BEnvdURL string
 	// Token is the access token that the API requires. Empty means the stored token when
 	// RequireToken is set, and no authentication otherwise.
 	Token        string
@@ -173,15 +167,6 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		return nil, err
 	}
 	q := sqlc.New(conn)
-	if cfg.Token == "" && !cfg.RequireToken {
-		configured, err := q.HasDockerHosts(ctx)
-		if err != nil {
-			return nil, errors.Join(err, conn.Close())
-		}
-		if configured {
-			return nil, errors.Join(errors.New("owner authentication is required for Docker management hosts"), conn.Close())
-		}
-	}
 	err = q.CreateBotIfMissing(ctx, sqlc.CreateBotIfMissingParams{
 		ID: DefaultBotID, Name: "Dex", CreatedAt: time.Now().UnixMilli(),
 	})
@@ -232,13 +217,8 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		DataDir:    cfg.DataDir,
 		SSHHome:    cfg.Home,
 		Queries:    q,
-		DB:         conn,
 		SSHProgram: cfg.SSHProgram,
-		E2BAPIURL:  cfg.E2BAPIURL,
-		E2BEnvdURL: cfg.E2BEnvdURL,
 	})
-	tasks.ConfigureDocker(envs.Docker())
-	envs.Docker().SetTaskRunnerWake(wakeSession)
 	execProvider := cfg.ExecEnv
 	if execProvider == nil {
 		execProvider = envs
@@ -265,19 +245,6 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		ExecEnv:    execProvider,
 		SessionRunner: func(ctx context.Context, ref engine.Ref) (string, error) {
 			return sessions.SessionRunner(ctx, ref)
-		},
-		RunnerSession: func(ctx context.Context, ref engine.Ref) (int64, error) {
-			row, err := q.GetSessionByExecution(ctx, sqlc.GetSessionByExecutionParams{
-				BotID: ref.BotID, ExecutionID: sql.NullInt64{Int64: ref.ID, Valid: true},
-			})
-			if errors.Is(err, sql.ErrNoRows) {
-				return 0, nil
-			}
-			return row.ID, err
-		},
-		RunnerToolSource: func(ctx context.Context, source engine.TaskContext) (int64, error) {
-			row, _, err := session.ToolSource(ctx, q, source)
-			return row.ID, err
 		},
 		OpenUpload: func(botID, uploadID string) (io.ReadCloser, engine.Attachment, error) {
 			return upload.New(bot.Home(cfg.DataDir, botID)).Open(uploadID)
@@ -494,14 +461,11 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	botsService.RunningChannelCount = bots.RunningCount
 	botsService.ResolvePath = native.ResolveProjectPath
 	botsService.ChangeRunner = sessions.ChangeDefaultRunner
-	botsService.OnRunnerChanged = func(changeCtx context.Context, botID, oldEnvID, oldSandboxID string) {
+	botsService.OnRunnerChanged = func(changeCtx context.Context, botID string) {
 		if err := native.CloseBot(changeCtx, botID); err != nil {
 			// Input that moved with the change can be admitted already. Reload when idle, so the
 			// earlier resources cannot stay open.
 			native.MarkStale(botID, "the default Runner changed")
-		}
-		if err := envs.ReleaseBot(changeCtx, botID, oldEnvID, oldSandboxID); err != nil {
-			slog.Warn("release the earlier Runner of a bot", "agent", botID, "err", err)
 		}
 		// Admission of the moved input waits for no retry delay.
 		sessions.RetryNow()
@@ -540,7 +504,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	channelTools = pairings.ChannelToolHandlers(sessions)
 	var cancelMCPFlows func(string)
 	reclaim := func(ctx context.Context, deleted db.DeletedBot, lease *engine.DeleteLease) {
-		reconcileBotDeletion(ctx, cfg.DataDir, q, native, envs, pairings, cancelMCPFlows, deleted, lease)
+		reconcileBotDeletion(ctx, cfg.DataDir, q, native, pairings, cancelMCPFlows, deleted, lease)
 	}
 	sessions.StartBotDeletion = func(ctx context.Context, deleted db.DeletedBot, lease *engine.DeleteLease, release func()) bool {
 		if cfg.afterBotDeleteCommit != nil {
@@ -601,7 +565,6 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	}
 	// Restore the default even when no input is waiting for the machine.
 	envs.Runners().OnOnline(func(id string) {
-		envs.Docker().Reconcile(runCtx, id)
 		forRunnerBots(runCtx, id, func(botID string) { native.MarkRestorable(runCtx, botID) })
 		sessions.RetryNow()
 		changes.Publish(change.TopicSessions, change.TopicBoard)
@@ -680,10 +643,6 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	if err := jobs.Every("dream", min(every, time.Hour), dreamer.Check); err != nil {
 		return nil, err
 	}
-	taskRunnerNow := cfg.TaskRunnerNow
-	if taskRunnerNow == nil {
-		taskRunnerNow = time.Now
-	}
 	// Each durable scan runs at startup and on its own ticker. A failed
 	// item remains due; a slow Runner probe cannot hold another scan.
 	for _, job := range []struct {
@@ -691,9 +650,6 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		period time.Duration
 		scan   func(context.Context) error
 	}{
-		{"task-runner-reaping", cmp.Or(cfg.TaskRunnerCheck, time.Minute), func(ctx context.Context) error {
-			return envs.Docker().ReapTaskRunners(ctx, taskRunnerNow())
-		}},
 		{"task-due-checks", cmp.Or(cfg.AutomationCheck, time.Minute), func(ctx context.Context) error { return tasks.ReconcileDue(ctx, time.Now()) }},
 		{"automations", cmp.Or(cfg.AutomationCheck, time.Minute), automations.Check},
 		{"event-sessions", cmp.Or(cfg.AutomationCheck, time.Minute), sessions.FireDueEventSessions},

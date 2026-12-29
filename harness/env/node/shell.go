@@ -111,9 +111,6 @@ func (e *ExecutionEnv) Exec(ctx context.Context, command any, o *env.ShellExecOp
 		return env.ShellExecResult{}, err
 	}
 	var stdin io.Reader
-	if o.Stdin != nil {
-		stdin = bytes.NewReader(o.Stdin)
-	}
 	if viaShell && runtime.GOOS == "windows" {
 		normalized := strings.ToLower(filepath.Clean(program))
 		base := filepath.Base(normalized)

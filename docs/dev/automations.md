@@ -46,10 +46,10 @@ follows the bot. `local` or an SSH Machine ID from `runner_list` pins the Runner
 If both `runnerId` and `cwd` are empty, each run uses the Bot workdir. A pinned
 Runner with no project uses its Bot workspace.
 The owner cannot select
-a Sandbox or Outbound Machine as an explicit override. A run never falls back to
+an Outbound Machine as an explicit override. A run never falls back to
 another machine. Before a run, outside any transaction, preflight resolves the
 effective Runner. A removed Runner skips the run. Preflight opens an SSH
-Runner with a 15-second timeout. It does not open a Sandbox or an Outbound
+Runner with a 15-second timeout. It does not open an Outbound
 Machine. In `session` mode, the Automation uses the target Session's Runner
 and project without changing them. Preflight checks if its Runner is online.
 The input transaction checks the Runner revision, project and Automation again under the writer
@@ -184,7 +184,7 @@ all unread results for that Session as read, uses the standard composer for
 direct replies in the same Session, and lets the Owner mark a failed run handled.
 Read and dismiss writes invalidate the result list and Board attention.
 Continue in a session pins the run's available Local or Machine Runner and
-sets its project. A Sandbox, unavailable Runner, or missing Runner record
+sets its project. An unavailable or missing Runner
 prevents creation. The first message quotes the Automation name, outcome,
 summary, and run transcript reference. A retry in the same Session view keeps the Session and
 message request IDs.

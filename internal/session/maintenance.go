@@ -78,30 +78,3 @@ func (s *Service) reloadExtensions(ctx context.Context, botID string, reload fun
 	defer s.Wake()
 	return reload(ctx, botID)
 }
-
-// ResetRunner verifies botID is idle, closes its active runtime resources and background
-// commands, and invokes reset to tear down remote sandbox state.
-func (s *Service) ResetRunner(ctx context.Context, botID string, reset func(context.Context) error) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	defer s.Wake()
-	pending, err := s.q.CountPendingBot(ctx, botID)
-	if err != nil {
-		return err
-	}
-	if pending > 0 {
-		return ErrSessionBusy
-	}
-	return s.engine.ResetBot(ctx, botID, func(ctx context.Context) error {
-		if s.background != nil {
-			if err := s.background.StopBot(ctx, botID); err != nil {
-				return err
-			}
-		}
-		if reset != nil {
-			return reset(ctx)
-		}
-		return nil
-	})
-}

@@ -139,7 +139,7 @@ func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action
 		return zero, err
 	}
 	s.tasks.Notify(ledger)
-	return result, s.tasks.CompleteDelivery(ctx, ledger)
+	return result, nil
 }
 
 func (s *Service) New(ctx context.Context, c engine.TaskContext, a TaskNewArgs) (TaskInfo, error) {

@@ -844,9 +844,9 @@ test("rejects a project save if another client changes the previewed Runner", as
   const { data: session } = await createBotSession({ client, path: { botId: bot.id }, throwOnError: true });
   const api = origin + "/api/bots/" + bot.id + "/sessions/" + session.id;
 
-  const { data: sandbox } = await createRunner({
+  const { data: sshHost } = await createRunner({
     client,
-    body: { name: "Preview only", kind: "e2b", config: { apiUrl: "http://127.0.0.1:1" } },
+    body: { name: "Preview only", kind: "ssh", config: { host: "preview.example.test", user: "dev" } },
     throwOnError: true,
   });
 
@@ -863,7 +863,7 @@ test("rejects a project save if another client changes the previewed Runner", as
   const chromiumBrowser = await chromium.launch();
 
   try {
-    await select(sandbox.id);
+    await select(sshHost.id);
     const page = await chromiumBrowser.newPage();
     await page.goto(origin + "/b/" + bot.id + "/s/" + session.id);
     const button = (name: string) => page.getByRole("button", { name, exact: true });
@@ -886,7 +886,7 @@ test("rejects a project save if another client changes the previewed Runner", as
     await expect.poll(() => button("Send message").isEnabled()).toBe(true);
   } finally {
     await chromiumBrowser.close();
-    await deleteRunner({ client, path: { runnerId: sandbox.id }, throwOnError: true });
+    await deleteRunner({ client, path: { runnerId: sshHost.id }, throwOnError: true });
   }
 });
 
@@ -1027,9 +1027,9 @@ test("reopening Follow bot after a conflict shows the new machine", async ({ app
   await app.open("/");
   const { url, request, changeBot } = await locationFixture(new URL(await browser.url()).origin);
 
-  const { data: sandbox } = await createRunner({
+  const { data: sshHost } = await createRunner({
     client: request.client,
-    body: { name: "New preview", kind: "e2b", config: { apiUrl: "http://127.0.0.1:1" } },
+    body: { name: "New preview", kind: "ssh", config: { host: "preview.example.test", user: "dev" } },
     throwOnError: true,
   });
 
@@ -1042,7 +1042,7 @@ test("reopening Follow bot after a conflict shows the new machine", async ({ app
     await button("Session location").click();
     const runner = screen.getByRole("combobox", "Runner");
     await runner.waitFor();
-    await changeBot(sandbox.id, "");
+    await changeBot(sshHost.id, "");
     await runner.selectOption({ value: "" });
     await button("Apply").click();
     await screen.getByRole("dialog").getByRole("alert").waitFor();
@@ -1055,7 +1055,7 @@ test("reopening Follow bot after a conflict shows the new machine", async ({ app
     await expect(button("Send message")).toBeEnabled();
   } finally {
     await changeBot("", "");
-    await deleteRunner({ client: request.client, path: { runnerId: sandbox.id }, throwOnError: true });
+    await deleteRunner({ client: request.client, path: { runnerId: sshHost.id }, throwOnError: true });
   }
 });
 

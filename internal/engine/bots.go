@@ -457,7 +457,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 	files := a.files(botID, execHandle)
 	files.defaultUnavailable = execHandle == nil
 	envs := &environments{
-		botID: botID, provider: a.config.ExecEnv, selected: a.sessionRunnerID, sessionID: a.config.RunnerSession, sourceID: a.config.RunnerToolSource, files: files,
+		botID: botID, provider: a.config.ExecEnv, selected: a.sessionRunnerID, files: files,
 		own: execHandle, ownFiles: files, ownErr: ownErr, retryStamp: execStamp, retryAfter: time.Now().Add(time.Second),
 	}
 	// Status does not dial the environment. Keep the reconnect signal without opening a lease.
@@ -1391,11 +1391,6 @@ func (a *Bots) ExecEnv(ctx context.Context, botID, runnerID, cwd string, extraEn
 	if !botIDPattern.MatchString(botID) {
 		return nil, "", "", nil, ErrInvalidInput
 	}
-	resolved, err := resolveProviderRunner(ctx, a.config.ExecEnv, runnerID)
-	if err != nil {
-		return nil, "", "", nil, err
-	}
-	runnerID = resolved.ID
 	if err := a.begin(botID); err != nil {
 		return nil, "", "", nil, err
 	}
@@ -1623,11 +1618,6 @@ func (a *Bots) finishOpening(botID string, opening *botOpening) {
 // CloseBot verifies botID has no active tasks, submissions, or openings, then closes and removes
 // its open runtime resources so the next turn opens a fresh execution handle.
 func (a *Bots) CloseBot(ctx context.Context, botID string) error {
-	return a.ResetBot(ctx, botID, nil)
-}
-
-// ResetBot keeps the resource slot closed until an explicit environment reset ends.
-func (a *Bots) ResetBot(ctx context.Context, botID string, reset func(context.Context) error) error {
 	if !botIDPattern.MatchString(botID) {
 		return ErrInvalidInput
 	}
@@ -1680,9 +1670,6 @@ func (a *Bots) ResetBot(ctx context.Context, botID string, reset func(context.Co
 		if err := errors.Join(res.harness.Close(cleanupCtx), res.closeExtras(cleanupCtx)); err != nil {
 			return err
 		}
-	}
-	if reset != nil {
-		return reset(resetCtx)
 	}
 	return resetCtx.Err()
 }

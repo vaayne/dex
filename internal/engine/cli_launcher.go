@@ -61,9 +61,6 @@ func (c *Catalog) remoteCLILauncher(ctx context.Context, id string) (*outbound.C
 	if c.cliRunners == nil {
 		return nil, &privateError{message: cliRunnerOffline}
 	}
-	if err := c.cliRunners.CheckCLIHost(ctx, id); err != nil {
-		return nil, err
-	}
 	connect := c.cliRunners.Connection
 	if ctx.Value(startupDiscoveryKey{}) == true {
 		connect = c.cliRunners.WaitConnection
@@ -113,15 +110,6 @@ func (a *Bots) cliWorkdir(ctx context.Context, botID, runnerID, cwd string) (str
 
 // PinCLITurn keeps the provider connection and the original workdir for this turn.
 func (a *Bots) PinCLITurn(ctx context.Context, runnerID, botID string, sessionID int64, target CLITarget) (CLIBinding, error) {
-	ctx = runner.WithSession(ctx, sessionID)
-	if _, err := a.config.ExecEnv.Stamp(ctx, botID, target.RunnerID); err != nil {
-		return CLIBinding{}, err
-	}
-	if runnerID != target.RunnerID {
-		if _, err := a.config.ExecEnv.Stamp(ctx, botID, runnerID); err != nil {
-			return CLIBinding{}, err
-		}
-	}
 	project := CLIToolProject{RunnerID: target.RunnerID, DefaultWorkspace: target.Cwd == "", Remote: runnerID != target.RunnerID}
 	var pin CLIBinding
 	var err error

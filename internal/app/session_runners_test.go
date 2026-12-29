@@ -3,8 +3,10 @@ package app_test
 import (
 	"database/sql"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -27,39 +29,91 @@ type sessionRunnerSelection struct {
 	RunnerID string `json:"runnerId"`
 }
 
-// Given a local bot and saved SSH and E2B environments, when sessions select environments, then their
+// Given a saved Session whose Runner was deleted, when another Runner takes that ID
+// as its name, then recovery must never run the Session on that Runner or Local.
+func TestUserResumesSessionWithMissingRunnerID(t *testing.T) {
+	t.Parallel()
+	sshFix := runnertest.NewFakeSSH(t)
+	cfg := app.Config{DataDir: t.TempDir(), Home: t.TempDir(), SSHProgram: sshFix.SSHProgram}
+	d := startDexWith(t, cfg)
+	d.setModel(t, "bash")
+	register := func(wantID, name string) string {
+		t.Helper()
+		var r apiRunner
+		d.must(t, http.MethodPost, "/api/settings/runners", map[string]any{
+			"id": wantID, "name": name, "kind": "ssh", "config": map[string]any{"host": "remote.internal", "user": "dev"},
+		}, &r, http.StatusCreated)
+		d.must(t, http.MethodPost, "/api/settings/runners/"+r.ID+"/test", nil, nil)
+		if r.ID != wantID {
+			t.Fatalf("registered %q want %q", r.ID, wantID)
+		}
+		return r.ID
+	}
+	removed := register("cloud", "original")
+	id := d.newSession(t).ID
+	d.must(t, http.MethodPut, sessionPath(id, "runner"), map[string]string{"runnerId": removed}, nil)
+	if out := taskTurn(t, d, id, `printf %s "${REMOTE_SSH_MARKER:-local}"`); out != "bash: ssh-fake-ok" {
+		t.Fatal(out)
+	}
+	var executionID int64
+	if err := sessionDB(t, d).QueryRowContext(t.Context(), "SELECT execution_id FROM sessions WHERE id=? AND runner_id=?", id, removed).Scan(&executionID); err != nil || executionID <= 0 {
+		t.Fatalf("execution=%d: %v", executionID, err)
+	}
+	d.must(t, http.MethodDelete, "/api/settings/runners/"+removed, nil, nil)
+	other := register("other", removed)
+	d.stop()
+	d = startDexWith(t, cfg)
+	d.setModel(t, "bash")
+	marker := filepath.Join(t.TempDir(), "executed")
+	command := fmt.Sprintf(`printf %%s "${REMOTE_SSH_MARKER:-local}" > %q`, marker)
+	out := taskTurn(t, d, id, command)
+	if data, err := os.ReadFile(marker); !errors.Is(err, os.ErrNotExist) || !strings.Contains(out, "was removed") {
+		t.Fatalf("execution=%d result=%q marker=%q err=%v", executionID, out, data, err)
+	}
+	t.Logf("execution=%d saved=%s other=%s rejected=%q marker absent", executionID, removed, other, out)
+	// The same command can write the marker through an explicit name.
+	if out := taskTool(t, d, d.newSession(t).ID, "runner_bash", map[string]any{"runnerId": removed, "command": command}); strings.Contains(out, "tool error") {
+		t.Fatal(out)
+	}
+	if data, err := os.ReadFile(marker); err != nil || string(data) != "ssh-fake-ok" {
+		t.Fatalf("explicit tool marker=%q: %v", data, err)
+	}
+	d.setModel(t, "bash")
+	// A fresh selection can still use the unique name.
+	fresh := d.newSession(t).ID
+	var selected sessionRunnerSelection
+	d.must(t, http.MethodPut, sessionPath(fresh, "runner"), map[string]string{"runnerId": removed}, &selected)
+	if selected.RunnerID != other {
+		t.Fatalf("selected=%+v want %s", selected, other)
+	}
+	if out := taskTurn(t, d, fresh, `printf %s "${REMOTE_SSH_MARKER:-local}"`); out != "bash: ssh-fake-ok" {
+		t.Fatal(out)
+	}
+}
+
+// Given a local bot and saved SSH environment, when sessions select environments, then their
 // command and file tools run only in the selected environment.
 func TestUserRunsSessionsInSelectedRunners(t *testing.T) {
-	const apiKey = "e2b_session_secret"
 	sshFix := runnertest.NewFakeSSH(t)
-	fake := runnertest.NewFakeE2B(t, apiKey)
-	cfg := app.Config{DataDir: t.TempDir(), Home: t.TempDir(), SSHProgram: sshFix.SSHProgram, E2BAPIURL: fake.APIURL(), E2BEnvdURL: fake.EnvdURL()}
+	cfg := app.Config{DataDir: t.TempDir(), Home: t.TempDir(), SSHProgram: sshFix.SSHProgram}
 	d := startDexWith(t, cfg)
 	writeFile(t, filepath.Join(cfg.DataDir, "agents", "default", "workspace", ".agents", "skills", "local-only", "SKILL.md"), "---\nname: local-only\ndescription: Local project skill\n---\n")
 	saveVault(t, d, "default", "agent", "GITHUB_TOKEN", "github-test-vault-value")
 	writeFile(t, filepath.Join(cfg.DataDir, ".agents", "skills", "dex-shared", "SKILL.md"), "---\nname: dex-shared\ndescription: Shared skill\n---\n")
 
-	var remoteEnv, sandbox apiRunner
+	var remoteEnv apiRunner
 	d.must(t, http.MethodPost, "/api/settings/runners", map[string]any{
 		"name": "remote-box", "kind": "ssh", "config": map[string]any{"host": "remote.internal", "user": "dev"},
 	}, &remoteEnv, http.StatusCreated)
 	d.must(t, http.MethodPost, "/api/settings/runners/"+remoteEnv.ID+"/test", nil, nil)
-	d.must(t, http.MethodPost, "/api/settings/runners", map[string]any{
-		"name": "sandbox-a", "kind": "e2b", "config": map[string]any{"template": "base", "timeoutSeconds": 300}, "secret": apiKey,
-	}, &sandbox, http.StatusCreated)
 
-	// Then the bot lists its own environment first, then the saved SSH and E2B environments.
+	// Then the bot lists its own environment first, then the saved SSH environment.
 	var listed struct {
 		Runners []apiSessionRunner `json:"runners"`
 	}
-	status, raw := d.call(t, http.MethodGet, "/api/bots/default/runners", nil)
-	if status != http.StatusOK || strings.Contains(raw, apiKey) {
-		t.Fatalf("list environments: %d %s", status, raw)
-	}
 	d.must(t, http.MethodGet, "/api/bots/default/runners", nil, &listed)
-	if len(listed.Runners) != 3 || listed.Runners[0].ID != "local" || !listed.Runners[0].Default ||
-		listed.Runners[1] != (apiSessionRunner{ID: remoteEnv.ID, Name: "remote-box", Kind: "ssh", Status: "available"}) ||
-		listed.Runners[2] != (apiSessionRunner{ID: sandbox.ID, Name: "sandbox-a", Kind: "e2b", Status: "available"}) {
+	if len(listed.Runners) != 2 || listed.Runners[0].ID != "local" || !listed.Runners[0].Default ||
+		listed.Runners[1] != (apiSessionRunner{ID: remoteEnv.ID, Name: "remote-box", Kind: "ssh", Status: "available"}) {
 		t.Fatalf("environments=%+v", listed.Runners)
 	}
 
@@ -105,13 +159,9 @@ func TestUserRunsSessionsInSelectedRunners(t *testing.T) {
 	d.must(t, http.MethodPut, fmt.Sprintf("/api/bots/default/sessions/%d/runner", remote), map[string]any{"runnerId": ""}, nil, http.StatusConflict)
 	fresh := d.newSession(t).ID
 	d.must(t, http.MethodPut, fmt.Sprintf("/api/bots/default/sessions/%d/runner", fresh), map[string]any{"runnerId": "missing"}, nil, http.StatusBadRequest)
-	d.must(t, http.MethodPut, fmt.Sprintf("/api/bots/default/sessions/%d/runner", fresh), map[string]any{"runnerId": sandbox.ID}, nil)
-	if out := taskTurn(t, d, fresh, `printf '%s:%s:%s' "${REMOTE_E2B_MARKER:-local}" "${DEX_DATA_DIR:-unset}" "$PWD"`); !strings.Contains(out, "e2b-fake-ok:unset:") || !strings.HasSuffix(out, "/home/user/workspace") {
-		t.Fatalf("sandbox bash=%q", out)
-	}
-
+	d.must(t, http.MethodPut, fmt.Sprintf("/api/bots/default/sessions/%d/runner", fresh), map[string]any{"runnerId": remoteEnv.ID}, nil)
 	assertVaultCommand(t, d, fresh)
-	// After the SSH Session publishes v2, the sandbox can still open exactly v1.
+	// After the SSH Session publishes v2, the SSH session can still open exactly v1.
 	taskTool(t, d, remote, "write", map[string]any{"path": "report.md", "content": "# Updated\n"})
 	var updated deliveredArtifact
 	taskToolJSON(t, d, remote, "artifact_publish", map[string]any{"path": "report.md", "artifactId": delivered.ID}, &updated)
@@ -122,22 +172,22 @@ func TestUserRunsSessionsInSelectedRunners(t *testing.T) {
 	_, original := readArtifactURL(t, d, delivered.URL)
 	decodeTool(t, taskTool(t, d, fresh, "artifact_get", map[string]any{"id": delivered.ID, "version": delivered.Version}), &copied)
 	if out := taskTool(t, d, fresh, "read", map[string]any{"path": copied.Path}); string(original) != "# Remote\n" || out != "tool: "+strings.TrimSpace(string(original)) {
-		t.Fatalf("sandbox copy %q = %q", copied.Path, out)
+		t.Fatalf("SSH session copy %q = %q", copied.Path, out)
 	}
 
-	// Then skill discovery and synchronization use the sandbox, not the bot's local project.
+	// Then skill discovery and synchronization use the SSH session, not the bot's local project.
 	d.must(t, http.MethodPut, sessionPath(fresh, "settings"), map[string]string{"provider": "faux", "modelId": "section"}, nil)
-	if out := taskTurn(t, d, fresh, "skills"); !strings.Contains(out, "/home/user/workspace/.dex/skills/dex/dex-shared/SKILL.md") || strings.Contains(out, "local-only") || strings.Contains(out, cfg.DataDir) {
-		t.Fatalf("sandbox skills=%q", out)
+	if out := taskTurn(t, d, fresh, "skills"); !strings.Contains(out, ".dex/skills/dex/dex-shared/SKILL.md") || strings.Contains(out, "local-only") || strings.Contains(out, cfg.DataDir) {
+		t.Fatalf("SSH session skills=%q", out)
 	}
 	d.must(t, http.MethodPut, sessionPath(fresh, "settings"), map[string]string{"provider": "faux", "modelId": "bash"}, nil)
 	if out := taskTurn(t, d, fresh, `test -f .dex/skills/dex/dex-shared/SKILL.md && printf synced`); out != "bash: synced" {
-		t.Fatalf("sandbox skill file=%q", out)
+		t.Fatalf("SSH session skill file=%q", out)
 	}
 
 	// When the bot lists environments, then it sees both environments without secrets.
 	tool := taskTool(t, d, local, "runner_list", map[string]any{})
-	if !strings.Contains(tool, remoteEnv.ID) || !strings.Contains(tool, sandbox.ID) || strings.Contains(tool, apiKey) {
+	if !strings.Contains(tool, remoteEnv.ID) {
 		t.Fatalf("runner_list=%q", tool)
 	}
 
@@ -148,26 +198,8 @@ func TestUserRunsSessionsInSelectedRunners(t *testing.T) {
 	if !strings.Contains(results[0].content, "ssh-fake-ok") {
 		t.Fatalf("child result=%+v", results[0])
 	}
-	toolJSON(t, callSessionTool(t, d, local, "session_new", map[string]any{"title": "Sandbox", "message": `printf %s "$REMOTE_E2B_MARKER"`, "provider": "faux", "modelId": "bash", "runnerId": sandbox.ID}), &child)
-	if results := waitResults(t, sessionDB(t, d), local, 2); !strings.Contains(results[1].content, "e2b-fake-ok") {
-		t.Fatalf("sandbox child result=%+v", results[1])
-	}
-	if n := fake.Counts().Created; n != 1 {
-		t.Fatalf("sessions of the same bot created %d sandboxes", n)
-	}
-
-	taskTurn(t, d, fresh, "echo protected > marker; cat marker")
-	eventually(t, "idle sandbox", func() (bool, any) {
-		var info sessionListItem
-		d.must(t, http.MethodGet, fmt.Sprintf("/api/bots/default/sessions/%d", fresh), nil, &info)
-		return !info.Busy, info.Busy
-	})
-	assertSandboxProtected(t, d, fresh, remoteEnv.ID, false, fake)
 	// After a restart the session still runs on remote-box.
 	d.stop()
-	if n := fake.Counts().Killed; n != 1 {
-		t.Fatalf("closing the bot deleted %d override sandboxes", n)
-	}
 	d = startDexWith(t, cfg)
 	d.setModel(t, "bash")
 	if out := taskTurn(t, d, remote, `printf %s "${REMOTE_SSH_MARKER:-local}"`); out != "bash: ssh-fake-ok" {
@@ -186,16 +218,12 @@ func TestUserRunsSessionsInSelectedRunners(t *testing.T) {
 // keeps the history, starts in the SSH workspace, and tells the user and the bot that it moved.
 func TestUserForksSessionToAnotherRunner(t *testing.T) {
 	sshFix := runnertest.NewFakeSSH(t)
-	fake := runnertest.NewFakeE2B(t, "e2b_fork_secret")
-	d := startDexWith(t, app.Config{DataDir: t.TempDir(), Home: t.TempDir(), SSHProgram: sshFix.SSHProgram, E2BAPIURL: fake.APIURL(), E2BEnvdURL: fake.EnvdURL()})
-	var remoteEnv, sandbox apiRunner
+	d := startDexWith(t, app.Config{DataDir: t.TempDir(), Home: t.TempDir(), SSHProgram: sshFix.SSHProgram})
+	var remoteEnv apiRunner
 	d.must(t, http.MethodPost, "/api/settings/runners", map[string]any{
 		"name": "remote-box", "kind": "ssh", "config": map[string]any{"host": "remote.internal", "user": "dev"},
 	}, &remoteEnv, http.StatusCreated)
 	d.must(t, http.MethodPost, "/api/settings/runners/"+remoteEnv.ID+"/test", nil, nil)
-	d.must(t, http.MethodPost, "/api/settings/runners", map[string]any{
-		"name": "sandbox-f", "kind": "e2b", "config": map[string]any{"template": "base", "timeoutSeconds": 300}, "secret": "e2b_fork_secret",
-	}, &sandbox, http.StatusCreated)
 	const marker = `printf %s "${REMOTE_SSH_MARKER:-local}"`
 
 	d.setModel(t, "bash")
@@ -220,10 +248,6 @@ func TestUserForksSessionToAnotherRunner(t *testing.T) {
 	// another environment is refused.
 	var created, again struct {
 		SessionID int64 `json:"sessionId"`
-	}
-	d.must(t, http.MethodPost, sessionPath(src, "fork"), map[string]any{"entryId": entry, "runnerId": sandbox.ID}, &created, http.StatusCreated)
-	if out := taskTurn(t, d, created.SessionID, `printf %s "$REMOTE_E2B_MARKER"`); out != "bash: e2b-fake-ok" {
-		t.Fatalf("sandbox fork bash=%q", out)
 	}
 	body := map[string]any{"id": uuid.NewV7().String(), "entryId": entry, "runnerId": remoteEnv.ID}
 	d.must(t, http.MethodPost, sessionPath(src, "fork"), body, &created, http.StatusCreated)
@@ -355,11 +379,11 @@ func TestUserForksSessionToAnotherRunner(t *testing.T) {
 // then running background work blocks the change, and after it the sessions drop the old cwd.
 // A session that selects local explicitly stays local.
 func TestUserChangesBotRunnerForFollowingSessions(t *testing.T) {
-	fake := runnertest.NewFakeE2B(t, "e2b_change_secret")
-	d := startDexWith(t, app.Config{DataDir: t.TempDir(), E2BAPIURL: fake.APIURL(), E2BEnvdURL: fake.EnvdURL()})
+	fake := runnertest.NewFakeSSH(t)
+	d := startDexWith(t, app.Config{DataDir: t.TempDir(), Home: t.TempDir(), SSHProgram: fake.SSHProgram})
 	var created apiRunner
 	d.must(t, http.MethodPost, "/api/settings/runners", map[string]any{
-		"name": "sandbox-b", "kind": "e2b", "config": map[string]any{"template": "base", "timeoutSeconds": 300}, "secret": "e2b_change_secret",
+		"name": "remote-b", "kind": "ssh", "config": map[string]any{"host": "remote.example.test", "user": "dev"},
 	}, &created, http.StatusCreated)
 
 	sessionID := newParent(t, d)
@@ -396,7 +420,7 @@ func TestUserChangesBotRunnerForFollowingSessions(t *testing.T) {
 	// When PiG has accepted input that has not started, then the change fails too.
 	d.setModel(t, "bash")
 	d.send(t, sessionID, "sleep 2")
-	queued := d.send(t, sessionID, `printf %s "${REMOTE_E2B_MARKER:-local}"`)
+	queued := d.send(t, sessionID, `printf %s "${REMOTE_SSH_MARKER:-local}"`)
 	db := sessionDB(t, d)
 	eventually(t, "admitted queued input", func() (bool, any) {
 		var admitted sql.NullInt64
@@ -413,15 +437,15 @@ func TestUserChangesBotRunnerForFollowingSessions(t *testing.T) {
 	})
 	d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
 	assertProject(t, d, sessionID, "")
-	// A stale Follow bot preview cannot write to the new sandbox or clear an explicit Local selection.
+	// A stale Follow bot preview cannot write to the new machine or clear an explicit Local selection.
 	stale := map[string]string{"expectedRunnerId": "", "expectedEffectiveRunnerId": "local", "cwd": "/tmp"}
-	before := fake.Counts().Created
+	before := fake.Invocations(t)
 	d.must(t, http.MethodPut, projectURL(sessionID), stale, nil, http.StatusConflict)
 	d.must(t, http.MethodPut, sessionPath(pinned, "runner"), map[string]string{"runnerId": "", "expectedEffectiveRunnerId": "local", "cwd": "/tmp"}, nil, http.StatusConflict)
 	stale["cwd"] = ""
 	d.must(t, http.MethodPut, projectURL(pinned), stale, nil, http.StatusConflict)
-	if fake.Counts().Created != before {
-		t.Fatal("stale preview opened a sandbox")
+	if fake.Invocations(t) != before {
+		t.Fatal("stale preview connected to SSH")
 	}
 	assertProject(t, d, sessionID, "")
 	// Then a routine that follows the bot drops its project, and a routine on local keeps it.
@@ -433,12 +457,12 @@ func TestUserChangesBotRunnerForFollowingSessions(t *testing.T) {
 		}
 	}
 	d.setModel(t, "bash")
-	if out := taskTurn(t, d, sessionID, `printf %s "${REMOTE_E2B_MARKER:-local}"`); out != "bash: e2b-fake-ok" {
+	if out := taskTurn(t, d, sessionID, `printf %s "${REMOTE_SSH_MARKER:-local}"`); out != "bash: ssh-fake-ok" {
 		t.Fatalf("bash after change=%q", out)
 	}
 	// Then a session that selects local explicitly stays local.
 	d.setModel(t, "bash")
-	if out := taskTurn(t, d, pinned, `printf %s "${REMOTE_E2B_MARKER:-local}"`); out != "bash: local" {
+	if out := taskTurn(t, d, pinned, `printf %s "${REMOTE_SSH_MARKER:-local}"`); out != "bash: local" {
 		t.Fatalf("pinned bash after change=%q", out)
 	}
 }
@@ -474,39 +498,6 @@ func TestUserRecoversBotDefaultRunnerAfterDialFailure(t *testing.T) {
 	}
 	ssh.Allow(t, host)
 	w.until(t, "queued command runs on the recovered default SSH host", answered("bash: ssh-fake-ok"))
-}
-
-// Given a non-default E2B sandbox, when it serves short commands and then
-// expires, then commands renew the lease and later work opens a fresh sandbox.
-func TestUserRecoversAnExpiredSandboxOverride(t *testing.T) {
-	fake := runnertest.NewFakeE2B(t, "test-e2b-lease-secret")
-	d := startDexWith(t, app.Config{DataDir: t.TempDir(), E2BAPIURL: fake.APIURL(), E2BEnvdURL: fake.EnvdURL()})
-	var saved apiRunner
-	d.must(t, http.MethodPost, "/api/settings/runners", map[string]any{
-		"name": "Short lease", "kind": "e2b", "secret": "test-e2b-lease-secret", "config": map[string]any{"timeoutSeconds": 2},
-	}, &saved, http.StatusCreated)
-	d.setModel(t, "bash")
-	session := d.newSession(t).ID
-	d.must(t, http.MethodPut, sessionPath(session, "runner"), map[string]string{"runnerId": saved.ID}, nil)
-	if got := taskTurn(t, d, session, `printf %s "$REMOTE_E2B_MARKER" > marker; cat marker`); got != "bash: e2b-fake-ok" {
-		t.Fatalf("first sandbox command: %q", got)
-	}
-	eventually(t, "short commands renew the same sandbox", func() (bool, any) {
-		got := taskTurn(t, d, session, `cat marker`)
-		counts := fake.Counts()
-		return got == "bash: e2b-fake-ok" && counts.Created == 1 && counts.Renewed+counts.Connected > 0, counts
-	})
-
-	fake.SimulateExpire("sbx-1")
-	eventually(t, "a fresh sandbox on the same selected environment", func() (bool, any) {
-		got := taskTurn(t, d, session, `test ! -e marker && printf '%s' "$REMOTE_E2B_MARKER"`)
-		counts := fake.Counts()
-		return got == "bash: e2b-fake-ok" && counts.Created == 2, fmt.Sprintf("%q %+v", got, counts)
-	})
-	d.stop()
-	if counts := fake.Counts(); counts.Killed != 1 {
-		t.Fatalf("closing Dex must delete the replacement sandbox: %+v", counts)
-	}
 }
 
 func TestUserPairsBotModelWithRemoteWorkdir(t *testing.T) {
@@ -629,5 +620,24 @@ func TestUserSavesSessionLocation(t *testing.T) {
 	d.must(t, http.MethodPut, sessionPath(explicit, "runner"), map[string]string{"runnerId": remote.ID}, nil)
 	if got := taskTurn(t, d, explicit, "pwd"); got == "bash: "+dir || !strings.Contains(got, "workspace") {
 		t.Fatal(got)
+	}
+}
+
+func TestUserCannotSelectRetiredRunnerTypes(t *testing.T) {
+	t.Parallel()
+	// Given a new installation with no remote machines.
+	d := startDexWith(t, app.Config{DataDir: t.TempDir(), Home: t.TempDir()})
+	// When an old client requests a retired operation, Dex refuses it.
+	d.must(t, http.MethodPost, "/api/tasks", map[string]any{"title": "Isolated", "assigneeBotId": "default", "status": "in_progress", "ephemeralRunner": map[string]bool{"enabled": true}}, nil, http.StatusBadRequest)
+	d.must(t, http.MethodPost, "/api/settings/runners", map[string]string{"name": "Retired", "kind": "e2b"}, nil, http.StatusBadRequest)
+	d.must(t, http.MethodGet, "/api/settings/docker-runners", nil, nil, http.StatusNotFound)
+	d.must(t, http.MethodPost, "/api/bots/default/runner/reset", nil, nil, http.StatusNotFound)
+	// Then the Bot still has only its Local Runner.
+	var list struct {
+		Runners []apiSessionRunner `json:"runners"`
+	}
+	d.must(t, http.MethodGet, "/api/bots/default/runners", nil, &list)
+	if len(list.Runners) != 1 || list.Runners[0].ID != "local" {
+		t.Fatalf("runners: %+v", list.Runners)
 	}
 }

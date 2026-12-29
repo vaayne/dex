@@ -17,7 +17,7 @@
     .dex-ext-en-stage.main { border: 2px solid #265aac; background: #f8fafc; }
     .dex-ext-en-stage small { display: block; font-size: 10px; font-weight: 400; color: #676f7e; margin-top: 3px; line-height: 1.35; }
     .dex-ext-en-arrow { text-align: center; font-size: 14px; font-weight: 700; color: #265aac; line-height: 1; }
-    .dex-ext-en-runners { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 6px; }
+    .dex-ext-en-runners { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 6px; }
     .dex-ext-en-rchip { padding: 4px 5px; background: #e7e1dc; border: 1px solid #5b6b8c; border-radius: 3px; font-size: 9.5px; font-weight: 600; text-align: center; color: #1f2937; }
     .dex-ext-en-foot { margin-top: 12px; padding: 8px 14px; border-radius: 5px; background: #daeedd; border: 1px solid #5b6b8c; text-align: center; font-size: 11px; color: #1f2937; }
     .dex-ext-en-foot b { color: #1f7a33; }
@@ -36,7 +36,7 @@
         <div class="dex-ext-en-chead">Core · PiG Agent Loop (Per Session)</div>
         <div class="dex-ext-en-stage">1. Assemble Context<small>Bot instructions + Project (cwd &amp; AGENTS.md) + shared/per-Bot memory/ Git + active Skills &amp; MCP tool schemas</small></div>
         <div class="dex-ext-en-arrow">↓</div>
-        <div class="dex-ext-en-stage main">2. Model ↔ Tool Loop<small>OAR on Local or a Machine · Dex checks MCP permissions · Tool calls use the bound Runner:</small><div class="dex-ext-en-runners"><div class="dex-ext-en-rchip">Local</div><div class="dex-ext-en-rchip">SSH</div><div class="dex-ext-en-rchip">dex-agent</div><div class="dex-ext-en-rchip">E2B</div></div></div>
+        <div class="dex-ext-en-stage main">2. Model ↔ Tool Loop<small>OAR on Local or a Machine · Dex checks MCP permissions · Tool calls use the bound Runner:</small><div class="dex-ext-en-runners"><div class="dex-ext-en-rchip">Local</div><div class="dex-ext-en-rchip">SSH</div><div class="dex-ext-en-rchip">dex-agent</div></div></div>
         <div class="dex-ext-en-arrow">↓</div>
         <div class="dex-ext-en-stage">3. Settle &amp; Reload<small>Commits memory/ &amp; skills/ Git changes at settlement; applies MCP / Vault / Skill edits on next idle Bot reload</small></div>
       </div>

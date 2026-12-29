@@ -39,7 +39,10 @@ func (s *Service) SessionRunner(ctx context.Context, ref engine.Ref) (string, er
 // checkRunner resolves and validates an explicit selection without opening the environment.
 // It returns the canonical Runner ID (LocalID or a saved Runner's ID), or empty when ref is empty.
 func checkRunner(ctx context.Context, q *sqlc.Queries, ref string) (string, error) {
-	res, err := runner.ResolveRunner(ctx, q, ref)
+	return validRunner(runner.ResolveRunner(ctx, q, ref))
+}
+
+func validRunner(res runner.Resolved, err error) (string, error) {
 	if err != nil {
 		if errors.Is(err, runner.ErrNotFound) || errors.Is(err, runner.ErrAmbiguous) {
 			return "", fmt.Errorf("%w: %w", ErrRunnerInvalid, err)
@@ -86,9 +89,6 @@ type ScheduledProject struct {
 
 func scheduledProject(ctx context.Context, q *sqlc.Queries, bot sqlc.Bot, runnerID, cwd string) (ScheduledProject, error) {
 	p := ScheduledProject{RunnerID: effectiveRunner(bot, runnerID), Cwd: effectiveCwd(bot, runnerID, cwd)}
-	if err := runner.CheckRunnerAccess(ctx, q, bot.ID, p.RunnerID); err != nil {
-		return p, err
-	}
 	if p.RunnerID == runner.LocalID {
 		return p, nil
 	}
@@ -110,7 +110,6 @@ func (s *Service) SetRunner(ctx context.Context, botID string, id int64, runnerI
 // SetRunnerProject resolves the project on the target before taking the writer.
 // The admission fence keeps the Bot default stable during resolution.
 func (s *Service) SetRunnerProject(ctx context.Context, botID string, id int64, runnerID, path string, machineID *string) (Session, error) {
-	ctx = runner.WithSession(ctx, id)
 	release, err := s.enterNative(botID)
 	if err != nil {
 		return Session{}, fmt.Errorf("%w: %w", engine.ErrBusy, err)
@@ -123,12 +122,14 @@ func (s *Service) SetRunnerProject(ctx context.Context, botID string, id int64, 
 	if isolatedEventSession(current.ChannelKey) {
 		return Session{}, eventScopeError()
 	}
-	var target ScheduledProject
-	if path != "" || machineID != nil {
+	if runnerID != current.RunnerID {
 		runnerID, err = checkRunner(ctx, s.q, runnerID)
 		if err != nil {
 			return Session{}, err
 		}
+	}
+	var target ScheduledProject
+	if path != "" || machineID != nil {
 		target, err = projectTarget(ctx, s.q, botID, runnerID)
 		if err != nil {
 			return Session{}, err
@@ -155,15 +156,8 @@ func (s *Service) SetRunnerProject(ctx context.Context, botID string, id int64, 
 	if dreaming, err := InDream(ctx, q, conv); err != nil || dreaming {
 		return Session{}, cmp.Or(err, ErrNotFound)
 	}
-	runnerID, err = checkRunner(ctx, q, runnerID)
+	_, err = validRunner(runner.ResolveID(ctx, q, runnerID))
 	if err != nil {
-		return Session{}, err
-	}
-	bot, err := q.GetBot(ctx, botID)
-	if err != nil {
-		return Session{}, err
-	}
-	if err := runner.CheckRunnerAccess(ctx, q, botID, effectiveRunner(bot, runnerID)); err != nil {
 		return Session{}, err
 	}
 	n, err := q.SetSessionRunner(ctx, sqlc.SetSessionRunnerParams{RunnerID: runnerID, ID: id, BotID: botID})
@@ -183,12 +177,4 @@ func (s *Service) SetRunnerProject(ctx context.Context, botID string, id int64, 
 	}
 	s.Changes.Publish(change.TopicSessions, change.TopicAutomations)
 	return s.Get(ctx, botID, id)
-}
-
-func checkSessionDelegation(ctx context.Context, q *sqlc.Queries, caller string, target sqlc.Session) error {
-	bot, err := q.GetBot(ctx, target.BotID)
-	if err != nil {
-		return err
-	}
-	return runner.CheckRunnerAccess(ctx, q, caller, effectiveRunner(bot, target.RunnerID))
 }

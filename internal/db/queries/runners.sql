@@ -23,9 +23,6 @@ WHERE runners.id = @id
       SELECT 1 FROM bots WHERE bots.runner_id = runners.id
   )
   AND NOT EXISTS (
-      SELECT 1 FROM bot_deletions WHERE bot_deletions.runner_id = runners.id AND runner_sandbox_id <> ''
-  )
-  AND NOT EXISTS (
       SELECT 1 FROM providers WHERE providers.runner_id = runners.id AND providers.api = 'oar'
   );
 
@@ -41,7 +38,6 @@ ORDER BY created_at, id;
 -- found_id is empty when runner_id names a deleted Runner.
 SELECT
     a.runner_id,
-    a.runner_sandbox_id,
     CAST(coalesce(e.id, '') AS TEXT) AS found_id,
     CAST(coalesce(e.kind, '') AS TEXT) AS kind,
     CAST(coalesce(e.config, '') AS TEXT) AS config,
@@ -50,16 +46,6 @@ SELECT
 FROM bots a
 LEFT JOIN runners e ON e.id = a.runner_id
 WHERE a.id = ?;
-
--- name: SetBotRunnerSandboxID :exec
-UPDATE bots
-SET runner_sandbox_id = @sandbox_id
-WHERE id = @bot_id AND runner_id = @runner_id;
-
--- name: ClearBotRunnerSandboxID :exec
-UPDATE bots
-SET runner_sandbox_id = ''
-WHERE id = @bot_id AND runner_sandbox_id = @sandbox_id;
 
 -- name: SetSessionRunner :execrows
 -- Select a Session's Runner before its first message.
@@ -109,11 +95,6 @@ UPDATE sessions SET cwd = '' WHERE bot_id = ? AND runner_id = '';
 -- name: ClearDefaultAutomationCwd :exec
 -- Automations that follow the Bot's Runner use the new Runner's workspace.
 UPDATE automations SET cwd = '' WHERE bot_id = ? AND runner_id = '';
-
--- name: CountPendingBot :one
-SELECT count(*)
-FROM submissions s JOIN sessions c ON c.id = s.session_id
-WHERE c.bot_id = ? AND s.status = 'pending';
 
 -- name: LastAutomationRunLocation :one
 -- The Runner and project of the newest run in an Automation Session.

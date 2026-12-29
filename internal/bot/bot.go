@@ -58,7 +58,7 @@ type Service struct {
 	RunningChannelCount func(string) int64
 	// ResolvePath validates and normalizes a workdir path on the Runner of the bot. Set before use.
 	ResolvePath     func(ctx context.Context, botID, runnerID, path string) (string, error)
-	OnRunnerChanged func(ctx context.Context, botID, oldEnvID, oldSandboxID string)
+	OnRunnerChanged func(ctx context.Context, botID string)
 	// ChangeRunner runs commit, the change of the default Runner of botID, with the
 	// native work of the bot fenced. commit gets the pending input that may move, or nil.
 	ChangeRunner func(ctx context.Context, botID string, commit func(movable map[string]bool) error) error
@@ -168,7 +168,7 @@ func (s *Service) SaveBot(ctx context.Context, id string, a Bot, o SaveOptions) 
 			a.Avatar = oldRow.Avatar
 		}
 		var cleanErr error
-		a, cleanErr = s.cleanBot(ctx, id, &oldRow, a, true)
+		a, cleanErr = s.cleanBot(ctx, id, &oldRow, a)
 		if cleanErr != nil {
 			return cleanErr
 		}
@@ -193,17 +193,13 @@ func (s *Service) SaveBot(ctx context.Context, id string, a Bot, o SaveOptions) 
 		return err
 	}
 	if oldRow.RunnerID != a.Workdir.RunnerID && s.OnRunnerChanged != nil {
-		s.OnRunnerChanged(ctx, id, oldRow.RunnerID, oldRow.RunnerSandboxID)
+		s.OnRunnerChanged(ctx, id)
 	}
 	return nil
 }
 
 // CreateBot stores a bot. Fields the patch omits come from the default bot.
 func (s *Service) CreateBot(ctx context.Context, p Patch) (Bot, error) {
-	return s.createBot(ctx, p, true)
-}
-
-func (s *Service) createBot(ctx context.Context, p Patch, owner bool) (Bot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p, err := s.withDefaults(ctx, p)
@@ -213,7 +209,7 @@ func (s *Service) createBot(ctx context.Context, p Patch, owner bool) (Bot, erro
 	a := Bot{}
 	applyPatch(&a, p)
 	id := uuid.NewV7().String()
-	if a, err = s.cleanBot(ctx, id, nil, a, owner); err != nil {
+	if a, err = s.cleanBot(ctx, id, nil, a); err != nil {
 		return Bot{}, err
 	}
 	row, err := s.q.CreateBot(ctx, sqlc.CreateBotParams{
@@ -279,7 +275,7 @@ func (s *Service) withDefaults(ctx context.Context, p Patch) (Patch, error) {
 
 // cleanBot validates a bot. old is the saved row, or nil for a new bot, whose workdir is copied
 // from the default bot and is not resolved on its Runner.
-func (s *Service) cleanBot(ctx context.Context, botID string, old *sqlc.Bot, a Bot, owner bool) (Bot, error) {
+func (s *Service) cleanBot(ctx context.Context, botID string, old *sqlc.Bot, a Bot) (Bot, error) {
 	a.Name = strings.TrimSpace(a.Name)
 	if n := utf8.RuneCountInString(a.Name); n < 1 || n > 40 {
 		return a, fmt.Errorf("%w: name must have 1 to 40 characters", ErrInvalid)
@@ -288,13 +284,11 @@ func (s *Service) cleanBot(ctx context.Context, botID string, old *sqlc.Bot, a B
 		return a, fmt.Errorf("%w: unknown thinking level %q", ErrInvalid, a.ThinkingLevel)
 	}
 	if old != nil {
-		workdir, err := s.cleanWorkdir(ctx, botID, *old, a.Workdir, owner)
+		workdir, err := s.cleanWorkdir(ctx, botID, *old, a.Workdir)
 		if err != nil {
 			return a, err
 		}
 		a.Workdir = workdir
-	} else if !owner && runner.ReservedDockerRunnerID(a.Workdir.RunnerID) {
-		return a, fmt.Errorf("%w: %w", ErrInvalid, runner.ErrRunnerDenied)
 	}
 	a.Provider = strings.TrimSpace(a.Provider)
 	a.ModelID = strings.TrimSpace(a.ModelID)
@@ -349,13 +343,17 @@ func (s *Service) cleanBot(ctx context.Context, botID string, old *sqlc.Bot, a B
 // cleanWorkdir validates a changed workdir. A workdir equal to the saved one is kept as stored,
 // without resolving its Runner or opening it. A changed Runner must be registered; a changed path
 // must exist on that Runner.
-func (s *Service) cleanWorkdir(ctx context.Context, botID string, old sqlc.Bot, w Workdir, owner bool) (Workdir, error) {
+func (s *Service) cleanWorkdir(ctx context.Context, botID string, old sqlc.Bot, w Workdir) (Workdir, error) {
 	inputRunner := normalizeWorkdirRunner(w.RunnerID)
 	path := strings.TrimSpace(w.Path)
 	if inputRunner == old.RunnerID && path == old.Cwd {
 		return Workdir{RunnerID: old.RunnerID, Path: old.Cwd}, nil
 	}
-	resolved, err := runner.ResolveRunner(ctx, s.q, inputRunner)
+	resolve := runner.ResolveRunner
+	if inputRunner == old.RunnerID {
+		resolve = runner.ResolveID
+	}
+	resolved, err := resolve(ctx, s.q, inputRunner)
 	if err != nil {
 		if errors.Is(err, runner.ErrNotFound) || errors.Is(err, runner.ErrAmbiguous) {
 			return Workdir{}, fmt.Errorf("%w: %w", ErrInvalid, err)
@@ -370,22 +368,12 @@ func (s *Service) cleanWorkdir(ctx context.Context, botID string, old sqlc.Bot, 
 	default:
 		runnerID = resolved.ID
 	}
-	access, err := s.q.RunnerAccess(ctx, sqlc.RunnerAccessParams{BotID: botID, TargetID: runnerID})
-	if err != nil {
-		return Workdir{}, err
-	}
-	if access.TaskTemporary || access.ManagementHost || !owner && (runner.ReservedDockerRunnerID(old.RunnerID) || access.ManagedTarget) {
-		return Workdir{}, fmt.Errorf("%w: %w", ErrInvalid, runner.ErrRunnerDenied)
-	}
 	if path == "" {
 		return Workdir{RunnerID: runnerID}, nil
 	}
 	if s.ResolvePath != nil {
 		// The engine reads an empty Runner as the saved Runner of the bot, so Local is explicit.
 		explicit := cmp.Or(runnerID, runner.LocalID)
-		if owner && (access.ManagedTarget || runner.ReservedDockerRunnerID(access.SavedRunnerID)) {
-			ctx = runner.OwnerWorkdir(ctx, botID, explicit)
-		}
 		resolvedPath, err := s.ResolvePath(ctx, botID, explicit, path)
 		if err != nil {
 			if errors.Is(err, runner.ErrInvalidPath) || errors.Is(err, runner.ErrUnavailable) {

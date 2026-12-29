@@ -45,10 +45,4 @@ test("a continuation session pins the environment where the result ran", () => {
   expect(continuationRunner("local", runners)).toBe("local");
   expect(() => continuationRunner("", runners)).toThrow("has no recorded Runner");
   expect(() => continuationRunner("gone", runners)).toThrow("This result ran in gone");
-  expect(() =>
-    continuationRunner("sandbox", [
-      { id: "sandbox", name: "sandbox", kind: "e2b", default: true, status: "available" },
-      ...runners,
-    ]),
-  ).toThrow("ran in sandbox, which cannot continue this run");
 });

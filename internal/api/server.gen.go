@@ -280,27 +280,6 @@ func (e DesktopAddressKind) Valid() bool {
 	}
 }
 
-// Defines values for DockerRunnerInstancePhase.
-const (
-	DockerRunnerInstancePhaseCreating DockerRunnerInstancePhase = "creating"
-	DockerRunnerInstancePhaseDeleting DockerRunnerInstancePhase = "deleting"
-	DockerRunnerInstancePhaseReady    DockerRunnerInstancePhase = "ready"
-)
-
-// Valid indicates whether the value is a known member of the DockerRunnerInstancePhase enum.
-func (e DockerRunnerInstancePhase) Valid() bool {
-	switch e {
-	case DockerRunnerInstancePhaseCreating:
-		return true
-	case DockerRunnerInstancePhaseDeleting:
-		return true
-	case DockerRunnerInstancePhaseReady:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for ErrorItemKind.
 const (
 	ErrorItemKindError ErrorItemKind = "error"
@@ -939,7 +918,6 @@ func (e RunEventType) Valid() bool {
 
 // Defines values for RunnerKind.
 const (
-	RunnerKindE2b    RunnerKind = "e2b"
 	RunnerKindRunner RunnerKind = "runner"
 	RunnerKindSsh    RunnerKind = "ssh"
 )
@@ -947,8 +925,6 @@ const (
 // Valid indicates whether the value is a known member of the RunnerKind enum.
 func (e RunnerKind) Valid() bool {
 	switch e {
-	case RunnerKindE2b:
-		return true
 	case RunnerKindRunner:
 		return true
 	case RunnerKindSsh:
@@ -1321,27 +1297,6 @@ func (e TaskEntryCreateKind) Valid() bool {
 	case TaskEntryCreateKindDecision:
 		return true
 	case TaskEntryCreateKindNote:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for TaskRunnerLeasePhase.
-const (
-	TaskRunnerLeasePhaseCreating TaskRunnerLeasePhase = "creating"
-	TaskRunnerLeasePhaseDeleting TaskRunnerLeasePhase = "deleting"
-	TaskRunnerLeasePhaseReady    TaskRunnerLeasePhase = "ready"
-)
-
-// Valid indicates whether the value is a known member of the TaskRunnerLeasePhase enum.
-func (e TaskRunnerLeasePhase) Valid() bool {
-	switch e {
-	case TaskRunnerLeasePhaseCreating:
-		return true
-	case TaskRunnerLeasePhaseDeleting:
-		return true
-	case TaskRunnerLeasePhaseReady:
 		return true
 	default:
 		return false
@@ -2259,62 +2214,6 @@ type DesktopAddress struct {
 
 // DesktopAddressKind tailscale: HTTPS over the tailnet (viewer must share the tailnet). direct: plain HTTP on the host LAN/VPN (viewer must share that network); the URL carries the host access token.
 type DesktopAddressKind string
-
-// DockerRunnerHost defines model for DockerRunnerHost.
-type DockerRunnerHost struct {
-	ImageId       string `json:"imageId"`
-	InstanceCount int64  `json:"instanceCount"`
-	Name          string `json:"name"`
-	Online        bool   `json:"online"`
-	Origin        string `json:"origin"`
-	RunnerId      string `json:"runnerId"`
-}
-
-// DockerRunnerHostCandidate defines model for DockerRunnerHostCandidate.
-type DockerRunnerHostCandidate struct {
-	Name     string `json:"name"`
-	RunnerId string `json:"runnerId"`
-}
-
-// DockerRunnerHostInput defines model for DockerRunnerHostInput.
-type DockerRunnerHostInput struct {
-	// ImageId Full local Docker image ID
-	ImageId string `json:"imageId"`
-
-	// Origin HTTPS origin for outbound pairing and connections
-	Origin string `json:"origin"`
-}
-
-// DockerRunnerHostList defines model for DockerRunnerHostList.
-type DockerRunnerHostList struct {
-	Candidates []DockerRunnerHostCandidate `json:"candidates"`
-	Hosts      []DockerRunnerHost          `json:"hosts"`
-}
-
-// DockerRunnerInput defines model for DockerRunnerInput.
-type DockerRunnerInput struct {
-	HostId string `json:"hostId"`
-}
-
-// DockerRunnerInstance defines model for DockerRunnerInstance.
-type DockerRunnerInstance struct {
-	ContainerId string                    `json:"containerId"`
-	HostId      string                    `json:"hostId"`
-	Online      bool                      `json:"online"`
-	Phase       DockerRunnerInstancePhase `json:"phase"`
-	RunnerId    string                    `json:"runnerId"`
-
-	// State Docker state or unknown when ownership or availability cannot be verified
-	State string `json:"state"`
-}
-
-// DockerRunnerInstancePhase defines model for DockerRunnerInstance.Phase.
-type DockerRunnerInstancePhase string
-
-// DockerRunnerList defines model for DockerRunnerList.
-type DockerRunnerList struct {
-	Runners []DockerRunnerInstance `json:"runners"`
-}
 
 // Error defines model for Error.
 type Error struct {
@@ -3349,21 +3248,15 @@ type Runner struct {
 
 // RunnerConfig defines model for RunnerConfig.
 type RunnerConfig struct {
-	ApiUrl       *string `json:"apiUrl,omitempty"`
-	AutoPause    *bool   `json:"autoPause,omitempty"`
-	Domain       *string `json:"domain,omitempty"`
-	EnvdUrl      *string `json:"envdUrl,omitempty"`
 	Host         *string `json:"host,omitempty"`
 	IdentityFile *string `json:"identityFile,omitempty"`
 
 	// LoginShell Starts the remote SSH runtime and captures environment variables through the user's login shell ($SHELL -l). Defaults to true when omitted.
-	LoginShell     *bool   `json:"loginShell,omitempty"`
-	Port           *int    `json:"port,omitempty"`
-	Template       *string `json:"template,omitempty"`
-	TimeoutSeconds *int    `json:"timeoutSeconds,omitempty"`
-	Transport      *string `json:"transport,omitempty"`
-	User           *string `json:"user,omitempty"`
-	WorkspaceDir   *string `json:"workspaceDir,omitempty"`
+	LoginShell   *bool   `json:"loginShell,omitempty"`
+	Port         *int    `json:"port,omitempty"`
+	Transport    *string `json:"transport,omitempty"`
+	User         *string `json:"user,omitempty"`
+	WorkspaceDir *string `json:"workspaceDir,omitempty"`
 }
 
 // RunnerDesktop defines model for RunnerDesktop.
@@ -3399,7 +3292,7 @@ type RunnerInput struct {
 	Kind RunnerKind `json:"kind"`
 	Name string     `json:"name"`
 
-	// Secret Write-only secret. Required for E2B Cloud; optional for custom E2B endpoints. Empty or omitted on update keeps the saved secret.
+	// Secret Write-only secret. Empty or omitted on update keeps the saved secret.
 	Secret *string `json:"secret,omitempty"`
 }
 
@@ -3890,12 +3783,11 @@ type TaskBlockerKind string
 
 // TaskCreate defines model for TaskCreate.
 type TaskCreate struct {
-	AcceptanceCriteria *string                   `json:"acceptanceCriteria,omitempty"`
-	AssigneeBotId      string                    `json:"assigneeBotId"`
-	EphemeralRunner    *TaskEphemeralRunnerInput `json:"ephemeralRunner,omitempty"`
-	Note               *string                   `json:"note,omitempty"`
-	Status             *TaskCreateStatus         `json:"status,omitempty"`
-	Title              string                    `json:"title"`
+	AcceptanceCriteria *string           `json:"acceptanceCriteria,omitempty"`
+	AssigneeBotId      string            `json:"assigneeBotId"`
+	Note               *string           `json:"note,omitempty"`
+	Status             *TaskCreateStatus `json:"status,omitempty"`
+	Title              string            `json:"title"`
 }
 
 // TaskCreateStatus defines model for TaskCreate.Status.
@@ -3958,21 +3850,6 @@ type TaskEntryCreate struct {
 // TaskEntryCreateKind defines model for TaskEntryCreate.Kind.
 type TaskEntryCreateKind string
 
-// TaskEphemeralRunner defines model for TaskEphemeralRunner.
-type TaskEphemeralRunner struct {
-	CollaboratorBotIds []string         `json:"collaboratorBotIds"`
-	Enabled            bool             `json:"enabled"`
-	Lease              *TaskRunnerLease `json:"lease,omitempty"`
-	Workdir            *string          `json:"workdir,omitempty"`
-}
-
-// TaskEphemeralRunnerInput defines model for TaskEphemeralRunnerInput.
-type TaskEphemeralRunnerInput struct {
-	CollaboratorBotIds *[]string `json:"collaboratorBotIds,omitempty"`
-	Enabled            bool      `json:"enabled"`
-	Workdir            *string   `json:"workdir,omitempty"`
-}
-
 // TaskFeedbackItem defines model for TaskFeedbackItem.
 type TaskFeedbackItem = task.FeedbackItem
 
@@ -4000,21 +3877,6 @@ type TaskQuestion struct {
 
 // TaskReview defines model for TaskReview.
 type TaskReview = task.Review
-
-// TaskRunnerLease defines model for TaskRunnerLease.
-type TaskRunnerLease struct {
-	HostId string               `json:"hostId"`
-	Online bool                 `json:"online"`
-	Phase  TaskRunnerLeasePhase `json:"phase"`
-
-	// ReviewDeadline Unix time in milliseconds.
-	ReviewDeadline *int64 `json:"reviewDeadline,omitempty"`
-	RunnerId       string `json:"runnerId"`
-	State          string `json:"state"`
-}
-
-// TaskRunnerLeasePhase defines model for TaskRunnerLease.Phase.
-type TaskRunnerLeasePhase string
 
 // TaskSession A Session linked to a Task as history. The state is the outcome of its latest parent turn.
 type TaskSession struct {
@@ -4840,12 +4702,6 @@ type CreateSessionJSONRequestBody = NewSession
 
 // SetContextWindowJSONRequestBody defines body for SetContextWindow for application/json ContentType.
 type SetContextWindowJSONRequestBody = ContextWindowInput
-
-// CreateDockerRunnerJSONRequestBody defines body for CreateDockerRunner for application/json ContentType.
-type CreateDockerRunnerJSONRequestBody = DockerRunnerInput
-
-// ConfigureDockerRunnerHostJSONRequestBody defines body for ConfigureDockerRunnerHost for application/json ContentType.
-type ConfigureDockerRunnerHostJSONRequestBody = DockerRunnerHostInput
 
 // CreateEventSubscriptionJSONRequestBody defines body for CreateEventSubscription for application/json ContentType.
 type CreateEventSubscriptionJSONRequestBody = CreateEventSubscriptionInput
@@ -5787,9 +5643,6 @@ type ServerInterface interface {
 	// (GET /api/bots/{botId}/projects)
 	ListRecentProjects(w http.ResponseWriter, r *http.Request, botId string, params ListRecentProjectsParams)
 
-	// (POST /api/bots/{botId}/runner/reset)
-	ResetBotRunner(w http.ResponseWriter, r *http.Request, botId string)
-
 	// (GET /api/bots/{botId}/runners)
 	ListBotRunners(w http.ResponseWriter, r *http.Request, botId string)
 
@@ -5963,30 +5816,6 @@ type ServerInterface interface {
 
 	// (PUT /api/settings/context-window)
 	SetContextWindow(w http.ResponseWriter, r *http.Request)
-
-	// (GET /api/settings/docker-runners)
-	ListDockerRunners(w http.ResponseWriter, r *http.Request)
-
-	// (POST /api/settings/docker-runners)
-	CreateDockerRunner(w http.ResponseWriter, r *http.Request)
-
-	// (GET /api/settings/docker-runners/hosts)
-	ListDockerRunnerHosts(w http.ResponseWriter, r *http.Request)
-
-	// (PUT /api/settings/docker-runners/hosts/{runnerId})
-	ConfigureDockerRunnerHost(w http.ResponseWriter, r *http.Request, runnerId RunnerId)
-
-	// (DELETE /api/settings/docker-runners/{runnerId})
-	DestroyDockerRunner(w http.ResponseWriter, r *http.Request, runnerId RunnerId)
-
-	// (GET /api/settings/docker-runners/{runnerId})
-	GetDockerRunner(w http.ResponseWriter, r *http.Request, runnerId RunnerId)
-
-	// (POST /api/settings/docker-runners/{runnerId}/start)
-	StartDockerRunner(w http.ResponseWriter, r *http.Request, runnerId RunnerId)
-
-	// (POST /api/settings/docker-runners/{runnerId}/stop)
-	StopDockerRunner(w http.ResponseWriter, r *http.Request, runnerId RunnerId)
 
 	// (GET /api/settings/events)
 	ListEventSubscriptions(w http.ResponseWriter, r *http.Request)
@@ -6182,15 +6011,6 @@ type ServerInterface interface {
 
 	// (POST /api/tasks/{taskKey}/entries)
 	CreateTaskEntry(w http.ResponseWriter, r *http.Request, taskKey TaskKey, params CreateTaskEntryParams)
-
-	// (DELETE /api/tasks/{taskKey}/ephemeral-runner)
-	DestroyTaskEphemeralRunner(w http.ResponseWriter, r *http.Request, taskKey TaskKey)
-
-	// (GET /api/tasks/{taskKey}/ephemeral-runner)
-	GetTaskEphemeralRunner(w http.ResponseWriter, r *http.Request, taskKey TaskKey)
-
-	// (DELETE /api/tasks/{taskKey}/ephemeral-runner/collaborators/{botId})
-	RemoveTaskRunnerCollaborator(w http.ResponseWriter, r *http.Request, taskKey TaskKey, botId string)
 
 	// (PUT /api/telegram/manager)
 	SetTelegramManager(w http.ResponseWriter, r *http.Request)
@@ -7916,32 +7736,6 @@ func (siw *ServerInterfaceWrapper) ListRecentProjects(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListRecentProjects(w, r, botId, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ResetBotRunner operation middleware
-func (siw *ServerInterfaceWrapper) ResetBotRunner(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "botId" -------------
-	var botId string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ResetBotRunner(w, r, botId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9805,178 +9599,6 @@ func (siw *ServerInterfaceWrapper) SetContextWindow(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
-// ListDockerRunners operation middleware
-func (siw *ServerInterfaceWrapper) ListDockerRunners(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListDockerRunners(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// CreateDockerRunner operation middleware
-func (siw *ServerInterfaceWrapper) CreateDockerRunner(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CreateDockerRunner(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ListDockerRunnerHosts operation middleware
-func (siw *ServerInterfaceWrapper) ListDockerRunnerHosts(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListDockerRunnerHosts(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ConfigureDockerRunnerHost operation middleware
-func (siw *ServerInterfaceWrapper) ConfigureDockerRunnerHost(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "runnerId" -------------
-	var runnerId RunnerId
-
-	err = runtime.BindStyledParameterWithOptions("simple", "runnerId", r.PathValue("runnerId"), &runnerId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "runnerId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ConfigureDockerRunnerHost(w, r, runnerId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// DestroyDockerRunner operation middleware
-func (siw *ServerInterfaceWrapper) DestroyDockerRunner(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "runnerId" -------------
-	var runnerId RunnerId
-
-	err = runtime.BindStyledParameterWithOptions("simple", "runnerId", r.PathValue("runnerId"), &runnerId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "runnerId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.DestroyDockerRunner(w, r, runnerId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// GetDockerRunner operation middleware
-func (siw *ServerInterfaceWrapper) GetDockerRunner(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "runnerId" -------------
-	var runnerId RunnerId
-
-	err = runtime.BindStyledParameterWithOptions("simple", "runnerId", r.PathValue("runnerId"), &runnerId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "runnerId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetDockerRunner(w, r, runnerId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// StartDockerRunner operation middleware
-func (siw *ServerInterfaceWrapper) StartDockerRunner(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "runnerId" -------------
-	var runnerId RunnerId
-
-	err = runtime.BindStyledParameterWithOptions("simple", "runnerId", r.PathValue("runnerId"), &runnerId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "runnerId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.StartDockerRunner(w, r, runnerId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// StopDockerRunner operation middleware
-func (siw *ServerInterfaceWrapper) StopDockerRunner(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "runnerId" -------------
-	var runnerId RunnerId
-
-	err = runtime.BindStyledParameterWithOptions("simple", "runnerId", r.PathValue("runnerId"), &runnerId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "runnerId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.StopDockerRunner(w, r, runnerId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // ListEventSubscriptions operation middleware
 func (siw *ServerInterfaceWrapper) ListEventSubscriptions(w http.ResponseWriter, r *http.Request) {
 
@@ -11624,93 +11246,6 @@ func (siw *ServerInterfaceWrapper) CreateTaskEntry(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
-// DestroyTaskEphemeralRunner operation middleware
-func (siw *ServerInterfaceWrapper) DestroyTaskEphemeralRunner(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "taskKey" -------------
-	var taskKey TaskKey
-
-	err = runtime.BindStyledParameterWithOptions("simple", "taskKey", r.PathValue("taskKey"), &taskKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "taskKey", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.DestroyTaskEphemeralRunner(w, r, taskKey)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// GetTaskEphemeralRunner operation middleware
-func (siw *ServerInterfaceWrapper) GetTaskEphemeralRunner(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "taskKey" -------------
-	var taskKey TaskKey
-
-	err = runtime.BindStyledParameterWithOptions("simple", "taskKey", r.PathValue("taskKey"), &taskKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "taskKey", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetTaskEphemeralRunner(w, r, taskKey)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// RemoveTaskRunnerCollaborator operation middleware
-func (siw *ServerInterfaceWrapper) RemoveTaskRunnerCollaborator(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "taskKey" -------------
-	var taskKey TaskKey
-
-	err = runtime.BindStyledParameterWithOptions("simple", "taskKey", r.PathValue("taskKey"), &taskKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "taskKey", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "botId" -------------
-	var botId string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.RemoveTaskRunnerCollaborator(w, r, taskKey, botId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // SetTelegramManager operation middleware
 func (siw *ServerInterfaceWrapper) SetTelegramManager(w http.ResponseWriter, r *http.Request) {
 
@@ -11953,9 +11488,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/tasks", wrapper.CreateTask)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/tasks/{taskKey}", wrapper.GetTask)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/tasks/{taskKey}", wrapper.UpdateTask)
-	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/tasks/{taskKey}/ephemeral-runner", wrapper.DestroyTaskEphemeralRunner)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/tasks/{taskKey}/ephemeral-runner", wrapper.GetTaskEphemeralRunner)
-	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/tasks/{taskKey}/ephemeral-runner/collaborators/{botId}", wrapper.RemoveTaskRunnerCollaborator)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/tasks/{taskKey}/entries", wrapper.CreateTaskEntry)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/board/attention", wrapper.GetBoardAttention)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/automations/results", wrapper.ListAutomationResults)
@@ -12009,14 +11541,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/onepassword", wrapper.SetOnePassword)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/oar-runtimes", wrapper.ListOarRuntimes)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/oar-setup", wrapper.SetupOar)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/docker-runners/hosts", wrapper.ListDockerRunnerHosts)
-	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/docker-runners/hosts/{runnerId}", wrapper.ConfigureDockerRunnerHost)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/docker-runners", wrapper.ListDockerRunners)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/docker-runners", wrapper.CreateDockerRunner)
-	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/settings/docker-runners/{runnerId}", wrapper.DestroyDockerRunner)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/docker-runners/{runnerId}", wrapper.GetDockerRunner)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/docker-runners/{runnerId}/start", wrapper.StartDockerRunner)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/docker-runners/{runnerId}/stop", wrapper.StopDockerRunner)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/runners", wrapper.ListRunners)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/runners", wrapper.CreateRunner)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/runners/ssh-config", wrapper.DiscoverSshConfig)
@@ -12061,7 +11585,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/avatar-image", wrapper.GetBotAvatarImage)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/bots/{botId}/avatar-image", wrapper.PutBotAvatarImage)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/runners", wrapper.ListBotRunners)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/runner/reset", wrapper.ResetBotRunner)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/main", wrapper.GetMainSession)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/work/sessions", wrapper.ListWorkSessions)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/work/seen", wrapper.MarkWorkSeen)
@@ -15368,87 +14891,6 @@ type ListRecentProjectsdefaultJSONResponse struct {
 }
 
 func (response ListRecentProjectsdefaultJSONResponse) VisitListRecentProjectsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ResetBotRunnerRequestObject struct {
-	BotId string `json:"botId"`
-}
-
-type ResetBotRunnerResponseObject interface {
-	VisitResetBotRunnerResponse(w http.ResponseWriter) error
-}
-
-type ResetBotRunner200JSONResponse Ok
-
-func (response ResetBotRunner200JSONResponse) VisitResetBotRunnerResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ResetBotRunner400JSONResponse struct{ ErrorJSONResponse }
-
-func (response ResetBotRunner400JSONResponse) VisitResetBotRunnerResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ResetBotRunner404JSONResponse Error
-
-func (response ResetBotRunner404JSONResponse) VisitResetBotRunnerResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ResetBotRunner409JSONResponse Error
-
-func (response ResetBotRunner409JSONResponse) VisitResetBotRunnerResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ResetBotRunnerdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response ResetBotRunnerdefaultJSONResponse) VisitResetBotRunnerResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -19231,311 +18673,6 @@ func (response SetContextWindowdefaultJSONResponse) VisitSetContextWindowRespons
 	return err
 }
 
-type ListDockerRunnersRequestObject struct {
-}
-
-type ListDockerRunnersResponseObject interface {
-	VisitListDockerRunnersResponse(w http.ResponseWriter) error
-}
-
-type ListDockerRunners200JSONResponse DockerRunnerList
-
-func (response ListDockerRunners200JSONResponse) VisitListDockerRunnersResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListDockerRunnersdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response ListDockerRunnersdefaultJSONResponse) VisitListDockerRunnersResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateDockerRunnerRequestObject struct {
-	Body *CreateDockerRunnerJSONRequestBody
-}
-
-type CreateDockerRunnerResponseObject interface {
-	VisitCreateDockerRunnerResponse(w http.ResponseWriter) error
-}
-
-type CreateDockerRunner201JSONResponse DockerRunnerInstance
-
-func (response CreateDockerRunner201JSONResponse) VisitCreateDockerRunnerResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(201)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateDockerRunnerdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response CreateDockerRunnerdefaultJSONResponse) VisitCreateDockerRunnerResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListDockerRunnerHostsRequestObject struct {
-}
-
-type ListDockerRunnerHostsResponseObject interface {
-	VisitListDockerRunnerHostsResponse(w http.ResponseWriter) error
-}
-
-type ListDockerRunnerHosts200JSONResponse DockerRunnerHostList
-
-func (response ListDockerRunnerHosts200JSONResponse) VisitListDockerRunnerHostsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListDockerRunnerHostsdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response ListDockerRunnerHostsdefaultJSONResponse) VisitListDockerRunnerHostsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ConfigureDockerRunnerHostRequestObject struct {
-	RunnerId RunnerId `json:"runnerId"`
-	Body     *ConfigureDockerRunnerHostJSONRequestBody
-}
-
-type ConfigureDockerRunnerHostResponseObject interface {
-	VisitConfigureDockerRunnerHostResponse(w http.ResponseWriter) error
-}
-
-type ConfigureDockerRunnerHost200JSONResponse DockerRunnerHostInput
-
-func (response ConfigureDockerRunnerHost200JSONResponse) VisitConfigureDockerRunnerHostResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ConfigureDockerRunnerHostdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response ConfigureDockerRunnerHostdefaultJSONResponse) VisitConfigureDockerRunnerHostResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type DestroyDockerRunnerRequestObject struct {
-	RunnerId RunnerId `json:"runnerId"`
-}
-
-type DestroyDockerRunnerResponseObject interface {
-	VisitDestroyDockerRunnerResponse(w http.ResponseWriter) error
-}
-
-type DestroyDockerRunner204Response struct {
-}
-
-func (response DestroyDockerRunner204Response) VisitDestroyDockerRunnerResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
-}
-
-type DestroyDockerRunnerdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response DestroyDockerRunnerdefaultJSONResponse) VisitDestroyDockerRunnerResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetDockerRunnerRequestObject struct {
-	RunnerId RunnerId `json:"runnerId"`
-}
-
-type GetDockerRunnerResponseObject interface {
-	VisitGetDockerRunnerResponse(w http.ResponseWriter) error
-}
-
-type GetDockerRunner200JSONResponse DockerRunnerInstance
-
-func (response GetDockerRunner200JSONResponse) VisitGetDockerRunnerResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetDockerRunnerdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response GetDockerRunnerdefaultJSONResponse) VisitGetDockerRunnerResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type StartDockerRunnerRequestObject struct {
-	RunnerId RunnerId `json:"runnerId"`
-}
-
-type StartDockerRunnerResponseObject interface {
-	VisitStartDockerRunnerResponse(w http.ResponseWriter) error
-}
-
-type StartDockerRunner200JSONResponse DockerRunnerInstance
-
-func (response StartDockerRunner200JSONResponse) VisitStartDockerRunnerResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type StartDockerRunnerdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response StartDockerRunnerdefaultJSONResponse) VisitStartDockerRunnerResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type StopDockerRunnerRequestObject struct {
-	RunnerId RunnerId `json:"runnerId"`
-}
-
-type StopDockerRunnerResponseObject interface {
-	VisitStopDockerRunnerResponse(w http.ResponseWriter) error
-}
-
-type StopDockerRunner200JSONResponse DockerRunnerInstance
-
-func (response StopDockerRunner200JSONResponse) VisitStopDockerRunnerResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type StopDockerRunnerdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response StopDockerRunnerdefaultJSONResponse) VisitStopDockerRunnerResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type ListEventSubscriptionsRequestObject struct {
 }
 
@@ -22222,20 +21359,6 @@ func (response CreateTask400JSONResponse) VisitCreateTaskResponse(w http.Respons
 	return err
 }
 
-type CreateTask403JSONResponse Error
-
-func (response CreateTask403JSONResponse) VisitCreateTaskResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type CreateTask404JSONResponse Error
 
 func (response CreateTask404JSONResponse) VisitCreateTaskResponse(w http.ResponseWriter) error {
@@ -22414,131 +21537,6 @@ func (response CreateTaskEntry412JSONResponse) VisitCreateTaskEntryResponse(w ht
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(412)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type DestroyTaskEphemeralRunnerRequestObject struct {
-	TaskKey TaskKey `json:"taskKey"`
-}
-
-type DestroyTaskEphemeralRunnerResponseObject interface {
-	VisitDestroyTaskEphemeralRunnerResponse(w http.ResponseWriter) error
-}
-
-type DestroyTaskEphemeralRunner204Response struct {
-}
-
-func (response DestroyTaskEphemeralRunner204Response) VisitDestroyTaskEphemeralRunnerResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
-}
-
-type DestroyTaskEphemeralRunner403JSONResponse struct{ ErrorJSONResponse }
-
-func (response DestroyTaskEphemeralRunner403JSONResponse) VisitDestroyTaskEphemeralRunnerResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type DestroyTaskEphemeralRunner404JSONResponse Error
-
-func (response DestroyTaskEphemeralRunner404JSONResponse) VisitDestroyTaskEphemeralRunnerResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetTaskEphemeralRunnerRequestObject struct {
-	TaskKey TaskKey `json:"taskKey"`
-}
-
-type GetTaskEphemeralRunnerResponseObject interface {
-	VisitGetTaskEphemeralRunnerResponse(w http.ResponseWriter) error
-}
-
-type GetTaskEphemeralRunner200JSONResponse TaskEphemeralRunner
-
-func (response GetTaskEphemeralRunner200JSONResponse) VisitGetTaskEphemeralRunnerResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetTaskEphemeralRunner404JSONResponse struct{ ErrorJSONResponse }
-
-func (response GetTaskEphemeralRunner404JSONResponse) VisitGetTaskEphemeralRunnerResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type RemoveTaskRunnerCollaboratorRequestObject struct {
-	TaskKey TaskKey `json:"taskKey"`
-	BotId   string  `json:"botId"`
-}
-
-type RemoveTaskRunnerCollaboratorResponseObject interface {
-	VisitRemoveTaskRunnerCollaboratorResponse(w http.ResponseWriter) error
-}
-
-type RemoveTaskRunnerCollaborator204Response struct {
-}
-
-func (response RemoveTaskRunnerCollaborator204Response) VisitRemoveTaskRunnerCollaboratorResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
-}
-
-type RemoveTaskRunnerCollaborator403JSONResponse struct{ ErrorJSONResponse }
-
-func (response RemoveTaskRunnerCollaborator403JSONResponse) VisitRemoveTaskRunnerCollaboratorResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type RemoveTaskRunnerCollaborator404JSONResponse Error
-
-func (response RemoveTaskRunnerCollaborator404JSONResponse) VisitRemoveTaskRunnerCollaboratorResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -22831,9 +21829,6 @@ type StrictServerInterface interface {
 	// (GET /api/bots/{botId}/projects)
 	ListRecentProjects(ctx context.Context, request ListRecentProjectsRequestObject) (ListRecentProjectsResponseObject, error)
 
-	// (POST /api/bots/{botId}/runner/reset)
-	ResetBotRunner(ctx context.Context, request ResetBotRunnerRequestObject) (ResetBotRunnerResponseObject, error)
-
 	// (GET /api/bots/{botId}/runners)
 	ListBotRunners(ctx context.Context, request ListBotRunnersRequestObject) (ListBotRunnersResponseObject, error)
 
@@ -23007,30 +22002,6 @@ type StrictServerInterface interface {
 
 	// (PUT /api/settings/context-window)
 	SetContextWindow(ctx context.Context, request SetContextWindowRequestObject) (SetContextWindowResponseObject, error)
-
-	// (GET /api/settings/docker-runners)
-	ListDockerRunners(ctx context.Context, request ListDockerRunnersRequestObject) (ListDockerRunnersResponseObject, error)
-
-	// (POST /api/settings/docker-runners)
-	CreateDockerRunner(ctx context.Context, request CreateDockerRunnerRequestObject) (CreateDockerRunnerResponseObject, error)
-
-	// (GET /api/settings/docker-runners/hosts)
-	ListDockerRunnerHosts(ctx context.Context, request ListDockerRunnerHostsRequestObject) (ListDockerRunnerHostsResponseObject, error)
-
-	// (PUT /api/settings/docker-runners/hosts/{runnerId})
-	ConfigureDockerRunnerHost(ctx context.Context, request ConfigureDockerRunnerHostRequestObject) (ConfigureDockerRunnerHostResponseObject, error)
-
-	// (DELETE /api/settings/docker-runners/{runnerId})
-	DestroyDockerRunner(ctx context.Context, request DestroyDockerRunnerRequestObject) (DestroyDockerRunnerResponseObject, error)
-
-	// (GET /api/settings/docker-runners/{runnerId})
-	GetDockerRunner(ctx context.Context, request GetDockerRunnerRequestObject) (GetDockerRunnerResponseObject, error)
-
-	// (POST /api/settings/docker-runners/{runnerId}/start)
-	StartDockerRunner(ctx context.Context, request StartDockerRunnerRequestObject) (StartDockerRunnerResponseObject, error)
-
-	// (POST /api/settings/docker-runners/{runnerId}/stop)
-	StopDockerRunner(ctx context.Context, request StopDockerRunnerRequestObject) (StopDockerRunnerResponseObject, error)
 
 	// (GET /api/settings/events)
 	ListEventSubscriptions(ctx context.Context, request ListEventSubscriptionsRequestObject) (ListEventSubscriptionsResponseObject, error)
@@ -23226,15 +22197,6 @@ type StrictServerInterface interface {
 
 	// (POST /api/tasks/{taskKey}/entries)
 	CreateTaskEntry(ctx context.Context, request CreateTaskEntryRequestObject) (CreateTaskEntryResponseObject, error)
-
-	// (DELETE /api/tasks/{taskKey}/ephemeral-runner)
-	DestroyTaskEphemeralRunner(ctx context.Context, request DestroyTaskEphemeralRunnerRequestObject) (DestroyTaskEphemeralRunnerResponseObject, error)
-
-	// (GET /api/tasks/{taskKey}/ephemeral-runner)
-	GetTaskEphemeralRunner(ctx context.Context, request GetTaskEphemeralRunnerRequestObject) (GetTaskEphemeralRunnerResponseObject, error)
-
-	// (DELETE /api/tasks/{taskKey}/ephemeral-runner/collaborators/{botId})
-	RemoveTaskRunnerCollaborator(ctx context.Context, request RemoveTaskRunnerCollaboratorRequestObject) (RemoveTaskRunnerCollaboratorResponseObject, error)
 
 	// (PUT /api/telegram/manager)
 	SetTelegramManager(ctx context.Context, request SetTelegramManagerRequestObject) (SetTelegramManagerResponseObject, error)
@@ -24951,32 +23913,6 @@ func (sh *strictHandler) ListRecentProjects(w http.ResponseWriter, r *http.Reque
 	}
 }
 
-// ResetBotRunner operation middleware
-func (sh *strictHandler) ResetBotRunner(w http.ResponseWriter, r *http.Request, botId string) {
-	var request ResetBotRunnerRequestObject
-
-	request.BotId = botId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.ResetBotRunner(ctx, request.(ResetBotRunnerRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ResetBotRunner")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ResetBotRunnerResponseObject); ok {
-		if err := validResponse.VisitResetBotRunnerResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
 // ListBotRunners operation middleware
 func (sh *strictHandler) ListBotRunners(w http.ResponseWriter, r *http.Request, botId string) {
 	var request ListBotRunnersRequestObject
@@ -26652,222 +25588,6 @@ func (sh *strictHandler) SetContextWindow(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SetContextWindowResponseObject); ok {
 		if err := validResponse.VisitSetContextWindowResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ListDockerRunners operation middleware
-func (sh *strictHandler) ListDockerRunners(w http.ResponseWriter, r *http.Request) {
-	var request ListDockerRunnersRequestObject
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.ListDockerRunners(ctx, request.(ListDockerRunnersRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListDockerRunners")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListDockerRunnersResponseObject); ok {
-		if err := validResponse.VisitListDockerRunnersResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// CreateDockerRunner operation middleware
-func (sh *strictHandler) CreateDockerRunner(w http.ResponseWriter, r *http.Request) {
-	var request CreateDockerRunnerRequestObject
-
-	var body CreateDockerRunnerJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.CreateDockerRunner(ctx, request.(CreateDockerRunnerRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "CreateDockerRunner")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(CreateDockerRunnerResponseObject); ok {
-		if err := validResponse.VisitCreateDockerRunnerResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ListDockerRunnerHosts operation middleware
-func (sh *strictHandler) ListDockerRunnerHosts(w http.ResponseWriter, r *http.Request) {
-	var request ListDockerRunnerHostsRequestObject
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.ListDockerRunnerHosts(ctx, request.(ListDockerRunnerHostsRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListDockerRunnerHosts")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListDockerRunnerHostsResponseObject); ok {
-		if err := validResponse.VisitListDockerRunnerHostsResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ConfigureDockerRunnerHost operation middleware
-func (sh *strictHandler) ConfigureDockerRunnerHost(w http.ResponseWriter, r *http.Request, runnerId RunnerId) {
-	var request ConfigureDockerRunnerHostRequestObject
-
-	request.RunnerId = runnerId
-
-	var body ConfigureDockerRunnerHostJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.ConfigureDockerRunnerHost(ctx, request.(ConfigureDockerRunnerHostRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ConfigureDockerRunnerHost")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ConfigureDockerRunnerHostResponseObject); ok {
-		if err := validResponse.VisitConfigureDockerRunnerHostResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// DestroyDockerRunner operation middleware
-func (sh *strictHandler) DestroyDockerRunner(w http.ResponseWriter, r *http.Request, runnerId RunnerId) {
-	var request DestroyDockerRunnerRequestObject
-
-	request.RunnerId = runnerId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.DestroyDockerRunner(ctx, request.(DestroyDockerRunnerRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "DestroyDockerRunner")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(DestroyDockerRunnerResponseObject); ok {
-		if err := validResponse.VisitDestroyDockerRunnerResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// GetDockerRunner operation middleware
-func (sh *strictHandler) GetDockerRunner(w http.ResponseWriter, r *http.Request, runnerId RunnerId) {
-	var request GetDockerRunnerRequestObject
-
-	request.RunnerId = runnerId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.GetDockerRunner(ctx, request.(GetDockerRunnerRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetDockerRunner")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetDockerRunnerResponseObject); ok {
-		if err := validResponse.VisitGetDockerRunnerResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// StartDockerRunner operation middleware
-func (sh *strictHandler) StartDockerRunner(w http.ResponseWriter, r *http.Request, runnerId RunnerId) {
-	var request StartDockerRunnerRequestObject
-
-	request.RunnerId = runnerId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.StartDockerRunner(ctx, request.(StartDockerRunnerRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "StartDockerRunner")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(StartDockerRunnerResponseObject); ok {
-		if err := validResponse.VisitStartDockerRunnerResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// StopDockerRunner operation middleware
-func (sh *strictHandler) StopDockerRunner(w http.ResponseWriter, r *http.Request, runnerId RunnerId) {
-	var request StopDockerRunnerRequestObject
-
-	request.RunnerId = runnerId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.StopDockerRunner(ctx, request.(StopDockerRunnerRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "StopDockerRunner")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(StopDockerRunnerResponseObject); ok {
-		if err := validResponse.VisitStopDockerRunnerResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -28723,85 +27443,6 @@ func (sh *strictHandler) CreateTaskEntry(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateTaskEntryResponseObject); ok {
 		if err := validResponse.VisitCreateTaskEntryResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// DestroyTaskEphemeralRunner operation middleware
-func (sh *strictHandler) DestroyTaskEphemeralRunner(w http.ResponseWriter, r *http.Request, taskKey TaskKey) {
-	var request DestroyTaskEphemeralRunnerRequestObject
-
-	request.TaskKey = taskKey
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.DestroyTaskEphemeralRunner(ctx, request.(DestroyTaskEphemeralRunnerRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "DestroyTaskEphemeralRunner")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(DestroyTaskEphemeralRunnerResponseObject); ok {
-		if err := validResponse.VisitDestroyTaskEphemeralRunnerResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// GetTaskEphemeralRunner operation middleware
-func (sh *strictHandler) GetTaskEphemeralRunner(w http.ResponseWriter, r *http.Request, taskKey TaskKey) {
-	var request GetTaskEphemeralRunnerRequestObject
-
-	request.TaskKey = taskKey
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.GetTaskEphemeralRunner(ctx, request.(GetTaskEphemeralRunnerRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetTaskEphemeralRunner")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetTaskEphemeralRunnerResponseObject); ok {
-		if err := validResponse.VisitGetTaskEphemeralRunnerResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// RemoveTaskRunnerCollaborator operation middleware
-func (sh *strictHandler) RemoveTaskRunnerCollaborator(w http.ResponseWriter, r *http.Request, taskKey TaskKey, botId string) {
-	var request RemoveTaskRunnerCollaboratorRequestObject
-
-	request.TaskKey = taskKey
-	request.BotId = botId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.RemoveTaskRunnerCollaborator(ctx, request.(RemoveTaskRunnerCollaboratorRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "RemoveTaskRunnerCollaborator")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(RemoveTaskRunnerCollaboratorResponseObject); ok {
-		if err := validResponse.VisitRemoveTaskRunnerCollaboratorResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

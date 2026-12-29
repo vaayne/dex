@@ -13,7 +13,7 @@ export function folderName(path: string) {
   return path.split("/").filter(Boolean).pop() || "/";
 }
 
-// Listing a directory can start a sandbox. Only open it on request.
+// Listing a directory can open a remote connection. Only open it on request.
 export function DirectoryBrowser({
   botId,
   runnerId,

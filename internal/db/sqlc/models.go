@@ -65,7 +65,6 @@ type Bot struct {
 	Instructions              string         `json:"instructions"`
 	CreatedAt                 int64          `json:"created_at"`
 	RunnerID                  string         `json:"runner_id"`
-	RunnerSandboxID           string         `json:"runner_sandbox_id"`
 	FallbackProvider          string         `json:"fallback_provider"`
 	FallbackModelID           string         `json:"fallback_model_id"`
 	ContextWindow             sql.NullInt64  `json:"context_window"`
@@ -83,8 +82,6 @@ type BotAvatar struct {
 
 type BotDeletion struct {
 	BotID            string `json:"bot_id"`
-	RunnerID         string `json:"runner_id"`
-	RunnerSandboxID  string `json:"runner_sandbox_id"`
 	LegacyVaultFiles string `json:"legacy_vault_files"`
 	CreatedAt        int64  `json:"created_at"`
 	LastError        string `json:"last_error"`
@@ -155,20 +152,6 @@ type ConfiguredChannelAddress struct {
 	AccountID string `json:"account_id"`
 	Peer      any    `json:"peer"`
 	ID        any    `json:"id"`
-}
-
-type DockerRunner struct {
-	RunnerID    string `json:"runner_id"`
-	HostID      string `json:"host_id"`
-	Marker      string `json:"marker"`
-	ContainerID string `json:"container_id"`
-	Phase       string `json:"phase"`
-}
-
-type DockerRunnerHost struct {
-	RunnerID string `json:"runner_id"`
-	ImageID  string `json:"image_id"`
-	Origin   string `json:"origin"`
 }
 
 type Dream struct {
@@ -609,12 +592,6 @@ type TaskEntry struct {
 	Kind             string         `json:"kind"`
 }
 
-type TaskEphemeralConfig struct {
-	TaskID             string        `json:"task_id"`
-	Workdir            string        `json:"workdir"`
-	PendingWakeEntryID sql.NullInt64 `json:"pending_wake_entry_id"`
-}
-
 type TaskInput struct {
 	SubmissionID string `json:"submission_id"`
 	TaskID       string `json:"task_id"`
@@ -630,26 +607,6 @@ type TaskObject struct {
 	ObjectType string `json:"object_type"`
 	ObjectKey  string `json:"object_key"`
 	TaskID     string `json:"task_id"`
-}
-
-type TaskRunnerCollaborator struct {
-	TaskID    string `json:"task_id"`
-	BotID     string `json:"bot_id"`
-	CreatedAt int64  `json:"created_at"`
-}
-
-type TaskRunnerLease struct {
-	RunnerID       string        `json:"runner_id"`
-	TaskID         string        `json:"task_id"`
-	Generation     int64         `json:"generation"`
-	ReviewDeadline sql.NullInt64 `json:"review_deadline"`
-}
-
-type TaskRunnerSession struct {
-	TaskID     string `json:"task_id"`
-	Generation int64  `json:"generation"`
-	SessionID  int64  `json:"session_id"`
-	BotID      string `json:"bot_id"`
 }
 
 type TaskSession struct {

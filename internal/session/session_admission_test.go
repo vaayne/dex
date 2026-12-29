@@ -56,60 +56,6 @@ type gatedHandle struct{ runner.Handle }
 
 func (gatedHandle) Stamp() string { return gatedRunner }
 
-func TestUserRejectModeInputWaitsForEnvironmentReset(t *testing.T) {
-	t.Parallel()
-	// Given an idle Session with an existing execution and an environment reset in progress.
-	r := startNative(t, "echo")
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	if _, err := r.service.Send(ctx, "bot", MainKey, Message{ID: "before-reset", Content: "before reset"}); err != nil {
-		t.Fatal(err)
-	}
-	awaitReceipt(t, r, "before-reset")
-	entered := make(chan struct{})
-	released := make(chan struct{})
-	release := sync.OnceFunc(func() { close(released) })
-	defer release()
-	done := make(chan error, 1)
-	go func() {
-		done <- r.service.ResetRunner(ctx, "bot", func(ctx context.Context) error {
-			close(entered)
-			select {
-			case <-released:
-				return nil
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		})
-	}()
-	select {
-	case <-entered:
-	case err := <-done:
-		t.Fatalf("environment reset did not start: %v", err)
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
-
-	// When the user sends reject-mode input, the reset must not reject it.
-	const request = "during-reset"
-	if _, err := r.service.Send(ctx, "bot", MainKey, Message{ID: request, Content: "during reset", WhenBusy: "reject"}); err != nil {
-		t.Fatalf("send during environment reset: %v", err)
-	}
-	if got := receipt(t, r, request); got.Status != "pending" || got.AdmittedAt.Valid {
-		t.Fatalf("input must wait for environment reset: %+v", got)
-	}
-
-	// Then the same input runs after the reset ends.
-	release()
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
-	runReconciler(t, r)
-	if got := awaitReceipt(t, r, request); got.Status != "done" || got.Answer.String != "echo: during reset" {
-		t.Fatalf("input after environment reset: %+v", got)
-	}
-}
-
 func TestUserColdBotAdmitsLocalSessionWhileDefaultOpenWaits(t *testing.T) {
 	t.Parallel()
 	// Given a cold Bot with a default environment that stalls on its first open.
