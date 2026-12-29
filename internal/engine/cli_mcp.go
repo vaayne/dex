@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -32,6 +33,7 @@ type cliBridge struct {
 	command, url, token string
 	prompt              cliPromptSections
 	routing             string
+	used                func() bool
 }
 
 // CLITools collects the tools and prompt sections that a Bot shares with CLI.
@@ -296,8 +298,15 @@ func (c cliCatalog) renderPrompt(ctx context.Context, extensions []*Extension, t
 }
 
 type cliMCPGrant struct {
-	ctx    context.Context
-	server *mcp.Server
+	ctx         context.Context
+	server      *mcp.Server
+	toolsListed atomic.Bool
+	toolsAcked  atomic.Bool
+	toolsCalled atomic.Bool
+}
+
+func (g *cliMCPGrant) ready() bool {
+	return g.toolsCalled.Load() || (g.toolsListed.Load() && g.toolsAcked.Load())
 }
 
 // CLIMCP serves only active CLI turns. It stores no bearer tokens or grants on disk.
@@ -309,6 +318,7 @@ type CLIMCP struct {
 }
 
 type cliMCPGrantKey struct{}
+type cliMCPStatusKey struct{}
 type cliToolProjectKey struct{}
 
 // CLIToolProject is the verified Runner location bound to a CLI tool grant.
@@ -427,23 +437,101 @@ func (a *CLIMCP) grant(ctx context.Context, tools map[string]cliMCPTool, source 
 	}
 	hash := sha256.Sum256([]byte(token))
 	grant := &cliMCPGrant{ctx: ctx, server: server}
+	server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			res, err := next(ctx, method, req)
+			if err == nil {
+				if rec, ok := ctx.Value(cliMCPStatusKey{}).(*cliMCPStatusWriter); ok {
+					switch method {
+					case "tools/list":
+						rec.toolsListed.Store(true)
+					case "tools/call":
+						rec.toolsCalled.Store(true)
+					}
+				}
+			}
+			return res, err
+		}
+	})
 	a.grants.Store(hash, grant)
-	return &cliBridge{command: command, url: endpoint, token: token}, func() {
+	return &cliBridge{command: command, url: endpoint, token: token, used: grant.ready}, func() {
 		stop()
 		cancel()
 		a.grants.CompareAndDelete(hash, grant)
 	}
 }
 
+type cliMCPStatusWriter struct {
+	http.ResponseWriter
+	status      int
+	writeErr    error
+	toolsListed atomic.Bool
+	toolsCalled atomic.Bool
+}
+
+func (w *cliMCPStatusWriter) WriteHeader(code int) {
+	if w.status == 0 {
+		w.status = code
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *cliMCPStatusWriter) Write(p []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	n, err := w.ResponseWriter.Write(p)
+	if err != nil && w.writeErr == nil {
+		w.writeErr = err
+	}
+	return n, err
+}
+
+func (w *cliMCPStatusWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
 func (a *CLIMCP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	token, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	value, found := a.grants.Load(sha256.Sum256([]byte(token)))
-	grant, _ := value.(*cliMCPGrant)
-	if !bearer || !found || grant == nil || grant.ctx.Err() != nil || a.lifetime.Err() != nil {
+	var reason string
+	var grant *cliMCPGrant
+	switch {
+	case a.lifetime.Err() != nil:
+		reason = "server_stopping"
+	case !bearer || token == "":
+		reason = "missing_bearer"
+	default:
+		value, found := a.grants.Load(sha256.Sum256([]byte(token)))
+		grant, _ = value.(*cliMCPGrant)
+		switch {
+		case !found || grant == nil:
+			reason = "unknown_or_revoked_token"
+		case grant.ctx.Err() != nil:
+			reason = "grant_canceled"
+		}
+	}
+	if reason != "" {
+		slog.WarnContext(r.Context(), "reject CLI MCP request", "status", http.StatusUnauthorized, "reason", reason)
 		w.Header().Set("WWW-Authenticate", "Bearer")
 		http.Error(w, "An active CLI turn token is required.", http.StatusUnauthorized)
 		return
 	}
-	a.handler.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), cliMCPGrantKey{}, grant.server)))
+	if r.Header.Get(cliproc.CLIMCPBridgeAckHeader) == "tools/list" {
+		grant.toolsAcked.Store(true)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	rec := &cliMCPStatusWriter{ResponseWriter: w}
+	reqCtx := context.WithValue(r.Context(), cliMCPGrantKey{}, grant.server)
+	reqCtx = context.WithValue(reqCtx, cliMCPStatusKey{}, rec)
+	a.handler.ServeHTTP(rec, r.WithContext(reqCtx))
+	if rec.writeErr == nil && rec.status >= http.StatusOK && rec.status < http.StatusMultipleChoices {
+		if rec.toolsListed.Load() {
+			grant.toolsListed.Store(true)
+		}
+		if rec.toolsCalled.Load() {
+			grant.toolsCalled.Store(true)
+		}
+	}
 }

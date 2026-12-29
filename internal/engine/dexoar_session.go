@@ -72,21 +72,23 @@ type CLIRuntimeInfo struct {
 }
 
 type dexOARHandle struct {
-	handleID    string
-	sessionID   string
-	api         *dexoar.API
-	conn        any // comparable *dexoar.Client or *outbound.Client
-	fp          dexOARFingerprint
-	model       string
-	effort      string
-	openedCaps  dexoar.OpenedCapabilities
-	active      bool
-	independent bool // Protected by the pool lock.
-	inputMu     sync.Mutex
-	idleTimer   *time.Timer
-	cleanup     func()
-	closeOnce   sync.Once
-	closeErr    error
+	handleID       string
+	sessionID      string
+	api            *dexoar.API
+	conn           any // comparable *dexoar.Client or *outbound.Client
+	fp             dexOARFingerprint
+	model          string
+	effort         string
+	openedCaps     dexoar.OpenedCapabilities
+	active         bool
+	evictOnRelease bool // Protected by the pool lock.
+	independent    bool // Protected by the pool lock.
+	mcpReady       bool
+	inputMu        sync.Mutex
+	idleTimer      *time.Timer
+	cleanup        func()
+	closeOnce      sync.Once
+	closeErr       error
 
 	eventMu sync.Mutex
 	onEvent func(dexoar.SessionEvent)
@@ -343,7 +345,11 @@ func (p *dexOARPool) registerActive(ctx context.Context, ref Ref, h *dexOARHandl
 
 func (p *dexOARPool) releaseIdle(ctx context.Context, ref Ref, h *dexOARHandle) {
 	p.mu.Lock()
-	if p.closed || p.handles[ref] != h {
+	if p.closed || p.handles[ref] != h || h.evictOnRelease {
+		if p.handles[ref] == h {
+			h.stopIdleTimer()
+			delete(p.handles, ref)
+		}
 		p.mu.Unlock()
 		_ = h.close(ctx)
 		return
@@ -384,6 +390,26 @@ func (p *dexOARPool) evictIfIdle(ctx context.Context, ref Ref, target *dexOARHan
 	_ = target.close(ctx)
 }
 
+func (p *dexOARPool) evictIdle(ctx context.Context, ref Ref) {
+	p.mu.Lock()
+	h := p.handles[ref]
+	if h == nil {
+		p.mu.Unlock()
+		return
+	}
+	if h.active {
+		// Prevent an in-flight handle from returning to the idle pool after
+		// turn_ended without closing it early or affecting a future handle.
+		h.evictOnRelease = true
+		p.mu.Unlock()
+		return
+	}
+	h.stopIdleTimer()
+	delete(p.handles, ref)
+	p.mu.Unlock()
+	_ = h.close(ctx)
+}
+
 func (p *dexOARPool) evictMatching(ctx context.Context, match func(Ref, *dexOARHandle) bool, closePool bool) {
 	var stale []*dexOARHandle
 	p.mu.Lock()
@@ -416,7 +442,7 @@ func (p *dexOARPool) bridgeToken(ref Ref, command, url string) string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	h := p.handles[ref]
-	if h == nil || h.active {
+	if h == nil || h.active || !h.mcpReady {
 		return ""
 	}
 	if h.fp.bridgeCommand == command && h.fp.bridgeURL == url && h.fp.bridgeToken != "" {
@@ -477,6 +503,12 @@ func (a *Bots) dexOARBridgeToken(ref Ref, command, url string) string {
 		return pool.bridgeToken(ref, command, url)
 	}
 	return ""
+}
+
+func (a *Bots) evictDexOARSession(ctx context.Context, ref Ref) {
+	if pool := a.existingDexOARPool(); pool != nil {
+		pool.evictIdle(ctx, ref)
+	}
 }
 
 func (a *Bots) evictDexOARBot(ctx context.Context, botID string) {
