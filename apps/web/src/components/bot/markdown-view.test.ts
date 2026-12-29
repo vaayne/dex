@@ -195,6 +195,40 @@ test.each(["> ```\n> code", "- ```\n  code"])(
   },
 );
 
+test.each([
+  ['> ~~~html\n> <img\n> src="a">\n> ~~~', /<code[^>]*>&lt;img\nsrc=&quot;a&quot;&gt;<\/code>/],
+  ["- item\n  ~~~\n  text\n\n<div>![pic](/x)</div>", /&lt;div&gt;!\[pic\]\(\/x\)&lt;\/div&gt;/],
+  ["> <div>\n>![pic](/x)\n> </div>", /&lt;div&gt;\n!\[pic\]\(\/x\)\n&lt;\/div&gt;/],
+  ["- item\n\n  <div>hello</div>\n~~~js\nconst a=1\n~~~", /<code[^>]*>const a=1<\/code>/],
+  ["- item\n\n  <div>hello</div>\n**outside**", />outside<\/strong>/],
+  ["<p>hey</p>\n\n**outside**", /&lt;p&gt;hey&lt;\/p&gt;[\s\S]*>outside<\/strong>/],
+  ["> - item\n>\n>   <div>![pic](/x)</div>\n\n**after**", />after<\/strong>/],
+])("user HTML follows Markdown container boundaries in %s", (text, expected) => {
+  const html = renderToStaticMarkup(createElement(Markdown, { text, user: true }));
+
+  expect(html).not.toContain("<img");
+  expect(html.replace(/<\/?span[^>]*>/g, "")).toMatch(expected);
+});
+
+test.each([
+  ["hello", "hello"],
+  ["<strong>ok</strong>", "**ok**"],
+  ['<a href="https://example.org">ok</a>', "[ok](https://example.org)"],
+])("literal and generated paragraphs keep their source order for %s", (body, markdown) => {
+  const literal = "<p>" + body + "</p>";
+
+  for (const first of [true, false]) {
+    const text = (first ? [literal, markdown] : [markdown, literal]).join("\n\n");
+    const html = renderToStaticMarkup(createElement(Markdown, { text, user: true }));
+
+    expect(html).toContain("&lt;p&gt;");
+    expect(html.match(/<p\b/g)).toHaveLength(1);
+    expect(html.indexOf("&lt;p&gt;") < html.indexOf("<p")).toBe(first);
+    expect(html.match(/<a\b/g) ?? []).toHaveLength(body.includes("<a ") ? 1 : 0);
+    expect(html.match(/<strong\b/g) ?? []).toHaveLength(body.includes("<strong>") ? 1 : 0);
+  }
+});
+
 test("user HTML blocks and multiline tags cannot turn literal content into images or links", () => {
   const text = [
     "<div>![pic](/x)</div>",

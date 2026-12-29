@@ -29,113 +29,65 @@ const entities = new Map([
   ["&quot;", '"'],
 ]);
 
-// Reserve markers that cannot also come from character references or encoded URLs.
-function protectTags(text: string) {
-  const used = new Set(text);
+function decode(value: string) {
+  return value.replace(/&(?:amp|lt|gt|quot);/g, (entity) => entities.get(entity)!);
+}
 
-  for (const [, decimal, hex] of text.matchAll(/&#(?:(\d+)|[xX]([\da-fA-F]+));/g)) {
-    used.add(String.fromCharCode(decimal ? Number(decimal) : Number.parseInt(hex, 16)));
-  }
-
-  for (const [encoded] of text.matchAll(/%ee%[89ab][\da-f]%[89ab][\da-f]/gi)) {
-    used.add(decodeURIComponent(encoded));
-  }
-
-  const literals = new Map<string, string>();
-  let next = 0xe000;
-
-  function hide(part: string) {
-    while (next <= 0xefff && used.has(String.fromCharCode(next))) next++;
-
-    if (next > 0xefff) return part;
-    const mark = String.fromCharCode(next++);
-    literals.set(mark, part);
-
-    return mark;
-  }
-
-  // Ask Words which lines open HTML blocks. Within a block even Markdown
-  // image syntax is literal. Keep quote prefixes and code fences structural.
-  let previous = "";
-  let block: { end: RegExp; prefix: string; code: boolean } | undefined;
-
-  const blocks = text.replace(/^.*$/gm, (line) => {
-    const above = previous;
-    previous = "";
-
-    // A fence ends with its enclosing quote or list item. Blank lines can
-    // continue a list item without its indentation.
-    if (block && !line.startsWith(block.prefix)) {
-      if (block.code && !line.trim() && !block.prefix.includes(">")) return line;
-      block = undefined;
-    }
-
-    const prefix = block?.prefix ?? /^(?: {0,3}(?:>[ \t]?|(?:[-+*]|\d{1,9}[.)])[ \t]+))*/.exec(line)![0];
-    const body = line.slice(prefix.length);
-
-    if (block?.code) {
-      if (block.end.test(body)) block = undefined;
-
-      return line;
-    }
-
-    if (!block) {
-      // A list marker is replaced by indentation on subsequent lines.
-      const continuation = prefix.replace(/[^>\s]/g, " ");
-      const fence = /^ {0,3}(~{3,}|`{3,}(?=[^`]*$))/.exec(body)?.[1];
-
-      if (fence) {
-        const end = new RegExp("^ {0,3}" + fence[0] + "{" + fence.length + ",}\\s*$");
-        block = { end, prefix: continuation, code: true };
-
-        return line;
-      }
-
-      // A standalone inline tag cannot interrupt a paragraph. Words omits
-      // an HTML block entirely, but retains the soft break for an inline tag.
-      if (
-        !/^ {0,3}</.test(body) ||
-        renderToHtml(body, { skipHtml: true }).length ||
-        (above &&
-          !prefix &&
-          renderToHtml(above + "\n" + body, { skipHtml: true }).length !==
-            renderToHtml(above, { skipHtml: true }).length)
-      ) {
-        previous = body;
-
-        return line;
-      }
-
-      const raw = /^ {0,3}<(pre|script|style|textarea)(?:\s|>|$)/i.exec(body);
-      const end = raw ? new RegExp("</" + raw[1] + ">", "i") : /^ {0,3}<!--/.test(body) ? /-->/ : /^\s*$/;
-      block = { end, prefix: continuation, code: false };
-    }
-
-    if (block.end.test(body)) block = undefined;
-
-    return block || body.trim() ? prefix + hide(body) : line;
-  });
-
-  // Keep angle destinations and autolinks. Quoted attributes can span lines
-  // and can contain a literal greater-than sign.
-  const angle =
-    /\]\(\s*<|\]:\s*<|<[a-z][a-z\d+.-]{1,31}:[^<>\s]*>|<[^<>\s@]+@[^<>\s@]+>|<[a-z][\w-]*\s(?:[^<>"']|"[^"]*"|'[^']*')*>|<(?=[a-z!/?])/gi;
-
-  const source = blocks.replace(angle, (part) =>
-    part === "<" || /^<[a-z][\w-]*\s/i.test(part) ? hide(part) : part,
+// Words omits raw HTML from the trusted stream. Walk its output with the
+// unfiltered rendering in parallel. Only the trusted stream supplies tags,
+// attributes and code. Gaps in the other stream are React text children.
+function literalReader(source: string, html: string, raw: string) {
+  // A literal <p> and a generated paragraph can be byte-for-byte identical.
+  // Change case only in a probe. Words preserves source tag spelling but
+  // always emits lowercase Markdown tags. Keep code and attributes verbatim.
+  const marked = source.replace(/<\/?([a-z][a-z0-9]*)(?=[\s/>])/g, (tag, name) =>
+    tags.has(name) ? tag.toUpperCase() : tag,
   );
 
-  if (next > 0xefff) return;
+  const probe = marked === source ? raw : decoder.decode(renderToHtml(marked, { cjk: true }));
+
+  if (probe.length !== raw.length || probe.toLowerCase() !== raw.toLowerCase()) return;
+
+  const positions = raw.replace(/<\/?[a-z]/g, (prefix, at) =>
+    probe.startsWith(prefix.toUpperCase(), at) ? prefix.toUpperCase() : prefix,
+  );
+
+  let offset = 0;
+  const inline = /<!--[^]*?-->|<(?:[^<>"']|"[^"]*"|'[^']*')*>/y;
 
   return {
-    source,
-    restore: (value: string) => value.replace(/[\uE000-\uEFFF]/g, (char) => literals.get(char) ?? char),
-    restoreUrl: (value: string) =>
-      value.replace(/%EE%[89AB][\dA-F]%[89AB][\dA-F]/g, (encoded) => {
-        const part = literals.get(decodeURIComponent(encoded));
+    before(start: number, end: number) {
+      const extra = raw.length - offset - (html.length - start);
+      const at = positions.indexOf(html.slice(start, end), offset);
 
-        return part ? encodeURIComponent(part) : encoded;
-      }),
+      if (at < 0 || at > offset + extra) return;
+      const literal = raw.slice(offset, at);
+      offset = at + end - start;
+
+      return literal;
+    },
+    text(data: string) {
+      let result = "";
+      let start = 0;
+
+      for (let i = 0; i < data.length; i++) {
+        while (raw[offset] === "<") {
+          inline.lastIndex = offset;
+          const match = inline.exec(raw);
+
+          if (!match) return;
+          result += decode(data.slice(start, i)) + match[0];
+          start = i;
+          offset = inline.lastIndex;
+        }
+
+        if (raw[offset] !== data[i]) return;
+        offset++;
+      }
+
+      return result + decode(data.slice(start));
+    },
+    rest: () => raw.slice(offset),
   };
 }
 
@@ -155,20 +107,11 @@ type Frame = {
 // Read only Words' fixed output vocabulary. Never parse with a browser, forward attributes,
 // or retry unexpected markup as HTML. The same reader runs in SSR and the browser.
 export function renderMarkdown(text: string, components: Components, user = false, scope?: string) {
-  const protect = user && text.includes("<");
-  const tagsInText = protect ? protectTags(text) : undefined;
+  const html = decoder.decode(renderToHtml(text, { skipHtml: true, cjk: true }));
+  const raw = user && text.includes("<") ? decoder.decode(renderToHtml(text, { cjk: true })) : html;
+  const literals = raw === html ? undefined : literalReader(text, html, raw);
 
-  if (protect && !tagsInText) return text;
-  const html = decoder.decode(renderToHtml(tagsInText?.source ?? text, { skipHtml: true, cjk: true }));
-
-  const decode = (value: string) => {
-    const data = value.replace(/&(?:amp|lt|gt|quot);/g, (entity) => entities.get(entity)!);
-
-    return tagsInText ? tagsInText.restore(data) : data;
-  };
-
-  const url = (value?: string) => safeUrl(value && tagsInText ? tagsInText.restoreUrl(value) : value);
-
+  if (raw !== html && !literals) return text;
   const stack: Frame[] = [];
   let frame: Frame = { tag: "", attrs: new Map(), children: [] };
   const token = /([^<]+)|<(\/?)([a-z1-6]+)/y;
@@ -176,18 +119,25 @@ export function renderMarkdown(text: string, components: Components, user = fals
   const end = / ?\/?>/y;
 
   while (token.lastIndex < html.length) {
+    const start = token.lastIndex;
     const match = token.exec(html);
 
     if (!match) return text;
     const [, data, closing, tag] = match;
 
     if (data) {
-      if (data !== "\n" || !/^(?:table|thead|tbody|tr|ul|ol|blockquote|section|)$/.test(frame.tag))
-        frame.children.push(decode(data));
+      const value = literals ? literals.text(data) : decode(data);
+
+      if (value === undefined) return text;
+
+      if (value !== "\n" || !/^(?:table|thead|tbody|tr|ul|ol|blockquote|section|)$/.test(frame.tag))
+        frame.children.push(value);
       continue;
     }
 
     if (!tags.has(tag)) return text;
+
+    const container = frame;
 
     if (!closing) {
       const attrs = new Map<string, string>();
@@ -215,6 +165,14 @@ export function renderMarkdown(text: string, components: Components, user = fals
     if (!end.test(html)) return text;
     token.lastIndex = end.lastIndex;
 
+    if (literals) {
+      const literal = literals.before(start, token.lastIndex);
+
+      if (literal === undefined) return text;
+
+      if (literal) container.children.push(literal);
+    }
+
     if (!closing && !/^(?:br|hr|img|input)$/.test(tag)) continue;
 
     const { attrs, children, language } = frame;
@@ -227,7 +185,7 @@ export function renderMarkdown(text: string, components: Components, user = fals
     let node: ReactNode;
 
     if (tag === "img") {
-      const src = url(attrs.get("src"));
+      const src = safeUrl(attrs.get("src"));
       const alt = attrs.get("alt");
       node = src ? createElement(component, { key, src, alt, title: attrs.get("title") }) : alt;
     } else if (tag === "input") {
@@ -246,7 +204,7 @@ export function renderMarkdown(text: string, components: Components, user = fals
         createElement(components.code ?? "code", { language }, code),
       );
     } else if (tag === "a") {
-      const href = url(attrs.get("href"));
+      const href = safeUrl(attrs.get("href"));
       const ref = attrs.has("data-footnote-ref");
       const back = attrs.has("data-footnote-backref");
       const id = attrs.get("id");
@@ -276,6 +234,10 @@ export function renderMarkdown(text: string, components: Components, user = fals
 
     frame.children.push(node);
   }
+
+  const rest = literals?.rest();
+
+  if (rest) frame.children.push(rest);
 
   return stack.length ? text : frame.children;
 }
