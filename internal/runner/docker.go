@@ -152,7 +152,7 @@ func (d *DockerRunners) CheckHost(ctx context.Context, hostID string) (DockerHos
 	client := d.runners.online(host.RunnerID)
 	if client == nil {
 		return DockerHostCheck{
-			Message: "Host is offline. Pair the dedicated Linux machine to bring it online.",
+			Message: "Host is offline. Bring the dedicated Linux host online to verify prerequisites.",
 		}, nil
 	}
 	info := client.Info()
@@ -189,7 +189,7 @@ func (d *DockerRunners) CheckHost(ctx context.Context, hostID string) (DockerHos
 		LinuxAgent:     true,
 		RootlessDocker: true,
 		ImagePresent:   true,
-		Message:        "Host checks passed (Linux dex-agent, rootless Docker, and pinned image verified). Run a first ephemeral Task to confirm containers can reach the configured HTTPS origin.",
+		Message:        "Host checks passed (Linux dex-agent, rootless Docker, and pinned image verified).",
 	}, nil
 }
 

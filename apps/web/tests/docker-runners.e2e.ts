@@ -22,8 +22,7 @@ const checkPassed = {
   linuxAgent: true,
   rootlessDocker: true,
   imagePresent: true,
-  message:
-    "Host checks passed (Linux dex-agent, rootless Docker, and pinned image verified). Run a first ephemeral Task to confirm containers can reach the configured HTTPS origin.",
+  message: "Host checks passed (Linux dex-agent, rootless Docker, and pinned image verified).",
 };
 
 test("configures a Docker host from an unpaired candidate and confirms permanent instance destruction", async ({
@@ -65,7 +64,16 @@ test("configures a Docker host from an unpaired candidate and confirms permanent
         return route.fulfill({
           json: {
             hosts: configured
-              ? [{ runnerId: hostId, name: hostName, online: true, instanceCount: Number(active), ...config }]
+              ? [
+                  {
+                    runnerId: hostId,
+                    name: hostName,
+                    online: true,
+                    paired: true,
+                    instanceCount: Number(active),
+                    ...config,
+                  },
+                ]
               : [],
             candidates: configured ? [] : [{ runnerId: hostId, name: hostName }],
           },
@@ -144,11 +152,14 @@ test("configures a Docker host from an unpaired candidate and confirms permanent
     // Step 3: Online host automatically runs host-side checks.
     const dialog = page.getByRole("dialog");
     await dialog.getByText("Host checks passed", { exact: true }).waitFor();
-    await dialog.getByText(/Host checks only verify the Linux host/i).waitFor();
+    await dialog.getByText(/Creating a Task does not test/i).waitFor();
+    await dialog.getByText(/least-loaded host/i).waitFor();
+    expect(await dialog.getByRole("button", { name: /Renew pairing/i }).count()).toBe(0);
     await dialog.getByRole("button", { name: "Done" }).click();
 
     await hosts.getByText(hostName, { exact: true }).waitFor();
     await hosts.getByText("Host checks passed", { exact: true }).waitFor();
+    expect(await hosts.getByRole("button", { name: /Renew pairing/i }).count()).toBe(0);
     await hosts.getByText("1 instance", { exact: true }).waitFor();
     await instances.getByText(runnerId, { exact: true }).waitFor();
     await instances.getByText("ready", { exact: true }).waitFor();
@@ -220,13 +231,38 @@ test("guides zero-host setup through offline pairing resume, check failure recov
   const newHostName = "Linux Docker Host";
   const pairingSecret = "ABCDEF1234567890ABCDEF12";
   const callOrder: string[] = [];
+  const createdTasks: unknown[] = [];
   let saved = false;
   let online = false;
+  let paired = false;
   let checkCount = 0;
 
   try {
     const page = await chrome.newPage({ viewport: { width: 1280, height: 900 } });
     page.setDefaultTimeout(7500);
+
+    await page.route("**/api/tasks", (route) => {
+      const request = route.request();
+
+      if (request.method() === "POST") {
+        createdTasks.push(request.postDataJSON());
+
+        return route.fulfill({
+          status: 201,
+          json: {
+            id: "task-ephemeral-1",
+            key: "T-1",
+            title: "Verify ephemeral Docker host",
+            assigneeBotId: "bot-1",
+            status: "ready",
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+          },
+        });
+      }
+
+      return route.fallback();
+    });
 
     await page.route("**/api/settings/runners", (route) => {
       const request = route.request();
@@ -284,7 +320,7 @@ test("guides zero-host setup through offline pairing resume, check failure recov
         return route.fulfill({
           json: {
             hosts: saved
-              ? [{ runnerId: newHostId, name: newHostName, online, instanceCount: 0, ...config }]
+              ? [{ runnerId: newHostId, name: newHostName, online, paired, instanceCount: 0, ...config }]
               : [],
             candidates: [],
           },
@@ -353,6 +389,7 @@ test("guides zero-host setup through offline pairing resume, check failure recov
 
     // Simulate host coming online, then resume via Pair host.
     online = true;
+    paired = true;
     await hosts.getByRole("button", { name: "Pair host" }).click();
 
     // First host check fails (rootless Docker missing); retry recovers.
@@ -360,13 +397,31 @@ test("guides zero-host setup through offline pairing resume, check failure recov
     await dialog.getByRole("button", { name: "Re-check" }).click();
     await dialog.getByText("Host checks passed", { exact: true }).waitFor();
 
-    // Navigate directly into creating the first ephemeral Task on the Board.
+    // Navigate directly into creating the first ephemeral Task on the Board, submit it,
+    // and verify that reopening New task defaults ephemeral back to off.
     await dialog.getByRole("link", { name: "Create ephemeral task" }).click();
     await page.waitForURL(/\/board/);
-    await page.getByRole("heading", { name: "New task" }).waitFor();
-    const ephemeralToggle = page.getByRole("switch", { name: /ephemeral/i });
+    const taskDialog = page.getByRole("dialog");
+    await taskDialog.getByRole("heading", { name: "New task" }).waitFor();
+    const ephemeralToggle = taskDialog.getByRole("switch", { name: /ephemeral/i });
     await ephemeralToggle.waitFor();
     expect(await ephemeralToggle.getAttribute("aria-checked")).toBe("true");
+
+    await taskDialog.getByLabel("Task title").fill("Verify ephemeral Docker host");
+    await taskDialog.getByRole("button", { name: "Create task" }).click();
+    await taskDialog.waitFor({ state: "hidden" });
+
+    expect(createdTasks).toHaveLength(1);
+    expect(createdTasks[0]).toMatchObject({
+      title: "Verify ephemeral Docker host",
+      ephemeralRunner: { enabled: true },
+    });
+
+    await page.getByRole("button", { name: "New task" }).click();
+    await taskDialog.getByRole("heading", { name: "New task" }).waitFor();
+    const reopenedToggle = taskDialog.getByRole("switch", { name: /ephemeral/i });
+    await reopenedToggle.waitFor();
+    expect(await reopenedToggle.getAttribute("aria-checked")).toBe("false");
   } finally {
     await chrome.close();
   }
@@ -427,7 +482,9 @@ test("waits for Docker host classification and retries failed requests", async (
 
       return route.fulfill({
         json: {
-          hosts: [{ runnerId: hostId, name: hostName, online: true, instanceCount: 0, ...config }],
+          hosts: [
+            { runnerId: hostId, name: hostName, online: true, paired: true, instanceCount: 0, ...config },
+          ],
           candidates: [],
         },
       });
@@ -457,6 +514,252 @@ test("waits for Docker host classification and retries failed requests", async (
     await attention.getByText("Offline", { exact: true }).waitFor();
   } finally {
     release.resolve();
+    await chrome.close();
+  }
+});
+
+test("locks the chosen candidate across refreshes and never reuses a created host after switching targets", async ({
+  app,
+  browser,
+}) => {
+  await app.open("/settings/runners");
+  const url = await browser.url();
+  const chrome = await chromium.launch();
+  let candAAvailable = true;
+  let configuredTargets: string[] = [];
+  let createdCount = 0;
+
+  try {
+    const page = await chrome.newPage({ viewport: { width: 1280, height: 900 } });
+    page.setDefaultTimeout(7500);
+
+    await page.route("**/api/settings/runners", (route) => {
+      const request = route.request();
+
+      if (request.method() === "POST") {
+        createdCount++;
+
+        return route.fulfill({
+          status: 201,
+          json: {
+            id: `stale-new-${createdCount}`,
+            name: "Temp Host",
+            kind: "runner",
+            config: {},
+            secretSet: false,
+            createdAt: 0,
+            updatedAt: 0,
+          },
+        });
+      }
+
+      return route.fulfill({
+        json: {
+          runners: [
+            ...(candAAvailable ? [{ id: "cand-a", name: "Candidate A" }] : []),
+            { id: "cand-b", name: "Candidate B" },
+          ].map((runner) => ({
+            ...runner,
+            kind: "runner",
+            config: {},
+            secretSet: false,
+            createdAt: 0,
+            updatedAt: 0,
+          })),
+        },
+      });
+    });
+
+    await page.route(`**${api}**`, (route) => {
+      const request = route.request();
+      const { pathname } = new URL(request.url());
+
+      if (pathname === api + "/hosts" && request.method() === "GET") {
+        return route.fulfill({
+          json: {
+            hosts: [],
+            candidates: [
+              ...(candAAvailable ? [{ runnerId: "cand-a", name: "Candidate A" }] : []),
+              { runnerId: "cand-b", name: "Candidate B" },
+            ],
+          },
+        });
+      }
+
+      if (pathname.startsWith(`${api}/hosts/`) && request.method() === "PUT") {
+        const targetId = pathname.slice(`${api}/hosts/`.length);
+        configuredTargets.push(targetId);
+
+        if (targetId.startsWith("stale-new-")) {
+          return route.fulfill({ status: 500, json: { error: "Simulated configure failure" } });
+        }
+
+        return route.fulfill({ json: config });
+      }
+
+      if (pathname === api && request.method() === "GET") {
+        return route.fulfill({ json: { runners: [] } });
+      }
+
+      return route.fallback();
+    });
+
+    await page.goto(url);
+    await page.getByRole("button", { name: "Set up Docker host" }).click();
+    await page.getByLabel("Unpaired HTTPS machine").selectOption("cand-a");
+    await page.getByRole("button", { name: /Next: Image & HTTPS/i }).click();
+
+    // Candidate A disappears in another window while user is on Step 2; wait for the 10s host refresh.
+    candAAvailable = false;
+    const dialog = page.getByRole("dialog");
+    await dialog.getByText("Selected host is no longer available").waitFor({ timeout: 13000 });
+    expect(await dialog.getByRole("button", { name: /Save & continue to pairing/i }).isDisabled()).toBe(true);
+    expect(configuredTargets).toEqual([]);
+
+    // Go back, try creating a new host whose configure fails, then go back and choose Candidate B.
+    await dialog.getByRole("button", { name: "Back" }).click();
+    await dialog.getByText("Create new host", { exact: true }).click();
+    await dialog.getByLabel("Host name").fill("Temp Host");
+    await dialog.getByRole("button", { name: /Next: Image & HTTPS/i }).click();
+    await dialog.getByLabel("Image ID").fill(config.imageId);
+    await dialog.getByLabel("Dex HTTPS Origin").fill(config.origin);
+    await dialog.getByRole("button", { name: /Save & continue to pairing/i }).click();
+    await dialog.getByText("Simulated configure failure").waitFor();
+
+    await dialog.getByRole("button", { name: "Back" }).click();
+    await dialog.getByText(/Unpaired machine/i).click();
+    await dialog.getByLabel("Unpaired HTTPS machine").selectOption("cand-b");
+    await dialog.getByRole("button", { name: /Next: Image & HTTPS/i }).click();
+    await dialog.getByRole("button", { name: /Save & continue to pairing/i }).click();
+
+    await dialog.getByText("Saved · Waiting to pair").waitFor();
+    expect(configuredTargets).toEqual(["stale-new-1", "cand-b"]);
+  } finally {
+    await chrome.close();
+  }
+});
+
+test("invalidates host checks on disconnect, guides paired offline hosts without issuing codes, and re-checks on reconnect", async ({
+  app,
+  browser,
+}) => {
+  await app.open("/settings/runners");
+  const url = await browser.url();
+  const chrome = await chromium.launch();
+  let online = true;
+  let imagePresent = true;
+  let pairingCalls = 0;
+  let checkCalls = 0;
+
+  try {
+    const page = await chrome.newPage({ viewport: { width: 1280, height: 900 } });
+    page.setDefaultTimeout(7500);
+
+    await page.route("**/api/settings/runners", (route) =>
+      route.fulfill({
+        json: {
+          runners: [
+            {
+              id: hostId,
+              name: hostName,
+              kind: "runner",
+              config: {},
+              secretSet: false,
+              createdAt: 0,
+              updatedAt: 0,
+            },
+          ],
+        },
+      }),
+    );
+
+    await page.route(`**/api/settings/runners/${hostId}/pairing`, (route) => {
+      pairingCalls++;
+
+      return route.fulfill({
+        status: 409,
+        json: { error: "runner already paired" },
+      });
+    });
+
+    await page.route(`**${api}**`, (route) => {
+      const request = route.request();
+      const { pathname } = new URL(request.url());
+
+      if (pathname === api + "/hosts" && request.method() === "GET") {
+        return route.fulfill({
+          json: {
+            hosts: [
+              {
+                runnerId: hostId,
+                name: hostName,
+                online,
+                paired: true,
+                instanceCount: 0,
+                ...config,
+              },
+            ],
+            candidates: [],
+          },
+        });
+      }
+
+      if (pathname === `${api}/hosts/${hostId}/check` && request.method() === "POST") {
+        checkCalls++;
+
+        if (imagePresent) {
+          return route.fulfill({ json: checkPassed });
+        }
+
+        return route.fulfill({
+          json: {
+            ready: false,
+            online: true,
+            linuxAgent: true,
+            rootlessDocker: true,
+            imagePresent: false,
+            message:
+              "Configured image ID was not found on the management host. Build it locally or update the saved ID.",
+          },
+        });
+      }
+
+      if (pathname === api && request.method() === "GET") {
+        return route.fulfill({ json: { runners: [] } });
+      }
+
+      return route.fallback();
+    });
+
+    await page.goto(url);
+    const hosts = page.getByRole("region", { name: "Docker Hosts" });
+
+    // 1. Host passes initial check while online.
+    await hosts.getByRole("button", { name: "Check host" }).click();
+    await hosts.getByText("Host checks passed", { exact: true }).waitFor();
+    expect(checkCalls).toBe(1);
+
+    // 2. Host disconnects (still paired). Cached check must invalidate on the next 10s refresh.
+    online = false;
+    await hosts.getByText("Paired · Offline", { exact: true }).waitFor({ timeout: 13000 });
+    expect(await hosts.getByText("Host checks passed", { exact: true }).count()).toBe(0);
+
+    // Open Reconnect dialog: must not issue pairing code or allow creating an ephemeral task.
+    await hosts.getByRole("button", { name: "Reconnect" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByText("Reconnect this paired Docker host").waitFor();
+    expect(pairingCalls).toBe(0);
+    expect(await dialog.getByRole("link", { name: "Create ephemeral task" }).count()).toBe(0);
+
+    // 3. Host reconnects, now missing the pinned image. Wizard must re-check automatically and show failure.
+    imagePresent = false;
+    online = true;
+    await dialog.getByText(/Configured image ID was not found/i).waitFor({ timeout: 7500 });
+    expect(checkCalls).toBe(2);
+    expect(pairingCalls).toBe(0);
+    expect(await dialog.getByText("Host checks passed", { exact: true }).count()).toBe(0);
+    expect(await dialog.getByRole("link", { name: "Create ephemeral task" }).count()).toBe(0);
+  } finally {
     await chrome.close();
   }
 });

@@ -81,7 +81,7 @@ export function validateDockerOrigin(raw: string): string | undefined {
   return undefined;
 }
 
-export type DockerHostStage = "saved" | "online" | "ready" | "attention";
+export type DockerHostStage = "saved" | "offline" | "online" | "ready" | "attention";
 
 export type DockerHostStatus = {
   stage: DockerHostStage;
@@ -90,10 +90,14 @@ export type DockerHostStatus = {
 };
 
 export function classifyDockerHostStatus(
-  host: Pick<DockerRunnerHost, "online">,
+  host: Pick<DockerRunnerHost, "online" | "paired">,
   check?: DockerRunnerHostCheck,
 ): DockerHostStatus {
   if (!host.online) {
+    if (host.paired) {
+      return { stage: "offline", label: "Paired · Offline", tone: "notice" };
+    }
+
     return { stage: "saved", label: "Saved · Waiting to pair", tone: "notice" };
   }
 

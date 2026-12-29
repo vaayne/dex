@@ -6327,11 +6327,12 @@ components:
         }
     DockerRunnerHost:
       type: object
-      required: [runnerId, name, online, imageId, origin, instanceCount]
+      required: [runnerId, name, online, paired, imageId, origin, instanceCount]
       properties:
         runnerId: { type: string }
         name: { type: string }
         online: { type: boolean }
+        paired: { type: boolean }
         imageId: { type: string }
         origin: { type: string }
         instanceCount: { type: integer, format: int64 }

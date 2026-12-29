@@ -2267,6 +2267,7 @@ type DockerRunnerHost struct {
 	Name          string `json:"name"`
 	Online        bool   `json:"online"`
 	Origin        string `json:"origin"`
+	Paired        bool   `json:"paired"`
 	RunnerId      string `json:"runnerId"`
 }
 

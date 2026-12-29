@@ -38,13 +38,17 @@ image ID and never pulls an image during provisioning.
 5. Wait for the host to come online and pass the automatic host-side check
    (**Host checks passed**: current Linux `dex-agent`, dedicated rootless Docker
    daemon, and pinned local image present). Host checks only verify prerequisites
-   on the Linux host; container callback to the configured HTTPS origin is
-   verified when you run your first ephemeral Task. You can also run **Check
-   host** or **Edit** later from **Settings → Runners**, or resume pairing for
-   an offline saved host with **Pair host**. Once host checks pass, use **Create
-   ephemeral task** to test your first ephemeral Task on the Board. Set `DOCKER_HOST`
-   for the management agent if its Docker CLI does not use the dedicated socket
-   by default. Keep the Docker CLI and its configuration under Owner control.
+   on that Linux host. Creating a Task does not test the configured HTTPS origin
+   yet; when multiple online hosts exist, starting delivery selects the
+   least-loaded host, so confirm the assigned host after the Task starts. You
+   can also run **Check host** or **Edit** later from **Settings → Runners**,
+   resume pairing for an unpaired offline host with **Pair host**, or view
+   reconnection guidance for an already-paired offline host with **Reconnect**
+   (Dex never revokes an existing credential automatically). Once host checks
+   pass, use **Create ephemeral task** to create a Task on the Board. Set
+   `DOCKER_HOST` for the management agent if its Docker CLI does not use the
+   dedicated socket by default. Keep the Docker CLI and its configuration under
+   Owner control.
 
 Dex keeps a management host reserved after configuration. Use the Outbound Runner pairing API to revoke or renew its device identity. Keep the same Docker
 daemon and data store when you renew. Destroy its managed Runners before you

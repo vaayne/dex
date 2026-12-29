@@ -49,6 +49,7 @@ export function QuickAddTask({
     onSuccess: async () => {
       setTitle("");
       setDialog(false);
+      setInitialEphemeral(false);
       await invalidateTasks(client);
       onCreated?.();
     },
@@ -81,6 +82,7 @@ export function QuickAddTask({
               if (create.isPending) return;
 
               create.reset();
+              setInitialEphemeral(false);
               setDialog(true);
             }}
           >

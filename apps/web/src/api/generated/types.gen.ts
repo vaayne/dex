@@ -1771,6 +1771,7 @@ export type DockerRunnerHost = {
     runnerId: string;
     name: string;
     online: boolean;
+    paired: boolean;
     imageId: string;
     origin: string;
     instanceCount: number;

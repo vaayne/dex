@@ -47,14 +47,20 @@ describe("defaultDockerOrigin and validateDockerOrigin", () => {
 });
 
 describe("classifyDockerHostStatus", () => {
-  test("distinguishes saved/offline, online/unverified, online/action-needed, and ready for tasks", () => {
-    expect(classifyDockerHostStatus({ online: false })).toEqual({
+  test("distinguishes unpaired, paired offline, online/unverified, online/action-needed, and ready for tasks", () => {
+    expect(classifyDockerHostStatus({ online: false, paired: false })).toEqual({
       stage: "saved",
       label: "Saved · Waiting to pair",
       tone: "notice",
     });
 
-    expect(classifyDockerHostStatus({ online: true })).toEqual({
+    expect(classifyDockerHostStatus({ online: false, paired: true })).toEqual({
+      stage: "offline",
+      label: "Paired · Offline",
+      tone: "notice",
+    });
+
+    expect(classifyDockerHostStatus({ online: true, paired: true })).toEqual({
       stage: "online",
       label: "Online · Not checked",
       tone: "neutral",
@@ -62,7 +68,7 @@ describe("classifyDockerHostStatus", () => {
 
     expect(
       classifyDockerHostStatus(
-        { online: true },
+        { online: true, paired: true },
         {
           ready: false,
           online: true,
@@ -80,15 +86,14 @@ describe("classifyDockerHostStatus", () => {
 
     expect(
       classifyDockerHostStatus(
-        { online: true },
+        { online: true, paired: true },
         {
           ready: true,
           online: true,
           linuxAgent: true,
           rootlessDocker: true,
           imagePresent: true,
-          message:
-            "Host checks passed (Linux dex-agent, rootless Docker, and pinned image verified). Run a first ephemeral Task to confirm containers can reach the configured HTTPS origin.",
+          message: "Host checks passed (Linux dex-agent, rootless Docker, and pinned image verified).",
         },
       ),
     ).toEqual({

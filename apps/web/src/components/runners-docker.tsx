@@ -47,6 +47,9 @@ type OverlayState =
   | { mode: "edit"; host: DockerRunnerHost };
 
 export function useDockerRunners(foreground: boolean) {
+  const offlineCounts = useRef<Map<string, number>>(new Map());
+  const wasOnline = useRef<Map<string, boolean>>(new Map());
+
   const hosts = useQuery({
     queryKey: listDockerRunnerHostsQueryKey(),
     queryFn: async ({ signal }) => {
@@ -57,7 +60,22 @@ export function useDockerRunners(foreground: boolean) {
 
       if (!data) throw error;
 
-      return data;
+      const hostEpochs: Record<string, number> = {};
+
+      for (const host of data.hosts) {
+        const prevOnline = wasOnline.current.get(host.runnerId);
+        let count = offlineCounts.current.get(host.runnerId) ?? 0;
+
+        if (!host.online && prevOnline !== false) {
+          count += 1;
+          offlineCounts.current.set(host.runnerId, count);
+        }
+
+        wasOnline.current.set(host.runnerId, host.online);
+        hostEpochs[host.runnerId] = count;
+      }
+
+      return { ...data, hostEpochs };
     },
     enabled: foreground,
     retry: false,
@@ -75,6 +93,14 @@ export function useDockerRunners(foreground: boolean) {
   return { hosts, instances };
 }
 
+type CheckEntry = { result: DockerRunnerHostCheck; fingerprint: string };
+
+type CheckErrorEntry = { error: Error; fingerprint: string };
+
+function hostCheckFingerprint(host: Pick<DockerRunnerHost, "imageId" | "origin">, epoch: number): string {
+  return `${host.imageId}\0${host.origin}\0${epoch}`;
+}
+
 const EMPTY_MACHINES: readonly Runner[] = [];
 
 export function DockerRunners({
@@ -86,8 +112,8 @@ export function DockerRunners({
 }) {
   const [overlay, setOverlay] = useState<OverlayState | null>(null);
   const [destroying, setDestroying] = useState<DockerRunnerInstance | null>(null);
-  const [checks, setChecks] = useState<Record<string, DockerRunnerHostCheck>>({});
-  const [checkErrors, setCheckErrors] = useState<Record<string, Error>>({});
+  const [checks, setChecks] = useState<Record<string, CheckEntry>>({});
+  const [checkErrors, setCheckErrors] = useState<Record<string, CheckErrorEntry>>({});
   const hostsTitle = useId();
   const instancesTitle = useId();
   const { hosts, instances } = data;
@@ -100,14 +126,25 @@ export function DockerRunners({
     },
   });
 
+  const hostEpochs = hosts.data?.hostEpochs ?? {};
+
+  function currentFingerprint(runnerId: string): string {
+    const host = hosts.data?.hosts.find((item) => item.runnerId === runnerId);
+
+    if (!host) return "";
+
+    return hostCheckFingerprint(host, hostEpochs[runnerId] ?? 0);
+  }
+
   const hostCheck = useMutation({
     ...checkDockerRunnerHostMutation(),
     onSuccess: (result, { path }) => {
-      recordCheck(path.runnerId, result);
+      recordCheck(path.runnerId, result, currentFingerprint(path.runnerId));
     },
     onError: (error, { path }) => {
       const normalized = error instanceof Error ? error : new Error(String(error));
-      setCheckErrors((current) => ({ ...current, [path.runnerId]: normalized }));
+      const fingerprint = currentFingerprint(path.runnerId);
+      setCheckErrors((current) => ({ ...current, [path.runnerId]: { error: normalized, fingerprint } }));
     },
   });
 
@@ -121,16 +158,37 @@ export function DockerRunners({
   const hostNames = new Map(configured.map((host) => [host.runnerId, host.name]));
   const candidateIds = new Set(candidates.map((candidate) => candidate.runnerId));
   const pairedMachines = machines.filter((env) => env.kind === "runner" && !candidateIds.has(env.id));
-  const canStartTask = configured.some((host) => host.online && checks[host.runnerId]?.ready !== false);
 
-  function recordCheck(runnerId: string, result: DockerRunnerHostCheck) {
+  const validChecks: Record<string, DockerRunnerHostCheck> = {};
+  const validCheckErrors: Record<string, Error> = {};
+
+  for (const host of configured) {
+    if (!host.online) continue;
+
+    const fingerprint = hostCheckFingerprint(host, hostEpochs[host.runnerId] ?? 0);
+    const entry = checks[host.runnerId];
+
+    if (entry && entry.fingerprint === fingerprint) {
+      validChecks[host.runnerId] = entry.result;
+    }
+
+    const errorEntry = checkErrors[host.runnerId];
+
+    if (errorEntry && errorEntry.fingerprint === fingerprint) {
+      validCheckErrors[host.runnerId] = errorEntry.error;
+    }
+  }
+
+  const canStartTask = configured.some((host) => host.online && validChecks[host.runnerId]?.ready !== false);
+
+  function recordCheck(runnerId: string, result: DockerRunnerHostCheck, fingerprint: string) {
     setCheckErrors((current) => {
       const next = { ...current };
       delete next[runnerId];
 
       return next;
     });
-    setChecks((current) => ({ ...current, [runnerId]: result }));
+    setChecks((current) => ({ ...current, [runnerId]: { result, fingerprint } }));
   }
 
   function clearCheck(runnerId: string) {
@@ -183,8 +241,8 @@ export function DockerRunners({
         <Panel className="divide-y divide-border">
           {configured.length ? (
             configured.map((host) => {
-              const check = checks[host.runnerId];
-              const checkError = checkErrors[host.runnerId];
+              const check = validChecks[host.runnerId];
+              const checkError = validCheckErrors[host.runnerId];
               const checking = hostCheck.isPending && hostCheck.variables?.path.runnerId === host.runnerId;
               const status = classifyDockerHostStatus(host, check);
 
@@ -210,34 +268,24 @@ export function DockerRunners({
                     <div className="flex flex-wrap items-center gap-2">
                       {!host.online ? (
                         <Button
-                          variant="default"
+                          variant={host.paired ? "outline" : "default"}
                           size="sm"
                           className="min-h-11"
                           onClick={() => setOverlay({ mode: "pair", host })}
                         >
-                          Pair host
+                          {host.paired ? "Reconnect" : "Pair host"}
                         </Button>
                       ) : (
-                        <>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="min-h-11"
-                            disabled={checking}
-                            onClick={() => hostCheck.mutate({ path: { runnerId: host.runnerId } })}
-                          >
-                            {checking ? <Spinner /> : <RefreshCw data-icon="inline-start" />}
-                            {checking ? "Checking…" : check ? "Re-check" : "Check host"}
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="min-h-11"
-                            onClick={() => setOverlay({ mode: "pair", host })}
-                          >
-                            Renew pairing
-                          </Button>
-                        </>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="min-h-11"
+                          disabled={checking}
+                          onClick={() => hostCheck.mutate({ path: { runnerId: host.runnerId } })}
+                        >
+                          {checking ? <Spinner /> : <RefreshCw data-icon="inline-start" />}
+                          {checking ? "Checking…" : check ? "Re-check" : "Check host"}
+                        </Button>
                       )}
                       <Button
                         variant="ghost"
@@ -343,10 +391,11 @@ export function DockerRunners({
           mode={overlay.mode}
           initialHost={overlay.mode === "setup" ? undefined : overlay.host}
           configuredHosts={configured}
+          hostEpochs={hostEpochs}
           candidates={candidates}
           pairedMachines={pairedMachines}
-          checks={checks}
-          onCheckResult={recordCheck}
+          checks={validChecks}
+          onCheckResult={(runnerId, result) => recordCheck(runnerId, result, currentFingerprint(runnerId))}
           onClearCheck={clearCheck}
           onRefresh={async () => {
             await Promise.all([hosts.refetch(), refreshRunners()]);
@@ -383,6 +432,7 @@ function DockerHostWizard({
   mode,
   initialHost,
   configuredHosts,
+  hostEpochs,
   candidates,
   pairedMachines,
   checks,
@@ -394,6 +444,7 @@ function DockerHostWizard({
   mode: OverlayState["mode"];
   initialHost?: DockerRunnerHost;
   configuredHosts: readonly DockerRunnerHost[];
+  hostEpochs: Record<string, number>;
   candidates: readonly DockerRunnerHostCandidate[];
   pairedMachines: readonly Runner[];
   checks: Record<string, DockerRunnerHostCheck>;
@@ -411,6 +462,7 @@ function DockerHostWizard({
 
   const [source, setSource] = useState<"existing" | "new">(candidates.length > 0 ? "existing" : "new");
   const [selectedCandidateId, setSelectedCandidateId] = useState(candidates[0]?.runnerId ?? "");
+  const [lockedCandidate, setLockedCandidate] = useState<DockerRunnerHostCandidate | null>(null);
   const [hostName, setHostName] = useState("");
   const [customId, setCustomId] = useState("");
   const [createdHost, setCreatedHost] = useState<{ runnerId: string; name: string } | null>(null);
@@ -423,7 +475,6 @@ function DockerHostWizard({
 
   const [triedHost, setTriedHost] = useState(false);
   const [triedConfig, setTriedConfig] = useState(false);
-  const [showRenewPairing, setShowRenewPairing] = useState(false);
 
   const [savedHost, setSavedHost] = useState<{ runnerId: string; name: string; origin: string } | null>(
     initialHost
@@ -449,9 +500,13 @@ function DockerHostWizard({
   const activeHostName = liveHost?.name ?? savedHost?.name ?? "";
   const activeOrigin = liveHost?.origin ?? savedHost?.origin ?? origin;
   const isOnline = Boolean(liveHost?.online);
-  const check = activeHostId ? checks[activeHostId] : undefined;
+  const isPaired = Boolean(liveHost?.paired ?? initialHost?.paired ?? isOnline);
+  const activeCheck = isOnline && activeHostId ? checks[activeHostId] : undefined;
 
-  // Poll faster while waiting for the host to pair in Step 3.
+  const activeFingerprint =
+    liveHost && activeHostId ? hostCheckFingerprint(liveHost, hostEpochs[activeHostId] ?? 0) : null;
+
+  // Poll faster while waiting for the host to pair or reconnect in Step 3.
   useEffect(() => {
     if (step !== "pair" || isOnline) return;
 
@@ -462,20 +517,38 @@ function DockerHostWizard({
     return () => window.clearInterval(timer);
   }, [step, isOnline, onRefresh]);
 
-  // Automatically verify readiness once the host comes online in Step 3.
+  // Automatically verify readiness whenever the host comes online with a new connection epoch or config.
   const autoChecked = useRef<string | null>(null);
 
   useEffect(() => {
-    if (step !== "pair" || !activeHostId || !isOnline || check || checkHost.isPending) return;
+    if (
+      step !== "pair" ||
+      !activeHostId ||
+      !isOnline ||
+      !activeFingerprint ||
+      activeCheck ||
+      checkHost.isPending
+    ) {
+      return;
+    }
 
-    if (autoChecked.current === activeHostId) return;
+    const checkKey = `${activeHostId}\0${activeFingerprint}`;
 
-    autoChecked.current = activeHostId;
+    if (autoChecked.current === checkKey) return;
+
+    autoChecked.current = checkKey;
     checkHost.mutate({ path: { runnerId: activeHostId } });
-  }, [step, activeHostId, isOnline, check, checkHost]);
+  }, [step, activeHostId, isOnline, activeFingerprint, activeCheck, checkHost]);
 
   const effectiveSource = candidates.length > 0 ? source : "new";
   const selectedCandidate = candidates.find((c) => c.runnerId === selectedCandidateId) ?? candidates[0];
+
+  const lockedCandidateMissing =
+    mode === "setup" &&
+    !savedHost &&
+    lockedCandidate !== null &&
+    !candidates.some((c) => c.runnerId === lockedCandidate.runnerId);
+
   const nameError = effectiveSource === "new" ? validateRunnerName(hostName) : undefined;
   const idError = effectiveSource === "new" ? validateRunnerId(customId) : undefined;
   const imageError = validateDockerImageId(imageId);
@@ -498,8 +571,13 @@ function DockerHostWizard({
 
     if (effectiveSource === "existing") {
       if (!selectedCandidate) return;
-    } else if (nameError || idError) {
-      return;
+
+      setLockedCandidate(selectedCandidate);
+      setCreatedHost(null);
+    } else {
+      if (nameError || idError) return;
+
+      setLockedCandidate(null);
     }
 
     setStep("config");
@@ -508,17 +586,24 @@ function DockerHostWizard({
   async function saveConfiguration() {
     setTriedConfig(true);
 
-    if (pending || imageError || originError) return;
+    if (pending || imageError || originError || lockedCandidateMissing) return;
 
     const normalizedOrigin = normalizeDockerOrigin(origin);
     const trimmedImage = imageId.trim();
-    let targetId = savedHost?.runnerId ?? initialHost?.runnerId ?? createdHost?.runnerId;
-    let targetName = savedHost?.name ?? initialHost?.name ?? createdHost?.name;
+    let targetId = savedHost?.runnerId ?? initialHost?.runnerId;
+    let targetName = savedHost?.name ?? initialHost?.name;
 
     if (!targetId) {
-      if (effectiveSource === "existing" && selectedCandidate) {
-        targetId = selectedCandidate.runnerId;
-        targetName = selectedCandidate.name;
+      if (lockedCandidate !== null) {
+        if (!candidates.some((c) => c.runnerId === lockedCandidate.runnerId)) {
+          return;
+        }
+
+        targetId = lockedCandidate.runnerId;
+        targetName = lockedCandidate.name;
+      } else if (createdHost) {
+        targetId = createdHost.runnerId;
+        targetName = createdHost.name;
       } else {
         try {
           const body: RunnerInput = {
@@ -562,7 +647,7 @@ function DockerHostWizard({
     mode === "edit"
       ? `Edit ${initialHost?.name ?? "Docker host"}`
       : mode === "pair"
-        ? `Pair ${initialHost?.name ?? "Docker host"}`
+        ? `${initialHost?.paired && !initialHost?.online ? "Reconnect" : "Pair"} ${initialHost?.name ?? "Docker host"}`
         : "Set up Docker host";
 
   const stepIndex = step === "host" ? 1 : step === "config" ? 2 : 3;
@@ -585,15 +670,26 @@ function DockerHostWizard({
           </>
         ) : step === "config" ? (
           <>
-            {mode === "setup" && !createdHost ? (
-              <Button variant="ghost" className="mr-auto" disabled={pending} onClick={() => setStep("host")}>
+            {mode === "setup" && !savedHost ? (
+              <Button
+                variant="ghost"
+                className="mr-auto"
+                disabled={pending}
+                onClick={() => {
+                  setLockedCandidate(null);
+                  setCreatedHost(null);
+                  configureHost.reset();
+                  createRunner.reset();
+                  setStep("host");
+                }}
+              >
                 <ArrowLeft data-icon="inline-start" /> Back
               </Button>
             ) : null}
             <Button variant="secondary" disabled={pending} onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" form={formId} disabled={pending}>
+            <Button type="submit" form={formId} disabled={pending || lockedCandidateMissing}>
               {pending ? "Saving…" : mode === "edit" ? "Save & verify" : "Save & continue to pairing"}
             </Button>
           </>
@@ -602,7 +698,7 @@ function DockerHostWizard({
             <Button variant="secondary" onClick={onClose}>
               Done
             </Button>
-            {check?.ready ? (
+            {isOnline && activeCheck?.ready ? (
               <Link
                 to="/board"
                 search={{ newTask: "ephemeral" }}
@@ -754,6 +850,18 @@ function DockerHostWizard({
               void saveConfiguration();
             }}
           >
+            {lockedCandidateMissing && lockedCandidate ? (
+              <div
+                role="alert"
+                className="space-y-2 rounded-dex-row border border-border bg-orange-tint p-3 text-sm"
+              >
+                <p className="font-medium text-foreground">Selected host is no longer available</p>
+                <p className="text-xs text-muted-foreground">
+                  {lockedCandidate.name} is no longer an unpaired Docker host candidate (it may have been
+                  paired or configured in another window). Go back and choose another host.
+                </p>
+              </div>
+            ) : null}
             <div className="space-y-2 rounded-dex-row border border-border bg-card p-3">
               <div className="space-y-1">
                 <p className="text-sm font-medium">Build the runner image on the dedicated Linux host</p>
@@ -854,16 +962,22 @@ function DockerHostWizard({
                 <p className="text-sm font-medium wrap-anywhere">{activeHostName}</p>
                 <StatusBadge
                   size="sm"
-                  status={check?.ready ? "done" : "needs_attention"}
-                  label={classifyDockerHostStatus({ online: isOnline }, check).label}
-                  tone={classifyDockerHostStatus({ online: isOnline }, check).tone}
+                  status={activeCheck?.ready ? "done" : "needs_attention"}
+                  label={classifyDockerHostStatus({ online: isOnline, paired: isPaired }, activeCheck).label}
+                  tone={classifyDockerHostStatus({ online: isOnline, paired: isPaired }, activeCheck).tone}
                 />
               </div>
               <ul className="space-y-1.5 text-xs">
                 <StageItem state="done" label="Saved and reserved as Docker management host" />
                 <StageItem
                   state={isOnline ? "done" : "pending"}
-                  label={isOnline ? "Connected online to Dex" : "Waiting for host to pair and come online"}
+                  label={
+                    isOnline
+                      ? "Connected online to Dex"
+                      : isPaired
+                        ? "Host is already paired but currently offline"
+                        : "Waiting for host to pair and come online"
+                  }
                 />
                 <StageItem
                   state={
@@ -871,9 +985,9 @@ function DockerHostWizard({
                       ? "idle"
                       : checkHost.isPending
                         ? "pending"
-                        : check?.ready
+                        : activeCheck?.ready
                           ? "done"
-                          : check || checkHost.isError
+                          : activeCheck || checkHost.isError
                             ? "error"
                             : "idle"
                   }
@@ -882,35 +996,39 @@ function DockerHostWizard({
                       ? "Host checks (Linux agent, rootless Docker, pinned image — run once online)"
                       : checkHost.isPending
                         ? "Checking Linux dex-agent, rootless Docker, and pinned image…"
-                        : check?.ready
+                        : activeCheck?.ready
                           ? "Host checks passed (Linux agent, rootless Docker, and pinned image verified)"
-                          : check
-                            ? check.message
+                          : activeCheck
+                            ? activeCheck.message
                             : "Run host checks"
                   }
                 />
               </ul>
-              {isOnline && check?.ready ? (
+              {isOnline && activeCheck?.ready ? (
                 <p className="text-xs text-muted-foreground">
-                  Host checks only verify the Linux host. Create a first ephemeral Task to confirm containers
-                  can reach {activeOrigin}.
+                  Host checks only verify this Linux host. Creating a Task does not test {activeOrigin} yet;
+                  when multiple online hosts exist, starting delivery picks the least-loaded host, so confirm
+                  the assigned host after the Task starts.
                 </p>
               ) : null}
             </div>
 
-            {isOnline && check ? (
+            {isOnline && activeCheck ? (
               <div className="space-y-2 rounded-dex-row border border-border p-3">
                 <p className="text-xs font-medium text-muted-foreground">Host verification</p>
                 <ul className="space-y-1 text-xs">
-                  <StageItem state={check.linuxAgent ? "done" : "error"} label="Current Linux dex-agent" />
                   <StageItem
-                    state={check.linuxAgent ? (check.rootlessDocker ? "done" : "error") : "idle"}
+                    state={activeCheck.linuxAgent ? "done" : "error"}
+                    label="Current Linux dex-agent"
+                  />
+                  <StageItem
+                    state={activeCheck.linuxAgent ? (activeCheck.rootlessDocker ? "done" : "error") : "idle"}
                     label="Dedicated rootless Docker daemon"
                   />
                   <StageItem
                     state={
-                      check.linuxAgent && check.rootlessDocker
-                        ? check.imagePresent
+                      activeCheck.linuxAgent && activeCheck.rootlessDocker
+                        ? activeCheck.imagePresent
                           ? "done"
                           : "error"
                         : "idle"
@@ -929,7 +1047,7 @@ function DockerHostWizard({
                     {checkHost.isPending ? <Spinner /> : <RefreshCw data-icon="inline-start" />}
                     Re-check
                   </Button>
-                  {!check.ready ? (
+                  {!activeCheck.ready ? (
                     <Button
                       type="button"
                       size="sm"
@@ -953,26 +1071,36 @@ function DockerHostWizard({
               />
             ) : null}
 
-            {!isOnline || showRenewPairing ? (
-              <div className="space-y-2">
-                <RunnerInstall
-                  runnerId={activeHostId}
-                  origin={activeOrigin}
-                  dedicatedDocker
-                  autoIssue={!isOnline}
-                />
-                {!isOnline ? (
+            {!isOnline ? (
+              isPaired ? (
+                <div className="space-y-2 rounded-dex-row border border-border bg-card p-3 text-xs text-muted-foreground">
+                  <p className="text-sm font-medium text-foreground">Reconnect this paired Docker host</p>
+                  <p>
+                    This host already has a pairing credential, so Dex cannot issue a new pairing code without
+                    revoking it first.
+                  </p>
+                  <p>
+                    On the dedicated Linux host, check and restart the <Mono>dex-agent</Mono> user service
+                    (for example <Mono>systemctl --user status dex-agent</Mono> and{" "}
+                    <Mono>systemctl --user restart dex-agent</Mono>) and confirm HTTPS access to{" "}
+                    <Mono>{activeOrigin}</Mono>. To pair from scratch instead, revoke this machine manually in
+                    Settings → Runners first.
+                  </p>
+                  <p className="flex items-center gap-2 pt-1">
+                    <Spinner /> Waiting for {activeHostName} to reconnect. Host checks will run again
+                    automatically once it comes online.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <RunnerInstall runnerId={activeHostId} origin={activeOrigin} dedicatedDocker autoIssue />
                   <p className="flex items-center gap-2 text-xs text-muted-foreground">
                     <Spinner /> Waiting for {activeHostName} to connect. You can close this dialog and resume
                     pairing later from Docker Hosts.
                   </p>
-                ) : null}
-              </div>
-            ) : (
-              <Button type="button" size="sm" variant="ghost" onClick={() => setShowRenewPairing(true)}>
-                Renew pairing command
-              </Button>
-            )}
+                </div>
+              )
+            ) : null}
           </div>
         ) : null}
       </div>

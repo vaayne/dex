@@ -3,6 +3,7 @@ SELECT * FROM docker_runner_hosts WHERE runner_id = ?;
 
 -- name: ListDockerHosts :many
 SELECT h.runner_id, r.name, h.image_id, h.origin,
+    EXISTS(SELECT 1 FROM runner_pairing p WHERE p.runner_id = h.runner_id AND p.credential_digest <> '') AS paired,
     (SELECT count(*) FROM docker_runners d WHERE d.host_id = h.runner_id) AS instance_count
 FROM docker_runner_hosts h JOIN runners r ON r.id = h.runner_id
 ORDER BY r.name, h.runner_id;

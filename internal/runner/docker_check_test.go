@@ -53,4 +53,32 @@ func TestUserDockerCheckHostOfflineAndUnknown(t *testing.T) {
 	if check.Message == "" {
 		t.Fatal("CheckHost(offline) returned empty message")
 	}
+
+	// Unpaired saved host reports Paired=false.
+	hosts, _, err := m.Docker().Hosts(ctx)
+	if err != nil {
+		t.Fatalf("Hosts(unpaired) err = %v", err)
+	}
+	if len(hosts) != 1 || hosts[0].RunnerID != hostID || hosts[0].Paired || hosts[0].Online {
+		t.Fatalf("Hosts(unpaired) = %+v; want 1 unpaired offline host", hosts)
+	}
+
+	// Once enrolled, the host reports Paired=true even while offline, and issuing another code conflicts.
+	code, err := m.Runners().IssueCode(ctx, hostID)
+	if err != nil {
+		t.Fatalf("IssueCode(first) err = %v", err)
+	}
+	if _, err := m.Runners().Enroll(ctx, hostID, code); err != nil {
+		t.Fatalf("Enroll err = %v", err)
+	}
+	hosts, _, err = m.Docker().Hosts(ctx)
+	if err != nil {
+		t.Fatalf("Hosts(paired) err = %v", err)
+	}
+	if len(hosts) != 1 || !hosts[0].Paired || hosts[0].Online {
+		t.Fatalf("Hosts(paired) = %+v; want 1 paired offline host", hosts)
+	}
+	if _, err := m.Runners().IssueCode(ctx, hostID); !errors.Is(err, ErrRunnerConflict) {
+		t.Fatalf("IssueCode(already paired) = %v; want ErrRunnerConflict", err)
+	}
 }

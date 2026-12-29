@@ -31,7 +31,7 @@ func (h *handler) ListDockerRunnerHosts(ctx context.Context, _ api.ListDockerRun
 	}
 	for i, host := range hosts {
 		out.Hosts[i] = api.DockerRunnerHost{
-			RunnerId: host.RunnerID, Name: host.Name, Online: host.Online,
+			RunnerId: host.RunnerID, Name: host.Name, Online: host.Online, Paired: host.Paired,
 			ImageId: host.ImageID, Origin: host.Origin, InstanceCount: host.InstanceCount,
 		}
 	}

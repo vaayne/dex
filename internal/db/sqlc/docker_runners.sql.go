@@ -148,6 +148,7 @@ func (q *Queries) HasDockerHosts(ctx context.Context) (bool, error) {
 
 const listDockerHosts = `-- name: ListDockerHosts :many
 SELECT h.runner_id, r.name, h.image_id, h.origin,
+    EXISTS(SELECT 1 FROM runner_pairing p WHERE p.runner_id = h.runner_id AND p.credential_digest <> '') AS paired,
     (SELECT count(*) FROM docker_runners d WHERE d.host_id = h.runner_id) AS instance_count
 FROM docker_runner_hosts h JOIN runners r ON r.id = h.runner_id
 ORDER BY r.name, h.runner_id
@@ -158,6 +159,7 @@ type ListDockerHostsRow struct {
 	Name          string `json:"name"`
 	ImageID       string `json:"image_id"`
 	Origin        string `json:"origin"`
+	Paired        bool   `json:"paired"`
 	InstanceCount int64  `json:"instance_count"`
 }
 
@@ -175,6 +177,7 @@ func (q *Queries) ListDockerHosts(ctx context.Context) ([]ListDockerHostsRow, er
 			&i.Name,
 			&i.ImageID,
 			&i.Origin,
+			&i.Paired,
 			&i.InstanceCount,
 		); err != nil {
 			return nil, err
