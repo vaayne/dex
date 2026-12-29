@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -372,9 +373,7 @@ func (h *accountHandler) GetSettings(ctx context.Context, _ api.GetSettingsReque
 	if requester(ctx).role == "admin" {
 		dir := h.Settings.Directory()
 		out.Directory = &dir
-		for id, name := range settings.APIs {
-			out.Apis[id] = name
-		}
+		maps.Copy(out.Apis, settings.APIs)
 	} else {
 		for id, name := range settings.APIs {
 			if id == "openai-completions" || id == "openai-responses" || id == "anthropic-messages" {

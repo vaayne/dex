@@ -283,7 +283,7 @@ func TestAccountEnhancedProviderIsolationAndRevocation(t *testing.T) {
 	member := claim("Member", "user")
 	secondAdmin := claim("SecondAdmin", "admin")
 
-	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 	}))
 	defer upstream.Close()
