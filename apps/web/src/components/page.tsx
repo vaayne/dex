@@ -64,30 +64,40 @@ export function HeaderBreadcrumb({
   );
 }
 
-function PageHeader({ title, actions }: { title: ReactNode; actions?: ReactNode }) {
+function PageHeader({
+  leading,
+  title,
+  actions,
+}: {
+  leading?: ReactNode;
+  title: ReactNode;
+  actions?: ReactNode;
+}) {
   const { activity, sidebar } = useContext(ShellContext);
   const hasRight = Boolean(actions || activity);
-  const empty = title == null && !hasRight && (!sidebar || sidebar.open);
+  const empty = title == null && !hasRight && !leading && (!sidebar || sidebar.open);
 
   return (
     <header
       className={cn(
         empty && "sm:hidden",
-        "dex-pane-titlebar relative flex h-12 max-sm:h-14 shrink-0 items-center gap-2 border-b border-border/50 bg-sidebar pr-2 pl-3 sm:bg-card sm:px-4",
+        "dex-pane-titlebar relative flex h-12 max-sm:grid max-sm:h-14 max-sm:grid-cols-[1fr_auto_1fr] shrink-0 items-center gap-2 border-b border-border/50 bg-sidebar px-2 sm:bg-card sm:px-4",
       )}
     >
-      <MobileBackLink />
-      <MenuButton />
-      <div className="flex min-w-0 flex-1 items-center truncate font-sans text-sm font-semibold tracking-[-0.01em] text-foreground outline-none max-sm:justify-center max-sm:text-base max-sm:tracking-tight">
+      <div className="flex items-center justify-self-start sm:contents">
+        {leading ?? <MobileBackLink />}
+        <MenuButton />
+      </div>
+      <div className="flex min-w-0 flex-1 items-center truncate font-sans text-sm font-semibold tracking-[-0.01em] text-foreground outline-none max-sm:justify-self-center max-sm:text-base max-sm:tracking-tight">
         {title}
       </div>
       {hasRight ? (
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1 justify-self-end sm:gap-2">
           {actions}
           {activity}
         </div>
       ) : (
-        <span aria-hidden className="w-11 shrink-0 sm:hidden" />
+        <span aria-hidden className="w-11 shrink-0 justify-self-end sm:hidden" />
       )}
     </header>
   );
@@ -117,17 +127,17 @@ export function MobileBackLink() {
 
 /** Restores the desktop sidebar after the user hides it. */
 export function MenuButton() {
-  const { sidebar } = useContext(ShellContext);
+  const { phone, sidebar } = useContext(ShellContext);
   const showHints = useShortcutHints();
   const sidebarLabel = sidebar?.attention ? "Show sidebar, Board needs attention" : "Show sidebar";
 
-  return sidebar && !sidebar.open ? (
+  return !phone && sidebar && !sidebar.open ? (
     <button
       type="button"
       aria-label={sidebarLabel}
       title={sidebarLabel}
       onClick={sidebar.toggle}
-      className="relative -ml-1 hidden size-8 shrink-0 items-center justify-center rounded-dex-field text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:flex"
+      className="relative -ml-1 flex size-8 shrink-0 items-center justify-center rounded-dex-field text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
     >
       <PanelLeft size={16} />
       {sidebar.attention ? (
@@ -148,12 +158,14 @@ export const InPaneContext = createContext(false);
 /** The main pane with its own header and scroll area. */
 export function MainPane({
   children,
+  headerLeading,
   headerTitle = "dex",
   headerActions,
   sideNavigation,
   scroll = true,
 }: {
   children: ReactNode;
+  headerLeading?: ReactNode;
   headerTitle?: ReactNode;
   headerActions?: ReactNode;
   sideNavigation?: ReactNode;
@@ -182,7 +194,7 @@ export function MainPane({
 
   return (
     <section className="dex-main-pane flex min-w-0 flex-1 flex-col overflow-hidden bg-sidebar sm:bg-card">
-      <PageHeader title={headerTitle} actions={headerActions} />
+      <PageHeader leading={headerLeading} title={headerTitle} actions={headerActions} />
       <div className="dex-pane-body flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
         {sideNavigation}
         <div className={paneContentClass}>{children}</div>
@@ -192,6 +204,7 @@ export function MainPane({
 }
 
 type PageProps = {
+  headerLeading?: ReactNode;
   headerTitle?: string;
   titleInBotBreadcrumb?: boolean;
 
@@ -222,6 +235,7 @@ export function FramedPage(props: PageProps) {
   if (inPane) return <PanePage {...props} />;
 
   const {
+    headerLeading,
     title,
     description,
     badge,
@@ -254,6 +268,7 @@ export function FramedPage(props: PageProps) {
 
   return (
     <MainPane
+      headerLeading={headerLeading}
       headerTitle={barTitle}
       headerActions={inTitleBar && phone ? actions : undefined}
       sideNavigation={sideNavigation}

@@ -128,37 +128,51 @@ gap (36px height for Workspace, Quota, and Settings rows; 40px height for Bot
 rows so 32px Bloub avatars breathe). The full-width `Search ⌘K` control sits
 directly above Board in the same alignment grid so macOS traffic lights never
 crowd it. Body text starts 54px from the sidebar's inner edge at every sidebar
-width (180–380). Desktop uses two states (`open` / `collapsed`, toggled with
-`⌘B`); narrow desktop windows (`640–1023px`) open the left navigation drawer
-via `PanelLeft` or `⌘B`. Center icons, provider logos, and Bot avatars in the
-first column (keeping the 52px icon rail only for touch tablets). Style the footer Quota entry as a lightweight borderless
+width (180–380). Desktop and tablet (`>= 640px`, touch and mouse alike) share
+one two-state left sidebar: full expanded or completely hidden (`0px`, toggled
+with `⌘B` or the header `Show sidebar` / `PanelLeft` button, with no 52px icon
+rail). Wide windows (`>= 1024px`) dock the resizable sidebar; narrow desktop
+and tablet windows (`640–1023px`) start collapsed at `0px` and open the exact
+same sidebar content in an overlay drawer. Center icons, provider logos, and Bot
+avatars in the first column. Style the footer Quota entry as a lightweight borderless
 navigation row (`rounded-dex-field`, matching Settings) showing the current provider's
 full name and single tightest window summary (hiding the period prefix below
-208px) or `Quota` with a status dot when no provider is scoped. Give tablet
-drawer rows at least 44px touch targets. Anchor the drawer footer below the
+208px) or `Quota` with a status dot when no provider is scoped. Keep at least
+44px touch targets on coarse-pointer hosts. Anchor the footer below the
 scrolling Bots list. Keep Session navigation out of the left sidebar.
 
-**Session rail and Session Switcher.** On wide desktop Chat (desktop pointer
-input, 1024 px or wider, and a main stage beside the left sidebar at least
-840 px wide), show a 320 px right Work sidebar by default beside the inset
+**Session rail and Session Switcher.** On wide desktop and tablet Chat
+(`1024 px` or wider with a main stage beside the left sidebar at least
+`840 px` wide, regardless of pointer type), show a 320 px right Work sidebar by default beside the inset
 `.dex-main-pane` card, matching the outer left sidebar and macOS vibrancy
 surface. Use the same separator on both Web sidebars. Drag the left edge of Work
 to set its width from 280 to 480 px. Keep at least 512 px for Chat. Save each
 width separately and restore it when space permits. Double-click to reset.
-Narrow windows and phones open Work as a right
-slide-over drawer from the symmetric `PanelRight` toggle or `⌘⌥B`. Keep the
-Chat header title static on desktop and tablet (phones keep the two-line
-switcher trigger), with trailing controls ordered `[⋮] [PanelRight]`. The `⋮`
-menu groups concise icon-backed actions (`Wide width` / `Centered width`,
-`Desktop <Runner>`, separator, `Artifacts`, `Automations`, `Bot settings`).
-The Work header contains a Bot filter and a create button. Search matches Tasks and Sessions.
+Narrow desktop and tablet windows open Board as a right slide-over drawer from
+the header `Board` button or `⌘⌥B`; wide desktop keeps the `PanelRight` rail
+toggle button (beside `Remote desktop` when available) with no `More` menu.
+Phones keep a single trailing `More (…)` trigger on Chat whose minimal menu
+holds only `Board` (opening the shared `SessionRail` bottom sheet, which owns
+`+` New task/session and `Back to Main`), `Settings` (accessible name
+`Bot settings`, with unsaved-draft dot and `Automations` inside Bot settings),
+`Artifacts` (sole phone navigation entry to `/artifacts`), and `Desktop` /
+`Hide desktop` (accessible name `Remote desktop` / `Hide remote desktop`) only
+when the effective Runner is online/available (including `local`) or already
+open. Phone `/bots` rows stay clean without per-row settings gears (desktop
+`/bots` keeps its settings gear).
+The Work header contains a single shared Bot filter and create button across
+desktop docked rails, narrow drawers, and phone sheets (differing only in
+container, responsive touch targets, safe area, and close behavior). Search
+matches Tasks and Sessions.
 Keep Main chat in the Bot navigation. Group work by pins, decisions, activity, and recent history.
 Show five recent roots first. Show 30 roots on the first expansion, then double the limit. Show all search matches. Keep the Bot avatar on each row.
 Preserve the filter, child expansion, and scroll position across navigation.
-Collapse or expand the rail from `PanelRight` or `⌘⌥B`; a collapse releases
-the full width and the explicit local choice survives reload. A narrow window,
-a coarser pointer, another right panel, or less than 840 px for the stage
-yields the docked rail without changing that choice.
+Collapse or expand the rail from the header `PanelRight` / `Board` toggle or
+`⌘⌥B`; a collapse releases the full width and the explicit local choice survives
+reload. A narrow window, another right panel, or less than 840 px for the stage
+yields the docked rail without changing that choice. The standalone `/board`
+page stays shared across desktop and mobile as the Task and Attention board
+without an extra Sessions list.
 
 Use the Session Switcher dialog for global search and phone Chat. Open it from
 the sidebar or `⌘K` to search all Bots, Sessions, and workspace pages. Use
@@ -646,9 +660,9 @@ Web/native parity. See the scripts for the exact patterns.
 - **Scale and density**: Density and window size are separate axes. Density
   (`Pointer` or `Touch`) is selected by host and input — browsers and the
   macOS embedded canvas are Pointer at every width; iOS, iPadOS, and Android
-  embedded canvases are Touch at every width — while Mobile/Pad/Desktop
-  size tiers (§6) follow the available window size. Web CSS never branches
-  on the operating system.
+  embedded canvases are Touch at every width — while Phone/Desktop
+  size tiers (§6) follow the available window width only (`< 640px` vs
+  `>= 640px`). Web CSS never branches on the operating system.
   - Keep Desktop structured. Pointer hosts use `15px` reading prose, `14px`
     form/body controls, `13px` detail (`Sidebar`, `SessionRail`,
     `ProcessCard` / `Trace`, E11), `12px` caption, and `11px` micro.
@@ -666,51 +680,76 @@ Web/native parity. See the scripts for the exact patterns.
 The [native client contract](docs/dev/native-client.md#native-first-boundaries)
 sets the order of the shell and workspace changes.
 
-- **Unified responsive shell:** Web uses the same width tiers in browsers
-  and in the native WebView.
-  - **Mobile** (below 40 rem): Show bottom tabs on Bots, Board, Integrations,
-    and Settings. Place the tab bar below the page scroll area and above
-    the safe area. Hide it while a sheet, dialog, or soft keyboard is open.
-  - **Pad** (640 px to below 1024 px): Use a docked sidebar with coarse
-    input when the view is at least 500 px high. Else use a rail with a drawer.
-  - **Desktop** (1024 px and above): Use a docked sidebar. On macOS, NSGo
-    owns window controls, menus, and window material.
+- **Unified responsive shell:** Web and native use two width tiers based on
+  window width only (never height or a separate tablet tier):
+  - **Phone** (below `640px` / `40rem`): No bottom tab bar on Web or native
+    iOS/Android. The `/bots` home screen acts as a full-screen mirror of the
+    desktop sidebar: top-left global **Settings** (with provider-error dot),
+    screen-centered **Dex** title, and top-right global **Search**; below it,
+    the four shared Workspace shortcuts (**Board** with attention badge,
+    **Artifacts**, **Automations** with failure dot, **Integrations**) in one
+    equal-width row (wrapping to `2×2` on narrow screens or large text); below
+    that, a **Bots** section with `+` (`New bot`) and a compact centered
+    single-column list (40px avatar left-aligned beside the Bot name, real
+    status/unread indicators on the right only when active, no heavy cards,
+    chevrons, or per-row gears, max-width capped on wider phones so short names
+    stay balanced). Direct destinations return to `/bots`, while deeper routes
+    keep step-by-step Back.
+  - **Desktop (including tablets)** (`640px` and above): Touch and mouse share
+    the same desktop layout at the same width, with one two-state left sidebar
+    (full open or completely hidden at `0px`; no `52px` icon rail). On Web,
+    `>= 1024px` docks the resizable sidebar (`180–380px`, default `260px`) and
+    `640–1023px` opens the exact same sidebar content in a left overlay drawer
+    via the header `Show sidebar` button or `⌘B`. On native (`DexNativeNav/1`),
+    macOS, iPadOS, and Android tablets share the native sidebar (`260pt`
+    default, clamped on narrow windows, `0pt` when collapsed) and reopen it
+    from Web's `Show sidebar` header button or `⌘B`. On macOS, NSGo owns window
+    controls, menus, and window material.
 - **Mobile / iPhone:** Show `< Bots` back on both Main and child Chat. The
   three-part Chat header keeps the navigation/back control on the left, a
-  vertically centered two-line trigger in the middle (`Bot avatar + Bot name`,
-  with `· Child session` for children, above the bold Session title or
-  `Main chat` plus `⌄`), and at most two right controls: a compact Task key pill
-  when linked and the `More (...)` menu. There is no `+` in the header or More
-  menu. Tapping the middle trigger opens the Session Switcher with
-  its single `New session` action, search, Bot dropdown, grouped tree,
-  and `All sessions` link. The unified More menu is identical on iOS, Android,
-  and Mobile Web: `Artifacts`, `Remote desktop: <Runner>` when available,
-  `Automations` (failure dot), and `Bot settings` (unsaved-draft dot). Show one
-  `+` (`Create Bot`) on the Bots root header. Mobile Web also shows Search in
-  the Bots header. Place the Bot list directly below the filter. On phones,
-  show CLI usage in Providers. Keep the Settings index and Bots list free
-  of separate Quota rows.
+  single-line non-interactive title in the middle (`Bot avatar + Bot name` on
+  Main chat, or `Bot avatar + current Session title` on non-Main sessions, with
+  no stacked Bot subtitle, `Child session` label, status badge, or secondary
+  Task context bar / Timeline link), and a single `More (…)` trigger on the
+  right.
+  The minimal `More` menu on phones keeps only `Board` (opening the shared
+  `SessionRail` in a bottom sheet, which provides `+` New task/session and
+  `Back to Main`), `Settings` (accessible name `Bot settings`, unsaved-draft
+  dot, and `Automations` inside Bot settings), `Artifacts` (kept as the sole
+  phone navigation entry to `/artifacts`), and `Desktop` / `Hide desktop`
+  (accessible name `Remote desktop` / `Hide remote desktop`) only when the
+  effective Runner is online/available (including `local`) or already open to
+  hide. Phone `/bots` rows stay free of per-row settings gear buttons (desktop
+  `/bots` keeps its settings gear). Desktop keeps its original
+  `PanelRight` / `Board` header toggle with no `More` menu. On phones, the
+  `/bots` home screen omits any bottom tab bar: global `Settings` (with
+  provider-error dot) sits top-left, `Dex` is centered across the screen, and
+  global `Search` (matching Bot names, models, providers, and workspace pages)
+  sits top-right. Below the header sit the four shared Workspace entries
+  (`Board`, `Artifacts`, `Automations`, `Integrations`) in one equal-width row
+  (wrapping `2×2` on narrow screens or large text) and the `Bots` section with
+  `+` (`New bot`) and a centered single-column Bot list (40px avatar beside
+  left-aligned name, trailing status only when active/unread, no permanent
+  inline filter box or per-row gears). On phones, show CLI
+  usage in Providers. Keep the Settings index and Bots list free of separate
+  Quota rows.
   Mobile headers use 56px
   (`h-14`). Web subpages use a 44px Back control in the header.
-- **Pad / iPad:** Use a 320 px touch sidebar. Collapse it in landscape and
-  save the portrait choice. Show Board, Artifacts, Integrations, Bots, and Settings.
-  Open Sessions from the Chat header.
-- **Desktop / macOS:** The sidebar can collapse to a 52 px icon rail. In
+- **Desktop / macOS / Tablets (`>= 640px`):** The left sidebar has only two
+  states: full open or completely hidden (`0px`, no `52px` icon rail). In
   windowed macOS, NSGo configures a 52 pt hidden title bar (traffic lights
   centered at 26 pt). When the sidebar is open, the shell uses a 6 px outer
   inset and 40 px header bars so the traffic lights, the expanded sidebar
-  toggle and Search row, and the main pane header share one 26 pt horizontal
-  centerline. In the compact icon rail, the rail expands to at least
-  `trafficLightWidth` and stacks its controls below the title bar while the
-  main pane header stays centered at 26 pt. When the sidebar is hidden in
-  windowed macOS, the main pane goes full-bleed (no outer inset or corner
-  radius behind the traffic lights), keeps a 52 pt title bar centered at
-  26 pt, and keeps the sidebar toggle button at the same leading coordinate
-  used in the expanded state. Fullscreen clears host title bar geometry and
-  restores the standard desktop inset and 52 px rail. Wide desktop Chat shows
-  the right Session rail and a static title; narrow desktop keeps the Chat
-  header trigger. On macOS, `⌘J` opens the Session Switcher dialog through
-  the View menu.
+  toggle, and the main pane header share one 26 pt horizontal centerline. When
+  the sidebar is hidden in windowed macOS, the main pane goes full-bleed (no
+  outer inset or corner radius behind the traffic lights), keeps a 52 pt title
+  bar centered at 26 pt, and keeps the `Show sidebar` button at the same
+  leading coordinate used in the expanded state. Fullscreen clears host title
+  bar geometry and restores the standard desktop inset. Wide Chat (`>= 1024px`
+  with `>= 840px` stage) docks the right Session rail for both touch and mouse;
+  narrower windows open Board as a right slide-over drawer from the Chat header
+  `Board` button. On macOS, `⌘J` opens the Session Switcher dialog through the
+  View menu.
 - **Android phones and tablets:** Use the shared touch layout. Android owns
   system Back. The WebView reports whether it can close an overlay or open
   a parent route.
@@ -725,11 +764,18 @@ sets the order of the shell and workspace changes.
   mascot or uploaded image the Bot chose in its settings, else the mascot its
   ID hashes to, with the Dex teapot for the default Bot. Show the avatar beside
   Bot names in the sidebar, Bots list, Chat header, Board rows, and Task Detail.
-- **Bots.** Use 40px touch avatars, 52px touch rows, and an inline client-side
-  `Search bots` filter over `name`, `modelId`, and `provider`. On phones, show only the avatar and Bot name in each row.
-  Animate the avatar during active work. Respect reduced motion preferences.
-  Use 44px header buttons and the shared skeleton pattern. Keep one `+` (`Create Bot`) on the Bots root
-  header.
+- **Bots.** On desktop, keep an inline client-side `Search bots` filter over
+  `name`, `modelId`, and `provider` above the single-column list with status
+  and per-row settings gear. On phones, `/bots` is the full-screen home screen
+  with top-left global `Settings`, centered `Dex` title, top-right `Search`,
+  four shared Workspace entries (`Board`, `Artifacts`, `Automations`,
+  `Integrations`), and a `Bots` section (`+` `New bot`) using a centered
+  compact single-column list (40px avatar left-aligned beside the Bot name,
+  real running/attention/unread indicators on the right only when present,
+  capped max-width on wide phones, with no cards, chevrons, per-row gears, or
+  permanent filter box). Animate the avatar during
+  active work. Respect reduced motion preferences. Keep all controls at least
+  44×44px.
 - **Sidebar and drawer.** Use a warm paper search field with a shortcut hint.
   Give current rows a tomato tint and stronger text. Use `ScrollFade` at scroll edges. Hide its fade when a row
   has visible keyboard focus. Put Search at the top of the sidebar above the
@@ -764,21 +810,22 @@ sets the order of the shell and workspace changes.
   successful save, show
   Answer saved before the card closes. Keep the receipt fully visible at
   390 × 450px. Use one unified Session Header. On Chat routes, the desktop header
-  shows a direct `[BotAvatar + Bot name]` link to Main chat beside `/` and the
-  Session title. On wide desktop the title is static and the header carries the
-  Session rail toggle; on narrow desktop and tablets, use the
-  `[Session title + ⌄]` trigger. On phones, use the centered two-line
-  `Bot name` / `Session title + ⌄` trigger. The triggers open the Session
-  Switcher for the current Bot. The right side holds at most a compact `T-xxx`
-  Task pill when linked, the Wide reading width toggle (`Maximize2` /
-  `Minimize2`, synced with `dex-chat-width` and Settings → General under
-  Appearance) and the rail toggle on desktop, and a phone-free `More (•••)`
-  menu. The More menu is one order on every platform:
-  Artifacts, Remote desktop: `<Runner>` when available, Automations (failure
-  dot), Bot settings (unsaved-draft dot). Never put New session, Main chat, or
-  All sessions in More, and never render Session artifacts, parent-branch, or
-  Remote desktop buttons in the phone header. On Bot sub-pages, show a
-  breadcrumb instead of the switcher trigger and omit chat-only actions.
+  shows a direct `[BotAvatar + Bot name]` link to Main chat beside `/`, the linked
+  `T-xxx` Task key and status when present, and the static Session title. On
+  phones, the single-line header shows only `[BotAvatar + Bot name]` on Main
+  chat or `[BotAvatar + current Session title]` on non-Main sessions, with no
+  subtitles, status badges, or Task context bar below. Desktop keeps its
+  `PanelRight` / `Board` toggle (beside `Remote desktop` when available) with
+  no `More` menu. On phones, the trailing edge keeps a single `More (…)` menu
+  button whose minimal menu holds only `Board` (opening the shared
+  `SessionRail` bottom sheet for `+` New task/session and `Back to Main`),
+  `Settings` (accessible name `Bot settings`, with unsaved-draft dot and
+  `Automations` inside), `Artifacts` (sole phone entry to `/artifacts`), and
+  `Desktop` / `Hide desktop` (accessible name `Remote desktop` /
+  `Hide remote desktop`) only when the effective Runner is online/available
+  (including `local`) or already open. Phone `/bots` rows omit per-row settings
+  gears (desktop `/bots` keeps them). On Bot sub-pages, show a breadcrumb and
+  omit chat-only actions.
   Use one composer card for all Sessions, including Main, Automations, and child Sessions.
   Keep the area above the card empty when idle. Use it for alerts,
   notices, the Dynamic Activity Island (aggregating this

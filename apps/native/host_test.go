@@ -22,11 +22,11 @@ func TestUserGetsCurrentContextOnlyFromReadyWorkspace(t *testing.T) {
 		shell, navigation string
 		width             core.Points
 	}{
-		{core.OSMacOS, core.IdiomDesktop, "mac", "rail", 800},
+		{core.OSMacOS, core.IdiomDesktop, "mac", "split", 800},
 		{core.OSIOS, core.IdiomPhone, "iphone", "tabs", 390},
 		{core.OSIOS, core.IdiomTablet, "ipad", "split", 800},
 		{core.OSAndroid, core.IdiomPhone, "androidPhone", "tabs", 390},
-		{core.OSAndroid, core.IdiomTablet, "androidTablet", "rail", 800},
+		{core.OSAndroid, core.IdiomTablet, "androidTablet", "split", 800},
 	} {
 		t.Run(tc.shell, func(t *testing.T) {
 			t.Setenv("DEX_DATA_DIR", t.TempDir())

@@ -1,7 +1,7 @@
 import { WorkContext, WorkProvider } from "./work-state";
 import { commandDigit, workspaceCommand, hasOpenOverlay, isEditable } from "../lib/keyboard";
 import { KeyboardHelp } from "./keyboard-help";
-import { Button, buttonVariants } from "./ui/button";
+import { buttonVariants } from "./ui/button";
 import { BotCreateDialog } from "./bot-create-dialog";
 import { QuotaScope, useOpenQuota } from "./provider-quota";
 import { BotContext } from "../lib/bot-scope";
@@ -9,16 +9,7 @@ import { useChangeStream } from "../lib/change-stream";
 import { scheduleWorkspaceWarmup } from "../lib/prefetch";
 import { queryClient } from "../lib/queries";
 import { preloadCoreRoutes } from "../lib/route-preload";
-import {
-  useCallback,
-  useContext,
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Outlet, useBlocker, useRouter, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { getMainSessionOptions } from "../api/generated/@tanstack/react-query.gen";
@@ -44,7 +35,6 @@ import {
   useHostCapabilities,
   useNativeNav,
   useNativeOverlayCount,
-  useNativeKeyboardHeight,
   useNativeBackOverlay,
 } from "../lib/native-host";
 import { putMainSessionDraft } from "../lib/session-draft";
@@ -55,21 +45,10 @@ import { Sidebar, sidebarWidth } from "./sidebar";
 import { SearchDialog } from "./search-dialog";
 import { useSystemTheme } from "./theme";
 import { isMobileTabRoot, mobileBackLabel, mobileParentRoute } from "../lib/mobile-nav";
-import { MobileTabBar } from "./mobile-tab-bar";
-import { cn } from "../lib/utils";
 
 const sidebarKey = "dex-sidebar";
 const sidebarWidthKey = "dex-sidebar-width";
 const desktopSidebarQuery = "(min-width: 1024px)";
-
-const padCollapsedKey = "dex-pad-sidebar-collapsed";
-
-// Touch tablets (iPad portrait) dock a fixed 320px sidebar beside the page
-// instead of the icon rail plus covering drawer. Pointer windows at the
-// same width keep the rail, so a resized desktop window is unchanged.
-const padTouchSidebarQuery = "(min-width: 640px) and (max-width: 1023.98px) and (pointer: coarse)";
-
-export const padSidebarWidth = 320;
 
 function useMedia(query: string) {
   const [matches, setMatches] = useState(() => globalThis.matchMedia?.(query).matches ?? false);
@@ -100,10 +79,7 @@ function useSidebarLayout() {
 
     if (saved >= sidebarWidth.min && saved <= sidebarWidth.max) return saved;
 
-    // Coarse pointers (iPad landscape) start in the same 320px band as portrait.
-    return (globalThis.matchMedia?.("(pointer: coarse)").matches ?? false)
-      ? padSidebarWidth
-      : sidebarWidth.default;
+    return sidebarWidth.default;
   });
 
   const commit = useCallback((next: SidebarMode, nextWidth: number) => {
@@ -176,96 +152,6 @@ function WorkspaceShell({ thinShell }: { thinShell: boolean }) {
   );
 }
 
-function hasTextFocus() {
-  return document.activeElement?.matches(
-    'textarea, input:not([readonly]):is([type="text"], [type="search"], [type="email"], [type="password"], [type="tel"], [type="url"], [type="number"], :not([type])), [contenteditable]:not([contenteditable="false"])',
-  );
-}
-
-function usePadLayout() {
-  const touch = useMedia(padTouchSidebarQuery);
-
-  const [layout, setLayout] = useState(() => ({
-    docked: touch && window.innerHeight >= 500,
-    portrait: touch && window.innerHeight >= window.innerWidth,
-  }));
-
-  useLayoutEffect(() => {
-    if (!touch) return;
-    let width: number | undefined;
-    let height = window.innerHeight;
-    let resizingKeyboard = false;
-
-    function update() {
-      // WebViews can resize before reporting keyboard insets and restore height after blur.
-      if (
-        window.innerWidth === width &&
-        window.innerHeight < height &&
-        (resizingKeyboard || hasTextFocus())
-      ) {
-        resizingKeyboard = true;
-
-        return;
-      }
-
-      // Entering the tablet range can also be a rotation with the keyboard open.
-      const rotated = width !== window.innerWidth && window.innerWidth === window.screen.width;
-
-      width = window.innerWidth;
-      height =
-        rotated && hasTextFocus() ? Math.max(window.innerHeight, window.screen.height) : window.innerHeight;
-      resizingKeyboard = height > window.innerHeight;
-      setLayout({ docked: height >= 500, portrait: height >= width });
-    }
-
-    update();
-    window.addEventListener("resize", update);
-
-    return () => window.removeEventListener("resize", update);
-  }, [touch]);
-
-  return { padTouch: touch && layout.docked, padPortrait: layout.portrait };
-}
-
-function useSoftKeyboardOpen(phone: boolean) {
-  const nativeHeight = useNativeKeyboardHeight();
-  const [browserKeyboard, setBrowserKeyboard] = useState(false);
-
-  useEffect(() => {
-    const viewport = window.visualViewport;
-
-    if (!phone || !viewport) return;
-    let frame = 0;
-
-    const update = () => {
-      const field = hasTextFocus();
-
-      setBrowserKeyboard(Boolean(field) && window.innerHeight - viewport.height > 150);
-    };
-
-    const afterFocus = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(update);
-    };
-
-    update();
-    viewport.addEventListener("resize", update);
-    window.addEventListener("resize", update);
-    document.addEventListener("focusin", afterFocus);
-    document.addEventListener("focusout", afterFocus);
-
-    return () => {
-      cancelAnimationFrame(frame);
-      viewport.removeEventListener("resize", update);
-      window.removeEventListener("resize", update);
-      document.removeEventListener("focusin", afterFocus);
-      document.removeEventListener("focusout", afterFocus);
-    };
-  }, [phone]);
-
-  return nativeHeight > 0 || (phone && browserKeyboard);
-}
-
 function FullShell({ thinShell }: { thinShell: boolean }) {
   useChangeStream();
   useSystemTheme(thinShell);
@@ -307,9 +193,8 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   }, []);
 
   const desktop = useMedia(desktopSidebarQuery);
-  const { padTouch, padPortrait } = usePadLayout();
-  const phone = useMedia("(width < 40rem)") || (nativeNav.active && host.navigation === "tabs");
-  const keyboardOpen = useSoftKeyboardOpen(phone);
+  const phoneMedia = useMedia("(width < 40rem)");
+  const phone = nativeNav.active ? host.navigation === "tabs" : phoneMedia;
 
   useNativeBackOverlay(menu, () => setMenu(false));
   useNativeBackOverlay(!!search, () => changeSearch(false));
@@ -321,18 +206,6 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
     enableBeforeUnload: false,
     shouldBlockFn: ({ action }) => action === "BACK" && closeTopNativeOverlay(),
   });
-
-  const [padCollapsed, setPadCollapsed] = useState(() => localStorage.getItem(padCollapsedKey) === "true");
-
-  const togglePad = useCallback(() => {
-    setPadCollapsed((collapsed) => {
-      const next = !collapsed;
-
-      localStorage.setItem(padCollapsedKey, String(next));
-
-      return next;
-    });
-  }, []);
 
   const { mode: sidebarMode, width, commit, toggle: toggleSidebar } = useSidebarLayout();
   const sidebarOpen = sidebarMode !== "collapsed";
@@ -440,7 +313,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
         else {
           work.setSearchRequest((value) => value + 1);
 
-          if (!boardRoot && !(chat && !phone)) void router.navigate({ to: "/board" });
+          if (!boardRoot && !chat) void router.navigate({ to: "/board" });
         }
 
         break;
@@ -451,8 +324,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
         }
 
         if (desktop) toggleSidebar();
-        else if (padTouch && padPortrait) togglePad();
-        else if (!phone && !padTouch) setMenu((open) => !open);
+        else if (!phone) setMenu((open) => !open);
         break;
       case "toggle-session-rail":
         sessionRailToggle.current?.();
@@ -628,18 +500,12 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
           : undefined,
       openSearch: () => changeSearch(true),
       sidebar: {
-        open: nativeNav.active
-          ? nativeNav.sidebarOpen
-          : thinShell
-            ? padTouch || (desktop && sidebarOpen)
-            : !phone,
+        open: nativeNav.active ? nativeNav.sidebarOpen : desktop && sidebarOpen,
         toggle: nativeNav.active
           ? requestNativeSidebarToggle
           : desktop
             ? toggleSidebar
-            : padTouch
-              ? togglePad
-              : () => setMenu((open) => !open),
+            : () => setMenu((open) => !open),
         attention: navAttention > 0,
       },
       registerSessionRail,
@@ -653,15 +519,12 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
     desktop,
     nativeNav.active,
     nativeNav.sidebarOpen,
-    padTouch,
     path,
     phone,
     sidebarOpen,
-    thinShell,
     registerSessionRail,
     searchStr,
     tabRoot,
-    togglePad,
     toggleSidebar,
   ]);
 
@@ -672,7 +535,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
     setMenu(false);
   }
 
-  if ((phone || desktop || padTouch) && menu) setMenu(false);
+  if ((phone || desktop) && menu) setMenu(false);
 
   // After navigation, focus moves to the page title, so keyboard and screen reader users land on
   // the new page.
@@ -730,7 +593,6 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
       <div
         className="dex-shell relative flex h-dvh bg-sidebar text-foreground"
         data-native-nav={nativeNav.active ? "true" : undefined}
-        data-pad-sidebar={!nativeNav.active && padTouch}
         data-sidebar-open={nativeNav.active ? nativeNav.sidebarOpen : desktop && sidebarOpen}
       >
         <a
@@ -743,61 +605,13 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
         >
           Skip to content
         </a>
-        {!nativeNav.active && padTouch && !(padPortrait && padCollapsed) ? (
-          <Sidebar
-            path={path}
-            openBot={routeBot}
-            statuses={statuses}
-            attentionCount={navAttention}
-            className="w-[320px]"
-            mobileDrawer={false}
-            onSearch={shell.openSearch}
-            lead={
-              padPortrait ? (
-                <button
-                  type="button"
-                  aria-label="Collapse sidebar"
-                  title="Collapse sidebar"
-                  onClick={togglePad}
-                  className="flex size-11 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-                >
-                  <PanelLeft size={16} />
-                </button>
-              ) : null
-            }
-          />
-        ) : !nativeNav.active && padTouch ? (
-          <Sidebar
-            path={path}
-            openBot={routeBot}
-            statuses={statuses}
-            attentionCount={navAttention}
-            className="hidden sm:flex lg:hidden"
-            compact
-            onSearch={shell.openSearch}
-            lead={
-              <div className="flex h-12 items-center">
-                <button
-                  type="button"
-                  aria-label="Show sidebar"
-                  title="Show sidebar"
-                  onClick={togglePad}
-                  className="flex size-11 items-center justify-center rounded-md border border-border bg-sidebar text-muted-foreground hover:bg-accent hover:text-foreground"
-                >
-                  <PanelLeft size={16} />
-                </button>
-              </div>
-            }
-          />
-        ) : null}
-        {!nativeNav.active && sidebarOpen ? (
+        {!nativeNav.active && desktop && sidebarOpen ? (
           <Sidebar
             path={path}
             openBot={routeBot}
             statuses={statuses}
             attentionCount={navAttention}
             className="hidden lg:flex"
-            compact={false}
             resize={{
               width,
               onCommit: (nextWidth) => commit("open", nextWidth),
@@ -817,34 +631,15 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
             }
           />
         ) : null}
-        {!nativeNav.active && !padTouch && !thinShell ? (
-          <Sidebar
-            path={path}
-            openBot={routeBot}
-            statuses={statuses}
-            attentionCount={navAttention}
-            compact
-            className={cn("hidden sm:flex", sidebarOpen && "lg:hidden")}
-            onSearch={shell.openSearch}
-            lead={
-              <Button variant="ghost" size="icon-sm" aria-label="Show sidebar" onClick={shell.sidebar.toggle}>
-                <PanelLeft />
-              </Button>
-            }
-          />
-        ) : null}
         <div className="flex min-w-0 flex-1 flex-col">
           <main id="main" tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 outline-none">
             <BotContext.Provider value={routeBot ?? lastBot ?? "default"}>
               <Outlet />
             </BotContext.Provider>
           </main>
-          {!nativeNav.active && phone && tabRoot && overlays === 0 && !keyboardOpen ? (
-            <MobileTabBar attention={navAttention} providerErrors={errors} />
-          ) : null}
         </div>
       </div>
-      <Dialog open={!nativeNav.active && menu && !phone && !padTouch} onOpenChange={setMenu}>
+      <Dialog open={!nativeNav.active && menu && !phone && !desktop} onOpenChange={setMenu}>
         <DialogContent
           showCloseButton={false}
           aria-label="Navigation"
@@ -856,14 +651,12 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
             statuses={statuses}
             attentionCount={navAttention}
             className="max-w-[85vw]"
-            compact={false}
-            mobileDrawer
             onNavigate={() => setMenu(false)}
             onSearch={shell.openSearch}
             lead={
               <DialogClose
                 aria-label="Close navigation"
-                className="flex size-11 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground sm:size-8"
+                className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground pointer-coarse:size-11"
               >
                 <X size={17} />
               </DialogClose>

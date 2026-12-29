@@ -404,14 +404,15 @@ html.dex-macos-vibrancy .dex-session-rail {
   user-select: text;
 }
 
-.dex-shell[data-pad-sidebar="true"] .dex-sidebar[data-compact] .dex-sidebar-header {
-  padding-top: 0;
-}
-
-.dex-shell[data-pad-sidebar="true"],
 html.dex-thin-shell.dex-mobile .dex-shell {
   padding-top: var(--dex-safe-top);
   padding-right: var(--dex-safe-right);
+  padding-bottom: var(--dex-safe-bottom);
+  padding-left: var(--dex-safe-left);
+}
+
+html.dex-thin-shell.dex-mobile .dex-nav-drawer .dex-sidebar {
+  padding-top: var(--dex-safe-top);
   padding-bottom: var(--dex-safe-bottom);
   padding-left: var(--dex-safe-left);
 }
@@ -427,45 +428,6 @@ html.dex-thin-shell.dex-mobile .dex-shell {
   .dex-chat-titlebar {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1fr);
-  }
-}
-
-.dex-mobile-tabbar {
-  background-color: color-mix(in oklab, var(--sidebar) 84%, transparent);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
-  backdrop-filter: blur(18px) saturate(140%);
-}
-
-.dex-mobile-tab {
-  transition: transform var(--dex-duration-150) var(--ease-out-strong);
-}
-
-.dex-mobile-tab:active {
-  transform: scale(0.98);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .dex-mobile-tab {
-    transition: none;
-  }
-
-  .dex-mobile-tab:active {
-    transform: none;
-  }
-}
-
-@media (forced-colors: active) {
-  .dex-mobile-tabbar {
-    background-color: Canvas;
-    border-color: CanvasText;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-
-  .dex-mobile-tab[aria-current="page"] {
-    forced-color-adjust: none;
-    background-color: Highlight;
-    color: HighlightText;
   }
 }
 
@@ -485,7 +447,7 @@ html.dex-thin-shell.dex-mobile .dex-shell {
 }
 
 @media (min-width: 40rem) {
-  .dex-shell > .dex-sidebar:not([data-compact]) {
+  .dex-shell > .dex-sidebar {
     container: sidebar / inline-size;
   }
 
@@ -501,15 +463,10 @@ html.dex-thin-shell.dex-mobile .dex-shell {
 
   html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"]
     .dex-shell
-    > .dex-sidebar:not([data-compact])
+    > .dex-sidebar
     .dex-sidebar-header {
     height: max(36px, calc(var(--dex-titlebar-height) - var(--dex-shell-inset) * 2));
     padding-left: max(8px, calc(var(--dex-traffic-light-width) - var(--dex-shell-inset)));
-  }
-
-  html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"] .dex-sidebar[data-compact] {
-    min-width: max(52px, var(--dex-traffic-light-width));
-    padding-top: max(0px, calc(var(--dex-titlebar-height) - var(--dex-shell-inset)));
   }
 
   html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"] .dex-nav-drawer .dex-sidebar {

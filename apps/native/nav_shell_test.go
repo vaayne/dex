@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 	"time"
 
@@ -153,17 +154,16 @@ func TestValidNavRoute(t *testing.T) {
 	}
 }
 
-func TestSlimNativeShellIOSAndAndroidPhoneTabBar(t *testing.T) {
+func TestSlimNativeShellIOSAndAndroidPhoneNoTabBar(t *testing.T) {
 	if nsgotest.Target() != "" {
 		t.Skip("This test uses the headless mobile host.")
 	}
 	for _, tc := range []struct {
-		name              string
-		os                core.OS
-		wantBottomVisible core.Points
+		name string
+		os   core.OS
 	}{
-		{"ios", core.OSIOS, 34 + defaultIOSTabBarHeight},
-		{"android", core.OSAndroid, 0},
+		{"ios", core.OSIOS},
+		{"android", core.OSAndroid},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("DEX_DATA_DIR", t.TempDir())
@@ -177,63 +177,37 @@ func TestSlimNativeShellIOSAndAndroidPhoneTabBar(t *testing.T) {
 				nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
 			wsID := app.WaitFor(workspaceView, 15*time.Second).ID
 			nativeNavReady(app)
-			app.WaitUntil(5*time.Second, func() bool {
-				return len(app.QueryMounted("id:native-tab-bar")) > 0
-			})
 
-			g := lastGeometryEvent(t, app)
-			if !g.NativeNav || g.Bottom != tc.wantBottomVisible {
-				t.Fatalf("%s visible tab bar geometry = %+v, want bottom=%v", tc.name, g, tc.wantBottomVisible)
-			}
-
-			app.SelectTab("id:native-tab-bar", 1)
-			if !webCommand(app, "dex-native-navigate", `"/board"`) {
-				t.Fatal("Board tab did not navigate to /board")
-			}
-			app.SelectTab("id:native-tab-bar", 2)
-			if !webCommand(app, "dex-native-navigate", `"/integrations"`) {
-				t.Fatal("Integrations tab did not navigate to /integrations")
-			}
-			app.SelectTab("id:native-tab-bar", 3)
-			if !webCommand(app, "dex-native-navigate", `"/settings"`) {
-				t.Fatal("Settings tab did not navigate to /settings")
-			}
-
-			// Secondary route hides the tab bar and restores normal bottom safe area.
-			app.Emit(workspaceView, "hostMessage", `{"op":"routeState","path":"/b/default","tabRoot":false,"overlays":0,"providerErrors":0}`)
-			app.WaitUntil(5*time.Second, func() bool {
-				return len(app.QueryMounted("id:native-tab-bar")) == 0
-			})
-			if got := app.FindMounted(workspaceView).ID; got != wsID {
-				t.Fatal("hiding tab bar remounted the WebView")
-			}
-			if g := lastGeometryEvent(t, app); g.Bottom != 34 {
-				t.Fatalf("expected restored bottom=34 on subpage, got %v", g.Bottom)
-			}
-
-			// Tab root with overlay open keeps tab bar hidden.
-			app.Emit(workspaceView, "hostMessage", `{"op":"routeState","path":"/board","tabRoot":true,"overlays":1,"providerErrors":0}`)
 			if len(app.QueryMounted("id:native-tab-bar")) != 0 {
-				t.Fatal("tab bar should stay hidden when a Web overlay is open")
+				t.Fatalf("%s phone should not mount a native bottom tab bar", tc.name)
+			}
+			g := lastGeometryEvent(t, app)
+			if !g.NativeNav || g.Navigation != "tabs" || g.Bottom != 34 {
+				t.Fatalf("%s phone geometry = %+v, want nativeNav=true navigation=tabs bottom=34", tc.name, g)
 			}
 
-			// Closing overlay reveals tab bar again.
-			app.Emit(workspaceView, "hostMessage", `{"op":"routeState","path":"/board","tabRoot":true,"overlays":0,"providerErrors":0}`)
-			app.WaitUntil(5*time.Second, func() bool {
-				return len(app.QueryMounted("id:native-tab-bar")) > 0
-			})
-
-			// Keyboard open hides tab bar.
-			env.KeyboardHeight = 280
-			app.SetEnvironment(env)
-			app.WaitUntil(5*time.Second, func() bool {
-				return len(app.QueryMounted("id:native-tab-bar")) == 0
-			})
-			env.KeyboardHeight = 0
-			app.SetEnvironment(env)
-			app.WaitUntil(5*time.Second, func() bool {
-				return len(app.QueryMounted("id:native-tab-bar")) > 0
-			})
+			// Navigating across phone home and subroutes keeps the WebView mounted with no tab bar and preserves bottom safe area.
+			for _, route := range []struct {
+				path    string
+				tabRoot bool
+			}{
+				{"/bots", true},
+				{"/board", false},
+				{"/settings", false},
+				{"/integrations", false},
+				{"/b/default", false},
+			} {
+				app.Emit(workspaceView, "hostMessage", `{"op":"routeState","path":"`+route.path+`","tabRoot":`+strconv.FormatBool(route.tabRoot)+`,"overlays":0,"providerErrors":0}`)
+				if len(app.QueryMounted("id:native-tab-bar")) != 0 {
+					t.Fatalf("%s should not mount tab bar on %s", tc.name, route.path)
+				}
+				if got := app.FindMounted(workspaceView).ID; got != wsID {
+					t.Fatalf("route %s remounted the WebView", route.path)
+				}
+				if g := lastGeometryEvent(t, app); g.Bottom != 34 {
+					t.Fatalf("expected bottom=34 on %s, got %v", route.path, g.Bottom)
+				}
+			}
 
 			// Hardware Back on Android respects Web canGoBack.
 			if tc.os == core.OSAndroid {
@@ -282,6 +256,30 @@ func TestSlimNativeShellTabletSidebar(t *testing.T) {
 			g := lastGeometryEvent(t, app)
 			if !g.NativeNav || g.SidebarOpen == nil || !*g.SidebarOpen || g.Left != 0 {
 				t.Fatalf("tablet sidebar geometry = %+v, want nativeNav=true sidebarOpen=true left=0", g)
+			}
+			if got := app.Find("id:native-sidebar").Bounds().Size.Width; got != nativeSidebarDefaultWidth {
+				t.Fatalf("tablet sidebar width = %v, want %v", got, nativeSidebarDefaultWidth)
+			}
+
+			// A short 800x420 viewport (>= 640px wide) stays in desktop sidebar mode instead of phone tabs.
+			app.Resize(800, 420)
+			if app.Exists("id:native-tab-bar") || !app.Exists("id:native-sidebar") {
+				t.Fatal("short 800x420 tablet viewport should keep sidebar instead of switching to phone tabs")
+			}
+			if g := lastGeometryEvent(t, app); g.Navigation != "split" {
+				t.Fatalf("short 800x420 geometry navigation = %q, want split", g.Navigation)
+			}
+
+			// Crossing below 640px switches to phone tabs, and 640px returns to desktop sidebar.
+			app.Resize(639, 844)
+			app.WaitForGone("id:native-sidebar", 5*time.Second)
+			if g := lastGeometryEvent(t, app); g.Navigation != "tabs" {
+				t.Fatalf("639px geometry navigation = %q, want tabs", g.Navigation)
+			}
+			app.Resize(640, 844)
+			app.WaitFor("id:native-sidebar", 5*time.Second)
+			if g := lastGeometryEvent(t, app); g.Navigation != "split" {
+				t.Fatalf("640px geometry navigation = %q, want split", g.Navigation)
 			}
 		})
 	}

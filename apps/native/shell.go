@@ -37,7 +37,6 @@ type workspaceShell struct {
 	isTabRoot           *core.Signal[bool]
 	webOverlays         *core.Signal[int]
 	providerErrors      *core.Signal[int]
-	tabBarHeight        *core.Signal[core.Points]
 	avatarTick          *core.Signal[uint64]
 	target              string
 	targetLabel         string
@@ -54,8 +53,6 @@ func (s *workspaceShell) workspace(cx *core.Scope) core.Node {
 	web := s.thinWebView(cx)
 	colors := ui.ColorsOf(cx)
 	mac := cx.Env().OS() == core.OSMacOS
-	ios := cx.Env().OS() == core.OSIOS
-	android := cx.Env().OS() == core.OSAndroid
 
 	mainPane := core.View{
 		Style: ui.FillRest,
@@ -88,48 +85,14 @@ func (s *workspaceShell) workspace(cx *core.Scope) core.Node {
 				Then: func(cx *core.Scope) core.Node { return s.nativeSidebar(cx) },
 			},
 			core.View{
-				Style: core.Style{FlexGrow: 1, Direction: core.Column, MinWidth: core.Pt(0), MinHeight: core.Pt(0)},
-				Children: []core.Node{
-					mainPane,
-					core.Show{
-						When: func() bool { return android && s.tabBarVisibleTracked(cx) },
-						Then: func(cx *core.Scope) core.Node {
-							return core.View{
-								Style: core.Style{FlexShrink: core.NoShrink},
-								Children: []core.Node{
-									s.nativeTabBar(cx),
-								},
-							}
-						},
-					},
-				},
+				Style:    core.Style{FlexGrow: 1, Direction: core.Column, MinWidth: core.Pt(0), MinHeight: core.Pt(0)},
+				Children: []core.Node{mainPane},
 			},
 		},
 	}
 
 	return core.View{TestID: "workspace-shell", Style: ui.FillRest, Children: []core.Node{
 		layout,
-		core.Show{
-			When: func() bool { return ios && s.tabBarVisibleTracked(cx) },
-			Then: func(cx *core.Scope) core.Node {
-				return core.View{
-					Style: core.Style{
-						Position: core.Absolute,
-						Left:     core.Pt(0),
-						Right:    core.Pt(0),
-						Bottom:   core.Pt(0),
-					},
-					OnLayout: func(b core.Bounds) {
-						if s.tabBarHeight != nil && b.Size.Height > 0 && s.tabBarHeight.GetUntracked() != b.Size.Height {
-							s.tabBarHeight.Set(b.Size.Height)
-						}
-					},
-					Children: []core.Node{
-						s.nativeTabBar(cx),
-					},
-				}
-			},
-		},
 		core.Dynamic(func(cx *core.Scope) core.Node {
 			if cx.Env().OS() != core.OSMacOS {
 				return nil

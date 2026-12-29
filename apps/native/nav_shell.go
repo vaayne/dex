@@ -37,7 +37,6 @@ type nativeChromeMode uint8
 const (
 	chromeNone nativeChromeMode = iota
 	chromeSidebar
-	chromeTabs
 )
 
 func (s *workspaceShell) initNavSignals(cx *core.Scope, target string) {
@@ -75,7 +74,6 @@ func (s *workspaceShell) initNavSignals(cx *core.Scope, target string) {
 	s.isTabRoot = core.NewSignal(cx, true)
 	s.webOverlays = core.NewSignal(cx, 0)
 	s.providerErrors = core.NewSignal(cx, 0)
-	s.tabBarHeight = core.NewSignal(cx, core.Points(0))
 	s.avatarTick = core.NewSignal(cx, uint64(0))
 	s.target = target
 	if target == localWorkspaceTarget {
@@ -95,10 +93,10 @@ func (s *workspaceShell) initNavSignals(cx *core.Scope, target string) {
 
 func isPhoneViewport(cx *core.Scope) bool {
 	size := cx.Env().Window()
-	if size.Width <= 0 || size.Height <= 0 {
+	if size.Width <= 0 {
 		return cx.Env().Idiom() == core.IdiomPhone
 	}
-	return size.Width < 640 || size.Height < 500
+	return size.Width < 640
 }
 
 func (s *workspaceShell) isNativeNavActive() bool {
@@ -126,7 +124,7 @@ func (s *workspaceShell) chromeMode(cx *core.Scope) nativeChromeMode {
 		return chromeNone
 	}
 	if touchPlatform(cx) && isPhoneViewport(cx) {
-		return chromeTabs
+		return chromeNone
 	}
 	return chromeSidebar
 }
@@ -145,41 +143,8 @@ func (s *workspaceShell) isSidebarOpenTracked(cx *core.Scope) bool {
 	return s.sidebarOpen.Get()
 }
 
-func (s *workspaceShell) tabBarVisible(cx *core.Scope) bool {
-	if s.chromeMode(cx) != chromeTabs || s.isTabRoot == nil || s.webOverlays == nil {
-		return false
-	}
-	return s.isTabRoot.GetUntracked() && s.webOverlays.GetUntracked() == 0 && cx.Env().KeyboardHeight() == 0
-}
-
-func (s *workspaceShell) tabBarVisibleTracked(cx *core.Scope) bool {
-	if s.chromeMode(cx) != chromeTabs || s.isTabRoot == nil || s.webOverlays == nil {
-		return false
-	}
-	return s.isTabRoot.Get() && s.webOverlays.Get() == 0 && cx.Env().KeyboardHeight() == 0
-}
-
-func (s *workspaceShell) currentTabBarHeight() core.Points {
-	if s.tabBarHeight == nil {
-		return 0
-	}
-	return s.tabBarHeight.GetUntracked()
-}
-
-func (s *workspaceShell) currentTabBarHeightTracked() core.Points {
-	if s.tabBarHeight == nil {
-		return 0
-	}
-	return s.tabBarHeight.Get()
-}
-
 func isNativeMobileTabRoot(path string) bool {
-	trimmed := strings.TrimRight(path, "/")
-	switch trimmed {
-	case "/bots", "/board", "/integrations", "/settings":
-		return true
-	}
-	return false
+	return strings.TrimRight(path, "/") == "/bots"
 }
 
 func validNavRoute(path string) bool {
@@ -328,16 +293,13 @@ func (s *workspaceShell) displayedSidebarInnerWidth(cx *core.Scope) core.Points 
 }
 
 func (s *workspaceShell) effectiveSidebarWidth(cx *core.Scope) core.Points {
-	if touchPlatform(cx) {
-		return 280
-	}
 	inset := core.Points(0)
 	if cx.Env().OS() == core.OSMacOS {
 		// 6pt outer inset + inner sidebar width (180..380pt, default 260pt) matches Web's macOS shell.
 		inset = nativeSidebarMacInset
 	}
 	w := nativeSidebarDefaultWidth
-	if s.sidebarWidth != nil {
+	if !touchPlatform(cx) && s.sidebarWidth != nil {
 		w = s.sidebarWidth.Get()
 	}
 	// On narrow windows, keep the main pane usable without overwriting the remembered width.
@@ -1075,59 +1037,6 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 			},
 			footer,
 			resizer,
-		},
-	}
-}
-
-func (s *workspaceShell) nativeTabIndex() int {
-	path := s.activePath()
-	switch {
-	case strings.HasPrefix(path, "/board"):
-		return 1
-	case strings.HasPrefix(path, "/integrations"):
-		return 2
-	case strings.HasPrefix(path, "/settings"):
-		return 3
-	default:
-		return 0
-	}
-}
-
-func (s *workspaceShell) nativeTabBar(cx *core.Scope) core.Node {
-	routes := [...]string{"/bots", "/board", "/integrations", "/settings"}
-	return mobile.TabBar{
-		TestID: "native-tab-bar",
-		Edge:   mobile.TabBarBottom,
-		Label:  locales.NavNavigation(cx),
-		ItemsFunc: func() []mobile.TabBarItem {
-			var boardBadge mobile.TabBadge
-			if n := s.attentionCount(); n > 0 && strings.TrimRight(s.activePath(), "/") != "/board" {
-				if n > 99 {
-					boardBadge = mobile.TabBadge{Text: "99+"}
-				} else {
-					boardBadge = mobile.TabBadge{Text: strconv.Itoa(n)}
-				}
-			}
-			var settingsBadge mobile.TabBadge
-			if s.errorCount() > 0 {
-				settingsBadge = mobile.TabBadge{Dot: true}
-			}
-			return []mobile.TabBarItem{
-				{Title: locales.NavBots(cx), Icon: "bubble.left.and.bubble.right.fill", SVG: lucide.Bot(), TestID: "tab-bots"},
-				{Title: locales.NavBoard(cx), Icon: "checklist", SVG: lucide.ListTodo(), Badge: boardBadge, TestID: "tab-board"},
-				{Title: locales.NavIntegrations(cx), Icon: "puzzlepiece.extension.fill", SVG: lucide.Cable(), TestID: "tab-integrations"},
-				{Title: locales.NavSettings(cx), Icon: "gearshape.fill", SVG: lucide.Settings(), Badge: settingsBadge, TestID: "tab-settings"},
-			}
-		},
-		Selected: s.nativeTabIndex,
-		OnChange: func(index int) {
-			if index < 0 || index >= len(routes) {
-				return
-			}
-			mobile.PlayHaptic(cx, mobile.HapticSelection)
-			if s.navigate != nil {
-				s.navigate(routes[index])
-			}
 		},
 	}
 }

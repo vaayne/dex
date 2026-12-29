@@ -42,8 +42,8 @@ export function sessionRailLimit(paneWidth: number, gap: number) {
 /** The minimum stage width beside the left sidebar that fits the Chat column and the rail together. */
 export const sessionRailMinPaneWidth = 840;
 
-/** Desktop pointer windows may show the rail, independent of the left sidebar. */
-export const sessionRailMediaQuery = "(min-width: 1024px) and (pointer: fine)";
+/** Desktop and tablet windows (>= 1024px) may dock the rail when the stage has room. */
+export const sessionRailMediaQuery = "(min-width: 1024px)";
 
 export type SessionRailPreference = "open" | "collapsed";
 

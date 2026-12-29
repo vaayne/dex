@@ -263,6 +263,7 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
   await expect(browser).toHaveURL(`/b/${bot.id}/s/${alpha.id}`);
   await expect(drawer).toBeHidden();
   await expandDrawer.click();
+  await expect(drawer).toBeVisible();
   await browser.keyboard.press("Escape");
   await expect(drawer).toBeHidden();
 
@@ -270,15 +271,26 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
   await expect(rail).toBeVisible();
   await expect(screen.getByRole("button", { name: /^Switch session:/ })).toHaveCount(0);
 
-  // Phone Chat keeps only the More menu with no Board drawer button.
+  // Phone Chat keeps only the minimal More menu, opens Board as a sheet drawer, and reopens after close.
+  const toggleBoardFromMore = async () => {
+    await screen.getByRole("button", { name: "More", exact: true }).click();
+    await expect(screen.getByRole("menuitem", { name: /^Sessions$/ })).toHaveCount(0);
+    await screen.getByRole("menuitem", { name: /^Board(?: |$)/ }).click();
+  };
+
   await browser.setViewport({ width: 390, height: 844 });
   await app.open(`/b/${bot.id}/s/${beta.id}`);
   const phoneTitle = browser.locator("#page-title");
   await expect(phoneTitle).toHaveText("Rail beta");
   await phoneTitle.click();
   await expect(expandDrawer).toHaveCount(0);
-  await screen.getByRole("button", "More", { exact: true }).click();
-  await screen.getByRole("menuitem", "Main chat").click();
+  await toggleBoardFromMore();
+  await expect(drawer).toBeVisible();
+  await drawer.getByRole("button", "Close Board", { exact: true }).click();
+  await expect(drawer).toBeHidden();
+  await toggleBoardFromMore();
+  await expect(drawer).toBeVisible();
+  await drawer.getByRole("link", `Back to ${bot.name} Main`).click();
   await expect(browser).toHaveURL(main);
 });
 
@@ -324,7 +336,7 @@ test("Work resizes from the left edge and remembers its width independently", as
   await expectWidth(280);
   await handle.press("Enter");
   await expect(rail).toBeHidden();
-  const expand = screen.getByRole("button", "Expand Board", { exact: true });
+  const expand = screen.getByRole("button", { name: "Expand Board", exact: true });
 
   await expect(expand).toBeFocused();
   await expand.click();
@@ -1284,4 +1296,170 @@ test("Board shows one Task after delivery stops and after completion", async ({ 
   await updateTask({ client, path, body: { status: "in_progress" }, throwOnError: true });
   await updateTask({ client, path, body: { status: "done" }, throwOnError: true });
   await checkDelivery();
+});
+
+test("phone Chat opens shared Board sheet from More, disables header Bot link, and keeps /board Tasks-only", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport({ width: 1280, height: 800 });
+  await app.open("/");
+  const client = createFauxClient(await browser.url());
+  const bot = await seedBot(client, "Mobile Board");
+  const standalone = await seedSession(client, bot.id, "Standalone mobile session");
+
+  await setSessionSettings({
+    client,
+    path: { botId: bot.id, sessionId: standalone.id },
+    body: { provider: "faux", modelId: "spawn" },
+    throwOnError: true,
+  });
+
+  const childTitle = "Mobile child session";
+
+  await sendMessage({
+    client,
+    path: { botId: bot.id, sessionId: standalone.id },
+    body: {
+      id: randomUUID(),
+      text: JSON.stringify({
+        title: childTitle,
+        message: "Child ready",
+        provider: "faux",
+        modelId: "echo",
+      }),
+    },
+    throwOnError: true,
+  });
+
+  let childId: number | undefined;
+
+  await expect
+    .poll(
+      async () => {
+        const { data } = await listSessions({ client, path: { botId: bot.id }, throwOnError: true });
+        childId = data.sessions.find((row) => row.parentId === standalone.id && row.title === childTitle)?.id;
+
+        return childId ?? 0;
+      },
+      { timeout: 15_000 },
+    )
+    .toBeGreaterThan(0);
+
+  const { data: task } = await createTask({
+    client,
+    body: { title: "Mobile board task " + randomUUID().slice(0, 6), assigneeBotId: bot.id, status: "ready" },
+    throwOnError: true,
+  });
+
+  try {
+    // Desktop and narrow viewports keep main's Board toggles without a More menu;
+    // phone keeps only a single minimal More trigger.
+    await browser.setViewport({ width: 1280, height: 800 });
+    await app.open(`/b/${bot.id}`);
+    await expect(screen.getByRole("button", "More", { exact: true })).toHaveCount(0);
+    await expect(screen.getByRole("button", { name: "Collapse Board", exact: true })).toHaveCount(1);
+
+    await browser.setViewport({ width: 800, height: 900 });
+    await app.open(`/b/${bot.id}`);
+    await expect(screen.getByRole("button", "More", { exact: true })).toHaveCount(0);
+    await expect(screen.getByRole("button", { name: /^Board(?: |$)/ })).toHaveCount(1);
+
+    await browser.setViewport({ width: 390, height: 844 });
+    await app.open(`/b/${bot.id}`);
+    await expect(screen.getByRole("button", "More", { exact: true })).toHaveCount(1);
+    await expect(screen.getByRole("button", { name: "Collapse Board", exact: true })).toHaveCount(0);
+    await expect(screen.getByRole("button", { name: "Expand Board", exact: true })).toHaveCount(0);
+    await expect(screen.getByRole("button", { name: /^Board(?: |$)/ })).toHaveCount(0);
+    await screen.getByRole("button", "More", { exact: true }).click();
+    const boardItem = screen.getByRole("menuitem", { name: /^Board(?: |$)/ });
+    await expect(boardItem).toHaveCount(1);
+    await expect(boardItem).toHaveAttribute("aria-expanded", "false");
+    await expect(screen.getByRole("menuitem", "Bot settings")).toBeVisible();
+    await expect(screen.getByRole("menuitem", "Bot settings")).toHaveText("Settings");
+    await expect(screen.getByRole("menuitem", "Artifacts")).toBeVisible();
+    await expect(screen.getByRole("menuitem", "Remote desktop")).toBeVisible();
+    await expect(screen.getByRole("menuitem", { name: /^Sessions$/ })).toHaveCount(0);
+    await expect(screen.getByRole("menuitem", "New session")).toHaveCount(0);
+    await expect(screen.getByRole("menuitem", "Main chat")).toHaveCount(0);
+    await expect(screen.getByRole("menuitem", "Automations")).toHaveCount(0);
+    await browser.keyboard.press("Escape");
+
+    // Desktop child session header still links back to Main chat.
+    await browser.setViewport({ width: 1280, height: 800 });
+    await app.open(`/b/${bot.id}/s/${standalone.id}`);
+    await browser.locator(`.dex-chat-titlebar a[href="/b/${bot.id}"]`).click();
+    await expect(browser).toHaveURL(`/b/${bot.id}`);
+
+    // Phone Chat header Bot name/avatar has no settings link and clicking it does not navigate;
+    // Bot settings remain reachable via More -> Settings (Bot settings).
+    await browser.setViewport({ width: 390, height: 844 });
+    await app.open(`/b/${bot.id}`);
+    await expect(screen.getByRole("link", `Bot settings for ${bot.name}`)).toHaveCount(0);
+    await browser.locator(".dex-chat-titlebar").getByText(bot.name, { exact: true }).click();
+    await expect(browser).toHaveURL(`/b/${bot.id}`);
+    await screen.getByRole("button", "More", { exact: true }).click();
+    await screen.getByRole("menuitem", "Bot settings").click();
+    await expect(browser).toHaveURL(`/b/${bot.id}/bot`);
+    await screen.getByRole("link", "Back").click();
+    await expect(browser).toHaveURL(`/b/${bot.id}`);
+
+    // Phone Board sheet reuses the exact same SessionRail as desktop (single Bot filter, search,
+    // child expansion, actions), preserves draft, and restores focus to More on close.
+    const composer = screen.getByRole("textbox", `Message ${bot.name}`, { exact: true });
+    await composer.fill("Keep phone draft intact");
+
+    await screen.getByRole("button", "More", { exact: true }).click();
+    await screen.getByRole("menuitem", { name: /^Board(?: |$)/ }).click();
+    const drawer = screen.getByRole("dialog", "Board");
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByRole("combobox", "Filter Board by Bot")).toHaveCount(1);
+    expect(
+      await browser.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+    ).toBeLessThanOrEqual(0);
+
+    await drawer.getByRole("combobox", "Filter Board by Bot").selectOption({ value: bot.id });
+    await expect(drawer.getByRole("link", new RegExp("Standalone mobile session"))).toBeVisible();
+    await expect(drawer.getByRole("link", new RegExp(task.title))).toBeVisible();
+
+    const expandChildren = drawer.getByRole("button", {
+      name: /Standalone mobile session, 1 child session/,
+    });
+
+    if ((await expandChildren.getAttribute("aria-expanded")) !== "true") await expandChildren.click();
+    await expect(drawer.getByRole("link", new RegExp(childTitle))).toBeVisible();
+
+    await drawer.getByRole("button", "Search Board").click();
+    await drawer.getByRole("searchbox").fill(childTitle);
+    await expect(drawer.getByRole("link", new RegExp(childTitle))).toBeVisible();
+    await drawer.getByRole("button", "Close Board search").click();
+
+    await drawer.getByRole("button", "Close Board", { exact: true }).click();
+    await expect(drawer).toBeHidden();
+    await expect(screen.getByRole("button", "More", { exact: true })).toBeFocused();
+    await expect(composer).toHaveValue("Keep phone draft intact");
+
+    // Reopen Board sheet after close and navigate to the child Session.
+    await screen.getByRole("button", "More", { exact: true }).click();
+    await screen.getByRole("menuitem", { name: /^Board(?: |$)/ }).click();
+    await expect(drawer).toBeVisible();
+    await drawer.getByRole("link", new RegExp(childTitle)).click();
+    await expect(browser).toHaveURL(`/b/${bot.id}/s/${childId}`);
+    await expect(drawer).toBeHidden();
+
+    // Standalone /board page stays identical to desktop Tasks-only Board (no extra Sessions section).
+    await app.open(`/board?bot=${bot.id}`);
+    await expect(screen.getByRole("searchbox", "Search tasks", { exact: true })).toBeVisible();
+    await expect(screen.getByRole("region", "Sessions", { exact: true })).toHaveCount(0);
+    await expect(
+      screen.getByRole("region", "Up Next", { exact: true }).getByRole("link", new RegExp(task.title)),
+    ).toBeVisible();
+    await screen.getByRole("searchbox", "Search tasks", { exact: true }).fill(task.title);
+    await expect(
+      screen.getByRole("region", "Up Next", { exact: true }).getByRole("link", new RegExp(task.title)),
+    ).toBeVisible();
+  } finally {
+    await updateTask({ client, path: { taskKey: task.key }, body: { status: "cancelled" } });
+  }
 });

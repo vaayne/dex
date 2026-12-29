@@ -142,22 +142,6 @@ test("the owner reads model pools and stale quota on desktop and phone", async (
     await expect(full).toBeVisible();
     await app.screenshot("quota-panel-dark");
 
-    // Only a collapsed touch tablet shows the compact usage ring.
-    await browser.addInitScript(() => {
-      const matchMedia = window.matchMedia.bind(window);
-
-      window.matchMedia = (query) => matchMedia(query.replace("(pointer: coarse)", "(min-width: 0px)"));
-    });
-    await browser.setViewport({ width: 834, height: 1194 });
-    await app.open(path);
-    await screen.getByRole("button", "Collapse sidebar").click();
-    await expect(quota.getByRole("img", "Quota usage ring")).toBeVisible();
-    await expect(
-      browser.locator('aside[data-compact] button[aria-label^="Quota"] .bg-red-solid'),
-    ).toHaveCount(1);
-    await app.screenshot("quota-rail-dark");
-    await browser.setViewport({ width: 1280, height: 900 });
-
     // Add a limited snapshot with an old reset time and a named remote Runner.
     await setProvider({
       client,
@@ -186,11 +170,10 @@ test("the owner reads model pools and stale quota on desktop and phone", async (
     await browser.setViewport({ width: 390, height: 844 });
     await browser.evaluate(() => localStorage.setItem("dex-theme", "light"));
     await app.open("/bots");
-    const tabs = screen.getByRole("navigation", "Primary navigation");
-    // The offline Runner sets a provider error. Quota stays in Providers on phones.
-    const settings = tabs.getByRole("link", /^Settings, 1 provider needs attention$/);
+    // The offline Runner sets a provider error on the Bots header Settings link. Quota stays in Providers on phones.
+    const settings = screen.getByRole("link", /^Settings, 1 provider needs attention$/);
     await expect(settings).toBeVisible();
-    await expect(browser.locator('div:has(> input[type="search"]) + ul[aria-label="Bots"]')).toBeVisible();
+    await expect(browser.locator('ul[aria-label="Bots"]')).toBeVisible();
     await expect(genericQuota).toHaveCount(0);
     await settings.click();
     const providers = screen.getByRole("link", "Providers", { exact: true });

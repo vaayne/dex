@@ -43,30 +43,34 @@ function androidHost(userAgent = "DexWorkspace/1 DexPlatform/Android DexShell/2"
 }
 
 test.each([
-  ["", 390, "web", "drawer"],
-  ["", 1440, "web", "split"],
-  ["iOS", 390, "iphone", "tabs"],
-  ["iOS", 820, "ipad", "split"],
-  ["Android", 390, "androidPhone", "tabs"],
-  ["Android", 820, "androidTablet", "split"],
-  ["macOS", 820, "mac", "rail"],
-  ["macOS", 1440, "mac", "split"],
-] as const)("reads the initial capabilities for %s at %i", (platform, width, shell, navigation) => {
-  androidHost(platform ? `DexWorkspace/1 DexShell/2 DexPlatform/${platform}` : "Mozilla/5.0");
-  vi.stubGlobal("innerWidth", width);
-  vi.stubGlobal("innerHeight", 900);
-  vi.stubGlobal("location", new URL("dex-local://workspace/"));
-  expect(hostCapabilities()).toMatchObject({
-    shell,
-    navigation,
-    touch: platform === "iOS" || platform === "Android",
-    revealArtifact: platform === "macOS",
-    sameDeviceDesktop: platform === "macOS",
-    directDesktopExternal: platform === "Android",
-    htmlPreview: false,
-    artifactViewer: false,
-  });
-});
+  ["", 390, 900, "web", "drawer"],
+  ["", 640, 420, "web", "split"],
+  ["", 1440, 900, "web", "split"],
+  ["iOS", 390, 900, "iphone", "tabs"],
+  ["iOS", 820, 420, "ipad", "split"],
+  ["Android", 390, 900, "androidPhone", "tabs"],
+  ["Android", 820, 420, "androidTablet", "split"],
+  ["macOS", 820, 420, "mac", "split"],
+  ["macOS", 1440, 900, "mac", "split"],
+] as const)(
+  "reads the initial capabilities for %s at %ix%i",
+  (platform, width, height, shell, navigation) => {
+    androidHost(platform ? `DexWorkspace/1 DexShell/2 DexPlatform/${platform}` : "Mozilla/5.0");
+    vi.stubGlobal("innerWidth", width);
+    vi.stubGlobal("innerHeight", height);
+    vi.stubGlobal("location", new URL("dex-local://workspace/"));
+    expect(hostCapabilities()).toMatchObject({
+      shell,
+      navigation,
+      touch: platform === "iOS" || platform === "Android",
+      revealArtifact: platform === "macOS",
+      sameDeviceDesktop: platform === "macOS",
+      directDesktopExternal: platform === "Android",
+      htmlPreview: false,
+      artifactViewer: false,
+    });
+  },
+);
 
 test.each([
   ["iphone", "tabs"],

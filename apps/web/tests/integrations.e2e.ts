@@ -195,15 +195,15 @@ test("keeps Board and Integrations above Bots and Settings in the fixed footer",
   // A global page has no Bot actions.
   await expect(screen.getByRole("button", "More", { exact: true })).toHaveCount(0);
 
-  // Chat returns to the Bots tab. The four root destinations are available there.
+  // Chat returns to the phone home screen with Workspace links and top-left Settings (no bottom tab bar).
   await browser.setViewport({ width: 390, height: 640 });
   await app.open("/b/default");
-  const primaryTabs = screen.getByRole("navigation", "Primary navigation");
-  await expect(primaryTabs).toBeHidden();
+  await expect(screen.getByRole("navigation", "Primary navigation")).toHaveCount(0);
   await screen.getByRole("link", "Back to Bots").tap();
-  await expect(primaryTabs.getByRole("link", /^Board/)).toBeVisible();
-  await expect(primaryTabs.getByRole("link", "Integrations", { exact: true })).toBeVisible();
-  await expect(primaryTabs.getByRole("link", /^Settings/)).toBeVisible();
+  const homeWorkspace = screen.getByRole("navigation", "Workspace");
+  await expect(homeWorkspace.getByRole("link", /^Board/)).toBeVisible();
+  await expect(homeWorkspace.getByRole("link", "Integrations", { exact: true })).toBeVisible();
+  await expect(screen.getByRole("link", /^Settings(?:,|$)/)).toBeVisible();
 
   // On the narrow window, Add MCP server fits without clipped choices, even with Advanced options open.
   await app.open("/integrations?section=mcp&bot=default");
@@ -314,12 +314,25 @@ test("shows an unsaved instructions draft on the mobile Bot menu", async ({ app,
     await screen.getByRole("link", "Back", { exact: true }).tap();
     await expect(browser).toHaveURL(`/b/${id}`);
 
-    // The phone header has no overflow More menu or Session artifacts button; /bots marks the unsaved draft on Bot settings.
+    // The phone header has no standalone Session artifacts button; its minimal More menu marks the
+    // unsaved draft on Settings (Bot settings), phone /bots omits per-row gears, and desktop /bots keeps them.
     const artifacts = browser.locator("main").getByRole("button", "Session artifacts", { exact: true });
     await expect(artifacts).toHaveCount(0);
-    await expect(screen.getByRole("button", "More", { exact: true })).toHaveCount(0);
-    await app.open("/bots");
-    await expect(screen.getByRole("link", /Bot settings for /)).toBeVisible();
+    const more = screen.getByRole("button", "More", { exact: true });
+    await expect(more).toHaveCount(1);
+    await more.tap();
+    const botSettingsItem = screen.getByRole("menuitem", "Bot settings", { exact: true });
+    await expect(botSettingsItem).toBeVisible();
+    await expect(botSettingsItem).toHaveText("Settings");
+    await expect(botSettingsItem.getByRole("img", "Unsaved draft", { exact: true })).toBeVisible();
+    await browser.keyboard.press("Escape");
+    await screen.getByRole("link", "Back to Bots", { exact: true }).tap();
+    await expect(browser).toHaveURL("/bots");
+    await expect(browser.locator(`main a[href="/b/${id}/bot"]`)).toHaveCount(0);
+    await browser.setViewport({ width: 800, height: 720 });
+    const botsSettingsLink = browser.locator(`main a[href="/b/${id}/bot"]`);
+    await expect(botsSettingsLink).toBeVisible();
+    await expect(botsSettingsLink.getByRole("img", "Unsaved draft", { exact: true })).toBeVisible();
   } finally {
     await fetch(`${dex}/api/bots/${id}`, { method: "DELETE" });
   }

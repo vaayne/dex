@@ -913,20 +913,28 @@ test("shows structured Task sections with Sessions above Timeline and Task conte
     await expect(browser).toHaveURL(`/board/${task.key}`);
     await expect(screen.getByRole("textbox", "Task note")).toBeVisible();
 
-    // Mobile touch viewport: single compact task strip with >= 44px tap target opens Timeline.
+    // Mobile touch viewport: single-line Chat header with no secondary Task bar or Timeline link.
     await browser.setViewport({ width: 390, height: 844 });
     await app.open(`/b/${bot.id}/s/${task.responsibleSessionId}`);
-    const mobileBar = browser.locator("[data-task-context-bar]");
-    await expect(mobileBar).toBeVisible();
-    const mobileLink = mobileBar.getByRole("link", `${task.key}: Open Task Timeline`);
-
-    const mobileHeight = await browser.evaluate(
-      () => document.querySelector("[data-task-context-bar] a")?.getBoundingClientRect().height ?? 0,
-    );
-
-    expect(mobileHeight).toBeGreaterThanOrEqual(44);
-    await mobileLink.tap();
-    await expect(browser).toHaveURL(`/board/${task.key}`);
+    await expect(browser.locator("[data-task-context-bar]")).toHaveCount(0);
+    await expect(screen.getByRole("link", `${task.key}: Open Task Timeline`)).toHaveCount(0);
+    const mobileHeader = browser.locator("header.dex-chat-titlebar");
+    await expect(mobileHeader).toBeVisible();
+    await expect(mobileHeader).not.toContainText(task.key);
+    await expect(mobileHeader).not.toContainText(bot.name);
+    const mobileMore = screen.getByRole("button", "More", { exact: true });
+    await mobileMore.click();
+    await expect(screen.getByRole("menuitem", /Timeline/)).toHaveCount(0);
+    await expect(screen.getByRole("menuitem", "Automations")).toHaveCount(0);
+    await expect(screen.getByRole("menuitem", "Main chat")).toHaveCount(0);
+    await expect(screen.getByRole("menuitem", "New session")).toHaveCount(0);
+    await expect(screen.getByRole("menuitem", "Bot settings")).toBeVisible();
+    await expect(screen.getByRole("menuitem", "Bot settings")).toHaveText("Settings");
+    await expect(screen.getByRole("menuitem", "Artifacts")).toBeVisible();
+    await expect(screen.getByRole("menuitem", /^Board(?: |$)/)).toBeVisible();
+    await screen.getByRole("menuitem", /^Board(?: |$)/).click();
+    await expect(screen.getByTestId("session-rail")).toBeVisible();
+    await expect(screen.getByRole("link", `Back to ${bot.name} Main`)).toBeVisible();
   } finally {
     await updateTask({
       client,

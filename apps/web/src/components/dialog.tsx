@@ -64,6 +64,7 @@ export function SideDrawer({
   className,
   sheet = false,
   initialFocus,
+  finalFocus,
   children,
 }: {
   open: boolean;
@@ -72,6 +73,7 @@ export function SideDrawer({
   className?: string;
   sheet?: boolean;
   initialFocus?: ComponentProps<typeof DialogContent>["initialFocus"];
+  finalFocus?: ComponentProps<typeof DialogContent>["finalFocus"];
   children: ReactNode;
 }) {
   useNativeBackOverlay(open, () => onOpenChange(false));
@@ -82,7 +84,8 @@ export function SideDrawer({
         <DrawerContent
           aria-label={title}
           initialFocus={initialFocus}
-          className="dex-session-drawer h-[92dvh] [&>[data-drawer-content]]:flex-1"
+          finalFocus={finalFocus}
+          className="dex-session-drawer h-[92dvh] pr-(--dex-safe-right) pb-(--dex-safe-bottom) pl-(--dex-safe-left) [&>[data-drawer-content]]:flex-1"
         >
           <DrawerTitle className="sr-only">{title}</DrawerTitle>
           {children}
@@ -98,6 +101,7 @@ export function SideDrawer({
         aria-label={title}
         className={className}
         initialFocus={initialFocus}
+        finalFocus={finalFocus}
       >
         <DialogTitle className="sr-only">{title}</DialogTitle>
         {children}

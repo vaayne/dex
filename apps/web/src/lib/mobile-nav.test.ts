@@ -1,22 +1,22 @@
 import { expect, test } from "vite-plus/test";
 import { formatTabBadge, isMobileTabRoot, mobileBackLabel, mobileParentRoute } from "./mobile-nav";
 
-test.each(["/bots", "/board", "/integrations", "/settings"])(
-  "keeps tabs on %s and its trailing slash",
-  (path) => {
-    expect(isMobileTabRoot(path)).toBe(true);
-    expect(isMobileTabRoot(path + "/")).toBe(true);
-    expect(isMobileTabRoot(path + "/other")).toBe(false);
-  },
-);
+test.each(["/bots"])("keeps %s and its trailing slash as the phone home root", (path) => {
+  expect(isMobileTabRoot(path)).toBe(true);
+  expect(isMobileTabRoot(path + "/")).toBe(true);
+  expect(isMobileTabRoot(path + "/other")).toBe(false);
+});
 
 test.each([
   ["/b/default", "", "/bots", "Back to Bots"],
   ["/b/default/s/42", "", "/bots", "Back to Bots"],
   ["/b/default/event/42", "?subscriptionId=feed", "/integrations/events/feed", "Back to Event"],
   ["/integrations/events/feed", "", "/integrations?section=plugins", "Back to Plugins"],
+  ["/board", "", "/bots", "Back to Bots"],
   ["/board/T-143", "", "/board", "Back to Board"],
+  ["/settings", "", "/bots", "Back to Bots"],
   ["/settings/general", "", "/settings", "Back to Settings"],
+  ["/integrations", "", "/bots", "Back to Bots"],
   ["/b/default/bot", "", "/b/default", "Back"],
   ["/b/default/integrations", "", "/b/default/bot", "Back"],
   ["/b/default/skills", "", "/b/default/bot", "Back"],

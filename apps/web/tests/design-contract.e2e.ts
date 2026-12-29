@@ -679,42 +679,61 @@ test.describe("design contracts", () => {
     expect(panel.shadow).toContain(panel.warmShadow);
   });
 
-  test("mobile navigation anchors four full-size tabs below the page", async ({ app, browser, screen }) => {
+  test("phone home mirrors the desktop sidebar without a bottom tab bar", async ({
+    app,
+    browser,
+    screen,
+  }) => {
     await browser.setViewport({ width: 390, height: 844 });
     await app.open("/bots");
-    const tabs = screen.getByRole("navigation", "Primary navigation");
-    await expect(tabs.getByRole("link")).toHaveCount(4);
-    await expect(tabs.getByRole("link", "All sessions")).toHaveCount(0);
+    await expect(screen.getByRole("navigation", "Primary navigation")).toHaveCount(0);
+    const workspace = screen.getByRole("navigation", "Workspace");
+    await expect(workspace.getByRole("link")).toHaveCount(4);
 
-    const layout = await browser.evaluate(() => {
-      const nav = document.querySelector<HTMLElement>(".dex-mobile-tabbar")!;
-      const main = document.querySelector("main")!.getBoundingClientRect();
-      const bounds = nav.getBoundingClientRect();
+    const workspaceBoxes = await browser.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('nav[aria-label="Workspace"] a')].map((link) => {
+        const rect = link.getBoundingClientRect();
 
-      return {
-        gap: bounds.top - main.bottom,
-        bottom: bounds.bottom,
-        links: [...nav.querySelectorAll("a")].map((link) => link.getBoundingClientRect().height),
-      };
-    });
+        return { y: Math.round(rect.y), width: Math.round(rect.width), height: rect.height };
+      }),
+    );
 
-    expect(layout.gap).toBe(0);
-    expect(layout.bottom).toBe(844);
+    expect(new Set(workspaceBoxes.map((b) => b.y)).size, "4 Workspace items stay in one row at 390px").toBe(
+      1,
+    );
 
-    for (const height of layout.links) expect(height).toBeGreaterThanOrEqual(44);
+    for (const box of workspaceBoxes) expect(box.height).toBeGreaterThanOrEqual(44);
 
-    await tabs.getByRole("link", /^Settings/).click();
+    // Narrow viewport wraps the 4 Workspace entries cleanly into 2x2.
+    await browser.setViewport({ width: 320, height: 640 });
+
+    const narrowRows = await browser.evaluate(
+      () =>
+        new Set(
+          [...document.querySelectorAll<HTMLElement>('nav[aria-label="Workspace"] a')].map((link) =>
+            Math.round(link.getBoundingClientRect().y),
+          ),
+        ).size,
+    );
+
+    expect(narrowRows, "4 Workspace items wrap to 2x2 on narrow 320px screens").toBe(2);
+
+    await browser.setViewport({ width: 390, height: 844 });
+    await screen.getByRole("link", /^Settings(?:,|$)/).click();
     await expect(browser).toHaveURL("/settings");
     await expect(screen.getByRole("link", "General", { exact: true })).toBeVisible();
+    await expect(screen.getByRole("link", "Integrations", { exact: true })).toHaveCount(0);
   });
 
-  test("Bots route keeps 44px controls and filters bots client-side", async ({ app, browser, screen }) => {
+  test("Bots route keeps 44px controls, centered Dex title, and workspace search", async ({
+    app,
+    browser,
+    screen,
+  }) => {
     await browser.setViewport({ width: 390, height: 844 });
     await app.open("/bots");
 
-    const search = browser.locator('input[aria-label="Search bots"]');
-
-    await expect(search).toBeVisible();
+    await expect(browser.locator('input[aria-label="Search bots"]')).toHaveCount(0);
 
     const list = browser.locator('ul[aria-label="Bots"]');
     const listLinks = browser.locator('ul[aria-label="Bots"] a[href^="/b/"]');
@@ -725,14 +744,16 @@ test.describe("design contracts", () => {
     expect(initialCount).toBeGreaterThan(0);
 
     const metrics = await browser.evaluate(() => {
-      const input = document.querySelector<HTMLElement>('input[aria-label="Search bots"]');
       const header = document.querySelector<HTMLElement>(".dex-pane-titlebar");
+      const title = header?.querySelector<HTMLElement>("span");
+      const titleRect = title?.getBoundingClientRect();
 
       return {
-        inputHeight: input?.getBoundingClientRect().height ?? 0,
-        headerButtons: header
-          ? [...header.querySelectorAll<HTMLElement>("button")].flatMap((button) => {
-              const rect = button.getBoundingClientRect();
+        titleText: title?.textContent?.trim(),
+        titleCenter: titleRect ? titleRect.x + titleRect.width / 2 : -1,
+        headerControls: header
+          ? [...header.querySelectorAll<HTMLElement>("button, a")].flatMap((el) => {
+              const rect = el.getBoundingClientRect();
 
               return rect.width > 0 && rect.height > 0 ? [{ width: rect.width, height: rect.height }] : [];
             })
@@ -740,19 +761,37 @@ test.describe("design contracts", () => {
       };
     });
 
-    expect(metrics.inputHeight, "Search bots input meets the 44px touch target").toBeGreaterThanOrEqual(44);
-    expect(metrics.headerButtons.length).toBeGreaterThan(0);
+    expect(metrics.titleText).toBe("Dex");
+    expect(Math.abs(metrics.titleCenter - 195), "Dex title is centered").toBeLessThanOrEqual(2);
+    expect(metrics.headerControls.length).toBe(2);
 
-    for (const button of metrics.headerButtons) {
-      expect(button.width, "Bots header button width meets 44px").toBeGreaterThanOrEqual(44);
-      expect(button.height, "Bots header button height meets 44px").toBeGreaterThanOrEqual(44);
+    for (const control of metrics.headerControls) {
+      expect(control.width, "Phone home header control width meets 44px").toBeGreaterThanOrEqual(44);
+      expect(control.height, "Phone home header control height meets 44px").toBeGreaterThanOrEqual(44);
     }
 
-    await search.fill("zzz-no-such-bot-query");
-    await expect(screen.getByText("No matching bots")).toBeVisible();
-    await expect(list).toHaveCount(0);
+    const newBotBox = (await screen.getByRole("button", "New bot", { exact: true }).boundingBox())!;
+    expect(newBotBox.width).toBeGreaterThanOrEqual(44);
+    expect(newBotBox.height).toBeGreaterThanOrEqual(44);
 
-    await search.fill("");
+    // Phone Bots stay in a single-column vertical list with >=44px rows.
+    const rowBoxes = await browser.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('ul[aria-label="Bots"] a[href^="/b/"]')].map((el) => {
+        const r = el.getBoundingClientRect();
+
+        return { x: Math.round(r.x), y: Math.round(r.y), height: r.height };
+      }),
+    );
+
+    expect(new Set(rowBoxes.map((b) => b.x)).size, "Phone Bots render in a single column").toBe(1);
+
+    for (const box of rowBoxes) expect(box.height).toBeGreaterThanOrEqual(44);
+
+    await screen.getByRole("button", "Search workspace").click();
+    await expect(screen.getByRole("dialog", "Search workspace")).toBeVisible();
+    await browser.locator("[cmdk-input]").fill("zzz-no-such-bot-query");
+    await expect(screen.getByText("No matching pages or Bots.")).toBeVisible();
+    await browser.keyboard.press("Escape");
     await expect(list).toBeVisible();
     await expect(listLinks).toHaveCount(initialCount);
   });

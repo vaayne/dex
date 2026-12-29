@@ -521,7 +521,7 @@ export function SessionRail({
             aria-label="Filter Board by Bot"
             className={cn(
               fieldClass,
-              "h-7 min-w-16 max-w-24 shrink rounded-dex-field px-1.5 text-xs max-sm:h-10 pointer-coarse:h-10",
+              "h-7 min-w-16 max-w-24 shrink rounded-dex-field px-1.5 text-xs max-sm:h-11 pointer-coarse:h-11",
             )}
             value={filter.bot}
             onChange={(event) => setFilter({ ...filter, bot: event.target.value, limit: 5 })}
@@ -552,7 +552,7 @@ export function SessionRail({
               }
             }}
             className={cn(
-              "size-7 shrink-0 text-muted-foreground hover:text-foreground max-sm:size-10 pointer-coarse:size-10",
+              "size-7 shrink-0 text-muted-foreground hover:text-foreground max-sm:size-11 pointer-coarse:size-11",
               searchOpen && "bg-accent text-foreground",
             )}
           >
@@ -562,7 +562,7 @@ export function SessionRail({
             <Button
               variant="ghost"
               size="sm"
-              className="h-7 shrink-0 gap-0.5 px-1 text-xs text-muted-foreground max-sm:h-10 max-sm:px-1.5 pointer-coarse:h-10 pointer-coarse:px-1.5"
+              className="h-7 shrink-0 gap-0.5 px-1 text-xs text-muted-foreground max-sm:h-11 max-sm:px-2 pointer-coarse:h-11 pointer-coarse:px-2"
               aria-label={readLabel}
               title={readLabel}
               disabled={seen.isPending || readResults.isPending}
@@ -588,7 +588,7 @@ export function SessionRail({
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  className="size-7 shrink-0 max-sm:size-10 pointer-coarse:size-10"
+                  className="size-7 shrink-0 max-sm:size-11 pointer-coarse:size-11"
                   aria-label="New task or session"
                 />
               }
@@ -634,7 +634,7 @@ export function SessionRail({
               to="/board"
               aria-label="Expand Board to full page"
               title="Expand Board to full page"
-              className="inline-flex size-7 shrink-0 items-center justify-center rounded-dex-field hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-sm:size-10 pointer-coarse:size-10"
+              className="inline-flex size-7 shrink-0 items-center justify-center rounded-dex-field hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-sm:size-11 pointer-coarse:size-11"
               onClick={(event) => {
                 const href = window.location.pathname + window.location.search;
 
@@ -649,7 +649,7 @@ export function SessionRail({
             <Button
               variant="ghost"
               size="icon-sm"
-              className="size-7 shrink-0 max-sm:size-10 pointer-coarse:size-10"
+              className="size-7 shrink-0 max-sm:size-11 pointer-coarse:size-11"
               aria-label="Close Board"
               onClick={onNavigate}
             >

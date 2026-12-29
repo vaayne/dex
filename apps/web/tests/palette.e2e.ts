@@ -119,6 +119,7 @@ test("tablet Board drawer finds history beyond Recent, returns to Main, and phon
   await title.click();
   const drawer = screen.getByRole("dialog", "Board");
   await expect(drawer).toBeHidden();
+
   const entry = screen.getByRole("button", { name: /^Board(?: |$)/ });
   await entry.click();
   await drawer.getByRole("combobox").selectOption({ value: bot.id });
@@ -146,11 +147,19 @@ test("tablet Board drawer finds history beyond Recent, returns to Main, and phon
 
   await browser.setViewport({ width: 390, height: 844 });
   await expect(entry).toHaveCount(0);
-  await screen.getByRole("button", "More", { exact: true }).click();
-  await screen.getByRole("menuitem", "Main chat").click();
+
+  const openBoardFromMore = async () => {
+    await screen.getByRole("button", "More", { exact: true }).click();
+    await screen.getByRole("menuitem", { name: /^Board(?: |$)/ }).click();
+  };
+
+  await openBoardFromMore();
+  await expect(drawer).toBeVisible();
+  await drawer.getByRole("link", `Back to ${bot.name} Main`).click();
   await expect(browser).toHaveURL(main);
-  await screen.getByRole("button", "More", { exact: true }).click();
-  await screen.getByRole("menuitem", "New session").click();
+  await openBoardFromMore();
+  await drawer.getByRole("button", "New task or session").click();
+  await screen.getByRole("button", `New session · ${bot.name}`).click();
   await expect(browser).toHaveURL(new RegExp(`${main}/s/\\d+$`));
 
   await app.open(`/sessions?bot=${bot.id}&q=${encodeURIComponent(historyTitle)}`);

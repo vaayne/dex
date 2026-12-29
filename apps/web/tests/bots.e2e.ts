@@ -112,10 +112,10 @@ test("TestUserSeesOnlyNamesAndAvatarsInPhoneBotsList", async ({ app, browser, sc
     await expect.poll(async () => (await readActivity())?.runningChannels).toBe(1);
     expect((await readActivity())?.activeSessions).toBe(0);
     await app.open("/bots");
-    await expect(screen.getByRole("searchbox", "Search bots")).toBeVisible();
-    await expect(browser.locator('div:has(> input[type="search"]) + ul[aria-label="Bots"]')).toBeVisible();
+    await expect(screen.getByRole("searchbox", "Search bots")).toHaveCount(0);
+    await expect(browser.locator('ul[aria-label="Bots"]')).toBeVisible();
 
-    // A connected channel can stay idle. The name is centered beside the static avatar.
+    // A connected channel can stay idle. The name is vertically centered beside the static 40px avatar in a single column.
     await expect(avatar).toHaveAttribute("data-avatar-state", "idle");
     await expect(avatar).toHaveAttribute("data-avatar-animated", "false");
     await expect(row).not.toContainText("running channel");
@@ -161,10 +161,12 @@ test("TestUserSeesOnlyNamesAndAvatarsInPhoneBotsList", async ({ app, browser, sc
     await expect(row.getByRole("img", { name: /unread/ })).toHaveCount(0);
     await app.screenshot("bots-phone-dark-idle-channel");
 
-    // The filter and touch link still work. Desktop still shows the channel detail.
-    const filter = screen.getByRole("searchbox", "Search bots");
-    await filter.fill("tool");
-    await expect(row).not.toContainText("tool");
+    // Global search matches by model on phone, and touch row opens Chat. Desktop keeps inline filter and channel detail.
+    await screen.getByRole("button", "Search workspace").click();
+    const searchDialog = screen.getByRole("dialog", "Search workspace");
+    await browser.locator("[cmdk-input]").fill("tool");
+    await expect(searchDialog.getByRole("option", new RegExp(bot.name))).toBeVisible();
+    await browser.keyboard.press("Escape");
     await row.tap();
     await expect(browser).toHaveURL(botHref);
     await browser.setViewport({ width: 1280, height: 800 });

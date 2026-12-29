@@ -24,18 +24,30 @@ and history.
 
 ## Workspace navigation
 
-Below 40 rem, the workspace shows four tabs on Bots, Board, Integrations,
-and Settings. The tab bar has its own row below the page scroll area. Board
-shows the attention count, with a limit of 99+ in the badge. Settings shows
-a dot for provider errors. Open overlays and the soft keyboard hide the tabs.
-Use the header Back link from a subpage. Search on Bots finds Bot names and
-Session titles across the workspace. The Bot list starts directly
-below the filter. On phones, open Settings and select Providers to see
-CLI usage. The Providers row shows a dot for provider errors only.
+Below 40 rem, phones omit any bottom tab bar on both Web and native
+iOS/Android. The `/bots` home screen mirrors the desktop sidebar in full
+screen: top-left global **Settings** (with a dot for provider errors),
+screen-centered **Dex** title, and top-right global **Search** (matching Bot
+names, models, providers, and workspace pages). Below the header sit the four
+shared Workspace entries (**Board** with attention badge, **Artifacts**,
+**Automations** with failure dot, and **Integrations**) in one equal-width row
+that wraps cleanly to `2×2` on narrow screens or large text, followed by the
+**Bots** section (`+` **New bot**) in a centered compact single-column list
+(40px avatar left-aligned beside the Bot name, trailing status/unread only when
+active, capped max-width on wide phones, no heavy cards, chevrons, per-row
+gears, or permanent inline filter box). Direct destinations return to `/bots` via `Back to Bots`,
+while deeper routes keep step-by-step Back (`/board/$taskKey` → `/board`,
+`/settings/*` → `/settings`, `/b/$botId/bot` → `/b/$botId`). On phones, open
+Settings and select Providers to see CLI usage. The Providers row shows a dot
+for provider errors only.
 
-At 40 rem and above, the sidebar or its rail provides workspace navigation.
-The rail opens a drawer when the sidebar is unavailable. The Settings entry
-opens General at these widths.
+At 40 rem (`640px`) and above, touch tablets and pointer desktops share one
+desktop layout and one two-state left sidebar (full open or completely hidden at
+`0px`, with no `52px` icon rail). Wide windows (`>= 1024px`) dock the resizable
+sidebar; narrower windows (`640–1023px`) start collapsed at `0px` and open the
+same sidebar content in an overlay drawer from the header `Show sidebar` button
+or `⌘B`. When the sidebar is hidden on any main page, the header `Show sidebar`
+button restores it. The Settings entry opens General at these widths.
 
 Providers use `AdaptiveOverlay` for setup and edits. Runners use `SettingsDrawer`.
 Provider rows show up to two limits with reset times. Prefer the highest use for
@@ -53,11 +65,11 @@ state from the Runner list. The user can close the drawer while Dex waits.
 
 ## Board and Session navigation
 
-Board (`/board`) is a single-column Task and Attention workspace across Bots.
-It shows the KPI strip, Bot filter, search, `QuickAddTask`, **Needs you**,
-**In progress**, **Waiting**, **Up Next**, **Updates**, and collapsed
-**Completed**. Opening `/sessions` redirects to `/board` with its Bot and query
-filters.
+Board (`/board`) is a single-column Task and Attention workspace across Bots,
+shared identically across desktop and mobile. It shows the KPI strip, Bot
+filter, search, `QuickAddTask`, **Needs you**, **In progress**, **Waiting**,
+**Up Next**, **Updates**, and collapsed **Completed**. Opening `/sessions`
+redirects to `/board` with its Bot and query filters.
 
 Task details (`/board/$taskKey`) use a spacious 7:3 desktop layout (`≥ 64rem`):
 structured **Result**, **Goal**, and **Acceptance criteria** sit above a
@@ -66,11 +78,16 @@ and **Links** stay pinned on the right (and appear above the Timeline on narrow
 screens). Session links open `/b/$botId/s/$sessionId`, which shows a persistent
 Task context bar with status and an `Open Task Timeline` link.
 
-The Chat rail docks at 1024 px and above with a fine pointer and at least
-840 px of space beside the left sidebar. Its default width is 320 px. Users
+The Chat rail docks at 1024 px and above (touch and mouse alike) when at least
+840 px of space is available beside the left sidebar. Its default width is 320 px. Users
 can set a width from 280 to 480 px. The layout reserves 512 px for Chat.
-On narrow windows Board opens from the Chat header into a right drawer. On
-phones it opens into a bottom drawer. Chat titles are static at all widths.
+On narrow desktop and tablet windows Board opens from the Chat header `Board`
+button (`⌘⌥B`) into a right slide-over drawer. On phones it opens from `More` →
+`Board` into a bottom sheet drawer rendering the same `SessionRail` as desktop
+(differing only in container, responsive touch targets, safe area, and close
+behavior). Chat titles are static at all widths (phone Bot name and avatar are
+non-interactive display; Bot settings live in `More` → `Settings`; desktop
+child sessions keep the Main chat link).
 The global count comes from Board. The Chat rail or drawer owns the Board
 indicator when available. The left navigation shows the count when the desktop
 rail is closed. On phones the Board tab shows it on the other root pages.
@@ -101,8 +118,18 @@ The Board, Sessions, Artifacts, Automations, and Integrations pages handle
 their own list navigation. Chat gives focus to the Composer after a Session
 change. Escape stops generation only when no overlay has focus or is open.
 
-The header's unified `More` menu is identical on Web and native: `Artifacts`,
-`Remote desktop: <Runner>` when available, `Automations`, and `Bot settings`.
+Desktop and narrow desktop/tablet Chat headers keep the `PanelRight` / `Board`
+toggle (beside `Remote desktop` when available) with no `More` menu. On phones,
+the Chat header is a single non-interactive row (`Bot avatar + Bot name` on
+Main, `Bot avatar + current Session title` on other sessions) with no secondary
+Task context bar and a single trailing `More` menu holding only `Board` (which
+opens the shared `SessionRail` bottom sheet with `+` New task/session and
+`Back to Main`), `Settings` (accessible name `Bot settings`, with unsaved-draft
+dot and `Automations` inside), `Artifacts` (sole phone entry to `/artifacts`),
+and `Desktop` / `Hide desktop` (accessible name `Remote desktop` /
+`Hide remote desktop`) only when the effective Runner is online/available
+(including `local`) or already open. Phone `/bots` rows omit per-row settings
+gears (desktop `/bots` keeps them).
 Artifacts opens `/artifacts?bot=<current Bot>`. The Workspace sidebar opens
 the shared `/artifacts` directory. On Bot sub-pages the header shows a breadcrumb instead of the
 Chat title trigger or rail toggle and omits chat-only actions.
