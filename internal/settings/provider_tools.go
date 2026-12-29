@@ -20,16 +20,20 @@ import (
 // providerToolView excludes credentials and raw discovery errors. An upstream
 // error can include request data, so only Settings exposes the diagnostic.
 type providerToolView struct {
-	GroupRuntime string `json:"groupRuntime,omitempty"`
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	API          string `json:"api"`
-	BaseURL      string `json:"baseUrl"`
-	Command      string `json:"command"`
-	Args         string `json:"args"`
-	RunnerID     string `json:"runnerId"`
-	HasAPIKey    bool   `json:"hasApiKey"`
-	ModelCount   int    `json:"modelCount"`
+	DirectoryID     string                `json:"directoryId,omitempty"`
+	APIMode         string                `json:"apiMode,omitempty"`
+	Connection      ai.ProviderConnection `json:"connection,omitzero"`
+	SessionTokenSet bool                  `json:"sessionTokenSet,omitempty"`
+	GroupRuntime    string                `json:"groupRuntime,omitempty"`
+	ID              string                `json:"id"`
+	Name            string                `json:"name"`
+	API             string                `json:"api"`
+	BaseURL         string                `json:"baseUrl"`
+	Command         string                `json:"command"`
+	Args            string                `json:"args"`
+	RunnerID        string                `json:"runnerId"`
+	HasAPIKey       bool                  `json:"hasApiKey"`
+	ModelCount      int                   `json:"modelCount"`
 	*providerModelMatches
 	ConfiguredModels []string                      `json:"configuredModels,omitempty"`
 	ModelConfigs     map[string]engine.ModelConfig `json:"modelConfigs,omitempty"`
@@ -37,7 +41,7 @@ type providerToolView struct {
 
 func toolProvider(p Provider) providerToolView {
 	return providerToolView{
-		ID: p.ID, Name: p.Name, API: p.API, BaseURL: p.BaseURL,
+		ID: p.ID, Name: p.Name, API: p.API, BaseURL: p.BaseURL, DirectoryID: p.DirectoryID, APIMode: p.APIMode, Connection: p.Connection, SessionTokenSet: p.SessionTokenSet,
 		Command: p.Command, Args: p.Args, RunnerID: p.RunnerID, GroupRuntime: p.groupRuntime,
 		HasAPIKey: p.KeySet, ModelCount: p.ModelCount,
 	}
@@ -113,6 +117,10 @@ func compactTokens(n int) string {
 }
 
 type providerToolPatch struct {
+	DirectoryID  *string                        `json:"directoryId"`
+	APIMode      *string                        `json:"apiMode"`
+	Connection   map[string]string              `json:"connection"`
+	SessionToken string                         `json:"sessionToken"`
 	ID           string                         `json:"id"`
 	Name         *string                        `json:"name"`
 	API          *string                        `json:"api"`
@@ -126,12 +134,41 @@ type providerToolPatch struct {
 }
 
 func (a providerToolPatch) apply(p Provider) Provider {
+	// Recompute only URLs derived from the saved fields. Keep custom endpoints.
+	if a.BaseURL == nil && a.Connection != nil && p.BaseURL != "" {
+		old := p.httpConfig()
+		old.BaseURL = ""
+		if derived, err := old.Endpoint(); err == nil && derived == p.BaseURL {
+			p.BaseURL = ""
+		}
+	}
 	if a.Name != nil {
 		p.Name = *a.Name
 	}
+	if a.DirectoryID != nil && p.ID == "" {
+		p.DirectoryID = *a.DirectoryID
+	}
 	if a.API != nil {
 		p.API = *a.API
+		if p.DirectoryID != "" {
+			p.APIMode = ai.APIExplicit
+		}
 	}
+	if a.APIMode != nil {
+		p.APIMode = *a.APIMode
+		if p.APIMode == ai.APIAuto && a.API == nil && p.DirectoryID != "" && p.API != "" {
+			p.API = ""
+		}
+	}
+	if a.Connection != nil {
+		fields := p.Connection.ConnectionFields()
+		for key, value := range a.Connection {
+			if target := fields[key]; target != nil {
+				*target = value
+			}
+		}
+	}
+	p.SessionToken = a.SessionToken
 	if a.BaseURL != nil {
 		p.BaseURL = *a.BaseURL
 	}
@@ -202,10 +239,21 @@ func (s *Service) ProviderTools(botID string, cli engine.CLITools, sessions *ses
 		"reasoning":       map[string]any{"type": "boolean"},
 		"input":           stringsSchema,
 	})
+	fields := map[string]any{}
+	for field := range new(ai.ProviderConnection).ConnectionFields() {
+		fields[field] = str
+	}
 	writeSchema := engine.ObjectSchema([]string{"id"}, map[string]any{
 		"id": id, "name": str, "api": str, "baseUrl": str,
-		"apiKey":  map[string]any{"type": "string", "description": "Write-only. An omitted key stays valid only for the same API and base URL. Use Settings to enter a secret outside the conversation."},
-		"command": str, "args": str, "runnerId": str, "models": stringsSchema,
+		"directoryId": str,
+		"apiMode": map[string]any{
+			"type": "string", "enum": []string{ai.APIAuto, ai.APIExplicit},
+			"description": "Directory instances only. Set auto for per-model routing. Supplying api alone pins that protocol, even if it matches the default.",
+		},
+		"connection":   engine.ObjectSchema(nil, fields),
+		"sessionToken": map[string]any{"type": "string", "description": "Write-only temporary session token."},
+		"apiKey":       map[string]any{"type": "string", "description": "Write-only. An omitted key stays valid only for the same API and base URL. Use Settings to enter a secret outside the conversation."},
+		"command":      str, "args": str, "runnerId": str, "models": stringsSchema,
 		"modelConfigs": map[string]any{"type": "object", "additionalProperties": config},
 	})
 	write := func(name, description string, mode providerSaveMode) *durable.ToolRegistration {

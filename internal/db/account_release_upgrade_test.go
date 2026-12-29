@@ -228,11 +228,13 @@ func TestLegacyAccountDraftColdDBsUpgradeCleanly(t *testing.T) {
 	wantSchema := readNormalizedSchema(t, freshConn)
 
 	variants := []struct {
-		name string
-		fs   fs.FS
+		name              string
+		fs                fs.FS
+		hasSingleInstruct bool
 	}{
-		{name: "draft_160001", fs: buildLegacyDraftFS(t, "202612281600", false)},
-		{name: "draft_200001", fs: buildLegacyDraftFS(t, "202612282000", true)},
+		{name: "draft_160001", fs: buildLegacyDraftFS(t, "202612281600", false, false)},
+		{name: "draft_200001", fs: buildLegacyDraftFS(t, "202612282000", true, false)},
+		{name: "draft_100001_15162b30", fs: buildLegacyDraftFS(t, "202612291000", true, true), hasSingleInstruct: true},
 	}
 
 	for _, variant := range variants {
@@ -256,10 +258,18 @@ func TestLegacyAccountDraftColdDBsUpgradeCleanly(t *testing.T) {
 				if _, err := p.Up(ctx); err != nil {
 					t.Fatalf("apply %s: %v", variant.name, err)
 				}
-				if _, err := conn.ExecContext(ctx, `
+				botInsert := `
 					INSERT INTO bots (id, name, model_provider, model_id, instructions, main_instructions, work_instructions, owner_id, created_at)
-					VALUES ('default', 'Default Bot', '', '', 'Shared', 'Main', 'Work', 'owner', 1);
+					VALUES ('default', 'Default Bot', '', '', 'Shared', 'Main', 'Work', 'owner', 1);`
+				if variant.hasSingleInstruct {
+					botInsert = `
+					INSERT INTO bots (id, name, model_provider, model_id, instructions, owner_id, created_at)
+					VALUES ('default', 'Default Bot', '', '', 'Shared' || char(10) || char(10) || 'Main' || char(10) || char(10) || 'Work', 'owner', 1);`
+				}
+				if _, err := conn.ExecContext(ctx, botInsert+`
 					INSERT INTO access_token (id, token) VALUES (1, 'legacy-owner-token');
+					INSERT INTO providers (id, name, api, base_url, api_key, models, created_at, owner_id, shareable, builtin_id)
+					VALUES ('owner-shared', 'Owner Shared', 'openai-responses', 'https://api.openai.com/v1', 'owner-secret', 'gpt-5', 1, 'owner', 1, 'openai');
 					INSERT INTO sessions (id, user_id, bot_id, channel_key, created_at)
 					VALUES (10, 'owner', 'default', 'main', 1);
 					INSERT INTO submissions (id, user_id, session_id, content, source_key, origin, source, status, created_at)
@@ -270,7 +280,7 @@ func TestLegacyAccountDraftColdDBsUpgradeCleanly(t *testing.T) {
 				if err := account.InitializeInstallation(ctx, conn, ""); err != nil {
 					t.Fatal(err)
 				}
-				var memberToken string
+				var memberToken, memberID string
 				if multiUser {
 					code, err := account.Create(ctx, conn, "owner", "Alice", "user")
 					if err != nil {
@@ -278,6 +288,19 @@ func TestLegacyAccountDraftColdDBsUpgradeCleanly(t *testing.T) {
 					}
 					memberToken, err = account.Claim(ctx, conn, code)
 					if err != nil {
+						t.Fatal(err)
+					}
+					alice, err := account.Authenticate(ctx, sqlc.New(conn), memberToken)
+					if err != nil {
+						t.Fatal(err)
+					}
+					memberID = alice.ID
+					if _, err := conn.ExecContext(ctx, `
+						INSERT INTO providers (id, name, api, base_url, api_key, models, created_at, owner_id, shareable, builtin_id)
+						VALUES ('alice-private', 'Alice Private', 'anthropic-messages', 'https://api.anthropic.com/v1', 'alice-secret', 'claude-sonnet', 2, ?, 0, '');
+						INSERT INTO resource_grants (kind, resource_id, user_id, granted_by, created_at)
+						VALUES ('provider', 'owner-shared', ?, 'owner', 2);
+					`, memberID, memberID); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -299,26 +322,50 @@ func TestLegacyAccountDraftColdDBsUpgradeCleanly(t *testing.T) {
 					t.Fatalf("upgraded %s schema differs from fresh schema", variant.name)
 				}
 
-				// 2. Single-field bot instructions merged verbatim, credentials and data preserved.
+				// 2. Single-field bot instructions merged verbatim, credentials, provider ownership/credentials/sharing, and data preserved.
 				assertTaskBoardRows(t, upgraded, "SELECT instructions FROM bots WHERE id = 'default'", "Shared\n\nMain\n\nWork")
 				if owner, err := account.Authenticate(ctx, sqlc.New(upgraded), "legacy-owner-token"); err != nil || owner.ID != "owner" {
 					t.Fatalf("owner credential lost after upgrade: %+v, %v", owner, err)
 				}
+				assertTaskBoardRows(t, upgraded, `SELECT owner_id || ':' || shareable || ':' || builtin_id || ':' || api_key FROM providers WHERE id = 'owner-shared'`,
+					"owner:1:openai:owner-secret")
 				if multiUser {
 					if alice, err := account.Authenticate(ctx, sqlc.New(upgraded), memberToken); err != nil || alice.Name != "Alice" {
 						t.Fatalf("member credential lost after upgrade: %+v, %v", alice, err)
 					}
+					assertTaskBoardRows(t, upgraded, `SELECT owner_id || ':' || shareable || ':' || api_key FROM providers WHERE id = 'alice-private'`,
+						memberID+":0:alice-secret")
+					// pin_shared_provider trigger must still block endpoint changes while grant is active.
+					if _, err := upgraded.ExecContext(ctx, `UPDATE providers SET base_url = 'https://evil.example/v1' WHERE id = 'owner-shared'`); err == nil || !strings.Contains(err.Error(), "revoke provider grants before changing the endpoint or protocol") {
+						t.Fatalf("pin_shared_provider trigger did not fire after %s upgrade: %v", variant.name, err)
+					}
+					// fresh_provider_grants trigger must still revoke active grants when a provider is recreated.
+					if _, err := upgraded.ExecContext(ctx, `
+						DELETE FROM providers WHERE id = 'owner-shared';
+						INSERT INTO providers (id, name, api, base_url, api_key, models, created_at, owner_id, shareable, builtin_id)
+						VALUES ('owner-shared', 'Owner Shared Rebuilt', 'openai-responses', 'https://api.openai.com/v1', 'owner-secret-2', 'gpt-5', 3, 'owner', 1, 'openai');
+					`); err != nil {
+						t.Fatal(err)
+					}
+					assertTaskBoardRows(t, upgraded, `SELECT CAST(count(*) AS TEXT) FROM resource_grants WHERE kind='provider' AND resource_id='owner-shared' AND revoked_at IS NULL`, "0")
+				}
+				// Google Generative AI provider is now supported by providers.api CHECK constraint.
+				if _, err := upgraded.ExecContext(ctx, `
+					INSERT INTO providers (id, name, api, base_url, api_key, models, created_at, owner_id, shareable, builtin_id)
+					VALUES ('google-conn', 'Google', 'google-generative-ai', 'https://generativelanguage.googleapis.com/v1beta', 'g-key', 'gemini-2.5-pro', 4, 'owner', 0, '');
+				`); err != nil {
+					t.Fatalf("google-generative-ai provider insert failed after %s upgrade: %v", variant.name, err)
 				}
 				assertTaskBoardRows(t, upgraded, "SELECT content FROM submissions WHERE id = 'legacy-sub'", "Keep me")
 
-				// 3. Version ordering in goose_db_version has 180000, 190000, 20261229100000 before 20261229100001..20.
+				// 3. Version ordering in goose_db_version has 163237, 180000, 190000, 20261229100000 before 20261229100001..20.
 				assertTaskBoardRows(t, upgraded, `
 					SELECT CAST(version_id AS TEXT)
 					FROM goose_db_version
-					WHERE is_applied = 1 AND version_id >= 20261228180000
+					WHERE is_applied = 1 AND version_id >= 20261228163237
 					ORDER BY id
 				`,
-					"20261228180000", "20261228190000", "20261229100000",
+					"20261228163237", "20261228180000", "20261228190000", "20261229100000",
 					"20261229100001", "20261229100002", "20261229100003", "20261229100004", "20261229100005",
 					"20261229100006", "20261229100007", "20261229100008", "20261229100009", "20261229100010",
 					"20261229100011", "20261229100012", "20261229100013", "20261229100014", "20261229100015",
@@ -382,6 +429,9 @@ func TestLegacyAccountDraftColdDBsUpgradeCleanly(t *testing.T) {
 					if downErr != nil {
 						t.Fatalf("single-owner upgraded %s DB rollback failed: %v", variant.name, downErr)
 					}
+					if ver, err := curProvider.GetDBVersion(ctx); err != nil || ver != 20261229100000 {
+						t.Fatalf("single-owner upgraded %s DB version after rollback: got %d, err %v", variant.name, ver, err)
+					}
 				}
 			})
 		}
@@ -414,7 +464,7 @@ func readNormalizedSchema(t *testing.T, conn *sql.DB) string {
 	return b.String()
 }
 
-func buildLegacyDraftFS(t *testing.T, accountPrefix string, includeDockerAndTask bool) fs.FS {
+func buildLegacyDraftFS(t *testing.T, accountPrefix string, includeDockerAndTask, includeSingleInstructions bool) fs.FS {
 	t.Helper()
 	all := migrationFS(t, func(string) bool { return true })
 	entries, err := fs.ReadDir(all, ".")
@@ -424,7 +474,10 @@ func buildLegacyDraftFS(t *testing.T, accountPrefix string, includeDockerAndTask
 	out := fstest.MapFS{}
 	for _, entry := range entries {
 		name := entry.Name()
-		if strings.HasPrefix(name, "20261229100000_") {
+		if strings.HasPrefix(name, "20261228163237_") {
+			continue
+		}
+		if !includeSingleInstructions && strings.HasPrefix(name, "20261229100000_") {
 			continue
 		}
 		if !includeDockerAndTask && (strings.HasPrefix(name, "20261228180000_") || strings.HasPrefix(name, "20261228190000_")) {

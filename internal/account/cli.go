@@ -173,6 +173,10 @@ func (c *Chat) cliDispatchScope(ctx context.Context, q *sqlc.Queries, request en
 		if request.Source != "dex:"+request.Ref.BotID+"/dream/"+request.RequestID {
 			return s, sqlc.Provider{}, ErrDenied
 		}
+	case "":
+		if request.EntryKind != "dex.task_wake" {
+			return s, sqlc.Provider{}, ErrDenied
+		}
 	case "automation", "task", "event", "parent", "child", "telegram", "feishu", "wechat":
 	default:
 		return s, sqlc.Provider{}, ErrDenied
@@ -203,9 +207,13 @@ func (c *Chat) cliDispatchScope(ctx context.Context, q *sqlc.Queries, request en
 		if err := CheckEventGrant(ctx, q, s.UserID, s.BotID, request.AccountGrant); err != nil {
 			return s, sqlc.Provider{}, err
 		}
-	case "task":
-		if _, err := CheckTaskDelivery(ctx, q, s, request.RequestID); err != nil {
+	case "task", "":
+		grant, err := CheckTaskDelivery(ctx, q, s, request.RequestID)
+		if err != nil {
 			return s, sqlc.Provider{}, err
+		}
+		if request.Origin == "" && grant != request.AccountGrant {
+			return s, sqlc.Provider{}, ErrDenied
 		}
 	default:
 		personal, err := q.IsPersonalAccountSession(ctx, sqlc.IsPersonalAccountSessionParams{SessionID: s.ID, UserID: c.user})

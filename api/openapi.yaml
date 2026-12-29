@@ -6422,6 +6422,11 @@ components:
           type: array
           description: Built-in provider endpoints that take an API key.
           items: { $ref: "#/components/schemas/ProviderInfo" }
+        protocols:
+          type: object
+          additionalProperties: {
+            $ref: "#/components/schemas/ProviderProtocol",
+          }
         apis:
           type: object
           description: The APIs of custom providers, ID → name.
@@ -7158,6 +7163,47 @@ components:
         contextBreakdown: { $ref: "#/components/schemas/CLIContextBreakdown" }
         resources: { $ref: "#/components/schemas/CLIResources" }
 
+    ConnectionField:
+      type: object
+      required: [key, label]
+      properties:
+        key:
+          type: string
+          enum: [
+            region,
+            accessKeyId,
+            deployment,
+            apiVersion,
+            accountId,
+            gatewayId,
+            resource,
+          ]
+        label: { type: string }
+        required: { type: boolean }
+        address: {
+          type: boolean,
+          description: Required when the base URL is empty.,
+        }
+        defaultValue: { type: string }
+
+    ProviderProtocol:
+      type: object
+      x-go-type: engine.ProviderProtocol
+      required: [name, discovery]
+      properties:
+        name: { type: string }
+        discovery: { type: boolean }
+        default: { type: boolean }
+        requiresKey: { type: boolean }
+        example: { type: string }
+        hint: { type: string }
+        keyLabel: { type: string }
+        accessKeyLabel: { type: string }
+        sessionTokenLabel: { type: string }
+        fields:
+          type: array
+          items: { $ref: "#/components/schemas/ConnectionField" }
+
     CatalogProvider:
       type: object
       x-go-type: engine.CatalogProvider
@@ -7167,6 +7213,9 @@ components:
         name: { type: string }
         baseUrl: { type: string }
         package: { type: string }
+        fields:
+          type: array
+          items: { $ref: "#/components/schemas/ConnectionField" }
         api: { type: string }
         env:
           type: array
@@ -7189,7 +7238,15 @@ components:
       required: [id, name, api, baseUrl, keySet, models]
       properties:
         directoryId: { type: string }
+        apiMode:
+          type: string
+          description: Directory protocol selection. auto selects by model. explicit pins the supplied API. Absent on historical records with unknown origin.
         connection: { $ref: "#/components/schemas/ProviderConnection" }
+        setupApi: {
+          type: string,
+          description: Suggested protocol for an incomplete migrated endpoint.,
+        }
+        legacyRoute: { type: boolean }
         sessionTokenSet: { type: boolean }
         id: { type: string }
         generation: { type: string, description: Opaque CLI registration ID. }
@@ -7230,6 +7287,9 @@ components:
       required: [api]
       properties:
         directoryId: { type: string }
+        apiMode:
+          type: string
+          description: Directory protocol selection. auto selects by model. explicit pins the supplied API. Absent on historical records with unknown origin.
         connection: { $ref: "#/components/schemas/ProviderConnection" }
         sessionToken: {
           type: string,

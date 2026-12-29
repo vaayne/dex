@@ -50,7 +50,7 @@ func (t providerTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	if err != nil {
 		return nil, err
 	}
-	enhanced := p.HostNetwork != 0 && (p.DirectoryID != "" || p.Api == "azure-openai" || p.Api == "bedrock-converse-stream")
+	enhanced := p.HostNetwork != 0 && (p.DirectoryID != "" || p.Api == "azure-openai" || p.Api == "bedrock-converse-stream" || p.Api == "google-generative-ai")
 	var out *http.Request
 	if enhanced {
 		prefix := strings.TrimRight(p.BaseUrl, "/") + "/"

@@ -42,7 +42,9 @@ func TestUserReceivesJSONProviderResults(t *testing.T) {
 			defer srv.Close()
 			models := relayModels(t, tc.api, srv.URL)
 			// When the caller asks for a completion.
-			got := models.CompleteSimple(t.Context(), models.GetModel("local", "test"), ai.Context{
+			model := models.GetModel("local", "test")
+			model.Capabilities.SupportsImages = true
+			got := models.CompleteSimple(t.Context(), model, ai.Context{
 				Tools: []ai.ToolSchema{{Name: "find", Parameters: ai.JSONObject{"type": "object"}}},
 				Messages: []ai.Message{
 					ai.UserMessage{Content: ai.UserContentBlocks{ai.TextContent{Text: "hi"}, ai.ImageContent{MimeType: "image/png", Data: "YWJj"}}},
@@ -294,7 +296,7 @@ func TestUserClaudeContinuesAfterSignedAnswer(t *testing.T) {
 	// When the next turn has no tool reference for the earlier block.
 	got := models.CompleteSimple(t.Context(), models.GetModel("local", "test"), ai.Context{Messages: []ai.Message{
 		ai.UserMessage{Content: ai.UserText("start")},
-		ai.AssistantMessage{Content: []ai.AssistantContentBlock{ai.ThinkingContent{Thinking: "prior", ThinkingSignature: "opaque"}, ai.TextContent{Text: "answer"}}},
+		ai.AssistantMessage{Provider: "local", API: ai.APIAnthropicMessages, Model: "test", Content: []ai.AssistantContentBlock{ai.ThinkingContent{Thinking: "prior", ThinkingSignature: "opaque"}, ai.TextContent{Text: "answer"}}},
 		ai.UserMessage{Content: ai.UserText("next")}}})
 	// Then the answer can continue without fabricating a tool call.
 	if got.StopReason != ai.StopReasonStop {
@@ -325,7 +327,7 @@ func TestUserOpenCodeGoCompletionHeaders(t *testing.T) {
 	for _, id := range []string{"deepseek-v4.1-flash", "gpt-5.4", "claude-sonnet-4"} {
 		t.Run(id, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if values := r.Header.Values("x-opencode-session"); len(values) != 1 || values[0] != "conversation" {
+				if values := r.Header.Values("x-opencode-session"); len(values) != 1 || values[0] != "stale" {
 					t.Errorf("unexpected session headers %q", values)
 				}
 				if r.Header.Get("X-Trace") != "trace" || r.Header.Get("Accept") != "application/json" {
@@ -342,9 +344,108 @@ func TestUserOpenCodeGoCompletionHeaders(t *testing.T) {
 			// When a non-streaming completion has a conflicting request header.
 			headers := map[string]string{"X-OpenCode-Session": "stale", "X-Trace": "trace"}
 			got := models.CompleteSimple(t.Context(), models.GetModel("custom", id), ai.Context{Messages: []ai.Message{ai.UserMessage{Content: ai.UserText("summary")}}}, ai.StreamOptions{SessionID: "conversation", Headers: headers})
-			// Then the session wins only on the outgoing HTTP request.
+			// Then the explicit request header wins only on the outgoing HTTP request.
 			if got.FailureResponse == nil || got.FailureResponse.Status != http.StatusBadRequest || headers["X-OpenCode-Session"] != "stale" || model.ProviderMeta.Headers["X-Opencode-Session"] != "model" {
 				t.Fatalf("unexpected result or mutated headers: %s", got.ErrorMessage)
+			}
+		})
+	}
+}
+
+func TestUserControlsOpenCodeSessionHeader(t *testing.T) {
+	t.Parallel()
+	for _, directory := range []string{"opencode", "opencode-go"} {
+		root := "https://opencode.ai/inference/"
+		if directory == "opencode-go" {
+			root += "go/"
+		}
+		official := root + "openai/v1"
+		for _, tc := range []struct {
+			base, mode string
+			headers    map[string]string
+			want       string
+		}{
+			{official, ai.APIAuto, nil, "conversation"},
+			{root + "anthropic/v1", ai.APIExplicit, nil, "conversation"},
+			{root + "anthropic", ai.APIExplicit, nil, "conversation"},
+			{root + "custom", ai.APIExplicit, nil, ""},
+			{"https://custom.invalid/v1", ai.APIAuto, nil, ""},
+			{root + "custom", ai.APIAuto, nil, ""},
+			{"https://opencode.ai.invalid/inference/go/openai/v1", ai.APIExplicit, nil, ""},
+			{official, ai.APIExplicit, map[string]string{"x-OPENCODE-session": ""}, ""},
+			{official, ai.APIExplicit, map[string]string{"x-OPENCODE-session": "override"}, "override"},
+			{official, ai.APIExplicit, nil, "conversation"},
+		} {
+			var c *ai.Catalog
+			id, api, path := "gpt-5.6-luna", ai.APIOpenAICompletions, "/chat/completions"
+			if tc.mode == ai.APIAuto {
+				path = "/responses"
+			} else if strings.HasPrefix(tc.base, root+"anthropic") {
+				id, api, path = "claude-haiku-5-5", ai.APIAnthropicMessages, "/messages"
+			}
+			m, _ := c.ResolveModel(id, ai.ModelOptions{DirectoryID: directory, ProviderID: "custom", BaseURL: tc.base, API: api, APIMode: tc.mode})
+			models := ai.CreateModels()
+			models.SetProvider(ai.CreateProvider(ai.CreateProviderOptions{ID: "custom", API: ai.StreamProvider, Models: []*ai.Model{m}}))
+			client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				if r.URL.String() != tc.base+path || r.Header.Get("x-opencode-session") != tc.want || tc.want == "" && len(r.Header.Values("x-opencode-session")) != 0 {
+					t.Errorf("wrong destination or session header at %s", r.URL)
+				}
+				return &http.Response{StatusCode: http.StatusTemporaryRedirect, Header: http.Header{"Location": {"https://other.invalid/"}}, Body: http.NoBody}, nil
+			})}
+			got := models.CompleteSimple(t.Context(), models.GetModel("custom", m.ID), ai.Context{Messages: []ai.Message{ai.UserMessage{Content: ai.UserText("local")}}}, ai.StreamOptions{Fetch: client, SessionID: "conversation", Headers: tc.headers})
+			models.Close()
+			if got.FailureResponse == nil || got.FailureResponse.Status != http.StatusTemporaryRedirect {
+				t.Errorf("expected blocked redirect: %s", got.ErrorMessage)
+			}
+		}
+	}
+}
+
+func TestUserContinuesAfterSwitchingSignedModel(t *testing.T) {
+	t.Parallel()
+	// Given a signed response followed by a tool result.
+	for _, tc := range []struct {
+		name, provider, id string
+		source, target     ai.API
+	}{
+		{"google-claude", "local", "test", ai.APIGoogleGenerativeAI, ai.APIAnthropicMessages},
+		{"google-chat", "local", "test", ai.APIGoogleGenerativeAI, ai.APIOpenAICompletions},
+		{"google-responses", "local", "test", ai.APIGoogleGenerativeAI, ai.APIOpenAIResponses},
+		{"other-instance", "other", "test", ai.APIAnthropicMessages, ai.APIAnthropicMessages},
+		{"other-model", "local", "old", ai.APIAnthropicMessages, ai.APIAnthropicMessages},
+		{"unknown-source", "", "", "", ai.APIAnthropicMessages},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prior := ai.AssistantMessage{Provider: tc.provider, Model: tc.id, API: tc.source, Content: []ai.AssistantContentBlock{
+				ai.ThinkingContent{Thinking: "private-plan", ThinkingSignature: "YWJj"},
+				ai.TextContent{Text: "visible-answer", TextSignature: "ZGVm"},
+				ai.ToolCall{ID: "call_a", Name: "lookup", Arguments: ai.JSONObject{"key": "value"}, ThoughtSignature: "Z2hp"},
+			}}
+			// When a different account, API or model continues the conversation.
+			models := relayModels(t, tc.target, "https://local.invalid/v1")
+			client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				raw, err := io.ReadAll(r.Body)
+				if err != nil {
+					return nil, err
+				}
+				// Then the answer, tool and result survive without foreign reasoning or signatures.
+				for _, secret := range []string{"private-plan", "YWJj", "ZGVm", "Z2hp"} {
+					if strings.Contains(string(raw), secret) {
+						t.Error("foreign thinking or signature in request")
+					}
+				}
+				for _, part := range []string{"visible-answer", "lookup", "call_a", "found-item"} {
+					if !strings.Contains(string(raw), part) {
+						t.Errorf("missing %s", part)
+					}
+				}
+				return &http.Response{StatusCode: http.StatusBadRequest, Body: http.NoBody}, nil
+			})}
+			result := models.CompleteSimple(t.Context(), models.GetModel("local", "test"), ai.Context{Messages: []ai.Message{
+				ai.UserMessage{Content: ai.UserText("go")}, prior, ai.ToolResultMessage{ToolCallID: "call_a", ToolName: "lookup", Content: ai.UserContentBlocks{ai.TextContent{Text: "found-item"}}},
+			}}, ai.StreamOptions{Fetch: client})
+			if result.FailureResponse == nil {
+				t.Fatalf("request blocked: %s", result.ErrorMessage)
 			}
 		})
 	}

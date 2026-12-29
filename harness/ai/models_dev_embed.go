@@ -1,4 +1,4 @@
-package engine
+package ai
 
 import (
 	"bytes"
@@ -13,10 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
-
-	"github.com/vaayne/dex/harness/ai"
 )
 
 //go:embed catalog/*.json.gz
@@ -44,7 +41,7 @@ func readCatalog(r io.Reader) ([]byte, error) {
 }
 
 func readCatalogFile(path string) ([]byte, error) {
-	f, err := os.Open(path) //nolint:gosec // The path is fixed within the configured data directory.
+	f, err := os.Open(path) //nolint:gosec // The host supplies the cache file path.
 	if err != nil {
 		return nil, err
 	}
@@ -70,43 +67,22 @@ var embeddedModelsDev = sync.OnceValues(func() (modelsDevCacheFile, bool) {
 			latest = file
 		}
 	}
+	// The embedded fallback predates this Pi 1.12 model. Never amend a live directory response.
+	const id = "gemini-robotics-er-2-preview"
+	if latest.FetchedAt > 0 && !slices.ContainsFunc(latest.Models, func(m CatalogModel) bool { return m.Provider == "google" && m.ModelID == id }) {
+		latest.Models = append(latest.Models, CatalogModel{
+			Provider: "google", ModelID: id, ID: "google/" + id, Name: "Gemini Robotics-ER 2 Preview",
+			ContextWindow: 131072, MaxOutputTokens: 65536, Reasoning: true, Input: []string{ModelInputText, ModelInputImage},
+			MaxThinking: ThinkingLevelHigh, ThinkingLevelMap: ThinkingLevelMap{ThinkingOff: nil},
+		})
+	}
 	return latest, latest.FetchedAt > 0
 })
-
-// EmbeddedBuiltinProvider returns the frozen endpoint and offline models for a built-in ID.
-func EmbeddedBuiltinProvider(id string) (ProviderSettings, bool) {
-	base, protocol, ok := ai.LegacyProvider(id)
-	if !ok || base == "" {
-		return ProviderSettings{}, false
-	}
-	out := ProviderSettings{ID: id, Name: id, BaseURL: base, API: string(protocol)}
-	if out.API == "anthropic-messages" {
-		out.BaseURL = strings.TrimRight(out.BaseURL, "/")
-		if !strings.HasSuffix(out.BaseURL, "/v1") {
-			out.BaseURL += "/v1"
-		}
-	}
-	snapshot, _ := embeddedModelsDev()
-	for _, spec := range snapshot.Models {
-		if spec.Provider == id && spec.ModelID != "" && !strings.Contains(spec.ModelID, ",") {
-			out.Models = append(out.Models, spec.ModelID)
-		}
-	}
-	slices.Sort(out.Models)
-	out.Models = slices.Compact(out.Models)
-	for _, provider := range snapshot.Providers {
-		if provider.ID == id && provider.Name != "" {
-			out.Name = provider.Name
-			break
-		}
-	}
-	return out, len(out.Models) != 0
-}
 
 // BuildModelsDevSnapshot updates the ignored build resource, using an embedded
 // snapshot when the directory is offline.
 func BuildModelsDevSnapshot(ctx context.Context, path string) error {
-	s := modelsDevStore{url: defaultModelsDevURL, client: modelsDevClient()}
+	s := Catalog{url: DefaultModelsDevURL, client: modelsDevClient()}
 	if !s.SyncIfStale(ctx) {
 		if _, ok := embeddedModelsDev(); ok {
 			slog.Info("Using the embedded models.dev snapshot")
@@ -135,9 +111,10 @@ func BuildModelsDevSnapshot(ctx context.Context, path string) error {
 
 func (c *Catalog) Directory() []CatalogProvider {
 	out := []CatalogProvider{}
-	if c.modelsDev != nil {
-		if snap := c.modelsDev.snap.Load(); snap != nil {
+	if c != nil {
+		if snap := c.snap.Load(); snap != nil {
 			for _, p := range snap.providers {
+				p.Env = slices.Clone(p.Env)
 				out = append(out, directoryProtocol(p))
 			}
 		}

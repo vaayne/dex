@@ -77,3 +77,57 @@ func TestUserProviderMigrationKeepsRoutesAndReferences(t *testing.T) {
 		}
 	}
 }
+
+func TestUserGoogleMigrationPreservesConnectionFields(t *testing.T) {
+	t.Parallel()
+	// Given a connection with all fields introduced by the previous migration.
+	ctx := t.Context()
+	conn, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "control.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	migrator, err := goose.NewProvider(goose.DialectSQLite3, conn, migrationFS(t, func(string) bool { return true }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := migrator.UpTo(ctx, 20261228160000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(ctx, `INSERT INTO providers (id,name,api,created_at,directory_id,legacy_route,connection,session_token,api_key) VALUES ('old','Old','bedrock-converse-stream',1,'amazon-bedrock','amazon-bedrock','{"region":"us-west-2"}','fake-session','fake-key')`); err != nil {
+		t.Fatal(err)
+	}
+	readRow := func(id string) [15]string {
+		t.Helper()
+		var out [15]string
+		if err := conn.QueryRowContext(ctx, `
+			SELECT id, name, api, base_url, api_key, models, CAST(created_at AS TEXT), command, runner_id, args,
+			       model_configs, directory_id, legacy_route, connection, session_token
+			FROM providers WHERE id = ?
+		`, id).Scan(
+			&out[0], &out[1], &out[2], &out[3], &out[4], &out[5], &out[6], &out[7], &out[8], &out[9],
+			&out[10], &out[11], &out[12], &out[13], &out[14],
+		); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	before := readRow("old")
+	// When a Google account is added after the upgrade.
+	if _, err := migrator.UpTo(ctx, 20261228163237); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(ctx, `INSERT INTO providers (id,name,api,created_at) VALUES ('new','New','google-generative-ai',2)`); err != nil {
+		t.Fatal(err)
+	}
+	// Then the old account survives, and a downgrade cannot silently discard either account.
+	if _, err := migrator.Down(ctx); err == nil {
+		t.Fatal("downgrade discarded an unsupported connection")
+	}
+	if after := readRow("old"); before != after {
+		t.Fatalf("old connection changed: got %v, want %v", after, before)
+	}
+	if got := readRow("new"); got[2] != "google-generative-ai" {
+		t.Fatalf("Google connection lost: %v", got)
+	}
+}

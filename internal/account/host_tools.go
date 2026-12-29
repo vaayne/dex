@@ -47,6 +47,16 @@ func (c *Chat) openHostExecutionForRunner(ctx context.Context, call engine.TaskC
 	if runnerID == "" {
 		return c.openHostExecution(ctx, call, extra, all)
 	}
+	var auth chatAuthorization
+	if json.Unmarshal([]byte(call.AccountGrant), &auth) == nil {
+		binding := auth.Runner
+		if auth.CLI != nil {
+			binding = auth.CLI.Runner
+		}
+		if binding.TaskID != "" && binding.ID == runnerID {
+			return c.openHostExecution(ctx, call, extra, all)
+		}
+	}
 	var snapshot vault.Snapshot
 	s, err := c.q.RuntimeSession(ctx, sqlc.RuntimeSessionParams{
 		RuntimeID: call.BotID, ExecutionID: sql.NullInt64{Int64: call.ConversationID, Valid: true},
@@ -61,6 +71,7 @@ func (c *Chat) openHostExecutionForRunner(ctx context.Context, call engine.TaskC
 		return nil, snapshot, nil, err
 	}
 	var handle runner.Handle
+	var execCwd string
 	if runnerID == runner.LocalID {
 		if _, err := accountAdminEpoch(ctx, c.q, c.user); err != nil {
 			return nil, snapshot, nil, err
@@ -80,6 +91,12 @@ func (c *Chat) openHostExecutionForRunner(ctx context.Context, call engine.TaskC
 		}
 		if c.hostEnvs == nil {
 			return nil, snapshot, nil, ErrDenied
+		}
+		execCwd = s.Cwd
+		if execCwd == "" {
+			if cfg, cfgErr := c.q.GetTaskEphemeralConfig(ctx, taskBinding.TaskID); cfgErr == nil {
+				execCwd = cfg.Workdir
+			}
 		}
 		handle, err = c.hostEnvs.Open(runner.WithSession(ctx, s.ID), s.BotID, runnerID)
 		if err == nil {
@@ -137,7 +154,7 @@ func (c *Chat) openHostExecutionForRunner(ctx context.Context, call engine.TaskC
 			maps.Copy(vars, resolved)
 		}
 	}
-	execution, err := handle.Env(ctx, "", vars)
+	execution, err := handle.Env(ctx, execCwd, vars)
 	if err != nil {
 		release()
 		return nil, snapshot, nil, err
@@ -339,7 +356,10 @@ func (c *Chat) openHostTool(ctx context.Context, call engine.TaskContext) (runne
 		return handle, cwd, nil
 	}
 	if binding.TaskID != "" {
-		if c.hostEnvs == nil || auth.CLI != nil || s.ID != binding.TaskSessionID {
+		if c.hostEnvs == nil || s.ID != binding.TaskSessionID {
+			return nil, "", ErrDenied
+		}
+		if auth.CLI != nil && auth.CLI.Cwd != "" && s.Cwd != auth.CLI.Cwd {
 			return nil, "", ErrDenied
 		}
 		active, err := sessionRunnerGrant(ctx, c.q, s)

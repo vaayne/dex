@@ -2,12 +2,13 @@ package engine
 
 import (
 	"compress/gzip"
+	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
-
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/vaayne/dex/harness/ai"
 )
@@ -68,9 +69,7 @@ func TestUserCustomModelCapabilitiesAutoCompleteAndOverride(t *testing.T) {
 	if fetches.Load() != 1 {
 		t.Fatalf("fetches = %d, want 1", fetches.Load())
 	}
-	stale := *catalog.modelsDev.snap.Load()
-	stale.fetchedAt = time.Now().Add(-25 * time.Hour)
-	catalog.modelsDev.snap.Store(&stale)
+	catalog.modelsDev = reloadExpiredCatalog(t, dataDir, modelsDevServer.URL)
 	catalog.SyncModelsDev(t.Context())
 	if fetches.Load() != 2 {
 		t.Fatalf("stale sync fetches = %d, want 2", fetches.Load())
@@ -166,4 +165,34 @@ func TestUserUpstreamModelsRespectExplicitFieldsAndOverridePriority(t *testing.T
 	if m := catalog.Models.GetModel("gw", "user-wins"); m == nil || m.Capabilities.ContextWindow != 200000 || m.Capabilities.MaxOutputTokens != 16384 || !m.ProviderMeta.Reasoning || !m.Capabilities.SupportsImages {
 		t.Fatalf("user-wins = %+v", m)
 	}
+}
+
+func writeCatalogCache(t *testing.T, dir string, raw []byte) {
+	t.Helper()
+	path := filepath.Join(dir, "cache", "models-dev.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func reloadExpiredCatalog(t *testing.T, dir, url string) *modelsDevStore {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(dir, "cache", "models-dev.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cache map[string]any
+	if err := json.Unmarshal(raw, &cache); err != nil {
+		t.Fatal(err)
+	}
+	cache["fetchedAt"] = 1
+	raw, err = json.Marshal(cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeCatalogCache(t, dir, raw)
+	return newModelsDevStore(dir, url, false)
 }

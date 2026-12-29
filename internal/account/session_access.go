@@ -154,17 +154,17 @@ func resolveSessionInput(ctx context.Context, q *sqlc.Queries, user string, s sq
 	}
 	model := engine.ModelRef{Provider: s.ModelProvider, ModelID: s.ModelID}
 	thinking := s.ThinkingLevel
-	if model == (engine.ModelRef{}) && s.ChannelKey != session.MainKey {
+	if model == (engine.ModelRef{}) && bot.OwnerID == user {
+		model = engine.ModelRef{Provider: bot.ModelProvider, ModelID: bot.ModelID}
+		thinking = bot.ThinkingLevel
+	}
+	if model == (engine.ModelRef{}) && s.ChannelKey != session.MainKey && bot.OwnerID != user {
 		main, err := q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{UserID: user, BotID: s.BotID, ChannelKey: session.MainKey})
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return engine.Ref{}, engine.Input{}, err
 		}
 		model = engine.ModelRef{Provider: main.ModelProvider, ModelID: main.ModelID}
 		thinking = main.ThinkingLevel
-	}
-	if model == (engine.ModelRef{}) && bot.OwnerID == user {
-		model = engine.ModelRef{Provider: bot.ModelProvider, ModelID: bot.ModelID}
-		thinking = bot.ThinkingLevel
 	}
 	ref := engine.Ref{BotID: runtime, ID: s.ExecutionID.Int64}
 	input := engine.Input{Model: model, Instructions: bot.Instructions, Kind: "message", Origin: "web",

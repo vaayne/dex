@@ -1,19 +1,14 @@
 package engine
 
 import (
-	"cmp"
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"net/http"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
-	"time"
 	"uuid"
 
 	"github.com/vaayne/dex/harness/ai"
@@ -23,6 +18,7 @@ import (
 )
 
 type ProviderSettings struct {
+	APIMode      string
 	DirectoryID  string
 	LegacyRoute  string
 	Connection   ProviderConnection
@@ -225,47 +221,14 @@ func (c *Catalog) ConfigureAsync(ctx context.Context, providers []ProviderSettin
 func (c *Catalog) registerBuiltins(settings map[string]ProviderSettings) {
 	ids := map[string][]string{}
 	keys := map[string]string{}
-	var providers map[string]map[string]modelSpec
-	if c.modelsDev != nil {
-		if snap := c.modelsDev.snap.Load(); snap != nil {
-			providers = snap.byProvider
-		}
-	}
 	for id := range c.builtins {
 		ids[id] = nil
 	}
 	for id, p := range settings {
 		keys[id] = p.APIKey
 		ids[id] = p.Models
-		if len(p.Models) == 0 && p.APIKey != "" {
-			ids[id] = slices.Sorted(maps.Keys(providers[id]))
-		}
 	}
-	ai.RegisterProviders(c.Models, ids, keys, noProviderEnv, func(m *ai.Model) {
-		spec, ok := providers[m.ProviderID()][m.ID]
-		if !ok {
-			return
-		}
-		m.DisplayName = spec.Name
-		m.Input = slices.Clone(spec.Input)
-		m.Capabilities.ContextWindow = spec.ContextWindow
-		m.Capabilities.MaxOutputTokens = spec.MaxOutputTokens
-		m.Capabilities.SupportsImages = slices.Contains(m.Input, ai.ModelInputImage)
-		if spec.ToolCall != nil {
-			m.Capabilities.SupportsToolUse = *spec.ToolCall
-		}
-		m.ProviderMeta.Reasoning = spec.Reasoning
-		switch {
-		case !spec.Reasoning:
-			m.Capabilities.MaxThinking = ""
-			m.ThinkingLevelMap = nil
-		case spec.MaxThinking != "":
-			m.Capabilities.MaxThinking = spec.MaxThinking
-			m.ThinkingLevelMap = maps.Clone(spec.ThinkingLevelMap)
-		case m.Capabilities.MaxThinking == "":
-			m.Capabilities.MaxThinking = ai.ThinkingLevelHigh
-		}
-	})
+	c.directory().RegisterBuiltins(c.Models, ids, keys, noProviderEnv)
 }
 
 // registerProvider starts one discovery generation. The caller holds c.mu.
@@ -316,7 +279,7 @@ func (c *Catalog) registerProvider(ctx context.Context, p ProviderSettings) *Dis
 }
 
 func sameProviderSettings(a, b ProviderSettings) bool {
-	return a.DirectoryID == b.DirectoryID && a.LegacyRoute == b.LegacyRoute && a.Connection == b.Connection && a.SessionToken == b.SessionToken && a.ID == b.ID && a.Name == b.Name && a.API == b.API && a.BaseURL == b.BaseURL && a.APIKey == b.APIKey && a.Command == b.Command && a.Args == b.Args && a.RunnerID == b.RunnerID && slices.Equal(a.Models, b.Models) && maps.EqualFunc(a.ModelConfigs, b.ModelConfigs, ModelConfig.equal)
+	return a.APIMode == b.APIMode && a.DirectoryID == b.DirectoryID && a.LegacyRoute == b.LegacyRoute && a.Connection == b.Connection && a.SessionToken == b.SessionToken && a.ID == b.ID && a.Name == b.Name && a.API == b.API && a.BaseURL == b.BaseURL && a.APIKey == b.APIKey && a.Command == b.Command && a.Args == b.Args && a.RunnerID == b.RunnerID && slices.Equal(a.Models, b.Models) && maps.EqualFunc(a.ModelConfigs, b.ModelConfigs, ModelConfig.equal)
 }
 
 // discoveryReady is a nonblocking gate for cold harness opens that can resume stored work.
@@ -511,43 +474,30 @@ func (c *Catalog) Available(ctx context.Context) ([]ModelInfo, error) {
 	}
 	return out, nil
 }
+func (p ProviderSettings) httpConfig() ai.ProviderConfig {
+	var configs map[string]ai.ModelConfig
+	if len(p.ModelConfigs) > 0 {
+		configs = make(map[string]ai.ModelConfig, len(p.ModelConfigs))
+		for id, cfg := range p.ModelConfigs {
+			configs[id] = ai.ModelConfig(cfg)
+		}
+	}
+	return ai.ProviderConfig{ID: p.ID, Name: p.Name, API: ai.API(p.API), APIMode: p.APIMode, BaseURL: p.BaseURL,
+		DirectoryID: p.DirectoryID, LegacyRoute: p.LegacyRoute, Connection: p.Connection,
+		APIKey: p.APIKey, SessionToken: p.SessionToken, Models: p.Models, ModelConfigs: configs}
+}
+
 func (c *Catalog) configuredProvider(r *providerRegistration) *ai.ModelsProvider {
 	p := r.settings
-	stream := ai.StreamProvider
-	if IsCLIAPI(p.API) {
-		stream = streamCLI
+	if !IsCLIAPI(p.API) {
+		return c.directory().Provider(p.httpConfig())
 	}
-	opts := ai.CreateProviderOptions{ID: p.ID, Name: p.Name, API: stream,
-		BindRoute: !IsCLIAPI(p.API),
-		// These values can change where or how credentials are sent.
-		Route: strings.Join([]string{p.LegacyRoute, p.Connection.Region, p.Connection.AccessKeyID}, "\x00"),
-		Auth: func() *ai.AuthResult {
-			auth := &ai.AuthResult{APIKey: cmp.Or(p.APIKey, "none"), Source: "settings"}
-			if p.API == string(ai.APIBedrockConverseStream) {
-				auth.Env = map[string]string{"AWS_REGION": p.Connection.Region}
-				if p.Connection.AccessKeyID != "" {
-					auth.APIKey = ""
-					auth.Env["AWS_ACCESS_KEY_ID"] = p.Connection.AccessKeyID
-					auth.Env["AWS_SECRET_ACCESS_KEY"] = p.APIKey
-					auth.Env["AWS_SESSION_TOKEN"] = p.SessionToken
-				}
-			}
-			return auth
-		},
-	}
-	ids := p.Models
-	if len(ids) == 0 && p.DirectoryID != "" {
-		ids = slices.Sorted(maps.Keys(c.directoryModels(p.DirectoryID)))
-	}
-	for _, id := range ids {
-		if IsCLIAPI(p.API) {
-			m := cliBaseModel(p, id)
-			c.applyOARModelCapabilities(m, dexoar.ModelEntry{ID: id})
-			opts.Models = append(opts.Models, m)
-		} else {
-			m, _ := c.resolveCustomModel(p, id, nil)
-			opts.Models = append(opts.Models, m)
-		}
+	opts := ai.CreateProviderOptions{ID: p.ID, Name: p.Name, API: streamCLI,
+		Auth: func() *ai.AuthResult { return &ai.AuthResult{APIKey: "none", Source: "settings"} }}
+	for _, id := range p.Models {
+		m := cliBaseModel(p, id)
+		c.applyOARModelCapabilities(m, dexoar.ModelEntry{ID: id})
+		opts.Models = append(opts.Models, m)
 	}
 	return ai.CreateProvider(opts)
 }
@@ -591,16 +541,16 @@ func (c *Catalog) ListProviderModels(ctx context.Context, p ProviderSettings) ([
 		}
 		return out, nil
 	}
-	return c.listHTTPModels(ctx, http.DefaultClient, p)
+	return listHTTPModels(ctx, c.directory(), http.DefaultClient, p)
 }
 
 // ListAccountProviderModels discovers models through the account HTTP client.
 func ListAccountProviderModels(ctx context.Context, client *http.Client, p ProviderSettings) ([]ListedModel, error) {
-	return (*Catalog)(nil).listHTTPModels(ctx, client, p)
+	return listHTTPModels(ctx, nil, client, p)
 }
 
-func (c *Catalog) listHTTPModels(ctx context.Context, client *http.Client, p ProviderSettings) ([]ListedModel, error) {
-	models, matched, err := c.fetchHTTPModels(ctx, client, p)
+func listHTTPModels(ctx context.Context, dir *ai.Catalog, client *http.Client, p ProviderSettings) ([]ListedModel, error) {
+	models, matched, err := dir.DiscoverWithClient(ctx, client, p.httpConfig())
 	if err != nil {
 		return nil, err
 	}
@@ -634,82 +584,9 @@ func (c *Catalog) fetchModels(ctx context.Context, p ProviderSettings, registrat
 	if IsCLIAPI(p.API) {
 		return c.fetchOARModels(ctx, p, registration)
 	}
-	models, _, err := c.fetchHTTPModels(ctx, http.DefaultClient, p)
+	models, _, err := c.directory().Discover(ctx, p.httpConfig())
 	return models, err
 }
-
-func (c *Catalog) fetchHTTPModels(ctx context.Context, client *http.Client, p ProviderSettings) ([]*ai.Model, []bool, error) {
-	// Bound each network request independently of the application lifetime.
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	if p.API == "azure-openai" || p.API == "bedrock-converse-stream" || p.LegacyRoute != "" {
-		return nil, nil, fmt.Errorf("enter model IDs manually or use the directory for this connection")
-	}
-	suffix := "/models"
-	if p.API == "anthropic-messages" && !strings.HasSuffix(strings.TrimRight(p.BaseURL, "/"), "/v1") {
-		suffix = "/v1/models"
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(p.BaseURL, "/")+suffix, nil)
-	if err != nil {
-		return nil, nil, &privateError{message: "invalid model discovery URL", cause: err}
-	}
-	if p.APIKey != "" {
-		if p.API == "anthropic-messages" {
-			req.Header.Set("x-api-key", p.APIKey)
-			req.Header.Set("anthropic-version", "2023-06-01")
-		} else {
-			req.Header.Set("Authorization", "Bearer "+p.APIKey)
-		}
-	}
-	clientCopy := *client
-	clientCopy.Jar = nil
-	clientCopy.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	response, err := clientCopy.Do(req)
-	if err != nil {
-		return nil, nil, &privateError{message: "model discovery request failed", cause: err}
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return nil, nil, fmt.Errorf("model discovery HTTP %d", response.StatusCode)
-	}
-	var list struct {
-		Data *[]struct {
-			ID        *string `json:"id"`
-			Name      string  `json:"display_name"`
-			Window    *int    `json:"context_window"`
-			Tokens    *int    `json:"max_output_tokens"`
-			Reasoning *bool   `json:"reasoning"`
-		} `json:"data"`
-	}
-	data, err := io.ReadAll(io.LimitReader(response.Body, 8<<20))
-	if err != nil {
-		return nil, nil, &privateError{message: "cannot read model discovery response", cause: err}
-	}
-	if err := json.Unmarshal(data, &list); err != nil {
-		return nil, nil, &privateError{message: "invalid model discovery response", cause: err}
-	}
-	if list.Data == nil {
-		return nil, nil, fmt.Errorf("model discovery response has no model list")
-	}
-	out := make([]*ai.Model, 0, len(*list.Data))
-	matched := make([]bool, 0, len(*list.Data))
-	for _, entry := range *list.Data {
-		if entry.ID == nil {
-			return nil, nil, fmt.Errorf("model discovery entry has no id")
-		}
-		var meta *upstreamModelMeta
-		if entry.Name != "" || entry.Window != nil || entry.Tokens != nil || entry.Reasoning != nil {
-			meta = &upstreamModelMeta{
-				Name: entry.Name, ContextWindow: entry.Window, MaxOutputTokens: entry.Tokens, Reasoning: entry.Reasoning,
-			}
-		}
-		m, ok := c.resolveCustomModel(p, *entry.ID, meta)
-		out = append(out, m)
-		matched = append(matched, ok)
-	}
-	return out, matched, nil
-}
-
 // Keep sensitive runtime details available to error matching, not error text.
 type privateError struct {
 	message string

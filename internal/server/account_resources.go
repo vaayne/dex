@@ -535,7 +535,7 @@ func (h *accountHandler) saveAdminEnhancedProvider(ctx context.Context, req api.
 		return nil, errInvalid
 	}
 	switch p.Api {
-	case "openai-completions", "openai-responses", "anthropic-messages", "azure-openai", "bedrock-converse-stream":
+	case "openai-completions", "openai-responses", "anthropic-messages", "azure-openai", "bedrock-converse-stream", "google-generative-ai":
 	default:
 		return nil, errInvalid
 	}

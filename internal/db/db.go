@@ -237,10 +237,40 @@ func normalizeBridgedAccountVersionOrder(ctx context.Context, db *sql.DB) error 
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM goose_db_version WHERE version_id BETWEEN ? AND ?`, currentAccountMin, currentAccountMax); err != nil {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT v.version_id
+		FROM goose_db_version v
+		JOIN (
+			SELECT version_id, max(id) AS max_id
+			FROM goose_db_version
+			GROUP BY version_id
+		) latest ON latest.version_id = v.version_id AND latest.max_id = v.id
+		WHERE v.is_applied = 1 AND v.version_id >= ?
+		ORDER BY v.version_id
+	`, googleProviderVer)
+	if err != nil {
 		return err
 	}
-	for ver := currentAccountMin; ver <= currentAccountMax; ver++ {
+	var versions []int64
+	for rows.Next() {
+		var ver int64
+		if err := rows.Scan(&ver); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		versions = append(versions, ver)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM goose_db_version WHERE version_id >= ?`, googleProviderVer); err != nil {
+		return err
+	}
+	for _, ver := range versions {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO goose_db_version (version_id, is_applied) VALUES (?, 1)`, ver); err != nil {
 			return err
 		}
@@ -251,6 +281,7 @@ func normalizeBridgedAccountVersionOrder(ctx context.Context, db *sql.DB) error 
 const (
 	legacyAccountDraft1Min int64 = 20261228160001
 	legacyAccountDraft1Max int64 = 20261228160020
+	googleProviderVer      int64 = 20261228163237
 	legacyAccountDraft2Min int64 = 20261228200001
 	legacyAccountDraft2Max int64 = 20261228200020
 	currentAccountMin      int64 = 20261229100001
@@ -309,6 +340,12 @@ func bridgeLegacyAccountDraftMigrations(ctx context.Context, db *sql.DB) (bool, 
 		return false, err
 	}
 	if len(legacy1) == 0 && len(legacy2) == 0 {
+		if applied[currentAccountMin] && !applied[googleProviderVer] {
+			if err := bridgeGoogleProviderForAccountDB(ctx, db, applied[currentAccountMin+3], applied[currentAccountMin+5]); err != nil {
+				return false, err
+			}
+			return true, nil
+		}
 		return false, nil
 	}
 	if len(legacy1) > 0 && len(legacy2) > 0 {
@@ -318,16 +355,16 @@ func bridgeLegacyAccountDraftMigrations(ctx context.Context, db *sql.DB) (bool, 
 	var minVer, maxVer int64
 	if len(legacy1) > 0 {
 		legacy, minVer, maxVer = legacy1, legacyAccountDraft1Min, legacyAccountDraft1Max
-		if applied[dockerAdmissionVer] || applied[taskEphemeralVer] || applied[singleInstructionsVer] {
-			return false, errors.New("database mixes legacy account Draft migrations (20261228160001..20) with 20261228180000/190000/20261229100000; restore a pre-upgrade backup")
+		if applied[googleProviderVer] || applied[dockerAdmissionVer] || applied[taskEphemeralVer] || applied[singleInstructionsVer] {
+			return false, errors.New("database mixes legacy account Draft migrations (20261228160001..20) with 20261228163237/180000/190000/20261229100000; restore a pre-upgrade backup")
 		}
 	} else {
 		legacy, minVer, maxVer = legacy2, legacyAccountDraft2Min, legacyAccountDraft2Max
 		if !applied[dockerAdmissionVer] || !applied[taskEphemeralVer] {
 			return false, errors.New("database records 20261228200001..20 without 20261228180000/190000; restore a pre-upgrade backup")
 		}
-		if applied[singleInstructionsVer] {
-			return false, errors.New("database mixes legacy account Draft migrations (20261228200001..20) with 20261229100000; restore a pre-upgrade backup")
+		if applied[googleProviderVer] || applied[singleInstructionsVer] {
+			return false, errors.New("database mixes legacy account Draft migrations (20261228200001..20) with 20261228163237/20261229100000; restore a pre-upgrade backup")
 		}
 	}
 	for ver := currentAccountMin; ver <= currentAccountMax; ver++ {
@@ -398,5 +435,123 @@ func bridgeLegacyAccountDraftMigrations(ctx context.Context, db *sql.DB) (bool, 
 	if err := tx.Commit(); err != nil {
 		return false, err
 	}
+	if !applied[googleProviderVer] {
+		if err := bridgeGoogleProviderForAccountDB(ctx, db, stepCount >= 4, stepCount >= 6); err != nil {
+			return false, err
+		}
+	}
 	return true, nil
+}
+
+// bridgeGoogleProviderForAccountDB applies the 20261228163237_google_provider.sql
+// api CHECK constraint update on databases that already ran account migrations
+// (20261228160001..20, 20261228200001..20, or 20261229100001..20) without
+// letting the out-of-order main migration drop providers.owner_id, shareable,
+// builtin_id, providers_owner index, or provider grant triggers.
+func bridgeGoogleProviderForAccountDB(ctx context.Context, db *sql.DB, hasFreshTrigger, hasPinTrigger bool) error {
+	var accountCols int
+	if err := db.QueryRowContext(ctx, `
+		SELECT count(*)
+		FROM pragma_table_info('providers')
+		WHERE name IN ('owner_id', 'shareable', 'builtin_id')
+	`).Scan(&accountCols); err != nil {
+		return err
+	}
+	if accountCols != 3 {
+		return errors.New("account database missing providers account columns before 20261228163237 bridge")
+	}
+	fkRows, err := db.QueryContext(ctx, `PRAGMA foreign_key_check`)
+	if err != nil {
+		return err
+	}
+	hasFKViolation := fkRows.Next()
+	if err := fkRows.Err(); err != nil {
+		_ = fkRows.Close()
+		return err
+	}
+	if err := fkRows.Close(); err != nil {
+		return err
+	}
+	if hasFKViolation {
+		return errors.New("account database failed PRAGMA foreign_key_check before 20261228163237 bridge")
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	stmts := []string{
+		`CREATE TEMP TABLE _bridge_provider_accounts (
+    id TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL,
+    shareable INTEGER NOT NULL,
+    builtin_id TEXT NOT NULL
+) STRICT`,
+		`INSERT INTO _bridge_provider_accounts (id, owner_id, shareable, builtin_id)
+SELECT id, owner_id, shareable, builtin_id FROM providers`,
+		`CREATE TABLE providers_new (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    api TEXT NOT NULL CHECK (
+        api IN ('', 'openai-completions', 'openai-responses', 'anthropic-messages', 'bedrock-converse-stream', 'azure-openai', 'google-generative-ai', 'oar')
+    ),
+    base_url TEXT NOT NULL DEFAULT '',
+    api_key TEXT NOT NULL DEFAULT '',
+    models TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    command TEXT NOT NULL DEFAULT '',
+    runner_id TEXT NOT NULL DEFAULT '',
+    args TEXT NOT NULL DEFAULT '',
+    model_configs TEXT NOT NULL DEFAULT '',
+    directory_id TEXT NOT NULL DEFAULT '',
+    legacy_route TEXT NOT NULL DEFAULT '',
+    connection TEXT NOT NULL DEFAULT '',
+    session_token TEXT NOT NULL DEFAULT ''
+) STRICT`,
+		`INSERT INTO providers_new (
+       id, name, api, base_url, api_key, models, created_at, command, runner_id, args,
+       model_configs, directory_id, legacy_route, connection, session_token
+)
+SELECT id, name, api, base_url, api_key, models, created_at, command, runner_id, args,
+       model_configs, directory_id, legacy_route, connection, session_token
+FROM providers`,
+		`DROP TABLE providers`,
+		`ALTER TABLE providers_new RENAME TO providers`,
+		`ALTER TABLE providers ADD COLUMN owner_id TEXT NOT NULL DEFAULT 'owner'`,
+		`ALTER TABLE providers ADD COLUMN shareable INTEGER NOT NULL DEFAULT 0 CHECK(shareable IN (0,1))`,
+		`CREATE INDEX providers_owner ON providers(owner_id)`,
+		`ALTER TABLE providers ADD COLUMN builtin_id TEXT NOT NULL DEFAULT ''`,
+		`UPDATE providers
+SET owner_id = (SELECT owner_id FROM _bridge_provider_accounts WHERE _bridge_provider_accounts.id = providers.id),
+    shareable = (SELECT shareable FROM _bridge_provider_accounts WHERE _bridge_provider_accounts.id = providers.id),
+    builtin_id = (SELECT builtin_id FROM _bridge_provider_accounts WHERE _bridge_provider_accounts.id = providers.id)`,
+		`DROP TABLE _bridge_provider_accounts`,
+	}
+	if hasFreshTrigger {
+		stmts = append(stmts, `CREATE TRIGGER fresh_provider_grants AFTER INSERT ON providers
+BEGIN
+    UPDATE resource_grants SET revoked_at=unixepoch()*1000
+    WHERE kind='provider' AND resource_id=NEW.id AND revoked_at IS NULL;
+END`)
+	}
+	if hasPinTrigger {
+		stmts = append(stmts, `CREATE TRIGGER pin_shared_provider BEFORE UPDATE OF api,base_url,directory_id,legacy_route,connection ON providers
+WHEN (OLD.api IS NOT NEW.api OR OLD.base_url IS NOT NEW.base_url
+      OR OLD.directory_id IS NOT NEW.directory_id OR OLD.legacy_route IS NOT NEW.legacy_route
+      OR OLD.connection IS NOT NEW.connection)
+    AND EXISTS (SELECT 1 FROM resource_grants
+        WHERE kind='provider' AND resource_id=OLD.id AND revoked_at IS NULL)
+BEGIN
+    SELECT RAISE(ABORT,'revoke provider grants before changing the endpoint or protocol');
+END`)
+	}
+	for _, stmt := range stmts {
+		if _, err := tx.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("bridge 20261228163237 on account DB: %w", err)
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO goose_db_version (version_id, is_applied) VALUES (?, 1)`, googleProviderVer); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

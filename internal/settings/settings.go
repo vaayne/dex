@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -33,21 +32,21 @@ import (
 var ErrInvalid = errors.New("invalid settings")
 
 // APIs are the APIs a custom provider can use, with their names for the UI.
-var APIs = map[string]string{
-	"openai-completions":      "OpenAI Session Completions",
-	"openai-responses":        "OpenAI Responses",
-	"anthropic-messages":      "Anthropic Messages",
-	"azure-openai":            "Azure OpenAI",
-	"bedrock-converse-stream": "Amazon Bedrock",
-	"oar":                     "OAR CLI",
-}
+var APIs = func() map[string]string {
+	names := map[string]string{"oar": "OAR CLI"}
+	for id, protocol := range ai.Protocols() {
+		names[id] = protocol.Name
+	}
+	return names
+}()
 
 // A custom provider ID becomes a pi-ai provider ID and the first part of a model reference.
 var customID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 
 // Settings is the complete view for the web UI. It never holds a secret.
 type Settings struct {
-	Directory []engine.CatalogProvider `json:"directory"`
+	Protocols map[string]ai.ProviderProtocol `json:"protocols"`
+	Directory []engine.CatalogProvider       `json:"directory"`
 	// Providers are the providers that the user added, in the order of addition.
 	Providers      []Provider         `json:"providers"`
 	ProviderGroups []db.ProviderGroup `json:"providerGroups"`
@@ -66,6 +65,8 @@ var thinkingLevels = []string{"off", "minimal", "low", "medium", "high", "xhigh"
 // Provider is a provider that the user added. API is empty for a pi-ai built-in provider. The API
 // key is write-only: requests send it, responses report only whether one is saved.
 type Provider struct {
+	APIMode         string                        `json:"apiMode,omitempty"`
+	SetupAPI        string                        `json:"setupApi,omitempty"`
 	DirectoryID     string                        `json:"directoryId,omitempty"`
 	Connection      engine.ProviderConnection     `json:"connection,omitzero"`
 	LegacyRoute     string                        `json:"-"`
@@ -156,7 +157,7 @@ func (s *Service) Get(ctx context.Context) (Settings, error) {
 		Providers:      providers,
 		Builtins:       builtins,
 		Directory:      s.catalog.Directory(),
-		APIs:           APIs,
+		APIs:           APIs, Protocols: ai.Protocols(),
 	}, nil
 }
 
@@ -190,12 +191,14 @@ func (s *Service) provider(r sqlc.Provider, models []engine.ModelInfo) Provider 
 	if (r.Api == "" || r.DirectoryID != "") && r.Models == "" && len(available) == 0 {
 		msg = "No models are available from models.dev. Enter model IDs manually or retry after sync."
 	}
-	if r.LegacyRoute == "azure" && r.BaseUrl == "" || strings.Contains(r.BaseUrl, "{CLOUDFLARE_") {
+	connection := decodeConnection(r.Connection)
+	setup := (ai.ProviderConfig{LegacyRoute: r.LegacyRoute, BaseURL: r.BaseUrl}).SetupAPI()
+	if setup != "" {
 		msg = "Edit this connection to enter its endpoint settings and API key."
 	}
 	p := Provider{
 		Generation:  s.catalog.QuotaGeneration(r.ID),
-		DirectoryID: r.DirectoryID, Connection: decodeConnection(r.Connection), LegacyRoute: r.LegacyRoute, SessionTokenSet: r.SessionToken != "",
+		DirectoryID: r.DirectoryID, Connection: connection.ProviderConnection, APIMode: connection.APIMode, SetupAPI: string(setup), LegacyRoute: r.LegacyRoute, SessionTokenSet: r.SessionToken != "",
 		ID: r.ID, Name: r.Name, API: r.Api, BaseURL: r.BaseUrl, KeySet: r.ApiKey != "", Models: splitModels(r.Models),
 		ModelConfigs: parseModelConfigs(r.ModelConfigs),
 		Command:      r.Command, Args: r.Args, RunnerID: r.RunnerID,
@@ -282,11 +285,9 @@ func (s *Service) saveProvider(ctx context.Context, id string, mode providerSave
 	p.ID = id
 	p.APIKey = strings.TrimSpace(p.APIKey)
 	p.BaseURL = strings.TrimSpace(p.BaseURL)
-	if saved.ID != "" {
-		// Directory membership is fixed once an instance exists.
-		p.DirectoryID = saved.DirectoryID
-	} else if p.DirectoryID != "" && !slices.ContainsFunc(s.catalog.Directory(), func(provider engine.CatalogProvider) bool { return provider.ID == p.DirectoryID }) {
-		return Provider{}, fmt.Errorf("%w: unknown directory provider", ErrInvalid)
+	previous := decodeConnection(saved.Connection)
+	if err := s.selectProtocol(&p, saved, previous); err != nil {
+		return Provider{}, err
 	}
 	legacyBase, legacyAPI, builtin := ai.LegacyProvider(p.ID)
 	if p.API == "" {
@@ -296,9 +297,9 @@ func (s *Service) saveProvider(ctx context.Context, id string, mode providerSave
 		p.API, p.BaseURL, p.DirectoryID, p.LegacyRoute = string(legacyAPI), legacyBase, p.ID, p.ID
 		if saved.LegacyRoute != "" {
 			p.API, p.BaseURL, p.DirectoryID, p.LegacyRoute = saved.Api, saved.BaseUrl, saved.DirectoryID, saved.LegacyRoute
-			p.Connection = decodeConnection(saved.Connection)
+			p.Connection = previous.ProviderConnection
 		}
-	} else if saved.LegacyRoute != "" && p.API == saved.Api && p.BaseURL == saved.BaseUrl && p.Connection == decodeConnection(saved.Connection) {
+	} else if saved.LegacyRoute != "" && p.APIMode == previous.APIMode && p.API == saved.Api && p.BaseURL == saved.BaseUrl && p.Connection == previous.ProviderConnection {
 		p.LegacyRoute = saved.LegacyRoute
 	}
 	if p.APIKey == "" && saved.ApiKey != "" && p.LegacyRoute != saved.LegacyRoute {
@@ -322,8 +323,9 @@ func (s *Service) saveProvider(ctx context.Context, id string, mode providerSave
 	} else {
 		p.Command, p.RunnerID, p.Args = "", "", ""
 		if p.LegacyRoute == "" {
-			if err := configureConnection(&p); err != nil {
-				return Provider{}, err
+			p.BaseURL, err = p.httpConfig().Endpoint()
+			if err != nil {
+				return Provider{}, fmt.Errorf("%w: %w", ErrInvalid, err)
 			}
 		}
 	}
@@ -341,7 +343,7 @@ func (s *Service) saveProvider(ctx context.Context, id string, mode providerSave
 		return Provider{}, fmt.Errorf("%w: add a new OAR provider to use a different runtime", ErrConflict)
 	}
 	sameTarget := p.API == saved.Api && p.BaseURL == saved.BaseUrl &&
-		p.Connection == decodeConnection(saved.Connection) && p.LegacyRoute == saved.LegacyRoute
+		p.Connection == previous.ProviderConnection && p.LegacyRoute == saved.LegacyRoute
 	if !engine.IsCLIAPI(p.API) {
 		if sameTarget {
 			if p.APIKey == "" {
@@ -351,14 +353,11 @@ func (s *Service) saveProvider(ctx context.Context, id string, mode providerSave
 		} else if saved.ApiKey != "" && p.APIKey == "" {
 			return Provider{}, fmt.Errorf("%w: enter a new API key for the changed connection", ErrInvalid)
 		}
-		if (p.DirectoryID != "" || p.API == "azure-openai" || p.API == "bedrock-converse-stream") && p.APIKey == "" {
-			return Provider{}, fmt.Errorf("%w: enter an API key", ErrInvalid)
+		if err := p.httpConfig().ValidateCredentials(); err != nil {
+			return Provider{}, fmt.Errorf("%w: %w", ErrInvalid, err)
 		}
 	}
-	if p.SessionToken != "" && (p.API != "bedrock-converse-stream" || p.Connection.AccessKeyID == "") {
-		return Provider{}, fmt.Errorf("%w: a session token requires Bedrock access keys", ErrInvalid)
-	}
-	connection, err := json.Marshal(p.Connection)
+	connection, err := json.Marshal(storedConnection{ProviderConnection: p.Connection, APIMode: p.APIMode})
 	if err != nil {
 		return Provider{}, err
 	}
@@ -412,7 +411,7 @@ func (s *Service) saveProvider(ctx context.Context, id string, mode providerSave
 // ErrInvalid, because the user can fix it in the input.
 func (s *Service) ListProviderModels(ctx context.Context, p Provider) ([]engine.ListedModel, error) {
 	if p.DirectoryID != "" {
-		return s.catalog.ListDirectoryModels(p.DirectoryID), nil
+		return s.catalog.ListDirectoryModels(p.DirectoryID, p.API), nil
 	}
 	if _, ok := APIs[p.API]; !ok {
 		return nil, fmt.Errorf("%w: unknown API %q", ErrInvalid, p.API)
@@ -421,8 +420,8 @@ func (s *Service) ListProviderModels(ctx context.Context, p Provider) ([]engine.
 		if err := s.checkCLI(ctx, &p); err != nil {
 			return nil, err
 		}
-	} else if err := checkBaseURL(p.BaseURL); err != nil {
-		return nil, err
+	} else if err := ai.ValidateBaseURL(p.BaseURL); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	if !engine.IsCLIAPI(p.API) && p.APIKey == "" && p.ID != "" {
 		saved, err := s.q.GetProvider(ctx, p.ID)
@@ -482,11 +481,12 @@ func (s *Service) registerProviders(ctx context.Context, startup bool) (*engine.
 	}
 	providers := make([]engine.ProviderSettings, len(rows))
 	for i, r := range rows {
-		providers[i] = engine.ProviderSettings{
+		connection := decodeConnection(r.Connection)
+		providers[i] = engine.ProviderSettings{APIMode: connection.APIMode,
 			ID: r.ID, Name: r.Name, API: r.Api, BaseURL: r.BaseUrl, APIKey: r.ApiKey,
 			Command: r.Command, Args: r.Args, RunnerID: r.RunnerID,
 			Models: splitModels(r.Models), ModelConfigs: parseModelConfigs(r.ModelConfigs),
-			DirectoryID: r.DirectoryID, LegacyRoute: r.LegacyRoute, Connection: decodeConnection(r.Connection), SessionToken: r.SessionToken,
+			DirectoryID: r.DirectoryID, LegacyRoute: r.LegacyRoute, Connection: connection.ProviderConnection, SessionToken: r.SessionToken,
 		}
 	}
 	if s.catalog == nil {
@@ -512,7 +512,7 @@ func (s *Service) SpeechEndpoint(ctx context.Context, id string) (speech.Endpoin
 	if err != nil {
 		return speech.Endpoint{}, errors.New("speech provider is not configured")
 	}
-	if row.BaseUrl == "" || row.LegacyRoute != "" || row.DirectoryID == "cloudflare-ai-gateway" || (row.Api != "openai-completions" && row.Api != "openai-responses") {
+	if !(ai.ProviderConfig{BaseURL: row.BaseUrl, LegacyRoute: row.LegacyRoute, DirectoryID: row.DirectoryID, API: ai.API(row.Api)}).SupportsSpeech() {
 		return speech.Endpoint{}, errors.New("speech needs an explicit OpenAI-compatible provider base URL")
 	}
 	key := row.ApiKey
@@ -550,16 +550,6 @@ func (s *Service) checkCLI(ctx context.Context, p *Provider) error {
 	p.Command = "dex-oar"
 	if p.Args == "" || strings.HasPrefix(p.Args, "-") || strings.ContainsFunc(p.Args, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
 		return fmt.Errorf("%w: enter one OAR runtime name without spaces or a leading dash", ErrInvalid)
-	}
-	return nil
-}
-
-// checkBaseURL accepts an absolute http or https URL without user info, so the API key is the
-// only credential and the URL can appear in logs.
-func checkBaseURL(raw string) error {
-	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.ContainsAny(raw, "{}") {
-		return fmt.Errorf("%w: the base URL must be an http or https URL without a user name, for example http://127.0.0.1:3425/v1", ErrInvalid)
 	}
 	return nil
 }

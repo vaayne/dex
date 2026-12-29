@@ -427,15 +427,12 @@ func TestBuildOARModelsContextWindowResolution(t *testing.T) {
 
 	catalog := newCatalog(false, "")
 	defer catalog.Models.Close()
-	catalog.modelsDev = &modelsDevStore{}
-	catalog.modelsDev.storeSnapshot(modelsDevCacheFile{
-		Version:   modelsDevCacheVersion,
-		FetchedAt: time.Now().UnixMilli(),
-		Models: []modelSpec{
-			{ID: "acme/custom-think-4.5", Name: "Custom Think 4.5", ContextWindow: 400000, MaxOutputTokens: 32768},
-			{ID: "anthropic/claude-opus-9-9", Name: "Claude Opus 9.9", ContextWindow: 1000000, MaxOutputTokens: 65536},
-		},
-	})
+	dir := t.TempDir()
+	writeCatalogCache(t, dir, []byte(`{"version":1,"models":[
+		{"id":"acme/custom-think-4.5","name":"Custom Think 4.5","contextWindow":400000,"maxOutputTokens":32768},
+		{"id":"anthropic/claude-opus-9-9","name":"Claude Opus 9.9","contextWindow":1000000,"maxOutputTokens":65536}
+	]}`))
+	catalog.modelsDev = newModelsDevStore(dir, "https://catalog.invalid", true)
 
 	p := ProviderSettings{ID: "codex-test", API: "oar", Command: "dex-oar", Args: "codex"}
 	res := &dexoar.ModelsResult{

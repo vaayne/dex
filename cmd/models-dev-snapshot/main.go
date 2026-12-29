@@ -4,11 +4,11 @@ import (
 	"context"
 	"log"
 
-	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/harness/ai"
 )
 
 func main() {
-	if err := engine.BuildModelsDevSnapshot(context.Background(), "internal/engine/catalog/build.json.gz"); err != nil {
+	if err := ai.BuildModelsDevSnapshot(context.Background(), "harness/ai/catalog/build.json.gz"); err != nil {
 		log.Fatal(err)
 	}
 }

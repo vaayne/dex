@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"encoding/json/v2"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -358,17 +359,42 @@ func TestDuplicateAndEmptyToolCallIDsRejectedZeroExecution(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 
-	runCase := func(t *testing.T, sse string) (int64, []string) {
+	runCase := func(t *testing.T, sse string, abort bool) (int64, []string) {
 		t.Helper()
 		var runs atomic.Int64
 		var mu sync.Mutex
 		var seenVals []string
 		var turn atomic.Int32
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		var paired atomic.Bool
+		flushed := make(chan struct{})
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			w.Header().Set("Content-Type", "text/event-stream")
 			if turn.Add(1) == 1 {
 				_, _ = fmt.Fprint(w, sse)
+				if abort {
+					_ = http.NewResponseController(w).Flush()
+					close(flushed)
+					select {
+					case <-req.Context().Done():
+					case <-ctx.Done():
+					}
+				}
 				return
+			}
+			var body struct {
+				Messages []struct {
+					Role    string `json:"role"`
+					ID      string `json:"tool_call_id"`
+					Content any    `json:"content"`
+				} `json:"messages"`
+			}
+			if err := json.UnmarshalRead(req.Body, &body); err != nil {
+				t.Error(err)
+			}
+			for _, msg := range body.Messages {
+				if msg.Role == "tool" && msg.ID == "ok_1" && msg.Content == "ok" {
+					paired.Store(true)
+				}
 			}
 			_, _ = fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"done\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
 		}))
@@ -397,7 +423,7 @@ func TestDuplicateAndEmptyToolCallIDsRejectedZeroExecution(t *testing.T) {
 		defer models.Close()
 		models.SetProvider(ai.CreateProvider(ai.CreateProviderOptions{
 			ID: "local", BaseURL: srv.URL, API: ai.OpenAICompletionsAPI(),
-			Models: []*ai.Model{{ID: "m", ProviderMeta: ai.ProviderMetadata{API: ai.APIOpenAICompletions}}},
+			Models: []*ai.Model{{ID: "m", ProviderMeta: ai.ProviderMetadata{API: ai.APIOpenAICompletions, DirectoryID: "openrouter"}}},
 		}))
 		store, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "state.sqlite"), sqlite.Options{})
 		if err != nil {
@@ -425,11 +451,25 @@ func TestDuplicateAndEmptyToolCallIDsRejectedZeroExecution(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if abort {
+			select {
+			case <-flushed:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			if _, err := conv.Abort(ctx, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
 		if _, err := sub.Wait(ctx); err != nil {
 			t.Fatal(err)
 		}
 		if err := conv.WaitForIdle(ctx); err != nil {
 			t.Fatal(err)
+		}
+		t.Logf("runs=%d requests=%d paired=%v", runs.Load(), turn.Load(), paired.Load())
+		if runs.Load() == 1 && (turn.Load() != 2 || !paired.Load()) {
+			t.Error("missing tool continuation")
 		}
 		return runs.Load(), seenVals
 	}
@@ -440,7 +480,7 @@ func TestDuplicateAndEmptyToolCallIDsRejectedZeroExecution(t *testing.T) {
 		`data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}`,
 		`data: [DONE]`,
 	}, "\n\n") + "\n\n"
-	if runs, _ := runCase(t, dupSSE); runs != 0 {
+	if runs, _ := runCase(t, dupSSE, false); runs != 0 {
 		t.Fatalf("duplicate call IDs executed %d times, want 0", runs)
 	}
 
@@ -449,7 +489,7 @@ func TestDuplicateAndEmptyToolCallIDsRejectedZeroExecution(t *testing.T) {
 		`data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}`,
 		`data: [DONE]`,
 	}, "\n\n") + "\n\n"
-	if runs, _ := runCase(t, emptySSE); runs != 0 {
+	if runs, _ := runCase(t, emptySSE, false); runs != 0 {
 		t.Fatalf("empty call ID executed %d times, want 0", runs)
 	}
 
@@ -459,9 +499,37 @@ func TestDuplicateAndEmptyToolCallIDsRejectedZeroExecution(t *testing.T) {
 		`data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}`,
 		`data: [DONE]`,
 	}, "\n\n") + "\n\n"
-	runs, vals := runCase(t, validSSE)
+	runs, vals := runCase(t, validSSE, false)
 	if runs != 2 || len(vals) != 2 {
 		t.Fatalf("valid calls runs=%d vals=%v, want 2", runs, vals)
+	}
+	// A successful Completions stop may still carry an actionable call.
+	one := strings.Split(validSSE, "\n\n")[0] + "\n\n"
+	finish := func(reason string) string {
+		return fmt.Sprintf(`data: {"choices":[{"delta":{},"finish_reason":%q,"native_finish_reason":"STOP"}]}`+"\n\n", reason)
+	}
+	for _, tc := range []struct {
+		name, wire string
+		want       int64
+	}{
+		{"stop", one + finish("stop"), 1},
+		{"end", one + finish("end"), 1},
+		{"duplicate", strings.Replace(dupSSE, `"finish_reason":"tool_calls"`, `"finish_reason":"stop"`, 1), 0},
+		{"empty", strings.Replace(emptySSE, `"finish_reason":"tool_calls"`, `"finish_reason":"stop"`, 1), 0},
+		{"length", one + finish("length"), 0},
+		{"error", one + finish("content_filter"), 0},
+		{"aborted", one + finish("stop"), 0},
+		{"interrupted", one + finish("stop") + "data: {\"error\":{\"message\":\"broken\"}}\n\n", 0},
+		{"missing finish", one, 0},
+		{"invalid", strings.Replace(one, `{\"val\":\"X\"}`, `{`, 1) + finish("stop"), 0},
+		{"unoffered", strings.Replace(one, "record", "unavailable", 1) + finish("stop"), 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runs, values := runCase(t, tc.wire, tc.name == "aborted")
+			if runs != tc.want || tc.want == 1 && (len(values) != 1 || values[0] != "X") {
+				t.Errorf("runs=%d values=%v want %d", runs, values, tc.want)
+			}
+		})
 	}
 }
 
