@@ -631,7 +631,9 @@ function BotGroup({
           mobileDrawer
             ? "size-11"
             : "size-7 pointer-fine:absolute pointer-fine:top-1/2 pointer-fine:right-1 pointer-fine:-translate-y-1/2 pointer-fine:bg-sidebar/95 pointer-fine:backdrop-blur-xs pointer-coarse:size-10",
-          !mobileDrawer && !dirty && "pointer-fine:opacity-0 group-hover/bot:opacity-100",
+          !mobileDrawer &&
+            !dirty &&
+            "pointer-fine:opacity-0 group-hover/bot:opacity-100 group-has-[:focus-visible]/bot:opacity-100",
         )}
       >
         <Settings className="size-3.5" aria-hidden />

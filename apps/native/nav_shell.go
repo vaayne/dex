@@ -1,6 +1,8 @@
 package main
 
 import (
+	"maps"
+	"math"
 	"strconv"
 	"strings"
 
@@ -13,7 +15,22 @@ import (
 	"github.com/vaayne/dex/internal/api"
 )
 
-const nativeSidebarOpenKey = "dex.sidebar.open"
+const (
+	nativeSidebarOpenKey                  = "dex.sidebar.open"
+	nativeSidebarWidthKey                 = "dex.sidebar.width"
+	nativeSidebarMinWidth     core.Points = 180
+	nativeSidebarMaxWidth     core.Points = 380
+	nativeSidebarDefaultWidth core.Points = 260
+	nativeSidebarMacInset     core.Points = 6
+	nativeSidebarMinMain      core.Points = 320
+	nativeSidebarKeyStep      core.Points = 20
+	nativeSidebarGearInset    core.Points = 36
+)
+
+func clampNativeSidebarWidth(width core.Points) core.Points {
+	rounded := core.Points(math.Round(float64(width)))
+	return min(max(rounded, nativeSidebarMinWidth), nativeSidebarMaxWidth)
+}
 
 type nativeChromeMode uint8
 
@@ -34,12 +51,25 @@ func (s *workspaceShell) initNavSignals(cx *core.Scope, target string) {
 	if saved == "false" {
 		initialSidebarOpen = false
 	}
+	initialSidebarWidth := nativeSidebarDefaultWidth
+	savedWidth := core.Untracked(cx, func() string {
+		v, _ := cx.Storage().GetItem(nativeSidebarWidthKey)
+		return v
+	})
+	if parsed, err := strconv.Atoi(savedWidth); err == nil {
+		w := core.Points(parsed)
+		if w >= nativeSidebarMinWidth && w <= nativeSidebarMaxWidth {
+			initialSidebarWidth = w
+		}
+	}
 	initialPath := "/b/default"
 	if core.Untracked(cx, func() bool { return touchPlatform(cx) && isPhoneViewport(cx) }) {
 		initialPath = "/bots"
 	}
 	s.nativeNavActive = core.NewSignal(cx, false)
 	s.sidebarOpen = core.NewSignal(cx, initialSidebarOpen)
+	s.sidebarWidth = core.NewSignal(cx, initialSidebarWidth)
+	s.dirtyBots = core.NewSignalFunc(cx, map[string]bool{}, maps.Equal)
 	s.currentPath = core.NewSignal(cx, initialPath)
 	s.boardAttentionInWeb = core.NewSignal(cx, false)
 	s.isTabRoot = core.NewSignal(cx, true)
@@ -176,9 +206,18 @@ func (s *workspaceShell) recordPath(path string) {
 	}
 }
 
-func (s *workspaceShell) applyRouteState(path string, tabRoot bool, overlays, providerErrors int, boardAttentionInWeb bool) {
+func (s *workspaceShell) applyRouteState(path string, tabRoot bool, overlays, providerErrors int, boardAttentionInWeb bool, dirtyBots []string) {
 	if s.boardAttentionInWeb != nil {
 		s.boardAttentionInWeb.Set(boardAttentionInWeb)
+	}
+	if s.dirtyBots != nil {
+		next := make(map[string]bool, len(dirtyBots))
+		for _, id := range dirtyBots {
+			if id != "" {
+				next[id] = true
+			}
+		}
+		s.dirtyBots.Set(next)
 	}
 	if s.currentPath != nil && path != "" && strings.HasPrefix(path, "/") {
 		s.currentPath.Set(path)
@@ -247,22 +286,78 @@ func (s *workspaceShell) sidebarAccentColor(cx *core.Scope) core.Color {
 	return ui.ColorsOf(cx).Hover()
 }
 
+func (s *workspaceShell) isBotDirty(botID string) bool {
+	if s.dirtyBots == nil {
+		return false
+	}
+	return s.dirtyBots.Get()[botID]
+}
+
+func (s *workspaceShell) currentSidebarWidth() core.Points {
+	if s.sidebarWidth == nil {
+		return nativeSidebarDefaultWidth
+	}
+	return clampNativeSidebarWidth(s.sidebarWidth.GetUntracked())
+}
+
+func (s *workspaceShell) setSidebarWidth(cx *core.Scope, width core.Points) {
+	clamped := clampNativeSidebarWidth(width)
+	if s.sidebarWidth != nil {
+		s.sidebarWidth.Set(clamped)
+	}
+	_ = cx.Storage().SetItem(nativeSidebarWidthKey, strconv.Itoa(int(clamped)))
+}
+
+func (s *workspaceShell) clampDisplayedSidebarInnerWidth(cx *core.Scope, inner core.Points) core.Points {
+	w := clampNativeSidebarWidth(inner)
+	inset := core.Points(0)
+	if cx.Env().OS() == core.OSMacOS {
+		inset = nativeSidebarMacInset
+	}
+	if winWidth := cx.Env().Window().Width; winWidth > 0 {
+		maxFit := winWidth - nativeSidebarMinMain - inset
+		if maxFit < w {
+			w = max(nativeSidebarMinWidth, maxFit)
+		}
+	}
+	return w
+}
+
+func (s *workspaceShell) displayedSidebarInnerWidth(cx *core.Scope) core.Points {
+	return s.clampDisplayedSidebarInnerWidth(cx, s.currentSidebarWidth())
+}
+
+func (s *workspaceShell) effectiveSidebarWidth(cx *core.Scope) core.Points {
+	if touchPlatform(cx) {
+		return 280
+	}
+	inset := core.Points(0)
+	if cx.Env().OS() == core.OSMacOS {
+		// 6pt outer inset + inner sidebar width (180..380pt, default 260pt) matches Web's macOS shell.
+		inset = nativeSidebarMacInset
+	}
+	w := nativeSidebarDefaultWidth
+	if s.sidebarWidth != nil {
+		w = s.sidebarWidth.Get()
+	}
+	// On narrow windows, keep the main pane usable without overwriting the remembered width.
+	return s.clampDisplayedSidebarInnerWidth(cx, w) + inset
+}
+
 func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	sizes := shellSizes(cx)
 	mac := cx.Env().OS() == core.OSMacOS
-	width := core.Points(248)
-	if mac {
-		// 6pt outer inset + 260pt inner sidebar matches Web's macOS shell.
-		width = 266
-	}
-	if touchPlatform(cx) {
-		width = 280
-	}
+	touch := touchPlatform(cx)
 	rowHeight := core.Points(36)
-	if touchPlatform(cx) {
+	if touch {
 		rowHeight = max(44, sizes.Target)
 	}
+	hoveredBotID := core.NewSignal(cx, "")
+	focusedBotID := core.NewSignal(cx, "")
+	resizerHovered := core.NewSignal(cx, false)
+	resizerFocused := core.NewSignal(cx, false)
+	resizing := core.NewSignal(cx, false)
 
 	navRow := func(label, testID string, icon func() *core.SVG, trailing func() core.Node, active func() bool, onPress func()) core.Node {
 		return core.View{
@@ -544,6 +639,20 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 						p := s.activePath()
 						return p == prefix || strings.HasPrefix(p, prefix+"/")
 					}
+					gearVisible := func() bool {
+						return touch || s.isBotDirty(botCopy.ID) || hoveredBotID.Get() == botCopy.ID || focusedBotID.Get() == botCopy.ID
+					}
+					gearStyle := core.Style{
+						Width:        core.Pt(28),
+						Height:       core.Pt(28),
+						CornerRadius: sizes.RadiusRow,
+						FlexShrink:   core.NoShrink,
+					}
+					if !touch {
+						gearStyle.Position = core.Absolute
+						gearStyle.Right = core.Pt(4)
+						gearStyle.Top = core.Pt((rowHeight + 4 - 28) / 2)
+					}
 					rows = append(rows, core.View{
 						Role:   core.RoleButton,
 						Label:  botCopy.Name,
@@ -558,17 +667,44 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 							FlexShrink:   core.NoShrink,
 						},
 						StyleFunc: func() core.Style {
-							if active() {
-								return core.Style{
-									Background:  s.sidebarAccentColor(cx),
-									BorderWidth: 1,
-									BorderColor: cx.Palette().Accent.Faded(0.15),
-								}
+							var style core.Style
+							if !touch && gearVisible() {
+								// Reserve space for the right-aligned gear so status indicators never sit under it.
+								style.Padding = core.Edges{Left: 8, Right: nativeSidebarGearInset}
+							} else {
+								style.Padding = core.Symmetric(0, 8)
 							}
-							return core.Style{Hover: &core.Style{Background: colors.Hover()}}
+							if active() {
+								style.Background = s.sidebarAccentColor(cx)
+								style.BorderWidth = 1
+								style.BorderColor = cx.Palette().Accent.Faded(0.15)
+								return style
+							}
+							style.Hover = &core.Style{Background: colors.Hover()}
+							return style
+						},
+						OnMouseEnter: func(core.MouseEvent) {
+							if !touch {
+								hoveredBotID.Set(botCopy.ID)
+							}
+						},
+						OnMouseLeave: func(core.MouseEvent) {
+							if hoveredBotID.GetUntracked() == botCopy.ID {
+								hoveredBotID.Set("")
+							}
+						},
+						OnFocusIn: func() {
+							if !touch {
+								focusedBotID.Set(botCopy.ID)
+							}
+						},
+						OnFocusOut: func() {
+							if focusedBotID.GetUntracked() == botCopy.ID {
+								focusedBotID.Set("")
+							}
 						},
 						OnPress: func(core.PressEvent) {
-							if touchPlatform(cx) {
+							if touch {
 								mobile.PlayHaptic(cx, mobile.HapticSelection)
 							}
 							if s.navigate != nil {
@@ -601,6 +737,7 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 								needs, busy := s.botStatusOf(botCopy.ID)
 								if needs {
 									return core.View{
+										TestID: "native-nav-bot-status-" + botCopy.ID,
 										Style: core.Style{
 											Direction:  core.Row,
 											AlignItems: core.AlignCenter,
@@ -622,24 +759,51 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 								}
 								if busy {
 									return core.View{
+										TestID:    "native-nav-bot-status-" + botCopy.ID,
 										Style:     core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4, FlexShrink: core.NoShrink},
 										StyleFunc: func() core.Style { return core.Style{Background: cx.Palette().Success} },
 									}
 								}
 								return nil
 							}),
-							ui.Button{
-								Icon:     lucide.Settings,
-								Variant:  ui.ButtonGhost,
-								Side:     28,
-								IconSize: 14,
-								Tint:     colors.Muted,
-								Label:    "Bot settings for " + botCopy.Name,
-								TestID:   "native-nav-bot-settings-" + botCopy.ID,
-								OnPress: func() {
-									if s.navigate != nil {
-										s.navigate(prefix + "/bot")
+							core.View{
+								TestID: "native-nav-bot-settings-wrap-" + botCopy.ID,
+								Style:  gearStyle,
+								StyleFunc: func() core.Style {
+									if !gearVisible() {
+										return core.Style{Opacity: core.Alpha(0)}
 									}
+									return core.Style{Opacity: core.Alpha(1)}
+								},
+								Children: []core.Node{
+									ui.Button{
+										Icon:     lucide.Settings,
+										Variant:  ui.ButtonGhost,
+										Side:     28,
+										IconSize: 14,
+										Tint:     colors.Muted,
+										Label:    "Bot settings for " + botCopy.Name,
+										TestID:   "native-nav-bot-settings-" + botCopy.ID,
+										OnPress: func() {
+											if s.navigate != nil {
+												s.navigate(prefix + "/bot")
+											}
+										},
+									},
+									core.Show{
+										When: func() bool { return s.isBotDirty(botCopy.ID) },
+										Then: func(*core.Scope) core.Node {
+											return core.View{
+												TestID: "native-nav-bot-dirty-" + botCopy.ID,
+												Label:  "Unsaved draft",
+												Style: core.Style{
+													Position: core.Absolute, Top: core.Pt(2), Right: core.Pt(2),
+													Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4,
+												},
+												StyleFunc: func() core.Style { return core.Style{Background: colors.Warn()} },
+											}
+										},
+									},
 								},
 							},
 						},
@@ -717,15 +881,139 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 		},
 	}
 
+	var dragSavedWidth core.Points
+	var dragStartWidth core.Points
+	var dragOriginPageX core.Points
+	var dragging bool
+	resizerTop := core.Points(0)
+	if mac {
+		// Reserve the top 8pt strip for mac-titlebar-drag-top.
+		resizerTop = 8
+	}
+	resizer := core.Show{
+		When: func() bool { return !touch },
+		Then: func(*core.Scope) core.Node {
+			return core.View{
+				TestID:                   "native-sidebar-resizer",
+				Role:                     core.RoleAdjustable,
+				Label:                    "Resize sidebar",
+				AccessibilityOrientation: core.AccessibilityVertical,
+				Focusable:                func() bool { return true },
+				Style: core.Style{
+					Position:   core.Absolute,
+					Top:        core.Pt(resizerTop),
+					Bottom:     core.Pt(0),
+					Right:      core.Pt(0),
+					Width:      core.Pt(8),
+					ZIndex:     20,
+					Cursor:     core.CursorColResize,
+					AlignItems: core.AlignCenter,
+				},
+				OnMouseEnter: func(core.MouseEvent) { resizerHovered.Set(true) },
+				OnMouseLeave: func(core.MouseEvent) { resizerHovered.Set(false) },
+				OnFocus:      func() { resizerFocused.Set(true) },
+				OnBlur:       func() { resizerFocused.Set(false) },
+				OnMouseDown: func(e core.MouseButtonEvent) {
+					if e.Button == core.MouseButtonLeft && e.Clicks == 2 {
+						s.setSidebarWidth(cx, nativeSidebarDefaultWidth)
+					}
+				},
+				PanActivation: core.PanActivation{ActiveOffsetX: 1},
+				OnPan: func(e core.PanEvent) {
+					switch e.Phase {
+					case core.GestureBegan:
+						dragSavedWidth = s.currentSidebarWidth()
+						dragStartWidth = s.displayedSidebarInnerWidth(cx)
+						dragOriginPageX = e.PagePosition.X - e.Translation.X
+						dragging = true
+						resizing.Set(true)
+						next := s.clampDisplayedSidebarInnerWidth(cx, dragStartWidth+(e.PagePosition.X-dragOriginPageX))
+						if s.sidebarWidth != nil {
+							s.sidebarWidth.Set(next)
+						}
+					case core.GestureChanged:
+						if !dragging {
+							return
+						}
+						next := s.clampDisplayedSidebarInnerWidth(cx, dragStartWidth+(e.PagePosition.X-dragOriginPageX))
+						if s.sidebarWidth != nil {
+							s.sidebarWidth.Set(next)
+						}
+					case core.GestureEnded:
+						if !dragging {
+							return
+						}
+						dragging = false
+						resizing.Set(false)
+						next := s.clampDisplayedSidebarInnerWidth(cx, dragStartWidth+(e.PagePosition.X-dragOriginPageX))
+						s.setSidebarWidth(cx, next)
+					case core.GestureCancelled:
+						if !dragging {
+							return
+						}
+						dragging = false
+						resizing.Set(false)
+						if s.sidebarWidth != nil {
+							s.sidebarWidth.Set(dragSavedWidth)
+						}
+					}
+				},
+				OnKeyDown: func(e core.KeyEvent) bool {
+					switch e.Key {
+					case "left":
+						s.setSidebarWidth(cx, s.displayedSidebarInnerWidth(cx)-nativeSidebarKeyStep)
+					case "right":
+						s.setSidebarWidth(cx, s.clampDisplayedSidebarInnerWidth(cx, s.displayedSidebarInnerWidth(cx)+nativeSidebarKeyStep))
+					case "home":
+						s.setSidebarWidth(cx, nativeSidebarMinWidth)
+					case "end":
+						s.setSidebarWidth(cx, s.clampDisplayedSidebarInnerWidth(cx, nativeSidebarMaxWidth))
+					case "enter":
+						if s.toggleSidebar != nil {
+							s.toggleSidebar()
+						}
+					default:
+						return false
+					}
+					return true
+				},
+				Children: []core.Node{
+					core.Show{
+						When: func() bool { return resizing.Get() || resizerFocused.Get() || resizerHovered.Get() },
+						Then: func(*core.Scope) core.Node {
+							return core.View{
+								TestID: "native-sidebar-resizer-indicator",
+								Style: core.Style{
+									Position: core.Absolute,
+									Top:      core.Pt(0),
+									Bottom:   core.Pt(0),
+									Left:     core.Pt(4),
+									Borders:  core.Edges{Left: 2},
+								},
+								StyleFunc: func() core.Style {
+									if resizing.Get() || resizerFocused.Get() {
+										return core.Style{BorderColor: cx.Palette().Accent}
+									}
+									return core.Style{BorderColor: cx.Palette().Accent.Faded(0.6)}
+								},
+							}
+						},
+					},
+				},
+			}
+		},
+	}
+
 	return core.View{
 		TestID: "native-sidebar",
 		Style: core.Style{
-			Width:      core.Pt(width),
 			FlexShrink: core.NoShrink,
 			Gap:        0,
 		},
 		StyleFunc: func() core.Style {
-			var style core.Style
+			style := core.Style{
+				Width: core.Pt(s.effectiveSidebarWidth(cx)),
+			}
 			if mac {
 				// On macOS, layout owns the unified vibrancy or sidebar backdrop
 				// and the floating main card in Web draws its own border and radius.
@@ -737,7 +1025,7 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 				style.Borders = core.Edges{Right: 1}
 				style.BorderColor = colors.Border()
 			}
-			if touchPlatform(cx) {
+			if touch {
 				style.PaddingEnv = core.EnvEdges{Top: core.EnvSafeArea, Bottom: core.EnvSafeArea, Left: core.EnvSafeArea}
 			}
 			return style
@@ -786,6 +1074,7 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 				},
 			},
 			footer,
+			resizer,
 		},
 	}
 }
