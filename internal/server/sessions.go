@@ -245,6 +245,13 @@ func (h *handler) WithdrawMessage(ctx context.Context, req api.WithdrawMessageRe
 			return nil, err
 		}
 		m, err = chat.WithdrawSessionInput(ctx, req.BotId, req.SessionId, req.MessageId)
+		if errors.Is(err, sql.ErrNoRows) {
+			if _, aErr := sqlc.New(h.AccountDB).AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{
+				UserID: user, BotID: req.BotId, SessionID: req.SessionId,
+			}); aErr == nil {
+				m, err = h.Sessions.Withdraw(ctx, req.BotId, req.SessionId, req.MessageId)
+			}
+		}
 		if err != nil {
 			return nil, err
 		}

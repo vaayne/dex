@@ -457,6 +457,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	chats.SetCLI(machines, accountMCP)
 	chats.SetDexOARConfig(dexoar.Config{ScriptPath: cfg.DexOARScript})
 	channelHub := newAccountChannelHub(runCtx, conn, cfg, sessions, chats, changes, secrets)
+	sessions.ConfigureChannelPolicy(session.ChannelPolicy{ShapeAttachment: shapeChannelAttachment})
 	automationExecution.Notify = channelHub.notifyAutomation
 	system := sysops.New(sysops.Config{
 		DB:                 conn,
