@@ -181,13 +181,6 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		if configured {
 			return nil, errors.Join(errors.New("owner authentication is required for Docker management hosts"), conn.Close())
 		}
-		required, err := q.RequiresOwnerAuth(ctx)
-		if err != nil {
-			return nil, errors.Join(err, conn.Close())
-		}
-		if required != 0 {
-			return nil, errors.Join(errors.New("this workspace requires owner authentication; start Dex with --require-token"), conn.Close())
-		}
 	}
 	err = q.CreateBotIfMissing(ctx, sqlc.CreateBotIfMissingParams{
 		ID: DefaultBotID, Name: "Dex", CreatedAt: time.Now().UnixMilli(),

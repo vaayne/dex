@@ -463,10 +463,10 @@ hosts to the normal Dex console handler.
    expiry, and revoke or remove the dedicated wildcard TLS certificate (keep
    the console certificate intact).
 4. Stop Dex and take a consistent backup of its data directory, including
-   `control.sqlite`. Keep that backup for rollback. Upgrade and restart Dex
-   with `--require-token` enabled. The upgrade discards both saved preview
-   settings. If either held a value, the workspace keeps a permanent Owner
-   authentication requirement and refuses to start without token authentication.
+   `control.sqlite`. Keep that backup for rollback. Set `--require-token`
+   explicitly in the Dex startup configuration before upgrading. Keep it
+   enabled when you restart Dex. The upgrade discards both saved preview
+   settings. These settings no longer require a token or block startup.
 
 **Rollback:**
 
@@ -475,9 +475,9 @@ hosts to the normal Dex console handler.
 2. Stop Dex and preserve a separate, consistent backup of the upgraded
    data directory, including writes made since the upgrade. Use the
    pre-upgrade backup in a separate data directory for the previous binary.
-   The upgraded database has removed columns that previous builds can
-   query, and those builds cannot enforce the stored authentication
-   requirement. Plan how to recover newer writes before putting the restored
+   Previous builds can query columns that the upgrade drops. A schema
+   downgrade recreates empty columns. Recover the old values from the backup
+   if needed. Plan how to recover newer writes before putting the restored
    instance into service.
 3. Start the previous binary with `--require-token` enabled. Verify that the
    primary console Host still requires a token for protected routes and works

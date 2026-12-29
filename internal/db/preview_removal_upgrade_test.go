@@ -3,21 +3,19 @@ package db_test
 import (
 	"database/sql"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/pressly/goose/v3"
 )
 
-func TestUpgradePreservesOwnerAuthenticationAfterRemovingPreviewSettings(t *testing.T) {
+func TestUpgradeDropsPreviewSettings(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, domain, console string
-		requireAuth           bool
 	}{
-		{name: "both", domain: "preview.example.test", console: "https://dex.example.test", requireAuth: true},
-		{name: "domain_only", domain: "preview.example.test", requireAuth: true},
-		{name: "console_only", console: "https://dex.example.test", requireAuth: true},
+		{name: "both", domain: "preview.example.test", console: "https://dex.example.test"},
+		{name: "domain_only", domain: "preview.example.test"},
+		{name: "console_only", console: "https://dex.example.test"},
 		{name: "empty"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -30,7 +28,7 @@ func TestUpgradePreservesOwnerAuthenticationAfterRemovingPreviewSettings(t *test
 			}
 			t.Cleanup(func() { _ = legacy.Close() })
 			migrations := migrationFS(t, func(name string) bool {
-				return name <= "20261229110716_require_owner_auth.sql"
+				return name <= "20261229110716_drop_preview_settings.sql"
 			})
 			p, err := goose.NewProvider(goose.DialectSQLite3, legacy, migrations)
 			if err != nil {
@@ -48,27 +46,15 @@ func TestUpgradePreservesOwnerAuthenticationAfterRemovingPreviewSettings(t *test
 			}
 			var columns int
 			if err := legacy.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('system_settings')
-				WHERE name IN ('preview_domain', 'preview_console')`).Scan(&columns); err != nil || columns != 0 {
-				t.Fatalf("legacy Preview columns = %d, want 0 (err=%v)", columns, err)
+				WHERE name IN ('preview_domain', 'preview_console', 'require_owner_auth')`).Scan(&columns); err != nil || columns != 0 {
+				t.Fatalf("retired columns = %d, want 0 (err=%v)", columns, err)
 			}
-			var auth bool
 			var channel string
-			if err := legacy.QueryRowContext(ctx, `SELECT require_owner_auth, update_channel
-				FROM system_settings WHERE id = 1`).Scan(&auth, &channel); err != nil || auth != tc.requireAuth || channel != "prerelease" {
-				t.Fatalf("upgraded settings: require auth=%t, channel=%q, err=%v; want %t, prerelease", auth, channel, err, tc.requireAuth)
+			if err := legacy.QueryRowContext(ctx, `SELECT update_channel FROM system_settings WHERE id = 1`).Scan(&channel); err != nil || channel != "prerelease" {
+				t.Fatalf("upgraded update channel = %q, err=%v; want prerelease", channel, err)
 			}
 
-			_, err = p.Down(ctx)
-			if tc.requireAuth {
-				if err == nil || !strings.Contains(err.Error(), "owner_auth_downgrade_guard") {
-					t.Fatalf("downgrade error = %v, want owner auth guard", err)
-				}
-				if err := legacy.QueryRowContext(ctx, "SELECT require_owner_auth FROM system_settings WHERE id = 1").Scan(&auth); err != nil || !auth {
-					t.Fatalf("authentication requirement after rejected downgrade = %t, err=%v", auth, err)
-				}
-				return
-			}
-			if err != nil {
+			if _, err := p.Down(ctx); err != nil {
 				t.Fatal(err)
 			}
 			var domain, console string

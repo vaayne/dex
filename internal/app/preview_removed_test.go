@@ -2,48 +2,19 @@ package app_test
 
 import (
 	"net/http"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/vaayne/dex/internal/app"
-	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/host/service"
 )
 
 func TestUserKeepsAuthenticatedChatWithoutServicePreview(t *testing.T) {
 	t.Parallel()
 
-	// Given a workspace with a persisted Owner authentication requirement.
+	// Given Dex starts with explicit token authentication.
 	dataDir := t.TempDir()
-	conn, err := db.Open(t.Context(), filepath.Join(dataDir, "control.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := conn.ExecContext(t.Context(), `UPDATE system_settings SET require_owner_auth = 1 WHERE id = 1`); err != nil {
-		_ = conn.Close()
-		t.Fatalf("require workspace authentication: %v", err)
-	}
-	if err := conn.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	// Dex refuses unauthenticated starts even when the previous start also failed.
-	requireAuth := func() {
-		t.Helper()
-		a, err := app.Start(t.Context(), app.Config{DataDir: dataDir, FakeModel: true})
-		if a != nil {
-			_ = a.Close()
-		}
-		if err == nil || !strings.Contains(err.Error(), "this workspace requires owner authentication") {
-			t.Fatalf("app.Start without token error = %v, want workspace authentication refusal", err)
-		}
-	}
-	requireAuth()
-	requireAuth()
-
-	// When Dex starts with token authentication enabled, the existing token flow works.
 	d := startDexWith(t, app.Config{DataDir: dataDir, RequireToken: true})
 	token, err := service.StoredToken(t.Context(), dataDir)
 	if err != nil {
@@ -128,9 +99,6 @@ func TestUserKeepsAuthenticatedChatWithoutServicePreview(t *testing.T) {
 		}
 		return false
 	})
-
-	d.stop()
-	requireAuth()
 }
 
 func TestUserCanStartFreshWorkspaceOnLoopbackWithoutToken(t *testing.T) {

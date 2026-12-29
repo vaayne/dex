@@ -60,17 +60,6 @@ func (q *Queries) GetSystemSettings(ctx context.Context) (GetSystemSettingsRow, 
 	return i, err
 }
 
-const requiresOwnerAuth = `-- name: RequiresOwnerAuth :one
-SELECT require_owner_auth FROM system_settings WHERE id = 1
-`
-
-func (q *Queries) RequiresOwnerAuth(ctx context.Context) (int64, error) {
-	row := q.db.QueryRowContext(ctx, requiresOwnerAuth)
-	var require_owner_auth int64
-	err := row.Scan(&require_owner_auth)
-	return require_owner_auth, err
-}
-
 const setContextWindow = `-- name: SetContextWindow :exec
 UPDATE system_settings SET context_window = ? WHERE id = 1
 `
