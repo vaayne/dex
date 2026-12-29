@@ -218,7 +218,13 @@ SELECT b.id,b.name,b.avatar,b.owner_id,b.instructions,b.thinking_level,b.fallbac
     CAST(CASE WHEN m.model_provider <> '' OR m.model_id <> '' THEN m.model_provider
         WHEN b.owner_id = w.user_id THEN b.model_provider ELSE '' END AS TEXT) AS model_provider,
     CAST(CASE WHEN m.model_provider <> '' OR m.model_id <> '' THEN m.model_id
-        WHEN b.owner_id = w.user_id THEN b.model_id ELSE '' END AS TEXT) AS model_id
+        WHEN b.owner_id = w.user_id THEN b.model_id ELSE '' END AS TEXT) AS model_id,
+    CAST((SELECT count(*) FROM automations automation
+        WHERE automation.user_id = w.user_id AND automation.bot_id = b.id AND automation.enabled = 1) AS INTEGER) AS enabled_automations,
+    CAST(EXISTS (SELECT 1 FROM automations automation
+        JOIN automation_runs r ON r.id = (SELECT latest.id FROM automation_runs latest
+            WHERE latest.automation_id = automation.id ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1)
+        WHERE automation.user_id = w.user_id AND automation.bot_id = b.id AND automation.enabled = 1 AND r.outcome = 'failed' AND r.status = 'failed') AS INTEGER) AS automation_failed
 FROM bots b JOIN bot_workspaces w ON w.bot_id=b.id
 LEFT JOIN sessions m ON m.bot_id=b.id AND m.user_id=w.user_id AND m.channel_key='main'
 JOIN users u ON u.id=w.user_id AND u.disabled_at IS NULL

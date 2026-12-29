@@ -48,8 +48,10 @@ func (h *accountHandler) ListBots(ctx context.Context, _ api.ListBotsRequestObje
 				view.ContextWindow = new(int(b.ContextWindow.Int64))
 			}
 		}
-		if b.MainSessionID != 0 {
-			view.Activity = &bot.Activity{MainSessionID: b.MainSessionID}
+		view.Activity = &bot.Activity{
+			MainSessionID:      b.MainSessionID,
+			EnabledAutomations: b.EnabledAutomations,
+			AutomationFailed:   b.AutomationFailed == 1,
 		}
 		out.Bots = append(out.Bots, view)
 	}

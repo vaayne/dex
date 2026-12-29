@@ -1881,7 +1881,13 @@ SELECT b.id,b.name,b.avatar,b.owner_id,b.instructions,b.thinking_level,b.fallbac
     CAST(CASE WHEN m.model_provider <> '' OR m.model_id <> '' THEN m.model_provider
         WHEN b.owner_id = w.user_id THEN b.model_provider ELSE '' END AS TEXT) AS model_provider,
     CAST(CASE WHEN m.model_provider <> '' OR m.model_id <> '' THEN m.model_id
-        WHEN b.owner_id = w.user_id THEN b.model_id ELSE '' END AS TEXT) AS model_id
+        WHEN b.owner_id = w.user_id THEN b.model_id ELSE '' END AS TEXT) AS model_id,
+    CAST((SELECT count(*) FROM automations automation
+        WHERE automation.user_id = w.user_id AND automation.bot_id = b.id AND automation.enabled = 1) AS INTEGER) AS enabled_automations,
+    CAST(EXISTS (SELECT 1 FROM automations automation
+        JOIN automation_runs r ON r.id = (SELECT latest.id FROM automation_runs latest
+            WHERE latest.automation_id = automation.id ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1)
+        WHERE automation.user_id = w.user_id AND automation.bot_id = b.id AND automation.enabled = 1 AND r.outcome = 'failed' AND r.status = 'failed') AS INTEGER) AS automation_failed
 FROM bots b JOIN bot_workspaces w ON w.bot_id=b.id
 LEFT JOIN sessions m ON m.bot_id=b.id AND m.user_id=w.user_id AND m.channel_key='main'
 JOIN users u ON u.id=w.user_id AND u.disabled_at IS NULL
@@ -1889,20 +1895,22 @@ WHERE w.user_id=? ORDER BY b.id<>u.default_bot_id,b.name,b.id
 `
 
 type VisibleBotsRow struct {
-	ID               string        `json:"id"`
-	Name             string        `json:"name"`
-	Avatar           string        `json:"avatar"`
-	OwnerID          string        `json:"owner_id"`
-	Instructions     string        `json:"instructions"`
-	ThinkingLevel    string        `json:"thinking_level"`
-	FallbackProvider string        `json:"fallback_provider"`
-	FallbackModelID  string        `json:"fallback_model_id"`
-	RunnerID         string        `json:"runner_id"`
-	Cwd              string        `json:"cwd"`
-	ContextWindow    sql.NullInt64 `json:"context_window"`
-	MainSessionID    int64         `json:"main_session_id"`
-	ModelProvider    string        `json:"model_provider"`
-	ModelID          string        `json:"model_id"`
+	ID                 string        `json:"id"`
+	Name               string        `json:"name"`
+	Avatar             string        `json:"avatar"`
+	OwnerID            string        `json:"owner_id"`
+	Instructions       string        `json:"instructions"`
+	ThinkingLevel      string        `json:"thinking_level"`
+	FallbackProvider   string        `json:"fallback_provider"`
+	FallbackModelID    string        `json:"fallback_model_id"`
+	RunnerID           string        `json:"runner_id"`
+	Cwd                string        `json:"cwd"`
+	ContextWindow      sql.NullInt64 `json:"context_window"`
+	MainSessionID      int64         `json:"main_session_id"`
+	ModelProvider      string        `json:"model_provider"`
+	ModelID            string        `json:"model_id"`
+	EnabledAutomations int64         `json:"enabled_automations"`
+	AutomationFailed   int64         `json:"automation_failed"`
 }
 
 func (q *Queries) VisibleBots(ctx context.Context, userID string) ([]VisibleBotsRow, error) {
@@ -1929,6 +1937,8 @@ func (q *Queries) VisibleBots(ctx context.Context, userID string) ([]VisibleBots
 			&i.MainSessionID,
 			&i.ModelProvider,
 			&i.ModelID,
+			&i.EnabledAutomations,
+			&i.AutomationFailed,
 		); err != nil {
 			return nil, err
 		}

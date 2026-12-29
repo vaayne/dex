@@ -368,7 +368,7 @@ func (a *Bots) FinishMCPAuthorization(ctx context.Context, p *MCPAuthorization, 
 
 func (e serverEntry) clientSecret(ctx context.Context, v *vault.Store) (string, error) {
 	name := strings.TrimPrefix(e.config.OAuth.ClientSecret, "vault:")
-	if e.accountHTTP() != nil {
+	if e.accountHTTP() != nil && e.scopeID != "" {
 		return v.ExactWorkspace(ctx, e.secretWorkspace(), name)
 	}
 	return v.Exact(ctx, e.scopeID, name)

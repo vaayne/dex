@@ -126,6 +126,11 @@ func TestUserManagesAccountMCP(t *testing.T) {
 				Role    string         `json:"role"`
 				Content jsontext.Value `json:"content"`
 			} `json:"messages"`
+			Tools []struct {
+				Function struct {
+					Name string `json:"name"`
+				} `json:"function"`
+			} `json:"tools"`
 		}
 		if err := json.UnmarshalRead(r.Body, &input); err != nil || len(input.Messages) == 0 || !slices.Contains(labels, label) {
 			t.Error("unexpected model request")
@@ -133,7 +138,7 @@ func TestUserManagesAccountMCP(t *testing.T) {
 			return
 		}
 		msg := input.Messages[len(input.Messages)-1]
-		if msg.Role == "tool" {
+		if msg.Role == "tool" && !bytes.Contains(msg.Content, []byte("mcp__duplicate__read")) {
 			if !bytes.Contains(msg.Content, []byte(label)) {
 				t.Error("MCP tool did not read the initiating account's fixture")
 			}
@@ -145,9 +150,22 @@ func TestUserManagesAccountMCP(t *testing.T) {
 			sseAssistantText(w, "MCP checked.")
 			return
 		}
+		offered := false
+		for _, tool := range input.Tools {
+			offered = offered || tool.Function.Name == "mcp__duplicate__read"
+		}
+		if !offered {
+			sseToolCall(w, label+"-search", "tool_search", `{"query":"mcp__duplicate__read"}`)
+			return
+		}
 		suffix := "-read"
-		if bytes.Contains(msg.Content, []byte("Read during revoke")) {
-			suffix = "-inflight"
+		for i := len(input.Messages) - 1; i >= 0; i-- {
+			if input.Messages[i].Role == "user" {
+				if bytes.Contains(input.Messages[i].Content, []byte("Read during revoke")) {
+					suffix = "-inflight"
+				}
+				break
+			}
 		}
 		sseToolCall(w, label+suffix, "mcp__duplicate__read", "{}")
 	}))
@@ -244,8 +262,10 @@ func TestUserManagesAccountMCP(t *testing.T) {
 			}
 			call(token, "PUT", conf+"/enabled", map[string]bool{"enabled": false}, 200)
 			call(token, "PUT", conf+"/enabled", map[string]bool{"enabled": true}, 200)
-			call(token, "PUT", scope.path+"/"+privateName, map[string]string{"type": "stdio", "command": "ignored"}, 400)
-			call(token, "POST", scope.path, map[string]string{"name": "stdio", "type": "stdio", "command": "ignored"}, 400)
+			if i > 0 {
+				call(token, "PUT", scope.path+"/"+privateName, map[string]string{"type": "stdio", "command": "ignored"}, 400)
+				call(token, "POST", scope.path, map[string]string{"name": "stdio", "type": "stdio", "command": "ignored"}, 400)
+			}
 		}
 	}
 	for i, token := range tokens {

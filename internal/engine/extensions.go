@@ -169,8 +169,13 @@ func newBotExtensions(home, dataDir, botID string, handle runner.Handle, env *to
 
 // SharedIntegrations reads control-host declarations without opening a Runner or an MCP connection.
 func (a *Bots) SharedIntegrations(ctx context.Context) (SharedIntegrations, error) {
+	if a.config.ChatClient != nil {
+		if err := a.CheckAccountSkillDirs(""); err != nil {
+			return SharedIntegrations{}, err
+		}
+	}
 	servers := []McpServerInfo{}
-	if a.config.ChatClient == nil {
+	if a.config.ChatClient == nil || a.hostExec {
 		entries, err := a.config.MCPServers.list(ctx, "")
 		if err != nil {
 			return SharedIntegrations{}, err
@@ -181,8 +186,6 @@ func (a *Bots) SharedIntegrations(ctx context.Context) (SharedIntegrations, erro
 			entry.info.VaultReferences = nil
 			servers = append(servers, entry.info)
 		}
-	} else if err := a.CheckAccountSkillDirs(""); err != nil {
-		return SharedIntegrations{}, err
 	}
 	level := a.sharedSkillLevel()
 	skills, warnings := managedSkills([]ExtensionLevel{level}, map[string]*skillStore{level.Scope: a.skillStore(level)}, func(base, _ string, rel string) string {

@@ -3,7 +3,6 @@ package engine
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"net/http"
 	"reflect"
 	"slices"
@@ -69,15 +68,37 @@ func (a *botExtensions) accountMCPGuard(ctx context.Context, original serverEntr
 }
 
 func (a *botExtensions) accountMCPHeaders(ctx context.Context, entry serverEntry, headers map[string]string) (map[string]string, error) {
+	resolve := func(key string) (string, error) {
+		if entry.scopeID == "" {
+			return a.vault.Exact(ctx, "", key)
+		}
+		return a.vault.ExactWorkspace(ctx, entry.secretWorkspace(), key)
+	}
 	for name, value := range headers {
 		if key, ok := strings.CutPrefix(value, "vault:"); ok {
-			secret, err := a.vault.ExactWorkspace(ctx, entry.secretWorkspace(), key)
+			secret, err := resolve(key)
 			if err != nil {
 				return nil, err
 			}
 			headers[name] = secret
 		} else if mcpVaultReference.MatchString(value) {
-			return nil, fmt.Errorf("%w: use one Vault reference per MCP header", ErrInvalidInput)
+			var resolveErr error
+			expanded := mcpVaultReference.ReplaceAllStringFunc(value, func(match string) string {
+				if resolveErr != nil {
+					return match
+				}
+				key := strings.TrimSuffix(strings.TrimPrefix(match, "${vault:"), "}")
+				secret, err := resolve(key)
+				if err != nil {
+					resolveErr = err
+					return match
+				}
+				return secret
+			})
+			if resolveErr != nil {
+				return nil, resolveErr
+			}
+			headers[name] = expanded
 		}
 	}
 	return headers, nil

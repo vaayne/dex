@@ -509,6 +509,11 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	eventHost.ConfigureTools(taskTools, func(botID string) {
 		chats.MarkBotStale(botID, "plugin tools")
 	})
+	if err := eventHost.StartSources(runCtx); err != nil {
+		cancel()
+		_ = envs.Close(context.WithoutCancel(ctx))
+		return nil, errors.Join(err, eventHost.Close(), conn.Close())
+	}
 	chats.SetPluginTools(eventHost.ToolExtensions)
 	chats.SetHostTools(func(runtime string, tools engine.CLITools, authorize func(context.Context, engine.TaskContext) error) *engine.Extension {
 		return pluginManagementExtension(engine.ExtensionRuntime{BotID: runtime, CLITools: tools}, eventHost, authorize)
