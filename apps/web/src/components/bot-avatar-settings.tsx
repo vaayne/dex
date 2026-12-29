@@ -1,6 +1,3 @@
-import { inkColor } from "@meowsora/bloub-core";
-import { BloubBot } from "@meowsora/bloub-react";
-import { PlushBot } from "@meowsora/bloub-react/plush";
 import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { putBotAvatarImage } from "../api/generated/sdk.gen";
@@ -13,8 +10,7 @@ import { Failure } from "./feedback";
 import { SegmentedControl } from "./segmented-control";
 import { Button } from "./ui/button";
 import {
-  bloubCharacters,
-  bloubFormProp,
+  BloubCanvas,
   bloubForms,
   bloubPalette,
   BotAvatar,
@@ -43,17 +39,6 @@ const previewStateOptions: readonly { id: PreviewState; label: string }[] = [
   { id: "thinking", label: "Thinking" },
 ];
 
-const characterLabels: Readonly<Record<(typeof bloubCharacters)[number], string>> = {
-  nexo: "Nexo",
-  vita: "Vita",
-  cloe: "Cloe",
-  malu: "Malu",
-  yoshi: "Yoshi",
-  fred: "Fred",
-};
-
-const flatCreamPaper = inkColor("ink");
-
 function titleCase(id: string): string {
   return id.charAt(0).toUpperCase() + id.slice(1);
 }
@@ -68,8 +53,6 @@ function avatarSummary(bot: BotAvatarChoice): string {
   if (bot.avatar === "upload") return "Custom image";
 
   const resolved = resolveBloubAvatar(bot);
-
-  if (resolved.character) return `Plush · ${characterLabels[resolved.character]}`;
 
   return `${titleCase(resolved.style)} · ${titleCase(resolved.form)} · ${titleCase(resolved.color)}`;
 }
@@ -88,14 +71,6 @@ export function BotAvatarSettings({
   const [editing, setEditing] = useState(defaultExpanded);
   const [mode, setMode] = useState<AvatarMode>(() => initialMode(bot));
   const [previewState, setPreviewState] = useState<PreviewState>("idle");
-
-  const [customForm, setCustomForm] = useState<BloubFormId>(() =>
-    resolved.character ? "ghost" : resolved.form,
-  );
-
-  const [customColor, setCustomColor] = useState<BloubColorId>(() =>
-    resolved.character ? "purple" : resolved.color,
-  );
 
   const [notice, setNotice] = useState("");
 
@@ -116,10 +91,7 @@ export function BotAvatarSettings({
 
   const busy = choose.isPending || upload.isPending;
   const error = choose.error ?? upload.error;
-  const activeForm: BloubFormId = !resolved.character && resolved.style === mode ? resolved.form : customForm;
-
-  const activeColor: BloubColorId =
-    !resolved.character && resolved.style === mode ? resolved.color : customColor;
+  const { form: activeForm, color: activeColor } = resolved;
 
   function selectBloub(avatar: string) {
     setNotice("");
@@ -127,13 +99,11 @@ export function BotAvatarSettings({
   }
 
   function selectForm(form: BloubFormId) {
-    setCustomForm(form);
     const variant = mode === "flat" ? "flat" : "plush";
     selectBloub(`bloub:${variant}:${form}:${activeColor}`);
   }
 
   function selectColor(color: BloubColorId) {
-    setCustomColor(color);
     const variant = mode === "flat" ? "flat" : "plush";
     selectBloub(`bloub:${variant}:${activeForm}:${color}`);
   }
@@ -162,21 +132,8 @@ export function BotAvatarSettings({
     upload.mutate(image);
   }
 
-  const previewBot: BotAvatarChoice =
-    mode === "upload"
-      ? bot
-      : bot.avatar === "upload"
-        ? {
-            id: bot.id,
-            name: bot.name,
-            avatar:
-              mode === "flat"
-                ? `bloub:flat:${activeForm}:${activeColor}`
-                : resolved.style === "plush"
-                  ? resolved.canonical
-                  : `bloub:plush:${activeForm}:${activeColor}`,
-          }
-        : bot;
+  const previewBot =
+    mode === "upload" ? bot : { ...bot, avatar: `bloub:${mode}:${activeForm}:${activeColor}` };
 
   const isBloubPreview = previewBot.avatar !== "upload";
 
@@ -226,7 +183,6 @@ export function BotAvatarSettings({
               size={68}
               thinking={isBloubPreview && previewState === "thinking"}
               follow={isBloubPreview && previewState === "idle"}
-              transition="flip"
               className="size-full rounded-xl"
             />
           </div>
@@ -279,64 +235,10 @@ export function BotAvatarSettings({
         />
       </div>
 
-      {mode === "plush" ? (
-        <div className="mt-3 space-y-3" aria-label="Plush avatar options">
-          <div>
-            <p className="mb-1.5 text-xs font-medium text-muted-foreground">Characters</p>
-            <div className="grid grid-cols-3 gap-2 sm:grid-cols-6" role="group" aria-label="Plush characters">
-              {bloubCharacters.map((character) => {
-                const canonical = `bloub:plush:${character}`;
-
-                const selected =
-                  bot.avatar === canonical || (!bot.avatar && resolved.canonical === canonical);
-
-                return (
-                  <button
-                    key={character}
-                    type="button"
-                    aria-label={`Plush ${characterLabels[character]}`}
-                    aria-pressed={selected}
-                    disabled={busy}
-                    onClick={() => selectBloub(canonical)}
-                    className={cn(
-                      "flex flex-col items-center gap-1 rounded-xl border p-2 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60",
-                      selected
-                        ? "border-primary bg-accent text-foreground"
-                        : "border-border bg-card text-muted-foreground hover:border-input hover:text-foreground",
-                    )}
-                  >
-                    <PlushBot
-                      character={character}
-                      size={40}
-                      state="idle"
-                      frozenAt={1}
-                      transition="cut"
-                      ariaLabel=""
-                      className="block size-10"
-                    />
-                    <span>{characterLabels[character]}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
+      {mode !== "upload" ? (
+        <div className="mt-3" aria-label={`${titleCase(mode)} avatar options`}>
           <BloubCustomizer
-            variant="plush"
-            selectedForm={activeForm}
-            selectedColor={activeColor}
-            currentCanonical={bot.avatar === "upload" ? "" : resolved.canonical}
-            busy={busy}
-            onSelectForm={selectForm}
-            onSelectColor={selectColor}
-          />
-        </div>
-      ) : null}
-
-      {mode === "flat" ? (
-        <div className="mt-3" aria-label="Flat avatar options">
-          <BloubCustomizer
-            variant="flat"
+            variant={mode}
             selectedForm={activeForm}
             selectedColor={activeColor}
             currentCanonical={bot.avatar === "upload" ? "" : resolved.canonical}
@@ -406,9 +308,7 @@ function BloubCustomizer({
   return (
     <div className="space-y-3">
       <div>
-        <p className="mb-1.5 text-xs font-medium text-muted-foreground">
-          {variant === "plush" ? "Custom plush silhouette" : "Silhouette"}
-        </p>
+        <p className="mb-1.5 text-xs font-medium text-muted-foreground">Silhouette</p>
         <div
           className="grid grid-cols-7 gap-1.5"
           role="group"
@@ -432,16 +332,7 @@ function BloubCustomizer({
                   selected ? "border-primary bg-accent" : "border-border bg-card hover:border-input",
                 )}
               >
-                <BloubBot
-                  {...bloubFormProp(form)}
-                  color={selectedColor}
-                  paper={selectedColor === "cream" ? flatCreamPaper : undefined}
-                  size={32}
-                  state="idle"
-                  frozenAt={1}
-                  ariaLabel=""
-                  className="block size-8"
-                />
+                <FormPreview key={canonical} variant={variant} form={form} color={selectedColor} />
               </button>
             );
           })}
@@ -474,7 +365,7 @@ function BloubCustomizer({
                 )}
               >
                 <svg viewBox="0 0 24 24" className="size-5" aria-hidden>
-                  <circle cx="12" cy="12" r="10" fill={swatch.hex} />
+                  <circle cx="12" cy="12" r="10" fill={swatch.light} />
                 </svg>
               </button>
             );
@@ -482,5 +373,34 @@ function BloubCustomizer({
         </div>
       </div>
     </div>
+  );
+}
+
+function FormPreview({
+  variant,
+  form,
+  color,
+}: {
+  variant: "plush" | "flat";
+  form: BloubFormId;
+  color: BloubColorId;
+}) {
+  const [available, setAvailable] = useState(true);
+
+  if (!available)
+    return (
+      <span aria-hidden className="text-xs">
+        {titleCase(form).slice(0, 3)}
+      </span>
+    );
+
+  return (
+    <BloubCanvas
+      onAvailable={setAvailable}
+      spec={{ style: variant, form, color }}
+      size={32}
+      paused
+      className="block size-8"
+    />
   );
 }

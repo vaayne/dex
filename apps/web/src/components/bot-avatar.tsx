@@ -1,69 +1,27 @@
-import { COLORS, inkColor } from "@meowsora/bloub-core";
-import { BloubBot, type BloubBotProps } from "@meowsora/bloub-react";
-import { PlushBot } from "@meowsora/bloub-react/plush";
+import * as Bloub from "@meowsora/bloub-react";
 import { CircleCheck, Clock, LoaderCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Bot } from "../api/generated/types.gen";
 import { cn } from "../lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 
-// Keep every catalog and legacy mapping in sync with internal/bot/avatar.go so Web
-// and native clients render identical avatars for defaults, explicit choices, and
-// legacy mascot:* values.
-export const bloubCharacters = ["nexo", "vita", "cloe", "malu", "yoshi", "fred"] as const;
-
-export type BloubCharacterId = (typeof bloubCharacters)[number];
-
-export const bloubForms = [
-  "circle",
-  "pebble",
-  "squircle",
-  "capsule",
-  "triangle",
-  "hexagon",
-  "cloud",
-  "droplet",
-  "square",
-  "diamond",
-  "pentagon",
-  "ghost",
-  "jellyfish",
-  "octopus",
-] as const;
+// The server validates these IDs in internal/bot/avatar.go.
+export const bloubForms = Bloub.SHAPES.map(({ id }) => id);
+export const bloubPalette = Bloub.COLORS;
 
 export type BloubFormId = (typeof bloubForms)[number];
 
-export const bloubColors = [
-  "ink",
-  "brown",
-  "red",
-  "orange",
-  "amber",
-  "green",
-  "turquoise",
-  "blue",
-  "purple",
-  "pink",
-  "gray",
-  "cream",
-] as const;
+export type BloubColorId = Bloub.ColorId;
 
-export type BloubColorId = (typeof bloubColors)[number];
-
-export const bloubPalette: readonly { id: BloubColorId; hex: string }[] = bloubColors.map((id) => ({
-  id,
-  hex: COLORS.find((entry) => entry.id === id)?.hex ?? inkColor(id),
-}));
-
-export const defaultBotBloubAvatar = "bloub:plush:nexo";
+export const defaultBotBloubAvatar = "bloub:plush:squircle:orange";
 
 export const defaultBloubAvatars = [
-  "bloub:plush:vita",
-  "bloub:plush:cloe",
-  "bloub:plush:malu",
-  "bloub:plush:yoshi",
-  "bloub:plush:fred",
-  "bloub:plush:nexo",
+  "bloub:plush:flower:green",
+  "bloub:plush:triangle:pink",
+  "bloub:plush:circle:purple",
+  "bloub:plush:spark:red",
+  "bloub:plush:hexagon:amber",
+  "bloub:plush:squircle:orange",
   "bloub:flat:ghost:purple",
   "bloub:flat:cloud:blue",
   "bloub:flat:octopus:pink",
@@ -72,70 +30,23 @@ export const defaultBloubAvatars = [
   "bloub:flat:pebble:amber",
   "bloub:plush:ghost:purple",
   "bloub:plush:cloud:blue",
-  "bloub:plush:jellyfish:turquoise",
+  "bloub:plush:octopus:turquoise",
   "bloub:plush:diamond:orange",
   "bloub:flat:hexagon:red",
   "bloub:flat:triangle:ink",
 ] as const;
 
-export const legacyMascotBloub = {
-  cat: "bloub:plush:nexo",
-  dog: "bloub:plush:fred",
-  fox: "bloub:plush:yoshi",
-  bear: "bloub:plush:pebble:brown",
-  panda: "bloub:flat:circle:ink",
-  "red-panda": "bloub:plush:squircle:orange",
-  rabbit: "bloub:plush:cloe",
-  owl: "bloub:plush:malu",
-  penguin: "bloub:flat:droplet:blue",
-  frog: "bloub:plush:vita",
-  koala: "bloub:plush:circle:gray",
-  capybara: "bloub:plush:capsule:brown",
-  axolotl: "bloub:plush:jellyfish:pink",
-  raccoon: "bloub:flat:pentagon:gray",
-  hamster: "bloub:plush:pebble:amber",
-  hedgehog: "bloub:flat:hexagon:brown",
-  octopus: "bloub:plush:octopus:purple",
-  duck: "bloub:plush:droplet:amber",
-  robot: "bloub:flat:square:turquoise",
-  corgi: "bloub:plush:capsule:orange",
-  "polar-bear": "bloub:flat:cloud:cream",
-  dolphin: "bloub:flat:droplet:turquoise",
-  parrot: "bloub:flat:triangle:green",
-  cloud: "bloub:plush:cloud:blue",
-} as const;
+type Appearance = { style: "flat" | "plush"; form: BloubFormId; color: BloubColorId };
 
-const legacyMascotMap = new Map<string, string>(Object.entries(legacyMascotBloub));
-
-export type BloubAvatarSpec =
-  | { style: "plush"; character: BloubCharacterId; canonical: `bloub:plush:${BloubCharacterId}` }
-  | {
-      style: "plush";
-      character?: undefined;
-      form: BloubFormId;
-      color: BloubColorId;
-      canonical: `bloub:plush:${BloubFormId}:${BloubColorId}`;
-    }
-  | {
-      style: "flat";
-      character?: undefined;
-      form: BloubFormId;
-      color: BloubColorId;
-      canonical: `bloub:flat:${BloubFormId}:${BloubColorId}`;
-    };
+export type BloubAvatarSpec = Appearance & { canonical: string };
 
 export type BotAvatarChoice = Pick<Bot, "id" | "name" | "avatar">;
 
 /** A bot as Board rows carry it: full identity including the chosen avatar. */
 export type RowBotIdentity = { id: string; name: string; avatar?: Bot["avatar"] };
 
-const characterSet = new Set<string>(bloubCharacters);
 const formSet = new Set<string>(bloubForms);
-const colorSet = new Set<string>(bloubColors);
-
-function isBloubCharacter(value: string): value is BloubCharacterId {
-  return characterSet.has(value);
-}
+const colorSet = new Set<string>(bloubPalette.map(({ id }) => id));
 
 function isBloubForm(value: string): value is BloubFormId {
   return formSet.has(value);
@@ -149,12 +60,6 @@ export function parseBloubAvatar(avatar: string | undefined): BloubAvatarSpec | 
   if (!avatar || !avatar.startsWith("bloub:")) return null;
   const parts = avatar.slice("bloub:".length).split(":");
 
-  if (parts.length === 2 && parts[0] === "plush" && isBloubCharacter(parts[1]!)) {
-    const character = parts[1]!;
-
-    return { style: "plush", character, canonical: `bloub:plush:${character}` };
-  }
-
   if (
     parts.length === 3 &&
     (parts[0] === "plush" || parts[0] === "flat") &&
@@ -165,9 +70,7 @@ export function parseBloubAvatar(avatar: string | undefined): BloubAvatarSpec | 
     const form = parts[1]!;
     const color = parts[2]!;
 
-    return style === "plush"
-      ? { style: "plush", form, color, canonical: `bloub:plush:${form}:${color}` }
-      : { style: "flat", form, color, canonical: `bloub:flat:${form}:${color}` };
+    return { style, form, color, canonical: avatar };
   }
 
   return null;
@@ -183,25 +86,12 @@ export function botAvatarUploadUrl(bot: BotAvatarChoice): string | null {
   return `/api/bots/${encodeURIComponent(bot.id ?? "")}/avatar-image`;
 }
 
-/**
- * Resolves any bot identity and stored avatar value (including empty values, legacy
- * mascot:* strings, or unknown values) to a deterministic BloubAvatarSpec.
- */
 export function resolveBloubAvatar(bot: BotAvatarChoice): BloubAvatarSpec {
   const direct = parseBloubAvatar(bot.avatar);
 
   if (direct) return direct;
 
-  if (bot.avatar?.startsWith("mascot:")) {
-    const legacy = bot.avatar.slice("mascot:".length);
-    const mapped = parseBloubAvatar(legacyMascotMap.get(legacy));
-
-    if (mapped) return mapped;
-  }
-
-  if (bot.id === "default") {
-    return { style: "plush", character: "nexo", canonical: defaultBotBloubAvatar };
-  }
+  if (bot.id === "default") return parseBloubAvatar(defaultBotBloubAvatar)!;
 
   let hash = 0;
 
@@ -209,18 +99,28 @@ export function resolveBloubAvatar(bot: BotAvatarChoice): BloubAvatarSpec {
     hash = (hash * 31 + char.codePointAt(0)!) % defaultBloubAvatars.length;
   }
 
-  return (
-    parseBloubAvatar(defaultBloubAvatars[hash]) ?? {
-      style: "plush",
-      character: "nexo",
-      canonical: defaultBotBloubAvatar,
-    }
-  );
+  return parseBloubAvatar(defaultBloubAvatars[hash])!;
 }
 
-/** Build the body-form prop without referencing the lint-reserved symbol name. */
-export function bloubFormProp(form: BloubFormId): Pick<BloubBotProps, "shape"> {
-  return { ["shape"]: form };
+export function BloubCanvas({
+  spec,
+  onAvailable,
+  ...props
+}: { spec: Appearance; onAvailable: (available: boolean) => void } & Bloub.BloubBotProps) {
+  // Bloub can still paint Flat after a material error. Only the renderer knows if a frame failed.
+  return (
+    <Bloub.BloubBot
+      material={spec.style}
+      {...{ ["shape"]: spec.form }}
+      color={spec.color}
+      {...props}
+      onRenderStatus={(status) => {
+        if (status === "ready") onAvailable(true);
+
+        if (status === "unavailable" || status === "error") onAvailable(false);
+      }}
+    />
+  );
 }
 
 const sizeClassPixels = new Map<string, number>([
@@ -270,26 +170,25 @@ export function usePrefersReducedMotion(): boolean {
   return reduced;
 }
 
-const flatCreamPaper = inkColor("ink");
-
 export function BotAvatar({
   bot,
   className,
   size,
   thinking = false,
   follow = false,
-  transition = "cut",
   ariaLabel,
+  onAvailable,
 }: {
   bot: BotAvatarChoice;
   className?: string;
   size?: number;
   thinking?: boolean;
   follow?: boolean;
-  transition?: "cut" | "flip";
   ariaLabel?: string;
+  onAvailable?: (available: boolean) => void;
 }) {
   const reducedMotion = usePrefersReducedMotion();
+  const [failedSpec, setFailedSpec] = useState<string>();
   const uploadUrl = botAvatarUploadUrl(bot);
   const state = thinking ? "thinking" : "idle";
 
@@ -310,55 +209,39 @@ export function BotAvatar({
   const spec = resolveBloubAvatar(bot);
   const pixelSize = size ?? inferAvatarPixels(className);
   const allowFollow = follow && !thinking && !reducedMotion;
-  const animated = !reducedMotion && (thinking || allowFollow);
-  const frozenAt = animated ? undefined : thinking ? 1.1 : 1;
-  const safeTransition = transition === "flip" && !reducedMotion ? "flip" : "cut";
-  const label = ariaLabel ?? `${bot.name} avatar`;
+  const failed = failedSpec === spec.canonical;
+  const animated = !failed && !reducedMotion && (thinking || allowFollow);
 
   return (
     <span
       aria-hidden={ariaLabel ? undefined : true}
+      role={ariaLabel ? "img" : undefined}
+      aria-label={ariaLabel}
       data-avatar-spec={spec.canonical}
       data-avatar-style={spec.style}
       data-avatar-state={state}
       data-avatar-animated={animated ? "true" : "false"}
       className={cn("inline-flex size-6 shrink-0 items-center justify-center overflow-visible", className)}
     >
-      {spec.style === "plush" ? (
-        spec.character ? (
-          <PlushBot
-            character={spec.character}
-            size={pixelSize}
-            state={state}
-            frozenAt={frozenAt}
-            follow={allowFollow}
-            transition={safeTransition}
-            ariaLabel={label}
-            className="block size-full scale-110"
-          />
-        ) : (
-          <PlushBot
-            {...bloubFormProp(spec.form)}
-            color={spec.color}
-            size={pixelSize}
-            state={state}
-            frozenAt={frozenAt}
-            follow={allowFollow}
-            transition={safeTransition}
-            ariaLabel={label}
-            className="block size-full scale-110"
-          />
-        )
+      {failed ? (
+        <span
+          aria-hidden
+          className="flex size-full items-center justify-center rounded-full bg-accent text-xs font-medium text-accent-foreground"
+        >
+          {Array.from(bot.name.trim() || bot.id || "?")[0]?.toUpperCase()}
+        </span>
       ) : (
-        <BloubBot
-          {...bloubFormProp(spec.form)}
-          color={spec.color}
-          paper={spec.color === "cream" ? flatCreamPaper : undefined}
+        <BloubCanvas
+          onAvailable={(available) => {
+            setFailedSpec(available ? undefined : spec.canonical);
+            onAvailable?.(available);
+          }}
+          key={spec.canonical}
+          spec={spec}
           size={pixelSize}
-          state={state}
-          frozenAt={frozenAt}
+          state={thinking ? "think" : "idle"}
+          paused={!animated}
           follow={allowFollow}
-          ariaLabel={label}
           className="block size-full scale-110"
         />
       )}

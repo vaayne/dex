@@ -3,20 +3,16 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vite-plus/test";
 import { BotContext } from "../lib/bot-scope";
 import {
-  bloubCharacters,
-  bloubColors,
-  bloubForms,
   BotAvatar,
   botAvatarUploadUrl,
   defaultBotBloubAvatar,
-  legacyMascotBloub,
   parseBloubAvatar,
   resolveBloubAvatar,
 } from "./bot-avatar";
 import { BotAvatarSettings } from "./bot-avatar-settings";
 
 describe("Bloub avatar resolution", () => {
-  test("uses default plush nexo for default bot and hashes other bots deterministically", () => {
+  test("uses the default plush avatar for default bot and hashes other bots deterministically", () => {
     expect(resolveBloubAvatar({ id: "default", name: "Dex" }).canonical).toBe(defaultBotBloubAvatar);
     const first = resolveBloubAvatar({ id: "researcher", name: "Researcher" });
     const again = resolveBloubAvatar({ id: "researcher", name: "Researcher" });
@@ -24,16 +20,7 @@ describe("Bloub avatar resolution", () => {
     expect(parseBloubAvatar(first.canonical)).toEqual(first);
   });
 
-  test("parses plush characters, custom plush, and flat specs", () => {
-    expect(bloubCharacters).toHaveLength(6);
-    expect(bloubForms).toHaveLength(14);
-    expect(bloubColors).toHaveLength(12);
-
-    expect(resolveBloubAvatar({ id: "ops", name: "Ops", avatar: "bloub:plush:malu" })).toEqual({
-      style: "plush",
-      character: "malu",
-      canonical: "bloub:plush:malu",
-    });
+  test("parses plush and flat specs", () => {
     expect(resolveBloubAvatar({ id: "ops", name: "Ops", avatar: "bloub:plush:cloud:blue" })).toEqual({
       style: "plush",
       form: "cloud",
@@ -48,17 +35,8 @@ describe("Bloub avatar resolution", () => {
     });
   });
 
-  test("maps every legacy mascot deterministically to a valid Bloub preset", () => {
-    expect(Object.keys(legacyMascotBloub)).toHaveLength(24);
-
-    for (const [legacy, expected] of Object.entries(legacyMascotBloub)) {
-      const resolved = resolveBloubAvatar({ id: "ops", name: "Ops", avatar: `mascot:${legacy}` });
-      expect(resolved.canonical).toBe(expected);
-      expect(parseBloubAvatar(resolved.canonical)).toEqual(resolved);
-    }
-
-    // Unknown legacy or bogus values fall back deterministically without throwing.
-    expect(resolveBloubAvatar({ id: "default", name: "Dex", avatar: "mascot:nope" }).canonical).toBe(
+  test("uses the bot default for unavailable avatars", () => {
+    expect(resolveBloubAvatar({ id: "default", name: "Dex", avatar: "mascot:fox" }).canonical).toBe(
       defaultBotBloubAvatar,
     );
     expect(resolveBloubAvatar({ id: "ops", name: "Ops", avatar: "bogus" }).canonical).toBe(
@@ -70,7 +48,9 @@ describe("Bloub avatar resolution", () => {
     expect(botAvatarUploadUrl({ id: "ops", name: "Operations", avatar: "upload" })).toBe(
       "/api/bots/ops/avatar-image",
     );
-    expect(botAvatarUploadUrl({ id: "ops", name: "Operations", avatar: "bloub:plush:nexo" })).toBeNull();
+    expect(
+      botAvatarUploadUrl({ id: "ops", name: "Operations", avatar: "bloub:plush:squircle:orange" }),
+    ).toBeNull();
   });
 });
 
@@ -80,12 +60,11 @@ describe("BotAvatar rendering", () => {
       <BotAvatar bot={{ id: "default", name: "Dex" }} size={20} className="size-5" />,
     );
 
-    expect(plushHtml).toContain('data-avatar-spec="bloub:plush:nexo"');
+    expect(plushHtml).toContain('data-avatar-spec="bloub:plush:squircle:orange"');
     expect(plushHtml).toContain('data-avatar-style="plush"');
     expect(plushHtml).toContain('data-avatar-state="idle"');
     expect(plushHtml).toContain('data-avatar-animated="false"');
-    expect(plushHtml).toContain('width="20"');
-    expect(plushHtml).toContain('height="20"');
+    expect(plushHtml).toContain("<canvas");
     expect(plushHtml).not.toContain("/assets/bots/");
 
     const flatHtml = renderToStaticMarkup(
@@ -99,16 +78,15 @@ describe("BotAvatar rendering", () => {
     expect(flatHtml).toContain('data-avatar-spec="bloub:flat:ghost:purple"');
     expect(flatHtml).toContain('data-avatar-style="flat"');
     expect(flatHtml).toContain('data-avatar-animated="false"');
-    expect(flatHtml).toContain('width="32"');
-    expect(flatHtml).toContain('height="32"');
+    expect(flatHtml).toContain("<canvas");
   });
 
-  test("activates thinking animation when running and maps legacy mascot values", () => {
+  test("activates thinking animation when running", () => {
     const runningHtml = renderToStaticMarkup(
-      <BotAvatar bot={{ id: "ops", name: "Ops", avatar: "mascot:fox" }} size={24} thinking />,
+      <BotAvatar bot={{ id: "ops", name: "Ops", avatar: "bloub:plush:spark:red" }} size={24} thinking />,
     );
 
-    expect(runningHtml).toContain('data-avatar-spec="bloub:plush:yoshi"');
+    expect(runningHtml).toContain('data-avatar-spec="bloub:plush:spark:red"');
     expect(runningHtml).toContain('data-avatar-state="thinking"');
     expect(runningHtml).toContain('data-avatar-animated="true"');
     expect(runningHtml).not.toContain("/assets/bots/");
@@ -130,13 +108,13 @@ describe("BotAvatar rendering", () => {
     const collapsedHtml = renderToStaticMarkup(
       <QueryClientProvider client={qc}>
         <BotContext.Provider value="default">
-          <BotAvatarSettings bot={{ id: "default", name: "Dex", avatar: "bloub:plush:nexo" }} />
+          <BotAvatarSettings bot={{ id: "default", name: "Dex", avatar: "bloub:plush:squircle:orange" }} />
         </BotContext.Provider>
       </QueryClientProvider>,
     );
 
     expect(collapsedHtml).toContain('data-testid="avatar-live-preview"');
-    expect(collapsedHtml).toContain("Plush · Nexo");
+    expect(collapsedHtml).toContain("Plush · Squircle · Orange");
     expect(collapsedHtml).toContain("Edit");
     expect(collapsedHtml).not.toContain("Plush color Purple");
 
@@ -144,7 +122,7 @@ describe("BotAvatar rendering", () => {
       <QueryClientProvider client={qc}>
         <BotContext.Provider value="default">
           <BotAvatarSettings
-            bot={{ id: "default", name: "Dex", avatar: "bloub:plush:nexo" }}
+            bot={{ id: "default", name: "Dex", avatar: "bloub:plush:squircle:orange" }}
             defaultExpanded
           />
         </BotContext.Provider>
@@ -156,7 +134,9 @@ describe("BotAvatar rendering", () => {
     expect(expandedHtml).toContain("Flat");
     expect(expandedHtml).toContain("Upload");
     expect(expandedHtml).toContain("Thinking");
-    expect(expandedHtml).toContain("Plush Nexo");
+    expect(expandedHtml).toContain("Plush Spark");
+    expect(expandedHtml).toContain("Plush Flower");
+    expect(expandedHtml).not.toContain("Plush characters");
     expect(expandedHtml).toContain("Plush color Purple");
   });
 });

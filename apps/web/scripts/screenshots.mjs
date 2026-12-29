@@ -55,9 +55,9 @@ async function seed() {
   // Pin Bloub presets so before/after runs render identical bot avatars even
   // though the server assigns random bot IDs per run.
   for (const [name, modelId, avatar] of [
-    ["研究助理", "echo", "bloub:plush:malu"],
-    ["Ops 值班", "bash", "bloub:flat:square:turquoise"],
-    ["Writer", "echo", "bloub:plush:yoshi"],
+    ["研究助理", "echo", "bloub:plush:circle:purple"],
+    ["Ops 值班", "bash", "bloub:flat:spark:turquoise"],
+    ["Writer", "echo", "bloub:plush:spark:red"],
     ["Home", "echo", "bloub:flat:ghost:purple"],
   ]) {
     bots.push(await j("POST", "/api/bots", { name, provider: "faux", modelId, avatar }));

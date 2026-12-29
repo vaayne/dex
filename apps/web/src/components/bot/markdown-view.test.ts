@@ -133,3 +133,52 @@ test("renderMermaid safely returns ok=false without throwing on blank input or m
   expect(await renderMermaid("   ", false)).toEqual({ ok: false });
   expect(await renderMermaid("graph TD\n  A --> B", true)).toEqual({ ok: false });
 });
+
+test("user markup stays literal beside code, links and private-use characters", () => {
+  const text = [
+    '<div><a href="https://fake.org">example</a></div>',
+    "**first**\n**second**",
+    "inline <strong>literal</strong> **限制：**这篇 &#57344; \uE001",
+    "<https://example.org> <me@example.org> [x](<https://a.com/b c>) [path](/\uE000/%EE%80%81)",
+    "`<i>&lt;`",
+    "```unknown\n<a>&lt; &#57344; \uE000\n```",
+  ].join("\n\n");
+
+  const html = renderToStaticMarkup(createElement(Markdown, { text, user: true }));
+
+  expect(html).toContain(
+    "&lt;div&gt;&lt;a href=&quot;https://fake.org&quot;&gt;example&lt;/a&gt;&lt;/div&gt;",
+  );
+  expect(html).toMatch(/first<\/strong>\n<strong[^>]*>second/);
+  expect(html).toContain("&lt;strong&gt;literal&lt;/strong&gt;");
+  expect(html).toContain(">限制：</strong>这篇 \uE000 \uE001");
+  expect(html).toContain('href="https://example.org"');
+  expect(html).toContain('href="mailto:me@example.org"');
+  expect(html).toContain('href="https://a.com/b%20c"');
+  expect(html).toContain('href="/%EE%80%80/%EE%80%81"');
+  expect(html).toContain("&lt;i&gt;&amp;lt;</code>");
+  expect(html).toContain("<code>&lt;a&gt;&amp;lt; &amp;#57344; \uE000</code>");
+});
+
+test("chat and Task render GFM and filter decoded URLs before creating links and images", () => {
+  const text = [
+    "<div>hidden</div>",
+    "- [x] ~~done~~\n- [ ] https://example.org",
+    "[bad](javascript&colon;alert) ![bad](data&#58;text/plain,test) [bad](java&#x73;cript:alert)",
+    "[local](/tasks/1?q=a:b) [mail](mailto:a@example.org) [remote](//example.org)",
+  ].join("\n\n");
+
+  const chat = renderToStaticMarkup(createElement(Markdown, { text }));
+  const task = renderToStaticMarkup(createElement(MarkdownBody, { content: text }));
+
+  for (const html of [chat, task]) {
+    expect(html).not.toMatch(/hidden|javascript:|<img|data:text/);
+    expect(html).toContain("<del>done</del>");
+    expect(html).toMatch(/<input[^>]*disabled=""[^>]*checked=""/);
+    expect(html).toContain('href="https://example.org"');
+  }
+
+  expect(chat).toContain('href="/tasks/1?q=a:b"');
+  expect(chat).toContain('href="mailto:a@example.org"');
+  expect(task.match(/href=/g)).toHaveLength(1);
+});

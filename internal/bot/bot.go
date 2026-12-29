@@ -90,10 +90,9 @@ type Bot struct {
 	FallbackProvider string    `json:"fallbackProvider"`
 	FallbackModelID  string    `json:"fallbackModelId"`
 	Instructions     string    `json:"instructions"`
-	// Avatar is empty for the default Bloub avatar, "bloub:plush:<character>",
+	// Avatar is empty for the default Bloub avatar,
 	// "bloub:plush:<shape>:<color>", "bloub:flat:<shape>:<color>", or "upload"
-	// for an uploaded image. Existing legacy "mascot:<name>" values are preserved
-	// when unchanged and mapped deterministically to Bloub presets.
+	// for an uploaded image. Unknown values use the default avatar.
 	Avatar           string  `json:"avatar"`
 	MainInstructions string  `json:"mainInstructions"`
 	WorkInstructions string  `json:"workInstructions"`

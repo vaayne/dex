@@ -50,8 +50,8 @@ func TestUserSetsBotAvatarOverHTTP(t *testing.T) {
 
 	// A Bloub avatar can be chosen at create and refused when unknown or legacy.
 	var created apiBot
-	d.must(t, http.MethodPost, "/api/bots", map[string]any{"name": "Writer", "provider": "faux", "modelId": "echo", "thinkingLevel": "off", "avatar": "bloub:plush:malu"}, &created, http.StatusCreated)
-	if created.Avatar != "bloub:plush:malu" {
+	d.must(t, http.MethodPost, "/api/bots", map[string]any{"name": "Writer", "provider": "faux", "modelId": "echo", "thinkingLevel": "off", "avatar": "bloub:plush:flower:pink"}, &created, http.StatusCreated)
+	if created.Avatar != "bloub:plush:flower:pink" {
 		t.Fatalf("created avatar: %+v", created)
 	}
 	d.must(t, http.MethodPost, "/api/bots", map[string]any{"name": "Bad", "avatar": "bloub:plush:nope"}, nil, http.StatusBadRequest)

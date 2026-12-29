@@ -1,12 +1,18 @@
 import { expect, test } from "vite-plus/test";
 import { highlightCode } from "./code-highlight";
 
-test.each(["", "unknown", "text", "plain", "plaintext", ".txt"])("skips highlighting for %j", (language) => {
-  expect(highlightCode("const value = true;", language)).toBeNull();
-});
+test.each(["", "unknown", "text", "plain", "ansi", "plaintext", ".txt"])(
+  "skips highlighting for %j",
+  (language) => {
+    expect(highlightCode("const value = true;", language)).toBeNull();
+  },
+);
 
 test.each([
   ["TSX", "typescript", "const title: string = 'hello'"],
+  ["node", "javascript", "const value = true;"],
+  ["python3", "python", "# report"],
+  ["dotnet", "csharp", "public class Example {}"],
   [".py", "python", "# report\nprint('done')"],
   ["console", "shell", "# output\necho '$HOME'"],
   [" shellscript ", "shell", "# output\necho '$HOME'"],
