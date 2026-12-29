@@ -251,17 +251,16 @@ func normalizeBridgedAccountVersionOrder(ctx context.Context, db *sql.DB) error 
 	if err != nil {
 		return err
 	}
+	defer func() { _ = rows.Close() }()
 	var versions []int64
 	for rows.Next() {
 		var ver int64
 		if err := rows.Scan(&ver); err != nil {
-			_ = rows.Close()
 			return err
 		}
 		versions = append(versions, ver)
 	}
 	if err := rows.Err(); err != nil {
-		_ = rows.Close()
 		return err
 	}
 	if err := rows.Close(); err != nil {
@@ -464,9 +463,9 @@ func bridgeGoogleProviderForAccountDB(ctx context.Context, db *sql.DB, hasFreshT
 	if err != nil {
 		return err
 	}
+	defer func() { _ = fkRows.Close() }()
 	hasFKViolation := fkRows.Next()
 	if err := fkRows.Err(); err != nil {
-		_ = fkRows.Close()
 		return err
 	}
 	if err := fkRows.Close(); err != nil {
