@@ -135,10 +135,10 @@ export function RunnerDesktop({
   const { sameDeviceDesktop, directDesktopExternal } = useHostFeatures();
   const same = sameDeviceDesktop && runnerId === "local";
 
-  // Narrow native screens open the Viewer full-screen with a chat peek;
-  // wider ones (including Android tablets) join the split second column.
+  // Narrow native phone screens open the Viewer full-screen with a chat peek;
+  // wider ones (tablets and desktop windows, including 800x600) join the split second column.
   // The distinction is viewport size, never the host platform.
-  const narrow = native && Math.min(screen.width, screen.height) < 700;
+  const narrow = native && Math.min(screen.width, screen.height) < 500;
 
   const query = useQuery({
     ...getRunnerDesktopOptions({ path: { runnerId } }),
@@ -484,13 +484,14 @@ export function RunnerDesktop({
               type="button"
               variant={switcherOpen ? "secondary" : "ghost"}
               size={narrow ? "icon" : "xs"}
+              className="desktop-switch-button"
               title="Switch connection"
               aria-label="Switch connection"
               aria-expanded={switcherOpen}
               onClick={() => setSwitcherOpen((open) => !open)}
             >
               <ArrowLeftRight />
-              {!narrow && <span>Switch connection</span>}
+              {!narrow && <span className="desktop-switch-label">Switch connection</span>}
             </Button>
           )}
           {!native && selected && (

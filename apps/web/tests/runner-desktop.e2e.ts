@@ -321,11 +321,61 @@ test("native mobile fullscreen hides toolbar with unobstructed recall and no rec
     await expect.poll(async () => Boolean((await readTailRemoteMessages(page)).at(-1)?.recall)).toBe(false);
     expect((await readTailRemoteMessages(page)).filter((m) => m.url).length).toBe(2);
 
+    // Regression: in 844x390 landscape Chat sheet + expanded Switch connection, Viewer must stay strictly
+    // above .chat-handle (both DOM box and posted native frame) with no reconnect.
     await view.getByRole("button", { name: "Chat", exact: true }).click();
     await expect.poll(() => view.getAttribute("data-layout")).toBe("sheet");
+    await view.getByRole("button", { name: "Switch connection", exact: true }).click();
+    const sheetSwitcher = view.getByRole("region", { name: "Switch connection" });
+    await sheetSwitcher.waitFor();
+    const handle = view.getByRole("button", { name: "Collapse chat", exact: true });
+    await handle.waitFor();
+    const handleBox = (await handle.boundingBox())!;
+
+    await expect
+      .poll(async () => {
+        const vb = await viewer.boundingBox();
+        const last = (await readTailRemoteMessages(page)).at(-1);
+
+        return Boolean(
+          vb &&
+          vb.height > 0 &&
+          vb.y + vb.height <= handleBox.y + 0.5 &&
+          last &&
+          ((last.y ?? 0) + (last.height ?? 0)) * 390 <= handleBox.y + 1,
+        );
+      })
+      .toBe(true);
     expect((await readTailRemoteMessages(page)).filter((m) => m.url).length).toBe(2);
-    await view.getByRole("button", { name: "Chat", exact: true }).click();
+
+    // Native Back unwinds Switcher -> Sheet cleanly without reconnecting.
+    await page.evaluate(() => {
+      window.dispatchEvent(new CustomEvent("dex-native-back", { detail: true }));
+    });
+    await expect.poll(() => sheetSwitcher.count()).toBe(0);
+    expect(await view.getAttribute("data-layout")).toBe("sheet");
+    await page.evaluate(() => {
+      window.dispatchEvent(new CustomEvent("dex-native-back", { detail: true }));
+    });
     await expect.poll(() => view.getAttribute("data-layout")).toBe("full");
+    expect((await readTailRemoteMessages(page)).filter((m) => m.url).length).toBe(2);
+
+    // Also verify portrait fullscreen recall via native Back without reconnecting.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => {
+      window.dispatchEvent(
+        new CustomEvent("dex-native-geometry", {
+          detail: { top: 47, right: 0, bottom: 34, left: 0, keyboard: 0 },
+        }),
+      );
+    });
+    await view.getByRole("button", { name: "Full screen", exact: true }).click();
+    await expect.poll(() => view.getAttribute("data-immersive")).toBe("true");
+    await page.evaluate(() => {
+      window.dispatchEvent(new CustomEvent("dex-native-back", { detail: true }));
+    });
+    await expect.poll(() => view.getAttribute("data-immersive")).toBe("false");
+    expect((await readTailRemoteMessages(page)).filter((m) => m.url).length).toBe(2);
 
     // Reconnect failure allows switching connection and recovering cleanly.
     failDesktop = true;
@@ -339,9 +389,16 @@ test("native mobile fullscreen hides toolbar with unobstructed recall and no rec
       .poll(async () => (await readTailRemoteMessages(page)).filter((m) => m.url).at(-1)?.url)
       .toBe(`${tailnetURL}/`);
 
-    // Close desktop dismisses the overlay.
+    // Close desktop dismisses the overlay and posts a close message (no url/width/height).
     await view.getByRole("button", { name: "Close desktop", exact: true }).click();
     await expect.poll(() => view.count()).toBe(0);
+    await expect
+      .poll(async () => {
+        const last = (await readTailRemoteMessages(page)).at(-1);
+
+        return Boolean(last && !last.url && !last.width && !last.height);
+      })
+      .toBe(true);
   } finally {
     await chromiumBrowser.close();
   }
@@ -472,6 +529,69 @@ test("native desktop split view keeps switcher unobstructed and toggles fullscre
     await view.getByRole("button", { name: "Toggle full screen", exact: true }).click();
     await expect.poll(() => view.getAttribute("data-layout")).toBe("split");
     expect((await readTailRemoteMessages(page)).filter((m) => m.url).length).toBe(1);
+
+    // Regression: on an 800x600 narrow desktop window dragged to 32% split (~256px),
+    // all toolbar actions (including Close desktop) stay inside the viewport and Switch connection works.
+    await page.setViewportSize({ width: 800, height: 600 });
+    const grip = view.getByRole("separator", { name: "Resize desktop", exact: true });
+    await grip.waitFor();
+    const gripBox = (await grip.boundingBox())!;
+    await page.mouse.move(gripBox.x + gripBox.width / 2, gripBox.y + gripBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(790, gripBox.y + gripBox.height / 2);
+    await page.mouse.up();
+
+    await expect
+      .poll(async () => {
+        const box = await view.boundingBox();
+
+        return Boolean(box && box.width <= 270);
+      })
+      .toBe(true);
+
+    const buttonBoxes = await Promise.all(
+      ["Switch connection", "Reconnect", "Toggle full screen", "Close desktop"].map((name) =>
+        view.getByRole("button", { name, exact: true }).boundingBox(),
+      ),
+    );
+
+    for (const btnBox of buttonBoxes) {
+      expect(btnBox).toBeTruthy();
+      expect(btnBox!.x + btnBox!.width).toBeLessThanOrEqual(800);
+    }
+
+    await view.getByRole("button", { name: "Switch connection", exact: true }).click();
+    const narrowSwitcher = view.getByRole("region", { name: "Switch connection" });
+    await narrowSwitcher.waitFor();
+    const swBox = (await narrowSwitcher.boundingBox())!;
+    const vwBox = (await viewer.boundingBox())!;
+    expect(swBox.y + swBox.height).toBeLessThanOrEqual(vwBox.y + 0.5);
+    await narrowSwitcher.getByRole("button", { name: /192\.168\.1\.42/ }).click();
+    await expect
+      .poll(async () => {
+        const messages = await readTailRemoteMessages(page);
+        const lastWithUrl = messages.filter((m) => m.url).at(-1);
+        const last = messages.at(-1);
+
+        return Boolean(
+          lastWithUrl?.url === directURL &&
+          last &&
+          (last.width ?? 0) > 0 &&
+          (last.height ?? 0) > 0 &&
+          (last.x ?? 0) + (last.width ?? 0) <= 1.005,
+        );
+      })
+      .toBe(true);
+
+    await view.getByRole("button", { name: "Close desktop", exact: true }).click();
+    await expect.poll(() => view.count()).toBe(0);
+    await expect
+      .poll(async () => {
+        const last = (await readTailRemoteMessages(page)).at(-1);
+
+        return Boolean(last && !last.url && !last.width && !last.height);
+      })
+      .toBe(true);
   } finally {
     await chromiumBrowser.close();
   }

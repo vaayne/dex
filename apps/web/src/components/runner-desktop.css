@@ -23,6 +23,7 @@
   padding: 4px 8px 4px 16px;
   border-bottom: 1px solid var(--border);
   flex: none;
+  container-type: inline-size;
 }
 .desktop-switcher {
   flex: none;
@@ -36,8 +37,16 @@
   background: var(--muted);
 }
 .desktop-viewer {
-  min-height: 64px;
-  min-width: 64px;
+  min-height: 0;
+  min-width: 0;
+}
+@container (max-width: 320px) {
+  .desktop-switch-label {
+    display: none;
+  }
+  .desktop-switch-button {
+    padding-inline: 8px;
+  }
 }
 .desktop-recall-bar {
   flex: none;
@@ -131,6 +140,7 @@
 .desktop-view[data-layout="sheet"] {
   border-left: 0;
   padding-bottom: 20px;
+  overflow: hidden;
 }
 .desktop-view .chat-handle {
   position: absolute;
