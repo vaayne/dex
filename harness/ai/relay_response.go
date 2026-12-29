@@ -311,7 +311,7 @@ func (a *relayOutput) tool(index int, id, name, delta string) {
 	}
 	if delta != "" || a.completions {
 		a.args[pos] += delta
-		a.emit(EventToolCallDelta)
+		a.emit(EventToolCallDelta, pos, delta)
 	}
 }
 func (a *relayOutput) end(ctx context.Context, u *dto.Usage) error {
@@ -352,9 +352,9 @@ func (a *relayOutput) closeBlocks() error {
 	for i, b := range a.message.Content {
 		switch b.(type) {
 		case TextContent:
-			a.emit(EventTextEnd)
+			a.emit(EventTextEnd, i, "")
 		case ThinkingContent:
-			a.emit(EventThinkingEnd)
+			a.emit(EventThinkingEnd, i, "")
 		case ToolCall:
 			if err := a.streamWriter.args(i, a.args[i]); err != nil {
 				return err

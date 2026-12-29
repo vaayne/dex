@@ -85,20 +85,77 @@ func (c *conversation) Context(ctx context.Context, options *durable.ContextOpti
 		if err != nil {
 			return err
 		}
-		query := durable.EntryQuery{MaxEntryID: at, Order: new(durable.ScanAscending)}
-		if marker != nil {
-			query.MinEntryID = marker.Head
-		}
-		entries, err := scanAll(func(cursor durable.Cursor) (durable.Page[durable.EntryRecord, durable.Cursor], error) {
-			return c.Entries(ctx, query, 256, cursor)
-		})
-		if err != nil {
-			return err
-		}
-		view = deriveContext(marker, entries)
-		return nil
+		view, err = c.readContext(ctx, marker, durable.EntryQuery{MaxEntryID: at})
+		return err
 	})
 	return view, err
+}
+
+// Generation only needs model contributions. Pin the immutable range under
+// the publication lock so later commits cannot change the head between pages.
+func (c *conversation) generationContext(ctx context.Context) (durable.ContextView, error) {
+	var marker *durable.EntryRecord
+	var tail durable.EntryID
+	var previous contextRange
+	var revision uint64
+	err := c.h.session.ReadView(ctx, func(durable.DocumentReader) error {
+		previous, revision = c.h.contextAt(c.id)
+		if previous.current {
+			return nil
+		}
+		page, err := c.Entries(ctx, durable.EntryQuery{Order: new(durable.ScanDescending), OmitData: true}, 1, nil)
+		if err != nil || len(page.Items) == 0 {
+			return err
+		}
+		tail = page.Items[0].ID
+		marker, err = c.h.store.FindLatestHeadMarker(ctx, c.id, &tail)
+		return err
+	})
+	if err == nil && previous.current {
+		return previous.view()
+	}
+	if err != nil || tail == 0 {
+		return durable.ContextView{}, err
+	}
+	query := durable.EntryQuery{MaxEntryID: &tail, OmitData: true}
+	if marker != nil {
+		marker = new(*marker)
+		marker.Data = nil
+		query.MinEntryID = marker.Head
+	}
+	var entries []durable.EntryRecord
+	if previous.tail != 0 && previous.tail <= tail && sameHead(previous.head, marker) {
+		entries = previous.entries
+		query.MinEntryID = new(previous.tail + 1)
+	}
+	if previous.tail != tail || entries == nil {
+		added, err := c.contextEntries(ctx, query)
+		if err != nil {
+			return durable.ContextView{}, err
+		}
+		for i := range added {
+			added[i].Data = nil
+		}
+		if entries == nil {
+			entries = added
+		} else {
+			entries = append(slices.Clip(entries), added...)
+		}
+	}
+	r := contextRange{head: marker, tail: tail, entries: entries}
+	c.h.keepContext(c.id, r, revision)
+	return r.view()
+}
+
+func (c *conversation) readContext(ctx context.Context, marker *durable.EntryRecord, query durable.EntryQuery) (durable.ContextView, error) {
+	if marker != nil {
+		query.MinEntryID = marker.Head
+	}
+	entries, err := c.contextEntries(ctx, query)
+	if err != nil {
+		return durable.ContextView{}, err
+	}
+	return deriveContext(marker, entries), nil
 }
 
 func (c *conversation) Fork(ctx context.Context, at durable.EntryID, options ConversationCreateOptions) (Conversation, error) {

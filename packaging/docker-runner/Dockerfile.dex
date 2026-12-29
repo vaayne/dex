@@ -1,0 +1,37 @@
+FROM debian:bookworm-slim
+LABEL com.vaayne.dex.profile="dex"
+
+ARG MISE_VERSION=2026.11.10
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends bash ca-certificates curl git build-essential pkg-config python3 ripgrep jq tini unzip xz-utils \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --uid 10001 --create-home --shell /bin/bash dex \
+    && case "$(dpkg --print-architecture)" in amd64) arch=x64 ;; arm64) arch=arm64 ;; *) exit 1 ;; esac \
+    && curl --fail --silent --show-error --location \
+        "https://github.com/jdx/mise/releases/download/v${MISE_VERSION}/mise-v${MISE_VERSION}-linux-${arch}.tar.gz" \
+        -o /tmp/mise.tar.gz \
+    && tar -xzf /tmp/mise.tar.gz -C /usr/local/bin --strip-components=2 mise/bin/mise \
+    && rm /tmp/mise.tar.gz \
+    && printf '%s\n' \
+        'if [ "$(id -u)" = 10001 ]; then' \
+        '    export HOME=/home/dex' \
+        '    case "$PATH" in' \
+        '        /home/dex/.local/share/mise/shims:/home/dex/.local/bin:*) ;;' \
+        '        *) export PATH="/home/dex/.local/share/mise/shims:/home/dex/.local/bin:$PATH" ;;' \
+        '    esac' \
+        'fi' > /etc/profile.d/dex-mise.sh \
+    && printf '\n. /etc/profile.d/dex-mise.sh\n' >> /etc/profile \
+    && printf '\n. /etc/profile.d/dex-mise.sh\n' >> /home/dex/.profile
+
+COPY dex-agent /usr/local/bin/dex-agent
+COPY packaging/docker-runner/start.sh /usr/local/bin/dex-docker-runner
+RUN chmod 0755 /usr/local/bin/dex-agent /usr/local/bin/dex-docker-runner
+ENV HOME=/home/dex
+ENV PATH="/home/dex/.local/share/mise/shims:/home/dex/.local/bin:${PATH}"
+USER 10001:10001
+WORKDIR /home/dex
+COPY --chown=10001:10001 mise.toml .config/mise/config.toml
+RUN mise install \
+    && mise cache clear
+
+ENTRYPOINT ["/usr/local/bin/dex-docker-runner"]

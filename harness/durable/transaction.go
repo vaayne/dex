@@ -403,7 +403,7 @@ func (t *transaction) Document(address DocumentAddress, definition DocumentDefin
 	}
 
 	doc := &heldDocument{address: address, definition: definition}
-	if current, ok := t.session.live[key]; ok {
+	if current, ok := t.session.getCached(key); ok {
 		doc.stored = current
 	} else {
 		record, err := t.session.storage.FindDocument(t.ctx, address, CurrentDocumentPoint)
@@ -419,6 +419,9 @@ func (t *transaction) Document(address DocumentAddress, definition DocumentDefin
 				return nil, fmt.Errorf("document %d disappeared while loading", record.ID)
 			}
 			doc.stored = *stored
+			if !t.session.readOnly {
+				t.session.putCached(key, cloneDocument(*stored))
+			}
 		}
 	}
 	var value JSONObject
@@ -465,11 +468,10 @@ func (t *transaction) Document(address DocumentAddress, definition DocumentDefin
 func (t *transaction) assemble() (sessionBatch, error) {
 	batch := sessionBatch{writes: t.writes, docs: make(map[documentIdentity]StoredDocument)}
 	for _, doc := range t.documents {
-		ops := doc.object.Ops()
+		value, ops := doc.object.Detach()
 		if len(ops) == 0 && !doc.create && !doc.migrate {
 			continue
 		}
-		value := doc.object.Snapshot()
 		base := doc.create || doc.migrate
 		if !base && doc.definition.CheckpointWhen != nil {
 			var err error

@@ -127,7 +127,7 @@ func (s *Storage) readDocument(ctx context.Context, db querier, id durable.Docum
 		if err := json.Unmarshal(raw, &ops); err != nil {
 			return nil, err
 		}
-		value, err := delta.Apply(stored.Value, ops)
+		value, err := delta.ApplyOwned(stored.Value, ops)
 		if err != nil {
 			return nil, err
 		}

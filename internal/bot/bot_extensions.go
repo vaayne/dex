@@ -22,14 +22,12 @@ type Info struct {
 	FallbackProvider string `json:"fallbackProvider,omitempty"`
 	FallbackModelID  string `json:"fallbackModelId,omitempty"`
 	// Instructions is the first line in bot_list and the full text in bot_get.
-	Instructions     string   `json:"instructions"`
-	Avatar           string   `json:"avatar"`
-	MainInstructions string   `json:"mainInstructions,omitempty"`
-	WorkInstructions string   `json:"workInstructions,omitempty"`
-	Workdir          Workdir  `json:"workdir"`
-	Skills           []string `json:"skills,omitempty"`
-	McpServers       []string `json:"mcpServers,omitempty"`
-	RunningSessions  *int64   `json:"runningSessions,omitempty"`
+	Instructions    string   `json:"instructions"`
+	Avatar          string   `json:"avatar"`
+	Workdir         Workdir  `json:"workdir"`
+	Skills          []string `json:"skills,omitempty"`
+	McpServers      []string `json:"mcpServers,omitempty"`
+	RunningSessions *int64   `json:"runningSessions,omitempty"`
 }
 
 // ToolPatch is the input of bot_create and bot_update. Omitted fields stay as they are.
@@ -38,8 +36,6 @@ type ToolPatch struct {
 	Name             *string  `json:"name,omitempty"`
 	Instructions     *string  `json:"instructions,omitempty"`
 	Avatar           *string  `json:"avatar,omitempty"`
-	MainInstructions *string  `json:"mainInstructions,omitempty"`
-	WorkInstructions *string  `json:"workInstructions,omitempty"`
 	Provider         *string  `json:"provider,omitempty"`
 	ModelID          *string  `json:"modelId,omitempty"`
 	ThinkingLevel    *string  `json:"thinkingLevel,omitempty"`
@@ -95,13 +91,13 @@ func ManageExtension(botID string, cli engine.CLITools, h Handlers) *engine.Exte
 	str := map[string]any{"type": "string"}
 	fields := func() map[string]any {
 		return map[string]any{
-			"name": str, "instructions": str, "mainInstructions": str, "workInstructions": str,
+			"name": str, "instructions": str,
 			"provider":         map[string]any{"type": "string", "description": "Provider of the model. Empty with an empty modelId means no model."},
 			"modelId":          str,
 			"thinkingLevel":    map[string]any{"type": "string", "description": "Choose with the model. Empty uses the model default.", "enum": []string{"", "off", "minimal", "low", "medium", "high", "xhigh", "max"}},
 			"fallbackProvider": map[string]any{"type": "string", "description": "Provider of the fallback model. Empty with an empty fallbackModelId means no fallback."},
 			"fallbackModelId":  str,
-			"avatar":           map[string]any{"type": "string", "description": "Avatar: empty for the default Bloub avatar, bloub:plush:<character> (nexo, vita, cloe, malu, yoshi, fred), bloub:plush:<shape>:<color> or bloub:flat:<shape>:<color> (shapes: circle, pebble, squircle, capsule, triangle, hexagon, cloud, droplet, square, diamond, pentagon, ghost, jellyfish, octopus; colors: ink, brown, red, orange, amber, green, turquoise, blue, purple, pink, gray, cream), or upload for an uploaded image."},
+			"avatar":           map[string]any{"type": "string", "description": "Avatar: empty for the default Bloub avatar, bloub:plush:<shape>:<color> or bloub:flat:<shape>:<color> (shapes: circle, pebble, squircle, capsule, triangle, hexagon, cloud, droplet, spark, diamond, pentagon, ghost, flower, octopus; colors: ink, brown, red, orange, amber, green, turquoise, blue, purple, pink, gray), or upload for an uploaded image."},
 		}
 	}
 	update := fields()

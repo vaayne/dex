@@ -32,6 +32,7 @@ import (
 	"uuid"
 
 	durableenv "github.com/vaayne/dex/harness/env"
+	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/runner"
 )
@@ -512,7 +513,20 @@ func (m *Manager) store(ctx context.Context, end *sqlc.FinishCommandParams, wake
 	}
 	var target int64
 	if wake.SessionID != 0 {
+		if end != nil {
+			// Wake routing can write Task state before inserting a Turn. Keep
+			// those writes separate from the recorded Process exit.
+			if _, err := tx.ExecContext(ctx, "SAVEPOINT process_end_wake"); err != nil {
+				return 0, err
+			}
+		}
 		target, err = m.storeWake(ctx, q, wake, end != nil)
+		if end != nil && db.DockerRunnerAdmissionDenied(err) {
+			// The Runner cannot admit the wake. Keep the Process exit and
+			// discard any writes made while routing the wake.
+			_, err = tx.ExecContext(ctx, "ROLLBACK TO process_end_wake")
+			target = 0
+		}
 		if err != nil {
 			return 0, err
 		}
@@ -520,8 +534,7 @@ func (m *Manager) store(ctx context.Context, end *sqlc.FinishCommandParams, wake
 	return target, tx.Commit()
 }
 
-// finish stores the final state and the end wake-up in one transaction, so a crash cannot leave
-// an ended row without its wake-up.
+// finish stores the final state and any admissible end wake-up in one transaction.
 func (m *Manager) finish(p *proc, state string, status int, reason, tailText string) {
 	ctx := context.Background()
 	p.mu.Lock()

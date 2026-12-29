@@ -82,7 +82,7 @@ func (s *Service) fireMonitor(ctx context.Context, scheduled sqlc.Monitor) error
 	if row.ExpiresAt > 0 {
 		runFor = min(runFor, time.UnixMilli(row.ExpiresAt).Sub(s.now()))
 	}
-	checkCtx, cancel := context.WithTimeout(ctx, runFor)
+	checkCtx, cancel := context.WithTimeout(runner.WithSession(ctx, row.SessionID), runFor)
 	defer cancel()
 	verify := func(ctx context.Context) error {
 		current, err := s.q.GetMonitor(ctx, row.ID)

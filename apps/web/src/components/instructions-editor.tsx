@@ -5,40 +5,35 @@ import { Textarea } from "./form";
 import { Button } from "./ui/button";
 import { Failure, Spinner } from "./feedback";
 
-const fields = [
-  ["instructions", "Shared", "All sessions. Dreams use only privacy and language preferences."],
-  ["mainInstructions", "Main", "Includes scheduled runs in Main."],
-  ["workInstructions", "Work", "Other sessions, including children, Tasks and separate Automation sessions."],
-] as const;
-
 export function InstructionsEditor({ saved }: { saved: InstructionDraft }) {
   const status = useId();
   const { text, changes, dirty, edit, setDraft, save } = useInstructions(saved);
+  const value = text.instructions ?? "";
+  const limit = Math.max(instructionsLimit, (saved.instructions ?? "").length);
 
   return (
     <>
-      {fields.map(([key, label, hint]) => (
-        <label key={key} className="block space-y-1 p-2 text-sm dex-touch:text-dex-body">
-          <span className="flex items-center justify-between gap-2 font-medium">
-            {label}
-            <span className="font-mono text-xs text-muted-foreground tabular-nums">
-              {(text[key] ?? "").length.toLocaleString()} / {instructionsLimit.toLocaleString()}
-            </span>
+      <label className="block space-y-1 p-2 text-sm dex-touch:text-dex-body">
+        <span className="flex items-center justify-between gap-2 font-medium">
+          Instructions
+          <span className="font-mono text-xs text-muted-foreground tabular-nums">
+            {value.length.toLocaleString()} / {limit.toLocaleString()}
           </span>
-          <span id={status + key} className="block text-xs text-muted-foreground">
-            {hint}
-          </span>
-          <Textarea
-            aria-label={label + " instructions"}
-            aria-describedby={status + key + " " + status}
-            rows={key === "instructions" ? 5 : 3}
-            value={text[key] ?? ""}
-            maxLength={instructionsLimit}
-            onChange={(e) => edit(key, e.target.value)}
-            className="rounded-lg font-sans text-sm leading-relaxed shadow-none focus:shadow-none"
-          />
-        </label>
-      ))}
+        </span>
+        <span id={status + "hint"} className="block text-xs text-muted-foreground">
+          All sessions of this Bot, including Main, children, Tasks, and Automation. Dreams use only privacy
+          and language preferences.
+        </span>
+        <Textarea
+          aria-label="Instructions"
+          aria-describedby={status + "hint " + status}
+          rows={8}
+          value={value}
+          maxLength={limit}
+          onChange={(e) => edit(e.target.value)}
+          className="rounded-lg font-sans text-sm leading-relaxed shadow-none focus:shadow-none"
+        />
+      </label>
       <div className="flex flex-wrap items-center gap-2 border-t border-border px-3 py-2">
         <span id={status} aria-live="polite" className="min-w-0 text-xs text-muted-foreground">
           {dirty ? "Unsaved draft. Runs use the saved instructions until you save." : null}

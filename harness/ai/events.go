@@ -27,9 +27,11 @@ const (
 )
 
 type StreamEvent struct {
-	Type    AssistantEventType
-	Reason  StopReason
-	Message *AssistantMessage
+	ContentIndex int
+	Delta        string
+	Type         AssistantEventType
+	Reason       StopReason
+	Message      *AssistantMessage
 }
 
 func (e StreamEvent) EventType() AssistantEventType { return e.Type }

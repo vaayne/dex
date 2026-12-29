@@ -3,6 +3,7 @@ package task
 import (
 	"context"
 	"database/sql"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -20,10 +21,12 @@ import (
 // must hold the writer before it reads a Task and abort the transaction on error.
 // Call Service.Notify only after the transaction commits.
 type Ledger struct {
-	Artifacts    *artifact.Service
-	q            *sqlc.Queries
-	lastEntryID  int64
-	wakeSessions []int64
+	Artifacts       *artifact.Service
+	q               *sqlc.Queries
+	lastEntryID     int64
+	wakeSessions    []int64
+	pendingDelivery sqlc.Task
+	preparedRunner  string
 }
 
 func NewLedger(q *sqlc.Queries) *Ledger { return &Ledger{q: q} }
@@ -72,6 +75,7 @@ type CreateTaskParams struct {
 	AcceptanceCriteria string
 	Note               string
 	Status             string
+	EphemeralRunner    *EphemeralRunnerConfig
 }
 
 func (l *Ledger) CreateTask(ctx context.Context, actor Actor, source string, p CreateTaskParams, now int64) (sqlc.Task, error) {
@@ -125,6 +129,11 @@ func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams
 	})
 	if err != nil {
 		return updated, err
+	}
+	if p.EphemeralRunner != nil {
+		if err := l.configureEphemeralRunner(ctx, actor, updated, *p.EphemeralRunner, now); err != nil {
+			return updated, err
+		}
 	}
 	// The creation receipt is written only after this call returns.
 	if actor.sourceID != "" {
@@ -183,20 +192,21 @@ type PostEntryParams struct {
 
 const maxAgentSteerRunes = 4000
 
-func renderSteerEntry(actor Actor, task sqlc.Task, entry sqlc.TaskEntry, content string) string {
-	if actor.kind == ActorOwner {
-		return fmt.Sprintf("Owner wrote on Task %s (seq %d):\n%s", FormatKey(task.Number), entry.Seq, content)
+func timelineEntryWake(task sqlc.Task, entry sqlc.TaskEntry) WakeItem {
+	wake := WakeItem{Reason: WakeTimelineEntry, CauseID: fmt.Sprintf("entry:%d", entry.ID)}
+	if entry.ActorKind == ActorOwner {
+		wake.Output = fmt.Sprintf("Owner wrote on Task %s (seq %d):\n%s", FormatKey(task.Number), entry.Seq, entry.Content)
+		return wake
 	}
-	label := actor.kind
-	if actor.botID != "" {
-		label += ":" + actor.botID
+	label := entry.ActorKind
+	if entry.ActorBotID != "" {
+		label += ":" + entry.ActorBotID
 	}
-	runes := []rune(content)
-	if len(runes) > maxAgentSteerRunes {
-		content = string(runes[:maxAgentSteerRunes])
-	}
-	return fmt.Sprintf(`<task-entry seq="%d" actor="%s" trust="agent">%s</task-entry>`,
+	runes := []rune(entry.Content)
+	content := string(runes[:min(len(runes), maxAgentSteerRunes)])
+	wake.Output = fmt.Sprintf(`<task-entry seq="%d" actor="%s" trust="agent">%s</task-entry>`,
 		entry.Seq, html.EscapeString(label), html.EscapeString(content))
+	return wake
 }
 
 func (l *Ledger) PostEntry(ctx context.Context, actor Actor, source string, task sqlc.Task, p PostEntryParams, now int64) (sqlc.TaskEntry, error) {
@@ -281,6 +291,30 @@ func (l *Ledger) PostEntry(ctx context.Context, actor Actor, source string, task
 			return sqlc.TaskEntry{}, fmt.Errorf("%w: choose an open, non-action question from the current Task delivery", ErrInvalid)
 		}
 	}
+	steers := role == RoleManager && (task.Status == StatusInProgress || task.Status == StatusInReview && task.ResponsibleSessionID.Valid)
+	var deferred bool
+	if steers {
+		deferred, err = l.taskRunnerDeliveryExpired(ctx, task)
+		if err != nil {
+			return sqlc.TaskEntry{}, err
+		}
+	}
+	if deferred {
+		// Record the Manager decision on insert because the actor fields
+		// alone cannot distinguish Main from a delivery Session.
+		fields := make(map[string]jsontext.Value)
+		if meta != "" {
+			if err := json.Unmarshal([]byte(meta), &fields); err != nil {
+				return sqlc.TaskEntry{}, err
+			}
+		}
+		fields["deferredRunnerSteer"] = jsontext.Value("true")
+		data, err := json.Marshal(fields)
+		if err != nil {
+			return sqlc.TaskEntry{}, err
+		}
+		meta = string(data)
+	}
 	updated, entry, err := l.append(ctx, actor, task, task.Status, task.Title, sqlc.InsertTaskEntryParams{Kind: p.Kind, Content: content, MetaJson: meta, CreatedAt: now})
 	if err != nil {
 		return sqlc.TaskEntry{}, err
@@ -289,11 +323,11 @@ func (l *Ledger) PostEntry(ctx context.Context, actor Actor, source string, task
 		_, err = TouchProgress(ctx, l.q, updated, now)
 		return entry, err
 	}
-	if role != RoleManager {
+	if !steers {
 		return entry, nil
 	}
 	// Manager Timeline entries steer an active delivery Session.
-	if updated.Status == StatusInReview && updated.ResponsibleSessionID.Valid {
+	if updated.Status == StatusInReview {
 		updated, err = l.q.ClearTaskAcceptance(ctx, sqlc.ClearTaskAcceptanceParams{ID: updated.ID, Generation: updated.Generation})
 		if err != nil {
 			return sqlc.TaskEntry{}, err
@@ -303,12 +337,17 @@ func (l *Ledger) PostEntry(ctx context.Context, actor Actor, source string, task
 			return sqlc.TaskEntry{}, err
 		}
 	}
-	if updated.Status == StatusInProgress && updated.ResponsibleSessionID.Valid {
-		if _, err := l.queueDecision(ctx, updated.AssigneeBotID, updated, WakeItem{
-			Reason:  WakeTimelineEntry,
-			CauseID: fmt.Sprintf("entry:%d", entry.ID),
-			Output:  renderSteerEntry(actor, updated, entry, content),
-		}, "steer", now); err != nil {
+	if deferred {
+		if err := l.q.RememberTaskRunnerPendingWake(ctx, sqlc.RememberTaskRunnerPendingWakeParams{
+			TaskID: updated.ID, EntryID: entry.ID,
+		}); err != nil {
+			return entry, err
+		}
+		_, err := l.startDelivery(ctx, updated, now)
+		return entry, err
+	}
+	if updated.ResponsibleSessionID.Valid {
+		if _, err := l.queueDecision(ctx, updated.AssigneeBotID, updated, timelineEntryWake(updated, entry), "steer", now); err != nil {
 			return sqlc.TaskEntry{}, err
 		}
 	}

@@ -49,6 +49,12 @@ data: {"usageMetadata":{"promptTokenCount":20,"cachedContentTokenCount":6,"thoug
 	var events []ai.AssistantEventType
 	for e := range stream.Events(t.Context()) {
 		events = append(events, e.Type)
+		if e.Type == ai.EventTextEnd && e.ContentIndex != 1 || e.Type == ai.EventToolCallEnd && e.ContentIndex != 2 {
+			t.Errorf("%s ended at index %d", e.Type, e.ContentIndex)
+		}
+		if e.Type == ai.EventToolCallDelta && (e.ContentIndex != 2 || e.Delta != `{"key":"a"}`) {
+			t.Errorf("tool delta at index %d: %s", e.ContentIndex, e.Delta)
+		}
 	}
 	got := stream.Result()
 	if !slices.Equal(events, []ai.AssistantEventType{"start", "thinking_start", "thinking_delta", "thinking_end", "text_start", "text_delta", "text_end", "toolcall_start", "toolcall_delta", "toolcall_end", "done"}) || got.ResponseID != "first" || got.StopReason != ai.StopReasonToolUse || len(got.Content) != 3 {

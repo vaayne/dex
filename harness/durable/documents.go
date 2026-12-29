@@ -123,3 +123,30 @@ func Snapshot[T any](ctx context.Context, reader DocumentReader, token DocToken[
 	}
 	return &value, nil
 }
+
+// SnapshotObject returns the current JSON object of a document without decoding into T when its
+// stored version matches the definition. It migrates and re-encodes only when the stored version
+// is older.
+func SnapshotObject[T any](ctx context.Context, reader DocumentReader, token DocToken[T], owner any) (JSONObject, error) {
+	d := token.definition
+	scope, err := resolveScope(d.Kind, d.Scope, owner)
+	if err != nil {
+		return nil, err
+	}
+	stored, err := reader.Snapshot(ctx, DocumentAddress{Kind: d.Kind, Scope: scope}, CurrentDocumentPoint)
+	if err != nil || stored == nil {
+		return nil, err
+	}
+	switch {
+	case stored.Version == d.Version:
+		return stored.Value, nil
+	case stored.Version < d.Version && d.Migrate != nil:
+		value, err := d.Migrate(stored.Value, stored.Version)
+		if err != nil {
+			return nil, err
+		}
+		return ToJSONObject(value)
+	default:
+		return nil, fmt.Errorf("unsupported version %d for document %q", stored.Version, d.Kind)
+	}
+}

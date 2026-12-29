@@ -89,6 +89,9 @@ type Config struct {
 	DreamEvery time.Duration
 	// AutomationCheck is the time between two checks for due automations; zero means 1 minute.
 	AutomationCheck time.Duration
+	// Task Runner clock and interval overrides support deterministic integration tests.
+	TaskRunnerNow   func() time.Time
+	TaskRunnerCheck time.Duration
 	// Background sets the limits of background commands; a zero field takes its default.
 	Background background.Limits
 	// ExecEnv overrides the Bot's Runner backend. A nil value uses the default manager.
@@ -236,6 +239,8 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		E2BAPIURL:  cfg.E2BAPIURL,
 		E2BEnvdURL: cfg.E2BEnvdURL,
 	})
+	tasks.ConfigureDocker(envs.Docker())
+	envs.Docker().SetTaskRunnerWake(wakeSession)
 	execProvider := cfg.ExecEnv
 	if execProvider == nil {
 		execProvider = envs
@@ -262,6 +267,19 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		ExecEnv:    execProvider,
 		SessionRunner: func(ctx context.Context, ref engine.Ref) (string, error) {
 			return sessions.SessionRunner(ctx, ref)
+		},
+		RunnerSession: func(ctx context.Context, ref engine.Ref) (int64, error) {
+			row, err := q.GetSessionByExecution(ctx, sqlc.GetSessionByExecutionParams{
+				BotID: ref.BotID, ExecutionID: sql.NullInt64{Int64: ref.ID, Valid: true},
+			})
+			if errors.Is(err, sql.ErrNoRows) {
+				return 0, nil
+			}
+			return row.ID, err
+		},
+		RunnerToolSource: func(ctx context.Context, source engine.TaskContext) (int64, error) {
+			row, _, err := session.ToolSource(ctx, q, source)
+			return row.ID, err
 		},
 		OpenUpload: func(botID, uploadID string) (io.ReadCloser, engine.Attachment, error) {
 			return upload.New(bot.Home(cfg.DataDir, botID)).Open(uploadID)
@@ -668,6 +686,10 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	if err := jobs.Every("dream", min(every, time.Hour), dreamer.Check); err != nil {
 		return nil, err
 	}
+	taskRunnerNow := cfg.TaskRunnerNow
+	if taskRunnerNow == nil {
+		taskRunnerNow = time.Now
+	}
 	// Each durable scan runs at startup and on its own ticker. A failed
 	// item remains due; a slow Runner probe cannot hold another scan.
 	for _, job := range []struct {
@@ -675,6 +697,9 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		period time.Duration
 		scan   func(context.Context) error
 	}{
+		{"task-runner-reaping", cmp.Or(cfg.TaskRunnerCheck, time.Minute), func(ctx context.Context) error {
+			return envs.Docker().ReapTaskRunners(ctx, taskRunnerNow())
+		}},
 		{"task-due-checks", cmp.Or(cfg.AutomationCheck, time.Minute), func(ctx context.Context) error { return tasks.ReconcileDue(ctx, time.Now()) }},
 		{"automations", cmp.Or(cfg.AutomationCheck, time.Minute), automations.Check},
 		{"event-sessions", cmp.Or(cfg.AutomationCheck, time.Minute), sessions.FireDueEventSessions},

@@ -457,7 +457,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 	files := a.files(botID, execHandle)
 	files.defaultUnavailable = execHandle == nil
 	envs := &environments{
-		botID: botID, provider: a.config.ExecEnv, selected: a.sessionRunnerID, files: files,
+		botID: botID, provider: a.config.ExecEnv, selected: a.sessionRunnerID, sessionID: a.config.RunnerSession, sourceID: a.config.RunnerToolSource, files: files,
 		own: execHandle, ownFiles: files, ownErr: ownErr, retryStamp: execStamp, retryAfter: time.Now().Add(time.Second),
 	}
 	// Status does not dial the environment. Keep the reconnect signal without opening a lease.

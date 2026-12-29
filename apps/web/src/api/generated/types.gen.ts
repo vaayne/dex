@@ -430,6 +430,32 @@ export type TaskCreate = {
     assigneeBotId: string;
     acceptanceCriteria?: string;
     note?: string;
+    ephemeralRunner?: TaskEphemeralRunnerInput;
+};
+
+export type TaskEphemeralRunnerInput = {
+    enabled: boolean;
+    workdir?: string;
+    collaboratorBotIds?: Array<string>;
+};
+
+export type TaskEphemeralRunner = {
+    enabled: boolean;
+    workdir?: string;
+    collaboratorBotIds: Array<string>;
+    lease?: TaskRunnerLease;
+};
+
+export type TaskRunnerLease = {
+    runnerId: string;
+    hostId: string;
+    phase: 'creating' | 'ready' | 'deleting';
+    state: string;
+    online: boolean;
+    /**
+     * Unix time in milliseconds.
+     */
+    reviewDeadline?: number;
 };
 
 export type TaskUpdate = {
@@ -1739,6 +1765,25 @@ export type DockerRunnerHostInput = {
     origin: string;
 };
 
+export type DockerRunnerHost = {
+    runnerId: string;
+    name: string;
+    online: boolean;
+    imageId: string;
+    origin: string;
+    instanceCount: number;
+};
+
+export type DockerRunnerHostCandidate = {
+    runnerId: string;
+    name: string;
+};
+
+export type DockerRunnerHostList = {
+    hosts: Array<DockerRunnerHost>;
+    candidates: Array<DockerRunnerHostCandidate>;
+};
+
 export type DockerRunnerInput = {
     hostId: string;
 };
@@ -1984,17 +2029,9 @@ export type Bot = {
     fallbackModelId: string;
     instructions: string;
     /**
-     * Bot avatar. Empty uses the default Bloub avatar (nexo plush for the default Bot, else a Bloub preset picked by hashing the Bot ID). bloub:plush:<character>, bloub:plush:<shape>:<color>, or bloub:flat:<shape>:<color> selects a built-in Bloub avatar. Existing legacy mascot:<name> values remain readable and map deterministically to Bloub presets. upload selects an uploaded image; PUT /api/bots/{botId}/avatar-image stores it.
+     * Bot avatar. Empty uses the default Bloub avatar (orange plush squircle for the default Bot, else a Bloub preset picked by hashing the Bot ID). bloub:plush:<shape>:<color> or bloub:flat:<shape>:<color> selects a built-in Bloub avatar. upload selects an uploaded image; PUT /api/bots/{botId}/avatar-image stores it.
      */
     avatar?: string;
-    /**
-     * Additional instructions for Main. Omit to keep the value.
-     */
-    mainInstructions?: string;
-    /**
-     * Additional instructions for work sessions. Omit to keep the value.
-     */
-    workInstructions?: string;
     /**
      * The Runner and working directory of the Bot. An empty path uses the Bot workspace of the Runner.
      */
@@ -2021,19 +2058,14 @@ export type BotInput = {
      * Empty when no fallback model is chosen. Needs a model.
      */
     fallbackModelId?: string;
+    /**
+     * Bot instructions. Omit to keep the value. Empty clears them.
+     */
     instructions?: string;
     /**
-     * Bot avatar. Empty uses the default Bloub avatar (nexo plush for the default Bot, else a Bloub preset picked by hashing the Bot ID). bloub:plush:<character>, bloub:plush:<shape>:<color>, or bloub:flat:<shape>:<color> selects a built-in Bloub avatar. Existing legacy mascot:<name> values remain readable and map deterministically to Bloub presets. upload selects an uploaded image; PUT /api/bots/{botId}/avatar-image stores it.
+     * Bot avatar. Empty uses the default Bloub avatar (orange plush squircle for the default Bot, else a Bloub preset picked by hashing the Bot ID). bloub:plush:<shape>:<color> or bloub:flat:<shape>:<color> selects a built-in Bloub avatar. upload selects an uploaded image; PUT /api/bots/{botId}/avatar-image stores it.
      */
     avatar?: string;
-    /**
-     * Additional instructions for Main. Omit to keep the value.
-     */
-    mainInstructions?: string;
-    /**
-     * Additional instructions for work sessions. Omit to keep the value.
-     */
-    workInstructions?: string;
     /**
      * The Runner and working directory of the Bot. Omitted keeps the saved workdir. An unchanged workdir is kept without opening its Runner; a changed path must exist on that Runner. Empty path uses the Bot workspace.
      */
@@ -2062,15 +2094,7 @@ export type CreateBotInput = {
     fallbackModelId?: string;
     instructions?: string;
     /**
-     * Additional instructions for Main. Omit to keep the value.
-     */
-    mainInstructions?: string;
-    /**
-     * Additional instructions for work sessions. Omit to keep the value.
-     */
-    workInstructions?: string;
-    /**
-     * Bot avatar. Empty uses the default Bloub avatar. bloub:plush:<character>, bloub:plush:<shape>:<color>, or bloub:flat:<shape>:<color> selects a built-in Bloub avatar. upload is refused here; store an image with PUT /api/bots/{botId}/avatar-image after creating the Bot.
+     * Bot avatar. Empty uses the default Bloub avatar. bloub:plush:<shape>:<color> or bloub:flat:<shape>:<color> selects a built-in Bloub avatar. upload is refused here; store an image with PUT /api/bots/{botId}/avatar-image after creating the Bot.
      */
     avatar?: string;
 };
@@ -2958,17 +2982,9 @@ export type BotWritable = {
     fallbackModelId: string;
     instructions: string;
     /**
-     * Bot avatar. Empty uses the default Bloub avatar (nexo plush for the default Bot, else a Bloub preset picked by hashing the Bot ID). bloub:plush:<character>, bloub:plush:<shape>:<color>, or bloub:flat:<shape>:<color> selects a built-in Bloub avatar. Existing legacy mascot:<name> values remain readable and map deterministically to Bloub presets. upload selects an uploaded image; PUT /api/bots/{botId}/avatar-image stores it.
+     * Bot avatar. Empty uses the default Bloub avatar (orange plush squircle for the default Bot, else a Bloub preset picked by hashing the Bot ID). bloub:plush:<shape>:<color> or bloub:flat:<shape>:<color> selects a built-in Bloub avatar. upload selects an uploaded image; PUT /api/bots/{botId}/avatar-image stores it.
      */
     avatar?: string;
-    /**
-     * Additional instructions for Main. Omit to keep the value.
-     */
-    mainInstructions?: string;
-    /**
-     * Additional instructions for work sessions. Omit to keep the value.
-     */
-    workInstructions?: string;
     /**
      * The Runner and working directory of the Bot. An empty path uses the Bot workspace of the Runner.
      */
@@ -3186,6 +3202,10 @@ export type CreateTaskErrors = {
     /**
      * The request failed.
      */
+    403: Error;
+    /**
+     * The request failed.
+     */
     404: Error;
 };
 
@@ -3273,6 +3293,105 @@ export type UpdateTaskResponses = {
 };
 
 export type UpdateTaskResponse = UpdateTaskResponses[keyof UpdateTaskResponses];
+
+export type DestroyTaskEphemeralRunnerData = {
+    body?: never;
+    path: {
+        /**
+         * A Task key such as T-42, or the Task UUID.
+         */
+        taskKey: string;
+    };
+    query?: never;
+    url: '/api/tasks/{taskKey}/ephemeral-runner';
+};
+
+export type DestroyTaskEphemeralRunnerErrors = {
+    /**
+     * The request failed.
+     */
+    403: Error;
+    /**
+     * The request failed.
+     */
+    404: Error;
+};
+
+export type DestroyTaskEphemeralRunnerError = DestroyTaskEphemeralRunnerErrors[keyof DestroyTaskEphemeralRunnerErrors];
+
+export type DestroyTaskEphemeralRunnerResponses = {
+    /**
+     * Current Task Runner destroyed or absent.
+     */
+    204: void;
+};
+
+export type DestroyTaskEphemeralRunnerResponse = DestroyTaskEphemeralRunnerResponses[keyof DestroyTaskEphemeralRunnerResponses];
+
+export type GetTaskEphemeralRunnerData = {
+    body?: never;
+    path: {
+        /**
+         * A Task key such as T-42, or the Task UUID.
+         */
+        taskKey: string;
+    };
+    query?: never;
+    url: '/api/tasks/{taskKey}/ephemeral-runner';
+};
+
+export type GetTaskEphemeralRunnerErrors = {
+    /**
+     * The request failed.
+     */
+    404: Error;
+};
+
+export type GetTaskEphemeralRunnerError = GetTaskEphemeralRunnerErrors[keyof GetTaskEphemeralRunnerErrors];
+
+export type GetTaskEphemeralRunnerResponses = {
+    /**
+     * Task Runner configuration and current lease.
+     */
+    200: TaskEphemeralRunner;
+};
+
+export type GetTaskEphemeralRunnerResponse = GetTaskEphemeralRunnerResponses[keyof GetTaskEphemeralRunnerResponses];
+
+export type RemoveTaskRunnerCollaboratorData = {
+    body?: never;
+    path: {
+        /**
+         * A Task key such as T-42, or the Task UUID.
+         */
+        taskKey: string;
+        botId: string;
+    };
+    query?: never;
+    url: '/api/tasks/{taskKey}/ephemeral-runner/collaborators/{botId}';
+};
+
+export type RemoveTaskRunnerCollaboratorErrors = {
+    /**
+     * The request failed.
+     */
+    403: Error;
+    /**
+     * The request failed.
+     */
+    404: Error;
+};
+
+export type RemoveTaskRunnerCollaboratorError = RemoveTaskRunnerCollaboratorErrors[keyof RemoveTaskRunnerCollaboratorErrors];
+
+export type RemoveTaskRunnerCollaboratorResponses = {
+    /**
+     * Task Runner collaborator removed.
+     */
+    204: void;
+};
+
+export type RemoveTaskRunnerCollaboratorResponse = RemoveTaskRunnerCollaboratorResponses[keyof RemoveTaskRunnerCollaboratorResponses];
 
 export type CreateTaskEntryData = {
     body: TaskEntryCreate;
@@ -4863,6 +4982,31 @@ export type SetPreviewSettingsResponses = {
 };
 
 export type SetPreviewSettingsResponse = SetPreviewSettingsResponses[keyof SetPreviewSettingsResponses];
+
+export type ListDockerRunnerHostsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/settings/docker-runners/hosts';
+};
+
+export type ListDockerRunnerHostsErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type ListDockerRunnerHostsError = ListDockerRunnerHostsErrors[keyof ListDockerRunnerHostsErrors];
+
+export type ListDockerRunnerHostsResponses = {
+    /**
+     * Success.
+     */
+    200: DockerRunnerHostList;
+};
+
+export type ListDockerRunnerHostsResponse = ListDockerRunnerHostsResponses[keyof ListDockerRunnerHostsResponses];
 
 export type ConfigureDockerRunnerHostData = {
     body: DockerRunnerHostInput;

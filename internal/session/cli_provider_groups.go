@@ -38,6 +38,9 @@ func (s *Service) checkCLIProviders(ctx context.Context, botID string, options e
 		if err := runner.CheckRunnerAccess(ctx, s.q, botID, cliRunnerID(selected)); err != nil {
 			return err
 		}
+		if err := runner.CheckCLIHost(ctx, s.q, cliRunnerID(selected)); err != nil {
+			return err
+		}
 		if s.engine.RunnerOffline(ctx, botID, options.CLIRunnerID) {
 			return outbound.ErrOffline
 		}
@@ -150,6 +153,9 @@ func (s *Service) promptCLITurn(ctx context.Context, request engine.CLIRequest, 
 		if ctx.Err() != nil {
 			return "", engine.CLIUnknownOutcome, false
 		}
+		if err := runner.CheckRunnerAccess(ctx, s.q, request.Ref.BotID, target.RunnerID); err != nil {
+			return "", err.Error(), false
+		}
 		id := member.ID
 		if seen[id] {
 			continue
@@ -237,6 +243,9 @@ func (s *Service) cliMemberStatus(ctx context.Context, botID string, p sqlc.Prov
 	// member can lose its enrollment while the turn waits for its Runner.
 	machine := cliRunnerID(p)
 	if err := runner.CheckRunnerAccess(ctx, s.q, botID, machine); err != nil {
+		return err.Error(), false
+	}
+	if err := runner.CheckCLIHost(ctx, s.q, machine); err != nil {
 		return err.Error(), false
 	}
 	if machine != target.CliRunnerID {

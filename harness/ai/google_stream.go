@@ -42,9 +42,9 @@ func readGoogle(r io.Reader, w *streamWriter, observe func(JSONObject) error) er
 			return
 		}
 		if thinking {
-			w.emit(EventThinkingEnd)
+			w.emit(EventThinkingEnd, index, "")
 		} else {
-			w.emit(EventTextEnd)
+			w.emit(EventTextEnd, index, "")
 		}
 		index = -1
 	}
@@ -125,9 +125,13 @@ func readGoogle(r io.Reader, w *streamWriter, observe func(JSONObject) error) er
 				if call.FunctionName == "" || len(call.PartialArgs) > 0 || call.WillContinue != nil && *call.WillContinue {
 					return fmt.Errorf("incomplete Google function call")
 				}
-				w.append(ToolCall{ID: id, Name: call.FunctionName, Arguments: args, ThoughtSignature: p.Signature})
-				w.emit(EventToolCallDelta)
-				w.emit(EventToolCallEnd)
+				delta, err := json.Marshal(args, json.Deterministic(true))
+				if err != nil {
+					return fmt.Errorf("encode Google function arguments: %w", err)
+				}
+				pos := w.append(ToolCall{ID: id, Name: call.FunctionName, Arguments: args, ThoughtSignature: p.Signature})
+				w.emit(EventToolCallDelta, pos, string(delta))
+				w.emit(EventToolCallEnd, pos, "")
 			}
 		}
 		if c.FinishReason != "" {
