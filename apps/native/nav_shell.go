@@ -978,22 +978,25 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 					return true
 				},
 				Children: []core.Node{
-					core.View{
-						Style: core.Style{
-							Position: core.Absolute,
-							Top:      core.Pt(0),
-							Bottom:   core.Pt(0),
-							Left:     core.Pt(4),
-							Borders:  core.Edges{Left: 2},
-						},
-						StyleFunc: func() core.Style {
-							if resizing.Get() || resizerFocused.Get() {
-								return core.Style{BorderColor: cx.Palette().Accent}
+					core.Show{
+						When: func() bool { return resizing.Get() || resizerFocused.Get() || resizerHovered.Get() },
+						Then: func(*core.Scope) core.Node {
+							return core.View{
+								TestID: "native-sidebar-resizer-indicator",
+								Style: core.Style{
+									Position: core.Absolute,
+									Top:      core.Pt(0),
+									Bottom:   core.Pt(0),
+									Left:     core.Pt(4),
+									Borders:  core.Edges{Left: 2},
+								},
+								StyleFunc: func() core.Style {
+									if resizing.Get() || resizerFocused.Get() {
+										return core.Style{BorderColor: cx.Palette().Accent}
+									}
+									return core.Style{BorderColor: cx.Palette().Accent.Faded(0.6)}
+								},
 							}
-							if resizerHovered.Get() {
-								return core.Style{BorderColor: cx.Palette().Accent.Faded(0.6)}
-							}
-							return core.Style{BorderColor: 0}
 						},
 					},
 				},

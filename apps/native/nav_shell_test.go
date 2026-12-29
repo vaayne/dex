@@ -518,11 +518,34 @@ func TestUserResizesMacNativeSidebar(t *testing.T) {
 		t.Fatalf("initial native sidebar width = %v, want 266", got)
 	}
 	resizer := app.Find("id:native-sidebar-resizer")
+	if resizer.Bounds().Size.Width != 8 {
+		t.Fatalf("resizer hit width = %v, want 8", resizer.Bounds().Size.Width)
+	}
 	if resizer.Style.Cursor != core.CursorColResize {
 		t.Fatalf("resizer cursor = %v, want CursorColResize", resizer.Style.Cursor)
 	}
 	if resizer.Bounds().Origin.Y < 8 {
 		t.Fatalf("resizer top = %v, want >= 8 to preserve top macOS window drag strip", resizer.Bounds().Origin.Y)
+	}
+	// While idle, the resizer keeps its 8pt hit target without drawing a visible border line.
+	if app.Exists("id:native-sidebar-resizer-indicator") {
+		t.Fatal("resizer indicator should not be mounted while idle")
+	}
+	app.Hover("id:native-sidebar-resizer")
+	if ind := app.Find("id:native-sidebar-resizer-indicator"); ind.Style.Borders.Left != 2 || ind.Style.BorderColors.Left == 0 {
+		t.Fatalf("hovered resizer indicator borders=%+v colors=%+v, want left=2 non-zero color", ind.Style.Borders, ind.Style.BorderColors)
+	}
+	app.HoverOut()
+	if app.Exists("id:native-sidebar-resizer-indicator") {
+		t.Fatal("resizer indicator should unmount after HoverOut")
+	}
+	app.Focus("id:native-sidebar-resizer")
+	if ind := app.Find("id:native-sidebar-resizer-indicator"); ind.Style.Borders.Left != 2 || ind.Style.BorderColors.Left == 0 {
+		t.Fatalf("focused resizer indicator borders=%+v colors=%+v, want left=2 non-zero color", ind.Style.Borders, ind.Style.BorderColors)
+	}
+	app.Focus("id:native-nav-board")
+	if app.Exists("id:native-sidebar-resizer-indicator") {
+		t.Fatal("resizer indicator should unmount after focus leaves")
 	}
 	if top := app.Find("id:mac-titlebar-drag-top").Bounds(); top.Size.Height != 8 {
 		t.Fatalf("mac-titlebar-drag-top bounds = %+v, want height 8", top)
