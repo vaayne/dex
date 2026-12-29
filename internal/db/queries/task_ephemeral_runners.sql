@@ -4,8 +4,22 @@ INSERT INTO task_ephemeral_configs (task_id, workdir) VALUES (?, ?);
 -- name: GetTaskEphemeralConfig :one
 SELECT * FROM task_ephemeral_configs WHERE task_id = ?;
 
--- name: SetTaskRunnerPendingWake :exec
-UPDATE task_ephemeral_configs SET pending_wake_entry_id = sqlc.narg(entry_id) WHERE task_id = @task_id;
+-- name: RememberTaskRunnerPendingWake :exec
+UPDATE task_ephemeral_configs
+SET pending_wake_entry_id = COALESCE(pending_wake_entry_id, CAST(@entry_id AS INTEGER))
+WHERE task_id = @task_id;
+
+-- name: ClearTaskRunnerPendingWake :exec
+UPDATE task_ephemeral_configs SET pending_wake_entry_id = NULL WHERE task_id = ?;
+
+-- name: ListDeferredTaskRunnerSteers :many
+SELECT e.* FROM task_entries e
+WHERE e.task_id = @task_id AND e.id >= @start_entry_id
+  AND (e.id = @start_entry_id OR e.meta_json -> '$.deferredRunnerSteer' = 'true')
+  AND e.kind <> 'tombstone'
+  AND NOT EXISTS (SELECT 1 FROM task_entries r WHERE r.task_id = e.task_id AND r.kind = 'tombstone'
+      AND CAST(json_extract(r.meta_json, '$.targetSeq') AS INTEGER) = e.seq)
+ORDER BY e.id ASC;
 
 -- name: LeastLoadedDockerHost :one
 SELECT h.* FROM docker_runner_hosts h

@@ -3,6 +3,7 @@ package task
 import (
 	"context"
 	"database/sql"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -290,6 +291,30 @@ func (l *Ledger) PostEntry(ctx context.Context, actor Actor, source string, task
 			return sqlc.TaskEntry{}, fmt.Errorf("%w: choose an open, non-action question from the current Task delivery", ErrInvalid)
 		}
 	}
+	steers := role == RoleManager && (task.Status == StatusInProgress || task.Status == StatusInReview && task.ResponsibleSessionID.Valid)
+	var deferred bool
+	if steers {
+		deferred, err = l.taskRunnerDeliveryExpired(ctx, task)
+		if err != nil {
+			return sqlc.TaskEntry{}, err
+		}
+	}
+	if deferred {
+		// Record the Manager decision on insert because the actor fields
+		// alone cannot distinguish Main from a delivery Session.
+		fields := make(map[string]jsontext.Value)
+		if meta != "" {
+			if err := json.Unmarshal([]byte(meta), &fields); err != nil {
+				return sqlc.TaskEntry{}, err
+			}
+		}
+		fields["deferredRunnerSteer"] = jsontext.Value("true")
+		data, err := json.Marshal(fields)
+		if err != nil {
+			return sqlc.TaskEntry{}, err
+		}
+		meta = string(data)
+	}
 	updated, entry, err := l.append(ctx, actor, task, task.Status, task.Title, sqlc.InsertTaskEntryParams{Kind: p.Kind, Content: content, MetaJson: meta, CreatedAt: now})
 	if err != nil {
 		return sqlc.TaskEntry{}, err
@@ -298,11 +323,11 @@ func (l *Ledger) PostEntry(ctx context.Context, actor Actor, source string, task
 		_, err = TouchProgress(ctx, l.q, updated, now)
 		return entry, err
 	}
-	if role != RoleManager {
+	if !steers {
 		return entry, nil
 	}
 	// Manager Timeline entries steer an active delivery Session.
-	if updated.Status == StatusInReview && updated.ResponsibleSessionID.Valid {
+	if updated.Status == StatusInReview {
 		updated, err = l.q.ClearTaskAcceptance(ctx, sqlc.ClearTaskAcceptanceParams{ID: updated.ID, Generation: updated.Generation})
 		if err != nil {
 			return sqlc.TaskEntry{}, err
@@ -312,25 +337,18 @@ func (l *Ledger) PostEntry(ctx context.Context, actor Actor, source string, task
 			return sqlc.TaskEntry{}, err
 		}
 	}
-	if updated.Status == StatusInProgress {
-		expired, err := l.taskRunnerDeliveryExpired(ctx, updated)
-		if err != nil {
+	if deferred {
+		if err := l.q.RememberTaskRunnerPendingWake(ctx, sqlc.RememberTaskRunnerPendingWakeParams{
+			TaskID: updated.ID, EntryID: entry.ID,
+		}); err != nil {
 			return entry, err
 		}
-		if expired {
-			// Runner provisioning happens after this Timeline write commits.
-			if err := l.q.SetTaskRunnerPendingWake(ctx, sqlc.SetTaskRunnerPendingWakeParams{
-				TaskID: updated.ID, EntryID: sql.NullInt64{Int64: entry.ID, Valid: true},
-			}); err != nil {
-				return entry, err
-			}
-			_, err := l.startDelivery(ctx, updated, now)
-			return entry, err
-		}
-		if updated.ResponsibleSessionID.Valid {
-			if _, err := l.queueDecision(ctx, updated.AssigneeBotID, updated, timelineEntryWake(updated, entry), "steer", now); err != nil {
-				return sqlc.TaskEntry{}, err
-			}
+		_, err := l.startDelivery(ctx, updated, now)
+		return entry, err
+	}
+	if updated.ResponsibleSessionID.Valid {
+		if _, err := l.queueDecision(ctx, updated.AssigneeBotID, updated, timelineEntryWake(updated, entry), "steer", now); err != nil {
+			return sqlc.TaskEntry{}, err
 		}
 	}
 	return entry, nil

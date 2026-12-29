@@ -579,32 +579,78 @@ touch review-finished`})
 			}
 			return file
 		}
-		file := uploadEvidence("rework.txt", "Rework evidence")
+		reworks := []string{"Rework A from the timeline", "Rework B from the timeline"}
+		reworkEvidence := []string{"First rework evidence", "Second rework evidence"}
+		reworkFiles := []attachment{
+			uploadEvidence("rework-a.txt", reworkEvidence[0]),
+			uploadEvidence("rework-b.txt", reworkEvidence[1]),
+		}
 		var coderSettings apiBot
 		d.must(t, http.MethodGet, "/api/bots/"+coder, nil, &coderSettings)
 		coderSettings.ModelID = "context"
 		d.must(t, http.MethodPut, "/api/bots/"+coder, coderSettings, nil)
-		const rework = "Rework from the timeline"
 		host.disconnect()
 		lessBusy.disconnect()
 		host.waitOnline(d, false)
 		lessBusy.waitOnline(d, false)
-		d.must(t, http.MethodPost, path+"/entries", map[string]any{"content": rework, "attachments": []string{file.ID}}, nil, http.StatusServiceUnavailable)
+		postReworks := func(taskPath string) {
+			t.Helper()
+			for i, rework := range reworks {
+				d.must(t, http.MethodPost, taskPath+"/entries", map[string]any{"content": rework, "attachments": []string{reworkFiles[i].ID}}, nil, http.StatusServiceUnavailable)
+				if i == 0 {
+					d.must(t, http.MethodPatch, taskPath, map[string]string{"title": "Title edit between reworks"}, nil)
+				}
+			}
+		}
+		postReworks(path)
 		var retryDetail api.TaskDetail
 		d.must(t, http.MethodGet, path, nil, &retryDetail)
-		entryIndex := slices.IndexFunc(retryDetail.Entries, func(entry api.TaskEntry) bool { return entry.Content == rework })
-		if retryDetail.Task.Status != "in_progress" || retryDetail.Task.ResponsibleSessionId != nil || entryIndex < 0 {
-			t.Fatalf("rework did not persist after provisioning failed: task=%+v entry index=%d", retryDetail.Task, entryIndex)
+		if retryDetail.Task.Status != "in_progress" || retryDetail.Task.ResponsibleSessionId != nil {
+			t.Fatalf("Task did not persist the rework state after provisioning failed: %+v", retryDetail.Task)
 		}
-		entryID := retryDetail.Entries[entryIndex].Id
+		var entryIDs []int64
+		for _, rework := range reworks {
+			i := slices.IndexFunc(retryDetail.Entries, func(entry api.TaskEntry) bool { return entry.Content == rework })
+			if i < 0 {
+				t.Fatalf("Timeline did not persist %q after provisioning failed", rework)
+			}
+			entryIDs = append(entryIDs, retryDetail.Entries[i].Id)
+		}
+		var resetPaths []string
+		for _, status := range []string{"cancelled", "ready", "done"} {
+			reset := createTask("Discard pending rework on "+status, "ready")
+			resetPath := "/api/tasks/" + reset.Key
+			d.must(t, http.MethodPatch, resetPath, map[string]string{"status": "in_progress"}, nil, http.StatusServiceUnavailable)
+			postReworks(resetPath)
+			d.must(t, http.MethodPatch, resetPath, map[string]string{"status": status}, nil)
+			var pending sql.NullInt64
+			if err := conn.QueryRowContext(t.Context(), "SELECT pending_wake_entry_id FROM task_ephemeral_configs WHERE task_id = ?", reset.Id).Scan(&pending); err != nil || pending.Valid {
+				t.Fatalf("Task %s left a pending rework after %s: %v, %v", reset.Key, status, pending, err)
+			}
+			resetPaths = append(resetPaths, resetPath)
+		}
 		connectHost(host, nil)
 		connectHost(lessBusy, lessBusyShell)
+		for range 2 {
+			wg.Go(func() {
+				if status, body := d.call(t, http.MethodPatch, path, map[string]string{"status": "in_progress"}); status != http.StatusOK {
+					t.Errorf("concurrent Task retry: %d %s", status, body)
+				}
+			})
+		}
+		wg.Wait()
 		d.must(t, http.MethodPatch, path, map[string]string{"status": "in_progress"}, nil)
 		d.must(t, http.MethodGet, path, nil, &detail)
 		if detail.Task.ResponsibleSessionId == nil || *detail.Task.ResponsibleSessionId == 0 || getLease() == nil || getLease().RunnerId == lease.RunnerId {
 			t.Fatalf("retry did not provision a replacement: %+v", detail.Task)
 		}
 		d.must(t, http.MethodGet, dockerAPI+"/"+getLease().RunnerId, nil, &reopened)
+		assertStagedFile := func(file attachment, content string) {
+			t.Helper()
+			if got := docker("exec", reopened.ContainerId, "sh", "-c", `find /home/dex -path "*/$1" -type f -exec cat {} \;`, "sh", file.Path); got != content {
+				t.Fatalf("Runner staged %s with content %q, want %q", file.Path, got, content)
+			}
+		}
 		replacement := fmt.Sprintf("/api/bots/%s/sessions/%d", coder, *detail.Task.ResponsibleSessionId)
 		if replacement == delivery {
 			t.Fatal("rework reused the expired delivery Session")
@@ -614,8 +660,10 @@ touch review-finished`})
 			t.Fatal(err)
 		}
 		settled := waitResultSubmission(t, conn, wakeID, "done")
-		if !strings.Contains(settled.answer, rework) || !strings.Contains(settled.answer, file.Path) {
-			t.Fatalf("replacement model did not receive the Timeline text and attachment: %s", settled.answer)
+		for i, rework := range reworks {
+			if strings.Count(settled.answer, rework) != 1 || !strings.Contains(settled.answer, reworkFiles[i].Path) {
+				t.Fatalf("replacement model did not receive %q exactly once with its attachment: %s", rework, settled.answer)
+			}
 		}
 		var input, files string
 		if err := conn.QueryRowContext(t.Context(), "SELECT content, attachments FROM submissions WHERE id = ?", wakeID).Scan(&input, &files); err != nil {
@@ -629,9 +677,34 @@ touch review-finished`})
 		if err := json.Unmarshal([]byte(files), &refs); err != nil {
 			t.Fatal(err)
 		}
-		if payload.HighWaterEntryID < entryID || len(payload.Items) != 1 || payload.Items[0].Reason != tasksvc.WakeTimelineEntry || payload.Items[0].CauseID != fmt.Sprintf("entry:%d", entryID) ||
-			!strings.Contains(payload.Items[0].Output, rework) || !slices.Equal(refs, []attachment{file}) {
-			t.Fatalf("first replacement input lost the Timeline entry or its attachment: %s %s", input, files)
+		if payload.HighWaterEntryID < entryIDs[1] || len(payload.Items) != len(reworks) || !slices.Equal(refs, reworkFiles) {
+			t.Fatalf("first replacement input should have both reworks in order with their attachments: %s %s", input, files)
+		}
+		for i, item := range payload.Items {
+			if item.Reason != tasksvc.WakeTimelineEntry || item.CauseID != fmt.Sprintf("entry:%d", entryIDs[i]) || !strings.Contains(item.Output, reworks[i]) {
+				t.Fatalf("first replacement input item %d did not match its Timeline entry: %+v", i, item)
+			}
+			assertStagedFile(reworkFiles[i], reworkEvidence[i])
+		}
+		if n := count(t, conn, "SELECT count(*) FROM submissions WHERE session_id = ? AND source = 'task'", *detail.Task.ResponsibleSessionId); n != 1 {
+			t.Fatalf("repeated Start queued %d wakes, want one", n)
+		}
+		for _, resetPath := range resetPaths {
+			d.must(t, http.MethodPatch, resetPath, map[string]string{"status": "in_progress"}, nil)
+			var restarted api.TaskDetail
+			d.must(t, http.MethodGet, resetPath, nil, &restarted)
+			if restarted.Task.ResponsibleSessionId == nil {
+				t.Fatalf("restarted Task %s has no delivery Session", resetPath)
+			}
+			var input string
+			if err := conn.QueryRowContext(t.Context(), "SELECT content FROM submissions WHERE session_id = ? AND source = 'task' ORDER BY created_at, id LIMIT 1", *restarted.Task.ResponsibleSessionId).Scan(&input); err != nil {
+				t.Fatal(err)
+			}
+			var wake tasksvc.WakePayload
+			if err := json.Unmarshal([]byte(input), &wake); err != nil || len(wake.Items) != 1 || wake.Items[0].Reason != tasksvc.WakeAssigned {
+				t.Fatalf("restarted Task %s should start with an assigned wake: %s, %v", resetPath, input, err)
+			}
+			d.must(t, http.MethodDelete, resetPath+"/ephemeral-runner", nil, nil, http.StatusNoContent)
 		}
 		d.must(t, http.MethodPut, replacement+"/settings", map[string]string{"provider": "faux", "modelId": "tool"}, nil)
 		call(replacement, "bash", map[string]any{"command": "test ! -e scratch && printf clean-workspace"}, "clean-workspace")
@@ -666,9 +739,7 @@ touch review-finished`})
 			if err != nil || !strings.Contains(string(prompt), file.Path) {
 				t.Fatalf("OAR %s lost attachment reference %q: %v %s", capture, file.Path, err, prompt)
 			}
-			if got := docker("exec", reopened.ContainerId, "sh", "-c", `find /home/dex -path "*/$1" -type f -exec cat {} \;`, "sh", file.Path); got != content {
-				t.Fatalf("OAR %s staged %q, want %q", capture, got, content)
-			}
+			assertStagedFile(file, content)
 		}
 		assertCLIFile("cli-prompts", cliFile, "Initial CLI evidence")
 		gate := holdCLIMCP(t, cliCwd)
