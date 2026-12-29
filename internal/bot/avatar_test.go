@@ -60,7 +60,7 @@ func TestUserKeepsAvatarChoiceUntilReset(t *testing.T) {
 	q := sqlc.New(conn)
 	s := bot.New(q, conn, new(sync.Mutex), nil)
 
-	plush := "bloub:plush:vita"
+	plush := "bloub:plush:flower:green"
 	flat := "bloub:flat:ghost:purple"
 	customPlush := "bloub:plush:cloud:blue"
 	badBloub := "bloub:plush:unknown"
@@ -153,22 +153,15 @@ func TestBloubResolutionAndStaticPNGRender(t *testing.T) {
 	if got := bot.ResolveBloubAvatar("default", "Dex", ""); got.Canonical != bot.DefaultBotBloubAvatar {
 		t.Fatalf("default bot avatar = %q, want %q", got.Canonical, bot.DefaultBotBloubAvatar)
 	}
-	for legacy, want := range bot.LegacyMascotBloub {
-		got := bot.ResolveBloubAvatar("any", "Any", "mascot:"+legacy)
-		if got.Canonical != want {
-			t.Fatalf("legacy mascot:%s -> %q, want %q", legacy, got.Canonical, want)
-		}
-	}
-	// Every plush character and representative custom plush/flat shapes render valid PNGs.
 	samples := []string{
-		"bloub:plush:nexo",
-		"bloub:plush:vita",
-		"bloub:plush:cloe",
-		"bloub:plush:malu",
-		"bloub:plush:yoshi",
-		"bloub:plush:fred",
+		"bloub:plush:squircle:orange",
+		"bloub:plush:flower:green",
+		"bloub:plush:triangle:pink",
+		"bloub:plush:circle:purple",
+		"bloub:plush:spark:red",
+		"bloub:plush:hexagon:amber",
 		"bloub:plush:ghost:purple",
-		"bloub:flat:cloud:cream",
+		"bloub:flat:flower:blue",
 		"bloub:flat:octopus:turquoise",
 		"bloub:flat:droplet:ink",
 	}

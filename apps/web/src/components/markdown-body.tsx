@@ -1,5 +1,4 @@
-import ReactMarkdown, { type Components } from "react-markdown";
-import { markdownOptions, webLinksOnly } from "../lib/markdown";
+import { renderMarkdown, type Components } from "../lib/markdown";
 
 const components: Components = {
   p: ({ children }) => <p className="my-2 leading-relaxed first:mt-0 last:mb-0">{children}</p>,
@@ -27,7 +26,7 @@ const components: Components = {
   ),
   strong: ({ children }) => <strong className="font-semibold text-foreground">{children}</strong>,
   a: ({ href, children }) => {
-    if (!href) return <span>{children}</span>;
+    if (!href || !/^https?:\/\//i.test(href)) return <span>{children}</span>;
 
     return (
       <a
@@ -50,8 +49,8 @@ const components: Components = {
       {children}
     </pre>
   ),
-  code: ({ className, children }) => {
-    if (className) return <code className="font-mono text-xs">{children}</code>;
+  code: ({ language, children }) => {
+    if (language) return <code className="font-mono text-xs">{children}</code>;
 
     return (
       <code className="rounded-sm bg-muted px-1 py-0.5 font-mono text-xs text-foreground">{children}</code>
@@ -73,9 +72,7 @@ const components: Components = {
 export function MarkdownBody({ content }: { content: string }) {
   return (
     <div className="text-sm text-foreground [overflow-wrap:anywhere]">
-      <ReactMarkdown {...markdownOptions} urlTransform={webLinksOnly} components={components}>
-        {content}
-      </ReactMarkdown>
+      {renderMarkdown(content, components)}
     </div>
   );
 }

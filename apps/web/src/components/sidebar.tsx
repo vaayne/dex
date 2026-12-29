@@ -484,7 +484,10 @@ function BotGroup({
   const { draft } = useApp();
   const dirty = instructionsDirty(draft, bot);
   const reducedMotion = usePrefersReducedMotion();
-  const animatedWorkingAvatar = status === "working" && bot.avatar !== "upload" && !reducedMotion;
+  const [avatarAvailable, setAvatarAvailable] = useState(true);
+
+  const animatedWorkingAvatar =
+    avatarAvailable && status === "working" && bot.avatar !== "upload" && !reducedMotion;
 
   const label = [bot.name, dirty ? "instructions draft" : "", status ? statusLabel[status] : ""]
     .filter(Boolean)
@@ -512,7 +515,13 @@ function BotGroup({
           open ? "font-semibold" : "font-medium text-muted-foreground",
         )}
       >
-        <BotAvatar bot={bot} size={32} thinking={status === "working"} className="size-8 shrink-0 text-xs" />
+        <BotAvatar
+          bot={bot}
+          onAvailable={setAvatarAvailable}
+          size={32}
+          thinking={status === "working"}
+          className="size-8 shrink-0 text-xs"
+        />
         {status === "needs" || (status === "working" && !animatedWorkingAvatar) ? (
           <span
             role="img"
@@ -547,7 +556,13 @@ function BotGroup({
       )}
     >
       <span className={sidebarRowLead}>
-        <BotAvatar bot={bot} size={32} thinking={status === "working"} className="size-8 shrink-0 text-xs" />
+        <BotAvatar
+          bot={bot}
+          onAvailable={setAvatarAvailable}
+          size={32}
+          thinking={status === "working"}
+          className="size-8 shrink-0 text-xs"
+        />
       </span>
       <span className="min-w-0 flex-1 truncate">{bot.name}</span>
       {shortcut ? (

@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Rebuild the private no-math snapshot without installing the upstream monorepo.
+set -euo pipefail
+
+sha=c31665f42552237377efec6897d37cef8c83d812
+snapshot="$(git rev-parse --show-toplevel)/apps/web/vendor/words-$sha.tgz"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cd "$work"
+curl -fsSL "https://codeload.github.com/pierrecomputer/pierre/tar.gz/$sha" -o source.tar.gz
+echo 'b96281254b85ec931c743472258f6198b3cb15d221b438d325c895655c678310  source.tar.gz' | sha256sum -c -
+tar -xzf source.tar.gz --strip-components=1 "pierre-$sha/packages/words" "pierre-$sha/packages/wat-tools"
+
+# Resolve the official wat-tools sources instead of its unpublished dist.
+echo '{"dependencies":{"binaryen":"132.0.0","wabt":"1.0.39"}}' > package.json
+bun install --ignore-scripts
+mkdir -p node_modules/@pierre/wat-tools packages/words/dist package
+echo '{"main":"../../../packages/wat-tools/index.ts"}' > node_modules/@pierre/wat-tools/package.json
+(cd packages/words && bun scripts/build.ts --no-math)
+echo 'caa40bb09c506e5fe7782a2aad89dd32e67a1105588f3b5fcdf59660a4643d17  packages/words/dist/words-no-math.wasm' | sha256sum -c -
+
+cp packages/words/{LICENSE.md,NOTICE.md,lib/{no-math,core,types,internal}.ts,dist/words-no-math.wasm.mjs} package/
+sed -n "/declare module '\*.wasm.mjs'/,/^}/ { /^  /p; }" packages/words/lib/wasm.d.ts > package/words-no-math.wasm.d.mts
+cat > package/package.json <<JSON
+{"name":"@pierre/words","version":"0.3.0-dex.$sha","private":true,"license":"Apache-2.0","type":"module","exports":{"./no-math":"./no-math.ts"}}
+JSON
+tar --sort=name --mtime=@0 --owner=0 --group=0 --mode=u=rwX,go=rX -cf - package | gzip -n > words.tgz
+sha256sum words.tgz
+cmp words.tgz "$snapshot"
