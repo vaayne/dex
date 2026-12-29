@@ -90,6 +90,18 @@ export function desktopAddressLabel(address: DesktopAddressChoice): string {
     : `Direct · ${host} (same Wi-Fi or VPN)`;
 }
 
+export function desktopAddressSummary(address: DesktopAddressChoice): string {
+  let host = "";
+
+  try {
+    host = new URL(address.url).host;
+  } catch {
+    host = "";
+  }
+
+  return address.kind === "tailscale" ? `Tailnet · ${host}` : `Direct · ${host}`;
+}
+
 export function desktopAddressRequirement(address: DesktopAddressChoice): string {
   return address.kind === "tailscale"
     ? "Install Tailscale on this device and join the same tailnet as the Runner, then reconnect."

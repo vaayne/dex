@@ -1,11 +1,63 @@
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import { chromium, type Page, type Route } from "playwright-core";
+import { z } from "zod";
 import { createClient } from "../src/api/generated/client";
 import { createBot } from "../src/api/generated/sdk.gen";
 
 const tailnetURL = "https://runner.example.ts.net:7443";
 const directURL = "http://192.168.1.42:7444/t/A3K9M7";
+const directAltURL = "http://10.0.0.42:7444/t/B4L8N2";
+
+const hostMessageSchema = z.object({
+  op: z.string(),
+  url: z.string().optional(),
+  x: z.number().optional(),
+  y: z.number().optional(),
+  width: z.number().optional(),
+  height: z.number().optional(),
+});
+
+type HostMessage = z.infer<typeof hostMessageSchema>;
+
+declare global {
+  interface Window {
+    dexHostMessages?: string[];
+  }
+}
+
+async function installNativeBridge(page: Page) {
+  await page.addInitScript(() => {
+    const messages: string[] = [];
+    window.dexHostMessages = messages;
+    window.webkit = {
+      messageHandlers: {
+        dexHost: {
+          postMessage(raw: string) {
+            messages.push(raw);
+          },
+        },
+      },
+    };
+  });
+}
+
+async function readTailRemoteMessages(page: Page): Promise<HostMessage[]> {
+  const rawMessages = await page.evaluate(() => window.dexHostMessages ?? []);
+  const parsed: HostMessage[] = [];
+
+  for (const raw of rawMessages) {
+    try {
+      const result = hostMessageSchema.safeParse(JSON.parse(raw));
+
+      if (result.success && result.data.op === "tailRemote") parsed.push(result.data);
+    } catch {
+      // Ignore malformed test payloads.
+    }
+  }
+
+  return parsed;
+}
 
 test("the desktop entry opens the chosen TailRemote address directly", async ({ app, browser }) => {
   await app.open("/");
@@ -56,8 +108,8 @@ test("the desktop entry opens the chosen TailRemote address directly", async ({ 
       .toBe(0);
 
     // Given a browser that blocks the automatic tab, when the entry is
-    // opened, then the panel stays with the address choice and the manual
-    // open button as fallback. The Direct choice shows no token text.
+    // opened, then multi-address choices stay collapsed behind Switch
+    // connection until opened, and the Direct choice shows no token text.
     await page.evaluate(() => {
       window.open = () => null;
     });
@@ -65,14 +117,17 @@ test("the desktop entry opens the chosen TailRemote address directly", async ({ 
     const panel = page.locator('aside[aria-label="Remote desktop of Local"]');
     await panel.waitFor();
     await page.getByRole("button", { name: "Open TailRemote Viewer", exact: true }).waitFor();
-    const tailnetChoice = page.getByRole("button", { name: /Tailnet/ });
-    const directChoice = page.getByRole("button", { name: /Direct/ });
+    expect(await panel.locator('[aria-label="Desktop address"]').count()).toBe(0);
+    await panel.getByRole("button", { name: "Switch connection", exact: true }).click();
+    const tailnetChoice = panel.getByRole("button", { name: /Tailnet/ });
+    const directChoice = panel.getByRole("button", { name: /Direct/ });
     await expect.poll(() => tailnetChoice.getAttribute("aria-pressed")).toBe("true");
     expect(await panel.textContent()).not.toContain("A3K9M7");
 
-    // When the Direct route is chosen, then it becomes the selected route.
+    // When the Direct route is chosen, then it becomes the selected route and collapses the switcher.
     await directChoice.click();
-    await expect.poll(() => directChoice.getAttribute("aria-pressed")).toBe("true");
+    await expect.poll(() => panel.locator('[aria-label="Desktop address"]').count()).toBe(0);
+    expect(await panel.textContent()).toContain("Direct · 192.168.1.42:7444");
     expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain("A3K9M7");
 
     // Given a fresh page in the same context (popup blocking gone, choice
@@ -95,6 +150,8 @@ test("the desktop entry opens the chosen TailRemote address directly", async ({ 
     await page.getByRole("button", { name: "Desktop · Local", exact: true }).click();
     const drawer = page.getByRole("dialog", { name: "Local desktop", exact: true });
     await drawer.getByRole("button", { name: "Open TailRemote Viewer", exact: true }).waitFor();
+    expect(await drawer.locator('[aria-label="Desktop address"]').count()).toBe(0);
+    await drawer.getByRole("button", { name: "Switch connection", exact: true }).click();
     await expect
       .poll(() => drawer.getByRole("button", { name: /Direct/ }).getAttribute("aria-pressed"))
       .toBe("true");
@@ -104,6 +161,225 @@ test("the desktop entry opens the chosen TailRemote address directly", async ({ 
   } finally {
     await tailnetPopup?.close().catch(() => undefined);
     await directPopup?.close().catch(() => undefined);
+    await chromiumBrowser.close();
+  }
+});
+
+test("native mobile fullscreen hides toolbar with unobstructed recall and no reconnect on resize", async ({
+  app,
+  browser,
+}) => {
+  await app.open("/");
+  const origin = new URL(await browser.url()).origin;
+  const client = createClient({ baseUrl: origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Mobile desktop fixture", provider: "faux", modelId: "echo" },
+    throwOnError: true,
+  });
+
+  const chromiumBrowser = await chromium.launch();
+
+  const context = await chromiumBrowser.newContext({
+    viewport: { width: 390, height: 844 },
+    screen: { width: 390, height: 844 },
+    userAgent: "Mozilla/5.0 DexWorkspace/1 DexShell/2 DexPlatform/iOS",
+  });
+
+  const page = await context.newPage();
+
+  await installNativeBridge(page);
+
+  let failDesktop = false;
+
+  await context.route("**/api/settings/runners/local/desktop", async (route) => {
+    if (failDesktop) {
+      await route.fulfill({ status: 503, contentType: "application/json", body: '{"error":"unreachable"}' });
+
+      return;
+    }
+
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        tailRemoteUrl: `${tailnetURL}/`,
+        addresses: [
+          { kind: "tailscale", url: `${tailnetURL}/` },
+          { kind: "direct", url: directURL },
+          { kind: "direct", url: directAltURL },
+        ],
+      }),
+    });
+  });
+
+  try {
+    await page.goto(`${origin}/b/${bot.id}`);
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Remote desktop", exact: true }).click();
+
+    const view = page.locator("section.desktop-view");
+    const viewer = page.locator('[data-slot="runner-desktop-viewer"]');
+    await view.waitFor();
+    await viewer.waitFor();
+
+    // Multi-address list is collapsed while connected.
+    expect(await view.locator('[aria-label="Desktop address"]').count()).toBe(0);
+    await expect.poll(async () => (await readTailRemoteMessages(page)).filter((m) => m.url).length).toBe(1);
+
+    // Opening Switch connection pushes the Viewer down with zero overlap and no reconnect.
+    await view.getByRole("button", { name: "Switch connection", exact: true }).click();
+    const switcher = view.getByRole("region", { name: "Switch connection" });
+    await switcher.waitFor();
+    const switcherBox = (await switcher.boundingBox())!;
+    const viewerBoxWithSwitcher = (await viewer.boundingBox())!;
+    expect(switcherBox.y + switcherBox.height).toBeLessThanOrEqual(viewerBoxWithSwitcher.y + 0.5);
+    expect((await readTailRemoteMessages(page)).filter((m) => m.url).length).toBe(1);
+
+    // Selecting Direct reconnects to the chosen address and collapses the switcher.
+    await switcher.getByRole("button", { name: /192\.168\.1\.42/ }).click();
+    await expect.poll(() => switcher.count()).toBe(0);
+    await expect
+      .poll(async () => (await readTailRemoteMessages(page)).filter((m) => m.url).map((m) => m.url))
+      .toEqual([`${tailnetURL}/`, directURL]);
+
+    // Apply portrait safe-area insets and enter mobile fullscreen (toolbar hidden).
+    await page.evaluate(() => {
+      window.dispatchEvent(
+        new CustomEvent("dex-native-geometry", {
+          detail: { top: 47, right: 0, bottom: 34, left: 0, keyboard: 0 },
+        }),
+      );
+    });
+    await view.getByRole("button", { name: "Full screen", exact: true }).click();
+    await expect.poll(() => view.getAttribute("data-immersive")).toBe("true");
+    expect(await view.locator(".desktop-tools").count()).toBe(0);
+
+    const recall = view.getByRole("button", { name: "Show desktop controls", exact: true });
+    await recall.waitFor();
+    const recallPortrait = (await recall.boundingBox())!;
+    const viewerPortrait = (await viewer.boundingBox())!;
+    expect(recallPortrait.y).toBeGreaterThanOrEqual(46.5);
+    expect(recallPortrait.y + recallPortrait.height).toBeLessThanOrEqual(viewerPortrait.y + 0.5);
+    expect(viewerPortrait.y + viewerPortrait.height).toBeLessThanOrEqual(844 - 34 + 0.5);
+    expect((await readTailRemoteMessages(page)).filter((m) => m.url).length).toBe(2);
+
+    // Rotate to landscape with left/right/bottom safe-area insets; recall moves to side with no overlap and no reconnect.
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.evaluate(() => {
+      window.dispatchEvent(
+        new CustomEvent("dex-native-geometry", {
+          detail: { top: 0, right: 47, bottom: 21, left: 47, keyboard: 0 },
+        }),
+      );
+    });
+    await expect
+      .poll(async () => {
+        const rb = await recall.boundingBox();
+        const vb = await viewer.boundingBox();
+
+        return Boolean(rb && vb && vb.x + vb.width <= rb.x + 0.5);
+      })
+      .toBe(true);
+    const recallLandscape = (await recall.boundingBox())!;
+    const viewerLandscape = (await viewer.boundingBox())!;
+    expect(viewerLandscape.x).toBeGreaterThanOrEqual(46.5);
+    expect(recallLandscape.x + recallLandscape.width).toBeLessThanOrEqual(844 - 47 + 0.5);
+    expect(viewerLandscape.y + viewerLandscape.height).toBeLessThanOrEqual(390 - 21 + 0.5);
+    expect((await readTailRemoteMessages(page)).filter((m) => m.url).length).toBe(2);
+
+    // Recall controls -> exits fullscreen without reconnecting, and exposes Chat, Reconnect, Close.
+    await recall.click();
+    await expect.poll(() => view.getAttribute("data-immersive")).toBe("false");
+    expect((await readTailRemoteMessages(page)).filter((m) => m.url).length).toBe(2);
+
+    await view.getByRole("button", { name: "Chat", exact: true }).click();
+    await expect.poll(() => view.getAttribute("data-layout")).toBe("sheet");
+    expect((await readTailRemoteMessages(page)).filter((m) => m.url).length).toBe(2);
+    await view.getByRole("button", { name: "Chat", exact: true }).click();
+    await expect.poll(() => view.getAttribute("data-layout")).toBe("full");
+
+    // Reconnect failure allows switching connection and recovering cleanly.
+    failDesktop = true;
+    await view.getByRole("button", { name: "Reconnect", exact: true }).click();
+    await view.getByText("Unable to reach Local.").waitFor();
+    failDesktop = false;
+    await view.getByRole("button", { name: "Switch connection", exact: true }).click();
+    await view.getByRole("button", { name: /Tailnet/ }).click();
+    await viewer.waitFor();
+    await expect
+      .poll(async () => (await readTailRemoteMessages(page)).filter((m) => m.url).at(-1)?.url)
+      .toBe(`${tailnetURL}/`);
+
+    // Close desktop dismisses the overlay.
+    await view.getByRole("button", { name: "Close desktop", exact: true }).click();
+    await expect.poll(() => view.count()).toBe(0);
+  } finally {
+    await chromiumBrowser.close();
+  }
+});
+
+test("native desktop split view keeps switcher unobstructed and toggles fullscreen without reconnect", async ({
+  app,
+  browser,
+}) => {
+  await app.open("/");
+  const origin = new URL(await browser.url()).origin;
+  const client = createClient({ baseUrl: origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Desktop split fixture", provider: "faux", modelId: "echo" },
+    throwOnError: true,
+  });
+
+  const chromiumBrowser = await chromium.launch();
+
+  const context = await chromiumBrowser.newContext({
+    viewport: { width: 1280, height: 800 },
+    screen: { width: 1440, height: 900 },
+    userAgent: "Mozilla/5.0 DexWorkspace/1 DexShell/2 DexPlatform/macOS",
+  });
+
+  const page = await context.newPage();
+
+  await installNativeBridge(page);
+
+  await context.route("**/api/settings/runners/local/desktop", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        tailRemoteUrl: `${tailnetURL}/`,
+        addresses: [
+          { kind: "tailscale", url: `${tailnetURL}/` },
+          { kind: "direct", url: directURL },
+          { kind: "direct", url: directAltURL },
+        ],
+      }),
+    });
+  });
+
+  try {
+    await page.goto(`${origin}/b/${bot.id}`);
+    await page.getByRole("button", { name: "Remote desktop: Local", exact: true }).click();
+
+    const view = page.locator("section.desktop-view");
+    const viewer = page.locator('[data-slot="runner-desktop-viewer"]');
+    await view.waitFor();
+    await viewer.waitFor();
+
+    expect(await view.getAttribute("data-layout")).toBe("split");
+    expect(await view.locator('[aria-label="Desktop address"]').count()).toBe(0);
+    await expect.poll(async () => (await readTailRemoteMessages(page)).filter((m) => m.url).length).toBe(1);
+
+    await view.getByRole("button", { name: "Toggle full screen", exact: true }).click();
+    await expect.poll(() => view.getAttribute("data-layout")).toBe("full");
+    await view.getByRole("button", { name: "Toggle full screen", exact: true }).click();
+    await expect.poll(() => view.getAttribute("data-layout")).toBe("split");
+    expect((await readTailRemoteMessages(page)).filter((m) => m.url).length).toBe(1);
+  } finally {
     await chromiumBrowser.close();
   }
 });

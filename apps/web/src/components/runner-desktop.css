@@ -22,6 +22,34 @@
   gap: 4px;
   padding: 4px 8px 4px 16px;
   border-bottom: 1px solid var(--border);
+  flex: none;
+}
+.desktop-switcher {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 16px;
+  max-height: 40%;
+  overflow-y: auto;
+  border-bottom: 1px solid var(--border);
+  background: var(--muted);
+}
+.desktop-viewer {
+  min-height: 64px;
+  min-width: 64px;
+}
+.desktop-recall-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-bottom: 1px solid var(--border);
+  background: var(--background);
+}
+.desktop-recall-button {
+  gap: 6px;
+  color: var(--muted-foreground);
 }
 .desktop-grip {
   position: absolute;
@@ -45,8 +73,11 @@
   position: fixed;
   inset: 0;
   z-index: 50;
-  padding-top: env(safe-area-inset-top);
-  padding-bottom: env(safe-area-inset-bottom);
+  border-left: 0;
+  padding-top: var(--dex-safe-top, env(safe-area-inset-top, 0px));
+  padding-right: var(--dex-safe-right, env(safe-area-inset-right, 0px));
+  padding-bottom: var(--dex-safe-bottom, env(safe-area-inset-bottom, 0px));
+  padding-left: var(--dex-safe-left, env(safe-area-inset-left, 0px));
 }
 .desktop-host:has([data-layout="sheet"]) {
   flex-direction: column-reverse;
@@ -58,6 +89,26 @@
 .desktop-view[data-narrow="true"] button {
   min-width: 44px;
   min-height: 44px;
+}
+@media (orientation: landscape) {
+  .desktop-view[data-immersive="true"] {
+    flex-direction: row-reverse;
+  }
+  .desktop-view[data-immersive="true"] .desktop-recall-bar {
+    border-bottom: 0;
+    border-left: 1px solid var(--border);
+    width: 48px;
+  }
+  .desktop-view[data-immersive="true"] .desktop-recall-button {
+    padding-inline: 0;
+    width: 44px;
+  }
+  .desktop-view[data-immersive="true"] .desktop-recall-label {
+    display: none;
+  }
+  .desktop-view[data-immersive="true"] .desktop-recall-icon {
+    transform: rotate(90deg);
+  }
 }
 @media (orientation: portrait), (max-width: 760px) {
   .desktop-host {
@@ -78,6 +129,7 @@
   }
 }
 .desktop-view[data-layout="sheet"] {
+  border-left: 0;
   padding-bottom: 20px;
 }
 .desktop-view .chat-handle {
