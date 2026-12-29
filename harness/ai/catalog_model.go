@@ -272,12 +272,31 @@ func (m CatalogModel) apply(model *Model) {
 
 var kimiK3 = regexp.MustCompile(`^kimi-k3(?:\.\d+)?(?:-|$)`)
 
+// The general zai directory shares model IDs with the built-in Coding Plan.
+// A missing row must not force reasoning on a different endpoint.
+func (m *Model) useZaiPlanDefaults() bool {
+	if !m.isZaiCodingPlan() {
+		return false
+	}
+	if m.ProviderMeta.DirectoryID != "zai" {
+		return true
+	}
+	base, _, ok := LegacyProvider("zai")
+	return ok && m.ProviderMeta.BaseURL == base
+}
+
 // Pi corrects these provider defaults independently of the catalog snapshot.
 // Apply them before discovery and caller overrides, never to unbound templates.
-func (m *Model) applyCompletionDefaults() {
+func (m *Model) applyCompletionDefaults(known, bound bool) {
 	if m.ProviderMeta.API != APIOpenAICompletions {
 		return
 	}
+	// Only supply the pinned plan defaults when no catalog row owns the capabilities.
+	if !known && m.useZaiPlanDefaults() {
+		m.setReasoning(true, ThinkingLevelMax, ThinkingLevelMap{ThinkingOff: nil, ThinkingMinimal: nil, ThinkingLow: new("low"), ThinkingMedium: nil, ThinkingHigh: new("high"), ThinkingXHigh: nil, ThinkingMax: new("max")})
+		m.Capabilities.MaxOutputTokens = 131072
+	}
+	m.applyCompletionLevels(bound && !known)
 	switch m.ProviderMeta.DirectoryID {
 	case "deepseek":
 		if m.ID == "deepseek-flash" || m.ID == "deepseek-v4-pro" {
@@ -309,7 +328,7 @@ func resolveModel(id string, p ModelOptions, spec CatalogModel, known bool) (*Mo
 
 	matched := false
 	if p.LegacyRoute != "" {
-		m = LegacyProviderModel(p.LegacyRoute, p.BaseURL, p.API, id)
+		m = (builtinProvider{ID: p.LegacyRoute, Base: p.BaseURL, API: p.API}).baseModel(id)
 		m.ProviderMeta.ProviderID = p.ProviderID
 	}
 	m.ProviderMeta.DirectoryID = cmp.Or(p.DirectoryID, m.ProviderMeta.DirectoryID)
@@ -322,7 +341,7 @@ func resolveModel(id string, p ModelOptions, spec CatalogModel, known bool) (*Mo
 		matched = true
 		spec.apply(m)
 	}
-	m.applyCompletionDefaults()
+	m.applyCompletionDefaults(known, p.DirectoryID != "")
 	if upstream != nil {
 		if upstream.Name != "" {
 			m.DisplayName = upstream.Name
@@ -467,7 +486,7 @@ func automaticRoute(directory, id string, api API, base string) (API, string) {
 				native = name
 			}
 		}
-		model := LegacyProviderModel(directory, root, defaultAPI, native)
+		model := (builtinProvider{ID: directory, Base: root, API: defaultAPI}).baseModel(native)
 		route := model.ProviderMeta.API
 		if (directory == "opencode" || directory == "opencode-go") && strings.TrimRight(base, "/") == strings.TrimSuffix(root, "/anthropic")+"/openai/v1" {
 			base = model.ProviderMeta.BaseURL

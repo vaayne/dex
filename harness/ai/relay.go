@@ -88,7 +88,7 @@ func relayAPI(format types.RelayFormat) ModelsStreamFunction {
 				Claude:         convmeta.ClaudeOptions{DefaultMaxTokens: func(string) int { return cmp.Or(model.Capabilities.MaxOutputTokens, 4096) }},
 			},
 		}
-		converted, err := relayRequest(ctx, meta, format, model, t, o)
+		converted, err := relayRequest(ctx, meta, format, model, t, o, endpoint)
 		if err != nil {
 			return nil, fmt.Errorf("relay request: %w", err)
 		}
@@ -110,7 +110,7 @@ func relayAPI(format types.RelayFormat) ModelsStreamFunction {
 }
 
 // Responses input keeps call IDs and multimodal tool results together.
-func relayRequest(ctx context.Context, meta *convmeta.Values, format types.RelayFormat, model *Model, t TranscriptContext, o StreamOptions) (*relayconvert.RequestResult, error) {
+func relayRequest(ctx context.Context, meta *convmeta.Values, format types.RelayFormat, model *Model, t TranscriptContext, o StreamOptions, endpoint string) (*relayconvert.RequestResult, error) {
 	var losses []types.ConversionDiagnostic
 	omitted := func(path string) {
 		losses = append(losses, types.ConversionDiagnostic{Code: "transcript_field_omitted", Path: path, Message: "Responses input cannot represent this transcript field", Severity: types.ConversionDiagnosticWarning, From: "harness", To: types.RelayFormatOpenAIResponses})
@@ -119,7 +119,7 @@ func relayRequest(ctx context.Context, meta *convmeta.Values, format types.Relay
 	if format == types.RelayFormatOpenAIResponses {
 		source.Store = []byte("false")
 	}
-	if model.ProviderMeta.Reasoning {
+	if model.ProviderMeta.API != APIOpenAICompletions && model.ProviderMeta.Reasoning {
 		requested := string(o.Thinking)
 		if requested == "" || requested == string(ThinkingOff) {
 			if mapped, ok := resolveMappedThinking(model, ThinkingLevel(ThinkingOff)); ok {
@@ -132,7 +132,7 @@ func relayRequest(ctx context.Context, meta *convmeta.Values, format types.Relay
 
 	// Responses input cannot represent per-turn reasoning or tool-bearing system messages.
 	if format == types.RelayFormatOpenAI {
-		body, err := completionPayload(&source, model, t, o)
+		body, err := completionPayload(&source, model, t, o, endpoint)
 		if err != nil {
 			return nil, err
 		}

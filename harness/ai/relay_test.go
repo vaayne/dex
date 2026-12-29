@@ -42,7 +42,9 @@ func TestUserReceivesJSONProviderResults(t *testing.T) {
 			defer srv.Close()
 			models := relayModels(t, tc.api, srv.URL)
 			// When the caller asks for a completion.
-			got := models.CompleteSimple(t.Context(), models.GetModel("local", "test"), ai.Context{
+			model := models.GetModel("local", "test")
+			model.Capabilities.SupportsImages = true
+			got := models.CompleteSimple(t.Context(), model, ai.Context{
 				Tools: []ai.ToolSchema{{Name: "find", Parameters: ai.JSONObject{"type": "object"}}},
 				Messages: []ai.Message{
 					ai.UserMessage{Content: ai.UserContentBlocks{ai.TextContent{Text: "hi"}, ai.ImageContent{MimeType: "image/png", Data: "YWJj"}}},

@@ -56,7 +56,7 @@ var providers = []builtinProvider{
 }
 
 // Gateways can expose different wire protocols on different paths.
-func (p builtinProvider) model(id string) *Model {
+func (p builtinProvider) baseModel(id string) *Model {
 	api, base := p.API, p.Base
 	claude := strings.HasPrefix(id, "claude-") || strings.HasPrefix(strings.TrimPrefix(id, "~"), "anthropic/claude-")
 	gpt := strings.HasPrefix(id, "gpt-")
@@ -127,6 +127,18 @@ func (p builtinProvider) model(id string) *Model {
 	return m
 }
 
+// Built-ins can be registered without a catalog. Apply protocol defaults
+// after any available metadata and before the caller configures the model.
+func (p builtinProvider) model(id string, specs map[string]CatalogModel) *Model {
+	m := p.baseModel(id)
+	spec, known := specs[id]
+	if known {
+		spec.apply(m)
+	}
+	m.applyCompletionDefaults(known, specs != nil)
+	return m
+}
+
 // LegacyProvider returns the frozen defaults used by settings clients that still send an empty API.
 func LegacyProvider(id string) (base string, api API, ok bool) {
 	for _, p := range providers {
@@ -139,7 +151,7 @@ func LegacyProvider(id string) (base string, api API, ok bool) {
 
 // LegacyProviderModel preserves model-specific routes for migrated instances.
 func LegacyProviderModel(route, base string, api API, id string) *Model {
-	return (builtinProvider{ID: route, Base: base, API: api}).model(id)
+	return (builtinProvider{ID: route, Base: base, API: api}).model(id, nil)
 }
 
 func StreamProvider(ctx context.Context, model *Model, t TranscriptContext, o StreamOptions) (*AssistantMessageEventStream, error) {
@@ -185,13 +197,17 @@ func collectExtraEnv(lookup func(string) (string, bool), providerID string, api 
 
 // RegisterProviders uses only the supplied credentials and environment.
 func RegisterProviders(models *Models, ids map[string][]string, keys map[string]string, lookup func(string) (string, bool), configure func(*Model)) {
+	registerProviders(models, ids, keys, lookup, nil, configure)
+}
+
+func registerProviders(models *Models, ids map[string][]string, keys map[string]string, lookup func(string) (string, bool), catalog map[string]map[string]CatalogModel, configure func(*Model)) {
 	for _, p := range providers {
 		if _, ok := ids[p.ID]; ids != nil && !ok {
 			continue
 		}
 		var configured []*Model
 		for _, id := range ids[p.ID] {
-			model := p.model(id)
+			model := p.model(id, catalog[p.ID])
 			if configure != nil {
 				configure(model)
 			}

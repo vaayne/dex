@@ -1,7 +1,6 @@
 package ai
 
 import (
-	"cmp"
 	"encoding/json/v2"
 	"fmt"
 	"slices"
@@ -18,7 +17,7 @@ func overrideBool(value *bool, fallback bool) bool {
 }
 
 func (m *Model) needsReasoningContent() bool {
-	p := cmp.Or(m.ProviderMeta.DirectoryID, m.ProviderID())
+	p := m.ProviderMeta.DirectoryID
 	required := p == "deepseek" || strings.Contains(strings.ToLower(m.ProviderMeta.BaseURL), "deepseek.com") ||
 		strings.Contains(m.ID, "deepseek-v4") && !strings.HasPrefix(p, "qwen-token-plan") ||
 		p == "openrouter" && strings.HasPrefix(m.ID, "moonshotai/kimi-k2.6") ||
@@ -176,9 +175,10 @@ func (m *Model) importedCallID(id string) string {
 
 // Call order determines synthetic results. Real results keep their arrival order.
 type completionTurn struct {
-	order   []string
-	pending map[string]string // transcript ID to wire ID
-	held    []JSONObject
+	order      []string
+	pending    map[string]ToolCall // transcript ID to wire call
+	held       []JSONObject
+	heldSystem bool // Folded declarations can leave held empty.
 }
 
 func (turn *completionTurn) assistant(m *Model, a AssistantMessage) (JSONObject, error) {
@@ -214,10 +214,10 @@ func (turn *completionTurn) assistant(m *Model, a AssistantMessage) (JSONObject,
 				b.ID = m.importedCallID(b.ID)
 			}
 			if turn.pending == nil {
-				turn.pending = make(map[string]string)
+				turn.pending = make(map[string]ToolCall)
 			}
 			turn.order = append(turn.order, original)
-			turn.pending[original] = b.ID
+			turn.pending[original] = b
 			args, err := json.Marshal(b.Arguments, json.Deterministic(true))
 			if err != nil {
 				return nil, err
@@ -229,6 +229,9 @@ func (turn *completionTurn) assistant(m *Model, a AssistantMessage) (JSONObject,
 		msg["content"] = strings.Join(visible, "")
 	}
 	if len(calls) > 0 {
+		if msg["content"] == nil && m.Capabilities.Completions.RequiresAssistantAfterToolResult {
+			msg["content"] = ""
+		}
 		if msg["content"] == nil && m.ProviderMeta.DirectoryID == "cloudflare-workers-ai" {
 			switch m.ID {
 			case "@cf/ibm-granite/granite-4.0-h-micro", "@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/openai/gpt-oss-120b", "@cf/openai/gpt-oss-20b":
@@ -244,11 +247,36 @@ func (turn *completionTurn) assistant(m *Model, a AssistantMessage) (JSONObject,
 	return msg, nil
 }
 
+// Replace each run of images without changing the saved transcript.
+func (m *Model) completionInput(blocks UserContentBlocks, placeholder string) UserContentBlocks {
+	if m.Capabilities.SupportsImages {
+		return blocks
+	}
+	out := make(UserContentBlocks, 0, len(blocks))
+	previous := false
+	for _, block := range blocks {
+		switch b := block.(type) {
+		case TextContent:
+			out = append(out, b)
+			previous = b.Text == placeholder
+		case ImageContent:
+			if !previous {
+				out = append(out, TextContent{Text: placeholder})
+			}
+			previous = true
+		}
+	}
+	return out
+}
+
 func completionBlocks(blocks UserContentBlocks) []JSONObject {
 	parts := make([]JSONObject, 0, len(blocks))
 	for _, b := range blocks {
 		switch b := b.(type) {
 		case TextContent:
+			if b.Text == "" {
+				continue
+			}
 			parts = append(parts, JSONObject{"type": "text", "text": b.Text})
 		case ImageContent:
 			parts = append(parts, JSONObject{"type": "image_url", "image_url": JSONObject{"url": "data:" + b.MimeType + ";base64," + b.Data}})
@@ -270,11 +298,44 @@ func completionTranscript(m *Model, t TranscriptContext) ([]JSONObject, []JSONOb
 		role = "developer"
 	}
 	var turn completionTurn
+	compat := m.Capabilities.Completions
+	var images UserContentBlocks
+	afterTool := false
+	user := func(content any) {
+		if compat.RequiresAssistantAfterToolResult && afterTool {
+			messages = append(messages, JSONObject{"role": "assistant", "content": "I have processed the tool results."})
+		}
+		// Pi bridges before filtering. A skipped block list leaves the last role unchanged.
+		if parts, ok := content.([]JSONObject); ok && len(parts) == 0 {
+			return
+		}
+		afterTool = false
+		messages = append(messages, JSONObject{"role": "user", "content": content})
+	}
+	result := func(id, name, text string) {
+		afterTool = true
+		msg := JSONObject{"role": "tool", "tool_call_id": id, "content": text}
+		if compat.RequiresToolResultName && name != "" {
+			msg["name"] = name
+		}
+		messages = append(messages, msg)
+	}
+	// Tool results must stay adjacent. Attach their images before held system updates.
+	flushImages := func() {
+		if len(images) > 0 {
+			user(completionBlocks(images))
+			images = nil
+		}
+	}
 	closeTurn := func() {
 		for _, id := range turn.order {
 			if wire, ok := turn.pending[id]; ok {
-				messages = append(messages, JSONObject{"role": "tool", "tool_call_id": wire, "content": "No result provided"})
+				result(wire.ID, wire.Name, "No result provided")
 			}
+		}
+		flushImages()
+		if turn.heldSystem {
+			afterTool = false
 		}
 		messages = append(messages, turn.held...)
 		turn = completionTurn{}
@@ -309,6 +370,14 @@ func completionTranscript(m *Model, t TranscriptContext) ([]JSONObject, []JSONOb
 			if !mid {
 				continue
 			}
+			// Track the transformed role even when this update emits no rows.
+			// A held update follows all results, including synthesized ones.
+			if len(turn.order) > 0 {
+				turn.heldSystem = true
+			} else {
+				flushImages()
+				afterTool = false
+			}
 			if i >= end && len(v.ToolsAdded) > 0 {
 				extra, err := m.completionTools(v.ToolsAdded)
 				if err != nil {
@@ -328,9 +397,9 @@ func completionTranscript(m *Model, t TranscriptContext) ([]JSONObject, []JSONOb
 			case UserText:
 				content = string(value)
 			case UserContentBlocks:
-				content = completionBlocks(value)
+				content = completionBlocks(m.completionInput(value, "(image omitted: model does not support images)"))
 			}
-			messages = append(messages, JSONObject{"role": "user", "content": content})
+			user(content)
 		case AssistantMessage:
 			closeTurn()
 			if v.StopReason == StopReasonError || v.StopReason == StopReasonAborted {
@@ -341,27 +410,42 @@ func completionTranscript(m *Model, t TranscriptContext) ([]JSONObject, []JSONOb
 				return nil, nil, err
 			}
 			if msg != nil {
+				afterTool = false
 				messages = append(messages, msg)
 			}
 		case ToolResultMessage:
-			if id, ok := turn.pending[v.ToolCallID]; ok {
+			if call, ok := turn.pending[v.ToolCallID]; ok {
 				delete(turn.pending, v.ToolCallID)
-				v.ToolCallID = id
+				v.ToolCallID = call.ID
 			}
-			var content any = ContentText(v.Content)
-			if slices.ContainsFunc(v.Content, func(b UserContentBlock) bool { _, ok := b.(ImageContent); return ok }) {
-				content = completionBlocks(v.Content)
+			blocks := m.completionInput(v.Content, "(tool image omitted: model does not support images)")
+			hasImage := false
+			for _, block := range blocks {
+				if image, ok := block.(ImageContent); ok {
+					if len(images) == 0 {
+						images = append(images, TextContent{Text: "Attached image(s) from tool result:"})
+					}
+					images = append(images, image)
+					hasImage = true
+				}
 			}
-			messages = append(messages, JSONObject{"role": "tool", "tool_call_id": v.ToolCallID, "content": content})
+			text := ContentText(blocks)
+			if strings.TrimSpace(text) == "" {
+				text = "(no tool output)"
+				if hasImage {
+					text = "(see attached image)"
+				}
+			}
+			result(v.ToolCallID, v.ToolName, text)
 		}
 	}
 	closeTurn()
 	return messages, tools, nil
 }
 
-func applyCompletionCache(m *Model, o StreamOptions, body JSONObject, messages, tools []JSONObject) {
+func applyCompletionCache(m *Model, o StreamOptions, body JSONObject, messages, tools []JSONObject, endpoint string) {
 	c := m.Capabilities.Completions
-	p := cmp.Or(m.ProviderMeta.DirectoryID, m.ProviderID())
+	p := m.ProviderMeta.DirectoryID
 	retention := o.CacheRetention
 	if retention == "" && o.Env["PI_CACHE_RETENTION"] == "long" {
 		retention = "long"
@@ -380,13 +464,18 @@ func applyCompletionCache(m *Model, o StreamOptions, body JSONObject, messages, 
 		long = long && m.ID != "deepseek-v4.1-flash" && m.ID != "deepseek-v4-pro" && m.ID != "minimax-m2.7"
 	}
 	long = overrideBool(c.SupportsLongCacheRetention, long)
+	if retention != "none" {
+		if key := completionCacheKey(m, endpoint, o.SessionID, retention == "long" && long); key != "" {
+			body["prompt_cache_key"] = key
+		}
+	}
 	mark := JSONObject{"type": "ephemeral"}
 	if retention == "long" && long {
 		body["prompt_cache_retention"] = "24h"
 		mark["ttl"] = "1h"
 	}
 	format := c.CacheControlFormat
-	if format == "" && m.ProviderMeta.DirectoryID == "openrouter" && strings.HasPrefix(strings.TrimPrefix(m.ID, "~"), "anthropic/") {
+	if format == "" && p == "openrouter" && strings.HasPrefix(strings.TrimPrefix(m.ID, "~"), "anthropic/") {
 		format = "anthropic"
 	}
 	if format != "anthropic" || retention == "none" {

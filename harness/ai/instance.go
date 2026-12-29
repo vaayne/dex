@@ -146,10 +146,5 @@ func (c *Catalog) RegisterBuiltins(models *Models, ids map[string][]string, keys
 			ids[id] = slices.Sorted(maps.Keys(providers[id]))
 		}
 	}
-	RegisterProviders(models, ids, keys, lookup, func(m *Model) {
-		if spec, ok := providers[m.ProviderID()][m.ID]; ok {
-			spec.apply(m)
-		}
-		m.applyCompletionDefaults()
-	})
+	registerProviders(models, ids, keys, lookup, providers, nil)
 }
