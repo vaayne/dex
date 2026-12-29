@@ -228,6 +228,8 @@ async function renderBoardWithState({
     setFilter: () => {},
     scroll: { current: 0 },
     saveScroll: () => {},
+    boardScroll: { current: { key: "", top: 0 } },
+    saveBoardScroll: () => {},
     drawer: false,
     setDrawer: () => {},
     drawerReturn: null,

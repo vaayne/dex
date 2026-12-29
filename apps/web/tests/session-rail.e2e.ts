@@ -1465,3 +1465,136 @@ test("phone Chat opens Board from More without duplicate controls and standalone
     await updateTask({ client, path: { taskKey: task.key }, body: { status: "cancelled" } });
   }
 });
+
+test("phone standalone Board preserves Show more range, scroll position, and search query across browser back", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport({ width: 390, height: 844 });
+  await app.open("/");
+  const client = createFauxClient(await browser.url());
+  const bot = await seedBot(client, "Board Back");
+  const tag = randomUUID().slice(0, 6);
+  const olderTitle = `Older standalone ${tag}`;
+  const olderSession = await seedSession(client, bot.id, olderTitle);
+  const createdTasks: string[] = [];
+
+  try {
+    /* eslint-disable no-await-in-loop -- create newer tasks after the standalone session */
+    for (let index = 1; index <= 8; index += 1) {
+      const { data: task } = await createTask({
+        client,
+        body: { title: `Back filler task ${index} ${tag}`, assigneeBotId: bot.id, status: "ready" },
+        throwOnError: true,
+      });
+
+      createdTasks.push(task.key);
+    }
+    /* eslint-enable no-await-in-loop */
+
+    await app.open(`/board?bot=${bot.id}`);
+    const botSelect = screen.getByRole("combobox", "Filter Board by Bot", { exact: true });
+    await expect(botSelect).toHaveValue(bot.id);
+
+    const sessionsRegion = screen.getByRole("region", "Sessions", { exact: true });
+    const showMore = sessionsRegion.getByRole("button", { name: "Show more", exact: true });
+    const olderLink = sessionsRegion.getByRole("link", new RegExp(olderTitle));
+
+    await expect(showMore).toBeVisible();
+    await expect(olderLink).toHaveCount(0);
+
+    await showMore.click();
+    await expect(olderLink).toBeVisible();
+    await expect(sessionsRegion.getByRole("button", { name: "Show less", exact: true })).toBeVisible();
+
+    const olderHref = `/b/${bot.id}/s/${olderSession.id}`;
+
+    // Scroll the Board pane to bring the older standalone session into view, then record metrics.
+    const before = await browser.evaluate((href) => {
+      const scroller = document.querySelector<HTMLElement>(".dex-main-pane .overflow-y-auto");
+      const link = document.querySelector<HTMLElement>(`section[aria-label="Sessions"] a[href="${href}"]`);
+
+      if (!scroller || !link) return null;
+
+      link.scrollIntoView({ block: "center" });
+      const scrollerRect = scroller.getBoundingClientRect();
+      const linkRect = link.getBoundingClientRect();
+
+      return {
+        scrollTop: scroller.scrollTop,
+        scrollHeight: scroller.scrollHeight,
+        clientHeight: scroller.clientHeight,
+        rowTop: linkRect.top,
+        rowBottom: linkRect.bottom,
+        viewportTop: scrollerRect.top,
+        viewportBottom: scrollerRect.bottom,
+      };
+    }, olderHref);
+
+    expect(before).not.toBeNull();
+    expect(before!.scrollTop).toBeGreaterThan(0);
+    expect(before!.rowTop).toBeGreaterThanOrEqual(before!.viewportTop - 1);
+    expect(before!.rowBottom).toBeLessThanOrEqual(before!.viewportBottom + 1);
+
+    // Open the standalone session and navigate back using real browser history.
+    await olderLink.click();
+    await expect(browser).toHaveURL(olderHref);
+
+    await browser.evaluate(() => history.back());
+    await expect(browser).toHaveURL(`/board?bot=${bot.id}`);
+    await expect(botSelect).toHaveValue(bot.id);
+
+    // Loaded range must be preserved without clicking Show more again.
+    await expect(sessionsRegion.getByRole("button", { name: "Show less", exact: true })).toBeVisible();
+    await expect(olderLink).toBeVisible();
+
+    // Real scroll position and row visibility must be restored without manual scrolling.
+    const after = await browser.evaluate((href) => {
+      const scroller = document.querySelector<HTMLElement>(".dex-main-pane .overflow-y-auto");
+      const link = document.querySelector<HTMLElement>(`section[aria-label="Sessions"] a[href="${href}"]`);
+
+      if (!scroller || !link) return null;
+
+      const scrollerRect = scroller.getBoundingClientRect();
+      const linkRect = link.getBoundingClientRect();
+
+      return {
+        scrollTop: scroller.scrollTop,
+        rowTop: linkRect.top,
+        rowBottom: linkRect.bottom,
+        viewportTop: scrollerRect.top,
+        viewportBottom: scrollerRect.bottom,
+      };
+    }, olderHref);
+
+    expect(after).not.toBeNull();
+    expect(after!.scrollTop).toBeGreaterThan(0);
+    expect(Math.abs(after!.scrollTop - before!.scrollTop)).toBeLessThanOrEqual(24);
+    expect(after!.rowTop).toBeGreaterThanOrEqual(after!.viewportTop - 1);
+    expect(after!.rowBottom).toBeLessThanOrEqual(after!.viewportBottom + 1);
+
+    // Returning with an active search query preserves both bot and search query.
+    const searchInput = screen.getByRole("searchbox", "Search tasks and sessions", { exact: true });
+    await searchInput.fill(olderTitle);
+    await expect(browser).toHaveURL(new RegExp(`/board\\?.*bot=${bot.id}.*q=`));
+    await expect(olderLink).toBeVisible();
+    await expect(screen.getByRole("region", "Up Next", { exact: true })).toHaveCount(0);
+
+    await olderLink.click();
+    await expect(browser).toHaveURL(olderHref);
+
+    await browser.evaluate(() => history.back());
+    await expect(browser).toHaveURL(new RegExp(`/board\\?.*bot=${bot.id}.*q=`));
+    await expect(botSelect).toHaveValue(bot.id);
+    await expect(searchInput).toHaveValue(olderTitle);
+    await expect(olderLink).toBeVisible();
+    await expect(screen.getByRole("region", "Up Next", { exact: true })).toHaveCount(0);
+  } finally {
+    await Promise.all(
+      createdTasks.map((key) =>
+        updateTask({ client, path: { taskKey: key }, body: { status: "cancelled" } }),
+      ),
+    );
+  }
+});

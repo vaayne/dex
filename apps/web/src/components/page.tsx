@@ -5,6 +5,7 @@ import {
   type ComponentPropsWithRef,
   type ReactNode,
   type Ref,
+  type UIEventHandler,
 } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArrowLeft, PanelLeft } from "lucide-react";
@@ -152,12 +153,16 @@ export function MainPane({
   headerActions,
   sideNavigation,
   scroll = true,
+  scrollRef,
+  onScroll,
 }: {
   children: ReactNode;
   headerTitle?: ReactNode;
   headerActions?: ReactNode;
   sideNavigation?: ReactNode;
   scroll?: boolean;
+  scrollRef?: Ref<HTMLDivElement>;
+  onScroll?: UIEventHandler<HTMLDivElement>;
 }) {
   const contentClass = scroll
     ? "min-h-0 flex-1 overflow-y-auto overscroll-contain"
@@ -169,13 +174,19 @@ export function MainPane({
 
   if (useContext(InPaneContext)) {
     if (!sideNavigation) {
-      return <div className={contentClass}>{children}</div>;
+      return (
+        <div ref={scrollRef} onScroll={onScroll} className={contentClass}>
+          {children}
+        </div>
+      );
     }
 
     return (
       <div className="dex-pane-body flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden md:flex-row">
         {sideNavigation}
-        <div className={paneContentClass}>{children}</div>
+        <div ref={scrollRef} onScroll={onScroll} className={paneContentClass}>
+          {children}
+        </div>
       </div>
     );
   }
@@ -185,7 +196,9 @@ export function MainPane({
       <PageHeader title={headerTitle} actions={headerActions} />
       <div className="dex-pane-body flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
         {sideNavigation}
-        <div className={paneContentClass}>{children}</div>
+        <div ref={scrollRef} onScroll={onScroll} className={paneContentClass}>
+          {children}
+        </div>
       </div>
     </section>
   );

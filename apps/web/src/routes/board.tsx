@@ -1,4 +1,13 @@
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import {
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type UIEvent,
+} from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, GitBranch, Search } from "lucide-react";
@@ -46,19 +55,34 @@ export function BoardPage({
   onSearchChange?: (patch: BoardSearchPatch) => void;
 }) {
   const { phone } = useContext(ShellContext);
-  const { filter, setFilter, searchRequest, consumedSearchRef } = useContext(WorkContext)!;
+
+  const { filter, setFilter, boardScroll, saveBoardScroll, searchRequest, consumedSearchRef } =
+    useContext(WorkContext)!;
+
   const [completedOverride, setCompletedOverride] = useState<boolean | null>(null);
   const [selectionActive, setSelectionActive] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const restoredScrollRef = useRef(false);
+  const currentScopeKey = `${filter.bot}\0${filter.query}`;
 
   useEffect(() => {
     if (initialBot !== undefined || initialQuery !== undefined) {
-      setFilter((previous) => ({
-        ...previous,
-        bot: initialBot ?? "",
-        query: initialQuery ?? "",
-        limit: 5,
-      }));
+      const nextBot = initialBot ?? "";
+      const nextQuery = initialQuery ?? "";
+
+      setFilter((previous) => {
+        if (previous.bot === nextBot && previous.query === nextQuery) {
+          return previous;
+        }
+
+        return {
+          ...previous,
+          bot: nextBot,
+          query: nextQuery,
+          limit: previous.bot !== nextBot ? 5 : previous.limit,
+        };
+      });
     }
   }, [initialBot, initialQuery, setFilter]);
 
@@ -245,7 +269,32 @@ export function BoardPage({
   const kpiReady = tasks.isSuccess;
   const needsReady = kpiReady && summary.isSuccess && held.isSuccess;
 
+  useLayoutEffect(() => {
+    const scroller = scrollerRef.current;
+
+    if (restoredScrollRef.current || !scroller || tasks.isPending || workLoading || loadingAttention) return;
+
+    const saved = boardScroll.current;
+
+    if (saved.key === currentScopeKey && saved.top > 0) {
+      scroller.scrollTop = saved.top;
+    }
+
+    restoredScrollRef.current = true;
+  }, [boardScroll, currentScopeKey, tasks.isPending, workLoading, loadingAttention]);
+
+  const handleBoardScroll = (event: UIEvent<HTMLDivElement>) => {
+    if (!restoredScrollRef.current) return;
+
+    saveBoardScroll(currentScopeKey, event.currentTarget.scrollTop);
+  };
+
   const selectBotFilter = (nextBot: string) => {
+    restoredScrollRef.current = true;
+    saveBoardScroll(`${nextBot}\0${filter.query}`, 0);
+
+    if (scrollerRef.current) scrollerRef.current.scrollTop = 0;
+
     setFilter({ ...filter, bot: nextBot, limit: 5 });
     onSearchChange?.({ bot: nextBot || undefined });
   };
@@ -258,7 +307,7 @@ export function BoardPage({
   };
 
   return (
-    <MainPane headerTitle={phone ? "Board" : null}>
+    <MainPane headerTitle={phone ? "Board" : null} scrollRef={scrollerRef} onScroll={handleBoardScroll}>
       <div className="mx-auto w-full max-w-[816px] space-y-5 px-4 py-5 sm:px-6 sm:py-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <h1
@@ -297,6 +346,11 @@ export function BoardPage({
                 value={filter.query}
                 onChange={(event) => {
                   const nextQuery = event.target.value;
+
+                  restoredScrollRef.current = true;
+                  saveBoardScroll(`${filter.bot}\0${nextQuery}`, 0);
+
+                  if (scrollerRef.current) scrollerRef.current.scrollTop = 0;
 
                   setFilter({ ...filter, query: nextQuery });
                   onSearchChange?.({ q: nextQuery || undefined });

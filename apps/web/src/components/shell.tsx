@@ -710,7 +710,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
 
       if (!title) return;
       stop();
-      title.focus();
+      title.focus({ preventScroll: true });
     };
 
     document.addEventListener("focusin", stop);
