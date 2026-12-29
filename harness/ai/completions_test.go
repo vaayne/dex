@@ -1710,3 +1710,66 @@ func TestUserRoutesCompletions(t *testing.T) {
 		})
 	}
 }
+
+func TestCompletionsProviderRequestDeterministicJSON(t *testing.T) {
+	t.Parallel()
+	reg := relayModels(t, ai.APIOpenAICompletions, "https://custom.invalid/v1")
+	model := reg.GetModel("local", "test")
+	input := ai.Context{
+		Messages: []ai.Message{ai.UserMessage{Content: ai.UserText("go")}},
+		Tools: []ai.ToolSchema{
+			{
+				Name:        "alpha",
+				Description: "first tool",
+				Parameters: ai.JSONObject{
+					"type": "object",
+					"properties": ai.JSONObject{
+						"zeta":  ai.JSONObject{"type": "string", "description": "last key"},
+						"alpha": ai.JSONObject{"type": "number", "description": "first key"},
+						"mid":   ai.JSONObject{"type": "boolean", "description": "middle key"},
+					},
+					"required": []string{"alpha", "zeta"},
+				},
+			},
+			{
+				Name:        "beta",
+				Description: "second tool",
+				Parameters: ai.JSONObject{
+					"type": "object",
+					"properties": ai.JSONObject{
+						"one":   ai.JSONObject{"type": "string"},
+						"two":   ai.JSONObject{"type": "string"},
+						"three": ai.JSONObject{"type": "string"},
+					},
+				},
+			},
+		},
+	}
+
+	var first string
+	for i := range 10 {
+		var raw string
+		client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			data, err := io.ReadAll(r.Body)
+			if err != nil {
+				return nil, err
+			}
+			raw = string(data)
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": {"text/event-stream"}},
+				Body:       io.NopCloser(strings.NewReader(completionStop)),
+			}, nil
+		})}
+		if out := reg.StreamSimple(t.Context(), model, input, ai.StreamOptions{Fetch: client}).Result(); out.StopReason != ai.StopReasonStop {
+			t.Fatal(out.ErrorMessage)
+		}
+		if i == 0 {
+			first = raw
+			continue
+		}
+		if raw != first {
+			t.Fatalf("request %d body changed:\nfirst: %s\ngot:   %s", i, first, raw)
+		}
+	}
+}

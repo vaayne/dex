@@ -102,15 +102,10 @@ func TestUserOpensTailRemoteFromChat(t *testing.T) {
 						if (value) act(value);
 						else if (performance.now() < deadline) setTimeout(() => waitFor(read, act), 20);
 					}
-					waitFor(() => document.querySelector('button[aria-label="More"]'), (more) => {
-						more.click();
-						waitFor(() => [...document.querySelectorAll('[role="menuitem"]')].find(
-							(item) => /^Desktop\s*Local$/.test(item.textContent.trim())
-						), (desktop) => {
-							desktop.click();
-							waitFor(() => document.body.textContent.includes('own desktop'),
-								() => webkit.messageHandlers.dexHost.postMessage('same'));
-						});
+					waitFor(() => document.querySelector('button[aria-label="Remote desktop: Local"]'), (desktop) => {
+						desktop.click();
+						waitFor(() => document.body.textContent.includes('own desktop'),
+							() => webkit.messageHandlers.dexHost.postMessage('same'));
 					});
 				}`)
 			}

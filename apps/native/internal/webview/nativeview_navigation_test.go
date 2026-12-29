@@ -526,19 +526,34 @@ func TestUserOpensLocalWorkspaceInWebKit(t *testing.T) {
 		}
 	}
 	if err := dexOnAppleMain(func() {
+		page.command("hostEvent", `{"name":"dex-native-navigate","detail":"/b/default"}`)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		if got := query(); got == "sse ready|/b/default|true" {
+			break
+		}
+		select {
+		case <-tick.C:
+		case <-ctx.Done():
+			t.Fatal("the canvas did not navigate to the default Bot")
+		}
+	}
+	if err := dexOnAppleMain(func() {
 		page.command("hostEvent", `{"name":"dex-native-navigate","detail":"/b/default/sessions"}`)
 	}); err != nil {
 		t.Fatal(err)
 	}
 
 	for {
-		if got := query(); got == "sse ready|/sessions?bot=default|true" {
+		if got := query(); got == "sse ready|/board?bot=default|true" {
 			break
 		}
 		select {
 		case <-tick.C:
 		case <-ctx.Done():
-			t.Fatal("the workspace did not open All Sessions")
+			t.Fatal("the legacy sessions link did not redirect to Board")
 		}
 	}
 }

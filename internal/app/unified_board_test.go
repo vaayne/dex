@@ -122,7 +122,12 @@ func TestUserGetsOneGlobalBoardCountForDeliveryQuestionFailureAndHeldEvent(t *te
 	var page api.WorkPage
 	d.must(t, http.MethodGet, "/api/work/sessions?pins="+delivery.Key, nil, &page)
 	if len(page.Pinned) != 0 || !slices.ContainsFunc(page.Needs, func(branch api.WorkBranch) bool {
-		return branch.Root.Key == delivery.Key && branch.Root.Session.Activity.State == api.SessionActivityStateAttention
+		return branch.Root.Key == delivery.Key &&
+			branch.Root.Task != nil && branch.Root.Task.Status == api.TaskStatusInReview &&
+			slices.ContainsFunc(branch.Children, func(child api.WorkItem) bool {
+				return child.Session != nil && child.Session.Id == sid &&
+					child.Session.Activity != nil && child.Session.Activity.State == api.SessionActivityStateAttention
+			})
 	}) {
 		t.Fatalf("pinned Task must stay in Needs you: %+v", page)
 	}
