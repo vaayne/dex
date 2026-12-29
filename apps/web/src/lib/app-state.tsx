@@ -15,9 +15,9 @@ import {
   type ReactNode,
 } from "react";
 
-export type InstructionDraft = Partial<Pick<Bot, "instructions" | "mainInstructions" | "workInstructions">>;
+export type InstructionDraft = Partial<Pick<Bot, "instructions">>;
 
-const instructionKeys = ["instructions", "mainInstructions", "workInstructions"] as const;
+const instructionKeys = ["instructions"] as const;
 
 export function instructionChanges(draft: InstructionDraft | null, saved: InstructionDraft | undefined) {
   const changes: InstructionDraft = {};
