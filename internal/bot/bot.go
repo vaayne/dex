@@ -44,6 +44,7 @@ type Workdir struct {
 type SaveOptions struct {
 	SetContextWindow bool
 	KeepModelLevel   bool
+	KeepInstructions bool
 	SetWorkdir       bool
 	SetAvatar        bool
 }
@@ -89,10 +90,9 @@ type Bot struct {
 	FallbackProvider string    `json:"fallbackProvider"`
 	FallbackModelID  string    `json:"fallbackModelId"`
 	Instructions     string    `json:"instructions"`
-	// Avatar is empty for the default Bloub avatar, "bloub:plush:<character>",
+	// Avatar is empty for the default Bloub avatar,
 	// "bloub:plush:<shape>:<color>", "bloub:flat:<shape>:<color>", or "upload"
-	// for an uploaded image. Existing legacy "mascot:<name>" values are preserved
-	// when unchanged and mapped deterministically to Bloub presets.
+	// for an uploaded image. Unknown values use the default avatar.
 	Avatar        string  `json:"avatar"`
 	Workdir       Workdir `json:"workdir"`
 	ContextWindow *int    `json:"contextWindow,omitzero"`
@@ -157,6 +157,9 @@ func (s *Service) SaveBot(ctx context.Context, id string, a Bot, o SaveOptions) 
 		}
 		if o.KeepModelLevel && a.Provider == oldRow.ModelProvider && a.ModelID == oldRow.ModelID {
 			a.ThinkingLevel = oldRow.ThinkingLevel
+		}
+		if o.KeepInstructions {
+			a.Instructions = oldRow.Instructions
 		}
 		if !o.SetWorkdir {
 			a.Workdir = Workdir{RunnerID: oldRow.RunnerID, Path: oldRow.Cwd}

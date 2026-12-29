@@ -7,22 +7,20 @@ import {
   Suspense,
   useContext,
   useEffect,
+  useId,
   useMemo,
   useState,
 } from "react";
 import { useRouter } from "@tanstack/react-router";
-import ReactMarkdown, { type Components } from "react-markdown";
-import type { ParsedLine } from "sugar-high/core";
 import { type ArtifactPreviewRoute, resolveArtifactPreview } from "../../lib/artifact-preview";
-import { highlightCode } from "../../lib/code-highlight";
-import { markdownOptions } from "../../lib/markdown";
+import { highlightCode, type HighlightedLine } from "../../lib/code-highlight";
+import { renderMarkdown, type Components } from "../../lib/markdown";
 import {
   artifactLinkTarget,
   handoffNativeArtifactLink,
   hasNativeBridge,
   useNativeBackOverlay,
 } from "../../lib/native-host";
-import { strongText } from "../../lib/strong";
 import { cn } from "../../lib/utils";
 import { Button, buttonVariants } from "../ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "../ui/dialog";
@@ -99,7 +97,7 @@ const markdown: Components = {
     </ol>
   ),
   strong: ({ children }) => <strong className="font-semibold text-foreground">{children}</strong>,
-  a: function MarkdownLink({ href, children }) {
+  a: function MarkdownLink({ href, id, children }) {
     const { clipped } = useContext(MarkdownState);
     const router = useRouter({ warn: false });
     const target = href ? artifactLinkTarget(href) : undefined;
@@ -109,6 +107,7 @@ const markdown: Components = {
 
     return (
       <a
+        id={id}
         href={destination}
         tabIndex={clipped ? -1 : undefined}
         className="font-medium text-sidebar-accent-foreground underline"
@@ -163,14 +162,11 @@ const markdown: Components = {
       </a>
     );
   },
-  img: function MarkdownImage({ alt, node }) {
+  img: function MarkdownImage({ alt, src }) {
     const linked = useContext(LinkedImage);
     const { clipped, deferExternalImages } = useContext(MarkdownState);
-    const src = node?.properties.src;
 
-    // Only use the URL that passed ReactMarkdown's transform.
-    // eslint-disable-next-line anti-slop/no-runtime-typeof
-    if (typeof src !== "string" || !src) return alt;
+    if (!src) return alt;
 
     const className = "max-h-80 max-w-full rounded-md object-contain";
     const deferred = deferExternalImages && !/^\/(?![/\\\s])/.test(src);
@@ -210,18 +206,8 @@ const markdown: Components = {
     <th className="border-b border-border bg-muted px-3 py-1.5 font-medium whitespace-nowrap">{children}</th>
   ),
   td: ({ children }) => <td className="border-b border-border px-3 py-1.5 align-top">{children}</td>,
-  pre: function MarkdownPre({ node }) {
+  pre: function MarkdownPre({ language, text: body = "" }) {
     const { streaming, clipped, allowGenUI } = useContext(MarkdownState);
-    const code = node?.children[0];
-
-    if (code?.type !== "element" || code.tagName !== "code") return null;
-
-    const classes = code.properties.className;
-    const language = Array.isArray(classes) ? String(classes[0]).replace(/^language-/, "") : undefined;
-    const text = code.children.map((child) => (child.type === "text" ? child.value : "")).join("");
-
-    // Markdown adds one newline inside <pre><code>. It is not part of the source code.
-    const body = text.replace(/\n$/, "");
 
     if (language === "spec" && allowGenUI) {
       return (
@@ -318,7 +304,7 @@ function CodeBlock({ text, language }: { text: string; language?: string }) {
   );
 }
 
-export function HighlightedLines({ lines }: { lines: readonly ParsedLine[] }) {
+export function HighlightedLines({ lines }: { lines: readonly HighlightedLine[] }) {
   return (
     <code className="dex-code-highlight">
       {lines.map((line) => (
@@ -422,6 +408,7 @@ export const Markdown = memo(function Markdown({
   clipped?: boolean;
   user?: boolean;
 }) {
+  const scope = useId();
   const deferExternalImages = user || compact;
   const allowGenUI = !user && !compact;
 
@@ -448,13 +435,7 @@ export const Markdown = memo(function Markdown({
       )}
     >
       <MarkdownState.Provider value={state}>
-        <ReactMarkdown
-          {...markdownOptions}
-          skipHtml={user ? false : markdownOptions.skipHtml}
-          components={markdown}
-        >
-          {strongText(text)}
-        </ReactMarkdown>
+        {renderMarkdown(text, markdown, user, scope)}
       </MarkdownState.Provider>
       {streaming ? <span aria-hidden className="stream-caret is-streaming" /> : null}
     </div>

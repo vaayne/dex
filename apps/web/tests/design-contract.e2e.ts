@@ -486,9 +486,12 @@ test.describe("design contracts", () => {
     }, owner);
 
     const chosenAvatar =
-      ["bloub:plush:vita", "bloub:plush:cloe", "bloub:flat:ghost:purple", "bloub:flat:cloud:blue"].find(
-        (candidate) => candidate !== currentSpec,
-      ) ?? "bloub:flat:ghost:purple";
+      [
+        "bloub:plush:flower:green",
+        "bloub:plush:triangle:pink",
+        "bloub:flat:ghost:purple",
+        "bloub:flat:cloud:blue",
+      ].find((candidate) => candidate !== currentSpec) ?? "bloub:flat:ghost:purple";
 
     await fetch(`${boardBaseUrl}/api/bots/${owner}`, {
       method: "PUT",

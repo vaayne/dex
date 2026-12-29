@@ -347,6 +347,14 @@ func TestUserSavesAndClearsBotInstructions(t *testing.T) {
 		t.Fatalf("beta isolated after alpha update: %+v", gotBeta)
 	}
 
+	// Omitting instructions on PUT preserves the saved instructions.
+	omitted := map[string]string{"name": "Alpha", "provider": "faux", "modelId": "section"}
+	var afterOmit apiBot
+	d.must(t, http.MethodPut, alphaPath, omitted, &afterOmit)
+	if afterOmit.Instructions != "alpha-updated" {
+		t.Fatalf("after omitting instructions on PUT: %+v", afterOmit)
+	}
+
 	alphaIn["instructions"] = ""
 	var cleared apiBot
 	d.must(t, http.MethodPut, alphaPath, alphaIn, &cleared)

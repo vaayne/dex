@@ -88,8 +88,9 @@ An OAR input that exceeds the host limit fails without truncation.
 Each Bot has one `instructions` text shared by all of its Sessions (Main,
 normal, children, Task delivery, and Automation). New Bots start with empty
 instructions unless the caller supplies them. Dreams use only the privacy and
-language rules in `instructions`. An empty string clears it. `bot_list` shows
-only the first line of `instructions`. Use `bot_get` for the full text.
+language rules in `instructions`. Omitting `instructions` on update preserves
+its value. An empty string clears it. `bot_list` shows only the first line of
+`instructions`. Use `bot_get` for the full text.
 
 The web UI edits all settings.
 [`settings.Service`](../../internal/settings/settings.go) owns providers, model

@@ -82,7 +82,7 @@ test("TestUserSeesOnlyNamesAndAvatarsInPhoneBotsList", async ({ app, browser, sc
 
   const { data: bot } = await createBot({
     client,
-    body: { name: "Activity fixture", provider: "faux", modelId: "tool", avatar: "bloub:plush:yoshi" },
+    body: { name: "Activity fixture", provider: "faux", modelId: "tool", avatar: "bloub:plush:spark:red" },
     throwOnError: true,
   });
 

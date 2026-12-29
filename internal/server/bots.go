@@ -68,7 +68,7 @@ func (h *handler) UpdateBot(ctx context.Context, req api.UpdateBotRequestObject)
 			return nil, err
 		}
 	}
-	options := bot.SaveOptions{SetContextWindow: len(b.ContextWindow) != 0, SetAvatar: b.Avatar != nil}
+	options := bot.SaveOptions{SetContextWindow: len(b.ContextWindow) != 0, KeepInstructions: b.Instructions == nil, SetAvatar: b.Avatar != nil}
 	a := bot.Bot{
 		Name: b.Name, Avatar: deref(b.Avatar), Provider: b.Provider, ModelID: b.ModelId,
 		FallbackProvider: deref(b.FallbackProvider), FallbackModelID: deref(b.FallbackModelId),
