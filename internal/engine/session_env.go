@@ -44,9 +44,11 @@ type environments struct {
 	botID    string
 	provider runner.Provider
 	// selected returns the explicit environment of a session, or empty when it follows the bot.
-	selected func(ctx context.Context, ref Ref) (string, error)
-	files    *botExtensions
-	loaded   *loadedExtensions
+	selected  func(ctx context.Context, ref Ref) (string, error)
+	sessionID func(context.Context, Ref) (int64, error)
+	sourceID  func(context.Context, TaskContext) (int64, error)
+	files     *botExtensions
+	loaded    *loadedExtensions
 	// Restore a default that was offline at cold open or failed to open on reload.
 	restoreDefault bool
 
@@ -77,6 +79,13 @@ func (e *environments) vars(h runner.Handle) (map[string]string, bool) {
 // an environment fails with runner.ErrUnavailable when that environment was removed or is not
 // allowed: it never runs in the environment of the bot instead.
 func (e *environments) session(ctx context.Context, conversationID int64) (sessionEnv, error) {
+	if e.sessionID != nil && conversationID > 0 {
+		id, err := e.sessionID(ctx, Ref{BotID: e.botID, ID: conversationID})
+		if err != nil {
+			return sessionEnv{}, err
+		}
+		ctx = runner.WithSession(ctx, id)
+	}
 	id := ""
 	if e.selected != nil && conversationID > 0 {
 		var err error
@@ -312,7 +321,7 @@ func (e *environments) stale(ctx context.Context) bool {
 	leases := maps.Clone(e.leases)
 	e.mu.Unlock()
 	for id, h := range leases {
-		if current, err := e.provider.Stamp(ctx, e.botID, id); err != nil || current != h.Handle.Stamp() {
+		if current, err := e.provider.Stamp(ctx, e.botID, id); !errors.Is(err, runner.ErrRunnerDenied) && (err != nil || current != h.Handle.Stamp()) {
 			return true
 		}
 	}

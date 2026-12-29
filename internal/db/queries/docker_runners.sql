@@ -61,7 +61,22 @@ SELECT
     EXISTS(SELECT 1 FROM docker_runners WHERE docker_runners.runner_id = @target_id) AS managed_target,
     EXISTS(SELECT 1 FROM docker_runners WHERE runner_id = @target_id AND phase = 'ready') AS managed_ready,
     CAST(coalesce((SELECT bots.runner_id FROM bots WHERE bots.id = @bot_id), '') AS TEXT) AS saved_runner_id,
-    EXISTS(SELECT 1 FROM bots WHERE bots.id = @bot_id AND bots.runner_id = @target_id) AS bot_bound;
+    EXISTS(SELECT 1 FROM bots WHERE bots.id = @bot_id AND bots.runner_id = @target_id) AS bot_bound,
+    EXISTS(SELECT 1 FROM task_runner_leases WHERE runner_id = @target_id) AS task_temporary;
+
+-- name: TaskRunnerSessionAccess :one
+SELECT EXISTS (
+    SELECT 1 FROM task_runner_leases l
+    JOIN docker_runners d ON d.runner_id = l.runner_id AND d.phase = 'ready'
+    JOIN tasks t ON t.id = l.task_id AND t.generation = l.generation
+    JOIN task_runner_sessions g ON g.task_id = l.task_id AND g.generation = l.generation
+    JOIN sessions s ON s.id = g.session_id AND s.bot_id = g.bot_id AND s.runner_id = l.runner_id
+    WHERE l.runner_id = @target_id AND g.session_id = @session_id AND g.bot_id = @bot_id
+      AND t.status IN ('in_progress', 'in_review') AND t.responsible_session_id IS NOT NULL
+      AND (t.assignee_bot_id = @bot_id OR EXISTS (
+          SELECT 1 FROM task_runner_collaborators c WHERE c.task_id = t.id AND c.bot_id = @bot_id
+      ))
+);
 
 -- name: HasDockerHosts :one
 SELECT EXISTS(SELECT 1 FROM docker_runner_hosts);

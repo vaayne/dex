@@ -31,6 +31,7 @@ func (s *Service) SetProjectOnRunner(ctx context.Context, botID string, id int64
 	if err != nil {
 		return "", err
 	}
+	ctx = runner.WithSession(ctx, conv.ID)
 	if isolatedEventSession(conv.ChannelKey) {
 		return "", eventScopeError()
 	}

@@ -18,7 +18,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -29,7 +31,10 @@ import (
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/app"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/dbtest"
+	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/runner/outbound"
+	tasksvc "github.com/vaayne/dex/internal/task"
 )
 
 const dockerAPI = "/api/settings/docker-runners"
@@ -41,14 +46,17 @@ func TestUserDockerRunners(t *testing.T) {
 		t.Skip("run mise run test:docker-runners")
 	}
 	work := t.TempDir()
-	data, home := filepath.Join(work, "control"), filepath.Join(work, "home")
+	data, home := filepath.Join(work, "control"), t.TempDir()
 	gateway := os.Getenv("DEX_DOCKER_TEST_GATEWAY")
 	server, cert, current := dockerTestServer(t, gateway)
 	owner := rand.Text()
+	var reviewClock atomic.Int64
+	reviewClock.Store(time.Now().UnixMilli())
 	start := func() *app.App {
 		t.Helper()
 		a, err := app.Start(t.Context(), app.Config{
-			DataDir: data, Home: home, Token: owner, FakeModel: true,
+			DataDir: data, Home: home, Token: owner, FakeModel: true, CLIMCPURL: server.URL + engine.CLIMCPPath,
+			TaskRunnerCheck: 100 * time.Millisecond, TaskRunnerNow: func() time.Time { return time.UnixMilli(reviewClock.Load()) },
 			ToolEnv: map[string]string{"HOME": home, "PATH": os.Getenv("PATH")},
 		})
 		if err != nil {
@@ -60,7 +68,7 @@ func TestUserDockerRunners(t *testing.T) {
 	}
 	control := start()
 	t.Cleanup(func() { _ = control.Close() })
-	d := &dex{srv: server}
+	d := &dex{srv: server, app: control}
 	unauthenticated := *server.Client()
 	server.Client().Transport = dockerOwnerTransport{base: unauthenticated.Transport, token: owner}
 	anonymous, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+dockerAPI+"/hosts", nil)
@@ -90,7 +98,7 @@ func TestUserDockerRunners(t *testing.T) {
 	// The builder, image and sentinel are unique to this test. Never prune the daemon.
 	tag, builder := "dex-runner-test:"+suffix, "dex-runner-test-"+suffix
 	unmanaged := "dex-unmanaged-" + suffix
-	conn, err := sql.Open("sqlite", "file:"+filepath.Join(data, "control.sqlite")+"?_pragma=busy_timeout(5000)")
+	conn, err := sql.Open("sqlite", "file:"+filepath.Join(data, "control.sqlite")+"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,36 +169,39 @@ func TestUserDockerRunners(t *testing.T) {
 		t.Fatalf("Docker host candidates = %+v", hosts)
 	}
 	hostOrigin := "https://" + net.JoinHostPort(gateway, fmt.Sprint(server.Listener.Addr().(*net.TCPAddr).Port))
-	d.must(t, http.MethodPut, dockerAPI+"/hosts/"+host.envID, map[string]string{"imageId": image, "origin": hostOrigin}, nil)
 	certPath := filepath.Join(work, "agent-ca.pem")
 	if err := os.WriteFile(certPath, cert, 0600); err != nil {
 		t.Fatal(err)
 	}
 	agentEnv := []string{"HOME=" + work, "PATH=" + os.Getenv("PATH"), "SSL_CERT_FILE=" + certPath,
 		"DOCKER_HOST=" + os.Getenv("DOCKER_HOST"), "DOCKER_CONFIG=" + os.Getenv("DOCKER_CONFIG")}
-	enroll := exec.CommandContext(t.Context(), agent, "enroll", "-state", host.state, "-id", host.envID, "-url", server.URL)
-	enroll.Env, enroll.Stdin = agentEnv, strings.NewReader(host.issue(d)+"\n")
-	if out, err := enroll.CombinedOutput(); err != nil {
-		t.Fatalf("management agent enrollment failed: %v\n%s", err, out)
+	enrollHost := func(host *machine) {
+		t.Helper()
+		d.must(t, http.MethodPut, dockerAPI+"/hosts/"+host.envID, map[string]string{"imageId": image, "origin": hostOrigin}, nil)
+		enroll := exec.CommandContext(t.Context(), agent, "enroll", "-state", host.state, "-id", host.envID, "-url", server.URL)
+		enroll.Env, enroll.Stdin = agentEnv, strings.NewReader(host.issue(d)+"\n")
+		if out, err := enroll.CombinedOutput(); err != nil {
+			t.Fatalf("management agent enrollment failed: %v\n%s", err, out)
+		}
+		device, err := os.ReadFile(filepath.Join(host.state, "device.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var identity struct {
+			Token string `json:"token"`
+		}
+		if err := json.Unmarshal(device, &identity); err != nil || identity.Token == "" {
+			t.Fatal("management agent identity missing")
+		}
+		host.token = identity.Token
 	}
-	// Run the same outbound worker as dex-agent. The fixture shares the Docker UID
-	// namespace so it can bind the bridge-only TLS listener, where its UID maps to 0.
-	device, err := os.ReadFile(filepath.Join(host.state, "device.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var managerIdentity struct {
-		Token string `json:"token"`
-	}
-	if err := json.Unmarshal(device, &managerIdentity); err != nil || managerIdentity.Token == "" {
-		t.Fatal("management agent identity missing")
-	}
-	connectHost := func() {
+	// The fixture runs the agent's outbound worker in the rootless Docker namespace.
+	connectHost := func(host *machine, shell map[string]string) {
 		t.Helper()
 		address := "wss" + strings.TrimPrefix(server.URL, "https") + "/machine/" + host.envID + "/connect"
 		socket, res, err := websocket.Dial(t.Context(), address, &websocket.DialOptions{
 			HTTPClient: &unauthenticated, Subprotocols: []string{outbound.Version},
-			HTTPHeader: http.Header{"Authorization": {"Bearer " + managerIdentity.Token}},
+			HTTPHeader: http.Header{"Authorization": {"Bearer " + host.token}},
 		})
 		if res != nil && res.Body != nil {
 			_ = res.Body.Close()
@@ -201,12 +212,13 @@ func TestUserDockerRunners(t *testing.T) {
 		host.ws, host.done = socket, make(chan struct{})
 		go func(done chan struct{}) {
 			defer close(done)
-			local := node.NewNodeExecutionEnv(node.ExecutionEnvOptions{Cwd: host.state})
+			local := node.NewNodeExecutionEnv(node.ExecutionEnvOptions{Cwd: host.state, ShellEnv: shell})
 			_ = outbound.Serve(t.Context(), socket, local)
 		}(host.done)
 		host.waitOnline(d, true)
 	}
-	connectHost()
+	enrollHost(host)
+	connectHost(host, nil)
 
 	create := func() api.DockerRunnerInstance {
 		t.Helper()
@@ -313,6 +325,454 @@ func TestUserDockerRunners(t *testing.T) {
 			t.Fatalf("%s result = %q, want %q", tool, got, want)
 		}
 	}
+	lessBusy := addMachine(t, d, "Second Docker manager")
+	enrollHost(lessBusy)
+	realDocker, err := exec.LookPath("docker")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Pause one real removal on the management boundary while allowing every other command.
+	shim := filepath.Join(lessBusy.state, "docker")
+	if err := os.WriteFile(shim, []byte(`#!/bin/sh
+set -eu
+if [ "${1:-}" = rm ] && [ -f pause-remove ] && [ "${4:-}" = "$(cat pause-remove)" ]; then
+    touch remove-started
+    while [ ! -e release-remove ]; do sleep 0.05; done
+fi
+exec "$REAL_DOCKER" "$@"
+`), 0700); err != nil {
+		t.Fatal(err)
+	}
+	lessBusyShell := map[string]string{"PATH": lessBusy.state + string(os.PathListSeparator) + os.Getenv("PATH"), "REAL_DOCKER": realDocker}
+	connectHost(lessBusy, lessBusyShell)
+	if !t.Run("Task leases share only authorized Sessions and reap on review or deletion", func(t *testing.T) {
+		coder, reviewer := newBot("Task Coder"), newBot("Task Reviewer")
+		// New Bots inherit the default Bot's isolated Docker selection. Use Local
+		// for these Bots so the OAR provider can run separately from the Task workspace.
+		bind(coder, "local", "", http.StatusOK)
+		bind(reviewer, "local", "", http.StatusOK)
+		const workspace = "/home/dex/task-space"
+		createTask := func(title, status string) api.TaskSummary {
+			t.Helper()
+			var task api.TaskSummary
+			d.must(t, http.MethodPost, "/api/tasks", map[string]any{
+				"title": title, "status": status, "assigneeBotId": coder,
+				"ephemeralRunner": map[string]any{"enabled": true, "workdir": workspace, "collaboratorBotIds": []string{reviewer}},
+			}, &task, http.StatusCreated)
+			return task
+		}
+		task := createTask("Shared Task", "ready")
+		path := "/api/tasks/" + task.Key
+		var wg sync.WaitGroup
+		for range 2 {
+			wg.Go(func() {
+				status, body := d.call(t, http.MethodPatch, path, map[string]any{"status": "in_progress"})
+				if status != http.StatusOK {
+					t.Errorf("concurrent Task start: %d %s", status, body)
+				}
+			})
+		}
+		wg.Wait()
+		if t.Failed() {
+			t.FailNow()
+		}
+		var detail api.TaskDetail
+		d.must(t, http.MethodGet, path, nil, &detail)
+		if detail.Task.ResponsibleSessionId == nil {
+			t.Fatal("Task has no delivery Session after concurrent start")
+		}
+		delivery := fmt.Sprintf("/api/bots/%s/sessions/%d", coder, *detail.Task.ResponsibleSessionId)
+		getLease := func() *api.TaskRunnerLease {
+			t.Helper()
+			var config api.TaskEphemeralRunner
+			d.must(t, http.MethodGet, path+"/ephemeral-runner", nil, &config)
+			return config.Lease
+		}
+		lease := getLease()
+		if lease == nil || !lease.Online || lease.Phase != "ready" || lease.State != "running" {
+			t.Fatalf("Task Runner not ready and online: %+v", lease)
+		}
+		if lease.HostId != lessBusy.envID {
+			t.Fatalf("Task Runner used host %s with two active instances, want the least-loaded host %s", lease.HostId, lessBusy.envID)
+		}
+		var instances int
+		if err := conn.QueryRowContext(t.Context(), "SELECT count(*) FROM docker_runners").Scan(&instances); err != nil || instances != 3 {
+			t.Fatalf("concurrent starts left %d Docker Runners (want two existing and one Task Runner): %v", instances, err)
+		}
+		var instance api.DockerRunnerInstance
+		d.must(t, http.MethodGet, dockerAPI+"/"+lease.RunnerId, nil, &instance)
+		for _, action := range []string{"start", "stop"} {
+			d.must(t, http.MethodPost, dockerAPI+"/"+lease.RunnerId+"/"+action, nil, nil, http.StatusConflict)
+		}
+		bind(coder, lease.RunnerId, workspace, http.StatusForbidden)
+		d.must(t, http.MethodPut, "/api/settings/providers/no-task-host", map[string]string{
+			"api": "oar", "args": "demo", "runnerId": lease.RunnerId,
+		}, nil, http.StatusForbidden)
+		call(delivery, "bash", map[string]any{"command": `set -eu
+git init -q
+printf base > tracked
+git add tracked
+git -c user.email=synthetic@example.invalid -c user.name=Fixture commit -qm base
+printf change >> tracked
+printf untracked > scratch
+printf coder-ready`}, "coder-ready")
+		standalone := session(coder)
+		call(standalone, "runner_read", map[string]any{"runnerId": lease.RunnerId, "path": workspace + "/scratch"}, "runner access denied")
+		d.must(t, http.MethodPut, standalone+"/runner", map[string]string{"runnerId": lease.RunnerId}, nil, http.StatusForbidden)
+		other := createTask("Independent Task", "in_progress")
+		if other.ResponsibleSessionId == nil {
+			t.Fatal("independent Task has no delivery Session")
+		}
+		otherSession := fmt.Sprintf("/api/bots/%s/sessions/%d", coder, *other.ResponsibleSessionId)
+		call(otherSession, "runner_read", map[string]any{"runnerId": lease.RunnerId, "path": workspace + "/scratch"}, "runner access denied")
+		docker("exec", instance.ContainerId, "mkdir", workspace+"/subdir")
+		d.must(t, http.MethodPut, delivery+"/project", map[string]string{"cwd": workspace + "/subdir"}, nil, http.StatusOK)
+		d.must(t, http.MethodPut, delivery+"/project", map[string]string{"cwd": workspace}, nil, http.StatusOK)
+
+		send(delivery, "session_new", map[string]any{"bot": reviewer, "title": "Shared Reviewer",
+			"provider": "faux", "modelId": "bash", "message": `set -eu
+test "$(id -u)" = 10001
+test "$(cat scratch)" = untracked
+test "$(git diff --name-only)" = tracked
+printf reviewer > review
+printf '%s\n' "$$" > review-pid
+while [ ! -e release-review ]; do sleep 0.1; done
+touch review-finished`})
+		awaitDockerCondition(t, "Reviewer reads and writes Coder files", func() bool {
+			return docker("exec", instance.ContainerId, "sh", "-c", `if test -s "$1" && kill -0 "$(cat "$1")"; then echo running; fi`, "sh", workspace+"/review-pid") == "running"
+		})
+		var reviewerID int64
+		if err := conn.QueryRowContext(t.Context(), "SELECT id FROM sessions WHERE title = 'Shared Reviewer'").Scan(&reviewerID); err != nil {
+			t.Fatal(err)
+		}
+		reviewerSession := fmt.Sprintf("/api/bots/%s/sessions/%d", reviewer, reviewerID)
+		call(delivery, "session_fork", map[string]any{"id": fmt.Sprint(reviewerID), "message": "read shared files"}, "runner access denied")
+		d.must(t, http.MethodDelete, path+"/ephemeral-runner/collaborators/"+reviewer, nil, nil, http.StatusNoContent)
+		awaitDockerCondition(t, "Reviewer Stop completed and its process exited", func() bool {
+			var abortPending int
+			err := conn.QueryRowContext(t.Context(), "SELECT abort_pending FROM sessions WHERE id = ?", reviewerID).Scan(&abortPending)
+			return err == nil && abortPending == 0 && docker("exec", instance.ContainerId, "sh", "-c",
+				`if ! kill -0 "$(cat "$1")" 2>/dev/null; then echo stopped; fi`, "sh", workspace+"/review-pid") == "stopped"
+		})
+		docker("exec", instance.ContainerId, "touch", workspace+"/release-review")
+		if docker("exec", instance.ContainerId, "sh", "-c", "test ! -f "+workspace+"/review-finished && cat "+workspace+"/review") != "reviewer" {
+			t.Fatal("Reviewer did not stop after revocation")
+		}
+		d.must(t, http.MethodPost, reviewerSession+"/messages", map[string]string{"id": uuid.NewV7().String(), "text": "read scratch"}, nil, http.StatusForbidden)
+
+		updateStatus := func(status string) {
+			t.Helper()
+			if _, err := conn.ExecContext(t.Context(), "UPDATE tasks SET status = ? WHERE id = ?", status, task.Id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		send(delivery, "bash", map[string]any{"command": "touch busy; while [ ! -e release ]; do sleep 0.1; done"})
+		awaitDockerCondition(t, "Task work running", func() bool {
+			return docker("exec", instance.ContainerId, "sh", "-c", "if test -f "+workspace+"/busy; then echo ready; fi") == "ready"
+		})
+		reviewClock.Store(time.Now().UnixMilli())
+		updateStatus("in_review")
+		awaitDockerCondition(t, "review grace armed", func() bool { return getLease().ReviewDeadline != nil })
+		deadline := *getLease().ReviewDeadline
+		if deadline-reviewClock.Load() != (10 * time.Minute).Milliseconds() {
+			t.Fatalf("review deadline %d, start %d", deadline, reviewClock.Load())
+		}
+		reviewClock.Store(deadline)
+		if _, err := conn.ExecContext(t.Context(), "UPDATE tasks SET status = 'in_review' WHERE id = ?", other.Id); err != nil {
+			t.Fatal(err)
+		}
+		awaitDockerCondition(t, "reaper reaches the second Task and skips the busy first Task", func() bool {
+			var config api.TaskEphemeralRunner
+			d.must(t, http.MethodGet, "/api/tasks/"+other.Key+"/ephemeral-runner", nil, &config)
+			return config.Lease != nil && config.Lease.ReviewDeadline != nil
+		})
+		if current := getLease(); current == nil || current.RunnerId != lease.RunnerId || current.Phase != "ready" {
+			t.Fatalf("reaper did not skip the busy Task: %+v", current)
+		}
+		if _, err := conn.ExecContext(t.Context(), "UPDATE tasks SET status = 'in_progress' WHERE id = ?", other.Id); err != nil {
+			t.Fatal(err)
+		}
+		updateStatus("in_progress")
+		docker("exec", instance.ContainerId, "touch", workspace+"/release")
+		awaitDockerCondition(t, "rework clears deadline without removing container", func() bool {
+			current := getLease()
+			return current != nil && current.ReviewDeadline == nil && current.RunnerId == lease.RunnerId
+		})
+		// Arm the second review period before the last activity on the container.
+		reviewClock.Store(time.Now().Add(-time.Minute).UnixMilli())
+		updateStatus("in_review")
+		awaitDockerCondition(t, "re-entered review starts another grace", func() bool { return getLease().ReviewDeadline != nil })
+		var main sessionInfo
+		d.must(t, http.MethodGet, "/api/bots/"+coder+"/sessions/main", nil, &main)
+		mainPath := fmt.Sprintf("/api/bots/%s/sessions/%d", coder, main.ID)
+		call(mainPath, "session_new", map[string]any{"taskKey": task.Key, "title": "Review before disconnect", "provider": "faux", "modelId": "bash", "message": "touch reviewer-active"}, "Review before disconnect")
+		awaitDockerCondition(t, "Reviewer finishes business on the Runner", func() bool {
+			return docker("exec", instance.ContainerId, "sh", "-c", `if test -f "$1"; then echo ready; fi`, "sh", workspace+"/reviewer-active") == "ready" &&
+				count(t, conn, `SELECT count(*) FROM submissions sub JOIN sessions s ON s.id = sub.session_id
+					WHERE s.title = 'Review before disconnect' AND sub.status = 'done'`) > 0
+		})
+		docker("stop", instance.ContainerId)
+		awaitDockerCondition(t, "Task agent disconnected while the host stays online", func() bool {
+			current := getLease()
+			return current != nil && !current.Online && current.State == "exited"
+		})
+		reviewClock.Store(*getLease().ReviewDeadline)
+		otherPath := "/api/tasks/" + other.Key
+		if _, err := conn.ExecContext(t.Context(), "UPDATE tasks SET status = 'in_review' WHERE id = ?", other.Id); err != nil {
+			t.Fatal(err)
+		}
+		awaitDockerCondition(t, "reaper processed the original deadline", func() bool {
+			var config api.TaskEphemeralRunner
+			d.must(t, http.MethodGet, otherPath+"/ephemeral-runner", nil, &config)
+			return config.Lease != nil && config.Lease.ReviewDeadline != nil
+		})
+		if docker("ps", "-aq", "--filter", "id="+instance.ContainerId) == "" {
+			t.Fatal("original deadline destroyed the disconnected Runner before its last activity grace")
+		}
+		if _, err := conn.ExecContext(t.Context(), "UPDATE tasks SET status = 'in_progress' WHERE id = ?", other.Id); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(lessBusy.state, "pause-remove"), []byte(instance.ContainerId), 0600); err != nil {
+			t.Fatal(err)
+		}
+		releaseRemove := filepath.Join(lessBusy.state, "release-remove")
+		t.Cleanup(func() { _ = os.WriteFile(releaseRemove, nil, 0600) })
+		reviewClock.Store(time.Now().Add(10 * time.Minute).UnixMilli())
+		awaitDockerCondition(t, "idle Task lease retired while host removal waits", func() bool {
+			_, err := os.Stat(filepath.Join(lessBusy.state, "remove-started"))
+			return err == nil && getLease() == nil
+		})
+		d.must(t, http.MethodPost, delivery+"/messages", map[string]string{"id": uuid.NewV7().String(), "text": "read scratch"}, nil, http.StatusForbidden)
+		call(mainPath, "session_new", map[string]any{"taskKey": task.Key, "cwd": workspace + "/subdir", "title": "Invalid review", "message": "Review"}, "Task workspace directory")
+		if getLease() != nil {
+			t.Fatal("invalid cwd provisioned a Task Runner")
+		}
+		call(mainPath, "session_new", map[string]any{"taskKey": task.Key, "cwd": workspace, "title": "Reopened review", "provider": "faux", "modelId": "bash", "message": "pwd > main-review"}, "Reopened review")
+		var reopened api.DockerRunnerInstance
+		d.must(t, http.MethodGet, dockerAPI+"/"+getLease().RunnerId, nil, &reopened)
+		awaitDockerCondition(t, "Main opens review in the replacement Runner", func() bool {
+			return docker("exec", reopened.ContainerId, "sh", "-c", `if test -s "$1"; then cat "$1"; fi`, "sh", workspace+"/main-review") == workspace
+		})
+		if docker("ps", "-aq", "--no-trunc", "--filter", "id="+instance.ContainerId) != instance.ContainerId {
+			t.Fatal("the old container should still exist while its remote removal is paused")
+		}
+		if err := os.WriteFile(releaseRemove, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		awaitDockerCondition(t, "idle Task container destroyed", func() bool {
+			return docker("ps", "-aq", "--filter", "id="+instance.ContainerId) == ""
+		})
+		awaitDockerCondition(t, "replacement review Runner gets a deadline", func() bool {
+			current := getLease()
+			return current != nil && current.ReviewDeadline != nil
+		})
+		reviewClock.Store(*getLease().ReviewDeadline)
+		awaitDockerCondition(t, "replacement review Runner reaped before rework", func() bool {
+			return getLease() == nil && docker("ps", "-aq", "--filter", "id="+reopened.ContainerId) == ""
+		})
+		uploadEvidence := func(name, content string) attachment {
+			t.Helper()
+			status, body := d.uploadForBot(t, coder, "file", name, []byte(content))
+			var file attachment
+			if err := json.Unmarshal([]byte(body), &file); err != nil || status != http.StatusCreated {
+				t.Fatalf("upload evidence: %d %v %s", status, err, body)
+			}
+			return file
+		}
+		reworks := []string{"Rework A from the timeline", "Rework B from the timeline"}
+		reworkEvidence := []string{"First rework evidence", "Second rework evidence"}
+		reworkFiles := []attachment{
+			uploadEvidence("rework-a.txt", reworkEvidence[0]),
+			uploadEvidence("rework-b.txt", reworkEvidence[1]),
+		}
+		var coderSettings apiBot
+		d.must(t, http.MethodGet, "/api/bots/"+coder, nil, &coderSettings)
+		coderSettings.ModelID = "context"
+		d.must(t, http.MethodPut, "/api/bots/"+coder, coderSettings, nil)
+		host.disconnect()
+		lessBusy.disconnect()
+		host.waitOnline(d, false)
+		lessBusy.waitOnline(d, false)
+		postReworks := func(taskPath string) {
+			t.Helper()
+			for i, rework := range reworks {
+				d.must(t, http.MethodPost, taskPath+"/entries", map[string]any{"content": rework, "attachments": []string{reworkFiles[i].ID}}, nil, http.StatusServiceUnavailable)
+				if i == 0 {
+					d.must(t, http.MethodPatch, taskPath, map[string]string{"title": "Title edit between reworks"}, nil)
+				}
+			}
+		}
+		postReworks(path)
+		var retryDetail api.TaskDetail
+		d.must(t, http.MethodGet, path, nil, &retryDetail)
+		if retryDetail.Task.Status != "in_progress" || retryDetail.Task.ResponsibleSessionId != nil {
+			t.Fatalf("Task did not persist the rework state after provisioning failed: %+v", retryDetail.Task)
+		}
+		var entryIDs []int64
+		for _, rework := range reworks {
+			i := slices.IndexFunc(retryDetail.Entries, func(entry api.TaskEntry) bool { return entry.Content == rework })
+			if i < 0 {
+				t.Fatalf("Timeline did not persist %q after provisioning failed", rework)
+			}
+			entryIDs = append(entryIDs, retryDetail.Entries[i].Id)
+		}
+		var resetPaths []string
+		for _, status := range []string{"cancelled", "ready", "done"} {
+			reset := createTask("Discard pending rework on "+status, "ready")
+			resetPath := "/api/tasks/" + reset.Key
+			d.must(t, http.MethodPatch, resetPath, map[string]string{"status": "in_progress"}, nil, http.StatusServiceUnavailable)
+			postReworks(resetPath)
+			d.must(t, http.MethodPatch, resetPath, map[string]string{"status": status}, nil)
+			var pending sql.NullInt64
+			if err := conn.QueryRowContext(t.Context(), "SELECT pending_wake_entry_id FROM task_ephemeral_configs WHERE task_id = ?", reset.Id).Scan(&pending); err != nil || pending.Valid {
+				t.Fatalf("Task %s left a pending rework after %s: %v, %v", reset.Key, status, pending, err)
+			}
+			resetPaths = append(resetPaths, resetPath)
+		}
+		connectHost(host, nil)
+		connectHost(lessBusy, lessBusyShell)
+		for range 2 {
+			wg.Go(func() {
+				if status, body := d.call(t, http.MethodPatch, path, map[string]string{"status": "in_progress"}); status != http.StatusOK {
+					t.Errorf("concurrent Task retry: %d %s", status, body)
+				}
+			})
+		}
+		wg.Wait()
+		d.must(t, http.MethodPatch, path, map[string]string{"status": "in_progress"}, nil)
+		d.must(t, http.MethodGet, path, nil, &detail)
+		if detail.Task.ResponsibleSessionId == nil || *detail.Task.ResponsibleSessionId == 0 || getLease() == nil || getLease().RunnerId == lease.RunnerId {
+			t.Fatalf("retry did not provision a replacement: %+v", detail.Task)
+		}
+		d.must(t, http.MethodGet, dockerAPI+"/"+getLease().RunnerId, nil, &reopened)
+		assertStagedFile := func(file attachment, content string) {
+			t.Helper()
+			if got := docker("exec", reopened.ContainerId, "sh", "-c", `find /home/dex -path "*/$1" -type f -exec cat {} \;`, "sh", file.Path); got != content {
+				t.Fatalf("Runner staged %s with content %q, want %q", file.Path, got, content)
+			}
+		}
+		replacement := fmt.Sprintf("/api/bots/%s/sessions/%d", coder, *detail.Task.ResponsibleSessionId)
+		if replacement == delivery {
+			t.Fatal("rework reused the expired delivery Session")
+		}
+		var wakeID string
+		if err := conn.QueryRowContext(t.Context(), "SELECT id FROM submissions WHERE session_id = ? ORDER BY created_at, id LIMIT 1", *detail.Task.ResponsibleSessionId).Scan(&wakeID); err != nil {
+			t.Fatal(err)
+		}
+		settled := waitResultSubmission(t, conn, wakeID, "done")
+		for i, rework := range reworks {
+			if strings.Count(settled.answer, rework) != 1 || !strings.Contains(settled.answer, reworkFiles[i].Path) {
+				t.Fatalf("replacement model did not receive %q exactly once with its attachment: %s", rework, settled.answer)
+			}
+		}
+		var input, files string
+		if err := conn.QueryRowContext(t.Context(), "SELECT content, attachments FROM submissions WHERE id = ?", wakeID).Scan(&input, &files); err != nil {
+			t.Fatal(err)
+		}
+		var payload tasksvc.WakePayload
+		var refs []attachment
+		if err := json.Unmarshal([]byte(input), &payload); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal([]byte(files), &refs); err != nil {
+			t.Fatal(err)
+		}
+		if payload.HighWaterEntryID < entryIDs[1] || len(payload.Items) != len(reworks) || !slices.Equal(refs, reworkFiles) {
+			t.Fatalf("first replacement input should have both reworks in order with their attachments: %s %s", input, files)
+		}
+		for i, item := range payload.Items {
+			if item.Reason != tasksvc.WakeTimelineEntry || item.CauseID != fmt.Sprintf("entry:%d", entryIDs[i]) || !strings.Contains(item.Output, reworks[i]) {
+				t.Fatalf("first replacement input item %d did not match its Timeline entry: %+v", i, item)
+			}
+			assertStagedFile(reworkFiles[i], reworkEvidence[i])
+		}
+		if n := count(t, conn, "SELECT count(*) FROM submissions WHERE session_id = ? AND source = 'task'", *detail.Task.ResponsibleSessionId); n != 1 {
+			t.Fatalf("repeated Start queued %d wakes, want one", n)
+		}
+		for _, resetPath := range resetPaths {
+			d.must(t, http.MethodPatch, resetPath, map[string]string{"status": "in_progress"}, nil)
+			var restarted api.TaskDetail
+			d.must(t, http.MethodGet, resetPath, nil, &restarted)
+			if restarted.Task.ResponsibleSessionId == nil {
+				t.Fatalf("restarted Task %s has no delivery Session", resetPath)
+			}
+			var input string
+			if err := conn.QueryRowContext(t.Context(), "SELECT content FROM submissions WHERE session_id = ? AND source = 'task' ORDER BY created_at, id LIMIT 1", *restarted.Task.ResponsibleSessionId).Scan(&input); err != nil {
+				t.Fatal(err)
+			}
+			var wake tasksvc.WakePayload
+			if err := json.Unmarshal([]byte(input), &wake); err != nil || len(wake.Items) != 1 || wake.Items[0].Reason != tasksvc.WakeAssigned {
+				t.Fatalf("restarted Task %s should start with an assigned wake: %s, %v", resetPath, input, err)
+			}
+			d.must(t, http.MethodDelete, resetPath+"/ephemeral-runner", nil, nil, http.StatusNoContent)
+		}
+		d.must(t, http.MethodPut, replacement+"/settings", map[string]string{"provider": "faux", "modelId": "tool"}, nil)
+		call(replacement, "bash", map[string]any{"command": "test ! -e scratch && printf clean-workspace"}, "clean-workspace")
+		// Use the local OAR helper with the remote workspace of the granted Session.
+		cli := strings.NewReplacer(`methods: {}`, `methods: { steer: true }`,
+			`const text = String(p.text ?? "");`, `const text = String(p.text ?? "");
+      if (p.mode === "steer") {
+        writeText(path.join(active.cwd, "cli-steer"), text);
+        send({ jsonrpc: "2.0", id: req.id, result: { kind: "accepted" } });
+        return;
+      }`).Replace(dexoarFixtureScript)
+		control.SetDexOARScript(writeTestDexOAR(t, cli))
+		d.must(t, http.MethodPut, cliSettingsPath, map[string]string{"api": "oar", "args": "demo"}, nil)
+		d.must(t, http.MethodPut, replacement+"/settings", map[string]string{"provider": cliProviderID, "modelId": "default"}, nil)
+		sendCLI := func(mode, prompt string, files ...attachment) string {
+			t.Helper()
+			id := uuid.NewV7().String()
+			ids := make([]string, 0, len(files))
+			for _, file := range files {
+				ids = append(ids, file.ID)
+			}
+			d.must(t, http.MethodPost, replacement+"/messages", map[string]any{"id": id, "text": prompt, "mode": mode, "attachments": ids}, nil, http.StatusAccepted)
+			return id
+		}
+		cliFile := uploadEvidence("input.txt", "Initial CLI evidence")
+		firstCLI := sendCLI("followUp", "Read the new evidence", cliFile)
+		waitResultSubmission(t, conn, firstCLI, "done")
+		cliCwd := readCLIBinding(t, d, *detail.Task.ResponsibleSessionId).Cwd
+		assertCLIFile := func(capture string, file attachment, content string) {
+			t.Helper()
+			prompt, err := os.ReadFile(filepath.Join(cliCwd, capture))
+			if err != nil || !strings.Contains(string(prompt), file.Path) {
+				t.Fatalf("OAR %s lost attachment reference %q: %v %s", capture, file.Path, err, prompt)
+			}
+			assertStagedFile(file, content)
+		}
+		assertCLIFile("cli-prompts", cliFile, "Initial CLI evidence")
+		gate := holdCLIMCP(t, cliCwd)
+		blocked := sendCLI("followUp", "Review is in flight")
+		awaitCLIMCP(t, cliCwd)
+		steerFile := uploadEvidence("steer.txt", "More evidence")
+		steer := sendCLI("steer", "Include the new evidence", steerFile)
+		waitResultSubmission(t, conn, steer, "done")
+		assertCLIFile("cli-steer", steerFile, "More evidence")
+		if _, err := gate.WriteString("release\n"); err != nil {
+			t.Fatal(err)
+		}
+		waitResultSubmission(t, conn, blocked, "done")
+		d.must(t, http.MethodDelete, path+"/ephemeral-runner", nil, nil, http.StatusNoContent)
+		if getLease() != nil {
+			t.Fatal("Owner destroy left an active lease")
+		}
+
+		var otherLease api.TaskEphemeralRunner
+		d.must(t, http.MethodGet, "/api/tasks/"+other.Key+"/ephemeral-runner", nil, &otherLease)
+		d.must(t, http.MethodGet, dockerAPI+"/"+otherLease.Lease.RunnerId, nil, &instance)
+		if err := dbtest.DeleteBot(t.Context(), conn, coder); err != nil {
+			t.Fatal(err)
+		}
+		d.must(t, http.MethodGet, "/api/tasks/"+other.Key, nil, nil, http.StatusNotFound)
+		awaitDockerCondition(t, "deleting Task also destroys its container and registration", func() bool {
+			status, _ := d.call(t, http.MethodGet, dockerAPI+"/"+otherLease.Lease.RunnerId, nil)
+			return status == http.StatusNotFound && docker("ps", "-aq", "--filter", "id="+instance.ContainerId) == ""
+		})
+	}) {
+		t.FailNow()
+	}
+
 	as, bs, cs := session("default"), session(botB), session(botC)
 	call(as, "bash", map[string]any{"command": `set -eu
 git init -q
@@ -521,7 +981,7 @@ printf build-ok`}, "build-ok")
 	}
 	host.disconnect()
 	control = start()
-	connectHost()
+	connectHost(host, nil)
 	awaitDockerCondition(t, "recovery removes pending registration", func() bool {
 		status, _ := d.call(t, http.MethodGet, dockerAPI+"/"+pending, nil)
 		return status == http.StatusNotFound

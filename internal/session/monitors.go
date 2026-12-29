@@ -15,6 +15,7 @@ import (
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/runner"
 	tasksvc "github.com/vaayne/dex/internal/task"
 )
 
@@ -540,7 +541,7 @@ func monitorProject(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (Sched
 	bot, err := q.GetBot(ctx, c.BotID)
 	var p ScheduledProject
 	if err == nil {
-		p, err = scheduledProject(ctx, q, bot, c.RunnerID, c.Cwd)
+		p, err = scheduledProject(runner.WithSession(ctx, c.ID), q, bot, c.RunnerID, c.Cwd)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, errMonitorTarget

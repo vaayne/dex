@@ -529,7 +529,11 @@ directory run at the same time, so the prompt tells the parent to give each
 writing child separate files or directories. The tools are:
 
 - `session_new` creates a child and sends its first message. With `bot` (an ID
-  or a name) the child belongs to another bot. See "Cross-bot sessions" below.
+  or a name) the child belongs to another bot. A Task delivery can open a child
+  in its temporary Docker workspace. The Assignee's Main can use `taskKey` to
+  open a review Session for a Task it manages. See
+  [Task ephemeral Runners](../docker-runners.md#task-ephemeral-runners) and
+  "Cross-bot sessions" below.
 - `session_send` sends a message. An idle child starts a run. For a busy child,
   mode `steer` joins the current run after its current tool step, and mode
   `queue` (the default) runs after it.

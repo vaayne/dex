@@ -12,6 +12,7 @@ import (
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/runner"
 	tasksvc "github.com/vaayne/dex/internal/task"
 )
 
@@ -104,7 +105,7 @@ func (s *Service) sendIndependent(ctx context.Context, r engine.TaskContext, a S
 	if err := db.RequireBotExists(ctx, q, target.BotID); err != nil {
 		return Ref{}, err
 	}
-	if err := checkSessionDelegation(ctx, q, r.BotID, target); err != nil {
+	if err := checkSessionDelegation(runner.WithSession(ctx, caller.ID), q, r.BotID, target); err != nil {
 		return Ref{}, err
 	}
 	if err := s.queueIndependentTurn(ctx, q, caller, source, target, r.Key, a.Message); err != nil {

@@ -110,6 +110,7 @@ func (s *Service) SetRunner(ctx context.Context, botID string, id int64, runnerI
 // SetRunnerProject resolves the project on the target before taking the writer.
 // The admission fence keeps the Bot default stable during resolution.
 func (s *Service) SetRunnerProject(ctx context.Context, botID string, id int64, runnerID, path string, machineID *string) (Session, error) {
+	ctx = runner.WithSession(ctx, id)
 	release, err := s.enterNative(botID)
 	if err != nil {
 		return Session{}, fmt.Errorf("%w: %w", engine.ErrBusy, err)

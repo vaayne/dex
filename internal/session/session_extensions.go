@@ -46,6 +46,7 @@ type NewArgs struct {
 	// RunnerID is "local", a registered Runner ID, or a unique Runner name from runner_list.
 	// An empty value follows the parent for the same bot or the target bot for another bot.
 	RunnerID string `json:"runnerId,omitempty"`
+	TaskKey  string `json:"taskKey,omitempty"`
 }
 
 type ListArgs struct {
@@ -190,6 +191,7 @@ func Extension(botID string, cli engine.CLITools, handlers Handlers) *engine.Ext
 				"provider":      map[string]any{"type": "string", "description": "Omit with modelId to use the model of this conversation. Supply both fields to change the model."},
 				"modelId":       map[string]any{"type": "string", "description": "Use provider_get to look up an exact model ID. Never guess an ID."},
 				"thinkingLevel": map[string]any{"type": "string", "enum": []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}},
+				"taskKey":       map[string]any{"type": "string", "description": "Use the temporary workspace of this Task. Available to its delivery Session or the Assignee’s Main when managing the Task."},
 				"runnerId":      map[string]any{"type": "string", "description": "local, a registered Runner ID, or a unique Runner name from runner_list. Omit it to use the parent Runner for the same bot or the default Runner of another bot. The child does not inherit a cwd from another Runner."},
 			}), sessions.New != nil, func(ctx context.Context, source engine.TaskContext, args NewArgs) (Ref, error) {
 				return sessions.New(ctx, source, args)
