@@ -554,7 +554,13 @@ func (c *Chat) runCLITurn(ctx context.Context, request engine.CLIRequest, stream
 			defer cancel()
 			_ = c.writeControl(write, func(q *sqlc.Queries) error {
 				receipt, err := q.GetCliAttempt(write, submissionID)
-				if err != nil || receipt.Answer.Valid || receipt.Failure.Valid {
+				if errors.Is(err, sql.ErrNoRows) {
+					return nil
+				}
+				if err != nil {
+					return err
+				}
+				if receipt.Answer.Valid || receipt.Failure.Valid {
 					return nil
 				}
 				_, err = q.FinishCliAttempt(write, sqlc.FinishCliAttemptParams{
