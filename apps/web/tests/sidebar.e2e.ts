@@ -172,6 +172,7 @@ test("resizes the desktop sidebar and opens the drawer on narrow desktop", async
   await separator.press("Home");
   await expectWidth(180);
   await separator.press("Enter");
+  await expect(browser.locator('aside[aria-label="Sidebar"]')).toHaveCount(0);
   await expect(show).toBeVisible();
   await expect
     .poll(() => browser.evaluate(() => document.activeElement?.getAttribute("aria-label")))
@@ -186,6 +187,7 @@ test("resizes the desktop sidebar and opens the drawer on narrow desktop", async
     .poll(() => browser.evaluate(() => document.activeElement?.getAttribute("aria-label")))
     .toBe("Hide sidebar");
   await sidebar.getByRole("button", "Hide sidebar").click();
+  await expect(browser.locator('aside[aria-label="Sidebar"]')).toHaveCount(0);
   await expect(show).toBeVisible();
   await show.click();
   await expectWidth(180);
@@ -211,6 +213,7 @@ test("resizes the desktop sidebar and opens the drawer on narrow desktop", async
   await expectWidth(180);
   await browser.setViewport({ width: 1023, height: 800 });
   await expect(separator).toBeHidden();
+  await expect(browser.locator('aside[aria-label="Sidebar"]')).toHaveCount(0);
   await screen.getByRole("button", /^Show sidebar/).click();
   const drawer = screen.getByRole("dialog", "Navigation");
   await expect(drawer.getByText("Search", { exact: true })).toBeVisible();
@@ -227,7 +230,10 @@ test("resizes the desktop sidebar and opens the drawer on narrow desktop", async
   await expectWidth(180);
 });
 
-test("docks the 320px sidebar on a touch tablet instead of the drawer", async ({ app, browser }) => {
+test("touch tablet shares desktop layout without a separate pad sidebar or icon rail", async ({
+  app,
+  browser,
+}) => {
   await app.open("/b/default");
   const origin = new URL(await browser.url()).origin;
   const tabletBrowser = await chromium.launch();
@@ -240,28 +246,19 @@ test("docks the 320px sidebar on a touch tablet instead of the drawer", async ({
 
     await tablet.goto(origin + "/b/default");
 
-    const index = await tablet.evaluate(() =>
-      Array.from(document.querySelectorAll('aside[aria-label="Sidebar"]')).findIndex(
-        (el) => el.getBoundingClientRect().width === 320,
-      ),
-    );
+    // Below 1024px, touch tablets share the collapsed desktop shell (0px sidebar) and open the unified drawer.
+    expect(await tablet.locator('aside[aria-label="Sidebar"]').count()).toBe(0);
+    const show = tablet.getByRole("button", { name: /^Show sidebar/ });
+    await show.waitFor({ state: "visible" });
+    await show.tap();
 
-    if (index < 0) throw new Error("No 320px docked sidebar on the touch tablet");
-    const sidebar = tablet.locator('aside[aria-label="Sidebar"]').nth(index);
-    await sidebar.waitFor({ state: "visible" });
-    const box = await sidebar.boundingBox();
-
-    if (!box) throw new Error("Docked tablet sidebar not visible");
-    expect(box.width).toBe(320);
-    expect(await tablet.getByRole("button", { name: /^Open navigation/ }).count()).toBe(0);
-
-    const board = sidebar.locator('a[href="/board"]');
+    const drawer = tablet.getByRole("dialog", { name: "Navigation" });
+    await drawer.waitFor({ state: "visible" });
+    const board = drawer.locator('a[href="/board"]');
     await board.waitFor({ state: "visible" });
     expect((await board.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 
-    // The docked sidebar keeps the fixed footer; tapping Settings leaves the chat.
-    await sidebar.getByRole("link", { name: "Settings", exact: true }).waitFor({ state: "visible" });
-    await sidebar.getByRole("link", { name: "Settings", exact: true }).tap();
+    await drawer.getByRole("link", { name: "Settings", exact: true }).tap();
     await expect.poll(() => tablet.url()).toContain("/settings/general");
   } finally {
     await tabletBrowser.close();

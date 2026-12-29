@@ -128,19 +128,22 @@ gap (36px height for Workspace, Quota, and Settings rows; 40px height for Bot
 rows so 32px Bloub avatars breathe). The full-width `Search ⌘K` control sits
 directly above Board in the same alignment grid so macOS traffic lights never
 crowd it. Body text starts 54px from the sidebar's inner edge at every sidebar
-width (180–380). Desktop uses two states (`open` / `collapsed`, toggled with
-`⌘B`); narrow desktop windows (`640–1023px`) open the left navigation drawer
-via `PanelLeft` or `⌘B`. Center icons, provider logos, and Bot avatars in the
-first column (keeping the 52px icon rail only for touch tablets). Style the footer Quota entry as a lightweight borderless
+width (180–380). Desktop and tablet (`>= 640px`, touch and mouse alike) share
+one two-state left sidebar: full expanded or completely hidden (`0px`, toggled
+with `⌘B` or the header `Show sidebar` / `PanelLeft` button, with no 52px icon
+rail). Wide windows (`>= 1024px`) dock the resizable sidebar; narrow desktop
+and tablet windows (`640–1023px`) start collapsed at `0px` and open the exact
+same sidebar content in an overlay drawer. Center icons, provider logos, and Bot
+avatars in the first column. Style the footer Quota entry as a lightweight borderless
 navigation row (`rounded-dex-field`, matching Settings) showing the current provider's
 full name and single tightest window summary (hiding the period prefix below
-208px) or `Quota` with a status dot when no provider is scoped. Give tablet
-drawer rows at least 44px touch targets. Anchor the drawer footer below the
+208px) or `Quota` with a status dot when no provider is scoped. Keep at least
+44px touch targets on coarse-pointer hosts. Anchor the footer below the
 scrolling Bots list. Keep Session navigation out of the left sidebar.
 
-**Session rail and Session Switcher.** On wide desktop Chat (desktop pointer
-input, 1024 px or wider, and a main stage beside the left sidebar at least
-840 px wide), show a 320 px right Work sidebar by default beside the inset
+**Session rail and Session Switcher.** On wide desktop and tablet Chat
+(`1024 px` or wider with a main stage beside the left sidebar at least
+`840 px` wide, regardless of pointer type), show a 320 px right Work sidebar by default beside the inset
 `.dex-main-pane` card, matching the outer left sidebar and macOS vibrancy
 surface. Use the same separator on both Web sidebars. Drag the left edge of Work
 to set its width from 280 to 480 px. Keep at least 512 px for Chat. Save each
@@ -164,9 +167,9 @@ matches Tasks and Sessions.
 Keep Main chat in the Bot navigation. Group work by pins, decisions, activity, and recent history.
 Show five recent roots first. Show 30 roots on the first expansion, then double the limit. Show all search matches. Keep the Bot avatar on each row.
 Preserve the filter, child expansion, and scroll position across navigation.
-Collapse or expand the rail from `More` → `Board` or `⌘⌥B`; a collapse releases
-the full width and the explicit local choice survives reload. A narrow window,
-a coarser pointer, another right panel, or less than 840 px for the stage
+Collapse or expand the rail from the header `PanelRight` / `Board` toggle or
+`⌘⌥B`; a collapse releases the full width and the explicit local choice survives
+reload. A narrow window, another right panel, or less than 840 px for the stage
 yields the docked rail without changing that choice. The standalone `/board`
 page stays shared across desktop and mobile as the Task and Attention board
 without an extra Sessions list.
@@ -657,9 +660,9 @@ Web/native parity. See the scripts for the exact patterns.
 - **Scale and density**: Density and window size are separate axes. Density
   (`Pointer` or `Touch`) is selected by host and input — browsers and the
   macOS embedded canvas are Pointer at every width; iOS, iPadOS, and Android
-  embedded canvases are Touch at every width — while Mobile/Pad/Desktop
-  size tiers (§6) follow the available window size. Web CSS never branches
-  on the operating system.
+  embedded canvases are Touch at every width — while Phone/Desktop
+  size tiers (§6) follow the available window width only (`< 640px` vs
+  `>= 640px`). Web CSS never branches on the operating system.
   - Keep Desktop structured. Pointer hosts use `15px` reading prose, `14px`
     form/body controls, `13px` detail (`Sidebar`, `SessionRail`,
     `ProcessCard` / `Trace`, E11), `12px` caption, and `11px` micro.
@@ -677,15 +680,22 @@ Web/native parity. See the scripts for the exact patterns.
 The [native client contract](docs/dev/native-client.md#native-first-boundaries)
 sets the order of the shell and workspace changes.
 
-- **Unified responsive shell:** Web uses the same width tiers in browsers
-  and in the native WebView.
-  - **Mobile** (below 40 rem): Show bottom tabs on Bots, Board, Integrations,
-    and Settings. Place the tab bar below the page scroll area and above
-    the safe area. Hide it while a sheet, dialog, or soft keyboard is open.
-  - **Pad** (640 px to below 1024 px): Use a docked sidebar with coarse
-    input when the view is at least 500 px high. Else use a rail with a drawer.
-  - **Desktop** (1024 px and above): Use a docked sidebar. On macOS, NSGo
-    owns window controls, menus, and window material.
+- **Unified responsive shell:** Web and native use two width tiers based on
+  window width only (never height or a separate tablet tier):
+  - **Phone** (below `640px` / `40rem`): Show bottom tabs on Bots, Board,
+    Integrations, and Settings. Place the tab bar below the page scroll area
+    and above the safe area. Hide it while a sheet, dialog, or soft keyboard is
+    open.
+  - **Desktop (including tablets)** (`640px` and above): Touch and mouse share
+    the same desktop layout at the same width, with one two-state left sidebar
+    (full open or completely hidden at `0px`; no `52px` icon rail). On Web,
+    `>= 1024px` docks the resizable sidebar (`180–380px`, default `260px`) and
+    `640–1023px` opens the exact same sidebar content in a left overlay drawer
+    via the header `Show sidebar` button or `⌘B`. On native (`DexNativeNav/1`),
+    macOS, iPadOS, and Android tablets share the native sidebar (`260pt`
+    default, clamped on narrow windows, `0pt` when collapsed) and reopen it
+    from Web's `Show sidebar` header button or `⌘B`. On macOS, NSGo owns window
+    controls, menus, and window material.
 - **Mobile / iPhone:** Show `< Bots` back on both Main and child Chat. The
   three-part Chat header keeps the navigation/back control on the left, a
   single-line non-interactive title in the middle (`Bot avatar + Bot name` on
@@ -709,25 +719,21 @@ sets the order of the shell and workspace changes.
   of separate Quota rows.
   Mobile headers use 56px
   (`h-14`). Web subpages use a 44px Back control in the header.
-- **Pad / iPad:** Use a 320 px touch sidebar. Collapse it in landscape and
-  save the portrait choice. Show Board, Artifacts, Integrations, Bots, and Settings.
-  Open Sessions from the Chat header.
-- **Desktop / macOS:** The sidebar can collapse to a 52 px icon rail. In
+- **Desktop / macOS / Tablets (`>= 640px`):** The left sidebar has only two
+  states: full open or completely hidden (`0px`, no `52px` icon rail). In
   windowed macOS, NSGo configures a 52 pt hidden title bar (traffic lights
   centered at 26 pt). When the sidebar is open, the shell uses a 6 px outer
   inset and 40 px header bars so the traffic lights, the expanded sidebar
-  toggle and Search row, and the main pane header share one 26 pt horizontal
-  centerline. In the compact icon rail, the rail expands to at least
-  `trafficLightWidth` and stacks its controls below the title bar while the
-  main pane header stays centered at 26 pt. When the sidebar is hidden in
-  windowed macOS, the main pane goes full-bleed (no outer inset or corner
-  radius behind the traffic lights), keeps a 52 pt title bar centered at
-  26 pt, and keeps the sidebar toggle button at the same leading coordinate
-  used in the expanded state. Fullscreen clears host title bar geometry and
-  restores the standard desktop inset and 52 px rail. Wide desktop Chat shows
-  the right Session rail and a static title; narrow desktop keeps the Chat
-  header trigger. On macOS, `⌘J` opens the Session Switcher dialog through
-  the View menu.
+  toggle, and the main pane header share one 26 pt horizontal centerline. When
+  the sidebar is hidden in windowed macOS, the main pane goes full-bleed (no
+  outer inset or corner radius behind the traffic lights), keeps a 52 pt title
+  bar centered at 26 pt, and keeps the `Show sidebar` button at the same
+  leading coordinate used in the expanded state. Fullscreen clears host title
+  bar geometry and restores the standard desktop inset. Wide Chat (`>= 1024px`
+  with `>= 840px` stage) docks the right Session rail for both touch and mouse;
+  narrower windows open Board as a right slide-over drawer from the Chat header
+  `Board` button. On macOS, `⌘J` opens the Session Switcher dialog through the
+  View menu.
 - **Android phones and tablets:** Use the shared touch layout. Android owns
   system Back. The WebView reports whether it can close an overlay or open
   a parent route.

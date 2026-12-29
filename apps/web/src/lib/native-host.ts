@@ -528,7 +528,7 @@ export function hostCapabilities(): HostCapabilities {
     isNativeMobile() || (platform === "web" && !!globalThis.matchMedia?.("(pointer: coarse)").matches);
 
   const width = globalThis.innerWidth ?? 0;
-  const tablet = width >= 640 && (globalThis.innerHeight ?? 0) >= 500;
+  const wide = width === 0 || width >= 640;
   const style = globalThis.document && globalThis.getComputedStyle?.(document.documentElement);
 
   const inset = (edge: string) =>
@@ -537,12 +537,11 @@ export function hostCapabilities(): HostCapabilities {
   const shell = {
     macos: "mac",
     web: "web",
-    ios: tablet ? "ipad" : "iphone",
-    android: tablet ? "androidTablet" : "androidPhone",
+    ios: wide ? "ipad" : "iphone",
+    android: wide ? "androidTablet" : "androidPhone",
   } as const;
 
   const narrow = isNativeMobile() && width ? "tabs" : "drawer";
-  const wide = width >= 1024 || touch ? "split" : "rail";
 
   return {
     revealArtifact: localMac,
@@ -552,7 +551,7 @@ export function hostCapabilities(): HostCapabilities {
       bridge && (platform === "macos" || platform === "ios") && tokens.includes("DexHtmlPreview/1"),
     artifactViewer: bridge && tokens.includes("DexArtifactViewer/1"),
     shell: !width && isNativeMobile() ? "web" : shell[platform],
-    navigation: tablet ? wide : narrow,
+    navigation: wide ? "split" : narrow,
     touch,
     safeArea: { top: inset("top"), right: inset("right"), bottom: inset("bottom"), left: inset("left") },
     dynamicType: 1,

@@ -81,16 +81,11 @@ func workspaceGeometry(cx *core.Scope, local, preview bool) hostCapabilitiesPayl
 	macLocal := local && env.OS() == core.OSMacOS
 	android := androidPlatform(cx)
 	size := env.Window()
-	tier := 0
-	if size.Width <= 0 || size.Height <= 0 || size.Height >= 500 {
-		switch {
-		case size.Width <= 0 || size.Width >= 1024:
-			tier = 2
-		case size.Width >= 640:
-			tier = 1
-		}
+	wide := size.Width <= 0 || size.Width >= 640
+	shell, navigation := "mac", "drawer"
+	if wide {
+		navigation = "split"
 	}
-	shell, navigation := "mac", [...]string{"drawer", "rail", "split"}[tier]
 	touch := touchPlatform(cx)
 	if touch {
 		phone, tablet := "iphone", "ipad"
@@ -101,9 +96,10 @@ func workspaceGeometry(cx *core.Scope, local, preview bool) hostCapabilitiesPayl
 		if env.Idiom() == core.IdiomTablet {
 			shell = tablet
 		}
-		navigation = [...]string{"tabs", "split", "split"}[tier]
-		if android && tier == 1 {
-			navigation = "rail"
+		if wide {
+			navigation = "split"
+		} else {
+			navigation = "tabs"
 		}
 	}
 	geometry := hostCapabilitiesPayload{

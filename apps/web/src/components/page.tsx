@@ -117,17 +117,17 @@ export function MobileBackLink() {
 
 /** Restores the desktop sidebar after the user hides it. */
 export function MenuButton() {
-  const { sidebar } = useContext(ShellContext);
+  const { phone, sidebar } = useContext(ShellContext);
   const showHints = useShortcutHints();
   const sidebarLabel = sidebar?.attention ? "Show sidebar, Board needs attention" : "Show sidebar";
 
-  return sidebar && !sidebar.open ? (
+  return !phone && sidebar && !sidebar.open ? (
     <button
       type="button"
       aria-label={sidebarLabel}
       title={sidebarLabel}
       onClick={sidebar.toggle}
-      className="relative -ml-1 hidden size-8 shrink-0 items-center justify-center rounded-dex-field text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:flex"
+      className="relative -ml-1 flex size-8 shrink-0 items-center justify-center rounded-dex-field text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
     >
       <PanelLeft size={16} />
       {sidebar.attention ? (

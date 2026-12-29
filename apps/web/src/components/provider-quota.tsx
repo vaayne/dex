@@ -517,105 +517,7 @@ function QuotaDemand({
   return null;
 }
 
-function DualArc({ windows }: Pick<Summary, "windows">) {
-  const arc = (value: number, start: number, length: number, r = 9) => {
-    const circumference = 2 * Math.PI * r;
-
-    return {
-      strokeDasharray: `${(Math.max(0, Math.min(100, value)) / 100) * (length / 360) * circumference} ${circumference}`,
-      strokeDashoffset: (-start / 360) * circumference,
-    };
-  };
-
-  const colors = (w: Summary["windows"][number]) =>
-    w.exhausted ? "text-red-solid" : w.low ? "text-orange-solid" : "text-foreground/75";
-
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      className="size-6"
-      role="img"
-      aria-label="Quota usage ring"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-    >
-      {windows.length > 1 ? (
-        <>
-          <circle
-            cx="12"
-            cy="12"
-            r="9.5"
-            className="text-foreground/20"
-            transform="rotate(-90 12 12)"
-            strokeDasharray={arc(100, 0, 360, 9.5).strokeDasharray}
-            strokeLinecap="round"
-          />
-          <circle
-            cx="12"
-            cy="12"
-            r="5"
-            className="text-foreground/20"
-            transform="rotate(-90 12 12)"
-            strokeDasharray={arc(100, 0, 360, 5).strokeDasharray}
-            strokeLinecap="round"
-          />
-          <circle
-            cx="12"
-            cy="12"
-            r="9.5"
-            className={colors(windows[0])}
-            transform="rotate(-90 12 12)"
-            strokeDasharray={arc(windows[0].value, 0, 360, 9.5).strokeDasharray}
-            strokeLinecap="round"
-          />
-          <circle
-            cx="12"
-            cy="12"
-            r="5"
-            className={colors(windows[1])}
-            transform="rotate(-90 12 12)"
-            strokeDasharray={arc(windows[1].value, 0, 360, 5).strokeDasharray}
-            strokeLinecap="round"
-          />
-        </>
-      ) : windows.length ? (
-        <circle
-          cx="12"
-          cy="12"
-          r="9"
-          className="text-foreground/20"
-          strokeDasharray={arc(100, 0, 360).strokeDasharray}
-          strokeLinecap="round"
-        />
-      ) : null}
-      {windows.length === 1 ? (
-        <circle
-          cx="12"
-          cy="12"
-          r="9"
-          className={colors(windows[0])}
-          strokeDasharray={arc(windows[0].value, 0, 360).strokeDasharray}
-          strokeLinecap="round"
-        />
-      ) : null}
-      {windows.length <= 1 ? (
-        <rect
-          x="9.5"
-          y="9.5"
-          width="5"
-          height="5"
-          rx="1.2"
-          transform="rotate(45 12 12)"
-          className="fill-foreground/25"
-          stroke="none"
-        />
-      ) : null}
-    </svg>
-  );
-}
-
-export function QuotaButton({ compact }: { compact: boolean }) {
+export function QuotaButton() {
   const ctx = useContext(Quotas);
   const ref = useRef<HTMLButtonElement>(null);
   const present = !!ctx?.items.length;
@@ -643,7 +545,6 @@ export function QuotaButton({ compact }: { compact: boolean }) {
       className={cn(
         "size-2 shrink-0 rounded-full",
         s.severity === "critical" ? "bg-red-solid" : "bg-orange-solid",
-        compact && "absolute top-1.5 right-1.5",
       )}
     />
   ) : null;
@@ -657,46 +558,34 @@ export function QuotaButton({ compact }: { compact: boolean }) {
       title={s.label}
       aria-label={s.label}
       aria-haspopup="dialog"
-      className={cn(
-        "relative min-w-0 font-medium transition-colors",
-        compact
-          ? "size-9 justify-center rounded-lg border-0 p-0 text-muted-foreground hover:bg-accent/60 hover:text-foreground"
-          : "h-9 w-full justify-start gap-2.5 rounded-lg border-0 px-2 text-sm text-muted-foreground hover:bg-accent/60 hover:text-foreground",
-      )}
+      className="dex-touch-row relative h-9 w-full min-w-0 justify-start gap-2.5 rounded-lg border-0 px-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
       onClick={(e) => ctx.open(e.currentTarget)}
     >
-      {compact ? (
-        <DualArc windows={s.windows} />
-      ) : (
-        <>
-          <span className="flex w-7 shrink-0 items-center justify-center">
-            {s.current ? (
-              <ProviderLogo kind={s.kind} className="size-5 shrink-0" />
-            ) : (
-              <Gauge size={16} aria-hidden />
-            )}
-          </span>
-          <span className={cn("min-w-0 flex-1 truncate text-left", s.current && "text-foreground")}>
-            {s.current ? s.name : "Quota"}
-          </span>
-          {s.current && (s.primaryWindow || dot) ? (
-            <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-normal text-muted-foreground tabular-nums">
-              {s.primaryWindow ? (
-                <span className="dex-quota-summary">
-                  {s.primaryWindow.label ? (
-                    <span className="dex-quota-period">{s.primaryWindow.label} </span>
-                  ) : null}
-                  <span>{s.primaryWindow.text}</span>
-                </span>
+      <span className="flex w-7 shrink-0 items-center justify-center">
+        {s.current ? (
+          <ProviderLogo kind={s.kind} className="size-5 shrink-0" />
+        ) : (
+          <Gauge size={16} aria-hidden />
+        )}
+      </span>
+      <span className={cn("min-w-0 flex-1 truncate text-left", s.current && "text-foreground")}>
+        {s.current ? s.name : "Quota"}
+      </span>
+      {s.current && (s.primaryWindow || dot) ? (
+        <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-normal text-muted-foreground tabular-nums">
+          {s.primaryWindow ? (
+            <span className="dex-quota-summary">
+              {s.primaryWindow.label ? (
+                <span className="dex-quota-period">{s.primaryWindow.label} </span>
               ) : null}
-              {dot}
+              <span>{s.primaryWindow.text}</span>
             </span>
-          ) : (
-            dot
-          )}
-        </>
+          ) : null}
+          {dot}
+        </span>
+      ) : (
+        dot
       )}
-      {compact ? dot : null}
     </Button>
   );
 }

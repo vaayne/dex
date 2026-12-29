@@ -33,9 +33,13 @@ Session titles across the workspace. The Bot list starts directly
 below the filter. On phones, open Settings and select Providers to see
 CLI usage. The Providers row shows a dot for provider errors only.
 
-At 40 rem and above, the sidebar or its rail provides workspace navigation.
-The rail opens a drawer when the sidebar is unavailable. The Settings entry
-opens General at these widths.
+At 40 rem (`640px`) and above, touch tablets and pointer desktops share one
+desktop layout and one two-state left sidebar (full open or completely hidden at
+`0px`, with no `52px` icon rail). Wide windows (`>= 1024px`) dock the resizable
+sidebar; narrower windows (`640–1023px`) start collapsed at `0px` and open the
+same sidebar content in an overlay drawer from the header `Show sidebar` button
+or `⌘B`. When the sidebar is hidden on any main page, the header `Show sidebar`
+button restores it. The Settings entry opens General at these widths.
 
 Providers use `AdaptiveOverlay` for setup and edits. Runners use `SettingsDrawer`.
 Provider rows show up to two limits with reset times. Prefer the highest use for
@@ -68,17 +72,16 @@ and **Links** stay pinned on the right (and appear above the Timeline on narrow
 screens). Session links open `/b/$botId/s/$sessionId`, which shows a persistent
 Task context bar with status and an `Open Task Timeline` link.
 
-The Chat rail docks at 1024 px and above with a fine pointer and at least
-840 px of space beside the left sidebar. Its default width is 320 px. Users
+The Chat rail docks at 1024 px and above (touch and mouse alike) when at least
+840 px of space is available beside the left sidebar. Its default width is 320 px. Users
 can set a width from 280 to 480 px. The layout reserves 512 px for Chat.
-On narrow windows Board opens from `More` → `Board` in the Chat header into a
-right drawer. On phones it opens from `More` → `Board` into a bottom sheet
-drawer rendering the same `SessionRail` as desktop (differing only in container,
-responsive touch targets, safe area, and close behavior). Chat titles are static
-at all widths (phone Bot name and avatar are non-interactive display; Bot
-settings live in `More` → `Bot settings`; desktop child sessions keep the Main
-chat link), and no viewport renders a separate side-by-side `PanelRight` icon
-button or standalone `Board` text button next to `More`.
+On narrow desktop and tablet windows Board opens from the Chat header `Board`
+button (`⌘⌥B`) into a right slide-over drawer. On phones it opens from `More` →
+`Board` into a bottom sheet drawer rendering the same `SessionRail` as desktop
+(differing only in container, responsive touch targets, safe area, and close
+behavior). Chat titles are static at all widths (phone Bot name and avatar are
+non-interactive display; Bot settings live in `More` → `Settings`; desktop
+child sessions keep the Main chat link).
 The global count comes from Board. The Chat rail or drawer owns the Board
 indicator when available. The left navigation shows the count when the desktop
 rail is closed. On phones the Board tab shows it on the other root pages.

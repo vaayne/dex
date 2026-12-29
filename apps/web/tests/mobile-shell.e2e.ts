@@ -196,9 +196,9 @@ test("phone workspace keeps the four tabs above the end of the Board list", asyn
 
   await browser.setViewport({ width: 800, height: 900 });
   await expect(screen.getByRole("button", { name: /^Board \d/ })).toBeVisible();
-  await expect(workspace.getByRole("link", "Board", { exact: true })).toBeVisible();
+  await expect(screen.getByRole("button", "Show sidebar", { exact: true })).toBeVisible();
   await app.open("/settings");
-  await expect(workspace.getByRole("link", /^Board, .+ attention$/)).toBeVisible();
+  await expect(screen.getByRole("button", "Show sidebar, Board needs attention")).toBeVisible();
 });
 
 test("phone search opens a different Bot's session and Back returns to its parent page", async ({
@@ -745,7 +745,11 @@ test("mobile thin shell restores its route, reports Back, and opens a shared dra
   await expect.poll(backState).toEqual({ op: "canGoBack", canGoBack: false });
 });
 
-test("the collapsed iPad sidebar toggle clears the top safe area", async ({ app, browser, screen }) => {
+test("the narrow iPad sidebar toggle clears the top safe area and opens the unified drawer", async ({
+  app,
+  browser,
+  screen,
+}) => {
   await browser.setViewport({ width: 834, height: 1194 });
   await browser.addInitScript(() => {
     Object.defineProperty(navigator, "userAgent", { value: "DexWorkspace/1 DexPlatform/iOS DexShell/2" });
@@ -754,9 +758,7 @@ test("the collapsed iPad sidebar toggle clears the top safe area", async ({ app,
     window.matchMedia = (query) => matchMedia(query.replace("(pointer: coarse)", "(min-width: 0px)"));
   });
   await app.open("/b/default");
-  const collapse = screen.getByRole("button", "Collapse sidebar");
-
-  await expect(collapse).toBeVisible();
+  await expect(browser.locator('aside[aria-label="Sidebar"]')).toHaveCount(0);
   await browser.evaluate(() => {
     window.dispatchEvent(
       new CustomEvent("dex-native-geometry", {
@@ -764,8 +766,7 @@ test("the collapsed iPad sidebar toggle clears the top safe area", async ({ app,
       }),
     );
   });
-  await collapse.click();
-  const toggle = screen.getByRole("button", "Show sidebar", { exact: true });
+  const toggle = screen.getByRole("button", /^Show sidebar/);
 
   await expect(toggle).toBeVisible();
   await expect.poll(async () => (await toggle.boundingBox())!.y).toBeGreaterThanOrEqual(24);
@@ -774,4 +775,6 @@ test("the collapsed iPad sidebar toggle clears the top safe area", async ({ app,
   const target = (await title.boundingBox())!;
 
   expect(Math.abs(box.y + box.height / 2 - target.y - target.height / 2)).toBeLessThanOrEqual(1);
+  await toggle.click();
+  await expect(screen.getByRole("dialog", "Navigation")).toBeVisible();
 });

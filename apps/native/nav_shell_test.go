@@ -283,6 +283,30 @@ func TestSlimNativeShellTabletSidebar(t *testing.T) {
 			if !g.NativeNav || g.SidebarOpen == nil || !*g.SidebarOpen || g.Left != 0 {
 				t.Fatalf("tablet sidebar geometry = %+v, want nativeNav=true sidebarOpen=true left=0", g)
 			}
+			if got := app.Find("id:native-sidebar").Bounds().Size.Width; got != nativeSidebarDefaultWidth {
+				t.Fatalf("tablet sidebar width = %v, want %v", got, nativeSidebarDefaultWidth)
+			}
+
+			// A short 800x420 viewport (>= 640px wide) stays in desktop sidebar mode instead of phone tabs.
+			app.Resize(800, 420)
+			if app.Exists("id:native-tab-bar") || !app.Exists("id:native-sidebar") {
+				t.Fatal("short 800x420 tablet viewport should keep sidebar instead of switching to phone tabs")
+			}
+			if g := lastGeometryEvent(t, app); g.Navigation != "split" {
+				t.Fatalf("short 800x420 geometry navigation = %q, want split", g.Navigation)
+			}
+
+			// Crossing below 640px switches to phone tabs, and 640px returns to desktop sidebar.
+			app.Resize(639, 844)
+			app.WaitForGone("id:native-sidebar", 5*time.Second)
+			if g := lastGeometryEvent(t, app); g.Navigation != "tabs" {
+				t.Fatalf("639px geometry navigation = %q, want tabs", g.Navigation)
+			}
+			app.Resize(640, 844)
+			app.WaitFor("id:native-sidebar", 5*time.Second)
+			if g := lastGeometryEvent(t, app); g.Navigation != "split" {
+				t.Fatalf("640px geometry navigation = %q, want split", g.Navigation)
+			}
 		})
 	}
 }

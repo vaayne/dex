@@ -95,10 +95,10 @@ func (s *workspaceShell) initNavSignals(cx *core.Scope, target string) {
 
 func isPhoneViewport(cx *core.Scope) bool {
 	size := cx.Env().Window()
-	if size.Width <= 0 || size.Height <= 0 {
+	if size.Width <= 0 {
 		return cx.Env().Idiom() == core.IdiomPhone
 	}
-	return size.Width < 640 || size.Height < 500
+	return size.Width < 640
 }
 
 func (s *workspaceShell) isNativeNavActive() bool {
@@ -328,16 +328,13 @@ func (s *workspaceShell) displayedSidebarInnerWidth(cx *core.Scope) core.Points 
 }
 
 func (s *workspaceShell) effectiveSidebarWidth(cx *core.Scope) core.Points {
-	if touchPlatform(cx) {
-		return 280
-	}
 	inset := core.Points(0)
 	if cx.Env().OS() == core.OSMacOS {
 		// 6pt outer inset + inner sidebar width (180..380pt, default 260pt) matches Web's macOS shell.
 		inset = nativeSidebarMacInset
 	}
 	w := nativeSidebarDefaultWidth
-	if s.sidebarWidth != nil {
+	if !touchPlatform(cx) && s.sidebarWidth != nil {
 		w = s.sidebarWidth.Get()
 	}
 	// On narrow windows, keep the main pane usable without overwriting the remembered width.
