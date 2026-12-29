@@ -42,9 +42,6 @@ func (a *Bots) MonitorCheck(ctx context.Context, ref Ref, cwd, command string, e
 	if err != nil {
 		return "", false, runner.ErrUnavailable
 	}
-	if runner.LeaseExpired(target.Handle) {
-		return "", false, runner.ErrUnavailable
-	}
 	exec, err := target.executionEnv(ctx, cwd)
 	if err != nil {
 		return "", false, runner.ErrUnavailable

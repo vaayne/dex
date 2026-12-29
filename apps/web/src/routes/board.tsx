@@ -305,7 +305,6 @@ export function BoardPage({
             key={`quick-add:${bot ?? "all"}`}
             bot={bot}
             bots={bots}
-            withDialog
             selectionActive={selectionActive}
           />
 

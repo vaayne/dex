@@ -1,6 +1,6 @@
-import { useId, useState } from "react";
+import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { ArrowLeft, Box, ChevronRight, Laptop, SquareTerminal } from "lucide-react";
+import { ArrowLeft, ChevronRight, Laptop, SquareTerminal } from "lucide-react";
 import type {
   Bot,
   Runner,
@@ -33,7 +33,6 @@ import { Field, RadioSegments } from "./form";
 import { ProbeResultPanel } from "./probe-result-panel";
 import { RunnerDesktop } from "./runner-desktop";
 import { RunnerInstall } from "./runner-install";
-import { SandboxRunnerFields, useSandboxRunnerForm } from "./runner-sandbox-fields";
 import { SshRunnerFields, useSshRunnerForm } from "./runner-ssh-fields";
 import { SshConfigHosts } from "./runner-ssh-import";
 import { Button } from "./ui/button";
@@ -48,7 +47,6 @@ export const runnerChoices = {
     icon: Laptop,
   },
   ssh: { title: "SSH Host", hint: "Host or ~/.ssh/config", icon: SquareTerminal },
-  e2b: { title: "Sandbox", hint: "E2B Cloud, Local Docker / VM, or a custom gateway", icon: Box },
 } satisfies Record<RunnerKind, { title: string; hint: string; icon: typeof Laptop }>;
 
 export function RunnerDialog({
@@ -111,7 +109,6 @@ export function RunnerDialog({
   }
 
   const ssh = useSshRunnerForm(existing?.kind === "ssh" ? existing : undefined, sshHosts, resetProbe);
-  const sandbox = useSandboxRunnerForm(existing?.kind === "e2b" ? existing : undefined, resetProbe);
 
   const create = useMutation({
     ...createRunnerMutation(),
@@ -164,8 +161,7 @@ export function RunnerDialog({
   });
 
   const pending = create.isPending || update.isPending;
-  const active = kind === "ssh" ? ssh : sandbox;
-  const currentName = kind === "runner" ? serviceName : active.viewProps.name;
+  const currentName = kind === "runner" ? serviceName : ssh.viewProps.name;
   const result = draftTest ?? savedTest;
   const testPending = testing || probe.isPending || forgetHostKey.isPending;
   const liveMachine = paired ? runners.find((env) => env.id === paired.id)?.runner : existing?.runner;
@@ -178,8 +174,8 @@ export function RunnerDialog({
 
     if (kind === "runner" && existing) {
       onTest(existing.id);
-    } else if (kind !== "runner" && !active.hasConfigErrors) {
-      probe.mutate({ body: active.probeBody(existing?.id) });
+    } else if (kind !== "runner" && !ssh.hasConfigErrors) {
+      probe.mutate({ body: ssh.probeBody(existing?.id) });
     }
   }
 
@@ -188,12 +184,12 @@ export function RunnerDialog({
 
     if (!kind || paired || pending || testPending || descTooLong || idError) return;
 
-    if (kind === "runner" ? serviceNameError : active.hasErrors) return;
+    if (kind === "runner" ? serviceNameError : ssh.hasErrors) return;
 
     const fields =
       kind === "runner"
         ? { name: serviceName.trim(), kind, config: tailcat ? { transport } : {} }
-        : active.submitBody();
+        : ssh.submitBody();
 
     const body: RunnerInput = { ...fields, desc };
 
@@ -246,21 +242,11 @@ export function RunnerDialog({
     </>
   );
 
-  const warningId = useId();
-
-  const sandboxWarning =
-    kind === "e2b" ? (
-      <p id={warningId} className="w-full text-sm text-orange">
-        Testing creates a temporary Sandbox and may incur charges.
-      </p>
-    ) : null;
-
   const testButton = (
     <Button
       variant="outline"
       size={existing ? "sm" : "default"}
       className={existing ? undefined : "mr-auto"}
-      aria-describedby={sandboxWarning ? warningId : undefined}
       disabled={pending || testPending}
       onClick={runProbe}
     >
@@ -294,7 +280,6 @@ export function RunnerDialog({
                 Remove
               </Button>
             ) : null}
-            {!existing ? sandboxWarning : null}
             {kind !== "runner" && !existing ? testButton : null}
             <Button onClick={submit} disabled={pending || testPending}>
               {pending
@@ -350,7 +335,7 @@ export function RunnerDialog({
       ) : !kind ? (
         <section aria-label="Quick Connect" className="grid gap-2">
           <h3 className="text-sm font-medium">Quick Connect</h3>
-          {(["runner", "ssh", "e2b"] as const).map((key) => {
+          {(["runner", "ssh"] as const).map((key) => {
             const { title: label, hint, icon: Icon } = runnerChoices[key];
 
             return (
@@ -430,7 +415,6 @@ export function RunnerDialog({
                     Desktop
                   </Button>
                 ) : null}
-                {sandboxWarning}
                 {testButton}
                 {kind === "runner" ? (
                   <>
@@ -490,11 +474,6 @@ export function RunnerDialog({
                 sshHosts={sshHosts}
                 identityFiles={identityFiles}
                 show={(key) => (tried ? ssh.errors[key] : undefined)}
-              />
-            ) : kind === "e2b" ? (
-              <SandboxRunnerFields
-                controller={sandbox}
-                show={(key) => (tried ? sandbox.errors[key] : undefined)}
               />
             ) : (
               <Field label="Name" error={tried ? serviceNameError : undefined}>

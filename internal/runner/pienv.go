@@ -453,10 +453,6 @@ func (r *piEnvRuntime) changed(_ context.Context, old Spec, cur *Spec) error {
 	return nil
 }
 
-// release keeps the remote workspace: the SSH host belongs to the user.
-func (*piEnvRuntime) release(context.Context, string, Spec, string) error { return nil }
-func (*piEnvRuntime) disposable() bool                                    { return false }
-
 // identity is the retirement epoch of the shared connection of envID.
 func (r *piEnvRuntime) identity(_ context.Context, envID string) (string, error) {
 	r.mu.Lock()

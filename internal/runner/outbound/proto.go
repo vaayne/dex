@@ -28,7 +28,6 @@ const (
 	MethodCancel = "cancel"
 
 	CapCLIMCPFile = "cli-mcp-file"
-	CapExecStdin  = "exec-stdin"
 
 	CapDexOAR                 = "dex-oar"
 	MethodDexOARCall          = "dexoar-call"
@@ -123,7 +122,6 @@ type Identity struct {
 // ExecParams carries one command. Exactly one of Shell and Argv is set.
 type ExecParams struct {
 	Identity
-	Stdin      []byte            `json:"stdin,omitempty"`
 	Shell      string            `json:"shell,omitempty"`
 	Argv       []string          `json:"argv,omitempty"`
 	Cwd        string            `json:"cwd,omitempty"`

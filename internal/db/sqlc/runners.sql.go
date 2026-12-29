@@ -10,22 +10,6 @@ import (
 	"database/sql"
 )
 
-const clearBotRunnerSandboxID = `-- name: ClearBotRunnerSandboxID :exec
-UPDATE bots
-SET runner_sandbox_id = ''
-WHERE id = ?1 AND runner_sandbox_id = ?2
-`
-
-type ClearBotRunnerSandboxIDParams struct {
-	BotID     string `json:"bot_id"`
-	SandboxID string `json:"sandbox_id"`
-}
-
-func (q *Queries) ClearBotRunnerSandboxID(ctx context.Context, arg ClearBotRunnerSandboxIDParams) error {
-	_, err := q.db.ExecContext(ctx, clearBotRunnerSandboxID, arg.BotID, arg.SandboxID)
-	return err
-}
-
 const clearDefaultAutomationCwd = `-- name: ClearDefaultAutomationCwd :exec
 UPDATE automations SET cwd = '' WHERE bot_id = ? AND runner_id = ''
 `
@@ -84,19 +68,6 @@ func (q *Queries) CountDefaultSessionWork(ctx context.Context, botID string) (in
 	return column_1, err
 }
 
-const countPendingBot = `-- name: CountPendingBot :one
-SELECT count(*)
-FROM submissions s JOIN sessions c ON c.id = s.session_id
-WHERE c.bot_id = ? AND s.status = 'pending'
-`
-
-func (q *Queries) CountPendingBot(ctx context.Context, botID string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countPendingBot, botID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const createRunner = `-- name: CreateRunner :one
 INSERT INTO runners (id, name, kind, config, secret, created_at, updated_at, description)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -146,9 +117,6 @@ WHERE runners.id = ?1
       SELECT 1 FROM bots WHERE bots.runner_id = runners.id
   )
   AND NOT EXISTS (
-      SELECT 1 FROM bot_deletions WHERE bot_deletions.runner_id = runners.id AND runner_sandbox_id <> ''
-  )
-  AND NOT EXISTS (
       SELECT 1 FROM providers WHERE providers.runner_id = runners.id AND providers.api = 'oar'
   )
 `
@@ -164,7 +132,6 @@ func (q *Queries) DeleteRunnerIfUnused(ctx context.Context, id string) (int64, e
 const getBotBinding = `-- name: GetBotBinding :one
 SELECT
     a.runner_id,
-    a.runner_sandbox_id,
     CAST(coalesce(e.id, '') AS TEXT) AS found_id,
     CAST(coalesce(e.kind, '') AS TEXT) AS kind,
     CAST(coalesce(e.config, '') AS TEXT) AS config,
@@ -176,13 +143,12 @@ WHERE a.id = ?
 `
 
 type GetBotBindingRow struct {
-	RunnerID        string `json:"runner_id"`
-	RunnerSandboxID string `json:"runner_sandbox_id"`
-	FoundID         string `json:"found_id"`
-	Kind            string `json:"kind"`
-	Config          string `json:"config"`
-	Secret          string `json:"secret"`
-	UpdatedAt       int64  `json:"updated_at"`
+	RunnerID  string `json:"runner_id"`
+	FoundID   string `json:"found_id"`
+	Kind      string `json:"kind"`
+	Config    string `json:"config"`
+	Secret    string `json:"secret"`
+	UpdatedAt int64  `json:"updated_at"`
 }
 
 // found_id is empty when runner_id names a deleted Runner.
@@ -191,7 +157,6 @@ func (q *Queries) GetBotBinding(ctx context.Context, id string) (GetBotBindingRo
 	var i GetBotBindingRow
 	err := row.Scan(
 		&i.RunnerID,
-		&i.RunnerSandboxID,
 		&i.FoundID,
 		&i.Kind,
 		&i.Config,
@@ -417,23 +382,6 @@ INSERT INTO tailcat_server (id, identity) VALUES (1, ?)
 
 func (q *Queries) SaveTailcatIdentity(ctx context.Context, identity string) error {
 	_, err := q.db.ExecContext(ctx, saveTailcatIdentity, identity)
-	return err
-}
-
-const setBotRunnerSandboxID = `-- name: SetBotRunnerSandboxID :exec
-UPDATE bots
-SET runner_sandbox_id = ?1
-WHERE id = ?2 AND runner_id = ?3
-`
-
-type SetBotRunnerSandboxIDParams struct {
-	SandboxID string `json:"sandbox_id"`
-	BotID     string `json:"bot_id"`
-	RunnerID  string `json:"runner_id"`
-}
-
-func (q *Queries) SetBotRunnerSandboxID(ctx context.Context, arg SetBotRunnerSandboxIDParams) error {
-	_, err := q.db.ExecContext(ctx, setBotRunnerSandboxID, arg.SandboxID, arg.BotID, arg.RunnerID)
 	return err
 }
 

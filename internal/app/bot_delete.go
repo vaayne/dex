@@ -12,7 +12,6 @@ import (
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
-	"github.com/vaayne/dex/internal/runner"
 )
 
 // startBotDeletion registers cleanup before Close waits. If shutdown has already
@@ -28,12 +27,12 @@ func (a *App) startBotDeletion(cleanup func()) bool {
 }
 
 func pendingBotDeletion(row sqlc.BotDeletion) (db.DeletedBot, error) {
-	d := db.DeletedBot{BotID: row.BotID, RunnerID: row.RunnerID, RunnerSandboxID: row.RunnerSandboxID}
+	d := db.DeletedBot{BotID: row.BotID}
 	err := json.Unmarshal([]byte(row.LegacyVaultFiles), &d.LegacyVaultFiles)
 	return d, err
 }
 
-func reconcileBotDeletion(ctx context.Context, dataDir string, q *sqlc.Queries, native *engine.Bots, envs *runner.Manager, pairing *pairing.Service, cancelMCP func(string), d db.DeletedBot, lease *engine.DeleteLease) {
+func reconcileBotDeletion(ctx context.Context, dataDir string, q *sqlc.Queries, native *engine.Bots, pairing *pairing.Service, cancelMCP func(string), d db.DeletedBot, lease *engine.DeleteLease) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	id := d.BotID
@@ -52,7 +51,6 @@ func reconcileBotDeletion(ctx context.Context, dataDir string, q *sqlc.Queries, 
 		run  func() error
 	}{
 		{"close runtime", closeBot},
-		{"release sandbox", func() error { return envs.ReleaseDeletedBot(ctx, id, d.RunnerID, d.RunnerSandboxID) }},
 		{"remove Bot home", func() error { return bot.RemoveBotHome(dataDir, id) }},
 		{"remove Bot memory", func() error { return native.RemoveBotMemory(ctx, id) }},
 		{"remove legacy vault files", func() error { return bot.RemoveBotLegacyVaultFiles(dataDir, d.LegacyVaultFiles) }},

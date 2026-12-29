@@ -89,7 +89,7 @@ type botExtensions struct {
 }
 
 // sessionPromptEnv keeps the skill mirror and the prompt's file client on the
-// same lease even if another request replaces an expired sandbox.
+// same lease.
 type sessionPromptEnv struct {
 	durableenv.ExecutionEnv
 	files        *botExtensions

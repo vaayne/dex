@@ -41,44 +41,35 @@ type ManagerConfig struct {
 	SSHHome string
 	// Queries reads bots and environments. Probes work without it; Open, Stamp, and the bot methods need it.
 	Queries    *sqlc.Queries
-	DB         *sql.DB
 	SSHProgram string
-	E2BAPIURL  string
-	E2BEnvdURL string
 }
 
 // Manager resolves each bot's configured execution environment from control storage
 // and dispatches each environment to its backend.
 type Manager struct {
-	docker   *DockerRunners
 	sshHome  string
 	q        *sqlc.Queries
 	local    *localProvider
 	pienv    *piEnvRuntime
 	runners  *Runners
-	e2b      *e2bRuntime
 	backends map[Kind]backend
 }
 
 var _ Provider = (*Manager)(nil)
 
-// NewManager supports Local, SSH, E2B, and Outbound Runners.
+// NewManager supports Local, SSH, and Outbound Runners.
 func NewManager(cfg ManagerConfig) *Manager {
 	dataDir := filepath.Clean(cfg.DataDir)
 	pienv := newPiEnvRuntime(dataDir, cfg.SSHProgram)
 	runners := newRunners(cfg.Queries)
-	e2b := newE2BRuntime(cfg.Queries, cfg.E2BAPIURL, cfg.E2BEnvdURL)
 	return &Manager{
-		docker:  &DockerRunners{db: cfg.DB, q: cfg.Queries, runners: runners},
 		sshHome: cfg.SSHHome,
 		q:       cfg.Queries,
 		local:   newLocalProvider(dataDir, ""),
 		pienv:   pienv,
 		runners: runners,
-		e2b:     e2b,
 		backends: map[Kind]backend{
 			KindSSH:    pienv,
-			KindE2B:    e2b,
 			KindRunner: runnerBackend{runners: runners},
 		},
 	}
@@ -135,12 +126,6 @@ func (m *Manager) ForgetHostKey(spec Spec) error {
 	return m.pienv.forgetHostKey(spec)
 }
 
-// binding is the environment that a bot uses. A zero spec selects local.
-type binding struct {
-	spec      Spec
-	sandboxID string
-}
-
 // Resolve resolves ref to its canonical Runner identity.
 // An empty or whitespace-only ref returns a zero Resolved with nil error.
 func (m *Manager) Resolve(ctx context.Context, ref string) (Resolved, error) {
@@ -150,70 +135,60 @@ func (m *Manager) Resolve(ctx context.Context, ref string) (Resolved, error) {
 // ResolveForBot resolves ref for botID. An empty ref resolves the bot's default Runner
 // (returning LocalID / KindLocal when the bot has no explicit Runner).
 func (m *Manager) ResolveForBot(ctx context.Context, botID, ref string) (Resolved, error) {
+	if strings.TrimSpace(ref) != "" {
+		return ResolveRunner(ctx, m.q, ref)
+	}
 	if m.q == nil {
-		return m.Resolve(ctx, ref)
+		return Resolved{}, nil
 	}
-	if strings.TrimSpace(ref) == "" {
-		bot, err := m.q.GetBot(ctx, botID)
-		if err != nil {
-			return Resolved{}, err
-		}
-		ref = bot.RunnerID
-		if ref == "" {
-			ref = LocalID
-		}
-	}
-	res, err := m.Resolve(ctx, ref)
+	bot, err := m.q.GetBot(ctx, botID)
 	if err != nil {
 		return Resolved{}, err
 	}
-	return res, CheckRunnerAccess(ctx, m.q, botID, res.ID)
+	if bot.RunnerID == "" {
+		return Resolved{ID: LocalID, Name: LocalID, Kind: KindLocal}, nil
+	}
+	return ResolveRunner(ctx, m.q, bot.RunnerID)
 }
 
-// binding resolves runnerID for botID. Empty selects the environment of the bot, with
-// its sandbox. An explicit selection names local or a registered environment by ID or unique name.
-func (m *Manager) binding(ctx context.Context, botID, runnerID string) (binding, error) {
+// binding resolves runnerID for botID. Empty selects the Bot default.
+// An explicit selection names a registered environment or Local.
+func (m *Manager) binding(ctx context.Context, botID, runnerID string) (Spec, error) {
 	res, err := ResolveRunner(ctx, m.q, runnerID)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) || errors.Is(err, ErrAmbiguous) {
-			return binding{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
+			return Spec{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
 		}
-		return binding{}, err
+		return Spec{}, err
 	}
-	if res.ID == "" {
+	switch res.ID {
+	case "":
 		return m.botBinding(ctx, botID)
-	}
-	if err := CheckRunnerAccess(ctx, m.q, botID, res.ID); err != nil {
-		return binding{}, err
-	}
-	if res.ID == LocalID {
-		return binding{}, nil
+	case LocalID:
+		return Spec{}, nil
 	}
 	if !IsRegisteredKind(res.Kind) {
-		return binding{}, fmt.Errorf("%w: %s has unsupported environment kind %s", ErrUnavailable, res.Name, res.Kind)
+		return Spec{}, fmt.Errorf("%w: %s has unsupported environment kind %s", ErrUnavailable, res.Name, res.Kind)
 	}
-	return binding{spec: SpecFromRow(res.Row)}, nil
+	return SpecFromRow(res.Row), nil
 }
 
-func (m *Manager) botBinding(ctx context.Context, botID string) (binding, error) {
+func (m *Manager) botBinding(ctx context.Context, botID string) (Spec, error) {
 	row, err := m.q.GetBotBinding(ctx, botID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return binding{}, fmt.Errorf("bot %q not found", botID)
+		return Spec{}, fmt.Errorf("bot %q not found", botID)
 	}
 	if err != nil {
-		return binding{}, err
+		return Spec{}, err
 	}
 	if row.RunnerID == "" {
-		return binding{}, CheckRunnerAccess(ctx, m.q, botID, LocalID)
+		return Spec{}, nil
 	}
 	if row.FoundID == "" {
-		return binding{}, fmt.Errorf("%w: execution environment %s was removed", ErrUnavailable, row.RunnerID)
-	}
-	if err := CheckRunnerAccess(ctx, m.q, botID, row.FoundID); err != nil {
-		return binding{}, err
+		return Spec{}, fmt.Errorf("%w: execution environment %s was removed", ErrUnavailable, row.RunnerID)
 	}
 	spec := Spec{ID: row.FoundID, Kind: Kind(row.Kind), Config: row.Config, Secret: row.Secret, UpdatedAt: row.UpdatedAt}
-	return binding{spec: spec, sandboxID: row.RunnerSandboxID}, nil
+	return spec, nil
 }
 
 // stamp fingerprints spec and the backend identity, so a new machine enrollment or a forgotten
@@ -243,36 +218,23 @@ func (m *Manager) Open(ctx context.Context, botID, runnerID string) (Handle, err
 	if err != nil {
 		return nil, err
 	}
-	if bound.spec.ID == "" {
+	if bound.ID == "" {
 		l, err := m.local.open(ctx, botID)
 		if err != nil {
 			return nil, err
 		}
 		return stampedHandle{lease: l, stamp: localStamp}, nil
 	}
-	b, err := m.backend(bound.spec.Kind)
+	b, err := m.backend(bound.Kind)
 	if err != nil {
 		return nil, err
 	}
 	// Stamp before the open: an identity change during the open makes this handle stale, never fresh.
-	stamp, err := m.stamp(ctx, b, bound.spec)
+	stamp, err := m.stamp(ctx, b, bound)
 	if err != nil {
 		return nil, err
 	}
-	var l lease
-	if bound.spec.Kind == KindE2B && strings.TrimSpace(runnerID) != "" {
-		bot, getErr := m.q.GetBot(ctx, botID)
-		if getErr != nil {
-			return nil, getErr
-		}
-		if bot.RunnerID != bound.spec.ID {
-			l, err = m.e2b.openOverride(ctx, botID, bound.spec)
-		} else {
-			l, err = b.open(ctx, botID, bound.spec)
-		}
-	} else {
-		l, err = b.open(ctx, botID, bound.spec)
-	}
+	l, err := b.open(ctx, botID, bound)
 	if err != nil {
 		return nil, err
 	}
@@ -285,14 +247,14 @@ func (m *Manager) Stamp(ctx context.Context, botID, runnerID string) (string, er
 	if err != nil {
 		return "", err
 	}
-	if bound.spec.ID == "" {
+	if bound.ID == "" {
 		return localStamp, nil
 	}
-	b, err := m.backend(bound.spec.Kind)
+	b, err := m.backend(bound.Kind)
 	if err != nil {
 		return "", err
 	}
-	return m.stamp(ctx, b, bound.spec)
+	return m.stamp(ctx, b, bound)
 }
 
 // Status reports whether botID can use runnerID now: "available", "offline" for a
@@ -302,60 +264,10 @@ func (m *Manager) Status(ctx context.Context, botID, runnerID string) string {
 	if err != nil {
 		return "unavailable: " + err.Error()
 	}
-	if bound.spec.Kind == KindRunner && m.runners.online(bound.spec.ID) == nil {
+	if bound.Kind == KindRunner && m.runners.online(bound.ID) == nil {
 		return "offline"
 	}
 	return "available"
-}
-
-// CanResetBot reports whether botID's environment discards its files on reset.
-func (m *Manager) CanResetBot(ctx context.Context, botID string) (bool, error) {
-	bound, err := m.botBinding(ctx, botID)
-	if err != nil || bound.spec.ID == "" {
-		return false, err
-	}
-	b, err := m.backend(bound.spec.Kind)
-	if err != nil {
-		return false, err
-	}
-	return b.disposable(), nil
-}
-
-// ResetBot discards botID's state in its current environment when that environment is disposable.
-func (m *Manager) ResetBot(ctx context.Context, botID string) error {
-	bound, err := m.botBinding(ctx, botID)
-	if err != nil || bound.spec.ID == "" {
-		return err
-	}
-	b, err := m.backend(bound.spec.Kind)
-	if err != nil {
-		return err
-	}
-	if !b.disposable() {
-		return nil
-	}
-	return b.release(ctx, botID, bound.spec, bound.sandboxID)
-}
-
-// ReleaseBot tells the backend of an earlier environment that botID left it.
-// sandboxID is the bot's sandbox reference in that environment, or empty.
-func (m *Manager) ReleaseBot(ctx context.Context, botID, envID, sandboxID string) error {
-	if envID == "" {
-		return nil
-	}
-	envRow, err := m.q.GetRunner(ctx, envID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	spec := SpecFromRow(envRow)
-	b, err := m.backend(spec.Kind)
-	if err != nil {
-		return err
-	}
-	return b.release(ctx, botID, spec, sandboxID)
 }
 
 // Close disconnects the machines and closes the shared connections. Open leases fail after Close.
@@ -374,21 +286,4 @@ func SpecFromRow(row sqlc.Runner) Spec {
 		Secret:    row.Secret,
 		UpdatedAt: row.UpdatedAt,
 	}
-}
-
-// ReleaseDeletedBot releases the recorded sandbox without relying on a Bot row. It must not
-// report a missing Runner or unusable configuration as a successful remote deletion.
-func (m *Manager) ReleaseDeletedBot(ctx context.Context, botID, runnerID, sandboxID string) error {
-	if sandboxID == "" {
-		return nil
-	}
-	row, err := m.q.GetRunner(ctx, runnerID)
-	if err != nil {
-		return fmt.Errorf("load Runner for deleted Bot: %w", err)
-	}
-	spec := SpecFromRow(row)
-	if spec.Kind != KindE2B {
-		return errors.New("recorded sandbox requires an E2B Runner")
-	}
-	return m.e2b.releaseDeleted(ctx, botID, spec, sandboxID)
 }

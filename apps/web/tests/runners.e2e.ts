@@ -43,7 +43,7 @@ test("adds an Outbound Machine and waits for it in the same drawer", async ({ ap
   }
 });
 
-test("Quick Connect opens Machine and Sandbox setup directly", async ({ app, screen }) => {
+test("Quick Connect opens Machine setup directly", async ({ app, screen }) => {
   await app.open("/settings/runners");
   const quick = screen.getByRole("region", "Quick Connect");
   const dialog = screen.getByRole("dialog");
@@ -52,21 +52,6 @@ test("Quick Connect opens Machine and Sandbox setup directly", async ({ app, scr
   await quick.getByRole("button", /Connect a Machine/).tap();
   await expect(dialog.getByRole("heading", "Connect a Machine")).toBeVisible();
   await dialog.getByRole("button", "Close", { exact: true }).tap();
-
-  await screen.getByRole("button", "Add Runner").tap();
-  await quick.getByRole("button", /Sandbox/).tap();
-  await expect(dialog.getByRole("heading", "Sandbox", { exact: true })).toBeVisible();
-  await expect(dialog.getByRole("group", "Sandbox runtime")).toBeVisible();
-  await expect(dialog.getByText(/may incur charges/)).toBeVisible();
-  const cloud = dialog.getByRole("button", "E2B Cloud", { exact: true });
-  const local = dialog.getByRole("button", "Local Docker / VM", { exact: true });
-
-  await cloud.focus();
-  await cloud.press("ArrowRight");
-  await expect(local).toBeFocused();
-  await local.press("Space");
-  await expect(local).toHaveAttribute("aria-pressed", "true");
-  await expect(cloud).toHaveAttribute("aria-pressed", "false");
 });
 
 for (const [action, desc] of [
@@ -125,50 +110,6 @@ async function saveTestRunner(api: URL, runner: RunnerInput): Promise<string> {
   return (await saved.json()).id;
 }
 
-test("testing a Sandbox requires an explicit choice after the cost warning", async ({
-  app,
-  browser,
-  screen,
-}) => {
-  await browser.setViewport({ width: 390, height: 844 });
-  await app.open("/settings/general");
-  const api = new URL("/api/settings/runners", await browser.url());
-
-  const name = "Isolated Sandbox";
-  const id = await saveTestRunner(api, { name, kind: "e2b", config: { apiUrl: "http://127.0.0.1:1" } });
-  const endpoint = /\/api\/settings\/runners\/(?:[^/]+\/test|probe)$/;
-  let requests = 0;
-
-  try {
-    await browser.route(endpoint, (route) => {
-      requests++;
-
-      return route.continue();
-    });
-
-    await app.open("/settings/runners");
-    const icon = screen.getByRole("button", "Test " + name, { exact: true });
-    const dialog = screen.getByRole("dialog", "Edit " + name, { exact: true });
-    await expect(icon).toBeVisible();
-    expect(requests).toBe(0);
-    await icon.tap();
-    await expect(dialog).toBeVisible();
-    expect(requests).toBe(0);
-    await expect(dialog.getByText(/may incur charges/)).toBeVisible();
-    await dialog.getByRole("button", "Close", { exact: true }).tap();
-    await expect(dialog).not.toBeVisible();
-    expect(requests).toBe(0);
-
-    await icon.tap();
-    await dialog.getByRole("button", "Test connection", { exact: true }).tap();
-    await expect(dialog.getByText("Connection test failed", { exact: true })).toBeVisible();
-    expect(requests).toBe(1);
-  } finally {
-    await browser.unroute(endpoint);
-    await fetch(api + "/" + id, { method: "DELETE" });
-  }
-});
-
 test("Issues hides other connections and All restores them", async ({ app, browser, screen }) => {
   await app.open("/settings/general");
   const api = new URL("/api/settings/runners", await browser.url());
@@ -185,9 +126,9 @@ test("Issues hides other connections and All restores them", async ({ app, brows
     );
     ids.push(
       await saveTestRunner(api, {
-        name: "Filter Sandbox",
-        kind: "e2b",
-        config: { apiUrl: "http://127.0.0.1:1" },
+        name: "Filter SSH host",
+        kind: "ssh",
+        config: { host: "preview.example.test", user: "dev" },
       }),
     );
 
@@ -206,7 +147,7 @@ test("Issues hides other connections and All restores them", async ({ app, brows
   }
 });
 
-test("a new session can select a sandbox and shows a disconnected runner", async ({
+test("a new session can select an SSH host and shows a disconnected runner", async ({
   app,
   browser,
   screen,
@@ -214,13 +155,13 @@ test("a new session can select a sandbox and shows a disconnected runner", async
   await app.open("/b/default");
   const baseUrl = new URL(await browser.url()).origin;
 
-  const sandbox = await fetch(`${baseUrl}/api/settings/runners`, {
+  const sshHost = await fetch(`${baseUrl}/api/settings/runners`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      name: "Local test sandbox",
-      kind: "e2b",
-      config: { apiUrl: "http://127.0.0.1:1" },
+      name: "Test SSH host",
+      kind: "ssh",
+      config: { host: "preview.example.test", user: "dev" },
     }),
   });
 
@@ -230,24 +171,24 @@ test("a new session can select a sandbox and shows a disconnected runner", async
     body: JSON.stringify({ name: "Disconnected runner", kind: "runner" }),
   });
 
-  // A new Session can reuse a Bot's empty Session. Keep the sandbox selection private to this test.
+  // A new Session can reuse a Bot's empty Session. Keep the SSH selection private to this test.
   const owner = await fetch(baseUrl + "/api/bots", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ name: "Sandbox selection", provider: "faux", modelId: "echo" }),
+    body: JSON.stringify({ name: "SSH host selection", provider: "faux", modelId: "echo" }),
   });
 
   const { id: botId } = await owner.json();
   const sessions = baseUrl + "/api/bots/" + botId + "/sessions";
   const session = await fetch(sessions, { method: "POST" });
 
-  if (!sandbox.ok || !runner.ok || !session.ok)
+  if (!sshHost.ok || !runner.ok || !session.ok)
     throw new Error("Could not create session environment fixtures");
 
   const { id: sessionId }: { id: number } = await session.json();
-  const { id: sandboxId }: { id: string } = await sandbox.json();
+  const { id: sshHostId }: { id: string } = await sshHost.json();
   await app.open(`/b/${botId}/s/${sessionId}`);
-  await screen.getByRole("textbox", "Message Sandbox selection").waitFor();
+  await screen.getByRole("textbox", "Message SSH host selection").waitFor();
   const settingsToggle = screen.getByRole("button", "Session settings", { exact: true });
 
   if (await settingsToggle.isVisible()) await settingsToggle.click();
@@ -256,22 +197,22 @@ test("a new session can select a sandbox and shows a disconnected runner", async
   const picker = settings.getByRole("combobox", "Runner", { exact: true });
   const path = settings.getByLabel("Directory path");
   await path.fill("/tmp");
-  await picker.selectOption({ value: sandboxId });
+  await picker.selectOption({ value: sshHostId });
   await expect(path).toHaveValue("");
-  await expect(settings.getByText(/Local test sandbox · Bot workspace/)).toBeVisible();
+  await expect(settings.getByText(/Test SSH host · Bot workspace/)).toBeVisible();
   await picker.selectOption({ value: "" });
   await expect(path).toHaveValue("/tmp");
   await settings.getByRole("button", "Cancel").click();
   await screen.getByRole("button", "Session location", { exact: true }).click();
   await expect(path).toHaveValue("");
-  await picker.selectOption({ value: sandboxId });
+  await picker.selectOption({ value: sshHostId });
 
-  await expect(picker).toHaveValue(sandboxId);
+  await expect(picker).toHaveValue(sshHostId);
   await expect(settings.getByRole("option", "Disconnected runner (offline)")).toBeDisabled();
   await settings.getByRole("button", "Apply").click();
   await expect(settings).toHaveCount(0);
   const saved = await (await fetch(sessions + "/" + sessionId)).json();
-  expect(saved.runnerId).toBe(sandboxId);
+  expect(saved.runnerId).toBe(sshHostId);
   expect(saved.cwd).toBe("");
 });
 
@@ -378,7 +319,6 @@ test("a new Session inherits the Bot model level and SSH workdir", async ({ app,
     );
     await app.open("/b/" + copy.id + "/bot");
     await expectThink("High");
-    await expect(screen.getByRole("button", "Reset sandbox")).toHaveCount(0);
     await expect(screen.getByRole("link", "Manage Runners")).toHaveCount(0);
     await screen.getByRole("button", "Change model").tap();
     await browser.locator('[data-testid="thinking-level-slider"] [data-value="default"]').tap();

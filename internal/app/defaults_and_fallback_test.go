@@ -15,19 +15,15 @@ import (
 
 func TestUserCreatesReadyBotsFromTheDefaultBot(t *testing.T) {
 	t.Parallel()
-	// Given a fresh installation with an E2B environment.
-	fake := runnertest.NewFakeE2B(t, "e2b_live_secret")
+	// Given a fresh installation with an SSH machine.
+	ssh := runnertest.NewFakeSSH(t)
 	d := startDexWith(t, app.Config{
 		DataDir:    t.TempDir(),
-		E2BAPIURL:  fake.APIURL(),
-		E2BEnvdURL: fake.EnvdURL(),
+		SSHProgram: ssh.SSHProgram, Home: t.TempDir(),
 	})
 	var env apiRunner
 	d.must(t, http.MethodPost, "/api/settings/runners", map[string]any{
-		"name":   "Default Sandbox",
-		"kind":   "e2b",
-		"config": map[string]any{"template": "base", "timeoutSeconds": 300},
-		"secret": "e2b_live_secret",
+		"name": "Default SSH", "kind": "ssh", "config": map[string]any{"host": "default.example.test", "user": "dev"},
 	}, &env, http.StatusCreated)
 
 	// When the owner configures the default bot.

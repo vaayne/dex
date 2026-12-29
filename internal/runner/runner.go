@@ -16,8 +16,6 @@ const (
 	KindLocal Kind = "local"
 	// KindSSH runs tools and shell commands over a SSH pipe daemon connection.
 	KindSSH Kind = "ssh"
-	// KindE2B runs tools and shell commands inside an E2B sandbox.
-	KindE2B Kind = "e2b"
 	// KindRunner identifies an Outbound Machine. The host connects through dex-agent.
 	// Keep "runner" as the stored and API value.
 	KindRunner Kind = "runner"
@@ -25,7 +23,7 @@ const (
 
 // IsRegisteredKind reports whether a stored environment kind can be selected.
 func IsRegisteredKind(kind Kind) bool {
-	return kind == KindSSH || kind == KindE2B || kind == KindRunner
+	return kind == KindSSH || kind == KindRunner
 }
 
 // ErrInvalidPath is returned when a requested project or directory path fails validation.
@@ -81,16 +79,6 @@ type stampedHandle struct {
 
 func (h stampedHandle) Stamp() string { return h.stamp }
 
-// LeaseExpired reports that the provider confirmed that a disposable lease is
-// gone. A caller can reopen the same selection, but must not retry the failed operation.
-func LeaseExpired(h Handle) bool {
-	if wrapped, ok := h.(stampedHandle); ok {
-		l, ok := wrapped.lease.(interface{ expired() bool })
-		return ok && l.expired()
-	}
-	return false
-}
-
 // backend is one remote environment kind. Each method gets the stored spec of one environment.
 type backend interface {
 	// normalize validates spec and returns its normalized JSON config.
@@ -100,11 +88,6 @@ type backend interface {
 	open(ctx context.Context, botID string, spec Spec) (lease, error)
 	// changed runs after the row changed. cur is nil when the row was deleted.
 	changed(ctx context.Context, old Spec, cur *Spec) error
-	// release drops the bot's state in the environment: an environment switch, a deletion, or a reset.
-	// sandboxID is the bot's stored sandbox reference, or empty.
-	release(ctx context.Context, botID string, spec Spec, sandboxID string) error
-	// disposable reports that release discards the bot's files, so the user can reset the environment.
-	disposable() bool
 	// identity fingerprints the state of an environment beyond its stored spec that a lease
 	// depends on, such as a machine enrollment or a retired SSH connection. A change makes the
 	// stamp of every earlier handle stale. A lost connection that can come back must not change it.

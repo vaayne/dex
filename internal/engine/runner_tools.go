@@ -101,17 +101,6 @@ func runnerTool(cli CLITools, envs *environments, base *durable.ToolRegistration
 				// The Session environment already has the workdir, as for the native tools.
 				return base.Execute(ctx, args, api)
 			}
-			if envs.sourceID != nil {
-				source, err := sourceContext(ctx, api, envs.botID)
-				if err != nil {
-					return durable.ToolExecutionResult{}, err
-				}
-				id, err := envs.sourceID(ctx, source)
-				if err != nil {
-					return durable.ToolExecutionResult{}, err
-				}
-				ctx = runner.WithSession(ctx, id)
-			}
 			target, err := envs.byID(ctx, runnerID)
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
@@ -128,14 +117,7 @@ func runnerTool(cli CLITools, envs *environments, base *durable.ToolRegistration
 	reg.Name, reg.Description, reg.Parameters = name, description, schema
 	// CLI calls need the same behavior without a Harness call, so they use a buffer API.
 	cli.exposeRich(reg, ContextJSONTool{name: name, description: description, schema: schema}, base.Name == "read",
-		func(ctx context.Context, source TaskContext, args map[string]any) (durable.ToolExecutionResult, error) {
-			if envs.sourceID != nil {
-				id, err := envs.sourceID(ctx, source)
-				if err != nil {
-					return durable.ToolExecutionResult{}, err
-				}
-				ctx = runner.WithSession(ctx, id)
-			}
+		func(ctx context.Context, _ TaskContext, args map[string]any) (durable.ToolExecutionResult, error) {
 			return executeRunnerToolForCLI(ctx, args, envs, base)
 		})
 	return reg

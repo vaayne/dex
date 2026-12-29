@@ -6,8 +6,6 @@ import type {
   SshHostEntry,
 } from "../api/generated/types.gen";
 
-export type SandboxPreset = "cloud" | "local" | "custom";
-
 export const runnerIdPattern = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
 const reservedRunnerIds = new Set(["local", "probe", "ssh-config", "default", "new", "all"]);
@@ -55,51 +53,10 @@ export function slugifyRunnerId(name: string): string {
   return slug;
 }
 
-function isCustomE2BConfig(cfg: RunnerConfig): boolean {
-  return !!(cfg.apiUrl || cfg.domain || cfg.envdUrl);
-}
-
-function isLocalHostname(host: string): boolean {
-  const clean = host.trim().toLowerCase().replace(/\.+$/, "");
-
-  return clean === "localhost" || clean === "127.0.0.1" || clean === "::1" || clean.endsWith(".localhost");
-}
-
-function urlHostname(raw: string): string {
-  const expanded = raw.replaceAll("{sandboxId}", "sbx").replaceAll("{port}", "49983");
-
-  try {
-    return new URL(expanded).hostname;
-  } catch {
-    return "";
-  }
-}
-
-export function detectSandboxPreset(cfg: RunnerConfig): SandboxPreset {
-  if (!isCustomE2BConfig(cfg)) return "cloud";
-
-  if (
-    (cfg.apiUrl && isLocalHostname(urlHostname(cfg.apiUrl))) ||
-    (cfg.envdUrl && isLocalHostname(urlHostname(cfg.envdUrl))) ||
-    (cfg.domain && isLocalHostname(cfg.domain))
-  ) {
-    return "local";
-  }
-
-  return "custom";
-}
-
-// runnerKindBadge names how Dex reaches the environment. It never shows the stored
-// kind, because a kind names our transport and the user thinks in machines.
 export function runnerKindBadge(env: Pick<Runner, "kind" | "config">): string {
   if (env.kind === "ssh") return "Machine · SSH";
 
-  if (env.kind === "runner")
-    return env.config.transport === "tailcat" ? "Machine · Tailcat" : "Machine · Outbound";
-
-  const preset = detectSandboxPreset(env.config);
-
-  return `Sandbox · ${{ cloud: "E2B", local: "Local Docker / VM", custom: "Custom" }[preset]}`;
+  return env.config.transport === "tailcat" ? "Machine · Tailcat" : "Machine · Outbound";
 }
 
 export function runnerOptionLabel(env: Pick<Runner, "name" | "kind" | "config">): string {
@@ -111,13 +68,7 @@ export function runnerBotHint(env: Pick<Runner, "name" | "kind" | "config">): st
     return `Runs tools on ${env.name} over SSH (${formatSshTarget(env.config)}).`;
   }
 
-  if (env.kind === "runner") return `Runs tools on ${env.name} through dex-agent.`;
-
-  if (detectSandboxPreset(env.config) === "local") {
-    return `Runs tools in ${env.name}, a local sandbox.`;
-  }
-
-  return `Runs tools in ${env.name}, an E2B sandbox.`;
+  return `Runs tools on ${env.name} through dex-agent.`;
 }
 
 // machineAddress returns the canonical HTTPS origin of a machine listener, or null when the
@@ -177,27 +128,6 @@ export function formatResolvedSshHost(entry: SshHostEntry): string {
   const jump = entry.proxyJump ? ` via ${entry.proxyJump}` : "";
 
   return `${prefix}${host}${suffix}${jump}`;
-}
-
-export function formatSandboxRuntimeSummary(cfg: RunnerConfig): string {
-  if (cfg.apiUrl) return cfg.apiUrl;
-
-  if (cfg.domain) return `https://api.${cfg.domain}`;
-
-  if (cfg.envdUrl) return cfg.envdUrl;
-
-  return "E2B Cloud (e2b.app)";
-}
-
-export function formatSandboxDiskSummary(cfg: RunnerConfig): string {
-  const ws = cfg.workspaceDir || "/home/user/workspace";
-  const timeout = cfg.timeoutSeconds ?? 300;
-
-  if (cfg.autoPause === false) {
-    return `Ephemeral · ${ws} (wipes after ${timeout}s idle or reset)`;
-  }
-
-  return `Snapshot-persisted · ${ws} (pauses after ${timeout}s idle)`;
 }
 
 export function formatSshDiskSummary(cfg: RunnerConfig): string {
@@ -270,4 +200,10 @@ export function tailcatPath(status: Runner["runner"]): string | null {
   if (status.path === "derp") return "DERP relay";
 
   return "Path unknown";
+}
+
+function isLocalHostname(host: string): boolean {
+  const clean = host.trim().toLowerCase().replace(/\.+$/, "");
+
+  return clean === "localhost" || clean === "127.0.0.1" || clean === "::1" || clean.endsWith(".localhost");
 }

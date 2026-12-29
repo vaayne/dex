@@ -97,9 +97,6 @@ func (b runnerBackend) changed(ctx context.Context, old Spec, cur *Spec) error {
 	return b.runners.Revoke(ctx, old.ID)
 }
 
-// release keeps the machine workspace: the machine belongs to the user.
-func (runnerBackend) release(context.Context, string, Spec, string) error { return nil }
-func (runnerBackend) disposable() bool                                    { return false }
 func (b runnerBackend) identity(ctx context.Context, envID string) (string, error) {
 	return b.runners.identity(ctx, envID)
 }

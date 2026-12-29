@@ -46,7 +46,7 @@ Three hard boundaries keep the single process modular and recoverable:
    Outbox so slow clients or platform retries never block model runs.
 3. **Control Host vs Session Runner**: Memory, Vault decryption, and MCP stay
    on the control host. Shell commands and file tools run on each Session's
-   selected Runner (Local, SSH Machine, Outbound `dex-agent`, or E2B Sandbox)
+   selected Runner (Local, SSH Machine, or Outbound `dex-agent`)
    without silent fallback.
 
 ## Data ownership
@@ -247,10 +247,6 @@ The stdio bridge runs on the CLI host. Both HTTP routes check the same active
 turn grants. Neither an Owner cookie nor a Machine token authorizes a call.
 Dex checks MCP calls against native tool policies and Owner approvals. The
 CLI tools run with Full access outside this gate.
-[Docker Runners](../docker-runners.md) use the Outbound Machine protocol. An
-Owner-only control path provisions their containers on a dedicated management
-Runner. Bot bindings authorize runtime access to the resulting Runners.
-
 See [Runner selection](sessions.md#session-runners) and
 [tool environment and vault](skills-and-integrations.md#tool-environment-and-mcp).
 

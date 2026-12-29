@@ -34,26 +34,9 @@ func (h *handler) CreateTask(ctx context.Context, req api.CreateTaskRequestObjec
 	if b == nil {
 		return nil, errInvalid
 	}
-	var ephemeral *tasksvc.EphemeralRunnerConfig
-	if config := b.EphemeralRunner; config != nil {
-		if h.Token == "" {
-			return nil, tasksvc.ErrForbidden
-		}
-		if config.Enabled {
-			if config.Workdir != nil && *config.Workdir == "" {
-				return nil, errInvalid
-			}
-			ephemeral = &tasksvc.EphemeralRunnerConfig{Workdir: deref(config.Workdir)}
-			if config.CollaboratorBotIds != nil {
-				ephemeral.CollaboratorBotIDs = *config.CollaboratorBotIds
-			}
-		} else if config.Workdir != nil || config.CollaboratorBotIds != nil {
-			return nil, errInvalid
-		}
-	}
 	row, err := h.Tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{
 		AssigneeBotID: b.AssigneeBotId, Title: b.Title, Status: stringValue(b.Status), Note: deref(b.Note),
-		AcceptanceCriteria: deref(b.AcceptanceCriteria), EphemeralRunner: ephemeral,
+		AcceptanceCriteria: deref(b.AcceptanceCriteria),
 	})
 	if err != nil {
 		return nil, taskError(err)
@@ -63,45 +46,6 @@ func (h *handler) CreateTask(ctx context.Context, req api.CreateTaskRequestObjec
 		return nil, err
 	}
 	return api.CreateTask201JSONResponse(taskSummary(detail.Summary)), nil
-}
-
-func (h *handler) GetTaskEphemeralRunner(ctx context.Context, req api.GetTaskEphemeralRunnerRequestObject) (api.GetTaskEphemeralRunnerResponseObject, error) {
-	workspace, err := h.Tasks.RunnerWorkspace(ctx, req.TaskKey)
-	if err != nil {
-		return nil, taskError(err)
-	}
-	out := api.GetTaskEphemeralRunner200JSONResponse{CollaboratorBotIds: append([]string{}, workspace.Collaborators...)}
-	if workspace.Config.TaskID != "" {
-		out.Enabled, out.Workdir = true, new(workspace.Config.Workdir)
-	}
-	if workspace.Lease.RunnerID != "" {
-		item := workspace.Instance
-		out.Lease = &api.TaskRunnerLease{RunnerId: item.RunnerID, HostId: item.HostID,
-			Phase: api.TaskRunnerLeasePhase(item.Phase), State: item.State, Online: item.Online,
-			ReviewDeadline: nonzero(workspace.Lease.ReviewDeadline.Int64),
-		}
-	}
-	return out, nil
-}
-
-func (h *handler) DestroyTaskEphemeralRunner(ctx context.Context, req api.DestroyTaskEphemeralRunnerRequestObject) (api.DestroyTaskEphemeralRunnerResponseObject, error) {
-	if h.Token == "" {
-		return nil, tasksvc.ErrForbidden
-	}
-	if err := h.Tasks.DestroyRunner(ctx, req.TaskKey); err != nil {
-		return nil, taskError(err)
-	}
-	return api.DestroyTaskEphemeralRunner204Response{}, nil
-}
-
-func (h *handler) RemoveTaskRunnerCollaborator(ctx context.Context, req api.RemoveTaskRunnerCollaboratorRequestObject) (api.RemoveTaskRunnerCollaboratorResponseObject, error) {
-	if h.Token == "" {
-		return nil, tasksvc.ErrForbidden
-	}
-	if err := h.Tasks.RemoveRunnerCollaborator(ctx, req.TaskKey, req.BotId); err != nil {
-		return nil, taskError(err)
-	}
-	return api.RemoveTaskRunnerCollaborator204Response{}, nil
 }
 
 func (h *handler) GetTask(ctx context.Context, req api.GetTaskRequestObject) (api.GetTaskResponseObject, error) {

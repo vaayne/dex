@@ -361,7 +361,7 @@ HTTP proxies or follow redirects.
 The macOS desktop local workspace uses a random port on `127.0.0.1` and
 serves only the exact `/api/cli/mcp` path on that port. The workspace API and
 Web UI stay in process. Mobile local workspaces do not open a TCP listener and
-do not advertise the bridge. Catalog probes, SSH and E2B Runners also do not
+do not advertise the bridge. Catalog probes, SSH Runners also do not
 get the bridge.
 
 The catalog includes these platform tools when the native selection permits them:
@@ -550,11 +550,7 @@ directory run at the same time, so the prompt tells the parent to give each
 writing child separate files or directories. The tools are:
 
 - `session_new` creates a child and sends its first message. With `bot` (an ID
-  or a name) the child belongs to another bot. A Task delivery can open a child
-  in its temporary Docker workspace. The Assignee's Main can use `taskKey` to
-  open a review Session for a Task it manages. See
-  [Task ephemeral Runners](../docker-runners.md#task-ephemeral-runners) and
-  "Cross-bot sessions" below.
+  or a name) the child belongs to another bot. See "Cross-bot sessions" below.
 - `session_send` sends a message. An idle child starts a run. For a busy child,
   mode `steer` joins the current run after its current tool step, and mode
   `queue` (the default) runs after it.
@@ -943,8 +939,8 @@ job stopped. Before another turn, check artifacts and prior actions.
 ### Runner connections
 
 Tools run through [`internal/runner`](../../internal/runner) using the
-built-in `local` provider, a remote `ssh` connection, an `e2b`
-sandbox endpoint, or a machine service connection. The
+built-in `local` provider, a remote `ssh` connection,
+or a machine service connection. The
 [remote machine](../remote-machines.md) opens an outbound WebSocket to Dex
 behind the same HTTPS front as the web UI, and uses the public PiG execution API
 on the target. Enrollment trades a one-time code for a machine token; Dex stores
@@ -1012,11 +1008,7 @@ using a temporary `known_hosts` file for new SSH endpoints and reusing saved
 trust entries when the host and port match an existing Runner. When a remote
 SSH host key rotates, probes report `hostKeyChanged`, and
 `POST /api/settings/runners/{runnerId}/forget-host-key` clears the
-saved entry. For `e2b`, each Sandbox can select E2B Cloud or override
-`apiUrl`, `domain`, `envdUrl` (header-routed or `{sandboxId}`/`{port}`
-templates), and `autoPause`, with optional secrets on custom endpoints,
-HTTP `*.localhost` loopback dialing, `/timeout` + `GET /sandboxes/{id}` fallback
-when `/connect` is unsupported, and `uname -sm` platform detection. Memory tools
+saved entry. Memory tools
 (`memory_search`, `memory_read`, `memory_write`, `memory_edit`) stay bound to
 `<data dir>/memory/` on the control host. CLI tools must be
 logged in and run in the foreground with non-interactive options. Long work
@@ -1040,7 +1032,7 @@ Each session runs its command and file tools on one Runner.
 `sessions.runner_id` in `control.sqlite` is the source of truth. An empty
 value follows the bot's Runner (`bots.runner_id`). `local` or a registered
 Runner ID pins the selection even if the bot's Runner changes. The `runners`
-table stores registered SSH Machines, Outbound Machines, and E2B Sandboxes.
+table stores registered SSH Machines and Outbound Machines.
 `GET /api/bots/{botId}/runners` lists the available choices. Bots that use the same runner share its connection, not their
 workspaces. Calls on one Runner can overlap, including calls to the same files.
 Sequence dependent operations explicitly. SSH and runner
@@ -1056,7 +1048,7 @@ the `resources-v1` capability supply samples. During an idle update, the Agent
 declines resource polls. Work can still interrupt the update.
 The Agent reads host counters
 and the volume of its default Bot workspace root. The request cannot specify
-a path. Dex does not open a workspace, an SSH connection, or a Sandbox for
+a path. Dex does not open a workspace or an SSH connection for
 this operation. The browser keeps up to five minutes of CPU data on the page.
 It derives CPU use and network rates from successive samples on the same
 connection. A gap over 120 seconds or a move to the background breaks the series. Offline data is historical.
@@ -1095,16 +1087,6 @@ selected Runner and use the normal file tools. See [Skills](skills-and-integrati
 MCP servers keep their bot-level configuration and transport;
 selecting a Runner does not move them or grant access to new MCP tools.
 
-Sandbox presets are **E2B Cloud**, **Local Docker / VM**, and **Custom endpoint**.
-Local Docker / VM defaults to `autoPause: false` and `timeoutSeconds: 3600`.
-A Bot's default E2B Runner keeps its per-Bot Sandbox and auto-pause setting. An explicit selection of that same default uses the same lease.
-A non-default E2B selection uses a separate sandbox per open Bot and Runner.
-Dex deletes it on lease close. It expires rather than auto-pauses if Dex cannot
-close it. It does not survive a reload or restart; do not rely on it for
-persistent files. Operations renew its timeout while it is in use, including
-short commands. A confirmed expiry fails the operation without replay. Later
-work opens a fresh sandbox in the same selected Runner; old files do not
-carry over.
 Automations support explicit overrides for Local and SSH Machines only.
 
 Set `runnerId` before the first message with
@@ -1118,7 +1100,6 @@ The editor sends `expectedRunnerId` on project changes to distinguish Follow
 bot from an explicit selection. Both endpoints accept `expectedEffectiveRunnerId`
 to check the machine in the preview. A mismatch returns HTTP 409 before
 path resolution. Older callers can omit these checks.
-`POST /api/bots/{botId}/runner/reset` resets an idle Bot's E2B Sandbox.
 `session_new` takes `runnerId`. If omitted, a child of the same Bot uses the
 parent's Runner. A child of another Bot uses that Bot's Runner. `runner_list`
 returns Local and the registered Runners in `runners`, with ID, name, kind, and status, with
@@ -1144,10 +1125,7 @@ attachments when native execution has no record of them. Each message keeps
 its Session, request ID, receipt, source key, and order. After the change,
 dex retries admission on the new Runner. It does not copy files or change
 explicit Runner selections. Following Sessions and Automations clear their
-cwd and use the new workdir. Dex rejects a change with HTTP 409 if it
-would delete an E2B sandbox. The check covers the stored default binding
-and open non-default leases, including leases of idle Sessions.
-The check does not change explicit reset, expiry or shutdown behavior.
+cwd and use the new workdir.
 
 A per-Bot fence orders the change with native admission and operations that
 can start work with the current setting. The change fails fast with 409 if

@@ -36,9 +36,6 @@ func checkRunnerPairing(ctx context.Context, q *sqlc.Queries, workdir, provider 
 }
 
 func (s *Service) checkCLIWorkdir(ctx context.Context, botID, workdir, provider string, createdAt int64) error {
-	if err := runner.CheckRunnerAccess(ctx, s.q, botID, workdir); err != nil {
-		return err
-	}
 	if err := checkRunnerPairing(ctx, s.q, workdir, provider, createdAt); err != nil {
 		return err
 	}
@@ -66,7 +63,6 @@ func (s *Service) showRunnerWait(id int64, flag *atomic.Bool, waiting bool) {
 // waiters. The backoff also catches revocations that have no online event.
 func (s *Service) runUntilDispatch(ctx context.Context, request engine.CLIRequest, turn cliTurn, stream engine.CLIStream, anchor *string) (string, string) {
 	id := turn.session.ID
-	ctx = runner.WithSession(ctx, id)
 	waiting := &s.sessionGate(id).turnOffline
 	defer s.showRunnerWait(id, waiting, false)
 	target := request.Target
@@ -100,13 +96,7 @@ func (s *Service) runUntilDispatch(ctx context.Context, request engine.CLIReques
 // Recheck authority after opening the runtime. Commit before session.input so
 // a crash with no reply can never cause a second dispatch.
 func (s *Service) dispatchCLI(ctx context.Context, request engine.CLIRequest, turn cliTurn) error {
-	ctx = runner.WithSession(ctx, turn.session.ID)
 	workdir, provider := request.Target.RunnerID, turn.pin.RunnerID
-	for _, id := range []string{workdir, provider} {
-		if err := runner.CheckRunnerAccess(ctx, s.q, request.Ref.BotID, id); err != nil {
-			return err
-		}
-	}
 	if s.engine.RunnerOffline(ctx, request.Ref.BotID, workdir) || s.engine.RunnerOffline(ctx, request.Ref.BotID, provider) {
 		return outbound.ErrOffline
 	}
@@ -119,11 +109,6 @@ func (s *Service) dispatchCLI(ctx context.Context, request engine.CLIRequest, tu
 	defer func() { _ = tx.Rollback() }()
 	if err := checkAdmission(ctx, q, request.RequestID); err != nil {
 		return errCLIDispatchDenied
-	}
-	for _, id := range []string{workdir, provider} {
-		if err := runner.CheckRunnerAccess(ctx, q, request.Ref.BotID, id); err != nil {
-			return err
-		}
 	}
 	source, err := q.GetSubmission(ctx, request.RequestID)
 	if err != nil || source.ChannelRevoked != 0 {

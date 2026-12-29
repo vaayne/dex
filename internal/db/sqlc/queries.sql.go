@@ -189,7 +189,7 @@ func (q *Queries) CreateAutomationRun(ctx context.Context, arg CreateAutomationR
 const createBot = `-- name: CreateBot :one
 INSERT INTO bots (id, name, model_provider, model_id, thinking_level, fallback_provider, fallback_model_id, instructions, avatar, runner_id, cwd, created_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, name, model_provider, model_id, instructions, created_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, avatar
+RETURNING id, name, model_provider, model_id, instructions, created_at, runner_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, avatar
 `
 
 type CreateBotParams struct {
@@ -231,7 +231,6 @@ func (q *Queries) CreateBot(ctx context.Context, arg CreateBotParams) (Bot, erro
 		&i.Instructions,
 		&i.CreatedAt,
 		&i.RunnerID,
-		&i.RunnerSandboxID,
 		&i.FallbackProvider,
 		&i.FallbackModelID,
 		&i.ContextWindow,
@@ -686,7 +685,7 @@ func (q *Queries) GetAutomationRun(ctx context.Context, id string) (AutomationRu
 }
 
 const getBot = `-- name: GetBot :one
-SELECT id, name, model_provider, model_id, instructions, created_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, avatar FROM bots WHERE id = ?
+SELECT id, name, model_provider, model_id, instructions, created_at, runner_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, avatar FROM bots WHERE id = ?
 `
 
 func (q *Queries) GetBot(ctx context.Context, id string) (Bot, error) {
@@ -700,7 +699,6 @@ func (q *Queries) GetBot(ctx context.Context, id string) (Bot, error) {
 		&i.Instructions,
 		&i.CreatedAt,
 		&i.RunnerID,
-		&i.RunnerSandboxID,
 		&i.FallbackProvider,
 		&i.FallbackModelID,
 		&i.ContextWindow,
@@ -1617,7 +1615,7 @@ func (q *Queries) ListBotIDs(ctx context.Context) ([]string, error) {
 }
 
 const listBots = `-- name: ListBots :many
-SELECT id, name, model_provider, model_id, instructions, created_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, avatar FROM bots ORDER BY created_at, id
+SELECT id, name, model_provider, model_id, instructions, created_at, runner_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, avatar FROM bots ORDER BY created_at, id
 `
 
 // Startup starts channels for these bots.
@@ -1638,7 +1636,6 @@ func (q *Queries) ListBots(ctx context.Context) ([]Bot, error) {
 			&i.Instructions,
 			&i.CreatedAt,
 			&i.RunnerID,
-			&i.RunnerSandboxID,
 			&i.FallbackProvider,
 			&i.FallbackModelID,
 			&i.ContextWindow,
@@ -2580,7 +2577,6 @@ UPDATE bots SET
     avatar = ?8,
     context_window = ?9,
     cwd = ?10,
-    runner_sandbox_id = CASE WHEN runner_id = ?11 THEN runner_sandbox_id ELSE '' END,
     runner_id = ?11
 WHERE id = ?12
 `

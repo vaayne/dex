@@ -100,8 +100,6 @@ type DeleteBotOptions struct {
 type DeletedBot struct {
 	BotID            string
 	Name             string
-	RunnerID         string
-	RunnerSandboxID  string
 	LegacyVaultFiles []string
 }
 
@@ -130,8 +128,8 @@ func inspectBotDeletion(ctx context.Context, conn *sql.Tx, id string) (DeletedBo
 	if id == "default" {
 		return d, ErrDefaultBot
 	}
-	err := conn.QueryRowContext(ctx, `SELECT name, runner_id, runner_sandbox_id FROM bots WHERE id = ?`, id).
-		Scan(&d.Name, &d.RunnerID, &d.RunnerSandboxID)
+	err := conn.QueryRowContext(ctx, `SELECT name FROM bots WHERE id = ?`, id).
+		Scan(&d.Name)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, ErrBotMissing
 	}
@@ -187,8 +185,8 @@ func DeleteBotData(ctx context.Context, tx *sql.Tx, opts DeleteBotOptions) (Dele
 	if err != nil {
 		return d, err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO bot_deletions (bot_id, runner_id, runner_sandbox_id, legacy_vault_files, created_at)
-			VALUES (?, ?, ?, ?, ?)`, id, d.RunnerID, d.RunnerSandboxID, string(data), now)
+	_, err = tx.ExecContext(ctx, `INSERT INTO bot_deletions (bot_id, legacy_vault_files, created_at)
+			VALUES (?, ?, ?)`, id, string(data), now)
 	return d, err
 }
 

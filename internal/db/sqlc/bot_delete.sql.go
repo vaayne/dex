@@ -66,7 +66,7 @@ func (q *Queries) FinishBotDeletion(ctx context.Context, botID string) error {
 }
 
 const listBotDeletions = `-- name: ListBotDeletions :many
-SELECT bot_id, runner_id, runner_sandbox_id, legacy_vault_files, created_at, last_error FROM bot_deletions ORDER BY created_at, bot_id
+SELECT bot_id, legacy_vault_files, created_at, last_error FROM bot_deletions ORDER BY created_at, bot_id
 `
 
 func (q *Queries) ListBotDeletions(ctx context.Context) ([]BotDeletion, error) {
@@ -80,8 +80,6 @@ func (q *Queries) ListBotDeletions(ctx context.Context) ([]BotDeletion, error) {
 		var i BotDeletion
 		if err := rows.Scan(
 			&i.BotID,
-			&i.RunnerID,
-			&i.RunnerSandboxID,
 			&i.LegacyVaultFiles,
 			&i.CreatedAt,
 			&i.LastError,

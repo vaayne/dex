@@ -126,7 +126,6 @@ paths:
               schema: { $ref: "#/components/schemas/TaskSummary" }
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
-        "403": { $ref: "#/components/responses/Error" }
 
   /api/tasks/{taskKey}:
     parameters:
@@ -158,39 +157,6 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "412": { $ref: "#/components/responses/Error" }
-
-  /api/tasks/{taskKey}/ephemeral-runner:
-    parameters:
-      - $ref: "#/components/parameters/TaskKey"
-    get:
-      operationId: getTaskEphemeralRunner
-      responses:
-        "200":
-          description: Task Runner configuration and current lease.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/TaskEphemeralRunner" }
-        "404": { $ref: "#/components/responses/Error" }
-    delete:
-      operationId: destroyTaskEphemeralRunner
-      responses:
-        "204": { description: Current Task Runner destroyed or absent. }
-        "403": { $ref: "#/components/responses/Error" }
-        "404": { $ref: "#/components/responses/Error" }
-
-  /api/tasks/{taskKey}/ephemeral-runner/collaborators/{botId}:
-    parameters:
-      - $ref: "#/components/parameters/TaskKey"
-      - in: path
-        name: botId
-        required: true
-        schema: { type: string }
-    delete:
-      operationId: removeTaskRunnerCollaborator
-      responses:
-        "204": { description: Task Runner collaborator removed. }
-        "403": { $ref: "#/components/responses/Error" }
-        "404": { $ref: "#/components/responses/Error" }
 
   /api/tasks/{taskKey}/entries:
     parameters:
@@ -1106,113 +1072,6 @@ paths:
               schema: { $ref: "#/components/schemas/OarEvent" }
         default: { $ref: "#/components/responses/Error" }
 
-  /api/settings/docker-runners/hosts:
-    get:
-      operationId: listDockerRunnerHosts
-      description: Requires an authenticated Owner.
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/DockerRunnerHostList" }
-        default: { $ref: "#/components/responses/Error" }
-
-  /api/settings/docker-runners/hosts/{runnerId}:
-    parameters:
-      - $ref: "#/components/parameters/RunnerId"
-    put:
-      operationId: configureDockerRunnerHost
-      description: Requires an authenticated Owner.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/DockerRunnerHostInput" }
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/DockerRunnerHostInput" }
-        default: { $ref: "#/components/responses/Error" }
-
-  /api/settings/docker-runners:
-    get:
-      operationId: listDockerRunners
-      description: Requires an authenticated Owner.
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/DockerRunnerList" }
-        default: { $ref: "#/components/responses/Error" }
-    post:
-      operationId: createDockerRunner
-      description: Requires an authenticated Owner.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/DockerRunnerInput" }
-      responses:
-        "201":
-          description: Success.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/DockerRunnerInstance" }
-        default: { $ref: "#/components/responses/Error" }
-
-  /api/settings/docker-runners/{runnerId}:
-    parameters:
-      - $ref: "#/components/parameters/RunnerId"
-    get:
-      operationId: getDockerRunner
-      description: Requires an authenticated Owner.
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/DockerRunnerInstance" }
-        default: { $ref: "#/components/responses/Error" }
-    delete:
-      operationId: destroyDockerRunner
-      description: Requires an authenticated Owner.
-      responses:
-        "204":
-          description: Success.
-        default: { $ref: "#/components/responses/Error" }
-
-  /api/settings/docker-runners/{runnerId}/start:
-    parameters:
-      - $ref: "#/components/parameters/RunnerId"
-    post:
-      operationId: startDockerRunner
-      description: Requires an authenticated Owner.
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/DockerRunnerInstance" }
-        default: { $ref: "#/components/responses/Error" }
-
-  /api/settings/docker-runners/{runnerId}/stop:
-    parameters:
-      - $ref: "#/components/parameters/RunnerId"
-    post:
-      operationId: stopDockerRunner
-      description: Requires an authenticated Owner.
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/DockerRunnerInstance" }
-        default: { $ref: "#/components/responses/Error" }
-
   /api/settings/runners:
     get:
       operationId: listRunners
@@ -1972,28 +1831,6 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
-  /api/bots/{botId}/runner/reset:
-    parameters:
-      - in: path
-        name: botId
-        required: true
-        schema: { type: string }
-    post:
-      operationId: resetBotRunner
-      description: >
-        Kills any persisted E2B sandbox for an idle bot, clears its sandbox ID,
-        and releases open resources so the next turn provisions a fresh sandbox.
-      responses:
-        "200":
-          description: Reset completed.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Ok" }
-        "400": { $ref: "#/components/responses/Error" }
-        "404": { $ref: "#/components/responses/Error" }
-        "409": { $ref: "#/components/responses/Error" }
-        default: { $ref: "#/components/responses/Error" }
-
   /api/bots/{botId}/sessions/main:
     parameters:
       - in: path
@@ -2196,7 +2033,7 @@ paths:
         Selects the Runner of a session before its first message. Its command and file tools
         use that Runner. An empty runnerId follows the bot's default. The selection clears
         the project directory unless cwd specifies a project on the selected Runner.
-        Specify Local or a registered Machine or Sandbox. An invalid
+        Specify Local or a registered Machine. An invalid
         selection returns 400. A started Session returns 409. A read-only Session returns 403.
       requestBody:
         required: true
@@ -4538,6 +4375,7 @@ components:
           ],
         }
     TaskCreate:
+      additionalProperties: false
       type: object
       required: [assigneeBotId, title]
       properties:
@@ -4546,38 +4384,6 @@ components:
         assigneeBotId: { type: string }
         acceptanceCriteria: { type: string, maxLength: 32000 }
         note: { type: string, maxLength: 32000 }
-        ephemeralRunner: {
-          $ref: "#/components/schemas/TaskEphemeralRunnerInput",
-        }
-    TaskEphemeralRunnerInput:
-      type: object
-      required: [enabled]
-      properties:
-        enabled: { type: boolean }
-        workdir: { type: string }
-        collaboratorBotIds: { type: array, items: { type: string } }
-    TaskEphemeralRunner:
-      type: object
-      required: [enabled, collaboratorBotIds]
-      properties:
-        enabled: { type: boolean }
-        workdir: { type: string }
-        collaboratorBotIds: { type: array, items: { type: string } }
-        lease: { $ref: "#/components/schemas/TaskRunnerLease" }
-    TaskRunnerLease:
-      type: object
-      required: [runnerId, hostId, phase, state, online]
-      properties:
-        runnerId: { type: string }
-        hostId: { type: string }
-        phase: { type: string, enum: [creating, ready, deleting] }
-        state: { type: string }
-        online: { type: boolean }
-        reviewDeadline: {
-          type: integer,
-          format: int64,
-          description: Unix time in milliseconds.,
-        }
     TaskUpdate:
       type: object
       properties:
@@ -6276,73 +6082,9 @@ components:
         connectToken: { type: string }
         serviceAccountToken: { type: string }
 
-    DockerRunnerHostInput:
-      type: object
-      required: [imageId, origin]
-      properties:
-        imageId: {
-          type: string,
-          description: Full local Docker image ID,
-          pattern: "^sha256:[0-9a-f]{64}$",
-        }
-        origin: {
-          type: string,
-          description: HTTPS origin for outbound pairing and connections,
-        }
-    DockerRunnerHost:
-      type: object
-      required: [runnerId, name, online, imageId, origin, instanceCount]
-      properties:
-        runnerId: { type: string }
-        name: { type: string }
-        online: { type: boolean }
-        imageId: { type: string }
-        origin: { type: string }
-        instanceCount: { type: integer, format: int64 }
-    DockerRunnerHostCandidate:
-      type: object
-      required: [runnerId, name]
-      properties:
-        runnerId: { type: string }
-        name: { type: string }
-    DockerRunnerHostList:
-      type: object
-      required: [hosts, candidates]
-      properties:
-        hosts:
-          type: array
-          items: { $ref: "#/components/schemas/DockerRunnerHost" }
-        candidates:
-          type: array
-          items: { $ref: "#/components/schemas/DockerRunnerHostCandidate" }
-    DockerRunnerInput:
-      type: object
-      required: [hostId]
-      properties:
-        hostId: { type: string }
-    DockerRunnerInstance:
-      type: object
-      required: [runnerId, hostId, containerId, phase, state, online]
-      properties:
-        runnerId: { type: string }
-        hostId: { type: string }
-        containerId: { type: string }
-        phase: { type: string, enum: [creating, ready, deleting] }
-        state: {
-          type: string,
-          description: Docker state or unknown when ownership or availability cannot be verified,
-        }
-        online: { type: boolean }
-    DockerRunnerList:
-      type: object
-      required: [runners]
-      properties:
-        runners:
-          type: array
-          items: { $ref: "#/components/schemas/DockerRunnerInstance" }
     RunnerKind:
       type: string
-      enum: [ssh, e2b, runner]
+      enum: [ssh, runner]
 
     RunnerConfig:
       type: object
@@ -6356,12 +6098,6 @@ components:
           type: boolean
           description: Starts the remote SSH runtime and captures environment variables through the user's login shell ($SHELL -l). Defaults to true when omitted.
         workspaceDir: { type: string }
-        apiUrl: { type: string }
-        domain: { type: string }
-        envdUrl: { type: string }
-        template: { type: string }
-        timeoutSeconds: { type: integer }
-        autoPause: { type: boolean }
 
     RunnerDesktop:
       type: object
@@ -6487,7 +6223,7 @@ components:
         config: { $ref: "#/components/schemas/RunnerConfig" }
         secret:
           type: string
-          description: Write-only secret. Required for E2B Cloud; optional for custom E2B endpoints. Empty or omitted on update keeps the saved secret.
+          description: Write-only secret. Empty or omitted on update keeps the saved secret.
 
     RunnerProbeInput:
       type: object

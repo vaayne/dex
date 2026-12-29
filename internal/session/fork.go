@@ -139,11 +139,6 @@ func (s *Service) fork(ctx context.Context, conv sqlc.Session, entryID int64, be
 		return sqlc.Session{}, err
 	}
 	from, to := effectiveRunner(bot, conv.RunnerID), effectiveRunner(bot, runnerID)
-	for _, id := range []string{from, to} {
-		if err := runner.CheckRunnerAccess(runner.WithSession(ctx, 0), s.q, conv.BotID, id); err != nil {
-			return sqlc.Session{}, err
-		}
-	}
 	cwd := conv.Cwd
 	if from != to {
 		cwd = ""

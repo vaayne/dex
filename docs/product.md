@@ -30,7 +30,7 @@ Bots can use external model providers and run commands on other machines.
 - Send [attachments](dev/files.md#attachments) and receive files that a Bot
   publishes as artifacts.
 - Use [skills, MCP servers, and secrets](dev/skills-and-integrations.md) to
-  configure what Bots can do. Select a Local, Machine, or Sandbox
+  configure what Bots can do. Select a Local or Machine
   [Runner](dev/sessions.md#session-runners) for file and command tools.
 
 ## Non-goals

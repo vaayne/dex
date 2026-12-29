@@ -71,8 +71,8 @@ storage, and execution boundaries.
 
 - **Runner**: A machine where tools and commands execute. **Local** uses the
   control host. A **Machine** uses SSH or an Outbound connection from
-  `dex-agent`. A **Sandbox** uses E2B Cloud, Local Docker / VM, or a custom
-  endpoint. Each Runner has a **Bot workspace**, the default directory of the
+  `dex-agent`.
+  Each Runner has a **Bot workspace**, the default directory of the
   Bot on that Runner.
 - **Location model**: The Bot workdir pairs a Runner and a Project. A Session can override both. The
   model can change without a change to the workdir. An OAR provider selects

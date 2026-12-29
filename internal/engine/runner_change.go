@@ -2,12 +2,9 @@ package engine
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/vaayne/dex/harness/durable"
-
-	"github.com/vaayne/dex/internal/runner"
 )
 
 // RunnerChangeIdle checks the native state of botID before its default Runner changes. It reads
@@ -40,7 +37,7 @@ func (a *Bots) RunnerChangeIdle(ctx context.Context, botID string, pinned map[in
 		}
 		return fmt.Errorf("%w: the bot is not open, so its native queue cannot be checked", ErrBusy)
 	}
-	// Tracking keeps ResetBot and CloseBot from releasing the resource during the reads.
+	// Tracking keeps CloseBot from releasing the resource during the reads.
 	a.trackLocked(botID)
 	a.mu.Unlock()
 	defer a.end(botID)
@@ -95,8 +92,6 @@ func checkRunnerResourcesIdle(ctx context.Context, res *botResources, pinned map
 	return ctx.Err()
 }
 
-var ErrSandboxLoss = errors.New("settings were not saved because changing the Bot Runner would delete an existing E2B sandbox and its files")
-
 // CommitRunnerChange excludes new opens while the settings writer checks the
 // persistent binding. An old runtime can remain open until idle after a change.
 func (a *Bots) CommitRunnerChange(ctx context.Context, botID string, commit func() error) error {
@@ -125,11 +120,6 @@ func (a *Bots) CommitRunnerChange(ctx context.Context, botID string, commit func
 	defer e.mu.Unlock()
 	if len(e.opening) > 0 || e.retired {
 		return ErrBusy
-	}
-	for _, lease := range e.leases {
-		if lease.Handle.Kind() == runner.KindE2B && !runner.LeaseExpired(lease.Handle) {
-			return ErrSandboxLoss
-		}
 	}
 	if err := commit(); err != nil {
 		return err

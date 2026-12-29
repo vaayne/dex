@@ -17,7 +17,7 @@
     .dex-ext-zh-stage.main { border: 2px solid #265aac; background: #f8fafc; }
     .dex-ext-zh-stage small { display: block; font-size: 10px; font-weight: 400; color: #676f7e; margin-top: 3px; line-height: 1.4; }
     .dex-ext-zh-arrow { text-align: center; font-size: 14px; font-weight: 700; color: #265aac; line-height: 1; }
-    .dex-ext-zh-runners { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 6px; }
+    .dex-ext-zh-runners { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 6px; }
     .dex-ext-zh-rchip { padding: 4px 5px; background: #e7e1dc; border: 1px solid #5b6b8c; border-radius: 3px; font-size: 9.5px; font-weight: 600; text-align: center; color: #1f2937; }
     .dex-ext-zh-foot { margin-top: 12px; padding: 8px 14px; border-radius: 5px; background: #daeedd; border: 1px solid #5b6b8c; text-align: center; font-size: 11px; color: #1f2937; }
     .dex-ext-zh-foot b { color: #1f7a33; }
@@ -36,7 +36,7 @@
         <div class="dex-ext-zh-chead">核心 · PiG Agent Loop（按 Session 运行）</div>
         <div class="dex-ext-zh-stage">1. 组装上下文<small>Bot 指令 + Project（cwd 与 AGENTS.md）+ 共享/私有 memory/ Git + 生效的 Skills 与 MCP 工具定义</small></div>
         <div class="dex-ext-zh-arrow">↓</div>
-        <div class="dex-ext-zh-stage main">2. 模型推理 ↔ 工具循环<small>OAR CLI 可在本地或 Machine 运行 · Dex 检查 MCP 权限 · 工具在绑定的 Runner 执行：</small><div class="dex-ext-zh-runners"><div class="dex-ext-zh-rchip">Local</div><div class="dex-ext-zh-rchip">SSH</div><div class="dex-ext-zh-rchip">dex-agent</div><div class="dex-ext-zh-rchip">E2B</div></div></div>
+        <div class="dex-ext-zh-stage main">2. 模型推理 ↔ 工具循环<small>OAR CLI 可在本地或 Machine 运行 · Dex 检查 MCP 权限 · 工具在绑定的 Runner 执行：</small><div class="dex-ext-zh-runners"><div class="dex-ext-zh-rchip">Local</div><div class="dex-ext-zh-rchip">SSH</div><div class="dex-ext-zh-rchip">dex-agent</div></div></div>
         <div class="dex-ext-zh-arrow">↓</div>
         <div class="dex-ext-zh-stage">3. 结算提交与热重载<small>结算时自动 commit memory/ 与 skills/ Git 变更；MCP / Vault / Skill 配置变更在 Bot 空闲时重载生效</small></div>
       </div>

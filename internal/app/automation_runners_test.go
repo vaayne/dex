@@ -23,16 +23,12 @@ type routineRunner struct {
 // selected environment, a removed one skips the run, and a reused session never changes machine.
 func TestUserRunsAutomationsInSelectedRunners(t *testing.T) {
 	sshFix := runnertest.NewFakeSSH(t)
-	fake := runnertest.NewFakeE2B(t, "e2b_routine_secret")
-	d := startDexWith(t, app.Config{DataDir: t.TempDir(), Home: t.TempDir(), SSHProgram: sshFix.SSHProgram, E2BAPIURL: fake.APIURL(), E2BEnvdURL: fake.EnvdURL()})
-	var remoteEnv, sandbox apiRunner
+	d := startDexWith(t, app.Config{DataDir: t.TempDir(), Home: t.TempDir(), SSHProgram: sshFix.SSHProgram})
+	var remoteEnv apiRunner
 	d.must(t, http.MethodPost, "/api/settings/runners", map[string]any{
 		"name": "remote-box", "kind": "ssh", "config": map[string]any{"host": "remote.internal", "user": "dev"},
 	}, &remoteEnv, http.StatusCreated)
 	d.must(t, http.MethodPost, "/api/settings/runners/"+remoteEnv.ID+"/test", nil, nil)
-	d.must(t, http.MethodPost, "/api/settings/runners", map[string]any{
-		"name": "sandbox-r", "kind": "e2b", "config": map[string]any{"template": "base", "timeoutSeconds": 300}, "secret": "e2b_routine_secret",
-	}, &sandbox, http.StatusCreated)
 	d.setModel(t, "bash")
 	const marker = `printf %s "${REMOTE_SSH_MARKER:-local}"`
 	routine := func(name, runnerID string) map[string]any {
@@ -52,10 +48,8 @@ func TestUserRunsAutomationsInSelectedRunners(t *testing.T) {
 		return run
 	}
 
-	// When a routine selects an E2B or a missing environment, then it is refused.
-	for _, env := range []string{sandbox.ID, "missing"} {
-		d.must(t, http.MethodPost, "/api/bots/default/automations", routine("Refused", env), nil, http.StatusBadRequest)
-	}
+	// When a routine selects a missing environment, then it is refused.
+	d.must(t, http.MethodPost, "/api/bots/default/automations", routine("Refused", "missing"), nil, http.StatusBadRequest)
 
 	// When a routine selects remote-box, then its runs use the SSH host.
 	body := routine("Remote", remoteEnv.ID)
