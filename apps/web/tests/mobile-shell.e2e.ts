@@ -175,6 +175,15 @@ test("phone workspace keeps the two tabs above the end of the Board list", async
   await expect(screen.getByRole("menuitem", "Automations")).toHaveCount(0);
   await expect(screen.getByRole("menuitem", "Main chat")).toHaveCount(0);
 
+  await browser.evaluate(async () => {
+    const menu = document.querySelector<HTMLElement>('[role="menu"]');
+    const popup = menu?.closest<HTMLElement>('[data-slot="dropdown-menu-content"]') ?? menu;
+
+    if (popup) {
+      await Promise.allSettled(popup.getAnimations({ subtree: true }).map((animation) => animation.finished));
+    }
+  });
+
   const menuItemHeights = await browser.evaluate(() =>
     Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).map(
       (item) => item.getBoundingClientRect().height,
