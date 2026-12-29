@@ -562,12 +562,11 @@ type SubscriptionArticle struct {
 }
 
 type SystemSetting struct {
-	ID             int64         `json:"id"`
-	UpdateChannel  string        `json:"update_channel"`
-	ContextWindow  sql.NullInt64 `json:"context_window"`
-	ProviderGroups string        `json:"provider_groups"`
-	PreviewDomain  string        `json:"preview_domain"`
-	PreviewConsole string        `json:"preview_console"`
+	ID               int64         `json:"id"`
+	UpdateChannel    string        `json:"update_channel"`
+	ContextWindow    sql.NullInt64 `json:"context_window"`
+	ProviderGroups   string        `json:"provider_groups"`
+	RequireOwnerAuth int64         `json:"require_owner_auth"`
 }
 
 type TailcatServer struct {

@@ -181,12 +181,12 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		if configured {
 			return nil, errors.Join(errors.New("owner authentication is required for Docker management hosts"), conn.Close())
 		}
-		legacyPreview, err := q.GetLegacyPreviewSettings(ctx)
+		required, err := q.RequiresOwnerAuth(ctx)
 		if err != nil {
 			return nil, errors.Join(err, conn.Close())
 		}
-		if legacyPreview.PreviewDomain != "" || legacyPreview.PreviewConsole != "" {
-			return nil, errors.Join(errors.New("legacy preview settings require --require-token; remove any wildcard proxy route and clear preview_domain and preview_console before disabling authentication"), conn.Close())
+		if required != 0 {
+			return nil, errors.Join(errors.New("this workspace requires owner authentication; start Dex with --require-token"), conn.Close())
 		}
 	}
 	err = q.CreateBotIfMissing(ctx, sqlc.CreateBotIfMissingParams{

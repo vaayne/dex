@@ -463,21 +463,22 @@ hosts to the normal Dex console handler.
    expiry, and revoke or remove the dedicated wildcard TLS certificate (keep
    the console certificate intact).
 4. Stop Dex and take a consistent backup of its data directory, including
-   `control.sqlite`. Upgrade and restart Dex **with
-   `--require-token` kept enabled**. Dex refuses to start without
-   `--require-token` while legacy `preview_domain` or `preview_console` values
-   remain non-empty in `control.sqlite`, preventing silent downgrade to an
-   unauthenticated listener.
+   `control.sqlite`. Keep that backup for rollback. Upgrade and restart Dex
+   with `--require-token` enabled. The upgrade discards both saved preview
+   settings. If either held a value, the workspace keeps a permanent Owner
+   authentication requirement and refuses to start without token authentication.
 
 **Rollback:**
 
 1. Keep the wildcard proxy route disabled at the edge and leave its DNS and
    certificate withdrawn.
-2. Stop Dex and back up the current data directory to preserve writes made
-   since the upgrade. Check that the previous binary supports the current
-   database. Use the current data if it is compatible. Restore the consistent
-   pre-upgrade backup only if required. Plan how to recover newer writes from
-   the current backup before switching data directories.
+2. Stop Dex and preserve a separate, consistent backup of the upgraded
+   data directory, including writes made since the upgrade. Use the
+   pre-upgrade backup in a separate data directory for the previous binary.
+   The upgraded database has removed columns that previous builds can
+   query, and those builds cannot enforce the stored authentication
+   requirement. Plan how to recover newer writes before putting the restored
+   instance into service.
 3. Start the previous binary with `--require-token` enabled. Verify that the
    primary console Host still requires a token for protected routes and works
    with a valid token. Test legacy host isolation at the Dex loopback listener

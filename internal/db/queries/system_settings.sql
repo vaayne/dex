@@ -22,5 +22,5 @@ SELECT provider_groups FROM system_settings WHERE id = 1;
 -- name: SetProviderGroups :exec
 UPDATE system_settings SET provider_groups = ? WHERE id = 1;
 
--- name: GetLegacyPreviewSettings :one
-SELECT preview_domain, preview_console FROM system_settings WHERE id = 1;
+-- name: RequiresOwnerAuth :one
+SELECT require_owner_auth FROM system_settings WHERE id = 1;

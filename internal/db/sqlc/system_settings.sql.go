@@ -33,22 +33,6 @@ func (q *Queries) GetContextWindow(ctx context.Context) (sql.NullInt64, error) {
 	return context_window, err
 }
 
-const getLegacyPreviewSettings = `-- name: GetLegacyPreviewSettings :one
-SELECT preview_domain, preview_console FROM system_settings WHERE id = 1
-`
-
-type GetLegacyPreviewSettingsRow struct {
-	PreviewDomain  string `json:"preview_domain"`
-	PreviewConsole string `json:"preview_console"`
-}
-
-func (q *Queries) GetLegacyPreviewSettings(ctx context.Context) (GetLegacyPreviewSettingsRow, error) {
-	row := q.db.QueryRowContext(ctx, getLegacyPreviewSettings)
-	var i GetLegacyPreviewSettingsRow
-	err := row.Scan(&i.PreviewDomain, &i.PreviewConsole)
-	return i, err
-}
-
 const getProviderGroups = `-- name: GetProviderGroups :one
 SELECT provider_groups FROM system_settings WHERE id = 1
 `
@@ -74,6 +58,17 @@ func (q *Queries) GetSystemSettings(ctx context.Context) (GetSystemSettingsRow, 
 	var i GetSystemSettingsRow
 	err := row.Scan(&i.ID, &i.UpdateChannel)
 	return i, err
+}
+
+const requiresOwnerAuth = `-- name: RequiresOwnerAuth :one
+SELECT require_owner_auth FROM system_settings WHERE id = 1
+`
+
+func (q *Queries) RequiresOwnerAuth(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, requiresOwnerAuth)
+	var require_owner_auth int64
+	err := row.Scan(&require_owner_auth)
+	return require_owner_auth, err
 }
 
 const setContextWindow = `-- name: SetContextWindow :exec

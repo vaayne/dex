@@ -9,28 +9,46 @@ import (
 
 	"github.com/vaayne/dex/internal/app"
 	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/host/service"
 )
 
-func TestUserUpgradesLegacyPreviewSettingsAndKeepsAuthAndChatWorking(t *testing.T) {
+func TestUserKeepsAuthenticatedChatWithoutServicePreview(t *testing.T) {
 	t.Parallel()
 
-	// Given a control database upgraded from a release that saved preview_domain and preview_console.
+	// Given a workspace with a persisted Owner authentication requirement.
 	dataDir := t.TempDir()
 	conn, err := db.Open(t.Context(), filepath.Join(dataDir, "control.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.ExecContext(t.Context(), `UPDATE system_settings SET preview_domain = 'preview.example.test', preview_console = 'https://dex.example.test' WHERE id = 1`); err != nil {
+	if _, err := conn.ExecContext(t.Context(), `UPDATE system_settings SET require_owner_auth = 1 WHERE id = 1`); err != nil {
 		_ = conn.Close()
-		t.Fatalf("seed legacy preview columns: %v", err)
+		t.Fatalf("require workspace authentication: %v", err)
 	}
 	if err := conn.Close(); err != nil {
 		t.Fatal(err)
 	}
 
-	// When Dex starts with token authentication enabled.
-	const token = "test-upgrade-token"
-	d := startDexWith(t, app.Config{DataDir: dataDir, Token: token, RequireToken: true})
+	// Dex refuses unauthenticated starts even when the previous start also failed.
+	requireAuth := func() {
+		t.Helper()
+		a, err := app.Start(t.Context(), app.Config{DataDir: dataDir, FakeModel: true})
+		if a != nil {
+			_ = a.Close()
+		}
+		if err == nil || !strings.Contains(err.Error(), "this workspace requires owner authentication") {
+			t.Fatalf("app.Start without token error = %v, want workspace authentication refusal", err)
+		}
+	}
+	requireAuth()
+	requireAuth()
+
+	// When Dex starts with token authentication enabled, the existing token flow works.
+	d := startDexWith(t, app.Config{DataDir: dataDir, RequireToken: true})
+	token, err := service.StoredToken(t.Context(), dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	d.srv.Client().Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		cloned := req.Clone(req.Context())
 		cloned.Header.Set("Authorization", "Bearer "+token)
@@ -110,48 +128,15 @@ func TestUserUpgradesLegacyPreviewSettingsAndKeepsAuthAndChatWorking(t *testing.
 		}
 		return false
 	})
+
+	d.stop()
+	requireAuth()
 }
 
-func TestUserCannotStartWithoutTokenWhenLegacyPreviewColumnsExist(t *testing.T) {
+func TestUserCanStartFreshWorkspaceOnLoopbackWithoutToken(t *testing.T) {
 	t.Parallel()
-
-	for _, tc := range []struct {
-		name    string
-		domain  string
-		console string
-	}{
-		{name: "domain_and_console", domain: "preview.example.test", console: "https://dex.example.test"},
-		{name: "domain_only", domain: "preview.example.test"},
-		{name: "console_only", console: "https://dex.example.test"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			// Given a legacy control database with saved preview_domain or preview_console.
-			dataDir := t.TempDir()
-			conn, err := db.Open(t.Context(), filepath.Join(dataDir, "control.sqlite"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := conn.ExecContext(t.Context(), `UPDATE system_settings SET preview_domain = ?, preview_console = ? WHERE id = 1`, tc.domain, tc.console); err != nil {
-				_ = conn.Close()
-				t.Fatalf("seed legacy preview columns: %v", err)
-			}
-			if err := conn.Close(); err != nil {
-				t.Fatal(err)
-			}
-
-			// When Dex starts on loopback without --require-token or a token.
-			a, err := app.Start(t.Context(), app.Config{DataDir: dataDir, FakeModel: true})
-			if a != nil {
-				_ = a.Close()
-			}
-
-			// Then startup is refused instead of silently opening an unauthenticated listener.
-			if err == nil || !strings.Contains(err.Error(), "--require-token") {
-				t.Fatalf("app.Start without token error = %v, want --require-token refusal", err)
-			}
-		})
-	}
+	d := startDex(t, t.TempDir(), "")
+	d.must(t, http.MethodGet, "/api/bots", nil, nil)
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
