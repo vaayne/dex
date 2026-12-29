@@ -1487,7 +1487,7 @@ test("Board keeps its controls available when planning tasks fail to load", asyn
   await browser.route(/\/api\/tasks\?/, (route) => route.abort());
   await app.open("/board");
   await expect(screen.getByText("Could not load tasks", { exact: true })).toBeVisible();
-  await expect(screen.getByRole("searchbox", "Search tasks")).toBeEnabled();
+  await expect(screen.getByRole("searchbox", "Search tasks and sessions")).toBeEnabled();
   await expect(screen.getByRole("combobox", "Filter Board by Bot")).toBeEnabled();
 });
 

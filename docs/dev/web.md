@@ -55,11 +55,12 @@ state from the Runner list. The user can close the drawer while Dex waits.
 
 ## Board and Session navigation
 
-Board (`/board`) is a single-column Task and Attention workspace across Bots.
-It shows the KPI strip, Bot filter, search, `QuickAddTask`, **Needs you**,
-**In progress**, **Waiting**, **Up Next**, **Updates**, and collapsed
-**Completed**. Opening `/sessions` redirects to `/board` with its Bot and query
-filters.
+Board (`/board`) is a single-column Task, Session, and Attention workspace
+across Bots. It shows the KPI strip, Bot filter, shared search,
+`QuickAddTask`, **Needs you**, **In progress**, **Waiting**, **Up Next**,
+**Updates**, standalone **Sessions** (with expandable child sessions), and
+collapsed **Completed**, without nesting a second Board drawer trigger.
+Opening `/sessions` redirects to `/board` with its Bot and query filters.
 
 Task details (`/board/$taskKey`) use a spacious 7:3 desktop layout (`≥ 64rem`):
 structured **Result**, **Goal**, and **Acceptance criteria** sit above a
@@ -71,8 +72,11 @@ Task context bar with status and an `Open Task Timeline` link.
 The Chat rail docks at 1024 px and above with a fine pointer and at least
 840 px of space beside the left sidebar. Its default width is 320 px. Users
 can set a width from 280 to 480 px. The layout reserves 512 px for Chat.
-On narrow windows Board opens from the Chat header into a right drawer. On
-phones it opens into a bottom drawer. Chat titles are static at all widths.
+On narrow windows Board opens from `More` → `Board` in the Chat header into a
+right drawer. On phones it opens from `More` → `Board` into a bottom sheet
+drawer. Chat titles are static at all widths, and no viewport renders a
+separate side-by-side `PanelRight` icon button or standalone `Board` text
+button next to `More`.
 The global count comes from Board. The Chat rail or drawer owns the Board
 indicator when available. The left navigation shows the count when the desktop
 rail is closed. On phones the Board tab shows it on the other root pages.
@@ -103,8 +107,10 @@ The Board, Sessions, Artifacts, Automations, and Integrations pages handle
 their own list navigation. Chat gives focus to the Composer after a Session
 change. Escape stops generation only when no overlay has focus or is open.
 
-The header's unified `More` menu is identical on Web and native: `Artifacts`,
-`Remote desktop: <Runner>` when available, `Automations`, and `Bot settings`.
+The header's unified `More` menu is shared across desktop, tablet, phone Web,
+and native clients: a single `Board` toggle entry (with no duplicate `Sessions`
+item), `New session`, `Main chat` (when not on Main), `Bot settings`,
+`Automations`, `Artifacts`, and (on phones) `Remote desktop` when available.
 Artifacts opens `/artifacts?bot=<current Bot>`. The Workspace sidebar opens
 the shared `/artifacts` directory. On Bot sub-pages the header shows a breadcrumb instead of the
 Chat title trigger or rail toggle and omits chat-only actions.

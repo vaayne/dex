@@ -1,7 +1,7 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, Search } from "lucide-react";
+import { ChevronDown, ChevronRight, GitBranch, Search } from "lucide-react";
 import { listBotsOptions, listTasksOptions } from "../api/generated/@tanstack/react-query.gen";
 import type { AutomationResultSummary, Bot, TaskSummary } from "../api/generated/types.gen";
 import { NeedsYouRows, RowBot, RowTime, rowLinkClass } from "../components/board-rows";
@@ -14,13 +14,14 @@ import { ReviewSummary } from "../components/task-review";
 import { Button } from "../components/ui/button";
 import { Input, fieldClass } from "../components/ui/input";
 import { StatusBadge } from "../components/ui/status-badge";
-import { WorkContext } from "../components/work-state";
+import { WorkContext, useWorkQuery } from "../components/work-state";
 import { ResultUpdateError, useBatchResults, useDismissResults } from "../lib/automation-results";
 import { attentionItems, boardAttentionOptions, heldEventsOptions } from "../lib/board-attention";
 import { nextBoardFocusIndex } from "../lib/board-keyboard";
+import { useNow } from "../lib/clock";
 import { isEditable, isPlainKey, hasOpenOverlay } from "../lib/keyboard";
-import { cancelHoverPrefetch, prefetchTask, scheduleHoverPrefetch } from "../lib/prefetch";
-import { type WorkBot } from "../lib/session-rail";
+import { cancelHoverPrefetch, prefetchSession, prefetchTask, scheduleHoverPrefetch } from "../lib/prefetch";
+import { workLink, workView, type WorkBot, type WorkBranchView, type WorkRow } from "../lib/session-rail";
 import {
   briefPreview,
   taskPrimaryStatus,
@@ -100,9 +101,15 @@ export function BoardPage({
 
   const bot = filter.bot || undefined;
   const term = filter.query.trim().toLowerCase();
+  const now = useNow();
 
   const botList = useQuery(listBotsOptions());
-  const bots = botList.data?.bots.filter((candidate): candidate is WorkBot => !!candidate.id) ?? [];
+
+  const bots = useMemo(
+    () => botList.data?.bots.filter((candidate): candidate is WorkBot => !!candidate.id) ?? [],
+    [botList.data?.bots],
+  );
+
   const botById = new Map<string | undefined, Bot>(bots.map((item) => [item.id, item]));
 
   const botOf = (id: string): RowBotIdentity => {
@@ -114,6 +121,25 @@ export function BoardPage({
   const summary = useQuery(boardAttentionOptions());
   const held = useQuery(heldEventsOptions());
   const tasks = useQuery(listTasksOptions({ query: { includeClosed: true } }));
+
+  const { page: workPage, loading: workLoading, error: workError, refetch: refetchWork } = useWorkQuery(true);
+
+  const work = useMemo(() => workView(bots, workPage, now), [bots, workPage, now]);
+
+  const standaloneSessions = useMemo(() => {
+    const seen = new Set<string>();
+    const list: WorkBranchView[] = [];
+
+    for (const group of Object.values(work.groups)) {
+      for (const branch of group) {
+        if (branch.root.task || !branch.root.session || seen.has(branch.root.key)) continue;
+        seen.add(branch.root.key);
+        list.push(branch);
+      }
+    }
+
+    return list;
+  }, [work.groups]);
 
   const allWorkspaceTasks = tasks.data?.tasks ?? [];
   const botTasks = bot ? allWorkspaceTasks.filter((item) => item.assigneeBotId === bot) : allWorkspaceTasks;
@@ -182,9 +208,9 @@ export function BoardPage({
     groups.upNextReady.length > 0 ||
     results.length > 0;
 
-  const completedExpanded = completedOverride ?? !hasOpenWork;
+  const completedExpanded = completedOverride ?? (!hasOpenWork && standaloneSessions.length === 0);
 
-  const hasAnyContent = hasOpenWork || groups.completed.length > 0;
+  const hasAnyContent = hasOpenWork || groups.completed.length > 0 || standaloneSessions.length > 0;
 
   const loadingAttention = summary.isPending || held.isPending;
   const kpiReady = tasks.isSuccess;
@@ -236,8 +262,8 @@ export function BoardPage({
                 ref={searchInputRef}
                 data-board-search=""
                 type="search"
-                aria-label="Search tasks"
-                placeholder="Search tasks"
+                aria-label="Search tasks and sessions"
+                placeholder="Search tasks and sessions"
                 className="pl-8 max-sm:min-h-11 pointer-coarse:min-h-11"
                 value={filter.query}
                 onChange={(event) => {
@@ -380,7 +406,68 @@ export function BoardPage({
             </BoardSection>
           ) : null}
 
-          {tasks.isSuccess && summary.isSuccess && held.isSuccess && !hasAnyContent ? (
+          {workError ? (
+            <Failure title="Could not load sessions" error={workError} retry={() => void refetchWork()} />
+          ) : null}
+
+          {standaloneSessions.length > 0 ? (
+            <BoardSection
+              title="Sessions"
+              count={standaloneSessions.length}
+              footer={
+                !term && (work.extra > 0 || filter.limit > 5) ? (
+                  <div className="flex items-center justify-center gap-2">
+                    {work.extra > 0 ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="text-xs text-muted-foreground max-sm:min-h-11 pointer-coarse:min-h-11"
+                        disabled={workLoading}
+                        onClick={() => setFilter({ ...filter, limit: Math.max(30, filter.limit * 2) })}
+                      >
+                        Show more · {work.extra}
+                      </Button>
+                    ) : null}
+                    {filter.limit > 5 ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="text-xs text-muted-foreground max-sm:min-h-11 pointer-coarse:min-h-11"
+                        onClick={() => setFilter({ ...filter, limit: 5 })}
+                      >
+                        Show less
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null
+              }
+            >
+              {standaloneSessions.map((branch) => {
+                const expanded =
+                  filter.expanded[branch.root.key] ??
+                  (Boolean(term) || branch.children.some((child) => child.needs));
+
+                return (
+                  <BoardSessionBranch
+                    key={branch.root.key}
+                    branch={branch}
+                    expanded={expanded}
+                    onToggleExpanded={() =>
+                      setFilter({
+                        ...filter,
+                        expanded: { ...filter.expanded, [branch.root.key]: !expanded },
+                      })
+                    }
+                    botOf={botOf}
+                  />
+                );
+              })}
+            </BoardSection>
+          ) : null}
+
+          {tasks.isSuccess && summary.isSuccess && held.isSuccess && !workLoading && !hasAnyContent ? (
             <p className="py-6 text-center text-sm text-muted-foreground">
               {term ? "No matching items." : "All caught up."}
             </p>
@@ -744,6 +831,142 @@ function TaskRow({ task, bot, muted = false }: { task: TaskSummary; bot: RowBotI
           </span>
         ))}
       </Link>
+    </li>
+  );
+}
+
+function sessionDotClass(row: WorkRow, signal: boolean) {
+  if (signal) return "size-2 shrink-0 rounded-full bg-blue-solid";
+
+  if (row.needs) return "size-2 shrink-0 rounded-full bg-orange-solid";
+
+  if (row.beacon === "running" || row.active) return "size-2 shrink-0 rounded-full bg-green-solid";
+
+  return "size-2 shrink-0 rounded-full bg-muted-foreground/35";
+}
+
+function BoardSessionBranch({
+  branch,
+  expanded,
+  onToggleExpanded,
+  botOf,
+}: {
+  branch: WorkBranchView;
+  expanded: boolean;
+  onToggleExpanded: () => void;
+  botOf: (id: string) => RowBotIdentity;
+}) {
+  const { root, children } = branch;
+  const signal = root.unread || (!expanded && children.some((child) => child.unread));
+  const hoverKey = `board-session:${root.key}`;
+
+  return (
+    <li>
+      <div className="flex min-w-0 items-center gap-1">
+        <Link
+          {...workLink(root)}
+          data-board-row
+          onPointerEnter={() => {
+            if (root.session)
+              scheduleHoverPrefetch(hoverKey, () => prefetchSession(root.bot.id, root.session!.id));
+          }}
+          onPointerLeave={() => cancelHoverPrefetch(hoverKey)}
+          onPointerDown={() => {
+            if (root.session) prefetchSession(root.bot.id, root.session.id);
+          }}
+          className={cn(
+            rowLinkClass,
+            "flex-1 max-sm:flex-wrap max-sm:gap-x-2 max-sm:gap-y-1 max-sm:py-2.5 dex-touch:flex-wrap dex-touch:gap-x-2 dex-touch:gap-y-1",
+          )}
+        >
+          <span
+            aria-hidden
+            className={cn(sessionDotClass(root, signal), "max-sm:order-2 dex-touch:order-2")}
+          />
+          <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground max-sm:order-1 max-sm:basis-full max-sm:line-clamp-2 max-sm:whitespace-normal dex-touch:order-1 dex-touch:basis-full dex-touch:line-clamp-2 dex-touch:whitespace-normal">
+            {root.title}
+          </span>
+          {root.label && root.badgeStatus ? (
+            <span className="max-sm:order-2 dex-touch:order-2">
+              <StatusBadge status={root.badgeStatus} tone={root.badgeTone} label={root.label} size="sm" />
+            </span>
+          ) : null}
+          <span className="flex shrink-0 items-center gap-2 max-sm:order-3 max-sm:ml-auto dex-touch:order-3">
+            <RowBot bot={botOf(root.bot.id)} />
+            <RowTime at={root.updatedAt} />
+          </span>
+        </Link>
+        {children.length > 0 ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-label={`${root.title}, ${children.length} child ${children.length === 1 ? "session" : "sessions"}`}
+            aria-expanded={expanded}
+            onClick={onToggleExpanded}
+            className="h-8 shrink-0 gap-1 rounded-dex-row px-2 text-xs tabular-nums text-muted-foreground hover:text-foreground max-sm:h-11 max-sm:min-w-11 pointer-coarse:h-11 pointer-coarse:min-w-11"
+          >
+            <GitBranch className="size-3.5" aria-hidden />
+            {children.length}
+            <ChevronRight
+              className={cn("size-3.5 transition-transform", expanded && "rotate-90")}
+              aria-hidden
+            />
+          </Button>
+        ) : null}
+      </div>
+      {expanded && children.length > 0 ? (
+        <ul className="mb-2 ml-4 space-y-0.5 border-l-2 border-border/70 pl-2">
+          {children.map((child) => {
+            const childHoverKey = `board-session:${child.key}`;
+
+            return (
+              <li key={child.key}>
+                <Link
+                  {...workLink(child)}
+                  data-board-row
+                  onPointerEnter={() => {
+                    if (child.session)
+                      scheduleHoverPrefetch(childHoverKey, () =>
+                        prefetchSession(child.bot.id, child.session!.id),
+                      );
+                  }}
+                  onPointerLeave={() => cancelHoverPrefetch(childHoverKey)}
+                  onPointerDown={() => {
+                    if (child.session) prefetchSession(child.bot.id, child.session.id);
+                  }}
+                  className={cn(
+                    rowLinkClass,
+                    "min-h-9 py-1.5 max-sm:flex-wrap max-sm:gap-x-2 max-sm:gap-y-1 max-sm:py-2 dex-touch:flex-wrap",
+                  )}
+                >
+                  <span
+                    aria-hidden
+                    className={cn(sessionDotClass(child, child.unread), "max-sm:order-2 dex-touch:order-2")}
+                  />
+                  <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground/90 max-sm:order-1 max-sm:basis-full max-sm:line-clamp-2 max-sm:whitespace-normal">
+                    {child.title}
+                  </span>
+                  {child.label && child.badgeStatus ? (
+                    <span className="max-sm:order-2 dex-touch:order-2">
+                      <StatusBadge
+                        status={child.badgeStatus}
+                        tone={child.badgeTone}
+                        label={child.label}
+                        size="sm"
+                      />
+                    </span>
+                  ) : null}
+                  <span className="flex shrink-0 items-center gap-2 max-sm:order-3 max-sm:ml-auto dex-touch:order-3">
+                    <RowBot bot={botOf(child.bot.id)} />
+                    <RowTime at={child.updatedAt} />
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
     </li>
   );
 }

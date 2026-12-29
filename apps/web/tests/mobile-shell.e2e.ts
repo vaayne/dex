@@ -170,12 +170,15 @@ test("phone workspace keeps the four tabs above the end of the Board list", asyn
       .filter({ hasText: /^Needs you/ })
       .first(),
   ).toBeVisible();
-  await screen.getByRole("button", "Collapse Board", { exact: true }).click();
+  await screen.getByRole("button", "More", { exact: true }).click();
+  await screen.getByRole("menuitem", { name: /^Board(?: |$)/ }).click();
   await expect(workspace.getByRole("link", /^Board, .+ attention$/)).toBeVisible();
 
   await browser.setViewport({ width: 800, height: 900 });
-  const entry = screen.getByRole("button", { name: /^Board(?: |$)/ });
-  await expect(entry).toHaveText(/^Board \d/);
+  await expect(screen.getByRole("button", { name: /^Board(?: |$)/ })).toHaveCount(0);
+  await screen.getByRole("button", "More", { exact: true }).click();
+  await expect(screen.getByRole("menuitem", { name: /^Board \d/ })).toBeVisible();
+  await browser.keyboard.press("Escape");
   await expect(workspace.getByRole("link", "Board", { exact: true })).toBeVisible();
   await app.open("/settings");
   await expect(workspace.getByRole("link", /^Board, .+ attention$/)).toBeVisible();
@@ -447,7 +450,7 @@ test("thin macOS shell reserves title bar space, expands narrow rail safely, and
 
   const hideSidebar = screen.getByRole("button", "Hide sidebar", { exact: true });
   const searchButton = screen.getByRole("button", "Search workspace", { exact: true });
-  const switcherButton = screen.getByRole("button", { name: "Collapse Board", exact: true });
+  const switcherButton = screen.getByRole("button", { name: "More", exact: true });
 
   // When macOS reports host titlebar geometry (both standard 52pt and legacy 48pt),
   // traffic lights, sidebar toggle, and main titlebar share one horizontal centerline,

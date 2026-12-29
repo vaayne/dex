@@ -47,6 +47,7 @@ import { StatusBadge } from "./ui/status-badge";
 import { BoardAttentionControls } from "./board-rows";
 import { attentionItems, boardAttentionOptions, heldEventsOptions } from "../lib/board-attention";
 import { useDismissResults, useReadResults } from "../lib/automation-results";
+import { ShellContext } from "./page";
 import { WorkContext } from "./work-state";
 
 type SessionRailProps = {
@@ -110,6 +111,8 @@ export function SessionRail({
     consumedSearchRef,
   } = useContext(WorkContext)!;
 
+  const { phone } = useContext(ShellContext);
+  const mobileDrawer = Boolean(drawer && phone);
   const searchInput = useRef<HTMLInputElement>(null);
   const searchButton = useRef<HTMLButtonElement>(null);
   const focusSearchOnOpen = useRef(false);
@@ -517,22 +520,24 @@ export function SessionRail({
           <h2 className="shrink-0 font-display text-xl font-semibold">Board</h2>
         )}
         <div className="ml-auto flex min-w-0 items-center gap-0.5">
-          <select
-            aria-label="Filter Board by Bot"
-            className={cn(
-              fieldClass,
-              "h-7 min-w-16 max-w-24 shrink rounded-dex-field px-1.5 text-xs max-sm:h-10 pointer-coarse:h-10",
-            )}
-            value={filter.bot}
-            onChange={(event) => setFilter({ ...filter, bot: event.target.value, limit: 5 })}
-          >
-            <option value="">All bots</option>
-            {bots.map((bot) => (
-              <option key={bot.id} value={bot.id}>
-                {bot.name}
-              </option>
-            ))}
-          </select>
+          {!mobileDrawer ? (
+            <select
+              aria-label="Filter Board by Bot"
+              className={cn(
+                fieldClass,
+                "h-7 min-w-16 max-w-24 shrink rounded-dex-field px-1.5 text-xs max-sm:h-11 pointer-coarse:h-11",
+              )}
+              value={filter.bot}
+              onChange={(event) => setFilter({ ...filter, bot: event.target.value, limit: 5 })}
+            >
+              <option value="">All bots</option>
+              {bots.map((bot) => (
+                <option key={bot.id} value={bot.id}>
+                  {bot.name}
+                </option>
+              ))}
+            </select>
+          ) : null}
           <Button
             ref={searchButton}
             type="button"
@@ -552,7 +557,7 @@ export function SessionRail({
               }
             }}
             className={cn(
-              "size-7 shrink-0 text-muted-foreground hover:text-foreground max-sm:size-10 pointer-coarse:size-10",
+              "size-7 shrink-0 text-muted-foreground hover:text-foreground max-sm:size-11 pointer-coarse:size-11",
               searchOpen && "bg-accent text-foreground",
             )}
           >
@@ -562,7 +567,7 @@ export function SessionRail({
             <Button
               variant="ghost"
               size="sm"
-              className="h-7 shrink-0 gap-0.5 px-1 text-xs text-muted-foreground max-sm:h-10 max-sm:px-1.5 pointer-coarse:h-10 pointer-coarse:px-1.5"
+              className="h-7 shrink-0 gap-0.5 px-1 text-xs text-muted-foreground max-sm:h-11 max-sm:px-2 pointer-coarse:h-11 pointer-coarse:px-2"
               aria-label={readLabel}
               title={readLabel}
               disabled={seen.isPending || readResults.isPending}
@@ -588,7 +593,7 @@ export function SessionRail({
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  className="size-7 shrink-0 max-sm:size-10 pointer-coarse:size-10"
+                  className="size-7 shrink-0 max-sm:size-11 pointer-coarse:size-11"
                   aria-label="New task or session"
                 />
               }
@@ -634,7 +639,7 @@ export function SessionRail({
               to="/board"
               aria-label="Expand Board to full page"
               title="Expand Board to full page"
-              className="inline-flex size-7 shrink-0 items-center justify-center rounded-dex-field hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-sm:size-10 pointer-coarse:size-10"
+              className="inline-flex size-7 shrink-0 items-center justify-center rounded-dex-field hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-sm:size-11 pointer-coarse:size-11"
               onClick={(event) => {
                 const href = window.location.pathname + window.location.search;
 
@@ -649,7 +654,7 @@ export function SessionRail({
             <Button
               variant="ghost"
               size="icon-sm"
-              className="size-7 shrink-0 max-sm:size-10 pointer-coarse:size-10"
+              className="size-7 shrink-0 max-sm:size-11 pointer-coarse:size-11"
               aria-label="Close Board"
               onClick={onNavigate}
             >
@@ -658,6 +663,23 @@ export function SessionRail({
           ) : null}
         </div>
       </div>
+      {mobileDrawer ? (
+        <div data-session-rail-mobile-filter="" className="mx-3 mb-2">
+          <select
+            aria-label="Filter Board by Bot"
+            className={cn(fieldClass, "h-11 w-full rounded-dex-field px-2.5 text-sm")}
+            value={filter.bot}
+            onChange={(event) => setFilter({ ...filter, bot: event.target.value, limit: 5 })}
+          >
+            <option value="">All bots</option>
+            {bots.map((bot) => (
+              <option key={bot.id} value={bot.id}>
+                {bot.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : null}
       {searchOpen ? (
         <div id="board-rail-search" className="relative mx-3 mb-2">
           <Search

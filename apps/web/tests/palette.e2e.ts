@@ -59,7 +59,8 @@ test("Command J focuses Board search the first time a narrow Chat opens the draw
   await browser.setViewport({ width: 800, height: 900 });
   await app.open("/b/default");
   const drawer = screen.getByRole("dialog", "Board");
-  await expect(screen.getByRole("button", { name: /^Board(?: |$)/ })).toBeVisible();
+  await expect(screen.getByRole("button", "More", { exact: true })).toBeVisible();
+  await expect(screen.getByRole("button", { name: /^Board(?: |$)/ })).toHaveCount(0);
   await expect(drawer).toBeHidden();
 
   await browser.keyboard.press("Meta+j");
@@ -119,14 +120,19 @@ test("tablet Board drawer finds history beyond Recent, returns to Main, and phon
   await title.click();
   const drawer = screen.getByRole("dialog", "Board");
   await expect(drawer).toBeHidden();
-  const entry = screen.getByRole("button", { name: /^Board(?: |$)/ });
-  await entry.click();
+
+  const openBoardFromMore = async () => {
+    await screen.getByRole("button", "More", { exact: true }).click();
+    await screen.getByRole("menuitem", { name: /^Board(?: |$)/ }).click();
+  };
+
+  await openBoardFromMore();
   await drawer.getByRole("combobox").selectOption({ value: bot.id });
   await expect(drawer.getByRole("link", new RegExp(historyTitle))).toHaveCount(0);
   await drawer.getByRole("link", /Recent chat 5/).click();
   await expect(browser).toHaveURL(paths[5]!);
 
-  await entry.click();
+  await openBoardFromMore();
   await expect(drawer.getByRole("searchbox")).toHaveCount(0);
   await drawer.getByRole("button", "Search Board").click();
   const search = drawer.getByRole("searchbox");
@@ -135,17 +141,21 @@ test("tablet Board drawer finds history beyond Recent, returns to Main, and phon
   await drawer.getByRole("link", new RegExp(historyTitle)).click();
   await expect(browser).toHaveURL(paths[0]!);
 
-  await entry.click();
+  await openBoardFromMore();
   await expect(search).toHaveValue(historyTitle);
   await drawer.getByRole("link", `Back to ${bot.name} Main`).click();
   await expect(browser).toHaveURL(main);
-  await entry.click();
+  await openBoardFromMore();
   await drawer.getByRole("button", "New task or session").click();
   await screen.getByRole("button", `New session · ${bot.name}`).click();
   await expect(browser).toHaveURL(new RegExp(`${main}/s/\\d+$`));
 
   await browser.setViewport({ width: 390, height: 844 });
-  await expect(entry).toHaveCount(0);
+  await expect(screen.getByRole("button", { name: /^Board(?: |$)/ })).toHaveCount(0);
+  await openBoardFromMore();
+  await expect(drawer).toBeVisible();
+  await drawer.getByRole("button", "Close Board", { exact: true }).click();
+  await expect(drawer).toBeHidden();
   await screen.getByRole("button", "More", { exact: true }).click();
   await screen.getByRole("menuitem", "Main chat").click();
   await expect(browser).toHaveURL(main);
@@ -167,7 +177,7 @@ test("clearing a query carried from full-page Board keeps rail and drawer search
   // Desktop docked rail: query set on /board leaves searchExpanded=false in WorkContext.
   await browser.setViewport({ width: 1440, height: 900 });
   await app.open("/board");
-  const fullSearch = screen.getByRole("searchbox", "Search tasks");
+  const fullSearch = screen.getByRole("searchbox", "Search tasks and sessions");
   await fullSearch.fill("carried-query");
 
   // Navigate in-app to Dex chat so WorkContext preserves filter.query with searchExpanded=false.
@@ -198,14 +208,15 @@ test("clearing a query carried from full-page Board keeps rail and drawer search
   // Narrow drawer: query carried from /board stays mounted on first Escape without closing the drawer.
   await browser.setViewport({ width: 800, height: 900 });
   await app.open("/board");
-  await screen.getByRole("searchbox", "Search tasks").fill("drawer-carried");
+  await screen.getByRole("searchbox", "Search tasks and sessions").fill("drawer-carried");
   await browser.keyboard.press("Meta+k");
   const paletteInput = browser.locator("[cmdk-input]");
   await paletteInput.fill("Dex");
   await paletteInput.press("Enter");
   await expect(browser).toHaveURL("/b/default");
 
-  await screen.getByRole("button", { name: /^Board(?: |$)/ }).click();
+  await screen.getByRole("button", "More", { exact: true }).click();
+  await screen.getByRole("menuitem", { name: /^Board(?: |$)/ }).click();
   const drawer = screen.getByRole("dialog", "Board");
   const drawerSearch = drawer.getByRole("searchbox");
   await expect(drawerSearch).toHaveValue("drawer-carried");

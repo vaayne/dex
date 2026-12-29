@@ -440,7 +440,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
         else {
           work.setSearchRequest((value) => value + 1);
 
-          if (!boardRoot && !(chat && !phone)) void router.navigate({ to: "/board" });
+          if (!boardRoot && !chat) void router.navigate({ to: "/board" });
         }
 
         break;
