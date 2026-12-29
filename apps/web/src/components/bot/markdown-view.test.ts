@@ -222,11 +222,38 @@ test.each([
     const html = renderToStaticMarkup(createElement(Markdown, { text, user: true }));
 
     expect(html).toContain("&lt;p&gt;");
-    expect(html.match(/<p\b/g)).toHaveLength(1);
-    expect(html.indexOf("&lt;p&gt;") < html.indexOf("<p")).toBe(first);
+    expect(html.match(/<p\b/g)).toHaveLength(2);
+    expect(html.indexOf("&lt;p&gt;") < html.indexOf("</p>")).toBe(first);
     expect(html.match(/<a\b/g) ?? []).toHaveLength(body.includes("<a ") ? 1 : 0);
     expect(html.match(/<strong\b/g) ?? []).toHaveLength(body.includes("<strong>") ? 1 : 0);
   }
+});
+
+test("inline user HTML stays literal without swallowing formatting, links or copied code", () => {
+  const text = [
+    "a <script>foo</script> b **bold**",
+    "~~~js\nx\n~~~",
+    'a <iframe src="/x"></iframe> b [ok](/x)',
+  ].join("\n\n");
+
+  const html = renderToStaticMarkup(createElement(Markdown, { text, user: true }));
+
+  expect(html).not.toMatch(/<script|<iframe/);
+  expect(html).toContain("&lt;script&gt;foo&lt;/script&gt;");
+  expect(html).toContain(">bold</strong>");
+  expect(html).toContain(">Copy</button>");
+  expect(html.replace(/<\/?span[^>]*>/g, "")).toMatch(/<code[^>]*>x<\/code>/);
+  expect(html).toContain("&lt;iframe src=&quot;/x&quot;&gt;&lt;/iframe&gt;");
+  expect(html.match(/href="\/x"/g)).toHaveLength(1);
+});
+
+test("user HTML blocks preserve literal tags and entity spelling", () => {
+  const text = "<script>foo</script>\n\n<div>&lt;script>foo&lt;/script></div>";
+  const html = renderToStaticMarkup(createElement(Markdown, { text, user: true }));
+
+  expect(html).not.toContain("<script");
+  expect(html).toContain("&lt;script&gt;foo&lt;/script&gt;");
+  expect(html).toContain("&lt;div&gt;&amp;lt;script&gt;foo&amp;lt;/script&gt;&lt;/div&gt;");
 });
 
 test("user HTML blocks and multiline tags cannot turn literal content into images or links", () => {

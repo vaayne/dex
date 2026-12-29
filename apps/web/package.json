@@ -15,7 +15,7 @@
     "@json-render/react": "^0.24.0",
     "@meowsora/bloub-react": "3.0.1",
     "@pierre/highlights": "0.7.0",
-    "@pierre/words": "0.3.0",
+    "@pierre/words": "file:vendor/words-c31665f42552237377efec6897d37cef8c83d812.tgz",
     "@tanstack/react-query": "5.109.0",
     "@tanstack/react-router": "1.172.1",
     "class-variance-authority": "0.7.1",

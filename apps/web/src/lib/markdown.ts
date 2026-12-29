@@ -33,64 +33,6 @@ function decode(value: string) {
   return value.replace(/&(?:amp|lt|gt|quot);/g, (entity) => entities.get(entity)!);
 }
 
-// Words omits raw HTML from the trusted stream. Walk its output with the
-// unfiltered rendering in parallel. Only the trusted stream supplies tags,
-// attributes and code. Gaps in the other stream are React text children.
-function literalReader(source: string, html: string, raw: string) {
-  // A literal <p> and a generated paragraph can be byte-for-byte identical.
-  // Change case only in a probe. Words preserves source tag spelling but
-  // always emits lowercase Markdown tags. Keep code and attributes verbatim.
-  const marked = source.replace(/<\/?([a-z][a-z0-9]*)(?=[\s/>])/g, (tag, name) =>
-    tags.has(name) ? tag.toUpperCase() : tag,
-  );
-
-  const probe = marked === source ? raw : decoder.decode(renderToHtml(marked, { cjk: true }));
-
-  if (probe.length !== raw.length || probe.toLowerCase() !== raw.toLowerCase()) return;
-
-  const positions = raw.replace(/<\/?[a-z]/g, (prefix, at) =>
-    probe.startsWith(prefix.toUpperCase(), at) ? prefix.toUpperCase() : prefix,
-  );
-
-  let offset = 0;
-  const inline = /<!--[^]*?-->|<(?:[^<>"']|"[^"]*"|'[^']*')*>/y;
-
-  return {
-    before(start: number, end: number) {
-      const extra = raw.length - offset - (html.length - start);
-      const at = positions.indexOf(html.slice(start, end), offset);
-
-      if (at < 0 || at > offset + extra) return;
-      const literal = raw.slice(offset, at);
-      offset = at + end - start;
-
-      return literal;
-    },
-    text(data: string) {
-      let result = "";
-      let start = 0;
-
-      for (let i = 0; i < data.length; i++) {
-        while (raw[offset] === "<") {
-          inline.lastIndex = offset;
-          const match = inline.exec(raw);
-
-          if (!match) return;
-          result += decode(data.slice(start, i)) + match[0];
-          start = i;
-          offset = inline.lastIndex;
-        }
-
-        if (raw[offset] !== data[i]) return;
-        offset++;
-      }
-
-      return result + decode(data.slice(start));
-    },
-    rest: () => raw.slice(offset),
-  };
-}
-
 function safeUrl(url: string | undefined) {
   if (!url || (/^[^/?#]*:/.test(url) && !/^(?:https?|ircs?|mailto|xmpp):/i.test(url))) return;
 
@@ -107,11 +49,7 @@ type Frame = {
 // Read only Words' fixed output vocabulary. Never parse with a browser, forward attributes,
 // or retry unexpected markup as HTML. The same reader runs in SSR and the browser.
 export function renderMarkdown(text: string, components: Components, user = false, scope?: string) {
-  const html = decoder.decode(renderToHtml(text, { skipHtml: true, cjk: true }));
-  const raw = user && text.includes("<") ? decoder.decode(renderToHtml(text, { cjk: true })) : html;
-  const literals = raw === html ? undefined : literalReader(text, html, raw);
-
-  if (raw !== html && !literals) return text;
+  const html = decoder.decode(renderToHtml(text, { cjk: true, escapeHtml: user, skipHtml: !user }));
   const stack: Frame[] = [];
   let frame: Frame = { tag: "", attrs: new Map(), children: [] };
   const token = /([^<]+)|<(\/?)([a-z1-6]+)/y;
@@ -119,25 +57,18 @@ export function renderMarkdown(text: string, components: Components, user = fals
   const end = / ?\/?>/y;
 
   while (token.lastIndex < html.length) {
-    const start = token.lastIndex;
     const match = token.exec(html);
 
     if (!match) return text;
     const [, data, closing, tag] = match;
 
     if (data) {
-      const value = literals ? literals.text(data) : decode(data);
-
-      if (value === undefined) return text;
-
-      if (value !== "\n" || !/^(?:table|thead|tbody|tr|ul|ol|blockquote|section|)$/.test(frame.tag))
-        frame.children.push(value);
+      if (data !== "\n" || !/^(?:table|thead|tbody|tr|ul|ol|blockquote|section|)$/.test(frame.tag))
+        frame.children.push(decode(data));
       continue;
     }
 
     if (!tags.has(tag)) return text;
-
-    const container = frame;
 
     if (!closing) {
       const attrs = new Map<string, string>();
@@ -164,14 +95,6 @@ export function renderMarkdown(text: string, components: Components, user = fals
 
     if (!end.test(html)) return text;
     token.lastIndex = end.lastIndex;
-
-    if (literals) {
-      const literal = literals.before(start, token.lastIndex);
-
-      if (literal === undefined) return text;
-
-      if (literal) container.children.push(literal);
-    }
 
     if (!closing && !/^(?:br|hr|img|input)$/.test(tag)) continue;
 
@@ -234,10 +157,6 @@ export function renderMarkdown(text: string, components: Components, user = fals
 
     frame.children.push(node);
   }
-
-  const rest = literals?.rest();
-
-  if (rest) frame.children.push(rest);
 
   return stack.length ? text : frame.children;
 }

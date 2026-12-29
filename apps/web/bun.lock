@@ -13,7 +13,7 @@
         "@json-render/react": "^0.24.0",
         "@meowsora/bloub-react": "3.0.1",
         "@pierre/highlights": "0.7.0",
-        "@pierre/words": "0.3.0",
+        "@pierre/words": "file:vendor/words-c31665f42552237377efec6897d37cef8c83d812.tgz",
         "@tanstack/react-query": "5.109.0",
         "@tanstack/react-router": "1.172.1",
         "class-variance-authority": "0.7.1",
@@ -388,7 +388,7 @@
 
     "@pierre/highlights": ["@pierre/highlights@0.7.0", "", {}, "sha512-ALiK8nPxIRwgJbQonY4xNxIpakVidT9WYsYZ55JQVlI9jGGdpWB/tvllzseU1TMQTxfmJhOT2UISFz2agL2fEw=="],
 
-    "@pierre/words": ["@pierre/words@0.3.0", "", { "peerDependencies": { "@pierre/highlights": ">=0.5.1", "react": "^18.3.1 || ^19.0.0", "react-dom": "^18.3.1 || ^19.0.0" }, "optionalPeers": ["@pierre/highlights", "react", "react-dom"] }, "sha512-k38qoYj0eUCr+vGQlXlSer78q5EeG7rSge9b2ADBFvLQ0L+OJH5zAdgdgm1jqkFq2Q6zXUuBkZWB5nQgPy2iUQ=="],
+    "@pierre/words": ["@pierre/words@vendor/words-c31665f42552237377efec6897d37cef8c83d812.tgz", {}, "sha512-giBqlqwfwgWklybTcUxZvB/c8pS4fJQcY4+yD68yyKyL8C7nTZdoIoUxFV4UWN9zRpdEPW5Htl7lph6LEK9+JQ=="],
 
     "@polka/url": ["@polka/url@1.0.0-next.29", "", {}, "sha512-wwQAWhWSuHaag8c4q/KN/vCoeOJYshAIvMQwD4GpSb3OiZklFfvAgmj0VCBBImRpuF/aFgIRzllXlVX93Jevww=="],
 
