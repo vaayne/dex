@@ -10,6 +10,22 @@ two-digit day, and `R` starts at `1` on each UTC release date; historical
 
 ## [Unreleased]
 
+## [v26.1229.2] - 2026-12-29
+
+### Upgrade notes
+
+- Back up the Dex data directory before you upgrade. Dex removes Docker and E2B Runners and temporary Task Runners. The migration drops their tables and settings. Stop any remaining containers and cloud instances, revoke their credentials, and check billing before you upgrade (#966).
+- Dex removes the service preview proxy and the expose tool. If you used wildcard preview domains, block those hosts at the reverse proxy before you upgrade. Verify that the main site requires authentication. See the [shutdown steps](https://github.com/vaayne/dex/blob/v26.1229.2/docs/remote-machines.md#decommission-a-legacy-wildcard-preview-proxy-before-upgrading) (#962).
+
+### Changed
+
+- Open sessions and tasks from the Board menu in Chat. The phone home screen now lists one Bot per row and replaces the bottom tabs with workspace shortcuts. Chat headers and Board controls take less space (#961, #964).
+- Resize the Mac sidebar and see Bot settings on hover. Collapse the TailRemote switcher or use full screen on phones (#959, #960).
+
+### Fixed
+
+- OAR CLI sessions can recover tools on the next turn after MCP initialization fails. Dex keeps conversation history and does not replay failed tool calls (#963).
+
 ## [v26.1229.1] - 2026-12-29
 
 ### Upgrade notes
@@ -633,7 +649,8 @@ This release covers all changes since `v0.19.1`, including `v0.20.0-rc.1` to `v0
 
 - **Telegram**: Remove legacy text and delivery shims (#166).
 
-[Unreleased]: https://github.com/vaayne/dex/compare/v26.1229.1...HEAD
+[Unreleased]: https://github.com/vaayne/dex/compare/v26.1229.2...HEAD
+[v26.1229.2]: https://github.com/vaayne/dex/compare/v26.1229.1...v26.1229.2
 [v26.1229.1]: https://github.com/vaayne/dex/compare/v26.1228.1...v26.1229.1
 [v26.1228.1]: https://github.com/vaayne/dex/compare/v0.37.0...v26.1228.1
 [v0.37.0]: https://github.com/vaayne/dex/compare/v0.36.0...v0.37.0
