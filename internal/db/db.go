@@ -352,7 +352,11 @@ func bridgeLegacyAccountDraftMigrations(ctx context.Context, db *sql.DB) (bool, 
 	if err != nil {
 		return false, err
 	}
+	defer func() { _ = fkRows.Close() }()
 	hasFKViolation := fkRows.Next()
+	if err := fkRows.Err(); err != nil {
+		return false, err
+	}
 	if err := fkRows.Close(); err != nil {
 		return false, err
 	}

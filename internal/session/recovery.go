@@ -125,15 +125,16 @@ func (s *Service) recoverChild(ctx context.Context, c sqlc.ListRecoveryChildrenR
 			return err
 		}
 		var recovered engine.Recovered
-		if s.engine != nil {
+		switch {
+		case s.engine != nil:
 			recovered, err = s.engine.RecoveryOutcome(ctx, ref, p.ID)
-		} else if s.accountTasks != nil && s.accountTasks.RecoveryOutcome != nil {
+		case s.accountTasks != nil && s.accountTasks.RecoveryOutcome != nil:
 			conv, cErr := s.q.GetSession(ctx, c.ID)
 			if cErr != nil {
 				return cErr
 			}
 			recovered, err = s.accountTasks.RecoveryOutcome(ctx, conv, p.ID)
-		} else {
+		default:
 			continue
 		}
 		if err != nil {

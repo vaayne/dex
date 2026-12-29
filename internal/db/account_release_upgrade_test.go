@@ -390,8 +390,8 @@ func buildLegacyDraft160001FS(t *testing.T) fs.FS {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.HasPrefix(name, "202612282000") {
-			name = "202612281600" + strings.TrimPrefix(name, "202612282000")
+		if rest, ok := strings.CutPrefix(name, "202612282000"); ok {
+			name = "202612281600" + rest
 			// Legacy 160002/160013 ran before 180000/190000 existed, so they had no Docker triggers.
 			text := string(data)
 			text = strings.ReplaceAll(text, "DROP TRIGGER check_docker_runner_submission;\nDROP TRIGGER check_task_runner_submission;\n", "")
