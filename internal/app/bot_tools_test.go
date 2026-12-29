@@ -187,11 +187,20 @@ func TestOwnerManagesBotsThroughSession(t *testing.T) {
 	if got := taskTool(t, d, session, "bot_create", map[string]string{"name": "Bad", "provider": "missing", "modelId": "echo"}); strings.Contains(got, `"name":"Bad"`) {
 		t.Fatalf("an invalid provider was accepted: %s", got)
 	}
-	if got := taskTool(t, d, session, "bot_update", map[string]string{"bot": "writer", "thinkingLevel": "high", "avatar": ""}); !strings.Contains(got, `"thinkingLevel":"high"`) || !strings.Contains(got, `"name":"Writer"`) || !strings.Contains(got, `"avatar":""`) {
-		t.Fatalf("update: %s", got)
+	if got := taskTool(t, d, session, "bot_update", map[string]string{"bot": "writer", "thinkingLevel": "high", "avatar": ""}); !strings.Contains(got, `"thinkingLevel":"high"`) || !strings.Contains(got, `"name":"Writer"`) || !strings.Contains(got, `"avatar":""`) || !strings.Contains(got, `Write.\nBe short.`) {
+		t.Fatalf("update omitting instructions: %s", got)
 	}
 	if got := taskTool(t, d, session, "bot_get", map[string]string{"bot": "Writer"}); !strings.Contains(got, "Write.") || !strings.Contains(got, "Be short.") || strings.Contains(got, "mainInstructions") || strings.Contains(got, "workInstructions") {
 		t.Fatalf("get: %s", got)
+	}
+	if got := taskTool(t, d, session, "bot_update", map[string]string{"bot": "writer", "instructions": ""}); !strings.Contains(got, `"instructions":""`) {
+		t.Fatalf("clear instructions via bot_update: %s", got)
+	}
+	if got := taskTool(t, d, session, "bot_get", map[string]string{"bot": "Writer"}); !strings.Contains(got, `"instructions":""`) {
+		t.Fatalf("get after clear: %s", got)
+	}
+	if got := taskTool(t, d, session, "bot_update", map[string]string{"bot": "writer", "instructions": "Write.\nBe short."}); !strings.Contains(got, `Write.\nBe short.`) {
+		t.Fatalf("restore instructions via bot_update: %s", got)
 	}
 	// A bot whose Main runs bash counts one runningSession in bot_list.
 	if update := taskTool(t, d, session, "bot_update", map[string]string{"bot": created.ID, "provider": "faux", "modelId": "bash"}); !strings.Contains(update, `"modelId":"bash"`) {

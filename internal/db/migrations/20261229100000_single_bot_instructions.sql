@@ -1,27 +1,32 @@
 -- +goose Up
+-- Match Go's strings.TrimSpace (all 25 Unicode White_Space code points) when deciding whether a
+-- section is blank, while preserving non-blank sections verbatim without trimming or deduplication.
+WITH ws(chars) AS (
+    SELECT char(9, 10, 11, 12, 13, 32, 133, 160, 5760, 8192, 8193, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201, 8202, 8232, 8233, 8239, 8287, 12288)
+)
 UPDATE bots
 SET instructions = (
     CASE
-        WHEN trim(instructions, char(9, 10, 11, 12, 13, 32)) != '' THEN instructions
+        WHEN trim(instructions, (SELECT chars FROM ws)) != '' THEN instructions
         ELSE ''
     END
     || CASE
-        WHEN trim(instructions, char(9, 10, 11, 12, 13, 32)) != ''
-         AND trim(main_instructions, char(9, 10, 11, 12, 13, 32)) != '' THEN char(10, 10)
+        WHEN trim(instructions, (SELECT chars FROM ws)) != ''
+         AND trim(main_instructions, (SELECT chars FROM ws)) != '' THEN char(10, 10)
         ELSE ''
     END
     || CASE
-        WHEN trim(main_instructions, char(9, 10, 11, 12, 13, 32)) != '' THEN main_instructions
+        WHEN trim(main_instructions, (SELECT chars FROM ws)) != '' THEN main_instructions
         ELSE ''
     END
     || CASE
-        WHEN (trim(instructions, char(9, 10, 11, 12, 13, 32)) != ''
-              OR trim(main_instructions, char(9, 10, 11, 12, 13, 32)) != '')
-         AND trim(work_instructions, char(9, 10, 11, 12, 13, 32)) != '' THEN char(10, 10)
+        WHEN (trim(instructions, (SELECT chars FROM ws)) != ''
+              OR trim(main_instructions, (SELECT chars FROM ws)) != '')
+         AND trim(work_instructions, (SELECT chars FROM ws)) != '' THEN char(10, 10)
         ELSE ''
     END
     || CASE
-        WHEN trim(work_instructions, char(9, 10, 11, 12, 13, 32)) != '' THEN work_instructions
+        WHEN trim(work_instructions, (SELECT chars FROM ws)) != '' THEN work_instructions
         ELSE ''
     END
 );

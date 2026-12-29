@@ -368,3 +368,42 @@ func TestUserSavesAndClearsBotInstructions(t *testing.T) {
 		t.Fatalf("after clear and restart: %+v", cleared)
 	}
 }
+
+func TestUserEditsLongChineseInstructionsAndChangesModel(t *testing.T) {
+	t.Parallel()
+	// Given a Bot with three 32,000-character Chinese sections joined by blank lines (~288 KiB JSON).
+	d := startDex(t, t.TempDir(), "")
+	longText := strings.Repeat("中", 32000) + "\n\n" + strings.Repeat("文", 32000) + "\n\n" + strings.Repeat("字", 32000)
+	var created apiBot
+	d.must(t, http.MethodPost, "/api/bots", map[string]string{
+		"name": "LongCN", "provider": "faux", "modelId": "echo", "instructions": longText,
+	}, &created, http.StatusCreated)
+	if created.Instructions != longText {
+		t.Fatalf("created len=%d want %d", len(created.Instructions), len(longText))
+	}
+
+	// When the Owner edits the long instructions and then saves a model change with the full payload.
+	editedText := longText + "！"
+	path := "/api/bots/" + created.ID
+	var updated apiBot
+	d.must(t, http.MethodPut, path, map[string]string{
+		"name": "LongCN", "provider": "faux", "modelId": "echo", "instructions": editedText,
+	}, &updated)
+	if updated.Instructions != editedText {
+		t.Fatalf("updated len=%d want %d", len(updated.Instructions), len(editedText))
+	}
+	d.must(t, http.MethodPut, path, map[string]string{
+		"name": "LongCN", "provider": "faux", "modelId": "section", "instructions": editedText,
+	}, &updated)
+
+	// Then reading back preserves the full Chinese text and new model, while oversized payloads fail.
+	var got apiBot
+	d.must(t, http.MethodGet, path, nil, &got)
+	if got.ModelID != "section" || got.Instructions != editedText {
+		t.Fatalf("read back model=%q len=%d want section/%d", got.ModelID, len(got.Instructions), len(editedText))
+	}
+	oversized := strings.Repeat("x", (1<<20)+1024)
+	d.must(t, http.MethodPut, path, map[string]string{
+		"name": "LongCN", "provider": "faux", "modelId": "section", "instructions": oversized,
+	}, nil, http.StatusRequestEntityTooLarge)
+}

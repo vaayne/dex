@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/pressly/goose/v3"
 	"github.com/vaayne/dex/internal/db"
@@ -32,6 +33,12 @@ func TestUserMigratesThreePartBotInstructionsIntoSingleField(t *testing.T) {
 	longShared := strings.Repeat("S", 35000)
 	longMain := strings.Repeat("M", 35000)
 	longWork := strings.Repeat("W", 35000)
+	var allUnicodeSpaces strings.Builder
+	for r := rune(0); r <= unicode.MaxRune; r++ {
+		if unicode.IsSpace(r) {
+			allUnicodeSpaces.WriteRune(r)
+		}
+	}
 
 	cases := []struct {
 		id     string
@@ -49,8 +56,10 @@ func TestUserMigratesThreePartBotInstructionsIntoSingleField(t *testing.T) {
 		{id: "main-only", shared: "", main: "main", work: "", want: "main"},
 		{id: "work-only", shared: "", main: "", work: "work", want: "work"},
 		{id: "blank-middle", shared: "shared", main: " \t\r\n ", work: "work", want: "shared\n\nwork"},
+		{id: "unicode-blank-middle", shared: "A", main: "\u3000", work: "A", want: "A\n\nA"},
+		{id: "all-unicode-spaces", shared: "\u3000保留原文\u3000", main: allUnicodeSpaces.String(), work: "结尾", want: "\u3000保留原文\u3000\n\n结尾"},
 		{id: "all-empty", shared: "", main: "", work: "", want: ""},
-		{id: "all-blank", shared: "  ", main: "\n", work: "\t", want: ""},
+		{id: "all-blank", shared: "  ", main: "\n\u00a0", work: "\t\u3000", want: ""},
 		{id: "long-content", shared: longShared, main: longMain, work: longWork, want: longShared + "\n\n" + longMain + "\n\n" + longWork},
 	}
 

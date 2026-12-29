@@ -81,9 +81,10 @@ See [Channels](channels.md) for pairing and runtime status.
 ## Settings
 
 Bot Settings keeps one draft per Bot. The sidebar shows which Bots have a draft.
-The editor accepts up to 96,000 UTF-16 code units. The HTTP request limit is
-256 KiB for the entire encoded body. A failed save keeps the draft.
-An OAR input that exceeds the host limit fails without truncation.
+The editor accepts up to 96,000 UTF-16 code units (expanding if migrated text is
+longer). The HTTP request limit is 1 MiB for Bot create and update requests. A
+failed save keeps the draft. An OAR input that exceeds the host limit fails
+without truncation.
 
 Each Bot has one `instructions` text shared by all of its Sessions (Main,
 normal, children, Task delivery, and Automation). New Bots start with empty
