@@ -200,7 +200,7 @@ func (h *accountChannelHub) setTelegram(runtime string, cfg *telegram.Config) {
 	}
 	h.replace(key, func(r *accountChannelRuntime, files *upload.Store) channel.Bot {
 		safe := *cfg
-		safe.DirectMedia, safe.Uploads = true, files
+		safe.DirectMedia, safe.Uploads = false, files
 		safe.Speech = r.speechEndpoint
 		pair := safe.Pair
 		safe.Pair = func(ctx context.Context, code string, user int64) ([]int64, error) {

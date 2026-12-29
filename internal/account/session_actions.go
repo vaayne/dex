@@ -141,6 +141,26 @@ func (c *Chat) ClearSession(ctx context.Context, bot string, id int64, request, 
 		return err
 	}
 	ref, input, err := c.actionInput(ctx, c.q, s)
+	if errors.Is(err, session.ErrNoModel) {
+		ref, input, err = c.sessionInput(ctx, c.q, s)
+		if err == nil {
+			key := sqlc.AccountBotAccessParams{UserID: c.user, RuntimeID: ref.BotID}
+			version, accessErr := c.q.AccountBotAccess(ctx, key)
+			if accessErr != nil {
+				return cliScopeError(accessErr)
+			}
+			input.BeforeAdmission = func(ctx context.Context) error {
+				current, err := c.q.AccountBotAccess(ctx, key)
+				if err != nil {
+					return cliScopeError(err)
+				}
+				if current != version {
+					return ErrDenied
+				}
+				return nil
+			}
+		}
+	}
 	if err != nil {
 		return err
 	}

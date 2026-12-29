@@ -427,7 +427,7 @@ func (c *Chat) authorizeSessionLocation(ctx context.Context, s sqlc.Session, bin
 			return authorizeChatModel(ctx, q, c.user, ref.BotID, input.Model, input.ChatGrant)
 		}, nil
 	}
-	if !errors.Is(err, ErrDenied) || !bind || s.RunnerID != "" {
+	if (!errors.Is(err, ErrDenied) && !errors.Is(err, session.ErrNoModel)) || !bind || s.RunnerID != "" {
 		return ref, nil, err
 	}
 	ref, input, err = c.sessionInput(ctx, c.q, s)

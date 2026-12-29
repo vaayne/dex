@@ -73,17 +73,20 @@ func (a CLITools) exposeAccountDirect(native *durable.ToolRegistration, tool Con
 
 // RegisterContext binds the same context-aware handler to native and CLI calls.
 func (a CLITools) RegisterContext(botID string, registration *durable.ToolRegistration, readOnly bool, invoke func(context.Context, TaskContext, map[string]any) (durable.ToolExecutionResult, error)) {
-	registration.Execute = BindTool(botID, func(ctx context.Context, raw any, call ToolCall) (durable.ToolExecutionResult, error) {
+	registration.Execute = func(ctx context.Context, raw any, api durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
 		args, err := durable.FromJSONValue[map[string]any](raw)
 		if err != nil {
 			return durable.ToolExecutionResult{}, err
 		}
-		source, err := call.Context(ctx)
+		source, err := accountToolContext(ctx, api, botID, false)
+		if errors.Is(err, errChatGrant) {
+			source, err = sourceContext(ctx, api, botID)
+		}
 		if err != nil {
 			return durable.ToolExecutionResult{}, err
 		}
 		return invoke(ctx, source, args)
-	})
+	}
 	if a.tools != nil {
 		a.tools[registration] = cliMCPTool{
 			tool:     ContextJSONTool{description: registration.Description, schema: registration.Parameters},

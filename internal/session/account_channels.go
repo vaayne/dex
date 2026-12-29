@@ -1,10 +1,12 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 	"uuid"
@@ -28,9 +30,26 @@ func (s *Service) ConfigureAccountChannels(execution AccountChannelExecution) {
 
 func (s *Service) AcceptAccountChannelMessage(ctx context.Context, user, bot, runtime, peer, source, grant string, message Message) error {
 	if s.accountChannels == nil || source == "" || message.ChannelContext.AccountID == "" || !isChannelOrigin(peer) ||
-		len(message.Attachments) > 10 || (strings.TrimSpace(message.Content) == "" && len(message.Attachments) == 0) {
+		len(message.Attachments) > 10 || (strings.TrimSpace(message.Content) == "" && len(message.Attachments) == 0 && strings.TrimSpace(message.ChannelNote) == "") {
 		return ErrChannelUnauthorized
 	}
+	if message.ReplyTo != "" && message.AnswersQuestion == "" {
+		switch id, err := s.q.GetQuestionByMessage(ctx, sqlc.GetQuestionByMessageParams{BotID: bot, Peer: peer, RemoteID: message.ReplyTo}); {
+		case err == nil:
+			message.AnswersQuestion = id
+		case !errors.Is(err, sql.ErrNoRows):
+			return err
+		}
+	}
+	err := s.acceptAccountChannelMessage(ctx, user, bot, runtime, peer, source, grant, message)
+	if errors.Is(err, ErrQuestionClosed) && message.AnswersQuestion != "" && !message.QuestionOnly {
+		message.AnswersQuestion = ""
+		err = s.acceptAccountChannelMessage(ctx, user, bot, runtime, peer, source, grant, message)
+	}
+	return err
+}
+
+func (s *Service) acceptAccountChannelMessage(ctx context.Context, user, bot, runtime, peer, source, grant string, message Message) error {
 	tx, q, err := s.writeTransaction(ctx)
 	if err != nil {
 		return err
@@ -44,9 +63,43 @@ func (s *Service) AcceptAccountChannelMessage(ctx context.Context, user, bot, ru
 		return err
 	}
 	now := s.now().UnixMilli()
-	conv, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: bot, UserID: user, ChannelKey: MainKey, CreatedAt: now})
-	if err != nil {
-		return err
+	var conv sqlc.Session
+	if message.AnswersQuestion != "" {
+		_, targetConv, err := s.QuestionAnswerableFromChannel(ctx, q, bot, peer, message.ChannelContext, message.AnswersQuestion)
+		if err != nil {
+			return err
+		}
+		if targetConv.UserID != user {
+			return s.accountChannels.Denied
+		}
+		conv = targetConv
+	} else {
+		conv, err = q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: bot, UserID: user, ChannelKey: MainKey, CreatedAt: now})
+		if err != nil {
+			return err
+		}
+	}
+	if message.SpeechSource != "" || message.AlbumSource != "" {
+		if s.checkStagedInputIn == nil {
+			return fmt.Errorf("%w: staged input check is unavailable", errSessionInvalid)
+		}
+		if err := s.checkStagedInputIn(ctx, q, runtime, peer, message); err != nil {
+			return err
+		}
+	}
+	content := message.Content
+	if message.AnswersQuestion == "" && message.ChannelNote != "" {
+		content = strings.TrimSpace(content + "\n\n" + message.ChannelNote)
+	}
+	var decision answerDecision
+	answers := false
+	if message.AnswersQuestion != "" {
+		decision, err = s.answerContent(ctx, tx, q, conv.BotID, conv.ID, message.AnswersQuestion, message.Content, peer, deleteReservation{})
+		if err != nil {
+			return err
+		}
+		content = decision.Content
+		answers = true
 	}
 	files, err := json.Marshal(message.Attachments)
 	if err != nil {
@@ -57,16 +110,32 @@ func (s *Service) AcceptAccountChannelMessage(ctx context.Context, user, bot, ru
 		return err
 	}
 	id := uuid.NewV7().String()
-	received := ChannelReceiptAt(ctx)
-	if received <= 0 || received > now {
-		received = now
+	received := now
+	earlier := ChannelReceiptAt(ctx)
+	if message.SpeechSource != "" || message.AlbumSource != "" {
+		earlier = cmp.Or(message.ReceivedAt, earlier)
+	}
+	if earlier > 0 && earlier < received {
+		received = earlier
 	}
 	if _, err := q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
-		ID: id, SessionID: conv.ID, Content: message.Content, Attachments: string(files), Origin: peer,
+		ID: id, SessionID: conv.ID, Content: content, Attachments: string(files), Origin: peer,
 		SourceKey: sql.NullString{String: source, Valid: true}, Source: db.SourceUser, ChannelContext: string(actor),
-		CreatedAt: now, ReceivedAt: received,
+		WhenBusy: message.WhenBusy, CreatedAt: now, ReceivedAt: received,
 	}); err != nil {
 		return err
+	}
+	if answers {
+		bound, err := q.AnswerQuestion(ctx, sqlc.AnswerQuestionParams{ID: message.AnswersQuestion, BotID: conv.BotID, SessionID: conv.ID, SubmissionID: sql.NullString{String: id, Valid: true}, Outcome: decision.Outcome})
+		if err != nil {
+			return err
+		}
+		if bound == 0 {
+			return ErrQuestionClosed
+		}
+		if err := q.CancelPendingQuestionOutboxBySource(ctx, sql.NullString{String: decision.SourceSubmissionID, Valid: true}); err != nil {
+			return err
+		}
 	}
 	if err := q.SaveAccountChannelInput(ctx, sqlc.SaveAccountChannelInputParams{SubmissionID: id, RuntimeID: runtime, AccountGrant: grant}); err != nil {
 		return err

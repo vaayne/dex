@@ -93,6 +93,29 @@ func (s *Service) Main(ctx context.Context, botID string) (Session, error) {
 
 // Clear stores a reset only when both owners are idle. Delivery cannot pass this check. A
 // handoff is the first message of the new context; it does not start a run.
+func (s *Service) admitAccountReset(parent context.Context, p sqlc.ListPendingSubmissionsRow) error {
+	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
+	defer cancel()
+	current, err := pendingInput(ctx, s.q, p.ID)
+	if errors.Is(err, errInputSettled) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	conv, err := s.q.GetSession(ctx, current.SessionID)
+	if err != nil {
+		return err
+	}
+	if err := s.accountTasks.Clear(ctx, conv, p.ID, current.Content); err != nil {
+		return s.accountTaskAdmissionError(parent, p.ID, err)
+	}
+	if err := s.markAdmitted(ctx, p.ID); err != nil {
+		return err
+	}
+	return s.settle(parent, p.ID, engine.Outcome{Status: "done"})
+}
+
 func (s *Service) Clear(ctx context.Context, botID string, sessionID int64, requestID, origin, handoff string) error {
 	if s.accountTasks != nil && s.accountTasks.Clear != nil {
 		if isChannelOrigin(origin) && s.accountChannels == nil {
@@ -101,6 +124,9 @@ func (s *Service) Clear(ctx context.Context, botID string, sessionID int64, requ
 		conv, err := s.q.GetSession(ctx, sessionID)
 		if err != nil {
 			return err
+		}
+		if conv.BotID != botID {
+			return ErrNotFound
 		}
 		if err := s.accountTasks.Clear(ctx, conv, requestID, handoff); err != nil {
 			if errors.Is(err, engine.ErrBusy) {

@@ -139,13 +139,18 @@ func TestUserAutomationReusesItsSessionAndSkipsWhileBusy(t *testing.T) {
 		return !tr.running && n == 2
 	})
 
-	// The Owner can also reply directly in the Automation session.
+	// Reuse Automation sessions stay read-only to Web writes, even after editing or deleting the schedule.
 	status, raw := d.call(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%d/messages", first.SessionID),
 		map[string]string{"id": uuid.NewV7().String(), "text": "echo reply"})
-	if status != http.StatusAccepted {
-		t.Fatalf("automation reply: %d %s", status, raw)
+	if status != http.StatusForbidden {
+		t.Fatalf("automation reply: %d %s, want 403", status, raw)
 	}
-	d.watch(t, first.SessionID).until(t, "owner reply in automation session", answered("bash: reply"))
+	d.must(t, http.MethodDelete, "/api/bots/default/automations/"+a.ID, nil, nil)
+	status, raw = d.call(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%d/messages", first.SessionID),
+		map[string]string{"id": uuid.NewV7().String(), "text": "echo reply after delete"})
+	if status != http.StatusForbidden {
+		t.Fatalf("automation reply after delete: %d %s, want 403", status, raw)
+	}
 }
 
 func TestInvalidAutomationsAreRefused(t *testing.T) {

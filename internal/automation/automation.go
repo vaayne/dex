@@ -506,6 +506,9 @@ func (s *Service) delete(ctx context.Context, botID string, id string) error {
 			return err
 		}
 	}
+	if err := s.q.ArchiveAutomationOwnedSessions(ctx, id); err != nil {
+		return err
+	}
 	if err := s.q.DeleteAutomationRuns(ctx, id); err != nil {
 		return err
 	}

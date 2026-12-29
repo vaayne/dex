@@ -592,12 +592,15 @@ func (a *botExtensions) connect(ctx context.Context, entry serverEntry, env map[
 	var access mcpGrantAccess
 	if a.mcp != nil && a.mcp.account != "" {
 		if c.Type != "http" {
-			return nil, nil, ErrInvalidInput
-		}
-		var err error
-		check, access, err = a.accountMCPGuard(ctx, entry)
-		if err != nil {
-			return nil, nil, err
+			if !a.mcp.isAdmin(ctx) {
+				return nil, nil, ErrInvalidInput
+			}
+		} else {
+			var err error
+			check, access, err = a.accountMCPGuard(ctx, entry)
+			if err != nil {
+				return nil, nil, err
+			}
 		}
 	}
 	var auth *mcpOAuthConnection
@@ -750,6 +753,9 @@ func (a *botExtensions) connect(ctx context.Context, entry serverEntry, env map[
 				if err := a.accountCheck(ctx, api); err != nil {
 					return durable.ToolExecutionResult{}, err
 				}
+				if check == nil && a.mcp != nil && !a.mcp.isAdmin(ctx) {
+					return durable.ToolExecutionResult{}, ErrInvalidInput
+				}
 			}
 			result, err := client.CallTool(ctx, tool.Name, args, mcp.RequestOptions{TimeoutMs: 600000})
 			if err != nil {
@@ -762,8 +768,12 @@ func (a *botExtensions) connect(ctx context.Context, entry serverEntry, env map[
 				if err := a.accountCheck(ctx, api); err != nil {
 					return durable.ToolExecutionResult{}, err
 				}
-				if err := check(ctx); err != nil {
-					return durable.ToolExecutionResult{}, err
+				if check != nil {
+					if err := check(ctx); err != nil {
+						return durable.ToolExecutionResult{}, err
+					}
+				} else if a.mcp != nil && !a.mcp.isAdmin(ctx) {
+					return durable.ToolExecutionResult{}, ErrInvalidInput
 				}
 			}
 			output := []ai.ToolResultMessageContent{}

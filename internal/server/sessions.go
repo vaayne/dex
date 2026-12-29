@@ -646,11 +646,12 @@ func (h *handler) ClearContext(ctx context.Context, req api.ClearContextRequestO
 		return nil, errors.Join(errInvalid, errors.New("the handoff must have at most 32000 characters"))
 	}
 	if user := accountID(ctx); user != "" {
-		chat, err := h.AccountChat(user)
-		if err != nil {
+		if _, err := sqlc.New(h.AccountDB).AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{
+			UserID: user, BotID: req.BotId, SessionID: req.SessionId,
+		}); err != nil {
 			return nil, err
 		}
-		if err := chat.ClearSession(ctx, req.BotId, req.SessionId, id.String(), handoff); err != nil {
+		if err := h.Sessions.Clear(ctx, req.BotId, req.SessionId, id.String(), "web", handoff); err != nil {
 			return nil, err
 		}
 		h.Changes.PublishFor(user, change.TopicSessions, change.TopicBoard)

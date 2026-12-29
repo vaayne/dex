@@ -927,6 +927,9 @@ func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow
 		return nil
 	}
 	if s.accountTasks != nil {
+		if p.Source == db.SourceReset && s.accountTasks.Clear != nil {
+			return s.admitAccountReset(parent, p)
+		}
 		if p.Source == db.SourceWake && s.accountWeb != nil && isMonitorEvent(p.ID) {
 			return s.admitAccountMonitor(parent, p)
 		}

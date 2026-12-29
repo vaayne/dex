@@ -76,6 +76,11 @@ type Catalog struct {
 // Server credentials must come from settings, never from the host process.
 func noProviderEnv(string) (string, bool) { return "", false }
 
+// NewCatalog constructs a standalone provider model catalog for settings and provider tools.
+func NewCatalog(fake bool, fakeInputSuffixes ...string) *Catalog {
+	return newCatalog(fake, fakeInputSuffixes...)
+}
+
 func newCatalog(fake bool, fakeInputSuffixes ...string) *Catalog {
 	c := &Catalog{custom: map[string]*providerRegistration{}, Models: ai.CreateModels()}
 	ai.RegisterProviders(c.Models, nil, nil, noProviderEnv, nil)
@@ -111,6 +116,9 @@ func (d *Discovery) Done() <-chan struct{} { return d.done }
 
 // Wait waits for this operation without holding a catalog or engine lock.
 func (d *Discovery) Wait(ctx context.Context) (map[string]string, error) {
+	if d == nil {
+		return nil, nil
+	}
 	select {
 	case <-ctx.Done():
 		return nil, context.Cause(ctx)

@@ -63,6 +63,7 @@ func AccountAutomationTarget(ctx context.Context, q *sqlc.Queries, a sqlc.Automa
 func (s *Service) acceptsAccountInput(p sqlc.ListPendingSubmissionsRow) bool {
 	source := p.Source
 	return source == db.SourceTask || source == db.SourceAutomation && s.accountAutomation != nil ||
+		source == db.SourceReset && s.accountTasks != nil && s.accountTasks.Clear != nil ||
 		source == db.SourceEvent && s.accountEvents != nil ||
 		s.accountWeb != nil && p.AccountWeb && (source == db.SourceDream || source == db.SourceUser) ||
 		source == db.SourceWake && (strings.HasPrefix(p.ID, task.AttentionWakeRootPrefix) || s.accountWeb != nil && isMonitorEvent(p.ID) || s.accountTasks.SubmitSession != nil && strings.HasPrefix(p.ID, "background:")) ||

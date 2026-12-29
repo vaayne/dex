@@ -104,7 +104,7 @@ func (c *Chat) CreateSession(ctx context.Context, bot string) (sqlc.Session, err
 // SessionWritable reports whether a personal Web session can accept new input.
 func (c *Chat) SessionWritable(ctx context.Context, s sqlc.Session) (bool, error) {
 	_, _, err := c.actionInput(ctx, c.q, s)
-	if errors.Is(err, ErrDenied) || errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, ErrDenied) || errors.Is(err, sql.ErrNoRows) || errors.Is(err, session.ErrNoModel) {
 		return false, nil
 	}
 	return err == nil, err

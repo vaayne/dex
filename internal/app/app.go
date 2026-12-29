@@ -119,6 +119,7 @@ type Config struct {
 // App is a running control process.
 type App struct {
 	chats           *account.Chats
+	catalog         *engine.Catalog
 	dataLock        *os.File
 	db              *sql.DB
 	queueDream      func(context.Context, string, string, string) error
@@ -178,7 +179,8 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		DataDir: cfg.DataDir, Queries: q, DB: conn, Runners: machines,
 		SSHProgram: cfg.SSHProgram, E2BAPIURL: cfg.E2BAPIURL, E2BEnvdURL: cfg.E2BEnvdURL,
 	})
-	prefs := settings.New(conn, nil, nil, envs)
+	catalog := engine.NewCatalog(cfg.FakeModel, session.ModelSuffixes()...)
+	prefs := settings.New(conn, catalog, nil, envs)
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	if cfg.RequireToken || cfg.Token != "" || cfg.ListenAddr.IsValid() {
 		if err := prefs.LoadPreview(runCtx, cfg.ListenAddr, cfg.RequireToken || cfg.Token != ""); err != nil {
@@ -447,6 +449,10 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		cancel()
 		return nil, errors.Join(err, envs.Close(context.WithoutCancel(ctx)), conn.Close())
 	}
+	eventHost.ConfigureTools(taskTools, func(botID string) {
+		chats.MarkBotStale(botID, "plugin tools")
+	})
+	chats.SetPluginTools(eventHost.ToolExtensions)
 	chats.SetHostTools(func(runtime string, tools engine.CLITools, authorize func(context.Context, engine.TaskContext) error) *engine.Extension {
 		return pluginManagementExtension(engine.ExtensionRuntime{BotID: runtime, CLITools: tools}, eventHost, authorize)
 	})
@@ -581,7 +587,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		_ = envs.Close(context.WithoutCancel(ctx))
 		return nil, errors.Join(err, chats.Close(context.WithoutCancel(ctx)), eventHost.Close(), conn.Close())
 	}
-	app := &App{queueDream: queueDream, dataLock: lock, db: conn, chats: chats, envs: envs, accountRunners: machines, accountChannels: channelHub, pluginHost: eventHost, sysops: system, jobs: jobs, cancel: cancel, handler: apiHandler, sessions: sessions, bg: bg}
+	app := &App{queueDream: queueDream, dataLock: lock, db: conn, chats: chats, catalog: catalog, envs: envs, accountRunners: machines, accountChannels: channelHub, pluginHost: eventHost, sysops: system, jobs: jobs, cancel: cancel, handler: apiHandler, sessions: sessions, bg: bg}
 	app.wg.Go(func() { sessions.Run(runCtx) })
 	jobs.Start(runCtx)
 	return app, nil
@@ -610,7 +616,11 @@ func (a *App) Close() error {
 	envsErr := a.envs.Close(context.Background())
 	a.jobs.Close()
 	a.wg.Wait()
-	return errors.Join(envsErr, a.chats.Close(context.Background()), a.pluginHost.Close(), a.db.Close(), workspacelock.Release(a.dataLock))
+	var catalogErr error
+	if a.catalog != nil {
+		catalogErr = a.catalog.Close()
+	}
+	return errors.Join(envsErr, catalogErr, a.chats.Close(context.Background()), a.pluginHost.Close(), a.db.Close(), workspacelock.Release(a.dataLock))
 }
 
 // ApplyHostEnv configures the desktop tool environment and its login shell capture.

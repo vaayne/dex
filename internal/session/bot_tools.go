@@ -228,9 +228,14 @@ func (s *Service) ToolMainOwnerCaller(ctx context.Context, r engine.TaskContext)
 }
 
 func (s *Service) toolSettingsCaller(ctx context.Context, r engine.TaskContext, change, mainOnly bool) error {
-	conv, source, err := ToolSource(ctx, s.q, r)
+	conv, source, err := s.monitorToolSource(ctx, s.q, r)
 	if err != nil {
 		return err
+	}
+	if s.accountTasks != nil {
+		if _, err := s.q.AccountAdminEpoch(ctx, conv.UserID); err != nil {
+			return fmt.Errorf("%w: admin access required", errBotCaller)
+		}
 	}
 	if dreaming, err := InDream(ctx, s.q, conv); err != nil {
 		return err

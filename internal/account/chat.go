@@ -134,7 +134,10 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 					"outbox", "child-outbox", "sessions", "session-read", "mcp-servers",
 				}}
 			}
-			edit := engine.ExtensionEdit{Remove: []string{"dream-message", "automation-check"}}
+			edit := engine.ExtensionEdit{
+				Remove:  []string{"dream-message", "automation-check"},
+				Plugins: !strings.HasPrefix(input.Origin, "event"),
+			}
 			if input.TaskDelivery {
 				edit.Add = append(edit.Add, engine.TaskDeliveryToolsExtension)
 			}
@@ -194,6 +197,7 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 				}))
 			}
 			if events != nil {
+				extensions = append(extensions, prefs.ProviderTools(runtime, cli, events))
 				sessionHandlers := session.Handlers{
 					Sessions: session.Tools{
 						Update: events.ToolSessionUpdate,
@@ -238,6 +242,19 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 				ext = append(ext, pairing.ChannelExtensions(runtimeID, c.accountChannelTools(integrations.channels))...)
 			}
 			return ext
+		},
+		Extensions: func(ctx context.Context, rt engine.ExtensionRuntime) engine.ExtensionSet {
+			if integrations == nil || integrations.pluginTools == nil {
+				return engine.ExtensionSet{}
+			}
+			if _, err := accountAdminEpoch(ctx, q, user); err != nil {
+				return engine.ExtensionSet{}
+			}
+			exts, err := integrations.pluginTools(ctx, rt)
+			if err != nil {
+				return engine.ExtensionSet{}
+			}
+			return engine.ExtensionSet{Plugins: exts}
 		},
 		ChatFallback: func(grant string) engine.ModelRef {
 			var auth chatAuthorization
@@ -622,6 +639,7 @@ type chatIntegrations struct {
 	channels     *pairing.Service
 	mcpTransport http.RoundTripper
 	hostTools    func(string, engine.CLITools, func(context.Context, engine.TaskContext) error) *engine.Extension
+	pluginTools  func(context.Context, engine.ExtensionRuntime) ([]*engine.Extension, error)
 }
 
 // Chats holds exactly one engine per account for the lifetime of the server.
@@ -670,6 +688,26 @@ func (c *Chats) SetHostRunners(envs *runner.Manager) { c.integrations.hostEnvs =
 // SetHostTools installs tools whose calls require a current administrator grant.
 func (c *Chats) SetHostTools(build func(string, engine.CLITools, func(context.Context, engine.TaskContext) error) *engine.Extension) {
 	c.integrations.hostTools = build
+}
+
+// SetPluginTools supplies granted plugin tool extensions for administrator bots.
+func (c *Chats) SetPluginTools(build func(context.Context, engine.ExtensionRuntime) ([]*engine.Extension, error)) {
+	c.integrations.pluginTools = build
+}
+
+// MarkBotStale requests an idle reload of botID on active administrator runtimes.
+func (c *Chats) MarkBotStale(botID, reason string) {
+	c.mu.Lock()
+	active := make([]*Chat, 0, len(c.active))
+	for _, chat := range c.active {
+		active = append(active, chat)
+	}
+	c.mu.Unlock()
+	for _, chat := range active {
+		if _, err := accountAdminEpoch(c.lifetime, chat.q, chat.user); err == nil {
+			chat.bots.MarkStale(botID, reason)
+		}
+	}
 }
 
 // SetChannelTools supplies private channel tools before an account runtime opens.

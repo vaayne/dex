@@ -351,6 +351,12 @@ func (s *Service) ToolMonitorStop(ctx context.Context, r engine.TaskContext, id 
 		return MonitorInfo{}, err
 	}
 	if s.accountTasks != nil {
+		if strings.HasPrefix(id, "command-") {
+			if _, err := s.q.AccountAdminEpoch(ctx, conv.UserID); err != nil {
+				return MonitorInfo{}, ErrNotFound
+			}
+			return s.stopMonitor(ctx, conv.BotID, conv.ID, id)
+		}
 		return s.StopUserMonitor(ctx, conv.UserID, conv.BotID, conv.ID, id)
 	}
 	return s.stopMonitor(ctx, conv.BotID, conv.ID, id)

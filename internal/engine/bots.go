@@ -472,6 +472,18 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 		}
 		if a.config.AccountCLITools != nil {
 			extensions = append(extensions, a.config.AccountCLITools(botID, cli)...)
+		}
+		var pluginNames []string
+		if a.config.Extensions != nil {
+			app := a.config.Extensions(ctx, ExtensionRuntime{BotID: botID, BotDir: dir, CLITools: cli})
+			for _, plugin := range app.Plugins {
+				if err := registry.Install(plugin); err != nil {
+					return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)), loaded.Close(context.WithoutCancel(ctx)))
+				}
+				pluginNames = append(pluginNames, plugin.Name)
+			}
+		}
+		if a.config.AccountCLITools != nil || len(pluginNames) > 0 {
 			if err := cli.compile(); err != nil {
 				return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)), loaded.Close(context.WithoutCancel(ctx)))
 			}
@@ -511,7 +523,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 		if err != nil {
 			return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)), loaded.Close(context.WithoutCancel(ctx)))
 		}
-		return &botResources{harness: h, store: store, loaded: loaded,
+		return &botResources{harness: h, store: store, loaded: loaded, plugins: pluginNames,
 			cli: cliCatalog{tools: cli, registry: registry.Snapshot(), defaults: extensions}}, nil
 	}
 	var execHandle runner.Handle

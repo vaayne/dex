@@ -457,6 +457,15 @@ UPDATE automations SET next_due_at = @next_due_at
 WHERE id = @id AND next_due_at = @expected_due_at AND updated_at = @expected_updated_at
   AND schedule = @expected_schedule AND time_zone = @expected_time_zone AND enabled = 1;
 
+-- name: ArchiveAutomationOwnedSessions :exec
+-- Preserve read-only Automation ownership on sessions before deleting their runs.
+UPDATE sessions
+SET channel_key = 'automation:' || CAST(id AS TEXT)
+WHERE id IN (
+    SELECT r.session_id FROM automation_runs r
+    WHERE r.automation_id = @automation_id AND r.session_id IS NOT NULL
+) AND channel_key NOT LIKE 'automation:%';
+
 -- name: DeleteAutomationRuns :exec
 DELETE FROM automation_runs WHERE automation_id = ?;
 

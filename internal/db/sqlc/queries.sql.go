@@ -24,6 +24,21 @@ func (q *Queries) AdmitSubmission(ctx context.Context, arg AdmitSubmissionParams
 	return err
 }
 
+const archiveAutomationOwnedSessions = `-- name: ArchiveAutomationOwnedSessions :exec
+UPDATE sessions
+SET channel_key = 'automation:' || CAST(id AS TEXT)
+WHERE id IN (
+    SELECT r.session_id FROM automation_runs r
+    WHERE r.automation_id = ?1 AND r.session_id IS NOT NULL
+) AND channel_key NOT LIKE 'automation:%'
+`
+
+// Preserve read-only Automation ownership on sessions before deleting their runs.
+func (q *Queries) ArchiveAutomationOwnedSessions(ctx context.Context, automationID string) error {
+	_, err := q.db.ExecContext(ctx, archiveAutomationOwnedSessions, automationID)
+	return err
+}
+
 const botRunningSessions = `-- name: BotRunningSessions :many
 SELECT c.bot_id, CAST(count(DISTINCT c.id) AS INTEGER) AS sessions
 FROM submissions s JOIN sessions c ON c.id = s.session_id

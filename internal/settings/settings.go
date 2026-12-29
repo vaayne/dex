@@ -489,6 +489,12 @@ func (s *Service) registerProviders(ctx context.Context, startup bool) (*engine.
 			DirectoryID: r.DirectoryID, LegacyRoute: r.LegacyRoute, Connection: decodeConnection(r.Connection), SessionToken: r.SessionToken,
 		}
 	}
+	if s.catalog == nil {
+		if s.Changes != nil {
+			s.Changes.Publish(change.TopicBoard, change.TopicSettings)
+		}
+		return nil, nil
+	}
 	configure := s.catalog.ConfigureAsync
 	if startup {
 		configure = s.catalog.ConfigureStartup

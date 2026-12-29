@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"uuid"
 
 	"github.com/vaayne/dex/internal/change"
@@ -58,7 +59,7 @@ type AutomationInput struct {
 
 // AutomationTargetEligible applies the same rule to saves, admission, and the session picker.
 func AutomationTargetEligible(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, botID string) (bool, error) {
-	if conv.BotID != botID {
+	if conv.BotID != botID || strings.HasPrefix(conv.ChannelKey, "automation:") {
 		return false, nil
 	}
 	o, err := q.GetSessionOwner(ctx, conv.ID)

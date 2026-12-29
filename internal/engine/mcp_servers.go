@@ -64,8 +64,16 @@ func (t accountMCPTransport) RoundTrip(req *http.Request) (*http.Response, error
 	}
 }
 
+func (s *MCPStore) isAdmin(ctx context.Context) bool {
+	if s == nil || s.account == "" {
+		return true
+	}
+	_, err := sqlc.New(s.db).AccountAdminEpoch(ctx, s.account)
+	return err == nil
+}
+
 func (s *MCPStore) scopeID(runtime string) string {
-	if s.account == "" {
+	if s.account == "" || s.account == "owner" {
 		return runtime
 	}
 	return "account:" + s.account + ":" + runtime
@@ -174,7 +182,7 @@ func (s *MCPStore) write(ctx context.Context, botID, name string, c serverConfig
 	defer func() { _ = tx.Rollback() }()
 	q := sqlc.New(tx)
 	if s.account != "" {
-		if c.Type != "http" && (!c.Disabled || c.Type != "" || c.Command != "") {
+		if !s.isAdmin(ctx) && c.Type != "http" && (!c.Disabled || c.Type != "" || c.Command != "") {
 			return fmt.Errorf("%w: account MCP servers require remote HTTP", ErrInvalidInput)
 		}
 		if err := q.LockBotWriter(ctx); err != nil {
@@ -511,7 +519,7 @@ func (a *Bots) updateMCPServer(ctx context.Context, botID, scope, name string, i
 	if store == nil {
 		return ErrInvalidInput
 	}
-	if store.account != "" && ((in.Type != "" && in.Type != "http") || in.Command != "" || in.Cwd != "" || len(in.Args) != 0 || len(in.Env) != 0) {
+	if store.account != "" && !store.isAdmin(ctx) && ((in.Type != "" && in.Type != "http") || in.Command != "" || in.Cwd != "" || len(in.Args) != 0 || len(in.Env) != 0) {
 		return fmt.Errorf("%w: account MCP servers require remote HTTP", ErrInvalidInput)
 	}
 	previous, err := store.get(ctx, botID, name)
