@@ -407,7 +407,7 @@ func (c *Chat) ForkSession(ctx context.Context, bot string, id, entry int64, bef
 		var err error
 		target, err = q.CreateRelatedSession(ctx, sqlc.CreateRelatedSessionParams{
 			UserID: c.user, BotID: bot, ChannelKey: session.NewChannelKey(), Title: title,
-			ModelProvider: input.Model.Provider, ModelID: input.Model.ModelID, Cwd: forkCwd, RunnerID: forkRunnerID, CreatedAt: time.Now().UnixMilli(),
+			ModelProvider: input.Model.Provider, ModelID: input.Model.ModelID, ThinkingLevel: input.ThinkingLevel, Cwd: forkCwd, RunnerID: forkRunnerID, CreatedAt: time.Now().UnixMilli(),
 			ForkedFrom: sql.NullInt64{Int64: id, Valid: true}, ExecutionID: sql.NullInt64{Int64: forkRef.ID, Valid: copied},
 		})
 		if err != nil {

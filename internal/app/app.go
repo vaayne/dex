@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -212,6 +213,28 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	})
 	sessions.Changes = changes
 	sessions.SetRuntimeMaintenance(chats)
+	sessions.ConfigureSessions(func(ctx context.Context, cfg session.Settings) (session.Settings, error) {
+		if cfg.Provider == "" && cfg.ModelID == "" {
+			return cfg, nil
+		}
+		if cfg.Provider == "" || cfg.ModelID == "" {
+			return cfg, engine.ErrInvalidInput
+		}
+		chat, err := chats.For("owner")
+		if err != nil {
+			return cfg, err
+		}
+		models, err := chat.AvailableModels(ctx)
+		if err != nil {
+			return cfg, err
+		}
+		if !slices.ContainsFunc(models, func(m engine.ModelInfo) bool {
+			return m.Provider == cfg.Provider && m.ID == cfg.ModelID
+		}) {
+			return cfg, fmt.Errorf("%w: no model %s/%s", engine.ErrInvalidInput, cfg.Provider, cfg.ModelID)
+		}
+		return cfg, nil
+	})
 	bg := background.New(conn, time.Now, cfg.Background, session.StoreProcessWake, sessions.WakeSession)
 	bg.ConfigureEnvOpener(func(ctx context.Context, botID, runnerID, cwd string, extraEnv map[string]string) (durableenv.ExecutionEnv, string, runner.Kind, func(), error) {
 		handle, err := envs.Open(ctx, botID, runnerID)

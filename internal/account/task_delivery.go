@@ -17,6 +17,8 @@ import (
 	"github.com/vaayne/dex/internal/task"
 )
 
+const noModelDeliveryGrant = `{"noModel":true}`
+
 // PinTaskDelivery saves the model and grants for one delivery generation.
 func PinTaskDelivery(ctx context.Context, q *sqlc.Queries, delivery sqlc.Session) (string, error) {
 	runtime, err := q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: delivery.UserID, BotID: delivery.BotID})
@@ -26,20 +28,24 @@ func PinTaskDelivery(ctx context.Context, q *sqlc.Queries, delivery sqlc.Session
 	if err != nil {
 		return "", err
 	}
-	main, err := q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{UserID: delivery.UserID, BotID: delivery.BotID, ChannelKey: "main"})
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	bot, err := q.GetBot(ctx, delivery.BotID)
+	if err != nil {
 		return "", err
 	}
-	model := engine.ModelRef{Provider: main.ModelProvider, ModelID: main.ModelID}
+	model := engine.ModelRef{Provider: delivery.ModelProvider, ModelID: delivery.ModelID}
 	if model == (engine.ModelRef{}) {
-		bot, err := q.GetBot(ctx, delivery.BotID)
-		if err != nil {
-			return "", err
+		if bot.OwnerID == delivery.UserID {
+			model = engine.ModelRef{Provider: bot.ModelProvider, ModelID: bot.ModelID}
+			if model == (engine.ModelRef{}) && delivery.ID != 0 {
+				return noModelDeliveryGrant, nil
+			}
+		} else {
+			main, err := q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{UserID: delivery.UserID, BotID: delivery.BotID, ChannelKey: "main"})
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return "", err
+			}
+			model = engine.ModelRef{Provider: main.ModelProvider, ModelID: main.ModelID}
 		}
-		if bot.OwnerID != delivery.UserID {
-			return "", ErrDenied
-		}
-		model = engine.ModelRef{Provider: bot.ModelProvider, ModelID: bot.ModelID}
 	}
 	var binding runnerGrant
 	if delivery.ID != 0 {
@@ -128,6 +134,15 @@ func CheckTaskDelivery(ctx context.Context, q *sqlc.Queries, delivery sqlc.Sessi
 	}
 	if err != nil {
 		return "", err
+	}
+	if grant == noModelDeliveryGrant {
+		if attention {
+			return PinTaskDelivery(ctx, q, delivery)
+		}
+		if bot, bErr := q.GetBot(ctx, delivery.BotID); bErr == nil && bot.OwnerID == delivery.UserID && bot.ModelID == "" {
+			return "", engine.ErrNoModel
+		}
+		return "", ErrDenied
 	}
 	var auth chatAuthorization
 	if err := json.Unmarshal([]byte(grant), &auth); err != nil {

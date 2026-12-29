@@ -227,7 +227,7 @@ func (c *Chat) pinSessionInput(ctx context.Context, q *sqlc.Queries, s sqlc.Sess
 			backup := engine.ModelRef{Provider: fallback.FallbackProvider, ModelID: fallback.FallbackModelID}
 			if backup != model {
 				if grant, gErr := pinChatAuthorization(ctx, q, c.user, s.BotID, runtime, backup, binding); gErr == nil {
-					input.Model, input.ChatGrant, err = backup, grant, nil
+					input.Model, input.ThinkingLevel, input.ChatGrant, err = backup, "", grant, nil
 				}
 			}
 		}

@@ -171,6 +171,9 @@ func (s *Service) admitAccountTask(parent context.Context, pending sqlc.ListPend
 		return s.accountTaskAdmissionError(parent, current.ID, s.accountTasks.Denied)
 	}
 	_, err = s.accountTasks.Check(ctx, s.q, conv, current.ID)
+	if errors.Is(err, ErrNoModel) {
+		return s.settle(parent, current.ID, engine.Outcome{Status: "unanswered", Reason: tasksvc.DeliveryModelMissing})
+	}
 	if err != nil {
 		return s.accountTaskAdmissionError(parent, current.ID, err)
 	}
@@ -277,7 +280,7 @@ func (s *Service) reconcileAccountTaskStop(ctx context.Context, id int64) error 
 }
 
 func (s *Service) authorizeAccountOutcome(ctx context.Context, q *sqlc.Queries, id string, event engine.Outcome) (engine.Outcome, error) {
-	if event.Status == "unanswered" && event.Reason == s.accountTasks.Denied.Error() {
+	if event.Status == "unanswered" && (event.Reason == s.accountTasks.Denied.Error() || event.Reason == ErrNoModel.Error() || event.Reason == tasksvc.DeliveryModelMissing) {
 		return event, nil
 	}
 	current, err := q.GetSubmission(ctx, id)
