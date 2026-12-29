@@ -340,7 +340,11 @@ func (r *accountChannelRuntime) pin(ctx context.Context, q *sqlc.Queries) (strin
 	if err := verifyAccountChannelBinding(ctx, q, r.binding); err != nil {
 		return "", err
 	}
-	grant, err := account.PinTaskDelivery(ctx, q, sqlc.Session{UserID: r.binding.UserID, BotID: r.binding.BotID})
+	target := sqlc.Session{UserID: r.binding.UserID, BotID: r.binding.BotID}
+	if main, err := q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{UserID: r.binding.UserID, BotID: r.binding.BotID, ChannelKey: session.MainKey}); err == nil {
+		target = main
+	}
+	grant, err := account.PinTaskDelivery(ctx, q, target)
 	if err != nil {
 		return "", err
 	}

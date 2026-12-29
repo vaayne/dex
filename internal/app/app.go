@@ -652,6 +652,13 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		return nil, errors.Join(err, eventHost.Close(), conn.Close())
 	}
 	// Complete the upgrade of the installation's existing Artifact store before serving requests.
+	if err := sessions.RecoverSessions(ctx); err != nil {
+		cancel()
+		channelHub.close() //nolint:contextcheck // Shutdown joins the app lifetime.
+		jobs.Close()
+		_ = envs.Close(context.WithoutCancel(ctx))
+		return nil, errors.Join(err, chats.Close(context.WithoutCancel(ctx)), eventHost.Close(), conn.Close())
+	}
 	ownerChat, err := chats.For("owner")
 	if err == nil {
 		err = ownerChat.StartupCatalog(runCtx)

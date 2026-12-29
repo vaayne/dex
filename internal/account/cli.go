@@ -179,7 +179,9 @@ func (c *Chat) cliDispatchScope(ctx context.Context, q *sqlc.Queries, request en
 		}
 	case "automation", "task", "event", "parent", "child", "telegram", "feishu", "wechat":
 	default:
-		return s, sqlc.Provider{}, ErrDenied
+		if !strings.HasPrefix(request.Origin, "telegram:") && !strings.HasPrefix(request.Origin, "feishu:") && !strings.HasPrefix(request.Origin, "wechat:") {
+			return s, sqlc.Provider{}, ErrDenied
+		}
 	}
 	binding, cliGrant, cwd, err := c.cliLocation(ctx, q, s, request.Ref.BotID, a.cliRunner().ID)
 	if err != nil {
@@ -316,7 +318,23 @@ func (c *Chat) runCLITurn(ctx context.Context, request engine.CLIRequest, stream
 			if err == nil && n == 0 {
 				return errors.New("the CLI dispatch already has a receipt")
 			}
-			return err
+			if err != nil {
+				return err
+			}
+			if request.RequestID != "" {
+				if err := q.ClaimCliAttempt(ctx, request.RequestID); err != nil {
+					return err
+				}
+				if _, err := q.SetCliAttemptProvider(ctx, sqlc.SetCliAttemptProviderParams{
+					SubmissionID: request.RequestID, ProviderID: provider.ID,
+				}); err != nil {
+					return err
+				}
+				if _, err := q.DispatchCliAttempt(ctx, request.RequestID); err != nil {
+					return err
+				}
+			}
+			return nil
 		})
 		dispatched.Store(err == nil)
 		return err
@@ -411,7 +429,19 @@ func (c *Chat) runCLITurn(ctx context.Context, request engine.CLIRequest, stream
 		if err == nil && count != 1 {
 			return errors.New("the CLI dispatch has no unfinished receipt")
 		}
-		return err
+		if err != nil {
+			return err
+		}
+		if request.RequestID != "" {
+			if _, err := q.FinishCliAttempt(write, sqlc.FinishCliAttemptParams{
+				SubmissionID: request.RequestID,
+				Answer:       sql.NullString{String: answer, Valid: failure == ""},
+				Failure:      sql.NullString{String: failure, Valid: failure != ""},
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return "", engine.CLIUnknownOutcome

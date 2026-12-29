@@ -29,9 +29,10 @@ func readSessionQuietHours(ctx context.Context, q *sqlc.Queries, sessionID int64
 		if conv, err := q.GetSession(ctx, sessionID); err == nil && conv.UserID != "" {
 			prefs, err := q.GetAccountPreferences(ctx, conv.UserID)
 			if err == nil {
-				return QuietHours{Start: prefs.QuietHoursStart, End: prefs.QuietHoursEnd, Timezone: prefs.QuietHoursTimezone}, nil
-			}
-			if !errors.Is(err, sql.ErrNoRows) {
+				if prefs.QuietHoursStart != "" || prefs.QuietHoursEnd != "" || conv.UserID != "owner" {
+					return QuietHours{Start: prefs.QuietHoursStart, End: prefs.QuietHoursEnd, Timezone: prefs.QuietHoursTimezone}, nil
+				}
+			} else if !errors.Is(err, sql.ErrNoRows) {
 				return QuietHours{}, err
 			}
 		}
