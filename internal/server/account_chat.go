@@ -76,6 +76,18 @@ func (h *accountHandler) ListModels(ctx context.Context, req api.ListModelsReque
 		if p.ID == deref(req.Params.ExcludeProvider) {
 			continue
 		}
+		if p.Models == "" {
+			if p.DirectoryID != "" && requester(ctx).role == "admin" {
+				for _, m := range h.Settings.ListDirectoryModels(p.DirectoryID, p.Api) {
+					input := []api.ModelInput{"text"}
+					if m.SupportsImages {
+						input = append(input, "image")
+					}
+					out.Models = append(out.Models, api.Model{Provider: p.ID, Id: m.ID, Name: m.Name, Input: input, ThinkingLevels: []api.ThinkingLevel{}})
+				}
+			}
+			continue
+		}
 		for id := range strings.SplitSeq(p.Models, ",") {
 			out.Models = append(out.Models, api.Model{Provider: p.ID, Id: id, Name: id, Input: []api.ModelInput{"text"}, ThinkingLevels: []api.ThinkingLevel{}})
 		}

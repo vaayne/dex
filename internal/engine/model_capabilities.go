@@ -65,9 +65,13 @@ func newModelsDevStore(dataDir, overrideURL string, fakeModel bool) *modelsDevSt
 	return &modelsDevStore{url: url, snap: catalogView{ai.NewCatalog(opts)}}
 }
 
+func (c *Catalog) InitModelsDev(dataDir, overrideURL string, fakeModel bool) {
+	c.modelsDev = newModelsDevStore(dataDir, overrideURL, fakeModel)
+}
+
 func (c *Catalog) directory() *ai.Catalog {
 	if c == nil || c.modelsDev == nil {
-		return nil
+		return embeddedCatalog()
 	}
 	return c.modelsDev.snap.Catalog
 }

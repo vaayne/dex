@@ -185,6 +185,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		SSHProgram: cfg.SSHProgram, E2BAPIURL: cfg.E2BAPIURL, E2BEnvdURL: cfg.E2BEnvdURL,
 	})
 	catalog := engine.NewCatalog(cfg.FakeModel, session.ModelSuffixes()...)
+	catalog.InitModelsDev(cfg.DataDir, cfg.ModelsDevURL, cfg.FakeModel)
 	prefs := settings.New(conn, catalog, nil, envs)
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	if cfg.RequireToken || cfg.Token != "" || cfg.ListenAddr.IsValid() {
@@ -195,7 +196,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	}
 	chats := account.NewChats(runCtx, conn, cfg.DataDir, cfg.AccountProviderTransport, prefs)
 	chats.SetRuntimeConfig(engine.Config{
-		Home: cfg.Home, BaseEnv: cfg.ToolEnv, LoginEnv: cfg.LoginEnv, CLITimeout: cfg.CLITimeout, FakeModel: cfg.FakeModel,
+		Home: cfg.Home, BaseEnv: cfg.ToolEnv, LoginEnv: cfg.LoginEnv, CLITimeout: cfg.CLITimeout, FakeModel: cfg.FakeModel, ModelsDevURL: cfg.ModelsDevURL,
 	})
 	changes := new(change.Broker)
 	chats.SetArtifactChanges(changes)

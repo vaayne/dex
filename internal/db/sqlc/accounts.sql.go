@@ -368,12 +368,12 @@ func (q *Queries) ChatBackupModel(ctx context.Context, arg ChatBackupModelParams
 }
 
 const chatProviders = `-- name: ChatProviders :many
-SELECT p.id,p.name,p.api,p.base_url,p.models,p.directory_id,p.connection,p.session_token,
+SELECT p.id,p.name,p.api,p.base_url,p.models,p.directory_id,p.connection,p.session_token,p.model_configs,p.legacy_route,
     CAST(CASE WHEN p.owner_id=u.id AND u.role='admin' THEN p.api_key ELSE '' END AS TEXT) AS api_key
 FROM providers p JOIN users u ON u.id=?1 AND u.disabled_at IS NULL
 WHERE (p.models<>'' OR (p.owner_id=u.id AND u.role='admin'))
 AND (p.api IN ('openai-completions','openai-responses','anthropic-messages')
-    OR (p.owner_id=u.id AND u.role='admin' AND p.api IN ('azure-openai','bedrock-converse-stream')))
+    OR (p.owner_id=u.id AND u.role='admin' AND p.api IN ('azure-openai','bedrock-converse-stream','google-generative-ai')))
 AND (p.owner_id=u.id AND u.role='admin' OR (p.session_token='' AND p.connection IN ('','{}')))
 AND (p.base_url LIKE 'https://%' OR p.owner_id=u.id AND u.role='admin')
 AND (p.owner_id=u.id OR (p.shareable=1 AND EXISTS (
@@ -389,6 +389,8 @@ type ChatProvidersRow struct {
 	DirectoryID  string `json:"directory_id"`
 	Connection   string `json:"connection"`
 	SessionToken string `json:"session_token"`
+	ModelConfigs string `json:"model_configs"`
+	LegacyRoute  string `json:"legacy_route"`
 	ApiKey       string `json:"api_key"`
 }
 
@@ -410,6 +412,8 @@ func (q *Queries) ChatProviders(ctx context.Context, userID string) ([]ChatProvi
 			&i.DirectoryID,
 			&i.Connection,
 			&i.SessionToken,
+			&i.ModelConfigs,
+			&i.LegacyRoute,
 			&i.ApiKey,
 		); err != nil {
 			return nil, err
@@ -957,7 +961,7 @@ LEFT JOIN resource_grants pg ON pg.kind='provider' AND pg.resource_id=p.id AND p
 WHERE (b.owner_id=u.id OR b.shareable=1 AND bg.id IS NOT NULL)
 AND p.id=?3
 AND (p.api IN ('openai-completions','openai-responses','anthropic-messages')
-    OR (p.owner_id=u.id AND u.role='admin' AND p.api IN ('azure-openai','bedrock-converse-stream')))
+    OR (p.owner_id=u.id AND u.role='admin' AND p.api IN ('azure-openai','bedrock-converse-stream','google-generative-ai')))
 AND (p.owner_id=u.id AND u.role='admin' OR (p.session_token='' AND p.connection IN ('','{}')))
 AND (p.base_url LIKE 'https://%' OR p.owner_id=u.id AND u.role='admin')
 AND (p.owner_id=u.id OR p.shareable=1 AND pg.id IS NOT NULL)
@@ -1120,19 +1124,29 @@ func (q *Queries) OpenDeviceSession(ctx context.Context, arg OpenDeviceSessionPa
 }
 
 const ownHTTPProviders = `-- name: OwnHTTPProviders :many
-SELECT id,name,api,base_url,models,created_at,CAST(api_key<>'' AS INTEGER) AS has_key
-FROM providers WHERE owner_id=? AND api IN ('openai-completions','openai-responses','anthropic-messages')
-ORDER BY name,id
+SELECT p.id,p.name,p.api,p.base_url,p.models,p.created_at,CAST(p.api_key<>'' AS INTEGER) AS has_key,
+    p.directory_id,p.connection,CAST(p.session_token<>'' AS INTEGER) AS has_session_token,
+    p.model_configs,p.legacy_route
+FROM providers p JOIN users u ON u.id=p.owner_id AND u.disabled_at IS NULL
+WHERE p.owner_id=?
+AND (p.api IN ('openai-completions','openai-responses','anthropic-messages')
+    OR (u.role='admin' AND p.api IN ('azure-openai','bedrock-converse-stream','google-generative-ai')))
+ORDER BY p.name,p.id
 `
 
 type OwnHTTPProvidersRow struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Api       string `json:"api"`
-	BaseUrl   string `json:"base_url"`
-	Models    string `json:"models"`
-	CreatedAt int64  `json:"created_at"`
-	HasKey    int64  `json:"has_key"`
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	Api             string `json:"api"`
+	BaseUrl         string `json:"base_url"`
+	Models          string `json:"models"`
+	CreatedAt       int64  `json:"created_at"`
+	HasKey          int64  `json:"has_key"`
+	DirectoryID     string `json:"directory_id"`
+	Connection      string `json:"connection"`
+	HasSessionToken int64  `json:"has_session_token"`
+	ModelConfigs    string `json:"model_configs"`
+	LegacyRoute     string `json:"legacy_route"`
 }
 
 func (q *Queries) OwnHTTPProviders(ctx context.Context, ownerID string) ([]OwnHTTPProvidersRow, error) {
@@ -1152,6 +1166,11 @@ func (q *Queries) OwnHTTPProviders(ctx context.Context, ownerID string) ([]OwnHT
 			&i.Models,
 			&i.CreatedAt,
 			&i.HasKey,
+			&i.DirectoryID,
+			&i.Connection,
+			&i.HasSessionToken,
+			&i.ModelConfigs,
+			&i.LegacyRoute,
 		); err != nil {
 			return nil, err
 		}
@@ -1468,17 +1487,19 @@ func (q *Queries) SaveAccountSessionModel(ctx context.Context, arg SaveAccountSe
 }
 
 const saveAdminAccountProvider = `-- name: SaveAdminAccountProvider :one
-INSERT INTO providers(id,owner_id,name,api,base_url,api_key,models,created_at,directory_id,connection,session_token)
+INSERT INTO providers(id,owner_id,name,api,base_url,api_key,models,created_at,directory_id,connection,session_token,model_configs,legacy_route,builtin_id)
 SELECT ?1, u.id, ?2, ?3, ?4, ?5, ?6,
     max(CAST(?7 AS INTEGER), coalesce((SELECT last_created_at + 1 FROM account_deleted_providers WHERE provider_id = ?1), 0)),
-    ?8, ?9, ?10
-FROM users u WHERE u.id = ?11 AND u.role='admin' AND u.disabled_at IS NULL
+    ?8, ?9, ?10, ?11, ?12, ?13
+FROM users u WHERE u.id = ?14 AND u.role='admin' AND u.disabled_at IS NULL
 ON CONFLICT(id) DO UPDATE SET name=excluded.name, api=excluded.api, base_url=excluded.base_url,
     api_key=CASE WHEN excluded.api_key='' THEN providers.api_key ELSE excluded.api_key END,
     models=excluded.models, directory_id=excluded.directory_id, connection=excluded.connection,
-    session_token=CASE WHEN excluded.session_token='' AND excluded.api_key='' THEN providers.session_token ELSE excluded.session_token END
+    session_token=CASE WHEN excluded.session_token='' AND excluded.api_key='' THEN providers.session_token ELSE excluded.session_token END,
+    model_configs=excluded.model_configs, legacy_route=excluded.legacy_route, builtin_id=excluded.builtin_id
 WHERE providers.owner_id=excluded.owner_id
-RETURNING id,name,api,base_url,models,created_at,CAST(api_key<>'' AS INTEGER) AS has_key
+RETURNING id,name,api,base_url,models,created_at,CAST(api_key<>'' AS INTEGER) AS has_key,
+    directory_id,connection,CAST(session_token<>'' AS INTEGER) AS has_session_token,model_configs,legacy_route
 `
 
 type SaveAdminAccountProviderParams struct {
@@ -1492,17 +1513,25 @@ type SaveAdminAccountProviderParams struct {
 	DirectoryID  string `json:"directory_id"`
 	Connection   string `json:"connection"`
 	SessionToken string `json:"session_token"`
+	ModelConfigs string `json:"model_configs"`
+	LegacyRoute  string `json:"legacy_route"`
+	BuiltinID    string `json:"builtin_id"`
 	OwnerID      string `json:"owner_id"`
 }
 
 type SaveAdminAccountProviderRow struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Api       string `json:"api"`
-	BaseUrl   string `json:"base_url"`
-	Models    string `json:"models"`
-	CreatedAt int64  `json:"created_at"`
-	Column7   int64  `json:"column_7"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Api          string `json:"api"`
+	BaseUrl      string `json:"base_url"`
+	Models       string `json:"models"`
+	CreatedAt    int64  `json:"created_at"`
+	Column7      int64  `json:"column_7"`
+	DirectoryID  string `json:"directory_id"`
+	Connection   string `json:"connection"`
+	Column10     int64  `json:"column_10"`
+	ModelConfigs string `json:"model_configs"`
+	LegacyRoute  string `json:"legacy_route"`
 }
 
 func (q *Queries) SaveAdminAccountProvider(ctx context.Context, arg SaveAdminAccountProviderParams) (SaveAdminAccountProviderRow, error) {
@@ -1517,6 +1546,9 @@ func (q *Queries) SaveAdminAccountProvider(ctx context.Context, arg SaveAdminAcc
 		arg.DirectoryID,
 		arg.Connection,
 		arg.SessionToken,
+		arg.ModelConfigs,
+		arg.LegacyRoute,
+		arg.BuiltinID,
 		arg.OwnerID,
 	)
 	var i SaveAdminAccountProviderRow
@@ -1528,6 +1560,11 @@ func (q *Queries) SaveAdminAccountProvider(ctx context.Context, arg SaveAdminAcc
 		&i.Models,
 		&i.CreatedAt,
 		&i.Column7,
+		&i.DirectoryID,
+		&i.Connection,
+		&i.Column10,
+		&i.ModelConfigs,
+		&i.LegacyRoute,
 	)
 	return i, err
 }

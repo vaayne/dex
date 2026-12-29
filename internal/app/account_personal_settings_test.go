@@ -254,3 +254,166 @@ func TestUserManagesAccountPersonalSettings(t *testing.T) {
 		t.Fatal("suspending the provider owner left their provider in use")
 	}
 }
+
+func TestAccountEnhancedProviderIsolationAndRevocation(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	dir := t.TempDir()
+	owner, err := installationTokenForTest(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := db.Open(ctx, filepath.Join(dir, "control.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	claim := func(name, role string) string {
+		t.Helper()
+		code, err := account.Create(ctx, conn, "owner", name, role)
+		if err != nil {
+			t.Fatal(err)
+		}
+		token, err := account.Claim(ctx, conn, code)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return token
+	}
+	member := claim("Member", "user")
+	secondAdmin := claim("SecondAdmin", "admin")
+
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer upstream.Close()
+	a, err := app.Start(ctx, app.Config{DataDir: dir, Home: t.TempDir(), AccountProviderTransport: upstream.Client().Transport})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	srv := httptest.NewServer(a.Handler())
+	defer srv.Close()
+
+	call := func(method, path, token, body string, want int) string {
+		t.Helper()
+		var reader io.Reader
+		if body != "" {
+			reader = strings.NewReader(body)
+		}
+		req, err := http.NewRequestWithContext(ctx, method, srv.URL+path, reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		res, err := srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		data, err := io.ReadAll(res.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.StatusCode != want {
+			t.Fatalf("%s %s got %d want %d: %s", method, path, res.StatusCode, want, string(data))
+		}
+		return string(data)
+	}
+
+	// Admin saves a Google provider and an OpenRouter directory provider with explicit apiMode.
+	call("PUT", "/api/settings/providers/admin-google", owner,
+		`{"name":"Shared Label","api":"google-generative-ai","directoryId":"google","apiMode":"auto","baseUrl":"`+upstream.URL+`/google","apiKey":"admin-google-secret","models":["gemini-4-argon"]}`, 200)
+	call("PUT", "/api/settings/providers/admin-router", owner,
+		`{"name":"Shared Label","api":"openai-completions","directoryId":"openrouter","apiMode":"explicit","baseUrl":"`+upstream.URL+`/router","apiKey":"admin-router-secret","models":["anthropic/claude-sonnet-4.6"]}`, 200)
+	// Second admin saves a same-name Google provider with a distinct ID and key.
+	call("PUT", "/api/settings/providers/second-google", secondAdmin,
+		`{"name":"Shared Label","api":"google-generative-ai","directoryId":"google","apiMode":"auto","baseUrl":"`+upstream.URL+`/second","apiKey":"second-google-secret","models":["gemini-4-argon"]}`, 200)
+
+	// Non-admin cannot save Google, directoryId, apiMode, or modelConfigs, nor list directory models.
+	call("PUT", "/api/settings/providers/member-google", member,
+		`{"name":"Shared Label","api":"google-generative-ai","baseUrl":"`+upstream.URL+`/m","apiKey":"member-secret","models":["gemini-4-argon"]}`, 400)
+	call("PUT", "/api/settings/providers/member-dir", member,
+		`{"name":"Shared Label","api":"openai-completions","directoryId":"openrouter","baseUrl":"`+upstream.URL+`/m","apiKey":"member-secret","models":["m"]}`, 400)
+	call("PUT", "/api/settings/providers/member-mode", member,
+		`{"name":"Shared Label","api":"openai-completions","apiMode":"explicit","baseUrl":"`+upstream.URL+`/m","apiKey":"member-secret","models":["m"]}`, 400)
+	call("PUT", "/api/settings/providers/member-cfg", member,
+		`{"name":"Shared Label","api":"openai-completions","baseUrl":"`+upstream.URL+`/m","apiKey":"member-secret","models":["m"],"modelConfigs":{"m":{"contextWindow":8192}}}`, 400)
+	call("POST", "/api/settings/provider-models", member,
+		`{"directoryId":"openrouter","api":"openai-completions"}`, 400)
+
+	// Member can save a standard HTTP provider with the same display name; credentials stay isolated.
+	call("PUT", "/api/settings/providers/member-http", member,
+		`{"name":"Shared Label","api":"openai-completions","baseUrl":"`+upstream.URL+`/member","apiKey":"member-http-secret","models":["m"]}`, 200)
+	// Second admin cannot overwrite owner's provider ID.
+	call("PUT", "/api/settings/providers/admin-google", secondAdmin,
+		`{"name":"Hijack","api":"google-generative-ai","directoryId":"google","apiMode":"auto","baseUrl":"`+upstream.URL+`/hijack","apiKey":"hijack-key","models":["gemini-4-argon"]}`, 404)
+
+	// Settings and model lists isolate credentials and enhanced providers across accounts.
+	ownerSettings := call("GET", "/api/settings", owner, "", 200)
+	if !strings.Contains(ownerSettings, `"admin-google"`) || !strings.Contains(ownerSettings, `"admin-router"`) ||
+		strings.Contains(ownerSettings, `"second-google"`) || strings.Contains(ownerSettings, "admin-google-secret") || strings.Contains(ownerSettings, "second-google-secret") {
+		t.Fatalf("unexpected owner settings: %s", ownerSettings)
+	}
+	memberSettings := call("GET", "/api/settings", member, "", 200)
+	if strings.Contains(memberSettings, `"admin-google"`) || strings.Contains(memberSettings, `"admin-router"`) ||
+		strings.Contains(memberSettings, "admin-google-secret") {
+		t.Fatalf("member settings leaked admin provider: %s", memberSettings)
+	}
+
+	q := sqlc.New(conn)
+	lookupUser := func(name string) (string, string) {
+		t.Helper()
+		var id, defaultBot string
+		if err := conn.QueryRowContext(ctx, `SELECT id, default_bot_id FROM users WHERE name = ?`, name).Scan(&id, &defaultBot); err != nil {
+			t.Fatal(err)
+		}
+		return id, defaultBot
+	}
+	memberID, memberBot := lookupUser("Member")
+	secondAdminID, secondAdminBot := lookupUser("SecondAdmin")
+	memberWorkspace, err := q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: memberID, BotID: memberBot})
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondWorkspace, err := q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: secondAdminID, BotID: secondAdminBot})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Even if DB rows mark an admin's Google/directory provider shareable and granted, non-owner/non-admin execution is denied.
+	if _, err := conn.ExecContext(ctx, `UPDATE providers SET shareable = 1 WHERE id IN ('admin-google','admin-router')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(ctx, `INSERT INTO resource_grants(kind,resource_id,user_id,granted_by,created_at) VALUES ('provider','admin-google',?,'owner',1),('provider','admin-router',?,'owner',1)`, memberID, memberID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.HTTPAccount(ctx, sqlc.HTTPAccountParams{UserID: memberID, RuntimeID: memberWorkspace, ProviderID: "admin-google"}); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("member authorized admin Google provider: %v", err)
+	}
+	if _, err := q.HTTPAccount(ctx, sqlc.HTTPAccountParams{UserID: memberID, RuntimeID: memberWorkspace, ProviderID: "admin-router"}); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("member authorized admin directory provider with apiMode connection: %v", err)
+	}
+
+	// Second admin can authorize their own Google provider, and demoting/suspending revokes it immediately.
+	got, err := q.HTTPAccount(ctx, sqlc.HTTPAccountParams{UserID: secondAdminID, RuntimeID: secondWorkspace, ProviderID: "second-google"})
+	if err != nil || got.ApiKey != "second-google-secret" {
+		t.Fatalf("second admin HTTPAccount failed: %+v %v", got, err)
+	}
+	if _, err := conn.ExecContext(ctx, `UPDATE users SET role = 'user' WHERE id = ?`, secondAdminID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.HTTPAccount(ctx, sqlc.HTTPAccountParams{UserID: secondAdminID, RuntimeID: secondWorkspace, ProviderID: "second-google"}); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("demoted admin still authorized Google provider: %v", err)
+	}
+	ownAfterDemote, err := q.OwnHTTPProviders(ctx, secondAdminID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ownAfterDemote) != 0 {
+		t.Fatalf("demoted admin still listed Google provider: %+v", ownAfterDemote)
+	}
+}

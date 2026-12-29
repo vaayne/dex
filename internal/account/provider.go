@@ -7,7 +7,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 
@@ -112,7 +111,7 @@ func (t providerTransport) authorize(ctx context.Context) (sqlc.HTTPAccountRow, 
 	}
 	p, err := t.q.HTTPAccount(ctx, sqlc.HTTPAccountParams{UserID: t.user, RuntimeID: t.runtimeID, ProviderID: t.model.Provider})
 	if errors.Is(err, sql.ErrNoRows) || err == nil && (p.GrantVersion+"/"+t.model.ModelID != t.grant ||
-		!slices.Contains(strings.Split(p.Models, ","), t.model.ModelID)) {
+		!httpAccountAllowsModel(p, t.model.ModelID)) {
 		return sqlc.HTTPAccountRow{}, ErrDenied
 	}
 	return p, err

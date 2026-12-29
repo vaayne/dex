@@ -20,8 +20,14 @@ import (
 
 func (h *accountHandler) ListProviderModels(ctx context.Context, req api.ListProviderModelsRequestObject) (api.ListProviderModelsResponseObject, error) {
 	b := req.Body
-	if b == nil || deref(b.DirectoryId) != "" || deref(b.Command) != "" || deref(b.Args) != "" || deref(b.RunnerId) != "" {
+	if b == nil || deref(b.Command) != "" || deref(b.Args) != "" || deref(b.RunnerId) != "" {
 		return nil, errInvalid
+	}
+	if dirID := strings.TrimSpace(deref(b.DirectoryId)); dirID != "" {
+		if requester(ctx).role != "admin" {
+			return nil, errInvalid
+		}
+		return providerModelsView(b.Api, h.Settings.ListDirectoryModels(dirID, b.Api)), nil
 	}
 	models, err := account.DiscoverProviderModels(ctx, sqlc.New(h.AccountDB), h.AccountProviderTransport, accountID(ctx), engine.ProviderSettings{
 		ID: deref(b.ProviderId), API: b.Api, BaseURL: strings.TrimSpace(deref(b.BaseUrl)), APIKey: strings.TrimSpace(deref(b.ApiKey)),

@@ -3,12 +3,15 @@ package account
 import (
 	"context"
 	"database/sql"
+	"encoding/json/v2"
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/publichttp"
@@ -128,6 +131,23 @@ func DeleteProvider(ctx context.Context, conn *sql.DB, user, id string) error {
 	}
 	if err := q.RevokeAllGrants(ctx, sqlc.RevokeAllGrantsParams{Kind: "provider", ResourceID: id, RevokedAt: sql.NullInt64{Int64: time.Now().UnixMilli(), Valid: true}}); err != nil {
 		return err
+	}
+	if prefs, err := q.GetAccountPreferences(ctx, user); err == nil && prefs.ProviderGroups != "" && prefs.ProviderGroups != "[]" {
+		var groups []db.ProviderGroup
+		if json.Unmarshal([]byte(prefs.ProviderGroups), &groups) == nil {
+			kept := make([]db.ProviderGroup, 0, len(groups))
+			for _, g := range groups {
+				g.Members = slices.DeleteFunc(g.Members, func(m string) bool { return m == id })
+				if len(g.Members) >= 2 {
+					kept = append(kept, g)
+				}
+			}
+			if raw, err := json.Marshal(kept); err == nil {
+				if _, err := q.SetAccountProviderGroups(ctx, sqlc.SetAccountProviderGroupsParams{UserID: user, ProviderGroups: string(raw)}); err != nil {
+					return err
+				}
+			}
+		}
 	}
 	return tx.Commit()
 }

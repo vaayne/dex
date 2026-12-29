@@ -367,10 +367,19 @@ func (h *accountHandler) GetSettings(ctx context.Context, _ api.GetSettingsReque
 	if err != nil {
 		return nil, err
 	}
-	out := api.GetSettings200JSONResponse{Providers: []api.Provider{}, ProviderGroups: []api.ProviderGroup{}, Builtins: []api.ProviderInfo{}, Apis: map[string]string{}}
-	for id, name := range settings.APIs {
-		if id == "openai-completions" || id == "openai-responses" || id == "anthropic-messages" {
+	protocols := ai.Protocols()
+	out := api.GetSettings200JSONResponse{Providers: []api.Provider{}, ProviderGroups: []api.ProviderGroup{}, Builtins: []api.ProviderInfo{}, Apis: map[string]string{}, Protocols: &protocols}
+	if requester(ctx).role == "admin" {
+		dir := h.Settings.Directory()
+		out.Directory = &dir
+		for id, name := range settings.APIs {
 			out.Apis[id] = name
+		}
+	} else {
+		for id, name := range settings.APIs {
+			if id == "openai-completions" || id == "openai-responses" || id == "anthropic-messages" {
+				out.Apis[id] = name
+			}
 		}
 	}
 	for _, p := range rows {
@@ -394,7 +403,14 @@ func (h *accountHandler) GetSettings(ctx context.Context, _ api.GetSettingsReque
 			}
 			out.Builtins = append(out.Builtins, info)
 		}
-		out.Providers = append(out.Providers, providerView(settings.Provider{ID: p.ID, API: p.Api, Name: p.Name, BaseURL: p.BaseUrl, Models: models, ModelCount: len(models), KeySet: p.HasKey != 0, Error: failure}))
+		conn := settings.DecodeConnection(p.Connection)
+		setup := (ai.ProviderConfig{LegacyRoute: p.LegacyRoute, BaseURL: p.BaseUrl}).SetupAPI()
+		out.Providers = append(out.Providers, providerView(settings.Provider{
+			ID: p.ID, API: p.Api, APIMode: conn.APIMode, SetupAPI: string(setup), LegacyRoute: p.LegacyRoute,
+			DirectoryID: p.DirectoryID, Connection: conn.ProviderConnection, SessionTokenSet: p.HasSessionToken != 0,
+			Name: p.Name, BaseURL: p.BaseUrl, Models: models, ModelConfigs: settings.ParseModelConfigs(p.ModelConfigs),
+			ModelCount: len(models), KeySet: p.HasKey != 0, Error: failure,
+		}))
 	}
 	personalCLI, err := q.ListAccountCLIProviders(ctx, user)
 	if err != nil {
@@ -427,14 +443,26 @@ var resourceSlug = regexp.MustCompile("^[a-z0-9-]{1,40}$")
 
 func (h *accountHandler) SetProvider(ctx context.Context, req api.SetProviderRequestObject) (api.SetProviderResponseObject, error) {
 	p := req.Body
-	if p == nil || !resourceSlug.MatchString(req.ProviderId) || p.ModelConfigs != nil {
+	if p == nil || !resourceSlug.MatchString(req.ProviderId) {
 		return nil, errInvalid
 	}
-	enhanced := deref(p.DirectoryId) != "" || deref(p.SessionToken) != "" ||
+	enhanced := deref(p.DirectoryId) != "" || deref(p.ApiMode) != "" || deref(p.SessionToken) != "" ||
 		(p.Connection != nil && *p.Connection != (engine.ProviderConnection{})) ||
-		p.Api == "azure-openai" || p.Api == "bedrock-converse-stream"
+		p.ModelConfigs != nil ||
+		p.Api == "azure-openai" || p.Api == "bedrock-converse-stream" || p.Api == "google-generative-ai"
 	if enhanced && requester(ctx).role != "admin" {
 		return nil, errInvalid
+	}
+	if !enhanced && requester(ctx).role == "admin" && p.Api != "oar" {
+		saved, err := sqlc.New(h.AccountDB).GetOwnedAccountProvider(ctx, sqlc.GetOwnedAccountProviderParams{UserID: accountID(ctx), ID: req.ProviderId})
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		if err == nil && (saved.DirectoryID != "" || saved.SessionToken != "" ||
+			(saved.Connection != "" && saved.Connection != "{}") || saved.ModelConfigs != "" ||
+			saved.Api == "azure-openai" || saved.Api == "bedrock-converse-stream" || saved.Api == "google-generative-ai") {
+			enhanced = true
+		}
 	}
 	models := make([]string, 0, len(derefSlice(p.Models)))
 	for _, model := range derefSlice(p.Models) {
@@ -534,42 +562,103 @@ func (h *accountHandler) saveAdminEnhancedProvider(ctx context.Context, req api.
 	if deref(p.Command) != "" || deref(p.Args) != "" || deref(p.RunnerId) != "" {
 		return nil, errInvalid
 	}
-	switch p.Api {
-	case "openai-completions", "openai-responses", "anthropic-messages", "azure-openai", "bedrock-converse-stream", "google-generative-ai":
-	default:
-		return nil, errInvalid
-	}
 	var conn engine.ProviderConnection
 	if p.Connection != nil {
 		conn = *p.Connection
 	}
-	sessionToken := strings.TrimSpace(deref(p.SessionToken))
-	if sessionToken != "" && (p.Api != "bedrock-converse-stream" || conn.AccessKeyID == "") {
+	var modelConfigs map[string]engine.ModelConfig
+	if p.ModelConfigs != nil && len(*p.ModelConfigs) > 0 {
+		modelConfigs = make(map[string]engine.ModelConfig, len(*p.ModelConfigs))
+		for id, cfg := range *p.ModelConfigs {
+			modelConfigs[id] = engine.ModelConfig{
+				ContextWindow:   cfg.ContextWindow,
+				MaxOutputTokens: cfg.MaxOutputTokens,
+				Reasoning:       cfg.Reasoning,
+				Input:           convert[ai.ModelInputModality](cfg.Input),
+			}
+		}
+	}
+	user, q := accountID(ctx), sqlc.New(h.AccountDB)
+	savedRow, err := q.GetOwnedAccountProvider(ctx, sqlc.GetOwnedAccountProviderParams{UserID: user, ID: req.ProviderId})
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	previous := settings.DecodeConnection(savedRow.Connection)
+	prov := settings.Provider{
+		ID:           req.ProviderId,
+		Name:         strings.TrimSpace(deref(p.Name)),
+		API:          p.Api,
+		APIMode:      strings.TrimSpace(deref(p.ApiMode)),
+		DirectoryID:  strings.TrimSpace(deref(p.DirectoryId)),
+		BaseURL:      strings.TrimSpace(deref(p.BaseUrl)),
+		APIKey:       strings.TrimSpace(deref(p.ApiKey)),
+		SessionToken: strings.TrimSpace(deref(p.SessionToken)),
+		Connection:   conn,
+		Models:       models,
+		ModelConfigs: modelConfigs,
+	}
+	if err := settings.SelectProtocol(h.Settings.Directory(), &prov, savedRow, previous); err != nil {
+		return nil, err
+	}
+	switch prov.API {
+	case "openai-completions", "openai-responses", "anthropic-messages", "azure-openai", "bedrock-converse-stream", "google-generative-ai":
+	default:
 		return nil, errInvalid
 	}
-	apiKey := strings.TrimSpace(deref(p.ApiKey))
-	baseURL := strings.TrimSpace(deref(p.BaseUrl))
-	if baseURL == "" || apiKey == "" {
+	if savedRow.LegacyRoute != "" && prov.APIMode == previous.APIMode && prov.API == savedRow.Api && prov.BaseURL == savedRow.BaseUrl && prov.Connection == previous.ProviderConnection {
+		prov.LegacyRoute = savedRow.LegacyRoute
+	}
+	if prov.LegacyRoute == "" {
+		prov.BaseURL, err = prov.HTTPConfig().Endpoint()
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", errInvalid, err)
+		}
+	}
+	sameTarget := savedRow.ID != "" && prov.API == savedRow.Api && prov.BaseURL == savedRow.BaseUrl &&
+		prov.Connection == previous.ProviderConnection && prov.LegacyRoute == savedRow.LegacyRoute
+	if sameTarget {
+		if prov.APIKey == "" {
+			prov.APIKey = savedRow.ApiKey
+			prov.SessionToken = cmp.Or(prov.SessionToken, savedRow.SessionToken)
+		}
+	} else if savedRow.ApiKey != "" && prov.APIKey == "" {
+		return nil, fmt.Errorf("%w: enter a new API key for the changed connection", errInvalid)
+	}
+	if prov.APIKey == "" {
 		return nil, errInvalid
 	}
-	encodedConn, err := json.Marshal(conn)
+	if err := prov.HTTPConfig().ValidateCredentials(); err != nil {
+		return nil, fmt.Errorf("%w: %w", errInvalid, err)
+	}
+	encodedConn, err := settings.EncodeConnection(prov.Connection, prov.APIMode)
 	if err != nil {
 		return nil, err
 	}
-	user := accountID(ctx)
-	row, err := sqlc.New(h.AccountDB).SaveAdminAccountProvider(ctx, sqlc.SaveAdminAccountProviderParams{
-		ID: req.ProviderId, OwnerID: user, Name: cmp.Or(strings.TrimSpace(deref(p.Name)), req.ProviderId),
-		Api: p.Api, BaseUrl: baseURL, ApiKey: apiKey, Models: strings.Join(models, ","),
-		CreatedAt: time.Now().UnixMilli(), DirectoryID: strings.TrimSpace(deref(p.DirectoryId)),
-		Connection: string(encodedConn), SessionToken: sessionToken,
+	cleanedConfigs, err := settings.CleanModelConfigs(prov.API, models, prov.ModelConfigs)
+	if err != nil {
+		return nil, err
+	}
+	encodedConfigs, err := settings.MarshalModelConfigs(cleanedConfigs)
+	if err != nil {
+		return nil, err
+	}
+	row, err := q.SaveAdminAccountProvider(ctx, sqlc.SaveAdminAccountProviderParams{
+		ID: req.ProviderId, OwnerID: user, Name: cmp.Or(prov.Name, savedRow.Name, req.ProviderId),
+		Api: prov.API, BaseUrl: prov.BaseURL, ApiKey: prov.APIKey, Models: strings.Join(models, ","),
+		CreatedAt: time.Now().UnixMilli(), DirectoryID: prov.DirectoryID,
+		Connection: encodedConn, SessionToken: prov.SessionToken,
+		ModelConfigs: encodedConfigs, LegacyRoute: prov.LegacyRoute, BuiltinID: prov.LegacyRoute,
 	})
 	if err != nil {
 		return nil, err
 	}
+	savedConn := settings.DecodeConnection(row.Connection)
 	saved := settings.Provider{
-		ID: row.ID, Name: row.Name, API: row.Api, BaseURL: row.BaseUrl, Models: models,
-		KeySet: row.Column7 != 0, ModelCount: len(models), DirectoryID: strings.TrimSpace(deref(p.DirectoryId)),
-		Connection: conn, SessionTokenSet: sessionToken != "",
+		ID: row.ID, Name: row.Name, API: row.Api, APIMode: savedConn.APIMode, BaseURL: row.BaseUrl,
+		Models: models, ModelConfigs: settings.ParseModelConfigs(row.ModelConfigs),
+		KeySet: row.Column7 != 0, ModelCount: len(models), DirectoryID: row.DirectoryID,
+		LegacyRoute: row.LegacyRoute, Connection: savedConn.ProviderConnection,
+		SessionTokenSet: row.Column10 != 0,
 	}
 	h.providerErrors.Delete(row.ID)
 	h.Changes.PublishFor(user, change.TopicSettings)

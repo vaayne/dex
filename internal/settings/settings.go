@@ -210,6 +210,22 @@ func (s *Service) provider(r sqlc.Provider, models []engine.ModelInfo) Provider 
 	return p
 }
 
+// Directory returns the embedded/synced provider directory.
+func (s *Service) Directory() []engine.CatalogProvider {
+	if s != nil && s.catalog != nil {
+		return s.catalog.Directory()
+	}
+	return ai.NewCatalog(ai.CatalogOptions{Offline: true}).Directory()
+}
+
+// ListDirectoryModels returns the catalog defaults for one directory provider and API.
+func (s *Service) ListDirectoryModels(id, api string) []engine.ListedModel {
+	if s != nil && s.catalog != nil {
+		return s.catalog.ListDirectoryModels(id, api)
+	}
+	return (&engine.Catalog{}).ListDirectoryModels(id, api)
+}
+
 // Models returns the configured native model catalog.
 func (s *Service) Models(ctx context.Context) ([]engine.ModelInfo, error) {
 	return s.catalog.Available(ctx)
@@ -357,7 +373,7 @@ func (s *Service) saveProvider(ctx context.Context, id string, mode providerSave
 			return Provider{}, fmt.Errorf("%w: %w", ErrInvalid, err)
 		}
 	}
-	connection, err := json.Marshal(storedConnection{ProviderConnection: p.Connection, APIMode: p.APIMode})
+	connection, err := EncodeConnection(p.Connection, p.APIMode)
 	if err != nil {
 		return Provider{}, err
 	}
@@ -375,7 +391,7 @@ func (s *Service) saveProvider(ctx context.Context, id string, mode providerSave
 		ID: p.ID, Name: p.Name, Api: p.API, BaseUrl: p.BaseURL, ApiKey: p.APIKey,
 		Models: strings.Join(modelsList, ","), CreatedAt: saved.CreatedAt, Command: p.Command, RunnerID: p.RunnerID, Args: p.Args,
 		ModelConfigs: encodedConfigs, DirectoryID: p.DirectoryID, LegacyRoute: p.LegacyRoute,
-		Connection: string(connection), SessionToken: p.SessionToken,
+		Connection: connection, SessionToken: p.SessionToken,
 	}
 	row.BuiltinID = p.LegacyRoute
 	if err := s.q.UpsertProvider(ctx, row); err != nil {
@@ -569,6 +585,18 @@ func splitModels(s string) []string {
 		return []string{}
 	}
 	return strings.Split(s, ",")
+}
+
+func ParseModelConfigs(raw string) map[string]engine.ModelConfig {
+	return parseModelConfigs(raw)
+}
+
+func MarshalModelConfigs(configs map[string]engine.ModelConfig) (string, error) {
+	return marshalModelConfigs(configs)
+}
+
+func CleanModelConfigs(api string, enabled []string, configs map[string]engine.ModelConfig) (map[string]engine.ModelConfig, error) {
+	return cleanModelConfigs(api, enabled, configs)
 }
 
 func parseModelConfigs(raw string) map[string]engine.ModelConfig {

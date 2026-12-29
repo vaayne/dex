@@ -529,9 +529,19 @@ func authorizeChatModel(ctx context.Context, q *sqlc.Queries, user, runtime stri
 	return err
 }
 
+func httpAccountAllowsModel(p sqlc.HTTPAccountRow, modelID string) bool {
+	if modelID == "" {
+		return false
+	}
+	if p.Models != "" {
+		return slices.Contains(strings.Split(p.Models, ","), modelID)
+	}
+	return p.HostNetwork != 0 && p.DirectoryID != ""
+}
+
 func pinChatAuthorization(ctx context.Context, q *sqlc.Queries, user, bot, runtime string, model engine.ModelRef, binding runnerGrant) (string, error) {
 	grant, err := q.HTTPAccount(ctx, sqlc.HTTPAccountParams{UserID: user, RuntimeID: runtime, ProviderID: model.Provider})
-	if errors.Is(err, sql.ErrNoRows) || err == nil && (model.ModelID == "" || !slices.Contains(strings.Split(grant.Models, ","), model.ModelID)) {
+	if errors.Is(err, sql.ErrNoRows) || err == nil && !httpAccountAllowsModel(grant, model.ModelID) {
 		return "", ErrDenied
 	}
 	if err != nil {
@@ -551,7 +561,7 @@ func pinChatAuthorization(ctx context.Context, q *sqlc.Queries, user, bot, runti
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return "", err
 		}
-		if err == nil && slices.Contains(strings.Split(version.Models, ","), backup.ModelID) {
+		if err == nil && httpAccountAllowsModel(version, backup.ModelID) {
 			auth.Fallback = chatModelGrant{Model: backup, Version: version.GrantVersion + "/" + backup.ModelID}
 		}
 	}
@@ -619,17 +629,16 @@ func (c *Chat) configureProvidersMode(ctx context.Context, startup bool) error {
 		if c.fakeModel && p.ID == "faux" && p.BaseUrl == engine.FauxProviderURL {
 			continue
 		}
-		var conn engine.ProviderConnection
-		if p.Connection != "" && p.Connection != "{}" {
-			_ = json.Unmarshal([]byte(p.Connection), &conn)
-		}
+		conn := settings.DecodeConnection(p.Connection)
 		var models []string
 		if p.Models != "" {
 			models = strings.Split(p.Models, ",")
 		}
 		providers = append(providers, engine.ProviderSettings{
-			ID: p.ID, Name: p.Name, API: p.Api, BaseURL: p.BaseUrl, Models: models,
-			APIKey: p.ApiKey, DirectoryID: p.DirectoryID, SessionToken: p.SessionToken, Connection: conn,
+			ID: p.ID, Name: p.Name, API: p.Api, APIMode: conn.APIMode, BaseURL: p.BaseUrl, Models: models,
+			ModelConfigs: settings.ParseModelConfigs(p.ModelConfigs),
+			APIKey:       p.ApiKey, DirectoryID: p.DirectoryID, LegacyRoute: p.LegacyRoute,
+			SessionToken: p.SessionToken, Connection: conn.ProviderConnection,
 		})
 	}
 	if c.machines != nil {

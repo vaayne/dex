@@ -137,7 +137,7 @@ LEFT JOIN resource_grants pg ON pg.kind='provider' AND pg.resource_id=p.id AND p
 WHERE (b.owner_id=u.id OR b.shareable=1 AND bg.id IS NOT NULL)
 AND p.id=@provider_id
 AND (p.api IN ('openai-completions','openai-responses','anthropic-messages')
-    OR (p.owner_id=u.id AND u.role='admin' AND p.api IN ('azure-openai','bedrock-converse-stream')))
+    OR (p.owner_id=u.id AND u.role='admin' AND p.api IN ('azure-openai','bedrock-converse-stream','google-generative-ai')))
 AND (p.owner_id=u.id AND u.role='admin' OR (p.session_token='' AND p.connection IN ('','{}')))
 AND (p.base_url LIKE 'https://%' OR p.owner_id=u.id AND u.role='admin')
 AND (p.owner_id=u.id OR p.shareable=1 AND pg.id IS NOT NULL);
@@ -201,12 +201,12 @@ LEFT JOIN resource_grants g ON g.kind=r.kind AND g.resource_id=r.id AND g.revoke
 ORDER BY r.kind,r.name,r.id;
 
 -- name: ChatProviders :many
-SELECT p.id,p.name,p.api,p.base_url,p.models,p.directory_id,p.connection,p.session_token,
+SELECT p.id,p.name,p.api,p.base_url,p.models,p.directory_id,p.connection,p.session_token,p.model_configs,p.legacy_route,
     CAST(CASE WHEN p.owner_id=u.id AND u.role='admin' THEN p.api_key ELSE '' END AS TEXT) AS api_key
 FROM providers p JOIN users u ON u.id=@user_id AND u.disabled_at IS NULL
 WHERE (p.models<>'' OR (p.owner_id=u.id AND u.role='admin'))
 AND (p.api IN ('openai-completions','openai-responses','anthropic-messages')
-    OR (p.owner_id=u.id AND u.role='admin' AND p.api IN ('azure-openai','bedrock-converse-stream')))
+    OR (p.owner_id=u.id AND u.role='admin' AND p.api IN ('azure-openai','bedrock-converse-stream','google-generative-ai')))
 AND (p.owner_id=u.id AND u.role='admin' OR (p.session_token='' AND p.connection IN ('','{}')))
 AND (p.base_url LIKE 'https://%' OR p.owner_id=u.id AND u.role='admin')
 AND (p.owner_id=u.id OR (p.shareable=1 AND EXISTS (
@@ -270,9 +270,14 @@ UPDATE bots SET deleted_at=@now,shareable=0 WHERE bots.id=@id AND owner_id=@user
 AND bots.id<>(SELECT default_bot_id FROM users WHERE users.id=@user_id);
 
 -- name: OwnHTTPProviders :many
-SELECT id,name,api,base_url,models,created_at,CAST(api_key<>'' AS INTEGER) AS has_key
-FROM providers WHERE owner_id=? AND api IN ('openai-completions','openai-responses','anthropic-messages')
-ORDER BY name,id;
+SELECT p.id,p.name,p.api,p.base_url,p.models,p.created_at,CAST(p.api_key<>'' AS INTEGER) AS has_key,
+    p.directory_id,p.connection,CAST(p.session_token<>'' AS INTEGER) AS has_session_token,
+    p.model_configs,p.legacy_route
+FROM providers p JOIN users u ON u.id=p.owner_id AND u.disabled_at IS NULL
+WHERE p.owner_id=?
+AND (p.api IN ('openai-completions','openai-responses','anthropic-messages')
+    OR (u.role='admin' AND p.api IN ('azure-openai','bedrock-converse-stream','google-generative-ai')))
+ORDER BY p.name,p.id;
 
 -- name: SaveAccountProvider :one
 INSERT INTO providers(id,owner_id,name,api,base_url,api_key,models,created_at)
@@ -290,17 +295,19 @@ WHERE providers.owner_id=excluded.owner_id
 RETURNING id,name,api,base_url,models,created_at,CAST(api_key<>'' AS INTEGER) AS has_key;
 
 -- name: SaveAdminAccountProvider :one
-INSERT INTO providers(id,owner_id,name,api,base_url,api_key,models,created_at,directory_id,connection,session_token)
+INSERT INTO providers(id,owner_id,name,api,base_url,api_key,models,created_at,directory_id,connection,session_token,model_configs,legacy_route,builtin_id)
 SELECT sqlc.arg(id), u.id, sqlc.arg(name), sqlc.arg(api), sqlc.arg(base_url), sqlc.arg(api_key), sqlc.arg(models),
     max(CAST(sqlc.arg(created_at) AS INTEGER), coalesce((SELECT last_created_at + 1 FROM account_deleted_providers WHERE provider_id = sqlc.arg(id)), 0)),
-    sqlc.arg(directory_id), sqlc.arg(connection), sqlc.arg(session_token)
+    sqlc.arg(directory_id), sqlc.arg(connection), sqlc.arg(session_token), sqlc.arg(model_configs), sqlc.arg(legacy_route), sqlc.arg(builtin_id)
 FROM users u WHERE u.id = sqlc.arg(owner_id) AND u.role='admin' AND u.disabled_at IS NULL
 ON CONFLICT(id) DO UPDATE SET name=excluded.name, api=excluded.api, base_url=excluded.base_url,
     api_key=CASE WHEN excluded.api_key='' THEN providers.api_key ELSE excluded.api_key END,
     models=excluded.models, directory_id=excluded.directory_id, connection=excluded.connection,
-    session_token=CASE WHEN excluded.session_token='' AND excluded.api_key='' THEN providers.session_token ELSE excluded.session_token END
+    session_token=CASE WHEN excluded.session_token='' AND excluded.api_key='' THEN providers.session_token ELSE excluded.session_token END,
+    model_configs=excluded.model_configs, legacy_route=excluded.legacy_route, builtin_id=excluded.builtin_id
 WHERE providers.owner_id=excluded.owner_id
-RETURNING id,name,api,base_url,models,created_at,CAST(api_key<>'' AS INTEGER) AS has_key;
+RETURNING id,name,api,base_url,models,created_at,CAST(api_key<>'' AS INTEGER) AS has_key,
+    directory_id,connection,CAST(session_token<>'' AS INTEGER) AS has_session_token,model_configs,legacy_route;
 
 -- name: AccountRunners :many
 SELECT r.id,r.name,r.kind,r.description,r.created_at,r.updated_at FROM runners r

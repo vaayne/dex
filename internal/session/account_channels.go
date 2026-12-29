@@ -192,7 +192,7 @@ func (s *Service) admitAccountChannel(parent context.Context, pending sqlc.ListP
 	}
 	input := engine.Input{
 		RequestID: sub.ID, Content: sub.Content, Kind: "message", Origin: sub.Origin, AccountChannel: true,
-		Source: "dex:" + conv.BotID + "/channel", WhenBusy: sub.WhenBusy,
+		Source: "dex:" + conv.BotID + "/channel", WhenBusy: sub.WhenBusy, ModelSuffix: ChannelReplySuffix,
 		BeforeAdmission: func(ctx context.Context) error {
 			if _, err := s.accountChannelGrant(ctx, s.q, conv, sub.ID); err != nil {
 				return err
