@@ -179,20 +179,18 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
 
   // Collapse releases the full column and stays collapsed after reload.
   const widthBefore = (await browser.locator(".dex-pane-body").boundingBox())!.width;
+  const collapse = screen.getByRole("button", { name: "Collapse Board", exact: true });
 
-  const toggleBoardFromMore = async () => {
-    await screen.getByRole("button", { name: "More", exact: true }).click();
-    await expect(screen.getByRole("menuitem", { name: /^Sessions$/ })).toHaveCount(0);
-    await screen.getByRole("menuitem", { name: /^Board(?: |$)/ }).click();
-  };
-
-  await expect(screen.getByRole("button", { name: "Collapse Board", exact: true })).toHaveCount(0);
-  await expect(screen.getByRole("button", { name: "Expand Board", exact: true })).toHaveCount(0);
-  await toggleBoardFromMore();
+  await expect(collapse).toHaveAttribute("aria-expanded", "true");
+  await collapse.click();
   await expect(rail).toBeHidden();
   await expect
     .poll(async () => (await browser.locator(".dex-pane-body").boundingBox())?.width ?? 0)
     .toBeGreaterThanOrEqual(widthBefore + 270);
+  await expect(screen.getByRole("button", { name: "Expand Board", exact: true })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
   await expect(browser.locator("#page-title")).toBeVisible();
   await expect
     .poll(() => browser.evaluate(() => localStorage.getItem("dex-chat-session-rail")))
@@ -202,7 +200,8 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
   await browser.reload();
   await expect(browser).toHaveURL(currentPath);
   await expect(rail).toBeHidden();
-  await toggleBoardFromMore();
+  await expect(screen.getByRole("button", { name: "Expand Board", exact: true })).toBeVisible();
+  await screen.getByRole("button", { name: "Expand Board", exact: true }).click();
   await expect(rail).toBeVisible();
   await expect.poll(() => browser.evaluate(() => localStorage.getItem("dex-chat-session-rail"))).toBe("open");
 
@@ -234,7 +233,7 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
   }
   /* eslint-enable no-await-in-loop */
 
-  // Narrow desktop uses the right Sessions drawer via More -> Board; resizing brings the docked rail back.
+  // Narrow desktop uses the right Sessions drawer via the same toggle; resizing brings the docked rail back.
   await browser.setViewport({ width: 1024, height: 800 });
   await browser.evaluate(() => {
     localStorage.setItem("dex-sidebar", "open");
@@ -243,9 +242,11 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
   await app.open(main);
   await expect(rail).toBeHidden();
   await expect(screen.getByRole("button", { name: /^Switch session:/ })).toHaveCount(0);
-  await expect(screen.getByRole("button", { name: /^Board(?: |$)/ })).toHaveCount(0);
 
-  await toggleBoardFromMore();
+  const expandDrawer = screen.getByRole("button", { name: /^Board(?: |$)/ });
+
+  await expect(expandDrawer).toBeVisible();
+  await expandDrawer.click();
   const drawer = screen.getByRole("dialog", "Board");
 
   await expect(drawer).toBeVisible();
@@ -261,7 +262,7 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
   await browser.keyboard.press("Meta+Alt+1");
   await expect(browser).toHaveURL(`/b/${bot.id}/s/${alpha.id}`);
   await expect(drawer).toBeHidden();
-  await toggleBoardFromMore();
+  await expandDrawer.click();
   await expect(drawer).toBeVisible();
   await browser.keyboard.press("Escape");
   await expect(drawer).toBeHidden();
@@ -270,23 +271,26 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
   await expect(rail).toBeVisible();
   await expect(screen.getByRole("button", { name: /^Switch session:/ })).toHaveCount(0);
 
-  // Phone Chat keeps only the More menu, opens Board as a sheet drawer, and reopens after close.
+  // Phone Chat keeps only the minimal More menu, opens Board as a sheet drawer, and reopens after close.
+  const toggleBoardFromMore = async () => {
+    await screen.getByRole("button", { name: "More", exact: true }).click();
+    await expect(screen.getByRole("menuitem", { name: /^Sessions$/ })).toHaveCount(0);
+    await screen.getByRole("menuitem", { name: /^Board(?: |$)/ }).click();
+  };
+
   await browser.setViewport({ width: 390, height: 844 });
   await app.open(`/b/${bot.id}/s/${beta.id}`);
   const phoneTitle = browser.locator("#page-title");
   await expect(phoneTitle).toHaveText("Rail beta");
   await phoneTitle.click();
-  await expect(screen.getByRole("button", { name: /^Board(?: |$)/ })).toHaveCount(0);
+  await expect(expandDrawer).toHaveCount(0);
   await toggleBoardFromMore();
   await expect(drawer).toBeVisible();
   await drawer.getByRole("button", "Close Board", { exact: true }).click();
   await expect(drawer).toBeHidden();
   await toggleBoardFromMore();
   await expect(drawer).toBeVisible();
-  await drawer.getByRole("button", "Close Board", { exact: true }).click();
-  await expect(drawer).toBeHidden();
-  await screen.getByRole("button", "More", { exact: true }).click();
-  await screen.getByRole("menuitem", "Main chat").click();
+  await drawer.getByRole("link", `Back to ${bot.name} Main`).click();
   await expect(browser).toHaveURL(main);
 });
 
@@ -332,18 +336,16 @@ test("Work resizes from the left edge and remembers its width independently", as
   await expectWidth(280);
   await handle.press("Enter");
   await expect(rail).toBeHidden();
-  const more = screen.getByRole("button", "More", { exact: true });
+  const expand = screen.getByRole("button", { name: "Expand Board", exact: true });
 
-  await expect(more).toBeFocused();
-  await more.click();
-  await screen.getByRole("menuitem", { name: /^Board(?: |$)/ }).click();
+  await expect(expand).toBeFocused();
+  await expand.click();
   await expectWidth(280);
   await handle.dblclick();
   await expectWidth(320);
   await expect.poll(async () => (await browser.locator("#desktop-sidebar").boundingBox())?.width).toBe(180);
   await browser.setViewport({ width: 800, height: 900 });
-  await screen.getByRole("button", "More", { exact: true }).click();
-  await screen.getByRole("menuitem", { name: /^Board(?: |$)/ }).click();
+  await screen.getByRole("button", { name: /^Board(?: |$)/ }).click();
   await expect(screen.getByRole("dialog", "Board")).toBeVisible();
   await expect(handle).toHaveCount(0);
 });
@@ -380,8 +382,7 @@ test("remote desktop temporarily yields the rail and restores it on close", asyn
   await browser.setViewport({ width: 800, height: 900 });
   await screen.getByRole("button", { name: "Remote desktop: Local", exact: true }).click();
   await expect(desktop).toBeVisible();
-  await screen.getByRole("button", { name: "More", exact: true }).click();
-  await screen.getByRole("menuitem", { name: /^Board(?: |$)/ }).click();
+  await screen.getByRole("button", { name: /^Board(?: |$)/ }).click();
   await expect(screen.getByRole("dialog", "Board")).toBeVisible();
   await expect(desktop).toHaveCount(0);
 });
@@ -1353,28 +1354,36 @@ test("phone Chat opens shared Board sheet from More, disables header Bot link, a
   });
 
   try {
-    // Assert no duplicate Board / PanelRight controls across desktop, narrow, and phone viewports,
-    // and verify the Board menu item exposes accessible open/closed state.
-    /* eslint-disable no-await-in-loop -- check each viewport sequentially */
-    for (const [viewport, expectedExpanded] of [
-      [{ width: 1280, height: 800 }, "true"],
-      [{ width: 800, height: 900 }, "false"],
-      [{ width: 390, height: 844 }, "false"],
-    ] as const) {
-      await browser.setViewport(viewport);
-      await app.open(`/b/${bot.id}`);
-      await expect(screen.getByRole("button", "More", { exact: true })).toHaveCount(1);
-      await expect(screen.getByRole("button", { name: "Collapse Board", exact: true })).toHaveCount(0);
-      await expect(screen.getByRole("button", { name: "Expand Board", exact: true })).toHaveCount(0);
-      await expect(screen.getByRole("button", { name: /^Board(?: |$)/ })).toHaveCount(0);
-      await screen.getByRole("button", "More", { exact: true }).click();
-      const boardItem = screen.getByRole("menuitem", { name: /^Board(?: |$)/ });
-      await expect(boardItem).toHaveCount(1);
-      await expect(boardItem).toHaveAttribute("aria-expanded", expectedExpanded);
-      await expect(screen.getByRole("menuitem", { name: /^Sessions$/ })).toHaveCount(0);
-      await browser.keyboard.press("Escape");
-    }
-    /* eslint-enable no-await-in-loop */
+    // Desktop and narrow viewports keep main's Board toggles without a More menu;
+    // phone keeps only a single minimal More trigger.
+    await browser.setViewport({ width: 1280, height: 800 });
+    await app.open(`/b/${bot.id}`);
+    await expect(screen.getByRole("button", "More", { exact: true })).toHaveCount(0);
+    await expect(screen.getByRole("button", { name: "Collapse Board", exact: true })).toHaveCount(1);
+
+    await browser.setViewport({ width: 800, height: 900 });
+    await app.open(`/b/${bot.id}`);
+    await expect(screen.getByRole("button", "More", { exact: true })).toHaveCount(0);
+    await expect(screen.getByRole("button", { name: /^Board(?: |$)/ })).toHaveCount(1);
+
+    await browser.setViewport({ width: 390, height: 844 });
+    await app.open(`/b/${bot.id}`);
+    await expect(screen.getByRole("button", "More", { exact: true })).toHaveCount(1);
+    await expect(screen.getByRole("button", { name: "Collapse Board", exact: true })).toHaveCount(0);
+    await expect(screen.getByRole("button", { name: "Expand Board", exact: true })).toHaveCount(0);
+    await expect(screen.getByRole("button", { name: /^Board(?: |$)/ })).toHaveCount(0);
+    await screen.getByRole("button", "More", { exact: true }).click();
+    const boardItem = screen.getByRole("menuitem", { name: /^Board(?: |$)/ });
+    await expect(boardItem).toHaveCount(1);
+    await expect(boardItem).toHaveAttribute("aria-expanded", "false");
+    await expect(screen.getByRole("menuitem", "Artifacts")).toBeVisible();
+    await expect(screen.getByRole("menuitem", "Remote desktop")).toBeVisible();
+    await expect(screen.getByRole("menuitem", { name: /^Sessions$/ })).toHaveCount(0);
+    await expect(screen.getByRole("menuitem", "New session")).toHaveCount(0);
+    await expect(screen.getByRole("menuitem", "Main chat")).toHaveCount(0);
+    await expect(screen.getByRole("menuitem", "Bot settings")).toHaveCount(0);
+    await expect(screen.getByRole("menuitem", "Automations")).toHaveCount(0);
+    await browser.keyboard.press("Escape");
 
     // Desktop child session header still links back to Main chat.
     await browser.setViewport({ width: 1280, height: 800 });
@@ -1383,14 +1392,15 @@ test("phone Chat opens shared Board sheet from More, disables header Bot link, a
     await expect(browser).toHaveURL(`/b/${bot.id}`);
 
     // Phone Chat header Bot name/avatar has no settings link and clicking it does not navigate;
-    // Bot settings remain reachable via More -> Bot settings.
+    // Bot settings remain reachable from phone /bots via the 44px gear button.
     await browser.setViewport({ width: 390, height: 844 });
     await app.open(`/b/${bot.id}`);
     await expect(screen.getByRole("link", `Bot settings for ${bot.name}`)).toHaveCount(0);
     await browser.locator(".dex-chat-titlebar").getByText(bot.name, { exact: true }).click();
     await expect(browser).toHaveURL(`/b/${bot.id}`);
-    await screen.getByRole("button", "More", { exact: true }).click();
-    await screen.getByRole("menuitem", "Bot settings").click();
+    await screen.getByRole("link", "Back to Bots").click();
+    await expect(browser).toHaveURL("/bots");
+    await screen.getByRole("link", `Bot settings for ${bot.name}`).click();
     await expect(browser).toHaveURL(`/b/${bot.id}/bot`);
     await screen.getByRole("link", "Back").click();
     await expect(browser).toHaveURL(`/b/${bot.id}`);

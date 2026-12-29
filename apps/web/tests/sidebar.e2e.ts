@@ -33,7 +33,7 @@ test("phone Back returns from Chat to the Bots tab", async ({ app, browser, scre
   await expect(tabs).toBeVisible();
 });
 
-test("phone Chat keeps Bot settings and Artifacts in More without a Board button", async ({
+test("phone Chat keeps minimal More menu for Board and Artifacts, and /bots exposes Bot settings", async ({
   app,
   browser,
   screen,
@@ -43,7 +43,10 @@ test("phone Chat keeps Bot settings and Artifacts in More without a Board button
   await expect(screen.getByRole("button", /^Board(?: |$)/)).toHaveCount(0);
   const more = screen.getByRole("button", "More", { exact: true });
   await more.click();
-  await screen.getByRole("menuitem", "New session").click();
+  await screen.getByRole("menuitem", /^Board(?: |$)/).click();
+  const drawer = screen.getByRole("dialog", "Board");
+  await drawer.getByRole("button", "New task or session").click();
+  await screen.getByRole("button", /^New session · /).click();
   await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
   const session = await browser.url();
   await more.click();
@@ -51,11 +54,10 @@ test("phone Chat keeps Bot settings and Artifacts in More without a Board button
   await expect(browser).toHaveURL(/\/artifacts\?bot=default$/);
   await browser.evaluate(() => history.back());
   await expect(browser).toHaveURL(session);
-  await more.click();
-  await screen.getByRole("menuitem", /^Bot settings/).click();
+  await screen.getByRole("link", "Back to Bots").click();
+  await expect(browser).toHaveURL("/bots");
+  await screen.getByRole("link", "Bot settings for Dex").click();
   await expect(browser).toHaveURL("/b/default/bot");
-  await browser.evaluate(() => history.back());
-  await expect(browser).toHaveURL(session);
 });
 
 test("opens shared Artifacts from the Workspace after visiting Bot Artifacts", async ({
@@ -538,12 +540,13 @@ test("Board keeps the title read-only and supports ⌘[/⌘] cycling and mobile 
   await browser.keyboard.press("Control+[");
   await expect(browser).toHaveURL(pathD);
 
-  // Mobile Chat offers the Main chat link in More from a non-Main session.
+  // Mobile Chat returns to Main chat via More -> Board -> Back to Main.
   await browser.setViewport({ width: 390, height: 844 });
   await app.open(pathB);
   await expect(screen.getByRole("textbox", `Message ${botA.name}`)).toBeVisible();
   await screen.getByRole("button", "More", { exact: true }).click();
-  await screen.getByRole("menuitem", "Main chat").click();
+  await screen.getByRole("menuitem", /^Board(?: |$)/).click();
+  await screen.getByRole("dialog", "Board").getByRole("link", `Back to ${botA.name} Main`).click();
   await expect(browser).toHaveURL(`/b/${botA.id}`);
 });
 

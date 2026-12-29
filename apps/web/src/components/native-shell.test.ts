@@ -204,13 +204,11 @@ test("the Web header is read-only and Board precedes the tools menu", async () =
   );
 
   // Then the title is static on desktop, Remote desktop renders directly when available,
-  // a single More menu trigger owns Board without a side-by-side rail toggle button.
+  // no overflow ••• menu appears, and the sessions panel toggle sits at the trailing edge.
   expect(html).toContain("Main chat");
   expect(html).not.toContain('aria-label="Switch session: Dex QA, Main chat"');
-  expect(html.match(/aria-label="More"/g)?.length ?? 0).toBe(1);
-  expect(html).not.toContain('aria-controls="chat-session-rail"');
-  expect(html).not.toContain('aria-label="Collapse Board"');
-  expect(html).not.toContain('aria-label="Expand Board"');
+  expect(html).not.toContain('aria-label="More"');
+  expect(html).toContain('aria-controls="chat-session-rail"');
   expect(html).not.toContain('aria-label="New isolated session"');
   expect(html).not.toContain('aria-label="Session artifacts"');
   expect(html).toContain('aria-label="Remote desktop: Local"');

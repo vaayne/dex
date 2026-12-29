@@ -140,20 +140,46 @@ test("phone workspace keeps the four tabs above the end of the Board list", asyn
   expect(moreBox.width).toBeGreaterThanOrEqual(44);
   expect(moreBox.height).toBeGreaterThanOrEqual(44);
   await more.click();
-  await expect(screen.getByRole("menuitem", "New session")).toBeVisible();
-  await expect(screen.getByRole("menuitem", "Bot settings")).toBeVisible();
-  await expect(screen.getByRole("menuitem", "Automations")).toBeVisible();
+  await expect(screen.getByRole("menuitem", /^Board(?: |$)/)).toBeVisible();
   await expect(screen.getByRole("menuitem", "Artifacts")).toBeVisible();
-  await screen.getByRole("menuitem", "Bot settings").click();
-  await expect(browser).toHaveURL(`/b/${bot.id}/bot`);
-  await screen.getByRole("link", "Back").click();
-  await expect(browser).toHaveURL(`/b/${bot.id}`);
+  await expect(screen.getByRole("menuitem", "Remote desktop")).toBeVisible();
+  await expect(screen.getByRole("menuitem", "Remote desktop")).toHaveText("Desktop");
+  await expect(screen.getByRole("menuitem", "New session")).toHaveCount(0);
+  await expect(screen.getByRole("menuitem", "Bot settings")).toHaveCount(0);
+  await expect(screen.getByRole("menuitem", "Automations")).toHaveCount(0);
+  await expect(screen.getByRole("menuitem", "Main chat")).toHaveCount(0);
 
-  // Phone Chat header Bot name/avatar is non-interactive; Bot settings stay in More.
+  const menuItemHeights = await browser.evaluate(() =>
+    Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).map(
+      (item) => item.getBoundingClientRect().height,
+    ),
+  );
+
+  expect(menuItemHeights.length).toBe(3);
+
+  for (const height of menuItemHeights) expect(height).toBeGreaterThanOrEqual(44);
+
+  await browser.keyboard.press("Escape");
+
+  // Phone Chat header stays single-line with non-interactive Bot avatar + name.
+  await expect(browser.locator("header.dex-chat-titlebar #page-title")).toHaveText(bot.name);
+  await expect(browser.locator("header.dex-chat-titlebar")).not.toContainText("Main chat");
   await expect(screen.getByRole("link", `Bot settings for ${bot.name}`)).toHaveCount(0);
   await browser.locator(".dex-chat-titlebar").getByText(bot.name, { exact: true }).click();
   await expect(browser).toHaveURL(`/b/${bot.id}`);
   await expect(tabs).toBeHidden();
+  await app.open("/bots");
+
+  // Phone /bots exposes the 44px Bot settings gear (with Automations inside Bot settings).
+  const botsGear = browser.locator(`main a[href="/b/${bot.id}/bot"]`);
+  await expect(botsGear).toBeVisible();
+  await expect(botsGear).toHaveAttribute("aria-label", `Bot settings for ${bot.name}`);
+  const gearBox = (await botsGear.boundingBox())!;
+  expect(gearBox.width).toBeGreaterThanOrEqual(44);
+  expect(gearBox.height).toBeGreaterThanOrEqual(44);
+  await botsGear.click();
+  await expect(browser).toHaveURL(`/b/${bot.id}/bot`);
+  await expect(screen.getByRole("link", /Automations/)).toBeVisible();
   await app.open("/bots");
   await expect(tabs.getByRole("link", /^Board, .+ attention$/)).toBeVisible();
   await tabs.getByRole("link", /^Board, .+ attention$/).click();
@@ -169,15 +195,11 @@ test("phone workspace keeps the four tabs above the end of the Board list", asyn
       .filter({ hasText: /^Needs you/ })
       .first(),
   ).toBeVisible();
-  await screen.getByRole("button", "More", { exact: true }).click();
-  await screen.getByRole("menuitem", { name: /^Board(?: |$)/ }).click();
+  await screen.getByRole("button", "Collapse Board").click();
   await expect(workspace.getByRole("link", /^Board, .+ attention$/)).toBeVisible();
 
   await browser.setViewport({ width: 800, height: 900 });
-  await expect(screen.getByRole("button", { name: /^Board(?: |$)/ })).toHaveCount(0);
-  await screen.getByRole("button", "More", { exact: true }).click();
-  await expect(screen.getByRole("menuitem", { name: /^Board \d/ })).toBeVisible();
-  await browser.keyboard.press("Escape");
+  await expect(screen.getByRole("button", { name: /^Board \d/ })).toBeVisible();
   await expect(workspace.getByRole("link", "Board", { exact: true })).toBeVisible();
   await app.open("/settings");
   await expect(workspace.getByRole("link", /^Board, .+ attention$/)).toBeVisible();
@@ -242,7 +264,8 @@ test("phone search opens a different Bot's session and Back returns to its paren
   await expect(screen.getByRole("button", { name: /^Board(?: |$)/ })).toHaveCount(0);
   expect(await browser.evaluate(() => document.documentElement.scrollWidth)).toBe(phone.width);
   await screen.getByRole("button", "More", { exact: true }).click();
-  await screen.getByRole("menuitem", "Main chat").click();
+  await screen.getByRole("menuitem", /^Board(?: |$)/).click();
+  await screen.getByRole("dialog", "Board").getByRole("link", `Back to ${bot.name} Main`).click();
   await expect(browser).toHaveURL(`/b/${bot.id}`);
   await screen.getByRole("link", "Back to Bots").click();
   await expect(browser).toHaveURL("/bots");
@@ -449,7 +472,7 @@ test("thin macOS shell reserves title bar space, expands narrow rail safely, and
 
   const hideSidebar = screen.getByRole("button", "Hide sidebar", { exact: true });
   const searchButton = screen.getByRole("button", "Search workspace", { exact: true });
-  const switcherButton = screen.getByRole("button", { name: "More", exact: true });
+  const switcherButton = screen.getByRole("button", { name: "Collapse Board", exact: true });
 
   // When macOS reports host titlebar geometry (both standard 52pt and legacy 48pt),
   // traffic lights, sidebar toggle, and main titlebar share one horizontal centerline,
@@ -711,10 +734,10 @@ test("mobile thin shell restores its route, reports Back, and opens a shared dra
   await expect.poll(backState).toEqual({ op: "canGoBack", canGoBack: true });
 
   await screen.getByRole("button", "More", { exact: true }).click();
-  const newSessionItem = screen.getByRole("menuitem", "New session");
-  await expect(newSessionItem).toBeVisible();
+  const boardItem = screen.getByRole("menuitem", /^Board(?: |$)/);
+  await expect(boardItem).toBeVisible();
   await back();
-  await expect(newSessionItem).toBeHidden();
+  await expect(boardItem).toBeHidden();
   await expect(browser).toHaveURL(target);
 
   // A new document at the workspace root restores the last route.

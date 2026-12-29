@@ -65,8 +65,18 @@ const mainSession: Session = {
 const childSession: Session = {
   ...mainSession,
   id: 12,
+  parentId: 1,
   main: false,
   title: "Child session",
+};
+
+const taskSession: Session = {
+  ...mainSession,
+  id: 13,
+  main: false,
+  title: "Investigate mobile header layout with a very long session title that truncates cleanly",
+  taskKey: "T-289",
+  taskTitle: "Mobile header slimming",
 };
 
 beforeEach(() => {
@@ -93,21 +103,33 @@ async function renderChatShell({
   vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 DexWebTest" });
   vi.stubGlobal("matchMedia", matchMedia);
   vi.stubGlobal("window", {
-    location: { origin: "https://local.dex.internal", host: "local.dex.internal", protocol: "https:" },
+    location: {
+      origin: "https://local.dex.internal",
+      host: "local.dex.internal",
+      protocol: "https:",
+    },
     matchMedia,
   });
 
   const root = createRootRoute({ component: Shell });
   const bot = createRoute({ getParentRoute: () => root, path: "/b/$botId", component: BotLayout });
   const main = createRoute({ getParentRoute: () => bot, path: "/", component: () => null });
-  const session = createRoute({ getParentRoute: () => bot, path: "/s/$sessionId", component: () => null });
+
+  const session = createRoute({
+    getParentRoute: () => bot,
+    path: "/s/$sessionId",
+    component: () => null,
+  });
 
   const router = createRouter({
     routeTree: root.addChildren([bot.addChildren([main, session])]),
     history: createMemoryHistory({ initialEntries: [entry] }),
   });
 
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+
   client.setQueryData(listBotsOptions().queryKey, { bots });
   client.setQueryData(getBotOptions({ path: { botId: "default" } }).queryKey, fixtureBot);
   client.setQueryData(getSettingsOptions().queryKey, {
@@ -124,6 +146,7 @@ async function renderChatShell({
     getSessionOptions({ path: { botId: "default", sessionId: 12 } }).queryKey,
     childSession,
   );
+  client.setQueryData(getSessionOptions({ path: { botId: "default", sessionId: 13 } }).queryKey, taskSession);
   await router.load();
 
   return renderToStaticMarkup(
@@ -136,7 +159,10 @@ async function renderChatShell({
 }
 
 async function renderBoardPage() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+
   client.setQueryData(listBotsOptions().queryKey, { bots });
   client.setQueryData(listTasksOptions({ query: { includeClosed: true } }).queryKey, { tasks: [] });
 
@@ -162,29 +188,60 @@ async function renderBoardPage() {
   return renderToStaticMarkup(<RouterProvider router={router} />);
 }
 
-describe("T-289 unified Chat More -> Board entry, shared SessionRail, and Tasks-only /board", () => {
-  test.each([
-    ["desktop", { phone: false, desktop: true }],
-    ["narrow", { phone: false, desktop: false }],
-    ["phone", { phone: true, desktop: false }],
-  ])(
-    "%s Chat header renders only one More trigger and no standalone Board or PanelRight button",
-    async (_, viewport) => {
-      const html = await renderChatShell(viewport);
+describe("T-289 minimal phone Chat header/menu, shared SessionRail, desktop parity, and Tasks-only /board", () => {
+  test("desktop and narrow Chat headers keep main Board toggles with no More menu, while phone keeps a single More trigger", async () => {
+    const desktopHtml = await renderChatShell({ phone: false, desktop: true });
+    expect(desktopHtml).not.toContain('aria-label="More"');
+    expect(desktopHtml).toContain('aria-controls="chat-session-rail"');
 
-      expect(html.match(/aria-label="More"/g)?.length ?? 0).toBe(1);
-      expect(html).not.toContain('aria-label="Collapse Board"');
-      expect(html).not.toContain('aria-label="Expand Board"');
-      expect(html).not.toContain('aria-controls="chat-session-rail"');
-    },
-  );
+    const narrowHtml = await renderChatShell({ phone: false, desktop: false });
+    expect(narrowHtml).not.toContain('aria-label="More"');
+    expect(narrowHtml).toContain('aria-controls="chat-session-rail"');
 
-  test("phone Chat header Bot name/avatar is non-interactive while desktop child session keeps Main chat link", async () => {
     const phoneHtml = await renderChatShell({ phone: true, desktop: false });
+    expect(phoneHtml.match(/aria-label="More"/g)?.length ?? 0).toBe(1);
+    expect(phoneHtml).not.toContain('aria-label="Collapse Board"');
+    expect(phoneHtml).not.toContain('aria-label="Expand Board"');
+    expect(phoneHtml).not.toContain('aria-controls="chat-session-rail"');
+  });
+
+  test("phone Chat header stays single-line without Task bar or subtitles while desktop keeps Main link", async () => {
+    const phoneHtml = await renderChatShell({ phone: true, desktop: false });
+
     const phoneHeader = phoneHtml.match(/<header[^>]*dex-chat-titlebar[^>]*>[\s\S]*?<\/header>/)?.[0] ?? "";
-    expect(phoneHeader).toContain("Dex");
+
+    expect(phoneHeader).toContain(">Dex</span>");
+    expect(phoneHeader).not.toContain("Main chat");
     expect(phoneHeader).not.toContain('aria-label="Bot settings for Dex"');
     expect(phoneHeader).not.toContain('href="/b/default/bot"');
+
+    const phoneChildHtml = await renderChatShell({
+      phone: true,
+      desktop: false,
+      entry: "/b/default/s/12",
+    });
+
+    const phoneChildHeader =
+      phoneChildHtml.match(/<header[^>]*dex-chat-titlebar[^>]*>[\s\S]*?<\/header>/)?.[0] ?? "";
+
+    expect(phoneChildHeader).toContain(">Child session</span>");
+    expect(phoneChildHeader).not.toContain("· Child session");
+    expect(phoneChildHeader).not.toContain(">Dex</span>");
+
+    const phoneTaskHtml = await renderChatShell({
+      phone: true,
+      desktop: false,
+      entry: "/b/default/s/13",
+    });
+
+    const phoneTaskHeader =
+      phoneTaskHtml.match(/<header[^>]*dex-chat-titlebar[^>]*>[\s\S]*?<\/header>/)?.[0] ?? "";
+
+    expect(phoneTaskHtml).not.toContain("data-task-context-bar");
+    expect(phoneTaskHtml).not.toContain("Open Task Timeline");
+    expect(phoneTaskHeader).toContain(taskSession.title);
+    expect(phoneTaskHeader).not.toContain("T-289");
+    expect(phoneTaskHeader).not.toContain("Mobile header slimming");
 
     const desktopChildHtml = await renderChatShell({
       phone: false,
@@ -197,7 +254,10 @@ describe("T-289 unified Chat More -> Board entry, shared SessionRail, and Tasks-
   });
 
   test("SessionRail drawer shares one Bot filter select with desktop and keeps 44px phone touch targets", async () => {
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+    });
+
     const view = workView(bots, undefined, 1_700_000_000_000);
 
     const rootRoute = createRootRoute({

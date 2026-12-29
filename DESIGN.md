@@ -145,15 +145,17 @@ input, 1024 px or wider, and a main stage beside the left sidebar at least
 surface. Use the same separator on both Web sidebars. Drag the left edge of Work
 to set its width from 280 to 480 px. Keep at least 512 px for Chat. Save each
 width separately and restore it when space permits. Double-click to reset.
-Narrow windows, tablets, and phones open Board as a right slide-over drawer
-(bottom sheet on phones) from the single `More (…)` menu's `Board` entry or
-`⌘⌥B`. Keep the Chat header title static at every width, with no side-by-side
-`PanelRight` icon button or standalone `Board` text button at any viewport.
-Every Chat header trailing edge keeps a single `More (…)` trigger (beside the
-desktop `Remote desktop` button when available), whose menu holds one `Board`
-toggle entry (never a duplicate `Sessions` entry), `New session`, `Main chat`
-on non-Main sessions, `Bot settings`, `Automations`, `Artifacts`, and (on
-phones) `Remote desktop`.
+Narrow desktop and tablet windows open Board as a right slide-over drawer from
+the header `Board` button or `⌘⌥B`; wide desktop keeps the `PanelRight` rail
+toggle button (beside `Remote desktop` when available) with no `More` menu.
+Phones keep a single trailing `More (…)` trigger on Chat whose minimal menu
+holds only `Board` (opening the shared `SessionRail` bottom sheet, which owns
+`+` New task/session and `Back to Main`), `Artifacts` (sole phone navigation
+entry to `/artifacts`), and `Desktop` / `Hide desktop` (accessible name
+`Remote desktop` / `Hide remote desktop`) only when the effective Runner is
+online/available (including `local`) or already open. Bot settings (with
+unsaved-draft dot and `Automations` inside) live on the `/bots` list gear
+button (44px on phones).
 The Work header contains a single shared Bot filter and create button across
 desktop docked rails, narrow drawers, and phone sheets (differing only in
 container, responsive touch targets, safe area, and close behavior). Search
@@ -685,16 +687,20 @@ sets the order of the shell and workspace changes.
     owns window controls, menus, and window material.
 - **Mobile / iPhone:** Show `< Bots` back on both Main and child Chat. The
   three-part Chat header keeps the navigation/back control on the left, a
-  vertically centered static two-line title in the middle (non-interactive
-  `Bot avatar + Bot name`, with `· Child session` for children, above the bold
-  static Session title or `Main chat`), and a single `More (…)` trigger on the
-  right (linked Tasks show the 44px Task context bar directly below the header).
-  The unified `More` menu on iOS, Android, Mobile Web, tablet, and desktop
-  contains one `Board` toggle entry (opening the docked rail on wide desktop or
-  the same `SessionRail` in a Board drawer/sheet on narrow windows and phones,
-  with no duplicate `Sessions` item), `New session`, `Main chat` on non-Main
-  sessions, `Bot settings` (unsaved-draft dot), `Automations`, `Artifacts`, and
-  (on phones) `Remote desktop` when available. Show one
+  single-line non-interactive title in the middle (`Bot avatar + Bot name` on
+  Main chat, or `Bot avatar + current Session title` on non-Main sessions, with
+  no stacked Bot subtitle, `Child session` label, status badge, or secondary
+  Task context bar / Timeline link), and a single `More (…)` trigger on the
+  right.
+  The minimal `More` menu on phones keeps only `Board` (opening the shared
+  `SessionRail` in a bottom sheet, which provides `+` New task/session and
+  `Back to Main`), `Artifacts` (kept as the sole phone navigation entry to
+  `/artifacts`), and `Desktop` / `Hide desktop` (accessible name
+  `Remote desktop` / `Hide remote desktop`) only when the effective Runner is
+  online/available (including `local`) or already open to hide. Each Bot row on
+  `/bots` shows a 44px `Bot settings` gear button (with the unsaved-draft dot
+  and `Automations` inside Bot settings). Desktop keeps its original
+  `PanelRight` / `Board` header toggle with no `More` menu. Show one
   `+` (`Create Bot`) on the Bots root header. Mobile Web also shows Search in
   the Bots header. Place the Bot list directly below the filter. On phones,
   show CLI usage in Providers. Keep the Settings index and Bots list free
@@ -775,16 +781,19 @@ sets the order of the shell and workspace changes.
   390 × 450px. Use one unified Session Header. On Chat routes, the desktop header
   shows a direct `[BotAvatar + Bot name]` link to Main chat beside `/`, the linked
   `T-xxx` Task key and status when present, and the static Session title. On
-  phones, the centered two-line header shows `Bot name` and the static Session
-  title (with a full-width Task context bar below when linked). At every width,
-  the trailing edge keeps a single `More (…)` menu button (beside desktop
-  `Remote desktop` when available) with no standalone `PanelRight` icon button
-  or `Board` text button. Inside `More`, keep one `Board` entry to toggle the
-  docked rail or slide-over drawer/sheet, followed by `New session`, `Main chat`
-  (when not on Main), `Bot settings` (unsaved-draft dot), `Automations`,
-  `Artifacts`, and (on phones) `Remote desktop` when available. Never duplicate
-  `Sessions` in `More`. On Bot sub-pages, show a breadcrumb and omit chat-only
-  actions.
+  phones, the single-line header shows only `[BotAvatar + Bot name]` on Main
+  chat or `[BotAvatar + current Session title]` on non-Main sessions, with no
+  subtitles, status badges, or Task context bar below. Desktop keeps its
+  `PanelRight` / `Board` toggle (beside `Remote desktop` when available) with
+  no `More` menu. On phones, the trailing edge keeps a single `More (…)` menu
+  button whose minimal menu holds only `Board` (opening the shared
+  `SessionRail` bottom sheet for `+` New task/session and `Back to Main`),
+  `Artifacts` (sole phone entry to `/artifacts`), and `Desktop` / `Hide desktop`
+  (accessible name `Remote desktop` / `Hide remote desktop`) only when the
+  effective Runner is online/available (including `local`) or already open. Bot
+  settings (with unsaved-draft dot and `Automations` inside) remain reachable
+  from the 44px gear button on `/bots`. On Bot sub-pages, show a breadcrumb and
+  omit chat-only actions.
   Use one composer card for all Sessions, including Main, Automations, and child Sessions.
   Keep the area above the card empty when idle. Use it for alerts,
   notices, the Dynamic Activity Island (aggregating this

@@ -193,27 +193,25 @@ export function BotsPage() {
                         </>
                       ) : null}
                     </Link>
-                    {!phone ? (
-                      <Link
-                        to="/b/$botId/bot"
-                        params={{ botId: bot.id! }}
-                        aria-label={`Bot settings for ${bot.name}`}
-                        title={
-                          dirty ? `Bot settings (${bot.name} · Unsaved draft)` : `Bot settings (${bot.name})`
-                        }
-                        onClick={() => playHaptic("selection")}
-                        className="relative inline-flex size-10 shrink-0 items-center justify-center rounded-dex-field text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                      >
-                        <Settings className="size-4" aria-hidden />
-                        {dirty ? (
-                          <span
-                            role="img"
-                            aria-label="Unsaved draft"
-                            className="absolute top-2 right-2 size-2 rounded-full bg-orange-solid"
-                          />
-                        ) : null}
-                      </Link>
-                    ) : null}
+                    <Link
+                      to="/b/$botId/bot"
+                      params={{ botId: bot.id! }}
+                      aria-label={`Bot settings for ${bot.name}`}
+                      title={
+                        dirty ? `Bot settings (${bot.name} · Unsaved draft)` : `Bot settings (${bot.name})`
+                      }
+                      onClick={() => playHaptic("selection")}
+                      className="relative inline-flex size-10 shrink-0 items-center justify-center rounded-dex-field text-muted-foreground transition-colors hover:bg-accent hover:text-foreground max-sm:size-11 pointer-coarse:size-11"
+                    >
+                      <Settings className="size-4" aria-hidden />
+                      {dirty ? (
+                        <span
+                          role="img"
+                          aria-label="Unsaved draft"
+                          className="absolute top-2 right-2 size-2 rounded-full bg-orange-solid"
+                        />
+                      ) : null}
+                    </Link>
                   </li>
                 );
               })}

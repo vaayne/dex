@@ -109,10 +109,17 @@ The Board, Sessions, Artifacts, Automations, and Integrations pages handle
 their own list navigation. Chat gives focus to the Composer after a Session
 change. Escape stops generation only when no overlay has focus or is open.
 
-The header's unified `More` menu is shared across desktop, tablet, phone Web,
-and native clients: a single `Board` toggle entry (with no duplicate `Sessions`
-item), `New session`, `Main chat` (when not on Main), `Bot settings`,
-`Automations`, `Artifacts`, and (on phones) `Remote desktop` when available.
+Desktop and narrow desktop/tablet Chat headers keep the `PanelRight` / `Board`
+toggle (beside `Remote desktop` when available) with no `More` menu. On phones,
+the Chat header is a single non-interactive row (`Bot avatar + Bot name` on
+Main, `Bot avatar + current Session title` on other sessions) with no secondary
+Task context bar and a single trailing `More` menu holding only `Board` (which
+opens the shared `SessionRail` bottom sheet with `+` New task/session and
+`Back to Main`), `Artifacts` (sole phone entry to `/artifacts`), and
+`Desktop` / `Hide desktop` (accessible name `Remote desktop` /
+`Hide remote desktop`) only when the effective Runner is online/available
+(including `local`) or already open. Phone `/bots` rows keep the 44px
+`Bot settings` gear button (with unsaved-draft dot and `Automations` inside).
 Artifacts opens `/artifacts?bot=<current Bot>`. The Workspace sidebar opens
 the shared `/artifacts` directory. On Bot sub-pages the header shows a breadcrumb instead of the
 Chat title trigger or rail toggle and omits chat-only actions.
