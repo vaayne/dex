@@ -105,13 +105,16 @@ esac
         probe: async () => (await call("runtime.installation"))[0],
       };
     }
+    // Given two independent Runner homes with no vendor CLI.
     const a = runner(),
       b = runner();
     assert.ok((await a.call("ping")).runtimes.includes("bottega"));
     assert.equal((await a.probe()).installation.kind, "not_found");
+    // When the first Runner installs the local package twice.
     const install = a.call("runtime.install");
     assert.equal((await a.call("runtime.install")).result.kind, "busy");
     assert.equal((await install).result.kind, "installed");
+    // Then the second Runner stays unchanged.
     assert.ok(a.events.some((e) => e.kind === "install_progress"));
     assert.equal((await b.probe()).installation.kind, "not_found");
     const row = await a.probe();
@@ -137,6 +140,28 @@ esac
       assert.equal(snapshot.installation.kind, "available");
       assert.deepEqual(snapshot.actions, actions);
     }
+    symlinkSync(new URL("./node_modules/.bin/pi", import.meta.url), join(a.home, "bin/pi"));
+    const opening = a.call("session.open", { cwd: a.home, runtimeId: "pi", handleId: "pi-test" });
+    assert.equal((await a.call("runtime.install", { runtimeId: "pi" })).result.kind, "busy");
+    const pi = await opening;
+    assert.ok(pi.handleId);
+    assert.equal((await a.call("runtime.install", { runtimeId: "pi" })).result.kind, "busy");
+    await a.call("session.close", { handleId: pi.handleId });
+    const script = join(a.home, "bin/npm");
+    const original = readFileSync(script);
+    writeFileSync(script, "#!/bin/sh\nexit 42\n");
+    await assert.rejects(a.call("runtime.uninstall", { target: row.target }));
+    writeFileSync(script, original);
+    assert.equal((await a.probe()).source, "managed");
+    const launcher = join(a.home, "oar/npm/bin/bottega");
+    const originalLauncher = readFileSync(launcher);
+    writeFileSync(launcher, a.cli);
+    assert.equal(
+      (await a.call("runtime.uninstall", { target: row.target })).result.kind,
+      "unsupported",
+    );
+    assert.equal(readFileSync(launcher, "utf8"), a.cli);
+    writeFileSync(launcher, originalLauncher);
     const history = join(a.home, "history");
     writeFileSync(history, "keep");
     assert.equal(

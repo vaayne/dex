@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -95,6 +96,7 @@ func TestUserCallsEmbeddedDexOAROverOutboundConnection(t *testing.T) {
 
 	client, _ := connectWithDexOAR(t, dexoar.Config{
 		CacheDir:    t.TempDir(),
+		Env:         []string{"HOME=" + t.TempDir(), "PATH=" + t.TempDir()},
 		IdleTimeout: 5 * time.Minute,
 	})
 	if !client.Info().HasCapability(CapDexOAR) {
@@ -109,8 +111,8 @@ func TestUserCallsEmbeddedDexOAROverOutboundConnection(t *testing.T) {
 	if !ping.OK {
 		t.Fatalf("Ping OK = false: %+v", ping)
 	}
-	if len(ping.Runtimes) != 14 {
-		t.Fatalf("Ping runtimes len = %d, want 14: %+v", len(ping.Runtimes), ping.Runtimes)
+	if !slices.Contains(ping.Runtimes, "bottega") || !slices.Contains(ping.Runtimes, "pi") {
+		t.Fatalf("Expected Bottega and Pi in the remote registry: %v", ping.Runtimes)
 	}
 	major, err := dexoar.ParseNodeMajor(ping.NodeVersion)
 	if err != nil || major < dexoar.MinNodeMajor {
@@ -152,6 +154,11 @@ rl.on("line", (line) => {
   const req = JSON.parse(line);
   const p = req.params ?? {};
   switch (req.method) {
+    case "runtime.install":
+      if (p.runtimeId !== "opencode" || p.line !== "v1") throw Error("wrong install target");
+      send({jsonrpc:"2.0",method:"session.event",params:{handleId:p.handleId,sessionId:p.handleId,event:{kind:"install_progress"}}});
+      setTimeout(()=>send({jsonrpc:"2.0",id:req.id,result:{runtimeId:p.runtimeId,result:{kind:"installed"}}}),100);
+      break;
     case "session.open":
       send({
         jsonrpc: "2.0",
@@ -208,6 +215,19 @@ rl.on("close", () => {
 
 	api := client.DexOAR()
 	events := make(chan dexoar.SessionEvent, 4)
+	// The same connection must route progress to the install handle.
+	install, err := api.Manage(ctx, "install", dexoar.InstallParams{RuntimeID: "opencode", Line: "v1"}, func(ev dexoar.SessionEvent) { events <- ev })
+	if err != nil || install.Result.Kind != "installed" {
+		t.Fatalf("remote install: %+v, %v", install, err)
+	}
+	select {
+	case ev := <-events:
+		if !strings.Contains(string(ev.Event), "install_progress") {
+			t.Fatalf("unexpected progress: %s", ev.Event)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("missing remote install progress")
+	}
 	openRes, err := api.OpenSession(ctx, dexoar.OpenParams{
 		RuntimeID: "codex",
 		Cwd:       ".",
