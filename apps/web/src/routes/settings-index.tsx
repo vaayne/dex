@@ -1,11 +1,6 @@
 import { useContext } from "react";
 import { NavigationContext } from "../lib/navigation-model";
-import {
-  cancelHoverPrefetch,
-  prefetchIntegrations,
-  prefetchSettings,
-  scheduleHoverPrefetch,
-} from "../lib/prefetch";
+import { cancelHoverPrefetch, prefetchSettings, scheduleHoverPrefetch } from "../lib/prefetch";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
 import { FramedPage, Panel } from "../components/page";
@@ -43,18 +38,6 @@ export function SettingsIndexPage() {
             <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
           </Link>
         ))}
-        <Link
-          to="/integrations"
-          aria-label="Integrations"
-          onPointerEnter={() => scheduleHoverPrefetch("settings:/integrations", () => prefetchIntegrations())}
-          onPointerLeave={() => cancelHoverPrefetch("settings:/integrations")}
-          onPointerDown={() => prefetchIntegrations()}
-          onFocus={() => prefetchIntegrations()}
-          className={rowClass}
-        >
-          <span className="flex-1 text-sm font-medium">Integrations</span>
-          <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-        </Link>
         {workspace ? <WorkspaceSwitcher className="min-h-[52px] px-4 py-2" /> : null}
       </Panel>
     </FramedPage>

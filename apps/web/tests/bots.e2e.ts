@@ -115,14 +115,14 @@ test("TestUserSeesOnlyNamesAndAvatarsInPhoneBotsList", async ({ app, browser, sc
     await expect(screen.getByRole("searchbox", "Search bots")).toHaveCount(0);
     await expect(browser.locator('ul[aria-label="Bots"]')).toBeVisible();
 
-    // A connected channel can stay idle. The name is centered beside the static avatar.
+    // A connected channel can stay idle. The name is centered below the static avatar in the two-column grid.
     await expect(avatar).toHaveAttribute("data-avatar-state", "idle");
     await expect(avatar).toHaveAttribute("data-avatar-animated", "false");
     await expect(row).not.toContainText("running channel");
-    const { y, height } = (await row.boundingBox())!;
+    const { x, width, height } = (await row.boundingBox())!;
     const label = (await row.getByText(bot.name, { exact: true }).boundingBox())!;
     expect(height).toBeGreaterThanOrEqual(44);
-    expect(Math.abs(y + height / 2 - (label.y + label.height / 2))).toBeLessThanOrEqual(1);
+    expect(Math.abs(x + width / 2 - (label.x + label.width / 2))).toBeLessThanOrEqual(2);
 
     // When a real Session starts, the avatar animates and its status stays available to screen readers.
     const { data: session } = await createBotSession({ client, path, throwOnError: true });

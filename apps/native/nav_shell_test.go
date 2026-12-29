@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 	"time"
 
@@ -153,17 +154,16 @@ func TestValidNavRoute(t *testing.T) {
 	}
 }
 
-func TestSlimNativeShellIOSAndAndroidPhoneTabBar(t *testing.T) {
+func TestSlimNativeShellIOSAndAndroidPhoneNoTabBar(t *testing.T) {
 	if nsgotest.Target() != "" {
 		t.Skip("This test uses the headless mobile host.")
 	}
 	for _, tc := range []struct {
-		name              string
-		os                core.OS
-		wantBottomVisible core.Points
+		name string
+		os   core.OS
 	}{
-		{"ios", core.OSIOS, 34 + defaultIOSTabBarHeight},
-		{"android", core.OSAndroid, 0},
+		{"ios", core.OSIOS},
+		{"android", core.OSAndroid},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("DEX_DATA_DIR", t.TempDir())
@@ -177,61 +177,37 @@ func TestSlimNativeShellIOSAndAndroidPhoneTabBar(t *testing.T) {
 				nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
 			wsID := app.WaitFor(workspaceView, 15*time.Second).ID
 			nativeNavReady(app)
-			app.WaitUntil(5*time.Second, func() bool {
-				return len(app.QueryMounted("id:native-tab-bar")) > 0
-			})
 
+			if len(app.QueryMounted("id:native-tab-bar")) != 0 {
+				t.Fatalf("%s phone should not mount a native bottom tab bar", tc.name)
+			}
 			g := lastGeometryEvent(t, app)
-			if !g.NativeNav || g.Bottom != tc.wantBottomVisible {
-				t.Fatalf("%s visible tab bar geometry = %+v, want bottom=%v", tc.name, g, tc.wantBottomVisible)
+			if !g.NativeNav || g.Navigation != "tabs" || g.Bottom != 34 {
+				t.Fatalf("%s phone geometry = %+v, want nativeNav=true navigation=tabs bottom=34", tc.name, g)
 			}
 
-			app.SelectTab("id:native-tab-bar", 1)
-			if !webCommand(app, "dex-native-navigate", `"/board"`) {
-				t.Fatal("Board tab did not navigate to /board")
-			}
-			app.SelectTab("id:native-tab-bar", 0)
-			if !webCommand(app, "dex-native-navigate", `"/bots"`) {
-				t.Fatal("Bots tab did not navigate to /bots")
-			}
-
-			// Settings and Integrations are secondary routes on phones and hide the bottom tab bar.
-			for _, subroute := range []string{"/settings", "/integrations", "/b/default"} {
-				app.Emit(workspaceView, "hostMessage", `{"op":"routeState","path":"`+subroute+`","tabRoot":false,"overlays":0,"providerErrors":0}`)
-				app.WaitUntil(5*time.Second, func() bool {
-					return len(app.QueryMounted("id:native-tab-bar")) == 0
-				})
+			// Navigating across phone home and subroutes keeps the WebView mounted with no tab bar and preserves bottom safe area.
+			for _, route := range []struct {
+				path    string
+				tabRoot bool
+			}{
+				{"/bots", true},
+				{"/board", false},
+				{"/settings", false},
+				{"/integrations", false},
+				{"/b/default", false},
+			} {
+				app.Emit(workspaceView, "hostMessage", `{"op":"routeState","path":"`+route.path+`","tabRoot":`+strconv.FormatBool(route.tabRoot)+`,"overlays":0,"providerErrors":0}`)
+				if len(app.QueryMounted("id:native-tab-bar")) != 0 {
+					t.Fatalf("%s should not mount tab bar on %s", tc.name, route.path)
+				}
 				if got := app.FindMounted(workspaceView).ID; got != wsID {
-					t.Fatalf("hiding tab bar on %s remounted the WebView", subroute)
+					t.Fatalf("route %s remounted the WebView", route.path)
 				}
 				if g := lastGeometryEvent(t, app); g.Bottom != 34 {
-					t.Fatalf("expected restored bottom=34 on %s, got %v", subroute, g.Bottom)
+					t.Fatalf("expected bottom=34 on %s, got %v", route.path, g.Bottom)
 				}
 			}
-
-			// Tab root with overlay open keeps tab bar hidden.
-			app.Emit(workspaceView, "hostMessage", `{"op":"routeState","path":"/board","tabRoot":true,"overlays":1,"providerErrors":0}`)
-			if len(app.QueryMounted("id:native-tab-bar")) != 0 {
-				t.Fatal("tab bar should stay hidden when a Web overlay is open")
-			}
-
-			// Closing overlay reveals tab bar again.
-			app.Emit(workspaceView, "hostMessage", `{"op":"routeState","path":"/board","tabRoot":true,"overlays":0,"providerErrors":0}`)
-			app.WaitUntil(5*time.Second, func() bool {
-				return len(app.QueryMounted("id:native-tab-bar")) > 0
-			})
-
-			// Keyboard open hides tab bar.
-			env.KeyboardHeight = 280
-			app.SetEnvironment(env)
-			app.WaitUntil(5*time.Second, func() bool {
-				return len(app.QueryMounted("id:native-tab-bar")) == 0
-			})
-			env.KeyboardHeight = 0
-			app.SetEnvironment(env)
-			app.WaitUntil(5*time.Second, func() bool {
-				return len(app.QueryMounted("id:native-tab-bar")) > 0
-			})
 
 			// Hardware Back on Android respects Web canGoBack.
 			if tc.os == core.OSAndroid {

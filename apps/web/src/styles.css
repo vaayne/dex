@@ -431,45 +431,6 @@ html.dex-thin-shell.dex-mobile .dex-nav-drawer .dex-sidebar {
   }
 }
 
-.dex-mobile-tabbar {
-  background-color: color-mix(in oklab, var(--sidebar) 84%, transparent);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
-  backdrop-filter: blur(18px) saturate(140%);
-}
-
-.dex-mobile-tab {
-  transition: transform var(--dex-duration-150) var(--ease-out-strong);
-}
-
-.dex-mobile-tab:active {
-  transform: scale(0.98);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .dex-mobile-tab {
-    transition: none;
-  }
-
-  .dex-mobile-tab:active {
-    transform: none;
-  }
-}
-
-@media (forced-colors: active) {
-  .dex-mobile-tabbar {
-    background-color: Canvas;
-    border-color: CanvasText;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-
-  .dex-mobile-tab[aria-current="page"] {
-    forced-color-adjust: none;
-    background-color: Highlight;
-    color: HighlightText;
-  }
-}
-
 :is(button, a, [role="button"], [role="tab"], [data-slot="button"]) {
   touch-action: manipulation;
 }

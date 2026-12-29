@@ -35,7 +35,6 @@ import {
   useHostCapabilities,
   useNativeNav,
   useNativeOverlayCount,
-  useNativeKeyboardHeight,
   useNativeBackOverlay,
 } from "../lib/native-host";
 import { putMainSessionDraft } from "../lib/session-draft";
@@ -46,7 +45,6 @@ import { Sidebar, sidebarWidth } from "./sidebar";
 import { SearchDialog } from "./search-dialog";
 import { useSystemTheme } from "./theme";
 import { isMobileTabRoot, mobileBackLabel, mobileParentRoute } from "../lib/mobile-nav";
-import { MobileTabBar } from "./mobile-tab-bar";
 
 const sidebarKey = "dex-sidebar";
 const sidebarWidthKey = "dex-sidebar-width";
@@ -154,51 +152,6 @@ function WorkspaceShell({ thinShell }: { thinShell: boolean }) {
   );
 }
 
-function hasTextFocus() {
-  return document.activeElement?.matches(
-    'textarea, input:not([readonly]):is([type="text"], [type="search"], [type="email"], [type="password"], [type="tel"], [type="url"], [type="number"], :not([type])), [contenteditable]:not([contenteditable="false"])',
-  );
-}
-
-function useSoftKeyboardOpen(phone: boolean) {
-  const nativeHeight = useNativeKeyboardHeight();
-  const [browserKeyboard, setBrowserKeyboard] = useState(false);
-
-  useEffect(() => {
-    const viewport = window.visualViewport;
-
-    if (!phone || !viewport) return;
-    let frame = 0;
-
-    const update = () => {
-      const field = hasTextFocus();
-
-      setBrowserKeyboard(Boolean(field) && window.innerHeight - viewport.height > 150);
-    };
-
-    const afterFocus = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(update);
-    };
-
-    update();
-    viewport.addEventListener("resize", update);
-    window.addEventListener("resize", update);
-    document.addEventListener("focusin", afterFocus);
-    document.addEventListener("focusout", afterFocus);
-
-    return () => {
-      cancelAnimationFrame(frame);
-      viewport.removeEventListener("resize", update);
-      window.removeEventListener("resize", update);
-      document.removeEventListener("focusin", afterFocus);
-      document.removeEventListener("focusout", afterFocus);
-    };
-  }, [phone]);
-
-  return nativeHeight > 0 || (phone && browserKeyboard);
-}
-
 function FullShell({ thinShell }: { thinShell: boolean }) {
   useChangeStream();
   useSystemTheme(thinShell);
@@ -242,7 +195,6 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   const desktop = useMedia(desktopSidebarQuery);
   const phoneMedia = useMedia("(width < 40rem)");
   const phone = nativeNav.active ? host.navigation === "tabs" : phoneMedia;
-  const keyboardOpen = useSoftKeyboardOpen(phone);
 
   useNativeBackOverlay(menu, () => setMenu(false));
   useNativeBackOverlay(!!search, () => changeSearch(false));
@@ -685,9 +637,6 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
               <Outlet />
             </BotContext.Provider>
           </main>
-          {!nativeNav.active && phone && tabRoot && overlays === 0 && !keyboardOpen ? (
-            <MobileTabBar attention={navAttention} />
-          ) : null}
         </div>
       </div>
       <Dialog open={!nativeNav.active && menu && !phone && !desktop} onOpenChange={setMenu}>

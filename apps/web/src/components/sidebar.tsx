@@ -186,6 +186,38 @@ export function Sidebar({
   );
 }
 
+/** Shared Workspace destinations reused by the desktop sidebar and the phone home screen. */
+export const workspaceNavItems = [
+  {
+    to: "/board",
+    area: "board",
+    label: "Board",
+    icon: ListTodo,
+    prefetch: () => prefetchBoard(),
+    shortcut: "⌘⇧B",
+  },
+  {
+    to: "/artifacts",
+    area: "artifacts",
+    label: "Artifacts",
+    icon: Files,
+    prefetch: () => prefetchArtifacts(),
+  },
+  {
+    to: "/automations",
+    area: "automations",
+    label: "Automations",
+    icon: Clock,
+  },
+  {
+    to: "/integrations",
+    area: "integrations",
+    label: "Integrations",
+    icon: Cable,
+    prefetch: () => prefetchIntegrations(),
+  },
+] as const;
+
 /** Board and Integrations sit at the top of the sidebar as global destinations above Bots. */
 function WorkspaceNav({
   area,
@@ -213,81 +245,54 @@ function WorkspaceNav({
 
   return (
     <nav aria-label="Workspace" className="flex shrink-0 flex-col gap-1 px-2 pb-2">
-      <Link
-        to="/board"
-        aria-current={area === "board" ? "page" : undefined}
-        aria-label={boardLabel}
-        onClick={onNavigate}
-        onPointerEnter={() => scheduleHoverPrefetch("nav:board", () => prefetchBoard())}
-        onPointerLeave={() => cancelHoverPrefetch("nav:board")}
-        onPointerDown={() => prefetchBoard()}
-        onFocus={() => prefetchBoard()}
-        className={link}
-      >
-        <span className={sidebarRowLead}>
-          <ListTodo size={16} aria-hidden />
-        </span>
-        Board
-        {showHints ? (
-          <ShortcutBadge keys="⌘⇧B" className="ml-auto" />
-        ) : attentionCount ? (
-          <span aria-hidden className="ml-auto rounded-full bg-muted px-1.5 text-xs tabular-nums text-orange">
-            {attentionCount}
-          </span>
-        ) : null}
-      </Link>
-      <Link
-        to="/artifacts"
-        aria-current={area === "artifacts" ? "page" : undefined}
-        aria-label="Artifacts"
-        onClick={onNavigate}
-        onPointerEnter={() => scheduleHoverPrefetch("nav:artifacts", () => prefetchArtifacts())}
-        onPointerLeave={() => cancelHoverPrefetch("nav:artifacts")}
-        onPointerDown={() => prefetchArtifacts()}
-        onFocus={() => prefetchArtifacts()}
-        className={link}
-      >
-        <span className={sidebarRowLead}>
-          <Files size={16} aria-hidden />
-        </span>
-        Artifacts
-      </Link>
-      <Link
-        to="/automations"
-        aria-current={area === "automations" ? "page" : undefined}
-        aria-label={automationFailed ? "Automations, latest run failed" : "Automations"}
-        onClick={onNavigate}
-        className={link}
-      >
-        <span className={sidebarRowLead}>
-          <Clock size={16} aria-hidden />
-        </span>
-        Automations
-        {automationFailed ? (
-          <span
-            role="img"
-            aria-label="Latest run failed"
-            title="Latest run failed"
-            className="ml-auto size-2 shrink-0 rounded-full bg-red-solid"
-          />
-        ) : null}
-      </Link>
-      <Link
-        to="/integrations"
-        aria-current={area === "integrations" ? "page" : undefined}
-        aria-label="Integrations"
-        onClick={onNavigate}
-        onPointerEnter={() => scheduleHoverPrefetch("nav:integrations", () => prefetchIntegrations())}
-        onPointerLeave={() => cancelHoverPrefetch("nav:integrations")}
-        onPointerDown={() => prefetchIntegrations()}
-        onFocus={() => prefetchIntegrations()}
-        className={link}
-      >
-        <span className={sidebarRowLead}>
-          <Cable size={16} aria-hidden />
-        </span>
-        Integrations
-      </Link>
+      {workspaceNavItems.map((item) => {
+        const Icon = item.icon;
+        const prefetch = "prefetch" in item ? item.prefetch : undefined;
+
+        const itemLabel =
+          item.area === "board"
+            ? boardLabel
+            : item.area === "automations" && automationFailed
+              ? "Automations, latest run failed"
+              : item.label;
+
+        return (
+          <Link
+            key={item.to}
+            to={item.to}
+            aria-current={area === item.area ? "page" : undefined}
+            aria-label={itemLabel}
+            onClick={onNavigate}
+            onPointerEnter={prefetch ? () => scheduleHoverPrefetch(`nav:${item.area}`, prefetch) : undefined}
+            onPointerLeave={prefetch ? () => cancelHoverPrefetch(`nav:${item.area}`) : undefined}
+            onPointerDown={prefetch}
+            onFocus={prefetch}
+            className={link}
+          >
+            <span className={sidebarRowLead}>
+              <Icon size={16} aria-hidden />
+            </span>
+            {item.label}
+            {item.area === "board" && showHints ? (
+              <ShortcutBadge keys={item.shortcut} className="ml-auto" />
+            ) : item.area === "board" && attentionCount ? (
+              <span
+                aria-hidden
+                className="ml-auto rounded-full bg-muted px-1.5 text-xs tabular-nums text-orange"
+              >
+                {attentionCount}
+              </span>
+            ) : item.area === "automations" && automationFailed ? (
+              <span
+                role="img"
+                aria-label="Latest run failed"
+                title="Latest run failed"
+                className="ml-auto size-2 shrink-0 rounded-full bg-red-solid"
+              />
+            ) : null}
+          </Link>
+        );
+      })}
     </nav>
   );
 }

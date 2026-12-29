@@ -19,18 +19,17 @@ import {
 
 const separatorSelector = '[aria-label="Resize sidebar"]';
 
-test("phone Back returns from Chat to the Bots tab", async ({ app, browser, screen }) => {
+test("phone Back returns from Chat to the phone home screen", async ({ app, browser, screen }) => {
   await browser.setViewport({ width: 390, height: 844 });
   await app.open("/bots");
-  const tabs = screen.getByRole("navigation", "Primary navigation");
-  await expect(tabs.getByRole("link", "Bots", { exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(screen.getByRole("navigation", "Primary navigation")).toHaveCount(0);
+  await expect(screen.getByRole("navigation", "Workspace")).toBeVisible();
   await screen.getByRole("link", { name: /^Dex/ }).click();
   await expect(browser).toHaveURL("/b/default");
-  await expect(tabs).toBeHidden();
   await expect(screen.getByRole("button", /^Open navigation/)).toBeHidden();
   await screen.getByRole("link", "Back to Bots").click();
   await expect(browser).toHaveURL("/bots");
-  await expect(tabs).toBeVisible();
+  await expect(screen.getByRole("navigation", "Workspace")).toBeVisible();
 });
 
 test("phone Chat keeps minimal More menu for Board, Settings, and Artifacts", async ({

@@ -145,7 +145,6 @@ test("keeps all Settings pages available in a narrow browser", async ({ app, bro
     ["Providers", "/settings/providers"],
     ["Runners", "/settings/runners"],
     ["About", "/settings/about"],
-    ["Integrations", "/integrations"],
   ]) {
     await screen.getByRole("link", label, { exact: true }).click();
     await expect(browser).toHaveURL(url!);

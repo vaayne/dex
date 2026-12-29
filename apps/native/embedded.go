@@ -37,20 +37,14 @@ type hostCapabilitiesPayload struct {
 	SidebarOpen           *bool        `json:"sidebarOpen,omitzero"`
 }
 
-const defaultIOSTabBarHeight core.Points = 56
-
-func workspaceGeometryWithNav(cx *core.Scope, local, preview bool, navActive bool, mode nativeChromeMode, sidebarOpen, tabBarVisible bool, tabBarHeight core.Points) hostCapabilitiesPayload {
+func workspaceGeometryWithNav(cx *core.Scope, local, preview bool, navActive bool, mode nativeChromeMode, sidebarOpen bool) hostCapabilitiesPayload {
 	geometry := workspaceGeometry(cx, local, preview)
 	if !navActive {
 		return geometry
 	}
 	env := cx.Env()
-	insets := env.SafeArea()
 	geometry.NativeNav = true
-	switch mode {
-	case chromeNone:
-		return geometry
-	case chromeSidebar:
+	if mode == chromeSidebar {
 		open := sidebarOpen
 		geometry.SidebarOpen = &open
 		if env.OS() == core.OSMacOS && open {
@@ -58,18 +52,6 @@ func workspaceGeometryWithNav(cx *core.Scope, local, preview bool, navActive boo
 		}
 		if touchPlatform(cx) && open {
 			geometry.Left = 0
-		}
-	case chromeTabs:
-		if tabBarVisible {
-			if androidPlatform(cx) {
-				geometry.Bottom = 0
-			} else if env.OS() == core.OSIOS {
-				height := tabBarHeight
-				if height <= 0 {
-					height = insets.Bottom + defaultIOSTabBarHeight
-				}
-				geometry.Bottom = max(insets.Bottom, height)
-			}
 		}
 	}
 	return geometry
@@ -235,8 +217,6 @@ func (s *workspaceShell) thinWebView(cx *core.Scope) core.Node {
 			s.isNativeNavActive(),
 			mode,
 			s.isSidebarOpen(cx),
-			s.tabBarVisible(cx),
-			s.currentTabBarHeight(),
 		))
 	}
 	dispatch := func(msg hostMessage) {
@@ -360,8 +340,6 @@ func (s *workspaceShell) thinWebView(cx *core.Scope) core.Node {
 			// Subscribe reactively to native-nav layout signals so Web stays in sync.
 			_ = s.isNativeNavActiveTracked()
 			_ = s.isSidebarOpenTracked(cx)
-			_ = s.tabBarVisibleTracked(cx)
-			_ = s.currentTabBarHeightTracked()
 			publishGeometry()
 		}
 	})

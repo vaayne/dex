@@ -679,42 +679,53 @@ test.describe("design contracts", () => {
     expect(panel.shadow).toContain(panel.warmShadow);
   });
 
-  test("mobile navigation anchors two full-size tabs below the page and places Settings top-left", async ({
+  test("phone home mirrors the desktop sidebar without a bottom tab bar", async ({
     app,
     browser,
     screen,
   }) => {
     await browser.setViewport({ width: 390, height: 844 });
     await app.open("/bots");
-    const tabs = screen.getByRole("navigation", "Primary navigation");
-    await expect(tabs.getByRole("link")).toHaveCount(2);
-    await expect(tabs.getByRole("link", "All sessions")).toHaveCount(0);
+    await expect(screen.getByRole("navigation", "Primary navigation")).toHaveCount(0);
+    const workspace = screen.getByRole("navigation", "Workspace");
+    await expect(workspace.getByRole("link")).toHaveCount(4);
 
-    const layout = await browser.evaluate(() => {
-      const nav = document.querySelector<HTMLElement>(".dex-mobile-tabbar")!;
-      const main = document.querySelector("main")!.getBoundingClientRect();
-      const bounds = nav.getBoundingClientRect();
+    const workspaceBoxes = await browser.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('nav[aria-label="Workspace"] a')].map((link) => {
+        const rect = link.getBoundingClientRect();
 
-      return {
-        gap: bounds.top - main.bottom,
-        bottom: bounds.bottom,
-        links: [...nav.querySelectorAll("a")].map((link) => link.getBoundingClientRect().height),
-      };
-    });
+        return { y: Math.round(rect.y), width: Math.round(rect.width), height: rect.height };
+      }),
+    );
 
-    expect(layout.gap).toBe(0);
-    expect(layout.bottom).toBe(844);
+    expect(new Set(workspaceBoxes.map((b) => b.y)).size, "4 Workspace items stay in one row at 390px").toBe(
+      1,
+    );
 
-    for (const height of layout.links) expect(height).toBeGreaterThanOrEqual(44);
+    for (const box of workspaceBoxes) expect(box.height).toBeGreaterThanOrEqual(44);
 
+    // Narrow viewport wraps the 4 Workspace entries cleanly into 2x2.
+    await browser.setViewport({ width: 320, height: 640 });
+
+    const narrowRows = await browser.evaluate(
+      () =>
+        new Set(
+          [...document.querySelectorAll<HTMLElement>('nav[aria-label="Workspace"] a')].map((link) =>
+            Math.round(link.getBoundingClientRect().y),
+          ),
+        ).size,
+    );
+
+    expect(narrowRows, "4 Workspace items wrap to 2x2 on narrow 320px screens").toBe(2);
+
+    await browser.setViewport({ width: 390, height: 844 });
     await screen.getByRole("link", /^Settings(?:,|$)/).click();
     await expect(browser).toHaveURL("/settings");
-    await expect(tabs).toBeHidden();
     await expect(screen.getByRole("link", "General", { exact: true })).toBeVisible();
-    await expect(screen.getByRole("link", "Integrations", { exact: true })).toBeVisible();
+    await expect(screen.getByRole("link", "Integrations", { exact: true })).toHaveCount(0);
   });
 
-  test("Bots route keeps 44px controls, centered title, and workspace search", async ({
+  test("Bots route keeps 44px controls, centered Dex title, and workspace search", async ({
     app,
     browser,
     screen,
@@ -738,6 +749,7 @@ test.describe("design contracts", () => {
       const titleRect = title?.getBoundingClientRect();
 
       return {
+        titleText: title?.textContent?.trim(),
         titleCenter: titleRect ? titleRect.x + titleRect.width / 2 : -1,
         headerControls: header
           ? [...header.querySelectorAll<HTMLElement>("button, a")].flatMap((el) => {
@@ -749,13 +761,18 @@ test.describe("design contracts", () => {
       };
     });
 
-    expect(Math.abs(metrics.titleCenter - 195), "Bots title is centered").toBeLessThanOrEqual(2);
-    expect(metrics.headerControls.length).toBeGreaterThanOrEqual(3);
+    expect(metrics.titleText).toBe("Dex");
+    expect(Math.abs(metrics.titleCenter - 195), "Dex title is centered").toBeLessThanOrEqual(2);
+    expect(metrics.headerControls.length).toBe(2);
 
     for (const control of metrics.headerControls) {
-      expect(control.width, "Bots header control width meets 44px").toBeGreaterThanOrEqual(44);
-      expect(control.height, "Bots header control height meets 44px").toBeGreaterThanOrEqual(44);
+      expect(control.width, "Phone home header control width meets 44px").toBeGreaterThanOrEqual(44);
+      expect(control.height, "Phone home header control height meets 44px").toBeGreaterThanOrEqual(44);
     }
+
+    const newBotBox = (await screen.getByRole("button", "New bot", { exact: true }).boundingBox())!;
+    expect(newBotBox.width).toBeGreaterThanOrEqual(44);
+    expect(newBotBox.height).toBeGreaterThanOrEqual(44);
 
     await screen.getByRole("button", "Search workspace").click();
     await expect(screen.getByRole("dialog", "Search workspace")).toBeVisible();
