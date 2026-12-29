@@ -541,14 +541,11 @@ export function SessionRail({
             aria-label={searchOpen ? "Close Board search" : "Search Board"}
             aria-expanded={searchOpen}
             aria-controls="board-rail-search"
-            title="Search Board (⌘J)"
+            title={searchOpen ? "Close Board search" : "Search Board (⌘J)"}
             onClick={() => {
               if (searchOpen) {
-                if (filter.query) {
-                  searchInput.current?.focus();
-                } else {
-                  setSearchExpanded(false);
-                }
+                if (filter.query) setFilter({ ...filter, query: "" });
+                setSearchExpanded(false);
               } else {
                 focusSearchOnOpen.current = true;
                 setSearchExpanded(true);

@@ -489,6 +489,16 @@ test("Board keeps the title read-only and supports ⌘[/⌘] cycling and mobile 
   await browser.keyboard.press("Meta+j");
   await expect(board.getByRole("searchbox")).toBeFocused();
   await board.getByRole("searchbox").fill("Alpha");
+  await expect(board.getByRole("button", "Close Board search")).toHaveAttribute(
+    "title",
+    "Close Board search",
+  );
+  await board.getByRole("button", "Close Board search").click();
+  await expect(board.getByRole("searchbox")).toHaveCount(0);
+  await browser.keyboard.press("Meta+j");
+  await expect(board.getByRole("searchbox")).toBeFocused();
+  await expect(board.getByRole("searchbox")).toHaveValue("");
+  await board.getByRole("searchbox").fill("Alpha");
   await browser.keyboard.press("Escape");
   await expect(board.getByRole("searchbox")).toHaveValue("");
   await browser.keyboard.press("Escape");
