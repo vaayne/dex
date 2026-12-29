@@ -316,3 +316,36 @@ func TestUserGenerationReleasesParkedHistory(t *testing.T) {
 		}
 	}
 }
+
+func TestUserGenerationIsolatesReasoningUsage(t *testing.T) {
+	t.Parallel()
+	h, s := openHistory(t, filepath.Join(t.TempDir(), "history.sqlite"), Options{})
+	c, err := h.CreateConversation(t.Context(), ConversationCreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	addHistory(t, c, durable.EntryDraft{Kind: "note"})
+	checkHistory(t, c)
+	s.rows.Store(0)
+	value, err := c.Commit(t.Context(), func(tx durable.Tx) (any, error) {
+		return tx.AppendEntry(c.ID(), durable.EntryDraft{Kind: "pi.assistant", Model: []ai.Message{ai.AssistantMessage{Usage: ai.Usage{Reasoning: new(7)}, Content: []ai.AssistantContentBlock{ai.TextContent{Text: "done"}}}}})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reasoning := value.(durable.EntryRecord).Model[0].(ai.AssistantMessage).Usage.Reasoning
+	for _, source := range []string{"commit", "view"} {
+		*reasoning = 99
+		view, err := c.(*conversation).generationContext(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		reasoning = view.Messages[0].(ai.AssistantMessage).Usage.Reasoning
+		if *reasoning != 7 {
+			t.Errorf("%s mutation changed cached reasoning to %d", source, *reasoning)
+		}
+	}
+	if n := s.rows.Load(); n != 0 {
+		t.Fatalf("rescanned %d committed rows", n)
+	}
+}

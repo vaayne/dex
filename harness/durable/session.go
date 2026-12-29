@@ -267,7 +267,7 @@ func (s *Session) Commit(ctx context.Context, update func(Tx) error, options Com
 	if options.Persistence == PersistDeferred && deferEligible(batch) {
 		change := s.coalesceDeferred(batch)
 		s.notify(change)
-		s.ensureDeadline(ctx, options.Within)
+		s.ensureDeadline(ctx, options)
 		return nil
 	}
 	if len(s.held) > 0 {
@@ -334,8 +334,9 @@ func (s *Session) coalesceDeferred(batch sessionBatch) SessionChange {
 	return change
 }
 
-func (s *Session) ensureDeadline(ctx context.Context, within time.Duration) {
-	if within <= 0 {
+func (s *Session) ensureDeadline(ctx context.Context, options CommitOptions) {
+	within := options.Within
+	if within < 0 || (within == 0 && !options.WithinSet) {
 		within = time.Second
 	}
 	deadline := time.Now().Add(within)

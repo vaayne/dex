@@ -314,6 +314,7 @@ type ProgressPolicy struct {
 	PartialIntervalMs float64
 	OutputIntervalMs  float64
 	PersistWithinMs   float64
+	PersistWithinSet  bool // Distinguishes an explicit zero from the default window.
 }
 type AfterFailedRun string
 

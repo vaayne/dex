@@ -56,6 +56,9 @@ func contextEntry(e durable.EntryRecord) (durable.EntryRecord, error) {
 			}) {
 				return durable.FromJSONValue[durable.EntryRecord](e)
 			}
+			if m.Usage.Reasoning != nil {
+				m.Usage.Reasoning = new(*m.Usage.Reasoning)
+			}
 			m.Content = slices.Clone(m.Content)
 			e.Model[i] = m
 		default:

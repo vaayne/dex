@@ -239,8 +239,10 @@ func (h *harness) commit(ctx context.Context, fn func(durable.Tx) (any, error), 
 	if len(options) > 0 {
 		option = options[0]
 	}
-	if option.Persistence == durable.PersistDeferred && option.Within == 0 {
-		option.Within = time.Duration(h.settings().Progress.PersistWithinMs * float64(time.Millisecond))
+	if option.Persistence == durable.PersistDeferred && option.Within == 0 && !option.WithinSet {
+		progress := h.settings().Progress
+		option.Within = time.Duration(progress.PersistWithinMs * float64(time.Millisecond))
+		option.WithinSet = progress.PersistWithinSet
 	}
 	var result any
 	err := h.session.Commit(ctx, func(tx durable.Tx) error {

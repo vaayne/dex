@@ -37,7 +37,7 @@ func (h *heldDeferred) replace() {
 func (h *heldDeferred) fold(ops []Op) bool {
 	const maxPendingOps = 10_000
 	for _, op := range ops {
-		leaf := false
+		leaf := op[0] == "a"
 		if op[0] == "s" {
 			switch op[2].(type) {
 			case nil, string, bool, float64:
@@ -51,8 +51,16 @@ func (h *heldDeferred) fold(ops []Op) bool {
 			}
 			key := string(path)
 			if i, ok := h.leaves[key]; ok {
-				h.content.Ops[i] = op
-				continue
+				prev := h.content.Ops[i]
+				if op[0] == "s" {
+					h.content.Ops[i] = op
+					continue
+				}
+				suffix, isString := op[2].(string)
+				if text, ok := prev[2].(string); ok && isString {
+					h.content.Ops[i] = Op{prev[0], prev[1], text + suffix}
+					continue
+				}
 			}
 			h.leaves[key] = len(h.content.Ops)
 		} else {

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -207,5 +208,80 @@ func TestUserDeferredLiveUpdateDoesNotWakeOtherConversationOrTaskGraph(t *testin
 	case <-graphWatch.Changes:
 		t.Fatal("task graph watch was woken by deferred pi.live update")
 	case <-time.After(150 * time.Millisecond):
+	}
+}
+
+func TestUserDeferredProgressHonorsEarliestWindow(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		policy durable.ProgressPolicy
+		want   time.Duration
+	}{
+		{"default", durable.ProgressPolicy{}, time.Second},
+		{"configured", durable.ProgressPolicy{PersistWithinMs: 2000}, 2 * time.Second},
+		{"zero", durable.ProgressPolicy{PersistWithinSet: true}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			store, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "state.sqlite"), sqlite.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var armed []time.Duration
+			var fire func()
+			h, err := harness.OpenHarness(ctx, store, harness.Options{
+				Settings: func() *harness.Settings { return &harness.Settings{Progress: tc.policy} },
+				SetTimer: func(d time.Duration, f func()) func() { armed = append(armed, d); fire = f; return func() {} },
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer h.Close(context.WithoutCancel(ctx))
+			c, err := h.CreateConversation(ctx, harness.ConversationCreateOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			doc := durable.DefineDoc(durable.DocDefinition[durable.JSONObject]{Kind: "progress", Version: 1, History: durable.HistoryLatest, Fork: durable.ForkInitial, Initial: func() durable.JSONObject { return durable.JSONObject{} }})
+			write := func(text string, opts durable.CommitOptions) {
+				t.Helper()
+				_, err := c.Commit(ctx, func(tx durable.Tx) (any, error) {
+					d, err := durable.TxDoc(tx, doc, c.ID())
+					if err != nil {
+						return nil, err
+					}
+					return nil, d.Set("text", text)
+				}, opts)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			write("start", durable.CommitOptions{})
+			write("a", durable.CommitOptions{Persistence: durable.PersistDeferred})
+			write("b", durable.CommitOptions{Persistence: durable.PersistDeferred, WithinSet: true})
+			write("c", durable.CommitOptions{Persistence: durable.PersistDeferred, Within: time.Minute})
+			want := []time.Duration{tc.want}
+			if tc.want > 0 {
+				want = append(want, 0)
+			}
+			if !slices.Equal(armed, want) {
+				t.Fatalf("armed %v, want %v", armed, want)
+			}
+			addr := durable.DocumentAddress{Kind: "progress", Scope: durable.DocumentRecordScope{Kind: durable.ScopeConversation, ConversationID: c.ID()}}
+			rec, err := store.FindDocument(ctx, addr, durable.CurrentDocumentPoint)
+			if err != nil || rec == nil {
+				t.Fatalf("document: %v %v", rec, err)
+			}
+			check := func(want string) {
+				t.Helper()
+				disk, err := store.Document(ctx, rec.ID, durable.CurrentDocumentPoint)
+				if err != nil || disk == nil || disk.Value["text"] != want {
+					t.Fatalf("stored %v, want %s: %v", disk, want, err)
+				}
+			}
+			check("start")
+			fire()
+			check("c")
+		})
 	}
 }

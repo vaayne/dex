@@ -38,7 +38,8 @@ const (
 
 type CommitOptions struct {
 	Persistence CommitPersistence
-	Within      time.Duration // Maximum deferral. Zero selects the one-second default.
+	Within      time.Duration // Maximum deferral. Set WithinSet to request zero.
+	WithinSet   bool
 }
 
 type AnyTask interface {

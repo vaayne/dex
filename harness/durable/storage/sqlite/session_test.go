@@ -2,6 +2,7 @@ package sqlite_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -194,7 +195,8 @@ func (s *countingStore) FindDocument(ctx context.Context, address durable.Docume
 func TestUserDeferredCommitsCoalesceAndReadOnlyCommitDoesNotFlush(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	raw, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "state.sqlite"), sqlite.Options{})
+	path := filepath.Join(t.TempDir(), "state.sqlite")
+	raw, err := sqlite.Open(ctx, path, sqlite.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,13 +231,15 @@ func TestUserDeferredCommitsCoalesceAndReadOnlyCommitDoesNotFlush(t *testing.T) 
 		t.Fatal(err)
 	}
 	commitsAfterCreate := store.commits.Load()
-	for i := range 50 {
+	var text string
+	for range 50 {
+		text += "x"
 		if err := session.Commit(ctx, func(tx durable.Tx) error {
 			d, err := durable.TxDoc(tx, doc, durable.RootConversationID)
 			if err != nil {
 				return err
 			}
-			return d.Set("text", fmt.Sprintf("chunk-%d", i))
+			return d.Assign("text", text, delta.Plan{})
 		}, durable.CommitOptions{Persistence: durable.PersistDeferred}); err != nil {
 			t.Fatal(err)
 		}
@@ -277,15 +281,36 @@ func TestUserDeferredCommitsCoalesceAndReadOnlyCommitDoesNotFlush(t *testing.T) 
 	}
 	readsBefore := store.docReads.Load()
 	snap, err := session.Snapshot(ctx, address, durable.CurrentDocumentPoint)
-	if err != nil || snap == nil || snap.Value["text"] != "chunk-49" {
+	if err != nil || snap == nil || snap.Value["text"] != text {
 		t.Fatalf("snapshot after flush = %+v, %v", snap, err)
 	}
 	if got := store.docReads.Load() - readsBefore; got != 0 {
 		t.Fatalf("snapshot after flush hit storage %d times, want 0 (cache hit)", got)
 	}
 	onDisk, err := raw.Document(ctx, snap.Record.ID, durable.CurrentDocumentPoint)
-	if err != nil || onDisk == nil || onDisk.Value["text"] != "chunk-49" {
+	if err != nil || onDisk == nil || onDisk.Value["text"] != text {
 		t.Fatalf("on-disk document after flush = %+v, %v", onDisk, err)
+	}
+	if err := session.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var ops int
+	if err := db.QueryRowContext(ctx, "SELECT json_array_length(content) FROM document_revisions WHERE document_id = ? AND kind = 'delta' ORDER BY seq DESC LIMIT 1", snap.Record.ID).Scan(&ops); err != nil || ops != 1 {
+		t.Fatalf("flushed %d ops, want one: %v", ops, err)
+	}
+	reopened, err := sqlite.Open(ctx, path, sqlite.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close(ctx)
+	restored, err := reopened.Document(ctx, snap.Record.ID, durable.CurrentDocumentPoint)
+	if err != nil || restored == nil || restored.Value["text"] != text {
+		t.Fatalf("reopened progress = %v, %v", restored, err)
 	}
 }
 
