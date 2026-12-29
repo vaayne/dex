@@ -10,6 +10,12 @@ two-digit day, and `R` starts at `1` on each UTC release date; historical
 
 ## [Unreleased]
 
+### Fixed
+
+- Read CLI binding status from the latest context head and recent entries instead of scanning full conversation history in `GetSession`. Release the harness read lock while `conversation.Context` pages entries.
+- Limit `control.sqlite` to 8 pooled connections, raise CLI write timeouts to 10 seconds, and deduplicate and throttle CLI context usage updates while flushing the final value at turn end.
+- Defer `pi.live` disk flushes for 10 seconds and checkpoint active `pi.live` documents after 128 deltas to reduce SQLite write amplification.
+
 ## [v26.1229.2] - 2026-12-29
 
 ### Upgrade notes

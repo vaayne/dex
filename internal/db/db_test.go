@@ -25,6 +25,10 @@ func TestOpenFreshTemplateMatchesMigratedSchemaAndHandlesConcurrency(t *testing.
 				return
 			}
 			defer func() { _ = conn.Close() }()
+			if maxOpen := conn.Stats().MaxOpenConnections; maxOpen != 8 {
+				t.Errorf("MaxOpenConnections = %d, want 8", maxOpen)
+				return
+			}
 			var journalMode string
 			if err := conn.QueryRowContext(t.Context(), `PRAGMA journal_mode`).Scan(&journalMode); err != nil {
 				errs <- err
