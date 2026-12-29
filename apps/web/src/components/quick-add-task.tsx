@@ -1,37 +1,40 @@
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { createTask } from "../api/generated/sdk.gen";
-import type { Bot } from "../api/generated/types.gen";
+import type { Bot, TaskCreate } from "../api/generated/types.gen";
 import { invalidateTasks } from "../lib/change-stream";
 import { playHaptic } from "../lib/native-host";
+import { AdaptiveOverlay } from "./dialog";
 import { Failure } from "./feedback";
+import { Field, Input, Select } from "./form";
 import { Button } from "./ui/button";
 
 export function QuickAddTask({
   bot,
   bots,
   selectionActive = false,
+  withDialog = false,
   onCreated,
 }: {
   bot?: string;
   bots: Bot[];
   selectionActive?: boolean;
+  withDialog?: boolean;
   onCreated?: () => void;
 }) {
   const [title, setTitle] = useState("");
   const [selected, setSelected] = useState("");
+  const [dialog, setDialog] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   const client = useQueryClient();
   const assigneeBotId = selected || bots.find((item) => item.id === bot)?.id || bots[0]?.id || "";
 
   const create = useMutation({
-    mutationFn: () =>
-      createTask({
-        body: { title: title.trim(), assigneeBotId, status: "ready" },
-        throwOnError: true,
-      }),
+    mutationFn: (body: TaskCreate) => createTask({ body, throwOnError: true }),
     onSuccess: async () => {
       setTitle("");
+      setDialog(false);
       await invalidateTasks(client);
       onCreated?.();
     },
@@ -47,12 +50,31 @@ export function QuickAddTask({
           event.preventDefault();
 
           if (canSubmit) {
-            playHaptic("medium");
-            create.mutate();
+            submit({ title: title.trim(), assigneeBotId, status: "ready" });
           }
         }}
       >
-        <Plus className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        {withDialog ? (
+          <Button
+            ref={trigger}
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            aria-label="New task"
+            aria-haspopup="dialog"
+            className="-ml-2 shrink-0 max-sm:size-11 pointer-coarse:size-11"
+            onClick={() => {
+              if (create.isPending) return;
+
+              create.reset();
+              setDialog(true);
+            }}
+          >
+            <Plus />
+          </Button>
+        ) : (
+          <Plus className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        )}
         <input
           type="text"
           aria-label="Task title"
@@ -89,7 +111,109 @@ export function QuickAddTask({
           </Button>
         ) : null}
       </form>
-      {create.error ? <Failure title="Could not create task" error={create.error} /> : null}
+      {dialog ? (
+        <NewTaskDialog
+          bots={bots}
+          initialTitle={title}
+          initialAssignee={assigneeBotId}
+          pending={create.isPending}
+          error={create.error}
+          finalFocus={trigger}
+          onClose={() => {
+            create.reset();
+            setDialog(false);
+          }}
+          onSubmit={submit}
+        />
+      ) : create.error ? (
+        <Failure title="Could not create task" error={create.error} />
+      ) : null}
     </div>
+  );
+
+  function submit(body: TaskCreate) {
+    playHaptic("medium");
+    create.mutate(body);
+  }
+}
+
+function NewTaskDialog({
+  bots,
+  initialTitle,
+  initialAssignee,
+  pending,
+  error,
+  finalFocus,
+  onClose,
+  onSubmit,
+}: {
+  bots: Bot[];
+  initialTitle: string;
+  initialAssignee: string;
+  pending: boolean;
+  error: unknown;
+  finalFocus: React.RefObject<HTMLButtonElement | null>;
+  onClose: () => void;
+  onSubmit: (body: TaskCreate) => void;
+}) {
+  const formId = useId();
+  const [title, setTitle] = useState(initialTitle);
+  const [selected, setAssignee] = useState(initialAssignee);
+  const assigneeBotId = bots.find((bot) => bot.id === selected)?.id ?? bots[0]?.id ?? "";
+  const canSubmit = title.trim() && assigneeBotId && !pending;
+
+  return (
+    <AdaptiveOverlay
+      title="New task"
+      pending={pending}
+      finalFocus={finalFocus}
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="secondary" disabled={pending} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" form={formId} disabled={!canSubmit}>
+            Create task
+          </Button>
+        </>
+      }
+    >
+      <form
+        id={formId}
+        onSubmit={(event) => {
+          event.preventDefault();
+
+          if (!canSubmit) return;
+
+          onSubmit({ title: title.trim(), assigneeBotId, status: "ready" });
+        }}
+      >
+        <fieldset disabled={pending} className="min-w-0 space-y-3">
+          <Field label="Task title">
+            {({ id }) => (
+              <Input
+                id={id}
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+                maxLength={160}
+              />
+            )}
+          </Field>
+          <Field label="Assignee Bot">
+            {({ id }) => (
+              <Select id={id} value={assigneeBotId} onChange={(event) => setAssignee(event.target.value)}>
+                {bots.map((bot) => (
+                  <option key={bot.id} value={bot.id}>
+                    {bot.name}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+        </fieldset>
+      </form>
+      {error ? <Failure title="Could not create task" error={error} /> : null}
+    </AdaptiveOverlay>
   );
 }
