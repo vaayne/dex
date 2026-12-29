@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -39,6 +40,8 @@ type Runners struct {
 	q         *sqlc.Queries
 	mu        sync.Mutex
 	sessions  map[string]liveRunner
+	// An offline Docker Runner retains the last activity from its previous connections.
+	dockerActivity map[string]*atomic.Int64
 	// changed closes when a session starts or ends, or a machine is revoked, to wake the calls
 	// that wait for a session.
 	changed   chan struct{}
@@ -58,7 +61,7 @@ type liveRunner struct {
 func errRunnerOffline() error { return fmt.Errorf("%w: %w", ErrUnavailable, outbound.ErrOffline) }
 
 func newRunners(q *sqlc.Queries) *Runners {
-	return &Runners{q: q, sessions: map[string]liveRunner{}, changed: make(chan struct{}), grace: runnerGrace}
+	return &Runners{q: q, sessions: map[string]liveRunner{}, dockerActivity: make(map[string]*atomic.Int64), changed: make(chan struct{}), grace: runnerGrace}
 }
 
 func runnerDigest(value string) string {
@@ -145,11 +148,26 @@ func (rt *Runners) Accept(ctx context.Context, id, token string, socket *websock
 	defer session.Close()
 	rt.mu.Lock()
 	err = rt.Verify(ctx, id, token)
+	if err == nil && ReservedDockerRunnerID(id) {
+		var row sqlc.DockerRunner
+		row, err = rt.q.GetDockerRunner(ctx, id)
+		if err == nil && row.Phase == "deleting" {
+			err = ErrRunnerDenied
+		}
+	}
 	if err == nil && rt.closed {
 		err = outbound.ErrOffline
 	}
 	var earlier *outbound.Client
 	if err == nil {
+		if ReservedDockerRunnerID(id) {
+			clock := rt.dockerActivity[id]
+			if clock == nil {
+				clock = new(atomic.Int64)
+				rt.dockerActivity[id] = clock
+			}
+			session.TrackBusinessActivity(clock)
+		}
 		earlier = rt.sessions[id].client
 		peer, _ := ctx.Value(tunnelPeer{}).(key.NodePublic)
 		rt.sessions[id] = liveRunner{peer: peer, client: session, digest: runnerDigest(token)}
@@ -259,6 +277,12 @@ func (rt *Runners) online(id string) *outbound.Client {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	return rt.sessions[id].client
+}
+
+func (rt *Runners) forgetDockerActivity(id string) {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	delete(rt.dockerActivity, id)
 }
 
 // Connection returns the current live session for the enrolled Runner. It does not wait

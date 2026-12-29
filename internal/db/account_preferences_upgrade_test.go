@@ -24,8 +24,8 @@ func TestUserKeepsPersonalSettingsAndCannotDowngradeWithAnotherAccount(t *testin
 			if err != nil {
 				t.Fatal(err)
 			}
-			const before = 20261228160016
-			const after = 20261228160020
+			const before = 20261228200016
+			const after = 20261228200020
 			if _, err := p.UpTo(ctx, before); err != nil {
 				t.Fatal(err)
 			}

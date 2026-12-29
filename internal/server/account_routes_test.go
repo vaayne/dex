@@ -58,7 +58,7 @@ func TestUserFindsEveryOpenAPIOperationInAccountRoutes(t *testing.T) {
 		inventory[fields[0]] = entry{fields[1], fields[2]}
 		counts[fields[2]]++
 	}
-	for access, want := range map[string]int{"any-user": 157, "admin-only": 44, "public": 5} {
+	for access, want := range map[string]int{"any-user": 157, "admin-only": 48, "public": 5} {
 		if got := counts[access]; got != want {
 			t.Errorf("%s operations: got %d, want %d", access, got, want)
 		}

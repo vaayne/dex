@@ -76,19 +76,55 @@ func (l *Ledger) startDelivery(ctx context.Context, t sqlc.Task, now int64) (sql
 }
 
 func (l *Ledger) startDeliveryFrom(ctx context.Context, t sqlc.Task, sourceID string, now int64) (sqlc.Task, error) {
-	if t.Status != StatusInProgress || t.ResponsibleSessionID.Valid {
+	if t.Status != StatusInProgress {
 		return t, nil
+	}
+	config, err := l.q.GetTaskEphemeralConfig(ctx, t.ID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return t, err
+	}
+	if t.ResponsibleSessionID.Valid {
+		expired, err := l.taskRunnerDeliveryExpired(ctx, t)
+		if err != nil {
+			return t, err
+		}
+		if !expired {
+			return t, nil
+		}
+		t, err = l.q.ClearTaskRunnerResponsibility(ctx, t.ID)
+		if err != nil {
+			return t, err
+		}
+	}
+	if config.TaskID != "" && l.preparedRunner == "" {
+		l.pendingDelivery = t
+		return t, nil
+	}
+	if config.TaskID != "" {
+		lease, err := l.q.GetTaskRunnerLease(ctx, sqlc.GetTaskRunnerLeaseParams{TaskID: t.ID, Generation: t.Generation})
+		if err != nil || lease.RunnerID != l.preparedRunner {
+			return t, errors.Join(ErrConflict, err)
+		}
+		row, err := l.q.GetDockerRunner(ctx, lease.RunnerID)
+		if err != nil || row.Phase != "ready" {
+			return t, errors.Join(ErrConflict, err)
+		}
 	}
 	// Clear pending receipts left by older generations before reusing their Session.
 	if _, err := l.q.StopSupersededTaskInputs(ctx, sqlc.StopSupersededTaskInputsParams{TaskID: t.ID, Now: sql.NullInt64{Int64: now, Valid: true}}); err != nil {
 		return t, err
 	}
 	// Reuse the earliest linked top-level Session of the current Assignee Bot.
-	search := sqlc.TaskDeliverySessionParams{TaskID: t.ID, BotID: t.AssigneeBotID}
-	if l.authorizeDelivery != nil {
-		search.AccountDelivery = 1
+	var conv sqlc.Session
+	if config.TaskID != "" {
+		conv, err = l.q.TaskRunnerDeliverySession(ctx, sqlc.TaskRunnerDeliverySessionParams{TaskID: t.ID, Generation: t.Generation, BotID: t.AssigneeBotID})
+	} else {
+		search := sqlc.TaskDeliverySessionParams{TaskID: t.ID, BotID: t.AssigneeBotID}
+		if l.authorizeDelivery != nil {
+			search.AccountDelivery = 1
+		}
+		conv, err = l.q.TaskDeliverySession(ctx, search)
 	}
-	conv, err := l.q.TaskDeliverySession(ctx, search)
 	created := false
 	if errors.Is(err, sql.ErrNoRows) {
 		created = true
@@ -102,7 +138,19 @@ func (l *Ledger) startDeliveryFrom(ctx context.Context, t sqlc.Task, sourceID st
 	if err != nil {
 		return t, err
 	}
-	if created && t.Generation == 1 {
+	if created && config.TaskID != "" {
+		if _, err := l.q.SetSessionRunner(ctx, sqlc.SetSessionRunnerParams{ID: conv.ID, BotID: conv.BotID, RunnerID: l.preparedRunner}); err != nil {
+			return t, err
+		}
+		if err := l.q.SetSessionCwd(ctx, sqlc.SetSessionCwdParams{ID: conv.ID, BotID: conv.BotID, Cwd: config.Workdir}); err != nil {
+			return t, err
+		}
+		if err := l.q.GrantTaskRunnerSession(ctx, sqlc.GrantTaskRunnerSessionParams{
+			TaskID: t.ID, Generation: t.Generation, SessionID: conv.ID, BotID: conv.BotID,
+		}); err != nil {
+			return t, err
+		}
+	} else if created && t.Generation == 1 {
 		if sourceID == "" {
 			sourceID, err = l.q.TaskCreationSource(ctx, t.ID)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -115,11 +163,17 @@ func (l *Ledger) startDeliveryFrom(ctx context.Context, t sqlc.Task, sourceID st
 				return t, err
 			}
 			if err == nil {
-				if _, err := l.q.SetSessionRunner(ctx, sqlc.SetSessionRunnerParams{ID: conv.ID, BotID: conv.BotID, RunnerID: prior.RunnerID}); err != nil {
+				access, err := l.q.RunnerAccess(ctx, sqlc.RunnerAccessParams{BotID: conv.BotID, TargetID: prior.RunnerID})
+				if err != nil {
 					return t, err
 				}
-				if err := l.q.SetSessionCwd(ctx, sqlc.SetSessionCwdParams{ID: conv.ID, BotID: conv.BotID, Cwd: prior.Cwd}); err != nil {
-					return t, err
+				if !access.TaskTemporary && (!access.ManagedTarget || access.BotBound) {
+					if _, err := l.q.SetSessionRunner(ctx, sqlc.SetSessionRunnerParams{ID: conv.ID, BotID: conv.BotID, RunnerID: prior.RunnerID}); err != nil {
+						return t, err
+					}
+					if err := l.q.SetSessionCwd(ctx, sqlc.SetSessionCwdParams{ID: conv.ID, BotID: conv.BotID, Cwd: prior.Cwd}); err != nil {
+						return t, err
+					}
 				}
 			}
 		}
@@ -144,8 +198,46 @@ func (l *Ledger) startDeliveryFrom(ctx context.Context, t sqlc.Task, sourceID st
 			return t, err
 		}
 	}
-	_, err = l.queueWake(ctx, t.AssigneeBotID, t, WakeAssigned, now)
-	return t, err
+	return t, l.queueDeliveryStart(ctx, t, config.PendingWakeEntryID, now)
+}
+
+func (l *Ledger) queueDeliveryStart(ctx context.Context, t sqlc.Task, pending sql.NullInt64, now int64) error {
+	if pending.Valid {
+		// The stored starting entry was selected as a Manager steer even if
+		// it predates the Timeline metadata marker.
+		entries, err := l.q.ListDeferredTaskRunnerSteers(ctx, sqlc.ListDeferredTaskRunnerSteersParams{
+			TaskID: t.ID, StartEntryID: pending.Int64,
+		})
+		if err != nil {
+			return err
+		}
+		for _, entry := range entries {
+			l.lastEntryID = max(l.lastEntryID, entry.ID)
+			queued, err := l.queueDecision(ctx, t.AssigneeBotID, t, timelineEntryWake(t, entry), "steer", now)
+			if err != nil || !queued {
+				return cmp.Or(err, ErrConflict)
+			}
+		}
+		if err := l.q.ClearTaskRunnerPendingWake(ctx, t.ID); err != nil || len(entries) > 0 {
+			return err
+		}
+	}
+	_, err := l.queueWake(ctx, t.AssigneeBotID, t, WakeAssigned, now)
+	return err
+}
+
+func (l *Ledger) taskRunnerDeliveryExpired(ctx context.Context, t sqlc.Task) (bool, error) {
+	if _, err := l.q.GetTaskEphemeralConfig(ctx, t.ID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+	session, err := l.q.TaskRunnerDeliverySession(ctx, sqlc.TaskRunnerDeliverySessionParams{TaskID: t.ID, Generation: t.Generation, BotID: t.AssigneeBotID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return true, nil
+	}
+	return session.ID != t.ResponsibleSessionID.Int64, err
 }
 
 // DecisionContext is bounded control context, not a grant. It excludes Source text and evidence bodies.
@@ -190,6 +282,9 @@ func (l *Ledger) fenceDelivery(ctx context.Context, t sqlc.Task, now int64) (sql
 	}
 	updated, err := q.FenceTaskScope(ctx, t.ID)
 	if err != nil {
+		return updated, err
+	}
+	if err := q.ClearTaskRunnerPendingWake(ctx, t.ID); err != nil {
 		return updated, err
 	}
 	if _, err := q.StopSupersededTaskInputs(ctx, sqlc.StopSupersededTaskInputsParams{TaskID: updated.ID, Now: sql.NullInt64{Int64: now, Valid: true}}); err != nil {

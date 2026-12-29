@@ -155,10 +155,13 @@ func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action
 		return zero, err
 	}
 	s.tasks.Notify(ledger)
-	return result, nil
+	return result, s.tasks.CompleteDelivery(ctx, ledger)
 }
 
 func (s *Service) New(ctx context.Context, c engine.TaskContext, a TaskNewArgs) (TaskInfo, error) {
+	if len(a.EphemeralRunner) > 0 {
+		return TaskInfo{}, fmt.Errorf("%w: ephemeral Docker Runner cannot be configured through task tools", tasksvc.ErrForbidden)
+	}
 	return mutate(ctx, s, c, "new", func(_ *sqlc.Queries, l *tasksvc.Ledger, conv sqlc.Session, actor tasksvc.Actor, source string, now int64) (TaskInfo, error) {
 		assignee := conv.BotID
 		if a.AssigneeBotID != nil {
@@ -188,6 +191,9 @@ func (s *Service) Post(ctx context.Context, c engine.TaskContext, a TaskPostArgs
 }
 
 func (s *Service) Update(ctx context.Context, c engine.TaskContext, a TaskUpdateArgs) (TaskInfo, error) {
+	if len(a.EphemeralRunner) > 0 {
+		return TaskInfo{}, fmt.Errorf("%w: ephemeral Docker Runner cannot be configured through task tools", tasksvc.ErrForbidden)
+	}
 	p := tasksvc.UpdateParams{Review: a.Review, AssigneeBotID: a.AssigneeBotID}
 	if a.Title != "" {
 		title, err := tasksvc.Title(a.Title)

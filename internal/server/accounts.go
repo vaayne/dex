@@ -1,9 +1,12 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json/v2"
 	"errors"
+	"io"
 	"net/http"
 	"path"
 
@@ -100,7 +103,11 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 				writeError(w, http.StatusServiceUnavailable, "personal runners unavailable")
 				return
 			}
-		case "PUT /api/settings/docker-runners/hosts/{runnerId}",
+		case "GET /api/tasks/{taskKey}/ephemeral-runner",
+			"DELETE /api/tasks/{taskKey}/ephemeral-runner",
+			"DELETE /api/tasks/{taskKey}/ephemeral-runner/collaborators/{botId}":
+			admin = true
+		case "GET /api/settings/docker-runners/hosts", "PUT /api/settings/docker-runners/hosts/{runnerId}",
 			"GET /api/settings/docker-runners", "POST /api/settings/docker-runners",
 			"GET /api/settings/docker-runners/{runnerId}", "DELETE /api/settings/docker-runners/{runnerId}",
 			"POST /api/settings/docker-runners/{runnerId}/start", "POST /api/settings/docker-runners/{runnerId}/stop":
@@ -298,6 +305,21 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 				}
 				return nil
 			})
+		}
+		if pattern == "PATCH /api/tasks/{taskKey}" && r.Body != nil {
+			raw, err := io.ReadAll(io.LimitReader(r.Body, (256<<10)+1))
+			if err != nil {
+				writeError(w, http.StatusBadRequest, "invalid request body")
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(raw))
+			var fields map[string]any
+			if len(raw) <= 256<<10 && json.Unmarshal(raw, &fields) == nil {
+				if _, exists := fields["ephemeralRunner"]; exists {
+					writeError(w, http.StatusForbidden, "ephemeral Docker Runner cannot be modified on PATCH /api/tasks")
+					return
+				}
+			}
 		}
 		limited.ServeHTTP(&responseWriter{ResponseWriter: w}, r.WithContext(ctx))
 	}))

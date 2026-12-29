@@ -6,7 +6,9 @@ import (
 	"strconv"
 
 	"github.com/vaayne/dex/internal/change"
+	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/runner"
 )
 
 type UpdateArgs struct {
@@ -70,19 +72,23 @@ func (s *Service) ToolSessionUpdate(ctx context.Context, r engine.TaskContext, a
 			return UpdateResult{}, err
 		}
 	}
+	projectCtx := runner.WithSession(ctx, target.ID)
 	var location ScheduledProject
 	out := UpdateResult{Session: strconv.FormatInt(target.ID, 10), Message: "Changes apply to inputs admitted after this change."}
 	if a.Cwd != nil {
-		location, err = projectTarget(ctx, s.q, target.BotID, target.RunnerID)
+		location, err = projectTarget(projectCtx, s.q, target.BotID, target.RunnerID)
 		if err != nil {
+			return UpdateResult{}, err
+		}
+		if err := checkProjectCaller(ctx, s.q, caller, location.RunnerID); err != nil {
 			return UpdateResult{}, err
 		}
 		var path string
 		switch {
 		case s.engine != nil:
-			path, err = s.engine.ResolveProjectPath(ctx, target.BotID, target.RunnerID, *a.Cwd)
+			path, err = s.engine.ResolveProjectPath(projectCtx, target.BotID, target.RunnerID, *a.Cwd)
 		case s.accountAutomation != nil && s.accountAutomation.Project != nil:
-			path, err = s.accountAutomation.Project(ctx, target.UserID, target.BotID, target.RunnerID, *a.Cwd)
+			path, err = s.accountAutomation.Project(projectCtx, target.UserID, target.BotID, target.RunnerID, *a.Cwd)
 		default:
 			err = ErrNotFound
 		}
@@ -121,7 +127,10 @@ func (s *Service) ToolSessionUpdate(ctx context.Context, r engine.TaskContext, a
 		return UpdateResult{}, err
 	}
 	if out.Cwd != nil {
-		if err := saveProject(ctx, q, target.BotID, target.ID, target.RunnerID, *out.Cwd, location); err != nil {
+		if err := checkProjectCaller(ctx, q, caller, location.RunnerID); err != nil {
+			return UpdateResult{}, err
+		}
+		if err := saveProject(projectCtx, q, target.BotID, target.ID, target.RunnerID, *out.Cwd, location); err != nil {
 			return UpdateResult{}, err
 		}
 		current.Cwd = *out.Cwd
@@ -136,4 +145,19 @@ func (s *Service) ToolSessionUpdate(ctx context.Context, r engine.TaskContext, a
 	}
 	s.Changes.Publish(change.TopicSessions, change.TopicBoard, change.TopicAutomations)
 	return out, nil
+}
+
+// Session control does not grant access to the target's Docker workspace.
+func checkProjectCaller(ctx context.Context, q *sqlc.Queries, caller sqlc.Session, runnerID string) error {
+	if runnerID == runner.LocalID {
+		return nil
+	}
+	access, err := q.RunnerAccess(ctx, sqlc.RunnerAccessParams{TargetID: runnerID, BotID: caller.BotID})
+	if err != nil {
+		return err
+	}
+	if access.ManagedTarget || access.TaskTemporary {
+		return runner.CheckRunnerAccess(runner.WithSession(ctx, caller.ID), q, caller.BotID, runnerID)
+	}
+	return nil
 }

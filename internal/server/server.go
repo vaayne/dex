@@ -139,7 +139,7 @@ func New(cfg Config) http.Handler {
 			}
 			status := http.StatusInternalServerError
 			switch {
-			case errors.Is(err, runner.ErrRunnerDenied):
+			case errors.Is(err, runner.ErrRunnerDenied), db.DockerRunnerAdmissionDenied(err):
 				status = http.StatusForbidden
 			case errors.Is(err, runner.ErrDockerConflict):
 				status = http.StatusConflict

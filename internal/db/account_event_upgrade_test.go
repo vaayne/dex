@@ -24,8 +24,8 @@ func TestUserKeepsEventHistoryAndCannotDowngradeAnEnrolledDatabase(t *testing.T)
 			if err != nil {
 				t.Fatal(err)
 			}
-			const before = 20261228160015
-			const after = 20261228160016
+			const before = 20261228200015
+			const after = 20261228200016
 			if _, err := p.UpTo(ctx, before); err != nil {
 				t.Fatal(err)
 			}

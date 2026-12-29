@@ -67,6 +67,7 @@ func NewManager(cfg ManagerConfig) *Manager {
 	runners := cfg.Runners
 	if runners == nil {
 		runners = newRunners(cfg.Queries)
+		runners.accountDB = cfg.DB
 	}
 	e2b := newE2BRuntime(cfg.Queries, cfg.E2BAPIURL, cfg.E2BEnvdURL)
 	return &Manager{

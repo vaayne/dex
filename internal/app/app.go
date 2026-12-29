@@ -85,6 +85,9 @@ type Config struct {
 	DreamEvery time.Duration
 	// AutomationCheck is the time between two checks for due automations; zero means 1 minute.
 	AutomationCheck time.Duration
+	// Task Runner clock and interval overrides support deterministic integration tests.
+	TaskRunnerNow   func() time.Time
+	TaskRunnerCheck time.Duration
 	// Background sets the limits of background commands; a zero field takes its default.
 	Background background.Limits
 	// ExecEnv overrides the Bot's Runner backend. A nil value uses the default manager.
@@ -254,6 +257,8 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		return handle.Close(context.WithoutCancel(ctx))
 	})
 	tasks := tasksvc.New(conn, sessions.WakeSession)
+	tasks.ConfigureDocker(envs.Docker())
+	envs.Docker().SetTaskRunnerWake(sessions.WakeSession)
 	tasks.SetOnChange(func(user string) { changes.PublishFor(user, change.TopicBoard) })
 	tasks.SetDeliveryAuthorization(account.PinTaskDelivery)
 	sessions.ConfigureTasks(tasks)
@@ -503,6 +508,20 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	}
 	if err := jobs.Every("bot-deletions", cmp.Or(cfg.botDeletionRetry, time.Minute), func(ctx context.Context) {
 		reconcilePendingBotDeletions(ctx, q, sessions)
+	}); err != nil {
+		cancel()
+		jobs.Close()
+		_ = envs.Close(context.WithoutCancel(ctx))
+		return nil, errors.Join(err, eventHost.Close(), conn.Close())
+	}
+	taskRunnerNow := cfg.TaskRunnerNow
+	if taskRunnerNow == nil {
+		taskRunnerNow = time.Now
+	}
+	if err := jobs.Every("task-runner-reaping", cmp.Or(cfg.TaskRunnerCheck, time.Minute), func(ctx context.Context) {
+		if err := envs.Docker().ReapTaskRunners(ctx, taskRunnerNow()); err != nil && ctx.Err() == nil {
+			slog.Warn("reap task runners", "err", err)
+		}
 	}); err != nil {
 		cancel()
 		jobs.Close()

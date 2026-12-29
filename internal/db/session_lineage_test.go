@@ -97,7 +97,7 @@ func TestUserUpgradeRefusesCrossUserSessionLineage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.UpTo(ctx, 20261228160010); err != nil {
+	if _, err := provider.UpTo(ctx, 20261228200010); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := conn.ExecContext(ctx, `

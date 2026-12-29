@@ -457,6 +457,32 @@ export type TaskCreate = {
     assigneeBotId: string;
     acceptanceCriteria?: string;
     note?: string;
+    ephemeralRunner?: TaskEphemeralRunnerInput;
+};
+
+export type TaskEphemeralRunnerInput = {
+    enabled: boolean;
+    workdir?: string;
+    collaboratorBotIds?: Array<string>;
+};
+
+export type TaskEphemeralRunner = {
+    enabled: boolean;
+    workdir?: string;
+    collaboratorBotIds: Array<string>;
+    lease?: TaskRunnerLease;
+};
+
+export type TaskRunnerLease = {
+    runnerId: string;
+    hostId: string;
+    phase: 'creating' | 'ready' | 'deleting';
+    state: string;
+    online: boolean;
+    /**
+     * Unix time in milliseconds.
+     */
+    reviewDeadline?: number;
 };
 
 export type TaskUpdate = {
@@ -1764,6 +1790,25 @@ export type DockerRunnerHostInput = {
      * HTTPS origin for outbound pairing and connections
      */
     origin: string;
+};
+
+export type DockerRunnerHost = {
+    runnerId: string;
+    name: string;
+    online: boolean;
+    imageId: string;
+    origin: string;
+    instanceCount: number;
+};
+
+export type DockerRunnerHostCandidate = {
+    runnerId: string;
+    name: string;
+};
+
+export type DockerRunnerHostList = {
+    hosts: Array<DockerRunnerHost>;
+    candidates: Array<DockerRunnerHostCandidate>;
 };
 
 export type DockerRunnerInput = {
@@ -3377,6 +3422,10 @@ export type CreateTaskErrors = {
     /**
      * The request failed.
      */
+    403: Error;
+    /**
+     * The request failed.
+     */
     404: Error;
 };
 
@@ -3464,6 +3513,105 @@ export type UpdateTaskResponses = {
 };
 
 export type UpdateTaskResponse = UpdateTaskResponses[keyof UpdateTaskResponses];
+
+export type DestroyTaskEphemeralRunnerData = {
+    body?: never;
+    path: {
+        /**
+         * A Task key such as T-42, or the Task UUID.
+         */
+        taskKey: string;
+    };
+    query?: never;
+    url: '/api/tasks/{taskKey}/ephemeral-runner';
+};
+
+export type DestroyTaskEphemeralRunnerErrors = {
+    /**
+     * The request failed.
+     */
+    403: Error;
+    /**
+     * The request failed.
+     */
+    404: Error;
+};
+
+export type DestroyTaskEphemeralRunnerError = DestroyTaskEphemeralRunnerErrors[keyof DestroyTaskEphemeralRunnerErrors];
+
+export type DestroyTaskEphemeralRunnerResponses = {
+    /**
+     * Current Task Runner destroyed or absent.
+     */
+    204: void;
+};
+
+export type DestroyTaskEphemeralRunnerResponse = DestroyTaskEphemeralRunnerResponses[keyof DestroyTaskEphemeralRunnerResponses];
+
+export type GetTaskEphemeralRunnerData = {
+    body?: never;
+    path: {
+        /**
+         * A Task key such as T-42, or the Task UUID.
+         */
+        taskKey: string;
+    };
+    query?: never;
+    url: '/api/tasks/{taskKey}/ephemeral-runner';
+};
+
+export type GetTaskEphemeralRunnerErrors = {
+    /**
+     * The request failed.
+     */
+    404: Error;
+};
+
+export type GetTaskEphemeralRunnerError = GetTaskEphemeralRunnerErrors[keyof GetTaskEphemeralRunnerErrors];
+
+export type GetTaskEphemeralRunnerResponses = {
+    /**
+     * Task Runner configuration and current lease.
+     */
+    200: TaskEphemeralRunner;
+};
+
+export type GetTaskEphemeralRunnerResponse = GetTaskEphemeralRunnerResponses[keyof GetTaskEphemeralRunnerResponses];
+
+export type RemoveTaskRunnerCollaboratorData = {
+    body?: never;
+    path: {
+        /**
+         * A Task key such as T-42, or the Task UUID.
+         */
+        taskKey: string;
+        botId: string;
+    };
+    query?: never;
+    url: '/api/tasks/{taskKey}/ephemeral-runner/collaborators/{botId}';
+};
+
+export type RemoveTaskRunnerCollaboratorErrors = {
+    /**
+     * The request failed.
+     */
+    403: Error;
+    /**
+     * The request failed.
+     */
+    404: Error;
+};
+
+export type RemoveTaskRunnerCollaboratorError = RemoveTaskRunnerCollaboratorErrors[keyof RemoveTaskRunnerCollaboratorErrors];
+
+export type RemoveTaskRunnerCollaboratorResponses = {
+    /**
+     * Task Runner collaborator removed.
+     */
+    204: void;
+};
+
+export type RemoveTaskRunnerCollaboratorResponse = RemoveTaskRunnerCollaboratorResponses[keyof RemoveTaskRunnerCollaboratorResponses];
 
 export type CreateTaskEntryData = {
     body: TaskEntryCreate;
@@ -5177,6 +5325,31 @@ export type SetPreviewSettingsResponses = {
 };
 
 export type SetPreviewSettingsResponse = SetPreviewSettingsResponses[keyof SetPreviewSettingsResponses];
+
+export type ListDockerRunnerHostsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/settings/docker-runners/hosts';
+};
+
+export type ListDockerRunnerHostsErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type ListDockerRunnerHostsError = ListDockerRunnerHostsErrors[keyof ListDockerRunnerHostsErrors];
+
+export type ListDockerRunnerHostsResponses = {
+    /**
+     * Success.
+     */
+    200: DockerRunnerHostList;
+};
+
+export type ListDockerRunnerHostsResponse = ListDockerRunnerHostsResponses[keyof ListDockerRunnerHostsResponses];
 
 export type ConfigureDockerRunnerHostData = {
     body: DockerRunnerHostInput;

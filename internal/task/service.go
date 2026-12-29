@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/runner"
 )
 
 // Title returns the trimmed title, or ErrInvalid when it is empty or longer than 160 characters.
@@ -37,6 +38,7 @@ type Service struct {
 	wake              func(sessionID int64)
 	onChange          func(user string)
 	authorizeDelivery func(context.Context, *sqlc.Queries, sqlc.Session) (string, error)
+	docker            *runner.DockerRunners
 }
 
 // New opens a Task service on the existing control database. wake can be nil.
@@ -103,7 +105,33 @@ func (s *Service) write(ctx context.Context, change func(*Ledger, int64) error) 
 		return err
 	}
 	s.Notify(ledger)
-	return nil
+	return s.CompleteDelivery(ctx, ledger)
+}
+
+// CompleteDelivery finishes a committed start or rework outside the SQLite writer.
+func (s *Service) CompleteDelivery(ctx context.Context, ledger *Ledger) error {
+	task := ledger.pendingDelivery
+	if task.ID == "" {
+		return nil
+	}
+	row, err := s.EnsureTaskRunner(ctx, task)
+	if err != nil {
+		return err
+	}
+	return s.write(ctx, func(l *Ledger, now int64) error {
+		current, err := l.q.GetTask(ctx, task.ID)
+		if err != nil {
+			return err
+		}
+		if current.Generation != task.Generation || current.Status != StatusInProgress {
+			return ErrConflict
+		}
+		l.preparedRunner = row.RunnerID
+		// The Timeline entry and status change were committed before provisioning.
+		l.lastEntryID = ledger.lastEntryID
+		_, err = l.startDelivery(ctx, current, now)
+		return err
+	})
 }
 
 func (s *Service) CreateTask(ctx context.Context, actor Actor, source string, p CreateTaskParams) (task sqlc.Task, err error) {
@@ -111,6 +139,9 @@ func (s *Service) CreateTask(ctx context.Context, actor Actor, source string, p 
 		task, err = l.CreateTask(ctx, s.user, actor, source, p, now)
 		return err
 	})
+	if err == nil && p.EphemeralRunner != nil {
+		task, err = s.q.GetTask(ctx, task.ID)
+	}
 	return task, err
 }
 

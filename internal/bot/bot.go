@@ -380,7 +380,7 @@ func (s *Service) cleanWorkdir(ctx context.Context, botID string, old sqlc.Bot, 
 	if err != nil {
 		return Workdir{}, err
 	}
-	if access.ManagementHost || !owner && (runner.ReservedDockerRunnerID(old.RunnerID) || access.ManagedTarget) {
+	if access.TaskTemporary || access.ManagementHost || !owner && (runner.ReservedDockerRunnerID(old.RunnerID) || access.ManagedTarget) {
 		return Workdir{}, fmt.Errorf("%w: %w", ErrInvalid, runner.ErrRunnerDenied)
 	}
 	if path == "" {

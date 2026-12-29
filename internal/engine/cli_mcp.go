@@ -57,11 +57,9 @@ func (a CLITools) Expose(native *durable.ToolRegistration, tool ContextJSONTool,
 }
 
 // exposeRich adds a direct CLI tool whose executor returns the native result, with images.
-func (a CLITools) exposeRich(native *durable.ToolRegistration, tool ContextJSONTool, readOnly bool, rich func(context.Context, map[string]any) (durable.ToolExecutionResult, error)) {
+func (a CLITools) exposeRich(native *durable.ToolRegistration, tool ContextJSONTool, readOnly bool, rich func(context.Context, TaskContext, map[string]any) (durable.ToolExecutionResult, error)) {
 	if a.tools != nil {
-		a.tools[native] = cliMCPTool{tool: tool, readOnly: readOnly, direct: true, rich: func(ctx context.Context, _ TaskContext, args map[string]any) (durable.ToolExecutionResult, error) {
-			return rich(ctx, args)
-		}}
+		a.tools[native] = cliMCPTool{tool: tool, readOnly: readOnly, direct: true, rich: rich}
 	}
 }
 

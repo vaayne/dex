@@ -69,7 +69,7 @@ func PersonalEnrollment(ctx context.Context, q *sqlc.Queries, owner, id string) 
 	if err != nil {
 		return "", err
 	}
-	if err := checkWorkHost(ctx, q, id); err != nil {
+	if err := CheckCLIHost(ctx, q, id); err != nil {
 		return "", err
 	}
 	if digest := personalDigest(row); digest != "" {
@@ -104,7 +104,7 @@ func (rt *Runners) withPersonalWorkspace(ctx context.Context, owner, id, enrollm
 	rt.mu.Lock()
 	row, err := personalRunner(ctx, rt.q, owner, id)
 	if err == nil {
-		err = checkWorkHost(ctx, rt.q, id)
+		err = CheckCLIHost(ctx, rt.q, id)
 	}
 	var client *outbound.Client
 	digest := personalDigest(row)
@@ -156,7 +156,7 @@ func (rt *Runners) PreparePersonalWorkspace(ctx context.Context, owner, id, enro
 	if err != nil {
 		return "", err
 	}
-	if err := checkWorkHost(ctx, rt.q, id); err != nil {
+	if err := CheckCLIHost(ctx, rt.q, id); err != nil {
 		return "", err
 	}
 	dir, err := PrepareMachineBotWorkspace(ctx, client, runtime)
@@ -172,7 +172,7 @@ func (rt *Runners) OpenPersonalWorkspace(ctx context.Context, owner, id, enrollm
 	if enrollment == "" || !path.IsAbs(workspace) || workspace == "/" {
 		return nil, ErrInvalidPath
 	}
-	if err := checkWorkHost(ctx, rt.q, id); err != nil {
+	if err := CheckCLIHost(ctx, rt.q, id); err != nil {
 		return nil, err
 	}
 	client, err := rt.PersonalConnectionAt(ctx, owner, id, enrollment)

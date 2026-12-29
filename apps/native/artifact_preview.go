@@ -135,7 +135,7 @@ func (v *artifactViewer) dialog(cx *core.Scope) core.Node {
 					return nil
 				}
 				if content.problem != "" || content.html == nil {
-					text := core.Text{Style: ui.TypeBody, StyleFunc: ui.Colored(colors.Muted)}
+					text := core.Text{Style: ui.TypeBody, StyleFunc: colorStyle(colors.Muted)}
 					if content.problem != "" {
 						text.TestID, text.Content = "artifact-preview-problem", content.problem
 					} else {

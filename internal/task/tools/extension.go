@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"encoding/json/jsontext"
 
 	"github.com/vaayne/dex/internal/engine"
 	tasksvc "github.com/vaayne/dex/internal/task"
@@ -37,20 +38,22 @@ type TaskReadArgs struct {
 }
 
 type TaskNewArgs struct {
-	AssigneeBotID      *string `json:"assigneeBotId,omitzero"`
-	AcceptanceCriteria string  `json:"acceptanceCriteria,omitempty"`
-	Title              string  `json:"title"`
-	Note               string  `json:"note,omitempty"`
-	Status             string  `json:"status,omitempty"`
+	AssigneeBotID      *string        `json:"assigneeBotId,omitzero"`
+	AcceptanceCriteria string         `json:"acceptanceCriteria,omitempty"`
+	Title              string         `json:"title"`
+	Note               string         `json:"note,omitempty"`
+	Status             string         `json:"status,omitempty"`
+	EphemeralRunner    jsontext.Value `json:"ephemeralRunner,omitempty"`
 }
 
 type TaskUpdateArgs struct {
-	Review        *tasksvc.Review `json:"review,omitempty"`
-	AssigneeBotID *string         `json:"assigneeBotId,omitzero"`
-	Result        string          `json:"result,omitempty"`
-	ID            string          `json:"id"`
-	Title         string          `json:"title,omitempty"`
-	Status        string          `json:"status,omitempty"`
+	Review          *tasksvc.Review `json:"review,omitempty"`
+	AssigneeBotID   *string         `json:"assigneeBotId,omitzero"`
+	Result          string          `json:"result,omitempty"`
+	ID              string          `json:"id"`
+	Title           string          `json:"title,omitempty"`
+	Status          string          `json:"status,omitempty"`
+	EphemeralRunner jsontext.Value  `json:"ephemeralRunner,omitempty"`
 }
 
 type TaskPostArgs struct {

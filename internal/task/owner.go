@@ -161,6 +161,13 @@ func (s *Service) UpdateTask(ctx context.Context, key string, p UpdateParams) (o
 		out, err = readTaskSummary(ctx, l.q, task)
 		return err
 	})
+	if err == nil && out.Task.Status == StatusInProgress && !out.Task.ResponsibleSessionID.Valid {
+		var current sqlc.Task
+		current, err = s.q.GetTask(ctx, out.Task.ID)
+		if err == nil {
+			out, err = readTaskSummary(ctx, s.q, current)
+		}
+	}
 	return out, err
 }
 
@@ -220,7 +227,7 @@ func (l *Ledger) updateFields(ctx context.Context, actor Actor, source string, t
 			return sqlc.Task{}, err
 		}
 	}
-	if assigned && task.Status == StatusInProgress {
+	if task.Status == StatusInProgress && (assigned || p.Status != nil && *p.Status == StatusInProgress) {
 		task, err = l.startDelivery(ctx, task, now)
 	}
 	return task, err

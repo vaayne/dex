@@ -316,3 +316,7 @@ admission and results. See [Architecture](architecture.md).
 Board invalidations after durable changes. A change of Assignee fences the
 old generation and reuses or creates the Assignee Bot's linked top-level
 Session.
+
+### Temporary Docker workspace
+
+The Owner can opt a Task into a [temporary Docker workspace](../docker-runners.md#task-ephemeral-runners). Delivery starts when the Runner is prepared and online. A lease identifies the Task generation. Each delivery or review Session has a grant for that lease. The periodic cleanup job removes the container after terminal Task changes or after the review grace expires and work is idle.

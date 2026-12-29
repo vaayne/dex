@@ -36,8 +36,49 @@ SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider,
     parent_id,
     runner_id,
     seen_at FROM sessions;
+DROP TRIGGER check_docker_runner_submission;
+DROP TRIGGER check_task_runner_submission;
 DROP TABLE sessions;
 ALTER TABLE sessions_copy RENAME TO sessions;
+-- +goose StatementBegin
+CREATE TRIGGER check_docker_runner_submission
+AFTER INSERT ON submissions
+WHEN NEW.status = 'pending' AND EXISTS (
+    SELECT 1 FROM sessions s JOIN bots b ON b.id = s.bot_id
+    LEFT JOIN docker_runners d ON d.runner_id = coalesce(nullif(s.runner_id, ''), b.runner_id)
+    WHERE s.id = NEW.session_id AND (
+        d.phase <> 'ready'
+        OR (d.runner_id IS NULL
+            AND length(coalesce(nullif(s.runner_id, ''), b.runner_id)) = 39
+            AND coalesce(nullif(s.runner_id, ''), b.runner_id) GLOB 'docker-*'
+            AND substr(coalesce(nullif(s.runner_id, ''), b.runner_id), 8) NOT GLOB '*[^a-f0-9]*')
+    )
+)
+BEGIN
+    SELECT RAISE(ABORT, 'managed Docker Runner is unavailable');
+END;
+-- +goose StatementEnd
+-- +goose StatementBegin
+CREATE TRIGGER check_task_runner_submission
+AFTER INSERT ON submissions
+WHEN NEW.status = 'pending' AND EXISTS (
+    SELECT 1 FROM sessions s JOIN bots b ON b.id = s.bot_id
+    JOIN task_runner_leases l ON l.runner_id = coalesce(nullif(s.runner_id, ''), b.runner_id)
+    WHERE s.id = NEW.session_id AND NOT EXISTS (
+        SELECT 1 FROM tasks t JOIN task_runner_sessions g
+            ON g.task_id = t.id AND g.generation = t.generation
+        WHERE t.id = l.task_id AND t.generation = l.generation
+          AND t.status IN ('in_progress', 'in_review') AND t.responsible_session_id IS NOT NULL
+          AND g.session_id = s.id AND g.bot_id = s.bot_id AND s.runner_id = l.runner_id
+          AND (t.assignee_bot_id = s.bot_id OR EXISTS (
+              SELECT 1 FROM task_runner_collaborators c WHERE c.task_id = t.id AND c.bot_id = s.bot_id
+          ))
+    )
+)
+BEGIN
+    SELECT RAISE(ABORT, 'Task Runner Session is not authorized');
+END;
+-- +goose StatementEnd
 CREATE INDEX sessions_parent ON sessions (parent_id) WHERE parent_id IS NOT NULL;
 CREATE UNIQUE INDEX sessions_native ON sessions (user_id, bot_id, execution_id) WHERE execution_id IS NOT NULL;
 CREATE UNIQUE INDEX sessions_event_source ON sessions(user_id, channel_key) WHERE channel_key GLOB 'event:*';
@@ -90,8 +131,49 @@ SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider,
     parent_id,
     runner_id,
     seen_at FROM sessions;
+DROP TRIGGER check_docker_runner_submission;
+DROP TRIGGER check_task_runner_submission;
 DROP TABLE sessions;
 ALTER TABLE sessions_copy RENAME TO sessions;
+-- +goose StatementBegin
+CREATE TRIGGER check_docker_runner_submission
+AFTER INSERT ON submissions
+WHEN NEW.status = 'pending' AND EXISTS (
+    SELECT 1 FROM sessions s JOIN bots b ON b.id = s.bot_id
+    LEFT JOIN docker_runners d ON d.runner_id = coalesce(nullif(s.runner_id, ''), b.runner_id)
+    WHERE s.id = NEW.session_id AND (
+        d.phase <> 'ready'
+        OR (d.runner_id IS NULL
+            AND length(coalesce(nullif(s.runner_id, ''), b.runner_id)) = 39
+            AND coalesce(nullif(s.runner_id, ''), b.runner_id) GLOB 'docker-*'
+            AND substr(coalesce(nullif(s.runner_id, ''), b.runner_id), 8) NOT GLOB '*[^a-f0-9]*')
+    )
+)
+BEGIN
+    SELECT RAISE(ABORT, 'managed Docker Runner is unavailable');
+END;
+-- +goose StatementEnd
+-- +goose StatementBegin
+CREATE TRIGGER check_task_runner_submission
+AFTER INSERT ON submissions
+WHEN NEW.status = 'pending' AND EXISTS (
+    SELECT 1 FROM sessions s JOIN bots b ON b.id = s.bot_id
+    JOIN task_runner_leases l ON l.runner_id = coalesce(nullif(s.runner_id, ''), b.runner_id)
+    WHERE s.id = NEW.session_id AND NOT EXISTS (
+        SELECT 1 FROM tasks t JOIN task_runner_sessions g
+            ON g.task_id = t.id AND g.generation = t.generation
+        WHERE t.id = l.task_id AND t.generation = l.generation
+          AND t.status IN ('in_progress', 'in_review') AND t.responsible_session_id IS NOT NULL
+          AND g.session_id = s.id AND g.bot_id = s.bot_id AND s.runner_id = l.runner_id
+          AND (t.assignee_bot_id = s.bot_id OR EXISTS (
+              SELECT 1 FROM task_runner_collaborators c WHERE c.task_id = t.id AND c.bot_id = s.bot_id
+          ))
+    )
+)
+BEGIN
+    SELECT RAISE(ABORT, 'Task Runner Session is not authorized');
+END;
+-- +goose StatementEnd
 CREATE INDEX sessions_parent ON sessions (parent_id) WHERE parent_id IS NOT NULL;
 CREATE UNIQUE INDEX sessions_native ON sessions (bot_id, execution_id) WHERE execution_id IS NOT NULL;
 CREATE UNIQUE INDEX sessions_event_source ON sessions(channel_key) WHERE channel_key GLOB 'event:*';

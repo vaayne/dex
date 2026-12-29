@@ -54,6 +54,45 @@ DROP TRIGGER require_task_input_user;
 DROP TABLE submissions;
 ALTER TABLE submissions_scoped RENAME TO submissions;
 -- +goose StatementBegin
+CREATE TRIGGER check_docker_runner_submission
+AFTER INSERT ON submissions
+WHEN NEW.status = 'pending' AND EXISTS (
+    SELECT 1 FROM sessions s JOIN bots b ON b.id = s.bot_id
+    LEFT JOIN docker_runners d ON d.runner_id = coalesce(nullif(s.runner_id, ''), b.runner_id)
+    WHERE s.id = NEW.session_id AND (
+        d.phase <> 'ready'
+        OR (d.runner_id IS NULL
+            AND length(coalesce(nullif(s.runner_id, ''), b.runner_id)) = 39
+            AND coalesce(nullif(s.runner_id, ''), b.runner_id) GLOB 'docker-*'
+            AND substr(coalesce(nullif(s.runner_id, ''), b.runner_id), 8) NOT GLOB '*[^a-f0-9]*')
+    )
+)
+BEGIN
+    SELECT RAISE(ABORT, 'managed Docker Runner is unavailable');
+END;
+-- +goose StatementEnd
+-- +goose StatementBegin
+CREATE TRIGGER check_task_runner_submission
+AFTER INSERT ON submissions
+WHEN NEW.status = 'pending' AND EXISTS (
+    SELECT 1 FROM sessions s JOIN bots b ON b.id = s.bot_id
+    JOIN task_runner_leases l ON l.runner_id = coalesce(nullif(s.runner_id, ''), b.runner_id)
+    WHERE s.id = NEW.session_id AND NOT EXISTS (
+        SELECT 1 FROM tasks t JOIN task_runner_sessions g
+            ON g.task_id = t.id AND g.generation = t.generation
+        WHERE t.id = l.task_id AND t.generation = l.generation
+          AND t.status IN ('in_progress', 'in_review') AND t.responsible_session_id IS NOT NULL
+          AND g.session_id = s.id AND g.bot_id = s.bot_id AND s.runner_id = l.runner_id
+          AND (t.assignee_bot_id = s.bot_id OR EXISTS (
+              SELECT 1 FROM task_runner_collaborators c WHERE c.task_id = t.id AND c.bot_id = s.bot_id
+          ))
+    )
+)
+BEGIN
+    SELECT RAISE(ABORT, 'Task Runner Session is not authorized');
+END;
+-- +goose StatementEnd
+-- +goose StatementBegin
 CREATE TRIGGER require_task_input_user BEFORE INSERT ON task_inputs
 WHEN NOT EXISTS (
     SELECT 1 FROM submissions
@@ -151,6 +190,45 @@ SELECT rowid, id, session_id, content, status, answer, reason, created_at, settl
 DROP TRIGGER require_task_input_user;
 DROP TABLE submissions;
 ALTER TABLE submissions_before_scope RENAME TO submissions;
+-- +goose StatementBegin
+CREATE TRIGGER check_docker_runner_submission
+AFTER INSERT ON submissions
+WHEN NEW.status = 'pending' AND EXISTS (
+    SELECT 1 FROM sessions s JOIN bots b ON b.id = s.bot_id
+    LEFT JOIN docker_runners d ON d.runner_id = coalesce(nullif(s.runner_id, ''), b.runner_id)
+    WHERE s.id = NEW.session_id AND (
+        d.phase <> 'ready'
+        OR (d.runner_id IS NULL
+            AND length(coalesce(nullif(s.runner_id, ''), b.runner_id)) = 39
+            AND coalesce(nullif(s.runner_id, ''), b.runner_id) GLOB 'docker-*'
+            AND substr(coalesce(nullif(s.runner_id, ''), b.runner_id), 8) NOT GLOB '*[^a-f0-9]*')
+    )
+)
+BEGIN
+    SELECT RAISE(ABORT, 'managed Docker Runner is unavailable');
+END;
+-- +goose StatementEnd
+-- +goose StatementBegin
+CREATE TRIGGER check_task_runner_submission
+AFTER INSERT ON submissions
+WHEN NEW.status = 'pending' AND EXISTS (
+    SELECT 1 FROM sessions s JOIN bots b ON b.id = s.bot_id
+    JOIN task_runner_leases l ON l.runner_id = coalesce(nullif(s.runner_id, ''), b.runner_id)
+    WHERE s.id = NEW.session_id AND NOT EXISTS (
+        SELECT 1 FROM tasks t JOIN task_runner_sessions g
+            ON g.task_id = t.id AND g.generation = t.generation
+        WHERE t.id = l.task_id AND t.generation = l.generation
+          AND t.status IN ('in_progress', 'in_review') AND t.responsible_session_id IS NOT NULL
+          AND g.session_id = s.id AND g.bot_id = s.bot_id AND s.runner_id = l.runner_id
+          AND (t.assignee_bot_id = s.bot_id OR EXISTS (
+              SELECT 1 FROM task_runner_collaborators c WHERE c.task_id = t.id AND c.bot_id = s.bot_id
+          ))
+    )
+)
+BEGIN
+    SELECT RAISE(ABORT, 'Task Runner Session is not authorized');
+END;
+-- +goose StatementEnd
 -- +goose StatementBegin
 CREATE TRIGGER require_task_input_user BEFORE INSERT ON task_inputs
 WHEN NOT EXISTS (

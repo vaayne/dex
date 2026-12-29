@@ -259,6 +259,7 @@ paths:
               schema: { $ref: "#/components/schemas/TaskSummary" }
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
 
   /api/tasks/{taskKey}:
     parameters:
@@ -290,6 +291,39 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "412": { $ref: "#/components/responses/Error" }
+
+  /api/tasks/{taskKey}/ephemeral-runner:
+    parameters:
+      - $ref: "#/components/parameters/TaskKey"
+    get:
+      operationId: getTaskEphemeralRunner
+      responses:
+        "200":
+          description: Task Runner configuration and current lease.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TaskEphemeralRunner" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: destroyTaskEphemeralRunner
+      responses:
+        "204": { description: Current Task Runner destroyed or absent. }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/tasks/{taskKey}/ephemeral-runner/collaborators/{botId}:
+    parameters:
+      - $ref: "#/components/parameters/TaskKey"
+      - in: path
+        name: botId
+        required: true
+        schema: { type: string }
+    delete:
+      operationId: removeTaskRunnerCollaborator
+      responses:
+        "204": { description: Task Runner collaborator removed. }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
 
   /api/tasks/{taskKey}/entries:
     parameters:
@@ -1307,6 +1341,18 @@ paths:
             schema: { $ref: "#/components/schemas/PreviewSettings" }
       responses:
         "204": { description: Saved. }
+        default: { $ref: "#/components/responses/Error" }
+
+  /api/settings/docker-runners/hosts:
+    get:
+      operationId: listDockerRunnerHosts
+      description: Requires an authenticated Owner.
+      responses:
+        "200":
+          description: Success.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DockerRunnerHostList" }
         default: { $ref: "#/components/responses/Error" }
 
   /api/settings/docker-runners/hosts/{runnerId}:
@@ -4778,6 +4824,38 @@ components:
         assigneeBotId: { type: string }
         acceptanceCriteria: { type: string, maxLength: 32000 }
         note: { type: string, maxLength: 32000 }
+        ephemeralRunner: {
+          $ref: "#/components/schemas/TaskEphemeralRunnerInput",
+        }
+    TaskEphemeralRunnerInput:
+      type: object
+      required: [enabled]
+      properties:
+        enabled: { type: boolean }
+        workdir: { type: string }
+        collaboratorBotIds: { type: array, items: { type: string } }
+    TaskEphemeralRunner:
+      type: object
+      required: [enabled, collaboratorBotIds]
+      properties:
+        enabled: { type: boolean }
+        workdir: { type: string }
+        collaboratorBotIds: { type: array, items: { type: string } }
+        lease: { $ref: "#/components/schemas/TaskRunnerLease" }
+    TaskRunnerLease:
+      type: object
+      required: [runnerId, hostId, phase, state, online]
+      properties:
+        runnerId: { type: string }
+        hostId: { type: string }
+        phase: { type: string, enum: [creating, ready, deleting] }
+        state: { type: string }
+        online: { type: boolean }
+        reviewDeadline: {
+          type: integer,
+          format: int64,
+          description: Unix time in milliseconds.,
+        }
     TaskUpdate:
       type: object
       properties:
@@ -6485,6 +6563,32 @@ components:
           type: string,
           description: HTTPS origin for outbound pairing and connections,
         }
+    DockerRunnerHost:
+      type: object
+      required: [runnerId, name, online, imageId, origin, instanceCount]
+      properties:
+        runnerId: { type: string }
+        name: { type: string }
+        online: { type: boolean }
+        imageId: { type: string }
+        origin: { type: string }
+        instanceCount: { type: integer, format: int64 }
+    DockerRunnerHostCandidate:
+      type: object
+      required: [runnerId, name]
+      properties:
+        runnerId: { type: string }
+        name: { type: string }
+    DockerRunnerHostList:
+      type: object
+      required: [hosts, candidates]
+      properties:
+        hosts:
+          type: array
+          items: { $ref: "#/components/schemas/DockerRunnerHost" }
+        candidates:
+          type: array
+          items: { $ref: "#/components/schemas/DockerRunnerHostCandidate" }
     DockerRunnerInput:
       type: object
       required: [hostId]

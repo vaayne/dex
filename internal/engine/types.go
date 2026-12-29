@@ -164,6 +164,11 @@ type Config struct {
 	// SessionRunner returns the explicit execution environment of a session, or
 	// empty when the session follows its bot. Nil makes every session follow its bot.
 	SessionRunner func(ctx context.Context, ref Ref) (string, error)
+	// RunnerSession resolves an execution Ref to its control database Session ID.
+	RunnerSession func(context.Context, Ref) (int64, error)
+	// RunnerToolSource resolves and validates the control receipt of a tool call.
+	RunnerToolSource func(context.Context, TaskContext) (int64, error)
+
 	// FallbackModel returns the current fallback model for a bot, or an empty ModelRef.
 	FallbackModel func(ctx context.Context, botID string) ModelRef
 	// ContextWindow returns the current context window cap, or zero for no cap.

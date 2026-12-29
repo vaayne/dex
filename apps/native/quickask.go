@@ -314,7 +314,7 @@ func quickAskChat(cx, panelCX *core.Scope, workspace quickAskWorkspace, saved *q
 				return string(name)
 			}, LabelFunc: botName, Icon: lucide.ChevronsUpDown, Variant: ui.ButtonGhost, Style: buttonStyle, OnPress: cycle}
 		}, Else: func(*core.Scope) core.Node {
-			return core.Text{ContentFunc: botName, MaxLines: 1, Style: core.Style{MaxWidth: core.Pt(232), FontSize: shellSizes(view).Caption, FontWeight: ui.Medium}, StyleFunc: ui.Colored(ui.ColorsOf(view).Muted)}
+			return core.Text{ContentFunc: botName, MaxLines: 1, Style: core.Style{MaxWidth: core.Pt(232), FontSize: shellSizes(view).Caption, FontWeight: ui.Medium}, StyleFunc: colorStyle(ui.ColorsOf(view).Muted)}
 		}}
 		open := ui.Button{Text: locales.QuickAskOpenDex(view), Variant: ui.ButtonGhost, Style: buttonStyle,
 			Disabled: func() bool { return selected.Get().ID == "" }, OnPress: func() {
@@ -328,12 +328,12 @@ func quickAskChat(cx, panelCX *core.Scope, workspace quickAskWorkspace, saved *q
 			core.View{Style: core.Style{Padding: core.Symmetric(8, 16), Gap: 6}, StyleFunc: func() core.Style { return core.Style{Background: view.Palette().Surface} }, Children: []core.Node{
 				core.Show{When: func() bool { return connection.Get() == quickAskDisconnected }, Then: func(view *core.Scope) core.Node {
 					return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8}, Children: []core.Node{
-						ui.Textf(func() string { return locales.QuickAskDisconnected(view) }, 12, ui.Medium, ui.ColorsOf(view).Muted),
+						labelText(func() string { return locales.QuickAskDisconnected(view) }, 12, ui.Medium, ui.ColorsOf(view).Muted),
 						ui.Button{Text: locales.QuickAskReconnect(view), Variant: ui.ButtonSecondary, Style: buttonStyle, OnPress: func() { start(selected.GetUntracked()) }},
 					}}
 				}},
 				core.Show{When: func() bool { return feedback.Get() != "" }, Then: func(view *core.Scope) core.Node {
-					return ui.Textf(feedback.Get, 12, ui.Medium, ui.ColorsOf(view).Danger)
+					return labelText(feedback.Get, 12, ui.Medium, ui.ColorsOf(view).Danger)
 				}},
 				chat.Composer{Draft: draft.Get, OnDraftChange: draft.Set, AutoFocus: true,
 					Label: locales.QuickAskPrompt(view), Placeholder: locales.QuickAskPrompt(view),
@@ -489,7 +489,7 @@ func quickAskConversation(cx *core.Scope, transcript func() quickAskTranscript, 
 					// The reconnect button already shows the connection state.
 					return nil
 				case quickAskConnecting:
-					return core.Text{Content: locales.QuickAskConnecting(view), Style: ui.TypeBody, StyleFunc: ui.Colored(ui.ColorsOf(view).Muted)}
+					return core.Text{Content: locales.QuickAskConnecting(view), Style: ui.TypeBody, StyleFunc: colorStyle(ui.ColorsOf(view).Muted)}
 				case quickAskAuth:
 				}
 				return nil

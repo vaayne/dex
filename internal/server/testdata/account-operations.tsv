@@ -52,6 +52,7 @@ deleteTelegram	DELETE /api/bots/{botId}/channels/telegram	any-user
 deleteVault	DELETE /api/bots/{botId}/vault	any-user
 deleteWechat	DELETE /api/bots/{botId}/channels/wechat	any-user
 destroyDockerRunner	DELETE /api/settings/docker-runners/{runnerId}	admin-only
+destroyTaskEphemeralRunner	DELETE /api/tasks/{taskKey}/ephemeral-runner	admin-only
 discoverSshConfig	GET /api/settings/runners/ssh-config	admin-only
 dismissAutomationResult	POST /api/automations/results/{runId}/dismiss	any-user
 dismissHeldEvent	POST /api/events/held/{eventId}/dismiss	any-user
@@ -94,6 +95,7 @@ getSharedSkill	GET /api/integrations/skills/{name}	any-user
 getSystemLogs	GET /api/system/logs	admin-only
 getSystemStatus	GET /api/system/status	admin-only
 getTask	GET /api/tasks/{taskKey}	any-user
+getTaskEphemeralRunner	GET /api/tasks/{taskKey}/ephemeral-runner	admin-only
 getTelegramManagedSetup	GET /api/bots/{botId}/channels/telegram/managed/{setupId}	admin-only
 getUpload	GET /api/bots/{botId}/uploads/{uploadId}	any-user
 installPlugin	POST /api/settings/plugins	admin-only
@@ -109,6 +111,7 @@ listBotPluginTools	GET /api/bots/{botId}/integrations/plugin-tools	admin-only
 listBotRunners	GET /api/bots/{botId}/runners	any-user
 listBots	GET /api/bots	any-user
 listDirectories	GET /api/directories	any-user
+listDockerRunnerHosts	GET /api/settings/docker-runners/hosts	admin-only
 listDockerRunners	GET /api/settings/docker-runners	admin-only
 listEventDeliveries	GET /api/settings/events/{subscriptionId}/deliveries	any-user
 listEventSubscriptions	GET /api/settings/events	any-user
@@ -145,6 +148,7 @@ receiveEventSubscriptionWebhook	POST /hooks/events/{id}	public
 recoverAccount	POST /api/recover	public
 releaseMaintenance	DELETE /api/maintenance	admin-only
 reloadBotIntegrations	POST /api/bots/{botId}/integrations/reload	any-user
+removeTaskRunnerCollaborator	DELETE /api/tasks/{taskKey}/ephemeral-runner/collaborators/{botId}	admin-only
 renameArtifact	PATCH /api/artifacts/{artifactId}	any-user
 resetBotRunner	POST /api/bots/{botId}/runner/reset	any-user
 restartSystem	POST /api/system/restart	admin-only

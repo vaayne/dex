@@ -303,7 +303,7 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 						}
 					},
 				},
-				ui.Icon(icon, 16, func() core.Color {
+				shellIcon(icon, 16, func() core.Color {
 					if active != nil && active() {
 						return colors.Text()
 					}
@@ -384,7 +384,7 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 					Content:   "Dex",
 					Role:      core.RoleHeader,
 					Style:     core.Style{FontSize: sizes.Body, FontWeight: ui.Semibold},
-					StyleFunc: ui.Colored(colors.Text),
+					StyleFunc: colorStyle(colors.Text),
 				},
 				ui.Button{
 					Icon:     lucide.PanelLeft,
@@ -432,11 +432,11 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 			}
 		},
 		Children: []core.Node{
-			ui.Icon(lucide.Search, 15, colors.Muted),
+			shellIcon(lucide.Search, 15, colors.Muted),
 			core.Text{
 				Content:   locales.NavSearch(cx),
 				Style:     core.Style{FontSize: sizes.Detail, FlexGrow: 1},
-				StyleFunc: ui.Colored(colors.Muted),
+				StyleFunc: colorStyle(colors.Muted),
 			},
 			core.Show{
 				When: func() bool { return mac },
@@ -454,7 +454,7 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 							core.Text{
 								Content:   "⌘K",
 								Style:     core.Style{FontSize: sizes.Micro, FontWeight: ui.Medium},
-								StyleFunc: ui.Colored(colors.Muted),
+								StyleFunc: colorStyle(colors.Muted),
 							},
 						},
 					}
@@ -485,7 +485,7 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 				core.Text{
 					Content:   text,
 					Style:     core.Style{FontSize: sizes.Micro, FontWeight: ui.Semibold},
-					StyleFunc: ui.Colored(colors.Warn),
+					StyleFunc: colorStyle(colors.Warn),
 				},
 			},
 		}
@@ -513,7 +513,7 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 			core.Text{
 				Content:   strings.ToUpper(locales.NavBots(cx)),
 				Style:     core.Style{FontSize: sizes.Micro, FontWeight: ui.Semibold},
-				StyleFunc: ui.Colored(colors.Muted),
+				StyleFunc: colorStyle(colors.Muted),
 			},
 			ui.Button{
 				Icon:    lucide.Plus,
@@ -614,7 +614,7 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 											core.Text{
 												Content:   locales.NavNeedsYou(cx),
 												Style:     core.Style{FontSize: sizes.Micro, FontWeight: ui.Medium},
-												StyleFunc: ui.Colored(colors.Warn),
+												StyleFunc: colorStyle(colors.Warn),
 											},
 										},
 									}
@@ -664,14 +664,14 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 			}
 		},
 		Children: []core.Node{
-			ui.Icon(workspaceIcon, 16, colors.Muted),
+			shellIcon(workspaceIcon, 16, colors.Muted),
 			core.Text{
 				Content:   s.targetLabel,
 				MaxLines:  1,
 				Style:     core.Style{FontSize: sizes.Detail, FontWeight: ui.Medium, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-				StyleFunc: ui.Colored(colors.Text),
+				StyleFunc: colorStyle(colors.Text),
 			},
-			ui.Icon(lucide.ChevronsUpDown, 14, colors.Muted),
+			shellIcon(lucide.ChevronsUpDown, 14, colors.Muted),
 		},
 	}
 

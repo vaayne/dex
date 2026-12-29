@@ -22,8 +22,8 @@ func TestUserKeepsDraftAccountDataAfterInstallationUpgrade(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = conn.Close() })
 			files := migrationFS(t, func(string) bool { return true })
-			const previous = 20261228160019
-			const latest = 20261228160020
+			const previous = 20261228200019
+			const latest = 20261228200020
 			p, err := goose.NewProvider(goose.DialectSQLite3, conn, files)
 			if err != nil {
 				t.Fatal(err)

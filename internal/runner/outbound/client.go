@@ -36,19 +36,22 @@ var (
 
 // Client owns one admitted session. It never reconnects or replays a call.
 type Client struct {
-	conn         *jsonrpc2.Conn
-	info         Ready
-	generation   string
-	environment  string
-	done         chan struct{}
-	stop         context.CancelFunc
-	once         sync.Once
-	gate         chan struct{}
-	nextID       atomic.Uint64
-	mu           sync.Mutex
-	calls        map[uint64]*clientCall
-	oarMu        sync.Mutex
-	oarListeners map[string]*oarSessionStream
+	conn                 *jsonrpc2.Conn
+	info                 Ready
+	generation           string
+	environment          string
+	done                 chan struct{}
+	stop                 context.CancelFunc
+	once                 sync.Once
+	gate                 chan struct{}
+	admissionMu          sync.Mutex
+	admissionStopped     bool
+	nextID               atomic.Uint64
+	lastBusinessActivity *atomic.Int64
+	mu                   sync.Mutex
+	calls                map[uint64]*clientCall
+	oarMu                sync.Mutex
+	oarListeners         map[string]*oarSessionStream
 }
 
 // Connect takes ownership of socket and waits for the machine to report ready.
@@ -68,11 +71,12 @@ func ConnectStdio(ctx context.Context, stream io.ReadWriteCloser, environment st
 func connect(ctx context.Context, environment string, stream func(context.Context) jsonrpc2.ObjectStream, startHeartbeat func(context.Context, func())) (*Client, error) {
 	ready := make(chan Ready, 1)
 	c := &Client{
-		generation:   uuid.NewV4().String(),
-		environment:  environment,
-		done:         make(chan struct{}),
-		calls:        make(map[uint64]*clientCall),
-		oarListeners: make(map[string]*oarSessionStream),
+		generation:           uuid.NewV4().String(),
+		environment:          environment,
+		done:                 make(chan struct{}),
+		calls:                make(map[uint64]*clientCall),
+		oarListeners:         make(map[string]*oarSessionStream),
+		lastBusinessActivity: new(atomic.Int64),
 	}
 	lifetime, stop := context.WithCancel(context.WithoutCancel(ctx))
 	c.stop = stop
@@ -80,6 +84,7 @@ func connect(ctx context.Context, environment string, stream func(context.Contex
 	c.conn = jsonrpc2.NewConn(lifetime, stream(lifetime), &clientHandler{client: c, ready: ready})
 	select {
 	case c.info = <-ready:
+		c.lastBusinessActivity.Store(time.Now().UnixMilli())
 		c.gate = make(chan struct{}, maxInFlight)
 	case <-ctx.Done():
 		c.Close()
@@ -120,6 +125,39 @@ func (c *Client) Generation() string { return c.generation }
 
 // Info reports the platform and the workspace of the machine.
 func (c *Client) Info() Ready { return c.info }
+
+// LastBusinessActivity reports the last completed non-resource call or the connection time.
+func (c *Client) LastBusinessActivity() int64 { return c.lastBusinessActivity.Load() }
+
+// TrackBusinessActivity shares the activity clock across connections. Set it
+// before publishing the Client so calls on a retiring socket can finish updating it.
+func (c *Client) TrackBusinessActivity(clock *atomic.Int64) {
+	clock.CompareAndSwap(0, c.LastBusinessActivity())
+	c.lastBusinessActivity = clock
+}
+
+func (c *Client) recordBusinessActivity(at int64) {
+	for prior := c.lastBusinessActivity.Load(); at > prior; prior = c.lastBusinessActivity.Load() {
+		if c.lastBusinessActivity.CompareAndSwap(prior, at) {
+			return
+		}
+	}
+}
+
+// StopAdmission commits a lifecycle change with RPC admission paused. A normal
+// shutdown cannot commit while any call has an execution slot.
+func (c *Client) StopAdmission(force bool, commit func() error) (bool, error) {
+	c.admissionMu.Lock()
+	defer c.admissionMu.Unlock()
+	if !force && len(c.gate) > 0 {
+		return false, nil
+	}
+	if err := commit(); err != nil {
+		return false, err
+	}
+	c.admissionStopped = true
+	return true, nil
+}
 
 // Call runs one method and returns the machine answer. A canceled context stops the call on
 // the machine, and a lost session reports an unknown result.
@@ -169,7 +207,18 @@ func (c *Client) run(ctx context.Context, method string, params Tagger, result a
 		return ctx.Err()
 	case c.gate <- struct{}{}:
 	}
-	defer func() { <-c.gate }()
+	defer func() {
+		if sent && method != CapResources {
+			c.recordBusinessActivity(time.Now().UnixMilli())
+		}
+		<-c.gate
+	}()
+	c.admissionMu.Lock()
+	stopped := c.admissionStopped
+	c.admissionMu.Unlock()
+	if stopped {
+		return ErrOffline
+	}
 	waitLog.Stop()
 	slotWait = time.Since(call.since)
 	select {
