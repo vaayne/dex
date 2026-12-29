@@ -5140,6 +5140,8 @@ components:
         title: { type: string }
         status: { $ref: "#/components/schemas/TaskStatus" }
         needsAttention: { type: boolean }
+        workState: { $ref: "#/components/schemas/TaskWorkState" }
+        attentionReason: { type: string }
     WorkItem:
       type: object
       required: [botId, key, updatedAt]

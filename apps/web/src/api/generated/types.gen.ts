@@ -834,6 +834,8 @@ export type WorkTask = {
     title: string;
     status: TaskStatus;
     needsAttention: boolean;
+    workState?: TaskWorkState;
+    attentionReason?: string;
 };
 
 export type WorkItem = {

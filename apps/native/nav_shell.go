@@ -274,7 +274,7 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 				Height:       core.Pt(rowHeight),
 				Padding:      core.Symmetric(0, 8),
 				Gap:          8,
-				CornerRadius: sizes.RadiusRow,
+				CornerRadius: sizes.RadiusField,
 				FlexShrink:   core.NoShrink,
 			},
 			StyleFunc: func() core.Style {
@@ -415,7 +415,7 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 			Height:       core.Pt(rowHeight),
 			Padding:      core.Symmetric(0, 8),
 			Gap:          8,
-			CornerRadius: sizes.RadiusRow,
+			CornerRadius: sizes.RadiusField,
 			BorderWidth:  1,
 			FlexShrink:   core.NoShrink,
 		},
@@ -475,7 +475,7 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 		return core.View{
 			Style: core.Style{
 				Padding:      core.Symmetric(1, 6),
-				CornerRadius: 999,
+				CornerRadius: sizes.RadiusPill,
 				FlexShrink:   core.NoShrink,
 			},
 			StyleFunc: func() core.Style {
@@ -553,7 +553,7 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 							Height:       core.Pt(rowHeight + 4),
 							Padding:      core.Symmetric(0, 8),
 							Gap:          8,
-							CornerRadius: sizes.RadiusRow,
+							CornerRadius: sizes.RadiusField,
 							FlexShrink:   core.NoShrink,
 						},
 						StyleFunc: func() core.Style {
@@ -652,7 +652,7 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 			Height:       core.Pt(rowHeight + 2),
 			Padding:      core.Symmetric(0, 8),
 			Gap:          8,
-			CornerRadius: sizes.RadiusRow,
+			CornerRadius: sizes.RadiusField,
 			FlexShrink:   core.NoShrink,
 		},
 		StyleFunc: func() core.Style {

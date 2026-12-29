@@ -635,7 +635,7 @@ test("the rail scrolls a long list and keeps scroll position across switches", a
   await expect(rail).toBeVisible();
   await expect(screen.getByRole("textbox", `Message ${bot.name}`, { exact: true })).toBeFocused();
   await rail.getByRole("combobox").selectOption({ value: bot.id });
-  await expect(inRail('section[aria-label="Recent"] [data-rail-row]')).toHaveCount(5);
+  await expect(inRail("[data-rail-row]")).toHaveCount(5);
   const search = rail.getByRole("searchbox");
   await search.fill(prefix + " match");
   await expect(inRail("[data-rail-row]")).toHaveCount(6);
@@ -667,6 +667,9 @@ test("the rail scrolls a long list and keeps scroll position across switches", a
     await markAll.click();
     await expect(markAll).toHaveCount(0, { timeout: 15_000 });
   }
+
+  await expect(inRail('section[aria-label="Unread"]')).toHaveCount(0);
+  await expect(inRail('section[aria-label="Recent"] [data-rail-row]')).toHaveCount(30);
 
   const dimensions = await scrollerState();
 
@@ -1260,16 +1263,19 @@ test("Board shows one Task after delivery stops and after completion", async ({ 
     const rail = browser.locator(railSelector);
     await rail.getByRole("combobox").selectOption({ value: bot.id });
     await rail.getByRole("searchbox").fill(task.key);
-    await expect(browser.locator(`${railSelector} [data-rail-key="${task.key}"]`)).toHaveAttribute(
+    await expect(browser.locator(`${railSelector} [data-rail-row]`)).toHaveCount(1);
+    await expect(rail.getByRole("link", { name: new RegExp(`^Open task ${task.key}:`) })).toHaveAttribute(
       "href",
       `/board/${task.key}`,
     );
-    await expect(rail.getByRole("link", `Open live session for ${task.title}`)).toHaveAttribute(
-      "href",
-      `/b/${bot.id}/s/${task.responsibleSessionId}`,
-    );
-    await expect(browser.locator(`${railSelector} [data-rail-row]`)).toHaveCount(1);
+    const taskToggle = browser.locator(`${railSelector} [data-rail-key="${task.key}"]`);
+
+    if ((await taskToggle.getAttribute("aria-expanded")) !== "true") await taskToggle.click();
+    await expect(browser).toHaveURL(`/b/${bot.id}`);
+    await expect(inRail(`a[href="/b/${bot.id}/s/${task.responsibleSessionId}"]`)).toBeVisible();
   }
+
+  const inRail = (selector: string) => browser.locator(`${railSelector} ${selector}`);
 
   await checkDelivery();
   await updateTask({ client, path, body: { deliveryAction: "stop" }, throwOnError: true });

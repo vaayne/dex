@@ -37,6 +37,16 @@ type workItem struct {
 	api.WorkItem
 	attentionAt, activeAt, endedAt int64
 	unreadAt                       int64
+	parentTaskKey                  string
+	isDelivery                     bool
+}
+
+type workOptions struct {
+	pins       map[string]bool
+	botNames   map[string]string
+	term       string
+	unreadOnly bool
+	limit      int
 }
 
 func deliveryTasks(tasks []sqlc.ListWorkTasksRow) map[int64]int {
@@ -50,6 +60,30 @@ func deliveryTasks(tasks []sqlc.ListWorkTasksRow) map[int64]int {
 		}
 	}
 	return delivery
+}
+
+func workTaskState(t sqlc.ListWorkTasksRow) (api.TaskWorkState, int64, int64) {
+	switch t.Status {
+	case task.StatusInReview:
+		return api.TaskWorkStateReview, cmp.Or(t.ReviewAt, t.UpdatedAt, t.CreatedAt), 0
+	case task.StatusInProgress:
+		switch {
+		case t.RunningAt > 0 || t.MonitorAt > 0:
+			return api.TaskWorkStateWorking, 0, max(t.RunningAt, t.MonitorAt)
+		case t.QueuedAt > 0:
+			return api.TaskWorkStateQueued, 0, t.QueuedAt
+		case t.NeedsAttention != 0:
+			return api.TaskWorkStateNeedsAttention, cmp.Or(t.UpdatedAt, t.CreatedAt), 0
+		case t.WaitAt > 0:
+			return api.TaskWorkStateWaiting, 0, t.WaitAt
+		case t.QuestionAt > 0:
+			return api.TaskWorkStateNeedsInput, t.QuestionAt, 0
+		default:
+			return api.TaskWorkStateNeedsAttention, cmp.Or(t.UpdatedAt, t.CreatedAt), 0
+		}
+	default:
+		return "", 0, 0
+	}
 }
 
 func (h *handler) ListWorkSessions(ctx context.Context, req api.ListWorkSessionsRequestObject) (api.ListWorkSessionsResponseObject, error) {
@@ -70,7 +104,9 @@ func (h *handler) ListWorkSessions(ctx context.Context, req api.ListWorkSessions
 	term := strings.ToLower(strings.TrimSpace(deref(p.Q)))
 	pins := map[string]bool{}
 	for key := range strings.SplitSeq(deref(p.Pins), ",") {
-		pins[key] = true
+		if key != "" {
+			pins[key] = true
+		}
 	}
 
 	page := api.WorkPage{Pinned: []api.WorkBranch{}, Needs: []api.WorkBranch{}, Active: []api.WorkBranch{}, Recent: []api.WorkBranch{}, Unread: []api.WorkUnread{}, AttentionCount: workValue(board.AttentionCount)}
@@ -80,27 +116,6 @@ func (h *handler) ListWorkSessions(ctx context.Context, req api.ListWorkSessions
 		botNames[s.BotID] = s.BotName
 	}
 	add := func(item workItem) {
-		if workValue(p.UnreadOnly) && item.unreadAt == 0 && !slices.ContainsFunc(workValue(item.Results), func(result api.AutomationResultSummary) bool { return !result.Read }) {
-			return
-		}
-		if term != "" {
-			titles := []string{botNames[item.BotId]}
-			if t := item.Task; t != nil {
-				titles = append(titles, t.Title, t.Key)
-			}
-			if s := item.Session; s != nil {
-				titles = append(titles, s.Title, deref(s.TaskKey), fmt.Sprintf("Session #%d", s.Id))
-				if s.Question != nil {
-					titles = append(titles, s.Question.Text)
-				}
-			}
-			for _, r := range workValue(item.Results) {
-				titles = append(titles, r.AutomationName, r.Summary)
-			}
-			if !slices.ContainsFunc(titles, func(value string) bool { return strings.Contains(strings.ToLower(value), term) }) {
-				return
-			}
-		}
 		item.UpdatedAt = cmp.Or(item.attentionAt, item.activeAt, item.endedAt)
 		items = append(items, item)
 	}
@@ -121,12 +136,22 @@ func (h *handler) ListWorkSessions(ctx context.Context, req api.ListWorkSessions
 		key := task.FormatKey(t.Number)
 		byKey[key] = i
 		botNames[t.AssigneeBotID] = t.BotName
-		item := workItem{Key: key, BotId: t.AssigneeBotID, Task: &api.WorkTask{
+		ws, attentionAt, activeAt := workTaskState(t)
+		wt := &api.WorkTask{
 			Key: key, Title: t.Title, Status: api.TaskStatus(t.Status), NeedsAttention: t.NeedsAttention != 0,
-		}, endedAt: t.CreatedAt, activeAt: t.MonitorAt}
-		if t.Status == task.StatusInReview || t.NeedsAttention != 0 {
-			item.attentionAt = cmp.Or(t.ReviewAt, t.CreatedAt)
 		}
+		if ws != "" {
+			wt.WorkState = &ws
+		}
+		if t.AttentionReason != "" {
+			wt.AttentionReason = new(t.AttentionReason)
+		}
+		item := workItem{
+			attentionAt: attentionAt,
+			activeAt:    activeAt,
+			endedAt:     max(t.UpdatedAt, t.CreatedAt),
+		}
+		item.Key, item.BotId, item.Task = key, t.AssigneeBotID, wt
 		taskItems[i] = item
 	}
 	delivery := deliveryTasks(tasks)
@@ -137,8 +162,13 @@ func (h *handler) ListWorkSessions(ctx context.Context, req api.ListWorkSessions
 		if i, ok := byKey[deref(r.TaskKey)]; ok {
 			taskItems[i] = withResult(taskItems[i], r)
 		} else {
-			add(withResult(workItem{Key: "run:" + r.RunId, BotId: r.BotId}, r))
+			runItem := workItem{}
+			runItem.Key, runItem.BotId = "run:"+r.RunId, r.BotId
+			add(withResult(runItem, r))
 		}
+	}
+	for _, item := range taskItems {
+		add(item)
 	}
 
 	list := h.sessionList(ctx, "", sessions)
@@ -146,22 +176,34 @@ func (h *handler) ListWorkSessions(ctx context.Context, req api.ListWorkSessions
 		s := &list.Sessions[i]
 		source := sessions[i]
 		owner := source.BotID
-		if owner == "" || bot != "" && bot != owner {
+		if owner == "" {
 			continue
 		}
-		index, joined := delivery[s.Id]
-		joined = joined && tasks[index].AssigneeBotID == owner
+		var parentTaskKey string
+		var isDelivery bool
+		if idx, joined := delivery[s.Id]; joined && tasks[idx].AssigneeBotID == owner {
+			parentTaskKey = task.FormatKey(tasks[idx].Number)
+			isDelivery = true
+		} else if s.TaskKey != nil {
+			if idx, ok := byKey[*s.TaskKey]; ok {
+				parentTaskKey = *s.TaskKey
+				isDelivery = tasks[idx].DeliveryID == s.Id
+			}
+		}
+		if bot != "" && bot != owner && parentTaskKey == "" {
+			continue
+		}
 		// A dedicated Automation session is represented by its run. A session
-		// reused for ordinary chat still has its own navigation history.
-		if !joined && source.AutomationID != "" && !source.HasOwnerMessage && s.Activity.State != api.SessionActivityStateAttention {
+		// reused for ordinary chat or linked to a Task still stays visible.
+		if parentTaskKey == "" && source.AutomationID != "" && !source.HasOwnerMessage && s.Activity.State != api.SessionActivityStateAttention {
 			continue
 		}
-		item := workItem{BotId: owner, Key: fmt.Sprintf("%s:%d", owner, s.Id)}
-		if joined {
-			item = taskItems[index]
+		item := workItem{
+			parentTaskKey: parentTaskKey,
+			isDelivery:    isDelivery,
+			endedAt:       cmp.Or(source.EndedAt, source.CreatedAt),
 		}
-		item.Session = s
-		item.endedAt = max(item.endedAt, cmp.Or(source.EndedAt, source.CreatedAt))
+		item.BotId, item.Key, item.Session = owner, fmt.Sprintf("%s:%d", owner, s.Id), s
 		switch s.Activity.State {
 		case api.SessionActivityStateAttention:
 			item.attentionAt = earlier(item.attentionAt, cmp.Or(workValue(s.Activity.Since), source.CreatedAt))
@@ -173,23 +215,7 @@ func (h *handler) ListWorkSessions(ctx context.Context, req api.ListWorkSessions
 				item.unreadAt = source.EndedAt
 			}
 		}
-		if joined {
-			taskItems[index] = item
-		} else {
-			add(item)
-		}
-	}
-	for i, item := range taskItems {
-		status := tasks[i].Status
-		if item.activeAt == 0 && status == task.StatusInProgress && item.Session == nil {
-			item.activeAt = tasks[i].CreatedAt
-		}
-		// Inactive open Tasks are in Board planning. Their old delivery
-		// transcript is still searchable through the Task detail.
-		if item.attentionAt != 0 || item.activeAt != 0 || item.Results != nil || pins[item.Key] ||
-			item.Session != nil && (status == task.StatusDone || status == task.StatusCancelled || term != "" || workValue(p.UnreadOnly)) {
-			add(item)
-		}
+		add(item)
 	}
 	for _, main := range board.Sessions {
 		if !main.Main || main.Question == nil || bot != "" && bot != main.BotId {
@@ -199,9 +225,17 @@ func (h *handler) ListWorkSessions(ctx context.Context, req api.ListWorkSessions
 			Question: &session.Question{ID: main.Question.Id, Text: main.Question.Text, Options: main.Question.Options, Status: "open"},
 		})
 		s.Activity = &api.SessionActivity{State: api.SessionActivityStateAttention, Since: main.Since}
-		add(workItem{Key: fmt.Sprintf("%s:%d", main.BotId, main.Id), BotId: main.BotId, Session: &s, attentionAt: cmp.Or(workValue(main.Since), int64(1))})
+		mainItem := workItem{attentionAt: cmp.Or(workValue(main.Since), int64(1))}
+		mainItem.Key, mainItem.BotId, mainItem.Session = fmt.Sprintf("%s:%d", main.BotId, main.Id), main.BotId, &s
+		add(mainItem)
 	}
-	groupWork(&page, items, pins, term != "", cmp.Or(max(0, workValue(p.Limit)), 5))
+	groupWork(&page, items, workOptions{
+		pins:       pins,
+		botNames:   botNames,
+		term:       term,
+		unreadOnly: workValue(p.UnreadOnly),
+		limit:      cmp.Or(max(0, workValue(p.Limit)), 5),
+	})
 	return api.ListWorkSessions200JSONResponse(page), nil
 }
 
@@ -212,67 +246,157 @@ func earlier(a, b int64) int64 {
 	return min(a, b)
 }
 
-// Build the tree after filtering. A child whose parent is outside the scope
-// becomes a root. Each expanded prefix comes from one ordering.
-func groupWork(page *api.WorkPage, items []workItem, pins map[string]bool, search bool, limit int) {
-	byID := map[int64]bool{}
-	unread := map[string]int64{}
-	for _, item := range items {
-		if item.Session != nil {
-			byID[item.Session.Id] = true
-		}
-		if item.unreadAt != 0 {
-			unread[item.Key] = item.unreadAt
+func workItemHasUnread(item workItem) bool {
+	if item.unreadAt != 0 {
+		return true
+	}
+	return slices.ContainsFunc(workValue(item.Results), func(result api.AutomationResultSummary) bool {
+		return !result.Read
+	})
+}
+
+func workItemMatches(item workItem, term string, botNames map[string]string) bool {
+	if term == "" {
+		return true
+	}
+	titles := []string{botNames[item.BotId]}
+	if t := item.Task; t != nil {
+		titles = append(titles, t.Title, t.Key)
+	}
+	if s := item.Session; s != nil {
+		titles = append(titles, s.Title, deref(s.TaskKey), fmt.Sprintf("Session #%d", s.Id))
+		if s.Question != nil {
+			titles = append(titles, s.Question.Text)
 		}
 	}
-	children := map[int64][]workItem{}
+	for _, r := range workValue(item.Results) {
+		titles = append(titles, r.AutomationName, r.Summary)
+	}
+	return slices.ContainsFunc(titles, func(value string) bool {
+		return strings.Contains(strings.ToLower(value), term)
+	})
+}
+
+// Build the tree before filtering so a Task always remains the root of its
+// delivery and worker Sessions, and matching or unread children keep their Task.
+func groupWork(page *api.WorkPage, items []workItem, opts workOptions) {
+	byTaskKey := map[string]bool{}
+	bySessionID := map[int64]bool{}
+	for _, item := range items {
+		if item.Task != nil {
+			byTaskKey[item.Key] = true
+		}
+		if item.Session != nil {
+			bySessionID[item.Session.Id] = true
+		}
+	}
+	childrenByTask := map[string][]workItem{}
+	childrenBySession := map[int64][]workItem{}
 	var roots []workItem
 	for _, item := range items {
-		if s := item.Session; item.Task == nil && s != nil && !search && !pins[item.Key] && s.ParentId != nil && byID[*s.ParentId] {
-			children[*s.ParentId] = append(children[*s.ParentId], item)
-		} else {
+		switch {
+		case item.Task == nil && item.Session != nil && item.Session.ParentId != nil && bySessionID[*item.Session.ParentId]:
+			childrenBySession[*item.Session.ParentId] = append(childrenBySession[*item.Session.ParentId], item)
+		case item.Task == nil && item.parentTaskKey != "" && byTaskKey[item.parentTaskKey]:
+			childrenByTask[item.parentTaskKey] = append(childrenByTask[item.parentTaskKey], item)
+		default:
 			roots = append(roots, item)
 		}
 	}
 	type rankedBranch struct {
-		branch api.WorkBranch
-		at     int64
-		target *[]api.WorkBranch
+		branch    api.WorkBranch
+		items     []workItem
+		at        int64
+		hasUnread bool
+		target    *[]api.WorkBranch
 	}
 	var groups []rankedBranch
 	for _, root := range roots {
 		branch := api.WorkBranch{Root: root.WorkItem, Children: []api.WorkItem{}}
+		collected := []workItem{root}
+		var taskChildren []workItem
 		var attentionAt, activeAt, endedAt int64
-		var visit func(workItem)
-		visit = func(item workItem) {
+		var visit func(item workItem, underTask bool)
+		visit = func(item workItem, underTask bool) {
 			attentionAt = earlier(attentionAt, item.attentionAt)
 			activeAt = max(activeAt, item.activeAt)
 			endedAt = max(endedAt, item.endedAt)
+			if item.Task != nil {
+				for _, child := range childrenByTask[item.Key] {
+					taskChildren = append(taskChildren, child)
+					visit(child, true)
+				}
+				return
+			}
 			if s := item.Session; s != nil {
-				for _, child := range children[s.Id] {
-					branch.Children = append(branch.Children, child.WorkItem)
-					visit(child)
+				for _, child := range childrenBySession[s.Id] {
+					if underTask {
+						taskChildren = append(taskChildren, child)
+					} else {
+						branch.Children = append(branch.Children, child.WorkItem)
+						collected = append(collected, child)
+					}
+					visit(child, underTask)
 				}
 			}
 		}
-		visit(root)
+		visit(root, root.Task != nil)
+		if root.Task != nil && len(taskChildren) > 0 {
+			slices.SortFunc(taskChildren, func(a, b workItem) int {
+				tier := func(item workItem) int {
+					switch {
+					case item.attentionAt != 0:
+						return 0
+					case item.activeAt != 0:
+						return 1
+					case item.isDelivery:
+						return 2
+					default:
+						return 3
+					}
+				}
+				var aid, bid int64
+				if a.Session != nil {
+					aid = a.Session.Id
+				}
+				if b.Session != nil {
+					bid = b.Session.Id
+				}
+				return cmp.Or(
+					cmp.Compare(tier(a), tier(b)),
+					cmp.Compare(b.UpdatedAt, a.UpdatedAt),
+					cmp.Compare(bid, aid),
+				)
+			})
+			for _, child := range taskChildren {
+				branch.Children = append(branch.Children, child.WorkItem)
+				collected = append(collected, child)
+			}
+		}
+
+		hasUnread := slices.ContainsFunc(collected, workItemHasUnread)
+		if opts.unreadOnly && !hasUnread {
+			continue
+		}
+		if opts.term != "" && !slices.ContainsFunc(collected, func(item workItem) bool {
+			return workItemMatches(item, opts.term, opts.botNames)
+		}) {
+			continue
+		}
+
 		target, at := &page.Recent, endedAt
 		switch {
 		case attentionAt != 0:
 			target, at = &page.Needs, attentionAt
-		case pins[root.Key]:
+		case opts.pins[root.Key]:
 			target, at = &page.Pinned, cmp.Or(activeAt, endedAt)
 		case activeAt != 0:
 			target, at = &page.Active, activeAt
 		}
 		branch.Root.UpdatedAt = at
-		groups = append(groups, rankedBranch{branch, at, target})
+		groups = append(groups, rankedBranch{branch, collected, at, hasUnread, target})
 	}
 	slices.SortFunc(groups, func(a, b rankedBranch) int {
-		if a.target == &page.Needs && b.target == &page.Needs {
-			return cmp.Or(cmp.Compare(a.at, b.at), cmp.Compare(a.branch.Root.Key, b.branch.Root.Key))
-		}
-		// Compare groups before applying their different time directions.
 		rank := func(target *[]api.WorkBranch) int {
 			switch target {
 			case &page.Needs:
@@ -285,18 +409,31 @@ func groupWork(page *api.WorkPage, items []workItem, pins map[string]bool, searc
 				return 3
 			}
 		}
-		return cmp.Or(cmp.Compare(rank(a.target), rank(b.target)), cmp.Compare(b.at, a.at), cmp.Compare(a.branch.Root.Key, b.branch.Root.Key))
+		if r := cmp.Compare(rank(a.target), rank(b.target)); r != 0 {
+			return r
+		}
+		if a.target == &page.Needs {
+			return cmp.Or(cmp.Compare(a.at, b.at), cmp.Compare(a.branch.Root.Key, b.branch.Root.Key))
+		}
+		return cmp.Or(cmp.Compare(b.at, a.at), cmp.Compare(a.branch.Root.Key, b.branch.Root.Key))
 	})
+	seenUnread := map[string]bool{}
 	for _, g := range groups {
-		if !search && g.target == &page.Recent && len(page.Recent) >= limit {
+		if opts.term == "" && g.target == &page.Recent && len(page.Recent) >= opts.limit {
 			page.Remaining++
 			continue
 		}
 		*g.target = append(*g.target, g.branch)
-		// Descendants use the existing parent read state. Only roots can
-		// contribute a Session version to MarkWorkSeen.
-		if at := unread[g.branch.Root.Key]; at != 0 {
-			page.Unread = append(page.Unread, api.WorkUnread{BotId: g.branch.Root.BotId, Id: g.branch.Root.Session.Id, SeenAt: at})
+		for _, item := range g.items {
+			if item.unreadAt == 0 || item.Session == nil {
+				continue
+			}
+			uk := fmt.Sprintf("%s:%d", item.BotId, item.Session.Id)
+			if seenUnread[uk] {
+				continue
+			}
+			seenUnread[uk] = true
+			page.Unread = append(page.Unread, api.WorkUnread{BotId: item.BotId, Id: item.Session.Id, SeenAt: item.unreadAt})
 		}
 	}
 }

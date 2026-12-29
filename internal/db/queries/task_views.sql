@@ -53,7 +53,32 @@ SELECT EXISTS (
 -- A Task wake proves delivery after the responsibility fence. Other links
 -- (including worker Sessions) must keep their own rows.
 SELECT t.number, t.title, t.status, t.assignee_bot_id, a.name AS bot_name, t.updated_at,
-  t.responsible_session_id, t.created_at,
+  t.responsible_session_id, t.created_at, t.attention_reason,
+  CAST(coalesce((
+    SELECT max(s.admitted_at)
+    FROM task_inputs i JOIN submissions s ON s.id = i.submission_id
+    WHERE i.task_id = t.id AND i.generation = t.generation
+      AND s.status = 'pending' AND s.stop_requested = 0 AND s.admitted_at IS NOT NULL
+  ), 0) AS INTEGER) AS running_at,
+  CAST(coalesce((
+    SELECT max(s.created_at)
+    FROM task_inputs i JOIN submissions s ON s.id = i.submission_id
+    WHERE i.task_id = t.id AND i.generation = t.generation
+      AND s.status = 'pending' AND s.stop_requested = 0 AND s.admitted_at IS NULL
+  ), 0) AS INTEGER) AS queued_at,
+  CAST(coalesce((
+    SELECT max(m.created_at)
+    FROM task_inputs i JOIN monitors m ON m.source_submission_id = i.submission_id
+    WHERE i.task_id = t.id AND i.generation = t.generation
+      AND m.wait_for = 1 AND m.state = 'scheduled'
+  ), 0) AS INTEGER) AS wait_at,
+  CAST(coalesce((
+    SELECT min(q.created_at)
+    FROM task_inputs i JOIN questions q ON q.source_submission_id = i.submission_id
+    JOIN submissions s ON s.id = i.submission_id
+    WHERE i.task_id = t.id AND i.generation = t.generation
+      AND q.status = 'open' AND s.status = 'done'
+  ), 0) AS INTEGER) AS question_at,
   CAST(coalesce((
     SELECT max(coalesce(nullif(m.process_started_at, 0), m.created_at))
     FROM task_inputs i JOIN monitors m ON m.source_submission_id = i.submission_id

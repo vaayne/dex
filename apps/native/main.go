@@ -589,11 +589,12 @@ func root(cx *core.Scope) core.Node {
 	label := func(text func(*core.Scope) string) func() string { return func() string { return text(cx) } }
 	colors := ui.ColorsOf(cx)
 	muted := colorStyle(colors.Muted)
+	sizes := shellSizes(cx)
 	padding, controlHeight, ghostHeight, inputFontSize := core.Points(24), core.Points(42), core.Points(42), core.Points(16)
 	if mac {
 		padding, controlHeight, ghostHeight, inputFontSize = 32, 36, 28, 14
 	}
-	buttonStyle := core.Style{AlignSelf: core.AlignStart, Height: core.Pt(controlHeight), CornerRadius: 6}
+	buttonStyle := core.Style{AlignSelf: core.AlignStart, Height: core.Pt(controlHeight), CornerRadius: sizes.RadiusField}
 	buttonText := core.Style{FontWeight: ui.Medium}
 	ghostStyle := buttonStyle.Merge(core.Style{Height: core.Pt(ghostHeight)})
 	section := func(title, caption func(*core.Scope) string, current func() bool, content ...core.Node) core.Node {
@@ -602,10 +603,10 @@ func root(cx *core.Scope) core.Node {
 				core.View{
 					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 					Children: []core.Node{
-						core.Text{ContentFunc: label(title), Role: core.RoleHeader, Style: core.Style{FontSize: shellSizes(cx).Body, FontWeight: ui.Semibold, FlexShrink: core.Shrink(1)}},
+						core.Text{ContentFunc: label(title), Role: core.RoleHeader, Style: core.Style{FontSize: sizes.Body, FontWeight: ui.Semibold, FlexShrink: core.Shrink(1)}},
 						core.Show{When: current, Then: func(*core.Scope) core.Node {
 							return core.View{
-								Style: core.Style{Padding: core.Symmetric(2, 6), CornerRadius: 6, BorderWidth: 1},
+								Style: core.Style{Padding: core.Symmetric(2, 6), CornerRadius: sizes.RadiusRow, BorderWidth: 1},
 								StyleFunc: func() core.Style {
 									p := cx.Palette()
 									return core.Style{Background: p.SurfaceHover, BorderColor: p.Border}
@@ -618,7 +619,7 @@ func root(cx *core.Scope) core.Node {
 				core.Text{ContentFunc: label(caption), Style: ui.TypeBody, StyleFunc: muted},
 			}},
 			core.View{
-				Style: core.Style{Padding: core.All(16), Gap: 12, BorderWidth: 1, CornerRadius: 12},
+				Style: core.Style{Padding: core.All(16), Gap: 12, BorderWidth: 1, CornerRadius: sizes.RadiusGroup},
 				StyleFunc: func() core.Style {
 					p := cx.Palette()
 					return core.Style{Background: p.Surface, BorderColor: p.Border}
@@ -857,13 +858,13 @@ func root(cx *core.Scope) core.Node {
 											}
 										}, PlaceholderFunc: label(locales.AddressPlaceholder), LabelFunc: label(locales.Address),
 											KeyboardType: core.KeyboardURL, AutoCapitalize: core.AutoCapitalizeNone, NoAutoCorrect: true, ReturnKeyType: core.ReturnKeyGo,
-											Style: core.Style{Height: core.Pt(controlHeight), FontSize: inputFontSize, CornerRadius: 6}, TestID: "server-address"},
+											Style: core.Style{Height: core.Pt(controlHeight), FontSize: inputFontSize, CornerRadius: sizes.RadiusField}, TestID: "server-address"},
 										core.Show{When: func() bool { return needToken.Get() != "" }, Then: func(*core.Scope) core.Node {
 											return ui.Input{Value: tokenDraft.Get, OnChange: tokenDraft.Set, Disabled: busy, Masked: true,
 												OnSubmit: func(value string) { tokenDraft.Set(value); submit() }, NoAutoCorrect: true,
 												AutoComplete: core.AutoCompleteOff, AutoCapitalize: core.AutoCapitalizeNone, ReturnKeyType: core.ReturnKeyGo,
 												PlaceholderFunc: label(locales.TokenPlaceholder), LabelFunc: label(locales.TokenLabel),
-												Style: core.Style{Height: core.Pt(controlHeight), FontSize: inputFontSize, CornerRadius: 6}, TestID: "server-token"}
+												Style: core.Style{Height: core.Pt(controlHeight), FontSize: inputFontSize, CornerRadius: sizes.RadiusField}, TestID: "server-token"}
 										}},
 										ui.Button{TextFunc: func() string {
 											if needToken.Get() != "" {

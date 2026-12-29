@@ -254,7 +254,7 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
             aria-label="Task context"
             className="min-w-0 space-y-5 lg:sticky lg:top-6 lg:col-start-2 lg:row-start-1 lg:row-span-2"
           >
-            <TaskContextCards detail={detail} deliverables={deliverables} />
+            <TaskContextCards detail={detail} deliverables={deliverables} botOf={botOf} />
           </aside>
         ) : null}
 
@@ -393,27 +393,36 @@ function TaskPropertyStrip({
         </Popover>
 
         {task.responsibleSessionId ? (
-          <Link
-            to="/b/$botId/s/$sessionId"
-            params={{ botId: task.assigneeBotId, sessionId: String(task.responsibleSessionId) }}
-            className={pillClass}
-          >
-            Delivery session
-          </Link>
+          <>
+            <span aria-hidden className="mx-0.5 hidden h-4 w-px bg-border sm:inline-block" />
+            <Link
+              to="/b/$botId/s/$sessionId"
+              params={{ botId: task.assigneeBotId, sessionId: String(task.responsibleSessionId) }}
+              className={pillClass}
+            >
+              <MessageSquare className="size-3.5 text-muted-foreground" aria-hidden />
+              <span>Delivery session</span>
+            </Link>
+          </>
         ) : latestSession ? (
-          <Link
-            to="/b/$botId/s/$sessionId"
-            params={{ botId: latestSession.botId, sessionId: String(latestSession.sessionId) }}
-            className={pillClass}
-          >
-            Latest session
-          </Link>
+          <>
+            <span aria-hidden className="mx-0.5 hidden h-4 w-px bg-border sm:inline-block" />
+            <Link
+              to="/b/$botId/s/$sessionId"
+              params={{ botId: latestSession.botId, sessionId: String(latestSession.sessionId) }}
+              className={pillClass}
+            >
+              <MessageSquare className="size-3.5 text-muted-foreground" aria-hidden />
+              <span>Latest session</span>
+            </Link>
+          </>
         ) : null}
         {!isClosed(task.status) && task.responsibleSessionId ? (
           <Button
             variant="outline"
-            size="xs"
+            size="sm"
             disabled={pending}
+            className="h-8 dex-touch-row text-muted-foreground hover:border-destructive/40 hover:text-destructive"
             onClick={() => onPatch({ deliveryAction: "stop" })}
           >
             Stop delivery
@@ -468,6 +477,20 @@ function TaskPropertyStrip({
   );
 }
 
+function parseCriteriaItems(text: string): { number: number; text: string }[] | null {
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  if (lines.length < 2) return null;
+  const marker = /^(?:\d+[.)、]\s*|[-*•]\s+)/;
+
+  if (!lines.every((line) => marker.test(line))) return null;
+
+  return lines.map((line, offset) => ({ number: offset + 1, text: line.replace(marker, "").trim() }));
+}
+
 function TaskStructuredSections({ task }: { task: TaskSummary }) {
   const [expanded, setExpanded] = useState(false);
 
@@ -482,16 +505,20 @@ function TaskStructuredSections({ task }: { task: TaskSummary }) {
     (hasGoal && isLongBrief([task.goal])) ||
     (hasCriteria && isLongBrief([task.acceptanceCriteria]));
 
+  const criteriaItems = hasCriteria ? parseCriteriaItems(task.acceptanceCriteria!) : null;
+
   return (
-    <div className="space-y-5 border-b border-border/60 pb-6">
+    <div className="space-y-4">
       {hasResult ? (
         <section
           aria-label="Result"
-          className="space-y-2 rounded-xl border border-green/25 bg-green-tint/20 px-4 py-3.5"
+          className="space-y-2.5 rounded-dex-group border border-green/35 bg-green-tint/30 p-4 shadow-2xs"
         >
-          <div className="flex items-center gap-1.5">
-            <CheckCircle2 className="size-4 shrink-0 text-green" aria-hidden />
-            <h3 className="text-xs font-semibold tracking-wide text-foreground uppercase">Result</h3>
+          <div className="flex items-center gap-2">
+            <span className="inline-flex size-6 items-center justify-center rounded-dex-row bg-green-solid/15 text-green">
+              <CheckCircle2 className="size-3.5 shrink-0" aria-hidden />
+            </span>
+            <h3 className="text-xs font-semibold tracking-wider text-foreground uppercase">Result</h3>
           </div>
           <p
             className={cn(
@@ -505,16 +532,21 @@ function TaskStructuredSections({ task }: { task: TaskSummary }) {
       ) : null}
 
       {hasGoal || hasCriteria ? (
-        <div className={cn("grid grid-cols-1 gap-6", hasGoal && hasCriteria && "md:grid-cols-2")}>
+        <div className={cn("grid grid-cols-1 gap-4", hasGoal && hasCriteria && "md:grid-cols-2")}>
           {hasGoal ? (
-            <section aria-label="Goal" className="min-w-0 space-y-1.5">
-              <div className="flex items-center gap-1.5">
-                <Target className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-                <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Goal</h3>
+            <section
+              aria-label="Goal"
+              className="min-w-0 space-y-2.5 rounded-dex-group border border-border bg-card p-4 shadow-2xs"
+            >
+              <div className="flex items-center gap-2">
+                <span className="inline-flex size-6 items-center justify-center rounded-dex-row bg-muted text-foreground">
+                  <Target className="size-3.5 shrink-0" aria-hidden />
+                </span>
+                <h3 className="text-xs font-semibold tracking-wider text-foreground uppercase">Goal</h3>
               </div>
               <p
                 className={cn(
-                  "text-sm leading-relaxed whitespace-pre-wrap break-words text-foreground",
+                  "text-sm leading-relaxed whitespace-pre-wrap break-words text-foreground/90",
                   collapsible && !expanded && "line-clamp-4",
                 )}
               >
@@ -524,21 +556,47 @@ function TaskStructuredSections({ task }: { task: TaskSummary }) {
           ) : null}
 
           {hasCriteria ? (
-            <section aria-label="Acceptance criteria" className="min-w-0 space-y-1.5">
-              <div className="flex items-center gap-1.5">
-                <ListChecks className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-                <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+            <section
+              aria-label="Acceptance criteria"
+              className="min-w-0 space-y-2.5 rounded-dex-group border border-border bg-card p-4 shadow-2xs"
+            >
+              <div className="flex items-center gap-2">
+                <span className="inline-flex size-6 items-center justify-center rounded-dex-row bg-green-tint/60 text-green">
+                  <ListChecks className="size-3.5 shrink-0" aria-hidden />
+                </span>
+                <h3 className="text-xs font-semibold tracking-wider text-foreground uppercase">
                   Acceptance criteria
                 </h3>
               </div>
-              <p
-                className={cn(
-                  "text-sm leading-relaxed whitespace-pre-wrap break-words text-foreground",
-                  collapsible && !expanded && "line-clamp-4",
-                )}
-              >
-                {task.acceptanceCriteria}
-              </p>
+              {criteriaItems ? (
+                <ul
+                  className={cn(
+                    "space-y-1.5 text-sm leading-relaxed text-foreground/90",
+                    collapsible && !expanded && "line-clamp-4",
+                  )}
+                >
+                  {criteriaItems.map((item) => (
+                    <li key={`${item.number}:${item.text}`} className="flex items-start gap-2">
+                      <span
+                        aria-hidden
+                        className="mt-1 inline-flex size-4 shrink-0 items-center justify-center rounded-dex-row border border-green/40 bg-green-tint/30 font-mono text-dex-micro font-medium text-green"
+                      >
+                        {item.number}
+                      </span>
+                      <span className="min-w-0 break-words">{item.text}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p
+                  className={cn(
+                    "text-sm leading-relaxed whitespace-pre-wrap break-words text-foreground/90",
+                    collapsible && !expanded && "line-clamp-4",
+                  )}
+                >
+                  {task.acceptanceCriteria}
+                </p>
+              )}
             </section>
           ) : null}
         </div>
@@ -812,11 +870,28 @@ function BlockerActionCard({ detail }: { detail: TaskDetail }) {
   );
 }
 
-function TaskContextCards({ detail, deliverables }: { detail: TaskDetail; deliverables: VersionRef[] }) {
+function TaskContextCards({
+  detail,
+  deliverables,
+  botOf,
+}: {
+  detail: TaskDetail;
+  deliverables: VersionRef[];
+  botOf: (id: string) => Pick<Bot, "id" | "name">;
+}) {
   const hasRuns = detail.sessions.length > 0;
   const hasLinks = detail.links.length > 0;
 
   if (!hasRuns && !hasLinks && deliverables.length === 0) return null;
+
+  const responsibleId = detail.task.responsibleSessionId;
+
+  const orderedSessions = [...detail.sessions].sort((a, b) => {
+    const aPrimary = a.sessionId === responsibleId ? 0 : 1;
+    const bPrimary = b.sessionId === responsibleId ? 0 : 1;
+
+    return aPrimary - bPrimary;
+  });
 
   return (
     <div className="space-y-5">
@@ -824,38 +899,69 @@ function TaskContextCards({ detail, deliverables }: { detail: TaskDetail; delive
         <section aria-label="Sessions" className="space-y-2">
           <div className="flex items-center gap-1.5 px-1">
             <MessageSquare className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-            <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Sessions</h3>
+            <h3 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Sessions</h3>
             <span className="font-mono text-dex-micro text-muted-foreground tabular-nums">
               {detail.sessions.length}
             </span>
           </div>
-          <ul className="divide-y divide-border/70 rounded-xl border border-border/70 bg-sidebar/50">
-            {detail.sessions.map((session) => (
-              <li key={session.sessionId} className="space-y-1 px-3.5 py-2.5 text-sm">
-                <div className="flex min-w-0 items-center gap-2">
-                  <span
-                    aria-hidden
-                    className={
-                      session.state === "running"
-                        ? "size-2 shrink-0 rounded-full bg-green-solid"
-                        : "size-2 shrink-0 rounded-full bg-muted-foreground/35"
-                    }
-                  />
-                  <Link
-                    to="/b/$botId/s/$sessionId"
-                    params={{ botId: session.botId, sessionId: String(session.sessionId) }}
-                    className="min-w-0 flex-1 truncate font-medium text-foreground hover:underline"
-                  >
-                    {session.title || "Untitled session"}
-                  </Link>
-                </div>
-                <div className="flex items-center gap-1.5 pl-4 text-xs text-muted-foreground">
-                  <span>{session.botName}</span>
-                  <span aria-hidden>·</span>
-                  <span className="capitalize">{session.state}</span>
-                </div>
-              </li>
-            ))}
+          <ul className="divide-y divide-border/70 overflow-hidden rounded-dex-group border border-border bg-card shadow-2xs">
+            {orderedSessions.map((session) => {
+              const isDelivery = session.sessionId === responsibleId;
+              const secondaryLabel = responsibleId ? "Sub-session" : "Prior";
+
+              return (
+                <li
+                  key={session.sessionId}
+                  className={cn(
+                    "space-y-1.5 px-3.5 py-2.5 text-sm",
+                    isDelivery && "border-l-2 border-primary bg-primary/[0.03]",
+                  )}
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="relative shrink-0">
+                      <BotAvatar bot={botOf(session.botId)} size={16} className="size-4 text-xs" />
+                      {session.state === "running" ? (
+                        <span
+                          aria-hidden
+                          className="absolute -right-0.5 -bottom-0.5 size-2 rounded-full bg-green-solid ring-2 ring-card"
+                        />
+                      ) : null}
+                    </span>
+                    <Link
+                      to="/b/$botId/s/$sessionId"
+                      params={{ botId: session.botId, sessionId: String(session.sessionId) }}
+                      className={cn(
+                        "min-w-0 flex-1 truncate text-foreground hover:underline",
+                        isDelivery ? "font-semibold" : "font-medium",
+                      )}
+                    >
+                      {session.title || "Untitled session"}
+                    </Link>
+                    <span
+                      className={cn(
+                        "shrink-0 rounded-dex-row px-1.5 py-0.5 text-dex-micro font-medium",
+                        isDelivery
+                          ? "bg-primary/12 font-semibold text-primary"
+                          : "bg-muted text-muted-foreground",
+                      )}
+                    >
+                      {isDelivery ? "Delivery" : secondaryLabel}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 pl-6 text-xs text-muted-foreground">
+                    {isDelivery ? (
+                      <>
+                        <span>Primary execution</span>
+                        <span aria-hidden>·</span>
+                      </>
+                    ) : null}
+                    <span>{session.botName}</span>
+                    <span aria-hidden>·</span>
+                    <span className="capitalize">{session.state}</span>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         </section>
       ) : null}
@@ -864,14 +970,14 @@ function TaskContextCards({ detail, deliverables }: { detail: TaskDetail; delive
         <section aria-label="Deliverables" className="space-y-2">
           <div className="flex items-center gap-1.5 px-1">
             <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-            <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+            <h3 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
               Deliverables
             </h3>
             <span className="font-mono text-dex-micro text-muted-foreground tabular-nums">
               {deliverables.length}
             </span>
           </div>
-          <div className="divide-y divide-border/70 rounded-xl border border-border/70 bg-sidebar/50 px-3.5 py-1 text-sm">
+          <div className="divide-y divide-border/70 overflow-hidden rounded-dex-group border border-border bg-card px-3.5 py-1 text-sm shadow-2xs">
             {deliverables.map((deliverable) => (
               <DeliverableCard key={deliverable.id} deliverable={deliverable} />
             ))}
@@ -883,12 +989,12 @@ function TaskContextCards({ detail, deliverables }: { detail: TaskDetail; delive
         <section aria-label="Links" className="space-y-2">
           <div className="flex items-center gap-1.5 px-1">
             <Link2 className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-            <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Links</h3>
+            <h3 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Links</h3>
             <span className="font-mono text-dex-micro text-muted-foreground tabular-nums">
               {detail.links.length}
             </span>
           </div>
-          <ul className="divide-y divide-border/70 rounded-xl border border-border/70 bg-sidebar/50 px-3.5 text-sm">
+          <ul className="divide-y divide-border/70 overflow-hidden rounded-dex-group border border-border bg-card px-3.5 text-sm shadow-2xs">
             {detail.links.map((link) => (
               <RelatedLinkItem key={`${link.namespace}:${link.type}:${link.key}`} link={link} />
             ))}
@@ -953,6 +1059,16 @@ function entryDotClass(entry: TaskEntry) {
   if (entry.kind === "external") return "bg-orange-solid";
 
   return "bg-foreground/60";
+}
+
+function entryKindBadgeClass(entry: TaskEntry) {
+  if (entry.kind === "decision") return "bg-orange-tint/60 text-orange";
+
+  if (entry.kind === "artifact") return "bg-blue-subtle text-blue";
+
+  if (entry.kind === "brief") return "bg-muted text-muted-foreground";
+
+  return "bg-muted text-muted-foreground";
 }
 
 function TaskTimeline({
@@ -1047,7 +1163,9 @@ function TaskTimeline({
                     <span className="font-semibold text-foreground">{authorLabel}</span>
                   )}
                   {entry.kind !== "external" && entry.kind !== "note" && !entry.decision ? (
-                    <span className="rounded-sm bg-muted px-1.5 py-0.5 font-medium text-muted-foreground">
+                    <span
+                      className={cn("rounded-dex-row px-1.5 py-0.5 font-medium", entryKindBadgeClass(entry))}
+                    >
                       {entryKindLabel[entry.kind]}
                     </span>
                   ) : null}
@@ -1055,8 +1173,8 @@ function TaskTimeline({
                     <span
                       className={
                         entry.decision === "approve"
-                          ? "rounded-sm bg-green-tint px-1.5 py-0.5 font-medium text-green"
-                          : "rounded-sm bg-orange-tint px-1.5 py-0.5 font-medium text-orange"
+                          ? "rounded-dex-row bg-green-tint px-1.5 py-0.5 font-medium text-green"
+                          : "rounded-dex-row bg-orange-tint px-1.5 py-0.5 font-medium text-orange"
                       }
                     >
                       {entry.decision === "approve" ? "Approved" : "Requested changes"}

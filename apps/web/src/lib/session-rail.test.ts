@@ -184,3 +184,128 @@ test("workLink always routes Tasks to /board/$taskKey and standalone sessions to
     params: { botId: "bot-a" },
   });
 });
+
+test("workView maps Task workStates accurately and partitions unread branches out of Recent", () => {
+  const view = workView(
+    [botFixture],
+    {
+      pinned: [],
+      needs: [
+        {
+          root: makeWorkItem({
+            key: "T-16",
+            task: { key: "T-16", title: "Review PR", status: "in_review", needsAttention: false },
+          }),
+          children: [],
+        },
+        {
+          root: makeWorkItem({
+            key: "T-18",
+            task: {
+              key: "T-18",
+              title: "Drawer gesture",
+              status: "in_progress",
+              workState: "needs_input",
+              needsAttention: false,
+            },
+          }),
+          children: [],
+        },
+        {
+          root: makeWorkItem({
+            key: "T-19",
+            task: {
+              key: "T-19",
+              title: "Webhook sync",
+              status: "in_progress",
+              workState: "needs_attention",
+              needsAttention: true,
+            },
+          }),
+          children: [],
+        },
+      ],
+      active: [
+        {
+          root: makeWorkItem({
+            key: "T-20",
+            task: {
+              key: "T-20",
+              title: "FTS5 bench",
+              status: "in_progress",
+              workState: "working",
+              needsAttention: false,
+            },
+          }),
+          children: [],
+        },
+        {
+          root: makeWorkItem({
+            key: "T-21",
+            task: {
+              key: "T-21",
+              title: "Native dark",
+              status: "in_progress",
+              workState: "working",
+              attentionReason: "stalled",
+              needsAttention: false,
+            },
+          }),
+          children: [],
+        },
+        {
+          root: makeWorkItem({
+            key: "T-22",
+            task: {
+              key: "T-22",
+              title: "Wait CI",
+              status: "in_progress",
+              workState: "waiting",
+              needsAttention: false,
+            },
+          }),
+          children: [],
+        },
+      ],
+      recent: [
+        {
+          root: makeWorkItem({
+            key: "T-27",
+            task: { key: "T-27", title: "Done task", status: "done", needsAttention: false },
+          }),
+          children: [
+            makeWorkItem({
+              key: "bot-a:12",
+              session: makeSession({ id: 12, title: "Delivery", activity: { state: "done" } }),
+            }),
+          ],
+        },
+        {
+          root: makeWorkItem({
+            key: "T-24",
+            task: { key: "T-24", title: "Ready task", status: "ready", needsAttention: false },
+          }),
+          children: [],
+        },
+      ],
+      remaining: 0,
+      unread: [{ botId: "bot-a", id: 12, seenAt: 1_500 }],
+      attentionCount: 3,
+    },
+    2_000,
+  );
+
+  expect(view.groups["Needs you"].map((b) => [b.root.key, b.root.label, b.root.badgeTone])).toEqual([
+    ["T-16", "In review", "notice"],
+    ["T-18", "Awaiting answer", "accent"],
+    ["T-19", "Needs attention", "negative"],
+  ]);
+  expect(view.groups["In progress"].map((b) => [b.root.key, b.root.label, b.root.badgeTone])).toEqual([
+    ["T-20", "Running", "positive"],
+    ["T-21", "Running · Stalled", "notice"],
+    ["T-22", "Waiting", "neutral"],
+  ]);
+  expect(view.groups.Unread.map((b) => b.root.key)).toEqual(["T-27"]);
+  expect(view.groups.Unread[0]!.unreadItems).toEqual([{ botId: "bot-a", id: 12, seenAt: 1_500 }]);
+  expect(view.groups.Recent.map((b) => [b.root.key, b.root.label])).toEqual([["T-24", "Ready"]]);
+});

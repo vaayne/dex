@@ -446,7 +446,13 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
       </button>
 
       {liveTask && (liveTask.review || dirty) ? (
-        <ReviewPanel task={liveTask} entries={entries} onDirty={setDirty} onOpen={() => setExpanded(true)} />
+        <ReviewPanel
+          mode="compact"
+          task={liveTask}
+          entries={entries}
+          onDirty={setDirty}
+          onOpen={() => setExpanded(true)}
+        />
       ) : null}
       {!liveTask?.review ? (
         <>

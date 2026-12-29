@@ -800,8 +800,13 @@ test("reviews items together before sending one request for changes", async ({ a
       `task_update ${JSON.stringify({ id: task.key, status: "in_review", result: review.summary, review })}`,
     );
     await app.open("/board/" + task.key);
-    // When the Owner writes two comments in the full-screen review.
-    await screen.getByRole("button", "Open review", { exact: true }).click();
+    // The full Review card is immediately visible inline without opening a drawer.
+    const reviewCard = screen.getByRole("region", "Review", { exact: true });
+    await expect(reviewCard).toBeVisible();
+    await expect(reviewCard.getByText(review.summary, { exact: true })).toBeVisible();
+    await expect(reviewCard.getByRole("button", "通过", { exact: true })).toBeVisible();
+    // When the Owner opens the full-screen review and writes two comments.
+    await reviewCard.getByRole("button", "Full screen", { exact: true }).click();
     const dialog = screen.getByRole("dialog", "Review");
     const feedback = dialog.getByRole("textbox", "Feedback");
     const image = browser.locator('[role="dialog"] img');
