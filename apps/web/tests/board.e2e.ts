@@ -928,7 +928,8 @@ test("shows structured Task sections with Sessions above Timeline and Task conte
     await expect(screen.getByRole("menuitem", "Automations")).toHaveCount(0);
     await expect(screen.getByRole("menuitem", "Main chat")).toHaveCount(0);
     await expect(screen.getByRole("menuitem", "New session")).toHaveCount(0);
-    await expect(screen.getByRole("menuitem", "Bot settings")).toHaveCount(0);
+    await expect(screen.getByRole("menuitem", "Bot settings")).toBeVisible();
+    await expect(screen.getByRole("menuitem", "Bot settings")).toHaveText("Settings");
     await expect(screen.getByRole("menuitem", "Artifacts")).toBeVisible();
     await expect(screen.getByRole("menuitem", /^Board(?: |$)/)).toBeVisible();
     await screen.getByRole("menuitem", /^Board(?: |$)/).click();

@@ -141,11 +141,12 @@ test("phone workspace keeps the four tabs above the end of the Board list", asyn
   expect(moreBox.height).toBeGreaterThanOrEqual(44);
   await more.click();
   await expect(screen.getByRole("menuitem", /^Board(?: |$)/)).toBeVisible();
+  await expect(screen.getByRole("menuitem", "Bot settings")).toBeVisible();
+  await expect(screen.getByRole("menuitem", "Bot settings")).toHaveText("Settings");
   await expect(screen.getByRole("menuitem", "Artifacts")).toBeVisible();
   await expect(screen.getByRole("menuitem", "Remote desktop")).toBeVisible();
   await expect(screen.getByRole("menuitem", "Remote desktop")).toHaveText("Desktop");
   await expect(screen.getByRole("menuitem", "New session")).toHaveCount(0);
-  await expect(screen.getByRole("menuitem", "Bot settings")).toHaveCount(0);
   await expect(screen.getByRole("menuitem", "Automations")).toHaveCount(0);
   await expect(screen.getByRole("menuitem", "Main chat")).toHaveCount(0);
 
@@ -155,11 +156,15 @@ test("phone workspace keeps the four tabs above the end of the Board list", asyn
     ),
   );
 
-  expect(menuItemHeights.length).toBe(3);
+  expect(menuItemHeights.length).toBe(4);
 
   for (const height of menuItemHeights) expect(height).toBeGreaterThanOrEqual(44);
 
-  await browser.keyboard.press("Escape");
+  await screen.getByRole("menuitem", "Bot settings").click();
+  await expect(browser).toHaveURL(`/b/${bot.id}/bot`);
+  await expect(screen.getByRole("link", /Automations/)).toBeVisible();
+  await screen.getByRole("link", "Back").click();
+  await expect(browser).toHaveURL(`/b/${bot.id}`);
 
   // Phone Chat header stays single-line with non-interactive Bot avatar + name.
   await expect(browser.locator("header.dex-chat-titlebar #page-title")).toHaveText(bot.name);
@@ -170,17 +175,8 @@ test("phone workspace keeps the four tabs above the end of the Board list", asyn
   await expect(tabs).toBeHidden();
   await app.open("/bots");
 
-  // Phone /bots exposes the 44px Bot settings gear (with Automations inside Bot settings).
-  const botsGear = browser.locator(`main a[href="/b/${bot.id}/bot"]`);
-  await expect(botsGear).toBeVisible();
-  await expect(botsGear).toHaveAttribute("aria-label", `Bot settings for ${bot.name}`);
-  const gearBox = (await botsGear.boundingBox())!;
-  expect(gearBox.width).toBeGreaterThanOrEqual(44);
-  expect(gearBox.height).toBeGreaterThanOrEqual(44);
-  await botsGear.click();
-  await expect(browser).toHaveURL(`/b/${bot.id}/bot`);
-  await expect(screen.getByRole("link", /Automations/)).toBeVisible();
-  await app.open("/bots");
+  // Phone /bots stays clean without per-row settings gears.
+  await expect(browser.locator(`main a[href="/b/${bot.id}/bot"]`)).toHaveCount(0);
   await expect(tabs.getByRole("link", /^Board, .+ attention$/)).toBeVisible();
   await tabs.getByRole("link", /^Board, .+ attention$/).click();
   await expect(tabs.getByRole("link", "Board", { exact: true })).toBeVisible();

@@ -115,11 +115,12 @@ the Chat header is a single non-interactive row (`Bot avatar + Bot name` on
 Main, `Bot avatar + current Session title` on other sessions) with no secondary
 Task context bar and a single trailing `More` menu holding only `Board` (which
 opens the shared `SessionRail` bottom sheet with `+` New task/session and
-`Back to Main`), `Artifacts` (sole phone entry to `/artifacts`), and
-`Desktop` / `Hide desktop` (accessible name `Remote desktop` /
+`Back to Main`), `Settings` (accessible name `Bot settings`, with unsaved-draft
+dot and `Automations` inside), `Artifacts` (sole phone entry to `/artifacts`),
+and `Desktop` / `Hide desktop` (accessible name `Remote desktop` /
 `Hide remote desktop`) only when the effective Runner is online/available
-(including `local`) or already open. Phone `/bots` rows keep the 44px
-`Bot settings` gear button (with unsaved-draft dot and `Automations` inside).
+(including `local`) or already open. Phone `/bots` rows omit per-row settings
+gears (desktop `/bots` keeps them).
 Artifacts opens `/artifacts?bot=<current Bot>`. The Workspace sidebar opens
 the shared `/artifacts` directory. On Bot sub-pages the header shows a breadcrumb instead of the
 Chat title trigger or rail toggle and omits chat-only actions.

@@ -314,22 +314,24 @@ test("shows an unsaved instructions draft on the mobile Bot menu", async ({ app,
     await screen.getByRole("link", "Back", { exact: true }).tap();
     await expect(browser).toHaveURL(`/b/${id}`);
 
-    // The phone header has no standalone Session artifacts button and keeps Bot settings out of
-    // the minimal More menu; phone /bots exposes the 44px Bot settings gear with the unsaved draft dot.
+    // The phone header has no standalone Session artifacts button; its minimal More menu marks the
+    // unsaved draft on Settings (Bot settings), phone /bots omits per-row gears, and desktop /bots keeps them.
     const artifacts = browser.locator("main").getByRole("button", "Session artifacts", { exact: true });
     await expect(artifacts).toHaveCount(0);
     const more = screen.getByRole("button", "More", { exact: true });
     await expect(more).toHaveCount(1);
     await more.tap();
-    await expect(screen.getByRole("menuitem", /Bot settings/)).toHaveCount(0);
+    const botSettingsItem = screen.getByRole("menuitem", "Bot settings", { exact: true });
+    await expect(botSettingsItem).toBeVisible();
+    await expect(botSettingsItem).toHaveText("Settings");
+    await expect(botSettingsItem.getByRole("img", "Unsaved draft", { exact: true })).toBeVisible();
     await browser.keyboard.press("Escape");
     await screen.getByRole("link", "Back to Bots", { exact: true }).tap();
     await expect(browser).toHaveURL("/bots");
-    const botsSettingsLink = screen.getByRole("link", `Bot settings for ${name}`);
+    await expect(browser.locator(`main a[href="/b/${id}/bot"]`)).toHaveCount(0);
+    await browser.setViewport({ width: 800, height: 720 });
+    const botsSettingsLink = browser.locator(`main a[href="/b/${id}/bot"]`);
     await expect(botsSettingsLink).toBeVisible();
-    const gearBox = (await botsSettingsLink.boundingBox())!;
-    expect(gearBox.width).toBeGreaterThanOrEqual(44);
-    expect(gearBox.height).toBeGreaterThanOrEqual(44);
     await expect(botsSettingsLink.getByRole("img", "Unsaved draft", { exact: true })).toBeVisible();
   } finally {
     await fetch(`${dex}/api/bots/${id}`, { method: "DELETE" });

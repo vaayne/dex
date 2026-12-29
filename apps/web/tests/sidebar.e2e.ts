@@ -33,7 +33,7 @@ test("phone Back returns from Chat to the Bots tab", async ({ app, browser, scre
   await expect(tabs).toBeVisible();
 });
 
-test("phone Chat keeps minimal More menu for Board and Artifacts, and /bots exposes Bot settings", async ({
+test("phone Chat keeps minimal More menu for Board, Settings, and Artifacts", async ({
   app,
   browser,
   screen,
@@ -54,10 +54,11 @@ test("phone Chat keeps minimal More menu for Board and Artifacts, and /bots expo
   await expect(browser).toHaveURL(/\/artifacts\?bot=default$/);
   await browser.evaluate(() => history.back());
   await expect(browser).toHaveURL(session);
-  await screen.getByRole("link", "Back to Bots").click();
-  await expect(browser).toHaveURL("/bots");
-  await screen.getByRole("link", "Bot settings for Dex").click();
+  await more.click();
+  await screen.getByRole("menuitem", "Bot settings").click();
   await expect(browser).toHaveURL("/b/default/bot");
+  await browser.evaluate(() => history.back());
+  await expect(browser).toHaveURL(session);
 });
 
 test("opens shared Artifacts from the Workspace after visiting Bot Artifacts", async ({

@@ -14,7 +14,7 @@ import type { BotSettings as Settings } from "../lib/bot-scope";
 import { BotContext, useBotSettings, useBotId } from "../lib/bot-scope";
 import { Link, Outlet, useNavigate, useParams, useRouterState } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Files, Monitor, MoreHorizontal, PanelRight } from "lucide-react";
+import { Files, Monitor, MoreHorizontal, PanelRight, Settings as SettingsIcon } from "lucide-react";
 
 import {
   getMainSessionOptions,
@@ -66,6 +66,8 @@ import {
 } from "../lib/session-switcher";
 import { effectiveSessionRunner } from "../lib/workdir";
 import { BotAvatar } from "./bot-avatar";
+import { useApp } from "../lib/app-state";
+import { instructionsDirty } from "../lib/instructions";
 import { useNativeBackOverlay } from "../lib/native-host";
 import { useNavigation } from "../lib/navigation-model";
 import { Failure, Loading } from "./feedback";
@@ -172,6 +174,7 @@ function BotPane({
   mainId?: number;
 }) {
   const { phone, registerSessionRail, reportDockedBoard } = useContext(ShellContext);
+  const { draft } = useApp();
   const { model: navModel, attention: attentionCount } = useNavigation();
   const botId = useBotId();
   const navigate = useNavigate();
@@ -589,6 +592,7 @@ function BotPane({
   const botThinking =
     navModel.bots.find((entry) => entry.id === botId)?.status === "working" || Boolean(shown?.busy);
 
+  const botDirty = instructionsDirty(draft, settings.bot);
   const mobileHeaderTitle = isMain ? settings.bot.name : sessionTitle;
 
   const phoneDesktopMenuVisible =
@@ -788,7 +792,7 @@ function BotPane({
                         className="relative size-11 shrink-0 text-muted-foreground hover:text-foreground"
                       >
                         <MoreHorizontal className="size-4" aria-hidden />
-                        {!sessionsShown && attentionCount > 0 ? (
+                        {botDirty || (!sessionsShown && attentionCount > 0) ? (
                           <span
                             aria-hidden
                             className="absolute top-2.5 right-2.5 size-1.5 rounded-full bg-orange-solid"
@@ -813,6 +817,21 @@ function BotPane({
                           {Math.min(attentionCount, 99)}
                           {attentionCount > 99 ? "+" : ""}
                         </span>
+                      ) : null}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      className={menuItemClass}
+                      aria-label="Bot settings"
+                      onClick={() => void navigate({ to: "/b/$botId/bot", params: { botId } })}
+                    >
+                      <SettingsIcon className="size-4" aria-hidden />
+                      <span className="flex-1">Settings</span>
+                      {botDirty ? (
+                        <span
+                          role="img"
+                          aria-label="Unsaved draft"
+                          className="size-1.5 shrink-0 rounded-full bg-orange-solid"
+                        />
                       ) : null}
                     </DropdownMenuItem>
                     <DropdownMenuItem

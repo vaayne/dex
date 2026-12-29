@@ -150,12 +150,13 @@ the header `Board` button or `⌘⌥B`; wide desktop keeps the `PanelRight` rail
 toggle button (beside `Remote desktop` when available) with no `More` menu.
 Phones keep a single trailing `More (…)` trigger on Chat whose minimal menu
 holds only `Board` (opening the shared `SessionRail` bottom sheet, which owns
-`+` New task/session and `Back to Main`), `Artifacts` (sole phone navigation
-entry to `/artifacts`), and `Desktop` / `Hide desktop` (accessible name
-`Remote desktop` / `Hide remote desktop`) only when the effective Runner is
-online/available (including `local`) or already open. Bot settings (with
-unsaved-draft dot and `Automations` inside) live on the `/bots` list gear
-button (44px on phones).
+`+` New task/session and `Back to Main`), `Settings` (accessible name
+`Bot settings`, with unsaved-draft dot and `Automations` inside Bot settings),
+`Artifacts` (sole phone navigation entry to `/artifacts`), and `Desktop` /
+`Hide desktop` (accessible name `Remote desktop` / `Hide remote desktop`) only
+when the effective Runner is online/available (including `local`) or already
+open. Phone `/bots` rows stay clean without per-row settings gears (desktop
+`/bots` keeps its settings gear).
 The Work header contains a single shared Bot filter and create button across
 desktop docked rails, narrow drawers, and phone sheets (differing only in
 container, responsive touch targets, safe area, and close behavior). Search
@@ -694,12 +695,13 @@ sets the order of the shell and workspace changes.
   right.
   The minimal `More` menu on phones keeps only `Board` (opening the shared
   `SessionRail` in a bottom sheet, which provides `+` New task/session and
-  `Back to Main`), `Artifacts` (kept as the sole phone navigation entry to
-  `/artifacts`), and `Desktop` / `Hide desktop` (accessible name
-  `Remote desktop` / `Hide remote desktop`) only when the effective Runner is
-  online/available (including `local`) or already open to hide. Each Bot row on
-  `/bots` shows a 44px `Bot settings` gear button (with the unsaved-draft dot
-  and `Automations` inside Bot settings). Desktop keeps its original
+  `Back to Main`), `Settings` (accessible name `Bot settings`, unsaved-draft
+  dot, and `Automations` inside Bot settings), `Artifacts` (kept as the sole
+  phone navigation entry to `/artifacts`), and `Desktop` / `Hide desktop`
+  (accessible name `Remote desktop` / `Hide remote desktop`) only when the
+  effective Runner is online/available (including `local`) or already open to
+  hide. Phone `/bots` rows stay free of per-row settings gear buttons (desktop
+  `/bots` keeps its settings gear). Desktop keeps its original
   `PanelRight` / `Board` header toggle with no `More` menu. Show one
   `+` (`Create Bot`) on the Bots root header. Mobile Web also shows Search in
   the Bots header. Place the Bot list directly below the filter. On phones,
@@ -788,11 +790,12 @@ sets the order of the shell and workspace changes.
   no `More` menu. On phones, the trailing edge keeps a single `More (…)` menu
   button whose minimal menu holds only `Board` (opening the shared
   `SessionRail` bottom sheet for `+` New task/session and `Back to Main`),
-  `Artifacts` (sole phone entry to `/artifacts`), and `Desktop` / `Hide desktop`
-  (accessible name `Remote desktop` / `Hide remote desktop`) only when the
-  effective Runner is online/available (including `local`) or already open. Bot
-  settings (with unsaved-draft dot and `Automations` inside) remain reachable
-  from the 44px gear button on `/bots`. On Bot sub-pages, show a breadcrumb and
+  `Settings` (accessible name `Bot settings`, with unsaved-draft dot and
+  `Automations` inside), `Artifacts` (sole phone entry to `/artifacts`), and
+  `Desktop` / `Hide desktop` (accessible name `Remote desktop` /
+  `Hide remote desktop`) only when the effective Runner is online/available
+  (including `local`) or already open. Phone `/bots` rows omit per-row settings
+  gears (desktop `/bots` keeps them). On Bot sub-pages, show a breadcrumb and
   omit chat-only actions.
   Use one composer card for all Sessions, including Main, Automations, and child Sessions.
   Keep the area above the card empty when idle. Use it for alerts,

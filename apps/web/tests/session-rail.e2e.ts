@@ -1376,12 +1376,13 @@ test("phone Chat opens shared Board sheet from More, disables header Bot link, a
     const boardItem = screen.getByRole("menuitem", { name: /^Board(?: |$)/ });
     await expect(boardItem).toHaveCount(1);
     await expect(boardItem).toHaveAttribute("aria-expanded", "false");
+    await expect(screen.getByRole("menuitem", "Bot settings")).toBeVisible();
+    await expect(screen.getByRole("menuitem", "Bot settings")).toHaveText("Settings");
     await expect(screen.getByRole("menuitem", "Artifacts")).toBeVisible();
     await expect(screen.getByRole("menuitem", "Remote desktop")).toBeVisible();
     await expect(screen.getByRole("menuitem", { name: /^Sessions$/ })).toHaveCount(0);
     await expect(screen.getByRole("menuitem", "New session")).toHaveCount(0);
     await expect(screen.getByRole("menuitem", "Main chat")).toHaveCount(0);
-    await expect(screen.getByRole("menuitem", "Bot settings")).toHaveCount(0);
     await expect(screen.getByRole("menuitem", "Automations")).toHaveCount(0);
     await browser.keyboard.press("Escape");
 
@@ -1392,15 +1393,14 @@ test("phone Chat opens shared Board sheet from More, disables header Bot link, a
     await expect(browser).toHaveURL(`/b/${bot.id}`);
 
     // Phone Chat header Bot name/avatar has no settings link and clicking it does not navigate;
-    // Bot settings remain reachable from phone /bots via the 44px gear button.
+    // Bot settings remain reachable via More -> Settings (Bot settings).
     await browser.setViewport({ width: 390, height: 844 });
     await app.open(`/b/${bot.id}`);
     await expect(screen.getByRole("link", `Bot settings for ${bot.name}`)).toHaveCount(0);
     await browser.locator(".dex-chat-titlebar").getByText(bot.name, { exact: true }).click();
     await expect(browser).toHaveURL(`/b/${bot.id}`);
-    await screen.getByRole("link", "Back to Bots").click();
-    await expect(browser).toHaveURL("/bots");
-    await screen.getByRole("link", `Bot settings for ${bot.name}`).click();
+    await screen.getByRole("button", "More", { exact: true }).click();
+    await screen.getByRole("menuitem", "Bot settings").click();
     await expect(browser).toHaveURL(`/b/${bot.id}/bot`);
     await screen.getByRole("link", "Back").click();
     await expect(browser).toHaveURL(`/b/${bot.id}`);
