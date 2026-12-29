@@ -299,6 +299,7 @@ export function MachineList({
   filter,
   onFilterChange,
   runners,
+  dockerHostIds,
   observedAt,
   bots,
   version,
@@ -309,6 +310,7 @@ export function MachineList({
   filter: MachineFilter;
   onFilterChange: (filter: MachineFilter) => void;
   runners: Runner[];
+  dockerHostIds?: ReadonlySet<string>;
   observedAt: number;
   bots: Map<string, Bot[]>;
   version?: string;
@@ -333,10 +335,11 @@ export function MachineList({
 
   function row(host: Machine) {
     const { id, name, env, system, online, reading, stale, issues, message } = host;
+    const isDockerOnly = Boolean(dockerHostIds?.has(id));
     const Icon = !env ? Monitor : system.startsWith("Linux") ? Server : Laptop;
     const users = bots.get(id) ?? [];
-    const action = online ? "desktop" : "install";
-    const title = online ? "Desktop" : "Install command";
+    const action = isDockerOnly ? undefined : online ? "desktop" : "install";
+    const title = isDockerOnly ? "Docker settings" : online ? "Desktop" : "Install command";
 
     return (
       <div
@@ -361,7 +364,7 @@ export function MachineList({
             <Icon />
           </span>
           <span className="flex min-w-0 flex-1 flex-col gap-1">
-            <span className="flex items-center gap-1">
+            <span className="flex flex-wrap items-center gap-1">
               <span className="truncate font-semibold">{name}</span>
               <StatusBadge
                 status={online ? "done" : "offline"}
@@ -369,6 +372,9 @@ export function MachineList({
                 size="sm"
                 label={online ? "Online" : "Offline"}
               />
+              {isDockerOnly ? (
+                <StatusBadge status="done" tone="neutral" size="sm" label="Docker only" />
+              ) : null}
             </span>
             <span className="text-xs font-normal text-muted-foreground">
               {[system, env?.config.transport === "tailcat" ? "Tailcat" : null].filter(Boolean).join(" · ")}

@@ -22,41 +22,40 @@ image ID and never pulls an image during provisioning.
    that containers can reach. Treat any legacy Bot with access to Local or an
    equivalent control-host shell as an Owner-trusted Bot. The control process
    and Local execution can use the same OS identity.
-4. In **Settings → Runners**, under **Docker Hosts**, choose **Set up Docker
-   host** (or **Add Docker host**) and follow the guided steps:
-   - Choose an unpaired HTTPS Outbound Runner or create a new dedicated Linux
-     host directly in the flow. Dex reserves the host for Docker management
-     before issuing any pairing code, and never converts an already-paired
-     ordinary machine automatically.
-   - Copy the local image build command (`mise run docker:build-runner` or
-     `mise run docker:build-runner dex`), run it on the dedicated Linux host
-     from the matching Dex checkout, and paste the full `sha256:…` image ID
-     along with the HTTPS origin that containers use to reach Dex.
-   - Save the host, then use the guided pairing step to issue and copy the
-     one-time pairing command and run it on the dedicated Linux host as the
-     rootless Docker user. No manual API calls are required.
-5. Wait for the host to come online and pass the automatic host-side check
-   (**Host checks passed**: current Linux `dex-agent`, dedicated rootless Docker
-   daemon, and pinned local image present). Host checks only verify prerequisites
-   on that Linux host. Creating a Task does not test the configured HTTPS origin
-   yet; when multiple online hosts exist, starting delivery selects the
-   least-loaded host, so confirm the assigned host after the Task starts. You
-   can also run **Check host** or **Edit** later from **Settings → Runners**,
-   resume pairing for an unpaired offline host with **Pair host**, or view
-   reconnection guidance for an already-paired offline host with **Reconnect**
-   (Dex never revokes an existing credential automatically). Once host checks
-   pass, use **Create ephemeral task** to create a Task on the Board. Set
-   `DOCKER_HOST` for the management agent if its Docker CLI does not use the
-   dedicated socket by default. Keep the Docker CLI and its configuration under
-   Owner control.
+4. In **Settings → Runners**, open an eligible Linux HTTPS Outbound Runner
+   (new or already paired) and set **Execution mode** to **Docker only**:
+   - Dex checks conversion safety in place before enabling Docker-only mode: the
+     Runner must have no pending turns, no active monitors, and no bound Bots,
+     CLI/OAR Providers, or Automations.
+   - Enabling Docker-only mode on an already-paired Linux Runner reuses its
+     existing pairing credential. The Runner must be online so Dex can verify
+     the current Linux `dex-agent`, dedicated rootless Docker daemon, and pinned
+     local `sha256:…` image ID before saving.
+   - If the local image is not yet built, copy the build command
+     (`mise run docker:build-runner` or `mise run docker:build-runner dex`)
+     directly in the Runner drawer, run it on the Linux host inside the matching
+     Dex checkout, and paste the full `sha256:…` image ID along with the HTTPS
+     origin that containers use to reach Dex.
+   - Once saved as **Docker only**, the host is reserved for ephemeral Task
+     containers. Ordinary Sessions, tools, explicit IDs, default bindings, and
+     CLI providers are blocked at both the application and database layers.
+5. Host checks (**Host checks passed**) only verify host-side prerequisites
+   (no conflicting bindings, Linux `dex-agent`, rootless Docker, and pinned
+   local image). Container callback to the configured HTTPS origin is verified
+   when a Task pinned to that Runner starts delivery. Set `DOCKER_HOST` for the
+   management agent if its Docker CLI does not use the dedicated socket by
+   default. Keep the Docker CLI and its configuration under Owner control.
 
-Dex keeps a management host reserved after configuration. If an already-paired
-offline host lost its local credential, open **Reconnect** in **Settings →
-Runners → Docker Hosts** to confirm revoking its credential, then request a new
-pairing command manually (Dex never revokes or issues a new code automatically).
-You can also use the Outbound Runner pairing API directly. Keep the same Docker
-daemon and data store when you renew. Destroy its managed Runners before you
-replace the daemon or move the registration to another host.
+To switch a Docker-only Runner back to **Direct** mode, destroy all active
+Docker instances on that host and finish or cancel any Tasks pinned to it, then
+change **Execution mode** to **Direct** and save.
+
+If an already-paired offline Docker-only Runner lost its local credential, use
+**Revoke machine** inside its Runner drawer in **Settings → Runners** and
+confirm the same-host/same-daemon warning, then request a new install command
+manually (Dex never revokes or issues a new code automatically). Keep the same
+Docker daemon and data store when you renew. Destroy its managed Runners before
+you replace the daemon or move the registration to another host.
 
 A shell with the daemon owner's UID can use the rootless Docker socket directly.
 A Dex policy check cannot stop a process that already has that OS access.
@@ -68,15 +67,16 @@ compromised, treat all of its containers as compromised.
 
 Use the following Owner endpoints under `/api/settings/docker-runners`.
 
-| Request                                                                                  | Result                                                                                               |
-| ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `GET /hosts`                                                                             | Lists configured hosts and HTTPS Outbound Runner candidates that have never received a pairing code. |
-| `PUT /hosts/{runnerId}` with `{"imageId":"sha256:…","origin":"https://dex.example.org"}` | Configures a management host.                                                                        |
-| `POST /hosts/{runnerId}/check`                                                           | Verifies online status, current Linux `dex-agent`, rootless Docker, and pinned local image presence. |
-| `POST /` with `{"hostId":"<management-runner-id>"}`                                      | Creates the outbound Runner and its container.                                                       |
-| `GET /` or `GET /{runnerId}`                                                             | Reads the stored identity, operation phase, inspected container state and agent status.              |
-| `POST /{runnerId}/stop` or `POST /{runnerId}/start`                                      | Stops or starts the same container.                                                                  |
-| `DELETE /{runnerId}`                                                                     | Revokes the device identity and removes the container and its data, including during active work.    |
+| Request                                                                                  | Result                                                                                                      |
+| ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `GET /hosts`                                                                             | Lists configured hosts and HTTPS Outbound Runner candidates that have never received a pairing code.        |
+| `PUT /hosts/{runnerId}` with `{"imageId":"sha256:…","origin":"https://dex.example.org"}` | Configures an eligible Linux Outbound Runner as Docker-only (verifies conversion safety and prerequisites). |
+| `DELETE /hosts/{runnerId}`                                                               | Switches a Docker-only Runner back to Direct mode when it has no active instances or pinned Tasks.          |
+| `POST /hosts/{runnerId}/check`                                                           | Verifies conversion blockers, online status, Linux `dex-agent`, rootless Docker, and pinned image.          |
+| `POST /` with `{"hostId":"<management-runner-id>"}`                                      | Creates the outbound Runner and its container.                                                              |
+| `GET /` or `GET /{runnerId}`                                                             | Reads the stored identity, operation phase, inspected container state and agent status.                     |
+| `POST /{runnerId}/stop` or `POST /{runnerId}/start`                                      | Stops or starts the same container.                                                                         |
+| `DELETE /{runnerId}`                                                                     | Revokes the device identity and removes the container and its data, including during active work.           |
 
 **Active Docker Instances** in Settings shows each instance, its host, and
 its phase, container state, and agent status. **Destroy** asks for confirmation
@@ -159,12 +159,17 @@ resources and does not prune the daemon.
 ## Task ephemeral Runners
 
 The Owner can enable a temporary workspace with `ephemeralRunner` on
-`POST /api/tasks`. Set `enabled: true`, optionally set an absolute Linux
+`POST /api/tasks`. Set `enabled: true`, optionally set `hostId` to pin a
+specific configured Docker-only Runner, optionally set an absolute Linux
 `workdir`, and list review Bots in `collaboratorBotIds`. The default path
 is `/home/dex/workspace`. A path cannot contain a `..` segment.
 
-Starting delivery selects an online configured Docker host with the fewest
-creating and ready instances. Dex creates the directory as UID 10001.
+In the Board New Task dialog, selecting a Docker-only Runner pins `hostId` to
+that Runner. Starting delivery always creates the container on that pinned
+Runner; if it is offline or provisioning fails, delivery fails without
+reassigning to another machine or falling back to Direct execution. If `hostId`
+is omitted via the API, delivery selects an online configured Docker host with
+the fewest creating and ready instances. Dex creates the directory as UID 10001.
 The delivery Session can use `session_new` to open a child in the workspace.
 The Assignee's Main can use `session_new` with `taskKey` to open a review
 Session for a Task it manages. Each authorized Session in that generation

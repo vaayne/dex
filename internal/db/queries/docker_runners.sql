@@ -26,10 +26,20 @@ SELECT EXISTS (
 
 -- name: ConfigureDockerHost :execrows
 INSERT INTO docker_runner_hosts (runner_id, image_id, origin)
-SELECT @runner_id, @image_id, @origin
-WHERE EXISTS(SELECT 1 FROM docker_runner_hosts WHERE runner_id = @runner_id)
-   OR NOT EXISTS(SELECT 1 FROM runner_pairing WHERE runner_id = @runner_id)
+VALUES (@runner_id, @image_id, @origin)
 ON CONFLICT(runner_id) DO UPDATE SET image_id = excluded.image_id, origin = excluded.origin;
+
+-- name: DeleteDockerHost :execrows
+DELETE FROM docker_runner_hosts WHERE runner_id = ?;
+
+-- name: DockerHostConversionState :one
+SELECT
+    EXISTS(SELECT 1 FROM docker_runner_hosts h WHERE h.runner_id = @runner_id) AS already_docker,
+    EXISTS(SELECT 1 FROM runner_pairing p WHERE p.runner_id = @runner_id AND p.credential_digest <> '') AS paired,
+    (SELECT count(*) FROM bots b WHERE b.runner_id = @runner_id) AS bound_bots,
+    (SELECT count(*) FROM providers pr WHERE pr.runner_id = @runner_id) AS bound_providers,
+    (SELECT count(*) FROM automations a WHERE a.runner_id = @runner_id) AS bound_automations,
+    (SELECT count(*) FROM docker_runners d WHERE d.host_id = @runner_id) AS instance_count;
 
 -- name: GetDockerRunner :one
 SELECT * FROM docker_runners WHERE runner_id = ?;

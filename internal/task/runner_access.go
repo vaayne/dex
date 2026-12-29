@@ -15,6 +15,7 @@ import (
 const defaultTaskRunnerWorkdir = "/home/dex/workspace"
 
 type EphemeralRunnerConfig struct {
+	HostID             string
 	Workdir            string
 	CollaboratorBotIDs []string
 }
@@ -30,7 +31,18 @@ func (l *Ledger) configureEphemeralRunner(ctx context.Context, actor Actor, task
 	if !path.IsAbs(workdir) || strings.ContainsRune(workdir, 0) || strings.Contains(workdir+"/", "/../") {
 		return fmt.Errorf("%w: workdir must be absolute and contain no parent segments", ErrInvalid)
 	}
-	if err := l.q.CreateTaskEphemeralConfig(ctx, sqlc.CreateTaskEphemeralConfigParams{TaskID: task.ID, Workdir: workdir}); err != nil {
+	hostID := strings.TrimSpace(config.HostID)
+	if hostID != "" {
+		if _, err := l.q.GetDockerHost(ctx, hostID); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return fmt.Errorf("%w: hostId must identify a configured Docker-only Runner", ErrInvalid)
+			}
+			return err
+		}
+	}
+	if err := l.q.CreateTaskEphemeralConfig(ctx, sqlc.CreateTaskEphemeralConfigParams{
+		TaskID: task.ID, Workdir: workdir, HostID: hostID,
+	}); err != nil {
 		return err
 	}
 	for _, id := range config.CollaboratorBotIDs {

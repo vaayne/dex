@@ -243,7 +243,7 @@ func TestUserDockerRunners(t *testing.T) {
 	a, c := create(), create()
 	d.must(t, http.MethodGet, dockerAPI+"/hosts", nil, &hosts)
 	if len(hosts.Candidates) != 0 || len(hosts.Hosts) != 1 || hosts.Hosts[0] != (api.DockerRunnerHost{
-		RunnerId: host.envID, Name: "Dedicated Docker manager", Online: true,
+		RunnerId: host.envID, Name: "Dedicated Docker manager", Online: true, Paired: true,
 		ImageId: image, Origin: hostOrigin, InstanceCount: 2,
 	}) {
 		t.Fatalf("configured Docker hosts = %+v", hosts)
@@ -355,6 +355,68 @@ exec "$REAL_DOCKER" "$@"
 	}
 	lessBusyShell := map[string]string{"PATH": lessBusy.state + string(os.PathListSeparator) + os.Getenv("PATH"), "REAL_DOCKER": realDocker}
 	connectHost(lessBusy, lessBusyShell)
+
+	if !t.Run("Paired online Linux Runner converts to Docker-only in place and switches back to Direct", func(t *testing.T) {
+		inPlace := addMachine(t, d, "In-Place Paired Linux Runner")
+		enroll := exec.CommandContext(t.Context(), agent, "enroll", "-state", inPlace.state, "-id", inPlace.envID, "-url", server.URL)
+		enroll.Env, enroll.Stdin = agentEnv, strings.NewReader(inPlace.issue(d)+"\n")
+		if out, err := enroll.CombinedOutput(); err != nil {
+			t.Fatalf("in-place agent enrollment failed: %v\n%s", err, out)
+		}
+		device, err := os.ReadFile(filepath.Join(inPlace.state, "device.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var identity struct {
+			Token string `json:"token"`
+		}
+		if err := json.Unmarshal(device, &identity); err != nil || identity.Token == "" {
+			t.Fatal("in-place agent identity missing")
+		}
+		inPlace.token = identity.Token
+		connectHost(inPlace, nil)
+
+		var preCheck api.DockerRunnerHostCheck
+		d.must(t, http.MethodPost, dockerAPI+"/hosts/"+inPlace.envID+"/check", map[string]string{"imageId": image}, &preCheck)
+		if !preCheck.Ready || !preCheck.Online || !preCheck.Paired || preCheck.Configured || !preCheck.LinuxAgent || !preCheck.RootlessDocker || !preCheck.ImagePresent || len(preCheck.Blockers) != 0 {
+			t.Fatalf("in-place preCheck = %+v; want ready paired unconfigured host", preCheck)
+		}
+
+		// Enable Docker-only in place reusing the existing pairing credential.
+		d.must(t, http.MethodPut, dockerAPI+"/hosts/"+inPlace.envID, map[string]string{"imageId": image, "origin": hostOrigin}, nil)
+		var postCheck api.DockerRunnerHostCheck
+		d.must(t, http.MethodPost, dockerAPI+"/hosts/"+inPlace.envID+"/check", nil, &postCheck)
+		if !postCheck.Ready || !postCheck.Configured || !postCheck.Paired {
+			t.Fatalf("in-place postCheck = %+v; want ready configured paired host", postCheck)
+		}
+
+		// Clean host with no instances or pinned Tasks can switch back to Direct.
+		d.must(t, http.MethodDelete, dockerAPI+"/hosts/"+inPlace.envID, nil, nil, http.StatusNoContent)
+	}) {
+		return
+	}
+
+	if !t.Run("Pinned hostId executes strictly on the selected Docker Runner even when another host is less loaded", func(t *testing.T) {
+		pinnedCoder := newBot("Pinned Task Coder")
+		bind(pinnedCoder, "local", "", http.StatusOK)
+		var pinnedTask api.TaskSummary
+		d.must(t, http.MethodPost, "/api/tasks", map[string]any{
+			"title": "Pinned Busy Host Task", "status": "in_progress", "assigneeBotId": pinnedCoder,
+			"ephemeralRunner": map[string]any{"enabled": true, "hostId": host.envID, "workdir": "/home/dex/pinned"},
+		}, &pinnedTask, http.StatusCreated)
+		var workspace api.TaskEphemeralRunner
+		d.must(t, http.MethodGet, "/api/tasks/"+pinnedTask.Key+"/ephemeral-runner", nil, &workspace)
+		if workspace.HostId == nil || *workspace.HostId != host.envID {
+			t.Fatalf("pinned workspace hostId = %v, want %s", workspace.HostId, host.envID)
+		}
+		if workspace.Lease == nil || workspace.Lease.HostId != host.envID || workspace.Lease.Phase != "ready" {
+			t.Fatalf("pinned Task executed on %+v, want strictly %s (even though %s is less loaded)", workspace.Lease, host.envID, lessBusy.envID)
+		}
+		d.must(t, http.MethodDelete, "/api/tasks/"+pinnedTask.Key+"/ephemeral-runner", nil, nil, http.StatusNoContent)
+	}) {
+		return
+	}
+
 	if !t.Run("Task leases share only authorized Sessions and reap on review or deletion", func(t *testing.T) {
 		coder, reviewer := newBot("Task Coder"), newBot("Task Reviewer")
 		// New Bots inherit the default Bot's isolated Docker selection. Use Local

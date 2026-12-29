@@ -31,6 +31,7 @@ const hosts: DockerRunnerHostList = {
       runnerId: hostId,
       name: "Build Host",
       online: true,
+      paired: true,
       instanceCount: 1,
       imageId: `sha256:${"a8f3c6b7".repeat(8)}`,
       origin: "https://dex.example.test",
@@ -39,7 +40,6 @@ const hosts: DockerRunnerHostList = {
   candidates: [],
 };
 
-const switchLabel = "Run in ephemeral Docker container";
 const width = { desktop: 1280, mobile: 390 };
 const height = { desktop: 900, mobile: 844 };
 
@@ -186,7 +186,7 @@ test("Owner creates an ephemeral Task and manages its container from Task Detail
     await page.getByRole("button", { name: "New task", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "New task" });
     await dialog.getByLabel("Task title").fill(title);
-    await dialog.getByRole("switch", { name: switchLabel }).click();
+    await dialog.getByLabel("Runner").selectOption(hostId);
     expect(await dialog.getByLabel("Workdir").inputValue()).toBe(workdir);
     await dialog.getByLabel("Workdir").fill(releaseWorkdir);
     await dialog.getByRole("checkbox", { name: reviewer.name }).check();
@@ -208,7 +208,7 @@ test("Owner creates an ephemeral Task and manages its container from Task Detail
       title,
       assigneeBotId: "default",
       status: "ready",
-      ephemeralRunner: { enabled: true, workdir: releaseWorkdir, collaboratorBotIds: [reviewer.id] },
+      ephemeralRunner: { enabled: true, hostId, workdir: releaseWorkdir, collaboratorBotIds: [reviewer.id] },
     });
     await dialog.waitFor({ state: "hidden" });
     await expect
@@ -231,7 +231,7 @@ test("Owner creates an ephemeral Task and manages its container from Task Detail
       title,
       assigneeBotId: reviewer.id,
       status: "ready",
-      ephemeralRunner: { enabled: true, workdir: releaseWorkdir, collaboratorBotIds: [] },
+      ephemeralRunner: { enabled: true, hostId, workdir: releaseWorkdir, collaboratorBotIds: [] },
     });
     await reassigned.waitFor({ state: "hidden" });
 
@@ -413,7 +413,7 @@ test("403 hides the container switch and leaves ordinary Task creation available
     const open = page.getByRole("button", { name: "New task", exact: true });
     const dialog = page.getByRole("dialog", { name: "New task" });
     await open.click();
-    await dialog.getByRole("switch", { name: switchLabel }).click();
+    await dialog.getByLabel("Runner").selectOption(hostId);
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await dialog.waitFor({ state: "hidden" });
     reopen = true;
@@ -421,7 +421,7 @@ test("403 hides the container switch and leaves ordinary Task creation available
       page.waitForRequest((req) => req.url().endsWith("/docker-runners/hosts")),
       open.click(),
     ]);
-    const duringCheck = await dialog.getByRole("switch", { name: switchLabel }).count();
+    const duringCheck = await dialog.getByLabel("Runner").count();
 
     const denied = page.waitForResponse(
       (response) => response.url().endsWith("/docker-runners/hosts") && response.status() === 403,
@@ -431,7 +431,7 @@ test("403 hides the container switch and leaves ordinary Task creation available
     await denied;
     expect(duringCheck).toBe(0);
     await dialog.getByLabel("Task title").fill("Ordinary Board task");
-    expect(await dialog.getByRole("switch", { name: switchLabel }).count()).toBe(0);
+    expect(await dialog.getByLabel("Runner").count()).toBe(0);
     expect(await dialog.getByRole("alert").count()).toBe(0);
 
     const request = page.waitForRequest(
@@ -487,12 +487,12 @@ test("Owner can save an ephemeral Ready Task after a failed host check with zero
       const open = page.getByRole("button", { name: "New task", exact: true });
       const dialog = page.getByRole("dialog", { name: "New task" });
       await open.click();
-      await dialog.getByRole("switch", { name: switchLabel }).click();
+      await dialog.getByLabel("Runner").selectOption(hostId);
       await dialog.getByRole("button", { name: "Cancel" }).click();
       await dialog.waitFor({ state: "hidden" });
       hostResult = "error";
       await open.click();
-      await dialog.getByRole("alert").getByText("Could not check Docker hosts").waitFor();
+      await dialog.getByRole("alert").getByText("Could not load Docker Runners").waitFor();
       const create = dialog.getByRole("button", { name: "Create task" });
       await dialog.getByLabel("Task title").fill("Keep working after the host check");
 
@@ -508,13 +508,24 @@ test("Owner can save an ephemeral Ready Task after a failed host check with zero
       });
       await page.getByRole("link", { name: /Keep working after the host check/ }).waitFor();
 
+      const createdRunner = await page.request.post("/api/settings/runners", {
+        data: { id: hostId, name: "Build Host", kind: "runner", config: {} },
+      });
+
+      expect(createdRunner.status()).toBe(201);
+
+      const configuredHost = await page.request.put(`/api/settings/docker-runners/hosts/${hostId}`, {
+        data: { imageId: `sha256:${"a8f3c6b7".repeat(8)}`, origin: "https://dex.example.test" },
+      });
+
+      expect(configuredHost.status()).toBe(200);
+
       await open.click();
       await dialog.getByLabel("Task title").fill("Test the container setup");
-      await dialog.getByRole("alert").getByText("Could not check Docker hosts").waitFor();
+      await dialog.getByRole("alert").getByText("Could not load Docker Runners").waitFor();
       hostResult = "live";
       await dialog.getByRole("button", { name: "Try again" }).click();
-      await dialog.getByRole("switch", { name: switchLabel }).click();
-      await dialog.getByRole("link", { name: "Settings → Runners" }).waitFor();
+      await dialog.getByLabel("Runner").selectOption(hostId);
 
       const saved = page.waitForResponse(
         (response) =>
@@ -530,7 +541,7 @@ test("Owner can save an ephemeral Ready Task after a failed host check with zero
         title: "Test the container setup",
         assigneeBotId: "default",
         status: "ready",
-        ephemeralRunner: { enabled: true, workdir, collaboratorBotIds: [] },
+        ephemeralRunner: { enabled: true, hostId, workdir, collaboratorBotIds: [] },
       });
       await page
         .getByRole("region", { name: "Up Next", exact: true })
@@ -541,6 +552,7 @@ test("Owner can save an ephemeral Ready Task after a failed host check with zero
       expect(workspace.status()).toBe(200);
       expect(await workspace.json()).toEqual({
         enabled: true,
+        hostId,
         workdir,
         collaboratorBotIds: [],
       });

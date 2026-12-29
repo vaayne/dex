@@ -226,20 +226,18 @@ const board = createRoute({
   validateSearch: z.object({
     bot: z.string().optional().catch(undefined),
     q: z.union([z.string(), z.number(), z.boolean()]).transform(String).optional().catch(undefined),
-    newTask: z.enum(["ephemeral"]).optional().catch(undefined),
   }),
   component: withPagePreload(BoardRoute, BoardPage),
 });
 
 function BoardRoute() {
-  const { bot, q, newTask } = board.useSearch();
+  const { bot, q } = board.useSearch();
   const navigate = board.useNavigate();
 
   return (
     <BoardPage
       initialBot={bot}
       initialQuery={q}
-      initialNewTask={newTask}
       onSearchChange={(patch) =>
         void navigate({
           search: (previous) => ({ ...previous, ...patch }),

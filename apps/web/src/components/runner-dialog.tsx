@@ -3,6 +3,7 @@ import { useMutation } from "@tanstack/react-query";
 import { ArrowLeft, Box, ChevronRight, Laptop, SquareTerminal } from "lucide-react";
 import type {
   Bot,
+  DockerRunnerHost,
   Runner,
   RunnerInput,
   RunnerKind,
@@ -10,13 +11,21 @@ import type {
   SshHostEntry,
 } from "../api/generated/types.gen";
 import {
+  configureDockerRunnerHostMutation,
   createRunnerMutation,
+  disableDockerRunnerHostMutation,
   forgetRunnerHostKeyMutation,
   probeRunnerMutation,
   revokeRunnerMutation,
   updateRunnerMutation,
 } from "../api/generated/@tanstack/react-query.gen";
 import { useApp } from "../lib/app-state";
+import {
+  defaultDockerOrigin,
+  normalizeDockerOrigin,
+  validateDockerImageId,
+  validateDockerOrigin,
+} from "../lib/docker-runners";
 import { refreshRunners } from "../lib/queries";
 import {
   tailcatPath,
@@ -33,6 +42,7 @@ import { Field, RadioSegments } from "./form";
 import { ProbeResultPanel } from "./probe-result-panel";
 import { RunnerDesktop } from "./runner-desktop";
 import { RunnerInstall } from "./runner-install";
+import { RunnerDockerModePanel } from "./runners-docker";
 import { SandboxRunnerFields, useSandboxRunnerForm } from "./runner-sandbox-fields";
 import { SshRunnerFields, useSshRunnerForm } from "./runner-ssh-fields";
 import { SshConfigHosts } from "./runner-ssh-import";
@@ -56,6 +66,10 @@ export function RunnerDialog({
   initialKind,
   initialAction,
   runners,
+  dockerAvailable = false,
+  dockerHost,
+  dockerHostEpoch = 0,
+  onDockerChanged,
   serverVersion,
   users,
   sshHosts,
@@ -73,6 +87,10 @@ export function RunnerDialog({
   initialKind: RunnerKind | null;
   initialAction?: "desktop" | "install";
   runners: readonly Runner[];
+  dockerAvailable?: boolean;
+  dockerHost?: DockerRunnerHost;
+  dockerHostEpoch?: number;
+  onDockerChanged?: () => Promise<void>;
   serverVersion?: string;
   users: readonly Bot[];
   sshHosts: SshHostEntry[];
@@ -98,6 +116,14 @@ export function RunnerDialog({
   );
 
   const tailcat = transport === "tailcat";
+  const dockerEligible = Boolean(existing && kind === "runner" && !tailcat && dockerAvailable);
+  const [dockerMode, setDockerMode] = useState<"direct" | "docker">(dockerHost ? "docker" : "direct");
+  const [dockerImageId, setDockerImageId] = useState(dockerHost?.imageId ?? "");
+
+  const [dockerOrigin, setDockerOrigin] = useState(() =>
+    dockerHost ? dockerHost.origin : defaultDockerOrigin(window.location.origin),
+  );
+
   const [serviceName, setServiceName] = useState(existing?.kind === "runner" ? existing.name : "");
   const [desc, setDesc] = useState(existing?.desc ?? "");
   const [draftTest, setDraftTest] = useState<RunnerTestResult | null>(null);
@@ -157,13 +183,18 @@ export function RunnerDialog({
   const revoke = useMutation({
     ...revokeRunnerMutation(),
     onSuccess: async () => {
-      await refreshRunners();
+      await Promise.all([refreshRunners(), onDockerChanged?.()]);
       setConfirmRevoke(false);
       notify(`Revoked ${existing?.name}.`);
     },
   });
 
-  const pending = create.isPending || update.isPending;
+  const configureDockerHost = useMutation({ ...configureDockerRunnerHostMutation() });
+  const disableDockerHost = useMutation({ ...disableDockerRunnerHostMutation() });
+
+  const pending =
+    create.isPending || update.isPending || configureDockerHost.isPending || disableDockerHost.isPending;
+
   const active = kind === "ssh" ? ssh : sandbox;
   const currentName = kind === "runner" ? serviceName : active.viewProps.name;
   const result = draftTest ?? savedTest;
@@ -183,12 +214,16 @@ export function RunnerDialog({
     }
   }
 
-  function submit() {
+  async function submit() {
     setTried(true);
 
     if (!kind || paired || pending || testPending || descTooLong || idError) return;
 
     if (kind === "runner" ? serviceNameError : active.hasErrors) return;
+
+    if (dockerEligible && dockerMode === "docker") {
+      if (validateDockerImageId(dockerImageId) || validateDockerOrigin(dockerOrigin)) return;
+    }
 
     const fields =
       kind === "runner"
@@ -197,8 +232,49 @@ export function RunnerDialog({
 
     const body: RunnerInput = { ...fields, desc };
 
-    if (existing) update.mutate({ path: { runnerId: existing.id }, body });
-    else create.mutate({ body: runnerId.trim() ? { ...body, id: runnerId.trim() } : body });
+    if (!existing) {
+      create.mutate({ body: runnerId.trim() ? { ...body, id: runnerId.trim() } : body });
+
+      return;
+    }
+
+    configureDockerHost.reset();
+    disableDockerHost.reset();
+
+    if (dockerEligible) {
+      const metaChanged = serviceName.trim() !== existing.name || desc !== (existing.desc ?? "");
+
+      try {
+        if (dockerMode === "docker") {
+          await configureDockerHost.mutateAsync({
+            path: { runnerId: existing.id },
+            body: {
+              imageId: dockerImageId.trim(),
+              origin: normalizeDockerOrigin(dockerOrigin),
+            },
+          });
+        } else if (dockerHost) {
+          await disableDockerHost.mutateAsync({ path: { runnerId: existing.id } });
+        }
+
+        if (metaChanged) {
+          await update.mutateAsync({ path: { runnerId: existing.id }, body });
+
+          return;
+        }
+      } catch {
+        return;
+      }
+
+      onClearTest(existing.id);
+      await Promise.all([refreshRunners(), onDockerChanged?.()]);
+      onClose();
+      notify(`Updated ${existing.name}.`);
+
+      return;
+    }
+
+    update.mutate({ path: { runnerId: existing.id }, body });
   }
 
   function choose(next: RunnerKind | null) {
@@ -420,7 +496,7 @@ export function RunnerDialog({
                 </p>
               ) : null}
               <div className="flex flex-wrap items-center gap-2">
-                {kind === "runner" ? (
+                {kind === "runner" && !dockerHost ? (
                   <Button
                     size="sm"
                     variant="outline"
@@ -472,8 +548,11 @@ export function RunnerDialog({
               }
             />
           ) : null}
-          {create.error || update.error ? (
-            <Failure title="Could not save Runner" error={create.error ?? update.error} />
+          {create.error || update.error || configureDockerHost.error || disableDockerHost.error ? (
+            <Failure
+              title="Could not save Runner"
+              error={create.error ?? update.error ?? configureDockerHost.error ?? disableDockerHost.error}
+            />
           ) : null}
 
           <form
@@ -481,9 +560,25 @@ export function RunnerDialog({
             noValidate
             onSubmit={(event) => {
               event.preventDefault();
-              submit();
+              void submit();
             }}
           >
+            {dockerEligible && existing ? (
+              <RunnerDockerModePanel
+                runnerId={existing.id}
+                online={Boolean(liveMachine?.online)}
+                generation={liveMachine?.generation}
+                existingHost={dockerHost}
+                mode={dockerMode}
+                onModeChange={setDockerMode}
+                imageId={dockerImageId}
+                onImageIdChange={setDockerImageId}
+                origin={dockerOrigin}
+                onOriginChange={setDockerOrigin}
+                tried={tried}
+                epoch={dockerHostEpoch}
+              />
+            ) : null}
             {kind === "ssh" ? (
               <SshRunnerFields
                 controller={ssh}
@@ -551,7 +646,11 @@ export function RunnerDialog({
       {existing && confirmRevoke ? (
         <Confirm
           title={`Revoke ${existing.name}?`}
-          description="Disconnect this Machine and revoke its access to Dex."
+          description={
+            dockerHost
+              ? "Disconnect this Docker-only Runner and revoke its credential. Only re-pair on the same dedicated Linux host with the same rootless Docker daemon and data store. Destroy its managed Docker instances before replacing the daemon or moving to another host. Dex will not issue a new pairing code until you request one."
+              : "Disconnect this Machine and revoke its access to Dex."
+          }
           confirmLabel="Disconnect and revoke"
           pending={revoke.isPending}
           error={revoke.error}

@@ -1,5 +1,12 @@
 -- name: CreateTaskEphemeralConfig :exec
-INSERT INTO task_ephemeral_configs (task_id, workdir) VALUES (?, ?);
+INSERT INTO task_ephemeral_configs (task_id, workdir, host_id) VALUES (?, ?, ?);
+
+-- name: HasActiveTasksForDockerHost :one
+SELECT EXISTS (
+    SELECT 1 FROM task_ephemeral_configs c
+    JOIN tasks t ON t.id = c.task_id
+    WHERE c.host_id = ? AND t.status IN ('ready', 'in_progress', 'in_review')
+);
 
 -- name: GetTaskEphemeralConfig :one
 SELECT * FROM task_ephemeral_configs WHERE task_id = ?;

@@ -1,6 +1,5 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
 import { createTask } from "../api/generated/sdk.gen";
 import type { Bot, TaskCreate } from "../api/generated/types.gen";
@@ -11,45 +10,32 @@ import { AdaptiveOverlay } from "./dialog";
 import { Failure } from "./feedback";
 import { Field, Input, Select } from "./form";
 import { Button } from "./ui/button";
-import { Switch } from "./ui/switch";
 
 export function QuickAddTask({
   bot,
   bots,
   selectionActive = false,
   withDialog = false,
-  initialNewTask,
-  onInitialNewTaskConsumed,
   onCreated,
 }: {
   bot?: string;
   bots: Bot[];
   selectionActive?: boolean;
   withDialog?: boolean;
-  initialNewTask?: "ephemeral";
-  onInitialNewTaskConsumed?: () => void;
   onCreated?: () => void;
 }) {
   const [title, setTitle] = useState("");
   const [selected, setSelected] = useState("");
-  const [dialog, setDialog] = useState(() => Boolean(withDialog && initialNewTask));
-  const [initialEphemeral, setInitialEphemeral] = useState(() => initialNewTask === "ephemeral");
+  const [dialog, setDialog] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const client = useQueryClient();
   const assigneeBotId = selected || bots.find((item) => item.id === bot)?.id || bots[0]?.id || "";
-
-  useEffect(() => {
-    if (!withDialog || !initialNewTask) return;
-
-    onInitialNewTaskConsumed?.();
-  }, [withDialog, initialNewTask, onInitialNewTaskConsumed]);
 
   const create = useMutation({
     mutationFn: (body: TaskCreate) => createTask({ body, throwOnError: true }),
     onSuccess: async () => {
       setTitle("");
       setDialog(false);
-      setInitialEphemeral(false);
       await invalidateTasks(client);
       onCreated?.();
     },
@@ -82,7 +68,6 @@ export function QuickAddTask({
               if (create.isPending) return;
 
               create.reset();
-              setInitialEphemeral(false);
               setDialog(true);
             }}
           >
@@ -132,14 +117,12 @@ export function QuickAddTask({
           bots={bots}
           initialTitle={title}
           initialAssignee={assigneeBotId}
-          initialEphemeral={initialEphemeral}
           pending={create.isPending}
           error={create.error}
           finalFocus={trigger}
           onClose={() => {
             create.reset();
             setDialog(false);
-            setInitialEphemeral(false);
           }}
           onSubmit={submit}
         />
@@ -159,7 +142,6 @@ function NewTaskDialog({
   bots,
   initialTitle,
   initialAssignee,
-  initialEphemeral = false,
   pending,
   error,
   finalFocus,
@@ -169,7 +151,6 @@ function NewTaskDialog({
   bots: Bot[];
   initialTitle: string;
   initialAssignee: string;
-  initialEphemeral?: boolean;
   pending: boolean;
   error: unknown;
   finalFocus: React.RefObject<HTMLButtonElement | null>;
@@ -180,18 +161,19 @@ function NewTaskDialog({
   const [title, setTitle] = useState(initialTitle);
   const [selected, setAssignee] = useState(initialAssignee);
   const assigneeBotId = bots.find((bot) => bot.id === selected)?.id ?? bots[0]?.id ?? "";
-  const [enabled, setEnabled] = useState(initialEphemeral);
+  const [selectedHostId, setSelectedHostId] = useState("");
   const hosts = useTaskDockerHosts();
 
   const configuredHosts =
     hosts.isFetchedAfterMount && hosts.isSuccess && !hosts.isFetching ? hosts.data : undefined;
 
-  if (configuredHosts === null && enabled) setEnabled(false);
+  const selectedHost = configuredHosts?.find((host) => host.runnerId === selectedHostId);
+  const effectiveHostId = selectedHost ? selectedHost.runnerId : "";
+  const enabled = Boolean(effectiveHostId);
 
-  const canSubmit = title.trim() && assigneeBotId && !pending && (!enabled || Boolean(configuredHosts));
+  const canSubmit = title.trim() && assigneeBotId && !pending && (!enabled || Boolean(selectedHost));
 
   const choices = bots.filter((bot) => bot.id !== assigneeBotId);
-  const switchLabel = "Run in ephemeral Docker container";
 
   return (
     <AdaptiveOverlay
@@ -224,8 +206,13 @@ function NewTaskDialog({
             title: title.trim(),
             assigneeBotId,
             status: "ready",
-            ephemeralRunner: enabled
-              ? { enabled: true, workdir: workdir || undefined, collaboratorBotIds }
+            ephemeralRunner: effectiveHostId
+              ? {
+                  enabled: true,
+                  hostId: effectiveHostId,
+                  workdir: workdir || undefined,
+                  collaboratorBotIds,
+                }
               : undefined,
           });
         }}
@@ -254,39 +241,38 @@ function NewTaskDialog({
           </Field>
           {hosts.isError ? (
             <Failure
-              title="Could not check Docker hosts"
+              title="Could not load Docker Runners"
               error={hosts.error}
               retry={() => void hosts.refetch()}
-            >
-              {enabled ? (
-                <Button type="button" size="xs" variant="secondary" onClick={() => setEnabled(false)}>
-                  Turn off ephemeral container
-                </Button>
-              ) : null}
-            </Failure>
+            />
           ) : null}
-          {configuredHosts ? (
+          {configuredHosts && configuredHosts.length > 0 ? (
             <div className="space-y-3 border-t border-border pt-3">
-              <label className="flex min-h-11 items-center justify-between gap-3 text-sm font-medium">
-                {switchLabel}
-                <Switch
-                  checked={enabled}
-                  onCheckedChange={setEnabled}
-                  aria-label={switchLabel}
-                  disabled={pending}
-                />
-              </label>
+              <Field
+                label="Runner"
+                hint={
+                  selectedHost
+                    ? `Runs in an isolated ephemeral Docker container on ${selectedHost.name}. Never reassigned to another host or fallen back to Direct.`
+                    : "Uses the Assignee Bot's default Direct Runner."
+                }
+              >
+                {({ id }) => (
+                  <Select
+                    id={id}
+                    value={effectiveHostId}
+                    onChange={(event) => setSelectedHostId(event.target.value)}
+                  >
+                    <option value="">Bot default (Direct)</option>
+                    {configuredHosts.map((host) => (
+                      <option key={host.runnerId} value={host.runnerId}>
+                        {host.name} (Docker{host.online ? "" : " · Offline"})
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </Field>
               {enabled ? (
                 <>
-                  {!configuredHosts.length ? (
-                    <p className="text-sm text-muted-foreground">
-                      Configure a Docker host in{" "}
-                      <Link to="/settings/runners" className="underline" onClick={onClose}>
-                        Settings → Runners
-                      </Link>{" "}
-                      before starting delivery.
-                    </p>
-                  ) : null}
                   <Field label="Workdir">
                     {({ id }) => (
                       <Input id={id} name="workdir" defaultValue={taskRunnerWorkdir} className="font-mono" />

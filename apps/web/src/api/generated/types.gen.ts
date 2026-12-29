@@ -435,12 +435,14 @@ export type TaskCreate = {
 
 export type TaskEphemeralRunnerInput = {
     enabled: boolean;
+    hostId?: string;
     workdir?: string;
     collaboratorBotIds?: Array<string>;
 };
 
 export type TaskEphemeralRunner = {
     enabled: boolean;
+    hostId?: string;
     workdir?: string;
     collaboratorBotIds: Array<string>;
     lease?: TaskRunnerLease;
@@ -1777,12 +1779,19 @@ export type DockerRunnerHost = {
     instanceCount: number;
 };
 
+export type DockerRunnerHostCheckInput = {
+    imageId?: string;
+};
+
 export type DockerRunnerHostCheck = {
     ready: boolean;
     online: boolean;
+    paired: boolean;
+    configured: boolean;
     linuxAgent: boolean;
     rootlessDocker: boolean;
     imagePresent: boolean;
+    blockers: Array<string>;
     message: string;
 };
 
@@ -5020,6 +5029,33 @@ export type ListDockerRunnerHostsResponses = {
 
 export type ListDockerRunnerHostsResponse = ListDockerRunnerHostsResponses[keyof ListDockerRunnerHostsResponses];
 
+export type DisableDockerRunnerHostData = {
+    body?: never;
+    path: {
+        runnerId: string;
+    };
+    query?: never;
+    url: '/api/settings/docker-runners/hosts/{runnerId}';
+};
+
+export type DisableDockerRunnerHostErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type DisableDockerRunnerHostError = DisableDockerRunnerHostErrors[keyof DisableDockerRunnerHostErrors];
+
+export type DisableDockerRunnerHostResponses = {
+    /**
+     * Disabled Docker-only mode.
+     */
+    204: void;
+};
+
+export type DisableDockerRunnerHostResponse = DisableDockerRunnerHostResponses[keyof DisableDockerRunnerHostResponses];
+
 export type ConfigureDockerRunnerHostData = {
     body: DockerRunnerHostInput;
     path: {
@@ -5048,7 +5084,7 @@ export type ConfigureDockerRunnerHostResponses = {
 export type ConfigureDockerRunnerHostResponse = ConfigureDockerRunnerHostResponses[keyof ConfigureDockerRunnerHostResponses];
 
 export type CheckDockerRunnerHostData = {
-    body?: never;
+    body?: DockerRunnerHostCheckInput;
     path: {
         runnerId: string;
     };

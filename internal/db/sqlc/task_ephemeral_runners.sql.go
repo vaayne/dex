@@ -68,16 +68,17 @@ func (q *Queries) ClearTaskRunnerResponsibility(ctx context.Context, id string) 
 }
 
 const createTaskEphemeralConfig = `-- name: CreateTaskEphemeralConfig :exec
-INSERT INTO task_ephemeral_configs (task_id, workdir) VALUES (?, ?)
+INSERT INTO task_ephemeral_configs (task_id, workdir, host_id) VALUES (?, ?, ?)
 `
 
 type CreateTaskEphemeralConfigParams struct {
 	TaskID  string `json:"task_id"`
 	Workdir string `json:"workdir"`
+	HostID  string `json:"host_id"`
 }
 
 func (q *Queries) CreateTaskEphemeralConfig(ctx context.Context, arg CreateTaskEphemeralConfigParams) error {
-	_, err := q.db.ExecContext(ctx, createTaskEphemeralConfig, arg.TaskID, arg.Workdir)
+	_, err := q.db.ExecContext(ctx, createTaskEphemeralConfig, arg.TaskID, arg.Workdir, arg.HostID)
 	return err
 }
 
@@ -116,13 +117,18 @@ func (q *Queries) DockerRunnerHasActiveMonitors(ctx context.Context, runnerID st
 }
 
 const getTaskEphemeralConfig = `-- name: GetTaskEphemeralConfig :one
-SELECT task_id, workdir, pending_wake_entry_id FROM task_ephemeral_configs WHERE task_id = ?
+SELECT task_id, workdir, pending_wake_entry_id, host_id FROM task_ephemeral_configs WHERE task_id = ?
 `
 
 func (q *Queries) GetTaskEphemeralConfig(ctx context.Context, taskID string) (TaskEphemeralConfig, error) {
 	row := q.db.QueryRowContext(ctx, getTaskEphemeralConfig, taskID)
 	var i TaskEphemeralConfig
-	err := row.Scan(&i.TaskID, &i.Workdir, &i.PendingWakeEntryID)
+	err := row.Scan(
+		&i.TaskID,
+		&i.Workdir,
+		&i.PendingWakeEntryID,
+		&i.HostID,
+	)
 	return i, err
 }
 
@@ -166,6 +172,21 @@ func (q *Queries) GrantTaskRunnerSession(ctx context.Context, arg GrantTaskRunne
 		arg.BotID,
 	)
 	return err
+}
+
+const hasActiveTasksForDockerHost = `-- name: HasActiveTasksForDockerHost :one
+SELECT EXISTS (
+    SELECT 1 FROM task_ephemeral_configs c
+    JOIN tasks t ON t.id = c.task_id
+    WHERE c.host_id = ? AND t.status IN ('ready', 'in_progress', 'in_review')
+)
+`
+
+func (q *Queries) HasActiveTasksForDockerHost(ctx context.Context, hostID string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasActiveTasksForDockerHost, hostID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const isTaskRunnerCollaborator = `-- name: IsTaskRunnerCollaborator :one

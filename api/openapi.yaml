@@ -1145,7 +1145,7 @@ paths:
       - $ref: "#/components/parameters/RunnerId"
     put:
       operationId: configureDockerRunnerHost
-      description: Requires an authenticated Owner.
+      description: Configures an eligible HTTPS Outbound Runner as Docker-only (or updates its image ID and HTTPS origin). Requires an authenticated Owner.
       requestBody:
         required: true
         content:
@@ -1158,13 +1158,24 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/DockerRunnerHostInput" }
         default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: disableDockerRunnerHost
+      description: Switches a Docker-only Runner back to Direct mode when it has no managed Docker instances and no active pinned Tasks. Requires an authenticated Owner.
+      responses:
+        "204": { description: Disabled Docker-only mode. }
+        default: { $ref: "#/components/responses/Error" }
 
   /api/settings/docker-runners/hosts/{runnerId}/check:
     parameters:
       - $ref: "#/components/parameters/RunnerId"
     post:
       operationId: checkDockerRunnerHost
-      description: Runs host-side prerequisite checks on a configured Docker host (online Linux dex-agent, rootless Docker, and pinned local image). Does not verify container callback connectivity or Task execution. Requires an authenticated Owner.
+      description: Runs host-side prerequisite and conversion checks on an eligible HTTPS Outbound Runner (conversion blockers, online Linux dex-agent, rootless Docker, and pinned local image). Does not verify container callback connectivity or Task execution. Requires an authenticated Owner.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DockerRunnerHostCheckInput" }
       responses:
         "200":
           description: Host-side prerequisite check result.
@@ -4590,6 +4601,7 @@ components:
       required: [enabled]
       properties:
         enabled: { type: boolean }
+        hostId: { type: string }
         workdir: { type: string }
         collaboratorBotIds: { type: array, items: { type: string } }
     TaskEphemeralRunner:
@@ -4597,6 +4609,7 @@ components:
       required: [enabled, collaboratorBotIds]
       properties:
         enabled: { type: boolean }
+        hostId: { type: string }
         workdir: { type: string }
         collaboratorBotIds: { type: array, items: { type: string } }
         lease: { $ref: "#/components/schemas/TaskRunnerLease" }
@@ -6336,22 +6349,32 @@ components:
         imageId: { type: string }
         origin: { type: string }
         instanceCount: { type: integer, format: int64 }
+    DockerRunnerHostCheckInput:
+      type: object
+      properties:
+        imageId: { type: string }
     DockerRunnerHostCheck:
       type: object
       required: [
         ready,
         online,
+        paired,
+        configured,
         linuxAgent,
         rootlessDocker,
         imagePresent,
+        blockers,
         message,
       ]
       properties:
         ready: { type: boolean }
         online: { type: boolean }
+        paired: { type: boolean }
+        configured: { type: boolean }
         linuxAgent: { type: boolean }
         rootlessDocker: { type: boolean }
         imagePresent: { type: boolean }
+        blockers: { type: array, items: { type: string } }
         message: { type: string }
     DockerRunnerHostCandidate:
       type: object

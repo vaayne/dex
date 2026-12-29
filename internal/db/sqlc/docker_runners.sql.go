@@ -11,9 +11,7 @@ import (
 
 const configureDockerHost = `-- name: ConfigureDockerHost :execrows
 INSERT INTO docker_runner_hosts (runner_id, image_id, origin)
-SELECT ?1, ?2, ?3
-WHERE EXISTS(SELECT 1 FROM docker_runner_hosts WHERE runner_id = ?1)
-   OR NOT EXISTS(SELECT 1 FROM runner_pairing WHERE runner_id = ?1)
+VALUES (?1, ?2, ?3)
 ON CONFLICT(runner_id) DO UPDATE SET image_id = excluded.image_id, origin = excluded.origin
 `
 
@@ -45,6 +43,18 @@ type CreateDockerRunnerParams struct {
 func (q *Queries) CreateDockerRunner(ctx context.Context, arg CreateDockerRunnerParams) error {
 	_, err := q.db.ExecContext(ctx, createDockerRunner, arg.RunnerID, arg.HostID, arg.Marker)
 	return err
+}
+
+const deleteDockerHost = `-- name: DeleteDockerHost :execrows
+DELETE FROM docker_runner_hosts WHERE runner_id = ?
+`
+
+func (q *Queries) DeleteDockerHost(ctx context.Context, runnerID string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteDockerHost, runnerID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const dockerHostCandidates = `-- name: DockerHostCandidates :many
@@ -88,6 +98,39 @@ func (q *Queries) DockerHostCandidates(ctx context.Context) ([]DockerHostCandida
 		return nil, err
 	}
 	return items, nil
+}
+
+const dockerHostConversionState = `-- name: DockerHostConversionState :one
+SELECT
+    EXISTS(SELECT 1 FROM docker_runner_hosts h WHERE h.runner_id = ?1) AS already_docker,
+    EXISTS(SELECT 1 FROM runner_pairing p WHERE p.runner_id = ?1 AND p.credential_digest <> '') AS paired,
+    (SELECT count(*) FROM bots b WHERE b.runner_id = ?1) AS bound_bots,
+    (SELECT count(*) FROM providers pr WHERE pr.runner_id = ?1) AS bound_providers,
+    (SELECT count(*) FROM automations a WHERE a.runner_id = ?1) AS bound_automations,
+    (SELECT count(*) FROM docker_runners d WHERE d.host_id = ?1) AS instance_count
+`
+
+type DockerHostConversionStateRow struct {
+	AlreadyDocker    bool  `json:"already_docker"`
+	Paired           bool  `json:"paired"`
+	BoundBots        int64 `json:"bound_bots"`
+	BoundProviders   int64 `json:"bound_providers"`
+	BoundAutomations int64 `json:"bound_automations"`
+	InstanceCount    int64 `json:"instance_count"`
+}
+
+func (q *Queries) DockerHostConversionState(ctx context.Context, runnerID string) (DockerHostConversionStateRow, error) {
+	row := q.db.QueryRowContext(ctx, dockerHostConversionState, runnerID)
+	var i DockerHostConversionStateRow
+	err := row.Scan(
+		&i.AlreadyDocker,
+		&i.Paired,
+		&i.BoundBots,
+		&i.BoundProviders,
+		&i.BoundAutomations,
+		&i.InstanceCount,
+	)
+	return i, err
 }
 
 const dockerRunnerHasPendingTurns = `-- name: DockerRunnerHasPendingTurns :one

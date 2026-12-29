@@ -27,7 +27,7 @@ import { Panel } from "./page";
 import { RunnerDesktop } from "./runner-desktop";
 import { RunnerPreviews } from "./runner-previews";
 import { RunnerDialog, runnerChoices } from "./runner-dialog";
-import { DockerRunners, useDockerRunners } from "./runners-docker";
+import { ActiveDockerInstances, useDockerRunners } from "./runners-docker";
 import { SettingsPage } from "./settings-switcher";
 import { Button } from "./ui/button";
 import { StatusBadge } from "./ui/status-badge";
@@ -60,8 +60,10 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
   const [probes, setProbes] = useState<Record<string, RunnerTestResult>>({});
   const serverVersion = healthQuery.data?.version;
   const envs = query.data?.runners ?? [];
-  const hostIds = new Set(docker.hosts.data?.hosts.map((host) => host.runnerId));
-  const machines = envs.filter((env) => !hostIds.has(env.id) && !/^docker-[a-f0-9]{32}$/.test(env.id));
+  const dockerHosts = docker.hosts.data?.hosts ?? [];
+  const dockerHostById = new Map(dockerHosts.map((host) => [host.runnerId, host]));
+  const hostIds = new Set(dockerHostById.keys());
+  const machines = envs.filter((env) => !/^docker-[a-f0-9]{32}$/.test(env.id));
   const sshHosts = sshConfigQuery.data?.hosts ?? [];
 
   const importHosts = sshHosts.filter(
@@ -115,21 +117,18 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
         <Failure title="Could not load Runners" error={query.error} retry={() => void query.refetch()} />
       ) : (
         <>
-          {docker.hosts.data !== undefined ? (
-            <MachineList
-              foreground={foreground}
-              filter={filter}
-              onFilterChange={setFilter}
-              runners={machines}
-              observedAt={query.dataUpdatedAt}
-              bots={usersByEnv}
-              version={serverVersion}
-              open={(id, next) => select({ id, action: next })}
-              test={runTest}
-            />
-          ) : docker.hosts.isPending ? (
-            <Loading label="Loading Machines" />
-          ) : null}
+          <MachineList
+            foreground={foreground}
+            filter={filter}
+            onFilterChange={setFilter}
+            runners={machines}
+            dockerHostIds={hostIds}
+            observedAt={query.dataUpdatedAt}
+            bots={usersByEnv}
+            version={serverVersion}
+            open={(id, next) => select({ id, action: next })}
+            test={runTest}
+          />
           {filter === "all" && envs.some((env) => env.kind !== "runner") ? (
             <section className="mt-5 space-y-2">
               <h2 className="text-xs font-medium text-muted-foreground">Other connections</h2>
@@ -198,7 +197,7 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
               </Panel>
             </section>
           ) : null}
-          <DockerRunners data={docker} machines={machines} />
+          <ActiveDockerInstances data={docker} runners={envs} />
           <div className="mt-4">
             <RunnerPreviews />
           </div>
@@ -219,6 +218,12 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
           initialKind={selection && "kind" in selection ? selection.kind : null}
           initialAction={action}
           runners={envs}
+          dockerAvailable={Boolean(docker.hosts.data)}
+          dockerHost={selected ? dockerHostById.get(selected.id) : undefined}
+          dockerHostEpoch={selected ? (docker.hosts.data?.hostEpochs[selected.id] ?? 0) : 0}
+          onDockerChanged={async () => {
+            await Promise.all([docker.hosts.refetch(), docker.instances.refetch()]);
+          }}
           serverVersion={serverVersion}
           users={selected ? (usersByEnv.get(selected.id) ?? []) : []}
           sshHosts={sshHosts}

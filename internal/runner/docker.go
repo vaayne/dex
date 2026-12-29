@@ -60,9 +60,12 @@ type DockerHost struct {
 type DockerHostCheck struct {
 	Ready          bool
 	Online         bool
+	Paired         bool
+	Configured     bool
 	LinuxAgent     bool
 	RootlessDocker bool
 	ImagePresent   bool
+	Blockers       []string
 	Message        string
 }
 
@@ -97,6 +100,34 @@ func ReservedDockerRunnerID(id string) bool {
 	return dockerRunnerID.MatchString(id)
 }
 
+func (d *DockerRunners) conversionBlockers(ctx context.Context, runnerID string, state sqlc.DockerHostConversionStateRow) ([]string, error) {
+	var blockers []string
+	pendingTurns, err := d.q.DockerRunnerHasPendingTurns(ctx, runnerID)
+	if err != nil {
+		return nil, err
+	}
+	if pendingTurns {
+		blockers = append(blockers, "Wait for or stop pending turns on this Runner before enabling Docker-only mode.")
+	}
+	activeMonitors, err := d.q.DockerRunnerHasActiveMonitors(ctx, runnerID)
+	if err != nil {
+		return nil, err
+	}
+	if activeMonitors {
+		blockers = append(blockers, "Stop active monitors on this Runner before enabling Docker-only mode.")
+	}
+	if state.BoundBots > 0 {
+		blockers = append(blockers, fmt.Sprintf("Reassign %d Bot(s) currently bound to this Runner before enabling Docker-only mode.", state.BoundBots))
+	}
+	if state.BoundProviders > 0 {
+		blockers = append(blockers, fmt.Sprintf("Move %d CLI/OAR Provider(s) off this Runner before enabling Docker-only mode.", state.BoundProviders))
+	}
+	if state.BoundAutomations > 0 {
+		blockers = append(blockers, fmt.Sprintf("Reassign %d Automation(s) bound to this Runner before enabling Docker-only mode.", state.BoundAutomations))
+	}
+	return blockers, nil
+}
+
 func (d *DockerRunners) Configure(ctx context.Context, host, image, origin string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -114,12 +145,65 @@ func (d *DockerRunners) Configure(ctx context.Context, host, image, origin strin
 	if !eligibleDockerHost(row.ID, row.Kind, row.Config) {
 		return fmt.Errorf("%w: select a dedicated HTTPS Outbound Runner", ErrInvalidConfig)
 	}
-	n, err := d.q.ConfigureDockerHost(ctx, sqlc.ConfigureDockerHostParams{RunnerID: host, ImageID: image, Origin: origin})
+	state, err := d.q.DockerHostConversionState(ctx, host)
 	if err != nil {
 		return err
 	}
-	if n == 0 {
-		return fmt.Errorf("%w: reserve a new dedicated host before issuing an enrollment code", ErrDockerConflict)
+	if !state.AlreadyDocker {
+		blockers, err := d.conversionBlockers(ctx, host, state)
+		if err != nil {
+			return err
+		}
+		if len(blockers) > 0 {
+			return fmt.Errorf("%w: %s", ErrDockerConflict, strings.Join(blockers, " "))
+		}
+		if state.Paired {
+			client := d.runners.online(host)
+			if client == nil {
+				return fmt.Errorf("%w: paired Runner must be online to verify Linux dex-agent, rootless Docker, and the local image before enabling Docker-only mode", ErrDockerConflict)
+			}
+			info := client.Info()
+			if info.OS != "linux" || !info.HasCapability(outbound.CapExecStdin) {
+				return fmt.Errorf("%w: Docker-only mode requires the current Linux dex-agent", ErrInvalidConfig)
+			}
+			if err := checkRootlessDocker(ctx, client); err != nil {
+				return err
+			}
+			if err := checkLocalImage(ctx, client, image); err != nil {
+				return err
+			}
+		}
+	}
+	if _, err := d.q.ConfigureDockerHost(ctx, sqlc.ConfigureDockerHostParams{RunnerID: host, ImageID: image, Origin: origin}); err != nil {
+		return err
+	}
+	return nil
+}
+
+// Disable switches a Docker-only Runner back to Direct mode when it has no
+// managed Docker instances and no active Tasks pinned to it.
+func (d *DockerRunners) Disable(ctx context.Context, host string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	state, err := d.q.DockerHostConversionState(ctx, host)
+	if err != nil {
+		return err
+	}
+	if !state.AlreadyDocker {
+		return sql.ErrNoRows
+	}
+	if state.InstanceCount > 0 {
+		return fmt.Errorf("%w: destroy all active Docker instances on this host before switching back to Direct mode", ErrDockerConflict)
+	}
+	hasTasks, err := d.q.HasActiveTasksForDockerHost(ctx, host)
+	if err != nil {
+		return err
+	}
+	if hasTasks {
+		return fmt.Errorf("%w: complete or cancel active Tasks pinned to this Docker Runner before switching back to Direct mode", ErrDockerConflict)
+	}
+	if _, err := d.q.DeleteDockerHost(ctx, host); err != nil {
+		return err
 	}
 	return nil
 }
@@ -140,57 +224,102 @@ func (d *DockerRunners) Create(ctx context.Context, hostID string) (DockerInstan
 
 const dockerCreateTimeout = 90 * time.Second
 
-// CheckHost verifies whether a configured management host satisfies host-side
-// prerequisites (online Linux dex-agent, rootless Docker, pinned local image)
+// CheckHost verifies whether an eligible HTTPS Outbound Runner satisfies
+// host-side prerequisites and conversion checks (no active work/bindings when
+// converting, online Linux dex-agent, rootless Docker, pinned local image)
 // without pulling images or mutating containers. It does not prove container
 // callback connectivity to the configured HTTPS origin or first-task success.
-func (d *DockerRunners) CheckHost(ctx context.Context, hostID string) (DockerHostCheck, error) {
-	host, err := d.q.GetDockerHost(ctx, hostID)
+func (d *DockerRunners) CheckHost(ctx context.Context, hostID, overrideImageID string) (DockerHostCheck, error) {
+	row, err := d.q.GetRunner(ctx, hostID)
 	if err != nil {
 		return DockerHostCheck{}, err
 	}
-	client := d.runners.online(host.RunnerID)
-	if client == nil {
-		return DockerHostCheck{
-			Message: "Host is offline. Bring the dedicated Linux host online to verify prerequisites.",
-		}, nil
+	if !eligibleDockerHost(row.ID, row.Kind, row.Config) {
+		return DockerHostCheck{}, fmt.Errorf("%w: select a dedicated HTTPS Outbound Runner", ErrInvalidConfig)
 	}
+	state, err := d.q.DockerHostConversionState(ctx, hostID)
+	if err != nil {
+		return DockerHostCheck{}, err
+	}
+	var blockers []string
+	if !state.AlreadyDocker {
+		blockers, err = d.conversionBlockers(ctx, hostID, state)
+		if err != nil {
+			return DockerHostCheck{}, err
+		}
+	}
+	if blockers == nil {
+		blockers = []string{}
+	}
+	targetImage := strings.TrimSpace(overrideImageID)
+	if targetImage == "" && state.AlreadyDocker {
+		host, err := d.q.GetDockerHost(ctx, hostID)
+		if err != nil {
+			return DockerHostCheck{}, err
+		}
+		targetImage = host.ImageID
+	}
+
+	out := DockerHostCheck{
+		Paired:     state.Paired,
+		Configured: state.AlreadyDocker,
+		Blockers:   blockers,
+	}
+	client := d.runners.online(hostID)
+	if client == nil {
+		switch {
+		case len(blockers) > 0:
+			out.Message = blockers[0]
+		case state.Paired:
+			out.Message = "Runner is offline. Bring it online to verify Linux dex-agent, rootless Docker, and the local image."
+		default:
+			out.Message = "Runner is not paired yet. Save Docker-only settings, then pair the Linux host to run host checks."
+		}
+		return out, nil
+	}
+	out.Online = true
 	info := client.Info()
 	if info.OS != "linux" || !info.HasCapability(outbound.CapExecStdin) {
-		return DockerHostCheck{
-			Online:  true,
-			Message: "Management host needs the current Linux dex-agent.",
-		}, nil
+		out.Message = "Docker-only mode requires the current Linux dex-agent."
+		return out, nil
 	}
+	out.LinuxAgent = true
 	if rootlessErr := checkRootlessDocker(ctx, client); rootlessErr != nil {
 		if ctx.Err() != nil {
 			return DockerHostCheck{}, rootlessErr
 		}
-		return DockerHostCheck{
-			Online:     true,
-			LinuxAgent: true,
-			Message:    "Management host must run a dedicated rootless Docker daemon.",
-		}, nil
+		out.Message = "Host must run a dedicated rootless Docker daemon (install/start dockerd-rootless.sh for the agent account)."
+		return out, nil
 	}
-	if imageErr := checkLocalImage(ctx, client, host.ImageID); imageErr != nil {
+	out.RootlessDocker = true
+	if targetImage == "" {
+		if len(blockers) > 0 {
+			out.Message = blockers[0]
+		} else {
+			out.Message = "Linux dex-agent and rootless Docker verified. Build the runner image locally and paste its full sha256 ID."
+		}
+		return out, nil
+	}
+	rawID, ok := strings.CutPrefix(targetImage, "sha256:")
+	if !ok || !dockerID.MatchString(rawID) {
+		out.Message = "Enter a full 64-character sha256 image ID to verify local image presence."
+		return out, nil
+	}
+	if imageErr := checkLocalImage(ctx, client, targetImage); imageErr != nil {
 		if ctx.Err() != nil {
 			return DockerHostCheck{}, imageErr
 		}
-		return DockerHostCheck{
-			Online:         true,
-			LinuxAgent:     true,
-			RootlessDocker: true,
-			Message:        "Configured image ID was not found on the management host. Build it locally or update the saved ID.",
-		}, nil
+		out.Message = "Configured image ID was not found on this host. Build it locally with mise run docker:build-runner or update the saved ID."
+		return out, nil
 	}
-	return DockerHostCheck{
-		Ready:          true,
-		Online:         true,
-		LinuxAgent:     true,
-		RootlessDocker: true,
-		ImagePresent:   true,
-		Message:        "Host checks passed (Linux dex-agent, rootless Docker, and pinned image verified).",
-	}, nil
+	out.ImagePresent = true
+	if len(blockers) > 0 {
+		out.Message = blockers[0]
+		return out, nil
+	}
+	out.Ready = true
+	out.Message = "Host checks passed (Linux dex-agent, rootless Docker, and pinned image verified)."
+	return out, nil
 }
 
 func checkRootlessDocker(ctx context.Context, client *outbound.Client) error {

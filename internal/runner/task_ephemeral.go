@@ -55,6 +55,19 @@ func (d *DockerRunners) createTaskRunner(ctx context.Context, key sqlc.GetTaskRu
 	if err != nil {
 		return "", err
 	}
+	if config.HostID != "" {
+		host, err := d.q.GetDockerHost(ctx, config.HostID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", fmt.Errorf("%w: selected Docker Runner %s is not configured as Docker-only", ErrDockerUnavailable, config.HostID)
+		}
+		if err != nil {
+			return "", err
+		}
+		if d.runners.online(config.HostID) == nil {
+			return "", fmt.Errorf("%w: selected Docker Runner %s is offline", ErrDockerUnavailable, config.HostID)
+		}
+		return d.create(ctx, host, &sqlc.CreateTaskRunnerLeaseParams{TaskID: key.TaskID, Generation: key.Generation}, config.Workdir)
+	}
 	d.runners.mu.Lock()
 	online := make([]string, 0, len(d.runners.sessions))
 	for id, session := range d.runners.sessions {

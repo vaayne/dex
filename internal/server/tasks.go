@@ -43,11 +43,17 @@ func (h *handler) CreateTask(ctx context.Context, req api.CreateTaskRequestObjec
 			if config.Workdir != nil && *config.Workdir == "" {
 				return nil, errInvalid
 			}
-			ephemeral = &tasksvc.EphemeralRunnerConfig{Workdir: deref(config.Workdir)}
+			if config.HostId != nil && *config.HostId == "" {
+				return nil, errInvalid
+			}
+			ephemeral = &tasksvc.EphemeralRunnerConfig{
+				HostID:  deref(config.HostId),
+				Workdir: deref(config.Workdir),
+			}
 			if config.CollaboratorBotIds != nil {
 				ephemeral.CollaboratorBotIDs = *config.CollaboratorBotIds
 			}
-		} else if config.Workdir != nil || config.CollaboratorBotIds != nil {
+		} else if config.HostId != nil || config.Workdir != nil || config.CollaboratorBotIds != nil {
 			return nil, errInvalid
 		}
 	}
@@ -72,7 +78,7 @@ func (h *handler) GetTaskEphemeralRunner(ctx context.Context, req api.GetTaskEph
 	}
 	out := api.GetTaskEphemeralRunner200JSONResponse{CollaboratorBotIds: append([]string{}, workspace.Collaborators...)}
 	if workspace.Config.TaskID != "" {
-		out.Enabled, out.Workdir = true, new(workspace.Config.Workdir)
+		out.Enabled, out.Workdir, out.HostId = true, new(workspace.Config.Workdir), optional(workspace.Config.HostID)
 	}
 	if workspace.Lease.RunnerID != "" {
 		item := workspace.Instance

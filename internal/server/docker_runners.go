@@ -55,21 +55,43 @@ func (h *handler) ConfigureDockerRunnerHost(ctx context.Context, req api.Configu
 	return api.ConfigureDockerRunnerHost200JSONResponse(*req.Body), nil
 }
 
+func (h *handler) DisableDockerRunnerHost(ctx context.Context, req api.DisableDockerRunnerHostRequestObject) (api.DisableDockerRunnerHostResponseObject, error) {
+	service, err := h.dockerRunners()
+	if err != nil {
+		return nil, err
+	}
+	if err := service.Disable(ctx, req.RunnerId); err != nil {
+		return nil, err
+	}
+	return api.DisableDockerRunnerHost204Response{}, nil
+}
+
 func (h *handler) CheckDockerRunnerHost(ctx context.Context, req api.CheckDockerRunnerHostRequestObject) (api.CheckDockerRunnerHostResponseObject, error) {
 	service, err := h.dockerRunners()
 	if err != nil {
 		return nil, err
 	}
-	res, err := service.CheckHost(ctx, req.RunnerId)
+	var imageID string
+	if req.Body != nil {
+		imageID = deref(req.Body.ImageId)
+	}
+	res, err := service.CheckHost(ctx, req.RunnerId, imageID)
 	if err != nil {
 		return nil, err
+	}
+	blockers := res.Blockers
+	if blockers == nil {
+		blockers = []string{}
 	}
 	return api.CheckDockerRunnerHost200JSONResponse{
 		Ready:          res.Ready,
 		Online:         res.Online,
+		Paired:         res.Paired,
+		Configured:     res.Configured,
 		LinuxAgent:     res.LinuxAgent,
 		RootlessDocker: res.RootlessDocker,
 		ImagePresent:   res.ImagePresent,
+		Blockers:       blockers,
 		Message:        res.Message,
 	}, nil
 }

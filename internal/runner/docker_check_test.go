@@ -27,7 +27,7 @@ func TestUserDockerCheckHostOfflineAndUnknown(t *testing.T) {
 	defer m.Close(ctx)
 
 	// Given an unknown runner ID, CheckHost returns sql.ErrNoRows.
-	if _, err := m.Docker().CheckHost(ctx, "missing-host"); !errors.Is(err, sql.ErrNoRows) {
+	if _, err := m.Docker().CheckHost(ctx, "missing-host", ""); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("CheckHost(missing) = %v; want sql.ErrNoRows", err)
 	}
 
@@ -43,12 +43,12 @@ func TestUserDockerCheckHostOfflineAndUnknown(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	check, err := m.Docker().CheckHost(ctx, hostID)
+	check, err := m.Docker().CheckHost(ctx, hostID, "")
 	if err != nil {
 		t.Fatalf("CheckHost(offline) err = %v", err)
 	}
-	if check.Ready || check.Online || check.LinuxAgent || check.RootlessDocker || check.ImagePresent {
-		t.Fatalf("CheckHost(offline) = %+v; want all flags false", check)
+	if check.Ready || check.Online || check.LinuxAgent || check.RootlessDocker || check.ImagePresent || !check.Configured || check.Paired {
+		t.Fatalf("CheckHost(offline) = %+v; want configured=true, paired=false, online=false", check)
 	}
 	if check.Message == "" {
 		t.Fatal("CheckHost(offline) returned empty message")
@@ -80,5 +80,69 @@ func TestUserDockerCheckHostOfflineAndUnknown(t *testing.T) {
 	}
 	if _, err := m.Runners().IssueCode(ctx, hostID); !errors.Is(err, ErrRunnerConflict) {
 		t.Fatalf("IssueCode(already paired) = %v; want ErrRunnerConflict", err)
+	}
+
+	// Disable back to Direct succeeds when no instances or active pinned tasks exist.
+	if err := m.Docker().Disable(ctx, hostID); err != nil {
+		t.Fatalf("Disable(clean) err = %v", err)
+	}
+
+	// Converting an already-paired offline Runner back to Docker-only must fail until online.
+	if err := m.Docker().Configure(ctx, hostID, imageID, "https://dex.example.org"); !errors.Is(err, ErrDockerConflict) {
+		t.Fatalf("Configure(paired offline) = %v; want ErrDockerConflict", err)
+	}
+
+	// Converting a Runner with an existing Bot binding must report blockers and refuse conversion.
+	const boundHostID = "bound-linux-host"
+	if _, err := q.CreateRunner(ctx, sqlc.CreateRunnerParams{
+		ID: boundHostID, Name: "Bound Host", Kind: "runner", Config: "{}",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.CreateBot(ctx, sqlc.CreateBotParams{ID: "bot-bound", Name: "Bound Bot", RunnerID: boundHostID}); err != nil {
+		t.Fatal(err)
+	}
+	boundCheck, err := m.Docker().CheckHost(ctx, boundHostID, imageID)
+	if err != nil {
+		t.Fatalf("CheckHost(bound) err = %v", err)
+	}
+	if boundCheck.Ready || len(boundCheck.Blockers) == 0 {
+		t.Fatalf("CheckHost(bound) = %+v; want blockers for bound bot", boundCheck)
+	}
+	if err := m.Docker().Configure(ctx, boundHostID, imageID, "https://dex.example.org"); !errors.Is(err, ErrDockerConflict) {
+		t.Fatalf("Configure(bound) = %v; want ErrDockerConflict", err)
+	}
+
+	// Database trigger blocks ordinary pending submissions targeting a Docker-only host.
+	const blockedHostID = "docker-only-trigger-host"
+	if _, err := q.CreateRunner(ctx, sqlc.CreateRunnerParams{
+		ID: blockedHostID, Name: "Docker Only", Kind: "runner", Config: "{}",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Docker().Configure(ctx, blockedHostID, imageID, "https://dex.example.org"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(ctx, `INSERT INTO sessions (id, bot_id, channel_key, title, runner_id, created_at) VALUES (9001, 'bot-bound', 'chat:test-docker-host', 'Test', ?, 1)`, blockedHostID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, source, content, status, created_at) VALUES ('sub-docker-host-1', 9001, 'user', 'hi', 'pending', 1)`); err == nil {
+		t.Fatal("expected trigger to reject pending submission targeting Docker-only management host")
+	}
+
+	// Active pinned Task prevents disabling Docker-only mode and offline pinned host fails without reassignment.
+	if _, err := conn.ExecContext(ctx, `INSERT INTO tasks (id, number, title, assignee_bot_id, generation, created_at, updated_at, status) VALUES ('task-pin-1', 42, 'Pinned Task', 'bot-bound', 1, 1, 1, 'ready')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.CreateTaskEphemeralConfig(ctx, sqlc.CreateTaskEphemeralConfigParams{
+		TaskID: "task-pin-1", Workdir: "/home/dex/workspace", HostID: blockedHostID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Docker().Disable(ctx, blockedHostID); !errors.Is(err, ErrDockerConflict) {
+		t.Fatalf("Disable(active pinned task) = %v; want ErrDockerConflict", err)
+	}
+	if _, err := m.Docker().EnsureTaskRunner(ctx, "task-pin-1", 1); !errors.Is(err, ErrDockerUnavailable) {
+		t.Fatalf("EnsureTaskRunner(offline pinned host) = %v; want ErrDockerUnavailable", err)
 	}
 }
