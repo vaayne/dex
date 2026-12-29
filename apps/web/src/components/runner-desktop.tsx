@@ -25,6 +25,7 @@ import {
   type DesktopAddressChoice,
 } from "../lib/runner-desktop";
 import {
+  isNarrowNativeDesktop,
   isNativeWorkspace,
   useHostFeatures,
   isSameDeviceDesktop,
@@ -136,10 +137,10 @@ export function RunnerDesktop({
   const { sameDeviceDesktop, directDesktopExternal } = useHostFeatures();
   const same = sameDeviceDesktop && runnerId === "local";
 
-  // Narrow native phone screens open the Viewer full-screen with a chat peek;
-  // wider ones (tablets and desktop windows, including 800x600) join the split second column.
-  // The distinction is viewport size, never the host platform.
-  const narrow = native && Math.min(screen.width, screen.height) < 500;
+  // Narrow mobile screens (short side < 700) open the Viewer full-screen with
+  // a chat peek; larger tablets and desktop windows (including 800x600 macOS)
+  // always join the split second column.
+  const narrow = isNarrowNativeDesktop();
 
   const query = useQuery({
     ...getRunnerDesktopOptions({ path: { runnerId } }),

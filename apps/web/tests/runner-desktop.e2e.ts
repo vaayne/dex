@@ -389,6 +389,22 @@ test("native mobile fullscreen hides toolbar with unobstructed recall and no rec
     expect(messagesAfterPortraitRecall.some((m) => Boolean(m.url))).toBe(false);
     expect(messagesAfterPortraitRecall.some((m) => !m.url && !m.width && !m.height)).toBe(false);
 
+    // Regression: 600x960 (and 960x600 landscape) native mobile devices stay narrow (short side < 700)
+    // and retain both Chat and Full screen entries.
+    await page.setViewportSize({ width: 600, height: 960 });
+    await expect.poll(() => view.getAttribute("data-narrow")).toBe("true");
+    await view.getByRole("button", { name: "Chat", exact: true }).waitFor();
+    await view.getByRole("button", { name: "Full screen", exact: true }).waitFor();
+    await page.setViewportSize({ width: 960, height: 600 });
+    await expect.poll(() => view.getAttribute("data-narrow")).toBe("true");
+    await view.getByRole("button", { name: "Full screen", exact: true }).click();
+    await expect.poll(() => view.getAttribute("data-immersive")).toBe("true");
+    await page.evaluate(() => {
+      window.dispatchEvent(new CustomEvent("dex-native-tailremote-recall", { detail: true }));
+    });
+    await expect.poll(() => view.getAttribute("data-immersive")).toBe("false");
+    expect((await readTailRemoteMessages(page)).filter((m) => m.url).length).toBe(2);
+
     // Reconnect failure allows switching connection and recovering cleanly.
     failDesktop = true;
     await view.getByRole("button", { name: "Reconnect", exact: true }).click();

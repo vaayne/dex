@@ -211,6 +211,10 @@ export function supportsNativeTailRemoteRecall(userAgent?: string): boolean {
   return isNativeThinShell(userAgent) && agentTokens(userAgent).includes("DexTailRemoteRecall/1");
 }
 
+export function isNarrowNativeDesktop(userAgent?: string): boolean {
+  return isNativeMobile(userAgent) && Math.min(screen.width, screen.height) < 700;
+}
+
 export const ArtifactPreviewVisibility = createContext(true);
 
 const artifactVersionPath =
