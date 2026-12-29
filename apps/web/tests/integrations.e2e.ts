@@ -314,12 +314,23 @@ test("shows an unsaved instructions draft on the mobile Bot menu", async ({ app,
     await screen.getByRole("link", "Back", { exact: true }).tap();
     await expect(browser).toHaveURL(`/b/${id}`);
 
-    // The phone header has no overflow More menu or Session artifacts button; /bots marks the unsaved draft on Bot settings.
+    // The phone header has no standalone Session artifacts button; its single More menu marks the
+    // unsaved draft on Bot settings, and non-phone /bots keeps the Bot settings entry with the draft dot.
     const artifacts = browser.locator("main").getByRole("button", "Session artifacts", { exact: true });
     await expect(artifacts).toHaveCount(0);
-    await expect(screen.getByRole("button", "More", { exact: true })).toHaveCount(0);
-    await app.open("/bots");
-    await expect(screen.getByRole("link", /Bot settings for /)).toBeVisible();
+    const more = screen.getByRole("button", "More", { exact: true });
+    await expect(more).toHaveCount(1);
+    await more.tap();
+    const botSettingsItem = screen.getByRole("menuitem", /Bot settings/);
+    await expect(botSettingsItem).toBeVisible();
+    await expect(botSettingsItem.getByRole("img", "Unsaved draft", { exact: true })).toBeVisible();
+    await browser.keyboard.press("Escape");
+    await screen.getByRole("link", "Back to Bots", { exact: true }).tap();
+    await expect(browser).toHaveURL("/bots");
+    await browser.setViewport({ width: 800, height: 720 });
+    const botsSettingsLink = screen.getByRole("link", `Bot settings for ${name}`);
+    await expect(botsSettingsLink).toBeVisible();
+    await expect(botsSettingsLink.getByRole("img", "Unsaved draft", { exact: true })).toBeVisible();
   } finally {
     await fetch(`${dex}/api/bots/${id}`, { method: "DELETE" });
   }
