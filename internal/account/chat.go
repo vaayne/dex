@@ -219,8 +219,7 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 					if _, err := accountAdminEpoch(ctx, q, user); err != nil {
 						return err
 					}
-					_, err := accountToolUser(ctx, q, user, call)
-					return err
+					return accountToolUser(ctx, q, user, call)
 				}))
 			}
 			if integrations != nil && integrations.automations != nil {
@@ -557,32 +556,33 @@ func accountPromptUser(ctx context.Context, q *sqlc.Queries, user string, call e
 	return user, nil
 }
 
-func accountToolUser(ctx context.Context, q *sqlc.Queries, user string, call engine.TaskContext) (string, error) {
+func accountToolUser(ctx context.Context, q *sqlc.Queries, user string, call engine.TaskContext) error {
 	s, err := q.RuntimeSession(ctx, sqlc.RuntimeSessionParams{
 		RuntimeID: call.BotID, ExecutionID: sql.NullInt64{Int64: call.ConversationID, Valid: true},
 	})
 	if err != nil {
-		return "", err
+		return err
 	}
 	if call.AccountOrigin == "dream" {
-		return dreamToolUser(ctx, q, user, call)
+		_, err := dreamToolUser(ctx, q, user, call)
+		return err
 	}
 	if s.UserID != user || s.AbortPending != 0 {
-		return "", ErrDenied
+		return ErrDenied
 	}
 	if call.AccountOrigin == "web" {
 		if !isWebSource(call.BotID, s, call.AccountSource) {
-			return "", ErrDenied
+			return ErrDenied
 		}
 		personal, err := q.IsPersonalAccountSession(ctx, sqlc.IsPersonalAccountSessionParams{SessionID: s.ID, UserID: user})
 		if err != nil {
-			return "", err
+			return err
 		}
 		if !personal {
-			return "", ErrDenied
+			return ErrDenied
 		}
 	}
-	return user, authorizeChatModel(ctx, q, user, call.BotID, call.AccountModel, call.AccountGrant)
+	return authorizeChatModel(ctx, q, user, call.BotID, call.AccountModel, call.AccountGrant)
 }
 
 func authorizeChatModel(ctx context.Context, q *sqlc.Queries, user, runtime string, model engine.ModelRef, receipt string) error {

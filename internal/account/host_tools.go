@@ -321,7 +321,7 @@ func (c *Chat) previewRunner(ctx context.Context, call engine.TaskContext, id st
 	if _, err := accountAdminEpoch(ctx, c.q, c.user); err != nil {
 		return nil, err
 	}
-	if _, err := accountToolUser(ctx, c.q, c.user, call); err != nil {
+	if err := accountToolUser(ctx, c.q, c.user, call); err != nil {
 		return nil, err
 	}
 	var auth chatAuthorization
