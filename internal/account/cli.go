@@ -353,14 +353,15 @@ func (c *Chat) runCLITurn(ctx context.Context, request engine.CLIRequest, stream
 		return err
 	}
 	_, adminErr := accountAdminEpoch(ctx, c.q, c.user)
+	isAdmin := adminErr == nil
 	hooks.SetExternalID = func(ctx context.Context, externalID string) error {
-		if pin.RunnerID != runner.LocalID && adminErr != nil {
+		if pin.RunnerID != runner.LocalID && !isAdmin {
 			return check(ctx)
 		}
 		return c.recordLocalCLIBinding(ctx, request, a, pin, externalID)
 	}
 	hooks.ReplaceSession = func(ctx context.Context, externalID string) error {
-		if pin.RunnerID != runner.LocalID && adminErr != nil {
+		if pin.RunnerID != runner.LocalID && !isAdmin {
 			return nil
 		}
 		return c.writeControl(ctx, func(q *sqlc.Queries) error {
