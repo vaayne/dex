@@ -82,6 +82,26 @@ func (q *Queries) ListAccountCLIProviders(ctx context.Context, userID string) ([
 	return items, nil
 }
 
+const resetUnsentAccountCLIInput = `-- name: ResetUnsentAccountCLIInput :execrows
+DELETE FROM operations
+WHERE user_id = ?1 AND key = ?2 AND session_id = ?3
+  AND action = 'account-cli' AND result = ''
+`
+
+type ResetUnsentAccountCLIInputParams struct {
+	UserID    string `json:"user_id"`
+	Key       string `json:"key"`
+	SessionID int64  `json:"session_id"`
+}
+
+func (q *Queries) ResetUnsentAccountCLIInput(ctx context.Context, arg ResetUnsentAccountCLIInputParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, resetUnsentAccountCLIInput, arg.UserID, arg.Key, arg.SessionID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const saveAccountCLIProvider = `-- name: SaveAccountCLIProvider :one
 INSERT INTO providers (id, owner_id, name, api, args, runner_id, models, created_at)
 SELECT ?1, users.id, ?2, 'oar', ?3, ?4, ?5,

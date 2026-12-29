@@ -252,6 +252,16 @@ func (h *accountHandler) accountSession(ctx context.Context, bot string, id int6
 		return api.Session{}, err
 	}
 	out := sessionView(view)
+	if h.AccountChat != nil {
+		if chat, err := h.AccountChat(s.UserID); err == nil {
+			usage, handoff, provider := chat.CLIDetails(ctx, s, view.EffectiveProvider(), view.EffectiveModelID())
+			if handoff {
+				out.CliHandoff = new(true)
+			}
+			out.CliUsage = usage
+			out.CliProviderId = optional(provider)
+		}
+	}
 	accountSessionLocation(ctx, &out, s, binding, !readOnly && view.RunnerEditable)
 	h.sessionActivities(ctx, []sessionActivitySource{{owner: s.BotID, Session: view}})[0].apply(&out)
 	out.ReadOnly = new(readOnly)

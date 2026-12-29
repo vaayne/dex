@@ -267,6 +267,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	machines.OnOnline(func(id string) {
 		envs.Docker().Reconcile(runCtx, id)
 		sessions.RetryNow()
+		chats.NotifyRunnerOnline()
 		if row, err := q.GetRunner(runCtx, id); err == nil {
 			changes.PublishFor(row.OwnerID, change.TopicSessions, change.TopicBoard)
 		}
@@ -509,6 +510,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			return chat.ExtensionInfo(ctx, botID)
 		},
 	})
+	chats.SetTurnOffline(sessions.SetAccountTurnOffline)
 	sessions.ConfigureAccountWeb(session.AccountWebExecution{
 		Check: account.CheckWeb, LegacyPin: account.PinLegacyMonitor,
 		Submit: func(ctx context.Context, conv sqlc.Session, input engine.Input) (*engine.Submission, error) {
@@ -521,6 +523,13 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		CheckHostMonitor: account.CheckHostMonitor,
 		RunnerOffline: func(ctx context.Context, botID, runnerID string) bool {
 			return envs.Status(ctx, botID, runnerID) == "offline"
+		},
+		CheckCLIProviders: func(ctx context.Context, conv sqlc.Session, options engine.Options, createdAt int64) error {
+			chat, err := chats.For(conv.UserID)
+			if err != nil {
+				return err
+			}
+			return chat.CheckCLIProviders(ctx, conv, options, createdAt)
 		},
 		RunHostMonitor: func(ctx context.Context, conv sqlc.Session, grant session.AccountWebGrant, command string, vars map[string]string, all bool, verify func(context.Context) error) (string, bool, error) {
 			chat, err := chats.For(conv.UserID)

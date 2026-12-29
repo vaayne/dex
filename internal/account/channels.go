@@ -15,7 +15,7 @@ func (c *Chat) accountChannelTools(channels *pairing.Service) pairing.ChannelToo
 		conv, err := c.q.RuntimeSession(ctx, sqlc.RuntimeSessionParams{
 			RuntimeID: call.BotID, ExecutionID: sql.NullInt64{Int64: call.ConversationID, Valid: true},
 		})
-		if err != nil || conv.UserID != c.user || conv.AbortPending != 0 || conv.ParentID.Valid {
+		if err != nil || conv.UserID != c.user || conv.AbortPending != 0 {
 			return sqlc.Session{}, "", "", ErrDenied
 		}
 		targetBot, targetRuntime := conv.BotID, call.BotID
@@ -72,7 +72,7 @@ func (c *Chat) accountChannelTools(channels *pairing.Service) pairing.ChannelToo
 			}
 			check := func(ctx context.Context, q *sqlc.Queries) error {
 				s, err := q.GetSession(ctx, conv.ID)
-				if err != nil || s.UserID != c.user || s.BotID != conv.BotID || s.AbortPending != 0 || s.ParentID.Valid {
+				if err != nil || s.UserID != c.user || s.BotID != conv.BotID || s.AbortPending != 0 {
 					return ErrDenied
 				}
 				dreaming, err := session.InDream(ctx, q, s)

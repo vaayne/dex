@@ -59,6 +59,12 @@ func (c Session) WaitsForOwner() bool {
 	return c.Question != nil && c.Question.Status == "open"
 }
 
+// EffectiveProvider returns the resolved provider ID for the Session.
+func (c Session) EffectiveProvider() string { return c.effectiveProvider }
+
+// EffectiveModelID returns the resolved model ID for the Session.
+func (c Session) EffectiveModelID() string { return c.effectiveModelID }
+
 // MarkSeen records that the Owner saw session id of botID. It publishes a change only when an
 // unread result became read, so repeated calls cost one write and no refresh.
 func (s *Service) MarkSeen(ctx context.Context, botID string, id int64) error {

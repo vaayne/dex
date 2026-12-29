@@ -23,3 +23,8 @@ RETURNING *;
 UPDATE operations SET result = @result
 WHERE user_id = @user_id AND key = @key AND session_id = @session_id
   AND action = 'account-cli' AND result = '';
+
+-- name: ResetUnsentAccountCLIInput :execrows
+DELETE FROM operations
+WHERE user_id = @user_id AND key = @key AND session_id = @session_id
+  AND action = 'account-cli' AND result = '';

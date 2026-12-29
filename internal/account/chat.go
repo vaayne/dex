@@ -51,9 +51,11 @@ type Chat struct {
 	cliChanges    *change.Broker
 	reloadCancel  context.CancelFunc
 	reloadDone    chan struct{}
-	cliRuntime    sync.Map // engine.Ref to the authorization of its active CLI handle
-	e2bMu         sync.Mutex
-	e2bOverrides  map[string]runner.Handle
+	cliRuntime     sync.Map // engine.Ref to the authorization of its active CLI handle
+	e2bMu          sync.Mutex
+	e2bOverrides   map[string]runner.Handle
+	turnOffline    func(sessionID int64, waiting bool)
+	runnerOnlineCh func() <-chan struct{}
 }
 
 func OpenChat(conn *sql.DB, root, user string) (*Chat, error) {
@@ -163,8 +165,11 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 				Remove:  []string{"dream-message", "automation-check"},
 				Plugins: !strings.HasPrefix(input.Origin, "event"),
 			}
+			if input.Origin != "web" {
+				edit.Remove = append(edit.Remove, "plugin-management")
+			}
 			if input.Origin != "web" && input.Origin != "automation" {
-				edit.Remove = append(edit.Remove, "plugin-management", "previews")
+				edit.Remove = append(edit.Remove, "previews")
 			}
 			if input.TaskDelivery {
 				edit.Add = append(edit.Add, engine.TaskDeliveryToolsExtension)
@@ -189,7 +194,7 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 		},
 		AccountCLITools: func(runtime string, cli engine.CLITools) []*engine.Extension {
 			prompts := prefs.AccountPromptTools(runtime, cli, func(ctx context.Context, q *sqlc.Queries, call engine.TaskContext) (string, error) {
-				return accountToolUser(ctx, q, user, call)
+				return accountPromptUser(ctx, q, user, call)
 			})
 			extensions := []*engine.Extension{
 				prompts,
@@ -516,6 +521,40 @@ func chatSource(runtime string, s sqlc.Session) string {
 
 func isWebSource(runtime string, s sqlc.Session, source string) bool {
 	return source == chatSource(runtime, s) || source == "dex:"+runtime+"/"+s.ChannelKey
+}
+
+func accountPromptUser(ctx context.Context, q *sqlc.Queries, user string, call engine.TaskContext) (string, error) {
+	s, err := q.RuntimeSession(ctx, sqlc.RuntimeSessionParams{
+		RuntimeID: call.BotID, ExecutionID: sql.NullInt64{Int64: call.ConversationID, Valid: true},
+	})
+	if err != nil {
+		return "", err
+	}
+	if call.AccountOrigin == "dream" {
+		return dreamToolUser(ctx, q, user, call)
+	}
+	if s.UserID != user || s.AbortPending != 0 {
+		return "", ErrDenied
+	}
+	if call.AccountOrigin == "web" && !isWebSource(call.BotID, s, call.AccountSource) {
+		return "", ErrDenied
+	}
+	if err := authorizeChatModel(ctx, q, user, call.BotID, call.AccountModel, call.AccountGrant); err != nil {
+		return "", err
+	}
+	if call.SourceRequestID != "" {
+		subID := session.AccountWebReceiptID(user, s.ID, call.SourceRequestID)
+		source, subErr := q.GetSubmission(ctx, subID)
+		if errors.Is(subErr, sql.ErrNoRows) {
+			source, subErr = q.GetSubmission(ctx, call.SourceRequestID)
+		}
+		if subErr == nil {
+			if err := session.CheckToolWrite(ctx, q, s, source); err != nil {
+				return "", err
+			}
+		}
+	}
+	return user, nil
 }
 
 func accountToolUser(ctx context.Context, q *sqlc.Queries, user string, call engine.TaskContext) (string, error) {
@@ -848,9 +887,12 @@ type Chats struct {
 	changes      *change.Broker
 	integrations *chatIntegrations
 	lifetime     context.Context
-	machines     *runner.Runners
-	cliMCP       *engine.CLIMCP
-	runtime      engine.Config
+	machines       *runner.Runners
+	cliMCP         *engine.CLIMCP
+	runtime        engine.Config
+	turnOffline    func(sessionID int64, waiting bool)
+	runnerOnlineMu sync.Mutex
+	runnerOnline   chan struct{}
 }
 
 func NewChats(lifetime context.Context, db *sql.DB, root string, transport http.RoundTripper, prefs *settings.Service) *Chats {
@@ -915,6 +957,28 @@ func (c *Chats) SetCLI(machines *runner.Runners, bridge *engine.CLIMCP) {
 	c.machines, c.cliMCP = machines, bridge
 }
 
+// SetTurnOffline records when an admitted account CLI turn is waiting for a Runner.
+func (c *Chats) SetTurnOffline(fn func(sessionID int64, waiting bool)) { c.turnOffline = fn }
+
+// NotifyRunnerOnline wakes any admitted account CLI turns waiting for a Runner to reconnect.
+func (c *Chats) NotifyRunnerOnline() {
+	c.runnerOnlineMu.Lock()
+	if c.runnerOnline != nil {
+		close(c.runnerOnline)
+		c.runnerOnline = nil
+	}
+	c.runnerOnlineMu.Unlock()
+}
+
+func (c *Chats) runnerOnlineCh() <-chan struct{} {
+	c.runnerOnlineMu.Lock()
+	defer c.runnerOnlineMu.Unlock()
+	if c.runnerOnline == nil {
+		c.runnerOnline = make(chan struct{})
+	}
+	return c.runnerOnline
+}
+
 // SetRuntimeConfig supplies the host process settings before the first account runtime opens.
 func (c *Chats) SetRuntimeConfig(config engine.Config) { c.runtime = config }
 
@@ -948,6 +1012,8 @@ func (c *Chats) For(user string) (*Chat, error) {
 	}
 	chat.bots.Catalog.SetDexOARConfig(c.oar)
 	chat.artifacts.Changes = c.changes
+	chat.turnOffline = c.turnOffline
+	chat.runnerOnlineCh = c.runnerOnlineCh
 	c.active[user] = chat
 	return chat, nil
 }

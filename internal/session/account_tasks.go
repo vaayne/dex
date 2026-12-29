@@ -118,7 +118,7 @@ func (s *Service) admitAccountSession(parent context.Context, pending sqlc.ListP
 		if err := checkAdmission(ctx, s.q, current.ID); err != nil {
 			return err
 		}
-		return s.checkAccountRunnerOnline(ctx, conv, current.CreatedAt)
+		return s.checkAccountRunnerOnline(ctx, conv, engine.Options{}, current.CreatedAt)
 	}
 	sub, err := s.accountTasks.SubmitSession(ctx, conv, input)
 	if err != nil {
@@ -216,7 +216,7 @@ func (s *Service) submitAccountTask(parent, ctx context.Context, conv sqlc.Sessi
 			return err
 		}
 		if sub, sErr := s.q.GetSubmission(ctx, id); sErr == nil {
-			return s.checkAccountRunnerOnline(ctx, conv, sub.CreatedAt)
+			return s.checkAccountRunnerOnline(ctx, conv, engine.Options{}, sub.CreatedAt)
 		}
 		return nil
 	}

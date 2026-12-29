@@ -12,11 +12,15 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/internal/change"
+	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/runner"
+	"github.com/vaayne/dex/internal/runner/outbound"
 	"github.com/vaayne/dex/internal/session"
+	"github.com/vaayne/dex/internal/settings"
 	"github.com/vaayne/dex/internal/task"
 )
 
@@ -234,6 +238,225 @@ func (c *Chat) cliDispatchScope(ctx context.Context, q *sqlc.Queries, request en
 	return s, p, err
 }
 
+func (c *Chat) setTurnOffline(id int64, waiting bool) {
+	if c.turnOffline != nil {
+		c.turnOffline(id, waiting)
+	}
+}
+
+func (c *Chat) runnerOnlineWait() <-chan struct{} {
+	if c.runnerOnlineCh != nil {
+		return c.runnerOnlineCh()
+	}
+	return nil
+}
+
+type accountCLIProviderGroup struct {
+	db.ProviderGroup
+	providers []sqlc.Provider
+}
+
+func cliRunnerID(p sqlc.Provider) string {
+	return cmp.Or(p.RunnerID, runner.LocalID)
+}
+
+func runnerSetupOffline(err error) bool {
+	return errors.Is(err, outbound.ErrOffline) || errors.Is(err, outbound.ErrUnknown)
+}
+
+var errAccountRunnerPairingChanged = fmt.Errorf("%w: Runner pairing changed. Check the Runner before sending a new message", engine.ErrInvalidInput)
+
+func checkAccountRunnerPairing(ctx context.Context, q *sqlc.Queries, workdir, provider string, createdAt int64) error {
+	if workdir == runner.LocalID && provider == runner.LocalID {
+		return nil
+	}
+	stale, err := q.HasStaleRunnerPairing(ctx, sqlc.HasStaleRunnerPairingParams{
+		Workdir: workdir, Provider: provider, CreatedAt: createdAt,
+	})
+	if stale {
+		return errAccountRunnerPairingChanged
+	}
+	return err
+}
+
+func (c *Chat) cliSelection(ctx context.Context, q *sqlc.Queries, providerID, cliRunner, workdirRunner string) (sqlc.Provider, *accountCLIProviderGroup, error) {
+	selected, err := q.GetOwnedAccountProvider(ctx, sqlc.GetOwnedAccountProviderParams{UserID: c.user, ID: providerID})
+	if err != nil || !engine.IsCLIAPI(selected.Api) || cliRunnerID(selected) != cmp.Or(cliRunner, workdirRunner) {
+		return selected, nil, ErrDenied
+	}
+	groups, err := settings.ReadAccountProviderGroups(ctx, q, c.user)
+	if err != nil {
+		return selected, nil, err
+	}
+	i := slices.IndexFunc(groups, func(g db.ProviderGroup) bool {
+		return g.Runtime == selected.Args && slices.Contains(g.Members, selected.ID)
+	})
+	if i < 0 {
+		return selected, nil, nil
+	}
+	group := &accountCLIProviderGroup{ProviderGroup: groups[i]}
+	for _, id := range group.Members {
+		member, err := q.GetOwnedAccountProvider(ctx, sqlc.GetOwnedAccountProviderParams{UserID: c.user, ID: id})
+		if err != nil {
+			return selected, nil, err
+		}
+		group.providers = append(group.providers, member)
+	}
+	return selected, group, nil
+}
+
+func (g *accountCLIProviderGroup) validate(ctx context.Context, q *sqlc.Queries, user string) error {
+	groups, err := settings.ReadAccountProviderGroups(ctx, q, user)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(groups, func(current db.ProviderGroup) bool {
+		return current.Runtime == g.Runtime && current.Threshold == g.Threshold && slices.Equal(current.Members, g.Members)
+	}) {
+		return errors.New("the OAR provider group changed before the turn")
+	}
+	for _, expected := range g.providers {
+		current, err := q.GetOwnedAccountProvider(ctx, sqlc.GetOwnedAccountProviderParams{UserID: user, ID: expected.ID})
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if err != nil || current != expected {
+			return errors.New("the OAR provider group changed before the turn")
+		}
+	}
+	return nil
+}
+
+func (c *Chat) cliMemberStatus(ctx context.Context, q *sqlc.Queries, botID, runtimeID string, p sqlc.Provider, group db.ProviderGroup, target engine.CLITarget, createdAt int64) (reason string, offline bool) {
+	catalog := c.bots.Catalog
+	if p.Api != "oar" || p.Args != group.Runtime || !catalog.IsCLI(p.ID) {
+		return "provider does not use the group runtime", false
+	}
+	machine := cliRunnerID(p)
+	if err := runner.CheckRunnerAccess(ctx, q, botID, machine); err != nil {
+		return err.Error(), false
+	}
+	if err := runner.CheckCLIHost(ctx, q, machine); err != nil {
+		return err.Error(), false
+	}
+	if machine != target.CliRunnerID && createdAt > 0 {
+		if err := checkAccountRunnerPairing(ctx, q, machine, machine, createdAt); err != nil {
+			if errors.Is(err, errAccountRunnerPairingChanged) {
+				return err.Error(), false
+			}
+			return "could not check Runner pairing", false
+		}
+	}
+	offline = c.bots.RunnerOffline(ctx, runtimeID, machine)
+	if offline {
+		if catalog.AwaitingRunnerDiscovery(p.ID) {
+			return "", true
+		}
+	} else if err := catalog.WaitProvider(ctx, p.ID); err != nil {
+		return err.Error(), errors.Is(err, outbound.ErrOffline)
+	}
+	if reason := catalog.Failure(p.ID); reason != "" {
+		return reason, false
+	}
+	model := catalog.Models.GetModel(p.ID, target.Model.ModelID)
+	if model == nil {
+		return "selected model is unavailable", false
+	}
+	if effort := target.ThinkingLevel; effort != "" && !slices.Contains(ai.GetSupportedThinkingLevels(model), ai.ModelThinkingLevel(effort)) {
+		return "selected thinking level is unavailable", false
+	}
+	if offline {
+		return "", true
+	}
+	quota, _ := catalog.ReadQuota(ctx, p.ID, "", "current")
+	return quota.Blocked(time.Now(), group.Threshold), false
+}
+
+// CheckCLIProviders checks whether a queued account CLI turn must wait for an offline CLI Runner.
+func (c *Chat) CheckCLIProviders(ctx context.Context, conv sqlc.Session, options engine.Options, createdAt int64) error {
+	runtimeID, err := c.q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: c.user, BotID: conv.BotID})
+	if err != nil {
+		return err
+	}
+	selected, group, err := c.cliSelection(ctx, c.q, options.Model.Provider, options.CLIRunnerID, options.RunnerID)
+	if err != nil {
+		return err
+	}
+	if group == nil {
+		machine := cliRunnerID(selected)
+		if err := runner.CheckRunnerAccess(ctx, c.q, conv.BotID, machine); err != nil {
+			return err
+		}
+		if err := runner.CheckCLIHost(ctx, c.q, machine); err != nil {
+			return err
+		}
+		if err := checkAccountRunnerPairing(ctx, c.q, cmp.Or(options.RunnerID, runner.LocalID), machine, createdAt); err != nil {
+			return err
+		}
+		if c.bots.RunnerOffline(ctx, runtimeID, machine) {
+			return outbound.ErrOffline
+		}
+		return nil
+	}
+	if !slices.ContainsFunc(group.providers, func(p sqlc.Provider) bool {
+		return c.bots.RunnerOffline(ctx, runtimeID, cliRunnerID(p))
+	}) {
+		return nil
+	}
+	target := engine.CLITarget{Model: options.Model, RunnerID: options.RunnerID, CliRunnerID: options.CLIRunnerID, ThinkingLevel: options.ThinkingLevel}
+	var waiting bool
+	for _, member := range group.providers {
+		reason, offline := c.cliMemberStatus(ctx, c.q, conv.BotID, runtimeID, member, group.ProviderGroup, target, createdAt)
+		if !offline && reason == "" {
+			return nil
+		}
+		waiting = waiting || offline
+	}
+	if waiting {
+		return outbound.ErrOffline
+	}
+	return nil
+}
+
+// CLIDetails reports the last active CLI binding and usage for an account Session.
+func (c *Chat) CLIDetails(ctx context.Context, conv sqlc.Session, providerID, modelID string) (report *engine.CLIUsage, handoff bool, activeProvider string) {
+	if providerID == "" {
+		return nil, false, ""
+	}
+	selected, err := c.q.GetOwnedAccountProvider(ctx, sqlc.GetOwnedAccountProviderParams{UserID: c.user, ID: providerID})
+	if err != nil || !engine.IsCLIAPI(selected.Api) {
+		return nil, false, ""
+	}
+	binding, err := c.q.GetCliBinding(ctx, conv.ID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, false, ""
+	}
+	provider := selected
+	if binding.ProviderID != "" && binding.ProviderID != selected.ID && binding.Runtime == selected.Args {
+		if groups, gErr := settings.ReadAccountProviderGroups(ctx, c.q, c.user); gErr == nil {
+			if i := slices.IndexFunc(groups, func(g db.ProviderGroup) bool {
+				return g.Runtime == selected.Args && slices.Contains(g.Members, selected.ID)
+			}); i >= 0 && slices.Contains(groups[i].Members, binding.ProviderID) {
+				if member, mErr := c.q.GetOwnedAccountProvider(ctx, sqlc.GetOwnedAccountProviderParams{UserID: c.user, ID: binding.ProviderID}); mErr == nil && member.Api == "oar" && member.Args == selected.Args {
+					provider = member
+				}
+			}
+		}
+	}
+	sameTarget := binding.ProviderID == provider.ID && binding.RunnerID == cliRunnerID(provider) &&
+		binding.ModelID == modelID && binding.Command == provider.Command && binding.Runtime == provider.Args
+	if sameTarget && binding.UsageJson != "" {
+		_ = json.Unmarshal([]byte(binding.UsageJson), &report)
+	}
+	if binding.ExternalID.Valid {
+		activeProvider = binding.ProviderID
+	}
+	if activeProvider == "" && sameTarget {
+		activeProvider = provider.ID
+	}
+	return report, binding.ExternalID.Valid && !sameTarget, activeProvider
+}
+
 func (c *Chat) runCLITurn(ctx context.Context, request engine.CLIRequest, stream engine.CLIStream) (string, string) {
 	// Older inputs can have a committed CLI result without an account grant.
 	// Project that result only in its original account and Session.
@@ -255,14 +478,9 @@ func (c *Chat) runCLITurn(ctx context.Context, request engine.CLIRequest, stream
 		return "", ErrDenied.Error()
 	}
 	a := *grant.CLI
-	s, provider, err := c.cliDispatchScope(ctx, c.q, request, a, true)
+	s, _, err := c.cliDispatchScope(ctx, c.q, request, a, true)
 	if err != nil {
 		return "", ErrDenied.Error()
-	}
-	var dispatched atomic.Bool
-	check := func(ctx context.Context) error {
-		_, _, err := c.cliDispatchScope(ctx, c.q, request, a, !dispatched.Load())
-		return err
 	}
 	// The native entry also makes duplicate Web request IDs in other Sessions
 	// independent. An unfinished dispatch receipt must never be replayed.
@@ -278,45 +496,198 @@ func (c *Chat) runCLITurn(ctx context.Context, request engine.CLIRequest, stream
 	if !errors.Is(err, sql.ErrNoRows) {
 		return "", engine.CLIUnknownOutcome
 	}
-	cliGrant := a.cliRunner()
+
+	ctx = runner.WithSession(ctx, s.ID)
+	defer c.setTurnOffline(s.ID, false)
+
+	var createdAt int64
+	if request.RequestID != "" {
+		subID := session.AccountWebReceiptID(c.user, s.ID, request.RequestID)
+		if sub, sErr := c.q.GetSubmission(ctx, subID); sErr == nil {
+			createdAt = sub.CreatedAt
+		} else if sub, sErr := c.q.GetSubmission(ctx, request.RequestID); sErr == nil {
+			createdAt = sub.CreatedAt
+		}
+	}
+
+	for delay := 50 * time.Millisecond; ctx.Err() == nil; delay = min(delay*2, 30*time.Second) {
+		online := c.runnerOnlineWait()
+		s, provider, err := c.cliDispatchScope(ctx, c.q, request, a, true)
+		if err != nil {
+			return "", ErrDenied.Error()
+		}
+		if createdAt > 0 {
+			if pErr := checkAccountRunnerPairing(ctx, c.q, a.Runner.ID, a.cliRunner().ID, createdAt); pErr != nil {
+				return "", pErr.Error()
+			}
+		}
+		if c.bots.RunnerOffline(ctx, request.Ref.BotID, a.Runner.ID) {
+			c.setTurnOffline(s.ID, true)
+			select {
+			case <-ctx.Done():
+			case <-online:
+			case <-time.After(delay):
+			}
+			continue
+		}
+		_, group, gErr := c.cliSelection(ctx, c.q, provider.ID, a.cliRunner().ID, a.Runner.ID)
+		if gErr != nil {
+			return "", "Could not read the OAR provider selection."
+		}
+		if group == nil {
+			if wErr := c.bots.Catalog.WaitProvider(ctx, provider.ID); wErr != nil {
+				if errors.Is(wErr, outbound.ErrOffline) {
+					c.setTurnOffline(s.ID, true)
+					select {
+					case <-ctx.Done():
+					case <-online:
+					case <-time.After(delay):
+					}
+					continue
+				}
+				return "", wErr.Error()
+			}
+			if c.bots.Catalog.Models.GetModel(provider.ID, a.Model.ModelID) == nil {
+				return "", "selected model is unavailable"
+			}
+			answer, failure, _, offline := c.promptAccountCLIMember(ctx, request, a, s, provider, a.cliRunner(), *request.Target, nil, key, stream)
+			if !offline {
+				return answer, failure
+			}
+			c.setTurnOffline(s.ID, true)
+			select {
+			case <-ctx.Done():
+			case <-online:
+			case <-time.After(delay):
+			}
+			continue
+		}
+
+		var disconnected bool
+		reasons := make([]string, 0, len(group.providers))
+		seen := make(map[string]bool, len(group.providers))
+		for _, member := range group.providers {
+			if ctx.Err() != nil {
+				return "", engine.CLIUnknownOutcome
+			}
+			if seen[member.ID] {
+				continue
+			}
+			seen[member.ID] = true
+			reason, waiting := c.cliMemberStatus(ctx, c.q, s.BotID, request.Ref.BotID, member, group.ProviderGroup, *request.Target, createdAt)
+			if waiting {
+				disconnected = true
+				continue
+			}
+			if reason != "" {
+				reasons = append(reasons, member.ID+": "+reason)
+				continue
+			}
+			_, memberCLIGrant, _, locErr := c.cliLocation(ctx, c.q, s, request.Ref.BotID, cliRunnerID(member))
+			if locErr != nil {
+				reasons = append(reasons, member.ID+": "+locErr.Error())
+				continue
+			}
+			candidate := *request.Target
+			candidate.Model.Provider = member.ID
+			candidate.CliRunnerID = memberCLIGrant.ID
+			answer, failure, rejected, offline := c.promptAccountCLIMember(ctx, request, a, s, member, memberCLIGrant, candidate, group, key, stream)
+			if offline {
+				disconnected = true
+				continue
+			}
+			if !rejected || ctx.Err() != nil {
+				if failure != "" {
+					failure = member.ID + ": " + failure
+				}
+				return answer, failure
+			}
+			reasons = append(reasons, member.ID+": "+failure)
+		}
+		if ctx.Err() != nil {
+			return "", engine.CLIUnknownOutcome
+		}
+		if disconnected {
+			c.setTurnOffline(s.ID, true)
+			select {
+			case <-ctx.Done():
+			case <-online:
+			case <-time.After(delay):
+			}
+			continue
+		}
+		return "", "No OAR provider in the group is available. " + strings.Join(reasons, "; ")
+	}
+	return "", engine.CLIUnknownOutcome
+}
+
+func (c *Chat) promptAccountCLIMember(
+	ctx context.Context,
+	request engine.CLIRequest,
+	a cliAuthorization,
+	s sqlc.Session,
+	provider sqlc.Provider,
+	cliGrant runnerGrant,
+	target engine.CLITarget,
+	group *accountCLIProviderGroup,
+	key string,
+	stream engine.CLIStream,
+) (answer, failure string, rejected, offline bool) {
+	var dispatched atomic.Bool
+	check := func(ctx context.Context) error {
+		_, _, err := c.cliDispatchScope(ctx, c.q, request, a, !dispatched.Load())
+		return err
+	}
 	var pin engine.CLIBinding
+	var err error
 	if cliGrant.ID == runner.LocalID || cliGrant.ID != a.Runner.ID {
-		pin, err = c.bots.PinCLITurn(ctx, cliGrant.ID, request.Ref.BotID, s.ID, *request.Target)
+		pin, err = c.bots.PinCLITurn(ctx, cliGrant.ID, request.Ref.BotID, s.ID, target)
 	} else {
 		client, connectErr := c.machines.PersonalConnectionAt(ctx, c.user, cliGrant.ID, cliGrant.Enrollment)
 		if connectErr != nil {
-			return "", "The personal Runner for this CLI input is unavailable."
+			return "", "The personal Runner for this CLI input is unavailable.", false, runnerSetupOffline(connectErr)
 		}
 		pin, err = engine.PinAccountCLI(ctx, client, cliGrant.ID, a.Cwd)
 	}
 	if err != nil {
 		if cliGrant.ID == runner.LocalID || cliGrant.ID != a.Runner.ID {
-			return "", err.Error()
+			return "", err.Error(), false, runnerSetupOffline(err)
 		}
-		return "", "The Runner or project for this CLI input is unavailable."
+		return "", "The Runner or project for this CLI input is unavailable.", false, runnerSetupOffline(err)
 	}
 	history, err := c.bots.CLIHistory(ctx, request.Ref, request.InputID)
 	if err != nil {
-		return "", "Dex could not read the CLI conversation."
+		return "", "Dex could not read the CLI conversation.", false, false
 	}
 	pin.Command, pin.Runtime = provider.Command, provider.Args
 	missed, _ := history.Since(0)
 	if existing, bErr := c.q.GetCliBinding(ctx, s.ID); bErr == nil {
-		var resumable bool
-		missed, resumable = history.Since(existing.SeenInput)
-		if resumable && existing.ExternalID.Valid &&
+		if existing.ExternalID.Valid &&
 			existing.ProviderID == provider.ID && existing.ModelID == a.Model.ModelID &&
 			existing.RunnerID == pin.RunnerID && existing.Cwd == pin.Cwd && existing.HostKey == pin.HostKey {
-			pin.ExternalID = existing.ExternalID.String
-			pin.InstructionsHash = existing.InstructionsHash
+			if delta, resumable := history.Since(existing.SeenInput); resumable {
+				missed = delta
+				pin.ExternalID = existing.ExternalID.String
+				pin.InstructionsHash = existing.InstructionsHash
+			}
 		}
 	}
 
+	var submissionID string
 	var hooks engine.CLITurnHooks
 	hooks.BeforeInput = func(ctx context.Context) error {
+		if c.bots.RunnerOffline(ctx, request.Ref.BotID, a.Runner.ID) || c.bots.RunnerOffline(ctx, request.Ref.BotID, cliGrant.ID) {
+			offline = true
+			return outbound.ErrOffline
+		}
 		err := c.writeControl(ctx, func(q *sqlc.Queries) error {
 			if _, _, err := c.cliDispatchScope(ctx, q, request, a, true); err != nil {
 				return err
+			}
+			if group != nil {
+				if err := group.validate(ctx, q, c.user); err != nil {
+					return err
+				}
 			}
 			n, err := q.CreateOperation(ctx, sqlc.CreateOperationParams{
 				UserID: c.user, Key: key, BotID: s.BotID, SessionID: s.ID,
@@ -329,28 +700,50 @@ func (c *Chat) runCLITurn(ctx context.Context, request engine.CLIRequest, stream
 				return err
 			}
 			if request.RequestID != "" {
-				submissionID := session.AccountWebReceiptID(c.user, s.ID, request.RequestID)
-				if _, subErr := q.GetSubmission(ctx, submissionID); errors.Is(subErr, sql.ErrNoRows) {
-					submissionID = request.RequestID
+				subID := session.AccountWebReceiptID(c.user, s.ID, request.RequestID)
+				if _, subErr := q.GetSubmission(ctx, subID); errors.Is(subErr, sql.ErrNoRows) {
+					subID = request.RequestID
 				}
-				if _, subErr := q.GetSubmission(ctx, submissionID); subErr == nil {
-					if err := q.ClaimCliAttempt(ctx, submissionID); err != nil {
+				if _, subErr := q.GetSubmission(ctx, subID); subErr == nil {
+					submissionID = subID
+					if err := q.ClaimCliAttempt(ctx, subID); err != nil {
 						return err
 					}
 					if _, err := q.SetCliAttemptProvider(ctx, sqlc.SetCliAttemptProviderParams{
-						SubmissionID: submissionID, ProviderID: provider.ID,
+						SubmissionID: subID, ProviderID: provider.ID,
 					}); err != nil {
 						return err
 					}
-					if _, err := q.DispatchCliAttempt(ctx, submissionID); err != nil {
+					if _, err := q.DispatchCliAttempt(ctx, subID); err != nil {
 						return err
 					}
 				}
 			}
 			return nil
 		})
-		dispatched.Store(err == nil)
+		if err == nil {
+			dispatched.Store(true)
+			c.setTurnOffline(s.ID, false)
+		} else if errors.Is(err, outbound.ErrOffline) {
+			offline = true
+		}
 		return err
+	}
+	hooks.OnUnsent = func() { offline = true }
+	hooks.OnQuotaRejection = func() { rejected = true }
+	var forkAnchor string
+	hooks.OnForkAnchor = func(anchor string) { forkAnchor = anchor }
+	hooks.OnContextUsage = func(usage engine.CLIUsage) {
+		raw, err := json.Marshal(usage)
+		if err != nil {
+			return
+		}
+		write, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer cancel()
+		_ = c.writeControl(write, func(q *sqlc.Queries) error {
+			_, err := q.SetCliUsage(write, sqlc.SetCliUsageParams{SessionID: s.ID, UsageJson: string(raw)})
+			return err
+		})
 	}
 	_, adminErr := accountAdminEpoch(ctx, c.q, c.user)
 	isAdmin := adminErr == nil
@@ -358,7 +751,7 @@ func (c *Chat) runCLITurn(ctx context.Context, request engine.CLIRequest, stream
 		if pin.RunnerID != runner.LocalID && !isAdmin {
 			return check(ctx)
 		}
-		return c.recordLocalCLIBinding(ctx, request, a, pin, externalID)
+		return c.recordLocalCLIBinding(ctx, request, a, provider, pin, externalID)
 	}
 	hooks.ReplaceSession = func(ctx context.Context, externalID string) error {
 		if pin.RunnerID != runner.LocalID && !isAdmin {
@@ -414,9 +807,9 @@ func (c *Chat) runCLITurn(ctx context.Context, request engine.CLIRequest, stream
 			engine.AccountCLITurn{User: c.user, Runner: cliGrant.ID, Input: cliInput, AllowHostBridge: adminErr == nil, Authorize: check, Dispatched: dispatched.Load})
 		if err != nil {
 			if strings.Contains(err.Error(), "Dex MCP bridge") {
-				return "", err.Error()
+				return "", err.Error(), false, false
 			}
-			return "", "Dex could not grant the CLI tool scope."
+			return "", "Dex could not grant the CLI tool scope.", false, false
 		}
 	}
 
@@ -446,14 +839,38 @@ func (c *Chat) runCLITurn(ctx context.Context, request engine.CLIRequest, stream
 	c.cliRuntime.Store(request.Ref, runtime)
 	defer c.cliRuntime.CompareAndDelete(request.Ref, runtime)
 	if stream.OnProvider != nil {
-		stream.OnProvider(a.Model.Provider)
+		stream.OnProvider(provider.ID)
 	}
-	prompt := engine.CLIPrompt{Request: request, History: history, Missed: missed}
+	reqCopy := request
+	reqCopy.Target = &target
+	prompt := engine.CLIPrompt{Request: reqCopy, History: history, Missed: missed}
 	session.ApplyAccountCLIPrompt(s, request.Source, request.Origin, &pin, &prompt)
-	answer, failure := c.bots.PromptCLI(turn, pin, prompt, stream, hooks)
+	answer, failure = c.bots.PromptCLI(turn, pin, prompt, stream, hooks)
 	write, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 	canceled := ctx.Err() != nil
+	if dispatched.Load() && (offline || rejected) {
+		resetErr := c.writeControl(write, func(q *sqlc.Queries) error {
+			if _, err := q.ResetUnsentAccountCLIInput(write, sqlc.ResetUnsentAccountCLIInputParams{
+				UserID: c.user, Key: key, SessionID: s.ID,
+			}); err != nil {
+				return err
+			}
+			if submissionID != "" {
+				if _, err := q.ResetUnsentCliAttempt(write, submissionID); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if resetErr != nil {
+			return "", engine.CLIUnknownOutcome, false, false
+		}
+		return answer, failure, rejected, offline
+	}
+	if !dispatched.Load() && (offline || rejected) {
+		return answer, failure, rejected, offline
+	}
 	err = c.writeControl(write, func(q *sqlc.Queries) error {
 		if canceled {
 			return nil
@@ -477,17 +894,21 @@ func (c *Chat) runCLITurn(ctx context.Context, request engine.CLIRequest, stream
 		if err != nil {
 			return err
 		}
-		if request.RequestID != "" {
-			submissionID := session.AccountWebReceiptID(c.user, s.ID, request.RequestID)
-			if _, subErr := q.GetSubmission(write, submissionID); errors.Is(subErr, sql.ErrNoRows) {
-				submissionID = request.RequestID
-			}
+		if submissionID != "" {
 			if _, err := q.FinishCliAttempt(write, sqlc.FinishCliAttemptParams{
 				SubmissionID: submissionID,
 				Answer:       sql.NullString{String: answer, Valid: failure == ""},
 				Failure:      sql.NullString{String: failure, Valid: failure != ""},
 			}); err != nil {
 				return err
+			}
+			if failure == "" && forkAnchor != "" {
+				if _, err := q.SetCliForkAnchor(write, sqlc.SetCliForkAnchorParams{
+					SubmissionID: submissionID,
+					ForkAnchor:   forkAnchor,
+				}); err != nil {
+					return err
+				}
 			}
 		}
 		if failure == "" {
@@ -497,17 +918,17 @@ func (c *Chat) runCLITurn(ctx context.Context, request engine.CLIRequest, stream
 		return nil
 	})
 	if canceled {
-		return "", engine.CLIUnknownOutcome
+		return "", engine.CLIUnknownOutcome, false, false
 	}
 	if err != nil {
-		return "", engine.CLIUnknownOutcome
+		return "", engine.CLIUnknownOutcome, false, false
 	}
-	return answer, failure
+	return answer, failure, false, false
 }
 
-func (c *Chat) recordLocalCLIBinding(ctx context.Context, request engine.CLIRequest, a cliAuthorization, pin engine.CLIBinding, externalID string) error {
+func (c *Chat) recordLocalCLIBinding(ctx context.Context, request engine.CLIRequest, a cliAuthorization, p sqlc.Provider, pin engine.CLIBinding, externalID string) error {
 	return c.writeControl(ctx, func(q *sqlc.Queries) error {
-		s, p, err := c.cliDispatchScope(ctx, q, request, a, false)
+		s, _, err := c.cliDispatchScope(ctx, q, request, a, false)
 		if err != nil {
 			return err
 		}

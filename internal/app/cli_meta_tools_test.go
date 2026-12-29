@@ -193,7 +193,7 @@ func authorizeCLIMcpFixture(t *testing.T, d *dex, fixture *mcpOAuthFixture) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	client := &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := &http.Client{Jar: jar, Transport: d.srv.Client().Transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	t.Cleanup(client.CloseIdleConnections)
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, d.srv.URL+"/api/bots/default/integrations/mcp/oauth/oauth", strings.NewReader(`{"scope":"agent"}`))
 	if err != nil {
