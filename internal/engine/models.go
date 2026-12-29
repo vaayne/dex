@@ -587,6 +587,7 @@ func (c *Catalog) fetchModels(ctx context.Context, p ProviderSettings, registrat
 	models, _, err := c.directory().Discover(ctx, p.httpConfig())
 	return models, err
 }
+
 // Keep sensitive runtime details available to error matching, not error text.
 type privateError struct {
 	message string

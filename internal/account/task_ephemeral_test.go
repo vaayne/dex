@@ -526,11 +526,11 @@ func TestAccountOAREphemeralTaskDeliveryAndTools(t *testing.T) {
 
 	// 1. First-turn task_wake with empty Origin and EntryKind="dex.task_wake" passes cliDispatchScope.
 	wakeReq := engine.CLIRequest{
-		RequestID: wakeSourceID,
-		Ref:       engine.Ref{BotID: "coder", ID: 201},
-		Target:    &engine.CLITarget{Model: model, RunnerID: ephemeralID, Cwd: workDir},
-		EntryKind: "dex.task_wake",
-		Origin:    "",
+		RequestID:    wakeSourceID,
+		Ref:          engine.Ref{BotID: "coder", ID: 201},
+		Target:       &engine.CLITarget{Model: model, RunnerID: ephemeralID, Cwd: workDir},
+		EntryKind:    "dex.task_wake",
+		Origin:       "",
 		AccountGrant: deliveryGrant,
 	}
 	if _, _, err := chat.cliDispatchScope(ctx, q, wakeReq, *auth.CLI); err != nil {
