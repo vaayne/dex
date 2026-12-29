@@ -38,12 +38,13 @@ var (
 
 // DockerRunners owns the fixed Docker operations on dedicated outbound hosts.
 type DockerRunners struct {
-	db          *sql.DB
-	q           *sqlc.Queries
-	runners     *Runners
-	mu          sync.Mutex
-	cleaning    map[string]chan struct{} // guarded by mu
-	wakeSession func(int64)
+	db                    *sql.DB
+	q                     *sqlc.Queries
+	runners               *Runners
+	mu                    sync.Mutex
+	cleaning              map[string]chan struct{} // guarded by mu
+	wakeSession           func(int64)
+	beforeConfigureCommit func(context.Context) // test hook to simulate work arriving before atomic commit
 }
 
 type DockerInstance struct {
@@ -100,16 +101,19 @@ func ReservedDockerRunnerID(id string) bool {
 	return dockerRunnerID.MatchString(id)
 }
 
-func (d *DockerRunners) conversionBlockers(ctx context.Context, runnerID string, state sqlc.DockerHostConversionStateRow) ([]string, error) {
+func conversionBlockers(ctx context.Context, q *sqlc.Queries, runnerID string, state sqlc.DockerHostConversionStateRow) ([]string, error) {
 	var blockers []string
-	pendingTurns, err := d.q.DockerRunnerHasPendingTurns(ctx, runnerID)
+	if state.Paired && !state.AlreadyDocker {
+		blockers = append(blockers, "Already-paired Runner cannot prove OS account and rootless Docker isolation remotely. Reserve an unpaired dedicated Linux Runner as Docker-only before pairing.")
+	}
+	pendingTurns, err := q.DockerRunnerHasPendingTurns(ctx, runnerID)
 	if err != nil {
 		return nil, err
 	}
 	if pendingTurns {
 		blockers = append(blockers, "Wait for or stop pending turns on this Runner before enabling Docker-only mode.")
 	}
-	activeMonitors, err := d.q.DockerRunnerHasActiveMonitors(ctx, runnerID)
+	activeMonitors, err := q.DockerRunnerHasActiveMonitors(ctx, runnerID)
 	if err != nil {
 		return nil, err
 	}
@@ -125,12 +129,13 @@ func (d *DockerRunners) conversionBlockers(ctx context.Context, runnerID string,
 	if state.BoundAutomations > 0 {
 		blockers = append(blockers, fmt.Sprintf("Reassign %d Automation(s) bound to this Runner before enabling Docker-only mode.", state.BoundAutomations))
 	}
+	if state.BoundSessions > 0 {
+		blockers = append(blockers, fmt.Sprintf("Runner has %d historical ordinary Session binding(s) and cannot convert to Docker-only.", state.BoundSessions))
+	}
 	return blockers, nil
 }
 
 func (d *DockerRunners) Configure(ctx context.Context, host, image, origin string) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
 	imageID, ok := strings.CutPrefix(image, "sha256:")
 	u, err := url.Parse(origin)
 	if !ok || !dockerID.MatchString(imageID) || err != nil || u.Scheme != "https" ||
@@ -145,47 +150,51 @@ func (d *DockerRunners) Configure(ctx context.Context, host, image, origin strin
 	if !eligibleDockerHost(row.ID, row.Kind, row.Config) {
 		return fmt.Errorf("%w: select a dedicated HTTPS Outbound Runner", ErrInvalidConfig)
 	}
-	state, err := d.q.DockerHostConversionState(ctx, host)
+	if hook := d.beforeConfigureCommit; hook != nil {
+		hook(ctx)
+	}
+
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	tx, err := d.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := d.q.WithTx(tx)
+
+	state, err := q.DockerHostConversionState(ctx, host)
 	if err != nil {
 		return err
 	}
 	if !state.AlreadyDocker {
-		blockers, err := d.conversionBlockers(ctx, host, state)
+		blockers, err := conversionBlockers(ctx, q, host, state)
 		if err != nil {
 			return err
 		}
 		if len(blockers) > 0 {
 			return fmt.Errorf("%w: %s", ErrDockerConflict, strings.Join(blockers, " "))
 		}
-		if state.Paired {
-			client := d.runners.online(host)
-			if client == nil {
-				return fmt.Errorf("%w: paired Runner must be online to verify Linux dex-agent, rootless Docker, and the local image before enabling Docker-only mode", ErrDockerConflict)
-			}
-			info := client.Info()
-			if info.OS != "linux" || !info.HasCapability(outbound.CapExecStdin) {
-				return fmt.Errorf("%w: Docker-only mode requires the current Linux dex-agent", ErrInvalidConfig)
-			}
-			if err := checkRootlessDocker(ctx, client); err != nil {
-				return err
-			}
-			if err := checkLocalImage(ctx, client, image); err != nil {
-				return err
-			}
-		}
 	}
-	if _, err := d.q.ConfigureDockerHost(ctx, sqlc.ConfigureDockerHostParams{RunnerID: host, ImageID: image, Origin: origin}); err != nil {
+	if _, err := q.ConfigureDockerHost(ctx, sqlc.ConfigureDockerHostParams{RunnerID: host, ImageID: image, Origin: origin}); err != nil {
 		return err
 	}
-	return nil
+	return tx.Commit()
 }
 
-// Disable switches a Docker-only Runner back to Direct mode when it has no
-// managed Docker instances and no active Tasks pinned to it.
+// Disable switches a Docker-only Runner back to Direct mode atomically when it
+// has no managed Docker instances and no active Tasks pinned to it.
 func (d *DockerRunners) Disable(ctx context.Context, host string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	state, err := d.q.DockerHostConversionState(ctx, host)
+	tx, err := d.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := d.q.WithTx(tx)
+
+	state, err := q.DockerHostConversionState(ctx, host)
 	if err != nil {
 		return err
 	}
@@ -195,17 +204,17 @@ func (d *DockerRunners) Disable(ctx context.Context, host string) error {
 	if state.InstanceCount > 0 {
 		return fmt.Errorf("%w: destroy all active Docker instances on this host before switching back to Direct mode", ErrDockerConflict)
 	}
-	hasTasks, err := d.q.HasActiveTasksForDockerHost(ctx, host)
+	hasTasks, err := q.HasActiveTasksForDockerHost(ctx, host)
 	if err != nil {
 		return err
 	}
 	if hasTasks {
 		return fmt.Errorf("%w: complete or cancel active Tasks pinned to this Docker Runner before switching back to Direct mode", ErrDockerConflict)
 	}
-	if _, err := d.q.DeleteDockerHost(ctx, host); err != nil {
+	if _, err := q.DeleteDockerHost(ctx, host); err != nil {
 		return err
 	}
-	return nil
+	return tx.Commit()
 }
 
 func (d *DockerRunners) Create(ctx context.Context, hostID string) (DockerInstance, error) {
@@ -243,7 +252,7 @@ func (d *DockerRunners) CheckHost(ctx context.Context, hostID, overrideImageID s
 	}
 	var blockers []string
 	if !state.AlreadyDocker {
-		blockers, err = d.conversionBlockers(ctx, hostID, state)
+		blockers, err = conversionBlockers(ctx, d.q, hostID, state)
 		if err != nil {
 			return DockerHostCheck{}, err
 		}
@@ -288,7 +297,7 @@ func (d *DockerRunners) CheckHost(ctx context.Context, hostID, overrideImageID s
 		if ctx.Err() != nil {
 			return DockerHostCheck{}, rootlessErr
 		}
-		out.Message = "Host must run a dedicated rootless Docker daemon (install/start dockerd-rootless.sh for the agent account)."
+		out.Message = "Host must run a rootless Docker daemon (name=rootless in docker info)."
 		return out, nil
 	}
 	out.RootlessDocker = true
@@ -318,7 +327,7 @@ func (d *DockerRunners) CheckHost(ctx context.Context, hostID, overrideImageID s
 		return out, nil
 	}
 	out.Ready = true
-	out.Message = "Host checks passed (Linux dex-agent, rootless Docker, and pinned image verified)."
+	out.Message = "Host checks passed (Linux dex-agent, rootless Docker name=rootless, and pinned image verified)."
 	return out, nil
 }
 

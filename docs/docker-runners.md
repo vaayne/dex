@@ -22,15 +22,16 @@ image ID and never pulls an image during provisioning.
    that containers can reach. Treat any legacy Bot with access to Local or an
    equivalent control-host shell as an Owner-trusted Bot. The control process
    and Local execution can use the same OS identity.
-4. In **Settings → Runners**, open an eligible Linux HTTPS Outbound Runner
-   (new or already paired) and set **Execution mode** to **Docker only**:
-   - Dex checks conversion safety in place before enabling Docker-only mode: the
-     Runner must have no pending turns, no active monitors, and no bound Bots,
+4. In **Settings → Runners**, open an eligible unpaired Linux HTTPS Outbound
+   Runner and set **Execution mode** to **Docker only** before pairing:
+   - Dex atomically checks conversion safety in a database transaction before
+     enabling Docker-only mode: the Runner must have no pending turns, no active
+     monitors, no historical ordinary Session bindings, and no bound Bots,
      CLI/OAR Providers, or Automations.
-   - Enabling Docker-only mode on an already-paired Linux Runner reuses its
-     existing pairing credential. The Runner must be online so Dex can verify
-     the current Linux `dex-agent`, dedicated rootless Docker daemon, and pinned
-     local `sha256:…` image ID before saving.
+   - Because remote checks only inspect `name=rootless` in `docker info` and
+     cannot prove OS account or credential isolation on an already-paired
+     machine, Dex refuses in-place conversion of already-paired Runners.
+     Reserve a dedicated Linux Runner as **Docker only** before pairing it.
    - If the local image is not yet built, copy the build command
      (`mise run docker:build-runner` or `mise run docker:build-runner dex`)
      directly in the Runner drawer, run it on the Linux host inside the matching
@@ -39,12 +40,13 @@ image ID and never pulls an image during provisioning.
    - Once saved as **Docker only**, the host is reserved for ephemeral Task
      containers. Ordinary Sessions, tools, explicit IDs, default bindings, and
      CLI providers are blocked at both the application and database layers.
-5. Host checks (**Host checks passed**) only verify host-side prerequisites
-   (no conflicting bindings, Linux `dex-agent`, rootless Docker, and pinned
-   local image). Container callback to the configured HTTPS origin is verified
-   when a Task pinned to that Runner starts delivery. Set `DOCKER_HOST` for the
-   management agent if its Docker CLI does not use the dedicated socket by
-   default. Keep the Docker CLI and its configuration under Owner control.
+5. Host checks (**Host checks passed**) only verify Linux `dex-agent`,
+   `name=rootless` in `docker info`, and pinned local image presence; they do
+   not prove dedicated OS account isolation. Container callback to the
+   configured HTTPS origin is verified when a Task pinned to that Runner starts
+   delivery. Set `DOCKER_HOST` for the management agent if its Docker CLI does
+   not use the dedicated socket by default. Keep the Docker CLI and its
+   configuration under Owner control.
 
 To switch a Docker-only Runner back to **Direct** mode, destroy all active
 Docker instances on that host and finish or cancel any Tasks pinned to it, then

@@ -39,6 +39,7 @@ SELECT
     (SELECT count(*) FROM bots b WHERE b.runner_id = @runner_id) AS bound_bots,
     (SELECT count(*) FROM providers pr WHERE pr.runner_id = @runner_id) AS bound_providers,
     (SELECT count(*) FROM automations a WHERE a.runner_id = @runner_id) AS bound_automations,
+    (SELECT count(*) FROM sessions s WHERE s.runner_id = @runner_id) AS bound_sessions,
     (SELECT count(*) FROM docker_runners d WHERE d.host_id = @runner_id) AS instance_count;
 
 -- name: GetDockerRunner :one

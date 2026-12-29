@@ -356,14 +356,14 @@ exec "$REAL_DOCKER" "$@"
 	lessBusyShell := map[string]string{"PATH": lessBusy.state + string(os.PathListSeparator) + os.Getenv("PATH"), "REAL_DOCKER": realDocker}
 	connectHost(lessBusy, lessBusyShell)
 
-	if !t.Run("Paired online Linux Runner converts to Docker-only in place and switches back to Direct", func(t *testing.T) {
-		inPlace := addMachine(t, d, "In-Place Paired Linux Runner")
-		enroll := exec.CommandContext(t.Context(), agent, "enroll", "-state", inPlace.state, "-id", inPlace.envID, "-url", server.URL)
-		enroll.Env, enroll.Stdin = agentEnv, strings.NewReader(inPlace.issue(d)+"\n")
+	if !t.Run("Already-paired Linux Runner refuses in-place conversion and unpaired host can enable then switch back to Direct", func(t *testing.T) {
+		alreadyPaired := addMachine(t, d, "Already Paired Linux Runner")
+		enroll := exec.CommandContext(t.Context(), agent, "enroll", "-state", alreadyPaired.state, "-id", alreadyPaired.envID, "-url", server.URL)
+		enroll.Env, enroll.Stdin = agentEnv, strings.NewReader(alreadyPaired.issue(d)+"\n")
 		if out, err := enroll.CombinedOutput(); err != nil {
-			t.Fatalf("in-place agent enrollment failed: %v\n%s", err, out)
+			t.Fatalf("already-paired agent enrollment failed: %v\n%s", err, out)
 		}
-		device, err := os.ReadFile(filepath.Join(inPlace.state, "device.json"))
+		device, err := os.ReadFile(filepath.Join(alreadyPaired.state, "device.json"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -371,27 +371,30 @@ exec "$REAL_DOCKER" "$@"
 			Token string `json:"token"`
 		}
 		if err := json.Unmarshal(device, &identity); err != nil || identity.Token == "" {
-			t.Fatal("in-place agent identity missing")
+			t.Fatal("already-paired agent identity missing")
 		}
-		inPlace.token = identity.Token
-		connectHost(inPlace, nil)
+		alreadyPaired.token = identity.Token
+		connectHost(alreadyPaired, nil)
 
 		var preCheck api.DockerRunnerHostCheck
-		d.must(t, http.MethodPost, dockerAPI+"/hosts/"+inPlace.envID+"/check", map[string]string{"imageId": image}, &preCheck)
-		if !preCheck.Ready || !preCheck.Online || !preCheck.Paired || preCheck.Configured || !preCheck.LinuxAgent || !preCheck.RootlessDocker || !preCheck.ImagePresent || len(preCheck.Blockers) != 0 {
-			t.Fatalf("in-place preCheck = %+v; want ready paired unconfigured host", preCheck)
+		d.must(t, http.MethodPost, dockerAPI+"/hosts/"+alreadyPaired.envID+"/check", map[string]string{"imageId": image}, &preCheck)
+		if preCheck.Ready || !preCheck.Online || !preCheck.Paired || preCheck.Configured || !preCheck.LinuxAgent || !preCheck.RootlessDocker || !preCheck.ImagePresent || len(preCheck.Blockers) == 0 {
+			t.Fatalf("already-paired preCheck = %+v; want blockers preventing unverified in-place conversion", preCheck)
 		}
 
-		// Enable Docker-only in place reusing the existing pairing credential.
-		d.must(t, http.MethodPut, dockerAPI+"/hosts/"+inPlace.envID, map[string]string{"imageId": image, "origin": hostOrigin}, nil)
+		// Without remote proof of OS account isolation, in-place conversion of already-paired Runner must be rejected.
+		d.must(t, http.MethodPut, dockerAPI+"/hosts/"+alreadyPaired.envID, map[string]string{"imageId": image, "origin": hostOrigin}, nil, http.StatusConflict)
+
+		// Reserving an unpaired host first, then pairing and verifying, succeeds and can switch back to Direct cleanly.
+		cleanHost := addMachine(t, d, "Clean Unpaired Docker Runner")
+		enrollHost(cleanHost)
+		connectHost(cleanHost, nil)
 		var postCheck api.DockerRunnerHostCheck
-		d.must(t, http.MethodPost, dockerAPI+"/hosts/"+inPlace.envID+"/check", nil, &postCheck)
+		d.must(t, http.MethodPost, dockerAPI+"/hosts/"+cleanHost.envID+"/check", nil, &postCheck)
 		if !postCheck.Ready || !postCheck.Configured || !postCheck.Paired {
-			t.Fatalf("in-place postCheck = %+v; want ready configured paired host", postCheck)
+			t.Fatalf("cleanHost postCheck = %+v; want ready configured paired host", postCheck)
 		}
-
-		// Clean host with no instances or pinned Tasks can switch back to Direct.
-		d.must(t, http.MethodDelete, dockerAPI+"/hosts/"+inPlace.envID, nil, nil, http.StatusNoContent)
+		d.must(t, http.MethodDelete, dockerAPI+"/hosts/"+cleanHost.envID, nil, nil, http.StatusNoContent)
 	}) {
 		return
 	}

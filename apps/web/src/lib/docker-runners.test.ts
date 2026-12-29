@@ -7,6 +7,7 @@ import {
   validateDockerImageId,
   validateDockerOrigin,
 } from "./docker-runners";
+import { resolveTaskRunnerSelection } from "./task-ephemeral-runner";
 
 describe("validateDockerImageId", () => {
   test("accepts a full lowercase sha256 image ID", () => {
@@ -106,6 +107,66 @@ describe("classifyDockerHostStatus", () => {
       stage: "ready",
       label: "Host checks passed",
       tone: "positive",
+    });
+  });
+});
+
+describe("resolveTaskRunnerSelection", () => {
+  const hostA = {
+    runnerId: "host-a",
+    name: "Host A",
+    online: true,
+    paired: true,
+    imageId: DOCKER_IMAGE_ID_EXAMPLE,
+    origin: "https://dex.example.org",
+    instanceCount: 0,
+  };
+
+  test("blocks submission instead of falling back to Direct when a chosen Docker Runner is fetching, errored, or missing", () => {
+    // Explicit Direct selection is always submittable.
+    expect(resolveTaskRunnerSelection("", [hostA], { isFetching: false, isError: false })).toMatchObject({
+      wantsDocker: false,
+      selectedHost: undefined,
+      selectedHostMissing: false,
+      canSubmitSelection: true,
+    });
+
+    // Selected Docker Runner present: submittable.
+    expect(
+      resolveTaskRunnerSelection("host-a", [hostA], { isFetching: false, isError: false }),
+    ).toMatchObject({
+      wantsDocker: true,
+      selectedHost: hostA,
+      selectedHostMissing: false,
+      canSubmitSelection: true,
+    });
+
+    // While fetching (configuredHosts undefined): must block submit and never fall back to Direct.
+    expect(
+      resolveTaskRunnerSelection("host-a", undefined, { isFetching: true, isError: false }),
+    ).toMatchObject({
+      wantsDocker: true,
+      selectedHost: undefined,
+      selectedHostMissing: false,
+      canSubmitSelection: false,
+    });
+
+    // On query error: must block submit and never fall back to Direct.
+    expect(
+      resolveTaskRunnerSelection("host-a", undefined, { isFetching: false, isError: true }),
+    ).toMatchObject({
+      wantsDocker: true,
+      selectedHost: undefined,
+      selectedHostMissing: false,
+      canSubmitSelection: false,
+    });
+
+    // Selected Docker Runner vanished from host list: must block submit and flag missing.
+    expect(resolveTaskRunnerSelection("host-a", [], { isFetching: false, isError: false })).toMatchObject({
+      wantsDocker: true,
+      selectedHost: undefined,
+      selectedHostMissing: true,
+      canSubmitSelection: false,
     });
   });
 });

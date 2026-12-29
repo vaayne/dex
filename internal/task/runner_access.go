@@ -31,6 +31,9 @@ func (l *Ledger) configureEphemeralRunner(ctx context.Context, actor Actor, task
 	if !path.IsAbs(workdir) || strings.ContainsRune(workdir, 0) || strings.Contains(workdir+"/", "/../") {
 		return fmt.Errorf("%w: workdir must be absolute and contain no parent segments", ErrInvalid)
 	}
+	if config.HostID != "" && strings.TrimSpace(config.HostID) == "" {
+		return fmt.Errorf("%w: hostId cannot be blank", ErrInvalid)
+	}
 	hostID := strings.TrimSpace(config.HostID)
 	if hostID != "" {
 		if _, err := l.q.GetDockerHost(ctx, hostID); err != nil {

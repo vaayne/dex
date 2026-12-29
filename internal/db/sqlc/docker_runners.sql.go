@@ -107,6 +107,7 @@ SELECT
     (SELECT count(*) FROM bots b WHERE b.runner_id = ?1) AS bound_bots,
     (SELECT count(*) FROM providers pr WHERE pr.runner_id = ?1) AS bound_providers,
     (SELECT count(*) FROM automations a WHERE a.runner_id = ?1) AS bound_automations,
+    (SELECT count(*) FROM sessions s WHERE s.runner_id = ?1) AS bound_sessions,
     (SELECT count(*) FROM docker_runners d WHERE d.host_id = ?1) AS instance_count
 `
 
@@ -116,6 +117,7 @@ type DockerHostConversionStateRow struct {
 	BoundBots        int64 `json:"bound_bots"`
 	BoundProviders   int64 `json:"bound_providers"`
 	BoundAutomations int64 `json:"bound_automations"`
+	BoundSessions    int64 `json:"bound_sessions"`
 	InstanceCount    int64 `json:"instance_count"`
 }
 
@@ -128,6 +130,7 @@ func (q *Queries) DockerHostConversionState(ctx context.Context, runnerID string
 		&i.BoundBots,
 		&i.BoundProviders,
 		&i.BoundAutomations,
+		&i.BoundSessions,
 		&i.InstanceCount,
 	)
 	return i, err

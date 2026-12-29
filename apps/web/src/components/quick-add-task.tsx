@@ -5,7 +5,12 @@ import { createTask } from "../api/generated/sdk.gen";
 import type { Bot, TaskCreate } from "../api/generated/types.gen";
 import { invalidateTasks } from "../lib/change-stream";
 import { playHaptic } from "../lib/native-host";
-import { collaboratorHint, taskRunnerWorkdir, useTaskDockerHosts } from "../lib/task-ephemeral-runner";
+import {
+  collaboratorHint,
+  resolveTaskRunnerSelection,
+  taskRunnerWorkdir,
+  useTaskDockerHosts,
+} from "../lib/task-ephemeral-runner";
 import { AdaptiveOverlay } from "./dialog";
 import { Failure } from "./feedback";
 import { Field, Input, Select } from "./form";
@@ -167,11 +172,13 @@ function NewTaskDialog({
   const configuredHosts =
     hosts.isFetchedAfterMount && hosts.isSuccess && !hosts.isFetching ? hosts.data : undefined;
 
-  const selectedHost = configuredHosts?.find((host) => host.runnerId === selectedHostId);
-  const effectiveHostId = selectedHost ? selectedHost.runnerId : "";
-  const enabled = Boolean(effectiveHostId);
+  const { wantsDocker, selectedHost, selectedHostMissing, canSubmitSelection } = resolveTaskRunnerSelection(
+    selectedHostId,
+    configuredHosts,
+    { isFetching: hosts.isFetching, isError: hosts.isError },
+  );
 
-  const canSubmit = title.trim() && assigneeBotId && !pending && (!enabled || Boolean(selectedHost));
+  const canSubmit = Boolean(title.trim() && assigneeBotId && !pending && canSubmitSelection);
 
   const choices = bots.filter((bot) => bot.id !== assigneeBotId);
 
@@ -197,7 +204,7 @@ function NewTaskDialog({
         onSubmit={(event) => {
           event.preventDefault();
 
-          if (!canSubmit) return;
+          if (!canSubmit || (wantsDocker && !selectedHost)) return;
 
           const fields = new FormData(event.currentTarget);
           const workdir = String(fields.get("workdir") ?? "").trim();
@@ -206,10 +213,10 @@ function NewTaskDialog({
             title: title.trim(),
             assigneeBotId,
             status: "ready",
-            ephemeralRunner: effectiveHostId
+            ephemeralRunner: selectedHost
               ? {
                   enabled: true,
-                  hostId: effectiveHostId,
+                  hostId: selectedHost.runnerId,
                   workdir: workdir || undefined,
                   collaboratorBotIds,
                 }
@@ -244,26 +251,46 @@ function NewTaskDialog({
               title="Could not load Docker Runners"
               error={hosts.error}
               retry={() => void hosts.refetch()}
-            />
+            >
+              {wantsDocker ? (
+                <Button type="button" size="xs" variant="secondary" onClick={() => setSelectedHostId("")}>
+                  Switch to Bot default (Direct)
+                </Button>
+              ) : null}
+            </Failure>
           ) : null}
-          {configuredHosts && configuredHosts.length > 0 ? (
+          {(configuredHosts && configuredHosts.length > 0) || wantsDocker ? (
             <div className="space-y-3 border-t border-border pt-3">
               <Field
                 label="Runner"
                 hint={
                   selectedHost
                     ? `Runs in an isolated ephemeral Docker container on ${selectedHost.name}. Never reassigned to another host or fallen back to Direct.`
-                    : "Uses the Assignee Bot's default Direct Runner."
+                    : wantsDocker
+                      ? undefined
+                      : "Uses the Assignee Bot's default Direct Runner."
+                }
+                error={
+                  selectedHostMissing
+                    ? "Selected Docker Runner is no longer available. Choose another Runner or switch to Bot default (Direct)."
+                    : wantsDocker && hosts.isFetching
+                      ? "Verifying selected Docker Runner…"
+                      : undefined
                 }
               >
                 {({ id }) => (
                   <Select
                     id={id}
-                    value={effectiveHostId}
+                    value={selectedHostId}
                     onChange={(event) => setSelectedHostId(event.target.value)}
                   >
                     <option value="">Bot default (Direct)</option>
-                    {configuredHosts.map((host) => (
+                    {wantsDocker && !selectedHost ? (
+                      <option value={selectedHostId} disabled>
+                        Unavailable Runner ({selectedHostId})
+                      </option>
+                    ) : null}
+                    {(configuredHosts ?? []).map((host) => (
                       <option key={host.runnerId} value={host.runnerId}>
                         {host.name} (Docker{host.online ? "" : " · Offline"})
                       </option>
@@ -271,7 +298,7 @@ function NewTaskDialog({
                   </Select>
                 )}
               </Field>
-              {enabled ? (
+              {wantsDocker ? (
                 <>
                   <Field label="Workdir">
                     {({ id }) => (

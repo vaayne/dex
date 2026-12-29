@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"strings"
 
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/bot"
@@ -43,7 +44,7 @@ func (h *handler) CreateTask(ctx context.Context, req api.CreateTaskRequestObjec
 			if config.Workdir != nil && *config.Workdir == "" {
 				return nil, errInvalid
 			}
-			if config.HostId != nil && *config.HostId == "" {
+			if config.HostId != nil && strings.TrimSpace(*config.HostId) == "" {
 				return nil, errInvalid
 			}
 			ephemeral = &tasksvc.EphemeralRunnerConfig{

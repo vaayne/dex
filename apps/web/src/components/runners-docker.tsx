@@ -343,11 +343,12 @@ export function RunnerDockerModePanel({
         <div className="space-y-3 border-t border-border pt-3">
           {!existingHost ? (
             <div className="rounded-dex-row border border-border bg-orange-tint p-2.5 text-xs text-muted-foreground">
-              <p className="font-medium text-foreground">Dedicated rootless Docker isolation</p>
+              <p className="font-medium text-foreground">Rootless Docker &amp; OS account isolation</p>
               <p className="mt-1">
-                Enabling Docker-only mode on an already-paired Runner reuses its pairing credential. Confirm
-                this Linux account runs a dedicated rootless Docker daemon and has no bound Bots, Providers,
-                Automations, or active work.
+                Host checks only verify <Mono>name=rootless</Mono> in <Mono>docker info</Mono> and cannot
+                prove OS account or credential isolation remotely. Reserve an unpaired dedicated Linux Runner
+                as Docker-only before pairing; already-paired Runners are blocked from in-place conversion
+                until account isolation can be verified.
               </p>
             </div>
           ) : null}
@@ -396,7 +397,7 @@ export function RunnerDockerModePanel({
                   />
                   <StageItem
                     state={validCheck.linuxAgent ? (validCheck.rootlessDocker ? "done" : "error") : "idle"}
-                    label="Dedicated rootless Docker daemon"
+                    label="Rootless Docker daemon (name=rootless)"
                   />
                   <StageItem
                     state={
@@ -415,7 +416,8 @@ export function RunnerDockerModePanel({
                   </p>
                 ) : (
                   <p className="text-xs text-muted-foreground">
-                    Host checks only verify this Linux host. Container callback to{" "}
+                    Host checks only verify Linux dex-agent, <Mono>name=rootless</Mono>, and the local image
+                    on this host (not dedicated OS account isolation). Container callback to{" "}
                     <Mono>{origin.trim() || "the HTTPS origin"}</Mono> is verified when a Task pinned to this
                     Runner starts.
                   </p>

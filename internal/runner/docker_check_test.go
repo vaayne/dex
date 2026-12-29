@@ -145,4 +145,55 @@ func TestUserDockerCheckHostOfflineAndUnknown(t *testing.T) {
 	if _, err := m.Docker().EnsureTaskRunner(ctx, "task-pin-1", 1); !errors.Is(err, ErrDockerUnavailable) {
 		t.Fatalf("EnsureTaskRunner(offline pinned host) = %v; want ErrDockerUnavailable", err)
 	}
+
+	// Regression: a Runner with existing ordinary Session history must not silently convert to Docker-only.
+	const sessionHistoryHost = "session-history-host"
+	if _, err := q.CreateRunner(ctx, sqlc.CreateRunnerParams{
+		ID: sessionHistoryHost, Name: "Session History Host", Kind: "runner", Config: "{}",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(ctx, `INSERT INTO sessions (id, bot_id, channel_key, title, runner_id, created_at) VALUES (9002, 'bot-bound', 'chat:history-runner', 'History', ?, 1)`, sessionHistoryHost); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Docker().Configure(ctx, sessionHistoryHost, imageID, "https://dex.example.org"); !errors.Is(err, ErrDockerConflict) {
+		t.Fatalf("Configure(session history) = %v; want ErrDockerConflict", err)
+	}
+
+	// Regression: concurrent work submitted while Configure is paused before atomic commit must cause ErrDockerConflict
+	// without disturbing the in-flight ordinary submission.
+	const concurrentHost = "concurrent-convert-host"
+	if _, err := q.CreateRunner(ctx, sqlc.CreateRunnerParams{
+		ID: concurrentHost, Name: "Concurrent Convert Host", Kind: "runner", Config: "{}",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	m.Docker().beforeConfigureCommit = func(context.Context) {
+		close(entered)
+		<-release
+	}
+	defer func() { m.Docker().beforeConfigureCommit = nil }()
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- m.Docker().Configure(ctx, concurrentHost, imageID, "https://dex.example.org")
+	}()
+	<-entered
+	if _, err := conn.ExecContext(ctx, `INSERT INTO sessions (id, bot_id, channel_key, title, runner_id, created_at) VALUES (9003, 'bot-bound', 'chat:concurrent-work', 'Work', ?, 1)`, concurrentHost); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, source, content, status, created_at) VALUES ('sub-concurrent-1', 9003, 'user', 'keep running', 'pending', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+
+	if err := <-errCh; !errors.Is(err, ErrDockerConflict) {
+		t.Fatalf("Configure(concurrent work arrived) = %v; want ErrDockerConflict", err)
+	}
+	var status string
+	if err := conn.QueryRowContext(ctx, `SELECT status FROM submissions WHERE id = 'sub-concurrent-1'`).Scan(&status); err != nil || status != "pending" {
+		t.Fatalf("concurrent submission status = %q, %v; want pending untouched", status, err)
+	}
 }
