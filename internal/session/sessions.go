@@ -287,11 +287,16 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 		return Ref{}, err
 	}
 	if a.Cwd != "" {
-		if s.engine != nil {
+		switch {
+		case s.engine != nil:
 			if cwd, err = s.engine.ResolveProjectPath(ctx, target.ID, environment, a.Cwd); err != nil {
 				return Ref{}, err
 			}
-		} else {
+		case s.accountAutomation != nil && s.accountAutomation.Project != nil:
+			if cwd, err = s.accountAutomation.Project(ctx, parent.UserID, target.ID, environment, a.Cwd); err != nil {
+				return Ref{}, err
+			}
+		default:
 			cwd = strings.TrimSpace(a.Cwd)
 		}
 	}
@@ -558,7 +563,14 @@ func (s *Service) readSession(ctx context.Context, conv sqlc.Session, a ReadArgs
 		page.Activity = &Activity{}
 		if conv.ExecutionID.Valid {
 			key := engine.Ref{BotID: conv.BotID, ID: conv.ExecutionID.Int64}
-			if activity, ok := s.engine.Activity([]engine.Ref{key})[key]; ok {
+			var activities map[engine.Ref]engine.Activity
+			switch {
+			case s.engine != nil:
+				activities = s.engine.Activity([]engine.Ref{key})
+			case s.accountTasks != nil && s.accountTasks.Activity != nil:
+				activities = s.accountTasks.Activity(ctx, conv.UserID, []engine.Ref{key})
+			}
+			if activity, ok := activities[key]; ok {
 				page.Activity.Available = true
 				page.Activity.LastObservedAt = activity.LastActivityAt
 				page.Activity.RunningTools = activity.RunningTools

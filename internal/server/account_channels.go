@@ -7,6 +7,7 @@ import (
 
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/bot"
+	"github.com/vaayne/dex/internal/channel/pairing"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 )
@@ -74,6 +75,9 @@ func (h *accountHandler) SetPrimaryNotificationTarget(ctx context.Context, req a
 		}
 		if targetID != "" {
 			if _, err := q.GetConfiguredChannelAddress(ctx, sqlc.GetConfiguredChannelAddressParams{ID: targetID, BotID: runtime}); err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					return pairing.ErrNotificationTargetUnavailable
+				}
 				return err
 			}
 		}

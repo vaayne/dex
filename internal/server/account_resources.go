@@ -46,7 +46,7 @@ func accountBot(b sqlc.Bot, user string) api.Bot {
 
 func (h *accountHandler) CreateBot(ctx context.Context, req api.CreateBotRequestObject) (api.CreateBotResponseObject, error) {
 	b := req.Body
-	if b == nil || strings.TrimSpace(b.Name) == "" || invalidAccountFallback(b.FallbackProvider, b.FallbackModelId) || b.ThinkingLevel != nil && !b.ThinkingLevel.Valid() {
+	if b == nil || invalidAccountBotName(b.Name) || invalidAccountFallback(b.FallbackProvider, b.FallbackModelId) || b.ThinkingLevel != nil && !b.ThinkingLevel.Valid() {
 		return nil, errInvalid
 	}
 	avatar, err := bot.CleanAvatar(deref(b.Avatar), "", false)
@@ -55,6 +55,12 @@ func (h *accountHandler) CreateBot(ctx context.Context, req api.CreateBotRequest
 	}
 	user := accountID(ctx)
 	q := sqlc.New(h.AccountDB)
+	if err := validateAccountBotModel(ctx, q, user, deref(b.Provider), deref(b.ModelId)); err != nil {
+		return nil, err
+	}
+	if err := validateAccountBotModel(ctx, q, user, deref(b.FallbackProvider), deref(b.FallbackModelId)); err != nil {
+		return nil, err
+	}
 	fallbackProvider, fallbackModel := nullableText(b.FallbackProvider), nullableText(b.FallbackModelId)
 	if (fallbackProvider.Valid || fallbackModel.Valid) && fallbackModel.String == "" {
 		fallbackProvider, fallbackModel = sql.NullString{Valid: true}, sql.NullString{Valid: true}
@@ -82,6 +88,40 @@ func (h *accountHandler) CreateBot(ctx context.Context, req api.CreateBotRequest
 	return api.CreateBot201JSONResponse(accountBot(row, user)), nil
 }
 
+func invalidAccountBotName(name string) bool {
+	n := utf8.RuneCountInString(strings.TrimSpace(name))
+	return n < 1 || n > 40
+}
+
+func validateAccountBotModel(ctx context.Context, q *sqlc.Queries, user, provider, modelID string) error {
+	if provider == "" && modelID == "" {
+		return nil
+	}
+	if provider == "" || modelID == "" {
+		return errInvalid
+	}
+	models, err := q.ChatProviders(ctx, user)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(models, func(p sqlc.ChatProvidersRow) bool {
+		return p.ID == provider && slices.Contains(strings.Split(p.Models, ","), modelID)
+	}) {
+		return nil
+	}
+	p, err := q.GetOwnedAccountProvider(ctx, sqlc.GetOwnedAccountProviderParams{UserID: user, ID: provider})
+	if errors.Is(err, sql.ErrNoRows) {
+		return errInvalid
+	}
+	if err != nil {
+		return err
+	}
+	if p.Api == "oar" && slices.Contains(strings.Split(p.Models, ","), modelID) {
+		return nil
+	}
+	return errInvalid
+}
+
 func invalidAccountFallback(provider, model *string) bool {
 	return (deref(provider) == "") != (deref(model) == "")
 }
@@ -90,7 +130,7 @@ func nullableText(v *string) sql.NullString { return sql.NullString{String: dere
 
 func (h *accountHandler) UpdateBot(ctx context.Context, req api.UpdateBotRequestObject) (api.UpdateBotResponseObject, error) {
 	b := req.Body
-	if b == nil || strings.TrimSpace(b.Name) == "" || invalidAccountFallback(b.FallbackProvider, b.FallbackModelId) || b.ThinkingLevel != nil && !b.ThinkingLevel.Valid() {
+	if b == nil || invalidAccountBotName(b.Name) || invalidAccountFallback(b.FallbackProvider, b.FallbackModelId) || b.ThinkingLevel != nil && !b.ThinkingLevel.Valid() {
 		return nil, errInvalid
 	}
 	user := accountID(ctx)
@@ -101,6 +141,16 @@ func (h *accountHandler) UpdateBot(ctx context.Context, req api.UpdateBotRequest
 	}
 	if current.OwnerID != user {
 		return nil, bot.ErrNotFound
+	}
+	if b.Provider != current.ModelProvider || b.ModelId != current.ModelID {
+		if err := validateAccountBotModel(ctx, q, user, b.Provider, b.ModelId); err != nil {
+			return nil, err
+		}
+	}
+	if (b.FallbackProvider != nil || b.FallbackModelId != nil) && (deref(b.FallbackProvider) != current.FallbackProvider || deref(b.FallbackModelId) != current.FallbackModelID) {
+		if err := validateAccountBotModel(ctx, q, user, deref(b.FallbackProvider), deref(b.FallbackModelId)); err != nil {
+			return nil, err
+		}
 	}
 	var avatar sql.NullString
 	if b.Avatar != nil {

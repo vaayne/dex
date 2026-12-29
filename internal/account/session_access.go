@@ -226,6 +226,9 @@ func (c *Chat) pinSessionInput(ctx context.Context, q *sqlc.Queries, s sqlc.Sess
 			}
 		}
 	}
+	if errors.Is(err, ErrDenied) && input.Model == (engine.ModelRef{}) {
+		return input, session.ErrNoModel
+	}
 	return input, err
 }
 

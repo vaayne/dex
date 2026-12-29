@@ -282,6 +282,34 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			}
 			return chat.ClearSession(ctx, conv.BotID, conv.ID, requestID, handoff)
 		},
+		Compact: func(ctx context.Context, conv sqlc.Session, instructions, requestID string, check func(context.Context) error) error {
+			chat, err := chats.For(conv.UserID)
+			if err != nil {
+				return err
+			}
+			return chat.CompactSessionChecked(ctx, conv.BotID, conv.ID, instructions, requestID, check)
+		},
+		Continue: func(ctx context.Context, conv sqlc.Session, requestID string, changed func()) error {
+			chat, err := chats.For(conv.UserID)
+			if err != nil {
+				return err
+			}
+			return chat.ContinueSession(ctx, conv.BotID, conv.ID, requestID, changed)
+		},
+		Withdraw: func(ctx context.Context, conv sqlc.Session, requestID string) (engine.Withdrawal, error) {
+			chat, err := chats.For(conv.UserID)
+			if err != nil {
+				return engine.NotAdmitted, err
+			}
+			return chat.WithdrawExecutionInput(ctx, conv, requestID)
+		},
+		Activity: func(ctx context.Context, user string, refs []engine.Ref) map[engine.Ref]engine.Activity {
+			chat, err := chats.For(user)
+			if err != nil {
+				return nil
+			}
+			return chat.Activity(ctx, refs)
+		},
 		Fork: func(ctx context.Context, conv sqlc.Session, entryID int64, before bool, move func(string) (engine.Move, error)) (engine.Ref, bool, error) {
 			chat, err := chats.For(conv.UserID)
 			if err != nil {

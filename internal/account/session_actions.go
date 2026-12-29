@@ -77,6 +77,10 @@ func (c *Chat) ContinueSession(ctx context.Context, bot string, id int64, reques
 }
 
 func (c *Chat) CompactSession(ctx context.Context, bot string, id int64, keep, request string) error {
+	return c.CompactSessionChecked(ctx, bot, id, keep, request, nil)
+}
+
+func (c *Chat) CompactSessionChecked(ctx context.Context, bot string, id int64, keep, request string, check func(context.Context) error) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	ref, input, err := c.sessionAction(ctx, bot, id)
@@ -89,6 +93,17 @@ func (c *Chat) CompactSession(ctx context.Context, bot string, id int64, keep, r
 	if ref.ID == 0 {
 		return session.ErrNothingToCompact
 	}
+	if check != nil {
+		prev := input.BeforeAdmission
+		input.BeforeAdmission = func(ctx context.Context) error {
+			if prev != nil {
+				if err := prev(ctx); err != nil {
+					return err
+				}
+			}
+			return check(ctx)
+		}
+	}
 	if err := c.configureProviders(ctx); err != nil {
 		return err
 	}
@@ -100,6 +115,22 @@ func (c *Chat) CompactSession(ctx context.Context, bot string, id int64, keep, r
 		return session.ErrOperationID
 	}
 	return err
+}
+
+func (c *Chat) WithdrawExecutionInput(ctx context.Context, conv sqlc.Session, request string) (engine.Withdrawal, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !conv.ExecutionID.Valid {
+		return engine.NotAdmitted, nil
+	}
+	runtime, err := c.q.HistoryWorkspace(ctx, sqlc.HistoryWorkspaceParams{UserID: c.user, BotID: conv.BotID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return engine.NotAdmitted, nil
+	}
+	if err != nil {
+		return engine.NotAdmitted, err
+	}
+	return c.bots.Withdraw(ctx, engine.Ref{BotID: runtime, ID: conv.ExecutionID.Int64}, request)
 }
 
 func (c *Chat) ClearSession(ctx context.Context, bot string, id int64, request, handoff string) error {

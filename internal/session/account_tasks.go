@@ -25,6 +25,10 @@ type AccountTaskExecution struct {
 	SubmitSession func(context.Context, sqlc.Session, engine.Input) (*engine.Submission, error)
 	Stop          func(context.Context, sqlc.Session) error
 	Clear         func(context.Context, sqlc.Session, string, string) error
+	Compact       func(context.Context, sqlc.Session, string, string, func(context.Context) error) error
+	Continue      func(context.Context, sqlc.Session, string, func()) error
+	Withdraw      func(context.Context, sqlc.Session, string) (engine.Withdrawal, error)
+	Activity      func(context.Context, string, []engine.Ref) map[engine.Ref]engine.Activity
 	Fork          func(context.Context, sqlc.Session, int64, bool, func(string) (engine.Move, error)) (engine.Ref, bool, error)
 	FollowCLI     func(context.Context, sqlc.Session, string) (*engine.Submission, error)
 	Denied        error
@@ -225,15 +229,47 @@ func (s *Service) accountTaskAdmissionError(ctx context.Context, id string, err 
 
 func (s *Service) reconcileAccountTaskStop(ctx context.Context, id int64) error {
 	conv, err := s.q.GetSession(ctx, id)
-	if err != nil || conv.AbortPending == 0 {
+	if err != nil {
 		return err
 	}
-	if conv.ExecutionID.Valid {
-		if err := s.accountTasks.Stop(ctx, conv); err != nil && !errors.Is(err, engine.ErrNotFound) {
+	if conv.AbortPending != 0 {
+		callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 6*time.Second)
+		defer cancel()
+		s.stopBackground(callCtx, []int64{id})
+		if conv.ExecutionID.Valid {
+			if err := s.accountTasks.Stop(callCtx, conv); err != nil && !errors.Is(err, engine.ErrNotFound) {
+				if errors.Is(err, engine.ErrModelsPending) || errors.Is(err, engine.ErrMaintenance) {
+					return errStopPending
+				}
+				return err
+			}
+		}
+		if err := s.q.FinishExecutionAbort(callCtx, id); err != nil {
 			return err
 		}
+		s.sessionGate(id).cliBlocked.Store(false)
 	}
-	return s.q.FinishExecutionAbort(ctx, id)
+	pending, err := s.q.ListParentInputStops(ctx, id)
+	if err != nil {
+		return err
+	}
+	for _, request := range pending {
+		outcome := engine.NotAdmitted
+		if conv.ExecutionID.Valid && s.accountTasks.Withdraw != nil {
+			outcome, err = s.accountTasks.Withdraw(ctx, conv, request)
+			if err != nil {
+				return err
+			}
+		}
+		if err := s.finishParentInputStop(ctx, request, outcome); err != nil {
+			return err
+		}
+		if outcome != engine.Placed {
+			s.sessionGate(id).cliBlocked.Store(false)
+			s.signal(id)
+		}
+	}
+	return nil
 }
 
 func (s *Service) authorizeAccountOutcome(ctx context.Context, q *sqlc.Queries, id string, event engine.Outcome) (engine.Outcome, error) {

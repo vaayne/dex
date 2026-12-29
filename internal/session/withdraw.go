@@ -71,7 +71,15 @@ func (s *Service) Withdraw(ctx context.Context, botID string, sessionID int64, i
 	// Without a native conversation the input cannot have been admitted. The delivery lock keeps
 	// admission from starting meanwhile.
 	if conv.ExecutionID.Valid {
-		outcome, err := s.engine.Withdraw(ctx, engine.Ref{BotID: botID, ID: conv.ExecutionID.Int64}, id)
+		var outcome engine.Withdrawal
+		switch {
+		case s.engine != nil:
+			outcome, err = s.engine.Withdraw(ctx, engine.Ref{BotID: botID, ID: conv.ExecutionID.Int64}, id)
+		case s.accountTasks != nil && s.accountTasks.Withdraw != nil:
+			outcome, err = s.accountTasks.Withdraw(ctx, conv, id)
+		default:
+			outcome = engine.NotAdmitted
+		}
 		if err != nil {
 			return WithdrawnMessage{}, err
 		}

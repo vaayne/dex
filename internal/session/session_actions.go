@@ -160,6 +160,9 @@ func (s *Service) queueCompact(ctx context.Context, r engine.TaskContext, caller
 			return err
 		}
 		if options.CLI {
+			if s.engine == nil {
+				return ErrCLICompact
+			}
 			if caps, ok := s.engine.Catalog.CachedOARCapabilities(options.Model.Provider); !ok || !caps.Compact {
 				return ErrCLICompact
 			}

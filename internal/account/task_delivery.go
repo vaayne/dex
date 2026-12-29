@@ -143,15 +143,36 @@ func TaskToolSource(ctx context.Context, q *sqlc.Queries, call engine.TaskContex
 	if err != nil {
 		return conv, src, err
 	}
-	attention := src.Source == db.SourceWake && strings.HasPrefix(src.ID, task.AttentionWakeRootPrefix)
-	if (src.Source != db.SourceTask && !attention) || src.SessionID != conv.ID || src.UserID != conv.UserID {
+	if src.SessionID != conv.ID || src.UserID != conv.UserID {
 		return conv, src, ErrDenied
 	}
-	grant, err := CheckTaskDelivery(ctx, q, conv, src.ID)
-	if err == nil && grant != call.AccountGrant {
-		err = ErrDenied
+	attention := src.Source == db.SourceWake && strings.HasPrefix(src.ID, task.AttentionWakeRootPrefix)
+	switch {
+	case src.Source == db.SourceTask || attention:
+		grant, err := CheckTaskDelivery(ctx, q, conv, src.ID)
+		if err == nil && grant != call.AccountGrant {
+			err = ErrDenied
+		}
+		return conv, src, err
+	case src.Source == db.SourceAutomation:
+		grant, err := CheckAutomationRun(ctx, q, conv, src.ID)
+		if err == nil && grant != call.AccountGrant {
+			err = ErrDenied
+		}
+		return conv, src, err
+	case src.Source == db.SourceEvent:
+		if src.Status != "pending" || src.StopRequested != 0 {
+			return conv, src, ErrDenied
+		}
+		return conv, src, CheckEventGrant(ctx, q, conv.UserID, conv.BotID, call.AccountGrant)
+	case src.Source == db.SourceParent, src.Source == db.SourceChild, src.Source == db.SourceUser, src.Source == db.SourceWake:
+		if src.Status != "pending" || src.StopRequested != 0 || src.ChannelRevoked != 0 {
+			return conv, src, ErrDenied
+		}
+		return conv, src, CheckSession(ctx, q, conv)
+	default:
+		return conv, src, ErrDenied
 	}
-	return conv, src, err
 }
 
 // SubmitTaskDelivery opens the member's native conversation for this Task wake.

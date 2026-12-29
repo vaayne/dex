@@ -40,7 +40,7 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 		case "GET /hooks/":
 			writeError(w, http.StatusForbidden, "unsupported webhook path")
 			return
-		case "", "GET /api/":
+		case "", "GET /api/", "/api/":
 			mux.ServeHTTP(w, r)
 			return
 		case "POST /api/claim":

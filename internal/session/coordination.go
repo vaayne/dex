@@ -199,7 +199,7 @@ func (s *Service) dispatch(ctx context.Context) error {
 	// for a session without input: a session with input settles first, and that settlement dispatches
 	// again. A retry here would hold the gate of the session behind a backoff and delay its input.
 	var queued []int64
-	if s.accountTasks == nil {
+	if s.accountTasks == nil || s.accountTasks.Compact != nil {
 		queued, err = s.q.ListSessionActionSessions(ctx)
 		if err != nil {
 			return err

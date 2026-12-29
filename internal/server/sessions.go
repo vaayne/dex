@@ -208,7 +208,7 @@ func (h *handler) CreateBotSession(ctx context.Context, req api.CreateBotSession
 		}
 		h.Changes.PublishFor(user, change.TopicSessions)
 		return api.CreateBotSession201JSONResponse(sessionView(session.Session{
-			ID: row.ID, ChannelKey: row.ChannelKey, CreatedAt: row.CreatedAt, UpdatedAt: row.CreatedAt, Title: row.Title,
+			ID: row.ID, ChannelKey: row.ChannelKey, CreatedAt: row.CreatedAt, UpdatedAt: row.CreatedAt, Title: row.Title, RunnerEditable: true,
 		})), nil
 	}
 	c, err := h.Sessions.Create(ctx, botID(ctx))
