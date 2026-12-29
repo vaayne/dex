@@ -2,7 +2,8 @@
 CREATE TABLE task_ephemeral_configs (
     task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
     workdir TEXT NOT NULL DEFAULT '/home/dex/workspace'
-        CHECK (substr(workdir, 1, 1) = '/' AND instr(workdir, char(0)) = 0 AND instr(workdir || '/', '/../') = 0)
+        CHECK (substr(workdir, 1, 1) = '/' AND instr(workdir, char(0)) = 0 AND instr(workdir || '/', '/../') = 0),
+    pending_wake_entry_id INTEGER REFERENCES task_entries(id) ON DELETE SET NULL
 ) STRICT;
 
 CREATE TABLE task_runner_leases (

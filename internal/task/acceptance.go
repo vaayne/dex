@@ -120,6 +120,8 @@ func (l *Ledger) closeTask(ctx context.Context, actor Actor, t sqlc.Task, result
 		if err != nil {
 			return t, err
 		}
+	} else if err := l.q.ClearTaskRunnerPendingWake(ctx, t.ID); err != nil {
+		return t, err
 	}
 	accepted := body
 	if accepted == "" && origStatus == StatusInReview {

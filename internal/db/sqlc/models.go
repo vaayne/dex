@@ -614,8 +614,9 @@ type TaskEntry struct {
 }
 
 type TaskEphemeralConfig struct {
-	TaskID  string `json:"task_id"`
-	Workdir string `json:"workdir"`
+	TaskID             string        `json:"task_id"`
+	Workdir            string        `json:"workdir"`
+	PendingWakeEntryID sql.NullInt64 `json:"pending_wake_entry_id"`
 }
 
 type TaskInput struct {

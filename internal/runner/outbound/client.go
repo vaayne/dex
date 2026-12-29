@@ -47,7 +47,7 @@ type Client struct {
 	admissionMu          sync.Mutex
 	admissionStopped     bool
 	nextID               atomic.Uint64
-	lastBusinessActivity atomic.Int64
+	lastBusinessActivity *atomic.Int64
 	mu                   sync.Mutex
 	calls                map[uint64]*clientCall
 	oarMu                sync.Mutex
@@ -71,11 +71,12 @@ func ConnectStdio(ctx context.Context, stream io.ReadWriteCloser, environment st
 func connect(ctx context.Context, environment string, stream func(context.Context) jsonrpc2.ObjectStream, startHeartbeat func(context.Context, func())) (*Client, error) {
 	ready := make(chan Ready, 1)
 	c := &Client{
-		generation:   uuid.NewV4().String(),
-		environment:  environment,
-		done:         make(chan struct{}),
-		calls:        make(map[uint64]*clientCall),
-		oarListeners: make(map[string]*oarSessionStream),
+		generation:           uuid.NewV4().String(),
+		environment:          environment,
+		done:                 make(chan struct{}),
+		calls:                make(map[uint64]*clientCall),
+		oarListeners:         make(map[string]*oarSessionStream),
+		lastBusinessActivity: new(atomic.Int64),
 	}
 	lifetime, stop := context.WithCancel(context.WithoutCancel(ctx))
 	c.stop = stop
@@ -127,6 +128,21 @@ func (c *Client) Info() Ready { return c.info }
 
 // LastBusinessActivity reports the last completed non-resource call or the connection time.
 func (c *Client) LastBusinessActivity() int64 { return c.lastBusinessActivity.Load() }
+
+// TrackBusinessActivity shares the activity clock across connections. Set it
+// before publishing the Client so calls on a retiring socket can finish updating it.
+func (c *Client) TrackBusinessActivity(clock *atomic.Int64) {
+	clock.CompareAndSwap(0, c.LastBusinessActivity())
+	c.lastBusinessActivity = clock
+}
+
+func (c *Client) recordBusinessActivity(at int64) {
+	for prior := c.lastBusinessActivity.Load(); at > prior; prior = c.lastBusinessActivity.Load() {
+		if c.lastBusinessActivity.CompareAndSwap(prior, at) {
+			return
+		}
+	}
+}
 
 // StopAdmission commits a lifecycle change with RPC admission paused. A normal
 // shutdown cannot commit while any call has an execution slot.
@@ -193,7 +209,7 @@ func (c *Client) run(ctx context.Context, method string, params Tagger, result a
 	}
 	defer func() {
 		if sent && method != CapResources {
-			c.lastBusinessActivity.Store(time.Now().UnixMilli())
+			c.recordBusinessActivity(time.Now().UnixMilli())
 		}
 		<-c.gate
 	}()

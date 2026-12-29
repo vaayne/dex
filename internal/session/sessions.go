@@ -318,18 +318,14 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 		return Ref{}, fmt.Errorf("%w: choose a Task workspace or a Runner", errSessionInvalid)
 	}
 	if useTaskRunner {
+		if a.Cwd != "" && a.Cwd != config.Workdir {
+			return Ref{}, fmt.Errorf("%w: use the configured Task workspace directory %s", errSessionInvalid, config.Workdir)
+		}
 		row, err := s.tasks.EnsureTaskRunner(ctx, scope)
 		if err != nil {
 			return Ref{}, err
 		}
 		environment, cwd = row.RunnerID, config.Workdir
-		if a.Cwd != "" && a.Cwd != cwd {
-			// The new Session has no grant yet. Probe on behalf of the authorized caller.
-			cwd, err = s.engine.ResolveProjectPath(ctx, parent.BotID, environment, a.Cwd)
-			if err != nil {
-				return Ref{}, err
-			}
-		}
 	} else {
 		if err := runner.CheckRunnerAccess(ctx, s.q, r.BotID, effectiveRunner(target, environment)); err != nil {
 			return Ref{}, err

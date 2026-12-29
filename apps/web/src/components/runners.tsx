@@ -115,17 +115,21 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
         <Failure title="Could not load Runners" error={query.error} retry={() => void query.refetch()} />
       ) : (
         <>
-          <MachineList
-            foreground={foreground}
-            filter={filter}
-            onFilterChange={setFilter}
-            runners={machines}
-            observedAt={query.dataUpdatedAt}
-            bots={usersByEnv}
-            version={serverVersion}
-            open={(id, next) => select({ id, action: next })}
-            test={runTest}
-          />
+          {docker.hosts.data !== undefined ? (
+            <MachineList
+              foreground={foreground}
+              filter={filter}
+              onFilterChange={setFilter}
+              runners={machines}
+              observedAt={query.dataUpdatedAt}
+              bots={usersByEnv}
+              version={serverVersion}
+              open={(id, next) => select({ id, action: next })}
+              test={runTest}
+            />
+          ) : docker.hosts.isPending ? (
+            <Loading label="Loading Machines" />
+          ) : null}
           {filter === "all" && envs.some((env) => env.kind !== "runner") ? (
             <section className="mt-5 space-y-2">
               <h2 className="text-xs font-medium text-muted-foreground">Other connections</h2>

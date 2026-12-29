@@ -36,7 +36,7 @@ func (d *DockerRunners) EnsureTaskRunner(ctx context.Context, taskID string, gen
 		id = lease.RunnerID
 	}
 	if err != nil {
-		return sqlc.DockerRunner{}, err
+		return sqlc.DockerRunner{}, d.finishFailedCreate(ctx, id, err)
 	}
 	return d.waitTaskRunner(ctx, id)
 }
@@ -73,8 +73,7 @@ func (d *DockerRunners) createTaskRunner(ctx context.Context, key sqlc.GetTaskRu
 	if err != nil {
 		return "", err
 	}
-	item, err := d.create(ctx, host, &sqlc.CreateTaskRunnerLeaseParams{TaskID: key.TaskID, Generation: key.Generation}, config.Workdir)
-	return item.RunnerID, err
+	return d.create(ctx, host, &sqlc.CreateTaskRunnerLeaseParams{TaskID: key.TaskID, Generation: key.Generation}, config.Workdir)
 }
 
 func (d *DockerRunners) waitTaskRunner(ctx context.Context, id string) (sqlc.DockerRunner, error) {
@@ -134,23 +133,13 @@ func (d *DockerRunners) reapTaskRunner(ctx context.Context, now time.Time, lease
 			return nil
 		}
 	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	current, err := d.q.TaskRunnerLeaseByRunner(ctx, lease.RunnerID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	if err != nil || current != lease {
-		return err
-	}
 	cleanup, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-	row, err := d.beginDestroyAt(cleanup, lease.RunnerID, force, now)
-	if !force && errors.Is(err, errActiveDockerWork) {
+	err = d.destroyInstance(cleanup, lease.RunnerID, func() (sqlc.DockerRunner, error) {
+		return d.beginDestroyAt(cleanup, lease.RunnerID, force, now, &lease)
+	})
+	if errors.Is(err, sql.ErrNoRows) || errors.Is(err, errTaskRunnerLeaseChanged) || (!force && errors.Is(err, errActiveDockerWork)) {
 		return nil
 	}
-	if err != nil {
-		return err
-	}
-	return d.removeInstance(cleanup, row)
+	return err
 }

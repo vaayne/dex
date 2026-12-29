@@ -85,8 +85,11 @@ func (l *Ledger) startDeliveryFrom(ctx context.Context, t sqlc.Task, sourceID st
 	}
 	if t.ResponsibleSessionID.Valid {
 		expired, err := l.taskRunnerDeliveryExpired(ctx, t)
-		if err != nil || !expired {
+		if err != nil {
 			return t, err
+		}
+		if !expired {
+			return t, nil
 		}
 		t, err = l.q.ClearTaskRunnerResponsibility(ctx, t.ID)
 		if err != nil {
@@ -181,8 +184,32 @@ func (l *Ledger) startDeliveryFrom(ctx context.Context, t sqlc.Task, sourceID st
 	if _, err := l.q.LinkTaskSession(ctx, sqlc.LinkTaskSessionParams{TaskID: t.ID, SessionID: conv.ID, LinkedAt: now}); err != nil {
 		return t, err
 	}
-	_, err = l.queueWake(ctx, t.AssigneeBotID, t, WakeAssigned, now)
-	return t, err
+	return t, l.queueDeliveryStart(ctx, t, config.PendingWakeEntryID, now)
+}
+
+func (l *Ledger) queueDeliveryStart(ctx context.Context, t sqlc.Task, pending sql.NullInt64, now int64) error {
+	if pending.Valid {
+		// The stored starting entry was selected as a Manager steer even if
+		// it predates the Timeline metadata marker.
+		entries, err := l.q.ListDeferredTaskRunnerSteers(ctx, sqlc.ListDeferredTaskRunnerSteersParams{
+			TaskID: t.ID, StartEntryID: pending.Int64,
+		})
+		if err != nil {
+			return err
+		}
+		for _, entry := range entries {
+			l.lastEntryID = max(l.lastEntryID, entry.ID)
+			queued, err := l.queueDecision(ctx, t.AssigneeBotID, t, timelineEntryWake(t, entry), "steer", now)
+			if err != nil || !queued {
+				return cmp.Or(err, ErrConflict)
+			}
+		}
+		if err := l.q.ClearTaskRunnerPendingWake(ctx, t.ID); err != nil || len(entries) > 0 {
+			return err
+		}
+	}
+	_, err := l.queueWake(ctx, t.AssigneeBotID, t, WakeAssigned, now)
+	return err
 }
 
 func (l *Ledger) taskRunnerDeliveryExpired(ctx context.Context, t sqlc.Task) (bool, error) {
@@ -241,6 +268,9 @@ func (l *Ledger) fenceDelivery(ctx context.Context, t sqlc.Task, now int64) (sql
 	}
 	updated, err := q.FenceTaskScope(ctx, t.ID)
 	if err != nil {
+		return updated, err
+	}
+	if err := q.ClearTaskRunnerPendingWake(ctx, t.ID); err != nil {
 		return updated, err
 	}
 	if _, err := q.StopSupersededTaskInputs(ctx, sqlc.StopSupersededTaskInputsParams{TaskID: updated.ID, Now: sql.NullInt64{Int64: now, Valid: true}}); err != nil {

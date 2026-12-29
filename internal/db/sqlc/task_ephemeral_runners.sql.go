@@ -27,6 +27,15 @@ func (q *Queries) AddTaskRunnerCollaborator(ctx context.Context, arg AddTaskRunn
 	return err
 }
 
+const clearTaskRunnerPendingWake = `-- name: ClearTaskRunnerPendingWake :exec
+UPDATE task_ephemeral_configs SET pending_wake_entry_id = NULL WHERE task_id = ?
+`
+
+func (q *Queries) ClearTaskRunnerPendingWake(ctx context.Context, taskID string) error {
+	_, err := q.db.ExecContext(ctx, clearTaskRunnerPendingWake, taskID)
+	return err
+}
+
 const clearTaskRunnerResponsibility = `-- name: ClearTaskRunnerResponsibility :one
 UPDATE tasks SET responsible_session_id = NULL
 WHERE id = ? RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result
@@ -107,13 +116,13 @@ func (q *Queries) DockerRunnerHasActiveMonitors(ctx context.Context, runnerID st
 }
 
 const getTaskEphemeralConfig = `-- name: GetTaskEphemeralConfig :one
-SELECT task_id, workdir FROM task_ephemeral_configs WHERE task_id = ?
+SELECT task_id, workdir, pending_wake_entry_id FROM task_ephemeral_configs WHERE task_id = ?
 `
 
 func (q *Queries) GetTaskEphemeralConfig(ctx context.Context, taskID string) (TaskEphemeralConfig, error) {
 	row := q.db.QueryRowContext(ctx, getTaskEphemeralConfig, taskID)
 	var i TaskEphemeralConfig
-	err := row.Scan(&i.TaskID, &i.Workdir)
+	err := row.Scan(&i.TaskID, &i.Workdir, &i.PendingWakeEntryID)
 	return i, err
 }
 
@@ -200,6 +209,57 @@ func (q *Queries) LeastLoadedDockerHost(ctx context.Context, onlineHosts []strin
 	return i, err
 }
 
+const listDeferredTaskRunnerSteers = `-- name: ListDeferredTaskRunnerSteers :many
+SELECT e.id, e.task_id, e.seq, e.actor_kind, e.actor_bot_id, e.actor_execution_id, e.trust, e.event_id, e.meta_json, e.content, e.created_at, e.kind FROM task_entries e
+WHERE e.task_id = ?1 AND e.id >= ?2
+  AND (e.id = ?2 OR e.meta_json -> '$.deferredRunnerSteer' = 'true')
+  AND e.kind <> 'tombstone'
+  AND NOT EXISTS (SELECT 1 FROM task_entries r WHERE r.task_id = e.task_id AND r.kind = 'tombstone'
+      AND CAST(json_extract(r.meta_json, '$.targetSeq') AS INTEGER) = e.seq)
+ORDER BY e.id ASC
+`
+
+type ListDeferredTaskRunnerSteersParams struct {
+	TaskID       string `json:"task_id"`
+	StartEntryID int64  `json:"start_entry_id"`
+}
+
+func (q *Queries) ListDeferredTaskRunnerSteers(ctx context.Context, arg ListDeferredTaskRunnerSteersParams) ([]TaskEntry, error) {
+	rows, err := q.db.QueryContext(ctx, listDeferredTaskRunnerSteers, arg.TaskID, arg.StartEntryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TaskEntry{}
+	for rows.Next() {
+		var i TaskEntry
+		if err := rows.Scan(
+			&i.ID,
+			&i.TaskID,
+			&i.Seq,
+			&i.ActorKind,
+			&i.ActorBotID,
+			&i.ActorExecutionID,
+			&i.Trust,
+			&i.EventID,
+			&i.MetaJson,
+			&i.Content,
+			&i.CreatedAt,
+			&i.Kind,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTaskRunnerCollaborators = `-- name: ListTaskRunnerCollaborators :many
 SELECT bot_id FROM task_runner_collaborators WHERE task_id = ? ORDER BY bot_id
 `
@@ -257,6 +317,22 @@ func (q *Queries) ListTaskRunnerLeases(ctx context.Context) ([]TaskRunnerLease, 
 		return nil, err
 	}
 	return items, nil
+}
+
+const rememberTaskRunnerPendingWake = `-- name: RememberTaskRunnerPendingWake :exec
+UPDATE task_ephemeral_configs
+SET pending_wake_entry_id = COALESCE(pending_wake_entry_id, CAST(?1 AS INTEGER))
+WHERE task_id = ?2
+`
+
+type RememberTaskRunnerPendingWakeParams struct {
+	EntryID int64  `json:"entry_id"`
+	TaskID  string `json:"task_id"`
+}
+
+func (q *Queries) RememberTaskRunnerPendingWake(ctx context.Context, arg RememberTaskRunnerPendingWakeParams) error {
+	_, err := q.db.ExecContext(ctx, rememberTaskRunnerPendingWake, arg.EntryID, arg.TaskID)
+	return err
 }
 
 const removeTaskRunnerCollaborator = `-- name: RemoveTaskRunnerCollaborator :execrows
