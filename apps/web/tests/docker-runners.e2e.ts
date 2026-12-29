@@ -112,7 +112,10 @@ test("configures a Docker host and confirms permanent instance destruction", asy
     await hosts.getByText(hostName, { exact: true }).waitFor();
     await hosts.getByText("1 instance", { exact: true }).waitFor();
     await instances.getByText(runnerId, { exact: true }).waitFor();
+    await instances.getByText("ready", { exact: true }).waitFor();
     await instances.getByText("running", { exact: true }).waitFor();
+    await instances.getByText("Online", { exact: true }).waitFor();
+    expect(await instances.locator('[data-slot="status-badge"]').count()).toBe(0);
     expect(await page.getByRole("button", { name: `Details for ${hostName}` }).count()).toBe(0);
     expect(await page.getByRole("button", { name: `Details for ${runnerId}` }).count()).toBe(0);
 
@@ -158,6 +161,95 @@ test("configures a Docker host and confirms permanent instance destruction", asy
     await hosts.getByText("0 instances", { exact: true }).waitFor();
     expect(deletes).toBe(1);
   } finally {
+    await chrome.close();
+  }
+});
+
+test("waits for Docker host classification and retries failed requests", async ({ app, browser }) => {
+  await app.open("/settings/runners");
+  const chrome = await chromium.launch();
+  const release = Promise.withResolvers<void>();
+  let requests = 0;
+
+  try {
+    const page = await chrome.newPage({ viewport: { width: 1280, height: 900 } });
+    page.setDefaultTimeout(7500);
+    await page.route("**/api/settings/runners", (route) =>
+      route.fulfill({
+        json: {
+          runners: [
+            {
+              id: hostId,
+              name: hostName,
+              kind: "runner",
+              config: {},
+              secretSet: false,
+              createdAt: 0,
+              updatedAt: 0,
+            },
+          ],
+        },
+      }),
+    );
+    await page.route(`**${api}`, (route) =>
+      route.fulfill({
+        json: {
+          runners: [
+            {
+              runnerId,
+              hostId,
+              containerId: "2".repeat(64),
+              phase: "deleting",
+              state: "exited",
+              online: false,
+            },
+          ],
+        },
+      }),
+    );
+    await page.route(`**${api}/hosts`, async (route) => {
+      requests++;
+
+      if (requests === 1) {
+        await release.promise;
+
+        return route.fulfill({ status: 500, json: { error: "Host inventory unavailable" } });
+      }
+
+      if (requests === 2) return route.abort("failed");
+
+      return route.fulfill({
+        json: {
+          hosts: [{ runnerId: hostId, name: hostName, online: true, instanceCount: 0, ...config }],
+          candidates: [],
+        },
+      });
+    });
+    await page.goto(await browser.url());
+    const ordinaryHost = page.getByRole("button", { name: `Details for ${hostName}` });
+    await page.getByRole("status", { name: "Loading Machines" }).or(ordinaryHost).waitFor();
+    expect(await ordinaryHost.count()).toBe(0);
+    release.resolve();
+
+    const failure = page.getByRole("alert").filter({ hasText: "Could not load Docker hosts" });
+    await failure.getByText("Host inventory unavailable").waitFor();
+    expect(await ordinaryHost.count()).toBe(0);
+    await failure.getByRole("button", { name: "Try again" }).click();
+    await failure.getByText("Host inventory unavailable").waitFor({ state: "hidden" });
+    await failure.getByRole("button", { name: "Try again" }).click();
+
+    const hosts = page.getByRole("region", { name: "Docker Hosts" });
+    await hosts.getByText(hostName, { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Details for Local" }).waitFor();
+    expect(await ordinaryHost.count()).toBe(0);
+
+    const instances = page.getByRole("region", { name: "Active Docker Instances" });
+    const attention = instances.locator('[data-slot="status-badge"]');
+    await attention.getByText("deleting", { exact: true }).waitFor();
+    await attention.getByText("exited", { exact: true }).waitFor();
+    await attention.getByText("Offline", { exact: true }).waitFor();
+  } finally {
+    release.resolve();
     await chrome.close();
   }
 });
