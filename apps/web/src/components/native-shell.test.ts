@@ -181,7 +181,7 @@ test("the Web header is read-only and Board precedes the tools menu", async () =
     settings: {},
   };
 
-  client.setQueryData(getHealthQueryKey(), { status: "ok" });
+  client.setQueryData(getHealthQueryKey(), { status: "ok", role: "admin" });
   client.setQueryData(listBotsOptions().queryKey, { bots: [fixture] });
   client.setQueryData(getBotOptions({ path: { botId: "default" } }).queryKey, fixture);
   client.setQueryData(getSettingsOptions().queryKey, {
@@ -204,16 +204,15 @@ test("the Web header is read-only and Board precedes the tools menu", async () =
     ),
   );
 
-  // Then the title is static on desktop, tools stay behind the unified ••• menu, and the sessions
-  // panel toggle sits at the trailing edge.
+  // Then the title is static on desktop, Remote desktop renders directly when available,
+  // no overflow ••• menu appears, and the sessions panel toggle sits at the trailing edge.
   expect(html).toContain("Main chat");
   expect(html).not.toContain('aria-label="Switch session: Dex QA, Main chat"');
-  expect(html).toContain('aria-label="More"');
+  expect(html).not.toContain('aria-label="More"');
   expect(html).toContain('aria-controls="chat-session-rail"');
-  expect(html.indexOf('aria-controls="chat-session-rail"')).toBeLessThan(html.indexOf('aria-label="More"'));
   expect(html).not.toContain('aria-label="New isolated session"');
   expect(html).not.toContain('aria-label="Session artifacts"');
-  expect(html).not.toContain('aria-label="Remote desktop: Local"');
+  expect(html).toContain('aria-label="Remote desktop: Local"');
 });
 
 test.each([

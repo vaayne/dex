@@ -70,7 +70,7 @@ fine pointer) in both browsers and macOS desktop hosts, inset the main canvas
 and apply `rounded-3xl` and `shadow-pane`, with macOS local vibrancy keeping
 the outer shell and sidebar transparent behind the raised canvas. Mobile and
 touch hosts use a full-bleed canvas. Group in-flow content with a single-layer
-`InsetCard` / `Panel` (`rounded-xl border border-border bg-popover
+`InsetCard` / `Panel` (`rounded-dex-group border border-border bg-popover
 shadow-inset-card`) rather than nested outer tray shells. Use a surface step,
 hairline, and role-specific shadow to show the layers. Give each core screen a
 display-tier title (at least 24px at weight 560 or higher) and two distinct
@@ -132,7 +132,7 @@ width (180–380). Desktop uses two states (`open` / `collapsed`, toggled with
 `⌘B`); narrow desktop windows (`640–1023px`) open the left navigation drawer
 via `PanelLeft` or `⌘B`. Center icons, provider logos, and Bot avatars in the
 first column (keeping the 52px icon rail only for touch tablets). Style the footer Quota entry as a lightweight borderless
-navigation row (`rounded-lg`, matching Settings) showing the current provider's
+navigation row (`rounded-dex-field`, matching Settings) showing the current provider's
 full name and single tightest window summary (hiding the period prefix below
 208px) or `Quota` with a status dot when no provider is scoped. Give tablet
 drawer rows at least 44px touch targets. Anchor the drawer footer below the
@@ -221,15 +221,23 @@ share one container boundary at the 760 and 1280 reading widths: 16px side
 padding on narrow panes, 24px on wide ones. Rows inside a turn sit 8px
 apart; turns sit 24px apart. User messages align right, replies left; time,
 tools, and progress stay in the auxiliary tier with the single-line running
-step, visible failure, and expand control. The composer radius is 24px. The
+step, visible failure, and expand control. The composer uses the shared card radius (`rounded-dex-group`: 12px pointer / 16px touch) with `rounded-dex-field` inner controls. The
 chat header carries session identity without a second content title, and a
 side panel only recomputes available width.
 
 **Board and Settings.** Standard and wide content containers cap at 816 and
 1120, measured on the available content area excluding side navigation,
 with 24px horizontal padding (16px narrow). Leave 24px from the title to
-the first block and 12px from a group title to its cards. Cards are 16px
-radius on desktop and 20px on touch, with 16px inner list padding and one
+the first block and 12px from a group title to its cards. Dex uses a 4-tier
+concentric radius scale from `apps/web/theme/tokens.json`: `radius-row` (6px
+pointer / 10px touch) for rows, chips, `kbd`, and inner controls;
+`radius-field` (8px / 12px) for standalone interactive controls (`Button`,
+`Input`, `Textarea`, `Select`, `SegmentedControl` track, `QuickAddTask`,
+Sidebar `Search`); `radius-group` (12px / 16px) for cards and overlays
+(`InsetCard`, `Panel`, `Dialog`, `Popover`, `DropdownMenu`, `Command`); and
+`radius-pill` (999px) for avatars, status dots, badges, and switches. Standard
+toolbar controls share `h-9` (36px) height (`h-8` compact, `44px` on touch).
+Cards use 16px inner list padding and one
 shared hairline between adjacent rows; titles, card edges, and page
 toolbars share the content boundary. Board task titles are the row's
 primary text (number, owner, time secondary), desktop rows at least 44px
@@ -844,10 +852,10 @@ sets the order of the shell and workspace changes.
   and Tools for operations that Bots can call. Label subscription actions
   `Add Event`, `Edit Event`, and `View Event`. Keep `/settings/secrets` and
   `/b/$botId/secrets` as redirects to the Secrets tab. Use a single-layer
-  `rounded-xl` surface (`WorkbenchSurface`) for lists, forms, and empty states
+  `rounded-dex-group` surface (`WorkbenchSurface`) for lists, forms, and empty states
   instead of nested `Tray` + `InsetCard` shells. Align the segmented tabs,
   search input, category select, and desktop primary action button on one
-  32 px control height and `rounded-lg` radius (`rounded-md` for compact row
+  32 px control height and `rounded-dex-field` radius (`rounded-dex-row` for compact row
   actions), placing the desktop primary action in the content header row
   aligned with the list right edge while keeping a 44 px icon-only button in
   the mobile header. Lead the MCP view with search, status pills (`All`,

@@ -49,9 +49,8 @@ test("phone Back returns from Artifact detail to the originating child Session",
     artifactId = (await publishArtifact(client, path, file)).id;
     await app.open(session);
     await screen.getByRole("textbox", "Message Dex").waitFor();
-    await screen.getByRole("button", "More", { exact: true }).click();
-    await screen.getByRole("menuitem", "Artifacts", { exact: true }).click();
-    await expect(browser).toHaveURL("/artifacts?bot=default");
+    await screen.getByRole("link", "Artifacts", { exact: true }).click();
+    await expect(browser).toHaveURL("/artifacts");
     await screen.getByRole("button", { name: new RegExp(file) }).click();
     await expect(browser).toHaveURL(new RegExp(`/artifacts\\?.*artifact=${artifactId}`));
     await expect(screen.getByRole("region", "Artifact detail")).toBeVisible();
@@ -89,10 +88,9 @@ test("shows session artifacts in a popover and previews versions on the Artifact
   try {
     artifactId = (await publishArtifact(client, path, fileName)).id;
 
-    // The unified More menu opens the global Artifacts page filtered to this Bot.
-    await screen.getByRole("button", "More", { exact: true }).click();
-    await screen.getByRole("menuitem", "Artifacts", { exact: true }).click();
-    await expect(browser).toHaveURL("/artifacts?bot=default");
+    // The sidebar opens the global Artifacts page.
+    await screen.getByRole("link", "Artifacts", { exact: true }).click();
+    await expect(browser).toHaveURL("/artifacts");
     await screen.getByRole("button", { name: new RegExp(fileName) }).click();
 
     await expect(browser).toHaveURL(new RegExp(`/artifacts\\?.*artifact=${artifactId}`));

@@ -33,18 +33,21 @@ test("phone Back returns from Chat to the Bots tab", async ({ app, browser, scre
   await expect(tabs).toBeVisible();
 });
 
-test("phone Chat keeps Bot settings in More for child Sessions", async ({ app, browser, screen }) => {
+test("phone Chat keeps Bot settings and Artifacts in More without a Board button", async ({
+  app,
+  browser,
+  screen,
+}) => {
   await browser.setViewport({ width: 390, height: 844 });
   await app.open("/b/default");
-  await screen.getByRole("button", /^Board(?: |$)/).click();
-  const sheet = screen.getByRole("dialog", "Board");
-  await sheet.getByRole("button", "New task or session").click();
-  await screen.getByRole("button", "New session · Dex").click();
-  await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
-  const session = await browser.url();
+  await expect(screen.getByRole("button", /^Board(?: |$)/)).toHaveCount(0);
   const more = screen.getByRole("button", "More", { exact: true });
   await more.click();
-  await screen.getByRole("menuitem", { name: "Artifacts", exact: true }).click();
+  await screen.getByRole("menuitem", "New session").click();
+  await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
+  const session = await browser.url();
+  await more.click();
+  await screen.getByRole("menuitem", "Artifacts").click();
   await expect(browser).toHaveURL(/\/artifacts\?bot=default$/);
   await browser.evaluate(() => history.back());
   await expect(browser).toHaveURL(session);
@@ -64,14 +67,12 @@ test("opens shared Artifacts from the Workspace after visiting Bot Artifacts", a
   await app.open("/b/default");
   const workspace = screen.getByRole("navigation", "Workspace", { exact: true });
   const links = workspace.getByRole("link");
-  await expect(links).toHaveCount(3);
+  await expect(links).toHaveCount(4);
   await expect(links.nth(0)).toContainText("Board");
   await expect(links.nth(1)).toHaveText("Artifacts");
-  await expect(links.nth(2)).toHaveText("Integrations");
+  await expect(links.nth(2)).toHaveText("Automations");
+  await expect(links.nth(3)).toHaveText("Integrations");
 
-  await screen.getByRole("button", "More", { exact: true }).click();
-  await screen.getByRole("menuitem", "Artifacts", { exact: true }).click();
-  await expect(browser).toHaveURL("/artifacts?bot=default");
   const artifacts = workspace.getByRole("link", "Artifacts", { exact: true });
   await artifacts.click();
   await expect(browser).toHaveURL("/artifacts");
@@ -287,6 +288,7 @@ test("opens every Bot choice even when the current Bot has no child sessions", a
   const first = bots[0].data;
   const last = bots.at(-1)!.data;
   await app.open(`/b/${first.id}`);
+  await expect(screen.getByRole("textbox", `Message ${first.name}`)).toBeVisible();
   await browser.keyboard.press("Meta+j");
   const board = screen.getByTestId("session-rail");
   const filter = board.getByRole("combobox", "Filter Board by Bot");
@@ -297,10 +299,11 @@ test("opens every Bot choice even when the current Bot has no child sessions", a
 
   await browser.setViewport({ width: 390, height: 844 });
   await app.open(`/b/${first.id}`);
-  await screen.getByRole("button", /^Board(?: |$)/).click();
-  await filter.selectOption({ value: last.id });
-  await expect(board.getByRole("link", `Open ${last.name} Main`)).toBeVisible();
-  expect((await filter.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await expect(screen.getByRole("button", /^Board(?: |$)/)).toHaveCount(0);
+  await app.open("/board");
+  const boardFilter = screen.getByRole("combobox", "Filter Board by Bot");
+  await expect(boardFilter).toBeVisible();
+  expect((await boardFilter.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 });
 
 test("Board shows statuses, marks unread without navigating, and searches", async ({
@@ -377,21 +380,26 @@ test("Board shows statuses, marks unread without navigating, and searches", asyn
     );
 
     await app.open("/b/default");
+    await expect(screen.getByRole("textbox", "Message Dex")).toBeVisible();
     await browser.keyboard.press("Meta+j");
     const board = screen.getByTestId("session-rail");
     await board.getByRole("combobox").selectOption({ value: bot.id });
     await expect(board.getByRole("link", `Open ${bot.name} Main`)).toBeVisible();
 
-    const runningRow = board.locator(`a[href="${runningPath}"]`);
-    const unreadRow = board.locator(`a[href="${unreadPath}"]`);
-    const recentRow = board.locator(`a[href="${recentPath}"]`);
+    const runningRow = browser.locator(`#chat-session-rail a[href="${runningPath}"]`);
+    const unreadRow = browser.locator(`#chat-session-rail a[href="${unreadPath}"]`);
+    const recentRow = browser.locator(`#chat-session-rail a[href="${recentPath}"]`);
 
     await expect(runningRow).toBeVisible({ timeout: 15_000 });
     await expect(runningRow).toHaveAttribute("aria-label", /Running/);
     await expect(unreadRow).toHaveAttribute("aria-label", /Unread/);
     await expect(recentRow).toBeVisible();
     const urlBefore = await browser.url();
-    const singleButton = board.locator(`div:has(> a[href="${unreadPath}"]) button[aria-label^="Mark "]`);
+
+    const singleButton = browser.locator(
+      `#chat-session-rail div:has(> a[href="${unreadPath}"]) button[aria-label^="Mark "]`,
+    );
+
     await singleButton.click();
     await expect(singleButton).toHaveCount(0);
     await expect(unreadRow).not.toHaveAttribute("aria-label", /Unread/);
@@ -512,12 +520,12 @@ test("Board keeps the title read-only and supports ⌘[/⌘] cycling and mobile 
   await browser.keyboard.press("Control+[");
   await expect(browser).toHaveURL(pathD);
 
-  // Mobile Board offers the Main link from a non-Main session.
+  // Mobile Chat offers the Main chat link in More from a non-Main session.
   await browser.setViewport({ width: 390, height: 844 });
   await app.open(pathB);
   await expect(screen.getByRole("textbox", `Message ${botA.name}`)).toBeVisible();
-  await screen.getByRole("button", /^Board(?: |$)/).click();
-  await board.getByRole("link", `Back to ${botA.name} Main`).click();
+  await screen.getByRole("button", "More", { exact: true }).click();
+  await screen.getByRole("menuitem", "Main chat").click();
   await expect(browser).toHaveURL(`/b/${botA.id}`);
 });
 
@@ -917,12 +925,16 @@ test("finds a cross-Bot child once in history and opens it on its executing Bot"
     markSessionSeen({ client, path: { botId: owner.id, sessionId: childId }, throwOnError: true }),
   ]);
   const path = `/b/${owner.id}/s/${childId}`;
-  // The legacy sessions URL routes to Board. The executing Bot owns the row.
+  // The legacy sessions URL routes to Board. The executing Bot owns the row in the Chat rail.
   await app.open("/sessions");
   await expect(browser).toHaveURL("/board");
+  await app.open(`/b/${owner.id}/sessions`);
+  await expect(browser).toHaveURL(`/board?bot=${owner.id}`);
+  await app.open("/b/default");
+  await expect(screen.getByRole("textbox", "Message Dex")).toBeVisible();
   const board = screen.getByTestId("session-rail");
   await board.getByRole("searchbox").fill(title);
-  const link = board.locator(`a[href="${path}"]`);
+  const link = browser.locator(`#chat-session-rail a[href="${path}"]`);
   await expect(link).toHaveCount(1);
   await link.click();
   await expect(browser).toHaveURL(path);
@@ -930,10 +942,6 @@ test("finds a cross-Bot child once in history and opens it on its executing Bot"
   await screen.getByRole("textbox", `Message ${owner.name}`).fill("Owner follow-up");
   await screen.getByRole("button", "Send message", { exact: true }).click();
   await expect(screen.getByText("echo: Owner follow-up", { exact: true })).toBeVisible();
-  await app.open(`/b/${owner.id}/sessions`);
-  await expect(browser).toHaveURL(`/board?bot=${owner.id}`);
-  await board.getByRole("searchbox").fill(title);
-  await expect(link).toHaveCount(1);
 });
 
 test("returns keyboard focus to search after Escape", async ({ app, browser, screen }) => {

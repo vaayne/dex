@@ -129,7 +129,7 @@ func (a *Bots) accountIntegrationTools(runtime string, cli CLITools) *Extension 
 			if err != nil {
 				return nil, err
 			}
-			return info.Skills, check(ctx, call)
+			return append(builtinSkills.list(), info.Skills...), check(ctx, call)
 		})
 	list := cli.Expose(listTool.AccountNative(runtime), listTool, true)
 	tools := []*durable.ToolRegistration{list, read, write, edit, remove}

@@ -300,7 +300,8 @@ test.describe("design contracts", () => {
         json: { pinned: [], needs: [], active: [], recent, remaining: 0, unread: [], attentionCount: 0 },
       }),
     );
-    await app.open("/board");
+    await browser.setViewport({ width: 1280, height: 800 });
+    await app.open("/b/default");
     const board = browser.locator('[data-testid="session-rail"]');
 
     await expect(board.getByText("[iOS] 修复设置页", { exact: true })).toBeVisible();
@@ -829,7 +830,7 @@ test.describe("design contracts", () => {
     });
 
     expect(desktop, "desktop composer renders textarea, attach, and send controls").not.toBeNull();
-    expect(desktop!.radius, "desktop composer uses rounded card corners").toBeGreaterThanOrEqual(14);
+    expect(desktop!.radius, "desktop composer uses rounded card corners").toBeGreaterThanOrEqual(12);
     expect(desktop!.sendTop, "send button sits on the toolbar row below the textarea").toBeGreaterThanOrEqual(
       desktop!.areaBottom - 2,
     );
@@ -864,9 +865,9 @@ test.describe("design contracts", () => {
     });
 
     await app.open("/board?bot=default");
-    await expect(screen.getByTestId("session-rail")).toBeVisible();
     await screen.getByRole("link", new RegExp(task.title)).click();
     await expect(browser).toHaveURL(`/board/${task.key}`);
+    await expect(screen.getByRole("heading", task.title)).toBeVisible();
   });
 
   test("surface layers stay distinct in both light and dark modes", async ({ app, browser }) => {
@@ -1520,7 +1521,7 @@ for (const theme of ["light", "dark"] as const) {
   });
 }
 
-test("Board keeps its daily list available when planning tasks fail to load", async ({
+test("Board keeps its controls available when planning tasks fail to load", async ({
   app,
   browser,
   screen,
@@ -1528,7 +1529,7 @@ test("Board keeps its daily list available when planning tasks fail to load", as
   await browser.route(/\/api\/tasks\?/, (route) => route.abort());
   await app.open("/board");
   await expect(screen.getByText("Could not load tasks", { exact: true })).toBeVisible();
-  await expect(screen.getByRole("searchbox", "Search tasks and sessions")).toBeEnabled();
+  await expect(screen.getByRole("searchbox", "Search tasks")).toBeEnabled();
   await expect(screen.getByRole("combobox", "Filter Board by Bot")).toBeEnabled();
 });
 

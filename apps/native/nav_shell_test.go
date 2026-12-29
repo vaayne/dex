@@ -88,6 +88,10 @@ func TestSlimNativeShellMacDesktopSidebar(t *testing.T) {
 	if !webCommand(app, "dex-native-navigate", `"/artifacts"`) {
 		t.Fatal("Artifacts click did not navigate Web to /artifacts")
 	}
+	app.Press("id:native-nav-automations")
+	if !webCommand(app, "dex-native-navigate", `"/automations"`) {
+		t.Fatal("Automations click did not navigate Web to /automations")
+	}
 	app.Press("id:native-nav-integrations")
 	if !webCommand(app, "dex-native-navigate", `"/integrations"`) {
 		t.Fatal("Integrations click did not navigate Web to /integrations")
@@ -130,6 +134,20 @@ func TestSlimNativeShellMacDesktopSidebar(t *testing.T) {
 	// Workspace switcher button opens the native switcher dialog.
 	app.Press("id:native-nav-workspace")
 	app.WaitFor("id:workspace-switcher-dialog", 5*time.Second)
+}
+
+func TestValidNavRoute(t *testing.T) {
+	t.Parallel()
+	for _, route := range []string{"/bots", "/board", "/artifacts", "/automations", "/integrations", "/settings", "/settings/general", "/b/default", "/b/default/bot", "/b/default/s/42"} {
+		if !validNavRoute(route) {
+			t.Errorf("validNavRoute(%q) = false, want true", route)
+		}
+	}
+	for _, route := range []string{"", "/", "/b/default/other", "/b/../bot", "/b/default/bot/extra"} {
+		if validNavRoute(route) {
+			t.Errorf("validNavRoute(%q) = true, want false", route)
+		}
+	}
 }
 
 func TestSlimNativeShellIOSAndAndroidPhoneTabBar(t *testing.T) {

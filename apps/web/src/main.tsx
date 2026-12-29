@@ -235,8 +235,20 @@ const board = createRoute({
 
 function BoardRoute() {
   const { bot, q } = board.useSearch();
+  const navigate = board.useNavigate();
 
-  return <BoardPage initialBot={bot} initialQuery={q} />;
+  return (
+    <BoardPage
+      initialBot={bot}
+      initialQuery={q}
+      onSearchChange={(patch) =>
+        void navigate({
+          search: (previous) => ({ ...previous, ...patch }),
+          replace: true,
+        })
+      }
+    />
+  );
 }
 
 const integrations = createRoute({

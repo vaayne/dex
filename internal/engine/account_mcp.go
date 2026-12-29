@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/vaayne/dex/harness/durable"
+	durableenv "github.com/vaayne/dex/harness/env"
 
 	"github.com/vaayne/dex/internal/vault"
 )
@@ -119,6 +120,22 @@ func (a *Bots) loadAccountMCP(ctx context.Context, runtime string) (*loadedExten
 		return nil
 	}
 	loaded := &loadedExtensions{Extension: &Extension{Name: "account-mcp"}, stamp: files.mcp.stamp(runtime)}
+	guide := extensionGuide(files.levels, "")
+	loaded.Extension.Sections = []*durable.PromptSection{
+		{Key: "extension-guide", Render: func(context.Context, durable.PromptInput) (*string, error) { return new(guide), nil }},
+		{Key: "skills", Render: func(renderCtx context.Context, input durable.PromptInput) (*string, error) {
+			if !a.hostExec {
+				skills, _ := files.managedSkills()
+				return skillsText(skills), nil
+			}
+			cwd := files.workspace
+			if input.Env != nil {
+				cwd = input.Env.Cwd()
+			}
+			errs := []string{}
+			return skillsText(files.skillsContext(renderCtx, input.Env, cwd, &errs, true)), nil
+		}},
+	}
 	var secrets vault.Snapshot
 	if a.config.AccountVaultSnapshot != nil {
 		var err error
@@ -152,3 +169,11 @@ func (a *botExtensions) accountMCPScan(ctx context.Context) (extensionScan, erro
 	}
 	return out, nil
 }
+
+type promptCwdEnv struct {
+	durableenv.ExecutionEnv
+	cwd string
+}
+
+func (e *promptCwdEnv) Cwd() string                   { return e.cwd }
+func (e *promptCwdEnv) Cleanup(context.Context) error { return nil }

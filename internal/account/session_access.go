@@ -166,9 +166,20 @@ func resolveSessionInput(ctx context.Context, q *sqlc.Queries, user string, s sq
 		model = engine.ModelRef{Provider: main.ModelProvider, ModelID: main.ModelID}
 		thinking = main.ThinkingLevel
 	}
+	var cwd, runnerID string
+	if _, adminErr := accountAdminEpoch(ctx, q, user); adminErr == nil {
+		cwd = s.Cwd
+		runnerID = s.RunnerID
+		if runnerID == "" && bot.OwnerID == user {
+			runnerID = bot.RunnerID
+			if cwd == "" {
+				cwd = bot.Cwd
+			}
+		}
+	}
 	ref := engine.Ref{BotID: runtime, ID: s.ExecutionID.Int64}
-	input := engine.Input{Model: model, Instructions: bot.Instructions, Kind: "message", Origin: "web",
-		Source: "dex:" + runtime + "/" + s.ChannelKey, ThinkingLevel: thinking}
+	input := engine.Input{Options: engine.Options{Model: model, Instructions: bot.Instructions, ThinkingLevel: thinking, Cwd: cwd, RunnerID: runnerID}, Kind: "message", Origin: "web",
+		Source: "dex:" + runtime + "/" + s.ChannelKey, ReportToMain: !s.ParentID.Valid && s.ChannelKey != session.MainKey}
 	return ref, input, nil
 }
 
@@ -229,10 +240,23 @@ func (c *Chat) pinSessionInput(ctx context.Context, q *sqlc.Queries, s sqlc.Sess
 
 func (c *Chat) MarkSessionSeen(ctx context.Context, bot string, id int64) error {
 	return c.writeControl(ctx, func(q *sqlc.Queries) error {
-		if _, err := q.AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{SessionID: id, UserID: c.user, BotID: bot}); err != nil {
+		s, err := q.AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{SessionID: id, UserID: c.user, BotID: bot})
+		if err != nil {
 			return err
 		}
-		_, err := q.MarkSessionSeen(ctx, sqlc.MarkSessionSeenParams{ID: id, BotID: bot, SeenAt: time.Now().UnixMilli()})
+		if _, err := q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: c.user, BotID: bot}); errors.Is(err, sql.ErrNoRows) {
+			return ErrDenied
+		} else if err != nil {
+			return err
+		}
+		if row, err := q.GetBot(ctx, bot); err != nil {
+			return err
+		} else if row.OwnerID != c.user {
+			if err := CheckSession(ctx, q, s); err != nil {
+				return err
+			}
+		}
+		_, err = q.MarkSessionSeen(ctx, sqlc.MarkSessionSeenParams{ID: id, BotID: bot, SeenAt: time.Now().UnixMilli()})
 		return err
 	})
 }

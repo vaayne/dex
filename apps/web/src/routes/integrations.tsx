@@ -161,7 +161,7 @@ export function IntegrationsPage({
             variant="ghost"
             size="icon"
             aria-label={addLabel}
-            className="size-11 rounded-lg sm:hidden"
+            className="size-11 sm:hidden"
             onClick={(event) => {
               if (mode === "mcp") return openMcp(event.currentTarget);
               mcpTrigger.current = event.currentTarget;
@@ -175,7 +175,7 @@ export function IntegrationsPage({
             variant="ghost"
             size="icon"
             aria-label="New skill"
-            className="size-11 rounded-lg sm:hidden"
+            className="size-11 sm:hidden"
             onClick={() => setCreateSkillOpen(true)}
           >
             <Plus aria-hidden />
@@ -185,7 +185,7 @@ export function IntegrationsPage({
             variant="ghost"
             size="icon"
             aria-label="Add secret"
-            className="size-11 rounded-lg sm:hidden"
+            className="size-11 sm:hidden"
             onClick={() => setCreateSecretOpen(true)}
           >
             <Plus aria-hidden />
@@ -197,7 +197,7 @@ export function IntegrationsPage({
           <Button
             size="sm"
             aria-label={addLabel}
-            className="rounded-lg px-3"
+            className="px-3"
             onClick={(event) => {
               if (mode === "mcp") return openMcp(event.currentTarget);
               mcpTrigger.current = event.currentTarget;
@@ -208,12 +208,7 @@ export function IntegrationsPage({
             <span>{addLabel}</span>
           </Button>
         ) : mode === "skills" ? (
-          <Button
-            size="sm"
-            aria-label="New skill"
-            className="rounded-lg px-3"
-            onClick={() => setCreateSkillOpen(true)}
-          >
+          <Button size="sm" aria-label="New skill" className="px-3" onClick={() => setCreateSkillOpen(true)}>
             <Plus aria-hidden />
             <span>New skill</span>
           </Button>
@@ -221,7 +216,7 @@ export function IntegrationsPage({
           <Button
             size="sm"
             aria-label="Add secret"
-            className="rounded-lg px-3"
+            className="px-3"
             onClick={() => setCreateSecretOpen(true)}
           >
             <Plus aria-hidden />

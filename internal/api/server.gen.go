@@ -4439,10 +4439,12 @@ type WorkPage struct {
 
 // WorkTask defines model for WorkTask.
 type WorkTask struct {
-	Key            string     `json:"key"`
-	NeedsAttention bool       `json:"needsAttention"`
-	Status         TaskStatus `json:"status"`
-	Title          string     `json:"title"`
+	AttentionReason *string        `json:"attentionReason,omitempty"`
+	Key             string         `json:"key"`
+	NeedsAttention  bool           `json:"needsAttention"`
+	Status          TaskStatus     `json:"status"`
+	Title           string         `json:"title"`
+	WorkState       *TaskWorkState `json:"workState,omitempty"`
 }
 
 // WorkUnread defines model for WorkUnread.

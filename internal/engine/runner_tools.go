@@ -399,7 +399,7 @@ func AccountRunnerTools(runtime string, cli CLITools, open func(context.Context,
 				Render: func(ctx context.Context, _ durable.PromptInput) (*string, error) {
 					project, connected := CLIProjectForTool(ctx)
 					if !connected {
-						return nil, nil
+						return new(formatRunnerPrompt("", "")), nil
 					}
 					id := project.RunnerID
 					if project.Remote {

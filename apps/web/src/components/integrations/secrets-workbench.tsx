@@ -176,12 +176,7 @@ export function SecretsWorkbench({
         title="Secret vault"
         action={
           !onCreateOpenChange ? (
-            <Button
-              size="sm"
-              variant="outline"
-              className="rounded-lg px-3"
-              onClick={() => setCreateOpen(true)}
-            >
+            <Button size="sm" variant="outline" className="px-3" onClick={() => setCreateOpen(true)}>
               <Plus className="size-3.5" aria-hidden /> Add secret
             </Button>
           ) : undefined
@@ -273,12 +268,7 @@ export function SecretsWorkbench({
               }
               action={
                 terms ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="rounded-lg px-3"
-                    onClick={() => setSearch("")}
-                  >
+                  <Button size="sm" variant="outline" className="px-3" onClick={() => setSearch("")}>
                     Clear filter
                   </Button>
                 ) : undefined
@@ -780,13 +770,7 @@ function OnePasswordForm({ saved }: { saved: OnePassword }) {
         ) : null}
 
         <div className="flex items-center justify-end gap-2 border-t border-border px-4 py-3">
-          <Button
-            type="submit"
-            size="sm"
-            variant="secondary"
-            className="rounded-lg px-3"
-            disabled={save.isPending}
-          >
+          <Button type="submit" size="sm" variant="secondary" className="px-3" disabled={save.isPending}>
             {save.isPending ? <Spinner /> : null}
             Save
           </Button>

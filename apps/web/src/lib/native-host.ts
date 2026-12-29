@@ -479,8 +479,12 @@ export function useNativeKeyboardHeight() {
   return useSyncExternalStore(subscribeToHost, readKeyboardHeight, readKeyboardHeight);
 }
 
-export function useHostFeatures(): HostFeatures {
+export function useHostCapabilities(): HostCapabilities {
   return useSyncExternalStore(subscribeToHost, readCapabilities, readCapabilities) ?? hostCapabilities();
+}
+
+export function useHostFeatures(): HostFeatures {
+  return useHostCapabilities();
 }
 
 export function hostCapabilities(): HostCapabilities {

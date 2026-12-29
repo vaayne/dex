@@ -173,6 +173,9 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 		if err != nil {
 			return nil, err
 		}
+		if a.config.ChatClient != nil && !input.CLI && a.hostExec && (input.RunnerID == "" || input.RunnerID == runner.LocalID) {
+			input.Instructions = a.files(ref.BotID, nil).instructionsContext(ctx, input.Cwd, input.Instructions)
+		}
 		slow.Stop()
 		slow = warnSlow(ref, "native_admit")
 		kind := inputEntryKind(input)
@@ -324,7 +327,8 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, input *Input) (string,
 			}
 			return "", a.Catalog.ModelReady(input.Model.Provider)
 		}
-		if input.RunnerID != "" || input.Cwd != "" || (!webMessage && !deliveryWake && !taskAttention && !automation && !event && !channel && !monitor && !dreamInput && !sessionTurn) {
+		if ((!a.hostExec || input.ChatGrant == "" || input.BeforeAdmission == nil) && (input.RunnerID != "" || input.Cwd != "")) ||
+			(!webMessage && !deliveryWake && !taskAttention && !automation && !event && !channel && !monitor && !dreamInput && !sessionTurn) {
 			return "", ErrInvalidInput
 		}
 		if input.Model.ModelID == "" {

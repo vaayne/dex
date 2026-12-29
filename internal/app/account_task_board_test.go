@@ -96,9 +96,12 @@ func testAccountTaskBoard(t *testing.T, scenario string) {
 		fail     bool
 		model    string
 		provider string
+		searched bool
 	}
 	const modelWake = "Check model admission"
 	calls := make(chan toolCall, 1)
+	var pendingMu sync.Mutex
+	var pendingSearch *toolCall
 	model := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
 			Model    string `json:"model"`
@@ -125,17 +128,29 @@ func testAccountTaskBoard(t *testing.T, scenario string) {
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		last := input.Messages[len(input.Messages)-1]
-		if last.Role == "tool" || bytes.Contains(last.Content, []byte("System wake for Task ")) && !bytes.Contains(last.Content, []byte(modelWake)) {
+		var call toolCall
+		resumedSearch := false
+		if last.Role == "tool" {
+			pendingMu.Lock()
+			if pendingSearch != nil {
+				call = *pendingSearch
+				pendingSearch = nil
+				resumedSearch = true
+			}
+			pendingMu.Unlock()
+		}
+		if !resumedSearch && (last.Role == "tool" || bytes.Contains(last.Content, []byte("System wake for Task ")) && !bytes.Contains(last.Content, []byte(modelWake))) {
 			_, _ = fmt.Fprintf(w, `data: {"id":"board-turn","object":"chat.completion.chunk","model":%q,"choices":[{"index":0,"delta":{"role":"assistant","content":"Tool complete"},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n", input.Model)
 			return
 		}
-		var call toolCall
-		select {
-		case call = <-calls:
-		default:
-			t.Error("unexpected model request without a queued Task tool call")
-			w.WriteHeader(http.StatusBadRequest)
-			return
+		if !resumedSearch {
+			select {
+			case call = <-calls:
+			default:
+				t.Error("unexpected model request without a queued Task tool call")
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
 		}
 		if call.fail {
 			w.WriteHeader(http.StatusBadRequest)
@@ -143,8 +158,19 @@ func testAccountTaskBoard(t *testing.T, scenario string) {
 			return
 		}
 		registered := false
+		hasToolSearch := false
 		for _, tool := range input.Tools {
 			registered = registered || tool.Function.Name == call.name
+			hasToolSearch = hasToolSearch || tool.Function.Name == "tool_search"
+		}
+		if !registered && hasToolSearch && !call.searched {
+			call.searched = true
+			pendingMu.Lock()
+			pendingSearch = &call
+			pendingMu.Unlock()
+			searchArgs, _ := json.Marshal(map[string]string{"query": call.name})
+			_, _ = fmt.Fprintf(w, `data: {"id":"board-turn","object":"chat.completion.chunk","model":%q,"choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":%q,"type":"function","function":{"name":"tool_search","arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n", input.Model, call.id+"-search", searchArgs)
+			return
 		}
 		call.offered <- registered && (call.model == "" || call.model == input.Model) &&
 			(call.provider == "" || r.Header.Get("Authorization") == "Bearer "+call.provider)
@@ -391,6 +417,10 @@ func testAccountTaskBoard(t *testing.T, scenario string) {
 
 	if scenario == "board" {
 		const sessionTitle = "Member-only Work session"
+		const attentionReason = "member-only-attention-reason"
+		if _, err := conn.ExecContext(ctx, "UPDATE tasks SET attention_reason = ? WHERE id = ?", attentionReason, card.Id); err != nil {
+			t.Fatal(err)
+		}
 		var workSession api.Session
 		request(memberToken, http.MethodPost, botPath+"/sessions", nil, http.StatusCreated, &workSession)
 		if _, err := conn.ExecContext(ctx, "UPDATE sessions SET title = ? WHERE id = ?", sessionTitle, workSession.Id); err != nil {
@@ -404,9 +434,11 @@ func testAccountTaskBoard(t *testing.T, scenario string) {
 		}
 		seen := []api.WorkUnread{{BotId: "coder", Id: workSession.Id, SeenAt: 2}}
 		for _, user := range []string{ownerToken, otherToken} {
-			foreign := request(user, http.MethodGet, "/api/work/sessions?botId=coder&unreadOnly=true", nil, http.StatusOK, nil)
-			if bytes.Contains(foreign, []byte(privateTitle)) || bytes.Contains(foreign, []byte(sessionTitle)) {
-				t.Fatal("Work disclosed another account's Task or Session")
+			for _, query := range []string{"/api/work/sessions?botId=coder&unreadOnly=true", "/api/work/sessions?botId=coder"} {
+				foreign := request(user, http.MethodGet, query, nil, http.StatusOK, nil)
+				if bytes.Contains(foreign, []byte(privateTitle)) || bytes.Contains(foreign, []byte(sessionTitle)) || bytes.Contains(foreign, []byte(attentionReason)) {
+					t.Fatalf("Work (%s) disclosed another account's Task, Session, or attentionReason", query)
+				}
 			}
 			request(user, http.MethodPost, "/api/work/seen", seen, http.StatusNoContent, nil)
 		}
@@ -414,6 +446,23 @@ func testAccountTaskBoard(t *testing.T, scenario string) {
 		body := request(memberToken, http.MethodGet, "/api/work/sessions", nil, http.StatusOK, &page)
 		if !bytes.Contains(body, []byte(privateTitle)) || !bytes.Contains(body, []byte(sessionTitle)) || !slices.Contains(page.Unread, seen[0]) {
 			t.Fatal("Member's Work omitted their Task or an unread Session")
+		}
+		foundProjection := false
+		for _, branches := range [][]api.WorkBranch{page.Needs, page.Pinned, page.Active, page.Recent} {
+			for _, branch := range branches {
+				if branch.Root.Task != nil && branch.Root.Task.Title == privateTitle {
+					if branch.Root.Task.WorkState == nil || *branch.Root.Task.WorkState != api.TaskWorkStateNeedsAttention {
+						t.Fatalf("Member's Work task workState = %v, want %q", branch.Root.Task.WorkState, api.TaskWorkStateNeedsAttention)
+					}
+					if branch.Root.Task.AttentionReason == nil || *branch.Root.Task.AttentionReason != attentionReason {
+						t.Fatalf("Member's Work task attentionReason = %v, want %q", branch.Root.Task.AttentionReason, attentionReason)
+					}
+					foundProjection = true
+				}
+			}
+		}
+		if !foundProjection {
+			t.Fatal("Member's Work omitted task projection for private task")
 		}
 		request(memberToken, http.MethodPost, "/api/work/seen", seen, http.StatusNoContent, nil)
 		request(memberToken, http.MethodGet, "/api/work/sessions?botId=coder", nil, http.StatusOK, &page)

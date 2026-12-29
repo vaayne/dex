@@ -15,7 +15,7 @@ import {
 } from "react";
 import { useIsMutating, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowDown, Check, Clock, GitBranch, Send } from "lucide-react";
+import { ArrowDown, Check, GitBranch } from "lucide-react";
 import type {
   Attachment,
   BoundaryItem,
@@ -24,7 +24,6 @@ import type {
   Session as SessionInfo,
 } from "../api/generated/types.gen";
 import {
-  getSessionOptions,
   getSessionQueryKey,
   getHealthOptions,
   getMainSessionOptions,
@@ -48,7 +47,7 @@ import { errorText, refreshSessions, refreshBoardAttention } from "../lib/querie
 import { botModel, findModel } from "../lib/bot";
 import { useComposerDraft } from "../lib/app-state";
 import { useDraftAttachments } from "../lib/attachments";
-import { isEventSession, sessionKind, sessionTime } from "../lib/sessions";
+import { isEventSession, sessionTime } from "../lib/sessions";
 import { effectiveSessionCwd, effectiveSessionRunner } from "../lib/workdir";
 import { providerKind } from "../components/provider-logo";
 import { SessionMonitors } from "../components/session-monitors";
@@ -87,8 +86,7 @@ import { ModelPicker } from "../components/model-picker";
 import { Failure, Loading } from "../components/feedback";
 import { InsetCard, MainPane, Note } from "../components/page";
 import { ScrollFadeOverlay, useScrollFade } from "../components/scroll-fade";
-import { Button, buttonVariants } from "../components/ui/button";
-import { Badge } from "../components/ui/badge";
+import { Button } from "../components/ui/button";
 import { cn, newId } from "../lib/utils";
 
 const welcomeLinkClass =
@@ -153,105 +151,6 @@ export function MainTimeline({
   );
 }
 
-// A child session links to the session that started it. The parent is Main or a session.
-// A parent can belong to another bot, which then names it.
-function ParentLink({
-  parentId,
-  parentBotId,
-  parentBotName,
-}: {
-  parentId: number;
-  parentBotId?: string;
-  parentBotName?: string;
-}) {
-  const own = useBotId();
-  const botId = parentBotId ?? own;
-  const parent = useQuery(getSessionOptions({ path: { botId, sessionId: parentId } }));
-  const title = parent.data ? (parent.data.main ? "Main" : parent.data.title || "a session") : "…";
-  const name = parentBotName ? `${title} in ${parentBotName}` : title;
-
-  const className = cn(
-    buttonVariants({ variant: "ghost", size: "sm" }),
-    "max-w-40 gap-1 px-1.5 text-muted-foreground dex-touch-row max-sm:min-w-11 max-sm:justify-center",
-  );
-
-  const label = `Started by ${name}`;
-
-  const content = (
-    <>
-      <GitBranch aria-hidden="true" />
-      <span className="hidden truncate sm:inline">
-        {parentBotName ? `${parentBotName} · ${title}` : title}
-      </span>
-    </>
-  );
-
-  return parent.data?.main ? (
-    <Link to="/b/$botId" params={{ botId }} className={className} title={label} aria-label={label}>
-      {content}
-    </Link>
-  ) : (
-    <Link
-      to="/b/$botId/s/$sessionId"
-      params={{ botId, sessionId: String(parentId) }}
-      className={className}
-      title={label}
-      aria-label={label}
-    >
-      {content}
-    </Link>
-  );
-}
-
-/**
- * The session title and a compact link to its source session. The full source stays in the label
- * and tooltip so that it does not take space from the title.
- */
-export function SessionTitle({
-  session,
-  heading,
-  mainTitle,
-}: {
-  session: SessionInfo;
-  heading: boolean;
-  mainTitle: string;
-}) {
-  const switchable = ["Main", "Session"].includes(sessionKind(session));
-
-  return (
-    <>
-      <h1
-        id={heading ? "page-title" : undefined}
-        tabIndex={-1}
-        className="min-w-0 truncate text-sm font-medium outline-none"
-      >
-        {session.main ? mainTitle : session.title || "New session"}
-      </h1>
-      {switchable ? null : <OriginPill session={session} />}
-      {!session.main && switchable && session.parentId !== undefined ? (
-        <ParentLink
-          parentId={session.parentId}
-          parentBotId={session.parentBotId}
-          parentBotName={session.parentBotName}
-        />
-      ) : null}
-      {!session.main && session.taskKey ? (
-        <Link
-          to="/board/$taskKey"
-          params={{ taskKey: session.taskKey }}
-          title={session.taskTitle || session.taskKey}
-          aria-label={
-            session.taskTitle ? `Task ${session.taskKey}: ${session.taskTitle}` : `Task ${session.taskKey}`
-          }
-          className="inline-flex h-5 shrink-0 items-center rounded-full bg-secondary px-2 font-mono text-xs font-medium text-secondary-foreground transition-colors hover:bg-secondary/80 max-sm:h-11 max-sm:min-w-11 max-sm:justify-center max-sm:px-2.5"
-        >
-          {session.taskKey}
-        </Link>
-      ) : null}
-    </>
-  );
-}
-
 function ForkOrigin({ origin }: { origin: NonNullable<SessionInfo["forkedFrom"]> }) {
   const botId = useBotId();
   const name = origin.main ? "Main" : origin.title || "a session";
@@ -278,39 +177,6 @@ function ForkOrigin({ origin }: { origin: NonNullable<SessionInfo["forkedFrom"]>
       </p>
     </div>
   );
-}
-
-function OriginPill({ session }: { session: SessionInfo }) {
-  const botId = useBotId();
-
-  if (!["web", "automation"].includes(session.channel))
-    return (
-      <Badge variant="secondary" className="h-5 shrink-0 gap-1 px-2 text-xs">
-        <Send className="size-[12px]" /> {session.channel}
-      </Badge>
-    );
-
-  if (session.channel === "automation") {
-    const pill = (
-      <Badge variant="secondary" className="h-5 shrink-0 gap-1 px-2 text-xs">
-        <Clock className="size-[12px]" /> Automation
-      </Badge>
-    );
-
-    return session.automationId ? (
-      <Link
-        to="/b/$botId/automations/$automationId"
-        params={{ botId, automationId: session.automationId }}
-        className="shrink-0 rounded-full hover:opacity-80"
-      >
-        {pill}
-      </Link>
-    ) : (
-      pill
-    );
-  }
-
-  return null;
 }
 
 function Session({

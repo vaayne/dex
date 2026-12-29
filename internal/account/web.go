@@ -56,6 +56,7 @@ func (c *Chat) SubmitSession(ctx context.Context, s sqlc.Session, input engine.I
 	}
 	input.Options = resolved.Options
 	input.ChatGrant = resolved.ChatGrant
+	input.ReportToMain = resolved.ReportToMain
 	return c.bots.Submit(ctx, convRef, input)
 }
 

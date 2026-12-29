@@ -114,6 +114,14 @@ func TestAccountMemoryToolsRecheckGrantAfterRecovery(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			discover, err := bots.Submit(ctx, ref, engine.Input{Options: options, RequestID: "discover", Kind: "message", Origin: "web",
+				Content: `tool_search {"query":"memory"}`, ChatGrant: pin()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := wait(discover); got.Status != "done" {
+				t.Fatalf("discover memory tools: %+v", got)
+			}
 			input := engine.Input{Options: options, RequestID: "original", Kind: "message", Origin: "web",
 				Content: tool + " " + args, ChatGrant: pin()}
 			original, err := bots.Submit(ctx, ref, input)

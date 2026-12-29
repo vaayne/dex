@@ -48,7 +48,7 @@ export function QuickAddTask({
   return (
     <div className="space-y-2">
       <form
-        className="flex items-center gap-2 rounded-xl border border-border bg-popover shadow-inset-card px-3 py-1.5 transition-[border-color,box-shadow] hover:border-ring/50 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30"
+        className="flex items-center gap-2 rounded-dex-field border border-input bg-popover shadow-input px-3 py-1.5 transition-[color,box-shadow,background-color,border-color] hover:border-ring/50 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30"
         onSubmit={(event) => {
           event.preventDefault();
 
@@ -65,7 +65,7 @@ export function QuickAddTask({
             variant="ghost"
             aria-label="New task"
             aria-haspopup="dialog"
-            className="-ml-2 shrink-0 pointer-coarse:size-11"
+            className="-ml-2 shrink-0 max-sm:size-11 pointer-coarse:size-11"
             onClick={() => {
               if (create.isPending) return;
 
@@ -88,13 +88,13 @@ export function QuickAddTask({
           onChange={(event) => setTitle(event.target.value)}
           className="h-8 dex-touch-row dex-touch:min-h-dex-target min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground"
         />
-        {bots.length > 0 ? (
+        {bots.length > 1 ? (
           <select
             aria-label="Assignee Bot"
             value={assigneeBotId}
             disabled={create.isPending}
             onChange={(event) => setSelected(event.target.value)}
-            className="h-8 dex-touch-row dex-touch:min-h-dex-target max-w-36 shrink-0 truncate rounded-md border border-input bg-background px-2 text-xs text-muted-foreground transition-colors outline-none hover:border-ring/50 hover:text-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+            className="h-8 dex-touch-row dex-touch:min-h-dex-target max-w-36 shrink-0 truncate rounded-dex-row border border-input bg-background px-2 text-xs text-muted-foreground transition-colors outline-none hover:border-ring/50 hover:text-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
           >
             {bots.map((choice) => (
               <option key={choice.id} value={choice.id}>

@@ -292,6 +292,16 @@ func (c *Chat) submitAccountInput(ctx context.Context, delivery sqlc.Session, in
 		}
 	} else {
 		input.Model = auth.Primary.Model
+		if _, adminErr := accountAdminEpoch(ctx, c.q, c.user); adminErr == nil {
+			input.Cwd = delivery.Cwd
+			input.RunnerID = delivery.RunnerID
+			if input.RunnerID == "" && bot.OwnerID == c.user {
+				input.RunnerID = bot.RunnerID
+				if input.Cwd == "" {
+					input.Cwd = bot.Cwd
+				}
+			}
+		}
 	}
 	if input.ThinkingLevel == "" {
 		if delivery.ModelProvider != "" || delivery.ModelID != "" {
@@ -301,6 +311,9 @@ func (c *Chat) submitAccountInput(ctx context.Context, delivery sqlc.Session, in
 		}
 	}
 	input.TaskAttention = auth.TaskAttention != ""
+	if !input.Child && !delivery.ParentID.Valid && delivery.ChannelKey != session.MainKey {
+		input.ReportToMain = true
+	}
 	if input.Instructions == "" {
 		input.Instructions = bot.Instructions
 	}

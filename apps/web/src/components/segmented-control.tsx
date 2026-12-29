@@ -1,10 +1,10 @@
 import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
 import { cn } from "../lib/utils";
 
-const track = "inline-flex flex-wrap items-center gap-x-0.5 gap-y-4 rounded-lg bg-muted p-0.5";
+const track = "inline-flex flex-wrap items-center gap-x-0.5 gap-y-4 rounded-dex-field bg-muted p-0.5";
 
 const segment =
-  "dex-hit relative inline-flex h-7 min-w-11 items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-card aria-pressed:text-foreground";
+  "dex-hit relative inline-flex h-7 min-w-11 items-center justify-center gap-1.5 rounded-dex-row px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-card aria-pressed:text-foreground";
 
 export function SegmentedControl<T extends string>({
   label,

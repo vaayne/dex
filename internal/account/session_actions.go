@@ -51,6 +51,8 @@ func (c *Chat) SubmitWeb(ctx context.Context, s sqlc.Session, input engine.Input
 	input.Source = "dex:" + runtime + "/" + s.ChannelKey
 	if input.Origin == "dream" {
 		input.Source = "dex:" + runtime + "/dream/" + input.RequestID
+	} else if !input.Child && !s.ParentID.Valid && s.ChannelKey != session.MainKey {
+		input.ReportToMain = true
 	}
 	return c.bots.Submit(ctx, ref, input)
 }

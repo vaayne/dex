@@ -73,6 +73,7 @@
   --leading-dex-display: 1.08;
   --radius-dex-group: var(--dex-radius-group);
   --radius-dex-field: var(--dex-radius-field);
+  --radius-dex-row: var(--dex-radius-row);
   --spacing-dex-target: var(--dex-target);
   --spacing-dex-row: var(--dex-row-min);
 

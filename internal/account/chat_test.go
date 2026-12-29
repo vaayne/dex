@@ -59,8 +59,8 @@ func TestUserSharesBotWithoutSharingConversation(t *testing.T) {
 		prompt := string(body)
 		calls.Add(1)
 		i := slices.IndexFunc(prompts, func(text string) bool { return strings.Contains(prompt, `"content":"`+text+`"`) })
-		if i == -1 || !strings.Contains(prompt, "memory_read") {
-			t.Error("missing the request or the private memory tool")
+		if i == -1 || !strings.Contains(prompt, "<memory>") {
+			t.Error("missing the request or the private memory section")
 		} else {
 			for j, marker := range markers {
 				if strings.Contains(prompt, marker) != (i == j) {

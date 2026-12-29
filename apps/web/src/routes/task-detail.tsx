@@ -6,7 +6,18 @@ import { playHaptic, useNativeBackOverlay } from "../lib/native-host";
 import { formatDistanceToNow } from "date-fns";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronDown, FileText, Link2, MessageSquare, MoreHorizontal, Plus } from "lucide-react";
+import {
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  FileText,
+  Link2,
+  ListChecks,
+  MessageSquare,
+  MoreHorizontal,
+  Plus,
+  Target,
+} from "lucide-react";
 import {
   getTaskOptions,
   listArtifactVersionsOptions,
@@ -38,7 +49,7 @@ import { Failure, Loading } from "../components/feedback";
 import { Field } from "../components/form";
 import { DraftAttachment, MessageAttachments } from "../components/message-attachments";
 import { MarkdownBody } from "../components/markdown-body";
-import { FramedPage, HeaderBreadcrumb, InsetCard, Panel } from "../components/page";
+import { FramedPage, HeaderBreadcrumb, InsetCard } from "../components/page";
 import { VersionCard } from "../components/bot/version-card";
 import { taskDeliverables, type VersionRef } from "../lib/tools";
 import { Badge } from "../components/ui/badge";
@@ -79,7 +90,7 @@ export function TaskDetailPage({ taskKey }: { taskKey: string }) {
   return <TaskDetailPane taskKey={taskKey} />;
 }
 
-export function TaskDetailPane({ taskKey, embedded = false }: { taskKey: string; embedded?: boolean }) {
+export function TaskDetailPane({ taskKey }: { taskKey: string }) {
   const client = useQueryClient();
   const detail = useQuery(getTaskOptions({ path: { taskKey } }));
   const bots = useQuery(listBotsOptions()).data?.bots ?? [];
@@ -87,32 +98,19 @@ export function TaskDetailPane({ taskKey, embedded = false }: { taskKey: string;
   if (detail.isPending) {
     const preview = taskPreview(taskKey, client);
 
-    const content = (
-      <>
-        {preview ? <TaskBriefCard task={preview} /> : null}
-        <Loading />
-      </>
-    );
-
-    return embedded ? (
-      <div className="space-y-5 p-2">
-        {preview ? <h2 className="text-2xl font-dex-display">{preview.title}</h2> : null}
-        {content}
-      </div>
-    ) : (
+    return (
       <FramedPage
         breadcrumb={<HeaderBreadcrumb items={[{ label: "Board", to: "/board" }]} current={taskKey} />}
         title={preview?.title ?? taskKey}
       >
-        {content}
+        {preview ? <TaskStructuredSections task={preview} /> : null}
+        <Loading />
       </FramedPage>
     );
   }
 
   if (detail.isError || !detail.data) {
-    return embedded ? (
-      <Failure title="Could not load task" error={detail.error} retry={() => void detail.refetch()} />
-    ) : (
+    return (
       <FramedPage
         breadcrumb={<HeaderBreadcrumb items={[{ label: "Board", to: "/board" }]} current={taskKey} />}
         title={taskKey}
@@ -122,18 +120,10 @@ export function TaskDetailPane({ taskKey, embedded = false }: { taskKey: string;
     );
   }
 
-  return <TaskWorkspace key={taskKey} detail={detail.data} bots={bots} embedded={embedded} />;
+  return <TaskWorkspace key={taskKey} detail={detail.data} bots={bots} />;
 }
 
-function TaskWorkspace({
-  detail,
-  bots,
-  embedded = false,
-}: {
-  detail: TaskDetail;
-  bots: Bot[];
-  embedded?: boolean;
-}) {
+function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
   const { task } = detail;
   const open = !isClosed(task.status);
   const client = useQueryClient();
@@ -219,19 +209,21 @@ function TaskWorkspace({
     </DropdownMenu>
   );
 
-  const mainColumn = (
-    <div className="min-w-0 space-y-6">
-      <BlockerActionCard key={task.key} detail={detail} />
-      <ReviewPanel task={task} entries={detail.entries} onDirty={setDirty} />
-      <TaskBriefCard task={task} />
-      <TaskEphemeralRunner task={task} bots={bots} />
-
-      <TaskTimeline task={task} entries={detail.entries} assigneeName={assignee.name} botOf={botOf} />
-    </div>
-  );
+  const renameDialog =
+    dialog === "rename" ? (
+      <RenameDialog
+        task={task}
+        pending={patchTask.isPending}
+        onClose={() => setDialog(null)}
+        onSave={async (nextTitle) => {
+          await patchTask.mutateAsync({ title: nextTitle });
+          setDialog(null);
+        }}
+      />
+    ) : null;
 
   const body = (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       <TaskPropertyStrip
         task={task}
         assignee={assignee}
@@ -243,82 +235,55 @@ function TaskWorkspace({
 
       {patchTask.error ? <Failure title="Could not update task" error={patchTask.error} /> : null}
 
-      {hasContext ? (
-        <div
-          className={cn(
-            "space-y-6",
-            !embedded && "xl:grid xl:grid-cols-[minmax(0,1fr)_20rem] xl:items-start xl:gap-6 xl:space-y-0",
-          )}
-        >
-          {mainColumn}
-          <aside aria-label="Task context" className="min-w-0 space-y-3">
-            <TaskContextCards detail={detail} deliverables={deliverables} />
-          </aside>
+      <div
+        className={cn(
+          "space-y-4 sm:space-y-6",
+          hasContext &&
+            "lg:grid lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start lg:gap-x-8 lg:gap-y-6 lg:space-y-0",
+        )}
+      >
+        <div className={cn("min-w-0 space-y-4 sm:space-y-6", hasContext && "lg:col-start-1")}>
+          <BlockerActionCard key={task.key} detail={detail} />
+          <ReviewPanel task={task} entries={detail.entries} onDirty={setDirty} />
+          <TaskStructuredSections task={task} />
+          <TaskEphemeralRunner task={task} bots={bots} />
         </div>
-      ) : (
-        mainColumn
-      )}
 
-      {!embedded && sessionTarget ? (
-        <div className="sticky bottom-0 -mx-4 border-t border-border bg-sidebar px-4 py-3 sm:hidden">
+        {hasContext ? (
+          <aside
+            aria-label="Task context"
+            className="min-w-0 space-y-3.5 sm:space-y-5 lg:sticky lg:top-6 lg:col-start-2 lg:row-start-1 lg:row-span-2"
+          >
+            <TaskContextCards detail={detail} deliverables={deliverables} botOf={botOf} />
+          </aside>
+        ) : null}
+
+        <div className={cn("min-w-0", hasContext && "lg:col-start-1")}>
+          <TaskTimeline task={task} entries={detail.entries} assigneeName={assignee.name} botOf={botOf} />
+        </div>
+      </div>
+
+      {sessionTarget ? (
+        <div className="sticky bottom-0 -mx-3.5 border-t border-border bg-sidebar px-3.5 py-2 sm:hidden">
           <Link
             to="/b/$botId/s/$sessionId"
             params={sessionTarget}
-            className="dex-primary-surface flex min-h-11 w-full items-center justify-center rounded-xl px-4 text-sm font-medium"
+            className="dex-primary-surface flex min-h-11 w-full items-center justify-center rounded-dex-field px-4 text-sm font-medium"
           >
             Open session
           </Link>
         </div>
       ) : null}
 
-      {dialog === "rename" ? (
-        <RenameDialog
-          task={task}
-          pending={patchTask.isPending}
-          onClose={() => setDialog(null)}
-          onSave={async (nextTitle) => {
-            await patchTask.mutateAsync({ title: nextTitle });
-            setDialog(null);
-          }}
-        />
-      ) : null}
+      {renameDialog}
     </div>
   );
-
-  if (embedded) {
-    return (
-      <div className="mx-auto w-full max-w-[760px] space-y-5">
-        <header className="flex items-start justify-between gap-4">
-          <div className="min-w-0 flex-1 space-y-1.5">
-            <span className="font-mono text-xs text-muted-foreground">{task.key}</span>
-            <h2 className="text-2xl leading-dex-display font-dex-display tracking-[-0.03em] text-foreground [overflow-wrap:anywhere]">
-              {task.title}
-            </h2>
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            {sessionTarget ? (
-              <Link
-                to="/b/$botId/s/$sessionId"
-                params={sessionTarget}
-                className="dex-primary-surface inline-flex h-8 items-center justify-center rounded-lg px-3 text-xs font-medium"
-              >
-                Open session
-              </Link>
-            ) : null}
-            {actionsMenu}
-          </div>
-        </header>
-        {body}
-      </div>
-    );
-  }
 
   return (
     <FramedPage
       wide={hasContext}
       breadcrumb={<HeaderBreadcrumb items={[{ label: "Board", to: "/board" }]} current={task.key} />}
       title={task.title}
-
       actions={actionsMenu}
     >
       {body}
@@ -361,11 +326,11 @@ function TaskPropertyStrip({
   const primaryStatus = taskPrimaryStatus(task);
 
   const pillClass =
-    "inline-flex h-8 dex-touch-row items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-sm text-foreground transition-colors hover:bg-accent disabled:opacity-50";
+    "dex-hit relative inline-flex h-8 items-center gap-1.5 rounded-dex-field border border-border bg-card px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50 sm:text-sm";
 
   return (
-    <Panel className="space-y-2.5 p-3.5">
-      <div className="flex flex-wrap items-center gap-2">
+    <div className="space-y-2 border-b border-border/60 pb-3 sm:space-y-2.5 sm:pb-4">
+      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
         <Popover open={statusOpen} onOpenChange={setStatusOpen}>
           <PopoverTrigger disabled={pending} className={pillClass} aria-label="Status">
             <StatusBadge status={primaryStatus.status} label={primaryStatus.label} size="sm" />
@@ -403,8 +368,8 @@ function TaskPropertyStrip({
 
         <Popover open={assigneeOpen} onOpenChange={setAssigneeOpen}>
           <PopoverTrigger disabled={pending} className={pillClass} aria-label="Assignee Bot">
-            <BotAvatar bot={assignee} className="size-5 text-xs" />
-            <span className="font-medium">{assignee.name}</span>
+            <BotAvatar bot={assignee} className="size-4 text-xs sm:size-5" />
+            <span>{assignee.name}</span>
             <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden />
           </PopoverTrigger>
           <PopoverContent align="start" className="w-48 p-1">
@@ -428,35 +393,46 @@ function TaskPropertyStrip({
         </Popover>
 
         {task.responsibleSessionId ? (
-          <Link
-            to="/b/$botId/s/$sessionId"
-            params={{ botId: task.assigneeBotId, sessionId: String(task.responsibleSessionId) }}
-            className={pillClass}
-          >
-            Delivery session
-          </Link>
+          <>
+            <span aria-hidden className="mx-0.5 hidden h-4 w-px bg-border sm:inline-block" />
+            <Link
+              to="/b/$botId/s/$sessionId"
+              params={{ botId: task.assigneeBotId, sessionId: String(task.responsibleSessionId) }}
+              className={pillClass}
+            >
+              <MessageSquare className="size-3.5 text-muted-foreground" aria-hidden />
+              <span>Delivery session</span>
+            </Link>
+          </>
         ) : latestSession ? (
-          <Link
-            to="/b/$botId/s/$sessionId"
-            params={{ botId: latestSession.botId, sessionId: String(latestSession.sessionId) }}
-            className={pillClass}
-          >
-            Latest session
-          </Link>
+          <>
+            <span aria-hidden className="mx-0.5 hidden h-4 w-px bg-border sm:inline-block" />
+            <Link
+              to="/b/$botId/s/$sessionId"
+              params={{ botId: latestSession.botId, sessionId: String(latestSession.sessionId) }}
+              className={pillClass}
+            >
+              <MessageSquare className="size-3.5 text-muted-foreground" aria-hidden />
+              <span>Latest session</span>
+            </Link>
+          </>
         ) : null}
         {!isClosed(task.status) && task.responsibleSessionId ? (
-          <Button
-            variant="outline"
-            size="xs"
+          <button
+            type="button"
             disabled={pending}
+            className={cn(
+              pillClass,
+              "text-muted-foreground hover:border-destructive/40 hover:text-destructive",
+            )}
             onClick={() => onPatch({ deliveryAction: "stop" })}
           >
             Stop delivery
-          </Button>
+          </button>
         ) : null}
 
         <span
-          className="ml-auto text-xs text-muted-foreground tabular-nums"
+          className="ml-auto text-dex-micro text-muted-foreground tabular-nums sm:text-xs"
           title={`Created ${new Date(task.createdAt).toLocaleString()} · Updated ${new Date(task.updatedAt).toLocaleString()}`}
         >
           Updated {formatDistanceToNow(task.updatedAt, { addSuffix: true })}
@@ -492,84 +468,157 @@ function TaskPropertyStrip({
       ) : null}
 
       {task.attentionReason || task.nextCheckAt ? (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border/70 pt-2 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1 text-xs text-muted-foreground">
           {task.attentionReason ? <span>Attention: {task.attentionReason.replaceAll("_", " ")}</span> : null}
           {task.nextCheckAt ? (
             <span className="tabular-nums">Next check: {new Date(task.nextCheckAt).toLocaleString()}</span>
           ) : null}
         </div>
       ) : null}
-    </Panel>
+    </div>
   );
 }
 
-function TaskBriefCard({ task }: { task: TaskSummary }) {
+function parseCriteriaItems(text: string): { number: number; text: string }[] | null {
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  if (lines.length < 2) return null;
+  const marker = /^(?:\d+[.)、]\s*|[-*•]\s+)/;
+
+  if (!lines.every((line) => marker.test(line))) return null;
+
+  return lines.map((line, offset) => ({ number: offset + 1, text: line.replace(marker, "").trim() }));
+}
+
+function TaskStructuredSections({ task }: { task: TaskSummary }) {
   const [expanded, setExpanded] = useState(false);
 
-  if ((!task.acceptanceResult || task.review) && !task.goal && !task.acceptanceCriteria) return null;
+  const hasResult = Boolean(task.acceptanceResult && !task.review);
+  const hasGoal = Boolean(task.goal);
+  const hasCriteria = Boolean(task.acceptanceCriteria);
 
-  const collapsible = isLongBrief([task.acceptanceResult, task.goal, task.acceptanceCriteria]);
+  if (!hasResult && !hasGoal && !hasCriteria) return null;
+
+  const collapsible =
+    (hasResult && isLongBrief([task.acceptanceResult])) ||
+    (hasGoal && isLongBrief([task.goal])) ||
+    (hasCriteria && isLongBrief([task.acceptanceCriteria]));
+
+  const criteriaItems = hasCriteria ? parseCriteriaItems(task.acceptanceCriteria!) : null;
 
   return (
-    <section aria-label="Brief">
-      <Panel className="p-3.5">
-        <dl className="space-y-3 text-sm">
-          {task.acceptanceResult && !task.review ? (
-            <div>
-              <dt className="mb-1 text-xs font-medium text-muted-foreground">Result</dt>
-              <dd
+    <div className="space-y-3 sm:space-y-4">
+      {hasResult ? (
+        <section
+          aria-label="Result"
+          className="space-y-2 rounded-dex-group border border-green/35 bg-green-tint/30 p-3.5 shadow-2xs sm:space-y-2.5 sm:p-4"
+        >
+          <div className="flex items-center gap-2">
+            <span className="inline-flex size-6 items-center justify-center rounded-dex-row bg-green-solid/15 text-green">
+              <CheckCircle2 className="size-3.5 shrink-0" aria-hidden />
+            </span>
+            <h3 className="text-xs font-semibold tracking-wider text-foreground uppercase">Result</h3>
+          </div>
+          <p
+            className={cn(
+              "text-sm leading-relaxed whitespace-pre-wrap break-words text-foreground",
+              collapsible && !expanded && "line-clamp-4",
+            )}
+          >
+            {task.acceptanceResult}
+          </p>
+        </section>
+      ) : null}
+
+      {hasGoal || hasCriteria ? (
+        <div className={cn("grid grid-cols-1 gap-3 sm:gap-4", hasGoal && hasCriteria && "md:grid-cols-2")}>
+          {hasGoal ? (
+            <section
+              aria-label="Goal"
+              className="min-w-0 space-y-2 rounded-dex-group border border-border bg-card p-3.5 shadow-2xs sm:space-y-2.5 sm:p-4"
+            >
+              <div className="flex items-center gap-2">
+                <span className="inline-flex size-6 items-center justify-center rounded-dex-row bg-muted text-foreground">
+                  <Target className="size-3.5 shrink-0" aria-hidden />
+                </span>
+                <h3 className="text-xs font-semibold tracking-wider text-foreground uppercase">Goal</h3>
+              </div>
+              <p
                 className={cn(
-                  "whitespace-pre-wrap break-words text-foreground",
-                  collapsible && !expanded && "line-clamp-4",
-                )}
-              >
-                {task.acceptanceResult}
-              </dd>
-            </div>
-          ) : null}
-          {task.goal ? (
-            <div>
-              <dt className="mb-1 text-xs font-medium text-muted-foreground">Goal</dt>
-              <dd
-                className={cn(
-                  "whitespace-pre-wrap break-words text-foreground",
+                  "text-sm leading-relaxed whitespace-pre-wrap break-words text-foreground/90",
                   collapsible && !expanded && "line-clamp-4",
                 )}
               >
                 {task.goal}
-              </dd>
-            </div>
+              </p>
+            </section>
           ) : null}
-          {task.acceptanceCriteria ? (
-            <div>
-              <dt className="mb-1 text-xs font-medium text-muted-foreground">Acceptance criteria</dt>
-              <dd
-                className={cn(
-                  "whitespace-pre-wrap break-words text-foreground",
-                  collapsible && !expanded && "line-clamp-4",
-                )}
-              >
-                {task.acceptanceCriteria}
-              </dd>
-            </div>
-          ) : null}
-        </dl>
-        {collapsible ? (
-          <div className="mt-2 border-t border-border/60 pt-2">
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              aria-expanded={expanded}
-              className="-ml-2"
-              onClick={() => setExpanded(!expanded)}
+
+          {hasCriteria ? (
+            <section
+              aria-label="Acceptance criteria"
+              className="min-w-0 space-y-2 rounded-dex-group border border-border bg-card p-3.5 shadow-2xs sm:space-y-2.5 sm:p-4"
             >
-              {expanded ? "Collapse brief" : "Show full brief"}
-            </Button>
-          </div>
-        ) : null}
-      </Panel>
-    </section>
+              <div className="flex items-center gap-2">
+                <span className="inline-flex size-6 items-center justify-center rounded-dex-row bg-green-tint/60 text-green">
+                  <ListChecks className="size-3.5 shrink-0" aria-hidden />
+                </span>
+                <h3 className="text-xs font-semibold tracking-wider text-foreground uppercase">
+                  Acceptance criteria
+                </h3>
+              </div>
+              {criteriaItems ? (
+                <ul
+                  className={cn(
+                    "space-y-1.5 text-sm leading-relaxed text-foreground/90",
+                    collapsible && !expanded && "line-clamp-4",
+                  )}
+                >
+                  {criteriaItems.map((item) => (
+                    <li key={`${item.number}:${item.text}`} className="flex items-start gap-2">
+                      <span
+                        aria-hidden
+                        className="mt-1 inline-flex size-4 shrink-0 items-center justify-center rounded-dex-row border border-green/40 bg-green-tint/30 font-mono text-dex-micro font-medium text-green"
+                      >
+                        {item.number}
+                      </span>
+                      <span className="min-w-0 break-words">{item.text}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p
+                  className={cn(
+                    "text-sm leading-relaxed whitespace-pre-wrap break-words text-foreground/90",
+                    collapsible && !expanded && "line-clamp-4",
+                  )}
+                >
+                  {task.acceptanceCriteria}
+                </p>
+              )}
+            </section>
+          ) : null}
+        </div>
+      ) : null}
+
+      {collapsible ? (
+        <div className="flex justify-start">
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            aria-expanded={expanded}
+            className="-ml-2 text-muted-foreground hover:text-foreground"
+            onClick={() => setExpanded(!expanded)}
+          >
+            {expanded ? "Collapse brief" : "Show full brief"}
+          </Button>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -690,7 +739,7 @@ function BlockerActionCard({ detail }: { detail: TaskDetail }) {
       {waits.length || detail.questions.length ? (
         <section
           aria-label="Dependencies"
-          className="space-y-3 rounded-2xl border border-orange/30 bg-orange-tint/40 p-4 dex-touch:rounded-dex-group"
+          className="space-y-3 rounded-dex-group border border-orange/30 bg-orange-tint/40 p-4"
         >
           {waits.map((wait) => {
             const monitorId = wait.monitorId;
@@ -823,88 +872,135 @@ function BlockerActionCard({ detail }: { detail: TaskDetail }) {
   );
 }
 
-function TaskContextCards({ detail, deliverables }: { detail: TaskDetail; deliverables: VersionRef[] }) {
+function TaskContextCards({
+  detail,
+  deliverables,
+  botOf,
+}: {
+  detail: TaskDetail;
+  deliverables: VersionRef[];
+  botOf: (id: string) => Pick<Bot, "id" | "name">;
+}) {
   const hasRuns = detail.sessions.length > 0;
   const hasLinks = detail.links.length > 0;
 
   if (!hasRuns && !hasLinks && deliverables.length === 0) return null;
 
+  const responsibleId = detail.task.responsibleSessionId;
+
+  const orderedSessions = [...detail.sessions].sort((a, b) => {
+    const aPrimary = a.sessionId === responsibleId ? 0 : 1;
+    const bPrimary = b.sessionId === responsibleId ? 0 : 1;
+
+    return aPrimary - bPrimary;
+  });
+
   return (
-    <div className="space-y-3">
+    <div className="space-y-3.5 sm:space-y-5">
       {hasRuns ? (
-        <section aria-label="Sessions">
-          <Panel className="p-3.5">
-            <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-              <MessageSquare className="size-3.5" aria-hidden />
-              <span>Sessions</span>
-              <span className="font-mono">{detail.sessions.length}</span>
-            </div>
-            <ul className="divide-y divide-border/70">
-              {detail.sessions.map((session) => (
+        <section aria-label="Sessions" className="space-y-2">
+          <div className="flex items-center gap-1.5 px-1">
+            <MessageSquare className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+            <h3 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Sessions</h3>
+            <span className="font-mono text-dex-micro text-muted-foreground tabular-nums">
+              {detail.sessions.length}
+            </span>
+          </div>
+          <ul className="divide-y divide-border/70 overflow-hidden rounded-dex-group border border-border bg-card shadow-2xs">
+            {orderedSessions.map((session) => {
+              const isDelivery = session.sessionId === responsibleId;
+              const secondaryLabel = responsibleId ? "Sub-session" : "Prior";
+
+              return (
                 <li
                   key={session.sessionId}
-                  className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm first:pt-0 last:pb-0"
+                  className={cn(
+                    "space-y-1.5 px-3.5 py-2.5 text-sm",
+                    isDelivery && "border-l-2 border-primary bg-primary/[0.03]",
+                  )}
                 >
                   <div className="flex min-w-0 items-center gap-2">
-                    <span
-                      aria-hidden
-                      className={
-                        session.state === "running"
-                          ? "size-2 shrink-0 rounded-full bg-green-solid"
-                          : "size-2 shrink-0 rounded-full bg-muted-foreground/35"
-                      }
-                    />
+                    <span className="relative shrink-0">
+                      <BotAvatar bot={botOf(session.botId)} size={16} className="size-4 text-xs" />
+                      {session.state === "running" ? (
+                        <span
+                          aria-hidden
+                          className="absolute -right-0.5 -bottom-0.5 size-2 rounded-full bg-green-solid ring-2 ring-card"
+                        />
+                      ) : null}
+                    </span>
                     <Link
                       to="/b/$botId/s/$sessionId"
                       params={{ botId: session.botId, sessionId: String(session.sessionId) }}
-                      className="truncate font-medium text-foreground hover:underline"
+                      className={cn(
+                        "min-w-0 flex-1 truncate text-foreground hover:underline",
+                        isDelivery ? "font-semibold" : "font-medium",
+                      )}
                     >
                       {session.title || "Untitled session"}
                     </Link>
+                    <span
+                      className={cn(
+                        "shrink-0 rounded-dex-row px-1.5 py-0.5 text-dex-micro font-medium",
+                        isDelivery
+                          ? "bg-primary/12 font-semibold text-primary"
+                          : "bg-muted text-muted-foreground",
+                      )}
+                    >
+                      {isDelivery ? "Delivery" : secondaryLabel}
+                    </span>
                   </div>
-                  <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+                  <div className="flex items-center gap-1.5 pl-6 text-xs text-muted-foreground">
+                    {isDelivery ? (
+                      <>
+                        <span>Primary execution</span>
+                        <span aria-hidden>·</span>
+                      </>
+                    ) : null}
                     <span>{session.botName}</span>
                     <span aria-hidden>·</span>
                     <span className="capitalize">{session.state}</span>
                   </div>
                 </li>
-              ))}
-            </ul>
-          </Panel>
+              );
+            })}
+          </ul>
         </section>
       ) : null}
 
       {deliverables.length > 0 ? (
-        <section aria-label="Deliverables">
-          <Panel className="p-3.5 text-sm">
-            <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-              <FileText className="size-3.5" aria-hidden />
-              <span>Deliverables</span>
-              <span className="font-mono">{deliverables.length}</span>
-            </div>
+        <section aria-label="Deliverables" className="space-y-2">
+          <div className="flex items-center gap-1.5 px-1">
+            <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+            <h3 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+              Deliverables
+            </h3>
+            <span className="font-mono text-dex-micro text-muted-foreground tabular-nums">
+              {deliverables.length}
+            </span>
+          </div>
+          <div className="divide-y divide-border/70 overflow-hidden rounded-dex-group border border-border bg-card px-3.5 py-1 text-sm shadow-2xs">
             {deliverables.map((deliverable) => (
               <DeliverableCard key={deliverable.id} deliverable={deliverable} />
             ))}
-          </Panel>
+          </div>
         </section>
       ) : null}
 
       {hasLinks ? (
-        <section aria-label="Links">
-          <Panel className="p-3.5 text-sm">
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                <Link2 className="size-3.5" aria-hidden />
-                <span>Links</span>
-                <span className="font-mono">{detail.links.length}</span>
-              </div>
-            </div>
-            <ul className="divide-y divide-border/70">
-              {detail.links.map((link) => (
-                <RelatedLinkItem key={`${link.namespace}:${link.type}:${link.key}`} link={link} />
-              ))}
-            </ul>
-          </Panel>
+        <section aria-label="Links" className="space-y-2">
+          <div className="flex items-center gap-1.5 px-1">
+            <Link2 className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+            <h3 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Links</h3>
+            <span className="font-mono text-dex-micro text-muted-foreground tabular-nums">
+              {detail.links.length}
+            </span>
+          </div>
+          <ul className="divide-y divide-border/70 overflow-hidden rounded-dex-group border border-border bg-card px-3.5 text-sm shadow-2xs">
+            {detail.links.map((link) => (
+              <RelatedLinkItem key={`${link.namespace}:${link.type}:${link.key}`} link={link} />
+            ))}
+          </ul>
         </section>
       ) : null}
     </div>
@@ -943,6 +1039,40 @@ const entryKindLabel: Record<TaskEntry["kind"], string> = {
   tombstone: "Retracted",
 };
 
+function milestoneDotClass(entry: TaskEntry) {
+  if (entry.decision === "approve" || entry.status === "done") return "bg-green-solid";
+
+  if (entry.decision === "request_changes" || entry.status === "in_review") return "bg-orange-solid";
+
+  if (entry.status === "in_progress") return "bg-blue-solid";
+
+  return "border border-muted-foreground/50 bg-card";
+}
+
+function entryDotClass(entry: TaskEntry) {
+  if (entry.decision === "approve") return "bg-green-solid";
+
+  if (entry.decision === "request_changes") return "bg-orange-solid";
+
+  if (entry.kind === "decision") return "bg-primary";
+
+  if (entry.kind === "artifact") return "bg-blue-solid";
+
+  if (entry.kind === "external") return "bg-orange-solid";
+
+  return "bg-foreground/60";
+}
+
+function entryKindBadgeClass(entry: TaskEntry) {
+  if (entry.kind === "decision") return "bg-orange-tint/60 text-orange";
+
+  if (entry.kind === "artifact") return "bg-blue-subtle text-blue";
+
+  if (entry.kind === "brief") return "bg-muted text-muted-foreground";
+
+  return "bg-muted text-muted-foreground";
+}
+
 function TaskTimeline({
   task,
   entries,
@@ -959,8 +1089,12 @@ function TaskTimeline({
   return (
     <section aria-label="Timeline" className="space-y-4">
       <div className="flex items-center gap-2 border-b border-border pb-2">
-        <h2 className="text-xs font-medium text-muted-foreground">Timeline</h2>
-        <span className="font-mono text-xs text-muted-foreground tabular-nums">{entries.length}</span>
+        <h2 className="font-display text-lg font-dex-display tracking-[-0.015em] text-foreground">
+          Timeline
+        </h2>
+        <span className="rounded-full bg-muted px-2 py-0.5 font-mono text-xs text-muted-foreground tabular-nums">
+          {entries.length}
+        </span>
       </div>
 
       <ThreadComposer key={task.key} task={task} assigneeName={assigneeName} />
@@ -968,7 +1102,7 @@ function TaskTimeline({
       {ordered.length === 0 ? (
         <p className="py-2 text-sm text-muted-foreground">No activity yet.</p>
       ) : (
-        <ol className="divide-y divide-border">
+        <ol className="relative space-y-3 pt-1 before:absolute before:top-3 before:bottom-3 before:left-2.5 before:w-px before:bg-border">
           {ordered.map((entry) => {
             const at = formatDistanceToNow(entry.createdAt, { addSuffix: true });
             const exactTime = new Date(entry.createdAt).toLocaleString();
@@ -980,8 +1114,15 @@ function TaskTimeline({
               return (
                 <li
                   key={entry.id}
-                  className="relative flex items-baseline justify-between gap-3 py-1 text-xs text-muted-foreground"
+                  className="relative flex items-baseline justify-between gap-3 py-1 pl-8 text-xs text-muted-foreground"
                 >
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "absolute top-2.5 left-1.5 size-2 rounded-full ring-2 ring-card",
+                      milestoneDotClass(entry),
+                    )}
+                  />
                   <span className="min-w-0 [overflow-wrap:anywhere]">
                     {compactEntrySummary(entry, botOf)}
                   </span>
@@ -1009,51 +1150,80 @@ function TaskTimeline({
                     ? "Unknown"
                     : "You";
 
-            return (
-              <li key={entry.id} className="py-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {bot ? <BotAvatar bot={bot} className="size-5 text-xs" /> : null}
-                    {isExternal ? (
-                      <Badge variant="outline" className="text-xs">
-                        External
-                      </Badge>
-                    ) : (
-                      <span className="font-medium text-foreground">{authorLabel}</span>
-                    )}
-                    {entry.kind !== "external" && entry.kind !== "note" && !entry.decision ? (
-                      <span className="rounded-sm bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-                        {entryKindLabel[entry.kind]}
-                      </span>
-                    ) : null}
-                    {entry.decision ? (
-                      <span
-                        className={
-                          entry.decision === "approve"
-                            ? "rounded-sm bg-green-tint px-1.5 py-0.5 text-xs font-medium text-green"
-                            : "rounded-sm bg-orange-tint px-1.5 py-0.5 text-xs font-medium text-orange"
-                        }
-                      >
-                        {entry.decision === "approve" ? "Approved" : "Requested changes"}
-                      </span>
-                    ) : null}
-                  </div>
-                  <time
-                    dateTime={new Date(entry.createdAt).toISOString()}
-                    title={exactTime}
-                    className="shrink-0 text-xs text-muted-foreground tabular-nums"
-                  >
-                    {at}
-                  </time>
+            const isKeyCard =
+              entry.kind === "decision" || entry.kind === "artifact" || Boolean(entry.decision);
+
+            const entryHeader = (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {bot ? <BotAvatar bot={bot} className="size-5 text-xs" /> : null}
+                  {isExternal ? (
+                    <Badge variant="outline" className="text-xs">
+                      External
+                    </Badge>
+                  ) : (
+                    <span className="font-semibold text-foreground">{authorLabel}</span>
+                  )}
+                  {entry.kind !== "external" && entry.kind !== "note" && !entry.decision ? (
+                    <span
+                      className={cn("rounded-dex-row px-1.5 py-0.5 font-medium", entryKindBadgeClass(entry))}
+                    >
+                      {entryKindLabel[entry.kind]}
+                    </span>
+                  ) : null}
+                  {entry.decision ? (
+                    <span
+                      className={
+                        entry.decision === "approve"
+                          ? "rounded-dex-row bg-green-tint px-1.5 py-0.5 font-medium text-green"
+                          : "rounded-dex-row bg-orange-tint px-1.5 py-0.5 font-medium text-orange"
+                      }
+                    >
+                      {entry.decision === "approve" ? "Approved" : "Requested changes"}
+                    </span>
+                  ) : null}
                 </div>
-                {entry.content || attachments?.length ? (
-                  <div className="min-w-0 space-y-3 pt-2">
-                    {entry.content ? <MarkdownBody content={entry.content} /> : null}
-                    {attachments?.length && attachmentBotId ? (
-                      <MessageAttachments files={attachments} botId={attachmentBotId} />
-                    ) : null}
+                <time
+                  dateTime={new Date(entry.createdAt).toISOString()}
+                  title={exactTime}
+                  className="shrink-0 text-xs text-muted-foreground tabular-nums"
+                >
+                  {at}
+                </time>
+              </div>
+            );
+
+            const entryBody =
+              entry.content || attachments?.length ? (
+                <div className="min-w-0 space-y-3">
+                  {entry.content ? <MarkdownBody content={entry.content} /> : null}
+                  {attachments?.length && attachmentBotId ? (
+                    <MessageAttachments files={attachments} botId={attachmentBotId} />
+                  ) : null}
+                </div>
+              ) : null;
+
+            return (
+              <li key={entry.id} className="relative pl-8">
+                <span
+                  aria-hidden
+                  className={cn(
+                    "absolute left-1 size-3 rounded-full ring-2 ring-card",
+                    isKeyCard ? "top-4" : "top-2.5",
+                    entryDotClass(entry),
+                  )}
+                />
+                {isKeyCard ? (
+                  <InsetCard className="space-y-2.5 px-4 py-3">
+                    {entryHeader}
+                    {entryBody}
+                  </InsetCard>
+                ) : (
+                  <div className="space-y-2 py-1.5">
+                    {entryHeader}
+                    {entryBody}
                   </div>
-                ) : null}
+                )}
               </li>
             );
           })}

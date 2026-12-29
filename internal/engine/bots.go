@@ -84,6 +84,7 @@ type Bots struct {
 	codeSandbox         *codemode.Sandbox
 	env                 *toolEnv
 	vault               *vault.Store
+	hostExec            bool
 	mu                  sync.Mutex
 	dexoarPool          *dexOARPool
 	resources           map[string]*botResources
@@ -124,6 +125,7 @@ func New(config Config) (*Bots, error) {
 		return nil, fmt.Errorf("%w: vault is required", ErrInvalidInput)
 	}
 	config.BaseEnv = maps.Clone(config.BaseEnv)
+	hostExec := config.ExecEnv != nil
 	if config.ExecEnv == nil {
 		config.ExecEnv = runner.NewLocalProvider(config.DataDir, "")
 	}
@@ -132,7 +134,7 @@ func New(config Config) (*Bots, error) {
 	if err != nil {
 		return nil, err
 	}
-	bots := &Bots{vault: config.Vault, Catalog: newCatalog(config.FakeModel, config.FakeInputSuffixes...), config: config, codeSandbox: codeSandbox, skillStores: map[string]*skillStore{}, memory: newMemoryRepo(filepath.Join(config.DataDir, "memory"), config.BaseEnv), env: newToolEnv(config.Home, config.BaseEnv, config.LoginEnv), resources: map[string]*botResources{}, deleted: map[string]struct{}{}, activity: map[Ref]*activityRecord{}, activityWatches: map[Ref]*childActivityWatch{}, recovering: map[string]map[durable.ConversationID]bool{}, opening: map[string]*botOpening{}, busy: map[string]int{}, dirty: map[string]string{}, refused: map[string]string{}, reloadWake: make(chan struct{}, 1), serial: map[Ref]chan struct{}{}, closeDone: make(chan struct{})}
+	bots := &Bots{vault: config.Vault, hostExec: hostExec, Catalog: newCatalog(config.FakeModel, config.FakeInputSuffixes...), config: config, codeSandbox: codeSandbox, skillStores: map[string]*skillStore{}, memory: newMemoryRepo(filepath.Join(config.DataDir, "memory"), config.BaseEnv), env: newToolEnv(config.Home, config.BaseEnv, config.LoginEnv), resources: map[string]*botResources{}, deleted: map[string]struct{}{}, activity: map[Ref]*activityRecord{}, activityWatches: map[Ref]*childActivityWatch{}, recovering: map[string]map[durable.ConversationID]bool{}, opening: map[string]*botOpening{}, busy: map[string]int{}, dirty: map[string]string{}, refused: map[string]string{}, reloadWake: make(chan struct{}, 1), serial: map[Ref]chan struct{}{}, closeDone: make(chan struct{})}
 	bots.Catalog.hostEnv = bots.env
 	bots.Catalog.cliRunners = config.CLIRunners
 	bots.Catalog.accountRemoteCLI = config.AccountRemoteCLI
@@ -457,13 +459,16 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 			return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)))
 		}
 		cli := newCLITools()
+		files := a.files(botID, nil)
 		memory := a.accountFileTools(botID, a.memory.Extension(botID, cli, loaded.Vault), cli)
 		uploads := a.accountFileTools(botID, accountUploads(dir), cli)
 		extensions := []*Extension{
 			{Name: "dex-guide", Sections: []*durable.PromptSection{cli.ExposeSection(DexGuideSection())}},
 			toolSearchExtension(), a.codeModeExtension(), vaultMaskExtension(loaded.Vault),
-			memory, uploads, a.accountChatGrant(botID, store), automationReportPrompt(store), a.accountIntegrationTools(botID, cli),
 			loaded.Extension,
+			memory,
+			{Name: "project-context", Sections: []*durable.PromptSection{files.projectSection()}},
+			uploads, a.accountChatGrant(botID, store), automationReportPrompt(store), a.accountIntegrationTools(botID, cli),
 		}
 		if tools := a.mcpServerTools(botID, loaded); len(tools) > 0 {
 			extensions = append(extensions, &Extension{Name: "mcp-servers", Tools: tools})
@@ -474,6 +479,9 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 		if a.config.AccountCLITools != nil {
 			extensions = append(extensions, a.config.AccountCLITools(botID, cli)...)
 		}
+		extensions = append(extensions, memoryContextExtension(botID, cli, func(ctx context.Context, id durable.ConversationID) (string, error) {
+			return a.source(ctx, Ref{BotID: botID, ID: int64(id)})
+		}))
 		var pluginNames []string
 		if a.config.Extensions != nil {
 			app := a.config.Extensions(ctx, ExtensionRuntime{BotID: botID, BotDir: dir, CLITools: cli})
@@ -502,23 +510,34 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 		if err := registry.Install(TaskDeliveryTools()); err != nil {
 			return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)), loaded.Close(context.WithoutCancel(ctx)))
 		}
+		defaultExtensions := make([]*Extension, 0, len(extensions))
 		for _, ext := range extensions {
-			if ext.Name == "tasks" {
-				for _, tool := range ext.Tools {
-					if tool.Name == "task_list" || tool.Name == "task_new" {
-						tool.Deferred = true
-					}
+			for _, tool := range ext.Tools {
+				if !slices.Contains(eagerTools, tool.Name) {
+					tool.Deferred = true
 				}
 			}
 			if err := registry.Install(ext); err != nil {
 				return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)), loaded.Close(context.WithoutCancel(ctx)))
 			}
+			switch ext.Name {
+			case EventToolsExtension, EventReportToolsExtension, EventResearchToolsExtension:
+				continue
+			}
+			defaultExtensions = append(defaultExtensions, ext)
 		}
 		h, err := harness.OpenHarness(ctx, store, harness.Options{
 			Models: a.modelsFor(botID, store), Registry: registry,
 			ModelSessionID: modelSessionID,
 			Settings: func() *harness.Settings {
-				return &harness.Settings{Extensions: extensions, AfterFailedRun: durable.AfterFailedRunContinue, SteeringMode: durable.QueueAll, FollowUpMode: durable.QueueAll}
+				return &harness.Settings{Extensions: defaultExtensions, AfterFailedRun: durable.AfterFailedRunContinue, SteeringMode: durable.QueueAll, FollowUpMode: durable.QueueAll}
+			},
+			Env: func(_ context.Context, target harness.EnvTarget) (durableenv.ExecutionEnv, error) {
+				cwd := dir
+				if target.Cwd != nil && *target.Cwd != "" {
+					cwd = *target.Cwd
+				}
+				return &promptCwdEnv{cwd: cwd}, nil
 			},
 		})
 		if err != nil {
@@ -731,7 +750,14 @@ func botChange(options Options) harness.AgentChange {
 // botChange adds the project AGENTS.md from the session's execution environment.
 // It reads the file at each admission so an edit applies on the next input.
 func (a *Bots) botChange(ctx context.Context, ref Ref, options Options) harness.AgentChange {
-	if options.CLI || a.config.ChatClient != nil {
+	if options.CLI {
+		return botChange(options)
+	}
+	if a.config.ChatClient != nil {
+		if a.hostExec && (options.RunnerID == "" || options.RunnerID == runner.LocalID) {
+			files := a.files(ref.BotID, nil)
+			options.Instructions = files.instructionsContext(ctx, options.Cwd, options.Instructions)
+		}
 		return botChange(options)
 	}
 	files := a.files(ref.BotID, nil)

@@ -120,6 +120,7 @@ type workspaceSwitcherProps struct {
 
 func workspaceSwitcherDialog(cx *core.Scope, p workspaceSwitcherProps) core.Node {
 	colors := ui.ColorsOf(cx)
+	sizes := shellSizes(cx)
 	touch := ui.Touch(cx)
 	controlHeight := core.Points(36)
 	inputFontSize := core.Points(13)
@@ -159,7 +160,7 @@ func workspaceSwitcherDialog(cx *core.Scope, p workspaceSwitcherProps) core.Node
 				MinWidth:     core.Pt(0),
 				MinHeight:    core.Pt(44),
 				Padding:      core.Symmetric(6, 8),
-				CornerRadius: 6,
+				CornerRadius: sizes.RadiusField,
 			},
 			StyleFunc: rowButtonStyle(active),
 			Children: []core.Node{
@@ -262,7 +263,7 @@ func workspaceSwitcherDialog(cx *core.Scope, p workspaceSwitcherProps) core.Node
 				Style: core.Style{
 					Gap:          8,
 					Padding:      core.All(12),
-					CornerRadius: 6,
+					CornerRadius: sizes.RadiusGroup,
 					BorderWidth:  1,
 				},
 				StyleFunc: func() core.Style {
@@ -280,7 +281,7 @@ func workspaceSwitcherDialog(cx *core.Scope, p workspaceSwitcherProps) core.Node
 						AutoCapitalize:  core.AutoCapitalizeNone,
 						NoAutoCorrect:   true,
 						ReturnKeyType:   core.ReturnKeyGo,
-						Style:           core.Style{Height: core.Pt(controlHeight), FontSize: inputFontSize, CornerRadius: 6},
+						Style:           core.Style{Height: core.Pt(controlHeight), FontSize: inputFontSize, CornerRadius: sizes.RadiusField},
 						OnChange: func(value string) {
 							if value != p.draft.Get() {
 								p.onClearToken()
@@ -309,7 +310,7 @@ func workspaceSwitcherDialog(cx *core.Scope, p workspaceSwitcherProps) core.Node
 								ReturnKeyType:   core.ReturnKeyGo,
 								LabelFunc:       func() string { return locales.TokenLabel(cx) },
 								PlaceholderFunc: func() string { return locales.TokenPlaceholder(cx) },
-								Style:           core.Style{Height: core.Pt(controlHeight), FontSize: inputFontSize, CornerRadius: 6},
+								Style:           core.Style{Height: core.Pt(controlHeight), FontSize: inputFontSize, CornerRadius: sizes.RadiusField},
 								OnChange:        p.tokenDraft.Set,
 								OnSubmit: func(value string) {
 									if !p.busy() {
