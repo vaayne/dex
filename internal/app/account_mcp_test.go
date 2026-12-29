@@ -159,9 +159,9 @@ func TestUserManagesAccountMCP(t *testing.T) {
 			return
 		}
 		suffix := "-read"
-		for i := len(input.Messages) - 1; i >= 0; i-- {
-			if input.Messages[i].Role == "user" {
-				if bytes.Contains(input.Messages[i].Content, []byte("Read during revoke")) {
+		for _, m := range slices.Backward(input.Messages) {
+			if m.Role == "user" {
+				if bytes.Contains(m.Content, []byte("Read during revoke")) {
 					suffix = "-inflight"
 				}
 				break
