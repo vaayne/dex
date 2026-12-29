@@ -34,23 +34,23 @@ import (
 
 // Chat owns a single user's catalog, memory root and open Harnesses.
 type Chat struct {
-	mu            sync.Mutex
-	integrationMu sync.Mutex
-	user          string
-	dir           string
-	root          string
-	db            *sql.DB
-	q             *sqlc.Queries
-	bots          *engine.Bots
-	artifacts     *artifact.Service
-	vault         *vault.Store
-	machines      *runner.Runners
-	hostEnvs      *runner.Manager
-	fakeModel     bool
-	cliMCP        *engine.CLIMCP
-	cliChanges    *change.Broker
-	reloadCancel  context.CancelFunc
-	reloadDone    chan struct{}
+	mu             sync.Mutex
+	integrationMu  sync.Mutex
+	user           string
+	dir            string
+	root           string
+	db             *sql.DB
+	q              *sqlc.Queries
+	bots           *engine.Bots
+	artifacts      *artifact.Service
+	vault          *vault.Store
+	machines       *runner.Runners
+	hostEnvs       *runner.Manager
+	fakeModel      bool
+	cliMCP         *engine.CLIMCP
+	cliChanges     *change.Broker
+	reloadCancel   context.CancelFunc
+	reloadDone     chan struct{}
 	cliRuntime     sync.Map // engine.Ref to the authorization of its active CLI handle
 	e2bMu          sync.Mutex
 	e2bOverrides   map[string]runner.Handle
@@ -874,19 +874,19 @@ type chatIntegrations struct {
 
 // Chats holds exactly one engine per account for the lifetime of the server.
 type Chats struct {
-	quiesced     bool
-	oar          dexoar.Config
-	mu           sync.Mutex
-	db           *sql.DB
-	root         string
-	active       map[string]*Chat
-	transport    http.RoundTripper
-	prefs        *settings.Service
-	tasks        *tasktools.Service
-	events       *session.Service
-	changes      *change.Broker
-	integrations *chatIntegrations
-	lifetime     context.Context
+	quiesced       bool
+	oar            dexoar.Config
+	mu             sync.Mutex
+	db             *sql.DB
+	root           string
+	active         map[string]*Chat
+	transport      http.RoundTripper
+	prefs          *settings.Service
+	tasks          *tasktools.Service
+	events         *session.Service
+	changes        *change.Broker
+	integrations   *chatIntegrations
+	lifetime       context.Context
 	machines       *runner.Runners
 	cliMCP         *engine.CLIMCP
 	runtime        engine.Config

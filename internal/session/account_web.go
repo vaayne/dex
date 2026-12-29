@@ -26,9 +26,9 @@ type AccountWebGrant struct {
 }
 
 type AccountWebExecution struct {
-	Check            func(context.Context, *sqlc.Queries, sqlc.Session, string, AccountWebGrant) error
-	LegacyPin        func(context.Context, *sqlc.Queries, sqlc.Session) (AccountWebGrant, error)
-	Submit           func(context.Context, sqlc.Session, engine.Input) (*engine.Submission, error)
+	Check             func(context.Context, *sqlc.Queries, sqlc.Session, string, AccountWebGrant) error
+	LegacyPin         func(context.Context, *sqlc.Queries, sqlc.Session) (AccountWebGrant, error)
+	Submit            func(context.Context, sqlc.Session, engine.Input) (*engine.Submission, error)
 	CheckHostMonitor  func(context.Context, *sqlc.Queries, sqlc.Session, AccountWebGrant) error
 	RunnerOffline     func(ctx context.Context, botID, runnerID string) bool
 	CheckCLIProviders func(ctx context.Context, conv sqlc.Session, options engine.Options, createdAt int64) error
