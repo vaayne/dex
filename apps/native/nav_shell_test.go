@@ -3,6 +3,9 @@ package main
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"maps"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -310,5 +313,260 @@ func TestMacLaunchAtLoginMenuItemToggles(t *testing.T) {
 		if item.Label == "Launch at Login" && !item.Checked {
 			t.Fatalf("expected Launch at Login to toggle on, got %+v", item)
 		}
+	}
+}
+
+func startNavBotsWorkspace(t *testing.T, env core.Environment, size core.Size, storage map[string]string) *nsgotest.App {
+	t.Helper()
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	mux.HandleFunc("GET /api/bots", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"bots":[{"id":"default","name":"Dex"},{"id":"coder","name":"Coder"}]}`))
+	})
+	mux.HandleFunc("GET /api/board/attention", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"tasks":[],"sessions":[{"botId":"coder","id":1,"main":true,"busy":true}]}`))
+	})
+	mux.HandleFunc("GET /api/events/held", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"events":[]}`))
+	})
+	mux.HandleFunc("GET /api/events/stream", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("event: ready\ndata: {}\n\n"))
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+		<-r.Context().Done()
+	})
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+
+	initialStorage := map[string]string{savedOriginKey: server.URL}
+	maps.Copy(initialStorage, storage)
+	app := nsgotest.Start(t, root, nsgotest.Size(size.Width, size.Height),
+		nsgotest.Environment(env),
+		nsgotest.Storage(initialStorage))
+	app.WaitFor("id:workspace-shell", 15*time.Second)
+	nativeNavReady(app)
+	app.WaitFor("id:native-sidebar", 5*time.Second)
+	app.WaitFor("id:native-nav-bot-default", 5*time.Second)
+	app.WaitFor("id:native-nav-bot-coder", 5*time.Second)
+	return app
+}
+
+func effectiveOpacity(v *nsgotest.View) float32 {
+	opacity := float32(1)
+	for cur := v; cur != nil; cur = cur.Parent {
+		opacity *= cur.Style.Opacity
+	}
+	return opacity
+}
+
+func TestUserHidesMacBotSettingsGearUntilHoverOrFocus(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("This test uses the headless macOS host.")
+	}
+
+	// Given a macOS desktop workspace with two bots in the expanded native sidebar.
+	macEnv := core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, TitleBar: core.Edges{Top: 52, Left: 80}}
+	app := startNavBotsWorkspace(t, macEnv, core.Size{Width: 1120, Height: 800}, nil)
+
+	defaultGear := func() float32 { return effectiveOpacity(app.Find("id:native-nav-bot-settings-default")) }
+	coderGear := func() float32 { return effectiveOpacity(app.Find("id:native-nav-bot-settings-coder")) }
+
+	// Then both bot settings gears are hidden while idle.
+	if got := defaultGear(); got != 0 {
+		t.Fatalf("idle default bot gear opacity = %v, want 0", got)
+	}
+	if got := coderGear(); got != 0 {
+		t.Fatalf("idle coder bot gear opacity = %v, want 0", got)
+	}
+
+	// When hovering one bot row, only that row's gear becomes visible and clickable.
+	app.Hover("id:native-nav-bot-default")
+	if got := defaultGear(); got != 1 {
+		t.Fatalf("hovered default bot gear opacity = %v, want 1", got)
+	}
+	if got := coderGear(); got != 0 {
+		t.Fatalf("unhovered coder bot gear opacity = %v, want 0", got)
+	}
+	app.Press("id:native-nav-bot-settings-default")
+	if !webCommand(app, "dex-native-navigate", `"/b/default/bot"`) {
+		t.Fatal("clicking hovered bot gear did not navigate to /b/default/bot")
+	}
+
+	// When the pointer leaves, the gear hides again.
+	app.HoverOut()
+	if got := defaultGear(); got != 0 {
+		t.Fatalf("default bot gear opacity after HoverOut = %v, want 0", got)
+	}
+
+	// When keyboard focus lands on the bot row or its gear button, that row's gear becomes visible.
+	app.Focus("id:native-nav-bot-coder")
+	if got := coderGear(); got != 1 {
+		t.Fatalf("focused coder bot row gear opacity = %v, want 1", got)
+	}
+	if got := defaultGear(); got != 0 {
+		t.Fatalf("unfocused default bot gear opacity = %v, want 0", got)
+	}
+	app.Focus("id:native-nav-bot-settings-default")
+	if got := defaultGear(); got != 1 {
+		t.Fatalf("focused default bot gear opacity = %v, want 1", got)
+	}
+	app.Focus("id:native-nav-board")
+	if got := defaultGear(); got != 0 {
+		t.Fatalf("default bot gear opacity after focus moved away = %v, want 0", got)
+	}
+
+	// When a bot has an unsaved instructions draft, its gear and unsaved dot stay visible while idle.
+	app.Emit(workspaceView, "hostMessage", `{"op":"routeState","path":"/b/default","tabRoot":false,"overlays":0,"providerErrors":0,"dirtyBots":["default"]}`)
+	app.WaitFor("id:native-nav-bot-dirty-default", 5*time.Second)
+	if got := defaultGear(); got != 1 {
+		t.Fatalf("dirty default bot gear opacity = %v, want 1", got)
+	}
+	if got := coderGear(); got != 0 {
+		t.Fatalf("clean coder bot gear opacity = %v, want 0", got)
+	}
+
+	// Given a touch tablet workspace, the bot settings gear remains visible while idle.
+	tabletEnv := core.Environment{OS: core.OSIOS, Idiom: core.IdiomTablet, SafeArea: core.Edges{Top: 24, Bottom: 20, Left: 16}}
+	tabletApp := startLocalTabletWorkspace(t, tabletEnv)
+	if got := effectiveOpacity(tabletApp.Find("id:native-nav-bot-settings-default")); got != 1 {
+		t.Fatalf("touch tablet idle bot gear opacity = %v, want 1", got)
+	}
+}
+
+func startLocalTabletWorkspace(t *testing.T, env core.Environment) *nsgotest.App {
+	t.Helper()
+	t.Setenv("DEX_DATA_DIR", t.TempDir())
+	app := nsgotest.Start(t, root, nsgotest.Size(1024, 768),
+		nsgotest.Environment(env),
+		nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
+	app.WaitFor(workspaceView, 15*time.Second)
+	nativeNavReady(app)
+	app.WaitFor("id:native-sidebar", 5*time.Second)
+	app.WaitFor("id:native-nav-bot-default", 5*time.Second)
+	return app
+}
+
+func TestUserResizesMacNativeSidebar(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("This test uses the headless macOS host.")
+	}
+
+	// Given a macOS desktop workspace with the native sidebar expanded.
+	macEnv := core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, TitleBar: core.Edges{Top: 52, Left: 80}}
+	app := startNavBotsWorkspace(t, macEnv, core.Size{Width: 1120, Height: 800}, nil)
+
+	sidebarWidth := func(a *nsgotest.App) core.Points {
+		return a.Find("id:native-sidebar").Bounds().Size.Width
+	}
+
+	// Then the sidebar starts at 266pt (260pt content + 6pt macOS outer inset) with a col-resize handle below the 8pt titlebar drag strip.
+	if got := sidebarWidth(app); got != 266 {
+		t.Fatalf("initial native sidebar width = %v, want 266", got)
+	}
+	resizer := app.Find("id:native-sidebar-resizer")
+	if resizer.Style.Cursor != core.CursorColResize {
+		t.Fatalf("resizer cursor = %v, want CursorColResize", resizer.Style.Cursor)
+	}
+	if resizer.Bounds().Origin.Y < 8 {
+		t.Fatalf("resizer top = %v, want >= 8 to preserve top macOS window drag strip", resizer.Bounds().Origin.Y)
+	}
+	if top := app.Find("id:mac-titlebar-drag-top").Bounds(); top.Size.Height != 8 {
+		t.Fatalf("mac-titlebar-drag-top bounds = %+v, want height 8", top)
+	}
+
+	// When dragging right and left continuously, the sidebar resizes bidirectionally and clamps to 180..380pt content (186..386pt on macOS).
+	app.Drag("id:native-sidebar-resizer", core.Point{X: 60, Y: 0})
+	if got := sidebarWidth(app); got != 326 {
+		t.Fatalf("width after dragging +60 = %v, want 326", got)
+	}
+	app.Drag("id:native-sidebar-resizer", core.Point{X: -120, Y: 0})
+	if got := sidebarWidth(app); got != 206 {
+		t.Fatalf("width after dragging -120 = %v, want 206", got)
+	}
+	app.Drag("id:native-sidebar-resizer", core.Point{X: 300, Y: 0})
+	if got := sidebarWidth(app); got != 386 {
+		t.Fatalf("width after dragging past max = %v, want 386", got)
+	}
+	app.Drag("id:native-sidebar-resizer", core.Point{X: -300, Y: 0})
+	if got := sidebarWidth(app); got != 186 {
+		t.Fatalf("width after dragging past min = %v, want 186", got)
+	}
+
+	// When double-clicking the resizer, width resets to default 266pt.
+	app.MouseDown("id:native-sidebar-resizer", core.MouseButtonLeft)
+	app.MouseUp("id:native-sidebar-resizer", core.MouseButtonLeft)
+	app.MouseDown("id:native-sidebar-resizer", core.MouseButtonLeft)
+	app.MouseUp("id:native-sidebar-resizer", core.MouseButtonLeft)
+	if got := sidebarWidth(app); got != 266 {
+		t.Fatalf("width after double-click reset = %v, want 266", got)
+	}
+
+	// When using keyboard on the focused resizer, ArrowRight/ArrowLeft/End/Home/Enter work.
+	app.Focus("id:native-sidebar-resizer")
+	app.Key("right")
+	if got := sidebarWidth(app); got != 286 {
+		t.Fatalf("width after ArrowRight = %v, want 286", got)
+	}
+	app.Key("left")
+	if got := sidebarWidth(app); got != 266 {
+		t.Fatalf("width after ArrowLeft = %v, want 266", got)
+	}
+	app.Key("end")
+	if got := sidebarWidth(app); got != 386 {
+		t.Fatalf("width after End = %v, want 386", got)
+	}
+	app.Key("home")
+	if got := sidebarWidth(app); got != 186 {
+		t.Fatalf("width after Home = %v, want 186", got)
+	}
+	app.Key("right")
+	if got := sidebarWidth(app); got != 206 {
+		t.Fatalf("width after ArrowRight from min = %v, want 206", got)
+	}
+	app.Key("enter")
+	app.WaitForGone("id:native-sidebar", 5*time.Second)
+
+	// When reopened, the remembered width is preserved and traffic light clearance stays intact.
+	app.Emit(workspaceView, "hostMessage", `{"op":"toggleSidebar"}`)
+	app.WaitFor("id:native-sidebar", 5*time.Second)
+	if got := sidebarWidth(app); got != 206 {
+		t.Fatalf("width after reopen = %v, want 206", got)
+	}
+	collapse := app.Find("id:native-sidebar-collapse").Bounds()
+	if collapse.Origin.X < 80 {
+		t.Fatalf("collapse button X = %v, want >= 80 to clear traffic lights", collapse.Origin.X)
+	}
+
+	// Given a restarted app with persisted width in storage, it restores the saved width.
+	restoredApp := startNavBotsWorkspace(t, macEnv, core.Size{Width: 1120, Height: 800}, map[string]string{
+		"dex.sidebar.width": "320",
+	})
+	if got := sidebarWidth(restoredApp); got != 326 {
+		t.Fatalf("restored width from storage = %v, want 326", got)
+	}
+
+	// Given a narrow window, rendered width shrinks to keep main pane usable without losing the saved width.
+	narrowApp := startNavBotsWorkspace(t, macEnv, core.Size{Width: 600, Height: 800}, map[string]string{
+		"dex.sidebar.width": "360",
+	})
+	if got := sidebarWidth(narrowApp); got != 280 {
+		t.Fatalf("narrow window rendered width = %v, want 280 (600 - 320 main)", got)
+	}
+	narrowApp.Resize(1120, 800)
+	if got := sidebarWidth(narrowApp); got != 366 {
+		t.Fatalf("widened window rendered width = %v, want 366 (saved 360 + 6 inset)", got)
+	}
+
+	// Given a touch tablet workspace, no pointer resizer handle is mounted.
+	tabletEnv := core.Environment{OS: core.OSIOS, Idiom: core.IdiomTablet, SafeArea: core.Edges{Top: 24, Bottom: 20, Left: 16}}
+	tabletApp := startLocalTabletWorkspace(t, tabletEnv)
+	if tabletApp.Exists("id:native-sidebar-resizer") {
+		t.Fatal("touch tablet sidebar should not mount a pointer resizer")
 	}
 }

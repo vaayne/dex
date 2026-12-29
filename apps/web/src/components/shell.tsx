@@ -48,6 +48,8 @@ import {
   useNativeBackOverlay,
 } from "../lib/native-host";
 import { putMainSessionDraft } from "../lib/session-draft";
+import { useInstructionDrafts } from "../lib/app-state";
+import { instructionsDirty } from "../lib/instructions";
 import { ShellContext } from "./page";
 import { Sidebar, sidebarWidth } from "./sidebar";
 import { SearchDialog } from "./search-dialog";
@@ -270,8 +272,17 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   const nativeNav = useNativeNav();
   const host = useHostCapabilities();
   const openQuota = useOpenQuota();
-  const { model, attention: attentionCount, errors } = useNavigation();
+  const { bots, model, attention: attentionCount, errors } = useNavigation();
+  const instructionDrafts = useInstructionDrafts();
   const statuses = new Map(model.bots.map((bot) => [bot.id, bot.status]));
+
+  const dirtyBots = useMemo(
+    () =>
+      (bots.data?.bots ?? [])
+        .filter((bot) => bot.id && instructionsDirty(instructionDrafts[bot.id] ?? null, bot))
+        .map((bot) => bot.id!),
+    [bots.data?.bots, instructionDrafts],
+  );
 
   const [menu, setMenu] = useState(false);
   const [creatingBot, setCreatingBot] = useState(false);
@@ -570,6 +581,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
         overlays,
         providerErrors: errors,
         boardAttentionInWeb,
+        dirtyBots,
       });
     }
   });
@@ -597,9 +609,10 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
         overlays,
         providerErrors: errors,
         boardAttentionInWeb,
+        dirtyBots,
       });
     }
-  }, [thinShell, nativeNav.active, path, tabRoot, overlays, errors, boardAttentionInWeb]);
+  }, [thinShell, nativeNav.active, path, tabRoot, overlays, errors, boardAttentionInWeb, dirtyBots]);
 
   useEffect(() => {
     if (thinShell) postNativeHost({ op: "badge", count: attentionCount });

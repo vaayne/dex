@@ -28,6 +28,7 @@ type HostMessage =
       overlays: number;
       providerErrors: number;
       boardAttentionInWeb?: boolean;
+      dirtyBots?: string[];
     }
   | { op: "toggleSidebar" }
   | { op: "canGoBack"; canGoBack: boolean }

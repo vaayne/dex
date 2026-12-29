@@ -1086,3 +1086,67 @@ test("keeps the portrait tablet sidebar choice while typing", async ({ app, brow
     await instance.close();
   }
 });
+
+test("hides desktop Bot settings gear until row hover or keyboard focus, while keeping dirty and touch visible", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport({ width: 1280, height: 800 });
+  await app.open("/b/default");
+
+  const gearSelector = '#desktop-sidebar a[aria-label="Bot settings for Dex"]';
+  const rowSelector = '#desktop-sidebar nav[aria-label="Bots"] a[href="/b/default"]';
+
+  const gearOpacity = () =>
+    browser.evaluate((sel) => Number(getComputedStyle(document.querySelector(sel)!).opacity), gearSelector);
+
+  // Idle desktop fine-pointer row hides the gear.
+  await browser.mouse.move(10, 10);
+  await expect.poll(gearOpacity).toBe(0);
+
+  // Hovering the Bot row reveals the gear.
+  const rowBox = await browser.evaluate((sel) => {
+    const r = document.querySelector(sel)!.getBoundingClientRect();
+
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  }, rowSelector);
+
+  await browser.mouse.move(rowBox.x, rowBox.y);
+  await expect.poll(gearOpacity).toBe(1);
+
+  // Moving pointer away hides it again.
+  await browser.mouse.move(10, 10);
+  await expect.poll(gearOpacity).toBe(0);
+
+  // Keyboard focus on the Bot row reveals the gear via focus-visible.
+  await browser.evaluate(() => {
+    document.querySelector<HTMLElement>('#desktop-sidebar a[href="/integrations"]')?.focus();
+  });
+  await browser.keyboard.press("Tab");
+  await browser.keyboard.press("Tab");
+  await expect
+    .poll(() =>
+      browser.evaluate((sel) => document.activeElement === document.querySelector(sel), rowSelector),
+    )
+    .toBe(true);
+  await expect.poll(gearOpacity).toBe(1);
+
+  // Tabbing onto the gear itself keeps it visible and clickable.
+  await browser.keyboard.press("Tab");
+  await expect
+    .poll(() =>
+      browser.evaluate((sel) => document.activeElement === document.querySelector(sel), gearSelector),
+    )
+    .toBe(true);
+  await expect.poll(gearOpacity).toBe(1);
+  await browser.keyboard.press("Enter");
+  await expect(browser).toHaveURL("/b/default/bot");
+
+  // Unsaved instructions draft keeps the gear and orange dot visible even when idle.
+  const instructions = screen.getByRole("textbox", "Instructions");
+  await instructions.fill("Unsaved draft for gear test");
+  await browser.mouse.move(10, 10);
+  await expect.poll(gearOpacity).toBe(1);
+  await expect(screen.getByRole("img", "Unsaved draft")).toBeVisible();
+});

@@ -30,6 +30,8 @@ type workspaceShell struct {
 	toggleSidebar       func()
 	nativeNavActive     *core.Signal[bool]
 	sidebarOpen         *core.Signal[bool]
+	sidebarWidth        *core.Signal[core.Points]
+	dirtyBots           *core.Signal[map[string]bool]
 	currentPath         *core.Signal[string]
 	boardAttentionInWeb *core.Signal[bool]
 	isTabRoot           *core.Signal[bool]
