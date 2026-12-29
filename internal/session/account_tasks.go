@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -97,7 +98,7 @@ func (s *Service) admitAccountSession(parent context.Context, pending sqlc.ListP
 	}
 	input.OwnerInput = s.ownerInput(current)
 	input.RequestID, input.Content, input.Kind, input.Origin = current.ID, current.Content, nativeKind(current.Source), cmp.Or(nativeOrigin(current), "web")
-	input.Source = "dex:" + conv.BotID + "/" + conv.ChannelKey
+	input.Source = fmt.Sprintf("dex:%s/chat/%d", conv.BotID, conv.ID)
 	input.Attachments, input.WhenBusy = attachments, current.WhenBusy
 	input.Changed = func() {
 		s.Changes.PublishFor(conv.UserID, change.TopicSessions, change.TopicBoard)

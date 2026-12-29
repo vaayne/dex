@@ -179,7 +179,7 @@ func resolveSessionInput(ctx context.Context, q *sqlc.Queries, user string, s sq
 	}
 	ref := engine.Ref{BotID: runtime, ID: s.ExecutionID.Int64}
 	input := engine.Input{Model: model, Instructions: bot.Instructions, ThinkingLevel: thinking, Cwd: cwd, RunnerID: runnerID, Kind: "message", Origin: "web",
-		Source: "dex:" + runtime + "/" + s.ChannelKey, ReportToMain: !s.ParentID.Valid && s.ChannelKey != session.MainKey}
+		Source: chatSource(runtime, s), ReportToMain: !s.ParentID.Valid && s.ChannelKey != session.MainKey}
 	return ref, input, nil
 }
 

@@ -178,7 +178,7 @@ func TaskToolSource(ctx context.Context, q *sqlc.Queries, call engine.TaskContex
 	if err := authorizeChatModel(ctx, q, conv.UserID, call.BotID, call.AccountModel, call.AccountGrant); err != nil {
 		return conv, sqlc.Submission{}, err
 	}
-	if call.AccountOrigin == "web" && call.AccountSource == "dex:"+call.BotID+"/"+conv.ChannelKey {
+	if call.AccountOrigin == "web" && isWebSource(call.BotID, conv, call.AccountSource) {
 		key := session.AccountWebReceiptID(conv.UserID, conv.ID, call.SourceRequestID)
 		web, err := q.AccountWebInput(ctx, sqlc.AccountWebInputParams{ID: key, SessionID: conv.ID, UserID: conv.UserID})
 		if err == nil {
@@ -198,11 +198,13 @@ func TaskToolSource(ctx context.Context, q *sqlc.Queries, call engine.TaskContex
 		if !errors.Is(err, sql.ErrNoRows) {
 			return conv, sqlc.Submission{}, err
 		}
-		personal, err := q.IsPersonalAccountSession(ctx, sqlc.IsPersonalAccountSessionParams{SessionID: conv.ID, UserID: conv.UserID})
-		if err != nil || !personal {
-			return conv, sqlc.Submission{}, cmp.Or(err, ErrDenied)
+		if _, subErr := q.GetSubmission(ctx, call.SourceRequestID); errors.Is(subErr, sql.ErrNoRows) {
+			personal, err := q.IsPersonalAccountSession(ctx, sqlc.IsPersonalAccountSessionParams{SessionID: conv.ID, UserID: conv.UserID})
+			if err != nil || !personal {
+				return conv, sqlc.Submission{}, cmp.Or(err, ErrDenied)
+			}
+			return conv, sqlc.Submission{ID: call.SourceRequestID, SessionID: conv.ID, UserID: conv.UserID, Source: db.SourceUser, Origin: "web", Status: "pending"}, nil
 		}
-		return conv, sqlc.Submission{ID: call.SourceRequestID, SessionID: conv.ID, UserID: conv.UserID, Source: db.SourceUser, Origin: "web", Status: "pending"}, nil
 	}
 	src, err := q.GetSubmission(ctx, call.SourceRequestID)
 	if err != nil {

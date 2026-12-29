@@ -142,6 +142,12 @@ func (c *Chat) openHostExecutionForRunner(ctx context.Context, call engine.TaskC
 			return nil, snapshot, nil, err
 		}
 	}
+	if handle.Workspace() != "" {
+		if vars == nil {
+			vars = map[string]string{}
+		}
+		vars["DEX_SKILL_CACHE"] = runner.JoinTargetPath(handle.Workspace(), ".dex", "cache", "skills")
+	}
 	resolved, err := snapshot.CommandEnv(extra, all)
 	if err != nil {
 		release()
@@ -188,6 +194,12 @@ func (c *Chat) openHostExecution(ctx context.Context, call engine.TaskContext, e
 			release()
 			return nil, snapshot, nil, err
 		}
+	}
+	if handle.Workspace() != "" {
+		if vars == nil {
+			vars = map[string]string{}
+		}
+		vars["DEX_SKILL_CACHE"] = runner.JoinTargetPath(handle.Workspace(), ".dex", "cache", "skills")
 	}
 	resolved, err := snapshot.CommandEnv(extra, all)
 	if err != nil {

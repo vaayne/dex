@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/vaayne/dex/internal/db"
@@ -76,6 +77,18 @@ func (s *Service) hostMonitorGrant(ctx context.Context, q *sqlc.Queries, conv sq
 	}
 	receipt, err := q.AccountWebInput(ctx, sqlc.AccountWebInputParams{ID: source, SessionID: conv.ID, UserID: conv.UserID})
 	if errors.Is(err, sql.ErrNoRows) {
+		if s.accountWeb.LegacyPin != nil && strings.HasPrefix(source, "background:") {
+			if sub, subErr := q.GetSubmission(ctx, source); subErr == nil && sub.SessionID == conv.ID && sub.UserID == conv.UserID && sub.Source == db.SourceWake {
+				bot, bErr := q.GetBot(ctx, conv.BotID)
+				if bErr == nil && bot.OwnerID == conv.UserID {
+					pinned, pErr := s.accountWeb.LegacyPin(ctx, q, conv)
+					if pErr != nil {
+						return AccountWebGrant{}, pErr
+					}
+					return pinned, s.accountWeb.CheckHostMonitor(ctx, q, conv, pinned)
+				}
+			}
+		}
 		return AccountWebGrant{}, s.accountTasks.Denied
 	}
 	if err != nil {

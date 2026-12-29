@@ -231,6 +231,9 @@ func (s *Service) admitAccountWeb(parent context.Context, pending sqlc.ListPendi
 	if err != nil {
 		return err
 	}
+	if conv.AbortPending != 0 {
+		return nil
+	}
 	binding, err := s.q.AccountWebInput(ctx, sqlc.AccountWebInputParams{ID: current.ID, UserID: conv.UserID, SessionID: conv.ID})
 	if err != nil {
 		return s.accountTaskAdmissionError(parent, current.ID, err)

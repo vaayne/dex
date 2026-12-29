@@ -696,9 +696,6 @@ func (a *Bots) settleSubmission(ctx context.Context, ref Ref, conversation harne
 		if _, err := a.memory.Commit(settlementCtx, "Update memory from "+input.Source); err != nil {
 			slog.Error("commit bot memory", "agent", ref.BotID, "error", err)
 		}
-		if a.config.ChatClient != nil {
-			return
-		}
 		if err := a.commitSkills(settlementCtx, ref.BotID, input.Source); err != nil {
 			slog.Error("commit bot skills", "agent", ref.BotID, "error", err)
 		}

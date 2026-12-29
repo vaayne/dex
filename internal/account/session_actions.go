@@ -11,11 +11,13 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/dream"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/session"
+	"github.com/vaayne/dex/internal/task"
 )
 
 func (c *Chat) SubmitWeb(ctx context.Context, s sqlc.Session, input engine.Input) (*engine.Submission, error) {
@@ -48,7 +50,7 @@ func (c *Chat) SubmitWeb(ctx context.Context, s sqlc.Session, input engine.Input
 	if err != nil {
 		return nil, err
 	}
-	input.Source = "dex:" + runtime + "/" + s.ChannelKey
+	input.Source = chatSource(runtime, s)
 	if input.Origin == "dream" {
 		input.Source = "dex:" + runtime + "/dream/" + input.RequestID
 	} else if !input.Child && !s.ParentID.Valid && s.ChannelKey != session.MainKey {
@@ -61,6 +63,9 @@ func (c *Chat) ContinueSession(ctx context.Context, bot string, id int64, reques
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	ref, input, err := c.sessionAction(ctx, bot, id)
+	if errors.Is(err, ErrDenied) {
+		ref, input, err = c.deliveryContinueInput(ctx, bot, id, request)
+	}
 	if err != nil {
 		return err
 	}
@@ -76,6 +81,88 @@ func (c *Chat) ContinueSession(ctx context.Context, bot string, id int64, reques
 	input.Changed = changed
 	_, err = c.bots.Continue(ctx, ref, request, input)
 	return err
+}
+
+func (c *Chat) deliveryContinueInput(ctx context.Context, bot string, id int64, request string) (engine.Ref, engine.Input, error) {
+	s, err := c.readSession(ctx, bot, id)
+	if err != nil {
+		return engine.Ref{}, engine.Input{}, err
+	}
+	key := session.AccountWebReceiptID(c.user, s.ID, request)
+	var pinned session.AccountWebGrant
+	var runtime string
+	var isActiveDelivery bool
+	err = c.writeControl(ctx, func(q *sqlc.Queries) error {
+		delivery, active, tErr := task.ActiveDeliveryTask(ctx, q, s.ID)
+		if tErr != nil {
+			return tErr
+		}
+		isActiveDelivery = active && delivery.UserID == c.user && delivery.ResponsibleSessionID.Int64 == s.ID
+		if !isActiveDelivery {
+			// Retired Task delivery sessions may still be continued without restoring Task scope.
+			if strings.HasPrefix(s.ChannelKey, "event:") || strings.HasPrefix(s.ChannelKey, "automation:") || strings.HasPrefix(s.ChannelKey, "dream:") {
+				return ErrDenied
+			}
+			if hasTask, dErr := q.HasTaskSession(ctx, s.ID); dErr != nil || !hasTask {
+				return ErrDenied
+			}
+		}
+		var wErr error
+		runtime, wErr = q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: c.user, BotID: s.BotID})
+		if errors.Is(wErr, sql.ErrNoRows) {
+			return ErrDenied
+		}
+		if wErr != nil {
+			return wErr
+		}
+		if !isActiveDelivery {
+			ref, input, err := resolveSessionInput(ctx, q, c.user, s)
+			if err != nil {
+				return err
+			}
+			input, err = c.pinSessionInput(ctx, q, s, ref, input)
+			if err != nil {
+				return err
+			}
+			pinned = session.AccountWebGrant{Options: input.Options, Grant: input.ChatGrant}
+			return nil
+		}
+		if _, err := q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
+			ID: key, SessionID: s.ID, Content: "", Attachments: "null",
+			Source: db.SourceUser, Origin: "web", WhenBusy: "followUp", CreatedAt: time.Now().UnixMilli(),
+		}); err != nil {
+			return err
+		}
+		if err := task.BindInput(ctx, q, key); err != nil {
+			return err
+		}
+		pinned, err = c.PinWeb(ctx, q, s, key, true)
+		if err != nil {
+			return err
+		}
+		encoded, err := json.Marshal(pinned)
+		if err != nil {
+			return err
+		}
+		return q.SaveAccountWebInput(ctx, sqlc.SaveAccountWebInputParams{
+			SubmissionID: key, RequestID: request, Grant: string(encoded),
+		})
+	})
+	if err != nil {
+		return engine.Ref{}, engine.Input{}, err
+	}
+	ref := engine.Ref{BotID: runtime, ID: s.ExecutionID.Int64}
+	input := engine.Input{
+		RequestID: request, Options: pinned.Options, Kind: "message", Origin: "web",
+		Source: chatSource(runtime, s), ChatGrant: pinned.Grant, TaskDelivery: isActiveDelivery,
+		BeforeAdmission: func(ctx context.Context) error {
+			if !isActiveDelivery {
+				return authorizeChatModel(ctx, c.q, c.user, runtime, pinned.Options.Model, pinned.Grant)
+			}
+			return CheckWeb(ctx, c.q, s, key, pinned)
+		},
+	}
+	return ref, input, nil
 }
 
 func (c *Chat) CompactSession(ctx context.Context, bot string, id int64, keep, request string) error {

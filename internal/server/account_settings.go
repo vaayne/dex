@@ -122,9 +122,6 @@ func (h *accountHandler) SetProviderGroups(ctx context.Context, req api.SetProvi
 	for _, group := range *req.Body {
 		for _, id := range group.Members {
 			p, err := q.GetOwnedAccountProvider(ctx, sqlc.GetOwnedAccountProviderParams{ID: id, UserID: user})
-			if errors.Is(err, sql.ErrNoRows) {
-				continue
-			}
 			if err != nil {
 				return nil, err
 			}

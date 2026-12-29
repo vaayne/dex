@@ -103,7 +103,7 @@ func (b *Bots) GrantAccountCLIMCP(ctx context.Context, a *CLIMCP, source TaskCon
 	if err != nil {
 		return nil, err
 	}
-	bridge, revoke := a.grantScoped(ctx, tools, source, secrets, command, endpoint, b.config.DataDir, "", &scope)
+	bridge, revoke := a.grantScoped(renderCtx, tools, source, secrets, command, endpoint, b.config.DataDir, "", &scope)
 	if bridge != nil {
 		bridge.allowHostBridge = scope.AllowHostBridge
 		pin.bridge = bridge

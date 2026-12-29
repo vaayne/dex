@@ -33,7 +33,7 @@ func (c *Chat) accountChannelTools(channels *pairing.Service) pairing.ChannelToo
 			return sqlc.Session{}, "", "", err
 		}
 		switch {
-		case call.AccountOrigin == "web" && call.AccountSource == "dex:"+call.BotID+"/"+conv.ChannelKey:
+		case call.AccountOrigin == "web" && isWebSource(call.BotID, conv, call.AccountSource):
 		case call.AccountSource == "dex:"+conv.BotID+"/channel":
 			receipt, err := c.q.AccountChannelInput(ctx, sqlc.AccountChannelInputParams{
 				ID: call.SourceRequestID, SessionID: conv.ID, UserID: c.user,

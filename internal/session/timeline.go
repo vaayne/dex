@@ -107,7 +107,13 @@ func (s *Service) admitAccountReset(parent context.Context, p sqlc.ListPendingSu
 	if err != nil {
 		return err
 	}
+	if conv.AbortPending != 0 {
+		return nil
+	}
 	if err := s.accountTasks.Clear(ctx, conv, p.ID, current.Content); err != nil {
+		if errors.Is(err, engine.ErrBusy) {
+			return nil
+		}
 		return s.accountTaskAdmissionError(parent, p.ID, err)
 	}
 	if err := s.markAdmitted(ctx, p.ID); err != nil {

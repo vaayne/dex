@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -68,25 +69,34 @@ func (c *Chat) authorizeArtifact(ctx context.Context, q *sqlc.Queries, id string
 
 func (c *Chat) readArtifactUpload(ctx context.Context, caller engine.TaskContext, source string, maxSize int64) ([]byte, error) {
 	parts := strings.Split(source, "/")
-	if len(parts) != 3 || parts[0] != "uploads" {
-		if _, err := accountAdminEpoch(ctx, c.q, c.user); err != nil {
-			return nil, errors.New("use the path of a file uploaded to this Bot")
-		}
+	isUpload := len(parts) == 3 && parts[0] == "uploads"
+	if _, err := accountAdminEpoch(ctx, c.q, c.user); err == nil {
 		handle, cwd, err := c.openHostTool(ctx, caller)
 		if err != nil {
-			return nil, err
-		}
-		defer func() { _ = handle.Close(context.WithoutCancel(ctx)) }()
-		if cwd != "" && handle.Kind() == runner.KindLocal {
-			visible, err := runner.HostDirectoryPolicy(c.root)
-			if err != nil {
+			if !isUpload {
 				return nil, err
 			}
-			if !visible(filepath.Join(cwd, source)) {
-				return nil, ErrDenied
+		} else {
+			defer func() { _ = handle.Close(context.WithoutCancel(ctx)) }()
+			remoteOrProject := handle.Kind() != runner.KindLocal || (cwd != "" && cwd != handle.Workspace())
+			if !isUpload || remoteOrProject {
+				if cwd != "" && handle.Kind() == runner.KindLocal {
+					visible, err := runner.HostDirectoryPolicy(c.root)
+					if err != nil {
+						return nil, err
+					}
+					if !visible(filepath.Join(cwd, source)) {
+						return nil, ErrDenied
+					}
+				}
+				data, readErr := runner.ReadFileIn(ctx, handle, cmp.Or(cwd, handle.Workspace()), source, maxSize)
+				if readErr == nil || !isUpload || !errors.Is(readErr, os.ErrNotExist) {
+					return data, readErr
+				}
 			}
 		}
-		return runner.ReadFileIn(ctx, handle, cmp.Or(cwd, handle.Workspace()), source, maxSize)
+	} else if !isUpload {
+		return nil, errors.New("use the path of a file uploaded to this Bot")
 	}
 	store := upload.New(filepath.Join(c.dir, "agents", caller.BotID))
 	f, att, err := store.Open(parts[1])
@@ -156,20 +166,18 @@ func (c *Chat) listArtifacts(ctx context.Context, call engine.TaskContext, args 
 	return session.ListArtifactSummaries(c.artifacts, args)
 }
 
-func (c *Chat) copyArtifact(ctx context.Context, call engine.TaskContext, args session.ArtifactGetArgs) (out session.ArtifactGetResult, err error) {
-	err = c.writeArtifact(ctx, func(q *sqlc.Queries) error {
-		if _, err := c.artifactCaller(ctx, q, call); err != nil {
-			return err
-		}
-		att, err := c.artifacts.CopyToUploads(args.ID, args.Version, call.BotID, nil)
-		if err != nil {
-			return err
-		}
-		out = session.ArtifactGetResult{
-			Path: att.Upload.Path, ID: args.ID, Version: att.Version, Name: att.Name, URL: artifact.VersionURL(args.ID, att.Version),
-			Note: "Use this upload path to publish the file again.",
-		}
-		return nil
+func (c *Chat) copyArtifact(ctx context.Context, call engine.TaskContext, args session.ArtifactGetArgs) (session.ArtifactGetResult, error) {
+	if _, err := c.artifactCaller(ctx, c.q, call); err != nil {
+		return session.ArtifactGetResult{}, err
+	}
+	att, err := c.artifacts.CopyToUploads(args.ID, args.Version, call.BotID, func(att engine.Attachment) error {
+		return c.bots.StageAttachment(ctx, call, att)
 	})
-	return out, err
+	if err != nil {
+		return session.ArtifactGetResult{}, err
+	}
+	return session.ArtifactGetResult{
+		Path: att.Upload.Path, ID: args.ID, Version: att.Version, Name: att.Name, URL: artifact.VersionURL(args.ID, att.Version),
+		Note: "Use this upload path to publish the file again.",
+	}, nil
 }

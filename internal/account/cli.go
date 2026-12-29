@@ -166,7 +166,7 @@ func (c *Chat) cliDispatchScope(ctx context.Context, q *sqlc.Queries, request en
 	}
 	switch request.Origin {
 	case "web":
-		if request.Source != "dex:"+request.Ref.BotID+"/"+s.ChannelKey {
+		if !isWebSource(request.Ref.BotID, s, request.Source) {
 			return s, sqlc.Provider{}, ErrDenied
 		}
 	case "dream":

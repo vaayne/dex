@@ -576,7 +576,11 @@ func (h *handler) StopSessionMonitor(ctx context.Context, req api.StopSessionMon
 	}
 	var row session.MonitorInfo
 	if user := accountID(ctx); user != "" {
-		row, err = h.Sessions.StopUserMonitor(ctx, user, bot, req.SessionId, req.MonitorId)
+		if strings.HasPrefix(req.MonitorId, "command-") && requester(ctx).role == "admin" {
+			row, err = h.Sessions.StopMonitor(ctx, bot, req.SessionId, req.MonitorId)
+		} else {
+			row, err = h.Sessions.StopUserMonitor(ctx, user, bot, req.SessionId, req.MonitorId)
+		}
 	} else {
 		row, err = h.Sessions.StopMonitor(ctx, bot, req.SessionId, req.MonitorId)
 	}

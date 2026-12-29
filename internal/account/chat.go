@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -134,6 +135,18 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 				return 0
 			}
 			return int(prefs.ContextWindow.Int64)
+		},
+		SessionRunner: func(ctx context.Context, ref engine.Ref) (string, error) {
+			s, err := q.RuntimeSession(ctx, sqlc.RuntimeSessionParams{
+				RuntimeID: ref.BotID, ExecutionID: sql.NullInt64{Int64: ref.ID, Valid: true},
+			})
+			if errors.Is(err, sql.ErrNoRows) {
+				return "", nil
+			}
+			if err != nil {
+				return "", err
+			}
+			return s.RunnerID, nil
 		},
 		InputExtensions: func(input engine.Input) engine.ExtensionEdit {
 			if input.Origin == "dream" {
@@ -479,6 +492,14 @@ type chatAuthorization struct {
 	AutomationDestination string            `json:",omitempty"`
 }
 
+func chatSource(runtime string, s sqlc.Session) string {
+	return fmt.Sprintf("dex:%s/chat/%d", runtime, s.ID)
+}
+
+func isWebSource(runtime string, s sqlc.Session, source string) bool {
+	return source == chatSource(runtime, s) || source == "dex:"+runtime+"/"+s.ChannelKey
+}
+
 func accountToolUser(ctx context.Context, q *sqlc.Queries, user string, call engine.TaskContext) (string, error) {
 	s, err := q.RuntimeSession(ctx, sqlc.RuntimeSessionParams{
 		RuntimeID: call.BotID, ExecutionID: sql.NullInt64{Int64: call.ConversationID, Valid: true},
@@ -493,7 +514,7 @@ func accountToolUser(ctx context.Context, q *sqlc.Queries, user string, call eng
 		return "", ErrDenied
 	}
 	if call.AccountOrigin == "web" {
-		if call.AccountSource != "dex:"+call.BotID+"/"+s.ChannelKey {
+		if !isWebSource(call.BotID, s, call.AccountSource) {
 			return "", ErrDenied
 		}
 		personal, err := q.IsPersonalAccountSession(ctx, sqlc.IsPersonalAccountSessionParams{SessionID: s.ID, UserID: user})

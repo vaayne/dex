@@ -10,6 +10,7 @@ import (
 
 	"github.com/vaayne/dex/harness/durable"
 	"github.com/vaayne/dex/harness/tools"
+	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/vault"
 )
 
@@ -58,12 +59,17 @@ func (a *Bots) accountIntegrationTools(runtime string, cli CLITools) *Extension 
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
-			scope, _, _ := strings.Cut(input.Path, "/")
+			scope, rel, _ := strings.Cut(input.Path, "/")
 			if scope != "agent" && scope != "dex" && (name != "skill_read" || scope != "builtin") {
 				return durable.ToolExecutionResult{}, ErrInvalidInput
 			}
 			if err := a.CheckAccountSkillDirs(runtime); err != nil {
 				return durable.ToolExecutionResult{}, err
+			}
+			if name != "skill_read" {
+				if err := a.files(runtime, nil).openSkills(ctx); err != nil {
+					return durable.ToolExecutionResult{}, err
+				}
 			}
 			if name == "skill_write" {
 				root := filepath.Join(a.config.DataDir, ".agents", "skills")
@@ -83,6 +89,23 @@ func (a *Bots) accountIntegrationTools(runtime string, cli CLITools) *Extension 
 			}
 			if name != "skill_read" {
 				a.MarkStale(runtime, "account "+name)
+				if !isToolError(result) && rel != "" {
+					if syncErr := a.withToolWorkspace(ctx, source, func(h runner.Handle, _ string) error {
+						if h.Kind() == runner.KindLocal {
+							return nil
+						}
+						remoteFiles := a.files(runtime, h)
+						if err := remoteFiles.syncRemoteSkills(ctx, nil); err != nil {
+							return fmt.Errorf("skill changed on the control host, but sync failed: %w", err)
+						}
+						p := remoteFiles.skillSessionPath("", scope, rel)
+						result = skillText(p)
+						result.StructuredOutput, result.HasStructuredOutput = map[string]any{"path": p}, true
+						return nil
+					}); syncErr != nil {
+						return durable.ToolExecutionResult{}, syncErr
+					}
+				}
 			}
 			return result, nil
 		}
@@ -121,15 +144,41 @@ func (a *Bots) accountIntegrationTools(runtime string, cli CLITools) *Extension 
 		"Delete <dex|agent>/<directory>/<file> or a whole Skill at <dex|agent>/<directory>.")
 	listTool := NewContextJSONTool("skill_list", "List your personal and Bot Skills. Use skill_read to read a Skill.",
 		ObjectSchema(nil, map[string]any{}), true,
-		func(ctx context.Context, call TaskContext, _ struct{}) ([]SkillInfo, error) {
+		func(ctx context.Context, call TaskContext, _ struct{}) (map[string]any, error) {
 			if err := check(ctx, call); err != nil {
 				return nil, err
+			}
+			var remoteSkills []SkillInfo
+			var remoteWarnings []string
+			var usedRemote bool
+			if err := a.withToolWorkspace(ctx, call, func(h runner.Handle, _ string) error {
+				if h.Kind() == runner.KindLocal {
+					return nil
+				}
+				remoteFiles := a.files(runtime, h)
+				if err := remoteFiles.syncRemoteSkills(ctx, nil); err != nil {
+					return fmt.Errorf("sync skills before listing on the Session Runner: %w", err)
+				}
+				remoteSkills, remoteWarnings = remoteFiles.managedSkills()
+				usedRemote = true
+				return nil
+			}); err != nil {
+				return nil, err
+			}
+			if usedRemote {
+				if err := check(ctx, call); err != nil {
+					return nil, err
+				}
+				return map[string]any{"skills": append(builtinSkills.list(), remoteSkills...), "warnings": remoteWarnings}, nil
 			}
 			info, err := a.Extensions(ctx, runtime)
 			if err != nil {
 				return nil, err
 			}
-			return append(builtinSkills.list(), info.Skills...), check(ctx, call)
+			if err := check(ctx, call); err != nil {
+				return nil, err
+			}
+			return map[string]any{"skills": append(builtinSkills.list(), info.Skills...), "warnings": info.Errors}, nil
 		})
 	list := cli.Expose(listTool.AccountNative(runtime), listTool, true)
 	tools := []*durable.ToolRegistration{list, read, write, edit, remove}
