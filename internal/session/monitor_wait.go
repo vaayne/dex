@@ -169,7 +169,9 @@ func (s *Service) UpdateUserWaitMonitor(ctx context.Context, user, bot string, i
 			return MonitorInfo{}, err
 		}
 		if action == "check" || action == "frequency" {
-			return MonitorInfo{}, s.accountTasks.Denied
+			if _, err := q.AccountAdminEpoch(ctx, user); err != nil {
+				return MonitorInfo{}, s.accountTasks.Denied
+			}
 		}
 	}
 	if row.State != "scheduled" {
@@ -237,7 +239,7 @@ func (s *Service) UpdateUserWaitMonitor(ctx context.Context, user, bot string, i
 	return monitorInfo(row), nil
 }
 
-// authorizeQuietMonitor rejects host command monitors and checks the original grant under the writer lock.
+// authorizeQuietMonitor rejects host command monitors for non-admin members and checks grants under the writer lock.
 func (s *Service) authorizeQuietMonitor(ctx context.Context, q *sqlc.Queries, user string, row sqlc.Monitor) error {
 	conv, err := q.AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{
 		UserID: user, BotID: row.BotID, SessionID: row.SessionID,
@@ -248,9 +250,14 @@ func (s *Service) authorizeQuietMonitor(ctx context.Context, q *sqlc.Queries, us
 	if s.accountTasks == nil {
 		return ErrNotFound
 	}
-	if row.WaitFor != 1 || row.Command != "" || row.Kind != "timer" {
+	_, adminErr := q.AccountAdminEpoch(ctx, user)
+	isAdmin := adminErr == nil
+	if !isAdmin && (row.WaitFor != 1 || row.Command != "" || row.Kind != "timer") {
 		return s.accountTasks.Denied
 	}
 	_, err = s.accountTasks.Check(ctx, q, conv, row.SourceSubmissionID)
+	if err != nil && isAdmin && s.accountTasks.CheckSession != nil {
+		return s.accountTasks.CheckSession(ctx, q, conv)
+	}
 	return err
 }

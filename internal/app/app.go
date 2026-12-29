@@ -310,6 +310,13 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			}
 			return chat.Activity(ctx, refs)
 		},
+		MaskVault: func(ctx context.Context, conv sqlc.Session, text string) (string, error) {
+			chat, err := chats.For(conv.UserID)
+			if err != nil {
+				return "", err
+			}
+			return chat.MaskVault(ctx, conv.BotID, text)
+		},
 		Fork: func(ctx context.Context, conv sqlc.Session, entryID int64, before bool, move func(string) (engine.Move, error)) (engine.Ref, bool, error) {
 			chat, err := chats.For(conv.UserID)
 			if err != nil {

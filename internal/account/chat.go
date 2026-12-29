@@ -116,7 +116,10 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 			}
 			return nil
 		},
-		ContextWindow: func(ctx context.Context, _ string) int {
+		ContextWindow: func(ctx context.Context, runtimeID string) int {
+			if b, err := q.GetBot(ctx, runtimeID); err == nil && b.OwnerID == user && b.ContextWindow.Valid {
+				return int(b.ContextWindow.Int64)
+			}
 			prefs, err := q.GetAccountPreferences(ctx, user)
 			if err != nil {
 				return 0
@@ -124,20 +127,34 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 			return int(prefs.ContextWindow.Int64)
 		},
 		InputExtensions: func(input engine.Input) engine.ExtensionEdit {
-			if input.Origin != "dream" {
-				if input.TaskDelivery {
-					return engine.ExtensionEdit{
-						Add:    []string{engine.TaskDeliveryToolsExtension},
-						Remove: []string{"dream-message"},
-					}
-				}
-				return engine.ExtensionEdit{Remove: []string{"dream-message"}}
+			if input.Origin == "dream" {
+				return engine.ExtensionEdit{Remove: []string{
+					"dex-guide", "artifact-tools", "automations", "automation-check", "automation-reporting", "tasks", "event-tools", "ask-user",
+					"channel-read", "channel-manage", "account-integrations", "account-mcp", "uploads", "plugin-management", "previews", "monitors",
+					"outbox", "child-outbox", "sessions", "session-read", "mcp-servers",
+				}}
 			}
-			return engine.ExtensionEdit{Remove: []string{
-				"dex-guide", "artifact-tools", "automations", "automation-check", "automation-reporting", "tasks", "event-tools", "ask-user",
-				"channel-read", "channel-manage", "account-integrations", "account-mcp", "uploads", "plugin-management", "previews", "monitors",
-				"outbox", "child-outbox", "sessions", "session-read", "mcp-servers",
-			}}
+			edit := engine.ExtensionEdit{Remove: []string{"dream-message", "automation-check"}}
+			if input.TaskDelivery {
+				edit.Add = append(edit.Add, engine.TaskDeliveryToolsExtension)
+			}
+			if input.FrontDesk && !input.Child {
+				edit.Remove = append(edit.Remove, "work-loop")
+				edit.Add = append(edit.Add, "front-desk")
+			} else {
+				edit.Remove = append(edit.Remove, "front-desk")
+			}
+			switch {
+			case input.Child:
+				edit.Remove = append(edit.Remove, "work-loop", "front-desk")
+				edit.Add = append(edit.Add, "child-rules", "child-outbox")
+			case input.ReportToMain:
+				edit.Remove = append(edit.Remove, "child-rules")
+				edit.Add = append(edit.Add, "child-outbox")
+			default:
+				edit.Remove = append(edit.Remove, "child-rules", "child-outbox")
+			}
+			return edit
 		},
 		AccountCLITools: func(runtime string, cli engine.CLITools) []*engine.Extension {
 			prompts := prefs.AccountPromptTools(runtime, cli, func(ctx context.Context, q *sqlc.Queries, call engine.TaskContext) (string, error) {
@@ -342,6 +359,18 @@ func (c *Chat) Close(ctx context.Context) error {
 		return err
 	}
 	return c.artifacts.Close()
+}
+
+// MaskVault redacts Vault secret values for the user's workspace on bot.
+func (c *Chat) MaskVault(ctx context.Context, bot, text string) (string, error) {
+	runtime, err := c.q.HistoryWorkspace(ctx, sqlc.HistoryWorkspaceParams{UserID: c.user, BotID: bot})
+	if errors.Is(err, sql.ErrNoRows) {
+		return text, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return c.bots.MaskVault(ctx, runtime, text)
 }
 
 // Activity returns live hints for the user's existing sessions.

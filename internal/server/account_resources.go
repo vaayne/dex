@@ -61,23 +61,31 @@ func (h *accountHandler) CreateBot(ctx context.Context, req api.CreateBotRequest
 	if err := validateAccountBotModel(ctx, q, user, deref(b.FallbackProvider), deref(b.FallbackModelId)); err != nil {
 		return nil, err
 	}
-	fallbackProvider, fallbackModel := nullableText(b.FallbackProvider), nullableText(b.FallbackModelId)
-	if (fallbackProvider.Valid || fallbackModel.Valid) && fallbackModel.String == "" {
-		fallbackProvider, fallbackModel = sql.NullString{Valid: true}, sql.NullString{Valid: true}
-	} else if !fallbackProvider.Valid && !fallbackModel.Valid && deref(b.ModelId) == "" {
-		if def, dErr := q.GetBot(ctx, requester(ctx).defaultBotID); dErr == nil && def.ModelProvider != "" {
-			if _, pErr := q.GetProvider(ctx, def.ModelProvider); errors.Is(pErr, sql.ErrNoRows) {
-				fallbackProvider, fallbackModel = sql.NullString{Valid: true}, sql.NullString{Valid: true}
-			}
-		}
-	}
+	modelProvider, modelID := deref(b.Provider), deref(b.ModelId)
 	var thinking string
 	if b.ThinkingLevel != nil {
 		thinking = string(*b.ThinkingLevel)
 	}
+	fallbackProvider, fallbackModel := nullableText(b.FallbackProvider), nullableText(b.FallbackModelId)
+	if (fallbackProvider.Valid || fallbackModel.Valid) && fallbackModel.String == "" {
+		fallbackProvider, fallbackModel = sql.NullString{Valid: true}, sql.NullString{Valid: true}
+	} else if b.Provider == nil && b.ModelId == nil {
+		if def, dErr := q.GetBot(ctx, requester(ctx).defaultBotID); dErr == nil && def.ModelProvider != "" {
+			if _, pErr := q.GetProvider(ctx, def.ModelProvider); errors.Is(pErr, sql.ErrNoRows) {
+				if !fallbackProvider.Valid && !fallbackModel.Valid {
+					fallbackProvider, fallbackModel = sql.NullString{Valid: true}, sql.NullString{Valid: true}
+				}
+			} else if pErr == nil {
+				modelProvider, modelID = def.ModelProvider, def.ModelID
+				if b.ThinkingLevel == nil {
+					thinking = def.ThinkingLevel
+				}
+			}
+		}
+	}
 	row, err := q.AddAccountBot(ctx, sqlc.AddAccountBotParams{
 		ID: uuid.NewV7().String(), OwnerID: user, Name: strings.TrimSpace(b.Name), Avatar: avatar,
-		ModelProvider: deref(b.Provider), ModelID: deref(b.ModelId), ThinkingLevel: thinking,
+		ModelProvider: modelProvider, ModelID: modelID, ThinkingLevel: thinking,
 		Instructions: deref(b.Instructions), MainInstructions: deref(b.MainInstructions), WorkInstructions: deref(b.WorkInstructions),
 		CreatedAt: time.Now().UnixMilli(), FallbackProvider: fallbackProvider, FallbackModelID: fallbackModel,
 	})

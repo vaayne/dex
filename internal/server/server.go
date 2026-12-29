@@ -240,7 +240,9 @@ func (h *handler) mountAccountRoutes(mux *http.ServeMux, strict api.ServerInterf
 	mux.HandleFunc("GET /install-machine.sh", h.machineFile)
 	mux.HandleFunc("GET /machine-release/{file}", h.machineRelease)
 	h.machineRoutes(mux, false)
-	mux.HandleFunc("/api/", http.NotFound)
+	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
+		mux.HandleFunc(method+" /api/", http.NotFound)
+	}
 	mux.HandleFunc("GET /hooks/", http.NotFound)
 	mux.HandleFunc("POST /hooks/", http.NotFound)
 	if h.WebHandler != nil {

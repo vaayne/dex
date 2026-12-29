@@ -41,7 +41,20 @@ func PinTaskDelivery(ctx context.Context, q *sqlc.Queries, delivery sqlc.Session
 		}
 		model = engine.ModelRef{Provider: bot.ModelProvider, ModelID: bot.ModelID}
 	}
-	return pinChatAuthorization(ctx, q, delivery.UserID, delivery.BotID, runtime, model, runnerGrant{})
+	var binding runnerGrant
+	if delivery.ID != 0 {
+		binding, err = sessionRunnerGrant(ctx, q, delivery)
+		if err != nil {
+			return "", err
+		}
+	}
+	if binding.ID == "" {
+		binding, err = defaultHostRunnerFor(ctx, q, delivery.UserID, delivery)
+		if err != nil {
+			return "", err
+		}
+	}
+	return pinChatAuthorization(ctx, q, delivery.UserID, delivery.BotID, runtime, model, binding)
 }
 
 // CheckTaskDelivery checks the original grant at the account receipt boundary.
@@ -231,7 +244,7 @@ func (c *Chat) submitAccountInput(ctx context.Context, delivery sqlc.Session, in
 	input.TaskAttention = auth.TaskAttention != ""
 	if input.Instructions == "" {
 		extra := bot.WorkInstructions
-		if input.TaskAttention {
+		if input.TaskAttention || delivery.ChannelKey == session.MainKey {
 			extra = bot.MainInstructions
 		}
 		input.Instructions = strings.TrimSpace(bot.Instructions + "\n" + extra)

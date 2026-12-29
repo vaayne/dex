@@ -382,7 +382,8 @@ var ErrProcessStateUnknown = errors.New("cannot verify the identity of this proc
 // output masked against the Bot's Vault secrets.
 func (s *Service) MonitorCommandDetail(ctx context.Context, botID string, sessionID int64, id string) (string, string, error) {
 	if key, ok := strings.CutPrefix(id, "command-"); ok && s.background != nil {
-		if _, err := s.nonDreamSession(ctx, botID, sessionID); err != nil {
+		conv, err := s.nonDreamSession(ctx, botID, sessionID)
+		if err != nil {
 			return "", "", err
 		}
 		command, output, err := s.background.CommandDetail(ctx, sessionID, key)
@@ -392,8 +393,13 @@ func (s *Service) MonitorCommandDetail(ctx context.Context, botID string, sessio
 		if err != nil {
 			return "", "", err
 		}
-		if output != "" && s.engine != nil {
-			output, err = s.engine.MaskVault(ctx, botID, output)
+		if output != "" {
+			switch {
+			case s.engine != nil:
+				output, err = s.engine.MaskVault(ctx, botID, output)
+			case s.accountTasks != nil && s.accountTasks.MaskVault != nil:
+				output, err = s.accountTasks.MaskVault(ctx, conv, output)
+			}
 			if err != nil {
 				return "", "", err
 			}

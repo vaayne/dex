@@ -29,6 +29,7 @@ type AccountTaskExecution struct {
 	Continue      func(context.Context, sqlc.Session, string, func()) error
 	Withdraw      func(context.Context, sqlc.Session, string) (engine.Withdrawal, error)
 	Activity      func(context.Context, string, []engine.Ref) map[engine.Ref]engine.Activity
+	MaskVault     func(context.Context, sqlc.Session, string) (string, error)
 	Fork          func(context.Context, sqlc.Session, int64, bool, func(string) (engine.Move, error)) (engine.Ref, bool, error)
 	FollowCLI     func(context.Context, sqlc.Session, string) (*engine.Submission, error)
 	Denied        error

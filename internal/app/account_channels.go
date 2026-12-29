@@ -79,6 +79,32 @@ func newAccountChannelHub(ctx context.Context, conn *sql.DB, cfg Config, session
 	h.pairing.ConfigureAccountWrites(conn)
 	chats.SetChannelTools(h.pairing)
 
+	sessions.ConfigureChannelReceipts(
+		func(runtime, origin, id string, source session.ChannelContext) {
+			platform, _, ok := strings.Cut(origin, ":")
+			if !ok {
+				return
+			}
+			h.mu.Lock()
+			r := h.active[accountChannelKey{runtime, platform}]
+			h.mu.Unlock()
+			if r != nil {
+				r.TrackReaction(origin, id, source)
+			}
+		},
+		func(runtime, origin, id string, sub *engine.Submission) {
+			platform, _, ok := strings.Cut(origin, ":")
+			if !ok {
+				return
+			}
+			h.mu.Lock()
+			r := h.active[accountChannelKey{runtime, platform}]
+			h.mu.Unlock()
+			if r != nil {
+				r.ReactionAdmission(origin, id, sub)
+			}
+		},
+	)
 	sessions.ConfigureAccountChannels(session.AccountChannelExecution{
 		Check: h.check,
 		Submit: func(ctx context.Context, conv sqlc.Session, input engine.Input, grant string) (*engine.Submission, error) {

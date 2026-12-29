@@ -53,21 +53,25 @@ func registeredHostBinding(ctx context.Context, q *sqlc.Queries, s sqlc.Session,
 
 // Only an admin's own Bot can supply an implicit host Runner.
 func (c *Chat) defaultHostRunner(ctx context.Context, q *sqlc.Queries, s sqlc.Session) (runnerGrant, error) {
+	return defaultHostRunnerFor(ctx, q, c.user, s)
+}
+
+func defaultHostRunnerFor(ctx context.Context, q *sqlc.Queries, user string, s sqlc.Session) (runnerGrant, error) {
 	bot, err := q.GetBot(ctx, s.BotID)
 	if err != nil {
 		return runnerGrant{}, err
 	}
-	if bot.OwnerID != c.user {
+	if bot.OwnerID != user {
 		return runnerGrant{}, nil
 	}
 	if bot.RunnerID != "" && bot.RunnerID != runner.LocalID {
 		if binding, found, err := registeredHostBinding(ctx, q, s, bot.RunnerID); found || err != nil {
 			return binding, err
 		}
-		enrollment, err := runner.PersonalEnrollment(ctx, q, c.user, bot.RunnerID)
+		enrollment, err := runner.PersonalEnrollment(ctx, q, user, bot.RunnerID)
 		return runnerGrant{ID: bot.RunnerID, Enrollment: enrollment}, cliScopeError(err)
 	}
-	epoch, err := accountAdminEpoch(ctx, q, c.user)
+	epoch, err := accountAdminEpoch(ctx, q, user)
 	if errors.Is(err, ErrDenied) {
 		return runnerGrant{}, nil
 	}

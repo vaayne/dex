@@ -74,6 +74,9 @@ func (s *Service) AcceptAccountChannelMessage(ctx context.Context, user, bot, ru
 	if err := tx.Commit(); err != nil {
 		return err
 	}
+	if s.channelIntake != nil && source != "" && message.ChannelContext.MessageID != "" && !message.QuestionOnly {
+		s.channelIntake(runtime, peer, id, message.ChannelContext)
+	}
 	s.WakeSession(conv.ID)
 	return nil
 }
@@ -137,6 +140,11 @@ func (s *Service) admitAccountChannel(parent context.Context, pending sqlc.ListP
 	}
 	if err := s.markAdmitted(ctx, sub.ID); err != nil {
 		return err
+	}
+	if s.channelAdmission != nil {
+		if binding, err := s.q.AccountChannelInput(ctx, sqlc.AccountChannelInputParams{ID: sub.ID, SessionID: conv.ID, UserID: conv.UserID}); err == nil {
+			s.channelAdmission(binding.RuntimeID, sub.Origin, sub.ID, native)
+		}
 	}
 	s.signal(conv.ID)
 	s.waitForNative(conv.ID, sub.ID, native)
