@@ -57,6 +57,7 @@ type Config struct {
 	Telegram                 *telegram.SetupService
 	Feishu                   *feishu.SetupService
 	Wechat                   *wechat.SetupService
+	RunningChannelCount      func(string) int64
 	Artifacts                *artifact.Service
 	Live                     *live.Hub
 	DataDir                  string

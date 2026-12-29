@@ -189,11 +189,10 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	catalog.InitModelsDev(cfg.DataDir, cfg.ModelsDevURL, cfg.FakeModel)
 	prefs := settings.New(conn, catalog, nil, envs)
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	if cfg.RequireToken || cfg.Token != "" || cfg.ListenAddr.IsValid() {
-		if err := prefs.LoadPreview(runCtx, cfg.ListenAddr, cfg.RequireToken || cfg.Token != ""); err != nil {
-			cancel()
-			return nil, errors.Join(err, envs.Close(context.WithoutCancel(ctx)), conn.Close())
-		}
+	previewAuth := cfg.RequireToken || cfg.Token != "" || !cfg.ListenAddr.IsValid()
+	if err := prefs.LoadPreview(runCtx, cfg.ListenAddr, previewAuth); err != nil {
+		cancel()
+		return nil, errors.Join(err, envs.Close(context.WithoutCancel(ctx)), conn.Close())
 	}
 	chats := account.NewChats(runCtx, conn, cfg.DataDir, cfg.AccountProviderTransport, prefs)
 	chats.SetRuntimeConfig(engine.Config{
@@ -528,6 +527,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	chats.SetCLI(machines, accountMCP)
 	chats.SetDexOARConfig(dexoar.Config{ScriptPath: cfg.DexOARScript})
 	channelHub := newAccountChannelHub(runCtx, conn, cfg, sessions, chats, changes, secrets)
+	botSvc.RunningChannelCount = channelHub.runningCount
 	notifyChannel = channelHub.notifyPeer
 	bindSessionChannels(sessions)
 	automationExecution.Notify = channelHub.notifyAutomation
@@ -565,8 +565,9 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		Runners: machines, Envs: envs, CLIMCP: accountMCP, DataDir: cfg.DataDir, ReleaseBase: cfg.ReleaseBase,
 		SSHHome: cfg.Home,
 		Pairing: channelHub.pairing, Feishu: channelHub.feishu, Wechat: channelHub.wechat, Telegram: channelHub.telegram,
-		ChannelWebhooks: http.HandlerFunc(channelHub.webhook),
-		SkillCatalogURL: cfg.SkillCatalogURL, McpRegistryURL: cfg.McpRegistryURL,
+		RunningChannelCount: channelHub.runningCount,
+		ChannelWebhooks:     http.HandlerFunc(channelHub.webhook),
+		SkillCatalogURL:     cfg.SkillCatalogURL, McpRegistryURL: cfg.McpRegistryURL,
 	})
 	jobs := scheduler.New()
 	sessions.ReclaimBotDeletion = func(ctx context.Context, deleted db.DeletedBot) {

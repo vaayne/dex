@@ -133,11 +133,17 @@ func (h *accountHandler) checkPersonalCLISelection(ctx context.Context, q *sqlc.
 		if s.RunnerID == runner.LocalID {
 			return nil
 		}
+		if s.RunnerID != "" {
+			if _, err := runner.PersonalEnrollment(ctx, q, user, s.RunnerID); err == nil {
+				return nil
+			}
+			return account.ErrDenied
+		}
 		bot, err := q.GetBot(ctx, s.BotID)
 		if err != nil {
 			return err
 		}
-		if s.RunnerID != "" || bot.OwnerID != user || cmp.Or(bot.RunnerID, runner.LocalID) != runner.LocalID {
+		if bot.OwnerID != user || cmp.Or(bot.RunnerID, runner.LocalID) != runner.LocalID {
 			return account.ErrDenied
 		}
 		return nil

@@ -105,6 +105,10 @@ func TestUserManagesAccountIntegrations(t *testing.T) {
 		}
 		msg := input.Messages[len(input.Messages)-1]
 		if msg.Role == "tool" {
+			if bytes.Contains(msg.Content, []byte("Deferred matches")) {
+				sseToolCall(w, label+"-secret_list", "secret_list", "{}")
+				return
+			}
 			expected := label
 			if bytes.Contains(msg.Content, []byte("DUPLICATE")) {
 				expected = strings.ToUpper(strings.ReplaceAll(label, "-", "_"))
@@ -123,7 +127,7 @@ func TestUserManagesAccountIntegrations(t *testing.T) {
 		tool := "skill_read"
 		args := `{"path":"agent/duplicate/SKILL.md"}`
 		if bytes.Contains(msg.Content, []byte("List my Vault")) {
-			tool, args = "secret_list", "{}"
+			tool, args = "tool_search", `{"query":"secret_list"}`
 		}
 		sseToolCall(w, label+"-"+tool, tool, args)
 	}))

@@ -526,10 +526,25 @@ func (c *Chat) authorizeSessionLocation(ctx context.Context, s sqlc.Session, bin
 			return err
 		}
 		_, effective, err := c.sessionInput(ctx, q, saved)
-		if err == nil && (effective.Model != (engine.ModelRef{}) || saved.RunnerID != "") {
+		if err != nil {
+			return err
+		}
+		if effective.Model != (engine.ModelRef{}) {
 			return ErrDenied
 		}
-		return err
+		if saved.RunnerID != "" {
+			if saved.ExecutionID.Valid {
+				return ErrDenied
+			}
+			enrollment, eErr := q.AccountSessionRunnerEnrollment(ctx, saved.ID)
+			if eErr != nil {
+				return eErr
+			}
+			if enrollment != "" {
+				return ErrDenied
+			}
+		}
+		return nil
 	}, nil
 }
 

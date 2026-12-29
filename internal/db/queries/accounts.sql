@@ -213,12 +213,20 @@ AND (p.owner_id=u.id OR (p.shareable=1 AND EXISTS (
     SELECT 1 FROM resource_grants g WHERE g.kind='provider' AND g.resource_id=p.id AND g.user_id=u.id AND g.revoked_at IS NULL)));
 
 -- name: VisibleBots :many
-SELECT b.id,b.name,b.avatar,b.owner_id,b.instructions,b.thinking_level,b.fallback_provider,b.fallback_model_id,b.runner_id,b.cwd,b.context_window,
+SELECT b.id,b.name,b.avatar,b.owner_id,b.instructions,b.thinking_level,b.fallback_provider,b.fallback_model_id,b.runner_id,b.cwd,b.context_window,w.runtime_id,
     CAST(coalesce(m.id, 0) AS INTEGER) AS main_session_id,
     CAST(CASE WHEN m.model_provider <> '' OR m.model_id <> '' THEN m.model_provider
         WHEN b.owner_id = w.user_id THEN b.model_provider ELSE '' END AS TEXT) AS model_provider,
     CAST(CASE WHEN m.model_provider <> '' OR m.model_id <> '' THEN m.model_id
         WHEN b.owner_id = w.user_id THEN b.model_id ELSE '' END AS TEXT) AS model_id,
+    CAST((SELECT count(*) FROM sessions c
+        WHERE c.user_id = w.user_id AND c.bot_id = b.id
+          AND (c.channel_key LIKE 'chat:%' OR c.parent_id IS NOT NULL)
+          AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
+          AND (c.parent_id IS NOT NULL OR EXISTS (
+              SELECT 1 FROM submissions sub WHERE sub.session_id = c.id AND sub.source IN ('user', 'parent', 'automation')
+          ))
+          AND EXISTS (SELECT 1 FROM submissions p WHERE p.session_id = c.id AND p.status = 'pending')) AS INTEGER) AS active_sessions,
     CAST((SELECT count(*) FROM automations automation
         WHERE automation.user_id = w.user_id AND automation.bot_id = b.id AND automation.enabled = 1) AS INTEGER) AS enabled_automations,
     CAST(EXISTS (SELECT 1 FROM automations automation

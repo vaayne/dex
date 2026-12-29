@@ -324,16 +324,22 @@ func (c *Chat) runCLITurn(ctx context.Context, request engine.CLIRequest, stream
 				return err
 			}
 			if request.RequestID != "" {
-				if err := q.ClaimCliAttempt(ctx, request.RequestID); err != nil {
-					return err
+				submissionID := session.AccountWebReceiptID(c.user, s.ID, request.RequestID)
+				if _, subErr := q.GetSubmission(ctx, submissionID); errors.Is(subErr, sql.ErrNoRows) {
+					submissionID = request.RequestID
 				}
-				if _, err := q.SetCliAttemptProvider(ctx, sqlc.SetCliAttemptProviderParams{
-					SubmissionID: request.RequestID, ProviderID: provider.ID,
-				}); err != nil {
-					return err
-				}
-				if _, err := q.DispatchCliAttempt(ctx, request.RequestID); err != nil {
-					return err
+				if _, subErr := q.GetSubmission(ctx, submissionID); subErr == nil {
+					if err := q.ClaimCliAttempt(ctx, submissionID); err != nil {
+						return err
+					}
+					if _, err := q.SetCliAttemptProvider(ctx, sqlc.SetCliAttemptProviderParams{
+						SubmissionID: submissionID, ProviderID: provider.ID,
+					}); err != nil {
+						return err
+					}
+					if _, err := q.DispatchCliAttempt(ctx, submissionID); err != nil {
+						return err
+					}
 				}
 			}
 			return nil
@@ -435,8 +441,12 @@ func (c *Chat) runCLITurn(ctx context.Context, request engine.CLIRequest, stream
 			return err
 		}
 		if request.RequestID != "" {
+			submissionID := session.AccountWebReceiptID(c.user, s.ID, request.RequestID)
+			if _, subErr := q.GetSubmission(write, submissionID); errors.Is(subErr, sql.ErrNoRows) {
+				submissionID = request.RequestID
+			}
 			if _, err := q.FinishCliAttempt(write, sqlc.FinishCliAttemptParams{
-				SubmissionID: request.RequestID,
+				SubmissionID: submissionID,
 				Answer:       sql.NullString{String: answer, Valid: failure == ""},
 				Failure:      sql.NullString{String: failure, Valid: failure != ""},
 			}); err != nil {

@@ -48,11 +48,18 @@ func (h *accountHandler) ListBots(ctx context.Context, _ api.ListBotsRequestObje
 				view.ContextWindow = new(int(b.ContextWindow.Int64))
 			}
 		}
-		view.Activity = &bot.Activity{
+		activity := &bot.Activity{
 			MainSessionID:      b.MainSessionID,
+			ActiveSessions:     b.ActiveSessions,
 			EnabledAutomations: b.EnabledAutomations,
 			AutomationFailed:   b.AutomationFailed == 1,
 		}
+		if h.RunningChannelCount != nil {
+			activity.RunningChannels = h.RunningChannelCount(b.RuntimeID)
+		} else if h.Bots != nil && h.Bots.RunningChannelCount != nil {
+			activity.RunningChannels = h.Bots.RunningChannelCount(b.RuntimeID)
+		}
+		view.Activity = activity
 		out.Bots = append(out.Bots, view)
 	}
 	return out, nil

@@ -139,6 +139,16 @@ func (h *accountChannelHub) status(platform string) func(string) channel.Status 
 	}
 }
 
+func (h *accountChannelHub) runningCount(runtime string) int64 {
+	var n int64
+	for _, platform := range []string{"telegram", "feishu", "wechat"} {
+		if h.status(platform)(runtime).State == "running" {
+			n++
+		}
+	}
+	return n
+}
+
 func (h *accountChannelHub) replace(key accountChannelKey, build func(*accountChannelRuntime, *upload.Store) channel.Bot) {
 	h.mu.Lock()
 	old := h.active[key]
