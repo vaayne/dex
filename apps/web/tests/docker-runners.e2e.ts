@@ -142,9 +142,10 @@ test("configures a Docker host from an unpaired candidate and confirms permanent
     await page.getByRole("button", { name: /Save & continue to pairing/i }).click();
 
     // Step 3: Online host automatically runs host-side checks.
-    await page.getByText("Host checks passed", { exact: true }).waitFor();
-    await page.getByText(/Host checks only verify the Linux host/i).waitFor();
-    await page.getByRole("button", { name: "Done" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByText("Host checks passed", { exact: true }).waitFor();
+    await dialog.getByText(/Host checks only verify the Linux host/i).waitFor();
+    await dialog.getByRole("button", { name: "Done" }).click();
 
     await hosts.getByText(hostName, { exact: true }).waitFor();
     await hosts.getByText("Host checks passed", { exact: true }).waitFor();
@@ -217,7 +218,7 @@ test("guides zero-host setup through offline pairing resume, check failure recov
   const chrome = await chromium.launch();
   const newHostId = "linux-docker-host";
   const newHostName = "Linux Docker Host";
-  const pairingSecret = "secret-pairing-code-123456";
+  const pairingSecret = "ABCDEF1234567890ABCDEF12";
   const callOrder: string[] = [];
   let saved = false;
   let online = false;
@@ -337,16 +338,17 @@ test("guides zero-host setup through offline pairing resume, check failure recov
     await page.getByRole("button", { name: /Save & continue to pairing/i }).click();
 
     // Must configure host before issuing pairing code, and mask the pairing secret by default.
-    await page.getByText("Saved · Waiting to pair").waitFor();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByText("Saved · Waiting to pair").waitFor();
     expect(callOrder).toEqual(["create-runner", "configure-docker-host", "issue-pairing"]);
-    expect(await page.getByText(pairingSecret).count()).toBe(0);
-    await page.getByRole("button", { name: "Show pairing command" }).click();
-    await page.getByText(pairingSecret).waitFor();
-    await page.getByRole("button", { name: "Hide pairing command" }).click();
-    expect(await page.getByText(pairingSecret).count()).toBe(0);
+    expect(await dialog.getByText(pairingSecret).count()).toBe(0);
+    await dialog.getByRole("button", { name: "Show pairing command" }).click();
+    await dialog.getByText(pairingSecret).waitFor();
+    await dialog.getByRole("button", { name: "Hide pairing command" }).click();
+    expect(await dialog.getByText(pairingSecret).count()).toBe(0);
 
     // Close and resume pairing later from Docker Hosts.
-    await page.getByRole("button", { name: "Done" }).click();
+    await dialog.getByRole("button", { name: "Done" }).click();
     await hosts.getByText("Saved · Waiting to pair").waitFor();
 
     // Simulate host coming online, then resume via Pair host.
@@ -354,17 +356,17 @@ test("guides zero-host setup through offline pairing resume, check failure recov
     await hosts.getByRole("button", { name: "Pair host" }).click();
 
     // First host check fails (rootless Docker missing); retry recovers.
-    await page.getByText("Management host must run a dedicated rootless Docker daemon.").waitFor();
-    await page.getByRole("button", { name: "Re-check" }).click();
-    await page.getByText("Host checks passed", { exact: true }).waitFor();
+    await dialog.getByText("Management host must run a dedicated rootless Docker daemon.").waitFor();
+    await dialog.getByRole("button", { name: "Re-check" }).click();
+    await dialog.getByText("Host checks passed", { exact: true }).waitFor();
 
     // Navigate directly into creating the first ephemeral Task on the Board.
-    await page.getByRole("link", { name: "Create ephemeral task" }).click();
+    await dialog.getByRole("link", { name: "Create ephemeral task" }).click();
     await page.waitForURL(/\/board/);
     await page.getByRole("heading", { name: "New task" }).waitFor();
-    const ephemeralToggle = page.getByRole("checkbox", { name: /ephemeral/i });
+    const ephemeralToggle = page.getByRole("switch", { name: /ephemeral/i });
     await ephemeralToggle.waitFor();
-    expect(await ephemeralToggle.isChecked()).toBe(true);
+    expect(await ephemeralToggle.getAttribute("aria-checked")).toBe("true");
   } finally {
     await chrome.close();
   }
