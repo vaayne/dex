@@ -28,7 +28,7 @@ func (w *ConversationWatch) Close() {
 
 func (c *conversation) Watch(ctx context.Context, _ *WatchOptions) (*ConversationWatch, error) {
 	ctx, cancel := context.WithCancel(ctx)
-	value, changed, err := c.view(ctx)
+	value, changed, entryRev, err := c.view(ctx, 0, nil)
 	if err != nil {
 		cancel()
 		return nil, err
@@ -39,15 +39,18 @@ func (c *conversation) Watch(ctx context.Context, _ *WatchOptions) (*Conversatio
 		defer close(closed)
 		defer close(views)
 		defer cancel()
+		lastEntries := value.Entries
 		for {
 			if err := c.h.wait(ctx, changed); err != nil {
 				return
 			}
-			next, notification, err := c.view(ctx)
+			next, notification, nextEntryRev, err := c.view(ctx, entryRev, lastEntries)
 			if err != nil {
 				return
 			}
 			changed = notification
+			entryRev = nextEntryRev
+			lastEntries = next.Entries
 			if reflect.DeepEqual(value, next) {
 				continue
 			}
@@ -64,38 +67,39 @@ func (c *conversation) Watch(ctx context.Context, _ *WatchOptions) (*Conversatio
 	return &ConversationWatch{Snapshot: value, Changes: views, cancel: cancel, closed: closed}, nil
 }
 
-func (c *conversation) view(ctx context.Context) (view ConversationView, changed <-chan struct{}, err error) {
+func (c *conversation) view(ctx context.Context, lastEntryRev uint64, lastEntries []durable.EntryRecord) (view ConversationView, changed <-chan struct{}, entryRev uint64, err error) {
 	err = c.h.session.ReadView(ctx, func(read durable.DocumentReader) error {
-		changed = c.h.change()
-		page, err := c.Entries(ctx, durable.EntryQuery{Order: new(durable.ScanDescending)}, 1, nil)
-		if err != nil {
-			return err
+		changed = c.h.convChange(c.id)
+		entryRev = c.h.entryRev(c.id)
+		if lastEntries == nil || entryRev != lastEntryRev {
+			page, err := c.Entries(ctx, durable.EntryQuery{Order: new(durable.ScanDescending)}, 1, nil)
+			if err != nil {
+				return err
+			}
+			if page.Items == nil {
+				view.Entries = []durable.EntryRecord{}
+			} else {
+				view.Entries = page.Items
+			}
+		} else {
+			view.Entries = lastEntries
 		}
-		view.Entries = page.Items
 		view.Docs = NewOrderedMap[durable.JSONObject]()
-		live, err := durable.Snapshot(ctx, read, LiveDoc, c.id)
+		live, err := durable.SnapshotObject(ctx, read, LiveDoc, c.id)
 		if err != nil {
 			return err
 		}
 		if live != nil {
-			value, err := durable.ToJSONObject(live)
-			if err != nil {
-				return err
-			}
-			view.Docs.Set("pi.live", value)
+			view.Docs.Set("pi.live", live)
 		}
-		inbox, err := durable.Snapshot(ctx, read, InboxDoc, c.id)
+		inbox, err := durable.SnapshotObject(ctx, read, InboxDoc, c.id)
 		if err != nil {
 			return err
 		}
 		if inbox != nil {
-			value, err := durable.ToJSONObject(inbox)
-			if err != nil {
-				return err
-			}
-			view.Docs.Set("pi.inbox", value)
+			view.Docs.Set("pi.inbox", inbox)
 		}
 		return nil
 	})
-	return view, changed, err
+	return view, changed, entryRev, err
 }

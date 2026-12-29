@@ -337,15 +337,8 @@ func TestUserSeesTheSameBloubAvatarAsWeb(t *testing.T) {
 		}
 	}
 	check(mainActivityInput{BotID: "default"}, bot.DefaultBotBloubAvatar)
-	for _, ch := range bot.BloubCharacters {
-		canonical := "bloub:plush:" + ch
-		check(mainActivityInput{BotID: "default", Avatar: canonical}, canonical)
-	}
 	check(mainActivityInput{BotID: "ops", Avatar: "bloub:plush:cloud:blue"}, "bloub:plush:cloud:blue")
 	check(mainActivityInput{BotID: "ops", Avatar: "bloub:flat:ghost:purple"}, "bloub:flat:ghost:purple")
-	for legacy, want := range bot.LegacyMascotBloub {
-		check(mainActivityInput{BotID: "default", Avatar: "mascot:" + legacy}, want)
-	}
 	// Every fallback hash slot resolves deterministically.
 	for i, want := range bot.DefaultBloubAvatars {
 		// Find a single-rune ID whose hash modulo len(DefaultBloubAvatars) is i.

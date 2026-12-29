@@ -314,6 +314,7 @@ type ProgressPolicy struct {
 	PartialIntervalMs float64
 	OutputIntervalMs  float64
 	PersistWithinMs   float64
+	PersistWithinSet  bool // Distinguishes an explicit zero from the default window.
 }
 type AfterFailedRun string
 
@@ -341,6 +342,7 @@ type Settings struct {
 	SteeringMode        QueueMode
 	FollowUpMode        QueueMode
 	ContextRetentionMs  float64
+	ContextRetentionSet bool // Distinguish an explicit zero from the default ten minutes.
 	DocumentRetentionMs float64
 	AfterFailedRun      AfterFailedRun
 	RestartLimit        float64

@@ -49,9 +49,22 @@ func TestUserChatStreamsTextAndToolArguments(t *testing.T) {
 		Messages: []ai.Message{ai.UserMessage{Content: ai.UserText("check")}},
 		Tools:    []ai.ToolSchema{{Name: "check", Parameters: ai.JSONObject{"type": "object"}}},
 	}, ai.StreamOptions{APIKey: "local-test"})
+	var args string
 	var order []ai.AssistantEventType
 	for event := range stream.Events(ctx) {
 		order = append(order, event.EventType())
+		if event.Type == ai.EventToolCallDelta {
+			if event.ContentIndex != 1 {
+				t.Fatalf("tool index %d", event.ContentIndex)
+			}
+			args += event.Delta
+		}
+		if event.Type == ai.EventTextDelta && (event.ContentIndex != 0 || event.Delta != "Let's check.") {
+			t.Fatalf("text delta %+v", event)
+		}
+	}
+	if args != `{"name":"dex"}` {
+		t.Fatalf("argument fragments %q", args)
 	}
 	want := []ai.AssistantEventType{ai.EventStart, ai.EventTextStart, ai.EventTextDelta, ai.EventToolCallStart,
 		ai.EventToolCallDelta, ai.EventToolCallDelta, ai.EventTextEnd, ai.EventToolCallEnd, ai.EventDone}

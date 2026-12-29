@@ -288,20 +288,20 @@ func (r *cliResponse) chunk(delta string, thinking bool) {
 		r.open, r.thinking = len(r.msg.Content), thinking
 		if thinking {
 			r.msg.Content = append(r.msg.Content, ai.ThinkingContent{})
-			_ = r.stream.Push(ai.StreamEvent{Type: ai.EventThinkingStart, Message: &r.msg})
+			_ = r.stream.Push(ai.StreamEvent{Type: ai.EventThinkingStart, ContentIndex: r.open, Message: &r.msg})
 		} else {
 			r.msg.Content = append(r.msg.Content, ai.TextContent{})
-			_ = r.stream.Push(ai.StreamEvent{Type: ai.EventTextStart, Message: &r.msg})
+			_ = r.stream.Push(ai.StreamEvent{Type: ai.EventTextStart, ContentIndex: r.open, Message: &r.msg})
 		}
 	}
 	r.text.WriteString(delta)
 	if thinking {
 		r.msg.Content[r.open] = ai.ThinkingContent{Thinking: r.text.String()}
-		_ = r.stream.Push(ai.StreamEvent{Type: ai.EventThinkingDelta, Message: &r.msg})
+		_ = r.stream.Push(ai.StreamEvent{Type: ai.EventThinkingDelta, ContentIndex: r.open, Delta: delta, Message: &r.msg})
 	} else {
 		r.hasText = true
 		r.msg.Content[r.open] = ai.TextContent{Text: r.text.String()}
-		_ = r.stream.Push(ai.StreamEvent{Type: ai.EventTextDelta, Message: &r.msg})
+		_ = r.stream.Push(ai.StreamEvent{Type: ai.EventTextDelta, ContentIndex: r.open, Delta: delta, Message: &r.msg})
 	}
 }
 
@@ -310,9 +310,9 @@ func (r *cliResponse) endBlock() {
 		return
 	}
 	if r.thinking {
-		_ = r.stream.Push(ai.StreamEvent{Type: ai.EventThinkingEnd, Message: &r.msg})
+		_ = r.stream.Push(ai.StreamEvent{Type: ai.EventThinkingEnd, ContentIndex: r.open, Message: &r.msg})
 	} else {
-		_ = r.stream.Push(ai.StreamEvent{Type: ai.EventTextEnd, Message: &r.msg})
+		_ = r.stream.Push(ai.StreamEvent{Type: ai.EventTextEnd, ContentIndex: r.open, Message: &r.msg})
 	}
 	r.open = -1
 	r.text.Reset()
@@ -357,7 +357,7 @@ func (r *cliResponse) tool(taskID durable.TaskID, update CLIToolUpdate) {
 	r.msg.Content[index] = call
 	// CLI sends whole tool fields, not JSON argument deltas. PiG assigns the
 	// complete block from ToolCallEndEvent, including on subsequent updates.
-	_ = r.stream.Push(ai.StreamEvent{Type: ai.EventToolCallEnd, Message: &r.msg})
+	_ = r.stream.Push(ai.StreamEvent{Type: ai.EventToolCallEnd, ContentIndex: index, Message: &r.msg})
 }
 
 func (r *cliResponse) finish(failure string) {

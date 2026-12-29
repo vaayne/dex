@@ -152,7 +152,7 @@ func (h *harness) generate(ctx context.Context, task durable.RawTask) error {
 		if model == nil {
 			return h.endGeneration(ctx, task, 0, RunNoModel, "")
 		}
-		view, err := c.Context(ctx, nil)
+		view, err := c.generationContext(ctx)
 		if err != nil {
 			return err
 		}
@@ -376,20 +376,11 @@ func (h *harness) streamGeneration(ctx context.Context, task durable.RawTask, ag
 		SessionID: h.modelSessionID(task.ConversationID),
 		Thinking:  ai.ThinkingLevel(agent.ThinkingLevel), Headers: settings.Stream.Headers,
 	})
-	last := time.Now()
-	interval := time.Duration(max(100, settings.Progress.PartialIntervalMs)) * time.Millisecond
-	commitPartial := func(message *ai.AssistantMessage) error {
-		last = time.Now()
-		_, err := h.commit(ctx, func(tx durable.Tx) (any, error) {
-			live, err := durable.TxDoc(tx, LiveDoc, task.ConversationID)
-			if err != nil {
-				return nil, err
-			}
-			return nil, setObject(live, "generation", LiveGeneration{Attempt: attempt, Message: message})
-		}, durable.CommitOptions{Persistence: durable.PersistDeferred})
-		return err
+	interval := time.Duration(settings.Progress.PartialIntervalMs * float64(time.Millisecond))
+	if interval <= 0 {
+		interval = 100 * time.Millisecond
 	}
-	var result *ai.AssistantMessage
+	var changes partialChanges
 	var pending *ai.AssistantMessage
 	var timer func()
 	var timerCh <-chan struct{}
@@ -398,60 +389,50 @@ func (h *harness) streamGeneration(ctx context.Context, task durable.RawTask, ag
 			timer()
 		}
 	}()
-	events := stream.Events(ctx)
-	nextEvent := make(chan ai.StreamEvent, 1)
+	events := make(chan ai.StreamEvent)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	go func() {
-		defer close(nextEvent)
-		for event := range events {
-			nextEvent <- event
+		defer close(events)
+		for event := range stream.Events(ctx) {
+			select {
+			case events <- event:
+			case <-ctx.Done():
+				return
+			}
 		}
 	}()
 	for {
 		select {
-		case event, ok := <-nextEvent:
+		case event, ok := <-events:
 			if !ok {
-				if pending != nil {
-					if err := commitPartial(pending); err != nil {
-						return nil, err
-					}
-				}
-				if result != nil {
-					return result, nil
-				}
 				return stream.ResultContext(ctx)
 			}
 			if event.Type == ai.EventDone || event.Type == ai.EventError {
-				result, pending = event.Message, nil
+				return stream.ResultContext(ctx)
+			}
+			if event.Message == nil || len(event.Message.Content) == 0 {
 				continue
 			}
-			message := event.Message
-			immediate := event.Type == ai.EventToolCallStart || event.Type == ai.EventToolCallEnd
-			if message != nil && len(message.Content) > 0 {
-				if immediate || time.Since(last) >= interval {
-					if timer != nil {
-						timer()
-						timerCh = nil
-					}
-					pending = nil
-					if err := commitPartial(message); err != nil {
-						return nil, err
-					}
-				} else {
-					pending = message
-					if timer != nil {
-						timer()
-					}
-					timerCh, timer = h.timer(interval - time.Since(last))
-				}
+			changes.observe(event)
+			pending = event.Message
+			if timerCh == nil {
+				timerCh, timer = h.timer(interval)
 			}
 		case <-timerCh:
-			timerCh = nil
-			if pending != nil {
-				msg := pending
-				pending = nil
-				if err := commitPartial(msg); err != nil {
+			timerCh, timer = nil, nil
+			_, err := h.commit(ctx, func(tx durable.Tx) (any, error) {
+				live, err := durable.TxDoc(tx, LiveDoc, task.ConversationID)
+				if err != nil {
 					return nil, err
 				}
+				return nil, changes.write(live, attempt, pending)
+			}, durable.CommitOptions{Persistence: durable.PersistDeferred})
+			pending = nil
+			if err == nil {
+				changes.adopted()
+			} else if ctx.Err() == nil && h.options.OnReport != nil {
+				h.options.OnReport(durable.Report{Kind: "host", Error: err})
 			}
 		}
 	}

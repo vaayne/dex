@@ -39,7 +39,7 @@ func TestUserReceivesCachePolicyForEmbeddedUI(t *testing.T) {
 	} {
 		assertCacheResponse(t, h, http.MethodGet, tc.path, "", http.StatusOK, tc.cache)
 	}
-	for _, ext := range []string{"js", "css", "webp"} {
+	for _, ext := range []string{"js", "css", "woff2"} {
 		paths, err := fs.Glob(files, "dist/assets/*."+ext)
 		if err != nil || len(paths) == 0 {
 			t.Fatalf("embedded .%s assets: %v, %v", ext, paths, err)
