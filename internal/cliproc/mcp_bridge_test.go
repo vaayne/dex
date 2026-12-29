@@ -731,6 +731,10 @@ func TestUserBridgeValidatesToolsListAndWritesStdoutBeforeAck(t *testing.T) {
 		switch m {
 		case "wrong_id":
 			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":999,"result":{"tools":[{"name":"ping","inputSchema":{"type":"object"}}]}}`)
+		case "precision_id_mismatch":
+			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":9007199254740993,"result":{"tools":[{"name":"ping","inputSchema":{"type":"object"}}]}}`)
+		case "type_id_mismatch":
+			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"ping","inputSchema":{"type":"object"}}]}}`)
 		case "empty_result":
 			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":3,"result":{}}`)
 		case "bad_tools_type":
@@ -738,11 +742,17 @@ func TestUserBridgeValidatesToolsListAndWritesStdoutBeforeAck(t *testing.T) {
 		case "empty_tools":
 			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":5,"result":{"tools":[]}}`)
 		case "unnamed_tool":
-			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":6,"result":{"tools":[{"name":"   "}]}}`)
+			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":6,"result":{"tools":[{"name":"ping","inputSchema":{"type":"object"}},{"name":"   ","inputSchema":{"type":"object"}}]}}`)
+		case "missing_schema":
+			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":7,"result":{"tools":[{"name":"ping"}]}}`)
+		case "bad_schema_type":
+			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":8,"result":{"tools":[{"name":"ping","inputSchema":"object"}]}}`)
 		case "result_and_error":
-			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":7,"result":{"tools":[{"name":"ping"}]},"error":{"code":-32000,"message":"`+sentinelBody+`"}}`)
-		case "ok":
-			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":8,"result":{"tools":[{"name":"ping","inputSchema":{"type":"object"}}]}}`)
+			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":9,"result":{"tools":[{"name":"ping","inputSchema":{"type":"object"}}]},"error":{"code":-32000,"message":"`+sentinelBody+`"}}`)
+		case "ok_int":
+			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":9007199254740993,"result":{"tools":[{"name":"ping","inputSchema":{"type":"object"}}]}}`)
+		case "ok_str":
+			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":"req-\u006fk","result":{"tools":[{"name":"ping","inputSchema":{"type":"object"}}]}}`)
 		}
 	}))
 	defer ts.Close()
@@ -752,11 +762,27 @@ func TestUserBridgeValidatesToolsListAndWritesStdoutBeforeAck(t *testing.T) {
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	var errLog strings.Builder
+	invalidCases := []struct {
+		mode      string
+		id        string
+		wantError bool
+	}{
+		{"wrong_id", "2", true},
+		{"precision_id_mismatch", "9007199254740992", true},
+		{"type_id_mismatch", `"2"`, true},
+		{"empty_result", "3", false},
+		{"bad_tools_type", "4", false},
+		{"empty_tools", "5", false},
+		{"unnamed_tool", "6", false},
+		{"missing_schema", "7", false},
+		{"bad_schema_type", "8", false},
+		{"result_and_error", "9", true},
+	}
+	firstValidWrite := 1 + len(invalidCases) + 1
 	trackedOut := &orderCheckWriter{
 		w: outW,
 		onWriteAfter: func(n int) {
-			// Write #8 is the valid tools/list reply (1 init + 6 invalid cases + 1 valid).
-			if n == 8 {
+			if n >= firstValidWrite {
 				mu.Lock()
 				stdoutFinished = true
 				mu.Unlock()
@@ -783,23 +809,12 @@ func TestUserBridgeValidatesToolsListAndWritesStdoutBeforeAck(t *testing.T) {
 
 	_ = sendAndRead(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`)
 
-	for _, tc := range []struct {
-		mode      string
-		id        int
-		wantError bool
-	}{
-		{"wrong_id", 2, true},
-		{"empty_result", 3, false},
-		{"bad_tools_type", 4, false},
-		{"empty_tools", 5, false},
-		{"unnamed_tool", 6, false},
-		{"result_and_error", 7, true},
-	} {
+	for _, tc := range invalidCases {
 		mu.Lock()
 		mode = tc.mode
 		mu.Unlock()
-		reply := sendAndRead(fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/list","params":{}}`, tc.id))
-		if !strings.Contains(reply, fmt.Sprintf(`"id":%d`, tc.id)) {
+		reply := sendAndRead(fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"method":"tools/list","params":{}}`, tc.id))
+		if !strings.Contains(reply, fmt.Sprintf(`"id":%s`, tc.id)) {
 			t.Fatalf("case %s: reply id mismatch (would hang CLI): %s", tc.mode, reply)
 		}
 		if tc.wantError && !strings.Contains(reply, `"error"`) {
@@ -812,15 +827,22 @@ func TestUserBridgeValidatesToolsListAndWritesStdoutBeforeAck(t *testing.T) {
 
 	mu.Lock()
 	acksAfterInvalid := ackCount
-	mode = "ok"
+	mode = "ok_int"
 	mu.Unlock()
 	if acksAfterInvalid != 0 {
 		t.Fatalf("bridge ACKed invalid tools/list responses: acks=%d", acksAfterInvalid)
 	}
 
-	okReply := sendAndRead(`{"jsonrpc":"2.0","id":8,"method":"tools/list","params":{}}`)
-	if !strings.Contains(okReply, `"id":8`) || !strings.Contains(okReply, `"ping"`) {
-		t.Fatalf("unexpected valid tools/list reply: %s", okReply)
+	okIntReply := sendAndRead(`{"jsonrpc":"2.0","id":9007199254740993,"method":"tools/list","params":{}}`)
+	if !strings.Contains(okIntReply, `"id":9007199254740993`) || !strings.Contains(okIntReply, `"ping"`) {
+		t.Fatalf("unexpected valid large-int tools/list reply: %s", okIntReply)
+	}
+	mu.Lock()
+	mode = "ok_str"
+	mu.Unlock()
+	okStrReply := sendAndRead(`{"jsonrpc":"2.0","id":"req-ok","method":"tools/list","params":{}}`)
+	if !strings.Contains(okStrReply, `"ping"`) {
+		t.Fatalf("unexpected valid string-id tools/list reply: %s", okStrReply)
 	}
 	_ = inW.Close()
 	if err := <-done; err != nil {
@@ -830,8 +852,8 @@ func TestUserBridgeValidatesToolsListAndWritesStdoutBeforeAck(t *testing.T) {
 	gotAcks := ackCount
 	gotAckBeforeWrite := ackBeforeWrite
 	mu.Unlock()
-	if gotAcks != 1 {
-		t.Fatalf("expected exactly 1 ACK after valid tools/list, got %d", gotAcks)
+	if gotAcks != 2 {
+		t.Fatalf("expected exactly 2 ACKs after valid tools/list controls, got %d", gotAcks)
 	}
 	if gotAckBeforeWrite {
 		t.Fatal("bridge sent ACK before stdout write completed")
@@ -843,7 +865,7 @@ func TestUserBridgeValidatesToolsListAndWritesStdoutBeforeAck(t *testing.T) {
 	// Part 2: stdout write failure on a valid tools/list response must NOT send ACK.
 	mu.Lock()
 	ackCount = 0
-	mode = "ok"
+	mode = "ok_int"
 	mu.Unlock()
 
 	inR2, inW2 := io.Pipe()
@@ -865,7 +887,7 @@ func TestUserBridgeValidatesToolsListAndWritesStdoutBeforeAck(t *testing.T) {
 	failOut.mu.Lock()
 	failOut.failNext = true
 	failOut.mu.Unlock()
-	_, _ = io.WriteString(inW2, `{"jsonrpc":"2.0","id":8,"method":"tools/list","params":{}}`+"\n")
+	_, _ = io.WriteString(inW2, `{"jsonrpc":"2.0","id":9007199254740993,"method":"tools/list","params":{}}`+"\n")
 	_ = inW2.Close()
 	err := <-done2
 	if err == nil || !strings.Contains(err.Error(), "broken stdout pipe") {
