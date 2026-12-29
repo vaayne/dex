@@ -138,7 +138,8 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 		InputExtensions: func(input engine.Input) engine.ExtensionEdit {
 			if input.Origin == "dream" {
 				return engine.ExtensionEdit{Remove: []string{
-					"dex-guide", "artifact-tools", "automations", "automation-check", "automation-reporting", "tasks", "event-tools", "ask-user",
+					"dex-guide", "front-desk", "work-loop", "child-rules", "system-turn", engine.TaskDeliveryToolsExtension,
+					"artifact-tools", "automations", "automation-check", "automation-reporting", "tasks", "event-tools", "ask-user",
 					"channel-read", "channel-manage", "account-integrations", "account-mcp", "uploads", "plugin-management", "previews", "monitors",
 					"outbox", "child-outbox", "sessions", "session-read", "mcp-servers", "bots", "bot-manage",
 				}}
@@ -944,9 +945,12 @@ func (c *Chats) Close(ctx context.Context) error {
 func (c *Chat) conversation(ctx context.Context, runtime string, s sqlc.Session) (engine.Ref, error) {
 	ref := engine.Ref{BotID: runtime, ID: s.ExecutionID.Int64}
 	if !s.ExecutionID.Valid {
-		current, err := c.readSession(ctx, s.BotID, s.ID)
+		current, err := c.q.GetSession(ctx, s.ID)
 		if err != nil {
 			return engine.Ref{}, err
+		}
+		if current.UserID != c.user || current.BotID != s.BotID {
+			return engine.Ref{}, ErrDenied
 		}
 		if current.ExecutionID.Valid {
 			return engine.Ref{BotID: runtime, ID: current.ExecutionID.Int64}, nil

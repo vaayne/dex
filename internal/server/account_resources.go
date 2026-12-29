@@ -567,7 +567,7 @@ func (h *accountHandler) SetProvider(ctx context.Context, req api.SetProviderReq
 			return nil, err
 		}
 	}
-	listed, probeErr := account.ProbeProvider(ctx, q, h.AccountProviderTransport, user, provider, discover)
+	listed, probeErr := account.ProbeProvider(ctx, q, h.Settings.Catalog(), h.AccountProviderTransport, user, provider, discover)
 	if errors.Is(probeErr, account.ErrProviderEndpoint) {
 		return nil, fmt.Errorf("%w: %w", errInvalid, probeErr)
 	}

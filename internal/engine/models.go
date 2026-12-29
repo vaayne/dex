@@ -545,8 +545,8 @@ func (c *Catalog) ListProviderModels(ctx context.Context, p ProviderSettings) ([
 }
 
 // ListAccountProviderModels discovers models through the account HTTP client.
-func ListAccountProviderModels(ctx context.Context, client *http.Client, p ProviderSettings) ([]ListedModel, error) {
-	return listHTTPModels(ctx, nil, client, p)
+func ListAccountProviderModels(ctx context.Context, catalog *Catalog, client *http.Client, p ProviderSettings) ([]ListedModel, error) {
+	return listHTTPModels(ctx, catalog.directory(), client, p)
 }
 
 func listHTTPModels(ctx context.Context, dir *ai.Catalog, client *http.Client, p ProviderSettings) ([]ListedModel, error) {

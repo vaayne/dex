@@ -529,8 +529,8 @@ func (q *Queries) CreatePersonalBot(ctx context.Context, arg CreatePersonalBotPa
 const deleteOwnedAccountProvider = `-- name: DeleteOwnedAccountProvider :one
 DELETE FROM providers WHERE providers.id = ?1 AND owner_id = ?2
   AND (
-    api IN ('openai-completions','openai-responses','anthropic-messages')
-    OR (api = 'oar' AND runner_id NOT IN ('', 'local'))
+    api IN ('openai-completions','openai-responses','anthropic-messages','google-generative-ai')
+    OR (api = 'oar' AND (runner_id NOT IN ('', 'local') OR EXISTS (SELECT 1 FROM users WHERE users.id = ?2 AND role = 'admin' AND disabled_at IS NULL)))
   )
   AND EXISTS (SELECT 1 FROM users WHERE users.id = ?2 AND disabled_at IS NULL)
 RETURNING created_at

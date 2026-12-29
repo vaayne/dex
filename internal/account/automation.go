@@ -220,6 +220,12 @@ func CheckAutomationRun(ctx context.Context, q *sqlc.Queries, conv sqlc.Session,
 	if err := json.Unmarshal([]byte(grant), &auth); err != nil {
 		return "", ErrDenied
 	}
+	if auth.CLI != nil {
+		if _, err := auth.CLI.provider(ctx, q, conv.UserID, runtime); err != nil {
+			return "", err
+		}
+		return grant, nil
+	}
 	return grant, authorizeChatModel(ctx, q, conv.UserID, runtime, auth.Primary.Model, grant)
 }
 
@@ -241,9 +247,11 @@ func (c *Chat) reportAutomation(ctx context.Context, call engine.TaskContext, re
 		if err != nil {
 			return err
 		}
-		if conv.UserID != c.user || conv.AbortPending != 0 || call.AccountOrigin != "automation" ||
-			call.AccountSource != "dex:"+conv.BotID+"/automation" {
+		if conv.UserID != c.user || conv.AbortPending != 0 {
 			return ErrDenied
+		}
+		if call.AccountOrigin != "automation" || call.AccountSource != "dex:"+conv.BotID+"/automation" {
+			return errors.New("automation_report is only available during an Automation run")
 		}
 		grant, err := CheckAutomationRun(ctx, q, conv, call.SourceRequestID)
 		if err != nil {
@@ -251,9 +259,6 @@ func (c *Chat) reportAutomation(ctx context.Context, call engine.TaskContext, re
 		}
 		if grant != call.AccountGrant {
 			return ErrDenied
-		}
-		if err := authorizeChatModel(ctx, q, c.user, call.BotID, call.AccountModel, grant); err != nil {
-			return err
 		}
 		return session.StoreAutomationReport(ctx, q, call.SourceRequestID, report)
 	})

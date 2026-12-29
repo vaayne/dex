@@ -23,6 +23,7 @@ import (
 	"github.com/vaayne/dex/internal/background"
 	"github.com/vaayne/dex/internal/bot"
 	"github.com/vaayne/dex/internal/change"
+	"github.com/vaayne/dex/internal/channel"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/dexoar"
@@ -633,6 +634,17 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		_ = envs.Close(context.WithoutCancel(ctx))
 		return nil, errors.Join(err, eventHost.Close(), conn.Close())
 	}
+	if err := jobs.Every("channel-webhook-prune", time.Hour, func(ctx context.Context) {
+		cutoff := time.Now().Add(-(channel.WebhookRetention + channel.WebhookFutureSkew)).UnixMilli()
+		if err := q.PruneHandledChannelWebhooks(ctx, cutoff); err != nil && ctx.Err() == nil {
+			slog.Warn("prune handled channel webhooks", "err", err)
+		}
+	}); err != nil {
+		cancel()
+		jobs.Close()
+		_ = envs.Close(context.WithoutCancel(ctx))
+		return nil, errors.Join(err, eventHost.Close(), conn.Close())
+	}
 	if err := jobs.Every("automations", cmp.Or(cfg.AutomationCheck, time.Minute), func(ctx context.Context) {
 		if err := automations.Check(ctx); err != nil && ctx.Err() == nil {
 			slog.Error("dispatch account Automations", "err", err)
@@ -682,6 +694,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		return nil, errors.Join(err, chats.Close(context.WithoutCancel(ctx)), eventHost.Close(), conn.Close())
 	}
 	app := &App{queueDream: queueDream, dataLock: lock, db: conn, chats: chats, catalog: catalog, envs: envs, accountRunners: machines, accountChannels: channelHub, pluginHost: eventHost, sysops: system, jobs: jobs, cancel: cancel, handler: apiHandler, sessions: sessions, bg: bg}
+	app.wg.Go(func() { catalog.SyncModelsDev(runCtx) })
 	app.wg.Go(func() { ownerChat.SyncModelsDev(runCtx) })
 	app.wg.Go(func() { sessions.Run(runCtx) })
 	jobs.Start(runCtx)

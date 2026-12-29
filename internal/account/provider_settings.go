@@ -58,7 +58,7 @@ func providerDiscoveryClient(ctx context.Context, q *sqlc.Queries, base http.Rou
 	}}, nil
 }
 
-func DiscoverProviderModels(ctx context.Context, q *sqlc.Queries, base http.RoundTripper, user string, p engine.ProviderSettings) ([]engine.ListedModel, error) {
+func DiscoverProviderModels(ctx context.Context, q *sqlc.Queries, catalog *engine.Catalog, base http.RoundTripper, user string, p engine.ProviderSettings) ([]engine.ListedModel, error) {
 	client, err := providerDiscoveryClient(ctx, q, base, user, p)
 	if err != nil {
 		return nil, err
@@ -85,7 +85,7 @@ func DiscoverProviderModels(ctx context.Context, q *sqlc.Queries, base http.Roun
 			p.APIKey = saved.ApiKey
 		}
 	}
-	models, err := engine.ListAccountProviderModels(ctx, client, p)
+	models, err := engine.ListAccountProviderModels(ctx, catalog, client, p)
 	if errors.Is(err, publichttp.ErrNotPublic) {
 		return nil, ErrDenied
 	}
@@ -106,9 +106,9 @@ func DiscoverProviderModels(ctx context.Context, q *sqlc.Queries, base http.Roun
 }
 
 // ProbeProvider validates a proposed endpoint and lists its models when requested.
-func ProbeProvider(ctx context.Context, q *sqlc.Queries, base http.RoundTripper, user string, p engine.ProviderSettings, discover bool) ([]engine.ListedModel, error) {
+func ProbeProvider(ctx context.Context, q *sqlc.Queries, catalog *engine.Catalog, base http.RoundTripper, user string, p engine.ProviderSettings, discover bool) ([]engine.ListedModel, error) {
 	if discover {
-		return DiscoverProviderModels(ctx, q, base, user, p)
+		return DiscoverProviderModels(ctx, q, catalog, base, user, p)
 	}
 	_, err := providerDiscoveryClient(ctx, q, base, user, p)
 	return nil, err

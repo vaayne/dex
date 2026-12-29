@@ -533,13 +533,13 @@ func TestAccountOAREphemeralTaskDeliveryAndTools(t *testing.T) {
 		Origin:       "",
 		AccountGrant: deliveryGrant,
 	}
-	if _, _, err := chat.cliDispatchScope(ctx, q, wakeReq, *auth.CLI); err != nil {
+	if _, _, err := chat.cliDispatchScope(ctx, q, wakeReq, *auth.CLI, true); err != nil {
 		t.Fatalf("first-turn OAR task_wake cliDispatchScope failed: %v", err)
 	}
 	// Empty Origin with non-task_wake EntryKind must be rejected (no generic allow).
 	badKindReq := wakeReq
 	badKindReq.EntryKind = "dex.user"
-	if _, _, err := chat.cliDispatchScope(ctx, q, badKindReq, *auth.CLI); !errors.Is(err, ErrDenied) {
+	if _, _, err := chat.cliDispatchScope(ctx, q, badKindReq, *auth.CLI, true); !errors.Is(err, ErrDenied) {
 		t.Fatalf("empty origin with dex.user should be denied, got: %v", err)
 	}
 
@@ -638,7 +638,7 @@ func TestAccountOAREphemeralTaskDeliveryAndTools(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := chat.cliDispatchScope(ctx, q, wakeReq, *auth.CLI); !errors.Is(err, ErrDenied) {
+	if _, _, err := chat.cliDispatchScope(ctx, q, wakeReq, *auth.CLI, true); !errors.Is(err, ErrDenied) {
 		t.Fatalf("demoted admin cliDispatchScope = %v, want ErrDenied", err)
 	}
 	for _, rid := range []string{"", ephemeralID} {

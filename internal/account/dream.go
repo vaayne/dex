@@ -42,6 +42,9 @@ func checkDreamReceipt(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, 
 }
 
 func (c *Chat) PinDream(ctx context.Context, q *sqlc.Queries, conv sqlc.Session) (session.AccountWebGrant, error) {
+	if conv.UserID != c.user || conv.AbortPending != 0 {
+		return session.AccountWebGrant{}, ErrDenied
+	}
 	epoch, err := accountAdminEpoch(ctx, q, c.user)
 	if err != nil {
 		return session.AccountWebGrant{}, err
@@ -53,9 +56,15 @@ func (c *Chat) PinDream(ctx context.Context, q *sqlc.Queries, conv sqlc.Session)
 	if bot.OwnerID != c.user {
 		return session.AccountWebGrant{}, ErrDenied
 	}
-	grant, err := c.PinWeb(ctx, q, conv, "", false)
-	grant.DreamEpoch = &epoch
-	return grant, err
+	ref, input, err := resolveSessionInput(ctx, q, c.user, conv)
+	if err != nil {
+		return session.AccountWebGrant{}, err
+	}
+	input, err = c.pinSessionInput(ctx, q, conv, ref, input)
+	if err != nil {
+		return session.AccountWebGrant{}, err
+	}
+	return session.AccountWebGrant{Options: input.Options, Grant: input.ChatGrant, DreamEpoch: &epoch}, nil
 }
 
 func checkDream(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, id string, pinned session.AccountWebGrant) error {
@@ -85,6 +94,14 @@ func checkDream(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, id stri
 		return ErrDenied
 	}
 	if err != nil {
+		return err
+	}
+	if pinned.Options.CLI {
+		var auth chatAuthorization
+		if err := json.Unmarshal([]byte(pinned.Grant), &auth); err != nil || auth.CLI == nil {
+			return ErrDenied
+		}
+		_, err := auth.CLI.provider(ctx, q, conv.UserID, runtime)
 		return err
 	}
 	return authorizeChatModel(ctx, q, conv.UserID, runtime, pinned.Options.Model, pinned.Grant)

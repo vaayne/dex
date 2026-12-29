@@ -243,20 +243,31 @@ func (h *handler) WithdrawMessage(ctx context.Context, req api.WithdrawMessageRe
 	var m session.WithdrawnMessage
 	var err error
 	if user := accountID(ctx); user != "" {
-		chat, err := h.AccountChat(user)
-		if err != nil {
-			return nil, err
-		}
-		m, err = chat.WithdrawSessionInput(ctx, req.BotId, req.SessionId, req.MessageId)
-		if errors.Is(err, sql.ErrNoRows) {
-			if _, aErr := sqlc.New(h.AccountDB).AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{
-				UserID: user, BotID: req.BotId, SessionID: req.SessionId,
-			}); aErr == nil {
-				m, err = h.Sessions.Withdraw(ctx, req.BotId, req.SessionId, req.MessageId)
+		if _, aErr := sqlc.New(h.AccountDB).AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{
+			UserID: user, BotID: req.BotId, SessionID: req.SessionId,
+		}); aErr != nil {
+			if errors.Is(aErr, sql.ErrNoRows) {
+				return nil, sql.ErrNoRows
 			}
+			return nil, aErr
+		}
+		receiptID := session.AccountWebReceiptID(user, req.SessionId, req.MessageId)
+		m, err = h.Sessions.Withdraw(ctx, req.BotId, req.SessionId, receiptID)
+		if errors.Is(err, session.ErrNotFound) && receiptID != req.MessageId {
+			m, err = h.Sessions.Withdraw(ctx, req.BotId, req.SessionId, req.MessageId)
+		}
+		if errors.Is(err, session.ErrNotFound) {
+			chat, cErr := h.AccountChat(user)
+			if cErr != nil {
+				return nil, cErr
+			}
+			m, err = chat.WithdrawSessionInput(ctx, req.BotId, req.SessionId, req.MessageId)
 		}
 		if err != nil {
 			return nil, err
+		}
+		if m.ID == receiptID {
+			m.ID = req.MessageId
 		}
 		h.Changes.PublishFor(user, change.TopicSessions, change.TopicBoard)
 	} else {

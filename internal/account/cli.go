@@ -149,7 +149,7 @@ func (c *Chat) pinCLI(ctx context.Context, q *sqlc.Queries, s sqlc.Session, ref 
 	return nil
 }
 
-func (c *Chat) cliDispatchScope(ctx context.Context, q *sqlc.Queries, request engine.CLIRequest, a cliAuthorization) (sqlc.Session, sqlc.Provider, error) {
+func (c *Chat) cliDispatchScope(ctx context.Context, q *sqlc.Queries, request engine.CLIRequest, a cliAuthorization, checkCwd bool) (sqlc.Session, sqlc.Provider, error) {
 	target := request.Target
 	if target == nil || target.Model != a.Model || target.RunnerID != a.Runner.ID ||
 		(a.Cwd != "" && target.Cwd != a.Cwd) || len(request.Attachments) != 0 {
@@ -190,11 +190,13 @@ func (c *Chat) cliDispatchScope(ctx context.Context, q *sqlc.Queries, request en
 	if binding != a.Runner || cliGrant != a.cliRunner() {
 		return s, sqlc.Provider{}, ErrDenied
 	}
-	if a.Cwd != "" && cwd != a.Cwd {
-		return s, sqlc.Provider{}, ErrDenied
-	}
-	if a.Cwd == "" && target.Cwd != cwd {
-		return s, sqlc.Provider{}, ErrDenied
+	if checkCwd {
+		if a.Cwd != "" && cwd != a.Cwd {
+			return s, sqlc.Provider{}, ErrDenied
+		}
+		if a.Cwd == "" && target.Cwd != cwd {
+			return s, sqlc.Provider{}, ErrDenied
+		}
 	}
 	switch request.Origin {
 	case "dream":
@@ -253,12 +255,13 @@ func (c *Chat) runCLITurn(ctx context.Context, request engine.CLIRequest, stream
 		return "", ErrDenied.Error()
 	}
 	a := *grant.CLI
-	s, provider, err := c.cliDispatchScope(ctx, c.q, request, a)
+	s, provider, err := c.cliDispatchScope(ctx, c.q, request, a, true)
 	if err != nil {
 		return "", ErrDenied.Error()
 	}
+	var dispatched atomic.Bool
 	check := func(ctx context.Context) error {
-		_, _, err := c.cliDispatchScope(ctx, c.q, request, a)
+		_, _, err := c.cliDispatchScope(ctx, c.q, request, a, !dispatched.Load())
 		return err
 	}
 	// The native entry also makes duplicate Web request IDs in other Sessions
@@ -305,10 +308,9 @@ func (c *Chat) runCLITurn(ctx context.Context, request engine.CLIRequest, stream
 	}
 
 	var hooks engine.CLITurnHooks
-	var dispatched atomic.Bool
 	hooks.BeforeInput = func(ctx context.Context) error {
 		err := c.writeControl(ctx, func(q *sqlc.Queries) error {
-			if _, _, err := c.cliDispatchScope(ctx, q, request, a); err != nil {
+			if _, _, err := c.cliDispatchScope(ctx, q, request, a, true); err != nil {
 				return err
 			}
 			n, err := q.CreateOperation(ctx, sqlc.CreateOperationParams{
@@ -364,7 +366,7 @@ func (c *Chat) runCLITurn(ctx context.Context, request engine.CLIRequest, stream
 			Source:       request.Source,
 			Child:        s.ParentID.Valid,
 			FrontDesk:    s.ChannelKey == session.MainKey && !s.ParentID.Valid,
-			ReportToMain: !s.ParentID.Valid && s.ChannelKey != session.MainKey,
+			ReportToMain: !s.ParentID.Valid && s.ChannelKey != session.MainKey && !strings.HasPrefix(request.Origin, engine.IndependentRequestOrigin),
 		}
 		if request.Origin == "task" {
 			cliInput.TaskDelivery = true
@@ -413,7 +415,7 @@ func (c *Chat) runCLITurn(ctx context.Context, request engine.CLIRequest, stream
 	write, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 	err = c.writeControl(write, func(q *sqlc.Queries) error {
-		if _, _, err := c.cliDispatchScope(write, q, request, a); err != nil {
+		if _, _, err := c.cliDispatchScope(write, q, request, a, !dispatched.Load()); err != nil {
 			answer, failure = "", ErrDenied.Error()
 		}
 		if !dispatched.Load() {
@@ -451,7 +453,7 @@ func (c *Chat) runCLITurn(ctx context.Context, request engine.CLIRequest, stream
 
 func (c *Chat) recordLocalCLIBinding(ctx context.Context, request engine.CLIRequest, a cliAuthorization, pin engine.CLIBinding, externalID string) error {
 	return c.writeControl(ctx, func(q *sqlc.Queries) error {
-		s, p, err := c.cliDispatchScope(ctx, q, request, a)
+		s, p, err := c.cliDispatchScope(ctx, q, request, a, false)
 		if err != nil {
 			return err
 		}

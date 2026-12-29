@@ -29,7 +29,7 @@ func (h *accountHandler) ListProviderModels(ctx context.Context, req api.ListPro
 		}
 		return providerModelsView(b.Api, h.Settings.ListDirectoryModels(dirID, b.Api)), nil
 	}
-	models, err := account.DiscoverProviderModels(ctx, sqlc.New(h.AccountDB), h.AccountProviderTransport, accountID(ctx), engine.ProviderSettings{
+	models, err := account.DiscoverProviderModels(ctx, sqlc.New(h.AccountDB), h.Settings.Catalog(), h.AccountProviderTransport, accountID(ctx), engine.ProviderSettings{
 		ID: deref(b.ProviderId), API: b.Api, BaseURL: strings.TrimSpace(deref(b.BaseUrl)), APIKey: strings.TrimSpace(deref(b.ApiKey)),
 	})
 	switch {
@@ -122,6 +122,9 @@ func (h *accountHandler) SetProviderGroups(ctx context.Context, req api.SetProvi
 	for _, group := range *req.Body {
 		for _, id := range group.Members {
 			p, err := q.GetOwnedAccountProvider(ctx, sqlc.GetOwnedAccountProviderParams{ID: id, UserID: user})
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
 			if err != nil {
 				return nil, err
 			}

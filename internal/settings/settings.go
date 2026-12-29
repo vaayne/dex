@@ -236,6 +236,14 @@ func (s *Service) SearchModelTemplates(query string, limit int) []engine.ModelTe
 	return s.catalog.SearchModelTemplates(query, limit)
 }
 
+// Catalog returns the shared model capability catalog.
+func (s *Service) Catalog() *engine.Catalog {
+	if s == nil {
+		return nil
+	}
+	return s.catalog
+}
+
 // CheckModel reports pending discovery separately from an invalid selection.
 func (s *Service) CheckModel(ctx context.Context, provider, modelID string) error {
 	_, err := s.ResolveModel(ctx, provider, modelID, "")

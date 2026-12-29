@@ -435,8 +435,8 @@ WHERE p.id = sqlc.arg(id) AND u.id = sqlc.arg(user_id) AND u.disabled_at IS NULL
 -- name: DeleteOwnedAccountProvider :one
 DELETE FROM providers WHERE providers.id = sqlc.arg(id) AND owner_id = sqlc.arg(user_id)
   AND (
-    api IN ('openai-completions','openai-responses','anthropic-messages')
-    OR (api = 'oar' AND runner_id NOT IN ('', 'local'))
+    api IN ('openai-completions','openai-responses','anthropic-messages','google-generative-ai')
+    OR (api = 'oar' AND (runner_id NOT IN ('', 'local') OR EXISTS (SELECT 1 FROM users WHERE users.id = sqlc.arg(user_id) AND role = 'admin' AND disabled_at IS NULL)))
   )
   AND EXISTS (SELECT 1 FROM users WHERE users.id = sqlc.arg(user_id) AND disabled_at IS NULL)
 RETURNING created_at;

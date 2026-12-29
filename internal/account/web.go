@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"strings"
 
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
@@ -56,7 +57,7 @@ func (c *Chat) SubmitSession(ctx context.Context, s sqlc.Session, input engine.I
 	}
 	input.Options = resolved.Options
 	input.ChatGrant = resolved.ChatGrant
-	input.ReportToMain = resolved.ReportToMain
+	input.ReportToMain = resolved.ReportToMain && !strings.HasPrefix(input.Origin, engine.IndependentRequestOrigin)
 	return c.bots.Submit(ctx, convRef, input)
 }
 

@@ -76,7 +76,11 @@ func (s *Service) Withdraw(ctx context.Context, botID string, sessionID int64, i
 		case s.engine != nil:
 			outcome, err = s.engine.Withdraw(ctx, engine.Ref{BotID: botID, ID: conv.ExecutionID.Int64}, id)
 		case s.accountTasks != nil && s.accountTasks.Withdraw != nil:
-			outcome, err = s.accountTasks.Withdraw(ctx, conv, id)
+			requestID := id
+			if binding, bErr := s.q.AccountWebInput(ctx, sqlc.AccountWebInputParams{ID: id, SessionID: conv.ID, UserID: conv.UserID}); bErr == nil && binding.RequestID != "" {
+				requestID = binding.RequestID
+			}
+			outcome, err = s.accountTasks.Withdraw(ctx, conv, requestID)
 		default:
 			outcome = engine.NotAdmitted
 		}
