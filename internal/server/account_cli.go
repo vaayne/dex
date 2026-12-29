@@ -82,6 +82,7 @@ func (h *accountHandler) savePersonalCLIProvider(ctx context.Context, req api.Se
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
+	h.refreshAccountProviders(ctx, user)
 	h.Changes.PublishFor(user, change.TopicSettings, change.TopicSessions)
 	return api.SetProvider200JSONResponse(providerView(settings.Provider{
 		ID: p.ID, Name: p.Name, API: p.Api, Args: p.Args, RunnerID: p.RunnerID, Models: models, ModelCount: len(models),

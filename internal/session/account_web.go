@@ -13,6 +13,8 @@ import (
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/runner"
+	"github.com/vaayne/dex/internal/runner/outbound"
 	"github.com/vaayne/dex/internal/task"
 )
 
@@ -28,6 +30,7 @@ type AccountWebExecution struct {
 	LegacyPin        func(context.Context, *sqlc.Queries, sqlc.Session) (AccountWebGrant, error)
 	Submit           func(context.Context, sqlc.Session, engine.Input) (*engine.Submission, error)
 	CheckHostMonitor func(context.Context, *sqlc.Queries, sqlc.Session, AccountWebGrant) error
+	RunnerOffline    func(ctx context.Context, botID, runnerID string) bool
 	RunHostMonitor   func(context.Context, sqlc.Session, AccountWebGrant, string, map[string]string, bool, func(context.Context) error) (string, bool, error)
 }
 
@@ -209,6 +212,36 @@ func (s *Service) saveAccountWeb(ctx context.Context, user, bot string, id int64
 	return nil
 }
 
+func (s *Service) checkAccountRunnerOnline(ctx context.Context, conv sqlc.Session, createdAt int64) error {
+	runnerID := conv.RunnerID
+	if runnerID == "" {
+		if b, bErr := s.q.GetBot(ctx, conv.BotID); bErr == nil {
+			runnerID = b.RunnerID
+		}
+	}
+	if runnerID == "" || runnerID == runner.LocalID {
+		return nil
+	}
+	if err := runner.CheckRunnerAccess(ctx, s.q, conv.BotID, runnerID); err != nil {
+		return err
+	}
+	changedAt, pErr := s.q.GetRunnerPairingTime(ctx, sqlc.GetRunnerPairingTimeParams{
+		RunnerID: runnerID, CreatedAt: createdAt,
+	})
+	switch {
+	case errors.Is(pErr, sql.ErrNoRows):
+	case pErr != nil:
+		return pErr
+	case changedAt > createdAt:
+		return errRunnerPairingChanged
+	case s.accountWeb.RunnerOffline != nil && s.accountWeb.RunnerOffline(ctx, conv.BotID, runnerID):
+		s.showRunnerWait(conv.ID, &s.sessionGate(conv.ID).queuedOffline, true)
+		return outbound.ErrOffline
+	}
+	s.showRunnerWait(conv.ID, &s.sessionGate(conv.ID).queuedOffline, false)
+	return nil
+}
+
 func (s *Service) checkAccountWeb(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, id, grant string) error {
 	var pinned AccountWebGrant
 	if err := json.Unmarshal([]byte(grant), &pinned); err != nil {
@@ -242,7 +275,10 @@ func (s *Service) admitAccountWeb(parent context.Context, pending sqlc.ListPendi
 		if err := checkAdmission(ctx, s.q, current.ID); err != nil {
 			return err
 		}
-		return s.checkAccountWeb(ctx, s.q, conv, current.ID, binding.Grant)
+		if err := s.checkAccountWeb(ctx, s.q, conv, current.ID, binding.Grant); err != nil {
+			return err
+		}
+		return s.checkAccountRunnerOnline(ctx, conv, current.CreatedAt)
 	}
 	if err := check(ctx); err != nil {
 		return s.accountTaskAdmissionError(parent, current.ID, err)

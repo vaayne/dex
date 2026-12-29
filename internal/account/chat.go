@@ -52,6 +52,8 @@ type Chat struct {
 	reloadCancel  context.CancelFunc
 	reloadDone    chan struct{}
 	cliRuntime    sync.Map // engine.Ref to the authorization of its active CLI handle
+	e2bMu         sync.Mutex
+	e2bOverrides  map[string]runner.Handle
 }
 
 func OpenChat(conn *sql.DB, root, user string) (*Chat, error) {
@@ -422,10 +424,20 @@ func (c *Chat) Close(ctx context.Context) error {
 		c.reloadCancel()
 		<-c.reloadDone
 	}
-	if err := c.bots.Close(ctx); err != nil {
-		return err
+	var closeErr error
+	c.e2bMu.Lock()
+	for k, h := range c.e2bOverrides {
+		if err := h.Close(ctx); err != nil {
+			closeErr = errors.Join(closeErr, err)
+			continue
+		}
+		delete(c.e2bOverrides, k)
 	}
-	return c.artifacts.Close()
+	c.e2bMu.Unlock()
+	if err := c.bots.Close(ctx); err != nil {
+		return errors.Join(closeErr, err)
+	}
+	return errors.Join(closeErr, c.artifacts.Close())
 }
 
 // MaskVault redacts Vault secret values for the user's workspace on bot.

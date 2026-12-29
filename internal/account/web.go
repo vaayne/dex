@@ -9,6 +9,7 @@ import (
 
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/session"
 	"github.com/vaayne/dex/internal/task"
 )
@@ -54,6 +55,23 @@ func (c *Chat) SubmitSession(ctx context.Context, s sqlc.Session, input engine.I
 	convRef, err := c.conversation(ctx, ref.BotID, s)
 	if err != nil {
 		return nil, err
+	}
+	if !input.CLI && c.hostEnvs != nil {
+		runnerID := s.RunnerID
+		if runnerID == "" {
+			if b, bErr := c.q.GetBot(ctx, s.BotID); bErr == nil {
+				runnerID = b.RunnerID
+			}
+		}
+		if runnerID != "" && runnerID != runner.LocalID {
+			if row, rErr := c.q.GetRunner(ctx, runnerID); rErr == nil && row.Kind == string(runner.KindSSH) {
+				handle, hErr := c.openHostHandle(ctx, s.BotID, runnerID)
+				if hErr != nil {
+					return nil, hErr
+				}
+				_ = handle.Close(context.WithoutCancel(ctx))
+			}
+		}
 	}
 	input.Options = resolved.Options
 	if input.CLI && input.ModelSuffix != session.ChannelReplySuffix {

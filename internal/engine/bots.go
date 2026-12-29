@@ -1535,6 +1535,11 @@ func (a *Bots) StageAttachment(ctx context.Context, caller TaskContext, attachme
 	})
 }
 
+// StageAttachmentToHandle stages attachment into the caller-managed runner handle.
+func (a *Bots) StageAttachmentToHandle(ctx context.Context, botID string, h runner.Handle, attachment Attachment) error {
+	return a.stageAttachments(ctx, botID, h, h.Workspace(), []Attachment{attachment})
+}
+
 // ResolveProjectPath validates and normalizes a project path inside an execution environment of
 // the bot. An empty runnerID selects the bot's own environment.
 func (a *Bots) ResolveProjectPath(ctx context.Context, botID, runnerID, raw string) (string, error) {

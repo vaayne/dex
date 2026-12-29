@@ -231,7 +231,11 @@ func (s *SetupService) save(ctx context.Context, botID string, cfg Config, pairi
 		}
 		if err == nil && owner.ID != botID {
 			if db.ChannelWorkspaceGrant(ctx) != "" {
-				return ErrCredentialInUse
+				cur, curErr := q.GetBot(ctx, botID)
+				own, ownErr := q.GetBot(ctx, owner.ID)
+				if curErr != nil || ownErr != nil || cur.OwnerID != own.OwnerID {
+					return ErrCredentialInUse
+				}
 			}
 			return fmt.Errorf("%w: feishu is used by bot %q (%s)", ErrCredentialInUse, owner.Name, owner.ID)
 		}

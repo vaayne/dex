@@ -54,12 +54,22 @@ func (h *accountHandler) GetProviderQuota(ctx context.Context, req api.GetProvid
 	return api.GetProviderQuota200JSONResponse{Windows: []engine.CLIQuotaWindow{}}, nil
 }
 
+func (h *accountHandler) refreshAccountProviders(ctx context.Context, user string) {
+	if h.AccountChat == nil {
+		return
+	}
+	if chat, err := h.AccountChat(user); err == nil {
+		_ = chat.RefreshProviders(ctx)
+	}
+}
+
 func (h *accountHandler) DeleteProvider(ctx context.Context, req api.DeleteProviderRequestObject) (api.DeleteProviderResponseObject, error) {
 	user := accountID(ctx)
 	if err := account.DeleteProvider(ctx, h.AccountDB, user, req.ProviderId); err != nil {
 		return nil, err
 	}
 	h.providerErrors.Delete(req.ProviderId)
+	h.refreshAccountProviders(ctx, user)
 	h.Changes.PublishFor(user, change.TopicSettings)
 	return api.DeleteProvider200JSONResponse(ok), nil
 }
@@ -123,7 +133,7 @@ func (h *accountHandler) SetProviderGroups(ctx context.Context, req api.SetProvi
 		for _, id := range group.Members {
 			p, err := q.GetOwnedAccountProvider(ctx, sqlc.GetOwnedAccountProviderParams{ID: id, UserID: user})
 			if errors.Is(err, sql.ErrNoRows) {
-				continue
+				return nil, sql.ErrNoRows
 			}
 			if err != nil {
 				return nil, err

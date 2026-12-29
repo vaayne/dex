@@ -220,6 +220,13 @@ func (s *MCPStore) write(ctx context.Context, botID, name string, c serverConfig
 			}
 		}
 	}
+	if strings.HasSuffix(c.URL, "?"+hiddenMCPValue) {
+		base, query, found := strings.Cut(previous.URL, "?")
+		if !found || c.URL != base+"?"+hiddenMCPValue {
+			return fmt.Errorf("%w: no stored query for this URL", ErrInvalidInput)
+		}
+		c.URL = base + "?" + query
+	}
 	if s.account != "" && previous.URL != "" && previous.URL != c.URL {
 		for _, value := range c.Headers {
 			if value == hiddenMCPValue {
@@ -232,13 +239,6 @@ func (s *MCPStore) write(ctx context.Context, botID, name string, c serverConfig
 	}
 	if err := keepMCPValues(c.Headers, previous.Headers); err != nil {
 		return err
-	}
-	if strings.HasSuffix(c.URL, "?"+hiddenMCPValue) {
-		base, query, found := strings.Cut(previous.URL, "?")
-		if !found || c.URL != base+"?"+hiddenMCPValue {
-			return fmt.Errorf("%w: no stored query for this URL", ErrInvalidInput)
-		}
-		c.URL = base + "?" + query
 	}
 	if err := validateMCPOAuth(c); err != nil {
 		return err

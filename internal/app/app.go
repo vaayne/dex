@@ -519,6 +519,9 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			return chat.SubmitWeb(ctx, conv, input)
 		},
 		CheckHostMonitor: account.CheckHostMonitor,
+		RunnerOffline: func(ctx context.Context, botID, runnerID string) bool {
+			return envs.Status(ctx, botID, runnerID) == "offline"
+		},
 		RunHostMonitor: func(ctx context.Context, conv sqlc.Session, grant session.AccountWebGrant, command string, vars map[string]string, all bool, verify func(context.Context) error) (string, bool, error) {
 			chat, err := chats.For(conv.UserID)
 			if err != nil {

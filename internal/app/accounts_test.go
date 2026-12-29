@@ -41,6 +41,19 @@ func TestUserOpensAccountDatabaseWithoutLegacyServices(t *testing.T) {
 	defer instance.Close()
 	srv := httptest.NewServer(instance.Handler())
 	defer srv.Close()
+	conn, err := db.Open(ctx, filepath.Join(root, "control.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	memberCode, err := account.Create(ctx, conn, "owner", "Member", "user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	memberToken, err := account.Claim(ctx, conn, memberCode)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, test := range []struct {
 		key, path string
 		status    int
@@ -55,7 +68,8 @@ func TestUserOpensAccountDatabaseWithoutLegacyServices(t *testing.T) {
 		{token, "/api/bots/default/sessions/main", http.StatusOK},
 		{token, "/api/tasks", http.StatusOK},
 		{token, "/api/automations", http.StatusOK},
-		{token, "/api/settings/preview", http.StatusForbidden},
+		{token, "/api/settings/preview", http.StatusOK},
+		{memberToken, "/api/settings/preview", http.StatusForbidden},
 		{token, "/api/models", http.StatusOK},
 	} {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+test.path, nil)

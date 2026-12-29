@@ -171,6 +171,12 @@ func (c *Chat) copyArtifact(ctx context.Context, call engine.TaskContext, args s
 		return session.ArtifactGetResult{}, err
 	}
 	att, err := c.artifacts.CopyToUploads(args.ID, args.Version, call.BotID, func(att engine.Attachment) error {
+		if handle, _, hErr := c.openHostTool(ctx, call); hErr == nil {
+			defer func() { _ = handle.Close(context.WithoutCancel(ctx)) }()
+			if handle.Kind() != runner.KindLocal {
+				return c.bots.StageAttachmentToHandle(ctx, call.BotID, handle, att)
+			}
+		}
 		return c.bots.StageAttachment(ctx, call, att)
 	})
 	if err != nil {

@@ -308,9 +308,11 @@ func (h *accountHandler) UpdateBot(ctx context.Context, req api.UpdateBotRequest
 					return nil, err
 				}
 				if enrollment != "" {
-					cwd, err = h.Runners.ResolvePersonalProject(ctx, user, runnerID, enrollment, *workdir.Path)
-					if err != nil {
-						return nil, err
+					if strings.TrimSpace(*workdir.Path) != "" {
+						cwd, err = h.Runners.ResolvePersonalProject(ctx, user, runnerID, enrollment, *workdir.Path)
+						if err != nil {
+							return nil, err
+						}
 					}
 					key := sqlc.AccountRunnerWorkspaceParams{UserID: user, BotID: current.ID, RunnerID: runnerID, RunnerEnrollment: enrollment}
 					if _, err := q.AccountRunnerWorkspace(ctx, key); errors.Is(err, sql.ErrNoRows) {
@@ -323,7 +325,7 @@ func (h *accountHandler) UpdateBot(ctx context.Context, req api.UpdateBotRequest
 						} else {
 							workspace, err = h.Runners.CreatePersonalWorkspace(ctx, user, runnerID, enrollment, runtime)
 						}
-						if err != nil {
+						if err != nil && (!errors.Is(err, runner.ErrUnavailable) || strings.TrimSpace(*workdir.Path) != "") {
 							return nil, err
 						}
 					} else if err != nil {
@@ -374,6 +376,13 @@ func (h *accountHandler) UpdateBot(ctx context.Context, req api.UpdateBotRequest
 	}
 	if setWorkdir {
 		if runnerID != current.RunnerID {
+			curBot, err := q.GetBot(ctx, current.ID)
+			if err != nil {
+				return nil, err
+			}
+			if curBot.RunnerSandboxID != "" {
+				return nil, engine.ErrSandboxLoss
+			}
 			unknown, err := q.CountDefaultSessionUnknownProcesses(ctx, current.ID)
 			if err != nil {
 				return nil, err
@@ -423,6 +432,14 @@ func (h *accountHandler) UpdateBot(ctx context.Context, req api.UpdateBotRequest
 	}
 	if avatar.Valid && avatar.String != bot.AvatarUpload {
 		if err := q.DeleteBotAvatarImage(ctx, row.ID); err != nil {
+			return nil, err
+		}
+	}
+	if setWorkdir && runnerID != current.RunnerID {
+		if err := q.ClearDefaultSessionCwd(ctx, current.ID); err != nil {
+			return nil, err
+		}
+		if err := q.ClearDefaultAutomationCwd(ctx, current.ID); err != nil {
 			return nil, err
 		}
 	}
@@ -642,11 +659,7 @@ func (h *accountHandler) SetProvider(ctx context.Context, req api.SetProviderReq
 	} else {
 		h.providerErrors.Delete(row.ID)
 	}
-	if discover && requester(ctx).role == "admin" && h.AccountChat != nil {
-		if chat, chatErr := h.AccountChat(user); chatErr == nil {
-			_ = chat.RefreshProviders(ctx)
-		}
-	}
+	h.refreshAccountProviders(ctx, user)
 	h.Changes.PublishFor(user, change.TopicSettings)
 	return api.SetProvider200JSONResponse(providerView(saved)), nil
 }
@@ -755,6 +768,7 @@ func (h *accountHandler) saveAdminEnhancedProvider(ctx context.Context, req api.
 		SessionTokenSet: row.Column10 != 0,
 	}
 	h.providerErrors.Delete(row.ID)
+	h.refreshAccountProviders(ctx, user)
 	h.Changes.PublishFor(user, change.TopicSettings)
 	return api.SetProvider200JSONResponse(providerView(saved)), nil
 }
@@ -790,6 +804,7 @@ func (h *accountHandler) ListRunners(ctx context.Context, _ api.ListRunnersReque
 				if h.Runners.CheckPersonalSession(ctx, user, r.ID, client) == nil {
 					view.Runner = &api.RunnerStatus{
 						Online: true, Os: optional(info.OS), Arch: optional(info.Arch), Version: optional(info.Version),
+						CanSelfUpdate: new(info.CanSelfUpdate), SelfUpdateReason: optional(info.SelfUpdateReason),
 						ReportsResources: new(info.HasCapability(outbound.CapResources)), Generation: new(client.Generation()),
 					}
 				}
@@ -800,7 +815,7 @@ func (h *accountHandler) ListRunners(ctx context.Context, _ api.ListRunnersReque
 	return out, nil
 }
 func validAccountRunner(r *api.RunnerInput) bool {
-	return r != nil && r.Kind == api.RunnerKindRunner && strings.TrimSpace(r.Name) != "" && r.Secret == nil && r.Config == nil &&
+	return r != nil && r.Kind == api.RunnerKindRunner && strings.TrimSpace(r.Name) != "" && r.Secret == nil && (r.Config == nil || *r.Config == (api.RunnerConfig{})) &&
 		utf8.RuneCountInString(strings.TrimSpace(deref(r.Description))) <= 500
 }
 func (h *accountHandler) CreateRunner(ctx context.Context, req api.CreateRunnerRequestObject) (api.CreateRunnerResponseObject, error) {

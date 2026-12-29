@@ -229,7 +229,9 @@ func (g runnerGrant) check(ctx context.Context, q *sqlc.Queries, owner string) e
 func (c *Chat) SetSessionLocation(ctx context.Context, machines *runner.Runners, bot string, id int64, location SessionLocation) error {
 	selected := strings.TrimSpace(location.Runner)
 	if location.SwitchRunner && selected == "" {
-		return ErrDenied
+		if _, err := accountAdminEpoch(ctx, c.q, c.user); err != nil {
+			return ErrDenied
+		}
 	}
 	if strings.EqualFold(selected, runner.LocalID) {
 		selected = runner.LocalID
@@ -292,7 +294,31 @@ func (c *Chat) SetSessionLocation(ctx context.Context, machines *runner.Runners,
 	}
 	var pinned runnerGrant
 	var path, newWorkspace string
-	if selected == runner.LocalID {
+	if selected == "" {
+		defaultHost, err := c.defaultHostRunner(ctx, c.q, prev)
+		if err != nil {
+			return err
+		}
+		pinned = defaultHost
+		if strings.TrimSpace(location.Cwd) != "" {
+			if pinned.ID == runner.LocalID {
+				path, err = c.resolveLocalProject(ctx, ref.BotID, location.Cwd)
+				if err != nil {
+					return err
+				}
+			} else if pinned.HostRevision != "" && c.hostEnvs != nil {
+				handle, err := c.hostEnvs.Open(ctx, bot, pinned.ID)
+				if err != nil {
+					return err
+				}
+				defer func() { _ = handle.Close(context.WithoutCancel(ctx)) }()
+				path, err = runner.ResolveProjectPath(ctx, handle, location.Cwd)
+				if err != nil {
+					return err
+				}
+			}
+		}
+	} else if selected == runner.LocalID {
 		epoch, err := accountAdminEpoch(ctx, c.q, c.user)
 		if err != nil {
 			return err
@@ -322,6 +348,12 @@ func (c *Chat) SetSessionLocation(ctx context.Context, machines *runner.Runners,
 		}
 	} else {
 		digest, err := runner.PersonalEnrollment(ctx, c.q, c.user, selected)
+		if errors.Is(err, sql.ErrNoRows) {
+			if _, rErr := c.q.GetRunner(ctx, selected); errors.Is(rErr, sql.ErrNoRows) {
+				return engine.ErrInvalidInput
+			}
+			return ErrDenied
+		}
 		if errors.Is(err, runner.ErrRunnerCredential) {
 			return ErrDenied
 		}
@@ -373,6 +405,9 @@ func (c *Chat) SetSessionLocation(ctx context.Context, machines *runner.Runners,
 			}
 		}
 		storedRunner, enrollment := selected, pinned.Enrollment
+		if selected == "" {
+			enrollment = ""
+		}
 		if !location.SwitchRunner {
 			storedRunner, enrollment = prev.RunnerID, previousBinding.Enrollment
 		}

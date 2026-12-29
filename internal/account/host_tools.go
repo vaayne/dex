@@ -43,6 +43,51 @@ func (c *Chat) SetOnePassword(ctx context.Context, input settings.OnePasswordInp
 	return c.OnePassword(ctx)
 }
 
+type borrowedHandle struct{ runner.Handle }
+
+func (borrowedHandle) Close(context.Context) error { return nil }
+
+func (c *Chat) openHostHandle(ctx context.Context, botID, runnerID string) (runner.Handle, error) {
+	if c.hostEnvs == nil {
+		return nil, ErrDenied
+	}
+	row, rErr := c.q.GetRunner(ctx, runnerID)
+	b, bErr := c.q.GetBot(ctx, botID)
+	if rErr == nil && bErr == nil && row.Kind == string(runner.KindE2B) && b.RunnerID != runnerID {
+		key := botID + "\x00" + runnerID
+		c.e2bMu.Lock()
+		h := c.e2bOverrides[key]
+		if h != nil && !runner.LeaseExpired(h) {
+			c.e2bMu.Unlock()
+			return borrowedHandle{Handle: h}, nil
+		}
+		if h != nil {
+			delete(c.e2bOverrides, key)
+		}
+		c.e2bMu.Unlock()
+		if h != nil {
+			_ = h.Close(context.WithoutCancel(ctx))
+		}
+		opened, err := c.hostEnvs.Open(ctx, botID, runnerID)
+		if err != nil {
+			return nil, err
+		}
+		c.e2bMu.Lock()
+		if c.e2bOverrides == nil {
+			c.e2bOverrides = map[string]runner.Handle{}
+		}
+		if existing := c.e2bOverrides[key]; existing != nil && !runner.LeaseExpired(existing) {
+			c.e2bMu.Unlock()
+			_ = opened.Close(context.WithoutCancel(ctx))
+			return borrowedHandle{Handle: existing}, nil
+		}
+		c.e2bOverrides[key] = opened
+		c.e2bMu.Unlock()
+		return borrowedHandle{Handle: opened}, nil
+	}
+	return c.hostEnvs.Open(ctx, botID, runnerID)
+}
+
 func (c *Chat) openHostExecutionForRunner(ctx context.Context, call engine.TaskContext, runnerID string, extra map[string]string, all bool) (env.ExecutionEnv, vault.Snapshot, func(), error) {
 	if runnerID == "" {
 		return c.openHostExecution(ctx, call, extra, all)
@@ -84,7 +129,7 @@ func (c *Chat) openHostExecutionForRunner(ctx context.Context, call engine.TaskC
 		if c.hostEnvs == nil {
 			return nil, snapshot, nil, ErrDenied
 		}
-		handle, err = c.hostEnvs.Open(ctx, s.BotID, runnerID)
+		handle, err = c.openHostHandle(ctx, s.BotID, runnerID)
 	} else if taskBinding, found, tErr := taskTemporaryBinding(ctx, c.q, s, runnerID); found || tErr != nil {
 		if tErr != nil {
 			return nil, snapshot, nil, tErr
@@ -419,7 +464,7 @@ func (c *Chat) openHostTool(ctx context.Context, call engine.TaskContext) (runne
 		if err := authorizeChatModel(ctx, c.q, s.UserID, call.BotID, call.AccountModel, call.AccountGrant); err != nil {
 			return nil, "", err
 		}
-		handle, err := c.hostEnvs.Open(ctx, s.BotID, binding.ID)
+		handle, err := c.openHostHandle(ctx, s.BotID, binding.ID)
 		if err != nil {
 			return nil, "", err
 		}
