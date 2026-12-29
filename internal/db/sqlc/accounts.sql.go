@@ -47,6 +47,9 @@ const accountRunners = `-- name: AccountRunners :many
 SELECT r.id,r.name,r.kind,r.description,r.created_at,r.updated_at FROM runners r
 LEFT JOIN resource_grants g ON g.resource_id=r.id AND g.kind='runner' AND g.revoked_at IS NULL
 WHERE r.kind='runner' AND r.cleanup_required=0
+AND NOT EXISTS (SELECT 1 FROM docker_runners d WHERE d.runner_id=r.id)
+AND (NOT EXISTS (SELECT 1 FROM docker_runner_hosts h WHERE h.runner_id=r.id)
+     OR EXISTS (SELECT 1 FROM users u WHERE u.id=?1 AND u.role='admin' AND u.disabled_at IS NULL))
 AND ((r.owner_id=?1 AND g.id IS NULL) OR (r.shareable=1 AND g.user_id=?1))
 ORDER BY r.name,r.id
 `
@@ -727,6 +730,9 @@ func (q *Queries) EditAccountBot(ctx context.Context, arg EditAccountBotParams) 
 const editAccountRunner = `-- name: EditAccountRunner :one
 UPDATE runners SET name=?1,description=coalesce(?2,description),updated_at=?3
 WHERE runners.id=?4 AND owner_id=?5 AND runners.kind='runner' AND cleanup_required=0
+AND NOT EXISTS (SELECT 1 FROM docker_runners d WHERE d.runner_id=runners.id)
+AND (NOT EXISTS (SELECT 1 FROM docker_runner_hosts h WHERE h.runner_id=runners.id)
+     OR EXISTS (SELECT 1 FROM users u WHERE u.id=?5 AND u.role='admin' AND u.disabled_at IS NULL))
 AND NOT EXISTS (SELECT 1 FROM resource_grants g WHERE g.kind='runner' AND g.resource_id=runners.id AND g.revoked_at IS NULL)
 RETURNING id,name,kind,description,created_at,updated_at
 `
@@ -1180,6 +1186,8 @@ const ownedResources = `-- name: OwnedResources :many
 SELECT 'bot' AS kind,id,name,shareable FROM bots WHERE bots.owner_id=?1 AND deleted_at IS NULL
 UNION ALL SELECT 'provider',id,name,shareable FROM providers WHERE providers.owner_id=?1 AND api IN ('openai-completions','openai-responses','anthropic-messages')
 UNION ALL SELECT 'runner',id,name,shareable FROM runners WHERE runners.owner_id=?1 AND kind='runner' AND cleanup_required=0
+AND NOT EXISTS (SELECT 1 FROM docker_runners d WHERE d.runner_id=runners.id)
+AND NOT EXISTS (SELECT 1 FROM docker_runner_hosts h WHERE h.runner_id=runners.id)
 `
 
 type OwnedResourcesRow struct {
@@ -1712,6 +1720,8 @@ func (q *Queries) ShareProvider(ctx context.Context, arg ShareProviderParams) (i
 
 const shareRunner = `-- name: ShareRunner :execrows
 UPDATE runners SET shareable=? WHERE id=? AND owner_id=? AND kind='runner' AND cleanup_required=0
+AND NOT EXISTS (SELECT 1 FROM docker_runners d WHERE d.runner_id=runners.id)
+AND NOT EXISTS (SELECT 1 FROM docker_runner_hosts h WHERE h.runner_id=runners.id)
 `
 
 type ShareRunnerParams struct {

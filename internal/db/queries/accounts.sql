@@ -307,6 +307,9 @@ RETURNING id,name,api,base_url,models,created_at,CAST(api_key<>'' AS INTEGER) AS
 SELECT r.id,r.name,r.kind,r.description,r.created_at,r.updated_at FROM runners r
 LEFT JOIN resource_grants g ON g.resource_id=r.id AND g.kind='runner' AND g.revoked_at IS NULL
 WHERE r.kind='runner' AND r.cleanup_required=0
+AND NOT EXISTS (SELECT 1 FROM docker_runners d WHERE d.runner_id=r.id)
+AND (NOT EXISTS (SELECT 1 FROM docker_runner_hosts h WHERE h.runner_id=r.id)
+     OR EXISTS (SELECT 1 FROM users u WHERE u.id=@user_id AND u.role='admin' AND u.disabled_at IS NULL))
 AND ((r.owner_id=@user_id AND g.id IS NULL) OR (r.shareable=1 AND g.user_id=@user_id))
 ORDER BY r.name,r.id;
 
@@ -318,13 +321,18 @@ RETURNING id,name,kind,description,created_at,updated_at;
 -- name: EditAccountRunner :one
 UPDATE runners SET name=@name,description=coalesce(sqlc.narg(description),description),updated_at=@now
 WHERE runners.id=@id AND owner_id=@user_id AND runners.kind='runner' AND cleanup_required=0
+AND NOT EXISTS (SELECT 1 FROM docker_runners d WHERE d.runner_id=runners.id)
+AND (NOT EXISTS (SELECT 1 FROM docker_runner_hosts h WHERE h.runner_id=runners.id)
+     OR EXISTS (SELECT 1 FROM users u WHERE u.id=@user_id AND u.role='admin' AND u.disabled_at IS NULL))
 AND NOT EXISTS (SELECT 1 FROM resource_grants g WHERE g.kind='runner' AND g.resource_id=runners.id AND g.revoked_at IS NULL)
 RETURNING id,name,kind,description,created_at,updated_at;
 
 -- name: OwnedResources :many
 SELECT 'bot' AS kind,id,name,shareable FROM bots WHERE bots.owner_id=@user_id AND deleted_at IS NULL
 UNION ALL SELECT 'provider',id,name,shareable FROM providers WHERE providers.owner_id=@user_id AND api IN ('openai-completions','openai-responses','anthropic-messages')
-UNION ALL SELECT 'runner',id,name,shareable FROM runners WHERE runners.owner_id=@user_id AND kind='runner' AND cleanup_required=0;
+UNION ALL SELECT 'runner',id,name,shareable FROM runners WHERE runners.owner_id=@user_id AND kind='runner' AND cleanup_required=0
+AND NOT EXISTS (SELECT 1 FROM docker_runners d WHERE d.runner_id=runners.id)
+AND NOT EXISTS (SELECT 1 FROM docker_runner_hosts h WHERE h.runner_id=runners.id);
 
 -- name: ShareBot :execrows
 UPDATE bots SET shareable=? WHERE id=? AND owner_id=? AND deleted_at IS NULL;
@@ -333,7 +341,9 @@ UPDATE bots SET shareable=? WHERE id=? AND owner_id=? AND deleted_at IS NULL;
 UPDATE providers SET shareable=? WHERE id=? AND owner_id=? AND api IN ('openai-completions','openai-responses','anthropic-messages');
 
 -- name: ShareRunner :execrows
-UPDATE runners SET shareable=? WHERE id=? AND owner_id=? AND kind='runner' AND cleanup_required=0;
+UPDATE runners SET shareable=? WHERE id=? AND owner_id=? AND kind='runner' AND cleanup_required=0
+AND NOT EXISTS (SELECT 1 FROM docker_runners d WHERE d.runner_id=runners.id)
+AND NOT EXISTS (SELECT 1 FROM docker_runner_hosts h WHERE h.runner_id=runners.id);
 
 -- name: RevokeAllGrants :exec
 UPDATE resource_grants SET revoked_at=? WHERE kind=? AND resource_id=? AND revoked_at IS NULL;

@@ -92,7 +92,12 @@ and Bot. Event source keys are unique per user. Old Sessions belong to
 `owner`. The migrations remove no application columns or files.
 
 The [installation migration](../../internal/db/migrations/20261228200020_account_installation.sql)
-removes the startup switch used by earlier Draft builds. It retains existing
+removes the startup switch used by earlier Draft builds. Startup also bridges
+earlier Draft databases that recorded account migrations under
+`20261228160001` through `20261228160020`, verifies schema and foreign-key
+integrity, and then applies `20261228180000`, `20261228190000`, and any
+remaining account migrations while preserving single- and multi-user data and
+credentials. It retains existing
 account credentials and workspace IDs. An earlier Draft might have deleted
 the original access token when the operator enabled accounts. Sign in with
 the remaining account credential or its recovery code in that case.

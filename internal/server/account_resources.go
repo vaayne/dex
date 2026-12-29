@@ -655,6 +655,9 @@ func (h *accountHandler) UpdateRunner(ctx context.Context, req api.UpdateRunnerR
 	if memberTargetsLocalRunner(ctx, req.RunnerId) || r != nil && memberTargetsLocalRunner(ctx, deref(r.Id)) {
 		return nil, account.ErrDenied
 	}
+	if err := h.checkManagedRunnerAccess(ctx, req.RunnerId, false); err != nil {
+		return nil, err
+	}
 	if host, err := h.ownedHostRunner(ctx, req.RunnerId); err != nil {
 		return nil, err
 	} else if host {

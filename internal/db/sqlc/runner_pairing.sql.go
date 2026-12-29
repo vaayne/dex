@@ -168,6 +168,8 @@ const listPersonalRunnerChoices = `-- name: ListPersonalRunnerChoices :many
 SELECT r.id, r.name, r.description
 FROM runners r JOIN users u ON u.id = r.owner_id AND u.disabled_at IS NULL
 WHERE r.owner_id = ?1 AND r.kind = 'runner' AND r.cleanup_required = 0
+AND NOT EXISTS (SELECT 1 FROM docker_runners d WHERE d.runner_id = r.id)
+AND NOT EXISTS (SELECT 1 FROM docker_runner_hosts h WHERE h.runner_id = r.id)
 AND NOT EXISTS (SELECT 1 FROM resource_grants g
                 WHERE g.kind = 'runner' AND g.resource_id = r.id AND g.revoked_at IS NULL)
 ORDER BY r.name, r.id

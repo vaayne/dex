@@ -111,6 +111,11 @@ func (h *accountHandler) ListDirectories(ctx context.Context, req api.ListDirect
 	if host && requester(ctx).role != "admin" {
 		return nil, account.ErrDenied
 	}
+	if !host {
+		if err := h.checkManagedRunnerAccess(ctx, id, false); err != nil {
+			return nil, err
+		}
+	}
 	access, err := h.runnerBotAccess(ctx, bot)
 	if err != nil {
 		return nil, err
@@ -173,6 +178,11 @@ func (h *accountHandler) ListRecentProjects(ctx context.Context, req api.ListRec
 	host := id == "" || strings.EqualFold(id, runner.LocalID)
 	if host && requester(ctx).role != "admin" {
 		return nil, account.ErrDenied
+	}
+	if !host {
+		if err := h.checkManagedRunnerAccess(ctx, id, false); err != nil {
+			return nil, err
+		}
 	}
 	access, err := h.runnerBotAccess(ctx, req.BotId)
 	if err != nil {

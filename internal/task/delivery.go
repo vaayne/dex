@@ -189,6 +189,12 @@ func (l *Ledger) startDeliveryFrom(ctx context.Context, t sqlc.Task, sourceID st
 	if _, err := l.q.LinkTaskSession(ctx, sqlc.LinkTaskSessionParams{TaskID: t.ID, SessionID: conv.ID, LinkedAt: now}); err != nil {
 		return t, err
 	}
+	if created {
+		conv, err = l.q.GetSession(ctx, conv.ID)
+		if err != nil {
+			return t, err
+		}
+	}
 	if l.authorizeDelivery != nil {
 		grant, err := l.authorizeDelivery(ctx, l.q, conv)
 		if err != nil {

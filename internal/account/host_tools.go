@@ -74,6 +74,20 @@ func (c *Chat) openHostExecutionForRunner(ctx context.Context, call engine.TaskC
 			return nil, snapshot, nil, ErrDenied
 		}
 		handle, err = c.hostEnvs.Open(ctx, s.BotID, runnerID)
+	} else if taskBinding, found, tErr := taskTemporaryBinding(ctx, c.q, s, runnerID); found || tErr != nil {
+		if tErr != nil {
+			return nil, snapshot, nil, tErr
+		}
+		if c.hostEnvs == nil {
+			return nil, snapshot, nil, ErrDenied
+		}
+		handle, err = c.hostEnvs.Open(runner.WithSession(ctx, s.ID), s.BotID, runnerID)
+		if err == nil {
+			if cErr := taskBinding.check(ctx, c.q, s.UserID); cErr != nil {
+				_ = handle.Close(context.WithoutCancel(ctx))
+				return nil, snapshot, nil, cErr
+			}
+		}
 	} else {
 		if c.machines == nil {
 			return nil, snapshot, nil, ErrDenied
@@ -323,6 +337,30 @@ func (c *Chat) openHostTool(ctx context.Context, call engine.TaskContext) (runne
 			return nil, "", err
 		}
 		return handle, cwd, nil
+	}
+	if binding.TaskID != "" {
+		if c.hostEnvs == nil || auth.CLI != nil || s.ID != binding.TaskSessionID {
+			return nil, "", ErrDenied
+		}
+		active, err := sessionRunnerGrant(ctx, c.q, s)
+		if err != nil {
+			return nil, "", err
+		}
+		if active != binding {
+			return nil, "", ErrDenied
+		}
+		if err := authorizeChatModel(ctx, c.q, s.UserID, call.BotID, call.AccountModel, call.AccountGrant); err != nil {
+			return nil, "", err
+		}
+		handle, err := c.hostEnvs.Open(runner.WithSession(ctx, s.ID), s.BotID, binding.ID)
+		if err != nil {
+			return nil, "", err
+		}
+		if err := binding.check(ctx, c.q, s.UserID); err != nil {
+			_ = handle.Close(context.WithoutCancel(ctx))
+			return nil, "", err
+		}
+		return handle, s.Cwd, nil
 	}
 	if binding.HostRevision != "" {
 		if c.hostEnvs == nil || auth.CLI != nil {

@@ -205,6 +205,10 @@ func writeCachedTemplate(name string, data []byte) {
 }
 
 func migrate(ctx context.Context, db *sql.DB) error {
+	bridged, err := bridgeLegacyAccountDraftMigrations(ctx, db)
+	if err != nil {
+		return err
+	}
 	dir, err := fs.Sub(migrations, "migrations")
 	if err != nil {
 		return err
@@ -216,6 +220,160 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	_, err = provider.Up(ctx)
-	return err
+	if _, err := provider.Up(ctx); err != nil {
+		return err
+	}
+	if bridged {
+		if err := normalizeBridgedAccountVersionOrder(ctx, db); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func normalizeBridgedAccountVersionOrder(ctx context.Context, db *sql.DB) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	const (
+		minVer = legacyAccountDraftMin + accountMigrationShift
+		maxVer = legacyAccountDraftMax + accountMigrationShift
+	)
+	if _, err := tx.ExecContext(ctx, `DELETE FROM goose_db_version WHERE version_id BETWEEN ? AND ?`, minVer, maxVer); err != nil {
+		return err
+	}
+	for ver := minVer; ver <= maxVer; ver++ {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO goose_db_version (version_id, is_applied) VALUES (?, 1)`, ver); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+const (
+	legacyAccountDraftMin int64 = 20261228160001
+	legacyAccountDraftMax int64 = 20261228160020
+	accountMigrationShift int64 = 40000
+	dockerAdmissionVer    int64 = 20261228180000
+	taskEphemeralVer      int64 = 20261228190000
+)
+
+// bridgeLegacyAccountDraftMigrations upgrades databases created by earlier T-242 Draft builds
+// that applied account migrations under 20261228160001..20 before main added 180000 and 190000.
+// Those 20 migrations produced the exact same account schema as 20261228200001..20 (which only
+// added trigger drop/recreate around sessions and submissions for 180000/190000). After
+// verifying schema integrity and that 180000/190000 were not yet applied, remapping the
+// applied 160001..N records to 200001..N lets Goose apply 180000, 190000, and any remaining
+// 2000(N+1)..20 migrations cleanly without losing single- or multi-user data.
+func bridgeLegacyAccountDraftMigrations(ctx context.Context, db *sql.DB) (bool, error) {
+	var hasGoose int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = 'goose_db_version'`).Scan(&hasGoose); err != nil {
+		return false, err
+	}
+	if hasGoose == 0 {
+		return false, nil
+	}
+	rows, err := db.QueryContext(ctx, `
+		SELECT v.version_id
+		FROM goose_db_version v
+		JOIN (
+			SELECT version_id, max(id) AS max_id
+			FROM goose_db_version
+			GROUP BY version_id
+		) latest ON latest.version_id = v.version_id AND latest.max_id = v.id
+		WHERE v.is_applied = 1
+		ORDER BY v.version_id
+	`)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = rows.Close() }()
+	applied := map[int64]bool{}
+	var legacy []int64
+	for rows.Next() {
+		var ver int64
+		if err := rows.Scan(&ver); err != nil {
+			return false, err
+		}
+		applied[ver] = true
+		if ver >= legacyAccountDraftMin && ver <= legacyAccountDraftMax {
+			legacy = append(legacy, ver)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return false, err
+	}
+	if len(legacy) == 0 {
+		return false, nil
+	}
+	if applied[dockerAdmissionVer] || applied[taskEphemeralVer] {
+		return false, errors.New("database mixes legacy account Draft migrations (20261228160001..20) with 20261228180000/190000; restore a pre-upgrade backup")
+	}
+	for ver := legacyAccountDraftMin + accountMigrationShift; ver <= legacyAccountDraftMax+accountMigrationShift; ver++ {
+		if applied[ver] {
+			return false, errors.New("database mixes legacy (20261228160001..20) and renumbered (20261228200001..20) account migrations; restore a backup")
+		}
+	}
+	for i, ver := range legacy {
+		if ver != legacyAccountDraftMin+int64(i) {
+			return false, fmt.Errorf("legacy account Draft migrations are not contiguous at %d", ver)
+		}
+	}
+	maxLegacy := legacy[len(legacy)-1]
+	// Verify real schema objects exist for the recorded legacy prefix before remapping.
+	var usersTable int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = 'users'`).Scan(&usersTable); err != nil {
+		return false, err
+	}
+	if usersTable != 1 {
+		return false, errors.New("legacy account Draft version recorded without users table")
+	}
+	if maxLegacy >= 20261228160002 {
+		var sessionUserCol int
+		if err := db.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('sessions') WHERE name = 'user_id'`).Scan(&sessionUserCol); err != nil {
+			return false, err
+		}
+		if sessionUserCol != 1 {
+			return false, errors.New("legacy account Draft migration 20261228160002 recorded without sessions.user_id")
+		}
+	}
+	if maxLegacy >= 20261228160013 {
+		var triggerCount int
+		if err := db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE type = 'trigger' AND name = 'require_task_input_user'`).Scan(&triggerCount); err != nil {
+			return false, err
+		}
+		if triggerCount != 1 {
+			return false, errors.New("legacy account Draft migration 20261228160013 recorded without require_task_input_user trigger")
+		}
+	}
+	fkRows, err := db.QueryContext(ctx, `PRAGMA foreign_key_check`)
+	if err != nil {
+		return false, err
+	}
+	hasFKViolation := fkRows.Next()
+	if err := fkRows.Close(); err != nil {
+		return false, err
+	}
+	if hasFKViolation {
+		return false, errors.New("legacy account Draft database failed PRAGMA foreign_key_check before upgrade")
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM goose_db_version WHERE version_id BETWEEN ? AND ?`, legacyAccountDraftMin, legacyAccountDraftMax); err != nil {
+		return false, err
+	}
+	for _, ver := range legacy {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO goose_db_version (version_id, is_applied) VALUES (?, 1)`, ver+accountMigrationShift); err != nil {
+			return false, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
 }

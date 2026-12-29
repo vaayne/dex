@@ -2,13 +2,16 @@ package db_test
 
 import (
 	"database/sql"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/pressly/goose/v3"
 	"github.com/vaayne/dex/internal/account"
+	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
@@ -209,4 +212,205 @@ func TestUserUpgradesRollsBackAndKeepsTheOriginalAdmin(t *testing.T) {
 	}
 	check(latest)
 	assertTaskBoardRows(t, conn, "SELECT name FROM users WHERE id<>'owner'", "Member")
+}
+
+func TestLegacyAccountDraft160001To20UpgradesCleanly(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+
+	// Build a fresh reference DB on the latest schema for exact sqlite_schema comparison.
+	freshPath := filepath.Join(t.TempDir(), "fresh.sqlite")
+	freshConn, err := db.Open(ctx, freshPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = freshConn.Close() })
+	wantSchema := readNormalizedSchema(t, freshConn)
+
+	// Construct a legacy Draft migration FS matching 6289f343:
+	// - all migrations <= 20261228160000
+	// - account migrations 20261228160001..20 (without 180000/190000 triggers)
+	legacyFS := buildLegacyDraft160001FS(t)
+
+	for _, multiUser := range []bool{false, true} {
+		name := "single_owner"
+		if multiUser {
+			name = "multi_user"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			oldPath := filepath.Join(dir, "control.sqlite")
+			conn, err := sql.Open("sqlite", "file:"+oldPath+"?_pragma=foreign_keys(1)")
+			if err != nil {
+				t.Fatal(err)
+			}
+			p, err := goose.NewProvider(goose.DialectSQLite3, conn, legacyFS)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := p.Up(ctx); err != nil {
+				t.Fatalf("apply legacy 160001..20: %v", err)
+			}
+			if _, err := conn.ExecContext(ctx, `
+				INSERT INTO bots (id, name, model_provider, model_id, owner_id, created_at)
+				VALUES ('default', 'Default Bot', '', '', 'owner', 1);
+				INSERT INTO access_token (id, token) VALUES (1, 'legacy-owner-token');
+				INSERT INTO sessions (id, user_id, bot_id, channel_key, created_at)
+				VALUES (10, 'owner', 'default', 'main', 1);
+				INSERT INTO submissions (id, user_id, session_id, content, source_key, origin, source, status, created_at)
+				VALUES ('legacy-sub', 'owner', 10, 'Keep me', 'legacy-sub', 'web', 'user', 'done', 1);
+			`); err != nil {
+				t.Fatal(err)
+			}
+			if err := account.InitializeInstallation(ctx, conn, ""); err != nil {
+				t.Fatal(err)
+			}
+			var memberToken string
+			if multiUser {
+				code, err := account.Create(ctx, conn, "owner", "Alice", "user")
+				if err != nil {
+					t.Fatal(err)
+				}
+				memberToken, err = account.Claim(ctx, conn, code)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := conn.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			// Open cold DB with current db.Open (bridges 160001..20 -> 200001..20 and applies 180000 & 190000).
+			upgraded, err := db.Open(ctx, oldPath)
+			if err != nil {
+				t.Fatalf("upgrade cold legacy Draft DB: %v", err)
+			}
+			t.Cleanup(func() { _ = upgraded.Close() })
+
+			// 1. Exact schema parity with fresh latest DB.
+			gotSchema := readNormalizedSchema(t, upgraded)
+			if gotSchema != wantSchema {
+				t.Fatalf("upgraded legacy Draft schema differs from fresh schema")
+			}
+
+			// 2. Credentials and data preserved.
+			if owner, err := account.Authenticate(ctx, sqlc.New(upgraded), "legacy-owner-token"); err != nil || owner.ID != "owner" {
+				t.Fatalf("owner credential lost after upgrade: %+v, %v", owner, err)
+			}
+			if multiUser {
+				if alice, err := account.Authenticate(ctx, sqlc.New(upgraded), memberToken); err != nil || alice.Name != "Alice" {
+					t.Fatalf("member credential lost after upgrade: %+v, %v", alice, err)
+				}
+			}
+			assertTaskBoardRows(t, upgraded, "SELECT content FROM submissions WHERE id = 'legacy-sub'", "Keep me")
+
+			// 3. Both 180000/190000 triggers actively enforce admission.
+			if _, err := upgraded.ExecContext(ctx, `
+				INSERT INTO runners (id, name, kind, owner_id, created_at, updated_at)
+				VALUES ('docker-host', 'Host', 'runner', 'owner', 1, 1),
+				       ('docker-fedcba9876543210fedcba9876543210', 'Creating', 'runner', 'owner', 1, 1);
+				INSERT INTO docker_runner_hosts (runner_id, image_id, origin) VALUES ('docker-host', 'sha256:x', 'https://dex.example');
+				INSERT INTO docker_runners (runner_id, host_id, marker, container_id, phase)
+				VALUES ('docker-fedcba9876543210fedcba9876543210', 'docker-host', 'm', '', 'creating');
+				INSERT INTO sessions (id, user_id, bot_id, channel_key, created_at, runner_id)
+				VALUES (11, 'owner', 'default', 'chat:creating', 1, 'docker-fedcba9876543210fedcba9876543210');
+			`); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := upgraded.ExecContext(ctx, `
+				INSERT INTO submissions (id, user_id, session_id, content, source_key, origin, source, status, created_at)
+				VALUES ('blocked-docker', 'owner', 11, 'blocked', 'blocked-docker', 'web', 'user', 'pending', 1);
+			`); err == nil || !strings.Contains(err.Error(), "managed Docker Runner is unavailable") {
+				t.Fatalf("check_docker_runner_submission did not fire after legacy upgrade: %v", err)
+			}
+
+			// 4. Multi-user upgraded DB still blocks rollback; single-owner allows rollback.
+			curProvider, err := goose.NewProvider(goose.DialectSQLite3, upgraded, migrationFS(t, func(string) bool { return true }))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, downErr := curProvider.DownTo(ctx, 20261228190000)
+			if multiUser {
+				if downErr == nil || !strings.Contains(downErr.Error(), "CHECK constraint failed") {
+					t.Fatalf("multi-user upgraded Draft DB should block rollback: %v", downErr)
+				}
+			} else {
+				if downErr != nil {
+					t.Fatalf("single-owner upgraded Draft DB rollback failed: %v", downErr)
+				}
+			}
+		})
+	}
+}
+
+func readNormalizedSchema(t *testing.T, conn *sql.DB) string {
+	t.Helper()
+	rows, err := conn.QueryContext(t.Context(), `
+		SELECT type, name, tbl_name, coalesce(sql, '')
+		FROM sqlite_schema
+		WHERE name NOT LIKE 'sqlite_%' AND name <> 'goose_db_version'
+		ORDER BY type, name
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var b strings.Builder
+	for rows.Next() {
+		var kind, name, tbl, ddl string
+		if err := rows.Scan(&kind, &name, &tbl, &ddl); err != nil {
+			t.Fatal(err)
+		}
+		b.WriteString(kind + "|" + name + "|" + tbl + "|" + strings.Join(strings.Fields(ddl), " ") + "\n")
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return b.String()
+}
+
+func buildLegacyDraft160001FS(t *testing.T) fs.FS {
+	t.Helper()
+	if dir := os.Getenv("DEX_LEGACY_DRAFT_MIGRATIONS_DIR"); dir != "" {
+		return os.DirFS(dir)
+	}
+	all := migrationFS(t, func(string) bool { return true })
+	entries, err := fs.ReadDir(all, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := fstest.MapFS{}
+	for _, entry := range entries {
+		name := entry.Name()
+		if strings.HasPrefix(name, "20261228180000_") || strings.HasPrefix(name, "20261228190000_") {
+			continue
+		}
+		data, err := fs.ReadFile(all, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.HasPrefix(name, "202612282000") {
+			name = "202612281600" + strings.TrimPrefix(name, "202612282000")
+			// Legacy 160002/160013 ran before 180000/190000 existed, so they had no Docker triggers.
+			text := string(data)
+			text = strings.ReplaceAll(text, "DROP TRIGGER check_docker_runner_submission;\nDROP TRIGGER check_task_runner_submission;\n", "")
+			for _, trig := range []string{"check_docker_runner_submission", "check_task_runner_submission"} {
+				for {
+					start := strings.Index(text, "-- +goose StatementBegin\nCREATE TRIGGER "+trig)
+					if start < 0 {
+						break
+					}
+					end := strings.Index(text[start:], "-- +goose StatementEnd\n")
+					if end < 0 {
+						t.Fatalf("unterminated trigger block %s in %s", trig, name)
+					}
+					text = text[:start] + text[start+end+len("-- +goose StatementEnd\n"):]
+				}
+			}
+			data = []byte(text)
+		}
+		out[name] = &fstest.MapFile{Data: data}
+	}
+	return out
 }

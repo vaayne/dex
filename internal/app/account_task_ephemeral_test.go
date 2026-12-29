@@ -253,3 +253,180 @@ func TestUserAndAdminIsolateEphemeralTaskRunners(t *testing.T) {
 		t.Fatalf("task_update with ephemeralRunner: got %v, want ErrForbidden", err)
 	}
 }
+
+func TestDemotedAdminCannotAccessManagedDockerRunnersViaGenericAPIs(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+
+	dir := t.TempDir()
+	ownerToken, err := installationTokenForTest(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := db.Open(ctx, filepath.Join(dir, "control.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+
+	admin2Code, err := account.Create(ctx, conn, "owner", "Second Admin", "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin2Token, err := account.Claim(ctx, conn, admin2Code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recoveryCode, err := account.CreateRecoveryCode(ctx, conn, ownerToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const (
+		normalID  = "normal-box"
+		hostID    = "docker-host-a"
+		managedID = "docker-0123456789abcdef0123456789abcdef"
+	)
+	for _, stmt := range []struct {
+		query string
+		args  []any
+	}{
+		{`INSERT INTO bots (id, name, model_provider, model_id, owner_id, created_at) VALUES ('coder', 'Coder', '', '', 'owner', 1)`, nil},
+		{`INSERT INTO runners (id, name, kind, owner_id, description, created_at, updated_at) VALUES (?, 'Normal Box', 'runner', 'owner', '', 1, 1), (?, 'Docker Host A', 'runner', 'owner', '', 2, 2), (?, 'Docker Child A', 'runner', 'owner', '', 3, 3)`, []any{normalID, hostID, managedID}},
+		{`INSERT INTO docker_runner_hosts (runner_id, image_id, origin) VALUES (?, 'sha256:fixture', 'https://dex.example')`, []any{hostID}},
+		{`INSERT INTO docker_runners (runner_id, host_id, marker, container_id, phase) VALUES (?, ?, 'marker-a', 'container-a', 'ready')`, []any{managedID, hostID}},
+	} {
+		if _, err := conn.ExecContext(ctx, stmt.query, stmt.args...); err != nil {
+			t.Fatalf("%s: %v", stmt.query, err)
+		}
+	}
+
+	instance, err := app.Start(ctx, app.Config{DataDir: dir, Home: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := instance.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	srv := httptest.NewServer(instance.Handler())
+	t.Cleanup(srv.Close)
+
+	request := func(token, method, path string, input any, want int, output any) {
+		t.Helper()
+		var encoded []byte
+		if input != nil {
+			var err error
+			encoded, err = json.Marshal(input)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		r, err := http.NewRequestWithContext(ctx, method, srv.URL+path, bytes.NewReader(encoded))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Header.Set("Authorization", "Bearer "+token)
+		r.Header.Set("Content-Type", "application/json")
+		res, err := srv.Client().Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		body, err := io.ReadAll(res.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.StatusCode != want {
+			t.Fatalf("%s %s: got %d, want %d: %s", method, path, res.StatusCode, want, body)
+		}
+		if output != nil {
+			if err := json.Unmarshal(body, output); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	// While still an admin: owner sees normal-box and docker-host-a in /api/settings/runners,
+	// never the managed child; Bot runner choices exclude both host and managed child;
+	// owner can still pair/revoke their own Docker Host, but cannot pair/edit/delete the managed child.
+	var list api.RunnerList
+	request(ownerToken, http.MethodGet, "/api/settings/runners", nil, http.StatusOK, &list)
+	var ids []string
+	for _, r := range list.Runners {
+		ids = append(ids, r.Id)
+	}
+	if !slices.Contains(ids, normalID) || !slices.Contains(ids, hostID) || slices.Contains(ids, managedID) {
+		t.Fatalf("admin runner list = %v, want %q and %q without %q", ids, normalID, hostID, managedID)
+	}
+	var botRunners api.ListBotRunners200JSONResponse
+	request(ownerToken, http.MethodGet, "/api/bots/coder/runners", nil, http.StatusOK, &botRunners)
+	for _, r := range botRunners.Runners {
+		if r.ID == hostID || r.ID == managedID {
+			t.Fatalf("admin bot runner choices leaked managed runner %q", r.ID)
+		}
+	}
+	request(ownerToken, http.MethodPost, "/api/settings/runners/"+hostID+"/pairing", nil, http.StatusOK, nil)
+	request(ownerToken, http.MethodDelete, "/api/settings/runners/"+hostID+"/pairing", nil, http.StatusOK, nil)
+	request(ownerToken, http.MethodPost, "/api/settings/runners/"+managedID+"/pairing", nil, http.StatusForbidden, nil)
+	request(ownerToken, http.MethodDelete, "/api/settings/runners/"+managedID+"/pairing", nil, http.StatusForbidden, nil)
+	request(ownerToken, http.MethodPut, "/api/settings/runners/"+managedID, api.RunnerInput{Name: "Renamed", Kind: api.RunnerKindRunner}, http.StatusForbidden, nil)
+	request(ownerToken, http.MethodDelete, "/api/settings/runners/"+managedID, nil, http.StatusForbidden, nil)
+
+	// Admin B demotes owner (Admin A) to member, which revokes prior admin tokens.
+	// Redeem owner's recovery code to obtain a fresh member credential.
+	request(admin2Token, http.MethodPatch, "/api/settings/users/owner", map[string]any{"role": "user"}, http.StatusNoContent, nil)
+	demotedToken, _, err := account.Recover(ctx, conn, recoveryCode)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// After demotion: owner's generic runner list and Bot runner choices exclude both
+	// Docker Host and managed child, while keeping normal-box.
+	list = api.RunnerList{}
+	request(demotedToken, http.MethodGet, "/api/settings/runners", nil, http.StatusOK, &list)
+	ids = ids[:0]
+	for _, r := range list.Runners {
+		ids = append(ids, r.Id)
+	}
+	if !slices.Equal(ids, []string{normalID}) {
+		t.Fatalf("demoted runner list = %v, want [%s]", ids, normalID)
+	}
+	botRunners = api.ListBotRunners200JSONResponse{}
+	request(demotedToken, http.MethodGet, "/api/bots/coder/runners", nil, http.StatusOK, &botRunners)
+	for _, r := range botRunners.Runners {
+		if r.ID == hostID || r.ID == managedID {
+			t.Fatalf("demoted bot runner choices leaked managed runner %q", r.ID)
+		}
+	}
+
+	// All generic write, pairing, diagnostic, and directory routes reject both Docker registrations with 403.
+	for _, target := range []string{hostID, managedID} {
+		request(demotedToken, http.MethodPut, "/api/settings/runners/"+target, api.RunnerInput{Name: "Hijack", Kind: api.RunnerKindRunner}, http.StatusForbidden, nil)
+		request(demotedToken, http.MethodDelete, "/api/settings/runners/"+target, nil, http.StatusForbidden, nil)
+		request(demotedToken, http.MethodPost, "/api/settings/runners/"+target+"/pairing", nil, http.StatusForbidden, nil)
+		request(demotedToken, http.MethodDelete, "/api/settings/runners/"+target+"/pairing", nil, http.StatusForbidden, nil)
+		request(demotedToken, http.MethodPost, "/api/settings/runners/"+target+"/test", nil, http.StatusForbidden, nil)
+		request(demotedToken, http.MethodGet, "/api/settings/runners/"+target+"/resources", nil, http.StatusForbidden, nil)
+		request(demotedToken, http.MethodGet, "/api/settings/runners/"+target+"/desktop", nil, http.StatusForbidden, nil)
+		request(demotedToken, http.MethodPost, "/api/settings/runners/"+target+"/forget-host-key", nil, http.StatusForbidden, nil)
+		request(demotedToken, http.MethodGet, "/api/directories?botId=coder&runnerId="+target, nil, http.StatusForbidden, nil)
+		request(demotedToken, http.MethodGet, "/api/bots/coder/projects?runnerId="+target, nil, http.StatusForbidden, nil)
+	}
+
+	// Demoted user's ordinary personal runner still works normally.
+	request(demotedToken, http.MethodPut, "/api/settings/runners/"+normalID, api.RunnerInput{Name: "Normal Box Updated", Kind: api.RunnerKindRunner}, http.StatusOK, nil)
+	request(demotedToken, http.MethodPost, "/api/settings/runners/"+normalID+"/pairing", nil, http.StatusOK, nil)
+	request(demotedToken, http.MethodDelete, "/api/settings/runners/"+normalID+"/pairing", nil, http.StatusOK, nil)
+
+	// Admin B still cannot see Admin A's Docker Host or managed child.
+	list = api.RunnerList{}
+	request(admin2Token, http.MethodGet, "/api/settings/runners", nil, http.StatusOK, &list)
+	for _, r := range list.Runners {
+		if r.Id == hostID || r.Id == managedID || r.Id == normalID {
+			t.Fatalf("second admin saw owner runner %q", r.Id)
+		}
+	}
+}

@@ -24,6 +24,54 @@ type runnerGrant struct {
 	ID, Enrollment string
 	HostEpoch      string `json:",omitempty"`
 	HostRevision   string `json:",omitempty"`
+	TaskID         string `json:",omitempty"`
+	TaskGeneration int64  `json:",omitempty"`
+	TaskSessionID  int64  `json:",omitempty"`
+}
+
+// taskTemporaryBinding pins an administrator's ephemeral Task Docker Runner for one authorized Session.
+func taskTemporaryBinding(ctx context.Context, q *sqlc.Queries, s sqlc.Session, id string) (runnerGrant, bool, error) {
+	lease, err := q.TaskRunnerLeaseByRunner(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return runnerGrant{}, false, nil
+	}
+	if err != nil {
+		return runnerGrant{}, false, err
+	}
+	epoch, err := accountAdminEpoch(ctx, q, s.UserID)
+	if err != nil {
+		return runnerGrant{}, true, err
+	}
+	row, err := q.GetRunner(ctx, id)
+	if err != nil {
+		return runnerGrant{}, true, cliScopeError(err)
+	}
+	if row.OwnerID != s.UserID {
+		return runnerGrant{}, true, ErrDenied
+	}
+	t, err := q.GetTask(ctx, lease.TaskID)
+	if err != nil {
+		return runnerGrant{}, true, cliScopeError(err)
+	}
+	if t.UserID != s.UserID || t.Generation != lease.Generation {
+		return runnerGrant{}, true, ErrDenied
+	}
+	ok, err := q.TaskRunnerSessionAccess(ctx, sqlc.TaskRunnerSessionAccessParams{
+		TargetID: id, BotID: s.BotID, SessionID: s.ID,
+	})
+	if err != nil {
+		return runnerGrant{}, true, err
+	}
+	if !ok {
+		return runnerGrant{}, true, ErrDenied
+	}
+	return runnerGrant{
+		ID:             id,
+		HostEpoch:      strconv.FormatInt(epoch, 10),
+		TaskID:         lease.TaskID,
+		TaskGeneration: lease.Generation,
+		TaskSessionID:  s.ID,
+	}, true, nil
 }
 
 // registeredHostBinding pins an administrator's SSH or E2B Runner.
@@ -99,6 +147,9 @@ func sessionRunnerGrant(ctx context.Context, q *sqlc.Queries, s sqlc.Session) (r
 	if binding, found, err := registeredHostBinding(ctx, q, s, s.RunnerID); found || err != nil {
 		return binding, err
 	}
+	if binding, found, err := taskTemporaryBinding(ctx, q, s, s.RunnerID); found || err != nil {
+		return binding, err
+	}
 	if enrollment == "" {
 		return runnerGrant{}, ErrDenied
 	}
@@ -141,6 +192,23 @@ func (g runnerGrant) check(ctx context.Context, q *sqlc.Queries, owner string) e
 		if row.OwnerID != owner || hostRunnerRevision(row) != g.HostRevision {
 			return ErrDenied
 		}
+	}
+	if g.TaskID != "" {
+		s, err := q.GetSession(ctx, g.TaskSessionID)
+		if err != nil {
+			return cliScopeError(err)
+		}
+		if s.UserID != owner || s.RunnerID != g.ID {
+			return ErrDenied
+		}
+		active, found, err := taskTemporaryBinding(ctx, q, s, g.ID)
+		if err != nil {
+			return err
+		}
+		if !found || active != g {
+			return ErrDenied
+		}
+		return nil
 	}
 	if g.ID == runner.LocalID || g.Enrollment == "" {
 		return nil
@@ -202,6 +270,9 @@ func (c *Chat) SetSessionLocation(ctx context.Context, machines *runner.Runners,
 	previousBinding, err := sessionRunnerGrant(ctx, c.q, bindingSession)
 	if err != nil {
 		return err
+	}
+	if previousBinding.TaskID != "" {
+		return ErrDenied
 	}
 	if !location.SwitchRunner {
 		if previousBinding.ID == "" {
