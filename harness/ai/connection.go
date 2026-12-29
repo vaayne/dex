@@ -42,9 +42,10 @@ func Protocols() map[string]ProviderProtocol {
 	const awsSessionLabel = "AWS session token"
 	const awsKeyLabel = "AWS bearer token"
 	return map[string]ProviderProtocol{
-		string(APIOpenAICompletions): {Name: "OpenAI Session Completions", Discovery: true, Default: true, Example: "http://127.0.0.1:1234/v1", Hint: "Session Completions. Works with local servers such as LM Studio or Ollama."},
-		string(APIOpenAIResponses):   {Name: "OpenAI Responses", Discovery: true, Example: "https://api.openai.com/v1", Hint: "OpenAI Responses API."},
-		string(APIAnthropicMessages): {Name: "Anthropic Messages", Discovery: true, Example: "https://api.anthropic.com", Hint: "Anthropic Messages API."},
+		string(APIGoogleGenerativeAI): {Name: "Google Generative AI", RequiresKey: true, Example: googleBaseURL, Hint: "Gemini API. Enter model IDs manually or use the directory."},
+		string(APIOpenAICompletions):  {Name: "OpenAI Session Completions", Discovery: true, Default: true, Example: "http://127.0.0.1:1234/v1", Hint: "Session Completions. Works with local servers such as LM Studio or Ollama."},
+		string(APIOpenAIResponses):    {Name: "OpenAI Responses", Discovery: true, Example: "https://api.openai.com/v1", Hint: "OpenAI Responses API."},
+		string(APIAnthropicMessages):  {Name: "Anthropic Messages", Discovery: true, Example: "https://api.anthropic.com", Hint: "Anthropic Messages API."},
 		string(APIAzureOpenAI): {Name: "Azure OpenAI", RequiresKey: true, Fields: []ConnectionField{
 			{Key: "resource", Label: "Azure resource", Address: true},
 			{Key: "deployment", Label: "Deployment", Required: true},
@@ -152,7 +153,7 @@ func (p ProviderConfig) Endpoint() (string, error) {
 		}
 	}
 	switch p.API {
-	case APIOpenAICompletions, APIOpenAIResponses, APIAnthropicMessages:
+	case APIOpenAICompletions, APIOpenAIResponses, APIAnthropicMessages, APIGoogleGenerativeAI:
 		// The caller or directory supplies the address.
 	case APIAzureOpenAI:
 		if c.Deployment == "" || c.APIVersion == "" {

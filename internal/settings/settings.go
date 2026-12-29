@@ -406,7 +406,7 @@ func (s *Service) saveProvider(ctx context.Context, id string, mode providerSave
 // ErrInvalid, because the user can fix it in the input.
 func (s *Service) ListProviderModels(ctx context.Context, p Provider) ([]engine.ListedModel, error) {
 	if p.DirectoryID != "" {
-		return s.catalog.ListDirectoryModels(p.DirectoryID), nil
+		return s.catalog.ListDirectoryModels(p.DirectoryID, p.API), nil
 	}
 	if _, ok := APIs[p.API]; !ok {
 		return nil, fmt.Errorf("%w: unknown API %q", ErrInvalid, p.API)

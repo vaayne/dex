@@ -86,18 +86,40 @@ func providerRequest(ctx context.Context, model *Model, options StreamOptions, e
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", accept)
+	// Bind automatic conversation headers to the service and its exact inference path.
+	const sessionHeader = "X-Opencode-Session"
+	if options.SessionID != "" && openCodeSessionTarget(model, endpoint) {
+		request.Header.Set(sessionHeader, options.SessionID)
+	}
 	for _, group := range []map[string]string{headers, model.ProviderMeta.Headers, options.Headers} {
 		for k, v := range group {
-			request.Header.Set(k, v)
+			if v == "" && strings.EqualFold(k, sessionHeader) {
+				request.Header.Del(k)
+			} else {
+				request.Header.Set(k, v)
+			}
 		}
 	}
-	// Apply the session to the selected route after merging shared headers.
-	api := model.ProviderMeta.API
-	if model.ProviderMeta.DirectoryID == "opencode-go" && options.SessionID != "" &&
-		(api == APIOpenAICompletions || api == APIOpenAIResponses || api == APIAnthropicMessages) {
-		request.Header.Set("x-opencode-session", options.SessionID)
-	}
 	return request, nil
+}
+
+func openCodeSessionTarget(model *Model, endpoint string) bool {
+	const root = "https://opencode.ai/inference/"
+	base := root
+	switch model.ProviderMeta.DirectoryID {
+	case "opencode-go":
+		base += "go/"
+	case "opencode":
+	default:
+		return false
+	}
+	switch endpoint {
+	case base + "openai/v1/chat/completions", base + "openai/v1/responses", base + "anthropic/v1/messages", base + "anthropic/messages":
+		return true
+	}
+	id := strings.TrimPrefix(model.ID, "models/")
+	return model.ProviderMeta.API == APIGoogleGenerativeAI && openCodeGoogleModel(model.ProviderMeta.DirectoryID, id) &&
+		endpoint == base+"google/v1beta/models/"+id+":streamGenerateContent?alt=sse"
 }
 
 type streamConsumer func(io.Reader, *streamWriter) error
@@ -130,14 +152,18 @@ func consumeProvider(ctx context.Context, model *Model, options StreamOptions, r
 		}
 		if response.StatusCode < 200 || response.StatusCode >= 300 {
 			var wire struct {
-				Error   struct{ Code, Message string } `json:"error"`
-				Message string                         `json:"message"`
+				Error struct {
+					Code    any    `json:"code"`
+					Message string `json:"message"`
+				} `json:"error"`
+				Message string `json:"message"`
 			}
 			if raw, err := io.ReadAll(io.LimitReader(response.Body, 65536)); err == nil {
 				_ = json.Unmarshal(raw, &wire)
 			}
+			code, _ := wire.Error.Code.(string)
 			writer.message.FailureResponse = &ProviderResponse{Status: response.StatusCode, Headers: headers}
-			FailResponse(ctx, out, writer.message, fmt.Errorf("%s HTTP %d: %s", model.ProviderMeta.API, response.StatusCode, cmp.Or(wire.Error.Message, wire.Message, wire.Error.Code, http.StatusText(response.StatusCode))))
+			FailResponse(ctx, out, writer.message, fmt.Errorf("%s HTTP %d: %s", model.ProviderMeta.API, response.StatusCode, cmp.Or(wire.Error.Message, wire.Message, code, http.StatusText(response.StatusCode))))
 			return
 		}
 		writer.contentType = response.Header.Get("Content-Type")

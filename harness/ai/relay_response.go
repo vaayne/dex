@@ -40,11 +40,16 @@ func wireResponse(format types.RelayFormat, stream bool) any {
 }
 
 func (w *streamWriter) readRelay(ctx context.Context, meta *convmeta.Values, format types.RelayFormat, reader io.Reader, model *Model) error {
+	var reasoning completionReasoning
 	a := relayOutput{streamWriter: w, textIndex: -1, thinkingIndex: -1, calls: map[int]int{}, args: map[int]string{}}
 	if strings.HasPrefix(w.contentType, "application/json") || (!meta.IsStream && !strings.HasPrefix(w.contentType, "text/event-stream")) {
 		meta.IsStream = false
 		value := wireResponse(format, false)
-		if err := json.UnmarshalRead(io.LimitReader(reader, 16<<20), value); err != nil {
+		var opts json.Options
+		if format == types.RelayFormatOpenAI {
+			opts = json.WithUnmarshalers(json.UnmarshalFunc(unmarshalCompletionUsage))
+		}
+		if err := json.UnmarshalRead(io.LimitReader(reader, 16<<20), value, opts); err != nil {
 			return err
 		}
 		var signed *dto.ClaudeMediaMessage
@@ -109,6 +114,7 @@ func (w *streamWriter) readRelay(ctx context.Context, meta *convmeta.Values, for
 		return err
 	}
 	defer func() { w.diagnostics(state.Diagnostics()) }()
+	var chatUsage *dto.Usage
 	for raw, err := range streamSSE(reader) {
 		if err != nil {
 			return err
@@ -123,9 +129,20 @@ func (w *streamWriter) readRelay(ctx context.Context, meta *convmeta.Values, for
 		if event["error"] != nil || event["type"] == "error" || event["type"] == "response.failed" {
 			return fmt.Errorf("provider stream error: %v", cmp.Or(event["error"], event["message"], event["type"]))
 		}
+		if format == types.RelayFormatOpenAI {
+			if err := reasoning.delta(&a, event); err != nil {
+				return err
+			}
+		}
 		value := wireResponse(format, true)
 		if err := json.Unmarshal(raw, value); err != nil {
 			return err
+		}
+		if chunk, ok := value.(*dto.ChatCompletionsStreamResponse); ok && chunk.Usage != nil {
+			usage, _ := event["usage"].(JSONObject)
+			u := *chunk.Usage
+			normalizeCompletionUsage(&u, usage)
+			chatUsage = &u
 		}
 		if v, ok := value.(*dto.ClaudeResponse); ok {
 			if v.ContentBlock != nil {
@@ -152,7 +169,7 @@ func (w *streamWriter) readRelay(ctx context.Context, meta *convmeta.Values, for
 		if err != nil {
 			return err
 		}
-		if err := a.chunks(chunks); err != nil {
+		if err := a.chunks(chunks, format); err != nil {
 			return err
 		}
 		if format == types.RelayFormatOpenAIResponses && w.message.RawStopReason != "" {
@@ -167,8 +184,16 @@ func (w *streamWriter) readRelay(ctx context.Context, meta *convmeta.Values, for
 	if err != nil {
 		return err
 	}
-	if err := a.chunks(chunks); err != nil {
+	if err := a.chunks(chunks, format); err != nil {
 		return err
+	}
+	if format == types.RelayFormatOpenAI {
+		if err := reasoning.finish(&a, model); err != nil {
+			return err
+		}
+	}
+	if chatUsage != nil {
+		return a.end(ctx, chatUsage)
 	}
 	return a.end(ctx, state.Usage())
 }
@@ -180,7 +205,7 @@ type relayOutput struct {
 	args                     map[int]string
 }
 
-func (a *relayOutput) chunks(chunks []relayconvert.ResponseResult) error {
+func (a *relayOutput) chunks(chunks []relayconvert.ResponseResult, format types.RelayFormat) error {
 	for _, result := range chunks {
 		var chunk *dto.ChatCompletionsStreamResponse
 		switch value := result.Value.(type) {
@@ -197,7 +222,11 @@ func (a *relayOutput) chunks(chunks []relayconvert.ResponseResult) error {
 			if choice.Index != 0 {
 				continue
 			}
-			if err := a.content(choice.Delta.GetReasoningContent(), choice.Delta.GetContentString()); err != nil {
+			thought := choice.Delta.GetReasoningContent()
+			if format == types.RelayFormatOpenAI {
+				thought = ""
+			}
+			if err := a.content(thought, choice.Delta.GetContentString()); err != nil {
 				return err
 			}
 			for i, t := range choice.Delta.ToolCalls {

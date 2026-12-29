@@ -19,6 +19,8 @@ func directoryProtocol(p CatalogProvider) CatalogProvider {
 		if p.BaseURL == "" && p.ID == "openai" {
 			p.BaseURL = "https://api.openai.com/v1"
 		}
+	case "@ai-sdk/google":
+		p.API = string(APIGoogleGenerativeAI)
 	case "@ai-sdk/anthropic":
 		p.API = "anthropic-messages"
 		if p.BaseURL == "" && p.ID == "anthropic" {
@@ -238,6 +240,16 @@ func (m *Model) setReasoning(on bool, maxLevel ThinkingLevel, levelMap ThinkingL
 		if levelMap != nil {
 			m.ThinkingLevelMap = cloneLevels(levelMap)
 		}
+		if m.ProviderMeta.API == APIGoogleGenerativeAI {
+			if len(m.ThinkingLevelMap) > 0 {
+				// Gemini models with named levels require at least the lowest supported level.
+				if _, ok := m.ThinkingLevelMap[ThinkingOff]; !ok {
+					m.ThinkingLevelMap[ThinkingOff] = nil
+				}
+			} else if strings.HasPrefix(m.ID, "gemma-4-") {
+				m.ThinkingLevelMap = ThinkingLevelMap{ThinkingOff: nil, ThinkingLow: nil, ThinkingMedium: nil}
+			}
+		}
 	} else {
 		m.Capabilities.MaxThinking, m.ThinkingLevelMap = "", nil
 	}
@@ -251,12 +263,39 @@ func (m CatalogModel) apply(model *Model) {
 		model.Capabilities.SupportsToolUse = *m.ToolCall
 	}
 	model.setReasoning(m.Reasoning, m.MaxThinking, m.ThinkingLevelMap)
+	if model.ProviderMeta.API == APIGoogleGenerativeAI {
+		// Keep catalog evidence separate from caller overrides and custom level mappings.
+		model.Capabilities.Google.catalogLevels = m.ThinkingLevelMap != nil
+	}
 	model.Capabilities.SupportsImages = slices.Contains(model.Input, ModelInputImage)
+}
+
+var kimiK3 = regexp.MustCompile(`^kimi-k3(?:\.\d+)?(?:-|$)`)
+
+// Pi corrects these provider defaults independently of the catalog snapshot.
+// Apply them before discovery and caller overrides, never to unbound templates.
+func (m *Model) applyCompletionDefaults() {
+	if m.ProviderMeta.API != APIOpenAICompletions {
+		return
+	}
+	switch m.ProviderMeta.DirectoryID {
+	case "deepseek":
+		if m.ID == "deepseek-flash" || m.ID == "deepseek-v4-pro" {
+			m.Capabilities.MaxOutputTokens = 384000
+		}
+	case "openrouter":
+		switch {
+		case m.ID == "moonshotai/kimi-k2.5":
+			m.Capabilities.MaxOutputTokens = 4096
+		case m.ID == "~moonshotai/kimi-latest" || strings.HasPrefix(m.ID, "moonshotai/") && kimiK3.MatchString(strings.TrimPrefix(m.ID, "moonshotai/")):
+			m.Capabilities.MaxOutputTokens = 131072
+		}
+	}
 }
 
 func resolveModel(id string, p ModelOptions, spec CatalogModel, known bool) (*Model, bool) {
 	if p.APIMode == APIAuto && p.LegacyRoute == "" {
-		p.API, p.BaseURL = automaticRoute(p.DirectoryID, id, p.API, p.BaseURL, known)
+		p.API, p.BaseURL = automaticRoute(p.DirectoryID, id, p.API, p.BaseURL)
 	}
 	upstream := p.Upstream
 	m := &Model{
@@ -283,6 +322,7 @@ func resolveModel(id string, p ModelOptions, spec CatalogModel, known bool) (*Mo
 		matched = true
 		spec.apply(m)
 	}
+	m.applyCompletionDefaults()
 	if upstream != nil {
 		if upstream.Name != "" {
 			m.DisplayName = upstream.Name
@@ -395,7 +435,7 @@ var copilotClaude = regexp.MustCompile("^claude-(haiku|sonnet|opus|fable)-[45]([
 
 // Custom endpoints retain the saved address. Only service-owned paths can vary
 // by model, and a directory refresh cannot change the credential destination.
-func automaticRoute(directory, id string, api API, base string, known bool) (API, string) {
+func automaticRoute(directory, id string, api API, base string) (API, string) {
 	switch directory {
 	case "openrouter":
 		// Pi catalog/sources/openrouter.ts includes aliases and excludes batch models.
@@ -418,10 +458,10 @@ func automaticRoute(directory, id string, api API, base string, known bool) (API
 			}
 		}
 		return APIOpenAICompletions, base
-	case "opencode", "cloudflare-ai-gateway":
+	case "opencode", "opencode-go", "cloudflare-ai-gateway":
 		root, defaultAPI, _ := LegacyProvider(directory)
 		native := id
-		if directory == "cloudflare-ai-gateway" && known {
+		if directory == "cloudflare-ai-gateway" {
 			upstream, name, _ := strings.Cut(id, "/")
 			if upstream == "openai" || upstream == "anthropic" {
 				native = name
@@ -429,7 +469,7 @@ func automaticRoute(directory, id string, api API, base string, known bool) (API
 		}
 		model := LegacyProviderModel(directory, root, defaultAPI, native)
 		route := model.ProviderMeta.API
-		if directory == "opencode" && strings.TrimRight(base, "/") == "https://opencode.ai/inference/openai/v1" {
+		if (directory == "opencode" || directory == "opencode-go") && strings.TrimRight(base, "/") == strings.TrimSuffix(root, "/anthropic")+"/openai/v1" {
 			base = model.ProviderMeta.BaseURL
 			if route == APIAnthropicMessages {
 				base += "/v1"
@@ -441,7 +481,7 @@ func automaticRoute(directory, id string, api API, base string, known bool) (API
 				base = strings.TrimSuffix(base, "/compat") + "/anthropic/v1"
 			case APIOpenAIResponses:
 				base = strings.TrimSuffix(base, "/compat") + "/openai"
-			case APIOpenAICompletions, APIAzureOpenAI, APIBedrockConverseStream:
+			case APIOpenAICompletions, APIAzureOpenAI, APIBedrockConverseStream, APIGoogleGenerativeAI:
 				// Keep the configured path.
 			}
 		}

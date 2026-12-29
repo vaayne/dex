@@ -11,8 +11,17 @@ import (
 	"testing"
 )
 
+type openCodeLoopback struct {
+	server *httptest.Server
+}
+
+func (o openCodeLoopback) RoundTrip(r *http.Request) (*http.Response, error) {
+	local := r.Clone(r.Context())
+	local.URL.Scheme, local.URL.Host = "http", o.server.Listener.Addr().String()
+	return o.server.Client().Transport.RoundTrip(local)
+}
+
 func TestUserOpenCodeGoSession(t *testing.T) {
-	t.Parallel()
 	// Given a gateway that rejects requests without a conversation ID.
 	const model = "deepseek-v4.1-flash"
 	const path = "/inference/go/openai/v1"
@@ -54,6 +63,10 @@ func TestUserOpenCodeGoSession(t *testing.T) {
 		_, _ = fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
 	}))
 	defer server.Close()
+	// Route the official URL to loopback without changing the request builder.
+	previous := http.DefaultTransport
+	http.DefaultTransport = openCodeLoopback{server}
+	t.Cleanup(func() { http.DefaultTransport = previous })
 	config := Config{DataDir: t.TempDir(), Home: t.TempDir(), FallbackModel: func(_ context.Context, bot string) ModelRef {
 		switch bot {
 		case "from-go":
@@ -67,8 +80,8 @@ func TestUserOpenCodeGoSession(t *testing.T) {
 		t.Helper()
 		bots := coreEngine(t, config)
 		disc, err := bots.Catalog.ConfigureAsync(t.Context(), []ProviderSettings{
-			{ID: goModel.Provider, DirectoryID: "opencode-go", API: "openai-completions", APIKey: "synthetic-go", BaseURL: server.URL + path, Models: []string{model}},
-			{ID: other.Provider, DirectoryID: "openai", API: "openai-completions", APIKey: "synthetic-other", BaseURL: server.URL + path, Models: []string{model}},
+			{ID: goModel.Provider, DirectoryID: "opencode-go", API: "openai-completions", APIKey: "synthetic-go", BaseURL: "https://opencode.ai" + path, Models: []string{model}},
+			{ID: other.Provider, DirectoryID: "openai", API: "openai-completions", APIKey: "synthetic-other", BaseURL: "https://opencode.ai" + path, Models: []string{model}},
 		})
 		if err != nil {
 			t.Fatal(err)

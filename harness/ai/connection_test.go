@@ -89,7 +89,7 @@ func TestUserGatewayRoutesBoundModelsWithoutChangingTheirIDs(t *testing.T) {
 	t.Parallel()
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
-			_, _ = fmt.Fprint(w, `{"cloudflare-ai-gateway":{"npm":"ai-gateway-provider","models":{"anthropic/claude-opus-4.6":{"limit":{"context":4096}},"openai/gpt-5.4":{"limit":{"context":4096}}}}}`)
+			_, _ = fmt.Fprint(w, `{"cloudflare-ai-gateway":{"npm":"ai-gateway-provider","models":{"anthropic/claude-opus-4.6":{"limit":{"context":4096}},"openai/gpt-5.1":{"limit":{"context":4096}}}}}`)
 			return
 		}
 		var body struct {
@@ -98,7 +98,7 @@ func TestUserGatewayRoutesBoundModelsWithoutChangingTheirIDs(t *testing.T) {
 		if err := json.UnmarshalRead(r.Body, &body); err != nil {
 			t.Error(err)
 		}
-		want := map[string]string{"/custom/messages": "claude-opus-4-6", "/custom/responses": "gpt-5.4"}
+		want := map[string]string{"/custom/messages": "claude-opus-4-6", "/custom/responses": "gpt-5.1", "/custom/chat/completions": "openai/gpt-5.1"}
 		if body.Model == "" || want[r.URL.Path] != body.Model || r.Header.Get("cf-aig-authorization") != "Bearer fixture" || r.Header.Get("x-api-key") != "" || r.Header.Get("Authorization") != "" {
 			t.Errorf("wrong gateway request %s %s", r.URL.Path, body.Model)
 		}
@@ -112,15 +112,80 @@ func TestUserGatewayRoutesBoundModelsWithoutChangingTheirIDs(t *testing.T) {
 	p := ai.ProviderConfig{ID: "gateway-local", DirectoryID: "cloudflare-ai-gateway", API: ai.APIOpenAICompletions, APIMode: ai.APIAuto, BaseURL: endpoint.URL + "/custom", APIKey: "fixture"}
 	models := ai.CreateModels()
 	defer models.Close()
-	models.SetProvider(c.Provider(p))
-	for _, id := range []string{"anthropic/claude-opus-4.6", "openai/gpt-5.4"} {
-		m := models.GetModel(p.ID, id)
-		if m == nil {
-			t.Fatalf("missing binding %s", id)
+	ids := []string{"anthropic/claude-opus-4.6", "openai/gpt-5.1"}
+	for _, catalog := range []*ai.Catalog{c, nil} {
+		// Use the discovered bindings first, then configure the same IDs without a catalog.
+		if catalog == nil {
+			p.Models = ids
 		}
-		result := models.CompleteSimple(t.Context(), m, ai.Context{Messages: []ai.Message{ai.UserMessage{Content: ai.UserText("local")}}})
-		if m.ID != id || !strings.Contains(result.ErrorMessage, "400") {
-			t.Fatalf("model %q result %v", m.ID, result.ErrorMessage)
+		for _, mode := range []string{ai.APIAuto, ai.APIExplicit} {
+			p.APIMode = mode
+			models.SetProvider(catalog.Provider(p))
+			for _, id := range ids {
+				if mode == ai.APIExplicit && id != "openai/gpt-5.1" {
+					continue
+				}
+				m := models.GetModel(p.ID, id)
+				if m == nil {
+					t.Fatalf("missing binding %s", id)
+				}
+				if (m.ProviderMeta.API == ai.APIOpenAICompletions) != (mode == ai.APIExplicit) {
+					t.Errorf("catalog=%t mode=%s model=%s route=%s", catalog != nil, mode, id, m.ProviderMeta.API)
+				}
+				result := models.CompleteSimple(t.Context(), m, ai.Context{Messages: []ai.Message{ai.UserMessage{Content: ai.UserText("local")}}})
+				if m.ID != id || result.Model != id || !strings.Contains(result.ErrorMessage, "400") {
+					t.Fatalf("model %q result %v", m.ID, result.ErrorMessage)
+				}
+			}
+		}
+	}
+}
+
+// Pi v1.12.0, chat models only.
+func TestUserOpenCodeGoDirectoryRoutes(t *testing.T) {
+	t.Parallel()
+	const root = "https://opencode.ai/inference/go"
+	for _, tc := range []struct {
+		api             ai.API
+		base, path, ids string
+	}{
+		{ai.APIAnthropicMessages, "/anthropic/v1", "/messages", "claude-haiku-5-5 minimax-m3 minimax-m4 qwen3.7-plus qwen3.8-flash qwen3.8-max qwen4-max"},
+		{ai.APIOpenAICompletions, "/openai/v1", "/chat/completions", "beam-contributor deepseek-v4-pro deepseek-v4.1-flash deepseek-v4.1-flash-fast glm-5.3 glm-5.3-fast glm-5.3-flash glm-5.4 hy4 hy4-flash iceman-contributor-free kimi-k3 kimi-k3.1-pro kimi-k3.1-pro-fast kimi-k3.2-flash longcat-2.5 mimo-v2.6-flash mimo-v2.6-pro minimax-m3.1-flash step-5"},
+		{ai.APIOpenAIResponses, "/openai/v1", "/responses", "gpt-5.6-luna gpt-6-luna grok-4.7 muse-ember-1.1 subq-savant-1.4 subq-savant-1.5"},
+		{ai.APIGoogleGenerativeAI, "/google/v1beta", "/models/gemini-4-argon:streamGenerateContent?alt=sse", "gemini-4-argon"},
+	} {
+		for id := range strings.FieldsSeq(tc.ids) {
+			t.Run(id, func(t *testing.T) {
+				p := ai.ProviderConfig{ID: "local", DirectoryID: "opencode-go", API: ai.APIOpenAICompletions, APIMode: ai.APIAuto, BaseURL: root + "/openai/v1", Models: []string{id}, APIKey: "fixture"}
+				models := ai.CreateModels()
+				defer models.Close()
+				var c *ai.Catalog
+				models.SetProvider(c.Provider(p))
+				m := models.GetModel(p.ID, id)
+				if m.ID != id || m.ProviderMeta.API != tc.api || m.ProviderMeta.BaseURL != root+tc.base {
+					t.Fatalf("%s %s %s", m.ID, m.ProviderMeta.API, m.ProviderMeta.BaseURL)
+				}
+				client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					var body struct {
+						Model string `json:"model"`
+					}
+					wantID := id
+					if tc.api == ai.APIGoogleGenerativeAI {
+						wantID = ""
+						if r.Header.Get("x-goog-api-key") != "fixture" {
+							t.Error("wrong Google credential")
+						}
+					}
+					if err := json.UnmarshalRead(r.Body, &body); err != nil || body.Model != wantID || r.URL.String() != root+tc.base+tc.path || r.Header.Get("x-opencode-session") != "fixture" {
+						t.Errorf("unexpected wire request %s %q: %v", r.URL, body.Model, err)
+					}
+					return &http.Response{StatusCode: http.StatusBadRequest, Body: http.NoBody}, nil
+				})}
+				got := models.CompleteSimple(t.Context(), m, ai.Context{Messages: []ai.Message{ai.UserMessage{Content: ai.UserText("local")}}}, ai.StreamOptions{Fetch: client, SessionID: "fixture"})
+				if got.FailureResponse == nil || got.FailureResponse.Status != http.StatusBadRequest {
+					t.Fatalf("missing request: %s", got.ErrorMessage)
+				}
+			})
 		}
 	}
 }

@@ -147,10 +147,9 @@ func (c *Catalog) RegisterBuiltins(models *Models, ids map[string][]string, keys
 		}
 	}
 	RegisterProviders(models, ids, keys, lookup, func(m *Model) {
-		spec, ok := providers[m.ProviderID()][m.ID]
-		if !ok {
-			return
+		if spec, ok := providers[m.ProviderID()][m.ID]; ok {
+			spec.apply(m)
 		}
-		spec.apply(m)
+		m.applyCompletionDefaults()
 	})
 }

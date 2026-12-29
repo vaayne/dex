@@ -21,7 +21,8 @@ type UserContentBlock interface {
 type ToolResultMessageContent = UserContentBlock
 
 type TextContent struct {
-	Text string `json:"text"`
+	Text          string `json:"text"`
+	TextSignature string `json:"textSignature,omitempty"`
 }
 type ThinkingContent struct {
 	Thinking          string `json:"thinking"`
@@ -99,10 +100,28 @@ func (sections *OrderedSections) UnmarshalJSONFrom(dec *jsontext.Decoder) error 
 	return err
 }
 
+// ConstrainedSampling describes an optional per-tool sampling policy.
+type ConstrainedSampling struct {
+	Type     string            `json:"type"`
+	Strict   string            `json:"strict,omitempty"`
+	Variants map[string]string `json:"variants,omitempty"`
+}
+
+// Pi also accepts false to disable constraints.
+func (c *ConstrainedSampling) UnmarshalJSON(raw []byte) error {
+	if string(raw) == "false" {
+		*c = ConstrainedSampling{}
+		return nil
+	}
+	type wire ConstrainedSampling
+	return json.Unmarshal(raw, (*wire)(c))
+}
+
 type ToolSchema struct {
-	Name        string     `json:"name"`
-	Description string     `json:"description"`
-	Parameters  JSONObject `json:"parameters"`
+	ConstrainedSampling ConstrainedSampling `json:"constrainedSampling,omitzero"`
+	Name                string              `json:"name"`
+	Description         string              `json:"description"`
+	Parameters          JSONObject          `json:"parameters"`
 }
 type ToolReference struct {
 	Name string `json:"name"`
@@ -169,6 +188,12 @@ type AssistantMessage struct {
 	DurationMs      *int64                  `json:"durationMs,omitempty"`
 	FailureResponse *ProviderResponse       `json:"-"`
 }
+
+// Reasoning and signatures belong to the exact account, protocol and model that produced them.
+func (v *AssistantMessage) fromModel(model *Model) bool {
+	return v.Provider != "" && v.Provider == model.ProviderID() && v.API == model.ProviderMeta.API && v.Model == model.ID
+}
+
 type ToolResultMessage struct {
 	ToolCallID string                     `json:"toolCallId"`
 	ToolName   string                     `json:"toolName"`

@@ -67,6 +67,15 @@ var embeddedModelsDev = sync.OnceValues(func() (modelsDevCacheFile, bool) {
 			latest = file
 		}
 	}
+	// The embedded fallback predates this Pi 1.12 model. Never amend a live directory response.
+	const id = "gemini-robotics-er-2-preview"
+	if latest.FetchedAt > 0 && !slices.ContainsFunc(latest.Models, func(m CatalogModel) bool { return m.Provider == "google" && m.ModelID == id }) {
+		latest.Models = append(latest.Models, CatalogModel{
+			Provider: "google", ModelID: id, ID: "google/" + id, Name: "Gemini Robotics-ER 2 Preview",
+			ContextWindow: 131072, MaxOutputTokens: 65536, Reasoning: true, Input: []string{ModelInputText, ModelInputImage},
+			MaxThinking: ThinkingLevelHigh, ThinkingLevelMap: ThinkingLevelMap{ThinkingOff: nil},
+		})
+	}
 	return latest, latest.FetchedAt > 0
 })
 

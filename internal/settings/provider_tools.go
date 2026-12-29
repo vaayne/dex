@@ -134,6 +134,14 @@ type providerToolPatch struct {
 }
 
 func (a providerToolPatch) apply(p Provider) Provider {
+	// Recompute only URLs derived from the saved fields. Keep custom endpoints.
+	if a.BaseURL == nil && a.Connection != nil && p.BaseURL != "" {
+		old := p.httpConfig()
+		old.BaseURL = ""
+		if derived, err := old.Endpoint(); err == nil && derived == p.BaseURL {
+			p.BaseURL = ""
+		}
+	}
 	if a.Name != nil {
 		p.Name = *a.Name
 	}

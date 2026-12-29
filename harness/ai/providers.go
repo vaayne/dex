@@ -26,6 +26,7 @@ var providers = []builtinProvider{
 	{"deepseek", "DeepSeek", "https://api.deepseek.com", "DEEPSEEK_API_KEY", "openai-completions"},
 	{"fireworks", "fireworks", "https://api.fireworks.ai/inference", "FIREWORKS_API_KEY", "anthropic-messages"},
 	{"github-copilot", "github-copilot", "https://api.individual.githubcopilot.com", "GITHUB_TOKEN", "anthropic-messages"},
+	{"google", "Google", googleBaseURL, "GEMINI_API_KEY", APIGoogleGenerativeAI},
 	{"groq", "groq", "https://api.groq.com/openai/v1", "GROQ_API_KEY", "openai-completions"},
 	{"huggingface", "huggingface", "https://router.huggingface.co/v1", "HF_TOKEN", "openai-completions"},
 	{"kimi-coding", "kimi-coding", "https://api.kimi.com/coding/v1", "KIMI_API_KEY", "openai-completions"},
@@ -73,7 +74,9 @@ func (p builtinProvider) model(id string) *Model {
 		if p.ID == "opencode-go" {
 			messages = claude || strings.HasPrefix(id, "qwen") || id == "minimax-m3" || id == "minimax-m4"
 		}
-		if !messages {
+		if openCodeGoogleModel(p.ID, id) {
+			api, base = APIGoogleGenerativeAI, strings.TrimSuffix(base, "/anthropic")+"/google/v1beta"
+		} else if !messages {
 			base = strings.TrimSuffix(base, "/anthropic") + "/openai/v1"
 			api = APIOpenAICompletions
 			if gpt || strings.HasPrefix(id, "grok-") || strings.HasPrefix(id, "muse-") || strings.HasPrefix(id, "subq-") {
@@ -116,6 +119,11 @@ func (p builtinProvider) model(id string) *Model {
 		m.Capabilities.MaxThinking = ThinkingLevelHigh
 	}
 	m.ProviderMeta.Reasoning = m.Capabilities.MaxThinking != ""
+	if api == APIGoogleGenerativeAI {
+		m.Input = append(m.Input, ModelInputImage)
+		m.Capabilities.SupportsImages = true
+		m.setReasoning(true, ThinkingLevelHigh, nil)
+	}
 	return m
 }
 
@@ -229,6 +237,8 @@ func RegisterProviders(models *Models, ids map[string][]string, keys map[string]
 
 func ProviderStream(api API) (ModelsStreamFunction, error) {
 	switch api {
+	case APIGoogleGenerativeAI:
+		return GoogleGenerativeAIAPI(), nil
 	case APIOpenAICompletions, APIAzureOpenAI:
 		return OpenAICompletionsAPI(), nil
 	case APIOpenAIResponses:
