@@ -170,7 +170,7 @@ func (s *Sandbox) Fingerprint() string {
 	if s.options.Remote != nil {
 		return "remote " + s.options.Remote.Fingerprint
 	}
-	return fmt.Sprintf("moejs v0.1.1; dex deterministic 1; prelude %x; heap %d",
+	return fmt.Sprintf("moejs v0.2.0-alpha.5; dex deterministic 1; prelude %x; heap %d",
 		sha256.Sum256([]byte(prelude+isolate)), s.memoryLimit())
 }
 

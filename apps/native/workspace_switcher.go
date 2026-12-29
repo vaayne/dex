@@ -136,7 +136,7 @@ func workspaceSwitcherDialog(cx *core.Scope, p workspaceSwitcherProps) core.Node
 			return core.Style{
 				Background:   bg,
 				Hover:        &core.Style{Background: ui.Alpha(colors.Text(), 0.06)},
-				FocusVisible: ui.FocusRing(cx, -2),
+				FocusVisible: ui.FocusRing(-2),
 			}
 		}
 	}
@@ -163,7 +163,7 @@ func workspaceSwitcherDialog(cx *core.Scope, p workspaceSwitcherProps) core.Node
 			},
 			StyleFunc: rowButtonStyle(active),
 			Children: []core.Node{
-				ui.Icon(icon, 16, colors.Muted),
+				shellIcon(icon, 16, colors.Muted),
 				core.View{
 					Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 2},
 					Children: []core.Node{
@@ -171,18 +171,18 @@ func workspaceSwitcherDialog(cx *core.Scope, p workspaceSwitcherProps) core.Node
 							Content:   title,
 							MaxLines:  1,
 							Style:     ui.TypeBody.Merge(core.Style{FontWeight: ui.Medium, NumberOfLines: 1, TextOverflow: core.EllipsizeTail}),
-							StyleFunc: ui.Colored(colors.Text),
+							StyleFunc: colorStyle(colors.Text),
 						},
 						core.Text{
 							Content:   subtitle,
 							MaxLines:  1,
 							Style:     ui.TypeCaption.Merge(core.Style{NumberOfLines: 1, TextOverflow: core.EllipsizeTail}),
-							StyleFunc: ui.Colored(colors.Muted),
+							StyleFunc: colorStyle(colors.Muted),
 						},
 					},
 				},
 				core.Show{When: func() bool { return active }, Then: func(*core.Scope) core.Node {
-					return ui.Icon(lucide.Check, 16, colors.Accent)
+					return shellIcon(lucide.Check, 16, colors.Accent)
 				}},
 			},
 		}
@@ -377,7 +377,7 @@ func workspaceSwitcherDialog(cx *core.Scope, p workspaceSwitcherProps) core.Node
 						ContentFunc: p.status,
 						LiveRegion:  core.LiveRegionPolite,
 						Style:       ui.TypeCaption.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)}),
-						StyleFunc: ui.Colored(func() core.Color {
+						StyleFunc: colorStyle(func() core.Color {
 							if p.isError() {
 								return colors.Danger()
 							}
