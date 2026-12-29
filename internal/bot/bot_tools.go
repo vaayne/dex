@@ -16,8 +16,8 @@ import (
 
 // Patch changes the fields that are not nil.
 type Patch struct {
-	Name, Instructions, Avatar, MainInstructions, WorkInstructions, Provider, ModelID, ThinkingLevel, FallbackProvider, FallbackModelID *string
-	Workdir                                                                                                                             *Workdir
+	Name, Instructions, Avatar, Provider, ModelID, ThinkingLevel, FallbackProvider, FallbackModelID *string
+	Workdir                                                                                         *Workdir
 }
 
 func applyPatch(a *Bot, p Patch) {
@@ -31,7 +31,6 @@ func applyPatch(a *Bot, p Patch) {
 		{&a.Name, p.Name},
 		{&a.Instructions, p.Instructions},
 		{&a.Avatar, p.Avatar},
-		{&a.MainInstructions, p.MainInstructions}, {&a.WorkInstructions, p.WorkInstructions},
 		{&a.Provider, p.Provider},
 		{&a.ModelID, p.ModelID},
 		{&a.ThinkingLevel, p.ThinkingLevel},
@@ -79,7 +78,7 @@ func (s *Service) patchBot(ctx context.Context, caller, id string, p Patch) (Bot
 			ContextWindow: oldRow.ContextWindow,
 			ModelProvider: a.Provider, ModelID: a.ModelID, ThinkingLevel: a.ThinkingLevel,
 			FallbackProvider: a.FallbackProvider, FallbackModelID: a.FallbackModelID,
-			Instructions: a.Instructions, Avatar: a.Avatar, MainInstructions: a.MainInstructions, WorkInstructions: a.WorkInstructions, RunnerID: a.Workdir.RunnerID, Cwd: a.Workdir.Path, ID: id, Name: a.Name,
+			Instructions: a.Instructions, Avatar: a.Avatar, RunnerID: a.Workdir.RunnerID, Cwd: a.Workdir.Path, ID: id, Name: a.Name,
 		}); err != nil {
 			return err
 		}
@@ -134,7 +133,7 @@ func botInfo(a Bot) Info {
 	return Info{
 		ID: a.ID, Name: a.Name, Provider: a.Provider, ModelID: a.ModelID, ThinkingLevel: a.ThinkingLevel,
 		FallbackProvider: a.FallbackProvider, FallbackModelID: a.FallbackModelID,
-		Instructions: a.Instructions, Avatar: a.Avatar, MainInstructions: a.MainInstructions, WorkInstructions: a.WorkInstructions, Workdir: a.Workdir,
+		Instructions: a.Instructions, Avatar: a.Avatar, Workdir: a.Workdir,
 	}
 }
 
@@ -161,7 +160,6 @@ func (t *Tools) list(ctx context.Context, c engine.TaskContext) ([]Info, error) 
 	}
 	out := make([]Info, len(bots))
 	for i, a := range bots {
-		a.MainInstructions, a.WorkInstructions = "", ""
 		out[i] = botInfo(a)
 		out[i].Instructions, _, _ = strings.Cut(strings.TrimSpace(a.Instructions), "\n")
 		// Not Activity.ActiveSessions: that sidebar count leaves Main out, and bot_delete refuses
@@ -199,7 +197,7 @@ func (t *Tools) create(ctx context.Context, c engine.TaskContext, p ToolPatch) (
 		return Info{}, err
 	}
 	created, err := t.Bots.createBot(ctx, Patch{
-		Name: p.Name, Avatar: p.Avatar, Instructions: p.Instructions, MainInstructions: p.MainInstructions, WorkInstructions: p.WorkInstructions, Provider: p.Provider, ModelID: p.ModelID,
+		Name: p.Name, Avatar: p.Avatar, Instructions: p.Instructions, Provider: p.Provider, ModelID: p.ModelID,
 		ThinkingLevel: p.ThinkingLevel, FallbackProvider: p.FallbackProvider, FallbackModelID: p.FallbackModelID,
 	}, false)
 	return botInfo(created), err
@@ -214,7 +212,7 @@ func (t *Tools) update(ctx context.Context, c engine.TaskContext, p ToolPatch) (
 		return Info{}, err
 	}
 	updated, err := t.Bots.patchBot(ctx, c.BotID, target.ID, Patch{
-		Name: p.Name, Avatar: p.Avatar, Instructions: p.Instructions, MainInstructions: p.MainInstructions, WorkInstructions: p.WorkInstructions, Provider: p.Provider, ModelID: p.ModelID,
+		Name: p.Name, Avatar: p.Avatar, Instructions: p.Instructions, Provider: p.Provider, ModelID: p.ModelID,
 		ThinkingLevel: p.ThinkingLevel, FallbackProvider: p.FallbackProvider, FallbackModelID: p.FallbackModelID,
 		Workdir: p.Workdir,
 	})

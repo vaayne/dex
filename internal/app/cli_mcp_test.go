@@ -316,7 +316,7 @@ func TestUserSeesCLIToolsForEachSessionKind(t *testing.T) {
 			start := cliToolListTurn(t, d, kind)
 			var bot apiBot
 			d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
-			bot.MainInstructions, bot.WorkInstructions = "front-only-fixture", "work-only-fixture"
+			bot.Instructions = "unified-bot-fixture"
 			d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
 
 			// Given all tools callable by a native model for this Session kind (eager + deferred).
@@ -410,9 +410,12 @@ func TestUserSeesCLIToolsForEachSessionKind(t *testing.T) {
 				role = "<front-desk>"
 			}
 			assertPromptOrder(t, text, "<dex-guide>", "<cli>", role, "<instructions>", "<memory>", "<agent-memory>", "<runner-tools>", "<memory-rules>")
+			if strings.Count(text, "unified-bot-fixture") != 1 {
+				t.Errorf("%s prompt unified-bot-fixture count = %d; want 1", kind, strings.Count(text, "unified-bot-fixture"))
+			}
 			for marker, present := range map[string]bool{
 				"<front-desk>": kind == "Main", "<work-loop>": kind != "Main" && !child, "<child-rules>": child,
-				"front-only-fixture": kind == "Main", "work-only-fixture": kind != "Main",
+				"unified-bot-fixture":                  true,
 				"accepting Tasks assigned to this Bot": kind == "Main",
 				"withdrawn inputs":                     false, "Use call_tool with an exact tool name": true,
 				"Each entry is one bullet": false, "Available Dex tools:": false,

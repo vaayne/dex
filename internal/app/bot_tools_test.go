@@ -174,7 +174,7 @@ func TestOwnerManagesBotsThroughSession(t *testing.T) {
 	d := startDex(t, t.TempDir(), "")
 	session := d.newSession(t).ID
 	// When the owner asks the bot to create and change a bot, then the changes follow the web checks.
-	got := taskTool(t, d, session, "bot_create", map[string]string{"name": "Writer", "provider": "faux", "modelId": "echo", "instructions": "Write.\nBe short.", "mainInstructions": "FRONT", "workInstructions": "WORKER", "avatar": "bloub:plush:spark:red"})
+	got := taskTool(t, d, session, "bot_create", map[string]string{"name": "Writer", "provider": "faux", "modelId": "echo", "instructions": "Write.\nBe short.", "avatar": "bloub:plush:spark:red"})
 	if !strings.Contains(got, `"name":"Writer"`) || !strings.Contains(got, `"avatar":"bloub:plush:spark:red"`) {
 		t.Fatalf("create: %s", got)
 	}
@@ -187,11 +187,20 @@ func TestOwnerManagesBotsThroughSession(t *testing.T) {
 	if got := taskTool(t, d, session, "bot_create", map[string]string{"name": "Bad", "provider": "missing", "modelId": "echo"}); strings.Contains(got, `"name":"Bad"`) {
 		t.Fatalf("an invalid provider was accepted: %s", got)
 	}
-	if got := taskTool(t, d, session, "bot_update", map[string]string{"bot": "writer", "thinkingLevel": "high", "avatar": ""}); !strings.Contains(got, `"thinkingLevel":"high"`) || !strings.Contains(got, `"name":"Writer"`) || !strings.Contains(got, `"avatar":""`) {
-		t.Fatalf("update: %s", got)
+	if got := taskTool(t, d, session, "bot_update", map[string]string{"bot": "writer", "thinkingLevel": "high", "avatar": ""}); !strings.Contains(got, `"thinkingLevel":"high"`) || !strings.Contains(got, `"name":"Writer"`) || !strings.Contains(got, `"avatar":""`) || !strings.Contains(got, `Write.\nBe short.`) {
+		t.Fatalf("update omitting instructions: %s", got)
 	}
-	if got := taskTool(t, d, session, "bot_get", map[string]string{"bot": "Writer"}); !strings.Contains(got, "Be short.") || !strings.Contains(got, "FRONT") || !strings.Contains(got, "WORKER") {
+	if got := taskTool(t, d, session, "bot_get", map[string]string{"bot": "Writer"}); !strings.Contains(got, "Write.") || !strings.Contains(got, "Be short.") || strings.Contains(got, "mainInstructions") || strings.Contains(got, "workInstructions") {
 		t.Fatalf("get: %s", got)
+	}
+	if got := taskTool(t, d, session, "bot_update", map[string]string{"bot": "writer", "instructions": ""}); !strings.Contains(got, `"instructions":""`) {
+		t.Fatalf("clear instructions via bot_update: %s", got)
+	}
+	if got := taskTool(t, d, session, "bot_get", map[string]string{"bot": "Writer"}); !strings.Contains(got, `"instructions":""`) {
+		t.Fatalf("get after clear: %s", got)
+	}
+	if got := taskTool(t, d, session, "bot_update", map[string]string{"bot": "writer", "instructions": "Write.\nBe short."}); !strings.Contains(got, `Write.\nBe short.`) {
+		t.Fatalf("restore instructions via bot_update: %s", got)
 	}
 	// A bot whose Main runs bash counts one runningSession in bot_list.
 	if update := taskTool(t, d, session, "bot_update", map[string]string{"bot": created.ID, "provider": "faux", "modelId": "bash"}); !strings.Contains(update, `"modelId":"bash"`) {
@@ -207,7 +216,7 @@ func TestOwnerManagesBotsThroughSession(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(gate, "main.gate"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(got, `"name":"Writer"`) || strings.Contains(got, "Be short.") || strings.Contains(got, "FRONT") || strings.Contains(got, "WORKER") {
+	if !strings.Contains(got, `"name":"Writer"`) || !strings.Contains(got, `"instructions":"Write."`) || strings.Contains(got, "Be short.") || strings.Contains(got, "mainInstructions") || strings.Contains(got, "workInstructions") {
 		t.Fatalf("list: %s", got)
 	}
 	var list struct {

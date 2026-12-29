@@ -6650,14 +6650,6 @@ components:
           type: string,
           description: "Bot avatar. Empty uses the default Bloub avatar (orange plush squircle for the default Bot, else a Bloub preset picked by hashing the Bot ID). bloub:plush:<shape>:<color> or bloub:flat:<shape>:<color> selects a built-in Bloub avatar. upload selects an uploaded image; PUT /api/bots/{botId}/avatar-image stores it.",
         }
-        mainInstructions: {
-          type: string,
-          description: Additional instructions for Main. Omit to keep the value.,
-        }
-        workInstructions: {
-          type: string,
-          description: Additional instructions for work sessions. Omit to keep the value.,
-        }
         workdir:
           allOf:
             - $ref: "#/components/schemas/Workdir"
@@ -6686,18 +6678,13 @@ components:
           type: string,
           description: Empty when no fallback model is chosen. Needs a model.,
         }
-        instructions: { type: string }
+        instructions: {
+          type: string,
+          description: Bot instructions. Omit to keep the value. Empty clears them.,
+        }
         avatar: {
           type: string,
           description: "Bot avatar. Empty uses the default Bloub avatar (orange plush squircle for the default Bot, else a Bloub preset picked by hashing the Bot ID). bloub:plush:<shape>:<color> or bloub:flat:<shape>:<color> selects a built-in Bloub avatar. upload selects an uploaded image; PUT /api/bots/{botId}/avatar-image stores it.",
-        }
-        mainInstructions: {
-          type: string,
-          description: Additional instructions for Main. Omit to keep the value.,
-        }
-        workInstructions: {
-          type: string,
-          description: Additional instructions for work sessions. Omit to keep the value.,
         }
         workdir:
           allOf:
@@ -6740,14 +6727,6 @@ components:
           description: Omitted copies the default bot's fallback model. Empty chooses none.,
         }
         instructions: { type: string }
-        mainInstructions: {
-          type: string,
-          description: Additional instructions for Main. Omit to keep the value.,
-        }
-        workInstructions: {
-          type: string,
-          description: Additional instructions for work sessions. Omit to keep the value.,
-        }
         avatar: {
           type: string,
           description: "Bot avatar. Empty uses the default Bloub avatar. bloub:plush:<shape>:<color> or bloub:flat:<shape>:<color> selects a built-in Bloub avatar. upload is refused here; store an image with PUT /api/bots/{botId}/avatar-image after creating the Bot.",

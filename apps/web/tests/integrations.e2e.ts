@@ -233,59 +233,43 @@ test("keeps Board and Integrations above Bots and Settings in the fixed footer",
   expect(fit.right <= fit.width).toBe(true);
 });
 
-test("saves Shared, Main and Work together and discards later edits", async ({ app, browser, screen }) => {
+test("saves, clears, and discards Bot instructions", async ({ app, browser, screen }) => {
   await app.open("/");
 
   const dex = new URL(await browser.url()).origin;
   const id = await createBot(dex, `Instructions ${Date.now()}`);
-  const labels = ["Shared", "Main", "Work"];
-  const field = (name: string) => screen.getByRole("textbox", name + " instructions");
+  const field = screen.getByRole("textbox", "Instructions", { exact: true });
 
   try {
     await app.open(`/b/${id}/bot#instructions`);
-    await field("Shared").fill("Shared marker");
-    await field("Main").fill("Main marker");
-    await field("Work").fill("Work marker");
+    await expect(browser.locator("#instructions textarea")).toHaveCount(1);
+    await field.fill("Unified instructions marker");
     await screen.getByRole("button", "Save instructions").click();
     await expect(screen.getByText("Instructions saved. They apply from the next message.")).toBeVisible();
     await browser.reload();
-    await Promise.all(labels.map((name) => expect(field(name)).toHaveValue(name + " marker")));
-    await field("Main").fill("draft");
+    await expect(field).toHaveValue("Unified instructions marker");
+
+    await field.fill("draft");
     await screen.getByRole("button", "Discard draft").click();
-    await expect(field("Main")).toHaveValue("Main marker");
+    await expect(field).toHaveValue("Unified instructions marker");
 
-    await field("Main").fill("New Main");
-    await field("Work").fill("temporary");
-    await field("Work").fill("Work marker");
-    const url = dex + "/api/bots/" + id;
-    const bot = await (await fetch(url)).json();
-
-    const update = await fetch(url, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...bot, instructions: "External Shared", workInstructions: "External Work" }),
-    });
-
-    expect(update.ok).toBe(true);
-    await expect(field("Shared")).toHaveValue("External Shared");
+    await field.fill("");
     await screen.getByRole("button", "Save instructions").click();
     await expect(screen.getByText("Instructions saved. They apply from the next message.")).toBeVisible();
     await browser.reload();
-    await expect(field("Main")).toHaveValue("New Main");
-    await expect(field("Work")).toHaveValue("External Work");
+    await expect(field).toHaveValue("");
   } finally {
     await fetch(`${dex}/api/bots/${id}`, { method: "DELETE" });
   }
 });
 
-test("keeps a cleared Main instruction when Work changes during a save", async ({ app, browser, screen }) => {
+test("keeps a later edit made while an instructions save is pending", async ({ app, browser, screen }) => {
   await app.open("/");
 
   const dex = new URL(await browser.url()).origin;
   const id = await createBot(dex, `Pending ${Date.now()}`);
   const release = Promise.withResolvers<void>();
-  const main = screen.getByRole("textbox", "Main instructions");
-  const work = screen.getByRole("textbox", "Work instructions");
+  const field = screen.getByRole("textbox", "Instructions", { exact: true });
   const save = screen.getByRole("button", "Save instructions");
 
   try {
@@ -295,21 +279,17 @@ test("keeps a cleared Main instruction when Work changes during a save", async (
 
       await route.continue();
     });
-    await main.fill("First Main");
+    await field.fill("First instructions");
     await save.click();
     await expect(save).toBeDisabled();
-    await main.fill("");
-    await work.fill("Later Work");
+    await field.fill("");
     release.resolve();
     await expect(screen.getByText(/Your later edits are still/)).toBeVisible();
-    await expect(main).toHaveValue("");
-    await screen.getByRole("textbox", "Shared instructions").fill("temporary");
-    await screen.getByRole("textbox", "Shared instructions").fill("");
+    await expect(field).toHaveValue("");
     await save.click();
     await expect(screen.getByText("Instructions saved. They apply from the next message.")).toBeVisible();
     await browser.reload();
-    await expect(main).toHaveValue("");
-    await expect(work).toHaveValue("Later Work");
+    await expect(field).toHaveValue("");
   } finally {
     release.resolve();
     await fetch(`${dex}/api/bots/${id}`, { method: "DELETE" });
@@ -327,7 +307,9 @@ test("shows an unsaved instructions draft on the mobile Bot menu", async ({ app,
     // Given a Bot with unsaved instructions on a narrow window.
     await browser.setViewport({ width: 390, height: 720 });
     await app.open(`/b/${id}/bot`);
-    await screen.getByRole("textbox", "Shared instructions").fill("Unsaved draft from the menu test");
+    await screen
+      .getByRole("textbox", "Instructions", { exact: true })
+      .fill("Unsaved draft from the menu test");
     // Use the header Back link to keep the draft in the running app.
     await screen.getByRole("link", "Back", { exact: true }).tap();
     await expect(browser).toHaveURL(`/b/${id}`);

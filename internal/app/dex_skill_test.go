@@ -31,7 +31,6 @@ func TestUserFindsDexGuidanceInNativeModelRequests(t *testing.T) {
 			var bot apiBot
 			d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
 			bot.Instructions = "owner-instruction-fixture"
-			bot.MainInstructions, bot.WorkInstructions = "front-only-fixture", "work-only-fixture"
 			d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
 			writeFile(t, filepath.Join(dir, "memory", "MEMORY.md"), "shared-memory-fixture")
 			writeFile(t, filepath.Join(dir, "memory", "agents", "default", "MEMORY.md"), "bot-memory-fixture")
@@ -48,13 +47,15 @@ func TestUserFindsDexGuidanceInNativeModelRequests(t *testing.T) {
 				assertPromptOrder(t, text, "<skills>", "<memory>", "<work-loop>")
 			}
 			assertPromptOrder(t, text, "<dex-guide>", "<extension-guide>", "<skills>", "<memory>", "<agent-memory>", "<project>", "<runner-tools>", "<memory-rules>")
+			if strings.Count(text, "owner-instruction-fixture") != 1 {
+				t.Errorf("%s: owner-instruction-fixture count=%d want 1", kind, strings.Count(text, "owner-instruction-fixture"))
+			}
 			for marker, present := range map[string]bool{
 				"owner-instruction-fixture": true, "project-instruction-fixture": true, "shared-memory-fixture": true, "bot-memory-fixture": true,
 				"<child-rules>": strings.HasPrefix(kind, "Child"), "<front-desk>": kind == "Main",
 				"<work-loop>":            kind != "Main" && !strings.HasPrefix(kind, "Child"),
 				"channel_change_request": false,
 				"without tool_search":    false, "withdrawn inputs": false,
-				"front-only-fixture": kind == "Main", "work-only-fixture": kind != "Main",
 				"accepting Tasks assigned to this Bot": kind == "Main",
 				"You cannot set status to done":        false,
 				"Never create or reopen a Task":        false,
@@ -327,7 +328,7 @@ func TestUserKeepsMainPromptAcrossInputSources(t *testing.T) {
 	// Given a Main that never searches for more tools.
 	d := startDex(t, t.TempDir(), "")
 	requests := registerCLITestAPI(t, d, nil)
-	d.must(t, http.MethodPut, "/api/bots/default", map[string]string{"name": "Dex", "provider": "cli-test-api", "modelId": "test-api", "mainInstructions": "MAIN_ONLY", "workInstructions": "WORK_ONLY"}, nil)
+	d.must(t, http.MethodPut, "/api/bots/default", map[string]string{"name": "Dex", "provider": "cli-test-api", "modelId": "test-api", "instructions": "UNIFIED_INSTRUCTIONS"}, nil)
 	id := d.mainSession(t)
 	// When an Automation runs between Owner messages.
 	waitAnswer(t, d, d.send(t, id, "first"))
@@ -356,7 +357,7 @@ func TestUserKeepsMainPromptAcrossInputSources(t *testing.T) {
 		if i == 0 {
 			system, tools = req.Messages[0].Content, string(req.Tools)
 		}
-		if !strings.Contains(system, "MAIN_ONLY") || strings.Contains(system, "WORK_ONLY") || strings.Contains(system, "Automation reporting instructions") || system != req.Messages[0].Content {
+		if strings.Count(system, "UNIFIED_INSTRUCTIONS") != 1 || strings.Contains(system, "Automation reporting instructions") || system != req.Messages[0].Content {
 			t.Fatalf("Main prompt changed on input %d", i)
 		}
 		if i != 1 && tools != string(req.Tools) {

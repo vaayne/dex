@@ -196,6 +196,8 @@ func NewWithContext(ctx context.Context, cfg Config) http.Handler {
 	// The longest message is 32000 characters of up to 4 bytes. An upload has room for its
 	// multipart headers.
 	small, uploads := http.MaxBytesHandler(mux, 256<<10), http.MaxBytesHandler(mux, upload.MaxSize+64<<10)
+	// Bot instructions hold up to 3 merged 32000-character sections plus separators and JSON overhead.
+	botSettings := http.MaxBytesHandler(mux, 1<<20)
 	avatarImages := http.MaxBytesHandler(mux, bot.AvatarMaxSize+64<<10)
 	packages := http.MaxBytesHandler(mux, pluginhost.PackageRequestLimit)
 	limited := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -212,6 +214,9 @@ func NewWithContext(ctx context.Context, cfg Config) http.Handler {
 		case r.Method == http.MethodPost && r.URL.Path == "/api/settings/plugins",
 			r.Method == http.MethodPut && r.URL.Path == "/api/settings/plugins/source/file":
 			packages.ServeHTTP(w, r)
+		case r.Method == http.MethodPost && r.URL.Path == "/api/bots",
+			r.Method == http.MethodPut && len(parts) == 4 && parts[1] == "api" && parts[2] == "bots" && parts[3] != "":
+			botSettings.ServeHTTP(w, r)
 		case len(parts) == 5 && parts[1] == "api" && parts[2] == "bots" && parts[4] == "uploads":
 			uploads.ServeHTTP(w, r)
 		case r.Method == http.MethodPut && len(parts) == 5 && parts[1] == "api" && parts[2] == "bots" && parts[4] == "avatar-image":
