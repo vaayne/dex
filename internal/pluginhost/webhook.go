@@ -79,6 +79,22 @@ type callInput struct {
 }
 
 // ServeWebhook handles public deliveries. The plugin authenticates the sender.
+func (s *Service) checkAccountWebhook(ctx context.Context, q *sqlc.Queries, state subscriptionState) error {
+	row := state.Subscription
+	if !s.isBuiltin(state, "webhook") {
+		if _, err := q.AccountAdminEpoch(ctx, row.UserID); err != nil {
+			return s.accountEvents.Denied
+		}
+	}
+	if row.AccountGrant == "" && (row.Mode == "collect" || !s.isBuiltin(state, "webhook")) {
+		if _, err := q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: row.UserID, BotID: row.BotID}); err != nil {
+			return s.accountEvents.Denied
+		}
+		return nil
+	}
+	return s.accountEvents.Check(ctx, q, row.UserID, row.BotID, row.AccountGrant)
+}
+
 func (s *Service) ServeWebhook(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if _, err := uuid.Parse(id); err != nil || !s.available() {
@@ -94,6 +110,12 @@ func (s *Service) ServeWebhook(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.failHook(w, r, state, "Cannot load subscription", err)
 		return
+	}
+	if s.accountEvents != nil {
+		if err := s.checkAccountWebhook(ctx, s.q, state); err != nil {
+			http.NotFound(w, r)
+			return
+		}
 	}
 	manifest := state.pkg.view.Manifest
 	if manifest.Events == nil || manifest.Events.Webhook == nil {
@@ -133,7 +155,7 @@ func (s *Service) ServeWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A public request must not make Dex call other hosts, so a webhook has no dex.fetch.
-	vmCtx := callContext(ctx, manifest.Name, in.secrets, nil)
+	vmCtx := callContext(WithEventUser(ctx, state.Subscription.UserID), manifest.Name, in.secrets, nil)
 	result, err := s.execute(vmCtx, in.script, callWebhook, data, webhookTimeout)
 	if isBudgetError(err) {
 		http.Error(w, vmbudget.ErrFull.Error(), http.StatusServiceUnavailable)
@@ -160,9 +182,33 @@ func (s *Service) ServeWebhook(w http.ResponseWriter, r *http.Request) {
 		}
 		s.mu.RLock()
 		_, err = s.events.AcceptBatch(ctx, entries, func(ctx context.Context, q *sqlc.Queries) error {
+			if s.accountEvents != nil {
+				if err := q.LockTaskWriter(ctx); err != nil {
+					return err
+				}
+				if err := s.checkAccountWebhook(ctx, q, state); err != nil {
+					return err
+				}
+				if !s.isBuiltin(state, "webhook") {
+					return s.finishDelivery(ctx, q, state, "")
+				}
+				row := state.Subscription
+				n, err := q.FinishAccountWebhookDelivery(ctx, sqlc.FinishAccountWebhookDeliveryParams{
+					ID: row.ID, SubscriptionGeneration: row.Generation,
+					LastRun: sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true},
+				})
+				if err == nil && n == 0 {
+					return errStale
+				}
+				return err
+			}
 			return s.finishDelivery(ctx, q, state, "")
 		})
 		s.mu.RUnlock()
+		if s.accountEvents != nil && errors.Is(err, s.accountEvents.Denied) {
+			http.NotFound(w, r)
+			return
+		}
 		if errors.Is(err, errStale) {
 			s.staleHook(w, r, id)
 			return
@@ -307,7 +353,7 @@ func (e triggerEvent) normalize(subscription sqlc.EventSubscription, deliveryKey
 	}
 	digest := sha256.Sum256([]byte(key))
 	return event.Event{
-		SubscriptionID: subscription.ID, BotID: subscription.BotID, ReceiptKey: hex.EncodeToString(digest[:]),
+		SubscriptionID: subscription.ID, BotID: subscription.BotID, UserID: subscription.UserID, AccountGrant: subscription.AccountGrant, ReceiptKey: hex.EncodeToString(digest[:]),
 		ChangeKey: e.ChangeKey, Type: e.Type, Objects: e.Objects, Revision: e.Revision,
 		Title: title, Summary: summary, URL: e.URL, OccurredAt: at.UnixMilli(),
 		AuthorLogin: login, AuthorAssociation: association,
@@ -369,6 +415,10 @@ func (s *Service) finishDelivery(ctx context.Context, q *sqlc.Queries, state sub
 }
 
 func (s *Service) failHook(w http.ResponseWriter, r *http.Request, state subscriptionState, message string, cause error) {
+	if s.accountEvents != nil && s.isBuiltin(state, "webhook") {
+		http.Error(w, "webhook failed", http.StatusInternalServerError)
+		return
+	}
 	if cause != nil {
 		slog.ErrorContext(r.Context(), "plugin host", "subscriptionId", state.Subscription.ID, "error", cause)
 	}

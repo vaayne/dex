@@ -73,7 +73,7 @@ func TestUserSessionProjectRejectsInvalidPathsAndDreamSessions(t *testing.T) {
 	}
 	t.Run("dream", func(t *testing.T) {
 		dreamID := sessionFixture(t, d, "chat:dream-test", 1)
-		if _, err := sessionDB(t, d).ExecContext(t.Context(), "INSERT INTO submissions (id,session_id,content,attachments,source,status,created_at) VALUES ('ro-dream',?,'x','[]','dream','done',1)", dreamID); err != nil {
+		if _, err := sessionDB(t, d).ExecContext(t.Context(), "INSERT INTO submissions (user_id, id,session_id,content,attachments,source,status,created_at) VALUES ('owner', 'ro-dream',?,'x','[]','dream','done',1)", dreamID); err != nil {
 			t.Fatal(err)
 		}
 		// When a user tries to set or clear a dream session's project, the API returns 404.

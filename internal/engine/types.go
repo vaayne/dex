@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
 	"slices"
 	"time"
 
 	"github.com/vaayne/dex/internal/runner"
+	"github.com/vaayne/dex/internal/runner/outbound"
 	"github.com/vaayne/dex/internal/vault"
 )
 
@@ -62,6 +64,8 @@ type Attachment struct {
 }
 
 type Input struct {
+	// ChatGrant binds an account input to the grants checked at admission.
+	ChatGrant string
 	// BeforeAdmission checks receipt state after environment preparation, before a new native commit.
 	BeforeAdmission func(context.Context) error
 	// ValidateAdmission checks the input before a new native commit.
@@ -84,8 +88,13 @@ type Input struct {
 	FrontDesk bool
 	// OwnerInput reports whether the initiating receipt came from the Owner.
 	OwnerInput bool
+	// AccountChannel marks an input with a checked workspace delivery receipt.
+	AccountChannel bool
+	AccountMonitor bool
 	// TaskDelivery marks the current responsible Session of an active Task.
 	TaskDelivery bool
+	// TaskAttention marks a checked account Task wake for the assignee Main.
+	TaskAttention bool
 	// Title overrides the transcript label for an input linked to a Task.
 	Title string
 	// TaskContext is model context. It is not part of the owner's message.
@@ -99,6 +108,8 @@ type Input struct {
 }
 type inputMetadata struct {
 	RequestID string `json:"requestId"`
+	At        int64  `json:"at,omitzero"`
+	ChatGrant string `json:"chatGrant,omitempty"`
 	Content   string `json:"content"`
 	// The field name is part of saved PiG transcripts.
 	HasTask     bool         `json:"hasTask,omitzero"`
@@ -114,8 +125,8 @@ type inputMetadata struct {
 	CLI       *CLITarget `json:"cli,omitempty"`
 }
 type Outcome struct {
-	Status, Answer, Reason string
-	AnswerID               int64
+	Status, Answer, Reason, CLIFailure string
+	AnswerID                           int64
 	// RunInputIDs lists the request IDs of inputs answered by AnswerID, in PiG placement order.
 	RunInputIDs []string
 }
@@ -129,7 +140,16 @@ func (o Outcome) Equal(other Outcome) bool {
 }
 
 type Config struct {
-	MCPServers *MCPStore
+	// ChatClient supplies the HTTP transport authorized by the stored input grant.
+	ChatClient func(ctx context.Context, runtimeID string, model ModelRef, grant string) *http.Client
+	// ChatFallback returns only the backup model selected when the input was admitted.
+	ChatFallback func(grant string) ModelRef
+	// AccountTools provides only the tools authorized for the account chat engine.
+	AccountTools         func(runtimeID string) []*Extension
+	AccountCLITools      func(runtimeID string, cli CLITools) []*Extension
+	AccountVaultMetadata func(ctx context.Context, runtimeID string) ([]vault.Metadata, error)
+	AccountVaultSnapshot func(ctx context.Context, runtimeID string) (vault.Snapshot, error)
+	MCPServers           *MCPStore
 	// BotExists prevents a stale native reference from reopening deleted Bot state.
 	BotExists func(context.Context, string) (bool, error)
 	// Vault is the shared secret store on control.sqlite.
@@ -164,6 +184,8 @@ type Config struct {
 	BashTimeout       time.Duration
 	CLITimeout        time.Duration
 	CLIRunners        *runner.Runners
+	// AccountRemoteCLI resolves only the configured account's current enrollment.
+	AccountRemoteCLI func(context.Context, string) (*outbound.Client, error)
 	// OpenUpload opens a Bot upload by ID and reports the type detected from its content.
 	OpenUpload func(botID, uploadID string) (io.ReadCloser, Attachment, error)
 	// CLITurn runs or recovers the claimed CLI turn for one admitted request.

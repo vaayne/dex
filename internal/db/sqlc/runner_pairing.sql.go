@@ -9,6 +9,46 @@ import (
 	"context"
 )
 
+const getPersonalRunner = `-- name: GetPersonalRunner :one
+SELECT r.id, r.owner_id, r.created_at, r.config, r.cleanup_required, u.auth_epoch,
+       coalesce(p.credential_digest, '') AS credential_digest
+FROM runners r JOIN users u ON u.id = r.owner_id AND u.disabled_at IS NULL
+LEFT JOIN runner_pairing p ON p.runner_id = r.id
+WHERE r.id = ?1 AND r.kind = 'runner' AND (r.owner_id = ?2 OR ?2 = '')
+  AND NOT EXISTS (SELECT 1 FROM resource_grants g
+                  WHERE g.kind = 'runner' AND g.resource_id = r.id AND g.revoked_at IS NULL)
+`
+
+type GetPersonalRunnerParams struct {
+	RunnerID string `json:"runner_id"`
+	OwnerID  string `json:"owner_id"`
+}
+
+type GetPersonalRunnerRow struct {
+	ID               string `json:"id"`
+	OwnerID          string `json:"owner_id"`
+	CreatedAt        int64  `json:"created_at"`
+	Config           string `json:"config"`
+	CleanupRequired  int64  `json:"cleanup_required"`
+	AuthEpoch        int64  `json:"auth_epoch"`
+	CredentialDigest string `json:"credential_digest"`
+}
+
+func (q *Queries) GetPersonalRunner(ctx context.Context, arg GetPersonalRunnerParams) (GetPersonalRunnerRow, error) {
+	row := q.db.QueryRowContext(ctx, getPersonalRunner, arg.RunnerID, arg.OwnerID)
+	var i GetPersonalRunnerRow
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.CreatedAt,
+		&i.Config,
+		&i.CleanupRequired,
+		&i.AuthEpoch,
+		&i.CredentialDigest,
+	)
+	return i, err
+}
+
 const getRunnerCredential = `-- name: GetRunnerCredential :one
 SELECT credential_digest FROM runner_pairing WHERE runner_id = ?
 `
@@ -78,6 +118,90 @@ func (q *Queries) IssueRunnerCode(ctx context.Context, arg IssueRunnerCodeParams
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const listAccountRecentProjects = `-- name: ListAccountRecentProjects :many
+WITH activity AS (
+    SELECT c.cwd, c.id, max(c.created_at, coalesce(max(s.created_at), 0), coalesce(max(s.settled_at), 0)) AS updated_at
+    FROM sessions c LEFT JOIN submissions s ON s.session_id = c.id
+    WHERE c.user_id = ?1 AND c.bot_id = ?2 AND c.cwd <> ''
+    AND (c.runner_id = ?3 OR (?3 = 'local' AND c.runner_id = ''
+        AND EXISTS (SELECT 1 FROM bots b WHERE b.id=c.bot_id AND b.owner_id=c.user_id AND b.runner_id IN ('', 'local'))))
+    AND (c.channel_key = 'main' OR c.channel_key LIKE 'chat:%')
+    GROUP BY c.id
+)
+SELECT cwd FROM activity
+GROUP BY cwd
+ORDER BY max(updated_at) DESC, max(id) DESC
+`
+
+type ListAccountRecentProjectsParams struct {
+	UserID   string `json:"user_id"`
+	BotID    string `json:"bot_id"`
+	RunnerID string `json:"runner_id"`
+}
+
+func (q *Queries) ListAccountRecentProjects(ctx context.Context, arg ListAccountRecentProjectsParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listAccountRecentProjects, arg.UserID, arg.BotID, arg.RunnerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var cwd string
+		if err := rows.Scan(&cwd); err != nil {
+			return nil, err
+		}
+		items = append(items, cwd)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPersonalRunnerChoices = `-- name: ListPersonalRunnerChoices :many
+SELECT r.id, r.name, r.description
+FROM runners r JOIN users u ON u.id = r.owner_id AND u.disabled_at IS NULL
+WHERE r.owner_id = ?1 AND r.kind = 'runner' AND r.cleanup_required = 0
+AND NOT EXISTS (SELECT 1 FROM docker_runners d WHERE d.runner_id = r.id)
+AND NOT EXISTS (SELECT 1 FROM docker_runner_hosts h WHERE h.runner_id = r.id)
+AND NOT EXISTS (SELECT 1 FROM resource_grants g
+                WHERE g.kind = 'runner' AND g.resource_id = r.id AND g.revoked_at IS NULL)
+ORDER BY r.name, r.id
+`
+
+type ListPersonalRunnerChoicesRow struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+func (q *Queries) ListPersonalRunnerChoices(ctx context.Context, userID string) ([]ListPersonalRunnerChoicesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPersonalRunnerChoices, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPersonalRunnerChoicesRow{}
+	for rows.Next() {
+		var i ListPersonalRunnerChoicesRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Description); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const redeemRunnerCode = `-- name: RedeemRunnerCode :execrows

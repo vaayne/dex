@@ -27,7 +27,7 @@ func (d *DockerRunners) EnsureTaskRunner(ctx context.Context, taskID string, gen
 	if !errors.Is(err, sql.ErrNoRows) {
 		return sqlc.DockerRunner{}, err
 	}
-	id, err := d.createTaskRunner(ctx, key)
+	id, owner, err := d.createTaskRunner(ctx, key)
 	if errors.Is(err, errTaskRunnerReserved) {
 		lease, err = d.q.GetTaskRunnerLease(ctx, key)
 		if err != nil {
@@ -36,24 +36,31 @@ func (d *DockerRunners) EnsureTaskRunner(ctx context.Context, taskID string, gen
 		id = lease.RunnerID
 	}
 	if err != nil {
-		return sqlc.DockerRunner{}, d.finishFailedCreate(ctx, id, err)
+		return sqlc.DockerRunner{}, d.finishFailedCreate(ctx, owner, id, err)
 	}
 	return d.waitTaskRunner(ctx, id)
 }
 
-func (d *DockerRunners) createTaskRunner(ctx context.Context, key sqlc.GetTaskRunnerLeaseParams) (string, error) {
+func (d *DockerRunners) createTaskRunner(ctx context.Context, key sqlc.GetTaskRunnerLeaseParams) (string, string, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	lease, err := d.q.GetTaskRunnerLease(ctx, key)
 	if err == nil {
-		return lease.RunnerID, nil
+		return lease.RunnerID, "", nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
-		return "", err
+		return "", "", err
+	}
+	task, err := d.q.GetTask(ctx, key.TaskID)
+	if err != nil {
+		return "", "", err
+	}
+	if _, err := d.q.AccountAdminEpoch(ctx, task.UserID); err != nil {
+		return "", "", ErrRunnerDenied
 	}
 	config, err := d.q.GetTaskEphemeralConfig(ctx, key.TaskID)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	d.runners.mu.Lock()
 	online := make([]string, 0, len(d.runners.sessions))
@@ -64,16 +71,17 @@ func (d *DockerRunners) createTaskRunner(ctx context.Context, key sqlc.GetTaskRu
 	}
 	d.runners.mu.Unlock()
 	if len(online) == 0 {
-		return "", fmt.Errorf("%w: no online Docker host", ErrDockerUnavailable)
+		return "", "", fmt.Errorf("%w: no online Docker host", ErrDockerUnavailable)
 	}
-	host, err := d.q.LeastLoadedDockerHost(ctx, online)
+	host, err := d.q.LeastLoadedDockerHost(ctx, sqlc.LeastLoadedDockerHostParams{OwnerID: task.UserID, OnlineHosts: online})
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", fmt.Errorf("%w: no online Docker host", ErrDockerUnavailable)
+		return "", "", fmt.Errorf("%w: no online Docker host", ErrDockerUnavailable)
 	}
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	return d.create(ctx, host, &sqlc.CreateTaskRunnerLeaseParams{TaskID: key.TaskID, Generation: key.Generation}, config.Workdir)
+	id, err := d.create(ctx, task.UserID, host, &sqlc.CreateTaskRunnerLeaseParams{TaskID: key.TaskID, Generation: key.Generation}, config.Workdir)
+	return id, task.UserID, err
 }
 
 func (d *DockerRunners) waitTaskRunner(ctx context.Context, id string) (sqlc.DockerRunner, error) {
@@ -135,7 +143,7 @@ func (d *DockerRunners) reapTaskRunner(ctx context.Context, now time.Time, lease
 	}
 	cleanup, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-	err = d.destroyInstance(cleanup, lease.RunnerID, func() (sqlc.DockerRunner, error) {
+	err = d.destroyInstance(cleanup, "", lease.RunnerID, func() (sqlc.DockerRunner, error) {
 		return d.beginDestroyAt(cleanup, lease.RunnerID, force, now, &lease)
 	})
 	if errors.Is(err, sql.ErrNoRows) || errors.Is(err, errTaskRunnerLeaseChanged) || (!force && errors.Is(err, errActiveDockerWork)) {

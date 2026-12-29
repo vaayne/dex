@@ -42,6 +42,18 @@ func resolveAttachments(store *upload.Store, ids []string) ([]engine.Attachment,
 
 // CreateUpload stores the first part named file. The browser sends the file's base name.
 func (h *handler) CreateUpload(ctx context.Context, req api.CreateUploadRequestObject) (api.CreateUploadResponseObject, error) {
+	return receiveUpload(req, func(name string, body io.Reader) (engine.Attachment, error) {
+		var a engine.Attachment
+		err := h.Sessions.WithBotIO(ctx, botID(ctx), func() error {
+			var saveErr error
+			a, saveErr = h.uploads(ctx).Save(name, body)
+			return saveErr
+		})
+		return a, err
+	})
+}
+
+func receiveUpload(req api.CreateUploadRequestObject, save func(string, io.Reader) (engine.Attachment, error)) (api.CreateUploadResponseObject, error) {
 	for {
 		part, err := req.Body.NextPart()
 		if errors.Is(err, io.EOF) {
@@ -59,12 +71,7 @@ func (h *handler) CreateUpload(ctx context.Context, req api.CreateUploadRequestO
 		if err != nil {
 			return nil, errors.Join(errInvalid, err)
 		}
-		var a engine.Attachment
-		err = h.Sessions.WithBotIO(ctx, botID(ctx), func() error {
-			var saveErr error
-			a, saveErr = h.uploads(ctx).Save(params["filename"], part)
-			return saveErr
-		})
+		a, err := save(params["filename"], part)
 		if err != nil {
 			return nil, uploadError(err)
 		}
@@ -85,7 +92,11 @@ func uploadError(err error) error {
 var inlineTypes = []string{"image/png", "image/jpeg", "image/gif", "image/webp"}
 
 func (h *handler) GetUpload(ctx context.Context, req api.GetUploadRequestObject) (api.GetUploadResponseObject, error) {
-	f, a, err := h.uploads(ctx).Open(req.UploadId)
+	return downloadUpload(h.uploads(ctx), req.UploadId)
+}
+
+func downloadUpload(store *upload.Store, id string) (api.GetUploadResponseObject, error) {
+	f, a, err := store.Open(id)
 	if err != nil {
 		return nil, err
 	}
@@ -99,4 +110,28 @@ func (h *handler) GetUpload(ctx context.Context, req api.GetUploadRequestObject)
 		Body: f, ContentType: contentType, ContentLength: a.Size,
 		Headers: api.GetUpload200ResponseHeaders{ContentDisposition: &disposition, XContentTypeOptions: &nosniff},
 	}, nil
+}
+
+func (h *accountHandler) CreateUpload(ctx context.Context, req api.CreateUploadRequestObject) (api.CreateUploadResponseObject, error) {
+	chat, err := h.AccountChat(accountID(ctx))
+	if err != nil {
+		return nil, err
+	}
+	store, err := chat.Uploads(ctx, req.BotId, true)
+	if err != nil {
+		return nil, err
+	}
+	return receiveUpload(req, store.Save)
+}
+
+func (h *accountHandler) GetUpload(ctx context.Context, req api.GetUploadRequestObject) (api.GetUploadResponseObject, error) {
+	chat, err := h.AccountChat(accountID(ctx))
+	if err != nil {
+		return nil, err
+	}
+	store, err := chat.Uploads(ctx, req.BotId, false)
+	if err != nil {
+		return nil, err
+	}
+	return downloadUpload(store, req.UploadId)
 }

@@ -26,7 +26,13 @@ func (a *Bots) MaskVault(ctx context.Context, botID, text string) (string, error
 	if !botIDPattern.MatchString(botID) {
 		return "", ErrInvalidInput
 	}
-	snapshot, err := a.vault.Load(ctx, botID)
+	var snapshot vault.Snapshot
+	var err error
+	if a.config.AccountVaultSnapshot != nil {
+		snapshot, err = a.config.AccountVaultSnapshot(ctx, botID)
+	} else {
+		snapshot, err = a.vault.Load(ctx, botID)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -47,6 +53,13 @@ func (a *Bots) VaultEdit(ctx context.Context, botID, scope, name string, value *
 	return err
 }
 
+func vaultMaskExtension(secrets vault.Snapshot) *durable.Extension {
+	return &durable.Extension{
+		Name:  "vault-mask",
+		Hooks: vaultMaskHooks(secrets),
+	}
+}
+
 func vaultExtension(botID string, secrets vault.Snapshot, cliTools CLITools) *durable.Extension {
 	return &durable.Extension{
 		Name: "vault",
@@ -56,41 +69,45 @@ func vaultExtension(botID string, secrets vault.Snapshot, cliTools CLITools) *du
 					return secrets.List(), nil
 				}).CLINative(botID, cliTools, true),
 		},
-		Hooks: []durable.HookRegistration{harness.Hook(harness.ToolTask, &harness.ToolHooks{
-			AfterTool: func(_ context.Context, call harness.ToolHookCall, result durable.ToolExecutionResult, _ harness.HookAPI) (*durable.ToolExecutionResult, error) {
-				if call.Parent != nil || !secrets.HasMask() {
-					return nil, nil
-				}
-				var output []ai.ToolResultMessageContent
-				for i, block := range result.Output {
-					text, ok := block.(ai.TextContent)
-					if !ok {
-						continue
-					}
-					masked := secrets.Mask(text.Text)
-					if masked == text.Text {
-						continue
-					}
-					if output == nil {
-						output = slices.Clone(result.Output)
-					}
-					text.Text = masked
-					output[i] = text
-				}
-				if output != nil {
-					result.Output = output
-				}
-				result.Diagnostics = slices.Clone(result.Diagnostics)
-				for i := range result.Diagnostics {
-					result.Diagnostics[i].Message = secrets.Mask(result.Diagnostics[i].Message)
-				}
-				if result.HasDetails {
-					result.Details = maskVaultJSON(result.Details, secrets)
-				}
-				return &result, nil
-			},
-		})},
+		Hooks: vaultMaskHooks(secrets),
 	}
+}
+
+func vaultMaskHooks(secrets vault.Snapshot) []durable.HookRegistration {
+	return []durable.HookRegistration{harness.Hook(harness.ToolTask, &harness.ToolHooks{
+		AfterTool: func(_ context.Context, call harness.ToolHookCall, result durable.ToolExecutionResult, _ harness.HookAPI) (*durable.ToolExecutionResult, error) {
+			if call.Parent != nil || !secrets.HasMask() {
+				return nil, nil
+			}
+			var output []ai.ToolResultMessageContent
+			for i, block := range result.Output {
+				text, ok := block.(ai.TextContent)
+				if !ok {
+					continue
+				}
+				masked := secrets.Mask(text.Text)
+				if masked == text.Text {
+					continue
+				}
+				if output == nil {
+					output = slices.Clone(result.Output)
+				}
+				text.Text = masked
+				output[i] = text
+			}
+			if output != nil {
+				result.Output = output
+			}
+			result.Diagnostics = slices.Clone(result.Diagnostics)
+			for i := range result.Diagnostics {
+				result.Diagnostics[i].Message = secrets.Mask(result.Diagnostics[i].Message)
+			}
+			if result.HasDetails {
+				result.Details = maskVaultJSON(result.Details, secrets)
+			}
+			return &result, nil
+		},
+	})}
 }
 
 func maskVaultJSON(value any, secrets vault.Snapshot) any {

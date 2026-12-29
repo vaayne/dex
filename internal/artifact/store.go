@@ -113,7 +113,8 @@ type record struct {
 type WorkspaceReader func(ctx context.Context, caller engine.TaskContext, relPath string, maxBytes int64) ([]byte, error)
 
 type Service struct {
-	Changes *change.Broker // Set before use.
+	Changes    *change.Broker // Set before use.
+	ChangeUser string         // Empty for the single-user stream.
 
 	dataDir       string
 	readWorkspace WorkspaceReader
@@ -123,6 +124,14 @@ type Service struct {
 
 func New(dataDir string, readWorkspace WorkspaceReader) *Service {
 	return &Service{dataDir: dataDir, readWorkspace: readWorkspace}
+}
+
+// Close releases the store after its callers stop.
+func (s *Service) Close() error {
+	if s.root == nil {
+		return nil
+	}
+	return s.root.Close()
 }
 
 // VersionURL is the locator of one Version. It is not a credential.

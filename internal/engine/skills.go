@@ -139,7 +139,13 @@ func (a *Bots) commitSkills(ctx context.Context, botID, source string) error {
 	defer skillWrites.Unlock()
 	var errs []error
 	for _, level := range files.distinct() {
-		_, err := files.stores[level.Scope].repo.Commit(ctx, "Update skills from "+source)
+		repo := files.stores[level.Scope].repo
+		if a.config.ChatClient != nil {
+			if _, err := os.Stat(filepath.Join(repo.Dir, ".git")); err != nil {
+				continue
+			}
+		}
+		_, err := repo.Commit(ctx, "Update skills from "+source)
 		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
@@ -401,14 +407,29 @@ func (a *botExtensions) syncSkillResult(ctx context.Context, api durable.ToolExe
 	if a.onSkillChange != nil {
 		a.onSkillChange(scope)
 	}
-	bound, ok := api.Env().(*sessionPromptEnv)
-	if !ok {
-		return durable.ToolExecutionResult{}, errors.New("skill changed on the control host, but the session environment is unavailable")
+	var env durableenv.ExecutionEnv
+	if api != nil {
+		env = api.Env()
 	}
-	if err := bound.files.syncRemoteSkills(ctx, bound); err != nil {
-		return durable.ToolExecutionResult{}, fmt.Errorf("skill changed on the control host, but sync failed: %w", err)
+	if bound, ok := env.(*sessionPromptEnv); ok {
+		if err := bound.files.syncRemoteSkills(ctx, bound); err != nil {
+			return durable.ToolExecutionResult{}, fmt.Errorf("skill changed on the control host, but sync failed: %w", err)
+		}
+		p := bound.files.skillSessionPath(dir, scope, rel)
+		result := skillText(p)
+		result.StructuredOutput, result.HasStructuredOutput = map[string]any{"path": p}, true
+		return result, nil
 	}
-	p := bound.files.skillSessionPath(dir, scope, rel)
+	if env != nil && a.isRemote() {
+		if err := a.syncRemoteSkills(ctx, env); err != nil {
+			return durable.ToolExecutionResult{}, fmt.Errorf("skill changed on the control host, but sync failed: %w", err)
+		}
+		p := a.skillSessionPath(dir, scope, rel)
+		result := skillText(p)
+		result.StructuredOutput, result.HasStructuredOutput = map[string]any{"path": p}, true
+		return result, nil
+	}
+	p := filepath.Join(dir, filepath.FromSlash(rel))
 	result := skillText(p)
 	result.StructuredOutput, result.HasStructuredOutput = map[string]any{"path": p}, true
 	return result, nil

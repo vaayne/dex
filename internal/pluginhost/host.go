@@ -56,6 +56,7 @@ type Service struct {
 	db                     *sql.DB
 	q                      *sqlc.Queries
 	events                 *event.Service
+	accountEvents          *event.AccountAuthorization
 	vault                  *vault.Store
 	sandbox                *codemode.Sandbox
 	inspectSandbox         *codemode.Sandbox
@@ -322,6 +323,9 @@ func (s *Service) commitWithCredentials(ctx context.Context, changes map[string]
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := s.q.WithTx(tx)
+	if err := q.LockTaskWriter(ctx); err != nil {
+		return err
+	}
 	if err := write(q); err != nil {
 		return err
 	}
@@ -350,7 +354,16 @@ func (s *Service) readSubscriptionState(ctx context.Context, id string) (subscri
 }
 
 func (s *Service) subscriptionState(ctx context.Context, id string) (subscriptionState, error) {
-	row, err := s.q.GetEventSubscriptionState(ctx, id)
+	var row sqlc.EventSubscription
+	var err error
+	if s.accountEvents != nil {
+		row, err = s.q.GetAccountWebhookSubscriptionState(ctx, id)
+		if errors.Is(err, sql.ErrNoRows) {
+			row, err = s.q.GetEventSubscriptionState(ctx, id)
+		}
+	} else {
+		row, err = s.q.GetEventSubscriptionState(ctx, id)
+	}
 	if err != nil {
 		return subscriptionState{}, err
 	}

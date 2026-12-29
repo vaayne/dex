@@ -47,7 +47,11 @@ func (s *Service) cancelAuthorizedSession(ctx context.Context, botID string, id 
 	defer release()
 	callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 6*time.Second)
 	defer cancel()
-	if err := s.reconcileStop(callCtx, id); err != nil {
+	reconcile := s.reconcileStop
+	if s.engine == nil && s.accountTasks != nil && s.accountTasks.Stop != nil {
+		reconcile = s.reconcileAccountTaskStop
+	}
+	if err := reconcile(callCtx, id); err != nil {
 		s.retrySession(ctx, id)
 		if !errors.Is(err, errStopPending) {
 			return err

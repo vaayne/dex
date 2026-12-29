@@ -3,6 +3,11 @@ SELECT bot_id, name, config FROM mcp_servers
 WHERE bot_id = '' OR bot_id = ?
 ORDER BY bot_id, position;
 
+-- name: ListScopedMCPServers :many
+SELECT bot_id, name, config FROM mcp_servers
+WHERE bot_id = sqlc.arg(shared_scope) OR bot_id = sqlc.arg(bot_scope)
+ORDER BY bot_id, position;
+
 -- name: GetMCPServer :one
 SELECT config FROM mcp_servers WHERE bot_id = ? AND name = ?;
 

@@ -6,11 +6,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"log/slog"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/runner/outbound"
 )
@@ -170,12 +172,17 @@ func (s *Service) dispatch(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	stopSessions := s.q.ListStopPendingSessions
+	if s.accountTasks != nil {
+		pending = slices.DeleteFunc(pending, func(p sqlc.ListPendingSubmissionsRow) bool { return !s.acceptsAccountInput(p) })
+		stopSessions = s.q.ListAccountTaskStopPendingSessions
+	}
 	sessions := make(map[int64]struct{})
 	inputSessions := make(map[int64]struct{}, len(pending))
 	for _, p := range pending {
 		inputSessions[p.SessionID] = struct{}{}
 	}
-	stops, err := s.q.ListStopPendingSessions(ctx)
+	stops, err := stopSessions(ctx)
 	if err != nil {
 		return err
 	}
@@ -191,9 +198,12 @@ func (s *Service) dispatch(ctx context.Context) error {
 	// the turn finished rather than the gate. It applies after delivery released the gate, and only
 	// for a session without input: a session with input settles first, and that settlement dispatches
 	// again. A retry here would hold the gate of the session behind a backoff and delay its input.
-	queued, err := s.q.ListSessionActionSessions(ctx)
-	if err != nil {
-		return err
+	var queued []int64
+	if s.accountTasks == nil || s.accountTasks.Compact != nil {
+		queued, err = s.q.ListSessionActionSessions(ctx)
+		if err != nil {
+			return err
+		}
 	}
 	withAction := make(map[int64]struct{}, len(queued))
 	for _, id := range queued {

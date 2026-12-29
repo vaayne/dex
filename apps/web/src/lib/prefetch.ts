@@ -35,6 +35,7 @@ export type SettingsPagePath =
   | "/settings/providers"
   | "/settings/runners"
   | "/settings/prompts"
+  | "/settings/users"
   | "/settings/about";
 
 const connectionSchema = z.object({
@@ -108,7 +109,9 @@ export function prefetchArtifacts(client: QueryClient = queryClient) {
 }
 
 export function prefetchIntegrations(client: QueryClient = queryClient) {
-  void client.prefetchQuery(listPluginsOptions());
+  const health = client.getQueryData(getHealthOptions().queryKey);
+
+  if (health?.role === "admin") void client.prefetchQuery(listPluginsOptions());
   void client.prefetchQuery(listEventSubscriptionsOptions());
   void client.prefetchQuery(getSharedIntegrationsOptions());
 }

@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
 import {
   getBotIntegrationsOptions,
+  getHealthOptions,
   getBotIntegrationsQueryKey,
   getSharedIntegrationsQueryKey,
   reloadBotIntegrationsMutation,
@@ -37,25 +38,27 @@ export function BotIntegrationsPage({
 }) {
   const botId = useBotId();
   const mode = section ?? "mcp";
+  const health = useQuery(getHealthOptions());
+  const admin = health.data?.role === "admin";
+
+  if (!health.isSuccess) return health.isError ? <Failure error={health.error} /> : <Loading />;
 
   return (
     <FramedPage
       titleInBotBreadcrumb
       title="Integrations"
-      description={
-        mode === "mcp"
-          ? "Reload takes effect when the Bot is idle."
-          : mode === "secrets"
-            ? "Bot secrets override shared secrets with the same name."
-            : undefined
-      }
+      description={mode === "mcp" ? "Reload takes effect when the Bot is idle." : undefined}
       wide
-      toolbar={<IntegrationTabs mode={mode} onSectionChange={onSectionChange} />}
+      toolbar={<IntegrationTabs admin={admin} mode={mode} onSectionChange={onSectionChange} />}
     >
       {mode === "secrets" ? (
         <SecretsWorkbench key={botId} scope={{ kind: "bot", botId }} />
       ) : mode === "plugins" ? (
-        <BotPluginsWorkbench botId={botId} />
+        admin ? (
+          <BotPluginsWorkbench botId={botId} />
+        ) : (
+          <Note>Administrator access required.</Note>
+        )
       ) : (
         <BotCatalog mode={mode} focus={section === mode} />
       )}

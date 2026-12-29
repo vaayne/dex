@@ -246,6 +246,51 @@ func (m *memoryRepo) tools(botID string, cliTools CLITools) []*durable.ToolRegis
 }
 
 func (m *memoryRepo) wrapFileTool(base *durable.ToolRegistration, name, desc, botID string, allowCreate bool, replay durable.ToolReplay) *durable.ToolRegistration {
+	return confinedFileTool(base, name, desc, m.Dir, replay, func(raw string) (string, error) { return m.confineFile(botID, raw, allowCreate) })
+}
+
+func (a *Bots) accountFileTools(runtime string, extension *Extension, cli CLITools) *Extension {
+	for i, tool := range extension.Tools {
+		// CLI invocation already validates the dispatched input on the bridge.
+		// Keep its confined executor independent of the Harness tool API.
+		native := *tool
+		execute, readOnly := tool.Execute, tool.Replay == durable.ReplaySafe
+		native.Execute = func(ctx context.Context, args any, api durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
+			call, err := accountToolContext(ctx, api, runtime, false)
+			if err != nil {
+				return durable.ToolExecutionResult{}, err
+			}
+			if a.config.ChatClient(ctx, runtime, call.AccountModel, call.AccountGrant) == nil {
+				return durable.ToolExecutionResult{}, errChatGrant
+			}
+			result, err := execute(ctx, args, api)
+			if err == nil && readOnly && a.config.ChatClient(ctx, runtime, call.AccountModel, call.AccountGrant) == nil {
+				return durable.ToolExecutionResult{}, errChatGrant
+			}
+			return result, err
+		}
+		extension.Tools[i] = &native
+		if descriptor, ok := cli.tools[tool]; ok {
+			cli.tools[&native] = descriptor
+			delete(cli.tools, tool)
+		}
+	}
+	return extension
+}
+
+// The account Harness has no host file tools. Accept only a stored upload path.
+func accountUploads(dir string) *Extension {
+	root := filepath.Join(dir, "workspace")
+	read := confinedFileTool(tools.CreateReadTool(nil), "read", "Read an uploaded file by its uploads/<id>/<name> path.", root, durable.ReplaySafe, func(raw string) (string, error) {
+		if !fs.ValidPath(raw) || !strings.HasPrefix(raw, "uploads/") || strings.Count(raw, "/") != 2 || strings.Contains(raw, "\\") || !filepath.IsLocal(raw) {
+			return "", ErrInvalidInput
+		}
+		return confineRegularFile(root, raw, "uploads", false)
+	})
+	return &Extension{Name: "uploads", Tools: []*durable.ToolRegistration{read}}
+}
+
+func confinedFileTool(base *durable.ToolRegistration, name, desc, dir string, replay durable.ToolReplay, resolve func(string) (string, error)) *durable.ToolRegistration {
 	schema := base.ToolSchema
 	schema.Name = name
 	schema.Description = desc
@@ -258,14 +303,14 @@ func (m *memoryRepo) wrapFileTool(base *durable.ToolRegistration, name, desc, bo
 				return durable.ToolExecutionResult{}, err
 			}
 			rawPath, _ := args["path"].(string)
-			rel, err := m.confineFile(botID, rawPath, allowCreate)
+			rel, err := resolve(rawPath)
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
 			cloned := maps.Clone(args)
 			cloned["path"] = rel
-			env := envnode.NewNodeExecutionEnv(envnode.ExecutionEnvOptions{Cwd: m.Dir})
-			absolute := filepath.Join(m.Dir, filepath.FromSlash(rel))
+			env := envnode.NewNodeExecutionEnv(envnode.ExecutionEnvOptions{Cwd: dir})
+			absolute := filepath.Join(dir, filepath.FromSlash(rel))
 			return base.Execute(ctx, cloned, memoryToolAPI{ToolExecutionAPI: api, env: confinedFileEnv{env, absolute}})
 		},
 	}

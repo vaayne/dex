@@ -88,7 +88,7 @@ func (h *harness) compact(ctx context.Context, task durable.RawTask) error {
 		return h.settleTask(ctx, task.ID, durable.TaskOutcome[durable.JSONValue]{Status: durable.OutcomeCompleted, Result: new(durable.JSONValue(durable.JSONObject{}))})
 	}
 	firstKept := view.Entries[cut].ID
-	request := CompactionRequest{Entries: view.Entries[:cut], FirstKept: firstKept, Instructions: input.Instructions}
+	request := CompactionRequest{Reason: input.Reason, Entries: view.Entries[:cut], FirstKept: firstKept, Instructions: input.Instructions}
 	var summary string
 	for _, hook := range hooksFor[*CompactionHooks](agent, task.Kind) {
 		if hook.BeforeCompact == nil {

@@ -22,7 +22,7 @@ func TestUserTaskDeliveryPrivilegesFollowActorAndOrigin(t *testing.T) {
 
 	// Given a user-authorized Task, a linked Session and an external run.
 	task := createBoardTestTask(t, svc, "Review the patch", "in_progress")
-	boardExec(t, conn, `INSERT INTO task_sessions (task_id, session_id, linked_at) VALUES (?, 4, 1)`, task.ID)
+	boardExec(t, conn, `INSERT INTO task_sessions (task_id, session_id, linked_at, user_id) VALUES (?, 4, 1, 'owner')`, task.ID)
 	task = storedTask(t, q, task.ID)
 	unrelated := createBoardTestTask(t, svc, "Unrelated task", "ready")
 	boardExec(t, conn, `UPDATE tasks SET creator_kind = 'source' WHERE id = ?`, unrelated.ID)
@@ -110,7 +110,10 @@ func TestUserTaskBoardLedgerCommitsBeforeNotification(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = reader.Close() })
 	var published int
-	svc.SetOnChange(func() {
+	svc.SetOnChange(func(user string) {
+		if user != "owner" {
+			t.Errorf("Board callback user = %q, want owner", user)
+		}
 		published++
 		readCtx, cancel := context.WithTimeout(ctx, time.Second)
 		defer cancel()
@@ -343,16 +346,16 @@ func TestUserTaskBoardDerivesBlockersOnlyFromCurrentGeneration(t *testing.T) {
 	}
 	seedEventMonitor("wait-open", wake.ID, "scheduled", "10", task.ResponsibleSessionID.Int64)
 	seedEventMonitor("wait-fired", wake.ID, "fired", "11", task.ResponsibleSessionID.Int64)
-	boardExec(t, conn, `INSERT INTO submissions (id, session_id, source, content, status, created_at) VALUES ('other-sub', 2, 'task', '', 'pending', 1)`)
-	boardExec(t, conn, `INSERT INTO task_inputs (submission_id, task_id, generation) VALUES ('other-sub', ?, 1)`, other.ID)
+	boardExec(t, conn, `INSERT INTO submissions (user_id, id, session_id, source, content, status, created_at) VALUES ('owner', 'other-sub', 2, 'task', '', 'pending', 1)`)
+	boardExec(t, conn, `INSERT INTO task_inputs (submission_id, task_id, generation, user_id) VALUES ('other-sub', ?, 1, 'owner')`, other.ID)
 	seedEventMonitor("wait-other", "other-sub", "scheduled", "12", 2)
 
 	seedQuestion := func(id, taskID, botID, status, submissionStatus string, sessionID int64) {
 		t.Helper()
-		boardExec(t, conn, `INSERT INTO submissions (id, session_id, source, content, status, created_at)
-			VALUES (?, ?, 'child', '', ?, 1)`, id, sessionID, submissionStatus)
+		boardExec(t, conn, `INSERT INTO submissions (user_id, id, session_id, source, content, status, created_at)
+			VALUES ('owner', ?, ?, 'child', '', ?, 1)`, id, sessionID, submissionStatus)
 		if taskID != "" {
-			boardExec(t, conn, `INSERT INTO task_inputs (submission_id, task_id, generation) VALUES (?, ?, 1)`, id, taskID)
+			boardExec(t, conn, `INSERT INTO task_inputs (submission_id, task_id, generation, user_id) VALUES (?, ?, 1, 'owner')`, id, taskID)
 		}
 		boardExec(t, conn, `INSERT INTO questions (id, bot_id, session_id, source_submission_id, tool_operation_key,
 			text, options_json, status, created_at) VALUES (?, ?, ?, ?, ?, 'Proceed?', '[]', ?, 1)`,

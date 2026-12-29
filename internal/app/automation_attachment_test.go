@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"uuid"
 )
 
 func sseToolCall(w http.ResponseWriter, callID, name, arguments string) {
@@ -42,48 +43,37 @@ func telegramTargetID(t *testing.T, d *dex) string {
 
 func TestAutomationChangedRunAttachesLatestArtifactVersionToTelegram(t *testing.T) {
 	t.Parallel()
-	// Given a Telegram bot, a reuse Automation, and a prior manual turn that published v1 of report.html.
-	const v1HTML = "<html><body><h1>v1 manual</h1></body></html>"
+	// Given a Telegram bot, a reuse Automation, and a prior authorized run that published v1 of report.html.
+	const v1HTML = "<html><body><h1>v1 automation</h1></body></html>"
 	const v2HTML = "<html><body><h1>v2 automation brief</h1></body></html>"
 
-	var phase atomic.Int32
+	var secondRun atomic.Bool
 	var step atomic.Int32
 	var publishedArtifactID atomic.Value
 	modelSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		switch phase.Load() {
-		case 0:
-			// Initial automation run establishes the reused session without publishing.
-			switch step.Add(1) {
-			case 1:
-				sseToolCall(w, "rep_init", "automation_report", `{"outcome":"unchanged","summary":"bootstrap session"}`)
-			default:
-				sseAssistantText(w, "bootstrapped")
-			}
-		case 1:
-			// Manual turn in the reused session publishes v1 of report.html.
+		if !secondRun.Load() {
 			switch step.Add(1) {
 			case 1:
 				sseToolCall(w, "find_v1", "tool_search", `{"query":"artifact_publish"}`)
 			case 2:
 				sseToolCall(w, "pub_v1", "artifact_publish", `{"path":"report.html"}`)
-			default:
-				sseAssistantText(w, "manual v1 published")
-			}
-		case 2:
-			// Second automation run in the reused session publishes v2 of report.html and reports changed.
-			switch step.Add(1) {
-			case 1:
-				sseToolCall(w, "find_v2", "tool_search", `{"query":"artifact_publish"}`)
-			case 2:
-				artID, _ := publishedArtifactID.Load().(string)
-				sseToolCall(w, "pub_v2", "artifact_publish", fmt.Sprintf(`{"path":"report.html","artifactId":%q}`, artID))
 			case 3:
-				sseToolCall(w, "rep_v2", "automation_report", `{"outcome":"changed","summary":"HTML brief ready"}`)
+				sseToolCall(w, "rep_v1", "automation_report", `{"outcome":"unchanged","summary":"v1 published"}`)
 			default:
-				sseAssistantText(w, "Daily brief ready.")
+				sseAssistantText(w, "v1 published")
 			}
+			return
+		}
+		switch step.Add(1) {
+		case 1:
+			sseToolCall(w, "find_v2", "tool_search", `{"query":"artifact_publish"}`)
+		case 2:
+			artID, _ := publishedArtifactID.Load().(string)
+			sseToolCall(w, "pub_v2", "artifact_publish", fmt.Sprintf(`{"path":"report.html","artifactId":%q}`, artID))
+		case 3:
+			sseToolCall(w, "rep_v2", "automation_report", `{"outcome":"changed","summary":"HTML brief ready"}`)
 		default:
-			sseAssistantText(w, "done")
+			sseAssistantText(w, "Daily brief ready.")
 		}
 	}))
 	defer modelSrv.Close()
@@ -112,16 +102,12 @@ func TestAutomationChangedRunAttachesLatestArtifactVersionToTelegram(t *testing.
 		"notification": map[string]any{"mode": "target", "targetId": targetID},
 	}, &routine, http.StatusCreated)
 
-	// Bootstrap the reuse session with an unchanged run.
+	// Publish v1 through the authorized Automation. Its reuse Session rejects Web input.
+	telegramSource(t, data, "report.html", []byte(v1HTML))
 	initRun := d.runNow(t, routine.ID)
 	settledRoutine(t, d, routine.ID, initRun.ID)
-
-	// Manual turn in the reused session publishes v1.
-	telegramSource(t, data, "report.html", []byte(v1HTML))
-	phase.Store(1)
-	step.Store(0)
-	d.send(t, initRun.SessionID, "publish v1")
-	d.awaitIdle(t, initRun.SessionID)
+	d.must(t, http.MethodPost, sessionPath(initRun.SessionID, "messages"),
+		map[string]string{"id": uuid.NewV7().String(), "text": "publish from Web"}, nil, http.StatusForbidden)
 	v1 := artifactNamed(t, d, "default", "report.html")
 	if v1.Version != 1 {
 		t.Fatalf("v1 = %+v, want version 1", v1)
@@ -131,7 +117,7 @@ func TestAutomationChangedRunAttachesLatestArtifactVersionToTelegram(t *testing.
 	// Update report.html and hold Telegram media delivery briefly so we can inspect outbox_files.artifact_version.
 	telegramSource(t, data, "report.html", []byte(v2HTML))
 	tg.failMedia.Store(true)
-	phase.Store(2)
+	secondRun.Store(true)
 	step.Store(0)
 	run := d.runNow(t, routine.ID)
 	settledRoutine(t, d, routine.ID, run.ID)

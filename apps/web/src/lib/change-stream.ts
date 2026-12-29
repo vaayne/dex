@@ -43,10 +43,12 @@ export function invalidateTasks(client: QueryClient) {
   return invalidateTopics(client, ["board"]);
 }
 
-export function useChangeStream() {
+export function useChangeStream(enabled: boolean) {
   const client = useQueryClient();
 
   useEffect(() => {
+    if (!enabled) return;
+
     const stream = new EventSource("/api/events/stream");
     const dirty = new Set<string>();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -82,5 +84,5 @@ export function useChangeStream() {
       clearTimeout(timer);
       stream.close();
     };
-  }, [client]);
+  }, [client, enabled]);
 }

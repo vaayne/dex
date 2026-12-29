@@ -30,7 +30,7 @@ func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a 
 		return MonitorInfo{}, err
 	}
 	defer release()
-	conv, source, replay, err := monitorCaller(ctx, s.q, r, "process")
+	conv, source, replay, err := s.monitorCaller(ctx, s.q, r, "process")
 	if err != nil {
 		return MonitorInfo{}, err
 	}
@@ -61,7 +61,7 @@ func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a 
 		InheritEnv: a.InheritEnv, EnvKind: a.EnvKind, OutputDir: a.OutputDir, MaskOutput: a.MaskOutput,
 	}
 	params.Claim = func(ctx context.Context, q *sqlc.Queries) error {
-		current, source, replay, err := monitorCaller(ctx, q, r, "process")
+		current, source, replay, err := s.monitorCaller(ctx, q, r, "process")
 		if err != nil {
 			return err
 		}
@@ -88,7 +88,7 @@ func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a 
 	// A stop can run between the check above and the stored row: it lists no command, and the new
 	// command would run on. The row exists now, so a stop that commits later lists it. If the stop
 	// committed before, the source is no longer live: end the command at once.
-	_, _, err = liveToolSource(ctx, s.q, r)
+	_, _, err = s.monitorToolSource(ctx, s.q, r)
 	if err != nil {
 		if _, stopErr := s.background.Stop(context.WithoutCancel(ctx), conv.ID, row.ID); stopErr != nil {
 			err = errors.Join(err, stopErr)

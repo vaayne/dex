@@ -8,6 +8,7 @@
 package automation
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json/v2"
@@ -92,6 +93,9 @@ type Service struct {
 	Changes *change.Broker
 
 	q          *sqlc.Queries
+	db         *sql.DB
+	account    *session.AccountAutomationExecution
+	user       string
 	enqueue    func(context.Context, session.AutomationInput) (session.AutomationInputResult, error)
 	now        func() time.Time
 	wakeOutbox func(context.Context, string)
@@ -126,6 +130,75 @@ func New(q *sqlc.Queries, sessions *session.Service, now func() time.Time) *Serv
 		s.wakeOutbox = sessions.WakeAutomationOutbox
 	}
 	return s
+}
+
+// ConfigureAccounts binds scheduling and HTTP writes to account authorization.
+func (s *Service) ConfigureAccounts(db *sql.DB, execution *session.AccountAutomationExecution) {
+	s.db, s.account = db, execution
+}
+
+// ForUser uses the same service with a request's authenticated principal.
+func (s *Service) ForUser(user string) *Service {
+	req := *s
+	req.user = user
+	return &req
+}
+
+func (s *Service) owner() string { return cmp.Or(s.user, "owner") }
+
+func (s *Service) changed() {
+	user := ""
+	if s.account != nil {
+		user = s.owner()
+	}
+	s.Changes.PublishFor(user, change.TopicAutomations, change.TopicBots, change.TopicBoard)
+}
+
+func (s *Service) write(ctx context.Context, apply func(*Service) error) error {
+	if s.account == nil {
+		return apply(s)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	req := *s
+	req.q, req.Changes = s.q.WithTx(tx), nil
+	if err := req.q.LockOperations(ctx); err != nil {
+		return err
+	}
+	if err := apply(&req); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.changed()
+	return nil
+}
+
+func (s *Service) checkInput(ctx context.Context, botID string, in Input) error {
+	if s.account != nil && (in.Cwd != "" || in.RunnerID != "" ||
+		in.Notification != nil && (in.Notification.Mode != "none" || in.Notification.TargetID != "")) {
+		return s.account.Host(ctx, s.q, s.owner(), botID)
+	}
+	return nil
+}
+
+func (s *Service) pin(ctx context.Context, row *sqlc.Automation) error {
+	if s.account == nil {
+		return nil
+	}
+	conv, err := session.AccountAutomationTarget(ctx, s.q, *row, s.account.Denied)
+	if err != nil {
+		return err
+	}
+	row.AccountGrant, _, err = s.account.Pin(ctx, s.q, *row, conv)
+	if errors.Is(err, session.ErrAutomationNoModel) || errors.Is(err, session.ErrAutomationRunnerRemoved) {
+		return nil
+	}
+	return err
 }
 
 func invalid(reason string) error { return fmt.Errorf("%w: %s", ErrInvalid, reason) }
@@ -206,7 +279,7 @@ func millis(times []time.Time) []int64 {
 }
 
 func (s *Service) checkTarget(ctx context.Context, botID string, in Input) error {
-	if in.Session != "session" {
+	if in.Session != "session" || s.account != nil {
 		return nil
 	}
 	_, err := session.AutomationTarget(ctx, s.q, botID, targetID(in))
@@ -222,6 +295,19 @@ func targetID(in Input) sql.NullInt64 {
 
 // Create stores a new automation.
 func (s *Service) Create(ctx context.Context, botID string, in Input) (Automation, error) {
+	var out Automation
+	err := s.write(ctx, func(sc *Service) error {
+		var err error
+		out, err = sc.create(ctx, botID, in)
+		return err
+	})
+	return out, err
+}
+
+func (s *Service) create(ctx context.Context, botID string, in Input) (Automation, error) {
+	if err := s.checkInput(ctx, botID, in); err != nil {
+		return Automation{}, err
+	}
 	in, loc, err := clean(in)
 	if err != nil {
 		return Automation{}, err
@@ -237,7 +323,8 @@ func (s *Service) Create(ctx context.Context, botID string, in Input) (Automatio
 	}
 	now := s.now()
 	row := sqlc.Automation{
-		ID: uuid.NewV7().String(), BotID: botID, CreatedAt: now.UnixMilli(), UpdatedAt: now.UnixMilli(), NotificationRoute: "none",
+		UserID: s.owner(),
+		ID:     uuid.NewV7().String(), BotID: botID, CreatedAt: now.UnixMilli(), UpdatedAt: now.UnixMilli(), NotificationRoute: "none",
 	}
 	if err := s.applyNotification(ctx, &row, in.Notification); err != nil {
 		return Automation{}, err
@@ -245,16 +332,32 @@ func (s *Service) Create(ctx context.Context, botID string, in Input) (Automatio
 	if err := fill(&row, in, loc, now); err != nil {
 		return Automation{}, err
 	}
+	if err := s.pin(ctx, &row); err != nil {
+		return Automation{}, err
+	}
 	err = s.q.CreateAutomation(ctx, sqlc.CreateAutomationParams(row))
 	if err != nil {
 		return Automation{}, err
 	}
-	s.Changes.Publish(change.TopicAutomations, change.TopicBots, change.TopicBoard)
+	s.changed()
 	return s.view(ctx, row)
 }
 
 // Update restarts the clock only when the schedule, zone or enabled flag changes.
 func (s *Service) Update(ctx context.Context, botID string, id string, in Input) (Automation, error) {
+	var out Automation
+	err := s.write(ctx, func(sc *Service) error {
+		var err error
+		out, err = sc.update(ctx, botID, id, in)
+		return err
+	})
+	return out, err
+}
+
+func (s *Service) update(ctx context.Context, botID string, id string, in Input) (Automation, error) {
+	if err := s.checkInput(ctx, botID, in); err != nil {
+		return Automation{}, err
+	}
 	in, loc, err := clean(in)
 	if err != nil {
 		return Automation{}, err
@@ -280,15 +383,21 @@ func (s *Service) Update(ctx context.Context, botID string, id string, in Input)
 	if err := fill(&row, in, loc, now); err != nil {
 		return Automation{}, err
 	}
-	_, err = s.q.UpdateAutomation(ctx, sqlc.UpdateAutomationParams{
+	if err := s.pin(ctx, &row); err != nil {
+		return Automation{}, err
+	}
+	n, err := s.q.UpdateAutomation(ctx, sqlc.UpdateAutomationParams{
 		Cwd: row.Cwd, Name: row.Name, Prompt: row.Prompt, Schedule: row.Schedule, TimeZone: row.TimeZone,
 		Session: row.Session, Enabled: row.Enabled, NextDueAt: row.NextDueAt, NotificationRoute: row.NotificationRoute, NotificationTarget: row.NotificationTarget,
-		RunnerID: row.RunnerID, TargetSessionID: row.TargetSessionID, UpdatedAt: row.UpdatedAt, ID: row.ID, BotID: botID,
+		RunnerID: row.RunnerID, TargetSessionID: row.TargetSessionID, UpdatedAt: row.UpdatedAt, ID: row.ID, BotID: botID, UserID: s.owner(), AccountGrant: row.AccountGrant,
 	})
 	if err != nil {
 		return Automation{}, err
 	}
-	s.Changes.Publish(change.TopicAutomations, change.TopicBots, change.TopicBoard)
+	if n == 0 {
+		return Automation{}, ErrNotFound
+	}
+	s.changed()
 	return s.view(ctx, row)
 }
 
@@ -327,7 +436,13 @@ func (s *Service) project(ctx context.Context, botID string, in Input, saved sql
 	if in.Cwd == "" || (in.Cwd == saved.Cwd && in.RunnerID == saved.RunnerID) {
 		return in.Cwd, nil
 	}
-	cwd, err := s.resolveProject(ctx, botID, in.RunnerID, in.Cwd)
+	resolve := s.resolveProject
+	if resolve == nil && s.account != nil {
+		resolve = func(ctx context.Context, bot, runner, path string) (string, error) {
+			return s.account.Project(ctx, s.owner(), bot, runner, path)
+		}
+	}
+	cwd, err := resolve(ctx, botID, in.RunnerID, in.Cwd)
 	if errors.Is(err, runner.ErrInvalidPath) {
 		return "", fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
@@ -378,15 +493,28 @@ func fill(row *sqlc.Automation, in Input, loc *time.Location, now time.Time) err
 
 // Delete removes an automation and its runs. Its sessions stay.
 func (s *Service) Delete(ctx context.Context, botID string, id string) error {
-	if _, err := s.get(ctx, botID, id); err != nil {
+	return s.write(ctx, func(sc *Service) error { return sc.delete(ctx, botID, id) })
+}
+
+func (s *Service) delete(ctx context.Context, botID string, id string) error {
+	row, err := s.get(ctx, botID, id)
+	if err != nil {
+		return err
+	}
+	if s.account != nil {
+		if err := s.pin(ctx, &row); err != nil {
+			return err
+		}
+	}
+	if err := s.q.ArchiveAutomationOwnedSessions(ctx, id); err != nil {
 		return err
 	}
 	if err := s.q.DeleteAutomationRuns(ctx, id); err != nil {
 		return err
 	}
 	// The run deletion is already committed even if the next write fails.
-	defer s.Changes.Publish(change.TopicAutomations, change.TopicBots, change.TopicBoard)
-	return s.q.DeleteAutomation(ctx, sqlc.DeleteAutomationParams{ID: id, BotID: botID})
+	defer s.changed()
+	return s.q.DeleteAutomation(ctx, sqlc.DeleteAutomationParams{ID: id, BotID: botID, UserID: s.owner()})
 }
 
 // Get returns an automation, or ErrNotFound.
@@ -399,7 +527,7 @@ func (s *Service) Get(ctx context.Context, botID string, id string) (Automation,
 }
 
 func (s *Service) get(ctx context.Context, botID string, id string) (sqlc.Automation, error) {
-	row, err := s.q.GetAutomation(ctx, sqlc.GetAutomationParams{ID: id, BotID: botID})
+	row, err := s.q.GetAutomation(ctx, sqlc.GetAutomationParams{ID: id, BotID: botID, UserID: s.owner()})
 	if errors.Is(err, sql.ErrNoRows) {
 		return row, ErrNotFound
 	}
@@ -408,12 +536,24 @@ func (s *Service) get(ctx context.Context, botID string, id string) (sqlc.Automa
 
 // ListTargetCandidates returns the bot's sessions that can be an Automation target.
 func (s *Service) ListTargetCandidates(ctx context.Context, botID string) ([]sqlc.Session, error) {
-	rows, err := s.q.ListAutomationTargetCandidates(ctx, botID)
+	rows, err := s.q.ListAutomationTargetCandidates(ctx, sqlc.ListAutomationTargetCandidatesParams{BotID: botID, UserID: s.owner()})
 	if err != nil {
 		return nil, err
 	}
+	hostAllowed := false
+	if s.account != nil {
+		err := s.account.Host(ctx, s.q, s.owner(), botID)
+		if err != nil && !errors.Is(err, s.account.Denied) {
+			return nil, err
+		}
+		hostAllowed = err == nil
+	}
 	targets := rows[:0]
 	for _, row := range rows {
+		if s.account != nil && (!hostAllowed && (row.Cwd != "" || row.RunnerID != "") ||
+			row.ChannelKey != session.MainKey && !strings.HasPrefix(row.ChannelKey, "chat:")) {
+			continue
+		}
 		ok, err := session.AutomationTargetEligible(ctx, s.q, row, botID)
 		if err != nil {
 			return nil, err
@@ -427,7 +567,7 @@ func (s *Service) ListTargetCandidates(ctx context.Context, botID string) ([]sql
 
 // List returns all automations, oldest first.
 func (s *Service) List(ctx context.Context, botID string) ([]Automation, error) {
-	rows, err := s.q.ListAutomations(ctx, botID)
+	rows, err := s.q.ListAutomations(ctx, sqlc.ListAutomationsParams{BotID: botID, UserID: s.owner()})
 	if err != nil {
 		return nil, err
 	}
@@ -445,7 +585,7 @@ func (s *Service) ListAll(ctx context.Context, botID string) ([]Automation, erro
 	if botID != "" {
 		return s.List(ctx, botID)
 	}
-	rows, err := s.q.ListAllAutomations(ctx)
+	rows, err := s.q.ListAllAutomations(ctx, s.owner())
 	if err != nil {
 		return nil, err
 	}
@@ -510,6 +650,9 @@ func (s *Service) Runs(ctx context.Context, botID string, id string, limit int64
 		switch r.MessageStatus.String {
 		case "pending":
 			out[i].Status = "running"
+			if s.account != nil {
+				out[i].Outcome, out[i].Summary, out[i].ChangeKey, out[i].Duplicate = "", "", "", false
+			}
 		case "done":
 			out[i].Status = "done"
 		case "unanswered":
@@ -528,7 +671,7 @@ func (s *Service) RunNow(ctx context.Context, botID string, id string) (Run, err
 	if err != nil {
 		return Run{}, err
 	}
-	input, err := s.preflight(ctx, row)
+	input, err := s.preflight(ctx, row, false)
 	if err != nil {
 		return Run{}, err
 	}
@@ -568,7 +711,7 @@ func (s *Service) check(ctx context.Context, row sqlc.Automation, now time.Time)
 	latest := sched.latest(anchor, now, anchor, loc)
 	input := session.AutomationInput{Expected: row, Skip: session.RoutineSkipMissed}
 	if now.Sub(latest) <= grace {
-		input, err = s.preflight(ctx, row)
+		input, err = s.preflight(ctx, row, true)
 		if err != nil {
 			return err
 		}
@@ -580,7 +723,7 @@ func (s *Service) check(ctx context.Context, row sqlc.Automation, now time.Time)
 	if errors.Is(err, session.ErrAutomationChanged) || errors.Is(err, db.ErrBotMissing) {
 		return nil
 	}
-	if err != nil {
+	if err != nil && (s.account == nil || !errors.Is(err, s.account.Denied)) {
 		return err
 	}
 	next, ok := sched.next(now, anchor, loc)
@@ -594,7 +737,7 @@ func (s *Service) check(ctx context.Context, row sqlc.Automation, now time.Time)
 		return err
 	}
 	if updated > 0 {
-		s.Changes.Publish(change.TopicAutomations)
+		s.ForUser(row.UserID).changed()
 	}
 	return nil
 }
@@ -619,12 +762,34 @@ func (s *Service) admit(ctx context.Context, input session.AutomationInput, due 
 
 // Preflight performs network I/O outside the input transaction. Never open a
 // Sandbox or Outbound Machine here: that would start the run's work.
-func (s *Service) preflight(ctx context.Context, row sqlc.Automation) (session.AutomationInput, error) {
-	_, project, skip, err := session.ResolveAutomation(ctx, s.q, row)
-	target := session.AutomationInput{Expected: row, Target: project, Skip: skip}
-	if err != nil || skip != "" {
-		return target, err
+func (s *Service) preflight(ctx context.Context, row sqlc.Automation, scheduled bool) (session.AutomationInput, error) {
+	target := session.AutomationInput{Expected: row}
+	var project session.ScheduledProject
+	if s.account == nil {
+		var err error
+		_, project, target.Skip, err = session.ResolveAutomation(ctx, s.q, row)
+		if err != nil || target.Skip != "" {
+			return target, err
+		}
+	} else {
+		conv, err := session.AccountAutomationTarget(ctx, s.q, row, s.account.Denied)
+		if err == nil {
+			var grant string
+			grant, project, err = s.account.Pin(ctx, s.q, row, conv)
+			target.PreflightGrant = grant
+		}
+		switch {
+		case errors.Is(err, s.account.Denied), errors.Is(err, sql.ErrNoRows), errors.Is(err, session.ErrNotFound),
+			errors.Is(err, session.ErrAutomationNoModel), errors.Is(err, session.ErrAutomationRunnerRemoved):
+			// The writer settles inaccessible or unavailable targets against current state.
+			return session.AutomationInput{Expected: row}, nil
+		case err != nil:
+			return target, err
+		case scheduled && target.PreflightGrant != row.AccountGrant:
+			return session.AutomationInput{Expected: row}, nil
+		}
 	}
+	target.Target = project
 	if project.Kind == runner.KindSSH && s.probe != nil {
 		if err := s.probe(ctx, row.BotID, project.RunnerID); err != nil {
 			// Never store host details or credentials from a probe error.
@@ -642,6 +807,6 @@ func (s *Service) preflight(ctx context.Context, row sqlc.Automation) (session.A
 }
 
 // BoardSettings reads the model bindings without schedules or run history.
-func (s *Service) BoardSettings(ctx context.Context) ([]sqlc.ListBoardAutomationsRow, error) {
-	return s.q.ListBoardAutomations(ctx)
+func (s *Service) BoardSettings(ctx context.Context, user string) ([]sqlc.ListBoardAutomationsRow, error) {
+	return s.q.ListBoardAutomations(ctx, user)
 }

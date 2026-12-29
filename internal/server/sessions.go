@@ -3,15 +3,22 @@ package server
 import (
 	"cmp"
 	"context"
+	"database/sql"
+	"encoding/json/v2"
 	"errors"
 	"strings"
 	"unicode/utf8"
 	"uuid"
 
+	"github.com/vaayne/dex/internal/account"
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/background"
+	"github.com/vaayne/dex/internal/change"
+	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/dexoar"
+	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/session"
+	"github.com/vaayne/dex/internal/upload"
 )
 
 // The longest message in characters, as in the contract.
@@ -68,26 +75,78 @@ func sessionView(c session.Session) api.Session {
 	return out
 }
 
-func (h *handler) ListSessions(ctx context.Context, _ api.ListSessionsRequestObject) (api.ListSessionsResponseObject, error) {
-	id := botID(ctx)
-	sessions, err := h.Sessions.List(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	return api.ListSessions200JSONResponse(h.sessionList(ctx, id, sessions)), nil
+func (h *handler) ListSessions(ctx context.Context, req api.ListSessionsRequestObject) (api.ListSessionsResponseObject, error) {
+	return h.listSessions(ctx, req.BotId)
 }
 
-func (h *handler) sessionList(ctx context.Context, botID string, sessions []session.Session) api.SessionList {
+func (h *handler) listSessions(ctx context.Context, botID string) (api.ListSessions200JSONResponse, error) {
+	user := accountID(ctx)
+	q := sqlc.New(h.AccountDB)
+	if user != "" {
+		if _, err := q.HistoryWorkspace(ctx, sqlc.HistoryWorkspaceParams{UserID: user, BotID: botID}); err != nil {
+			return api.ListSessions200JSONResponse{}, err
+		}
+	}
+	sessions, err := h.Sessions.ListForUser(ctx, cmp.Or(user, "owner"), botID)
+	if err != nil {
+		return api.ListSessions200JSONResponse{}, err
+	}
+	out, err := h.sessionList(ctx, botID, sessions)
+	return api.ListSessions200JSONResponse(out), err
+}
+
+func (h *handler) sessionList(ctx context.Context, botID string, sessions []session.Session) (api.SessionList, error) {
+	user := accountID(ctx)
+	q := sqlc.New(h.AccountDB)
 	out := api.SessionList{Sessions: make([]api.Session, len(sessions))}
 	sources := make([]sessionActivitySource, len(sessions))
 	for i, c := range sessions {
 		out.Sessions[i] = sessionView(c)
 		sources[i] = sessionActivitySource{owner: cmp.Or(c.BotID, botID), Session: c}
+		if user != "" {
+			row, err := q.AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{UserID: user, BotID: sources[i].owner, SessionID: c.ID})
+			if err != nil {
+				return api.SessionList{}, err
+			}
+			readOnly, err := h.accountRowReadOnly(ctx, row)
+			if err != nil {
+				return api.SessionList{}, err
+			}
+			binding, err := q.AccountSessionRunnerEnrollment(ctx, row.ID)
+			if err != nil {
+				return api.SessionList{}, err
+			}
+			item := &out.Sessions[i]
+			item.ReadOnly = new(readOnly)
+			accountSessionLocation(ctx, item, row, binding, !readOnly && c.RunnerEditable)
+		}
 	}
 	for i, activity := range h.sessionActivities(ctx, sources) {
 		activity.apply(&out.Sessions[i])
 	}
-	return out
+	return out, nil
+}
+
+func (h *handler) accountSessionReadOnly(ctx context.Context, bot string, id int64) (bool, error) {
+	user := accountID(ctx)
+	q := sqlc.New(h.AccountDB)
+	row, err := q.AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{UserID: user, BotID: bot, SessionID: id})
+	if errors.Is(err, sql.ErrNoRows) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return h.accountRowReadOnly(ctx, row)
+}
+
+func (h *handler) accountRowReadOnly(ctx context.Context, row sqlc.Session) (bool, error) {
+	chat, err := h.AccountChat(row.UserID)
+	if err != nil {
+		return false, err
+	}
+	writable, err := chat.SessionWritable(ctx, row)
+	return !writable, err
 }
 
 func (h *handler) GetSession(ctx context.Context, req api.GetSessionRequestObject) (api.GetSessionResponseObject, error) {
@@ -108,7 +167,16 @@ func (h *handler) GetSession(ctx context.Context, req api.GetSessionRequestObjec
 
 // message validates a message from the client. The text can be empty when the message has an
 // attachment.
-func (h *handler) message(ctx context.Context, in api.MessageInput) (session.Message, error) {
+func parseMessage(store *upload.Store, in api.MessageInput) (session.Message, error) {
+	message, err := parseMessageInput(in)
+	if err != nil {
+		return message, err
+	}
+	message.Attachments, err = resolveAttachments(store, derefSlice(in.Attachments))
+	return message, err
+}
+
+func parseMessageInput(in api.MessageInput) (session.Message, error) {
 	id, err := uuid.Parse(in.Id)
 	if err != nil {
 		return session.Message{}, errors.Join(errInvalid, errors.New("the message ID must be a UUID"))
@@ -127,11 +195,27 @@ func (h *handler) message(ctx context.Context, in api.MessageInput) (session.Mes
 	if (m.Content == "" && len(ids) == 0) || utf8.RuneCountInString(m.Content) > maxMessage {
 		return session.Message{}, errors.Join(errInvalid, errors.New("the message must have 1 to 32000 characters"))
 	}
-	m.Attachments, err = resolveAttachments(h.uploads(ctx), ids)
-	return m, err
+	return m, nil
 }
 
-func (h *handler) CreateBotSession(ctx context.Context, _ api.CreateBotSessionRequestObject) (api.CreateBotSessionResponseObject, error) {
+func (h *handler) CreateBotSession(ctx context.Context, req api.CreateBotSessionRequestObject) (api.CreateBotSessionResponseObject, error) {
+	if user := accountID(ctx); user != "" {
+		if _, err := sqlc.New(h.AccountDB).HistoryWorkspace(ctx, sqlc.HistoryWorkspaceParams{UserID: user, BotID: req.BotId}); err != nil {
+			return nil, err
+		}
+		chat, err := h.AccountChat(user)
+		if err != nil {
+			return nil, err
+		}
+		row, err := chat.CreateSession(ctx, req.BotId)
+		if err != nil {
+			return nil, err
+		}
+		h.Changes.PublishFor(user, change.TopicSessions)
+		return api.CreateBotSession201JSONResponse(sessionView(session.Session{
+			ID: row.ID, ChannelKey: row.ChannelKey, CreatedAt: row.CreatedAt, UpdatedAt: row.CreatedAt, Title: row.Title, RunnerEditable: true,
+		})), nil
+	}
 	c, err := h.Sessions.Create(ctx, botID(ctx))
 	if err != nil {
 		return nil, err
@@ -143,7 +227,7 @@ func (h *handler) SendMessage(ctx context.Context, req api.SendMessageRequestObj
 	if req.Body == nil {
 		return nil, errInvalid
 	}
-	m, err := h.message(ctx, *req.Body)
+	m, err := parseMessage(h.uploads(ctx), *req.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -158,7 +242,57 @@ func (h *handler) SendMessage(ctx context.Context, req api.SendMessageRequestObj
 }
 
 func (h *handler) WithdrawMessage(ctx context.Context, req api.WithdrawMessageRequestObject) (api.WithdrawMessageResponseObject, error) {
-	m, err := h.Sessions.Withdraw(ctx, botID(ctx), req.SessionId, req.MessageId)
+	var m session.WithdrawnMessage
+	var err error
+	if user := accountID(ctx); user != "" {
+		q := sqlc.New(h.AccountDB)
+		conv, aErr := q.AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{
+			UserID: user, BotID: req.BotId, SessionID: req.SessionId,
+		})
+		if aErr != nil {
+			if errors.Is(aErr, sql.ErrNoRows) {
+				return nil, sql.ErrNoRows
+			}
+			return nil, aErr
+		}
+		if _, wErr := q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: user, BotID: req.BotId}); errors.Is(wErr, sql.ErrNoRows) {
+			return nil, account.ErrDenied
+		} else if wErr != nil {
+			return nil, wErr
+		}
+		receiptID := session.AccountWebReceiptID(user, req.SessionId, req.MessageId)
+		if binding, bErr := q.AccountWebInput(ctx, sqlc.AccountWebInputParams{ID: receiptID, SessionID: req.SessionId, UserID: user}); bErr == nil {
+			var pinned session.AccountWebGrant
+			if json.Unmarshal([]byte(binding.Grant), &pinned) != nil {
+				return nil, account.ErrDenied
+			}
+			if cErr := account.CheckWeb(ctx, q, conv, receiptID, pinned); cErr != nil {
+				return nil, cErr
+			}
+		} else if !errors.Is(bErr, sql.ErrNoRows) {
+			return nil, bErr
+		}
+		m, err = h.Sessions.Withdraw(ctx, req.BotId, req.SessionId, receiptID)
+		if errors.Is(err, session.ErrNotFound) && receiptID != req.MessageId {
+			m, err = h.Sessions.Withdraw(ctx, req.BotId, req.SessionId, req.MessageId)
+		}
+		if errors.Is(err, session.ErrNotFound) {
+			chat, cErr := h.AccountChat(user)
+			if cErr != nil {
+				return nil, cErr
+			}
+			m, err = chat.WithdrawSessionInput(ctx, req.BotId, req.SessionId, req.MessageId)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if m.ID == receiptID {
+			m.ID = req.MessageId
+		}
+		h.Changes.PublishFor(user, change.TopicSessions, change.TopicBoard)
+	} else {
+		m, err = h.Sessions.Withdraw(ctx, botID(ctx), req.SessionId, req.MessageId)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -234,7 +368,17 @@ func (h *handler) AbortSession(ctx context.Context, req api.AbortSessionRequestO
 }
 
 func (h *handler) GetSessionCliRuntime(ctx context.Context, req api.GetSessionCliRuntimeRequestObject) (api.GetSessionCliRuntimeResponseObject, error) {
-	info, err := h.Sessions.CLIRuntime(ctx, botID(ctx), req.SessionId)
+	var info engine.CLIRuntimeInfo
+	var err error
+	if user := accountID(ctx); user != "" {
+		chat, chatErr := h.AccountChat(user)
+		if chatErr != nil {
+			return nil, chatErr
+		}
+		info, err = chat.SessionCLIRuntime(ctx, req.BotId, req.SessionId)
+	} else {
+		info, err = h.Sessions.CLIRuntime(ctx, botID(ctx), req.SessionId)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -297,7 +441,17 @@ func contextCategories(categories []dexoar.ContextCategory) []api.CLIContextCate
 }
 
 func (h *handler) GetSessionContext(ctx context.Context, req api.GetSessionContextRequestObject) (api.GetSessionContextResponseObject, error) {
-	r, err := h.Sessions.SessionContext(ctx, botID(ctx), req.SessionId)
+	var r engine.ContextReport
+	var err error
+	if user := accountID(ctx); user != "" {
+		chat, chatErr := h.AccountChat(user)
+		if chatErr != nil {
+			return nil, chatErr
+		}
+		r, err = chat.SessionContext(ctx, req.BotId, req.SessionId)
+	} else {
+		r, err = h.Sessions.SessionContext(ctx, botID(ctx), req.SessionId)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -317,7 +471,20 @@ func (h *handler) GetSessionContext(ctx context.Context, req api.GetSessionConte
 }
 
 func (h *handler) StopSessionCliTask(ctx context.Context, req api.StopSessionCliTaskRequestObject) (api.StopSessionCliTaskResponseObject, error) {
-	if err := h.Sessions.StopCLITask(ctx, botID(ctx), req.SessionId, req.TaskId); err != nil {
+	var err error
+	if user := accountID(ctx); user != "" {
+		chat, chatErr := h.AccountChat(user)
+		if chatErr != nil {
+			return nil, chatErr
+		}
+		err = chat.StopCLITask(ctx, req.BotId, req.SessionId, req.TaskId)
+		if err == nil {
+			h.Changes.PublishFor(user, change.TopicSessions)
+		}
+	} else {
+		err = h.Sessions.StopCLITask(ctx, botID(ctx), req.SessionId, req.TaskId)
+	}
+	if err != nil {
 		return nil, err
 	}
 	return api.StopSessionCliTask200JSONResponse{Status: api.OkStatusOk}, nil
@@ -331,14 +498,39 @@ func optionalBool(v bool) *bool {
 }
 
 func (h *handler) MarkSessionSeen(ctx context.Context, req api.MarkSessionSeenRequestObject) (api.MarkSessionSeenResponseObject, error) {
+	if user := accountID(ctx); user != "" {
+		chat, err := h.AccountChat(user)
+		if err != nil {
+			return nil, err
+		}
+		if err := chat.MarkSessionSeen(ctx, req.BotId, req.SessionId); err != nil {
+			return nil, err
+		}
+		h.Changes.PublishFor(user, change.TopicSessions, change.TopicBoard)
+		return api.MarkSessionSeen204Response{}, nil
+	}
 	if err := h.Sessions.MarkSeen(ctx, botID(ctx), req.SessionId); err != nil {
 		return nil, err
 	}
 	return api.MarkSessionSeen204Response{}, nil
 }
 
+func (h *handler) monitorSession(ctx context.Context, bot string, id int64) (string, error) {
+	if user := accountID(ctx); user != "" {
+		_, err := sqlc.New(h.AccountDB).AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{
+			UserID: user, BotID: bot, SessionID: id,
+		})
+		return bot, err
+	}
+	return botID(ctx), nil
+}
+
 func (h *handler) ListSessionMonitors(ctx context.Context, req api.ListSessionMonitorsRequestObject) (api.ListSessionMonitorsResponseObject, error) {
-	monitors, err := h.Sessions.ListMonitors(ctx, botID(ctx), req.SessionId)
+	bot, err := h.monitorSession(ctx, req.BotId, req.SessionId)
+	if err != nil {
+		return nil, err
+	}
+	monitors, err := h.Sessions.ListMonitors(ctx, bot, req.SessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -350,15 +542,22 @@ func (h *handler) ListSessionMonitors(ctx context.Context, req api.ListSessionMo
 }
 
 func (h *handler) CreateSessionMonitor(ctx context.Context, req api.CreateSessionMonitorRequestObject) (api.CreateSessionMonitorResponseObject, error) {
-	if _, err := h.Sessions.Get(ctx, botID(ctx), req.SessionId); err != nil {
+	bot, err := h.monitorSession(ctx, req.BotId, req.SessionId)
+	if err != nil {
 		return nil, err
+	}
+	if accountID(ctx) == "" {
+		if _, err := h.Sessions.Get(ctx, bot, req.SessionId); err != nil {
+			return nil, err
+		}
 	}
 	b := req.Body
 	if b == nil {
 		return nil, errInvalid
 	}
 	a := session.MonitorSetArgs{TaskID: b.TaskId, Wait: b.Wait, Prompt: b.Prompt}
-	m, err := h.Sessions.CreateOwnerMonitor(ctx, botID(ctx), req.SessionId, a)
+	user := cmp.Or(accountID(ctx), "owner")
+	m, err := h.Sessions.CreateUserMonitor(ctx, user, bot, req.SessionId, a)
 	if err != nil {
 		return nil, taskError(err)
 	}
@@ -366,13 +565,19 @@ func (h *handler) CreateSessionMonitor(ctx context.Context, req api.CreateSessio
 }
 
 func (h *handler) UpdateSessionMonitor(ctx context.Context, req api.UpdateSessionMonitorRequestObject) (api.UpdateSessionMonitorResponseObject, error) {
-	if _, err := h.Sessions.Get(ctx, botID(ctx), req.SessionId); err != nil {
+	bot, err := h.monitorSession(ctx, req.BotId, req.SessionId)
+	if err != nil {
 		return nil, err
+	}
+	if accountID(ctx) == "" {
+		if _, err := h.Sessions.Get(ctx, bot, req.SessionId); err != nil {
+			return nil, err
+		}
 	}
 	if req.Body == nil {
 		return nil, errInvalid
 	}
-	m, err := h.Sessions.UpdateWaitMonitor(ctx, botID(ctx), req.SessionId, req.MonitorId, string(req.Body.Action), req.Body.IntervalSeconds)
+	m, err := h.Sessions.UpdateUserWaitMonitor(ctx, accountID(ctx), bot, req.SessionId, req.MonitorId, string(req.Body.Action), req.Body.IntervalSeconds)
 	if err != nil {
 		return nil, taskError(err)
 	}
@@ -380,10 +585,25 @@ func (h *handler) UpdateSessionMonitor(ctx context.Context, req api.UpdateSessio
 }
 
 func (h *handler) StopSessionMonitor(ctx context.Context, req api.StopSessionMonitorRequestObject) (api.StopSessionMonitorResponseObject, error) {
-	if _, err := h.Sessions.Get(ctx, botID(ctx), req.SessionId); err != nil {
+	bot, err := h.monitorSession(ctx, req.BotId, req.SessionId)
+	if err != nil {
 		return nil, err
 	}
-	row, err := h.Sessions.StopMonitor(ctx, botID(ctx), req.SessionId, req.MonitorId)
+	if accountID(ctx) == "" {
+		if _, err := h.Sessions.Get(ctx, bot, req.SessionId); err != nil {
+			return nil, err
+		}
+	}
+	var row session.MonitorInfo
+	if user := accountID(ctx); user != "" {
+		if strings.HasPrefix(req.MonitorId, "command-") && requester(ctx).role == "admin" {
+			row, err = h.Sessions.StopMonitor(ctx, bot, req.SessionId, req.MonitorId)
+		} else {
+			row, err = h.Sessions.StopUserMonitor(ctx, user, bot, req.SessionId, req.MonitorId)
+		}
+	} else {
+		row, err = h.Sessions.StopMonitor(ctx, bot, req.SessionId, req.MonitorId)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -391,7 +611,11 @@ func (h *handler) StopSessionMonitor(ctx context.Context, req api.StopSessionMon
 }
 
 func (h *handler) GetSessionMonitorCommand(ctx context.Context, req api.GetSessionMonitorCommandRequestObject) (api.GetSessionMonitorCommandResponseObject, error) {
-	command, output, err := h.Sessions.MonitorCommandDetail(ctx, botID(ctx), req.SessionId, req.MonitorId)
+	bot, err := h.monitorSession(ctx, req.BotId, req.SessionId)
+	if err != nil {
+		return nil, err
+	}
+	command, output, err := h.Sessions.MonitorCommandDetail(ctx, bot, req.SessionId, req.MonitorId)
 	if err != nil {
 		return nil, err
 	}
@@ -459,6 +683,18 @@ func (h *handler) ClearContext(ctx context.Context, req api.ClearContextRequestO
 	if utf8.RuneCountInString(handoff) > maxMessage {
 		return nil, errors.Join(errInvalid, errors.New("the handoff must have at most 32000 characters"))
 	}
+	if user := accountID(ctx); user != "" {
+		if _, err := sqlc.New(h.AccountDB).AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{
+			UserID: user, BotID: req.BotId, SessionID: req.SessionId,
+		}); err != nil {
+			return nil, err
+		}
+		if err := h.Sessions.Clear(ctx, req.BotId, req.SessionId, id.String(), "web", handoff); err != nil {
+			return nil, err
+		}
+		h.Changes.PublishFor(user, change.TopicSessions, change.TopicBoard)
+		return api.ClearContext202JSONResponse{SubmissionId: id.String()}, nil
+	}
 	if err := h.Sessions.Clear(ctx, botID(ctx), req.SessionId, id.String(), "web", handoff); err != nil {
 		return nil, err
 	}
@@ -479,6 +715,17 @@ func (h *handler) CompactSession(ctx context.Context, req api.CompactSessionRequ
 	}
 	if utf8.RuneCountInString(instructions) > maxMessage {
 		return nil, errors.Join(errInvalid, errors.New("the instructions must have at most 32000 characters"))
+	}
+	if user := accountID(ctx); user != "" {
+		chat, err := h.AccountChat(user)
+		if err != nil {
+			return nil, err
+		}
+		if err := chat.CompactSession(ctx, req.BotId, req.SessionId, instructions, requestID); err != nil {
+			return nil, err
+		}
+		h.Changes.PublishFor(user, change.TopicSessions, change.TopicBoard)
+		return api.CompactSession202Response{}, nil
 	}
 	if err := h.Sessions.Compact(ctx, botID(ctx), req.SessionId, instructions, requestID); err != nil {
 		return nil, err
@@ -502,7 +749,20 @@ func (h *handler) ForkSession(ctx context.Context, req api.ForkSessionRequestObj
 	if req.Body.RunnerId != nil {
 		runnerID = *req.Body.RunnerId
 	}
-	fork, err := h.Sessions.Fork(ctx, botID(ctx), req.SessionId, req.Body.EntryId, req.Body.Before != nil && *req.Body.Before, requestID, runnerID)
+	before := req.Body.Before != nil && *req.Body.Before
+	if user := accountID(ctx); user != "" {
+		chat, err := h.AccountChat(user)
+		if err != nil {
+			return nil, err
+		}
+		id, err := chat.ForkSession(ctx, req.BotId, req.SessionId, req.Body.EntryId, before, requestID, runnerID)
+		if err != nil {
+			return nil, err
+		}
+		h.Changes.PublishFor(user, change.TopicSessions, change.TopicBoard)
+		return api.ForkSession201JSONResponse{SessionId: id}, nil
+	}
+	fork, err := h.Sessions.Fork(ctx, botID(ctx), req.SessionId, req.Body.EntryId, before, requestID, runnerID)
 	if err != nil {
 		return nil, err
 	}
@@ -516,6 +776,17 @@ func (h *handler) ContinueSession(ctx context.Context, req api.ContinueSessionRe
 	id, err := uuid.Parse(req.Body.Id)
 	if err != nil {
 		return nil, errors.Join(errInvalid, err)
+	}
+	if user := accountID(ctx); user != "" {
+		chat, err := h.AccountChat(user)
+		if err != nil {
+			return nil, err
+		}
+		changed := func() { h.Changes.PublishFor(user, change.TopicSessions, change.TopicBoard) }
+		if err := chat.ContinueSession(ctx, req.BotId, req.SessionId, id.String(), changed); err != nil {
+			return nil, err
+		}
+		return api.ContinueSession202JSONResponse{SubmissionId: id.String()}, nil
 	}
 	if err := h.Sessions.Continue(ctx, botID(ctx), req.SessionId, id.String()); err != nil {
 		return nil, err

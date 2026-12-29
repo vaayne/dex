@@ -28,9 +28,19 @@ type QuestionInfo struct {
 // AskUserExtension adds the question tool. Only Main and top-level Web sessions have it. The question is
 // saved in control; the engine only ends the turn.
 func AskUserExtension(botID string, cli engine.CLITools, ask func(context.Context, engine.TaskContext, AskUserArgs) (QuestionInfo, error)) *engine.Extension {
-	const description = "Ask the user to decide between 2 to 4 options when this input permits questions. Never use for Automation runs or side-effect approvals. Call alone and end the turn without text. Replies start with \"Answer to:\". The user can pick an option or write another answer."
+	return askUserExtension(botID, cli, ask, false)
+}
+
+// AccountQuestionExtension verifies the calling account before asking a question.
+func AccountQuestionExtension(runtimeID string, cli engine.CLITools, ask func(context.Context, engine.TaskContext, AskUserArgs) (QuestionInfo, error)) *engine.Extension {
+	return askUserExtension(runtimeID, cli, ask, true)
+}
+
+func askUserExtension(botID string, cli engine.CLITools, ask func(context.Context, engine.TaskContext, AskUserArgs) (QuestionInfo, error), accountScoped bool) *engine.Extension {
+	description := "Ask the user to decide between 2 to 4 options when this input permits questions. Supply planEntryId for a plan decision. Never use for Automation runs or side-effect approvals. Call alone and end the turn without text. Replies start with \"Answer to:\". The user can pick an option or write another answer."
+	required := []string{"question", "options"}
 	schema := map[string]any{
-		"type": "object", "additionalProperties": false, "required": []string{"question", "options"},
+		"type": "object", "additionalProperties": false, "required": required,
 		"properties": map[string]any{
 			"planEntryId": map[string]any{"type": "integer", "minimum": 1},
 			"question":    map[string]any{"type": "string", "minLength": 1},
@@ -60,6 +70,12 @@ func AskUserExtension(botID string, cli engine.CLITools, ask func(context.Contex
 			call, err := invocation.TurnEnding(ctx, "ask_user")
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
+			}
+			if accountScoped {
+				call, err = invocation.AccountContext(ctx)
+				if err != nil {
+					return durable.ToolExecutionResult{}, err
+				}
 			}
 			data, err := questionJSON(ctx, call, args)
 			if err != nil {

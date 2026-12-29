@@ -217,6 +217,15 @@ func (s *Store) SaveMCPGrant(ctx context.Context, key [32]byte, value string) er
 	return s.edit(ctx, kindMCP, "", hex.EncodeToString(key[:]), &value, false)
 }
 
+// PutMCPGrant stores a token through the transaction that authorized the account.
+func (s *Store) PutMCPGrant(ctx context.Context, q *sqlc.Queries, key [32]byte, value string) error {
+	ciphertext, err := s.encrypt(value)
+	if err != nil {
+		return err
+	}
+	return q.VaultUpsertEntry(ctx, sqlc.VaultUpsertEntryParams{Kind: kindMCP, Name: hex.EncodeToString(key[:]), Ciphertext: ciphertext, UpdatedAt: time.Now().UnixMilli()})
+}
+
 // SaveScopedMCPGrant checks the Bot and its declaration under the same writer that stores the grant.
 func (s *Store) SaveScopedMCPGrant(ctx context.Context, scopeID, serverName string, key [32]byte, value string) error {
 	if scopeID == "" {
@@ -292,8 +301,12 @@ func (s *Store) encrypt(value string) ([]byte, error) {
 	if s.identity == nil {
 		return nil, s.errIdentityMissing()
 	}
+	return encryptFor(s.identity.Recipient(), value)
+}
+
+func encryptFor(recipient age.Recipient, value string) ([]byte, error) {
 	var buf bytes.Buffer
-	out, err := age.Encrypt(&buf, s.identity.Recipient())
+	out, err := age.Encrypt(&buf, recipient)
 	if err != nil {
 		return nil, err
 	}
@@ -310,7 +323,11 @@ func (s *Store) decrypt(ciphertext []byte) (string, error) {
 	if s.identity == nil {
 		return "", s.errIdentityMissing()
 	}
-	plain, err := age.Decrypt(bytes.NewReader(ciphertext), s.identity)
+	return decryptWith(s.identity, ciphertext)
+}
+
+func decryptWith(identity age.Identity, ciphertext []byte) (string, error) {
+	plain, err := age.Decrypt(bytes.NewReader(ciphertext), identity)
 	if err != nil {
 		return "", fmt.Errorf("decrypt vault: %w", err)
 	}

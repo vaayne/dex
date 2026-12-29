@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"strconv"
-	"sync/atomic"
 	"testing"
 	"time"
 	"uuid"
@@ -15,15 +14,15 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/app"
-	"github.com/vaayne/dex/internal/server"
 )
 
 func startNativeTestHTTP(t *testing.T) *workspaceClient {
 	t.Helper()
-	dex := startNativeDex(t, "")
+	const token = "native-test-token"
+	dex := startNativeDex(t, token)
 	remote := httptest.NewServer(dex.Handler())
 	t.Cleanup(func() { remote.CloseClientConnections(); remote.Close() })
-	return &workspaceClient{origin: remote.URL}
+	return &workspaceClient{origin: remote.URL, token: token}
 }
 
 func desktopTestWorkspace(t *testing.T, client *workspaceClient) *nsgotest.App {
@@ -73,15 +72,7 @@ func TestUserGetsLiveAttentionWithoutWebStatusMessages(t *testing.T) {
 	const token = "native-test-token"
 	// Given a signed-in workspace with a question already open.
 	dex := startNativeDex(t, token)
-	var rotated atomic.Bool
-	rotatedAPI := server.New(server.Config{Token: "replacement-token"})
-	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if rotated.Load() {
-			rotatedAPI.ServeHTTP(w, r)
-			return
-		}
-		dex.Handler().ServeHTTP(w, r)
-	}))
+	remote := httptest.NewServer(dex.Handler())
 	t.Cleanup(remote.Close)
 	client := &workspaceClient{origin: remote.URL, token: token}
 	setNativeTestModel(t, client, "tool")
@@ -154,7 +145,14 @@ func TestUserGetsLiveAttentionWithoutWebStatusMessages(t *testing.T) {
 	}
 
 	// When the saved token stops working, the app returns to native sign-in.
-	rotated.Store(true)
+	var proof api.CreateRecoveryCode200JSONResponse
+	if err := client.doJSON(t.Context(), http.MethodPost, "/api/session/recovery-code", nil, &proof); err != nil {
+		t.Fatal(err)
+	}
+	anonymous := &workspaceClient{origin: remote.URL}
+	if err := anonymous.doJSON(t.Context(), http.MethodPost, "/api/recover", api.RecoverAccountJSONRequestBody(proof), nil); err != nil {
+		t.Fatal(err)
+	}
 	remote.CloseClientConnections()
 	native.WaitFor("id:server-token", 15*time.Second)
 	if native.Exists("id:dex-workspace") || native.Badge != 0 || native.Find("id:server-address").Text != remote.URL {

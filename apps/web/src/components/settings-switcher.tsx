@@ -1,3 +1,5 @@
+import { useQuery } from "@tanstack/react-query";
+import { getHealthOptions } from "../api/generated/@tanstack/react-query.gen";
 import { useContext, type ComponentProps } from "react";
 import { Link } from "@tanstack/react-router";
 import { NavigationContext } from "../lib/navigation-model";
@@ -5,7 +7,7 @@ import { cancelHoverPrefetch, prefetchSettings, scheduleHoverPrefetch } from "..
 import { FramedPage, ShellContext } from "./page";
 
 /** The pages that belong to the whole Dex installation rather than to one Bot. */
-export const globalPages = [
+const globalPages = [
   {
     to: "/settings/general",
     label: "General",
@@ -26,7 +28,20 @@ export const globalPages = [
     to: "/settings/about",
     label: "About",
   },
+  { to: "/settings/users", label: "Users" },
 ] as const;
+
+export function useSettingsPages() {
+  const health = useQuery(getHealthOptions());
+
+  return globalPages.filter((page) => {
+    if (page.to === "/settings/users" || page.to === "/settings/about") {
+      return health.data?.role === "admin";
+    }
+
+    return true;
+  });
+}
 
 type GlobalPage = (typeof globalPages)[number]["to"];
 
@@ -35,6 +50,7 @@ export function SettingsPage({
   ...props
 }: ComponentProps<typeof FramedPage> & { page: GlobalPage }) {
   const { phone } = useContext(ShellContext);
+  const pages = useSettingsPages();
 
   const errors = useContext(NavigationContext)?.errors ?? 0;
 
@@ -47,7 +63,7 @@ export function SettingsPage({
             aria-label="Settings pages"
             className="hidden items-center gap-1 border-b border-border sm:flex"
           >
-            {globalPages.map(({ to, label }) => (
+            {pages.map(({ to, label }) => (
               <Link
                 key={to}
                 to={to}

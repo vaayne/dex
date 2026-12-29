@@ -71,7 +71,8 @@ func waitParams(a MonitorSetArgs, now time.Time) (sqlc.CreateMonitorParams, erro
 	return p, nil
 }
 
-func (s *Service) CreateOwnerMonitor(ctx context.Context, bot string, id int64, a MonitorSetArgs) (MonitorInfo, error) {
+// CreateUserMonitor binds a quiet wait to this user's original Task delivery.
+func (s *Service) CreateUserMonitor(ctx context.Context, user, bot string, id int64, a MonitorSetArgs) (MonitorInfo, error) {
 	if !a.Wait || a.Event != nil || a.Command != "" || a.TaskID == "" {
 		return MonitorInfo{}, tasksvc.ErrInvalid
 	}
@@ -92,7 +93,7 @@ func (s *Service) CreateOwnerMonitor(ctx context.Context, bot string, id int64, 
 		return MonitorInfo{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	t, err := tasksvc.Lookup(ctx, q, a.TaskID)
+	t, err := tasksvc.Lookup(ctx, q, user, a.TaskID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return MonitorInfo{}, ErrNotFound
 	}
@@ -106,9 +107,17 @@ func (s *Service) CreateOwnerMonitor(ctx context.Context, bot string, id int64, 
 	if err != nil {
 		return MonitorInfo{}, err
 	}
+	if c.UserID != user {
+		return MonitorInfo{}, ErrNotFound
+	}
+	if s.accountTasks != nil {
+		if _, err := s.accountTasks.Check(ctx, q, c, source.ID); err != nil {
+			return MonitorInfo{}, err
+		}
+	}
 	p.CreatedAt = now.UnixMilli()
 	p.OperationKey = uuid.NewV7().String()
-	ledger := tasksvc.NewLedger(q)
+	ledger := s.tasks.Ledger(q)
 	info, err := s.registerMonitor(ctx, q, ledger, c, source, p)
 	if err != nil {
 		return MonitorInfo{}, err
@@ -117,12 +126,13 @@ func (s *Service) CreateOwnerMonitor(ctx context.Context, bot string, id int64, 
 		return MonitorInfo{}, err
 	}
 	s.tasks.Notify(ledger)
+	s.signal(id)
 	s.activityChanged()
 	return info, nil
 }
 
-// Serialize release with dispatch. Only the winner can queue the scoped decision.
-func (s *Service) UpdateWaitMonitor(ctx context.Context, bot string, id int64, key, action string, seconds *int) (MonitorInfo, error) {
+// UpdateUserWaitMonitor serializes a wait update with dispatch and checks the account grant.
+func (s *Service) UpdateUserWaitMonitor(ctx context.Context, user, bot string, id int64, key, action string, seconds *int) (MonitorInfo, error) {
 	mid, ok := strings.CutPrefix(key, "schedule-")
 	if !ok {
 		return MonitorInfo{}, ErrNotFound
@@ -154,6 +164,16 @@ func (s *Service) UpdateWaitMonitor(ctx context.Context, bot string, id int64, k
 	if row.SessionID != id || row.BotID != bot || row.WaitFor == 0 {
 		return MonitorInfo{}, ErrNotFound
 	}
+	if user != "" {
+		if err := s.authorizeQuietMonitor(ctx, q, user, row); err != nil {
+			return MonitorInfo{}, err
+		}
+		if action == "check" || action == "frequency" {
+			if _, err := q.AccountAdminEpoch(ctx, user); err != nil {
+				return MonitorInfo{}, s.accountTasks.Denied
+			}
+		}
+	}
 	if row.State != "scheduled" {
 		return MonitorInfo{}, tasksvc.ErrConflict
 	}
@@ -164,11 +184,11 @@ func (s *Service) UpdateWaitMonitor(ctx context.Context, bot string, id int64, k
 	if err != nil {
 		return MonitorInfo{}, err
 	}
-	if t.ResponsibleSessionID.Int64 != id || t.AssigneeBotID != bot {
+	if t.ResponsibleSessionID.Int64 != id || t.AssigneeBotID != bot || user != "" && t.UserID != user {
 		return MonitorInfo{}, tasksvc.ErrConflict
 	}
 	now := s.now().UnixMilli()
-	ledger := tasksvc.NewLedger(q)
+	ledger := s.tasks.Ledger(q)
 	if action != "frequency" && seconds != nil {
 		return MonitorInfo{}, tasksvc.ErrInvalid
 	}
@@ -217,4 +237,27 @@ func (s *Service) UpdateWaitMonitor(ctx context.Context, bot string, id int64, k
 	s.signal(id)
 	s.activityChanged()
 	return monitorInfo(row), nil
+}
+
+// authorizeQuietMonitor rejects host command monitors for non-admin members and checks grants under the writer lock.
+func (s *Service) authorizeQuietMonitor(ctx context.Context, q *sqlc.Queries, user string, row sqlc.Monitor) error {
+	conv, err := q.AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{
+		UserID: user, BotID: row.BotID, SessionID: row.SessionID,
+	})
+	if err != nil {
+		return err
+	}
+	if s.accountTasks == nil {
+		return ErrNotFound
+	}
+	_, adminErr := q.AccountAdminEpoch(ctx, user)
+	isAdmin := adminErr == nil
+	if !isAdmin && (row.WaitFor != 1 || row.Command != "" || row.Kind != "timer") {
+		return s.accountTasks.Denied
+	}
+	_, err = s.accountTasks.Check(ctx, q, conv, row.SourceSubmissionID)
+	if err != nil && isAdmin && s.accountTasks.CheckSession != nil {
+		return s.accountTasks.CheckSession(ctx, q, conv)
+	}
+	return err
 }

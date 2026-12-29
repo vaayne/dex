@@ -51,6 +51,9 @@ Three hard boundaries keep the single process modular and recoverable:
 
 ## Data ownership
 
+The following sections describe single-user mode. The internal [account mode](accounts.md)
+uses a separate HTTP handler and a separate Engine for each user.
+
 `control.sqlite` holds settings, Bots, Sessions, input receipts, channel
 pairings, Events, Tasks, and Questions. `plugins` stores Plugin settings.
 `event_subscriptions` stores subscriptions, `event_batches` stores frozen triage batches,
@@ -272,6 +275,7 @@ later Sessions; Git history records the edits.
 ## Subsystems
 
 - [Bots](bots.md): settings, memory, and permanent deletion.
+- [Accounts](accounts.md) describes ownership, access checks and migration.
 - [Sessions](sessions.md): Main, child sessions, and Runners.
 - [Tasks](tasks.md): Board and Task access.
 - [Plugins](plugins.md): installable packages with Events and Tools.

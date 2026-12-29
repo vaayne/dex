@@ -16,18 +16,20 @@ UPDATE event_receipts SET event_id = ? WHERE namespace = ? AND receipt_key = ?;
 INSERT INTO event_holds (event_id, held_at) VALUES (?, ?);
 
 -- name: ListHeldEvents :many
-SELECT e.id, e.namespace, e.event_type, e.objects, e.content, e.source_url, e.occurred_at,
+SELECT e.id, e.namespace, e.event_type, e.objects, CAST(coalesce(nullif(e.content, ''), nullif(e.summary, ''), e.title) AS TEXT) AS content, e.source_url, e.occurred_at,
   e.disposition, e.author_login, e.author_association, h.held_at,
   CAST(count(*) OVER () AS INTEGER) AS total
 FROM event_holds h JOIN events e ON e.id = h.event_id
-WHERE h.decision IS NULL ORDER BY h.held_at DESC, e.id DESC LIMIT 100;
+WHERE h.decision IS NULL AND e.user_id = @user_id ORDER BY h.held_at DESC, e.id DESC LIMIT 100;
 
 -- name: GetEvent :one
 SELECT * FROM events WHERE id = ?;
 
 -- name: DecideEventHold :execrows
 UPDATE event_holds SET decision = @decision, decided_at = @decided_at
-WHERE event_id = @event_id AND decision IS NULL;
+WHERE event_id = @event_id AND decision IS NULL
+  AND EXISTS (SELECT 1 FROM events e WHERE e.id = @event_id
+    AND e.user_id = coalesce(nullif(CAST(@user_id AS TEXT), ''), 'owner'));
 
 -- name: SetEventTask :exec
 UPDATE events SET task_id = ? WHERE id = ?;
@@ -37,12 +39,13 @@ UPDATE events SET task_id = ? WHERE id = ?;
 INSERT INTO events (
     id, subscription_id, namespace, change_key, event_type, objects, revision, content,
     source_url, occurred_at, received_at, disposition, author_login, author_association,
-    trusted_bot_id, title, summary, received_seq
+    trusted_bot_id, title, summary, received_seq, user_id, account_grant
 )
 VALUES (
     @id, @subscription_id, @namespace, @change_key, @event_type, @objects, @revision, '',
     @source_url, @occurred_at, @received_at, 'unmatched', @author_login, @author_association,
-    @trusted_bot_id, @title, @summary, (SELECT coalesce(max(received_seq), 0) + 1 FROM events WHERE received_seq IS NOT NULL)
+    @trusted_bot_id, @title, @summary, (SELECT coalesce(max(received_seq), 0) + 1 FROM events WHERE received_seq IS NOT NULL),
+    coalesce(nullif(CAST(@user_id AS TEXT), ''), 'owner'), @account_grant
 ) RETURNING *;
 
 -- name: ListEventSubscriptionEventHistory :many

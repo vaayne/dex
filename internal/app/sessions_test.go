@@ -34,7 +34,8 @@ func sessionFixture(t *testing.T, d *dex, key string, at int64) int64 {
 	t.Helper()
 	q := sqlc.New(sessionDB(t, d))
 	c, err := q.EnsureSession(t.Context(), sqlc.EnsureSessionParams{
-		BotID: "default", ChannelKey: key, CreatedAt: at,
+		UserID: "owner",
+		BotID:  "default", ChannelKey: key, CreatedAt: at,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -293,7 +294,7 @@ func TestUserSessionListShowsOrderedSummariesOnly(t *testing.T) {
 		if c.id == task {
 			id = "listed-task"
 		}
-		if _, err := conn.ExecContext(t.Context(), "INSERT INTO submissions (id, session_id, content, attachments, source, status, created_at) VALUES (?, ?, 'private transcript', 'null', ?, 'done', ?)", id, c.id, c.source, c.at); err != nil {
+		if _, err := conn.ExecContext(t.Context(), "INSERT INTO submissions (user_id, id, session_id, content, attachments, source, status, created_at) VALUES ('owner', ?, ?, 'private transcript', 'null', ?, 'done', ?)", id, c.id, c.source, c.at); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -342,7 +343,7 @@ func TestUserSeesSessionActivityThroughSettlement(t *testing.T) {
 	for _, c := range []struct{ id, created, settled int64 }{
 		{main, 50, 60}, {task, 100, 300}, {session, 200, 210}, {tiedSession, 201, 210},
 	} {
-		if _, err := conn.ExecContext(t.Context(), "INSERT INTO submissions (id, session_id, content, status, created_at, settled_at) VALUES (?, ?, 'saved input', 'done', ?, ?)", fmt.Sprint(c.id), c.id, c.created, c.settled); err != nil {
+		if _, err := conn.ExecContext(t.Context(), "INSERT INTO submissions (user_id, id, session_id, content, status, created_at, settled_at) VALUES ('owner', ?, ?, 'saved input', 'done', ?, ?)", fmt.Sprint(c.id), c.id, c.created, c.settled); err != nil {
 			t.Fatal(err)
 		}
 	}

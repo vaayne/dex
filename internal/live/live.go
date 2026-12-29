@@ -278,28 +278,11 @@ func (h *Hub) serve(ctx context.Context, botID string, c session.LiveState, sub 
 	if err := emitQueue(true); err != nil {
 		return err
 	}
-	var noticePosition int64
-	notifications := func(initial bool) error {
-		if !web {
-			return nil
-		}
-		limit := -1
-		if initial {
-			limit = 30
-		}
-		page, err := h.sessions.TimelineNotifications(ctx, botID, c.ID, "", noticePosition, limit)
-		if err != nil {
-			return err
-		}
-		if !initial && len(page.Notifications) == 0 {
-			return nil
-		}
-		noticePosition = page.Position
-		return writeJSONEvent(writer, "notifications", struct {
-			Type    string `json:"type"`
-			Initial bool   `json:"initial"`
-			session.NotificationPage
-		}{"notifications", initial, page})
+	notifications := notificationStream(ctx, writer, func(ctx context.Context, after int64, limit int) (session.NotificationPage, error) {
+		return h.sessions.TimelineNotifications(ctx, botID, c.ID, "", after, limit)
+	})
+	if !web {
+		notifications = func(bool) error { return nil }
 	}
 	if err := notifications(true); err != nil {
 		return err
@@ -376,6 +359,29 @@ func (h *Hub) serve(ctx context.Context, botID string, c session.LiveState, sub 
 	}
 }
 
+func notificationStream(ctx context.Context, writer io.Writer, read func(context.Context, int64, int) (session.NotificationPage, error)) func(bool) error {
+	var position int64
+	return func(initial bool) error {
+		limit := -1
+		if initial {
+			limit = 30
+		}
+		page, err := read(ctx, position, limit)
+		if err != nil {
+			return err
+		}
+		if !initial && len(page.Notifications) == 0 {
+			return nil
+		}
+		position = page.Position
+		return writeJSONEvent(writer, "notifications", struct {
+			Type    string `json:"type"`
+			Initial bool   `json:"initial"`
+			session.NotificationPage
+		}{"notifications", initial, page})
+	}
+}
+
 func writeEvent(w io.Writer, event engine.Event) error {
 	return writeJSONEvent(w, event.Type, event)
 }
@@ -410,4 +416,80 @@ func (h *Hub) History(ctx context.Context, botID string, sessionID, before int64
 		return engine.History{Items: []engine.Item{}}, nil
 	}
 	return h.bots.History(ctx, engine.Ref{BotID: botID, ID: c.ExecutionID}, before, limit)
+}
+
+// Check the identity after the pipe unblocks. A snapshot can span several
+// HTTP writes, and the caller can lose access while waiting for the next one.
+type transcriptReader struct {
+	*streamReader
+	ctx    context.Context
+	verify func(context.Context) error
+}
+
+func (r *transcriptReader) Read(p []byte) (int, error) {
+	n, err := r.PipeReader.Read(p)
+	if n > 0 {
+		if denied := r.verify(r.ctx); denied != nil {
+			clear(p[:n])
+			_ = r.Close()
+			return 0, denied
+		}
+	}
+	return n, err
+}
+
+// OpenTranscript streams only the native conversation. An empty archived Main
+// has no execution and must not start one to show an empty snapshot.
+func OpenTranscript(ctx context.Context, watch *engine.Watch, verify func(context.Context) error) io.ReadCloser {
+	return OpenAccountTranscript(ctx, watch, verify, nil)
+}
+
+// OpenAccountTranscript sends notifications from the caller's Session projection.
+func OpenAccountTranscript(ctx context.Context, watch *engine.Watch, verify func(context.Context) error, notices func(context.Context, int64, int) (session.NotificationPage, error)) io.ReadCloser {
+	ctx, cancel := context.WithCancel(ctx)
+	reader, writer := io.Pipe()
+	stop := context.AfterFunc(ctx, func() { _ = writer.CloseWithError(ctx.Err()) })
+	go func() {
+		defer cancel()
+		defer stop()
+		snapshot := engine.Event{Type: "snapshot", Items: []engine.Item{}}
+		var events <-chan engine.Event
+		if watch != nil {
+			defer watch.Close()
+			snapshot = watch.Snapshot
+			events = watch.Events
+		}
+		tick := time.NewTicker(heartbeat)
+		defer tick.Stop()
+		emit := func(bool) error { return nil }
+		if notices != nil {
+			emit = notificationStream(ctx, writer, notices)
+		}
+		err := writeEvent(writer, snapshot)
+		if err == nil {
+			err = emit(true)
+		}
+		for err == nil {
+			select {
+			case <-ctx.Done():
+				err = ctx.Err()
+			case event, ok := <-events:
+				if !ok {
+					err = io.EOF
+					break
+				}
+				err = writeEvent(writer, event)
+				if err == nil && (event.Type == "run" || event.Type == "snapshot") {
+					err = emit(false)
+				}
+			case <-tick.C:
+				err = emit(false)
+				if err == nil {
+					_, err = io.WriteString(writer, ": ping\n\n")
+				}
+			}
+		}
+		_ = writer.CloseWithError(err)
+	}()
+	return &transcriptReader{streamReader: &streamReader{PipeReader: reader, cancel: cancel}, ctx: ctx, verify: verify}
 }

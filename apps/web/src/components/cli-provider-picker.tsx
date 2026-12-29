@@ -131,24 +131,34 @@ function CommandText({ text }: { text: string }) {
 
 export function CliProviderPicker({
   settings,
+  allowLocal,
   onManual,
 }: {
   settings: Settings;
+  allowLocal: boolean;
   onManual: (runnerId: string, runtimeId: string, name: string, runnerName: string) => void;
 }) {
-  const [runnerId, setRunnerId] = useState("local");
+  const [selectedRunner, setRunnerId] = useState("");
   const [selectedId, setSelectedId] = useState("");
   const [search, setSearch] = useState("");
   const [showDetail, setShowDetail] = useState(false);
   const runners = useQuery({ ...listRunnersOptions(), staleTime: 0 });
   const machines = runners.data?.runners.filter((runner) => runner.kind === "runner") ?? [];
+
+  const runnerId =
+    selectedRunner && (selectedRunner !== "local" || allowLocal)
+      ? selectedRunner
+      : allowLocal
+        ? "local"
+        : (machines[0]?.id ?? "");
+
   const runner = machines.find((machine) => machine.id === runnerId);
   const runnerName = runnerId === "local" ? "Local" : (runner?.name ?? runnerId);
   const offline = runner?.runner?.online === false;
 
   const catalog = useQuery({
     ...oarRuntimeOptions(runnerId),
-    enabled: !offline,
+    enabled: !!runnerId && !offline,
   });
 
   const saved = new Set(
@@ -208,7 +218,8 @@ export function CliProviderPicker({
                 setShowDetail(false);
               }}
             >
-              <option value="local">Local</option>
+              {allowLocal ? <option value="local">Local</option> : null}
+              {!runnerId ? <option value="">No personal Runner</option> : null}
               {machines.map((machine) => (
                 <option key={machine.id} value={machine.id}>
                   {machine.name}
@@ -253,7 +264,9 @@ export function CliProviderPicker({
             <Failure title="Could not load Runners" error={runners.error} />
           </div>
         ) : null}
-        {offline || missingNode ? (
+        {!runnerId && !runners.isPending ? (
+          <p className="p-3 text-sm text-muted-foreground">Connect a personal Runner in Settings.</p>
+        ) : offline || missingNode ? (
           <div className="mx-auto flex max-w-lg flex-col gap-3 p-5 sm:p-8">
             <h3 className="font-semibold">
               {offline ? "Runner offline" : `Install Node.js 24+ on ${runnerName}`}
@@ -377,7 +390,7 @@ export function CliProviderPicker({
           </div>
         )}
       </div>
-      {!showDetail || !runtime || offline || catalog.isError ? (
+      {runnerId && (!showDetail || !runtime || offline || catalog.isError) ? (
         <Button
           variant="ghost"
           className="w-full justify-start rounded-none border-0 border-t border-border px-1 max-sm:h-11"

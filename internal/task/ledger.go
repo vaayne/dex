@@ -21,12 +21,14 @@ import (
 // must hold the writer before it reads a Task and abort the transaction on error.
 // Call Service.Notify only after the transaction commits.
 type Ledger struct {
-	Artifacts       *artifact.Service
-	q               *sqlc.Queries
-	lastEntryID     int64
-	wakeSessions    []int64
-	pendingDelivery sqlc.Task
-	preparedRunner  string
+	Artifacts         *artifact.Service
+	q                 *sqlc.Queries
+	lastEntryID       int64
+	affectedUsers     map[string]struct{}
+	wakeSessions      []int64
+	authorizeDelivery func(context.Context, *sqlc.Queries, sqlc.Session) (string, error)
+	pendingDelivery   sqlc.Task
+	preparedRunner    string
 }
 
 func NewLedger(q *sqlc.Queries) *Ledger { return &Ledger{q: q} }
@@ -61,6 +63,10 @@ func (l *Ledger) append(ctx context.Context, actor Actor, task sqlc.Task, status
 		return sqlc.Task{}, sqlc.TaskEntry{}, err
 	}
 	l.lastEntryID = row.ID
+	if l.affectedUsers == nil {
+		l.affectedUsers = make(map[string]struct{})
+	}
+	l.affectedUsers[task.UserID] = struct{}{}
 	return updated, row, nil
 }
 
@@ -78,14 +84,10 @@ type CreateTaskParams struct {
 	EphemeralRunner    *EphemeralRunnerConfig
 }
 
-func (l *Ledger) CreateTask(ctx context.Context, actor Actor, source string, p CreateTaskParams, now int64) (sqlc.Task, error) {
+func (l *Ledger) CreateTask(ctx context.Context, userID string, actor Actor, source string, p CreateTaskParams, now int64) (sqlc.Task, error) {
 	if !actor.canWriteTask(source) {
 		return sqlc.Task{}, ErrForbidden
 	}
-	return l.createTask(ctx, actor, p, now)
-}
-
-func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams, now int64) (sqlc.Task, error) {
 	var err error
 	if p.Title, err = Title(p.Title); err != nil {
 		return sqlc.Task{}, err
@@ -104,7 +106,7 @@ func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams
 	}
 	task, err := l.createProjection(ctx, sqlc.CreateTaskParams{
 		ID: uuid.NewV7().String(), BotID: p.AssigneeBotID, Title: p.Title, At: now, Status: p.Status,
-		CreatorKind: actor.kind, CreatorID: actor.botID,
+		CreatorKind: actor.kind, CreatorID: actor.botID, UserID: userID,
 	})
 	if err != nil {
 		return sqlc.Task{}, err
@@ -144,7 +146,7 @@ func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams
 
 func (l *Ledger) createProjection(ctx context.Context, p sqlc.CreateTaskParams) (sqlc.Task, error) {
 	// Check the Assignee before allocating a Task number.
-	if _, err := l.q.GetActiveTaskAssignee(ctx, p.BotID); err != nil {
+	if _, err := l.q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: p.UserID, BotID: p.BotID}); err != nil {
 		return sqlc.Task{}, err
 	}
 	n, err := l.q.AllocateTaskNumber(ctx)
@@ -249,6 +251,15 @@ func (l *Ledger) PostEntry(ctx context.Context, actor Actor, source string, task
 		content, meta, err = l.feedback(ctx, task, p)
 		if err != nil {
 			return sqlc.TaskEntry{}, err
+		}
+		if l.authorizeDelivery != nil {
+			conv, err := l.q.GetSession(ctx, task.ResponsibleSessionID.Int64)
+			if err != nil {
+				return sqlc.TaskEntry{}, err
+			}
+			if _, err := l.authorizeDelivery(ctx, l.q, conv); err != nil {
+				return sqlc.TaskEntry{}, err
+			}
 		}
 	}
 	if len(p.Attachments) > 0 {

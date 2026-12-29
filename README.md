@@ -48,8 +48,7 @@ through a reverse proxy without [turning on authentication](#deploy-an-https-ent
 Use a browser or the [native app](apps/native/README.md). A native local
 workspace has its own data. Connect to the server to use the server's workspace.
 
-The API can run shell commands, so a host that is not loopback requires an
-access token:
+Sign in with the access token on loopback and network hosts.
 
 ```sh
 dex service install --host 0.0.0.0   # or a Tailscale address such as 100.64.0.7
@@ -57,11 +56,10 @@ dex token                            # print the token
 ```
 
 Open `http://<host address>:8787` on the other device and paste the token.
-The browser keeps it in a cookie. API clients send `Authorization: Bearer <token>`.
-dex creates the stored token on its first start and never replaces it.
+The browser exchanges it for a session cookie. API clients send `Authorization: Bearer <token>`.
+Dex creates the stored token when it sets up the initial administrator.
 For a foreground `dex serve`, set `DEX_TOKEN` to your own random token of 32 to
-256 base64url characters. `DEX_TOKEN` also turns on authentication for a loopback host.
-The service ignores `DEX_TOKEN`. When it requires authentication, it uses the stored token.
+256 base64url characters. The service uses the stored token when it starts from the service manager.
 
 dex serves plain HTTP, so anyone who can watch the network can read the token.
 Prefer a Tailscale address to `0.0.0.0` on a shared network.

@@ -58,6 +58,9 @@ func (a *Bots) pinCLI(ctx context.Context, cwd string) (CLIBinding, error) {
 }
 
 func (c *Catalog) remoteCLILauncher(ctx context.Context, id string) (*outbound.Client, error) {
+	if c.accountRemoteCLI != nil {
+		return c.accountRemoteCLI(ctx, id)
+	}
 	if c.cliRunners == nil {
 		return nil, &privateError{message: cliRunnerOffline}
 	}
@@ -96,7 +99,18 @@ func (a *Bots) RunnerOffline(ctx context.Context, botID, runnerID string) bool {
 func (a *Bots) cliWorkdir(ctx context.Context, botID, runnerID, cwd string) (string, error) {
 	envs := a.environments(botID)
 	if envs == nil {
-		return "", ErrClosed
+		if cwd != "" {
+			return cwd, nil
+		}
+		if a.config.ExecEnv == nil {
+			return "", ErrClosed
+		}
+		handle, err := a.config.ExecEnv.Open(ctx, botID, runnerID)
+		if err != nil {
+			return "", err
+		}
+		defer func() { _ = handle.Close(context.WithoutCancel(ctx)) }()
+		return handle.Workspace(), nil
 	}
 	if envs.status(ctx, runnerID) == "offline" {
 		return "", &privateError{message: cliRunnerOffline, cause: outbound.ErrOffline}

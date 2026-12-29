@@ -119,10 +119,11 @@ type answerDecision struct {
 }
 
 type deleteReservation struct {
-	botID   string
-	release func()
-	lease   *engine.DeleteLease
-	err     error
+	botID    string
+	reserved bool
+	release  func()
+	lease    *engine.DeleteLease
+	err      error
 }
 
 func (s *Service) reserveAnswerDelete(ctx context.Context, botID, sourceKey, origin string, m Message) deleteReservation {
@@ -132,14 +133,18 @@ func (s *Service) reserveAnswerDelete(ctx context.Context, botID, sourceKey, ori
 	if _, err := s.q.GetSubmission(ctx, m.ID); err == nil {
 		return deleteReservation{}
 	}
-	if sourceKey != "" {
-		if _, err := s.q.GetSubmissionBySource(ctx, sql.NullString{String: sourceKey, Valid: true}); err == nil {
-			return deleteReservation{}
-		}
-	}
 	row, err := s.q.GetQuestion(ctx, m.AnswersQuestion)
 	if err != nil || row.BotID != botID || row.Status != "open" || row.Action.String != deleteAction || NormalizeText(m.Content) != NormalizeText(row.ApproveText.String) || !row.ActionBotID.Valid {
 		return deleteReservation{}
+	}
+	if sourceKey != "" {
+		conv, err := s.q.GetSession(ctx, row.SessionID)
+		if err != nil {
+			return deleteReservation{}
+		}
+		if id, err := SubmissionSourceIn(ctx, s.q, conv.UserID, sourceKey); err != nil || id != "" {
+			return deleteReservation{}
+		}
 	}
 	r := deleteReservation{botID: row.ActionBotID.String}
 	fence := s.botFence(r.botID)
@@ -147,11 +152,14 @@ func (s *Service) reserveAnswerDelete(ctx context.Context, botID, sourceKey, ori
 		r.err = db.ErrBotBusy
 		return r
 	}
-	r.lease, r.err = s.engine.ReserveDelete(ctx, r.botID)
-	if r.err != nil {
-		fence.Unlock()
-		return r
+	if s.engine != nil {
+		r.lease, r.err = s.engine.ReserveDelete(ctx, r.botID)
+		if r.err != nil {
+			fence.Unlock()
+			return r
+		}
 	}
+	r.reserved = true
 	r.release = fence.Unlock
 	return r
 }
@@ -186,7 +194,7 @@ func (d *answerDecision) decide(ctx context.Context, tx *sql.Tx, q *sqlc.Queries
 		}
 		return err
 	}
-	if r.botID != id || r.lease == nil {
+	if r.botID != id || !r.reserved {
 		refused(db.ErrBotBusy)
 		return nil
 	}
@@ -224,9 +232,14 @@ func (s *Service) ToolMainOwnerCaller(ctx context.Context, r engine.TaskContext)
 }
 
 func (s *Service) toolSettingsCaller(ctx context.Context, r engine.TaskContext, change, mainOnly bool) error {
-	conv, source, err := ToolSource(ctx, s.q, r)
+	conv, source, err := s.monitorToolSource(ctx, s.q, r)
 	if err != nil {
 		return err
+	}
+	if s.accountTasks != nil {
+		if _, err := s.q.AccountAdminEpoch(ctx, conv.UserID); err != nil {
+			return fmt.Errorf("%w: admin access required", errBotCaller)
+		}
 	}
 	if dreaming, err := InDream(ctx, s.q, conv); err != nil {
 		return err

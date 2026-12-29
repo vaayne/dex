@@ -15,7 +15,7 @@ func (h *handler) RetryEventSubscriptionBatch(ctx context.Context, req api.Retry
 	if _, err := h.PluginHost.EventSubscription(ctx, req.SubscriptionId); err != nil {
 		return nil, err
 	}
-	if err := h.Sessions.RetryEventSession(ctx, req.SubscriptionId); err != nil {
+	if err := h.Sessions.RetryEventSessionForUser(ctx, req.SubscriptionId, accountID(ctx)); err != nil {
 		return nil, err
 	}
 	subscription, err := h.PluginHost.EventSubscription(ctx, req.SubscriptionId)

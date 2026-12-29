@@ -292,20 +292,20 @@ func (q *Queries) GetQuestionBySource(ctx context.Context, sourceSubmissionID st
 
 const listBoardQuestions = `-- name: ListBoardQuestions :many
 WITH RECURSIVE line(question_id, id, parent_id) AS (
-    SELECT q.id AS question_id, c.id AS id, c.parent_id FROM questions q JOIN sessions c ON c.id = q.session_id WHERE q.status = 'open'
+    SELECT q.id AS question_id, c.id AS id, c.parent_id FROM questions q JOIN sessions c ON c.id = q.session_id WHERE q.status = 'open' AND c.user_id = ?1
     UNION ALL
-    SELECT l.question_id, p.id, p.parent_id FROM sessions p JOIN line l ON p.id = l.parent_id
+    SELECT l.question_id, p.id, p.parent_id FROM sessions p JOIN line l ON p.id = l.parent_id AND p.user_id = ?1
 ), scope AS (
-    SELECT l.question_id, t.id AS task_id, 0 AS priority FROM line l JOIN tasks t ON t.responsible_session_id = l.id
+    SELECT l.question_id, t.id AS task_id, 0 AS priority FROM line l JOIN tasks t ON t.responsible_session_id = l.id AND t.user_id = ?1
     UNION ALL
-    SELECT l.question_id, i.task_id, 1 FROM line l JOIN submissions s ON s.session_id = l.id
+    SELECT l.question_id, i.task_id, 1 FROM line l JOIN submissions s ON s.session_id = l.id AND s.user_id = ?1
     JOIN task_inputs i ON i.submission_id = s.id
-    JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
+    JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation AND t.user_id = ?1
     WHERE s.session_sender_id IS NOT NULL AND t.responsible_session_id IS NOT NULL
 )
 SELECT q.id, q.bot_id, q.session_id, q.source_submission_id, q.tool_operation_key, q.text, q.options_json, q.status, q.answer_submission_id, q.created_at, q.settled_at, q."action", q.action_bot_id, q.approve_text, q.outcome, q.approval, t.number AS task_number, t.title AS task_title FROM questions q
 LEFT JOIN tasks t ON t.id = (SELECT task_id FROM scope WHERE question_id = q.id ORDER BY priority LIMIT 1)
-WHERE q.status = 'open'
+WHERE q.id IN (SELECT question_id FROM line)
 `
 
 type ListBoardQuestionsRow struct {
@@ -316,8 +316,8 @@ type ListBoardQuestionsRow struct {
 
 // Resolve the same responsible ancestor or managed fork as SessionDeliveryTask
 // for all open questions in a single read.
-func (q *Queries) ListBoardQuestions(ctx context.Context) ([]ListBoardQuestionsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listBoardQuestions)
+func (q *Queries) ListBoardQuestions(ctx context.Context, userID string) ([]ListBoardQuestionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBoardQuestions, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -362,12 +362,13 @@ const listCurrentQuestions = `-- name: ListCurrentQuestions :many
 SELECT q.id, q.bot_id, q.session_id, q.source_submission_id, q.tool_operation_key, q.text, q.options_json, q.status, q.answer_submission_id, q.created_at, q.settled_at, q."action", q.action_bot_id, q.approve_text, q.outcome, q.approval, a.content AS answer_content FROM questions q
 LEFT JOIN submissions a ON a.id = q.answer_submission_id
 JOIN sessions c ON c.id = q.session_id
-LEFT JOIN sessions p ON p.id = c.parent_id
-WHERE (CAST(?1 AS INTEGER) = 1 OR q.bot_id = ?2 OR p.bot_id = ?2)
+LEFT JOIN sessions p ON p.id = c.parent_id AND p.user_id = c.user_id
+WHERE c.user_id = ?1 AND (CAST(?2 AS INTEGER) = 1 OR q.bot_id = ?3 OR p.bot_id = ?3)
   AND q.status IN ('open', 'answered')
 `
 
 type ListCurrentQuestionsParams struct {
+	UserID  string `json:"user_id"`
 	AllBots int64  `json:"all_bots"`
 	BotID   string `json:"bot_id"`
 }
@@ -379,7 +380,7 @@ type ListCurrentQuestionsRow struct {
 
 // Match the Bot and cross-Bot children in ListSessionSummaries.
 func (q *Queries) ListCurrentQuestions(ctx context.Context, arg ListCurrentQuestionsParams) ([]ListCurrentQuestionsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listCurrentQuestions, arg.AllBots, arg.BotID)
+	rows, err := q.db.QueryContext(ctx, listCurrentQuestions, arg.UserID, arg.AllBots, arg.BotID)
 	if err != nil {
 		return nil, err
 	}

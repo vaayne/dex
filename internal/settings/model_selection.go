@@ -2,11 +2,15 @@ package settings
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"slices"
 
 	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
 )
 
@@ -30,6 +34,11 @@ func (s *Service) ModelChoices(ctx context.Context, exclude string) ([]ModelChoi
 		return nil, err
 	}
 	return modelChoices(groups, models, exclude), nil
+}
+
+// ProjectModelChoices merges grouped CLI providers and filters out exclude.
+func ProjectModelChoices(groups []db.ProviderGroup, models []engine.ModelInfo, exclude string) []ModelChoice {
+	return modelChoices(groups, models, exclude)
 }
 
 func modelChoices(groups []db.ProviderGroup, models []engine.ModelInfo, exclude string) []ModelChoice {
@@ -121,6 +130,47 @@ func (s *Service) ResolveModel(ctx context.Context, provider, modelID, effort st
 	}
 	if pending != nil {
 		return "", pending
+	}
+	if grouped && effort != "" {
+		return "", fmt.Errorf("%w: no model %s/%s with credentials and thinking level %q", ErrInvalid, provider, modelID, effort)
+	}
+	return "", fmt.Errorf("%w: no model %s/%s with credentials", ErrInvalid, provider, modelID)
+}
+
+// ReadAccountProviderGroups returns the account's saved OAR provider groups.
+func ReadAccountProviderGroups(ctx context.Context, q *sqlc.Queries, user string) ([]db.ProviderGroup, error) {
+	prefs, err := q.GetAccountPreferences(ctx, user)
+	if errors.Is(err, sql.ErrNoRows) || prefs.ProviderGroups == "" {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var groups []db.ProviderGroup
+	if err := json.Unmarshal([]byte(prefs.ProviderGroups), &groups); err != nil {
+		return nil, err
+	}
+	return groups, nil
+}
+
+// ResolveModelChoice maps a provider/model/effort choice (which may name an OAR
+// provider group) to the first configured member that supports the selection.
+func ResolveModelChoice(groups []db.ProviderGroup, models []engine.ModelInfo, provider, modelID, effort string) (string, error) {
+	members := []string{provider}
+	grouped := false
+	for _, group := range groups {
+		if slices.Contains(group.Members, provider) {
+			members, grouped = group.Members, true
+			break
+		}
+	}
+	for _, id := range members {
+		if slices.ContainsFunc(models, func(m engine.ModelInfo) bool {
+			return m.Provider == id && m.ID == modelID &&
+				(!grouped || effort == "" || slices.Contains(m.ThinkingLevels, ai.ModelThinkingLevel(effort)))
+		}) {
+			return id, nil
+		}
 	}
 	if grouped && effort != "" {
 		return "", fmt.Errorf("%w: no model %s/%s with credentials and thinking level %q", ErrInvalid, provider, modelID, effort)

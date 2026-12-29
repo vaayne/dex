@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Box, ChevronRight, Laptop, SquareTerminal } from "lucide-react";
 import type {
   Bot,
@@ -11,6 +11,7 @@ import type {
 } from "../api/generated/types.gen";
 import {
   createRunnerMutation,
+  getHealthOptions,
   forgetRunnerHostKeyMutation,
   probeRunnerMutation,
   revokeRunnerMutation,
@@ -87,7 +88,9 @@ export function RunnerDialog({
   onClose: () => void;
 }) {
   const { notify } = useApp();
-  const [kind, setKind] = useState<RunnerKind | null>(existing?.kind ?? initialKind);
+  const canManageHostRunners = useQuery(getHealthOptions()).data?.role === "admin";
+  const [selection, setKind] = useState<RunnerKind | null>(existing?.kind ?? initialKind);
+  const kind = canManageHostRunners ? selection : "runner";
   const [action, setAction] = useState(initialAction);
   const [confirmRevoke, setConfirmRevoke] = useState(false);
   const [tried, setTried] = useState(false);
@@ -190,12 +193,10 @@ export function RunnerDialog({
 
     if (kind === "runner" ? serviceNameError : active.hasErrors) return;
 
-    const fields =
-      kind === "runner"
-        ? { name: serviceName.trim(), kind, config: tailcat ? { transport } : {} }
-        : active.submitBody();
+    const body: RunnerInput =
+      kind === "runner" ? { name: serviceName.trim(), kind, desc } : { ...active.submitBody(), desc };
 
-    const body: RunnerInput = { ...fields, desc };
+    if (kind === "runner" && tailcat) body.config = { transport };
 
     if (existing) update.mutate({ path: { runnerId: existing.id }, body });
     else create.mutate({ body: runnerId.trim() ? { ...body, id: runnerId.trim() } : body });
@@ -297,13 +298,7 @@ export function RunnerDialog({
             {!existing ? sandboxWarning : null}
             {kind !== "runner" && !existing ? testButton : null}
             <Button onClick={submit} disabled={pending || testPending}>
-              {pending
-                ? "Saving…"
-                : existing
-                  ? "Save changes"
-                  : kind === "runner"
-                    ? "Get install command"
-                    : "Add Runner"}
+              {pending ? "Saving…" : existing ? "Save changes" : "Add Runner"}
             </Button>
           </>
         ) : null
@@ -372,7 +367,7 @@ export function RunnerDialog({
         </section>
       ) : (
         <>
-          {!existing ? (
+          {!existing && canManageHostRunners ? (
             <Button
               variant="ghost"
               size="sm"
@@ -382,7 +377,7 @@ export function RunnerDialog({
             >
               <ArrowLeft data-icon="inline-start" /> All Runner types
             </Button>
-          ) : (
+          ) : existing ? (
             <div className="flex flex-col gap-3 rounded-lg border border-border p-3">
               {kind === "runner" || attention ? (
                 <div className="flex flex-wrap items-center gap-2">
@@ -445,7 +440,7 @@ export function RunnerDialog({
                 {kind !== "runner" && !attention ? <BotAvatarStack bots={users} /> : null}
               </div>
             </div>
-          )}
+          ) : null}
 
           {!existing && kind === "ssh" ? (
             <SshConfigHosts
@@ -509,7 +504,7 @@ export function RunnerDialog({
               </Field>
             )}
 
-            {!existing && kind === "runner" ? (
+            {!existing && kind === "runner" && canManageHostRunners ? (
               <div className="space-y-2">
                 <RadioSegments
                   label="Connection"

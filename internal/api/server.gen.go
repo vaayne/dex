@@ -373,6 +373,24 @@ func (e FeishuInputTransport) Valid() bool {
 	}
 }
 
+// Defines values for HealthRole.
+const (
+	HealthRoleAdmin HealthRole = "admin"
+	HealthRoleUser  HealthRole = "user"
+)
+
+// Valid indicates whether the value is a known member of the HealthRole enum.
+func (e HealthRole) Valid() bool {
+	switch e {
+	case HealthRoleAdmin:
+		return true
+	case HealthRoleUser:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for HealthStatus.
 const (
 	HealthStatusOk HealthStatus = "ok"
@@ -1611,13 +1629,13 @@ func (e ToolItemStatus) Valid() bool {
 
 // Defines values for UserItemKind.
 const (
-	User UserItemKind = "user"
+	UserItemKindUser UserItemKind = "user"
 )
 
 // Valid indicates whether the value is a known member of the UserItemKind enum.
 func (e UserItemKind) Valid() bool {
 	switch e {
-	case User:
+	case UserItemKindUser:
 		return true
 	default:
 		return false
@@ -1721,6 +1739,71 @@ func (e GetProviderQuotaParamsMode) Valid() bool {
 	default:
 		return false
 	}
+}
+
+// Defines values for CreateUserJSONBodyRole.
+const (
+	CreateUserJSONBodyRoleAdmin CreateUserJSONBodyRole = "admin"
+	CreateUserJSONBodyRoleUser  CreateUserJSONBodyRole = "user"
+)
+
+// Valid indicates whether the value is a known member of the CreateUserJSONBodyRole enum.
+func (e CreateUserJSONBodyRole) Valid() bool {
+	switch e {
+	case CreateUserJSONBodyRoleAdmin:
+		return true
+	case CreateUserJSONBodyRoleUser:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SetUserGrantJSONBodyKind.
+const (
+	SetUserGrantJSONBodyKindBot      SetUserGrantJSONBodyKind = "bot"
+	SetUserGrantJSONBodyKindProvider SetUserGrantJSONBodyKind = "provider"
+	SetUserGrantJSONBodyKindRunner   SetUserGrantJSONBodyKind = "runner"
+)
+
+// Valid indicates whether the value is a known member of the SetUserGrantJSONBodyKind enum.
+func (e SetUserGrantJSONBodyKind) Valid() bool {
+	switch e {
+	case SetUserGrantJSONBodyKindBot:
+		return true
+	case SetUserGrantJSONBodyKindProvider:
+		return true
+	case SetUserGrantJSONBodyKindRunner:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UpdateAccountJSONBodyRole.
+const (
+	UpdateAccountJSONBodyRoleAdmin UpdateAccountJSONBodyRole = "admin"
+	UpdateAccountJSONBodyRoleUser  UpdateAccountJSONBodyRole = "user"
+)
+
+// Valid indicates whether the value is a known member of the UpdateAccountJSONBodyRole enum.
+func (e UpdateAccountJSONBodyRole) Valid() bool {
+	switch e {
+	case UpdateAccountJSONBodyRoleAdmin:
+		return true
+	case UpdateAccountJSONBodyRoleUser:
+		return true
+	default:
+		return false
+	}
+}
+
+// AccountUser defines model for AccountUser.
+type AccountUser struct {
+	Disabled bool   `json:"disabled"`
+	Id       string `json:"id"`
+	Name     string `json:"name"`
+	Role     string `json:"role"`
 }
 
 // AppendEvent Appends text to the text of the item with this ID.
@@ -2511,11 +2594,17 @@ type FeishuWebhookInput = feishu.WebhookConfig
 // Health defines model for Health.
 type Health struct {
 	DataDir      string       `json:"dataDir"`
+	DefaultBotId *string      `json:"defaultBotId,omitempty"`
+	ManageUsers  *bool        `json:"manageUsers,omitempty"`
+	Role         *HealthRole  `json:"role,omitempty"`
 	RuntimeReady bool         `json:"runtimeReady"`
 	StartedAt    int64        `json:"startedAt"`
 	Status       HealthStatus `json:"status"`
 	Version      string       `json:"version"`
 }
+
+// HealthRole defines model for Health.Role.
+type HealthRole string
 
 // HealthStatus defines model for Health.Status.
 type HealthStatus string
@@ -2916,6 +3005,14 @@ type OnePasswordInput struct {
 
 // OnePasswordMode defines model for OnePasswordMode.
 type OnePasswordMode string
+
+// OwnedResource defines model for OwnedResource.
+type OwnedResource struct {
+	Id        string `json:"id"`
+	Kind      string `json:"kind"`
+	Name      string `json:"name"`
+	Shareable bool   `json:"shareable"`
+}
 
 // PluginConfig defines model for PluginConfig.
 type PluginConfig map[string]any
@@ -3704,6 +3801,15 @@ type Settings struct {
 // SharedIntegrations defines model for SharedIntegrations.
 type SharedIntegrations = engine.SharedIntegrations
 
+// SharedResource defines model for SharedResource.
+type SharedResource struct {
+	Id      string   `json:"id"`
+	Kind    string   `json:"kind"`
+	Name    string   `json:"name"`
+	OwnerId string   `json:"ownerId"`
+	Users   []string `json:"users"`
+}
+
 // Skill defines model for Skill.
 type Skill struct {
 	Description string `json:"description"`
@@ -4233,6 +4339,12 @@ type Usage struct {
 	Output        int  `json:"output"`
 }
 
+// UserDirectory defines model for UserDirectory.
+type UserDirectory struct {
+	Resources []SharedResource `json:"resources"`
+	Users     []AccountUser    `json:"users"`
+}
+
 // UserItem defines model for UserItem.
 type UserItem struct {
 	At          *int64        `json:"at,omitempty"`
@@ -4533,6 +4645,11 @@ type PutVaultJSONBody struct {
 	Value *string          `json:"value,omitempty"`
 }
 
+// ClaimAccountJSONBody defines body for ClaimAccount for application/json ContentType.
+type ClaimAccountJSONBody struct {
+	ClaimCode string `json:"claimCode"`
+}
+
 // ListDirectoriesParams defines parameters for ListDirectories.
 type ListDirectoriesParams struct {
 	Path  *string `form:"path,omitempty" json:"path,omitempty"`
@@ -4574,6 +4691,11 @@ type GetSharedSkillParams struct {
 type ListModelsParams struct {
 	// ExcludeProvider Exclude this account before listing choices for a replacement model.
 	ExcludeProvider *string `form:"excludeProvider,omitempty" json:"excludeProvider,omitempty"`
+}
+
+// RecoverAccountJSONBody defines body for RecoverAccount for application/json ContentType.
+type RecoverAccountJSONBody struct {
+	RecoveryCode string `json:"recoveryCode"`
 }
 
 // QueryEventArchiveJSONBody defines body for QueryEventArchive for application/json ContentType.
@@ -4653,6 +4775,42 @@ type GetProviderQuotaParams struct {
 
 // GetProviderQuotaParamsMode defines parameters for GetProviderQuota.
 type GetProviderQuotaParamsMode string
+
+// SetResourceSharingJSONBody defines body for SetResourceSharing for application/json ContentType.
+type SetResourceSharingJSONBody struct {
+	Id        string `json:"id"`
+	Kind      string `json:"kind"`
+	Shareable bool   `json:"shareable"`
+}
+
+// CreateUserJSONBody defines body for CreateUser for application/json ContentType.
+type CreateUserJSONBody struct {
+	Name string                 `json:"name"`
+	Role CreateUserJSONBodyRole `json:"role"`
+}
+
+// CreateUserJSONBodyRole defines model for CreateUserJSONBody.Role.
+type CreateUserJSONBodyRole string
+
+// SetUserGrantJSONBody defines body for SetUserGrant for application/json ContentType.
+type SetUserGrantJSONBody struct {
+	Allow      bool                     `json:"allow"`
+	Kind       SetUserGrantJSONBodyKind `json:"kind"`
+	ResourceId string                   `json:"resourceId"`
+	UserId     string                   `json:"userId"`
+}
+
+// SetUserGrantJSONBodyKind defines model for SetUserGrantJSONBody.Kind.
+type SetUserGrantJSONBodyKind string
+
+// UpdateAccountJSONBody defines body for UpdateAccount for application/json ContentType.
+type UpdateAccountJSONBody struct {
+	Disabled *bool                      `json:"disabled,omitempty"`
+	Role     *UpdateAccountJSONBodyRole `json:"role,omitempty"`
+}
+
+// UpdateAccountJSONBodyRole defines model for UpdateAccountJSONBody.Role.
+type UpdateAccountJSONBodyRole string
 
 // GetSystemLogsParams defines parameters for GetSystemLogs.
 type GetSystemLogsParams struct {
@@ -4819,6 +4977,9 @@ type CreateUploadMultipartRequestBody CreateUploadMultipartBody
 // PutVaultJSONRequestBody defines body for PutVault for application/json ContentType.
 type PutVaultJSONRequestBody PutVaultJSONBody
 
+// ClaimAccountJSONRequestBody defines body for ClaimAccount for application/json ContentType.
+type ClaimAccountJSONRequestBody ClaimAccountJSONBody
+
 // AttachHeldEventJSONRequestBody defines body for AttachHeldEvent for application/json ContentType.
 type AttachHeldEventJSONRequestBody AttachHeldEventJSONBody
 
@@ -4839,6 +5000,9 @@ type CreateSharedSkillJSONRequestBody = SkillCreateInput
 
 // UpdateSharedSkillJSONRequestBody defines body for UpdateSharedSkill for application/json ContentType.
 type UpdateSharedSkillJSONRequestBody = SkillUpdateInput
+
+// RecoverAccountJSONRequestBody defines body for RecoverAccount for application/json ContentType.
+type RecoverAccountJSONRequestBody RecoverAccountJSONBody
 
 // CreateSessionJSONRequestBody defines body for CreateSession for application/json ContentType.
 type CreateSessionJSONRequestBody = NewSession
@@ -4923,6 +5087,18 @@ type ProbeRunnerJSONRequestBody = RunnerProbeInput
 
 // UpdateRunnerJSONRequestBody defines body for UpdateRunner for application/json ContentType.
 type UpdateRunnerJSONRequestBody = RunnerInput
+
+// SetResourceSharingJSONRequestBody defines body for SetResourceSharing for application/json ContentType.
+type SetResourceSharingJSONRequestBody SetResourceSharingJSONBody
+
+// CreateUserJSONRequestBody defines body for CreateUser for application/json ContentType.
+type CreateUserJSONRequestBody CreateUserJSONBody
+
+// SetUserGrantJSONRequestBody defines body for SetUserGrant for application/json ContentType.
+type SetUserGrantJSONRequestBody SetUserGrantJSONBody
+
+// UpdateAccountJSONRequestBody defines body for UpdateAccount for application/json ContentType.
+type UpdateAccountJSONRequestBody UpdateAccountJSONBody
 
 // RestartSystemJSONRequestBody defines body for RestartSystem for application/json ContentType.
 type RestartSystemJSONRequestBody RestartSystemJSONBody
@@ -5665,6 +5841,9 @@ type ServerInterface interface {
 
 	// (PUT /api/bots/{botId})
 	UpdateBot(w http.ResponseWriter, r *http.Request, botId string)
+	// ArchiveBot Retain personal history and stop further use
+	// (POST /api/bots/{botId}/archive)
+	ArchiveBot(w http.ResponseWriter, r *http.Request, botId string)
 
 	// (GET /api/bots/{botId}/artifacts/{artifactName})
 	GetLegacyArtifact(w http.ResponseWriter, r *http.Request, botId string, artifactName string)
@@ -5896,6 +6075,9 @@ type ServerInterface interface {
 
 	// (PUT /api/bots/{botId}/vault)
 	PutVault(w http.ResponseWriter, r *http.Request, botId string)
+	// ClaimAccount Exchange an unused claim code for a personal access token
+	// (POST /api/claim)
+	ClaimAccount(w http.ResponseWriter, r *http.Request)
 
 	// (GET /api/directories)
 	ListDirectories(w http.ResponseWriter, r *http.Request, params ListDirectoriesParams)
@@ -5962,9 +6144,18 @@ type ServerInterface interface {
 
 	// (GET /api/models)
 	ListModels(w http.ResponseWriter, r *http.Request, params ListModelsParams)
+	// RecoverAccount Exchange a personal recovery code and invalidate all old logins
+	// (POST /api/recover)
+	RecoverAccount(w http.ResponseWriter, r *http.Request)
+
+	// (DELETE /api/session)
+	DeleteSession(w http.ResponseWriter, r *http.Request)
 
 	// (POST /api/session)
 	CreateSession(w http.ResponseWriter, r *http.Request)
+	// CreateRecoveryCode Replace the recovery code for the signed-in account
+	// (POST /api/session/recovery-code)
+	CreateRecoveryCode(w http.ResponseWriter, r *http.Request)
 
 	// (GET /api/settings)
 	GetSettings(w http.ResponseWriter, r *http.Request)
@@ -6157,6 +6348,24 @@ type ServerInterface interface {
 
 	// (POST /api/settings/runners/{runnerId}/test)
 	TestRunner(w http.ResponseWriter, r *http.Request, runnerId RunnerId)
+	// ListOwnedResources List the resources that the current user can share
+	// (GET /api/settings/sharing)
+	ListOwnedResources(w http.ResponseWriter, r *http.Request)
+	// SetResourceSharing Allow administrators to grant access or revoke all grants
+	// (PUT /api/settings/sharing)
+	SetResourceSharing(w http.ResponseWriter, r *http.Request)
+	// ListUsers List accounts and resource grants for administrators
+	// (GET /api/settings/users)
+	ListUsers(w http.ResponseWriter, r *http.Request)
+	// CreateUser Issue a single-use account claim code
+	// (POST /api/settings/users)
+	CreateUser(w http.ResponseWriter, r *http.Request)
+	// SetUserGrant Grant or revoke access to a resource
+	// (PUT /api/settings/users/grants)
+	SetUserGrant(w http.ResponseWriter, r *http.Request)
+	// UpdateAccount Change one role or suspend or restore account access
+	// (PATCH /api/settings/users/{userId})
+	UpdateAccount(w http.ResponseWriter, r *http.Request, userId string)
 
 	// (POST /api/system/backup)
 	BackupSystemDatabase(w http.ResponseWriter, r *http.Request)
@@ -6614,6 +6823,32 @@ func (siw *ServerInterfaceWrapper) UpdateBot(w http.ResponseWriter, r *http.Requ
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateBot(w, r, botId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ArchiveBot operation middleware
+func (siw *ServerInterfaceWrapper) ArchiveBot(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "botId" -------------
+	var botId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ArchiveBot(w, r, botId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9205,6 +9440,20 @@ func (siw *ServerInterfaceWrapper) PutVault(w http.ResponseWriter, r *http.Reque
 	handler.ServeHTTP(w, r)
 }
 
+// ClaimAccount operation middleware
+func (siw *ServerInterfaceWrapper) ClaimAccount(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ClaimAccount(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListDirectories operation middleware
 func (siw *ServerInterfaceWrapper) ListDirectories(w http.ResponseWriter, r *http.Request) {
 
@@ -9777,11 +10026,53 @@ func (siw *ServerInterfaceWrapper) ListModels(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// RecoverAccount operation middleware
+func (siw *ServerInterfaceWrapper) RecoverAccount(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RecoverAccount(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteSession operation middleware
+func (siw *ServerInterfaceWrapper) DeleteSession(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteSession(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // CreateSession operation middleware
 func (siw *ServerInterfaceWrapper) CreateSession(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateSession(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateRecoveryCode operation middleware
+func (siw *ServerInterfaceWrapper) CreateRecoveryCode(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateRecoveryCode(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -11284,6 +11575,102 @@ func (siw *ServerInterfaceWrapper) TestRunner(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// ListOwnedResources operation middleware
+func (siw *ServerInterfaceWrapper) ListOwnedResources(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListOwnedResources(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetResourceSharing operation middleware
+func (siw *ServerInterfaceWrapper) SetResourceSharing(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetResourceSharing(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListUsers operation middleware
+func (siw *ServerInterfaceWrapper) ListUsers(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListUsers(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateUser operation middleware
+func (siw *ServerInterfaceWrapper) CreateUser(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateUser(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetUserGrant operation middleware
+func (siw *ServerInterfaceWrapper) SetUserGrant(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetUserGrant(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateAccount operation middleware
+func (siw *ServerInterfaceWrapper) UpdateAccount(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "userId" -------------
+	var userId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "userId", r.PathValue("userId"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "userId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateAccount(w, r, userId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // BackupSystemDatabase operation middleware
 func (siw *ServerInterfaceWrapper) BackupSystemDatabase(w http.ResponseWriter, r *http.Request) {
 
@@ -11986,6 +12373,13 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 		ErrorHandlerFunc:   options.ErrorHandlerFunc,
 	}
 
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/sharing", wrapper.ListOwnedResources)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/sharing", wrapper.SetResourceSharing)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/archive", wrapper.ArchiveBot)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/users", wrapper.ListUsers)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/users", wrapper.CreateUser)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/settings/users/{userId}", wrapper.UpdateAccount)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/users/grants", wrapper.SetUserGrant)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/prompts", wrapper.ListPrompts)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/prompts", wrapper.CreatePrompt)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/settings/prompts/{promptId}", wrapper.DeletePrompt)
@@ -12007,6 +12401,10 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/events/held/{eventId}/dismiss", wrapper.DismissHeldEvent)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/automations/results/{runId}/read", wrapper.ReadAutomationResult)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/automations/results/{runId}/dismiss", wrapper.DismissAutomationResult)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/claim", wrapper.ClaimAccount)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/session/recovery-code", wrapper.CreateRecoveryCode)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/recover", wrapper.RecoverAccount)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/session", wrapper.DeleteSession)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/session", wrapper.CreateSession)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/health", wrapper.GetHealth)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/maintenance", wrapper.ReleaseMaintenance)
@@ -12991,6 +13389,36 @@ func (response UpdateBotdefaultJSONResponse) VisitUpdateBotResponse(w http.Respo
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ArchiveBotRequestObject struct {
+	BotId string `json:"botId"`
+}
+
+type ArchiveBotResponseObject interface {
+	VisitArchiveBotResponse(w http.ResponseWriter) error
+}
+
+type ArchiveBot204Response struct {
+}
+
+func (response ArchiveBot204Response) VisitArchiveBotResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type ArchiveBot403JSONResponse struct{ ErrorJSONResponse }
+
+func (response ArchiveBot403JSONResponse) VisitArchiveBotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -17857,6 +18285,61 @@ func (response PutVaultdefaultJSONResponse) VisitPutVaultResponse(w http.Respons
 	return err
 }
 
+type ClaimAccountRequestObject struct {
+	Body *ClaimAccountJSONRequestBody
+}
+
+type ClaimAccountResponseObject interface {
+	VisitClaimAccountResponse(w http.ResponseWriter) error
+}
+
+type ClaimAccount200JSONResponse struct {
+	Token string `json:"token"`
+}
+
+func (response ClaimAccount200JSONResponse) VisitClaimAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ClaimAccount403JSONResponse struct{ ErrorJSONResponse }
+
+func (response ClaimAccount403JSONResponse) VisitClaimAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ClaimAccountdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ClaimAccountdefaultJSONResponse) VisitClaimAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListDirectoriesRequestObject struct {
 	Params ListDirectoriesParams
 }
@@ -19129,6 +19612,108 @@ func (response ListModelsdefaultJSONResponse) VisitListModelsResponse(w http.Res
 	return err
 }
 
+type RecoverAccountRequestObject struct {
+	Body *RecoverAccountJSONRequestBody
+}
+
+type RecoverAccountResponseObject interface {
+	VisitRecoverAccountResponse(w http.ResponseWriter) error
+}
+
+type RecoverAccount200JSONResponse struct {
+	RecoveryCode string `json:"recoveryCode"`
+	Token        string `json:"token"`
+}
+
+func (response RecoverAccount200JSONResponse) VisitRecoverAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RecoverAccount403JSONResponse struct{ ErrorJSONResponse }
+
+func (response RecoverAccount403JSONResponse) VisitRecoverAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RecoverAccountdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response RecoverAccountdefaultJSONResponse) VisitRecoverAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteSessionRequestObject struct {
+}
+
+type DeleteSessionResponseObject interface {
+	VisitDeleteSessionResponse(w http.ResponseWriter) error
+}
+
+type DeleteSession204ResponseHeaders struct {
+	SetCookie *string
+}
+
+type DeleteSession204Response struct {
+	Headers DeleteSession204ResponseHeaders
+}
+
+func (response DeleteSession204Response) VisitDeleteSessionResponse(w http.ResponseWriter) error {
+	if response.Headers.SetCookie != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Set-Cookie", *response.Headers.SetCookie, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Set-Cookie: %w", err)
+			}
+			w.Header().Set("Set-Cookie", v)
+		}
+	}
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteSessiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteSessiondefaultJSONResponse) VisitDeleteSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateSessionRequestObject struct {
 	Body *CreateSessionJSONRequestBody
 }
@@ -19179,6 +19764,60 @@ type CreateSessiondefaultJSONResponse struct {
 }
 
 func (response CreateSessiondefaultJSONResponse) VisitCreateSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRecoveryCodeRequestObject struct {
+}
+
+type CreateRecoveryCodeResponseObject interface {
+	VisitCreateRecoveryCodeResponse(w http.ResponseWriter) error
+}
+
+type CreateRecoveryCode200JSONResponse struct {
+	RecoveryCode string `json:"recoveryCode"`
+}
+
+func (response CreateRecoveryCode200JSONResponse) VisitCreateRecoveryCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRecoveryCode401JSONResponse struct{ ErrorJSONResponse }
+
+func (response CreateRecoveryCode401JSONResponse) VisitCreateRecoveryCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRecoveryCodedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateRecoveryCodedefaultJSONResponse) VisitCreateRecoveryCodeResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -21929,6 +22568,221 @@ func (response TestRunnerdefaultJSONResponse) VisitTestRunnerResponse(w http.Res
 	return err
 }
 
+type ListOwnedResourcesRequestObject struct {
+}
+
+type ListOwnedResourcesResponseObject interface {
+	VisitListOwnedResourcesResponse(w http.ResponseWriter) error
+}
+
+type ListOwnedResources200JSONResponse struct {
+	Resources []OwnedResource `json:"resources"`
+}
+
+func (response ListOwnedResources200JSONResponse) VisitListOwnedResourcesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOwnedResources403JSONResponse struct{ ErrorJSONResponse }
+
+func (response ListOwnedResources403JSONResponse) VisitListOwnedResourcesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetResourceSharingRequestObject struct {
+	Body *SetResourceSharingJSONRequestBody
+}
+
+type SetResourceSharingResponseObject interface {
+	VisitSetResourceSharingResponse(w http.ResponseWriter) error
+}
+
+type SetResourceSharing204Response struct {
+}
+
+func (response SetResourceSharing204Response) VisitSetResourceSharingResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SetResourceSharing403JSONResponse struct{ ErrorJSONResponse }
+
+func (response SetResourceSharing403JSONResponse) VisitSetResourceSharingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListUsersRequestObject struct {
+}
+
+type ListUsersResponseObject interface {
+	VisitListUsersResponse(w http.ResponseWriter) error
+}
+
+type ListUsers200JSONResponse UserDirectory
+
+func (response ListUsers200JSONResponse) VisitListUsersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListUsers403JSONResponse struct{ ErrorJSONResponse }
+
+func (response ListUsers403JSONResponse) VisitListUsersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateUserRequestObject struct {
+	Body *CreateUserJSONRequestBody
+}
+
+type CreateUserResponseObject interface {
+	VisitCreateUserResponse(w http.ResponseWriter) error
+}
+
+type CreateUser201JSONResponse struct {
+	ClaimCode string `json:"claimCode"`
+}
+
+func (response CreateUser201JSONResponse) VisitCreateUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateUser403JSONResponse struct{ ErrorJSONResponse }
+
+func (response CreateUser403JSONResponse) VisitCreateUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetUserGrantRequestObject struct {
+	Body *SetUserGrantJSONRequestBody
+}
+
+type SetUserGrantResponseObject interface {
+	VisitSetUserGrantResponse(w http.ResponseWriter) error
+}
+
+type SetUserGrant204Response struct {
+}
+
+func (response SetUserGrant204Response) VisitSetUserGrantResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SetUserGrant403JSONResponse struct{ ErrorJSONResponse }
+
+func (response SetUserGrant403JSONResponse) VisitSetUserGrantResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetUserGrant409JSONResponse Error
+
+func (response SetUserGrant409JSONResponse) VisitSetUserGrantResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAccountRequestObject struct {
+	UserId string `json:"userId"`
+	Body   *UpdateAccountJSONRequestBody
+}
+
+type UpdateAccountResponseObject interface {
+	VisitUpdateAccountResponse(w http.ResponseWriter) error
+}
+
+type UpdateAccount204Response struct {
+}
+
+func (response UpdateAccount204Response) VisitUpdateAccountResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type UpdateAccount403JSONResponse struct{ ErrorJSONResponse }
+
+func (response UpdateAccount403JSONResponse) VisitUpdateAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type BackupSystemDatabaseRequestObject struct {
 }
 
@@ -22816,6 +23670,9 @@ type StrictServerInterface interface {
 
 	// (PUT /api/bots/{botId})
 	UpdateBot(ctx context.Context, request UpdateBotRequestObject) (UpdateBotResponseObject, error)
+	// ArchiveBot Retain personal history and stop further use
+	// (POST /api/bots/{botId}/archive)
+	ArchiveBot(ctx context.Context, request ArchiveBotRequestObject) (ArchiveBotResponseObject, error)
 
 	// (GET /api/bots/{botId}/artifacts/{artifactName})
 	GetLegacyArtifact(ctx context.Context, request GetLegacyArtifactRequestObject) (GetLegacyArtifactResponseObject, error)
@@ -23047,6 +23904,9 @@ type StrictServerInterface interface {
 
 	// (PUT /api/bots/{botId}/vault)
 	PutVault(ctx context.Context, request PutVaultRequestObject) (PutVaultResponseObject, error)
+	// ClaimAccount Exchange an unused claim code for a personal access token
+	// (POST /api/claim)
+	ClaimAccount(ctx context.Context, request ClaimAccountRequestObject) (ClaimAccountResponseObject, error)
 
 	// (GET /api/directories)
 	ListDirectories(ctx context.Context, request ListDirectoriesRequestObject) (ListDirectoriesResponseObject, error)
@@ -23113,9 +23973,18 @@ type StrictServerInterface interface {
 
 	// (GET /api/models)
 	ListModels(ctx context.Context, request ListModelsRequestObject) (ListModelsResponseObject, error)
+	// RecoverAccount Exchange a personal recovery code and invalidate all old logins
+	// (POST /api/recover)
+	RecoverAccount(ctx context.Context, request RecoverAccountRequestObject) (RecoverAccountResponseObject, error)
+
+	// (DELETE /api/session)
+	DeleteSession(ctx context.Context, request DeleteSessionRequestObject) (DeleteSessionResponseObject, error)
 
 	// (POST /api/session)
 	CreateSession(ctx context.Context, request CreateSessionRequestObject) (CreateSessionResponseObject, error)
+	// CreateRecoveryCode Replace the recovery code for the signed-in account
+	// (POST /api/session/recovery-code)
+	CreateRecoveryCode(ctx context.Context, request CreateRecoveryCodeRequestObject) (CreateRecoveryCodeResponseObject, error)
 
 	// (GET /api/settings)
 	GetSettings(ctx context.Context, request GetSettingsRequestObject) (GetSettingsResponseObject, error)
@@ -23308,6 +24177,24 @@ type StrictServerInterface interface {
 
 	// (POST /api/settings/runners/{runnerId}/test)
 	TestRunner(ctx context.Context, request TestRunnerRequestObject) (TestRunnerResponseObject, error)
+	// ListOwnedResources List the resources that the current user can share
+	// (GET /api/settings/sharing)
+	ListOwnedResources(ctx context.Context, request ListOwnedResourcesRequestObject) (ListOwnedResourcesResponseObject, error)
+	// SetResourceSharing Allow administrators to grant access or revoke all grants
+	// (PUT /api/settings/sharing)
+	SetResourceSharing(ctx context.Context, request SetResourceSharingRequestObject) (SetResourceSharingResponseObject, error)
+	// ListUsers List accounts and resource grants for administrators
+	// (GET /api/settings/users)
+	ListUsers(ctx context.Context, request ListUsersRequestObject) (ListUsersResponseObject, error)
+	// CreateUser Issue a single-use account claim code
+	// (POST /api/settings/users)
+	CreateUser(ctx context.Context, request CreateUserRequestObject) (CreateUserResponseObject, error)
+	// SetUserGrant Grant or revoke access to a resource
+	// (PUT /api/settings/users/grants)
+	SetUserGrant(ctx context.Context, request SetUserGrantRequestObject) (SetUserGrantResponseObject, error)
+	// UpdateAccount Change one role or suspend or restore account access
+	// (PATCH /api/settings/users/{userId})
+	UpdateAccount(ctx context.Context, request UpdateAccountRequestObject) (UpdateAccountResponseObject, error)
 
 	// (POST /api/system/backup)
 	BackupSystemDatabase(ctx context.Context, request BackupSystemDatabaseRequestObject) (BackupSystemDatabaseResponseObject, error)
@@ -23813,6 +24700,32 @@ func (sh *strictHandler) UpdateBot(w http.ResponseWriter, r *http.Request, botId
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateBotResponseObject); ok {
 		if err := validResponse.VisitUpdateBotResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ArchiveBot operation middleware
+func (sh *strictHandler) ArchiveBot(w http.ResponseWriter, r *http.Request, botId string) {
+	var request ArchiveBotRequestObject
+
+	request.BotId = botId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ArchiveBot(ctx, request.(ArchiveBotRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ArchiveBot")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ArchiveBotResponseObject); ok {
+		if err := validResponse.VisitArchiveBotResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -26085,6 +26998,37 @@ func (sh *strictHandler) PutVault(w http.ResponseWriter, r *http.Request, botId 
 	}
 }
 
+// ClaimAccount operation middleware
+func (sh *strictHandler) ClaimAccount(w http.ResponseWriter, r *http.Request) {
+	var request ClaimAccountRequestObject
+
+	var body ClaimAccountJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ClaimAccount(ctx, request.(ClaimAccountRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ClaimAccount")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ClaimAccountResponseObject); ok {
+		if err := validResponse.VisitClaimAccountResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListDirectories operation middleware
 func (sh *strictHandler) ListDirectories(w http.ResponseWriter, r *http.Request, params ListDirectoriesParams) {
 	var request ListDirectoriesRequestObject
@@ -26694,6 +27638,61 @@ func (sh *strictHandler) ListModels(w http.ResponseWriter, r *http.Request, para
 	}
 }
 
+// RecoverAccount operation middleware
+func (sh *strictHandler) RecoverAccount(w http.ResponseWriter, r *http.Request) {
+	var request RecoverAccountRequestObject
+
+	var body RecoverAccountJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RecoverAccount(ctx, request.(RecoverAccountRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RecoverAccount")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RecoverAccountResponseObject); ok {
+		if err := validResponse.VisitRecoverAccountResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteSession operation middleware
+func (sh *strictHandler) DeleteSession(w http.ResponseWriter, r *http.Request) {
+	var request DeleteSessionRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteSession(ctx, request.(DeleteSessionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteSession")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteSessionResponseObject); ok {
+		if err := validResponse.VisitDeleteSessionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // CreateSession operation middleware
 func (sh *strictHandler) CreateSession(w http.ResponseWriter, r *http.Request) {
 	var request CreateSessionRequestObject
@@ -26718,6 +27717,30 @@ func (sh *strictHandler) CreateSession(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateSessionResponseObject); ok {
 		if err := validResponse.VisitCreateSessionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateRecoveryCode operation middleware
+func (sh *strictHandler) CreateRecoveryCode(w http.ResponseWriter, r *http.Request) {
+	var request CreateRecoveryCodeRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateRecoveryCode(ctx, request.(CreateRecoveryCodeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateRecoveryCode")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateRecoveryCodeResponseObject); ok {
+		if err := validResponse.VisitCreateRecoveryCodeResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -28527,6 +29550,180 @@ func (sh *strictHandler) TestRunner(w http.ResponseWriter, r *http.Request, runn
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(TestRunnerResponseObject); ok {
 		if err := validResponse.VisitTestRunnerResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListOwnedResources operation middleware
+func (sh *strictHandler) ListOwnedResources(w http.ResponseWriter, r *http.Request) {
+	var request ListOwnedResourcesRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListOwnedResources(ctx, request.(ListOwnedResourcesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListOwnedResources")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListOwnedResourcesResponseObject); ok {
+		if err := validResponse.VisitListOwnedResourcesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetResourceSharing operation middleware
+func (sh *strictHandler) SetResourceSharing(w http.ResponseWriter, r *http.Request) {
+	var request SetResourceSharingRequestObject
+
+	var body SetResourceSharingJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetResourceSharing(ctx, request.(SetResourceSharingRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetResourceSharing")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetResourceSharingResponseObject); ok {
+		if err := validResponse.VisitSetResourceSharingResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListUsers operation middleware
+func (sh *strictHandler) ListUsers(w http.ResponseWriter, r *http.Request) {
+	var request ListUsersRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListUsers(ctx, request.(ListUsersRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListUsers")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListUsersResponseObject); ok {
+		if err := validResponse.VisitListUsersResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateUser operation middleware
+func (sh *strictHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
+	var request CreateUserRequestObject
+
+	var body CreateUserJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateUser(ctx, request.(CreateUserRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateUser")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateUserResponseObject); ok {
+		if err := validResponse.VisitCreateUserResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetUserGrant operation middleware
+func (sh *strictHandler) SetUserGrant(w http.ResponseWriter, r *http.Request) {
+	var request SetUserGrantRequestObject
+
+	var body SetUserGrantJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetUserGrant(ctx, request.(SetUserGrantRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetUserGrant")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetUserGrantResponseObject); ok {
+		if err := validResponse.VisitSetUserGrantResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateAccount operation middleware
+func (sh *strictHandler) UpdateAccount(w http.ResponseWriter, r *http.Request, userId string) {
+	var request UpdateAccountRequestObject
+
+	request.UserId = userId
+
+	var body UpdateAccountJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateAccount(ctx, request.(UpdateAccountRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateAccount")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateAccountResponseObject); ok {
+		if err := validResponse.VisitUpdateAccountResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

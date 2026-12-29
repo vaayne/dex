@@ -116,7 +116,7 @@ func TestUserMaintenanceStopDefersColdCancellationUntilRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	runReconciler(t, &nativeTest{service: service})
-	id, err := r.q.GetSubmissionBySource(t.Context(), sql.NullString{String: "after-stop", Valid: true})
+	id, err := r.q.GetSubmissionBySource(t.Context(), sqlc.GetSubmissionBySourceParams{UserID: "owner", SourceKey: sql.NullString{String: "after-stop", Valid: true}})
 	if err != nil {
 		t.Fatal(err)
 	}

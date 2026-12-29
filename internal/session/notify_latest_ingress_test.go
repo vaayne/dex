@@ -29,7 +29,9 @@ func TestUserImplicitNotificationUsesOnlyTheLatestAuthorizedChannelInput(t *test
 	}
 	// Staged input reaches the shared write path with its adapter check.
 	r.service.ConfigureChannelStaging(
-		func(context.Context, *sqlc.Queries, string, bool) (StagedSource, error) { return StagedSource{}, nil },
+		func(context.Context, *sqlc.Queries, string, string, bool) (StagedSource, error) {
+			return StagedSource{}, nil
+		},
 		func(context.Context, *sqlc.Queries, string, string, Message) error { return nil },
 		func(context.Context, *sqlc.Queries, string) error { return nil },
 	)
@@ -77,7 +79,7 @@ func TestUserImplicitNotificationUsesOnlyTheLatestAuthorizedChannelInput(t *test
 	if err := r.q.CreateBotIfMissing(ctx, sqlc.CreateBotIfMissingParams{ID: "other", Name: "Other"}); err != nil {
 		t.Fatal(err)
 	}
-	other, err := r.q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: "other", ChannelKey: MainKey, Title: "Other"})
+	other, err := r.q.EnsureSession(ctx, sqlc.EnsureSessionParams{UserID: "owner", BotID: "other", ChannelKey: MainKey, Title: "Other"})
 	if err != nil {
 		t.Fatal(err)
 	}

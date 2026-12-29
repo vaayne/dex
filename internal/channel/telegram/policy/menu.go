@@ -157,7 +157,12 @@ func (p *Policy) runAnswerCommand(ctx context.Context, c sqlc.ChannelCommand, re
 	if index < 0 {
 		return "Invalid question choice.", true, nil
 	}
-	err = p.sessions.SubmitMessage(ctx, p.botID, c.Peer, c.SourceKey, session.Message{Content: options[index], AnswersQuestion: id, QuestionOnly: true, ChannelContext: identity})
+	answer := session.Message{Content: options[index], AnswersQuestion: id, QuestionOnly: true, ChannelContext: identity}
+	if p.submitAnswer != nil {
+		err = p.submitAnswer(ctx, c.Peer, c.SourceKey, answer)
+	} else {
+		err = p.sessions.SubmitMessage(ctx, p.botID, c.Peer, c.SourceKey, answer)
+	}
 	if errors.Is(err, ErrTelegramUnauthorized) || errors.Is(err, session.ErrChannelUnauthorized) {
 		return "", false, nil
 	}

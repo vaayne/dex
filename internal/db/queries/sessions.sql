@@ -1,8 +1,8 @@
 -- name: CreateParentTurn :execrows
 -- A turn that the parent session sends. It has no reply route, so it stays out of user channels
 -- and routine creation. A turn whose ID exists already is not stored again.
-INSERT INTO submissions (id, session_id, content, attachments, origin, source, when_busy, parent_request_id, status, created_at, session_sender_id)
-VALUES (@id, @session_id, @content, 'null', '', 'parent', @when_busy, @parent_request_id, 'pending', @created_at, sqlc.narg(session_sender_id))
+INSERT INTO submissions (id, session_id, content, attachments, origin, source, when_busy, parent_request_id, status, created_at, session_sender_id, user_id)
+VALUES (@id, @session_id, @content, 'null', '', 'parent', @when_busy, @parent_request_id, 'pending', @created_at, sqlc.narg(session_sender_id), (SELECT user_id FROM sessions WHERE id = @session_id))
 ON CONFLICT DO NOTHING;
 
 -- name: ListSessions :many
@@ -82,16 +82,16 @@ LIMIT @max_rows;
 -- name: CreateTurnResult :execrows
 -- The result of a parent turn goes to the parent session as a child input
 -- with no reply route. The ID follows the turn, so a replay does not store a second result.
-INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, status, created_at, result_child_id, native_answer_id, channel_context, channel_revoked)
-SELECT @id, c.parent_id, @content, 'null', @id, '', 'child', 'pending', @created_at, c.id, sqlc.narg(native_answer_id), '{}', 0
+INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, status, created_at, result_child_id, native_answer_id, channel_context, channel_revoked, user_id)
+SELECT @id, c.parent_id, @content, 'null', @id, '', 'child', 'pending', @created_at, c.id, sqlc.narg(native_answer_id), '{}', 0, c.user_id
 FROM submissions turn
 JOIN sessions c ON c.id = turn.session_id
 WHERE turn.id = @turn_id AND c.parent_id IS NOT NULL
 ON CONFLICT (result_child_id, native_answer_id) DO NOTHING;
 
 -- name: CreateInternalSessionResult :execrows
-INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, status, created_at, result_child_id)
-VALUES (@id, @session_id, @content, 'null', @id, '', 'child', 'pending', @created_at, @result_child_id)
+INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, status, created_at, result_child_id, user_id)
+VALUES (@id, @session_id, @content, 'null', @id, '', 'child', 'pending', @created_at, @result_child_id, (SELECT user_id FROM sessions WHERE id = @session_id))
 ON CONFLICT DO NOTHING;
 
 -- name: MarkSubmissionReportedFinal :execrows
@@ -152,8 +152,8 @@ WHERE sessions.id = @id AND sessions.bot_id = @bot_id AND sessions.seen_at < coa
 -- name: CreateSessionWake :execrows
 -- Process and Monitor events inherit the source route, never its reply or
 -- parent authority. The event ID, not a new request ID, fences retries.
-INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, status, created_at, channel_context, when_busy)
-SELECT @id, c.id, @content, 'null', @id, s.origin, 'wake', 'pending', @created_at, s.channel_context, 'followUp'
+INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, status, created_at, channel_context, when_busy, user_id)
+SELECT @id, c.id, @content, 'null', @id, s.origin, 'wake', 'pending', @created_at, s.channel_context, 'followUp', c.user_id
 FROM submissions s JOIN sessions c ON c.id = s.session_id JOIN bots b ON b.id = c.bot_id
 WHERE s.id = @source_id AND c.id = @session_id
 ON CONFLICT DO NOTHING;
@@ -188,6 +188,7 @@ SET seen_at = min(versions.seen_at, @now,
     coalesce((SELECT max(s.settled_at) FROM submissions s WHERE s.session_id = sessions.id), 0))
 FROM versions
 WHERE sessions.id = versions.id AND sessions.bot_id = versions.bot_id
+  AND sessions.user_id = @user_id
   AND channel_key LIKE 'chat:%' AND parent_id IS NULL
   AND NOT EXISTS (SELECT 1 FROM submissions d WHERE d.session_id = sessions.id AND d.source = 'dream')
   AND sessions.seen_at < min(versions.seen_at, @now,

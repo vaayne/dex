@@ -125,7 +125,11 @@ func (s *Service) askQuestion(ctx context.Context, r engine.TaskContext, a AskUs
 	if err := tx.Commit(); err != nil {
 		return QuestionInfo{}, err
 	}
-	s.Changes.Publish(change.TopicSessions, change.TopicBoard)
+	if s.accountTasks == nil {
+		s.Changes.Publish(change.TopicSessions, change.TopicBoard)
+	} else if conv, err := s.q.GetSession(context.WithoutCancel(ctx), sessionID); err == nil {
+		s.Changes.PublishFor(conv.UserID, change.TopicSessions, change.TopicBoard)
+	}
 	s.signal(sessionID)
 	return info, nil
 }
@@ -151,7 +155,35 @@ func questionText(a AskUserArgs) (string, []string, string, error) {
 // askIn saves a question in the write transaction of q. It returns the session of a new question,
 // or 0 for a replay of the same tool call, which writes nothing.
 func (s *Service) askIn(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, text string, options []string, encoded string, action *questionAction, planID int64) (QuestionInfo, int64, error) {
+	var conv sqlc.Session
+	var source sqlc.Submission
+	if s.accountTasks != nil {
+		if s.accountTasks.ToolSource == nil {
+			return QuestionInfo{}, 0, ErrQuestionInvalid
+		}
+		var err error
+		conv, source, err = s.accountTasks.ToolSource(ctx, q, r)
+		if err != nil {
+			return QuestionInfo{}, 0, err
+		}
+		if source.UserID != conv.UserID {
+			return QuestionInfo{}, 0, ErrQuestionInvalid
+		}
+		if action != nil {
+			if _, err := q.AccountAdminEpoch(ctx, conv.UserID); err != nil {
+				return QuestionInfo{}, 0, ErrQuestionInvalid
+			}
+		}
+		switch source.Source {
+		case db.SourceUser, db.SourceParent, db.SourceChild, db.SourceTask:
+		default:
+			return QuestionInfo{}, 0, ErrQuestionInvalid
+		}
+	}
 	if prior, err := q.GetQuestionByOperation(ctx, r.Key); err == nil {
+		if s.accountTasks != nil && (prior.SessionID != conv.ID || prior.SourceSubmissionID != source.ID) {
+			return QuestionInfo{}, 0, ErrQuestionInvalid
+		}
 		stored, err := questionOf(prior)
 		if err != nil {
 			return QuestionInfo{}, 0, err
@@ -160,9 +192,12 @@ func (s *Service) askIn(ctx context.Context, q *sqlc.Queries, r engine.TaskConte
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return QuestionInfo{}, 0, err
 	}
-	conv, source, err := liveToolSource(ctx, q, r)
-	if err != nil {
-		return QuestionInfo{}, 0, err
+	if s.accountTasks == nil {
+		var err error
+		conv, source, err = liveToolSource(ctx, q, r)
+		if err != nil {
+			return QuestionInfo{}, 0, err
+		}
 	}
 	if dreaming, err := InDream(ctx, q, conv); err != nil {
 		return QuestionInfo{}, 0, err
@@ -190,7 +225,7 @@ func (s *Service) askIn(ctx context.Context, q *sqlc.Queries, r engine.TaskConte
 	id := uuid.NewV7().String()
 	if planID != 0 {
 		t, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: source.ID, SessionID: conv.ID})
-		if err != nil || action != nil || t.ResponsibleSessionID.Int64 != conv.ID {
+		if err != nil || action != nil || t.UserID != conv.UserID || t.ResponsibleSessionID.Int64 != conv.ID {
 			return QuestionInfo{}, 0, ErrQuestionInvalid
 		}
 		if err := tasksvc.NewLedger(q).BindPlanQuestion(ctx, t, planID, id, s.now().UnixMilli()); err != nil {
@@ -201,13 +236,13 @@ func (s *Service) askIn(ctx context.Context, q *sqlc.Queries, r engine.TaskConte
 		}
 		text = fmt.Sprintf("[Plan #%d] %s", planID, text)
 	}
-	params := sqlc.CreateQuestionParams{ID: id, BotID: r.BotID, SessionID: conv.ID, SourceSubmissionID: source.ID, ToolOperationKey: r.Key, Text: text, OptionsJson: encoded, CreatedAt: s.now().UnixMilli()}
+	params := sqlc.CreateQuestionParams{ID: id, BotID: conv.BotID, SessionID: conv.ID, SourceSubmissionID: source.ID, ToolOperationKey: r.Key, Text: text, OptionsJson: encoded, CreatedAt: s.now().UnixMilli()}
 	action.store(&params)
 	if err := q.CreateQuestion(ctx, params); err != nil {
 		return QuestionInfo{}, 0, err
 	}
 	inputIDs := r.RunInputIDs
-	if len(inputIDs) == 0 {
+	if len(inputIDs) == 0 || s.accountTasks != nil {
 		inputIDs = []string{source.ID}
 	}
 	for _, inputID := range inputIDs {
@@ -240,8 +275,8 @@ func (s *Service) answerContent(ctx context.Context, tx *sql.Tx, q *sqlc.Queries
 }
 
 // QuestionAnswerableFromChannel verifies that an inbound channel actor can answer questionID.
-// Main sessions keep single-owner channel authorization; non-Main sessions must belong to the
-// bot's session tree and trace their question source back to the same channel bot and peer.
+// The channel Bot's owner must own the Session. Non-Main Sessions must also
+// trace the question to the same channel Bot and peer.
 func (s *Service) QuestionAnswerableFromChannel(ctx context.Context, q *sqlc.Queries, botID, peer string, identity ChannelContext, questionID string) (sqlc.Question, sqlc.Session, error) {
 	if q == nil {
 		q = s.q
@@ -258,6 +293,13 @@ func (s *Service) QuestionAnswerableFromChannel(ctx context.Context, q *sqlc.Que
 	}
 	conv, err := q.GetSession(ctx, row.SessionID)
 	if errors.Is(err, sql.ErrNoRows) {
+		return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
+	}
+	if err != nil {
+		return sqlc.Question{}, sqlc.Session{}, err
+	}
+	bot, err := q.GetBot(ctx, botID)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && conv.UserID != bot.OwnerID) {
 		return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
 	}
 	if err != nil {

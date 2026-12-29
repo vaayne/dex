@@ -73,7 +73,7 @@ func EnqueueInTx(ctx context.Context, q *sqlc.Queries, msg Message) (Result, err
 		}
 		var deliverAfter int64
 		if msg.Deferrable {
-			cfg, err := ReadQuietHours(ctx, q)
+			cfg, err := readSessionQuietHours(ctx, q, msg.SessionID)
 			if err != nil {
 				return Result{}, err
 			}

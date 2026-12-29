@@ -23,6 +23,12 @@ func (l *Ledger) configureEphemeralRunner(ctx context.Context, actor Actor, task
 	if actor.kind != ActorOwner {
 		return ErrForbidden
 	}
+	if _, err := l.q.AccountAdminEpoch(ctx, task.UserID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrForbidden
+		}
+		return err
+	}
 	workdir := config.Workdir
 	if workdir == "" {
 		workdir = defaultTaskRunnerWorkdir
@@ -34,7 +40,7 @@ func (l *Ledger) configureEphemeralRunner(ctx context.Context, actor Actor, task
 		return err
 	}
 	for _, id := range config.CollaboratorBotIDs {
-		if _, err := l.q.GetActiveTaskAssignee(ctx, id); err != nil {
+		if _, err := l.q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: task.UserID, BotID: id}); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return fmt.Errorf("%w: collaborator must identify an active Bot", ErrInvalid)
 			}
@@ -64,7 +70,7 @@ type RunnerWorkspace struct {
 }
 
 func (s *Service) RunnerWorkspace(ctx context.Context, key string) (out RunnerWorkspace, err error) {
-	task, err := Lookup(ctx, s.q, key)
+	task, err := Lookup(ctx, s.q, s.user, key)
 	if err != nil {
 		return out, err
 	}
@@ -86,7 +92,10 @@ func (s *Service) RunnerWorkspace(ctx context.Context, key string) (out RunnerWo
 	if err != nil {
 		return out, err
 	}
-	out.Instance, err = s.docker.Get(ctx, out.Lease.RunnerID)
+	if s.docker == nil {
+		return out, runner.ErrDockerUnavailable
+	}
+	out.Instance, err = s.docker.Get(ctx, s.user, out.Lease.RunnerID)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && out.Instance.Phase == "deleting" {
 		out.Lease, out.Instance = sqlc.TaskRunnerLease{}, runner.DockerInstance{}
 		return out, nil
@@ -95,7 +104,7 @@ func (s *Service) RunnerWorkspace(ctx context.Context, key string) (out RunnerWo
 }
 
 func (s *Service) DestroyRunner(ctx context.Context, key string) error {
-	task, err := Lookup(ctx, s.q, key)
+	task, err := Lookup(ctx, s.q, s.user, key)
 	if err != nil {
 		return err
 	}
@@ -106,12 +115,15 @@ func (s *Service) DestroyRunner(ctx context.Context, key string) error {
 	if err != nil {
 		return err
 	}
-	return s.docker.Destroy(ctx, lease.RunnerID)
+	if s.docker == nil {
+		return runner.ErrDockerUnavailable
+	}
+	return s.docker.Destroy(ctx, s.user, lease.RunnerID)
 }
 
 func (s *Service) RemoveRunnerCollaborator(ctx context.Context, key, botID string) error {
 	return s.write(ctx, func(l *Ledger, now int64) error {
-		task, err := Lookup(ctx, l.q, key)
+		task, err := Lookup(ctx, l.q, s.user, key)
 		if err != nil {
 			return err
 		}

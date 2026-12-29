@@ -81,3 +81,15 @@ func ChannelReceiptAt(ctx context.Context) int64 {
 	at, _ := ctx.Value(channelReceiptKey{}).(int64)
 	return at
 }
+
+type channelExecutionGrantKey struct{}
+
+// WithChannelExecutionGrant carries the control receipt attached to a verified callback.
+func WithChannelExecutionGrant(ctx context.Context, grant string) context.Context {
+	return context.WithValue(ctx, channelExecutionGrantKey{}, grant)
+}
+
+func ChannelExecutionGrant(ctx context.Context) string {
+	grant, _ := ctx.Value(channelExecutionGrantKey{}).(string)
+	return grant
+}

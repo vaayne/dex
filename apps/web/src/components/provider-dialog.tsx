@@ -4,6 +4,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import type { ModelConfig, Provider, ProviderConnection, Settings } from "../api/generated/types.gen";
 import {
   getSettingsQueryKey,
+  getHealthOptions,
   listRunnersOptions,
   setProviderMutation,
 } from "../api/generated/@tanstack/react-query.gen";
@@ -64,6 +65,14 @@ export function ProviderDialog({
   onClose: () => void;
 }) {
   const { notify } = useApp();
+  const canUseLocalRunner = useQuery(getHealthOptions()).data?.role === "admin";
+  const [modelNames, setModelNames] = useState(initial?.models.join(", ") ?? "");
+
+  const explicitModels = modelNames
+    .split(",")
+    .map((name) => name.trim())
+    .filter(Boolean);
+
   const apis = Object.keys(settings.apis).filter((value) => value !== "oar");
   const reserved = [...settings.builtins, ...settings.providers].map((p) => p.id);
   // After a save with a listing error, the dialog stays open and edits the saved provider.
@@ -72,7 +81,9 @@ export function ProviderDialog({
 
   const [choice, setChoice] = useState<ProviderChoice | "browse-cli" | null>(null);
   const picked = choice && choice !== "browse-cli" ? choice : null;
+
   const kind = initial ? (initial.api === "oar" ? "oar" : initial.api ? "custom" : "builtin") : picked?.kind;
+
   const builtin = initial?.id ?? "";
 
   const directory = existing?.directoryId
@@ -190,6 +201,9 @@ export function ProviderDialog({
 
     if (isCli) {
       if (invalidRuntime) errors.args = "Enter one runtime name without spaces or a leading dash.";
+
+      if (!canUseLocalRunner && (!runnerId || runnerId === "local"))
+        errors.args = "Select a personal Runner.";
     } else {
       const keepLegacy = existing?.legacyRoute && !endpointChanged;
       const problem = !url.trim() && (derivedBase || keepLegacy) ? "" : urlError(url.trim());
@@ -205,8 +219,15 @@ export function ProviderDialog({
       if (problem && !errors.url) errors.url = problem;
     }
 
-    if ((!allModels || manualOnly) && !models.length)
-      errors.models = "Choose at least one model, or enable all models.";
+    if (!isCli && !canUseLocalRunner && !url.trim().startsWith("https://"))
+      errors.url = "Enter an HTTPS URL.";
+
+    if (directoryId) {
+      if ((!allModels || manualOnly) && !models.length)
+        errors.models = "Choose at least one model, or enable all models.";
+    } else if (!explicitModels.length) {
+      errors.models = "Enter at least one model ID.";
+    }
 
     if (!isCli && !errors.models) {
       for (const [modelId, cfg] of Object.entries(modelConfigs)) {
@@ -292,6 +313,7 @@ export function ProviderDialog({
     setSessionToken("");
     setKey("");
     setBuiltinIDs("");
+    setModelNames("");
     setAllModels(true);
     setModels([]);
     setModelConfigs({});
@@ -336,12 +358,11 @@ export function ProviderDialog({
               ...(isCli
                 ? {
                     api: kind,
-                    command: "dex-oar",
                     args: args.trim(),
                     runnerId,
                   }
                 : customBody),
-              models: allModels ? [] : models,
+              models: directoryId ? (allModels ? [] : models) : explicitModels,
             },
     });
   }
@@ -422,6 +443,7 @@ export function ProviderDialog({
       {browseCli ? (
         <CliProviderPicker
           settings={settings}
+          allowLocal={canUseLocalRunner}
           onManual={(runner, runtime, label, runnerName) =>
             choose({ kind: "oar", runnerId: runner, runtime, name: label, runnerName })
           }
@@ -601,7 +623,7 @@ export function ProviderDialog({
                   Advanced <ChevronDown aria-hidden className={advanced ? "rotate-180" : ""} />
                 </Button>
               ) : null}
-              {isCli || advanced ? (
+              {isCli || advanced || kind === "custom" ? (
                 <div className="flex min-w-0 flex-col gap-4">
                   {isCli && !existing ? (
                     <Field label="Runner" hint="Dex lists models and runs the CLI here.">
@@ -615,7 +637,7 @@ export function ProviderDialog({
                             setRunnerId(e.target.value);
                           }}
                         >
-                          <option value="">Local</option>
+                          {canUseLocalRunner ? <option value="">Local</option> : null}
                           {machines.map((machine) => (
                             <option key={machine.id} value={machine.id}>
                               {machine.name}
@@ -627,7 +649,7 @@ export function ProviderDialog({
                     </Field>
                   ) : null}
 
-                  {kind !== "builtin" ? (
+                  {directoryId ? null : kind !== "builtin" ? (
                     <>
                       <div className={existing ? "flex flex-col" : "grid gap-4 sm:grid-cols-2"}>
                         <Field label="Name" error={show("name")}>
@@ -733,7 +755,23 @@ export function ProviderDialog({
                     </>
                   ) : null}
 
-                  {directoryId ? null : kind === "builtin" ? (
+                  {directoryId ? null : kind !== "builtin" ? (
+                    <Field
+                      label="Model IDs"
+                      hint="Separate IDs with commas. Only these models are available."
+                      error={show("models")}
+                    >
+                      {({ id: field, describedBy, invalid }) => (
+                        <Input
+                          id={field}
+                          aria-describedby={describedBy}
+                          aria-invalid={invalid}
+                          value={modelNames}
+                          onChange={(e) => setModelNames(e.target.value)}
+                        />
+                      )}
+                    </Field>
+                  ) : (
                     <Field
                       label="Model IDs"
                       hint="Leave blank to use models.dev, or enter IDs separated by commas. Check access with your provider."
@@ -751,19 +789,6 @@ export function ProviderDialog({
                         />
                       )}
                     </Field>
-                  ) : (
-                    <ProviderModels
-                      input={listInput}
-                      autoList={!!existing}
-                      isCli={isCli}
-                      all={allModels}
-                      onAllChange={setAllModels}
-                      selected={models}
-                      onSelectedChange={setModels}
-                      configs={modelConfigs}
-                      onConfigsChange={kind === "custom" ? setModelConfigs : undefined}
-                      error={show("models")}
-                    />
                   )}
                 </div>
               ) : null}

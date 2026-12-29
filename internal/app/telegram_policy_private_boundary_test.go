@@ -65,7 +65,7 @@ func TestUserCannotReachMainThroughNonPrivateTelegramPeer(t *testing.T) {
 	if !errors.Is(err, telegrampolicy.ErrTelegramUnauthorized) {
 		t.Fatalf("revoked input did not get the authorization error: %v", err)
 	}
-	if received, err := service.ReceivedSource(ctx, source); err != nil || received {
+	if received, err := service.ReceivedSource(ctx, "bot", source); err != nil || received {
 		t.Fatalf("revoked input has a receipt: received=%t err=%v", received, err)
 	}
 	// Then no rejected input can create a command receipt or Main.

@@ -159,7 +159,7 @@ func serviceCommand(ctx context.Context, args []string) error {
 		fmt.Printf("dex is running: %s\nBinary: %s\nLogs: dex service logs\nLog location: %s\nStatus: dex service status\nUninstall: dex service uninstall\n", c.URL(), c.Executable, m.LogPath())
 		if !c.Loopback() {
 			fmt.Printf("dex accepts connections on %s over plain HTTP. Sign in with the token from: dex token\n", c.Addr())
-		} else if c.RequireToken {
+		} else {
 			fmt.Println("Sign in with the token from: dex token")
 		}
 		if _, set := os.LookupEnv("DEX_TOKEN"); set {

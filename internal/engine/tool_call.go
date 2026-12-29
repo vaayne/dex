@@ -17,6 +17,10 @@ type TaskContext struct {
 	BotID           string
 	ConversationID  int64
 	SourceRequestID string
+	AccountGrant    string
+	AccountModel    ModelRef
+	AccountOrigin   string
+	AccountSource   string
 	RunInputIDs     []string
 	Key             string
 }
@@ -55,8 +59,24 @@ func (c ToolCall) Context(ctx context.Context) (TaskContext, error) {
 	return toolCall(ctx, c.api, c.botID)
 }
 
+// AccountContext returns the persisted grant and model of the invoking input.
+func (c ToolCall) AccountContext(ctx context.Context) (TaskContext, error) {
+	return accountToolContext(ctx, c.api, c.botID, true)
+}
+
 func (c ToolCall) TurnEnding(ctx context.Context, name string) (TaskContext, error) {
 	return turnEndingCall(ctx, c.api, c.botID, name)
+}
+
+func (c ToolCall) AccountTurnEnding(ctx context.Context, name string) (TaskContext, error) {
+	live, err := durable.Snapshot[harness.LiveState](ctx, c.api, harness.LiveDoc, c.api.ConversationID())
+	if err != nil {
+		return TaskContext{}, err
+	}
+	if live == nil || len(live.Tools) != 1 {
+		return TaskContext{}, fmt.Errorf("%s must be the only tool call", name)
+	}
+	return accountToolContext(ctx, c.api, c.botID, true)
 }
 
 func (c ToolCall) SetCwd(ctx context.Context, path string) error {
@@ -130,6 +150,100 @@ func (t ContextJSONTool) Native(botID string) *durable.ToolRegistration {
 		}
 		return sourceContext(ctx, api, botID)
 	})
+}
+
+// AccountNative binds a tool to the original input's persisted account grant.
+func (t ContextJSONTool) AccountNative(botID string) *durable.ToolRegistration {
+	return t.native(func(ctx context.Context, api durable.ToolExecutionAPI) (TaskContext, error) {
+		return accountToolContext(ctx, api, botID, t.withRunInputs)
+	})
+}
+
+func accountToolContext(ctx context.Context, api durable.ToolExecutionAPI, botID string, withRunInputs bool) (TaskContext, error) {
+	resolve := sourceContext
+	if withRunInputs {
+		resolve = toolCall
+	}
+	call, err := resolve(ctx, api, botID)
+	if err != nil {
+		return TaskContext{}, err
+	}
+	_, err = api.Commit(ctx, func(tx durable.Tx) (any, error) {
+		sub, err := tx.SubmissionByRequest(api.ConversationID(), call.SourceRequestID)
+		if err != nil {
+			return nil, err
+		}
+		if sub == nil || sub.ConversationID != api.ConversationID() {
+			return nil, errChatGrant
+		}
+		m, err := accountToolGrant(tx, sub, call.SourceRequestID)
+		if err != nil {
+			return nil, err
+		}
+		task, err := tx.Task(api.TaskID())
+		if err != nil {
+			return nil, err
+		}
+		if task == nil || task.ConversationID != api.ConversationID() || task.AbortRequested {
+			return nil, errChatGrant
+		}
+		assistant, err := harness.ModelToolAssistantTx(tx, *task, api.CallID())
+		if err != nil || assistant == 0 {
+			return nil, errChatGrant
+		}
+		answer, err := tx.Entry(assistant)
+		if err != nil {
+			return nil, err
+		}
+		if answer == nil || answer.ConversationID != api.ConversationID() || len(answer.Model) != 1 {
+			return nil, errChatGrant
+		}
+		model, ok := answer.Model[0].(ai.AssistantMessage)
+		if !ok {
+			return nil, errChatGrant
+		}
+		call.AccountGrant = m.ChatGrant
+		call.AccountModel = ModelRef{Provider: model.Provider, ModelID: model.Model}
+		call.AccountOrigin, call.AccountSource = m.Origin, m.Source
+		return nil, nil
+	})
+	if err != nil {
+		return TaskContext{}, err
+	}
+	return call, nil
+}
+
+func accountToolGrant(tx durable.Tx, sub *durable.SubmissionRecord, request string) (inputMetadata, error) {
+	if sub.Type == durable.SubmissionTypeContinue {
+		key := continueGrantKey(sub.ConversationID, request)
+		doc, err := tx.Document(accountActionGrantAddress(key), accountActionGrants)
+		if err != nil {
+			return inputMetadata{}, err
+		}
+		receipt, err := durable.FromJSONValue[accountActionGrant](doc.Snapshot())
+		if err != nil {
+			return inputMetadata{}, err
+		}
+		if receipt.Grant == "" {
+			return inputMetadata{}, errChatGrant
+		}
+		return inputMetadata{ChatGrant: receipt.Grant, Origin: receipt.Origin, Source: receipt.Source}, nil
+	}
+	if sub.Entry == nil {
+		return inputMetadata{}, errChatGrant
+	}
+	entry, err := tx.Entry(*sub.Entry)
+	if err != nil {
+		return inputMetadata{}, err
+	}
+	if entry == nil || entry.ConversationID != sub.ConversationID || !isDexInputEntry(entry.Kind) {
+		return inputMetadata{}, errChatGrant
+	}
+	m := metadata(entry.Data)
+	if m.RequestID != request || m.ChatGrant == "" {
+		return inputMetadata{}, errChatGrant
+	}
+	return m, nil
 }
 
 func (t ContextJSONTool) native(sourceFor func(context.Context, durable.ToolExecutionAPI) (TaskContext, error)) *durable.ToolRegistration {

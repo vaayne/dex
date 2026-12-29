@@ -68,7 +68,10 @@ func mcpOAuthTransport(publicOnly bool) *http.Transport {
 	return transport
 }
 
-type mcpOAuthFetch struct{ resource *url.URL }
+type mcpOAuthFetch struct {
+	resource      *url.URL
+	accountClient *http.Client
+}
 
 func (f mcpOAuthFetch) Do(req *http.Request) (*http.Response, error) {
 	endpoint, err := mcpOAuthURL(req.URL.String())
@@ -78,6 +81,9 @@ func (f mcpOAuthFetch) Do(req *http.Request) (*http.Response, error) {
 	client := mcpOAuthPublic
 	if mcpSameOrigin(endpoint, f.resource) {
 		client = mcpOAuthDirect
+		if f.accountClient != nil {
+			client = f.accountClient
+		}
 	} else if endpoint.Scheme != "https" || mcpOAuthLoopback(endpoint.Hostname()) {
 		return nil, errors.New("MCP OAuth requires a public HTTPS endpoint on another origin")
 	}

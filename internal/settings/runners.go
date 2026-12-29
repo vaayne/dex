@@ -87,8 +87,30 @@ func (s *Service) ListRunners(ctx context.Context) ([]Runner, error) {
 	return out, nil
 }
 
+// OwnedHostRunners lists only the active administrator's host Runners.
+func (s *Service) OwnedHostRunners(ctx context.Context, owner string) ([]Runner, error) {
+	rows, err := s.q.ListOwnedHostRunners(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Runner, 0, len(rows))
+	for _, row := range rows {
+		view, err := runnerView(row)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, view)
+	}
+	return out, nil
+}
+
 // CreateRunner validates and persists a new execution environment.
 func (s *Service) CreateRunner(ctx context.Context, in RunnerInput) (Runner, error) {
+	return s.CreateOwnedRunner(ctx, "owner", in)
+}
+
+// CreateOwnedRunner assigns the new host Runner to its administrator.
+func (s *Service) CreateOwnedRunner(ctx context.Context, owner string, in RunnerInput) (Runner, error) {
 	desc, err := normalizeRunnerDescription(in.Description)
 	if err != nil {
 		return Runner{}, err
@@ -105,6 +127,7 @@ func (s *Service) CreateRunner(ctx context.Context, in RunnerInput) (Runner, err
 	}
 	now := time.Now().UnixMilli()
 	params := sqlc.CreateRunnerParams{
+		OwnerID:     owner,
 		Name:        name,
 		Description: desc.String,
 		Kind:        string(kind),
@@ -314,16 +337,8 @@ func (s *Service) TestRunner(ctx context.Context, id string) (runner.TestResult,
 	return res, wrapInvalidConfig(err)
 }
 
-// DiscoverSSHConfig discovers concrete host aliases and candidate identity files from the control host's ~/.ssh.
-func (s *Service) DiscoverSSHConfig(_ context.Context) (runner.SSHConfigDiscovery, error) {
-	if s.envs == nil {
-		return runner.SSHConfigDiscovery{Hosts: []runner.SSHHostEntry{}, IdentityFiles: []string{}}, nil
-	}
-	return s.envs.DiscoverSSHConfig()
-}
-
 // ProbeRunner tests connectivity for an unsaved or edited environment input without persisting changes.
-func (s *Service) ProbeRunner(ctx context.Context, existingID string, in RunnerInput) (runner.TestResult, error) {
+func (s *Service) ProbeRunner(ctx context.Context, user, existingID string, in RunnerInput) (runner.TestResult, error) {
 	if s.envs == nil {
 		return runner.TestResult{}, errors.New("execution environment manager is not configured")
 	}
@@ -338,6 +353,9 @@ func (s *Service) ProbeRunner(ctx context.Context, existingID string, in RunnerI
 		}
 		if err != nil {
 			return runner.TestResult{}, err
+		}
+		if saved.OwnerID != user {
+			return runner.TestResult{}, runner.ErrRunnerDenied
 		}
 		spec := runner.SpecFromRow(saved)
 		savedSpec = &spec

@@ -37,15 +37,17 @@ type CLITarget struct {
 
 // CLIRequest identifies one placed input and its generation task.
 type CLIRequest struct {
-	Ref         Ref
-	RequestID   string
-	TaskID      int64
-	InputID     int64
-	Target      *CLITarget
-	EntryKind   string
-	Origin      string
-	Text        string
-	Attachments []Attachment
+	Ref          Ref
+	RequestID    string
+	TaskID       int64
+	InputID      int64
+	Target       *CLITarget
+	EntryKind    string
+	Origin       string
+	Text         string
+	Attachments  []Attachment
+	AccountGrant string
+	Source       string
 }
 
 func hasCLIExtension(agent *harness.AgentState) bool {
@@ -133,7 +135,8 @@ func cliInput(ctx context.Context, store durable.Storage, api harness.HookAPI) (
 	}
 	for _, message := range entry.Model {
 		if input, ok := message.(ai.UserMessage); ok {
-			return CLIRequest{RequestID: m.RequestID, InputID: int64(entry.ID), TaskID: int64(api.TaskID()), Target: m.CLI, EntryKind: entry.Kind, Origin: m.Origin, Text: userText(input.Content), Attachments: m.Attachments}, nil
+			return CLIRequest{RequestID: m.RequestID, InputID: int64(entry.ID), TaskID: int64(api.TaskID()), Target: m.CLI, EntryKind: entry.Kind, Origin: m.Origin, Text: userText(input.Content), Attachments: m.Attachments,
+				AccountGrant: m.ChatGrant, Source: m.Source}, nil
 		}
 	}
 	return CLIRequest{}, nil
@@ -198,6 +201,9 @@ func (a *Bots) streamCLI(ctx context.Context, botID string, model *ai.Model, tic
 		// An existing receipt can supply a confirmed answer without any deltas.
 		if failure == "" && answer != "" && !response.hasText {
 			response.chunk(answer, false)
+		}
+		if failure != "" {
+			a.cliFailures.Store(ticket.request.RequestID, failure)
 		}
 		response.finish(failure)
 	})

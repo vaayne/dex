@@ -1,11 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
-import { listDockerRunnerHostsQueryKey } from "../api/generated/@tanstack/react-query.gen";
+import { getHealthOptions, listDockerRunnerHostsQueryKey } from "../api/generated/@tanstack/react-query.gen";
 import { listDockerRunnerHosts } from "../api/generated/sdk.gen";
 
 export const taskRunnerWorkdir = "/home/dex/workspace";
 export const collaboratorHint = "Bots share read and write access in the container as UID 10001.";
 
 export function useTaskDockerHosts(enabled = true) {
+  const health = useQuery(getHealthOptions());
+  const isAdmin = health.data?.role === "admin";
+
   return useQuery({
     queryKey: [...listDockerRunnerHostsQueryKey(), "task-owner"],
     queryFn: async ({ signal }) => {
@@ -21,6 +24,6 @@ export function useTaskDockerHosts(enabled = true) {
     staleTime: 0,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
-    enabled,
+    enabled: enabled && isAdmin,
   });
 }

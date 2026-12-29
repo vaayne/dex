@@ -16,7 +16,7 @@ export function MobileTabBar({ attention, providerErrors }: { attention: number;
 
   return (
     <nav aria-label="Primary navigation" className="dex-mobile-tabbar shrink-0 border-t border-border/80">
-      <div className="grid min-h-14 grid-cols-4 items-center gap-1 px-2">
+      <div className="grid min-h-14 grid-flow-col auto-cols-fr items-center gap-1 px-2">
         {tabs.map(({ to, label, icon: Icon, prefetch }) => (
           <Link
             key={to}

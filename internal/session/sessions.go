@@ -252,7 +252,7 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 		}
 		return s.ref(ctx, s.q, c)
 	}
-	target, err := s.q.GetBot(ctx, r.BotID)
+	target, err := s.q.GetBot(ctx, parent.BotID)
 	if err != nil {
 		return Ref{}, err
 	}
@@ -264,7 +264,7 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 	// A child in the same bot starts from the settings and the project of its parent. A child in
 	// another bot starts from the model and workdir of that bot.
 	inherited := parent
-	if target.ID != r.BotID {
+	if target.ID != parent.BotID {
 		inherited = sqlc.Session{}
 	}
 	inheritedOptions := sessionOptions(target, inherited)
@@ -299,7 +299,7 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 		}
 	}
 	cwd := inherited.Cwd
-	if source, err := s.q.GetBot(ctx, r.BotID); err != nil {
+	if source, err := s.q.GetBot(ctx, parent.BotID); err != nil {
 		return Ref{}, err
 	} else if effectiveRunner(target, environment) != effectiveRunner(source, parent.RunnerID) {
 		cwd = ""
@@ -327,12 +327,21 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 		}
 		environment, cwd = row.RunnerID, config.Workdir
 	} else {
-		if err := runner.CheckRunnerAccess(ctx, s.q, r.BotID, effectiveRunner(target, environment)); err != nil {
+		if err := runner.CheckRunnerAccess(ctx, s.q, parent.BotID, effectiveRunner(target, environment)); err != nil {
 			return Ref{}, err
 		}
 		if a.Cwd != "" {
-			if cwd, err = s.engine.ResolveProjectPath(ctx, target.ID, environment, a.Cwd); err != nil {
-				return Ref{}, err
+			switch {
+			case s.engine != nil:
+				if cwd, err = s.engine.ResolveProjectPath(ctx, target.ID, environment, a.Cwd); err != nil {
+					return Ref{}, err
+				}
+			case s.accountAutomation != nil && s.accountAutomation.Project != nil:
+				if cwd, err = s.accountAutomation.Project(ctx, parent.UserID, target.ID, environment, a.Cwd); err != nil {
+					return Ref{}, err
+				}
+			default:
+				cwd = strings.TrimSpace(a.Cwd)
 			}
 		}
 	}
@@ -348,7 +357,8 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 			}
 		}
 		child, err := q.CreateRelatedSession(ctx, sqlc.CreateRelatedSessionParams{
-			BotID: target.ID, ChannelKey: sessionPrefix + uuid.NewV7().String(), Title: a.Title,
+			UserID: parent.UserID,
+			BotID:  target.ID, ChannelKey: sessionPrefix + uuid.NewV7().String(), Title: a.Title,
 			ModelProvider: settings.Provider, ModelID: settings.ModelID, ThinkingLevel: settings.ThinkingLevel, Cwd: cwd, RunnerID: environment,
 			ParentID: sql.NullInt64{Int64: parent.ID, Valid: true}, CreatedAt: now,
 		})
@@ -615,7 +625,14 @@ func (s *Service) readSession(ctx context.Context, conv sqlc.Session, a ReadArgs
 		page.Activity = &Activity{}
 		if conv.ExecutionID.Valid {
 			key := engine.Ref{BotID: conv.BotID, ID: conv.ExecutionID.Int64}
-			if activity, ok := s.engine.Activity([]engine.Ref{key})[key]; ok {
+			var activities map[engine.Ref]engine.Activity
+			switch {
+			case s.engine != nil:
+				activities = s.engine.Activity([]engine.Ref{key})
+			case s.accountTasks != nil && s.accountTasks.Activity != nil:
+				activities = s.accountTasks.Activity(ctx, conv.UserID, []engine.Ref{key})
+			}
+			if activity, ok := activities[key]; ok {
 				page.Activity.Available = true
 				page.Activity.LastObservedAt = activity.LastActivityAt
 				page.Activity.RunningTools = activity.RunningTools

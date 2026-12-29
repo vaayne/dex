@@ -53,7 +53,7 @@ func TestUserKeepsLinkedSessionWhenBoardSupportsMultipleSessions(t *testing.T) {
 		`["owner","coder",10]`)
 
 	// Then a second Session can be linked, and the database keeps one link per Session.
-	exec(conn, `INSERT INTO task_sessions (task_id, session_id, linked_at) VALUES ('task', 2, 40)`)
-	_, err = conn.ExecContext(t.Context(), `INSERT INTO task_sessions (task_id, session_id, linked_at) VALUES ('task', 2, 50)`)
+	exec(conn, `INSERT INTO task_sessions (task_id, session_id, linked_at, user_id) VALUES ('task', 2, 40, 'owner')`)
+	_, err = conn.ExecContext(t.Context(), `INSERT INTO task_sessions (task_id, session_id, linked_at, user_id) VALUES ('task', 2, 50, 'owner')`)
 	assertTaskBoardSQLiteError(t, err, sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY)
 }

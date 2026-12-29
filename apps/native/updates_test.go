@@ -60,6 +60,7 @@ func TestUserReceivesNativeAppInfoInEmbeddedPane(t *testing.T) {
 				nsgotest.Size(1120, 760),
 				nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}),
 				nsgotest.Storage(map[string]string{savedOriginKey: client.origin}),
+				nsgotest.Secrets(map[string]string{tokenAccount(client.origin): client.token}),
 				nsgotest.UpdaterState(tc.state),
 			)
 			app.WaitFor(workspaceView, 15*time.Second)
@@ -133,6 +134,7 @@ func TestUserChecksAppUpdatesFromEmbeddedPane(t *testing.T) {
 				nsgotest.Size(1120, 760),
 				nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}),
 				nsgotest.Storage(map[string]string{savedOriginKey: client.origin}),
+				nsgotest.Secrets(map[string]string{tokenAccount(client.origin): client.token}),
 				nsgotest.UpdaterState(core.UpdaterState{Managed: tc.managed}),
 			)
 			app.WaitFor(workspaceView, 15*time.Second)

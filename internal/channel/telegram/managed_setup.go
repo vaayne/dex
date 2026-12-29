@@ -26,6 +26,8 @@ const telegramVaultMarker = "::vault:"
 
 var telegramTokenPattern = regexp.MustCompile(`^[1-9][0-9]*:[A-Za-z0-9_-]+$`)
 
+var ErrManagerDenied = errors.New("Telegram Manager requires current administrator access")
+
 // ManagedSetup contains only the state and link for the current step.
 type ManagedSetup struct {
 	ID        string `json:"id"`
@@ -70,7 +72,14 @@ func (s *SetupService) newTelegramManager(token string) *telegramManager {
 }
 
 // SetManager validates the dedicated manager before changing its credential.
-func (s *SetupService) SetManager(ctx context.Context, token string) error {
+func (s *SetupService) SetManager(ctx context.Context, actor, token string) error {
+	epoch, err := s.q.AccountAdminEpoch(ctx, actor)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrManagerDenied
+	}
+	if err != nil {
+		return err
+	}
 	token = strings.TrimSpace(token)
 	var manager *telegramManager
 	if token != "" {
@@ -93,6 +102,9 @@ func (s *SetupService) SetManager(ctx context.Context, token string) error {
 	var ref string
 	if manager != nil {
 		if err := s.checkTelegramAccount(ctx, "", strconv.FormatInt(manager.id, 10)); err != nil {
+			if errors.Is(err, ErrCredentialInUse) {
+				return ErrCredentialInUse
+			}
 			return err
 		}
 		ref = "telegram-manager-" + uuid.NewV7().String()
@@ -103,6 +115,16 @@ func (s *SetupService) SetManager(ctx context.Context, token string) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := s.q.WithTx(tx)
+	if err := q.LockBotWriter(ctx); err != nil {
+		return err
+	}
+	current, err := q.AccountAdminEpoch(ctx, actor)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && current != epoch {
+		return ErrManagerDenied
+	}
+	if err != nil {
+		return err
+	}
 	if manager == nil {
 		err = q.DeleteTelegramManagerCredential(ctx)
 	} else {
@@ -193,7 +215,12 @@ func (s *SetupService) refreshTelegramManager(ctx context.Context, manager *tele
 }
 
 // BeginManaged starts a setup for the current manager account.
-func (s *SetupService) BeginManaged(ctx context.Context, botID string) (ManagedSetup, error) {
+func (s *SetupService) BeginManaged(ctx context.Context, actor, botID string) (ManagedSetup, error) {
+	scope := sqlc.TelegramManagedWorkspaceParams{UserID: actor, BotID: botID}
+	epoch, err := s.q.TelegramManagedWorkspace(ctx, scope)
+	if err != nil {
+		return ManagedSetup{}, err
+	}
 	s.mu.Lock()
 	manager := s.manager
 	s.mu.Unlock()
@@ -217,16 +244,23 @@ func (s *SetupService) BeginManaged(ctx context.Context, botID string) (ManagedS
 	now := time.Now()
 	var row sqlc.TelegramManagedSetup
 	if err := db.WriteActiveChannel(ctx, s.db, botID, func(q *sqlc.Queries) error {
+		current, err := q.TelegramManagedWorkspace(ctx, scope)
+		if err != nil {
+			return err
+		}
+		if current != epoch {
+			return ErrManagerDenied
+		}
 		if err := q.PruneTelegramManagedSetups(ctx, now.Add(-24*time.Hour).Unix()); err != nil {
 			return err
 		}
 		if err := q.CancelBotTelegramManagedSetups(ctx, botID); err != nil {
 			return err
 		}
-		var err error
 		row, err = q.CreateTelegramManagedSetup(ctx, sqlc.CreateTelegramManagedSetupParams{
 			ID: hex.EncodeToString(secret[:]), BotID: botID, ManagerID: manager.id,
 			Username: "dex_" + hex.EncodeToString(suffix[:]) + "_bot", ExpiresAt: now.Add(10 * time.Minute).Unix(),
+			AppUserID: actor, AppAuthEpoch: epoch,
 		})
 		return err
 	}); err != nil {
@@ -239,9 +273,20 @@ func (s *SetupService) BeginManaged(ctx context.Context, botID string) (ManagedS
 func (s *SetupService) GetManaged(ctx context.Context, botID, id string) (ManagedSetup, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := db.RequireActiveChannel(ctx, s.q, botID); err != nil {
+		return ManagedSetup{}, err
+	}
 	row, err := s.q.GetTelegramManagedSetup(ctx, sqlc.GetTelegramManagedSetupParams{BotID: botID, ID: id})
 	if err != nil {
 		return ManagedSetup{}, err
+	}
+	if row.State == "pending" {
+		epoch, err := s.q.TelegramManagedWorkspace(ctx, sqlc.TelegramManagedWorkspaceParams{UserID: row.AppUserID, BotID: botID})
+		if errors.Is(err, sql.ErrNoRows) || err == nil && epoch != row.AppAuthEpoch {
+			row.State = "canceled"
+		} else if err != nil {
+			return ManagedSetup{}, err
+		}
 	}
 	return s.managedSetupView(row), nil
 }
@@ -350,6 +395,27 @@ func (s *SetupService) connectManagedBot(ctx context.Context, manager *telegramM
 	if err != nil || current.State != "pending" || current.ExpiresAt <= time.Now().Unix() {
 		return err
 	}
+	scope := sqlc.TelegramManagedWorkspaceParams{UserID: current.AppUserID, BotID: current.BotID}
+	authorize := func(ctx context.Context, q *sqlc.Queries) error {
+		epoch, err := q.TelegramManagedWorkspace(ctx, scope)
+		if errors.Is(err, sql.ErrNoRows) || err == nil && epoch != current.AppAuthEpoch {
+			return db.ErrBotMissing
+		}
+		return err
+	}
+	if err := authorize(ctx, s.q); errors.Is(err, db.ErrBotMissing) {
+		return s.failManagedSetup(ctx, row.ID)
+	} else if err != nil {
+		return err
+	}
+	ctx, err = db.WithChannelWorkspace(ctx, s.q, scope.UserID, scope.BotID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return s.failManagedSetup(ctx, row.ID)
+	}
+	if err != nil {
+		return err
+	}
+	ctx = db.WithChannelApprovalAuthority(ctx, authorize)
 	if err := s.checkTelegramAccount(ctx, row.BotID, account); err != nil {
 		if errors.Is(err, ErrCredentialInUse) {
 			return s.failManagedSetup(ctx, row.ID)
@@ -404,6 +470,9 @@ func (s *SetupService) connectManagedBot(ctx context.Context, manager *telegramM
 		if err := s.vault.PutCredential(ctx, q, ref, token); err != nil {
 			return err
 		}
+		if err := db.SaveChannelBinding(ctx, q, row.BotID, "telegram"); err != nil {
+			return err
+		}
 		if !strings.Contains(saved.Token, telegramVaultMarker) {
 			return nil
 		}
@@ -430,6 +499,16 @@ func (s *SetupService) checkTelegramAccount(ctx context.Context, botID, account 
 	}
 	if err != nil {
 		return err
+	}
+	if db.ChannelWorkspaceGrant(ctx) != "" {
+		if botID == "" {
+			return ErrCredentialInUse
+		}
+		cur, curErr := s.q.GetBot(ctx, botID)
+		own, ownErr := s.q.GetBot(ctx, owner.ID)
+		if curErr != nil || ownErr != nil || cur.OwnerID != own.OwnerID {
+			return ErrCredentialInUse
+		}
 	}
 	return fmt.Errorf("%w: telegram is used by bot %q (%s)", ErrCredentialInUse, owner.Name, owner.ID)
 }

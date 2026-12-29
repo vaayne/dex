@@ -6,16 +6,18 @@ import (
 	"errors"
 
 	"github.com/vaayne/dex/internal/api"
-	"github.com/vaayne/dex/internal/bot"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	tasksvc "github.com/vaayne/dex/internal/task"
-	"github.com/vaayne/dex/internal/upload"
 )
+
+func (h *handler) taskRecords(ctx context.Context) *tasksvc.Service {
+	return h.Tasks.ForUser(accountID(ctx))
+}
 
 func (h *handler) ListTasks(ctx context.Context, req api.ListTasksRequestObject) (api.ListTasksResponseObject, error) {
 	p := req.Params
-	rows, err := h.Tasks.ListTasks(ctx, tasksvc.Filter{
+	rows, err := h.taskRecords(ctx).ListTasks(ctx, tasksvc.Filter{
 		Keys: deref(p.Keys), BotID: deref(p.BotId), Status: stringValue(p.Status), Source: deref(p.Source),
 		IncludeClosed: p.IncludeClosed != nil && *p.IncludeClosed, Blocked: p.Blocked, InReview: p.InReview,
 	})
@@ -36,8 +38,8 @@ func (h *handler) CreateTask(ctx context.Context, req api.CreateTaskRequestObjec
 	}
 	var ephemeral *tasksvc.EphemeralRunnerConfig
 	if config := b.EphemeralRunner; config != nil {
-		if h.Token == "" {
-			return nil, tasksvc.ErrForbidden
+		if err := h.requireEphemeralRunnerAdmin(ctx); err != nil {
+			return nil, taskError(err)
 		}
 		if config.Enabled {
 			if config.Workdir != nil && *config.Workdir == "" {
@@ -51,22 +53,41 @@ func (h *handler) CreateTask(ctx context.Context, req api.CreateTaskRequestObjec
 			return nil, errInvalid
 		}
 	}
-	row, err := h.Tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{
+	row, err := h.taskRecords(ctx).CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{
 		AssigneeBotID: b.AssigneeBotId, Title: b.Title, Status: stringValue(b.Status), Note: deref(b.Note),
 		AcceptanceCriteria: deref(b.AcceptanceCriteria), EphemeralRunner: ephemeral,
 	})
 	if err != nil {
 		return nil, taskError(err)
 	}
-	detail, err := h.Tasks.Detail(ctx, row.ID)
+	detail, err := h.taskRecords(ctx).Detail(ctx, row.ID)
 	if err != nil {
 		return nil, err
 	}
 	return api.CreateTask201JSONResponse(taskSummary(detail.Summary)), nil
 }
 
+func (h *handler) requireEphemeralRunnerAdmin(ctx context.Context) error {
+	if user := accountID(ctx); user != "" {
+		if h.AccountDB == nil {
+			return tasksvc.ErrForbidden
+		}
+		if _, err := sqlc.New(h.AccountDB).AccountAdminEpoch(ctx, user); err != nil {
+			return tasksvc.ErrForbidden
+		}
+		return nil
+	}
+	if h.Token == "" {
+		return tasksvc.ErrForbidden
+	}
+	return nil
+}
+
 func (h *handler) GetTaskEphemeralRunner(ctx context.Context, req api.GetTaskEphemeralRunnerRequestObject) (api.GetTaskEphemeralRunnerResponseObject, error) {
-	workspace, err := h.Tasks.RunnerWorkspace(ctx, req.TaskKey)
+	if err := h.requireEphemeralRunnerAdmin(ctx); err != nil {
+		return nil, taskError(err)
+	}
+	workspace, err := h.taskRecords(ctx).RunnerWorkspace(ctx, req.TaskKey)
 	if err != nil {
 		return nil, taskError(err)
 	}
@@ -85,27 +106,27 @@ func (h *handler) GetTaskEphemeralRunner(ctx context.Context, req api.GetTaskEph
 }
 
 func (h *handler) DestroyTaskEphemeralRunner(ctx context.Context, req api.DestroyTaskEphemeralRunnerRequestObject) (api.DestroyTaskEphemeralRunnerResponseObject, error) {
-	if h.Token == "" {
-		return nil, tasksvc.ErrForbidden
+	if err := h.requireEphemeralRunnerAdmin(ctx); err != nil {
+		return nil, taskError(err)
 	}
-	if err := h.Tasks.DestroyRunner(ctx, req.TaskKey); err != nil {
+	if err := h.taskRecords(ctx).DestroyRunner(ctx, req.TaskKey); err != nil {
 		return nil, taskError(err)
 	}
 	return api.DestroyTaskEphemeralRunner204Response{}, nil
 }
 
 func (h *handler) RemoveTaskRunnerCollaborator(ctx context.Context, req api.RemoveTaskRunnerCollaboratorRequestObject) (api.RemoveTaskRunnerCollaboratorResponseObject, error) {
-	if h.Token == "" {
-		return nil, tasksvc.ErrForbidden
+	if err := h.requireEphemeralRunnerAdmin(ctx); err != nil {
+		return nil, taskError(err)
 	}
-	if err := h.Tasks.RemoveRunnerCollaborator(ctx, req.TaskKey, req.BotId); err != nil {
+	if err := h.taskRecords(ctx).RemoveRunnerCollaborator(ctx, req.TaskKey, req.BotId); err != nil {
 		return nil, taskError(err)
 	}
 	return api.RemoveTaskRunnerCollaborator204Response{}, nil
 }
 
 func (h *handler) GetTask(ctx context.Context, req api.GetTaskRequestObject) (api.GetTaskResponseObject, error) {
-	detail, err := h.Tasks.Detail(ctx, req.TaskKey)
+	detail, err := h.taskRecords(ctx).Detail(ctx, req.TaskKey)
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +168,7 @@ func (h *handler) UpdateTask(ctx context.Context, req api.UpdateTaskRequestObjec
 	if b == nil || rev != nil && *rev < 0 {
 		return nil, errInvalid
 	}
-	row, err := h.Tasks.UpdateTask(ctx, req.TaskKey, tasksvc.UpdateParams{
+	row, err := h.taskRecords(ctx).UpdateTask(ctx, req.TaskKey, tasksvc.UpdateParams{
 		Title: b.Title, Status: (*string)(b.Status), AssigneeBotID: b.AssigneeBotId,
 		Revision:       rev,
 		DeliveryAction: stringValue(b.DeliveryAction),
@@ -163,6 +184,7 @@ func (h *handler) CreateTaskEntry(ctx context.Context, req api.CreateTaskEntryRe
 	if b == nil || rev != nil && *rev < 0 {
 		return nil, errInvalid
 	}
+	tasks := h.taskRecords(ctx)
 	p := tasksvc.PostEntryParams{Kind: stringValue(b.Kind), Content: deref(b.Content), AnswersQuestionID: b.AnswersQuestionId}
 	if b.ReviewEntryId != nil || b.Items != nil {
 		if rev == nil || b.ReviewEntryId == nil || *b.ReviewEntryId <= 0 || b.Items == nil || b.Attachments != nil {
@@ -172,17 +194,28 @@ func (h *handler) CreateTaskEntry(ctx context.Context, req api.CreateTaskEntryRe
 		p.Items = *b.Items
 	}
 	if ids := derefSlice(b.Attachments); len(ids) > 0 {
-		assignee, err := h.Tasks.Assignee(ctx, req.TaskKey)
+		assignee, err := tasks.Assignee(ctx, req.TaskKey)
 		if err != nil {
 			return nil, taskError(err)
 		}
-		files, err := resolveAttachments(upload.New(bot.Home(h.DataDir, assignee)), ids)
+		if h.AccountChat == nil {
+			return nil, errInvalid
+		}
+		chat, err := h.AccountChat(accountID(ctx))
+		if err != nil {
+			return nil, err
+		}
+		store, err := chat.Uploads(ctx, assignee, true)
+		if err != nil {
+			return nil, err
+		}
+		files, err := resolveAttachments(store, ids)
 		if err != nil {
 			return nil, err
 		}
 		p.EntryAttachments = tasksvc.EntryAttachments{AttachmentBotID: assignee, Attachments: files}
 	}
-	entry, err := h.Tasks.PostEntry(ctx, tasksvc.Owner, db.SourceUser, req.TaskKey, p, rev)
+	entry, err := tasks.PostEntry(ctx, tasksvc.Owner, db.SourceUser, req.TaskKey, p, rev)
 	if err != nil {
 		return nil, taskError(err)
 	}

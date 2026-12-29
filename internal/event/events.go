@@ -30,6 +30,7 @@ type Object struct {
 // Event is one change normalized by a plugin adapter. OccurredAt is in Unix milliseconds.
 type Event struct {
 	SubscriptionID, BotID          string
+	UserID, AccountGrant           string
 	ReceiptKey, ChangeKey, Type    string
 	Objects                        []Object
 	Revision, Title, URL, Summary  string
@@ -51,6 +52,7 @@ type Service struct {
 	q     *sqlc.Queries
 	tasks *task.Service
 
+	Account             *AccountAuthorization
 	Changes             *change.Broker                // Set before use.
 	OnEventSubscription func(context.Context, string) // Runs after commit. A scheduled scan recovers missed wakes.
 }
@@ -180,6 +182,7 @@ func accept(ctx context.Context, q *sqlc.Queries, event Event, refs string) (Rec
 		Revision: event.Revision, Summary: event.Summary, SourceUrl: event.URL, OccurredAt: event.OccurredAt, ReceivedAt: now,
 		AuthorLogin: event.AuthorLogin, AuthorAssociation: event.AuthorAssociation,
 		SubscriptionID: sql.NullString{String: event.SubscriptionID, Valid: true}, Title: event.Title,
+		UserID: event.UserID, AccountGrant: event.AccountGrant,
 		TrustedBotID: sql.NullString{String: event.BotID, Valid: event.TrustedMonitor},
 	}); err != nil {
 		return Receipt{}, err

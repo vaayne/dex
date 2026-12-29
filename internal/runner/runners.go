@@ -35,10 +35,11 @@ const runnerGrace = 10 * time.Second
 // credential digest in control storage. A reconnect with the same token keeps the identity, so
 // the leases of loaded bots stay valid across it.
 type Runners struct {
-	tunnel   tunnel
-	q        *sqlc.Queries
-	mu       sync.Mutex
-	sessions map[string]liveRunner
+	accountDB *sql.DB
+	tunnel    tunnel
+	q         *sqlc.Queries
+	mu        sync.Mutex
+	sessions  map[string]liveRunner
 	// An offline Docker Runner retains the last activity from its previous connections.
 	dockerActivity map[string]*atomic.Int64
 	// changed closes when a session starts or ends, or a machine is revoked, to wake the calls
@@ -86,6 +87,9 @@ func (rt *Runners) IssueCode(ctx context.Context, id string) (string, error) {
 // Enroll consumes a one-time code and returns the token of the machine. Dex stores only
 // the SHA-256 digest of the token.
 func (rt *Runners) Enroll(ctx context.Context, id, code string) (string, error) {
+	if rt.accountDB != nil {
+		return rt.enrollPersonal(ctx, id, code)
+	}
 	token := rand.Text()
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
@@ -101,10 +105,7 @@ func (rt *Runners) Enroll(ctx context.Context, id, code string) (string, error) 
 
 // Verify checks the machine token before the HTTP upgrade.
 func (rt *Runners) Verify(ctx context.Context, id, token string) error {
-	digest, err := rt.q.GetRunnerCredential(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrRunnerCredential
-	}
+	digest, err := rt.identity(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -314,6 +315,16 @@ func (rt *Runners) Name(ctx context.Context, id string) (string, error) {
 // identity is the credential digest of the enrollment of id, or empty when no machine is
 // enrolled. A revoke or a new enrollment changes it. A reconnect or a restart of Dex does not.
 func (rt *Runners) identity(ctx context.Context, id string) (string, error) {
+	if rt.accountDB != nil {
+		row, err := personalRunner(ctx, rt.q, "", id)
+		if errors.Is(err, sql.ErrNoRows) || errors.Is(err, ErrRunnerQuarantined) {
+			return "", ErrRunnerCredential
+		}
+		if err != nil {
+			return "", err
+		}
+		return personalDigest(row), nil
+	}
 	digest, err := rt.q.GetRunnerCredential(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil

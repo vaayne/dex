@@ -56,10 +56,14 @@ func (h *handler) ListProviderModels(ctx context.Context, req api.ListProviderMo
 	if err != nil {
 		return nil, err
 	}
+	return providerModelsView(b.Api, models), nil
+}
+
+func providerModelsView(protocol string, models []engine.ListedModel) api.ListProviderModels200JSONResponse {
 	out := api.ListProviderModels200JSONResponse{Models: make([]api.ProviderModel, len(models))}
 	for i, m := range models {
 		item := api.ProviderModel{Id: m.ID, Name: m.Name}
-		if !engine.IsCLIAPI(b.Api) && m.ContextWindow > 0 {
+		if !engine.IsCLIAPI(protocol) && m.ContextWindow > 0 {
 			input := []api.ModelInput{api.Text}
 			if m.SupportsImages {
 				input = append(input, api.Image)
@@ -72,7 +76,7 @@ func (h *handler) ListProviderModels(ctx context.Context, req api.ListProviderMo
 		}
 		out.Models[i] = item
 	}
-	return out, nil
+	return out
 }
 
 func (h *handler) SearchModelTemplates(_ context.Context, req api.SearchModelTemplatesRequestObject) (api.SearchModelTemplatesResponseObject, error) {

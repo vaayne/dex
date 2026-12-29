@@ -4,6 +4,7 @@ import (
 	"encoding/json/v2"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -235,8 +236,18 @@ printf synthetic-local-key
 	if err != nil {
 		t.Fatal(err)
 	}
+	token, err := installationTokenForTest(t.Context(), data)
+	if err != nil {
+		t.Fatal(err)
+	}
 	d := &dex{app: a, srv: httptest.NewServer(a.Handler())}
 	t.Cleanup(d.stop)
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.srv.Client().Jar = jar
+	d.must(t, http.MethodPost, "/api/session", map[string]string{"token": token}, nil, http.StatusNoContent)
 	d.setModel(t, "echo")
 	d.must(t, http.MethodPut, "/api/bots/default/channels/telegram", map[string]any{"token": fakeToken, "allowedUsers": []int64{42}}, nil)
 	d.must(t, http.MethodPut, "/api/settings/onepassword", map[string]any{"mode": "service-account", "serviceAccountToken": "synthetic-auth"}, nil)

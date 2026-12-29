@@ -140,7 +140,14 @@ export function MainTimeline({
       <Failure title="Could not open the timeline" error={main.error} retry={() => void main.refetch()} />
     </MainPane>
   ) : (
-    <Session key={main.data.id} sessionId={main.data.id} settings={settings} main visible={visible} />
+    <Session
+      key={main.data.id}
+      sessionId={main.data.id}
+      settings={settings}
+      main
+      visible={visible}
+      readOnly={main.data.readOnly}
+    />
   );
 }
 
@@ -203,18 +210,18 @@ function Session({
   if (waitingSession !== nextWaiting) setWaitingSession(nextWaiting);
 
   const isAutomation = confirmedSession?.channel === "automation";
-  const eventSession = readOnly || isEventSession(confirmedSession);
+  const health = useQuery(getHealthOptions());
+  const historyOnly = confirmedSession?.readOnly ?? readOnly;
+  const eventSession = historyOnly || isEventSession(confirmedSession);
 
   useMarkSeen(botId, sessionId, !eventSession);
 
   const refetchSession = session.refetch;
 
-  // The live stream carries native events only. The question changes in the control store when its answer
-  // ends (pushed by change-stream), so keep a light 5s foreground fallback while an answer waits.
-  const answerWaiting = confirmedSession?.question?.status === "answered";
-
+  // Native events contain neither grant changes nor the end of an answered question.
+  // Refresh the existing session while visible, including after a grant is restored.
   useEffect(() => {
-    if (!answerWaiting || !visible || eventSession) return;
+    if (!visible) return;
 
     const poll = () => {
       if (!document.hidden) void refetchSession({ cancelRefetch: false });
@@ -227,13 +234,12 @@ function Session({
       clearInterval(timer);
       document.removeEventListener("visibilitychange", poll);
     };
-  }, [answerWaiting, eventSession, refetchSession, visible]);
+  }, [refetchSession, visible]);
 
   // Main stops only the run that it shows. Stop never reaches child sessions.
   const isMain = main || confirmedSession?.main === true;
 
-  const health = useQuery(getHealthOptions());
-  const memory = health.data ? `${health.data.dataDir}/memory` : undefined;
+  const memory = health.data?.dataDir ? `${health.data.dataDir}/memory` : undefined;
   const draftState = useComposerDraft(main ? undefined : sessionId);
   const draft = draftState.text;
   const setDraft = draftState.setText;
@@ -1000,36 +1006,40 @@ function Session({
             confirmedSession ? (
               <>
                 <SessionModel session={confirmedSession} settings={settings} />
-                <SessionLocation
-                  session={confirmedSession}
-                  settings={settings}
-                  triggerRef={locationTriggerRef}
-                  cwd={effectiveCwd}
-                  runnerName={runnerName(effectiveRunner)}
-                  quiet={effectiveRunner === "local" && !effectiveCwd && !isCli}
-                  open={visible && locationOpen}
-                  onOpenChange={setLocationOpen}
-                />
-                <ContextRing
-                  usage={contextUsage}
-                  botId={botId}
-                  sessionId={sessionId}
-                  modelName={(model.ok ? model : fallback).label}
-                  provider={providerKind(
-                    model.ok || !fallback.ok
-                      ? provider
-                      : settings.providers.find((p) => p.id === settings.bot.fallbackProvider),
-                  )}
-                  compacting={compacting}
-                  compactOutcome={lastBoundary?.boundary === "compaction" ? lastBoundary : undefined}
-                  onCompact={
-                    canCompact && !empty && !running && !pending && !compacting
-                      ? async () => {
-                          await compactCommand.run("");
-                        }
-                      : undefined
-                  }
-                />
+                {!historyOnly ? (
+                  <SessionLocation
+                    session={confirmedSession}
+                    settings={settings}
+                    triggerRef={locationTriggerRef}
+                    cwd={effectiveCwd}
+                    runnerName={runnerName(effectiveRunner)}
+                    quiet={effectiveRunner === "local" && !effectiveCwd && !isCli}
+                    open={visible && locationOpen}
+                    onOpenChange={setLocationOpen}
+                  />
+                ) : null}
+                {contextUsage || !historyOnly ? (
+                  <ContextRing
+                    usage={contextUsage}
+                    botId={botId}
+                    sessionId={sessionId}
+                    modelName={(model.ok ? model : fallback).label}
+                    provider={providerKind(
+                      model.ok || !fallback.ok
+                        ? provider
+                        : settings.providers.find((p) => p.id === settings.bot.fallbackProvider),
+                    )}
+                    compacting={compacting}
+                    compactOutcome={lastBoundary?.boundary === "compaction" ? lastBoundary : undefined}
+                    onCompact={
+                      !historyOnly && canCompact && !empty && !running && !pending && !compacting
+                        ? async () => {
+                            await compactCommand.run("");
+                          }
+                        : undefined
+                    }
+                  />
+                ) : null}
               </>
             ) : null
           }
@@ -1223,7 +1233,9 @@ function Session({
                   )}
                 >
                   {eventSession && displayedItems.length === 0 && connection === "ready" ? (
-                    <p className="text-sm text-muted-foreground">No Event Session activity yet.</p>
+                    <p className="text-sm text-muted-foreground">
+                      {main ? "No messages yet." : "No Event Session activity yet."}
+                    </p>
                   ) : null}
                   {transcript}
                 </div>
@@ -1250,6 +1262,14 @@ function Session({
                 </div>
               ) : null}
             </div>
+            {historyOnly ? (
+              <p
+                role="status"
+                className="shrink-0 border-t px-4 py-3 text-center text-sm text-muted-foreground"
+              >
+                Read only. You can still view your conversation.
+              </p>
+            ) : null}
             {hasSession && !eventSession ? (
               <div
                 className={cn(

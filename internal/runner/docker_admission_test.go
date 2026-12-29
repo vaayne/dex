@@ -42,7 +42,7 @@ func TestUserDockerDestroyChecksPendingTurns(t *testing.T) {
 	if _, err := q.CreateBot(ctx, sqlc.CreateBotParams{ID: bot, Name: bot, RunnerID: id}); err != nil {
 		t.Fatal(err)
 	}
-	session, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: bot, ChannelKey: "chat"})
+	session, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{UserID: "owner", BotID: bot, ChannelKey: "chat"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestUserDockerDestroyChecksPendingTurns(t *testing.T) {
 	if err := q.SetDockerRunnerPhase(ctx, sqlc.SetDockerRunnerPhaseParams{RunnerID: id, Phase: "ready"}); err != nil {
 		t.Fatal(err)
 	}
-	code, err := m.Runners().IssueCode(ctx, id)
+	code, err := m.Runners().IssuePersonalCode(ctx, "owner", id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestUserDockerDestroyChecksPendingTurns(t *testing.T) {
 	if _, err := q.CreateSubmission(ctx, input); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Docker().destroy(ctx, id, false); !errors.Is(err, ErrDockerConflict) {
+	if err := m.Docker().destroy(ctx, "owner", id, false); !errors.Is(err, ErrDockerConflict) {
 		t.Fatalf("idle cleanup = %v; want conflict", err)
 	}
 	if row, err := q.GetDockerRunner(ctx, id); err != nil || row.Phase != "ready" {
@@ -85,7 +85,7 @@ func TestUserDockerDestroyChecksPendingTurns(t *testing.T) {
 
 	// The public destroy path accepts a busy instance. The offline management
 	// host keeps the deleting record visible after admission and enrollment close.
-	if err := m.Docker().Destroy(ctx, id); !errors.Is(err, ErrDockerUnavailable) {
+	if err := m.Docker().Destroy(ctx, "owner", id); !errors.Is(err, ErrDockerUnavailable) {
 		t.Fatalf("Destroy = %v; want offline Docker host", err)
 	}
 	if err := m.Runners().Verify(ctx, id, token); err == nil {

@@ -48,10 +48,13 @@ UPDATE telegram_managed_setups SET telegram_bot_id = ?1
 WHERE telegram_managed_setups.username = ?2 AND telegram_managed_setups.manager_id = ?3
   AND telegram_managed_setups.owner_id = ?4 AND telegram_managed_setups.state = 'pending'
   AND telegram_managed_setups.expires_at > ?5 AND (telegram_managed_setups.telegram_bot_id IS NULL OR telegram_managed_setups.telegram_bot_id = ?1)
-  AND EXISTS (SELECT 1 FROM bots WHERE bots.id = telegram_managed_setups.bot_id)
+  AND EXISTS (SELECT 1 FROM bots b JOIN users u ON u.id=b.owner_id
+              WHERE b.id=telegram_managed_setups.bot_id AND b.deleted_at IS NULL
+                AND u.id=telegram_managed_setups.app_user_id AND u.role='admin' AND u.disabled_at IS NULL
+                AND u.auth_epoch=telegram_managed_setups.app_auth_epoch)
   AND NOT EXISTS (SELECT 1 FROM telegram_managed_setups AS other
                   WHERE other.telegram_bot_id = ?1 AND other.username <> ?2)
-RETURNING id, bot_id, manager_id, username, expires_at, owner_id, telegram_bot_id, state
+RETURNING id, bot_id, manager_id, username, expires_at, owner_id, telegram_bot_id, state, app_user_id, app_auth_epoch
 `
 
 type ClaimTelegramManagedBotParams struct {
@@ -80,21 +83,25 @@ func (q *Queries) ClaimTelegramManagedBot(ctx context.Context, arg ClaimTelegram
 		&i.OwnerID,
 		&i.TelegramBotID,
 		&i.State,
+		&i.AppUserID,
+		&i.AppAuthEpoch,
 	)
 	return i, err
 }
 
 const createTelegramManagedSetup = `-- name: CreateTelegramManagedSetup :one
-INSERT INTO telegram_managed_setups (id, bot_id, manager_id, username, expires_at)
-VALUES (?, ?, ?, ?, ?) RETURNING id, bot_id, manager_id, username, expires_at, owner_id, telegram_bot_id, state
+INSERT INTO telegram_managed_setups (id, bot_id, manager_id, username, expires_at, app_user_id, app_auth_epoch)
+VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id, bot_id, manager_id, username, expires_at, owner_id, telegram_bot_id, state, app_user_id, app_auth_epoch
 `
 
 type CreateTelegramManagedSetupParams struct {
-	ID        string `json:"id"`
-	BotID     string `json:"bot_id"`
-	ManagerID int64  `json:"manager_id"`
-	Username  string `json:"username"`
-	ExpiresAt int64  `json:"expires_at"`
+	ID           string `json:"id"`
+	BotID        string `json:"bot_id"`
+	ManagerID    int64  `json:"manager_id"`
+	Username     string `json:"username"`
+	ExpiresAt    int64  `json:"expires_at"`
+	AppUserID    string `json:"app_user_id"`
+	AppAuthEpoch int64  `json:"app_auth_epoch"`
 }
 
 func (q *Queries) CreateTelegramManagedSetup(ctx context.Context, arg CreateTelegramManagedSetupParams) (TelegramManagedSetup, error) {
@@ -104,6 +111,8 @@ func (q *Queries) CreateTelegramManagedSetup(ctx context.Context, arg CreateTele
 		arg.ManagerID,
 		arg.Username,
 		arg.ExpiresAt,
+		arg.AppUserID,
+		arg.AppAuthEpoch,
 	)
 	var i TelegramManagedSetup
 	err := row.Scan(
@@ -115,6 +124,8 @@ func (q *Queries) CreateTelegramManagedSetup(ctx context.Context, arg CreateTele
 		&i.OwnerID,
 		&i.TelegramBotID,
 		&i.State,
+		&i.AppUserID,
+		&i.AppAuthEpoch,
 	)
 	return i, err
 }
@@ -149,7 +160,7 @@ func (q *Queries) FinishTelegramManagedSetup(ctx context.Context, arg FinishTele
 }
 
 const getTelegramManagedSetup = `-- name: GetTelegramManagedSetup :one
-SELECT id, bot_id, manager_id, username, expires_at, owner_id, telegram_bot_id, state FROM telegram_managed_setups WHERE id = ? AND bot_id = ?
+SELECT id, bot_id, manager_id, username, expires_at, owner_id, telegram_bot_id, state, app_user_id, app_auth_epoch FROM telegram_managed_setups WHERE id = ? AND bot_id = ?
 `
 
 type GetTelegramManagedSetupParams struct {
@@ -169,6 +180,8 @@ func (q *Queries) GetTelegramManagedSetup(ctx context.Context, arg GetTelegramMa
 		&i.OwnerID,
 		&i.TelegramBotID,
 		&i.State,
+		&i.AppUserID,
+		&i.AppAuthEpoch,
 	)
 	return i, err
 }
@@ -177,7 +190,10 @@ const pairTelegramManagedOwner = `-- name: PairTelegramManagedOwner :exec
 UPDATE telegram_managed_setups SET owner_id = ?1
 WHERE telegram_managed_setups.id = ?2 AND manager_id = ?3 AND owner_id = 0
   AND state = 'pending' AND expires_at > ?4
-  AND EXISTS (SELECT 1 FROM bots WHERE bots.id = telegram_managed_setups.bot_id)
+  AND EXISTS (SELECT 1 FROM bots b JOIN users u ON u.id=b.owner_id
+              WHERE b.id=telegram_managed_setups.bot_id AND b.deleted_at IS NULL
+                AND u.id=telegram_managed_setups.app_user_id AND u.role='admin' AND u.disabled_at IS NULL
+                AND u.auth_epoch=telegram_managed_setups.app_auth_epoch)
 `
 
 type PairTelegramManagedOwnerParams struct {
@@ -214,6 +230,24 @@ ON CONFLICT (id) DO UPDATE SET credential_ref = excluded.credential_ref
 func (q *Queries) SetTelegramManagerCredential(ctx context.Context, credentialRef string) error {
 	_, err := q.db.ExecContext(ctx, setTelegramManagerCredential, credentialRef)
 	return err
+}
+
+const telegramManagedWorkspace = `-- name: TelegramManagedWorkspace :one
+SELECT u.auth_epoch FROM users u JOIN bots b ON b.owner_id=u.id
+JOIN bot_workspaces w ON w.bot_id=b.id AND w.user_id=u.id AND w.runtime_id=b.id
+WHERE u.id=?1 AND b.id=?2 AND u.role='admin' AND u.disabled_at IS NULL AND b.deleted_at IS NULL
+`
+
+type TelegramManagedWorkspaceParams struct {
+	UserID string `json:"user_id"`
+	BotID  string `json:"bot_id"`
+}
+
+func (q *Queries) TelegramManagedWorkspace(ctx context.Context, arg TelegramManagedWorkspaceParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, telegramManagedWorkspace, arg.UserID, arg.BotID)
+	var auth_epoch int64
+	err := row.Scan(&auth_epoch)
+	return auth_epoch, err
 }
 
 const telegramManagerCredential = `-- name: TelegramManagerCredential :one

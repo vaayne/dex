@@ -59,6 +59,12 @@ func (c Session) WaitsForOwner() bool {
 	return c.Question != nil && c.Question.Status == "open"
 }
 
+// EffectiveProvider returns the resolved provider ID for the Session.
+func (c Session) EffectiveProvider() string { return c.effectiveProvider }
+
+// EffectiveModelID returns the resolved model ID for the Session.
+func (c Session) EffectiveModelID() string { return c.effectiveModelID }
+
 // MarkSeen records that the Owner saw session id of botID. It publishes a change only when an
 // unread result became read, so repeated calls cost one write and no refresh.
 func (s *Service) MarkSeen(ctx context.Context, botID string, id int64) error {
@@ -73,10 +79,14 @@ func (s *Service) MarkSeen(ctx context.Context, botID string, id int64) error {
 }
 
 // MarkWorkSeen updates only the selected Bot and Session pairs from Work.
-func (s *Service) MarkWorkSeen(ctx context.Context, selections string) error {
-	n, err := s.q.MarkWorkSeen(ctx, sqlc.MarkWorkSeenParams{Selections: selections, Now: s.now().UnixMilli()})
+func (s *Service) MarkWorkSeen(ctx context.Context, user, selections string) error {
+	n, err := s.q.MarkWorkSeen(ctx, sqlc.MarkWorkSeenParams{UserID: cmp.Or(user, "owner"), Selections: selections, Now: s.now().UnixMilli()})
 	if err == nil && n > 0 {
-		s.Changes.Publish(change.TopicSessions, change.TopicBoard)
+		if user == "" {
+			s.Changes.Publish(change.TopicSessions, change.TopicBoard)
+		} else {
+			s.Changes.PublishFor(user, change.TopicSessions, change.TopicBoard)
+		}
 	}
 	return err
 }
@@ -99,8 +109,8 @@ func (s *Service) ListDescendantSessions(ctx context.Context, botID string, sess
 }
 
 // ListActiveMonitorCounts returns the number of active monitors per session ID.
-func (s *Service) ListActiveMonitorCounts(ctx context.Context) (map[int64]int, error) {
-	rows, err := s.q.ListActiveMonitorSessions(ctx)
+func (s *Service) ListActiveMonitorCounts(ctx context.Context, user string) (map[int64]int, error) {
+	rows, err := s.q.ListActiveMonitorSessions(ctx, user)
 	if err != nil {
 		return nil, err
 	}
@@ -141,13 +151,13 @@ func (s *Service) LiveState(ctx context.Context, botID string, id int64) (LiveSt
 	return LiveState{ID: r.ID, ParentID: r.ParentID.Int64, ExecutionID: r.ExecutionID.Int64, Busy: r.Busy != 0, WaitsForOwner: r.QuestionStatus == "open"}, nil
 }
 
-// BoardSessions returns activity for all Bots. BotID always identifies the owner.
-func (s *Service) BoardSessions(ctx context.Context) ([]Session, error) {
-	rows, err := s.q.ListBoardSessions(ctx)
+// BoardSessions returns activity for the user across their Bot conversations.
+func (s *Service) BoardSessions(ctx context.Context, user string) ([]Session, error) {
+	rows, err := s.q.ListBoardSessions(ctx, user)
 	if err != nil {
 		return nil, err
 	}
-	questions, err := s.q.ListBoardQuestions(ctx)
+	questions, err := s.q.ListBoardQuestions(ctx, user)
 	if err != nil {
 		return nil, err
 	}

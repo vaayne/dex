@@ -65,7 +65,7 @@ func (s *Service) ToolSessionUpdate(ctx context.Context, r engine.TaskContext, a
 		return UpdateResult{}, eventScopeError()
 	}
 	previous := sessionSettings(target)
-	config := a.apply(previous)
+	config := a.Apply(previous)
 	if config != previous {
 		config, err = s.resolveModelSettings(ctx, config)
 		if err != nil {
@@ -83,7 +83,15 @@ func (s *Service) ToolSessionUpdate(ctx context.Context, r engine.TaskContext, a
 		if err := checkProjectCaller(ctx, s.q, caller, location.RunnerID); err != nil {
 			return UpdateResult{}, err
 		}
-		path, err := s.engine.ResolveProjectPath(projectCtx, target.BotID, target.RunnerID, *a.Cwd)
+		var path string
+		switch {
+		case s.engine != nil:
+			path, err = s.engine.ResolveProjectPath(projectCtx, target.BotID, target.RunnerID, *a.Cwd)
+		case s.accountAutomation != nil && s.accountAutomation.Project != nil:
+			path, err = s.accountAutomation.Project(projectCtx, target.UserID, target.BotID, target.RunnerID, *a.Cwd)
+		default:
+			err = ErrNotFound
+		}
 		if err != nil {
 			return UpdateResult{}, err
 		}

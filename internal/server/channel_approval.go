@@ -1,7 +1,7 @@
 package server
 
 import (
-	"crypto/subtle"
+	"errors"
 	"html/template"
 	"log/slog"
 	"net/http"
@@ -44,14 +44,14 @@ func (h *handler) channelApproval(w http.ResponseWriter, r *http.Request) {
 		}
 		http.Error(w, message, status)
 	}
-	// Use the web owner's session, not a credential in the link or in tool input.
-	// When dex serves the local UI without authentication, the same rule applies here.
-	if h.Token != "" {
-		cookie, err := r.Cookie(sessionCookie)
-		if err != nil || subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(h.Token)) != 1 {
-			deny(http.StatusUnauthorized, "Sign in to dex in the web UI. Then open this link again.")
-			return
-		}
+	if _, err := r.Cookie(sessionCookie); err != nil {
+		deny(http.StatusUnauthorized, "Sign in to dex in the web UI. Then open this link again.")
+		return
+	}
+	user := accountID(r.Context())
+	if user == "" || h.Pairing == nil {
+		deny(http.StatusForbidden, "Channel approval is unavailable.")
+		return
 	}
 	id := r.PathValue("id")
 	var review *pairing.ChannelApproval
@@ -60,12 +60,16 @@ func (h *handler) channelApproval(w http.ResponseWriter, r *http.Request) {
 			deny(http.StatusBadRequest, "Use the confirmation button on the review page.")
 			return
 		}
-		if err := h.Pairing.ConfirmChannelChange(r.Context(), id); err != nil {
-			http.Error(w, err.Error(), http.StatusConflict)
+		if err := h.Pairing.ConfirmChannelChangeFor(r.Context(), id, user); err != nil {
+			status := http.StatusConflict
+			if errors.Is(err, pairing.ErrChannelApprovalForeign) {
+				status = http.StatusNotFound
+			}
+			http.Error(w, err.Error(), status)
 			return
 		}
 	} else {
-		p, err := h.Pairing.ChannelApproval(id)
+		p, err := h.Pairing.ChannelApprovalFor(id, user)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusNotFound)
 			return

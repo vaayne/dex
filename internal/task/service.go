@@ -32,28 +32,53 @@ func Content(content string) (string, error) {
 
 // Service stores Tasks in the control database.
 type Service struct {
-	db       *sql.DB
-	q        *sqlc.Queries
-	wake     func(sessionID int64)
-	onChange func()
-	docker   *runner.DockerRunners
+	user              string
+	db                *sql.DB
+	q                 *sqlc.Queries
+	wake              func(sessionID int64)
+	onChange          func(user string)
+	authorizeDelivery func(context.Context, *sqlc.Queries, sqlc.Session) (string, error)
+	docker            *runner.DockerRunners
 }
 
 // New opens a Task service on the existing control database. wake can be nil.
 func New(conn *sql.DB, wake func(sessionID int64)) *Service {
-	return &Service{db: conn, q: sqlc.New(conn), wake: wake}
+	return &Service{user: "owner", db: conn, q: sqlc.New(conn), wake: wake}
+}
+
+// ForUser binds Task operations to the authenticated user.
+func (s *Service) ForUser(user string) *Service {
+	scoped := *s
+	scoped.user = user
+	return &scoped
+}
+
+// SetDeliveryAuthorization binds the account admission check before serving requests.
+func (s *Service) SetDeliveryAuthorization(check func(context.Context, *sqlc.Queries, sqlc.Session) (string, error)) {
+	s.authorizeDelivery = check
+}
+
+// Ledger binds Task mutations to the service's delivery authorization.
+func (s *Service) Ledger(q *sqlc.Queries) *Ledger {
+	l := NewLedger(q)
+	if s != nil {
+		l.authorizeDelivery = s.authorizeDelivery
+	}
+	return l
 }
 
 // SetOnChange sets a Board invalidation callback. Set it before serving requests.
-func (s *Service) SetOnChange(onChange func()) { s.onChange = onChange }
+func (s *Service) SetOnChange(onChange func(user string)) { s.onChange = onChange }
 
 // Notify invalidates the Board and signals Sessions after the Ledger commits.
 func (s *Service) Notify(l *Ledger) {
 	if s == nil || l == nil {
 		return
 	}
-	if l.lastEntryID != 0 && s.onChange != nil {
-		s.onChange()
+	if s.onChange != nil {
+		for user := range l.affectedUsers {
+			s.onChange(user)
+		}
 	}
 	if s.wake != nil {
 		for _, id := range l.wakeSessions {
@@ -72,7 +97,7 @@ func (s *Service) write(ctx context.Context, change func(*Ledger, int64) error) 
 	if err := q.LockTaskWriter(ctx); err != nil {
 		return err
 	}
-	ledger := NewLedger(q)
+	ledger := s.Ledger(q)
 	if err := change(ledger, time.Now().UnixMilli()); err != nil {
 		return err
 	}
@@ -111,7 +136,7 @@ func (s *Service) CompleteDelivery(ctx context.Context, ledger *Ledger) error {
 
 func (s *Service) CreateTask(ctx context.Context, actor Actor, source string, p CreateTaskParams) (task sqlc.Task, err error) {
 	err = s.write(ctx, func(l *Ledger, now int64) error {
-		task, err = l.CreateTask(ctx, actor, source, p, now)
+		task, err = l.CreateTask(ctx, s.user, actor, source, p, now)
 		return err
 	})
 	if err == nil && p.EphemeralRunner != nil {
@@ -136,7 +161,7 @@ func (s *Service) Detail(ctx context.Context, key string) (Detail, error) {
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := s.q.WithTx(tx)
-	task, err := Lookup(ctx, q, key)
+	task, err := Lookup(ctx, q, s.user, key)
 	if err != nil {
 		return Detail{}, err
 	}
@@ -174,13 +199,13 @@ func ModelTitle(ctx context.Context, q *sqlc.Queries, task sqlc.Task) (string, e
 
 // Assignee returns the Bot whose upload store the Owner can use for a Timeline entry.
 func (s *Service) Assignee(ctx context.Context, key string) (string, error) {
-	task, err := Lookup(ctx, s.q, key)
+	task, err := Lookup(ctx, s.q, s.user, key)
 	return task.AssigneeBotID, err
 }
 
 func (s *Service) PostEntry(ctx context.Context, actor Actor, source string, key string, p PostEntryParams, revision *int64) (entry sqlc.TaskEntry, err error) {
 	err = s.write(ctx, func(l *Ledger, now int64) error {
-		task, err := Lookup(ctx, l.q, key)
+		task, err := Lookup(ctx, l.q, s.user, key)
 		if err != nil {
 			return err
 		}

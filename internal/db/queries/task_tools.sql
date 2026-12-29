@@ -1,13 +1,13 @@
 -- name: ListToolTasks :many
 SELECT t.* FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
-WHERE (CAST(@bot_id AS TEXT) = '' OR t.assignee_bot_id = @bot_id)
+WHERE t.user_id = @user_id AND (CAST(@bot_id AS TEXT) = '' OR t.assignee_bot_id = @bot_id)
 AND (CAST(@status_filter AS TEXT) = 'all' OR t.status = @status_filter
   OR (@status_filter = 'open' AND t.status NOT IN ('done', 'cancelled')))
 ORDER BY t.updated_at DESC, t.id DESC LIMIT 50;
 
 -- name: GetTaskByNumber :one
 SELECT t.* FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
-WHERE t.number = ?;
+WHERE t.user_id = @user_id AND t.number = @number;
 
 -- name: HasTaskTitleEntry :one
 SELECT EXISTS (SELECT 1 FROM task_entries
@@ -32,7 +32,8 @@ ORDER BY s.linked_at, c.id;
 
 -- name: LinkTaskSession :execrows
 -- A replay keeps the original timestamp.
-INSERT INTO task_sessions (task_id, session_id, linked_at) VALUES (@task_id, @session_id, @linked_at)
+INSERT INTO task_sessions (task_id, session_id, linked_at, user_id)
+VALUES (@task_id, @session_id, @linked_at, (SELECT user_id FROM tasks WHERE id=@task_id))
 ON CONFLICT DO NOTHING;
 
 -- name: ListTaskTimeline :many

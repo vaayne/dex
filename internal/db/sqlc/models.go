@@ -9,8 +9,91 @@ import (
 )
 
 type AccessToken struct {
-	ID    int64  `json:"id"`
-	Token string `json:"token"`
+	ID               int64  `json:"id"`
+	Token            string `json:"token"`
+	CredentialDigest []byte `json:"credential_digest"`
+}
+
+type AccountChannelBinding struct {
+	RuntimeID  string `json:"runtime_id"`
+	Platform   string `json:"platform"`
+	Generation string `json:"generation"`
+	BotGrant   string `json:"bot_grant"`
+}
+
+type AccountChannelInput struct {
+	SubmissionID string `json:"submission_id"`
+	RuntimeID    string `json:"runtime_id"`
+	AccountGrant string `json:"account_grant"`
+}
+
+type AccountClaim struct {
+	Digest    []byte `json:"digest"`
+	Name      string `json:"name"`
+	Role      string `json:"role"`
+	IssuedBy  string `json:"issued_by"`
+	ExpiresAt int64  `json:"expires_at"`
+	AuthEpoch int64  `json:"auth_epoch"`
+}
+
+type AccountDeletedProvider struct {
+	ProviderID    string `json:"provider_id"`
+	LastCreatedAt int64  `json:"last_created_at"`
+}
+
+type AccountPreference struct {
+	UserID             string        `json:"user_id"`
+	ProviderGroups     string        `json:"provider_groups"`
+	ContextWindow      sql.NullInt64 `json:"context_window"`
+	QuietHoursStart    string        `json:"quiet_hours_start"`
+	QuietHoursEnd      string        `json:"quiet_hours_end"`
+	QuietHoursTimezone string        `json:"quiet_hours_timezone"`
+}
+
+type AccountRecovery struct {
+	UserID    string `json:"user_id"`
+	Digest    []byte `json:"digest"`
+	ExpiresAt int64  `json:"expires_at"`
+}
+
+type AccountRunnerWorkspace struct {
+	UserID           string `json:"user_id"`
+	BotID            string `json:"bot_id"`
+	RunnerID         string `json:"runner_id"`
+	RunnerEnrollment string `json:"runner_enrollment"`
+	Cwd              string `json:"cwd"`
+}
+
+type AccountSessionRunnerBinding struct {
+	SessionID        int64  `json:"session_id"`
+	RunnerEnrollment string `json:"runner_enrollment"`
+}
+
+type AccountWebInput struct {
+	SubmissionID string `json:"submission_id"`
+	RequestID    string `json:"request_id"`
+	Grant        string `json:"grant"`
+}
+
+type ActiveAccountCredential struct {
+	Digest        []byte        `json:"digest"`
+	UserID        string        `json:"user_id"`
+	CreatedAt     int64         `json:"created_at"`
+	RevokedAt     sql.NullInt64 `json:"revoked_at"`
+	AuthEpoch     int64         `json:"auth_epoch"`
+	ExpiresAt     sql.NullInt64 `json:"expires_at"`
+	DeviceSession int64         `json:"device_session"`
+	Configured    int64         `json:"configured"`
+}
+
+type AuditEvent struct {
+	ID         int64  `json:"id"`
+	ActorID    string `json:"actor_id"`
+	UserID     string `json:"user_id"`
+	Action     string `json:"action"`
+	Kind       string `json:"kind"`
+	ResourceID string `json:"resource_id"`
+	CreatedAt  int64  `json:"created_at"`
 }
 
 type Automation struct {
@@ -30,6 +113,8 @@ type Automation struct {
 	Session            string         `json:"session"`
 	TargetSessionID    sql.NullInt64  `json:"target_session_id"`
 	NotificationTarget sql.NullString `json:"notification_target"`
+	UserID             string         `json:"user_id"`
+	AccountGrant       string         `json:"account_grant"`
 }
 
 type AutomationRun struct {
@@ -49,6 +134,7 @@ type AutomationRun struct {
 	Cwd              string         `json:"cwd"`
 	NotificationNote string         `json:"notification_note"`
 	SessionID        sql.NullInt64  `json:"session_id"`
+	AccountGrant     string         `json:"account_grant"`
 }
 
 type BlockedPluginTool struct {
@@ -73,6 +159,9 @@ type Bot struct {
 	Cwd                       string         `json:"cwd"`
 	ThinkingLevel             string         `json:"thinking_level"`
 	Avatar                    string         `json:"avatar"`
+	OwnerID                   string         `json:"owner_id"`
+	Shareable                 int64          `json:"shareable"`
+	DeletedAt                 sql.NullInt64  `json:"deleted_at"`
 }
 
 type BotAvatar struct {
@@ -96,6 +185,13 @@ type BotPluginTool struct {
 	ToolName   string `json:"tool_name"`
 }
 
+type BotWorkspace struct {
+	UserID                    string         `json:"user_id"`
+	BotID                     string         `json:"bot_id"`
+	RuntimeID                 string         `json:"runtime_id"`
+	PrimaryNotificationTarget sql.NullString `json:"primary_notification_target"`
+}
+
 type CancelUnpairedChannelWork struct {
 	BotID    string `json:"bot_id"`
 	Platform string `json:"platform"`
@@ -115,13 +211,14 @@ type ChannelCommand struct {
 }
 
 type ChannelWebhookQueue struct {
-	ID         int64  `json:"id"`
-	Platform   string `json:"platform"`
-	Account    string `json:"account"`
-	EventID    string `json:"event_id"`
-	BotID      string `json:"bot_id"`
-	ReceivedAt int64  `json:"received_at"`
-	Payload    []byte `json:"payload"`
+	ID           int64  `json:"id"`
+	Platform     string `json:"platform"`
+	Account      string `json:"account"`
+	EventID      string `json:"event_id"`
+	BotID        string `json:"bot_id"`
+	ReceivedAt   int64  `json:"received_at"`
+	Payload      []byte `json:"payload"`
+	AccountGrant string `json:"account_grant"`
 }
 
 type CliAttempt struct {
@@ -177,6 +274,7 @@ type Dream struct {
 	ThroughSettledAt int64  `json:"through_settled_at"`
 	ThroughID        string `json:"through_id"`
 	CreatedAt        int64  `json:"created_at"`
+	UserID           string `json:"user_id"`
 }
 
 type EffectivePluginTool struct {
@@ -205,6 +303,8 @@ type Event struct {
 	ReceivedSeq       sql.NullInt64  `json:"received_seq"`
 	Title             string         `json:"title"`
 	Summary           string         `json:"summary"`
+	UserID            string         `json:"user_id"`
+	AccountGrant      string         `json:"account_grant"`
 }
 
 type EventBatch struct {
@@ -252,6 +352,8 @@ type EventSubscription struct {
 	PollCursor      sql.NullString `json:"poll_cursor"`
 	PolledAt        sql.NullInt64  `json:"polled_at"`
 	NotifyBotID     sql.NullString `json:"notify_bot_id"`
+	UserID          string         `json:"user_id"`
+	AccountGrant    string         `json:"account_grant"`
 }
 
 type FeishuSetting struct {
@@ -355,6 +457,7 @@ type Operation struct {
 	SourceRequestID string `json:"source_request_id"`
 	Action          string `json:"action"`
 	Result          string `json:"result"`
+	UserID          string `json:"user_id"`
 }
 
 type OutboxDeliveryDiagnostic struct {
@@ -418,9 +521,10 @@ type PluginKv struct {
 }
 
 type Prompt struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Body string `json:"body"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Body   string `json:"body"`
+	UserID string `json:"user_id"`
 }
 
 type Provider struct {
@@ -439,6 +543,9 @@ type Provider struct {
 	LegacyRoute  string `json:"legacy_route"`
 	Connection   string `json:"connection"`
 	SessionToken string `json:"session_token"`
+	OwnerID      string `json:"owner_id"`
+	Shareable    int64  `json:"shareable"`
+	BuiltinID    string `json:"builtin_id"`
 }
 
 type Question struct {
@@ -467,15 +574,32 @@ type QuestionMessage struct {
 	QuestionID string `json:"question_id"`
 }
 
+type ReservedRunner struct {
+	ID string `json:"id"`
+}
+
+type ResourceGrant struct {
+	ID         int64         `json:"id"`
+	Kind       string        `json:"kind"`
+	ResourceID string        `json:"resource_id"`
+	UserID     string        `json:"user_id"`
+	GrantedBy  string        `json:"granted_by"`
+	CreatedAt  int64         `json:"created_at"`
+	RevokedAt  sql.NullInt64 `json:"revoked_at"`
+}
+
 type Runner struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Kind        string `json:"kind"`
-	Config      string `json:"config"`
-	Secret      string `json:"secret"`
-	CreatedAt   int64  `json:"created_at"`
-	UpdatedAt   int64  `json:"updated_at"`
-	Description string `json:"description"`
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	Kind            string `json:"kind"`
+	Config          string `json:"config"`
+	Secret          string `json:"secret"`
+	CreatedAt       int64  `json:"created_at"`
+	UpdatedAt       int64  `json:"updated_at"`
+	Description     string `json:"description"`
+	OwnerID         string `json:"owner_id"`
+	Shareable       int64  `json:"shareable"`
+	CleanupRequired int64  `json:"cleanup_required"`
 }
 
 type RunnerPairing struct {
@@ -502,6 +626,7 @@ type Session struct {
 	ParentID      sql.NullInt64 `json:"parent_id"`
 	RunnerID      string        `json:"runner_id"`
 	SeenAt        int64         `json:"seen_at"`
+	UserID        string        `json:"user_id"`
 }
 
 type SessionAction struct {
@@ -548,6 +673,7 @@ type Submission struct {
 	ReportedFinal   int64          `json:"reported_final"`
 	Source          string         `json:"source"`
 	SessionSenderID sql.NullInt64  `json:"session_sender_id"`
+	UserID          string         `json:"user_id"`
 }
 
 type SubscriptionArticle struct {
@@ -594,6 +720,14 @@ type Task struct {
 	NextCheckAt          sql.NullInt64 `json:"next_check_at"`
 	AttentionReason      string        `json:"attention_reason"`
 	AcceptanceResult     string        `json:"acceptance_result"`
+	UserID               string        `json:"user_id"`
+}
+
+type TaskDeliveryGrant struct {
+	TaskID     string `json:"task_id"`
+	UserID     string `json:"user_id"`
+	Generation int64  `json:"generation"`
+	Grant      string `json:"grant"`
 }
 
 type TaskEntry struct {
@@ -621,6 +755,7 @@ type TaskInput struct {
 	SubmissionID string `json:"submission_id"`
 	TaskID       string `json:"task_id"`
 	Generation   int64  `json:"generation"`
+	UserID       string `json:"user_id"`
 }
 
 type TaskNumber struct {
@@ -658,6 +793,7 @@ type TaskSession struct {
 	TaskID    string `json:"task_id"`
 	SessionID int64  `json:"session_id"`
 	LinkedAt  int64  `json:"linked_at"`
+	UserID    string `json:"user_id"`
 }
 
 type TelegramAlbumMember struct {
@@ -718,6 +854,8 @@ type TelegramManagedSetup struct {
 	OwnerID       int64         `json:"owner_id"`
 	TelegramBotID sql.NullInt64 `json:"telegram_bot_id"`
 	State         string        `json:"state"`
+	AppUserID     string        `json:"app_user_id"`
+	AppAuthEpoch  int64         `json:"app_auth_epoch"`
 }
 
 type TelegramManager struct {
@@ -741,6 +879,27 @@ type TelegramSetting struct {
 	Options        string `json:"options"`
 	WebhookUrl     string `json:"webhook_url"`
 	WebhookSecret  string `json:"webhook_secret"`
+}
+
+type User struct {
+	ID           string        `json:"id"`
+	Name         string        `json:"name"`
+	Role         string        `json:"role"`
+	DefaultBotID string        `json:"default_bot_id"`
+	DisabledAt   sql.NullInt64 `json:"disabled_at"`
+	CreatedAt    int64         `json:"created_at"`
+	AuthEpoch    int64         `json:"auth_epoch"`
+}
+
+type UserToken struct {
+	Digest        []byte        `json:"digest"`
+	UserID        string        `json:"user_id"`
+	CreatedAt     int64         `json:"created_at"`
+	RevokedAt     sql.NullInt64 `json:"revoked_at"`
+	AuthEpoch     int64         `json:"auth_epoch"`
+	ExpiresAt     sql.NullInt64 `json:"expires_at"`
+	DeviceSession int64         `json:"device_session"`
+	Configured    int64         `json:"configured"`
 }
 
 type VaultEntry struct {

@@ -97,22 +97,23 @@ func (q *Queries) ListTaskEntries(ctx context.Context, taskID string) ([]TaskEnt
 }
 
 const listTasks = `-- name: ListTasks :many
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, CAST(EXISTS (SELECT 1 FROM task_inputs i
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.user_id, CAST(EXISTS (SELECT 1 FROM task_inputs i
   WHERE i.task_id = t.id AND i.generation = t.generation) AS INTEGER) AS has_inputs
 FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
-WHERE (t.status NOT IN ('done', 'cancelled') OR ?1)
-  AND (CAST(?2 AS TEXT) = '' OR t.assignee_bot_id = ?2)
-  AND (CAST(?3 AS TEXT) = '' OR t.number IN (SELECT value FROM json_each(?3)))
-  AND (CAST(?4 AS TEXT) = '' OR t.status = ?4)
-  AND (?5 IS NULL OR (t.status = 'in_review') = CAST(?5 AS INTEGER))
-  AND (CAST(?6 AS TEXT) = '' OR EXISTS (
+WHERE t.user_id=?1 AND (t.status NOT IN ('done', 'cancelled') OR ?2)
+  AND (CAST(?3 AS TEXT) = '' OR t.assignee_bot_id = ?3)
+  AND (CAST(?4 AS TEXT) = '' OR t.number IN (SELECT value FROM json_each(?4)))
+  AND (CAST(?5 AS TEXT) = '' OR t.status = ?5)
+  AND (?6 IS NULL OR (t.status = 'in_review') = CAST(?6 AS INTEGER))
+  AND (CAST(?7 AS TEXT) = '' OR EXISTS (
     SELECT 1 FROM task_objects o WHERE o.task_id = t.id
-    AND (o.namespace = ?6 OR instr(o.namespace, ?6 || '/') = 1)
+    AND (o.namespace = ?7 OR instr(o.namespace, ?7 || '/') = 1)
   ))
 ORDER BY t.updated_at DESC, t.id DESC
 `
 
 type ListTasksParams struct {
+	UserID        string `json:"user_id"`
 	IncludeClosed any    `json:"include_closed"`
 	BotID         string `json:"bot_id"`
 	Keys          string `json:"keys"`
@@ -128,6 +129,7 @@ type ListTasksRow struct {
 
 func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]ListTasksRow, error) {
 	rows, err := q.db.QueryContext(ctx, listTasks,
+		arg.UserID,
 		arg.IncludeClosed,
 		arg.BotID,
 		arg.Keys,
@@ -161,6 +163,7 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]ListTas
 			&i.Task.NextCheckAt,
 			&i.Task.AttentionReason,
 			&i.Task.AcceptanceResult,
+			&i.Task.UserID,
 			&i.HasInputs,
 		); err != nil {
 			return nil, err
@@ -221,7 +224,7 @@ SELECT t.number, t.title, t.status, t.assignee_bot_id, a.name AS bot_name, t.upd
   CAST(coalesce(t.responsible_session_id, (
     SELECT s.session_id FROM task_inputs i JOIN submissions s ON s.id = i.submission_id
     JOIN sessions c ON c.id = s.session_id
-    WHERE i.task_id = t.id AND s.source = 'task' AND c.bot_id = t.assignee_bot_id
+    WHERE i.task_id = t.id AND s.user_id = t.user_id AND c.user_id = t.user_id AND s.source = 'task' AND c.bot_id = t.assignee_bot_id
     ORDER BY i.generation DESC, s.created_at DESC LIMIT 1
   ), 0) AS INTEGER) AS delivery_id,
   -- Match Work.State: live inputs and processes precede attention, then blockers.
@@ -246,12 +249,13 @@ SELECT t.number, t.title, t.status, t.assignee_bot_id, a.name AS bot_name, t.upd
     )
   ) AS INTEGER) AS needs_attention
 FROM tasks t JOIN bots a ON a.id=t.assignee_bot_id
-WHERE (CAST(?1 AS INTEGER) = 0 OR t.status IN ('in_progress','in_review'))
-  AND (CAST(?2 AS TEXT)='' OR t.assignee_bot_id=?2)
+WHERE t.user_id = ?1 AND (CAST(?2 AS INTEGER) = 0 OR t.status IN ('in_progress','in_review'))
+  AND (CAST(?3 AS TEXT)='' OR t.assignee_bot_id=?3)
 ORDER BY t.updated_at DESC, t.id DESC
 `
 
 type ListWorkTasksParams struct {
+	UserID     string `json:"user_id"`
 	ActiveOnly int64  `json:"active_only"`
 	BotID      string `json:"bot_id"`
 }
@@ -279,7 +283,7 @@ type ListWorkTasksRow struct {
 // A Task wake proves delivery after the responsibility fence. Other links
 // (including worker Sessions) must keep their own rows.
 func (q *Queries) ListWorkTasks(ctx context.Context, arg ListWorkTasksParams) ([]ListWorkTasksRow, error) {
-	rows, err := q.db.QueryContext(ctx, listWorkTasks, arg.ActiveOnly, arg.BotID)
+	rows, err := q.db.QueryContext(ctx, listWorkTasks, arg.UserID, arg.ActiveOnly, arg.BotID)
 	if err != nil {
 		return nil, err
 	}
@@ -343,7 +347,7 @@ func (q *Queries) PlanQuestionClosed(ctx context.Context, arg PlanQuestionClosed
 
 const updateTaskRoles = `-- name: UpdateTaskRoles :one
 UPDATE tasks SET assignee_bot_id = ?1
-WHERE id = ?2 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result
+WHERE id = ?2 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, user_id
 `
 
 type UpdateTaskRolesParams struct {
@@ -373,6 +377,7 @@ func (q *Queries) UpdateTaskRoles(ctx context.Context, arg UpdateTaskRolesParams
 		&i.NextCheckAt,
 		&i.AttentionReason,
 		&i.AcceptanceResult,
+		&i.UserID,
 	)
 	return i, err
 }

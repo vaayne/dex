@@ -46,10 +46,11 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
       state.data?.runners.some((env) => env.kind === "runner") ? sampleInterval : false,
   });
 
-  const docker = useDockerRunners(foreground);
   const healthQuery = useQuery(getHealthOptions());
-  const botsQuery = useQuery(listBotsOptions());
-  const sshConfigQuery = useQuery(discoverSshConfigOptions());
+  const hostControls = healthQuery.data?.role === "admin";
+  const docker = useDockerRunners(foreground && hostControls);
+  const botsQuery = useQuery({ ...listBotsOptions(), enabled: hostControls });
+  const sshConfigQuery = useQuery({ ...discoverSshConfigOptions(), enabled: hostControls });
 
   const [selection, select] = useState<Selection | null>(
     desktopRunnerId ? { id: desktopRunnerId, action: "desktop" } : null,
@@ -115,12 +116,13 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
         <Failure title="Could not load Runners" error={query.error} retry={() => void query.refetch()} />
       ) : (
         <>
-          {docker.hosts.data !== undefined ? (
+          {!hostControls || docker.hosts.data !== undefined ? (
             <MachineList
+              includeLocal={hostControls}
               foreground={foreground}
               filter={filter}
               onFilterChange={setFilter}
-              runners={machines}
+              runners={hostControls ? machines : envs}
               observedAt={query.dataUpdatedAt}
               bots={usersByEnv}
               version={serverVersion}
@@ -198,17 +200,21 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
               </Panel>
             </section>
           ) : null}
-          <DockerRunners data={docker} />
-          <div className="mt-4">
-            <RunnerPreviews />
-          </div>
+          {hostControls ? (
+            <>
+              <DockerRunners data={docker} />
+              <div className="mt-4">
+                <RunnerPreviews />
+              </div>
+            </>
+          ) : null}
           {selectedId && selectedId !== "local" && !selected ? (
             <p className="mt-3 text-sm text-muted-foreground">No Runner with that ID.</p>
           ) : null}
         </>
       )}
 
-      {selectedId === "local" ? (
+      {selectedId === "local" && hostControls ? (
         <SettingsDrawer title="Local desktop" onClose={close} footer={null}>
           <RunnerDesktop runnerId="local" runnerName="Local" online autoOpen />
         </SettingsDrawer>

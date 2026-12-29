@@ -34,6 +34,15 @@ func (s *Service) freezeTaskWake(ctx context.Context, id string, prepared []engi
 	if current.Source != db.SourceTask {
 		return "", fmt.Errorf("pending input is not a Task wake: %w", sql.ErrNoRows)
 	}
+	if s.accountTasks != nil {
+		conv, err := q.GetSession(ctx, current.SessionID)
+		if err != nil {
+			return "", err
+		}
+		if _, err := s.accountTasks.Check(ctx, q, conv, id); err != nil {
+			return "", err
+		}
+	}
 	if current.AdmittedAt.Valid {
 		return current.Content, nil
 	}

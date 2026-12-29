@@ -36,17 +36,17 @@ func openTools(t *testing.T) (*Service, *sql.DB) {
 		(4, 'other', 'chat:child', 4, 1, 1), (5, 'assignee', 'chat:top', 5, 1, NULL), (6, 'reviewer', 'chat:top', 6, 1, NULL)`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, content, status, created_at, source, origin) VALUES
-		('user', 1, 'x', 'pending', 1, 'user', 'web'),
-		('result', 1, 'x', 'done', 1, 'child', ''),
-		('wake', 1, 'x', 'done', 1, 'task', ''),
-		('system-wake', 1, 'x', 'done', 1, 'wake', 'web'),
-		('reviewer-user', 2, 'x', 'done', 1, 'user', 'web'),
-		('reviewer-wake', 2, 'x', 'done', 1, 'task', ''),
-		('other-user', 3, 'x', 'done', 1, 'user', 'web'),
-		('child-user', 4, 'x', 'done', 1, 'user', 'web'),
-		('session-user', 5, 'x', 'done', 1, 'user', 'web'),
-		('reviewer-session-user', 6, 'x', 'done', 1, 'user', 'web')`); err != nil {
+	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (user_id, id, session_id, content, status, created_at, source, origin) VALUES
+		('owner', 'user', 1, 'x', 'pending', 1, 'user', 'web'),
+		('owner', 'result', 1, 'x', 'done', 1, 'child', ''),
+		('owner', 'wake', 1, 'x', 'done', 1, 'task', ''),
+		('owner', 'system-wake', 1, 'x', 'done', 1, 'wake', 'web'),
+		('owner', 'reviewer-user', 2, 'x', 'done', 1, 'user', 'web'),
+		('owner', 'reviewer-wake', 2, 'x', 'done', 1, 'task', ''),
+		('owner', 'other-user', 3, 'x', 'done', 1, 'user', 'web'),
+		('owner', 'child-user', 4, 'x', 'done', 1, 'user', 'web'),
+		('owner', 'session-user', 5, 'x', 'done', 1, 'user', 'web'),
+		('owner', 'reviewer-session-user', 6, 'x', 'done', 1, 'user', 'web')`); err != nil {
 		t.Fatal(err)
 	}
 	s := New(conn)

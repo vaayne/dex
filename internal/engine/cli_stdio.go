@@ -79,7 +79,9 @@ type CLITurnHooks struct {
 	OnInstructions   func(string)
 	OnForkAnchor     func(string)
 	OnLiveChange     func()
-	Revoke           func()
+	// Authorize revalidates an account turn before launch and before accepting Runner output.
+	Authorize func(context.Context) error
+	Revoke    func()
 }
 
 // PromptCLI runs one prompt through dex-oar. The caller claims the turn before

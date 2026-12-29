@@ -55,7 +55,7 @@ func TestUserSessionCompactQueuesForAfterTheTurn(t *testing.T) {
 		t.Fatalf("the action did not run: %+v, %v", rows, err)
 	}
 	// The compaction is the one of the durable operation key of this action.
-	receipt, err := r.q.GetOperation(t.Context(), "bot/compact-1")
+	receipt, err := r.q.GetOperation(t.Context(), sqlc.GetOperationParams{UserID: "owner", Key: "bot/compact-1"})
 	if err != nil || receipt.Action != actionCompact || receipt.SessionID != parent {
 		t.Fatalf("compaction receipt: %+v, %v", receipt, err)
 	}

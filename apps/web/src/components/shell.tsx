@@ -156,6 +156,7 @@ export function Shell() {
 
 function WorkspaceShell({ thinShell }: { thinShell: boolean }) {
   const navigation = useNavigationModel();
+  useChangeStream(true);
 
   useEffect(() => {
     return scheduleWorkspaceWarmup(queryClient, {
@@ -169,7 +170,7 @@ function WorkspaceShell({ thinShell }: { thinShell: boolean }) {
     <NavigationContext.Provider value={navigation}>
       <QuotaScope>
         <WorkProvider>
-          <FullShell thinShell={thinShell} />
+          <FullShell thinShell={thinShell} hostControls={navigation.hostControls} />
         </WorkProvider>
       </QuotaScope>
     </NavigationContext.Provider>
@@ -266,8 +267,7 @@ function useSoftKeyboardOpen(phone: boolean) {
   return nativeHeight > 0 || (phone && browserKeyboard);
 }
 
-function FullShell({ thinShell }: { thinShell: boolean }) {
-  useChangeStream();
+function FullShell({ thinShell, hostControls }: { thinShell: boolean; hostControls: boolean }) {
   useSystemTheme(thinShell);
   const nativeNav = useNativeNav();
   const host = useHostCapabilities();
@@ -470,7 +470,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
         setCreatingBot(true);
         break;
       case "quota":
-        openQuota();
+        if (hostControls) openQuota();
         break;
     }
   });

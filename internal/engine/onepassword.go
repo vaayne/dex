@@ -33,6 +33,14 @@ func (o OnePassword) apply(env map[string]string) {
 	}
 }
 
+// HostCommandEnv supplies the login environment and live host credentials to
+// an authorized local command.
+func (a *Bots) HostCommandEnv(ctx context.Context, credentials OnePassword) map[string]string {
+	vars, _ := a.env.load(ctx)
+	credentials.apply(vars)
+	return vars
+}
+
 // findOp returns the path of the op executable in the PATH of env, or "".
 func findOp(env map[string]string) string {
 	for _, dir := range filepath.SplitList(env["PATH"]) {

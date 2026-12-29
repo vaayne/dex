@@ -445,7 +445,7 @@ function Footer({
   showHints?: boolean;
   children?: ReactNode;
 }) {
-  const { errors } = useNavigation();
+  const { errors, hostControls } = useNavigation();
   const label = `${errors} ${errors === 1 ? "provider needs" : "providers need"} attention`;
   const settingsLabel = errors ? `Settings, ${label}` : "Settings";
 
@@ -471,7 +471,7 @@ function Footer({
             : "border-t border-border p-2",
       )}
     >
-      <QuotaButton compact={compact} />
+      {hostControls ? <QuotaButton compact={compact} /> : null}
       {children}
       <Link
         to="/settings"

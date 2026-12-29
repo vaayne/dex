@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 
@@ -9,7 +10,7 @@ import (
 )
 
 func (h *handler) ListHeldEvents(ctx context.Context, _ api.ListHeldEventsRequestObject) (api.ListHeldEventsResponseObject, error) {
-	rows, err := h.Events.ListHeld(ctx)
+	rows, err := h.Events.ListUserHeld(ctx, cmp.Or(accountID(ctx), "owner"))
 	if err != nil {
 		return nil, err
 	}
@@ -39,14 +40,14 @@ func (h *handler) ListHeldEvents(ctx context.Context, _ api.ListHeldEventsReques
 }
 
 func (h *handler) AttachHeldEvent(ctx context.Context, req api.AttachHeldEventRequestObject) (api.AttachHeldEventResponseObject, error) {
-	if err := h.Events.AttachHeld(ctx, req.EventId, req.Body.BotId, req.Body.TaskId); err != nil {
+	if err := h.Events.AttachUserHeld(ctx, cmp.Or(accountID(ctx), "owner"), req.EventId, req.Body.BotId, req.Body.TaskId); err != nil {
 		return nil, taskError(err)
 	}
 	return api.AttachHeldEvent204Response{}, nil
 }
 
 func (h *handler) DismissHeldEvent(ctx context.Context, req api.DismissHeldEventRequestObject) (api.DismissHeldEventResponseObject, error) {
-	if err := h.Events.DismissHeld(ctx, req.EventId); err != nil {
+	if err := h.Events.DismissUserHeld(ctx, cmp.Or(accountID(ctx), "owner"), req.EventId); err != nil {
 		return nil, err
 	}
 	return api.DismissHeldEvent204Response{}, nil

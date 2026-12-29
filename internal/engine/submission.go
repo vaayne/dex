@@ -48,6 +48,52 @@ func (s *Submission) Wait(ctx context.Context) (Outcome, error) {
 	}
 }
 
+// RecordUnansweredInput retains unadmitted input in history without starting a turn.
+func (a *Bots) RecordUnansweredInput(ctx context.Context, ref Ref, input Input, at int64, reason string) error {
+	conversation, release, err := a.acquireConversation(ctx, ref, false)
+	if err != nil {
+		return err
+	}
+	defer release()
+	_, err = conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
+		record, err := tx.SubmissionByRequest(conversation.ID(), input.RequestID)
+		if err != nil || record != nil && record.Entry != nil {
+			return nil, err
+		}
+		if record != nil {
+			// Cold recovery removed this queued native receipt before resume.
+			key := fmt.Sprintf("%d/%s", conversation.ID(), input.RequestID)
+			doc, err := tx.Document(durable.DocumentAddress{
+				Kind: withdrawnInputs.Kind, Scope: durable.DocumentRecordScope{Kind: durable.ScopeSession}, Key: &key,
+			}, withdrawnInputs)
+			if err != nil || doc.Has("projected") {
+				return nil, err
+			}
+			if err := doc.Set("projected", true); err != nil {
+				return nil, err
+			}
+		}
+		data, err := durable.ToJSONValue(inputMetadata{
+			Kind: "message", RequestID: input.RequestID, Content: input.Content, At: at,
+			Origin: "web", Attachments: input.Attachments, Reason: reason,
+		})
+		if err != nil {
+			return nil, err
+		}
+		entry, err := tx.AppendEntry(conversation.ID(), durable.EntryDraft{Kind: "dex.unanswered", Data: data})
+		if err != nil || record != nil {
+			return nil, err
+		}
+		_, err = tx.CreateSubmission(durable.SubmissionCreate{
+			ConversationID: conversation.ID(), RequestID: &input.RequestID,
+			Type: durable.SubmissionTypeInput, Status: durable.SubmissionUnanswered,
+			Entry: &entry.ID, Reason: &reason,
+		})
+		return nil, err
+	})
+	return err
+}
+
 func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, error) {
 	if input.RequestID == "" {
 		return nil, fmt.Errorf("%w: request ID is required", ErrInvalidInput)
@@ -127,6 +173,9 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 		if err != nil {
 			return nil, err
 		}
+		if a.config.ChatClient != nil && !input.CLI && a.hostExec && (input.RunnerID == "" || input.RunnerID == runner.LocalID) {
+			input.Instructions = a.files(ref.BotID, nil).instructionsContext(ctx, input.Cwd, input.Instructions)
+		}
 		slow.Stop()
 		slow = warnSlow(ref, "native_admit")
 		kind := inputEntryKind(input)
@@ -136,6 +185,13 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 		_, err = conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
 			if input.BeforeAdmission != nil {
 				if err := input.BeforeAdmission(ctx); err != nil {
+					return nil, err
+				}
+			}
+			// A Task attention receipt carries its own generation grant. It must
+			// neither join a queued user turn nor take that turn's grant.
+			if input.TaskAttention {
+				if err := checkIdleIn(tx, conversation.ID()); err != nil {
 					return nil, err
 				}
 			}
@@ -208,7 +264,7 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 				}
 				input.Content = content
 			}
-			metadata := inputMetadata{RequestID: input.RequestID, Content: input.Content, HasTask: input.TaskContext != "", HasSuffix: input.ModelSuffix != "", Kind: input.Kind, Origin: input.Origin, Source: input.Source, Attachments: input.Attachments, Title: input.Title}
+			metadata := inputMetadata{RequestID: input.RequestID, ChatGrant: input.ChatGrant, Content: input.Content, HasTask: input.TaskContext != "", HasSuffix: input.ModelSuffix != "", Kind: input.Kind, Origin: input.Origin, Source: input.Source, Attachments: input.Attachments, Title: input.Title}
 			if input.CLI {
 				metadata.CLI = &CLITarget{
 					Model: input.Model, CliRunnerID: input.CLIRunnerID, RunnerID: input.RunnerID, Cwd: input.Cwd,
@@ -244,6 +300,48 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 }
 
 func (a *Bots) prepareInput(ctx context.Context, ref Ref, input *Input) (string, error) {
+	if a.config.ChatClient != nil {
+		webMessage := input.Kind == "message" && input.Origin == "web"
+		deliveryWake := input.Kind == "task_wake" && input.TaskDelivery && input.Origin == "" &&
+			input.ChatGrant != "" && input.BeforeAdmission != nil && input.RefreshContent != nil
+		taskAttention := input.Kind == "wake" && input.TaskAttention && input.Origin == IndependentRequestOrigin+input.RequestID &&
+			input.ChatGrant != "" && input.BeforeAdmission != nil && len(input.Attachments) == 0
+		automation := input.Kind == "message" && input.Origin == "automation" &&
+			input.ChatGrant != "" && input.BeforeAdmission != nil
+		event := input.Kind == "message" && eventExtension(input.Origin) != "" && input.ChatGrant != "" && input.BeforeAdmission != nil
+		dreamInput := input.Kind == "message" && input.Origin == "dream" &&
+			input.Source == "dex:"+ref.BotID+"/dream/"+input.RequestID && input.ChatGrant != "" &&
+			input.BeforeAdmission != nil && len(input.Attachments) == 0
+		channel := input.Kind == "message" && input.AccountChannel && input.ChatGrant != "" && input.BeforeAdmission != nil
+		monitor := input.Kind == "wake" && input.AccountMonitor && input.ChatGrant != "" && input.BeforeAdmission != nil && len(input.Attachments) == 0
+		sessionTurn := (input.Kind == "session_result" || input.Kind == "wake" || (input.Kind == "message" && (input.Child || strings.HasPrefix(input.Origin, IndependentRequestOrigin)))) &&
+			input.ChatGrant != "" && input.BeforeAdmission != nil
+		if input.CLI {
+			if (!webMessage && !monitor && !dreamInput && !sessionTurn && !automation && !deliveryWake && !event && !channel) || a.config.CLITurn == nil || input.BeforeAdmission == nil ||
+				input.ChatGrant == "" || input.RunnerID == "" ||
+				input.RunnerID != runner.LocalID && input.Cwd == "" || len(input.Attachments) != 0 || input.WhenBusy == "steer" {
+				return "", ErrInvalidInput
+			}
+			if input.Model.ModelID == "" || !a.Catalog.IsCLI(input.Model.Provider) {
+				return "", ErrNoModel
+			}
+			return "", a.Catalog.ModelReady(input.Model.Provider)
+		}
+		if ((!a.hostExec || input.ChatGrant == "" || input.BeforeAdmission == nil) && (input.RunnerID != "" || input.Cwd != "")) ||
+			(!webMessage && !deliveryWake && !taskAttention && !automation && !event && !channel && !monitor && !dreamInput && !sessionTurn) {
+			return "", ErrInvalidInput
+		}
+		if input.Model.ModelID == "" {
+			return "", ErrNoModel
+		}
+		if err := a.Catalog.ModelReady(input.Model.Provider); err != nil {
+			return "", err
+		}
+		if len(input.Attachments) != 0 && a.config.ExecEnv != nil {
+			return filepath.Join(a.config.DataDir, "agents", ref.BotID, "workspace"), nil
+		}
+		return "", nil
+	}
 	if eventExtension(input.Origin) != "" {
 		if len(input.Attachments) != 0 {
 			return "", fmt.Errorf("%w: event inputs do not accept workspace attachments", ErrInvalidInput)
@@ -251,7 +349,13 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, input *Input) (string,
 		if input.Model.ModelID == "" {
 			return "", ErrNoModel
 		}
-		return "", a.Catalog.ModelReady(input.Model.Provider)
+		if err := a.Catalog.ModelReady(input.Model.Provider); err != nil {
+			return "", err
+		}
+		if len(input.Attachments) != 0 && a.config.ExecEnv != nil {
+			return filepath.Join(a.config.DataDir, "agents", ref.BotID, "workspace"), nil
+		}
+		return "", nil
 	}
 	if input.CLI {
 		switch input.Kind {
@@ -354,20 +458,28 @@ func (a *Bots) stageAttachments(ctx context.Context, botID string, h runner.Hand
 
 // independentRunIn checks the first placed input, which owns the run's reply.
 func independentRunIn(tx durable.Tx, id durable.ConversationID) (bool, error) {
+	first, err := activeInputIn(tx, id)
+	return strings.HasPrefix(first.Origin, IndependentRequestOrigin), err
+}
+
+func activeInputIn(tx durable.Tx, id durable.ConversationID) (inputMetadata, error) {
 	doc, err := durable.TxDoc[harness.LiveState](tx, harness.LiveDoc, id)
 	if err != nil {
-		return false, err
+		return inputMetadata{}, err
 	}
 	state, err := durable.DecodeDoc[harness.LiveState](doc.Snapshot())
 	if err != nil || state.Run == nil || len(state.Run.Inputs) == 0 {
-		return false, err
+		return inputMetadata{}, err
 	}
 	first, err := tx.Submission(state.Run.Inputs[0])
 	if err != nil || first == nil || first.Entry == nil {
-		return false, err
+		return inputMetadata{}, err
 	}
 	entry, err := tx.Entry(*first.Entry)
-	return entry != nil && strings.HasPrefix(metadata(entry.Data).Origin, IndependentRequestOrigin), err
+	if err != nil || entry == nil {
+		return inputMetadata{}, err
+	}
+	return metadata(entry.Data), nil
 }
 
 // configureAdmission commits tool selection with the input it authorizes.
@@ -379,6 +491,11 @@ func (a *Bots) configureAdmission(tx durable.Tx, id durable.ConversationID, inpu
 	state, err := durable.DecodeDoc[harness.AgentState](doc.Snapshot())
 	if err != nil {
 		return err
+	}
+	if a.config.ChatClient != nil {
+		if err := checkWakeModelIn(tx, id, state.Model, input.Model); err != nil {
+			return err
+		}
 	}
 	role := eventExtension(input.Origin)
 	previousRole := storedEventExtension(&state)
@@ -407,10 +524,23 @@ func (a *Bots) configureAdmission(tx durable.Tx, id durable.ConversationID, inpu
 	}
 	switch role {
 	case EventReportToolsExtension:
+		if a.config.ChatClient != nil {
+			change.Extensions = harness.SetTo(harness.ExtensionChange{
+				List: extensionNames([]string{"account-chat-grant", EventToolsExtension, role}),
+			})
+			break
+		}
 		report := eventReportTools()
 		change.Extensions, change.Tools = report.Extensions, report.Tools
 	case EventToolsExtension, EventResearchToolsExtension:
-		change.Extensions = harness.SetTo(harness.ExtensionChange{List: extensionNames([]string{"local-compaction", role})})
+		builtins := []string{"local-compaction", role}
+		if a.config.ChatClient != nil {
+			builtins = []string{"account-chat-grant", role}
+			if role == EventResearchToolsExtension {
+				builtins = append(builtins, EventToolsExtension)
+			}
+		}
+		change.Extensions = harness.SetTo(harness.ExtensionChange{List: extensionNames(builtins)})
 	default:
 		if previousRole != "" || wasCLI || len(edit.Add) > 0 || len(edit.Remove) > 0 {
 			change.Extensions = harness.SetTo(harness.ExtensionChange{Edit: edit.native()})
@@ -426,15 +556,21 @@ func (a *Bots) clearMissingThinking(input *Input) {
 	}
 }
 
-// An action keeps the saved selection unless it switches from CLI.
-func (a *Bots) configureAPI(ctx context.Context, ref Ref, conversation harness.Conversation, input Input) error {
-	defer warnSlow(ref, "configure_api").Stop()
-	a.clearMissingThinking(&input)
-	change := a.botChange(ctx, ref, input.Options)
-	edit := a.inputExtensionEdit(input, a.pluginExtensions(ref.BotID))
-	id := conversation.ID()
-	_, err := conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
-		doc, err := durable.TxDoc[harness.AgentState](tx, harness.AgentDoc, id)
+// CheckWakeModelBusy reports ErrBusy when an active Task attention wake holds a different model.
+func (a *Bots) CheckWakeModelBusy(ctx context.Context, ref Ref, model ModelRef) error {
+	if ref.ID == 0 || model.ModelID == "" {
+		return nil
+	}
+	conversation, release, err := a.acquireConversation(ctx, ref, false)
+	if errors.Is(err, ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer release()
+	_, err = conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
+		doc, err := durable.TxDoc[harness.AgentState](tx, harness.AgentDoc, conversation.ID())
 		if err != nil {
 			return nil, err
 		}
@@ -442,15 +578,59 @@ func (a *Bots) configureAPI(ctx context.Context, ref Ref, conversation harness.C
 		if err != nil {
 			return nil, err
 		}
-		if hasCLIExtension(&state) {
-			change.Extensions = harness.SetTo(harness.ExtensionChange{Edit: edit.native()})
-			if err := checkIdleIn(tx, id); err != nil {
-				return nil, err
-			}
-		}
-		return nil, harness.Configure(tx, id, change)
+		return nil, checkWakeModelIn(tx, conversation.ID(), state.Model, model)
 	})
 	return err
+}
+
+// A separate Task attention turn can only request its pinned model.
+func checkWakeModelIn(tx durable.Tx, id durable.ConversationID, current *durable.ModelRef, model ModelRef) error {
+	if current == nil || current.Provider == model.Provider && current.ModelID == model.ModelID {
+		return nil
+	}
+	first, err := activeInputIn(tx, id)
+	if err != nil {
+		return err
+	}
+	if first.Kind == "wake" && first.ChatGrant != "" && first.Origin == IndependentRequestOrigin+first.RequestID {
+		return ErrBusy
+	}
+	return nil
+}
+
+// An action keeps the saved selection unless it switches from CLI.
+func (a *Bots) configureAPI(ctx context.Context, ref Ref, conversation harness.Conversation, input Input) error {
+	defer warnSlow(ref, "configure_api").Stop()
+	a.clearMissingThinking(&input)
+	change := a.botChange(ctx, ref, input.Options)
+	edit := a.inputExtensionEdit(input, a.pluginExtensions(ref.BotID))
+	_, err := conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
+		return nil, configureAPIIn(tx, conversation.ID(), input, change, edit)
+	})
+	return err
+}
+
+func configureAPIIn(tx durable.Tx, id durable.ConversationID, input Input, change harness.AgentChange, edit ExtensionEdit) error {
+	doc, err := durable.TxDoc[harness.AgentState](tx, harness.AgentDoc, id)
+	if err != nil {
+		return err
+	}
+	state, err := durable.DecodeDoc[harness.AgentState](doc.Snapshot())
+	if err != nil {
+		return err
+	}
+	if input.ChatGrant != "" {
+		if err := checkWakeModelIn(tx, id, state.Model, input.Model); err != nil {
+			return err
+		}
+	}
+	if hasCLIExtension(&state) {
+		if err := checkIdleIn(tx, id); err != nil {
+			return err
+		}
+		change.Extensions = harness.SetTo(harness.ExtensionChange{Edit: edit.native()})
+	}
+	return harness.Configure(tx, id, change)
 }
 
 func (a *Bots) settleSubmission(ctx context.Context, ref Ref, conversation harness.Conversation, input Input, native durable.Submission) *Submission {
@@ -472,6 +652,11 @@ func (a *Bots) settleSubmission(ctx context.Context, ref Ref, conversation harne
 			result.outcome = Outcome{Status: string(settled.Status)}
 			if settled.Reason != nil {
 				result.outcome.Reason = *settled.Reason
+			}
+			if input.CLI {
+				if v, ok := a.cliFailures.LoadAndDelete(input.RequestID); ok {
+					result.outcome.CLIFailure, _ = v.(string)
+				}
 			}
 			if settled.Status == durable.SubmissionDone && settled.Answer == nil {
 				result.err = errors.New("completed native input has no answer")

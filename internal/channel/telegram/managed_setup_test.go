@@ -24,7 +24,7 @@ func TestUserDoesNotKeepAnUncommittedTelegramManagerCredential(t *testing.T) {
 	}))
 	t.Cleanup(api.Close)
 	s := telegram.NewSetup(q, conn, new(sync.Mutex), api.URL, store, nil, nil)
-	if err := s.SetManager(ctx, "456:old"); err != nil {
+	if err := s.SetManager(ctx, "owner", "456:old"); err != nil {
 		t.Fatal(err)
 	}
 	oldRef, err := q.TelegramManagerCredential(ctx)
@@ -36,7 +36,7 @@ func TestUserDoesNotKeepAnUncommittedTelegramManagerCredential(t *testing.T) {
 		BEGIN SELECT RAISE(ABORT, NEW.credential_ref); END`); err != nil {
 		t.Fatal(err)
 	}
-	saveErr := s.SetManager(ctx, "456:new")
+	saveErr := s.SetManager(ctx, "owner", "456:new")
 	if saveErr == nil {
 		t.Fatal("expected the replacement to fail")
 	}

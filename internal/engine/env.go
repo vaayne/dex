@@ -6,7 +6,9 @@ import (
 	"maps"
 	"time"
 
+	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/harness/durable"
+	"github.com/vaayne/dex/harness/env"
 	"github.com/vaayne/dex/harness/tools"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/vault"
@@ -34,6 +36,93 @@ type bashEnvKey struct{}
 // toolSessionEnvKey lets an explicitly targeted runner tool reuse the same
 // bash environment preparation as the session-bound coding tools.
 type toolSessionEnvKey struct{}
+
+type hostToolAPI struct {
+	durable.ToolExecutionAPI
+	execution env.ExecutionEnv
+}
+
+func (a hostToolAPI) Env() env.ExecutionEnv { return a.execution }
+
+// AccountBash requires the originating turn's authorization before opening the host.
+func AccountBash(runtime string, authorize func(context.Context, TaskContext, map[string]string, bool) (env.ExecutionEnv, vault.Snapshot, func(), error)) *Extension {
+	tool := tools.CreateBashTool(nil)
+	tool.PrepareArguments = bashDefaultTimeout(600)
+	properties, _ := tool.Parameters["properties"].(map[string]any)
+	properties["env"] = CommandEnvSchema("Environment variables for this call only. Use vault:NAME for secrets.")
+	properties["vault"] = CommandVaultSchema()
+	execute := tool.Execute
+	tool.Execute = func(ctx context.Context, args any, api durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
+		call, err := accountToolContext(ctx, api, runtime, false)
+		if err != nil {
+			return durable.ToolExecutionResult{}, err
+		}
+		input, err := durable.FromJSONValue[map[string]any](args)
+		if err != nil {
+			return durable.ToolExecutionResult{}, err
+		}
+		extra, err := durable.FromJSONValue[map[string]string](input["env"])
+		if err != nil {
+			return durable.ToolExecutionResult{}, err
+		}
+		all, _ := input["vault"].(bool)
+		input = maps.Clone(input)
+		delete(input, "env")
+		delete(input, "vault")
+		execution, secrets, release, err := authorize(ctx, call, extra, all)
+		if err != nil {
+			return durable.ToolExecutionResult{}, err
+		}
+		defer release()
+		if !secrets.HasMask() {
+			return execute(ctx, input, hostToolAPI{ToolExecutionAPI: api, execution: execution})
+		}
+		// Keep raw command output out of the durable progress stream. For direct CLI
+		// calls (api == nil), mask here; native/codemode calls mask at the outer tool
+		// boundary in vaultMaskHooks so codemode scripts can inspect values before redaction.
+		result, err := execute(ctx, input, newRunnerToolAPI(execution, tool))
+		if api == nil {
+			for i, block := range result.Output {
+				if part, ok := block.(ai.TextContent); ok {
+					part.Text = secrets.Mask(part.Text)
+					result.Output[i] = part
+				}
+			}
+			for i := range result.Diagnostics {
+				result.Diagnostics[i].Message = secrets.Mask(result.Diagnostics[i].Message)
+			}
+			if result.HasStructuredOutput {
+				result.StructuredOutput = maskVaultJSON(result.StructuredOutput, secrets)
+			}
+		}
+		return result, err
+	}
+	wrapFile := func(fileTool *durable.ToolRegistration) *durable.ToolRegistration {
+		if fileTool.Name == "write" || fileTool.Name == "edit" {
+			protectSkillTool(fileTool)
+		}
+		run := fileTool.Execute
+		fileTool.Execute = func(ctx context.Context, args any, api durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
+			call, err := accountToolContext(ctx, api, runtime, false)
+			if err != nil {
+				return durable.ToolExecutionResult{}, err
+			}
+			execution, _, release, err := authorize(ctx, call, nil, false)
+			if err != nil {
+				return durable.ToolExecutionResult{}, err
+			}
+			defer release()
+			return run(ctx, args, hostToolAPI{ToolExecutionAPI: api, execution: execution})
+		}
+		return fileTool
+	}
+	return &Extension{Name: "account-host-command", Tools: []*durable.ToolRegistration{
+		tool,
+		wrapFile(tools.CreateReadTool(nil)),
+		wrapFile(tools.CreateWriteTool()),
+		wrapFile(tools.CreateEditTool()),
+	}}
+}
 
 func CommandVaultSchema() map[string]any {
 	return map[string]any{"type": "boolean", "description": "Give the command, its child processes, and the Runner every effective vault secret. Explicit env takes priority. Default: false."}

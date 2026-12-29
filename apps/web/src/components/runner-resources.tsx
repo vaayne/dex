@@ -60,7 +60,7 @@ function rate(n?: number) {
   return n > 0 && n < 5000 ? "<0.01" : (n / 1e6).toFixed(2);
 }
 
-function useMachines(runners: Runner[], observedAt: number, foreground: boolean) {
+function useMachines(runners: Runner[], observedAt: number, foreground: boolean, includeLocal: boolean) {
   const now = Math.max(useNow(), observedAt);
   const [seen, setSeen] = useState({ at: 0, times: new Map<string, number>() });
 
@@ -76,7 +76,7 @@ function useMachines(runners: Runner[], observedAt: number, foreground: boolean)
     setSeen({ at: observedAt, times });
   }
 
-  const hosts: [string, Runner | undefined][] = [["local", undefined]];
+  const hosts: [string, Runner | undefined][] = includeLocal ? [["local", undefined]] : [];
 
   for (const env of runners) if (env.kind === "runner") hosts.push([env.id, env]);
 
@@ -295,6 +295,7 @@ const rules =
 export type MachineFilter = "all" | "issues";
 
 export function MachineList({
+  includeLocal = true,
   foreground,
   filter,
   onFilterChange,
@@ -305,6 +306,7 @@ export function MachineList({
   open,
   test,
 }: {
+  includeLocal?: boolean;
   foreground: boolean;
   filter: MachineFilter;
   onFilterChange: (filter: MachineFilter) => void;
@@ -315,7 +317,7 @@ export function MachineList({
   open: (id: string, action?: "desktop" | "install") => void;
   test: (id: string) => void;
 }) {
-  const hosts = useMachines(runners, observedAt, foreground);
+  const hosts = useMachines(runners, observedAt, foreground, includeLocal);
   const [sort, setSort] = useState("low");
   const [help, setHelp] = useState(false);
   const [selected, setSelected] = useState<string>();

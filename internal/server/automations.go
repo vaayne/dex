@@ -4,31 +4,59 @@ import (
 	"context"
 
 	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/automation"
+	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/session"
 )
+
+func (h *handler) automationService(ctx context.Context) *automation.Service {
+	if user := accountID(ctx); user != "" {
+		return h.Automations.ForUser(user)
+	}
+	return h.Automations
+}
+
+func automationBot(ctx context.Context, bot string) string {
+	if accountID(ctx) != "" {
+		return bot
+	}
+	return botID(ctx)
+}
 
 func (h *handler) ListAllAutomations(ctx context.Context, req api.ListAllAutomationsRequestObject) (api.ListAllAutomationsResponseObject, error) {
 	botFilter := ""
 	if req.Params.BotId != nil {
 		botFilter = *req.Params.BotId
 	}
-	list, err := h.Automations.ListAll(ctx, botFilter)
+	list, err := h.automationService(ctx).ListAll(ctx, botFilter)
 	if err != nil {
 		return nil, err
 	}
 	return api.ListAllAutomations200JSONResponse{Automations: list}, nil
 }
 
-func (h *handler) ListAutomations(ctx context.Context, _ api.ListAutomationsRequestObject) (api.ListAutomationsResponseObject, error) {
-	list, err := h.Automations.List(ctx, botID(ctx))
+func (h *handler) requireAccountBot(ctx context.Context, botID string) error {
+	if user := accountID(ctx); user != "" && h.AccountDB != nil {
+		if _, err := sqlc.New(h.AccountDB).HistoryWorkspace(ctx, sqlc.HistoryWorkspaceParams{UserID: user, BotID: botID}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (h *handler) ListAutomations(ctx context.Context, req api.ListAutomationsRequestObject) (api.ListAutomationsResponseObject, error) {
+	if err := h.requireAccountBot(ctx, req.BotId); err != nil {
+		return nil, err
+	}
+	list, err := h.automationService(ctx).List(ctx, automationBot(ctx, req.BotId))
 	if err != nil {
 		return nil, err
 	}
 	return api.ListAutomations200JSONResponse{Automations: list}, nil
 }
 
-func (h *handler) ListAutomationTargets(ctx context.Context, _ api.ListAutomationTargetsRequestObject) (api.ListAutomationTargetsResponseObject, error) {
-	rows, err := h.Automations.ListTargetCandidates(ctx, botID(ctx))
+func (h *handler) ListAutomationTargets(ctx context.Context, req api.ListAutomationTargetsRequestObject) (api.ListAutomationTargetsResponseObject, error) {
+	rows, err := h.automationService(ctx).ListTargetCandidates(ctx, automationBot(ctx, req.BotId))
 	if err != nil {
 		return nil, err
 	}
@@ -40,21 +68,24 @@ func (h *handler) ListAutomationTargets(ctx context.Context, _ api.ListAutomatio
 }
 
 func (h *handler) CreateAutomation(ctx context.Context, req api.CreateAutomationRequestObject) (api.CreateAutomationResponseObject, error) {
+	if err := h.requireAccountBot(ctx, req.BotId); err != nil {
+		return nil, err
+	}
 	if req.Body == nil {
 		return nil, errInvalid
 	}
-	a, err := h.Automations.Create(ctx, botID(ctx), *req.Body)
+	a, err := h.automationService(ctx).Create(ctx, automationBot(ctx, req.BotId), *req.Body)
 	if err != nil {
 		return nil, err
 	}
 	return api.CreateAutomation201JSONResponse(a), nil
 }
 
-func (h *handler) PreviewSchedule(_ context.Context, req api.PreviewScheduleRequestObject) (api.PreviewScheduleResponseObject, error) {
+func (h *handler) PreviewSchedule(ctx context.Context, req api.PreviewScheduleRequestObject) (api.PreviewScheduleResponseObject, error) {
 	if req.Body == nil {
 		return nil, errInvalid
 	}
-	times, err := h.Automations.Preview(req.Body.Schedule, req.Body.TimeZone)
+	times, err := h.automationService(ctx).Preview(req.Body.Schedule, req.Body.TimeZone)
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +93,7 @@ func (h *handler) PreviewSchedule(_ context.Context, req api.PreviewScheduleRequ
 }
 
 func (h *handler) GetAutomation(ctx context.Context, req api.GetAutomationRequestObject) (api.GetAutomationResponseObject, error) {
-	a, err := h.Automations.Get(ctx, botID(ctx), req.AutomationId)
+	a, err := h.automationService(ctx).Get(ctx, automationBot(ctx, req.BotId), req.AutomationId)
 	if err != nil {
 		return nil, err
 	}
@@ -70,10 +101,13 @@ func (h *handler) GetAutomation(ctx context.Context, req api.GetAutomationReques
 }
 
 func (h *handler) UpdateAutomation(ctx context.Context, req api.UpdateAutomationRequestObject) (api.UpdateAutomationResponseObject, error) {
+	if err := h.requireAccountBot(ctx, req.BotId); err != nil {
+		return nil, err
+	}
 	if req.Body == nil {
 		return nil, errInvalid
 	}
-	a, err := h.Automations.Update(ctx, botID(ctx), req.AutomationId, *req.Body)
+	a, err := h.automationService(ctx).Update(ctx, automationBot(ctx, req.BotId), req.AutomationId, *req.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -81,14 +115,14 @@ func (h *handler) UpdateAutomation(ctx context.Context, req api.UpdateAutomation
 }
 
 func (h *handler) DeleteAutomation(ctx context.Context, req api.DeleteAutomationRequestObject) (api.DeleteAutomationResponseObject, error) {
-	if err := h.Automations.Delete(ctx, botID(ctx), req.AutomationId); err != nil {
+	if err := h.automationService(ctx).Delete(ctx, automationBot(ctx, req.BotId), req.AutomationId); err != nil {
 		return nil, err
 	}
 	return api.DeleteAutomation200JSONResponse(ok), nil
 }
 
 func (h *handler) RunAutomation(ctx context.Context, req api.RunAutomationRequestObject) (api.RunAutomationResponseObject, error) {
-	run, err := h.Automations.RunNow(ctx, botID(ctx), req.AutomationId)
+	run, err := h.automationService(ctx).RunNow(ctx, automationBot(ctx, req.BotId), req.AutomationId)
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +130,7 @@ func (h *handler) RunAutomation(ctx context.Context, req api.RunAutomationReques
 }
 
 func (h *handler) ListAutomationRuns(ctx context.Context, req api.ListAutomationRunsRequestObject) (api.ListAutomationRunsResponseObject, error) {
-	runs, err := h.Automations.Runs(ctx, botID(ctx), req.AutomationId, -1)
+	runs, err := h.automationService(ctx).Runs(ctx, automationBot(ctx, req.BotId), req.AutomationId, -1)
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +139,7 @@ func (h *handler) ListAutomationRuns(ctx context.Context, req api.ListAutomation
 
 func (h *handler) ListAutomationResults(ctx context.Context, req api.ListAutomationResultsRequestObject) (api.ListAutomationResultsResponseObject, error) {
 	include := req.Params.IncludeDismissed != nil && *req.Params.IncludeDismissed
-	results, err := h.Automations.Results(ctx, include)
+	results, err := h.automationService(ctx).Results(ctx, include)
 	if err != nil {
 		return nil, err
 	}
@@ -113,14 +147,14 @@ func (h *handler) ListAutomationResults(ctx context.Context, req api.ListAutomat
 }
 
 func (h *handler) ReadAutomationResult(ctx context.Context, req api.ReadAutomationResultRequestObject) (api.ReadAutomationResultResponseObject, error) {
-	if err := h.Automations.ReadResult(ctx, req.RunId); err != nil {
+	if err := h.automationService(ctx).ReadResult(ctx, req.RunId); err != nil {
 		return nil, err
 	}
 	return api.ReadAutomationResult200JSONResponse(ok), nil
 }
 
 func (h *handler) DismissAutomationResult(ctx context.Context, req api.DismissAutomationResultRequestObject) (api.DismissAutomationResultResponseObject, error) {
-	if err := h.Automations.DismissResult(ctx, req.RunId); err != nil {
+	if err := h.automationService(ctx).DismissResult(ctx, req.RunId); err != nil {
 		return nil, err
 	}
 	return api.DismissAutomationResult200JSONResponse(ok), nil

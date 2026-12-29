@@ -9,14 +9,14 @@ import (
 var previewsDisabled = api.Error{Error: "Start Dex with --require-token to configure HTTPS previews."}
 
 func (h *handler) GetPreviewSettings(context.Context, api.GetPreviewSettingsRequestObject) (api.GetPreviewSettingsResponseObject, error) {
-	if h.Token == "" || h.Settings == nil || h.Settings.Previews == nil {
+	if h.Settings == nil || h.Settings.Previews == nil {
 		return api.GetPreviewSettingsdefaultJSONResponse{StatusCode: 403, Body: previewsDisabled}, nil
 	}
 	return api.GetPreviewSettings200JSONResponse{Domain: h.Settings.Previews.Config().Domain}, nil
 }
 
 func (h *handler) SetPreviewSettings(ctx context.Context, r api.SetPreviewSettingsRequestObject) (api.SetPreviewSettingsResponseObject, error) {
-	if h.Token == "" || h.Settings == nil || h.Settings.Previews == nil {
+	if h.Settings == nil || h.Settings.Previews == nil {
 		return api.SetPreviewSettingsdefaultJSONResponse{StatusCode: 403, Body: previewsDisabled}, nil
 	}
 	req, ok := ctx.Value(mcpOAuthRequestKey{}).(mcpOAuthOrigin)

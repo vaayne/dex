@@ -27,7 +27,7 @@ func (h *handler) MarkWorkSeen(ctx context.Context, req api.MarkWorkSeenRequestO
 	if err != nil {
 		return nil, err
 	}
-	if err = h.Sessions.MarkWorkSeen(ctx, string(selections)); err != nil {
+	if err = h.Sessions.MarkWorkSeen(ctx, accountID(ctx), string(selections)); err != nil {
 		return nil, err
 	}
 	return api.MarkWorkSeen204Response{}, nil
@@ -89,11 +89,11 @@ func workTaskState(t sqlc.ListWorkTasksRow) (api.TaskWorkState, int64, int64) {
 func (h *handler) ListWorkSessions(ctx context.Context, req api.ListWorkSessionsRequestObject) (api.ListWorkSessionsResponseObject, error) {
 	p := req.Params
 	bot := deref(p.BotId)
-	sessions, err := h.Sessions.ListWork(ctx, bot)
+	sessions, err := h.Sessions.ListWork(ctx, cmp.Or(accountID(ctx), "owner"), bot)
 	if err != nil {
 		return nil, err
 	}
-	tasks, err := h.Tasks.WorkTasks(ctx, bot, false)
+	tasks, err := h.taskRecords(ctx).WorkTasks(ctx, bot, false)
 	if err != nil {
 		return nil, err
 	}
@@ -171,7 +171,10 @@ func (h *handler) ListWorkSessions(ctx context.Context, req api.ListWorkSessions
 		add(item)
 	}
 
-	list := h.sessionList(ctx, "", sessions)
+	list, err := h.sessionList(ctx, "", sessions)
+	if err != nil {
+		return nil, err
+	}
 	for i := range list.Sessions {
 		s := &list.Sessions[i]
 		source := sessions[i]

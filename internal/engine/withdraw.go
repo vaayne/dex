@@ -21,6 +21,96 @@ const (
 	NotAdmitted Withdrawal = "not_admitted"
 )
 
+type WithdrawnInput struct {
+	Content     string       `json:"content"`
+	Attachments []Attachment `json:"attachments"`
+}
+
+var withdrawnInputs = durable.DocumentDefinition{
+	Kind: "dex.withdrawn.input", Version: 1,
+	Initial: func() (durable.JSONObject, error) { return durable.JSONObject{}, nil },
+}
+
+// WithdrawAccountInput returns the queued message from its private conversation.
+// Keep its payload before abort so an idempotent retry can still return it.
+func (a *Bots) WithdrawAccountInput(ctx context.Context, ref Ref, requestID string, check func(context.Context) error) (WithdrawnInput, Withdrawal, error) {
+	conversation, release, err := a.acquireConversation(ctx, ref, false)
+	if err != nil {
+		return WithdrawnInput{}, "", err
+	}
+	defer release()
+	var message WithdrawnInput
+	var outcome Withdrawal
+	_, err = conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
+		if err := check(ctx); err != nil {
+			return nil, err
+		}
+		sub, err := tx.SubmissionByRequest(conversation.ID(), requestID)
+		if err != nil {
+			return nil, err
+		}
+		if sub == nil || sub.Type != durable.SubmissionTypeInput {
+			outcome = NotAdmitted
+			return nil, nil
+		}
+		key := fmt.Sprintf("%d/%s", conversation.ID(), requestID)
+		doc, err := tx.Document(durable.DocumentAddress{Kind: withdrawnInputs.Kind, Scope: durable.DocumentRecordScope{Kind: durable.ScopeSession}, Key: &key}, withdrawnInputs)
+		if err != nil {
+			return nil, err
+		}
+		if sub.Status != durable.SubmissionQueued {
+			if sub.Status == durable.SubmissionUnanswered && sub.Reason != nil && *sub.Reason == "aborted" && doc.Has("content") {
+				message, err = durable.FromJSONValue[WithdrawnInput](doc.Snapshot())
+				outcome = Withdrawn
+				return nil, err
+			}
+			outcome = Placed
+			return nil, nil
+		}
+		queue, err := durable.TxDoc[harness.InboxState](tx, harness.InboxDoc, conversation.ID())
+		if err != nil {
+			return nil, err
+		}
+		inbox, err := durable.DecodeDoc[harness.InboxState](queue.Snapshot())
+		if err != nil {
+			return nil, err
+		}
+		for _, item := range inbox.Items {
+			if item.ID != sub.ID || item.Entry == nil {
+				continue
+			}
+			raw := item.Entry["data"]
+			meta := metadata(raw)
+			if meta.Kind != "message" || meta.Origin != "web" || meta.RequestID != requestID || meta.ChatGrant == "" {
+				break
+			}
+			message = WithdrawnInput{Content: meta.Content, Attachments: meta.Attachments}
+			attachments, err := durable.ToJSONValue(message.Attachments)
+			if err != nil {
+				return nil, err
+			}
+			if err := doc.Set("content", message.Content); err != nil {
+				return nil, err
+			}
+			return nil, doc.Set("attachments", attachments)
+		}
+		outcome = NotAdmitted
+		return nil, nil
+	})
+	if err != nil || outcome != "" {
+		return message, outcome, err
+	}
+	h, err := a.harness(ctx, ref.BotID)
+	if err != nil {
+		return WithdrawnInput{}, "", err
+	}
+	if err := check(ctx); err != nil {
+		return WithdrawnInput{}, "", err
+	}
+	outcome, err = withdrawNative(ctx, h, conversation, requestID)
+	return message, outcome, err
+}
+
 // PeekWithdrawal reads the native state without waiting for the execution serialization gate.
 // The result is a snapshot; placement can race with a later Stop.
 func (a *Bots) PeekWithdrawal(ctx context.Context, ref Ref, requestID string) (Withdrawal, error) {

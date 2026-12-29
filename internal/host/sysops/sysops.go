@@ -269,7 +269,17 @@ func (m *Manager) CheckUpdate(ctx context.Context) (Status, error) {
 
 // Backup creates a consistent hot backup of control.sqlite.
 func (m *Manager) Backup(ctx context.Context) (BackupInfo, error) {
-	return BackupDatabase(ctx, m.cfg.DB, m.cfg.DataDir, m.cfg.Version, time.Now())
+	backup, err := BackupDatabase(ctx, m.cfg.DB, m.cfg.DataDir, m.cfg.Version, time.Now())
+	if err == nil {
+		m.logOperation(slog.LevelInfo, "database backup completed")
+	}
+	return backup, err
+}
+
+func (m *Manager) logOperation(level slog.Level, message string) {
+	if m.cfg.Logs != nil {
+		m.cfg.Logs.Add(LogEntry{Time: time.Now().UnixMilli(), Level: level.String(), Message: message})
+	}
 }
 
 // Logs returns recent structured log entries from the in-memory ring buffer.
@@ -329,6 +339,7 @@ func (m *Manager) Restart(ctx context.Context, force bool) (Status, error) {
 			return err
 		}
 		slog.Info("restarting dex server")
+		m.logOperation(slog.LevelInfo, "restarting dex server")
 		m.scheduleRestart("")
 		return nil
 	})
@@ -404,6 +415,7 @@ func (m *Manager) startOperation(ctx context.Context, run func(context.Context, 
 		m.state = StateError
 		m.lastError = err.Error()
 		slog.Error("system operation failed", "err", err)
+		m.logOperation(slog.LevelError, "system operation failed")
 	})
 }
 
@@ -481,6 +493,7 @@ func (m *Manager) runUpgrade(ctx context.Context, op *activeOp, executable, chan
 		return err
 	}
 	slog.Info("staged dex upgrade applied; restarting server", "target", info.Tag)
+	m.logOperation(slog.LevelInfo, "staged dex upgrade applied; restarting server")
 	m.scheduleRestart(executable)
 	return nil
 }

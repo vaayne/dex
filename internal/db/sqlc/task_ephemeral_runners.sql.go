@@ -38,7 +38,7 @@ func (q *Queries) ClearTaskRunnerPendingWake(ctx context.Context, taskID string)
 
 const clearTaskRunnerResponsibility = `-- name: ClearTaskRunnerResponsibility :one
 UPDATE tasks SET responsible_session_id = NULL
-WHERE id = ? RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result
+WHERE id = ? RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, user_id
 `
 
 func (q *Queries) ClearTaskRunnerResponsibility(ctx context.Context, id string) (Task, error) {
@@ -63,6 +63,7 @@ func (q *Queries) ClearTaskRunnerResponsibility(ctx context.Context, id string) 
 		&i.NextCheckAt,
 		&i.AttentionReason,
 		&i.AcceptanceResult,
+		&i.UserID,
 	)
 	return i, err
 }
@@ -186,20 +187,27 @@ func (q *Queries) IsTaskRunnerCollaborator(ctx context.Context, arg IsTaskRunner
 
 const leastLoadedDockerHost = `-- name: LeastLoadedDockerHost :one
 SELECT h.runner_id, h.image_id, h.origin FROM docker_runner_hosts h
+JOIN runners r ON r.id = h.runner_id AND r.owner_id = ?1 AND r.shareable = 0
 LEFT JOIN docker_runners d ON d.host_id = h.runner_id AND d.phase IN ('creating', 'ready')
 WHERE h.runner_id IN (/*SLICE:online_hosts*/?)
 GROUP BY h.runner_id
 ORDER BY count(d.runner_id), h.runner_id LIMIT 1
 `
 
-func (q *Queries) LeastLoadedDockerHost(ctx context.Context, onlineHosts []string) (DockerRunnerHost, error) {
+type LeastLoadedDockerHostParams struct {
+	OwnerID     string   `json:"owner_id"`
+	OnlineHosts []string `json:"online_hosts"`
+}
+
+func (q *Queries) LeastLoadedDockerHost(ctx context.Context, arg LeastLoadedDockerHostParams) (DockerRunnerHost, error) {
 	query := leastLoadedDockerHost
 	var queryParams []any
-	if len(onlineHosts) > 0 {
-		for _, v := range onlineHosts {
+	queryParams = append(queryParams, arg.OwnerID)
+	if len(arg.OnlineHosts) > 0 {
+		for _, v := range arg.OnlineHosts {
 			queryParams = append(queryParams, v)
 		}
-		query = strings.Replace(query, "/*SLICE:online_hosts*/?", strings.Repeat(",?", len(onlineHosts))[1:], 1)
+		query = strings.Replace(query, "/*SLICE:online_hosts*/?", strings.Repeat(",?", len(arg.OnlineHosts))[1:], 1)
 	} else {
 		query = strings.Replace(query, "/*SLICE:online_hosts*/?", "NULL", 1)
 	}
@@ -423,7 +431,7 @@ func (q *Queries) TaskRunnerBoundSessions(ctx context.Context, runnerID string) 
 }
 
 const taskRunnerDeliverySession = `-- name: TaskRunnerDeliverySession :one
-SELECT s.id, s.bot_id, s.channel_key, s.execution_id, s.created_at, s.title, s.model_provider, s.model_id, s.thinking_level, s.abort_pending, s.cwd, s.forked_from, s.parent_id, s.runner_id, s.seen_at FROM task_runner_sessions g
+SELECT s.id, s.bot_id, s.channel_key, s.execution_id, s.created_at, s.title, s.model_provider, s.model_id, s.thinking_level, s.abort_pending, s.cwd, s.forked_from, s.parent_id, s.runner_id, s.seen_at, s.user_id FROM task_runner_sessions g
 JOIN task_runner_leases l ON l.task_id = g.task_id AND l.generation = g.generation
 JOIN sessions s ON s.id = g.session_id AND s.bot_id = g.bot_id AND s.runner_id = l.runner_id
 WHERE g.task_id = ?1 AND g.generation = ?2 AND g.bot_id = ?3
@@ -456,6 +464,7 @@ func (q *Queries) TaskRunnerDeliverySession(ctx context.Context, arg TaskRunnerD
 		&i.ParentID,
 		&i.RunnerID,
 		&i.SeenAt,
+		&i.UserID,
 	)
 	return i, err
 }

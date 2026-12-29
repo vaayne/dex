@@ -246,9 +246,12 @@ func (c *Catalog) dexOARAPI(ctx context.Context, runnerID string) (*dexoar.API, 
 func (c *Catalog) dexOARInstallation(ctx context.Context, b CLIBinding, r *providerRegistration) (oarCapabilities, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	if b.remote != nil {
+		return c.dexOARInstallationWithAPI(ctx, b.remote.DexOAR(), b, r)
+	}
 	api, err := c.dexOARAPI(ctx, b.RunnerID)
 	if err != nil {
-		return oarCapabilities{}, dexOARUserError(err, b.remote != nil)
+		return oarCapabilities{}, dexOARUserError(err, false)
 	}
 	return c.dexOARInstallationWithAPI(ctx, api, b, r)
 }
@@ -398,6 +401,8 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 	text, instructions, hash, fpInstructionsHash := prepareOARPrompt(b, p, caps, mode)
 
 	fp := dexOARFingerprint{
+		accountGrant:     p.Request.AccountGrant,
+		accountInput:     accountCLIInput(p.Request),
 		providerID:       p.Request.Target.Model.Provider,
 		runnerID:         cmp.Or(b.RunnerID, runner.LocalID),
 		runtime:          b.Runtime,
@@ -487,6 +492,11 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 	}
 
 	if !reused {
+		if h.Authorize != nil {
+			if err := h.Authorize(ctx); err != nil {
+				return "", err.Error()
+			}
+		}
 		openParams := dexoar.OpenParams{
 			RuntimeID: b.Runtime,
 			Cwd:       b.Cwd,
@@ -586,7 +596,8 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 			h.OnLiveChange()
 		}
 		handle.runTurnCleanups()
-		if failure == "" && run.failed == "" && run.finished && pool != nil {
+		// A remote account Runner has no grant to run work after this turn.
+		if (p.Request.AccountGrant == "" || b.RunnerID == runner.LocalID) && failure == "" && run.failed == "" && run.finished && pool != nil {
 			pool.releaseIdle(ctx, p.Request.Ref, handle)
 			return
 		}
@@ -657,6 +668,11 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 	for !run.finished && run.failed == "" {
 		select {
 		case event := <-events:
+			if h.Authorize != nil {
+				if err := h.Authorize(ctx); err != nil {
+					return "", err.Error()
+				}
+			}
 			if event.Disconnected {
 				return "", CLIUnknownOutcome
 			}

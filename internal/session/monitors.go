@@ -73,8 +73,15 @@ func monitorInfo(row sqlc.Monitor) MonitorInfo {
 
 // Replay is bound to both the creating input and the Monitor type. A
 // committed tool call can replay after Stop without starting work again.
-func monitorCaller(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, kind string) (sqlc.Session, sqlc.Submission, *MonitorInfo, error) {
-	conv, source, err := ToolSource(ctx, q, r)
+func (s *Service) monitorToolSource(ctx context.Context, q *sqlc.Queries, r engine.TaskContext) (sqlc.Session, sqlc.Submission, error) {
+	if s.accountTasks != nil {
+		return s.accountTasks.ToolSource(ctx, q, r)
+	}
+	return ToolSource(ctx, q, r)
+}
+
+func (s *Service) monitorCaller(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, kind string) (sqlc.Session, sqlc.Submission, *MonitorInfo, error) {
+	conv, source, err := s.monitorToolSource(ctx, q, r)
 	if err != nil {
 		return conv, source, nil, err
 	}
@@ -111,9 +118,14 @@ func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a Mo
 		return MonitorInfo{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	conv, source, replay, err := monitorCaller(ctx, q, r, kind)
+	conv, source, replay, err := s.monitorCaller(ctx, q, r, kind)
 	if err != nil {
 		return MonitorInfo{}, err
+	}
+	if s.accountTasks != nil && a.Command != "" {
+		if _, err := s.hostMonitorGrant(ctx, q, conv, source.ID, r.AccountGrant); err != nil {
+			return MonitorInfo{}, err
+		}
 	}
 	if replay != nil {
 		return *replay, nil
@@ -123,7 +135,7 @@ func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a Mo
 	if a.Wait {
 		var t sqlc.Task
 		if a.TaskID != "" {
-			t, err = tasksvc.Lookup(ctx, q, a.TaskID)
+			t, err = tasksvc.Lookup(ctx, q, conv.UserID, a.TaskID)
 		} else {
 			t, err = q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: source.ID, SessionID: conv.ID})
 		}
@@ -324,7 +336,7 @@ func (s *Service) registerMonitor(ctx context.Context, q *sqlc.Queries, ledger *
 }
 
 func (s *Service) ToolMonitorList(ctx context.Context, r engine.TaskContext) ([]MonitorInfo, error) {
-	conv, _, err := ToolSource(ctx, s.q, r)
+	conv, _, err := s.monitorToolSource(ctx, s.q, r)
 	if err != nil {
 		return nil, err
 	}
@@ -332,9 +344,21 @@ func (s *Service) ToolMonitorList(ctx context.Context, r engine.TaskContext) ([]
 }
 
 func (s *Service) ToolMonitorStop(ctx context.Context, r engine.TaskContext, id string) (MonitorInfo, error) {
-	conv, _, err := liveToolSource(ctx, s.q, r)
+	conv, source, err := s.monitorToolSource(ctx, s.q, r)
 	if err != nil {
 		return MonitorInfo{}, err
+	}
+	if err := CheckToolWrite(ctx, s.q, conv, source); err != nil {
+		return MonitorInfo{}, err
+	}
+	if s.accountTasks != nil {
+		if strings.HasPrefix(id, "command-") {
+			if _, err := s.q.AccountAdminEpoch(ctx, conv.UserID); err != nil {
+				return MonitorInfo{}, ErrNotFound
+			}
+			return s.stopMonitor(ctx, conv.BotID, conv.ID, id)
+		}
+		return s.StopUserMonitor(ctx, conv.UserID, conv.BotID, conv.ID, id)
 	}
 	return s.stopMonitor(ctx, conv.BotID, conv.ID, id)
 }
@@ -365,7 +389,8 @@ var ErrProcessStateUnknown = errors.New("cannot verify the identity of this proc
 // output masked against the Bot's Vault secrets.
 func (s *Service) MonitorCommandDetail(ctx context.Context, botID string, sessionID int64, id string) (string, string, error) {
 	if key, ok := strings.CutPrefix(id, "command-"); ok && s.background != nil {
-		if _, err := s.nonDreamSession(ctx, botID, sessionID); err != nil {
+		conv, err := s.nonDreamSession(ctx, botID, sessionID)
+		if err != nil {
 			return "", "", err
 		}
 		command, output, err := s.background.CommandDetail(ctx, sessionID, key)
@@ -375,8 +400,13 @@ func (s *Service) MonitorCommandDetail(ctx context.Context, botID string, sessio
 		if err != nil {
 			return "", "", err
 		}
-		if output != "" && s.engine != nil {
-			output, err = s.engine.MaskVault(ctx, botID, output)
+		if output != "" {
+			switch {
+			case s.engine != nil:
+				output, err = s.engine.MaskVault(ctx, botID, output)
+			case s.accountTasks != nil && s.accountTasks.MaskVault != nil:
+				output, err = s.accountTasks.MaskVault(ctx, conv, output)
+			}
 			if err != nil {
 				return "", "", err
 			}
@@ -423,7 +453,7 @@ func (s *Service) StopMonitor(ctx context.Context, botID string, sessionID int64
 
 func (s *Service) stopMonitor(ctx context.Context, botID string, sessionID int64, id string) (MonitorInfo, error) {
 	if key, ok := strings.CutPrefix(id, "schedule-"); ok {
-		return s.cancelMonitor(ctx, botID, sessionID, key)
+		return s.cancelMonitor(ctx, "", botID, sessionID, key)
 	}
 	key, ok := strings.CutPrefix(id, "command-")
 	if !ok || s.background == nil {
@@ -445,7 +475,16 @@ func (s *Service) stopMonitor(ctx context.Context, botID string, sessionID int64
 	return monitorInfo(row), nil
 }
 
-func (s *Service) cancelMonitor(ctx context.Context, botID string, sessionID int64, monitorID string) (MonitorInfo, error) {
+// StopUserMonitor cancels a quiet wait without accessing a host process.
+func (s *Service) StopUserMonitor(ctx context.Context, user, botID string, sessionID int64, id string) (MonitorInfo, error) {
+	key, ok := strings.CutPrefix(id, "schedule-")
+	if !ok {
+		return MonitorInfo{}, ErrNotFound
+	}
+	return s.cancelMonitor(ctx, user, botID, sessionID, key)
+}
+
+func (s *Service) cancelMonitor(ctx context.Context, user, botID string, sessionID int64, monitorID string) (MonitorInfo, error) {
 	unlock, err := s.lockSession(ctx, sessionID)
 	if err != nil {
 		return MonitorInfo{}, err
@@ -463,23 +502,25 @@ func (s *Service) cancelMonitor(ctx context.Context, botID string, sessionID int
 	if err != nil {
 		return MonitorInfo{}, err
 	}
-	events, err := s.q.ListPendingMonitorEvents(ctx, row.ID)
-	if err != nil {
-		return MonitorInfo{}, err
-	}
-	ref := engine.Ref{BotID: botID, ID: row.TargetExecutionID}
 	var withdrawn []string
-	for _, id := range events {
-		if ref.ID != 0 {
-			outcome, err := s.engine.Withdraw(ctx, ref, id)
-			if err != nil {
-				return MonitorInfo{}, err
-			}
-			if outcome == engine.Placed {
-				continue
-			}
+	if user == "" {
+		events, err := s.q.ListPendingMonitorEvents(ctx, row.ID)
+		if err != nil {
+			return MonitorInfo{}, err
 		}
-		withdrawn = append(withdrawn, id)
+		ref := engine.Ref{BotID: botID, ID: row.TargetExecutionID}
+		for _, id := range events {
+			if ref.ID != 0 {
+				outcome, err := s.engine.Withdraw(ctx, ref, id)
+				if err != nil {
+					return MonitorInfo{}, err
+				}
+				if outcome == engine.Placed {
+					continue
+				}
+			}
+			withdrawn = append(withdrawn, id)
+		}
 	}
 	// Commit only after native withdrawal. A failed write can retry against the same request IDs.
 	s.writeMu.Lock()
@@ -489,6 +530,11 @@ func (s *Service) cancelMonitor(ctx context.Context, botID string, sessionID int
 		return MonitorInfo{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if user != "" {
+		if err := s.authorizeQuietMonitor(ctx, q, user, row); err != nil {
+			return MonitorInfo{}, err
+		}
+	}
 	now := s.now().UnixMilli()
 	for _, id := range withdrawn {
 		if _, err := q.WithdrawSubmission(ctx, sqlc.WithdrawSubmissionParams{ID: id, Now: sql.NullInt64{Int64: now, Valid: true}}); err != nil {
@@ -532,6 +578,7 @@ func parseMonitorTimestamp(raw string, loc *time.Location) (time.Time, error) {
 }
 
 var errMonitorTarget = errors.New("monitor target is no longer valid")
+var errMonitorHostUnavailable = errors.New("host command execution is unavailable for this Monitor")
 
 func activeMonitorTarget(c sqlc.Session) bool {
 	return c.ExecutionID.Valid && c.AbortPending == 0

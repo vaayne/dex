@@ -24,6 +24,21 @@ func (q *Queries) AdmitSubmission(ctx context.Context, arg AdmitSubmissionParams
 	return err
 }
 
+const archiveAutomationOwnedSessions = `-- name: ArchiveAutomationOwnedSessions :exec
+UPDATE sessions
+SET channel_key = 'automation:' || CAST(id AS TEXT)
+WHERE id IN (
+    SELECT r.session_id FROM automation_runs r
+    WHERE r.automation_id = ?1 AND r.session_id IS NOT NULL
+) AND channel_key NOT LIKE 'automation:%'
+`
+
+// Preserve read-only Automation ownership on sessions before deleting their runs.
+func (q *Queries) ArchiveAutomationOwnedSessions(ctx context.Context, automationID string) error {
+	_, err := q.db.ExecContext(ctx, archiveAutomationOwnedSessions, automationID)
+	return err
+}
+
 const botRunningSessions = `-- name: BotRunningSessions :many
 SELECT c.bot_id, CAST(count(DISTINCT c.id) AS INTEGER) AS sessions
 FROM submissions s JOIN sessions c ON c.id = s.session_id
@@ -106,8 +121,8 @@ func (q *Queries) CreateAccessTokenIfMissing(ctx context.Context, token string) 
 
 const createAutomation = `-- name: CreateAutomation :exec
 INSERT INTO automations (
-    id, bot_id, name, prompt, schedule, time_zone, enabled, next_due_at, created_at, updated_at, cwd, notification_route, runner_id, session, target_session_id, notification_target
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    id, bot_id, name, prompt, schedule, time_zone, enabled, next_due_at, created_at, updated_at, cwd, notification_route, runner_id, session, target_session_id, notification_target, user_id, account_grant
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type CreateAutomationParams struct {
@@ -127,6 +142,8 @@ type CreateAutomationParams struct {
 	Session            string         `json:"session"`
 	TargetSessionID    sql.NullInt64  `json:"target_session_id"`
 	NotificationTarget sql.NullString `json:"notification_target"`
+	UserID             string         `json:"user_id"`
+	AccountGrant       string         `json:"account_grant"`
 }
 
 func (q *Queries) CreateAutomation(ctx context.Context, arg CreateAutomationParams) error {
@@ -147,13 +164,15 @@ func (q *Queries) CreateAutomation(ctx context.Context, arg CreateAutomationPara
 		arg.Session,
 		arg.TargetSessionID,
 		arg.NotificationTarget,
+		arg.UserID,
+		arg.AccountGrant,
 	)
 	return err
 }
 
 const createAutomationRun = `-- name: CreateAutomationRun :execrows
-INSERT INTO automation_runs (id, automation_id, due_at, status, reason, created_at, runner_id, cwd)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO automation_runs (id, automation_id, due_at, status, reason, created_at, runner_id, cwd, account_grant)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT DO NOTHING
 `
 
@@ -166,6 +185,7 @@ type CreateAutomationRunParams struct {
 	CreatedAt    int64          `json:"created_at"`
 	RunnerID     string         `json:"runner_id"`
 	Cwd          string         `json:"cwd"`
+	AccountGrant string         `json:"account_grant"`
 }
 
 // A run for a scheduled time that has a run already is not stored again.
@@ -179,6 +199,7 @@ func (q *Queries) CreateAutomationRun(ctx context.Context, arg CreateAutomationR
 		arg.CreatedAt,
 		arg.RunnerID,
 		arg.Cwd,
+		arg.AccountGrant,
 	)
 	if err != nil {
 		return 0, err
@@ -189,7 +210,7 @@ func (q *Queries) CreateAutomationRun(ctx context.Context, arg CreateAutomationR
 const createBot = `-- name: CreateBot :one
 INSERT INTO bots (id, name, model_provider, model_id, thinking_level, fallback_provider, fallback_model_id, instructions, avatar, runner_id, cwd, created_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, name, model_provider, model_id, instructions, created_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, avatar
+RETURNING id, name, model_provider, model_id, instructions, created_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, avatar, owner_id, shareable, deleted_at
 `
 
 type CreateBotParams struct {
@@ -239,6 +260,9 @@ func (q *Queries) CreateBot(ctx context.Context, arg CreateBotParams) (Bot, erro
 		&i.Cwd,
 		&i.ThinkingLevel,
 		&i.Avatar,
+		&i.OwnerID,
+		&i.Shareable,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -261,36 +285,38 @@ func (q *Queries) CreateBotIfMissing(ctx context.Context, arg CreateBotIfMissing
 }
 
 const createDream = `-- name: CreateDream :exec
-INSERT INTO dreams (id, bot_id, through_settled_at, through_id, created_at)
-VALUES (?, ?, ?, ?, ?)
+INSERT INTO dreams (id, bot_id, through_settled_at, through_id, created_at, user_id)
+SELECT ?1, b.id, ?2, ?3, ?4, b.owner_id
+FROM bots b WHERE b.id = ?5
 `
 
 type CreateDreamParams struct {
 	ID               string `json:"id"`
-	BotID            string `json:"bot_id"`
 	ThroughSettledAt int64  `json:"through_settled_at"`
 	ThroughID        string `json:"through_id"`
 	CreatedAt        int64  `json:"created_at"`
+	BotID            string `json:"bot_id"`
 }
 
 func (q *Queries) CreateDream(ctx context.Context, arg CreateDreamParams) error {
 	_, err := q.db.ExecContext(ctx, createDream,
 		arg.ID,
-		arg.BotID,
 		arg.ThroughSettledAt,
 		arg.ThroughID,
 		arg.CreatedAt,
+		arg.BotID,
 	)
 	return err
 }
 
 const createRelatedSession = `-- name: CreateRelatedSession :one
-INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, cwd, runner_id, execution_id, forked_from, parent_id, created_at)
-VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at
+INSERT INTO sessions (id, user_id, bot_id, channel_key, title, model_provider, model_id, thinking_level, cwd, runner_id, execution_id, forked_from, parent_id, created_at)
+VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, user_id
 `
 
 type CreateRelatedSessionParams struct {
+	UserID        string        `json:"user_id"`
 	BotID         string        `json:"bot_id"`
 	ChannelKey    string        `json:"channel_key"`
 	Title         string        `json:"title"`
@@ -309,6 +335,7 @@ type CreateRelatedSessionParams struct {
 // Only a fork with copied history starts with a native execution.
 func (q *Queries) CreateRelatedSession(ctx context.Context, arg CreateRelatedSessionParams) (Session, error) {
 	row := q.db.QueryRowContext(ctx, createRelatedSession,
+		arg.UserID,
 		arg.BotID,
 		arg.ChannelKey,
 		arg.Title,
@@ -339,12 +366,13 @@ func (q *Queries) CreateRelatedSession(ctx context.Context, arg CreateRelatedSes
 		&i.ParentID,
 		&i.RunnerID,
 		&i.SeenAt,
+		&i.UserID,
 	)
 	return i, err
 }
 
 const createSubmission = `-- name: CreateSubmission :execrows
-INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, when_busy, status, created_at, channel_context, received_at)
+INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, when_busy, status, created_at, channel_context, received_at, user_id)
 VALUES (
     ?1,
     ?2,
@@ -358,7 +386,8 @@ VALUES (
     ?9,
     coalesce(nullif(CAST(?10 AS TEXT), ''), '{}'),
     -- Zero means the input was received when it was stored.
-    coalesce(nullif(CAST(?11 AS INTEGER), 0), ?9)
+    coalesce(nullif(CAST(?11 AS INTEGER), 0), ?9),
+    (SELECT user_id FROM sessions WHERE id = ?2)
 )
 ON CONFLICT DO NOTHING
 `
@@ -400,16 +429,17 @@ func (q *Queries) CreateSubmission(ctx context.Context, arg CreateSubmissionPara
 }
 
 const deleteAutomation = `-- name: DeleteAutomation :exec
-DELETE FROM automations WHERE id = ? AND bot_id = ?
+DELETE FROM automations WHERE id = ? AND bot_id = ? AND user_id = coalesce(nullif(CAST(? AS TEXT), ''), 'owner')
 `
 
 type DeleteAutomationParams struct {
-	ID    string `json:"id"`
-	BotID string `json:"bot_id"`
+	ID     string `json:"id"`
+	BotID  string `json:"bot_id"`
+	UserID string `json:"user_id"`
 }
 
 func (q *Queries) DeleteAutomation(ctx context.Context, arg DeleteAutomationParams) error {
-	_, err := q.db.ExecContext(ctx, deleteAutomation, arg.ID, arg.BotID)
+	_, err := q.db.ExecContext(ctx, deleteAutomation, arg.ID, arg.BotID, arg.UserID)
 	return err
 }
 
@@ -454,7 +484,8 @@ SELECT
     d.through_settled_at,
     d.through_id
 FROM dreams d
-JOIN submissions s ON s.id = d.id
+JOIN bots b ON b.id = d.bot_id AND b.owner_id = d.user_id
+JOIN submissions s ON s.id = d.id AND s.user_id = d.user_id
 WHERE d.bot_id = ? AND s.status = 'done'
 ORDER BY d.created_at DESC, d.id DESC
 LIMIT 1
@@ -474,25 +505,26 @@ func (q *Queries) DreamBoundary(ctx context.Context, botID string) (DreamBoundar
 }
 
 const ensureEmptySession = `-- name: EnsureEmptySession :one
-INSERT INTO sessions (id, bot_id, channel_key, title, created_at)
+INSERT INTO sessions (id, user_id, bot_id, channel_key, title, created_at)
 VALUES (
     (SELECT last_id + 1 FROM session_id_watermark WHERE id = 1),
-    ?1,
+    ?1, ?2,
     coalesce((
         SELECT c.channel_key FROM sessions c
-        WHERE c.bot_id = ?1 AND c.channel_key LIKE 'chat:%'
-            AND c.forked_from IS NULL
+        WHERE c.user_id = ?1 AND c.bot_id = ?2 AND c.channel_key LIKE 'chat:%'
+            AND c.forked_from IS NULL AND c.execution_id IS NULL
             -- A Task wake marks a delivery Session, current or retired.
             AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.session_id = c.id AND s.source IN ('user', 'parent', 'automation', 'dream', 'task'))
         ORDER BY c.created_at DESC, c.id DESC LIMIT 1
-    ), ?2),
-    '', ?3
+    ), ?3),
+    '', ?4
 )
-ON CONFLICT (bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
-RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at
+ON CONFLICT (user_id, bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
+RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, user_id
 `
 
 type EnsureEmptySessionParams struct {
+	UserID     string `json:"user_id"`
 	BotID      string `json:"bot_id"`
 	ChannelKey any    `json:"channel_key"`
 	CreatedAt  int64  `json:"created_at"`
@@ -500,7 +532,12 @@ type EnsureEmptySessionParams struct {
 
 // One write statement serializes concurrent opens and first-message admission.
 func (q *Queries) EnsureEmptySession(ctx context.Context, arg EnsureEmptySessionParams) (Session, error) {
-	row := q.db.QueryRowContext(ctx, ensureEmptySession, arg.BotID, arg.ChannelKey, arg.CreatedAt)
+	row := q.db.QueryRowContext(ctx, ensureEmptySession,
+		arg.UserID,
+		arg.BotID,
+		arg.ChannelKey,
+		arg.CreatedAt,
+	)
 	var i Session
 	err := row.Scan(
 		&i.ID,
@@ -518,18 +555,20 @@ func (q *Queries) EnsureEmptySession(ctx context.Context, arg EnsureEmptySession
 		&i.ParentID,
 		&i.RunnerID,
 		&i.SeenAt,
+		&i.UserID,
 	)
 	return i, err
 }
 
 const ensureSession = `-- name: EnsureSession :one
-INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, created_at)
-VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT (bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
-RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at
+INSERT INTO sessions (id, user_id, bot_id, channel_key, title, model_provider, model_id, thinking_level, created_at)
+VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (user_id, bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
+RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, user_id
 `
 
 type EnsureSessionParams struct {
+	UserID        string `json:"user_id"`
 	BotID         string `json:"bot_id"`
 	ChannelKey    string `json:"channel_key"`
 	Title         string `json:"title"`
@@ -542,6 +581,7 @@ type EnsureSessionParams struct {
 // The title and the settings are set only when the session is created.
 func (q *Queries) EnsureSession(ctx context.Context, arg EnsureSessionParams) (Session, error) {
 	row := q.db.QueryRowContext(ctx, ensureSession,
+		arg.UserID,
 		arg.BotID,
 		arg.ChannelKey,
 		arg.Title,
@@ -567,6 +607,7 @@ func (q *Queries) EnsureSession(ctx context.Context, arg EnsureSessionParams) (S
 		&i.ParentID,
 		&i.RunnerID,
 		&i.SeenAt,
+		&i.UserID,
 	)
 	return i, err
 }
@@ -625,16 +666,17 @@ func (q *Queries) GetAccessToken(ctx context.Context) (string, error) {
 }
 
 const getAutomation = `-- name: GetAutomation :one
-SELECT id, bot_id, name, prompt, schedule, time_zone, enabled, next_due_at, created_at, updated_at, cwd, notification_route, runner_id, session, target_session_id, notification_target FROM automations WHERE id = ? AND bot_id = ?
+SELECT id, bot_id, name, prompt, schedule, time_zone, enabled, next_due_at, created_at, updated_at, cwd, notification_route, runner_id, session, target_session_id, notification_target, user_id, account_grant FROM automations WHERE id = ? AND bot_id = ? AND user_id = coalesce(nullif(CAST(? AS TEXT), ''), 'owner')
 `
 
 type GetAutomationParams struct {
-	ID    string `json:"id"`
-	BotID string `json:"bot_id"`
+	ID     string `json:"id"`
+	BotID  string `json:"bot_id"`
+	UserID string `json:"user_id"`
 }
 
 func (q *Queries) GetAutomation(ctx context.Context, arg GetAutomationParams) (Automation, error) {
-	row := q.db.QueryRowContext(ctx, getAutomation, arg.ID, arg.BotID)
+	row := q.db.QueryRowContext(ctx, getAutomation, arg.ID, arg.BotID, arg.UserID)
 	var i Automation
 	err := row.Scan(
 		&i.ID,
@@ -653,12 +695,14 @@ func (q *Queries) GetAutomation(ctx context.Context, arg GetAutomationParams) (A
 		&i.Session,
 		&i.TargetSessionID,
 		&i.NotificationTarget,
+		&i.UserID,
+		&i.AccountGrant,
 	)
 	return i, err
 }
 
 const getAutomationRun = `-- name: GetAutomationRun :one
-SELECT id, automation_id, due_at, status, reason, created_at, outcome, summary, change_key, duplicate, read_at, dismissed_at, runner_id, cwd, notification_note, session_id FROM automation_runs WHERE id = ?
+SELECT id, automation_id, due_at, status, reason, created_at, outcome, summary, change_key, duplicate, read_at, dismissed_at, runner_id, cwd, notification_note, session_id, account_grant FROM automation_runs WHERE id = ?
 `
 
 func (q *Queries) GetAutomationRun(ctx context.Context, id string) (AutomationRun, error) {
@@ -681,12 +725,13 @@ func (q *Queries) GetAutomationRun(ctx context.Context, id string) (AutomationRu
 		&i.Cwd,
 		&i.NotificationNote,
 		&i.SessionID,
+		&i.AccountGrant,
 	)
 	return i, err
 }
 
 const getBot = `-- name: GetBot :one
-SELECT id, name, model_provider, model_id, instructions, created_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, avatar FROM bots WHERE id = ?
+SELECT id, name, model_provider, model_id, instructions, created_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, avatar, owner_id, shareable, deleted_at FROM bots WHERE id = ?
 `
 
 func (q *Queries) GetBot(ctx context.Context, id string) (Bot, error) {
@@ -708,6 +753,9 @@ func (q *Queries) GetBot(ctx context.Context, id string) (Bot, error) {
 		&i.Cwd,
 		&i.ThinkingLevel,
 		&i.Avatar,
+		&i.OwnerID,
+		&i.Shareable,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -729,8 +777,9 @@ func (q *Queries) GetBotAvatarImage(ctx context.Context, botID string) (GetBotAv
 }
 
 const getLatestAutomationSession = `-- name: GetLatestAutomationSession :one
-SELECT c.id, c.bot_id, c.channel_key, c.execution_id, c.created_at, c.title, c.model_provider, c.model_id, c.thinking_level, c.abort_pending, c.cwd, c.forked_from, c.parent_id, c.runner_id, c.seen_at FROM automation_runs r
-JOIN sessions c ON c.id = r.session_id
+SELECT c.id, c.bot_id, c.channel_key, c.execution_id, c.created_at, c.title, c.model_provider, c.model_id, c.thinking_level, c.abort_pending, c.cwd, c.forked_from, c.parent_id, c.runner_id, c.seen_at, c.user_id FROM automation_runs r
+JOIN automations a ON a.id = r.automation_id
+JOIN sessions c ON c.id = r.session_id AND c.user_id = a.user_id
 WHERE r.automation_id = ? AND r.session_id IS NOT NULL
 ORDER BY r.created_at DESC, r.rowid DESC
 LIMIT 1
@@ -756,6 +805,7 @@ func (q *Queries) GetLatestAutomationSession(ctx context.Context, automationID s
 		&i.ParentID,
 		&i.RunnerID,
 		&i.SeenAt,
+		&i.UserID,
 	)
 	return i, err
 }
@@ -820,7 +870,7 @@ func (q *Queries) GetOnePassword(ctx context.Context) (GetOnePasswordRow, error)
 }
 
 const getPreviousFinishedAutomationRun = `-- name: GetPreviousFinishedAutomationRun :one
-SELECT prior.id, prior.automation_id, prior.due_at, prior.status, prior.reason, prior.created_at, prior.outcome, prior.summary, prior.change_key, prior.duplicate, prior.read_at, prior.dismissed_at, prior.runner_id, prior.cwd, prior.notification_note, prior.session_id, s.status AS execution_status, s.reason AS execution_reason
+SELECT prior.id, prior.automation_id, prior.due_at, prior.status, prior.reason, prior.created_at, prior.outcome, prior.summary, prior.change_key, prior.duplicate, prior.read_at, prior.dismissed_at, prior.runner_id, prior.cwd, prior.notification_note, prior.session_id, prior.account_grant, s.status AS execution_status, s.reason AS execution_reason
 FROM automation_runs current
 JOIN automation_runs prior ON prior.automation_id = current.automation_id
 LEFT JOIN submissions s ON s.id = prior.id
@@ -858,6 +908,7 @@ func (q *Queries) GetPreviousFinishedAutomationRun(ctx context.Context, runID st
 		&i.AutomationRun.Cwd,
 		&i.AutomationRun.NotificationNote,
 		&i.AutomationRun.SessionID,
+		&i.AutomationRun.AccountGrant,
 		&i.ExecutionStatus,
 		&i.ExecutionReason,
 	)
@@ -865,7 +916,7 @@ func (q *Queries) GetPreviousFinishedAutomationRun(ctx context.Context, runID st
 }
 
 const getProvider = `-- name: GetProvider :one
-SELECT id, name, api, base_url, api_key, models, created_at, command, runner_id, args, model_configs, directory_id, legacy_route, connection, session_token FROM providers WHERE id = ?
+SELECT id, name, api, base_url, api_key, models, created_at, command, runner_id, args, model_configs, directory_id, legacy_route, connection, session_token, owner_id, shareable, builtin_id FROM providers WHERE id = ?
 `
 
 func (q *Queries) GetProvider(ctx context.Context, id string) (Provider, error) {
@@ -887,12 +938,15 @@ func (q *Queries) GetProvider(ctx context.Context, id string) (Provider, error) 
 		&i.LegacyRoute,
 		&i.Connection,
 		&i.SessionToken,
+		&i.OwnerID,
+		&i.Shareable,
+		&i.BuiltinID,
 	)
 	return i, err
 }
 
 const getSession = `-- name: GetSession :one
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at FROM sessions WHERE id = ?
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, user_id FROM sessions WHERE id = ?
 `
 
 func (q *Queries) GetSession(ctx context.Context, id int64) (Session, error) {
@@ -914,21 +968,23 @@ func (q *Queries) GetSession(ctx context.Context, id int64) (Session, error) {
 		&i.ParentID,
 		&i.RunnerID,
 		&i.SeenAt,
+		&i.UserID,
 	)
 	return i, err
 }
 
 const getSessionByKey = `-- name: GetSessionByKey :one
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at FROM sessions WHERE bot_id = ? AND channel_key = ?
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, user_id FROM sessions WHERE user_id = ? AND bot_id = ? AND channel_key = ?
 `
 
 type GetSessionByKeyParams struct {
+	UserID     string `json:"user_id"`
 	BotID      string `json:"bot_id"`
 	ChannelKey string `json:"channel_key"`
 }
 
 func (q *Queries) GetSessionByKey(ctx context.Context, arg GetSessionByKeyParams) (Session, error) {
-	row := q.db.QueryRowContext(ctx, getSessionByKey, arg.BotID, arg.ChannelKey)
+	row := q.db.QueryRowContext(ctx, getSessionByKey, arg.UserID, arg.BotID, arg.ChannelKey)
 	var i Session
 	err := row.Scan(
 		&i.ID,
@@ -946,6 +1002,7 @@ func (q *Queries) GetSessionByKey(ctx context.Context, arg GetSessionByKeyParams
 		&i.ParentID,
 		&i.RunnerID,
 		&i.SeenAt,
+		&i.UserID,
 	)
 	return i, err
 }
@@ -991,17 +1048,17 @@ SELECT
     tk.title AS task_title
 FROM sessions c
 JOIN bots b ON b.id = c.bot_id
-LEFT JOIN submissions s ON s.session_id = c.id
+LEFT JOIN submissions s ON s.session_id = c.id AND s.user_id = c.user_id
 LEFT JOIN submissions e ON e.id = (
-    SELECT x.id FROM submissions x WHERE x.session_id = c.id AND x.status <> 'pending'
+    SELECT x.id FROM submissions x WHERE x.session_id = c.id AND x.user_id = c.user_id AND x.status <> 'pending'
     ORDER BY x.settled_at DESC, x.rowid DESC LIMIT 1
 )
-LEFT JOIN sessions f ON f.id = c.forked_from
-LEFT JOIN sessions p ON p.id = c.parent_id
+LEFT JOIN sessions f ON f.id = c.forked_from AND f.user_id = c.user_id
+LEFT JOIN sessions p ON p.id = c.parent_id AND p.user_id = c.user_id
 LEFT JOIN bots pa ON pa.id = p.bot_id
-LEFT JOIN tasks tk ON tk.id = coalesce(
+LEFT JOIN tasks tk ON tk.user_id = c.user_id AND tk.id = coalesce(
     (SELECT t.id FROM tasks t
-     WHERE t.responsible_session_id = c.id
+     WHERE t.responsible_session_id = c.id AND t.user_id = c.user_id
        AND t.status IN ('backlog', 'ready', 'in_progress', 'in_review')
        AND t.responsible_session_id IS NOT NULL
      LIMIT 1),
@@ -1113,7 +1170,7 @@ func (q *Queries) GetSessionOwner(ctx context.Context, id int64) (GetSessionOwne
 }
 
 const getSubmission = `-- name: GetSubmission :one
-SELECT id, session_id, content, status, answer, reason, created_at, settled_at, source_key, attachments, origin, admitted_at, when_busy, parent_request_id, result_child_id, native_answer_id, channel_context, channel_revoked, required_reply_id, stop_requested, exit_action, received_at, reported_final, source, session_sender_id FROM submissions WHERE id = ?
+SELECT id, session_id, content, status, answer, reason, created_at, settled_at, source_key, attachments, origin, admitted_at, when_busy, parent_request_id, result_child_id, native_answer_id, channel_context, channel_revoked, required_reply_id, stop_requested, exit_action, received_at, reported_final, source, session_sender_id, user_id FROM submissions WHERE id = ?
 `
 
 func (q *Queries) GetSubmission(ctx context.Context, id string) (Submission, error) {
@@ -1145,6 +1202,7 @@ func (q *Queries) GetSubmission(ctx context.Context, id string) (Submission, err
 		&i.ReportedFinal,
 		&i.Source,
 		&i.SessionSenderID,
+		&i.UserID,
 	)
 	return i, err
 }
@@ -1197,7 +1255,8 @@ SELECT
     d.created_at,
     s.status
 FROM dreams d
-LEFT JOIN submissions s ON s.id = d.id
+JOIN bots b ON b.id = d.bot_id AND b.owner_id = d.user_id
+LEFT JOIN submissions s ON s.id = d.id AND s.user_id = d.user_id
 WHERE d.bot_id = ?
 ORDER BY d.created_at DESC, d.id DESC
 LIMIT 1
@@ -1218,11 +1277,11 @@ func (q *Queries) LatestDream(ctx context.Context, botID string) (LatestDreamRow
 }
 
 const listAllAutomations = `-- name: ListAllAutomations :many
-SELECT a.id, a.bot_id, a.name, a.prompt, a.schedule, a.time_zone, a.enabled, a.next_due_at, a.created_at, a.updated_at, a.cwd, a.notification_route, a.runner_id, a.session, a.target_session_id, a.notification_target FROM automations a JOIN bots b ON b.id = a.bot_id ORDER BY a.created_at, a.id
+SELECT a.id, a.bot_id, a.name, a.prompt, a.schedule, a.time_zone, a.enabled, a.next_due_at, a.created_at, a.updated_at, a.cwd, a.notification_route, a.runner_id, a.session, a.target_session_id, a.notification_target, a.user_id, a.account_grant FROM automations a JOIN bots b ON b.id = a.bot_id WHERE a.user_id = ? ORDER BY a.created_at, a.id
 `
 
-func (q *Queries) ListAllAutomations(ctx context.Context) ([]Automation, error) {
-	rows, err := q.db.QueryContext(ctx, listAllAutomations)
+func (q *Queries) ListAllAutomations(ctx context.Context, userID string) ([]Automation, error) {
+	rows, err := q.db.QueryContext(ctx, listAllAutomations, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -1247,6 +1306,8 @@ func (q *Queries) ListAllAutomations(ctx context.Context) ([]Automation, error) 
 			&i.Session,
 			&i.TargetSessionID,
 			&i.NotificationTarget,
+			&i.UserID,
+			&i.AccountGrant,
 		); err != nil {
 			return nil, err
 		}
@@ -1347,11 +1408,16 @@ func (q *Queries) ListAutomationRuns(ctx context.Context, arg ListAutomationRuns
 }
 
 const listAutomationTargetCandidates = `-- name: ListAutomationTargetCandidates :many
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at FROM sessions WHERE bot_id = ? ORDER BY created_at DESC, id DESC
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, user_id FROM sessions WHERE bot_id = ? AND user_id = ? ORDER BY created_at DESC, id DESC
 `
 
-func (q *Queries) ListAutomationTargetCandidates(ctx context.Context, botID string) ([]Session, error) {
-	rows, err := q.db.QueryContext(ctx, listAutomationTargetCandidates, botID)
+type ListAutomationTargetCandidatesParams struct {
+	BotID  string `json:"bot_id"`
+	UserID string `json:"user_id"`
+}
+
+func (q *Queries) ListAutomationTargetCandidates(ctx context.Context, arg ListAutomationTargetCandidatesParams) ([]Session, error) {
+	rows, err := q.db.QueryContext(ctx, listAutomationTargetCandidates, arg.BotID, arg.UserID)
 	if err != nil {
 		return nil, err
 	}
@@ -1375,6 +1441,7 @@ func (q *Queries) ListAutomationTargetCandidates(ctx context.Context, botID stri
 			&i.ParentID,
 			&i.RunnerID,
 			&i.SeenAt,
+			&i.UserID,
 		); err != nil {
 			return nil, err
 		}
@@ -1390,11 +1457,16 @@ func (q *Queries) ListAutomationTargetCandidates(ctx context.Context, botID stri
 }
 
 const listAutomations = `-- name: ListAutomations :many
-SELECT id, bot_id, name, prompt, schedule, time_zone, enabled, next_due_at, created_at, updated_at, cwd, notification_route, runner_id, session, target_session_id, notification_target FROM automations WHERE bot_id = ? ORDER BY created_at, id
+SELECT id, bot_id, name, prompt, schedule, time_zone, enabled, next_due_at, created_at, updated_at, cwd, notification_route, runner_id, session, target_session_id, notification_target, user_id, account_grant FROM automations WHERE bot_id = ? AND user_id = ? ORDER BY created_at, id
 `
 
-func (q *Queries) ListAutomations(ctx context.Context, botID string) ([]Automation, error) {
-	rows, err := q.db.QueryContext(ctx, listAutomations, botID)
+type ListAutomationsParams struct {
+	BotID  string `json:"bot_id"`
+	UserID string `json:"user_id"`
+}
+
+func (q *Queries) ListAutomations(ctx context.Context, arg ListAutomationsParams) ([]Automation, error) {
+	rows, err := q.db.QueryContext(ctx, listAutomations, arg.BotID, arg.UserID)
 	if err != nil {
 		return nil, err
 	}
@@ -1419,6 +1491,8 @@ func (q *Queries) ListAutomations(ctx context.Context, botID string) ([]Automati
 			&i.Session,
 			&i.TargetSessionID,
 			&i.NotificationTarget,
+			&i.UserID,
+			&i.AccountGrant,
 		); err != nil {
 			return nil, err
 		}
@@ -1438,8 +1512,9 @@ SELECT a.id, a.bot_id, a.name, a.enabled, a.session, a.target_session_id,
     b.model_provider, b.model_id, b.fallback_provider, b.fallback_model_id,
     c.id AS target_id, c.model_provider AS target_provider, c.model_id AS target_model
 FROM automations a JOIN bots b ON b.id = a.bot_id
-LEFT JOIN sessions c ON c.id = a.target_session_id AND c.bot_id = a.bot_id
+LEFT JOIN sessions c ON c.id = a.target_session_id AND c.bot_id = a.bot_id AND c.user_id = a.user_id
     AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
+WHERE a.user_id = ?1
 ORDER BY b.created_at, b.id, a.created_at, a.id
 `
 
@@ -1460,8 +1535,8 @@ type ListBoardAutomationsRow struct {
 }
 
 // A missing or inaccessible target needs a new binding. Do not use its model.
-func (q *Queries) ListBoardAutomations(ctx context.Context) ([]ListBoardAutomationsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listBoardAutomations)
+func (q *Queries) ListBoardAutomations(ctx context.Context, userID string) ([]ListBoardAutomationsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBoardAutomations, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -1499,15 +1574,15 @@ func (q *Queries) ListBoardAutomations(ctx context.Context) ([]ListBoardAutomati
 
 const listBoardSessions = `-- name: ListBoardSessions :many
 WITH pending AS (
-    SELECT session_id, count(*) AS total, min(admitted_at) AS started
-    FROM submissions WHERE status = 'pending' GROUP BY session_id
+    SELECT session_id, min(admitted_at) AS started
+    FROM submissions WHERE status = 'pending' AND user_id = ?1 GROUP BY session_id
 )
 SELECT c.id, c.bot_id, c.channel_key, c.title, c.parent_id, c.execution_id, c.seen_at,
     c.runner_id, b.runner_id AS bot_runner_id,
     CAST(p.session_id IS NOT NULL AS INTEGER) AS busy,
     CAST(coalesce(p.started, 0) AS INTEGER) AS running_since,
     CAST(max(c.created_at, coalesce((
-        SELECT x.created_at FROM submissions x WHERE x.session_id = c.id ORDER BY x.created_at DESC LIMIT 1
+        SELECT x.created_at FROM submissions x WHERE x.session_id = c.id AND x.user_id = c.user_id ORDER BY x.created_at DESC LIMIT 1
     ), c.created_at), coalesce(e.settled_at, c.created_at)) AS INTEGER) AS updated_at,
     e.status AS last_status, e.reason AS last_reason, e.settled_at AS last_settled_at,
     CAST(EXISTS (SELECT 1 FROM submissions u WHERE u.session_id = c.id AND u.source = 'user' AND u.origin = 'web') AS INTEGER) AS has_owner_message,
@@ -1516,12 +1591,13 @@ FROM sessions c
 JOIN bots b ON b.id = c.bot_id
 LEFT JOIN pending p ON p.session_id = c.id
 LEFT JOIN submissions e ON e.rowid = (
-    SELECT x.rowid FROM submissions x WHERE x.session_id = c.id AND x.status <> 'pending'
+    SELECT x.rowid FROM submissions x WHERE x.session_id = c.id AND x.user_id = c.user_id AND x.status <> 'pending'
     ORDER BY x.settled_at DESC, x.rowid DESC LIMIT 1
 )
-WHERE NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
+WHERE c.user_id = ?1
+  AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
   AND (c.channel_key = 'main' OR c.parent_id IS NOT NULL OR
-       (c.channel_key LIKE 'chat:%' AND (c.forked_from IS NOT NULL OR EXISTS (
+       (c.channel_key LIKE 'chat:%' AND (c.forked_from IS NOT NULL OR (c.execution_id IS NOT NULL AND c.title <> '') OR EXISTS (
            SELECT 1 FROM submissions m WHERE m.session_id = c.id AND m.source IN ('user', 'parent', 'automation', 'task')
        ))))
 ORDER BY b.created_at, b.id, c.channel_key = 'main' DESC, updated_at DESC, c.id DESC
@@ -1548,8 +1624,8 @@ type ListBoardSessionsRow struct {
 }
 
 // Read each Session under its own Bot. Keep Main first, then the order of ListSessionSummaries.
-func (q *Queries) ListBoardSessions(ctx context.Context) ([]ListBoardSessionsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listBoardSessions)
+func (q *Queries) ListBoardSessions(ctx context.Context, userID string) ([]ListBoardSessionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBoardSessions, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -1590,7 +1666,9 @@ func (q *Queries) ListBoardSessions(ctx context.Context) ([]ListBoardSessionsRow
 }
 
 const listBotIDs = `-- name: ListBotIDs :many
-SELECT id FROM bots ORDER BY id
+SELECT b.id FROM bots b JOIN users u ON u.id = b.owner_id
+WHERE u.role = 'admin' AND u.disabled_at IS NULL AND b.deleted_at IS NULL
+ORDER BY b.id
 `
 
 func (q *Queries) ListBotIDs(ctx context.Context) ([]string, error) {
@@ -1617,7 +1695,7 @@ func (q *Queries) ListBotIDs(ctx context.Context) ([]string, error) {
 }
 
 const listBots = `-- name: ListBots :many
-SELECT id, name, model_provider, model_id, instructions, created_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, avatar FROM bots ORDER BY created_at, id
+SELECT id, name, model_provider, model_id, instructions, created_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, avatar, owner_id, shareable, deleted_at FROM bots ORDER BY created_at, id
 `
 
 // Startup starts channels for these bots.
@@ -1646,6 +1724,9 @@ func (q *Queries) ListBots(ctx context.Context) ([]Bot, error) {
 			&i.Cwd,
 			&i.ThinkingLevel,
 			&i.Avatar,
+			&i.OwnerID,
+			&i.Shareable,
+			&i.DeletedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1675,6 +1756,8 @@ FROM submissions s
 JOIN sessions c ON c.id = s.session_id
 WHERE
     c.bot_id = ?1
+    AND c.user_id = (SELECT owner_id FROM bots WHERE id = ?1)
+    AND s.user_id = c.user_id
     AND c.parent_id IS NULL AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
     AND s.source IN ('user', 'parent', 'automation', 'dream')
     AND s.status != 'pending'
@@ -1742,7 +1825,7 @@ func (q *Queries) ListDreamInput(ctx context.Context, arg ListDreamInputParams) 
 }
 
 const listDueAutomations = `-- name: ListDueAutomations :many
-SELECT a.id, a.bot_id, a.name, a.prompt, a.schedule, a.time_zone, a.enabled, a.next_due_at, a.created_at, a.updated_at, a.cwd, a.notification_route, a.runner_id, a.session, a.target_session_id, a.notification_target FROM automations a JOIN bots b ON b.id = a.bot_id
+SELECT a.id, a.bot_id, a.name, a.prompt, a.schedule, a.time_zone, a.enabled, a.next_due_at, a.created_at, a.updated_at, a.cwd, a.notification_route, a.runner_id, a.session, a.target_session_id, a.notification_target, a.user_id, a.account_grant FROM automations a JOIN bots b ON b.id = a.bot_id
 WHERE a.enabled = 1 AND a.next_due_at <= ? ORDER BY a.next_due_at
 `
 
@@ -1772,6 +1855,8 @@ func (q *Queries) ListDueAutomations(ctx context.Context, nextDueAt sql.NullInt6
 			&i.Session,
 			&i.TargetSessionID,
 			&i.NotificationTarget,
+			&i.UserID,
+			&i.AccountGrant,
 		); err != nil {
 			return nil, err
 		}
@@ -1829,7 +1914,10 @@ SELECT
     s.admitted_at,
     s.session_id,
     c.bot_id,
-    c.channel_key
+    c.channel_key,
+    EXISTS (SELECT 1 FROM account_channel_inputs i WHERE i.submission_id = s.id) AS account_channel,
+    EXISTS (SELECT 1 FROM account_web_inputs i WHERE i.submission_id = s.id) AS account_web,
+    EXISTS (SELECT 1 FROM cli_attempts a WHERE a.submission_id = s.id AND a.unsent = 0) AS dispatched_cli
 FROM submissions s
 JOIN sessions c ON c.id = s.session_id
 WHERE s.status = 'pending' AND (CAST(?1 AS INTEGER) = 0 OR s.session_id = ?1)
@@ -1840,14 +1928,17 @@ ORDER BY CASE WHEN s.source = 'task' AND s.admitted_at IS NULL THEN EXISTS (
 `
 
 type ListPendingSubmissionsRow struct {
-	ID         string        `json:"id"`
-	Source     string        `json:"source"`
-	WhenBusy   string        `json:"when_busy"`
-	CreatedAt  int64         `json:"created_at"`
-	AdmittedAt sql.NullInt64 `json:"admitted_at"`
-	SessionID  int64         `json:"session_id"`
-	BotID      string        `json:"bot_id"`
-	ChannelKey string        `json:"channel_key"`
+	ID             string        `json:"id"`
+	Source         string        `json:"source"`
+	WhenBusy       string        `json:"when_busy"`
+	CreatedAt      int64         `json:"created_at"`
+	AdmittedAt     sql.NullInt64 `json:"admitted_at"`
+	SessionID      int64         `json:"session_id"`
+	BotID          string        `json:"bot_id"`
+	ChannelKey     string        `json:"channel_key"`
+	AccountChannel bool          `json:"account_channel"`
+	AccountWeb     bool          `json:"account_web"`
+	DispatchedCli  bool          `json:"dispatched_cli"`
 }
 
 // SQLite assigns rowids under the writer lock. An offline assignment keeps its place.
@@ -1870,6 +1961,9 @@ func (q *Queries) ListPendingSubmissions(ctx context.Context, sessionID int64) (
 			&i.SessionID,
 			&i.BotID,
 			&i.ChannelKey,
+			&i.AccountChannel,
+			&i.AccountWeb,
+			&i.DispatchedCli,
 		); err != nil {
 			return nil, err
 		}
@@ -1885,7 +1979,7 @@ func (q *Queries) ListPendingSubmissions(ctx context.Context, sessionID int64) (
 }
 
 const listProviders = `-- name: ListProviders :many
-SELECT id, name, api, base_url, api_key, models, created_at, command, runner_id, args, model_configs, directory_id, legacy_route, connection, session_token FROM providers ORDER BY created_at
+SELECT id, name, api, base_url, api_key, models, created_at, command, runner_id, args, model_configs, directory_id, legacy_route, connection, session_token, owner_id, shareable, builtin_id FROM providers ORDER BY created_at
 `
 
 func (q *Queries) ListProviders(ctx context.Context) ([]Provider, error) {
@@ -1913,6 +2007,9 @@ func (q *Queries) ListProviders(ctx context.Context) ([]Provider, error) {
 			&i.LegacyRoute,
 			&i.Connection,
 			&i.SessionToken,
+			&i.OwnerID,
+			&i.Shareable,
+			&i.BuiltinID,
 		); err != nil {
 			return nil, err
 		}
@@ -2026,7 +2123,7 @@ func (q *Queries) ListSessionQueuedUserSubmissions(ctx context.Context, sessionI
 const listSessionSummaries = `-- name: ListSessionSummaries :many
 WITH pending AS (
     SELECT session_id, count(*) AS total, min(admitted_at) AS started
-    FROM submissions WHERE status = 'pending' GROUP BY session_id
+    FROM submissions WHERE status = 'pending' AND user_id = ?1 GROUP BY session_id
 )
 SELECT
     c.id,
@@ -2066,16 +2163,16 @@ SELECT
     tk.title AS task_title
 FROM sessions c
 JOIN bots a ON a.id = c.bot_id
-LEFT JOIN sessions p ON p.id = c.parent_id
+LEFT JOIN sessions p ON p.id = c.parent_id AND p.user_id = c.user_id
 LEFT JOIN bots pa ON pa.id = p.bot_id
 LEFT JOIN pending b ON b.session_id = c.id
 LEFT JOIN submissions e ON e.rowid = (
-    SELECT x.rowid FROM submissions x WHERE x.session_id = c.id AND x.status <> 'pending'
+    SELECT x.rowid FROM submissions x WHERE x.session_id = c.id AND x.user_id = c.user_id AND x.status <> 'pending'
     ORDER BY x.settled_at DESC, x.rowid DESC LIMIT 1
 )
-LEFT JOIN tasks tk ON tk.id = coalesce(
+LEFT JOIN tasks tk ON tk.user_id = c.user_id AND tk.id = coalesce(
     (SELECT t.id FROM tasks t
-     WHERE t.responsible_session_id = c.id
+     WHERE t.responsible_session_id = c.id AND t.user_id = c.user_id
        AND t.status IN ('backlog', 'ready', 'in_progress', 'in_review')
        AND t.responsible_session_id IS NOT NULL
      LIMIT 1),
@@ -2084,16 +2181,17 @@ LEFT JOIN tasks tk ON tk.id = coalesce(
      ORDER BY ts.linked_at DESC, ts.task_id DESC
      LIMIT 1)
 )
-WHERE (CAST(?1 AS INTEGER) = 1 OR c.bot_id = ?2 OR p.bot_id = ?2)
+WHERE c.user_id = ?1 AND (CAST(?2 AS INTEGER) = 1 OR c.bot_id = ?3 OR p.bot_id = ?3)
     AND (c.channel_key LIKE 'chat:%' OR c.parent_id IS NOT NULL)
     AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
-    AND (c.parent_id IS NOT NULL OR c.forked_from IS NOT NULL OR EXISTS (
+    AND (c.parent_id IS NOT NULL OR c.forked_from IS NOT NULL OR (c.execution_id IS NOT NULL AND c.title <> '') OR EXISTS (
         SELECT 1 FROM submissions m WHERE m.session_id = c.id AND m.source IN ('user', 'parent', 'automation', 'task')
     ))
 ORDER BY last_activity_at DESC, c.id DESC
 `
 
 type ListSessionSummariesParams struct {
+	UserID  string `json:"user_id"`
 	AllBots int64  `json:"all_bots"`
 	BotID   string `json:"bot_id"`
 }
@@ -2135,7 +2233,7 @@ type ListSessionSummariesRow struct {
 // The sessions of one bot and its cross-Bot children, or all Work sessions.
 // The input that ended last decides the unread result.
 func (q *Queries) ListSessionSummaries(ctx context.Context, arg ListSessionSummariesParams) ([]ListSessionSummariesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listSessionSummaries, arg.AllBots, arg.BotID)
+	rows, err := q.db.QueryContext(ctx, listSessionSummaries, arg.UserID, arg.AllBots, arg.BotID)
 	if err != nil {
 		return nil, err
 	}
@@ -2469,7 +2567,7 @@ func (q *Queries) SetTelegramSettings(ctx context.Context, arg SetTelegramSettin
 const settleSubmission = `-- name: SettleSubmission :one
 UPDATE submissions SET status = ?, answer = ?, reason = ?, settled_at = ?
 WHERE id = ? AND status = 'pending'
-RETURNING id, session_id, content, status, answer, reason, created_at, settled_at, source_key, attachments, origin, admitted_at, when_busy, parent_request_id, result_child_id, native_answer_id, channel_context, channel_revoked, required_reply_id, stop_requested, exit_action, received_at, reported_final, source, session_sender_id
+RETURNING id, session_id, content, status, answer, reason, created_at, settled_at, source_key, attachments, origin, admitted_at, when_busy, parent_request_id, result_child_id, native_answer_id, channel_context, channel_revoked, required_reply_id, stop_requested, exit_action, received_at, reported_final, source, session_sender_id, user_id
 `
 
 type SettleSubmissionParams struct {
@@ -2515,6 +2613,7 @@ func (q *Queries) SettleSubmission(ctx context.Context, arg SettleSubmissionPara
 		&i.ReportedFinal,
 		&i.Source,
 		&i.SessionSenderID,
+		&i.UserID,
 	)
 	return i, err
 }
@@ -2522,8 +2621,8 @@ func (q *Queries) SettleSubmission(ctx context.Context, arg SettleSubmissionPara
 const updateAutomation = `-- name: UpdateAutomation :execrows
 UPDATE automations SET
     cwd = ?, name = ?, prompt = ?, schedule = ?, time_zone = ?, session = ?, enabled = ?, next_due_at = ?,
-    notification_route = ?, notification_target = ?, runner_id = ?, updated_at = ?, target_session_id = ?
-WHERE id = ? AND bot_id = ?
+    notification_route = ?, notification_target = ?, runner_id = ?, updated_at = ?, target_session_id = ?, account_grant = ?
+WHERE id = ? AND bot_id = ? AND user_id = coalesce(nullif(CAST(? AS TEXT), ''), 'owner')
 `
 
 type UpdateAutomationParams struct {
@@ -2540,8 +2639,10 @@ type UpdateAutomationParams struct {
 	RunnerID           string         `json:"runner_id"`
 	UpdatedAt          int64          `json:"updated_at"`
 	TargetSessionID    sql.NullInt64  `json:"target_session_id"`
+	AccountGrant       string         `json:"account_grant"`
 	ID                 string         `json:"id"`
 	BotID              string         `json:"bot_id"`
+	UserID             string         `json:"user_id"`
 }
 
 func (q *Queries) UpdateAutomation(ctx context.Context, arg UpdateAutomationParams) (int64, error) {
@@ -2559,8 +2660,10 @@ func (q *Queries) UpdateAutomation(ctx context.Context, arg UpdateAutomationPara
 		arg.RunnerID,
 		arg.UpdatedAt,
 		arg.TargetSessionID,
+		arg.AccountGrant,
 		arg.ID,
 		arg.BotID,
+		arg.UserID,
 	)
 	if err != nil {
 		return 0, err
@@ -2619,8 +2722,8 @@ func (q *Queries) UpdateBotSettings(ctx context.Context, arg UpdateBotSettingsPa
 }
 
 const upsertProvider = `-- name: UpsertProvider :exec
-INSERT INTO providers (id, name, api, base_url, api_key, models, created_at, command, runner_id, args, model_configs, directory_id, legacy_route, connection, session_token)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO providers (id, name, api, base_url, api_key, models, created_at, command, runner_id, args, model_configs, directory_id, legacy_route, connection, session_token, builtin_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET
     name = excluded.name,
     api = excluded.api,
@@ -2634,7 +2737,8 @@ ON CONFLICT (id) DO UPDATE SET
     directory_id = excluded.directory_id,
     legacy_route = excluded.legacy_route,
     connection = excluded.connection,
-    session_token = excluded.session_token
+    session_token = excluded.session_token,
+    builtin_id = excluded.builtin_id
 `
 
 type UpsertProviderParams struct {
@@ -2653,6 +2757,7 @@ type UpsertProviderParams struct {
 	LegacyRoute  string `json:"legacy_route"`
 	Connection   string `json:"connection"`
 	SessionToken string `json:"session_token"`
+	BuiltinID    string `json:"builtin_id"`
 }
 
 func (q *Queries) UpsertProvider(ctx context.Context, arg UpsertProviderParams) error {
@@ -2672,6 +2777,7 @@ func (q *Queries) UpsertProvider(ctx context.Context, arg UpsertProviderParams) 
 		arg.LegacyRoute,
 		arg.Connection,
 		arg.SessionToken,
+		arg.BuiltinID,
 	)
 	return err
 }

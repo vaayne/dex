@@ -11,7 +11,7 @@ import (
 )
 
 const getBotSession = `-- name: GetBotSession :one
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at FROM sessions
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, user_id FROM sessions
 WHERE id = ?1 AND bot_id = ?2
 `
 
@@ -39,38 +39,7 @@ func (q *Queries) GetBotSession(ctx context.Context, arg GetBotSessionParams) (S
 		&i.ParentID,
 		&i.RunnerID,
 		&i.SeenAt,
-	)
-	return i, err
-}
-
-const getSessionByExecution = `-- name: GetSessionByExecution :one
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at FROM sessions WHERE bot_id = ? AND execution_id = ?
-`
-
-type GetSessionByExecutionParams struct {
-	BotID       string        `json:"bot_id"`
-	ExecutionID sql.NullInt64 `json:"execution_id"`
-}
-
-func (q *Queries) GetSessionByExecution(ctx context.Context, arg GetSessionByExecutionParams) (Session, error) {
-	row := q.db.QueryRowContext(ctx, getSessionByExecution, arg.BotID, arg.ExecutionID)
-	var i Session
-	err := row.Scan(
-		&i.ID,
-		&i.BotID,
-		&i.ChannelKey,
-		&i.ExecutionID,
-		&i.CreatedAt,
-		&i.Title,
-		&i.ModelProvider,
-		&i.ModelID,
-		&i.ThinkingLevel,
-		&i.AbortPending,
-		&i.Cwd,
-		&i.ForkedFrom,
-		&i.ParentID,
-		&i.RunnerID,
-		&i.SeenAt,
+		&i.UserID,
 	)
 	return i, err
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"uuid"
 
 	"github.com/vaayne/dex/internal/change"
@@ -20,6 +21,8 @@ const MainKey = "main"
 // forks, Task deliveries, Dreams and Automations all use ordinary chat keys.
 const sessionPrefix = "chat:"
 
+func NewChannelKey() string { return sessionPrefix + uuid.NewV7().String() }
+
 // InDream reports whether a Dream owns c. A Dream reads chats and edits memory only.
 func InDream(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (bool, error) {
 	o, err := q.GetSessionOwner(ctx, c.ID)
@@ -28,17 +31,24 @@ func InDream(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (bool, error)
 
 // Create reuses an empty Session without opening an execution context or requiring a model.
 func (s *Service) Create(ctx context.Context, botID string) (Session, error) {
-	key := sessionPrefix + uuid.NewV7().String()
-	c, err := s.q.EnsureEmptySession(ctx, sqlc.EnsureEmptySessionParams{
-		BotID: botID, ChannelKey: key, CreatedAt: s.now().UnixMilli(),
-	})
+	c, created, err := CreateEmpty(ctx, s.q, "owner", botID, s.now())
 	if err != nil {
 		return Session{}, err
 	}
-	if c.ChannelKey == key {
+	if created {
 		s.Changes.Publish(change.TopicSessions)
 	}
 	return s.Get(ctx, botID, c.ID)
+}
+
+// CreateEmpty opens or reuses the user's empty Web Session.
+func CreateEmpty(ctx context.Context, q *sqlc.Queries, user, botID string, now time.Time) (sqlc.Session, bool, error) {
+	key := NewChannelKey()
+	c, err := q.EnsureEmptySession(ctx, sqlc.EnsureEmptySessionParams{
+		UserID: user,
+		BotID:  botID, ChannelKey: key, CreatedAt: now.UnixMilli(),
+	})
+	return c, err == nil && c.ChannelKey == key, err
 }
 
 var ErrSessionBusy = errors.New("the timeline is busy; wait for its replies before clearing context")
@@ -46,7 +56,7 @@ var ErrResetID = errors.New("the reset ID belongs to another input")
 
 // ExistingMain reads the main conversation without creating one.
 func (s *Service) ExistingMain(ctx context.Context, botID string) (*Session, error) {
-	row, err := s.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{BotID: botID, ChannelKey: MainKey})
+	row, err := s.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{UserID: "owner", BotID: botID, ChannelKey: MainKey})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -72,7 +82,8 @@ func (s *Service) Main(ctx context.Context, botID string) (Session, error) {
 		return Session{}, err
 	}
 	c, err := s.q.EnsureSession(ctx, sqlc.EnsureSessionParams{
-		BotID: botID, ChannelKey: MainKey, Title: bot.Name, CreatedAt: s.now().UnixMilli(),
+		UserID: "owner",
+		BotID:  botID, ChannelKey: MainKey, Title: bot.Name, CreatedAt: s.now().UnixMilli(),
 	})
 	if err != nil {
 		return Session{}, err
@@ -82,7 +93,80 @@ func (s *Service) Main(ctx context.Context, botID string) (Session, error) {
 
 // Clear stores a reset only when both owners are idle. Delivery cannot pass this check. A
 // handoff is the first message of the new context; it does not start a run.
+func (s *Service) admitAccountReset(parent context.Context, p sqlc.ListPendingSubmissionsRow) error {
+	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
+	defer cancel()
+	current, err := pendingInput(ctx, s.q, p.ID)
+	if errors.Is(err, errInputSettled) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	conv, err := s.q.GetSession(ctx, current.SessionID)
+	if err != nil {
+		return err
+	}
+	if conv.AbortPending != 0 {
+		return nil
+	}
+	if err := s.accountTasks.Clear(ctx, conv, p.ID, current.Content); err != nil {
+		if errors.Is(err, engine.ErrBusy) {
+			return nil
+		}
+		return s.accountTaskAdmissionError(parent, p.ID, err)
+	}
+	if err := s.markAdmitted(ctx, p.ID); err != nil {
+		return err
+	}
+	return s.settle(parent, p.ID, engine.Outcome{Status: "done"})
+}
+
 func (s *Service) Clear(ctx context.Context, botID string, sessionID int64, requestID, origin, handoff string) error {
+	if s.accountTasks != nil && s.accountTasks.Clear != nil {
+		if isChannelOrigin(origin) && s.accountChannels == nil {
+			return ErrChannelUnauthorized
+		}
+		conv, err := s.q.GetSession(ctx, sessionID)
+		if err != nil {
+			return err
+		}
+		if conv.BotID != botID {
+			return ErrNotFound
+		}
+		if err := s.accountTasks.Clear(ctx, conv, requestID, handoff); err != nil {
+			if errors.Is(err, engine.ErrBusy) {
+				return ErrSessionBusy
+			}
+			return err
+		}
+		now := s.now().UnixMilli()
+		tx, q, err := s.writeTransaction(ctx)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		if _, err := q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
+			ID: requestID, SessionID: sessionID, Content: handoff, Attachments: "null", Origin: origin, Source: db.SourceReset, CreatedAt: now,
+		}); err != nil {
+			return err
+		}
+		if _, err := q.SettleSubmission(ctx, sqlc.SettleSubmissionParams{
+			ID: requestID, Status: "done", SettledAt: sql.NullInt64{Int64: now, Valid: true},
+		}); err != nil {
+			return err
+		}
+		if err := q.DismissQuestions(ctx, sqlc.DismissQuestionsParams{SessionID: sessionID, Now: sql.NullInt64{Int64: now, Valid: true}}); err != nil {
+			return err
+		}
+		if err := q.CancelPendingQuestionOutboxBySession(ctx, sessionID); err != nil {
+			return err
+		}
+		if _, err := q.CancelMonitorsBySession(ctx, sqlc.CancelMonitorsBySessionParams{SessionID: sessionID, UpdatedAt: now}); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
 	channel := isChannelOrigin(origin)
 	if channel {
 		if err := s.checkChannelPeer(origin); err != nil {
@@ -209,10 +293,10 @@ type SettingsInput struct {
 
 // PatchSession updates the supplied overrides for the next message of the session.
 func (s *Service) PatchSession(ctx context.Context, botID string, sessionID int64, input SettingsInput) error {
-	return s.setSession(ctx, botID, sessionID, input.apply)
+	return s.setSession(ctx, botID, sessionID, input.Apply)
 }
 
-func (input SettingsInput) apply(c Settings) Settings {
+func (input SettingsInput) Apply(c Settings) Settings {
 	if input.Provider != nil && *input.Provider != c.Provider || input.ModelID != nil && *input.ModelID != c.ModelID {
 		c.ThinkingLevel = ""
 	}

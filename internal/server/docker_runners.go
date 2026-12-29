@@ -9,19 +9,19 @@ import (
 	"github.com/vaayne/dex/internal/runner"
 )
 
-func (h *handler) dockerRunners() (*runner.DockerRunners, error) {
-	if h.Token == "" || h.Envs == nil {
-		return nil, fmt.Errorf("%w: Docker Runner management requires Owner authentication", runner.ErrRunnerDenied)
+func (h *handler) dockerRunners(ctx context.Context) (*runner.DockerRunners, error) {
+	if requester(ctx).role != "admin" || h.Envs == nil {
+		return nil, fmt.Errorf("%w: Docker Runner management requires an administrator", runner.ErrRunnerDenied)
 	}
 	return h.Envs.Docker(), nil
 }
 
 func (h *handler) ListDockerRunnerHosts(ctx context.Context, _ api.ListDockerRunnerHostsRequestObject) (api.ListDockerRunnerHostsResponseObject, error) {
-	service, err := h.dockerRunners()
+	service, err := h.dockerRunners(ctx)
 	if err != nil {
 		return nil, err
 	}
-	hosts, candidates, err := service.Hosts(ctx)
+	hosts, candidates, err := service.Hosts(ctx, accountID(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -42,28 +42,28 @@ func (h *handler) ListDockerRunnerHosts(ctx context.Context, _ api.ListDockerRun
 }
 
 func (h *handler) ConfigureDockerRunnerHost(ctx context.Context, req api.ConfigureDockerRunnerHostRequestObject) (api.ConfigureDockerRunnerHostResponseObject, error) {
-	service, err := h.dockerRunners()
+	service, err := h.dockerRunners(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if req.Body == nil {
 		return nil, errInvalid
 	}
-	if err := service.Configure(ctx, req.RunnerId, req.Body.ImageId, req.Body.Origin); err != nil {
+	if err := service.Configure(ctx, accountID(ctx), req.RunnerId, req.Body.ImageId, req.Body.Origin); err != nil {
 		return nil, err
 	}
 	return api.ConfigureDockerRunnerHost200JSONResponse(*req.Body), nil
 }
 
 func (h *handler) CreateDockerRunner(ctx context.Context, req api.CreateDockerRunnerRequestObject) (api.CreateDockerRunnerResponseObject, error) {
-	service, err := h.dockerRunners()
+	service, err := h.dockerRunners(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if req.Body == nil {
 		return nil, errInvalid
 	}
-	item, err := service.Create(ctx, req.Body.HostId)
+	item, err := service.Create(ctx, accountID(ctx), req.Body.HostId)
 	if err != nil {
 		return nil, err
 	}
@@ -72,11 +72,11 @@ func (h *handler) CreateDockerRunner(ctx context.Context, req api.CreateDockerRu
 }
 
 func (h *handler) ListDockerRunners(ctx context.Context, _ api.ListDockerRunnersRequestObject) (api.ListDockerRunnersResponseObject, error) {
-	service, err := h.dockerRunners()
+	service, err := h.dockerRunners(ctx)
 	if err != nil {
 		return nil, err
 	}
-	items, err := service.List(ctx)
+	items, err := service.List(ctx, accountID(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -88,11 +88,11 @@ func (h *handler) ListDockerRunners(ctx context.Context, _ api.ListDockerRunners
 }
 
 func (h *handler) GetDockerRunner(ctx context.Context, req api.GetDockerRunnerRequestObject) (api.GetDockerRunnerResponseObject, error) {
-	service, err := h.dockerRunners()
+	service, err := h.dockerRunners(ctx)
 	if err != nil {
 		return nil, err
 	}
-	item, err := service.Get(ctx, req.RunnerId)
+	item, err := service.Get(ctx, accountID(ctx), req.RunnerId)
 	if err != nil {
 		return nil, err
 	}
@@ -116,20 +116,20 @@ func (h *handler) StopDockerRunner(ctx context.Context, req api.StopDockerRunner
 }
 
 func (h *handler) setDockerRunnerRunning(ctx context.Context, id string, running bool) (api.DockerRunnerInstance, error) {
-	service, err := h.dockerRunners()
+	service, err := h.dockerRunners(ctx)
 	if err != nil {
 		return api.DockerRunnerInstance{}, err
 	}
-	item, err := service.SetRunning(ctx, id, running)
+	item, err := service.SetRunning(ctx, accountID(ctx), id, running)
 	return dockerRunnerView(item), err
 }
 
 func (h *handler) DestroyDockerRunner(ctx context.Context, req api.DestroyDockerRunnerRequestObject) (api.DestroyDockerRunnerResponseObject, error) {
-	service, err := h.dockerRunners()
+	service, err := h.dockerRunners(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := service.Destroy(ctx, req.RunnerId); err != nil {
+	if err := service.Destroy(ctx, accountID(ctx), req.RunnerId); err != nil {
 		if errors.Is(err, runner.ErrDockerConflict) {
 			// Dex cannot confirm cleanup yet. The deleting record remains available for retry.
 			return nil, fmt.Errorf("%w: %s", runner.ErrDockerUnavailable, err.Error())

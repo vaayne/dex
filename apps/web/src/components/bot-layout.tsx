@@ -185,7 +185,7 @@ function BotPane({
 }) {
   const { phone, registerSessionRail, reportDockedBoard } = useContext(ShellContext);
   const { draft } = useApp();
-  const { model: navModel, attention: attentionCount } = useNavigation();
+  const { model: navModel, attention: attentionCount, hostControls } = useNavigation();
   const botId = useBotId();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -274,14 +274,14 @@ function BotPane({
   // panel and disconnects; it never follows to a new machine, and reopening
   // is always an explicit click.
   const eventSession = segment === "event" || isEventSession(confirmedShown);
-  const chatRoute = onMain || (openSession > 0 && !eventSession);
+  const isChat = onMain || (openSession > 0 && !eventSession);
 
   const botList = useQuery(listBotsOptions()).data?.bots;
   const bots = useMemo(() => botList?.filter((bot): bot is WorkBot => !!bot.id) ?? [], [botList]);
 
   const boardAttentionQuery = useQuery({
     ...boardAttentionOptions(),
-    enabled: chatRoute,
+    enabled: isChat,
   });
 
   const recents = useRecentSessions();
@@ -291,7 +291,7 @@ function BotPane({
 
   const [desktopOpen, setDesktopOpen] = useState(false);
   const foreground = useForeground();
-  const remote = chatRoute && Boolean(effectiveRunnerId) && effectiveRunnerId !== "local";
+  const remote = isChat && Boolean(effectiveRunnerId) && effectiveRunnerId !== "local";
 
   const runners = useQuery({
     ...listRunnersOptions(),
@@ -330,12 +330,12 @@ function BotPane({
   const desktopAvailable =
     botConfirmed &&
     Boolean(confirmedShown) &&
-    chatRoute &&
-    (effectiveRunnerId === "local" || desktopRunner?.kind === "runner");
+    isChat &&
+    ((hostControls && effectiveRunnerId === "local") || desktopRunner?.kind === "runner");
 
   const [desktopBinding, setDesktopBinding] = useState(`${botId}:${effectiveRunnerId}`);
 
-  const binding = `${botId}:${chatRoute ? effectiveRunnerId : ""}`;
+  const binding = `${botId}:${isChat ? effectiveRunnerId : ""}`;
 
   if (binding !== desktopBinding) {
     setDesktopBinding(binding);
@@ -362,7 +362,6 @@ function BotPane({
     visitedSession.current = key;
   }, [recordVisit, botId, openSession, loadedTitle]);
 
-  const isChat = chatRoute;
   const railLayout = isChat && sessionRailMode(railPointer, paneWidth);
   const otherRightPanelOpen = desktopOpen && desktopAvailable;
 

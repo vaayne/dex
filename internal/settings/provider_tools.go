@@ -230,6 +230,15 @@ func selectableProviders(settings Settings) []Provider {
 
 // ProviderTools exposes the shared provider settings to native and CLI sessions.
 func (s *Service) ProviderTools(botID string, cli engine.CLITools, sessions *session.Service) *engine.Extension {
+	return s.providerTools(botID, cli, sessions, s.Get)
+}
+
+// AccountProviderTools exposes the caller's account providers and OAR groups.
+func (s *Service) AccountProviderTools(botID string, cli engine.CLITools, sessions *session.Service, load func(context.Context) (Settings, error)) *engine.Extension {
+	return s.providerTools(botID, cli, sessions, load)
+}
+
+func (s *Service) providerTools(botID string, cli engine.CLITools, sessions *session.Service, load func(context.Context) (Settings, error)) *engine.Extension {
 	id := map[string]any{"type": "string", "minLength": 1}
 	str := map[string]any{"type": "string"}
 	stringsSchema := map[string]any{"type": "array", "items": str}
@@ -257,14 +266,15 @@ func (s *Service) ProviderTools(botID string, cli engine.CLITools, sessions *ses
 		"modelConfigs": map[string]any{"type": "object", "additionalProperties": config},
 	})
 	write := func(name, description string, mode providerSaveMode) *durable.ToolRegistration {
-		tool := engine.NewContextJSONTool(name, description+" Call only in Main at the Owner's explicit request. This tool never returns apiKey.",
+		t := engine.NewContextJSONTool(name, description+" Call only in Main at the Owner's explicit request. This tool never returns apiKey.",
 			writeSchema, true, func(ctx context.Context, c engine.TaskContext, a providerToolPatch) (providerToolView, error) {
 				if err := sessions.ToolMainOwnerCaller(ctx, c); err != nil {
 					return providerToolView{}, err
 				}
 				p, err := s.saveProvider(ctx, a.ID, mode, a.apply)
 				return toolProvider(p), err
-			}).CLINative(botID, cli, false)
+			})
+		tool := cli.Expose(t.AccountNative(botID), t, false)
 		tool.Replay = durable.ReplayUnsafe
 		return tool
 	}
@@ -277,62 +287,64 @@ func (s *Service) ProviderTools(botID string, cli engine.CLITools, sessions *ses
 	}
 	getProperties := maps.Clone(listProperties)
 	getProperties["id"] = id
-	tools := []*durable.ToolRegistration{
-		engine.NewContextJSONTool("provider_list", "List selectable providers with one entry per OAR group. Set account=true to list individual accounts. Set query, reasoning, or image to find exact model IDs and capabilities across providers. Shows up to limit matches per provider (default 10, max 50). Results never contain apiKey.",
-			engine.ObjectSchema(nil, listProperties), true, func(ctx context.Context, c engine.TaskContext, filter providerModelFilter) (providerList, error) {
-				if err := sessions.ToolBotCaller(ctx, c, false); err != nil {
-					return providerList{}, err
+	listTool := engine.NewContextJSONTool("provider_list", "List selectable providers with one entry per OAR group. Set account=true to list individual accounts. Set query, reasoning, or image to find exact model IDs and capabilities across providers. Shows up to limit matches per provider (default 10, max 50). Results never contain apiKey.",
+		engine.ObjectSchema(nil, listProperties), true, func(ctx context.Context, c engine.TaskContext, filter providerModelFilter) (providerList, error) {
+			if err := sessions.ToolBotCaller(ctx, c, false); err != nil {
+				return providerList{}, err
+			}
+			settings, err := load(ctx)
+			if err != nil {
+				return providerList{}, err
+			}
+			providers := settings.Providers
+			if !filter.Account {
+				providers = selectableProviders(settings)
+			}
+			out := providerList{Providers: make([]providerToolView, 0, len(providers))}
+			for _, p := range providers {
+				view := toolProvider(p)
+				if filter.active() {
+					view.providerModelMatches = filter.match(p.availableModels)
+					if view.MatchedModels == 0 {
+						continue
+					}
 				}
-				settings, err := s.Get(ctx)
-				if err != nil {
-					return providerList{}, err
+				out.Providers = append(out.Providers, view)
+			}
+			return out, nil
+		})
+	getTool := engine.NewContextJSONTool("provider_get", "Get selectable models by provider ID, including all models of its OAR group. Set account=true to inspect only the exact account. Filter by query, reasoning, or image. Shows up to limit matches (default 10, max 50) and manual model settings for individual accounts. Results never contain apiKey.",
+		engine.ObjectSchema([]string{"id"}, getProperties), true, func(ctx context.Context, c engine.TaskContext, a providerRef) (providerToolView, error) {
+			if err := sessions.ToolBotCaller(ctx, c, false); err != nil {
+				return providerToolView{}, err
+			}
+			settings, err := load(ctx)
+			if err != nil {
+				return providerToolView{}, err
+			}
+			providers := settings.Providers
+			if !a.Account {
+				providers = selectableProviders(settings)
+				for _, g := range settings.ProviderGroups {
+					if slices.Contains(g.Members, a.ID) {
+						a.ID = g.Members[0]
+						break
+					}
 				}
-				providers := settings.Providers
-				if !filter.Account {
-					providers = selectableProviders(settings)
-				}
-				out := providerList{Providers: make([]providerToolView, 0, len(providers))}
-				for _, p := range providers {
+			}
+			for _, p := range providers {
+				if p.ID == a.ID {
 					view := toolProvider(p)
-					if filter.active() {
-						view.providerModelMatches = filter.match(p.availableModels)
-						if view.MatchedModels == 0 {
-							continue
-						}
-					}
-					out.Providers = append(out.Providers, view)
+					view.providerModelMatches = a.match(p.availableModels)
+					view.ConfiguredModels, view.ModelConfigs = p.Models, p.ModelConfigs
+					return view, nil
 				}
-				return out, nil
-			}).CLINative(botID, cli, true),
-		engine.NewContextJSONTool("provider_get", "Get selectable models by provider ID, including all models of its OAR group. Set account=true to inspect only the exact account. Filter by query, reasoning, or image. Shows up to limit matches (default 10, max 50) and manual model settings for individual accounts. Results never contain apiKey.",
-			engine.ObjectSchema([]string{"id"}, getProperties), true, func(ctx context.Context, c engine.TaskContext, a providerRef) (providerToolView, error) {
-				if err := sessions.ToolBotCaller(ctx, c, false); err != nil {
-					return providerToolView{}, err
-				}
-				settings, err := s.Get(ctx)
-				if err != nil {
-					return providerToolView{}, err
-				}
-				providers := settings.Providers
-				if !a.Account {
-					providers = selectableProviders(settings)
-					for _, g := range settings.ProviderGroups {
-						if slices.Contains(g.Members, a.ID) {
-							a.ID = g.Members[0]
-							break
-						}
-					}
-				}
-				for _, p := range providers {
-					if p.ID == a.ID {
-						view := toolProvider(p)
-						view.providerModelMatches = a.match(p.availableModels)
-						view.ConfiguredModels, view.ModelConfigs = p.Models, p.ModelConfigs
-						return view, nil
-					}
-				}
-				return providerToolView{}, fmt.Errorf("%w: provider %q not found", ErrInvalid, a.ID)
-			}).CLINative(botID, cli, true),
+			}
+			return providerToolView{}, fmt.Errorf("%w: provider %q not found", ErrInvalid, a.ID)
+		})
+	tools := []*durable.ToolRegistration{
+		cli.Expose(listTool.AccountNative(botID), listTool, true),
+		cli.Expose(getTool.AccountNative(botID), getTool, true),
 		write("provider_create", "Add a provider with the same checks as Settings. An existing ID is an error. For a built-in provider, omit api.", providerCreate),
 		write("provider_update", "Change an existing provider with the same checks as Settings. Omitted fields keep their saved values. Use provider_get to look up exact model IDs.", providerUpdate),
 	}

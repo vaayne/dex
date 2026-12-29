@@ -138,10 +138,11 @@ type Service struct {
 	now                  func() time.Time
 	notify               func(origin string)
 	artifacts            *artifact.Service
+	accountArtifacts     func(string) (*artifact.Service, error)
 	channelIntake        func(bot, origin, id string, source ChannelContext)
 	channelAdmission     func(bot, origin, id string, sub *engine.Submission)
 	channelPolicy        ChannelPolicy
-	lookupStagedSourceIn func(context.Context, *sqlc.Queries, string, bool) (StagedSource, error)
+	lookupStagedSourceIn func(context.Context, *sqlc.Queries, string, string, bool) (StagedSource, error)
 	checkStagedInputIn   func(context.Context, *sqlc.Queries, string, string, Message) error
 	discardStagedIn      func(context.Context, *sqlc.Queries, string) error
 	changed              func(sessionID int64)
@@ -152,19 +153,24 @@ type Service struct {
 	Changes            *change.Broker // Set before use.
 
 	// The database holds work. A wake can coalesce without losing a submission.
-	wake            chan struct{}
-	waiting         sync.Map // deduplicates Wait goroutines; PiG owns execution state
-	cliTurns        sync.Map // execution Ref -> turn cleanup channel
-	applying        sync.Map // session ID -> the worker that applies its queued actions
-	ctx             context.Context
-	cancel          context.CancelFunc
-	wg              sync.WaitGroup
-	db              *sql.DB
-	monitorFireMu   sync.Mutex // one active scheduler batch; SQLite claims survive restart
-	writeMu         sync.Mutex // writer-first control transactions; per bot if throughput matters
-	resolveSettings func(context.Context, Settings) (Settings, error)
-	background      *background.Manager
-	tasks           *tasksvc.Service
+	wake              chan struct{}
+	waiting           sync.Map // deduplicates Wait goroutines; PiG owns execution state
+	cliTurns          sync.Map // execution Ref -> turn cleanup channel
+	applying          sync.Map // session ID -> the worker that applies its queued actions
+	ctx               context.Context
+	cancel            context.CancelFunc
+	wg                sync.WaitGroup
+	db                *sql.DB
+	monitorFireMu     sync.Mutex // one active scheduler batch; SQLite claims survive restart
+	writeMu           sync.Mutex // writer-first control transactions; per bot if throughput matters
+	resolveSettings   func(context.Context, Settings) (Settings, error)
+	background        *background.Manager
+	tasks             *tasksvc.Service
+	accountTasks      *AccountTaskExecution
+	accountAutomation *AccountAutomationExecution
+	accountChannels   *AccountChannelExecution
+	accountEvents     *AccountEventExecution
+	accountWeb        *AccountWebExecution
 
 	admissionMu    sync.RWMutex             // receipt changes, withdrawals and maintenance lease confirmation
 	delivery       map[int64]*deliveryGate  // One entry per Session that used a gate since startup.
@@ -175,9 +181,10 @@ type Service struct {
 	admissionTimeout time.Duration
 	dispatchRetry    retryBackoff
 
-	maintenanceMu    sync.Mutex
-	maintenanceTimer *time.Timer
-	leaseUntil       atomic.Int64
+	maintenanceMu      sync.Mutex
+	maintenanceTimer   *time.Timer
+	runtimeMaintenance runtimeMaintenance
+	leaseUntil         atomic.Int64
 
 	runningCheck atomic.Pointer[runningCheck] // at most one check under monitorFireMu
 }
@@ -241,7 +248,11 @@ func (s *Service) reconcileSession(ctx context.Context, id int64, until string) 
 	if s.leaseUntil.Load() != 0 {
 		return nil
 	}
-	if err := s.reconcileStop(ctx, id); err != nil {
+	stop := s.reconcileStop
+	if s.accountTasks != nil {
+		stop = s.reconcileAccountTaskStop
+	}
+	if err := stop(ctx, id); err != nil {
 		return err
 	}
 	gate := s.sessionGate(id)
@@ -251,6 +262,9 @@ func (s *Service) reconcileSession(ctx context.Context, id int64, until string) 
 		return err
 	}
 	for _, p := range pending {
+		if s.accountTasks != nil && !s.acceptsAccountInput(p) {
+			continue
+		}
 		if blocked && p.WhenBusy != "steer" {
 			continue
 		}
@@ -280,7 +294,7 @@ func (s *Service) Send(ctx context.Context, botID, channelKey string, m Message)
 		return 0, eventScopeError()
 	}
 	if channelKey != MainKey && !strings.HasPrefix(channelKey, sessionPrefix) {
-		if _, err := s.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{BotID: botID, ChannelKey: channelKey}); errors.Is(err, sql.ErrNoRows) {
+		if _, err := s.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{UserID: "owner", BotID: botID, ChannelKey: channelKey}); errors.Is(err, sql.ErrNoRows) {
 			return 0, ErrNotFound
 		} else if err != nil {
 			return 0, err
@@ -299,7 +313,7 @@ func (s *Service) EnqueueDream(ctx context.Context, botID, id, content string) e
 // ConfigureChannelStaging binds adapter storage before recovery or intake starts.
 // The write hooks must use these queries without opening a transaction or calling the network.
 func (s *Service) ConfigureChannelStaging(
-	lookup func(ctx context.Context, q *sqlc.Queries, source string, includeUnreceived bool) (StagedSource, error),
+	lookup func(ctx context.Context, q *sqlc.Queries, userID, source string, includeUnreceived bool) (StagedSource, error),
 	check func(ctx context.Context, q *sqlc.Queries, botID, peer string, input Message) error,
 	discard func(ctx context.Context, q *sqlc.Queries, botID string) error,
 ) {
@@ -375,8 +389,8 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 		if origin == "web" && s.leaseUntil.Load() != 0 {
 			return 0, engine.ErrMaintenance
 		}
-		// A platform source identifies an update across retries, even if its Bot
-		// changed. Reuse the original receipt without deciding an action again.
+		// A platform source identifies an update across retries for the same
+		// user. Reuse its receipt after the credential moves to another Bot.
 		replay := func(prior sqlc.Submission) (int64, error) {
 			m.ID = prior.ID
 			complete = prior.Status != "pending" || prior.AdmittedAt.Valid
@@ -394,16 +408,17 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 		defer func() { _ = tx.Rollback() }()
 		var bot sqlc.Bot
 		var conv sqlc.Session
-		sessionTitle := title(m.Content)
-		if sessionTitle == "" && len(m.Attachments) > 0 {
-			sessionTitle = title(m.Attachments[0].Name)
-		}
+		sessionTitle := MessageTitle(m)
 		if channelInput && m.AnswersQuestion != "" {
 			if err := s.checkChannelInput(ctx, q, channelBotID, origin, m.ChannelContext); err != nil {
 				return 0, err
 			}
 			if sourceKey != "" {
-				id, err := SubmissionSourceIn(ctx, q, sourceKey)
+				channelBot, err := q.GetBot(ctx, channelBotID)
+				if err != nil {
+					return 0, err
+				}
+				id, err := SubmissionSourceIn(ctx, q, channelBot.OwnerID, sourceKey)
 				if err != nil {
 					return 0, err
 				}
@@ -447,8 +462,13 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 				// Keep Main creation in the receipt transaction so a rejected input leaves no session.
 				sessionTitle = bot.Name
 			}
+			userID := "owner"
+			if channelInput {
+				userID = bot.OwnerID
+			}
 			conv, err = q.EnsureSession(ctx, sqlc.EnsureSessionParams{
-				BotID: botID, ChannelKey: channelKey, Title: sessionTitle,
+				UserID: userID,
+				BotID:  botID, ChannelKey: channelKey, Title: sessionTitle,
 				CreatedAt: submittedAt,
 			})
 			if err != nil {
@@ -505,7 +525,7 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 		var decision answerDecision
 
 		if sourceKey != "" {
-			id, err := SubmissionSourceIn(ctx, q, sourceKey)
+			id, err := SubmissionSourceIn(ctx, q, conv.UserID, sourceKey)
 			if err != nil {
 				return 0, err
 			}
@@ -627,15 +647,19 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 	// Isolate the deleted Bot before the receipt returns. Cleanup may join the
 	// channel processing this answer, so it must run on a different stack.
 	if deleted != nil {
-		s.engine.MarkDeleted(deleted.BotID)
+		if s.engine != nil {
+			s.engine.MarkDeleted(deleted.BotID)
+		}
 		s.Changes.Publish(change.TopicBots, change.TopicSessions, change.TopicBoard, change.TopicAutomations)
 		s.Wake()
 		if s.StartBotDeletion != nil {
 			if s.StartBotDeletion(ctx, *deleted, reservation.lease, reservation.finish) {
 				reservation = deleteReservation{}
 			}
-		} else if err := reservation.lease.CommitClose(context.WithoutCancel(ctx)); err != nil {
-			slog.Warn("close deleted bot", "bot", deleted.BotID, "err", err)
+		} else if reservation.lease != nil {
+			if err := reservation.lease.CommitClose(context.WithoutCancel(ctx)); err != nil {
+				slog.Warn("close deleted bot", "bot", deleted.BotID, "err", err)
+			}
 		}
 	}
 	reservation.finish()
@@ -781,23 +805,36 @@ func title(content string) string {
 	return string([]rune(t)[:titleLength-1]) + "…"
 }
 
+// MessageTitle names the first visible input in a Web Session.
+func MessageTitle(m Message) string {
+	name := title(m.Content)
+	if name == "" && len(m.Attachments) > 0 {
+		return title(m.Attachments[0].Name)
+	}
+	return name
+}
+
 // List returns the sessions of botID, newest activity first.
 func (s *Service) List(ctx context.Context, botID string) ([]Session, error) {
-	return s.list(ctx, botID, false)
+	return s.ListForUser(ctx, "owner", botID)
+}
+
+func (s *Service) ListForUser(ctx context.Context, user, botID string) ([]Session, error) {
+	return s.list(ctx, user, botID, false)
 }
 
 // ListWork returns each Session once and identifies both sides of a cross-Bot link.
-func (s *Service) ListWork(ctx context.Context, botID string) ([]Session, error) {
-	return s.list(ctx, botID, true)
+func (s *Service) ListWork(ctx context.Context, user, botID string) ([]Session, error) {
+	return s.list(ctx, user, botID, true)
 }
 
-func (s *Service) list(ctx context.Context, botID string, work bool) ([]Session, error) {
+func (s *Service) list(ctx context.Context, user, botID string, work bool) ([]Session, error) {
 	all := work && botID == ""
-	rows, err := s.q.ListSessionSummaries(ctx, sqlc.ListSessionSummariesParams{BotID: botID, AllBots: boolInt(all)})
+	rows, err := s.q.ListSessionSummaries(ctx, sqlc.ListSessionSummariesParams{UserID: user, BotID: botID, AllBots: boolInt(all)})
 	if err != nil {
 		return nil, err
 	}
-	questions, err := s.q.ListCurrentQuestions(ctx, sqlc.ListCurrentQuestionsParams{BotID: botID, AllBots: boolInt(all)})
+	questions, err := s.q.ListCurrentQuestions(ctx, sqlc.ListCurrentQuestionsParams{UserID: user, BotID: botID, AllBots: boolInt(all)})
 	if err != nil {
 		return nil, err
 	}
@@ -892,6 +929,39 @@ func forkOrigin(r sqlc.GetSessionDetailsRow) *Origin {
 func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow) (resultErr error) {
 	if s.leaseUntil.Load() != 0 {
 		return nil
+	}
+	if s.accountTasks != nil {
+		if p.Source == db.SourceReset && s.accountTasks.Clear != nil {
+			return s.admitAccountReset(parent, p)
+		}
+		if p.Source == db.SourceWake && s.accountWeb != nil && isMonitorEvent(p.ID) {
+			return s.admitAccountMonitor(parent, p)
+		}
+		if p.Source == db.SourceWake && strings.HasPrefix(p.ID, "background:") && s.accountTasks.SubmitSession != nil {
+			return s.admitAccountSession(parent, p)
+		}
+		if p.AccountWeb && s.accountWeb != nil {
+			return s.admitAccountWeb(parent, p)
+		}
+		if p.Source == db.SourceUser && p.DispatchedCli && s.accountTasks.FollowCLI != nil {
+			return s.followDispatchedCLI(parent, p)
+		}
+		if p.Source == db.SourceAutomation && s.accountAutomation != nil {
+			return s.admitAccountAutomation(parent, p)
+		}
+		if p.Source == db.SourceEvent && s.accountEvents != nil {
+			return s.admitAccountEvent(parent, p)
+		}
+		if (p.Source == db.SourceParent || p.Source == db.SourceChild) && s.accountTasks.SubmitSession != nil {
+			return s.admitAccountSession(parent, p)
+		}
+		if p.Source == db.SourceUser && s.accountChannels != nil {
+			if !p.AccountChannel && s.accountTasks.SubmitSession != nil {
+				return s.admitAccountSession(parent, p)
+			}
+			return s.admitAccountChannel(parent, p)
+		}
+		return s.admitAccountTask(parent, p)
 	}
 	timeoutCtx, cancel := context.WithTimeout(parent, cmp.Or(s.admissionTimeout, 90*time.Second))
 	defer cancel()
@@ -1204,22 +1274,26 @@ func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow
 	if trace != nil {
 		trace.InfoContext(ctx, "session input", "phase", "admitted", "native_conversation_id", ref.ID, "native_submission_id", sub.ID, "prior_receipt", p.AdmittedAt.Valid)
 	}
-	if _, loaded := s.waiting.LoadOrStore(p.ID, struct{}{}); loaded {
-		return nil
+	s.waitForNative(p.SessionID, p.ID, sub)
+	return nil
+}
+
+func (s *Service) waitForNative(sessionID int64, requestID string, sub *engine.Submission) {
+	if _, loaded := s.waiting.LoadOrStore(requestID, struct{}{}); loaded {
+		return
 	}
 	started := s.startWorker(func() {
-		err := s.settleNative(p.SessionID, p.ID, sub)
-		s.waiting.Delete(p.ID)
+		err := s.settleNative(sessionID, requestID, sub)
+		s.waiting.Delete(requestID)
 		if err != nil && s.ctx.Err() == nil {
-			receiptTrace(p.SessionID, p.ID).Warn("reconcile execution receipt", "reason", admissionRetryReason(err))
-			s.retrySession(s.ctx, p.SessionID)
+			receiptTrace(sessionID, requestID).Warn("reconcile execution receipt", "reason", admissionRetryReason(err))
+			s.retrySession(s.ctx, sessionID)
 		}
 	})
 	if !started {
-		receiptTrace(p.SessionID, p.ID).Warn("input worker did not start")
-		s.waiting.Delete(p.ID)
+		receiptTrace(sessionID, requestID).Warn("input worker did not start")
+		s.waiting.Delete(requestID)
 	}
-	return nil
 }
 
 var errInputSettled = errors.New("input is no longer pending")
@@ -1334,7 +1408,7 @@ func (s *Service) settleNative(sessionID int64, id string, sub *engine.Submissio
 		if err != nil {
 			return err
 		}
-		event.Reason = cmp.Or(reason, cliNotRun)
+		event.Reason = cmp.Or(reason, event.CLIFailure, cliNotRun)
 	}
 	return s.settle(s.ctx, id, event)
 }
@@ -1349,10 +1423,10 @@ func (s *Service) settle(ctx context.Context, id string, event engine.Outcome) e
 		return err
 	}
 	if result.eventBatch {
-		s.Changes.Publish(change.TopicSettings)
+		s.Changes.PublishFor(result.eventUser, change.TopicSettings, change.TopicBoard)
 	}
 	if result.automation {
-		s.Changes.Publish(change.TopicAutomations)
+		s.Changes.PublishFor(result.automationUser, change.TopicAutomations)
 		s.WakeAutomationOutbox(ctx, id)
 	}
 	receiptTrace(result.sessionID, id).InfoContext(ctx, "session input", "phase", "settled", "reason", settlementTraceReason(event))

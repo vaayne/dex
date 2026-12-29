@@ -228,6 +228,13 @@ func (h *harness) generate(ctx context.Context, task durable.RawTask) error {
 			}
 			return h.endGeneration(ctx, task, 0, RunModelError, message.ErrorMessage)
 		}
+		for _, hook := range hooksFor[*GenerationHooks](agent, task.Kind) {
+			if hook.AfterResponse != nil {
+				if err := hook.AfterResponse(ctx, *message, hookAPI{h, task}); err != nil {
+					return err
+				}
+			}
+		}
 		var offered []ai.ToolSchema
 		if system := ai.GetCurrentSystemMessage(request.Messages); system != nil {
 			offered = system.ToolsAdded

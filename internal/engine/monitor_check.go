@@ -63,12 +63,17 @@ func (a *Bots) MonitorCheck(ctx context.Context, ref Ref, cwd, command string, e
 	vars := make(map[string]string, len(target.Vars)+len(resolved))
 	maps.Copy(vars, target.Vars)
 	maps.Copy(vars, resolved)
+	return RunMonitorCheck(ctx, exec, command, vars, target.Inherit)
+}
+
+// RunMonitorCheck executes a bounded check in an already authorized environment.
+func RunMonitorCheck(ctx context.Context, exec durableenv.ExecutionEnv, command string, vars map[string]string, inherit bool) (string, bool, error) {
 	hash := sha256.New()
 	remaining := monitorOutputLimit
 	overflow := false
 	timeout := MonitorTimeout.Seconds()
 	result, err := exec.Exec(ctx, command, &durableenv.ShellExecOptions{
-		Cwd: exec.Cwd(), Env: vars, InheritEnv: &target.Inherit, Timeout: &timeout,
+		Cwd: exec.Cwd(), Env: vars, InheritEnv: &inherit, Timeout: &timeout,
 		Window: &durableenv.ShellOutputWindow{MaxBytes: monitorOutputLimit + 1},
 		OnOutput: func(_ context.Context, text string, info durableenv.ShellOutputInfo) {
 			if overflow {

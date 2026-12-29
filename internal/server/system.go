@@ -190,15 +190,24 @@ func (h *handler) GetSystemLogs(_ context.Context, req api.GetSystemLogsRequestO
 }
 
 func (h *handler) GetHealth(ctx context.Context, _ api.GetHealthRequestObject) (api.GetHealthResponseObject, error) {
-	ctx, cancel := context.WithTimeout(ctx, time.Second)
-	defer cancel()
-	ready := h.Engine != nil && h.Engine.Health(ctx) == nil
-	var startedAt int64
-	if h.System != nil {
-		startedAt = h.System.StartedAt()
+	user := requester(ctx)
+	admin := user.role == "admin"
+	out := api.GetHealth200JSONResponse{
+		Status: api.HealthStatusOk, Version: h.Version, StartedAt: h.startedAt,
+		ManageUsers: &admin, DefaultBotId: &user.defaultBotID, Role: new(api.HealthRole(user.role)),
 	}
-	return api.GetHealth200JSONResponse{Status: api.HealthStatusOk, Version: h.Version, StartedAt: startedAt, DataDir: h.DataDir, RuntimeReady: ready}, nil
+	if admin {
+		out.DataDir = h.DataDir
+	}
+	if h.AccountChat != nil {
+		ctx, cancel := context.WithTimeout(ctx, time.Second)
+		defer cancel()
+		chat, err := h.AccountChat(user.id)
+		out.RuntimeReady = err == nil && chat != nil && chat.Health(ctx) == nil
+	}
+	return out, nil
 }
+
 func (h *handler) AcquireMaintenance(ctx context.Context, _ api.AcquireMaintenanceRequestObject) (api.AcquireMaintenanceResponseObject, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()

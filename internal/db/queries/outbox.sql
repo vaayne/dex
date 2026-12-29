@@ -71,6 +71,26 @@ JOIN sessions c ON c.id = o.session_id
 LEFT JOIN submissions src ON src.id = o.source_submission_id
 WHERE o.status = 'pending'
   AND o.bot_id = @bot_id AND o.channel = @channel AND o.deliver_after <= @now
+  AND (sqlc.narg(account_user) IS NULL OR c.user_id = sqlc.narg(account_user)
+       AND (EXISTS (SELECT 1 FROM account_channel_inputs a WHERE a.submission_id = src.id AND a.runtime_id = sqlc.narg(runtime_id))
+            OR (o.kind IN ('control', 'feedback') AND (
+                (o.id GLOB 'account-notice:*' AND EXISTS (
+                    SELECT 1 FROM account_channel_bindings b
+                    WHERE b.runtime_id = sqlc.narg(runtime_id) AND b.platform = o.channel AND b.generation = o.topic_key))
+                OR (o.event_id GLOB 'control:*' AND o.source_submission_id IS NULL)))
+            OR (o.kind = 'command' AND o.source_submission_id IS NULL
+                AND EXISTS (
+                    SELECT 1 FROM account_channel_bindings b
+                    WHERE b.runtime_id = sqlc.narg(runtime_id) AND b.platform = o.channel))
+            OR ((o.kind IN ('proactive', 'question') OR (o.kind = 'file' AND NOT (o.id GLOB 'file:automation:*')))
+                AND EXISTS (
+                    SELECT 1 FROM account_channel_bindings b
+                    WHERE b.runtime_id = sqlc.narg(runtime_id) AND b.platform = o.channel))
+            OR ((o.kind = 'automation' OR o.kind = 'file' AND o.id GLOB 'file:automation:*')
+                AND EXISTS (
+                    SELECT 1 FROM account_channel_bindings b
+                    WHERE b.runtime_id = sqlc.narg(runtime_id) AND b.platform = o.channel
+                      AND b.generation = o.channel_context ->> 'automationGeneration'))))
   AND (
       o.kind != 'reply'
       OR NOT EXISTS (
@@ -78,7 +98,7 @@ WHERE o.status = 'pending'
           WHERE p.status = 'pending' AND p.origin = o.peer
             AND p.rowid < coalesce(src.rowid, o.rowid)
             AND p.source = 'user' AND p.channel_revoked = 0
-            AND pc.bot_id = o.bot_id
+            AND pc.bot_id = o.bot_id AND pc.user_id = c.user_id
             AND NOT EXISTS (
                 SELECT 1 FROM outbox_messages prior
                 WHERE prior.source_submission_id = p.id
@@ -144,6 +164,7 @@ LEFT JOIN submissions s ON s.id = o.source_submission_id AND s.session_id = o.se
 JOIN sessions c ON c.id = o.session_id AND c.bot_id = o.bot_id
 JOIN bots a ON a.id = c.bot_id
 WHERE o.channel = 'web' AND o.session_id = @session_id AND o.bot_id = @bot_id
+  AND c.user_id = coalesce(nullif(CAST(@user_id AS TEXT), ''), 'owner')
   AND (c.channel_key = 'main' OR c.channel_key LIKE 'chat:%')
   AND (o.source_submission_id IS NULL OR s.origin = 'web' OR s.source <> 'user')
   AND o.rowid > CAST(@after_position AS INTEGER)

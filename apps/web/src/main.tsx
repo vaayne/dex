@@ -13,6 +13,7 @@ import {
   notFound,
   Link,
 } from "@tanstack/react-router";
+import { getHealthOptions } from "./api/generated/@tanstack/react-query.gen";
 import { errorText, queryClient } from "./lib/queries";
 import type { IntegrationsSearch } from "./routes/integrations";
 import { Shell } from "./components/shell";
@@ -39,6 +40,7 @@ import {
   loadGeneralSettingsPage,
   loadIntegrationsPage,
   loadPromptsPage,
+  loadUsersPage,
   loadProvidersPage,
   loadRunnersPage,
   loadSettingsIndexPage,
@@ -59,6 +61,7 @@ const BotPage = lazyRouteComponent(loadBotPage, "BotPage");
 const GeneralSettingsPage = lazyRouteComponent(loadGeneralSettingsPage, "GeneralSettingsPage");
 
 const PromptsPage = lazyRouteComponent(loadPromptsPage, "PromptsPage");
+const UsersPage = lazyRouteComponent(loadUsersPage, "UsersPage");
 const SettingsIndexPage = lazyRouteComponent(loadSettingsIndexPage, "SettingsIndexPage");
 const ProvidersPage = lazyRouteComponent(loadProvidersPage, "ProvidersPage");
 const ChannelPage = lazyRouteComponent(loadChannelPage, "ChannelPage");
@@ -306,6 +309,7 @@ function TaskDetailRoute() {
 }
 
 const prompts = page("/settings/prompts", PromptsPage);
+const users = page("/settings/users", UsersPage);
 const generalSettings = page("/settings/general", GeneralSettingsPage);
 const providers = page("/settings/providers", ProvidersPage);
 
@@ -515,7 +519,13 @@ const legacyArtifacts = createRoute({
 const index = createRoute({
   getParentRoute: () => root,
   path: "/",
-  beforeLoad: () => {
+  beforeLoad: async () => {
+    const health = await queryClient.ensureQueryData(getHealthOptions());
+
+    if (health.defaultBotId) {
+      throw redirect({ to: "/b/$botId", params: { botId: health.defaultBotId }, replace: true });
+    }
+
     if (isNativeMobileThinShell()) {
       const phone = window.matchMedia("(width < 40rem)").matches;
       const { origin, href, protocol, host } = window.location;
@@ -577,6 +587,7 @@ const router = createRouter({
     taskDetail,
     generalSettings,
     prompts,
+    users,
     providers,
     runners,
     sharedSecrets,

@@ -220,14 +220,40 @@ func resolveProjectPath(ctx context.Context, env durableenv.ExecutionEnv, home, 
 
 // ListDirectories lists sorted, non-hidden subdirectories inside path (defaulting to the home of h), capped at 500 entries.
 func ListDirectories(ctx context.Context, h Handle, path *string) (DirectoryListing, error) {
+	return ListVisibleDirectories(ctx, h, path, nil)
+}
+
+// HostDirectoryPolicy excludes the private Dex data tree, including symlink aliases.
+func HostDirectoryPolicy(dataDir string) (func(string) bool, error) {
+	root, err := filepath.Abs(dataDir)
+	if err != nil {
+		return nil, err
+	}
+	root, err = filepath.EvalSymlinks(root)
+	if err != nil {
+		return nil, err
+	}
+	return func(candidate string) bool {
+		resolved, err := filepath.EvalSymlinks(candidate)
+		if err != nil {
+			return false
+		}
+		rel, err := filepath.Rel(root, resolved)
+		return err == nil && (rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)))
+	}, nil
+}
+
+// ListVisibleDirectories applies the caller's directory access policy before
+// listing a directory or adding one of its entries.
+func ListVisibleDirectories(ctx context.Context, h Handle, path *string, visible func(string) bool) (DirectoryListing, error) {
 	env, err := h.Env(ctx, h.Workspace(), nil)
 	if err != nil {
 		return DirectoryListing{}, err
 	}
-	return listDirectories(ctx, env, h.Home(), path)
+	return listDirectories(ctx, env, h.Home(), path, visible)
 }
 
-func listDirectories(ctx context.Context, env durableenv.ExecutionEnv, home string, path *string) (DirectoryListing, error) {
+func listDirectories(ctx context.Context, env durableenv.ExecutionEnv, home string, path *string, visible func(string) bool) (DirectoryListing, error) {
 	if home == "" {
 		return DirectoryListing{}, fmt.Errorf("%w: home directory is unavailable", ErrInvalidPath)
 	}
@@ -242,6 +268,9 @@ func listDirectories(ctx context.Context, env durableenv.ExecutionEnv, home stri
 	if err != nil {
 		return DirectoryListing{}, err
 	}
+	if visible != nil && !visible(selected) {
+		return DirectoryListing{}, ErrRunnerDenied
+	}
 	listed, err := env.ListDir(ctx, selected)
 	if err != nil {
 		return DirectoryListing{}, fmt.Errorf("%w: directory cannot be read", ErrInvalidPath)
@@ -249,7 +278,7 @@ func listDirectories(ctx context.Context, env durableenv.ExecutionEnv, home stri
 
 	entries := []DirectoryEntry{}
 	for _, entry := range listed {
-		if strings.HasPrefix(entry.Name, ".") {
+		if strings.HasPrefix(entry.Name, ".") || visible != nil && !visible(entry.Path) {
 			continue
 		}
 		isDir := entry.Kind == durableenv.FileKindDirectory

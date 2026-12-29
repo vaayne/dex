@@ -8,6 +8,7 @@ import {
   createAutomationMutation,
   getNotificationTargetsOptions,
   getBotOptions,
+  getHealthOptions,
   listAutomationTargetsOptions,
   updateAutomationMutation,
 } from "../api/generated/@tanstack/react-query.gen";
@@ -73,7 +74,13 @@ export function AutomationDialog({
       : (existing?.notification?.mode ?? (existing ? "none" : "default")),
   );
 
-  const targets = useQuery(getNotificationTargetsOptions({ path: { botId } }));
+  const canUseHost = useQuery(getHealthOptions()).data?.role === "admin";
+
+  const targets = useQuery({
+    ...getNotificationTargetsOptions({ path: { botId } }),
+    enabled: canUseHost,
+  });
+
   const bound = session === "session";
 
   const sessions = useQuery({
@@ -85,7 +92,7 @@ export function AutomationDialog({
   const targetsForRoutine = sessions.data?.targets ?? [];
   const validTarget = !bound || targetsForRoutine.some((target) => target.id === targetId);
   const [editingLocation, setEditingLocation] = useState(false);
-  const owner = useQuery({ ...getBotOptions({ path: { botId } }), enabled: !bound });
+  const owner = useQuery({ ...getBotOptions({ path: { botId } }), enabled: canUseHost && !bound });
 
   const schedule = useMemo<Schedule>(() => {
     switch (kind) {
@@ -184,16 +191,19 @@ export function AutomationDialog({
           const body = {
             name: name.trim(),
             prompt: prompt.trim(),
-            cwd: bound ? undefined : cwd.trim(),
-            runnerId: bound ? undefined : runnerId,
+            cwd: bound || !canUseHost ? undefined : cwd.trim(),
+            runnerId: bound || !canUseHost ? undefined : runnerId,
             targetSessionId: bound ? targetId : undefined,
             schedule,
             timeZone,
             session,
             enabled,
-            notification: notification.startsWith("target:")
-              ? { mode: "target" as const, targetId: notification.slice(7) }
-              : { mode: notification === "default" ? ("default" as const) : ("none" as const) },
+            notification:
+              canUseHost && notification.startsWith("target:")
+                ? { mode: "target" as const, targetId: notification.slice(7) }
+                : {
+                    mode: canUseHost && notification === "default" ? ("default" as const) : ("none" as const),
+                  },
           };
 
           if (existing) update.mutate({ path: { botId, automationId: existing.id }, body });
@@ -248,7 +258,7 @@ export function AutomationDialog({
               />
             )}
           </Field>
-          {!bound ? (
+          {canUseHost && !bound ? (
             <div className="min-w-0 space-y-1">
               <p className="text-sm font-medium">Workdir</p>
               <Button
@@ -280,24 +290,26 @@ export function AutomationDialog({
               ) : null}
             </div>
           ) : null}
-          <Field label="Send result to" hint="Authorized recipients only. Set the default in Channels.">
-            {({ id, describedBy }) => (
-              <Select
-                id={id}
-                aria-describedby={describedBy}
-                value={notification}
-                onChange={(event) => setNotification(event.target.value)}
-              >
-                <option value="none">No notification</option>
-                <option value="default">Primary channel</option>
-                {targets.data?.targets.map((target) => (
-                  <option key={target.id} value={`target:${target.id}`}>
-                    {target.platform}: {target.peer}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
+          {canUseHost ? (
+            <Field label="Send result to" hint="Authorized recipients only. Set the default in Channels.">
+              {({ id, describedBy }) => (
+                <Select
+                  id={id}
+                  aria-describedby={describedBy}
+                  value={notification}
+                  onChange={(event) => setNotification(event.target.value)}
+                >
+                  <option value="none">No notification</option>
+                  <option value="default">Primary channel</option>
+                  {targets.data?.targets.map((target) => (
+                    <option key={target.id} value={`target:${target.id}`}>
+                      {target.platform}: {target.peer}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+          ) : null}
           <div className="flex flex-col gap-1.5">
             <span aria-hidden className="text-xs font-medium text-foreground">
               Repeat

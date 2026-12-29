@@ -14,7 +14,9 @@ import (
 	"github.com/vaayne/dex/harness/durable"
 	durableenv "github.com/vaayne/dex/harness/env"
 	"github.com/vaayne/dex/harness/output"
+	"github.com/vaayne/dex/harness/tools"
 	"github.com/vaayne/dex/internal/runner"
+	"github.com/vaayne/dex/internal/vault"
 )
 
 const runnerIDField = "runnerId"
@@ -325,4 +327,120 @@ func runnerToolSchema(base map[string]any) map[string]any {
 	schema["properties"] = properties
 	schema["additionalProperties"] = false
 	return schema
+}
+
+// AccountRunnerTools exposes runner_read, runner_write, runner_edit, and runner_bash
+// for both native API turns and Connected CLI turns in account mode.
+func AccountRunnerTools(runtime string, cli CLITools, open func(context.Context, TaskContext, string, map[string]string, bool) (durableenv.ExecutionEnv, vault.Snapshot, func(), error)) *Extension {
+	bash := tools.CreateBashTool(nil)
+	bash.PrepareArguments = bashDefaultTimeout(600)
+	if props, ok := bash.Parameters["properties"].(map[string]any); ok {
+		props["env"] = CommandEnvSchema("Environment variables for this call only. Use vault:NAME for secrets.")
+		props["vault"] = CommandVaultSchema()
+	}
+	readTool := tools.CreateReadTool(nil)
+	writeTool := tools.CreateWriteTool()
+	protectSkillTool(writeTool)
+	editTool := tools.CreateEditTool()
+	protectSkillTool(editTool)
+
+	run := func(ctx context.Context, base *durable.ToolRegistration, call TaskContext, rawArgs map[string]any, api durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
+		runnerID, args := splitRunnerArgs(rawArgs)
+		args, err := prepareRunnerArgs(base, args)
+		if err != nil {
+			return durable.ToolExecutionResult{}, err
+		}
+		var extra map[string]string
+		var all bool
+		if base.Name == "bash" {
+			extra, err = durable.FromJSONValue[map[string]string](args["env"])
+			if err != nil {
+				return durable.ToolExecutionResult{}, err
+			}
+			all, _ = args["vault"].(bool)
+			delete(args, "env")
+			delete(args, "vault")
+		}
+		execution, secrets, release, err := open(ctx, call, runnerID, extra, all)
+		if err != nil {
+			return durable.ToolExecutionResult{}, err
+		}
+		defer release()
+		if api == nil || secrets.HasMask() {
+			buf := newRunnerToolAPI(execution, base)
+			result, execErr := base.Execute(ctx, args, buf)
+			if len(result.Diagnostics) == 0 {
+				result.Diagnostics = buf.allDiagnostics()
+			}
+			if secrets.HasMask() {
+				for i, block := range result.Output {
+					if part, ok := block.(ai.TextContent); ok {
+						part.Text = secrets.Mask(part.Text)
+						result.Output[i] = part
+					}
+				}
+				for i := range result.Diagnostics {
+					result.Diagnostics[i].Message = secrets.Mask(result.Diagnostics[i].Message)
+				}
+				if result.HasStructuredOutput {
+					result.StructuredOutput = maskVaultJSON(result.StructuredOutput, secrets)
+				}
+			}
+			return result, execErr
+		}
+		return base.Execute(ctx, args, hostToolAPI{ToolExecutionAPI: api, execution: execution})
+	}
+
+	extension := &Extension{
+		Name: "runner-coding-tools",
+		Sections: []*durable.PromptSection{
+			cli.ExposeSection(&durable.PromptSection{
+				Key: "runner-tools",
+				Render: func(ctx context.Context, _ durable.PromptInput) (*string, error) {
+					project, connected := CLIProjectForTool(ctx)
+					if !connected {
+						return new(formatRunnerPrompt("", "")), nil
+					}
+					id := project.RunnerID
+					if project.Remote {
+						return new(fmt.Sprintf("Your workdir is on Runner %s at %q. Use runner_read, runner_write, runner_edit, and runner_bash for all file and shell work. Omit runnerId to start in the workdir."+
+							cliDirectRunnerTools, id, project.Cwd)), nil
+					}
+					return new(formatRunnerPrompt("", id) + cliDirectRunnerTools), nil
+				},
+			}),
+		},
+	}
+	for _, base := range []*durable.ToolRegistration{readTool, writeTool, editTool, bash} {
+		b := base
+		name := "runner_" + b.Name
+		description := "Run " + b.Name + " in the current workdir, or on the Runner named by runnerId. " + b.Description
+		schema := runnerToolSchema(b.Parameters)
+		reg := &durable.ToolRegistration{
+			Name:                   name,
+			Description:            description,
+			Parameters:             schema,
+			Replay:                 b.Replay,
+			ExecutionMode:          b.ExecutionMode,
+			OutputLimits:           b.OutputLimits,
+			StructuredOutputSchema: b.StructuredOutputSchema,
+			Execute: func(ctx context.Context, raw any, api durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
+				call, err := accountToolContext(ctx, api, runtime, false)
+				if err != nil {
+					return durable.ToolExecutionResult{}, err
+				}
+				args, err := durable.FromJSONValue[map[string]any](raw)
+				if err != nil {
+					return durable.ToolExecutionResult{}, err
+				}
+				return run(ctx, b, call, args, api)
+			},
+		}
+		cli.exposeAccountDirect(reg, ContextJSONTool{name: name, description: description, schema: schema}, b.Name == "read",
+			func(ctx context.Context, call TaskContext, args map[string]any) (durable.ToolExecutionResult, error) {
+				return run(ctx, b, call, args, nil)
+			})
+		extension.Tools = append(extension.Tools, reg)
+	}
+	return extension
 }

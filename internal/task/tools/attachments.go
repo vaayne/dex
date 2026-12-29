@@ -19,14 +19,14 @@ func (s *Service) readAttachment(ctx context.Context, c engine.TaskContext, key 
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := s.q.WithTx(tx)
-	conv, source, err := caller(ctx, q, c)
+	conv, source, err := s.caller(ctx, q, c)
 	if err != nil {
 		return TaskDetail{}, err
 	}
 	if err := session.CheckToolWrite(ctx, q, conv, source); err != nil {
 		return TaskDetail{}, err
 	}
-	task, err := tasksvc.Lookup(ctx, q, key)
+	task, err := tasksvc.Lookup(ctx, q, conv.UserID, key)
 	if errors.Is(err, sql.ErrNoRows) {
 		return TaskDetail{}, invalid("copying an attachment requires the current Delivery Session of this Task")
 	}

@@ -23,6 +23,7 @@ ORDER BY e.id ASC;
 
 -- name: LeastLoadedDockerHost :one
 SELECT h.* FROM docker_runner_hosts h
+JOIN runners r ON r.id = h.runner_id AND r.owner_id = @owner_id AND r.shareable = 0
 LEFT JOIN docker_runners d ON d.host_id = h.runner_id AND d.phase IN ('creating', 'ready')
 WHERE h.runner_id IN (sqlc.slice('online_hosts'))
 GROUP BY h.runner_id

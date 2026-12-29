@@ -486,7 +486,7 @@ func TestUserSessionReadReturnsOnlyInputsAndAnswers(t *testing.T) {
 	d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/%s/sessions/%d/messages", other.ID, otherMain.ID), map[string]string{"id": uuid.NewV7().String(), "text": "other bot secret"}, nil, http.StatusAccepted)
 	d.watchPath(t, fmt.Sprintf("/api/bots/%s/sessions/%d/events", other.ID, otherMain.ID)).until(t, "other answer", answeredWith("echo: other bot secret"))
 	dream := sessionFixture(t, d, "chat:dream-private", 1)
-	if _, err := sessionDB(t, d).ExecContext(t.Context(), "INSERT INTO submissions (id, session_id, content, attachments, source, status, created_at) VALUES ('dream-turn', ?, 'dream input', 'null', 'dream', 'done', 2)", dream); err != nil {
+	if _, err := sessionDB(t, d).ExecContext(t.Context(), "INSERT INTO submissions (user_id, id, session_id, content, attachments, source, status, created_at) VALUES ('owner', 'dream-turn', ?, 'dream input', 'null', 'dream', 'done', 2)", dream); err != nil {
 		t.Fatal(err)
 	}
 	reader := d.newSession(t).ID

@@ -58,6 +58,44 @@ func TestUserPreviewsAndDeletesAnEventSubscriptionWhileKeepingHistory(t *testing
 	}
 }
 
+func TestSubscriptionDeleteKeepsWriterAfterReading(t *testing.T) {
+	h := newPollHost(t)
+	ctx := t.Context()
+	writer, err := h.conn.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = writer.Close() })
+	if _, err := writer.ExecContext(ctx, "PRAGMA busy_timeout = 0"); err != nil {
+		t.Fatal(err)
+	}
+	update := func() error {
+		_, err := writer.ExecContext(ctx, "UPDATE bots SET name = 'Concurrent update' WHERE id = 'default'")
+		return err
+	}
+	err = h.commitWithCredentials(ctx, map[string]*string{credentialName(h.source.Id): nil}, func(q *sqlc.Queries) error {
+		if err := h.checkSubscriptionWrite(ctx, q, h.source.Id); err != nil {
+			return err
+		}
+		if err := update(); err != nil && !strings.Contains(err.Error(), "SQLITE_BUSY") {
+			return err
+		}
+		return affected(q.DeleteEventSubscription(ctx, h.source.Id))
+	})
+	if err != nil {
+		t.Fatalf("delete after concurrent write attempt: %v", err)
+	}
+	if err := update(); err != nil {
+		t.Fatalf("write after delete commits: %v", err)
+	}
+	if _, err := h.userSubscription(ctx, h.q, h.source.Id); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("deleted subscription lookup: %v", err)
+	}
+	if secrets, err := h.subscriptionSecrets(ctx, h.source.Id); err != nil || len(secrets) != 0 {
+		t.Fatalf("credential not deleted: %v", err)
+	}
+}
+
 func TestUserWebhookVerifiesSignatureUsingOnlyACredentialHandle(t *testing.T) {
 	h := newPollHost(t)
 	ctx := t.Context()

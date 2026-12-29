@@ -119,14 +119,19 @@ func (l *Ledger) startDeliveryFrom(ctx context.Context, t sqlc.Task, sourceID st
 	if config.TaskID != "" {
 		conv, err = l.q.TaskRunnerDeliverySession(ctx, sqlc.TaskRunnerDeliverySessionParams{TaskID: t.ID, Generation: t.Generation, BotID: t.AssigneeBotID})
 	} else {
-		conv, err = l.q.TaskDeliverySession(ctx, sqlc.TaskDeliverySessionParams{TaskID: t.ID, BotID: t.AssigneeBotID})
+		search := sqlc.TaskDeliverySessionParams{TaskID: t.ID, BotID: t.AssigneeBotID}
+		if l.authorizeDelivery != nil {
+			search.AccountDelivery = 1
+		}
+		conv, err = l.q.TaskDeliverySession(ctx, search)
 	}
 	created := false
 	if errors.Is(err, sql.ErrNoRows) {
 		created = true
 		// The responsible Session is the only relation to the Task. Its key is a plain chat key.
 		conv, err = l.q.EnsureSession(ctx, sqlc.EnsureSessionParams{
-			BotID: t.AssigneeBotID, ChannelKey: "chat:" + uuid.NewV7().String(),
+			UserID: t.UserID,
+			BotID:  t.AssigneeBotID, ChannelKey: "chat:" + uuid.NewV7().String(),
 			Title: t.Title, CreatedAt: now,
 		})
 	}
@@ -153,7 +158,7 @@ func (l *Ledger) startDeliveryFrom(ctx context.Context, t sqlc.Task, sourceID st
 			}
 		}
 		if sourceID != "" {
-			prior, err := l.q.TaskGrantSelection(ctx, sqlc.TaskGrantSelectionParams{SourceID: sourceID, BotID: conv.BotID})
+			prior, err := l.q.TaskGrantSelection(ctx, sqlc.TaskGrantSelectionParams{SourceID: sourceID, UserID: conv.UserID, BotID: conv.BotID})
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return t, err
 			}
@@ -183,6 +188,21 @@ func (l *Ledger) startDeliveryFrom(ctx context.Context, t sqlc.Task, sourceID st
 	}
 	if _, err := l.q.LinkTaskSession(ctx, sqlc.LinkTaskSessionParams{TaskID: t.ID, SessionID: conv.ID, LinkedAt: now}); err != nil {
 		return t, err
+	}
+	if created {
+		conv, err = l.q.GetSession(ctx, conv.ID)
+		if err != nil {
+			return t, err
+		}
+	}
+	if l.authorizeDelivery != nil {
+		grant, err := l.authorizeDelivery(ctx, l.q, conv)
+		if err != nil {
+			return t, err
+		}
+		if err := l.q.SetTaskDeliveryGrant(ctx, sqlc.SetTaskDeliveryGrantParams{TaskID: t.ID, UserID: t.UserID, Generation: t.Generation, Grant: grant}); err != nil {
+			return t, err
+		}
 	}
 	return t, l.queueDeliveryStart(ctx, t, config.PendingWakeEntryID, now)
 }

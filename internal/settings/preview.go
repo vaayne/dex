@@ -14,7 +14,6 @@ import (
 	"github.com/vaayne/dex/internal/preview"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/runner/outbound"
-	"github.com/vaayne/dex/internal/session"
 )
 
 func (s *Service) LoadPreview(ctx context.Context, addr netip.AddrPort, auth bool) error {
@@ -58,7 +57,6 @@ func (s *Service) SetPreview(ctx context.Context, domain, origin string) error {
 		return err
 	}
 	s.Previews.Configure(cfg)
-	s.bots.PreviewSettingsChanged()
 	return nil
 }
 
@@ -69,9 +67,9 @@ type exposeArgs struct {
 	Stop     string `json:"stop"`
 }
 
-func (s *Service) PreviewTools(botID string, cli engine.CLITools, sessions *session.Service) *engine.Extension {
+func (s *Service) AccountPreviewTools(user, botID string, cli engine.CLITools, resolve func(context.Context, engine.TaskContext, string) (*outbound.Client, error)) *engine.Extension {
 	ext := &engine.Extension{Name: "previews"}
-	if s.Previews == nil || !s.Previews.Enabled() {
+	if s.Previews == nil {
 		return ext
 	}
 	schema := engine.ObjectSchema(nil, map[string]any{
@@ -83,9 +81,6 @@ func (s *Service) PreviewTools(botID string, cli engine.CLITools, sessions *sess
 	tool := engine.NewContextJSONTool("expose", "When the Owner asks to see a trusted development service, preview its loopback HTTP port on the current Runner or a specified local or outbound runnerId. Return the clickable link and its expiration time. Defaults to 30 minutes. To close it early, pass only stop with the preview ID.", schema, true, func(ctx context.Context, c engine.TaskContext, raw map[string]any) (any, error) {
 		if botID != c.BotID || !s.Previews.Enabled() {
 			return nil, errors.New("preview unavailable")
-		}
-		if err := sessions.PreviewCaller(ctx, c); err != nil {
-			return nil, err
 		}
 		var a exposeArgs
 		data, err := json.Marshal(raw)
@@ -99,7 +94,10 @@ func (s *Service) PreviewTools(botID string, cli engine.CLITools, sessions *sess
 			if len(raw) != 1 || a.Stop == "" {
 				return nil, errors.New("provide only the preview ID to stop")
 			}
-			if err := s.Previews.Stop(botID, a.Stop); err != nil {
+			if _, err := resolve(ctx, c, ""); err != nil {
+				return nil, err
+			}
+			if err := s.Previews.StopFor(user, botID, a.Stop); err != nil {
 				return nil, err
 			}
 			return "Preview closed.", nil
@@ -115,22 +113,32 @@ func (s *Service) PreviewTools(botID string, cli engine.CLITools, sessions *sess
 			if strings.TrimSpace(a.RunnerID) == "" {
 				return nil, errors.New("expected a Runner ID")
 			}
-		} else if project, ok := engine.CLIProjectForTool(ctx); ok {
-			a.RunnerID = project.RunnerID
-		} else {
-			a.RunnerID, err = sessions.SessionRunner(ctx, engine.Ref{BotID: botID, ID: c.ConversationID})
-			if err != nil {
-				return nil, err
-			}
 		}
-		return s.expose(ctx, botID, a.RunnerID, a.Port, minutes)
-	}).CLINative(botID, cli, false)
-	tool.Replay = durable.ReplayUnsafe
-	ext.Tools = []*durable.ToolRegistration{tool}
+		client, err := resolve(ctx, c, a.RunnerID)
+		if err != nil {
+			return nil, err
+		}
+		scope := previewScope{user: user, check: func(request context.Context) bool {
+			current, err := resolve(request, c, a.RunnerID)
+			return err == nil && current == client
+		}}
+		if client == nil {
+			return s.expose(ctx, botID, runner.LocalID, a.Port, minutes, scope)
+		}
+		return s.Previews.OpenFor(user, botID, client, a.Port, minutes, scope.check) //nolint:contextcheck // The preview belongs to the app lifetime.
+	})
+	registration := cli.Expose(tool.AccountNative(botID), tool, false)
+	registration.Replay = durable.ReplayUnsafe
+	ext.Tools = []*durable.ToolRegistration{registration}
 	return ext
 }
 
-func (s *Service) expose(ctx context.Context, botID, ref string, port, minutes int) (preview.Link, error) {
+type previewScope struct {
+	user  string
+	check func(context.Context) bool
+}
+
+func (s *Service) expose(ctx context.Context, botID, ref string, port, minutes int, authorization ...previewScope) (preview.Link, error) {
 	res, err := s.envs.ResolveForBot(ctx, botID, ref)
 	if err != nil {
 		return preview.Link{}, err
@@ -148,5 +156,9 @@ func (s *Service) expose(ctx context.Context, botID, ref string, port, minutes i
 			return preview.Link{}, err
 		}
 	}
-	return s.Previews.Open(botID, client, port, minutes) //nolint:contextcheck // The preview belongs to the app and outlives this tool call.
+	var scope previewScope
+	if len(authorization) > 0 {
+		scope = authorization[0]
+	}
+	return s.Previews.OpenFor(scope.user, botID, client, port, minutes, scope.check) //nolint:contextcheck // The preview belongs to the app and outlives this tool call.
 }

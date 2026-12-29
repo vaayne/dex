@@ -5,6 +5,7 @@ import { updateBot } from "../api/generated/sdk.gen";
 import {
   getBotOptions,
   getBotQueryKey,
+  getHealthOptions,
   listBotsQueryKey,
   listModelsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
@@ -22,7 +23,19 @@ export function saveBot(botId: string, change: (saved: Bot) => BotInput): Promis
     try {
       const changed = change(bot);
       const contextWindow = changed.contextWindow === bot.contextWindow ? undefined : changed.contextWindow;
-      await updateBot({ path: { botId }, body: { ...changed, contextWindow }, throwOnError: true });
+      const accounts = queryClient.getQueryData(getHealthOptions().queryKey)?.manageUsers !== undefined;
+
+      const body = accounts
+        ? {
+            ...changed,
+            workdir: undefined,
+            contextWindow: undefined,
+            avatar: undefined,
+            thinkingLevel: undefined,
+          }
+        : { ...changed, contextWindow };
+
+      await updateBot({ path: { botId }, body, throwOnError: true });
     } catch (cause) {
       void refreshBot(botId);
       throw cause;

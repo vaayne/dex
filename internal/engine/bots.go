@@ -84,6 +84,7 @@ type Bots struct {
 	codeSandbox         *codemode.Sandbox
 	env                 *toolEnv
 	vault               *vault.Store
+	hostExec            bool
 	mu                  sync.Mutex
 	dexoarPool          *dexOARPool
 	resources           map[string]*botResources
@@ -102,6 +103,7 @@ type Bots struct {
 	dirty       map[string]string // bot ID -> last change reason
 	refused     map[string]string // bot ID -> configuration stamp that failed validation
 	reloadWake  chan struct{}
+	cliFailures sync.Map
 	operations  sync.WaitGroup
 	settlements sync.WaitGroup
 	closeDone   chan struct{}
@@ -119,10 +121,11 @@ func New(config Config) (*Bots, error) {
 			return nil, err
 		}
 	}
-	if config.Vault == nil {
+	if config.Vault == nil && config.ChatClient == nil {
 		return nil, fmt.Errorf("%w: vault is required", ErrInvalidInput)
 	}
 	config.BaseEnv = maps.Clone(config.BaseEnv)
+	hostExec := config.ExecEnv != nil
 	if config.ExecEnv == nil {
 		config.ExecEnv = runner.NewLocalProvider(config.DataDir, "")
 	}
@@ -131,9 +134,10 @@ func New(config Config) (*Bots, error) {
 	if err != nil {
 		return nil, err
 	}
-	bots := &Bots{vault: config.Vault, Catalog: newCatalog(config.FakeModel, config.FakeInputSuffixes...), config: config, codeSandbox: codeSandbox, skillStores: map[string]*skillStore{}, memory: newMemoryRepo(filepath.Join(config.DataDir, "memory"), config.BaseEnv), env: newToolEnv(config.Home, config.BaseEnv, config.LoginEnv), resources: map[string]*botResources{}, deleted: map[string]struct{}{}, activity: map[Ref]*activityRecord{}, activityWatches: map[Ref]*childActivityWatch{}, recovering: map[string]map[durable.ConversationID]bool{}, opening: map[string]*botOpening{}, busy: map[string]int{}, dirty: map[string]string{}, refused: map[string]string{}, reloadWake: make(chan struct{}, 1), serial: map[Ref]chan struct{}{}, closeDone: make(chan struct{})}
+	bots := &Bots{vault: config.Vault, hostExec: hostExec, Catalog: newCatalog(config.FakeModel, config.FakeInputSuffixes...), config: config, codeSandbox: codeSandbox, skillStores: map[string]*skillStore{}, memory: newMemoryRepo(filepath.Join(config.DataDir, "memory"), config.BaseEnv), env: newToolEnv(config.Home, config.BaseEnv, config.LoginEnv), resources: map[string]*botResources{}, deleted: map[string]struct{}{}, activity: map[Ref]*activityRecord{}, activityWatches: map[Ref]*childActivityWatch{}, recovering: map[string]map[durable.ConversationID]bool{}, opening: map[string]*botOpening{}, busy: map[string]int{}, dirty: map[string]string{}, refused: map[string]string{}, reloadWake: make(chan struct{}, 1), serial: map[Ref]chan struct{}{}, closeDone: make(chan struct{})}
 	bots.Catalog.hostEnv = bots.env
 	bots.Catalog.cliRunners = config.CLIRunners
+	bots.Catalog.accountRemoteCLI = config.AccountRemoteCLI
 	bots.Catalog.modelsDev = newModelsDevStore(config.DataDir, config.ModelsDevURL, config.FakeModel)
 	bots.Catalog.onDiscoveryDone = func() {
 		bots.wakeReloads()
@@ -440,6 +444,108 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 	if err := a.memory.Open(ctx); err != nil {
 		return nil, err
 	}
+	modelSessionID := func(id durable.ConversationID) string {
+		// Conversation IDs are local to each bot's SQLite database.
+		return fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "dex:model-session:v1\x00%s\x00%d", botID, id)))
+	}
+	if a.config.ChatClient != nil {
+		registry := harness.CreateRegistry()
+		store, err := storage.Open(ctx, filepath.Join(dir, "state.sqlite"), storage.Options{})
+		if err != nil {
+			return nil, err
+		}
+		loaded, err := a.loadAccountMCP(ctx, botID)
+		if err != nil {
+			return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)))
+		}
+		cli := newCLITools()
+		files := a.files(botID, nil)
+		memory := a.accountFileTools(botID, a.memory.Extension(botID, cli, loaded.Vault), cli)
+		uploads := a.accountFileTools(botID, accountUploads(dir), cli)
+		extensions := []*Extension{
+			{Name: "dex-guide", Sections: []*durable.PromptSection{cli.ExposeSection(DexGuideSection())}},
+			toolSearchExtension(), a.codeModeExtension(), vaultMaskExtension(loaded.Vault),
+			loaded.Extension,
+			memory,
+			{Name: "project-context", Sections: []*durable.PromptSection{files.projectSection()}},
+			uploads, a.accountChatGrant(botID, store), automationReportPrompt(store), a.accountIntegrationTools(botID, cli),
+		}
+		if tools := a.mcpServerTools(botID, loaded); len(tools) > 0 {
+			extensions = append(extensions, &Extension{Name: "mcp-servers", Tools: tools})
+		}
+		if a.config.AccountTools != nil {
+			extensions = append(extensions, a.config.AccountTools(botID)...)
+		}
+		if a.config.AccountCLITools != nil {
+			extensions = append(extensions, a.config.AccountCLITools(botID, cli)...)
+		}
+		extensions = append(extensions, memoryContextExtension(botID, cli, func(ctx context.Context, id durable.ConversationID) (string, error) {
+			return a.source(ctx, Ref{BotID: botID, ID: int64(id)})
+		}))
+		var pluginNames []string
+		if a.config.Extensions != nil {
+			app := a.config.Extensions(ctx, ExtensionRuntime{BotID: botID, BotDir: dir, CLITools: cli})
+			for _, plugin := range app.Plugins {
+				if err := registry.Install(plugin); err != nil {
+					return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)), loaded.Close(context.WithoutCancel(ctx)))
+				}
+				pluginNames = append(pluginNames, plugin.Name)
+			}
+		}
+		if a.config.AccountCLITools != nil || len(pluginNames) > 0 {
+			if err := cli.compile(); err != nil {
+				return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)), loaded.Close(context.WithoutCancel(ctx)))
+			}
+		}
+		if a.config.CLITurn != nil {
+			if err := registry.Install(a.cliExtension(botID, store)); err != nil {
+				return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)), loaded.Close(context.WithoutCancel(ctx)))
+			}
+		}
+		for _, name := range []string{EventReportToolsExtension, EventResearchToolsExtension} {
+			if err := registry.Install(&Extension{Name: name}); err != nil {
+				return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)), loaded.Close(context.WithoutCancel(ctx)))
+			}
+		}
+		if err := registry.Install(TaskDeliveryTools()); err != nil {
+			return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)), loaded.Close(context.WithoutCancel(ctx)))
+		}
+		defaultExtensions := make([]*Extension, 0, len(extensions))
+		for _, ext := range extensions {
+			for _, tool := range ext.Tools {
+				if !slices.Contains(eagerTools, tool.Name) {
+					tool.Deferred = true
+				}
+			}
+			if err := registry.Install(ext); err != nil {
+				return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)), loaded.Close(context.WithoutCancel(ctx)))
+			}
+			switch ext.Name {
+			case EventToolsExtension, EventReportToolsExtension, EventResearchToolsExtension:
+				continue
+			}
+			defaultExtensions = append(defaultExtensions, ext)
+		}
+		h, err := harness.OpenHarness(ctx, store, harness.Options{
+			Models: a.modelsFor(botID, store), Registry: registry,
+			ModelSessionID: modelSessionID,
+			Settings: func() *harness.Settings {
+				return &harness.Settings{Extensions: defaultExtensions, AfterFailedRun: durable.AfterFailedRunContinue, SteeringMode: durable.QueueAll, FollowUpMode: durable.QueueAll}
+			},
+			Env: func(_ context.Context, target harness.EnvTarget) (durableenv.ExecutionEnv, error) {
+				cwd := dir
+				if target.Cwd != nil && *target.Cwd != "" {
+					cwd = *target.Cwd
+				}
+				return &promptCwdEnv{cwd: cwd}, nil
+			},
+		})
+		if err != nil {
+			return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)), loaded.Close(context.WithoutCancel(ctx)))
+		}
+		return &botResources{harness: h, store: store, loaded: loaded, plugins: pluginNames,
+			cli: cliCatalog{tools: cli, registry: registry.Snapshot(), defaults: extensions}}, nil
+	}
 	var execHandle runner.Handle
 	var ownErr error
 	// Reload refreshes the default workspace. A cold Harness leaves that work to its Sessions.
@@ -497,8 +603,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 	for _, tool := range loaded.Extension.Tools {
 		cliTools.tools[tool] = cliMCPTool{native: tool}
 	}
-	code := codemode.CreateExtension(codemode.ToolOptions{Sandbox: a.codeSandbox})
-	code.Tools[0].Description = "Run JavaScript that calls other tools. Supply a raw async function body. No Node, filesystem, network or timers. Use await searchTools(query), await describeTool(name), then return await tools.name(args). Catch errors and check object results for failures. Pending calls cancel on exit. Use text(value), image(dataUrl), store(key,value), load(key). Use tool_search and call tools directly for Owner approval or to end a turn."
+	code := a.codeModeExtension()
 	coding := codingTools(session, a.config.BashTimeout, loaded.Vault)
 	runnerCoding := runnerCodingTools(cliTools, envs, coding)
 	skills := files.skillExtension(cliTools, envs, builtinSkills)
@@ -552,10 +657,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 	cli := cliCatalog{tools: cliTools, defaults: extensions, registry: registry.Snapshot()}
 	h, err := harness.OpenHarness(ctx, store, harness.Options{
 		Models: a.modelsFor(botID, store), Registry: registry,
-		ModelSessionID: func(id durable.ConversationID) string {
-			// Conversation IDs are local to each bot's SQLite database.
-			return fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "dex:model-session:v1\x00%s\x00%d", botID, id)))
-		},
+		ModelSessionID: modelSessionID,
 		Settings: func() *harness.Settings {
 			return &harness.Settings{Extensions: extensions, AfterFailedRun: durable.AfterFailedRunContinue, SteeringMode: durable.QueueAll, FollowUpMode: durable.QueueAll}
 		},
@@ -649,6 +751,13 @@ func botChange(options Options) harness.AgentChange {
 // It reads the file at each admission so an edit applies on the next input.
 func (a *Bots) botChange(ctx context.Context, ref Ref, options Options) harness.AgentChange {
 	if options.CLI {
+		return botChange(options)
+	}
+	if a.config.ChatClient != nil {
+		if a.hostExec && (options.RunnerID == "" || options.RunnerID == runner.LocalID) {
+			files := a.files(ref.BotID, nil)
+			options.Instructions = files.instructionsContext(ctx, options.Cwd, options.Instructions)
+		}
 		return botChange(options)
 	}
 	files := a.files(ref.BotID, nil)
@@ -875,6 +984,11 @@ func (a *Bots) CheckIdle(ctx context.Context, ref Ref) error {
 // Reset starts a new context. A handoff becomes the first user message of that context; it does
 // not start a run, and the next run reads it.
 func (a *Bots) Reset(ctx context.Context, ref Ref, requestID, handoff string) error {
+	return a.ResetChecked(ctx, ref, requestID, handoff, nil)
+}
+
+// ResetChecked performs a reset after the caller's admission check.
+func (a *Bots) ResetChecked(ctx context.Context, ref Ref, requestID, handoff string, check func(context.Context) error) error {
 	if requestID == "" {
 		return fmt.Errorf("%w: reset request ID", ErrInvalidInput)
 	}
@@ -883,25 +997,54 @@ func (a *Bots) Reset(ctx context.Context, ref Ref, requestID, handoff string) er
 		return err
 	}
 	defer release()
-	var existing *durable.SubmissionRecord
+	entry := durable.EntryDraft{Kind: durable.ResetEntry.Kind, HeadSelf: true}
+	if handoff != "" {
+		entry.Model = []ai.Message{ai.UserMessage{Content: ai.UserText(handoff), Timestamp: time.Now().UnixMilli()}}
+	}
+	var id durable.SubmissionID
 	_, err = conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
-		var err error
-		existing, err = tx.SubmissionByRequest(conversation.ID(), requestID)
+		if check != nil {
+			if err := check(ctx); err != nil {
+				return nil, err
+			}
+		}
+		existing, err := tx.SubmissionByRequest(conversation.ID(), requestID)
+		if err != nil {
+			return nil, err
+		}
+		if existing == nil {
+			if err := checkIdleIn(tx, conversation.ID()); err != nil {
+				return nil, err
+			}
+		} else if check != nil {
+			if existing.Type != durable.SubmissionTypeWrite || existing.Entry == nil {
+				return nil, ErrInvalidInput
+			}
+			old, err := tx.Entry(*existing.Entry)
+			if err != nil {
+				return nil, err
+			}
+			if old == nil || old.Kind != durable.ResetEntry.Kind || len(old.Model) != len(entry.Model) {
+				return nil, ErrInvalidInput
+			}
+			if len(old.Model) == 1 {
+				message, ok := old.Model[0].(ai.UserMessage)
+				if !ok || userText(message.Content) != handoff {
+					return nil, ErrInvalidInput
+				}
+			}
+		}
+		id, err = conversation.Admit(tx, durable.SubmissionDraft{Type: durable.SubmissionTypeWrite, RequestID: &requestID, Entry: &entry})
 		return nil, err
 	})
 	if err != nil {
 		return err
 	}
-	if existing == nil {
-		if err := a.checkIdle(ctx, conversation); err != nil {
-			return err
-		}
+	h, err := a.harness(ctx, ref.BotID)
+	if err != nil {
+		return err
 	}
-	entry := durable.EntryDraft{Kind: durable.ResetEntry.Kind, HeadSelf: true}
-	if handoff != "" {
-		entry.Model = []ai.Message{ai.UserMessage{Content: ai.UserText(handoff), Timestamp: time.Now().UnixMilli()}}
-	}
-	submission, err := conversation.Submit(ctx, durable.SubmissionDraft{Type: durable.SubmissionTypeWrite, RequestID: &requestID, Entry: &entry})
+	submission, err := h.Submission(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -925,10 +1068,56 @@ func (a *Bots) Continue(ctx context.Context, ref Ref, requestID string, input In
 	}
 	defer release()
 	// The user can choose another model after a model error; the continued run uses it.
-	if err := a.configureAPI(ctx, ref, conversation, input); err != nil {
-		return nil, err
+	draft := durable.SubmissionDraft{Type: durable.SubmissionTypeContinue, RequestID: &requestID}
+	var native durable.Submission
+	if input.ChatGrant == "" {
+		if err := a.configureAPI(ctx, ref, conversation, input); err != nil {
+			return nil, err
+		}
+		native, err = conversation.Submit(ctx, draft)
+	} else {
+		if input.BeforeAdmission == nil {
+			return nil, errChatGrant
+		}
+		a.clearMissingThinking(&input)
+		change := a.botChange(ctx, ref, input.Options)
+		edit := a.inputExtensionEdit(input, a.pluginExtensions(ref.BotID))
+		var id durable.SubmissionID
+		_, err = conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
+			if err := input.BeforeAdmission(ctx); err != nil {
+				return nil, err
+			}
+			prior, err := tx.SubmissionByRequest(conversation.ID(), requestID)
+			if err != nil {
+				return nil, err
+			}
+			if prior != nil {
+				if prior.Type != durable.SubmissionTypeContinue {
+					return nil, ErrInvalidInput
+				}
+				id = prior.ID
+				return nil, nil
+			}
+			if err := checkIdleIn(tx, conversation.ID()); err != nil {
+				return nil, err
+			}
+			if err := configureAPIIn(tx, conversation.ID(), input, change, edit); err != nil {
+				return nil, err
+			}
+			id, err = conversation.Admit(tx, draft)
+			if err != nil {
+				return nil, err
+			}
+			return nil, storeAccountActionGrant(tx, continueGrantKey(conversation.ID(), requestID), input)
+		})
+		if err == nil {
+			var h harness.Harness
+			h, err = a.harness(ctx, ref.BotID)
+			if err == nil {
+				native, err = h.Submission(ctx, id)
+			}
+		}
 	}
-	native, err := conversation.Submit(ctx, durable.SubmissionDraft{Type: durable.SubmissionTypeContinue, RequestID: &requestID})
 	if _, ok := errors.AsType[*durable.ConversationBusyError](err); ok {
 		return nil, errors.Join(ErrBusy, err)
 	}
@@ -956,8 +1145,12 @@ func (a *Bots) Compact(ctx context.Context, ref Ref, instructions, requestID str
 	}
 	defer release()
 	// The summary uses the conversation model, so it must be the chat's current choice.
-	if err := a.configureAPI(ctx, ref, conversation, input); err != nil {
-		return err
+	if input.ChatGrant == "" {
+		if err := a.configureAPI(ctx, ref, conversation, input); err != nil {
+			return err
+		}
+	} else if requestID == "" || input.BeforeAdmission == nil {
+		return errChatGrant
 	}
 	h, err := a.harness(ctx, ref.BotID)
 	if err != nil {
@@ -972,7 +1165,16 @@ func (a *Bots) Compact(ctx context.Context, ref Ref, instructions, requestID str
 		id, err = conversation.Compact(ctx, &harness.CompactionInput{Reason: durable.CompactionManual, Instructions: keep})
 	} else {
 		var admission compactAdmission
-		admission, err = compactOnce(ctx, conversation, durable.ConversationID(ref.ID), requestID, instructions, input.BeforeAdmission)
+		var configure func(durable.Tx) error
+		if input.ChatGrant != "" {
+			a.clearMissingThinking(&input)
+			change := a.botChange(ctx, ref, input.Options)
+			edit := a.inputExtensionEdit(input, a.pluginExtensions(ref.BotID))
+			configure = func(tx durable.Tx) error {
+				return configureAPIIn(tx, conversation.ID(), input, change, edit)
+			}
+		}
+		admission, err = compactOnce(ctx, conversation, durable.ConversationID(ref.ID), requestID, instructions, input, configure)
 		id = admission.id
 		if err == nil && !admission.created {
 			return nil
@@ -1333,6 +1535,11 @@ func (a *Bots) StageAttachment(ctx context.Context, caller TaskContext, attachme
 	})
 }
 
+// StageAttachmentToHandle stages attachment into the caller-managed runner handle.
+func (a *Bots) StageAttachmentToHandle(ctx context.Context, botID string, h runner.Handle, attachment Attachment) error {
+	return a.stageAttachments(ctx, botID, h, h.Workspace(), []Attachment{attachment})
+}
+
 // ResolveProjectPath validates and normalizes a project path inside an execution environment of
 // the bot. An empty runnerID selects the bot's own environment.
 func (a *Bots) ResolveProjectPath(ctx context.Context, botID, runnerID, raw string) (string, error) {
@@ -1455,6 +1662,23 @@ func (a *Bots) Extensions(ctx context.Context, botID string) (ExtensionInfo, err
 	resource := a.resources[botID]
 	pending := a.dirty[botID] != "" || a.opening[botID] != nil
 	a.mu.Unlock()
+	if a.config.ChatClient != nil {
+		if err := a.CheckAccountSkillDirs(botID); err != nil {
+			return ExtensionInfo{}, err
+		}
+		files := a.files(botID, nil)
+		skills, warnings := files.managedSkills()
+		scan, err := files.accountMCPScan(ctx)
+		if err != nil {
+			return ExtensionInfo{}, err
+		}
+		servers := scan.info.Servers
+		if resource != nil && files.mcp.stamp(botID) == resource.loaded.stamp {
+			servers = resource.loaded.serverInfo()
+		}
+		return ExtensionInfo{Levels: files.levels, Skills: skills, Warnings: warnings,
+			Servers: servers, Errors: []string{}, ReloadPending: pending}, nil
+	}
 	var info ExtensionInfo
 	var err, stampErr error
 	var currentExec string
@@ -1552,10 +1776,17 @@ func (a *Bots) reload(ctx context.Context, botID string, automatic bool) (result
 	defer a.end(botID)
 	slow.Stop()
 	slow = warnSlow(ref, "reload_preflight")
-	files := a.files(botID, nil)
-	execStamp, _ := a.config.ExecEnv.Stamp(openCtx, botID, "")
-	stamp := files.stamp(openCtx) + "|" + execStamp
-	if automatic && refused == stamp {
+	var files *botExtensions
+	var stamp string
+	if a.config.ChatClient == nil {
+		files = a.files(botID, nil)
+		execStamp, _ := a.config.ExecEnv.Stamp(openCtx, botID, "")
+		stamp = files.stamp(openCtx) + "|" + execStamp
+	} else if err := a.CheckAccountSkillDirs(botID); err != nil {
+		a.finishOpening(botID, opening)
+		return err
+	}
+	if automatic && files != nil && refused == stamp {
 		a.finishOpening(botID, opening)
 		return nil
 	}
@@ -1584,9 +1815,11 @@ func (a *Bots) reload(ctx context.Context, botID string, automatic bool) (result
 		}
 	}()
 	// Preflight errors leave the loaded target intact.
-	if err := files.Validate(openCtx); err != nil {
-		a.finishOpening(botID, opening)
-		return a.closedDuring(ctx, err)
+	if files != nil {
+		if err := files.Validate(openCtx); err != nil {
+			a.finishOpening(botID, opening)
+			return a.closedDuring(ctx, err)
+		}
 	}
 	a.mu.Lock()
 	old := a.resources[botID]
@@ -1751,4 +1984,10 @@ func (r *botResources) closeExtras(ctx context.Context) error {
 		errs = append(errs, r.envs.close(ctx))
 	}
 	return errors.Join(errs...)
+}
+
+func (a *Bots) codeModeExtension() *Extension {
+	code := codemode.CreateExtension(codemode.ToolOptions{Sandbox: a.codeSandbox})
+	code.Tools[0].Description = "Run JavaScript that calls other tools. Supply a raw async function body. No Node, filesystem, network or timers. Use await searchTools(query), await describeTool(name), then return await tools.name(args). Catch errors and check object results for failures. Pending calls cancel on exit. Use text(value), image(dataUrl), store(key,value), load(key). Use tool_search and call tools directly for Owner approval or to end a turn."
+	return code
 }

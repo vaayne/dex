@@ -259,7 +259,7 @@ UPDATE bots SET primary_notification_target='123/telegram:42' WHERE id='a'`); er
 			if _, err := f.conn.ExecContext(ctx, `INSERT INTO runners (id,name,kind,config,secret,created_at,updated_at) VALUES ('box','box','ssh','{"host":"box.internal"}','',0,0)`); err != nil {
 				t.Fatal(err)
 			}
-			conv, err := f.q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: "a", ChannelKey: "chat:bound-target"})
+			conv, err := f.q.EnsureSession(ctx, sqlc.EnsureSessionParams{UserID: "owner", BotID: "a", ChannelKey: "chat:bound-target"})
 			if err != nil {
 				t.Fatal(err)
 			}

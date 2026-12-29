@@ -1,6 +1,10 @@
 import { createContext, useContext, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { getSettingsOptions, listBotsOptions } from "../api/generated/@tanstack/react-query.gen";
+import {
+  getHealthOptions,
+  getSettingsOptions,
+  listBotsOptions,
+} from "../api/generated/@tanstack/react-query.gen";
 import type { BoardAttention, Bot } from "../api/generated/types.gen";
 import { activity } from "./activity";
 import { attentionItems, boardAttentionOptions, botStatus, heldEventsOptions } from "./board-attention";
@@ -30,6 +34,8 @@ export function buildNavigationModel(input: {
 
 export function useNavigationModel() {
   const bots = useQuery(listBotsOptions());
+  const health = useQuery(getHealthOptions());
+  const hostControls = health.data?.role === "admin";
   const board = useQuery(boardAttentionOptions());
   const held = useQuery(heldEventsOptions());
   const settings = useQuery(getSettingsOptions());
@@ -43,7 +49,7 @@ export function useNavigationModel() {
     [bots.data, board.data, visits, now],
   );
 
-  return { model, groups, bots, attention, errors };
+  return { model, groups, bots, attention, errors, hostControls };
 }
 
 export const NavigationContext = createContext<ReturnType<typeof useNavigationModel> | null>(null);

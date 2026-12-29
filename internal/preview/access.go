@@ -17,6 +17,14 @@ const (
 
 // Handler runs before the console mux, including its path redirects and public files.
 func (s *Service) Handler(console http.Handler, authorized func(*http.Request) bool) http.Handler {
+	var verify func(*http.Request, string) bool
+	if authorized != nil {
+		verify = func(r *http.Request, _ string) bool { return authorized(r) }
+	}
+	return s.AccountHandler(console, verify)
+}
+
+func (s *Service) AccountHandler(console http.Handler, authorized func(*http.Request, string) bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cfg := s.Config()
 		if r.Header.Values(loopHeader) != nil {
@@ -39,7 +47,7 @@ func (s *Service) Handler(console http.Handler, authorized func(*http.Request) b
 			if name != "localhost" && name != "127.0.0.1" && name != "::1" {
 				id, _, _ := strings.Cut(host, ".")
 				p := s.lookup(id)
-				if !p.active() || p.URL != origin {
+				if !p.allowed(r.Context()) || p.URL != origin {
 					http.NotFound(w, r)
 					return
 				}
@@ -114,13 +122,13 @@ async function openPreview(){
 openPreview()
 </script>`
 
-func (s *Service) authorize(w http.ResponseWriter, r *http.Request, authorized func(*http.Request) bool) {
+func (s *Service) authorize(w http.ResponseWriter, r *http.Request, authorized func(*http.Request, string) bool) {
 	protect(w.Header())
 	w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
 	w.Header().Set("Referrer-Policy", "strict-origin")
 	p := s.lookup(r.URL.Query().Get("id"))
 	path := r.URL.Query().Get("path")
-	if !p.active() || !safePath(path) {
+	if !p.allowed(r.Context()) || !safePath(path) {
 		http.NotFound(w, r)
 		return
 	}
@@ -133,7 +141,7 @@ func (s *Service) authorize(w http.ResponseWriter, r *http.Request, authorized f
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
-	if !authorized(r) {
+	if authorized == nil || !authorized(r, p.user) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}

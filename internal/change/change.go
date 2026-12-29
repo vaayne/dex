@@ -27,16 +27,25 @@ type Broker struct {
 type subscription struct {
 	wake  chan struct{}
 	dirty map[Topic]struct{}
+	user  string
 }
 
-// Publish marks topics dirty for each subscriber. A nil broker disables hints.
+// Publish marks topics dirty on the single-user stream.
 func (b *Broker) Publish(topics ...Topic) {
+	b.PublishFor("", topics...)
+}
+
+// PublishFor marks topics dirty for this user only. A nil broker disables hints.
+func (b *Broker) PublishFor(user string, topics ...Topic) {
 	if b == nil || len(topics) == 0 {
 		return
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for sub := range b.subs {
+		if sub.user != user {
+			continue
+		}
 		for _, topic := range topics {
 			sub.dirty[topic] = struct{}{}
 		}
@@ -57,7 +66,12 @@ func (b *Broker) HasSubscribers() bool {
 // Subscribe registers a reader. Call drain after a wake and cancel when done.
 // Cancel closes the wake channel and is safe to call more than once.
 func (b *Broker) Subscribe() (wake <-chan struct{}, drain func() []Topic, cancel func()) {
-	sub := &subscription{wake: make(chan struct{}, 1), dirty: make(map[Topic]struct{})}
+	return b.SubscribeFor("")
+}
+
+// SubscribeFor registers a reader in the same scope as PublishFor.
+func (b *Broker) SubscribeFor(user string) (wake <-chan struct{}, drain func() []Topic, cancel func()) {
+	sub := &subscription{wake: make(chan struct{}, 1), dirty: make(map[Topic]struct{}), user: user}
 	b.mu.Lock()
 	if b.subs == nil {
 		b.subs = make(map[*subscription]struct{})

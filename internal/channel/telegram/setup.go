@@ -102,6 +102,10 @@ func (s *SetupService) FingerprintLocked(ctx context.Context, botID string) ([sh
 	if err != nil {
 		return [sha256.Size]byte{}, err
 	}
+	if cfg, cfgErr := s.Config(ctx, botID); cfgErr == nil && cfg != nil {
+		row.Token = cfg.Token
+		row.WebhookSecret = cfg.Webhook.SecretToken
+	}
 	row.RetryAt = 0 // Delivery backoff does not change pairing authority.
 	encoded, err := json.Marshal(row)
 	return sha256.Sum256(encoded), err
@@ -136,6 +140,10 @@ func (s *SetupService) Config(ctx context.Context, botID string) (*Config, error
 			return nil, errors.New("the saved managed Telegram credential is missing")
 		}
 	}
+	cfg.Webhook.SecretToken, err = s.vault.ResolveChannelCredential(ctx, vault.ChannelCredentialName(botID, "telegram", "webhook-secret"), row.WebhookSecret)
+	if err != nil {
+		return nil, err
+	}
 	return cfg, nil
 }
 
@@ -147,7 +155,7 @@ func (s *SetupService) Set(ctx context.Context, botID string, token string, allo
 }
 
 func (s *SetupService) setLocked(ctx context.Context, botID, token string, allowedUsers []int64, options *Options, transport string, webhook *WebhookConfig) error {
-	if err := db.RequireBotExists(ctx, s.q, botID); err != nil {
+	if err := db.RequireActiveChannel(ctx, s.q, botID); err != nil {
 		return err
 	}
 	// Pairing uses TryLock, so this snapshot cannot change before the old bot joins.
@@ -174,9 +182,13 @@ func (s *SetupService) setLocked(ctx context.Context, botID, token string, allow
 	if s.manager != nil && strings.HasPrefix(cfg.Token, strconv.FormatInt(s.manager.id, 10)+":") {
 		return fmt.Errorf("%w: the manager bot must be separate from the channel bot", ErrInvalid)
 	}
+	account, _, _ := strings.Cut(cfg.Token, ":")
+	scoped := db.ChannelWorkspaceGrant(ctx) != ""
+	if scoped {
+		cfg.CredentialRef = account + telegramVaultMarker + vault.ChannelCredentialName(botID, "telegram", "token")
+	}
 	key := cmp.Or(cfg.CredentialRef, cfg.Token)
 	cfg.Pair = s.pairTelegram(botID, key)
-	account, _, _ := strings.Cut(cfg.Token, ":")
 	sameBot := saved != nil && strings.HasPrefix(saved.Token, account+":")
 	if sameBot {
 		cfg.Webhook = saved.Webhook
@@ -226,15 +238,36 @@ func (s *SetupService) setLocked(ctx context.Context, botID, token string, allow
 		}
 	}
 	if err := db.WriteActiveChannel(ctx, s.db, botID, func(q *sqlc.Queries) error {
+		webhookSecret := cfg.Webhook.SecretToken
 		var err error
+		if scoped {
+			// Check uniqueness again under the writer when multiple workspaces save at once.
+			if _, err := q.TelegramCredentialOwner(ctx, sqlc.TelegramCredentialOwnerParams{Account: account, BotID: botID}); err == nil {
+				return ErrCredentialInUse
+			} else if !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			if err := s.vault.PutCredential(ctx, q, cfg.CredentialRef, cfg.Token); err != nil {
+				return err
+			}
+			webhookSecret, err = s.vault.SaveChannelCredential(ctx, q, vault.ChannelCredentialName(botID, "telegram", "webhook-secret"), webhookSecret)
+			if err != nil {
+				return err
+			}
+		}
 		cfg.RetryAt, err = q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{BotID: botID,
 			Token: key, AllowedUsers: strings.Join(users, ","), Options: string(encoded),
-			WebhookUrl: cfg.Webhook.URL, WebhookSecret: cfg.Webhook.SecretToken,
+			WebhookUrl: cfg.Webhook.URL, WebhookSecret: webhookSecret,
 		})
-		if err != nil || saved == nil || saved.CredentialRef == cfg.CredentialRef {
+		if err != nil {
 			return err
 		}
-		return vault.DeleteCredentials(ctx, q, saved.CredentialRef)
+		if saved != nil && saved.CredentialRef != cfg.CredentialRef {
+			if err := vault.DeleteCredentials(ctx, q, saved.CredentialRef); err != nil {
+				return err
+			}
+		}
+		return db.SaveChannelBinding(ctx, q, botID, "telegram")
 	}); err != nil {
 		return err
 	}
@@ -279,10 +312,10 @@ func (s *SetupService) DisconnectLocked(ctx context.Context, botID string) error
 		if err := q.DeleteTelegramSettings(ctx, botID); err != nil {
 			return err
 		}
-		if saved == nil {
-			return nil
+		if err := db.DeleteChannelBinding(ctx, q, botID, "telegram"); err != nil || saved == nil {
+			return err
 		}
-		return vault.DeleteCredentials(ctx, q, saved.CredentialRef)
+		return vault.DeleteCredentials(ctx, q, saved.CredentialRef, vault.ChannelCredentialName(botID, "telegram", "webhook-secret"))
 	}); err != nil {
 		return err
 	}

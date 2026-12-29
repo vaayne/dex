@@ -5,7 +5,7 @@ info:
   description: >
     The HTTP API of dex control. The web UI and local CLI use it. On a loopback
     host without DEX_TOKEN the API has no authentication. Otherwise every
-    operation except POST /api/session and public Event webhook intake needs the access token, as a Bearer
+    operation except POST /api/session, POST /api/claim and public Event webhook intake needs the access token, as a Bearer
     token or as the session cookie. The API refuses cross-site writes.
     Times are Unix milliseconds.
     Bot resources require /api/bots/{botId}, including the default bot.
@@ -18,6 +18,139 @@ security:
   - bearer: []
   - session: []
 paths:
+  /api/settings/sharing:
+    get:
+      operationId: listOwnedResources
+      summary: List the resources that the current user can share
+      responses:
+        "200":
+          description: Resources and sharing choices
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [resources]
+                properties:
+                  resources:
+                    type: array
+                    items: { $ref: "#/components/schemas/OwnedResource" }
+        "403":
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: setResourceSharing
+      summary: Allow administrators to grant access or revoke all grants
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, id, shareable]
+              properties:
+                kind: { type: string }
+                id: { type: string }
+                shareable: { type: boolean }
+      responses:
+        "204":
+          description: Sharing updated
+        "403":
+          $ref: "#/components/responses/Error"
+  /api/bots/{botId}/archive:
+    post:
+      operationId: archiveBot
+      summary: Retain personal history and stop further use
+      parameters:
+        - { name: botId, in: path, required: true, schema: { type: string } }
+      responses:
+        "204":
+          description: Bot archived
+        "403":
+          $ref: "#/components/responses/Error"
+  /api/settings/users:
+    get:
+      operationId: listUsers
+      summary: List accounts and resource grants for administrators
+      responses:
+        "200":
+          description: Account directory without private content
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserDirectory" }
+        "403":
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createUser
+      summary: Issue a single-use account claim code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, role]
+              properties:
+                name: { type: string }
+                role: { type: string, enum: [admin, user] }
+      responses:
+        "201":
+          description: Claim code valid for 15 minutes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [claimCode]
+                properties:
+                  claimCode: { type: string }
+        "403":
+          $ref: "#/components/responses/Error"
+  /api/settings/users/{userId}:
+    patch:
+      operationId: updateAccount
+      summary: Change one role or suspend or restore account access
+      parameters:
+        - in: path
+          name: userId
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              maxProperties: 1
+              properties:
+                role: { type: string, enum: [admin, user] }
+                disabled: { type: boolean }
+      responses:
+        "204":
+          description: Access updated
+        "403":
+          $ref: "#/components/responses/Error"
+  /api/settings/users/grants:
+    put:
+      operationId: setUserGrant
+      summary: Grant or revoke access to a resource
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId, kind, resourceId, allow]
+              properties:
+                userId: { type: string }
+                kind: { type: string, enum: [bot, provider, runner] }
+                resourceId: { type: string }
+                allow: { type: boolean }
+      responses:
+        "204":
+          description: Access updated
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
   /api/settings/prompts:
     get:
       operationId: listPrompts
@@ -353,10 +486,81 @@ paths:
               schema: { $ref: "#/components/schemas/Ok" }
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
+  /api/claim:
+    post:
+      operationId: claimAccount
+      summary: Exchange an unused claim code for a personal access token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [claimCode]
+              properties:
+                claimCode: { type: string }
+      responses:
+        "200":
+          description: Access token for the claimant only
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token]
+                properties:
+                  token: { type: string }
+        "403": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /api/session/recovery-code:
+    post:
+      operationId: createRecoveryCode
+      summary: Replace the recovery code for the signed-in account
+      responses:
+        "200":
+          description: Recovery code returned only to the signed-in holder
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [recoveryCode]
+                properties:
+                  recoveryCode: { type: string }
+        "401": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/recover:
+    post:
+      operationId: recoverAccount
+      summary: Exchange a personal recovery code and invalidate all old logins
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [recoveryCode]
+              properties:
+                recoveryCode: { type: string }
+      responses:
+        "200":
+          description: Replacement credentials returned only to the recovery code holder
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, recoveryCode]
+                properties:
+                  token: { type: string }
+                  recoveryCode: { type: string }
+        "403": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
   /api/session:
     post:
       operationId: createSession
-      description: Exchanges the access token for the session cookie.
+      description: Exchanges the access token for a session cookie.
       security: []
       requestBody:
         required: true
@@ -365,11 +569,22 @@ paths:
             schema: { $ref: "#/components/schemas/NewSession" }
       responses:
         "204":
-          description: The token is correct. The cookie holds it.
+          description: The token is correct. The cookie starts the session.
           headers:
             Set-Cookie:
               schema: { type: string }
         "401": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteSession
+      description: Ends the current browser session and clears its cookie.
+      security: []
+      responses:
+        "204":
+          description: The session cookie is cleared.
+          headers:
+            Set-Cookie:
+              schema: { type: string }
         default: { $ref: "#/components/responses/Error" }
 
   /api/health:
@@ -2005,6 +2220,8 @@ paths:
       description: >
         Kills any persisted E2B sandbox for an idle bot, clears its sandbox ID,
         and releases open resources so the next turn provisions a fresh sandbox.
+        In account mode, provisions a fresh default workspace on the signed-in
+        user's Main Session Runner and preserves existing project files.
       responses:
         "200":
           description: Reset completed.
@@ -2220,6 +2437,7 @@ paths:
         the project directory unless cwd specifies a project on the selected Runner.
         Specify Local or a registered Machine or Sandbox. An invalid
         selection returns 400. A started Session returns 409. A read-only Session returns 403.
+        In account mode, select an explicitly enrolled personal Outbound Machine.
       requestBody:
         required: true
         content:
@@ -2263,6 +2481,7 @@ paths:
         and child sessions accept the change. Read-only sessions return 403.
         Empty cwd restores the Bot workdir or the workspace on a pinned Runner.
         The path must be an existing absolute directory; ~ and ~/ expand to the home directory.
+        In account mode, resolves the path on the Session's personal Outbound Machine.
       requestBody:
         required: true
         content:
@@ -3981,6 +4200,43 @@ components:
           schema: { type: string, format: binary }
 
   schemas:
+    OwnedResource:
+      type: object
+      required: [id, name, kind, shareable]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        kind: { type: string }
+        shareable: { type: boolean }
+    UserDirectory:
+      type: object
+      required: [users, resources]
+      properties:
+        users:
+          type: array
+          items: { $ref: "#/components/schemas/AccountUser" }
+        resources:
+          type: array
+          items: { $ref: "#/components/schemas/SharedResource" }
+    AccountUser:
+      type: object
+      required: [id, name, role, disabled]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        role: { type: string }
+        disabled: { type: boolean }
+    SharedResource:
+      type: object
+      required: [kind, id, name, ownerId, users]
+      properties:
+        kind: { type: string }
+        id: { type: string }
+        name: { type: string }
+        ownerId: { type: string }
+        users:
+          type: array
+          items: { type: string }
     TaskLink:
       type: object
       description: >
@@ -4854,6 +5110,9 @@ components:
         startedAt: { type: integer, format: int64 }
         dataDir: { type: string }
         runtimeReady: { type: boolean }
+        manageUsers: { type: boolean }
+        role: { type: string, enum: [admin, user] }
+        defaultBotId: { type: string }
 
     SystemUpdateChannel:
       type: string

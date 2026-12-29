@@ -8,6 +8,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"io"
+	"mime/multipart"
 
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/bot"
@@ -128,8 +129,20 @@ func (h *handler) SetPrimaryNotificationTarget(ctx context.Context, req api.SetP
 
 // PutBotAvatarImage stores the first part named file as the Bot avatar and selects it.
 func (h *handler) PutBotAvatarImage(ctx context.Context, req api.PutBotAvatarImageRequestObject) (api.PutBotAvatarImageResponseObject, error) {
+	data, err := readAvatar(req.Body)
+	if err != nil {
+		return nil, err
+	}
+	if err := h.Bots.SetAvatarImage(ctx, req.BotId, data); err != nil {
+		return nil, err
+	}
+	saved, err := h.Bots.Bot(ctx, req.BotId)
+	return api.PutBotAvatarImage200JSONResponse(saved), err
+}
+
+func readAvatar(body *multipart.Reader) ([]byte, error) {
 	for {
-		part, err := req.Body.NextPart()
+		part, err := body.NextPart()
 		if errors.Is(err, io.EOF) {
 			return nil, errors.Join(errInvalid, errors.New("the request has no file"))
 		}
@@ -143,17 +156,7 @@ func (h *handler) PutBotAvatarImage(ctx context.Context, req api.PutBotAvatarIma
 		if err != nil {
 			return nil, uploadError(err)
 		}
-		if _, err := bot.AvatarImageType(data); err != nil {
-			return nil, err
-		}
-		if err := h.Bots.SetAvatarImage(ctx, req.BotId, data); err != nil {
-			return nil, err
-		}
-		saved, err := h.Bots.Bot(ctx, req.BotId)
-		if err != nil {
-			return nil, err
-		}
-		return api.PutBotAvatarImage200JSONResponse(saved), nil
+		return data, nil
 	}
 }
 
@@ -162,6 +165,10 @@ func (h *handler) GetBotAvatarImage(ctx context.Context, req api.GetBotAvatarIma
 	if err != nil {
 		return nil, err
 	}
+	return avatarResponse(data, kind), nil
+}
+
+func avatarResponse(data []byte, kind string) api.GetBotAvatarImage200AsteriskResponse {
 	sum := sha256.Sum256(data)
 	etag := `"` + hex.EncodeToString(sum[:]) + `"`
 	cache := "private, no-cache"
@@ -169,5 +176,5 @@ func (h *handler) GetBotAvatarImage(ctx context.Context, req api.GetBotAvatarIma
 	return api.GetBotAvatarImage200AsteriskResponse{
 		Body: bytes.NewReader(data), ContentType: kind, ContentLength: int64(len(data)),
 		Headers: api.GetBotAvatarImage200ResponseHeaders{CacheControl: &cache, ETag: &etag, XContentTypeOptions: &nosniff},
-	}, nil
+	}
 }

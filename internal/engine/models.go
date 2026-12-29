@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -50,25 +51,31 @@ type ModelInfo struct {
 	MaxOutputTokens int                     `json:"maxOutputTokens,omitzero"`
 }
 type Catalog struct {
-	quotaQueue      []*quotaJob
-	quotaBusy       map[string]bool
-	Models          *ai.Models
-	hostEnv         *toolEnv
-	cliRunners      *runner.Runners
-	modelsDev       *modelsDevStore
-	dexoarCfg       dexoar.Config
-	dexoarSup       *dexoar.Supervisor
-	onDiscoveryDone func()
-	builtins        map[string]ProviderSettings
-	pendingCatalog  bool
-	custom          map[string]*providerRegistration
-	closed          bool
-	work            sync.WaitGroup
-	mu              sync.Mutex
+	quotaQueue       []*quotaJob
+	quotaBusy        map[string]bool
+	Models           *ai.Models
+	hostEnv          *toolEnv
+	cliRunners       *runner.Runners
+	accountRemoteCLI func(context.Context, string) (*outbound.Client, error)
+	modelsDev        *modelsDevStore
+	dexoarCfg        dexoar.Config
+	dexoarSup        *dexoar.Supervisor
+	onDiscoveryDone  func()
+	builtins         map[string]ProviderSettings
+	pendingCatalog   bool
+	custom           map[string]*providerRegistration
+	closed           bool
+	work             sync.WaitGroup
+	mu               sync.Mutex
 }
 
 // Server credentials must come from settings, never from the host process.
 func noProviderEnv(string) (string, bool) { return "", false }
+
+// NewCatalog constructs a standalone provider model catalog for settings and provider tools.
+func NewCatalog(fake bool, fakeInputSuffixes ...string) *Catalog {
+	return newCatalog(fake, fakeInputSuffixes...)
+}
 
 func newCatalog(fake bool, fakeInputSuffixes ...string) *Catalog {
 	c := &Catalog{custom: map[string]*providerRegistration{}, Models: ai.CreateModels()}
@@ -105,6 +112,9 @@ func (d *Discovery) Done() <-chan struct{} { return d.done }
 
 // Wait waits for this operation without holding a catalog or engine lock.
 func (d *Discovery) Wait(ctx context.Context) (map[string]string, error) {
+	if d == nil {
+		return nil, nil
+	}
 	select {
 	case <-ctx.Done():
 		return nil, context.Cause(ctx)
@@ -531,7 +541,16 @@ func (c *Catalog) ListProviderModels(ctx context.Context, p ProviderSettings) ([
 		}
 		return out, nil
 	}
-	models, matched, err := c.directory().Discover(ctx, p.httpConfig())
+	return listHTTPModels(ctx, c.directory(), http.DefaultClient, p)
+}
+
+// ListAccountProviderModels discovers models through the account HTTP client.
+func ListAccountProviderModels(ctx context.Context, catalog *Catalog, client *http.Client, p ProviderSettings) ([]ListedModel, error) {
+	return listHTTPModels(ctx, catalog.directory(), client, p)
+}
+
+func listHTTPModels(ctx context.Context, dir *ai.Catalog, client *http.Client, p ProviderSettings) ([]ListedModel, error) {
+	models, matched, err := dir.DiscoverWithClient(ctx, client, p.httpConfig())
 	if err != nil {
 		return nil, err
 	}

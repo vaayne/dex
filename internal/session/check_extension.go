@@ -31,17 +31,29 @@ func RoutineCheckInstructions() *engine.Extension {
 	}}
 }
 
-func CheckExtension(botID string, cli engine.CLITools, report func(context.Context, engine.TaskContext, CheckReport) error) *engine.Extension {
-	const description = "Report the outcome of the current Automation run. This tool only works during an Automation run. Use a stable change key to identify the same change across runs."
-	schema := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"outcome", "summary"}, "properties": map[string]any{
+const automationReportDescription = "Report the outcome of the current Automation run. This tool only works during an Automation run. Use a stable change key to identify the same change across runs."
+
+func automationReportSchema() map[string]any {
+	return map[string]any{"type": "object", "additionalProperties": false, "required": []string{"outcome", "summary"}, "properties": map[string]any{
 		"outcome":   map[string]any{"type": "string", "enum": []string{"changed", "unchanged", "failed"}},
 		"summary":   map[string]any{"type": "string", "minLength": 1, "maxLength": 1000},
 		"changeKey": map[string]any{"type": "string", "maxLength": 200},
 	}}
-	const saved = "Automation report saved."
-	native := &durable.ToolRegistration{
-		Name: "automation_report", Description: description, Parameters: schema,
-		Replay: durable.ReplaySafe,
+}
+
+const automationReportSaved = "Automation report saved."
+
+func AccountCheckExtension(runtime string, cli engine.CLITools, report func(context.Context, engine.TaskContext, CheckReport) error) *engine.Extension {
+	tool := engine.NewContextTextTool("automation_report", automationReportDescription, automationReportSchema(), true,
+		func(ctx context.Context, call engine.TaskContext, args CheckReport) (string, error) {
+			return automationReportSaved, report(ctx, call, args)
+		})
+	return &engine.Extension{Name: "automation-reporting", Tools: []*durable.ToolRegistration{cli.Expose(tool.AccountNative(runtime), tool, false)}}
+}
+
+func CheckExtension(botID string, cli engine.CLITools, report func(context.Context, engine.TaskContext, CheckReport) error) *engine.Extension {
+	schema := automationReportSchema()
+	native := &durable.ToolRegistration{Name: "automation_report", Description: automationReportDescription, Replay: durable.ReplaySafe, Parameters: schema,
 		Execute: engine.BindTool(botID, func(ctx context.Context, raw any, invocation engine.ToolCall) (durable.ToolExecutionResult, error) {
 			if report == nil {
 				return durable.ToolExecutionResult{}, errors.New("automation_report reporting is unavailable")
@@ -57,10 +69,10 @@ func CheckExtension(botID string, cli engine.CLITools, report func(context.Conte
 			if err = report(ctx, source, args); err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
-			return durable.ToolExecutionResult{Output: []ai.ToolResultMessageContent{ai.TextContent{Text: saved}}}, nil
+			return durable.ToolExecutionResult{Output: []ai.ToolResultMessageContent{ai.TextContent{Text: automationReportSaved}}}, nil
 		})}
-	cliTool := engine.NewContextTextTool("automation_report", description, schema, report != nil, func(ctx context.Context, source engine.TaskContext, args CheckReport) (string, error) {
-		return saved, report(ctx, source, args)
+	cliTool := engine.NewContextTextTool("automation_report", automationReportDescription, schema, report != nil, func(ctx context.Context, source engine.TaskContext, args CheckReport) (string, error) {
+		return automationReportSaved, report(ctx, source, args)
 	})
 	return &engine.Extension{Name: "automation-reporting", Tools: []*durable.ToolRegistration{cli.Expose(native, cliTool, false)}}
 }

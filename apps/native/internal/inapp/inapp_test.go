@@ -601,7 +601,8 @@ func holdWorkspaceCLITurn(t *testing.T, rt *Runtime) ([]workspaceServer, func())
 		}
 		select {
 		case <-wait.Done():
-			t.Fatalf("OAR CLI did not start the turn: %v", err)
+			history := request(http.MethodGet, path+"/history?before=9223372036854775807", "", http.StatusOK)
+			t.Fatalf("OAR CLI did not start the turn: %v, history %s", err, history)
 		case <-tick.C:
 		}
 	}

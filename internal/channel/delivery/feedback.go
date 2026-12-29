@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"fmt"
 	"strings"
 	"unicode/utf8"
 
@@ -40,4 +41,32 @@ func feedbackReply(text string) string {
 		return feedbackTooLong
 	}
 	return answer
+}
+
+// RenderFeedback prepares the one-part snapshot before the account commits its receipt.
+func (m *Manager) RenderFeedback(platform, text string) (string, error) {
+	m.mu.Lock()
+	target := m.bots[platform]
+	m.mu.Unlock()
+	if target == nil {
+		return "", channel.ErrPermanent
+	}
+	parts, err := feedbackParts(target.bot, feedbackReply(text))
+	if err != nil {
+		return "", err
+	}
+	return renderedMessage(parts)
+}
+
+func feedbackParts(bot channel.Bot, answer string) ([]channel.Part, error) {
+	// The draft must fit in one private reply.
+	parts := bot.Parts(channel.Reply{Status: "done", Answer: answer})
+	if len(parts) == 1 {
+		return parts, nil
+	}
+	parts, err := finalParts(bot, feedbackTooLong, "")
+	if err == nil && len(parts) != 1 {
+		err = fmt.Errorf("%w: cannot render private draft notice", channel.ErrPermanent)
+	}
+	return parts, err
 }

@@ -11,6 +11,7 @@ import {
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 import {
   getBotOptions,
+  getHealthQueryKey,
   getMainSessionOptions,
   getSessionOptions,
   getSettingsOptions,
@@ -181,6 +182,7 @@ test("the Web header is read-only and Board precedes the tools menu", async () =
     settings: {},
   };
 
+  client.setQueryData(getHealthQueryKey(), { status: "ok", role: "admin" });
   client.setQueryData(listBotsOptions().queryKey, { bots: [fixture] });
   client.setQueryData(getBotOptions({ path: { botId: "default" } }).queryKey, fixture);
   client.setQueryData(getSettingsOptions().queryKey, {

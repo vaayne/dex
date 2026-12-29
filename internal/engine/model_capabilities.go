@@ -5,6 +5,8 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strings"
+	"sync"
 
 	"github.com/vaayne/dex/harness/ai"
 )
@@ -63,6 +65,10 @@ func newModelsDevStore(dataDir, overrideURL string, fakeModel bool) *modelsDevSt
 	return &modelsDevStore{url: url, snap: catalogView{ai.NewCatalog(opts)}}
 }
 
+func (c *Catalog) InitModelsDev(dataDir, overrideURL string, fakeModel bool) {
+	c.modelsDev = newModelsDevStore(dataDir, overrideURL, fakeModel)
+}
+
 func (c *Catalog) directory() *ai.Catalog {
 	if c == nil || c.modelsDev == nil {
 		return nil
@@ -88,6 +94,40 @@ func (c *Catalog) resolveCustomModel(p ProviderSettings, id string, upstream *up
 		opts.Override = (*ai.ModelConfig)(&cfg)
 	}
 	return c.directory().ResolveModel(id, opts)
+}
+
+var embeddedCatalog = sync.OnceValue(func() *ai.Catalog {
+	return ai.NewCatalog(ai.CatalogOptions{Offline: true})
+})
+
+// EmbeddedBuiltinProvider returns the frozen endpoint and offline models for a built-in ID.
+func EmbeddedBuiltinProvider(id string) (ProviderSettings, bool) {
+	base, protocol, ok := ai.LegacyProvider(id)
+	if !ok || base == "" {
+		return ProviderSettings{}, false
+	}
+	out := ProviderSettings{ID: id, Name: id, BaseURL: base, API: string(protocol)}
+	if out.API == "anthropic-messages" {
+		out.BaseURL = strings.TrimRight(out.BaseURL, "/")
+		if !strings.HasSuffix(out.BaseURL, "/v1") {
+			out.BaseURL += "/v1"
+		}
+	}
+	cat := embeddedCatalog()
+	for modelID := range cat.ModelsByProvider()[id] {
+		if modelID != "" && !strings.Contains(modelID, ",") {
+			out.Models = append(out.Models, modelID)
+		}
+	}
+	slices.Sort(out.Models)
+	out.Models = slices.Compact(out.Models)
+	for _, provider := range cat.Directory() {
+		if provider.ID == id && provider.Name != "" {
+			out.Name = provider.Name
+			break
+		}
+	}
+	return out, len(out.Models) != 0
 }
 
 // SyncModelsDev updates the models.dev cache when absent or stale and refreshes configured models.

@@ -1,16 +1,20 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/vaayne/dex/internal/account"
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/event"
 	"github.com/vaayne/dex/internal/pluginhost"
+	"github.com/vaayne/dex/internal/session"
 	"github.com/vaayne/dex/internal/vault/vaulttest"
 )
 
@@ -23,39 +27,59 @@ func TestUserEventSettingsRequireOwnerAccessAndWebhookUsesItsOwnRoute(t *testing
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	if err := sqlc.New(conn).CreateBotIfMissing(ctx, sqlc.CreateBotIfMissingParams{ID: "test", Name: "Test", CreatedAt: 1}); err != nil {
+	const owner = "synthetic-owner"
+	if err := account.InitializeInstallation(ctx, conn, owner); err != nil {
+		t.Fatal(err)
+	}
+	q := sqlc.New(conn)
+	if _, err := q.SaveAccountProvider(ctx, sqlc.SaveAccountProviderParams{
+		ID: "fixture", OwnerID: "owner", Name: "Fixture", Api: "openai-completions",
+		BaseUrl: "https://provider.example", Models: "fixture", CreatedAt: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.UpdateBotSettings(ctx, sqlc.UpdateBotSettingsParams{
+		ID: "default", Name: "Test", ModelProvider: "fixture", ModelID: "fixture",
+	}); err != nil {
 		t.Fatal(err)
 	}
 	builtin := pluginhost.Builtin{
-		Manifest: []byte(`{"apiVersion":2,"name":"test","version":"2","events":{"config":{"schema":{},"secrets":[]},"webhook":{"maxBody":1024}}}`),
+		Manifest: []byte(`{"apiVersion":2,"name":"webhook","version":"2","events":{"config":{"schema":{},"secrets":[]},"webhook":{"maxBody":1024}}}`),
 		Script:   []byte(`globalThis.dexPlugin = { webhook() { return {response: {status: 204}, events: []}; } };`),
 	}
-	host, err := pluginhost.New(t.Context(), conn, event.New(conn, nil), vaulttest.Open(t, conn, dir), dir, []pluginhost.Builtin{builtin}, nil)
+	auth := &event.AccountAuthorization{
+		Pin: func(ctx context.Context, q *sqlc.Queries, user, bot string) (string, error) {
+			return account.PinTaskDelivery(ctx, q, sqlc.Session{UserID: user, BotID: bot})
+		},
+		Check: account.CheckEventGrant, Denied: account.ErrDenied,
+	}
+	events := event.New(conn, nil)
+	events.Account = auth
+	host, err := pluginhost.NewAccountEvents(ctx, conn, events, vaulttest.Open(t, conn, dir), dir, []pluginhost.Builtin{builtin}, nil, auth)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = host.Close() })
 
 	// Given an installed subscription with a webhook, use the actual HTTP router.
-	_, err = host.InstallPlugin(ctx, api.InstallPluginRequestObject{Body: &api.PluginPackageInput{Builtin: new("test")}})
+	_, err = host.InstallPlugin(ctx, api.InstallPluginRequestObject{Body: &api.PluginPackageInput{Builtin: new("webhook")}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, err = host.SetPluginEnabled(ctx, api.SetPluginEnabledRequestObject{
-		Name: "test", Body: &api.PluginEnableInput{Enabled: true},
+		Name: "webhook", Body: &api.PluginEnableInput{Enabled: true},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	subscription, err := host.CreateEventSubscription(ctx, api.CreateEventSubscriptionRequestObject{Body: &api.CreateEventSubscriptionInput{
-		Plugin: "test", BotId: "test", Name: "Test subscription", Enabled: true, Config: api.PluginConfig{},
+		Plugin: "webhook", BotId: "default", Name: "Test subscription", Enabled: true, Config: api.PluginConfig{},
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	id := subscription.(api.CreateEventSubscription201JSONResponse).Id
-	const owner = "synthetic-owner"
-	router := New(Config{PluginHost: host, Token: owner})
+	router := New(Config{AccountDB: conn, PluginHost: host, Events: events, Sessions: session.New(conn, nil, time.Now, nil, nil)})
 
 	// Settings require Owner access. Webhook delivery goes to the subscription handler.
 	for _, route := range []struct {

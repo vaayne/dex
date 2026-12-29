@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -24,6 +25,7 @@ import (
 	"github.com/vaayne/dex/internal/app"
 	"github.com/vaayne/dex/internal/cliproc"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/host/service"
 	"github.com/vaayne/dex/internal/mcptest"
 	"github.com/vaayne/dex/internal/pluginhost"
 	"github.com/vaayne/dex/internal/runner/runnertest"
@@ -95,6 +97,18 @@ func startDexHome(t *testing.T, cfg app.Config, home string) *dex {
 	srv.Start()
 	d := &dex{app: a, srv: srv}
 	t.Cleanup(d.stop)
+	if !cfg.RequireToken && cfg.Token == "" {
+		token, err := service.StoredToken(t.Context(), cfg.DataDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		jar, err := cookiejar.New(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		srv.Client().Jar = jar
+		d.must(t, http.MethodPost, "/api/session", map[string]string{"token": token}, nil, http.StatusNoContent)
+	}
 	return d
 }
 
@@ -308,12 +322,20 @@ func (d *dex) watch(t *testing.T, sessionID int64) *watcher {
 
 func (d *dex) watchPath(t *testing.T, path string) *watcher {
 	t.Helper()
+	return watchSessionPath(t, d.srv, path, "")
+}
+
+func watchSessionPath(t *testing.T, srv *httptest.Server, path, token string) *watcher {
+	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, d.srv.URL+path, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+path, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, err := d.srv.Client().Do(req) //nolint:bodyclose // the reader goroutine closes it
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := srv.Client().Do(req) //nolint:bodyclose // the reader goroutine closes it
 	if err != nil {
 		t.Fatal(err)
 	}

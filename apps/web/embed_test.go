@@ -5,9 +5,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"testing"
 	"testing/fstest"
 
+	"github.com/vaayne/dex/internal/account"
+	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/server"
 )
 
@@ -18,13 +21,21 @@ const (
 
 func TestUserReceivesCachePolicyForEmbeddedUI(t *testing.T) {
 	t.Parallel()
-	h := server.New(server.Config{WebHandler: Handler()})
+	conn, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "control.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	if err := account.InitializeInstallation(t.Context(), conn, ""); err != nil {
+		t.Fatal(err)
+	}
+	h := server.EmbeddedHandler(server.New(server.Config{WebHandler: Handler(), AccountDB: conn}), conn)
 	for _, tc := range []struct {
 		path, cache string
 	}{
 		{"/", "no-cache"},
 		{"/bots", "no-cache"},
-		{"/api/health", ""},
+		{"/api/health", "no-store"},
 	} {
 		assertCacheResponse(t, h, http.MethodGet, tc.path, "", http.StatusOK, tc.cache)
 	}

@@ -23,8 +23,8 @@ func TestUserChannelQueuesDoNotReadWebHistory(t *testing.T) {
 		`INSERT INTO bots (id,name,model_provider,model_id,created_at) VALUES ('default','Dex','faux','echo',1),('other','Other','faux','echo',1)`,
 		`INSERT INTO sessions (id,bot_id,channel_key,created_at) VALUES (1,'default','main',1),(2,'other','main',1)`,
 		`WITH RECURSIVE history(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM history WHERE n<10000)
-		INSERT INTO submissions (id,session_id,content,status,answer,created_at,origin)
-		SELECT 'history-'||n,1,'old input','done','old answer',1,
+		INSERT INTO submissions (user_id, id,session_id,content,status,answer,created_at,origin)
+		SELECT 'owner', 'history-'||n,1,'old input','done','old answer',1,
 		CASE WHEN n%3=0 THEN 'telegram:7' ELSE 'web' END FROM history`,
 	} {
 		if _, err := conn.ExecContext(t.Context(), stmt); err != nil {
@@ -67,11 +67,11 @@ func TestUserChannelQueuesDoNotReadWebHistory(t *testing.T) {
 
 	// Then the pending count includes only the exact peer and bot.
 	if _, err := conn.ExecContext(t.Context(), `INSERT INTO submissions
-		(id,session_id,content,status,created_at,origin,source) VALUES
-		('pending',1,'wait','pending',1,'telegram:7','user'),
-		('near-peer',1,'wait','pending',1,'telegram:70','user'),
-		('other-pending',2,'wait','pending',1,'telegram:7','user'),
-		('wechat-pending',1,'wait','pending',1,'wechat:owner','user')`); err != nil {
+		(user_id, id,session_id,content,status,created_at,origin,source) VALUES
+		('owner', 'pending',1,'wait','pending',1,'telegram:7','user'),
+		('owner', 'near-peer',1,'wait','pending',1,'telegram:70','user'),
+		('owner', 'other-pending',2,'wait','pending',1,'telegram:7','user'),
+		('owner', 'wechat-pending',1,'wait','pending',1,'wechat:owner','user')`); err != nil {
 		t.Fatal(err)
 	}
 	count, err := q.CountChannelPending(t.Context(), sqlc.CountChannelPendingParams{BotID: "default", Peer: "telegram:7"})
@@ -93,9 +93,9 @@ func TestUserTelegramPendingResetDoesNotHoldFollowingReply(t *testing.T) {
 INSERT INTO bots (id, name, model_provider, model_id, created_at) VALUES ('bot', 'Bot', '', '', 1);
 INSERT INTO telegram_settings (bot_id, token, allowed_users) VALUES ('bot', '123:fixture', '42');
 INSERT INTO sessions (id, bot_id, channel_key, created_at) VALUES (1, 'bot', 'main', 1);
-INSERT INTO submissions (id, session_id, content, status, origin, created_at) VALUES
-  ('earlier', 1, 'input', 'pending', 'telegram:42', 1),
-  ('later', 1, 'input', 'done', 'telegram:42', 2);
+INSERT INTO submissions (user_id, id, session_id, content, status, origin, created_at) VALUES
+  ('owner', 'earlier', 1, 'input', 'pending', 'telegram:42', 1),
+  ('owner', 'later', 1, 'input', 'done', 'telegram:42', 2);
 INSERT INTO outbox_messages (id, event_id, bot_id, session_id, source_submission_id, kind, peer, channel_context, body, created_at)
 VALUES ('reply', 'reply:later', 'bot', 1, 'later', 'reply', 'telegram:42', '{"accountId":"123","senderId":"42"}', 'answer', 2);`); err != nil {
 		t.Fatal(err)

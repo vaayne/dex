@@ -8,6 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/vaayne/dex/internal/account"
+	"github.com/vaayne/dex/internal/db"
 )
 
 func TestUserSeesLocalDesktopStatus(t *testing.T) {
@@ -16,7 +19,7 @@ func TestUserSeesLocalDesktopStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)
-	handler := New(Config{Token: "test-token-0123456789"})
+	handler := localDesktopHandler(t)
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/settings/runners/local/desktop", nil)
 	req.Header.Set("Authorization", "Bearer test-token-0123456789")
 	res := httptest.NewRecorder()
@@ -64,7 +67,7 @@ func TestUserChoosesDirectDesktopAddressWithoutLeakingTokenElsewhere(t *testing.
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)
-	handler := New(Config{Token: "test-token-0123456789"})
+	handler := localDesktopHandler(t)
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/settings/runners/local/desktop", nil)
 	req.Header.Set("Authorization", "Bearer test-token-0123456789")
 	res := httptest.NewRecorder()
@@ -91,4 +94,18 @@ func TestUserChoosesDirectDesktopAddressWithoutLeakingTokenElsewhere(t *testing.
 	if strings.Count(res.Body.String(), "fixturetoken1") != 1 || strings.Contains(body.Hint, "fixturetoken1") {
 		t.Fatal("Direct token leaked outside the address URL")
 	}
+}
+
+func localDesktopHandler(t *testing.T) http.Handler {
+	t.Helper()
+	ctx := t.Context()
+	conn, err := db.Open(ctx, filepath.Join(t.TempDir(), "control.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	if err := account.InitializeInstallation(ctx, conn, "test-token-0123456789"); err != nil {
+		t.Fatal(err)
+	}
+	return New(Config{AccountDB: conn})
 }

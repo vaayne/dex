@@ -11,7 +11,7 @@ const sections = [
   { id: "secrets", label: "Secrets" },
 ] as const;
 
-type Tabs<T> = { mode: T; onSectionChange: (section: T) => void };
+type Tabs<T> = { admin: boolean; mode: T; onSectionChange: (section: T) => void };
 
 export function IntegrationTabs(
   props: ({ shared: true } & Tabs<IntegrationSection>) | ({ shared?: false } & Tabs<BotIntegrationSection>),
@@ -24,21 +24,26 @@ export function IntegrationTabs(
       label={label}
       value={props.mode}
       options={[
-        { id: "plugins", label: "Plugins" },
-        { id: "mcp", label: "MCP" },
-        { id: "skills", label: "Skills" },
-        { id: "secrets", label: "Secrets" },
+        sections[0],
+        sections[1],
+        { id: "events", label: "Events" },
+        ...(props.admin ? [sections[2], sections[3]] : []),
       ]}
       onChange={props.onSectionChange}
-      className={common + " grid-cols-4"}
+      className={common + (props.admin ? " grid-cols-5" : " grid-cols-3")}
     />
   ) : (
     <SegmentedControl
       label={label}
       value={props.mode}
-      options={sections}
+      options={[
+        sections[0],
+        sections[1],
+        ...(props.admin ? [sections[2]] : []),
+        { id: "secrets", label: "Vault" },
+      ]}
       onChange={props.onSectionChange}
-      className={common + " grid-cols-4"}
+      className={common + (props.admin ? " grid-cols-4" : " grid-cols-3")}
     />
   );
 }

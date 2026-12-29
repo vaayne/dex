@@ -6,6 +6,8 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import {
   getBotIntegrationsOptions,
+  getHealthOptions,
+  listOwnedResourcesOptions,
   listBotPluginToolsOptions,
   listModelsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
@@ -39,6 +41,9 @@ function WithSettings({ children }: { children: (settings: Settings) => React.Re
 export function BotPage() {
   const botId = useBotId();
   const saved = useBotSettings(botId);
+  const owned = useQuery(listOwnedResourcesOptions());
+  const editable = owned.data?.resources.some((item) => item.kind === "bot" && item.id === botId);
+
   const models = useQuery(listModelsOptions());
   const model = useBotModel(saved.data);
 
@@ -59,7 +64,18 @@ export function BotPage() {
         ) : null
       }
     >
-      <WithSettings>{(settings) => <Bot settings={settings} />}</WithSettings>
+      {editable ? (
+        <WithSettings>{(settings) => <Bot settings={settings} />}</WithSettings>
+      ) : owned.isSuccess ? (
+        <>
+          <BotChannelsSection />
+          <CapabilitiesSection bot={saved.data?.bot} />
+        </>
+      ) : owned.isError ? (
+        <Failure error={owned.error} />
+      ) : (
+        <Loading />
+      )}
     </FramedPage>
   );
 }
@@ -117,16 +133,21 @@ function Bot({ settings }: { settings: Settings }) {
   );
 }
 
-function CapabilitiesSection({ bot }: { bot: Settings["bot"] }) {
+function CapabilitiesSection({ bot }: { bot?: Settings["bot"] }) {
   const botId = useBotId();
   const integrations = useQuery(getBotIntegrationsOptions({ path: { botId } }));
-  const plugins = useQuery(listBotPluginToolsOptions({ path: { botId } }));
+  const health = useQuery(getHealthOptions());
+
+  const plugins = useQuery({
+    ...listBotPluginToolsOptions({ path: { botId } }),
+    enabled: health.data?.role === "admin",
+  });
 
   const skillCount = integrations.data?.skills.length ?? 0;
   const mcpCount = integrations.data?.servers.length ?? 0;
   const toolCount = (plugins.data?.tools ?? []).filter((item) => item.selected).length;
-  const enabledAutomations = bot.activity?.enabledAutomations ?? 0;
-  const automationFailed = Boolean(bot.activity?.automationFailed);
+  const enabledAutomations = bot?.activity?.enabledAutomations ?? 0;
+  const automationFailed = Boolean(bot?.activity?.automationFailed);
 
   const summaryParts = [
     skillCount ? `${skillCount} ${skillCount === 1 ? "skill" : "skills"}` : "",

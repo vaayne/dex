@@ -10,6 +10,23 @@ import (
 
 var ErrMaintenanceBusy = errors.New("maintenance is busy")
 
+type runtimeMaintenance interface {
+	Quiesce(context.Context) error
+	Resume()
+}
+
+// SetRuntimeMaintenance supplies the runtime admission gate before the service starts.
+func (s *Service) SetRuntimeMaintenance(runtime runtimeMaintenance) {
+	s.runtimeMaintenance = runtime
+}
+
+func (s *Service) maintenanceRuntime() runtimeMaintenance {
+	if s.runtimeMaintenance != nil {
+		return s.runtimeMaintenance
+	}
+	return s.engine
+}
+
 // AcquireMaintenance pauses native admission for at most two minutes.
 func (s *Service) AcquireMaintenance(ctx context.Context) error {
 	s.maintenanceMu.Lock()
@@ -24,7 +41,7 @@ func (s *Service) acquire(ctx context.Context) error {
 	defer s.admissionMu.Unlock()
 	until := s.now().Add(2 * time.Minute).UnixMilli()
 	if s.leaseUntil.Load() == 0 {
-		if err := s.engine.Quiesce(ctx); err != nil {
+		if err := s.maintenanceRuntime().Quiesce(ctx); err != nil {
 			if errors.Is(err, engine.ErrBusy) {
 				return errors.Join(ErrMaintenanceBusy, err)
 			}
@@ -60,7 +77,7 @@ func (s *Service) release() error {
 	if s.maintenanceTimer != nil {
 		s.maintenanceTimer.Stop()
 	}
-	s.engine.Resume()
+	s.maintenanceRuntime().Resume()
 	s.Wake()
 	return nil
 }

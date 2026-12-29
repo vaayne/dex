@@ -24,6 +24,15 @@ func (s *Service) ToolReportCheck(ctx context.Context, caller engine.TaskContext
 	if source.Source != db.SourceAutomation {
 		return errors.New("automation_report is only available during an Automation run")
 	}
+	if err := StoreAutomationReport(ctx, s.q, caller.SourceRequestID, report); err != nil {
+		return err
+	}
+	s.Changes.Publish(change.TopicAutomations)
+	return nil
+}
+
+// StoreAutomationReport saves the report after the caller authorizes its source.
+func StoreAutomationReport(ctx context.Context, q *sqlc.Queries, id string, report CheckReport) error {
 	report.Summary = strings.TrimSpace(report.Summary)
 	report.ChangeKey = strings.TrimSpace(report.ChangeKey)
 	if report.Outcome != "changed" && report.Outcome != "unchanged" && report.Outcome != "failed" {
@@ -32,15 +41,14 @@ func (s *Service) ToolReportCheck(ctx context.Context, caller engine.TaskContext
 	if report.Summary == "" || utf8.RuneCountInString(report.Summary) > 1000 || utf8.RuneCountInString(report.ChangeKey) > 200 {
 		return errors.New("summary must have 1 to 1000 characters; change key must have at most 200")
 	}
-	changed, err := s.q.ReportAutomationRun(ctx, sqlc.ReportAutomationRunParams{ID: caller.SourceRequestID, Outcome: report.Outcome, Summary: report.Summary, ChangeKey: report.ChangeKey})
+	changed, err := q.ReportAutomationRun(ctx, sqlc.ReportAutomationRunParams{ID: id, Outcome: report.Outcome, Summary: report.Summary, ChangeKey: report.ChangeKey})
 	if err != nil {
 		return err
 	}
 	if changed > 0 {
-		s.Changes.Publish(change.TopicAutomations)
 		return nil
 	}
-	prior, err := s.q.GetAutomationRun(ctx, caller.SourceRequestID)
+	prior, err := q.GetAutomationRun(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -74,6 +82,8 @@ type settlement struct {
 	outboxPeer        string
 	automation        bool
 	eventBatch        bool
+	eventUser         string
+	automationUser    string
 }
 
 func (s *Service) settleInput(ctx context.Context, id string, event engine.Outcome) (settlement, error) {
@@ -85,7 +95,16 @@ func (s *Service) settleInput(ctx context.Context, id string, event engine.Outco
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := s.q.WithTx(tx)
-	ledger := tasksvc.NewLedger(q)
+	if s.accountTasks != nil {
+		if err := q.LockTaskWriter(ctx); err != nil {
+			return settlement{}, err
+		}
+		event, err = s.authorizeAccountOutcome(ctx, q, id, event)
+		if err != nil {
+			return settlement{}, err
+		}
+	}
+	ledger := s.tasks.Ledger(q)
 	result, err := s.settleIn(ctx, q, ledger, id, event, 0, attachment)
 	if err != nil || result.sessionID == 0 {
 		return settlement{}, err
@@ -123,23 +142,51 @@ func (s *Service) settleIn(ctx context.Context, q *sqlc.Queries, ledger *tasksvc
 		return settlement{}, err
 	}
 	if result.automation {
-		reason := routineExecutionReason(event.Reason)
-		if err = q.FinalizeAutomationRun(ctx, sqlc.FinalizeAutomationRunParams{ID: id, ExecutionStatus: event.Status, Failure: reason}); err != nil {
+		if s.accountAutomation != nil {
+			result.automationUser = conv.UserID
+		}
+		if s.accountAutomation != nil && event.Reason == s.accountAutomation.Denied.Error() {
+			err = q.DiscardRevokedAutomationResult(ctx, sqlc.DiscardRevokedAutomationResultParams{ID: id, Reason: sql.NullString{String: event.Reason, Valid: true}})
+		} else {
+			reason := routineExecutionReason(event.Reason)
+			err = q.FinalizeAutomationRun(ctx, sqlc.FinalizeAutomationRunParams{ID: id, ExecutionStatus: event.Status, Failure: reason})
+		}
+		if err != nil {
 			return settlement{}, err
 		}
-		if !routineCanceled(event.Status, event.Reason) {
-			if err = queueAutomationOutbox(ctx, q, id, conv.ID, now, attachment, s.channelPolicy.ShapeAttachment); err != nil {
+		notify := s.accountAutomation == nil
+		if s.accountAutomation != nil && event.Reason != s.accountAutomation.Denied.Error() {
+			notify, err = s.accountAutomation.CanNotify(ctx, q, conv, id)
+			if err != nil {
+				return settlement{}, err
+			}
+		}
+		if notify && !routineCanceled(event.Status, event.Reason) {
+			shape := s.channelPolicy.ShapeAttachment
+			if s.accountAutomation != nil {
+				shape = s.accountAutomation.ShapeAttachment
+			}
+			if err = queueAutomationOutbox(ctx, q, id, conv.ID, now, attachment, shape); err != nil {
 				return settlement{}, err
 			}
 		}
 	}
-	if result.outboxPeer, err = s.writeOutboxOnSettle(ctx, q, sub, conv, event, now); err != nil {
-		return settlement{}, err
+	if sub.Source == db.SourceUser && isChannelOrigin(sub.Origin) && s.accountChannels != nil {
+		if result.outboxPeer, err = s.queueAccountChannelReply(ctx, q, conv, sub, event, now); err != nil {
+			return settlement{}, err
+		}
+	} else if (!result.automation || s.accountAutomation == nil) && (sub.Source != db.SourceEvent || s.accountEvents == nil) {
+		if result.outboxPeer, err = s.writeOutboxOnSettle(ctx, q, sub, conv, event, now); err != nil {
+			return settlement{}, err
+		}
 	}
 	switch {
 	case sub.Source == db.SourceEvent:
 		result.eventBatch = true
-		result.parent, err = settleEventBatch(ctx, q, conv, sub, event, now)
+		if s.accountEvents != nil {
+			result.eventUser = conv.UserID
+		}
+		result.parent, err = s.settleEventBatch(ctx, q, conv, sub, event, now)
 		if err != nil {
 			return settlement{}, err
 		}
@@ -148,7 +195,7 @@ func (s *Service) settleIn(ctx context.Context, q *sqlc.Queries, ledger *tasksvc
 		if err != nil {
 			return settlement{}, err
 		}
-	case conv.ParentID.Valid || sub.SessionSenderID.Valid:
+	case (conv.ParentID.Valid || sub.SessionSenderID.Valid) && (!result.automation || s.accountAutomation == nil):
 		if result.parent, err = sendResult(ctx, q, conv, sub, event, withdrawn); err != nil {
 			return settlement{}, err
 		}

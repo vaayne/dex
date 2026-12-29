@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
+  getHealthOptions,
   getTaskEphemeralRunnerOptions,
   removeTaskRunnerCollaboratorMutation,
 } from "../api/generated/@tanstack/react-query.gen";
@@ -19,14 +20,18 @@ export function TaskEphemeralRunner({ task, bots }: { task: TaskSummary; bots: B
   const [failedDestroy, setFailedDestroy] = useState<{ runnerId: string; error: unknown }>();
   const taskPath = { taskKey: task.key };
 
+  const health = useQuery(getHealthOptions());
+  const isAdmin = health.data?.role === "admin";
+
   const runner = useQuery({
     ...getTaskEphemeralRunnerOptions({ path: taskPath }),
     retry: false,
     staleTime: 0,
+    enabled: isAdmin,
     refetchInterval: (query) => (query.state.data?.enabled && !query.state.error ? 10_000 : false),
   });
 
-  const hosts = useTaskDockerHosts(runner.data?.enabled === true);
+  const hosts = useTaskDockerHosts(isAdmin && runner.data?.enabled === true);
 
   const remove = useMutation({
     ...removeTaskRunnerCollaboratorMutation(),

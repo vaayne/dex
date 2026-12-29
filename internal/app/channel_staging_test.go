@@ -47,9 +47,9 @@ func TestUserStagedSourceDoesNotExposeAnotherBotsUpload(t *testing.T) {
 	}); err != nil || n != 1 {
 		t.Fatalf("stage speech: inserted=%d err=%v", n, err)
 	}
-	// Then only the owning bot can see upload ownership, even though member deduplication is global.
+	// Only the receiving Bot can look up the staged upload.
 	for source, wantReceived := range map[string]bool{album: true, speech: false} {
-		if got, err := sessions.ReceivedSource(ctx, source); err != nil || got != wantReceived {
+		if got, err := sessions.ReceivedSource(ctx, "owner", source); err != nil || got != wantReceived {
 			t.Fatalf("%s received=%v err=%v; want %v", source, got, err, wantReceived)
 		}
 		if got, err := sessions.LookupSource(ctx, "owner", source); err != nil || !got.Staged || got.ID != "" {

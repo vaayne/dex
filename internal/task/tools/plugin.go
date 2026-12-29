@@ -21,7 +21,7 @@ func (s *Service) CheckPluginCall(ctx context.Context, c engine.TaskContext) err
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := s.q.WithTx(tx)
-	conv, source, err := caller(ctx, q, c)
+	conv, source, err := s.caller(ctx, q, c)
 	if err != nil {
 		return err
 	}

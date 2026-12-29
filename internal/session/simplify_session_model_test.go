@@ -290,7 +290,8 @@ func TestUserAutomationChatDoesNotTriggerSkipBusy(t *testing.T) {
 
 	// Given a reuse Automation that owns a Session where the Owner currently has a pending user message.
 	conv, err := r.q.EnsureSession(ctx, sqlc.EnsureSessionParams{
-		BotID: "bot", ChannelKey: "chat:auto-overlap", CreatedAt: 1,
+		UserID: "owner",
+		BotID:  "bot", ChannelKey: "chat:auto-overlap", CreatedAt: 1,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -347,7 +348,8 @@ func TestUserSendsWebMessageToHistoricalTelegramSessionWithoutOutbox(t *testing.
 
 	// Given an existing historical Telegram session.
 	if _, err := r.q.EnsureSession(ctx, sqlc.EnsureSessionParams{
-		BotID: "bot", ChannelKey: "telegram:77", CreatedAt: 1,
+		UserID: "owner",
+		BotID:  "bot", ChannelKey: "telegram:77", CreatedAt: 1,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -379,7 +381,8 @@ func TestUserDreamSessionRemainsIsolated(t *testing.T) {
 
 	// Given a Dream-owned session with an active dream submission.
 	conv, err := r.q.EnsureSession(ctx, sqlc.EnsureSessionParams{
-		BotID: "bot", ChannelKey: "chat:dream-isolated", CreatedAt: 1,
+		UserID: "owner",
+		BotID:  "bot", ChannelKey: "chat:dream-isolated", CreatedAt: 1,
 	})
 	if err != nil {
 		t.Fatal(err)

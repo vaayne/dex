@@ -4,7 +4,7 @@ import { cancelHoverPrefetch, prefetchSettings, scheduleHoverPrefetch } from "..
 import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
 import { FramedPage, Panel } from "../components/page";
-import { globalPages, ProviderErrorDot } from "../components/settings-switcher";
+import { useSettingsPages, ProviderErrorDot } from "../components/settings-switcher";
 import { useThemeChoiceLabel } from "../components/theme";
 import { getWorkspaceInfo, WorkspaceSwitcher } from "../components/workspace-settings";
 
@@ -14,12 +14,13 @@ const rowClass =
 export function SettingsIndexPage() {
   const errors = useContext(NavigationContext)?.errors ?? 0;
   const themeLabel = useThemeChoiceLabel();
+  const pages = useSettingsPages();
   const workspace = getWorkspaceInfo();
 
   return (
     <FramedPage title="Settings">
       <Panel className="divide-y divide-border">
-        {globalPages.map(({ to, label }) => (
+        {pages.map(({ to, label }) => (
           <Link
             key={to}
             to={to}

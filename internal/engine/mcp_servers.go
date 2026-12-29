@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"regexp"
 	"slices"
 	"strings"
@@ -19,6 +20,8 @@ import (
 
 // MCPStore owns control-host MCP declarations and their reload revisions.
 type MCPStore struct {
+	account    string
+	transport  *http.Client
 	db         *sql.DB
 	mu         sync.Mutex
 	revisions  map[string]uint64
@@ -27,6 +30,68 @@ type MCPStore struct {
 
 func NewMCPStore(db *sql.DB) *MCPStore {
 	return &MCPStore{db: db, revisions: make(map[string]uint64)}
+}
+
+// NewAccountMCPStore limits configuration reads and writes to one account.
+func NewAccountMCPStore(db *sql.DB, user string, fixture http.RoundTripper) *MCPStore {
+	s := NewMCPStore(db)
+	s.account = user
+	s.transport = &http.Client{Transport: accountMCPTransport{store: s}, CheckRedirect: mcpOAuthNoRedirect}
+	if fixture != nil {
+		s.transport = &http.Client{Transport: fixture, CheckRedirect: mcpOAuthNoRedirect}
+	}
+	return s
+}
+
+// Host-local MCP endpoints are available only while the acting account is an
+// admin. Validate each dial path, including OAuth discovery and token refresh.
+type accountMCPTransport struct {
+	store *MCPStore
+}
+
+func (t accountMCPTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	_, err := sqlc.New(t.store.db).AccountAdminEpoch(req.Context(), t.store.account)
+	switch {
+	case err == nil:
+		return mcpOAuthDirect.Transport.RoundTrip(req)
+	case errors.Is(err, sql.ErrNoRows):
+		return mcpOAuthPublic.Transport.RoundTrip(req)
+	default:
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+		return nil, err
+	}
+}
+
+func (s *MCPStore) isAdmin(ctx context.Context) bool {
+	if s == nil || s.account == "" {
+		return true
+	}
+	_, err := sqlc.New(s.db).AccountAdminEpoch(ctx, s.account)
+	return err == nil
+}
+
+func (s *MCPStore) scopeID(runtime string) string {
+	if s.account == "" || s.account == "owner" {
+		return runtime
+	}
+	return "account:" + s.account + ":" + runtime
+}
+
+func (s *MCPStore) access(ctx context.Context, q *sqlc.Queries, runtime string) (string, error) {
+	if s.account == "" {
+		return "", nil
+	}
+	if runtime == "" {
+		epoch, err := q.PersonalMCPAccess(ctx, s.account)
+		return fmt.Sprint(epoch), err
+	}
+	return q.AccountBotAccess(ctx, sqlc.AccountBotAccessParams{UserID: s.account, RuntimeID: runtime})
+}
+
+func (s *MCPStore) AccountAccess(ctx context.Context, runtime string) (string, error) {
+	return s.access(ctx, sqlc.New(s.db), runtime)
 }
 
 func (s *MCPStore) stamp(botID string) string {
@@ -42,7 +107,7 @@ func (s *MCPStore) list(ctx context.Context, botID string) ([]serverEntry, error
 	if s == nil {
 		return nil, nil
 	}
-	rows, err := sqlc.New(s.db).ListMCPServers(ctx, botID)
+	rows, err := sqlc.New(s.db).ListScopedMCPServers(ctx, sqlc.ListScopedMCPServersParams{SharedScope: s.scopeID(""), BotScope: s.scopeID(botID)})
 	if err != nil {
 		return nil, err
 	}
@@ -55,7 +120,7 @@ func (s *MCPStore) list(ctx context.Context, botID string) ([]serverEntry, error
 		}
 		pos, override := positions[row.Name]
 		info := McpServerInfo{Name: row.Name, Scope: "dex", Overrides: override, State: "idle", Tools: []string{}, VaultReferences: listMCPVaultReferences(c)}
-		if row.BotID != "" {
+		if row.BotID != s.scopeID("") {
 			info.Scope = "agent"
 		}
 		switch {
@@ -67,7 +132,10 @@ func (s *MCPStore) list(ctx context.Context, botID string) ([]serverEntry, error
 		if c.Disabled {
 			info.State = "disabled"
 		}
-		entry := serverEntry{info: info, config: c, scopeID: row.BotID}
+		entry := serverEntry{info: info, config: c, scopeID: row.BotID, account: s}
+		if info.Scope == "agent" {
+			entry.runtime = botID
+		}
 		if override {
 			servers[pos] = entry
 		} else {
@@ -79,7 +147,7 @@ func (s *MCPStore) list(ctx context.Context, botID string) ([]serverEntry, error
 }
 
 func (s *MCPStore) get(ctx context.Context, botID, name string) (serverConfig, error) {
-	return getMCPConfig(ctx, sqlc.New(s.db), botID, name)
+	return getMCPConfig(ctx, sqlc.New(s.db), s.scopeID(botID), name)
 }
 
 func getMCPConfig(ctx context.Context, q *sqlc.Queries, botID, name string) (serverConfig, error) {
@@ -113,7 +181,17 @@ func (s *MCPStore) write(ctx context.Context, botID, name string, c serverConfig
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := sqlc.New(tx)
-	if botID != "" {
+	if s.account != "" {
+		if !s.isAdmin(ctx) && c.Type != "http" && (!c.Disabled || c.Type != "" || c.Command != "") {
+			return fmt.Errorf("%w: account MCP servers require remote HTTP", ErrInvalidInput)
+		}
+		if err := q.LockBotWriter(ctx); err != nil {
+			return err
+		}
+		if _, err := s.access(ctx, q, botID); err != nil {
+			return err
+		}
+	} else if botID != "" {
 		if err := q.LockBotWriter(ctx); err != nil {
 			return err
 		}
@@ -125,7 +203,7 @@ func (s *MCPStore) write(ctx context.Context, botID, name string, c serverConfig
 			return sql.ErrNoRows
 		}
 	}
-	previous, err := getMCPConfig(ctx, q, botID, name)
+	previous, err := getMCPConfig(ctx, q, s.scopeID(botID), name)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
@@ -134,11 +212,25 @@ func (s *MCPStore) write(ctx context.Context, botID, name string, c serverConfig
 			return ErrMCPServerExists
 		}
 		if botID != "" {
-			if _, err := getMCPConfig(ctx, q, "", name); !errors.Is(err, sql.ErrNoRows) {
+			if _, err := getMCPConfig(ctx, q, s.scopeID(""), name); !errors.Is(err, sql.ErrNoRows) {
 				if err == nil {
 					return ErrMCPServerExists
 				}
 				return err
+			}
+		}
+	}
+	if strings.HasSuffix(c.URL, "?"+hiddenMCPValue) {
+		base, query, found := strings.Cut(previous.URL, "?")
+		if !found || c.URL != base+"?"+hiddenMCPValue {
+			return fmt.Errorf("%w: no stored query for this URL", ErrInvalidInput)
+		}
+		c.URL = base + "?" + query
+	}
+	if s.account != "" && previous.URL != "" && previous.URL != c.URL {
+		for _, value := range c.Headers {
+			if value == hiddenMCPValue {
+				return fmt.Errorf("%w: reselect credentials when changing an MCP endpoint", ErrInvalidInput)
 			}
 		}
 	}
@@ -147,13 +239,6 @@ func (s *MCPStore) write(ctx context.Context, botID, name string, c serverConfig
 	}
 	if err := keepMCPValues(c.Headers, previous.Headers); err != nil {
 		return err
-	}
-	if strings.HasSuffix(c.URL, "?"+hiddenMCPValue) {
-		base, query, found := strings.Cut(previous.URL, "?")
-		if !found || c.URL != base+"?"+hiddenMCPValue {
-			return fmt.Errorf("%w: no stored query for this URL", ErrInvalidInput)
-		}
-		c.URL = base + "?" + query
 	}
 	if err := validateMCPOAuth(c); err != nil {
 		return err
@@ -171,7 +256,7 @@ func (s *MCPStore) write(ctx context.Context, botID, name string, c serverConfig
 	if err != nil {
 		return &privateError{message: "cannot encode MCP declaration", cause: err}
 	}
-	if err := q.SetMCPServer(ctx, sqlc.SetMCPServerParams{BotID: botID, Name: name, Config: string(raw)}); err != nil {
+	if err := q.SetMCPServer(ctx, sqlc.SetMCPServerParams{BotID: s.scopeID(botID), Name: name, Config: string(raw)}); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -184,16 +269,39 @@ func (s *MCPStore) write(ctx context.Context, botID, name string, c serverConfig
 func (s *MCPStore) remove(ctx context.Context, botID, name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// One SQL statement is a transaction. The revision changes only after it commits.
-	count, err := sqlc.New(s.db).RemoveMCPServer(ctx, sqlc.RemoveMCPServerParams{BotID: botID, Name: name})
-	if err != nil {
+	q := sqlc.New(s.db)
+	if s.account != "" {
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		q = q.WithTx(tx)
+		if err := q.LockBotWriter(ctx); err != nil {
+			return err
+		}
+		if _, err := s.access(ctx, q, botID); err != nil {
+			return err
+		}
+		if err := s.removeConfig(ctx, q, botID, name); err != nil {
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+	} else if err := s.removeConfig(ctx, q, botID, name); err != nil {
 		return err
-	}
-	if count == 0 {
-		return sql.ErrNoRows
 	}
 	s.revisions[botID]++
 	return nil
+}
+
+func (s *MCPStore) removeConfig(ctx context.Context, q *sqlc.Queries, botID, name string) error {
+	count, err := q.RemoveMCPServer(ctx, sqlc.RemoveMCPServerParams{BotID: s.scopeID(botID), Name: name})
+	if err == nil && count == 0 {
+		return sql.ErrNoRows
+	}
+	return err
 }
 
 // ErrMCPServerExists means that a create request would replace or mask a stored declaration.
@@ -411,6 +519,9 @@ func (a *Bots) updateMCPServer(ctx context.Context, botID, scope, name string, i
 	if store == nil {
 		return ErrInvalidInput
 	}
+	if store.account != "" && !store.isAdmin(ctx) && ((in.Type != "" && in.Type != "http") || in.Command != "" || in.Cwd != "" || len(in.Args) != 0 || len(in.Env) != 0) {
+		return fmt.Errorf("%w: account MCP servers require remote HTTP", ErrInvalidInput)
+	}
 	previous, err := store.get(ctx, botID, name)
 	hasPrevious := err == nil
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -461,7 +572,7 @@ func (a *Bots) updateMCPServer(ctx context.Context, botID, scope, name string, i
 			}
 			clientSecret := in.OAuth.ClientSecret
 			if clientSecret == hiddenMCPValue {
-				if !hasPrevious || previous.OAuth == nil || previous.OAuth.ClientSecret == "" {
+				if !hasPrevious || previous.OAuth == nil || previous.OAuth.ClientSecret == "" || (store.account != "" && previous.URL != next.URL) {
 					return fmt.Errorf("%w: no stored OAuth client secret to keep", ErrInvalidInput)
 				}
 				clientSecret = previous.OAuth.ClientSecret

@@ -97,11 +97,22 @@ func TestUserGoogleMigrationPreservesConnectionFields(t *testing.T) {
 	if _, err := conn.ExecContext(ctx, `INSERT INTO providers (id,name,api,created_at,directory_id,legacy_route,connection,session_token,api_key) VALUES ('old','Old','bedrock-converse-stream',1,'amazon-bedrock','amazon-bedrock','{"region":"us-west-2"}','fake-session','fake-key')`); err != nil {
 		t.Fatal(err)
 	}
-	q := sqlc.New(conn)
-	before, err := q.GetProvider(ctx, "old")
-	if err != nil {
-		t.Fatal(err)
+	readRow := func(id string) [15]string {
+		t.Helper()
+		var out [15]string
+		if err := conn.QueryRowContext(ctx, `
+			SELECT id, name, api, base_url, api_key, models, CAST(created_at AS TEXT), command, runner_id, args,
+			       model_configs, directory_id, legacy_route, connection, session_token
+			FROM providers WHERE id = ?
+		`, id).Scan(
+			&out[0], &out[1], &out[2], &out[3], &out[4], &out[5], &out[6], &out[7], &out[8], &out[9],
+			&out[10], &out[11], &out[12], &out[13], &out[14],
+		); err != nil {
+			t.Fatal(err)
+		}
+		return out
 	}
+	before := readRow("old")
 	// When a Google account is added after the upgrade.
 	if _, err := migrator.UpTo(ctx, 20261228163237); err != nil {
 		t.Fatal(err)
@@ -113,10 +124,10 @@ func TestUserGoogleMigrationPreservesConnectionFields(t *testing.T) {
 	if _, err := migrator.Down(ctx); err == nil {
 		t.Fatal("downgrade discarded an unsupported connection")
 	}
-	if after, err := q.GetProvider(ctx, "old"); err != nil || before != after {
-		t.Fatalf("old connection changed: %v", err)
+	if after := readRow("old"); before != after {
+		t.Fatalf("old connection changed: got %v, want %v", after, before)
 	}
-	if got, err := q.GetProvider(ctx, "new"); err != nil || got.Api != "google-generative-ai" {
-		t.Fatalf("Google connection lost: %v", err)
+	if got := readRow("new"); got[2] != "google-generative-ai" {
+		t.Fatalf("Google connection lost: %v", got)
 	}
 }

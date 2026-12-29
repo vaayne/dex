@@ -66,6 +66,12 @@ func (m *Manager) sendBatch(ctx context.Context, name string, bot channel.Bot, r
 		if err != nil || !active {
 			return partBatch{}, err
 		}
+		if m.account != nil {
+			allowed, err := m.account.CheckReply(ctx, m.botID, r.ID)
+			if err != nil || !allowed {
+				return partBatch{}, err
+			}
+		}
 		if err := ctx.Err(); err != nil {
 			return partBatch{}, err
 		}

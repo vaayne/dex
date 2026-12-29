@@ -161,6 +161,30 @@ func (s *Service) Get(ctx context.Context) (Settings, error) {
 	}, nil
 }
 
+// AccountSettings returns the account's own providers and OAR provider groups
+// backed by the caller's available model snapshot.
+func (s *Service) AccountSettings(ctx context.Context, user string, models []engine.ModelInfo) (Settings, error) {
+	rows, err := s.q.ListProviders(ctx)
+	if err != nil {
+		return Settings{}, err
+	}
+	providers := make([]Provider, 0, len(rows))
+	for _, r := range rows {
+		if r.OwnerID != user || (r.ID == "faux" && r.BaseUrl == engine.FauxProviderURL) {
+			continue
+		}
+		providers = append(providers, s.provider(r, models))
+	}
+	groups, err := ReadAccountProviderGroups(ctx, s.q, user)
+	if err != nil {
+		return Settings{}, err
+	}
+	return Settings{
+		ProviderGroups: groups,
+		Providers:      providers,
+	}, nil
+}
+
 // SetContextWindow saves the default API model cap. Nil removes the cap.
 func (s *Service) SetContextWindow(ctx context.Context, window *int) error {
 	if window == nil {
@@ -210,6 +234,22 @@ func (s *Service) provider(r sqlc.Provider, models []engine.ModelInfo) Provider 
 	return p
 }
 
+// Directory returns the embedded/synced provider directory.
+func (s *Service) Directory() []engine.CatalogProvider {
+	if s != nil && s.catalog != nil {
+		return s.catalog.Directory()
+	}
+	return ai.NewCatalog(ai.CatalogOptions{Offline: true}).Directory()
+}
+
+// ListDirectoryModels returns the catalog defaults for one directory provider and API.
+func (s *Service) ListDirectoryModels(id, api string) []engine.ListedModel {
+	if s != nil && s.catalog != nil {
+		return s.catalog.ListDirectoryModels(id, api)
+	}
+	return (&engine.Catalog{}).ListDirectoryModels(id, api)
+}
+
 // Models returns the configured native model catalog.
 func (s *Service) Models(ctx context.Context) ([]engine.ModelInfo, error) {
 	return s.catalog.Available(ctx)
@@ -218,6 +258,14 @@ func (s *Service) Models(ctx context.Context) ([]engine.ModelInfo, error) {
 // SearchModelTemplates searches cached models.dev model capability presets.
 func (s *Service) SearchModelTemplates(query string, limit int) []engine.ModelTemplate {
 	return s.catalog.SearchModelTemplates(query, limit)
+}
+
+// Catalog returns the shared model capability catalog.
+func (s *Service) Catalog() *engine.Catalog {
+	if s == nil {
+		return nil
+	}
+	return s.catalog
 }
 
 // CheckModel reports pending discovery separately from an invalid selection.
@@ -357,7 +405,7 @@ func (s *Service) saveProvider(ctx context.Context, id string, mode providerSave
 			return Provider{}, fmt.Errorf("%w: %w", ErrInvalid, err)
 		}
 	}
-	connection, err := json.Marshal(storedConnection{ProviderConnection: p.Connection, APIMode: p.APIMode})
+	connection, err := EncodeConnection(p.Connection, p.APIMode)
 	if err != nil {
 		return Provider{}, err
 	}
@@ -375,8 +423,9 @@ func (s *Service) saveProvider(ctx context.Context, id string, mode providerSave
 		ID: p.ID, Name: p.Name, Api: p.API, BaseUrl: p.BaseURL, ApiKey: p.APIKey,
 		Models: strings.Join(modelsList, ","), CreatedAt: saved.CreatedAt, Command: p.Command, RunnerID: p.RunnerID, Args: p.Args,
 		ModelConfigs: encodedConfigs, DirectoryID: p.DirectoryID, LegacyRoute: p.LegacyRoute,
-		Connection: string(connection), SessionToken: p.SessionToken,
+		Connection: connection, SessionToken: p.SessionToken,
 	}
+	row.BuiltinID = p.LegacyRoute
 	if err := s.q.UpsertProvider(ctx, row); err != nil {
 		return Provider{}, err
 	}
@@ -394,7 +443,11 @@ func (s *Service) saveProvider(ctx context.Context, id string, mode providerSave
 	if err != nil {
 		return Provider{}, err
 	}
-	result := s.provider(sqlc.Provider(row), models)
+	stored, err := s.q.GetProvider(ctx, row.ID)
+	if err != nil {
+		return Provider{}, err
+	}
+	result := s.provider(stored, models)
 	if failure, ok := failures[p.ID]; ok {
 		result.Error = failure
 	}
@@ -484,6 +537,12 @@ func (s *Service) registerProviders(ctx context.Context, startup bool) (*engine.
 			DirectoryID: r.DirectoryID, LegacyRoute: r.LegacyRoute, Connection: connection.ProviderConnection, SessionToken: r.SessionToken,
 		}
 	}
+	if s.catalog == nil {
+		if s.Changes != nil {
+			s.Changes.Publish(change.TopicBoard, change.TopicSettings)
+		}
+		return nil, nil
+	}
 	configure := s.catalog.ConfigureAsync
 	if startup {
 		configure = s.catalog.ConfigureStartup
@@ -558,6 +617,18 @@ func splitModels(s string) []string {
 		return []string{}
 	}
 	return strings.Split(s, ",")
+}
+
+func ParseModelConfigs(raw string) map[string]engine.ModelConfig {
+	return parseModelConfigs(raw)
+}
+
+func MarshalModelConfigs(configs map[string]engine.ModelConfig) (string, error) {
+	return marshalModelConfigs(configs)
+}
+
+func CleanModelConfigs(api string, enabled []string, configs map[string]engine.ModelConfig) (map[string]engine.ModelConfig, error) {
+	return cleanModelConfigs(api, enabled, configs)
 }
 
 func parseModelConfigs(raw string) map[string]engine.ModelConfig {

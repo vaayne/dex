@@ -12,4 +12,6 @@ build_dir="$(mktemp -d)"
 trap 'rm -rf "$build_dir"' EXIT
 go build -tags dex_e2e -o "$build_dir/dex" ./cmd/dex
 cd "$root/apps/web"
+DEX_E2E_TOKEN=${DEX_E2E_TOKEN:-$(node -p 'require("node:crypto").randomBytes(24).toString("hex")')}
+export DEX_E2E_TOKEN
 DEX_E2E_BINARY="$build_dir/dex" bun run test:e2e "$@"

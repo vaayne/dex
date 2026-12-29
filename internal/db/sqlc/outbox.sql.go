@@ -383,6 +383,26 @@ JOIN sessions c ON c.id = o.session_id
 LEFT JOIN submissions src ON src.id = o.source_submission_id
 WHERE o.status = 'pending'
   AND o.bot_id = ?1 AND o.channel = ?2 AND o.deliver_after <= ?3
+  AND (?4 IS NULL OR c.user_id = ?4
+       AND (EXISTS (SELECT 1 FROM account_channel_inputs a WHERE a.submission_id = src.id AND a.runtime_id = ?5)
+            OR (o.kind IN ('control', 'feedback') AND (
+                (o.id GLOB 'account-notice:*' AND EXISTS (
+                    SELECT 1 FROM account_channel_bindings b
+                    WHERE b.runtime_id = ?5 AND b.platform = o.channel AND b.generation = o.topic_key))
+                OR (o.event_id GLOB 'control:*' AND o.source_submission_id IS NULL)))
+            OR (o.kind = 'command' AND o.source_submission_id IS NULL
+                AND EXISTS (
+                    SELECT 1 FROM account_channel_bindings b
+                    WHERE b.runtime_id = ?5 AND b.platform = o.channel))
+            OR ((o.kind IN ('proactive', 'question') OR (o.kind = 'file' AND NOT (o.id GLOB 'file:automation:*')))
+                AND EXISTS (
+                    SELECT 1 FROM account_channel_bindings b
+                    WHERE b.runtime_id = ?5 AND b.platform = o.channel))
+            OR ((o.kind = 'automation' OR o.kind = 'file' AND o.id GLOB 'file:automation:*')
+                AND EXISTS (
+                    SELECT 1 FROM account_channel_bindings b
+                    WHERE b.runtime_id = ?5 AND b.platform = o.channel
+                      AND b.generation = o.channel_context ->> 'automationGeneration'))))
   AND (
       o.kind != 'reply'
       OR NOT EXISTS (
@@ -390,7 +410,7 @@ WHERE o.status = 'pending'
           WHERE p.status = 'pending' AND p.origin = o.peer
             AND p.rowid < coalesce(src.rowid, o.rowid)
             AND p.source = 'user' AND p.channel_revoked = 0
-            AND pc.bot_id = o.bot_id
+            AND pc.bot_id = o.bot_id AND pc.user_id = c.user_id
             AND NOT EXISTS (
                 SELECT 1 FROM outbox_messages prior
                 WHERE prior.source_submission_id = p.id
@@ -402,9 +422,11 @@ ORDER BY (o.kind IN ('control', 'feedback')) DESC, coalesce(src.rowid, o.rowid),
 `
 
 type ListPendingOutboxMessagesParams struct {
-	BotID   string         `json:"bot_id"`
-	Channel sql.NullString `json:"channel"`
-	Now     int64          `json:"now"`
+	BotID       string         `json:"bot_id"`
+	Channel     sql.NullString `json:"channel"`
+	Now         int64          `json:"now"`
+	AccountUser any            `json:"account_user"`
+	RuntimeID   sql.NullString `json:"runtime_id"`
 }
 
 type ListPendingOutboxMessagesRow struct {
@@ -426,7 +448,13 @@ type ListPendingOutboxMessagesRow struct {
 // can hold later rows for the same peer. An earlier input without a terminal reply
 // can also hold the queue before it has an Outbox row.
 func (q *Queries) ListPendingOutboxMessages(ctx context.Context, arg ListPendingOutboxMessagesParams) ([]ListPendingOutboxMessagesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listPendingOutboxMessages, arg.BotID, arg.Channel, arg.Now)
+	rows, err := q.db.QueryContext(ctx, listPendingOutboxMessages,
+		arg.BotID,
+		arg.Channel,
+		arg.Now,
+		arg.AccountUser,
+		arg.RuntimeID,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -468,18 +496,20 @@ LEFT JOIN submissions s ON s.id = o.source_submission_id AND s.session_id = o.se
 JOIN sessions c ON c.id = o.session_id AND c.bot_id = o.bot_id
 JOIN bots a ON a.id = c.bot_id
 WHERE o.channel = 'web' AND o.session_id = ?1 AND o.bot_id = ?2
+  AND c.user_id = coalesce(nullif(CAST(?3 AS TEXT), ''), 'owner')
   AND (c.channel_key = 'main' OR c.channel_key LIKE 'chat:%')
   AND (o.source_submission_id IS NULL OR s.origin = 'web' OR s.source <> 'user')
-  AND o.rowid > CAST(?3 AS INTEGER)
-  AND (CAST(?4 AS TEXT) = '' OR o.rowid < (SELECT CAST(prior.rowid AS INTEGER) FROM outbox_messages prior
-      WHERE prior.id = ?4 AND prior.channel = 'web' AND prior.session_id = ?1 AND prior.bot_id = ?2))
+  AND o.rowid > CAST(?4 AS INTEGER)
+  AND (CAST(?5 AS TEXT) = '' OR o.rowid < (SELECT CAST(prior.rowid AS INTEGER) FROM outbox_messages prior
+      WHERE prior.id = ?5 AND prior.channel = 'web' AND prior.session_id = ?1 AND prior.bot_id = ?2))
 ORDER BY o.rowid DESC
-LIMIT ?5
+LIMIT ?6
 `
 
 type ListTimelineNotificationsParams struct {
 	SessionID     int64  `json:"session_id"`
 	BotID         string `json:"bot_id"`
+	UserID        string `json:"user_id"`
 	AfterPosition int64  `json:"after_position"`
 	BeforeID      string `json:"before_id"`
 	PageSize      int64  `json:"page_size"`
@@ -498,6 +528,7 @@ func (q *Queries) ListTimelineNotifications(ctx context.Context, arg ListTimelin
 	rows, err := q.db.QueryContext(ctx, listTimelineNotifications,
 		arg.SessionID,
 		arg.BotID,
+		arg.UserID,
 		arg.AfterPosition,
 		arg.BeforeID,
 		arg.PageSize,

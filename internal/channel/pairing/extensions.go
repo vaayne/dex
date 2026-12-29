@@ -16,8 +16,9 @@ import (
 // ChannelTools connects owner tools to the control plane. The model can propose
 // a change, but only the owner surface can apply it.
 type ChannelTools struct {
-	Read    func(context.Context, engine.TaskContext, string, string) (any, error)
-	Request func(context.Context, engine.TaskContext, string, string, string) (any, error)
+	AccountScoped bool
+	Read          func(context.Context, engine.TaskContext, string, string) (any, error)
+	Request       func(context.Context, engine.TaskContext, string, string, string) (any, error)
 }
 
 const channelChangeTool = "channel_request_change"
@@ -31,6 +32,10 @@ func IsChannelTool(name string) bool {
 }
 
 func ChannelExtensions(botID string, h ChannelTools) []*engine.Extension {
+	resolve := engine.ToolCall.Context
+	if h.AccountScoped {
+		resolve = engine.ToolCall.AccountContext
+	}
 	bot := map[string]any{"type": "string", "description": "Bot ID from bot_list. Omit to use the current bot."}
 	read := &engine.Extension{Name: "channel-read", Hooks: []durable.HookRegistration{channelValidationHook(botID, false)}}
 	for _, view := range []struct{ name, description string }{
@@ -38,7 +43,7 @@ func ChannelExtensions(botID string, h ChannelTools) []*engine.Extension {
 		{"channel_pairing", "Show which channels have a paired owner. This tool does not give pairing codes."},
 		{"channel_notification_targets", "List authorized notification destinations and the primary destination for a bot."},
 	} {
-		read.Tools = append(read.Tools, channelTool(botID, view.name, view.description,
+		read.Tools = append(read.Tools, channelTool(botID, resolve, view.name, view.description,
 			map[string]any{"bot": bot}, nil, false,
 			func(ctx context.Context, call engine.TaskContext, args map[string]string) (any, error) {
 				if h.Read == nil {
@@ -48,7 +53,7 @@ func ChannelExtensions(botID string, h ChannelTools) []*engine.Extension {
 			}))
 	}
 	write := &engine.Extension{Name: "channel-manage", Hooks: []durable.HookRegistration{channelValidationHook(botID, true)}, Tools: []*durable.ToolRegistration{
-		channelTool(botID, channelChangeTool, "Request owner confirmation. Give the owner the returned link. Do not open it or submit it yourself. Use Channels settings for credentials, pairing codes, or QR login.", map[string]any{
+		channelTool(botID, resolve, channelChangeTool, "Request owner confirmation. Give the owner the returned link. Do not open it or submit it yourself. Use Channels settings for credentials, pairing codes, or QR login.", map[string]any{
 			"bot":       bot,
 			"operation": map[string]any{"type": "string", "enum": []string{"revoke_pairing", "disconnect", "set_notification_target", "clear_notification_target"}},
 			"target":    map[string]any{"type": "string", "description": "For pairing or disconnect, use telegram, feishu or wechat. To set a destination, use its ID from channel_notification_targets. To clear the destination, omit target."},
@@ -83,7 +88,7 @@ func channelValidationHook(botID string, write bool) durable.HookRegistration {
 	}})
 }
 
-func channelTool(botID, name, description string, fields map[string]any, required []string, write bool, invoke func(context.Context, engine.TaskContext, map[string]string) (any, error)) *durable.ToolRegistration {
+func channelTool(botID string, resolve func(engine.ToolCall, context.Context) (engine.TaskContext, error), name, description string, fields map[string]any, required []string, write bool, invoke func(context.Context, engine.TaskContext, map[string]string) (any, error)) *durable.ToolRegistration {
 	replay := durable.ReplaySafe
 	if write {
 		replay = durable.ReplayUnsafe
@@ -93,7 +98,7 @@ func channelTool(botID, name, description string, fields map[string]any, require
 		Replay:  replay,
 		Callers: []durable.ToolCaller{durable.CallerModel},
 		Execute: engine.BindTool(botID, func(ctx context.Context, raw any, invocation engine.ToolCall) (durable.ToolExecutionResult, error) {
-			call, err := invocation.Context(ctx)
+			call, err := resolve(invocation, ctx)
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}

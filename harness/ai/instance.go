@@ -43,6 +43,11 @@ func (c *Catalog) instanceModel(p ProviderConfig, id string, upstream *UpstreamM
 
 // Discover returns endpoint models and whether the corresponding capabilities were matched.
 func (c *Catalog) Discover(ctx context.Context, p ProviderConfig) ([]*Model, []bool, error) {
+	return c.DiscoverWithClient(ctx, http.DefaultClient, p)
+}
+
+// DiscoverWithClient lists endpoint models using the supplied HTTP client.
+func (c *Catalog) DiscoverWithClient(ctx context.Context, baseClient *http.Client, p ProviderConfig) ([]*Model, []bool, error) {
 	// Bound each network request independently of the application lifetime.
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -68,7 +73,10 @@ func (c *Catalog) Discover(ctx context.Context, p ProviderConfig) ([]*Model, []b
 			req.Header.Set("Authorization", "Bearer "+p.APIKey)
 		}
 	}
-	client := *http.DefaultClient
+	if baseClient == nil {
+		baseClient = http.DefaultClient
+	}
+	client := *baseClient
 	client.Jar = nil
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	response, err := client.Do(req)

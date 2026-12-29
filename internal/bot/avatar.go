@@ -129,11 +129,11 @@ func AvatarImageType(data []byte) (string, error) {
 	return kind, nil
 }
 
-// cleanAvatar validates a stored avatar value. savedAvatar is the previously stored
+// CleanAvatar validates a stored avatar value. savedAvatar is the previously stored
 // avatar of an existing Bot (empty when creating a Bot); an unchanged stored
 // value is preserved so unrelated settings saves never break existing Bots.
 // hasUpload reports whether an uploaded image is stored for the Bot.
-func cleanAvatar(avatar, savedAvatar string, hasUpload bool) (string, error) {
+func CleanAvatar(avatar, savedAvatar string, hasUpload bool) (string, error) {
 	switch avatar {
 	case "":
 		return "", nil

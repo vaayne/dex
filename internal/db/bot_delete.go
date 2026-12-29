@@ -74,7 +74,7 @@ func WriteActiveChannel(ctx context.Context, conn *sql.DB, botID string, write f
 	if err := q.LockBotWriter(ctx); err != nil {
 		return err
 	}
-	if err := RequireBotExists(ctx, q, botID); err != nil {
+	if err := RequireActiveChannel(ctx, q, botID); err != nil {
 		return err
 	}
 	if err := write(q); err != nil {
@@ -84,7 +84,7 @@ func WriteActiveChannel(ctx context.Context, conn *sql.DB, botID string, write f
 }
 
 func CanStartChannel(ctx context.Context, q *sqlc.Queries, botID string) bool {
-	err := RequireBotExists(context.WithoutCancel(ctx), q, botID)
+	err := RequireActiveChannel(context.WithoutCancel(ctx), q, botID)
 	if err != nil && !errors.Is(err, ErrBotMissing) {
 		slog.WarnContext(ctx, "check bot before starting channel", "bot", botID, "err", err)
 	}
@@ -249,9 +249,9 @@ func filterDeletedTaskWakes(ctx context.Context, tx *sql.Tx, id string, now int6
 			WHERE id = ?1 AND json_array_length(content, '$.items') = 0`, submissionID, now); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO task_inputs (submission_id, task_id)
-			SELECT s.id, t.id FROM submissions s JOIN sessions c ON c.id = s.session_id
-			JOIN tasks t ON t.assignee_bot_id = c.bot_id AND 'T-' || t.number = s.content ->> '$.items[0].taskKey'
+		if _, err := tx.ExecContext(ctx, `INSERT INTO task_inputs (submission_id, task_id, user_id)
+			SELECT s.id, t.id, t.user_id FROM submissions s JOIN sessions c ON c.id = s.session_id
+			JOIN tasks t ON t.user_id = c.user_id AND t.assignee_bot_id = c.bot_id AND 'T-' || t.number = s.content ->> '$.items[0].taskKey'
 			WHERE s.id = ? AND json_array_length(s.content, '$.items') = 1`, submissionID); err != nil {
 			return err
 		}

@@ -92,7 +92,7 @@ func TestUserTaskRunnerRefusesUnreadyAndRetiredLeases(t *testing.T) {
 		t.Fatalf("reap retired an offline Runner without an activity record: %+v, %v", row, err)
 	}
 	// A failed create or a forced cleanup retires its exact lease immediately.
-	if err := d.Destroy(ctx, id); !errors.Is(err, ErrDockerUnavailable) {
+	if err := d.Destroy(ctx, "owner", id); !errors.Is(err, ErrDockerUnavailable) {
 		t.Fatalf("destroy with offline host = %v", err)
 	}
 	if _, err := q.TaskRunnerLeaseByRunner(ctx, id); !errors.Is(err, sql.ErrNoRows) {

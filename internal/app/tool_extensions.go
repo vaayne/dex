@@ -1,29 +1,10 @@
 package app
 
 import (
-	"context"
-	"log/slog"
 	"strings"
-	"time"
 
 	"github.com/vaayne/dex/internal/engine"
-	"github.com/vaayne/dex/internal/pluginhost"
 )
-
-// botPluginTools reads the plugin tools of a Bot when it opens. An error gives no plugin tools.
-func botPluginTools(ctx context.Context, host *pluginhost.Service, rt engine.ExtensionRuntime) []*engine.Extension {
-	if host == nil {
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	extensions, err := host.ToolExtensions(ctx, rt)
-	if err != nil {
-		slog.ErrorContext(ctx, "load plugin tools", "agent", rt.BotID, "error", err)
-		return nil
-	}
-	return extensions
-}
 
 const pluginManagement = "plugin-management"
 

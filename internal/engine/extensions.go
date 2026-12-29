@@ -73,6 +73,7 @@ type botExtensions struct {
 	workspace, botDir string
 	botID             string
 	mcp               *MCPStore
+	accountCheck      func(context.Context, durable.ToolExecutionAPI) error
 	vault             *vault.Store
 	// home only expands ~/ in AGENTS.md imports; it is not an extension level.
 	home            string
@@ -138,6 +139,8 @@ type serverEntry struct {
 	info    McpServerInfo
 	config  serverConfig
 	scopeID string
+	account *MCPStore
+	runtime string
 }
 type extensionScan struct {
 	info    ExtensionInfo
@@ -166,18 +169,25 @@ func newBotExtensions(home, dataDir, botID string, handle runner.Handle, env *to
 
 // SharedIntegrations reads control-host declarations without opening a Runner or an MCP connection.
 func (a *Bots) SharedIntegrations(ctx context.Context) (SharedIntegrations, error) {
-	entries, err := a.config.MCPServers.list(ctx, "")
-	if err != nil {
-		return SharedIntegrations{}, err
+	if a.config.ChatClient != nil {
+		if err := a.CheckAccountSkillDirs(""); err != nil {
+			return SharedIntegrations{}, err
+		}
 	}
-	servers := make([]McpServerInfo, 0, len(entries))
-	for _, entry := range entries {
-		entry.info.OAuth = entry.oauthStatus(ctx, a.vault)
-		// An inline vault reference can contain literal configuration values.
-		entry.info.VaultReferences = nil
-		servers = append(servers, entry.info)
+	servers := []McpServerInfo{}
+	if a.config.ChatClient == nil || a.hostExec {
+		entries, err := a.config.MCPServers.list(ctx, "")
+		if err != nil {
+			return SharedIntegrations{}, err
+		}
+		for _, entry := range entries {
+			entry.info.OAuth = entry.oauthStatus(ctx, a.vault)
+			// An inline vault reference can contain literal configuration values.
+			entry.info.VaultReferences = nil
+			servers = append(servers, entry.info)
+		}
 	}
-	level := ExtensionLevel{Scope: "dex", Dir: canonicalExtensionPath(filepath.Join(a.config.DataDir, ".agents"))}
+	level := a.sharedSkillLevel()
 	skills, warnings := managedSkills([]ExtensionLevel{level}, map[string]*skillStore{level.Scope: a.skillStore(level)}, func(base, _ string, rel string) string {
 		return filepath.Join(base, filepath.FromSlash(rel))
 	})
@@ -518,6 +528,10 @@ func (a *botExtensions) Load(ctx context.Context) (*loadedExtensions, error) {
 		errs := []string{}
 		return skillsText(target.skillsContext(renderCtx, input.Env, cwd, &errs, synced)), nil
 	}}}
+	return a.loadMCP(ctx, s, loaded, secrets)
+}
+
+func (a *botExtensions) loadMCP(ctx context.Context, s extensionScan, loaded *loadedExtensions, secrets vault.Snapshot) (*loadedExtensions, error) {
 	// Leave time for native recovery even if several servers stall in sequence.
 	budget := time.Minute
 	if deadline, ok := ctx.Deadline(); ok {
@@ -577,7 +591,23 @@ func (a *botExtensions) connect(ctx context.Context, entry serverEntry, env map[
 	c := entry.config
 	client := mcp.NewClient(mcp.ClientOptions{Name: "dex", Version: "1", RequestTimeoutMs: 30000})
 	var transport mcp.Transport
+	var check func(context.Context) error
+	var access mcpGrantAccess
+	if a.mcp != nil && a.mcp.account != "" {
+		if c.Type != "http" {
+			if !a.mcp.isAdmin(ctx) {
+				return nil, nil, ErrInvalidInput
+			}
+		} else {
+			var err error
+			check, access, err = a.accountMCPGuard(ctx, entry)
+			if err != nil {
+				return nil, nil, err
+			}
+		}
+	}
 	var auth *mcpOAuthConnection
+	var mask func(string) string
 	switch {
 	case c.incompleteOAuth():
 		return nil, nil, errMCPIncompleteOAuth
@@ -585,8 +615,13 @@ func (a *botExtensions) connect(ctx context.Context, entry serverEntry, env map[
 		if err := validateMCPOAuth(c); err != nil {
 			return nil, nil, err
 		}
-		auth = &mcpOAuthConnection{entry: entry, vault: a.vault, store: a.mcp}
-		t, err := mcp.NewStreamableHTTPTransport(mcp.StreamableHTTPTransportOptions{URL: c.URL, Fetch: auth})
+		auth = &mcpOAuthConnection{entry: entry, vault: a.vault, store: a.mcp, check: check}
+		mask = auth.mask
+		options := mcp.StreamableHTTPTransportOptions{URL: c.URL, Fetch: auth}
+		if check != nil {
+			options.Fetch = accountMCPFetch{client: auth, endpoint: c.URL, check: check, access: access}
+		}
+		t, err := mcp.NewStreamableHTTPTransport(options)
 		if err != nil {
 			return nil, nil, &privateError{message: "invalid MCP URL", cause: err}
 		}
@@ -607,12 +642,33 @@ func (a *botExtensions) connect(ctx context.Context, entry serverEntry, env map[
 		if missing {
 			return nil, nil, fmt.Errorf("missing header environment key")
 		}
-		headers, err := secrets.Resolve(headers, true)
+		var err error
+		if check != nil {
+			headers, err = a.accountMCPHeaders(ctx, entry, headers)
+		} else {
+			headers, err = secrets.Resolve(headers, true)
+		}
 		if err != nil {
 			return nil, nil, err
 		}
 		options := mcp.StreamableHTTPTransportOptions{URL: c.URL, Headers: headers}
-		if len(headers) != 0 {
+		if check != nil {
+			mask = mcpHeaderMask(c.Headers, headers)
+			if mask != nil {
+				authorize := check
+				check = func(ctx context.Context) error {
+					if err := authorize(ctx); err != nil {
+						return err
+					}
+					current, err := a.accountMCPHeaders(ctx, entry, maps.Clone(c.Headers))
+					if err != nil || !maps.Equal(current, headers) {
+						return errChatGrant
+					}
+					return nil
+				}
+			}
+			options.Fetch = accountMCPFetch{client: entry.accountHTTP(), endpoint: c.URL, check: check, access: access}
+		} else if len(headers) != 0 {
 			options.Fetch = mcpHeaderClient
 		}
 		t, err := mcp.NewStreamableHTTPTransport(options)
@@ -662,7 +718,7 @@ func (a *botExtensions) connect(ctx context.Context, entry serverEntry, env map[
 	}
 	tools := []*durable.ToolRegistration{}
 	for _, tool := range listed {
-		if auth != nil && auth.mask(tool.Name) != tool.Name {
+		if mask != nil && mask(tool.Name) != tool.Name {
 			continue
 		}
 		name := "mcp__" + entry.info.Name + "__" + tool.Name
@@ -671,10 +727,10 @@ func (a *botExtensions) connect(ctx context.Context, entry serverEntry, env map[
 		}
 		rawSchema := tool.InputSchema
 		description := tool.Description
-		if auth != nil {
-			description = maskJSONOrText(description, auth.mask)
+		if mask != nil {
+			description = maskJSONOrText(description, mask)
 			// Mask numbers before decoding the schema into float64 values.
-			rawSchema = []byte(maskJSONOrText(string(rawSchema), auth.mask))
+			rawSchema = []byte(maskJSONOrText(string(rawSchema), mask))
 		}
 		schema := map[string]any{}
 		if err := json.Unmarshal(rawSchema, &schema); err != nil {
@@ -695,31 +751,49 @@ func (a *botExtensions) connect(ctx context.Context, entry serverEntry, env map[
 		if description == "" {
 			description = tool.Name
 		}
-		tools = append(tools, &durable.ToolRegistration{
-			Name: name, Description: description, Parameters: schema,
-			Deferred: true, Execute: func(ctx context.Context, args any, _ durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
-				result, err := client.CallTool(ctx, tool.Name, args, mcp.RequestOptions{TimeoutMs: 600000})
-				if err != nil {
-					if errors.Is(err, errMCPAuthorize) || errors.Is(err, errMCPReauthorize) {
-						return durable.ToolExecutionResult{}, errMCPReauthorize
-					}
-					return durable.ToolExecutionResult{}, &privateError{message: "MCP tool call failed", cause: err}
+		tools = append(tools, &durable.ToolRegistration{Name: name, Description: description, Parameters: schema, Deferred: a.accountCheck == nil, Execute: func(ctx context.Context, args any, api durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
+			if a.accountCheck != nil {
+				if err := a.accountCheck(ctx, api); err != nil {
+					return durable.ToolExecutionResult{}, err
 				}
-				output := []ai.ToolResultMessageContent{}
-				for _, block := range mcp.ToLLMContent(*result) {
-					if block.Type == "image" {
-						if auth == nil || (auth.mask(block.Data) == block.Data && auth.mask(block.MimeType) == block.MimeType) {
-							output = append(output, ai.ImageContent{Data: block.Data, MimeType: block.MimeType})
-						}
-					} else {
-						if auth != nil {
-							block.Text = maskJSONOrText(block.Text, auth.mask)
-						}
-						output = append(output, ai.TextContent{Text: block.Text})
-					}
+				if check == nil && a.mcp != nil && !a.mcp.isAdmin(ctx) {
+					return durable.ToolExecutionResult{}, ErrInvalidInput
 				}
-				return durable.ToolExecutionResult{Output: output, IsError: new(result.IsError)}, nil
-			}})
+			}
+			result, err := client.CallTool(ctx, tool.Name, args, mcp.RequestOptions{TimeoutMs: 600000})
+			if err != nil {
+				if errors.Is(err, errMCPAuthorize) || errors.Is(err, errMCPReauthorize) {
+					return durable.ToolExecutionResult{}, errMCPReauthorize
+				}
+				return durable.ToolExecutionResult{}, &privateError{message: "MCP tool call failed", cause: err}
+			}
+			if a.accountCheck != nil {
+				if err := a.accountCheck(ctx, api); err != nil {
+					return durable.ToolExecutionResult{}, err
+				}
+				if check != nil {
+					if err := check(ctx); err != nil {
+						return durable.ToolExecutionResult{}, err
+					}
+				} else if a.mcp != nil && !a.mcp.isAdmin(ctx) {
+					return durable.ToolExecutionResult{}, ErrInvalidInput
+				}
+			}
+			output := []ai.ToolResultMessageContent{}
+			for _, block := range mcp.ToLLMContent(*result) {
+				if block.Type == "image" {
+					if mask == nil || (mask(block.Data) == block.Data && mask(block.MimeType) == block.MimeType) {
+						output = append(output, ai.ImageContent{Data: block.Data, MimeType: block.MimeType})
+					}
+				} else {
+					if mask != nil {
+						block.Text = maskJSONOrText(block.Text, mask)
+					}
+					output = append(output, ai.TextContent{Text: block.Text})
+				}
+			}
+			return durable.ToolExecutionResult{Output: output, IsError: new(result.IsError)}, nil
+		}})
 	}
 	return client, tools, nil
 }

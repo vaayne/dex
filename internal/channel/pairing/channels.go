@@ -3,6 +3,7 @@ package pairing
 
 import (
 	"context"
+	"database/sql"
 	"sync"
 
 	"github.com/vaayne/dex/internal/channel/feishu"
@@ -13,6 +14,7 @@ import (
 
 // Service owns cross-platform views, setting changes, and owner approvals.
 type Service struct {
+	accountDB        *sql.DB
 	q                *sqlc.Queries
 	mu               *sync.Mutex
 	telegram         *telegram.SetupService
@@ -48,3 +50,6 @@ func (s *Service) Channels(ctx context.Context, botID string) (Channels, error) 
 	}
 	return Channels{Telegram: tg, Wechat: wx, Feishu: fs}, nil
 }
+
+// ConfigureAccountWrites supplies the shared writer before account approvals start.
+func (s *Service) ConfigureAccountWrites(conn *sql.DB) { s.accountDB = conn }

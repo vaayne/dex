@@ -5,18 +5,46 @@ WHERE id = @id RETURNING *;
 
 -- name: TaskCreationSource :one
 SELECT source_request_id FROM operations
-WHERE action = 'new' AND json_valid(result) AND json_extract(result, '$.id') = @task_id
+WHERE user_id = (SELECT t.user_id FROM tasks t WHERE t.id = @task_id)
+  AND action = 'new' AND json_valid(result) AND json_extract(result, '$.id') = @task_id
 LIMIT 1;
 
 -- name: TaskGrantSelection :one
 SELECT c.runner_id, c.cwd FROM submissions s JOIN sessions c ON c.id = s.session_id
-WHERE s.id = @source_id AND c.bot_id = @bot_id;
+WHERE s.id = @source_id AND c.user_id = @user_id AND c.bot_id = @bot_id;
 
 -- name: SetTaskResponsibility :one
 UPDATE tasks SET responsible_session_id = @session_id, attention_reason = '',
     last_milestone_at = @at, next_check_at = @next_check_at
 WHERE id = @id AND responsible_session_id IS NULL AND status = 'in_progress'
 RETURNING *;
+
+-- name: SetTaskDeliveryGrant :exec
+INSERT INTO task_delivery_grants(task_id, user_id, generation, grant)
+VALUES (@task_id, @user_id, @generation, @grant)
+ON CONFLICT(task_id) DO UPDATE SET generation = excluded.generation, grant = excluded.grant;
+
+-- name: TaskDeliveryGrant :one
+SELECT g.grant
+FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
+JOIN task_delivery_grants g ON g.task_id = t.id AND g.user_id = t.user_id AND g.generation = i.generation
+WHERE i.submission_id = @source_id AND i.user_id = @user_id;
+
+-- name: StoredTaskRuntime :one
+SELECT runtime_id FROM bot_workspaces WHERE user_id = @user_id AND bot_id = @bot_id;
+
+-- name: AccountTranscriptSession :one
+SELECT s.* FROM sessions s
+WHERE s.id = @session_id AND s.user_id = @user_id AND s.bot_id = @bot_id
+  AND NOT EXISTS (SELECT 1 FROM submissions x WHERE x.session_id = s.id AND x.source = 'dream');
+
+-- name: ListAccountTaskStopPendingSessions :many
+SELECT id FROM sessions WHERE abort_pending != 0;
+
+-- name: ListAccountRecoveryAborts :many
+SELECT w.runtime_id, s.execution_id
+FROM sessions s JOIN bot_workspaces w ON w.user_id = s.user_id AND w.bot_id = s.bot_id
+WHERE s.user_id = ? AND s.abort_pending != 0 AND s.execution_id IS NOT NULL;
 
 -- name: SessionDeliveryTask :one
 -- Delivery starts at the responsible Session or a managed fork in this generation.
@@ -48,8 +76,11 @@ SELECT EXISTS (
 
 -- name: TaskDeliverySession :one
 -- The earliest linked top-level Session of the current Assignee Bot.
-SELECT c.* FROM task_sessions s JOIN sessions c ON c.id = s.session_id
+-- Account delivery can only use a dedicated chat Session.
+SELECT c.* FROM task_sessions s JOIN tasks t ON t.id = s.task_id
+JOIN sessions c ON c.id = s.session_id AND c.user_id = t.user_id
 WHERE s.task_id = @task_id AND c.bot_id = @bot_id AND c.parent_id IS NULL
+  AND (CAST(@account_delivery AS INTEGER) = 0 OR c.channel_key LIKE 'chat:%')
   AND NOT EXISTS (
       SELECT 1 FROM submissions fork JOIN task_inputs i ON i.submission_id = fork.id
       WHERE fork.session_id = c.id AND fork.session_sender_id IS NOT NULL
@@ -67,14 +98,15 @@ WHERE status = 'pending' AND EXISTS (
 );
 
 -- name: BindTaskInput :execrows
-INSERT INTO task_inputs (submission_id, task_id, generation)
-SELECT CAST(@id AS TEXT), t.id, t.generation FROM tasks t
-WHERE t.id = @task_id AND t.generation = @generation AND t.status = 'in_progress';
+INSERT INTO task_inputs (submission_id, task_id, generation, user_id)
+SELECT CAST(@id AS TEXT), t.id, t.generation, t.user_id FROM tasks t
+WHERE t.id = @task_id AND t.generation = @generation AND (t.status = 'in_progress' OR
+  (t.status = 'in_review' AND EXISTS (SELECT 1 FROM submissions s WHERE s.id = @id AND s.source = 'user' AND s.origin = 'web' AND s.user_id = t.user_id)));
 
 -- name: BindManagedForkInput :execrows
 -- The first input of a managed fork is fenced with the source Task.
-INSERT INTO task_inputs (submission_id, task_id, generation)
-SELECT CAST(@id AS TEXT), t.id, t.generation FROM tasks t
+INSERT INTO task_inputs (submission_id, task_id, generation, user_id)
+SELECT CAST(@id AS TEXT), t.id, t.generation, t.user_id FROM tasks t
 WHERE t.id = @task_id AND t.generation = @generation AND t.status IN ('in_progress', 'in_review');
 
 -- name: ActiveTaskInput :one
@@ -82,7 +114,8 @@ WHERE t.id = @task_id AND t.generation = @generation AND t.status IN ('in_progre
 SELECT t.* FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
 JOIN submissions s ON s.id = i.submission_id
 WHERE s.id = @id AND s.session_id = @session_id AND s.status = 'pending' AND s.stop_requested = 0
-    AND (t.status = 'in_progress' OR (t.status = 'in_review' AND s.session_sender_id IS NOT NULL));
+    AND (t.status = 'in_progress' OR (t.status = 'in_review' AND
+         (s.session_sender_id IS NOT NULL OR (s.source = 'user' AND s.origin = 'web' AND s.user_id = t.user_id))));
 
 -- name: TaskForScopedReceipt :one
 SELECT t.* FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
@@ -117,6 +150,12 @@ ORDER BY m.id;
 -- name: ListDueTasks :many
 SELECT * FROM tasks WHERE next_check_at <= @at AND status = 'in_progress'
 ORDER BY next_check_at, id LIMIT 100;
+
+-- name: ListDueAccountTasks :many
+SELECT t.* FROM tasks t JOIN task_delivery_grants g
+  ON g.task_id = t.id AND g.user_id = t.user_id AND g.generation = t.generation
+WHERE t.next_check_at <= @at AND t.status = 'in_progress' AND g.grant <> ''
+ORDER BY t.next_check_at, t.id LIMIT 100;
 
 -- name: SetTaskCheck :exec
 UPDATE tasks SET next_check_at = CAST(sqlc.narg(next_check_at) AS INTEGER), attention_reason = @reason

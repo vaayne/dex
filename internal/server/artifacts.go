@@ -13,6 +13,7 @@ import (
 
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/artifact"
+	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
 // artifactCSP gives a page an opaque origin and sets connect-src 'none', so a script in an Artifact
@@ -34,7 +35,33 @@ func artifactModel(a artifact.Artifact) api.Artifact {
 	}
 }
 
+func (h *handler) artifactStore(ctx context.Context) (*artifact.Service, error) {
+	if user := accountID(ctx); user != "" {
+		chat, err := h.AccountChat(user)
+		if err != nil {
+			return nil, err
+		}
+		return chat.Artifacts(), nil
+	}
+	return h.Artifacts, nil
+}
+
+func (h *handler) writeArtifact(ctx context.Context, id string, write func(*artifact.Service) error) error {
+	if user := accountID(ctx); user != "" {
+		chat, err := h.AccountChat(user)
+		if err != nil {
+			return err
+		}
+		return chat.WriteArtifact(ctx, id, write)
+	}
+	return write(h.Artifacts)
+}
+
 func (h *handler) ListArtifacts(ctx context.Context, req api.ListArtifactsRequestObject) (api.ListArtifactsResponseObject, error) {
+	store, err := h.artifactStore(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var filter artifact.Filter
 	if req.Params.BotId != nil {
 		filter.BotID = *req.Params.BotId
@@ -44,7 +71,22 @@ func (h *handler) ListArtifacts(ctx context.Context, req api.ListArtifactsReques
 	}
 	var sessionTitles map[int64]string
 	if filter.SessionID != 0 && req.Params.IncludeDescendants != nil && *req.Params.IncludeDescendants {
-		var err error
+		if user := accountID(ctx); user != "" {
+			q := sqlc.New(h.AccountDB)
+			bot := filter.BotID
+			if bot == "" {
+				row, err := q.GetSession(ctx, filter.SessionID)
+				if err != nil {
+					return nil, err
+				}
+				bot = row.BotID
+			}
+			if _, err := q.AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{
+				UserID: user, BotID: bot, SessionID: filter.SessionID,
+			}); err != nil {
+				return nil, err
+			}
+		}
 		sessionTitles, err = h.Sessions.ListDescendantSessions(ctx, filter.BotID, filter.SessionID)
 		if err != nil {
 			return nil, err
@@ -57,7 +99,7 @@ func (h *handler) ListArtifacts(ctx context.Context, req api.ListArtifactsReques
 			filter.SessionIDs[id] = true
 		}
 	}
-	rows, err := h.Artifacts.List(filter)
+	rows, err := store.List(filter)
 	if err != nil {
 		return nil, err
 	}
@@ -72,23 +114,37 @@ func (h *handler) ListArtifacts(ctx context.Context, req api.ListArtifactsReques
 	return api.ListArtifacts200JSONResponse{Artifacts: out}, nil
 }
 
-func (h *handler) RenameArtifact(_ context.Context, req api.RenameArtifactRequestObject) (api.RenameArtifactResponseObject, error) {
-	a, err := h.Artifacts.Rename(req.ArtifactId, req.Body.Name)
+func (h *handler) RenameArtifact(ctx context.Context, req api.RenameArtifactRequestObject) (api.RenameArtifactResponseObject, error) {
+	if req.Body == nil {
+		return nil, errInvalid
+	}
+	var a artifact.Artifact
+	err := h.writeArtifact(ctx, req.ArtifactId, func(store *artifact.Service) error {
+		var err error
+		a, err = store.Rename(req.ArtifactId, req.Body.Name)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
 	return api.RenameArtifact200JSONResponse(artifactModel(a)), nil
 }
 
-func (h *handler) DeleteArtifact(_ context.Context, req api.DeleteArtifactRequestObject) (api.DeleteArtifactResponseObject, error) {
-	if err := h.Artifacts.Delete(req.ArtifactId); err != nil {
+func (h *handler) DeleteArtifact(ctx context.Context, req api.DeleteArtifactRequestObject) (api.DeleteArtifactResponseObject, error) {
+	if err := h.writeArtifact(ctx, req.ArtifactId, func(store *artifact.Service) error {
+		return store.Delete(req.ArtifactId)
+	}); err != nil {
 		return nil, err
 	}
 	return api.DeleteArtifact200JSONResponse{Status: api.OkStatusOk}, nil
 }
 
-func (h *handler) ListArtifactVersions(_ context.Context, req api.ListArtifactVersionsRequestObject) (api.ListArtifactVersionsResponseObject, error) {
-	a, err := h.Artifacts.Get(req.ArtifactId)
+func (h *handler) ListArtifactVersions(ctx context.Context, req api.ListArtifactVersionsRequestObject) (api.ListArtifactVersionsResponseObject, error) {
+	store, err := h.artifactStore(ctx)
+	if err != nil {
+		return nil, err
+	}
+	a, err := store.Get(req.ArtifactId)
 	if err != nil {
 		return nil, err
 	}
@@ -102,8 +158,12 @@ func (h *handler) ListArtifactVersions(_ context.Context, req api.ListArtifactVe
 	return api.ListArtifactVersions200JSONResponse{Artifact: artifactModel(a), Versions: versions}, nil
 }
 
-func (h *handler) GetLegacyArtifact(_ context.Context, req api.GetLegacyArtifactRequestObject) (api.GetLegacyArtifactResponseObject, error) {
-	v, f, err := h.Artifacts.OpenLegacy(req.BotId, req.ArtifactName)
+func (h *handler) GetLegacyArtifact(ctx context.Context, req api.GetLegacyArtifactRequestObject) (api.GetLegacyArtifactResponseObject, error) {
+	store, err := h.artifactStore(ctx)
+	if err != nil {
+		return nil, err
+	}
+	v, f, err := store.OpenLegacy(req.BotId, req.ArtifactName)
 	if err != nil {
 		return nil, err
 	}
@@ -111,8 +171,12 @@ func (h *handler) GetLegacyArtifact(_ context.Context, req api.GetLegacyArtifact
 	return api.GetLegacyArtifact200AsteriskResponse{ArtifactBytesAsteriskResponse: body}, err
 }
 
-func (h *handler) GetArtifactVersion(_ context.Context, req api.GetArtifactVersionRequestObject) (api.GetArtifactVersionResponseObject, error) {
-	v, f, err := h.Artifacts.Open(req.ArtifactId, req.Version)
+func (h *handler) GetArtifactVersion(ctx context.Context, req api.GetArtifactVersionRequestObject) (api.GetArtifactVersionResponseObject, error) {
+	store, err := h.artifactStore(ctx)
+	if err != nil {
+		return nil, err
+	}
+	v, f, err := store.Open(req.ArtifactId, req.Version)
 	if err != nil {
 		return nil, err
 	}

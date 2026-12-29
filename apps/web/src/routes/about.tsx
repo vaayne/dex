@@ -153,6 +153,22 @@ function isActiveOperation(state: SystemStatus["state"] | undefined) {
 }
 
 export function AboutPage() {
+  const health = useQuery(getHealthOptions());
+
+  if (health.isError) return <Failure error={health.error} />;
+
+  if (!health.isSuccess) return <Loading />;
+
+  if (health.data.role === "admin") return <HostAboutPage />;
+
+  return (
+    <SettingsPage page="/settings/about" title="About" headerTitle="About">
+      <Note>Only administrators can view host status.</Note>
+    </SettingsPage>
+  );
+}
+
+function HostAboutPage() {
   const { notify } = useApp();
   const appInfo = useNativeAppInfo();
   const isLocal = getWorkspaceInfo()?.isLocal === true;

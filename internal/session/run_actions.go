@@ -26,6 +26,9 @@ var ErrNothingToContinue = errors.New("the session has no run to continue")
 // stopped run. It sends no new message. A retry with the same request ID starts nothing new. It
 // returns engine.ErrBusy while the session runs.
 func (s *Service) Continue(ctx context.Context, botID string, sessionID int64, requestID string) error {
+	if s.engine == nil && s.accountTasks != nil && s.accountTasks.Continue != nil {
+		return s.continueAccount(ctx, botID, sessionID, requestID)
+	}
 	return s.runAction(ctx, botID, sessionID, requestID, nil, nil)
 }
 
@@ -43,6 +46,9 @@ func (s *Service) compact(ctx context.Context, botID string, sessionID int64, in
 	}
 	if isolatedEventSession(conv.ChannelKey) {
 		return eventScopeError()
+	}
+	if s.engine == nil && s.accountTasks != nil && s.accountTasks.Compact != nil {
+		return s.compactAccount(ctx, botID, sessionID, instructions, requestID, check)
 	}
 	bot, err := s.q.GetBot(ctx, botID)
 	if err != nil {
@@ -103,7 +109,7 @@ func (s *Service) compactCLI(ctx context.Context, botID string, sessionID int64,
 		return ErrNothingToCompact
 	}
 	if requestID != "" {
-		receipt, err := s.q.GetOperation(ctx, requestID)
+		receipt, err := s.q.GetOperation(ctx, sqlc.GetOperationParams{UserID: conv.UserID, Key: requestID})
 		if err == nil {
 			var prior compactResult
 			if receipt.Action != "compact" || receipt.SessionID != sessionID ||
@@ -155,13 +161,13 @@ func (s *Service) compactCLI(ctx context.Context, botID string, sessionID int64,
 			return err
 		}
 		s.writeMu.Lock()
-		created, err := s.q.CreateOperation(ctx, sqlc.CreateOperationParams{Key: requestID, BotID: botID, SessionID: sessionID, Action: "compact", Result: string(result)})
+		created, err := s.q.CreateOperation(ctx, sqlc.CreateOperationParams{UserID: conv.UserID, Key: requestID, BotID: botID, SessionID: sessionID, Action: "compact", Result: string(result)})
 		s.writeMu.Unlock()
 		if err != nil {
 			return err
 		}
 		if created == 0 {
-			receipt, err := s.q.GetOperation(ctx, requestID)
+			receipt, err := s.q.GetOperation(ctx, sqlc.GetOperationParams{UserID: conv.UserID, Key: requestID})
 			if err != nil {
 				return err
 			}
@@ -341,12 +347,12 @@ func (s *Service) runAction(ctx context.Context, botID string, sessionID int64, 
 		if err != nil {
 			return err
 		}
-		created, err := s.q.CreateOperation(ctx, sqlc.CreateOperationParams{Key: requestID, BotID: botID, SessionID: sessionID, Action: "compact", Result: string(result)})
+		created, err := s.q.CreateOperation(ctx, sqlc.CreateOperationParams{UserID: conv.UserID, Key: requestID, BotID: botID, SessionID: sessionID, Action: "compact", Result: string(result)})
 		if err != nil {
 			return err
 		}
 		if created == 0 {
-			receipt, err := s.q.GetOperation(ctx, requestID)
+			receipt, err := s.q.GetOperation(ctx, sqlc.GetOperationParams{UserID: conv.UserID, Key: requestID})
 			if err != nil {
 				return err
 			}
@@ -392,4 +398,91 @@ func (s *Service) checkCompactControl(ctx context.Context, check controlCheck) e
 	}
 	defer func() { _ = tx.Rollback() }()
 	return check(ctx, q)
+}
+
+func (s *Service) compactAccount(ctx context.Context, botID string, sessionID int64, instructions, requestID string, check controlCheck) error {
+	unlock, err := s.lockSession(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if s.leaseUntil.Load() != 0 {
+		return engine.ErrMaintenance
+	}
+	conv, err := s.nonDreamSession(ctx, botID, sessionID)
+	if err != nil {
+		return err
+	}
+	if isolatedEventSession(conv.ChannelKey) {
+		return eventScopeError()
+	}
+	if conv.AbortPending != 0 {
+		return ErrSessionBusy
+	}
+	if !conv.ExecutionID.Valid {
+		return ErrNothingToCompact
+	}
+	if requestID != "" {
+		result, err := json.Marshal(compactResult{Instructions: instructions})
+		if err != nil {
+			return err
+		}
+		s.writeMu.Lock()
+		created, err := s.q.CreateOperation(ctx, sqlc.CreateOperationParams{UserID: conv.UserID, Key: requestID, BotID: botID, SessionID: sessionID, Action: "compact", Result: string(result)})
+		s.writeMu.Unlock()
+		if err != nil {
+			return err
+		}
+		if created == 0 {
+			receipt, err := s.q.GetOperation(ctx, sqlc.GetOperationParams{UserID: conv.UserID, Key: requestID})
+			if err != nil {
+				return err
+			}
+			var prior compactResult
+			if receipt.Action != "compact" || receipt.SessionID != sessionID ||
+				json.Unmarshal([]byte(receipt.Result), &prior) != nil || prior.Instructions != instructions {
+				return ErrOperationID
+			}
+		}
+	}
+	var beforeAdmission func(context.Context) error
+	if check != nil {
+		beforeAdmission = func(ctx context.Context) error {
+			return s.checkCompactControl(ctx, check)
+		}
+	}
+	err = s.accountTasks.Compact(ctx, conv, instructions, requestID, beforeAdmission)
+	if err == nil {
+		s.signal(sessionID)
+	}
+	return err
+}
+
+func (s *Service) continueAccount(ctx context.Context, botID string, sessionID int64, requestID string) error {
+	unlock, err := s.lockSession(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if s.leaseUntil.Load() != 0 {
+		return engine.ErrMaintenance
+	}
+	conv, err := s.nonDreamSession(ctx, botID, sessionID)
+	if err != nil {
+		return err
+	}
+	if isolatedEventSession(conv.ChannelKey) {
+		return eventScopeError()
+	}
+	if conv.AbortPending != 0 {
+		return ErrSessionBusy
+	}
+	if !conv.ExecutionID.Valid {
+		return ErrNothingToContinue
+	}
+	if err := s.accountTasks.Continue(ctx, conv, requestID, s.activityChanged); err != nil {
+		return err
+	}
+	s.signal(sessionID)
+	return nil
 }

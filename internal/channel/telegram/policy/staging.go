@@ -11,13 +11,17 @@ import (
 
 // LookupStagedSourceIn separates durable member receipts from speech claims.
 // A speech claim can own a file before its update is safe to acknowledge.
-func LookupStagedSourceIn(ctx context.Context, q *sqlc.Queries, source string, includeUnreceived bool) (session.StagedSource, error) {
+func LookupStagedSourceIn(ctx context.Context, q *sqlc.Queries, userID, source string, includeUnreceived bool) (session.StagedSource, error) {
 	member, err := q.GetTelegramAlbumMember(ctx, source)
 	if err == nil {
+		bot, err := q.GetBot(ctx, member.BotID)
+		if err != nil || bot.OwnerID != userID {
+			return session.StagedSource{}, err
+		}
 		staged := session.StagedSource{BotID: member.BotID, Received: true, OwnsUploads: true}
 		// The batch receipt owns the file as soon as it commits, even if Finish has not run.
 		if includeUnreceived && member.BatchSource != "" {
-			staged.SubmissionID, err = session.SubmissionSourceIn(ctx, q, member.BatchSource)
+			staged.SubmissionID, err = session.SubmissionSourceIn(ctx, q, userID, member.BatchSource)
 		}
 		return staged, err
 	}
@@ -32,6 +36,10 @@ func LookupStagedSourceIn(ctx context.Context, q *sqlc.Queries, source string, i
 		return session.StagedSource{}, nil
 	}
 	if err != nil {
+		return session.StagedSource{}, err
+	}
+	bot, err := q.GetBot(ctx, effect.BotID)
+	if err != nil || bot.OwnerID != userID {
 		return session.StagedSource{}, err
 	}
 	return session.StagedSource{BotID: effect.BotID, OwnsUploads: effect.InputJson != "{}"}, nil

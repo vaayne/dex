@@ -192,7 +192,7 @@ func TestUserRetryCompletesReceiptWithoutAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatalf("durable channel intent rejected: %v", err)
 	}
-	id, err := r.q.GetSubmissionBySource(t.Context(), sql.NullString{String: "source-7", Valid: true})
+	id, err := r.q.GetSubmissionBySource(t.Context(), sqlc.GetSubmissionBySourceParams{UserID: "owner", SourceKey: sql.NullString{String: "source-7", Valid: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,7 +279,7 @@ func TestUserDuplicateDeterministicRejectionReturnsSavedFailure(t *testing.T) {
 	if !errors.Is(err, ErrRejected) {
 		t.Fatalf("rejection: %v", err)
 	}
-	id, err := r.q.GetSubmissionBySource(t.Context(), sql.NullString{String: "rejected", Valid: true})
+	id, err := r.q.GetSubmissionBySource(t.Context(), sqlc.GetSubmissionBySourceParams{UserID: "owner", SourceKey: sql.NullString{String: "rejected", Valid: true}})
 	if err != nil {
 		t.Fatal(err)
 	}

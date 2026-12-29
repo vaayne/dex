@@ -19,7 +19,6 @@ import (
 	"github.com/vaayne/dex/internal/app"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/host/service"
-	"github.com/vaayne/dex/internal/host/sysops"
 	"github.com/vaayne/dex/internal/host/update"
 	"github.com/vaayne/dex/internal/pluginhost"
 	"golang.org/x/mod/module"
@@ -40,10 +39,8 @@ func main() {
 }
 
 func serve(ctx context.Context, cfg service.Config, token string, requireToken bool) error {
-	logBuf := sysops.NewLogBuffer(0)
-	// Wrap a fresh TextHandler writing directly to os.Stderr rather than slog.Default().Handler():
-	// Go's default handler bridges back through log.Logger, which deadlocks on outMu when SetDefault routes log back into slog.
-	slog.SetDefault(slog.New(sysops.TeeHandler(slog.NewTextHandler(os.Stderr, nil), logBuf)))
+	// Process logs can contain account data. Only the system manager's own log reaches its API.
+	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 
 	addr := cfg.Addr()
 	listener, err := new(net.ListenConfig).Listen(ctx, "tcp", addr)
@@ -80,7 +77,6 @@ func serve(ctx context.Context, cfg service.Config, token string, requireToken b
 		WebHandler:      web.Handler(),
 		Token:           token,
 		RequireToken:    requireToken,
-		Logs:            logBuf,
 		RequestRestart: func(execPath string) {
 			select {
 			case restartCh <- execPath:
@@ -109,9 +105,9 @@ func serve(ctx context.Context, cfg service.Config, token string, requireToken b
 	switch {
 	case token != "":
 		slog.Info("the API requires DEX_TOKEN")
-	case requireToken && !cfg.Loopback():
+	case !cfg.Loopback():
 		slog.Warn("the API accepts network connections over plain HTTP and requires the stored token; print it with: dex token")
-	case requireToken:
+	default:
 		slog.Info("the API requires the stored token; print it with: dex token")
 	}
 

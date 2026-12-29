@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"os"
 	"slices"
@@ -96,6 +97,16 @@ data: [DONE]
 		d := &dex{app: r.app, srv: httptest.NewServer(r.app.Handler())}
 		d.srv.Client().Timeout = time.Second
 		t.Cleanup(d.stop)
+		token, err := installationTokenForTest(t.Context(), data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		jar, err := cookiejar.New(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.srv.Client().Jar = jar
+		d.must(t, http.MethodPost, "/api/session", map[string]string{"token": token}, nil, http.StatusNoContent)
 		t.Log("artifact: Start returned while saved discovery remained held")
 		return d, unblock, stopped, savedSession
 	case <-time.After(time.Second):

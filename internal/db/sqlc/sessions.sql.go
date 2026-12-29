@@ -11,8 +11,8 @@ import (
 )
 
 const createInternalSessionResult = `-- name: CreateInternalSessionResult :execrows
-INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, status, created_at, result_child_id)
-VALUES (?1, ?2, ?3, 'null', ?1, '', 'child', 'pending', ?4, ?5)
+INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, status, created_at, result_child_id, user_id)
+VALUES (?1, ?2, ?3, 'null', ?1, '', 'child', 'pending', ?4, ?5, (SELECT user_id FROM sessions WHERE id = ?2))
 ON CONFLICT DO NOTHING
 `
 
@@ -39,8 +39,8 @@ func (q *Queries) CreateInternalSessionResult(ctx context.Context, arg CreateInt
 }
 
 const createParentTurn = `-- name: CreateParentTurn :execrows
-INSERT INTO submissions (id, session_id, content, attachments, origin, source, when_busy, parent_request_id, status, created_at, session_sender_id)
-VALUES (?1, ?2, ?3, 'null', '', 'parent', ?4, ?5, 'pending', ?6, ?7)
+INSERT INTO submissions (id, session_id, content, attachments, origin, source, when_busy, parent_request_id, status, created_at, session_sender_id, user_id)
+VALUES (?1, ?2, ?3, 'null', '', 'parent', ?4, ?5, 'pending', ?6, ?7, (SELECT user_id FROM sessions WHERE id = ?2))
 ON CONFLICT DO NOTHING
 `
 
@@ -73,8 +73,8 @@ func (q *Queries) CreateParentTurn(ctx context.Context, arg CreateParentTurnPara
 }
 
 const createSessionWake = `-- name: CreateSessionWake :execrows
-INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, status, created_at, channel_context, when_busy)
-SELECT ?1, c.id, ?2, 'null', ?1, s.origin, 'wake', 'pending', ?3, s.channel_context, 'followUp'
+INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, status, created_at, channel_context, when_busy, user_id)
+SELECT ?1, c.id, ?2, 'null', ?1, s.origin, 'wake', 'pending', ?3, s.channel_context, 'followUp', c.user_id
 FROM submissions s JOIN sessions c ON c.id = s.session_id JOIN bots b ON b.id = c.bot_id
 WHERE s.id = ?4 AND c.id = ?5
 ON CONFLICT DO NOTHING
@@ -105,8 +105,8 @@ func (q *Queries) CreateSessionWake(ctx context.Context, arg CreateSessionWakePa
 }
 
 const createTurnResult = `-- name: CreateTurnResult :execrows
-INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, status, created_at, result_child_id, native_answer_id, channel_context, channel_revoked)
-SELECT ?1, c.parent_id, ?2, 'null', ?1, '', 'child', 'pending', ?3, c.id, ?4, '{}', 0
+INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, status, created_at, result_child_id, native_answer_id, channel_context, channel_revoked, user_id)
+SELECT ?1, c.parent_id, ?2, 'null', ?1, '', 'child', 'pending', ?3, c.id, ?4, '{}', 0, c.user_id
 FROM submissions turn
 JOIN sessions c ON c.id = turn.session_id
 WHERE turn.id = ?5 AND c.parent_id IS NOT NULL
@@ -147,7 +147,7 @@ func (q *Queries) FinishParentInputStop(ctx context.Context, id string) error {
 }
 
 const getChildWorkflowSource = `-- name: GetChildWorkflowSource :one
-SELECT s.id, s.session_id, s.content, s.status, s.answer, s.reason, s.created_at, s.settled_at, s.source_key, s.attachments, s.origin, s.admitted_at, s.when_busy, s.parent_request_id, s.result_child_id, s.native_answer_id, s.channel_context, s.channel_revoked, s.required_reply_id, s.stop_requested, s.exit_action, s.received_at, s.reported_final, s.source, s.session_sender_id FROM submissions s
+SELECT s.id, s.session_id, s.content, s.status, s.answer, s.reason, s.created_at, s.settled_at, s.source_key, s.attachments, s.origin, s.admitted_at, s.when_busy, s.parent_request_id, s.result_child_id, s.native_answer_id, s.channel_context, s.channel_revoked, s.required_reply_id, s.stop_requested, s.exit_action, s.received_at, s.reported_final, s.source, s.session_sender_id, s.user_id FROM submissions s
 WHERE s.session_id = ?1 AND s.parent_request_id IS NOT NULL
 ORDER BY s.rowid LIMIT 1
 `
@@ -181,6 +181,7 @@ func (q *Queries) GetChildWorkflowSource(ctx context.Context, childID int64) (Su
 		&i.ReportedFinal,
 		&i.Source,
 		&i.SessionSenderID,
+		&i.UserID,
 	)
 	return i, err
 }
@@ -256,7 +257,7 @@ func (q *Queries) LatestTurn(ctx context.Context, sessionID int64) (LatestTurnRo
 }
 
 const listChannelChildren = `-- name: ListChannelChildren :many
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at FROM sessions
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, user_id FROM sessions
 WHERE parent_id = ?1 AND bot_id = ?2
 ORDER BY id DESC
 LIMIT 50
@@ -292,6 +293,7 @@ func (q *Queries) ListChannelChildren(ctx context.Context, arg ListChannelChildr
 			&i.ParentID,
 			&i.RunnerID,
 			&i.SeenAt,
+			&i.UserID,
 		); err != nil {
 			return nil, err
 		}
@@ -719,6 +721,7 @@ SET seen_at = min(versions.seen_at, ?2,
     coalesce((SELECT max(s.settled_at) FROM submissions s WHERE s.session_id = sessions.id), 0))
 FROM versions
 WHERE sessions.id = versions.id AND sessions.bot_id = versions.bot_id
+  AND sessions.user_id = ?3
   AND channel_key LIKE 'chat:%' AND parent_id IS NULL
   AND NOT EXISTS (SELECT 1 FROM submissions d WHERE d.session_id = sessions.id AND d.source = 'dream')
   AND sessions.seen_at < min(versions.seen_at, ?2,
@@ -726,12 +729,13 @@ WHERE sessions.id = versions.id AND sessions.bot_id = versions.bot_id
 `
 
 type MarkWorkSeenParams struct {
-	Selections any `json:"selections"`
-	Now        any `json:"now"`
+	Selections any    `json:"selections"`
+	Now        any    `json:"now"`
+	UserID     string `json:"user_id"`
 }
 
 func (q *Queries) MarkWorkSeen(ctx context.Context, arg MarkWorkSeenParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, markWorkSeen, arg.Selections, arg.Now)
+	result, err := q.db.ExecContext(ctx, markWorkSeen, arg.Selections, arg.Now, arg.UserID)
 	if err != nil {
 		return 0, err
 	}

@@ -75,6 +75,9 @@ func (b *Bot) reportConnection(err error) {
 }
 
 func (b *Bot) receive(sessionCtx, botCtx context.Context, data []byte) error {
+	if grant := session.ChannelExecutionGrant(sessionCtx); grant != "" {
+		botCtx = session.WithChannelExecutionGrant(session.WithChannelReceipt(botCtx, session.ChannelReceiptAt(sessionCtx)), grant)
+	}
 	m, err := parseMessage(data)
 	if err != nil {
 		slog.Warn("feishu: ignored invalid message")

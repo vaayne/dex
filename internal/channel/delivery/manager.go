@@ -35,6 +35,14 @@ type runtime struct {
 // PairingCheck checks an account binding before a shared channel command.
 type PairingCheck func(ctx context.Context, q *sqlc.Queries, botID, peer, accountID string) error
 
+// AccountDelivery supplies the scope and current authorization for an account reply.
+type AccountDelivery struct {
+	User, Bot  string
+	CheckReply func(context.Context, string, string) (bool, error)
+	PinWebhook func(context.Context, *sqlc.Queries, string) (string, error)
+	Denied     error
+}
+
 // Manager runs bots and sends replies from durable storage.
 type Manager struct {
 	Changes *change.Broker // Set before use.
@@ -43,6 +51,7 @@ type Manager struct {
 	q         *sqlc.Queries
 	db        *sql.DB
 	sessions  *session.Service
+	account   *AccountDelivery
 	botID     string
 	now       func() time.Time
 	timer     func(time.Duration) (<-chan time.Time, func())
@@ -69,6 +78,9 @@ func New(ctx context.Context, db *sql.DB, sessions *session.Service, botID strin
 		pairingCheck: pairingCheck, policies: maps.Clone(policies), reactionAllowed: maps.Clone(reactionAllowed),
 	}
 }
+
+// ScopeDelivery binds the manager to a workspace before any transport starts.
+func (m *Manager) ScopeDelivery(scope AccountDelivery) { m.account = &scope }
 
 // Set stops the old bot and waits for it before starting its replacement.
 // A nil bot turns the platform off. Do not call Set from Bot.Run or Bot.Send.
@@ -167,9 +179,9 @@ func (m *Manager) Notify(key string) {
 	}
 }
 
-// ReceivedSource reports stored platform input, including input received by a previous bot.
+// ReceivedSource reports stored platform input for the owner of this Bot.
 func (m *Manager) ReceivedSource(ctx context.Context, source string) (bool, error) {
-	return m.sessions.ReceivedSource(ctx, source)
+	return m.sessions.ReceivedSource(ctx, m.botID, source)
 }
 
 // Source returns the stored input and typing state for this manager's bot.

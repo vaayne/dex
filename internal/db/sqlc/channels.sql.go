@@ -102,7 +102,9 @@ func (q *Queries) CreateFeedbackCommand(ctx context.Context, arg CreateFeedbackC
 }
 
 const feishuCredentialOwner = `-- name: FeishuCredentialOwner :one
-SELECT a.id, a.name FROM bots a JOIN feishu_settings s ON s.bot_id = a.id WHERE s.app_id = ?
+SELECT s.bot_id AS id, b.name FROM feishu_settings s
+JOIN bot_workspaces w ON w.runtime_id = s.bot_id JOIN bots b ON b.id = w.bot_id
+WHERE s.app_id = ?
 `
 
 type FeishuCredentialOwnerRow struct {
@@ -140,11 +142,16 @@ func (q *Queries) GetChannelCommand(ctx context.Context, sourceKey string) (Chan
 }
 
 const getSubmissionBySource = `-- name: GetSubmissionBySource :one
-SELECT id FROM submissions WHERE source_key = ?1
+SELECT id FROM submissions WHERE user_id = ?1 AND source_key = ?2
 `
 
-func (q *Queries) GetSubmissionBySource(ctx context.Context, sourceKey sql.NullString) (string, error) {
-	row := q.db.QueryRowContext(ctx, getSubmissionBySource, sourceKey)
+type GetSubmissionBySourceParams struct {
+	UserID    string         `json:"user_id"`
+	SourceKey sql.NullString `json:"source_key"`
+}
+
+func (q *Queries) GetSubmissionBySource(ctx context.Context, arg GetSubmissionBySourceParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, getSubmissionBySource, arg.UserID, arg.SourceKey)
 	var id string
 	err := row.Scan(&id)
 	return id, err
@@ -164,7 +171,7 @@ WITH active AS (
 ), enabled AS (
     SELECT bot_id, count(*) AS automations FROM automations WHERE enabled = 1 GROUP BY bot_id
 )
-SELECT a.id, a.name, a.model_provider, a.model_id, a.instructions, a.created_at, a.runner_id, a.runner_sandbox_id, a.fallback_provider, a.fallback_model_id, a.context_window, a.primary_notification_target, a.cwd, a.thinking_level, a.avatar,
+SELECT a.id, a.name, a.model_provider, a.model_id, a.instructions, a.created_at, a.runner_id, a.runner_sandbox_id, a.fallback_provider, a.fallback_model_id, a.context_window, a.primary_notification_target, a.cwd, a.thinking_level, a.avatar, a.owner_id, a.shareable, a.deleted_at,
     CAST(coalesce((SELECT id FROM sessions WHERE bot_id = a.id AND channel_key = 'main'), 0) AS INTEGER) AS main_session_id,
     CAST(coalesce(active.sessions, 0) AS INTEGER) AS active_sessions,
     CAST(coalesce(enabled.automations, 0) AS INTEGER) AS enabled_automations,
@@ -209,6 +216,9 @@ func (q *Queries) ListBotActivity(ctx context.Context) ([]ListBotActivityRow, er
 			&i.Bot.Cwd,
 			&i.Bot.ThinkingLevel,
 			&i.Bot.Avatar,
+			&i.Bot.OwnerID,
+			&i.Bot.Shareable,
+			&i.Bot.DeletedAt,
 			&i.MainSessionID,
 			&i.ActiveSessions,
 			&i.EnabledAutomations,
@@ -343,9 +353,10 @@ func (q *Queries) SaveChannelCommandAnswer(ctx context.Context, arg SaveChannelC
 }
 
 const telegramCredentialOwner = `-- name: TelegramCredentialOwner :one
-SELECT a.id, a.name FROM bots a JOIN telegram_settings s ON s.bot_id = a.id
+SELECT s.bot_id AS id, b.name FROM telegram_settings s
+JOIN bot_workspaces w ON w.runtime_id = s.bot_id JOIN bots b ON b.id = w.bot_id
 WHERE substr(s.token, 1, instr(s.token, ':') - 1) = ?1 AND s.bot_id != ?2
-ORDER BY a.id LIMIT 1
+ORDER BY s.bot_id LIMIT 1
 `
 
 type TelegramCredentialOwnerParams struct {
@@ -366,7 +377,9 @@ func (q *Queries) TelegramCredentialOwner(ctx context.Context, arg TelegramCrede
 }
 
 const wechatCredentialOwner = `-- name: WechatCredentialOwner :one
-SELECT a.id, a.name FROM bots a JOIN wechat_settings s ON s.bot_id = a.id WHERE s.wechat_bot_id = ?
+SELECT s.bot_id AS id, b.name FROM wechat_settings s
+JOIN bot_workspaces w ON w.runtime_id = s.bot_id JOIN bots b ON b.id = w.bot_id
+WHERE s.wechat_bot_id = ?
 `
 
 type WechatCredentialOwnerRow struct {

@@ -31,6 +31,8 @@ var ErrDexOARNoActiveSession = errors.New("no active dex-oar session")
 var ErrDexOARUnsupportedControl = errors.New("dex-oar runtime does not support this control")
 
 type dexOARFingerprint struct {
+	accountGrant     string
+	accountInput     int64
 	providerID       string
 	runnerID         string
 	runtime          string
@@ -292,6 +294,12 @@ func (h *dexOARHandle) stopIdleTimer() {
 	}
 }
 
+func (f dexOARFingerprint) sameSession(other dexOARFingerprint) bool {
+	f.accountGrant, other.accountGrant = "", ""
+	f.accountInput, other.accountInput = 0, 0
+	return f == other
+}
+
 func (p *dexOARPool) acquireForTurn(ctx context.Context, ref Ref, conn any, fp dexOARFingerprint, independent bool) (*dexOARHandle, bool, error) {
 	p.mu.Lock()
 	if p.closed {
@@ -299,10 +307,12 @@ func (p *dexOARPool) acquireForTurn(ctx context.Context, ref Ref, conn any, fp d
 		return nil, false, nil
 	}
 	h := p.handles[ref]
-	if h != nil && !h.active && h.conn == conn && h.fp == fp {
+	if h != nil && !h.active && h.conn == conn && h.fp.sameSession(fp) {
 		h.stopIdleTimer()
 		h.active = true
 		h.independent = independent
+		h.fp.accountGrant = fp.accountGrant
+		h.fp.accountInput = fp.accountInput
 		p.mu.Unlock()
 		return h, true, nil
 	}
@@ -633,8 +643,12 @@ func (a *Bots) RecordCLICompaction(ctx context.Context, ref Ref, requestID strin
 
 // StopDexOARTask stops one background task within an open dex-oar session handle.
 func (a *Bots) StopDexOARTask(ctx context.Context, ref Ref, taskID string) (dexoar.ControlOutcome, error) {
+	return a.StopAccountDexOARTask(ctx, ref, taskID, "", 0)
+}
+
+func (a *Bots) StopAccountDexOARTask(ctx context.Context, ref Ref, taskID, accountGrant string, accountInput int64) (dexoar.ControlOutcome, error) {
 	h, _, ok := a.dexOARPool().lookup(ref)
-	if !ok {
+	if !ok || h.fp.accountGrant != accountGrant || h.fp.accountInput != accountInput {
 		return dexoar.ControlOutcome{}, ErrDexOARNoActiveSession
 	}
 	if !h.openedCaps.Methods.StopTask {
@@ -756,6 +770,10 @@ func (a *Bots) CLILiveState(ref Ref) *CLILiveState {
 // InspectDexOAR queries on-demand runtime details (status, resources, context breakdown)
 // from an open warm or active dex-oar session handle without spawning a new daemon.
 func (a *Bots) InspectDexOAR(ctx context.Context, ref Ref) (CLIRuntimeInfo, error) {
+	return a.InspectAccountDexOAR(ctx, ref, "", 0)
+}
+
+func (a *Bots) InspectAccountDexOAR(ctx context.Context, ref Ref, accountGrant string, accountInput int64) (CLIRuntimeInfo, error) {
 	if ref.ID == 0 {
 		return CLIRuntimeInfo{}, nil
 	}
@@ -764,7 +782,7 @@ func (a *Bots) InspectDexOAR(ctx context.Context, ref Ref) (CLIRuntimeInfo, erro
 		return CLIRuntimeInfo{}, nil
 	}
 	h, active, ok := pool.lookup(ref)
-	if !ok {
+	if !ok || h.fp.accountGrant != accountGrant || h.fp.accountInput != accountInput {
 		return CLIRuntimeInfo{}, nil
 	}
 	snap := h.liveSnapshot(active)

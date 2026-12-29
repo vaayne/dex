@@ -134,7 +134,7 @@ func TestUserBackgroundRecoverySkipsOtherBotLoading(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	id, err := r.q.GetSubmissionBySource(t.Context(), sql.NullString{String: "other-pending", Valid: true})
+	id, err := r.q.GetSubmissionBySource(t.Context(), sqlc.GetSubmissionBySourceParams{UserID: "owner", SourceKey: sql.NullString{String: "other-pending", Valid: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -335,7 +335,7 @@ func TestUserMaintenanceConfirmationOrdersWebReceiptCreation(t *testing.T) {
 	if sub := awaitReceipt(t, r, "before-lease"); sub.Answer.String != "echo: before" {
 		t.Fatalf("accepted web input: %+v", sub)
 	}
-	id, err := r.q.GetSubmissionBySource(t.Context(), sql.NullString{String: "paused-channel", Valid: true})
+	id, err := r.q.GetSubmissionBySource(t.Context(), sqlc.GetSubmissionBySourceParams{UserID: "owner", SourceKey: sql.NullString{String: "paused-channel", Valid: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -376,7 +376,7 @@ func TestUserReconcilerShutdownJoinsColdBotWorker(t *testing.T) {
 		t.Fatal("Run did not cancel and join its cold worker")
 	}
 	// Then durable work remains available for a later service instance.
-	id, err := r.q.GetSubmissionBySource(t.Context(), sql.NullString{String: "shutdown-pending", Valid: true})
+	id, err := r.q.GetSubmissionBySource(t.Context(), sqlc.GetSubmissionBySourceParams{UserID: "owner", SourceKey: sql.NullString{String: "shutdown-pending", Valid: true}})
 	if err != nil {
 		t.Fatal(err)
 	}

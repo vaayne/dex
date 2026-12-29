@@ -29,10 +29,11 @@ const channelPrefix = "telegram:"
 
 // Config configures a Bot.
 type Config struct {
-	Options Options
-	Webhook WebhookConfig
-	Speech  speech.Resolve
-	Token   string
+	DirectMedia bool // Use separate scoped receipts for media updates without album staging.
+	Options     Options
+	Webhook     WebhookConfig
+	Speech      speech.Resolve
+	Token       string
 	// CredentialRef is the stored key for a vault-backed token.
 	CredentialRef string
 	// AllowedUsers are the Telegram user IDs that can talk to the bot. The bot ignores all other
@@ -122,6 +123,9 @@ func New(cfg Config, chats inbound) *Bot {
 }
 
 func (b *Bot) installCommands(ctx context.Context) {
+	if b.cfg.DirectMedia {
+		return
+	}
 	if err := b.call(ctx, "setMyCommands", map[string]any{"commands": []map[string]string{
 		{"command": "menu", "description": "Open current conversation controls"},
 		{"command": "status", "description": "Show current conversation status"},
@@ -299,7 +303,7 @@ func (b *Bot) receive(ctx context.Context, u update) error {
 			return err
 		}
 	}
-	receiveErr := b.submitInput(ctx, peer, source, incoming, m.MediaGroupID != "" && len(attachments) > 0)
+	receiveErr := b.submitInput(ctx, peer, source, incoming, !b.cfg.DirectMedia && m.MediaGroupID != "" && len(attachments) > 0)
 	if len(attachments) > 0 {
 		// A committed receipt can own the files even when admission returns an error.
 		receipt, lookupErr := b.chats.Source(context.WithoutCancel(ctx), source)

@@ -9,27 +9,47 @@ import (
 	"github.com/vaayne/dex/internal/engine"
 )
 
-// Keep the origin next to the saved endpoint parameters. Old records have
-// no mode, even when their API happens to equal today's directory default.
-type storedConnection struct {
+// StoredConnection keeps the protocol origin next to the saved endpoint parameters.
+// Old records have no mode, even when their API happens to equal today's directory default.
+type StoredConnection struct {
 	ai.ProviderConnection
 	APIMode string `json:"apiMode,omitempty"`
 }
 
-func decodeConnection(raw string) storedConnection {
-	var connection storedConnection
+func DecodeConnection(raw string) StoredConnection {
+	var connection StoredConnection
 	if raw != "" {
 		_ = json.Unmarshal([]byte(raw), &connection)
 	}
 	return connection
 }
 
-func (p Provider) httpConfig() ai.ProviderConfig {
+func EncodeConnection(conn ai.ProviderConnection, apiMode string) (string, error) {
+	raw, err := json.Marshal(StoredConnection{ProviderConnection: conn, APIMode: apiMode})
+	if err != nil {
+		return "", err
+	}
+	return string(raw), nil
+}
+
+func decodeConnection(raw string) StoredConnection {
+	return DecodeConnection(raw)
+}
+
+func (p Provider) HTTPConfig() ai.ProviderConfig {
 	return ai.ProviderConfig{ID: p.ID, API: ai.API(p.API), APIMode: p.APIMode, BaseURL: p.BaseURL, DirectoryID: p.DirectoryID,
 		LegacyRoute: p.LegacyRoute, Connection: p.Connection, APIKey: p.APIKey, SessionToken: p.SessionToken}
 }
 
-func (s *Service) selectProtocol(p *Provider, saved sqlc.Provider, previous storedConnection) error {
+func (p Provider) httpConfig() ai.ProviderConfig {
+	return p.HTTPConfig()
+}
+
+func (s *Service) selectProtocol(p *Provider, saved sqlc.Provider, previous StoredConnection) error {
+	return SelectProtocol(s.Directory(), p, saved, previous)
+}
+
+func SelectProtocol(directory []ai.CatalogProvider, p *Provider, saved sqlc.Provider, previous StoredConnection) error {
 	if saved.ID != "" {
 		p.DirectoryID = saved.DirectoryID
 	}
@@ -50,7 +70,7 @@ func (s *Service) selectProtocol(p *Provider, saved sqlc.Provider, previous stor
 		return nil
 	}
 	var entry ai.CatalogProvider
-	for _, candidate := range s.catalog.Directory() {
+	for _, candidate := range directory {
 		if candidate.ID == p.DirectoryID {
 			entry = candidate
 			break

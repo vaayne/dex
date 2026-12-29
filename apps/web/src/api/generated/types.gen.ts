@@ -4,6 +4,33 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
 
+export type OwnedResource = {
+    id: string;
+    name: string;
+    kind: string;
+    shareable: boolean;
+};
+
+export type UserDirectory = {
+    users: Array<AccountUser>;
+    resources: Array<SharedResource>;
+};
+
+export type AccountUser = {
+    id: string;
+    name: string;
+    role: string;
+    disabled: boolean;
+};
+
+export type SharedResource = {
+    kind: string;
+    id: string;
+    name: string;
+    ownerId: string;
+    users: Array<string>;
+};
+
 /**
  * An external object linked to the Task, such as a GitHub PR. The source that owns the namespace gives the meaning of type and key.
  *
@@ -615,6 +642,9 @@ export type Health = {
     startedAt: number;
     dataDir: string;
     runtimeReady: boolean;
+    manageUsers?: boolean;
+    role?: 'admin' | 'user';
+    defaultBotId?: string;
 };
 
 export type SystemUpdateChannel = 'stable' | 'prerelease';
@@ -3064,6 +3094,208 @@ export type SessionId = number;
 
 export type RunnerId = string;
 
+export type ListOwnedResourcesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/settings/sharing';
+};
+
+export type ListOwnedResourcesErrors = {
+    /**
+     * The request failed.
+     */
+    403: Error;
+};
+
+export type ListOwnedResourcesError = ListOwnedResourcesErrors[keyof ListOwnedResourcesErrors];
+
+export type ListOwnedResourcesResponses = {
+    /**
+     * Resources and sharing choices
+     */
+    200: {
+        resources: Array<OwnedResource>;
+    };
+};
+
+export type ListOwnedResourcesResponse = ListOwnedResourcesResponses[keyof ListOwnedResourcesResponses];
+
+export type SetResourceSharingData = {
+    body: {
+        kind: string;
+        id: string;
+        shareable: boolean;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/settings/sharing';
+};
+
+export type SetResourceSharingErrors = {
+    /**
+     * The request failed.
+     */
+    403: Error;
+};
+
+export type SetResourceSharingError = SetResourceSharingErrors[keyof SetResourceSharingErrors];
+
+export type SetResourceSharingResponses = {
+    /**
+     * Sharing updated
+     */
+    204: void;
+};
+
+export type SetResourceSharingResponse = SetResourceSharingResponses[keyof SetResourceSharingResponses];
+
+export type ArchiveBotData = {
+    body?: never;
+    path: {
+        botId: string;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/archive';
+};
+
+export type ArchiveBotErrors = {
+    /**
+     * The request failed.
+     */
+    403: Error;
+};
+
+export type ArchiveBotError = ArchiveBotErrors[keyof ArchiveBotErrors];
+
+export type ArchiveBotResponses = {
+    /**
+     * Bot archived
+     */
+    204: void;
+};
+
+export type ArchiveBotResponse = ArchiveBotResponses[keyof ArchiveBotResponses];
+
+export type ListUsersData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/settings/users';
+};
+
+export type ListUsersErrors = {
+    /**
+     * The request failed.
+     */
+    403: Error;
+};
+
+export type ListUsersError = ListUsersErrors[keyof ListUsersErrors];
+
+export type ListUsersResponses = {
+    /**
+     * Account directory without private content
+     */
+    200: UserDirectory;
+};
+
+export type ListUsersResponse = ListUsersResponses[keyof ListUsersResponses];
+
+export type CreateUserData = {
+    body: {
+        name: string;
+        role: 'admin' | 'user';
+    };
+    path?: never;
+    query?: never;
+    url: '/api/settings/users';
+};
+
+export type CreateUserErrors = {
+    /**
+     * The request failed.
+     */
+    403: Error;
+};
+
+export type CreateUserError = CreateUserErrors[keyof CreateUserErrors];
+
+export type CreateUserResponses = {
+    /**
+     * Claim code valid for 15 minutes
+     */
+    201: {
+        claimCode: string;
+    };
+};
+
+export type CreateUserResponse = CreateUserResponses[keyof CreateUserResponses];
+
+export type UpdateAccountData = {
+    body: {
+        role?: 'admin' | 'user';
+        disabled?: boolean;
+    };
+    path: {
+        userId: string;
+    };
+    query?: never;
+    url: '/api/settings/users/{userId}';
+};
+
+export type UpdateAccountErrors = {
+    /**
+     * The request failed.
+     */
+    403: Error;
+};
+
+export type UpdateAccountError = UpdateAccountErrors[keyof UpdateAccountErrors];
+
+export type UpdateAccountResponses = {
+    /**
+     * Access updated
+     */
+    204: void;
+};
+
+export type UpdateAccountResponse = UpdateAccountResponses[keyof UpdateAccountResponses];
+
+export type SetUserGrantData = {
+    body: {
+        userId: string;
+        kind: 'bot' | 'provider' | 'runner';
+        resourceId: string;
+        allow: boolean;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/settings/users/grants';
+};
+
+export type SetUserGrantErrors = {
+    /**
+     * The request failed.
+     */
+    403: Error;
+    /**
+     * The request failed.
+     */
+    409: Error;
+};
+
+export type SetUserGrantError = SetUserGrantErrors[keyof SetUserGrantErrors];
+
+export type SetUserGrantResponses = {
+    /**
+     * Access updated
+     */
+    204: void;
+};
+
+export type SetUserGrantResponse = SetUserGrantResponses[keyof SetUserGrantResponses];
+
 export type ListPromptsData = {
     body?: never;
     path?: never;
@@ -3676,6 +3908,129 @@ export type DismissAutomationResultResponses = {
 
 export type DismissAutomationResultResponse = DismissAutomationResultResponses[keyof DismissAutomationResultResponses];
 
+export type ClaimAccountData = {
+    body: {
+        claimCode: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/claim';
+};
+
+export type ClaimAccountErrors = {
+    /**
+     * The request failed.
+     */
+    403: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type ClaimAccountError = ClaimAccountErrors[keyof ClaimAccountErrors];
+
+export type ClaimAccountResponses = {
+    /**
+     * Access token for the claimant only
+     */
+    200: {
+        token: string;
+    };
+};
+
+export type ClaimAccountResponse = ClaimAccountResponses[keyof ClaimAccountResponses];
+
+export type CreateRecoveryCodeData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/session/recovery-code';
+};
+
+export type CreateRecoveryCodeErrors = {
+    /**
+     * The request failed.
+     */
+    401: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type CreateRecoveryCodeError = CreateRecoveryCodeErrors[keyof CreateRecoveryCodeErrors];
+
+export type CreateRecoveryCodeResponses = {
+    /**
+     * Recovery code returned only to the signed-in holder
+     */
+    200: {
+        recoveryCode: string;
+    };
+};
+
+export type CreateRecoveryCodeResponse = CreateRecoveryCodeResponses[keyof CreateRecoveryCodeResponses];
+
+export type RecoverAccountData = {
+    body: {
+        recoveryCode: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/recover';
+};
+
+export type RecoverAccountErrors = {
+    /**
+     * The request failed.
+     */
+    403: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type RecoverAccountError = RecoverAccountErrors[keyof RecoverAccountErrors];
+
+export type RecoverAccountResponses = {
+    /**
+     * Replacement credentials returned only to the recovery code holder
+     */
+    200: {
+        token: string;
+        recoveryCode: string;
+    };
+};
+
+export type RecoverAccountResponse = RecoverAccountResponses[keyof RecoverAccountResponses];
+
+export type DeleteSessionData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/session';
+};
+
+export type DeleteSessionErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type DeleteSessionError = DeleteSessionErrors[keyof DeleteSessionErrors];
+
+export type DeleteSessionResponses = {
+    /**
+     * The session cookie is cleared.
+     */
+    204: void;
+};
+
+export type DeleteSessionResponse = DeleteSessionResponses[keyof DeleteSessionResponses];
+
 export type CreateSessionData = {
     body: NewSession;
     path?: never;
@@ -3698,7 +4053,7 @@ export type CreateSessionError = CreateSessionErrors[keyof CreateSessionErrors];
 
 export type CreateSessionResponses = {
     /**
-     * The token is correct. The cookie holds it.
+     * The token is correct. The cookie starts the session.
      */
     204: void;
 };

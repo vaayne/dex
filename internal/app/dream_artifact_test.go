@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vaayne/dex/internal/account"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/session"
@@ -33,7 +34,7 @@ func TestUserPromptToolsFollowDreamAndEventScopes(t *testing.T) {
 		if err := q.UpdateBotSettings(ctx, sqlc.UpdateBotSettingsParams{ID: DefaultBotID, Name: "Bot", ModelProvider: "faux", ModelID: model, ThinkingLevel: "off"}); err != nil {
 			t.Fatal(err)
 		}
-		if err := a.bots.sessions.EnqueueDream(ctx, DefaultBotID, id, input); err != nil {
+		if err := a.queueDream(ctx, DefaultBotID, id, input); err != nil {
 			t.Fatal(err)
 		}
 		for tick := time.Tick(20 * time.Millisecond); ; {
@@ -67,11 +68,11 @@ func TestUserPromptToolsFollowDreamAndEventScopes(t *testing.T) {
 
 	// Then Dream can save a Prompt under its usual tool rules.
 	answer := runDream("dream-prompt", "tool", `prompt_create {"name":"dream-brief","body":"Dream library fixture"}`)
-	rows, err := q.ListPrompts(t.Context())
+	rows, err := q.ListPrompts(t.Context(), "owner")
 	if err != nil || len(rows) != 1 || rows[0].Name != "dream-brief" || !strings.HasPrefix(answer, "tool: ") {
 		t.Fatalf("Dream create = %q, rows = %+v, error = %v", answer, rows, err)
 	}
-	saved, err := q.GetPrompt(t.Context(), rows[0].ID)
+	saved, err := q.GetPrompt(t.Context(), sqlc.GetPromptParams{ID: rows[0].ID, UserID: "owner"})
 	if err != nil || saved.Body != "Dream library fixture" {
 		t.Fatalf("Stored Dream Prompt = %+v, error = %v", saved, err)
 	}
@@ -79,15 +80,32 @@ func TestUserPromptToolsFollowDreamAndEventScopes(t *testing.T) {
 	// The engine's Event Report and Research profiles still exclude the shared tools.
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	options := engine.Options{Model: engine.ModelRef{Provider: "faux", ModelID: "direct"}, ThinkingLevel: "off"}
-	ref, err := a.engine.Create(ctx, DefaultBotID, options)
+	if err := q.UpdateBotSettings(ctx, sqlc.UpdateBotSettingsParams{ID: DefaultBotID, Name: "Bot", ModelProvider: "faux", ModelID: "direct", ThinkingLevel: "off"}); err != nil {
+		t.Fatal(err)
+	}
+	chat, err := a.chats.For("owner")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, origin := range []string{session.EventReportOrigin, session.EventResearchOrigin} {
-		sub, err := a.engine.Submit(ctx, ref, engine.Input{
-			RequestID: origin, Content: "prompt_list {}", Kind: "message", Origin: origin, Options: options,
-		})
+		conv, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{UserID: "owner", BotID: DefaultBotID, ChannelKey: origin})
+		if err != nil {
+			t.Fatal(err)
+		}
+		grant, err := account.PinTaskDelivery(ctx, q, conv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sub, err := chat.SubmitBackground(ctx, conv, engine.Input{
+			RequestID: origin, Content: "prompt_list {}", Kind: "message", Origin: origin,
+			BeforeAdmission: func(ctx context.Context) error {
+				current, err := account.PinTaskDelivery(ctx, q, conv)
+				if err == nil && current != grant {
+					return account.ErrDenied
+				}
+				return err
+			},
+		}, grant)
 		if err != nil {
 			t.Fatal(err)
 		}

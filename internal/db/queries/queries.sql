@@ -50,35 +50,35 @@ RETURNING *;
 
 -- name: EnsureSession :one
 -- The title and the settings are set only when the session is created.
-INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, created_at)
-VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT (bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
+INSERT INTO sessions (id, user_id, bot_id, channel_key, title, model_provider, model_id, thinking_level, created_at)
+VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (user_id, bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
 RETURNING *;
 
 -- name: EnsureEmptySession :one
 -- One write statement serializes concurrent opens and first-message admission.
-INSERT INTO sessions (id, bot_id, channel_key, title, created_at)
+INSERT INTO sessions (id, user_id, bot_id, channel_key, title, created_at)
 VALUES (
     (SELECT last_id + 1 FROM session_id_watermark WHERE id = 1),
-    @bot_id,
+    @user_id, @bot_id,
     coalesce((
         SELECT c.channel_key FROM sessions c
-        WHERE c.bot_id = @bot_id AND c.channel_key LIKE 'chat:%'
-            AND c.forked_from IS NULL
+        WHERE c.user_id = @user_id AND c.bot_id = @bot_id AND c.channel_key LIKE 'chat:%'
+            AND c.forked_from IS NULL AND c.execution_id IS NULL
             -- A Task wake marks a delivery Session, current or retired.
             AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.session_id = c.id AND s.source IN ('user', 'parent', 'automation', 'dream', 'task'))
         ORDER BY c.created_at DESC, c.id DESC LIMIT 1
     ), @channel_key),
     '', @created_at
 )
-ON CONFLICT (bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
+ON CONFLICT (user_id, bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
 RETURNING *;
 
 -- name: CreateRelatedSession :one
 -- A child has a parent; a fork has forked_from and keeps the parent of its source.
 -- Only a fork with copied history starts with a native execution.
-INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, cwd, runner_id, execution_id, forked_from, parent_id, created_at)
-VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO sessions (id, user_id, bot_id, channel_key, title, model_provider, model_id, thinking_level, cwd, runner_id, execution_id, forked_from, parent_id, created_at)
+VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: SetFirstSessionTitle :exec
@@ -88,7 +88,7 @@ UPDATE sessions SET title = ? WHERE id = ? AND title = '';
 SELECT * FROM sessions WHERE id = ?;
 
 -- name: GetSessionByKey :one
-SELECT * FROM sessions WHERE bot_id = ? AND channel_key = ?;
+SELECT * FROM sessions WHERE user_id = ? AND bot_id = ? AND channel_key = ?;
 
 -- name: SetSessionSettings :exec
 UPDATE sessions SET model_provider = ?, model_id = ?, thinking_level = ?
@@ -100,7 +100,7 @@ UPDATE sessions SET execution_id = ? WHERE id = ?;
 -- name: CreateSubmission :execrows
 -- A message whose ID or source key exists already is not stored again. An empty when_busy
 -- keeps the column default, so only callers that choose a mode name one.
-INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, when_busy, status, created_at, channel_context, received_at)
+INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, when_busy, status, created_at, channel_context, received_at, user_id)
 VALUES (
     @id,
     @session_id,
@@ -114,7 +114,8 @@ VALUES (
     @created_at,
     coalesce(nullif(CAST(@channel_context AS TEXT), ''), '{}'),
     -- Zero means the input was received when it was stored.
-    coalesce(nullif(CAST(@received_at AS INTEGER), 0), @created_at)
+    coalesce(nullif(CAST(@received_at AS INTEGER), 0), @created_at),
+    (SELECT user_id FROM sessions WHERE id = @session_id)
 )
 ON CONFLICT DO NOTHING;
 
@@ -154,7 +155,10 @@ SELECT
     s.admitted_at,
     s.session_id,
     c.bot_id,
-    c.channel_key
+    c.channel_key,
+    EXISTS (SELECT 1 FROM account_channel_inputs i WHERE i.submission_id = s.id) AS account_channel,
+    EXISTS (SELECT 1 FROM account_web_inputs i WHERE i.submission_id = s.id) AS account_web,
+    EXISTS (SELECT 1 FROM cli_attempts a WHERE a.submission_id = s.id AND a.unsent = 0) AS dispatched_cli
 FROM submissions s
 JOIN sessions c ON c.id = s.session_id
 WHERE s.status = 'pending' AND (CAST(@session_id AS INTEGER) = 0 OR s.session_id = @session_id)
@@ -183,7 +187,7 @@ ORDER BY received_at, id;
 -- The sessions of one bot and its cross-Bot children, or all Work sessions.
 WITH pending AS (
     SELECT session_id, count(*) AS total, min(admitted_at) AS started
-    FROM submissions WHERE status = 'pending' GROUP BY session_id
+    FROM submissions WHERE status = 'pending' AND user_id = @user_id GROUP BY session_id
 )
 SELECT
     c.id,
@@ -223,17 +227,17 @@ SELECT
     tk.title AS task_title
 FROM sessions c
 JOIN bots a ON a.id = c.bot_id
-LEFT JOIN sessions p ON p.id = c.parent_id
+LEFT JOIN sessions p ON p.id = c.parent_id AND p.user_id = c.user_id
 LEFT JOIN bots pa ON pa.id = p.bot_id
 LEFT JOIN pending b ON b.session_id = c.id
 -- The input that ended last decides the unread result.
 LEFT JOIN submissions e ON e.rowid = (
-    SELECT x.rowid FROM submissions x WHERE x.session_id = c.id AND x.status <> 'pending'
+    SELECT x.rowid FROM submissions x WHERE x.session_id = c.id AND x.user_id = c.user_id AND x.status <> 'pending'
     ORDER BY x.settled_at DESC, x.rowid DESC LIMIT 1
 )
-LEFT JOIN tasks tk ON tk.id = coalesce(
+LEFT JOIN tasks tk ON tk.user_id = c.user_id AND tk.id = coalesce(
     (SELECT t.id FROM tasks t
-     WHERE t.responsible_session_id = c.id
+     WHERE t.responsible_session_id = c.id AND t.user_id = c.user_id
        AND t.status IN ('backlog', 'ready', 'in_progress', 'in_review')
        AND t.responsible_session_id IS NOT NULL
      LIMIT 1),
@@ -242,10 +246,10 @@ LEFT JOIN tasks tk ON tk.id = coalesce(
      ORDER BY ts.linked_at DESC, ts.task_id DESC
      LIMIT 1)
 )
-WHERE (CAST(@all_bots AS INTEGER) = 1 OR c.bot_id = @bot_id OR p.bot_id = @bot_id)
+WHERE c.user_id = @user_id AND (CAST(@all_bots AS INTEGER) = 1 OR c.bot_id = @bot_id OR p.bot_id = @bot_id)
     AND (c.channel_key LIKE 'chat:%' OR c.parent_id IS NOT NULL)
     AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
-    AND (c.parent_id IS NOT NULL OR c.forked_from IS NOT NULL OR EXISTS (
+    AND (c.parent_id IS NOT NULL OR c.forked_from IS NOT NULL OR (c.execution_id IS NOT NULL AND c.title <> '') OR EXISTS (
         SELECT 1 FROM submissions m WHERE m.session_id = c.id AND m.source IN ('user', 'parent', 'automation', 'task')
     ))
 ORDER BY last_activity_at DESC, c.id DESC;
@@ -291,18 +295,18 @@ SELECT
     tk.title AS task_title
 FROM sessions c
 JOIN bots b ON b.id = c.bot_id
-LEFT JOIN submissions s ON s.session_id = c.id
+LEFT JOIN submissions s ON s.session_id = c.id AND s.user_id = c.user_id
 -- The input that ended last decides the unread result.
 LEFT JOIN submissions e ON e.id = (
-    SELECT x.id FROM submissions x WHERE x.session_id = c.id AND x.status <> 'pending'
+    SELECT x.id FROM submissions x WHERE x.session_id = c.id AND x.user_id = c.user_id AND x.status <> 'pending'
     ORDER BY x.settled_at DESC, x.rowid DESC LIMIT 1
 )
-LEFT JOIN sessions f ON f.id = c.forked_from
-LEFT JOIN sessions p ON p.id = c.parent_id
+LEFT JOIN sessions f ON f.id = c.forked_from AND f.user_id = c.user_id
+LEFT JOIN sessions p ON p.id = c.parent_id AND p.user_id = c.user_id
 LEFT JOIN bots pa ON pa.id = p.bot_id
-LEFT JOIN tasks tk ON tk.id = coalesce(
+LEFT JOIN tasks tk ON tk.user_id = c.user_id AND tk.id = coalesce(
     (SELECT t.id FROM tasks t
-     WHERE t.responsible_session_id = c.id
+     WHERE t.responsible_session_id = c.id AND t.user_id = c.user_id
        AND t.status IN ('backlog', 'ready', 'in_progress', 'in_review')
        AND t.responsible_session_id IS NOT NULL
      LIMIT 1),
@@ -321,8 +325,8 @@ SELECT * FROM providers ORDER BY created_at;
 SELECT * FROM providers WHERE id = ?;
 
 -- name: UpsertProvider :exec
-INSERT INTO providers (id, name, api, base_url, api_key, models, created_at, command, runner_id, args, model_configs, directory_id, legacy_route, connection, session_token)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO providers (id, name, api, base_url, api_key, models, created_at, command, runner_id, args, model_configs, directory_id, legacy_route, connection, session_token, builtin_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET
     name = excluded.name,
     api = excluded.api,
@@ -336,7 +340,8 @@ ON CONFLICT (id) DO UPDATE SET
     directory_id = excluded.directory_id,
     legacy_route = excluded.legacy_route,
     connection = excluded.connection,
-    session_token = excluded.session_token;
+    session_token = excluded.session_token,
+    builtin_id = excluded.builtin_id;
 
 -- name: DeleteProvider :exec
 DELETE FROM providers WHERE id = ?;
@@ -362,8 +367,9 @@ INSERT INTO access_token (id, token) VALUES (1, ?) ON CONFLICT (id) DO NOTHING;
 SELECT token FROM access_token WHERE id = 1;
 
 -- name: CreateDream :exec
-INSERT INTO dreams (id, bot_id, through_settled_at, through_id, created_at)
-VALUES (?, ?, ?, ?, ?);
+INSERT INTO dreams (id, bot_id, through_settled_at, through_id, created_at, user_id)
+SELECT @id, b.id, @through_settled_at, @through_id, @created_at, b.owner_id
+FROM bots b WHERE b.id = @bot_id;
 
 -- name: LatestDream :one
 -- The newest dream of a bot. status is NULL when its message was never stored.
@@ -372,7 +378,8 @@ SELECT
     d.created_at,
     s.status
 FROM dreams d
-LEFT JOIN submissions s ON s.id = d.id
+JOIN bots b ON b.id = d.bot_id AND b.owner_id = d.user_id
+LEFT JOIN submissions s ON s.id = d.id AND s.user_id = d.user_id
 WHERE d.bot_id = ?
 ORDER BY d.created_at DESC, d.id DESC
 LIMIT 1;
@@ -383,7 +390,8 @@ SELECT
     d.through_settled_at,
     d.through_id
 FROM dreams d
-JOIN submissions s ON s.id = d.id
+JOIN bots b ON b.id = d.bot_id AND b.owner_id = d.user_id
+JOIN submissions s ON s.id = d.id AND s.user_id = d.user_id
 WHERE d.bot_id = ? AND s.status = 'done'
 ORDER BY d.created_at DESC, d.id DESC
 LIMIT 1;
@@ -404,6 +412,8 @@ FROM submissions s
 JOIN sessions c ON c.id = s.session_id
 WHERE
     c.bot_id = @bot_id
+    AND c.user_id = (SELECT owner_id FROM bots WHERE id = @bot_id)
+    AND s.user_id = c.user_id
     AND c.parent_id IS NULL AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
     AND s.source IN ('user', 'parent', 'automation', 'dream')
     AND s.status != 'pending'
@@ -412,27 +422,29 @@ ORDER BY s.settled_at, s.id
 LIMIT @max_rows;
 
 -- name: ListBotIDs :many
-SELECT id FROM bots ORDER BY id;
+SELECT b.id FROM bots b JOIN users u ON u.id = b.owner_id
+WHERE u.role = 'admin' AND u.disabled_at IS NULL AND b.deleted_at IS NULL
+ORDER BY b.id;
 
 -- name: CreateAutomation :exec
 INSERT INTO automations (
-    id, bot_id, name, prompt, schedule, time_zone, enabled, next_due_at, created_at, updated_at, cwd, notification_route, runner_id, session, target_session_id, notification_target
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    id, bot_id, name, prompt, schedule, time_zone, enabled, next_due_at, created_at, updated_at, cwd, notification_route, runner_id, session, target_session_id, notification_target, user_id, account_grant
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: UpdateAutomation :execrows
 UPDATE automations SET
     cwd = ?, name = ?, prompt = ?, schedule = ?, time_zone = ?, session = ?, enabled = ?, next_due_at = ?,
-    notification_route = ?, notification_target = ?, runner_id = ?, updated_at = ?, target_session_id = ?
-WHERE id = ? AND bot_id = ?;
+    notification_route = ?, notification_target = ?, runner_id = ?, updated_at = ?, target_session_id = ?, account_grant = ?
+WHERE id = ? AND bot_id = ? AND user_id = coalesce(nullif(CAST(@user_id AS TEXT), ''), 'owner');
 
 -- name: GetAutomation :one
-SELECT * FROM automations WHERE id = ? AND bot_id = ?;
+SELECT * FROM automations WHERE id = ? AND bot_id = ? AND user_id = coalesce(nullif(CAST(@user_id AS TEXT), ''), 'owner');
 
 -- name: ListAutomations :many
-SELECT * FROM automations WHERE bot_id = ? ORDER BY created_at, id;
+SELECT * FROM automations WHERE bot_id = ? AND user_id = ? ORDER BY created_at, id;
 
 -- name: ListAllAutomations :many
-SELECT a.* FROM automations a JOIN bots b ON b.id = a.bot_id ORDER BY a.created_at, a.id;
+SELECT a.* FROM automations a JOIN bots b ON b.id = a.bot_id WHERE a.user_id = ? ORDER BY a.created_at, a.id;
 
 -- name: ListDueAutomations :many
 SELECT a.* FROM automations a JOIN bots b ON b.id = a.bot_id
@@ -443,16 +455,25 @@ UPDATE automations SET next_due_at = @next_due_at
 WHERE id = @id AND next_due_at = @expected_due_at AND updated_at = @expected_updated_at
   AND schedule = @expected_schedule AND time_zone = @expected_time_zone AND enabled = 1;
 
+-- name: ArchiveAutomationOwnedSessions :exec
+-- Preserve read-only Automation ownership on sessions before deleting their runs.
+UPDATE sessions
+SET channel_key = 'automation:' || CAST(id AS TEXT)
+WHERE id IN (
+    SELECT r.session_id FROM automation_runs r
+    WHERE r.automation_id = @automation_id AND r.session_id IS NOT NULL
+) AND channel_key NOT LIKE 'automation:%';
+
 -- name: DeleteAutomationRuns :exec
 DELETE FROM automation_runs WHERE automation_id = ?;
 
 -- name: DeleteAutomation :exec
-DELETE FROM automations WHERE id = ? AND bot_id = ?;
+DELETE FROM automations WHERE id = ? AND bot_id = ? AND user_id = coalesce(nullif(CAST(@user_id AS TEXT), ''), 'owner');
 
 -- name: CreateAutomationRun :execrows
 -- A run for a scheduled time that has a run already is not stored again.
-INSERT INTO automation_runs (id, automation_id, due_at, status, reason, created_at, runner_id, cwd)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO automation_runs (id, automation_id, due_at, status, reason, created_at, runner_id, cwd, account_grant)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT DO NOTHING;
 
 -- name: ListAutomationRuns :many
@@ -482,7 +503,8 @@ SELECT
 -- name: GetLatestAutomationSession :one
 -- The newest Automation-owned Session, for reuse mode.
 SELECT c.* FROM automation_runs r
-JOIN sessions c ON c.id = r.session_id
+JOIN automations a ON a.id = r.automation_id
+JOIN sessions c ON c.id = r.session_id AND c.user_id = a.user_id
 WHERE r.automation_id = ? AND r.session_id IS NOT NULL
 ORDER BY r.created_at DESC, r.rowid DESC
 LIMIT 1;
@@ -491,7 +513,7 @@ LIMIT 1;
 UPDATE automation_runs SET session_id = @session_id WHERE id = @id;
 
 -- name: ListAutomationTargetCandidates :many
-SELECT * FROM sessions WHERE bot_id = ? ORDER BY created_at DESC, id DESC;
+SELECT * FROM sessions WHERE bot_id = ? AND user_id = ? ORDER BY created_at DESC, id DESC;
 
 -- name: CountBoundAutomationPending :one
 SELECT count(*) FROM automation_runs r
@@ -603,15 +625,15 @@ ON CONFLICT (id) DO UPDATE SET mode = excluded.mode, connect_host = excluded.con
 -- name: ListBoardSessions :many
 -- Read each Session under its own Bot. Keep Main first, then the order of ListSessionSummaries.
 WITH pending AS (
-    SELECT session_id, count(*) AS total, min(admitted_at) AS started
-    FROM submissions WHERE status = 'pending' GROUP BY session_id
+    SELECT session_id, min(admitted_at) AS started
+    FROM submissions WHERE status = 'pending' AND user_id = @user_id GROUP BY session_id
 )
 SELECT c.id, c.bot_id, c.channel_key, c.title, c.parent_id, c.execution_id, c.seen_at,
     c.runner_id, b.runner_id AS bot_runner_id,
     CAST(p.session_id IS NOT NULL AS INTEGER) AS busy,
     CAST(coalesce(p.started, 0) AS INTEGER) AS running_since,
     CAST(max(c.created_at, coalesce((
-        SELECT x.created_at FROM submissions x WHERE x.session_id = c.id ORDER BY x.created_at DESC LIMIT 1
+        SELECT x.created_at FROM submissions x WHERE x.session_id = c.id AND x.user_id = c.user_id ORDER BY x.created_at DESC LIMIT 1
     ), c.created_at), coalesce(e.settled_at, c.created_at)) AS INTEGER) AS updated_at,
     e.status AS last_status, e.reason AS last_reason, e.settled_at AS last_settled_at,
     CAST(EXISTS (SELECT 1 FROM submissions u WHERE u.session_id = c.id AND u.source = 'user' AND u.origin = 'web') AS INTEGER) AS has_owner_message,
@@ -620,12 +642,13 @@ FROM sessions c
 JOIN bots b ON b.id = c.bot_id
 LEFT JOIN pending p ON p.session_id = c.id
 LEFT JOIN submissions e ON e.rowid = (
-    SELECT x.rowid FROM submissions x WHERE x.session_id = c.id AND x.status <> 'pending'
+    SELECT x.rowid FROM submissions x WHERE x.session_id = c.id AND x.user_id = c.user_id AND x.status <> 'pending'
     ORDER BY x.settled_at DESC, x.rowid DESC LIMIT 1
 )
-WHERE NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
+WHERE c.user_id = @user_id
+  AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
   AND (c.channel_key = 'main' OR c.parent_id IS NOT NULL OR
-       (c.channel_key LIKE 'chat:%' AND (c.forked_from IS NOT NULL OR EXISTS (
+       (c.channel_key LIKE 'chat:%' AND (c.forked_from IS NOT NULL OR (c.execution_id IS NOT NULL AND c.title <> '') OR EXISTS (
            SELECT 1 FROM submissions m WHERE m.session_id = c.id AND m.source IN ('user', 'parent', 'automation', 'task')
        ))))
 ORDER BY b.created_at, b.id, c.channel_key = 'main' DESC, updated_at DESC, c.id DESC;
@@ -645,6 +668,7 @@ SELECT a.id, a.bot_id, a.name, a.enabled, a.session, a.target_session_id,
     b.model_provider, b.model_id, b.fallback_provider, b.fallback_model_id,
     c.id AS target_id, c.model_provider AS target_provider, c.model_id AS target_model
 FROM automations a JOIN bots b ON b.id = a.bot_id
-LEFT JOIN sessions c ON c.id = a.target_session_id AND c.bot_id = a.bot_id
+LEFT JOIN sessions c ON c.id = a.target_session_id AND c.bot_id = a.bot_id AND c.user_id = a.user_id
     AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
+WHERE a.user_id = @user_id
 ORDER BY b.created_at, b.id, a.created_at, a.id;

@@ -32,7 +32,7 @@ func (s *Service) taskRunnerChildScope(ctx context.Context, q *sqlc.Queries, r e
 	if key == "" {
 		task, _, err = tasksvc.ActiveDeliveryTask(ctx, q, parent.ID)
 	} else {
-		task, err = tasksvc.Lookup(ctx, q, key)
+		task, err = tasksvc.Lookup(ctx, q, parent.UserID, key)
 	}
 	if err != nil || task.ID == "" {
 		return task, config, err

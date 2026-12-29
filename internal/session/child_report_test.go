@@ -141,7 +141,7 @@ func TestUserChildReportIsHandledBeforeSilentExit(t *testing.T) {
 				source, origin = db.SourceAutomation, ""
 			}
 			if source == db.SourceAutomation {
-				parentConv, err := r.q.EnsureSession(t.Context(), sqlc.EnsureSessionParams{BotID: "bot", ChannelKey: tc.parentKey, CreatedAt: 1})
+				parentConv, err := r.q.EnsureSession(t.Context(), sqlc.EnsureSessionParams{UserID: "owner", BotID: "bot", ChannelKey: tc.parentKey, CreatedAt: 1})
 				if err != nil {
 					t.Fatal(err)
 				}

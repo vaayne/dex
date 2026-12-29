@@ -3,8 +3,8 @@ package automation
 import (
 	"context"
 	"database/sql"
+	"errors"
 
-	"github.com/vaayne/dex/internal/change"
 	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
@@ -30,7 +30,11 @@ type Result struct {
 
 // Results reads all bots in one query. Dismissed results are optional for direct links.
 func (s *Service) Results(ctx context.Context, includeDismissed bool) ([]Result, error) {
-	rows, err := s.q.ListAutomationResults(ctx, includeDismissed)
+	return s.ResultsForUser(ctx, s.owner(), includeDismissed)
+}
+
+func (s *Service) ResultsForUser(ctx context.Context, user string, includeDismissed bool) ([]Result, error) {
+	rows, err := s.q.ListAutomationResults(ctx, sqlc.ListAutomationResultsParams{UserID: user, IncludeDismissed: includeDismissed})
 	if err != nil {
 		return nil, err
 	}
@@ -43,26 +47,43 @@ func (s *Service) Results(ctx context.Context, includeDismissed bool) ([]Result,
 
 // ReadResult keeps the first read time on repeated requests.
 func (s *Service) ReadResult(ctx context.Context, id string) error {
-	n, err := s.q.ReadAutomationResult(ctx, sqlc.ReadAutomationResultParams{ID: id, Now: sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true}})
-	if err != nil {
-		return err
-	}
-	if n == 0 {
-		return ErrNotFound
-	}
-	s.Changes.Publish(change.TopicAutomations, change.TopicBoard)
-	return nil
+	return s.markResult(ctx, id, false)
 }
 
 // DismissResult keeps the first dismissal time on repeated requests.
 func (s *Service) DismissResult(ctx context.Context, id string) error {
-	n, err := s.q.DismissAutomationResult(ctx, sqlc.DismissAutomationResultParams{ID: id, Now: sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true}})
-	if err != nil {
-		return err
-	}
-	if n == 0 {
-		return ErrNotFound
-	}
-	s.Changes.Publish(change.TopicAutomations, change.TopicBoard)
-	return nil
+	return s.markResult(ctx, id, true)
+}
+
+func (s *Service) markResult(ctx context.Context, id string, dismiss bool) error {
+	return s.write(ctx, func(sc *Service) error {
+		if sc.account != nil {
+			owner, err := sc.q.OwnedAutomationByRun(ctx, sqlc.OwnedAutomationByRunParams{RunID: id, UserID: sc.owner()})
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
+			if err != nil {
+				return err
+			}
+			if err := sc.pin(ctx, &owner); err != nil {
+				return err
+			}
+		}
+		now := sql.NullInt64{Int64: sc.now().UnixMilli(), Valid: true}
+		var n int64
+		var err error
+		if dismiss {
+			n, err = sc.q.DismissAutomationResult(ctx, sqlc.DismissAutomationResultParams{ID: id, Now: now, UserID: sc.owner()})
+		} else {
+			n, err = sc.q.ReadAutomationResult(ctx, sqlc.ReadAutomationResultParams{ID: id, Now: now, UserID: sc.owner()})
+		}
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return ErrNotFound
+		}
+		sc.changed()
+		return nil
+	})
 }

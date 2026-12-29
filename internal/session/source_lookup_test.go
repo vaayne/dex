@@ -25,7 +25,7 @@ func TestUserWithoutStagingBindingCannotAdmitStagedChannelInput(t *testing.T) {
 		if err := r.service.AcceptMessage(t.Context(), "bot", "telegram:7", source, input); !errors.Is(err, errSessionInvalid) {
 			t.Fatalf("staged input %s: got %v, want invalid input", source, err)
 		}
-		if received, err := r.service.ReceivedSource(t.Context(), source); err != nil || received {
+		if received, err := r.service.ReceivedSource(t.Context(), "bot", source); err != nil || received {
 			t.Fatalf("source %s received=%v err=%v", source, received, err)
 		}
 	}
@@ -62,21 +62,31 @@ func TestUserSourceReceiptBelongsToItsBotBeforeAdmission(t *testing.T) {
 	if err != nil || stored.ID == "" || stored.SessionID == 0 || !stored.Pending {
 		t.Fatalf("stored source=%+v err=%v", stored, err)
 	}
-	// Then another bot cannot use that receipt or its preview reference.
+	if _, err := r.conn.ExecContext(t.Context(), `
+		INSERT INTO users (id,name,role,default_bot_id,created_at)
+			VALUES ('member','Member','user','bot',1);
+		INSERT INTO bots (id,name,model_provider,model_id,owner_id,created_at)
+			VALUES ('other','Other','','','owner',1),('member-bot','Member Bot','','','member',1);
+	`); err != nil {
+		t.Fatal(err)
+	}
+	// A second Bot of the same user can recognize a replay without reading its receipt.
 	if foreign, err := r.service.LookupSource(t.Context(), "other", "owned-source"); !errors.Is(err, ErrNotFound) || foreign.ID != "" {
 		t.Fatalf("foreign source=%+v err=%v", foreign, err)
 	}
-	// Receipt existence is global, but it returns no bot or preview reference.
-	if received, err := r.service.ReceivedSource(t.Context(), "owned-source"); err != nil || !received {
-		t.Fatalf("global source received=%v err=%v", received, err)
+	if received, err := r.service.ReceivedSource(t.Context(), "other", "owned-source"); err != nil || !received {
+		t.Fatalf("same-user replay received=%v err=%v", received, err)
 	}
-	if received, err := r.service.ReceivedSource(t.Context(), "missing"); err != nil || received {
-		t.Fatalf("missing global source received=%v err=%v", received, err)
+	if received, err := r.service.ReceivedSource(t.Context(), "member-bot", "owned-source"); err != nil || received {
+		t.Fatalf("another user can detect the receipt: received=%v err=%v", received, err)
+	}
+	if received, err := r.service.ReceivedSource(t.Context(), "bot", "missing"); err != nil || received {
+		t.Fatalf("missing source received=%v err=%v", received, err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if received, err := r.service.ReceivedSource(ctx, "owned-source"); received || !errors.Is(err, context.Canceled) {
-		t.Fatalf("cancelled global lookup received=%v err=%v", received, err)
+	if received, err := r.service.ReceivedSource(ctx, "bot", "owned-source"); received || !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled source lookup received=%v err=%v", received, err)
 	}
 	if _, err := r.service.LookupSource(ctx, "bot", "owned-source"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled lookup=%v", err)

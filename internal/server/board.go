@@ -5,10 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sync"
-	"sync/atomic"
 	"time"
 
+	"github.com/vaayne/dex/internal/account"
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
@@ -19,17 +18,6 @@ import (
 
 const idleSidebarAge = 7 * 24 * time.Hour
 
-// A request can share only a read that starts after it arrives. Group waiters
-// behind the current read so a change event never receives the previous result.
-type boardReads struct {
-	mu   sync.Mutex
-	next atomic.Pointer[boardRead]
-}
-
-type boardRead struct {
-	result *api.BoardAttention
-}
-
 func (h *handler) GetBoardAttention(ctx context.Context, _ api.GetBoardAttentionRequestObject) (api.GetBoardAttentionResponseObject, error) {
 	out, err := h.boardAttention(ctx)
 	if err != nil {
@@ -39,35 +27,16 @@ func (h *handler) GetBoardAttention(ctx context.Context, _ api.GetBoardAttention
 }
 
 func (h *handler) boardAttention(ctx context.Context) (*api.BoardAttention, error) {
-	g := &h.board
-	batch := g.next.Load()
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if batch != nil && batch.result != nil {
-		return batch.result, nil
-	}
-	// Only callers already waiting on the mutex can use this result.
-	g.next.Store(&boardRead{})
-	result, err := h.readBoard(ctx)
-	if batch != nil && err == nil {
-		batch.result = result
-	}
-	return result, err
-}
-
-func (h *handler) readBoard(ctx context.Context) (*api.BoardAttention, error) {
-	sessions, err := h.Sessions.BoardSessions(ctx)
+	user := cmp.Or(requestUserID(ctx), "owner")
+	sessions, err := h.Sessions.BoardSessions(ctx, user)
 	if err != nil {
 		return nil, err
 	}
-	results, err := h.Automations.Results(ctx, false)
+	results, err := h.Automations.ResultsForUser(ctx, user, false)
 	if err != nil {
 		return nil, err
 	}
-	tasks, err := h.Tasks.WorkTasks(ctx, "", false)
+	tasks, err := h.taskRecords(ctx).WorkTasks(ctx, "", false)
 	if err != nil {
 		return nil, err
 	}
@@ -105,12 +74,12 @@ func (h *handler) readBoard(ctx context.Context) (*api.BoardAttention, error) {
 			CreatedAt: r.CreatedAt, Read: r.Read, RunnerId: r.RunnerID, Cwd: r.Cwd,
 		})
 	}
-	modelChecks := make(map[engine.ModelRef]bool)
+	modelChecks := make(map[boardModel]bool)
 	sources := make([]sessionActivitySource, len(sessions))
 	for i, c := range sessions {
 		sources[i] = sessionActivitySource{owner: c.BotID, Session: c}
 	}
-	list, err := h.Automations.BoardSettings(ctx)
+	list, err := h.Automations.BoardSettings(ctx, user)
 	if err != nil {
 		return nil, err
 	}
@@ -130,7 +99,7 @@ func (h *handler) readBoard(ctx context.Context) (*api.BoardAttention, error) {
 		}
 		out.Automations = append(out.Automations, item)
 	}
-	activeMonitors, err := h.Sessions.ListActiveMonitorCounts(ctx)
+	activeMonitors, err := h.Sessions.ListActiveMonitorCounts(ctx, user)
 	if err != nil {
 		return nil, err
 	}
@@ -181,7 +150,7 @@ func (h *handler) readBoard(ctx context.Context) (*api.BoardAttention, error) {
 		}
 		out.Sessions = append(out.Sessions, item)
 	}
-	held, err := h.Events.ListHeld(ctx)
+	held, err := h.Events.ListUserHeld(ctx, user)
 	if err != nil {
 		return nil, err
 	}
@@ -208,7 +177,12 @@ func sidebarCandidate(c session.Session, state api.SessionActivityState, cutoff 
 	return state != api.SessionActivityStateIdle || c.EndedAt > 0 && c.UpdatedAt >= cutoff
 }
 
-func (h *handler) automationNeedsModel(ctx context.Context, a sqlc.ListBoardAutomationsRow, checked map[engine.ModelRef]bool) (bool, error) {
+type boardModel struct {
+	bot   string
+	model engine.ModelRef
+}
+
+func (h *handler) automationNeedsModel(ctx context.Context, a sqlc.ListBoardAutomationsRow, checked map[boardModel]bool) (bool, error) {
 	primary := engine.ModelRef{Provider: a.ModelProvider, ModelID: a.ModelID}
 	if a.Session == "session" && a.TargetSessionID.Int64 != 0 {
 		if !a.TargetID.Valid {
@@ -223,14 +197,15 @@ func (h *handler) automationNeedsModel(ctx context.Context, a sqlc.ListBoardAuto
 		if model.ModelID == "" {
 			continue
 		}
-		usable, ok := checked[model]
+		key := boardModel{model: model, bot: a.BotID}
+		usable, ok := checked[key]
 		if !ok {
-			err := h.Settings.CheckModel(ctx, model.Provider, model.ModelID)
+			err := account.CheckModel(ctx, sqlc.New(h.AccountDB), accountID(ctx), key.bot, model)
 			usable = err == nil || errors.Is(err, engine.ErrModelsPending)
-			if !usable && !errors.Is(err, settings.ErrInvalid) {
+			if !usable && !errors.Is(err, settings.ErrInvalid) && !errors.Is(err, account.ErrDenied) {
 				return false, err
 			}
-			checked[model] = usable
+			checked[key] = usable
 		}
 		if usable {
 			return false, nil

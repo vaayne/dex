@@ -76,7 +76,76 @@ func TestUserAutomationNotifiesWhenItCannotStart(t *testing.T) {
 	if len(w.tr.noticeEvents[0].Notifications) != 0 {
 		t.Fatalf("Routine alert leaked into Main: %+v", w.tr.noticeEvents)
 	}
+	f.failSend.Store(false)
+	got := f.next(t)
+	if got.ChatID != 42 || !strings.Contains(got.Text, "the bot has no model") {
+		t.Fatalf("wrong Automation alert: %+v", got)
+	}
+}
 
+func TestUserAutomationDoesNotDeliverAnAlertAfterItsChannelAccessChanges(t *testing.T) {
+	t.Parallel()
+	for _, scenario := range []string{"revoked recipient", "rebound channel"} {
+		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
+			// Given a skipped run with a pending Telegram alert.
+			f := newFakeTelegram(t)
+			f.failSend.Store(true)
+			d := startTelegram(t, f, t.TempDir(), 42)
+			d.mainSession(t)
+			d.setModel(t, "")
+			id, _ := createFailureRoutine(t, d, "target", telegramRoutineTarget(t, d))
+			run := d.runNow(t, id)
+			conn := sessionDB(t, d)
+			assertAutomationOutbox(t, conn, run.ID, true)
+			select {
+			case <-f.attempted:
+			case <-time.After(15 * time.Second):
+				t.Fatal("the channel fixture did not see the original delivery attempt")
+			}
+
+			// When the recipient is revoked or the channel is replaced while that alert is pending.
+			const path = "/api/bots/default/channels/telegram"
+			switch scenario {
+			case "revoked recipient":
+				d.must(t, http.MethodPut, path, map[string]any{"allowedUsers": []int64{99}}, nil)
+			case "rebound channel":
+				d.must(t, http.MethodDelete, path, nil, nil)
+				d.must(t, http.MethodPut, path, map[string]any{"token": fakeToken, "allowedUsers": []int64{42}}, nil)
+			}
+			f.failSend.Store(false)
+
+			// A new alert wakes the delivery queue with the previous retry already due.
+			if _, err := conn.ExecContext(t.Context(),
+				"UPDATE outbox_messages SET retry_at = 0 WHERE id = ?", "automation:"+run.ID); err != nil {
+				t.Fatal(err)
+			}
+			target := telegramRoutineTarget(t, d)
+			var current automationInfo
+			d.must(t, http.MethodPost, "/api/bots/default/automations", map[string]any{
+				"name": "Current fixture", "prompt": "check", "timeZone": "UTC", "session": "new",
+				"schedule":     map[string]any{"kind": "daily", "time": "09:00"},
+				"notification": map[string]any{"mode": "target", "targetId": target},
+			}, &current, http.StatusCreated)
+			d.runNow(t, current.ID)
+
+			// Then only the current alert reaches Telegram.
+			peer := int64(42)
+			if scenario == "revoked recipient" {
+				peer = 99
+			}
+			got := f.next(t)
+			if got.ChatID != peer || !strings.HasPrefix(got.Text, "Current fixture: failed") {
+				t.Fatalf("wrong alert after changing the channel: %+v", got)
+			}
+			var delivered sql.NullInt64
+			if err := conn.QueryRowContext(t.Context(),
+				"SELECT delivered_at FROM outbox_messages WHERE id = ?", "automation:"+run.ID,
+			).Scan(&delivered); err != nil || delivered.Valid {
+				t.Fatalf("old alert delivered=%v err=%v", delivered, err)
+			}
+		})
+	}
 }
 
 func assertAutomationOutbox(t *testing.T, conn *sql.DB, runID string, want bool) {

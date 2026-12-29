@@ -44,6 +44,7 @@ type GenerationRequest struct {
 }
 type GenerationHooks struct {
 	BeforeRequest func(context.Context, GenerationRequest, HookAPI) (*GenerationRequest, error)
+	AfterResponse func(context.Context, ai.AssistantMessage, HookAPI) error
 }
 
 type ToolHookCall struct {
@@ -71,6 +72,7 @@ type CompactionDecision struct {
 	Summary string
 }
 type CompactionRequest struct {
+	Reason       durable.CompactionReason
 	Entries      []durable.EntryRecord
 	FirstKept    durable.EntryID
 	Instructions *string

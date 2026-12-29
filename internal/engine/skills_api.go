@@ -296,8 +296,12 @@ func (a *Bots) GetBotSkill(ctx context.Context, botID, name, scopeFilter, file s
 			Truncated:   truncated,
 		}, nil
 	}
+	// Account workspaces expose only their two managed levels.
+	if a.config.ChatClient != nil && scopeFilter == "project" {
+		return SkillDetail{}, ErrItemNotFound
+	}
 	// Resolve the effective winning skill for this Bot (project > agent > dex).
-	if scopeFilter == "" || scopeFilter == "project" {
+	if a.config.ChatClient == nil && (scopeFilter == "" || scopeFilter == "project") {
 		if detail, found, projErr := a.getProjectSkill(ctx, botID, name, hasShared || hasBot, hasShared, file); projErr != nil {
 			return SkillDetail{}, projErr
 		} else if found {

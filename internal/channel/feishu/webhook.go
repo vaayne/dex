@@ -1,6 +1,7 @@
 package feishu
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"net/http"
@@ -88,6 +89,22 @@ func (b *Bot) InboundWebhook() *channel.Webhook {
 			if err != nil || !freshWebhookTime(time.UnixMilli(millis), now) {
 				return channel.WebhookEvent{}, http.StatusBadRequest
 			}
+		}
+		// The receiver needs the event, but does not need its verification credential.
+		var payload map[string]jsontext.Value
+		var header map[string]jsontext.Value
+		if json.Unmarshal(body, &payload) != nil || json.Unmarshal(payload["header"], &header) != nil {
+			return channel.WebhookEvent{}, http.StatusBadRequest
+		}
+		delete(header, "token")
+		delete(payload, "token")
+		payload["header"], err = json.Marshal(header)
+		if err != nil {
+			return channel.WebhookEvent{}, http.StatusBadRequest
+		}
+		body, err = json.Marshal(payload)
+		if err != nil {
+			return channel.WebhookEvent{}, http.StatusBadRequest
 		}
 		return channel.WebhookEvent{ID: event.Header.ID, Payload: body}, http.StatusOK
 	}}

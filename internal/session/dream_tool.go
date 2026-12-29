@@ -16,7 +16,7 @@ func (s *Service) ToolReadDreamMessage(ctx context.Context, caller engine.TaskCo
 		return DreamMessagePage{}, denied
 	}
 	// Only the input of a Dream has the dream source, and only a Dream Session receives it.
-	_, source, err := liveToolSource(ctx, s.q, caller)
+	conv, source, err := liveToolSource(ctx, s.q, caller)
 	if err != nil || source.Source != db.SourceDream || !dream.ContainsMessage(source.Content, args.MessageID) {
 		return DreamMessagePage{}, denied
 	}
@@ -25,7 +25,7 @@ func (s *Service) ToolReadDreamMessage(ctx context.Context, caller engine.TaskCo
 		return DreamMessagePage{}, denied
 	}
 	owner, err := s.q.GetSession(ctx, message.SessionID)
-	if err != nil || owner.BotID != caller.BotID || owner.ParentID.Valid {
+	if err != nil || owner.BotID != conv.BotID || owner.UserID != conv.UserID || message.UserID != conv.UserID || owner.ParentID.Valid {
 		return DreamMessagePage{}, denied
 	}
 	if dreaming, err := InDream(ctx, s.q, owner); err != nil || dreaming {

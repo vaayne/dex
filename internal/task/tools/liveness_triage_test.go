@@ -14,8 +14,8 @@ func TestUserAssigneeMainCanCloseOnAutomationTurn(t *testing.T) {
 	t.Parallel()
 	s, conn := openTools(t)
 	ctx := t.Context()
-	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, content, status, created_at, source, origin)
-		VALUES ('automation', 1, 'close work', 'pending', 1, 'automation', '')`); err != nil {
+	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (user_id, id, session_id, content, status, created_at, source, origin)
+		VALUES ('owner', 'automation', 1, 'close work', 'pending', 1, 'automation', '')`); err != nil {
 		t.Fatal(err)
 	}
 	active, err := s.New(ctx, toolCall("assignee", 1, "user", "held-close"), TaskNewArgs{Title: "Held close", Status: tasksvc.StatusInProgress})
@@ -152,10 +152,10 @@ func TestUserDeliverySessionCannotSetDoneEvenOnUserTurn(t *testing.T) {
 	if _, err := conn.ExecContext(ctx, `UPDATE sessions SET execution_id = ? WHERE id = ?`, execID, sid); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, content, status, created_at, origin, source) VALUES ('delivery-user-turn', ?, 'close it', 'pending', 10, 'web', 'user')`, sid); err != nil {
+	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (user_id, id, session_id, content, status, created_at, origin, source) VALUES ('owner', 'delivery-user-turn', ?, 'close it', 'pending', 10, 'web', 'user')`, sid); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.ExecContext(ctx, `INSERT INTO task_inputs (submission_id, task_id, generation) VALUES ('delivery-user-turn', ?, ?)`, row.ID, row.Generation); err != nil {
+	if _, err := conn.ExecContext(ctx, `INSERT INTO task_inputs (submission_id, task_id, generation, user_id) VALUES ('delivery-user-turn', ?, ?, 'owner')`, row.ID, row.Generation); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Update(ctx, toolCall("assignee", execID, "delivery-user-turn", "user-close-in-delivery"), TaskUpdateArgs{
