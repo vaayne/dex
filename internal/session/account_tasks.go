@@ -18,18 +18,18 @@ import (
 
 // AccountTaskExecution binds the receipt worker to an account's native engine.
 type AccountTaskExecution struct {
-	ToolSource    func(context.Context, *sqlc.Queries, engine.TaskContext) (sqlc.Session, sqlc.Submission, error)
-	Check         func(context.Context, *sqlc.Queries, sqlc.Session, string) (string, error)
-	Submit        func(context.Context, sqlc.Session, engine.Input) (*engine.Submission, error)
-	CheckSession  func(context.Context, *sqlc.Queries, sqlc.Session) error
-	SubmitSession func(context.Context, sqlc.Session, engine.Input) (*engine.Submission, error)
-	Stop          func(context.Context, sqlc.Session) error
-	Clear         func(context.Context, sqlc.Session, string, string) error
-	Compact       func(context.Context, sqlc.Session, string, string, func(context.Context) error) error
-	Continue      func(context.Context, sqlc.Session, string, func()) error
-	Withdraw      func(context.Context, sqlc.Session, string) (engine.Withdrawal, error)
-	Activity      func(context.Context, string, []engine.Ref) map[engine.Ref]engine.Activity
-	MaskVault     func(context.Context, sqlc.Session, string) (string, error)
+	ToolSource      func(context.Context, *sqlc.Queries, engine.TaskContext) (sqlc.Session, sqlc.Submission, error)
+	Check           func(context.Context, *sqlc.Queries, sqlc.Session, string) (string, error)
+	Submit          func(context.Context, sqlc.Session, engine.Input) (*engine.Submission, error)
+	CheckSession    func(context.Context, *sqlc.Queries, sqlc.Session) error
+	SubmitSession   func(context.Context, sqlc.Session, engine.Input) (*engine.Submission, error)
+	Stop            func(context.Context, sqlc.Session) error
+	Clear           func(context.Context, sqlc.Session, string, string) error
+	Compact         func(context.Context, sqlc.Session, string, string, func(context.Context) error) error
+	Continue        func(context.Context, sqlc.Session, string, func()) error
+	Withdraw        func(context.Context, sqlc.Session, string) (engine.Withdrawal, error)
+	Activity        func(context.Context, string, []engine.Ref) map[engine.Ref]engine.Activity
+	MaskVault       func(context.Context, sqlc.Session, string) (string, error)
 	Fork            func(context.Context, sqlc.Session, int64, bool, func(string) (engine.Move, error)) (engine.Ref, bool, error)
 	FollowCLI       func(context.Context, sqlc.Session, string) (*engine.Submission, error)
 	Recover         func(context.Context, string, []engine.Ref, ...engine.RecoveryWithdrawal) error
