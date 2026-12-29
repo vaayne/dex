@@ -3,6 +3,7 @@ package cliproc
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json/jsontext"
@@ -27,7 +28,7 @@ const (
 // RunCLIMCPCommand accepts either the legacy environment or a private file for this launch.
 func RunCLIMCPCommand(ctx context.Context, in io.Reader, out io.Writer, args []string) error {
 	if len(args) == 0 {
-		return RunCLIMCPBridge(ctx, in, out, os.Getenv("DEX_MCP_URL"), os.Getenv("DEX_MCP_TOKEN"))
+		return RunCLIMCPBridgeWithStderr(ctx, in, out, os.Stderr, os.Getenv("DEX_MCP_URL"), os.Getenv("DEX_MCP_TOKEN"))
 	}
 	invalid := errors.New("invalid Dex MCP bridge configuration")
 	if len(args) != 4 || args[0] != "--url" || args[2] != "--token-file" || !filepath.IsAbs(args[3]) {
@@ -45,7 +46,7 @@ func RunCLIMCPCommand(ctx context.Context, in io.Reader, out io.Writer, args []s
 	if err != nil {
 		return invalid
 	}
-	err = RunCLIMCPBridge(ctx, in, out, u.String(), string(data))
+	err = RunCLIMCPBridgeWithStderr(ctx, in, out, os.Stderr, u.String(), string(data))
 	// Keep the transport error without the launch URL.
 	if request, ok := errors.AsType[*url.Error](err); ok {
 		return request.Err
@@ -55,6 +56,12 @@ func RunCLIMCPCommand(ctx context.Context, in io.Reader, out io.Writer, args []s
 
 // RunCLIMCPBridge relays stdio MCP messages to the HTTP endpoint for this turn.
 func RunCLIMCPBridge(ctx context.Context, in io.Reader, out io.Writer, endpoint, token string) error {
+	return RunCLIMCPBridgeWithStderr(ctx, in, out, nil, endpoint, token)
+}
+
+// RunCLIMCPBridgeWithStderr relays stdio MCP messages to the HTTP endpoint and writes
+// safe, token-free diagnostics to errOut when non-nil.
+func RunCLIMCPBridgeWithStderr(ctx context.Context, in io.Reader, out, errOut io.Writer, endpoint, token string) error {
 	if endpoint == "" || !strings.HasPrefix(token, CLIMCPTokenPrefix) {
 		return errors.New("the Dex MCP bridge requires a URL and a turn token")
 	}
@@ -67,10 +74,11 @@ func RunCLIMCPBridge(ctx context.Context, in io.Reader, out io.Writer, endpoint,
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var (
-		wg       sync.WaitGroup
-		mu       sync.Mutex // guards version, firstErr and writes to out
-		version  string
-		firstErr error
+		wg          sync.WaitGroup
+		mu          sync.Mutex // guards version, initialized, firstErr, and writes to out/errOut
+		version     string
+		initialized bool
+		firstErr    error
 	)
 	// fail records the first fatal error and cancels the other requests.
 	fail := func(err error) {
@@ -93,49 +101,112 @@ func RunCLIMCPBridge(ctx context.Context, in io.Reader, out io.Writer, endpoint,
 			cancel()
 		}
 	}
+	logDiag := func(phase, kind string, status int, method string, cause error) {
+		if errOut == nil {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if cause != nil {
+			_, _ = fmt.Fprintf(errOut, "dex cli-mcp-bridge: phase=%s kind=%s status=%d method=%s err=%q\n",
+				phase, kind, status, cmp.Or(method, "unknown"), cause.Error())
+			return
+		}
+		_, _ = fmt.Fprintf(errOut, "dex cli-mcp-bridge: phase=%s kind=%s status=%d method=%s\n",
+			phase, kind, status, cmp.Or(method, "unknown"))
+	}
 	// Each message runs on its own goroutine, so a slow tool call does not delay other calls.
 	send := func(line []byte) {
-		defer wg.Done()
+		reqMeta := parseRequestMeta(line)
+		isInitMethod := reqMeta.method == "initialize" || reqMeta.method == "server/discover"
+		mu.Lock()
+		known := version
+		wasInitialized := initialized
+		mu.Unlock()
+		phase := "request"
+		if isInitMethod || !wasInitialized {
+			phase = "initialization"
+		}
+		handleFailure := func(kind string, status int, cause error) {
+			if request, ok := errors.AsType[*url.Error](cause); ok {
+				cause = request.Err
+			}
+			var safeMsg string
+			var wrapped error
+			switch kind {
+			case "empty_response":
+				safeMsg = fmt.Sprintf("Dex MCP bridge %s returned empty HTTP %d response", phase, status)
+				wrapped = errors.New(safeMsg)
+			case "invalid_json":
+				safeMsg = fmt.Sprintf("Dex MCP bridge %s returned invalid JSON-RPC HTTP %d response", phase, status)
+				wrapped = errors.New(safeMsg)
+			case "http_status":
+				safeMsg = fmt.Sprintf("Dex MCP bridge %s returned HTTP %d", phase, status)
+				wrapped = errors.New(safeMsg)
+			default:
+				safeMsg = fmt.Sprintf("Dex MCP bridge %s transport error", phase)
+				if cause != nil {
+					wrapped = fmt.Errorf("%s: %w", safeMsg, cause)
+				} else {
+					wrapped = errors.New(safeMsg)
+				}
+			}
+			logDiag(phase, kind, status, reqMeta.method, cause)
+			// After initialization succeeds, return a JSON-RPC error for this request without
+			// replaying it or killing the bridge, so the warm CLI recovers when the link returns.
+			mu.Lock()
+			alive := initialized
+			mu.Unlock()
+			if alive && !isInitMethod {
+				if ctx.Err() != nil {
+					return
+				}
+				if reqMeta.hasID {
+					if reply, err := marshalJSONRPCError(reqMeta.id, safeMsg); err == nil {
+						write(reply)
+					}
+				}
+				return
+			}
+			fail(wrapped)
+		}
+
 		//nolint:gosec // G704: the trusted CLI launcher selects the endpoint before any MCP input.
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(line))
 		if err != nil {
-			fail(err)
+			handleFailure("transport_error", 0, err)
 			return
 		}
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("Accept", "application/json, text/event-stream")
 		req.Header.Set("Content-Type", "application/json")
-		method, metaVersion, name, named := requestHeaders(line)
-		mu.Lock()
-		known := version
-		mu.Unlock()
-		if metaVersion != "" {
+		if reqMeta.metaVersion != "" {
 			// MCP 2026-07-28 requests (such as the server/discover probe of Codex and
 			// Antigravity) carry their own version, and the header must match it.
-			req.Header.Set("MCP-Protocol-Version", metaVersion)
+			req.Header.Set("MCP-Protocol-Version", reqMeta.metaVersion)
 		} else if known != "" {
 			req.Header.Set("MCP-Protocol-Version", known)
 		}
-		if method != "" {
+		if reqMeta.method != "" {
 			// Required from MCP 2026-07-28. Older versions ignore it.
-			req.Header.Set("Mcp-Method", method)
+			req.Header.Set("Mcp-Method", reqMeta.method)
 		}
-		if named {
+		if reqMeta.named {
 			// Required from MCP 2026-07-28 for tools/call, prompts/get and resources/read.
 			// The bridge does not send Mcp-Param-* headers: no Dex tool declares
 			// x-mcp-header. Add them if a Dex tool starts to declare one.
-			req.Header.Set("Mcp-Name", headerValue(name))
+			req.Header.Set("Mcp-Name", headerValue(reqMeta.name))
 		}
 		//nolint:gosec // G704: only the launch endpoint is used. Redirects and proxies are disabled.
 		resp, err := client.Do(req)
 		if err != nil {
-			fail(err)
+			handleFailure("transport_error", 0, err)
 			return
 		}
 		body, err := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
 		if err != nil {
-			fail(err)
+			handleFailure("transport_error", 0, err)
 			return
 		}
 		switch resp.StatusCode {
@@ -150,34 +221,39 @@ func RunCLIMCPBridge(ctx context.Context, in io.Reader, out io.Writer, endpoint,
 				write(compact)
 				return
 			}
-			fail(fmt.Errorf("MCP bridge request returned HTTP %d", resp.StatusCode))
+			handleFailure("http_status", resp.StatusCode, nil)
 			return
 		default:
-			fail(fmt.Errorf("MCP bridge request returned HTTP %d", resp.StatusCode))
+			handleFailure("http_status", resp.StatusCode, nil)
 			return
 		}
-		// MCP clients wait for the initialize reply before they send other requests,
-		// so the version is set before any request that needs it.
-		mu.Lock()
-		needVersion := version == ""
-		mu.Unlock()
-		if needVersion {
-			var init struct {
-				Result struct {
-					ProtocolVersion string `json:"protocolVersion"`
-				} `json:"result"`
+		trimmed := bytes.TrimSpace(body)
+		if len(trimmed) == 0 {
+			handleFailure("empty_response", resp.StatusCode, nil)
+			return
+		}
+		var envelope struct {
+			JSONRPC string         `json:"jsonrpc"`
+			Result  jsontext.Value `json:"result"`
+			Error   jsontext.Value `json:"error"`
+		}
+		if err := json.Unmarshal(trimmed, &envelope); err != nil || envelope.JSONRPC != "2.0" || (len(envelope.Result) == 0 && len(envelope.Error) == 0) {
+			handleFailure("invalid_json", resp.StatusCode, nil)
+			return
+		}
+		if len(envelope.Result) > 0 && string(envelope.Result) != "null" {
+			var initResult struct {
+				ProtocolVersion string `json:"protocolVersion"`
 			}
-			if err := json.Unmarshal(body, &init); err != nil {
-				fail(fmt.Errorf("read Dex MCP initialization: %w", err))
-				return
-			}
+			_ = json.Unmarshal(envelope.Result, &initResult)
 			mu.Lock()
-			if version == "" {
-				version = init.Result.ProtocolVersion
+			initialized = true
+			if version == "" && initResult.ProtocolVersion != "" {
+				version = initResult.ProtocolVersion
 			}
 			mu.Unlock()
 		}
-		write(bytes.TrimSpace(body))
+		write(trimmed)
 	}
 
 	// Read stdin on its own goroutine so that a fatal error ends the bridge
@@ -187,8 +263,8 @@ func RunCLIMCPBridge(ctx context.Context, in io.Reader, out io.Writer, endpoint,
 		lines := bufio.NewScanner(in)
 		lines.Buffer(make([]byte, 4096), CLIMCPMessageLimit)
 		for lines.Scan() && ctx.Err() == nil {
-			wg.Add(1)
-			go send(bytes.Clone(lines.Bytes()))
+			line := bytes.Clone(lines.Bytes())
+			wg.Go(func() { send(line) })
 		}
 		scanned <- lines.Err()
 	}()
@@ -210,6 +286,32 @@ func RunCLIMCPBridge(ctx context.Context, in io.Reader, out io.Writer, endpoint,
 	return ctx.Err()
 }
 
+type bridgeRequestMeta struct {
+	id          jsontext.Value
+	hasID       bool
+	method      string
+	metaVersion string
+	name        string
+	named       bool
+}
+
+func marshalJSONRPCError(id jsontext.Value, message string) ([]byte, error) {
+	type errBody struct {
+		Code    int    `json:"code"`
+		Message string `json:"message"`
+	}
+	type errReply struct {
+		JSONRPC string         `json:"jsonrpc"`
+		ID      jsontext.Value `json:"id"`
+		Error   errBody        `json:"error"`
+	}
+	return json.Marshal(errReply{
+		JSONRPC: "2.0",
+		ID:      id,
+		Error:   errBody{Code: -32000, Message: message},
+	})
+}
+
 func jsonRPCErrorLine(body []byte) ([]byte, bool) {
 	var msg struct {
 		JSONRPC string         `json:"jsonrpc"`
@@ -225,12 +327,13 @@ func jsonRPCErrorLine(body []byte) ([]byte, bool) {
 	return []byte(compact), true
 }
 
-// requestHeaders reads the values that the Streamable HTTP transport repeats in headers.
-// named reports whether the method requires an Mcp-Name header.
+// parseRequestMeta reads the values that the Streamable HTTP transport repeats in headers,
+// plus the JSON-RPC request ID for safe post-initialization error replies.
 // A message that is not a JSON-RPC object, such as a batch, returns empty values.
-func requestHeaders(line []byte) (method, metaVersion, name string, named bool) {
+func parseRequestMeta(line []byte) bridgeRequestMeta {
 	var msg struct {
-		Method string `json:"method"`
+		ID     jsontext.Value `json:"id"`
+		Method string         `json:"method"`
 		Params struct {
 			Name string `json:"name"`
 			URI  string `json:"uri"`
@@ -240,15 +343,23 @@ func requestHeaders(line []byte) (method, metaVersion, name string, named bool) 
 		} `json:"params"`
 	}
 	if json.Unmarshal(line, &msg) != nil {
-		return "", "", "", false
+		return bridgeRequestMeta{}
+	}
+	meta := bridgeRequestMeta{
+		method:      msg.Method,
+		metaVersion: msg.Params.Meta.ProtocolVersion,
+	}
+	if len(msg.ID) > 0 && string(msg.ID) != "null" {
+		meta.id = msg.ID
+		meta.hasID = true
 	}
 	switch msg.Method {
 	case "tools/call", "prompts/get":
-		name, named = msg.Params.Name, true
+		meta.name, meta.named = msg.Params.Name, true
 	case "resources/read":
-		name, named = msg.Params.URI, true
+		meta.name, meta.named = msg.Params.URI, true
 	}
-	return msg.Method, msg.Params.Meta.ProtocolVersion, name, named
+	return meta
 }
 
 // headerValue encodes a value as =?base64?...?= when it cannot travel as a plain

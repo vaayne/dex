@@ -82,6 +82,7 @@ type dexOARHandle struct {
 	openedCaps  dexoar.OpenedCapabilities
 	active      bool
 	independent bool // Protected by the pool lock.
+	mcpReady    bool
 	inputMu     sync.Mutex
 	idleTimer   *time.Timer
 	cleanup     func()
@@ -384,6 +385,19 @@ func (p *dexOARPool) evictIfIdle(ctx context.Context, ref Ref, target *dexOARHan
 	_ = target.close(ctx)
 }
 
+func (p *dexOARPool) evictIdle(ctx context.Context, ref Ref) {
+	p.mu.Lock()
+	h := p.handles[ref]
+	if h == nil || h.active {
+		p.mu.Unlock()
+		return
+	}
+	h.stopIdleTimer()
+	delete(p.handles, ref)
+	p.mu.Unlock()
+	_ = h.close(ctx)
+}
+
 func (p *dexOARPool) evictMatching(ctx context.Context, match func(Ref, *dexOARHandle) bool, closePool bool) {
 	var stale []*dexOARHandle
 	p.mu.Lock()
@@ -416,7 +430,7 @@ func (p *dexOARPool) bridgeToken(ref Ref, command, url string) string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	h := p.handles[ref]
-	if h == nil || h.active {
+	if h == nil || h.active || !h.mcpReady {
 		return ""
 	}
 	if h.fp.bridgeCommand == command && h.fp.bridgeURL == url && h.fp.bridgeToken != "" {
@@ -477,6 +491,12 @@ func (a *Bots) dexOARBridgeToken(ref Ref, command, url string) string {
 		return pool.bridgeToken(ref, command, url)
 	}
 	return ""
+}
+
+func (a *Bots) evictDexOARSession(ctx context.Context, ref Ref) {
+	if pool := a.existingDexOARPool(); pool != nil {
+		pool.evictIdle(ctx, ref)
+	}
 }
 
 func (a *Bots) evictDexOARBot(ctx context.Context, botID string) {

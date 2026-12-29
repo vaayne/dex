@@ -1099,6 +1099,7 @@ func (a *Bots) stopSession(ctx context.Context, ref Ref, conversation harness.Co
 	if _, err := conversation.Abort(bounded, &durable.ConversationAbortOptions{Background: true}); err != nil {
 		return err
 	}
+	a.evictDexOARSession(bounded, ref)
 	return a.dropQueuedSummaries(bounded, ref, conversation)
 }
 

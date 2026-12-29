@@ -267,6 +267,17 @@ turn. Use a trusted CLI account and Runner. Dex removes the directory after
 each launch and revokes the grant when the turn ends or stops. A disconnect
 or crash can leave a file behind. A saved path cannot restore a revoked grant.
 
+Dex keeps a warm `dex-oar` handle with a configured MCP bridge only after that
+handle completes at least one authorized 2xx MCP request. If MCP initialization
+fails during a turn (for example, an empty HTTP 200 from a reverse proxy, HTTP
+401, or a transport disconnect), Dex evicts and closes the warm handle at turn
+end while keeping the saved external session ID. The next turn opens a fresh
+handle with `resume` and a new turn token so history stays intact. Session Stop
+also evicts any idle warm handle. After initialization succeeds, `cli-mcp-bridge`
+returns a JSON-RPC error on per-request HTTP, empty-200, or transport failures
+without replaying the request or exiting, and writes token-free diagnostics to
+stderr.
+
 For a workdir on another Runner, Dex gives the CLI the Session Runner ID
 and workdir path. Use the four `runner_*` tools without `runnerId`. They then
 work in the workdir. Native CLI tools still run on the provider Runner. If OAR

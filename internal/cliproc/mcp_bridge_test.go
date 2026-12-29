@@ -331,3 +331,186 @@ func runBridgeLikeClient(t *testing.T, url, calls string) string {
 	}
 	return output.String()
 }
+
+func TestUserRecoversBridgeAfterPostInitFailuresWithoutReplay(t *testing.T) {
+	t.Parallel()
+	// Given an MCP server behind a controllable proxy that can fail with empty 200, 401, or disconnect.
+	const secretToken = cliproc.CLIMCPTokenPrefix + "super-secret-token-value-1234567890"
+	const secretBody = "secret-upstream-body-leak-check"
+	server := mcp.NewServer(&mcp.Implementation{Name: "dex", Version: "1"}, &mcp.ServerOptions{
+		SupportedProtocolVersions: []string{"2025-11-25"},
+	})
+	var sideEffectCalls int
+	var callsMu sync.Mutex
+	server.AddTool(&mcp.Tool{
+		Name:        "read_note",
+		Description: "Read a note.",
+		InputSchema: map[string]any{"type": "object"},
+	}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "note-ok"}}}, nil
+	})
+	server.AddTool(&mcp.Tool{
+		Name:        "mutate_note",
+		Description: "Side-effecting tool.",
+		InputSchema: map[string]any{"type": "object"},
+	}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		callsMu.Lock()
+		sideEffectCalls++
+		callsMu.Unlock()
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "mutated"}}}, nil
+	})
+	mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{
+		Stateless: true, JSONResponse: true, DisableLocalhostProtection: true,
+	})
+
+	var modeMu sync.Mutex
+	mode := "ok"
+	var toolCallAttempts int
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		modeMu.Lock()
+		m := mode
+		if r.Header.Get("Mcp-Method") == "tools/call" {
+			toolCallAttempts++
+		}
+		modeMu.Unlock()
+		switch m {
+		case "empty200":
+			w.WriteHeader(http.StatusOK)
+		case "401":
+			http.Error(w, secretBody, http.StatusUnauthorized)
+		case "hijack_close":
+			if hj, ok := w.(http.Hijacker); ok {
+				if conn, _, err := hj.Hijack(); err == nil {
+					_ = conn.Close()
+					return
+				}
+			}
+			w.WriteHeader(http.StatusBadGateway)
+		default:
+			mcpHandler.ServeHTTP(w, r)
+		}
+	}))
+	defer proxy.Close()
+
+	// When initialize receives an empty HTTP 200 (incident #473), the bridge fails with a safe, specific error.
+	modeMu.Lock()
+	mode = "empty200"
+	modeMu.Unlock()
+	var initOut, initLog strings.Builder
+	initErr := cliproc.RunCLIMCPBridgeWithStderr(t.Context(),
+		strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`+"\n"),
+		&initOut, &initLog, proxy.URL+"/secret-path", secretToken)
+	if initErr == nil {
+		t.Fatal("expected initialization failure on empty HTTP 200")
+	}
+	if !strings.Contains(initErr.Error(), "initialization") || !strings.Contains(initErr.Error(), "empty HTTP 200") {
+		t.Fatalf("expected initialization + empty HTTP 200 diagnostic, got: %v", initErr)
+	}
+	if strings.Contains(initErr.Error(), secretToken) || strings.Contains(initErr.Error(), "secret-path") || strings.Contains(initErr.Error(), secretBody) {
+		t.Fatalf("bridge error leaked sensitive data: %v", initErr)
+	}
+	if !strings.Contains(initLog.String(), "phase=initialization") || !strings.Contains(initLog.String(), "kind=empty_response") || !strings.Contains(initLog.String(), "status=200") {
+		t.Fatalf("expected structured init empty-200 log, got: %q", initLog.String())
+	}
+	if strings.Contains(initLog.String(), secretToken) || strings.Contains(initLog.String(), "secret-path") || strings.Contains(initLog.String(), secretBody) {
+		t.Fatalf("bridge init log leaked sensitive data: %q", initLog.String())
+	}
+	if initOut.Len() != 0 {
+		t.Fatalf("expected no stdout on failed initialize, got %q", initOut.String())
+	}
+
+	// When the bridge initializes cleanly and then encounters empty 200, 401, and disconnect on subsequent requests,
+	// it returns JSON-RPC errors without replaying calls, and recovers on the same bridge once the proxy is healthy.
+	modeMu.Lock()
+	mode = "ok"
+	toolCallAttempts = 0
+	modeMu.Unlock()
+
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	var bridgeLog strings.Builder
+	done := make(chan error, 1)
+	go func() {
+		err := cliproc.RunCLIMCPBridgeWithStderr(t.Context(), inR, outW, &bridgeLog, proxy.URL+"/secret-path", secretToken)
+		_ = outW.Close()
+		done <- err
+	}()
+	replies := bufio.NewReader(outR)
+	sendAndRead := func(req string) string {
+		t.Helper()
+		if _, err := io.WriteString(inW, req+"\n"); err != nil {
+			t.Fatalf("write request: %v", err)
+		}
+		line, err := replies.ReadString('\n')
+		if err != nil {
+			t.Fatalf("read reply for %s: %v", req, err)
+		}
+		return strings.TrimSpace(line)
+	}
+
+	initReply := sendAndRead(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`)
+	if !strings.Contains(initReply, `"protocolVersion":"2025-11-25"`) {
+		t.Fatalf("unexpected initialize reply: %s", initReply)
+	}
+	_, _ = io.WriteString(inW, `{"jsonrpc":"2.0","method":"notifications/initialized","params":{}}`+"\n")
+
+	for i, tc := range []struct {
+		mode     string
+		wantText string
+	}{
+		{"empty200", "empty HTTP 200"},
+		{"401", "HTTP 401"},
+		{"hijack_close", "transport"},
+	} {
+		modeMu.Lock()
+		mode = tc.mode
+		before := toolCallAttempts
+		modeMu.Unlock()
+		reqID := i + 2
+		reply := sendAndRead(fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"mutate_note","arguments":{}}}`, reqID))
+		if !strings.Contains(reply, `"error"`) || !strings.Contains(reply, tc.wantText) {
+			t.Fatalf("mode %s: expected JSON-RPC error containing %q, got %s", tc.mode, tc.wantText, reply)
+		}
+		if strings.Contains(reply, secretToken) || strings.Contains(reply, "secret-path") || strings.Contains(reply, secretBody) {
+			t.Fatalf("mode %s: JSON-RPC error leaked sensitive data: %s", tc.mode, reply)
+		}
+		modeMu.Lock()
+		delta := toolCallAttempts - before
+		modeMu.Unlock()
+		if delta != 1 {
+			t.Fatalf("mode %s: expected exactly 1 attempt (no replay), got %d", tc.mode, delta)
+		}
+	}
+	callsMu.Lock()
+	if sideEffectCalls != 0 {
+		t.Fatalf("failed calls must not have executed side effects, got %d", sideEffectCalls)
+	}
+	callsMu.Unlock()
+
+	// Then once the proxy recovers, the same bridge lists tools and runs a read-only call cleanly.
+	modeMu.Lock()
+	mode = "ok"
+	modeMu.Unlock()
+	listReply := sendAndRead(`{"jsonrpc":"2.0","id":10,"method":"tools/list","params":{}}`)
+	if !strings.Contains(listReply, `"read_note"`) {
+		t.Fatalf("expected read_note after recovery, got %s", listReply)
+	}
+	callReply := sendAndRead(`{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"read_note","arguments":{}}}`)
+	if !strings.Contains(callReply, `"note-ok"`) {
+		t.Fatalf("expected note-ok after recovery, got %s", callReply)
+	}
+
+	_ = inW.Close()
+	if err := <-done; err != nil {
+		t.Fatalf("bridge exited with error after recovery: %v", err)
+	}
+	logs := bridgeLog.String()
+	for _, want := range []string{"phase=request kind=empty_response status=200", "phase=request kind=http_status status=401", "phase=request kind=transport_error status=0"} {
+		if !strings.Contains(logs, want) {
+			t.Fatalf("bridge stderr logs missing %q:\n%s", want, logs)
+		}
+	}
+	if strings.Contains(logs, secretToken) || strings.Contains(logs, "secret-path") || strings.Contains(logs, secretBody) {
+		t.Fatalf("bridge stderr logs leaked sensitive data:\n%s", logs)
+	}
+}

@@ -523,12 +523,13 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 		}
 
 		handle = &dexOARHandle{
-			api:     api,
-			conn:    conn,
-			fp:      fp,
-			model:   target.Model.ModelID,
-			effort:  effort,
-			cleanup: sessionCleanup,
+			api:      api,
+			conn:     conn,
+			fp:       fp,
+			model:    target.Model.ModelID,
+			effort:   effort,
+			mcpReady: mode == "",
+			cleanup:  sessionCleanup,
 		}
 		handle.setEventSink(sink)
 
@@ -586,9 +587,16 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 			h.OnLiveChange()
 		}
 		handle.runTurnCleanups()
+		if mode != "" && b.bridge != nil && b.bridge.used != nil && b.bridge.used() {
+			handle.mcpReady = true
+		}
 		if failure == "" && run.failed == "" && run.finished && pool != nil {
-			pool.releaseIdle(ctx, p.Request.Ref, handle)
-			return
+			if handle.mcpReady {
+				pool.releaseIdle(ctx, p.Request.Ref, handle)
+				return
+			}
+			slog.WarnContext(ctx, "evict OAR session without healthy MCP bridge",
+				"provider", target.Model.Provider, "runner", fp.runnerID, "reused", reused)
 		}
 		if ctx.Err() != nil {
 			abortCtx, abortCancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
