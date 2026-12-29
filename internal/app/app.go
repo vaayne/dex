@@ -10,7 +10,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -54,10 +53,9 @@ const DefaultBotID = "default"
 
 // Config configures an App.
 type Config struct {
-	ListenAddr netip.AddrPort
-	DataDir    string
-	Home       string
-	ToolEnv    map[string]string
+	DataDir string
+	Home    string
+	ToolEnv map[string]string
 	// LoginEnv captures the login shell environment for tools, started from ToolEnv; nil keeps
 	// ToolEnv.
 	LoginEnv  func(ctx context.Context, base map[string]string) (map[string]string, error)
@@ -313,7 +311,6 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			artifactTools := sessions.ArtifactTools()
 			botHandlers := botTools.Handlers()
 			optional := []*engine.Extension{
-				prefs.PreviewTools(id, rt.CLITools, sessions),
 				session.FrontDeskExtension(rt.CLITools), session.OutboxExtension(id, rt.CLITools, outbox), session.ChildOutboxExtension(id, rt.CLITools, outbox),
 				session.AskUserExtension(id, rt.CLITools, sessions.ToolAskUser), bot.ReadExtension(id, rt.CLITools, botHandlers), bot.ManageExtension(id, rt.CLITools, botHandlers), prefs.ProviderTools(id, rt.CLITools, sessions),
 			}
@@ -467,9 +464,6 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		channels.Set("telegram", telegram.New(*config, channels)) //nolint:contextcheck // Manager owns the app lifetime, not the settings request.
 	}
 	prefs = settings.New(conn, native.Catalog, native, envs)
-	if err := prefs.LoadPreview(runCtx, cfg.ListenAddr, cfg.Token != "" || cfg.RequireToken); err != nil {
-		return nil, err
-	}
 	prefs.Changes = changes
 	if err := prefs.ApplyOnePassword(ctx); err != nil {
 		return nil, err

@@ -460,13 +460,6 @@ test("Tailcat keeps the install command private and explains an offline machine"
   }
 });
 
-test("preview setup requires token authentication", async ({ app, screen }) => {
-  await app.open("/settings/runners");
-  await screen.getByText("HTTPS previews", { exact: true }).tap();
-  await expect(screen.getByText("Previews unavailable")).toBeVisible();
-  await expect(screen.getByLabel("Preview domain")).toHaveCount(0);
-});
-
 test("compares Local resources and returns focus after refresh", async ({ app, browser, screen }) => {
   await browser.setViewport({ width: 390, height: 844 });
   await app.open("/settings/runners");

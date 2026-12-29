@@ -359,92 +359,135 @@ A connection can execute up to 16 operations at a time. These operations share t
 write or rename to finish before starting work that depends on it. A file transfer is limited to
 16 MiB. Use an SSH Machine when you need larger transfers.
 
-## Preview a development service
+## Access a service on a Runner
 
-An Owner can ask a Bot, including a Connected
-CLI, to preview an HTTP service on the current Runner. For example, ask
-“Show me the app on port 5173.” To select another Runner, ask “Show me port
-3000 on Laptop for 60 minutes.” Only Local and connected Outbound Machines
-support previews. Update Dex and the source agent first.
+Dex no longer includes a built-in HTTP preview proxy or `expose` tool.
+Built-in Tailcat in `dex-agent` is a control-plane transport only: the Runner
+dials Dex, and `dex-agent` rejects combining HTTPS `Origin` and `Tailcat` in
+the same `device.json`.
 
-The Bot returns a URL, an ID and an expiration time. The default lifetime is
-30 minutes. You can select 60 minutes at creation. Visits do not extend it.
-Ask the same Bot to close the preview early. If the Machine disconnects,
-authorize a new preview after it reconnects.
+Keep Dex on HTTPS and use an independent, private-by-default tunnel tool to
+reach an internal HTTP service on a Runner. Never publish a development
+service to the public internet automatically.
 
-### Open a preview on the Dex host
+### Option 1: Standalone `tailcat` CLI (independent of Dex HTTPS)
 
-If Dex listens on loopback without authentication or a saved preview domain,
-open the Bot's `http://127.0.0.1:<port>` link on the machine that runs Dex.
-You need no domain, certificate, login or second agent. Dex opens a separate
-loopback port for each preview. When the preview ends, Dex closes the port
-and disconnects active HTTP requests and WebSockets.
+Run the upstream [`tailcat`](https://github.com/tailscale/tailcat) CLI on the
+Runner while `dex-agent` keeps its HTTPS control connection to Dex. The
+viewing device needs the `tailcat` CLI client (a plain browser cannot dial a
+`tc...` address directly).
 
-Use only trusted services and a trusted machine. Other local processes can
-open the link. Browsers share cookies across ports on the same host. Dex
-filters cookies from proxied requests and responses, but page scripts can
-read or change cookies without `HttpOnly` on `127.0.0.1`.
+1. On the viewing device, generate the default client identity key once:
 
-### Open an HTTPS preview
-
-If Dex requires authentication or listens outside loopback, previews are
-off until an administrator configures a domain. This includes a loopback
-listener behind a reverse proxy. Always enable authentication on that
-listener. If you remove authentication with a saved domain, Dex refuses
-to start. Restore authentication and follow the removal steps below.
-
-Open the HTTPS link from the Bot. If necessary, sign in on the **Dex console**
-in the same browser profile and select **Retry**. Never enter your Dex token
-on a preview site. The link alone cannot grant access. Anyone with access to
-the same Dex console and the link can open the site.
-
-### Configure the administrator domain
-
-1. [Deploy the HTTPS console](../README.md#deploy-an-https-entry-point) with
-   `--require-token`. Allow only the expected console host. Keep the Dex
-   listener on loopback. Use a dedicated preview domain such as
-   `preview.example.org` for a console at `dex.example.net`. Use a different
-   registered domain to avoid shared parent cookies. Neither host can be
-   equal to or below the other.
-2. Prepare a wildcard DNS record for `*.preview.example.org` and a matching
-   certificate. Use the same public HTTPS port as the console. Do not route
-   the wildcard to Dex yet.
-3. In **Settings → Runners → HTTPS previews**, save `preview.example.org`.
-   Use the exact public console URL. Dex pins its HTTPS origin. The domain
-   field takes no scheme, wildcard, port or path. Open Bots reload tools
-   when idle. Start a new turn after the reload.
-4. Enable the wildcard route on the same proxy. Preserve Host, the request
-   path, Origin, Fetch Metadata and WebSocket upgrades. Remove untrusted
-   forwarded headers. Disable caching. Never log bodies, cookies, credentials
-   or authorization responses. For example, with a certificate you manage,
-   add this Caddy site next to the console site.
-
-   ```caddyfile
-   *.preview.example.org {
-       tls /etc/caddy/preview.crt /etc/caddy/preview.key
-       reverse_proxy 127.0.0.1:8787
-   }
+   ```sh
+   tailcat genkey --client --key=client-default
    ```
 
-5. Check that `https://unknown.preview.example.org/api/health` returns 404.
-   Ask the Bot for a preview. A browser without a Dex session must get a
-   sign-in prompt on the console. A direct API request without a preview
-   cookie returns 401. If you see the console on a preview host, remove
-   the route immediately. Check Host preservation and the domain setting.
-   For 502, check the source port and that the service accepts HTTP on
-   `127.0.0.1`. For a failed live update, check WebSocket forwarding and
-   the development server's client URL.
+   This saves `~/.config/tailcat/keys/client-default.private.json`, which
+   `tailcat forward` and `tailcat browse` use automatically (if you choose
+   another key name, pass `--key=<name>` on the client commands). Copy the
+   printed `nodekey:...` public key.
 
-**Before changing or clearing the domain**, remove the wildcard route and
-verify the old hosts cannot reach Dex. Then save the new domain or clear
-the field and select **Disable**. Do this before a downgrade or removal
-of token authentication. Without the setting, Dex serves its normal console.
+2. On the Runner, serve only the target loopback port and restrict access to
+   that client key:
 
-### Limits for both modes
+   ```sh
+   tailcat serve --allow=nodekey:<viewer-public-key> 5173
+   ```
 
-Use only trusted development services. Do not expose a proxy, control
-interface or credential service. Dex forwards HTTP to one IPv4 loopback
-port. It does not forward cookies or Authorization, accept upstream cookies,
-or support service workers. Use root-relative assets and the preview host
-for WebSockets. The proxy rewrites redirects to the selected local HTTP
-port. It does not rewrite HTML, scripts or arbitrary external redirects.
+   The printed `tc...` address contains a WireGuard pre-shared key. Treat it
+   as a secret: share it only over a private channel, and never commit, log,
+   or publish it publicly (including public chats, issues, or DNS TXT records).
+
+3. On the viewing device, forward the port to loopback and open it locally:
+
+   ```sh
+   tailcat forward <tc-address> 0:5173
+   # or: tailcat browse <tc-address> (for port 80)
+   ```
+
+4. Stop `tailcat serve` (Ctrl-C) on the Runner when done. The forwarded port
+   becomes unreachable immediately while Dex stays online over HTTPS.
+
+### Option 2: Tailscale Serve (browser-native private HTTPS)
+
+If both the Runner and the viewing device are on the same tailnet, expose the
+loopback port privately with Tailscale Serve. The viewing device needs the
+Tailscale client, not `tailcat`, and opens the `https://<machine>.<tailnet>.ts.net:<port>`
+URL directly in a browser.
+
+Check existing mappings and choose an unused HTTPS port. The examples below
+use `8443`. Use the same port when you turn off the mapping:
+
+```sh
+tailscale serve status
+tailscale serve --bg --https=8443 http://127.0.0.1:5173
+```
+
+Turn off only that port when done (avoid `tailscale serve reset` if other
+services share the host):
+
+```sh
+tailscale serve --bg --https=8443 off
+```
+
+Do not use `tailscale funnel` for development services. Funnel publishes the
+service to the public internet.
+
+### Option 3: Cloudflare Tunnel with Cloudflare Access
+
+If the viewing device cannot install Tailscale or `tailcat`, use a named
+`cloudflared tunnel` protected by a Cloudflare Access policy. Do not use
+unauthenticated Quick Tunnels (`trycloudflare.com`), which are public.
+
+### Decommission a legacy wildcard preview proxy before upgrading
+
+If an earlier Dex deployment routed `*.preview.example.org` to Dex for HTTPS
+previews, lock down the edge proxy **before** removing DNS or upgrading Dex.
+After this removal, Dex no longer intercepts preview hosts, so an active
+wildcard route or catch-all virtual host pointed at Dex would route those
+hosts to the normal Dex console handler.
+
+1. On your reverse proxy or edge (Caddy, nginx, or CDN), explicitly allow
+   **only** the exact primary console Host (for example, `dex.example.net`),
+   remove the `*.preview.example.org` route, and ensure any unmatched or
+   wildcard Host is rejected at the edge rather than forwarded to Dex's
+   loopback upstream. Reload the proxy.
+2. While DNS still resolves (or using `curl --resolve test.preview.example.org:443:<old-ip>`
+   to simulate cached DNS pointing to the old IP), verify that
+   `https://test.preview.example.org/api/health` and
+   `https://test.preview.example.org/` are rejected at the edge and cannot
+   reach Dex (no Dex console, no Dex headers, and no Dex 200/401 response).
+3. Only after confirming cached DNS to the old IP is rejected at the edge,
+   delete the `*.preview.example.org` wildcard DNS record, wait for TTL
+   expiry, and revoke or remove the dedicated wildcard TLS certificate (keep
+   the console certificate intact).
+4. Stop Dex and take a consistent backup of its data directory, including
+   `control.sqlite`. Keep that backup for rollback. Set `--require-token`
+   explicitly in the Dex startup configuration before upgrading. Keep it
+   enabled when you restart Dex. The upgrade discards both saved preview
+   settings. These settings no longer require a token or block startup.
+
+**Rollback:**
+
+1. Keep the wildcard proxy route disabled at the edge and leave its DNS and
+   certificate withdrawn.
+2. Stop Dex and preserve a separate, consistent backup of the upgraded
+   data directory, including writes made since the upgrade. Use the
+   pre-upgrade backup in a separate data directory for the previous binary.
+   Previous builds can query columns that the upgrade drops. A schema
+   downgrade recreates empty columns. Recover the old values from the backup
+   if needed. Plan how to recover newer writes before putting the restored
+   instance into service.
+3. Start the previous binary with `--require-token` enabled. Verify that the
+   primary console Host still requires a token for protected routes and works
+   with a valid token. Test legacy host isolation at the Dex loopback listener
+   while the edge stays closed. Use the Dex upstream port in place of `8787`:
+
+   ```sh
+   curl -i -H 'Host: unknown.preview.example.org' http://127.0.0.1:8787/api/health
+   ```
+
+   Expect the legacy preview `404`. Use the preview domain from the restored
+   configuration.
+4. Keep the wildcard route disabled by default.
