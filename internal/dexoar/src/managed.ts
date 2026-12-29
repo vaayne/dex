@@ -1,6 +1,15 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readFileSync, realpathSync, unlinkSync } from "node:fs";
+import {
+  accessSync,
+  constants,
+  statSync,
+  existsSync,
+  lstatSync,
+  readFileSync,
+  realpathSync,
+  unlinkSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -13,7 +22,43 @@ const packages = new Map([
   ["pi", "@earendil-works/pi-coding-agent"],
 ]);
 
-export function managedPackage(id: string, command: string) {
+export function writesSharedPrefix(id: string, method: string) {
+  return (
+    packages.has(id) && ["runtime.install", "runtime.upgrade", "runtime.uninstall"].includes(method)
+  );
+}
+
+function identity(file: string) {
+  const stat = lstatSync(file, { bigint: true });
+  return [file, stat.dev, stat.ino, stat.ctimeNs, stat.size].map(String);
+}
+
+export function executableTarget(id: string, command: string, version?: string) {
+  try {
+    return createHash("sha256")
+      .update(JSON.stringify([id, version, identity(command), identity(realpathSync(command))]))
+      .digest("hex");
+  } catch {
+    return;
+  }
+}
+
+async function findNpm() {
+  for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
+    if (!path.isAbsolute(dir)) continue;
+    const npm = path.join(dir, "npm");
+    try {
+      accessSync(npm, constants.X_OK);
+      if (!statSync(npm).isFile()) continue;
+      const { stdout } = await promisify(execFile)(npm, ["--version"], { timeout: 3000 });
+      if (/^\d+\.\d+\.\d+/.test(stdout.trim())) return npm;
+    } catch {
+      // Continue to the next PATH entry.
+    }
+  }
+}
+
+export async function managedPackage(id: string, command: string) {
   const name = packages.get(id);
   if (!name || process.platform === "win32") return;
   const xdg = process.env.XDG_DATA_HOME;
@@ -21,6 +66,7 @@ export function managedPackage(id: string, command: string) {
   const root = path.resolve(process.env.OAR_DATA_DIR || path.join(data, "oar"), "npm");
   const launcher = path.join(root, "bin", id);
   if (command !== launcher) return;
+  const npm = await findNpm();
   const prefix = path.join(root, "packages");
   const link = path.join(prefix, "bin", id);
   const dir = path.join(prefix, "lib/node_modules", name);
@@ -35,7 +81,9 @@ export function managedPackage(id: string, command: string) {
       !script.endsWith("exec '" + link + '\' "$@"\n')
     )
       return;
-    const manifest = JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8"));
+    const metadata = path.join(dir, "package.json");
+    if (!lstatSync(metadata).isFile()) return;
+    const manifest = JSON.parse(readFileSync(metadata, "utf8"));
     const bin = typeof manifest.bin === "string" ? manifest.bin : manifest.bin?.[id];
     const entry = realpathSync(link);
     if (
@@ -46,13 +94,20 @@ export function managedPackage(id: string, command: string) {
     )
       return;
     const target = createHash("sha256")
-      .update(JSON.stringify([script, stat.dev, stat.ino, manifest.version, entry]))
+      .update(
+        JSON.stringify([
+          script,
+          manifest.version,
+          ...[launcher, link, dir, metadata, entry].map(identity),
+        ]),
+      )
       .digest("hex");
+    if (!npm) return { target, remove: undefined };
     return {
       target,
       async remove() {
         await promisify(execFile)(
-          "npm",
+          npm,
           ["uninstall", "--global", "--ignore-scripts", "--offline", "--prefix", prefix, name],
           { timeout: 120000 },
         );

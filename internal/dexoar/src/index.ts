@@ -1,6 +1,6 @@
 import readline from "node:readline";
 import crypto from "node:crypto";
-import { managedPackage } from "./managed";
+import { managedPackage, executableTarget, writesSharedPrefix } from "./managed";
 import {
   defaultRuntimes,
   createRuntimeRegistry,
@@ -140,7 +140,7 @@ function serializeCapabilities(rt: Runtime, inst: AvailableInstallation, session
   };
 }
 
-function lifecycle(rt: Runtime, inst: InstallationSnapshot | null) {
+async function lifecycle(rt: Runtime, inst: InstallationSnapshot | null) {
   const actions: string[] = [];
   if (inst?.kind === "not_found" && rt.install) actions.push("install");
   if (inst?.kind === "available") {
@@ -151,23 +151,31 @@ function lifecycle(rt: Runtime, inst: InstallationSnapshot | null) {
     inst?.kind === "available" ||
     (inst?.kind === "unsupported" && inst.code === "version_unsupported")
   ) {
-    if (rt.checkUpdate) actions.push("check");
     if (inst.via === "bundled") return { actions, source: "bundled" };
-    if (rt.upgrade) actions.push("upgrade");
-    const managed = managedPackage(rt.id, inst.command);
-    if (managed) actions.push("uninstall");
-    return { actions, source: managed ? "managed" : "external", target: managed?.target };
+    if (rt.checkUpdate) actions.push("check");
+    const version = inst.kind === "available" ? inst.version : inst.installedVersion;
+    const managed = await managedPackage(rt.id, inst.command);
+    const target = managed?.target ?? executableTarget(rt.id, inst.command, version);
+    if (
+      target &&
+      rt.upgrade &&
+      (rt.id !== "opencode" || /^(?:opencode\s+)?v?2\./.test(version ?? ""))
+    )
+      actions.push("upgrade");
+    if (managed?.remove) actions.push("uninstall");
+    return { actions, source: managed ? "managed" : "external", target, managed };
   }
   return { actions };
 }
 
-const operations = new Set<string>();
+const operations = new Map<string, string>();
 const starting = new Map<symbol, string>();
 
 async function dispatch(method: string, params: Record<string, unknown>) {
   const id = strParam(params, "runtimeId") ?? "";
   if (method === "session.open") {
-    if (operations.has(id)) throw new Error("Runtime setup in progress");
+    if (operations.has(id) && operations.get(id) !== "runtime.check")
+      throw new Error("Runtime setup in progress");
     const key = Symbol();
     starting.set(key, id);
     try {
@@ -189,12 +197,14 @@ async function dispatch(method: string, params: Record<string, unknown>) {
     return handleMethod(method, params);
   if (
     operations.has(id) ||
+    (writesSharedPrefix(id, method) &&
+      [...operations].some(([other, op]) => writesSharedPrefix(other, op))) ||
     (method !== "runtime.check" &&
       ([...starting.values()].includes(id) ||
         [...sessions.values()].some((s) => s.runtimeId === id)))
   )
     return { runtimeId: id, result: { kind: "busy" } };
-  operations.add(id);
+  operations.set(id, method);
   try {
     return await handleMethod(method, params);
   } finally {
@@ -224,7 +234,8 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
               installation && installation.kind === "available"
                 ? installedSessionCapabilities(rt, installation)
                 : null;
-            return { runtimeId: rt.id, installation, capabilities, ...lifecycle(rt, installation) };
+            const { actions, source, target } = await lifecycle(rt, installation);
+            return { runtimeId: rt.id, installation, capabilities, actions, source, target };
           } catch (err) {
             return { runtimeId: rt.id, error: err instanceof Error ? err.message : String(err) };
           }
@@ -291,10 +302,16 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
         )
       )
         return unsupported;
-      if (method === "runtime.uninstall" && inst.via === "executable") {
-        const pkg = managedPackage(rt.id, inst.command);
-        if (!pkg || params.target !== pkg.target) return unsupported;
-        await pkg.remove();
+      const current = await lifecycle(rt, inst);
+      if (!current.actions.includes(method.slice("runtime.".length))) return unsupported;
+      if (
+        (method === "runtime.upgrade" || method === "runtime.uninstall") &&
+        params.target !== current.target
+      )
+        return unsupported;
+      if (method === "runtime.uninstall") {
+        if (!current.managed?.remove) return unsupported;
+        await current.managed.remove();
         return { runtimeId: rt.id, result: { kind: "uninstalled" } };
       }
       const result =

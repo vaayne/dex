@@ -39,7 +39,7 @@ rl.on("line", (line) => {
         jsonrpc: "2.0",
         id: req.id,
         result: [
-          { runtimeId: "codex", installation: { kind: "available", version: "1.0", command: "/bin/codex" } },
+          { runtimeId: "codex", target:"a".repeat(64), installation: { kind: "available", version: "1.0", command: "/bin/codex" } },
           { runtimeId: "opencode", installation: { kind: "not_found" } },
           { runtimeId: "claude", error: "private-error" },
         ],
@@ -63,6 +63,10 @@ rl.on("line", (line) => {
         send({ jsonrpc: "2.0", id: req.id, error: { code: -32000, message: "private-output private-stderr" } });
       }
       break;
+    case "runtime.upgrade":
+      if(p.target !== "a".repeat(64)) throw Error("invalid target");
+      send({jsonrpc:"2.0",id:req.id,result:{runtimeId:p.runtimeId,result:{kind:"current"}}});
+      return;
     case "runtime.check":
       send({jsonrpc:"2.0",id:req.id,result:{runtimeId:p.runtimeId,result:{kind:"ok",latest:"2.0",updateAvailable:true}}});
       return;
@@ -121,7 +125,7 @@ rl.on("line", (line) => {
 
 	// Then a failing runtime does not hide the status of the other runtimes.
 	for _, want := range []OARRuntime{
-		{ID: "codex", Installation: "available", Version: "1.0", Command: "/bin/codex", Status: "logged_out"},
+		{ID: "codex", Target: "local/codex/" + strings.Repeat("a", 64), Installation: "available", Version: "1.0", Command: "/bin/codex", Status: "logged_out"},
 		{ID: "opencode", Installation: "not_found", Status: "unknown"},
 		{ID: "claude", Installation: "unknown", Status: "unknown"},
 	} {
@@ -158,6 +162,15 @@ rl.on("line", (line) => {
 	}
 	if err := catalog.SetupOAR(t.Context(), runnerID, "uninstall", "codex", "", "", emit); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("missing confirmation: %v", err)
+	}
+	target := runtimes[0].Target
+	for _, bad := range []string{"", "other/codex/" + strings.Repeat("a", 64), "local/pi/" + strings.Repeat("a", 64), "local/codex/bad"} {
+		if err := catalog.SetupOAR(t.Context(), runnerID, "upgrade", "codex", "", bad, emit); !errors.Is(err, ErrInvalidInput) {
+			t.Fatalf("upgrade target %q: %v", bad, err)
+		}
+	}
+	if err := catalog.SetupOAR(t.Context(), runnerID, "upgrade", "codex", "", target, emit); err != nil {
+		t.Fatal(err)
 	}
 	events = nil
 	if err := catalog.SetupOAR(t.Context(), runnerID, "login", "claude", "", "", emit); err != nil {

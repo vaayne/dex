@@ -614,7 +614,7 @@ function CliRuntimeDetail({
                 <Button
                   disabled={confirm.target !== runtime.target}
                   onClick={() =>
-                    void runSetup(confirm.action, confirm.action === "uninstall" ? confirm.target : undefined)
+                    void runSetup(confirm.action, confirm.action === "logout" ? undefined : confirm.target)
                   }
                 >
                   Confirm {labels[confirm.action]}
@@ -624,8 +624,17 @@ function CliRuntimeDetail({
           ) : null}
           {!supports("uninstall") ? (
             <p className="text-xs text-muted-foreground">
-              To remove this copy, use its original package manager or vendor uninstaller on {runnerName}. Dex
-              cannot verify ownership.
+              {runtime.source === "managed" ? (
+                <>
+                  {runnerName} cannot run npm from PATH. Add the OAR Node toolchain’s bin directory to PATH.
+                  Restart the Runner and check again.
+                </>
+              ) : (
+                <>
+                  To remove this copy, use its original package manager or vendor uninstaller on {runnerName}.
+                  Dex cannot verify ownership.
+                </>
+              )}
             </p>
           ) : null}
         </div>

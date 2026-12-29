@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -76,7 +77,10 @@ func (c *Catalog) OARRuntimes(ctx context.Context, runnerID string) ([]OARRuntim
 		if !validOARRuntimeID(row.RuntimeID) {
 			continue
 		}
-		rt := OARRuntime{ID: row.RuntimeID, Actions: row.Actions, Source: row.Source, Target: row.Target, Installation: "unknown", Status: "unknown"}
+		rt := OARRuntime{ID: row.RuntimeID, Actions: row.Actions, Source: row.Source, Installation: "unknown", Status: "unknown"}
+		if row.Target != "" {
+			rt.Target = oarTargetPrefix(runnerID, row.RuntimeID) + row.Target
+		}
 		if row.Installation != nil {
 			switch row.Installation.Kind {
 			case "available", "not_found", "unsupported":
@@ -96,15 +100,28 @@ func (c *Catalog) OARRuntimes(ctx context.Context, runnerID string) ([]OARRuntim
 	return runtimes, nil
 }
 
+var oarTargetDigest = regexp.MustCompile("^[0-9a-f]{64}$")
+
+func oarTargetPrefix(runnerID, runtimeID string) string {
+	return cmp.Or(runnerID, runner.LocalID) + "/" + runtimeID + "/"
+}
+
 // SetupOAR runs one runtime action through dex-oar on the selected Runner.
 func (c *Catalog) SetupOAR(ctx context.Context, runnerID, action, runtimeID, line, target string, emit func(OAREvent) error) error {
 	switch {
 	case !validOARRuntimeID(runtimeID):
 		return errors.Join(ErrInvalidInput, errors.New("choose one OAR runtime"))
-	case !slices.Contains([]string{"install", "login", "logout", "check", "upgrade", "uninstall"}, action) || (action == "uninstall") != (target != ""):
+	case !slices.Contains([]string{"install", "login", "logout", "check", "upgrade", "uninstall"}, action) || (action == "uninstall" || action == "upgrade") != (target != ""):
 		return errors.Join(ErrInvalidInput, errors.New("choose a runtime action and target"))
 	case line != "" && (action != "install" || runtimeID != "opencode" || (line != "v1" && line != "v2")):
 		return errors.Join(ErrInvalidInput, errors.New("choose a valid OpenCode release line"))
+	}
+	if target != "" {
+		digest, ok := strings.CutPrefix(target, oarTargetPrefix(runnerID, runtimeID))
+		if !ok || !oarTargetDigest.MatchString(digest) {
+			return errors.Join(ErrInvalidInput, errors.New("check the Runner and confirm this runtime again"))
+		}
+		target = digest
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()

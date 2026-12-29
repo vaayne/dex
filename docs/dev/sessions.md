@@ -210,6 +210,9 @@ Runner. Registration does not install a CLI. Select a runtime to see its source,
 version and account state. Check and Upgrade are independent actions. Dex
 refreshes the Runner after each action. A session blocks changes to its runtime.
 On POSIX, Uninstall requires an exact OAR npm launcher, package and bin link.
+If the Runner cannot find npm on PATH, add the directory that contains npm
+(for example, `$OAR_DATA_DIR/toolchains/node/node-v<version>/bin`) to the
+Runner PATH. Restart Dex or dex-agent and check the Runner again.
 Confirm the Runner and runtime to remove only that package and launcher.
 Use the original installer for system, bundled and unverified copies.
 If a runtime needs terminal input, run the `npx -y @botiverse/oar-cli` command
