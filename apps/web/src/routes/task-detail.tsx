@@ -223,7 +223,7 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
     ) : null;
 
   const body = (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       <TaskPropertyStrip
         task={task}
         assignee={assignee}
@@ -237,12 +237,12 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
 
       <div
         className={cn(
-          "space-y-6",
+          "space-y-4 sm:space-y-6",
           hasContext &&
             "lg:grid lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start lg:gap-x-8 lg:gap-y-6 lg:space-y-0",
         )}
       >
-        <div className={cn("min-w-0 space-y-6", hasContext && "lg:col-start-1")}>
+        <div className={cn("min-w-0 space-y-4 sm:space-y-6", hasContext && "lg:col-start-1")}>
           <BlockerActionCard key={task.key} detail={detail} />
           <ReviewPanel task={task} entries={detail.entries} onDirty={setDirty} />
           <TaskStructuredSections task={task} />
@@ -252,7 +252,7 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
         {hasContext ? (
           <aside
             aria-label="Task context"
-            className="min-w-0 space-y-5 lg:sticky lg:top-6 lg:col-start-2 lg:row-start-1 lg:row-span-2"
+            className="min-w-0 space-y-3.5 sm:space-y-5 lg:sticky lg:top-6 lg:col-start-2 lg:row-start-1 lg:row-span-2"
           >
             <TaskContextCards detail={detail} deliverables={deliverables} botOf={botOf} />
           </aside>
@@ -264,11 +264,11 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
       </div>
 
       {sessionTarget ? (
-        <div className="sticky bottom-0 -mx-4 border-t border-border bg-sidebar px-4 py-3 sm:hidden">
+        <div className="sticky bottom-0 -mx-3.5 border-t border-border bg-sidebar px-3.5 py-2 sm:hidden">
           <Link
             to="/b/$botId/s/$sessionId"
             params={sessionTarget}
-            className="dex-primary-surface flex min-h-11 w-full items-center justify-center rounded-xl px-4 text-sm font-medium"
+            className="dex-primary-surface flex min-h-11 w-full items-center justify-center rounded-dex-field px-4 text-sm font-medium"
           >
             Open session
           </Link>
@@ -326,11 +326,11 @@ function TaskPropertyStrip({
   const primaryStatus = taskPrimaryStatus(task);
 
   const pillClass =
-    "inline-flex h-8 dex-touch-row items-center gap-1.5 rounded-dex-field border border-border bg-card px-2.5 text-sm text-foreground transition-colors hover:bg-accent disabled:opacity-50";
+    "dex-hit relative inline-flex h-8 items-center gap-1.5 rounded-dex-field border border-border bg-card px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50 sm:text-sm";
 
   return (
-    <div className="space-y-2.5 border-b border-border/60 pb-4">
-      <div className="flex flex-wrap items-center gap-2">
+    <div className="space-y-2 border-b border-border/60 pb-3 sm:space-y-2.5 sm:pb-4">
+      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
         <Popover open={statusOpen} onOpenChange={setStatusOpen}>
           <PopoverTrigger disabled={pending} className={pillClass} aria-label="Status">
             <StatusBadge status={primaryStatus.status} label={primaryStatus.label} size="sm" />
@@ -368,8 +368,8 @@ function TaskPropertyStrip({
 
         <Popover open={assigneeOpen} onOpenChange={setAssigneeOpen}>
           <PopoverTrigger disabled={pending} className={pillClass} aria-label="Assignee Bot">
-            <BotAvatar bot={assignee} className="size-5 text-xs" />
-            <span className="font-medium">{assignee.name}</span>
+            <BotAvatar bot={assignee} className="size-4 text-xs sm:size-5" />
+            <span>{assignee.name}</span>
             <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden />
           </PopoverTrigger>
           <PopoverContent align="start" className="w-48 p-1">
@@ -418,19 +418,21 @@ function TaskPropertyStrip({
           </>
         ) : null}
         {!isClosed(task.status) && task.responsibleSessionId ? (
-          <Button
-            variant="outline"
-            size="sm"
+          <button
+            type="button"
             disabled={pending}
-            className="h-8 dex-touch-row text-muted-foreground hover:border-destructive/40 hover:text-destructive"
+            className={cn(
+              pillClass,
+              "text-muted-foreground hover:border-destructive/40 hover:text-destructive",
+            )}
             onClick={() => onPatch({ deliveryAction: "stop" })}
           >
             Stop delivery
-          </Button>
+          </button>
         ) : null}
 
         <span
-          className="ml-auto text-xs text-muted-foreground tabular-nums"
+          className="ml-auto text-dex-micro text-muted-foreground tabular-nums sm:text-xs"
           title={`Created ${new Date(task.createdAt).toLocaleString()} · Updated ${new Date(task.updatedAt).toLocaleString()}`}
         >
           Updated {formatDistanceToNow(task.updatedAt, { addSuffix: true })}
@@ -508,11 +510,11 @@ function TaskStructuredSections({ task }: { task: TaskSummary }) {
   const criteriaItems = hasCriteria ? parseCriteriaItems(task.acceptanceCriteria!) : null;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3 sm:space-y-4">
       {hasResult ? (
         <section
           aria-label="Result"
-          className="space-y-2.5 rounded-dex-group border border-green/35 bg-green-tint/30 p-4 shadow-2xs"
+          className="space-y-2 rounded-dex-group border border-green/35 bg-green-tint/30 p-3.5 shadow-2xs sm:space-y-2.5 sm:p-4"
         >
           <div className="flex items-center gap-2">
             <span className="inline-flex size-6 items-center justify-center rounded-dex-row bg-green-solid/15 text-green">
@@ -532,11 +534,11 @@ function TaskStructuredSections({ task }: { task: TaskSummary }) {
       ) : null}
 
       {hasGoal || hasCriteria ? (
-        <div className={cn("grid grid-cols-1 gap-4", hasGoal && hasCriteria && "md:grid-cols-2")}>
+        <div className={cn("grid grid-cols-1 gap-3 sm:gap-4", hasGoal && hasCriteria && "md:grid-cols-2")}>
           {hasGoal ? (
             <section
               aria-label="Goal"
-              className="min-w-0 space-y-2.5 rounded-dex-group border border-border bg-card p-4 shadow-2xs"
+              className="min-w-0 space-y-2 rounded-dex-group border border-border bg-card p-3.5 shadow-2xs sm:space-y-2.5 sm:p-4"
             >
               <div className="flex items-center gap-2">
                 <span className="inline-flex size-6 items-center justify-center rounded-dex-row bg-muted text-foreground">
@@ -558,7 +560,7 @@ function TaskStructuredSections({ task }: { task: TaskSummary }) {
           {hasCriteria ? (
             <section
               aria-label="Acceptance criteria"
-              className="min-w-0 space-y-2.5 rounded-dex-group border border-border bg-card p-4 shadow-2xs"
+              className="min-w-0 space-y-2 rounded-dex-group border border-border bg-card p-3.5 shadow-2xs sm:space-y-2.5 sm:p-4"
             >
               <div className="flex items-center gap-2">
                 <span className="inline-flex size-6 items-center justify-center rounded-dex-row bg-green-tint/60 text-green">
@@ -894,7 +896,7 @@ function TaskContextCards({
   });
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3.5 sm:space-y-5">
       {hasRuns ? (
         <section aria-label="Sessions" className="space-y-2">
           <div className="flex items-center gap-1.5 px-1">

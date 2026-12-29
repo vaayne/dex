@@ -667,8 +667,8 @@ export function ReviewPanel({
       aria-label="Review"
       className="min-w-0 overflow-hidden rounded-dex-group border-2 border-orange/40 bg-card text-sm shadow-sm wrap-anywhere"
     >
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-orange/25 bg-orange-tint/55 px-5 py-3">
-        <div className="flex flex-wrap items-center gap-2">
+      <header className="flex flex-wrap items-center justify-between gap-1.5 border-b border-orange/25 bg-orange-tint/55 px-3.5 py-2 sm:gap-2 sm:px-5 sm:py-3">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange-solid" />
           <h2 className="text-sm font-semibold text-foreground">{kind}审阅</h2>
           <span className="rounded-dex-row bg-card/80 px-2 py-0.5 font-mono text-dex-micro font-medium text-muted-foreground">
@@ -676,12 +676,24 @@ export function ReviewPanel({
           </span>
         </div>
         <div className="flex items-center gap-1">
-          <Button type="button" variant="ghost" size="xs" onClick={() => openFullscreen()}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            className="h-7 rounded-dex-row px-2 text-xs"
+            onClick={() => openFullscreen()}
+          >
             <Maximize2 className="size-3.5" />
             Full screen
           </Button>
           {!draft ? (
-            <Button type="button" variant="ghost" size="xs" onClick={toggle}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              className="h-7 rounded-dex-row px-2 text-xs"
+              onClick={toggle}
+            >
               Review later
             </Button>
           ) : null}
@@ -699,10 +711,10 @@ export function ReviewPanel({
         </p>
       )}
 
-      <div className="space-y-4 p-5">
-        <p className="text-base leading-snug font-semibold text-foreground">{r.summary}</p>
+      <div className="space-y-3 p-3.5 sm:space-y-4 sm:p-5">
+        <p className="text-sm leading-snug font-semibold text-foreground sm:text-base">{r.summary}</p>
 
-        <div className="flex items-start gap-2.5 rounded-r-dex-field border-l-3 border-orange-solid bg-orange-tint/35 px-3.5 py-2.5 text-sm leading-relaxed text-orange">
+        <div className="flex items-start gap-2 rounded-r-dex-field border-l-3 border-orange-solid bg-orange-tint/35 px-3 py-2 text-xs leading-relaxed text-orange sm:gap-2.5 sm:px-3.5 sm:py-2.5 sm:text-sm">
           <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
           <p className="min-w-0">
             <span className="font-semibold">{r.type === "diagnostic" ? "原目标" : "待确认 / 差异"} · </span>
@@ -710,14 +722,14 @@ export function ReviewPanel({
           </p>
         </div>
 
-        <div className="flex items-start gap-2 text-sm leading-relaxed text-foreground/90">
+        <div className="flex items-start gap-2 text-xs leading-relaxed text-foreground/90 sm:text-sm">
           <span className="mt-0.5 shrink-0 rounded-dex-row bg-muted px-1.5 py-0.5 text-xs font-medium text-foreground">
             下一步
           </span>
           <p className="min-w-0">{r.next}</p>
         </div>
 
-        <div className="space-y-3">
+        <div className="space-y-2.5 sm:space-y-3">
           {r.items.map((item) => {
             const itemDraft = items.find((x) => x.number === item.number);
             const itemOther = items.filter((x) => x.number !== item.number);
@@ -728,7 +740,7 @@ export function ReviewPanel({
             return (
               <article
                 key={item.number}
-                className="space-y-2.5 rounded-dex-field border border-border bg-sidebar/55 p-3.5"
+                className="space-y-2 rounded-dex-field border border-border bg-sidebar/55 p-3 sm:space-y-2.5 sm:p-3.5"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="flex min-w-0 flex-1 items-start gap-2">
@@ -758,6 +770,7 @@ export function ReviewPanel({
                         type="button"
                         variant="ghost"
                         size="xs"
+                        className="h-7 rounded-dex-row px-2 text-xs"
                         disabled={locked}
                         onClick={() => setEditingItems((prev) => ({ ...prev, [item.number]: true }))}
                       >
@@ -904,7 +917,7 @@ export function ReviewPanel({
         </details>
       </div>
 
-      <footer className="border-t border-border bg-sidebar/70 px-5 py-3.5">
+      <footer className="border-t border-border bg-sidebar/70 px-3.5 py-2.5 sm:px-5 sm:py-3.5">
         {checking && !open ? (
           <div className="space-y-3">
             <div className="space-y-1">

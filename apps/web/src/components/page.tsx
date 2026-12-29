@@ -260,7 +260,7 @@ export function FramedPage(props: PageProps) {
     >
       <div
         className={cn(
-          "w-full px-4 py-5 sm:px-6",
+          "w-full px-3.5 py-3 sm:px-6 sm:py-5",
           sideNavigation ? "mr-auto sm:px-8" : "mx-auto",
           inTitleBar && "max-sm:pt-3",
           wide ? "max-w-[1120px]" : "max-w-[816px]",
@@ -295,13 +295,13 @@ export function FramedPage(props: PageProps) {
             ) : null}
           </div>
         ) : (
-          <header className="mb-4 flex items-start justify-between gap-4">
+          <header className="mb-2.5 flex items-start justify-between gap-3 sm:mb-4 sm:gap-4">
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h1
                   id="page-title"
                   tabIndex={-1}
-                  className="font-display text-3xl leading-dex-display font-dex-display tracking-[-0.03em] dex-touch:font-sans text-foreground outline-none [overflow-wrap:anywhere]"
+                  className="font-display text-3xl leading-dex-display font-dex-display tracking-[-0.03em] dex-touch:font-sans text-foreground outline-none [overflow-wrap:anywhere] max-sm:text-xl max-sm:leading-snug"
                 >
                   {title}
                 </h1>
