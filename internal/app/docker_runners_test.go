@@ -218,7 +218,17 @@ func TestUserDockerRunners(t *testing.T) {
 		host.waitOnline(d, true)
 	}
 	enrollHost(host)
+	var offlineCheck api.DockerRunnerHostCheck
+	d.must(t, http.MethodPost, dockerAPI+"/hosts/"+host.envID+"/check", nil, &offlineCheck)
+	if offlineCheck.Ready || offlineCheck.Online {
+		t.Fatalf("offline host check = %+v; want offline and not ready", offlineCheck)
+	}
 	connectHost(host, nil)
+	var readyCheck api.DockerRunnerHostCheck
+	d.must(t, http.MethodPost, dockerAPI+"/hosts/"+host.envID+"/check", nil, &readyCheck)
+	if !readyCheck.Ready || !readyCheck.Online || !readyCheck.LinuxAgent || !readyCheck.RootlessDocker || !readyCheck.ImagePresent {
+		t.Fatalf("online host check = %+v; want all host prerequisites satisfied", readyCheck)
+	}
 
 	create := func() api.DockerRunnerInstance {
 		t.Helper()
@@ -1020,6 +1030,11 @@ printf build-ok`}, "build-ok")
 	}
 	missingImage := "sha256:" + strings.Repeat("0", 64)
 	d.must(t, http.MethodPut, dockerAPI+"/hosts/"+host.envID, map[string]string{"imageId": missingImage, "origin": hostOrigin}, nil)
+	var missingCheck api.DockerRunnerHostCheck
+	d.must(t, http.MethodPost, dockerAPI+"/hosts/"+host.envID+"/check", nil, &missingCheck)
+	if missingCheck.Ready || !missingCheck.Online || !missingCheck.LinuxAgent || !missingCheck.RootlessDocker || missingCheck.ImagePresent {
+		t.Fatalf("missing image host check = %+v; want imagePresent=false", missingCheck)
+	}
 	status, _ = d.call(t, http.MethodPost, dockerAPI, map[string]string{"hostId": host.envID})
 	if status != http.StatusServiceUnavailable {
 		t.Errorf("missing image create status = %d, want 503", status)
