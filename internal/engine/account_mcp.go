@@ -147,14 +147,19 @@ func (a *Bots) loadAccountMCP(ctx context.Context, runtime string) (*loadedExten
 		{Key: "skills", Render: func(renderCtx context.Context, input durable.PromptInput) (*string, error) {
 			if !a.hostExec {
 				skills, _ := files.managedSkills()
-				return skillsText(skills), nil
+				return skillsText(mergeManagedSkills(skills)), nil
 			}
-			cwd := files.workspace
+			target := files
+			if bound, ok := input.Env.(*sessionPromptEnv); ok && bound.files != nil {
+				target = bound.files
+			}
+			cwd := target.workspace
 			if input.Env != nil {
 				cwd = input.Env.Cwd()
 			}
+			synced := target.trySyncSkills(renderCtx, input.Env, true)
 			errs := []string{}
-			return skillsText(files.skillsContext(renderCtx, input.Env, cwd, &errs, true)), nil
+			return skillsText(target.skillsContext(renderCtx, input.Env, cwd, &errs, synced)), nil
 		}},
 	}
 	var secrets vault.Snapshot

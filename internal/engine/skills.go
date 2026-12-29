@@ -220,6 +220,19 @@ func managedSkills(levels []ExtensionLevel, stores map[string]*skillStore, skill
 	return out, warnings
 }
 
+func mergeManagedSkills(skills []SkillInfo) []SkillInfo {
+	byName := make(map[string]SkillInfo, len(skills))
+	for _, skill := range skills {
+		byName[skill.Name] = skill
+	}
+	merged := make([]SkillInfo, 0, len(byName))
+	for _, skill := range byName {
+		merged = append(merged, skill)
+	}
+	slices.SortFunc(merged, func(a, b SkillInfo) int { return cmp.Compare(a.Name, b.Name) })
+	return merged
+}
+
 func (a *botExtensions) skillSessionPath(base, scope, rel string) string {
 	if a.isRemote() {
 		return runner.JoinTargetPath(a.remoteSkillsRoot(), scope, rel)

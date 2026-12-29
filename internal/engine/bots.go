@@ -1668,6 +1668,7 @@ func (a *Bots) Extensions(ctx context.Context, botID string) (ExtensionInfo, err
 		}
 		files := a.files(botID, nil)
 		skills, warnings := files.managedSkills()
+		skills = mergeManagedSkills(skills)
 		scan, err := files.accountMCPScan(ctx)
 		if err != nil {
 			return ExtensionInfo{}, err

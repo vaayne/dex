@@ -326,11 +326,8 @@ func (h *handler) machineRoutes(mux *http.ServeMux, tunnel bool) {
 				h.accountCLIMCP(w, r)
 				return
 			}
-			if token == "" || h.Runners.Verify(r.Context(), r.PathValue("id"), token) != nil {
-				writeError(w, http.StatusUnauthorized, "the machine token is not valid")
-				return
-			}
-			writeError(w, http.StatusForbidden, "machine CLI tools are unavailable in account mode")
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			writeError(w, http.StatusUnauthorized, "the CLI MCP token is not valid")
 		}))
 	} else if h.CLIMCP != nil {
 		bind("POST /machine/{id}/mcp", h.CLIMCP)

@@ -273,6 +273,7 @@ func (c *Chat) SetSessionLocation(ctx context.Context, machines *runner.Runners,
 	if err != nil {
 		return err
 	}
+	previousEnrollment := previousBinding.Enrollment
 	if previousBinding.TaskID != "" {
 		return ErrDenied
 	}
@@ -361,9 +362,11 @@ func (c *Chat) SetSessionLocation(ctx context.Context, machines *runner.Runners,
 			return err
 		}
 		pinned = runnerGrant{ID: selected, Enrollment: digest}
-		path, err = machines.ResolvePersonalProject(ctx, c.user, selected, digest, location.Cwd)
-		if err != nil {
-			return err
+		if strings.TrimSpace(location.Cwd) != "" {
+			path, err = machines.ResolvePersonalProject(ctx, c.user, selected, digest, location.Cwd)
+			if err != nil {
+				return err
+			}
 		}
 		if _, err := c.q.AccountRunnerWorkspace(ctx, workspaceKey(prev, pinned)); errors.Is(err, sql.ErrNoRows) {
 			if c.user == "owner" {
@@ -371,7 +374,7 @@ func (c *Chat) SetSessionLocation(ctx context.Context, machines *runner.Runners,
 			} else {
 				newWorkspace, err = machines.CreatePersonalWorkspace(ctx, c.user, selected, digest, ref.BotID)
 			}
-			if err != nil {
+			if err != nil && !(location.SwitchRunner && strings.TrimSpace(location.Cwd) == "" && runnerSetupOffline(err)) {
 				return err
 			}
 		} else if err != nil {
@@ -409,12 +412,12 @@ func (c *Chat) SetSessionLocation(ctx context.Context, machines *runner.Runners,
 			enrollment = ""
 		}
 		if !location.SwitchRunner {
-			storedRunner, enrollment = prev.RunnerID, previousBinding.Enrollment
+			storedRunner, enrollment = prev.RunnerID, previousEnrollment
 		}
 		n, err := q.SetAccountSessionLocation(ctx, sqlc.SetAccountSessionLocationParams{
 			UserID: c.user, ID: id, BotID: bot, SwitchRunner: location.SwitchRunner,
 			NewRunner: storedRunner, NewCwd: path,
-			PreviousRunner: prev.RunnerID, PreviousCwd: prev.Cwd, PreviousEnrollment: previousBinding.Enrollment,
+			PreviousRunner: prev.RunnerID, PreviousCwd: prev.Cwd, PreviousEnrollment: previousEnrollment,
 		})
 		if err != nil {
 			return err

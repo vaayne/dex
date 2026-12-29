@@ -257,6 +257,8 @@ func storeAutomationInput(ctx context.Context, q *sqlc.Queries, in AutomationInp
 			err = account.Denied
 		}
 		switch {
+		case errors.Is(err, ErrNotFound), errors.Is(err, sql.ErrNoRows):
+			in.Skip, err = routineSkipTargetSession, nil
 		case errors.Is(err, ErrAutomationNoModel):
 			in.Skip, err = RoutineSkipNoModel, nil
 		case errors.Is(err, ErrAutomationRunnerRemoved):
@@ -314,6 +316,16 @@ func storeAutomationInput(ctx context.Context, q *sqlc.Queries, in AutomationInp
 		if notify {
 			if err := queueAutomationOutbox(ctx, q, in.Run.ID, 0, in.Run.CreatedAt, nil, nil); err != nil {
 				return AutomationInputResult{}, err
+			}
+		} else if account != nil && account.Host != nil && account.Host(ctx, q, current.UserID, current.BotID) == nil {
+			if run, rErr := q.GetAutomationRun(ctx, in.Run.ID); rErr == nil && routineFailure(run) {
+				if _, infoErr := q.GetAutomationOutboxInfo(ctx, in.Run.ID); errors.Is(infoErr, sql.ErrNoRows) {
+					if err := q.SetAutomationRunNotificationNote(ctx, sqlc.SetAutomationRunNotificationNoteParams{
+						ID: in.Run.ID, NotificationNote: "not delivered: no notification target",
+					}); err != nil {
+						return AutomationInputResult{}, err
+					}
+				}
 			}
 		}
 		return AutomationInputResult{Skip: in.Skip, Created: true}, nil

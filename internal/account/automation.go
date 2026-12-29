@@ -100,6 +100,13 @@ func PinAutomation(ctx context.Context, q *sqlc.Queries, a sqlc.Automation, targ
 				access, aErr := q.AccountBotAccess(ctx, sqlc.AccountBotAccessParams{UserID: a.UserID, RuntimeID: ref.BotID})
 				if aErr == nil {
 					cliAuth := cliAuthorization{Model: input.Model, ProviderVersion: p.CreatedAt, BotVersion: access, Runner: binding, Cwd: project.Cwd}
+					if cliMachine := cliRunnerID(p); cliMachine != binding.ID {
+						if cliMachine == runner.LocalID {
+							cliAuth.CLIRunner = runnerGrant{ID: runner.LocalID, HostEpoch: strconv.FormatInt(epoch, 10)}
+						} else if enrollment, eErr := runner.PersonalEnrollment(ctx, q, a.UserID, cliMachine); eErr == nil {
+							cliAuth.CLIRunner = runnerGrant{ID: cliMachine, Enrollment: enrollment}
+						}
+					}
 					if _, checkErr := cliAuth.provider(ctx, q, a.UserID, ref.BotID); checkErr == nil {
 						var raw []byte
 						raw, err = json.Marshal(chatAuthorization{Runner: binding, CLI: &cliAuth})

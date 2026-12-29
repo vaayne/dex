@@ -279,7 +279,26 @@ func millis(times []time.Time) []int64 {
 }
 
 func (s *Service) checkTarget(ctx context.Context, botID string, in Input) error {
-	if in.Session != "session" || s.account != nil {
+	if in.Session != "session" {
+		return nil
+	}
+	if s.account != nil {
+		conv, err := s.q.AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{
+			UserID: s.owner(), BotID: botID, SessionID: in.TargetSessionID,
+		})
+		if errors.Is(err, sql.ErrNoRows) {
+			return invalid("target session not found")
+		}
+		if err != nil {
+			return err
+		}
+		ok, err := session.AutomationTargetEligible(ctx, s.q, conv, botID)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return invalid("this session cannot run an automation")
+		}
 		return nil
 	}
 	_, err := session.AutomationTarget(ctx, s.q, botID, targetID(in))
