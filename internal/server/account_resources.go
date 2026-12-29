@@ -150,6 +150,10 @@ func (h *accountHandler) UpdateBot(ctx context.Context, req api.UpdateBotRequest
 	if current.OwnerID != user {
 		return nil, bot.ErrNotFound
 	}
+	if strings.TrimSpace(b.ModelId) == "" {
+		b.Provider = ""
+		b.ModelId = ""
+	}
 	if b.Provider != current.ModelProvider || b.ModelId != current.ModelID {
 		if err := validateAccountBotModel(ctx, q, user, b.Provider, b.ModelId); err != nil {
 			return nil, err

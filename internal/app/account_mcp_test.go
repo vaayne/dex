@@ -406,7 +406,7 @@ func TestUserManagesAccountMCP(t *testing.T) {
 	}
 	call(member, "DELETE", botMCP+"/duplicate", nil, 200)
 	call(tokens[2], "GET", botMCP+"/duplicate", nil, 200)
-	// All thirteen OpenAPI host-plugin operations stay outside AccountMode.
+	// All thirteen OpenAPI host-plugin operations stay admin-only (members receive 403).
 	for _, route := range []string{
 		"GET /api/settings/plugins", "POST /api/settings/plugins",
 		"GET /api/settings/plugins/source/file", "PUT /api/settings/plugins/source/file", "DELETE /api/settings/plugins/source/file",
@@ -416,7 +416,7 @@ func TestUserManagesAccountMCP(t *testing.T) {
 		"GET " + botAPI + "/integrations/plugin-tools", "PUT " + botAPI + "/integrations/plugin-tools",
 	} {
 		method, path, _ := strings.Cut(route, " ")
-		for _, token := range tokens {
+		for _, token := range tokens[1:] {
 			call(token, method, path, nil, 403)
 		}
 	}

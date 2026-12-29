@@ -524,6 +524,24 @@ func (r *accountChannelRuntime) queueChannelNotice(ctx context.Context, peer, so
 	return nil
 }
 
+func (h *accountChannelHub) notifyPeer(peer string) {
+	platform, _, ok := strings.Cut(peer, ":")
+	if !ok {
+		return
+	}
+	h.mu.Lock()
+	var targets []*accountChannelRuntime
+	for key, r := range h.active {
+		if key.platform == platform {
+			targets = append(targets, r)
+		}
+	}
+	h.mu.Unlock()
+	for _, r := range targets {
+		r.Notify(peer)
+	}
+}
+
 func (h *accountChannelHub) notifyAutomation(bot, peer string) {
 	platform, _, _ := strings.Cut(peer, ":")
 	h.mu.Lock()
@@ -582,7 +600,25 @@ func (r *accountChannelRuntime) canSend(ctx context.Context, runtime, id string)
 		return false, err
 	}
 	if !strings.HasPrefix(id, "account-notice:") && row.SourceSubmissionID.Valid {
-		return r.hub.sessions.CanSendAccountChannelReply(ctx, runtime, id)
+		ok, err := r.hub.sessions.CanSendAccountChannelReply(ctx, runtime, id)
+		if err != nil || ok {
+			return ok, err
+		}
+		if row.Kind != "proactive" || row.Status != "pending" || runtime != r.binding.RuntimeID || row.BotID != r.binding.BotID {
+			return false, nil
+		}
+		conv, err := r.hub.q.GetSession(ctx, row.SessionID)
+		if err != nil || conv.BotID != r.binding.BotID || conv.UserID != r.binding.UserID {
+			return false, err
+		}
+		var identity session.ChannelContext
+		if err := json.Unmarshal([]byte(row.ChannelContext), &identity); err != nil {
+			return false, fmt.Errorf("decode channel notice context: %w", err)
+		}
+		if sender, ok := strings.CutPrefix(row.Peer, "telegram:"); ok && identity.SenderID == "" {
+			identity.SenderID = sender
+		}
+		return r.canSendNotice(ctx, r.hub.q, row.Peer, identity)
 	}
 	if row.Status != "pending" || row.SourceSubmissionID.Valid || runtime != r.binding.RuntimeID {
 		return false, nil

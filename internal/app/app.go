@@ -192,7 +192,12 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	})
 	changes := new(change.Broker)
 	chats.SetArtifactChanges(changes)
-	sessions := session.New(conn, nil, time.Now, nil, func(sessionID int64) {
+	var notifyChannel func(string)
+	sessions := session.New(conn, nil, time.Now, func(origin string) {
+		if notifyChannel != nil {
+			notifyChannel(origin)
+		}
+	}, func(sessionID int64) {
 		if row, err := q.GetSession(runCtx, sessionID); err == nil {
 			changes.PublishFor(row.UserID, change.TopicSessions, change.TopicBoard)
 		}
@@ -457,7 +462,8 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	chats.SetCLI(machines, accountMCP)
 	chats.SetDexOARConfig(dexoar.Config{ScriptPath: cfg.DexOARScript})
 	channelHub := newAccountChannelHub(runCtx, conn, cfg, sessions, chats, changes, secrets)
-	sessions.ConfigureChannelPolicy(session.ChannelPolicy{ShapeAttachment: shapeChannelAttachment})
+	notifyChannel = channelHub.notifyPeer
+	bindSessionChannels(sessions)
 	automationExecution.Notify = channelHub.notifyAutomation
 	system := sysops.New(sysops.Config{
 		DB:                 conn,

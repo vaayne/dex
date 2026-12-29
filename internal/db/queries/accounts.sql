@@ -376,7 +376,6 @@ SELECT EXISTS (
     SELECT 1 FROM sessions s
     WHERE s.id = @session_id AND s.user_id = @user_id
       AND s.channel_key NOT LIKE 'event:%'
-      AND s.channel_key NOT LIKE 'automation:%'
       AND s.channel_key NOT LIKE 'dream:%'
       AND NOT EXISTS (
           SELECT 1 FROM submissions i WHERE i.session_id = s.id
