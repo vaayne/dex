@@ -235,6 +235,10 @@ func TestAccountTelegramUsesPrivateModelAndRejectsLateReply(t *testing.T) {
 		}
 		last := input.Messages[len(input.Messages)-1]
 		if last.Role == "tool" {
+			if strings.Contains(string(last.Content), "Deferred matches") {
+				sseToolCall(w, "review-channel", "channel_request_change", `{"operation":"disconnect","target":"telegram"}`)
+				return
+			}
 			link := approvalLink.Find(last.Content)
 			if len(link) == 0 {
 				t.Error("the channel tool did not return a confirmation link")
@@ -247,7 +251,7 @@ func TestAccountTelegramUsesPrivateModelAndRejectsLateReply(t *testing.T) {
 		select {
 		case p := <-plans:
 			if p.tool {
-				sseToolCall(w, "review-channel", "channel_request_change", `{"operation":"disconnect","target":"telegram"}`)
+				sseToolCall(w, "search-channel", "tool_search", `{"query":"channel_request_change"}`)
 				return
 			}
 			if p.entered != nil {

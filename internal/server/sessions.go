@@ -4,11 +4,13 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"encoding/json/v2"
 	"errors"
 	"strings"
 	"unicode/utf8"
 	"uuid"
 
+	"github.com/vaayne/dex/internal/account"
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/background"
 	"github.com/vaayne/dex/internal/change"
@@ -243,15 +245,33 @@ func (h *handler) WithdrawMessage(ctx context.Context, req api.WithdrawMessageRe
 	var m session.WithdrawnMessage
 	var err error
 	if user := accountID(ctx); user != "" {
-		if _, aErr := sqlc.New(h.AccountDB).AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{
+		q := sqlc.New(h.AccountDB)
+		conv, aErr := q.AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{
 			UserID: user, BotID: req.BotId, SessionID: req.SessionId,
-		}); aErr != nil {
+		})
+		if aErr != nil {
 			if errors.Is(aErr, sql.ErrNoRows) {
 				return nil, sql.ErrNoRows
 			}
 			return nil, aErr
 		}
+		if _, wErr := q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: user, BotID: req.BotId}); errors.Is(wErr, sql.ErrNoRows) {
+			return nil, account.ErrDenied
+		} else if wErr != nil {
+			return nil, wErr
+		}
 		receiptID := session.AccountWebReceiptID(user, req.SessionId, req.MessageId)
+		if binding, bErr := q.AccountWebInput(ctx, sqlc.AccountWebInputParams{ID: receiptID, SessionID: req.SessionId, UserID: user}); bErr == nil {
+			var pinned session.AccountWebGrant
+			if json.Unmarshal([]byte(binding.Grant), &pinned) != nil {
+				return nil, account.ErrDenied
+			}
+			if cErr := account.CheckWeb(ctx, q, conv, receiptID, pinned); cErr != nil {
+				return nil, cErr
+			}
+		} else if !errors.Is(bErr, sql.ErrNoRows) {
+			return nil, bErr
+		}
 		m, err = h.Sessions.Withdraw(ctx, req.BotId, req.SessionId, receiptID)
 		if errors.Is(err, session.ErrNotFound) && receiptID != req.MessageId {
 			m, err = h.Sessions.Withdraw(ctx, req.BotId, req.SessionId, req.MessageId)

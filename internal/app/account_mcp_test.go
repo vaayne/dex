@@ -412,6 +412,9 @@ func TestUserManagesAccountMCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	close(release)
+	watch.cancel()
+	watch = watchSessionPath(t, srv, firstSession+"/events", member)
+	defer watch.cancel()
 	watch.until(t, "revoked MCP tool to stop", func(tr *transcript) bool {
 		return !tr.running && slices.ContainsFunc(tr.items, func(it item) bool {
 			return it.Kind == "tool" && it.ID == labels[1]+"-inflight" && it.Status == "error" &&

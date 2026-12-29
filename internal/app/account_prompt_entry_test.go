@@ -61,7 +61,8 @@ func TestUserManagesPrivatePromptThroughAccountChat(t *testing.T) {
 	model := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
 			Messages []struct {
-				Role string `json:"role"`
+				Role    string `json:"role"`
+				Content string `json:"content"`
 			} `json:"messages"`
 			Tools []struct {
 				Function struct {
@@ -81,7 +82,16 @@ func TestUserManagesPrivatePromptThroughAccountChat(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		if input.Messages[len(input.Messages)-1].Role == "tool" {
+		registered := false
+		for _, tool := range input.Tools {
+			registered = registered || tool.Function.Name == "prompt_create"
+		}
+		last := input.Messages[len(input.Messages)-1]
+		if last.Role == "user" && !registered {
+			sseToolCall(w, "search-prompt", "tool_search", `{"query":"prompt_create"}`)
+			return
+		}
+		if last.Role == "tool" && !strings.Contains(last.Content, "Deferred matches") {
 			_, _ = fmt.Fprint(w, `data: {"id":"prompt-run","object":"chat.completion.chunk","model":"test","choices":[{"index":0,"delta":{"role":"assistant","content":"Tool complete"},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
 			return
 		}
@@ -93,11 +103,10 @@ func TestUserManagesPrivatePromptThroughAccountChat(t *testing.T) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		registered := false
-		for _, tool := range input.Tools {
-			registered = registered || tool.Function.Name == "prompt_create"
-		}
 		call.registered <- registered
+		if !registered {
+			return
+		}
 		if call.release != nil {
 			select {
 			case <-call.release:
