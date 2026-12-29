@@ -984,8 +984,8 @@ test("opens automation settings directly without opening the main chat", async (
     .toBe(0);
 });
 
-test("keeps the portrait tablet sidebar choice while typing", async ({ app, browser }) => {
-  // Given a touch tablet in portrait with the sidebar collapsed.
+test("keeps desktop tablet layout and composer focus while typing and rotating", async ({ app, browser }) => {
+  // Given a touch tablet in portrait (768x1152, narrow desktop range).
   await app.open("/b/default");
   const client = createClient({ baseUrl: new URL(await browser.url()).origin });
 
@@ -1005,101 +1005,45 @@ test("keeps the portrait tablet sidebar choice while typing", async ({ app, brow
     });
 
     await page.goto(new URL(`/b/${bot.id}`, await browser.url()).href);
-    const sidebar = page.locator('aside[aria-label="Sidebar"]:visible');
-    const collapse = sidebar.getByRole("button", { name: "Collapse sidebar" });
-    const show = page.getByRole("button", { name: "Show sidebar", exact: true });
-    await collapse.tap();
+    const show = page.getByRole("button", { name: /^Show sidebar/ });
     await show.waitFor();
+    expect(await page.locator('aside[aria-label="Sidebar"]').count()).toBe(0);
 
-    async function checkToggle() {
-      const box = (await show.boundingBox())!;
-      const search = (await sidebar.getByRole("button", { name: "Search workspace" }).boundingBox())!;
-
-      for (const item of [
-        search,
-        (await sidebar.locator('a[href="/board"]').boundingBox())!,
-        (await sidebar.locator(`a[href="/b/${bot.id}"]`).boundingBox())!,
-      ]) {
-        expect(Math.abs(box.x + box.width / 2 - item.x - item.width / 2)).toBeLessThan(1);
-      }
-
-      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
-      expect(box.y + box.height).toBeLessThanOrEqual(search.y);
-      const header = page.locator(".dex-chat-titlebar");
-      const title = (await header.locator("#page-title").boundingBox())!;
-      const botName = (await header.getByText(bot.name, { exact: true }).boundingBox())!;
-
-      for (const item of [title, botName]) {
-        expect(Math.abs(box.y + box.height / 2 - item.y - item.height / 2)).toBeLessThanOrEqual(1);
-      }
-    }
-
-    await checkToggle();
-    // When the keyboard reduces the height, even below the tablet breakpoint.
     const composer = page.getByRole("textbox", { name: /^Message / }).first();
+    await composer.tap();
 
-    async function checkHeight(height: number, width: number) {
+    // When the soft keyboard reduces the height below 500px, the tablet keeps desktop layout and focus.
+    for (const height of [671, 500, 499, 480, 1152]) {
+      // eslint-disable-next-line no-await-in-loop -- sequential viewport resizes on one page
       await page.setViewportSize({ width: 768, height });
+      // eslint-disable-next-line no-await-in-loop -- wait two frames for layout
       await page.evaluate(
         () =>
           new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
       );
-      // Then chat keeps focus and the sidebar keeps its width and toggle.
-      expect((await sidebar.boundingBox())!.width).toBe(width);
-      expect(await (width === 52 ? show : collapse).isVisible()).toBe(true);
-
-      if (width === 52) await checkToggle();
+      expect(await page.locator(".dex-mobile-tabbar").count()).toBe(0);
+      expect(await show.isVisible()).toBe(true);
       expect(await composer.evaluate((field) => field === document.activeElement)).toBe(true);
     }
 
-    async function typeAtWidth(width: number) {
-      await composer.tap();
-      await checkHeight(671, width);
-      await checkHeight(500, width);
-      await checkHeight(499, width);
-      await checkHeight(1152, width);
-      await checkHeight(480, width);
-      await checkHeight(1152, width);
-    }
-
-    await typeAtWidth(52);
-    await show.tap();
-    await typeAtWidth(320);
-    await page.addStyleTag({ content: ":root { --dex-safe-top: 24px; --dex-safe-left: 20px; }" });
-    const expanded = (await collapse.boundingBox())!;
-
-    expect(expanded.x).toBeGreaterThanOrEqual(20);
-    expect(expanded.y).toBeGreaterThanOrEqual(24);
-    await collapse.tap();
-    await checkToggle();
-    await composer.tap();
-    await checkHeight(671, 52);
-    await checkHeight(1152, 52);
-    await page.setViewportSize({ width: 960, height: 720 });
-    await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(320);
-
-    async function rotateToPortrait() {
-      await composer.tap();
-
-      // The screen rotates while the keyboard still covers the bottom of the page.
-      const session = await page.context().newCDPSession(page);
-
-      await session.send("Emulation.setDeviceMetricsOverride", {
-        width: 768,
-        height: 480,
-        screenWidth: 768,
-        screenHeight: 1152,
-        mobile: false,
-        deviceScaleFactor: 1,
-      });
-      await show.waitFor({ timeout: 3000 });
-      expect(await composer.evaluate((field) => field === document.activeElement)).toBe(true);
-      await session.send("Emulation.clearDeviceMetricsOverride");
-    }
-
-    await rotateToPortrait();
+    // Rotating to landscape (>= 1024px) docks the desktop sidebar; rotating back to portrait collapses to 0px.
     await page.setViewportSize({ width: 1152, height: 768 });
-    await rotateToPortrait();
+    await page.locator("#desktop-sidebar").waitFor({ state: "visible" });
+    await composer.tap();
+
+    const session = await page.context().newCDPSession(page);
+    await session.send("Emulation.setDeviceMetricsOverride", {
+      width: 768,
+      height: 480,
+      screenWidth: 768,
+      screenHeight: 1152,
+      mobile: false,
+      deviceScaleFactor: 1,
+    });
+    await show.waitFor({ timeout: 3000 });
+    expect(await page.locator(".dex-mobile-tabbar").count()).toBe(0);
+    expect(await composer.evaluate((field) => field === document.activeElement)).toBe(true);
+    await session.send("Emulation.clearDeviceMetricsOverride");
     await page.setViewportSize({ width: 768, height: 1152 });
     await show.waitFor();
   } finally {
