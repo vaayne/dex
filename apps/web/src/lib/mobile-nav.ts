@@ -1,5 +1,5 @@
 export function isMobileTabRoot(pathname: string): boolean {
-  return /^\/(bots|board|integrations|settings)\/?$/.test(pathname);
+  return /^\/(bots|board)\/?$/.test(pathname);
 }
 
 export function mobileParentRoute(pathname: string, search?: string): string {
@@ -16,6 +16,8 @@ export function mobileParentRoute(pathname: string, search?: string): string {
 
     if (section === "automations" && detail) return `/automations?bot=${id}`;
   }
+
+  if (area === "integrations" && !id) return "/settings";
 
   if (area === "integrations" && id === "events" && section) return "/integrations?section=plugins";
 

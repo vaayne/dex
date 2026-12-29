@@ -679,11 +679,15 @@ test.describe("design contracts", () => {
     expect(panel.shadow).toContain(panel.warmShadow);
   });
 
-  test("mobile navigation anchors four full-size tabs below the page", async ({ app, browser, screen }) => {
+  test("mobile navigation anchors two full-size tabs below the page and places Settings top-left", async ({
+    app,
+    browser,
+    screen,
+  }) => {
     await browser.setViewport({ width: 390, height: 844 });
     await app.open("/bots");
     const tabs = screen.getByRole("navigation", "Primary navigation");
-    await expect(tabs.getByRole("link")).toHaveCount(4);
+    await expect(tabs.getByRole("link")).toHaveCount(2);
     await expect(tabs.getByRole("link", "All sessions")).toHaveCount(0);
 
     const layout = await browser.evaluate(() => {
@@ -703,18 +707,22 @@ test.describe("design contracts", () => {
 
     for (const height of layout.links) expect(height).toBeGreaterThanOrEqual(44);
 
-    await tabs.getByRole("link", /^Settings/).click();
+    await screen.getByRole("link", /^Settings(?:,|$)/).click();
     await expect(browser).toHaveURL("/settings");
+    await expect(tabs).toBeHidden();
     await expect(screen.getByRole("link", "General", { exact: true })).toBeVisible();
+    await expect(screen.getByRole("link", "Integrations", { exact: true })).toBeVisible();
   });
 
-  test("Bots route keeps 44px controls and filters bots client-side", async ({ app, browser, screen }) => {
+  test("Bots route keeps 44px controls, centered title, and workspace search", async ({
+    app,
+    browser,
+    screen,
+  }) => {
     await browser.setViewport({ width: 390, height: 844 });
     await app.open("/bots");
 
-    const search = browser.locator('input[aria-label="Search bots"]');
-
-    await expect(search).toBeVisible();
+    await expect(browser.locator('input[aria-label="Search bots"]')).toHaveCount(0);
 
     const list = browser.locator('ul[aria-label="Bots"]');
     const listLinks = browser.locator('ul[aria-label="Bots"] a[href^="/b/"]');
@@ -725,14 +733,15 @@ test.describe("design contracts", () => {
     expect(initialCount).toBeGreaterThan(0);
 
     const metrics = await browser.evaluate(() => {
-      const input = document.querySelector<HTMLElement>('input[aria-label="Search bots"]');
       const header = document.querySelector<HTMLElement>(".dex-pane-titlebar");
+      const title = header?.querySelector<HTMLElement>("span");
+      const titleRect = title?.getBoundingClientRect();
 
       return {
-        inputHeight: input?.getBoundingClientRect().height ?? 0,
-        headerButtons: header
-          ? [...header.querySelectorAll<HTMLElement>("button")].flatMap((button) => {
-              const rect = button.getBoundingClientRect();
+        titleCenter: titleRect ? titleRect.x + titleRect.width / 2 : -1,
+        headerControls: header
+          ? [...header.querySelectorAll<HTMLElement>("button, a")].flatMap((el) => {
+              const rect = el.getBoundingClientRect();
 
               return rect.width > 0 && rect.height > 0 ? [{ width: rect.width, height: rect.height }] : [];
             })
@@ -740,19 +749,19 @@ test.describe("design contracts", () => {
       };
     });
 
-    expect(metrics.inputHeight, "Search bots input meets the 44px touch target").toBeGreaterThanOrEqual(44);
-    expect(metrics.headerButtons.length).toBeGreaterThan(0);
+    expect(Math.abs(metrics.titleCenter - 195), "Bots title is centered").toBeLessThanOrEqual(2);
+    expect(metrics.headerControls.length).toBeGreaterThanOrEqual(3);
 
-    for (const button of metrics.headerButtons) {
-      expect(button.width, "Bots header button width meets 44px").toBeGreaterThanOrEqual(44);
-      expect(button.height, "Bots header button height meets 44px").toBeGreaterThanOrEqual(44);
+    for (const control of metrics.headerControls) {
+      expect(control.width, "Bots header control width meets 44px").toBeGreaterThanOrEqual(44);
+      expect(control.height, "Bots header control height meets 44px").toBeGreaterThanOrEqual(44);
     }
 
-    await search.fill("zzz-no-such-bot-query");
-    await expect(screen.getByText("No matching bots")).toBeVisible();
-    await expect(list).toHaveCount(0);
-
-    await search.fill("");
+    await screen.getByRole("button", "Search workspace").click();
+    await expect(screen.getByRole("dialog", "Search workspace")).toBeVisible();
+    await browser.locator("[cmdk-input]").fill("zzz-no-such-bot-query");
+    await expect(screen.getByText("No matching pages or Bots.")).toBeVisible();
+    await browser.keyboard.press("Escape");
     await expect(list).toBeVisible();
     await expect(listLinks).toHaveCount(initialCount);
   });

@@ -56,11 +56,14 @@ function OpenPalette({ onOpenChange, returnFocus }: Omit<SearchDialogProps, "ope
                   <CommandItem
                     key={bot.id}
                     value={bot.id}
-                    keywords={[bot.name]}
+                    keywords={[bot.name, bot.modelId, bot.provider].filter(Boolean)}
                     onSelect={() => open(`/b/${bot.id}`)}
                   >
                     <BotAvatar bot={bot} size={20} />
-                    {bot.name}
+                    <span className="min-w-0 flex-1 truncate">{bot.name}</span>
+                    {bot.modelId ? (
+                      <span className="shrink-0 truncate text-xs text-muted-foreground">{bot.modelId}</span>
+                    ) : null}
                   </CommandItem>,
                 ]
               : [],

@@ -24,14 +24,18 @@ and history.
 
 ## Workspace navigation
 
-Below 40 rem, the workspace shows four tabs on Bots, Board, Integrations,
-and Settings. The tab bar has its own row below the page scroll area. Board
-shows the attention count, with a limit of 99+ in the badge. Settings shows
-a dot for provider errors. Open overlays and the soft keyboard hide the tabs.
-Use the header Back link from a subpage. Search on Bots finds Bot names and
-Session titles across the workspace. The Bot list starts directly
-below the filter. On phones, open Settings and select Providers to see
-CLI usage. The Providers row shows a dot for provider errors only.
+Below 40 rem, the workspace shows two equal-width bottom tabs on **Bots** and
+**Board**. The tab bar has its own row below the page scroll area. Board shows
+the attention count, with a limit of 99+ in the badge. Chat, Settings,
+Integrations, detail routes, open overlays, and the soft keyboard hide the
+tabs. Bots places global **Settings** (with a dot for provider errors) at the
+top-left of the 56px header, centers **Bots** across the screen, and keeps
+global **Search** (matching Bot names, models, providers, and workspace pages)
+and **New bot** (`+`) at the top-right, omitting the permanent inline filter
+box on phones. Global **Settings** includes **Integrations** (preserving
+`/integrations` deep links with `Back to Settings` → `Back to Bots`). Use the
+header Back link from a subpage. On phones, open Settings and select Providers
+to see CLI usage. The Providers row shows a dot for provider errors only.
 
 At 40 rem (`640px`) and above, touch tablets and pointer desktops share one
 desktop layout and one two-state left sidebar (full open or completely hidden at

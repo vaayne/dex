@@ -682,10 +682,15 @@ sets the order of the shell and workspace changes.
 
 - **Unified responsive shell:** Web and native use two width tiers based on
   window width only (never height or a separate tablet tier):
-  - **Phone** (below `640px` / `40rem`): Show bottom tabs on Bots, Board,
-    Integrations, and Settings. Place the tab bar below the page scroll area
-    and above the safe area. Hide it while a sheet, dialog, or soft keyboard is
-    open.
+  - **Phone** (below `640px` / `40rem`): Show two equal-width bottom tabs on
+    **Bots** and **Board**. Place the tab bar below the page scroll area and
+    above the safe area. Hide it on Chat, Settings, Integrations, and other
+    subpages, and while a sheet, dialog, or soft keyboard is open. Place global
+    **Settings** (with the provider-error dot) at the top-left of the Bots
+    header, center **Bots** across the screen, and keep global **Search** and
+    **New bot** (`+`) at the top-right. Put **Integrations** inside global
+    Settings on phones, keeping `/integrations` deep links and step-by-step
+    Back (`Integrations` → `Settings` → `Bots`).
   - **Desktop (including tablets)** (`640px` and above): Touch and mouse share
     the same desktop layout at the same width, with one two-state left sidebar
     (full open or completely hidden at `0px`; no `52px` icon rail). On Web,
@@ -712,11 +717,13 @@ sets the order of the shell and workspace changes.
   effective Runner is online/available (including `local`) or already open to
   hide. Phone `/bots` rows stay free of per-row settings gear buttons (desktop
   `/bots` keeps its settings gear). Desktop keeps its original
-  `PanelRight` / `Board` header toggle with no `More` menu. Show one
-  `+` (`Create Bot`) on the Bots root header. Mobile Web also shows Search in
-  the Bots header. Place the Bot list directly below the filter. On phones,
-  show CLI usage in Providers. Keep the Settings index and Bots list free
-  of separate Quota rows.
+  `PanelRight` / `Board` header toggle with no `More` menu. On phones, Bots
+  places global `Settings` (with provider-error dot) top-left, centers `Bots`
+  across the screen, and keeps global `Search` (matching Bot names, models,
+  providers, and workspace pages) and `+` (`New bot`) top-right without a
+  permanent inline filter box. Global `Settings` includes `Integrations`. On
+  phones, show CLI usage in Providers. Keep the Settings index and Bots list
+  free of separate Quota rows.
   Mobile headers use 56px
   (`h-14`). Web subpages use a 44px Back control in the header.
 - **Desktop / macOS / Tablets (`>= 640px`):** The left sidebar has only two
@@ -748,11 +755,14 @@ sets the order of the shell and workspace changes.
   mascot or uploaded image the Bot chose in its settings, else the mascot its
   ID hashes to, with the Dex teapot for the default Bot. Show the avatar beside
   Bot names in the sidebar, Bots list, Chat header, Board rows, and Task Detail.
-- **Bots.** Use 40px touch avatars, 52px touch rows, and an inline client-side
-  `Search bots` filter over `name`, `modelId`, and `provider`. On phones, show only the avatar and Bot name in each row.
-  Animate the avatar during active work. Respect reduced motion preferences.
-  Use 44px header buttons and the shared skeleton pattern. Keep one `+` (`Create Bot`) on the Bots root
-  header.
+- **Bots.** Use 40px touch avatars and 52px touch rows. On desktop, keep an
+  inline client-side `Search bots` filter over `name`, `modelId`, and
+  `provider`. On phones, omit the permanent inline filter box (global `Search`
+  in the Bots header matches Bot `name`, `modelId`, `provider`, and workspace
+  pages) and show only the avatar and Bot name in each row. Animate the avatar
+  during active work. Respect reduced motion preferences. Use 44px header
+  buttons (top-left global `Settings`, centered `Bots` title, top-right
+  `Search` and `+` `New bot`) and the shared skeleton pattern.
 - **Sidebar and drawer.** Use a warm paper search field with a shortcut hint.
   Give current rows a tomato tint and stronger text. Use `ScrollFade` at scroll edges. Hide its fade when a row
   has visible keyboard focus. Put Search at the top of the sidebar above the

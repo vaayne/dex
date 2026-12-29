@@ -195,15 +195,15 @@ test("keeps Board and Integrations above Bots and Settings in the fixed footer",
   // A global page has no Bot actions.
   await expect(screen.getByRole("button", "More", { exact: true })).toHaveCount(0);
 
-  // Chat returns to the Bots tab. The four root destinations are available there.
+  // Chat returns to the Bots tab. Bots and Board sit in the bottom bar; Settings sits top-left.
   await browser.setViewport({ width: 390, height: 640 });
   await app.open("/b/default");
   const primaryTabs = screen.getByRole("navigation", "Primary navigation");
   await expect(primaryTabs).toBeHidden();
   await screen.getByRole("link", "Back to Bots").tap();
+  await expect(primaryTabs.getByRole("link")).toHaveCount(2);
   await expect(primaryTabs.getByRole("link", /^Board/)).toBeVisible();
-  await expect(primaryTabs.getByRole("link", "Integrations", { exact: true })).toBeVisible();
-  await expect(primaryTabs.getByRole("link", /^Settings/)).toBeVisible();
+  await expect(screen.getByRole("link", /^Settings(?:,|$)/)).toBeVisible();
 
   // On the narrow window, Add MCP server fits without clipped choices, even with Advanced options open.
   await app.open("/integrations?section=mcp&bot=default");

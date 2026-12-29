@@ -26,7 +26,7 @@ test("the full Board keeps its quick-add bar usable on a phone", async ({ app, b
   expect(await browser.evaluate(() => document.documentElement.scrollWidth)).toBe(phone.width);
 });
 
-test("phone workspace keeps the four tabs above the end of the Board list", async ({
+test("phone workspace keeps the two tabs above the end of the Board list", async ({
   app,
   browser,
   screen,
@@ -70,25 +70,50 @@ test("phone workspace keeps the four tabs above the end of the Board list", asyn
     throwOnError: true,
   });
 
-  // When the owner opens each root, then the tabs stay visible and fit the phone.
+  // When the owner opens each root, then the two equal tabs stay visible and fit the phone.
   /* eslint-disable no-await-in-loop -- Each navigation shares one page. */
   for (const [label, path] of [
     ["Bots", "/bots"],
     ["Board", "/board"],
-    ["Integrations", "/integrations"],
-    ["Settings", "/settings"],
   ]) {
     const link = tabs.getByRole("link", new RegExp(`^${label}(?:,|$)`));
     await link.click();
     await expect(browser).toHaveURL(path!);
     await expect(link).toHaveAttribute("aria-current", "page");
-    await expect(tabs.getByRole("link")).toHaveCount(4);
+    await expect(tabs.getByRole("link")).toHaveCount(2);
     await expect(screen.getByRole("button", /^Open navigation/)).toBeHidden();
     expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     expect(await browser.evaluate(() => document.documentElement.scrollWidth)).toBe(phone.width);
   }
 
   /* eslint-enable no-await-in-loop */
+  // Bots header places global Settings top-left, centers Bots across the screen, and keeps Search + New bot top-right.
+  await tabs.getByRole("link", "Bots", { exact: true }).click();
+  await expect(browser).toHaveURL("/bots");
+  const headerSettings = screen.getByRole("link", /^Settings(?:,|$)/);
+  await expect(headerSettings).toBeVisible();
+  expect((await headerSettings.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+  expect((await headerSettings.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+
+  const botsTitleCenter = await browser.evaluate(() => {
+    const title = document.querySelector<HTMLElement>(".dex-pane-titlebar")?.querySelector("span");
+    const rect = title?.getBoundingClientRect();
+
+    return rect ? rect.x + rect.width / 2 : -1;
+  });
+
+  expect(Math.abs(botsTitleCenter - phone.width / 2)).toBeLessThanOrEqual(2);
+  await headerSettings.click();
+  await expect(browser).toHaveURL("/settings");
+  await expect(tabs).toBeHidden();
+  await screen.getByRole("link", "Integrations", { exact: true }).click();
+  await expect(browser).toHaveURL("/integrations");
+  await expect(tabs).toBeHidden();
+  await screen.getByRole("link", "Back to Settings").click();
+  await expect(browser).toHaveURL("/settings");
+  await screen.getByRole("link", "Back to Bots").click();
+  await expect(browser).toHaveURL("/bots");
+  await expect(tabs).toBeVisible();
   expect(
     await browser.evaluate(
       () => getComputedStyle(document.querySelector(".dex-mobile-tabbar")!).backdropFilter,
@@ -270,7 +295,9 @@ test("phone search opens a different Bot's session and Back returns to its paren
   /* eslint-disable no-await-in-loop -- Each navigation shares one page. */
   for (const [url, name, parentUrl] of [
     ["/b/default", "Back to Bots", "/bots"],
+    ["/settings", "Back to Bots", "/bots"],
     ["/settings/general", "Back to Settings", "/settings"],
+    ["/integrations", "Back to Settings", "/settings"],
     ["/b/default/bot", "Back", "/b/default"],
     ["/artifacts?bot=default", "Back", "/b/default"],
     ["/automations?bot=default", "Back", "/b/default"],

@@ -12,7 +12,7 @@ import { useApp } from "../lib/app-state";
 import { instructionsDirty } from "../lib/instructions";
 import { useNavigation } from "../lib/navigation-model";
 import { playHaptic } from "../lib/native-host";
-import { cancelHoverPrefetch, prefetchBot, scheduleHoverPrefetch } from "../lib/prefetch";
+import { cancelHoverPrefetch, prefetchBot, prefetchSettings, scheduleHoverPrefetch } from "../lib/prefetch";
 
 function botActivitySummary(bot: Bot) {
   const active = bot.activity?.activeSessions ?? 0;
@@ -32,17 +32,42 @@ export function BotsPage() {
   const avatarSize = phone || globalThis.document?.documentElement.classList.contains("dex-mobile") ? 40 : 32;
   const [creating, setCreating] = useState(false);
   const [query, setQuery] = useState("");
-  const { bots, model } = useNavigation();
+  const { bots, model, errors } = useNavigation();
   const byId = new Map(model.bots.map((bot) => [bot.id, bot]));
 
-  const needle = query.trim().toLowerCase();
+  const needle = phone ? "" : query.trim().toLowerCase();
 
   const visible = (bots.data?.bots ?? []).filter((bot) =>
     [bot.name, bot.modelId, bot.provider].some((field) => field.toLowerCase().includes(needle)),
   );
 
+  const settingsLabel = errors
+    ? `Settings, ${errors} ${errors === 1 ? "provider needs" : "providers need"} attention`
+    : "Settings";
+
   return (
     <FramedPage
+      headerLeading={
+        phone ? (
+          <Link
+            to="/settings"
+            aria-label={settingsLabel}
+            title={settingsLabel}
+            onPointerDown={() => prefetchSettings()}
+            onFocus={() => prefetchSettings()}
+            onClick={() => playHaptic("selection")}
+            className="relative flex size-11 shrink-0 items-center justify-center rounded-dex-field text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring sm:hidden"
+          >
+            <Settings className="size-5" aria-hidden />
+            {errors > 0 ? (
+              <span
+                aria-hidden
+                className="absolute top-2.5 right-2.5 size-2 rounded-full bg-red-solid ring-2 ring-sidebar"
+              />
+            ) : null}
+          </Link>
+        ) : undefined
+      }
       headerTitle="Bots"
       title="Bots"
       actions={
@@ -92,20 +117,22 @@ export function BotsPage() {
         <Failure title="Could not load bots" error={bots.error} retry={() => void bots.refetch()} />
       ) : (
         <div className="flex flex-col gap-3">
-          <div className="relative">
-            <ListFilter
-              aria-hidden
-              className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-            />
-            <Input
-              type="search"
-              aria-label="Search bots"
-              placeholder="Filter by name or model"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              className="h-11 pr-3 pl-[calc(2rem_+_4px)]"
-            />
-          </div>
+          {!phone ? (
+            <div className="relative">
+              <ListFilter
+                aria-hidden
+                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+              />
+              <Input
+                type="search"
+                aria-label="Search bots"
+                placeholder="Filter by name or model"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                className="h-11 pr-3 pl-[calc(2rem_+_4px)]"
+              />
+            </div>
+          ) : null}
           {visible.length ? (
             <ul aria-label="Bots">
               {visible.map((bot) => {

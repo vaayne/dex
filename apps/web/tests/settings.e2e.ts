@@ -136,17 +136,19 @@ test("keeps all Settings pages available in a narrow browser", async ({ app, bro
   await app.open("/settings");
   await expect(browser).toHaveURL("/settings");
   const tabs = screen.getByRole("navigation", "Primary navigation");
-  await expect(tabs.getByRole("link", /^Settings/)).toHaveAttribute("aria-current", "page");
+  await expect(tabs).toBeHidden();
+  await expect(screen.getByRole("link", "Back to Bots")).toBeVisible();
 
   /* eslint-disable no-await-in-loop -- Each navigation shares one page. */
-  for (const [label, path] of [
-    ["General", "general"],
-    ["Providers", "providers"],
-    ["Runners", "runners"],
-    ["About", "about"],
+  for (const [label, url] of [
+    ["General", "/settings/general"],
+    ["Providers", "/settings/providers"],
+    ["Runners", "/settings/runners"],
+    ["About", "/settings/about"],
+    ["Integrations", "/integrations"],
   ]) {
     await screen.getByRole("link", label, { exact: true }).click();
-    await expect(browser).toHaveURL(`/settings/${path}`);
+    await expect(browser).toHaveURL(url!);
     await expect(tabs).toBeHidden();
     await screen.getByRole("link", "Back to Settings").click();
     await expect(browser).toHaveURL("/settings");

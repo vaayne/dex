@@ -170,11 +170,10 @@ test("the owner reads model pools and stale quota on desktop and phone", async (
     await browser.setViewport({ width: 390, height: 844 });
     await browser.evaluate(() => localStorage.setItem("dex-theme", "light"));
     await app.open("/bots");
-    const tabs = screen.getByRole("navigation", "Primary navigation");
-    // The offline Runner sets a provider error. Quota stays in Providers on phones.
-    const settings = tabs.getByRole("link", /^Settings, 1 provider needs attention$/);
+    // The offline Runner sets a provider error on the Bots header Settings link. Quota stays in Providers on phones.
+    const settings = screen.getByRole("link", /^Settings, 1 provider needs attention$/);
     await expect(settings).toBeVisible();
-    await expect(browser.locator('div:has(> input[type="search"]) + ul[aria-label="Bots"]')).toBeVisible();
+    await expect(browser.locator('ul[aria-label="Bots"]')).toBeVisible();
     await expect(genericQuota).toHaveCount(0);
     await settings.click();
     const providers = screen.getByRole("link", "Providers", { exact: true });

@@ -686,7 +686,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
             </BotContext.Provider>
           </main>
           {!nativeNav.active && phone && tabRoot && overlays === 0 && !keyboardOpen ? (
-            <MobileTabBar attention={navAttention} providerErrors={errors} />
+            <MobileTabBar attention={navAttention} />
           ) : null}
         </div>
       </div>

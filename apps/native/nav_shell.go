@@ -175,11 +175,7 @@ func (s *workspaceShell) currentTabBarHeightTracked() core.Points {
 
 func isNativeMobileTabRoot(path string) bool {
 	trimmed := strings.TrimRight(path, "/")
-	switch trimmed {
-	case "/bots", "/board", "/integrations", "/settings":
-		return true
-	}
-	return false
+	return trimmed == "/bots" || trimmed == "/board"
 }
 
 func validNavRoute(path string) bool {
@@ -1077,21 +1073,14 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 }
 
 func (s *workspaceShell) nativeTabIndex() int {
-	path := s.activePath()
-	switch {
-	case strings.HasPrefix(path, "/board"):
+	if strings.HasPrefix(s.activePath(), "/board") {
 		return 1
-	case strings.HasPrefix(path, "/integrations"):
-		return 2
-	case strings.HasPrefix(path, "/settings"):
-		return 3
-	default:
-		return 0
 	}
+	return 0
 }
 
 func (s *workspaceShell) nativeTabBar(cx *core.Scope) core.Node {
-	routes := [...]string{"/bots", "/board", "/integrations", "/settings"}
+	routes := [...]string{"/bots", "/board"}
 	return mobile.TabBar{
 		TestID: "native-tab-bar",
 		Edge:   mobile.TabBarBottom,
@@ -1105,15 +1094,9 @@ func (s *workspaceShell) nativeTabBar(cx *core.Scope) core.Node {
 					boardBadge = mobile.TabBadge{Text: strconv.Itoa(n)}
 				}
 			}
-			var settingsBadge mobile.TabBadge
-			if s.errorCount() > 0 {
-				settingsBadge = mobile.TabBadge{Dot: true}
-			}
 			return []mobile.TabBarItem{
 				{Title: locales.NavBots(cx), Icon: "bubble.left.and.bubble.right.fill", SVG: lucide.Bot(), TestID: "tab-bots"},
 				{Title: locales.NavBoard(cx), Icon: "checklist", SVG: lucide.ListTodo(), Badge: boardBadge, TestID: "tab-board"},
-				{Title: locales.NavIntegrations(cx), Icon: "puzzlepiece.extension.fill", SVG: lucide.Cable(), TestID: "tab-integrations"},
-				{Title: locales.NavSettings(cx), Icon: "gearshape.fill", SVG: lucide.Settings(), Badge: settingsBadge, TestID: "tab-settings"},
 			}
 		},
 		Selected: s.nativeTabIndex,

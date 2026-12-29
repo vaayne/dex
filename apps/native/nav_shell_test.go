@@ -190,25 +190,23 @@ func TestSlimNativeShellIOSAndAndroidPhoneTabBar(t *testing.T) {
 			if !webCommand(app, "dex-native-navigate", `"/board"`) {
 				t.Fatal("Board tab did not navigate to /board")
 			}
-			app.SelectTab("id:native-tab-bar", 2)
-			if !webCommand(app, "dex-native-navigate", `"/integrations"`) {
-				t.Fatal("Integrations tab did not navigate to /integrations")
-			}
-			app.SelectTab("id:native-tab-bar", 3)
-			if !webCommand(app, "dex-native-navigate", `"/settings"`) {
-				t.Fatal("Settings tab did not navigate to /settings")
+			app.SelectTab("id:native-tab-bar", 0)
+			if !webCommand(app, "dex-native-navigate", `"/bots"`) {
+				t.Fatal("Bots tab did not navigate to /bots")
 			}
 
-			// Secondary route hides the tab bar and restores normal bottom safe area.
-			app.Emit(workspaceView, "hostMessage", `{"op":"routeState","path":"/b/default","tabRoot":false,"overlays":0,"providerErrors":0}`)
-			app.WaitUntil(5*time.Second, func() bool {
-				return len(app.QueryMounted("id:native-tab-bar")) == 0
-			})
-			if got := app.FindMounted(workspaceView).ID; got != wsID {
-				t.Fatal("hiding tab bar remounted the WebView")
-			}
-			if g := lastGeometryEvent(t, app); g.Bottom != 34 {
-				t.Fatalf("expected restored bottom=34 on subpage, got %v", g.Bottom)
+			// Settings and Integrations are secondary routes on phones and hide the bottom tab bar.
+			for _, subroute := range []string{"/settings", "/integrations", "/b/default"} {
+				app.Emit(workspaceView, "hostMessage", `{"op":"routeState","path":"`+subroute+`","tabRoot":false,"overlays":0,"providerErrors":0}`)
+				app.WaitUntil(5*time.Second, func() bool {
+					return len(app.QueryMounted("id:native-tab-bar")) == 0
+				})
+				if got := app.FindMounted(workspaceView).ID; got != wsID {
+					t.Fatalf("hiding tab bar on %s remounted the WebView", subroute)
+				}
+				if g := lastGeometryEvent(t, app); g.Bottom != 34 {
+					t.Fatalf("expected restored bottom=34 on %s, got %v", subroute, g.Bottom)
+				}
 			}
 
 			// Tab root with overlay open keeps tab bar hidden.

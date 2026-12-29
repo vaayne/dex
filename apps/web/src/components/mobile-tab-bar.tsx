@@ -1,22 +1,20 @@
 import { Link } from "@tanstack/react-router";
-import { Bot, Cable, ListTodo, Settings } from "lucide-react";
+import { Bot, ListTodo } from "lucide-react";
 import { formatTabBadge } from "../lib/mobile-nav";
 import { playHaptic } from "../lib/native-host";
-import { prefetchBoard, prefetchBots, prefetchIntegrations, prefetchSettings } from "../lib/prefetch";
+import { prefetchBoard, prefetchBots } from "../lib/prefetch";
 
 const tabs = [
   { to: "/bots", label: "Bots", icon: Bot, prefetch: () => prefetchBots() },
   { to: "/board", label: "Board", icon: ListTodo, prefetch: () => prefetchBoard() },
-  { to: "/integrations", label: "Integrations", icon: Cable, prefetch: () => prefetchIntegrations() },
-  { to: "/settings", label: "Settings", icon: Settings, prefetch: () => prefetchSettings() },
 ] as const;
 
-export function MobileTabBar({ attention, providerErrors }: { attention: number; providerErrors: number }) {
+export function MobileTabBar({ attention }: { attention: number }) {
   const badge = formatTabBadge(attention);
 
   return (
     <nav aria-label="Primary navigation" className="dex-mobile-tabbar shrink-0 border-t border-border/80">
-      <div className="grid min-h-14 grid-cols-4 items-center gap-1 px-2">
+      <div className="grid min-h-14 grid-cols-2 items-center gap-1 px-2">
         {tabs.map(({ to, label, icon: Icon, prefetch }) => (
           <Link
             key={to}
@@ -25,9 +23,7 @@ export function MobileTabBar({ attention, providerErrors }: { attention: number;
             aria-label={
               to === "/board" && badge
                 ? `Board, ${attention} ${attention === 1 ? "item needs" : "items need"} attention`
-                : to === "/settings" && providerErrors
-                  ? `Settings, ${providerErrors} ${providerErrors === 1 ? "provider needs" : "providers need"} attention`
-                  : undefined
+                : undefined
             }
             onPointerDown={prefetch}
             onFocus={prefetch}
@@ -43,12 +39,6 @@ export function MobileTabBar({ attention, providerErrors }: { attention: number;
                 >
                   {badge}
                 </span>
-              ) : null}
-              {to === "/settings" && providerErrors ? (
-                <span
-                  aria-hidden
-                  className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-red-solid ring-2 ring-background"
-                />
               ) : null}
             </span>
             <span>{label}</span>
