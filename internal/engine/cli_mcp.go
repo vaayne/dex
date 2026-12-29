@@ -301,7 +301,12 @@ type cliMCPGrant struct {
 	ctx         context.Context
 	server      *mcp.Server
 	toolsListed atomic.Bool
-	toolsReady  atomic.Bool
+	toolsAcked  atomic.Bool
+	toolsCalled atomic.Bool
+}
+
+func (g *cliMCPGrant) ready() bool {
+	return g.toolsCalled.Load() || (g.toolsListed.Load() && g.toolsAcked.Load())
 }
 
 // CLIMCP serves only active CLI turns. It stores no bearer tokens or grants on disk.
@@ -449,7 +454,7 @@ func (a *CLIMCP) grant(ctx context.Context, tools map[string]cliMCPTool, source 
 		}
 	})
 	a.grants.Store(hash, grant)
-	return &cliBridge{command: command, url: endpoint, token: token, used: grant.toolsReady.Load}, func() {
+	return &cliBridge{command: command, url: endpoint, token: token, used: grant.ready}, func() {
 		stop()
 		cancel()
 		a.grants.CompareAndDelete(hash, grant)
@@ -513,9 +518,7 @@ func (a *CLIMCP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Header.Get(cliproc.CLIMCPBridgeAckHeader) == "tools/list" {
-		if grant.toolsListed.Load() {
-			grant.toolsReady.Store(true)
-		}
+		grant.toolsAcked.Store(true)
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
@@ -528,7 +531,7 @@ func (a *CLIMCP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			grant.toolsListed.Store(true)
 		}
 		if rec.toolsCalled.Load() {
-			grant.toolsReady.Store(true)
+			grant.toolsCalled.Store(true)
 		}
 	}
 }

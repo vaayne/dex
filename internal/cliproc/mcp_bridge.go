@@ -92,16 +92,18 @@ func RunCLIMCPBridgeWithStderr(ctx context.Context, in io.Reader, out, errOut io
 		}
 	}
 	// write sends one reply line. Lines never interleave, and none is written after a fatal error.
-	write := func(line []byte) {
+	write := func(line []byte) bool {
 		mu.Lock()
 		defer mu.Unlock()
 		if firstErr != nil {
-			return
+			return false
 		}
 		if _, err := fmt.Fprintf(out, "%s\n", line); err != nil {
 			firstErr = err
 			cancel()
+			return false
 		}
+		return true
 	}
 	logDiag := func(phase, kind string, status int, method, reason string) {
 		if errOut == nil {
@@ -236,14 +238,22 @@ func RunCLIMCPBridgeWithStderr(ctx context.Context, in io.Reader, out, errOut io
 		}
 		var envelope struct {
 			JSONRPC string         `json:"jsonrpc"`
+			ID      jsontext.Value `json:"id"`
 			Result  jsontext.Value `json:"result"`
 			Error   jsontext.Value `json:"error"`
 		}
-		if err := json.Unmarshal(trimmed, &envelope); err != nil || envelope.JSONRPC != "2.0" || (len(envelope.Result) == 0 && len(envelope.Error) == 0) {
+		if err := json.Unmarshal(trimmed, &envelope); err != nil || envelope.JSONRPC != "2.0" {
 			handleFailure("invalid_json", resp.StatusCode, nil)
 			return
 		}
-		if len(envelope.Result) > 0 && string(envelope.Result) != "null" {
+		hasResult := len(envelope.Result) > 0 && string(envelope.Result) != "null"
+		hasError := len(envelope.Error) > 0 && string(envelope.Error) != "null"
+		if (len(envelope.Result) > 0 && len(envelope.Error) > 0) || (!hasResult && !hasError) || (reqMeta.hasID && !jsonIDEqual(reqMeta.id, envelope.ID)) {
+			handleFailure("invalid_json", resp.StatusCode, nil)
+			return
+		}
+		shouldAck := false
+		if hasResult {
 			var initResult struct {
 				ProtocolVersion string `json:"protocolVersion"`
 			}
@@ -254,11 +264,17 @@ func RunCLIMCPBridgeWithStderr(ctx context.Context, in io.Reader, out, errOut io
 				version = initResult.ProtocolVersion
 			}
 			mu.Unlock()
-			if reqMeta.method == "tools/list" {
-				sendBridgeAck(ctx, client, endpoint, token)
+			if reqMeta.method == "tools/list" && reqMeta.hasID && hasUsableToolsList(envelope.Result) {
+				shouldAck = true
 			}
 		}
-		write(trimmed)
+		compact := jsontext.Value(trimmed)
+		if compact.Compact() == nil {
+			trimmed = compact
+		}
+		if write(trimmed) && shouldAck {
+			sendBridgeAck(ctx, client, endpoint, token)
+		}
 	}
 
 	// Read stdin on its own goroutine so that a fatal error ends the bridge
@@ -429,8 +445,8 @@ func headerValue(v string) string {
 }
 
 // sendBridgeAck tells Dex that the client side of the bridge received a valid
-// tools/list JSON-RPC result (not swallowed by a reverse proxy). Failure is
-// non-fatal: Dex simply falls back to evicting the warm handle at turn end.
+// tools/list JSON-RPC result and wrote it to stdout (not swallowed by a reverse proxy).
+// Failure is non-fatal: Dex simply falls back to evicting the warm handle at turn end.
 func sendBridgeAck(ctx context.Context, client *http.Client, endpoint, token string) {
 	ackCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
@@ -450,4 +466,36 @@ func sendBridgeAck(ctx context.Context, client *http.Client, endpoint, token str
 	}
 	_, _ = io.Copy(io.Discard, resp.Body)
 	_ = resp.Body.Close()
+}
+
+func jsonIDEqual(a, b jsontext.Value) bool {
+	if len(a) == 0 || len(b) == 0 {
+		return false
+	}
+	ac := jsontext.Value(bytes.Clone(a))
+	bc := jsontext.Value(bytes.Clone(b))
+	if err := ac.Canonicalize(); err != nil {
+		return false
+	}
+	if err := bc.Canonicalize(); err != nil {
+		return false
+	}
+	return bytes.Equal(ac, bc)
+}
+
+func hasUsableToolsList(raw jsontext.Value) bool {
+	var list struct {
+		Tools []struct {
+			Name string `json:"name"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return false
+	}
+	for _, tool := range list.Tools {
+		if strings.TrimSpace(tool.Name) != "" {
+			return true
+		}
+	}
+	return false
 }

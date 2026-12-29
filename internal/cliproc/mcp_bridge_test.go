@@ -652,14 +652,229 @@ func TestUserBridgeSendsAckOnlyAfterValidToolsListResult(t *testing.T) {
 	if !strings.Contains(reply, `"ping"`) {
 		t.Fatalf("unexpected tools/list reply: %s", reply)
 	}
+	_ = inW.Close()
+	if err := <-done; err != nil {
+		t.Fatalf("bridge exited with error: %v", err)
+	}
 	mu.Lock()
 	acksAfterOK := ackCount
 	mu.Unlock()
 	if acksAfterOK != 1 {
 		t.Fatalf("bridge did not send exactly 1 ack after valid tools/list result: acks=%d", acksAfterOK)
 	}
+}
+
+type orderCheckWriter struct {
+	mu           sync.Mutex
+	w            io.Writer
+	failNext     bool
+	failErr      error
+	writes       int
+	onWriteAfter func(n int)
+}
+
+func (o *orderCheckWriter) Write(p []byte) (int, error) {
+	o.mu.Lock()
+	if o.failNext {
+		err := o.failErr
+		o.mu.Unlock()
+		return 0, err
+	}
+	o.writes++
+	n := o.writes
+	cb := o.onWriteAfter
+	o.mu.Unlock()
+	written, err := o.w.Write(p)
+	if err == nil && cb != nil {
+		cb(n)
+	}
+	return written, err
+}
+
+func TestUserBridgeValidatesToolsListAndWritesStdoutBeforeAck(t *testing.T) {
+	t.Parallel()
+	const token = cliproc.CLIMCPTokenPrefix + "strict-ack-token"
+	const sentinelBody = "SENTINEL_TOOLS_LIST_ERR_287"
+
+	var (
+		mu             sync.Mutex
+		mode           string
+		ackCount       int
+		stdoutFinished bool
+		ackBeforeWrite bool
+	)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+token {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if r.Header.Get(cliproc.CLIMCPBridgeAckHeader) == "tools/list" {
+			mu.Lock()
+			ackCount++
+			if !stdoutFinished {
+				ackBeforeWrite = true
+			}
+			mu.Unlock()
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		method := r.Header.Get("Mcp-Method")
+		if method == "initialize" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{},"serverInfo":{"name":"dex","version":"1"}}}`)
+			return
+		}
+		mu.Lock()
+		m := mode
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		switch m {
+		case "wrong_id":
+			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":999,"result":{"tools":[{"name":"ping","inputSchema":{"type":"object"}}]}}`)
+		case "empty_result":
+			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":3,"result":{}}`)
+		case "bad_tools_type":
+			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":4,"result":{"tools":"not-an-array"}}`)
+		case "empty_tools":
+			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":5,"result":{"tools":[]}}`)
+		case "unnamed_tool":
+			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":6,"result":{"tools":[{"name":"   "}]}}`)
+		case "result_and_error":
+			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":7,"result":{"tools":[{"name":"ping"}]},"error":{"code":-32000,"message":"`+sentinelBody+`"}}`)
+		case "ok":
+			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":8,"result":{"tools":[{"name":"ping","inputSchema":{"type":"object"}}]}}`)
+		}
+	}))
+	defer ts.Close()
+
+	// Part 1: invalid tools/list payloads never ACK, never hang, and never leak untrusted bodies;
+	// valid tools/list ACKs only AFTER the full line is written to stdout.
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	var errLog strings.Builder
+	trackedOut := &orderCheckWriter{
+		w: outW,
+		onWriteAfter: func(n int) {
+			// Write #8 is the valid tools/list reply (1 init + 6 invalid cases + 1 valid).
+			if n == 8 {
+				mu.Lock()
+				stdoutFinished = true
+				mu.Unlock()
+			}
+		},
+	}
+	done := make(chan error, 1)
+	go func() {
+		defer outW.Close()
+		done <- cliproc.RunCLIMCPBridgeWithStderr(t.Context(), inR, trackedOut, &errLog, ts.URL, token)
+	}()
+	replies := bufio.NewReader(outR)
+	sendAndRead := func(req string) string {
+		t.Helper()
+		if _, err := io.WriteString(inW, req+"\n"); err != nil {
+			t.Fatal(err)
+		}
+		line, err := replies.ReadString('\n')
+		if err != nil {
+			t.Fatalf("read reply for %s: %v", req, err)
+		}
+		return strings.TrimSpace(line)
+	}
+
+	_ = sendAndRead(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`)
+
+	for _, tc := range []struct {
+		mode      string
+		id        int
+		wantError bool
+	}{
+		{"wrong_id", 2, true},
+		{"empty_result", 3, false},
+		{"bad_tools_type", 4, false},
+		{"empty_tools", 5, false},
+		{"unnamed_tool", 6, false},
+		{"result_and_error", 7, true},
+	} {
+		mu.Lock()
+		mode = tc.mode
+		mu.Unlock()
+		reply := sendAndRead(fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/list","params":{}}`, tc.id))
+		if !strings.Contains(reply, fmt.Sprintf(`"id":%d`, tc.id)) {
+			t.Fatalf("case %s: reply id mismatch (would hang CLI): %s", tc.mode, reply)
+		}
+		if tc.wantError && !strings.Contains(reply, `"error"`) {
+			t.Fatalf("case %s: expected JSON-RPC error reply, got %s", tc.mode, reply)
+		}
+		if strings.Contains(reply, sentinelBody) {
+			t.Fatalf("case %s: reply leaked sentinel: %s", tc.mode, reply)
+		}
+	}
+
+	mu.Lock()
+	acksAfterInvalid := ackCount
+	mode = "ok"
+	mu.Unlock()
+	if acksAfterInvalid != 0 {
+		t.Fatalf("bridge ACKed invalid tools/list responses: acks=%d", acksAfterInvalid)
+	}
+
+	okReply := sendAndRead(`{"jsonrpc":"2.0","id":8,"method":"tools/list","params":{}}`)
+	if !strings.Contains(okReply, `"id":8`) || !strings.Contains(okReply, `"ping"`) {
+		t.Fatalf("unexpected valid tools/list reply: %s", okReply)
+	}
 	_ = inW.Close()
 	if err := <-done; err != nil {
 		t.Fatalf("bridge exited with error: %v", err)
+	}
+	mu.Lock()
+	gotAcks := ackCount
+	gotAckBeforeWrite := ackBeforeWrite
+	mu.Unlock()
+	if gotAcks != 1 {
+		t.Fatalf("expected exactly 1 ACK after valid tools/list, got %d", gotAcks)
+	}
+	if gotAckBeforeWrite {
+		t.Fatal("bridge sent ACK before stdout write completed")
+	}
+	if strings.Contains(errLog.String(), sentinelBody) {
+		t.Fatalf("stderr leaked sentinel body: %q", errLog.String())
+	}
+
+	// Part 2: stdout write failure on a valid tools/list response must NOT send ACK.
+	mu.Lock()
+	ackCount = 0
+	mode = "ok"
+	mu.Unlock()
+
+	inR2, inW2 := io.Pipe()
+	outR2, outW2 := io.Pipe()
+	failOut := &orderCheckWriter{
+		w:       outW2,
+		failErr: errors.New("broken stdout pipe"),
+	}
+	done2 := make(chan error, 1)
+	go func() {
+		defer outW2.Close()
+		done2 <- cliproc.RunCLIMCPBridge(t.Context(), inR2, failOut, ts.URL, token)
+	}()
+	replies2 := bufio.NewReader(outR2)
+	_, _ = io.WriteString(inW2, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`+"\n")
+	if _, err := replies2.ReadString('\n'); err != nil {
+		t.Fatalf("init reply failed: %v", err)
+	}
+	failOut.mu.Lock()
+	failOut.failNext = true
+	failOut.mu.Unlock()
+	_, _ = io.WriteString(inW2, `{"jsonrpc":"2.0","id":8,"method":"tools/list","params":{}}`+"\n")
+	_ = inW2.Close()
+	err := <-done2
+	if err == nil || !strings.Contains(err.Error(), "broken stdout pipe") {
+		t.Fatalf("expected stdout write error, got %v", err)
+	}
+	mu.Lock()
+	acksOnWriteFail := ackCount
+	mu.Unlock()
+	if acksOnWriteFail != 0 {
+		t.Fatalf("bridge sent ACK despite stdout write failure: acks=%d", acksOnWriteFail)
 	}
 }
