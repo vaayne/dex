@@ -9,6 +9,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/vaayne/dex/internal/app"
+	"github.com/vaayne/dex/internal/runner/runnertest"
 )
 
 type directoryListing struct {
@@ -150,4 +153,61 @@ func TestUserListsRecentBotProjects(t *testing.T) {
 		t.Fatalf("capped projects=%v want=%v", got.Projects, expected[:8])
 	}
 	t.Logf("artifact: capped projects=%v", got.Projects)
+}
+
+// Given a removed Runner ID that matches another machine's name, browsing must
+// reject that ID before reading directories on either the other machine or Local.
+func TestUserCannotBrowseProjectsByMissingRunnerID(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	ssh := runnertest.NewFakeSSH(t)
+	d := startDexHome(t, app.Config{DataDir: t.TempDir(), SSHProgram: ssh.SSHProgram}, home)
+	register := func(id, name string) {
+		t.Helper()
+		var r apiRunner
+		d.must(t, http.MethodPost, "/api/settings/runners", map[string]any{
+			"id": id, "name": name, "kind": "ssh", "config": map[string]string{"host": "remote.internal", "user": "dev"},
+		}, &r, http.StatusCreated)
+		if r.ID != id {
+			t.Fatalf("registered %q want %q", r.ID, id)
+		}
+	}
+	register("cloud", "original")
+	d.must(t, http.MethodDelete, "/api/settings/runners/cloud", nil, nil)
+	register("other", "cloud")
+	d.must(t, http.MethodPost, "/api/settings/runners/other/test", nil, nil)
+	id := sessionFixture(t, d, "chat:recent", 1)
+	d.must(t, http.MethodPut, projectURL(id), map[string]string{"cwd": home}, nil)
+	// A real path keeps the recent projects query from returning early.
+	const projects = "/api/bots/default/projects"
+	const dirs = "/api/directories?botId=default"
+	before := ssh.Invocations(t)
+	for _, path := range []string{dirs + "&runnerId=cloud&path=~", projects + "?runnerId=cloud"} {
+		t.Logf("request %s", path)
+		status, body := d.call(t, http.MethodGet, path, nil)
+		t.Logf("GET %s: %d %s", path, status, body)
+		if status != http.StatusBadRequest || !strings.Contains(body, "runner not found") || !strings.Contains(body, "cloud") {
+			t.Errorf("expected missing Runner error for %s", path)
+		}
+	}
+	if n := ssh.Invocations(t) - before; n != 0 {
+		t.Errorf("missing ID opened SSH %d times", n)
+	}
+	// Omitting the ID still uses the Bot's workspace. An exact ID selects SSH.
+	var listing directoryListing
+	d.must(t, http.MethodGet, dirs+"&path=~", nil, &listing)
+	if listing.Home != home {
+		t.Fatalf("default home=%q", listing.Home)
+	}
+	var recent struct {
+		Projects []string `json:"projects"`
+	}
+	d.must(t, http.MethodGet, projects, nil, &recent)
+	if !slices.Equal(recent.Projects, []string{home}) {
+		t.Fatalf("recent=%v", recent.Projects)
+	}
+	d.must(t, http.MethodGet, dirs+"&runnerId=other&path=~", nil, &listing)
+	if listing.Home != ssh.RemoteHome || ssh.Invocations(t) == before {
+		t.Fatalf("SSH home=%q", listing.Home)
+	}
 }

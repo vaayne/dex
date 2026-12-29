@@ -65,7 +65,7 @@ func (s *Service) SetProjectOnRunner(ctx context.Context, botID string, id int64
 // RecentProjects reads activity once and filters paths that do not exist in the environment of the
 // bot or in runnerID.
 func (s *Service) RecentProjects(ctx context.Context, botID, runnerID string) ([]string, error) {
-	runnerID, err := checkRunner(ctx, s.q, runnerID)
+	runnerID, err := validRunner(runner.ResolveID(ctx, s.q, runnerID))
 	if err != nil {
 		return nil, err
 	}
