@@ -127,7 +127,10 @@ test("tablet Board drawer finds history beyond Recent, returns to Main, and phon
   await expect(browser).toHaveURL(paths[5]!);
 
   await entry.click();
+  await expect(drawer.getByRole("searchbox")).toHaveCount(0);
+  await drawer.getByRole("button", "Search Board").click();
   const search = drawer.getByRole("searchbox");
+  await expect(search).toBeFocused();
   await search.fill(historyTitle);
   await drawer.getByRole("link", new RegExp(historyTitle)).click();
   await expect(browser).toHaveURL(paths[0]!);

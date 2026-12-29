@@ -59,3 +59,39 @@ export function sessionDisplayTitle(row: { title: string; id: number; main?: boo
 
   return readableSessionTitle(row.title) || `Session #${row.id}`;
 }
+
+function normalizeTitle(value: string | undefined): string {
+  return (value ?? "").trim().replace(/\s+/g, " ");
+}
+
+export type ChatHeaderTitles = {
+  primary: string;
+  taskCrumb?: string;
+};
+
+/**
+ * Header titles for a chat route. Keeps a task title visible once while
+ * preserving a distinct session title (e.g. a renamed or child session).
+ */
+export function chatHeaderTitles({
+  isMain,
+  sessionTitle,
+  taskTitle,
+  loaded,
+}: {
+  isMain: boolean;
+  sessionTitle?: string;
+  taskTitle?: string;
+  loaded: boolean;
+}): ChatHeaderTitles {
+  if (isMain) return { primary: "Main chat" };
+
+  const readable = readableSessionTitle(sessionTitle ?? "");
+  const task = normalizeTitle(taskTitle);
+
+  if (task && readable && task.toLowerCase() !== readable.toLowerCase()) {
+    return { taskCrumb: task, primary: readable };
+  }
+
+  return { primary: readable || task || (loaded ? "New session" : "Session") };
+}

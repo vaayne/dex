@@ -11,6 +11,7 @@ function useWorkState() {
   const [drawerReturn, setDrawerReturn] = useState<string | null>(null);
   const [fullBoardReturn, setFullBoardReturn] = useState<{ href: string; drawer: boolean } | null>(null);
   const [drawer, setDrawer] = useState(false);
+  const [searchExpanded, setSearchExpanded] = useState(false);
   const [searchRequest, setSearchRequest] = useState(0);
   const consumedSearchRef = useRef(0);
 
@@ -29,6 +30,8 @@ function useWorkState() {
     setDrawerReturn,
     fullBoardReturn,
     setFullBoardReturn,
+    searchExpanded,
+    setSearchExpanded,
     searchRequest,
     consumedSearchRef,
     setSearchRequest,

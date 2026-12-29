@@ -251,6 +251,7 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
 
   await expect(drawer).toBeVisible();
   await rail.getByRole("combobox").selectOption({ value: bot.id });
+  await rail.getByRole("button", "Search Board").click();
   await rail.getByRole("searchbox").fill("Rail alpha");
   await expect(alphaLink).toBeVisible();
   await rail.getByRole("button", "New task or session").click();
@@ -632,6 +633,7 @@ test("the rail scrolls a long list and keeps scroll position across switches", a
   await expect(screen.getByRole("textbox", `Message ${bot.name}`, { exact: true })).toBeFocused();
   await rail.getByRole("combobox").selectOption({ value: bot.id });
   await expect(inRail("[data-rail-row]")).toHaveCount(5);
+  await rail.getByRole("button", "Search Board").click();
   const search = rail.getByRole("searchbox");
   await search.fill(prefix + " match");
   await expect(inRail("[data-rail-row]")).toHaveCount(6);
@@ -1214,6 +1216,7 @@ test("Work keeps both Bots visible across navigation and excludes Main", async (
   const first = await seedSession(client, a.id, "Plan work " + tag);
   const second = await seedSession(client, b.id, "Implement work " + tag);
   await app.open(`/b/${a.id}`);
+  await browser.locator(railSelector).getByRole("button", "Search Board").click();
   await browser.locator(railSelector).getByRole("searchbox").fill(tag);
   const link = (bot: string, id: number) => browser.locator(`${railSelector} a[href="/b/${bot}/s/${id}"]`);
   await expect(link(a.id, first.id)).toBeVisible();
@@ -1258,8 +1261,10 @@ test("Board shows one Task after delivery stops and after completion", async ({ 
     await app.open(`/b/${bot.id}`);
     const rail = browser.locator(railSelector);
     await rail.getByRole("combobox").selectOption({ value: bot.id });
+    await rail.getByRole("button", "Search Board").click();
     await rail.getByRole("searchbox").fill(task.key);
-    await expect(browser.locator(`${railSelector} [data-rail-row]`)).toHaveCount(1);
+    await expect(browser.locator(`${railSelector} [data-rail-key="${task.key}"]`)).toHaveCount(1);
+    await expect(browser.locator(`${railSelector} [data-rail-key^="T-"]`)).toHaveCount(1);
     await expect(rail.getByRole("link", { name: new RegExp(`^Open task ${task.key}:`) })).toHaveAttribute(
       "href",
       `/board/${task.key}`,

@@ -1,5 +1,5 @@
 import { expect, test } from "vite-plus/test";
-import { readableSessionTitle, sessionDisplayTitle } from "./session-title";
+import { chatHeaderTitles, readableSessionTitle, sessionDisplayTitle } from "./session-title";
 
 test("readable titles pass through, machine payloads do not", () => {
   expect(readableSessionTitle("Fix the build please")).toBe("Fix the build please");
@@ -33,4 +33,63 @@ test("display title falls back to Main or the numbered session name", () => {
   expect(sessionDisplayTitle({ title: 'bash {"command":"echo hello"}', id: 42 })).toBe("Session #42");
   expect(sessionDisplayTitle({ title: 'session_report {"text":"done"}', id: 42 })).toBe("Session #42");
   expect(sessionDisplayTitle({ title: "[iOS] 修复设置页", id: 42 })).toBe("[iOS] 修复设置页");
+});
+
+test("chatHeaderTitles shows task title once when matching and preserves distinct session titles", () => {
+  expect(
+    chatHeaderTitles({
+      isMain: true,
+      sessionTitle: "Ignored",
+      taskTitle: "Ignored",
+      loaded: true,
+    }),
+  ).toEqual({ primary: "Main chat" });
+
+  expect(
+    chatHeaderTitles({
+      isMain: false,
+      sessionTitle: "修复 macOS 客户端左侧栏无法拖动调宽",
+      taskTitle: "修复 macOS 客户端左侧栏无法拖动调宽",
+      loaded: true,
+    }),
+  ).toEqual({ primary: "修复 macOS 客户端左侧栏无法拖动调宽" });
+
+  expect(
+    chatHeaderTitles({
+      isMain: false,
+      sessionTitle: "  fix   Sidebar  ",
+      taskTitle: "Fix sidebar",
+      loaded: true,
+    }),
+  ).toEqual({ primary: "fix Sidebar" });
+
+  expect(
+    chatHeaderTitles({
+      isMain: false,
+      sessionTitle: "Worker: 顶部栏简化",
+      taskTitle: "修复 macOS 客户端左侧栏无法拖动调宽",
+      loaded: true,
+    }),
+  ).toEqual({
+    taskCrumb: "修复 macOS 客户端左侧栏无法拖动调宽",
+    primary: "Worker: 顶部栏简化",
+  });
+
+  expect(
+    chatHeaderTitles({
+      isMain: false,
+      sessionTitle: '{"Title":"payload"}',
+      taskTitle: "修复 macOS 客户端左侧栏无法拖动调宽",
+      loaded: true,
+    }),
+  ).toEqual({ primary: "修复 macOS 客户端左侧栏无法拖动调宽" });
+
+  expect(
+    chatHeaderTitles({
+      isMain: false,
+      sessionTitle: "",
+      taskTitle: undefined,
+      loaded: false,
+    }),
+  ).toEqual({ primary: "Session" });
 });

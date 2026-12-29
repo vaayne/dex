@@ -104,17 +104,31 @@ export function SessionRail({
     setDrawer,
     fullBoardReturn,
     setFullBoardReturn,
+    searchExpanded,
+    setSearchExpanded,
     searchRequest,
     consumedSearchRef,
   } = useContext(WorkContext)!;
 
   const searchInput = useRef<HTMLInputElement>(null);
+  const searchButton = useRef<HTMLButtonElement>(null);
+  const focusSearchOnOpen = useRef(false);
+  const searchOpen = searchExpanded || Boolean(filter.query);
+
   useLayoutEffect(() => {
     if (open && searchRequest !== consumedSearchRef.current && searchInput.current) {
       consumedSearchRef.current = searchRequest;
+      focusSearchOnOpen.current = false;
+      searchInput.current.focus();
+
+      return;
+    }
+
+    if (open && searchOpen && focusSearchOnOpen.current && searchInput.current) {
+      focusSearchOnOpen.current = false;
       searchInput.current.focus();
     }
-  }, [open, searchRequest, consumedSearchRef]);
+  }, [open, searchOpen, searchRequest, consumedSearchRef]);
   const summary = useQuery({ ...boardAttentionOptions(), enabled: open });
   const held = useQuery({ ...heldEventsOptions(), enabled: open });
   const items = attentionItems(summary.data, held.data, filter.bot);
@@ -470,7 +484,7 @@ export function SessionRail({
         !drawer && !open && "hidden",
       )}
     >
-      <div className="dex-session-rail-header flex h-14 shrink-0 items-center gap-1.5 px-3">
+      <div className="dex-session-rail-header flex h-14 shrink-0 items-center gap-1 px-2.5">
         {full && fullBoardReturn ? (
           <Button
             variant="ghost"
@@ -507,7 +521,7 @@ export function SessionRail({
             aria-label="Filter Board by Bot"
             className={cn(
               fieldClass,
-              "h-8 w-24 min-w-0 max-w-28 shrink rounded-dex-field px-2 text-xs max-sm:h-10 pointer-coarse:h-10",
+              "h-7 min-w-16 max-w-24 shrink rounded-dex-field px-1.5 text-xs max-sm:h-10 pointer-coarse:h-10",
             )}
             value={filter.bot}
             onChange={(event) => setFilter({ ...filter, bot: event.target.value, limit: 5 })}
@@ -519,11 +533,39 @@ export function SessionRail({
               </option>
             ))}
           </select>
+          <Button
+            ref={searchButton}
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={searchOpen ? "Close Board search" : "Search Board"}
+            aria-expanded={searchOpen}
+            aria-controls="board-rail-search"
+            title="Search Board (⌘J)"
+            onClick={() => {
+              if (searchOpen) {
+                if (filter.query) {
+                  searchInput.current?.focus();
+                } else {
+                  setSearchExpanded(false);
+                }
+              } else {
+                focusSearchOnOpen.current = true;
+                setSearchExpanded(true);
+              }
+            }}
+            className={cn(
+              "size-7 shrink-0 text-muted-foreground hover:text-foreground max-sm:size-10 pointer-coarse:size-10",
+              searchOpen && "bg-accent text-foreground",
+            )}
+          >
+            <Search className="size-4" aria-hidden />
+          </Button>
           {unreadCount ? (
             <Button
               variant="ghost"
               size="sm"
-              className="h-8 shrink-0 gap-0.5 px-1.5 text-xs text-muted-foreground max-sm:h-10 pointer-coarse:h-10"
+              className="h-7 shrink-0 gap-0.5 px-1 text-xs text-muted-foreground max-sm:h-10 max-sm:px-1.5 pointer-coarse:h-10 pointer-coarse:px-1.5"
               aria-label={readLabel}
               title={readLabel}
               disabled={seen.isPending || readResults.isPending}
@@ -549,7 +591,7 @@ export function SessionRail({
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  className="size-8 shrink-0 max-sm:size-10 pointer-coarse:size-10"
+                  className="size-7 shrink-0 max-sm:size-10 pointer-coarse:size-10"
                   aria-label="New task or session"
                 />
               }
@@ -595,7 +637,7 @@ export function SessionRail({
               to="/board"
               aria-label="Expand Board to full page"
               title="Expand Board to full page"
-              className="inline-flex size-8 shrink-0 items-center justify-center rounded-dex-field hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-sm:size-10 pointer-coarse:size-10"
+              className="inline-flex size-7 shrink-0 items-center justify-center rounded-dex-field hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-sm:size-10 pointer-coarse:size-10"
               onClick={(event) => {
                 const href = window.location.pathname + window.location.search;
 
@@ -610,7 +652,7 @@ export function SessionRail({
             <Button
               variant="ghost"
               size="icon-sm"
-              className="size-8 shrink-0 max-sm:size-10 pointer-coarse:size-10"
+              className="size-7 shrink-0 max-sm:size-10 pointer-coarse:size-10"
               aria-label="Close Board"
               onClick={onNavigate}
             >
@@ -619,22 +661,55 @@ export function SessionRail({
           ) : null}
         </div>
       </div>
-      <div className="relative mx-3 mb-2">
-        <Search
-          aria-hidden
-          className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground"
-        />
-        <Input
-          ref={searchInput}
-          data-board-search=""
-          type="search"
-          aria-label="Search tasks and sessions"
-          placeholder="Search tasks and sessions"
-          className="h-8 border-transparent bg-muted/55 pl-8 text-xs focus-visible:border-ring focus-visible:bg-card max-sm:min-h-10 pointer-coarse:min-h-10"
-          value={filter.query}
-          onChange={(event) => setFilter({ ...filter, query: event.target.value })}
-        />
-      </div>
+      {searchOpen ? (
+        <div id="board-rail-search" className="relative mx-3 mb-2">
+          <Search
+            aria-hidden
+            className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground"
+          />
+          <Input
+            ref={searchInput}
+            data-board-search=""
+            type="search"
+            aria-label="Search tasks and sessions"
+            placeholder="Search tasks and sessions"
+            className="h-8 border-transparent bg-muted/55 pr-8 pl-8 text-xs focus-visible:border-ring focus-visible:bg-card max-sm:min-h-10 pointer-coarse:min-h-10"
+            value={filter.query}
+            onChange={(event) => setFilter({ ...filter, query: event.target.value })}
+            onKeyDown={(event) => {
+              if (event.key !== "Escape") return;
+              event.preventDefault();
+              event.stopPropagation();
+
+              if (filter.query) {
+                setFilter({ ...filter, query: "" });
+              } else {
+                setSearchExpanded(false);
+                searchButton.current?.focus();
+              }
+            }}
+          />
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={filter.query ? "Clear search" : "Close search"}
+            title={filter.query ? "Clear search (Esc)" : "Close search (Esc)"}
+            onClick={() => {
+              if (filter.query) {
+                setFilter({ ...filter, query: "" });
+                searchInput.current?.focus();
+              } else {
+                setSearchExpanded(false);
+                searchButton.current?.focus();
+              }
+            }}
+            className="absolute right-0.5 top-1/2 -translate-y-1/2 size-7 text-muted-foreground hover:text-foreground max-sm:size-9 pointer-coarse:size-9"
+          >
+            <X className="size-3.5" aria-hidden />
+          </Button>
+        </div>
+      ) : null}
       <div className="dex-scroll-fade-host relative flex min-h-0 flex-1 flex-col">
         <div
           ref={scroller}
@@ -651,13 +726,17 @@ export function SessionRail({
               params={{ botId: target.id }}
               activeOptions={{ exact: true }}
               onClick={followLink}
-              className="mx-1 mb-3 flex min-h-10 items-center gap-2 rounded-dex-field border border-border bg-card px-2.5 text-sm hover:bg-accent"
+              className="mb-1 flex min-h-8 items-center gap-1.5 rounded-dex-field px-2 py-1 text-xs font-medium text-muted-foreground outline-none transition-colors hover:bg-accent/65 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-10 pointer-coarse:min-h-10"
             >
-              <BotAvatar bot={target} size={18} />
-              <span className="flex-1 truncate">
+              {target.id === botId ? (
+                <ArrowLeft className="size-3.5 shrink-0" aria-hidden />
+              ) : (
+                <ArrowUpRight className="size-3.5 shrink-0" aria-hidden />
+              )}
+              <BotAvatar bot={target} size={16} className="size-4 shrink-0" />
+              <span className="min-w-0 flex-1 truncate">
                 {target.id === botId ? "Back to" : "Open"} {target.name} Main
               </span>
-              <ChevronRight className="size-4 text-muted-foreground" />
             </Link>
           ) : null}
           {error ? <Failure title="Could not load Board" error={error} retry={onRetry} /> : null}
