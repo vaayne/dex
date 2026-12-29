@@ -457,11 +457,33 @@ func TestUserHidesMacBotSettingsGearUntilHoverOrFocus(t *testing.T) {
 		app.HoverOut()
 	}
 
-	// Given a touch tablet workspace, the bot settings gear remains visible while idle.
+	// At minimum sidebar width (180pt inner / 186pt outer), Needs you + dirty gear stay simultaneously visible without overlapping.
+	minApp := startNavBotsWorkspace(t, macEnv, core.Size{Width: 1120, Height: 800}, map[string]string{
+		"dex.sidebar.width": "180",
+	})
+	minApp.Emit(workspaceView, "hostMessage", `{"op":"routeState","path":"/b/default","tabRoot":false,"overlays":0,"providerErrors":0,"dirtyBots":["reviewer"]}`)
+	minApp.WaitFor("id:native-nav-bot-dirty-reviewer", 5*time.Second)
+	if got := effectiveOpacity(minApp.Find("id:native-nav-bot-settings-reviewer")); got != 1 {
+		t.Fatalf("min-width dirty reviewer gear opacity = %v, want 1", got)
+	}
+	minStatus := minApp.Find("id:native-nav-bot-status-reviewer").Bounds()
+	minGear := minApp.Find("id:native-nav-bot-settings-wrap-reviewer").Bounds()
+	if minStatus.Size.Width <= 0 || minGear.Size.Width <= 0 {
+		t.Fatalf("min-width reviewer status (%+v) or gear (%+v) collapsed to zero width", minStatus, minGear)
+	}
+	if statusRight := minStatus.Origin.X + minStatus.Size.Width; statusRight > minGear.Origin.X {
+		t.Fatalf("min-width dirty reviewer status (%+v) overlaps gear (%+v)", minStatus, minGear)
+	}
+
+	// Given a touch tablet workspace, the bot settings gear remains visible while idle and is reachable by tap.
 	tabletEnv := core.Environment{OS: core.OSIOS, Idiom: core.IdiomTablet, SafeArea: core.Edges{Top: 24, Bottom: 20, Left: 16}}
 	tabletApp := startLocalTabletWorkspace(t, tabletEnv)
 	if got := effectiveOpacity(tabletApp.Find("id:native-nav-bot-settings-default")); got != 1 {
 		t.Fatalf("touch tablet idle bot gear opacity = %v, want 1", got)
+	}
+	tabletApp.Press("id:native-nav-bot-settings-default")
+	if !webCommand(tabletApp, "dex-native-navigate", `"/b/default/bot"`) {
+		t.Fatal("tapping touch tablet bot settings gear did not navigate to /b/default/bot")
 	}
 }
 
@@ -506,10 +528,16 @@ func TestUserResizesMacNativeSidebar(t *testing.T) {
 		t.Fatalf("mac-titlebar-drag-top bounds = %+v, want height 8", top)
 	}
 
+	// A single continuous hold-and-reverse drag (+60 then -40 without releasing) follows both directions.
+	app.Drag("id:native-sidebar-resizer", core.Point{X: 60, Y: 0}, core.Point{X: -40, Y: 0})
+	if got := sidebarWidth(app); got != 226 {
+		t.Fatalf("width after single hold-and-reverse drag (+60 -> -40) = %v, want 226", got)
+	}
+
 	// When dragging right and left continuously, the sidebar resizes bidirectionally and clamps to 180..380pt content (186..386pt on macOS).
-	app.Drag("id:native-sidebar-resizer", core.Point{X: 60, Y: 0})
+	app.Drag("id:native-sidebar-resizer", core.Point{X: 100, Y: 0})
 	if got := sidebarWidth(app); got != 326 {
-		t.Fatalf("width after dragging +60 = %v, want 326", got)
+		t.Fatalf("width after dragging +100 = %v, want 326", got)
 	}
 	app.Drag("id:native-sidebar-resizer", core.Point{X: -120, Y: 0})
 	if got := sidebarWidth(app); got != 206 {
