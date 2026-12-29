@@ -10,13 +10,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math/big"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -483,61 +481,22 @@ func jsonIDEqual(a, b jsontext.Value) bool {
 		return json.Unmarshal(a, &sa) == nil && json.Unmarshal(b, &sb) == nil && sa == sb
 	}
 	if kind == '0' {
-		return jsonNumberEqual(string(bytes.TrimSpace(a)), string(bytes.TrimSpace(b)))
+		return bytes.Equal(bytes.TrimSpace(a), bytes.TrimSpace(b))
 	}
 	return false
 }
 
-func jsonNumberEqual(a, b string) bool {
-	if ia, errA := strconv.ParseInt(a, 10, 64); errA == nil {
-		if ib, errB := strconv.ParseInt(b, 10, 64); errB == nil {
-			return ia == ib
-		}
-	}
-	if ia, okA := new(big.Int).SetString(a, 10); okA {
-		if ib, okB := new(big.Int).SetString(b, 10); okB {
-			return ia.Cmp(ib) == 0
-		}
-	}
-	if !safeJSONRatInput(a) || !safeJSONRatInput(b) {
-		return a == b
-	}
-	ra, okA := new(big.Rat).SetString(a)
-	rb, okB := new(big.Rat).SetString(b)
-	return okA && okB && ra.Cmp(rb) == 0
-}
-
-func safeJSONRatInput(s string) bool {
-	if len(s) == 0 || len(s) > 64 {
-		return false
-	}
-	if i := strings.IndexAny(s, "eE"); i >= 0 {
-		exp, err := strconv.ParseInt(s[i+1:], 10, 64)
-		if err != nil || exp < -1000 || exp > 1000 {
-			return false
-		}
-	}
-	return true
-}
-
 func hasUsableToolsList(raw jsontext.Value) bool {
 	var list struct {
-		Tools []jsontext.Value `json:"tools"`
+		Tools []struct {
+			Name        string         `json:"name"`
+			InputSchema jsontext.Value `json:"inputSchema"`
+		} `json:"tools"`
 	}
 	if err := json.Unmarshal(raw, &list); err != nil || len(list.Tools) == 0 {
 		return false
 	}
-	for _, item := range list.Tools {
-		if item.Kind() != '{' {
-			return false
-		}
-		var tool struct {
-			Name        string         `json:"name"`
-			InputSchema jsontext.Value `json:"inputSchema"`
-		}
-		if err := json.Unmarshal(item, &tool); err != nil {
-			return false
-		}
+	for _, tool := range list.Tools {
 		if strings.TrimSpace(tool.Name) == "" || tool.InputSchema.Kind() != '{' {
 			return false
 		}
