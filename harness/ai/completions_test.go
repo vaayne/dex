@@ -415,3 +415,127 @@ func TestUserCachesCompletionsPrefix(t *testing.T) {
 		t.Fatal(got.ErrorMessage)
 	}
 }
+
+func TestUserFinishesCompletionsToolsBeforeUpdates(t *testing.T) {
+	t.Parallel()
+	// Given a system update between three calls and two out-of-order results.
+	reg := relayModels(t, ai.APIOpenAICompletions, "https://custom.invalid")
+	m := reg.GetModel("local", "test")
+	m.Capabilities.Completions.SupportsMidConvoSystemMessages = new(true)
+	m.Capabilities.Completions.SupportsMidConvoToolAdditions = new(true)
+	call := func(id string) ai.ToolCall { return ai.ToolCall{ID: id, Name: "find", Arguments: ai.JSONObject{}} }
+	result := func(id string) ai.ToolResultMessage {
+		return ai.ToolResultMessage{ToolCallID: id, ToolName: "find", Content: ai.UserContentBlocks{ai.TextContent{Text: "real"}}}
+	}
+	input := ai.Context{Messages: []ai.Message{
+		ai.SystemMessage{Content: "rules", ToolsAdded: []ai.ToolSchema{{Name: "find"}}},
+		ai.AssistantMessage{StopReason: ai.StopReasonError, Content: []ai.AssistantContentBlock{call("bad")}},
+		ai.AssistantMessage{StopReason: ai.StopReasonToolUse, Content: []ai.AssistantContentBlock{call("a"), call("b"), call("c")}},
+		ai.SystemMessage{ToolsAdded: []ai.ToolSchema{{Name: "extra"}}, Content: "update"},
+		result("c"), result("a"),
+	}}
+	// When the next request ends here or begins another turn.
+	for _, next := range []ai.Message{nil, ai.UserMessage{Content: ai.UserText("go")}, ai.AssistantMessage{StopReason: ai.StopReasonAborted, Content: []ai.AssistantContentBlock{call("bad")}}} {
+		history := input
+		if next != nil {
+			history.Messages = append(history.Messages, next)
+		}
+		client := completionTransport(completionStop, func(_ *http.Request, body ai.JSONObject) {
+			// Then real results stay in order and the missing result precedes the update.
+			var sequence []string
+			for _, row := range body["messages"].([]any) {
+				msg := row.(ai.JSONObject)
+				switch msg["role"] {
+				case "tool":
+					sequence = append(sequence, fmt.Sprint(msg["tool_call_id"], "=", msg["content"]))
+				case "system":
+					if msg["tools"] != nil {
+						sequence = append(sequence, "tools")
+					} else {
+						sequence = append(sequence, fmt.Sprint(msg["content"]))
+					}
+				default:
+					sequence = append(sequence, fmt.Sprint(msg["role"]))
+				}
+			}
+			want := []string{"rules", "assistant", "c=real", "a=real", "b=No result provided", "tools", "update"}
+			if _, ok := next.(ai.UserMessage); ok {
+				want = append(want, "user")
+			}
+			if !reflect.DeepEqual(sequence, want) {
+				t.Errorf("sequence = %v, want %v", sequence, want)
+			}
+		})
+		if got := reg.StreamSimple(t.Context(), m, history, ai.StreamOptions{Fetch: client}).Result(); got.StopReason != ai.StopReasonStop {
+			t.Fatal(got.ErrorMessage)
+		}
+	}
+}
+
+func TestUserImportsCompletionsCallIDs(t *testing.T) {
+	t.Parallel()
+	// Given two Responses items with the same long call prefix.
+	reg := relayModels(t, ai.APIOpenAICompletions, "https://custom.invalid")
+	prefix := strings.Repeat("x", 42)
+	ids := []string{prefix + "|item_1", prefix + "|item_2", "call_1|item_1", prefix}
+	a := ai.AssistantMessage{API: ai.APIOpenAIResponses, Provider: "local", Model: "test", StopReason: ai.StopReasonToolUse}
+	for _, id := range ids {
+		a.Content = append(a.Content, ai.ToolCall{ID: id, Name: "find", Arguments: ai.JSONObject{}})
+	}
+	input := ai.Context{Messages: []ai.Message{a}}
+	for _, id := range ids {
+		input.Messages = append(input.Messages, ai.ToolResultMessage{ToolCallID: id, ToolName: "find", Content: ai.UserContentBlocks{ai.TextContent{Text: "ok"}}})
+	}
+	// When imported and same-model turns use the same content blocks.
+	for _, same := range []bool{false, true} {
+		want := []string{prefix[:31] + "_ydriql19", prefix[:31] + "_1h96giwd", "call_1_item_1", prefix}
+		if same {
+			a.API = ai.APIOpenAICompletions
+			input.Messages[0] = a
+			want = ids
+		}
+		client := completionTransport(completionStop, func(_ *http.Request, body ai.JSONObject) {
+			// Then calls and results share the same wire IDs. Original IDs survive reuse.
+			msgs := body["messages"].([]any)
+			calls := msgs[0].(ai.JSONObject)["tool_calls"].([]any)
+			if len(calls) != len(want) || len(msgs) != 1+len(want) {
+				t.Errorf("messages: %v", msgs)
+				return
+			}
+			for i, id := range want {
+				if calls[i].(ai.JSONObject)["id"] != id || msgs[i+1].(ai.JSONObject)["tool_call_id"] != id {
+					t.Errorf("pair %d: want %q, got %v and %v", i, id, calls[i], msgs[i+1])
+				}
+			}
+		})
+		if got := reg.StreamSimple(t.Context(), reg.GetModel("local", "test"), input, ai.StreamOptions{Fetch: client}).Result(); got.StopReason != ai.StopReasonStop {
+			t.Fatal(got.ErrorMessage)
+		}
+	}
+}
+
+func TestUserNamesManualCompletionsInstanceOpenRouter(t *testing.T) {
+	t.Parallel()
+	// Given an unrelated endpoint with the same name as a catalog provider.
+	c := ai.NewCatalog(ai.CatalogOptions{Offline: true})
+	reg := ai.CreateModels()
+	t.Cleanup(reg.Close)
+	const id = "anthropic/claude-fable-5:batch"
+	reg.SetProvider(c.Provider(ai.ProviderConfig{ID: "openrouter", BaseURL: "https://custom.invalid", API: ai.APIOpenAICompletions, APIMode: ai.APIExplicit, Models: []string{id}, APIKey: "synthetic"}))
+	m := reg.GetModel("openrouter", id)
+	input := ai.Context{SystemPrompt: "rules", Tools: []ai.ToolSchema{{Name: "find", Parameters: ai.JSONObject{"type": "object"}}}, Messages: []ai.Message{ai.UserMessage{Content: ai.UserText("go")}}}
+	// When a caller sends an ordinary tool with default or explicit cache settings.
+	for _, format := range []string{"", "anthropic", "none"} {
+		m.Capabilities.Completions.CacheControlFormat = format
+		client := completionTransport(completionStop, func(_ *http.Request, body ai.JSONObject) {
+			// Then only the explicit format marks the tool, without a session key.
+			marked := body["tools"].([]any)[0].(ai.JSONObject)["cache_control"] != nil
+			if marked != (format == "anthropic") || body["prompt_cache_key"] != nil {
+				t.Errorf("format %q: %v", format, body)
+			}
+		})
+		if got := reg.StreamSimple(t.Context(), m, input, ai.StreamOptions{Fetch: client, SessionID: "private-session"}).Result(); got.StopReason != ai.StopReasonStop {
+			t.Fatal(got.ErrorMessage)
+		}
+	}
+}

@@ -5,7 +5,9 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode/utf16"
 )
 
 func overrideBool(value *bool, fallback bool) bool {
@@ -123,7 +125,63 @@ func completionUpdate(s SystemMessage) string {
 	return strings.Join(parts, "\n\n")
 }
 
-func completionAssistant(m *Model, a AssistantMessage) (JSONObject, error) {
+// Pi's shortHash uses JavaScript UTF-16 code units and wraps both accumulators
+// at 32 bits. Hash the original compound ID so item suffixes stay distinct.
+func completionIDHash(units []uint16) string {
+	h1, h2 := uint32(0xdeadbeef), uint32(0x41c6ce57)
+	for _, u := range units {
+		h1 = (h1 ^ uint32(u)) * 2654435761
+		h2 = (h2 ^ uint32(u)) * 1597334677
+	}
+	h1 = (h1^(h1>>16))*2246822507 ^ (h2^(h2>>13))*3266489909
+	h2 = (h2^(h2>>16))*2246822507 ^ (h1^(h1>>13))*3266489909
+	hash := strconv.FormatUint(uint64(h2), 36) + strconv.FormatUint(uint64(h1), 36)
+	return hash[:min(8, len(hash))]
+}
+
+func (m *Model) importedCallID(id string) string {
+	const limit = 40
+	call, item, compound := strings.Cut(id, "|")
+	if !compound {
+		if len(id) > limit && cmp.Or(m.ProviderMeta.DirectoryID, m.ProviderID()) == "openai" {
+			units := utf16.Encode([]rune(id))
+			if len(units) > limit {
+				return string(utf16.Decode(units[:limit]))
+			}
+		}
+		return id
+	}
+	clean := func(s string) string {
+		var b strings.Builder
+		for _, u := range utf16.Encode([]rune(s)) {
+			if u >= 'a' && u <= 'z' || u >= 'A' && u <= 'Z' || u >= '0' && u <= '9' || u == '-' || u == '_' {
+				b.WriteByte(byte(u))
+			} else {
+				b.WriteByte('_')
+			}
+		}
+		return b.String()
+	}
+	call = clean(call)
+	combined := call
+	if item != "" {
+		combined += "_" + clean(item)
+	}
+	if len(combined) <= limit {
+		return combined
+	}
+	hash := completionIDHash(utf16.Encode([]rune(id)))
+	return call[:min(len(call), limit-len(hash)-1)] + "_" + hash
+}
+
+// Call order determines synthetic results. Real results keep their arrival order.
+type completionTurn struct {
+	order   []string
+	pending map[string]string // transcript ID to wire ID
+	held    []JSONObject
+}
+
+func (turn *completionTurn) assistant(m *Model, a AssistantMessage) (JSONObject, error) {
 	msg := JSONObject{"role": "assistant", "content": nil}
 	same := a.fromModel(m)
 	var r completionReasoning
@@ -151,6 +209,15 @@ func completionAssistant(m *Model, a AssistantMessage) (JSONObject, error) {
 			if same {
 				r.readLegacy(b.ThoughtSignature)
 			}
+			original := b.ID
+			if !same {
+				b.ID = m.importedCallID(b.ID)
+			}
+			if turn.pending == nil {
+				turn.pending = make(map[string]string)
+			}
+			turn.order = append(turn.order, original)
+			turn.pending[original] = b.ID
 			args, err := json.Marshal(b.Arguments, json.Deterministic(true))
 			if err != nil {
 				return nil, err
@@ -202,9 +269,28 @@ func completionTranscript(m *Model, t TranscriptContext) ([]JSONObject, []JSONOb
 	if m.ProviderMeta.Reasoning && (m.ProviderMeta.DirectoryID == "openai" || strings.Contains(m.ProviderMeta.BaseURL, "api.openai.com")) {
 		role = "developer"
 	}
+	var turn completionTurn
+	closeTurn := func() {
+		for _, id := range turn.order {
+			if wire, ok := turn.pending[id]; ok {
+				messages = append(messages, JSONObject{"role": "tool", "tool_call_id": wire, "content": "No result provided"})
+			}
+		}
+		messages = append(messages, turn.held...)
+		turn = completionTurn{}
+	}
+	// Resolve declarations at their original transcript positions. Only their
+	// wire messages move behind the complete set of tool results.
+	system := func(msg JSONObject) {
+		if len(turn.order) > 0 {
+			turn.held = append(turn.held, msg)
+		} else {
+			messages = append(messages, msg)
+		}
+	}
 	instruction := func(text string) {
 		if text != "" {
-			messages = append(messages, JSONObject{"role": role, "content": text})
+			system(JSONObject{"role": role, "content": text})
 		}
 	}
 	if head := GetCurrentSystemMessage(t.messages[:end]); head != nil {
@@ -228,7 +314,7 @@ func completionTranscript(m *Model, t TranscriptContext) ([]JSONObject, []JSONOb
 				if err != nil {
 					return nil, nil, err
 				}
-				messages = append(messages, JSONObject{"role": "system", "tools": extra})
+				system(JSONObject{"role": "system", "tools": extra})
 			}
 			if i == 0 {
 				instruction(GetSystemMessageText(v))
@@ -236,6 +322,7 @@ func completionTranscript(m *Model, t TranscriptContext) ([]JSONObject, []JSONOb
 				instruction(completionUpdate(v))
 			}
 		case UserMessage:
+			closeTurn()
 			var content any
 			switch value := v.Content.(type) {
 			case UserText:
@@ -245,7 +332,11 @@ func completionTranscript(m *Model, t TranscriptContext) ([]JSONObject, []JSONOb
 			}
 			messages = append(messages, JSONObject{"role": "user", "content": content})
 		case AssistantMessage:
-			msg, err := completionAssistant(m, v)
+			closeTurn()
+			if v.StopReason == StopReasonError || v.StopReason == StopReasonAborted {
+				continue
+			}
+			msg, err := turn.assistant(m, v)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -253,6 +344,10 @@ func completionTranscript(m *Model, t TranscriptContext) ([]JSONObject, []JSONOb
 				messages = append(messages, msg)
 			}
 		case ToolResultMessage:
+			if id, ok := turn.pending[v.ToolCallID]; ok {
+				delete(turn.pending, v.ToolCallID)
+				v.ToolCallID = id
+			}
 			var content any = ContentText(v.Content)
 			if slices.ContainsFunc(v.Content, func(b UserContentBlock) bool { _, ok := b.(ImageContent); return ok }) {
 				content = completionBlocks(v.Content)
@@ -260,6 +355,7 @@ func completionTranscript(m *Model, t TranscriptContext) ([]JSONObject, []JSONOb
 			messages = append(messages, JSONObject{"role": "tool", "tool_call_id": v.ToolCallID, "content": content})
 		}
 	}
+	closeTurn()
 	return messages, tools, nil
 }
 
@@ -290,7 +386,7 @@ func applyCompletionCache(m *Model, o StreamOptions, body JSONObject, messages, 
 		mark["ttl"] = "1h"
 	}
 	format := c.CacheControlFormat
-	if format == "" && p == "openrouter" && strings.HasPrefix(strings.TrimPrefix(m.ID, "~"), "anthropic/") {
+	if format == "" && m.ProviderMeta.DirectoryID == "openrouter" && strings.HasPrefix(strings.TrimPrefix(m.ID, "~"), "anthropic/") {
 		format = "anthropic"
 	}
 	if format != "anthropic" || retention == "none" {
