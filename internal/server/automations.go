@@ -5,6 +5,7 @@ import (
 
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/automation"
+	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/session"
 )
 
@@ -34,7 +35,19 @@ func (h *handler) ListAllAutomations(ctx context.Context, req api.ListAllAutomat
 	return api.ListAllAutomations200JSONResponse{Automations: list}, nil
 }
 
+func (h *handler) requireAccountBot(ctx context.Context, botID string) error {
+	if user := accountID(ctx); user != "" && h.AccountDB != nil {
+		if _, err := sqlc.New(h.AccountDB).HistoryWorkspace(ctx, sqlc.HistoryWorkspaceParams{UserID: user, BotID: botID}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (h *handler) ListAutomations(ctx context.Context, req api.ListAutomationsRequestObject) (api.ListAutomationsResponseObject, error) {
+	if err := h.requireAccountBot(ctx, req.BotId); err != nil {
+		return nil, err
+	}
 	list, err := h.automationService(ctx).List(ctx, automationBot(ctx, req.BotId))
 	if err != nil {
 		return nil, err
@@ -55,6 +68,9 @@ func (h *handler) ListAutomationTargets(ctx context.Context, req api.ListAutomat
 }
 
 func (h *handler) CreateAutomation(ctx context.Context, req api.CreateAutomationRequestObject) (api.CreateAutomationResponseObject, error) {
+	if err := h.requireAccountBot(ctx, req.BotId); err != nil {
+		return nil, err
+	}
 	if req.Body == nil {
 		return nil, errInvalid
 	}
@@ -85,6 +101,9 @@ func (h *handler) GetAutomation(ctx context.Context, req api.GetAutomationReques
 }
 
 func (h *handler) UpdateAutomation(ctx context.Context, req api.UpdateAutomationRequestObject) (api.UpdateAutomationResponseObject, error) {
+	if err := h.requireAccountBot(ctx, req.BotId); err != nil {
+		return nil, err
+	}
 	if req.Body == nil {
 		return nil, errInvalid
 	}

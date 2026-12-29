@@ -56,6 +56,7 @@ type Chat struct {
 	e2bOverrides   map[string]runner.Handle
 	turnOffline    func(sessionID int64, waiting bool)
 	runnerOnlineCh func() <-chan struct{}
+	botRuntimes    sync.Map // botID -> runtimeID
 }
 
 func OpenChat(conn *sql.DB, root, user string) (*Chat, error) {
@@ -1018,6 +1019,65 @@ func (c *Chats) For(user string) (*Chat, error) {
 	return chat, nil
 }
 
+// MarkRunnerChanged requests an idle reload for open account Bots using runnerID.
+func (c *Chats) MarkRunnerChanged(ctx context.Context, runnerID string) {
+	c.mu.Lock()
+	active := make([]*Chat, 0, len(c.active))
+	for _, chat := range c.active {
+		active = append(active, chat)
+	}
+	c.mu.Unlock()
+	q := sqlc.New(c.db)
+	bots, _ := q.ListActiveBotsByRunner(ctx, runnerID)
+	for _, chat := range active {
+		chat.bots.MarkRunnerChanged(runnerID)
+		for _, bot := range bots {
+			if runtime, err := q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: chat.user, BotID: bot.ID}); err == nil {
+				chat.bots.MarkStale(runtime, "execution environment settings")
+			}
+		}
+	}
+}
+
+// MarkRestorable marks open account Bots whose default Runner just came back online.
+func (c *Chats) MarkRestorable(ctx context.Context, runnerID string) {
+	c.mu.Lock()
+	active := make([]*Chat, 0, len(c.active))
+	for _, chat := range c.active {
+		active = append(active, chat)
+	}
+	c.mu.Unlock()
+	q := sqlc.New(c.db)
+	bots, err := q.ListActiveBotsByRunner(ctx, runnerID)
+	if err != nil {
+		return
+	}
+	for _, chat := range active {
+		for _, bot := range bots {
+			if runtime, err := q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: chat.user, BotID: bot.ID}); err == nil {
+				chat.bots.MarkStale(runtime, "machine connected")
+			}
+		}
+	}
+}
+
+// CloseBot closes any open account Bot runtime for a deleted Bot so active streams end.
+func (c *Chats) CloseBot(ctx context.Context, botID string) {
+	c.mu.Lock()
+	active := make([]*Chat, 0, len(c.active))
+	for _, chat := range c.active {
+		active = append(active, chat)
+	}
+	c.mu.Unlock()
+	for _, chat := range active {
+		if raw, ok := chat.botRuntimes.LoadAndDelete(botID); ok {
+			if runtime, ok := raw.(string); ok && runtime != "" {
+				_ = chat.bots.CloseBot(ctx, runtime)
+			}
+		}
+	}
+}
+
 // Quiesce pauses admission to all account runtimes until Resume.
 func (c *Chats) Quiesce(ctx context.Context) error {
 	c.mu.Lock()
@@ -1094,6 +1154,7 @@ func (c *Chat) WatchSession(ctx context.Context, bot string, sessionID int64) (*
 	if err != nil {
 		return nil, err
 	}
+	c.botRuntimes.Store(bot, runtime)
 	s, err := c.readSession(ctx, bot, sessionID)
 	if err != nil {
 		return nil, err

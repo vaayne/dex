@@ -29,7 +29,11 @@ func (h *accountHandler) ListProviderModels(ctx context.Context, req api.ListPro
 		}
 		return providerModelsView(b.Api, h.Settings.ListDirectoryModels(dirID, b.Api)), nil
 	}
-	models, err := account.DiscoverProviderModels(ctx, sqlc.New(h.AccountDB), h.Settings.Catalog(), h.AccountProviderTransport, accountID(ctx), engine.ProviderSettings{
+	discover := account.DiscoverProviderModels
+	if requester(ctx).role == "admin" {
+		discover = account.DiscoverAdminProviderModels
+	}
+	models, err := discover(ctx, sqlc.New(h.AccountDB), h.Settings.Catalog(), h.AccountProviderTransport, accountID(ctx), engine.ProviderSettings{
 		ID: deref(b.ProviderId), API: b.Api, BaseURL: strings.TrimSpace(deref(b.BaseUrl)), APIKey: strings.TrimSpace(deref(b.ApiKey)),
 	})
 	switch {

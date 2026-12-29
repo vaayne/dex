@@ -266,6 +266,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	})
 	machines.OnOnline(func(id string) {
 		envs.Docker().Reconcile(runCtx, id)
+		chats.MarkRestorable(runCtx, id)
 		sessions.RetryNow()
 		chats.NotifyRunnerOnline()
 		if row, err := q.GetRunner(runCtx, id); err == nil {
@@ -571,12 +572,16 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	automationExecution.Notify = channelHub.notifyAutomation
 	sessions.ReclaimBotDeletion = func(ctx context.Context, deleted db.DeletedBot) {
 		channelHub.stopBot(deleted.BotID) //nolint:contextcheck // Channel runtimes use the app lifetime.
+		chats.CloseBot(ctx, deleted.BotID)
 		reconcileBotDeletion(ctx, cfg.DataDir, q, envs, channelHub.pairing, deleted)
 	}
-	sessions.StartBotDeletion = func(_ context.Context, deleted db.DeletedBot, _ *engine.DeleteLease, finish func()) bool {
+	sessions.StartBotDeletion = func(ctx context.Context, deleted db.DeletedBot, _ *engine.DeleteLease, finish func()) bool {
+		if cfg.afterBotDeleteCommit != nil {
+			cfg.afterBotDeleteCommit(ctx)
+		}
 		go func() {
 			defer finish()
-			sessions.ReconcileBotDeletion(runCtx, deleted)
+			sessions.ReclaimBotDeletion(runCtx, deleted)
 		}()
 		return true
 	}
@@ -605,12 +610,10 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		Pairing: channelHub.pairing, Feishu: channelHub.feishu, Wechat: channelHub.wechat, Telegram: channelHub.telegram,
 		RunningChannelCount: channelHub.runningCount,
 		ChannelWebhooks:     http.HandlerFunc(channelHub.webhook),
+		RunnerChanged:       chats.MarkRunnerChanged,
 		SkillCatalogURL:     cfg.SkillCatalogURL, McpRegistryURL: cfg.McpRegistryURL,
 	})
 	jobs := scheduler.New()
-	sessions.ReclaimBotDeletion = func(ctx context.Context, deleted db.DeletedBot) {
-		reconcileBotDeletion(ctx, cfg.DataDir, q, envs, channelHub.pairing, deleted)
-	}
 	if err := jobs.Every("bot-deletions", cmp.Or(cfg.botDeletionRetry, time.Minute), func(ctx context.Context) {
 		reconcilePendingBotDeletions(ctx, q, sessions)
 	}); err != nil {

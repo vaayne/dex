@@ -102,6 +102,10 @@ func (s *SetupService) FingerprintLocked(ctx context.Context, botID string) ([sh
 	if err != nil {
 		return [sha256.Size]byte{}, err
 	}
+	if cfg, cfgErr := s.Config(ctx, botID); cfgErr == nil && cfg != nil {
+		row.Token = cfg.Token
+		row.WebhookSecret = cfg.Webhook.SecretToken
+	}
 	row.RetryAt = 0 // Delivery backoff does not change pairing authority.
 	encoded, err := json.Marshal(row)
 	return sha256.Sum256(encoded), err

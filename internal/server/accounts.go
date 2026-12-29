@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json/v2"
 	"errors"
 	"io"
@@ -324,6 +325,17 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 					writeError(w, http.StatusForbidden, "ephemeral Docker Runner cannot be modified on PATCH /api/tasks")
 					return
 				}
+			}
+		}
+		if pattern == "POST /api/bots/{botId}/uploads" {
+			chat, err := h.AccountChat(user.ID)
+			if err != nil {
+				writeError(w, http.StatusForbidden, "chat unavailable")
+				return
+			}
+			if _, err := chat.Uploads(ctx, r.PathValue("botId"), true); errors.Is(err, sql.ErrNoRows) {
+				writeError(w, http.StatusNotFound, "bot not found")
+				return
 			}
 		}
 		limited.ServeHTTP(&responseWriter{ResponseWriter: w}, r.WithContext(ctx))

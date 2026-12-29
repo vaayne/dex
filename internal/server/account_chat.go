@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/vaayne/dex/internal/bot"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/live"
 	"github.com/vaayne/dex/internal/session"
 	"github.com/vaayne/dex/internal/settings"
@@ -432,6 +434,9 @@ func (h *accountHandler) WatchSession(ctx context.Context, req api.WatchSessionR
 		return nil, account.ErrDenied
 	}
 	watch, err := chat.WatchSession(ctx, req.BotId, req.SessionId)
+	if errors.Is(err, engine.ErrModelsPending) {
+		return api.WatchSession200TexteventStreamResponse{Body: io.NopCloser(strings.NewReader(""))}, nil
+	}
 	if err != nil {
 		return nil, err
 	}

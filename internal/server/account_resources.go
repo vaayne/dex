@@ -876,5 +876,6 @@ func (h *accountHandler) UpdateRunner(ctx context.Context, req api.UpdateRunnerR
 	if err != nil {
 		return nil, err
 	}
+	h.runnerChanged(ctx, req.RunnerId)
 	return api.UpdateRunner200JSONResponse(accountRunner(sqlc.AccountRunnersRow(row))), nil
 }

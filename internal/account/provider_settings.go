@@ -59,6 +59,16 @@ func providerDiscoveryClient(ctx context.Context, q *sqlc.Queries, base http.Rou
 }
 
 func DiscoverProviderModels(ctx context.Context, q *sqlc.Queries, catalog *engine.Catalog, base http.RoundTripper, user string, p engine.ProviderSettings) ([]engine.ListedModel, error) {
+	return discoverProviderModels(ctx, q, catalog, base, user, p, false)
+}
+
+// DiscoverAdminProviderModels allows an admin to preview a different endpoint
+// for an owned Provider anonymously without sending the saved API key.
+func DiscoverAdminProviderModels(ctx context.Context, q *sqlc.Queries, catalog *engine.Catalog, base http.RoundTripper, user string, p engine.ProviderSettings) ([]engine.ListedModel, error) {
+	return discoverProviderModels(ctx, q, catalog, base, user, p, true)
+}
+
+func discoverProviderModels(ctx context.Context, q *sqlc.Queries, catalog *engine.Catalog, base http.RoundTripper, user string, p engine.ProviderSettings, allowAnonymousEndpointChange bool) ([]engine.ListedModel, error) {
 	client, err := providerDiscoveryClient(ctx, q, base, user, p)
 	if err != nil {
 		return nil, err
@@ -77,12 +87,16 @@ func DiscoverProviderModels(ctx context.Context, q *sqlc.Queries, catalog *engin
 		}
 		if useStored {
 			if p.API != saved.Api || p.BaseURL != saved.BaseUrl {
-				return nil, ErrProviderEndpoint
+				if !allowAnonymousEndpointChange {
+					return nil, ErrProviderEndpoint
+				}
+				useStored = false
+			} else {
+				if strings.HasPrefix(saved.ApiKey, "op://") {
+					return nil, ErrProviderEndpoint
+				}
+				p.APIKey = saved.ApiKey
 			}
-			if strings.HasPrefix(saved.ApiKey, "op://") {
-				return nil, ErrProviderEndpoint
-			}
-			p.APIKey = saved.ApiKey
 		}
 	}
 	models, err := engine.ListAccountProviderModels(ctx, catalog, client, p)

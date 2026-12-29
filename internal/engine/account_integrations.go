@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -60,6 +61,9 @@ func (a *Bots) accountIntegrationTools(runtime string, cli CLITools) *Extension 
 				return durable.ToolExecutionResult{}, err
 			}
 			scope, rel, _ := strings.Cut(input.Path, "/")
+			if scope == "builtin" && name != "skill_read" {
+				return durable.ToolExecutionResult{}, errors.New("built-in skills are read-only")
+			}
 			if scope != "agent" && scope != "dex" && (name != "skill_read" || scope != "builtin") {
 				return durable.ToolExecutionResult{}, ErrInvalidInput
 			}

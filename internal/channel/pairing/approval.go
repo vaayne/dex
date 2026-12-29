@@ -22,7 +22,10 @@ const (
 	maxChannelApprovals = 100
 )
 
-var ErrChannelApproval = errors.New("channel change is unavailable, expired, or already used")
+var (
+	ErrChannelApproval        = errors.New("channel change is unavailable, expired, or already used")
+	ErrChannelApprovalForeign = errors.New("channel change is unavailable, expired, or already used")
+)
 
 // ChannelApproval is the server-owned review page data. It has no credentials.
 type ChannelApproval struct {
@@ -213,8 +216,11 @@ func (s *Service) ConfirmChannelChangeFor(ctx context.Context, id, user string) 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p, ok := s.channelApprovals[id]
-	if !ok || p.user != user {
+	if !ok {
 		return ErrChannelApproval
+	}
+	if p.user != user {
+		return ErrChannelApprovalForeign
 	}
 	delete(s.channelApprovals, id)
 	defer func() {
