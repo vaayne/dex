@@ -29,6 +29,7 @@ import {
   useHostFeatures,
   isSameDeviceDesktop,
   postNativeHost,
+  supportsNativeTailRemoteRecall,
   useNativeBackOverlay,
 } from "../lib/native-host";
 import "./runner-desktop.css";
@@ -40,14 +41,17 @@ import "./runner-desktop.css";
  */
 type Props = { runnerId: string; runnerName: string; online: boolean; autoOpen?: boolean };
 
-function Viewer({ url }: { url: string }) {
+function Viewer({ url, recall = false }: { url: string; recall?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
+  const measureRef = useRef<((showRecall?: boolean) => void) | null>(null);
+  const readRecall = useEffectEvent(() => recall);
+
   useLayoutEffect(() => {
     const node = ref.current!;
     let first = true;
     let frame = 0;
 
-    function measure() {
+    function measure(showRecall = readRecall()) {
       const r = node.getBoundingClientRect();
 
       const w = window.innerWidth,
@@ -67,30 +71,39 @@ function Viewer({ url }: { url: string }) {
         y: r.top / h,
         width: r.width / w,
         height: r.height / h,
+        recall: showRecall || undefined,
       });
       first = false;
     }
 
     function update() {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(measure);
+      frame = requestAnimationFrame(() => measure());
     }
 
+    measureRef.current = measure;
     const observer = new ResizeObserver(update);
     observer.observe(node);
     observer.observe(document.documentElement);
     window.addEventListener("resize", update);
+    window.addEventListener("dex-native-geometry", update);
     document.addEventListener("visibilitychange", update);
     measure();
 
     return () => {
+      measureRef.current = null;
       observer.disconnect();
       cancelAnimationFrame(frame);
       window.removeEventListener("resize", update);
+      window.removeEventListener("dex-native-geometry", update);
       document.removeEventListener("visibilitychange", update);
       postNativeHost({ op: "tailRemote" });
     };
   }, [url]);
+
+  useLayoutEffect(() => {
+    measureRef.current?.(recall);
+  }, [recall]);
 
   return (
     <div
@@ -277,6 +290,8 @@ export function RunnerDesktop({
   const hasMultipleAddresses = validAddresses.length > 1;
   const canImmersive = narrow && viewerActive;
   const hideToolbar = canImmersive && immersive && !sheet;
+  const nativeRecall = supportsNativeTailRemoteRecall();
+  const showWebRecallBar = hideToolbar && !nativeRecall;
   const showSwitcher = hasMultipleAddresses && switcherOpen && !hideToolbar;
   const framed = active || Boolean(onClose);
 
@@ -365,7 +380,7 @@ export function RunnerDesktop({
 
   const content =
     viewerActive && selected ? (
-      <Viewer key={`${generation}:${selected.url}`} url={selected.url} />
+      <Viewer key={`${generation}:${selected.url}`} url={selected.url} recall={hideToolbar && nativeRecall} />
     ) : active && online && !sameDevice && !failed && selected && external ? (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-4 text-center text-sm text-muted-foreground">
         <p>Opening the Direct address in your browser…</p>
@@ -445,20 +460,22 @@ export function RunnerDesktop({
         </button>
       )}
       {hideToolbar ? (
-        <div className="desktop-recall-bar">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="desktop-recall-button"
-            aria-label="Show desktop controls"
-            title="Show desktop controls"
-            onClick={() => setImmersive(false)}
-          >
-            <ChevronDown className="desktop-recall-icon" aria-hidden="true" />
-            <span className="desktop-recall-label">Controls</span>
-          </Button>
-        </div>
+        showWebRecallBar ? (
+          <div className="desktop-recall-bar">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="desktop-recall-button"
+              aria-label="Show desktop controls"
+              title="Show desktop controls"
+              onClick={() => setImmersive(false)}
+            >
+              <ChevronDown className="desktop-recall-icon" aria-hidden="true" />
+              <span className="desktop-recall-label">Controls</span>
+            </Button>
+          </div>
+        ) : null
       ) : (
         <div className="desktop-tools">
           <strong className="min-w-0 flex-1 truncate text-sm">{runnerName}</strong>

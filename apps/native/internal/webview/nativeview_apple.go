@@ -28,9 +28,10 @@ import (
 )
 
 const (
-	artifactPreviewUA = "DexHtmlPreview/1"
-	artifactViewerUA  = "DexArtifactViewer/1"
-	nativeNavUA       = "DexNativeNav/1"
+	artifactPreviewUA  = "DexHtmlPreview/1"
+	artifactViewerUA   = "DexArtifactViewer/1"
+	nativeNavUA        = "DexNativeNav/1"
+	tailRemoteRecallUA = "DexTailRemoteRecall/1"
 )
 
 // Options returns the NSGo registration for the workspace view.
@@ -372,16 +373,17 @@ func (h *dexWorkspaceHost) Close() {
 }
 
 type dexAppleWebView struct {
-	viewer      objc.ID
-	viewerStore objc.ID
-	view        objc.ID
-	delegate    objc.ID
-	controller  objc.ID
-	origin      dexOrigin
-	storeID     uuid.UUID
-	emit        func(string, any)
-	local       *dexAppleLocal
-	previews    artifactPreviewPermits
+	viewer       objc.ID
+	viewerRecall objc.ID
+	viewerStore  objc.ID
+	view         objc.ID
+	delegate     objc.ID
+	controller   objc.ID
+	origin       dexOrigin
+	storeID      uuid.UUID
+	emit         func(string, any)
+	local        *dexAppleLocal
+	previews     artifactPreviewPermits
 
 	openPanel    objc.ID
 	pickingFiles bool
@@ -402,6 +404,7 @@ var dexWebDelegate = sync.OnceValues(func() (objc.Class, error) {
 		{Cmd: dexSel("webView:startURLSchemeTask:"), Fn: dexStartSchemeTask},
 		{Cmd: dexSel("webView:stopURLSchemeTask:"), Fn: dexStopSchemeTask},
 		{Cmd: dexSel("userContentController:didReceiveScriptMessage:"), Fn: dexReceiveScriptMessage},
+		{Cmd: dexSel("dexTailRemoteRecall:"), Fn: dexTailRemoteRecall},
 		{Cmd: dexSel("webView:decidePolicyForNavigationAction:decisionHandler:"), Fn: dexNavigationAction},
 		{Cmd: dexSel("webView:decidePolicyForNavigationResponse:decisionHandler:"), Fn: dexNavigationResponse},
 		{Cmd: dexSel("webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:"),
@@ -512,6 +515,9 @@ func makeDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any),
 	}
 	agent += " DexShell/2"
 	agent += " " + nativeNavUA
+	if runtime.GOOS == "ios" {
+		agent += " " + tailRemoteRecallUA
+	}
 	if preview {
 		agent += " " + artifactPreviewUA
 	}

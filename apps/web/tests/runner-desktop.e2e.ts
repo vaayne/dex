@@ -16,6 +16,7 @@ const hostMessageSchema = z.object({
   y: z.number().optional(),
   width: z.number().optional(),
   height: z.number().optional(),
+  recall: z.boolean().optional(),
 });
 
 type HostMessage = z.infer<typeof hostMessageSchema>;
@@ -184,7 +185,7 @@ test("native mobile fullscreen hides toolbar with unobstructed recall and no rec
   const context = await chromiumBrowser.newContext({
     viewport: { width: 390, height: 844 },
     screen: { width: 390, height: 844 },
-    userAgent: "Mozilla/5.0 DexWorkspace/1 DexShell/2 DexPlatform/iOS",
+    userAgent: "Mozilla/5.0 DexWorkspace/1 DexShell/2 DexPlatform/iOS DexTailRemoteRecall/1",
   });
 
   const page = await context.newPage();
@@ -244,7 +245,8 @@ test("native mobile fullscreen hides toolbar with unobstructed recall and no rec
       .poll(async () => (await readTailRemoteMessages(page)).filter((m) => m.url).map((m) => m.url))
       .toEqual([`${tailnetURL}/`, directURL]);
 
-    // Apply portrait safe-area insets and enter mobile fullscreen (toolbar hidden).
+    // Apply portrait safe-area insets and enter mobile fullscreen: toolbar and web recall bar are both absent,
+    // and the actual Viewer frame aligns with all four safe-area edges with recall=true and no reconnect.
     await page.evaluate(() => {
       window.dispatchEvent(
         new CustomEvent("dex-native-geometry", {
@@ -255,17 +257,31 @@ test("native mobile fullscreen hides toolbar with unobstructed recall and no rec
     await view.getByRole("button", { name: "Full screen", exact: true }).click();
     await expect.poll(() => view.getAttribute("data-immersive")).toBe("true");
     expect(await view.locator(".desktop-tools").count()).toBe(0);
+    expect(await view.locator(".desktop-recall-bar").count()).toBe(0);
 
-    const recall = view.getByRole("button", { name: "Show desktop controls", exact: true });
-    await recall.waitFor();
-    const recallPortrait = (await recall.boundingBox())!;
+    await expect
+      .poll(async () => {
+        const last = (await readTailRemoteMessages(page)).at(-1);
+
+        return Boolean(
+          last &&
+          last.recall === true &&
+          Math.abs((last.x ?? -1) - 0) < 0.005 &&
+          Math.abs((last.y ?? -1) - 47 / 844) < 0.005 &&
+          Math.abs((last.width ?? -1) - 1) < 0.005 &&
+          Math.abs((last.height ?? -1) - (844 - 47 - 34) / 844) < 0.005,
+        );
+      })
+      .toBe(true);
+
     const viewerPortrait = (await viewer.boundingBox())!;
-    expect(recallPortrait.y).toBeGreaterThanOrEqual(46.5);
-    expect(recallPortrait.y + recallPortrait.height).toBeLessThanOrEqual(viewerPortrait.y + 0.5);
-    expect(viewerPortrait.y + viewerPortrait.height).toBeLessThanOrEqual(844 - 34 + 0.5);
+    expect(Math.abs(viewerPortrait.x - 0)).toBeLessThan(1);
+    expect(Math.abs(viewerPortrait.y - 47)).toBeLessThan(1);
+    expect(Math.abs(viewerPortrait.width - 390)).toBeLessThan(1);
+    expect(Math.abs(viewerPortrait.height - (844 - 47 - 34))).toBeLessThan(1);
     expect((await readTailRemoteMessages(page)).filter((m) => m.url).length).toBe(2);
 
-    // Rotate to landscape with left/right/bottom safe-area insets; recall moves to side with no overlap and no reconnect.
+    // Rotate to landscape with left/right/bottom safe-area insets: Viewer frame aligns with all four safe edges with no reconnect.
     await page.setViewportSize({ width: 844, height: 390 });
     await page.evaluate(() => {
       window.dispatchEvent(
@@ -276,22 +292,33 @@ test("native mobile fullscreen hides toolbar with unobstructed recall and no rec
     });
     await expect
       .poll(async () => {
-        const rb = await recall.boundingBox();
-        const vb = await viewer.boundingBox();
+        const last = (await readTailRemoteMessages(page)).at(-1);
 
-        return Boolean(rb && vb && vb.x + vb.width <= rb.x + 0.5);
+        return Boolean(
+          last &&
+          last.recall === true &&
+          Math.abs((last.x ?? -1) - 47 / 844) < 0.005 &&
+          Math.abs((last.y ?? -1) - 0) < 0.005 &&
+          Math.abs((last.width ?? -1) - (844 - 47 - 47) / 844) < 0.005 &&
+          Math.abs((last.height ?? -1) - (390 - 21) / 390) < 0.005,
+        );
       })
       .toBe(true);
-    const recallLandscape = (await recall.boundingBox())!;
+
     const viewerLandscape = (await viewer.boundingBox())!;
-    expect(viewerLandscape.x).toBeGreaterThanOrEqual(46.5);
-    expect(recallLandscape.x + recallLandscape.width).toBeLessThanOrEqual(844 - 47 + 0.5);
-    expect(viewerLandscape.y + viewerLandscape.height).toBeLessThanOrEqual(390 - 21 + 0.5);
+    expect(Math.abs(viewerLandscape.x - 47)).toBeLessThan(1);
+    expect(Math.abs(viewerLandscape.y - 0)).toBeLessThan(1);
+    expect(Math.abs(viewerLandscape.width - (844 - 47 - 47))).toBeLessThan(1);
+    expect(Math.abs(viewerLandscape.height - (390 - 21))).toBeLessThan(1);
     expect((await readTailRemoteMessages(page)).filter((m) => m.url).length).toBe(2);
 
-    // Recall controls -> exits fullscreen without reconnecting, and exposes Chat, Reconnect, Close.
-    await recall.click();
+    // Native recall tap dispatches dex-native-back -> exits fullscreen without reconnecting,
+    // clears recall flag, and restores Chat, Reconnect, Switch connection, and Close.
+    await page.evaluate(() => {
+      window.dispatchEvent(new CustomEvent("dex-native-back", { detail: true }));
+    });
     await expect.poll(() => view.getAttribute("data-immersive")).toBe("false");
+    await expect.poll(async () => Boolean((await readTailRemoteMessages(page)).at(-1)?.recall)).toBe(false);
     expect((await readTailRemoteMessages(page)).filter((m) => m.url).length).toBe(2);
 
     await view.getByRole("button", { name: "Chat", exact: true }).click();
@@ -315,6 +342,72 @@ test("native mobile fullscreen hides toolbar with unobstructed recall and no rec
     // Close desktop dismisses the overlay.
     await view.getByRole("button", { name: "Close desktop", exact: true }).click();
     await expect.poll(() => view.count()).toBe(0);
+  } finally {
+    await chromiumBrowser.close();
+  }
+});
+
+test("legacy native mobile shell falls back to unobstructed web recall bar without reconnect", async ({
+  app,
+  browser,
+}) => {
+  await app.open("/");
+  const origin = new URL(await browser.url()).origin;
+  const client = createClient({ baseUrl: origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Legacy mobile fixture", provider: "faux", modelId: "echo" },
+    throwOnError: true,
+  });
+
+  const chromiumBrowser = await chromium.launch();
+
+  const context = await chromiumBrowser.newContext({
+    viewport: { width: 390, height: 844 },
+    screen: { width: 390, height: 844 },
+    userAgent: "Mozilla/5.0 DexWorkspace/1 DexShell/2 DexPlatform/iOS",
+  });
+
+  const page = await context.newPage();
+
+  await installNativeBridge(page);
+
+  await context.route("**/api/settings/runners/local/desktop", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        tailRemoteUrl: `${tailnetURL}/`,
+        addresses: [
+          { kind: "tailscale", url: `${tailnetURL}/` },
+          { kind: "direct", url: directURL },
+        ],
+      }),
+    });
+  });
+
+  try {
+    await page.goto(`${origin}/b/${bot.id}`);
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Remote desktop", exact: true }).click();
+
+    const view = page.locator("section.desktop-view");
+    const viewer = page.locator('[data-slot="runner-desktop-viewer"]');
+    await view.waitFor();
+    await viewer.waitFor();
+
+    await view.getByRole("button", { name: "Full screen", exact: true }).click();
+    const recall = view.getByRole("button", { name: "Show desktop controls", exact: true });
+    await recall.waitFor();
+    const recallBox = (await recall.boundingBox())!;
+    const viewerBox = (await viewer.boundingBox())!;
+    expect(recallBox.y + recallBox.height).toBeLessThanOrEqual(viewerBox.y + 0.5);
+    expect((await readTailRemoteMessages(page)).at(-1)?.recall).toBeUndefined();
+
+    await recall.click();
+    await expect.poll(() => view.getAttribute("data-immersive")).toBe("false");
+    expect((await readTailRemoteMessages(page)).filter((m) => m.url).length).toBe(1);
   } finally {
     await chromiumBrowser.close();
   }

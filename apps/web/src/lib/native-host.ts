@@ -18,7 +18,15 @@ const nativeCommandSchema = z.enum([
 export type NativeCommand = z.infer<typeof nativeCommandSchema>;
 
 type HostMessage =
-  | { op: "tailRemote"; url?: string; x?: number; y?: number; width?: number; height?: number }
+  | {
+      op: "tailRemote";
+      url?: string;
+      x?: number;
+      y?: number;
+      width?: number;
+      height?: number;
+      recall?: boolean;
+    }
   | { op: "tailRemoteExternal"; url: string }
   | { op: "ready"; embedded: false; nativeNav?: boolean }
   | {
@@ -185,6 +193,10 @@ export function supportsNativeNav(userAgent?: string): boolean {
 
 export function hasNativeBridge(userAgent?: string): boolean {
   return isNativeThinShell(userAgent);
+}
+
+export function supportsNativeTailRemoteRecall(userAgent?: string): boolean {
+  return isNativeThinShell(userAgent) && agentTokens(userAgent).includes("DexTailRemoteRecall/1");
 }
 
 export const ArtifactPreviewVisibility = createContext(true);
