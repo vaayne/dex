@@ -35,12 +35,25 @@ If a CLI session chats normally but reports no Dex tools:
    and Dex server logs (`reject CLI MCP request`, `evict OAR session without healthy MCP bridge`).
    - `phase=initialization kind=empty_response status=200`: the proxy or upstream
      returned an empty HTTP 200 during MCP startup.
-   - `kind=http_status status=401`: the request reached Dex without an active
-     turn grant (missing bearer, revoked token, or canceled turn).
-   - `kind=transport_error`: the bridge lost the TCP/TLS connection to Dex.
-     Neither log prints tokens, URLs, or response bodies.
-3. After you fix the proxy or network, send the next message in the same
-   session. Dex evicts unhealthy warm handles automatically at turn end (and on
-   Session Stop), opens a fresh handle with `resume` and a new turn token, and
-   restores Dex tools while preserving session history. You do not need to
-   restart Dex or clear the session.
+   - `kind=http_status status=401`: rejected either by a reverse proxy / auth
+     gateway in front of Dex, or by Dex when the request lacks an active turn
+     grant (missing bearer, revoked token, or canceled turn). Check Dex server
+     logs for `reject CLI MCP request` to tell whether the request reached Dex.
+   - `kind=transport_error`: the bridge lost the TCP/TLS connection or received
+     an invalid HTTP response.
+     Neither log prints tokens, URLs, untrusted methods, or response bodies.
+3. Recovery depends on when the failure occurred:
+   - **Warm handle reopens on next turn (startup failure or Stop)**: If MCP
+     initialization or the first `tools/list` fails (including when a proxy
+     drops an upstream `initialize` or `tools/list` response before it reaches
+     the client), Dex evicts the warm handle at turn end while keeping the
+     saved external session ID. Session Stop also evicts the warm handle (or
+     prevents an in-flight handle from returning to the idle pool). After the
+     proxy or network recovers, the next message opens a fresh handle with
+     `resume` and a new turn token, restoring Dex tools while preserving
+     history without restarting Dex or clearing the session.
+   - **Bridge stays alive (post-initialization transient failure)**: If MCP
+     already initialized and a later request hits an empty HTTP 200, HTTP 401,
+     or transport error, `cli-mcp-bridge` returns a JSON-RPC error for that
+     request without replaying it and stays alive; once the link recovers,
+     subsequent requests on the same warm handle succeed directly.

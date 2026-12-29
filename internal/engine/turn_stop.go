@@ -83,6 +83,7 @@ func (a *Bots) StopSession(ctx context.Context, ref Ref) error {
 	}
 	c, release, err := a.acquireConversation(ctx, ref, true)
 	if err != nil {
+		a.evictDexOARSession(ctx, ref)
 		return err
 	}
 	defer release()

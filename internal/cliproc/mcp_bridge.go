@@ -3,7 +3,6 @@ package cliproc
 import (
 	"bufio"
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json/jsontext"
@@ -11,18 +10,21 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 )
 
 const (
-	CLIMCPBridge       = "cli-mcp-bridge"
-	CLIMCPTokenPrefix  = "dex_at_"
-	CLIMCPMessageLimit = 4 << 20
+	CLIMCPBridge          = "cli-mcp-bridge"
+	CLIMCPBridgeAckHeader = "X-Dex-MCP-Bridge-Ack"
+	CLIMCPTokenPrefix     = "dex_at_"
+	CLIMCPMessageLimit    = 4 << 20
 )
 
 // RunCLIMCPCommand accepts either the legacy environment or a private file for this launch.
@@ -101,19 +103,20 @@ func RunCLIMCPBridgeWithStderr(ctx context.Context, in io.Reader, out, errOut io
 			cancel()
 		}
 	}
-	logDiag := func(phase, kind string, status int, method string, cause error) {
+	logDiag := func(phase, kind string, status int, method, reason string) {
 		if errOut == nil {
 			return
 		}
 		mu.Lock()
 		defer mu.Unlock()
-		if cause != nil {
-			_, _ = fmt.Fprintf(errOut, "dex cli-mcp-bridge: phase=%s kind=%s status=%d method=%s err=%q\n",
-				phase, kind, status, cmp.Or(method, "unknown"), cause.Error())
+		safeMethod := safeMethodLabel(method)
+		if reason != "" {
+			_, _ = fmt.Fprintf(errOut, "dex cli-mcp-bridge: phase=%s kind=%s status=%d method=%s reason=%s\n",
+				phase, kind, status, safeMethod, reason)
 			return
 		}
 		_, _ = fmt.Fprintf(errOut, "dex cli-mcp-bridge: phase=%s kind=%s status=%d method=%s\n",
-			phase, kind, status, cmp.Or(method, "unknown"))
+			phase, kind, status, safeMethod)
 	}
 	// Each message runs on its own goroutine, so a slow tool call does not delay other calls.
 	send := func(line []byte) {
@@ -128,10 +131,7 @@ func RunCLIMCPBridgeWithStderr(ctx context.Context, in io.Reader, out, errOut io
 			phase = "initialization"
 		}
 		handleFailure := func(kind string, status int, cause error) {
-			if request, ok := errors.AsType[*url.Error](cause); ok {
-				cause = request.Err
-			}
-			var safeMsg string
+			var safeMsg, reason string
 			var wrapped error
 			switch kind {
 			case "empty_response":
@@ -144,14 +144,16 @@ func RunCLIMCPBridgeWithStderr(ctx context.Context, in io.Reader, out, errOut io
 				safeMsg = fmt.Sprintf("Dex MCP bridge %s returned HTTP %d", phase, status)
 				wrapped = errors.New(safeMsg)
 			default:
+				var safeWrap error
+				reason, safeWrap = classifyTransportError(cause)
 				safeMsg = fmt.Sprintf("Dex MCP bridge %s transport error", phase)
-				if cause != nil {
-					wrapped = fmt.Errorf("%s: %w", safeMsg, cause)
+				if safeWrap != nil {
+					wrapped = fmt.Errorf("%s: %w", safeMsg, safeWrap)
 				} else {
-					wrapped = errors.New(safeMsg)
+					wrapped = fmt.Errorf("%s (%s)", safeMsg, reason)
 				}
 			}
-			logDiag(phase, kind, status, reqMeta.method, cause)
+			logDiag(phase, kind, status, reqMeta.method, reason)
 			// After initialization succeeds, return a JSON-RPC error for this request without
 			// replaying it or killing the bridge, so the warm CLI recovers when the link returns.
 			mu.Lock()
@@ -252,6 +254,9 @@ func RunCLIMCPBridgeWithStderr(ctx context.Context, in io.Reader, out, errOut io
 				version = initResult.ProtocolVersion
 			}
 			mu.Unlock()
+			if reqMeta.method == "tools/list" {
+				sendBridgeAck(ctx, client, endpoint, token)
+			}
 		}
 		write(trimmed)
 	}
@@ -293,6 +298,53 @@ type bridgeRequestMeta struct {
 	metaVersion string
 	name        string
 	named       bool
+}
+
+// safeMethodLabel restricts logged method names to a fixed allowlist so untrusted
+// stdin payloads can never be echoed to stderr.
+func safeMethodLabel(method string) string {
+	switch method {
+	case "initialize", "server/discover", "notifications/initialized",
+		"tools/list", "tools/call", "prompts/get", "resources/read":
+		return method
+	case "":
+		return "unknown"
+	default:
+		return "other"
+	}
+}
+
+// classifyTransportError maps transport failures to fixed safe categories and only
+// preserves typed/sentinel errors that cannot echo untrusted HTTP lines, URLs, or bodies.
+func classifyTransportError(cause error) (reason string, safeWrap error) {
+	if request, ok := errors.AsType[*url.Error](cause); ok {
+		cause = request.Err
+	}
+	switch {
+	case cause == nil:
+		return "transport_failed", nil
+	case errors.Is(cause, context.Canceled):
+		return "canceled", context.Canceled
+	case errors.Is(cause, context.DeadlineExceeded):
+		return "timeout", context.DeadlineExceeded
+	case errors.Is(cause, http.ErrUseLastResponse):
+		return "redirect_blocked", nil
+	case errors.Is(cause, io.EOF), errors.Is(cause, io.ErrUnexpectedEOF):
+		return "eof", io.EOF
+	}
+	if opErr, ok := errors.AsType[*net.OpError](cause); ok {
+		switch opErr.Op {
+		case "dial":
+			return "connect_failed", opErr
+		case "read":
+			return "read_failed", opErr
+		case "write":
+			return "write_failed", opErr
+		default:
+			return "net_error", opErr
+		}
+	}
+	return "protocol_or_transport_error", nil
 }
 
 func marshalJSONRPCError(id jsontext.Value, message string) ([]byte, error) {
@@ -374,4 +426,28 @@ func headerValue(v string) string {
 		return v
 	}
 	return "=?base64?" + base64.StdEncoding.EncodeToString([]byte(v)) + "?="
+}
+
+// sendBridgeAck tells Dex that the client side of the bridge received a valid
+// tools/list JSON-RPC result (not swallowed by a reverse proxy). Failure is
+// non-fatal: Dex simply falls back to evicting the warm handle at turn end.
+func sendBridgeAck(ctx context.Context, client *http.Client, endpoint, token string) {
+	ackCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	//nolint:gosec // G704: only the trusted launch endpoint is used. Redirects and proxies are disabled.
+	req, err := http.NewRequestWithContext(ackCtx, http.MethodPost, endpoint, strings.NewReader("{}"))
+	if err != nil {
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(CLIMCPBridgeAckHeader, "tools/list")
+	//nolint:gosec // G704: only the trusted launch endpoint is used. Redirects and proxies are disabled.
+	resp, err := client.Do(req)
+	if err != nil {
+		return
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
 }

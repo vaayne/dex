@@ -1093,13 +1093,15 @@ func (a *Bots) beginSessionStop(ref Ref) error {
 func (a *Bots) stopSession(ctx context.Context, ref Ref, conversation harness.Conversation) error {
 	bounded, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
+	// Evict after local queue/summary cleanup so a slow remote CloseSession
+	// cannot exhaust Stop's budget, and still clean up if an earlier step fails.
+	defer a.evictDexOARSession(bounded, ref)
 	if err := withdrawQueuedInputs(bounded, conversation); err != nil {
 		return err
 	}
 	if _, err := conversation.Abort(bounded, &durable.ConversationAbortOptions{Background: true}); err != nil {
 		return err
 	}
-	a.evictDexOARSession(bounded, ref)
 	return a.dropQueuedSummaries(bounded, ref, conversation)
 }
 

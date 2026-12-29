@@ -267,16 +267,21 @@ turn. Use a trusted CLI account and Runner. Dex removes the directory after
 each launch and revokes the grant when the turn ends or stops. A disconnect
 or crash can leave a file behind. A saved path cannot restore a revoked grant.
 
-Dex keeps a warm `dex-oar` handle with a configured MCP bridge only after that
-handle completes at least one authorized 2xx MCP request. If MCP initialization
-fails during a turn (for example, an empty HTTP 200 from a reverse proxy, HTTP
-401, or a transport disconnect), Dex evicts and closes the warm handle at turn
-end while keeping the saved external session ID. The next turn opens a fresh
-handle with `resume` and a new turn token so history stays intact. Session Stop
-also evicts any idle warm handle. After initialization succeeds, `cli-mcp-bridge`
-returns a JSON-RPC error on per-request HTTP, empty-200, or transport failures
-without replaying the request or exiting, and writes token-free diagnostics to
-stderr.
+Dex keeps a warm `dex-oar` handle with a configured MCP bridge only after the
+client confirms tool discovery (via `cli-mcp-bridge`'s authorized
+`X-Dex-MCP-Bridge-Ack: tools/list` acknowledgement after receiving a valid
+`tools/list` result) or completes an authorized 2xx `tools/call` request. If
+MCP initialization or tool discovery fails during a turn (for example, an empty
+HTTP 200 or swallowed upstream `initialize`/`tools/list` response from a
+reverse proxy, HTTP 401, or a transport disconnect), Dex evicts and closes the
+warm handle at turn end while keeping the saved external session ID. The next
+turn opens a fresh handle with `resume` and a new turn token so history stays
+intact. Session Stop also evicts any idle warm handle (and marks an in-flight
+handle to close on release instead of returning to the idle pool). After
+initialization succeeds, `cli-mcp-bridge` returns a JSON-RPC error on
+per-request HTTP, empty-200, or transport failures without replaying the
+request or exiting, and writes safe, fixed-category diagnostics to stderr
+without tokens, URLs, untrusted methods, or response bodies.
 
 For a workdir on another Runner, Dex gives the CLI the Session Runner ID
 and workdir path. Use the four `runner_*` tools without `runnerId`. They then

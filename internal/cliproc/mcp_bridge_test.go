@@ -514,3 +514,152 @@ func TestUserRecoversBridgeAfterPostInitFailuresWithoutReplay(t *testing.T) {
 		t.Fatalf("bridge stderr logs leaked sensitive data:\n%s", logs)
 	}
 }
+
+func TestUserBridgeDoesNotLeakUntrustedMethodOrHTTPResponseInLogsOrErrors(t *testing.T) {
+	t.Parallel()
+	const token = cliproc.CLIMCPTokenPrefix + "sentinel-token-value-1234567890"
+
+	// Case 1: Untrusted JSON-RPC method sent to unreachable 127.0.0.1:1 must never echo in stderr or error.
+	const methodSentinel = "SENTINEL_BODY_287"
+	var out1, log1 strings.Builder
+	err1 := cliproc.RunCLIMCPBridgeWithStderr(t.Context(),
+		strings.NewReader(fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":%q,"params":{}}`+"\n", methodSentinel)),
+		&out1, &log1, "http://127.0.0.1:1/secret-route", token)
+	if err1 == nil {
+		t.Fatal("expected transport error for 127.0.0.1:1")
+	}
+	if strings.Contains(err1.Error(), methodSentinel) || strings.Contains(log1.String(), methodSentinel) {
+		t.Fatalf("untrusted method leaked: err=%q log=%q", err1.Error(), log1.String())
+	}
+	if strings.Contains(err1.Error(), "secret-route") || strings.Contains(log1.String(), "secret-route") ||
+		strings.Contains(err1.Error(), token) || strings.Contains(log1.String(), token) {
+		t.Fatalf("token or URL leaked: err=%q log=%q", err1.Error(), log1.String())
+	}
+	if !strings.Contains(log1.String(), "kind=transport_error") || !strings.Contains(log1.String(), "method=other") {
+		t.Fatalf("expected safe fixed method classification in stderr log, got: %q", log1.String())
+	}
+
+	// Case 2: Raw malformed HTTP response line must never echo in stderr or returned error.
+	const httpLineSentinel = "SENTINEL_HTTP_LINE_287"
+	var lc net.ListenConfig
+	ln, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		conn, acceptErr := ln.Accept()
+		if acceptErr != nil {
+			return
+		}
+		defer conn.Close()
+		_, _ = io.WriteString(conn, httpLineSentinel+"\r\n\r\n")
+	}()
+	var out2, log2 strings.Builder
+	err2 := cliproc.RunCLIMCPBridgeWithStderr(t.Context(),
+		strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`+"\n"),
+		&out2, &log2, "http://"+ln.Addr().String()+"/secret-route", token)
+	if err2 == nil {
+		t.Fatal("expected transport error for malformed HTTP response")
+	}
+	if strings.Contains(err2.Error(), httpLineSentinel) || strings.Contains(log2.String(), httpLineSentinel) {
+		t.Fatalf("malformed HTTP line leaked: err=%q log=%q", err2.Error(), log2.String())
+	}
+	if !strings.Contains(log2.String(), "phase=initialization") || !strings.Contains(log2.String(), "kind=transport_error") {
+		t.Fatalf("expected safe transport diagnostic, got: %q", log2.String())
+	}
+}
+
+func TestUserBridgeSendsAckOnlyAfterValidToolsListResult(t *testing.T) {
+	t.Parallel()
+	const token = cliproc.CLIMCPTokenPrefix + "ack-test-token"
+	var (
+		mu       sync.Mutex
+		mode     = "empty200"
+		ackCount int
+	)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+token {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if r.Header.Get(cliproc.CLIMCPBridgeAckHeader) == "tools/list" {
+			mu.Lock()
+			ackCount++
+			mu.Unlock()
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		method := r.Header.Get("Mcp-Method")
+		if method == "initialize" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{},"serverInfo":{"name":"dex","version":"1"}}}`)
+			return
+		}
+		mu.Lock()
+		m := mode
+		mu.Unlock()
+		switch m {
+		case "empty200":
+			w.WriteHeader(http.StatusOK)
+		case "401":
+			w.WriteHeader(http.StatusUnauthorized)
+		case "rpc_error":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"boom"}}`)
+		case "ok":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":3,"result":{"tools":[{"name":"ping","inputSchema":{"type":"object"}}]}}`)
+		}
+	}))
+	defer ts.Close()
+
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		defer outW.Close()
+		done <- cliproc.RunCLIMCPBridge(t.Context(), inR, outW, ts.URL, token)
+	}()
+	lines := bufio.NewScanner(outR)
+	sendAndRead := func(req string) string {
+		t.Helper()
+		if _, err := io.WriteString(inW, req+"\n"); err != nil {
+			t.Fatal(err)
+		}
+		if !lines.Scan() {
+			t.Fatalf("bridge closed early: %v", lines.Err())
+		}
+		return lines.Text()
+	}
+
+	_ = sendAndRead(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`)
+	for _, failMode := range []string{"empty200", "401", "rpc_error"} {
+		mu.Lock()
+		mode = failMode
+		mu.Unlock()
+		_ = sendAndRead(`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`)
+	}
+	mu.Lock()
+	acksBeforeOK := ackCount
+	mode = "ok"
+	mu.Unlock()
+	if acksBeforeOK != 0 {
+		t.Fatalf("bridge sent tools/list ack on failed responses: acks=%d", acksBeforeOK)
+	}
+
+	reply := sendAndRead(`{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}`)
+	if !strings.Contains(reply, `"ping"`) {
+		t.Fatalf("unexpected tools/list reply: %s", reply)
+	}
+	mu.Lock()
+	acksAfterOK := ackCount
+	mu.Unlock()
+	if acksAfterOK != 1 {
+		t.Fatalf("bridge did not send exactly 1 ack after valid tools/list result: acks=%d", acksAfterOK)
+	}
+	_ = inW.Close()
+	if err := <-done; err != nil {
+		t.Fatalf("bridge exited with error: %v", err)
+	}
+}
