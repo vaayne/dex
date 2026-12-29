@@ -25,7 +25,6 @@ import { Failure, Loading } from "./feedback";
 import { Field, Select } from "./form";
 import { Panel } from "./page";
 import { RunnerDesktop } from "./runner-desktop";
-import { RunnerPreviews } from "./runner-previews";
 import { RunnerDialog, runnerChoices } from "./runner-dialog";
 import { DockerRunners, useDockerRunners } from "./runners-docker";
 import { SettingsPage } from "./settings-switcher";
@@ -199,9 +198,6 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
             </section>
           ) : null}
           <DockerRunners data={docker} />
-          <div className="mt-4">
-            <RunnerPreviews />
-          </div>
           {selectedId && selectedId !== "local" && !selected ? (
             <p className="mt-3 text-sm text-muted-foreground">No Runner with that ID.</p>
           ) : null}

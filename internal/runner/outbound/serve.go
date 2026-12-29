@@ -83,7 +83,6 @@ func serveStream(ctx context.Context, stream func(context.Context) jsonrpc2.Obje
 	defer func() {
 		cancel()
 		_ = conn.Close()
-		m.previews.shutdown()
 		// Prevent WaitGroup registration from racing the drain and cleanup.
 		m.mu.Lock()
 		m.draining = true
@@ -104,7 +103,7 @@ func serveStream(ctx context.Context, stream func(context.Context) jsonrpc2.Obje
 		Version:          meta.Version,
 		CanSelfUpdate:    meta.CanSelfUpdate,
 		SelfUpdateReason: meta.SelfUpdateReason,
-		Capabilities:     append([]string{CapDesktopStatus, CapDexOAR, CapPreview, CapResources, CapExecStdin}, meta.Capabilities...),
+		Capabilities:     append([]string{CapDesktopStatus, CapDexOAR, CapResources, CapExecStdin}, meta.Capabilities...),
 		CLIHostKey:       meta.CLIHostKey,
 		CLIMCPCommand:    meta.CLIMCPCommand,
 		CLIMCPURL:        meta.CLIMCPURL,
@@ -128,7 +127,6 @@ func serveStream(ctx context.Context, stream func(context.Context) jsonrpc2.Obje
 
 // machine answers the calls of one session.
 type machine struct {
-	previews        previewSockets
 	local           env.ExecutionEnv
 	home            string
 	path            string
@@ -146,10 +144,6 @@ type machine struct {
 }
 
 func (m *machine) Handle(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc2.Request) {
-	if req.Method == CapPreview {
-		m.previews.handle(ctx, conn, req)
-		return
-	}
 	var id Identity
 	if err := decode(req.Params, &id); err != nil || id.Tag == 0 {
 		if !req.Notif {

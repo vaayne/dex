@@ -93,5 +93,3 @@ func (a *Bots) ReadyReloads() []string {
 func (a *Bots) ReloadDirty(ctx context.Context, botID string) error {
 	return a.reload(ctx, botID, true)
 }
-
-func (a *Bots) PreviewSettingsChanged() { a.markExtensionChange("", "dex", "preview settings") }
