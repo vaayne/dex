@@ -64,3 +64,23 @@ func applyThemeTokens(p *core.Palette, c tokens.Colors) {
 	// NSGo's ui buttons read info for their keyboard focus ring.
 	p.SetColor("info", p.Focus)
 }
+
+func colorStyle(color func() core.Color) func() core.Style {
+	return func() core.Style { return core.Style{Color: color()} }
+}
+
+func shellIcon(svg func() *core.SVG, size core.Points, color func() core.Color) core.Icon {
+	return core.Icon{
+		SVG:       svg(),
+		Style:     core.Style{Width: core.Pt(size), Height: core.Pt(size)},
+		StyleFunc: colorStyle(color),
+	}
+}
+
+func labelText(content func() string, size core.Points, weight core.FontWeight, color func() core.Color) core.Text {
+	return core.Text{
+		ContentFunc: content,
+		Style:       core.Style{FontSize: size, FontWeight: weight},
+		StyleFunc:   colorStyle(color),
+	}
+}

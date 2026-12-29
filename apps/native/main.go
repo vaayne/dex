@@ -588,7 +588,7 @@ func root(cx *core.Scope) core.Node {
 
 	label := func(text func(*core.Scope) string) func() string { return func() string { return text(cx) } }
 	colors := ui.ColorsOf(cx)
-	muted := ui.Colored(colors.Muted)
+	muted := colorStyle(colors.Muted)
 	padding, controlHeight, ghostHeight, inputFontSize := core.Points(24), core.Points(42), core.Points(42), core.Points(16)
 	if mac {
 		padding, controlHeight, ghostHeight, inputFontSize = 32, 36, 28, 14
@@ -610,7 +610,7 @@ func root(cx *core.Scope) core.Node {
 									p := cx.Palette()
 									return core.Style{Background: p.SurfaceHover, BorderColor: p.Border}
 								},
-								Children: []core.Node{ui.Textf(label(locales.CurrentWorkspace), 11, ui.Medium, colors.Muted)},
+								Children: []core.Node{labelText(label(locales.CurrentWorkspace), 11, ui.Medium, colors.Muted)},
 							}
 						}},
 					},
@@ -879,7 +879,7 @@ func root(cx *core.Scope) core.Node {
 													Children: []core.Node{
 														core.Text{ContentFunc: status.Get, TestID: "connection-status",
 															Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1}),
-															StyleFunc: ui.Colored(func() core.Color {
+															StyleFunc: colorStyle(func() core.Color {
 																if phase.Get() == offline || message.Get() != nil {
 																	return colors.Danger()
 																}
