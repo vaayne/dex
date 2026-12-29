@@ -26,6 +26,7 @@ import { ScrollFadeOverlay, useScrollFade } from "./scroll-fade";
 import { SidebarResizer } from "./sidebar-resizer";
 import { ShortcutBadge } from "./shortcut-badge";
 import { Button, buttonVariants } from "./ui/button";
+import { fieldClass } from "./ui/input";
 import { WorkspaceSwitcher } from "./workspace-settings";
 
 const current =
@@ -37,7 +38,7 @@ const currentExpanded = cn(
 );
 
 const row =
-  "h-9 min-w-0 justify-start gap-2.5 rounded-lg border-0 px-2 text-dex-detail dex-touch:text-dex-body font-medium text-muted-foreground hover:bg-accent/60 hover:text-foreground";
+  "h-9 min-w-0 justify-start gap-2.5 rounded-dex-field border-0 px-2 text-dex-detail dex-touch:text-dex-body font-medium text-muted-foreground hover:bg-accent/60 hover:text-foreground";
 
 const statusLabel = { needs: "Needs attention", working: "Working" } as const;
 
@@ -99,29 +100,8 @@ export function Sidebar({
     </Footer>
   );
 
-  const searchControl =
-    compact || mobileDrawer ? (
-      <div className="dex-sidebar-search contents">
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-label="Search workspace"
-          aria-haspopup="dialog"
-          title="Search workspace (⌘K / Ctrl+K)"
-          onClick={onSearch}
-          className={cn(
-            "min-w-0 text-muted-foreground",
-            mobileDrawer && "min-h-11",
-            compact
-              ? "size-9 rounded-lg p-0 hover:bg-accent hover:text-foreground"
-              : "flex-1 justify-start gap-2 rounded-xl border border-border bg-card px-2 shadow-input hover:bg-popover hover:text-foreground dark:hover:bg-popover",
-          )}
-        >
-          <Search />
-          {compact ? null : <span className="truncate">Search</span>}
-        </Button>
-      </div>
-    ) : (
+  const searchControl = compact ? (
+    <div className="dex-sidebar-search contents">
       <Button
         variant="ghost"
         size="sm"
@@ -129,22 +109,54 @@ export function Sidebar({
         aria-haspopup="dialog"
         title="Search workspace (⌘K / Ctrl+K)"
         onClick={onSearch}
-        className="h-9 w-full min-w-0 justify-start gap-2.5 rounded-xl border border-border bg-card px-2 text-dex-detail text-muted-foreground shadow-input hover:bg-popover hover:text-foreground dark:hover:bg-popover"
+        className="size-9 min-w-0 rounded-dex-field p-0 text-muted-foreground hover:bg-accent hover:text-foreground"
       >
-        <span className={sidebarRowLead}>
-          <Search size={16} aria-hidden />
-        </span>
-        <span className="truncate">Search</span>
-        <kbd
-          className={cn(
-            "ml-auto shrink-0 rounded-md border border-border bg-popover px-1.5 py-0.5 font-mono text-dex-micro text-muted-foreground",
-            showHints && "border-primary/40 text-foreground",
-          )}
-        >
-          ⌘K
-        </kbd>
+        <Search />
       </Button>
-    );
+    </div>
+  ) : mobileDrawer ? (
+    <div className="dex-sidebar-search contents">
+      <button
+        type="button"
+        aria-label="Search workspace"
+        aria-haspopup="dialog"
+        title="Search workspace (⌘K / Ctrl+K)"
+        onClick={onSearch}
+        className={cn(
+          fieldClass,
+          "flex h-11 min-w-0 flex-1 items-center justify-start gap-2 px-2.5 text-sm font-medium text-muted-foreground hover:text-foreground",
+        )}
+      >
+        <Search size={16} aria-hidden className="shrink-0" />
+        <span className="truncate">Search</span>
+      </button>
+    </div>
+  ) : (
+    <button
+      type="button"
+      aria-label="Search workspace"
+      aria-haspopup="dialog"
+      title="Search workspace (⌘K / Ctrl+K)"
+      onClick={onSearch}
+      className={cn(
+        fieldClass,
+        "flex h-9 w-full min-w-0 items-center justify-start gap-2.5 px-2 text-dex-detail font-medium text-muted-foreground hover:text-foreground",
+      )}
+    >
+      <span className={sidebarRowLead}>
+        <Search size={16} aria-hidden />
+      </span>
+      <span className="truncate">Search</span>
+      <kbd
+        className={cn(
+          "ml-auto shrink-0 rounded-dex-row border border-border bg-card px-1.5 py-0.5 font-mono text-dex-micro text-muted-foreground",
+          showHints && "border-primary/40 text-foreground",
+        )}
+      >
+        ⌘K
+      </kbd>
+    </button>
+  );
 
   const section = mobileDrawer
     ? "text-xs font-semibold tracking-wider uppercase text-muted-foreground"
@@ -206,7 +218,7 @@ export function Sidebar({
                   title="New bot"
                   onClick={() => setCreating(true)}
                   className={cn(
-                    "flex items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground",
+                    "flex items-center justify-center rounded-dex-field text-muted-foreground hover:bg-accent hover:text-foreground",
                     mobileDrawer ? "size-11" : "size-6",
                   )}
                 >
@@ -236,7 +248,7 @@ export function Sidebar({
                 className={cn(
                   buttonVariants({ variant: "ghost", size: "sm" }),
                   row,
-                  "mt-1 size-9 justify-center rounded-lg p-0",
+                  "mt-1 size-9 justify-center rounded-dex-field p-0",
                 )}
               >
                 <Plus className="size-4 shrink-0" aria-hidden />
@@ -309,7 +321,7 @@ function WorkspaceNav({
     buttonVariants({ variant: "ghost", size: "sm" }),
     row,
     compact ? current : currentExpanded,
-    compact ? "size-9 justify-center rounded-lg p-0" : "w-full",
+    compact ? "size-9 justify-center rounded-dex-field p-0" : "w-full",
     !compact && "dex-touch-row",
     mobileDrawer && !compact && "min-h-11",
   );
@@ -414,7 +426,7 @@ function Footer({
     buttonVariants({ variant: "ghost", size: "sm" }),
     row,
     compact ? current : currentExpanded,
-    compact ? "size-9 justify-center rounded-lg p-0" : "w-full",
+    compact ? "size-9 justify-center rounded-dex-field p-0" : "w-full",
     mobileDrawer && !compact && "min-h-11",
   );
 
@@ -510,7 +522,7 @@ function BotGroup({
         onPointerLeave={onPointerLeave}
         onPointerDown={onPointerDown}
         className={cn(
-          "dex-nav-row flex size-10 items-center justify-center rounded-lg p-0 text-sm hover:bg-accent",
+          "dex-nav-row flex size-10 items-center justify-center rounded-dex-field p-0 text-sm hover:bg-accent",
           current,
           open ? "font-semibold" : "font-medium text-muted-foreground",
         )}
@@ -549,7 +561,7 @@ function BotGroup({
       onPointerLeave={onPointerLeave}
       onPointerDown={onPointerDown}
       className={cn(
-        "dex-nav-row flex min-w-0 items-center gap-2.5 rounded-lg px-2 text-dex-detail dex-touch:text-dex-body transition-colors outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring",
+        "dex-nav-row flex min-w-0 items-center gap-2.5 rounded-dex-field px-2 text-dex-detail dex-touch:text-dex-body transition-colors outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring",
         mobileDrawer ? "min-h-11" : "h-10",
         currentExpanded,
         open ? "font-semibold text-foreground" : "font-medium text-muted-foreground hover:text-foreground",

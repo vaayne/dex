@@ -43,10 +43,10 @@ export function resolveEnterSendMode(
 }
 
 const menuPopup =
-  "w-[272px] origin-(--transform-origin) dex-anim-pop-sm rounded-lg bg-card p-1 shadow-raised outline-none";
+  "w-[272px] origin-(--transform-origin) dex-anim-pop-sm rounded-dex-group bg-card p-1 shadow-raised outline-none";
 
 const menuItem =
-  "flex w-full items-start gap-2.5 rounded-md px-2 py-1.5 text-left text-foreground data-highlighted:bg-accent data-disabled:opacity-40";
+  "flex w-full items-start gap-2.5 rounded-dex-row px-2 py-1.5 text-left text-foreground data-highlighted:bg-accent data-disabled:opacity-40";
 
 function MenuText({ title, help, shortcut }: { title: string; help: string; shortcut?: string }) {
   return (
@@ -360,12 +360,12 @@ export function Composer({
           files.add([...e.dataTransfer.files]);
         }}
         className={cn(
-          "relative isolate grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-x-1 gap-y-1 overflow-hidden rounded-2xl border border-border bg-popover shadow-composer px-1.5 py-1.5 transition-[border-color,box-shadow] duration-150 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30 @max-[21rem]/composer:pointer-coarse:px-1.5",
+          "relative isolate grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-x-1 gap-y-1 overflow-hidden rounded-dex-group border border-border bg-popover shadow-composer px-1.5 py-1.5 transition-[border-color,box-shadow] duration-150 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30 @max-[21rem]/composer:pointer-coarse:px-1.5",
           controls &&
             (expandedSettings
               ? "grid-cols-[auto_auto_minmax(0,1fr)_auto]"
               : "grid-cols-[auto_minmax(0,1fr)_auto_auto]"),
-          "@lg/composer:grid-cols-[auto_minmax(0,1fr)_auto] @lg/composer:gap-x-2 @lg/composer:gap-y-2.5 @lg/composer:rounded-3xl @lg/composer:border-input @lg/composer:p-3",
+          "@lg/composer:grid-cols-[auto_minmax(0,1fr)_auto] @lg/composer:gap-x-2 @lg/composer:gap-y-2.5 @lg/composer:border-input @lg/composer:p-3",
           dropping && "border-primary focus-within:border-primary",
         )}
       >
@@ -490,7 +490,7 @@ export function Composer({
               disabled={!canAttach}
               onClick={() => picker.current?.click()}
               className={cn(
-                "col-start-1 self-end shrink-0 rounded-xl text-muted-foreground hover:bg-accent hover:text-foreground max-sm:size-11 pointer-coarse:size-11 @lg/composer:order-3 @lg/composer:-ml-1.5 @lg/composer:size-8 @lg/composer:self-center @lg/composer:rounded-lg",
+                "col-start-1 self-end shrink-0 rounded-dex-field text-muted-foreground hover:bg-accent hover:text-foreground max-sm:size-11 pointer-coarse:size-11 @lg/composer:order-3 @lg/composer:-ml-1.5 @lg/composer:size-8 @lg/composer:self-center",
                 expandedSettings ? "order-3" : "order-2",
               )}
             >
@@ -523,7 +523,7 @@ export function Composer({
                   aria-label="Session settings"
                   title="Session settings"
                   className={cn(
-                    "order-4 self-end shrink-0 rounded-xl text-muted-foreground aria-expanded:bg-accent max-sm:size-11 pointer-coarse:size-11 @lg/composer:hidden",
+                    "order-4 self-end shrink-0 rounded-dex-field text-muted-foreground aria-expanded:bg-accent max-sm:size-11 pointer-coarse:size-11 @lg/composer:hidden",
                     expandedSettings ? "col-start-2" : "col-start-3",
                   )}
                 >
@@ -573,7 +573,7 @@ export function Composer({
             // the menu picks the mode and keeps Stop in reach even when sending is blocked.
             <div
               className={cn(
-                "flex h-8 shrink-0 items-stretch overflow-hidden rounded-4xl transition-colors duration-150 max-sm:h-11 pointer-coarse:h-11",
+                "flex h-8 shrink-0 items-stretch overflow-hidden rounded-dex-field transition-colors duration-150 max-sm:h-11 pointer-coarse:h-11",
                 canSend ? "dex-primary-surface text-primary-foreground" : "bg-muted text-muted-foreground",
               )}
             >
@@ -652,7 +652,7 @@ export function Composer({
               }
               disabled={command ? writesBlocked || pending : !canSend}
               className={cn(
-                "shrink-0 rounded-xl transition-[background-color,border-color,color,box-shadow,translate] duration-200 max-sm:size-11 pointer-coarse:size-11 @lg/composer:h-8 @lg/composer:w-auto @lg/composer:rounded-full @lg/composer:px-3",
+                "shrink-0 transition-[background-color,border-color,color,box-shadow,translate] duration-200 max-sm:size-11 pointer-coarse:size-11 @lg/composer:h-8 @lg/composer:w-auto @lg/composer:px-3",
                 // A disabled button is gray, so the accent color always means "you can send".
                 !(canSend || command) && "bg-muted text-muted-foreground disabled:opacity-100",
               )}

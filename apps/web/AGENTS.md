@@ -37,6 +37,13 @@ clear of adjacent actions. Use `dex-touch-row` for full-height touch rows.
 Switch geometry lives in CSS. The default track measures 38 × 22px and
 the small track measures 30 × 18px. Both use a 3px thumb inset.
 Use the shared field styles in `ui/input.tsx` for Input, Textarea and Select.
+All standalone controls (`Button`, `Input`, `Textarea`, `Select`, `Toggle`,
+`SegmentedControl` track, `QuickAddTask`, Sidebar `Search`) share
+`rounded-dex-field` (`8px` pointer / `12px` touch); inner row/chip controls
+use `rounded-dex-row` (`6px` / `10px`); cards and overlays (`InsetCard`,
+`Panel`, `Dialog`, `Popover`, `DropdownMenu`, `Command`) share
+`rounded-dex-group` (`12px` / `16px`). Standard toolbar controls align at
+`h-9` (`h-8` compact, `44px` touch).
 Use SegmentedControl for pressed buttons and RadioSegments for form choices.
 
 Keep `InsetCard`, `Panel`, `ScrollFade`, and route logic in the business

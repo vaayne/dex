@@ -108,8 +108,7 @@ export const initialWork: WorkFilter = { bot: "", query: "", limit: 5, pins: [],
 export function workLink(row: WorkRow) {
   if (row.session?.main) return { to: "/b/$botId" as const, params: { botId: row.bot.id } };
 
-  if (row.task && (row.task.status === "in_review" || row.task.needsAttention || !row.session))
-    return { to: "/board/$taskKey" as const, params: { taskKey: row.task.key } };
+  if (row.task) return { to: "/board/$taskKey" as const, params: { taskKey: row.task.key } };
 
   if (row.session)
     return {
@@ -128,6 +127,15 @@ export function workLink(row: WorkRow) {
         to: "/b/$botId/automations/$automationId" as const,
         params: { botId: row.bot.id, automationId: result.automationId },
       };
+}
+
+export function workSessionLink(row: WorkRow) {
+  if (!row.task || !row.session) return undefined;
+
+  return {
+    to: "/b/$botId/s/$sessionId" as const,
+    params: { botId: row.bot.id, sessionId: String(row.session.id) },
+  };
 }
 
 function workRow(item: WorkItem, bot: WorkBot, now: number, unread: boolean) {

@@ -18,6 +18,7 @@ import { PanelRight } from "lucide-react";
 
 import {
   getMainSessionOptions,
+  getTaskOptions,
   listBotsOptions,
   listRunnersOptions,
   listSessionsOptions,
@@ -42,7 +43,9 @@ import {
 import { SessionRail } from "./session-rail";
 import { SessionToolsMenu } from "./session-tools-menu";
 import { ShortcutBadge } from "./shortcut-badge";
-import { Button } from "./ui/button";
+import { Button, buttonVariants } from "./ui/button";
+import { StatusBadge } from "./ui/status-badge";
+import { taskPrimaryStatus } from "../lib/tasks";
 import { SideDrawer } from "./dialog";
 import { boardAttentionOptions } from "../lib/board-attention";
 import { sessionDetailOptions } from "../lib/prefetch";
@@ -537,6 +540,15 @@ function BotPane({
     navigate,
   ]);
 
+  const taskKey = isChat && !isMain ? confirmedShown?.taskKey : undefined;
+
+  const taskDetail = useQuery({
+    ...getTaskOptions({ path: { taskKey: taskKey ?? "" } }),
+    enabled: Boolean(taskKey),
+  });
+
+  const taskStatus = taskDetail.data?.task ? taskPrimaryStatus(taskDetail.data.task) : undefined;
+
   const sessionTitle = isMain
     ? "Main chat"
     : shown
@@ -730,6 +742,31 @@ function BotPane({
             ) : null}
           </div>
         </header>
+        {taskKey ? (
+          <div
+            data-task-context-bar=""
+            className="flex shrink-0 items-center justify-between gap-3 border-b border-border/60 bg-muted/40 px-3 py-2 text-xs sm:px-4"
+          >
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-dex-micro font-medium text-foreground">
+                {taskKey}
+              </span>
+              <span className="min-w-0 truncate font-medium text-foreground">
+                {taskDetail.data?.task.title ?? confirmedShown?.taskTitle ?? taskKey}
+              </span>
+              {taskStatus ? (
+                <StatusBadge status={taskStatus.status} label={taskStatus.label} size="sm" />
+              ) : null}
+            </div>
+            <Link
+              to="/board/$taskKey"
+              params={{ taskKey }}
+              className={buttonVariants({ variant: "secondary", size: "xs", className: "shrink-0" })}
+            >
+              Open Task Timeline
+            </Link>
+          </div>
+        ) : null}
         <div
           className={cn(
             "dex-pane-body flex min-h-0 min-w-0 flex-1 overflow-hidden",

@@ -36,10 +36,7 @@ export function WorkbenchSearch({
         value={value}
         maxLength={200}
         placeholder={placeholder}
-        className={cn(
-          "h-8 rounded-lg pl-8 [&::-webkit-search-cancel-button]:appearance-none",
-          value ? "pr-8" : "",
-        )}
+        className={cn("h-8 pl-8 [&::-webkit-search-cancel-button]:appearance-none", value ? "pr-8" : "")}
         onChange={(event) => onChange(event.target.value)}
       />
       {value ? (
@@ -47,7 +44,7 @@ export function WorkbenchSearch({
           type="button"
           aria-label={`Clear ${label.toLowerCase()}`}
           onClick={() => onChange("")}
-          className="dex-hit absolute top-1/2 right-1.5 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          className="dex-hit absolute top-1/2 right-1.5 flex size-6 -translate-y-1/2 items-center justify-center rounded-dex-row text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
           <X className="size-3.5" aria-hidden />
         </button>
@@ -63,7 +60,7 @@ export function WorkbenchSurface({ className, children }: { className?: string; 
     <div
       data-workbench-surface=""
       className={cn(
-        "dex-group overflow-hidden rounded-xl border border-border bg-popover shadow-inset-card dex-touch:rounded-dex-group dex-touch:border-0 dex-touch:bg-card dex-touch:shadow-none",
+        "dex-group overflow-hidden rounded-dex-group border border-border bg-popover shadow-inset-card dex-touch:border-0 dex-touch:bg-card dex-touch:shadow-none",
         className,
       )}
     >
@@ -74,7 +71,9 @@ export function WorkbenchSurface({ className, children }: { className?: string; 
 
 export function DrawerCard({ className, children }: { className?: string; children: ReactNode }) {
   return (
-    <div className={cn("overflow-hidden rounded-xl border border-border bg-card", className)}>{children}</div>
+    <div className={cn("overflow-hidden rounded-dex-group border border-border bg-card", className)}>
+      {children}
+    </div>
   );
 }
 
@@ -97,7 +96,7 @@ export function AttentionBanner({
     <section
       aria-label={label}
       className={cn(
-        "flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border px-4 py-2.5",
+        "flex flex-wrap items-center justify-between gap-3 rounded-dex-group border border-border px-4 py-2.5",
         negative ? "bg-red-tint" : "bg-orange-tint",
       )}
     >
@@ -198,7 +197,7 @@ export function CopyChip({
     <span
       className={cn(
         "inline-flex max-w-full items-center gap-1",
-        boxed ? "rounded-lg border border-border/80 bg-muted/40 py-1 pr-1 pl-2.5" : "",
+        boxed ? "rounded-dex-field border border-border/80 bg-muted/40 py-1 pr-1 pl-2.5" : "",
         className,
       )}
     >
@@ -227,4 +226,4 @@ export function CopyChip({
 }
 
 export const workbenchIconTile =
-  "flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/80 bg-muted/40 text-foreground";
+  "flex size-8 shrink-0 items-center justify-center rounded-dex-field border border-border/80 bg-muted/40 text-foreground";

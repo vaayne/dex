@@ -1255,19 +1255,23 @@ test("Board shows one Task after delivery stops and after completion", async ({ 
 
   const path = { taskKey: task.key };
 
-  async function checkDelivery(needsAttention = false) {
+  async function checkDelivery() {
     await app.open(`/b/${bot.id}`);
     const rail = browser.locator(railSelector);
     await rail.getByRole("combobox").selectOption({ value: bot.id });
     await rail.getByRole("searchbox").fill(task.key);
     await expect(browser.locator(`${railSelector} [data-rail-key="${task.key}"]`)).toHaveAttribute(
       "href",
-      needsAttention ? `/board/${task.key}` : `/b/${bot.id}/s/${task.responsibleSessionId}`,
+      `/board/${task.key}`,
+    );
+    await expect(rail.getByRole("link", `Open live session for ${task.title}`)).toHaveAttribute(
+      "href",
+      `/b/${bot.id}/s/${task.responsibleSessionId}`,
     );
     await expect(browser.locator(`${railSelector} [data-rail-row]`)).toHaveCount(1);
   }
 
-  await checkDelivery(true);
+  await checkDelivery();
   await updateTask({ client, path, body: { deliveryAction: "stop" }, throwOnError: true });
   await checkDelivery();
   await updateTask({ client, path, body: { status: "in_progress" }, throwOnError: true });

@@ -243,7 +243,7 @@ test("edits a Task and answers a delivery question from its Timeline", async ({ 
   await status.tap();
   await screen.getByRole("button", "In Progress", { exact: true }).tap();
   await screen.getByRole("navigation", "Breadcrumb").getByRole("link", "Board", { exact: true }).tap();
-  await expect(browser.locator(`a[data-rail-key="${task.key}"]`)).toBeVisible();
+  await expect(screen.getByRole("link", new RegExp(task.title)).first()).toBeVisible();
   // Close the reopened task so its background recovery does not mutate later shared-server tests.
   await updateTask({
     client,
@@ -387,11 +387,15 @@ test("uses Board to find questions and handle automation results", async ({ app,
   // The stream refreshes Board if the initial response comes before settlement.
   await app.open("/board");
 
-  const rail = screen.getByTestId("session-rail");
-  const panel = rail.getByRole("region", "Needs you", { exact: true });
-  const result = rail.getByRole("link", new RegExp(changed.name));
+  const panel = screen.getByRole("main").getByRole("region", "Needs you", { exact: true });
+  const updates = screen.getByRole("main").getByRole("region", "Updates", { exact: true });
+  const result = updates.getByRole("button", new RegExp(`^${changed.name}`));
+
+  const questionLink = browser.locator(`section[aria-label="Needs you"] a[href="/b/${bot.id}"]`);
+
   await expect(result).toBeVisible({ timeout: 15_000 });
-  await expect(panel.getByRole("link", new RegExp(question))).toHaveAttribute("href", `/b/${bot.id}`);
+  await expect(panel.getByText(question, { exact: true })).toBeVisible();
+  await expect(questionLink).toHaveAttribute("href", `/b/${bot.id}`);
 
   const configure = `Configure model for ${setupName}`;
   await panel.getByRole("link", configure, { exact: true }).click();
@@ -405,11 +409,11 @@ test("uses Board to find questions and handle automation results", async ({ app,
     body: { name: bot.name, provider: "faux", modelId: "echo", thinkingLevel: "off" },
     throwOnError: true,
   });
-  await panel.getByRole("link", new RegExp(question)).click();
+  await questionLink.click();
   await screen.getByRole("button", "A Blue", { exact: true }).tap();
   await app.open("/board");
   await expect(panel.getByText(question, { exact: true })).toHaveCount(0);
-  await rail.getByRole("button", `Mark ${changed.name} as read`).tap();
+  await result.tap();
   await expect
     .poll(async () => {
       const { data } = await getBoardAttention({ client, throwOnError: true });
@@ -418,7 +422,7 @@ test("uses Board to find questions and handle automation results", async ({ app,
     })
     .toBe(true);
   await expect(result).toBeVisible();
-  await rail.getByRole("button", `Mark result for ${changed.name} as handled`).tap();
+  await updates.getByRole("button", "Done", { exact: true }).tap();
   await expect(result).toHaveCount(0);
 });
 
@@ -451,6 +455,7 @@ test("shows when delivery stops without finishing and restarts in the same deliv
   browser,
   screen,
 }) => {
+  await browser.setViewport({ width: 900, height: 800 });
   await app.open("/board");
   const client = createClient({ baseUrl: new URL(await browser.url()).origin });
 
@@ -471,7 +476,7 @@ test("shows when delivery stops without finishing and restarts in the same deliv
   try {
     await app.open("/board");
     const needsYou = screen.getByRole("main").getByRole("region", "Needs you", { exact: true });
-    const row = needsYou.getByRole("link", new RegExp(`${task.title}.*Needs you`));
+    const row = needsYou.getByRole("link", new RegExp(task.title));
     await expect(row).toBeVisible({ timeout: 15_000 });
     await expect(
       screen.getByRole("region", "In progress", { exact: true }).getByRole("link", new RegExp(task.title)),
@@ -496,7 +501,8 @@ test("shows when delivery stops without finishing and restarts in the same deliv
   }
 });
 
-test("groups Board into Needs you, In Progress, and Up Next", async ({ app, browser, screen }) => {
+test("groups Board into Needs you, In progress, and Up Next", async ({ app, browser, screen }) => {
+  await browser.setViewport({ width: 900, height: 800 });
   await app.open("/board");
   const client = createClient({ baseUrl: new URL(await browser.url()).origin });
 
@@ -562,7 +568,7 @@ test("groups Board into Needs you, In Progress, and Up Next", async ({ app, brow
     const needsYou = screen.getByRole("main").getByRole("region", "Needs you", { exact: true });
     await expect(needsYou.getByRole("link", new RegExp(ownerReview.title))).toBeVisible();
     await expect(needsYou.getByRole("link", new RegExp(`${otherReview.title}.*In review`))).toBeVisible();
-    await expect(needsYou.getByRole("heading", "Needs you · 2", { exact: true })).toBeVisible();
+    await expect(needsYou.getByRole("heading", "Needs you 2", { exact: true })).toBeVisible();
 
     const inProgress = screen.getByRole("region", "In progress", { exact: true });
     await expect(inProgress.getByRole("link", new RegExp(activeInProgress.title))).toBeVisible();
@@ -832,5 +838,79 @@ test("reviews items together before sending one request for changes", async ({ a
 
     if (artifactId) await deleteArtifact({ client, path: { artifactId }, throwOnError: true });
     await updateTask({ client, path, body: { status: "cancelled" }, throwOnError: true });
+  }
+});
+
+test("shows structured Task sections with Sessions above Timeline and Task context in chat", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport({ width: 1280, height: 800 });
+  await app.open("/board");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: `Task layout ${randomUUID().slice(0, 6)}`, provider: "faux", modelId: "echo" },
+    throwOnError: true,
+  });
+
+  const { data: task } = await createTask({
+    client,
+    body: {
+      title: `Inspect task layout ${randomUUID().slice(0, 6)}`,
+      assigneeBotId: bot.id,
+      status: "in_progress",
+      note: "Ship a clear Task detail layout.",
+    },
+    throwOnError: true,
+  });
+
+  try {
+    if (!task.responsibleSessionId) throw new Error("Expected a responsible session");
+
+    // Full Task page shows separate Goal card, Sessions above Timeline, and no Session tab.
+    await app.open(`/board/${task.key}`);
+    await expect(screen.getByRole("group", "Task view")).toHaveCount(0);
+    await expect(screen.getByRole("region", "Goal", { exact: true })).toBeVisible();
+    await expect(screen.getByRole("region", "Sessions", { exact: true })).toBeVisible();
+    await expect(screen.getByRole("region", "Timeline", { exact: true })).toBeVisible();
+
+    const ordered = await browser.evaluate(() => {
+      const sessions = document.querySelector('section[aria-label="Sessions"]');
+      const timeline = document.querySelector('section[aria-label="Timeline"]');
+
+      return Boolean(
+        sessions && timeline && sessions.compareDocumentPosition(timeline) & Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+    });
+
+    expect(ordered).toBe(true);
+
+    // Desktop /board navigates directly to full-width /board/$taskKey.
+    await app.open(`/board?bot=${bot.id}`);
+    await screen.getByRole("link", new RegExp(task.title)).click();
+    await expect(browser).toHaveURL(`/board/${task.key}`);
+    await expect(screen.getByRole("region", "Goal", { exact: true })).toBeVisible();
+    await expect(screen.getByRole("region", "Sessions", { exact: true })).toBeVisible();
+
+    // Clicking the Session link opens the standalone Session view with the persistent Task Context Bar.
+    await screen.getByRole("link", "Delivery session", { exact: true }).click();
+    await expect(browser).toHaveURL(`/b/${bot.id}/s/${task.responsibleSessionId}`);
+    const bar = browser.locator("[data-task-context-bar]");
+    await expect(bar).toBeVisible();
+    await expect(bar).toContainText(task.key);
+    await expect(bar).toContainText(task.title);
+    await bar.getByRole("link", "Open Task Timeline").click();
+    await expect(browser).toHaveURL(`/board/${task.key}`);
+    await expect(screen.getByRole("textbox", "Task note")).toBeVisible();
+  } finally {
+    await updateTask({
+      client,
+      path: { taskKey: task.key },
+      body: { status: "cancelled" },
+      throwOnError: true,
+    });
   }
 });

@@ -12,10 +12,14 @@ import {
 
 const phone = { width: 390, height: 844 };
 
-test("the full Board keeps its actions on the right on a phone", async ({ app, browser, screen }) => {
+test("the full Board keeps its quick-add trigger on the right on a phone", async ({
+  app,
+  browser,
+  screen,
+}) => {
   await browser.setViewport(phone);
   await app.open("/board");
-  const add = screen.getByRole("button", "New task or session");
+  const add = screen.getByRole("button", "New task");
   await expect(add).toBeVisible();
   const { x, width } = (await add.boundingBox())!;
   expect(x + width).toBeGreaterThan(phone.width - 32);
@@ -133,7 +137,7 @@ test("phone workspace keeps the four tabs above the end of the Board list", asyn
   const drawer = screen.getByRole("dialog", "Board");
   await drawer.getByRole("combobox").selectOption({ value: bot.id });
   await drawer.getByRole("searchbox").fill(review.title);
-  await drawer.getByRole("link", new RegExp(review.title)).click();
+  await drawer.getByRole("link", new RegExp(`^${review.title}`)).click();
   await expect(browser).toHaveURL(`/board/${review.key}`);
   await screen.getByRole("link", "Back to Board").click();
   await expect(browser).toHaveURL(`/b/${bot.id}`);
@@ -141,7 +145,7 @@ test("phone workspace keeps the four tabs above the end of the Board list", asyn
   await expect(drawer.getByRole("searchbox")).toHaveValue(review.title);
 
   // Leaving the detail for its delivery Session abandons the original drawer.
-  await drawer.getByRole("link", new RegExp(review.title)).click();
+  await drawer.getByRole("link", new RegExp(`^${review.title}`)).click();
   await expect(browser).toHaveURL(`/board/${review.key}`);
   await screen.getByRole("link", "Open session", { exact: true }).click();
   await expect(browser).toHaveURL(`/b/${bot.id}/s/${review.responsibleSessionId}`);
@@ -219,10 +223,12 @@ test("phone search opens a different Bot's session and Back returns to its paren
     )
     .toBe(true);
 
-  // Board searches the child's title and opens its Session without tabs.
-  await app.open("/board");
-  await screen.getByRole("searchbox", "Search tasks and sessions").fill(title);
-  await screen.getByTestId("session-rail").getByRole("link", new RegExp(title, "i")).click();
+  // Phone Board drawer searches the child's title and opens its Session without tabs.
+  await app.open(`/b/${bot.id}`);
+  await screen.getByRole("button", { name: /^Board(?: |$)/ }).click();
+  const drawer = screen.getByRole("dialog", "Board");
+  await drawer.getByRole("searchbox", "Search tasks and sessions").fill(title);
+  await drawer.getByRole("link", new RegExp(title, "i")).click();
   await expect(browser).toHaveURL(`/b/${bot.id}/s/${childId}`);
   const tabs = screen.getByRole("navigation", "Primary navigation");
   await expect(tabs).toBeHidden();

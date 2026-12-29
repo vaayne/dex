@@ -48,7 +48,7 @@ test("WorkbenchSearch renders a clear button only when a query is present", () =
 
   expect(empty).not.toContain('aria-label="Clear search secrets"');
   expect(filled).toContain('aria-label="Clear search secrets"');
-  expect(empty).toContain("rounded-lg");
+  expect(empty).toContain("rounded-dex-field");
 });
 
 test("WorkbenchSurface and WorkbenchEmpty render a flat single-layer surface without Tray nesting", () => {
@@ -58,7 +58,7 @@ test("WorkbenchSurface and WorkbenchEmpty render a flat single-layer surface wit
 
   for (const html of [surface, empty]) {
     expect(html).toContain("data-workbench-surface");
-    expect(html).toContain("rounded-xl");
+    expect(html).toContain("rounded-dex-group");
     expect(html).not.toContain('data-slot="tray"');
     expect(html).not.toContain("data-dex-inset-card");
   }

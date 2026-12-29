@@ -143,6 +143,6 @@ test("phone Board finds history beyond Recent, returns to Main, and creates a Se
 
   await app.open(`/sessions?bot=${bot.id}&q=${encodeURIComponent(historyTitle)}`);
   await expect(browser).toHaveURL(/\/board\?/);
+  await expect(screen.getByRole("combobox", "Filter Board by Bot")).toHaveValue(bot.id);
   await expect(screen.getByRole("searchbox")).toHaveValue(historyTitle);
-  await expect(screen.getByTestId("session-rail").getByRole("link", new RegExp(historyTitle))).toBeVisible();
 });

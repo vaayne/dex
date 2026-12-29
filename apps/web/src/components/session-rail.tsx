@@ -6,6 +6,7 @@ import {
   CheckCheck,
   ChevronRight,
   GitBranch,
+  MessageSquare,
   Plus,
   Pin,
   PinOff,
@@ -22,6 +23,7 @@ import {
   sessionRailWidth,
   writeSessionRailWidth,
   workLink,
+  workSessionLink,
   type WorkBot,
   type WorkRow,
   type workView,
@@ -177,6 +179,7 @@ export function SessionRail({
     const hoverKey = "rail-session:" + key;
     const signal = unread || (!expanded && children.some((child) => child.unread));
     const taskKey = task?.key ?? session?.taskKey;
+    const sessionLink = workSessionLink(row);
 
     const description = [title, bot.name, taskKey, label, signal ? "Unread" : undefined]
       .filter(Boolean)
@@ -193,7 +196,7 @@ export function SessionRail({
       <div
         key={key}
         className={cn(
-          "group/row relative flex min-w-0 items-center rounded-xl pr-1 hover:bg-accent/60",
+          "group/row relative flex min-w-0 items-center pr-1 hover:bg-accent/60",
           current && "bg-sidebar-accent text-sidebar-accent-foreground",
         )}
       >
@@ -216,7 +219,7 @@ export function SessionRail({
           onPointerLeave={() => cancelHoverPrefetch(hoverKey)}
           onPointerDown={() => session && prefetchSession(bot.id, session.id)}
           className={cn(
-            "dex-nav-row flex min-w-0 flex-1 items-center gap-2.5 rounded-lg pl-2.5 pr-1 text-sm dex-touch:text-dex-body outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            "dex-nav-row flex min-w-0 flex-1 items-center gap-2.5 rounded-none pl-2.5 pr-1 text-sm dex-touch:text-dex-body outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
             compact ? "dex-touch-row min-h-10" : "min-h-15",
           )}
         >
@@ -229,12 +232,18 @@ export function SessionRail({
             ) : null}
           </span>
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className={cn("truncate", (!compact || signal) && "font-semibold")}>{title}</span>
+            <span className="flex min-w-0 items-center gap-1.5">
+              {taskKey ? (
+                <span className="shrink-0 rounded-dex-row bg-muted px-1.5 py-0.5 font-mono text-dex-micro font-medium text-muted-foreground">
+                  {taskKey}
+                </span>
+              ) : null}
+              <span className={cn("min-w-0 truncate", (!compact || signal) && "font-semibold")}>{title}</span>
+            </span>
             {!compact || label ? (
               <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
                 <span className="truncate">
                   {bot.name}
-                  {taskKey ? ` · ${taskKey}` : ""}
                   {results.length > 1 ? ` · ${results.length} results` : ""}
                 </span>
                 {label ? (
@@ -259,7 +268,6 @@ export function SessionRail({
             <ShortcutBadge keys={`⌘⌥${shortcut}`} />
           ) : !children.length ? (
             <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-              {compact && taskKey ? `${taskKey} · ` : ""}
               {switcherTime(row.updatedAt, now)}
             </span>
           ) : null}
@@ -305,6 +313,17 @@ export function SessionRail({
           >
             <CheckCheck />
           </Button>
+        ) : null}
+        {sessionLink ? (
+          <Link
+            {...sessionLink}
+            aria-label={`Open live session for ${title}`}
+            title="Open live session"
+            onClick={followLink}
+            className="inline-flex size-7 shrink-0 items-center justify-center rounded-dex-row text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring pointer-fine:opacity-0 group-hover/row:opacity-100"
+          >
+            <MessageSquare className="size-3.5" aria-hidden />
+          </Link>
         ) : null}
         <Button
           variant="ghost"
@@ -441,7 +460,7 @@ export function SessionRail({
               to="/board"
               aria-label="Expand Board to full page"
               title="Expand Board to full page"
-              className="inline-flex size-9 items-center justify-center rounded-md hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex size-9 items-center justify-center rounded-dex-field hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
               onClick={(event) => {
                 const href = window.location.pathname + window.location.search;
 
@@ -476,8 +495,7 @@ export function SessionRail({
         <Button
           variant="outline"
           aria-pressed={!!filter.unreadOnly}
-          size="sm"
-          className="max-sm:min-h-11 pointer-coarse:min-h-11"
+          className="px-3 max-sm:min-h-11 pointer-coarse:min-h-11"
           onClick={() => setFilter({ ...filter, unreadOnly: !filter.unreadOnly, limit: 5 })}
         >
           <span className="size-2 rounded-full bg-blue-solid" />
@@ -495,7 +513,7 @@ export function SessionRail({
           type="search"
           aria-label="Search tasks and sessions"
           placeholder="Search tasks and sessions"
-          className="border-transparent bg-accent/70 pl-8 shadow-none max-sm:min-h-11 pointer-coarse:min-h-11"
+          className="pl-8 max-sm:min-h-11 pointer-coarse:min-h-11"
           value={filter.query}
           onChange={(event) => setFilter({ ...filter, query: event.target.value })}
         />
@@ -505,7 +523,7 @@ export function SessionRail({
           ref={scroller}
           role="region"
           aria-label="Session list"
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pt-1 pb-3"
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pt-1 pb-3"
           onScroll={(event) => {
             if (open) saveScroll(event.currentTarget.scrollTop);
           }}
@@ -516,7 +534,7 @@ export function SessionRail({
               params={{ botId: target.id }}
               activeOptions={{ exact: true }}
               onClick={followLink}
-              className="mx-1 mb-3 flex min-h-11 items-center gap-2 rounded-lg border border-border bg-card px-3 text-sm hover:bg-accent"
+              className="mb-3 flex min-h-11 items-center gap-2 rounded-dex-field border border-border bg-card px-3 text-sm hover:bg-accent"
             >
               <BotAvatar bot={target} size={20} />
               <span className="flex-1">
@@ -568,7 +586,7 @@ export function SessionRail({
                         : undefined
                     }
                     className={cn(
-                      "px-2.5 py-1.5 font-display text-lg font-semibold",
+                      "px-0.5 py-1.5 font-display text-lg font-semibold",
                       name === "Needs you" ? "text-foreground" : "text-muted-foreground",
                     )}
                   >

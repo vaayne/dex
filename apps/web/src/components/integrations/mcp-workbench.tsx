@@ -304,7 +304,7 @@ export function McpWorkbench({
           {scope.kind === "shared" && presetsExpanded && !terms ? (
             <Select
               aria-label="MCP category"
-              className="h-8 rounded-lg border-input bg-popover text-xs sm:w-48"
+              className="h-8 text-xs sm:w-48"
               value={filter}
               onChange={(event) => setFilter(event.target.value)}
             >
@@ -374,7 +374,7 @@ export function McpWorkbench({
                 <Button
                   size="sm"
                   variant="outline"
-                  className="rounded-lg px-3"
+                  className="px-3"
                   onClick={() => {
                     setStatusFilter("all");
                     changeSearch("");
@@ -405,7 +405,7 @@ export function McpWorkbench({
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="rounded-lg px-3 text-xs"
+                  className="px-3 text-xs"
                   aria-expanded={presetsExpanded}
                   onClick={() => setShowPresets((open) => !open)}
                 >
@@ -474,7 +474,7 @@ export function McpWorkbench({
                             size="sm"
                             variant="outline"
                             aria-label={`Add ${preset.title}`}
-                            className="rounded-lg px-3 pointer-fine:opacity-0 pointer-fine:group-focus-within/preset:opacity-100 pointer-fine:group-hover/preset:opacity-100"
+                            className="px-3 pointer-fine:opacity-0 pointer-fine:group-focus-within/preset:opacity-100 pointer-fine:group-hover/preset:opacity-100"
                             onClick={(event) => onAdd(event.currentTarget, preset)}
                           >
                             Add
@@ -524,7 +524,7 @@ export function McpWorkbench({
                 <Button
                   size="sm"
                   variant="outline"
-                  className="rounded-lg px-3"
+                  className="px-3"
                   disabled={registryQuery.isFetchingNextPage}
                   onClick={() => void registryQuery.fetchNextPage()}
                 >
@@ -1595,7 +1595,7 @@ function RegistryRow({ entry, onAdd }: { entry: McpCatalogEntry; onAdd: AddMcpPr
               <Button
                 size="sm"
                 variant="outline"
-                className="rounded-lg px-3"
+                className="px-3"
                 aria-label={remotes.length > 1 ? `Add ${title} at ${remote.url}` : `Add ${title}`}
                 onClick={(event) => onAdd(event.currentTarget, registryDraft(entry, remote))}
               >
@@ -1613,7 +1613,7 @@ function RegistryRow({ entry, onAdd }: { entry: McpCatalogEntry; onAdd: AddMcpPr
 
 export function ReloadMcpButton({ pending, onClick }: { pending: boolean; onClick: () => void }) {
   return (
-    <Button variant="secondary" size="sm" className="rounded-lg px-3" disabled={pending} onClick={onClick}>
+    <Button variant="secondary" size="sm" className="px-3" disabled={pending} onClick={onClick}>
       <RefreshCw className={cn("size-3.5", pending && "dex-anim-spin-fast")} aria-hidden />
       <span>{pending ? "Reloading…" : "Reload"}</span>
     </Button>
