@@ -14,7 +14,7 @@ import {
   readFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import test from "node:test";
 
@@ -34,7 +34,8 @@ test(
         npm_config_offline: "true",
         npm_config_update_notifier: "false",
       };
-      const npm = execFileSync("which", ["npm"], { encoding: "utf8" }).trim();
+      // Bypass the mise wrapper. It needs Bash and runs reshim after global installs.
+      const npm = join(dirname(process.execPath), "../lib/node_modules/npm/bin/npm-cli.js");
       const cli =
         '#!/bin/sh\ncase "$1" in --help) echo "bottega — fixture";; *) echo 0.3.1;; esac\n';
       function pack(name, body) {
