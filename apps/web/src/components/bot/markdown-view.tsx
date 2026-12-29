@@ -7,6 +7,7 @@ import {
   Suspense,
   useContext,
   useEffect,
+  useId,
   useMemo,
   useState,
 } from "react";
@@ -96,7 +97,7 @@ const markdown: Components = {
     </ol>
   ),
   strong: ({ children }) => <strong className="font-semibold text-foreground">{children}</strong>,
-  a: function MarkdownLink({ href, children }) {
+  a: function MarkdownLink({ href, id, children }) {
     const { clipped } = useContext(MarkdownState);
     const router = useRouter({ warn: false });
     const target = href ? artifactLinkTarget(href) : undefined;
@@ -106,6 +107,7 @@ const markdown: Components = {
 
     return (
       <a
+        id={id}
         href={destination}
         tabIndex={clipped ? -1 : undefined}
         className="font-medium text-sidebar-accent-foreground underline"
@@ -406,6 +408,7 @@ export const Markdown = memo(function Markdown({
   clipped?: boolean;
   user?: boolean;
 }) {
+  const scope = useId();
   const deferExternalImages = user || compact;
   const allowGenUI = !user && !compact;
 
@@ -431,7 +434,9 @@ export const Markdown = memo(function Markdown({
             : "text-foreground",
       )}
     >
-      <MarkdownState.Provider value={state}>{renderMarkdown(text, markdown, user)}</MarkdownState.Provider>
+      <MarkdownState.Provider value={state}>
+        {renderMarkdown(text, markdown, user, scope)}
+      </MarkdownState.Provider>
       {streaming ? <span aria-hidden className="stream-caret is-streaming" /> : null}
     </div>
   );

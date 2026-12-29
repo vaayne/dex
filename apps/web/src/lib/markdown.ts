@@ -4,6 +4,7 @@ import { createElement, type FunctionComponent, type ReactNode } from "react";
 type Props = {
   children?: ReactNode;
   href?: string;
+  id?: string;
   src?: string;
   alt?: string;
   title?: string;
@@ -40,17 +41,10 @@ function protectTags(text: string) {
     used.add(decodeURIComponent(encoded));
   }
 
-  // Keep angle destinations and autolinks. Hide attributes too, so a URL in a
-  // literal <a> or <img> cannot turn into a Markdown link.
-  const angle =
-    /\]\(\s*<|\]:\s*<|<[a-z][a-z\d+.-]{1,31}:[^<>\s]*>|<[^<>\s@]+@[^<>\s@]+>|<[a-z][\w-]*[ \t][^<>\n]*>|<(?=[a-z!/?])/gi;
-
   const literals = new Map<string, string>();
   let next = 0xe000;
 
-  const source = text.replace(angle, (part) => {
-    if (part !== "<" && !/^<[a-z][\w-]*[ \t]/i.test(part)) return part;
-
+  function hide(part: string) {
     while (next <= 0xefff && used.has(String.fromCharCode(next))) next++;
 
     if (next > 0xefff) return part;
@@ -58,7 +52,78 @@ function protectTags(text: string) {
     literals.set(mark, part);
 
     return mark;
+  }
+
+  // Ask Words which lines open HTML blocks. Within a block even Markdown
+  // image syntax is literal. Keep quote prefixes and code fences structural.
+  let previous = "";
+  let block: { end: RegExp; prefix: string; code: boolean } | undefined;
+
+  const blocks = text.replace(/^.*$/gm, (line) => {
+    const above = previous;
+    previous = "";
+
+    // A fence ends with its enclosing quote or list item. Blank lines can
+    // continue a list item without its indentation.
+    if (block && !line.startsWith(block.prefix)) {
+      if (block.code && !line.trim() && !block.prefix.includes(">")) return line;
+      block = undefined;
+    }
+
+    const prefix = block?.prefix ?? /^(?: {0,3}(?:>[ \t]?|(?:[-+*]|\d{1,9}[.)])[ \t]+))*/.exec(line)![0];
+    const body = line.slice(prefix.length);
+
+    if (block?.code) {
+      if (block.end.test(body)) block = undefined;
+
+      return line;
+    }
+
+    if (!block) {
+      // A list marker is replaced by indentation on subsequent lines.
+      const continuation = prefix.replace(/[^>\s]/g, " ");
+      const fence = /^ {0,3}(~{3,}|`{3,}(?=[^`]*$))/.exec(body)?.[1];
+
+      if (fence) {
+        const end = new RegExp("^ {0,3}" + fence[0] + "{" + fence.length + ",}\\s*$");
+        block = { end, prefix: continuation, code: true };
+
+        return line;
+      }
+
+      // A standalone inline tag cannot interrupt a paragraph. Words omits
+      // an HTML block entirely, but retains the soft break for an inline tag.
+      if (
+        !/^ {0,3}</.test(body) ||
+        renderToHtml(body, { skipHtml: true }).length ||
+        (above &&
+          !prefix &&
+          renderToHtml(above + "\n" + body, { skipHtml: true }).length !==
+            renderToHtml(above, { skipHtml: true }).length)
+      ) {
+        previous = body;
+
+        return line;
+      }
+
+      const raw = /^ {0,3}<(pre|script|style|textarea)(?:\s|>|$)/i.exec(body);
+      const end = raw ? new RegExp("</" + raw[1] + ">", "i") : /^ {0,3}<!--/.test(body) ? /-->/ : /^\s*$/;
+      block = { end, prefix: continuation, code: false };
+    }
+
+    if (block.end.test(body)) block = undefined;
+
+    return block || body.trim() ? prefix + hide(body) : line;
   });
+
+  // Keep angle destinations and autolinks. Quoted attributes can span lines
+  // and can contain a literal greater-than sign.
+  const angle =
+    /\]\(\s*<|\]:\s*<|<[a-z][a-z\d+.-]{1,31}:[^<>\s]*>|<[^<>\s@]+@[^<>\s@]+>|<[a-z][\w-]*\s(?:[^<>"']|"[^"]*"|'[^']*')*>|<(?=[a-z!/?])/gi;
+
+  const source = blocks.replace(angle, (part) =>
+    part === "<" || /^<[a-z][\w-]*\s/i.test(part) ? hide(part) : part,
+  );
 
   if (next > 0xefff) return;
 
@@ -89,7 +154,7 @@ type Frame = {
 
 // Read only Words' fixed output vocabulary. Never parse with a browser, forward attributes,
 // or retry unexpected markup as HTML. The same reader runs in SSR and the browser.
-export function renderMarkdown(text: string, components: Components, user = false) {
+export function renderMarkdown(text: string, components: Components, user = false, scope?: string) {
   const protect = user && text.includes("<");
   const tagsInText = protect ? protectTags(text) : undefined;
 
@@ -181,7 +246,30 @@ export function renderMarkdown(text: string, components: Components, user = fals
         createElement(components.code ?? "code", { language }, code),
       );
     } else if (tag === "a") {
-      node = createElement(component, { key, href: url(attrs.get("href")) }, children);
+      const href = url(attrs.get("href"));
+      const ref = attrs.has("data-footnote-ref");
+      const back = attrs.has("data-footnote-backref");
+      const id = attrs.get("id");
+
+      node = createElement(
+        component,
+        {
+          key,
+          id: scope && ref && id && /^fnref-\d+(?:-\d+)?$/.test(id) ? scope + id : undefined,
+          href:
+            scope && (ref || back) && href && /^#fn(?:ref)?-\d+(?:-\d+)?$/.test(href)
+              ? "#" + scope + href.slice(1)
+              : href,
+        },
+        children,
+      );
+    } else if (tag === "li" && scope && frame.tag === "ol" && stack.at(-1)?.attrs.has("data-footnotes")) {
+      const id = attrs.get("id");
+      node = createElement(
+        component,
+        { key, id: id && /^fn-\d+$/.test(id) ? scope + id : undefined },
+        children,
+      );
     } else {
       node = createElement(component, { key }, children);
     }

@@ -182,3 +182,67 @@ test("chat and Task render GFM and filter decoded URLs before creating links and
   expect(chat).toContain('href="mailto:a@example.org"');
   expect(task.match(/href=/g)).toHaveLength(1);
 });
+
+test.each(["> ```\n> code", "- ```\n  code"])(
+  "user HTML stays literal after a container ends an open fence in %s",
+  (start) => {
+    const text = start + "\n\n<div>![pic](/x)</div>";
+    const html = renderToStaticMarkup(createElement(Markdown, { text, user: true }));
+
+    expect(html).not.toContain("<img");
+    expect(html).toContain("&lt;div&gt;![pic](/x)&lt;/div&gt;");
+    expect(html).toMatch(/<code>code\n?<\/code>/);
+  },
+);
+
+test("user HTML blocks and multiline tags cannot turn literal content into images or links", () => {
+  const text = [
+    "<div>![pic](/x)</div>",
+    "<div>\nhttps://example.org\n</div>",
+    '<img\nsrc="https://example.org/x">',
+    'inline <img\nalt="a > b" src="https://example.org/image"> **after**',
+    "<https://example.org/ok>\n<div>![inline](/inline)</div>",
+    "> <div>![quote](/quote)</div>\n**outside**",
+    "- <div>![list](/list)</div>",
+    "paragraph\n<span>\n**still inline**\n</span>",
+    "<script>\n\n![body](/body)\n</script>",
+    "<pre>![raw](/raw)</pre>\n**next**",
+    "```txt\n<div>![pic](/x)</div>\n```",
+  ].join("\n\n");
+
+  const html = renderToStaticMarkup(createElement(Markdown, { text, user: true }));
+
+  expect(html).not.toContain("<img");
+  expect(html.match(/href=/g)).toHaveLength(1);
+  expect(html).toContain('href="https://example.org/ok"');
+  expect(html).toContain("&lt;div&gt;![pic](/x)&lt;/div&gt;");
+  expect(html).toContain("&lt;div&gt;\nhttps://example.org\n&lt;/div&gt;");
+  expect(html).toContain("&lt;img\nsrc=&quot;https://example.org/x&quot;&gt;");
+  expect(html).toContain(">after</strong>");
+  expect(html).toContain(">next</strong>");
+  expect(html).toContain(">outside</strong>");
+  expect(html).toContain(">still inline</strong>");
+  expect(html).toContain("<code>&lt;div&gt;![pic](/x)&lt;/div&gt;</code>");
+});
+
+test("footnotes and repeated references link only to generated targets in the same chat message", () => {
+  const text = 'a[^1] b[^1]\n\n[^1]: note\n\n<li id="fn-99">raw</li>';
+
+  const html = renderToStaticMarkup(
+    createElement(
+      "main",
+      null,
+      createElement(Markdown, { text }),
+      createElement(Markdown, { text, user: true }),
+    ),
+  );
+
+  const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((match) => match[1]);
+  const links = [...html.matchAll(/ href="#([^"]+)"/g)].map((match) => match[1]);
+
+  expect(new Set(ids).size).toBe(6);
+  expect(links).toHaveLength(8);
+  expect(new Set(links)).toEqual(new Set(ids));
+  expect(ids.join(" ")).not.toContain("fn-99");
+  expect(renderToStaticMarkup(createElement(MarkdownBody, { content: text }))).not.toMatch(/ (?:href|id)=/);
+});
