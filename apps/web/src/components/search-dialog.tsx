@@ -60,10 +60,7 @@ function OpenPalette({ onOpenChange, returnFocus }: Omit<SearchDialogProps, "ope
                     onSelect={() => open(`/b/${bot.id}`)}
                   >
                     <BotAvatar bot={bot} size={20} />
-                    <span className="min-w-0 flex-1 truncate">{bot.name}</span>
-                    {bot.modelId ? (
-                      <span className="shrink-0 truncate text-xs text-muted-foreground">{bot.modelId}</span>
-                    ) : null}
+                    {bot.name}
                   </CommandItem>,
                 ]
               : [],
