@@ -41,6 +41,7 @@ import {
   postNativeHost,
   requestNativeSidebarToggle,
   sessionRoute,
+  useHostCapabilities,
   useNativeNav,
   useNativeOverlayCount,
   useNativeKeyboardHeight,
@@ -267,6 +268,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   useChangeStream();
   useSystemTheme(thinShell);
   const nativeNav = useNativeNav();
+  const host = useHostCapabilities();
   const openQuota = useOpenQuota();
   const { model, attention: attentionCount, errors } = useNavigation();
   const statuses = new Map(model.bots.map((bot) => [bot.id, bot.status]));
@@ -295,7 +297,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
 
   const desktop = useMedia(desktopSidebarQuery);
   const { padTouch, padPortrait } = usePadLayout();
-  const phone = useMedia("(width < 40rem)");
+  const phone = useMedia("(width < 40rem)") || (nativeNav.active && host.navigation === "tabs");
   const keyboardOpen = useSoftKeyboardOpen(phone);
 
   useNativeBackOverlay(menu, () => setMenu(false));
@@ -330,7 +332,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   const chat = /^\/b\/[^/]+(?:\/s\/\d+)?\/?$/.test(path);
   const boardRoot = /^\/board\/?$/.test(path);
 
-  const boardAttentionInWeb = boardRoot || (chat && (dockedBoard || phone || !desktop));
+  const boardAttentionInWeb = boardRoot || (chat && !phone && (dockedBoard || !desktop));
   const navAttention = boardAttentionInWeb ? 0 : attentionCount;
 
   const taskReturn = path.startsWith("/board/") ? work.drawerReturn : null;
@@ -427,7 +429,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
         else {
           work.setSearchRequest((value) => value + 1);
 
-          if (!boardRoot) void router.navigate({ to: "/board" });
+          if (!boardRoot && !(chat && !phone)) void router.navigate({ to: "/board" });
         }
 
         break;

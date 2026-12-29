@@ -1,7 +1,7 @@
 import { QuotaButton } from "./provider-quota";
 import { useRef, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { Cable, Files, ListTodo, Plus, Search, Settings } from "lucide-react";
+import { Cable, Clock, Files, ListTodo, Plus, Search, Settings } from "lucide-react";
 import type { Bot } from "../api/generated/types.gen";
 import { useNavigation } from "../lib/navigation-model";
 import { type BotStatus } from "../lib/board-attention";
@@ -88,6 +88,7 @@ export function Sidebar({
     <WorkspaceNav
       area={area}
       attentionCount={attentionCount}
+      automationFailed={(bots.data?.bots ?? []).some((bot) => bot.activity?.automationFailed)}
       compact={compact}
       mobileDrawer={mobileDrawer}
       showHints={showHints}
@@ -303,12 +304,14 @@ export function Sidebar({
 function WorkspaceNav({
   area,
   attentionCount,
+  automationFailed = false,
   compact,
   mobileDrawer,
   showHints,
 }: {
   area: string | undefined;
   attentionCount: number;
+  automationFailed?: boolean;
   compact: boolean;
   mobileDrawer?: boolean;
   showHints?: boolean;
@@ -383,6 +386,30 @@ function WorkspaceNav({
           <Files size={16} aria-hidden />
         </span>
         {compact ? null : "Artifacts"}
+      </Link>
+      <Link
+        to="/automations"
+        aria-current={area === "automations" ? "page" : undefined}
+        aria-label={automationFailed ? "Automations, latest run failed" : "Automations"}
+        title={compact ? "Automations" : undefined}
+        className={link}
+      >
+        <span className={sidebarRowLead}>
+          <Clock size={16} aria-hidden />
+        </span>
+        {compact ? null : "Automations"}
+        {automationFailed ? (
+          compact ? (
+            <span aria-hidden className="absolute top-1.5 right-1.5 size-2 rounded-full bg-red-solid" />
+          ) : (
+            <span
+              role="img"
+              aria-label="Latest run failed"
+              title="Latest run failed"
+              className="ml-auto size-2 shrink-0 rounded-full bg-red-solid"
+            />
+          )
+        ) : null}
       </Link>
       <Link
         to="/integrations"
@@ -550,47 +577,72 @@ function BotGroup({
   }
 
   return (
-    <Link
-      to="/b/$botId"
-      params={{ botId }}
-      aria-current={open ? "page" : undefined}
-      aria-label={label}
-      title={label}
-      onClick={onNavigate}
-      onPointerEnter={onPointerEnter}
-      onPointerLeave={onPointerLeave}
-      onPointerDown={onPointerDown}
-      className={cn(
-        "dex-nav-row flex min-w-0 items-center gap-2.5 rounded-dex-field px-2 text-dex-detail dex-touch:text-dex-body transition-colors outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring",
-        mobileDrawer ? "min-h-11" : "h-10",
-        currentExpanded,
-        open ? "font-semibold text-foreground" : "font-medium text-muted-foreground hover:text-foreground",
-      )}
-    >
-      <span className={sidebarRowLead}>
-        <BotAvatar
-          bot={bot}
-          onAvailable={setAvatarAvailable}
-          size={32}
-          thinking={status === "working"}
-          className="size-8 shrink-0 text-xs"
-        />
-      </span>
-      <span className="min-w-0 flex-1 truncate">{bot.name}</span>
-      {shortcut ? (
-        <ShortcutBadge keys={shortcut} className="ml-auto" />
-      ) : status === "needs" ? (
-        <span className="flex shrink-0 items-center gap-1.5 text-xs font-medium text-orange">
-          <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange-solid" />
-          <span>Needs you</span>
+    <div className="group/bot relative flex min-w-0 items-center">
+      <Link
+        to="/b/$botId"
+        params={{ botId }}
+        aria-current={open ? "page" : undefined}
+        aria-label={label}
+        title={label}
+        onClick={onNavigate}
+        onPointerEnter={onPointerEnter}
+        onPointerLeave={onPointerLeave}
+        onPointerDown={onPointerDown}
+        className={cn(
+          "dex-nav-row flex min-w-0 flex-1 items-center gap-2.5 rounded-dex-field px-2 text-dex-detail dex-touch:text-dex-body transition-colors outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring",
+          mobileDrawer ? "min-h-11" : "h-10",
+          currentExpanded,
+          open ? "font-semibold text-foreground" : "font-medium text-muted-foreground hover:text-foreground",
+        )}
+      >
+        <span className={sidebarRowLead}>
+          <BotAvatar
+            bot={bot}
+            onAvailable={setAvatarAvailable}
+            size={32}
+            thinking={status === "working"}
+            className="size-8 shrink-0 text-xs"
+          />
         </span>
-      ) : status === "working" && !animatedWorkingAvatar ? (
-        <span
-          aria-hidden
-          data-working-fallback-dot=""
-          className="size-2 shrink-0 rounded-full bg-green-solid"
-        />
-      ) : null}
-    </Link>
+        <span className="min-w-0 flex-1 truncate">{bot.name}</span>
+        {shortcut ? (
+          <ShortcutBadge keys={shortcut} className="ml-auto" />
+        ) : status === "needs" ? (
+          <span className="flex shrink-0 items-center gap-1.5 text-xs font-medium text-orange">
+            <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange-solid" />
+            <span>Needs you</span>
+          </span>
+        ) : status === "working" && !animatedWorkingAvatar ? (
+          <span
+            aria-hidden
+            data-working-fallback-dot=""
+            className="size-2 shrink-0 rounded-full bg-green-solid"
+          />
+        ) : null}
+      </Link>
+      <Link
+        to="/b/$botId/bot"
+        params={{ botId }}
+        aria-label={`Bot settings for ${bot.name}`}
+        title={dirty ? `Bot settings (${bot.name} · Unsaved draft)` : `Bot settings (${bot.name})`}
+        onClick={onNavigate}
+        className={cn(
+          "relative flex shrink-0 items-center justify-center rounded-dex-row text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring",
+          mobileDrawer
+            ? "size-11"
+            : "size-7 pointer-fine:absolute pointer-fine:top-1/2 pointer-fine:right-1 pointer-fine:-translate-y-1/2 pointer-fine:bg-sidebar/95 pointer-fine:backdrop-blur-xs pointer-coarse:size-10",
+          !mobileDrawer && !dirty && "pointer-fine:opacity-0 group-hover/bot:opacity-100",
+        )}
+      >
+        <Settings className="size-3.5" aria-hidden />
+        {dirty ? (
+          <span
+            role="img"
+            aria-label="Unsaved draft"
+            className="absolute top-1 right-1 size-1.5 rounded-full bg-orange-solid"
+          />
+        ) : null}
+      </Link>
+    </div>
   );
 }

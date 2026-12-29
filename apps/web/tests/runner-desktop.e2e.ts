@@ -40,11 +40,10 @@ test("the desktop entry opens the chosen TailRemote address directly", async ({ 
 
   try {
     await page.goto(`${origin}/b/${bot.id}`);
-    await page.getByRole("button", { name: "More", exact: true }).waitFor();
+    await page.getByRole("button", { name: "Remote desktop: Local", exact: true }).waitFor();
 
     const openDesktop = async (target: Page) => {
-      await target.getByRole("button", { name: "More", exact: true }).click();
-      await target.getByRole("menuitem", { name: /^Desktop\s*Local$/ }).click();
+      await target.getByRole("button", { name: "Remote desktop: Local", exact: true }).click();
     };
 
     // Given the desktop entry, when it is opened, then the Tailnet address
@@ -81,7 +80,7 @@ test("the desktop entry opens the chosen TailRemote address directly", async ({ 
     // address opens directly.
     const rememberedPage = await context.newPage();
     await rememberedPage.goto(`${origin}/b/${bot.id}`);
-    await rememberedPage.getByRole("button", { name: "More", exact: true }).waitFor();
+    await rememberedPage.getByRole("button", { name: "Remote desktop: Local", exact: true }).waitFor();
     [directPopup] = await Promise.all([
       rememberedPage.waitForEvent("popup", { timeout: 15000 }),
       openDesktop(rememberedPage),

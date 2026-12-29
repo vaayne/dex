@@ -14,7 +14,16 @@ import type { BotSettings as Settings } from "../lib/bot-scope";
 import { BotContext, useBotSettings, useBotId } from "../lib/bot-scope";
 import { Link, Outlet, useNavigate, useParams, useRouterState } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { PanelRight } from "lucide-react";
+import {
+  Clock,
+  Files,
+  MessageSquare,
+  Monitor,
+  MoreHorizontal,
+  PanelRight,
+  Plus,
+  Settings as SettingsIcon,
+} from "lucide-react";
 
 import {
   getMainSessionOptions,
@@ -41,9 +50,16 @@ import {
   writeSessionRailPreference,
 } from "../lib/session-rail";
 import { SessionRail } from "./session-rail";
-import { SessionToolsMenu } from "./session-tools-menu";
+import { useNewSession } from "./bot-navigation";
 import { ShortcutBadge } from "./shortcut-badge";
 import { Button, buttonVariants } from "./ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "./ui/dropdown-menu";
 import { StatusBadge } from "./ui/status-badge";
 import { taskPrimaryStatus } from "../lib/tasks";
 import { SideDrawer } from "./dialog";
@@ -60,6 +76,9 @@ import {
 } from "../lib/session-switcher";
 import { effectiveSessionRunner } from "../lib/workdir";
 import { BotAvatar } from "./bot-avatar";
+import { useApp } from "../lib/app-state";
+import { instructionsDirty } from "../lib/instructions";
+import { playHaptic, useNativeBackOverlay } from "../lib/native-host";
 import { useNavigation } from "../lib/navigation-model";
 import { Failure, Loading } from "./feedback";
 import { InPaneContext, MainPane, MenuButton, MobileBackLink, ShellContext } from "./page";
@@ -165,6 +184,7 @@ function BotPane({
   mainId?: number;
 }) {
   const { phone, registerSessionRail, reportDockedBoard } = useContext(ShellContext);
+  const { draft } = useApp();
   const { model: navModel, attention: attentionCount } = useNavigation();
   const botId = useBotId();
   const navigate = useNavigate();
@@ -173,6 +193,8 @@ function BotPane({
   const now = useNow();
   const showHints = useShortcutHints();
   const [railPreference, setRailPreference] = useState(readSessionRailPreference);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  useNativeBackOverlay(mobileMenuOpen, () => setMobileMenuOpen(false));
   const work = useContext(WorkContext)!;
   const { drawer: drawerRequested, setDrawer: setRailDrawerOpen, drawerReturn, setDrawerReturn } = work;
 
@@ -369,7 +391,18 @@ function BotPane({
 
   const sessionsShown = railLayout ? railOpen : railDrawerOpen;
 
+  const newSession = useNewSession((targetBotId, id) => {
+    setMobileMenuOpen(false);
+    void navigate({ to: "/b/$botId/s/$sessionId", params: { botId: targetBotId, sessionId: String(id) } });
+  });
+
   function toggleRail(search = false) {
+    if (phone) {
+      void navigate({ to: "/board" });
+
+      return;
+    }
+
     if (railLayout) {
       const next = search ? "open" : nextSessionRailPreference(railPreference);
 
@@ -560,11 +593,38 @@ function BotPane({
   const botThinking =
     navModel.bots.find((entry) => entry.id === botId)?.status === "working" || Boolean(shown?.busy);
 
+  const botDirty = instructionsDirty(draft, settings.bot);
+
   const mobileTitle = (
     <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-1.5 py-0.5 text-center">
       <span className="flex min-w-0 max-w-full items-center gap-1 text-xs text-muted-foreground">
-        <BotAvatar bot={settings.bot} size={20} thinking={botThinking} className="size-5 shrink-0 text-xs" />
-        <span className="truncate">{settings.bot.name}</span>
+        <Link
+          to="/b/$botId/bot"
+          params={{ botId }}
+          aria-label={`Bot settings for ${settings.bot.name}`}
+          title={
+            botDirty
+              ? `Bot settings (${settings.bot.name} · Unsaved draft)`
+              : `Bot settings (${settings.bot.name})`
+          }
+          onClick={() => playHaptic("selection")}
+          className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-dex-row px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:bg-accent"
+        >
+          <BotAvatar
+            bot={settings.bot}
+            size={20}
+            thinking={botThinking}
+            className="size-5 shrink-0 text-xs"
+          />
+          <span className="truncate">{settings.bot.name}</span>
+          {botDirty ? (
+            <span
+              role="img"
+              aria-label="Unsaved draft"
+              className="size-1.5 shrink-0 rounded-full bg-orange-solid"
+            />
+          ) : null}
+        </Link>
         {childSession ? <span className="shrink-0">· Child session</span> : null}
       </span>
       <span className="flex min-w-0 max-w-full items-center gap-1 text-sm font-semibold text-foreground">
@@ -691,54 +751,145 @@ function BotPane({
           </div>
           <div className="flex shrink-0 items-center justify-end gap-1">
             {isChat ? (
-              <>
-                {!otherRightPanelOpen || !railLayout ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size={railLayout ? "icon-sm" : "sm"}
-                    aria-label={railLayout ? (sessionsShown ? "Collapse Board" : "Expand Board") : undefined}
-                    title={sessionsShown ? "Collapse Board (⌘⌥B)" : "Expand Board (⌘⌥B)"}
-                    aria-expanded={sessionsShown}
-                    ref={railToggle}
-                    aria-controls="chat-session-rail"
-                    onClick={() => toggleRail()}
-                    className={cn(
-                      railLayout ? "size-8" : "min-h-11",
-                      " shrink-0 text-muted-foreground hover:text-foreground aria-expanded:bg-transparent aria-expanded:text-muted-foreground hover:aria-expanded:bg-muted hover:aria-expanded:text-foreground dark:hover:aria-expanded:bg-muted/50",
-                    )}
-                  >
-                    {railLayout ? (
-                      <PanelRight className="size-4" aria-hidden />
-                    ) : (
-                      <>
-                        Board{" "}
-                        {attentionCount > 0 && !sessionsShown && (
-                          <span className="rounded-full bg-orange-tint px-1.5 text-xs text-orange">
-                            {Math.min(attentionCount, 99)}
-                            {attentionCount > 99 ? "+" : ""}
-                          </span>
-                        )}
-                      </>
-                    )}
-                    {showHints ? (
-                      <ShortcutBadge
-                        keys="⌘⌥B"
-                        className="pointer-events-none absolute top-full right-0 z-40 mt-1"
-                      />
+              phone ? (
+                <DropdownMenu open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
+                  <DropdownMenuTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label="More"
+                        className="relative size-11 shrink-0 text-muted-foreground hover:text-foreground"
+                      >
+                        <MoreHorizontal className="size-4" aria-hidden />
+                        {botDirty ? (
+                          <span
+                            aria-hidden
+                            className="absolute top-2.5 right-2.5 size-1.5 rounded-full bg-orange-solid"
+                          />
+                        ) : null}
+                      </Button>
+                    }
+                  />
+                  <DropdownMenuContent align="end" className="w-52">
+                    <DropdownMenuItem
+                      disabled={newSession.isPending}
+                      onClick={() => newSession.mutate(botId)}
+                    >
+                      <Plus className="size-4" aria-hidden />
+                      New session
+                    </DropdownMenuItem>
+                    {!isMain ? (
+                      <DropdownMenuItem onClick={() => void navigate({ to: "/b/$botId", params: { botId } })}>
+                        <MessageSquare className="size-4" aria-hidden />
+                        Main chat
+                      </DropdownMenuItem>
                     ) : null}
-                  </Button>
-                ) : null}
-                <SessionToolsMenu
-                  bot={settings.bot}
-                  desktopAvailable={desktopEntryAvailable}
-                  desktopRunnerName={desktopRunnerName}
-                  onToggleDesktop={() => {
-                    if (!desktopOpen && remote) void refetchRunners();
-                    setDesktopOpen((value) => !value);
-                  }}
-                />
-              </>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      onClick={() => void navigate({ to: "/b/$botId/bot", params: { botId } })}
+                    >
+                      <SettingsIcon className="size-4" aria-hidden />
+                      <span className="flex-1">Bot settings</span>
+                      {botDirty ? (
+                        <span
+                          role="img"
+                          aria-label="Unsaved draft"
+                          className="size-1.5 shrink-0 rounded-full bg-orange-solid"
+                        />
+                      ) : null}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={() => void navigate({ to: "/automations", search: { bot: botId } })}
+                    >
+                      <Clock className="size-4" aria-hidden />
+                      Automations
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={() => void navigate({ to: "/artifacts", search: { bot: botId } })}
+                    >
+                      <Files className="size-4" aria-hidden />
+                      Artifacts
+                    </DropdownMenuItem>
+                    {desktopEntryAvailable ? (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          onClick={() => {
+                            if (!desktopOpen && remote) void refetchRunners();
+                            setDesktopOpen((value) => !value);
+                          }}
+                        >
+                          <Monitor className="size-4" aria-hidden />
+                          {desktopOpen ? "Hide remote desktop" : "Remote desktop"}
+                        </DropdownMenuItem>
+                      </>
+                    ) : null}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : (
+                <>
+                  {desktopEntryAvailable ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={
+                        desktopRunnerName ? `Remote desktop: ${desktopRunnerName}` : "Remote desktop"
+                      }
+                      aria-pressed={desktopOpen}
+                      title={desktopRunnerName ? `Remote desktop · ${desktopRunnerName}` : "Remote desktop"}
+                      onClick={() => {
+                        if (!desktopOpen && remote) void refetchRunners();
+                        setDesktopOpen((value) => !value);
+                      }}
+                      className="size-11 shrink-0 text-muted-foreground hover:text-foreground sm:size-8 pointer-coarse:size-11"
+                    >
+                      <Monitor className="size-4" aria-hidden />
+                    </Button>
+                  ) : null}
+                  {!otherRightPanelOpen || !railLayout ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size={railLayout ? "icon-sm" : "sm"}
+                      aria-label={
+                        railLayout ? (sessionsShown ? "Collapse Board" : "Expand Board") : undefined
+                      }
+                      title={sessionsShown ? "Collapse Board (⌘⌥B)" : "Expand Board (⌘⌥B)"}
+                      aria-expanded={sessionsShown}
+                      ref={railToggle}
+                      aria-controls="chat-session-rail"
+                      onClick={() => toggleRail()}
+                      className={cn(
+                        railLayout ? "size-8" : "min-h-11",
+                        " shrink-0 text-muted-foreground hover:text-foreground aria-expanded:bg-transparent aria-expanded:text-muted-foreground hover:aria-expanded:bg-muted hover:aria-expanded:text-foreground dark:hover:aria-expanded:bg-muted/50",
+                      )}
+                    >
+                      {railLayout ? (
+                        <PanelRight className="size-4" aria-hidden />
+                      ) : (
+                        <>
+                          Board{" "}
+                          {attentionCount > 0 && !sessionsShown && (
+                            <span className="rounded-full bg-orange-tint px-1.5 text-xs text-orange">
+                              {Math.min(attentionCount, 99)}
+                              {attentionCount > 99 ? "+" : ""}
+                            </span>
+                          )}
+                        </>
+                      )}
+                      {showHints ? (
+                        <ShortcutBadge
+                          keys="⌘⌥B"
+                          className="pointer-events-none absolute top-full right-0 z-40 mt-1"
+                        />
+                      ) : null}
+                    </Button>
+                  ) : null}
+                </>
+              )
             ) : null}
           </div>
         </header>
@@ -807,7 +958,7 @@ function BotPane({
             },
           }}
         />
-      ) : isChat && !otherRightPanelOpen ? (
+      ) : isChat && !phone && !otherRightPanelOpen ? (
         <SideDrawer
           open={railDrawerOpen}
           onOpenChange={changeDrawer}

@@ -116,9 +116,12 @@ test("Escape stops the visible run after menus and composition finish", async ({
     await expect(browser).toHaveURL(new RegExp(`${main}/s/\\d+$`));
     await startRun();
 
-    // When a menu is open, Escape dismisses it and the run stays active.
-    await screen.getByRole("button", "More", { exact: true }).click();
-    const menu = screen.getByRole("menu");
+    // When a popover is open, Escape dismisses it and the run stays active.
+    await browser
+      .locator("#chat-session-rail")
+      .getByRole("button", { name: "New task or session", exact: true })
+      .click();
+    const menu = browser.locator('[data-slot="popover-content"]');
     await expect(menu).toBeVisible();
     await browser.keyboard.press("Escape");
     await expect(menu).toBeHidden();

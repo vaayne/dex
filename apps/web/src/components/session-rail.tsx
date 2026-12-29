@@ -270,7 +270,7 @@ export function SessionRail({
           </span>
           {showSubtitle ? (
             <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-              <span className="shrink-0 whitespace-nowrap">
+              <span className="min-w-0 truncate">
                 {bot.name}
                 {isTaskRoot && taskKey ? ` · ${taskKey}` : ""}
                 {results.length > 1 ? ` · ${results.length} results` : ""}
@@ -726,7 +726,9 @@ export function SessionRail({
                   </h2>
                   <div className="space-y-0.5">
                     {group.map(({ root, children, unreadItems }) => {
-                      const expanded = filter.expanded[root.key] ?? children.some((child) => child.needs);
+                      const expanded =
+                        filter.expanded[root.key] ?? (Boolean(term) || children.some((child) => child.needs));
+
                       const isCompact = name === "Recent";
 
                       return (

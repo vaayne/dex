@@ -93,7 +93,7 @@ function Bot({ settings }: { settings: Settings }) {
         </Section>
       </div>
       <BotChannelsSection />
-      <CapabilitiesSection />
+      <CapabilitiesSection bot={settings.bot} />
       <Section
         title="Delete"
         caption={
@@ -117,7 +117,7 @@ function Bot({ settings }: { settings: Settings }) {
   );
 }
 
-function CapabilitiesSection() {
+function CapabilitiesSection({ bot }: { bot: Settings["bot"] }) {
   const botId = useBotId();
   const integrations = useQuery(getBotIntegrationsOptions({ path: { botId } }));
   const plugins = useQuery(listBotPluginToolsOptions({ path: { botId } }));
@@ -125,6 +125,8 @@ function CapabilitiesSection() {
   const skillCount = integrations.data?.skills.length ?? 0;
   const mcpCount = integrations.data?.servers.length ?? 0;
   const toolCount = (plugins.data?.tools ?? []).filter((item) => item.selected).length;
+  const enabledAutomations = bot.activity?.enabledAutomations ?? 0;
+  const automationFailed = Boolean(bot.activity?.automationFailed);
 
   const summaryParts = [
     skillCount ? `${skillCount} ${skillCount === 1 ? "skill" : "skills"}` : "",
@@ -143,6 +145,20 @@ function CapabilitiesSection() {
           <span className="flex-1 text-sm font-medium">Integrations</span>
           {summaryParts.length ? (
             <span className="text-xs text-muted-foreground">{summaryParts.join(" · ")}</span>
+          ) : null}
+          <ChevronRight size={16} className="shrink-0 text-muted-foreground" aria-hidden />
+        </Link>
+        <Link
+          to="/automations"
+          search={{ bot: botId }}
+          className="flex min-h-[52px] flex-wrap items-center gap-3 border-t border-border px-4 py-3 hover:bg-accent/50 dex-touch:min-h-dex-row"
+        >
+          <span className="flex-1 text-sm font-medium">Automations</span>
+          {automationFailed ? (
+            <span className="size-2 shrink-0 rounded-full bg-red-solid" aria-label="Latest run failed" />
+          ) : null}
+          {enabledAutomations > 0 ? (
+            <span className="text-xs text-muted-foreground">{enabledAutomations} enabled</span>
           ) : null}
           <ChevronRight size={16} className="shrink-0 text-muted-foreground" aria-hidden />
         </Link>

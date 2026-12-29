@@ -65,7 +65,7 @@ export function QuickAddTask({
             variant="ghost"
             aria-label="New task"
             aria-haspopup="dialog"
-            className="-ml-2 shrink-0 pointer-coarse:size-11"
+            className="-ml-2 shrink-0 max-sm:size-11 pointer-coarse:size-11"
             onClick={() => {
               if (create.isPending) return;
 

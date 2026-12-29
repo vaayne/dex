@@ -157,10 +157,11 @@ func validNavRoute(path string) bool {
 		return true
 	}
 	switch path {
-	case "/bots", "/artifacts", "/integrations", "/settings", "/settings/general":
+	case "/bots", "/artifacts", "/automations", "/integrations", "/settings", "/settings/general":
 		return true
 	}
-	return false
+	parts := strings.Split(path, "/")
+	return len(parts) == 4 && parts[0] == "" && parts[1] == "b" && notificationSegment(parts[2]) && parts[3] == "bot"
 }
 
 func (s *workspaceShell) recordPath(path string) {
@@ -627,6 +628,20 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 								}
 								return nil
 							}),
+							ui.Button{
+								Icon:     lucide.Settings,
+								Variant:  ui.ButtonGhost,
+								Side:     28,
+								IconSize: 14,
+								Tint:     colors.Muted,
+								Label:    "Bot settings for " + botCopy.Name,
+								TestID:   "native-nav-bot-settings-" + botCopy.ID,
+								OnPress: func() {
+									if s.navigate != nil {
+										s.navigate(prefix + "/bot")
+									}
+								},
+							},
 						},
 					})
 				}
@@ -748,6 +763,13 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 							}, func() {
 								if s.navigate != nil {
 									s.navigate("/artifacts")
+								}
+							}),
+							navRow("Automations", "native-nav-automations", lucide.Clock, nil, func() bool {
+								return strings.HasPrefix(s.activePath(), "/automations")
+							}, func() {
+								if s.navigate != nil {
+									s.navigate("/automations")
 								}
 							}),
 							navRow(locales.NavIntegrations(cx), "native-nav-integrations", lucide.Cable, nil, func() bool {

@@ -28,25 +28,27 @@ test("creates, renames, and permanently deletes a Bot after approval", async ({ 
   });
 
   // When the owner creates a Bot and changes its name in Settings.
+  const botName = `Main path Bot ${randomUUID().slice(0, 6)}`;
+  const renamedName = `Renamed path Bot ${randomUUID().slice(0, 6)}`;
   const bots = screen.getByRole("navigation", "Bots", { exact: true });
   await bots.getByRole("button", "New bot").tap();
   const dialog = screen.getByRole("dialog", "Create bot");
-  await dialog.getByLabel("Name", { exact: true }).fill("Main path Bot");
+  await dialog.getByLabel("Name", { exact: true }).fill(botName);
   await dialog.getByRole("button", "Create bot", { exact: true }).tap();
   await expect(browser).toHaveURL(/\/b\/(?!default$)[^/]+$/);
   const created = new URL(await browser.url()).pathname;
-  await expect(screen.getByRole("textbox", "Message Main path Bot", { exact: true })).toBeVisible();
+  await expect(screen.getByRole("textbox", `Message ${botName}`, { exact: true })).toBeVisible();
   await bots.getByRole("link", /^Dex(?:,|$)/).tap();
   await expect(browser).toHaveURL("/b/default");
-  await bots.getByRole("link", "Main path Bot", { exact: true }).tap();
-  await screen.getByRole("button", "More", { exact: true }).tap();
-  await screen.getByRole("menuitem", "Bot settings").tap();
+  await browser.locator(`#desktop-sidebar nav[aria-label="Bots"] a[href="${created}"]`).tap();
+  await browser.locator(`#desktop-sidebar nav[aria-label="Bots"] a[href="${created}/bot"]`).tap();
   await expect(browser).toHaveURL(`${created}/bot`);
   const name = screen.getByRole("textbox", "Name", { exact: true });
-  await name.fill("Renamed path Bot");
+  await name.fill(renamedName);
   await name.press("Enter");
-  const renamed = bots.getByRole("link", "Renamed path Bot", { exact: true });
+  const renamed = browser.locator(`#desktop-sidebar nav[aria-label="Bots"] a[href="${created}"]`);
   await expect(renamed).toBeVisible();
+  await expect(renamed).toContainText(renamedName);
   expect(await renamed.getAttribute("aria-current")).toBe("page");
   await expect(browser).toHaveClass(renamed, /\bfont-semibold\b/);
 
@@ -57,13 +59,13 @@ test("creates, renames, and permanently deletes a Bot after approval", async ({ 
   );
 
   // When the owner approves permanent deletion, the Bot disappears.
-  await bots.getByRole("link", manager.name, { exact: true }).tap();
+  await browser.locator(`#desktop-sidebar nav[aria-label="Bots"] a[href="/b/${manager.id}"]`).tap();
   await screen
     .getByRole("textbox", `Message ${manager.name}`, { exact: true })
-    .fill(`bot_delete ${JSON.stringify({ bot: "Renamed path Bot", reason: "No longer in use" })}`);
+    .fill(`bot_delete ${JSON.stringify({ bot: renamedName, reason: "No longer in use" })}`);
   await screen.getByRole("button", "Send message", { exact: true }).tap();
   await expect(screen.getByText("Needs you · Delete bot", { exact: true })).toBeVisible();
-  await screen.getByRole("button", /Delete Renamed path Bot/).tap();
+  await screen.getByRole("button", new RegExp(`Delete ${renamedName}`)).tap();
   await expect(renamed).toHaveCount(0);
 
   await app.open(created);
@@ -167,6 +169,7 @@ test("TestUserSeesOnlyNamesAndAvatarsInPhoneBotsList", async ({ app, browser, sc
     await expect(browser).toHaveURL(botHref);
     await browser.setViewport({ width: 1280, height: 800 });
     await app.open("/bots");
+    await screen.getByRole("searchbox", "Search bots").fill(bot.name);
     await expect(row).toContainText("1 running channel");
   } finally {
     await rmdir(gate).catch(() => undefined);
@@ -196,8 +199,7 @@ test("switches to an existing Main without waiting for a Main lookup", async ({ 
   });
 
   try {
-    const bots = screen.getByRole("navigation", "Bots", { exact: true });
-    await bots.getByRole("link", bot.name, { exact: true }).tap();
+    await browser.locator(`#desktop-sidebar nav[aria-label="Bots"] a[href="/b/${bot.id}"]`).tap();
 
     // Then the live chat accepts a message for the selected Bot.
     await screen.getByRole("textbox", "Message Existing Main").fill("hello from Main");

@@ -12,17 +12,18 @@ import {
 
 const phone = { width: 390, height: 844 };
 
-test("the full Board keeps its quick-add trigger on the right on a phone", async ({
-  app,
-  browser,
-  screen,
-}) => {
+test("the full Board keeps its quick-add bar usable on a phone", async ({ app, browser, screen }) => {
   await browser.setViewport(phone);
   await app.open("/board");
   const add = screen.getByRole("button", "New task");
+  const input = screen.getByRole("textbox", "Task title");
   await expect(add).toBeVisible();
-  const { x, width } = (await add.boundingBox())!;
-  expect(x + width).toBeGreaterThan(phone.width - 32);
+  await expect(input).toBeVisible();
+  const addBox = (await add.boundingBox())!;
+  const inputBox = (await input.boundingBox())!;
+  expect(addBox.height).toBeGreaterThanOrEqual(44);
+  expect(inputBox.width).toBeGreaterThanOrEqual(120);
+  expect(await browser.evaluate(() => document.documentElement.scrollWidth)).toBe(phone.width);
 });
 
 test("phone workspace keeps the four tabs above the end of the Board list", async ({
@@ -130,35 +131,29 @@ test("phone workspace keeps the four tabs above the end of the Board list", asyn
   await screen.getByRole("link", "Back to Board").click();
   await expect(browser).toHaveURL("/board");
 
-  // Opening a review from Chat returns to the same Board drawer and filter.
+  // Phone Chat keeps only the single More menu (Board lives in the bottom tab).
   await app.open(`/b/${bot.id}`);
-  const entry = screen.getByRole("button", { name: /^Board(?: |$)/ });
-  await entry.click();
-  const drawer = screen.getByRole("dialog", "Board");
-  await drawer.getByRole("combobox").selectOption({ value: bot.id });
-  await drawer.getByRole("searchbox").fill(review.title);
-  await drawer.getByRole("link", new RegExp(`^${review.title}`)).click();
-  await expect(browser).toHaveURL(`/board/${review.key}`);
-  await screen.getByRole("link", "Back to Board").click();
+  await expect(screen.getByRole("button", { name: /^Board(?: |$)/ })).toHaveCount(0);
+  const more = screen.getByRole("button", "More", { exact: true });
+  await expect(more).toBeVisible();
+  const moreBox = (await more.boundingBox())!;
+  expect(moreBox.width).toBeGreaterThanOrEqual(44);
+  expect(moreBox.height).toBeGreaterThanOrEqual(44);
+  await more.click();
+  await expect(screen.getByRole("menuitem", "New session")).toBeVisible();
+  await expect(screen.getByRole("menuitem", "Bot settings")).toBeVisible();
+  await expect(screen.getByRole("menuitem", "Automations")).toBeVisible();
+  await expect(screen.getByRole("menuitem", "Artifacts")).toBeVisible();
+  await screen.getByRole("menuitem", "Bot settings").click();
+  await expect(browser).toHaveURL(`/b/${bot.id}/bot`);
+  await screen.getByRole("link", "Back").click();
   await expect(browser).toHaveURL(`/b/${bot.id}`);
-  await expect(drawer.getByRole("combobox")).toHaveValue(bot.id);
-  await expect(drawer.getByRole("searchbox")).toHaveValue(review.title);
 
-  // Leaving the detail for its delivery Session abandons the original drawer.
-  await drawer.getByRole("link", new RegExp(`^${review.title}`)).click();
-  await expect(browser).toHaveURL(`/board/${review.key}`);
-  await screen.getByRole("link", "Open session", { exact: true }).click();
-  await expect(browser).toHaveURL(`/b/${bot.id}/s/${review.responsibleSessionId}`);
-  await expect(entry).toBeVisible();
-  await browser.keyboard.press("Meta+k");
-  const workspaceSearch = screen.getByRole("dialog", "Search workspace");
-  await browser.locator("[cmdk-input]").fill(bot.name);
-  await workspaceSearch.getByRole("option", bot.name, { exact: true }).click();
+  // Tapping the Bot name/avatar in the mobile Chat header also opens Bot settings.
+  await screen.getByRole("link", `Bot settings for ${bot.name}`).click();
+  await expect(browser).toHaveURL(`/b/${bot.id}/bot`);
+  await screen.getByRole("link", "Back").click();
   await expect(browser).toHaveURL(`/b/${bot.id}`);
-  await expect(drawer).toBeHidden();
-
-  // Each layout has one badge owner. The drawer and the full page expose Needs you directly.
-  await expect(entry).toHaveText(/^Board \d/);
   await expect(tabs).toBeHidden();
   await app.open("/bots");
   await expect(tabs.getByRole("link", /^Board, .+ attention$/)).toBeVisible();
@@ -169,11 +164,17 @@ test("phone workspace keeps the four tabs above the end of the Board list", asyn
   await app.open(`/b/${bot.id}`);
   const workspace = screen.getByRole("navigation", "Workspace");
   await expect(workspace.getByRole("link", "Board", { exact: true })).toBeVisible();
-  await expect(screen.getByRole("heading", /^Needs you · /)).toBeVisible();
+  await expect(
+    browser
+      .locator("#chat-session-rail h2")
+      .filter({ hasText: /^Needs you/ })
+      .first(),
+  ).toBeVisible();
   await screen.getByRole("button", "Collapse Board", { exact: true }).click();
   await expect(workspace.getByRole("link", /^Board, .+ attention$/)).toBeVisible();
 
   await browser.setViewport({ width: 800, height: 900 });
+  const entry = screen.getByRole("button", { name: /^Board(?: |$)/ });
   await expect(entry).toHaveText(/^Board \d/);
   await expect(workspace.getByRole("link", "Board", { exact: true })).toBeVisible();
   await app.open("/settings");
@@ -192,7 +193,7 @@ test("phone search opens a different Bot's session and Back returns to its paren
 
   const { data: bot } = await createBot({
     client,
-    body: { name: "Mobile Search Bot", provider: "faux", modelId: "tool" },
+    body: { name: `Mobile Search Bot ${randomUUID().slice(0, 6)}`, provider: "faux", modelId: "tool" },
     throwOnError: true,
   });
 
@@ -223,30 +224,24 @@ test("phone search opens a different Bot's session and Back returns to its paren
     )
     .toBe(true);
 
-  // Phone Board drawer searches the child's title and opens its Session without tabs.
-  await app.open(`/b/${bot.id}`);
-  await screen.getByRole("button", { name: /^Board(?: |$)/ }).click();
-  const drawer = screen.getByRole("dialog", "Board");
-  await drawer.getByRole("searchbox", "Search tasks and sessions").fill(title);
-  await drawer.getByRole("link", new RegExp(title, "i")).click();
-  await expect(browser).toHaveURL(`/b/${bot.id}/s/${childId}`);
+  // Phone workspace search opens the target Bot, and the child Session stays clean without tabs or a Board drawer.
+  await app.open("/bots");
+  await screen.getByRole("button", "Search workspace").click();
+  const searchDialog = screen.getByRole("dialog", "Search workspace");
+  await browser.locator("[cmdk-input]").fill(bot.name);
+  await searchDialog.getByRole("option", bot.name, { exact: true }).click();
+  await expect(browser).toHaveURL(`/b/${bot.id}`);
+  await app.open(`/b/${bot.id}/s/${childId}`);
   const tabs = screen.getByRole("navigation", "Primary navigation");
   await expect(tabs).toBeHidden();
   const heading = browser.locator("#page-title");
   await expect(heading).toHaveText(title);
   await heading.click();
-  const sheet = screen.getByRole("dialog", "Board");
-  await expect(sheet).toBeHidden();
-  const board = screen.getByRole("button", { name: /^Board(?: |$)/ });
-  expect((await board.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await board.click();
-  await expect(sheet.getByRole("link", "Back to Mobile Search Bot Main")).toBeVisible();
+  await expect(screen.getByRole("button", { name: /^Board(?: |$)/ })).toHaveCount(0);
   expect(await browser.evaluate(() => document.documentElement.scrollWidth)).toBe(phone.width);
-  await browser.keyboard.press("Escape");
-  const more = screen.getByRole("button", "More", { exact: true });
-  await more.click();
-  await expect(screen.getByRole("menuitem", "Artifacts", { exact: true })).toBeVisible();
-  await browser.keyboard.press("Escape");
+  await screen.getByRole("button", "More", { exact: true }).click();
+  await screen.getByRole("menuitem", "Main chat").click();
+  await expect(browser).toHaveURL(`/b/${bot.id}`);
   await screen.getByRole("link", "Back to Bots").click();
   await expect(browser).toHaveURL("/bots");
 
@@ -713,11 +708,11 @@ test("mobile thin shell restores its route, reports Back, and opens a shared dra
   await expect(screen.getByRole("textbox", "Message Share target")).toHaveValue("Shared notes");
   await expect.poll(backState).toEqual({ op: "canGoBack", canGoBack: true });
 
-  await screen.getByRole("button", /^Board(?: |$)/).click();
-  const sheet = screen.getByRole("dialog", "Board");
-  await expect(sheet.getByRole("searchbox")).toBeVisible();
+  await screen.getByRole("button", "More", { exact: true }).click();
+  const newSessionItem = screen.getByRole("menuitem", "New session");
+  await expect(newSessionItem).toBeVisible();
   await back();
-  await expect(sheet).toBeHidden();
+  await expect(newSessionItem).toBeHidden();
   await expect(browser).toHaveURL(target);
 
   // A new document at the workspace root restores the last route.

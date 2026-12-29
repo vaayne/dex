@@ -332,11 +332,12 @@ test("shows an unsaved instructions draft on the mobile Bot menu", async ({ app,
     await screen.getByRole("link", "Back", { exact: true }).tap();
     await expect(browser).toHaveURL(`/b/${id}`);
 
-    // The phone header has no Session artifacts button; More names the unsaved draft on Bot settings.
+    // The phone header has no overflow More menu or Session artifacts button; /bots marks the unsaved draft on Bot settings.
     const artifacts = browser.locator("main").getByRole("button", "Session artifacts", { exact: true });
     await expect(artifacts).toHaveCount(0);
-    await screen.getByRole("button", "More", { exact: true }).tap();
-    await expect(screen.getByRole("menuitem", /Bot settings.*Unsaved draft/)).toBeVisible();
+    await expect(screen.getByRole("button", "More", { exact: true })).toHaveCount(0);
+    await app.open("/bots");
+    await expect(screen.getByRole("link", /Bot settings for /)).toBeVisible();
   } finally {
     await fetch(`${dex}/api/bots/${id}`, { method: "DELETE" });
   }
