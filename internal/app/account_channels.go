@@ -483,15 +483,27 @@ func (r *accountChannelRuntime) Receive(ctx context.Context, peer, source string
 }
 
 func (r *accountChannelRuntime) Report(name string, status channel.Status) {
-	status.Reason = ""
 	r.Manager.Report(name, status)
 	r.hub.changes.PublishFor(r.binding.UserID, change.TopicBots)
 }
 
 func (r *accountChannelRuntime) Source(ctx context.Context, source string) (session.SourceReceipt, error) {
 	id, err := session.SubmissionSourceIn(ctx, r.hub.q, r.binding.UserID, source)
-	if err != nil || id == "" {
+	if err != nil {
 		return session.SourceReceipt{}, err
+	}
+	if id == "" {
+		staged, err := telegrampolicy.LookupStagedSourceIn(ctx, r.hub.q, r.binding.UserID, source, true)
+		if err != nil {
+			return session.SourceReceipt{}, err
+		}
+		if staged.BotID != "" && staged.BotID != r.binding.BotID {
+			return session.SourceReceipt{}, session.ErrNotFound
+		}
+		if staged.SubmissionID == "" {
+			return session.SourceReceipt{Staged: staged.OwnsUploads}, nil
+		}
+		id = staged.SubmissionID
 	}
 	sub, err := r.hub.q.GetSubmission(ctx, id)
 	if err != nil {
@@ -501,12 +513,16 @@ func (r *accountChannelRuntime) Source(ctx context.Context, source string) (sess
 	if err != nil || conv.UserID != r.binding.UserID || conv.BotID != r.binding.BotID {
 		return session.SourceReceipt{}, err
 	}
-	return session.SourceReceipt{ID: id, SessionID: sub.SessionID, Pending: sub.Status == "pending"}, nil
+	return session.SourceReceipt{ID: id, SessionID: sub.SessionID, Pending: sub.Status == "pending" && sub.ChannelRevoked == 0}, nil
 }
 
 func (r *accountChannelRuntime) ReceivedSource(ctx context.Context, source string) (bool, error) {
 	id, err := session.SubmissionSourceIn(ctx, r.hub.q, r.binding.UserID, source)
-	return id != "", err
+	if err != nil || id != "" {
+		return id != "", err
+	}
+	staged, err := telegrampolicy.LookupStagedSourceIn(ctx, r.hub.q, r.binding.UserID, source, false)
+	return staged.Received, err
 }
 
 func (r *accountChannelRuntime) IsCommand(text string) bool {

@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"path"
+	"strings"
 
 	"github.com/vaayne/dex/internal/account"
 	"github.com/vaayne/dex/internal/api"
@@ -327,15 +328,18 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 				}
 			}
 		}
-		if pattern == "POST /api/bots/{botId}/uploads" {
+		if pattern == "POST /api/bots/{botId}/uploads" && h.AccountChat != nil {
 			chat, err := h.AccountChat(user.ID)
 			if err != nil {
 				writeError(w, http.StatusForbidden, "chat unavailable")
 				return
 			}
-			if _, err := chat.Uploads(ctx, r.PathValue("botId"), true); errors.Is(err, sql.ErrNoRows) {
-				writeError(w, http.StatusNotFound, "bot not found")
-				return
+			if chat != nil {
+				bot := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/bots/"), "/uploads")
+				if _, err := chat.Uploads(ctx, bot, true); errors.Is(err, sql.ErrNoRows) {
+					writeError(w, http.StatusNotFound, "bot not found")
+					return
+				}
 			}
 		}
 		limited.ServeHTTP(&responseWriter{ResponseWriter: w}, r.WithContext(ctx))

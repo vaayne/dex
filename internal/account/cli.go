@@ -501,13 +501,71 @@ func (c *Chat) runCLITurn(ctx context.Context, request engine.CLIRequest, stream
 	defer c.setTurnOffline(s.ID, false)
 
 	var createdAt int64
+	var submissionID string
 	if request.RequestID != "" {
 		subID := session.AccountWebReceiptID(c.user, s.ID, request.RequestID)
 		if sub, sErr := c.q.GetSubmission(ctx, subID); sErr == nil {
 			createdAt = sub.CreatedAt
+			submissionID = sub.ID
 		} else if sub, sErr := c.q.GetSubmission(ctx, request.RequestID); sErr == nil {
 			createdAt = sub.CreatedAt
+			submissionID = sub.ID
 		}
+	}
+	if submissionID != "" {
+		var existing *sqlc.CliAttempt
+		var claimed bool
+		claimErr := c.writeControl(ctx, func(q *sqlc.Queries) error {
+			receipt, err := q.GetCliAttempt(ctx, submissionID)
+			if err == nil {
+				if receipt.Unsent == 0 {
+					existing = &receipt
+				}
+				return nil
+			}
+			if !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			if err := q.ClaimCliAttempt(ctx, submissionID); err != nil {
+				return err
+			}
+			claimed = true
+			return nil
+		})
+		if claimErr != nil {
+			return "", engine.CLIUnknownOutcome
+		}
+		if existing != nil {
+			if existing.ProviderID != "" && stream.OnProvider != nil {
+				stream.OnProvider(existing.ProviderID)
+			}
+			if existing.Answer.Valid {
+				return existing.Answer.String, ""
+			}
+			return "", cmp.Or(existing.Failure.String, engine.CLIUnknownOutcome)
+		}
+		if claimed && c.cliChanges != nil {
+			c.cliChanges.PublishFor(c.user, change.TopicSessions, change.TopicBoard, change.TopicAutomations)
+		}
+	}
+	finishAttempt := func(answer, failure string) (string, string) {
+		if submissionID != "" && ctx.Err() == nil && (answer != "" || failure != "") {
+			write, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+			defer cancel()
+			_ = c.writeControl(write, func(q *sqlc.Queries) error {
+				receipt, err := q.GetCliAttempt(write, submissionID)
+				if err != nil || receipt.Answer.Valid || receipt.Failure.Valid {
+					return nil
+				}
+				_, err = q.FinishCliAttempt(write, sqlc.FinishCliAttemptParams{
+					SubmissionID: submissionID,
+					Answer:       sql.NullString{String: answer, Valid: failure == ""},
+					Failure:      sql.NullString{String: failure, Valid: failure != ""},
+				})
+				return err
+			})
+		}
+		return answer, failure
 	}
 
 	for delay := 50 * time.Millisecond; ctx.Err() == nil; delay = min(delay*2, 30*time.Second) {
@@ -550,9 +608,9 @@ func (c *Chat) runCLITurn(ctx context.Context, request engine.CLIRequest, stream
 			if c.bots.Catalog.Models.GetModel(provider.ID, a.Model.ModelID) == nil {
 				return "", "selected model is unavailable"
 			}
-			answer, failure, _, offline := c.promptAccountCLIMember(ctx, request, a, s, provider, a.cliRunner(), *request.Target, nil, key, stream)
+			answer, failure, _, offline := c.promptAccountCLIMember(ctx, request, a, s, provider, a.cliRunner(), *request.Target, nil, key, submissionID, stream)
 			if !offline {
-				return answer, failure
+				return finishAttempt(answer, failure)
 			}
 			c.setTurnOffline(s.ID, true)
 			select {
@@ -591,7 +649,7 @@ func (c *Chat) runCLITurn(ctx context.Context, request engine.CLIRequest, stream
 			candidate := *request.Target
 			candidate.Model.Provider = member.ID
 			candidate.CliRunnerID = memberCLIGrant.ID
-			answer, failure, rejected, offline := c.promptAccountCLIMember(ctx, request, a, s, member, memberCLIGrant, candidate, group, key, stream)
+			answer, failure, rejected, offline := c.promptAccountCLIMember(ctx, request, a, s, member, memberCLIGrant, candidate, group, key, submissionID, stream)
 			if offline {
 				disconnected = true
 				continue
@@ -600,7 +658,7 @@ func (c *Chat) runCLITurn(ctx context.Context, request engine.CLIRequest, stream
 				if failure != "" {
 					failure = member.ID + ": " + failure
 				}
-				return answer, failure
+				return finishAttempt(answer, failure)
 			}
 			reasons = append(reasons, member.ID+": "+failure)
 		}
@@ -616,7 +674,7 @@ func (c *Chat) runCLITurn(ctx context.Context, request engine.CLIRequest, stream
 			}
 			continue
 		}
-		return "", "No OAR provider in the group is available. " + strings.Join(reasons, "; ")
+		return finishAttempt("", "No OAR provider in the group is available. "+strings.Join(reasons, "; "))
 	}
 	return "", engine.CLIUnknownOutcome
 }
@@ -631,6 +689,7 @@ func (c *Chat) promptAccountCLIMember(
 	target engine.CLITarget,
 	group *accountCLIProviderGroup,
 	key string,
+	submissionID string,
 	stream engine.CLIStream,
 ) (answer, failure string, rejected, offline bool) {
 	var dispatched atomic.Bool
@@ -673,7 +732,6 @@ func (c *Chat) promptAccountCLIMember(
 		}
 	}
 
-	var submissionID string
 	var hooks engine.CLITurnHooks
 	hooks.BeforeInput = func(ctx context.Context) error {
 		if c.bots.RunnerOffline(ctx, request.Ref.BotID, a.Runner.ID) || c.bots.RunnerOffline(ctx, request.Ref.BotID, cliGrant.ID) {
@@ -699,24 +757,14 @@ func (c *Chat) promptAccountCLIMember(
 			if err != nil {
 				return err
 			}
-			if request.RequestID != "" {
-				subID := session.AccountWebReceiptID(c.user, s.ID, request.RequestID)
-				if _, subErr := q.GetSubmission(ctx, subID); errors.Is(subErr, sql.ErrNoRows) {
-					subID = request.RequestID
+			if submissionID != "" {
+				if _, err := q.SetCliAttemptProvider(ctx, sqlc.SetCliAttemptProviderParams{
+					SubmissionID: submissionID, ProviderID: provider.ID,
+				}); err != nil {
+					return err
 				}
-				if _, subErr := q.GetSubmission(ctx, subID); subErr == nil {
-					submissionID = subID
-					if err := q.ClaimCliAttempt(ctx, subID); err != nil {
-						return err
-					}
-					if _, err := q.SetCliAttemptProvider(ctx, sqlc.SetCliAttemptProviderParams{
-						SubmissionID: subID, ProviderID: provider.ID,
-					}); err != nil {
-						return err
-					}
-					if _, err := q.DispatchCliAttempt(ctx, subID); err != nil {
-						return err
-					}
+				if _, err := q.DispatchCliAttempt(ctx, submissionID); err != nil {
+					return err
 				}
 			}
 			return nil

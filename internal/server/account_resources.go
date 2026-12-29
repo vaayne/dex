@@ -520,8 +520,14 @@ func (h *accountHandler) GetSettings(ctx context.Context, _ api.GetSettingsReque
 		if p.Models != "" {
 			models = strings.Split(p.Models, ",")
 		}
+		var failure string
+		if h.AccountChat != nil {
+			if chat, chatErr := h.AccountChat(user); chatErr == nil {
+				failure = chat.ProviderDiscoveryFailure(p.ID)
+			}
+		}
 		out.Providers = append(out.Providers, providerView(settings.Provider{
-			ID: p.ID, API: "oar", Name: p.Name, Args: p.Args, RunnerID: p.RunnerID, Models: models, ModelCount: len(models),
+			ID: p.ID, API: "oar", Name: p.Name, Args: p.Args, RunnerID: p.RunnerID, Models: models, ModelCount: len(models), Error: failure,
 		}))
 	}
 	prefs, err := q.GetAccountPreferences(ctx, user)
