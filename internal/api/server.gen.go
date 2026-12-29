@@ -2203,6 +2203,22 @@ type DesktopAddress struct {
 // DesktopAddressKind tailscale: HTTPS over the tailnet (viewer must share the tailnet). direct: plain HTTP on the host LAN/VPN (viewer must share that network); the URL carries the host access token.
 type DesktopAddressKind string
 
+// DockerRunnerHost defines model for DockerRunnerHost.
+type DockerRunnerHost struct {
+	ImageId       string `json:"imageId"`
+	InstanceCount int64  `json:"instanceCount"`
+	Name          string `json:"name"`
+	Online        bool   `json:"online"`
+	Origin        string `json:"origin"`
+	RunnerId      string `json:"runnerId"`
+}
+
+// DockerRunnerHostCandidate defines model for DockerRunnerHostCandidate.
+type DockerRunnerHostCandidate struct {
+	Name     string `json:"name"`
+	RunnerId string `json:"runnerId"`
+}
+
 // DockerRunnerHostInput defines model for DockerRunnerHostInput.
 type DockerRunnerHostInput struct {
 	// ImageId Full local Docker image ID
@@ -2210,6 +2226,12 @@ type DockerRunnerHostInput struct {
 
 	// Origin HTTPS origin for outbound pairing and connections
 	Origin string `json:"origin"`
+}
+
+// DockerRunnerHostList defines model for DockerRunnerHostList.
+type DockerRunnerHostList struct {
+	Candidates []DockerRunnerHostCandidate `json:"candidates"`
+	Hosts      []DockerRunnerHost          `json:"hosts"`
 }
 
 // DockerRunnerInput defines model for DockerRunnerInput.
@@ -5851,6 +5873,9 @@ type ServerInterface interface {
 
 	// (POST /api/settings/docker-runners)
 	CreateDockerRunner(w http.ResponseWriter, r *http.Request)
+
+	// (GET /api/settings/docker-runners/hosts)
+	ListDockerRunnerHosts(w http.ResponseWriter, r *http.Request)
 
 	// (PUT /api/settings/docker-runners/hosts/{runnerId})
 	ConfigureDockerRunnerHost(w http.ResponseWriter, r *http.Request, runnerId RunnerId)
@@ -9709,6 +9734,20 @@ func (siw *ServerInterfaceWrapper) CreateDockerRunner(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
+// ListDockerRunnerHosts operation middleware
+func (siw *ServerInterfaceWrapper) ListDockerRunnerHosts(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListDockerRunnerHosts(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ConfigureDockerRunnerHost operation middleware
 func (siw *ServerInterfaceWrapper) ConfigureDockerRunnerHost(w http.ResponseWriter, r *http.Request) {
 
@@ -11811,6 +11850,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/oar-setup", wrapper.SetupOar)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/preview", wrapper.GetPreviewSettings)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/preview", wrapper.SetPreviewSettings)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/docker-runners/hosts", wrapper.ListDockerRunnerHosts)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/docker-runners/hosts/{runnerId}", wrapper.ConfigureDockerRunnerHost)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/docker-runners", wrapper.ListDockerRunners)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/docker-runners", wrapper.CreateDockerRunner)
@@ -19109,6 +19149,44 @@ func (response CreateDockerRunnerdefaultJSONResponse) VisitCreateDockerRunnerRes
 	return err
 }
 
+type ListDockerRunnerHostsRequestObject struct {
+}
+
+type ListDockerRunnerHostsResponseObject interface {
+	VisitListDockerRunnerHostsResponse(w http.ResponseWriter) error
+}
+
+type ListDockerRunnerHosts200JSONResponse DockerRunnerHostList
+
+func (response ListDockerRunnerHosts200JSONResponse) VisitListDockerRunnerHostsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDockerRunnerHostsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListDockerRunnerHostsdefaultJSONResponse) VisitListDockerRunnerHostsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ConfigureDockerRunnerHostRequestObject struct {
 	RunnerId RunnerId `json:"runnerId"`
 	Body     *ConfigureDockerRunnerHostJSONRequestBody
@@ -22708,6 +22786,9 @@ type StrictServerInterface interface {
 
 	// (POST /api/settings/docker-runners)
 	CreateDockerRunner(ctx context.Context, request CreateDockerRunnerRequestObject) (CreateDockerRunnerResponseObject, error)
+
+	// (GET /api/settings/docker-runners/hosts)
+	ListDockerRunnerHosts(ctx context.Context, request ListDockerRunnerHostsRequestObject) (ListDockerRunnerHostsResponseObject, error)
 
 	// (PUT /api/settings/docker-runners/hosts/{runnerId})
 	ConfigureDockerRunnerHost(ctx context.Context, request ConfigureDockerRunnerHostRequestObject) (ConfigureDockerRunnerHostResponseObject, error)
@@ -26396,6 +26477,30 @@ func (sh *strictHandler) CreateDockerRunner(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateDockerRunnerResponseObject); ok {
 		if err := validResponse.VisitCreateDockerRunnerResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListDockerRunnerHosts operation middleware
+func (sh *strictHandler) ListDockerRunnerHosts(w http.ResponseWriter, r *http.Request) {
+	var request ListDockerRunnerHostsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListDockerRunnerHosts(ctx, request.(ListDockerRunnerHostsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListDockerRunnerHosts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListDockerRunnerHostsResponseObject); ok {
+		if err := validResponse.VisitListDockerRunnerHostsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

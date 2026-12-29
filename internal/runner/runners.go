@@ -144,6 +144,13 @@ func (rt *Runners) Accept(ctx context.Context, id, token string, socket *websock
 	defer session.Close()
 	rt.mu.Lock()
 	err = rt.Verify(ctx, id, token)
+	if err == nil && ReservedDockerRunnerID(id) {
+		var row sqlc.DockerRunner
+		row, err = rt.q.GetDockerRunner(ctx, id)
+		if err == nil && row.Phase == "deleting" {
+			err = ErrRunnerDenied
+		}
+	}
 	if err == nil && rt.closed {
 		err = outbound.ErrOffline
 	}

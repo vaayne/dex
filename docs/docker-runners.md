@@ -14,24 +14,24 @@ image ID and never pulls an image during provisioning.
    Sessions access to this account or socket.
 2. Run `mise run docker:build-runner` on the management host from the matching
    Dex checkout. Record the full `sha256:…` image ID from the last line. The image
-   includes git, a C/C++ toolchain, Python, and the matching `dex-agent`.
+   includes Git, a C/C++ toolchain, Python, and the matching `dex-agent`. Use
+   `mise run docker:build-runner dex` to include the versions of Go, Bun, Node,
+   golangci-lint, sqlc, Goose, dprint, and prek pinned in `mise.toml`. These
+   tools are on the PATH in a login Bash shell for UID 10001.
 3. Start Dex with Owner token authentication and a trusted HTTPS console origin
    that containers can reach. Treat any legacy Bot with access to Local or an
    equivalent control-host shell as an Owner-trusted Bot. The control process
    and Local execution can use the same OS identity.
-4. Save a new, dedicated HTTPS Outbound Runner. Before pairing it, call
-   `PUT /api/settings/docker-runners/hosts/{runnerId}` with the exact ID of that
-   Runner and a body such as
-   `{"imageId":"sha256:<full-image-id>","origin":"https://dex.example.org"}`.
-   Use the Owner's authenticated console session or Bearer token. Configure the
-   management host before enrollment so it cannot acquire an ordinary execution
-   lease. Pair the host with its own current Linux `dex-agent`.
+4. In **Settings → Runners**, save a new, dedicated HTTPS Outbound Runner.
+   Under **Docker Hosts**, choose **Configure Host**, select the Runner, and
+   enter the full image ID and HTTPS origin. Do this before issuing a pairing
+   code. Then issue the code with `POST /api/settings/runners/{runnerId}/pairing`
+   and pair the host with its own current Linux `dex-agent`.
 5. Check that the host is online in **Settings → Runners**. Set `DOCKER_HOST`
    for the management agent if its Docker CLI does not use the dedicated socket
    by default. Keep the Docker CLI and its configuration under Owner control.
 
-Dex keeps a management host reserved after configuration. Use the existing
-Outbound Runner enrollment controls to revoke or renew its device identity. Keep the same Docker
+Dex keeps a management host reserved after configuration. Use the Outbound Runner pairing API to revoke or renew its device identity. Keep the same Docker
 daemon and data store when you renew. Destroy its managed Runners before you
 replace the daemon or move the registration to another host.
 
@@ -45,12 +45,18 @@ compromised, treat all of its containers as compromised.
 
 Use the following Owner endpoints under `/api/settings/docker-runners`.
 
-| Request                                             | Result                                                                                  |
-| --------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `POST /` with `{"hostId":"<management-runner-id>"}` | Creates the outbound Runner and its container.                                          |
-| `GET /` or `GET /{runnerId}`                        | Reads the stored identity, operation phase, inspected container state and agent status. |
-| `POST /{runnerId}/stop` or `POST /{runnerId}/start` | Stops or starts the same container.                                                     |
-| `DELETE /{runnerId}`                                | Revokes the device identity and removes the container and its data.                     |
+| Request                                                                                  | Result                                                                                               |
+| ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `GET /hosts`                                                                             | Lists configured hosts and HTTPS Outbound Runner candidates that have never received a pairing code. |
+| `PUT /hosts/{runnerId}` with `{"imageId":"sha256:…","origin":"https://dex.example.org"}` | Configures a management host.                                                                        |
+| `POST /` with `{"hostId":"<management-runner-id>"}`                                      | Creates the outbound Runner and its container.                                                       |
+| `GET /` or `GET /{runnerId}`                                                             | Reads the stored identity, operation phase, inspected container state and agent status.              |
+| `POST /{runnerId}/stop` or `POST /{runnerId}/start`                                      | Stops or starts the same container.                                                                  |
+| `DELETE /{runnerId}`                                                                     | Revokes the device identity and removes the container and its data, including during active work.    |
+
+**Active Docker Instances** in Settings shows each instance, its host, and
+its phase, container state, and agent status. **Destroy** asks for confirmation
+before it permanently removes the container and its local files.
 
 For the collection, use the base path without a final slash. Wait for
 `phase=ready`, `state=running`, and `online=true` before using the Runner. A
@@ -102,6 +108,9 @@ does not exist yet, Dex retains the record so it can find a late create.
 Check the management daemon before treating that record as inactive. If an
 ID or label does not match, inspect the daemon on the dedicated host. Never
 remove a container based on its name alone.
+
+Dex blocks new pending turns when destruction starts. Dex still records a
+Process exit and its exit code if the Runner can no longer accept a wake-up.
 
 After destruction, update Bots and Sessions that still select the old ID.
 Stop/start preserves the writable layer and agent token. Destruction removes

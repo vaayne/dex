@@ -47,6 +47,66 @@ func (q *Queries) CreateDockerRunner(ctx context.Context, arg CreateDockerRunner
 	return err
 }
 
+const dockerHostCandidates = `-- name: DockerHostCandidates :many
+SELECT r.id, r.name, r.kind, r.config FROM runners r
+WHERE r.kind = 'runner'
+    AND NOT EXISTS (SELECT 1 FROM docker_runner_hosts h WHERE h.runner_id = r.id)
+    AND NOT EXISTS (SELECT 1 FROM runner_pairing p WHERE p.runner_id = r.id)
+ORDER BY r.name, r.id
+`
+
+type DockerHostCandidatesRow struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Kind   string `json:"kind"`
+	Config string `json:"config"`
+}
+
+func (q *Queries) DockerHostCandidates(ctx context.Context) ([]DockerHostCandidatesRow, error) {
+	rows, err := q.db.QueryContext(ctx, dockerHostCandidates)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DockerHostCandidatesRow{}
+	for rows.Next() {
+		var i DockerHostCandidatesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Kind,
+			&i.Config,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const dockerRunnerHasPendingTurns = `-- name: DockerRunnerHasPendingTurns :one
+SELECT EXISTS (
+    SELECT 1 FROM sessions s JOIN submissions t ON t.session_id = s.id
+    JOIN bots b ON b.id = s.bot_id
+    WHERE coalesce(nullif(s.runner_id, ''), b.runner_id) = ?1
+        AND t.status = 'pending'
+)
+`
+
+// Pending includes both queued and running Turns until their result settles.
+func (q *Queries) DockerRunnerHasPendingTurns(ctx context.Context, runnerID string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, dockerRunnerHasPendingTurns, runnerID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const getDockerHost = `-- name: GetDockerHost :one
 SELECT runner_id, image_id, origin FROM docker_runner_hosts WHERE runner_id = ?
 `
@@ -84,6 +144,50 @@ func (q *Queries) HasDockerHosts(ctx context.Context) (bool, error) {
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const listDockerHosts = `-- name: ListDockerHosts :many
+SELECT h.runner_id, r.name, h.image_id, h.origin,
+    (SELECT count(*) FROM docker_runners d WHERE d.host_id = h.runner_id) AS instance_count
+FROM docker_runner_hosts h JOIN runners r ON r.id = h.runner_id
+ORDER BY r.name, h.runner_id
+`
+
+type ListDockerHostsRow struct {
+	RunnerID      string `json:"runner_id"`
+	Name          string `json:"name"`
+	ImageID       string `json:"image_id"`
+	Origin        string `json:"origin"`
+	InstanceCount int64  `json:"instance_count"`
+}
+
+func (q *Queries) ListDockerHosts(ctx context.Context) ([]ListDockerHostsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDockerHosts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDockerHostsRow{}
+	for rows.Next() {
+		var i ListDockerHostsRow
+		if err := rows.Scan(
+			&i.RunnerID,
+			&i.Name,
+			&i.ImageID,
+			&i.Origin,
+			&i.InstanceCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listDockerRunners = `-- name: ListDockerRunners :many
@@ -174,6 +278,7 @@ const runnerAccess = `-- name: RunnerAccess :one
 SELECT
     EXISTS(SELECT 1 FROM docker_runner_hosts WHERE docker_runner_hosts.runner_id = ?1) AS management_host,
     EXISTS(SELECT 1 FROM docker_runners WHERE docker_runners.runner_id = ?1) AS managed_target,
+    EXISTS(SELECT 1 FROM docker_runners WHERE runner_id = ?1 AND phase = 'ready') AS managed_ready,
     CAST(coalesce((SELECT bots.runner_id FROM bots WHERE bots.id = ?2), '') AS TEXT) AS saved_runner_id,
     EXISTS(SELECT 1 FROM bots WHERE bots.id = ?2 AND bots.runner_id = ?1) AS bot_bound
 `
@@ -186,6 +291,7 @@ type RunnerAccessParams struct {
 type RunnerAccessRow struct {
 	ManagementHost bool   `json:"management_host"`
 	ManagedTarget  bool   `json:"managed_target"`
+	ManagedReady   bool   `json:"managed_ready"`
 	SavedRunnerID  string `json:"saved_runner_id"`
 	BotBound       bool   `json:"bot_bound"`
 }
@@ -196,6 +302,7 @@ func (q *Queries) RunnerAccess(ctx context.Context, arg RunnerAccessParams) (Run
 	err := row.Scan(
 		&i.ManagementHost,
 		&i.ManagedTarget,
+		&i.ManagedReady,
 		&i.SavedRunnerID,
 		&i.BotBound,
 	)

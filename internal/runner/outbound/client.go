@@ -36,19 +36,21 @@ var (
 
 // Client owns one admitted session. It never reconnects or replays a call.
 type Client struct {
-	conn         *jsonrpc2.Conn
-	info         Ready
-	generation   string
-	environment  string
-	done         chan struct{}
-	stop         context.CancelFunc
-	once         sync.Once
-	gate         chan struct{}
-	nextID       atomic.Uint64
-	mu           sync.Mutex
-	calls        map[uint64]*clientCall
-	oarMu        sync.Mutex
-	oarListeners map[string]*oarSessionStream
+	conn             *jsonrpc2.Conn
+	info             Ready
+	generation       string
+	environment      string
+	done             chan struct{}
+	stop             context.CancelFunc
+	once             sync.Once
+	gate             chan struct{}
+	admissionMu      sync.Mutex
+	admissionStopped bool
+	nextID           atomic.Uint64
+	mu               sync.Mutex
+	calls            map[uint64]*clientCall
+	oarMu            sync.Mutex
+	oarListeners     map[string]*oarSessionStream
 }
 
 // Connect takes ownership of socket and waits for the machine to report ready.
@@ -121,6 +123,21 @@ func (c *Client) Generation() string { return c.generation }
 // Info reports the platform and the workspace of the machine.
 func (c *Client) Info() Ready { return c.info }
 
+// StopAdmission commits a lifecycle change with RPC admission paused. A normal
+// shutdown cannot commit while any call has an execution slot.
+func (c *Client) StopAdmission(force bool, commit func() error) (bool, error) {
+	c.admissionMu.Lock()
+	defer c.admissionMu.Unlock()
+	if !force && len(c.gate) > 0 {
+		return false, nil
+	}
+	if err := commit(); err != nil {
+		return false, err
+	}
+	c.admissionStopped = true
+	return true, nil
+}
+
 // Call runs one method and returns the machine answer. A canceled context stops the call on
 // the machine, and a lost session reports an unknown result.
 func (c *Client) Call(ctx context.Context, method string, params Tagger, result any) error {
@@ -170,6 +187,12 @@ func (c *Client) run(ctx context.Context, method string, params Tagger, result a
 	case c.gate <- struct{}{}:
 	}
 	defer func() { <-c.gate }()
+	c.admissionMu.Lock()
+	stopped := c.admissionStopped
+	c.admissionMu.Unlock()
+	if stopped {
+		return ErrOffline
+	}
 	waitLog.Stop()
 	slotWait = time.Since(call.since)
 	select {

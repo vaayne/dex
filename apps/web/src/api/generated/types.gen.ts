@@ -1736,6 +1736,25 @@ export type DockerRunnerHostInput = {
     origin: string;
 };
 
+export type DockerRunnerHost = {
+    runnerId: string;
+    name: string;
+    online: boolean;
+    imageId: string;
+    origin: string;
+    instanceCount: number;
+};
+
+export type DockerRunnerHostCandidate = {
+    runnerId: string;
+    name: string;
+};
+
+export type DockerRunnerHostList = {
+    hosts: Array<DockerRunnerHost>;
+    candidates: Array<DockerRunnerHostCandidate>;
+};
+
 export type DockerRunnerInput = {
     hostId: string;
 };
@@ -4822,6 +4841,31 @@ export type SetPreviewSettingsResponses = {
 };
 
 export type SetPreviewSettingsResponse = SetPreviewSettingsResponses[keyof SetPreviewSettingsResponses];
+
+export type ListDockerRunnerHostsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/settings/docker-runners/hosts';
+};
+
+export type ListDockerRunnerHostsErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type ListDockerRunnerHostsError = ListDockerRunnerHostsErrors[keyof ListDockerRunnerHostsErrors];
+
+export type ListDockerRunnerHostsResponses = {
+    /**
+     * Success.
+     */
+    200: DockerRunnerHostList;
+};
+
+export type ListDockerRunnerHostsResponse = ListDockerRunnerHostsResponses[keyof ListDockerRunnerHostsResponses];
 
 export type ConfigureDockerRunnerHostData = {
     body: DockerRunnerHostInput;

@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/vaayne/dex/internal/api"
@@ -13,6 +14,31 @@ func (h *handler) dockerRunners() (*runner.DockerRunners, error) {
 		return nil, fmt.Errorf("%w: Docker Runner management requires Owner authentication", runner.ErrRunnerDenied)
 	}
 	return h.Envs.Docker(), nil
+}
+
+func (h *handler) ListDockerRunnerHosts(ctx context.Context, _ api.ListDockerRunnerHostsRequestObject) (api.ListDockerRunnerHostsResponseObject, error) {
+	service, err := h.dockerRunners()
+	if err != nil {
+		return nil, err
+	}
+	hosts, candidates, err := service.Hosts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := api.ListDockerRunnerHosts200JSONResponse{
+		Hosts:      make([]api.DockerRunnerHost, len(hosts)),
+		Candidates: make([]api.DockerRunnerHostCandidate, len(candidates)),
+	}
+	for i, host := range hosts {
+		out.Hosts[i] = api.DockerRunnerHost{
+			RunnerId: host.RunnerID, Name: host.Name, Online: host.Online,
+			ImageId: host.ImageID, Origin: host.Origin, InstanceCount: host.InstanceCount,
+		}
+	}
+	for i, candidate := range candidates {
+		out.Candidates[i] = api.DockerRunnerHostCandidate{RunnerId: candidate.ID, Name: candidate.Name}
+	}
+	return out, nil
 }
 
 func (h *handler) ConfigureDockerRunnerHost(ctx context.Context, req api.ConfigureDockerRunnerHostRequestObject) (api.ConfigureDockerRunnerHostResponseObject, error) {
@@ -104,6 +130,10 @@ func (h *handler) DestroyDockerRunner(ctx context.Context, req api.DestroyDocker
 		return nil, err
 	}
 	if err := service.Destroy(ctx, req.RunnerId); err != nil {
+		if errors.Is(err, runner.ErrDockerConflict) {
+			// Dex cannot confirm cleanup yet. The deleting record remains available for retry.
+			return nil, fmt.Errorf("%w: %s", runner.ErrDockerUnavailable, err.Error())
+		}
 		return nil, err
 	}
 	h.runnerChanged(ctx, req.RunnerId)

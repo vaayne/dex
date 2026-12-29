@@ -1094,6 +1094,18 @@ paths:
         "204": { description: Saved. }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/settings/docker-runners/hosts:
+    get:
+      operationId: listDockerRunnerHosts
+      description: Requires an authenticated Owner.
+      responses:
+        "200":
+          description: Success.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DockerRunnerHostList" }
+        default: { $ref: "#/components/responses/Error" }
+
   /api/settings/docker-runners/hosts/{runnerId}:
     parameters:
       - $ref: "#/components/parameters/RunnerId"
@@ -6226,6 +6238,32 @@ components:
           type: string,
           description: HTTPS origin for outbound pairing and connections,
         }
+    DockerRunnerHost:
+      type: object
+      required: [runnerId, name, online, imageId, origin, instanceCount]
+      properties:
+        runnerId: { type: string }
+        name: { type: string }
+        online: { type: boolean }
+        imageId: { type: string }
+        origin: { type: string }
+        instanceCount: { type: integer, format: int64 }
+    DockerRunnerHostCandidate:
+      type: object
+      required: [runnerId, name]
+      properties:
+        runnerId: { type: string }
+        name: { type: string }
+    DockerRunnerHostList:
+      type: object
+      required: [hosts, candidates]
+      properties:
+        hosts:
+          type: array
+          items: { $ref: "#/components/schemas/DockerRunnerHost" }
+        candidates:
+          type: array
+          items: { $ref: "#/components/schemas/DockerRunnerHostCandidate" }
     DockerRunnerInput:
       type: object
       required: [hostId]
