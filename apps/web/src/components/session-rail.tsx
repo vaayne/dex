@@ -47,7 +47,6 @@ import { StatusBadge } from "./ui/status-badge";
 import { BoardAttentionControls } from "./board-rows";
 import { attentionItems, boardAttentionOptions, heldEventsOptions } from "../lib/board-attention";
 import { useDismissResults, useReadResults } from "../lib/automation-results";
-import { ShellContext } from "./page";
 import { WorkContext } from "./work-state";
 
 type SessionRailProps = {
@@ -111,8 +110,6 @@ export function SessionRail({
     consumedSearchRef,
   } = useContext(WorkContext)!;
 
-  const { phone } = useContext(ShellContext);
-  const mobileDrawer = Boolean(drawer && phone);
   const searchInput = useRef<HTMLInputElement>(null);
   const searchButton = useRef<HTMLButtonElement>(null);
   const focusSearchOnOpen = useRef(false);
@@ -520,24 +517,22 @@ export function SessionRail({
           <h2 className="shrink-0 font-display text-xl font-semibold">Board</h2>
         )}
         <div className="ml-auto flex min-w-0 items-center gap-0.5">
-          {!mobileDrawer ? (
-            <select
-              aria-label="Filter Board by Bot"
-              className={cn(
-                fieldClass,
-                "h-7 min-w-16 max-w-24 shrink rounded-dex-field px-1.5 text-xs max-sm:h-11 pointer-coarse:h-11",
-              )}
-              value={filter.bot}
-              onChange={(event) => setFilter({ ...filter, bot: event.target.value, limit: 5 })}
-            >
-              <option value="">All bots</option>
-              {bots.map((bot) => (
-                <option key={bot.id} value={bot.id}>
-                  {bot.name}
-                </option>
-              ))}
-            </select>
-          ) : null}
+          <select
+            aria-label="Filter Board by Bot"
+            className={cn(
+              fieldClass,
+              "h-7 min-w-16 max-w-24 shrink rounded-dex-field px-1.5 text-xs max-sm:h-11 pointer-coarse:h-11",
+            )}
+            value={filter.bot}
+            onChange={(event) => setFilter({ ...filter, bot: event.target.value, limit: 5 })}
+          >
+            <option value="">All bots</option>
+            {bots.map((bot) => (
+              <option key={bot.id} value={bot.id}>
+                {bot.name}
+              </option>
+            ))}
+          </select>
           <Button
             ref={searchButton}
             type="button"
@@ -663,23 +658,6 @@ export function SessionRail({
           ) : null}
         </div>
       </div>
-      {mobileDrawer ? (
-        <div data-session-rail-mobile-filter="" className="mx-3 mb-2">
-          <select
-            aria-label="Filter Board by Bot"
-            className={cn(fieldClass, "h-11 w-full rounded-dex-field px-2.5 text-sm")}
-            value={filter.bot}
-            onChange={(event) => setFilter({ ...filter, bot: event.target.value, limit: 5 })}
-          >
-            <option value="">All bots</option>
-            {bots.map((bot) => (
-              <option key={bot.id} value={bot.id}>
-                {bot.name}
-              </option>
-            ))}
-          </select>
-        </div>
-      ) : null}
       {searchOpen ? (
         <div id="board-rail-search" className="relative mx-3 mb-2">
           <Search

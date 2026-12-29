@@ -154,8 +154,10 @@ desktop `Remote desktop` button when available), whose menu holds one `Board`
 toggle entry (never a duplicate `Sessions` entry), `New session`, `Main chat`
 on non-Main sessions, `Bot settings`, `Automations`, `Artifacts`, and (on
 phones) `Remote desktop`.
-The Work header contains a Bot filter (placed in its own full-width 44 px row
-in phone sheets) and a create button. Search matches Tasks and Sessions.
+The Work header contains a single shared Bot filter and create button across
+desktop docked rails, narrow drawers, and phone sheets (differing only in
+container, responsive touch targets, safe area, and close behavior). Search
+matches Tasks and Sessions.
 Keep Main chat in the Bot navigation. Group work by pins, decisions, activity, and recent history.
 Show five recent roots first. Show 30 roots on the first expansion, then double the limit. Show all search matches. Keep the Bot avatar on each row.
 Preserve the filter, child expansion, and scroll position across navigation.
@@ -163,8 +165,8 @@ Collapse or expand the rail from `More` → `Board` or `⌘⌥B`; a collapse rel
 the full width and the explicit local choice survives reload. A narrow window,
 a coarser pointer, another right panel, or less than 840 px for the stage
 yields the docked rail without changing that choice. The standalone `/board`
-page shows both Tasks and standalone Sessions (with expandable child sessions,
-Bot filter, and shared search) without nesting another Board drawer entry.
+page stays shared across desktop and mobile as the Task and Attention board
+without an extra Sessions list.
 
 Use the Session Switcher dialog for global search and phone Chat. Open it from
 the sidebar or `⌘K` to search all Bots, Sessions, and workspace pages. Use
@@ -683,16 +685,16 @@ sets the order of the shell and workspace changes.
     owns window controls, menus, and window material.
 - **Mobile / iPhone:** Show `< Bots` back on both Main and child Chat. The
   three-part Chat header keeps the navigation/back control on the left, a
-  vertically centered two-line title in the middle (`Bot avatar + Bot name`
-  link to Bot settings, with `· Child session` for children, above the bold
+  vertically centered static two-line title in the middle (non-interactive
+  `Bot avatar + Bot name`, with `· Child session` for children, above the bold
   static Session title or `Main chat`), and a single `More (…)` trigger on the
   right (linked Tasks show the 44px Task context bar directly below the header).
   The unified `More` menu on iOS, Android, Mobile Web, tablet, and desktop
   contains one `Board` toggle entry (opening the docked rail on wide desktop or
-  the Board drawer/sheet on narrow windows and phones, with no duplicate
-  `Sessions` item), `New session`, `Main chat` on non-Main sessions,
-  `Bot settings` (unsaved-draft dot), `Automations`, `Artifacts`, and (on
-  phones) `Remote desktop` when available. Show one
+  the same `SessionRail` in a Board drawer/sheet on narrow windows and phones,
+  with no duplicate `Sessions` item), `New session`, `Main chat` on non-Main
+  sessions, `Bot settings` (unsaved-draft dot), `Automations`, `Artifacts`, and
+  (on phones) `Remote desktop` when available. Show one
   `+` (`Create Bot`) on the Bots root header. Mobile Web also shows Search in
   the Bots header. Place the Bot list directly below the filter. On phones,
   show CLI usage in Providers. Keep the Settings index and Bots list free

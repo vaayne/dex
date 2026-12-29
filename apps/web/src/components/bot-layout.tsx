@@ -76,7 +76,7 @@ import { effectiveSessionRunner } from "../lib/workdir";
 import { BotAvatar } from "./bot-avatar";
 import { useApp } from "../lib/app-state";
 import { instructionsDirty } from "../lib/instructions";
-import { playHaptic, useNativeBackOverlay } from "../lib/native-host";
+import { useNativeBackOverlay } from "../lib/native-host";
 import { useNavigation } from "../lib/navigation-model";
 import { Failure, Loading } from "./feedback";
 import { InPaneContext, MainPane, MenuButton, MobileBackLink, ShellContext } from "./page";
@@ -600,18 +600,7 @@ function BotPane({
   const mobileTitle = (
     <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-1.5 py-0.5 text-center">
       <span className="flex min-w-0 max-w-full items-center gap-1 text-xs text-muted-foreground">
-        <Link
-          to="/b/$botId/bot"
-          params={{ botId }}
-          aria-label={`Bot settings for ${settings.bot.name}`}
-          title={
-            botDirty
-              ? `Bot settings (${settings.bot.name} · Unsaved draft)`
-              : `Bot settings (${settings.bot.name})`
-          }
-          onClick={() => playHaptic("selection")}
-          className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-dex-row px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:bg-accent"
-        >
+        <span className="inline-flex min-w-0 max-w-full items-center gap-1 px-1.5 py-0.5 text-xs text-muted-foreground">
           <BotAvatar
             bot={settings.bot}
             size={20}
@@ -619,14 +608,7 @@ function BotPane({
             className="size-5 shrink-0 text-xs"
           />
           <span className="truncate">{settings.bot.name}</span>
-          {botDirty ? (
-            <span
-              role="img"
-              aria-label="Unsaved draft"
-              className="size-1.5 shrink-0 rounded-full bg-orange-solid"
-            />
-          ) : null}
-        </Link>
+        </span>
         {childSession ? <span className="shrink-0">· Child session</span> : null}
       </span>
       <span className="flex min-w-0 max-w-full items-center gap-1 text-sm font-semibold text-foreground">

@@ -55,12 +55,11 @@ state from the Runner list. The user can close the drawer while Dex waits.
 
 ## Board and Session navigation
 
-Board (`/board`) is a single-column Task, Session, and Attention workspace
-across Bots. It shows the KPI strip, Bot filter, shared search,
-`QuickAddTask`, **Needs you**, **In progress**, **Waiting**, **Up Next**,
-**Updates**, standalone **Sessions** (with expandable child sessions), and
-collapsed **Completed**, without nesting a second Board drawer trigger.
-Opening `/sessions` redirects to `/board` with its Bot and query filters.
+Board (`/board`) is a single-column Task and Attention workspace across Bots,
+shared identically across desktop and mobile. It shows the KPI strip, Bot
+filter, search, `QuickAddTask`, **Needs you**, **In progress**, **Waiting**,
+**Up Next**, **Updates**, and collapsed **Completed**. Opening `/sessions`
+redirects to `/board` with its Bot and query filters.
 
 Task details (`/board/$taskKey`) use a spacious 7:3 desktop layout (`≥ 64rem`):
 structured **Result**, **Goal**, and **Acceptance criteria** sit above a
@@ -74,9 +73,12 @@ The Chat rail docks at 1024 px and above with a fine pointer and at least
 can set a width from 280 to 480 px. The layout reserves 512 px for Chat.
 On narrow windows Board opens from `More` → `Board` in the Chat header into a
 right drawer. On phones it opens from `More` → `Board` into a bottom sheet
-drawer. Chat titles are static at all widths, and no viewport renders a
-separate side-by-side `PanelRight` icon button or standalone `Board` text
-button next to `More`.
+drawer rendering the same `SessionRail` as desktop (differing only in container,
+responsive touch targets, safe area, and close behavior). Chat titles are static
+at all widths (phone Bot name and avatar are non-interactive display; Bot
+settings live in `More` → `Bot settings`; desktop child sessions keep the Main
+chat link), and no viewport renders a separate side-by-side `PanelRight` icon
+button or standalone `Board` text button next to `More`.
 The global count comes from Board. The Chat rail or drawer owns the Board
 indicator when available. The left navigation shows the count when the desktop
 rail is closed. On phones the Board tab shows it on the other root pages.

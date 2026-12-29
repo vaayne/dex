@@ -149,10 +149,9 @@ test("phone workspace keeps the four tabs above the end of the Board list", asyn
   await screen.getByRole("link", "Back").click();
   await expect(browser).toHaveURL(`/b/${bot.id}`);
 
-  // Tapping the Bot name/avatar in the mobile Chat header also opens Bot settings.
-  await screen.getByRole("link", `Bot settings for ${bot.name}`).click();
-  await expect(browser).toHaveURL(`/b/${bot.id}/bot`);
-  await screen.getByRole("link", "Back").click();
+  // Phone Chat header Bot name/avatar is non-interactive; Bot settings stay in More.
+  await expect(screen.getByRole("link", `Bot settings for ${bot.name}`)).toHaveCount(0);
+  await browser.locator(".dex-chat-titlebar").getByText(bot.name, { exact: true }).click();
   await expect(browser).toHaveURL(`/b/${bot.id}`);
   await expect(tabs).toBeHidden();
   await app.open("/bots");

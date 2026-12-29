@@ -177,7 +177,7 @@ test("clearing a query carried from full-page Board keeps rail and drawer search
   // Desktop docked rail: query set on /board leaves searchExpanded=false in WorkContext.
   await browser.setViewport({ width: 1440, height: 900 });
   await app.open("/board");
-  const fullSearch = screen.getByRole("searchbox", "Search tasks and sessions");
+  const fullSearch = screen.getByRole("searchbox", "Search tasks");
   await fullSearch.fill("carried-query");
 
   // Navigate in-app to Dex chat so WorkContext preserves filter.query with searchExpanded=false.
@@ -208,7 +208,7 @@ test("clearing a query carried from full-page Board keeps rail and drawer search
   // Narrow drawer: query carried from /board stays mounted on first Escape without closing the drawer.
   await browser.setViewport({ width: 800, height: 900 });
   await app.open("/board");
-  await screen.getByRole("searchbox", "Search tasks and sessions").fill("drawer-carried");
+  await screen.getByRole("searchbox", "Search tasks").fill("drawer-carried");
   await browser.keyboard.press("Meta+k");
   const paletteInput = browser.locator("[cmdk-input]");
   await paletteInput.fill("Dex");
