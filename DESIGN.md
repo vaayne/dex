@@ -689,9 +689,11 @@ sets the order of the shell and workspace changes.
     the four shared Workspace shortcuts (**Board** with attention badge,
     **Artifacts**, **Automations** with failure dot, **Integrations**) in one
     equal-width row (wrapping to `2×2` on narrow screens or large text); below
-    that, a **Bots** section with `+` (`New bot`) and a lightweight two-column
-    centered grid (avatar above name, odd last item centered, no heavy cards or
-    per-row gears). Direct destinations return to `/bots`, while deeper routes
+    that, a **Bots** section with `+` (`New bot`) and a compact centered
+    single-column list (40px avatar left-aligned beside the Bot name, real
+    status/unread indicators on the right only when active, no heavy cards,
+    chevrons, or per-row gears, max-width capped on wider phones so short names
+    stay balanced). Direct destinations return to `/bots`, while deeper routes
     keep step-by-step Back.
   - **Desktop (including tablets)** (`640px` and above): Touch and mouse share
     the same desktop layout at the same width, with one two-state left sidebar
@@ -726,9 +728,10 @@ sets the order of the shell and workspace changes.
   sits top-right. Below the header sit the four shared Workspace entries
   (`Board`, `Artifacts`, `Automations`, `Integrations`) in one equal-width row
   (wrapping `2×2` on narrow screens or large text) and the `Bots` section with
-  `+` (`New bot`) and a two-column centered Bot grid (avatar above name, odd
-  last item centered, no permanent inline filter box). On phones, show CLI
-  usage in Providers. Keep the Settings index and Bots grid free of separate
+  `+` (`New bot`) and a centered single-column Bot list (40px avatar beside
+  left-aligned name, trailing status only when active/unread, no permanent
+  inline filter box or per-row gears). On phones, show CLI
+  usage in Providers. Keep the Settings index and Bots list free of separate
   Quota rows.
   Mobile headers use 56px
   (`h-14`). Web subpages use a 44px Back control in the header.
@@ -766,10 +769,11 @@ sets the order of the shell and workspace changes.
   and per-row settings gear. On phones, `/bots` is the full-screen home screen
   with top-left global `Settings`, centered `Dex` title, top-right `Search`,
   four shared Workspace entries (`Board`, `Artifacts`, `Automations`,
-  `Integrations`), and a `Bots` section (`+` `New bot`) using a lightweight
-  two-column centered grid (48px avatar above centered Bot name, odd last item
-  centered, preserving `thinking` animation and attention/unread indicators,
-  with no per-row gears or permanent filter box). Animate the avatar during
+  `Integrations`), and a `Bots` section (`+` `New bot`) using a centered
+  compact single-column list (40px avatar left-aligned beside the Bot name,
+  real running/attention/unread indicators on the right only when present,
+  capped max-width on wide phones, with no cards, chevrons, per-row gears, or
+  permanent filter box). Animate the avatar during
   active work. Respect reduced motion preferences. Keep all controls at least
   44×44px.
 - **Sidebar and drawer.** Use a warm paper search field with a shortcut hint.

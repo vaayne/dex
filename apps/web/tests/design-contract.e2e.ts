@@ -774,6 +774,19 @@ test.describe("design contracts", () => {
     expect(newBotBox.width).toBeGreaterThanOrEqual(44);
     expect(newBotBox.height).toBeGreaterThanOrEqual(44);
 
+    // Phone Bots stay in a single-column vertical list with >=44px rows.
+    const rowBoxes = await browser.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('ul[aria-label="Bots"] a[href^="/b/"]')].map((el) => {
+        const r = el.getBoundingClientRect();
+
+        return { x: Math.round(r.x), y: Math.round(r.y), height: r.height };
+      }),
+    );
+
+    expect(new Set(rowBoxes.map((b) => b.x)).size, "Phone Bots render in a single column").toBe(1);
+
+    for (const box of rowBoxes) expect(box.height).toBeGreaterThanOrEqual(44);
+
     await screen.getByRole("button", "Search workspace").click();
     await expect(screen.getByRole("dialog", "Search workspace")).toBeVisible();
     await browser.locator("[cmdk-input]").fill("zzz-no-such-bot-query");

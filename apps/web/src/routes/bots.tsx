@@ -15,7 +15,6 @@ import { formatTabBadge } from "../lib/mobile-nav";
 import { useNavigation } from "../lib/navigation-model";
 import { playHaptic } from "../lib/native-host";
 import { cancelHoverPrefetch, prefetchBot, prefetchSettings, scheduleHoverPrefetch } from "../lib/prefetch";
-import { cn } from "../lib/utils";
 
 function botActivitySummary(bot: Bot) {
   const active = bot.activity?.activeSessions ?? 0;
@@ -108,7 +107,7 @@ export function BotsPage() {
       }
     >
       {phone ? (
-        <div className="flex flex-col gap-5 pb-4">
+        <div className="mx-auto flex w-full max-w-[360px] flex-col gap-5 pb-4">
           <nav aria-label="Workspace" className="grid grid-cols-2 gap-1.5 min-[22.5rem]:grid-cols-4">
             {workspaceNavItems.map((item) => {
               const Icon = item.icon;
@@ -155,8 +154,8 @@ export function BotsPage() {
             })}
           </nav>
 
-          <section aria-label="Bots" className="flex flex-col gap-2">
-            <div className="flex items-center justify-between px-1">
+          <section aria-label="Bots" className="flex flex-col gap-1">
+            <div className="flex items-center justify-between px-2">
               <h2 className="text-xs font-semibold tracking-wider uppercase text-muted-foreground">Bots</h2>
               <Button
                 variant="ghost"
@@ -174,13 +173,12 @@ export function BotsPage() {
             ) : bots.isError ? (
               <Failure title="Could not load bots" error={bots.error} retry={() => void bots.refetch()} />
             ) : visible.length ? (
-              <ul aria-label="Bots" className="grid grid-cols-2 gap-2">
-                {visible.map((bot, index) => {
+              <ul aria-label="Bots" className="flex flex-col">
+                {visible.map((bot) => {
                   const navBot = byId.get(bot.id!);
                   const status = navBot?.status;
                   const unread = navBot?.unread ?? 0;
                   const thinking = status === "working" || (bot.activity?.activeSessions ?? 0) > 0;
-                  const isOddLast = visible.length % 2 === 1 && index === visible.length - 1;
 
                   const label = [
                     bot.name,
@@ -191,45 +189,46 @@ export function BotsPage() {
                     .join(", ");
 
                   return (
-                    <li
-                      key={bot.id}
-                      className={cn(
-                        "min-w-0",
-                        isOddLast && "col-span-2 w-[calc(50%-0.25rem)] justify-self-center",
-                      )}
-                    >
+                    <li key={bot.id}>
                       <Link
                         to="/b/$botId"
                         params={{ botId: bot.id! }}
                         aria-label={label}
                         onClick={() => playHaptic("selection")}
                         onPointerDown={() => prefetchBot(bot.id!)}
-                        className="dex-nav-row flex min-h-24 w-full min-w-0 flex-col items-center justify-center gap-2 rounded-dex-field px-2 py-3 text-center transition-colors hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                        className="dex-nav-row flex min-h-[52px] w-full min-w-0 items-center gap-3 rounded-dex-field px-2 py-1.5 transition-colors hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
                       >
-                        <span className="relative flex shrink-0 items-center justify-center">
-                          <BotAvatar
-                            bot={bot}
-                            size={48}
-                            thinking={thinking}
-                            className="size-12 shrink-0 text-sm"
-                          />
-                          {status === "needs" ? (
-                            <span
-                              aria-hidden
-                              className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-orange-solid ring-2 ring-sidebar"
-                            />
-                          ) : unread > 0 ? (
-                            <span
-                              aria-hidden
-                              className="absolute -top-1 -right-2 rounded-full bg-blue-tint px-1.5 text-dex-micro font-semibold text-blue tabular-nums ring-2 ring-sidebar"
-                            >
-                              {formatTabBadge(unread)}
-                            </span>
-                          ) : null}
-                        </span>
-                        <span className="w-full truncate text-sm font-medium text-foreground">
+                        <BotAvatar
+                          bot={bot}
+                          size={40}
+                          thinking={thinking}
+                          className="size-10 shrink-0 text-xs"
+                        />
+                        <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
                           {bot.name}
                         </span>
+                        {status === "needs" ? (
+                          <span
+                            aria-hidden
+                            className="flex shrink-0 items-center gap-1.5 text-xs font-medium text-orange"
+                          >
+                            <span className="size-2 shrink-0 rounded-full bg-orange-solid" />
+                            Needs you
+                          </span>
+                        ) : thinking ? (
+                          <span
+                            aria-hidden
+                            className="size-2 shrink-0 rounded-full bg-green-solid motion-safe:animate-pulse"
+                          />
+                        ) : null}
+                        {unread > 0 ? (
+                          <span
+                            aria-hidden
+                            className="shrink-0 rounded-full bg-blue-tint px-2 py-0.5 text-xs font-medium text-blue tabular-nums"
+                          >
+                            {formatTabBadge(unread)}
+                          </span>
+                        ) : null}
                       </Link>
                     </li>
                   );

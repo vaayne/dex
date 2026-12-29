@@ -32,9 +32,10 @@ names, models, providers, and workspace pages). Below the header sit the four
 shared Workspace entries (**Board** with attention badge, **Artifacts**,
 **Automations** with failure dot, and **Integrations**) in one equal-width row
 that wraps cleanly to `2×2` on narrow screens or large text, followed by the
-**Bots** section (`+` **New bot**) in a lightweight two-column centered grid
-(avatar above name, odd last item centered, no per-row gears or permanent
-inline filter box). Direct destinations return to `/bots` via `Back to Bots`,
+**Bots** section (`+` **New bot**) in a centered compact single-column list
+(40px avatar left-aligned beside the Bot name, trailing status/unread only when
+active, capped max-width on wide phones, no heavy cards, chevrons, per-row
+gears, or permanent inline filter box). Direct destinations return to `/bots` via `Back to Bots`,
 while deeper routes keep step-by-step Back (`/board/$taskKey` → `/board`,
 `/settings/*` → `/settings`, `/b/$botId/bot` → `/b/$botId`). On phones, open
 Settings and select Providers to see CLI usage. The Providers row shows a dot
