@@ -22,7 +22,10 @@ func TestRemoteSandboxCallsHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer worker.Close()
-	for _, fingerprint := range []string{worker.Fingerprint(), "obsolete"} {
+	current := worker.Fingerprint()
+	_, settings, _ := strings.Cut(current, ";")
+	oldEngine := "moejs v0.1.1;" + settings
+	for _, fingerprint := range []string{current, oldEngine} {
 		stopped := make(chan error, 1)
 		var calls atomic.Int32
 		client, err := codemode.NewSandbox(codemode.SandboxOptions{
@@ -49,7 +52,7 @@ func TestRemoteSandboxCallsHost(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 		}
-		if fingerprint == "obsolete" {
+		if fingerprint == oldEngine {
 			if result.OK || result.Error == nil || !strings.Contains(result.Error.Message, "fingerprint") || calls.Load() != 0 {
 				t.Fatalf("obsolete worker: %+v", result)
 			}
