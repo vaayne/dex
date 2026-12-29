@@ -2,6 +2,7 @@ package notify
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"time"
@@ -21,6 +22,21 @@ type QuietHours struct {
 func ReadQuietHours(ctx context.Context, q *sqlc.Queries) (QuietHours, error) {
 	row, err := q.GetQuietHours(ctx)
 	return QuietHours{Start: row.QuietHoursStart, End: row.QuietHoursEnd, Timezone: row.QuietHoursTimezone}, err
+}
+
+func readSessionQuietHours(ctx context.Context, q *sqlc.Queries, sessionID int64) (QuietHours, error) {
+	if sessionID > 0 {
+		if conv, err := q.GetSession(ctx, sessionID); err == nil && conv.UserID != "" {
+			prefs, err := q.GetAccountPreferences(ctx, conv.UserID)
+			if err == nil {
+				return QuietHours{Start: prefs.QuietHoursStart, End: prefs.QuietHoursEnd, Timezone: prefs.QuietHoursTimezone}, nil
+			}
+			if !errors.Is(err, sql.ErrNoRows) {
+				return QuietHours{}, err
+			}
+		}
+	}
+	return ReadQuietHours(ctx, q)
 }
 
 // ValidateQuietHours checks the times and the time zone of an enabled window.

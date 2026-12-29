@@ -226,8 +226,12 @@ func (s *Service) queueAccountChannelReply(ctx context.Context, q *sqlc.Queries,
 	} else if err != nil {
 		return "", err
 	}
+	root, err := rootSession(ctx, q, conv)
+	if err != nil {
+		return "", err
+	}
 	msg := notify.Message{
-		ID: sub.ID, EventID: "reply:" + sub.ID, BotID: conv.BotID, SessionID: conv.ID,
+		ID: sub.ID, EventID: "reply:" + sub.ID, BotID: root.BotID, SessionID: conv.ID,
 		Kind: "reply", SourceSubmissionID: sql.NullString{String: sub.ID, Valid: true},
 		Peer: sub.Origin, ChannelContext: sub.ChannelContext, Now: time.UnixMilli(now),
 	}

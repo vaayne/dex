@@ -78,6 +78,14 @@ WHERE o.status = 'pending'
                     SELECT 1 FROM account_channel_bindings b
                     WHERE b.runtime_id = sqlc.narg(runtime_id) AND b.platform = o.channel AND b.generation = o.topic_key))
                 OR (o.event_id GLOB 'control:*' AND o.source_submission_id IS NULL)))
+            OR (o.kind = 'command' AND o.source_submission_id IS NULL
+                AND EXISTS (
+                    SELECT 1 FROM account_channel_bindings b
+                    WHERE b.runtime_id = sqlc.narg(runtime_id) AND b.platform = o.channel))
+            OR ((o.kind IN ('proactive', 'question') OR (o.kind = 'file' AND NOT (o.id GLOB 'file:automation:*')))
+                AND EXISTS (
+                    SELECT 1 FROM account_channel_bindings b
+                    WHERE b.runtime_id = sqlc.narg(runtime_id) AND b.platform = o.channel))
             OR ((o.kind = 'automation' OR o.kind = 'file' AND o.id GLOB 'file:automation:*')
                 AND EXISTS (
                     SELECT 1 FROM account_channel_bindings b

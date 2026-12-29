@@ -32,6 +32,11 @@ func (s *Service) ModelChoices(ctx context.Context, exclude string) ([]ModelChoi
 	return modelChoices(groups, models, exclude), nil
 }
 
+// ProjectModelChoices merges grouped CLI providers and filters out exclude.
+func ProjectModelChoices(groups []db.ProviderGroup, models []engine.ModelInfo, exclude string) []ModelChoice {
+	return modelChoices(groups, models, exclude)
+}
+
 func modelChoices(groups []db.ProviderGroup, models []engine.ModelInfo, exclude string) []ModelChoice {
 	byProvider := make(map[string][]engine.ModelInfo)
 	for _, m := range models {

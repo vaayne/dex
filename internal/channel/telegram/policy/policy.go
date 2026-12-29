@@ -15,14 +15,19 @@ const peerPrefix = "telegram:"
 
 // Policy owns the Telegram rules for one bot, even when its transport is off.
 type Policy struct {
-	db       *sql.DB
-	q        *sqlc.Queries
-	sessions *session.Service
-	botID    string
+	db           *sql.DB
+	q            *sqlc.Queries
+	sessions     *session.Service
+	botID        string
+	submitAnswer func(ctx context.Context, peer, source string, msg session.Message) error
 }
 
 func New(db *sql.DB, sessions *session.Service, botID string) *Policy {
 	return &Policy{db: db, q: sqlc.New(db), sessions: sessions, botID: botID}
+}
+
+func (p *Policy) ConfigureAccountAnswer(submit func(ctx context.Context, peer, source string, msg session.Message) error) {
+	p.submitAnswer = submit
 }
 
 func (*Policy) AdmitInput(peer string) error { return CheckPeer(peer) }

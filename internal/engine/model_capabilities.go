@@ -71,7 +71,7 @@ func (c *Catalog) InitModelsDev(dataDir, overrideURL string, fakeModel bool) {
 
 func (c *Catalog) directory() *ai.Catalog {
 	if c == nil || c.modelsDev == nil {
-		return embeddedCatalog()
+		return nil
 	}
 	return c.modelsDev.snap.Catalog
 }

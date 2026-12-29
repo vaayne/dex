@@ -12,9 +12,11 @@ import (
 	"github.com/vaayne/dex/internal/account"
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/bot"
+	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/live"
 	"github.com/vaayne/dex/internal/session"
+	"github.com/vaayne/dex/internal/settings"
 )
 
 // accountRoutes authenticates the caller and admits only the scoped methods.
@@ -67,7 +69,46 @@ func (h *accountHandler) GetBot(ctx context.Context, req api.GetBotRequestObject
 }
 
 func (h *accountHandler) ListModels(ctx context.Context, req api.ListModelsRequestObject) (api.ListModelsResponseObject, error) {
-	rows, err := sqlc.New(h.AccountDB).ChatProviders(ctx, accountID(ctx))
+	user := accountID(ctx)
+	q := sqlc.New(h.AccountDB)
+	if h.AccountChat != nil {
+		chat, err := h.AccountChat(user)
+		if err != nil {
+			return nil, err
+		}
+		available, err := chat.AvailableModels(ctx)
+		if err != nil {
+			return nil, err
+		}
+		var groups []db.ProviderGroup
+		if prefs, err := q.GetAccountPreferences(ctx, user); err == nil && prefs.ProviderGroups != "" {
+			if err := json.Unmarshal([]byte(prefs.ProviderGroups), &groups); err != nil {
+				return nil, err
+			}
+		} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		choices := settings.ProjectModelChoices(groups, available, deref(req.Params.ExcludeProvider))
+		out := api.ListModels200JSONResponse{Models: make([]api.Model, len(choices))}
+		for i, m := range choices {
+			item := api.Model{
+				Provider: m.Provider, Id: m.ID, Name: m.Name, Reasoning: m.Reasoning,
+				Input: convert[api.ModelInput](m.Input), ThinkingLevels: convert[api.ThinkingLevel](m.ThinkingLevels),
+			}
+			if m.Runtime != "" {
+				item.GroupRuntime, item.GroupMembers = new(m.Runtime), new(m.Members)
+			}
+			if m.ContextWindow > 0 {
+				item.ContextWindow = new(m.ContextWindow)
+			}
+			if m.MaxOutputTokens > 0 {
+				item.MaxOutputTokens = new(m.MaxOutputTokens)
+			}
+			out.Models[i] = item
+		}
+		return out, nil
+	}
+	rows, err := q.ChatProviders(ctx, user)
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +133,7 @@ func (h *accountHandler) ListModels(ctx context.Context, req api.ListModelsReque
 			out.Models = append(out.Models, api.Model{Provider: p.ID, Id: id, Name: id, Input: []api.ModelInput{"text"}, ThinkingLevels: []api.ThinkingLevel{}})
 		}
 	}
-	personalCLI, err := sqlc.New(h.AccountDB).ListAccountCLIProviders(ctx, accountID(ctx))
+	personalCLI, err := q.ListAccountCLIProviders(ctx, user)
 	if err != nil {
 		return nil, err
 	}
@@ -376,11 +417,24 @@ func (h *accountHandler) PatchSessionSettings(ctx context.Context, req api.Patch
 }
 
 func (h *accountHandler) AbortSession(ctx context.Context, req api.AbortSessionRequestObject) (api.AbortSessionResponseObject, error) {
+	user := accountID(ctx)
+	s, err := sqlc.New(h.AccountDB).AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{
+		SessionID: req.SessionId, UserID: user, BotID: req.BotId,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if s.ChannelKey != session.MainKey && h.Sessions != nil {
+		if err := h.Sessions.Stop(ctx, req.BotId, req.SessionId, req.Params.RunTarget); err != nil {
+			return nil, err
+		}
+		return api.AbortSession200JSONResponse{Status: api.OkStatusOk}, nil
+	}
 	var target string
 	if req.Params.RunTarget != nil {
 		target = *req.Params.RunTarget
 	}
-	chat, err := h.AccountChat(accountID(ctx))
+	chat, err := h.AccountChat(user)
 	if err != nil {
 		return nil, err
 	}

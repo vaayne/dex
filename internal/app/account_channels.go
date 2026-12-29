@@ -91,6 +91,9 @@ func newAccountChannelHub(ctx context.Context, conn *sql.DB, cfg Config, session
 			if err != nil {
 				return nil, err
 			}
+			if conv.ParentID.Valid {
+				return chat.SubmitSession(ctx, conv, input)
+			}
 			return chat.SubmitBackground(ctx, conv, input, stamp.Model)
 		},
 		Denied: account.ErrDenied,
@@ -169,6 +172,7 @@ func (h *accountChannelHub) replace(key accountChannelKey, build func(*accountCh
 		},
 	})
 	r := &accountChannelRuntime{Manager: manager, policy: policy, binding: binding, hub: h}
+	policy.ConfigureAccountAnswer(r.Receive)
 	manager.ScopeDelivery(delivery.AccountDelivery{
 		User: binding.UserID, Bot: binding.BotID, Denied: account.ErrDenied,
 		CheckReply: r.canSend,
@@ -354,8 +358,18 @@ func (h *accountChannelHub) check(ctx context.Context, q *sqlc.Queries, conv sql
 		return err
 	}
 	var stamp accountChannelGrant
-	if current.UserID != conv.UserID || current.BotID != conv.BotID || json.Unmarshal([]byte(pinned), &stamp) != nil || stamp.Generation != current.Generation {
+	if current.UserID != conv.UserID || json.Unmarshal([]byte(pinned), &stamp) != nil || stamp.Generation != current.Generation {
 		return account.ErrDenied
+	}
+	if current.BotID != conv.BotID {
+		if !conv.ParentID.Valid {
+			return account.ErrDenied
+		}
+		if _, err := q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: conv.UserID, BotID: conv.BotID}); errors.Is(err, sql.ErrNoRows) {
+			return account.ErrDenied
+		} else if err != nil {
+			return err
+		}
 	}
 	if err := verifyAccountChannelBinding(ctx, q, current); err != nil {
 		return err
@@ -365,7 +379,7 @@ func (h *accountChannelHub) check(ctx context.Context, q *sqlc.Queries, conv sql
 	} else if err != nil {
 		return err
 	}
-	return account.CheckEventGrant(ctx, q, conv.UserID, conv.BotID, stamp.Model)
+	return account.CheckEventGrant(ctx, q, current.UserID, current.BotID, stamp.Model)
 }
 
 // webhook routes each verified callback to one account's active platform binding.
@@ -619,7 +633,7 @@ func (r *accountChannelRuntime) canSend(ctx context.Context, runtime, id string)
 		if err != nil || ok {
 			return ok, err
 		}
-		if row.Kind != "proactive" || row.Status != "pending" || runtime != r.binding.RuntimeID || row.BotID != r.binding.BotID {
+		if (row.Kind != "proactive" && row.Kind != "file") || row.Status != "pending" || runtime != r.binding.RuntimeID || row.BotID != r.binding.BotID {
 			return false, nil
 		}
 		conv, err := r.hub.q.GetSession(ctx, row.SessionID)

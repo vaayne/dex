@@ -593,6 +593,17 @@ func (c *Chat) StartupCatalog(ctx context.Context) error {
 	return c.configureProvidersMode(ctx, true)
 }
 
+// AvailableModels returns the configured model catalog for this account with capabilities and thinking levels.
+func (c *Chat) AvailableModels(ctx context.Context) ([]engine.ModelInfo, error) {
+	c.mu.Lock()
+	if err := c.configureProviders(ctx); err != nil {
+		c.mu.Unlock()
+		return nil, err
+	}
+	c.mu.Unlock()
+	return c.bots.Catalog.Available(ctx)
+}
+
 // ExtensionInfo returns the skill and MCP server names configured for one Bot workspace.
 func (c *Chat) ExtensionInfo(ctx context.Context, botID string) (engine.ExtensionInfo, error) {
 	runtime, err := c.q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: c.user, BotID: botID})
