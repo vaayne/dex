@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
@@ -18,20 +18,31 @@ export function QuickAddTask({
   bots,
   selectionActive = false,
   withDialog = false,
+  initialNewTask,
+  onInitialNewTaskConsumed,
   onCreated,
 }: {
   bot?: string;
   bots: Bot[];
   selectionActive?: boolean;
   withDialog?: boolean;
+  initialNewTask?: "ephemeral";
+  onInitialNewTaskConsumed?: () => void;
   onCreated?: () => void;
 }) {
   const [title, setTitle] = useState("");
   const [selected, setSelected] = useState("");
-  const [dialog, setDialog] = useState(false);
+  const [dialog, setDialog] = useState(() => Boolean(withDialog && initialNewTask));
+  const [initialEphemeral, setInitialEphemeral] = useState(() => initialNewTask === "ephemeral");
   const trigger = useRef<HTMLButtonElement>(null);
   const client = useQueryClient();
   const assigneeBotId = selected || bots.find((item) => item.id === bot)?.id || bots[0]?.id || "";
+
+  useEffect(() => {
+    if (!withDialog || !initialNewTask) return;
+
+    onInitialNewTaskConsumed?.();
+  }, [withDialog, initialNewTask, onInitialNewTaskConsumed]);
 
   const create = useMutation({
     mutationFn: (body: TaskCreate) => createTask({ body, throwOnError: true }),
@@ -119,12 +130,14 @@ export function QuickAddTask({
           bots={bots}
           initialTitle={title}
           initialAssignee={assigneeBotId}
+          initialEphemeral={initialEphemeral}
           pending={create.isPending}
           error={create.error}
           finalFocus={trigger}
           onClose={() => {
             create.reset();
             setDialog(false);
+            setInitialEphemeral(false);
           }}
           onSubmit={submit}
         />
@@ -144,6 +157,7 @@ function NewTaskDialog({
   bots,
   initialTitle,
   initialAssignee,
+  initialEphemeral = false,
   pending,
   error,
   finalFocus,
@@ -153,6 +167,7 @@ function NewTaskDialog({
   bots: Bot[];
   initialTitle: string;
   initialAssignee: string;
+  initialEphemeral?: boolean;
   pending: boolean;
   error: unknown;
   finalFocus: React.RefObject<HTMLButtonElement | null>;
@@ -163,7 +178,7 @@ function NewTaskDialog({
   const [title, setTitle] = useState(initialTitle);
   const [selected, setAssignee] = useState(initialAssignee);
   const assigneeBotId = bots.find((bot) => bot.id === selected)?.id ?? bots[0]?.id ?? "";
-  const [enabled, setEnabled] = useState(false);
+  const [enabled, setEnabled] = useState(initialEphemeral);
   const hosts = useTaskDockerHosts();
 
   const configuredHosts =

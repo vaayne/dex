@@ -55,6 +55,25 @@ func (h *handler) ConfigureDockerRunnerHost(ctx context.Context, req api.Configu
 	return api.ConfigureDockerRunnerHost200JSONResponse(*req.Body), nil
 }
 
+func (h *handler) CheckDockerRunnerHost(ctx context.Context, req api.CheckDockerRunnerHostRequestObject) (api.CheckDockerRunnerHostResponseObject, error) {
+	service, err := h.dockerRunners()
+	if err != nil {
+		return nil, err
+	}
+	res, err := service.CheckHost(ctx, req.RunnerId)
+	if err != nil {
+		return nil, err
+	}
+	return api.CheckDockerRunnerHost200JSONResponse{
+		Ready:          res.Ready,
+		Online:         res.Online,
+		LinuxAgent:     res.LinuxAgent,
+		RootlessDocker: res.RootlessDocker,
+		ImagePresent:   res.ImagePresent,
+		Message:        res.Message,
+	}, nil
+}
+
 func (h *handler) CreateDockerRunner(ctx context.Context, req api.CreateDockerRunnerRequestObject) (api.CreateDockerRunnerResponseObject, error) {
 	service, err := h.dockerRunners()
 	if err != nil {

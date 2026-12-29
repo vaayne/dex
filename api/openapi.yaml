@@ -1159,6 +1159,20 @@ paths:
               schema: { $ref: "#/components/schemas/DockerRunnerHostInput" }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/settings/docker-runners/hosts/{runnerId}/check:
+    parameters:
+      - $ref: "#/components/parameters/RunnerId"
+    post:
+      operationId: checkDockerRunnerHost
+      description: Runs host-side prerequisite checks on a configured Docker host (online Linux dex-agent, rootless Docker, and pinned local image). Does not verify container callback connectivity or Task execution. Requires an authenticated Owner.
+      responses:
+        "200":
+          description: Host-side prerequisite check result.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DockerRunnerHostCheck" }
+        default: { $ref: "#/components/responses/Error" }
+
   /api/settings/docker-runners:
     get:
       operationId: listDockerRunners
@@ -6321,6 +6335,23 @@ components:
         imageId: { type: string }
         origin: { type: string }
         instanceCount: { type: integer, format: int64 }
+    DockerRunnerHostCheck:
+      type: object
+      required: [
+        ready,
+        online,
+        linuxAgent,
+        rootlessDocker,
+        imagePresent,
+        message,
+      ]
+      properties:
+        ready: { type: boolean }
+        online: { type: boolean }
+        linuxAgent: { type: boolean }
+        rootlessDocker: { type: boolean }
+        imagePresent: { type: boolean }
+        message: { type: string }
     DockerRunnerHostCandidate:
       type: object
       required: [runnerId, name]

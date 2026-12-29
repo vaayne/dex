@@ -198,7 +198,7 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
               </Panel>
             </section>
           ) : null}
-          <DockerRunners data={docker} />
+          <DockerRunners data={docker} machines={machines} />
           <div className="mt-4">
             <RunnerPreviews />
           </div>

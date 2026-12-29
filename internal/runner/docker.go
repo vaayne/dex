@@ -57,6 +57,15 @@ type DockerHost struct {
 	Online bool
 }
 
+type DockerHostCheck struct {
+	Ready          bool
+	Online         bool
+	LinuxAgent     bool
+	RootlessDocker bool
+	ImagePresent   bool
+	Message        string
+}
+
 func (d *DockerRunners) Hosts(ctx context.Context) ([]DockerHost, []sqlc.DockerHostCandidatesRow, error) {
 	hosts, err := d.q.ListDockerHosts(ctx)
 	if err != nil {
@@ -131,6 +140,73 @@ func (d *DockerRunners) Create(ctx context.Context, hostID string) (DockerInstan
 
 const dockerCreateTimeout = 90 * time.Second
 
+// CheckHost verifies whether a configured management host satisfies host-side
+// prerequisites (online Linux dex-agent, rootless Docker, pinned local image)
+// without pulling images or mutating containers. It does not prove container
+// callback connectivity to the configured HTTPS origin or first-task success.
+func (d *DockerRunners) CheckHost(ctx context.Context, hostID string) (DockerHostCheck, error) {
+	host, err := d.q.GetDockerHost(ctx, hostID)
+	if err != nil {
+		return DockerHostCheck{}, err
+	}
+	client := d.runners.online(host.RunnerID)
+	if client == nil {
+		return DockerHostCheck{
+			Message: "Host is offline. Pair the dedicated Linux machine to bring it online.",
+		}, nil
+	}
+	info := client.Info()
+	if info.OS != "linux" || !info.HasCapability(outbound.CapExecStdin) {
+		return DockerHostCheck{
+			Online:  true,
+			Message: "Management host needs the current Linux dex-agent.",
+		}, nil
+	}
+	if checkRootlessDocker(ctx, client) != nil {
+		return DockerHostCheck{
+			Online:     true,
+			LinuxAgent: true,
+			Message:    "Management host must run a dedicated rootless Docker daemon.",
+		}, nil
+	}
+	if checkLocalImage(ctx, client, host.ImageID) != nil {
+		return DockerHostCheck{
+			Online:         true,
+			LinuxAgent:     true,
+			RootlessDocker: true,
+			Message:        "Configured image ID was not found on the management host. Build it locally or update the saved ID.",
+		}, nil
+	}
+	return DockerHostCheck{
+		Ready:          true,
+		Online:         true,
+		LinuxAgent:     true,
+		RootlessDocker: true,
+		ImagePresent:   true,
+		Message:        "Host checks passed (Linux dex-agent, rootless Docker, and pinned image verified). Run a first ephemeral Task to confirm containers can reach the configured HTTPS origin.",
+	}, nil
+}
+
+func checkRootlessDocker(ctx context.Context, client *outbound.Client) error {
+	security, err := dockerCommand(ctx, client, nil, "info", "--format", "{{json .SecurityOptions}}")
+	if err != nil {
+		return err
+	}
+	var options []string
+	if err := json.Unmarshal([]byte(security), &options); err != nil || !slices.Contains(options, "name=rootless") {
+		return fmt.Errorf("%w: the management host must use rootless Docker", ErrInvalidConfig)
+	}
+	return nil
+}
+
+func checkLocalImage(ctx context.Context, client *outbound.Client, imageID string) error {
+	image, err := dockerCommand(ctx, client, nil, "image", "inspect", "--format", "{{.Id}}", imageID)
+	if err != nil || image != imageID {
+		return fmt.Errorf("%w: configured image %s is unavailable on the management host", ErrDockerUnavailable, imageID)
+	}
+	return nil
+}
+
 // create runs under mu and returns the reserved ID even if provisioning failed.
 func (d *DockerRunners) create(ctx context.Context, host sqlc.DockerRunnerHost, lease *sqlc.CreateTaskRunnerLeaseParams, workdir string) (string, error) {
 	hostID := host.RunnerID
@@ -138,17 +214,11 @@ func (d *DockerRunners) create(ctx context.Context, host sqlc.DockerRunnerHost, 
 	if err != nil {
 		return "", err
 	}
-	security, err := dockerCommand(ctx, client, nil, "info", "--format", "{{json .SecurityOptions}}")
-	if err != nil {
+	if err := checkRootlessDocker(ctx, client); err != nil {
 		return "", err
 	}
-	var options []string
-	if err := json.Unmarshal([]byte(security), &options); err != nil || !slices.Contains(options, "name=rootless") {
-		return "", fmt.Errorf("%w: the management host must use rootless Docker", ErrInvalidConfig)
-	}
-	image, err := dockerCommand(ctx, client, nil, "image", "inspect", "--format", "{{.Id}}", host.ImageID)
-	if err != nil || image != host.ImageID {
-		return "", fmt.Errorf("%w: configured image %s is unavailable on the management host", ErrDockerUnavailable, host.ImageID)
+	if err := checkLocalImage(ctx, client, host.ImageID); err != nil {
+		return "", err
 	}
 	marker := uuid.NewV7().String()
 	id := dockerRunnerPrefix + strings.ReplaceAll(marker, "-", "")

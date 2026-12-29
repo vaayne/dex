@@ -22,12 +22,27 @@ image ID and never pulls an image during provisioning.
    that containers can reach. Treat any legacy Bot with access to Local or an
    equivalent control-host shell as an Owner-trusted Bot. The control process
    and Local execution can use the same OS identity.
-4. In **Settings → Runners**, save a new, dedicated HTTPS Outbound Runner.
-   Under **Docker Hosts**, choose **Configure Host**, select the Runner, and
-   enter the full image ID and HTTPS origin. Do this before issuing a pairing
-   code. Then issue the code with `POST /api/settings/runners/{runnerId}/pairing`
-   and pair the host with its own current Linux `dex-agent`.
-5. Check that the host is online in **Settings → Runners**. Set `DOCKER_HOST`
+4. In **Settings → Runners**, under **Docker Hosts**, choose **Set up Docker
+   host** (or **Add Docker host**) and follow the guided steps:
+   - Choose an unpaired HTTPS Outbound Runner or create a new dedicated Linux
+     host directly in the flow. Dex reserves the host for Docker management
+     before issuing any pairing code, and never converts an already-paired
+     ordinary machine automatically.
+   - Copy the local image build command (`mise run docker:build-runner` or
+     `mise run docker:build-runner dex`), run it on the dedicated Linux host
+     from the matching Dex checkout, and paste the full `sha256:…` image ID
+     along with the HTTPS origin that containers use to reach Dex.
+   - Save the host, then use the guided pairing step to issue and copy the
+     one-time pairing command and run it on the dedicated Linux host as the
+     rootless Docker user. No manual API calls are required.
+5. Wait for the host to come online and pass the automatic host-side check
+   (**Host checks passed**: current Linux `dex-agent`, dedicated rootless Docker
+   daemon, and pinned local image present). Host checks only verify prerequisites
+   on the Linux host; container callback to the configured HTTPS origin is
+   verified when you run your first ephemeral Task. You can also run **Check
+   host** or **Edit** later from **Settings → Runners**, or resume pairing for
+   an offline saved host with **Pair host**. Once host checks pass, use **Create
+   ephemeral task** to test your first ephemeral Task on the Board. Set `DOCKER_HOST`
    for the management agent if its Docker CLI does not use the dedicated socket
    by default. Keep the Docker CLI and its configuration under Owner control.
 
@@ -49,6 +64,7 @@ Use the following Owner endpoints under `/api/settings/docker-runners`.
 | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | `GET /hosts`                                                                             | Lists configured hosts and HTTPS Outbound Runner candidates that have never received a pairing code. |
 | `PUT /hosts/{runnerId}` with `{"imageId":"sha256:…","origin":"https://dex.example.org"}` | Configures a management host.                                                                        |
+| `POST /hosts/{runnerId}/check`                                                           | Verifies online status, current Linux `dex-agent`, rootless Docker, and pinned local image presence. |
 | `POST /` with `{"hostId":"<management-runner-id>"}`                                      | Creates the outbound Runner and its container.                                                       |
 | `GET /` or `GET /{runnerId}`                                                             | Reads the stored identity, operation phase, inspected container state and agent status.              |
 | `POST /{runnerId}/stop` or `POST /{runnerId}/start`                                      | Stops or starts the same container.                                                                  |

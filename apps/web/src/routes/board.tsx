@@ -33,15 +33,18 @@ import { cn } from "../lib/utils";
 type BoardSearchPatch = {
   bot?: string;
   q?: string;
+  newTask?: "ephemeral";
 };
 
 export function BoardPage({
   initialBot,
   initialQuery,
+  initialNewTask,
   onSearchChange,
 }: {
   initialBot?: string;
   initialQuery?: string;
+  initialNewTask?: "ephemeral";
   onSearchChange?: (patch: BoardSearchPatch) => void;
 }) {
   const { phone } = useContext(ShellContext);
@@ -306,6 +309,8 @@ export function BoardPage({
             bot={bot}
             bots={bots}
             withDialog
+            initialNewTask={initialNewTask}
+            onInitialNewTaskConsumed={() => onSearchChange?.({ newTask: undefined })}
             selectionActive={selectionActive}
           />
 

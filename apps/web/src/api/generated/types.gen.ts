@@ -1776,6 +1776,15 @@ export type DockerRunnerHost = {
     instanceCount: number;
 };
 
+export type DockerRunnerHostCheck = {
+    ready: boolean;
+    online: boolean;
+    linuxAgent: boolean;
+    rootlessDocker: boolean;
+    imagePresent: boolean;
+    message: string;
+};
+
 export type DockerRunnerHostCandidate = {
     runnerId: string;
     name: string;
@@ -5036,6 +5045,33 @@ export type ConfigureDockerRunnerHostResponses = {
 };
 
 export type ConfigureDockerRunnerHostResponse = ConfigureDockerRunnerHostResponses[keyof ConfigureDockerRunnerHostResponses];
+
+export type CheckDockerRunnerHostData = {
+    body?: never;
+    path: {
+        runnerId: string;
+    };
+    query?: never;
+    url: '/api/settings/docker-runners/hosts/{runnerId}/check';
+};
+
+export type CheckDockerRunnerHostErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type CheckDockerRunnerHostError = CheckDockerRunnerHostErrors[keyof CheckDockerRunnerHostErrors];
+
+export type CheckDockerRunnerHostResponses = {
+    /**
+     * Host-side prerequisite check result.
+     */
+    200: DockerRunnerHostCheck;
+};
+
+export type CheckDockerRunnerHostResponse = CheckDockerRunnerHostResponses[keyof CheckDockerRunnerHostResponses];
 
 export type ListDockerRunnersData = {
     body?: never;
