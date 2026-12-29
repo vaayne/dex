@@ -30,7 +30,7 @@ func TestUserUpgradesRollsBackAndKeepsTheOriginalAdmin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const legacy = 20261228190000
+	const legacy = 20261229100000
 	if _, err := p.UpTo(ctx, legacy); err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func TestUserUpgradesRollsBackAndKeepsTheOriginalAdmin(t *testing.T) {
 	assertTaskBoardRows(t, conn, "SELECT name FROM users WHERE id<>'owner'", "Member")
 }
 
-func TestLegacyAccountDraft160001To20UpgradesCleanly(t *testing.T) {
+func TestLegacyAccountDraftColdDBsUpgradeCleanly(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 
@@ -227,120 +227,164 @@ func TestLegacyAccountDraft160001To20UpgradesCleanly(t *testing.T) {
 	t.Cleanup(func() { _ = freshConn.Close() })
 	wantSchema := readNormalizedSchema(t, freshConn)
 
-	// Construct a legacy Draft migration FS matching 6289f343:
-	// - all migrations <= 20261228160000
-	// - account migrations 20261228160001..20 (without 180000/190000 triggers)
-	legacyFS := buildLegacyDraft160001FS(t)
+	variants := []struct {
+		name string
+		fs   fs.FS
+	}{
+		{name: "draft_160001", fs: buildLegacyDraftFS(t, "202612281600", false)},
+		{name: "draft_200001", fs: buildLegacyDraftFS(t, "202612282000", true)},
+	}
 
-	for _, multiUser := range []bool{false, true} {
-		name := "single_owner"
-		if multiUser {
-			name = "multi_user"
+	for _, variant := range variants {
+		for _, multiUser := range []bool{false, true} {
+			mode := "single_owner"
+			if multiUser {
+				mode = "multi_user"
+			}
+			t.Run(variant.name+"/"+mode, func(t *testing.T) {
+				t.Parallel()
+				dir := t.TempDir()
+				oldPath := filepath.Join(dir, "control.sqlite")
+				conn, err := sql.Open("sqlite", "file:"+oldPath+"?_pragma=foreign_keys(1)")
+				if err != nil {
+					t.Fatal(err)
+				}
+				p, err := goose.NewProvider(goose.DialectSQLite3, conn, variant.fs)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := p.Up(ctx); err != nil {
+					t.Fatalf("apply %s: %v", variant.name, err)
+				}
+				if _, err := conn.ExecContext(ctx, `
+					INSERT INTO bots (id, name, model_provider, model_id, instructions, main_instructions, work_instructions, owner_id, created_at)
+					VALUES ('default', 'Default Bot', '', '', 'Shared', 'Main', 'Work', 'owner', 1);
+					INSERT INTO access_token (id, token) VALUES (1, 'legacy-owner-token');
+					INSERT INTO sessions (id, user_id, bot_id, channel_key, created_at)
+					VALUES (10, 'owner', 'default', 'main', 1);
+					INSERT INTO submissions (id, user_id, session_id, content, source_key, origin, source, status, created_at)
+					VALUES ('legacy-sub', 'owner', 10, 'Keep me', 'legacy-sub', 'web', 'user', 'done', 1);
+				`); err != nil {
+					t.Fatal(err)
+				}
+				if err := account.InitializeInstallation(ctx, conn, ""); err != nil {
+					t.Fatal(err)
+				}
+				var memberToken string
+				if multiUser {
+					code, err := account.Create(ctx, conn, "owner", "Alice", "user")
+					if err != nil {
+						t.Fatal(err)
+					}
+					memberToken, err = account.Claim(ctx, conn, code)
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := conn.Close(); err != nil {
+					t.Fatal(err)
+				}
+
+				// Open cold DB with current db.Open (bridges 160001..20 or 200001..20 -> 20261229100001..20
+				// and applies any missing main migrations: 180000, 190000, 20261229100000).
+				upgraded, err := db.Open(ctx, oldPath)
+				if err != nil {
+					t.Fatalf("upgrade cold %s DB: %v", variant.name, err)
+				}
+				t.Cleanup(func() { _ = upgraded.Close() })
+
+				// 1. Exact schema parity with fresh latest DB.
+				gotSchema := readNormalizedSchema(t, upgraded)
+				if gotSchema != wantSchema {
+					t.Fatalf("upgraded %s schema differs from fresh schema", variant.name)
+				}
+
+				// 2. Single-field bot instructions merged verbatim, credentials and data preserved.
+				assertTaskBoardRows(t, upgraded, "SELECT instructions FROM bots WHERE id = 'default'", "Shared\n\nMain\n\nWork")
+				if owner, err := account.Authenticate(ctx, sqlc.New(upgraded), "legacy-owner-token"); err != nil || owner.ID != "owner" {
+					t.Fatalf("owner credential lost after upgrade: %+v, %v", owner, err)
+				}
+				if multiUser {
+					if alice, err := account.Authenticate(ctx, sqlc.New(upgraded), memberToken); err != nil || alice.Name != "Alice" {
+						t.Fatalf("member credential lost after upgrade: %+v, %v", alice, err)
+					}
+				}
+				assertTaskBoardRows(t, upgraded, "SELECT content FROM submissions WHERE id = 'legacy-sub'", "Keep me")
+
+				// 3. Version ordering in goose_db_version has 180000, 190000, 20261229100000 before 20261229100001..20.
+				assertTaskBoardRows(t, upgraded, `
+					SELECT CAST(version_id AS TEXT)
+					FROM goose_db_version
+					WHERE is_applied = 1 AND version_id >= 20261228180000
+					ORDER BY id
+				`,
+					"20261228180000", "20261228190000", "20261229100000",
+					"20261229100001", "20261229100002", "20261229100003", "20261229100004", "20261229100005",
+					"20261229100006", "20261229100007", "20261229100008", "20261229100009", "20261229100010",
+					"20261229100011", "20261229100012", "20261229100013", "20261229100014", "20261229100015",
+					"20261229100016", "20261229100017", "20261229100018", "20261229100019", "20261229100020",
+				)
+
+				// 4. Both 180000/190000 triggers actively enforce admission, and 4 ephemeral FKs enforce.
+				if _, err := upgraded.ExecContext(ctx, `
+					INSERT INTO runners (id, name, kind, owner_id, created_at, updated_at)
+					VALUES ('docker-host', 'Host', 'runner', 'owner', 1, 1),
+					       ('docker-0123456789abcdef0123456789abcdef', 'Ready', 'runner', 'owner', 1, 1),
+					       ('docker-fedcba9876543210fedcba9876543210', 'Creating', 'runner', 'owner', 1, 1);
+					INSERT INTO docker_runner_hosts (runner_id, image_id, origin) VALUES ('docker-host', 'sha256:x', 'https://dex.example');
+					INSERT INTO docker_runners (runner_id, host_id, marker, container_id, phase)
+					VALUES ('docker-0123456789abcdef0123456789abcdef', 'docker-host', 'm1', 'c1', 'ready'),
+					       ('docker-fedcba9876543210fedcba9876543210', 'docker-host', 'm2', '', 'creating');
+					INSERT INTO sessions (id, user_id, bot_id, channel_key, created_at, runner_id)
+					VALUES (11, 'owner', 'default', 'chat:creating', 1, 'docker-fedcba9876543210fedcba9876543210'),
+					       (12, 'owner', 'default', 'chat:unauth', 1, 'docker-0123456789abcdef0123456789abcdef');
+					INSERT INTO tasks (id, user_id, number, title, status, assignee_bot_id, creator_kind, creator_id, created_at, updated_at, responsible_session_id, generation)
+					VALUES ('task-eph', 'owner', 1, 'Ephemeral', 'in_progress', 'default', 'owner', '', 1, 1, 10, 1);
+					INSERT INTO task_runner_leases (runner_id, task_id, generation)
+					VALUES ('docker-0123456789abcdef0123456789abcdef', 'task-eph', 1);
+				`); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := upgraded.ExecContext(ctx, `
+					INSERT INTO submissions (id, user_id, session_id, content, source_key, origin, source, status, created_at)
+					VALUES ('blocked-docker', 'owner', 11, 'blocked', 'blocked-docker', 'web', 'user', 'pending', 1);
+				`); err == nil || !strings.Contains(err.Error(), "managed Docker Runner is unavailable") {
+					t.Fatalf("check_docker_runner_submission did not fire after %s upgrade: %v", variant.name, err)
+				}
+				if _, err := upgraded.ExecContext(ctx, `
+					INSERT INTO submissions (id, user_id, session_id, content, source_key, origin, source, status, created_at)
+					VALUES ('blocked-task-runner', 'owner', 12, 'blocked', 'blocked-task-runner', 'web', 'user', 'pending', 1);
+				`); err == nil || !strings.Contains(err.Error(), "Task Runner Session is not authorized") {
+					t.Fatalf("check_task_runner_submission did not fire after %s upgrade: %v", variant.name, err)
+				}
+				for name, stmt := range map[string]string{
+					"task_ephemeral_configs":    `INSERT INTO task_ephemeral_configs (task_id, workdir) VALUES ('missing-task', '/home/dex/workspace')`,
+					"task_runner_leases":        `INSERT INTO task_runner_leases (runner_id, task_id, generation) VALUES ('missing-runner', 'task-eph', 2)`,
+					"task_runner_collaborators": `INSERT INTO task_runner_collaborators (task_id, bot_id, created_at) VALUES ('missing-task', 'default', 2)`,
+					"task_runner_sessions":      `INSERT INTO task_runner_sessions (task_id, generation, session_id, bot_id) VALUES ('task-eph', 1, 999999, 'default')`,
+				} {
+					if _, err := upgraded.ExecContext(ctx, stmt); err == nil || !strings.Contains(err.Error(), "FOREIGN KEY constraint failed") {
+						t.Fatalf("%s: %s foreign key not enforced: %v", variant.name, name, err)
+					}
+				}
+
+				// 5. Multi-user upgraded DB still blocks rollback; single-owner allows rollback to 20261229100000.
+				curProvider, err := goose.NewProvider(goose.DialectSQLite3, upgraded, migrationFS(t, func(string) bool { return true }))
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, downErr := curProvider.DownTo(ctx, 20261229100000)
+				if multiUser {
+					if downErr == nil || !strings.Contains(downErr.Error(), "CHECK constraint failed") {
+						t.Fatalf("multi-user upgraded %s DB should block rollback: %v", variant.name, downErr)
+					}
+				} else {
+					if downErr != nil {
+						t.Fatalf("single-owner upgraded %s DB rollback failed: %v", variant.name, downErr)
+					}
+				}
+			})
 		}
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			dir := t.TempDir()
-			oldPath := filepath.Join(dir, "control.sqlite")
-			conn, err := sql.Open("sqlite", "file:"+oldPath+"?_pragma=foreign_keys(1)")
-			if err != nil {
-				t.Fatal(err)
-			}
-			p, err := goose.NewProvider(goose.DialectSQLite3, conn, legacyFS)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := p.Up(ctx); err != nil {
-				t.Fatalf("apply legacy 160001..20: %v", err)
-			}
-			if _, err := conn.ExecContext(ctx, `
-				INSERT INTO bots (id, name, model_provider, model_id, owner_id, created_at)
-				VALUES ('default', 'Default Bot', '', '', 'owner', 1);
-				INSERT INTO access_token (id, token) VALUES (1, 'legacy-owner-token');
-				INSERT INTO sessions (id, user_id, bot_id, channel_key, created_at)
-				VALUES (10, 'owner', 'default', 'main', 1);
-				INSERT INTO submissions (id, user_id, session_id, content, source_key, origin, source, status, created_at)
-				VALUES ('legacy-sub', 'owner', 10, 'Keep me', 'legacy-sub', 'web', 'user', 'done', 1);
-			`); err != nil {
-				t.Fatal(err)
-			}
-			if err := account.InitializeInstallation(ctx, conn, ""); err != nil {
-				t.Fatal(err)
-			}
-			var memberToken string
-			if multiUser {
-				code, err := account.Create(ctx, conn, "owner", "Alice", "user")
-				if err != nil {
-					t.Fatal(err)
-				}
-				memberToken, err = account.Claim(ctx, conn, code)
-				if err != nil {
-					t.Fatal(err)
-				}
-			}
-			if err := conn.Close(); err != nil {
-				t.Fatal(err)
-			}
-
-			// Open cold DB with current db.Open (bridges 160001..20 -> 200001..20 and applies 180000 & 190000).
-			upgraded, err := db.Open(ctx, oldPath)
-			if err != nil {
-				t.Fatalf("upgrade cold legacy Draft DB: %v", err)
-			}
-			t.Cleanup(func() { _ = upgraded.Close() })
-
-			// 1. Exact schema parity with fresh latest DB.
-			gotSchema := readNormalizedSchema(t, upgraded)
-			if gotSchema != wantSchema {
-				t.Fatalf("upgraded legacy Draft schema differs from fresh schema")
-			}
-
-			// 2. Credentials and data preserved.
-			if owner, err := account.Authenticate(ctx, sqlc.New(upgraded), "legacy-owner-token"); err != nil || owner.ID != "owner" {
-				t.Fatalf("owner credential lost after upgrade: %+v, %v", owner, err)
-			}
-			if multiUser {
-				if alice, err := account.Authenticate(ctx, sqlc.New(upgraded), memberToken); err != nil || alice.Name != "Alice" {
-					t.Fatalf("member credential lost after upgrade: %+v, %v", alice, err)
-				}
-			}
-			assertTaskBoardRows(t, upgraded, "SELECT content FROM submissions WHERE id = 'legacy-sub'", "Keep me")
-
-			// 3. Both 180000/190000 triggers actively enforce admission.
-			if _, err := upgraded.ExecContext(ctx, `
-				INSERT INTO runners (id, name, kind, owner_id, created_at, updated_at)
-				VALUES ('docker-host', 'Host', 'runner', 'owner', 1, 1),
-				       ('docker-fedcba9876543210fedcba9876543210', 'Creating', 'runner', 'owner', 1, 1);
-				INSERT INTO docker_runner_hosts (runner_id, image_id, origin) VALUES ('docker-host', 'sha256:x', 'https://dex.example');
-				INSERT INTO docker_runners (runner_id, host_id, marker, container_id, phase)
-				VALUES ('docker-fedcba9876543210fedcba9876543210', 'docker-host', 'm', '', 'creating');
-				INSERT INTO sessions (id, user_id, bot_id, channel_key, created_at, runner_id)
-				VALUES (11, 'owner', 'default', 'chat:creating', 1, 'docker-fedcba9876543210fedcba9876543210');
-			`); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := upgraded.ExecContext(ctx, `
-				INSERT INTO submissions (id, user_id, session_id, content, source_key, origin, source, status, created_at)
-				VALUES ('blocked-docker', 'owner', 11, 'blocked', 'blocked-docker', 'web', 'user', 'pending', 1);
-			`); err == nil || !strings.Contains(err.Error(), "managed Docker Runner is unavailable") {
-				t.Fatalf("check_docker_runner_submission did not fire after legacy upgrade: %v", err)
-			}
-
-			// 4. Multi-user upgraded DB still blocks rollback; single-owner allows rollback.
-			curProvider, err := goose.NewProvider(goose.DialectSQLite3, upgraded, migrationFS(t, func(string) bool { return true }))
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, downErr := curProvider.DownTo(ctx, 20261228190000)
-			if multiUser {
-				if downErr == nil || !strings.Contains(downErr.Error(), "CHECK constraint failed") {
-					t.Fatalf("multi-user upgraded Draft DB should block rollback: %v", downErr)
-				}
-			} else {
-				if downErr != nil {
-					t.Fatalf("single-owner upgraded Draft DB rollback failed: %v", downErr)
-				}
-			}
-		})
 	}
 }
 
@@ -370,11 +414,8 @@ func readNormalizedSchema(t *testing.T, conn *sql.DB) string {
 	return b.String()
 }
 
-func buildLegacyDraft160001FS(t *testing.T) fs.FS {
+func buildLegacyDraftFS(t *testing.T, accountPrefix string, includeDockerAndTask bool) fs.FS {
 	t.Helper()
-	if dir := os.Getenv("DEX_LEGACY_DRAFT_MIGRATIONS_DIR"); dir != "" {
-		return os.DirFS(dir)
-	}
 	all := migrationFS(t, func(string) bool { return true })
 	entries, err := fs.ReadDir(all, ".")
 	if err != nil {
@@ -383,32 +424,37 @@ func buildLegacyDraft160001FS(t *testing.T) fs.FS {
 	out := fstest.MapFS{}
 	for _, entry := range entries {
 		name := entry.Name()
-		if strings.HasPrefix(name, "20261228180000_") || strings.HasPrefix(name, "20261228190000_") {
+		if strings.HasPrefix(name, "20261229100000_") {
+			continue
+		}
+		if !includeDockerAndTask && (strings.HasPrefix(name, "20261228180000_") || strings.HasPrefix(name, "20261228190000_")) {
 			continue
 		}
 		data, err := fs.ReadFile(all, name)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if rest, ok := strings.CutPrefix(name, "202612282000"); ok {
-			name = "202612281600" + rest
-			// Legacy 160002/160013 ran before 180000/190000 existed, so they had no Docker triggers.
-			text := string(data)
-			text = strings.ReplaceAll(text, "DROP TRIGGER check_docker_runner_submission;\nDROP TRIGGER check_task_runner_submission;\n", "")
-			for _, trig := range []string{"check_docker_runner_submission", "check_task_runner_submission"} {
-				for {
-					start := strings.Index(text, "-- +goose StatementBegin\nCREATE TRIGGER "+trig)
-					if start < 0 {
-						break
+		if rest, ok := strings.CutPrefix(name, "202612291000"); ok {
+			name = accountPrefix + rest
+			if !includeDockerAndTask {
+				// Legacy 160002/160013 ran before 180000/190000 existed, so they had no Docker triggers.
+				text := string(data)
+				text = strings.ReplaceAll(text, "DROP TRIGGER check_docker_runner_submission;\nDROP TRIGGER check_task_runner_submission;\n", "")
+				for _, trig := range []string{"check_docker_runner_submission", "check_task_runner_submission"} {
+					for {
+						start := strings.Index(text, "-- +goose StatementBegin\nCREATE TRIGGER "+trig)
+						if start < 0 {
+							break
+						}
+						end := strings.Index(text[start:], "-- +goose StatementEnd\n")
+						if end < 0 {
+							t.Fatalf("unterminated trigger block %s in %s", trig, name)
+						}
+						text = text[:start] + text[start+end+len("-- +goose StatementEnd\n"):]
 					}
-					end := strings.Index(text[start:], "-- +goose StatementEnd\n")
-					if end < 0 {
-						t.Fatalf("unterminated trigger block %s in %s", trig, name)
-					}
-					text = text[:start] + text[start+end+len("-- +goose StatementEnd\n"):]
 				}
+				data = []byte(text)
 			}
-			data = []byte(text)
 		}
 		out[name] = &fstest.MapFile{Data: data}
 	}

@@ -28,8 +28,8 @@ func TestUserCannotDowngradeRunnerLocationsWithAnotherAccount(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			const before = 20261228200017
-			const after = 20261228200018
+			const before = 20261229100017
+			const after = 20261229100018
 			if _, err := p.UpTo(ctx, before); err != nil {
 				t.Fatal(err)
 			}

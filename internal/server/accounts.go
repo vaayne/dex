@@ -26,6 +26,8 @@ type accountTokenKey struct{}
 // Only explicitly scoped routes can reach the API in account mode.
 func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 	small := http.MaxBytesHandler(mux, 256<<10)
+	// Bot instructions hold up to 3 merged 32000-character sections plus separators and JSON overhead.
+	botSettings := http.MaxBytesHandler(mux, 1<<20)
 	uploads := http.MaxBytesHandler(mux, upload.MaxSize+64<<10)
 	avatars := http.MaxBytesHandler(mux, bot.AvatarMaxSize+64<<10)
 	integrationRequests := http.MaxBytesHandler(mux, 2<<20)
@@ -250,8 +252,11 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 			"POST /api/bots/{botId}/sessions/{sessionId}/cli-tasks/{taskId}/stop",
 			"GET /api/bots/{botId}/sessions/{sessionId}", "GET /api/bots/{botId}/sessions/{sessionId}/history",
 			"GET /api/bots/{botId}/sessions/{sessionId}/events", "PATCH /api/bots/{botId}/sessions/{sessionId}/settings", "PUT /api/bots/{botId}/sessions/{sessionId}/settings", "POST /api/bots/{botId}/sessions/{sessionId}/messages":
-			if pattern == "POST /api/bots/{botId}/uploads" {
+			switch pattern {
+			case "POST /api/bots/{botId}/uploads":
 				limited = uploads
+			case "POST /api/bots", "PUT /api/bots/{botId}":
+				limited = botSettings
 			}
 			if h.AccountChat == nil {
 				writeError(w, http.StatusForbidden, "chat unavailable")

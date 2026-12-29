@@ -295,11 +295,7 @@ func (c *Chat) submitAccountInput(ctx context.Context, delivery sqlc.Session, in
 	}
 	input.TaskAttention = auth.TaskAttention != ""
 	if input.Instructions == "" {
-		extra := bot.WorkInstructions
-		if input.TaskAttention || delivery.ChannelKey == session.MainKey {
-			extra = bot.MainInstructions
-		}
-		input.Instructions = strings.TrimSpace(bot.Instructions + "\n" + extra)
+		input.Instructions = bot.Instructions
 	}
 	input.ChatGrant = grant
 	return c.bots.Submit(ctx, ref, input)

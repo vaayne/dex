@@ -102,7 +102,7 @@ function Bot({ settings }: { settings: Settings }) {
         </p>
       </div>
       <div id="instructions">
-        <Section title="Instructions" caption="From the next message, Main and Work add to Shared.">
+        <Section title="Instructions" caption="Applies to all sessions of this Bot from the next message.">
           <Panel className="p-1">
             <InstructionsEditor saved={settings.bot} />
           </Panel>

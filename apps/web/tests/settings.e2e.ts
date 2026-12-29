@@ -156,9 +156,8 @@ test("keeps all Settings pages available in a narrow browser", async ({ app, bro
 
 test("uses the single-page Bot settings profile and unified Secrets", async ({ app, browser, screen }) => {
   await app.open("/b/default/bot#instructions");
-  await expect(screen.getByRole("textbox", "Shared instructions")).toBeVisible();
-  await expect(screen.getByRole("textbox", "Main instructions")).toBeVisible();
-  await expect(screen.getByRole("textbox", "Work instructions")).toBeVisible();
+  await expect(screen.getByRole("textbox", "Instructions", { exact: true })).toBeVisible();
+  await expect(browser.locator("#instructions textarea")).toHaveCount(1);
   const general = new URL(await browser.url());
 
   expect(general.pathname).toBe("/b/default/bot");

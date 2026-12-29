@@ -198,6 +198,9 @@ func parseMessageInput(in api.MessageInput) (session.Message, error) {
 
 func (h *handler) CreateBotSession(ctx context.Context, req api.CreateBotSessionRequestObject) (api.CreateBotSessionResponseObject, error) {
 	if user := accountID(ctx); user != "" {
+		if _, err := sqlc.New(h.AccountDB).HistoryWorkspace(ctx, sqlc.HistoryWorkspaceParams{UserID: user, BotID: req.BotId}); err != nil {
+			return nil, err
+		}
 		chat, err := h.AccountChat(user)
 		if err != nil {
 			return nil, err

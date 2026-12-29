@@ -32,7 +32,7 @@ import (
 func accountBot(b sqlc.Bot, user string) api.Bot {
 	out := api.Bot{ID: b.ID, Name: b.Name, Avatar: b.Avatar}
 	if b.OwnerID == user {
-		out.Instructions, out.MainInstructions, out.WorkInstructions = b.Instructions, b.MainInstructions, b.WorkInstructions
+		out.Instructions = b.Instructions
 		out.Provider, out.ModelID = b.ModelProvider, b.ModelID
 		out.FallbackProvider, out.FallbackModelID = b.FallbackProvider, b.FallbackModelID
 		out.ThinkingLevel = b.ThinkingLevel
@@ -83,11 +83,14 @@ func (h *accountHandler) CreateBot(ctx context.Context, req api.CreateBotRequest
 			}
 		}
 	}
+	if modelID == "" && fallbackModel.Valid && fallbackModel.String != "" {
+		return nil, errInvalid
+	}
 	row, err := q.AddAccountBot(ctx, sqlc.AddAccountBotParams{
 		ID: uuid.NewV7().String(), OwnerID: user, Name: strings.TrimSpace(b.Name), Avatar: avatar,
 		ModelProvider: modelProvider, ModelID: modelID, ThinkingLevel: thinking,
-		Instructions: deref(b.Instructions), MainInstructions: deref(b.MainInstructions), WorkInstructions: deref(b.WorkInstructions),
-		CreatedAt: time.Now().UnixMilli(), FallbackProvider: fallbackProvider, FallbackModelID: fallbackModel,
+		Instructions: deref(b.Instructions),
+		CreatedAt:    time.Now().UnixMilli(), FallbackProvider: fallbackProvider, FallbackModelID: fallbackModel,
 	})
 	if err != nil {
 		return nil, err
@@ -329,10 +332,10 @@ func (h *accountHandler) UpdateBot(ctx context.Context, req api.UpdateBotRequest
 	}
 	row, err := q.EditAccountBot(ctx, sqlc.EditAccountBotParams{
 		ID: req.BotId, UserID: user, Name: strings.TrimSpace(b.Name), Provider: b.Provider, Model: b.ModelId,
-		Avatar:       avatar,
-		Instructions: nullableText(b.Instructions), MainInstructions: nullableText(b.MainInstructions),
-		WorkInstructions: nullableText(b.WorkInstructions), FallbackProvider: deref(b.FallbackProvider),
-		FallbackModelID: deref(b.FallbackModelId), ThinkingLevel: thinking,
+		Avatar:           avatar,
+		Instructions:     nullableText(b.Instructions),
+		FallbackProvider: deref(b.FallbackProvider),
+		FallbackModelID:  deref(b.FallbackModelId), ThinkingLevel: thinking,
 		SetContextWindow: len(b.ContextWindow) != 0, ContextWindow: window,
 		SetWorkdir: setWorkdir, RunnerID: runnerID, Cwd: cwd,
 	})

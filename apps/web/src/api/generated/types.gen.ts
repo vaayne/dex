@@ -2060,14 +2060,6 @@ export type Bot = {
      */
     avatar?: string;
     /**
-     * Additional instructions for Main. Omit to keep the value.
-     */
-    mainInstructions?: string;
-    /**
-     * Additional instructions for work sessions. Omit to keep the value.
-     */
-    workInstructions?: string;
-    /**
      * The Runner and working directory of the Bot. An empty path uses the Bot workspace of the Runner.
      */
     workdir: Workdir;
@@ -2093,19 +2085,14 @@ export type BotInput = {
      * Empty when no fallback model is chosen. Needs a model.
      */
     fallbackModelId?: string;
+    /**
+     * Bot instructions. Omit to keep the value. Empty clears them.
+     */
     instructions?: string;
     /**
      * Bot avatar. Empty uses the default Bloub avatar (orange plush squircle for the default Bot, else a Bloub preset picked by hashing the Bot ID). bloub:plush:<shape>:<color> or bloub:flat:<shape>:<color> selects a built-in Bloub avatar. upload selects an uploaded image; PUT /api/bots/{botId}/avatar-image stores it.
      */
     avatar?: string;
-    /**
-     * Additional instructions for Main. Omit to keep the value.
-     */
-    mainInstructions?: string;
-    /**
-     * Additional instructions for work sessions. Omit to keep the value.
-     */
-    workInstructions?: string;
     /**
      * The Runner and working directory of the Bot. Omitted keeps the saved workdir. An unchanged workdir is kept without opening its Runner; a changed path must exist on that Runner. Empty path uses the Bot workspace.
      */
@@ -2133,14 +2120,6 @@ export type CreateBotInput = {
      */
     fallbackModelId?: string;
     instructions?: string;
-    /**
-     * Additional instructions for Main. Omit to keep the value.
-     */
-    mainInstructions?: string;
-    /**
-     * Additional instructions for work sessions. Omit to keep the value.
-     */
-    workInstructions?: string;
     /**
      * Bot avatar. Empty uses the default Bloub avatar. bloub:plush:<shape>:<color> or bloub:flat:<shape>:<color> selects a built-in Bloub avatar. upload is refused here; store an image with PUT /api/bots/{botId}/avatar-image after creating the Bot.
      */
@@ -2995,14 +2974,6 @@ export type BotWritable = {
      * Bot avatar. Empty uses the default Bloub avatar (orange plush squircle for the default Bot, else a Bloub preset picked by hashing the Bot ID). bloub:plush:<shape>:<color> or bloub:flat:<shape>:<color> selects a built-in Bloub avatar. upload selects an uploaded image; PUT /api/bots/{botId}/avatar-image stores it.
      */
     avatar?: string;
-    /**
-     * Additional instructions for Main. Omit to keep the value.
-     */
-    mainInstructions?: string;
-    /**
-     * Additional instructions for work sessions. Omit to keep the value.
-     */
-    workInstructions?: string;
     /**
      * The Runner and working directory of the Bot. An empty path uses the Bot workspace of the Runner.
      */

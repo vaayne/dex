@@ -29,13 +29,23 @@ func accountID(ctx context.Context) string {
 }
 
 func (h *accountHandler) ListBots(ctx context.Context, _ api.ListBotsRequestObject) (api.ListBotsResponseObject, error) {
-	rows, err := sqlc.New(h.AccountDB).VisibleBots(ctx, accountID(ctx))
+	user := accountID(ctx)
+	rows, err := sqlc.New(h.AccountDB).VisibleBots(ctx, user)
 	if err != nil {
 		return nil, err
 	}
 	out := api.ListBots200JSONResponse{Bots: []api.Bot{}}
 	for _, b := range rows {
 		view := api.Bot{ID: b.ID, Name: b.Name, Avatar: b.Avatar, Provider: b.ModelProvider, ModelID: b.ModelID}
+		if b.OwnerID == user {
+			view.Instructions = b.Instructions
+			view.FallbackProvider, view.FallbackModelID = b.FallbackProvider, b.FallbackModelID
+			view.ThinkingLevel = b.ThinkingLevel
+			view.Workdir = bot.Workdir{RunnerID: b.RunnerID, Path: b.Cwd}
+			if b.ContextWindow.Valid {
+				view.ContextWindow = new(int(b.ContextWindow.Int64))
+			}
+		}
 		if b.MainSessionID != 0 {
 			view.Activity = &bot.Activity{MainSessionID: b.MainSessionID}
 		}
@@ -229,6 +239,9 @@ func (h *accountHandler) saveModel(ctx context.Context, req api.SetSessionSettin
 		return api.Session{}, err
 	}
 	if n != 1 {
+		if _, checkErr := q.AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{UserID: user, BotID: req.BotId, SessionID: req.SessionId}); errors.Is(checkErr, sql.ErrNoRows) {
+			return api.Session{}, sql.ErrNoRows
+		}
 		return api.Session{}, account.ErrDenied
 	}
 	if err := tx.Commit(); err != nil {

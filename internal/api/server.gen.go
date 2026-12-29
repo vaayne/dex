@@ -2020,10 +2020,9 @@ type BotInput struct {
 	// FallbackModelId Empty when no fallback model is chosen. Needs a model.
 	FallbackModelId  *string `json:"fallbackModelId,omitempty"`
 	FallbackProvider *string `json:"fallbackProvider,omitempty"`
-	Instructions     *string `json:"instructions,omitempty"`
 
-	// MainInstructions Additional instructions for Main. Omit to keep the value.
-	MainInstructions *string `json:"mainInstructions,omitempty"`
+	// Instructions Bot instructions. Omit to keep the value. Empty clears them.
+	Instructions *string `json:"instructions,omitempty"`
 
 	// ModelId Empty when no model is chosen.
 	ModelId string `json:"modelId"`
@@ -2034,9 +2033,6 @@ type BotInput struct {
 
 	// ThinkingLevel An empty value uses the model default. Off explicitly disables thinking when supported.
 	ThinkingLevel *ThinkingLevel `json:"thinkingLevel,omitempty"`
-
-	// WorkInstructions Additional instructions for work sessions. Omit to keep the value.
-	WorkInstructions *string `json:"workInstructions,omitempty"`
 
 	// Workdir The Runner and working directory of the Bot. Omitted keeps the saved workdir. An unchanged workdir is kept without opening its Runner; a changed path must exist on that Runner. Empty path uses the Bot workspace.
 	Workdir jsontext.Value `json:"workdir,omitempty"`
@@ -2262,9 +2258,6 @@ type CreateBotInput struct {
 	FallbackProvider *string `json:"fallbackProvider,omitempty"`
 	Instructions     *string `json:"instructions,omitempty"`
 
-	// MainInstructions Additional instructions for Main. Omit to keep the value.
-	MainInstructions *string `json:"mainInstructions,omitempty"`
-
 	// ModelId Omitted copies the default bot's model. Empty chooses no model.
 	ModelId *string `json:"modelId,omitempty"`
 
@@ -2274,9 +2267,6 @@ type CreateBotInput struct {
 
 	// ThinkingLevel An empty value uses the model default. Off explicitly disables thinking when supported.
 	ThinkingLevel *ThinkingLevel `json:"thinkingLevel,omitempty"`
-
-	// WorkInstructions Additional instructions for work sessions. Omit to keep the value.
-	WorkInstructions *string `json:"workInstructions,omitempty"`
 }
 
 // CreateEventSubscriptionInput defines model for CreateEventSubscriptionInput.

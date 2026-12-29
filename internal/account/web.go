@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
-	"strings"
 
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
@@ -123,7 +122,7 @@ func (c *Chat) PinWeb(ctx context.Context, q *sqlc.Queries, s sqlc.Session, id s
 	if err != nil {
 		return session.AccountWebGrant{}, err
 	}
-	input.Instructions = strings.TrimSpace(bot.Instructions + "\n" + bot.WorkInstructions)
+	input.Instructions = bot.Instructions
 	return session.AccountWebGrant{Options: input.Options, Grant: input.ChatGrant, Task: true}, nil
 }
 

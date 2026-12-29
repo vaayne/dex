@@ -24,8 +24,8 @@ func TestUserKeepsAutomationHistoryAndCannotDowngradeWithAnotherAccount(t *testi
 			if err != nil {
 				t.Fatal(err)
 			}
-			const before = 20261228200014
-			const after = 20261228200015
+			const before = 20261229100014
+			const after = 20261229100015
 			if _, err := p.UpTo(ctx, before); err != nil {
 				t.Fatal(err)
 			}

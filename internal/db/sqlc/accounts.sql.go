@@ -97,7 +97,7 @@ const activateAccountBotAvatar = `-- name: ActivateAccountBotAvatar :one
 UPDATE bots SET avatar = 'upload'
 WHERE bots.id = ?1 AND owner_id = ?2 AND deleted_at IS NULL
   AND EXISTS (SELECT 1 FROM users WHERE users.id = ?2 AND disabled_at IS NULL)
-RETURNING id, name, model_provider, model_id, instructions, created_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, main_instructions, work_instructions, avatar, owner_id, shareable, deleted_at
+RETURNING id, name, model_provider, model_id, instructions, created_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, avatar, owner_id, shareable, deleted_at
 `
 
 type ActivateAccountBotAvatarParams struct {
@@ -123,8 +123,6 @@ func (q *Queries) ActivateAccountBotAvatar(ctx context.Context, arg ActivateAcco
 		&i.PrimaryNotificationTarget,
 		&i.Cwd,
 		&i.ThinkingLevel,
-		&i.MainInstructions,
-		&i.WorkInstructions,
 		&i.Avatar,
 		&i.OwnerID,
 		&i.Shareable,
@@ -134,20 +132,20 @@ func (q *Queries) ActivateAccountBotAvatar(ctx context.Context, arg ActivateAcco
 }
 
 const addAccountBot = `-- name: AddAccountBot :one
-INSERT INTO bots(id,name,model_provider,model_id,instructions,main_instructions,work_instructions,owner_id,created_at,
+INSERT INTO bots(id,name,model_provider,model_id,instructions,owner_id,created_at,
     thinking_level,avatar,fallback_provider,fallback_model_id,runner_id,cwd)
-VALUES(?1,?2,?3,?4,?5,?6,
-    ?7,?8,?9,
-    CASE WHEN ?4 = '' THEN '' ELSE CAST(?10 AS TEXT) END,
-    ?11,
-    coalesce(?12,(SELECT b.fallback_provider FROM users u JOIN bots b ON b.id=u.default_bot_id
-        WHERE u.id=?8 AND b.owner_id=u.id AND b.deleted_at IS NULL),''),
-    coalesce(?13,(SELECT b.fallback_model_id FROM users u JOIN bots b ON b.id=u.default_bot_id
-        WHERE u.id=?8 AND b.owner_id=u.id AND b.deleted_at IS NULL),''),
+VALUES(?1,?2,?3,?4,?5,
+    ?6,?7,
+    CASE WHEN ?4 = '' THEN '' ELSE CAST(?8 AS TEXT) END,
+    ?9,
+    coalesce(?10,(SELECT b.fallback_provider FROM users u JOIN bots b ON b.id=u.default_bot_id
+        WHERE u.id=?6 AND b.owner_id=u.id AND b.deleted_at IS NULL),''),
+    coalesce(?11,(SELECT b.fallback_model_id FROM users u JOIN bots b ON b.id=u.default_bot_id
+        WHERE u.id=?6 AND b.owner_id=u.id AND b.deleted_at IS NULL),''),
     coalesce((SELECT b.runner_id FROM users u JOIN bots b ON b.id=u.default_bot_id
-        WHERE u.id=?8 AND b.owner_id=u.id AND b.deleted_at IS NULL),''),
+        WHERE u.id=?6 AND b.owner_id=u.id AND b.deleted_at IS NULL),''),
     coalesce((SELECT b.cwd FROM users u JOIN bots b ON b.id=u.default_bot_id
-        WHERE u.id=?8 AND b.owner_id=u.id AND b.deleted_at IS NULL),'')) RETURNING id, name, model_provider, model_id, instructions, created_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, main_instructions, work_instructions, avatar, owner_id, shareable, deleted_at
+        WHERE u.id=?6 AND b.owner_id=u.id AND b.deleted_at IS NULL),'')) RETURNING id, name, model_provider, model_id, instructions, created_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, avatar, owner_id, shareable, deleted_at
 `
 
 type AddAccountBotParams struct {
@@ -156,8 +154,6 @@ type AddAccountBotParams struct {
 	ModelProvider    string `json:"model_provider"`
 	ModelID          string `json:"model_id"`
 	Instructions     string `json:"instructions"`
-	MainInstructions string `json:"main_instructions"`
-	WorkInstructions string `json:"work_instructions"`
 	OwnerID          string `json:"owner_id"`
 	CreatedAt        int64  `json:"created_at"`
 	ThinkingLevel    string `json:"thinking_level"`
@@ -173,8 +169,6 @@ func (q *Queries) AddAccountBot(ctx context.Context, arg AddAccountBotParams) (B
 		arg.ModelProvider,
 		arg.ModelID,
 		arg.Instructions,
-		arg.MainInstructions,
-		arg.WorkInstructions,
 		arg.OwnerID,
 		arg.CreatedAt,
 		arg.ThinkingLevel,
@@ -198,8 +192,6 @@ func (q *Queries) AddAccountBot(ctx context.Context, arg AddAccountBotParams) (B
 		&i.PrimaryNotificationTarget,
 		&i.Cwd,
 		&i.ThinkingLevel,
-		&i.MainInstructions,
-		&i.WorkInstructions,
 		&i.Avatar,
 		&i.OwnerID,
 		&i.Shareable,
@@ -652,13 +644,11 @@ UPDATE bots SET name=?1, model_provider=?2, model_id=?3,
             CASE WHEN model_provider=?2 AND model_id=?3 THEN thinking_level ELSE '' END)
         END,
     context_window=CASE WHEN CAST(?11 AS BOOLEAN) THEN ?12 ELSE context_window END,
-    instructions=coalesce(?13,instructions),
-    main_instructions=coalesce(?14,main_instructions),
-    work_instructions=coalesce(?15,work_instructions)
-WHERE bots.id=?16 AND bots.owner_id=?17 AND bots.deleted_at IS NULL
+    instructions=coalesce(?13,instructions)
+WHERE bots.id=?14 AND bots.owner_id=?15 AND bots.deleted_at IS NULL
 AND (NOT CAST(?5 AS BOOLEAN)
-    OR EXISTS (SELECT 1 FROM users u WHERE u.id=?17 AND u.role='admin' AND u.disabled_at IS NULL))
-RETURNING id, name, model_provider, model_id, instructions, created_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, main_instructions, work_instructions, avatar, owner_id, shareable, deleted_at
+    OR EXISTS (SELECT 1 FROM users u WHERE u.id=?15 AND u.role='admin' AND u.disabled_at IS NULL))
+RETURNING id, name, model_provider, model_id, instructions, created_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, avatar, owner_id, shareable, deleted_at
 `
 
 type EditAccountBotParams struct {
@@ -675,8 +665,6 @@ type EditAccountBotParams struct {
 	SetContextWindow bool           `json:"set_context_window"`
 	ContextWindow    sql.NullInt64  `json:"context_window"`
 	Instructions     sql.NullString `json:"instructions"`
-	MainInstructions sql.NullString `json:"main_instructions"`
-	WorkInstructions sql.NullString `json:"work_instructions"`
 	ID               string         `json:"id"`
 	UserID           string         `json:"user_id"`
 }
@@ -696,8 +684,6 @@ func (q *Queries) EditAccountBot(ctx context.Context, arg EditAccountBotParams) 
 		arg.SetContextWindow,
 		arg.ContextWindow,
 		arg.Instructions,
-		arg.MainInstructions,
-		arg.WorkInstructions,
 		arg.ID,
 		arg.UserID,
 	)
@@ -717,8 +703,6 @@ func (q *Queries) EditAccountBot(ctx context.Context, arg EditAccountBotParams) 
 		&i.PrimaryNotificationTarget,
 		&i.Cwd,
 		&i.ThinkingLevel,
-		&i.MainInstructions,
-		&i.WorkInstructions,
 		&i.Avatar,
 		&i.OwnerID,
 		&i.Shareable,
@@ -1855,7 +1839,8 @@ func (q *Queries) UnpinnedInstallationHistory(ctx context.Context, arg UnpinnedI
 }
 
 const visibleBots = `-- name: VisibleBots :many
-SELECT b.id,b.name,b.avatar, CAST(coalesce(m.id, 0) AS INTEGER) AS main_session_id,
+SELECT b.id,b.name,b.avatar,b.owner_id,b.instructions,b.thinking_level,b.fallback_provider,b.fallback_model_id,b.runner_id,b.cwd,b.context_window,
+    CAST(coalesce(m.id, 0) AS INTEGER) AS main_session_id,
     CAST(CASE WHEN m.model_provider <> '' OR m.model_id <> '' THEN m.model_provider
         WHEN b.owner_id = w.user_id THEN b.model_provider ELSE '' END AS TEXT) AS model_provider,
     CAST(CASE WHEN m.model_provider <> '' OR m.model_id <> '' THEN m.model_id
@@ -1867,12 +1852,20 @@ WHERE w.user_id=? ORDER BY b.id<>u.default_bot_id,b.name,b.id
 `
 
 type VisibleBotsRow struct {
-	ID            string `json:"id"`
-	Name          string `json:"name"`
-	Avatar        string `json:"avatar"`
-	MainSessionID int64  `json:"main_session_id"`
-	ModelProvider string `json:"model_provider"`
-	ModelID       string `json:"model_id"`
+	ID               string        `json:"id"`
+	Name             string        `json:"name"`
+	Avatar           string        `json:"avatar"`
+	OwnerID          string        `json:"owner_id"`
+	Instructions     string        `json:"instructions"`
+	ThinkingLevel    string        `json:"thinking_level"`
+	FallbackProvider string        `json:"fallback_provider"`
+	FallbackModelID  string        `json:"fallback_model_id"`
+	RunnerID         string        `json:"runner_id"`
+	Cwd              string        `json:"cwd"`
+	ContextWindow    sql.NullInt64 `json:"context_window"`
+	MainSessionID    int64         `json:"main_session_id"`
+	ModelProvider    string        `json:"model_provider"`
+	ModelID          string        `json:"model_id"`
 }
 
 func (q *Queries) VisibleBots(ctx context.Context, userID string) ([]VisibleBotsRow, error) {
@@ -1888,6 +1881,14 @@ func (q *Queries) VisibleBots(ctx context.Context, userID string) ([]VisibleBots
 			&i.ID,
 			&i.Name,
 			&i.Avatar,
+			&i.OwnerID,
+			&i.Instructions,
+			&i.ThinkingLevel,
+			&i.FallbackProvider,
+			&i.FallbackModelID,
+			&i.RunnerID,
+			&i.Cwd,
+			&i.ContextWindow,
 			&i.MainSessionID,
 			&i.ModelProvider,
 			&i.ModelID,

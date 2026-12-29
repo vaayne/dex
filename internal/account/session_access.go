@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"strings"
 	"time"
 
 	"github.com/vaayne/dex/internal/db/sqlc"
@@ -167,12 +166,8 @@ func resolveSessionInput(ctx context.Context, q *sqlc.Queries, user string, s sq
 		model = engine.ModelRef{Provider: bot.ModelProvider, ModelID: bot.ModelID}
 		thinking = bot.ThinkingLevel
 	}
-	instructions := bot.Instructions
-	if s.ChannelKey == session.MainKey {
-		instructions += "\n" + bot.MainInstructions
-	}
 	ref := engine.Ref{BotID: runtime, ID: s.ExecutionID.Int64}
-	input := engine.Input{Model: model, Instructions: strings.TrimSpace(instructions), Kind: "message", Origin: "web",
+	input := engine.Input{Model: model, Instructions: bot.Instructions, Kind: "message", Origin: "web",
 		Source: "dex:" + runtime + "/" + s.ChannelKey, ThinkingLevel: thinking}
 	return ref, input, nil
 }

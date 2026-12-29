@@ -21,16 +21,14 @@ type botWorkdir struct {
 }
 
 type apiBot struct {
-	MainInstructions string     `json:"mainInstructions,omitempty"`
-	WorkInstructions string     `json:"workInstructions,omitempty"`
-	ID               string     `json:"id"`
-	Name             string     `json:"name"`
-	Provider         string     `json:"provider"`
-	ModelID          string     `json:"modelId"`
-	ThinkingLevel    string     `json:"thinkingLevel"`
-	Instructions     string     `json:"instructions"`
-	Avatar           string     `json:"avatar"`
-	Workdir          botWorkdir `json:"workdir"`
+	ID            string     `json:"id"`
+	Name          string     `json:"name"`
+	Provider      string     `json:"provider"`
+	ModelID       string     `json:"modelId"`
+	ThinkingLevel string     `json:"thinkingLevel"`
+	Instructions  string     `json:"instructions"`
+	Avatar        string     `json:"avatar"`
+	Workdir       botWorkdir `json:"workdir"`
 }
 
 func TestUserCreatesAndValidatesBots(t *testing.T) {
@@ -312,35 +310,100 @@ func TestUserGetsNotFoundForUnknownBots(t *testing.T) {
 	}
 }
 
-func TestUserKeepsRoleInstructionsAcrossLegacyUpdates(t *testing.T) {
+func TestUserSavesAndClearsBotInstructions(t *testing.T) {
 	t.Parallel()
-	// Given a Bot with shared and role instructions.
+	// Given two Bots with distinct single instructions.
 	dir := t.TempDir()
 	d := startDex(t, dir, "")
-	input := map[string]string{"name": "Layers", "provider": "faux", "modelId": "echo", "instructions": "shared", "mainInstructions": "front", "workInstructions": "worker"}
-	var created apiBot
-	d.must(t, http.MethodPost, "/api/bots", input, &created, http.StatusCreated)
-	path := "/api/bots/" + created.ID
-	// When an older client saves the model and Dex restarts.
-	delete(input, "mainInstructions")
-	delete(input, "workInstructions")
-	input["modelId"] = "section"
-	d.must(t, http.MethodPut, path, input, nil)
+	alphaIn := map[string]string{"name": "Alpha", "provider": "faux", "modelId": "echo", "instructions": "alpha-rules"}
+	betaIn := map[string]string{"name": "Beta", "provider": "faux", "modelId": "echo", "instructions": "beta-rules"}
+	var alpha, beta apiBot
+	d.must(t, http.MethodPost, "/api/bots", alphaIn, &alpha, http.StatusCreated)
+	d.must(t, http.MethodPost, "/api/bots", betaIn, &beta, http.StatusCreated)
+	alphaPath, betaPath := "/api/bots/"+alpha.ID, "/api/bots/"+beta.ID
+
+	// When the Owner updates Alpha's instructions and Dex restarts.
+	alphaIn["instructions"] = "alpha-updated"
+	alphaIn["modelId"] = "section"
+	d.must(t, http.MethodPut, alphaPath, alphaIn, nil)
 	d.stop()
 	d = startDex(t, dir, "")
-	// Then both additions survive and the Owner can clear just one.
-	var got struct {
-		Instructions     string `json:"instructions"`
-		MainInstructions string `json:"mainInstructions"`
-		WorkInstructions string `json:"workInstructions"`
+
+	// Then Alpha keeps the updated instructions, Beta stays isolated, and clearing Alpha persists.
+	var rawAlpha map[string]any
+	d.must(t, http.MethodGet, alphaPath, nil, &rawAlpha)
+	if rawAlpha["instructions"] != "alpha-updated" {
+		t.Fatalf("alpha after restart: %+v", rawAlpha)
 	}
+	if _, hasMain := rawAlpha["mainInstructions"]; hasMain {
+		t.Fatalf("unexpected mainInstructions field: %+v", rawAlpha)
+	}
+	if _, hasWork := rawAlpha["workInstructions"]; hasWork {
+		t.Fatalf("unexpected workInstructions field: %+v", rawAlpha)
+	}
+	var gotBeta apiBot
+	d.must(t, http.MethodGet, betaPath, nil, &gotBeta)
+	if gotBeta.Instructions != "beta-rules" {
+		t.Fatalf("beta isolated after alpha update: %+v", gotBeta)
+	}
+
+	// Omitting instructions on PUT preserves the saved instructions.
+	omitted := map[string]string{"name": "Alpha", "provider": "faux", "modelId": "section"}
+	var afterOmit apiBot
+	d.must(t, http.MethodPut, alphaPath, omitted, &afterOmit)
+	if afterOmit.Instructions != "alpha-updated" {
+		t.Fatalf("after omitting instructions on PUT: %+v", afterOmit)
+	}
+
+	alphaIn["instructions"] = ""
+	var cleared apiBot
+	d.must(t, http.MethodPut, alphaPath, alphaIn, &cleared)
+	if cleared.Instructions != "" {
+		t.Fatalf("after clear: %+v", cleared)
+	}
+	d.stop()
+	d = startDex(t, dir, "")
+	d.must(t, http.MethodGet, alphaPath, nil, &cleared)
+	if cleared.Instructions != "" {
+		t.Fatalf("after clear and restart: %+v", cleared)
+	}
+}
+
+func TestUserEditsLongChineseInstructionsAndChangesModel(t *testing.T) {
+	t.Parallel()
+	// Given a Bot with three 32,000-character Chinese sections joined by blank lines (~288 KiB JSON).
+	d := startDex(t, t.TempDir(), "")
+	longText := strings.Repeat("中", 32000) + "\n\n" + strings.Repeat("文", 32000) + "\n\n" + strings.Repeat("字", 32000)
+	var created apiBot
+	d.must(t, http.MethodPost, "/api/bots", map[string]string{
+		"name": "LongCN", "provider": "faux", "modelId": "echo", "instructions": longText,
+	}, &created, http.StatusCreated)
+	if created.Instructions != longText {
+		t.Fatalf("created len=%d want %d", len(created.Instructions), len(longText))
+	}
+
+	// When the Owner edits the long instructions and then saves a model change with the full payload.
+	editedText := longText + "！"
+	path := "/api/bots/" + created.ID
+	var updated apiBot
+	d.must(t, http.MethodPut, path, map[string]string{
+		"name": "LongCN", "provider": "faux", "modelId": "echo", "instructions": editedText,
+	}, &updated)
+	if updated.Instructions != editedText {
+		t.Fatalf("updated len=%d want %d", len(updated.Instructions), len(editedText))
+	}
+	d.must(t, http.MethodPut, path, map[string]string{
+		"name": "LongCN", "provider": "faux", "modelId": "section", "instructions": editedText,
+	}, &updated)
+
+	// Then reading back preserves the full Chinese text and new model, while oversized payloads fail.
+	var got apiBot
 	d.must(t, http.MethodGet, path, nil, &got)
-	if got.Instructions != "shared" || got.MainInstructions != "front" || got.WorkInstructions != "worker" {
-		t.Fatalf("after restart: %+v", got)
+	if got.ModelID != "section" || got.Instructions != editedText {
+		t.Fatalf("read back model=%q len=%d want section/%d", got.ModelID, len(got.Instructions), len(editedText))
 	}
-	input["workInstructions"] = ""
-	d.must(t, http.MethodPut, path, input, &got)
-	if got.MainInstructions != "front" || got.WorkInstructions != "" {
-		t.Fatalf("after clear: %+v", got)
-	}
+	oversized := strings.Repeat("x", (1<<20)+1024)
+	d.must(t, http.MethodPut, path, map[string]string{
+		"name": "LongCN", "provider": "faux", "modelId": "section", "instructions": oversized,
+	}, nil, http.StatusRequestEntityTooLarge)
 }

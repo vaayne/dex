@@ -4,7 +4,7 @@ import { useMutation } from "@tanstack/react-query";
 import { saveBot } from "./bot";
 import { instructionChanges, useApp } from "./app-state";
 
-export const instructionsLimit = 32000;
+export const instructionsLimit = 96000;
 
 /** The unsaved draft differs from what the bot runs with. */
 export function instructionsDirty(draft: InstructionDraft | null, saved: InstructionDraft | undefined) {
@@ -30,14 +30,14 @@ export function useInstructions(saved: InstructionDraft) {
     },
   });
 
-  function edit(key: keyof InstructionDraft, value: string) {
-    const next = { ...draft, [key]: value };
+  function edit(value: string) {
+    const next: InstructionDraft = { ...draft, instructions: value };
 
     // A pending write can turn a return to the old value into a new edit.
-    const writing = save.isPending && save.variables[key] !== undefined;
+    const writing = save.isPending && save.variables.instructions !== undefined;
 
-    if (!writing && value === (saved[key] ?? "")) delete next[key];
-    setDraft(next);
+    if (!writing && value === (saved.instructions ?? "")) delete next.instructions;
+    setDraft(Object.keys(next).length > 0 ? next : null);
   }
 
   const changes = instructionChanges(draft, saved);

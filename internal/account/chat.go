@@ -680,7 +680,7 @@ func (c *Chat) Send(ctx context.Context, bot, requestID, text string, model engi
 	if err = c.configureProviders(ctx); err != nil {
 		return nil, err
 	}
-	opts := engine.Options{Model: model, Instructions: strings.TrimSpace(b.Instructions + "\n" + b.MainInstructions)}
+	opts := engine.Options{Model: model, Instructions: b.Instructions}
 	s, err := c.q.EnsureSession(ctx, sqlc.EnsureSessionParams{UserID: c.user, BotID: bot, ChannelKey: "main", CreatedAt: time.Now().UnixMilli()})
 	if err != nil {
 		return nil, err

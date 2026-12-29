@@ -213,7 +213,8 @@ AND (p.owner_id=u.id OR (p.shareable=1 AND EXISTS (
     SELECT 1 FROM resource_grants g WHERE g.kind='provider' AND g.resource_id=p.id AND g.user_id=u.id AND g.revoked_at IS NULL)));
 
 -- name: VisibleBots :many
-SELECT b.id,b.name,b.avatar, CAST(coalesce(m.id, 0) AS INTEGER) AS main_session_id,
+SELECT b.id,b.name,b.avatar,b.owner_id,b.instructions,b.thinking_level,b.fallback_provider,b.fallback_model_id,b.runner_id,b.cwd,b.context_window,
+    CAST(coalesce(m.id, 0) AS INTEGER) AS main_session_id,
     CAST(CASE WHEN m.model_provider <> '' OR m.model_id <> '' THEN m.model_provider
         WHEN b.owner_id = w.user_id THEN b.model_provider ELSE '' END AS TEXT) AS model_provider,
     CAST(CASE WHEN m.model_provider <> '' OR m.model_id <> '' THEN m.model_id
@@ -231,10 +232,10 @@ AND EXISTS (SELECT 1 FROM bots b WHERE b.id=@bot_id AND b.deleted_at IS NULL
         SELECT 1 FROM resource_grants g WHERE g.kind='bot' AND g.resource_id=b.id AND g.user_id=@user_id AND g.revoked_at IS NULL))));
 
 -- name: AddAccountBot :one
-INSERT INTO bots(id,name,model_provider,model_id,instructions,main_instructions,work_instructions,owner_id,created_at,
+INSERT INTO bots(id,name,model_provider,model_id,instructions,owner_id,created_at,
     thinking_level,avatar,fallback_provider,fallback_model_id,runner_id,cwd)
-VALUES(sqlc.arg(id),sqlc.arg(name),sqlc.arg(model_provider),sqlc.arg(model_id),sqlc.arg(instructions),sqlc.arg(main_instructions),
-    sqlc.arg(work_instructions),sqlc.arg(owner_id),sqlc.arg(created_at),
+VALUES(sqlc.arg(id),sqlc.arg(name),sqlc.arg(model_provider),sqlc.arg(model_id),sqlc.arg(instructions),
+    sqlc.arg(owner_id),sqlc.arg(created_at),
     CASE WHEN sqlc.arg(model_id) = '' THEN '' ELSE CAST(sqlc.arg(thinking_level) AS TEXT) END,
     sqlc.arg(avatar),
     coalesce(sqlc.narg(fallback_provider),(SELECT b.fallback_provider FROM users u JOIN bots b ON b.id=u.default_bot_id
@@ -258,9 +259,7 @@ UPDATE bots SET name=@name, model_provider=@provider, model_id=@model,
             CASE WHEN model_provider=@provider AND model_id=@model THEN thinking_level ELSE '' END)
         END,
     context_window=CASE WHEN CAST(@set_context_window AS BOOLEAN) THEN sqlc.narg(context_window) ELSE context_window END,
-    instructions=coalesce(sqlc.narg(instructions),instructions),
-    main_instructions=coalesce(sqlc.narg(main_instructions),main_instructions),
-    work_instructions=coalesce(sqlc.narg(work_instructions),work_instructions)
+    instructions=coalesce(sqlc.narg(instructions),instructions)
 WHERE bots.id=@id AND bots.owner_id=@user_id AND bots.deleted_at IS NULL
 AND (NOT CAST(@set_workdir AS BOOLEAN)
     OR EXISTS (SELECT 1 FROM users u WHERE u.id=@user_id AND u.role='admin' AND u.disabled_at IS NULL))

@@ -55,7 +55,7 @@ func TestUserKeepsBotModelSettingsAfterUpgrade(t *testing.T) {
 		}
 	}
 	a, err := q.GetBot(ctx, "a")
-	if err != nil || a.Instructions != "shared" || a.MainInstructions != "" || a.WorkInstructions != "" {
+	if err != nil || a.Instructions != "shared" {
 		t.Fatalf("instructions after upgrade: %+v %v", a, err)
 	}
 	var result string

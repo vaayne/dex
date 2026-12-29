@@ -329,7 +329,7 @@ func TestUserKeepsMainInstructionsAcrossAutomation(t *testing.T) {
 			src := strings.Replace(dexoarFixtureScript, `{ mcpTransports: ["stdio"] }`, "{"+caps+"}", 1)
 			d.app.SetDexOARScript(writeTestDexOAR(t, src))
 			d.must(t, http.MethodPut, cliSettingsPath, api.ProviderInput{Api: "oar", Args: new("demo"), Models: &[]string{"default"}}, nil)
-			bot := apiBot{Name: "Dex", Provider: cliProviderID, ModelID: "default", Instructions: "shared-marker", MainInstructions: "main-marker", WorkInstructions: "work-marker"}
+			bot := apiBot{Name: "Dex", Provider: cliProviderID, ModelID: "default", Instructions: "unified-bot-marker"}
 			d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
 			id := d.mainSession(t)
 			d.must(t, http.MethodPut, sessionPath(id, "project"), map[string]string{"cwd": project}, nil)
@@ -371,7 +371,7 @@ func TestUserKeepsMainInstructionsAcrossAutomation(t *testing.T) {
 			if mode == "offline" {
 				first += cliSystemPrompt(t, project)
 			}
-			if !strings.Contains(first, "shared-marker\n\nmain-marker") || strings.Contains(first, "work-marker") || !strings.Contains(first, "front desk") || !strings.Contains(first, "Respect Stop until the Owner authorizes resumption.") || strings.Contains(first, "Automation reporting instructions") || !strings.Contains(middle, "Automation reporting instructions") || strings.Contains(middle, "Bot Instructions]") || strings.TrimSpace(last) != "last" || result.Outcome != "failed" {
+			if strings.Count(first, "unified-bot-marker") != 1 || !strings.Contains(first, "front desk") || !strings.Contains(first, "Respect Stop until the Owner authorizes resumption.") || strings.Contains(first, "Automation reporting instructions") || !strings.Contains(middle, "Automation reporting instructions") || strings.Contains(middle, "Bot Instructions]") || strings.TrimSpace(last) != "last" || result.Outcome != "failed" {
 				t.Fatalf("first %q middle %q last %q result %+v", first, middle, last, result)
 			}
 			if mode != "legacy" {
@@ -381,7 +381,7 @@ func TestUserKeepsMainInstructionsAcrossAutomation(t *testing.T) {
 				if mode == "offline" {
 					child += cliSystemPrompt(t, childDir)
 				}
-				if !strings.Contains(child, "direct parent") || !strings.Contains(child, "work-marker") || strings.Contains(child, "main-marker") {
+				if !strings.Contains(child, "direct parent") || strings.Count(child, "unified-bot-marker") != 1 {
 					t.Errorf("offline child: %q", child)
 				}
 				for _, tool := range []string{"ask_user", "notify_user", "session_report", "automation_report", "artifact_publish", "skill_read", "task_update", "session_new"} {
@@ -408,12 +408,12 @@ func TestUserKeepsMainInstructionsAcrossAutomation(t *testing.T) {
 				t.Fatalf("missing automation limits: %s", middle)
 			}
 			// A slash command must not consume changed instructions.
-			bot.MainInstructions = "new-main"
+			bot.Instructions = "new-instructions"
 			d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
 			if got := send("/status"); strings.TrimSpace(got) != "/status" {
 				t.Fatal(got)
 			}
-			if got := send("next"); !strings.Contains(got, "[Updated Bot Instructions]") || !strings.Contains(got, "new-main") {
+			if got := send("next"); !strings.Contains(got, "[Updated Bot Instructions]") || !strings.Contains(got, "new-instructions") {
 				t.Fatal(got)
 			}
 			updatedHash := hash()

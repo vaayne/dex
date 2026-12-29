@@ -42,11 +42,11 @@ type Workdir struct {
 
 // SaveOptions selects the optional settings that a put request supplied.
 type SaveOptions struct {
-	SetMainInstructions, SetWorkInstructions bool
-	SetContextWindow                         bool
-	KeepModelLevel                           bool
-	SetWorkdir                               bool
-	SetAvatar                                bool
+	SetContextWindow bool
+	KeepModelLevel   bool
+	KeepInstructions bool
+	SetWorkdir       bool
+	SetAvatar        bool
 }
 
 // Service owns bot settings and activity.
@@ -93,11 +93,9 @@ type Bot struct {
 	// Avatar is empty for the default Bloub avatar,
 	// "bloub:plush:<shape>:<color>", "bloub:flat:<shape>:<color>", or "upload"
 	// for an uploaded image. Unknown values use the default avatar.
-	Avatar           string  `json:"avatar"`
-	MainInstructions string  `json:"mainInstructions"`
-	WorkInstructions string  `json:"workInstructions"`
-	Workdir          Workdir `json:"workdir"`
-	ContextWindow    *int    `json:"contextWindow,omitzero"`
+	Avatar        string  `json:"avatar"`
+	Workdir       Workdir `json:"workdir"`
+	ContextWindow *int    `json:"contextWindow,omitzero"`
 }
 
 // Bot reads one bot.
@@ -118,7 +116,7 @@ func botView(row sqlc.Bot) Bot {
 		ContextWindow: window,
 		ID:            row.ID, Name: row.Name, Provider: row.ModelProvider, ModelID: row.ModelID,
 		ThinkingLevel: row.ThinkingLevel, FallbackProvider: row.FallbackProvider, FallbackModelID: row.FallbackModelID,
-		Instructions: row.Instructions, Avatar: row.Avatar, MainInstructions: row.MainInstructions, WorkInstructions: row.WorkInstructions, Workdir: Workdir{RunnerID: row.RunnerID, Path: row.Cwd},
+		Instructions: row.Instructions, Avatar: row.Avatar, Workdir: Workdir{RunnerID: row.RunnerID, Path: row.Cwd},
 	}
 }
 
@@ -160,11 +158,8 @@ func (s *Service) SaveBot(ctx context.Context, id string, a Bot, o SaveOptions) 
 		if o.KeepModelLevel && a.Provider == oldRow.ModelProvider && a.ModelID == oldRow.ModelID {
 			a.ThinkingLevel = oldRow.ThinkingLevel
 		}
-		if !o.SetMainInstructions {
-			a.MainInstructions = oldRow.MainInstructions
-		}
-		if !o.SetWorkInstructions {
-			a.WorkInstructions = oldRow.WorkInstructions
+		if o.KeepInstructions {
+			a.Instructions = oldRow.Instructions
 		}
 		if !o.SetWorkdir {
 			a.Workdir = Workdir{RunnerID: oldRow.RunnerID, Path: oldRow.Cwd}
@@ -188,7 +183,7 @@ func (s *Service) SaveBot(ctx context.Context, id string, a Bot, o SaveOptions) 
 			ContextWindow: window,
 			ModelProvider: a.Provider, ModelID: a.ModelID, ThinkingLevel: a.ThinkingLevel,
 			FallbackProvider: a.FallbackProvider, FallbackModelID: a.FallbackModelID,
-			Instructions: a.Instructions, Avatar: a.Avatar, MainInstructions: a.MainInstructions, WorkInstructions: a.WorkInstructions, RunnerID: a.Workdir.RunnerID, Cwd: a.Workdir.Path, ID: id, Name: a.Name,
+			Instructions: a.Instructions, Avatar: a.Avatar, RunnerID: a.Workdir.RunnerID, Cwd: a.Workdir.Path, ID: id, Name: a.Name,
 		}); err != nil {
 			return err
 		}
@@ -224,7 +219,7 @@ func (s *Service) createBot(ctx context.Context, p Patch, owner bool) (Bot, erro
 	row, err := s.q.CreateBot(ctx, sqlc.CreateBotParams{
 		ID: id, Name: a.Name, ModelProvider: a.Provider, ModelID: a.ModelID,
 		ThinkingLevel: a.ThinkingLevel, FallbackProvider: a.FallbackProvider, FallbackModelID: a.FallbackModelID,
-		Instructions: a.Instructions, Avatar: a.Avatar, MainInstructions: a.MainInstructions, WorkInstructions: a.WorkInstructions, RunnerID: a.Workdir.RunnerID, Cwd: a.Workdir.Path, CreatedAt: time.Now().UnixMilli(),
+		Instructions: a.Instructions, Avatar: a.Avatar, RunnerID: a.Workdir.RunnerID, Cwd: a.Workdir.Path, CreatedAt: time.Now().UnixMilli(),
 	})
 	if err == nil {
 		s.Changes.Publish(change.TopicBots, change.TopicBoard)
