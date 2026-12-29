@@ -55,12 +55,18 @@ state from the Runner list. The user can close the drawer while Dex waits.
 
 ## Board and Session navigation
 
-Board uses the same daily list in the Chat rail, the Chat drawer, and
-`/board`. The full page also shows planned, waiting, and completed Tasks.
-The Shell keeps the Bot filter, unread filter, search, pins, expanded groups,
-and scroll position when users move between these views. Task details keep
-their `/board/$taskKey` links. Back from a Task opened in the Chat drawer
-restores the drawer.
+Board (`/board`) is a single-column Task and Attention workspace across Bots.
+It shows the KPI strip, Bot filter, search, `QuickAddTask`, **Needs you**,
+**In progress**, **Waiting**, **Up Next**, **Updates**, and collapsed
+**Completed**. Opening `/sessions` redirects to `/board` with its Bot and query
+filters.
+
+Task details (`/board/$taskKey`) use a spacious 7:3 desktop layout (`≥ 64rem`):
+structured **Result**, **Goal**, and **Acceptance criteria** sit above a
+three-tier **Timeline** in the left column, while **Sessions**, **Deliverables**,
+and **Links** stay pinned on the right (and appear above the Timeline on narrow
+screens). Session links open `/b/$botId/s/$sessionId`, which shows a persistent
+Task context bar with status and an `Open Task Timeline` link.
 
 The Chat rail docks at 1024 px and above with a fine pointer and at least
 840 px of space beside the left sidebar. Its default width is 320 px. Users
@@ -71,14 +77,18 @@ The global count comes from Board. The Chat rail or drawer owns the Board
 indicator when available. The left navigation shows the count when the desktop
 rail is closed. On phones the Board tab shows it on the other root pages.
 
-The server returns the list from `GET /api/work/sessions`. A Task shares
-a row with its delivery Session, related Automation results, and expandable
-child Sessions. Main appears when it has an open question. Failed Automation
-runs stay in Needs you until handled. Recent shows five roots by default.
-Show more requests a larger prefix of the same ordering. Search includes
-older history. Mark this page as read writes the Session versions returned
-in that page, and uses the Automation result read endpoint for run IDs.
-Reading leaves pending questions, reviews, and failed runs open for action.
+The server returns the Chat rail list from `GET /api/work/sessions`. A Task
+shares a row with its delivery Session, related Automation results, and
+expandable child Sessions in the Chat rail. Main appears when it has an open
+question. Failed Automation runs stay in Needs you until handled. Recent shows
+five roots by default. Show more requests a larger prefix of the same ordering.
+Search includes older history. Mark this page as read writes the Session
+versions returned in that page, and uses the Automation result read endpoint
+for run IDs. Reading leaves pending questions, reviews, and failed runs open
+for action. In the Chat rail, clicking a Task always opens `/board/$taskKey`
+regardless of status; Task rows with a Session also expose a secondary shortcut
+directly to `/b/$botId/s/$sessionId`. Standalone Sessions open
+`/b/$botId/s/$sessionId`.
 
 Use `⌘J` to focus Board search and `⌘⌥B` to toggle the rail or drawer. Use
 `⌘⌥1`–`⌘⌥9` to open Board roots in display order. Use `⌘[` and `⌘]`

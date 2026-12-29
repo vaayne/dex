@@ -269,18 +269,16 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
   await expect(rail).toBeVisible();
   await expect(screen.getByRole("button", { name: /^Switch session:/ })).toHaveCount(0);
 
-  // The phone title stays static, while Board opens from its own button.
+  // Phone Chat keeps only the More menu with no Board drawer button.
   await browser.setViewport({ width: 390, height: 844 });
   await app.open(`/b/${bot.id}/s/${beta.id}`);
   const phoneTitle = browser.locator("#page-title");
   await expect(phoneTitle).toHaveText("Rail beta");
   await phoneTitle.click();
-  await expect(drawer).toBeHidden();
-  await expandDrawer.click();
-  await expect(drawer).toBeVisible();
-  await rail.getByRole("link", `Back to ${bot.name} Main`).click();
+  await expect(expandDrawer).toHaveCount(0);
+  await screen.getByRole("button", "More", { exact: true }).click();
+  await screen.getByRole("menuitem", "Main chat").click();
   await expect(browser).toHaveURL(main);
-  await expect(drawer).toBeHidden();
 });
 
 test("Work resizes from the left edge and remembers its width independently", async ({
@@ -333,7 +331,7 @@ test("Work resizes from the left edge and remembers its width independently", as
   await handle.dblclick();
   await expectWidth(320);
   await expect.poll(async () => (await browser.locator("#desktop-sidebar").boundingBox())?.width).toBe(180);
-  await browser.setViewport({ width: 390, height: 844 });
+  await browser.setViewport({ width: 800, height: 900 });
   await screen.getByRole("button", { name: /^Board(?: |$)/ }).click();
   await expect(screen.getByRole("dialog", "Board")).toBeVisible();
   await expect(handle).toHaveCount(0);
@@ -356,8 +354,7 @@ test("remote desktop temporarily yields the rail and restores it on close", asyn
   await browser.evaluate(() => {
     window.open = () => null;
   });
-  await screen.getByRole("button", { name: "More", exact: true }).click();
-  await screen.getByRole("menuitem", { name: /^Remote desktop\s*Local$/ }).click();
+  await screen.getByRole("button", { name: "Remote desktop: Local", exact: true }).click();
   const desktop = browser.locator('aside[aria-label="Remote desktop of Local"]');
 
   await expect(desktop).toBeVisible();
@@ -370,8 +367,7 @@ test("remote desktop temporarily yields the rail and restores it on close", asyn
   await expect.poll(async () => (await rail.boundingBox())?.width ?? 0).toBe(sessionRailWidth);
 
   await browser.setViewport({ width: 800, height: 900 });
-  await screen.getByRole("button", { name: "More", exact: true }).click();
-  await screen.getByRole("menuitem", { name: /^Remote desktop\s*Local$/ }).click();
+  await screen.getByRole("button", { name: "Remote desktop: Local", exact: true }).click();
   await expect(desktop).toBeVisible();
   await screen.getByRole("button", { name: /^Board(?: |$)/ }).click();
   await expect(screen.getByRole("dialog", "Board")).toBeVisible();
@@ -635,7 +631,7 @@ test("the rail scrolls a long list and keeps scroll position across switches", a
   await expect(rail).toBeVisible();
   await expect(screen.getByRole("textbox", `Message ${bot.name}`, { exact: true })).toBeFocused();
   await rail.getByRole("combobox").selectOption({ value: bot.id });
-  await expect(inRail('section[aria-label="Recent"] [data-rail-row]')).toHaveCount(5);
+  await expect(inRail("[data-rail-row]")).toHaveCount(5);
   const search = rail.getByRole("searchbox");
   await search.fill(prefix + " match");
   await expect(inRail("[data-rail-row]")).toHaveCount(6);
@@ -667,6 +663,9 @@ test("the rail scrolls a long list and keeps scroll position across switches", a
     await markAll.click();
     await expect(markAll).toHaveCount(0, { timeout: 15_000 });
   }
+
+  await expect(inRail('section[aria-label="Unread"]')).toHaveCount(0);
+  await expect(inRail('section[aria-label="Recent"] [data-rail-row]')).toHaveCount(30);
 
   const dimensions = await scrollerState();
 
@@ -1255,19 +1254,26 @@ test("Board shows one Task after delivery stops and after completion", async ({ 
 
   const path = { taskKey: task.key };
 
-  async function checkDelivery(needsAttention = false) {
+  async function checkDelivery() {
     await app.open(`/b/${bot.id}`);
     const rail = browser.locator(railSelector);
     await rail.getByRole("combobox").selectOption({ value: bot.id });
     await rail.getByRole("searchbox").fill(task.key);
-    await expect(browser.locator(`${railSelector} [data-rail-key="${task.key}"]`)).toHaveAttribute(
-      "href",
-      needsAttention ? `/board/${task.key}` : `/b/${bot.id}/s/${task.responsibleSessionId}`,
-    );
     await expect(browser.locator(`${railSelector} [data-rail-row]`)).toHaveCount(1);
+    await expect(rail.getByRole("link", { name: new RegExp(`^Open task ${task.key}:`) })).toHaveAttribute(
+      "href",
+      `/board/${task.key}`,
+    );
+    const taskToggle = browser.locator(`${railSelector} [data-rail-key="${task.key}"]`);
+
+    if ((await taskToggle.getAttribute("aria-expanded")) !== "true") await taskToggle.click();
+    await expect(browser).toHaveURL(`/b/${bot.id}`);
+    await expect(inRail(`a[href="/b/${bot.id}/s/${task.responsibleSessionId}"]`)).toBeVisible();
   }
 
-  await checkDelivery(true);
+  const inRail = (selector: string) => browser.locator(`${railSelector} ${selector}`);
+
+  await checkDelivery();
   await updateTask({ client, path, body: { deliveryAction: "stop" }, throwOnError: true });
   await checkDelivery();
   await updateTask({ client, path, body: { status: "in_progress" }, throwOnError: true });

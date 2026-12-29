@@ -6,8 +6,13 @@ import {
   sessionRailFits,
   sessionRailStorageKey,
   sessionRailVisible,
+  workLink,
+  workSessionLink,
+  workView,
   writeSessionRailPreference,
+  type WorkBot,
 } from "./session-rail";
+import type { Session, TaskStatus, WorkItem } from "../api/generated/types.gen";
 
 function stubStorage(initial: Record<string, string> = {}) {
   const store = new Map(Object.entries(initial));
@@ -48,4 +53,259 @@ test("session rail visibility requires desktop pointer input, a 840px pane, and 
   expect(
     sessionRailVisible({ desktop: true, paneWidth: 1200, preference: "open", otherPanelOpen: true }),
   ).toBe(false);
+});
+
+const botFixture: WorkBot = {
+  id: "bot-a",
+  name: "Alpha",
+  provider: "faux",
+  modelId: "echo",
+  thinkingLevel: "off",
+  fallbackProvider: "",
+  fallbackModelId: "",
+  instructions: "",
+  workdir: { runnerId: "local", path: "" },
+};
+
+function makeSession(extra: Partial<Session> = {}): Session {
+  return {
+    id: 7,
+    channel: "web",
+    main: false,
+    runnerEditable: false,
+    cwd: "",
+    title: "Delivery",
+    createdAt: 1_000,
+    updatedAt: 1_000,
+    busy: false,
+    settings: {},
+    ...extra,
+  };
+}
+
+function makeWorkItem(overrides: Partial<WorkItem>): WorkItem {
+  return {
+    botId: "bot-a",
+    key: "T-1",
+    updatedAt: 1_000,
+    ...overrides,
+  };
+}
+
+function makeRow(item: WorkItem) {
+  const view = workView(
+    [botFixture],
+    {
+      pinned: [],
+      needs: [],
+      active: [{ root: item, children: [] }],
+      recent: [],
+      remaining: 0,
+      unread: [],
+      attentionCount: 0,
+    },
+    2_000,
+  );
+
+  return view.groups["In progress"][0]!.root;
+}
+
+test("workLink always routes Tasks to /board/$taskKey and standalone sessions to chat", () => {
+  const statuses: TaskStatus[] = ["ready", "in_progress", "in_review", "done", "cancelled"];
+
+  for (const status of statuses) {
+    const taskWithSession = makeRow(
+      makeWorkItem({
+        key: `T-${status}`,
+        task: { key: "T-42", title: "Ship Board", status, needsAttention: false },
+        session: makeSession({
+          id: 7,
+          title: "Delivery",
+          activity: { state: "running" },
+        }),
+      }),
+    );
+
+    expect(workLink(taskWithSession)).toEqual({
+      to: "/board/$taskKey",
+      params: { taskKey: "T-42" },
+    });
+
+    expect(workSessionLink(taskWithSession)).toEqual({
+      to: "/b/$botId/s/$sessionId",
+      params: { botId: "bot-a", sessionId: "7" },
+    });
+
+    const taskWithoutSession = makeRow(
+      makeWorkItem({
+        key: `T-no-session-${status}`,
+        task: { key: "T-43", title: "Plan", status, needsAttention: false },
+      }),
+    );
+
+    expect(workLink(taskWithoutSession)).toEqual({
+      to: "/board/$taskKey",
+      params: { taskKey: "T-43" },
+    });
+    expect(workSessionLink(taskWithoutSession)).toBeUndefined();
+  }
+
+  const standaloneSession = makeRow(
+    makeWorkItem({
+      key: "bot-a:9",
+      session: makeSession({
+        id: 9,
+        title: "Chat",
+        activity: { state: "idle" },
+      }),
+    }),
+  );
+
+  expect(workLink(standaloneSession)).toEqual({
+    to: "/b/$botId/s/$sessionId",
+    params: { botId: "bot-a", sessionId: "9" },
+  });
+  expect(workSessionLink(standaloneSession)).toBeUndefined();
+
+  const mainSession = makeRow(
+    makeWorkItem({
+      key: "bot-a:1",
+      session: makeSession({
+        id: 1,
+        title: "Main",
+        main: true,
+        activity: { state: "attention" },
+      }),
+    }),
+  );
+
+  expect(workLink(mainSession)).toEqual({
+    to: "/b/$botId",
+    params: { botId: "bot-a" },
+  });
+});
+
+test("workView maps Task workStates accurately and partitions unread branches out of Recent", () => {
+  const view = workView(
+    [botFixture],
+    {
+      pinned: [],
+      needs: [
+        {
+          root: makeWorkItem({
+            key: "T-16",
+            task: { key: "T-16", title: "Review PR", status: "in_review", needsAttention: false },
+          }),
+          children: [],
+        },
+        {
+          root: makeWorkItem({
+            key: "T-18",
+            task: {
+              key: "T-18",
+              title: "Drawer gesture",
+              status: "in_progress",
+              workState: "needs_input",
+              needsAttention: false,
+            },
+          }),
+          children: [],
+        },
+        {
+          root: makeWorkItem({
+            key: "T-19",
+            task: {
+              key: "T-19",
+              title: "Webhook sync",
+              status: "in_progress",
+              workState: "needs_attention",
+              needsAttention: true,
+            },
+          }),
+          children: [],
+        },
+      ],
+      active: [
+        {
+          root: makeWorkItem({
+            key: "T-20",
+            task: {
+              key: "T-20",
+              title: "FTS5 bench",
+              status: "in_progress",
+              workState: "working",
+              needsAttention: false,
+            },
+          }),
+          children: [],
+        },
+        {
+          root: makeWorkItem({
+            key: "T-21",
+            task: {
+              key: "T-21",
+              title: "Native dark",
+              status: "in_progress",
+              workState: "working",
+              attentionReason: "stalled",
+              needsAttention: false,
+            },
+          }),
+          children: [],
+        },
+        {
+          root: makeWorkItem({
+            key: "T-22",
+            task: {
+              key: "T-22",
+              title: "Wait CI",
+              status: "in_progress",
+              workState: "waiting",
+              needsAttention: false,
+            },
+          }),
+          children: [],
+        },
+      ],
+      recent: [
+        {
+          root: makeWorkItem({
+            key: "T-27",
+            task: { key: "T-27", title: "Done task", status: "done", needsAttention: false },
+          }),
+          children: [
+            makeWorkItem({
+              key: "bot-a:12",
+              session: makeSession({ id: 12, title: "Delivery", activity: { state: "done" } }),
+            }),
+          ],
+        },
+        {
+          root: makeWorkItem({
+            key: "T-24",
+            task: { key: "T-24", title: "Ready task", status: "ready", needsAttention: false },
+          }),
+          children: [],
+        },
+      ],
+      remaining: 0,
+      unread: [{ botId: "bot-a", id: 12, seenAt: 1_500 }],
+      attentionCount: 3,
+    },
+    2_000,
+  );
+
+  expect(view.groups["Needs you"].map((b) => [b.root.key, b.root.label, b.root.badgeTone])).toEqual([
+    ["T-16", "In review", "notice"],
+    ["T-18", "Awaiting answer", "accent"],
+    ["T-19", "Needs attention", "negative"],
+  ]);
+  expect(view.groups["In progress"].map((b) => [b.root.key, b.root.label, b.root.badgeTone])).toEqual([
+    ["T-20", "Running", "positive"],
+    ["T-21", "Running · Stalled", "notice"],
+    ["T-22", "Waiting", "neutral"],
+  ]);
+  expect(view.groups.Unread.map((b) => b.root.key)).toEqual(["T-27"]);
+  expect(view.groups.Unread[0]!.unreadItems).toEqual([{ botId: "bot-a", id: 12, seenAt: 1_500 }]);
+  expect(view.groups.Recent.map((b) => [b.root.key, b.root.label])).toEqual([["T-24", "Ready"]]);
 });

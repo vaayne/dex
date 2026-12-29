@@ -60,7 +60,7 @@ export function UploadButtons({ pending, upload }: { pending: boolean; upload: (
             aria-label={`Upload ${label}`}
             variant="outline"
             size="sm"
-            className="rounded-lg max-sm:min-h-11"
+            className="max-sm:min-h-11"
             disabled={pending}
             onClick={() => ref.current?.click()}
           >

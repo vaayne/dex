@@ -1,4 +1,5 @@
-import type { Bot, WorkItem, WorkPage, WorkBranch } from "../api/generated/types.gen";
+import type { Bot, WorkItem, WorkPage, WorkBranch, WorkUnread } from "../api/generated/types.gen";
+import type { StatusBadgeStatus, StatusBadgeTone } from "../components/ui/status-badge";
 import { switcherRowStatus, switcherSessionState, type SwitcherSession } from "./session-switcher";
 import { sessionDisplayTitle } from "./session-title";
 
@@ -108,8 +109,7 @@ export const initialWork: WorkFilter = { bot: "", query: "", limit: 5, pins: [],
 export function workLink(row: WorkRow) {
   if (row.session?.main) return { to: "/b/$botId" as const, params: { botId: row.bot.id } };
 
-  if (row.task && (row.task.status === "in_review" || row.task.needsAttention || !row.session))
-    return { to: "/board/$taskKey" as const, params: { taskKey: row.task.key } };
+  if (row.task) return { to: "/board/$taskKey" as const, params: { taskKey: row.task.key } };
 
   if (row.session)
     return {
@@ -130,27 +130,132 @@ export function workLink(row: WorkRow) {
       };
 }
 
+export function workSessionLink(row: WorkRow) {
+  if (!row.task || !row.session) return undefined;
+
+  return {
+    to: "/b/$botId/s/$sessionId" as const,
+    params: { botId: row.bot.id, sessionId: String(row.session.id) },
+  };
+}
+
+type TaskStatusMeta = {
+  label?: string;
+  badgeStatus?: StatusBadgeStatus;
+  tone?: StatusBadgeTone;
+  beacon?: "running";
+  needs: boolean;
+  active: boolean;
+};
+
+function taskStatusMeta(task: NonNullable<WorkItem["task"]>): TaskStatusMeta {
+  if (task.status === "in_review") {
+    return { label: "In review", badgeStatus: "in_review", tone: "notice", needs: true, active: false };
+  }
+
+  if (task.status === "in_progress") {
+    switch (task.workState) {
+      case "needs_input":
+        return {
+          label: "Awaiting answer",
+          badgeStatus: "needs_input",
+          tone: "accent",
+          needs: true,
+          active: false,
+        };
+      case "needs_attention":
+        return {
+          label: "Needs attention",
+          badgeStatus: "failed",
+          tone: "negative",
+          needs: true,
+          active: false,
+        };
+      case "working":
+      case "deciding": {
+        const stalled = task.attentionReason === "stalled";
+
+        return {
+          label: stalled ? "Running · Stalled" : "Running",
+          badgeStatus: stalled ? "needs_attention" : "done",
+          tone: stalled ? "notice" : "positive",
+          beacon: "running",
+          needs: false,
+          active: true,
+        };
+      }
+
+      case "queued":
+        return { label: "Queued", badgeStatus: "queued", tone: "neutral", needs: false, active: true };
+      case "waiting":
+        return { label: "Waiting", badgeStatus: "waiting", tone: "neutral", needs: false, active: true };
+      default:
+        if (task.needsAttention) {
+          return {
+            label: "Needs attention",
+            badgeStatus: "failed",
+            tone: "negative",
+            needs: true,
+            active: false,
+          };
+        }
+
+        return {
+          label: "Running",
+          badgeStatus: "done",
+          tone: "positive",
+          beacon: "running",
+          needs: false,
+          active: true,
+        };
+    }
+  }
+
+  if (task.status === "ready") {
+    return { label: "Ready", badgeStatus: "ready", tone: "neutral", needs: false, active: false };
+  }
+
+  return { needs: false, active: false };
+}
+
 function workRow(item: WorkItem, bot: WorkBot, now: number, unread: boolean) {
   const { task, key, updatedAt, results = [] } = item;
   const failed = results.some((result) => result.outcome === "failed");
   const session: SwitcherSession | undefined = item.session && { ...item.session, botId: item.botId };
   const state = session && switcherSessionState(session, now);
+  const taskMeta = task ? taskStatusMeta(task) : undefined;
+  const sessionStatus = session && state && switcherRowStatus(session, state, false);
 
-  const needs = failed || task?.status === "in_review" || task?.needsAttention || state === "attention";
+  const needs = failed || Boolean(taskMeta?.needs) || state === "attention";
 
-  const status = session && state && switcherRowStatus(session, state, false);
-  const active = task?.status === "in_progress" || Boolean(status && state !== "failed");
+  const active = Boolean(taskMeta?.active) || Boolean(sessionStatus && state !== "failed");
 
-  const label =
-    task?.status === "in_review"
-      ? "In review"
-      : failed
-        ? "Failed"
-        : state === "attention"
-          ? "Awaiting answer"
-          : needs
-            ? "Needs you"
-            : (status?.label ?? (active ? "In progress" : undefined));
+  let label: string | undefined;
+  let badgeStatus: StatusBadgeStatus | undefined;
+  let badgeTone: StatusBadgeTone | undefined;
+  let beacon: "running" | "review" | "error" | "notice" | undefined;
+
+  if (taskMeta?.label) {
+    label = taskMeta.label;
+    badgeStatus = taskMeta.badgeStatus;
+    badgeTone = taskMeta.tone;
+    beacon = taskMeta.beacon;
+  } else if (failed) {
+    label = "Failed";
+    badgeStatus = "failed";
+    badgeTone = "negative";
+    beacon = "error";
+  } else if (state === "attention") {
+    label = "Awaiting answer";
+    badgeStatus = "needs_input";
+    badgeTone = "accent";
+    beacon = "review";
+  } else if (sessionStatus) {
+    label = sessionStatus.label;
+    badgeStatus = sessionStatus.badgeStatus;
+    badgeTone = sessionStatus.tone;
+    beacon = sessionStatus.beacon;
+  }
 
   return {
     key,
@@ -161,7 +266,10 @@ function workRow(item: WorkItem, bot: WorkBot, now: number, unread: boolean) {
     needs,
     active,
     label,
-    status,
+    badgeStatus,
+    badgeTone,
+    beacon,
+    status: sessionStatus,
     title:
       task?.title ??
       (session
@@ -174,16 +282,23 @@ function workRow(item: WorkItem, bot: WorkBot, now: number, unread: boolean) {
 
 export type WorkRow = ReturnType<typeof workRow>;
 
+export type WorkBranchView = {
+  root: WorkRow;
+  children: WorkRow[];
+  unreadItems: WorkUnread[];
+  hasUnread: boolean;
+};
+
 export function workView(bots: WorkBot[], page: WorkPage | undefined, now: number) {
   const owners = new Map(bots.map((bot) => [bot.id, bot]));
 
-  const unreadKeys = new Set(page?.unread.map((item) => `${item.botId}:${item.id}`));
+  const unreadByKey = new Map((page?.unread ?? []).map((item) => [`${item.botId}:${item.id}`, item]));
 
   function row(item: WorkItem, bot: WorkBot) {
-    return workRow(item, bot, now, unreadKeys.has(`${item.botId}:${item.session?.id}`));
+    return workRow(item, bot, now, unreadByKey.has(`${item.botId}:${item.session?.id}`));
   }
 
-  function branches(group: WorkBranch[] = []) {
+  function branches(group: WorkBranch[] = []): WorkBranchView[] {
     return group.flatMap(({ root, children }) => {
       const owner = owners.get(root.botId);
 
@@ -195,15 +310,33 @@ export function workView(bots: WorkBot[], page: WorkPage | undefined, now: numbe
         return bot ? [row(item, bot)] : [];
       });
 
-      return [{ root: row(root, owner), children: rows }];
+      const rootRow = row(root, owner);
+      const unreadItems: WorkUnread[] = [];
+
+      for (const candidate of [rootRow, ...rows]) {
+        const match = candidate.session
+          ? unreadByKey.get(`${candidate.bot.id}:${candidate.session.id}`)
+          : undefined;
+
+        if (match) unreadItems.push(match);
+      }
+
+      const hasUnread = rootRow.unread || rows.some((child) => child.unread);
+
+      return [{ root: rootRow, children: rows, unreadItems, hasUnread }];
     });
   }
+
+  const recentAll = branches(page?.recent);
+  const unreadGroup = recentAll.filter((branch) => branch.hasUnread);
+  const recentGroup = recentAll.filter((branch) => !branch.hasUnread);
 
   const groups = {
     "Needs you": branches(page?.needs),
     Pinned: branches(page?.pinned),
     "In progress": branches(page?.active),
-    Recent: branches(page?.recent),
+    Unread: unreadGroup,
+    Recent: recentGroup,
   };
 
   const shortcuts = Object.values(groups)

@@ -45,7 +45,7 @@ function Shot({ url, zoom, toggle }: { url: string; zoom: boolean; toggle: () =>
       variant="ghost"
       aria-label={zoom ? "Fit image" : "Inspect image"}
       onClick={toggle}
-      className="block h-full min-h-0 w-full cursor-zoom-in overflow-auto rounded-xl border-0 p-0 hover:bg-transparent"
+      className="block h-full min-h-0 w-full cursor-zoom-in overflow-auto rounded-dex-group border-0 p-0 hover:bg-transparent"
     >
       <img
         src={url}
@@ -54,7 +54,7 @@ function Shot({ url, zoom, toggle }: { url: string; zoom: boolean; toggle: () =>
         className={
           zoom
             ? "mx-auto w-auto min-w-full max-w-none max-md:min-w-[150%] cursor-zoom-out"
-            : "mx-auto max-h-full max-w-full rounded-xl shadow-lg ring-1 ring-border max-md:max-h-none max-md:w-full"
+            : "mx-auto max-h-full max-w-full rounded-dex-group shadow-lg ring-1 ring-border max-md:max-h-none max-md:w-full"
         }
       />
     </Button>
@@ -109,7 +109,7 @@ export function ReviewEvidence({
         {canCompare ? (
           <SegmentedControl
             label="Compare"
-            className="rounded-xl border bg-card p-0.5 shadow-sm [&_button]:h-9 [&_button]:font-semibold [&_button]:px-4 [&_button]:aria-pressed:bg-foreground [&_button]:aria-pressed:text-background"
+            className="rounded-dex-field border bg-card p-0.5 shadow-sm [&_button]:h-9 [&_button]:font-semibold [&_button]:px-4 [&_button]:aria-pressed:bg-foreground [&_button]:aria-pressed:text-background"
             options={[
               { id: "before", label: "修改前" },
               { id: "after", label: "修改后" },
@@ -121,14 +121,14 @@ export function ReviewEvidence({
           <span className="text-muted-foreground">修改后</span>
         )}
         {(mobile || desktop) && (
-          <div className="flex items-center rounded-xl border bg-card p-0.5 shadow-sm [&_svg]:size-5">
+          <div className="flex items-center rounded-dex-field border bg-card p-0.5 shadow-sm [&_svg]:size-5">
             {desktop && mobile && (
               <>
                 <Button
                   variant="ghost"
                   size="icon-lg"
                   aria-label="Desktop"
-                  className="rounded-lg aria-pressed:bg-muted"
+                  className="rounded-dex-row aria-pressed:bg-muted"
                   aria-pressed={!usePhone}
                   onClick={() => setPhone(false)}
                 >
@@ -138,7 +138,7 @@ export function ReviewEvidence({
                   variant="ghost"
                   size="icon-lg"
                   aria-label="Phone"
-                  className="rounded-lg aria-pressed:bg-muted"
+                  className="rounded-dex-row aria-pressed:bg-muted"
                   aria-pressed={!!usePhone}
                   onClick={() => setPhone(true)}
                 >
@@ -169,7 +169,7 @@ export function ReviewEvidence({
         {url ? (
           <Shot key={url} url={url} zoom={zoom} toggle={toggle} />
         ) : (
-          <div className="m-auto max-h-full max-w-prose overflow-auto rounded-xl border bg-card p-6 whitespace-pre-wrap wrap-anywhere">
+          <div className="m-auto max-h-full max-w-prose overflow-auto rounded-dex-group border bg-card p-6 whitespace-pre-wrap wrap-anywhere">
             <p className="mb-2 text-muted-foreground">{item.sample}</p>
             {text || "No baseline"}
           </div>

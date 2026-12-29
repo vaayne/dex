@@ -23,6 +23,19 @@ func TestTouchThemeMeetsDesignContract(t *testing.T) {
 	}
 }
 
+func TestConcentricRadiusTiersMeetDesignContract(t *testing.T) {
+	pointer := tokens.Pointer()
+	if pointer.RadiusRow != 6 || pointer.RadiusField != 8 || pointer.RadiusGroup != 12 || pointer.RadiusPill != 999 {
+		t.Fatalf("pointer radii = (%v, %v, %v, %v), want (6, 8, 12, 999)",
+			pointer.RadiusRow, pointer.RadiusField, pointer.RadiusGroup, pointer.RadiusPill)
+	}
+	touch := tokens.Touch()
+	if touch.RadiusRow != 10 || touch.RadiusField != 12 || touch.RadiusGroup != 16 || touch.RadiusPill != 999 {
+		t.Fatalf("touch radii = (%v, %v, %v, %v), want (10, 12, 16, 999)",
+			touch.RadiusRow, touch.RadiusField, touch.RadiusGroup, touch.RadiusPill)
+	}
+}
+
 func TestUserCanReadNativeThemeColors(t *testing.T) {
 	t.Parallel()
 	luminance := func(color uint32) float64 {

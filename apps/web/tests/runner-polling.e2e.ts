@@ -111,8 +111,7 @@ test("remote chat checks the Runner status while the desktop is open", async ({ 
     });
     await page.clock.install();
     await page.goto("/b/" + bot.id);
-    await page.getByRole("button", { name: "More", exact: true }).click();
-    const desktop = page.getByRole("menuitem", { name: new RegExp(runner.name) });
+    const desktop = page.getByRole("button", { name: new RegExp(`^Remote desktop: ${runner.name}$`) });
     await desktop.waitFor();
     await page.clock.fastForward(65_000);
     expect(lists).toBe(1);

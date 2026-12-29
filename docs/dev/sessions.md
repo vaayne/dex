@@ -88,14 +88,19 @@ The Session list can also show `idle`, which does not add to Board attention. `d
 A stop, a withdrawal, or a rejection while busy does not make an unread result.
 Child Sessions report to their parent.
 
-Board groups Tasks, Sessions and automation results across Bots. The desktop rail,
-narrow or phone drawer, and full Board use the same list. Needs you shows open
-questions, Task reviews and blockers, failed automation runs, setup, and held
-events. The server counts each Task and its delivery question once. A failed
-automation run remains in Needs you until handled. Pinned work returns to Pinned
-after its pending action closes. In progress uses the current run's start time.
-Recent shows five rows by default, ordered by when work ended. Board search also
-covers older history. Main appears in the list while it has an open question.
+The desktop Chat rail and narrow or phone drawer share the same cross-Bot work
+list from `GET /api/work/sessions`.
+Needs you shows open questions, Task reviews and blockers, failed automation
+runs, setup, and held events. The server counts each Task and its delivery
+question once. A failed automation run remains in Needs you until handled.
+Pinned work returns to Pinned after its pending action closes. In progress uses
+the current run's start time. Recent shows five rows by default, ordered by when
+work ended. Board search also covers older history. Main appears in the Chat
+rail while it has an open question.
+In the Chat rail, Tasks always link to `/board/$taskKey` (with a secondary
+shortcut directly to `/b/$botId/s/$sessionId` when a Session exists); standalone
+Sessions open `/b/$botId/s/$sessionId`. Opening a Task's Session directly
+displays a persistent Task context bar linking back to `/board/$taskKey`.
 
 Recently opened keeps up to twenty visits on this device, newest visit first.
 Only opening a loaded non-Main Session records a visit. A title change

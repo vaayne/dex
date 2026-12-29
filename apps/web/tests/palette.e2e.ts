@@ -70,12 +70,12 @@ test("Command J focuses Board search the first time a narrow Chat opens the draw
   await expect(search).toHaveValue("a");
 });
 
-test("phone Board finds history beyond Recent, returns to Main, and creates a Session", async ({
+test("tablet Board drawer finds history beyond Recent, returns to Main, and phone uses More", async ({
   app,
   browser,
   screen,
 }) => {
-  await browser.setViewport({ width: 390, height: 844 });
+  await browser.setViewport({ width: 800, height: 900 });
   await app.open("/bots");
   const client = createClient({ baseUrl: new URL(await browser.url()).origin });
 
@@ -141,8 +141,17 @@ test("phone Board finds history beyond Recent, returns to Main, and creates a Se
   await screen.getByRole("button", `New session · ${bot.name}`).click();
   await expect(browser).toHaveURL(new RegExp(`${main}/s/\\d+$`));
 
+  await browser.setViewport({ width: 390, height: 844 });
+  await expect(entry).toHaveCount(0);
+  await screen.getByRole("button", "More", { exact: true }).click();
+  await screen.getByRole("menuitem", "Main chat").click();
+  await expect(browser).toHaveURL(main);
+  await screen.getByRole("button", "More", { exact: true }).click();
+  await screen.getByRole("menuitem", "New session").click();
+  await expect(browser).toHaveURL(new RegExp(`${main}/s/\\d+$`));
+
   await app.open(`/sessions?bot=${bot.id}&q=${encodeURIComponent(historyTitle)}`);
   await expect(browser).toHaveURL(/\/board\?/);
+  await expect(screen.getByRole("combobox", "Filter Board by Bot")).toHaveValue(bot.id);
   await expect(screen.getByRole("searchbox")).toHaveValue(historyTitle);
-  await expect(screen.getByTestId("session-rail").getByRole("link", new RegExp(historyTitle))).toBeVisible();
 });

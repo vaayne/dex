@@ -2,20 +2,21 @@ import { useContext, useLayoutEffect, useRef, useState, type MouseEvent } from "
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
+  ArrowLeft,
+  ArrowUpRight,
   Check,
   CheckCheck,
   ChevronRight,
   GitBranch,
-  Plus,
+  Maximize2,
   Pin,
   PinOff,
+  Plus,
   Search,
-  Maximize2,
-  ArrowLeft,
   X,
 } from "lucide-react";
 import { playHaptic } from "../lib/native-host";
-import { cancelHoverPrefetch, prefetchSession, scheduleHoverPrefetch } from "../lib/prefetch";
+import { cancelHoverPrefetch, prefetchSession, prefetchTask, scheduleHoverPrefetch } from "../lib/prefetch";
 import {
   readSessionRailWidth,
   sessionRailMinWidth,
@@ -27,6 +28,7 @@ import {
   type workView,
 } from "../lib/session-rail";
 import { markWorkSeen } from "../api/generated/sdk.gen";
+import type { WorkUnread } from "../api/generated/types.gen";
 import { refreshBoardAttention, queryClient } from "../lib/queries";
 import { useShortcutHints } from "../lib/shortcut-hints";
 import { switcherTime } from "../lib/session-switcher";
@@ -34,7 +36,6 @@ import { cn } from "../lib/utils";
 import { QuickAddTask } from "./quick-add-task";
 import { BotAvatar } from "./bot-avatar";
 import { useNewSession } from "./bot-navigation";
-import { InsetCard } from "./page";
 import { Failure, Loading } from "./feedback";
 import { ScrollFadeOverlay, useScrollFade } from "./scroll-fade";
 import { SidebarResizer } from "./sidebar-resizer";
@@ -64,6 +65,19 @@ type SessionRailProps = {
   error?: unknown;
   onRetry: () => void;
 };
+
+function sectionDotClass(name: string) {
+  switch (name) {
+    case "Needs you":
+      return "bg-orange-solid";
+    case "In progress":
+      return "bg-green-solid";
+    case "Unread":
+      return "bg-blue-solid";
+    default:
+      return undefined;
+  }
+}
 
 export function SessionRail({
   open,
@@ -132,7 +146,7 @@ export function SessionRail({
   const readLabel = `Mark this page as read (${unreadCount})`;
 
   const seen = useMutation({
-    mutationFn: async (selected: typeof unreadRows) => {
+    mutationFn: async (selected: WorkUnread[]) => {
       if (selected.length) await markWorkSeen({ body: selected, throwOnError: true });
     },
     onSuccess: () =>
@@ -162,10 +176,38 @@ export function SessionRail({
     onNavigate?.();
   }
 
-  function renderRow(row: WorkRow, compact: boolean, children: WorkRow[] = [], expanded = false) {
-    const { key, title, session, task, bot, label, unread, results } = row;
-    const version = unreadRows.find((item) => item.botId === bot.id && item.id === session?.id);
-    const resultIds = results.filter((result) => !result.read).map((result) => result.runId);
+  function renderRow({
+    row,
+    compact,
+    isChild = false,
+    children = [],
+    expanded = false,
+    branchUnread = [],
+  }: {
+    row: WorkRow;
+    compact: boolean;
+    isChild?: boolean;
+    children?: WorkRow[];
+    expanded?: boolean;
+    branchUnread?: WorkUnread[];
+  }) {
+    const { key, title, session, task, bot, label, badgeStatus, badgeTone, beacon, unread, results } = row;
+    const isTaskRoot = Boolean(task);
+
+    const rowUnreadItems = isChild
+      ? unreadRows.filter((item) => item.botId === bot.id && item.id === session?.id)
+      : branchUnread.length
+        ? branchUnread
+        : unreadRows.filter((item) => item.botId === bot.id && item.id === session?.id);
+
+    const resultIds = [
+      ...results.filter((result) => !result.read).map((result) => result.runId),
+      ...(!isChild
+        ? children.flatMap((child) =>
+            child.results.filter((result) => !result.read).map((result) => result.runId),
+          )
+        : []),
+    ];
 
     const current =
       bot.id === botId &&
@@ -173,157 +215,244 @@ export function SessionRail({
       (session.main ? currentSessionId === undefined : session.id === currentSessionId);
 
     const pinned = filter.pins.includes(key);
-    const shortcut = showHints ? shortcuts.indexOf(row) + 1 : 0;
+    const shortcut = showHints && !isChild ? shortcuts.indexOf(row) + 1 : 0;
     const hoverKey = "rail-session:" + key;
-    const signal = unread || (!expanded && children.some((child) => child.unread));
-    const taskKey = task?.key ?? session?.taskKey;
+    const signal = unread || (!isChild && !expanded && children.some((child) => child.unread));
+    const taskKey = isChild ? undefined : (task?.key ?? session?.taskKey);
+    const showSubtitle = !isChild ? !compact || Boolean(label) : Boolean(label);
+    const canMarkRead = rowUnreadItems.length > 0 || resultIds.length > 0;
+    const hasHoverActions = true;
 
     const description = [title, bot.name, taskKey, label, signal ? "Unread" : undefined]
       .filter(Boolean)
       .join(", ");
 
     const pinLabel = (pinned ? "Unpin " : "Pin ") + title;
+    const toggleTaskChildren = isTaskRoot && children.length > 0;
 
     const handledLabel =
       results.length > 1
         ? `Mark ${results.length} results for ${title} as handled`
         : `Mark result for ${title} as handled`;
 
+    const rowClassName = cn(
+      "dex-nav-row flex min-w-0 flex-1 items-center gap-2 rounded-dex-field px-2 text-left text-sm dex-touch:text-dex-body outline-none focus-visible:ring-2 focus-visible:ring-ring",
+      isChild ? "py-1.5 min-h-8" : showSubtitle ? "py-2 min-h-13" : "py-1.5 min-h-9",
+      !children.length && "pr-2",
+    );
+
+    const rowBody = (
+      <>
+        <span className="relative shrink-0">
+          <BotAvatar
+            bot={bot}
+            size={isChild ? 16 : showSubtitle ? 22 : 18}
+            className={isChild ? "size-4" : showSubtitle ? "size-5.5" : "size-4.5"}
+          />
+          {signal ? (
+            <span className="absolute -bottom-0.5 -right-0.5 size-2 rounded-full bg-blue-solid ring-2 ring-sidebar" />
+          ) : beacon === "running" ? (
+            <span className="absolute -bottom-0.5 -right-0.5 dex-beacon" data-tone="running" />
+          ) : null}
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span
+            className={cn(
+              "min-w-0 truncate leading-snug",
+              isChild
+                ? "text-xs font-medium text-foreground/90"
+                : showSubtitle || signal
+                  ? "font-medium text-foreground"
+                  : "font-normal text-foreground/85",
+            )}
+          >
+            {title}
+          </span>
+          {showSubtitle ? (
+            <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+              <span className="min-w-0 truncate">
+                {bot.name}
+                {isTaskRoot && taskKey ? ` · ${taskKey}` : ""}
+                {results.length > 1 ? ` · ${results.length} results` : ""}
+              </span>
+              {label && badgeStatus ? (
+                <StatusBadge
+                  size="sm"
+                  dot={false}
+                  status={badgeStatus}
+                  tone={badgeTone}
+                  label={label}
+                  className="h-4.5 shrink-0 px-1.5 text-dex-micro font-medium"
+                />
+              ) : null}
+            </span>
+          ) : null}
+        </span>
+        {shortcut ? (
+          <ShortcutBadge keys={`⌘⌥${shortcut}`} />
+        ) : toggleTaskChildren ? (
+          <span className="inline-flex shrink-0 items-center gap-0.5 text-xs tabular-nums text-muted-foreground">
+            <GitBranch className="size-3.5" />
+            {children.length}
+            <ChevronRight className={cn("size-3.5 transition-transform", expanded && "rotate-90")} />
+          </span>
+        ) : !children.length ? (
+          <span
+            className={cn(
+              "shrink-0 text-xs tabular-nums text-muted-foreground transition-opacity",
+              hasHoverActions &&
+                "pointer-fine:group-hover/row:opacity-0 pointer-fine:group-focus-within/row:opacity-0",
+            )}
+          >
+            {!showSubtitle && taskKey ? `${taskKey} · ` : ""}
+            {switcherTime(row.updatedAt, now)}
+          </span>
+        ) : null}
+      </>
+    );
+
     return (
       <div
         key={key}
         className={cn(
-          "group/row relative flex min-w-0 items-center rounded-xl pr-1 hover:bg-accent/60",
+          "group/row relative flex min-w-0 items-center rounded-dex-field transition-colors hover:bg-accent/65",
           current && "bg-sidebar-accent text-sidebar-accent-foreground",
         )}
       >
-        <Link
-          {...workLink(row)}
-          data-rail-row=""
-          data-rail-key={key}
-          aria-current={current ? "page" : undefined}
-          aria-label={description}
-          title={description}
-          onClick={(event) => {
-            followLink(event);
+        {toggleTaskChildren ? (
+          <button
+            type="button"
+            data-rail-row=""
+            data-rail-key={key}
+            aria-expanded={expanded}
+            aria-label={description}
+            title={description}
+            onClick={() => setFilter({ ...filter, expanded: { ...filter.expanded, [key]: !expanded } })}
+            className={rowClassName}
+          >
+            {rowBody}
+          </button>
+        ) : (
+          <Link
+            {...workLink(row)}
+            data-rail-row=""
+            data-rail-key={key}
+            aria-current={current ? "page" : undefined}
+            aria-label={description}
+            title={description}
+            onClick={(event) => {
+              followLink(event);
 
-            if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && resultIds.length)
-              readResults.mutate(resultIds);
-          }}
-          onPointerEnter={() =>
-            session && scheduleHoverPrefetch(hoverKey, () => prefetchSession(bot.id, session.id))
-          }
-          onPointerLeave={() => cancelHoverPrefetch(hoverKey)}
-          onPointerDown={() => session && prefetchSession(bot.id, session.id)}
-          className={cn(
-            "dex-nav-row flex min-w-0 flex-1 items-center gap-2.5 rounded-lg pl-2.5 pr-1 text-sm dex-touch:text-dex-body outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            compact ? "dex-touch-row min-h-10" : "min-h-15",
-          )}
-        >
-          <span className="relative shrink-0">
-            <BotAvatar bot={bot} size={compact ? 20 : 24} className={compact ? "size-5" : "size-6"} />
-            {signal ? (
-              <span className="absolute -bottom-0.5 -right-0.5 size-2 rounded-full bg-blue-solid ring-2 ring-sidebar" />
-            ) : row.status?.beacon === "running" ? (
-              <span className="absolute -bottom-0.5 -right-0.5 dex-beacon" data-tone="running" />
-            ) : null}
-          </span>
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className={cn("truncate", (!compact || signal) && "font-semibold")}>{title}</span>
-            {!compact || label ? (
-              <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-                <span className="truncate">
-                  {bot.name}
-                  {taskKey ? ` · ${taskKey}` : ""}
-                  {results.length > 1 ? ` · ${results.length} results` : ""}
-                </span>
-                {label ? (
-                  <StatusBadge
-                    size="sm"
-                    dot={false}
-                    status={
-                      label === "Failed"
-                        ? "failed"
-                        : row.needs
-                          ? "needs_attention"
-                          : (row.status?.badgeStatus ?? "in_progress")
-                    }
-                    label={label}
-                    className="shrink-0"
-                  />
-                ) : null}
-              </span>
-            ) : null}
-          </span>
-          {shortcut ? (
-            <ShortcutBadge keys={`⌘⌥${shortcut}`} />
-          ) : !children.length ? (
-            <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-              {compact && taskKey ? `${taskKey} · ` : ""}
-              {switcherTime(row.updatedAt, now)}
-            </span>
-          ) : null}
-        </Link>
-        {children.length ? (
+              if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && resultIds.length)
+                readResults.mutate(resultIds);
+            }}
+            onPointerEnter={() => {
+              if (session) scheduleHoverPrefetch(hoverKey, () => prefetchSession(bot.id, session.id));
+              else if (task) scheduleHoverPrefetch(hoverKey, () => prefetchTask(task.key));
+            }}
+            onPointerLeave={() => cancelHoverPrefetch(hoverKey)}
+            onPointerDown={() => {
+              if (session) prefetchSession(bot.id, session.id);
+              else if (task) prefetchTask(task.key);
+            }}
+            className={rowClassName}
+          >
+            {rowBody}
+          </Link>
+        )}
+        {toggleTaskChildren && task ? (
+          <Link
+            {...workLink(row)}
+            aria-label={`Open task ${task.key}: ${title}`}
+            title={`Open task ${task.key}`}
+            onClick={(event) => {
+              followLink(event);
+
+              if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && resultIds.length)
+                readResults.mutate(resultIds);
+            }}
+            onPointerEnter={() => scheduleHoverPrefetch(hoverKey, () => prefetchTask(task.key))}
+            onPointerLeave={() => cancelHoverPrefetch(hoverKey)}
+            onPointerDown={() => prefetchTask(task.key)}
+            className="mr-1 inline-flex size-6 shrink-0 items-center justify-center rounded-dex-row text-muted-foreground/80 transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-9"
+          >
+            <ArrowUpRight className="size-3.5" aria-hidden />
+          </Link>
+        ) : children.length ? (
           <Button
             variant="ghost"
             size="sm"
             aria-label={`${title}, ${children.length} child sessions`}
             aria-expanded={expanded}
             onClick={() => setFilter({ ...filter, expanded: { ...filter.expanded, [key]: !expanded } })}
-            className="gap-0.5 px-1 text-xs text-muted-foreground"
+            className="mr-1 h-6 shrink-0 gap-0.5 rounded-dex-row px-1.5 text-xs tabular-nums text-muted-foreground hover:text-foreground"
           >
-            <GitBranch />
+            <GitBranch className="size-3.5" />
             {children.length}
-            <ChevronRight className={cn(expanded && "rotate-90")} />
+            <ChevronRight className={cn("size-3.5 transition-transform", expanded && "rotate-90")} />
           </Button>
         ) : null}
-        {version || resultIds.length > 0 ? (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Mark ${title} as read`}
-            title="Mark as read"
-            disabled={seen.isPending}
-            onClick={() => {
-              if (version) seen.mutate([version]);
-
-              if (resultIds.length) readResults.mutate(resultIds);
-            }}
-          >
-            <Check />
-          </Button>
-        ) : null}
-        {results.length ? (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            title="Mark result as handled"
-            aria-label={handledLabel}
-            disabled={dismissResults.isPending}
-            onClick={() => dismissResults.mutate(results.map((result) => result.runId))}
-          >
-            <CheckCheck />
-          </Button>
-        ) : null}
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={pinLabel}
-          title={pinLabel}
+        <div
           className={cn(
-            "text-muted-foreground",
-            !pinned && "pointer-fine:opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100",
+            "z-10 flex shrink-0 items-center gap-0.5 pr-1 pointer-fine:absolute pointer-fine:top-1/2 pointer-fine:-translate-y-1/2 pointer-fine:rounded-dex-row pointer-fine:bg-sidebar/95 pointer-fine:px-0.5 pointer-fine:opacity-0 pointer-fine:backdrop-blur-xs pointer-fine:transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100",
+            toggleTaskChildren
+              ? "pointer-fine:right-16"
+              : children.length
+                ? "pointer-fine:right-12"
+                : "pointer-fine:right-1.5",
           )}
-          onClick={() =>
-            setFilter({
-              ...filter,
-              pins: pinned ? filter.pins.filter((id) => id !== key) : [...filter.pins, key],
-            })
-          }
         >
-          {pinned ? <PinOff /> : <Pin />}
-        </Button>
+          {canMarkRead ? (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="size-6 rounded-dex-row text-muted-foreground hover:text-foreground"
+              aria-label={`Mark ${title} as read`}
+              title="Mark as read"
+              disabled={seen.isPending}
+              onClick={() => {
+                if (rowUnreadItems.length) seen.mutate(rowUnreadItems);
+
+                if (resultIds.length) readResults.mutate(resultIds);
+              }}
+            >
+              <Check className="size-3.5" />
+            </Button>
+          ) : null}
+          {results.length ? (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="size-6 rounded-dex-row text-muted-foreground hover:text-foreground"
+              title="Mark result as handled"
+              aria-label={handledLabel}
+              disabled={dismissResults.isPending}
+              onClick={() => dismissResults.mutate(results.map((result) => result.runId))}
+            >
+              <CheckCheck className="size-3.5" />
+            </Button>
+          ) : null}
+          {!isChild ? (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={pinLabel}
+              title={pinLabel}
+              className={cn(
+                "size-6 rounded-dex-row text-muted-foreground hover:text-foreground",
+                pinned && "pointer-fine:opacity-100 text-foreground",
+              )}
+              onClick={() =>
+                setFilter({
+                  ...filter,
+                  pins: pinned ? filter.pins.filter((id) => id !== key) : [...filter.pins, key],
+                })
+              }
+            >
+              {pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
+            </Button>
+          ) : null}
+        </div>
       </div>
     );
   }
@@ -341,11 +470,11 @@ export function SessionRail({
         !drawer && !open && "hidden",
       )}
     >
-      <div className="dex-session-rail-header flex h-14 shrink-0 items-center gap-1 px-3">
+      <div className="dex-session-rail-header flex h-14 shrink-0 items-center gap-1.5 px-3">
         {full && fullBoardReturn ? (
           <Button
             variant="ghost"
-            size="icon"
+            size="icon-sm"
             aria-label="Back to previous page"
             onClick={() => {
               const source = fullBoardReturn;
@@ -359,26 +488,42 @@ export function SessionRail({
               if (source) void navigate({ href: source.href });
             }}
           >
-            <ArrowLeft />
+            <ArrowLeft className="size-4" />
           </Button>
         ) : null}
         {full ? (
           <h1
             id="page-title"
             tabIndex={-1}
-            className="mr-auto font-display text-2xl font-semibold max-sm:sr-only"
+            className="shrink-0 font-display text-xl font-semibold max-sm:sr-only"
           >
             Board
           </h1>
         ) : (
-          <h2 className="mr-auto font-display text-2xl font-semibold">Board</h2>
+          <h2 className="shrink-0 font-display text-xl font-semibold">Board</h2>
         )}
-        <div className="ml-auto flex items-center gap-1">
+        <div className="ml-auto flex min-w-0 items-center gap-0.5">
+          <select
+            aria-label="Filter Board by Bot"
+            className={cn(
+              fieldClass,
+              "h-8 w-24 min-w-0 max-w-28 shrink rounded-dex-field px-2 text-xs max-sm:h-10 pointer-coarse:h-10",
+            )}
+            value={filter.bot}
+            onChange={(event) => setFilter({ ...filter, bot: event.target.value, limit: 5 })}
+          >
+            <option value="">All bots</option>
+            {bots.map((bot) => (
+              <option key={bot.id} value={bot.id}>
+                {bot.name}
+              </option>
+            ))}
+          </select>
           {unreadCount ? (
             <Button
               variant="ghost"
               size="sm"
-              className="gap-1 px-1 text-xs text-muted-foreground"
+              className="h-8 shrink-0 gap-0.5 px-1.5 text-xs text-muted-foreground max-sm:h-10 pointer-coarse:h-10"
               aria-label={readLabel}
               title={readLabel}
               disabled={seen.isPending || readResults.isPending}
@@ -388,7 +533,7 @@ export function SessionRail({
                 if (unreadResults.length) readResults.mutate(unreadResults);
               }}
             >
-              <CheckCheck />
+              <CheckCheck className="size-3.5" />
               {unreadCount}
             </Button>
           ) : null}
@@ -399,8 +544,17 @@ export function SessionRail({
               setTaskForm(false);
             }}
           >
-            <PopoverTrigger render={<Button variant="ghost" size="icon" aria-label="New task or session" />}>
-              <Plus />
+            <PopoverTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="size-8 shrink-0 max-sm:size-10 pointer-coarse:size-10"
+                  aria-label="New task or session"
+                />
+              }
+            >
+              <Plus className="size-4" />
             </PopoverTrigger>
             {add ? (
               <PopoverContent align="end" className="w-84 max-w-[94vw] p-2">
@@ -441,7 +595,7 @@ export function SessionRail({
               to="/board"
               aria-label="Expand Board to full page"
               title="Expand Board to full page"
-              className="inline-flex size-9 items-center justify-center rounded-md hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex size-8 shrink-0 items-center justify-center rounded-dex-field hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-sm:size-10 pointer-coarse:size-10"
               onClick={(event) => {
                 const href = window.location.pathname + window.location.search;
 
@@ -453,41 +607,22 @@ export function SessionRail({
             </Link>
           ) : null}
           {drawer ? (
-            <Button variant="ghost" size="icon" aria-label="Close Board" onClick={onNavigate}>
-              <X />
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="size-8 shrink-0 max-sm:size-10 pointer-coarse:size-10"
+              aria-label="Close Board"
+              onClick={onNavigate}
+            >
+              <X className="size-4" />
             </Button>
           ) : null}
         </div>
       </div>
-      <div className="mx-3 mb-2 flex gap-2">
-        <select
-          aria-label="Filter Board by Bot"
-          className={cn(fieldClass, "h-9 min-w-0 flex-1 px-2 text-sm max-sm:h-11 pointer-coarse:h-11")}
-          value={filter.bot}
-          onChange={(event) => setFilter({ ...filter, bot: event.target.value, limit: 5 })}
-        >
-          <option value="">All bots</option>
-          {bots.map((bot) => (
-            <option key={bot.id} value={bot.id}>
-              {bot.name}
-            </option>
-          ))}
-        </select>
-        <Button
-          variant="outline"
-          aria-pressed={!!filter.unreadOnly}
-          size="sm"
-          className="max-sm:min-h-11 pointer-coarse:min-h-11"
-          onClick={() => setFilter({ ...filter, unreadOnly: !filter.unreadOnly, limit: 5 })}
-        >
-          <span className="size-2 rounded-full bg-blue-solid" />
-          Unread
-        </Button>
-      </div>
       <div className="relative mx-3 mb-2">
         <Search
           aria-hidden
-          className="absolute left-2.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground"
+          className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground"
         />
         <Input
           ref={searchInput}
@@ -495,7 +630,7 @@ export function SessionRail({
           type="search"
           aria-label="Search tasks and sessions"
           placeholder="Search tasks and sessions"
-          className="border-transparent bg-accent/70 pl-8 shadow-none max-sm:min-h-11 pointer-coarse:min-h-11"
+          className="h-8 border-transparent bg-muted/55 pl-8 text-xs focus-visible:border-ring focus-visible:bg-card max-sm:min-h-10 pointer-coarse:min-h-10"
           value={filter.query}
           onChange={(event) => setFilter({ ...filter, query: event.target.value })}
         />
@@ -516,13 +651,13 @@ export function SessionRail({
               params={{ botId: target.id }}
               activeOptions={{ exact: true }}
               onClick={followLink}
-              className="mx-1 mb-3 flex min-h-11 items-center gap-2 rounded-lg border border-border bg-card px-3 text-sm hover:bg-accent"
+              className="mx-1 mb-3 flex min-h-10 items-center gap-2 rounded-dex-field border border-border bg-card px-2.5 text-sm hover:bg-accent"
             >
-              <BotAvatar bot={target} size={20} />
-              <span className="flex-1">
+              <BotAvatar bot={target} size={18} />
+              <span className="flex-1 truncate">
                 {target.id === botId ? "Back to" : "Open"} {target.name} Main
               </span>
-              <ChevronRight className="size-4" />
+              <ChevronRight className="size-4 text-muted-foreground" />
             </Link>
           ) : null}
           {error ? <Failure title="Could not load Board" error={error} retry={onRetry} /> : null}
@@ -544,7 +679,7 @@ export function SessionRail({
           ) : null}
           {seen.error ? <Failure title="Could not mark as read" error={seen.error} /> : null}
           {!shortcuts.length && loading ? (
-            <Loading label="Loading Board" bare rows={4} className="p-1" />
+            <Loading label="Loading Board" bare rows={4} className="p-2" />
           ) : null}
           {!shortcuts.length &&
           !extraNeeds &&
@@ -560,7 +695,7 @@ export function SessionRail({
           <nav aria-label="Board" className="flex flex-col gap-4">
             {Object.entries(groups).map(([name, group]) =>
               group.length || (name === "Needs you" && extraNeeds) ? (
-                <section key={name} aria-label={name}>
+                <section key={name} aria-label={name} className="space-y-0.5">
                   <h2
                     title={
                       name === "Needs you" && attentionCount !== undefined
@@ -568,33 +703,59 @@ export function SessionRail({
                         : undefined
                     }
                     className={cn(
-                      "px-2.5 py-1.5 font-display text-lg font-semibold",
-                      name === "Needs you" ? "text-foreground" : "text-muted-foreground",
+                      "flex items-center gap-1.5 px-2 pt-1 pb-1 text-xs font-semibold tracking-wide",
+                      name === "Unread"
+                        ? "text-blue"
+                        : name === "Recent"
+                          ? "font-medium text-muted-foreground"
+                          : "text-foreground",
                     )}
                   >
-                    {name === "Needs you" ? (
-                      <span className="mr-2 inline-block size-2 rounded-full bg-orange-solid" aria-hidden />
+                    {sectionDotClass(name) ? (
+                      <span
+                        className={cn("inline-block size-1.5 shrink-0 rounded-full", sectionDotClass(name))}
+                        aria-hidden
+                      />
                     ) : null}
-                    {name}
-                    {name !== "Recent" && ` · ${group.length + (name === "Needs you" ? extraNeeds : 0)}`}
+                    <span>{name}</span>
+                    {name !== "Recent" ? (
+                      <span className="font-mono text-dex-micro font-normal tabular-nums text-muted-foreground">
+                        {group.length + (name === "Needs you" ? extraNeeds : 0)}
+                      </span>
+                    ) : null}
                   </h2>
-                  <InsetCard className="divide-y divide-border/60">
-                    {group.map(({ root, children }) => {
-                      const expanded = filter.expanded[root.key] ?? children.some((child) => child.needs);
+                  <div className="space-y-0.5">
+                    {group.map(({ root, children, unreadItems }) => {
+                      const expanded =
+                        filter.expanded[root.key] ?? (Boolean(term) || children.some((child) => child.needs));
+
+                      const isCompact = name === "Recent";
 
                       return (
                         <div key={root.key}>
-                          {renderRow(root, name === "Recent", children, expanded)}
+                          {renderRow({
+                            row: root,
+                            compact: isCompact,
+                            children,
+                            expanded,
+                            branchUnread: unreadItems,
+                          })}
                           {expanded && children.length ? (
-                            <div className="ml-5 border-l border-border pl-1">
-                              {children.map((child) => renderRow(child, true))}
+                            <div className="mt-0.5 ml-4 space-y-0.5 border-l-2 border-border/70 pl-2">
+                              {children.map((child) =>
+                                renderRow({
+                                  row: child,
+                                  compact: true,
+                                  isChild: true,
+                                }),
+                              )}
                             </div>
                           ) : null}
                         </div>
                       );
                     })}
                     {name === "Needs you" && extraNeeds ? (
-                      <ul>
+                      <ul className="px-1">
                         <BoardAttentionControls
                           setup={setup}
                           heldEvents={heldEvents}
@@ -603,36 +764,36 @@ export function SessionRail({
                         />
                       </ul>
                     ) : null}
-                  </InsetCard>
-                  {name === "Recent" && !filter.query.trim() && (extra > 0 || filter.limit > 5) ? (
-                    <div className="flex items-center justify-center">
-                      {extra > 0 ? (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="text-muted-foreground"
-                          disabled={loading}
-                          onClick={() => setFilter({ ...filter, limit: Math.max(30, filter.limit * 2) })}
-                        >
-                          Show more · {extra}
-                        </Button>
-                      ) : null}
-                      {filter.limit > 5 ? (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="text-muted-foreground"
-                          onClick={() => setFilter({ ...filter, limit: 5 })}
-                        >
-                          Show less
-                        </Button>
-                      ) : null}
-                    </div>
-                  ) : null}
+                  </div>
                 </section>
               ) : null,
             )}
           </nav>
+          {!filter.query.trim() && (extra > 0 || filter.limit > 5) ? (
+            <div className="mt-2 flex items-center justify-center gap-1">
+              {extra > 0 ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="text-xs text-muted-foreground"
+                  disabled={loading}
+                  onClick={() => setFilter({ ...filter, limit: Math.max(30, filter.limit * 2) })}
+                >
+                  Show more · {extra}
+                </Button>
+              ) : null}
+              {filter.limit > 5 ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="text-xs text-muted-foreground"
+                  onClick={() => setFilter({ ...filter, limit: 5 })}
+                >
+                  Show less
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
           {footer}
         </div>
         <ScrollFadeOverlay visible={fade} surface="sidebar" edge="bottom" />

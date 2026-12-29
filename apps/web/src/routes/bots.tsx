@@ -1,6 +1,6 @@
 import { useContext, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { ListFilter, Plus, Search } from "lucide-react";
+import { ListFilter, Plus, Search, Settings } from "lucide-react";
 import type { Bot } from "../api/generated/types.gen";
 import { BotAvatar } from "../components/bot-avatar";
 import { BotCreateDialog } from "../components/bot-create-dialog";
@@ -8,6 +8,8 @@ import { Failure, Loading } from "../components/feedback";
 import { Empty, FramedPage, ShellContext } from "../components/page";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
+import { useApp } from "../lib/app-state";
+import { instructionsDirty } from "../lib/instructions";
 import { useNavigation } from "../lib/navigation-model";
 import { playHaptic } from "../lib/native-host";
 import { cancelHoverPrefetch, prefetchBot, scheduleHoverPrefetch } from "../lib/prefetch";
@@ -26,6 +28,7 @@ function botActivitySummary(bot: Bot) {
 
 export function BotsPage() {
   const { openSearch, phone } = useContext(ShellContext);
+  const { draft } = useApp();
   const avatarSize = phone || globalThis.document?.documentElement.classList.contains("dex-mobile") ? 40 : 32;
   const [creating, setCreating] = useState(false);
   const [query, setQuery] = useState("");
@@ -126,8 +129,10 @@ export function BotsPage() {
                   ? ""
                   : [needle ? bot.modelId : null, botActivitySummary(bot)].filter(Boolean).join(" · ");
 
+                const dirty = instructionsDirty(draft, bot);
+
                 return (
-                  <li key={bot.id}>
+                  <li key={bot.id} className="flex items-center gap-1">
                     <Link
                       to="/b/$botId"
                       params={{ botId: bot.id! }}
@@ -138,7 +143,7 @@ export function BotsPage() {
                       }
                       onPointerLeave={() => cancelHoverPrefetch(`bots-row:${bot.id!}`)}
                       onPointerDown={() => prefetchBot(bot.id!)}
-                      className="dex-nav-row flex min-h-14 items-center gap-3 rounded-lg px-1 py-1.5 max-sm:min-h-[52px] hover:bg-accent active:bg-accent dex-touch:min-h-dex-row"
+                      className="dex-nav-row flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-dex-field px-1 py-1.5 max-sm:min-h-[52px] hover:bg-accent active:bg-accent dex-touch:min-h-dex-row"
                     >
                       <BotAvatar
                         bot={bot}
@@ -188,6 +193,27 @@ export function BotsPage() {
                         </>
                       ) : null}
                     </Link>
+                    {!phone ? (
+                      <Link
+                        to="/b/$botId/bot"
+                        params={{ botId: bot.id! }}
+                        aria-label={`Bot settings for ${bot.name}`}
+                        title={
+                          dirty ? `Bot settings (${bot.name} · Unsaved draft)` : `Bot settings (${bot.name})`
+                        }
+                        onClick={() => playHaptic("selection")}
+                        className="relative inline-flex size-10 shrink-0 items-center justify-center rounded-dex-field text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                      >
+                        <Settings className="size-4" aria-hidden />
+                        {dirty ? (
+                          <span
+                            role="img"
+                            aria-label="Unsaved draft"
+                            className="absolute top-2 right-2 size-2 rounded-full bg-orange-solid"
+                          />
+                        ) : null}
+                      </Link>
+                    ) : null}
                   </li>
                 );
               })}

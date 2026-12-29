@@ -9,9 +9,11 @@ import {
   setFeishuMutation,
 } from "../api/generated/@tanstack/react-query.gen";
 import { Button } from "../components/ui/button";
+import { fieldClass } from "../components/ui/input";
 import { Failure } from "../components/feedback";
 import { Field, Input, Select } from "../components/form";
 import { Facts, Mono, Note, Panel, Section } from "../components/page";
+import { cn } from "../lib/utils";
 import { ChannelState, HowToUse, Notifications, Steps, TurnOff } from "../components/channel-kit";
 import { Confirm } from "../components/confirm";
 import type { FeishuSetup } from "../api/generated/types.gen";
@@ -118,7 +120,7 @@ export function FeishuChannel() {
         <label className="text-sm text-muted-foreground">
           Platform
           <select
-            className="ml-2 rounded border border-border bg-sidebar px-3 py-2"
+            className={cn(fieldClass, "ml-2 h-9 w-auto py-1")}
             value={brand}
             onChange={(e) => setBrand(e.target.value)}
             disabled={busy || !!session}

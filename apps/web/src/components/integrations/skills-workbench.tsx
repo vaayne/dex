@@ -219,12 +219,7 @@ export function SkillsWorkbench({
           ) : null}
           {extraActions}
           {!onCreateOpenChange ? (
-            <Button
-              size="sm"
-              variant="outline"
-              className="rounded-lg px-3"
-              onClick={() => setCreateOpen(true)}
-            >
+            <Button size="sm" variant="outline" className="px-3" onClick={() => setCreateOpen(true)}>
               <Plus aria-hidden /> New skill
             </Button>
           ) : null}
@@ -334,7 +329,7 @@ export function SkillsWorkbench({
               <Button
                 size="sm"
                 variant="outline"
-                className="rounded-lg px-3"
+                className="px-3"
                 onClick={() => {
                   search.setText("");
                   setScopeFilter("all");
@@ -437,7 +432,7 @@ export function SkillsWorkbench({
                           size="sm"
                           variant="outline"
                           aria-label={`Install ${skill.name}`}
-                          className="shrink-0 rounded-lg px-3"
+                          className="shrink-0 px-3"
                           onClick={() => onInstallCatalog(skill)}
                         >
                           Install
@@ -453,7 +448,7 @@ export function SkillsWorkbench({
             <Button
               size="sm"
               variant="outline"
-              className="rounded-lg px-3"
+              className="px-3"
               disabled={catalogQuery.isFetchingNextPage}
               onClick={() => void catalogQuery.fetchNextPage()}
             >

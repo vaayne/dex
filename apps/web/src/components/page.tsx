@@ -50,7 +50,7 @@ export function HeaderBreadcrumb({
             href={item.to === "/board" && boardBack ? boardBack : undefined}
             to={item.to === "/board" && boardBack ? undefined : item.to}
             aria-label={item.to === "/board" && boardBack ? "Back to Board" : undefined}
-            className="rounded-md px-1.5 py-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            className="rounded-dex-row px-1.5 py-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           >
             {item.label}
           </Link>
@@ -108,7 +108,7 @@ export function MobileBackLink() {
       search={Object.fromEntries(new URLSearchParams(query))}
       aria-label={mobileBack.label}
       onClick={() => playHaptic("selection")}
-      className="flex size-11 shrink-0 items-center justify-center rounded-md text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring sm:hidden"
+      className="flex size-11 shrink-0 items-center justify-center rounded-dex-field text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring sm:hidden"
     >
       <ArrowLeft className="size-5" aria-hidden />
     </Link>
@@ -127,7 +127,7 @@ export function MenuButton() {
       aria-label={sidebarLabel}
       title={sidebarLabel}
       onClick={sidebar.toggle}
-      className="relative -ml-1 hidden size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:flex"
+      className="relative -ml-1 hidden size-8 shrink-0 items-center justify-center rounded-dex-field text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:flex"
     >
       <PanelLeft size={16} />
       {sidebar.attention ? (
@@ -151,21 +151,31 @@ export function MainPane({
   headerTitle = "dex",
   headerActions,
   sideNavigation,
+  scroll = true,
 }: {
   children: ReactNode;
   headerTitle?: ReactNode;
   headerActions?: ReactNode;
   sideNavigation?: ReactNode;
+  scroll?: boolean;
 }) {
+  const contentClass = scroll
+    ? "min-h-0 flex-1 overflow-y-auto overscroll-contain"
+    : "flex min-h-0 flex-1 flex-col overflow-hidden";
+
+  const paneContentClass = scroll
+    ? "min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain"
+    : "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden";
+
   if (useContext(InPaneContext)) {
     if (!sideNavigation) {
-      return <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>;
+      return <div className={contentClass}>{children}</div>;
     }
 
     return (
       <div className="dex-pane-body flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden md:flex-row">
         {sideNavigation}
-        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>
+        <div className={paneContentClass}>{children}</div>
       </div>
     );
   }
@@ -175,7 +185,7 @@ export function MainPane({
       <PageHeader title={headerTitle} actions={headerActions} />
       <div className="dex-pane-body flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
         {sideNavigation}
-        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>
+        <div className={paneContentClass}>{children}</div>
       </div>
     </section>
   );
@@ -250,7 +260,7 @@ export function FramedPage(props: PageProps) {
     >
       <div
         className={cn(
-          "w-full px-4 py-5 sm:px-6",
+          "w-full px-3.5 py-3 sm:px-6 sm:py-5",
           sideNavigation ? "mr-auto sm:px-8" : "mx-auto",
           inTitleBar && "max-sm:pt-3",
           wide ? "max-w-[1120px]" : "max-w-[816px]",
@@ -285,13 +295,13 @@ export function FramedPage(props: PageProps) {
             ) : null}
           </div>
         ) : (
-          <header className="mb-4 flex items-start justify-between gap-4">
+          <header className="mb-2.5 flex items-start justify-between gap-3 sm:mb-4 sm:gap-4">
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h1
                   id="page-title"
                   tabIndex={-1}
-                  className="font-display text-3xl leading-dex-display font-dex-display tracking-[-0.03em] dex-touch:font-sans text-foreground outline-none [overflow-wrap:anywhere]"
+                  className="font-display text-3xl leading-dex-display font-dex-display tracking-[-0.03em] dex-touch:font-sans text-foreground outline-none [overflow-wrap:anywhere] max-sm:text-xl max-sm:leading-snug"
                 >
                   {title}
                 </h1>
@@ -418,7 +428,7 @@ export function InsetCard({ className, ...props }: ComponentPropsWithRef<"div">)
     <div
       data-dex-inset-card
       className={cn(
-        "dex-inset-card overflow-hidden rounded-xl border border-border bg-popover shadow-inset-card dex-touch:rounded-dex-group dex-touch:border-0 dex-touch:bg-card dex-touch:shadow-none",
+        "dex-inset-card overflow-hidden rounded-dex-group border border-border bg-popover shadow-inset-card dex-touch:border-0 dex-touch:bg-card dex-touch:shadow-none",
         className,
       )}
       {...props}
@@ -473,7 +483,7 @@ export function Note({ children, tone = "neutral" }: { children: ReactNode; tone
   return (
     <div
       className={cn(
-        "rounded-lg px-3.5 py-2.5 text-xs leading-relaxed",
+        "rounded-dex-field px-3.5 py-2.5 text-xs leading-relaxed",
         tone === "warn" ? "bg-orange-tint text-foreground" : "bg-muted text-muted-foreground",
       )}
     >

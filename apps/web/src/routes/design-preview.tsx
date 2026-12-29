@@ -194,6 +194,7 @@ export function DesignPreviewPage() {
               </Specimen>
               <Specimen label="Radii">
                 <div className="flex flex-wrap gap-2">
+                  <span className="h-10 w-16 rounded-dex-row bg-accent" />
                   <span className="h-10 w-16 rounded-dex-field bg-accent" />
                   <span className="h-10 w-16 rounded-dex-group bg-accent" />
                   <span className="h-10 w-16 rounded-full bg-accent" />

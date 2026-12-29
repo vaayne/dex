@@ -13,17 +13,20 @@ Source: [task-board.html](../assets/src/task-board.html).
 
 ## Board
 
-Board (`/board`) groups work in three layers across Bots. Use `/board?bot=<id>`
-to filter it. **Needs you** sits full-width at the top when items wait on the
-Owner (all **In Review** Tasks, open `needs_attention` Tasks, pending questions,
-unconfigured Automations, and held events). Below it, open work
-has three groups. **In Progress** shows Running for current delivery or child
-work and active Processes. Queued means that input awaits admission.
+Board (`/board`) is a single-column workspace across Bots. Use `/board?bot=<id>`
+to filter it. Task details (`/board/$taskKey`) separate **Result**, **Goal**,
+and **Acceptance criteria** above the **Timeline**, with **Sessions**,
+**Deliverables**, and **Links** pinned in a right rail on desktop (`≥ 64rem`)
+and shown above the **Timeline** on narrow screens. **Needs you** sits at the
+top when items wait on the Owner (all **In Review** Tasks, open `needs_attention`
+Tasks, pending questions, unconfigured Automations, and held events). Below it,
+open work has three groups. **In progress** shows Running for current delivery
+or child work and active Processes. Queued means that input awaits admission.
 **Waiting** lists idle deliveries with a Monitor dependency. Each row shows the reason
 and any check schedule or error. A pending question appears in **Needs you**. Idle work
 without a dependency or question needs attention. **Up Next** shows Ready
-Tasks. **Completed** stays collapsed. Quick add creates a Ready Task.
-Moving it to In Progress starts delivery.
+Tasks. **Completed** stays collapsed. Quick add creates a Ready Task. Moving
+it to In Progress starts delivery.
 
 ## Monitor dependencies
 
