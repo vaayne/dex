@@ -24,6 +24,7 @@ const (
 	nativeSidebarMacInset     core.Points = 6
 	nativeSidebarMinMain      core.Points = 320
 	nativeSidebarKeyStep      core.Points = 20
+	nativeSidebarGearInset    core.Points = 36
 )
 
 func clampNativeSidebarWidth(width core.Points) core.Points {
@@ -307,6 +308,25 @@ func (s *workspaceShell) setSidebarWidth(cx *core.Scope, width core.Points) {
 	_ = cx.Storage().SetItem(nativeSidebarWidthKey, strconv.Itoa(int(clamped)))
 }
 
+func (s *workspaceShell) clampDisplayedSidebarInnerWidth(cx *core.Scope, inner core.Points) core.Points {
+	w := clampNativeSidebarWidth(inner)
+	inset := core.Points(0)
+	if cx.Env().OS() == core.OSMacOS {
+		inset = nativeSidebarMacInset
+	}
+	if winWidth := cx.Env().Window().Width; winWidth > 0 {
+		maxFit := winWidth - nativeSidebarMinMain - inset
+		if maxFit < w {
+			w = max(nativeSidebarMinWidth, maxFit)
+		}
+	}
+	return w
+}
+
+func (s *workspaceShell) displayedSidebarInnerWidth(cx *core.Scope) core.Points {
+	return s.clampDisplayedSidebarInnerWidth(cx, s.currentSidebarWidth())
+}
+
 func (s *workspaceShell) effectiveSidebarWidth(cx *core.Scope) core.Points {
 	if touchPlatform(cx) {
 		return 280
@@ -318,16 +338,10 @@ func (s *workspaceShell) effectiveSidebarWidth(cx *core.Scope) core.Points {
 	}
 	w := nativeSidebarDefaultWidth
 	if s.sidebarWidth != nil {
-		w = clampNativeSidebarWidth(s.sidebarWidth.Get())
+		w = s.sidebarWidth.Get()
 	}
 	// On narrow windows, keep the main pane usable without overwriting the remembered width.
-	if winWidth := cx.Env().Window().Width; winWidth > 0 {
-		maxFit := winWidth - nativeSidebarMinMain - inset
-		if maxFit < w {
-			w = max(nativeSidebarMinWidth, maxFit)
-		}
-	}
-	return w + inset
+	return s.clampDisplayedSidebarInnerWidth(cx, w) + inset
 }
 
 func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
@@ -653,14 +667,21 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 							FlexShrink:   core.NoShrink,
 						},
 						StyleFunc: func() core.Style {
-							if active() {
-								return core.Style{
-									Background:  s.sidebarAccentColor(cx),
-									BorderWidth: 1,
-									BorderColor: cx.Palette().Accent.Faded(0.15),
-								}
+							var style core.Style
+							if !touch && gearVisible() {
+								// Reserve space for the right-aligned gear so status indicators never sit under it.
+								style.Padding = core.Edges{Left: 8, Right: nativeSidebarGearInset}
+							} else {
+								style.Padding = core.Symmetric(0, 8)
 							}
-							return core.Style{Hover: &core.Style{Background: colors.Hover()}}
+							if active() {
+								style.Background = s.sidebarAccentColor(cx)
+								style.BorderWidth = 1
+								style.BorderColor = cx.Palette().Accent.Faded(0.15)
+								return style
+							}
+							style.Hover = &core.Style{Background: colors.Hover()}
+							return style
 						},
 						OnMouseEnter: func(core.MouseEvent) {
 							if !touch {
@@ -716,6 +737,7 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 								needs, busy := s.botStatusOf(botCopy.ID)
 								if needs {
 									return core.View{
+										TestID: "native-nav-bot-status-" + botCopy.ID,
 										Style: core.Style{
 											Direction:  core.Row,
 											AlignItems: core.AlignCenter,
@@ -737,6 +759,7 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 								}
 								if busy {
 									return core.View{
+										TestID:    "native-nav-bot-status-" + botCopy.ID,
 										Style:     core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4, FlexShrink: core.NoShrink},
 										StyleFunc: func() core.Style { return core.Style{Background: cx.Palette().Success} },
 									}
@@ -750,15 +773,7 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 									if !gearVisible() {
 										return core.Style{Opacity: core.Alpha(0)}
 									}
-									style := core.Style{Opacity: core.Alpha(1)}
-									if !touch {
-										if active() {
-											style.Background = s.sidebarAccentColor(cx)
-										} else {
-											style.Background = s.sidebarPaletteColor(cx)
-										}
-									}
-									return style
+									return core.Style{Opacity: core.Alpha(1)}
 								},
 								Children: []core.Node{
 									ui.Button{
@@ -866,6 +881,7 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 		},
 	}
 
+	var dragSavedWidth core.Points
 	var dragStartWidth core.Points
 	var dragOriginPageX core.Points
 	var dragging bool
@@ -906,11 +922,12 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 				OnPan: func(e core.PanEvent) {
 					switch e.Phase {
 					case core.GestureBegan:
-						dragStartWidth = s.currentSidebarWidth()
+						dragSavedWidth = s.currentSidebarWidth()
+						dragStartWidth = s.displayedSidebarInnerWidth(cx)
 						dragOriginPageX = e.PagePosition.X - e.Translation.X
 						dragging = true
 						resizing.Set(true)
-						next := clampNativeSidebarWidth(dragStartWidth + (e.PagePosition.X - dragOriginPageX))
+						next := s.clampDisplayedSidebarInnerWidth(cx, dragStartWidth+(e.PagePosition.X-dragOriginPageX))
 						if s.sidebarWidth != nil {
 							s.sidebarWidth.Set(next)
 						}
@@ -918,7 +935,7 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 						if !dragging {
 							return
 						}
-						next := clampNativeSidebarWidth(dragStartWidth + (e.PagePosition.X - dragOriginPageX))
+						next := s.clampDisplayedSidebarInnerWidth(cx, dragStartWidth+(e.PagePosition.X-dragOriginPageX))
 						if s.sidebarWidth != nil {
 							s.sidebarWidth.Set(next)
 						}
@@ -928,7 +945,7 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 						}
 						dragging = false
 						resizing.Set(false)
-						next := clampNativeSidebarWidth(dragStartWidth + (e.PagePosition.X - dragOriginPageX))
+						next := s.clampDisplayedSidebarInnerWidth(cx, dragStartWidth+(e.PagePosition.X-dragOriginPageX))
 						s.setSidebarWidth(cx, next)
 					case core.GestureCancelled:
 						if !dragging {
@@ -937,20 +954,20 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 						dragging = false
 						resizing.Set(false)
 						if s.sidebarWidth != nil {
-							s.sidebarWidth.Set(dragStartWidth)
+							s.sidebarWidth.Set(dragSavedWidth)
 						}
 					}
 				},
 				OnKeyDown: func(e core.KeyEvent) bool {
 					switch e.Key {
 					case "left":
-						s.setSidebarWidth(cx, s.currentSidebarWidth()-nativeSidebarKeyStep)
+						s.setSidebarWidth(cx, s.displayedSidebarInnerWidth(cx)-nativeSidebarKeyStep)
 					case "right":
-						s.setSidebarWidth(cx, s.currentSidebarWidth()+nativeSidebarKeyStep)
+						s.setSidebarWidth(cx, s.clampDisplayedSidebarInnerWidth(cx, s.displayedSidebarInnerWidth(cx)+nativeSidebarKeyStep))
 					case "home":
 						s.setSidebarWidth(cx, nativeSidebarMinWidth)
 					case "end":
-						s.setSidebarWidth(cx, nativeSidebarMaxWidth)
+						s.setSidebarWidth(cx, s.clampDisplayedSidebarInnerWidth(cx, nativeSidebarMaxWidth))
 					case "enter":
 						if s.toggleSidebar != nil {
 							s.toggleSidebar()
