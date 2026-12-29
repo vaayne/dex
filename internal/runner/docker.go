@@ -162,14 +162,20 @@ func (d *DockerRunners) CheckHost(ctx context.Context, hostID string) (DockerHos
 			Message: "Management host needs the current Linux dex-agent.",
 		}, nil
 	}
-	if checkRootlessDocker(ctx, client) != nil {
+	if rootlessErr := checkRootlessDocker(ctx, client); rootlessErr != nil {
+		if ctx.Err() != nil {
+			return DockerHostCheck{}, rootlessErr
+		}
 		return DockerHostCheck{
 			Online:     true,
 			LinuxAgent: true,
 			Message:    "Management host must run a dedicated rootless Docker daemon.",
 		}, nil
 	}
-	if checkLocalImage(ctx, client, host.ImageID) != nil {
+	if imageErr := checkLocalImage(ctx, client, host.ImageID); imageErr != nil {
+		if ctx.Err() != nil {
+			return DockerHostCheck{}, imageErr
+		}
 		return DockerHostCheck{
 			Online:         true,
 			LinuxAgent:     true,
