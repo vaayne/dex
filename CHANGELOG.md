@@ -10,9 +10,35 @@ two-digit day, and `R` starts at `1` on each UTC release date; historical
 
 ## [Unreleased]
 
+## [v26.1229.1] - 2026-12-29
+
+### Upgrade notes
+
+- **Back up the Dex data directory before upgrading.** Migrations add Docker Runner and ephemeral Task Runner tables (#940, #949, #950), update Google provider routing metadata (#948), and merge per-Bot system prompt and instructions into one `instructions` field (#955).
+- Wait for active Code Mode scripts to finish before upgrading. Updating NSGo to v0.8.0 and `moejs` to v0.2.0-alpha.5 changes the sandbox replay fingerprint, so interrupted scripts report a tool error instead of replaying (#953).
+
+### Added
+
+- Add Owner-managed Docker Runners on dedicated rootless Docker hosts with container lifecycle controls and strict tool and CLI access boundaries (#940, #949).
+- Add ephemeral Docker containers for Tasks with automatic host selection, collaborator access controls, review-window retention, and Board and Task controls (#950, #951).
+
+### Changed
+
+- Unify Board navigation, remove the duplicate Session Switcher, restore structured Task views on `/board` and `/board/$taskKey`, nest Task Sessions under Task roots, simplify chat headers, and unify global control geometry across Web and native clients (#946, #956).
+- Align OpenAI Completions, Google, and provider routing options with Pi, preserve explicit protocol choices across model discovery, and send a stable conversation ID to OpenCode Go (#947, #948).
+- Merge Bot instructions into a single field (#955).
+- Render Markdown with Pierre (preserving escaped HTML in user messages and highlighting code with Highlights) and update Bloub avatars across Web and native clients (#952).
+- Upgrade NSGo to v0.8.0 (#953).
+
 ### Fixed
 
-- Reduce memory use and admission delays during long streaming turns. Save changes to live text, thinking, tool arguments, and output together. Keep active progress as deltas and checkpoint `pi.live` when generation and running tools finish.
+- Reduce memory use and admission delays during long streaming turns. Save changes to live text, thinking, tool arguments, and output together. Keep active progress as deltas and checkpoint `pi.live` when generation and running tools finish (#942).
+- Discover TailRemote Direct addresses on Linux (#938).
+- Serialize HTTP provider request payloads deterministically to preserve prompt caching and align Board and Apple WebKit tests (#957).
+
+### Development
+
+- Automate stable releases from maintained changelog entries and use the self-hosted Mac mini by default for trusted Mac jobs (#939, #941).
 
 ## [v26.1228.1] - 2026-12-28
 
@@ -607,7 +633,8 @@ This release covers all changes since `v0.19.1`, including `v0.20.0-rc.1` to `v0
 
 - **Telegram**: Remove legacy text and delivery shims (#166).
 
-[Unreleased]: https://github.com/vaayne/dex/compare/v26.1228.1...HEAD
+[Unreleased]: https://github.com/vaayne/dex/compare/v26.1229.1...HEAD
+[v26.1229.1]: https://github.com/vaayne/dex/compare/v26.1228.1...v26.1229.1
 [v26.1228.1]: https://github.com/vaayne/dex/compare/v0.37.0...v26.1228.1
 [v0.37.0]: https://github.com/vaayne/dex/compare/v0.36.0...v0.37.0
 [v0.36.0]: https://github.com/vaayne/dex/compare/v0.35.0...v0.36.0
