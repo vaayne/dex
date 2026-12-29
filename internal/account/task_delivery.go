@@ -54,7 +54,53 @@ func PinTaskDelivery(ctx context.Context, q *sqlc.Queries, delivery sqlc.Session
 			return "", err
 		}
 	}
+	if p, pErr := q.GetOwnedAccountProvider(ctx, sqlc.GetOwnedAccountProviderParams{UserID: delivery.UserID, ID: model.Provider}); pErr == nil && p.Api == "oar" {
+		return pinTaskCLIAuthorization(ctx, q, delivery, runtime, p, model, binding)
+	}
 	return pinChatAuthorization(ctx, q, delivery.UserID, delivery.BotID, runtime, model, binding)
+}
+
+func pinTaskCLIAuthorization(ctx context.Context, q *sqlc.Queries, delivery sqlc.Session, runtime string, p sqlc.Provider, model engine.ModelRef, binding runnerGrant) (string, error) {
+	cliRunner := cmp.Or(p.RunnerID, runner.LocalID)
+	var cliGrant runnerGrant
+	if binding.ID == cliRunner {
+		cliGrant = binding
+	} else {
+		epoch, err := accountAdminEpoch(ctx, q, delivery.UserID)
+		if err != nil {
+			return "", ErrDenied
+		}
+		if cliRunner == runner.LocalID {
+			cliGrant = runnerGrant{ID: runner.LocalID, HostEpoch: strconv.FormatInt(epoch, 10)}
+		} else {
+			enrollment, err := runner.PersonalEnrollment(ctx, q, delivery.UserID, cliRunner)
+			if err != nil {
+				return "", cliScopeError(err)
+			}
+			cliGrant = runnerGrant{ID: cliRunner, Enrollment: enrollment}
+		}
+	}
+	cwd := delivery.Cwd
+	if cwd == "" {
+		if b, bErr := q.GetBot(ctx, delivery.BotID); bErr == nil {
+			cwd = b.Cwd
+		}
+	}
+	if cwd == "" && binding.ID != "" && binding.ID != runner.LocalID && binding.Enrollment != "" {
+		if ws, wErr := q.AccountRunnerWorkspace(ctx, workspaceKey(delivery, binding)); wErr == nil {
+			cwd = ws
+		}
+	}
+	access, err := q.AccountBotAccess(ctx, sqlc.AccountBotAccessParams{UserID: delivery.UserID, RuntimeID: runtime})
+	if err != nil {
+		return "", cliScopeError(err)
+	}
+	auth := cliAuthorization{Model: model, ProviderVersion: p.CreatedAt, BotVersion: access, Runner: binding, CLIRunner: cliGrant, Cwd: cwd}
+	if _, err := auth.provider(ctx, q, delivery.UserID, runtime); err != nil {
+		return "", err
+	}
+	receipt, err := json.Marshal(chatAuthorization{CLI: &auth})
+	return string(receipt), err
 }
 
 // CheckTaskDelivery checks the original grant at the account receipt boundary.
@@ -87,9 +133,15 @@ func CheckTaskDelivery(ctx context.Context, q *sqlc.Queries, delivery sqlc.Sessi
 	if err := json.Unmarshal([]byte(grant), &auth); err != nil {
 		return "", ErrDenied
 	}
-	primary := providerTransport{q: q, user: delivery.UserID, runtimeID: runtime, model: auth.Primary.Model, grant: auth.Primary.Version}
-	if _, err := primary.authorize(ctx); err != nil {
-		return "", err
+	if auth.CLI != nil {
+		if _, err := auth.CLI.provider(ctx, q, delivery.UserID, runtime); err != nil {
+			return "", err
+		}
+	} else {
+		primary := providerTransport{q: q, user: delivery.UserID, runtimeID: runtime, model: auth.Primary.Model, grant: auth.Primary.Version}
+		if _, err := primary.authorize(ctx); err != nil {
+			return "", err
+		}
 	}
 	if attention {
 		auth.TaskAttention = requestID
@@ -231,7 +283,7 @@ func (c *Chat) submitAccountInput(ctx context.Context, delivery sqlc.Session, in
 		input.Model = auth.CLI.Model
 		input.CLI = true
 		input.RunnerID = auth.CLI.Runner.ID
-		input.CLIRunnerID = auth.CLI.Runner.ID
+		input.CLIRunnerID = auth.CLI.cliRunner().ID
 		input.Cwd = auth.CLI.Cwd
 		if input.Cwd == "" && auth.CLI.Runner.ID == runner.LocalID {
 			if resolved, rErr := c.resolveLocalProject(ctx, runtime, delivery.Cwd); rErr == nil {

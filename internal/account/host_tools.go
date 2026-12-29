@@ -359,7 +359,7 @@ func (c *Chat) openHostTool(ctx context.Context, call engine.TaskContext) (runne
 		}
 		return handle, cwd, nil
 	}
-	active, cwd, err := c.cliLocation(ctx, c.q, s, call.BotID, binding.ID)
+	active, _, cwd, err := c.cliLocation(ctx, c.q, s, call.BotID, binding.ID)
 	if err != nil {
 		return nil, "", err
 	}

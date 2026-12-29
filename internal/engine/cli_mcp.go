@@ -32,6 +32,7 @@ type cliBridge struct {
 	command, url, token string
 	prompt              cliPromptSections
 	routing             string
+	allowHostBridge     bool
 }
 
 // CLITools collects the tools and prompt sections that a Bot shares with CLI.

@@ -68,8 +68,17 @@ var errBotsUnavailable = errors.New("bot service is unavailable")
 
 // ReadExtension adds the read tools. Main, Session, and automation sessions have them.
 func ReadExtension(botID string, cli engine.CLITools, h Handlers) *engine.Extension {
+	return readExtension(botID, cli, h, false)
+}
+
+// AccountReadExtension binds bot read tools to each native call's persisted grants.
+func AccountReadExtension(runtimeID string, cli engine.CLITools, h Handlers) *engine.Extension {
+	return readExtension(runtimeID, cli, h, true)
+}
+
+func readExtension(botID string, cli engine.CLITools, h Handlers, accountScoped bool) *engine.Extension {
 	return &engine.Extension{Name: "bots", Tools: []*durable.ToolRegistration{
-		botTool(botID, cli, true, "bot_list", "List the owner's bots: ID, name, model, first line of the instructions, and running session count. Never shows vault values.", map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
+		botTool(botID, cli, true, accountScoped, "bot_list", "List the owner's bots: ID, name, model, first line of the instructions, and running session count. Never shows vault values.", map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
 			func(ctx context.Context, c engine.TaskContext, _ ToolPatch) (any, error) {
 				if h.List == nil {
 					return nil, errBotsUnavailable
@@ -79,7 +88,7 @@ func ReadExtension(botID string, cli engine.CLITools, h Handlers) *engine.Extens
 					Bots []Info `json:"bots"`
 				}{bots}, err
 			}),
-		botTool(botID, cli, true, "bot_get", "Read one bot by ID or name: model, thinking level, workdir, instructions, skill names, and MCP server names. Never shows vault values.", botIDSchema("bot"),
+		botTool(botID, cli, true, accountScoped, "bot_get", "Read one bot by ID or name: model, thinking level, workdir, instructions, skill names, and MCP server names. Never shows vault values.", botIDSchema("bot"),
 			func(ctx context.Context, c engine.TaskContext, a ToolPatch) (any, error) {
 				if h.Get == nil {
 					return nil, errBotsUnavailable
@@ -92,6 +101,15 @@ func ReadExtension(botID string, cli engine.CLITools, h Handlers) *engine.Extens
 // ManageExtension adds the tools that change bots. Only a user-input turn in Main or a Session has
 // them, and control checks the source input again.
 func ManageExtension(botID string, cli engine.CLITools, h Handlers) *engine.Extension {
+	return manageExtension(botID, cli, h, false)
+}
+
+// AccountManageExtension binds bot mutation tools to each native call's persisted grants.
+func AccountManageExtension(runtimeID string, cli engine.CLITools, h Handlers) *engine.Extension {
+	return manageExtension(runtimeID, cli, h, true)
+}
+
+func manageExtension(botID string, cli engine.CLITools, h Handlers, accountScoped bool) *engine.Extension {
 	str := map[string]any{"type": "string"}
 	fields := func() map[string]any {
 		return map[string]any{
@@ -117,7 +135,7 @@ func ManageExtension(botID string, cli engine.CLITools, h Handlers) *engine.Exte
 		"additionalProperties": false,
 	}
 	tools := []*durable.ToolRegistration{
-		botTool(botID, cli, false, "bot_create", "Create a bot only on an explicit Owner request here. Resolve with bot_list or bot_get first. Never create to update. The checks are the same as in the web create dialog. The workdir and omitted models come from the default Bot. Only an inherited model copies its thinking level. It gets no bot-level channels, skills, MCP servers, or vault values.",
+		botTool(botID, cli, false, accountScoped, "bot_create", "Create a bot only on an explicit Owner request here. Resolve with bot_list or bot_get first. Never create to update. The checks are the same as in the web create dialog. The workdir and omitted models come from the default Bot. Only an inherited model copies its thinking level. It gets no bot-level channels, skills, MCP servers, or vault values.",
 			map[string]any{"type": "object", "properties": fields(), "required": []string{"name"}, "additionalProperties": false},
 			func(ctx context.Context, c engine.TaskContext, a ToolPatch) (any, error) {
 				if h.Create == nil {
@@ -125,7 +143,7 @@ func ManageExtension(botID string, cli engine.CLITools, h Handlers) *engine.Exte
 				}
 				return h.Create(ctx, c, a)
 			}),
-		botTool(botID, cli, false, "bot_update", "Change a bot only on an explicit Owner request here. Resolve with bot_list or bot_get first. The checks are the same as on its settings page. Use provider_get to look up exact model IDs. A model change clears the old thinking level. The workdir selects the Runner and directory for tools.",
+		botTool(botID, cli, false, accountScoped, "bot_update", "Change a bot only on an explicit Owner request here. Resolve with bot_list or bot_get first. The checks are the same as on its settings page. Use provider_get to look up exact model IDs. A model change clears the old thinking level. The workdir selects the Runner and directory for tools.",
 			map[string]any{"type": "object", "properties": update, "required": []string{"bot"}, "additionalProperties": false},
 			func(ctx context.Context, c engine.TaskContext, a ToolPatch) (any, error) {
 				if h.Update == nil {
@@ -133,14 +151,14 @@ func ManageExtension(botID string, cli engine.CLITools, h Handlers) *engine.Exte
 				}
 				return h.Update(ctx, c, a)
 			}),
-		botDeleteTool(botID, cli, h),
+		botDeleteTool(botID, cli, h, accountScoped),
 	}
 	return &engine.Extension{Name: "bot-manage", Tools: tools}
 }
 
 // botDeleteTool asks the Owner to approve a deletion. Native Terminate ends the turn; a CLI
 // call only tells the CLI to stop, and the open question blocks a second request.
-func botDeleteTool(botID string, cli engine.CLITools, h Handlers) *durable.ToolRegistration {
+func botDeleteTool(botID string, cli engine.CLITools, h Handlers, accountScoped bool) *durable.ToolRegistration {
 	const description = "Request approval to delete a Bot only on an explicit Owner request here. Resolve with bot_list or bot_get first. Call alone and end the turn without text. Check the next input for the result. Only Owner approval permanently deletes private data. Shared Artifacts stay. The default Bot, this Bot, and a Bot with active work cannot be deleted."
 	schema := map[string]any{"type": "object", "properties": map[string]any{
 		"bot": map[string]any{"type": "string", "description": "Bot ID or name."}, "reason": map[string]any{"type": "string", "minLength": 1, "maxLength": 500},
@@ -169,7 +187,12 @@ func botDeleteTool(botID string, cli engine.CLITools, h Handlers) *durable.ToolR
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
-			call, err := invocation.TurnEnding(ctx, "bot_delete")
+			var call engine.TaskContext
+			if accountScoped {
+				call, err = invocation.AccountTurnEnding(ctx, "bot_delete")
+			} else {
+				call, err = invocation.TurnEnding(ctx, "bot_delete")
+			}
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
@@ -199,8 +222,14 @@ func botIDSchema(field string) map[string]any {
 
 // botTool wraps one JSON tool. A change that is interrupted is not run again, because the tool has
 // no receipt: PiG reports the interruption and the model reads the bot list again.
-func botTool(botID string, cli engine.CLITools, readOnly bool, name, description string, schema map[string]any, invoke func(context.Context, engine.TaskContext, ToolPatch) (any, error)) *durable.ToolRegistration {
-	tool := engine.NewContextJSONTool(name, description, schema, true, invoke).CLINative(botID, cli, readOnly)
+func botTool(botID string, cli engine.CLITools, readOnly, accountScoped bool, name, description string, schema map[string]any, invoke func(context.Context, engine.TaskContext, ToolPatch) (any, error)) *durable.ToolRegistration {
+	spec := engine.NewContextJSONTool(name, description, schema, true, invoke)
+	var tool *durable.ToolRegistration
+	if accountScoped {
+		tool = cli.Expose(spec.AccountNative(botID), spec, readOnly)
+	} else {
+		tool = spec.CLINative(botID, cli, readOnly)
+	}
 	if !readOnly {
 		tool.Replay = durable.ReplayUnsafe
 	}

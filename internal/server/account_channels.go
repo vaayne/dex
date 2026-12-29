@@ -76,7 +76,19 @@ func (h *accountHandler) SetPrimaryNotificationTarget(ctx context.Context, req a
 		if targetID != "" {
 			if _, err := q.GetConfiguredChannelAddress(ctx, sqlc.GetConfiguredChannelAddressParams{ID: targetID, BotID: runtime}); err != nil {
 				if errors.Is(err, sql.ErrNoRows) {
-					return pairing.ErrNotificationTargetUnavailable
+					bots, listErr := q.VisibleBots(ctx, accountID(ctx))
+					if listErr == nil {
+						for _, b := range bots {
+							otherRuntime, wsErr := q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: accountID(ctx), BotID: b.ID})
+							if wsErr != nil || otherRuntime == runtime {
+								continue
+							}
+							if _, foundErr := q.GetConfiguredChannelAddress(ctx, sqlc.GetConfiguredChannelAddressParams{ID: targetID, BotID: otherRuntime}); foundErr == nil {
+								return pairing.ErrNotificationTargetUnavailable
+							}
+						}
+					}
+					return sql.ErrNoRows
 				}
 				return err
 			}

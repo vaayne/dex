@@ -125,8 +125,8 @@ type inputMetadata struct {
 	CLI       *CLITarget `json:"cli,omitempty"`
 }
 type Outcome struct {
-	Status, Answer, Reason string
-	AnswerID               int64
+	Status, Answer, Reason, CLIFailure string
+	AnswerID                           int64
 	// RunInputIDs lists the request IDs of inputs answered by AnswerID, in PiG placement order.
 	RunInputIDs []string
 }

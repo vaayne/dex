@@ -35,10 +35,11 @@ func PinAccountCLI(ctx context.Context, client *outbound.Client, runnerID, cwd s
 // AccountCLITurn limits a Runner bridge grant to one account and one current
 // outbound enrollment. Authorize also checks this turn's saved model grant.
 type AccountCLITurn struct {
-	User, Runner string
-	Input        Input
-	Authorize    func(context.Context) error
-	Dispatched   func() bool
+	User, Runner    string
+	Input           Input
+	AllowHostBridge bool
+	Authorize       func(context.Context) error
+	Dispatched      func() bool
 }
 
 func (s AccountCLITurn) allows(ctx context.Context, user, runnerID string) bool {
@@ -57,9 +58,13 @@ func (b *Bots) GrantAccountCLIMCP(ctx context.Context, a *CLIMCP, source TaskCon
 		if pin.remote == nil {
 			return nil, ErrInvalidInput
 		}
-		endpoint, command = pin.remote.Info().CLIMCPURL, ""
+		info := pin.remote.Info()
+		endpoint, command = info.CLIMCPURL, info.CLIMCPCommand
 	}
-	if endpoint == "" {
+	if endpoint == "" || command == "" {
+		if pin.project.Remote {
+			return nil, fmt.Errorf("This model needs the Dex MCP bridge to work on Runner %s.", pin.project.RunnerID)
+		}
 		return nil, nil
 	}
 	b.mu.Lock()
@@ -103,6 +108,7 @@ func (b *Bots) GrantAccountCLIMCP(ctx context.Context, a *CLIMCP, source TaskCon
 	}
 	bridge, revoke := a.grantScoped(ctx, tools, source, secrets, command, endpoint, b.config.DataDir, "", &scope)
 	if bridge != nil {
+		bridge.allowHostBridge = scope.AllowHostBridge
 		pin.bridge = bridge
 		bridge.prompt = prompt
 		var index []string

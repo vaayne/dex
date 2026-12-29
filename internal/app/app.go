@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -20,6 +21,7 @@ import (
 	"github.com/vaayne/dex/internal/artifact"
 	"github.com/vaayne/dex/internal/automation"
 	"github.com/vaayne/dex/internal/background"
+	"github.com/vaayne/dex/internal/bot"
 	"github.com/vaayne/dex/internal/change"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
@@ -431,6 +433,41 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	chats.SetIntegrationVault(secrets, cfg.AccountMCPTransport)
 	chats.SetAutomationTools(automation.NewToolService(conn, automations, sessions.WakeSession))
 	chats.SetHostRunners(envs)
+	botSvc := bot.New(q, conn, new(sync.Mutex), func(ctx context.Context, provider, modelID, level string) (string, error) {
+		if provider == "" && modelID == "" {
+			return "", nil
+		}
+		if provider == "" || modelID == "" {
+			return "", bot.ErrInvalid
+		}
+		if err := account.CheckModel(ctx, q, "owner", "default", engine.ModelRef{Provider: provider, ModelID: modelID}); err != nil {
+			return "", fmt.Errorf("%w: %w", bot.ErrInvalid, err)
+		}
+		return provider, nil
+	})
+	botSvc.Changes = changes
+	botSvc.ResolvePath = func(ctx context.Context, botID, runnerID, path string) (string, error) {
+		if path == "" {
+			return "", nil
+		}
+		handle, err := envs.Open(runner.OwnerWorkdir(ctx, botID, runnerID), botID, runnerID)
+		if err != nil {
+			return "", err
+		}
+		defer func() { _ = handle.Close(context.WithoutCancel(ctx)) }()
+		return runner.ResolveProjectPath(ctx, handle, path)
+	}
+	chats.SetBotTools(&bot.Tools{
+		Bots:     botSvc,
+		Sessions: sessions,
+		Extensions: func(ctx context.Context, botID string) (engine.ExtensionInfo, error) {
+			chat, err := chats.For("owner")
+			if err != nil {
+				return engine.ExtensionInfo{}, err
+			}
+			return chat.ExtensionInfo(ctx, botID)
+		},
+	})
 	sessions.ConfigureAccountWeb(session.AccountWebExecution{
 		Check: account.CheckWeb, LegacyPin: account.PinLegacyMonitor,
 		Submit: func(ctx context.Context, conv sqlc.Session, input engine.Input) (*engine.Submission, error) {
@@ -461,14 +498,11 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	chats.SetHostTools(func(runtime string, tools engine.CLITools, authorize func(context.Context, engine.TaskContext) error) *engine.Extension {
 		return pluginManagementExtension(engine.ExtensionRuntime{BotID: runtime, CLITools: tools}, eventHost, authorize)
 	})
-	var accountMCP *engine.CLIMCP
-	if cfg.CLIMCPURL != "" {
-		accountMCP, err = engine.NewCLIMCP(runCtx, cfg.CLIMCPURL)
-		if err != nil {
-			cancel()
-			_ = envs.Close(context.WithoutCancel(ctx))
-			return nil, errors.Join(err, eventHost.Close(), conn.Close())
-		}
+	accountMCP, err := engine.NewCLIMCP(runCtx, cfg.CLIMCPURL)
+	if err != nil {
+		cancel()
+		_ = envs.Close(context.WithoutCancel(ctx))
+		return nil, errors.Join(err, eventHost.Close(), conn.Close())
 	}
 	chats.SetCLI(machines, accountMCP)
 	chats.SetDexOARConfig(dexoar.Config{ScriptPath: cfg.DexOARScript})
@@ -476,6 +510,17 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	notifyChannel = channelHub.notifyPeer
 	bindSessionChannels(sessions)
 	automationExecution.Notify = channelHub.notifyAutomation
+	sessions.ReclaimBotDeletion = func(ctx context.Context, deleted db.DeletedBot) {
+		channelHub.stopBot(deleted.BotID)
+		reconcileBotDeletion(ctx, cfg.DataDir, q, envs, channelHub.pairing, deleted)
+	}
+	sessions.StartBotDeletion = func(_ context.Context, deleted db.DeletedBot, _ *engine.DeleteLease, finish func()) bool {
+		go func() {
+			defer finish()
+			sessions.ReconcileBotDeletion(runCtx, deleted)
+		}()
+		return true
+	}
 	system := sysops.New(sysops.Config{
 		DB:                 conn,
 		DataDir:            cfg.DataDir,
@@ -592,7 +637,10 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		return nil, errors.Join(err, eventHost.Close(), conn.Close())
 	}
 	// Complete the upgrade of the installation's existing Artifact store before serving requests.
-	_, err = chats.For("owner")
+	ownerChat, err := chats.For("owner")
+	if err == nil {
+		err = ownerChat.StartupCatalog(runCtx)
+	}
 	if err == nil {
 		err = channelHub.telegram.LoadManager(ctx)
 	}

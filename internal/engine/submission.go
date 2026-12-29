@@ -637,6 +637,11 @@ func (a *Bots) settleSubmission(ctx context.Context, ref Ref, conversation harne
 			if settled.Reason != nil {
 				result.outcome.Reason = *settled.Reason
 			}
+			if input.CLI {
+				if v, ok := a.cliFailures.LoadAndDelete(input.RequestID); ok {
+					result.outcome.CLIFailure, _ = v.(string)
+				}
+			}
 			if settled.Status == durable.SubmissionDone && settled.Answer == nil {
 				result.err = errors.New("completed native input has no answer")
 			} else if settled.Status == durable.SubmissionDone {

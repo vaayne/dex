@@ -298,6 +298,21 @@ func (h *accountChannelHub) close() {
 	}
 }
 
+func (h *accountChannelHub) stopBot(botID string) {
+	h.mu.Lock()
+	var stopped []*accountChannelRuntime
+	for key, r := range h.active {
+		if key.runtime == botID || r.binding.BotID == botID {
+			delete(h.active, key)
+			stopped = append(stopped, r)
+		}
+	}
+	h.mu.Unlock()
+	for _, r := range stopped {
+		r.Close()
+	}
+}
+
 func verifyAccountChannelBinding(ctx context.Context, q *sqlc.Queries, binding sqlc.AccountChannelBindingRow) error {
 	grant, err := q.AccountBotAccess(ctx, sqlc.AccountBotAccessParams{UserID: binding.UserID, RuntimeID: binding.RuntimeID})
 	if errors.Is(err, sql.ErrNoRows) || err == nil && grant != binding.BotGrant {

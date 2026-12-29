@@ -160,11 +160,12 @@ func (a *Bots) promptOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stream 
 		return "", err.Error()
 	}
 	mode := caps.bridgeMode(b)
-	if p.Request.AccountGrant != "" && mode == oarTokenFile {
+	hostBridge := b.bridge != nil && b.bridge.allowHostBridge
+	if p.Request.AccountGrant != "" && !hostBridge && mode == oarTokenFile {
 		mode = ""
 	}
-	if p.Request.AccountGrant != "" && b.RunnerID != runner.LocalID {
-		// Remote account turns use HTTP without writing a credential on the Runner.
+	if p.Request.AccountGrant != "" && !hostBridge && b.RunnerID != runner.LocalID {
+		// Remote non-admin account turns use HTTP without writing a credential on the Runner.
 		mode = ""
 		if b.bridge != nil && !caps.refuses("mcpServers") && !caps.refuses("mcpServerCredentials") && slices.Contains(caps.MCPTransports, "http") {
 			mode = oarHTTP

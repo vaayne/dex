@@ -647,15 +647,19 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 	// Isolate the deleted Bot before the receipt returns. Cleanup may join the
 	// channel processing this answer, so it must run on a different stack.
 	if deleted != nil {
-		s.engine.MarkDeleted(deleted.BotID)
+		if s.engine != nil {
+			s.engine.MarkDeleted(deleted.BotID)
+		}
 		s.Changes.Publish(change.TopicBots, change.TopicSessions, change.TopicBoard, change.TopicAutomations)
 		s.Wake()
 		if s.StartBotDeletion != nil {
 			if s.StartBotDeletion(ctx, *deleted, reservation.lease, reservation.finish) {
 				reservation = deleteReservation{}
 			}
-		} else if err := reservation.lease.CommitClose(context.WithoutCancel(ctx)); err != nil {
-			slog.Warn("close deleted bot", "bot", deleted.BotID, "err", err)
+		} else if reservation.lease != nil {
+			if err := reservation.lease.CommitClose(context.WithoutCancel(ctx)); err != nil {
+				slog.Warn("close deleted bot", "bot", deleted.BotID, "err", err)
+			}
 		}
 	}
 	reservation.finish()
@@ -1418,7 +1422,7 @@ func (s *Service) settleNative(sessionID int64, id string, sub *engine.Submissio
 		if err != nil {
 			return err
 		}
-		event.Reason = cmp.Or(reason, cliNotRun)
+		event.Reason = cmp.Or(reason, event.CLIFailure, cliNotRun)
 	}
 	return s.settle(s.ctx, id, event)
 }

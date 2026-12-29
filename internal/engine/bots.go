@@ -102,6 +102,7 @@ type Bots struct {
 	dirty       map[string]string // bot ID -> last change reason
 	refused     map[string]string // bot ID -> configuration stamp that failed validation
 	reloadWake  chan struct{}
+	cliFailures sync.Map
 	operations  sync.WaitGroup
 	settlements sync.WaitGroup
 	closeDone   chan struct{}

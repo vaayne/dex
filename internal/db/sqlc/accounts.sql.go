@@ -374,9 +374,9 @@ func (q *Queries) ChatBackupModel(ctx context.Context, arg ChatBackupModelParams
 
 const chatProviders = `-- name: ChatProviders :many
 SELECT p.id,p.name,p.api,p.base_url,p.models,p.directory_id,p.connection,p.session_token,
-    CAST(CASE WHEN p.owner_id=u.id AND u.role='admin' AND (p.directory_id<>'' OR p.api IN ('azure-openai','bedrock-converse-stream')) THEN p.api_key ELSE '' END AS TEXT) AS api_key
+    CAST(CASE WHEN p.owner_id=u.id AND u.role='admin' THEN p.api_key ELSE '' END AS TEXT) AS api_key
 FROM providers p JOIN users u ON u.id=?1 AND u.disabled_at IS NULL
-WHERE p.models<>''
+WHERE (p.models<>'' OR (p.owner_id=u.id AND u.role='admin'))
 AND (p.api IN ('openai-completions','openai-responses','anthropic-messages')
     OR (p.owner_id=u.id AND u.role='admin' AND p.api IN ('azure-openai','bedrock-converse-stream')))
 AND (p.owner_id=u.id AND u.role='admin' OR (p.session_token='' AND p.connection IN ('','{}')))

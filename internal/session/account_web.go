@@ -75,6 +75,11 @@ func (s *Service) saveAccountWeb(ctx context.Context, user, bot string, id int64
 	if s.leaseUntil.Load() != 0 {
 		return engine.ErrMaintenance
 	}
+	var reservation deleteReservation
+	if message.AnswersQuestion != "" {
+		reservation = s.reserveAnswerDelete(ctx, bot, "", "web", message)
+		defer func() { reservation.finish() }()
+	}
 	tx, q, err := s.writeTransaction(ctx)
 	if err != nil {
 		return err
@@ -117,17 +122,28 @@ func (s *Service) saveAccountWeb(ctx context.Context, user, bot string, id int64
 		return err
 	}
 	content := message.Content
-	var answerSource string
+	var decision answerDecision
 	if message.AnswersQuestion != "" {
 		question, err := q.GetQuestion(ctx, message.AnswersQuestion)
-		if errors.Is(err, sql.ErrNoRows) || err == nil && (question.SessionID != conv.ID || question.BotID != conv.BotID || question.Status != "open" || question.Action.Valid) {
+		if errors.Is(err, sql.ErrNoRows) || err == nil && (question.SessionID != conv.ID || question.BotID != conv.BotID || question.Status != "open") {
 			return ErrQuestionClosed
 		}
 		if err != nil {
 			return err
 		}
-		content = answerPrefix + question.Text + "\n" + message.Content
-		answerSource = question.SourceSubmissionID
+		if question.Action.Valid {
+			if _, err := q.AccountAdminEpoch(ctx, user); err != nil {
+				return ErrQuestionClosed
+			}
+			decision, err = s.answerContent(ctx, tx, q, conv.BotID, conv.ID, message.AnswersQuestion, message.Content, "web", reservation)
+			if err != nil {
+				return err
+			}
+			content = decision.Content
+		} else {
+			content = answerPrefix + question.Text + "\n" + message.Content
+			decision.SourceSubmissionID = question.SourceSubmissionID
+		}
 	}
 	n, err := q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
 		ID: key, SessionID: id, Content: content, Attachments: string(attachments),
@@ -142,7 +158,7 @@ func (s *Service) saveAccountWeb(ctx context.Context, user, bot string, id int64
 	if message.AnswersQuestion != "" {
 		n, err := q.AnswerQuestion(ctx, sqlc.AnswerQuestionParams{
 			ID: message.AnswersQuestion, SessionID: conv.ID, BotID: conv.BotID,
-			SubmissionID: sql.NullString{String: key, Valid: true},
+			SubmissionID: sql.NullString{String: key, Valid: true}, Outcome: decision.Outcome,
 		})
 		if err != nil {
 			return err
@@ -150,7 +166,7 @@ func (s *Service) saveAccountWeb(ctx context.Context, user, bot string, id int64
 		if n == 0 {
 			return ErrQuestionClosed
 		}
-		if err := q.CancelPendingQuestionOutboxBySource(ctx, sql.NullString{String: answerSource, Valid: true}); err != nil {
+		if err := q.CancelPendingQuestionOutboxBySource(ctx, sql.NullString{String: decision.SourceSubmissionID, Valid: true}); err != nil {
 			return err
 		}
 	}
@@ -178,7 +194,19 @@ func (s *Service) saveAccountWeb(ctx context.Context, user, bot string, id int64
 			return err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if decision.deletion != nil {
+		s.Changes.Publish(change.TopicBots, change.TopicSessions, change.TopicBoard, change.TopicAutomations)
+		s.Wake()
+		if s.StartBotDeletion != nil {
+			if s.StartBotDeletion(ctx, *decision.deletion, reservation.lease, reservation.finish) {
+				reservation = deleteReservation{}
+			}
+		}
+	}
+	return nil
 }
 
 func (s *Service) checkAccountWeb(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, id, grant string) error {

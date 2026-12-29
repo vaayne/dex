@@ -25,7 +25,15 @@ type cliAuthorization struct {
 	ProviderVersion int64
 	BotVersion      string
 	Runner          runnerGrant
+	CLIRunner       runnerGrant
 	Cwd             string
+}
+
+func (a cliAuthorization) cliRunner() runnerGrant {
+	if a.CLIRunner.ID != "" {
+		return a.CLIRunner
+	}
+	return a.Runner
 }
 
 func (a cliAuthorization) provider(ctx context.Context, q *sqlc.Queries, user, runtime string) (sqlc.Provider, error) {
@@ -40,45 +48,75 @@ func (a cliAuthorization) provider(ctx context.Context, q *sqlc.Queries, user, r
 	if err != nil {
 		return sqlc.Provider{}, cliScopeError(err)
 	}
+	cliGrant := a.cliRunner()
 	if p.Api != "oar" || p.CreatedAt != a.ProviderVersion ||
-		cmp.Or(p.RunnerID, runner.LocalID) != a.Runner.ID || !slices.Contains(strings.Split(p.Models, ","), a.Model.ModelID) ||
-		a.Runner.ID != runner.LocalID && (a.Runner.Enrollment == "" || a.Cwd == "") {
+		cmp.Or(p.RunnerID, runner.LocalID) != cliGrant.ID || !slices.Contains(strings.Split(p.Models, ","), a.Model.ModelID) {
 		return sqlc.Provider{}, ErrDenied
+	}
+	if cliGrant.ID == a.Runner.ID && a.Runner.ID != runner.LocalID && (a.Runner.Enrollment == "" || a.Cwd == "") {
+		return sqlc.Provider{}, ErrDenied
+	}
+	if cliGrant.ID != a.Runner.ID {
+		if _, err := accountAdminEpoch(ctx, q, user); err != nil {
+			return sqlc.Provider{}, ErrDenied
+		}
+		if err := cliGrant.check(ctx, q, user); err != nil {
+			return sqlc.Provider{}, err
+		}
 	}
 	return p, a.Runner.check(ctx, q, user)
 }
 
-func (c *Chat) cliLocation(ctx context.Context, q *sqlc.Queries, s sqlc.Session, runtime, cliRunner string) (runnerGrant, string, error) {
+func (c *Chat) cliLocation(ctx context.Context, q *sqlc.Queries, s sqlc.Session, runtime, cliRunner string) (runnerGrant, runnerGrant, string, error) {
 	binding, err := sessionRunnerGrant(ctx, q, s)
 	if err != nil {
-		return runnerGrant{}, "", err
+		return runnerGrant{}, runnerGrant{}, "", err
 	}
 	cwd := s.Cwd
 	if binding.ID == "" {
 		binding, err = c.defaultHostRunner(ctx, q, s)
 		if err != nil {
-			return runnerGrant{}, "", err
+			return runnerGrant{}, runnerGrant{}, "", err
 		}
 		bot, err := q.GetBot(ctx, s.BotID)
 		if err != nil {
-			return runnerGrant{}, "", err
+			return runnerGrant{}, runnerGrant{}, "", err
 		}
 		cwd = cmp.Or(cwd, bot.Cwd)
 	}
-	if cliRunner == runner.LocalID {
-		if binding.ID != runner.LocalID {
-			return runnerGrant{}, "", ErrDenied
-		}
+	if binding.ID == runner.LocalID {
 		cwd, err = c.resolveLocalProject(ctx, runtime, cwd)
-		return binding, cwd, err
-	}
-	if binding.Enrollment == "" || binding.ID != cliRunner {
-		return runnerGrant{}, "", ErrDenied
-	}
-	if cwd == "" {
+		if err != nil {
+			return runnerGrant{}, runnerGrant{}, "", err
+		}
+	} else if binding.Enrollment != "" && cwd == "" {
 		cwd, err = q.AccountRunnerWorkspace(ctx, workspaceKey(s, binding))
+		if err != nil {
+			return runnerGrant{}, runnerGrant{}, "", err
+		}
 	}
-	return binding, cwd, err
+	if binding.ID == cliRunner {
+		if cliRunner != runner.LocalID && binding.Enrollment == "" {
+			return runnerGrant{}, runnerGrant{}, "", ErrDenied
+		}
+		return binding, binding, cwd, nil
+	}
+	// Cross-runner CLI turns (workspace on one Runner, CLI provider on another) are admin-only.
+	epoch, err := accountAdminEpoch(ctx, q, c.user)
+	if err != nil {
+		return runnerGrant{}, runnerGrant{}, "", ErrDenied
+	}
+	var cliGrant runnerGrant
+	if cliRunner == runner.LocalID {
+		cliGrant = runnerGrant{ID: runner.LocalID, HostEpoch: fmt.Sprint(epoch)}
+	} else {
+		enrollment, err := runner.PersonalEnrollment(ctx, q, c.user, cliRunner)
+		if err != nil {
+			return runnerGrant{}, runnerGrant{}, "", cliScopeError(err)
+		}
+		cliGrant = runnerGrant{ID: cliRunner, Enrollment: enrollment}
+	}
+	return binding, cliGrant, cwd, nil
 }
 
 func (c *Chat) pinCLI(ctx context.Context, q *sqlc.Queries, s sqlc.Session, ref engine.Ref, input *engine.Input) error {
@@ -89,7 +127,7 @@ func (c *Chat) pinCLI(ctx context.Context, q *sqlc.Queries, s sqlc.Session, ref 
 	if p.Api != "oar" || c.machines == nil {
 		return ErrDenied
 	}
-	binding, cwd, err := c.cliLocation(ctx, q, s, ref.BotID, cmp.Or(p.RunnerID, runner.LocalID))
+	binding, cliGrant, cwd, err := c.cliLocation(ctx, q, s, ref.BotID, cmp.Or(p.RunnerID, runner.LocalID))
 	if err != nil {
 		return err
 	}
@@ -97,7 +135,7 @@ func (c *Chat) pinCLI(ctx context.Context, q *sqlc.Queries, s sqlc.Session, ref 
 	if err != nil {
 		return err
 	}
-	auth := cliAuthorization{Model: input.Model, ProviderVersion: p.CreatedAt, BotVersion: access, Runner: binding, Cwd: cwd}
+	auth := cliAuthorization{Model: input.Model, ProviderVersion: p.CreatedAt, BotVersion: access, Runner: binding, CLIRunner: cliGrant, Cwd: cwd}
 	if _, err := auth.provider(ctx, q, c.user, ref.BotID); err != nil {
 		return err
 	}
@@ -106,7 +144,7 @@ func (c *Chat) pinCLI(ctx context.Context, q *sqlc.Queries, s sqlc.Session, ref 
 		return err
 	}
 	input.CLI, input.RunnerID, input.Cwd = true, binding.ID, cwd
-	input.CLIRunnerID = binding.ID
+	input.CLIRunnerID = cliGrant.ID
 	input.ChatGrant = string(receipt)
 	return nil
 }
@@ -139,11 +177,11 @@ func (c *Chat) cliDispatchScope(ctx context.Context, q *sqlc.Queries, request en
 	default:
 		return s, sqlc.Provider{}, ErrDenied
 	}
-	binding, cwd, err := c.cliLocation(ctx, q, s, request.Ref.BotID, a.Runner.ID)
+	binding, cliGrant, cwd, err := c.cliLocation(ctx, q, s, request.Ref.BotID, a.cliRunner().ID)
 	if err != nil {
 		return s, sqlc.Provider{}, err
 	}
-	if binding != a.Runner {
+	if binding != a.Runner || cliGrant != a.cliRunner() {
 		return s, sqlc.Provider{}, ErrDenied
 	}
 	if a.Cwd != "" && cwd != a.Cwd {
@@ -227,20 +265,29 @@ func (c *Chat) runCLITurn(ctx context.Context, request engine.CLIRequest, stream
 	if !errors.Is(err, sql.ErrNoRows) {
 		return "", engine.CLIUnknownOutcome
 	}
+	cliGrant := a.cliRunner()
 	var pin engine.CLIBinding
-	if a.Runner.ID == runner.LocalID {
-		pin, err = c.bots.PinCLITurn(ctx, runner.LocalID, request.Ref.BotID, s.ID, *request.Target)
+	if cliGrant.ID == runner.LocalID || cliGrant.ID != a.Runner.ID {
+		pin, err = c.bots.PinCLITurn(ctx, cliGrant.ID, request.Ref.BotID, s.ID, *request.Target)
 	} else {
-		client, connectErr := c.machines.PersonalConnectionAt(ctx, c.user, a.Runner.ID, a.Runner.Enrollment)
+		client, connectErr := c.machines.PersonalConnectionAt(ctx, c.user, cliGrant.ID, cliGrant.Enrollment)
 		if connectErr != nil {
 			return "", "The personal Runner for this CLI input is unavailable."
 		}
-		pin, err = engine.PinAccountCLI(ctx, client, a.Runner.ID, a.Cwd)
+		pin, err = engine.PinAccountCLI(ctx, client, cliGrant.ID, a.Cwd)
 	}
 	if err != nil {
+		if cliGrant.ID == runner.LocalID || cliGrant.ID != a.Runner.ID {
+			return "", err.Error()
+		}
 		return "", "The Runner or project for this CLI input is unavailable."
 	}
 	pin.Runtime = provider.Args
+	if existing, bErr := c.q.GetCliBinding(ctx, s.ID); bErr == nil && existing.ExternalID.Valid &&
+		existing.ProviderID == provider.ID && existing.ModelID == a.Model.ModelID &&
+		existing.RunnerID == pin.RunnerID && existing.Cwd == pin.Cwd && existing.HostKey == pin.HostKey {
+		pin.ExternalID = existing.ExternalID.String
+	}
 
 	history, err := c.bots.CLIHistory(ctx, request.Ref, request.InputID)
 	if err != nil {
@@ -266,8 +313,9 @@ func (c *Chat) runCLITurn(ctx context.Context, request engine.CLIRequest, stream
 		dispatched.Store(err == nil)
 		return err
 	}
+	_, adminErr := accountAdminEpoch(ctx, c.q, c.user)
 	hooks.SetExternalID = func(ctx context.Context, externalID string) error {
-		if pin.RunnerID != runner.LocalID {
+		if pin.RunnerID != runner.LocalID && adminErr != nil {
 			return check(ctx)
 		}
 		return c.recordLocalCLIBinding(ctx, request, a, pin, externalID)
@@ -298,8 +346,11 @@ func (c *Chat) runCLITurn(ctx context.Context, request engine.CLIRequest, stream
 			cliInput.TaskDelivery = true
 		}
 		hooks.Revoke, err = c.bots.GrantAccountCLIMCP(ctx, c.cliMCP, source, &pin,
-			engine.AccountCLITurn{User: c.user, Runner: a.Runner.ID, Input: cliInput, Authorize: check, Dispatched: dispatched.Load})
+			engine.AccountCLITurn{User: c.user, Runner: cliGrant.ID, Input: cliInput, AllowHostBridge: adminErr == nil, Authorize: check, Dispatched: dispatched.Load})
 		if err != nil {
+			if strings.Contains(err.Error(), "Dex MCP bridge") {
+				return "", err.Error()
+			}
 			return "", "Dex could not grant the CLI tool scope."
 		}
 	}

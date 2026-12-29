@@ -68,6 +68,17 @@ func (c ToolCall) TurnEnding(ctx context.Context, name string) (TaskContext, err
 	return turnEndingCall(ctx, c.api, c.botID, name)
 }
 
+func (c ToolCall) AccountTurnEnding(ctx context.Context, name string) (TaskContext, error) {
+	live, err := durable.Snapshot[harness.LiveState](ctx, c.api, harness.LiveDoc, c.api.ConversationID())
+	if err != nil {
+		return TaskContext{}, err
+	}
+	if live == nil || len(live.Tools) != 1 {
+		return TaskContext{}, fmt.Errorf("%s must be the only tool call", name)
+	}
+	return accountToolContext(ctx, c.api, c.botID, true)
+}
+
 func (c ToolCall) SetCwd(ctx context.Context, path string) error {
 	change := harness.AgentChange{Cwd: harness.Cleared[string]()}
 	if path != "" {

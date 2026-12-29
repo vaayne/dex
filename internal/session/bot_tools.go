@@ -119,10 +119,11 @@ type answerDecision struct {
 }
 
 type deleteReservation struct {
-	botID   string
-	release func()
-	lease   *engine.DeleteLease
-	err     error
+	botID    string
+	reserved bool
+	release  func()
+	lease    *engine.DeleteLease
+	err      error
 }
 
 func (s *Service) reserveAnswerDelete(ctx context.Context, botID, sourceKey, origin string, m Message) deleteReservation {
@@ -151,11 +152,14 @@ func (s *Service) reserveAnswerDelete(ctx context.Context, botID, sourceKey, ori
 		r.err = db.ErrBotBusy
 		return r
 	}
-	r.lease, r.err = s.engine.ReserveDelete(ctx, r.botID)
-	if r.err != nil {
-		fence.Unlock()
-		return r
+	if s.engine != nil {
+		r.lease, r.err = s.engine.ReserveDelete(ctx, r.botID)
+		if r.err != nil {
+			fence.Unlock()
+			return r
+		}
 	}
+	r.reserved = true
 	r.release = fence.Unlock
 	return r
 }
@@ -190,7 +194,7 @@ func (d *answerDecision) decide(ctx context.Context, tx *sql.Tx, q *sqlc.Queries
 		}
 		return err
 	}
-	if r.botID != id || r.lease == nil {
+	if r.botID != id || !r.reserved {
 		refused(db.ErrBotBusy)
 		return nil
 	}

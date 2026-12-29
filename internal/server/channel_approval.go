@@ -59,6 +59,10 @@ func (h *handler) channelApproval(w http.ResponseWriter, r *http.Request) {
 			deny(http.StatusBadRequest, "Use the confirmation button on the review page.")
 			return
 		}
+		if _, err := h.Pairing.ChannelApprovalFor(id, user); err != nil {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
 		if err := h.Pairing.ConfirmChannelChangeFor(r.Context(), id, user); err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return

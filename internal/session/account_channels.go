@@ -221,24 +221,59 @@ func (s *Service) admitAccountChannel(parent context.Context, pending sqlc.ListP
 }
 
 func (s *Service) queueAccountChannelReply(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, sub sqlc.Submission, outcome engine.Outcome, now int64) (string, error) {
-	if outcome.Status != "done" || strings.TrimSpace(outcome.Answer) == "" {
-		return "", nil
-	}
 	if _, err := s.accountChannelGrant(ctx, q, conv, sub.ID); errors.Is(err, s.accountChannels.Denied) {
 		return "", nil
 	} else if err != nil {
 		return "", err
 	}
-	delivered, err := notify.EnqueueInTx(ctx, q, notify.Message{
+	msg := notify.Message{
 		ID: sub.ID, EventID: "reply:" + sub.ID, BotID: conv.BotID, SessionID: conv.ID,
 		Kind: "reply", SourceSubmissionID: sql.NullString{String: sub.ID, Valid: true},
-		Peer: sub.Origin, ChannelContext: sub.ChannelContext, Body: outcome.Answer, Now: time.UnixMilli(now),
-	})
+		Peer: sub.Origin, ChannelContext: sub.ChannelContext, Now: time.UnixMilli(now),
+	}
+	if outcome.Status == "done" {
+		if sub.ExitAction == "notify_user" {
+			return "", nil
+		}
+		if owns, err := ownsReply(ctx, q, sub, outcome); err != nil || !owns {
+			return "", err
+		}
+		msg.Body = outcome.Answer
+		if sub.ExitAction == "ask_user" {
+			msg.Kind = "question"
+		} else {
+			reply, err := q.GetSubmissionReply(ctx, sub.ID)
+			if err != nil {
+				return "", err
+			}
+			if reply.HasQuestion {
+				msg.Kind = "question"
+			} else if reply.Answer.Valid {
+				msg.Body = reply.Answer.String
+				if strings.TrimSpace(msg.Body) == "" {
+					return "", nil
+				}
+			} else if strings.TrimSpace(msg.Body) == "" {
+				return "", nil
+			}
+		}
+		if outcome.AnswerID > 0 {
+			msg.EventID = fmt.Sprintf("reply:%s:%d:%d", conv.BotID, conv.ID, outcome.AnswerID)
+		}
+	} else {
+		if outcome.Reason == "withdrawn" || outcome.Reason == "stopped" || outcome.Reason == "aborted" {
+			return "", nil
+		}
+		msg.Reason = outcome.Reason
+	}
+	delivered, err := notify.EnqueueInTx(ctx, q, msg)
 	if err != nil {
 		return "", err
 	}
-	if _, err := q.SetRequiredChannelReply(ctx, sqlc.SetRequiredChannelReplyParams{SubmissionID: sub.ID, OutboxID: delivered.ID}); err != nil {
-		return "", err
+	if outcome.Status == "done" {
+		if _, err := q.SetRequiredChannelReply(ctx, sqlc.SetRequiredChannelReplyParams{SubmissionID: sub.ID, OutboxID: delivered.ID}); err != nil {
+			return "", err
+		}
 	}
 	return sub.Origin, nil
 }

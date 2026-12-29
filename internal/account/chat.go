@@ -16,6 +16,7 @@ import (
 
 	"github.com/vaayne/dex/internal/artifact"
 	"github.com/vaayne/dex/internal/automation"
+	"github.com/vaayne/dex/internal/bot"
 	"github.com/vaayne/dex/internal/change"
 	"github.com/vaayne/dex/internal/channel/pairing"
 	"github.com/vaayne/dex/internal/db/sqlc"
@@ -139,7 +140,7 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 				return engine.ExtensionEdit{Remove: []string{
 					"dex-guide", "artifact-tools", "automations", "automation-check", "automation-reporting", "tasks", "event-tools", "ask-user",
 					"channel-read", "channel-manage", "account-integrations", "account-mcp", "uploads", "plugin-management", "previews", "monitors",
-					"outbox", "child-outbox", "sessions", "session-read", "mcp-servers",
+					"outbox", "child-outbox", "sessions", "session-read", "mcp-servers", "bots", "bot-manage",
 				}}
 			}
 			edit := engine.ExtensionEdit{
@@ -203,6 +204,13 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 				extensions = append(extensions, automation.ToolExtension(runtime, cli, automation.ToolHandlers{
 					List: tools.List, Get: tools.Get, Create: tools.Create, Update: tools.Update, Run: tools.Run,
 				}))
+			}
+			if integrations != nil && integrations.botTools != nil {
+				handlers := integrations.botTools.Handlers()
+				extensions = append(extensions,
+					bot.AccountReadExtension(runtime, cli, handlers),
+					bot.AccountManageExtension(runtime, cli, handlers),
+				)
 			}
 			if events != nil {
 				extensions = append(extensions, prefs.ProviderTools(runtime, cli, events))
@@ -275,11 +283,17 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 	}
 	if integrations != nil {
 		c.vault, c.hostEnvs = integrations.vault, integrations.hostEnvs
+		if integrations.hostEnvs != nil {
+			if _, err := accountAdminEpoch(ctx, q, user); err == nil {
+				cfg.ExecEnv = integrations.hostEnvs
+			}
+		}
 		cfg.AccountVaultMetadata = integrations.vault.ListWorkspace
 		cfg.Vault = integrations.vault
 		cfg.MCPServers = engine.NewAccountMCPStore(conn, user, integrations.mcpTransport)
 	}
 	if machines != nil {
+		cfg.CLIRunners = machines
 		cfg.CLITurn = c.runCLITurn
 		cfg.AccountRemoteCLI = c.remoteOAR
 	}
@@ -556,6 +570,26 @@ func CheckModel(ctx context.Context, q *sqlc.Queries, user, bot string, model en
 }
 
 func (c *Chat) configureProviders(ctx context.Context) error {
+	return c.configureProvidersMode(ctx, false)
+}
+
+// StartupCatalog starts asynchronous startup model discovery for this account's saved providers.
+func (c *Chat) StartupCatalog(ctx context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.configureProvidersMode(ctx, true)
+}
+
+// ExtensionInfo returns the skill and MCP server names configured for one Bot workspace.
+func (c *Chat) ExtensionInfo(ctx context.Context, botID string) (engine.ExtensionInfo, error) {
+	runtime, err := c.q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: c.user, BotID: botID})
+	if err != nil {
+		return engine.ExtensionInfo{}, err
+	}
+	return c.bots.Extensions(ctx, runtime)
+}
+
+func (c *Chat) configureProvidersMode(ctx context.Context, startup bool) error {
 	resources, err := c.q.ChatProviders(ctx, c.user)
 	if err != nil {
 		return err
@@ -569,8 +603,12 @@ func (c *Chat) configureProviders(ctx context.Context) error {
 		if p.Connection != "" && p.Connection != "{}" {
 			_ = json.Unmarshal([]byte(p.Connection), &conn)
 		}
+		var models []string
+		if p.Models != "" {
+			models = strings.Split(p.Models, ",")
+		}
 		providers = append(providers, engine.ProviderSettings{
-			ID: p.ID, Name: p.Name, API: p.Api, BaseURL: p.BaseUrl, Models: strings.Split(p.Models, ","),
+			ID: p.ID, Name: p.Name, API: p.Api, BaseURL: p.BaseUrl, Models: models,
 			APIKey: p.ApiKey, DirectoryID: p.DirectoryID, SessionToken: p.SessionToken, Connection: conn,
 		})
 	}
@@ -582,6 +620,10 @@ func (c *Chat) configureProviders(ctx context.Context) error {
 		for _, p := range configured {
 			providers = append(providers, engine.ProviderSettings{ID: p.ID, Name: p.Name, API: "oar", Args: p.Args, RunnerID: p.RunnerID, Models: strings.Split(p.Models, ",")})
 		}
+	}
+	if startup {
+		_, err = c.bots.Catalog.ConfigureStartup(ctx, providers)
+		return err
 	}
 	_, err = c.bots.Catalog.ConfigureAsync(ctx, providers)
 	return err
@@ -648,6 +690,7 @@ type chatIntegrations struct {
 	mcpTransport http.RoundTripper
 	hostTools    func(string, engine.CLITools, func(context.Context, engine.TaskContext) error) *engine.Extension
 	pluginTools  func(context.Context, engine.ExtensionRuntime) ([]*engine.Extension, error)
+	botTools     *bot.Tools
 }
 
 // Chats holds exactly one engine per account for the lifetime of the server.
@@ -702,6 +745,9 @@ func (c *Chats) SetHostTools(build func(string, engine.CLITools, func(context.Co
 func (c *Chats) SetPluginTools(build func(context.Context, engine.ExtensionRuntime) ([]*engine.Extension, error)) {
 	c.integrations.pluginTools = build
 }
+
+// SetBotTools supplies administrator bot management tools before account runtimes open.
+func (c *Chats) SetBotTools(tools *bot.Tools) { c.integrations.botTools = tools }
 
 // MarkBotStale requests an idle reload of botID on active administrator runtimes.
 func (c *Chats) MarkBotStale(botID, reason string) {
