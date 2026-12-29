@@ -7,7 +7,7 @@ import { expect } from "e2e";
 test("Command J focuses the shared Board search outside chat", async ({ app, browser, screen }) => {
   await app.open("/board");
   await browser.keyboard.press("Meta+j");
-  await expect(screen.getByRole("searchbox", "Search tasks and sessions")).toBeFocused();
+  await expect(screen.getByRole("searchbox", "Search tasks")).toBeFocused();
   await expect(screen.getByRole("dialog")).toBeHidden();
 });
 
