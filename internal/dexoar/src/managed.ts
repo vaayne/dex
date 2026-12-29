@@ -33,13 +33,26 @@ function identity(file: string) {
   return [file, stat.dev, stat.ino, stat.ctimeNs, stat.size].map(String);
 }
 
+// Match OAR 0.159.1 shared/installation-cache.js. A shim can switch copies
+// without a change to its own file or the reported version.
+const shimDirectory = /[\\/](?:shims|\.?volta[\\/]bin)[\\/][^\\/]+$/iu;
+const shimBinary = /^(?:volta-shim|mise|rtx|asdf)(?:\.exe)?$/iu;
+
 export function executableTarget(id: string, command: string, version?: string) {
   try {
-    return createHash("sha256")
-      .update(JSON.stringify([id, version, identity(command), identity(realpathSync(command))]))
+    const file = realpathSync.native(command);
+    if (
+      shimDirectory.test(command) ||
+      shimDirectory.test(file) ||
+      shimBinary.test(path.basename(file))
+    )
+      return { source: "shim" };
+    const target = createHash("sha256")
+      .update(JSON.stringify([id, version, identity(command), identity(file)]))
       .digest("hex");
+    return { source: "external", target };
   } catch {
-    return;
+    return { source: "external" };
   }
 }
 

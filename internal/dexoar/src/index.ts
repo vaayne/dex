@@ -155,7 +155,9 @@ async function lifecycle(rt: Runtime, inst: InstallationSnapshot | null) {
     if (rt.checkUpdate) actions.push("check");
     const version = inst.kind === "available" ? inst.version : inst.installedVersion;
     const managed = await managedPackage(rt.id, inst.command);
-    const target = managed?.target ?? executableTarget(rt.id, inst.command, version);
+    const { source, target } = managed
+      ? { source: "managed", target: managed.target }
+      : executableTarget(rt.id, inst.command, version);
     if (
       target &&
       rt.upgrade &&
@@ -163,7 +165,7 @@ async function lifecycle(rt: Runtime, inst: InstallationSnapshot | null) {
     )
       actions.push("upgrade");
     if (managed?.remove) actions.push("uninstall");
-    return { actions, source: managed ? "managed" : "external", target, managed };
+    return { actions, source, target, managed };
   }
   return { actions };
 }

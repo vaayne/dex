@@ -575,9 +575,11 @@ function CliRuntimeDetail({
               ? "OAR-managed npm"
               : runtime.source === "bundled"
                 ? "Bundled"
-                : runtime.source === "external"
-                  ? "External"
-                  : "Source unknown"}{" "}
+                : runtime.source === "shim"
+                  ? "Version manager"
+                  : runtime.source === "external"
+                    ? "External"
+                    : "Source unknown"}{" "}
             · <code>{runtime.command}</code>
           </p>
           <div className="flex flex-wrap gap-2">
@@ -624,7 +626,12 @@ function CliRuntimeDetail({
           ) : null}
           {!supports("uninstall") ? (
             <p className="text-xs text-muted-foreground">
-              {runtime.source === "managed" ? (
+              {runtime.source === "shim" ? (
+                <>
+                  Use the original version manager on {runnerName} to upgrade or remove this runtime. Dex
+                  cannot verify which copy the launcher selects.
+                </>
+              ) : runtime.source === "managed" ? (
                 <>
                   {runnerName} cannot run npm from PATH. Add the OAR Node toolchain’s bin directory to PATH.
                   Restart the Runner and check again.

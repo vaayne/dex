@@ -29,7 +29,7 @@ test(
       symlinkSync(process.execPath, join(bin, "node"));
       const env = {
         HOME: home,
-        PATH: join(home, "oar/npm/bin") + ":" + bin,
+        PATH: [join(home, "oar/npm/bin"), join(home, "shims"), bin].join(":"),
         OAR_DATA_DIR: join(home, "oar"),
         npm_config_offline: "true",
         npm_config_update_notifier: "false",
@@ -193,6 +193,74 @@ esac
         );
       }
     }
+    // A fixed shim can switch between two copies with the same version.
+    const runtimeId = "opencode";
+    const command = join(b.home, "bin", runtimeId);
+    const marker = join(b.home, "upgraded");
+    const selected = join(b.home, "selected");
+    const shim = join(b.home, "shims", runtimeId);
+    mkdirSync(dirname(shim));
+    for (const copy of ["A", "B"]) {
+      writeFileSync(
+        join(b.home, copy),
+        `#!/bin/sh
+case "$1" in
+--help) echo "OpenCode command line interface";;
+upgrade) echo "${copy}" > "$HOME/upgraded";;
+*) echo "opencode v2.2.7";;
+esac
+`,
+        { mode: 0o755 },
+      );
+    }
+    writeFileSync(shim, '#!/bin/sh\nread copy < "$HOME/selected"\nexec "$HOME/$copy" "$@"\n', {
+      mode: 0o755,
+    });
+    const probeOpenCode = async () => (await b.call("runtime.installation", { runtimeId }))[0];
+    const upgrade = async (target) =>
+      (await b.call("runtime.upgrade", { runtimeId, target })).result.kind;
+    writeFileSync(selected, "A\n");
+    const first = await probeOpenCode();
+    writeFileSync(selected, "B\n");
+    assert.equal(await upgrade(first.target), "unsupported");
+    assert.equal(existsSync(marker), false);
+    assert.equal(first.source, "shim");
+    assert.ok(!first.actions.includes("upgrade"));
+    assert.equal(first.target, undefined);
+    rmSync(shim);
+    rmSync(command);
+    symlinkSync(join(b.home, "A"), command);
+    const direct = await probeOpenCode();
+    assert.equal(await upgrade(direct.target), "unchanged");
+    assert.equal(readFileSync(marker, "utf8").trim(), "A");
+    rmSync(marker);
+    for (const file of [
+      "shims/tool",
+      ".volta/bin/tool",
+      "Volta/bin/tool",
+      "volta-shim",
+      "mise",
+      "asdf",
+      "rtx.exe",
+    ]) {
+      const resolved = join(b.home, file);
+      mkdirSync(dirname(resolved), { recursive: true });
+      copyFileSync(join(b.home, "B"), resolved);
+      rmSync(command);
+      symlinkSync(resolved, command);
+      const current = await probeOpenCode();
+      assert.equal(current.source, "shim", file);
+      assert.ok(!current.actions.includes("upgrade"));
+      assert.equal(await upgrade(direct.target), "unsupported");
+      assert.equal(existsSync(marker), false);
+    }
+    symlinkSync(join(b.home, "bin/bottega-test"), join(b.home, "shims/bottega"));
+    writeFileSync(join(b.home, "bin/bottega-test"), b.cli, { mode: 0o755 });
+    const checked = await b.probe();
+    assert.equal(checked.source, "shim");
+    assert.deepEqual(checked.actions, ["check"]);
+    assert.equal((await b.call("runtime.check")).result.kind, "ok");
+    rmSync(join(b.home, "shims/bottega"));
     const bundled = join(b.home, "node_modules/@botiverse/bottega");
     mkdirSync(bundled, { recursive: true });
     writeFileSync(join(bundled, "package.json"), JSON.stringify({ bin: "cli" }));
