@@ -374,7 +374,7 @@ func (c *Chat) SetSessionLocation(ctx context.Context, machines *runner.Runners,
 			} else {
 				newWorkspace, err = machines.CreatePersonalWorkspace(ctx, c.user, selected, digest, ref.BotID)
 			}
-			if err != nil && !(location.SwitchRunner && strings.TrimSpace(location.Cwd) == "" && runnerSetupOffline(err)) {
+			if err != nil && (!location.SwitchRunner || strings.TrimSpace(location.Cwd) != "" || !runnerSetupOffline(err)) {
 				return err
 			}
 		} else if err != nil {
