@@ -672,13 +672,17 @@ export function SessionRail({
             placeholder="Search tasks and sessions"
             className="h-8 border-transparent bg-muted/55 pr-8 pl-8 text-xs focus-visible:border-ring focus-visible:bg-card max-sm:min-h-10 pointer-coarse:min-h-10"
             value={filter.query}
-            onChange={(event) => setFilter({ ...filter, query: event.target.value })}
+            onChange={(event) => {
+              if (!searchExpanded) setSearchExpanded(true);
+              setFilter({ ...filter, query: event.target.value });
+            }}
             onKeyDown={(event) => {
               if (event.key !== "Escape") return;
               event.preventDefault();
               event.stopPropagation();
 
               if (filter.query) {
+                if (!searchExpanded) setSearchExpanded(true);
                 setFilter({ ...filter, query: "" });
               } else {
                 setSearchExpanded(false);
@@ -694,6 +698,7 @@ export function SessionRail({
             title={filter.query ? "Clear search (Esc)" : "Close search (Esc)"}
             onClick={() => {
               if (filter.query) {
+                if (!searchExpanded) setSearchExpanded(true);
                 setFilter({ ...filter, query: "" });
                 searchInput.current?.focus();
               } else {

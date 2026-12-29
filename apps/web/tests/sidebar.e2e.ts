@@ -418,6 +418,8 @@ test("Board shows statuses, marks unread without navigating, and searches", asyn
     const markPage = board.getByRole("button", /Mark this page as read/);
     await markPage.click();
     await expect(markPage).toHaveCount(0);
+    await board.getByRole("link", `Open ${bot.name} Main`).click();
+    await expect(browser).toHaveURL(`/b/${bot.id}`);
   } finally {
     await rm(gate, { recursive: true, force: true });
   }

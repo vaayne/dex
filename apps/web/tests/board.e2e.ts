@@ -912,6 +912,21 @@ test("shows structured Task sections with Sessions above Timeline and Task conte
     await taskLink.click();
     await expect(browser).toHaveURL(`/board/${task.key}`);
     await expect(screen.getByRole("textbox", "Task note")).toBeVisible();
+
+    // Mobile touch viewport: single compact task strip with >= 44px tap target opens Timeline.
+    await browser.setViewport({ width: 390, height: 844 });
+    await app.open(`/b/${bot.id}/s/${task.responsibleSessionId}`);
+    const mobileBar = browser.locator("[data-task-context-bar]");
+    await expect(mobileBar).toBeVisible();
+    const mobileLink = mobileBar.getByRole("link", `${task.key}: Open Task Timeline`);
+
+    const mobileHeight = await browser.evaluate(
+      () => document.querySelector("[data-task-context-bar] a")?.getBoundingClientRect().height ?? 0,
+    );
+
+    expect(mobileHeight).toBeGreaterThanOrEqual(44);
+    await mobileLink.tap();
+    await expect(browser).toHaveURL(`/board/${task.key}`);
   } finally {
     await updateTask({
       client,

@@ -697,7 +697,7 @@ function BotPane({
                       params={{ taskKey }}
                       title={`Open Task Timeline (${taskKey})`}
                       aria-label={`${taskKey}: Open Task Timeline`}
-                      className="inline-flex h-6 shrink-0 items-center rounded-dex-row bg-muted px-1.5 font-mono text-dex-micro font-medium text-foreground outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                      className="inline-flex h-6 shrink-0 items-center rounded-dex-row bg-muted px-1.5 font-mono text-dex-micro font-medium text-foreground outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:justify-center pointer-coarse:px-2.5"
                     >
                       {taskKey}
                     </Link>
@@ -951,35 +951,34 @@ function BotPane({
           </div>
         </header>
         {phone && taskKey ? (
-          <div
-            data-task-context-bar=""
-            className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-muted/40 px-3 text-xs"
-          >
+          <div data-task-context-bar="" className="shrink-0 border-b border-border/60 bg-muted/40">
             <Link
               to="/board/$taskKey"
               params={{ taskKey }}
               aria-label={`${taskKey}: Open Task Timeline`}
-              className="flex min-h-11 min-w-0 flex-1 items-center gap-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex min-h-11 w-full min-w-0 items-center justify-between gap-2 px-3 text-xs outline-none transition-colors active:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <span className="shrink-0 rounded-dex-row bg-muted px-1.5 py-0.5 font-mono text-dex-micro font-medium text-foreground">
-                {taskKey}
-              </span>
-              {headerTitles.taskCrumb ? (
-                <span className="min-w-0 truncate font-medium text-muted-foreground">
-                  {headerTitles.taskCrumb}
+              <span className="flex min-w-0 flex-1 items-center gap-2">
+                <span className="shrink-0 rounded-dex-row bg-muted px-1.5 py-0.5 font-mono text-dex-micro font-medium text-foreground">
+                  {taskKey}
                 </span>
-              ) : (
-                <span className="truncate font-medium text-muted-foreground">Task Timeline</span>
-              )}
+                {headerTitles.taskCrumb ? (
+                  <span className="min-w-0 truncate font-medium text-muted-foreground">
+                    {headerTitles.taskCrumb}
+                  </span>
+                ) : (
+                  <span className="truncate font-medium text-muted-foreground">Task Timeline</span>
+                )}
+              </span>
+              {taskStatus ? (
+                <StatusBadge
+                  status={taskStatus.status}
+                  label={taskStatus.label}
+                  size="sm"
+                  className="shrink-0"
+                />
+              ) : null}
             </Link>
-            {taskStatus ? (
-              <StatusBadge
-                status={taskStatus.status}
-                label={taskStatus.label}
-                size="sm"
-                className="shrink-0"
-              />
-            ) : null}
           </div>
         ) : null}
         <div
