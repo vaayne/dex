@@ -8,6 +8,7 @@ import (
 type changeSet struct {
 	value any
 	ops   []Op
+	text  map[int]string
 }
 
 // Object is a mutable view of a JSON object in one transaction.
@@ -39,6 +40,22 @@ func (o *Object) Ops() []Op {
 	return out
 }
 
+// Detach returns the object's owned root value and accumulated ops without cloning.
+// Callers must not use the Object after Detach.
+func (o *Object) Detach() (map[string]any, []Op) {
+	value, _ := o.changes.value.(map[string]any)
+	ops := o.changes.ops
+	// pi.live v4 readers only know s/d/p. Capture the leaf at the time
+	// of each edit, before a later splice can move or remove its path.
+	for i, text := range o.changes.text {
+		ops[i] = Op{"s", ops[i][1], text}
+	}
+	o.changes.text = nil
+	o.changes.value = nil
+	o.changes.ops = nil
+	return value, ops
+}
+
 func (o *Object) Get(key string) any { return Clone(o.current()[key]) }
 
 func (o *Object) Has(key string) bool {
@@ -55,6 +72,10 @@ func (o *Object) Delete(key string) error {
 		return nil
 	}
 	return o.changes.change(Op{"d", extend(o.path, key)})
+}
+
+func (o *Object) Object(key string) *Object {
+	return &Object{changes: o.changes, path: extend(o.path, key)}
 }
 
 func (o *Object) Array(key string) *Array {
@@ -90,11 +111,24 @@ func (a *Array) Splice(index, count int, values ...any) (int, error) {
 }
 
 func (c *changeSet) change(op Op) error {
-	value, err := Apply(c.value, []Op{op})
+	path, ok := op[1].([]any)
+	if !ok {
+		return fmt.Errorf("change document: invalid delta path: %v", op[1])
+	}
+	// Mutate c.value in place (it is owned by changeSet), but clone the leaf from op so
+	// subsequent in-place mutations to c.value cannot retroactively mutate c.ops.
+	value, err := apply(c.value, path, op, true)
 	if err != nil {
 		return fmt.Errorf("change document: %w", err)
 	}
 	c.value = value
+	if op[0] == "a" || op[0] == "t" {
+		if c.text == nil {
+			c.text = make(map[int]string)
+		}
+		text, _ := valueAt(value, path).(string)
+		c.text[len(c.ops)] = text
+	}
 	c.ops = append(c.ops, op)
 	return nil
 }

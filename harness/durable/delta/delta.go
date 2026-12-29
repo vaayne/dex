@@ -3,6 +3,7 @@ package delta
 import (
 	"fmt"
 	"slices"
+	"strings"
 )
 
 type Op = []any
@@ -21,13 +22,47 @@ func Clone(value any) any {
 			cloned[i] = Clone(v)
 		}
 		return cloned
+	case int:
+		return float64(value)
+	case int8:
+		return float64(value)
+	case int16:
+		return float64(value)
+	case int32:
+		return float64(value)
+	case int64:
+		return float64(value)
+	case uint:
+		return float64(value)
+	case uint8:
+		return float64(value)
+	case uint16:
+		return float64(value)
+	case uint32:
+		return float64(value)
+	case uint64:
+		return float64(value)
+	case float32:
+		return float64(value)
 	default:
 		return value
 	}
 }
 
 func Apply(value any, ops []Op) (any, error) {
-	value = Clone(value)
+	return applyAll(value, ops, true)
+}
+
+// ApplyOwned applies ops directly to value without cloning value or inserted op payloads.
+// Callers must exclusively own both value and ops.
+func ApplyOwned(value any, ops []Op) (any, error) {
+	return applyAll(value, ops, false)
+}
+
+func applyAll(value any, ops []Op, cloneValues bool) (any, error) {
+	if cloneValues {
+		value = Clone(value)
+	}
 	for _, op := range ops {
 		if len(op) < 2 {
 			return nil, fmt.Errorf("invalid delta operation: %v", op)
@@ -37,7 +72,7 @@ func Apply(value any, ops []Op) (any, error) {
 			return nil, fmt.Errorf("invalid delta path: %v", op[1])
 		}
 		var err error
-		value, err = apply(value, path, op)
+		value, err = apply(value, path, op, cloneValues)
 		if err != nil {
 			return nil, err
 		}
@@ -57,7 +92,7 @@ func index(value any) (int, bool) {
 	}
 }
 
-func apply(value any, path []any, op Op) (any, error) {
+func apply(value any, path []any, op Op, cloneValues bool) (any, error) {
 	if len(path) > 0 {
 		key := path[0]
 		switch node := value.(type) {
@@ -67,7 +102,7 @@ func apply(value any, path []any, op Op) (any, error) {
 					delete(node, k)
 					return node, nil
 				}
-				next, err := apply(node[k], path[1:], op)
+				next, err := apply(node[k], path[1:], op, cloneValues)
 				if err != nil {
 					return nil, err
 				}
@@ -76,7 +111,7 @@ func apply(value any, path []any, op Op) (any, error) {
 			}
 		case []any:
 			if i, ok := index(key); ok && i < len(node) {
-				next, err := apply(node[i], path[1:], op)
+				next, err := apply(node[i], path[1:], op, cloneValues)
 				if err != nil {
 					return nil, err
 				}
@@ -86,14 +121,33 @@ func apply(value any, path []any, op Op) (any, error) {
 		}
 		return nil, fmt.Errorf("invalid delta path component: %v", key)
 	}
+	if text, ok := value.(string); ok && len(op) == 3 {
+		switch op[0] {
+		case "a":
+			if suffix, ok := op[2].(string); ok {
+				return text + suffix, nil
+			}
+		case "t":
+			if n, ok := index(op[2]); ok && n <= len(text) {
+				return strings.Clone(text[n:]), nil
+			}
+		}
+	}
 	if len(op) == 3 && op[0] == "s" {
-		return Clone(op[2]), nil
+		if cloneValues {
+			return Clone(op[2]), nil
+		}
+		return op[2], nil
 	}
 	if len(op) == 5 && op[0] == "p" {
 		list, ok := value.([]any)
 		start, validStart := index(op[2])
 		count, validCount := index(op[3])
-		items, validItems := Clone(op[4]).([]any)
+		rawItems := op[4]
+		if cloneValues {
+			rawItems = Clone(rawItems)
+		}
+		items, validItems := rawItems.([]any)
 		if ok && validStart && validCount && validItems && start <= len(list) && count <= len(list)-start {
 			return slices.Replace(list, start, start+count, items...), nil
 		}

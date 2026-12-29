@@ -10,6 +10,10 @@ two-digit day, and `R` starts at `1` on each UTC release date; historical
 
 ## [Unreleased]
 
+### Fixed
+
+- Reduce memory use and admission delays during long streaming turns. Save changes to live text, thinking, tool arguments, and output together. Keep active progress as deltas and checkpoint `pi.live` when generation and running tools finish.
+
 ## [v26.1228.1] - 2026-12-28
 
 ### Upgrade notes

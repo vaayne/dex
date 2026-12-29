@@ -39,6 +39,7 @@ func (h *harness) schedule() {
 			}
 			return
 		}
+		h.settleContexts(state.Tasks, changed)
 		wake, err := h.plan(h.ctx, state, h.launch)
 		if err != nil {
 			if h.ctx.Err() == nil {

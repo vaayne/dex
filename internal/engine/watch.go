@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"reflect"
@@ -105,18 +104,9 @@ func (active *activeContext) project(ctx context.Context, conversation harness.C
 	if len(view.Entries) > 0 {
 		tail := view.Entries[len(view.Entries)-1].ID
 		if tail != active.tail {
-			context, err := conversation.Context(ctx, &durable.ContextOptions{At: &tail})
-			if err != nil {
+			if err := active.refresh(ctx, conversation, tail); err != nil {
 				return Event{}, err
 			}
-			entries := context.Entries
-			if active.tail == 0 {
-				active.from = windowStart(entries)
-			}
-			if active.from > 0 {
-				entries = slices.DeleteFunc(entries, func(e durable.EntryRecord) bool { return e.ID < active.from })
-			}
-			active.tail, active.entries = tail, entries
 		}
 	}
 	view.Entries = active.entries
@@ -125,30 +115,70 @@ func (active *activeContext) project(ctx context.Context, conversation harness.C
 	return event, err
 }
 
-// windowStart returns the first entry of the last snapshotTurns turns, or 0 when the context has
-// no more turns. When those turns hold more than snapshotEntries entries, the window starts at the
-// history boundary before the cap, so a tool result keeps its call.
-func windowStart(entries []durable.EntryRecord) durable.EntryID {
-	sorted := slices.SortedFunc(slices.Values(entries), func(a, b durable.EntryRecord) int { return cmp.Compare(a.ID, b.ID) })
-	start, turns := 0, 0
-	for i := len(sorted) - 1; i > 0 && turns < snapshotTurns; i-- {
-		if turnStart(sorted[i]) {
-			start, turns = i, turns+1
+// Read backwards from the native revision. For subsequent revisions only
+// new entries are needed unless a head changes the retained range.
+func (active *activeContext) refresh(ctx context.Context, c harness.Conversation, tail durable.EntryID) error {
+	query := durable.EntryQuery{MaxEntryID: &tail, Order: new(durable.ScanDescending)}
+	if active.tail != 0 {
+		query.MinEntryID = new(active.tail + 1)
+	}
+	var entries []durable.EntryRecord
+	var cursor durable.Cursor
+	var head durable.EntryID
+	turns := 0
+	boundary := false
+pages:
+	for {
+		page, err := c.Entries(ctx, query, 256, cursor)
+		if err != nil {
+			return err
 		}
-	}
-	if turns < snapshotTurns {
-		start = 0
-	}
-	if len(sorted)-start > snapshotEntries {
-		start = len(sorted) - snapshotEntries
-		for start > 0 && !historyBoundary(sorted[start]) {
-			start--
+		for _, entry := range page.Items {
+			if entry.ID < head {
+				break pages
+			}
+			if entry.Head != nil {
+				if head != 0 {
+					continue
+				}
+				head = *entry.Head
+			}
+			// The boundary itself only needs a history cursor if an older active entry exists.
+			if boundary {
+				active.from = entries[len(entries)-1].ID
+				break pages
+			}
+			entry.Edits = nil
+			if !turnStart(entry) && entry.Kind != "dex.withdrawn" {
+				entry.Data = nil
+			}
+			entries = append(entries, entry)
+			if active.tail == 0 {
+				if turnStart(entry) {
+					turns++
+				}
+				boundary = turns == snapshotTurns || len(entries) >= snapshotEntries && historyBoundary(entry)
+			}
 		}
+		if page.Next != nil {
+			cursor = *page.Next
+			continue
+		}
+		if head != 0 && head <= active.tail && *query.MaxEntryID == tail {
+			// A compaction may retain entries from before the previous tail.
+			query.MinEntryID = new(max(head, active.from))
+			query.MaxEntryID = new(active.tail)
+			cursor = nil
+			continue
+		}
+		break
 	}
-	if start == 0 {
-		return 0
+	slices.Reverse(entries)
+	if head == 0 {
+		entries = append(active.entries, entries...)
 	}
-	return sorted[start].ID
+	active.entries, active.tail = entries, tail
+	return nil
 }
 
 func projectView(view harness.ConversationView, ref Ref, hideToolArguments func(string) bool) (Event, error) {

@@ -174,8 +174,8 @@ func (p *Provider) stream(ctx context.Context, model *ai.Model, t ai.TranscriptC
 			partial = response
 			partial.Content = slices.Clone(response.Content)
 			partial.StopReason = ai.StopReasonPending
-			if _, ok := block.(ai.TextContent); ok {
-				_ = out.Push(ai.StreamEvent{Type: ai.EventTextDelta, Message: &partial})
+			if text, ok := block.(ai.TextContent); ok {
+				_ = out.Push(ai.StreamEvent{Type: ai.EventTextDelta, ContentIndex: len(partial.Content) - 1, Delta: text.Text, Message: &partial})
 			}
 		}
 		_ = out.Push(ai.StreamEvent{Type: ai.EventDone, Reason: response.StopReason, Message: &response})

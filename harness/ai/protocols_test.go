@@ -177,7 +177,17 @@ func TestUserBedrockConverseStreamingAndError(t *testing.T) {
 	stream := models.StreamSimple(ctx, model, ai.Context{
 		Messages: []ai.Message{ai.UserMessage{Content: ai.UserText("status")}},
 	}, ai.StreamOptions{BearerToken: "br-token"})
-	for range stream.Events(ctx) {
+	var args string
+	for event := range stream.Events(ctx) {
+		if event.Type == ai.EventToolCallDelta {
+			if event.ContentIndex != 1 {
+				t.Fatalf("tool index %d", event.ContentIndex)
+			}
+			args += event.Delta
+		}
+	}
+	if args != `{"id":42}` {
+		t.Fatalf("argument fragments %q", args)
 	}
 	res, err := stream.ResultContext(ctx)
 	if err != nil || res.StopReason != ai.StopReasonToolUse || len(res.Content) != 2 {
