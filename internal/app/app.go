@@ -181,6 +181,13 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		if configured {
 			return nil, errors.Join(errors.New("owner authentication is required for Docker management hosts"), conn.Close())
 		}
+		legacyPreview, err := q.GetLegacyPreviewSettings(ctx)
+		if err != nil {
+			return nil, errors.Join(err, conn.Close())
+		}
+		if legacyPreview.PreviewDomain != "" || legacyPreview.PreviewConsole != "" {
+			return nil, errors.Join(errors.New("legacy preview settings require --require-token; remove any wildcard proxy route and clear preview_domain and preview_console before disabling authentication"), conn.Close())
+		}
 	}
 	err = q.CreateBotIfMissing(ctx, sqlc.CreateBotIfMissingParams{
 		ID: DefaultBotID, Name: "Dex", CreatedAt: time.Now().UnixMilli(),

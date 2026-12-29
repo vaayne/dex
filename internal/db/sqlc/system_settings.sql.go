@@ -33,6 +33,22 @@ func (q *Queries) GetContextWindow(ctx context.Context) (sql.NullInt64, error) {
 	return context_window, err
 }
 
+const getLegacyPreviewSettings = `-- name: GetLegacyPreviewSettings :one
+SELECT preview_domain, preview_console FROM system_settings WHERE id = 1
+`
+
+type GetLegacyPreviewSettingsRow struct {
+	PreviewDomain  string `json:"preview_domain"`
+	PreviewConsole string `json:"preview_console"`
+}
+
+func (q *Queries) GetLegacyPreviewSettings(ctx context.Context) (GetLegacyPreviewSettingsRow, error) {
+	row := q.db.QueryRowContext(ctx, getLegacyPreviewSettings)
+	var i GetLegacyPreviewSettingsRow
+	err := row.Scan(&i.PreviewDomain, &i.PreviewConsole)
+	return i, err
+}
+
 const getProviderGroups = `-- name: GetProviderGroups :one
 SELECT provider_groups FROM system_settings WHERE id = 1
 `

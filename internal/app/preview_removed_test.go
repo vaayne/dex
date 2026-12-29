@@ -90,38 +90,45 @@ func TestUserUpgradesLegacyPreviewSettingsAndKeepsAuthAndChatWorking(t *testing.
 	})
 }
 
-func TestUserStartsWithoutTokenEvenWhenLegacyPreviewColumnsExist(t *testing.T) {
+func TestUserCannotStartWithoutTokenWhenLegacyPreviewColumnsExist(t *testing.T) {
 	t.Parallel()
 
-	// Given a legacy control database with saved preview_domain and preview_console.
-	dataDir := t.TempDir()
-	conn, err := db.Open(t.Context(), filepath.Join(dataDir, "control.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := conn.ExecContext(t.Context(), `UPDATE system_settings SET preview_domain = 'preview.example.test', preview_console = 'https://dex.example.test' WHERE id = 1`); err != nil {
-		_ = conn.Close()
-		t.Fatalf("seed legacy preview columns: %v", err)
-	}
-	if err := conn.Close(); err != nil {
-		t.Fatal(err)
-	}
+	for _, tc := range []struct {
+		name    string
+		domain  string
+		console string
+	}{
+		{name: "domain_and_console", domain: "preview.example.test", console: "https://dex.example.test"},
+		{name: "domain_only", domain: "preview.example.test"},
+		{name: "console_only", console: "https://dex.example.test"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Given a legacy control database with saved preview_domain or preview_console.
+			dataDir := t.TempDir()
+			conn, err := db.Open(t.Context(), filepath.Join(dataDir, "control.sqlite"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := conn.ExecContext(t.Context(), `UPDATE system_settings SET preview_domain = ?, preview_console = ? WHERE id = 1`, tc.domain, tc.console); err != nil {
+				_ = conn.Close()
+				t.Fatalf("seed legacy preview columns: %v", err)
+			}
+			if err := conn.Close(); err != nil {
+				t.Fatal(err)
+			}
 
-	// When Dex starts on loopback without --require-token.
-	d := startDexWith(t, app.Config{DataDir: dataDir})
+			// When Dex starts on loopback without --require-token or a token.
+			a, err := app.Start(t.Context(), app.Config{DataDir: dataDir, FakeModel: true})
+			if a != nil {
+				_ = a.Close()
+			}
 
-	// Then startup succeeds and health responds 200.
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, d.srv.URL+"/api/health", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /api/health status = %d, want 200", resp.StatusCode)
+			// Then startup is refused instead of silently opening an unauthenticated listener.
+			if err == nil || !strings.Contains(err.Error(), "--require-token") {
+				t.Fatalf("app.Start without token error = %v, want --require-token refusal", err)
+			}
+		})
 	}
 }
 

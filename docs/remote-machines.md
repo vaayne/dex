@@ -434,23 +434,39 @@ unauthenticated Quick Tunnels (`trycloudflare.com`), which are public.
 ### Decommission a legacy wildcard preview proxy before upgrading
 
 If an earlier Dex deployment routed `*.preview.example.org` to Dex for HTTPS
-previews, remove that wildcard route **before** upgrading Dex. After this
-removal, Dex no longer intercepts preview hosts, so an active wildcard proxy
-pointed at Dex would route those hosts to the normal Dex console handler.
+previews, lock down the edge proxy **before** removing DNS or upgrading Dex.
+After this removal, Dex no longer intercepts preview hosts, so an active
+wildcard route or catch-all virtual host pointed at Dex would route those
+hosts to the normal Dex console handler.
 
-1. Remove the wildcard site (for example, `*.preview.example.org`) from your
-   reverse proxy (Caddy or nginx) and reload the proxy. Keep the primary Dex
-   console site unchanged.
-2. Verify that `https://test.preview.example.org/api/health` no longer reaches
-   Dex (confirm connection refused, TLS error, or an edge-only 404, not the
-   Dex console).
-3. Delete the `*.preview.example.org` wildcard DNS record and wait for TTL
-   expiry. Revoke or remove the unused wildcard TLS certificate.
-4. Upgrade and restart Dex. Existing `preview_domain` and `preview_console`
-   columns in `control.sqlite` remain harmlessly unused so upgrades succeed
-   without data migration risk.
+1. On your reverse proxy or edge (Caddy, nginx, or CDN), explicitly allow
+   **only** the exact primary console Host (for example, `dex.example.net`),
+   remove the `*.preview.example.org` route, and ensure any unmatched or
+   wildcard Host is rejected at the edge rather than forwarded to Dex's
+   loopback upstream. Reload the proxy.
+2. While DNS still resolves (or using `curl --resolve test.preview.example.org:443:<old-ip>`
+   to simulate cached DNS pointing to the old IP), verify that
+   `https://test.preview.example.org/api/health` and
+   `https://test.preview.example.org/` are rejected at the edge and cannot
+   reach Dex (no Dex console, no Dex headers, and no Dex 200/401 response).
+3. Only after confirming cached DNS to the old IP is rejected at the edge,
+   delete the `*.preview.example.org` wildcard DNS record, wait for TTL
+   expiry, and revoke or remove the dedicated wildcard TLS certificate (keep
+   the console certificate intact).
+4. Back up `control.sqlite`, then upgrade and restart Dex **with
+   `--require-token` kept enabled**. Dex refuses to start without
+   `--require-token` while legacy `preview_domain` or `preview_console` values
+   remain non-empty in `control.sqlite`, preventing silent downgrade to an
+   unauthenticated listener.
 
-**Rollback:** Keep the wildcard proxy route disabled while rolling back to the
-previous Dex binary. Only re-enable the wildcard proxy route after the
-previous binary is running and you confirm `https://unknown.preview.example.org/api/health`
-returns Dex's preview 404 instead of the console.
+**Rollback:**
+
+1. Keep the wildcard proxy route disabled at the edge.
+2. Restore `--require-token` authentication, the previous Dex binary, and the
+   pre-upgrade `control.sqlite` backup, then start the previous Dex version.
+3. Verify console authentication and host isolation against the restored Dex
+   instance (console requires the Dex token; a request for
+   `https://unknown.preview.example.org/api/health` returns the legacy preview
+   404, not the console).
+4. Only after confirming isolation, re-enable the wildcard proxy route if
+   legacy previews are still required.
