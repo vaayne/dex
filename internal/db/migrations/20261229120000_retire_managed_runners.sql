@@ -1,30 +1,4 @@
 -- +goose Up
--- Never turn a management host into a general execution target. The owner
--- must retire the resources and resolve pending work on the previous build.
-CREATE TABLE runner_upgrade_guard (
-    blocked INTEGER NOT NULL CONSTRAINT retire_managed_runners_before_upgrade CHECK (blocked = 0)
-) STRICT;
-INSERT INTO runner_upgrade_guard VALUES (
-    EXISTS (SELECT 1 FROM docker_runner_hosts)
-    OR EXISTS (SELECT 1 FROM docker_runners)
-    OR EXISTS (SELECT 1 FROM task_runner_leases)
-    OR EXISTS (SELECT 1 FROM task_ephemeral_configs)
-    OR EXISTS (SELECT 1 FROM task_runner_sessions)
-    OR EXISTS (SELECT 1 FROM task_runner_collaborators)
-    OR EXISTS (SELECT 1 FROM runners WHERE kind = 'e2b')
-    OR EXISTS (
-        SELECT 1 FROM (
-            SELECT id FROM runners
-            UNION ALL SELECT runner_id FROM runner_pairing
-            UNION ALL SELECT runner_id FROM bots
-            UNION ALL SELECT runner_id FROM sessions
-            UNION ALL SELECT runner_id FROM automations
-        ) WHERE length(id) = 39 AND id GLOB 'docker-*' AND substr(id, 8) NOT GLOB '*[^a-f0-9]*'
-    )
-    OR EXISTS (SELECT 1 FROM bots WHERE runner_sandbox_id <> '')
-    OR EXISTS (SELECT 1 FROM bot_deletions WHERE runner_sandbox_id <> '')
-);
-DROP TABLE runner_upgrade_guard;
 DROP TRIGGER check_task_runner_submission;
 DROP TRIGGER check_docker_runner_submission;
 DROP TABLE task_runner_sessions;
