@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -474,43 +475,61 @@ func TestUserFinishesCompletionsToolsBeforeUpdates(t *testing.T) {
 
 func TestUserImportsCompletionsCallIDs(t *testing.T) {
 	t.Parallel()
-	// Given two Responses items with the same long call prefix.
-	reg := relayModels(t, ai.APIOpenAICompletions, "https://custom.invalid")
-	prefix := strings.Repeat("x", 42)
-	ids := []string{prefix + "|item_1", prefix + "|item_2", "call_1|item_1", prefix}
-	a := ai.AssistantMessage{API: ai.APIOpenAIResponses, Provider: "local", Model: "test", StopReason: ai.StopReasonToolUse}
-	for _, id := range ids {
-		a.Content = append(a.Content, ai.ToolCall{ID: id, Name: "find", Arguments: ai.JSONObject{}})
-	}
-	input := ai.Context{Messages: []ai.Message{a}}
-	for _, id := range ids {
-		input.Messages = append(input.Messages, ai.ToolResultMessage{ToolCallID: id, ToolName: "find", Content: ai.UserContentBlocks{ai.TextContent{Text: "ok"}}})
-	}
-	// When imported and same-model turns use the same content blocks.
-	for _, same := range []bool{false, true} {
-		want := []string{prefix[:31] + "_ydriql19", prefix[:31] + "_1h96giwd", "call_1_item_1", prefix}
-		if same {
-			a.API = ai.APIOpenAICompletions
-			input.Messages[0] = a
-			want = ids
-		}
-		client := completionTransport(completionStop, func(_ *http.Request, body ai.JSONObject) {
-			// Then calls and results share the same wire IDs. Original IDs survive reuse.
-			msgs := body["messages"].([]any)
-			calls := msgs[0].(ai.JSONObject)["tool_calls"].([]any)
-			if len(calls) != len(want) || len(msgs) != 1+len(want) {
-				t.Errorf("messages: %v", msgs)
-				return
+	// Given two long IDs that differ only after OpenAI's limit, plus Responses item IDs.
+	c := ai.NewCatalog(ai.CatalogOptions{Offline: true})
+	prefix := strings.Repeat("x", 40)
+	plain := []string{prefix + "a", prefix + "b"}
+	compound := []string{prefix + "xx|item_1", prefix + "xx|item_2", "call_1|item_1"}
+	converted := []string{prefix[:31] + "_ydriql19", prefix[:31] + "_1h96giwd", "call_1_item_1"}
+	for _, tc := range []struct {
+		name, instance, directory string
+		source                    ai.API
+		wantPlain, wantCompound   []string
+	}{
+		{"custom", "local", "", ai.APIOpenAIResponses, plain, converted},
+		{"same name", "openai", "", ai.APIOpenAIResponses, plain, converted},
+		{"bound alias", "work", "openai", ai.APIOpenAIResponses, []string{prefix, prefix}, converted},
+		{"same model", "work", "openai", ai.APIOpenAICompletions, plain, compound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			reg := ai.CreateModels()
+			t.Cleanup(reg.Close)
+			reg.SetProvider(c.Provider(ai.ProviderConfig{
+				ID: tc.instance, DirectoryID: tc.directory, API: ai.APIOpenAICompletions, APIMode: ai.APIExplicit,
+				BaseURL: "https://custom.invalid", APIKey: "synthetic", Models: []string{"test"},
+			}))
+			a := ai.AssistantMessage{API: tc.source, Provider: tc.instance, Model: "test", StopReason: ai.StopReasonToolUse}
+			ids := slices.Concat(plain, compound)
+			for _, id := range ids {
+				a.Content = append(a.Content, ai.ToolCall{ID: id, Name: "find", Arguments: ai.JSONObject{}})
 			}
-			for i, id := range want {
-				if calls[i].(ai.JSONObject)["id"] != id || msgs[i+1].(ai.JSONObject)["tool_call_id"] != id {
-					t.Errorf("pair %d: want %q, got %v and %v", i, id, calls[i], msgs[i+1])
+			input := ai.Context{Messages: []ai.Message{a}}
+			for _, id := range slices.Backward(ids) {
+				input.Messages = append(input.Messages, ai.ToolResultMessage{ToolCallID: id, ToolName: "find", Content: ai.UserContentBlocks{ai.TextContent{Text: "result " + id}}})
+			}
+			// When the same history is sent with results in reverse order.
+			client := completionTransport(completionStop, func(_ *http.Request, body ai.JSONObject) {
+				// Then only the bound OpenAI provider truncates imported plain IDs.
+				msgs := body["messages"].([]any)
+				calls := msgs[0].(ai.JSONObject)["tool_calls"].([]any)
+				want := slices.Concat(tc.wantPlain, tc.wantCompound)
+				if len(calls) != len(want) || len(msgs) != 1+len(want) {
+					t.Errorf("messages: %v", msgs)
+					return
 				}
+				for i, id := range want {
+					call := calls[i].(ai.JSONObject)
+					result := msgs[len(want)-i].(ai.JSONObject)
+					if call["id"] != id || result["tool_call_id"] != id || result["content"] != "result "+ids[i] {
+						t.Errorf("pair %d: want %q, got %v and %v", i, id, call, result)
+					}
+				}
+			})
+			if got := reg.StreamSimple(t.Context(), reg.GetModel(tc.instance, "test"), input, ai.StreamOptions{Fetch: client}).Result(); got.StopReason != ai.StopReasonStop {
+				t.Fatal(got.ErrorMessage)
 			}
 		})
-		if got := reg.StreamSimple(t.Context(), reg.GetModel("local", "test"), input, ai.StreamOptions{Fetch: client}).Result(); got.StopReason != ai.StopReasonStop {
-			t.Fatal(got.ErrorMessage)
-		}
 	}
 }
 

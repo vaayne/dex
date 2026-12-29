@@ -143,7 +143,7 @@ func (m *Model) importedCallID(id string) string {
 	const limit = 40
 	call, item, compound := strings.Cut(id, "|")
 	if !compound {
-		if len(id) > limit && cmp.Or(m.ProviderMeta.DirectoryID, m.ProviderID()) == "openai" {
+		if len(id) > limit && m.ProviderMeta.DirectoryID == "openai" {
 			units := utf16.Encode([]rune(id))
 			if len(units) > limit {
 				return string(utf16.Decode(units[:limit]))
