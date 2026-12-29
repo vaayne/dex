@@ -377,13 +377,16 @@ Runner while `dex-agent` keeps its HTTPS control connection to Dex. The
 viewing device needs the `tailcat` CLI client (a plain browser cannot dial a
 `tc...` address directly).
 
-1. On the viewing device, generate a client identity key once:
+1. On the viewing device, generate the default client identity key once:
 
    ```sh
    tailcat genkey --client --key=client-default
    ```
 
-   Copy the printed `nodekey:...` public key.
+   This saves `~/.config/tailcat/keys/client-default.private.json`, which
+   `tailcat forward` and `tailcat browse` use automatically (if you choose
+   another key name, pass `--key=<name>` on the client commands). Copy the
+   printed `nodekey:...` public key.
 
 2. On the Runner, serve only the target loopback port and restrict access to
    that client key:
@@ -392,8 +395,9 @@ viewing device needs the `tailcat` CLI client (a plain browser cannot dial a
    tailcat serve --allow=nodekey:<viewer-public-key> 5173
    ```
 
-   Copy the printed `tc...` address over a private channel. Never publish a
-   `tailcat` address without `--allow`.
+   The printed `tc...` address contains a WireGuard pre-shared key. Treat it
+   as a secret: share it only over a private channel, and never commit, log,
+   or publish it publicly (including public chats, issues, or DNS TXT records).
 
 3. On the viewing device, forward the port to loopback and open it locally:
 
@@ -409,17 +413,22 @@ viewing device needs the `tailcat` CLI client (a plain browser cannot dial a
 
 If both the Runner and the viewing device are on the same tailnet, expose the
 loopback port privately with Tailscale Serve. The viewing device needs the
-Tailscale client, not `tailcat`, and opens the `https://<machine>.<tailnet>.ts.net`
-URL directly in a browser:
+Tailscale client, not `tailcat`, and opens the `https://<machine>.<tailnet>.ts.net:<port>`
+URL directly in a browser.
+
+Check existing mappings and choose an unused HTTPS port. The examples below
+use `8443`. Use the same port when you turn off the mapping:
 
 ```sh
-tailscale serve --bg http://127.0.0.1:5173
+tailscale serve status
+tailscale serve --bg --https=8443 http://127.0.0.1:5173
 ```
 
-Turn it off when done:
+Turn off only that port when done (avoid `tailscale serve reset` if other
+services share the host):
 
 ```sh
-tailscale serve --https=443 off
+tailscale serve --bg --https=8443 off
 ```
 
 Do not use `tailscale funnel` for development services. Funnel publishes the
@@ -453,7 +462,8 @@ hosts to the normal Dex console handler.
    delete the `*.preview.example.org` wildcard DNS record, wait for TTL
    expiry, and revoke or remove the dedicated wildcard TLS certificate (keep
    the console certificate intact).
-4. Back up `control.sqlite`, then upgrade and restart Dex **with
+4. Stop Dex and take a consistent backup of its data directory, including
+   `control.sqlite`. Upgrade and restart Dex **with
    `--require-token` kept enabled**. Dex refuses to start without
    `--require-token` while legacy `preview_domain` or `preview_console` values
    remain non-empty in `control.sqlite`, preventing silent downgrade to an
@@ -461,12 +471,22 @@ hosts to the normal Dex console handler.
 
 **Rollback:**
 
-1. Keep the wildcard proxy route disabled at the edge.
-2. Restore `--require-token` authentication, the previous Dex binary, and the
-   pre-upgrade `control.sqlite` backup, then start the previous Dex version.
-3. Verify console authentication and host isolation against the restored Dex
-   instance (console requires the Dex token; a request for
-   `https://unknown.preview.example.org/api/health` returns the legacy preview
-   404, not the console).
-4. Only after confirming isolation, re-enable the wildcard proxy route if
-   legacy previews are still required.
+1. Keep the wildcard proxy route disabled at the edge and leave its DNS and
+   certificate withdrawn.
+2. Stop Dex and back up the current data directory to preserve writes made
+   since the upgrade. Check that the previous binary supports the current
+   database. Use the current data if it is compatible. Restore the consistent
+   pre-upgrade backup only if required. Plan how to recover newer writes from
+   the current backup before switching data directories.
+3. Start the previous binary with `--require-token` enabled. Verify that the
+   primary console Host still requires a token for protected routes and works
+   with a valid token. Test legacy host isolation at the Dex loopback listener
+   while the edge stays closed. Use the Dex upstream port in place of `8787`:
+
+   ```sh
+   curl -i -H 'Host: unknown.preview.example.org' http://127.0.0.1:8787/api/health
+   ```
+
+   Expect the legacy preview `404`. Use the preview domain from the restored
+   configuration.
+4. Keep the wildcard route disabled by default.

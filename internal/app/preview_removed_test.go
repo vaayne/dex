@@ -3,6 +3,7 @@ package app_test
 import (
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -74,19 +75,40 @@ func TestUserUpgradesLegacyPreviewSettingsAndKeepsAuthAndChatWorking(t *testing.
 	chatID := d.newSessionWithMessage(t, "upgrade-ok")
 	d.watch(t, chatID).until(t, "echo reply", answeredWith("upgrade-ok"))
 
-	// And the removed expose tool is not registered.
-	d.setModel(t, "tool")
-	toolChatID := d.newSessionWithMessage(t, `expose {"port":5173}`)
-	d.watch(t, toolChatID).until(t, "expose tool rejected", func(tr *transcript) bool {
+	// And the removed expose tool is not registered in the Bot toolset.
+	d.setModel(t, "tool-names")
+	toolNamesChatID := d.newSessionWithMessage(t, "list tools")
+	d.watch(t, toolNamesChatID).until(t, "tool names without expose", func(tr *transcript) bool {
 		n := len(tr.items)
 		if tr.running || n == 0 || tr.items[n-1].Kind != "assistant" {
 			return false
 		}
-		reply := tr.items[n-1].Text
-		if strings.Contains(reply, "http://127.0.0.1:") || strings.Contains(reply, "preview.example.test") {
-			t.Errorf("expose tool unexpectedly returned a preview link: %q", reply)
+		names := strings.Split(strings.TrimSpace(tr.items[n-1].Text), ",")
+		if !slices.Contains(names, "tool_search") {
+			t.Errorf("registered tool list is missing tool_search: %v", names)
+		}
+		if slices.Contains(names, "expose") {
+			t.Errorf("expose tool is still registered: %v", names)
 		}
 		return true
+	})
+
+	// And attempting to invoke expose explicitly fails as an unknown/unregistered tool.
+	d.setModel(t, "tool")
+	toolChatID := d.newSessionWithMessage(t, `expose {"port":5173}`)
+	d.watch(t, toolChatID).until(t, "expose tool rejected", func(tr *transcript) bool {
+		if tr.running {
+			return false
+		}
+		for _, item := range tr.items {
+			if item.Kind == "tool" && item.Name == "expose" {
+				if item.Status != "error" || !strings.Contains(item.Output, "Tool expose is not available") {
+					t.Errorf("expose call = %q, %q, want tool unavailable", item.Status, item.Output)
+				}
+				return true
+			}
+		}
+		return false
 	})
 }
 
