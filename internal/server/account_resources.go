@@ -56,10 +56,10 @@ func (h *accountHandler) CreateBot(ctx context.Context, req api.CreateBotRequest
 	}
 	user := accountID(ctx)
 	q := sqlc.New(h.AccountDB)
-	if err := validateAccountBotModel(ctx, q, user, deref(b.Provider), deref(b.ModelId)); err != nil {
+	if err := h.validateAccountBotModel(ctx, q, user, deref(b.Provider), deref(b.ModelId)); err != nil {
 		return nil, err
 	}
-	if err := validateAccountBotModel(ctx, q, user, deref(b.FallbackProvider), deref(b.FallbackModelId)); err != nil {
+	if err := h.validateAccountBotModel(ctx, q, user, deref(b.FallbackProvider), deref(b.FallbackModelId)); err != nil {
 		return nil, err
 	}
 	modelProvider, modelID := deref(b.Provider), deref(b.ModelId)
@@ -105,7 +105,7 @@ func invalidAccountBotName(name string) bool {
 	return n < 1 || n > 40
 }
 
-func validateAccountBotModel(ctx context.Context, q *sqlc.Queries, user, provider, modelID string) error {
+func (h *accountHandler) validateAccountBotModel(ctx context.Context, q *sqlc.Queries, user, provider, modelID string) error {
 	if provider == "" && modelID == "" {
 		return nil
 	}
@@ -116,9 +116,25 @@ func validateAccountBotModel(ctx context.Context, q *sqlc.Queries, user, provide
 	if err != nil {
 		return err
 	}
-	if slices.ContainsFunc(models, func(p sqlc.ChatProvidersRow) bool {
-		return p.ID == provider && slices.Contains(strings.Split(p.Models, ","), modelID)
-	}) {
+	for _, p := range models {
+		if p.ID != provider {
+			continue
+		}
+		if p.Models != "" {
+			if slices.Contains(strings.Split(p.Models, ","), modelID) {
+				return nil
+			}
+			continue
+		}
+		if h.AccountChat != nil {
+			chat, chatErr := h.AccountChat(user)
+			if chatErr != nil {
+				return chatErr
+			}
+			if err := chat.ModelReady(provider); err != nil {
+				return err
+			}
+		}
 		return nil
 	}
 	p, err := q.GetOwnedAccountProvider(ctx, sqlc.GetOwnedAccountProviderParams{UserID: user, ID: provider})
@@ -159,12 +175,12 @@ func (h *accountHandler) UpdateBot(ctx context.Context, req api.UpdateBotRequest
 		b.ModelId = ""
 	}
 	if b.Provider != current.ModelProvider || b.ModelId != current.ModelID {
-		if err := validateAccountBotModel(ctx, q, user, b.Provider, b.ModelId); err != nil {
+		if err := h.validateAccountBotModel(ctx, q, user, b.Provider, b.ModelId); err != nil {
 			return nil, err
 		}
 	}
 	if (b.FallbackProvider != nil || b.FallbackModelId != nil) && (deref(b.FallbackProvider) != current.FallbackProvider || deref(b.FallbackModelId) != current.FallbackModelID) {
-		if err := validateAccountBotModel(ctx, q, user, deref(b.FallbackProvider), deref(b.FallbackModelId)); err != nil {
+		if err := h.validateAccountBotModel(ctx, q, user, deref(b.FallbackProvider), deref(b.FallbackModelId)); err != nil {
 			return nil, err
 		}
 	}
@@ -239,34 +255,45 @@ func (h *accountHandler) UpdateBot(ctx context.Context, req api.UpdateBotRequest
 				}
 				enrollment, err = runner.PersonalEnrollment(ctx, q, user, runnerID)
 				if errors.Is(err, sql.ErrNoRows) || errors.Is(err, runner.ErrRunnerCredential) {
-					if _, getErr := q.GetRunner(ctx, runnerID); errors.Is(getErr, sql.ErrNoRows) {
+					row, getErr := q.GetRunner(ctx, runnerID)
+					if errors.Is(getErr, sql.ErrNoRows) {
 						return nil, errInvalid
 					}
-					return nil, account.ErrDenied
-				}
-				if err != nil {
-					return nil, err
-				}
-				cwd, err = h.Runners.ResolvePersonalProject(ctx, user, runnerID, enrollment, *workdir.Path)
-				if err != nil {
-					return nil, err
-				}
-				key := sqlc.AccountRunnerWorkspaceParams{UserID: user, BotID: current.ID, RunnerID: runnerID, RunnerEnrollment: enrollment}
-				if _, err := q.AccountRunnerWorkspace(ctx, key); errors.Is(err, sql.ErrNoRows) {
-					runtime, err := q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: user, BotID: current.ID})
-					if err != nil {
-						return nil, err
+					if getErr != nil {
+						return nil, getErr
 					}
-					if user == "owner" {
-						workspace, err = h.Runners.PreparePersonalWorkspace(ctx, user, runnerID, enrollment, runtime)
+					if errors.Is(err, runner.ErrRunnerCredential) && row.OwnerID == user && row.Kind == "runner" && row.CleanupRequired == 0 && strings.TrimSpace(*workdir.Path) == "" {
+						enrollment = ""
+						err = nil
 					} else {
-						workspace, err = h.Runners.CreatePersonalWorkspace(ctx, user, runnerID, enrollment, runtime)
+						return nil, account.ErrDenied
 					}
+				}
+				if err != nil {
+					return nil, err
+				}
+				if enrollment != "" {
+					cwd, err = h.Runners.ResolvePersonalProject(ctx, user, runnerID, enrollment, *workdir.Path)
 					if err != nil {
 						return nil, err
 					}
-				} else if err != nil {
-					return nil, err
+					key := sqlc.AccountRunnerWorkspaceParams{UserID: user, BotID: current.ID, RunnerID: runnerID, RunnerEnrollment: enrollment}
+					if _, err := q.AccountRunnerWorkspace(ctx, key); errors.Is(err, sql.ErrNoRows) {
+						runtime, err := q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: user, BotID: current.ID})
+						if err != nil {
+							return nil, err
+						}
+						if user == "owner" {
+							workspace, err = h.Runners.PreparePersonalWorkspace(ctx, user, runnerID, enrollment, runtime)
+						} else {
+							workspace, err = h.Runners.CreatePersonalWorkspace(ctx, user, runnerID, enrollment, runtime)
+						}
+						if err != nil {
+							return nil, err
+						}
+					} else if err != nil {
+						return nil, err
+					}
 				}
 			}
 			setWorkdir = true
@@ -311,6 +338,22 @@ func (h *accountHandler) UpdateBot(ctx context.Context, req api.UpdateBotRequest
 		}
 	}
 	if setWorkdir {
+		if runnerID != current.RunnerID {
+			unknown, err := q.CountDefaultSessionUnknownProcesses(ctx, current.ID)
+			if err != nil {
+				return nil, err
+			}
+			if unknown != 0 {
+				return nil, fmt.Errorf("%w: %d Process results are unknown; inspect the earlier Runner", bot.ErrRunnerBusy, unknown)
+			}
+			n, err := q.CountDefaultSessionWork(ctx, current.ID)
+			if err != nil {
+				return nil, err
+			}
+			if n > 0 {
+				return nil, fmt.Errorf("%w: wait for %d items to end, or stop them", bot.ErrRunnerBusy, n)
+			}
+		}
 		if enrollment != "" {
 			current, err := runner.PersonalEnrollment(ctx, q, user, runnerID)
 			if err != nil || current != enrollment {
@@ -393,6 +436,11 @@ func (h *accountHandler) GetSettings(ctx context.Context, _ api.GetSettingsReque
 		if result, exists := h.providerErrors.Load(p.ID); exists && len(models) == 0 {
 			if discovery, ok := result.(providerDiscoveryResult); ok && discovery.owner == user && discovery.createdAt == p.CreatedAt {
 				failure = discovery.message
+			}
+		}
+		if failure == "" && len(models) == 0 && h.AccountChat != nil {
+			if chat, chatErr := h.AccountChat(user); chatErr == nil {
+				failure = chat.ProviderDiscoveryFailure(p.ID)
 			}
 		}
 		if builtin, ok := engine.EmbeddedBuiltinProvider(p.ID); ok && p.Api == builtin.API && p.BaseUrl == builtin.BaseURL {
@@ -532,9 +580,13 @@ func (h *accountHandler) SetProvider(ctx context.Context, req api.SetProviderReq
 		}
 		models = append(models, model.ID)
 	}
+	storedModels := strings.Join(models, ",")
+	if discover && requester(ctx).role == "admin" {
+		storedModels = ""
+	}
 	row, err := q.SaveAccountProvider(ctx, sqlc.SaveAccountProviderParams{
 		ID: req.ProviderId, OwnerID: user, Name: cmp.Or(strings.TrimSpace(deref(p.Name)), provider.Name, req.ProviderId),
-		Api: provider.API, BaseUrl: provider.BaseURL, ApiKey: provider.APIKey, Models: strings.Join(models, ","), CreatedAt: time.Now().UnixMilli(),
+		Api: provider.API, BaseUrl: provider.BaseURL, ApiKey: provider.APIKey, Models: storedModels, CreatedAt: time.Now().UnixMilli(),
 	})
 	if constraint, ok := errors.AsType[*sqlite.Error](err); ok && constraint.Code() == sqlite3.SQLITE_CONSTRAINT_TRIGGER {
 		return api.SetProviderdefaultJSONResponse{
@@ -551,6 +603,11 @@ func (h *accountHandler) SetProvider(ctx context.Context, req api.SetProviderReq
 		h.providerErrors.Store(row.ID, providerDiscoveryResult{owner: user, createdAt: row.CreatedAt, message: saved.Error})
 	} else {
 		h.providerErrors.Delete(row.ID)
+	}
+	if discover && requester(ctx).role == "admin" && h.AccountChat != nil {
+		if chat, chatErr := h.AccountChat(user); chatErr == nil {
+			_ = chat.RefreshProviders(ctx)
+		}
 	}
 	h.Changes.PublishFor(user, change.TopicSettings)
 	return api.SetProvider200JSONResponse(providerView(saved)), nil

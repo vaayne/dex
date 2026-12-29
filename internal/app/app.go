@@ -670,6 +670,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		return nil, errors.Join(err, chats.Close(context.WithoutCancel(ctx)), eventHost.Close(), conn.Close())
 	}
 	app := &App{queueDream: queueDream, dataLock: lock, db: conn, chats: chats, catalog: catalog, envs: envs, accountRunners: machines, accountChannels: channelHub, pluginHost: eventHost, sysops: system, jobs: jobs, cancel: cancel, handler: apiHandler, sessions: sessions, bg: bg}
+	app.wg.Go(func() { ownerChat.SyncModelsDev(runCtx) })
 	app.wg.Go(func() { sessions.Run(runCtx) })
 	jobs.Start(runCtx)
 	return app, nil

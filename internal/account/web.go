@@ -101,7 +101,7 @@ func (c *Chat) PinWeb(ctx context.Context, q *sqlc.Queries, s sqlc.Session, id s
 			}
 		}
 		if err == nil && ref.ID != 0 {
-			if busyErr := c.bots.CheckWakeModelBusy(ctx, ref, input.Model); busyErr != nil {
+			if busyErr := c.bots.CheckWakeModelBusy(ctx, ref, input.Model); busyErr != nil && !errors.Is(busyErr, engine.ErrModelsPending) {
 				return session.AccountWebGrant{}, busyErr
 			}
 		}

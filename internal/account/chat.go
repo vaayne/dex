@@ -536,7 +536,7 @@ func httpAccountAllowsModel(p sqlc.HTTPAccountRow, modelID string) bool {
 	if p.Models != "" {
 		return slices.Contains(strings.Split(p.Models, ","), modelID)
 	}
-	return p.HostNetwork != 0 && p.DirectoryID != ""
+	return p.HostNetwork != 0
 }
 
 func pinChatAuthorization(ctx context.Context, q *sqlc.Queries, user, bot, runtime string, model engine.ModelRef, binding runnerGrant) (string, error) {
@@ -593,6 +593,28 @@ func (c *Chat) StartupCatalog(ctx context.Context) error {
 	return c.configureProvidersMode(ctx, true)
 }
 
+// RefreshProviders synchronously applies saved providers and waits for discovery.
+func (c *Chat) RefreshProviders(ctx context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.configureProvidersSync(ctx)
+}
+
+// ProviderDiscoveryFailure returns the last catalog discovery failure for providerID.
+func (c *Chat) ProviderDiscoveryFailure(providerID string) string {
+	return c.bots.Catalog.Failure(providerID)
+}
+
+// ModelReady reports whether providerID's catalog discovery has settled.
+func (c *Chat) ModelReady(providerID string) error {
+	return c.bots.Catalog.ModelReady(providerID)
+}
+
+// SyncModelsDev updates the account catalog's models.dev snapshot in the background.
+func (c *Chat) SyncModelsDev(ctx context.Context) {
+	c.bots.Catalog.SyncModelsDev(ctx)
+}
+
 // AvailableModels returns the configured model catalog for this account with capabilities and thinking levels.
 func (c *Chat) AvailableModels(ctx context.Context) ([]engine.ModelInfo, error) {
 	c.mu.Lock()
@@ -630,10 +652,36 @@ func (c *Chat) Recover(ctx context.Context, refs []engine.Ref, withdrawals ...en
 	return c.bots.Recover(ctx, refs, withdrawals...)
 }
 
-func (c *Chat) configureProvidersMode(ctx context.Context, startup bool) error {
-	resources, err := c.q.ChatProviders(ctx, c.user)
+func (c *Chat) configureProvidersSync(ctx context.Context) error {
+	providers, err := c.loadProviderSettings(ctx)
 	if err != nil {
 		return err
+	}
+	discovery, err := c.bots.Catalog.ConfigureAsync(ctx, providers)
+	if err != nil {
+		return err
+	}
+	_, err = discovery.Wait(ctx)
+	return err
+}
+
+func (c *Chat) configureProvidersMode(ctx context.Context, startup bool) error {
+	providers, err := c.loadProviderSettings(ctx)
+	if err != nil {
+		return err
+	}
+	if startup {
+		_, err = c.bots.Catalog.ConfigureStartup(ctx, providers)
+		return err
+	}
+	_, err = c.bots.Catalog.ConfigureAsync(ctx, providers)
+	return err
+}
+
+func (c *Chat) loadProviderSettings(ctx context.Context) ([]engine.ProviderSettings, error) {
+	resources, err := c.q.ChatProviders(ctx, c.user)
+	if err != nil {
+		return nil, err
 	}
 	providers := make([]engine.ProviderSettings, 0, len(resources))
 	for _, p := range resources {
@@ -655,18 +703,13 @@ func (c *Chat) configureProvidersMode(ctx context.Context, startup bool) error {
 	if c.machines != nil {
 		configured, err := c.q.ListAccountCLIProviders(ctx, c.user)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		for _, p := range configured {
 			providers = append(providers, engine.ProviderSettings{ID: p.ID, Name: p.Name, API: "oar", Args: p.Args, RunnerID: p.RunnerID, Models: strings.Split(p.Models, ",")})
 		}
 	}
-	if startup {
-		_, err = c.bots.Catalog.ConfigureStartup(ctx, providers)
-		return err
-	}
-	_, err = c.bots.Catalog.ConfigureAsync(ctx, providers)
-	return err
+	return providers, nil
 }
 
 func (c *Chat) Send(ctx context.Context, bot, requestID, text string, model engine.ModelRef, attachments ...engine.Attachment) (*engine.Submission, error) {
