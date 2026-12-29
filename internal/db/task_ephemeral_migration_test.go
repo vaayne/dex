@@ -2,11 +2,15 @@ package db_test
 
 import (
 	"database/sql"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/pressly/goose/v3"
+
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/runner"
 )
 
 func TestUserTaskRunnerMigrationUpDownUp(t *testing.T) {
@@ -46,7 +50,7 @@ func TestUserTaskRunnerMigrationUpDownUp(t *testing.T) {
 func TestUserUpgradeBlocksRetiredRunners(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	conn, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "control.sqlite"))
+	conn, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "control.sqlite")+"?_pragma=foreign_keys(1)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +69,9 @@ func TestUserUpgradeBlocksRetiredRunners(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec("INSERT INTO runners(id,name,kind,secret,created_at,updated_at) VALUES ('a','A','runner','keep',1,1),('b','B','e2b','old',1,1)")
+	exec("INSERT INTO runners(id,name,kind,secret,created_at,updated_at) VALUES ('a','A','runner','keep',1,1),('cloud','B','e2b','old',1,1),('other','cloud','runner','',1,1)")
+	exec(`INSERT INTO bots(id,name,model_provider,model_id,created_at) VALUES ('default','Dex','','',1);`)
+	exec(`INSERT INTO sessions(id,bot_id,channel_key,created_at,runner_id,execution_id) VALUES (1,'default','session:1',1,'cloud',42)`)
 	// When either retired configuration exists, the upgrade must stop before it changes access.
 	blocked := func() {
 		t.Helper()
@@ -74,7 +80,7 @@ func TestUserUpgradeBlocksRetiredRunners(t *testing.T) {
 		}
 	}
 	blocked()
-	exec("DELETE FROM runners WHERE id='b'; INSERT INTO docker_runner_hosts VALUES ('a','image','origin')")
+	exec("DELETE FROM runners WHERE id='cloud'; INSERT INTO docker_runner_hosts VALUES ('a','image','origin')")
 	blocked()
 	exec("DELETE FROM docker_runner_hosts")
 	exec("INSERT INTO bot_deletions(bot_id,runner_sandbox_id,created_at) VALUES ('gone','instance',1)")
@@ -85,6 +91,19 @@ func TestUserUpgradeBlocksRetiredRunners(t *testing.T) {
 	// Then a clean upgrade keeps ordinary credentials and removes the old tables.
 	if _, err = p.Up(ctx); err != nil {
 		t.Fatal(err)
+	}
+	// The historical Session keeps its missing ID even when a name matches.
+	var saved string
+	if err := conn.QueryRowContext(ctx, `SELECT runner_id FROM sessions WHERE execution_id=42 AND NOT EXISTS(SELECT 1 FROM pragma_foreign_key_check)`).Scan(&saved); err != nil || saved != "cloud" {
+		t.Fatalf("saved binding=%q: %v", saved, err)
+	}
+	manager := runner.NewManager(runner.ManagerConfig{Queries: sqlc.New(conn), DataDir: t.TempDir()})
+	defer manager.Close(ctx)
+	if _, err := manager.Stamp(ctx, "default", saved); !errors.Is(err, runner.ErrNotFound) {
+		t.Fatalf("saved Runner: %v", err)
+	}
+	if selected, err := manager.Resolve(ctx, "cloud"); err != nil || selected.ID != "other" {
+		t.Fatalf("interactive selection=%s: %v", selected.ID, err)
 	}
 	var n int
 	if err := conn.QueryRowContext(ctx, "SELECT count(*) FROM runners WHERE secret='keep' AND NOT EXISTS(SELECT 1 FROM sqlite_schema WHERE name IN ('docker_runner_hosts','task_runner_leases'))").Scan(&n); err != nil || n != 1 {

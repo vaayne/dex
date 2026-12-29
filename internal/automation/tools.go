@@ -12,6 +12,7 @@ import (
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/session"
 )
 
@@ -233,7 +234,14 @@ func (s *ToolService) Create(ctx context.Context, c engine.TaskContext, p ToolPa
 			return nil, invalid("name, prompt, schedule and explicit timeZone are required")
 		}
 		local.resolveProject = resolve
-		a, err := local.Create(ctx, c.BotID, input(local, conv))
+		in := input(local, conv)
+		if p.RunnerID == nil && in.Session != "session" {
+			// Keep an inherited ID from being interpreted as a name by Create.
+			if _, err := runner.ResolveID(ctx, local.q, in.RunnerID); err != nil {
+				return nil, invalid(err.Error())
+			}
+		}
+		a, err := local.Create(ctx, c.BotID, in)
 		return toolView(a), err
 	}, &out)
 	return out, err

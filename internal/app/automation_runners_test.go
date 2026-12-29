@@ -156,6 +156,9 @@ func TestUserRunsAutomationsInSelectedRunners(t *testing.T) {
 	// When the owner removes remote-box, then a run is skipped with a reason that names it, and
 	// nothing runs on another machine.
 	d.must(t, http.MethodDelete, "/api/settings/runners/"+remoteEnv.ID, nil, nil)
+	d.must(t, http.MethodPost, "/api/settings/runners", map[string]any{
+		"id": "other", "name": remoteEnv.ID, "kind": "ssh", "config": map[string]any{"host": "remote.internal", "user": "dev"},
+	}, nil, http.StatusCreated)
 	skipped := d.runNow(t, remote.ID)
 	if skipped.Status != "skipped" || skipped.SessionID != 0 || !strings.Contains(skipped.Reason, remoteEnv.ID) {
 		t.Fatalf("run after removal=%+v", skipped)

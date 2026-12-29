@@ -39,7 +39,10 @@ func (s *Service) SessionRunner(ctx context.Context, ref engine.Ref) (string, er
 // checkRunner resolves and validates an explicit selection without opening the environment.
 // It returns the canonical Runner ID (LocalID or a saved Runner's ID), or empty when ref is empty.
 func checkRunner(ctx context.Context, q *sqlc.Queries, ref string) (string, error) {
-	res, err := runner.ResolveRunner(ctx, q, ref)
+	return validRunner(runner.ResolveRunner(ctx, q, ref))
+}
+
+func validRunner(res runner.Resolved, err error) (string, error) {
 	if err != nil {
 		if errors.Is(err, runner.ErrNotFound) || errors.Is(err, runner.ErrAmbiguous) {
 			return "", fmt.Errorf("%w: %w", ErrRunnerInvalid, err)
@@ -119,12 +122,14 @@ func (s *Service) SetRunnerProject(ctx context.Context, botID string, id int64, 
 	if isolatedEventSession(current.ChannelKey) {
 		return Session{}, eventScopeError()
 	}
-	var target ScheduledProject
-	if path != "" || machineID != nil {
+	if runnerID != current.RunnerID {
 		runnerID, err = checkRunner(ctx, s.q, runnerID)
 		if err != nil {
 			return Session{}, err
 		}
+	}
+	var target ScheduledProject
+	if path != "" || machineID != nil {
 		target, err = projectTarget(ctx, s.q, botID, runnerID)
 		if err != nil {
 			return Session{}, err
@@ -151,7 +156,7 @@ func (s *Service) SetRunnerProject(ctx context.Context, botID string, id int64, 
 	if dreaming, err := InDream(ctx, q, conv); err != nil || dreaming {
 		return Session{}, cmp.Or(err, ErrNotFound)
 	}
-	runnerID, err = checkRunner(ctx, q, runnerID)
+	_, err = validRunner(runner.ResolveID(ctx, q, runnerID))
 	if err != nil {
 		return Session{}, err
 	}

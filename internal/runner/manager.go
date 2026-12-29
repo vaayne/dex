@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"strconv"
-	"strings"
 
 	"github.com/vaayne/dex/internal/db/sqlc"
 )
@@ -132,11 +131,11 @@ func (m *Manager) Resolve(ctx context.Context, ref string) (Resolved, error) {
 	return ResolveRunner(ctx, m.q, ref)
 }
 
-// ResolveForBot resolves ref for botID. An empty ref resolves the bot's default Runner
+// ResolveForBot reads a saved ID for botID. An empty ID resolves the bot's default Runner
 // (returning LocalID / KindLocal when the bot has no explicit Runner).
 func (m *Manager) ResolveForBot(ctx context.Context, botID, ref string) (Resolved, error) {
-	if strings.TrimSpace(ref) != "" {
-		return ResolveRunner(ctx, m.q, ref)
+	if ref != "" {
+		return ResolveID(ctx, m.q, ref)
 	}
 	if m.q == nil {
 		return Resolved{}, nil
@@ -148,15 +147,15 @@ func (m *Manager) ResolveForBot(ctx context.Context, botID, ref string) (Resolve
 	if bot.RunnerID == "" {
 		return Resolved{ID: LocalID, Name: LocalID, Kind: KindLocal}, nil
 	}
-	return ResolveRunner(ctx, m.q, bot.RunnerID)
+	return ResolveID(ctx, m.q, bot.RunnerID)
 }
 
 // binding resolves runnerID for botID. Empty selects the Bot default.
 // An explicit selection names a registered environment or Local.
 func (m *Manager) binding(ctx context.Context, botID, runnerID string) (Spec, error) {
-	res, err := ResolveRunner(ctx, m.q, runnerID)
+	res, err := ResolveID(ctx, m.q, runnerID)
 	if err != nil {
-		if errors.Is(err, ErrNotFound) || errors.Is(err, ErrAmbiguous) {
+		if errors.Is(err, ErrNotFound) {
 			return Spec{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
 		}
 		return Spec{}, err

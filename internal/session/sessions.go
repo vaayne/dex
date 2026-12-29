@@ -17,6 +17,7 @@ import (
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/runner"
 	tasksvc "github.com/vaayne/dex/internal/task"
 )
 
@@ -285,6 +286,9 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 		}
 	}
 	return s.sendChildTurn(ctx, r, parent, a.Message, "followUp", func(q *sqlc.Queries, now int64) (sqlc.Session, error) {
+		if _, err := validRunner(runner.ResolveID(ctx, q, environment)); err != nil {
+			return sqlc.Session{}, err
+		}
 		return q.CreateRelatedSession(ctx, sqlc.CreateRelatedSessionParams{
 			BotID: target.ID, ChannelKey: sessionPrefix + uuid.NewV7().String(), Title: a.Title,
 			ModelProvider: settings.Provider, ModelID: settings.ModelID, ThinkingLevel: settings.ThinkingLevel, Cwd: cwd, RunnerID: environment,

@@ -515,6 +515,9 @@ The upgrade does not contact a provider or revoke a credential.
    revoke agent access, invalidate pairing codes and revoke dedicated keys.
    Account for shared keys separately. Do not clear a binding to select Local,
    reuse a retired ID or remove a host marker while the machine is enrolled.
+   Check generated IDs too. Dex can derive a new ID from a Runner name.
+   Saved bindings use exact IDs. A missing ID blocks execution, but registering
+   another machine with that ID would give it the old bindings.
 4. With separate approval, archive needed files and remove billable resources.
    Verify the provider inventory and billing. Stopping Dex does not stop charges.
    If records remain, keep the previous release and arrange a reviewed data

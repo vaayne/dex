@@ -349,7 +349,11 @@ func (s *Service) cleanWorkdir(ctx context.Context, botID string, old sqlc.Bot, 
 	if inputRunner == old.RunnerID && path == old.Cwd {
 		return Workdir{RunnerID: old.RunnerID, Path: old.Cwd}, nil
 	}
-	resolved, err := runner.ResolveRunner(ctx, s.q, inputRunner)
+	resolve := runner.ResolveRunner
+	if inputRunner == old.RunnerID {
+		resolve = runner.ResolveID
+	}
+	resolved, err := resolve(ctx, s.q, inputRunner)
 	if err != nil {
 		if errors.Is(err, runner.ErrNotFound) || errors.Is(err, runner.ErrAmbiguous) {
 			return Workdir{}, fmt.Errorf("%w: %w", ErrInvalid, err)

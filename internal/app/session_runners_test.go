@@ -3,8 +3,10 @@ package app_test
 import (
 	"database/sql"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -25,6 +27,68 @@ type apiSessionRunner struct {
 type sessionRunnerSelection struct {
 	ID       int64  `json:"id"`
 	RunnerID string `json:"runnerId"`
+}
+
+// Given a saved Session whose Runner was deleted, when another Runner takes that ID
+// as its name, then recovery must never run the Session on that Runner or Local.
+func TestUserResumesSessionWithMissingRunnerID(t *testing.T) {
+	t.Parallel()
+	sshFix := runnertest.NewFakeSSH(t)
+	cfg := app.Config{DataDir: t.TempDir(), Home: t.TempDir(), SSHProgram: sshFix.SSHProgram}
+	d := startDexWith(t, cfg)
+	d.setModel(t, "bash")
+	register := func(wantID, name string) string {
+		t.Helper()
+		var r apiRunner
+		d.must(t, http.MethodPost, "/api/settings/runners", map[string]any{
+			"id": wantID, "name": name, "kind": "ssh", "config": map[string]any{"host": "remote.internal", "user": "dev"},
+		}, &r, http.StatusCreated)
+		d.must(t, http.MethodPost, "/api/settings/runners/"+r.ID+"/test", nil, nil)
+		if r.ID != wantID {
+			t.Fatalf("registered %q want %q", r.ID, wantID)
+		}
+		return r.ID
+	}
+	removed := register("cloud", "original")
+	id := d.newSession(t).ID
+	d.must(t, http.MethodPut, sessionPath(id, "runner"), map[string]string{"runnerId": removed}, nil)
+	if out := taskTurn(t, d, id, `printf %s "${REMOTE_SSH_MARKER:-local}"`); out != "bash: ssh-fake-ok" {
+		t.Fatal(out)
+	}
+	var executionID int64
+	if err := sessionDB(t, d).QueryRowContext(t.Context(), "SELECT execution_id FROM sessions WHERE id=? AND runner_id=?", id, removed).Scan(&executionID); err != nil || executionID <= 0 {
+		t.Fatalf("execution=%d: %v", executionID, err)
+	}
+	d.must(t, http.MethodDelete, "/api/settings/runners/"+removed, nil, nil)
+	other := register("other", removed)
+	d.stop()
+	d = startDexWith(t, cfg)
+	d.setModel(t, "bash")
+	marker := filepath.Join(t.TempDir(), "executed")
+	command := fmt.Sprintf(`printf %%s "${REMOTE_SSH_MARKER:-local}" > %q`, marker)
+	out := taskTurn(t, d, id, command)
+	if data, err := os.ReadFile(marker); !errors.Is(err, os.ErrNotExist) || !strings.Contains(out, "was removed") {
+		t.Fatalf("execution=%d result=%q marker=%q err=%v", executionID, out, data, err)
+	}
+	t.Logf("execution=%d saved=%s other=%s rejected=%q marker absent", executionID, removed, other, out)
+	// The same command can write the marker through an explicit name.
+	if out := taskTool(t, d, d.newSession(t).ID, "runner_bash", map[string]any{"runnerId": removed, "command": command}); strings.Contains(out, "tool error") {
+		t.Fatal(out)
+	}
+	if data, err := os.ReadFile(marker); err != nil || string(data) != "ssh-fake-ok" {
+		t.Fatalf("explicit tool marker=%q: %v", data, err)
+	}
+	d.setModel(t, "bash")
+	// A fresh selection can still use the unique name.
+	fresh := d.newSession(t).ID
+	var selected sessionRunnerSelection
+	d.must(t, http.MethodPut, sessionPath(fresh, "runner"), map[string]string{"runnerId": removed}, &selected)
+	if selected.RunnerID != other {
+		t.Fatalf("selected=%+v want %s", selected, other)
+	}
+	if out := taskTurn(t, d, fresh, `printf %s "${REMOTE_SSH_MARKER:-local}"`); out != "bash: ssh-fake-ok" {
+		t.Fatal(out)
+	}
 }
 
 // Given a local bot and saved SSH environment, when sessions select environments, then their

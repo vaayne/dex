@@ -139,6 +139,9 @@ func (s *Service) fork(ctx context.Context, conv sqlc.Session, entryID int64, be
 		return sqlc.Session{}, err
 	}
 	from, to := effectiveRunner(bot, conv.RunnerID), effectiveRunner(bot, runnerID)
+	if _, err := validRunner(runner.ResolveID(ctx, s.q, to)); err != nil {
+		return sqlc.Session{}, err
+	}
 	cwd := conv.Cwd
 	if from != to {
 		cwd = ""
