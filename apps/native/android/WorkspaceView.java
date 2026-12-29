@@ -11,6 +11,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Message;
@@ -127,7 +128,7 @@ public final class WorkspaceView extends FrameLayout {
         prefs.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         prefs.setSupportMultipleWindows(true); // Send popup requests to onCreateWindow so they can be denied.
         prefs.setUserAgentString(prefs.getUserAgentString() +
-            " DexWorkspace/1 DexPlatform/Android DexShell/2 DexArtifactViewer/1 DexNativeNav/1");
+            " DexWorkspace/1 DexPlatform/Android DexShell/2 DexArtifactViewer/1 DexNativeNav/1 DexTailRemoteRecall/1");
         CookieManager.getInstance().setAcceptThirdPartyCookies(page, false);
         page.setWebViewClient(new Client());
         page.setWebChromeClient(new Chrome());
@@ -320,6 +321,7 @@ public final class WorkspaceView extends FrameLayout {
         }
     }
     private View viewer;
+    private View viewerRecall;
 
     private View createViewer(String url) {
         WebView view = null;
@@ -356,7 +358,47 @@ public final class WorkspaceView extends FrameLayout {
         return view;
     }
 
+    private void closeViewerRecall() {
+        if (viewerRecall == null) return;
+        removeView(viewerRecall);
+        viewerRecall = null;
+    }
+
+    private void updateViewerRecall(FrameLayout.LayoutParams frame, boolean recall) {
+        if (!recall || viewer == null) {
+            closeViewerRecall();
+            return;
+        }
+        float density = getResources().getDisplayMetrics().density;
+        int btnW = Math.round(44 * density);
+        int btnH = Math.round(44 * density);
+        int inset = Math.round(8 * density);
+        if (viewerRecall == null) {
+            TextView pill = new TextView(getContext());
+            pill.setText("\u22EF");
+            pill.setTextColor(Color.argb(242, 255, 255, 255));
+            pill.setGravity(Gravity.CENTER);
+            pill.setContentDescription("Show desktop controls");
+            pill.setClickable(true);
+            pill.setFocusable(true);
+            pill.setElevation(8 * density);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(Color.argb(184, 30, 30, 30));
+            bg.setCornerRadius(22 * density);
+            pill.setBackground(bg);
+            pill.setOnClickListener(v -> hostEvent("{\"name\":\"dex-native-tailremote-recall\",\"detail\":true}"));
+            viewerRecall = pill;
+            addView(viewerRecall);
+        }
+        FrameLayout.LayoutParams layout = new FrameLayout.LayoutParams(btnW, btnH);
+        layout.leftMargin = Math.max(frame.leftMargin + inset, frame.leftMargin + frame.width - btnW - inset);
+        layout.topMargin = frame.topMargin + inset;
+        viewerRecall.setLayoutParams(layout);
+        viewerRecall.bringToFront();
+    }
+
     private void closeViewer() {
+        closeViewerRecall();
         if (viewer == null) return;
         if (viewer instanceof WebView) ((WebView) viewer).stopLoading();
         removeView(viewer);
@@ -444,6 +486,7 @@ public final class WorkspaceView extends FrameLayout {
                 frame.leftMargin = (int)Math.round(m.optDouble("x", 0) * getWidth());
                 frame.topMargin = (int)Math.round(m.optDouble("y", 0) * getHeight());
                 viewer.setLayoutParams(frame);
+                updateViewerRecall(frame, m.optBoolean("recall", false));
             }
             return true;
         } catch (JSONException invalid) {

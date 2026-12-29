@@ -18,7 +18,15 @@ const nativeCommandSchema = z.enum([
 export type NativeCommand = z.infer<typeof nativeCommandSchema>;
 
 type HostMessage =
-  | { op: "tailRemote"; url?: string; x?: number; y?: number; width?: number; height?: number }
+  | {
+      op: "tailRemote";
+      url?: string;
+      x?: number;
+      y?: number;
+      width?: number;
+      height?: number;
+      recall?: boolean;
+    }
   | { op: "tailRemoteExternal"; url: string }
   | { op: "ready"; embedded: false; nativeNav?: boolean }
   | {
@@ -146,6 +154,18 @@ export function useNativeBackOverlay(open: boolean, onBack: () => void) {
   }, [open]);
 }
 
+export function useNativeTailRemoteRecall(active: boolean, onRecall: () => void) {
+  const recall = useEffectEvent(onRecall);
+
+  useEffect(() => {
+    if (!active) return;
+    const handle = () => recall();
+    window.addEventListener("dex-native-tailremote-recall", handle);
+
+    return () => window.removeEventListener("dex-native-tailremote-recall", handle);
+  }, [active]);
+}
+
 declare global {
   interface Window {
     webkit?: { messageHandlers?: { dexHost?: { postMessage(json: string): void } } };
@@ -186,6 +206,14 @@ export function supportsNativeNav(userAgent?: string): boolean {
 
 export function hasNativeBridge(userAgent?: string): boolean {
   return isNativeThinShell(userAgent);
+}
+
+export function supportsNativeTailRemoteRecall(userAgent?: string): boolean {
+  return isNativeThinShell(userAgent) && agentTokens(userAgent).includes("DexTailRemoteRecall/1");
+}
+
+export function isNarrowNativeDesktop(userAgent?: string): boolean {
+  return isNativeMobile(userAgent) && Math.min(screen.width, screen.height) < 700;
 }
 
 export const ArtifactPreviewVisibility = createContext(true);

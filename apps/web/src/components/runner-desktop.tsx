@@ -1,6 +1,16 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Maximize2, Minimize2, MessageSquare, RefreshCw, X, GripVertical, ExternalLink } from "lucide-react";
+import {
+  ArrowLeftRight,
+  ChevronDown,
+  ExternalLink,
+  GripVertical,
+  Maximize2,
+  MessageSquare,
+  Minimize2,
+  RefreshCw,
+  X,
+} from "lucide-react";
 import { getRunnerDesktopOptions } from "../api/generated/@tanstack/react-query.gen";
 import { Button } from "./ui/button";
 import { Spinner } from "./feedback";
@@ -8,17 +18,21 @@ import {
   desktopAddressKey,
   desktopAddressLabel,
   desktopAddressRequirement,
+  desktopAddressSummary,
   desktopStorageKey,
   isValidDesktopAddress,
   selectDesktopAddress,
   type DesktopAddressChoice,
 } from "../lib/runner-desktop";
 import {
+  isNarrowNativeDesktop,
   isNativeWorkspace,
   useHostFeatures,
   isSameDeviceDesktop,
   postNativeHost,
+  supportsNativeTailRemoteRecall,
   useNativeBackOverlay,
+  useNativeTailRemoteRecall,
 } from "../lib/native-host";
 import "./runner-desktop.css";
 
@@ -29,14 +43,17 @@ import "./runner-desktop.css";
  */
 type Props = { runnerId: string; runnerName: string; online: boolean; autoOpen?: boolean };
 
-function Viewer({ url }: { url: string }) {
+function Viewer({ url, recall = false }: { url: string; recall?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
+  const measureRef = useRef<((showRecall?: boolean) => void) | null>(null);
+  const readRecall = useEffectEvent(() => recall);
+
   useLayoutEffect(() => {
     const node = ref.current!;
     let first = true;
     let frame = 0;
 
-    function measure() {
+    function measure(showRecall = readRecall()) {
       const r = node.getBoundingClientRect();
 
       const w = window.innerWidth,
@@ -56,35 +73,45 @@ function Viewer({ url }: { url: string }) {
         y: r.top / h,
         width: r.width / w,
         height: r.height / h,
+        recall: showRecall || undefined,
       });
       first = false;
     }
 
     function update() {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(measure);
+      frame = requestAnimationFrame(() => measure());
     }
 
+    measureRef.current = measure;
     const observer = new ResizeObserver(update);
     observer.observe(node);
     observer.observe(document.documentElement);
     window.addEventListener("resize", update);
+    window.addEventListener("dex-native-geometry", update);
     document.addEventListener("visibilitychange", update);
     measure();
 
     return () => {
+      measureRef.current = null;
       observer.disconnect();
       cancelAnimationFrame(frame);
       window.removeEventListener("resize", update);
+      window.removeEventListener("dex-native-geometry", update);
       document.removeEventListener("visibilitychange", update);
       postNativeHost({ op: "tailRemote" });
     };
   }, [url]);
 
+  useLayoutEffect(() => {
+    measureRef.current?.(recall);
+  }, [recall]);
+
   return (
     <div
       ref={ref}
-      className="flex min-h-0 flex-1 items-center justify-center bg-muted text-sm text-muted-foreground"
+      data-slot="runner-desktop-viewer"
+      className="desktop-viewer flex min-h-0 flex-1 items-center justify-center bg-muted text-sm text-muted-foreground"
     >
       Connecting to TailRemote…
     </div>
@@ -101,6 +128,8 @@ export function RunnerDesktop({
   const [manualOpen, setManualOpen] = useState(false);
   const [dismissed, setDismissed] = useState<string | undefined>(undefined);
   const [full, setFull] = useState(false);
+  const [immersive, setImmersive] = useState(false);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
   const startY = useRef(0);
   const [sheet, setSheet] = useState(false);
   const [generation, reload] = useState(0);
@@ -108,10 +137,10 @@ export function RunnerDesktop({
   const { sameDeviceDesktop, directDesktopExternal } = useHostFeatures();
   const same = sameDeviceDesktop && runnerId === "local";
 
-  // Narrow native screens open the Viewer full-screen with a chat peek;
-  // wider ones (including Android tablets) join the split second column.
-  // The distinction is viewport size, never the host platform.
-  const narrow = native && Math.min(screen.width, screen.height) < 700;
+  // Narrow mobile screens (short side < 700) open the Viewer full-screen with
+  // a chat peek; larger tablets and desktop windows (including 800x600 macOS)
+  // always join the split second column.
+  const narrow = isNarrowNativeDesktop();
 
   const query = useQuery({
     ...getRunnerDesktopOptions({ path: { runnerId } }),
@@ -155,12 +184,16 @@ export function RunnerDesktop({
   const chooseAddress = (address: DesktopAddressChoice) => {
     const key = desktopAddressKey(address);
     setChoiceKey(key);
+    setDismissed(undefined);
+    setSwitcherOpen(false);
 
     try {
       localStorage.setItem(desktopStorageKey(runnerId), key);
     } catch {
       // Private browsing may refuse storage; the choice still applies now.
     }
+
+    if (failed) void query.refetch();
   };
 
   // Opening the desktop entry goes straight to the official Viewer: native
@@ -171,7 +204,7 @@ export function RunnerDesktop({
   // the same entry does not reopen itself.
   const entryOpened = Boolean(onClose) || Boolean(autoOpen);
   const fetching = query.isFetching;
-  const failed = query.isError;
+  const failed = query.isError || query.isRefetchError;
   const attempt = selected ? `${runnerId}|${selected.kind}|${selected.url}` : undefined;
 
   const autoActive = Boolean(
@@ -241,16 +274,30 @@ export function RunnerDesktop({
     setManualOpen(false);
     setDismissed(attempt);
     setFull(false);
+    setImmersive(false);
+    setSwitcherOpen(false);
     setSheet(false);
     onClose?.();
   };
 
   useNativeBackOverlay(!!onClose || active, () => {
-    if (sheet) setSheet(false);
+    if (switcherOpen) setSwitcherOpen(false);
+    else if (sheet) setSheet(false);
+    else if (immersive) setImmersive(false);
     else if (full) setFull(false);
     else close();
   });
   const layout = !onClose ? "full" : narrow ? (sheet ? "sheet" : "full") : full ? "full" : "split";
+  const viewerActive = Boolean(active && online && !sameDevice && !failed && selected && !external);
+  const hasMultipleAddresses = validAddresses.length > 1;
+  const canImmersive = narrow && viewerActive;
+  const hideToolbar = canImmersive && immersive && !sheet;
+  const nativeRecall = supportsNativeTailRemoteRecall();
+  const showWebRecallBar = hideToolbar && !nativeRecall;
+  const showSwitcher = hasMultipleAddresses && switcherOpen && !hideToolbar;
+  const framed = active || Boolean(onClose);
+
+  useNativeTailRemoteRecall(canImmersive, () => setImmersive(false));
 
   const body = !online ? (
     <p>{runnerName} is offline. Reconnect the Runner and try again.</p>
@@ -264,7 +311,7 @@ export function RunnerDesktop({
       <Spinner />
       Checking {runnerName}…
     </span>
-  ) : query.isError ? (
+  ) : failed ? (
     <p>Unable to reach {runnerName}.</p>
   ) : selected ? (
     <>
@@ -310,44 +357,65 @@ export function RunnerDesktop({
 
   if (!onClose && !active && !autoOpen && !online) return null;
 
-  const selector = validAddresses.length > 1 && (
-    <div className="flex flex-wrap gap-1.5" role="group" aria-label="Desktop address">
-      {validAddresses.map((address) => {
-        const key = desktopAddressKey(address);
+  const addressSwitcher = (
+    <div className="desktop-switcher" role="region" aria-label="Switch connection">
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Desktop address">
+        {validAddresses.map((address) => {
+          const key = desktopAddressKey(address);
+          const isCurrent = Boolean(selected && desktopAddressKey(selected) === key);
 
-        return (
-          <Button
-            key={key}
-            type="button"
-            size="xs"
-            variant={selected && desktopAddressKey(selected) === key ? "default" : "outline"}
-            aria-pressed={Boolean(selected && desktopAddressKey(selected) === key)}
-            onClick={() => chooseAddress(address)}
-          >
-            {desktopAddressLabel(address)}
-          </Button>
-        );
-      })}
+          return (
+            <Button
+              key={key}
+              type="button"
+              size="xs"
+              variant={isCurrent ? "default" : "outline"}
+              aria-pressed={isCurrent}
+              onClick={() => chooseAddress(address)}
+            >
+              {desktopAddressLabel(address)}
+            </Button>
+          );
+        })}
+      </div>
+      {selected && <p className="text-xs text-muted-foreground">{desktopAddressRequirement(selected)}</p>}
     </div>
   );
 
   const content =
-    active && online && !sameDevice && !query.isError && selected ? (
-      external ? (
-        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-4 text-center text-sm text-muted-foreground">
-          {selector}
-          <p>Opening the Direct address in your browser…</p>
-          <p>{desktopAddressRequirement(selected)}</p>
-        </div>
-      ) : (
-        <>
-          {selector}
-          <Viewer key={`${generation}:${selected.url}`} url={selected.url} />
-        </>
-      )
+    viewerActive && selected ? (
+      <Viewer key={`${generation}:${selected.url}`} url={selected.url} recall={hideToolbar && nativeRecall} />
+    ) : active && online && !sameDevice && !failed && selected && external ? (
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-4 text-center text-sm text-muted-foreground">
+        <p>Opening the Direct address in your browser…</p>
+        <p>{desktopAddressSummary(selected)}</p>
+        <p>{desktopAddressRequirement(selected)}</p>
+      </div>
     ) : (
       <div className="flex flex-col items-start gap-3 overflow-auto p-4 text-sm">
-        {selector}
+        {!framed && hasMultipleAddresses && (
+          <div className="flex w-full flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {selected && (
+                <span className="text-xs text-muted-foreground">{desktopAddressSummary(selected)}</span>
+              )}
+              <Button
+                type="button"
+                variant={switcherOpen ? "secondary" : "outline"}
+                size="xs"
+                aria-expanded={switcherOpen}
+                onClick={() => setSwitcherOpen((open) => !open)}
+              >
+                <ArrowLeftRight />
+                Switch connection
+              </Button>
+            </div>
+            {switcherOpen && addressSwitcher}
+          </div>
+        )}
+        {framed && selected && (
+          <p className="text-xs text-muted-foreground">Connection: {desktopAddressSummary(selected)}</p>
+        )}
         {body}
         {!sameDevice && online && !query.isFetching && (
           <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
@@ -357,10 +425,10 @@ export function RunnerDesktop({
       </div>
     );
 
-  if (!active && !onClose) return content;
+  if (!framed) return content;
 
   return (
-    <section className="desktop-view" data-layout={layout} data-narrow={narrow}>
+    <section className="desktop-view" data-layout={layout} data-narrow={narrow} data-immersive={hideToolbar}>
       {layout === "split" && (
         <div
           className="desktop-grip"
@@ -395,60 +463,119 @@ export function RunnerDesktop({
           <span />
         </button>
       )}
-      <div className="desktop-tools">
-        <strong className="min-w-0 flex-1 truncate text-sm">{runnerName}</strong>
-        {!native && selected && (
-          <Button
-            variant="ghost"
-            size="icon"
-            title="Open in new window"
-            aria-label="Open in new window"
-            onClick={() => window.open(selected.url, "_blank", "noopener,noreferrer")}
-          >
-            <ExternalLink />
-          </Button>
-        )}
-        {active && (
-          <Button
-            variant="ghost"
-            size="icon"
-            title="Reconnect"
-            aria-label="Reconnect"
-            onClick={async () => {
-              await query.refetch();
-              reload((i) => i + 1);
-            }}
-          >
-            <RefreshCw />
-          </Button>
-        )}
-        {onClose &&
-          (narrow ? (
+      {hideToolbar ? (
+        showWebRecallBar ? (
+          <div className="desktop-recall-bar">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="desktop-recall-button"
+              aria-label="Show desktop controls"
+              title="Show desktop controls"
+              onClick={() => setImmersive(false)}
+            >
+              <ChevronDown className="desktop-recall-icon" aria-hidden="true" />
+              <span className="desktop-recall-label">Controls</span>
+            </Button>
+          </div>
+        ) : null
+      ) : (
+        <div className="desktop-tools">
+          <strong className="min-w-0 flex-1 truncate text-sm">{runnerName}</strong>
+          {hasMultipleAddresses && (
+            <Button
+              type="button"
+              variant={switcherOpen ? "secondary" : "ghost"}
+              size={narrow ? "icon" : "xs"}
+              className="desktop-switch-button"
+              title="Switch connection"
+              aria-label="Switch connection"
+              aria-expanded={switcherOpen}
+              onClick={() => setSwitcherOpen((open) => !open)}
+            >
+              <ArrowLeftRight />
+              {!narrow && <span className="desktop-switch-label">Switch connection</span>}
+            </Button>
+          )}
+          {!native && selected && (
             <Button
               variant="ghost"
               size="icon"
-              title="Chat"
-              aria-label="Chat"
-              aria-pressed={sheet}
-              onClick={() => setSheet(!sheet)}
+              title="Open in new window"
+              aria-label="Open in new window"
+              onClick={() => window.open(selected.url, "_blank", "noopener,noreferrer")}
             >
-              <MessageSquare />
+              <ExternalLink />
             </Button>
-          ) : (
+          )}
+          {active && (
             <Button
               variant="ghost"
               size="icon"
-              title="Toggle full screen"
-              aria-label="Toggle full screen"
-              onClick={() => setFull(!full)}
+              title="Reconnect"
+              aria-label="Reconnect"
+              onClick={async () => {
+                await query.refetch();
+                reload((i) => i + 1);
+              }}
             >
-              {full ? <Minimize2 /> : <Maximize2 />}
+              <RefreshCw />
             </Button>
-          ))}
-        <Button variant="ghost" size="icon" title="Close desktop" aria-label="Close desktop" onClick={close}>
-          <X />
-        </Button>
-      </div>
+          )}
+          {onClose &&
+            (narrow ? (
+              <Button
+                variant="ghost"
+                size="icon"
+                title="Chat"
+                aria-label="Chat"
+                aria-pressed={sheet}
+                onClick={() => {
+                  setImmersive(false);
+                  setSheet(!sheet);
+                }}
+              >
+                <MessageSquare />
+              </Button>
+            ) : (
+              <Button
+                variant="ghost"
+                size="icon"
+                title="Toggle full screen"
+                aria-label="Toggle full screen"
+                onClick={() => setFull(!full)}
+              >
+                {full ? <Minimize2 /> : <Maximize2 />}
+              </Button>
+            ))}
+          {canImmersive && (
+            <Button
+              variant="ghost"
+              size="icon"
+              title="Full screen"
+              aria-label="Full screen"
+              onClick={() => {
+                setSwitcherOpen(false);
+                setSheet(false);
+                setImmersive(true);
+              }}
+            >
+              <Maximize2 />
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            size="icon"
+            title="Close desktop"
+            aria-label="Close desktop"
+            onClick={close}
+          >
+            <X />
+          </Button>
+        </div>
+      )}
+      {showSwitcher && addressSwitcher}
       {content}
     </section>
   );

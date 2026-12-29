@@ -55,6 +55,7 @@
     },
     "dex-native-app-info": { "version": "1.0", "managed": "development", "phase": "idle" },
     "dex-native-back": true,
+    "dex-native-tailremote-recall": true,
     "dex-native-appearance": "dark"
   },
   "enums": {

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   desktopAddressKey,
   desktopAddressLabel,
+  desktopAddressSummary,
   isValidDesktopAddress,
   selectDesktopAddress,
   type DesktopAddressChoice,
@@ -73,5 +74,8 @@ describe("desktop address selection", () => {
     expect(desktopAddressLabel(direct)).toContain("192.168.1.42");
     expect(desktopAddressLabel(direct)).not.toContain("A3K9M7");
     expect(desktopAddressLabel(directLegacy)).not.toContain("0123456789abcdef");
+    expect(desktopAddressSummary(tailnet)).toBe("Tailnet · runner.example.ts.net:7443");
+    expect(desktopAddressSummary(direct)).toBe("Direct · 192.168.1.42:7444");
+    expect(desktopAddressSummary(direct)).not.toContain("A3K9M7");
   });
 });

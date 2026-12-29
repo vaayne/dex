@@ -16,6 +16,7 @@ import {
   nativeDeviceHostname,
   runNativeMcpOAuth,
   supportsNativeOAuth,
+  supportsNativeTailRemoteRecall,
   artifactLinkTarget,
   playHaptic,
   postNativeHost,
@@ -205,6 +206,21 @@ test("a macOS native workspace knows its own hostname for desktop same-device ch
     ),
   ).toBe(false);
   expect(isSameDeviceDesktop("Mozilla/5.0 Browser", "MacBook-Pro.local")).toBe(false);
+});
+
+test("only native shells advertising DexTailRemoteRecall/1 use native floating recall", () => {
+  expect(
+    supportsNativeTailRemoteRecall(
+      "Mozilla/5.0 DexWorkspace/1 DexShell/2 DexPlatform/iOS DexTailRemoteRecall/1",
+    ),
+  ).toBe(true);
+  expect(
+    supportsNativeTailRemoteRecall(
+      "Mozilla/5.0 DexWorkspace/1 DexPlatform/Android DexShell/2 DexTailRemoteRecall/1",
+    ),
+  ).toBe(true);
+  expect(supportsNativeTailRemoteRecall("Mozilla/5.0 DexWorkspace/1 DexShell/2 DexPlatform/iOS")).toBe(false);
+  expect(supportsNativeTailRemoteRecall("Mozilla/5.0 Browser DexTailRemoteRecall/1")).toBe(false);
 });
 
 test("only native pages on the local workspace origins use local OAuth", () => {

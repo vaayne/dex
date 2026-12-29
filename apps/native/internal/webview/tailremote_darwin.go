@@ -62,7 +62,52 @@ func validViewerToken(token string) bool {
 	return true
 }
 
+func dexTailRemoteRecall(self objc.ID, _ objc.SEL, _ objc.ID) {
+	if w := dexWebViews[self]; w != nil && w.view != 0 {
+		w.command("hostEvent", `{"name":"dex-native-tailremote-recall","detail":true}`)
+	}
+}
+
+func (w *dexAppleWebView) closeViewerRecall() {
+	if w.viewerRecall != 0 {
+		w.viewerRecall.Send(dexSel("removeFromSuperview"))
+		w.viewerRecall.Send(dexSel("release"))
+		w.viewerRecall = 0
+	}
+}
+
+func (w *dexAppleWebView) updateViewerRecall(frame dexRect, recall bool) {
+	if runtime.GOOS != "ios" || !recall || w.viewer == 0 {
+		w.closeViewerRecall()
+		return
+	}
+	if w.viewerRecall == 0 {
+		btn := dexClass("UIButton").Send(dexSel("buttonWithType:"), uintptr(0))
+		btn.Send(dexSel("retain"))
+		btn.Send(dexSel("setTitle:forState:"), dexNSString("⋯"), uintptr(0))
+		fg := dexClass("UIColor").Send(dexSel("colorWithRed:green:blue:alpha:"), 1.0, 1.0, 1.0, 0.95)
+		btn.Send(dexSel("setTitleColor:forState:"), fg, uintptr(0))
+		bg := dexClass("UIColor").Send(dexSel("colorWithRed:green:blue:alpha:"), 0.12, 0.12, 0.12, 0.72)
+		btn.Send(dexSel("setBackgroundColor:"), bg)
+		layer := btn.Send(dexSel("layer"))
+		layer.Send(dexSel("setCornerRadius:"), 22.0)
+		layer.Send(dexSel("setMasksToBounds:"), true)
+		btn.Send(dexSel("setAccessibilityLabel:"), dexNSString("Show desktop controls"))
+		btn.Send(dexSel("addTarget:action:forControlEvents:"), w.delegate, dexSel("dexTailRemoteRecall:"), uintptr(1<<6))
+		w.view.Send(dexSel("addSubview:"), btn)
+		w.viewerRecall = btn
+	}
+	const btnW, btnH, inset = 44.0, 44.0, 8.0
+	x := frame.X + frame.Width - btnW - inset
+	if x < frame.X+inset {
+		x = frame.X + inset
+	}
+	w.viewerRecall.Send(dexSel("setFrame:"), dexRect{X: x, Y: frame.Y + inset, Width: btnW, Height: btnH})
+	w.view.Send(dexSel("bringSubviewToFront:"), w.viewerRecall)
+}
+
 func (w *dexAppleWebView) closeViewer() {
+	w.closeViewerRecall()
 	if w.viewer != 0 {
 		dexUnmountAppleWebView(w.viewer, 0)
 		w.viewer = 0
@@ -77,6 +122,7 @@ func (w *dexAppleWebView) viewerMessage(raw string) bool {
 		Y      float64 `json:"y"`
 		Width  float64 `json:"width"`
 		Height float64 `json:"height"`
+		Recall bool    `json:"recall"`
 	}
 	if json.Unmarshal([]byte(raw), &m) != nil || m.Op != "tailRemote" {
 		return false
@@ -113,7 +159,9 @@ func (w *dexAppleWebView) viewerMessage(raw string) bool {
 		if runtime.GOOS == "darwin" && !objc.Send[bool](w.view, dexSel("isFlipped")) {
 			m.Y = 1 - m.Y - m.Height
 		}
-		w.viewer.Send(dexSel("setFrame:"), dexRect{X: b.X + b.Width*m.X, Y: b.Y + b.Height*m.Y, Width: b.Width * m.Width, Height: b.Height * m.Height})
+		frame := dexRect{X: b.X + b.Width*m.X, Y: b.Y + b.Height*m.Y, Width: b.Width * m.Width, Height: b.Height * m.Height}
+		w.viewer.Send(dexSel("setFrame:"), frame)
+		w.updateViewerRecall(frame, m.Recall)
 	}
 	return true
 }
