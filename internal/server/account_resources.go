@@ -21,6 +21,7 @@ import (
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/bot"
 	"github.com/vaayne/dex/internal/change"
+	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/runner"
@@ -56,16 +57,21 @@ func (h *accountHandler) CreateBot(ctx context.Context, req api.CreateBotRequest
 	}
 	user := accountID(ctx)
 	q := sqlc.New(h.AccountDB)
-	if err := h.validateAccountBotModel(ctx, q, user, deref(b.Provider), deref(b.ModelId)); err != nil {
-		return nil, err
-	}
-	if err := h.validateAccountBotModel(ctx, q, user, deref(b.FallbackProvider), deref(b.FallbackModelId)); err != nil {
-		return nil, err
-	}
-	modelProvider, modelID := deref(b.Provider), deref(b.ModelId)
 	var thinking string
 	if b.ThinkingLevel != nil {
 		thinking = string(*b.ThinkingLevel)
+	}
+	modelProvider, err := h.validateAccountBotModel(ctx, q, user, deref(b.Provider), deref(b.ModelId), thinking)
+	if err != nil {
+		return nil, err
+	}
+	resolvedFallback, err := h.validateAccountBotModel(ctx, q, user, deref(b.FallbackProvider), deref(b.FallbackModelId), "")
+	if err != nil {
+		return nil, err
+	}
+	modelID := deref(b.ModelId)
+	if b.FallbackProvider != nil && resolvedFallback != "" {
+		b.FallbackProvider = &resolvedFallback
 	}
 	fallbackProvider, fallbackModel := nullableText(b.FallbackProvider), nullableText(b.FallbackModelId)
 	if (fallbackProvider.Valid || fallbackModel.Valid) && fallbackModel.String == "" {
@@ -105,16 +111,35 @@ func invalidAccountBotName(name string) bool {
 	return n < 1 || n > 40
 }
 
-func (h *accountHandler) validateAccountBotModel(ctx context.Context, q *sqlc.Queries, user, provider, modelID string) error {
+func (h *accountHandler) validateAccountBotModel(ctx context.Context, q *sqlc.Queries, user, provider, modelID, effort string) (string, error) {
 	if provider == "" && modelID == "" {
-		return nil
+		return "", nil
 	}
 	if provider == "" || modelID == "" {
-		return errInvalid
+		return "", errInvalid
+	}
+	if h.AccountChat != nil {
+		if groups, gErr := settings.ReadAccountProviderGroups(ctx, q, user); gErr == nil && slices.ContainsFunc(groups, func(g db.ProviderGroup) bool {
+			return slices.Contains(g.Members, provider)
+		}) {
+			chat, chatErr := h.AccountChat(user)
+			if chatErr != nil {
+				return "", chatErr
+			}
+			available, mErr := chat.AvailableModels(ctx)
+			if mErr != nil {
+				return "", mErr
+			}
+			resolved, rErr := settings.ResolveModelChoice(groups, available, provider, modelID, effort)
+			if rErr != nil {
+				return "", fmt.Errorf("%w: %w", errInvalid, rErr)
+			}
+			return resolved, nil
+		}
 	}
 	models, err := q.ChatProviders(ctx, user)
 	if err != nil {
-		return err
+		return "", err
 	}
 	for _, p := range models {
 		if p.ID != provider {
@@ -122,32 +147,32 @@ func (h *accountHandler) validateAccountBotModel(ctx context.Context, q *sqlc.Qu
 		}
 		if p.Models != "" {
 			if slices.Contains(strings.Split(p.Models, ","), modelID) {
-				return nil
+				return provider, nil
 			}
 			continue
 		}
 		if h.AccountChat != nil {
 			chat, chatErr := h.AccountChat(user)
 			if chatErr != nil {
-				return chatErr
+				return "", chatErr
 			}
 			if err := chat.ModelReady(provider); err != nil {
-				return err
+				return "", err
 			}
 		}
-		return nil
+		return provider, nil
 	}
 	p, err := q.GetOwnedAccountProvider(ctx, sqlc.GetOwnedAccountProviderParams{UserID: user, ID: provider})
 	if errors.Is(err, sql.ErrNoRows) {
-		return errInvalid
+		return "", errInvalid
 	}
 	if err != nil {
-		return err
+		return "", err
 	}
-	if p.Api == "oar" && slices.Contains(strings.Split(p.Models, ","), modelID) {
-		return nil
+	if p.Api == "oar" && (p.Models == "" || slices.Contains(strings.Split(p.Models, ","), modelID)) {
+		return provider, nil
 	}
-	return errInvalid
+	return "", errInvalid
 }
 
 func invalidAccountFallback(provider, model *string) bool {
@@ -175,13 +200,23 @@ func (h *accountHandler) UpdateBot(ctx context.Context, req api.UpdateBotRequest
 		b.ModelId = ""
 	}
 	if b.Provider != current.ModelProvider || b.ModelId != current.ModelID {
-		if err := h.validateAccountBotModel(ctx, q, user, b.Provider, b.ModelId); err != nil {
+		var effort string
+		if b.ThinkingLevel != nil {
+			effort = string(*b.ThinkingLevel)
+		}
+		resolved, err := h.validateAccountBotModel(ctx, q, user, b.Provider, b.ModelId, effort)
+		if err != nil {
 			return nil, err
 		}
+		b.Provider = resolved
 	}
 	if (b.FallbackProvider != nil || b.FallbackModelId != nil) && (deref(b.FallbackProvider) != current.FallbackProvider || deref(b.FallbackModelId) != current.FallbackModelID) {
-		if err := h.validateAccountBotModel(ctx, q, user, deref(b.FallbackProvider), deref(b.FallbackModelId)); err != nil {
+		resolved, err := h.validateAccountBotModel(ctx, q, user, deref(b.FallbackProvider), deref(b.FallbackModelId), "")
+		if err != nil {
 			return nil, err
+		}
+		if b.FallbackProvider != nil && resolved != "" {
+			b.FallbackProvider = &resolved
 		}
 	}
 	var avatar sql.NullString
@@ -464,7 +499,10 @@ func (h *accountHandler) GetSettings(ctx context.Context, _ api.GetSettingsReque
 		return nil, err
 	}
 	for _, p := range personalCLI {
-		models := strings.Split(p.Models, ",")
+		var models []string
+		if p.Models != "" {
+			models = strings.Split(p.Models, ",")
+		}
 		out.Providers = append(out.Providers, providerView(settings.Provider{
 			ID: p.ID, API: "oar", Name: p.Name, Args: p.Args, RunnerID: p.RunnerID, Models: models, ModelCount: len(models),
 		}))

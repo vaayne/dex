@@ -40,7 +40,7 @@ SELECT providers.id, providers.name, args, runner_id, models
 FROM providers
 JOIN users ON users.id = providers.owner_id
 WHERE users.id = ?1 AND users.disabled_at IS NULL
-  AND api = 'oar' AND models <> ''
+  AND api = 'oar' AND (models <> '' OR users.role = 'admin')
   AND (runner_id NOT IN ('', 'local') OR users.role = 'admin')
 ORDER BY providers.name, providers.id
 `

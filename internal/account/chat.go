@@ -161,7 +161,7 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 				Remove:  []string{"dream-message", "automation-check"},
 				Plugins: !strings.HasPrefix(input.Origin, "event"),
 			}
-			if input.Origin != "web" {
+			if input.Origin != "web" && input.Origin != "automation" {
 				edit.Remove = append(edit.Remove, "plugin-management", "previews")
 			}
 			if input.TaskDelivery {
@@ -230,7 +230,13 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 				)
 			}
 			if events != nil {
-				extensions = append(extensions, prefs.ProviderTools(runtime, cli, events))
+				extensions = append(extensions, prefs.AccountProviderTools(runtime, cli, events, func(ctx context.Context) (settings.Settings, error) {
+					models, err := c.AvailableModels(ctx)
+					if err != nil {
+						return settings.Settings{}, err
+					}
+					return prefs.AccountSettings(ctx, user, models)
+				}))
 				sessionHandlers := session.Handlers{
 					Sessions: session.Tools{
 						Update: events.ToolSessionUpdate,
@@ -645,11 +651,19 @@ func (c *Chat) SyncModelsDev(ctx context.Context) {
 // AvailableModels returns the configured model catalog for this account with capabilities and thinking levels.
 func (c *Chat) AvailableModels(ctx context.Context) ([]engine.ModelInfo, error) {
 	c.mu.Lock()
-	if err := c.configureProviders(ctx); err != nil {
+	providers, err := c.loadProviderSettings(ctx)
+	if err != nil {
 		c.mu.Unlock()
 		return nil, err
 	}
+	discovery, err := c.bots.Catalog.ConfigureAsync(ctx, providers)
 	c.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	if discovery != nil {
+		_, _ = discovery.Wait(ctx)
+	}
 	return c.bots.Catalog.Available(ctx)
 }
 
@@ -733,7 +747,11 @@ func (c *Chat) loadProviderSettings(ctx context.Context) ([]engine.ProviderSetti
 			return nil, err
 		}
 		for _, p := range configured {
-			providers = append(providers, engine.ProviderSettings{ID: p.ID, Name: p.Name, API: "oar", Args: p.Args, RunnerID: p.RunnerID, Models: strings.Split(p.Models, ",")})
+			var models []string
+			if p.Models != "" {
+				models = strings.Split(p.Models, ",")
+			}
+			providers = append(providers, engine.ProviderSettings{ID: p.ID, Name: p.Name, API: "oar", Args: p.Args, RunnerID: p.RunnerID, Models: models})
 		}
 	}
 	return providers, nil

@@ -50,7 +50,7 @@ func (a cliAuthorization) provider(ctx context.Context, q *sqlc.Queries, user, r
 	}
 	cliGrant := a.cliRunner()
 	if p.Api != "oar" || p.CreatedAt != a.ProviderVersion ||
-		cmp.Or(p.RunnerID, runner.LocalID) != cliGrant.ID || !slices.Contains(strings.Split(p.Models, ","), a.Model.ModelID) {
+		cmp.Or(p.RunnerID, runner.LocalID) != cliGrant.ID || (p.Models != "" && !slices.Contains(strings.Split(p.Models, ","), a.Model.ModelID)) {
 		return sqlc.Provider{}, ErrDenied
 	}
 	if cliGrant.ID == a.Runner.ID && a.Runner.ID != runner.LocalID && (a.Runner.Enrollment == "" || a.Cwd == "") {
@@ -295,16 +295,21 @@ func (c *Chat) runCLITurn(ctx context.Context, request engine.CLIRequest, stream
 		}
 		return "", "The Runner or project for this CLI input is unavailable."
 	}
-	pin.Runtime = provider.Args
-	if existing, bErr := c.q.GetCliBinding(ctx, s.ID); bErr == nil && existing.ExternalID.Valid &&
-		existing.ProviderID == provider.ID && existing.ModelID == a.Model.ModelID &&
-		existing.RunnerID == pin.RunnerID && existing.Cwd == pin.Cwd && existing.HostKey == pin.HostKey {
-		pin.ExternalID = existing.ExternalID.String
-	}
-
 	history, err := c.bots.CLIHistory(ctx, request.Ref, request.InputID)
 	if err != nil {
 		return "", "Dex could not read the CLI conversation."
+	}
+	pin.Command, pin.Runtime = provider.Command, provider.Args
+	missed, _ := history.Since(0)
+	if existing, bErr := c.q.GetCliBinding(ctx, s.ID); bErr == nil {
+		var resumable bool
+		missed, resumable = history.Since(existing.SeenInput)
+		if resumable && existing.ExternalID.Valid &&
+			existing.ProviderID == provider.ID && existing.ModelID == a.Model.ModelID &&
+			existing.RunnerID == pin.RunnerID && existing.Cwd == pin.Cwd && existing.HostKey == pin.HostKey {
+			pin.ExternalID = existing.ExternalID.String
+			pin.InstructionsHash = existing.InstructionsHash
+		}
 	}
 
 	var hooks engine.CLITurnHooks
@@ -354,9 +359,34 @@ func (c *Chat) runCLITurn(ctx context.Context, request engine.CLIRequest, stream
 		}
 		return c.recordLocalCLIBinding(ctx, request, a, pin, externalID)
 	}
-	// Each account turn sends its private transcript as context. The saved
-	// local binding is available to older releases after an explicit rollback.
-	hooks.ReplaceSession = func(context.Context, string) error { return nil }
+	hooks.ReplaceSession = func(ctx context.Context, externalID string) error {
+		if pin.RunnerID != runner.LocalID && adminErr != nil {
+			return nil
+		}
+		return c.writeControl(ctx, func(q *sqlc.Queries) error {
+			cur, err := q.GetSession(ctx, s.ID)
+			if err != nil {
+				return err
+			}
+			if cur.UserID != c.user {
+				return ErrDenied
+			}
+			_, err = q.ReplaceCliSession(ctx, sqlc.ReplaceCliSessionParams{
+				SessionID: s.ID, ExternalID: sql.NullString{String: externalID, Valid: externalID != ""},
+			})
+			return err
+		})
+	}
+	hooks.OnInstructions = func(hash string) {
+		write, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer cancel()
+		_ = c.writeControl(write, func(q *sqlc.Queries) error {
+			_, err := q.SetCliInstructionsHash(write, sqlc.SetCliInstructionsHashParams{
+				SessionID: s.ID, InstructionsHash: hash,
+			})
+			return err
+		})
+	}
 	hooks.Authorize = check
 	if c.cliChanges != nil {
 		hooks.OnLiveChange = func() { c.cliChanges.PublishFor(c.user, change.TopicSessions, change.TopicBoard) }
@@ -417,10 +447,16 @@ func (c *Chat) runCLITurn(ctx context.Context, request engine.CLIRequest, stream
 	if stream.OnProvider != nil {
 		stream.OnProvider(a.Model.Provider)
 	}
-	answer, failure := c.bots.PromptCLI(turn, pin, engine.CLIPrompt{Request: request, History: history}, stream, hooks)
+	prompt := engine.CLIPrompt{Request: request, History: history, Missed: missed}
+	session.ApplyAccountCLIPrompt(s, request.Source, request.Origin, &pin, &prompt)
+	answer, failure := c.bots.PromptCLI(turn, pin, prompt, stream, hooks)
 	write, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
+	canceled := ctx.Err() != nil
 	err = c.writeControl(write, func(q *sqlc.Queries) error {
+		if canceled {
+			return nil
+		}
 		if _, _, err := c.cliDispatchScope(write, q, request, a, !dispatched.Load()); err != nil {
 			answer, failure = "", ErrDenied.Error()
 		}
@@ -453,8 +489,15 @@ func (c *Chat) runCLITurn(ctx context.Context, request engine.CLIRequest, stream
 				return err
 			}
 		}
+		if failure == "" {
+			_, err = q.SetCliSeenInput(write, sqlc.SetCliSeenInputParams{SessionID: s.ID, SeenInput: request.InputID})
+			return err
+		}
 		return nil
 	})
+	if canceled {
+		return "", engine.CLIUnknownOutcome
+	}
 	if err != nil {
 		return "", engine.CLIUnknownOutcome
 	}
@@ -474,6 +517,14 @@ func (c *Chat) recordLocalCLIBinding(ctx context.Context, request engine.CLIRequ
 		// An older process still needs its host and process group for cleanup.
 		if previous.ProcessGroup != 0 {
 			return nil
+		}
+		if err == nil && previous.ProviderID == p.ID && previous.ModelID == a.Model.ModelID &&
+			previous.Command == p.Command && previous.Runtime == p.Args &&
+			previous.RunnerID == pin.RunnerID && previous.Cwd == pin.Cwd && previous.HostKey == pin.HostKey {
+			_, err = q.SetCliExternalID(ctx, sqlc.SetCliExternalIDParams{
+				SessionID: s.ID, ExternalID: sql.NullString{String: externalID, Valid: externalID != ""},
+			})
+			return err
 		}
 		if err := q.DeleteCliBinding(ctx, s.ID); err != nil {
 			return err

@@ -159,6 +159,14 @@ func CheckTaskDelivery(ctx context.Context, q *sqlc.Queries, delivery sqlc.Sessi
 		}
 	}
 	if attention {
+		if delivery.ModelProvider != "" || delivery.ModelID != "" {
+			if mainGrant, mErr := PinTaskDelivery(ctx, q, delivery); mErr == nil && mainGrant != noModelDeliveryGrant {
+				var mainAuth chatAuthorization
+				if json.Unmarshal([]byte(mainGrant), &mainAuth) == nil {
+					auth = mainAuth
+				}
+			}
+		}
 		auth.TaskAttention = requestID
 		encoded, err := json.Marshal(auth)
 		return string(encoded), err
@@ -333,6 +341,9 @@ func (c *Chat) submitAccountInput(ctx context.Context, delivery sqlc.Session, in
 	}
 	if input.Instructions == "" {
 		input.Instructions = bot.Instructions
+	}
+	if input.CLI && input.ModelSuffix != session.ChannelReplySuffix {
+		input.ModelSuffix = ""
 	}
 	input.ChatGrant = grant
 	return c.bots.Submit(ctx, ref, input)

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -277,6 +278,28 @@ func (h *accountHandler) saveModel(ctx context.Context, req api.SetSessionSettin
 	}
 	user := accountID(ctx)
 	if req.Body.ModelID != "" || req.Body.Provider != "" {
+		if req.Body.ModelID == "" {
+			return api.Session{}, errInvalid
+		}
+		if h.AccountChat != nil {
+			if groups, gErr := settings.ReadAccountProviderGroups(ctx, q, user); gErr == nil && slices.ContainsFunc(groups, func(g db.ProviderGroup) bool {
+				return slices.Contains(g.Members, req.Body.Provider)
+			}) {
+				chat, chatErr := h.AccountChat(user)
+				if chatErr != nil {
+					return api.Session{}, chatErr
+				}
+				available, mErr := chat.AvailableModels(ctx)
+				if mErr != nil {
+					return api.Session{}, mErr
+				}
+				resolved, rErr := settings.ResolveModelChoice(groups, available, req.Body.Provider, req.Body.ModelID, req.Body.ThinkingLevel)
+				if rErr != nil {
+					return api.Session{}, fmt.Errorf("%w: %w", errInvalid, rErr)
+				}
+				req.Body.Provider = resolved
+			}
+		}
 		models, err := q.ChatProviders(ctx, user)
 		if err != nil {
 			return api.Session{}, err
@@ -284,9 +307,6 @@ func (h *accountHandler) saveModel(ctx context.Context, req api.SetSessionSettin
 		httpModel := slices.ContainsFunc(models, func(p sqlc.ChatProvidersRow) bool {
 			return p.ID == req.Body.Provider && slices.Contains(strings.Split(p.Models, ","), req.Body.ModelID)
 		})
-		if req.Body.ModelID == "" {
-			return api.Session{}, errInvalid
-		}
 		if !httpModel {
 			if err := h.checkPersonalCLISelection(ctx, q, user, req); err != nil {
 				return api.Session{}, err

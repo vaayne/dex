@@ -294,6 +294,12 @@ func (h *dexOARHandle) stopIdleTimer() {
 	}
 }
 
+func (f dexOARFingerprint) sameSession(other dexOARFingerprint) bool {
+	f.accountGrant, other.accountGrant = "", ""
+	f.accountInput, other.accountInput = 0, 0
+	return f == other
+}
+
 func (p *dexOARPool) acquireForTurn(ctx context.Context, ref Ref, conn any, fp dexOARFingerprint, independent bool) (*dexOARHandle, bool, error) {
 	p.mu.Lock()
 	if p.closed {
@@ -301,10 +307,12 @@ func (p *dexOARPool) acquireForTurn(ctx context.Context, ref Ref, conn any, fp d
 		return nil, false, nil
 	}
 	h := p.handles[ref]
-	if h != nil && !h.active && h.conn == conn && h.fp == fp {
+	if h != nil && !h.active && h.conn == conn && h.fp.sameSession(fp) {
 		h.stopIdleTimer()
 		h.active = true
 		h.independent = independent
+		h.fp.accountGrant = fp.accountGrant
+		h.fp.accountInput = fp.accountInput
 		p.mu.Unlock()
 		return h, true, nil
 	}

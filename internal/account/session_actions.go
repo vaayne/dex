@@ -56,6 +56,9 @@ func (c *Chat) SubmitWeb(ctx context.Context, s sqlc.Session, input engine.Input
 	} else if !input.Child && !s.ParentID.Valid && s.ChannelKey != session.MainKey {
 		input.ReportToMain = true
 	}
+	if input.CLI && input.ModelSuffix != session.ChannelReplySuffix {
+		input.ModelSuffix = ""
+	}
 	return c.bots.Submit(ctx, ref, input)
 }
 

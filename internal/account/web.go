@@ -56,6 +56,9 @@ func (c *Chat) SubmitSession(ctx context.Context, s sqlc.Session, input engine.I
 		return nil, err
 	}
 	input.Options = resolved.Options
+	if input.CLI && input.ModelSuffix != session.ChannelReplySuffix {
+		input.ModelSuffix = ""
+	}
 	input.ChatGrant = resolved.ChatGrant
 	input.ReportToMain = resolved.ReportToMain && !strings.HasPrefix(input.Origin, engine.IndependentRequestOrigin)
 	return c.bots.Submit(ctx, convRef, input)

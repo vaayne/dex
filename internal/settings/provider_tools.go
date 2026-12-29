@@ -230,6 +230,15 @@ func selectableProviders(settings Settings) []Provider {
 
 // ProviderTools exposes the shared provider settings to native and CLI sessions.
 func (s *Service) ProviderTools(botID string, cli engine.CLITools, sessions *session.Service) *engine.Extension {
+	return s.providerTools(botID, cli, sessions, s.Get)
+}
+
+// AccountProviderTools exposes the caller's account providers and OAR groups.
+func (s *Service) AccountProviderTools(botID string, cli engine.CLITools, sessions *session.Service, load func(context.Context) (Settings, error)) *engine.Extension {
+	return s.providerTools(botID, cli, sessions, load)
+}
+
+func (s *Service) providerTools(botID string, cli engine.CLITools, sessions *session.Service, load func(context.Context) (Settings, error)) *engine.Extension {
 	id := map[string]any{"type": "string", "minLength": 1}
 	str := map[string]any{"type": "string"}
 	stringsSchema := map[string]any{"type": "array", "items": str}
@@ -283,7 +292,7 @@ func (s *Service) ProviderTools(botID string, cli engine.CLITools, sessions *ses
 			if err := sessions.ToolBotCaller(ctx, c, false); err != nil {
 				return providerList{}, err
 			}
-			settings, err := s.Get(ctx)
+			settings, err := load(ctx)
 			if err != nil {
 				return providerList{}, err
 			}
@@ -309,7 +318,7 @@ func (s *Service) ProviderTools(botID string, cli engine.CLITools, sessions *ses
 			if err := sessions.ToolBotCaller(ctx, c, false); err != nil {
 				return providerToolView{}, err
 			}
-			settings, err := s.Get(ctx)
+			settings, err := load(ctx)
 			if err != nil {
 				return providerToolView{}, err
 			}

@@ -161,6 +161,30 @@ func (s *Service) Get(ctx context.Context) (Settings, error) {
 	}, nil
 }
 
+// AccountSettings returns the account's own providers and OAR provider groups
+// backed by the caller's available model snapshot.
+func (s *Service) AccountSettings(ctx context.Context, user string, models []engine.ModelInfo) (Settings, error) {
+	rows, err := s.q.ListProviders(ctx)
+	if err != nil {
+		return Settings{}, err
+	}
+	providers := make([]Provider, 0, len(rows))
+	for _, r := range rows {
+		if r.OwnerID != user || (r.ID == "faux" && r.BaseUrl == engine.FauxProviderURL) {
+			continue
+		}
+		providers = append(providers, s.provider(r, models))
+	}
+	groups, err := ReadAccountProviderGroups(ctx, s.q, user)
+	if err != nil {
+		return Settings{}, err
+	}
+	return Settings{
+		ProviderGroups: groups,
+		Providers:      providers,
+	}, nil
+}
+
 // SetContextWindow saves the default API model cap. Nil removes the cap.
 func (s *Service) SetContextWindow(ctx context.Context, window *int) error {
 	if window == nil {

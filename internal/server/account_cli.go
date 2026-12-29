@@ -32,7 +32,7 @@ func (h *accountHandler) savePersonalCLIProvider(ctx context.Context, req api.Se
 	}
 	user := accountID(ctx)
 	models := derefSlice(b.Models)
-	if len(models) == 0 {
+	if len(models) == 0 && requester(ctx).role != "admin" {
 		if h.AccountChat == nil {
 			return nil, engine.ErrInvalidInput
 		}
@@ -117,7 +117,7 @@ func (h *accountHandler) checkPersonalCLISelection(ctx context.Context, q *sqlc.
 	if err != nil {
 		return err
 	}
-	if p.Api != "oar" || !slices.Contains(strings.Split(p.Models, ","), req.Body.ModelID) {
+	if p.Api != "oar" || (p.Models != "" && !slices.Contains(strings.Split(p.Models, ","), req.Body.ModelID)) {
 		return errInvalid
 	}
 	s, err := q.AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{UserID: user, BotID: req.BotId, SessionID: req.SessionId})

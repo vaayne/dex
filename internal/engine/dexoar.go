@@ -596,8 +596,8 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 			h.OnLiveChange()
 		}
 		handle.runTurnCleanups()
-		// An account Runner has no grant to run work after this turn.
-		if p.Request.AccountGrant == "" && failure == "" && run.failed == "" && run.finished && pool != nil {
+		// A remote account Runner has no grant to run work after this turn.
+		if (p.Request.AccountGrant == "" || b.RunnerID == runner.LocalID) && failure == "" && run.failed == "" && run.finished && pool != nil {
 			pool.releaseIdle(ctx, p.Request.Ref, handle)
 			return
 		}

@@ -12,7 +12,6 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -228,11 +227,15 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		if err != nil {
 			return cfg, err
 		}
-		if !slices.ContainsFunc(models, func(m engine.ModelInfo) bool {
-			return m.Provider == cfg.Provider && m.ID == cfg.ModelID
-		}) {
-			return cfg, fmt.Errorf("%w: no model %s/%s", engine.ErrInvalidInput, cfg.Provider, cfg.ModelID)
+		groups, err := settings.ReadAccountProviderGroups(ctx, q, "owner")
+		if err != nil {
+			return cfg, err
 		}
+		resolved, err := settings.ResolveModelChoice(groups, models, cfg.Provider, cfg.ModelID, cfg.ThinkingLevel)
+		if err != nil {
+			return cfg, fmt.Errorf("%w: %w", engine.ErrInvalidInput, err)
+		}
+		cfg.Provider = resolved
 		return cfg, nil
 	})
 	bg := background.New(conn, time.Now, cfg.Background, session.StoreProcessWake, sessions.WakeSession)
