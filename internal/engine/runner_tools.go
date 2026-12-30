@@ -45,10 +45,10 @@ func runnerCodingTools(cli CLITools, envs *environments, base *durable.Extension
 				Key: "runner-tools",
 				Render: func(ctx context.Context, input durable.PromptInput) (*string, error) {
 					name, id := envs.currentRunner(ctx, int64(input.ConversationID))
-					project, connected := CLIProjectForTool(ctx)
-					if project.Remote {
-						return new(fmt.Sprintf("Your workdir is on Runner %s at %q. Use runner_read, runner_write, runner_edit, and runner_bash for all file and shell work. Omit runnerId to start in the workdir."+
-							cliDirectRunnerTools, id, project.Cwd)), nil
+					workdir, connected := CLIWorkdirForTool(ctx)
+					if workdir.Remote {
+						return new(fmt.Sprintf("Your working directory is on Runner %s at %q. Use runner_read, runner_write, runner_edit, and runner_bash for all file and shell work. Omit runnerId to start in the working directory."+
+							cliDirectRunnerTools, id, workdir.Cwd)), nil
 					}
 					prompt := formatRunnerPrompt(name, id)
 					if connected {
@@ -69,7 +69,7 @@ func runnerCodingTools(cli CLITools, envs *environments, base *durable.Extension
 
 func runnerTool(cli CLITools, envs *environments, base *durable.ToolRegistration) *durable.ToolRegistration {
 	name := "runner_" + base.Name
-	description := "Run " + base.Name + " in the current workdir, or on the Runner named by runnerId. " + base.Description
+	description := "Run " + base.Name + " in the current working directory, or on the Runner named by runnerId. " + base.Description
 	schema := runnerToolSchema(base.Parameters)
 	reg := &durable.ToolRegistration{
 		Replay:                 base.Replay,
@@ -164,12 +164,12 @@ func executeRunnerToolForCLI(ctx context.Context, args map[string]any, envs *env
 	var cwd string
 	var target sessionEnv
 	if runnerID == "" {
-		project, ok := CLIProjectForTool(ctx)
-		if !ok || project.RunnerID == "" {
+		workdir, ok := CLIWorkdirForTool(ctx)
+		if !ok || workdir.RunnerID == "" {
 			return durable.ToolExecutionResult{}, errors.New("runnerId is required")
 		}
-		cwd = project.Cwd
-		target, err = envs.byID(ctx, project.RunnerID)
+		cwd = workdir.Cwd
+		target, err = envs.byID(ctx, workdir.RunnerID)
 	} else {
 		target, err = envs.byRef(ctx, runnerID)
 	}
@@ -196,8 +196,8 @@ func executeRunnerToolForCLI(ctx context.Context, args map[string]any, envs *env
 }
 
 func (e *environments) currentRunner(ctx context.Context, conversationID int64) (name, id string) {
-	if project, ok := CLIProjectForTool(ctx); ok && project.RunnerID != "" {
-		return e.describeRunner(ctx, project.RunnerID)
+	if workdir, ok := CLIWorkdirForTool(ctx); ok && workdir.RunnerID != "" {
+		return e.describeRunner(ctx, workdir.RunnerID)
 	}
 	if e == nil {
 		return "", ""
@@ -307,7 +307,7 @@ func runnerToolSchema(base map[string]any) map[string]any {
 	properties[runnerIDField] = map[string]any{
 		"type":        "string",
 		"minLength":   1,
-		"description": "Omit it to work in the current workdir. Otherwise local, a registered Runner ID, or a unique Runner name from runner_list; relative paths then start in the Bot workspace of that Runner.",
+		"description": "Omit it to work in the current working directory. Otherwise local, a registered Runner ID, or a unique Runner name from runner_list; relative paths then start in the Bot workspace of that Runner.",
 	}
 	schema["properties"] = properties
 	schema["additionalProperties"] = false

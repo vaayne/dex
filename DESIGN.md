@@ -842,7 +842,7 @@ sets the order of the shell and workspace changes.
   attachments (`+`), input, sliders toggle, and primary action on one compact
   row with 44×44 touch targets; when expanded, move the input onto its own
   full-width row above the controls.
-  Location opens an `AdaptiveOverlay` for Runner selection and project browsing.
+  Location opens an `AdaptiveOverlay` for Runner selection and working directory browsing.
   Show the Context ring only when usage is available. The ring opens usage
   details. A single line without attachments takes about 54px with settings
   closed. Use disabled muted or primary send when idle,

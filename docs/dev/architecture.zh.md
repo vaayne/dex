@@ -31,7 +31,7 @@ Dex 将 HTTP、渠道适配器、业务服务与模型执行全部运行在单�
 1. **控制面 vs 执行面（双 SQLite 分治）**：业务服务只读写 `control.sqlite`，绝不直接打开每个 Bot 的 `agents/<id>/state.sqlite`；跨边界只通过强类型 Go 接口 + 稳定 `request_id` 通信。
 2. **投递与执行解耦**：Web 实时流由 `live.Hub` 直连引擎投影推送；渠道回复经持久化 Outbox 按 peer 保序重试，慢客户端或平台抖动绝不阻塞模型运行。
 3. **控制主机 vs Session Runner**：记忆、Vault 解密与 MCP 留在控制主机；bash 和文件工具在 Session 选定的 Runner（Local / SSH / `dex-agent`）上执行，绝不静默降级。
-   Session 默认沿用 Bot 的 Runner 和目录，可以单独指定项目或固定 Runner。模型与可选推理等级一起选择，与工作目录相互独立。
+   Session 优先使用显式指定的 Runner 和工作目录。未指定时，Session 使用项目的默认位置。两者都没有时，Session 使用本机的 Bot 工作区。模型与可选推理等级一起选择，与工作目录相互独立。
 
 ## 3. Trigger → Inbox → Outbox 路由与双库可靠性
 
@@ -73,5 +73,5 @@ Web Shell 通过 `GET /api/events/stream` 接收 Bot、Session、Board、Automat
 
 源文件：[extensions-and-files.zh.html](../assets/src/extensions-and-files.zh.html)。
 
-- **左侧（能力与集成）**：三层覆盖的 **Skills**（Global → Bot Git → Project `cwd`，远端 Runner 只读同步）、运行在控制主机的 **MCP Servers**、以及 [**Plugins**](plugins.md)（Events 接收 webhook 或轮询，Tools 按 Bot 逐项授权。两个模块分别配置权限与凭据）。
+- **左侧（能力与集成）**：三层覆盖的 **Skills**（Global → Bot Git → 工作目录，远端 Runner 只读同步）、运行在控制主机的 **MCP Servers**、以及 [**Plugins**](plugins.md)（Events 接收 webhook 或轮询，Tools 按 Bot 逐项授权。两个模块分别配置权限与凭据）。
 - **右侧（密钥、媒体与产物）**：控制主机解密的 **Vault** + Runner 侧解析的 **1Password**、入站 **Uploads** 与可选 **Speech (STT)** 语音转写，以及经 `notify_user` 写入 `agents/<id>/artifacts/` 的 **Artifacts**。如果通知选中 Telegram，Outbox 会为附件保存不可变快照。

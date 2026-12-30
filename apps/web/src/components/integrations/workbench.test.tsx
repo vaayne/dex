@@ -10,12 +10,12 @@ import {
   WorkbenchSurface,
 } from "./workbench";
 
-test("ScopeBadge distinguishes Shared, Bot, Override, and Project levels", () => {
+test("ScopeBadge distinguishes Shared, Bot, Override, and Working directory levels", () => {
   expect(renderToStaticMarkup(<ScopeBadge scope="dex" />)).toContain("Shared");
   expect(renderToStaticMarkup(<ScopeBadge scope="agent" />)).toContain("Bot");
   expect(renderToStaticMarkup(<ScopeBadge scope="agent" overrides />)).toContain("Overrides shared");
   expect(renderToStaticMarkup(<ScopeBadge scope="dex" overriddenByBot />)).toContain("Overridden by bot");
-  expect(renderToStaticMarkup(<ScopeBadge scope="project" />)).toContain("Project");
+  expect(renderToStaticMarkup(<ScopeBadge scope="workdir" />)).toContain("Working directory");
 });
 
 test("WorkbenchFilterPills marks only the active pill with aria-pressed", () => {

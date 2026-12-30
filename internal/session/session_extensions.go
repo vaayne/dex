@@ -186,7 +186,7 @@ func Extension(botID string, cli engine.CLITools, handlers Handlers) *engine.Ext
 				"bot":           map[string]any{"type": "string", "description": "A bot ID or name. Choose the bot that has the right skills or credentials. Omit it for this bot."},
 				"title":         map[string]any{"type": "string", "minLength": 1, "description": "A short name for this work in the user's language."},
 				"message":       map[string]any{"type": "string", "minLength": 1, "description": "The goal, the constraints, and the completion criteria. The child cannot see this conversation."},
-				"cwd":           map[string]any{"type": "string", "description": "An absolute project directory."},
+				"cwd":           map[string]any{"type": "string", "description": "An absolute working directory."},
 				"provider":      map[string]any{"type": "string", "description": "Omit with modelId to use the model of this conversation. Supply both fields to change the model."},
 				"modelId":       map[string]any{"type": "string", "description": "Use provider_get to look up an exact model ID. Never guess an ID."},
 				"thinkingLevel": map[string]any{"type": "string", "enum": []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}},

@@ -77,7 +77,7 @@ func TestUserMovesOARTurnsBetweenProviderGroupRunners(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			project, log := t.TempDir(), t.TempDir()
+			workdir, log := t.TempDir(), t.TempDir()
 			local := writeTestDexOAR(t, groupOARFixture(t, tc.quota, filepath.Join(log, "local")))
 			d := startDexWith(t, app.Config{DataDir: t.TempDir(), DexOARScript: local})
 			m := startGroupRunner(t, d, log, `{"kind":"available","windows":[{"usedRatio":0.2}]}`, tc.name == "unsupported model")
@@ -87,7 +87,7 @@ func TestUserMovesOARTurnsBetweenProviderGroupRunners(t *testing.T) {
 			} else {
 				setTestGroup(t, d, 95, cliProviderID, "group-mini")
 			}
-			id := newMachineCLISession(t, d, "local", project)
+			id := newMachineCLISession(t, d, "local", workdir)
 			assertTurn := func(message, provider string) {
 				t.Helper()
 				req := d.send(t, id, message)
@@ -98,7 +98,7 @@ func TestUserMovesOARTurnsBetweenProviderGroupRunners(t *testing.T) {
 				}
 				var info api.Session
 				d.must(t, http.MethodGet, fmt.Sprintf("/api/bots/default/sessions/%d", id), nil, &info)
-				if info.CliProviderId == nil || *info.CliProviderId != provider || info.Cwd != project || info.RunnerId == nil || *info.RunnerId != "local" {
+				if info.CliProviderId == nil || *info.CliProviderId != provider || info.Cwd != workdir || info.RunnerId == nil || *info.RunnerId != "local" {
 					t.Fatalf("workdir or provider changed incorrectly: %+v", info)
 				}
 			}
@@ -134,7 +134,7 @@ func TestUserRetriesOnlyCleanOARQuotaRefusals(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("dex-agent cannot run as root")
 	}
-	project, log := t.TempDir(), t.TempDir()
+	workdir, log := t.TempDir(), t.TempDir()
 	local := writeTestDexOAR(t, groupOARFixture(t, "null", filepath.Join(log, "local")))
 	d := startDexWith(t, app.Config{DataDir: t.TempDir(), DexOARScript: local})
 	m := startGroupRunner(t, d, log, "null", false)
@@ -151,7 +151,7 @@ func TestUserRetriesOnlyCleanOARQuotaRefusals(t *testing.T) {
 		{"accepted-no-output", "accepted before quota failure", false},
 		{"refuse-all", "No OAR provider in the group is available", false},
 	} {
-		id := newMachineCLISession(t, d, "local", project)
+		id := newMachineCLISession(t, d, "local", workdir)
 		request := d.send(t, id, tc.message)
 		d.waitSettled(t, id)
 		attempt, err := q.GetCliAttempt(t.Context(), request)
@@ -247,7 +247,7 @@ func TestUserStartsAnotherTurnAfterIdleOARRunnerDisconnects(t *testing.T) {
 	for _, name := range []string{"group fallback", "ungrouped reconnect"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			project, log := t.TempDir(), t.TempDir()
+			workdir, log := t.TempDir(), t.TempDir()
 			local := writeTestDexOAR(t, groupOARFixture(t, "null", filepath.Join(log, "local")))
 			d := startDexWith(t, app.Config{DataDir: t.TempDir(), DexOARScript: local})
 			m := enrollMachine(t, d)
@@ -265,7 +265,7 @@ func TestUserStartsAnotherTurnAfterIdleOARRunnerDisconnects(t *testing.T) {
 			} else {
 				saveMachineCLI(t, d, m, machineCLIInput(m))
 			}
-			id := newMachineCLISession(t, d, runnerID, project)
+			id := newMachineCLISession(t, d, runnerID, workdir)
 			q := sqlc.New(sessionDB(t, d))
 			first := d.send(t, id, "history marker from the remote runner")
 			d.waitSettled(t, id)
@@ -296,7 +296,7 @@ func TestUserStartsAnotherTurnAfterIdleOARRunnerDisconnects(t *testing.T) {
 				}
 				var session api.Session
 				d.must(t, http.MethodGet, fmt.Sprintf("/api/bots/default/sessions/%d", id), nil, &session)
-				if session.RunnerId == nil || *session.RunnerId != "local" || session.Cwd != project {
+				if session.RunnerId == nil || *session.RunnerId != "local" || session.Cwd != workdir {
 					t.Fatalf("workspace changed: %+v", session)
 				}
 			} else if got := waitTaskFile(t, filepath.Join(log, "mini")); got != "history marker from the remote runner\nnew input after disconnect\n" {
@@ -308,7 +308,7 @@ func TestUserStartsAnotherTurnAfterIdleOARRunnerDisconnects(t *testing.T) {
 
 func TestUserDoesNotRouteToRecreatedProviderDuringQuotaProbe(t *testing.T) {
 	t.Parallel()
-	project, log := t.TempDir(), t.TempDir()
+	workdir, log := t.TempDir(), t.TempDir()
 	marker, release := filepath.Join(log, "probing"), filepath.Join(log, "release")
 	src := groupOARFixture(t, `{"kind":"available","windows":[{"usedRatio":0.95}]}`, filepath.Join(log, "local"))
 	src = strings.Replace(src, `    case "runtime.accountUsage":`, fmt.Sprintf(`
@@ -325,7 +325,7 @@ func TestUserDoesNotRouteToRecreatedProviderDuringQuotaProbe(t *testing.T) {
 	remote := writeTestDexOAR(t, groupOARFixture(t, "null", filepath.Join(log, "mini")))
 	m.loginPath = writeDexOARNode(t, remote, nil) + string(os.PathListSeparator) + os.Getenv("PATH")
 	m.connectWithInfo(d, outbound.Ready{CLIHostKey: "test-machine", CLIMCPCommand: "dex-agent", CLIMCPURL: d.srv.URL + engine.CLIMCPPath})
-	id := newMachineCLISession(t, d, "local", project)
+	id := newMachineCLISession(t, d, "local", workdir)
 	history := d.send(t, id, "private history marker")
 	d.waitSettled(t, id)
 	q := sqlc.New(sessionDB(t, d))

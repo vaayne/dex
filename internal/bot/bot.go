@@ -49,7 +49,7 @@ type Service struct {
 	db                  *sql.DB
 	Changes             *change.Broker // Set before use.
 	RunningChannelCount func(string) int64
-	ResolveProjectPath  pathResolver
+	ResolveWorkdirPath  pathResolver
 	mu                  *sync.Mutex // shared with channel settings by app
 }
 

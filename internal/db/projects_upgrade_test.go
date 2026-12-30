@@ -12,7 +12,8 @@ import (
 func TestUserKeepsUnassignedHistoryAcrossProjectUpgrade(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	conn, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "control.sqlite")+"?_pragma=foreign_keys(1)")
+	path := filepath.Join(t.TempDir(), "control.sqlite")
+	conn, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,17 +38,30 @@ func TestUserKeepsUnassignedHistoryAcrossProjectUpgrade(t *testing.T) {
  `); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.Up(ctx); err != nil {
+	if err := conn.Close(); err != nil {
 		t.Fatal(err)
 	}
+	upgraded, err := db.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := upgraded.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := db.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reopened.Close() })
 	var ok bool
-	if err := conn.QueryRowContext(ctx, `SELECT EXISTS(
+	if err := reopened.QueryRowContext(ctx, `SELECT EXISTS(
  SELECT 1 FROM bots b JOIN telegram_settings c ON c.bot_id=b.id
  JOIN sessions s ON s.bot_id=b.id JOIN submissions h ON h.session_id=s.id
  JOIN tasks t ON t.assignee_bot_id=b.id JOIN automations a ON a.bot_id=b.id
  JOIN automation_runs r ON r.automation_id=a.id AND r.session_id=s.id
  WHERE b.id='b' AND b.name='Coordinator' AND b.model_id='echo' AND c.allowed_users='42'
- AND s.id=41 AND s.execution_id=7 AND h.content='hello' AND t.id='task' AND a.schedule='{}'
+ AND s.id=41 AND s.execution_id=7 AND h.id='history' AND h.content='hello'
+ AND t.id='task' AND t.number=1 AND a.id='auto' AND r.id='run' AND a.schedule='{}'
  AND a.cwd='/legacy' AND s.cwd='/work' AND a.runner_id='local' AND s.runner_id='local' AND s.project_id IS NULL AND t.project_id IS NULL AND a.project_id IS NULL
  AND NOT EXISTS(SELECT 1 FROM projects) AND NOT EXISTS(SELECT 1 FROM bots WHERE id='coordinator')
  AND NOT EXISTS(SELECT 1 FROM pragma_foreign_key_check)

@@ -34,8 +34,8 @@ func TestUserRetriesOARAfterSessionCreationFails(t *testing.T) {
 	t.Parallel()
 	// Given a dex-oar helper that fails session.open until ready exists.
 	d := startDex(t, t.TempDir(), "")
-	project := t.TempDir()
-	readyJSON, _ := json.Marshal(filepath.Join(project, "ready"))
+	workdir := t.TempDir()
+	readyJSON, _ := json.Marshal(filepath.Join(workdir, "ready"))
 	script := writeTestDexOAR(t, `
 import fs from "node:fs";
 import readline from "node:readline";
@@ -72,10 +72,10 @@ rl.on("close", () => process.exit(0));
 	d.must(t, http.MethodPut, cliSettingsPath, api.ProviderInput{
 		Api: "oar", Args: new("demo"), Models: &[]string{"default"},
 	}, nil)
-	id := newMachineCLISession(t, d, "", project)
+	id := newMachineCLISession(t, d, "", workdir)
 	// When the first turn fails, the user can fix the runtime and try again.
 	waitCLIFailure(t, d, d.send(t, id, "first"), "OAR run failed: dex-oar rpc error -32000: offline")
-	if err := os.WriteFile(filepath.Join(project, "ready"), nil, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(workdir, "ready"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	// Then the same Dex Session accepts a new turn.
@@ -91,7 +91,7 @@ func TestUserContinuesOARWithEffectiveHistory(t *testing.T) {
 			t.Parallel()
 			dataDir, homeDir := t.TempDir(), t.TempDir()
 			d := startDexHome(t, app.Config{DataDir: dataDir}, homeDir)
-			project := t.TempDir()
+			workdir := t.TempDir()
 			saved := "saved"
 			if scenario == "invalid-id" {
 				saved = "-bad"
@@ -107,8 +107,8 @@ func TestUserContinuesOARWithEffectiveHistory(t *testing.T) {
 					current = "/status"
 				}
 			}
-			callsJSON, _ := json.Marshal(filepath.Join(project, "calls"))
-			promptJSON, _ := json.Marshal(filepath.Join(project, "prompt"))
+			callsJSON, _ := json.Marshal(filepath.Join(workdir, "calls"))
+			promptJSON, _ := json.Marshal(filepath.Join(workdir, "prompt"))
 			savedJSON, _ := json.Marshal(saved)
 			scenarioJSON, _ := json.Marshal(scenario)
 			script := writeTestDexOAR(t, `
@@ -169,21 +169,21 @@ rl.on("close", () => process.exit(0));
 			if scenario == "parent" {
 				parent := newParent(t, d)
 				var child, ref childRef
-				toolJSON(t, callSessionTool(t, d, parent, "session_new", map[string]any{"title": "Inspect", "cwd": project, "message": "/home/project inspect", "provider": cliProviderID, "modelId": "default"}), &child)
+				toolJSON(t, callSessionTool(t, d, parent, "session_new", map[string]any{"title": "Inspect", "cwd": workdir, "message": "/home/workdir inspect", "provider": cliProviderID, "modelId": "default"}), &child)
 				waitDoneChildTurns(t, sessionDB(t, d), child.conversation(t), 1)
-				first := waitTaskFile(t, filepath.Join(project, "prompt"))
-				if !strings.Contains(first, "direct parent") || !strings.Contains(first, "Parent message:\n/home/project inspect") {
+				first := waitTaskFile(t, filepath.Join(workdir, "prompt"))
+				if !strings.Contains(first, "direct parent") || !strings.Contains(first, "Parent message:\n/home/workdir inspect") {
 					t.Errorf("wrong delegation: %q", first)
 				}
 				toolJSON(t, callSessionTool(t, d, parent, "session_send", map[string]any{"id": child.ID, "message": "again"}), &ref)
 				waitDoneChildTurns(t, sessionDB(t, d), child.conversation(t), 2)
-				next := waitTaskFile(t, filepath.Join(project, "prompt"))
-				if !strings.Contains(next, "Parent: /home/project inspect") || !strings.HasSuffix(next, "Parent message:\nagain") {
+				next := waitTaskFile(t, filepath.Join(workdir, "prompt"))
+				if !strings.Contains(next, "Parent: /home/workdir inspect") || !strings.HasSuffix(next, "Parent message:\nagain") {
 					t.Errorf("wrong parent history: %q", next)
 				}
 				return
 			}
-			id := newMachineCLISession(t, d, "", project)
+			id := newMachineCLISession(t, d, "", workdir)
 			d.send(t, id, "old-input")
 			d.waitSettled(t, id)
 			// When the user sends another message, reuse only a valid session.
@@ -194,7 +194,7 @@ rl.on("close", () => process.exit(0));
 				d.must(t, http.MethodPost, routinesPath, boundRoutine(id, current), &routine, http.StatusCreated)
 				run := d.runNow(t, routine.ID)
 				settledRoutine(t, d, routine.ID, run.ID)
-				prompt, _ := os.ReadFile(filepath.Join(project, "prompt"))
+				prompt, _ := os.ReadFile(filepath.Join(workdir, "prompt"))
 				if strings.Contains(string(prompt), "[User Message]") || !strings.Contains(string(prompt), "Automation input:\n"+current+"\n\nAutomation reporting instructions") {
 					t.Errorf("wrong Automation input: %q", prompt)
 				}
@@ -223,8 +223,8 @@ rl.on("close", () => process.exit(0));
 			if scenario != "resume" {
 				want += "new\n"
 			}
-			calls, _ := os.ReadFile(filepath.Join(project, "calls"))
-			prompt, _ := os.ReadFile(filepath.Join(project, "prompt"))
+			calls, _ := os.ReadFile(filepath.Join(workdir, "calls"))
+			prompt, _ := os.ReadFile(filepath.Join(workdir, "prompt"))
 			if scenario == "automation" {
 				if string(calls) != want || !strings.Contains(string(prompt), "Automation: "+current+"\n") || !strings.HasSuffix(string(prompt), "User message:\n"+current) || strings.Contains(string(prompt), "Automation reporting instructions") {
 					t.Fatalf("calls=%q, wrong handoff: %q", calls, prompt)
@@ -244,21 +244,21 @@ rl.on("close", () => process.exit(0));
 func TestUserRestartsWithoutReplayingOARPrompt(t *testing.T) {
 	t.Parallel()
 	// Given a prompt that reached dex-oar but has no final result.
-	dir, home, project := t.TempDir(), t.TempDir(), t.TempDir()
+	dir, home, workdir := t.TempDir(), t.TempDir(), t.TempDir()
 	script := writeTestDexOAR(t, dexoarFixtureScript)
 	d := startDexHome(t, app.Config{DataDir: dir, DexOARScript: script}, home)
 	d.must(t, http.MethodPut, "/api/settings/providers/"+cliProviderID, map[string]string{"api": "oar", "args": "demo"}, nil)
-	id := newMachineCLISession(t, d, "", project)
+	id := newMachineCLISession(t, d, "", workdir)
 	d.send(t, id, "known answer")
 	d.watch(t, id).until(t, "first answer", answered("new: known answer"))
 	d.waitSettled(t, id)
 	binding := readCLIBinding(t, d, id)
-	holdCLIMCP(t, project)
+	holdCLIMCP(t, workdir)
 	request := d.send(t, id, "interrupted")
-	awaitCLIMCP(t, project)
+	awaitCLIMCP(t, workdir)
 	// When Dex stops and opens the same workspace again.
 	d.stop()
-	if err := os.Remove(filepath.Join(project, "cli-capture-mcp")); err != nil {
+	if err := os.Remove(filepath.Join(workdir, "cli-capture-mcp")); err != nil {
 		t.Fatal(err)
 	}
 	d = startDexHome(t, app.Config{DataDir: dir, DexOARScript: script}, home)
@@ -270,7 +270,7 @@ func TestUserRestartsWithoutReplayingOARPrompt(t *testing.T) {
 	// Then an identical request cannot replay the prompt. A new one uses Dex history.
 	d.must(t, http.MethodPost, sessionPath(id, "messages"), map[string]string{"id": request, "text": "interrupted"}, nil, http.StatusAccepted)
 	d.waitSettled(t, id)
-	if log := waitTaskFile(t, filepath.Join(project, "cli-prompts")); strings.Count(log, "interrupted") != 1 {
+	if log := waitTaskFile(t, filepath.Join(workdir, "cli-prompts")); strings.Count(log, "interrupted") != 1 {
 		t.Fatalf("replayed input: %q", log)
 	}
 	next := d.send(t, id, "after restart")
@@ -280,7 +280,7 @@ func TestUserRestartsWithoutReplayingOARPrompt(t *testing.T) {
 	if err != nil || r.Status != "done" || !strings.HasPrefix(r.Answer.String, "new: ") || current.ExternalID == binding.ExternalID {
 		t.Fatalf("restart: %+v, %+v, %v", r, current, err)
 	}
-	if log := waitTaskFile(t, filepath.Join(project, "cli-prompts")); strings.Count(log, "known answer") < 2 || strings.Count(log, "after restart") != 1 {
+	if log := waitTaskFile(t, filepath.Join(workdir, "cli-prompts")); strings.Count(log, "known answer") < 2 || strings.Count(log, "after restart") != 1 {
 		t.Fatalf("handoff: %q", log)
 	}
 }
@@ -290,11 +290,11 @@ func TestUserStopsOARAndRevokesTheGrant(t *testing.T) {
 	// Given a running turn with a live Dex tool grant.
 	d := startDex(t, t.TempDir(), "")
 	registerCLIProvider(t, d)
-	project := t.TempDir()
-	holdCLIMCP(t, project)
-	id := newMachineCLISession(t, d, "", project)
+	workdir := t.TempDir()
+	holdCLIMCP(t, workdir)
+	id := newMachineCLISession(t, d, "", workdir)
 	d.send(t, id, "in progress")
-	grant := awaitCLIMCP(t, project)
+	grant := awaitCLIMCP(t, workdir)
 	q := sqlc.New(sessionDB(t, d))
 	eventually(t, "OAR external ID", func() (bool, any) {
 		b, err := q.GetCliBinding(t.Context(), id)
@@ -316,7 +316,7 @@ func TestUserKeepsMainInstructionsAcrossAutomation(t *testing.T) {
 			t.Parallel()
 			// Given a Main that can resume without changing its tool catalog.
 			d := startDex(t, t.TempDir(), "")
-			project := t.TempDir()
+			workdir := t.TempDir()
 			caps := ""
 			if mode != "offline" {
 				caps = `"refusedSessionOptions":{"appendSystemPrompt":"unsupported"},`
@@ -332,10 +332,10 @@ func TestUserKeepsMainInstructionsAcrossAutomation(t *testing.T) {
 			bot := apiBot{Name: "Dex", Provider: cliProviderID, ModelID: "default", Instructions: "unified-bot-marker"}
 			d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
 			id := d.mainSession(t)
-			d.must(t, http.MethodPut, sessionPath(id, "project"), map[string]string{"cwd": project}, nil)
+			d.must(t, http.MethodPut, sessionPath(id, "workdir"), map[string]string{"cwd": workdir}, nil)
 			read := func() string {
-				current := waitTaskFile(t, filepath.Join(project, "cli-prompts"))
-				if err := os.Remove(filepath.Join(project, "cli-prompts")); err != nil {
+				current := waitTaskFile(t, filepath.Join(workdir, "cli-prompts"))
+				if err := os.Remove(filepath.Join(workdir, "cli-prompts")); err != nil {
 					t.Fatal(err)
 				}
 				return current
@@ -369,7 +369,7 @@ func TestUserKeepsMainInstructionsAcrossAutomation(t *testing.T) {
 			}
 			// Then the same Main role applies and only the scheduled input has report guidance.
 			if mode == "offline" {
-				first += cliSystemPrompt(t, project)
+				first += cliSystemPrompt(t, workdir)
 			}
 			if strings.Count(first, "unified-bot-marker") != 1 || !strings.Contains(first, "front desk") || !strings.Contains(first, "Respect Stop until the Owner authorizes resumption.") || strings.Contains(first, "Automation reporting instructions") || !strings.Contains(middle, "Automation reporting instructions") || strings.Contains(middle, "Bot Instructions]") || strings.TrimSpace(last) != "last" || result.Outcome != "failed" {
 				t.Fatalf("first %q middle %q last %q result %+v", first, middle, last, result)

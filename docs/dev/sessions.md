@@ -16,7 +16,7 @@ instructions and reports to its direct parent. Only the responsible Task
 Session receives the current decision brief. Each Automation input carries
 its own reporting rules. It cannot ask questions or notify the Owner directly.
 A local CLI without a Dex bridge keeps the role and trust rules. It cannot
-submit a report, so the run fails. A remote project requires a bridge.
+submit a report, so the run fails. A remote working directory requires a bridge.
 An older CLI receives changed instructions on the next eligible input.
 A direct slash command leaves that update pending.
 
@@ -62,8 +62,8 @@ projection, but lists only active work and unread results. `busy` alone does not
 ### Composer settings
 
 Main and all other non-dream sessions use the same composer controls. Settings opens
-a non-modal panel with Runner and Project. Browse or save a directory in the
-same panel. A project change takes effect with the next message.
+a panel with the Runner and working directory. A change to the directory
+applies to the next message. It does not change Project membership.
 
 `runnerEditable` reports whether a session can still pick its Runner.
 The server uses the same conditions as the Runner write: no native execution,
@@ -236,7 +236,7 @@ setup, the turn keeps its queue position, including across a restart. Before
 the flag in one transaction. Only a transport refusal before send or a
 confirmed quota refusal can restore it. A lost reply after dispatch or a
 legacy claim without a result has an unknown outcome. Dex asks the Owner to
-check the project and does not resend the prompt or reopen settled inputs.
+check the working directory and does not resend the prompt or reopen settled inputs.
 The next turn waits for cleanup and uses a new session if necessary.
 For `dex-oar` providers, Dex reuses warm session handles across turns (with a
 five-minute idle timeout), applies model and reasoning effort changes in place
@@ -247,7 +247,7 @@ the active turn, evicts the handle, and revokes its grant. Clear and Fork use
 the same context boundaries as API models. Continue requires an API model.
 
 Dex resumes only when the provider, runtime, executable, model, Runner, host,
-project and active context anchor still match. If resume is unavailable, Dex
+working directory and active context anchor still match. If resume is unavailable, Dex
 sends the effective history and the current message to a new session. The
 64 KiB history budget limits only this handoff. It retains the context head
 and recent turns when possible. The full Session transcript stays in PiG.
@@ -332,7 +332,7 @@ The server lists three meta tools and the Runner tools. Claude adds the
 Without `runnerId`, a relative path and the `runner_bash` directory start in
 the workdir, as with the native tools. With `runnerId`, they start in the Bot
 workspace of that Runner, also on the Session Runner. Use absolute paths for
-projects on another Runner.
+working directories on another Runner.
 
 An OAR `runner_bash` returns its output when the command ends. The MCP bridge
 has no live output here. Use `monitor_create` for long work.
@@ -378,10 +378,10 @@ The catalog includes these platform tools when the native selection permits them
   `task_update`. Children can use these tools and still report to their parent.
   Dream has no Task tools. In a delivery Session, the native model and the CLI
   MCP client get `task_read`, `task_post`, and `task_update` directly.
-- Sessions and projects: `session_new`, `session_send`, `session_stop`,
+- Sessions and working directories: `session_new`, `session_send`, `session_stop`,
   `session_compact`, `session_fork`, `session_list`, `session_read`,
   `session_search`, `runner_list`, `session_update`. An OAR child queues a
-  message sent with `mode: steer`. A project change applies to inputs admitted
+  message sent with `mode: steer`. A directory change applies to inputs admitted
   after the change. The active CLI keeps its current directory.
   `session_update` requires at least one setting and reports the effective
   provider, model ID, and thinking level.
@@ -402,15 +402,15 @@ The catalog includes these platform tools when the native selection permits them
   Dex commits changes to the Memory and Skill repositories in Git when the
   turn settles.
 - Automation management: `automation_list`, `automation_get`, `automation_create`,
-  `automation_update`, `automation_run`. For new or reused Sessions, Automation
-  checks an explicit `cwd` on the Dex host and does not accept an Outbound
-  Runner as its own target. To run an Automation in an existing Machine Session,
+  `automation_update`, `automation_run`. For new or reused Sessions, Dex
+  checks an explicit `cwd` on the effective Runner. See the
+  [Automation location rules](automations.md) for inherited Outbound locations. To run an Automation in an existing Machine Session,
   select that Session and do not set a separate `cwd` or Runner.
 - Monitors: `monitor_create`, `monitor_list`, `monitor_stop`. A process uses the
-  turn's frozen project as its default. An absolute `cwd` sets the directory
-  directly. A relative `cwd` resolves from the frozen project. A Monitor check
-  command requires the Session's current project to match the turn.
-  Use the canonical project path without symbolic links. A Monitor without a
+  turn's working directory as its default. An absolute `cwd` sets the directory
+  directly. A relative `cwd` resolves from the frozen working directory. A Monitor check
+  command requires the Session's current working directory to match the turn.
+  Use the canonical working directory path without symbolic links. A Monitor without a
   command does not need to open the Session Runner.
 
 Dex gives each MCP call a new operation key. A write can succeed even if its
@@ -743,7 +743,7 @@ against them:
 - `session_new` with `bot` creates the conversation under the target bot. The
   target Bot supplies the model, thinking level, instructions, skills, MCP
   servers and vault. A child or fork keeps the source Session's Project.
-  Admission adds Project instructions and selects Project memory and Workdir.
+  Admission adds Project instructions and selects Project memory and the default working directory.
   An explicit Session location takes priority. Without a Project or a location
   override, the target Bot supplies the workspace.
 - A child result goes to `sessions.parent_id` in the settlement transaction, in the
@@ -1068,7 +1068,7 @@ The engine resolves the Runner of a Session at each call, through the
 `SessionRunner` callback that session provides. One resolver
 ([`internal/engine/session_env.go`](../../internal/engine/session_env.go))
 serves the Harness `Env` hook, the `bash` tool, background commands, upload
-staging, project paths, the project `AGENTS.md`, and artifact delivery. The open
+staging, working directory paths, the working directory `AGENTS.md`, and artifact delivery. The open
 bot keeps one lease for each Runner that its Sessions use, and closes the
 leases on reload and close. If the selected Runner is offline, new input waits before
 native admission. Reconnection wakes the waiting input. Other Sessions
@@ -1084,7 +1084,7 @@ A local session gets the full bot tool environment. A remote session gets the
 bot's explicit tool values and inherits the remote process environment. Dex and
 bot skills live on the control host. The `skill_*` tools manage them from any
 owner session. Remote leases get a read-only copy that dex updates by manifest
-diff; local sessions use the stores directly. Project skills stay in the
+diff; local sessions use the stores directly. Working directory skills stay in the
 selected Runner and use the normal file tools. See [Skills](skills-and-integrations.md#skills).
 MCP servers keep their bot-level configuration and transport;
 selecting a Runner does not move them or grant access to new MCP tools.
@@ -1096,14 +1096,14 @@ Set `runnerId` before the first message with
 409. An empty value restores the Project location or the local runtime
 workspace. Include `cwd` to set a directory on the
 target Runner in the same transaction. An omitted or empty path clears
-the Session project. Dex resolves a path before it takes the write lock
-and checks the target again before it commits. Use the project endpoint
+the Session working directory. Dex resolves a path before it takes the write lock
+and checks the target again before it commits. Use the `workdir` endpoint
 to change only the directory, including after the first message.
 A directory change pins the Runner where Dex validated the path.
 The editor sends `expectedRunnerId` to check the stored selection. An empty
 value means no Session override. Both endpoints accept `expectedEffectiveRunnerId`
 to check the machine in the preview. A mismatch returns HTTP 409 before
-path resolution. Older callers can omit these checks.
+path resolution. Both checks are optional.
 `session_new` takes `runnerId`. If omitted, a child of the same Bot uses the
 parent's Runner. A child of another Bot uses Local. `runner_list`
 returns Local and the registered Runners in `runners`, with ID, name, kind, and status, with

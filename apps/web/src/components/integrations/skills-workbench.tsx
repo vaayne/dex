@@ -130,7 +130,7 @@ export function SkillsWorkbench({
   const erroredSkills = installed.filter((skill) => Boolean(skill.error));
   const botScoped = installed.filter((skill) => skill.scope === "agent");
   const sharedScoped = installed.filter((skill) => skill.scope === "dex");
-  const projectScoped = installed.filter((skill) => skill.scope === "project");
+  const workdirScoped = installed.filter((skill) => skill.scope === "workdir");
 
   const visibleSkills = useMemo(() => {
     const bySearch = terms
@@ -188,8 +188,8 @@ export function SkillsWorkbench({
                 { id: "all", label: `All (${installed.length})` },
                 { id: "agent", label: `Bot (${botScoped.length})` },
                 { id: "dex", label: `Shared (${sharedScoped.length})` },
-                ...(projectScoped.length
-                  ? [{ id: "project" as const, label: `Project (${projectScoped.length})` }]
+                ...(workdirScoped.length
+                  ? [{ id: "workdir" as const, label: `Working directory (${workdirScoped.length})` }]
                   : []),
                 ...(erroredSkills.length
                   ? [
@@ -348,7 +348,7 @@ export function SkillsWorkbench({
             Skill precedence &amp; file levels
           </summary>
           <p className="mt-2">
-            Narrower levels override wider levels with the same skill name (Shared → Bot → Project).
+            Narrower levels override wider levels with the same skill name (Shared → Bot → Working directory).
           </p>
           <ul className="mt-2 space-y-1.5 [overflow-wrap:anywhere]">
             {levels.map((level) => (
@@ -613,12 +613,12 @@ function SkillDetailDrawer({
           detail?.scope === "dex"
             ? botId
               ? "Inherited from shared Integrations. Edit or remove it on the global Skills tab."
-              : "Shared skill available to all Bots unless a Bot or project overrides it."
+              : "Shared skill available to all Bots unless a Bot or working directory overrides it."
             : detail?.scope === "agent"
               ? detail.overrides
                 ? "Bot-level skill overriding a shared skill with the same name."
                 : "Bot-specific managed skill."
-              : "Project skill read from the Bot workspace (read-only here)."
+              : "Working directory skill read from the Bot workspace (read-only here)."
         }
         pending={busy}
         onClose={() => {

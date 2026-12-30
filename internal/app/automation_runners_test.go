@@ -139,21 +139,21 @@ func TestUserRunsAutomationsInSelectedRunners(t *testing.T) {
 	d.must(t, http.MethodPut, "/api/bots/default/automations/"+remote.ID, body, nil)
 }
 
-// Given an SSH Runner with its own home, when an Automation selects a project there, then Dex
+// Given an SSH Runner with its own home, when an Automation selects a workdir there, then Dex
 // checks the path on that machine, not on the control host, through the API and the tools.
-func TestUserSetsAutomationProjectOnSSHRunner(t *testing.T) {
+func TestUserSetsAutomationWorkdirOnSSHRunner(t *testing.T) {
 	sshFix := runnertest.NewFakeSSH(t)
 	d := startDexWith(t, app.Config{DataDir: t.TempDir(), Home: t.TempDir(), SSHProgram: sshFix.SSHProgram})
 	var remoteEnv apiRunner
 	d.must(t, http.MethodPost, "/api/settings/runners", map[string]any{
 		"name": "remote-box", "kind": "ssh", "config": map[string]any{"host": "remote.internal", "user": "dev"},
 	}, &remoteEnv, http.StatusCreated)
-	project := filepath.Join(sshFix.RemoteHome, "repo")
-	if err := os.MkdirAll(project, 0o700); err != nil {
+	workdir := filepath.Join(sshFix.RemoteHome, "repo")
+	if err := os.MkdirAll(workdir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	body := map[string]any{
-		"name": "Remote project", "prompt": "pwd", "schedule": map[string]any{"kind": "daily", "time": "09:00"},
+		"name": "Remote workdir", "prompt": "pwd", "schedule": map[string]any{"kind": "daily", "time": "09:00"},
 		"timeZone": "UTC", "session": "reuse", "enabled": true, "runnerId": remoteEnv.ID, "cwd": "~/missing",
 	}
 
@@ -165,37 +165,37 @@ func TestUserSetsAutomationProjectOnSSHRunner(t *testing.T) {
 	body["cwd"] = "~/repo"
 	var created routineRunner
 	d.must(t, http.MethodPost, "/api/bots/default/automations", body, &created, http.StatusCreated)
-	if created.Cwd != project || created.RunnerID != remoteEnv.ID {
-		t.Fatalf("created=%+v, want cwd %s", created, project)
+	if created.Cwd != workdir || created.RunnerID != remoteEnv.ID {
+		t.Fatalf("created=%+v, want cwd %s", created, workdir)
 	}
 	d.setModel(t, "bash")
 	run := d.runNow(t, created.ID)
-	d.watch(t, run.SessionID).until(t, "remote project cwd", answered("bash: "+project))
+	d.watch(t, run.SessionID).until(t, "remote workdir cwd", answered("bash: "+workdir))
 	settledRoutine(t, d, created.ID, run.ID)
 
-	// When the owner pauses the Automation with its saved project, then Dex does not check the
-	// project again, so a machine that is offline or changed cannot block the edit.
-	if err := os.Remove(project); err != nil {
+	// When the owner pauses the Automation with its saved workdir, then Dex does not check the
+	// workdir again, so a machine that is offline or changed cannot block the edit.
+	if err := os.Remove(workdir); err != nil {
 		t.Fatal(err)
 	}
-	body["cwd"], body["enabled"] = project, false
+	body["cwd"], body["enabled"] = workdir, false
 	d.must(t, http.MethodPut, "/api/bots/default/automations/"+created.ID, body, nil)
-	if err := os.Mkdir(project, 0o700); err != nil {
+	if err := os.Mkdir(workdir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 
-	// When a Session tool sets a project on the Runner, then the tool checks it there too.
+	// When a Session tool sets a workdir on the Runner, then the tool checks it there too.
 	sessionID := d.newSession(t).ID
 	d.must(t, http.MethodPut, fmt.Sprintf("/api/bots/default/sessions/%d/runner", sessionID), map[string]any{"runnerId": remoteEnv.ID}, nil)
 	create := map[string]any{"name": "From tool", "prompt": "pwd", "schedule": map[string]any{"kind": "daily", "time": "09:00"}, "timeZone": "UTC", "session": "new", "cwd": "~/missing"}
 	if got := taskTool(t, d, sessionID, "automation_create", create); !strings.Contains(got, "directory is unavailable") {
-		t.Fatalf("automation_create with a missing project: %s", got)
+		t.Fatalf("automation_create with a missing workdir: %s", got)
 	}
 	create["cwd"] = "~/repo"
 	var fromTool routineRunner
 	routineToolJSON(t, d, sessionID, "automation_create", create, &fromTool)
-	if fromTool.Cwd != project || fromTool.RunnerID != remoteEnv.ID {
-		t.Fatalf("tool routine=%+v, want cwd %s", fromTool, project)
+	if fromTool.Cwd != workdir || fromTool.RunnerID != remoteEnv.ID {
+		t.Fatalf("tool routine=%+v, want cwd %s", fromTool, workdir)
 	}
 	var updated routineRunner
 	routineToolJSON(t, d, sessionID, "automation_update", map[string]any{"id": fromTool.ID, "cwd": "~"}, &updated)
@@ -207,7 +207,7 @@ func TestUserSetsAutomationProjectOnSSHRunner(t *testing.T) {
 func TestUserReusesAutomationWithExplicitWorkdir(t *testing.T) {
 	t.Parallel()
 	d := startDex(t, t.TempDir(), "")
-	project, err := filepath.EvalSymlinks(t.TempDir())
+	workdir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +223,7 @@ func TestUserReusesAutomationWithExplicitWorkdir(t *testing.T) {
 	settledRoutine(t, d, created.ID, first.ID)
 
 	var reused int64
-	for i, cwd := range []string{project, filepath.Dir(project), project} {
+	for i, cwd := range []string{workdir, filepath.Dir(workdir), workdir} {
 		prefix := fmt.Sprintf("run%d:", i)
 		body["prompt"], body["cwd"] = "echo "+prefix+"$PWD", cwd
 		d.must(t, http.MethodPut, url+"/"+created.ID, body, nil)

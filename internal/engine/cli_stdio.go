@@ -15,13 +15,13 @@ import (
 	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
-// CLIUnknownOutcome warns that a sent prompt may have changed the project.
-const CLIUnknownOutcome = "CLI prompt outcome is unknown. Check the project before sending a new message."
+// CLIUnknownOutcome warns that a sent prompt may have changed the working directory.
+const CLIUnknownOutcome = "CLI prompt outcome is unknown. Check the working directory before sending a new message."
 
 const (
 	cliDefaultTimeout = 30 * time.Minute
 	// PiG retries errors by their text. Keep words such as "timed out" out of these two messages.
-	cliIdleLimitMessage = "The CLI sent no output for 30 minutes. Dex stopped it. Earlier work may have changed the project. Check the project before sending a new message."
+	cliIdleLimitMessage = "The CLI sent no output for 30 minutes. Dex stopped it. Earlier work may have changed the working directory. Check the working directory before sending a new message."
 	cliLoginRequired    = "Log in to the CLI on the Dex host."
 )
 
@@ -31,9 +31,9 @@ const cliNoDexToolNote = "Dex tools are unavailable. Do not start background wor
 
 var errCLIIdleLimit = errors.New("CLI idle limit reached")
 
-// CLIBinding records a CLI session on one host, OS account, and project path.
+// CLIBinding records a CLI session on one host, OS account, and working directory path.
 type CLIBinding struct {
-	project                                    CLIToolProject
+	workdir                                    CLIToolWorkdir
 	Command, Runtime, HostKey, Cwd, ExternalID string
 	RunnerID                                   string
 	remote                                     *outbound.Client
@@ -96,7 +96,7 @@ func (a *Bots) PromptCLI(ctx context.Context, binding CLIBinding, prompt CLIProm
 	} else {
 		pin, err := a.pinCLI(ctx, binding.Cwd)
 		if err != nil || pin.Cwd != binding.Cwd || pin.HostKey != binding.HostKey {
-			return "", "The original local CLI host, home, or project directory is unavailable."
+			return "", "The original local CLI host, home, or working directory is unavailable."
 		}
 	}
 	return a.promptOAR(ctx, binding, prompt, stream, hooks)

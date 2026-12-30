@@ -365,23 +365,23 @@ test("Android closes one overlay per Back and keeps drafts while saving", async 
   const locationTrigger = screen.getByRole("button", "Session location", { exact: true });
   await locationTrigger.click();
   const settings = screen.getByRole("dialog", "Session location", { exact: true });
-  const project = settings.getByRole("region", "Project directory");
-  await expect(project).toBeVisible();
+  const workdir = settings.getByRole("region", "Working directory");
+  await expect(workdir).toBeVisible();
   await back();
   await expect(settings).toBeHidden();
 
   await locationTrigger.click();
-  await expect(project).toBeVisible();
+  await expect(workdir).toBeVisible();
   const sessionPath = new URL(await browser.url()).pathname;
-  const savedProject = Promise.withResolvers<void>();
+  const savedWorkdir = Promise.withResolvers<void>();
 
-  await browser.route("**/api/bots/default/sessions/*/project", async (route) => {
-    await savedProject.promise;
+  await browser.route("**/api/bots/default/sessions/*/workdir", async (route) => {
+    await savedWorkdir.promise;
     await route.continue();
   });
 
   try {
-    await project.getByLabel("Directory path").fill("/tmp");
+    await workdir.getByLabel("Directory path").fill("/tmp");
     await settings.getByRole("button", "Apply").click();
     await expect(settings.getByRole("button", "Cancel", { exact: true })).toBeDisabled();
     await back();
@@ -389,7 +389,7 @@ test("Android closes one overlay per Back and keeps drafts while saving", async 
     await expect(settings).toBeVisible();
     await expect(browser).toHaveURL(sessionPath);
   } finally {
-    savedProject.resolve();
+    savedWorkdir.resolve();
   }
 
   await expect(settings).toBeHidden();

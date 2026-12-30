@@ -34,15 +34,15 @@ func routineToolJSON(t *testing.T, d *dex, sessionID int64, name string, args an
 
 func TestUserManagesAutomationsThroughSession(t *testing.T) {
 	t.Parallel()
-	// Given a writable Session with a project selected.
+	// Given a writable Session with a workdir selected.
 	d := startDex(t, t.TempDir(), "")
 	id := d.newSession(t).ID
-	project := t.TempDir()
-	d.must(t, http.MethodPut, projectURL(id), map[string]string{"cwd": project}, nil)
-	// When the user creates a routine, omitted cwd inherits the Session project.
+	workdir := t.TempDir()
+	d.must(t, http.MethodPut, workdirURL(id), map[string]string{"cwd": workdir}, nil)
+	// When the user creates a routine, omitted cwd inherits the Session workdir.
 	var created automation.ToolInfo
 	routineToolJSON(t, d, id, "automation_create", map[string]any{"name": "Morning check", "prompt": "automation_report {\"outcome\":\"changed\",\"summary\":\"New result\",\"changeKey\":\"same-result\"}", "schedule": map[string]any{"kind": "every", "minutes": 30}, "timeZone": "UTC", "enabled": true, "session": "new"}, &created)
-	if created.ID == "" || !created.Enabled || created.Cwd != project || created.TimeZone != "UTC" || len(created.NextRuns) == 0 {
+	if created.ID == "" || !created.Enabled || created.Cwd != workdir || created.TimeZone != "UTC" || len(created.NextRuns) == 0 {
 		t.Fatalf("created: %+v", created)
 	}
 	// Then partial updates keep the saved prompt and change only requested state.

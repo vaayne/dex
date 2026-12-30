@@ -8,20 +8,20 @@ Dex finds skills in `<data dir>/.agents/skills/`, then the Bot's
 Session's Runner. The narrowest level wins. Dex reads equal real paths once
 at the narrower level. It does not search the user's home for skills.
 
-Dex saves each Session's `cwd` in `control.sqlite`. If empty, the Session
-uses the Bot workspace on its Runner. A child can inherit its parent's directory only
+Dex saves each Session's `cwd` in `control.sqlite`. Without a Session override,
+Dex uses the Project location or the local Bot workspace. A child can inherit its parent's directory only
 on the same Runner. At admission, Dex adds the directory's `AGENTS.md` after
-the Bot's Shared and role instructions for API models. The `project` section names the execution directory. CLI hosts read project rules from their workdir.
+the Bot's Shared and role instructions for API models. The `workdir` section names the execution directory. CLI hosts read rules from their working directory.
 
 `GET /api/directories` lists visible host directories with the same path validation
-as project changes. It follows directory symlinks, marks Git repositories, sorts
+as working directory changes. It follows directory symlinks, marks Git repositories, sorts
 names without case, and returns at most 500 entries. It requires the same API
-authentication and never returns file contents. `GET /api/bots/{botId}/projects`
-reads distinct session paths in activity order with one control query.
+authentication and never returns file contents. `GET /api/bots/{botId}/workdirs`
+returns `workdirs`, a list of distinct Session paths in activity order with one control query.
 It checks each path and returns up to eight existing directories.
 The Session picker uses these routes because a remote browser cannot select host paths.
 
-`PUT /api/bots/{botId}/sessions/{sessionId}/project` changes the cwd for the
+`PUT /api/bots/{botId}/sessions/{sessionId}/workdir` changes the cwd for the
 next message. Main, separate Web sessions, and child sessions can set it. The API and `session_update`
 tool share one path validator: trim, expand `~` or `~/`, require an existing
 absolute directory, and clean the path. Empty clears the override.
@@ -31,8 +31,8 @@ Sessions can update themselves or direct children. Main can also update a
 Task delivery Session that it manages. With direct Owner input, Main can update
 [a standalone Session of the same Bot](sessions.md#session-permissions).
 Dreams cannot use the tool. Channel input
-uses Main's saved project. The Session header refetches on tool
-completion and run completion. For a project cwd, native input uses absolute
+uses Main's saved working directory. The Session header refetches on tool
+completion and run completion. For an explicit `cwd`, native input uses absolute
 upload paths. The transcript keeps workspace-relative upload paths.
 
 ## Skills
@@ -47,7 +47,7 @@ in the binary. `skill_list` lists it under the `builtin` scope. Read its index
 with `skill_read` at `builtin/dex/SKILL.md`. The shared `dex-guide` lists the
 workflow topics. Read details with `skill_read` at
 `builtin/dex/references/<topic>.md`. These paths belong to the skill tool.
-A project or managed skill named `dex`
+A working directory or managed skill named `dex`
 keeps its own path and cannot replace the embedded files. Dex does not install,
 sync, or commit built-in files. The same paths work through OAR `call_tool`
 when the Dex bridge exposes `skill_read`.
@@ -81,7 +81,7 @@ build time; it serves only UTF-8 text, not executable or rendered assets.
 files under the indexed directory at `builtin/<name>/<file>`. No Go
 registration, extraction, or Runner sync is needed. The listed scope and
 exact path distinguish built-in and managed skills with the same name.
-Built-ins do not take part in project or managed skill precedence. Only the
+Built-ins do not take part in working directory or managed skill precedence. Only the
 Dex workflow sections add automatic reference introductions.
 
 `GET /api/integrations` reads only `<data dir>/.agents/skills` on the control host.
@@ -124,7 +124,7 @@ The dex and bot stores are on the control host. Owner sessions use
 Use a path such as `agent/deploy/run.sh`. Set `mode` to the octal string `0755`
 for an executable script. To delete a whole skill, pass only its level and
 directory name to `skill_delete`. Normal `write` and `edit` reject paths in the
-stores or their remote copies. Bash has no such path check. Project skills
+stores or their remote copies. Bash has no such path check. Working directory skills
 still use the normal file tools.
 
 Run installers such as `npx skills add` in a temporary directory on the Session's

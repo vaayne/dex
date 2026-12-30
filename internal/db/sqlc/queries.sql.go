@@ -1900,7 +1900,7 @@ func (q *Queries) ListProviders(ctx context.Context) ([]Provider, error) {
 	return items, nil
 }
 
-const listRecentProjects = `-- name: ListRecentProjects :many
+const listRecentWorkdirs = `-- name: ListRecentWorkdirs :many
 WITH activity AS (
     SELECT c.cwd, c.id, max(
         c.created_at,
@@ -1917,8 +1917,8 @@ GROUP BY cwd
 ORDER BY max(updated_at) DESC, max(id) DESC
 `
 
-func (q *Queries) ListRecentProjects(ctx context.Context, botID string) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listRecentProjects, botID)
+func (q *Queries) ListRecentWorkdirs(ctx context.Context, botID string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listRecentWorkdirs, botID)
 	if err != nil {
 		return nil, err
 	}

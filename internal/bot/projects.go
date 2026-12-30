@@ -42,7 +42,7 @@ func (s *Service) projectWorkdir(ctx context.Context, w ProjectWorkdir) (*Projec
 		return nil, nil
 	}
 	if w.RunnerID == "" {
-		return nil, fmt.Errorf("%w: select a Runner for the project directory", ErrInvalid)
+		return nil, fmt.Errorf("%w: select a Runner for the working directory", ErrInvalid)
 	}
 	r, err := runner.ResolveID(ctx, s.q, w.RunnerID)
 	if err != nil {
@@ -51,7 +51,7 @@ func (s *Service) projectWorkdir(ctx context.Context, w ProjectWorkdir) (*Projec
 	if r.ID != runner.LocalID && !runner.IsRegisteredKind(r.Kind) {
 		return nil, fmt.Errorf("%w: unsupported project Runner kind %s", ErrInvalid, r.Kind)
 	}
-	w.Path, err = s.ResolveProjectPath.check(ctx, "coordinator", r.ID, strings.TrimSpace(w.Path))
+	w.Path, err = s.ResolveWorkdirPath.check(ctx, "coordinator", r.ID, strings.TrimSpace(w.Path))
 	if err != nil {
 		return nil, err
 	}

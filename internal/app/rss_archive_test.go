@@ -31,19 +31,19 @@ func TestUserRunsOfflineArchiveAutomation(t *testing.T) {
 	}
 	upstream.Close()
 	registerCLIProvider(t, d)
-	project := t.TempDir()
-	release := holdCLIMCP(t, project)
+	workdir := t.TempDir()
+	release := holdCLIMCP(t, workdir)
 	var bot apiBot
 	d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
 	bot.Provider, bot.ModelID = cliProviderID, "default"
 	d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
 	var routine automationInfo
 	d.must(t, http.MethodPost, "/api/bots/default/automations", map[string]any{
-		"name": "Archive digest", "prompt": "Summarize both sources", "cwd": project, "timeZone": "UTC", "session": "new", "enabled": true,
+		"name": "Archive digest", "prompt": "Summarize both sources", "cwd": workdir, "timeZone": "UTC", "session": "new", "enabled": true,
 		"schedule": map[string]any{"kind": "daily", "time": "09:00"},
 	}, &routine, http.StatusCreated)
 	run := d.runNow(t, routine.ID)
-	client := connectCLIMCP(t, awaitCLIMCP(t, project))
+	client := connectCLIMCP(t, awaitCLIMCP(t, workdir))
 	var page struct {
 		Items []struct {
 			ID string `json:"article_id"`

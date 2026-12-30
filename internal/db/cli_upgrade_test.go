@@ -19,7 +19,7 @@ import (
 func TestUserReadsLegacyCLIHistoryAndSelectsOARAfterUpgrade(t *testing.T) {
 	t.Parallel()
 	// Given a mixed provider setup, one completed turn and two unsettled CLI turns.
-	ctx, dir, project := t.Context(), t.TempDir(), t.TempDir()
+	ctx, dir, workdir := t.Context(), t.TempDir(), t.TempDir()
 	conn, err := sql.Open("sqlite", "file:"+filepath.Join(dir, "control.sqlite")+"?_pragma=foreign_keys(1)")
 	if err != nil {
 		t.Fatal(err)
@@ -51,12 +51,12 @@ func TestUserReadsLegacyCLIHistoryAndSelectsOARAfterUpgrade(t *testing.T) {
  ('retired','Old','acp','unused','','m',1),('current','OAR','oar','/bin/sh','demo','m',2),
  ('gateway','API','openai-completions','','','api',3);`)
 	exec(`UPDATE providers SET base_url=?,api_key='test-key' WHERE id='gateway'`, gateway.URL+"/v1")
-	id, lost := enginetest.LegacyCLI(t, dir, project, conn)
-	exec(`INSERT INTO sessions(id,bot_id,channel_key,cwd,model_provider,model_id,execution_id,acp_mode,created_at) VALUES(1,'default','main',?,'retired','m',?,'plan',1)`, project, id)
+	id, lost := enginetest.LegacyCLI(t, dir, workdir, conn)
+	exec(`INSERT INTO sessions(id,bot_id,channel_key,cwd,model_provider,model_id,execution_id,acp_mode,created_at) VALUES(1,'default','main',?,'retired','m',?,'plan',1)`, workdir, id)
 	exec(`INSERT INTO bots(id,name,model_provider,model_id,created_at) VALUES('other','Other','faux','echo',1);
  INSERT INTO sessions(id,bot_id,channel_key,model_provider,model_id,created_at)
  VALUES(2,'other','main','retired','m',1),(3,'default','cleanup','current','m',1);`)
-	exec(`INSERT INTO sessions(id,bot_id,channel_key,cwd,model_provider,model_id,execution_id,created_at) VALUES(4,'default','unknown',?,'current','m',?,1)`, project, lost)
+	exec(`INSERT INTO sessions(id,bot_id,channel_key,cwd,model_provider,model_id,execution_id,created_at) VALUES(4,'default','unknown',?,'current','m',?,1)`, workdir, lost)
 	exec(`INSERT INTO submissions(id,session_id,content,source,origin,status,answer,created_at)
  VALUES('queued',2,'do not forward','user','web','pending',NULL,1),('old',1,'previous question','user','web','done','previous reply',1);
  INSERT INTO submissions(id,session_id,content,source,origin,status,admitted_at,created_at)
@@ -185,7 +185,7 @@ rl.on("close", () => process.exit(0));
 				<-time.After(25 * time.Millisecond)
 			}
 			assertTaskBoardRows(t, conn, "SELECT json_array(status,answer,reason) FROM submissions WHERE id IN ('saved','lost') ORDER BY id", `["unanswered",null,"`+engine.CLIUnknownOutcome+`"]`, `["done","confirmed answer",null]`)
-			if _, err := os.Stat(filepath.Join(project, "calls")); !os.IsNotExist(err) {
+			if _, err := os.Stat(filepath.Join(workdir, "calls")); !os.IsNotExist(err) {
 				t.Fatalf("CLI launched during recovery: %v", err)
 			}
 			if data := history("4"); !strings.Contains(data, "lost question") || !strings.Contains(data, engine.CLIUnknownOutcome) {
@@ -216,10 +216,10 @@ rl.on("close", () => process.exit(0));
 				}
 				<-time.After(25 * time.Millisecond)
 			}
-			if calls, err := os.ReadFile(filepath.Join(project, "calls")); err != nil || string(calls) != "run\n" {
+			if calls, err := os.ReadFile(filepath.Join(workdir, "calls")); err != nil || string(calls) != "run\n" {
 				t.Fatalf("CLI launches=%q err=%v", calls, err)
 			}
-			prompt, err := os.ReadFile(filepath.Join(project, "prompt"))
+			prompt, err := os.ReadFile(filepath.Join(workdir, "prompt"))
 			if err != nil || strings.Count(string(prompt), "next question") != 1 || !strings.Contains(string(prompt), "previous reply") || strings.Count(string(prompt), "confirmed answer") != 1 || !strings.Contains(data, "previous question") {
 				t.Fatalf("handoff=%q history=%s err=%v", prompt, data, err)
 			}

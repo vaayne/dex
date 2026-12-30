@@ -233,12 +233,12 @@ func (s *ToolService) Create(ctx context.Context, c engine.TaskContext, p ToolPa
 	if inheritLocation {
 		saved.RunnerID, saved.Cwd = conv.RunnerID, conv.Cwd
 	}
-	resolve := s.prepareProject(ctx, c.BotID, input(s.service, conv), saved)
+	resolve := s.prepareWorkdir(ctx, c.BotID, input(s.service, conv), saved)
 	err = s.mutate(ctx, c, "create", func(local *Service, conv sqlc.Session) (any, error) {
 		if p.ID != "" || p.Name == nil || p.Prompt == nil || p.Schedule == nil || p.TimeZone == nil {
 			return nil, invalid("name, prompt, schedule and explicit timeZone are required")
 		}
-		local.resolveProject = resolve
+		local.resolveWorkdir = resolve
 		in := input(local, conv)
 		var inheritedRunnerID string
 		if p.RunnerID == nil && in.Session != "session" {
@@ -277,24 +277,24 @@ func (s *ToolService) Update(ctx context.Context, c engine.TaskContext, p ToolPa
 		return base
 	}
 	in := apply(s.service, saved.Input, saved.RunnerID)
-	resolve := s.prepareProject(ctx, c.BotID, in, sqlc.Automation{Cwd: saved.Cwd, RunnerID: saved.RunnerID})
+	resolve := s.prepareWorkdir(ctx, c.BotID, in, sqlc.Automation{Cwd: saved.Cwd, RunnerID: saved.RunnerID})
 	err = s.mutate(ctx, c, "update", func(local *Service, _ sqlc.Session) (any, error) {
 		a, err := local.Get(ctx, c.BotID, p.ID)
 		if err != nil {
 			return nil, err
 		}
 		in := apply(local, a.Input, a.RunnerID)
-		local.resolveProject = resolve
+		local.resolveWorkdir = resolve
 		a, err = local.Update(ctx, c.BotID, p.ID, in)
 		return toolView(a), err
 	}, &out)
 	return out, err
 }
 
-// prepareProject checks a changed cwd before the transaction, because the check can open a
+// prepareWorkdir checks a changed cwd before the transaction, because the check can open a
 // remote Runner and the transaction holds the writer lock. The transaction gets the result
 // only for the same Runner and path, so a concurrent change cannot save an unchecked path.
-func (s *ToolService) prepareProject(ctx context.Context, botID string, in Input, saved sqlc.Automation) func(context.Context, string, string, string) (string, error) {
+func (s *ToolService) prepareWorkdir(ctx context.Context, botID string, in Input, saved sqlc.Automation) func(context.Context, string, string, string) (string, error) {
 	resolved, checkErr := s.service.checkRunner(ctx, in.RunnerID, saved.RunnerID)
 	if checkErr != nil {
 		return func(_ context.Context, _, _, _ string) (string, error) {
@@ -309,7 +309,7 @@ func (s *ToolService) prepareProject(ctx context.Context, botID string, in Input
 	}
 	return func(_ context.Context, _, runnerID, path string) (string, error) {
 		if runnerID != effective || path != in.Cwd {
-			return "", invalid("the Runner or project changed during the call; try again")
+			return "", invalid("the Runner or working directory changed during the call; try again")
 		}
 		return cwd, nil
 	}

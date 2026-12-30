@@ -622,9 +622,9 @@ func TestUserChildUsesTargetBotRuntimeContext(t *testing.T) {
 		t.Fatalf("reload: %d %s", status, body)
 	}
 	parent := s.session("default")
-	project := t.TempDir()
-	writeSkill(t, filepath.Join(project, ".agents", "skills"), "parent-project-only", "description: Parent project marker")
-	s.d.must(t, http.MethodPut, fmt.Sprintf("/api/bots/default/sessions/%d/project", parent.id), map[string]string{"cwd": project}, nil)
+	workdir := t.TempDir()
+	writeSkill(t, filepath.Join(workdir, ".agents", "skills"), "parent-workdir-only", "description: Parent workdir marker")
+	s.d.must(t, http.MethodPut, fmt.Sprintf("/api/bots/default/sessions/%d/workdir", parent.id), map[string]string{"cwd": workdir}, nil)
 	s.d.must(t, http.MethodPut, fmt.Sprintf("/api/bots/default/sessions/%d/settings", parent.id), map[string]string{"provider": "faux", "modelId": "spawn", "thinkingLevel": "high"}, nil)
 	run := func(model, message string) string {
 		t.Helper()
@@ -638,7 +638,7 @@ func TestUserChildUsesTargetBotRuntimeContext(t *testing.T) {
 	if got := run("section", "agent-memory"); !strings.Contains(got, "B_ONLY_MEMORY_MARKER") || strings.Contains(got, "A_ONLY_MEMORY_MARKER") {
 		t.Errorf("memory: %s", got)
 	}
-	if got := run("section", "skills"); !strings.Contains(got, "b-only-skill") || strings.Contains(got, "a-only-skill") || strings.Contains(got, "parent-project-only") {
+	if got := run("section", "skills"); !strings.Contains(got, "b-only-skill") || strings.Contains(got, "a-only-skill") || strings.Contains(got, "parent-workdir-only") {
 		t.Errorf("skills: %s", got)
 	}
 	if got := run("section", "instructions"); !strings.Contains(got, "Instruction marker of Coder") {

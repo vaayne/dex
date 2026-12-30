@@ -11,13 +11,13 @@ For Plugin source files, permissions, hot reload, and data storage, read
 ## Skills
 
 Dex and Bot stores live on the control host. The Bot store overrides a
-same-name Dex skill; project skills in `<cwd>/.agents/skills` override both.
+same-name Dex skill; working directory skills in `<cwd>/.agents/skills` override both.
 The embedded Dex skill has a separate, read-only `builtin/dex/` path and
 cannot be shadowed. It is not a disk path.
 
 - Use `skill_list` and `skill_read` for managed skills. A managed path is
   `<dex|agent>/<name>/<file>`. Use `skill_write`, `skill_edit`, or `skill_delete`
-  to change these skills, and normal file tools for project skills. Start
+  to change these skills, and normal file tools for working directory skills. Start
   `SKILL.md` with YAML front matter: `description` is required; `name` defaults
   to the directory name.
 - Run installers in a temporary directory, review the content, then use

@@ -65,13 +65,13 @@ func (a *Bots) CLIHistory(ctx context.Context, ref Ref, before int64) (CLIHistor
 // the full active history.
 type CLIBindingStatus struct {
 	Resumable   bool
-	LastProject string
+	LastWorkdir string
 	HasContext  bool
 }
 
-// CLIBindingStatus matches CLIHistory.Since, LastProject, and HasContext while
+// CLIBindingStatus matches CLIHistory.Since, LastWorkdir, and HasContext while
 // scanning backwards only until the needed fields are resolved.
-func (a *Bots) CLIBindingStatus(ctx context.Context, ref Ref, seenInput int64, needProject bool) (CLIBindingStatus, error) {
+func (a *Bots) CLIBindingStatus(ctx context.Context, ref Ref, seenInput int64, needWorkdir bool) (CLIBindingStatus, error) {
 	if err := a.begin(ref.BotID); err != nil {
 		return CLIBindingStatus{}, err
 	}
@@ -106,7 +106,7 @@ func (a *Bots) CLIBindingStatus(ctx context.Context, ref Ref, seenInput int64, n
 		query.MinEntryID = head.Head
 	}
 	edits := make(map[durable.EntryID]durable.ContextEdit)
-	foundProject := false
+	foundWorkdir := false
 	var cursor durable.Cursor
 	limit := 16
 	for {
@@ -123,16 +123,16 @@ func (a *Bots) CLIBindingStatus(ctx context.Context, ref Ref, seenInput int64, n
 			if head != nil && e.Head != nil {
 				continue
 			}
-			if needProject && !foundProject && isDexInputEntry(e.Kind) {
+			if needWorkdir && !foundWorkdir && isDexInputEntry(e.Kind) {
 				if target := metadata(e.Data).CLI; target != nil {
-					status.LastProject = target.Cwd
-					foundProject = true
+					status.LastWorkdir = target.Cwd
+					foundWorkdir = true
 				}
 			}
 			if !status.HasContext && entryHasCLIContext(e, edits) {
 				status.HasContext = true
 			}
-			if status.HasContext && (!needProject || foundProject) {
+			if status.HasContext && (!needWorkdir || foundWorkdir) {
 				return status, nil
 			}
 		}
@@ -143,9 +143,9 @@ func (a *Bots) CLIBindingStatus(ctx context.Context, ref Ref, seenInput int64, n
 		limit = 64
 	}
 	if head != nil {
-		if needProject && !foundProject && isDexInputEntry(head.Kind) {
+		if needWorkdir && !foundWorkdir && isDexInputEntry(head.Kind) {
 			if target := metadata(head.Data).CLI; target != nil {
-				status.LastProject = target.Cwd
+				status.LastWorkdir = target.Cwd
 			}
 		}
 		if !status.HasContext && entryHasCLIContext(*head, edits) {
@@ -214,8 +214,8 @@ func (h CLIHistory) Since(seenInput int64) (CLIHistory, bool) {
 	return CLIHistory{}, false
 }
 
-// LastProject returns the last CLI project selection, before host canonicalization.
-func (h CLIHistory) LastProject() string {
+// LastWorkdir returns the last CLI workdir selection, before host canonicalization.
+func (h CLIHistory) LastWorkdir() string {
 	for _, entry := range slices.Backward(h.view.Entries) {
 		if isDexInputEntry(entry.Kind) {
 			if target := metadata(entry.Data).CLI; target != nil {

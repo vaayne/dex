@@ -104,7 +104,7 @@ type LastAutomationRunLocationRow struct {
 	Cwd      string `json:"cwd"`
 }
 
-// The Runner and project of the newest run in an Automation Session.
+// The Runner and working directory of the newest run in an Automation Session.
 func (q *Queries) LastAutomationRunLocation(ctx context.Context, sessionID int64) (LastAutomationRunLocationRow, error) {
 	row := q.db.QueryRowContext(ctx, lastAutomationRunLocation, sessionID)
 	var i LastAutomationRunLocationRow

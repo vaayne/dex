@@ -51,7 +51,7 @@ export function GeneralSettingsPage() {
           retry={() => void settings.refetch()}
         />
       ) : (
-        <Section title="Bot defaults" caption="Only new Bots inherit these models and workdir.">
+        <Section title="Bot defaults" caption="Only new Bots inherit these models.">
           <Panel>
             <ModelSettings settings={settings.data} global />
           </Panel>

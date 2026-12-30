@@ -205,7 +205,7 @@ func TestUserWorkspaceHelpersStageReadSyncAndListDirectories(t *testing.T) {
 		t.Fatalf("unmanaged file removed: %v", err)
 	}
 
-	// ListDirectories & ResolveProjectPath.
+	// ListDirectories & ResolveWorkdirPath.
 	for _, dir := range []string{"Zulu", "alpha/.git", "Beta", ".hidden"} {
 		if err := os.MkdirAll(filepath.Join(remoteHome, dir), 0o700); err != nil {
 			t.Fatal(err)
@@ -236,7 +236,7 @@ func TestUserWorkspaceHelpersStageReadSyncAndListDirectories(t *testing.T) {
 		t.Fatalf("unexpected remote listing: %+v", listing)
 	}
 	for _, bad := range []string{"relative", filepath.Join(remoteHome, "missing"), filepath.Join(remoteHome, "file")} {
-		if _, err := runner.ResolveProjectPath(t.Context(), h, bad); !errors.Is(err, runner.ErrInvalidPath) {
+		if _, err := runner.ResolveWorkdirPath(t.Context(), h, bad); !errors.Is(err, runner.ErrInvalidPath) {
 			t.Fatalf("bad path %q err=%v", bad, err)
 		}
 	}

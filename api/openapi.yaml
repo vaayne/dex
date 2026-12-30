@@ -2057,16 +2057,16 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
-  /api/bots/{botId}/projects:
+  /api/bots/{botId}/workdirs:
     parameters:
       - in: path
         name: botId
         required: true
         schema: { type: string }
     get:
-      operationId: listRecentProjects
+      operationId: listRecentWorkdirs
       description: >
-        Returns up to eight distinct project directories that exist on the selected Runner,
+        Returns up to eight distinct working directories that exist on the selected Runner,
         newest activity first.
       parameters:
         - in: query
@@ -2075,14 +2075,14 @@ paths:
           schema: { type: string }
       responses:
         "200":
-          description: Recent project paths for this bot.
+          description: Recent working directories for this bot.
           content:
             application/json:
               schema:
                 type: object
-                required: [projects]
+                required: [workdirs]
                 properties:
-                  projects:
+                  workdirs:
                     type: array
                     items: { type: string }
         "404": { $ref: "#/components/responses/Error" }
@@ -2119,7 +2119,7 @@ paths:
                 }
                 cwd: {
                   type: string,
-                  description: Optional project on the selected Runner.,
+                  description: Optional working directory on the selected Runner.,
                 }
       responses:
         "200":
@@ -2133,7 +2133,7 @@ paths:
         "409": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
-  /api/bots/{botId}/sessions/{sessionId}/project:
+  /api/bots/{botId}/sessions/{sessionId}/workdir:
     parameters:
       - in: path
         name: botId
@@ -2141,7 +2141,7 @@ paths:
         schema: { type: string }
       - $ref: "#/components/parameters/SessionId"
     put:
-      operationId: setSessionProject
+      operationId: setSessionWorkdir
       description: >
         Sets the directory for the next message. Bot Main, Project Main, other Web sessions,
         and child sessions accept the change. Read-only sessions return 403.
@@ -2167,7 +2167,7 @@ paths:
                 }
       responses:
         "200":
-          description: The session with its saved project directory.
+          description: The session with its saved working directory.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Session" }
@@ -2390,11 +2390,11 @@ paths:
         before, the history ends at entryId, which must be an answer that
         waits for no tool result. With before, it ends just before entryId;
         when nothing comes before it, the new Session is empty. The new Session
-        takes the model, thinking level and project of this session and does
+        takes the model, thinking level and working directory of this session and does
         not run. A running session contributes only its committed entries.
         Files on disk are not rolled back. With runnerId (local or a
         registered Runner ID), the new Session runs on that Runner. When that
-        moves the Session to another Runner, it has no project, and its
+        moves the Session to another Runner, it has no working directory, and its
         history ends with a notice that the user and the bot see. Files,
         background tasks, and queued input stay where they are. A new Session
         with no history gets no notice. Without runnerId, the new Session
@@ -7141,9 +7141,9 @@ components:
     SkillScope:
       type: string
       description: >
-        A file level, or project for .agents/skills under the bot workspace. The
-        prompt reads the project level under the session's cwd.
-      enum: [dex, agent, project]
+        A file level, or workdir for .agents/skills under the bot workspace. The
+        prompt reads the workdir level under the session's cwd.
+      enum: [dex, agent, workdir]
 
     Skill:
       type: object

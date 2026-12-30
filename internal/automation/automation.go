@@ -102,13 +102,13 @@ type Service struct {
 	// probe opens the SSH Runner before the run starts; nil skips the check.
 	probe  func(ctx context.Context, botID, runnerID string) error
 	status func(ctx context.Context, botID, runnerID string) string
-	// resolveProject checks a project path on a Runner of the bot, which can be remote.
-	resolveProject func(ctx context.Context, botID, runnerID, path string) (string, error)
+	// resolveWorkdir checks a working directory path on a Runner of the bot, which can be remote.
+	resolveWorkdir func(ctx context.Context, botID, runnerID, path string) (string, error)
 }
 
-// ConfigureProjects sets the check of a project path on the Runner that runs the Automation.
-func (s *Service) ConfigureProjects(resolve func(ctx context.Context, botID, runnerID, path string) (string, error)) {
-	s.resolveProject = resolve
+// ConfigureWorkdirs sets the check of a working directory path on the Runner that runs the Automation.
+func (s *Service) ConfigureWorkdirs(resolve func(ctx context.Context, botID, runnerID, path string) (string, error)) {
+	s.resolveWorkdir = resolve
 }
 
 // ConfigureProbe sets the check that an SSH Runner is reachable before a run. A run on an
@@ -359,7 +359,7 @@ func (s *Service) checkedLocation(ctx context.Context, botID string, in Input, s
 	if in.Cwd == saved.Cwd && id == saved.RunnerID {
 		return id, in.Cwd, nil
 	}
-	cwd, err := s.resolveProject(ctx, botID, id, in.Cwd)
+	cwd, err := s.resolveWorkdir(ctx, botID, id, in.Cwd)
 	if errors.Is(err, runner.ErrInvalidPath) {
 		return "", "", fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
@@ -639,23 +639,23 @@ func (s *Service) admit(ctx context.Context, input session.AutomationInput, due 
 // Preflight performs network I/O outside the input transaction. Never open a
 // Outbound Machine here: that would start the run's work.
 func (s *Service) preflight(ctx context.Context, row sqlc.Automation) (session.AutomationInput, error) {
-	_, project, skip, err := session.ResolveAutomation(ctx, s.q, row)
-	target := session.AutomationInput{Expected: row, Target: project, Skip: skip}
+	_, workdir, skip, err := session.ResolveAutomation(ctx, s.q, row)
+	target := session.AutomationInput{Expected: row, Target: workdir, Skip: skip}
 	if err != nil || skip != "" {
 		return target, err
 	}
-	if project.Kind == runner.KindSSH && s.probe != nil {
-		if err := s.probe(ctx, row.BotID, project.RunnerID); err != nil {
+	if workdir.Kind == runner.KindSSH && s.probe != nil {
+		if err := s.probe(ctx, row.BotID, workdir.RunnerID); err != nil {
 			// Never store host details or credentials from a probe error.
 			if ctx.Err() != nil {
 				return session.AutomationInput{}, ctx.Err()
 			}
-			target.Skip = session.RoutineUnavailableRunner(project.Name)
+			target.Skip = session.RoutineUnavailableRunner(workdir.Name)
 			return target, nil
 		}
 	}
-	if row.Session == "session" && s.status != nil && s.status(ctx, row.BotID, project.RunnerID) != "available" {
-		target.Skip = session.RoutineUnavailableRunner(project.RunnerID)
+	if row.Session == "session" && s.status != nil && s.status(ctx, row.BotID, workdir.RunnerID) != "available" {
+		target.Skip = session.RoutineUnavailableRunner(workdir.RunnerID)
 	}
 	return target, nil
 }

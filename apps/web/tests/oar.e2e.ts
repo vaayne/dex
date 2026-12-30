@@ -75,11 +75,11 @@ test("the owner runs an OAR model in one session", async ({ app, browser, screen
     const location = screen.getByRole("button", "Session location", { exact: true });
     const locationDialog = screen.getByRole("dialog", "Session location", { exact: true });
     await location.tap();
-    const project = locationDialog.getByRole("region", "Project directory");
-    const directory = project.getByRole("textbox", "Directory path");
+    const workdir = locationDialog.getByRole("region", "Working directory");
+    const directory = workdir.getByRole("textbox", "Directory path");
     await directory.fill(dir);
     await directory.press("Enter");
-    await expect(project.getByText("No subdirectories")).toBeVisible();
+    await expect(workdir.getByText("No subdirectories")).toBeVisible();
     await locationDialog.getByRole("button", "Apply").tap();
     await expect(locationDialog).toHaveCount(0);
     const picker = screen.getByRole("button", "Set model");

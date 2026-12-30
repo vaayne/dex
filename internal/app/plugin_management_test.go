@@ -93,10 +93,10 @@ func TestUserManagesPluginDataFromConnectedCLI(t *testing.T) {
 	t.Parallel()
 	d := startDex(t, t.TempDir(), "")
 	registerCLIProvider(t, d)
-	project := t.TempDir()
-	release := holdCLIMCP(t, project)
-	finish := cliToolListTurn(t, d, "Web")(cliProviderID, "default", project)
-	client := connectCLIMCP(t, awaitCLIMCP(t, project))
+	workdir := t.TempDir()
+	release := holdCLIMCP(t, workdir)
+	finish := cliToolListTurn(t, d, "Web")(cliProviderID, "default", workdir)
+	client := connectCLIMCP(t, awaitCLIMCP(t, workdir))
 
 	// Given an installed Plugin that has no Tool grant.
 	call := func(name string, args map[string]any, want ...string) {
@@ -137,17 +137,17 @@ func TestUserAutomationCannotDiscoverOrCallPluginManagement(t *testing.T) {
 	t.Parallel()
 	d := startDex(t, t.TempDir(), "")
 	registerCLIProvider(t, d)
-	project := t.TempDir()
-	release := holdCLIMCP(t, project)
+	workdir := t.TempDir()
+	release := holdCLIMCP(t, workdir)
 	start := cliToolListTurn(t, d, "Automation")
 
 	// Given an Automation run with no Owner input, neither runtime offers plugin management.
-	native := start("faux", "all-tools", project)()
+	native := start("faux", "all-tools", workdir)()
 	if strings.Contains(native, "plugin_list") || strings.Contains(native, "plugin_data_write") {
 		t.Fatalf("Automation sees plugin management tools: %s", native)
 	}
-	finish := start(cliProviderID, "default", project)
-	client := connectCLIMCP(t, awaitCLIMCP(t, project))
+	finish := start(cliProviderID, "default", workdir)
+	client := connectCLIMCP(t, awaitCLIMCP(t, workdir))
 	search := callCLIMeta(t, client, "tool_search", map[string]any{"query": "plugin_data_write"})
 	for _, entry := range search.Content {
 		if result, ok := entry.(*mcp.TextContent); ok && strings.HasPrefix(result.Text, "plugin_data_write\n") {

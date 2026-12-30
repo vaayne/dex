@@ -95,7 +95,17 @@ func monitorCaller(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, k
 	if !activeMonitorTarget(conv) {
 		return conv, source, nil, errMonitorTarget
 	}
-	return conv, source, nil, CheckToolWrite(ctx, q, conv, source)
+	if err := CheckWorkWrite(ctx, q, conv, source); err != nil {
+		return conv, source, nil, err
+	}
+	if kind == "process" {
+		target, err := workdirTarget(ctx, q, conv)
+		if err != nil {
+			return conv, source, nil, err
+		}
+		conv.RunnerID, conv.Cwd = target.RunnerID, target.Cwd
+	}
+	return conv, source, nil, nil
 }
 
 func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a MonitorSetArgs) (MonitorInfo, error) {
@@ -278,16 +288,16 @@ func (s *Service) registerMonitor(ctx context.Context, q *sqlc.Queries, ledger *
 	if err != nil {
 		return MonitorInfo{}, err
 	}
-	projectTarget, err := monitorProject(ctx, q, conv)
+	target, err := monitorWorkdir(ctx, q, conv)
 	if err != nil {
 		return MonitorInfo{}, err
 	}
-	if project, ok := engine.CLIProjectForTool(ctx); params.Command != "" && ok {
+	if workdir, ok := engine.CLIWorkdirForTool(ctx); params.Command != "" && ok {
 		// Persist the session selection for the normal check at fire time.
 		// An alias is not an exact match for the pinned directory.
-		sameProject := projectTarget.RunnerID == project.RunnerID && (projectTarget.Cwd == project.Cwd || projectTarget.Cwd == "" && project.DefaultWorkspace)
-		if !sameProject {
-			return MonitorInfo{}, errors.New("monitor check target does not match this CLI turn; select the canonical project path and set the check in the next turn")
+		sameWorkdir := target.RunnerID == workdir.RunnerID && (target.Cwd == workdir.Cwd || target.Cwd == "" && workdir.DefaultWorkspace)
+		if !sameWorkdir {
+			return MonitorInfo{}, errors.New("monitor check target does not match this CLI turn; select the canonical working directory path and set the check in the next turn")
 		}
 	}
 	if err := checkMonitorCapacity(ctx, q, conv.ID); err != nil {
@@ -295,8 +305,8 @@ func (s *Service) registerMonitor(ctx context.Context, q *sqlc.Queries, ledger *
 	}
 	params.ID, params.BotID, params.SessionID = uuid.NewV7().String(), conv.BotID, conv.ID
 	params.SourceSubmissionID, params.RootRequestID, params.ChainDepth = source.ID, rootRequestID, chainDepth
-	params.TargetExecutionID, params.TargetRunnerID = conv.ExecutionID.Int64, projectTarget.RunnerID
-	params.TargetRunnerRevision, params.TargetCwd = projectTarget.Revision, projectTarget.Cwd
+	params.TargetExecutionID, params.TargetRunnerID = conv.ExecutionID.Int64, target.RunnerID
+	params.TargetRunnerRevision, params.TargetCwd = target.Revision, target.Cwd
 	params.UpdatedAt = params.CreatedAt
 	created, err := q.CreateMonitor(ctx, params)
 	if err != nil {
@@ -331,7 +341,7 @@ func (s *Service) ToolMonitorList(ctx context.Context, r engine.TaskContext) ([]
 }
 
 func (s *Service) ToolMonitorStop(ctx context.Context, r engine.TaskContext, id string) (MonitorInfo, error) {
-	conv, _, err := liveToolSource(ctx, s.q, r)
+	conv, _, err := liveWorkSource(ctx, s.q, r)
 	if err != nil {
 		return MonitorInfo{}, err
 	}
@@ -536,12 +546,8 @@ func activeMonitorTarget(c sqlc.Session) bool {
 	return c.ExecutionID.Valid && c.AbortPending == 0
 }
 
-func monitorProject(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (ScheduledProject, error) {
-	_, err := q.GetBot(ctx, c.BotID)
-	var p ScheduledProject
-	if err == nil {
-		p, err = scheduledProject(ctx, q, c.RunnerID, c.Cwd)
-	}
+func monitorWorkdir(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (ScheduledWorkdir, error) {
+	p, err := workdirTarget(ctx, q, c)
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, errMonitorTarget
 	}
@@ -559,11 +565,12 @@ func monitorTarget(ctx context.Context, q *sqlc.Queries, row sqlc.Monitor) (sqlc
 	if !activeMonitorTarget(c) {
 		return c, errMonitorTarget
 	}
-	project, err := monitorProject(ctx, q, c)
+	workdir, err := monitorWorkdir(ctx, q, c)
 	if err != nil {
 		return c, err
 	}
-	if row.TargetExecutionID != 0 && (c.ExecutionID.Int64 != row.TargetExecutionID || project.Cwd != row.TargetCwd || project.RunnerID != row.TargetRunnerID || project.Revision != row.TargetRunnerRevision) {
+	c.Cwd = workdir.Cwd
+	if row.TargetExecutionID != 0 && (c.ExecutionID.Int64 != row.TargetExecutionID || workdir.Cwd != row.TargetCwd || workdir.RunnerID != row.TargetRunnerID || workdir.Revision != row.TargetRunnerRevision) {
 		return c, errMonitorTarget
 	}
 	if scoped, err := deliveryScope(ctx, q, c, row.SourceSubmissionID); err != nil {

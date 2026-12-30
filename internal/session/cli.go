@@ -456,7 +456,7 @@ func (s *Service) CLIDetails(ctx context.Context, c Session, botID string) (repo
 	if !status.Resumable {
 		report = nil
 	}
-	return report, (!sameTarget || c.Cwd != status.LastProject || !c.Busy && !status.Resumable) && status.HasContext, binding.ProviderID
+	return report, (!sameTarget || c.Cwd != status.LastWorkdir || !c.Busy && !status.Resumable) && status.HasContext, binding.ProviderID
 }
 
 func matchesCLIBinding(binding sqlc.CliBinding, target engine.CLITarget, pin engine.CLIBinding, provider sqlc.Provider) bool {

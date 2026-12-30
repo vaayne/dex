@@ -8,6 +8,7 @@ import (
 	"uuid"
 
 	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/bot"
 )
 
 func TestUserAnswersQuestionsInIndependentTaskSessions(t *testing.T) {
@@ -15,11 +16,13 @@ func TestUserAnswersQuestionsInIndependentTaskSessions(t *testing.T) {
 	d := startDex(t, t.TempDir(), "")
 	d.setModel(t, "tool")
 	const tasks = "/api/tasks"
+	var p bot.Project
+	d.must(t, "POST", "/api/projects", map[string]string{"name": "Atlas"}, &p, 201)
 
-	ask := func(title string, text string) (api.TaskSummary, string) {
+	ask := func(title, text, projectID string) (api.TaskSummary, string) {
 		t.Helper()
 		var task api.TaskSummary
-		d.must(t, http.MethodPost, tasks, map[string]string{"assigneeBotId": "default", "title": title, "status": "in_progress"}, &task, http.StatusCreated)
+		d.must(t, http.MethodPost, tasks, map[string]string{"projectId": projectID, "assigneeBotId": "default", "title": title, "status": "in_progress"}, &task, http.StatusCreated)
 		path := fmt.Sprintf("/api/bots/default/sessions/%d/messages", *task.ResponsibleSessionId)
 		prompt := "ask_user " + taskJSON(t, map[string]any{"question": text, "options": []string{"Yes", "No"}})
 		d.must(t, http.MethodPost, path, map[string]string{"id": uuid.NewV7().String(), "text": prompt}, nil, http.StatusAccepted)
@@ -37,9 +40,9 @@ func TestUserAnswersQuestionsInIndependentTaskSessions(t *testing.T) {
 		return task, q.Id
 	}
 
-	first, firstQuestion := ask("First", "First choice?")
-	second, secondQuestion := ask("Second", "Second choice?")
-	third, thirdQuestion := ask("Third", "Third choice?")
+	first, firstQuestion := ask("First", "First choice?", "")
+	second, secondQuestion := ask("Second", "Second choice?", p.ID)
+	third, thirdQuestion := ask("Third", "Third choice?", "")
 	chat := *second.ResponsibleSessionId
 	d.awaitIdle(t, chat)
 

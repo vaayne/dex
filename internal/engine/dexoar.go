@@ -619,7 +619,7 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 
 	if fresh && handle.sessionID != "" {
 		if err := h.SetExternalID(ctx, handle.sessionID); err != nil {
-			return "", "Could not save the OAR session. Check the project before retrying"
+			return "", "Could not save the OAR session. Check the working directory before retrying"
 		}
 	}
 	run.rootSession = handle.sessionID

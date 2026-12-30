@@ -131,7 +131,7 @@ See [Tasks](tasks.md) for Task access control and Event routing, and
 ## Agent loop and extensions
 
 Around the core harness loop sit Dex's extension and file pipelines:
-three-tier Skills (Global, Bot Git, and Project `cwd`), outbound MCP servers,
+three-tier Skills (Global, Bot Git, and working directory), outbound MCP servers,
 Event and Tool Plugins, Vault and 1Password secrets, inbound uploads and
 optional STT transcription, and Artifacts from `notify_user`.
 
@@ -205,7 +205,7 @@ workdir through `runner_*` tools. For default OAR providers (`dex-oar`, `oar`,
 or empty command), Dex and `dex-agent` supervise an embedded stdio JSON-RPC 2.0
 daemon built on `@botiverse/oar` (requiring Node.js 24+), reuse warm session
 handles across turns, and add replies to the native transcript. On a Machine,
-Dex checks the host key, project path, and `dex-oar` capability (or
+Dex checks the host key, working directory, and `dex-oar` capability (or
 `spawn-once` for custom executable paths). Dex records the native ID from the
 first OAR event. The next turn waits for cleanup. See
 [OAR CLI providers](sessions.md#oar-cli-providers).
@@ -264,6 +264,29 @@ grants are age ciphertext in the `vault_entries` table. The key is
 `<data dir>/vault/identity.txt`, so a database backup alone grants nothing, and
 a restore needs the original identity. Treat shared memory as input data. A poisoned memory entry can reach
 later Sessions; Git history records the edits.
+
+## Upgrade to Projects
+
+1. Stop Dex and all other writers. Keep the previous binary. Make a protected
+   copy of the complete data directory, including the vault identity, Bot
+   homes and SQLite sidecar files. Verify the copy before you start Dex.
+   Back up external working directories separately.
+2. Start the new binary with the same data directory. Dex migrates
+   `control.sqlite` on open. Existing Sessions, Tasks and Automations keep
+   their IDs and have no Project. A directory cannot identify a Project.
+   Sessions and independent Automations without a saved Runner keep the
+   applicable Bot location before Dex drops the Bot location columns.
+   Schedules that target a Session use that Session's location.
+3. Check a historical conversation, a Task key and an Automation run against
+   the backup. Check the Runner and directory before you resume work.
+   On a new installation, Dex is available for direct chat. The first
+   Project creates Coordinator and a separate Project Main. A Project does
+   not grant access to another Bot's files or tools.
+
+For recovery, stop Dex. Keep the upgraded directory separate for diagnosis.
+Restore the complete copy to the original path with its original permissions.
+Start the previous binary and repeat the history checks. A restore excludes
+writes after the backup. Do not run the old binary on the upgraded database.
 
 ## Subsystems
 

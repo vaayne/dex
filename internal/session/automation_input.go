@@ -45,7 +45,7 @@ func RoutineRemovedRunner(id string) string {
 type AutomationInput struct {
 	Expected sqlc.Automation
 	Run      sqlc.CreateAutomationRunParams
-	Target   ScheduledProject
+	Target   ScheduledWorkdir
 	Skip     string
 }
 
@@ -89,44 +89,44 @@ func AutomationTarget(ctx context.Context, q *sqlc.Queries, botID string, projec
 
 // ResolveAutomation checks the same target before the probe and under the
 // input writer. Only this Automation's work counts as overlap on a shared Session.
-func ResolveAutomation(ctx context.Context, q *sqlc.Queries, row sqlc.Automation) (sqlc.Session, ScheduledProject, string, error) {
+func ResolveAutomation(ctx context.Context, q *sqlc.Queries, row sqlc.Automation) (sqlc.Session, ScheduledWorkdir, string, error) {
 	var conv sqlc.Session
-	var project ScheduledProject
+	var workdir ScheduledWorkdir
 
 	bot, err := q.GetBot(ctx, row.BotID)
 	if err != nil {
-		return conv, project, "", err
+		return conv, workdir, "", err
 	}
 	runnerID, cwd := row.RunnerID, row.Cwd
 	if row.Session == "session" {
 		conv, err = AutomationTarget(ctx, q, row.BotID, row.ProjectID, row.TargetSessionID)
 		if errors.Is(err, ErrAutomationTarget) {
-			return conv, project, routineSkipTargetSession, nil
+			return conv, workdir, routineSkipTargetSession, nil
 		}
 		if err != nil {
-			return conv, project, "", err
+			return conv, workdir, "", err
 		}
 		runnerID, cwd = conv.RunnerID, conv.Cwd
 	}
 	busy, err := q.CountBoundAutomationPending(ctx, row.ID)
 	if err != nil {
-		return conv, project, "", err
+		return conv, workdir, "", err
 	}
 	if busy > 0 {
-		return conv, project, RoutineSkipBusy, nil
+		return conv, workdir, RoutineSkipBusy, nil
 	}
 	if bot.ModelID == "" && conv.ModelID == "" {
-		return conv, project, RoutineSkipNoModel, nil
+		return conv, workdir, RoutineSkipNoModel, nil
 	}
 	runnerID, cwd, err = AutomationLocation(ctx, q, row.ProjectID.String, runnerID, cwd)
 	if err != nil {
-		return conv, project, "", err
+		return conv, workdir, "", err
 	}
-	project, err = scheduledProject(ctx, q, runnerID, cwd)
+	workdir, err = scheduledWorkdir(ctx, q, runnerID, cwd)
 	if errors.Is(err, sql.ErrNoRows) {
-		return conv, project, RoutineRemovedRunner(project.RunnerID), nil
+		return conv, workdir, RoutineRemovedRunner(workdir.RunnerID), nil
 	}
-	return conv, project, "", err
+	return conv, workdir, "", err
 }
 
 // AutomationLocation resolves defaults without storing them as overrides.
@@ -260,16 +260,16 @@ func StoreAutomationInput(ctx context.Context, q *sqlc.Queries, in AutomationInp
 	in.Run.AutomationID = current.ID
 	var conv sqlc.Session
 	if in.Skip != RoutineSkipMissed {
-		var project ScheduledProject
+		var workdir ScheduledWorkdir
 		var skip string
-		conv, project, skip, err = ResolveAutomation(ctx, q, current)
+		conv, workdir, skip, err = ResolveAutomation(ctx, q, current)
 		if err != nil {
 			return AutomationInputResult{}, err
 		}
 		if skip != "" {
 			in.Skip = skip
-		} else if project != in.Target {
-			return AutomationInputResult{}, fmt.Errorf("%w: the Automation project or Runner changed during its check; run it again", engine.ErrBusy)
+		} else if workdir != in.Target {
+			return AutomationInputResult{}, fmt.Errorf("%w: the Automation working directory or Runner changed during its check; run it again", engine.ErrBusy)
 		}
 	}
 	if in.Skip != "" {

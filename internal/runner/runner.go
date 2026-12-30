@@ -26,8 +26,8 @@ func IsRegisteredKind(kind Kind) bool {
 	return kind == KindSSH || kind == KindRunner
 }
 
-// ErrInvalidPath is returned when a requested project or directory path fails validation.
-var ErrInvalidPath = errors.New("invalid project directory")
+// ErrInvalidPath is returned when a requested directory path fails validation.
+var ErrInvalidPath = errors.New("invalid working directory")
 
 // ErrInvalidConfig is returned when an execution environment configuration is invalid.
 var ErrInvalidConfig = errors.New("invalid execution environment configuration")

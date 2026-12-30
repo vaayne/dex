@@ -2501,10 +2501,10 @@ export type BotIntegrations = {
 export type IntegrationScope = 'dex' | 'agent';
 
 /**
- * A file level, or project for .agents/skills under the bot workspace. The prompt reads the project level under the session's cwd.
+ * A file level, or workdir for .agents/skills under the bot workspace. The prompt reads the workdir level under the session's cwd.
  *
  */
-export type SkillScope = 'dex' | 'agent' | 'project';
+export type SkillScope = 'dex' | 'agent' | 'workdir';
 
 export type Skill = {
     name: string;
@@ -6520,7 +6520,7 @@ export type ListDirectoriesResponses = {
 
 export type ListDirectoriesResponse = ListDirectoriesResponses[keyof ListDirectoriesResponses];
 
-export type ListRecentProjectsData = {
+export type ListRecentWorkdirsData = {
     body?: never;
     path: {
         botId: string;
@@ -6531,10 +6531,10 @@ export type ListRecentProjectsData = {
          */
         runnerId?: string;
     };
-    url: '/api/bots/{botId}/projects';
+    url: '/api/bots/{botId}/workdirs';
 };
 
-export type ListRecentProjectsErrors = {
+export type ListRecentWorkdirsErrors = {
     /**
      * The request failed.
      */
@@ -6545,18 +6545,18 @@ export type ListRecentProjectsErrors = {
     default: Error;
 };
 
-export type ListRecentProjectsError = ListRecentProjectsErrors[keyof ListRecentProjectsErrors];
+export type ListRecentWorkdirsError = ListRecentWorkdirsErrors[keyof ListRecentWorkdirsErrors];
 
-export type ListRecentProjectsResponses = {
+export type ListRecentWorkdirsResponses = {
     /**
-     * Recent project paths for this bot.
+     * Recent working directories for this bot.
      */
     200: {
-        projects: Array<string>;
+        workdirs: Array<string>;
     };
 };
 
-export type ListRecentProjectsResponse = ListRecentProjectsResponses[keyof ListRecentProjectsResponses];
+export type ListRecentWorkdirsResponse = ListRecentWorkdirsResponses[keyof ListRecentWorkdirsResponses];
 
 export type SetSessionRunnerData = {
     body: {
@@ -6566,7 +6566,7 @@ export type SetSessionRunnerData = {
          */
         expectedEffectiveRunnerId?: string;
         /**
-         * Optional project on the selected Runner.
+         * Optional working directory on the selected Runner.
          */
         cwd?: string;
     };
@@ -6612,7 +6612,7 @@ export type SetSessionRunnerResponses = {
 
 export type SetSessionRunnerResponse = SetSessionRunnerResponses[keyof SetSessionRunnerResponses];
 
-export type SetSessionProjectData = {
+export type SetSessionWorkdirData = {
     body: {
         cwd: string;
         /**
@@ -6629,10 +6629,10 @@ export type SetSessionProjectData = {
         sessionId: number;
     };
     query?: never;
-    url: '/api/bots/{botId}/sessions/{sessionId}/project';
+    url: '/api/bots/{botId}/sessions/{sessionId}/workdir';
 };
 
-export type SetSessionProjectErrors = {
+export type SetSessionWorkdirErrors = {
     /**
      * The request failed.
      */
@@ -6655,16 +6655,16 @@ export type SetSessionProjectErrors = {
     default: Error;
 };
 
-export type SetSessionProjectError = SetSessionProjectErrors[keyof SetSessionProjectErrors];
+export type SetSessionWorkdirError = SetSessionWorkdirErrors[keyof SetSessionWorkdirErrors];
 
-export type SetSessionProjectResponses = {
+export type SetSessionWorkdirResponses = {
     /**
-     * The session with its saved project directory.
+     * The session with its saved working directory.
      */
     200: Session;
 };
 
-export type SetSessionProjectResponse = SetSessionProjectResponses[keyof SetSessionProjectResponses];
+export type SetSessionWorkdirResponse = SetSessionWorkdirResponses[keyof SetSessionWorkdirResponses];
 
 export type PatchSessionSettingsData = {
     body: SessionSettingsInput;

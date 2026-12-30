@@ -27,7 +27,7 @@ func TestUserSeesWhenEachComposerCanChangeRunners(t *testing.T) {
 			t.Fatalf("new session %d must permit Runner selection", initial.ID)
 		}
 		cwd := t.TempDir()
-		d.must(t, http.MethodPut, path+"/project", map[string]string{"cwd": cwd}, nil, http.StatusOK)
+		d.must(t, http.MethodPut, path+"/workdir", map[string]string{"cwd": cwd}, nil, http.StatusOK)
 		// When the owner sends a message, the editable capability follows the persisted input.
 		d.must(t, http.MethodPost, path+"/messages", map[string]string{"id": uuid.NewV7().String(), "text": "Runner is now set"}, nil, http.StatusAccepted)
 		var updated options

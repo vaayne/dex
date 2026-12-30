@@ -41,17 +41,17 @@ func TestUserUpdatesSessionOverridesWithinItsScope(t *testing.T) {
 		}
 	}
 	update(id, map[string]string{}, "supply at least one")
-	// When the Session changes model and project settings, the API reports the overrides.
+	// When the Session changes model and workdir settings, the API reports the overrides.
 	update(id, map[string]string{"provider": "faux", "modelId": "tool", "thinkingLevel": "high", "cwd": dir}, "", `"provider":"faux"`, `"modelId":"tool"`, `"thinkingLevel":"high"`)
 	assertSettings(id, session.Settings{Provider: "faux", ModelID: "tool", ThinkingLevel: "high"})
 	update(id, map[string]string{"modelId": "missing", "cwd": ""}, "no model")
-	assertProject(t, d, id, dir)
+	assertWorkdir(t, d, id, dir)
 	update(id, map[string]string{"modelId": "tool-report-fail"}, "", `"provider":"faux"`, `"modelId":"tool-report-fail"`, `"thinkingLevel":""`)
 	assertSettings(id, session.Settings{Provider: "faux", ModelID: "tool-report-fail"})
-	assertProject(t, d, id, dir)
+	assertWorkdir(t, d, id, dir)
 	update(id, map[string]string{"provider": "", "modelId": "", "thinkingLevel": "", "cwd": ""}, "", `"provider":"faux"`, `"modelId":"tool"`)
 	assertSettings(id, session.Settings{})
-	assertProject(t, d, id, "")
+	assertWorkdir(t, d, id, "")
 
 	// Then only the current Session, its direct child, or a managed delivery can change.
 	var child session.Ref
@@ -61,15 +61,15 @@ func TestUserUpdatesSessionOverridesWithinItsScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertProject(t, d, childID, dir)
+	assertWorkdir(t, d, childID, dir)
 	other := d.newSession(t).ID
 	update(id, map[string]string{"session": fmt.Sprint(other), "cwd": dir}, "not found")
-	assertProject(t, d, other, "")
+	assertWorkdir(t, d, other, "")
 
 	main := d.mainSession(t)
 	var task tasktools.TaskInfo
 	taskToolJSON(t, d, main, "task_new", map[string]string{"title": "Delivery", "status": "in_progress"}, &task)
 	update(id, map[string]string{"session": fmt.Sprint(task.ResponsibleSessionID), "cwd": dir}, "not found")
 	update(main, map[string]string{"session": fmt.Sprint(task.ResponsibleSessionID), "cwd": dir}, "")
-	assertProject(t, d, task.ResponsibleSessionID, dir)
+	assertWorkdir(t, d, task.ResponsibleSessionID, dir)
 }

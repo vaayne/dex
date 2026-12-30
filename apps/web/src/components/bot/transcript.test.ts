@@ -606,7 +606,7 @@ test("expanded edit arguments omit the path and values already shown as a diff",
     name: "edit",
     args: {
       kind: "edit",
-      path: "/project/file",
+      path: "/workdir/file",
       line: 17,
       oldText: "before",
       newText: "after",
@@ -618,7 +618,7 @@ test("expanded edit arguments omit the path and values already shown as a diff",
     const html = renderToStaticMarkup(createElement(ToolDetails, { tool: step }));
 
     expect(html).toContain("note: &quot;reason&quot;");
-    expect(html).toContain("/project/file</p>");
+    expect(html).toContain("/workdir/file</p>");
     expect(html).toContain('aria-label="Diff"');
     expect(html).not.toMatch(/path:|oldText:|newText:/);
   }
@@ -1270,7 +1270,8 @@ test("a lost CLI result asks for inspection and never offers a retry", async () 
       kind: "error",
       id: "e",
       failure: "model_error",
-      reason: "provider: CLI prompt outcome is unknown. Check the project before sending a new message.",
+      reason:
+        "provider: CLI prompt outcome is unknown. Check the working directory before sending a new message.",
     },
   ];
 
@@ -1278,7 +1279,7 @@ test("a lost CLI result asks for inspection and never offers a retry", async () 
     createElement(Transcript, { sessionId: 1, items, running: false, retry: () => {}, canRetry: true }),
   );
 
-  expect(html).toContain("CLI result unknown. Check the project before sending a new message.");
+  expect(html).toContain("CLI result unknown. Check the working directory before sending a new message.");
   expect(html).not.toContain(">Retry</button>");
   expect(html).not.toContain("provider:");
 });

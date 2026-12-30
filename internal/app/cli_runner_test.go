@@ -56,7 +56,7 @@ func machineCLI(t *testing.T) *dex {
 	return d
 }
 
-func newMachineCLISession(t *testing.T, d *dex, runnerID, project string) int64 {
+func newMachineCLISession(t *testing.T, d *dex, runnerID, workdir string) int64 {
 	t.Helper()
 	id := d.newSession(t).ID
 	path := fmt.Sprintf("/api/bots/default/sessions/%d", id)
@@ -64,8 +64,8 @@ func newMachineCLISession(t *testing.T, d *dex, runnerID, project string) int64 
 		d.must(t, http.MethodPut, path+"/runner", map[string]string{"runnerId": runnerID}, nil)
 	}
 	d.must(t, http.MethodPut, path+"/settings", map[string]string{"provider": cliProviderID, "modelId": "default"}, nil)
-	if project != "" {
-		d.must(t, http.MethodPut, path+"/project", map[string]string{"cwd": project}, nil)
+	if workdir != "" {
+		d.must(t, http.MethodPut, path+"/workdir", map[string]string{"cwd": workdir}, nil)
 	}
 	return id
 }
@@ -315,9 +315,9 @@ func TestUserRecoversAfterOARDisconnect(t *testing.T) {
 	configureMachineDexOAR(t, m, nil)
 	m.connect(d)
 	saveMachineCLI(t, d, m, machineCLIInput(m))
-	project := t.TempDir()
-	id := newMachineCLISession(t, d, m.envID, project)
-	holdCLIMCP(t, project)
+	workdir := t.TempDir()
+	id := newMachineCLISession(t, d, m.envID, workdir)
+	holdCLIMCP(t, workdir)
 	watch := d.watch(t, id)
 	request := d.send(t, id, "interrupted")
 	watch.until(t, "accepted CLI input", func(tr *transcript) bool { return tr.cliPhase == "waiting_model" })
@@ -344,10 +344,10 @@ func TestUserRecoversAfterOARDisconnect(t *testing.T) {
 	d.waitSettled(t, id)
 	d.must(t, http.MethodPost, sessionPath(id, "messages"), map[string]string{"id": request, "text": "interrupted"}, nil, http.StatusAccepted)
 	d.waitSettled(t, id)
-	if log := waitTaskFile(t, filepath.Join(project, "cli-prompts")); log != "interrupted\n" {
+	if log := waitTaskFile(t, filepath.Join(workdir, "cli-prompts")); log != "interrupted\n" {
 		t.Fatalf("replayed input: %q", log)
 	}
-	if err := os.Remove(filepath.Join(project, "cli-capture-mcp")); err != nil {
+	if err := os.Remove(filepath.Join(workdir, "cli-capture-mcp")); err != nil {
 		t.Fatal(err)
 	}
 	next := d.send(t, id, "continue")
@@ -388,10 +388,10 @@ func TestUserResumesWhenRunnerDisconnectsBeforeCLIInput(t *testing.T) {
 			}
 			m.connect(d)
 			saveMachineCLI(t, d, m, machineCLIInput(m))
-			project := t.TempDir()
-			id := newMachineCLISession(t, d, m.envID, project)
+			workdir := t.TempDir()
+			id := newMachineCLISession(t, d, m.envID, workdir)
 			request := d.send(t, id, "once")
-			waitTaskFile(t, filepath.Join(project, "opening"))
+			waitTaskFile(t, filepath.Join(workdir, "opening"))
 			m.disconnect()
 			m.waitOnline(d, false)
 			conn := sessionDB(t, d)
@@ -410,11 +410,11 @@ func TestUserResumesWhenRunnerDisconnectsBeforeCLIInput(t *testing.T) {
 			}
 			switch action {
 			case "flap":
-				if err := os.Remove(filepath.Join(project, "opening")); err != nil {
+				if err := os.Remove(filepath.Join(workdir, "opening")); err != nil {
 					t.Fatal(err)
 				}
 				m.connect(d)
-				waitTaskFile(t, filepath.Join(project, "opening"))
+				waitTaskFile(t, filepath.Join(workdir, "opening"))
 				m.disconnect()
 				m.waitOnline(d, false)
 			case "restart":
@@ -439,13 +439,13 @@ func TestUserResumesWhenRunnerDisconnectsBeforeCLIInput(t *testing.T) {
 			if action == "stop" || action == "revoke" {
 				waitResultSubmission(t, conn, request, "unanswered")
 				waitQuiet(t, conn)
-				if _, err := os.Stat(filepath.Join(project, "cli-prompts")); !os.IsNotExist(err) {
+				if _, err := os.Stat(filepath.Join(workdir, "cli-prompts")); !os.IsNotExist(err) {
 					t.Fatalf("unexpected prompt file: %v", err)
 				}
 				return
 			}
 			waitResultSubmission(t, conn, request, "done")
-			if got := waitTaskFile(t, filepath.Join(project, "cli-prompts")); got != "once\n" {
+			if got := waitTaskFile(t, filepath.Join(workdir, "cli-prompts")); got != "once\n" {
 				t.Fatalf("prompts = %q", got)
 			}
 		})

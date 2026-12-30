@@ -96,7 +96,7 @@ async function seed(request, say, data) {
   assert.notEqual(long.id, tools.id, "Keep prose and real local tool fixtures in separate sessions");
   const workspace = join(data, "visual-fixture");
   await mkdir(workspace);
-  await request("PUT", `${sessionAPI(tools.id)}/project`, { cwd: workspace });
+  await request("PUT", `${sessionAPI(tools.id)}/workdir`, { cwd: workspace });
   await request("PATCH", `${sessionAPI(tools.id)}/settings`, { provider: "faux", modelId: "bash" });
   await say("default", tools.id, "printf 'Bundle verified: synthetic checks passed.\\n'");
   await settled(tools.id, "tool", "Bundle verified:", "done");

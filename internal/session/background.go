@@ -42,8 +42,8 @@ func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a 
 	maps.Copy(env, a.Env)
 	wantRunner, wantCwd := effectiveRunner(conv.RunnerID), conv.Cwd
 	defaultCwd := cmp.Or(wantCwd, a.Workspace)
-	if project, ok := engine.CLIProjectForTool(ctx); ok {
-		defaultCwd = project.Cwd
+	if workdir, ok := engine.CLIWorkdirForTool(ctx); ok {
+		defaultCwd = workdir.Cwd
 	}
 	rootRequestID, chainDepth, err := s.monitorChain(ctx, s.q, source)
 	if err != nil {
@@ -80,7 +80,7 @@ func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a 
 	// A stop can run between the check above and the stored row: it lists no command, and the new
 	// command would run on. The row exists now, so a stop that commits later lists it. If the stop
 	// committed before, the source is no longer live: end the command at once.
-	_, _, err = liveToolSource(ctx, s.q, r)
+	_, _, err = liveWorkSource(ctx, s.q, r)
 	if err != nil {
 		if _, stopErr := s.background.Stop(context.WithoutCancel(ctx), conv.ID, row.ID); stopErr != nil {
 			err = errors.Join(err, stopErr)

@@ -76,12 +76,12 @@ test("a CLI title cannot impersonate a Dex tool", () => {
 });
 
 test("native and CLI actions display the same location or query", () => {
-  const args = { path: "/project/notes.txt", line: 17 };
+  const args = { path: "/workdir/notes.txt", line: 17 };
 
   expect(describeTool({ ...base, args })).toMatchObject({
     verb: "Read",
     target: "notes.txt:17",
-    title: "/project/notes.txt:17",
+    title: "/workdir/notes.txt:17",
   });
   expect(describeTool({ ...base, name: "Inspect notes", cliKind: "read", args })).toEqual(
     describeTool({ ...base, args }),
@@ -136,7 +136,7 @@ test("shell exploration changes the presentation, not the true kind or the failu
     args: { command: "rg -n 'next item' /repo/src" },
   };
 
-  const list = { ...base, name: "find", args: { pattern: "*.ts", path: "/project/web" } };
+  const list = { ...base, name: "find", args: { pattern: "*.ts", path: "/workdir/web" } };
   const failed: ToolItem = { ...read, status: "error" };
   const web = { ...base, name: "web_search", args: { query: "private query" } };
 
@@ -499,15 +499,15 @@ test("CLI shell summaries take priority while the command remains available", ()
 });
 
 test("CLI file actions show the filename and can join shell exploration", () => {
-  const read = { ...base, name: "read_file", args: { Path: "/project/notes.txt" } };
+  const read = { ...base, name: "read_file", args: { Path: "/workdir/notes.txt" } };
   const edit = { ...read, name: "edit_file" };
   const write = { ...read, name: "write_file" };
-  const command = { ...base, name: "run_command", args: { CommandLine: "cat /project/other.txt" } };
+  const command = { ...base, name: "run_command", args: { CommandLine: "cat /workdir/other.txt" } };
 
   expect(describeTool(read)).toMatchObject({
     verb: "Read",
     target: "notes.txt",
-    title: "/project/notes.txt",
+    title: "/workdir/notes.txt",
   });
   expect(describeTool(edit)).toMatchObject({ verb: "Edited", target: "notes.txt" });
   expect(describeTool(write)).toMatchObject({ verb: "Wrote", target: "notes.txt" });

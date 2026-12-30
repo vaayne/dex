@@ -12,6 +12,9 @@ work as `done`.
 Source: [task-board.html](../assets/src/task-board.html).
 
 A Task created with `task_new` keeps the source Session's optional Project.
+Board and the Project Tasks view open the same Task by key. The detail
+view shows the current Project name or `No project` below the title.
+The Status and Assignee controls stay together below the heading.
 Delivery reuses a Session only for the same Task, Assignee and Project.
 Reassignment keeps the Project. The Project Main can request work and show
 the Task card. Only the Owner or the Assignee's Bot Main can accept the result.
@@ -131,7 +134,7 @@ data does not add a channel notification or an external action handler.
 
 **Stop delivery** returns the Task to **Ready**. Starting it again reuses
 the Assignee Bot's earliest linked top-level Session, by link time then
-Session ID, with its conversation, model, project, and Runner settings.
+Session ID, with its conversation, model, working directory, and Runner settings.
 Reassigning an active Task reuses the new Assignee Bot's linked Session or
 creates one on its first assignment. Historical links remain. Source runner
 and working directory defaults apply only when creating a Session. Dex

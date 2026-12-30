@@ -73,11 +73,11 @@ func TestUserManagesPromptsThroughCLI(t *testing.T) {
 	t.Parallel()
 	d := startDex(t, t.TempDir(), "")
 	registerCLIProvider(t, d)
-	project := t.TempDir()
-	release := holdCLIMCP(t, project)
-	id := newMachineCLISession(t, d, "", project)
+	workdir := t.TempDir()
+	release := holdCLIMCP(t, workdir)
+	id := newMachineCLISession(t, d, "", workdir)
 	turn := d.send(t, id, "Create, read, and delete the test Prompt")
-	client := connectCLIMCP(t, awaitCLIMCP(t, project))
+	client := connectCLIMCP(t, awaitCLIMCP(t, workdir))
 
 	var prompt savedPrompt
 	body := map[string]any{"name": "cli-brief", "body": "CLI library text"}
@@ -231,11 +231,11 @@ func TestUserPromptWritesRejectInactiveAndIsolatedInputs(t *testing.T) {
 		{"Event isolation", "UPDATE sessions SET channel_key = 'event:prompt-fixture' WHERE id = (SELECT session_id FROM submissions WHERE id = ?)", "Event"},
 	} {
 		t.Run(boundary.name, func(t *testing.T) {
-			project := t.TempDir()
-			release := holdCLIMCP(t, project)
-			id := newMachineCLISession(t, d, "", project)
+			workdir := t.TempDir()
+			release := holdCLIMCP(t, workdir)
+			id := newMachineCLISession(t, d, "", workdir)
 			turn := d.send(t, id, "Try to save a Prompt")
-			client := connectCLIMCP(t, awaitCLIMCP(t, project))
+			client := connectCLIMCP(t, awaitCLIMCP(t, workdir))
 
 			// When the control change commits before the Prompt tools run.
 			if _, err := conn.ExecContext(t.Context(), boundary.statement, turn); err != nil {

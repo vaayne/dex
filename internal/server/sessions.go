@@ -173,18 +173,18 @@ func (h *handler) WithdrawMessage(ctx context.Context, req api.WithdrawMessageRe
 	return out, nil
 }
 
-func (h *handler) SetSessionProject(ctx context.Context, req api.SetSessionProjectRequestObject) (api.SetSessionProjectResponseObject, error) {
+func (h *handler) SetSessionWorkdir(ctx context.Context, req api.SetSessionWorkdirRequestObject) (api.SetSessionWorkdirResponseObject, error) {
 	if req.Body == nil {
 		return nil, errInvalid
 	}
-	if _, err := h.Sessions.SetProjectOnRunner(ctx, botID(ctx), req.SessionId, req.Body.Cwd, req.Body.ExpectedRunnerId, req.Body.ExpectedEffectiveRunnerId); err != nil {
+	if _, err := h.Sessions.SetWorkdirOnRunner(ctx, botID(ctx), req.SessionId, req.Body.Cwd, req.Body.ExpectedRunnerId, req.Body.ExpectedEffectiveRunnerId); err != nil {
 		return nil, err
 	}
 	c, err := h.Sessions.Get(ctx, botID(ctx), req.SessionId)
 	if err != nil {
 		return nil, err
 	}
-	return api.SetSessionProject200JSONResponse(sessionView(c)), nil
+	return api.SetSessionWorkdir200JSONResponse(sessionView(c)), nil
 }
 
 func (h *handler) SetSessionRunner(ctx context.Context, req api.SetSessionRunnerRequestObject) (api.SetSessionRunnerResponseObject, error) {
@@ -195,7 +195,7 @@ func (h *handler) SetSessionRunner(ctx context.Context, req api.SetSessionRunner
 	if req.Body.Cwd != nil {
 		cwd = *req.Body.Cwd
 	}
-	c, err := h.Sessions.SetRunnerProject(ctx, botID(ctx), req.SessionId, strings.TrimSpace(req.Body.RunnerId), cwd, req.Body.ExpectedEffectiveRunnerId)
+	c, err := h.Sessions.SetRunnerWorkdir(ctx, botID(ctx), req.SessionId, strings.TrimSpace(req.Body.RunnerId), cwd, req.Body.ExpectedEffectiveRunnerId)
 	if err != nil {
 		return nil, err
 	}

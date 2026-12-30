@@ -1070,7 +1070,7 @@ func (e SessionResultItemReportKind) Valid() bool {
 const (
 	SkillScopeAgent   SkillScope = "agent"
 	SkillScopeDex     SkillScope = "dex"
-	SkillScopeProject SkillScope = "project"
+	SkillScopeWorkdir SkillScope = "workdir"
 )
 
 // Valid indicates whether the value is a known member of the SkillScope enum.
@@ -1080,7 +1080,7 @@ func (e SkillScope) Valid() bool {
 		return true
 	case SkillScopeDex:
 		return true
-	case SkillScopeProject:
+	case SkillScopeWorkdir:
 		return true
 	default:
 		return false
@@ -3648,7 +3648,7 @@ type Skill struct {
 	// Path The SKILL.md file.
 	Path string `json:"path"`
 
-	// Scope A file level, or project for .agents/skills under the bot workspace. The prompt reads the project level under the session's cwd.
+	// Scope A file level, or workdir for .agents/skills under the bot workspace. The prompt reads the workdir level under the session's cwd.
 	Scope SkillScope `json:"scope"`
 }
 
@@ -3691,12 +3691,12 @@ type SkillDetail struct {
 	Overrides   bool     `json:"overrides"`
 	Path        string   `json:"path"`
 
-	// Scope A file level, or project for .agents/skills under the bot workspace. The prompt reads the project level under the session's cwd.
+	// Scope A file level, or workdir for .agents/skills under the bot workspace. The prompt reads the workdir level under the session's cwd.
 	Scope     SkillScope `json:"scope"`
 	Truncated bool       `json:"truncated"`
 }
 
-// SkillScope A file level, or project for .agents/skills under the bot workspace. The prompt reads the project level under the session's cwd.
+// SkillScope A file level, or workdir for .agents/skills under the bot workspace. The prompt reads the workdir level under the session's cwd.
 type SkillScope string
 
 // SkillUpdateInput defines model for SkillUpdateInput.
@@ -4349,12 +4349,6 @@ type SetPrimaryNotificationTargetJSONBody struct {
 	TargetId string `json:"targetId"`
 }
 
-// ListRecentProjectsParams defines parameters for ListRecentProjects.
-type ListRecentProjectsParams struct {
-	// RunnerId A Runner ID. Omit to use Local.
-	RunnerId *string `form:"runnerId,omitempty" json:"runnerId,omitempty"`
-}
-
 // AbortSessionParams defines parameters for AbortSession.
 type AbortSessionParams struct {
 	// RunTarget Required on Bot Main and Project Main. Use the task target from the snapshot or run event. Omit for other sessions.
@@ -4411,8 +4405,18 @@ type GetSessionItemParams struct {
 	Entry int64 `form:"entry" json:"entry"`
 }
 
-// SetSessionProjectJSONBody defines body for SetSessionProject for application/json ContentType.
-type SetSessionProjectJSONBody struct {
+// SetSessionRunnerJSONBody defines body for SetSessionRunner for application/json ContentType.
+type SetSessionRunnerJSONBody struct {
+	// Cwd Optional working directory on the selected Runner.
+	Cwd *string `json:"cwd,omitempty"`
+
+	// ExpectedEffectiveRunnerId Reject a different target Runner with HTTP 409.
+	ExpectedEffectiveRunnerId *string `json:"expectedEffectiveRunnerId,omitempty"`
+	RunnerId                  string  `json:"runnerId"`
+}
+
+// SetSessionWorkdirJSONBody defines body for SetSessionWorkdir for application/json ContentType.
+type SetSessionWorkdirJSONBody struct {
 	Cwd string `json:"cwd"`
 
 	// ExpectedEffectiveRunnerId Expected Runner after resolving the Session and Project locations.
@@ -4420,16 +4424,6 @@ type SetSessionProjectJSONBody struct {
 
 	// ExpectedRunnerId Expected stored Session Runner ID. Empty means no override.
 	ExpectedRunnerId *string `json:"expectedRunnerId,omitempty"`
-}
-
-// SetSessionRunnerJSONBody defines body for SetSessionRunner for application/json ContentType.
-type SetSessionRunnerJSONBody struct {
-	// Cwd Optional project on the selected Runner.
-	Cwd *string `json:"cwd,omitempty"`
-
-	// ExpectedEffectiveRunnerId Reject a different target Runner with HTTP 409.
-	ExpectedEffectiveRunnerId *string `json:"expectedEffectiveRunnerId,omitempty"`
-	RunnerId                  string  `json:"runnerId"`
 }
 
 // CreateUploadMultipartBody defines body for CreateUpload for multipart/form-data ContentType.
@@ -4450,6 +4444,12 @@ type PutVaultJSONBody struct {
 	// Scope Shared across dex or scoped to one bot.
 	Scope IntegrationScope `json:"scope"`
 	Value *string          `json:"value,omitempty"`
+}
+
+// ListRecentWorkdirsParams defines parameters for ListRecentWorkdirs.
+type ListRecentWorkdirsParams struct {
+	// RunnerId A Runner ID. Omit to use Local.
+	RunnerId *string `form:"runnerId,omitempty" json:"runnerId,omitempty"`
 }
 
 // ListDirectoriesParams defines parameters for ListDirectories.
@@ -4724,9 +4724,6 @@ type CreateSessionMonitorJSONRequestBody = MonitorCreate
 // UpdateSessionMonitorJSONRequestBody defines body for UpdateSessionMonitor for application/json ContentType.
 type UpdateSessionMonitorJSONRequestBody = MonitorUpdate
 
-// SetSessionProjectJSONRequestBody defines body for SetSessionProject for application/json ContentType.
-type SetSessionProjectJSONRequestBody SetSessionProjectJSONBody
-
 // SetSessionRunnerJSONRequestBody defines body for SetSessionRunner for application/json ContentType.
 type SetSessionRunnerJSONRequestBody SetSessionRunnerJSONBody
 
@@ -4735,6 +4732,9 @@ type PatchSessionSettingsJSONRequestBody = SessionSettingsInput
 
 // SetSessionSettingsJSONRequestBody defines body for SetSessionSettings for application/json ContentType.
 type SetSessionSettingsJSONRequestBody = SessionSettings
+
+// SetSessionWorkdirJSONRequestBody defines body for SetSessionWorkdir for application/json ContentType.
+type SetSessionWorkdirJSONRequestBody SetSessionWorkdirJSONBody
 
 // CreateUploadMultipartRequestBody defines body for CreateUpload for multipart/form-data ContentType.
 type CreateUploadMultipartRequestBody CreateUploadMultipartBody
@@ -5712,9 +5712,6 @@ type ServerInterface interface {
 	// (PUT /api/bots/{botId}/notification-targets)
 	SetPrimaryNotificationTarget(w http.ResponseWriter, r *http.Request, botId BotId)
 
-	// (GET /api/bots/{botId}/projects)
-	ListRecentProjects(w http.ResponseWriter, r *http.Request, botId string, params ListRecentProjectsParams)
-
 	// (GET /api/bots/{botId}/runners)
 	ListBotRunners(w http.ResponseWriter, r *http.Request, botId string)
 
@@ -5784,9 +5781,6 @@ type ServerInterface interface {
 	// (PATCH /api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId})
 	UpdateSessionMonitor(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId, monitorId string)
 
-	// (PUT /api/bots/{botId}/sessions/{sessionId}/project)
-	SetSessionProject(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
-
 	// (PUT /api/bots/{botId}/sessions/{sessionId}/runner)
 	SetSessionRunner(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
 
@@ -5798,6 +5792,9 @@ type ServerInterface interface {
 
 	// (PUT /api/bots/{botId}/sessions/{sessionId}/settings)
 	SetSessionSettings(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
+
+	// (PUT /api/bots/{botId}/sessions/{sessionId}/workdir)
+	SetSessionWorkdir(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
 
 	// (POST /api/bots/{botId}/uploads)
 	CreateUpload(w http.ResponseWriter, r *http.Request, botId string)
@@ -5813,6 +5810,9 @@ type ServerInterface interface {
 
 	// (PUT /api/bots/{botId}/vault)
 	PutVault(w http.ResponseWriter, r *http.Request, botId string)
+
+	// (GET /api/bots/{botId}/workdirs)
+	ListRecentWorkdirs(w http.ResponseWriter, r *http.Request, botId string, params ListRecentWorkdirsParams)
 
 	// (GET /api/directories)
 	ListDirectories(w http.ResponseWriter, r *http.Request, params ListDirectoriesParams)
@@ -7813,48 +7813,6 @@ func (siw *ServerInterfaceWrapper) SetPrimaryNotificationTarget(w http.ResponseW
 	handler.ServeHTTP(w, r)
 }
 
-// ListRecentProjects operation middleware
-func (siw *ServerInterfaceWrapper) ListRecentProjects(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "botId" -------------
-	var botId string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
-		return
-	}
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params ListRecentProjectsParams
-
-	// ------------- Optional query parameter "runnerId" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "runnerId", r.URL.Query(), &params.RunnerId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "runnerId"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "runnerId", Err: err})
-		}
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListRecentProjects(w, r, botId, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // ListBotRunners operation middleware
 func (siw *ServerInterfaceWrapper) ListBotRunners(w http.ResponseWriter, r *http.Request) {
 
@@ -8752,41 +8710,6 @@ func (siw *ServerInterfaceWrapper) UpdateSessionMonitor(w http.ResponseWriter, r
 	handler.ServeHTTP(w, r)
 }
 
-// SetSessionProject operation middleware
-func (siw *ServerInterfaceWrapper) SetSessionProject(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "botId" -------------
-	var botId string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "sessionId" -------------
-	var sessionId SessionId
-
-	err = runtime.BindStyledParameterWithOptions("simple", "sessionId", r.PathValue("sessionId"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sessionId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.SetSessionProject(w, r, botId, sessionId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // SetSessionRunner operation middleware
 func (siw *ServerInterfaceWrapper) SetSessionRunner(w http.ResponseWriter, r *http.Request) {
 
@@ -8918,6 +8841,41 @@ func (siw *ServerInterfaceWrapper) SetSessionSettings(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SetSessionSettings(w, r, botId, sessionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetSessionWorkdir operation middleware
+func (siw *ServerInterfaceWrapper) SetSessionWorkdir(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "botId" -------------
+	var botId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "sessionId" -------------
+	var sessionId SessionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sessionId", r.PathValue("sessionId"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sessionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetSessionWorkdir(w, r, botId, sessionId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9086,6 +9044,48 @@ func (siw *ServerInterfaceWrapper) PutVault(w http.ResponseWriter, r *http.Reque
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PutVault(w, r, botId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListRecentWorkdirs operation middleware
+func (siw *ServerInterfaceWrapper) ListRecentWorkdirs(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "botId" -------------
+	var botId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListRecentWorkdirsParams
+
+	// ------------- Optional query parameter "runnerId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "runnerId", r.URL.Query(), &params.RunnerId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "runnerId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "runnerId", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListRecentWorkdirs(w, r, botId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -11799,9 +11799,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/sessions", wrapper.CreateBotSession)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}", wrapper.GetSession)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/directories", wrapper.ListDirectories)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/projects", wrapper.ListRecentProjects)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/workdirs", wrapper.ListRecentWorkdirs)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/runner", wrapper.SetSessionRunner)
-	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/project", wrapper.SetSessionProject)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/workdir", wrapper.SetSessionWorkdir)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/settings", wrapper.PatchSessionSettings)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/settings", wrapper.SetSessionSettings)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/messages", wrapper.SendMessage)
@@ -15053,62 +15053,6 @@ func (response SetPrimaryNotificationTargetdefaultJSONResponse) VisitSetPrimaryN
 	return err
 }
 
-type ListRecentProjectsRequestObject struct {
-	BotId  string `json:"botId"`
-	Params ListRecentProjectsParams
-}
-
-type ListRecentProjectsResponseObject interface {
-	VisitListRecentProjectsResponse(w http.ResponseWriter) error
-}
-
-type ListRecentProjects200JSONResponse struct {
-	Projects []string `json:"projects"`
-}
-
-func (response ListRecentProjects200JSONResponse) VisitListRecentProjectsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListRecentProjects404JSONResponse struct{ ErrorJSONResponse }
-
-func (response ListRecentProjects404JSONResponse) VisitListRecentProjectsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListRecentProjectsdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response ListRecentProjectsdefaultJSONResponse) VisitListRecentProjectsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type ListBotRunnersRequestObject struct {
 	BotId string `json:"botId"`
 }
@@ -16726,103 +16670,6 @@ func (response UpdateSessionMonitordefaultJSONResponse) VisitUpdateSessionMonito
 	return err
 }
 
-type SetSessionProjectRequestObject struct {
-	BotId     string    `json:"botId"`
-	SessionId SessionId `json:"sessionId"`
-	Body      *SetSessionProjectJSONRequestBody
-}
-
-type SetSessionProjectResponseObject interface {
-	VisitSetSessionProjectResponse(w http.ResponseWriter) error
-}
-
-type SetSessionProject200JSONResponse Session
-
-func (response SetSessionProject200JSONResponse) VisitSetSessionProjectResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type SetSessionProject400JSONResponse struct{ ErrorJSONResponse }
-
-func (response SetSessionProject400JSONResponse) VisitSetSessionProjectResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type SetSessionProject403JSONResponse Error
-
-func (response SetSessionProject403JSONResponse) VisitSetSessionProjectResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type SetSessionProject404JSONResponse Error
-
-func (response SetSessionProject404JSONResponse) VisitSetSessionProjectResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type SetSessionProject409JSONResponse Error
-
-func (response SetSessionProject409JSONResponse) VisitSetSessionProjectResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type SetSessionProjectdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response SetSessionProjectdefaultJSONResponse) VisitSetSessionProjectResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type SetSessionRunnerRequestObject struct {
 	BotId     string    `json:"botId"`
 	SessionId SessionId `json:"sessionId"`
@@ -17109,6 +16956,103 @@ type SetSessionSettingsdefaultJSONResponse struct {
 }
 
 func (response SetSessionSettingsdefaultJSONResponse) VisitSetSessionSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetSessionWorkdirRequestObject struct {
+	BotId     string    `json:"botId"`
+	SessionId SessionId `json:"sessionId"`
+	Body      *SetSessionWorkdirJSONRequestBody
+}
+
+type SetSessionWorkdirResponseObject interface {
+	VisitSetSessionWorkdirResponse(w http.ResponseWriter) error
+}
+
+type SetSessionWorkdir200JSONResponse Session
+
+func (response SetSessionWorkdir200JSONResponse) VisitSetSessionWorkdirResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetSessionWorkdir400JSONResponse struct{ ErrorJSONResponse }
+
+func (response SetSessionWorkdir400JSONResponse) VisitSetSessionWorkdirResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetSessionWorkdir403JSONResponse Error
+
+func (response SetSessionWorkdir403JSONResponse) VisitSetSessionWorkdirResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetSessionWorkdir404JSONResponse Error
+
+func (response SetSessionWorkdir404JSONResponse) VisitSetSessionWorkdirResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetSessionWorkdir409JSONResponse Error
+
+func (response SetSessionWorkdir409JSONResponse) VisitSetSessionWorkdirResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetSessionWorkdirdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SetSessionWorkdirdefaultJSONResponse) VisitSetSessionWorkdirResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -17451,6 +17395,62 @@ type PutVaultdefaultJSONResponse struct {
 }
 
 func (response PutVaultdefaultJSONResponse) VisitPutVaultResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRecentWorkdirsRequestObject struct {
+	BotId  string `json:"botId"`
+	Params ListRecentWorkdirsParams
+}
+
+type ListRecentWorkdirsResponseObject interface {
+	VisitListRecentWorkdirsResponse(w http.ResponseWriter) error
+}
+
+type ListRecentWorkdirs200JSONResponse struct {
+	Workdirs []string `json:"workdirs"`
+}
+
+func (response ListRecentWorkdirs200JSONResponse) VisitListRecentWorkdirsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRecentWorkdirs404JSONResponse struct{ ErrorJSONResponse }
+
+func (response ListRecentWorkdirs404JSONResponse) VisitListRecentWorkdirsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRecentWorkdirsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListRecentWorkdirsdefaultJSONResponse) VisitListRecentWorkdirsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -22191,9 +22191,6 @@ type StrictServerInterface interface {
 	// (PUT /api/bots/{botId}/notification-targets)
 	SetPrimaryNotificationTarget(ctx context.Context, request SetPrimaryNotificationTargetRequestObject) (SetPrimaryNotificationTargetResponseObject, error)
 
-	// (GET /api/bots/{botId}/projects)
-	ListRecentProjects(ctx context.Context, request ListRecentProjectsRequestObject) (ListRecentProjectsResponseObject, error)
-
 	// (GET /api/bots/{botId}/runners)
 	ListBotRunners(ctx context.Context, request ListBotRunnersRequestObject) (ListBotRunnersResponseObject, error)
 
@@ -22263,9 +22260,6 @@ type StrictServerInterface interface {
 	// (PATCH /api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId})
 	UpdateSessionMonitor(ctx context.Context, request UpdateSessionMonitorRequestObject) (UpdateSessionMonitorResponseObject, error)
 
-	// (PUT /api/bots/{botId}/sessions/{sessionId}/project)
-	SetSessionProject(ctx context.Context, request SetSessionProjectRequestObject) (SetSessionProjectResponseObject, error)
-
 	// (PUT /api/bots/{botId}/sessions/{sessionId}/runner)
 	SetSessionRunner(ctx context.Context, request SetSessionRunnerRequestObject) (SetSessionRunnerResponseObject, error)
 
@@ -22277,6 +22271,9 @@ type StrictServerInterface interface {
 
 	// (PUT /api/bots/{botId}/sessions/{sessionId}/settings)
 	SetSessionSettings(ctx context.Context, request SetSessionSettingsRequestObject) (SetSessionSettingsResponseObject, error)
+
+	// (PUT /api/bots/{botId}/sessions/{sessionId}/workdir)
+	SetSessionWorkdir(ctx context.Context, request SetSessionWorkdirRequestObject) (SetSessionWorkdirResponseObject, error)
 
 	// (POST /api/bots/{botId}/uploads)
 	CreateUpload(ctx context.Context, request CreateUploadRequestObject) (CreateUploadResponseObject, error)
@@ -22292,6 +22289,9 @@ type StrictServerInterface interface {
 
 	// (PUT /api/bots/{botId}/vault)
 	PutVault(ctx context.Context, request PutVaultRequestObject) (PutVaultResponseObject, error)
+
+	// (GET /api/bots/{botId}/workdirs)
+	ListRecentWorkdirs(ctx context.Context, request ListRecentWorkdirsRequestObject) (ListRecentWorkdirsResponseObject, error)
 
 	// (GET /api/directories)
 	ListDirectories(ctx context.Context, request ListDirectoriesRequestObject) (ListDirectoriesResponseObject, error)
@@ -24263,33 +24263,6 @@ func (sh *strictHandler) SetPrimaryNotificationTarget(w http.ResponseWriter, r *
 	}
 }
 
-// ListRecentProjects operation middleware
-func (sh *strictHandler) ListRecentProjects(w http.ResponseWriter, r *http.Request, botId string, params ListRecentProjectsParams) {
-	var request ListRecentProjectsRequestObject
-
-	request.BotId = botId
-	request.Params = params
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.ListRecentProjects(ctx, request.(ListRecentProjectsRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListRecentProjects")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListRecentProjectsResponseObject); ok {
-		if err := validResponse.VisitListRecentProjectsResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
 // ListBotRunners operation middleware
 func (sh *strictHandler) ListBotRunners(w http.ResponseWriter, r *http.Request, botId string) {
 	var request ListBotRunnersRequestObject
@@ -24968,40 +24941,6 @@ func (sh *strictHandler) UpdateSessionMonitor(w http.ResponseWriter, r *http.Req
 	}
 }
 
-// SetSessionProject operation middleware
-func (sh *strictHandler) SetSessionProject(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId) {
-	var request SetSessionProjectRequestObject
-
-	request.BotId = botId
-	request.SessionId = sessionId
-
-	var body SetSessionProjectJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.SetSessionProject(ctx, request.(SetSessionProjectRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "SetSessionProject")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(SetSessionProjectResponseObject); ok {
-		if err := validResponse.VisitSetSessionProjectResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
 // SetSessionRunner operation middleware
 func (sh *strictHandler) SetSessionRunner(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId) {
 	var request SetSessionRunnerRequestObject
@@ -25124,6 +25063,40 @@ func (sh *strictHandler) SetSessionSettings(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SetSessionSettingsResponseObject); ok {
 		if err := validResponse.VisitSetSessionSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetSessionWorkdir operation middleware
+func (sh *strictHandler) SetSessionWorkdir(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId) {
+	var request SetSessionWorkdirRequestObject
+
+	request.BotId = botId
+	request.SessionId = sessionId
+
+	var body SetSessionWorkdirJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetSessionWorkdir(ctx, request.(SetSessionWorkdirRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetSessionWorkdir")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetSessionWorkdirResponseObject); ok {
+		if err := validResponse.VisitSetSessionWorkdirResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -25270,6 +25243,33 @@ func (sh *strictHandler) PutVault(w http.ResponseWriter, r *http.Request, botId 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PutVaultResponseObject); ok {
 		if err := validResponse.VisitPutVaultResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListRecentWorkdirs operation middleware
+func (sh *strictHandler) ListRecentWorkdirs(w http.ResponseWriter, r *http.Request, botId string, params ListRecentWorkdirsParams) {
+	var request ListRecentWorkdirsRequestObject
+
+	request.BotId = botId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListRecentWorkdirs(ctx, request.(ListRecentWorkdirsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListRecentWorkdirs")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListRecentWorkdirsResponseObject); ok {
+		if err := validResponse.VisitListRecentWorkdirsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
