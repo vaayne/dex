@@ -12,6 +12,7 @@ import {
 
 import { findModel, saveBot, useBotModel } from "../lib/bot";
 import { ModelSettings } from "../components/model-settings";
+import { ToolModelSettings } from "../components/tool-model-settings";
 import { Failure, Loading } from "../components/feedback";
 import { FramedPage, Panel, Section } from "../components/page";
 import { Input } from "../components/form";
@@ -85,6 +86,7 @@ function Bot({ settings }: { settings: Settings }) {
             : "Applies from the next message."}
         </p>
       </div>
+      <ToolModelSettings key={botId} botId={botId} />
       <div id="instructions">
         <Section title="Instructions" caption="Applies to all sessions of this Bot from the next message.">
           <Panel className="p-1">

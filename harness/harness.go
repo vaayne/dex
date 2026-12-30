@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/harness/durable"
 	"github.com/vaayne/dex/harness/env"
 )
@@ -25,6 +26,8 @@ type Options struct {
 	OnWake   func(Wake)
 	Registry Registry
 	Models   durable.Models
+	// DecisionProviders lists the instances available to trusted Go extensions.
+	DecisionProviders []ai.ProviderConfig
 	// ModelSessionID identifies a conversation across model attempts and restarts.
 	ModelSessionID func(durable.ConversationID) string
 	Settings       func() *Settings
@@ -34,6 +37,9 @@ type Options struct {
 }
 
 type Harness interface {
+	// Decide makes a direct request outside task replay.
+	Decide(context.Context, durable.ModelRef, ai.DecisionInput) (map[string]ai.DecisionAnswer, error)
+	DecideForConversation(context.Context, durable.ConversationID, durable.ModelRef, ai.DecisionInput) (map[string]ai.DecisionAnswer, error)
 	Usage(context.Context) (UsageState, error)
 	durable.DocumentReader
 	CreateConversation(context.Context, ConversationCreateOptions) (Conversation, error)
@@ -82,12 +88,13 @@ func makeDocWatchKey(addr durable.DocumentAddress) docWatchKey {
 }
 
 type harness struct {
-	store   durable.Storage
-	session *durable.Session
-	options Options
-	ctx     context.Context
-	cancel  context.CancelFunc
-	closed  chan struct{}
+	decisions map[string]ai.ProviderConfig
+	store     durable.Storage
+	session   *durable.Session
+	options   Options
+	ctx       context.Context
+	cancel    context.CancelFunc
+	closed    chan struct{}
 
 	failedMigration  sync.Map
 	unsubscribe      func()
@@ -108,12 +115,23 @@ type harness struct {
 }
 
 func OpenHarness(ctx context.Context, store durable.Storage, options Options) (Harness, error) {
+	var decisions map[string]ai.ProviderConfig
+	if len(options.DecisionProviders) > 0 {
+		decisions = make(map[string]ai.ProviderConfig, len(options.DecisionProviders))
+		for _, p := range options.DecisionProviders {
+			if _, exists := decisions[p.ID]; exists || p.ID == "" {
+				return nil, errors.New("decision providers require unique nonempty instance IDs")
+			}
+			decisions[p.ID] = p
+		}
+	}
 	if options.SetTimer == nil {
 		options.SetTimer = durable.SystemTimer
 	}
 	lifetime, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	h := &harness{
-		store: store, options: options, ctx: lifetime, cancel: cancel,
+		decisions: decisions,
+		store:     store, options: options, ctx: lifetime, cancel: cancel,
 		closed:        make(chan struct{}),
 		changed:       make(chan struct{}),
 		convChanged:   make(map[durable.ConversationID]chan struct{}),

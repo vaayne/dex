@@ -5,6 +5,25 @@ export type ClientOptions = {
 };
 
 /**
+ * Use empty IDs to turn a tool off. Only Bot settings can inherit with empty IDs.
+ */
+export type ToolModelSelection = {
+    slot: string;
+    inherit?: boolean;
+    provider: string;
+    modelId: string;
+};
+
+export type ToolModel = {
+    slot: string;
+    provider: string;
+    modelId: string;
+    operations: Array<string>;
+    selected: boolean;
+    inherited: boolean;
+};
+
+/**
  * An external object linked to the Task, such as a GitHub PR. The source that owns the namespace gives the meaning of type and key.
  *
  */
@@ -5438,6 +5457,110 @@ export type GetProviderQuotaResponses = {
 };
 
 export type GetProviderQuotaResponse = GetProviderQuotaResponses[keyof GetProviderQuotaResponses];
+
+export type GetGlobalToolModelsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/settings/tool-models';
+};
+
+export type GetGlobalToolModelsErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type GetGlobalToolModelsError = GetGlobalToolModelsErrors[keyof GetGlobalToolModelsErrors];
+
+export type GetGlobalToolModelsResponses = {
+    /**
+     * Saved bindings and available models for the global defaults.
+     */
+    200: Array<ToolModel>;
+};
+
+export type GetGlobalToolModelsResponse = GetGlobalToolModelsResponses[keyof GetGlobalToolModelsResponses];
+
+export type SetGlobalToolModelData = {
+    body: ToolModelSelection;
+    path?: never;
+    query?: never;
+    url: '/api/settings/tool-models';
+};
+
+export type SetGlobalToolModelErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type SetGlobalToolModelError = SetGlobalToolModelErrors[keyof SetGlobalToolModelErrors];
+
+export type SetGlobalToolModelResponses = {
+    /**
+     * Saved the selected binding.
+     */
+    204: void;
+};
+
+export type SetGlobalToolModelResponse = SetGlobalToolModelResponses[keyof SetGlobalToolModelResponses];
+
+export type GetToolModelsData = {
+    body?: never;
+    path: {
+        botId: string;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/tool-models';
+};
+
+export type GetToolModelsErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type GetToolModelsError = GetToolModelsErrors[keyof GetToolModelsErrors];
+
+export type GetToolModelsResponses = {
+    /**
+     * Saved bindings and available models for this Bot.
+     */
+    200: Array<ToolModel>;
+};
+
+export type GetToolModelsResponse = GetToolModelsResponses[keyof GetToolModelsResponses];
+
+export type SetToolModelData = {
+    body: ToolModelSelection;
+    path: {
+        botId: string;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/tool-models';
+};
+
+export type SetToolModelErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type SetToolModelError = SetToolModelErrors[keyof SetToolModelErrors];
+
+export type SetToolModelResponses = {
+    /**
+     * Saved the selected binding.
+     */
+    204: void;
+};
+
+export type SetToolModelResponse = SetToolModelResponses[keyof SetToolModelResponses];
 
 export type GetChannelsData = {
     body?: never;

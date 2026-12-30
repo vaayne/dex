@@ -8,6 +8,7 @@ import (
 )
 
 type HookAPI interface {
+	durable.DecisionAPI
 	durable.DocumentReader
 	ConversationID() durable.ConversationID
 	TaskID() durable.TaskID

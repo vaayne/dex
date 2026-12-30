@@ -92,6 +92,9 @@ func (i *invocation) modelCall(ctx context.Context, call Call) (Outcome, durable
 	case <-ctx.Done():
 		return Outcome{}, durable.NestedToolExecutionResult{}, ctx.Err()
 	}
+	if call.Name == decisionGlobal {
+		return i.decisionCall(ctx, call, args[0], args[1])
+	}
 	raw, err := json.Marshal(ai.JSONObject{"model": args[0], "context": args[1]})
 	if err != nil {
 		return Outcome{}, durable.NestedToolExecutionResult{}, err
