@@ -177,10 +177,19 @@ with `ToolOptions.GenerateImages: codemode.GenerateImages`. Pass only
 `{provider, id}` and `{input: [{type: "text", text: "cat"}]}` to
 `models.generateImages`. Add one `{type: "image", mimeType: "image/png", data}`
 block to edit a PNG. Read `output[0].data` as base64. Each inline block
-has a 256 KiB base64 limit because the nested receipt and sandbox journal
-also store the result. An oversized provider response can still incur a
-charge. Use the Go API for larger images. The call log omits arguments.
-Treat tool inputs, script source and outputs as conversation data.
+has a 256 KiB base64 limit to bound sandbox transfers. An oversized
+provider response can still incur a charge. Use the Go API for larger images.
+
+Code Mode validates the blocks and hands them to the hidden child in memory.
+The task input, live slot and checkpoint carry a digest. The call log omits
+arguments. Only the child memo holds the generated PNG. The nested receipt
+and journal refer to that memo. Each delivery checks the parent task,
+conversation and current provider permission, including after restart.
+If the upload is lost before execution, the call can fail. This avoids a
+second file store or a durable copy of the prompt and reference image.
+An old inline result without a trusted reference cannot be replayed.
+Scripts can still explicitly include data in their source, output or store.
+Treat these as conversation data.
 
 Like [pi-voice](https://github.com/earendil-works/pi-voice/tree/970ef029),
 the example enables voice through a separate extension. The host supplies
@@ -194,7 +203,12 @@ the process. A repeated call returns `ErrMediaInterrupted` until a result
 exists. Check provider records before you authorize a new step. The host
 never retries or switches instances automatically.
 
-The result and model usage commit together. Image and transcript JSON
+Input validation errors, explicit HTTP rejections and invalid responses
+save a safe failure. Repeating the step returns that failure without a new
+request. Transport errors, incomplete reads and server errors leave the
+claim unresolved. The result or failure and any reported usage commit
+together, including when the PNG or transcript is unusable.
+Image and transcript JSON
 can report token counts or a numeric cost. Binary speech and duration-only
 replies have no token or cost record. A reported zero creates a record.
 The aggregate sums reported fields only. It cannot distinguish missing

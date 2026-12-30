@@ -34,19 +34,19 @@ func TestMediaDisabled(t *testing.T) {
 	}
 }
 
-func mediaHarness(t *testing.T, path string, options harness.Options) harness.Harness {
+func mediaHarness(ctx context.Context, t *testing.T, path string, options harness.Options) harness.Harness {
 	t.Helper()
-	db, err := sqlite.Open(t.Context(), path, sqlite.Options{})
+	db, err := sqlite.Open(ctx, path, sqlite.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { db.Close(context.Background()) })
-	h, err := harness.OpenHarness(t.Context(), db, options)
+	t.Cleanup(func() { db.Close(context.WithoutCancel(ctx)) })
+	h, err := harness.OpenHarness(ctx, db, options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := h.Close(context.Background()); err != nil {
+		if err := h.Close(context.WithoutCancel(ctx)); err != nil {
 			t.Error(err)
 		}
 	})
@@ -108,7 +108,7 @@ func TestMediaRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := t.TempDir() + "/db"
-	h := mediaHarness(t, path, opts)
+	h := mediaHarness(ctx, t, path, opts)
 	id := startCustom(ctx, t, h, task)
 	h.Resume()
 	select {
@@ -119,7 +119,7 @@ func TestMediaRestart(t *testing.T) {
 	if err := h.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	h = mediaHarness(t, path, opts)
+	h = mediaHarness(ctx, t, path, opts)
 	h.Resume()
 	result, err := h.WaitForTask(ctx, id)
 	if err != nil || result.State.Outcome.Result == nil || *result.State.Outcome.Result != "ok" {
@@ -176,7 +176,7 @@ func TestMediaInterruption(t *testing.T) {
 				t.Fatal(err)
 			}
 			path := t.TempDir() + "/db"
-			h := mediaHarness(t, path, opts)
+			h := mediaHarness(ctx, t, path, opts)
 			id := startCustom(ctx, t, h, task)
 			h.Resume()
 			select {
@@ -192,7 +192,7 @@ func TestMediaInterruption(t *testing.T) {
 				if err := h.Close(ctx); err != nil {
 					t.Fatal(err)
 				}
-				h = mediaHarness(t, path, opts)
+				h = mediaHarness(ctx, t, path, opts)
 				h.Resume()
 			}
 			select {
@@ -213,6 +213,7 @@ func TestMediaInterruption(t *testing.T) {
 }
 
 func TestMediaBoundaries(t *testing.T) {
+	ctx := t.Context()
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		switch calls.Add(1) {
@@ -233,7 +234,7 @@ func TestMediaBoundaries(t *testing.T) {
 	}))
 	defer srv.Close()
 	p := ai.ProviderConfig{ID: "a", BaseURL: srv.URL, APIKey: "private-key", API: ai.APIOpenAIResponses, Models: []string{"listen"}, ModelConfigs: map[string]ai.ModelConfig{"listen": {Operation: ai.Transcription}}}
-	h := mediaHarness(t, t.TempDir()+"/db", harness.Options{Registry: harness.CreateRegistry(), ResolveMedia: func(context.Context, durable.ConversationID, durable.TaskID, durable.ModelRef, ai.Operation) (ai.ProviderConfig, bool) {
+	h := mediaHarness(ctx, t, t.TempDir()+"/db", harness.Options{Registry: harness.CreateRegistry(), ResolveMedia: func(context.Context, durable.ConversationID, durable.TaskID, durable.ModelRef, ai.Operation) (ai.ProviderConfig, bool) {
 		return p, true
 	}})
 	ref := durable.ModelRef{Provider: "a", ModelID: "listen"}
@@ -263,5 +264,66 @@ func TestMediaBoundaries(t *testing.T) {
 	}
 	if calls.Load() != 5 {
 		t.Fatal(calls.Load())
+	}
+}
+
+func TestMediaFailureReplay(t *testing.T) {
+	for _, test := range []struct {
+		name                     string
+		input                    durable.MediaInput
+		response                 string
+		status, requests, tokens int
+		match                    string
+	}{
+		{"input", durable.MediaInput{Operation: ai.ImageEdit, Data: []byte("broken"), Text: "cat"}, "", 0, 0, 0, "PNG"},
+		{"rejected", durable.MediaInput{Operation: ai.ImageGeneration, Text: "cat"}, "private", http.StatusForbidden, 1, 0, "403"},
+		{"image", durable.MediaInput{Operation: ai.ImageGeneration, Text: "cat"}, `{"data":[{"b64_json":"YWJj"}],"usage":{"total_tokens":7}}`, http.StatusOK, 1, 7, "PNG"},
+		{"transcript", durable.MediaInput{Operation: ai.Transcription, Data: []byte("sample")}, `{"text":"","usage":{"total_tokens":9}}`, http.StatusOK, 1, 9, "empty transcript"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls.Add(1)
+				if test.status > 0 {
+					w.WriteHeader(test.status)
+				}
+				fmt.Fprint(w, test.response)
+			}))
+			defer server.Close()
+			opts := harness.Options{Registry: harness.CreateRegistry(), ResolveMedia: func(context.Context, durable.ConversationID, durable.TaskID, durable.ModelRef, ai.Operation) (ai.ProviderConfig, bool) {
+				return ai.ProviderConfig{ID: "local", API: ai.APIOpenAIResponses, BaseURL: server.URL, APIKey: "private-key", Models: []string{"m"}, ModelConfigs: map[string]ai.ModelConfig{"m": {Operation: test.input.Operation}}}, true
+			}}
+			task := &harness.TaskDefinition{Name: "failure", Revision: 1, Start: func(any) (durable.JSONObject, error) { return durable.JSONObject{"phase": "call"}, nil }, Phases: map[string]harness.TaskPhase{
+				"call": func(ctx context.Context, _ durable.RawTask, rt harness.TaskRuntime) (harness.TaskChange, error) {
+					for i := range 2 {
+						out, err := rt.Media(ctx, "first", durable.ModelRef{Provider: "local", ModelID: "m"}, test.input)
+						if err == nil || !strings.Contains(err.Error(), test.match) || strings.Contains(err.Error(), "private") {
+							t.Errorf("attempt %d: %v", i, err)
+						}
+						if test.tokens != 0 && (out.Usage == nil || out.Usage.TotalTokens != test.tokens) {
+							t.Errorf("attempt %d lost reported usage", i)
+						}
+					}
+					return complete("checked"), nil
+				},
+			}}
+			if err := opts.Registry.Install(&durable.Extension{Name: "check", Tasks: []durable.AnyTask{task}}); err != nil {
+				t.Fatal(err)
+			}
+			h := mediaHarness(ctx, t, t.TempDir()+"/db", opts)
+			id := startCustom(ctx, t, h, task)
+			h.Resume()
+			result, err := h.WaitForTask(ctx, id)
+			if err != nil || result.State.Outcome.Status != durable.OutcomeCompleted {
+				t.Fatalf("%+v %v", result, err)
+			}
+			usage, err := h.Usage(ctx)
+			u, ok := usage.Models["local/m"]
+			if err != nil || ok != (test.tokens != 0) || u.TotalTokens != test.tokens || int(calls.Load()) != test.requests {
+				t.Fatalf("requests=%d usage=%v err=%v", calls.Load(), usage, err)
+			}
+		})
 	}
 }

@@ -22,6 +22,9 @@ type ToolInput struct {
 }
 
 func CreateTool(options ToolOptions) *durable.ToolRegistration {
+	return createTool(options, nil)
+}
+func createTool(options ToolOptions, images *imageRequests) *durable.ToolRegistration {
 	return &durable.ToolRegistration{
 		Name:         ToolName,
 		Description:  "Run JavaScript in a sandbox. Pass the body of an async function. Use await tools.<name>(args) to call tools and await api(...) to discover them. Use return, text(), console.log(), or image() for output. Use store(key, value) and load(key) for conversation state. An optional first line // @options: {\"max_output_tokens\":10000,\"timeout_ms\":60000} sets limits.",
@@ -37,21 +40,22 @@ func CreateTool(options ToolOptions) *durable.ToolRegistration {
 			if options.Sandbox == nil {
 				return durable.ToolExecutionResult{}, errors.New("code mode needs a sandbox")
 			}
-			return (&invocation{api: api, options: options}).execute(ctx, input)
+			return (&invocation{api: api, options: options, images: images}).execute(ctx, input)
 		},
 	}
 }
 
 func CreateExtension(options ToolOptions) *durable.Extension {
+	images := new(imageRequests)
 	ext := &durable.Extension{
 		Name:  ToolName,
-		Tools: []*durable.ToolRegistration{CreateTool(options)},
+		Tools: []*durable.ToolRegistration{createTool(options, images)},
 	}
 	if options.Classify != nil {
 		ext.Tools = append(ext.Tools, modelTool("classify", options.Classify))
 	}
 	if options.GenerateImages != nil {
-		ext.Tools = append(ext.Tools, modelTool("generateImages", options.GenerateImages))
+		ext.Tools = append(ext.Tools, images.tool(options.GenerateImages))
 	}
 	return ext
 }

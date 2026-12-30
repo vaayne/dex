@@ -176,6 +176,7 @@ type ToolExecutionAPI interface {
 	ConversationID() ConversationID
 	CallID() string
 	MediaAPI
+	ReadImage(context.Context, MediaReceipt) (ai.Image, error)
 	Wake() *WakeReason
 	Checkpoint() (JSONValue, bool)
 	Registry() RegistrySnapshot

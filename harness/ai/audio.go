@@ -151,17 +151,17 @@ func (p ProviderConfig) TranscribeWithUsage(ctx context.Context, model string, i
 		return "", nil, err
 	}
 	var result struct {
-		Usage mediaUsage `json:"usage"`
-		Text  string     `json:"text"`
+		Text string `json:"text"`
 	}
+	usage := reportedMediaUsage(payload)
 	if err := json.Unmarshal(payload, &result); err != nil {
-		return "", nil, errors.New("speech provider returned an invalid transcript")
+		return "", usage, errors.New("speech provider returned an invalid transcript")
 	}
 	result.Text = strings.TrimSpace(result.Text)
 	if result.Text == "" {
-		return "", nil, errors.New("speech provider returned an empty transcript")
+		return "", usage, errors.New("speech provider returned an empty transcript")
 	}
-	return result.Text, result.Usage.reported(), nil
+	return result.Text, usage, nil
 }
 
 // Synthesize requests PCM audio in a WAV container.

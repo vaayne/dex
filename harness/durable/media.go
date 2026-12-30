@@ -19,9 +19,15 @@ type MediaInput struct {
 	Language  string
 }
 
+type MediaReceipt struct {
+	TaskID TaskID `json:"taskId"`
+	Key    string `json:"key"`
+}
+
 type MediaResult struct {
-	Image      ai.Image  `json:"image,omitzero"`
-	Audio      ai.Audio  `json:"audio,omitzero"`
-	Transcript string    `json:"transcript,omitzero"`
-	Usage      *ai.Usage `json:"usage,omitzero"`
+	Receipt    MediaReceipt `json:"-"`
+	Image      ai.Image     `json:"image,omitzero"`
+	Audio      ai.Audio     `json:"audio,omitzero"`
+	Transcript string       `json:"transcript,omitzero"`
+	Usage      *ai.Usage    `json:"usage,omitzero"`
 }

@@ -101,23 +101,24 @@ func (p ProviderConfig) requestImage(ctx context.Context, path, contentType stri
 		return Image{}, err
 	}
 	var reply struct {
-		Usage mediaUsage `json:"usage"`
-		Data  [1]struct {
+		Data [1]struct {
 			Bytes []byte `json:"b64_json"`
 			URL   string `json:"url"`
 		} `json:"data"`
 	}
+	out := Image{Usage: reportedMediaUsage(raw)}
 	if json.Unmarshal(raw, &reply) != nil {
-		return Image{}, errors.New("invalid image response: expected one base64 image")
+		return out, errors.New("invalid image response: expected one base64 image")
 	}
 	item := reply.Data[0]
 	if len(item.Bytes) == 0 && item.URL != "" {
-		return Image{}, errors.New("URL-only image response is unsupported")
+		return out, errors.New("URL-only image response is unsupported")
 	}
 	if err := validatePNG(item.Bytes); err != nil {
-		return Image{}, err
+		return out, err
 	}
-	return Image{Format: "png", Data: item.Bytes, Usage: reply.Usage.reported()}, nil
+	out.Format, out.Data = "png", item.Bytes
+	return out, nil
 }
 
 func validatePNG(data []byte) error {

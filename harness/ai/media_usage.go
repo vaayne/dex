@@ -1,5 +1,18 @@
 package ai
 
+import "encoding/json/v2"
+
+// Decode billing separately. A malformed payload can still carry valid usage.
+func reportedMediaUsage(raw []byte) *Usage {
+	var reply struct {
+		Usage mediaUsage `json:"usage"`
+	}
+	if json.Unmarshal(raw, &reply) != nil {
+		return nil
+	}
+	return reply.Usage.reported()
+}
+
 // OpenAI returns token counts for image and some transcription models.
 // A duration alone cannot be added to the token ledger.
 type mediaUsage struct {

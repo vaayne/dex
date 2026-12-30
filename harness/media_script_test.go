@@ -1,0 +1,277 @@
+package harness_test
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/base64"
+	"fmt"
+	"image"
+	"image/color"
+	"image/png"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/vaayne/dex/harness"
+	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/ai/aitest"
+	"github.com/vaayne/dex/harness/codemode"
+	"github.com/vaayne/dex/harness/durable"
+	"github.com/vaayne/dex/harness/durable/storage/sqlite"
+)
+
+// Capture actual committed databases before the script can consume each result.
+type imageSnapshots struct {
+	*sqlite.Storage
+	db                 *sql.DB
+	dir                string
+	journal            durable.DocumentID
+	receipt, delivered bool
+}
+
+func (s *imageSnapshots) Commit(ctx context.Context, batches [][]durable.StorageWrite, receive func(int, durable.Seq)) (durable.CommitResult, error) {
+	result, err := s.Storage.Commit(ctx, batches, receive)
+	if err != nil {
+		return result, err
+	}
+	for _, batch := range batches[:result.Stored] {
+		for _, write := range batch {
+			switch w := write.(type) {
+			case durable.DocumentCreateWrite:
+				if w.Record.Kind == "pi.codemode.journal" {
+					s.journal = w.Record.ID
+				}
+			case durable.TaskWrite:
+				input, _ := w.Value.Input.(map[string]any)
+				if !s.receipt && input["kind"] == "nested" && w.Value.State.Status == durable.TaskTerminal {
+					s.receipt = true
+					_, err = s.db.ExecContext(ctx, "VACUUM INTO ?", filepath.Join(s.dir, "receipt"))
+				}
+			case durable.DocumentChangeWrite:
+				if s.receipt && !s.delivered && w.ID == s.journal {
+					s.delivered = true
+					_, err = s.db.ExecContext(ctx, "VACUUM INTO ?", filepath.Join(s.dir, "journal"))
+				}
+			}
+			if err != nil {
+				return result, err
+			}
+		}
+	}
+	return result, nil
+}
+
+func imageFixture(t *testing.T, red uint8) string {
+	t.Helper()
+	var buf bytes.Buffer
+	img := image.NewRGBA(image.Rect(0, 0, 1, 1))
+	img.SetRGBA(0, 0, color.RGBA{R: red, A: 255})
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	return base64.StdEncoding.EncodeToString(buf.Bytes())
+}
+
+func TestScriptMedia(t *testing.T) {
+	for _, mode := range []string{"replay", "cancel", "invalid"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			dir := t.TempDir()
+			file := filepath.Join(dir, "original")
+			store, err := sqlite.Open(ctx, file, sqlite.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer store.Close(context.WithoutCancel(ctx))
+			db, err := sql.Open("sqlite", file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			snap := &imageSnapshots{Storage: store, db: db, dir: dir}
+			src, output := imageFixture(t, 13), imageFixture(t, 42)
+			var requests atomic.Int32
+			started, release, stopped := make(chan struct{}), make(chan struct{}), make(chan struct{})
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if requests.Add(1) != 1 || mode == "invalid" {
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				_, _ = io.Copy(io.Discard, r.Body)
+				close(started)
+				select {
+				case <-r.Context().Done():
+					close(stopped)
+				case <-ctx.Done():
+				case <-release:
+					fmt.Fprintf(w, `{"data":[{"b64_json":"%s"}],"usage":{"total_tokens":7}}`, output)
+				}
+			}))
+			t.Cleanup(server.Close)
+			// Construct sensitive values at runtime so the original script does not contain them.
+			extra := ""
+			if mode == "invalid" {
+				extra = `,apiKey:["INVALID","FIELD"].join("-")`
+			}
+			source := fmt.Sprintf(`const model={provider:"local",id:"art"%s};
+ const result=await models.generateImages(model,{input:[{type:"text",text:["SECRET","PROMPT"].join("-")},{type:"image",mimeType:"image/png",data:"%s"+"%s"}]});
+ return result.output[0].data;`, extra, src[:32], src[32:])
+			seen := make(chan string, 1)
+			options := func(t *testing.T, restart, denied bool) harness.Options {
+				t.Helper()
+				sandbox, err := codemode.NewSandbox(codemode.SandboxOptions{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = sandbox.Close() })
+				reg := harness.CreateRegistry()
+				if err := reg.Install(codemode.CreateExtension(codemode.ToolOptions{Sandbox: sandbox, GenerateImages: codemode.GenerateImages})); err != nil {
+					t.Fatal(err)
+				}
+				models := ai.CreateModels()
+				t.Cleanup(func() { models.Close() })
+				chat := aitest.NewProvider(aitest.Config{ProviderID: "faux", Models: []aitest.ModelDefinition{{ID: "chat"}}, TokensPerSecond: 10000})
+				steps := []aitest.ResponseStep{}
+				if !restart {
+					steps = append(steps, aitest.AssistantMessage([]ai.AssistantContentBlock{aitest.ToolCall("codemode", ai.JSONObject{"code": source}, &aitest.ToolCallOptions{ID: "script"})}, aitest.AssistantMessageOptions{StopReason: string(ai.StopReasonToolUse)}))
+				}
+				steps = append(steps, aitest.ResponseFactory(func(_ context.Context, tc ai.TranscriptContext, _ ai.StreamOptions, _ *ai.Model) (ai.AssistantMessage, error) {
+					for _, m := range tc.Messages() {
+						if tool, ok := m.(ai.ToolResultMessage); ok {
+							seen <- ai.ContentText(tool.Content)
+						}
+					}
+					return aitest.AssistantMessage("done", aitest.AssistantMessageOptions{}), nil
+				}))
+				chat.SetResponses(steps)
+				models.SetProvider(chat.Provider())
+				return harness.Options{Registry: reg, Models: models, ResolveMedia: func(context.Context, durable.ConversationID, durable.TaskID, durable.ModelRef, ai.Operation) (ai.ProviderConfig, bool) {
+					return ai.ProviderConfig{ID: "local", API: ai.APIOpenAIResponses, APIKey: "PRIVATE-KEY", BaseURL: server.URL, Models: []string{"art"}, ModelConfigs: map[string]ai.ModelConfig{"art": {Operation: ai.ImageGenerationAndEdit}}}, !denied
+				}}
+			}
+			h, err := harness.OpenHarness(ctx, snap, options(t, false, false))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer h.Close(context.WithoutCancel(ctx))
+			conv, err := h.CreateConversation(ctx, harness.ConversationCreateOptions{Ownership: durable.ConversationOwnership{Kind: durable.ConversationOwnerless}, Agent: &harness.AgentChange{Model: harness.SetTo(durable.ModelRef{Provider: "faux", ModelID: "chat"})}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			sub, err := conv.Submit(ctx, durable.SubmissionDraft{Type: durable.SubmissionTypeInput, Content: ai.UserText("paint")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			check := func() {
+				rows, err := db.QueryContext(ctx, "SELECT 'task',record FROM tasks UNION ALL SELECT d.kind,r.content FROM documents d JOIN document_revisions r ON d.id=r.document_id")
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer rows.Close()
+				leaks := map[string]bool{}
+				for rows.Next() {
+					var kind, raw string
+					if err := rows.Scan(&kind, &raw); err != nil {
+						t.Fatal(err)
+					}
+					if (kind == "pi.tool.nested-call" || kind == "pi.codemode.journal") && strings.Contains(raw, output) {
+						t.Errorf("duplicate media in %s", kind)
+					}
+					for _, value := range []string{"SECRET-PROMPT", "INVALID-FIELD", "PRIVATE-KEY", src} {
+						if strings.Contains(raw, value) {
+							leaks[kind] = true
+						}
+					}
+				}
+				if err := rows.Err(); err != nil {
+					t.Fatal(err)
+				}
+				if len(leaks) != 0 {
+					t.Errorf("sensitive inputs persisted in %v", leaks)
+				}
+			}
+			if mode != "invalid" {
+				select {
+				case <-started:
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				}
+				check()
+				if mode == "cancel" {
+					if _, err := conv.Abort(ctx, nil); err != nil {
+						t.Fatal(err)
+					}
+					select {
+					case <-stopped:
+					case <-ctx.Done():
+						t.Fatal("script request outlived Abort")
+					}
+					return
+				}
+				close(release)
+			}
+			wait := func(t *testing.T, sub durable.Submission, want bool) {
+				t.Helper()
+				if _, err := sub.Wait(ctx); err != nil {
+					t.Fatal(err)
+				}
+				select {
+				case result := <-seen:
+					if strings.Contains(result, output) != want {
+						t.Errorf("received image=%t, want %t", !want, want)
+					}
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				}
+			}
+			wait(t, sub, mode != "invalid")
+			check()
+			if err := h.Close(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if mode == "invalid" {
+				if requests.Load() != 0 || snap.receipt {
+					t.Fatal("invalid input reached the child or HTTP")
+				}
+				return
+			}
+			if !snap.receipt || !snap.delivered {
+				t.Fatal("missing replay snapshots")
+			}
+			for _, window := range []string{"receipt", "journal"} {
+				for _, deny := range []bool{false, true} {
+					t.Run(fmt.Sprintf("%s/deny=%t", window, deny), func(t *testing.T) {
+
+						path := filepath.Join(t.TempDir(), "restart")
+						data, err := os.ReadFile(filepath.Join(dir, window))
+						if err != nil {
+							t.Fatal(err)
+						}
+						if err := os.WriteFile(path, data, 0600); err != nil {
+							t.Fatal(err)
+						}
+						reopened := mediaHarness(ctx, t, path, options(t, true, deny))
+						reopened.Resume()
+						resumed, err := reopened.Submission(ctx, sub.ID())
+						if err != nil {
+							t.Fatal(err)
+						}
+						wait(t, resumed, !deny)
+						usage, err := reopened.Usage(ctx)
+						if err != nil || usage.Models["local/art"].TotalTokens != 7 || requests.Load() != 1 {
+							t.Fatalf("usage %v requests %d err %v", usage, requests.Load(), err)
+						}
+					})
+				}
+			}
+		})
+	}
+}

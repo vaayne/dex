@@ -21,18 +21,26 @@ type MediaResolver func(context.Context, durable.ConversationID, durable.TaskID,
 var ErrMediaDenied = errors.New("media operation denied for this instance or model")
 var ErrMediaInterrupted = errors.New("media step in progress or interrupted; outcome unknown")
 
-func (h *harness) resolveMedia(ctx context.Context, task durable.RawTask, ref durable.ModelRef, in durable.MediaInput) (ai.ProviderConfig, error) {
+func (h *harness) authorizeMedia(ctx context.Context, task durable.RawTask, ref durable.ModelRef, op ai.Operation) (ai.ProviderConfig, error) {
 	if err := ctx.Err(); err != nil {
 		return ai.ProviderConfig{}, err
 	}
 	if h.options.ResolveMedia == nil || h.options.ReadOnly || ref.Provider == "" || ref.ModelID == "" {
 		return ai.ProviderConfig{}, ErrMediaDenied
 	}
-	p, ok := h.options.ResolveMedia(ctx, task.ConversationID, task.ID, ref, in.Operation)
-	op := p.ModelConfigs[ref.ModelID].Operation
-	image := in.Operation == ai.ImageGeneration || in.Operation == ai.ImageEdit
-	if !ok || p.ID != ref.Provider || !slices.Contains(p.Models, ref.ModelID) || (op != in.Operation && (!image || op != ai.ImageGenerationAndEdit)) {
+	p, ok := h.options.ResolveMedia(ctx, task.ConversationID, task.ID, ref, op)
+	allowed := p.ModelConfigs[ref.ModelID].Operation
+	image := op == ai.ImageGeneration || op == ai.ImageEdit
+	if !ok || p.ID != ref.Provider || !slices.Contains(p.Models, ref.ModelID) || (allowed != op && (!image || allowed != ai.ImageGenerationAndEdit)) {
 		return ai.ProviderConfig{}, ErrMediaDenied
+	}
+	return p, ctx.Err()
+}
+
+func (h *harness) resolveMedia(ctx context.Context, task durable.RawTask, ref durable.ModelRef, in durable.MediaInput) (ai.ProviderConfig, error) {
+	p, err := h.authorizeMedia(ctx, task, ref, in.Operation)
+	if err != nil {
+		return ai.ProviderConfig{}, err
 	}
 	valid := false
 	switch in.Operation {
@@ -80,6 +88,13 @@ func requestMedia(ctx context.Context, p ai.ProviderConfig, id string, in durabl
 	return out, err
 }
 
+type mediaMemo struct {
+	durable.MediaResult
+	Model     durable.ModelRef `json:"model"`
+	Operation ai.Operation     `json:"operation"`
+	Failure   string           `json:"failure,omitempty"`
+}
+
 func (a hookAPI) Media(ctx context.Context, step string, ref durable.ModelRef, in durable.MediaInput) (durable.MediaResult, error) {
 	var out durable.MediaResult
 	if strings.TrimSpace(step) == "" {
@@ -118,12 +133,26 @@ func (a hookAPI) Media(ctx context.Context, step string, ref durable.ModelRef, i
 	if err != nil {
 		return out, err
 	}
+	receipt := durable.MediaReceipt{TaskID: a.TaskID(), Key: key}
 	if prior != nil {
-		return durable.FromJSONValue[durable.MediaResult](prior)
+		saved, err := durable.FromJSONValue[mediaMemo](prior)
+		if err != nil {
+			return out, err
+		}
+		if saved.Failure != "" {
+			return saved.MediaResult, errors.New(saved.Failure)
+		}
+		saved.Receipt = receipt
+		return saved.MediaResult, nil
 	}
-	out, err = requestMedia(ctx, p, ref.ModelID, in)
-	if err != nil {
-		return out, err
+	out, callErr := requestMedia(ctx, p, ref.ModelID, in)
+	memo := mediaMemo{MediaResult: out, Model: ref, Operation: in.Operation}
+	if callErr != nil {
+		if errors.Is(callErr, ai.ErrAudioOutcomeUnknown) || errors.Is(callErr, ai.ErrImageOutcomeUnknown) || ctx.Err() != nil {
+			return out, callErr
+		}
+		// The media adapters expose fixed validation messages and HTTP status only.
+		memo.Failure = callErr.Error()
 	}
 	_, err = a.commit(ctx, func(tx durable.Tx) (any, error) {
 		task, err := tx.Task(a.TaskID())
@@ -138,11 +167,33 @@ func (a hookAPI) Media(ctx context.Context, step string, ref durable.ModelRef, i
 				return nil, err
 			}
 		}
-		task.Memos[key] = out
+		task.Memos[key] = memo
 		return nil, tx.SaveTask(*task)
 	})
 	if err != nil {
 		return durable.MediaResult{}, errors.Join(ErrMediaInterrupted, err)
 	}
-	return out, nil
+	if callErr == nil {
+		out.Receipt = receipt
+	}
+	return out, callErr
+}
+
+// ReadImage resolves only an owned child's saved output. Never dispatch on a miss.
+func (a *toolAPI) ReadImage(ctx context.Context, receipt durable.MediaReceipt) (ai.Image, error) {
+	child, err := a.GetTask(ctx, receipt.TaskID)
+	if err != nil {
+		return ai.Image{}, err
+	}
+	if child == nil || child.Owner == nil || *child.Owner != a.TaskID() || child.ConversationID != a.ConversationID() || !strings.HasPrefix(receipt.Key, "media:v1:") {
+		return ai.Image{}, ErrMediaDenied
+	}
+	memo, err := durable.FromJSONValue[mediaMemo](child.Memos[receipt.Key])
+	if err != nil || memo.Failure != "" || len(memo.Image.Data) == 0 || (memo.Operation != ai.ImageGeneration && memo.Operation != ai.ImageEdit) {
+		return ai.Image{}, ErrMediaDenied
+	}
+	if _, err := a.authorizeMedia(ctx, *child, memo.Model, memo.Operation); err != nil {
+		return ai.Image{}, err
+	}
+	return memo.Image, nil
 }

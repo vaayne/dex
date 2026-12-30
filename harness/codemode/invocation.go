@@ -21,12 +21,15 @@ import (
 )
 
 type invocation struct {
-	modelSlots chan struct{}
-	api        durable.ToolExecutionAPI
-	options    ToolOptions
-	start      startState
-	journal    journalState
-	details    map[int]callDetail
+	images        *imageRequests
+	imagesEnabled bool
+	priorCalls    int
+	modelSlots    chan struct{}
+	api           durable.ToolExecutionAPI
+	options       ToolOptions
+	start         startState
+	journal       journalState
+	details       map[int]callDetail
 }
 
 type callDetail struct {
@@ -53,6 +56,9 @@ func (i *invocation) execute(ctx context.Context, input ToolInput) (durable.Tool
 	if err != nil {
 		return durable.ToolExecutionResult{}, err
 	}
+	i.imagesEnabled = i.images != nil && i.options.GenerateImages != nil && slices.ContainsFunc(agent.Callable, func(tool *durable.ToolRegistration) bool {
+		return tool != nil && tool.Name == modelPrefix+"generateImages"
+	})
 	var restored *storedResult
 	_, err = i.api.Commit(ctx, func(tx durable.Tx) (any, error) {
 		runDoc, err := durable.TxDoc(tx, RunDoc, i.api.TaskID())
@@ -67,7 +73,7 @@ func (i *invocation) execute(ctx context.Context, input ToolInput) (durable.Tool
 		if r.Start != nil {
 			i.start = *r.Start
 		}
-		if restored != nil {
+		if restored != nil && !slices.ContainsFunc(restored.Calls, func(row callDetail) bool { return row.Name == imageGlobal }) {
 			return nil, nil
 		}
 		journal, err := durable.TxDoc(tx, JournalDoc, i.api.TaskID())
@@ -107,7 +113,15 @@ func (i *invocation) execute(ctx context.Context, input ToolInput) (durable.Tool
 	if err != nil {
 		return durable.ToolExecutionResult{}, err
 	}
+	i.priorCalls = len(i.journal.Issued)
 	if restored != nil {
+		for _, entry := range i.journal.Entries {
+			if entry.Detail != nil && entry.Detail.Name == imageGlobal && entry.Outcome != nil {
+				if _, err := i.imageOutcome(ctx, *entry.Outcome, true); err != nil {
+					return durable.ToolExecutionResult{}, err
+				}
+			}
+		}
 		return i.result(*restored), nil
 	}
 	if i.start.Version != ModuleVersion || i.start.Fingerprint != i.options.Sandbox.Fingerprint() {
@@ -267,6 +281,13 @@ func (i *invocation) replay(ctx context.Context, run *Run) error {
 		if entry.Detail != nil {
 			i.details[entry.ID] = *entry.Detail
 		}
+		if call.Global && call.Name == imageGlobal {
+			var err error
+			outcome, err = i.imageOutcome(ctx, outcome, true)
+			if err != nil {
+				return err
+			}
+		}
 		if err := run.Deliver(entry.ID, int64(entry.At), outcome); err != nil {
 			return err
 		}
@@ -399,6 +420,13 @@ func (i *invocation) deliver(ctx context.Context, run *Run, got completion) erro
 	if entry.Detail != nil {
 		i.details[entry.ID] = *entry.Detail
 	}
+	if entry.Detail != nil && entry.Detail.Name == imageGlobal {
+		var err error
+		got.outcome, err = i.imageOutcome(ctx, got.outcome, entry.ID <= i.priorCalls)
+		if err != nil {
+			return err
+		}
+	}
 	if err := run.Deliver(entry.ID, int64(entry.At), got.outcome); err != nil {
 		return err
 	}
@@ -412,14 +440,14 @@ func (i *invocation) deliver(ctx context.Context, run *Run, got completion) erro
 
 func (i *invocation) call(ctx context.Context, call Call) completion {
 	entry := journalEntry{ID: call.ID}
-	if call.Global && call.Name != "models.classify" && call.Name != "models.generateImages" {
+	if call.Global && call.Name != "models.classify" && call.Name != imageGlobal {
 		outcome, err := i.invokeGlobal(ctx, call)
 		entry.At = i.api.Now()
 		entry.Outcome = &outcome
 		return completion{entry: entry, outcome: outcome, err: err}
 	}
 	row := callDetail{ID: call.ID, Name: call.Name, Args: cut(string(call.Args), 200), Status: "ok"}
-	if call.Global && call.Name == "models.generateImages" {
+	if call.Global && call.Name == imageGlobal {
 		row.Args = ""
 	}
 	invoke := i.nested
