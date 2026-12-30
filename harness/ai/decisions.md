@@ -22,9 +22,18 @@ The client sends the opt-in header only for requests with images.
 
 - With instructions alone, read Probability as the probability of a true statement.
 - Use 2 to 255 named Choices. Read Choice and the distribution by option name.
-- Use 2 to 255 ordered Levels (10 maximum for OpenAI). Read the fractional Score
+- Use 2 to 10 ordered Levels for [Jev](https://docs.typesafe.ai/primitives/score) and OpenAI.
+  Google accepts 2 to 255 levels. Read the fractional Score
   and the distribution by zero-based index. OpenAI labels use the same decimal indices.
 
 Set a context deadline. Check the call error first. A malformed response fails
 the call. For OpenAI, check Refused on each answer before reading its values.
-Confidence can be absent. The caller owns thresholds and authorization.
+[Jev](https://api.typesafe.ai/openapi.json) requires confidence for choice and score
+answers. The score legend must match every requested level. A binary answer
+can omit confidence.
+
+Use `errors.AsType[*ai.DecisionHTTPError](err)` to read StatusCode.
+A Google safety block rejects the entire request with HTTP 400. SafetyCode
+contains `safety`, `prohibited_content`, `blocklist`, `image_safety`, or
+`content_blocked`. For other errors, malformed bodies or bodies over 64 KiB,
+SafetyCode is empty. The caller owns thresholds and authorization.

@@ -212,3 +212,79 @@ func TestDecisionInstanceIsolation(t *testing.T) {
 		})
 	}
 }
+
+func TestDecisionLevelLimits(t *testing.T) {
+	t.Parallel()
+	for provider, limit := range map[string]int{"typesafe": 10, "openai": 10, "google": 255} {
+		t.Run(provider, func(t *testing.T) {
+			t.Parallel()
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls.Add(1)
+				w.WriteHeader(http.StatusTooManyRequests)
+			}))
+			defer server.Close()
+			p := ai.ProviderConfig{DirectoryID: provider, BaseURL: server.URL, APIKey: "test"}
+			levels := make([]string, limit+1)
+			for i := range levels {
+				levels[i] = fmt.Sprintf("Level %d", i)
+			}
+			for _, n := range []int{limit, limit + 1} {
+				in := ai.DecisionInput{Text: "test", Questions: map[string]ai.DecisionQuestion{"impact": {Instructions: "Rate impact", Levels: levels[:n]}}}
+				_, err := p.Decide(t.Context(), "model", in)
+				failure, sent := errors.AsType[*ai.DecisionHTTPError](err)
+				if calls.Load() != 1 || err == nil || sent != (n == limit) || sent && failure.StatusCode != http.StatusTooManyRequests {
+					t.Errorf("%d levels: %d calls, error %v", n, calls.Load(), err)
+				}
+			}
+		})
+	}
+}
+
+func TestDecisionJevFields(t *testing.T) {
+	t.Parallel()
+	const legend = `"legend":{"0":"低：无损失","1":"中：有损失但可用","2":"高：不可用"},`
+	for _, tc := range []struct{ field, replacement string }{
+		{`"confidence":0.85,`, ""}, {`"confidence":0.85`, `"confidence":null`},
+		{`"confidence":0.6,`, ""}, {`"confidence":0.6`, `"confidence":null`},
+		{legend, ""}, {legend, `"legend":null,`},
+		{`,"2":"高：不可用"`, ""}, {`"2":"高：不可用"`, `"2":"wrong"`},
+		{`"2":"高：不可用"`, `"2":"高：不可用","3":"extra"`},
+	} {
+		reply := strings.Replace(named, tc.field, tc.replacement, 1)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, reply) }))
+		p := ai.ProviderConfig{DirectoryID: "typesafe", BaseURL: server.URL, APIKey: "test"}
+		a, err := p.Decide(t.Context(), "model", ticket())
+		server.Close()
+		if err == nil || a != nil {
+			t.Errorf("accepted %s -> %s", tc.field, tc.replacement)
+		}
+	}
+}
+
+func TestDecisionGoogleSafety(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ code, want string }{
+		{"safety", "safety"}, {"prohibited_content", "prohibited_content"}, {"blocklist", "blocklist"},
+		{"image_safety", "image_safety"}, {"content_blocked", "content_blocked"}, {"invalid_argument", ""}, {"oversize", ""}, {"malformed", ""},
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusBadRequest)
+			switch tc.code {
+			case "oversize":
+				fmt.Fprint(w, `{"error":{"code":"safety"}}`+strings.Repeat(" ", 64<<10))
+			case "malformed":
+				fmt.Fprint(w, `{"error":{"code":"safety"}`)
+			default:
+				fmt.Fprintf(w, `{"error":{"code":%q,"message":"private data"}}`, tc.code)
+			}
+		}))
+		p := ai.ProviderConfig{DirectoryID: "google", BaseURL: server.URL, APIKey: "test"}
+		a, err := p.Decide(t.Context(), "model", ticket())
+		server.Close()
+		failure, ok := errors.AsType[*ai.DecisionHTTPError](err)
+		if !ok || a != nil || failure.StatusCode != http.StatusBadRequest || failure.SafetyCode != tc.want || strings.Contains(err.Error(), "private data") || strings.Contains(err.Error(), "invalid_argument") {
+			t.Errorf("code %q: %v", tc.code, err)
+		}
+	}
+}

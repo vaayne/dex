@@ -5,9 +5,49 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"math"
+	"net/http"
 	"strconv"
 )
+
+// DecisionHTTPError exposes the HTTP status and a recognized Google safety
+// code. Other errors have an empty SafetyCode. Provider messages can include
+// private input and must stay out of the error.
+type DecisionHTTPError struct {
+	StatusCode int
+	SafetyCode string
+}
+
+func (e *DecisionHTTPError) Error() string {
+	message := fmt.Sprintf("decision provider HTTP %d", e.StatusCode)
+	if e.SafetyCode != "" {
+		return message + " (" + e.SafetyCode + ")"
+	}
+	return message
+}
+
+func decisionHTTPError(provider string, resp *http.Response) *DecisionHTTPError {
+	failure := &DecisionHTTPError{StatusCode: resp.StatusCode}
+	if provider != "google" || resp.StatusCode != http.StatusBadRequest {
+		return failure
+	}
+	var body struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	const maxErrorBody = 64 << 10
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody+1))
+	if err != nil || len(data) > maxErrorBody || json.Unmarshal(data, &body) != nil {
+		return failure
+	}
+	switch body.Error.Code {
+	case "safety", "prohibited_content", "blocklist", "image_safety", "content_blocked":
+		failure.SafetyCode = body.Error.Code
+	}
+	return failure
+}
 
 type decisionWireAnswer struct {
 	Name          string            `json:"name"`
@@ -58,6 +98,14 @@ func (in DecisionInput) answers(provider string, data []byte) (map[string]Decisi
 		}
 		if a.Type != q.kind(openAI) {
 			return nil, fmt.Errorf("missing or wrong decision answer for %q", name)
+		}
+		if provider == "typesafe" {
+			if (a.Type == "choice" || a.Type == "score") && a.Confidence == nil {
+				return nil, fmt.Errorf("decision %q: missing confidence", name)
+			}
+			if a.Type == "score" && len(a.Legend) != len(q.Levels) {
+				return nil, fmt.Errorf("decision %q: invalid score legend", name)
+			}
 		}
 		answer, err := a.validate(q, openAI)
 		if err != nil {

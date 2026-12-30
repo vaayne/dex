@@ -99,7 +99,7 @@ func (p ProviderConfig) Decide(ctx context.Context, model string, in DecisionInp
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("decision provider HTTP %d", resp.StatusCode)
+		return nil, decisionHTTPError(provider, resp)
 	}
 	const maxResponse = 32 << 20
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
@@ -144,7 +144,7 @@ func (in DecisionInput) request(provider, model string) ([]byte, error) {
 			}
 		}
 		if q.Levels != nil {
-			if len(q.Levels) < 2 || len(q.Levels) > 255 || openAI && len(q.Levels) > 10 {
+			if len(q.Levels) < 2 || len(q.Levels) > 255 || provider != "google" && len(q.Levels) > 10 {
 				return nil, errors.New("invalid decision level count")
 			}
 			var levels []JSONObject
