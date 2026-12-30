@@ -1,0 +1,161 @@
+package ai
+
+import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"math"
+	"strconv"
+)
+
+type decisionWireAnswer struct {
+	Name          string            `json:"name"`
+	Type          string            `json:"type"`
+	Noul          *float64          `json:"noul"`
+	Probability   *float64          `json:"probability"`
+	Choice        string            `json:"choice"`
+	Score         *float64          `json:"score"`
+	Confidence    *float64          `json:"confidence"`
+	Probabilities jsontext.Value    `json:"probabilities"`
+	Legend        map[string]string `json:"legend"`
+}
+
+func (in DecisionInput) answers(provider string, data []byte) (map[string]DecisionAnswer, error) {
+	openAI := provider == "openai"
+	named := map[string]decisionWireAnswer{}
+	if openAI {
+		var res struct {
+			Answers []decisionWireAnswer `json:"answers"`
+		}
+		if err := json.Unmarshal(data, &res); err != nil {
+			return nil, err
+		}
+		for _, a := range res.Answers {
+			if _, ok := named[a.Name]; ok {
+				return nil, errors.New("duplicate decision answer")
+			}
+			named[a.Name] = a
+		}
+	} else {
+		var res struct {
+			Answers map[string]decisionWireAnswer `json:"answers"`
+		}
+		if err := json.Unmarshal(data, &res); err != nil {
+			return nil, err
+		}
+		named = res.Answers
+	}
+	if len(named) != len(in.Questions) {
+		return nil, errors.New("unexpected decision answer count")
+	}
+	out := make(map[string]DecisionAnswer, len(named))
+	for name, q := range in.Questions {
+		a := named[name]
+		if openAI && a.Type == "refusal" {
+			out[name] = DecisionAnswer{Refused: true}
+			continue
+		}
+		if a.Type != q.kind(openAI) {
+			return nil, fmt.Errorf("missing or wrong decision answer for %q", name)
+		}
+		answer, err := a.validate(q, openAI)
+		if err != nil {
+			return nil, fmt.Errorf("decision %q: %w", name, err)
+		}
+		out[name] = answer
+	}
+	return out, nil
+}
+
+func validProbability(p *float64) bool { return p != nil && *p >= 0 && *p <= 1 }
+
+func (a decisionWireAnswer) validate(q DecisionQuestion, openAI bool) (DecisionAnswer, error) {
+	if a.Confidence != nil && !validProbability(a.Confidence) {
+		return DecisionAnswer{}, errors.New("invalid confidence")
+	}
+	result := DecisionAnswer{Confidence: a.Confidence}
+	switch a.Type {
+	case "predicate", "noul":
+		result.Probability = a.Noul
+		if openAI {
+			result.Probability = a.Probability
+		}
+		if !validProbability(result.Probability) {
+			return DecisionAnswer{}, errors.New("invalid probability")
+		}
+		return result, nil
+	case "choice":
+		if _, ok := q.Choices[a.Choice]; !ok {
+			return DecisionAnswer{}, errors.New("unexpected choice")
+		}
+		result.Choice = a.Choice
+	case "score":
+		if a.Score == nil || *a.Score < 0 || *a.Score > float64(len(q.Levels)-1) {
+			return DecisionAnswer{}, errors.New("invalid score")
+		}
+		result.Score = a.Score
+	}
+	dist, err := a.distribution(openAI)
+	if err != nil {
+		return DecisionAnswer{}, err
+	}
+	if len(dist) != len(q.Choices)+len(q.Levels) {
+		return DecisionAnswer{}, errors.New("incomplete distribution")
+	}
+	result.Probabilities = make(map[string]float64, len(dist))
+	var sum float64
+	for key, p := range dist {
+		if !validProbability(p) {
+			return DecisionAnswer{}, errors.New("invalid distribution probability")
+		}
+		if q.Levels != nil {
+			i, err := strconv.Atoi(key)
+			if err != nil || i < 0 || i >= len(q.Levels) || strconv.Itoa(i) != key || a.Legend != nil && a.Legend[key] != q.Levels[i] {
+				return DecisionAnswer{}, errors.New("unexpected score level")
+			}
+		} else if _, ok := q.Choices[key]; !ok {
+			return DecisionAnswer{}, errors.New("unknown distribution choice")
+		}
+		sum += *p
+		result.Probabilities[key] = *p
+	}
+	// Published examples round each probability, including totals of 1.01.
+	if math.Abs(sum-1) > 0.011 {
+		return DecisionAnswer{}, errors.New("invalid distribution total")
+	}
+	return result, nil
+}
+
+func (a decisionWireAnswer) distribution(openAI bool) (map[string]*float64, error) {
+	var dist map[string]*float64
+	if !openAI {
+		err := json.Unmarshal(a.Probabilities, &dist)
+		return dist, err
+	}
+	var values []struct {
+		Value       any      `json:"value"`
+		Probability *float64 `json:"probability"`
+	}
+	if err := json.Unmarshal(a.Probabilities, &values); err != nil {
+		return nil, err
+	}
+	dist = make(map[string]*float64, len(values))
+	for _, v := range values {
+		key, ok := v.Value.(string)
+		if a.Type == "score" {
+			index, numeric := v.Value.(float64)
+			if !numeric {
+				return nil, errors.New("expected numeric score index")
+			}
+			key = strconv.FormatFloat(index, 'f', -1, 64)
+		} else if !ok {
+			return nil, errors.New("expected string choice")
+		}
+		if _, exists := dist[key]; exists {
+			return nil, errors.New("duplicate distribution value")
+		}
+		dist[key] = v.Probability
+	}
+	return dist, nil
+}
