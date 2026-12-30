@@ -233,6 +233,15 @@ func (snap *modelsDevSnapshot) resolve(id string, p ModelOptions) (*Model, bool)
 		spec, known = snap.lookupKnownModel(id)
 	} else if snap != nil {
 		spec, known = snap.byProvider[p.DirectoryID][id]
+		// Ignore the image override for chat only when the directory declares both.
+		if known && spec.Operation == "" && p.Override != nil {
+			_, output := p.Override.Operation.Modalities()
+			if output == "image" && slices.ContainsFunc(snap.models, func(m CatalogModel) bool {
+				return m.Provider == p.DirectoryID && m.ModelID == id && m.Operation == p.Override.Operation
+			}) {
+				p.Override = nil
+			}
+		}
 	}
 	return resolveModel(id, p, spec, known)
 }

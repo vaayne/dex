@@ -49,12 +49,10 @@ func (c *Catalog) AudioModels(provider string) map[string]ModelConfig {
 
 func (c *Catalog) operationModels(provider string, operations ...Operation) map[string]ModelConfig {
 	out := make(map[string]ModelConfig)
-	if c != nil {
-		if snap := c.snap.Load(); snap != nil {
-			for _, m := range snap.byProvider[provider] {
-				if slices.Contains(operations, m.Operation) {
-					out[m.ModelID] = ModelConfig{Operation: m.Operation}
-				}
+	if snap := c.snapshot(); snap != nil {
+		for _, m := range snap.models {
+			if m.Provider == provider && slices.Contains(operations, m.Operation) {
+				out[m.ModelID] = ModelConfig{Operation: m.Operation}
 			}
 		}
 	}

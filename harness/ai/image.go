@@ -102,12 +102,12 @@ func (p ProviderConfig) requestImage(ctx context.Context, path, contentType stri
 	}
 	var reply struct {
 		Usage mediaUsage `json:"usage"`
-		Data  []struct {
+		Data  [1]struct {
 			Bytes []byte `json:"b64_json"`
 			URL   string `json:"url"`
 		} `json:"data"`
 	}
-	if json.Unmarshal(raw, &reply) != nil || len(reply.Data) != 1 {
+	if json.Unmarshal(raw, &reply) != nil {
 		return Image{}, errors.New("invalid image response: expected one base64 image")
 	}
 	item := reply.Data[0]

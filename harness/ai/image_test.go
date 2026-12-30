@@ -93,6 +93,8 @@ func TestImageDirectory(t *testing.T) {
 "art":{"type":"image","modalities":{"input":["text","image"],"output":["image"]}},
 "draw":{"type":"image","modalities":{"input":["text"],"output":["image/png"]}},
 "vision":{"modalities":{"input":["text","image"],"output":["text"]},"limit":{"context":2048}},
+"jpeg":{"type":"image","modalities":{"input":["text"],"output":["image/jpeg"]}},
+"missing":{"type":"image"},
 "bad":{"type":"image","modalities":{"input":["text","image"],"output":["text"]}}
 }}}`)
 	}))
@@ -104,6 +106,11 @@ func TestImageDirectory(t *testing.T) {
 	}
 	opts.Offline = true
 	for _, cat := range []*ai.Catalog{c, ai.NewCatalog(opts)} {
+		for _, id := range []string{"jpeg", "missing", "bad", "art", "draw"} {
+			if model, ok := cat.ResolveModel(id, ai.ModelOptions{DirectoryID: "demo"}); ok || model != nil {
+				t.Errorf("%s resolved as chat", id)
+			}
+		}
 		m := cat.ImageModels("demo")
 		if len(m) != 2 || m["art"].Operation != ai.ImageGenerationAndEdit || m["draw"].Operation != ai.ImageGeneration || len(cat.Models("demo")) != 1 {
 			t.Fatal(m)
@@ -156,6 +163,11 @@ func TestImageInputRejectedBeforeSend(t *testing.T) {
 	if _, err := p.GenerateImage(ctx, "art", "draw"); err == nil {
 		t.Fatal("unexpected generation")
 	}
+	p.BaseURL += "#"
+	if _, err := p.EditImage(ctx, "art", "edit", src); err == nil || calls.Load() != 0 {
+		t.Error("empty fragment allowed upload")
+	}
+	p.BaseURL = s.URL + "/v1"
 	p.API = ai.APIAnthropicMessages
 	if _, err := p.EditImage(ctx, "art", "edit", src); err == nil || calls.Load() != 0 {
 		t.Fatal("unexpected request")
@@ -172,6 +184,7 @@ func TestImageResponseErrors(t *testing.T) {
 		{"redirect", 307, ""},
 		{"rejection", 401, "private"},
 		{"upstream", 503, "private"},
+		{"multiple", 200, fmt.Sprintf(`{"data":[{"b64_json":"%[1]s"},{"b64_json":"%[1]s"}]}`, base64.StdEncoding.EncodeToString(src))},
 		{"empty", 200, `{"data":[]}`},
 		{"truncated", 200, `{"data":[`},
 		{"bad base64", 200, `{"data":[{"b64_json":"!"}]}`},

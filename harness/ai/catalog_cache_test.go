@@ -33,8 +33,9 @@ func TestUserCatalogUsesNewestCompleteOfflineSnapshot(t *testing.T) {
 	}{
 		{2, time.Now().Add(24 * time.Hour).UnixMilli(), "deepseek"},
 		{3, time.Now().Add(24 * time.Hour).UnixMilli(), "deepseek"},
-		{4, 1, "deepseek"},
-		{4, time.Now().Add(24 * time.Hour).UnixMilli(), "offline"},
+		{4, time.Now().Add(24 * time.Hour).UnixMilli(), "deepseek"},
+		{5, 1, "deepseek"},
+		{5, time.Now().Add(24 * time.Hour).UnixMilli(), "offline"},
 	} {
 		raw := fmt.Sprintf(`{"version":%d,"fetchedAt":%d,"providers":[{"id":"offline"}],"models":[{"id":"offline/chat","provider":"offline","modelId":"chat","contextWindow":2048}]}`, tc.version, tc.timestamp)
 		if err := os.WriteFile(opts.CachePath, []byte(raw), 0600); err != nil {
@@ -55,8 +56,11 @@ func TestUserCatalogRetainsSnapshotOnRefreshFailure(t *testing.T) {
 		calls.Add(1)
 		switch mode.Load() {
 		case 0:
+			if r.Header.Get("If-None-Match") != "" {
+				t.Error("sent obsolete image ETag")
+			}
 			w.Header().Set("ETag", "original")
-			_, _ = fmt.Fprint(w, `{"example":{"name":"Example","npm":"@ai-sdk/openai-compatible","api":"https://example.test","models":{"chat":{"limit":{"context":4096}}}}}`)
+			_, _ = fmt.Fprint(w, `{"example":{"name":"Example","npm":"@ai-sdk/openai-compatible","api":"https://example.test","models":{"chat":{"limit":{"context":4096}},"art":{"type":"image","modalities":{"input":["text"],"output":["image"]}}}}}`)
 		case 1:
 			if r.Header.Get("If-None-Match") != "original" {
 				t.Error("missing original ETag")
@@ -71,6 +75,10 @@ func TestUserCatalogRetainsSnapshotOnRefreshFailure(t *testing.T) {
 	defer server.Close()
 
 	opts := ai.CatalogOptions{SourceURL: server.URL, CachePath: filepath.Join(t.TempDir(), "cache.json")}
+	legacy := fmt.Sprintf(`{"version":4,"etag":"obsolete","fetchedAt":%d,"providers":[{"id":"example"}],"models":[{"provider":"example","modelId":"chat","id":"example/chat","contextWindow":4096}]}`, time.Now().UnixMilli())
+	if err := os.WriteFile(opts.CachePath, []byte(legacy), 0600); err != nil {
+		t.Fatal(err)
+	}
 	if !ai.NewCatalog(opts).SyncIfStale(t.Context()) {
 		t.Fatal("initial sync failed")
 	}
@@ -97,7 +105,7 @@ func TestUserCatalogRetainsSnapshotOnRefreshFailure(t *testing.T) {
 	mode.Store(1)
 	stale().SyncIfStale(t.Context())
 	refreshed := ai.NewCatalog(opts)
-	if calls.Load() != 2 || len(refreshed.Models("example")) != 1 {
+	if calls.Load() != 2 || len(refreshed.Models("example")) != 1 || refreshed.ImageModels("example")["art"].Operation != ai.ImageGeneration {
 		t.Fatal("304 lost models")
 	}
 	mode.Store(2)

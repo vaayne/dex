@@ -64,7 +64,15 @@ var embeddedModelsDev = sync.OnceValues(func() (modelsDevCacheFile, bool) {
 		raw, err := readCatalog(gz)
 		_ = gz.Close()
 		var file modelsDevCacheFile
-		if err == nil && json.Unmarshal(raw, &file) == nil && file.Version == modelsDevCacheVersion && file.usable() && file.FetchedAt > latest.FetchedAt {
+		if err != nil || json.Unmarshal(raw, &file) != nil {
+			continue
+		}
+		// The bundled v4 fallback still supplies offline chat and audio. It lacks
+		// image entries, so it must never suppress a full refresh.
+		if name == "catalog/fallback.json.gz" && file.Version == 4 {
+			file.Version, file.FetchedAt, file.ETag = modelsDevCacheVersion, 1, ""
+		}
+		if file.Version == modelsDevCacheVersion && file.usable() && file.FetchedAt > latest.FetchedAt {
 			latest = file
 		}
 	}
