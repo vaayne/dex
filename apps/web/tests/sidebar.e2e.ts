@@ -264,7 +264,7 @@ test("touch tablet shares desktop layout without a separate pad sidebar or icon 
   }
 });
 
-test("opens every Bot choice even when the current Bot has no child sessions", async ({
+test("TestUser keeps the full Board Bot choice separate from desktop Chat", async ({
   app,
   browser,
   screen,
@@ -275,7 +275,7 @@ test("opens every Bot choice even when the current Bot has no child sessions", a
   const prefix = `Board fixture ${randomUUID().slice(0, 8)}`;
 
   const bots = await Promise.all(
-    Array.from({ length: 10 }, (_, index) =>
+    Array.from({ length: 2 }, (_, index) =>
       createBot({
         client,
         body: { name: `${prefix} ${index}`, provider: "faux", modelId: "echo" },
@@ -292,9 +292,26 @@ test("opens every Bot choice even when the current Bot has no child sessions", a
   const board = screen.getByTestId("session-rail");
   const filter = board.getByRole("combobox", "Filter Board by Bot");
   await expect(board.getByRole("searchbox")).toBeFocused();
-  await expect(filter.getByRole("option", new RegExp(prefix))).toHaveCount(10);
-  await filter.selectOption({ value: last.id });
-  await expect(board.getByRole("link", `Open ${last.name} Main`)).toBeVisible();
+  await expect(filter).toHaveCount(0);
+  const expand = board.getByRole("link", "Expand Board to full page");
+  await expand.click();
+  const choice = screen.getByRole("combobox", "Filter Board by Bot");
+  await expect(choice.getByRole("option", new RegExp(prefix))).toHaveCount(2);
+  await choice.selectOption({ value: last.id });
+  await screen
+    .getByRole("navigation", "Bots")
+    .getByRole("link", new RegExp(`^${first.name}`))
+    .click();
+  await expect(board.getByRole("link", `Open ${last.name} Main`)).toHaveCount(0);
+  await board.getByRole("button", "New task or session").click();
+  await expect(screen.getByRole("button", `New session · ${first.name}`)).toBeVisible();
+  await screen.getByRole("button", "New task", { exact: true }).click();
+  await expect(screen.getByRole("combobox", "Assignee Bot")).toHaveValue(first.id);
+  await browser.keyboard.press("Escape");
+  await browser.keyboard.press("Meta+j");
+  await board.getByRole("searchbox").fill(prefix);
+  await expand.click();
+  await expect(choice).toHaveValue(last.id);
 
   await browser.setViewport({ width: 390, height: 844 });
   await app.open(`/b/${first.id}`);

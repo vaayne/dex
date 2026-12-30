@@ -159,10 +159,11 @@ holds only `Board` (opening the shared `SessionRail` bottom sheet, which owns
 when the effective Runner is online/available (including `local`) or already
 open. Phone `/bots` rows stay clean without per-row settings gears (desktop
 `/bots` keeps its settings gear).
-The Work header contains a single shared Bot filter and create button across
-desktop docked rails, narrow drawers, and phone sheets (differing only in
-container, responsive touch targets, safe area, and close behavior). Search
-matches Tasks and Sessions.
+Desktop Web and macOS Chat show work across Bots in both the docked rail
+and the narrow drawer. Omit the Bot filter and its space. Keep the Bot choice
+on the full Board and in phone and tablet Chat. Search matches Tasks and
+Sessions. Desktop Chat uses the current listed Bot for new Sessions and as
+the default Task assignee. Disable creation until that Bot is available.
 Keep Main chat in the Bot navigation. Group work by pins, decisions, activity, and recent history.
 Show five recent roots first. Show 30 roots on the first expansion, then double the limit. Show all search matches. Keep the Bot avatar on each row.
 Preserve the filter, child expansion, and scroll position across navigation.

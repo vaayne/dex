@@ -252,7 +252,7 @@ describe("T-289 minimal phone Chat header/menu, shared SessionRail, desktop pari
     expect(desktopChildHtml).toContain('href="/b/default"');
   });
 
-  test("SessionRail drawer shares one Bot filter select with desktop and keeps 44px phone touch targets", async () => {
+  test.each(["default", "missing"])("TestUser desktop drawer for %s", async (botId) => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false, staleTime: Infinity } },
     });
@@ -265,9 +265,10 @@ describe("T-289 minimal phone Chat header/menu, shared SessionRail, desktop pari
           <AppProvider>
             <WorkProvider>
               <SessionRail
+                chatBot={undefined}
                 open
                 drawer
-                botId="default"
+                botId={botId}
                 bots={bots}
                 view={view}
                 now={1_700_000_000_000}
@@ -291,7 +292,10 @@ describe("T-289 minimal phone Chat header/menu, shared SessionRail, desktop pari
 
     expect(html).toContain(">Board</h2>");
     expect(html).toContain('aria-label="Close Board"');
-    expect(html.match(/aria-label="Filter Board by Bot"/g)?.length ?? 0).toBe(1);
+    expect(html.match(/aria-label="Filter Board by Bot"/g)?.length ?? 0).toBe(0);
+    const add = html.match(/<button[^>]*aria-label="New task or session"[^>]*>/)?.[0];
+    expect(add).toBeDefined();
+    expect(add?.includes(" disabled=")).toBe(botId === "missing");
     expect(html).not.toContain("data-session-rail-mobile-filter");
     expect(html).toContain("max-sm:size-11");
   });

@@ -48,9 +48,10 @@ export function WorkProvider({ children }: { children: ReactNode }) {
   return <WorkContext.Provider value={value}>{children}</WorkContext.Provider>;
 }
 
-export function useWorkQuery(enabled: boolean) {
+export function useWorkQuery(enabled: boolean, desktop: boolean) {
   const { filter } = useContext(WorkContext)!;
-  const { bot, query, pins, limit, unreadOnly } = filter;
+  const chatBot = desktop ? undefined : filter.bot;
+  const { query, pins, limit, unreadOnly } = filter;
   const [search, setSearch] = useState(query.trim());
 
   useEffect(() => {
@@ -61,7 +62,7 @@ export function useWorkQuery(enabled: boolean) {
 
   const options = listWorkSessionsOptions({
     query: {
-      botId: bot || undefined,
+      botId: chatBot || undefined,
       q: search || undefined,
       pins: pins.join(",") || undefined,
       limit: search ? undefined : limit,
@@ -74,6 +75,7 @@ export function useWorkQuery(enabled: boolean) {
 
   return {
     options,
+    chatBot,
     page: ready ? result.data : undefined,
     loading: !ready || result.isPending,
     error: result.error,
