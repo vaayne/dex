@@ -79,6 +79,13 @@ type ConversationHandle interface {
 	Abort(context.Context, *ConversationAbortOptions) (ConversationAbortResult, error)
 	WaitForIdle(context.Context) error
 }
+
+// DecisionAPI saves answers for a stable, task-local step. Use a distinct step
+// for each logical round. Question and choice names must be safe to persist.
+type DecisionAPI interface {
+	Decide(ctx context.Context, step string, model ModelRef, input ai.DecisionInput) (map[string]ai.DecisionAnswer, error)
+}
+
 type Models interface {
 	GetModel(provider, id string) *ai.Model
 	StreamSimple(context.Context, *ai.Model, ai.Context, ...ai.StreamOptions) *ai.AssistantMessageEventStream
@@ -171,6 +178,7 @@ type NestedToolCall struct {
 type SettledTask[R any] = TaskRecord[JSONValue, JSONValue, R]
 
 type ToolExecutionAPI interface {
+	DecisionAPI
 	DocumentReader
 	TaskID() TaskID
 	ConversationID() ConversationID

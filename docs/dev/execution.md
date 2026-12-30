@@ -104,6 +104,31 @@ starting the task scheduler, `Bots` withdraws pending inputs and marks
 isolated conversations aborted, and only then calls `Resume` so unisolated
 work can run.
 
+## Decisions in Go extensions
+
+Set `Options.DecisionProviders` to the instances that trusted extensions can use.
+Use the instance ID in `durable.ModelRef.Provider`. The decision model can be
+different from the chat model. It does not need a chat registration.
+The host can call `Harness.Decide(ctx, model, input)` directly without replay.
+The loop makes no automatic requests. A decision does not grant permission
+or add a tool to the model or Code Mode.
+
+In a hook, task phase, or tool, call `api.Decide(ctx, step, model, input)`.
+Pass the execution context so that abort cancels the request. Check the error
+and each named answer for refusal before you use it. The extension selects
+the next action. The [external Go example](../../harness/decision_test.go)
+runs with `mise exec -- go test ./harness -run TestUserDecisionRoute -v`.
+It uses a local HTTP server and a faux chat model.
+
+Use a stable step name per extension and logical round. Include the call ID
+for separate tool calls. The task memo key hashes the step, model reference,
+and input. Keep instance IDs stable across restarts. Only use public labels
+for question and choice names because the memo stores the answers.
+The memo excludes credentials and raw evidence. Normal conversation storage
+still records submitted messages. A replay reads the first committed answer
+for the same key. Errors do not commit an answer. Concurrent requests or a
+crash before commit can cause more than one charge.
+
 ## Provider conversion
 
 ### Audio operations
