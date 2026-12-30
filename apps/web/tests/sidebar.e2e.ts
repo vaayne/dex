@@ -298,10 +298,8 @@ test("TestUser keeps the full Board Bot choice separate from desktop Chat", asyn
   const choice = screen.getByRole("combobox", "Filter Board by Bot");
   await expect(choice.getByRole("option", new RegExp(prefix))).toHaveCount(2);
   await choice.selectOption({ value: last.id });
-  await screen
-    .getByRole("navigation", "Bots")
-    .getByRole("link", new RegExp(`^${first.name}`))
-    .click();
+  const chat = screen.getByRole("navigation", "Bots").getByRole("link", new RegExp(`^${first.name}`));
+  await chat.click();
   await expect(board.getByRole("link", `Open ${last.name} Main`)).toHaveCount(0);
   await board.getByRole("button", "New task or session").click();
   await expect(screen.getByRole("button", `New session · ${first.name}`)).toBeVisible();
@@ -309,9 +307,30 @@ test("TestUser keeps the full Board Bot choice separate from desktop Chat", asyn
   await expect(screen.getByRole("combobox", "Assignee Bot")).toHaveValue(first.id);
   await browser.keyboard.press("Escape");
   await browser.keyboard.press("Meta+j");
-  await board.getByRole("searchbox").fill(prefix);
+  const work = /\/api\/work\/sessions\?.*q=/;
+
+  const [visible] = await Promise.all([
+    browser.waitForRequest(work),
+    board.getByRole("searchbox").fill(prefix),
+  ]);
+
+  expect(new URL(visible.url).searchParams.has("botId")).toBe(false);
   await expand.click();
   await expect(choice).toHaveValue(last.id);
+
+  // Use a new query so the closed rail shortcut cannot use cached results.
+  await chat.click();
+  await screen.getByRole("button", "Collapse Board", { exact: true }).click();
+  await screen
+    .getByRole("navigation", "Workspace")
+    .getByRole("link", /^Board/)
+    .click();
+  await screen.getByRole("searchbox", "Search tasks").fill(first.name);
+  await chat.click();
+  await expect(screen.getByRole("button", "Expand Board", { exact: true })).toBeVisible();
+  const [hidden] = await Promise.all([browser.waitForRequest(work), browser.keyboard.press("Meta+Alt+1")]);
+  expect(new URL(hidden.url).searchParams.get("q")).toBe(first.name);
+  expect(new URL(hidden.url).searchParams.has("botId")).toBe(false);
 
   await browser.setViewport({ width: 390, height: 844 });
   await app.open(`/b/${first.id}`);
@@ -399,8 +418,8 @@ test("Board shows statuses, marks unread without navigating, and searches", asyn
     await expect(screen.getByRole("textbox", "Message Dex")).toBeVisible();
     await browser.keyboard.press("Meta+j");
     const board = screen.getByTestId("session-rail");
-    await board.getByRole("combobox").selectOption({ value: bot.id });
-    await expect(board.getByRole("link", `Open ${bot.name} Main`)).toBeVisible();
+    await board.getByRole("searchbox").fill(bot.name);
+    await expect(board.getByRole("link", `Open ${bot.name} Main`)).toHaveCount(0);
 
     const runningRow = browser.locator(`#chat-session-rail a[href="${runningPath}"]`);
     const unreadRow = browser.locator(`#chat-session-rail a[href="${unreadPath}"]`);
@@ -426,7 +445,7 @@ test("Board shows statuses, marks unread without navigating, and searches", asyn
     await expect(runningRow).toBeVisible();
     await search.fill("no-such-session");
     await expect(board.getByText("No matching items.", { exact: true })).toBeVisible();
-    await search.fill("");
+    await search.fill(bot.name);
     await expect(runningRow).toBeVisible();
     await sendWork(unreadSession.id, 'bash {"command":"echo another-unread-result"}');
     await awaitDone(unreadSession.id);
@@ -434,7 +453,8 @@ test("Board shows statuses, marks unread without navigating, and searches", asyn
     const markPage = board.getByRole("button", /Mark this page as read/);
     await markPage.click();
     await expect(markPage).toHaveCount(0);
-    await board.getByRole("link", `Open ${bot.name} Main`).click();
+    await unreadRow.click();
+    await board.getByRole("link", `Back to ${bot.name} Main`).click();
     await expect(browser).toHaveURL(`/b/${bot.id}`);
   } finally {
     await rm(gate, { recursive: true, force: true });
