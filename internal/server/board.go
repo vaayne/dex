@@ -27,7 +27,12 @@ type boardReads struct {
 }
 
 type boardRead struct {
-	result *api.BoardAttention
+	snapshot *boardSnapshot
+}
+
+type boardSnapshot struct {
+	attention *api.BoardAttention
+	tasks     []sqlc.ListWorkTasksRow
 }
 
 func (h *handler) GetBoardAttention(ctx context.Context, _ api.GetBoardAttentionRequestObject) (api.GetBoardAttentionResponseObject, error) {
@@ -39,6 +44,14 @@ func (h *handler) GetBoardAttention(ctx context.Context, _ api.GetBoardAttention
 }
 
 func (h *handler) boardAttention(ctx context.Context) (*api.BoardAttention, error) {
+	snap, err := h.boardSnapshot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return snap.attention, nil
+}
+
+func (h *handler) boardSnapshot(ctx context.Context) (*boardSnapshot, error) {
 	g := &h.board
 	batch := g.next.Load()
 	g.mu.Lock()
@@ -46,19 +59,19 @@ func (h *handler) boardAttention(ctx context.Context) (*api.BoardAttention, erro
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if batch != nil && batch.result != nil {
-		return batch.result, nil
+	if batch != nil && batch.snapshot != nil {
+		return batch.snapshot, nil
 	}
 	// Only callers already waiting on the mutex can use this result.
 	g.next.Store(&boardRead{})
-	result, err := h.readBoard(ctx)
+	snapshot, err := h.readBoard(ctx)
 	if batch != nil && err == nil {
-		batch.result = result
+		batch.snapshot = snapshot
 	}
-	return result, err
+	return snapshot, err
 }
 
-func (h *handler) readBoard(ctx context.Context) (*api.BoardAttention, error) {
+func (h *handler) readBoard(ctx context.Context) (*boardSnapshot, error) {
 	sessions, err := h.Sessions.BoardSessions(ctx)
 	if err != nil {
 		return nil, err
@@ -190,7 +203,7 @@ func (h *handler) readBoard(ctx context.Context) (*api.BoardAttention, error) {
 		count += int(held[0].Total)
 	}
 	out.AttentionCount = new(count)
-	return &out, nil
+	return &boardSnapshot{attention: &out, tasks: tasks}, nil
 }
 
 // sidebarCandidate runs on the same sources as Board, but does not decide which states appear on Board.

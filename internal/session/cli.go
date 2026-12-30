@@ -253,7 +253,7 @@ func (s *Service) promptCLIMember(ctx context.Context, request engine.CLIRequest
 		*forkAnchor = anchor
 	}
 	hooks.OnLiveChange = func() {
-		s.signal(sessionID)
+		s.signalLive(sessionID)
 	}
 	hooks.OnInstructions = func(hash string) {
 		write, cancel := context.WithTimeout(context.WithoutCancel(ctx), cliWriteTimeout)

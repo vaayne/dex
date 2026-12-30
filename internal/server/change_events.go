@@ -20,6 +20,8 @@ type changeStream struct {
 	broker *change.Broker
 }
 
+const changeCoalesceWindow = 150 * time.Millisecond
+
 func (s changeStream) VisitStreamChangesResponse(w http.ResponseWriter) error {
 	wake, drain, cancel := s.broker.Subscribe()
 	defer cancel()
@@ -51,6 +53,13 @@ func (s changeStream) VisitStreamChangesResponse(w http.ResponseWriter) error {
 				return err
 			}
 		case <-wake:
+			timer := time.NewTimer(changeCoalesceWindow)
+			select {
+			case <-s.ctx.Done():
+				timer.Stop()
+				return nil
+			case <-timer.C:
+			}
 			topics := drain()
 			if len(topics) == 0 {
 				continue
