@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Fast local gate (< 60s): check [fast|full|pr|web|go|native|apple]"
+#MISE description="Fast local gate (< 60s): check [fast|full|scripts|pr|web|go|native|apple]"
 set -euo pipefail
 
 root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
@@ -18,7 +18,7 @@ case "$mode" in
     prek validate-config prek.toml
     dprint check
     "$root/.mise/scripts/check-testpolicy"
-    node --test "$root/.mise/scripts/go-affected-packages.test.mjs"
+    "$root/.mise/tasks/check" scripts
     "$root/.mise/tasks/generate" --check
     "$root/.mise/scripts/check-web"
     mise run build web
@@ -26,8 +26,12 @@ case "$mode" in
     DEX_SKIP_WEB_BUILD=1 DEX_SKIP_DEXOAR_BUILD=1 "$root/.mise/scripts/check-go"
     DEX_SKIP_WEB_BUILD=1 DEX_SKIP_DEXOAR_BUILD=1 "$root/.mise/scripts/check-native"
     ;;
+  scripts)
+    go test ./.mise/scripts/...
+    bun test ./.mise/scripts/workflows.test.ts
+    ;;
   pr)
-    exec node "$root/.mise/pr-policy/check.mjs" pr "$@"
+    exec go run ./.mise/scripts/policy pr "$@"
     ;;
   web)
     exec "$root/.mise/scripts/check-web" "$@"
@@ -42,7 +46,7 @@ case "$mode" in
     exec "$root/.mise/scripts/apple-test" "$@"
     ;;
   *)
-    echo "Usage: mise run check [fast|full|pr <args>|web [all|static]|go [mode]|native|apple]" >&2
+    echo "Usage: mise run check [fast|full|scripts|pr <args>|web [all|static]|go [mode]|native|apple]" >&2
     exit 2
     ;;
 esac

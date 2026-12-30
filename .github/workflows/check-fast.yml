@@ -35,9 +35,7 @@ jobs:
       - run: prek validate-config prek.toml
       - run: dprint check
       - run: .mise/scripts/check-testpolicy
-      - run: bun test ./.mise/scripts/release-check.test.mjs
-      - run: node --test .mise/scripts/release-stable.test.mjs
-      - run: node --test .mise/scripts/go-affected-packages.test.mjs
+      - run: mise run check scripts
       - run: mise run generate --check
       - run: git diff --check
 
@@ -70,7 +68,7 @@ jobs:
       - id: paths
         name: Detect affected checks
         run: |
-          node .mise/scripts/go-affected-packages.mjs "$BASE" "$HEAD_SHA" --scope | tee -a "$GITHUB_OUTPUT"
+          .mise/scripts/go-affected-packages "$BASE" "$HEAD_SHA" --scope | tee -a "$GITHUB_OUTPUT"
           date -u +week=%G-%V >> "$GITHUB_OUTPUT"
         shell: bash
       - if: steps.paths.outputs.ui == 'true'
@@ -116,7 +114,7 @@ jobs:
       - id: paths
         name: Detect affected checks
         run: |
-          node .mise/scripts/go-affected-packages.mjs "$BASE" "$HEAD_SHA" --scope | tee -a "$GITHUB_OUTPUT"
+          .mise/scripts/go-affected-packages "$BASE" "$HEAD_SHA" --scope | tee -a "$GITHUB_OUTPUT"
           date -u +week=%G-%V >> "$GITHUB_OUTPUT"
         shell: bash
       # A main push only needs this job to seed the fast cache on a miss.

@@ -55,7 +55,7 @@ when you design, implement, or review any interface.
 
 Scenario rules live in DESIGN.md §3: Spectrum semantics for shared Web content, HIG for Apple native shells, Material 3 for Android native shells, Radix tokens for every color, platform interaction/accessibility requirements first, Dex exceptions recorded with reasons (E1–E6).
 
-Web content uses exactly two density modes, `Pointer` and `Touch`. Never branch Web CSS or business components on iOS versus Android. HIG and Material differences belong in the `apps/native` shell, including title bars, menus, tabs, sheets, Back bridges, widgets, and touch chrome. Statically decidable rules are enforced by `.mise/scripts/check-design-lint.mjs` (Web + native Go, `--self-test` fixtures) inside `mise run check` and PR CI — fix lint findings before visual review; docs never substitute for the gate.
+Web content uses exactly two density modes, `Pointer` and `Touch`. Never branch Web CSS or business components on iOS versus Android. HIG and Material differences belong in the `apps/native` shell, including title bars, menus, tabs, sheets, Back bridges, widgets, and touch chrome. Statically decidable rules are enforced by `.mise/scripts/check-design-lint.ts` (Web + native Go, `--self-test` fixtures) inside `mise run check` and PR CI — fix lint findings before visual review; docs never substitute for the gate.
 
 `Button` has one prop, `variant`, with this fixed mapping: `accent` → `data-emphasis="accent"`, `default` → `primary`, `secondary` → `secondary`, `outline` → `outline`, `ghost` → `quiet`, `destructive` → `negative`, and `link` → `link`. Every Button emits `data-slot="button"`. A visible screen may contain at most one `data-emphasis="accent"`.
 

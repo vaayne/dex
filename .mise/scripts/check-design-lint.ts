@@ -35,7 +35,7 @@
 //   CornerRadius literals outside the token radii (dot halves excepted)
 //   LineHeight literals off the 4px grid
 //
-// Usage: node .mise/scripts/check-design-lint.mjs [--native|--self-test|--self-test-native]
+// Usage: bun .mise/scripts/check-design-lint.ts [--native|--self-test|--self-test-native]
 // Wired into .mise/scripts/check-web and .mise/scripts/check-native-colors,
 // so `mise run check` locally and PR CI run the identical rules.
 import { execFileSync } from "node:child_process";
@@ -59,12 +59,13 @@ const tokenRadii = new Set(
 );
 const tokenDurations = new Set(tokens.meta.motion?.durations ?? []);
 
-const violations = [];
-function report(file, line, rule, detail, fix) {
+type Violation = { file: string; line: number; rule: string; detail: string; fix: string };
+const violations: Violation[] = [];
+function report(file: string, line: number, rule: string, detail: string, fix: string) {
   violations.push({ file, line, rule, detail, fix });
 }
 
-function trackedFiles(patterns) {
+function trackedFiles(patterns: string[]) {
   const out = execFileSync(
     "git",
     ["ls-files", "--cached", "--others", "--exclude-standard", "--", ...patterns],
@@ -418,7 +419,7 @@ function runNative() {
   }
 }
 
-const selfTestCases = [
+const selfTestCases: ["native" | "web" | "css", string, boolean, string?][] = [
   // [mode, code, shouldFail]
   ["web", 'import { hostPlatform as platform } from "../lib/native-host"', true],
   ["web", 'import { hostCapabilities } from "../lib/native-host"', true],
@@ -559,7 +560,7 @@ const selfTestCases = [
   ["native", `core.Style{Height: core.Pt(4), CornerRadius: 2}`, false],
 ];
 
-function runSelfTest(nativeOnly) {
+function runSelfTest(nativeOnly: boolean) {
   let failures = 0;
   let count = 0;
   for (const [mode, code, shouldFail, path] of selfTestCases) {
@@ -591,7 +592,7 @@ else if (mode === undefined || mode === "--self-test") {
   else runWeb();
 }
 else {
-  console.error("Usage: check-design-lint.mjs [--native|--self-test|--self-test-native]");
+  console.error("Usage: check-design-lint.ts [--native|--self-test|--self-test-native]");
   process.exit(2);
 }
 

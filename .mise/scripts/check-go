@@ -45,7 +45,7 @@ phase node --test "$root/internal/dexoar/lifecycle.test.mjs"
 if [[ "$mode" == *changed ]]; then
   base="${2:-origin/main}"
   head="${3:-HEAD}"
-  time affected_output="$(node "$root/.mise/scripts/go-affected-packages.mjs" "$base" "$head")"
+  time affected_output="$("$root/.mise/scripts/go-affected-packages" "$base" "$head")"
   affected=()
   while IFS= read -r package; do
     if [[ -n "$package" ]]; then

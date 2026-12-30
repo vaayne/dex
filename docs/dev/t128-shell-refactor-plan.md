@@ -576,7 +576,7 @@ that could not run and why (status `unverified`).
 - Import rule: `hostPlatform`, `isNativeMac`, `isNativeMobile`, and the
   `shell` / `navigation` fields only in `native-host.ts`, `shell.tsx`,
   `workspace-settings.tsx`. One `no-restricted-imports` rule or one check in
-  `check-design-lint.mjs`, whichever the repo uses.
+  `check-design-lint.ts`, whichever the repo uses.
 - Verify: `native-host.test.ts` table test per UA and per event,
   `runner-desktop.e2e.ts`, `artifacts.e2e.ts`, `native-host.e2e.ts`, checks as
   in S1, §6.0.

@@ -46,8 +46,8 @@
 
 ```sh
 mise run generate --check theme
-node .mise/scripts/check-design-lint.mjs --self-test
-node .mise/scripts/check-design-lint.mjs --native
+bun .mise/scripts/check-design-lint.ts --self-test
+bun .mise/scripts/check-design-lint.ts --native
 mise run dev:screenshots -- --design
 mise run check
 mise run e2e

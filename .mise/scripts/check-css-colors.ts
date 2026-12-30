@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // Hand-written CSS color-source guard (DESIGN.md section 3).
 //
 // Parses every tracked product stylesheet under apps/web/src with PostCSS
@@ -9,7 +9,7 @@
 // and color-mix() of token references. Generated theme output lives
 // outside src/ and is never scanned.
 //
-// Usage: node .mise/scripts/check-css-colors.mjs [--self-test] [file...]
+// Usage: bun .mise/scripts/check-css-colors.ts [--self-test] [file...]
 // With no files, scans all tracked apps/web/src/**/*.css.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -45,10 +45,13 @@ const COLOR_FUNCTIONS = new Set([
 const HEX = /^#[0-9a-fA-F]{3,8}$/;
 const NUMBER = /^[+-]?(\d|\.\d)/;
 
+type CSSFunction = { type: "function"; name: string; inner: string };
+type Token = CSSFunction | { type: "word" | "separator"; text: string };
+
 // Split a declaration value into word, function, and separator tokens,
 // respecting nested parentheses and quoted strings.
-function tokenize(value) {
-  const tokens = [];
+function tokenize(value: string): Token[] {
+  const tokens: Token[] = [];
   let current = "";
   let quote = "";
 
@@ -93,7 +96,7 @@ function tokenize(value) {
   return tokens;
 }
 
-function readParens(value, start) {
+function readParens(value: string, start: number) {
   let depth = 0;
   let quote = "";
 
@@ -114,7 +117,7 @@ function readParens(value, start) {
   return { inner: value.slice(start + 1), end: value.length };
 }
 
-function literalIn(tokens) {
+function literalIn(tokens: Token[]): string {
   for (const token of tokens) {
     if (token.type === "word") {
       if (HEX.test(token.text)) return token.text;
@@ -127,7 +130,7 @@ function literalIn(tokens) {
   return "";
 }
 
-function literalInFunction(fn) {
+function literalInFunction(fn: CSSFunction): string {
   const inner = tokenize(fn.inner);
 
   if (fn.name === "var" || fn.name === "color-mix") return literalIn(inner);
@@ -152,7 +155,7 @@ function literalInFunction(fn) {
   return literalIn(inner);
 }
 
-function violationsInValue(value) {
+function violationsInValue(value: string) {
   const hits = [];
   const seen = new Set();
 

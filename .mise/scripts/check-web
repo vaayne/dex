@@ -53,8 +53,8 @@ if git grep -nE '#[0-9a-fA-F]{3,8}\b|\[(#|rgb\(|rgba\(|hsl\(|hsla\(|oklch\(|okla
   echo 'raw color literal found; use a semantic token from src/styles.css' >&2
   exit 1
 fi
-node "$root/.mise/scripts/check-css-colors.mjs" --self-test
-node "$root/.mise/scripts/check-css-colors.mjs"
+bun "$root/.mise/scripts/check-css-colors.ts" --self-test
+bun "$root/.mise/scripts/check-css-colors.ts"
 # Shadow/backdrop effects are allowed; their colors must come from generated
 # tokens. Hand-written stacks may only reference the generator's dex shadow
 # vars, and arbitrary shadow/backdrop values may not carry literal colors.
@@ -100,8 +100,8 @@ fi
 # Design lint: type/density/motion/component rules that are statically
 # decidable (DESIGN.md section 3). The checker reads its numeric scales from
 # theme/tokens.json, so tokens, generator output, and lint share one source.
-node "$root/.mise/scripts/check-design-lint.mjs" --self-test
-node "$root/.mise/scripts/check-design-lint.mjs"
+bun "$root/.mise/scripts/check-design-lint.ts" --self-test
+bun "$root/.mise/scripts/check-design-lint.ts"
 bunx --no-install tsc --noEmit
 bunx --no-install vp lint
 bunx --no-install vp fmt --check

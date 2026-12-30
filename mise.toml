@@ -2,7 +2,7 @@
 go = "1.27.5"
 golangci-lint = "2.16.0"
 bun = "1.5.0"
-# Development only: the Vite+ launcher and PR policy checks use Node.
+# Development only: Vite+ and the OAR Node/npm lifecycle test need Node.
 node = "26.15.1"
 dprint = "0.67.2"
 prek = "0.6.2"
