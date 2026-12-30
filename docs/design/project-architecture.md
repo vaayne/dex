@@ -1,217 +1,145 @@
-# Project architecture and delivery
+# Project architecture
 
-> **Target design for review.** This is a contract for future implementation.
-> The [current architecture](../dev/architecture.md) and
-> [current Task rules](../dev/tasks.md) still apply to released builds.
-> See [terms](projects-and-task-delegation.md) and
-> [navigation](project-navigation.md) for the product behavior.
+> **Target design.** Read [the product model](projects.md) and
+> [desktop interactions](project-navigation.md) first. The
+> [current architecture](../dev/architecture.md) describes released builds.
 
-## Ownership and boundaries
+## Reuse the existing system
 
-Use the existing control service, engine and Runner boundaries. Project
-selection adds a reference to the work. It creates no execution process.
-The same Project ID can appear in work by several Bots. A Bot can act in
-several Projects at the same time without changing its defaults.
+| Boundary                              | Existing responsibility                                   | Change for Projects                                                                             |
+| ------------------------------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Client                                | Select work and show the transcript                       | Resolve a destination to its Main. Link the original Task.                                      |
+| Control and `control.sqlite`          | Store Bots, Sessions, input receipts, Tasks and schedules | Store Project identity and references. Validate the target. Route updates to the right Project. |
+| Engine and each Bot's execution store | Run a Session and retain its transcript                   | Assemble context for the Bot and Project of the admitted input.                                 |
+| Runner and provider                   | Run commands and model requests                           | Use the selected Bot's configuration within the allowed locations.                              |
 
-| Boundary                              | Owns                                                                                          | Must preserve                                                                             |
-| ------------------------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Web and native clients                | Navigation, draft choices, presentation and focus                                             | Use server IDs, counts and allowed actions. A route parameter grants no access.           |
-| Control services and `control.sqlite` | Project identity, workdir choices, limits, work references, Task roles, receipts and Timeline | Validate writes and bind each execution to the correct Bot, Session and current delivery. |
-| Engine and per-Bot execution store    | Model selection, prompt assembly, execution history and native admission                      | Use the executing Bot's identity. Keep transcripts in their existing Sessions.            |
-| Runners and CLI providers             | File operations, commands and CLI processes on the selected machines                          | Enforce effective limits before execution. Report an unavailable target.                  |
+Use the Bot with ID `default` that [startup](../../internal/app/app.go)
+already creates. Coordinator is its product role. Identify it by ID even
+if the Owner changed its name. Keep its existing name, model, instructions,
+credentials, Main history and Channel bindings on upgrade. Show its role
+in the sidebar. Create no Bot per Project.
 
-Keep Project knowledge in the [existing memory store](../dev/bots.md#memory).
-Use a stable Project reference to find it. A rename must not orphan notes.
-Keep credentials in the existing Vault and provider services. A Project
-must not contain copies of Bot configuration, credentials or transcripts.
+## Resolve Main
 
-## Record relationships
+A **Project** has a stable ID, a name and optional instructions, references
+and default workdir. A **Session** belongs to one Bot. It can also have
+one Project. The Project stays fixed for the life of that Session.
 
-The following are logical relationships. Storage names, API paths for new
-resources and physical indexes remain implementation choices.
+| Destination              | Session owner | Stable lookup                                              |
+| ------------------------ | ------------- | ---------------------------------------------------------- |
+| Direct chat with any Bot | Selected Bot  | Existing Bot ID and channel key `main`                     |
+| Project chat             | Coordinator   | Built-in Bot ID and a distinct key derived from Project ID |
 
-- **Project** has one immutable ID, an editable name, optional instructions,
-  zero or more workdirs and optional Runner limits. A workdir identifies
-  one Runner and one directory. A default is a preference. A limit applies
-  to all execution for that Project.
-- **Session** has one Bot and an optional Project. Keep Project identity
-  fixed for the conversation. A child inherits the Project. Forks that
-  copy history keep the same Project. Use a fresh Session for a different
-  Project. Main stays a general entry point for its Bot.
-- **Task** has an optional Project, one Assignee and at most one explicit
-  Executor. The effective Executor is the explicit Bot or the Assignee.
-  A Task can exist before it has a delivery Session. During delivery the
-  responsible Session must belong to the effective Executor and match the
-  Task's Project. A child cannot become that Session by posting evidence.
-- **Automation** has one Bot and an optional Project. A run records the
-  effective Project, Bot, Session and location. A later schedule edit cannot
-  relabel past runs. A change of Project on a schedule requires a compatible
-  Session for the next run.
-- **Artifacts and attachments** retain their existing provenance and access
-  rules. Derive links from the Task and Session. Never rewrite the upload
-  Bot ID to match the Executor.
+Use the [existing Session lookup](../dev/sessions.md) and its uniqueness
+constraint. For example, reserve `project:<id>` as an internal key. Resolve
+it in control after validating the Project. Concurrent opens must return
+the same Session. A child or Task Session with the same Project has its
+own key and cannot satisfy this lookup.
 
-### Changes over time
+Carry one optional `projectId` on Sessions, Tasks and Automations.
+Bind it when the work starts. Derive it from the parent for child
+Sessions and from the Task for delivery. Do not accept a conflicting
+Project on a follow-up. A direct Bot Main has no Project.
 
-Create a Project with a name. A rename updates labels through the ID.
-Changing the default workdir affects new selections. Do not move an
-existing Session between machines as a side effect. Apply edited
-instructions to the next admitted input. Recheck current limits even
-when a Session reuses an earlier location.
+Return the actual Bot ID and Session ID to the existing message, history
+and stream paths. Keep each Project's draft and execution context separate.
+Use the stored Project on each input. A sidebar selection, a Bot name
+or a directory must never decide where a pending reply goes.
 
-Do not infer membership from `cwd`, repository origin, title or Bot name.
-Keep existing directory APIs and saved paths valid. Existing Sessions,
-Tasks and Automations start without a Project. Existing Tasks use the
-Assignee for execution. The design requires no bulk conversion or deletion
-of Bots. Project removal and bulk history moves are outside this scope.
+Keep the [Task permission check](../../internal/task/acl.go)
+for an Assignee's Bot Main. Giving a Project its own conversation must
+never grant that Session the authority of the Bot's `main` channel.
+This also applies when Coordinator takes the Task itself.
 
-## Admission and isolation
+## One Task from request to review
 
-All entry points use the same checks. Cover HTTP, Bot tools, channel
-requests, scheduled inputs, monitor commands and recovery after restart.
-
-1. Resolve the requesting identity, action and work record. Validate the
-   Bot and Project references. An explicit missing Project is an error.
-   Only an omitted Project can mean general work.
-2. For ordinary work, start with the selected Bot. For Task delivery, use
-   the effective Executor. Resolve a compatible workdir. Prefer an explicit
-   choice, then a configured Project default, then the Bot default if the
-   Project has no workdirs. When several locations are possible and none
-   is selected, request a choice. Never guess from the directory name.
-3. Check the caller's authority, the executing Bot's access and Project
-   limits together. A restriction can narrow access only. Validate the
-   [workdir and provider Runners](../dev/sessions.md#oar-cli-providers)
-   separately. A provider fallback must pass the same check. An explicit
-   `runnerId` on a tool, a child, a fork or a retry cannot bypass a limit.
-4. Bind the resolved IDs and location to the accepted input. If the
-   selection changed during preflight, discard the stale decision and
-   revalidate. Use stable request IDs on retries. Never resubmit a settled
-   external action because a client reconnected.
-5. Assemble only the relevant Owner, Bot, Project, directory and Task
-   context. Use [existing skill and directory rules](../dev/skills-and-integrations.md).
-   Load the Executor's methods once. Send the goal, criteria and permitted
-   evidence. Keep unrelated Main history and private Bot memory out of the
-   handoff. A memory entry or repository instruction cannot expand authority.
-
-If policy blocks execution, report the exact conflict and take no action
-on another machine. If the target is temporarily offline, preserve the
-target and use the existing wait or skip behavior. If the product cannot
-enforce a requested restriction, do not advertise it as isolation.
-[Local Runner limitations](../product.md#non-goals) still apply.
-
-## One delegated delivery
-
-The Assignee's Main keeps the review path. The Executor gets a top-level
-Task Session with the full delivery role. A direct child would receive
-only one step. The example shows a single correction before acceptance.
-
-![The Assignee requests a correction and the same Executor Session submits revised evidence](../assets/project-delivery.png)
+![Coordinator assigns a Cherry Task to Coder. The Owner acts on the same Task in Cherry Main.](../assets/project-delivery.png)
 
 [Sequence source](../assets/src/project-delivery.puml)
 
-| Action            | Authority                                      | Durable effect                                                                                                     |
-| ----------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Delegate          | Owner or authorized Assignee Main              | Keep the Assignee, Project, Task key and Timeline. Select the Executor before starting delivery.                   |
-| Submit for review | Current responsible Session with a bound input | Require evidence, resolved blockers and no other live delivery work. Set `in_review` and wake the Assignee's Main. |
-| Request changes   | Owner or authorized Assignee Main              | Append feedback, return to `in_progress` and resume the same Session and generation.                               |
-| Accept            | Owner or authorized Assignee Main              | Set `done` and retain the evidence. Grant no release or deployment permission.                                     |
+1. **Assign.** Resolve the Project from the requesting Session. Use
+   `assigneeBotId` to choose the Bot responsible for the Task. Store one
+   Task and its Project reference. Link the Task by ID in Project Main.
+   Keep the same Task key and Timeline on Board.
+2. **Deliver.** [Task delivery](../../internal/task/delivery.go) creates
+   or resumes the Assignee's Task Session. Require the same Project and
+   Assignee before reuse. Bind the current generation to that Session.
+   A [child Session](../dev/sessions.md#cross-bot-sessions) inherits the
+   Project and reports to its direct parent.
+3. **Review.** Only the current Task Session can submit `in_review`.
+   Keep the [existing wake](../../internal/task/reconcile.go) for the
+   Assignee's Bot Main. Use the same committed Task state for the card
+   in Project Main. Send the Task reference and the change that needs
+   attention. The card reads Task state without a second review wake.
+   Keep the execution transcript in its original Session.
+4. **Act.** Use the [existing Task actions](../dev/tasks.md#timeline-messages-and-answers).
+   The Owner acts on the original Task through authenticated controls.
+   The Assignee's Main keeps its current tool permissions. Feedback
+   resumes the current delivery. Acceptance sets `done`. A summary
+   from Coordinator cannot accept work or authorize external actions.
 
-Preserve existing checks on the source of each input. A child report, a
-system notice or a Timeline post cannot grant approval. When the same
-Bot holds both responsibilities, its Task Session still cannot approve its
-own result.
+Coordinator can read Task state to summarize progress in the Project
+conversation. Derive each card from the saved Task ID and Project ID.
+Check the Task revision and delivery generation before applying a change.
+Refresh the Task after a reconnect. A stale card cannot act on a different
+delivery. Tasks without a Project keep the current Bot and Board behavior.
 
-### Stop, replace and recover
+## Context and access
 
-- **Stop**. Invalidate the active generation before cancellation reaches a
-  Runner. Stop its scoped work and withdraw pending inputs. Preserve the
-  Timeline. A late reply cannot close, restart or change the Task.
-- **Change Executor**. Treat a change during delivery as a handoff. End the
-  old generation first. Record the change on the Timeline. Recheck the
-  new Bot and Project before starting a new delivery. Never reuse a Session
-  from another Bot or Project. Retry a failed handoff on the same Task.
-- **Reassign** changes who manages and accepts the Task. If the Executor
-  followed the Assignee, it follows the new Assignee. Display any explicit
-  Executor before confirming reassignment. Keep existing generation checks.
-- **Recover**. Use the stored delivery binding and the input receipt.
-  A repeated wake or network retry must not create a second Task Session,
-  second Timeline entry or second review. Block if a required Bot no longer
-  exists. Never substitute another Bot silently.
+- Load the working Bot's model and methods. For a Project, add its
+  instructions, relevant material and the current request. For delivery,
+  include the Task goal and acceptance criteria. Keep reusable skills
+  on the Bot. Use Project instructions for local conventions. If a Project
+  instruction conflicts with an access limit, enforce the limit.
+- Keep Project notes under the stable Project ID in the [existing memory
+  repository](../dev/bots.md#memory). Do not write Project facts to shared
+  or Bot memory by default. A new assignment to the same Bot must not
+  automatically load another Project's notes, drafts or transcript.
+- Project context does not grant access or provide a sandbox. Current
+  [cross-Bot reads and shared Artifacts](../dev/sessions.md#cross-bot-sessions)
+  have their own access rules. Check the caller, Bot, target and applicable
+  limits before reading material or running tools. Preserve attachment
+  provenance. A prompt or path alone cannot isolate files.
+- Resolve a permitted workdir from an explicit choice, the Project default
+  or the Bot default, in that order. Reject an invalid explicit choice.
+  Check the [CLI provider Runner](../dev/sessions.md#oar-cli-providers)
+  separately. Apply the same limits to children, retries, fallback
+  providers and scheduled inputs. Stop if a required limit cannot hold.
 
-## Changes at existing boundaries
+## Existing work and recovery
 
-These are integration points for the future change. They describe what
-to check when the Assignee and the execution Bot differ.
+- **Upgrade.** Start existing Sessions, Tasks and Automations without a
+  Project. Preserve directory fields and old links. Renaming a Project
+  changes labels only. Editing a default workdir cannot move active work.
+- **Schedules.** Keep each Automation on one Bot. If it has a Project,
+  its runs inherit that Project. For a bound Session check both Bot and
+  Project at save time and [before dispatch](../dev/automations.md#schedule-and-target).
+  Skip an incompatible run with a reason. Preserve prior run history.
+- **Stop and reassign.** Use the [current delivery rules](../dev/tasks.md#session-admission-and-access).
+  Invalidate the old generation. Preserve Project, Task key and Timeline.
+  A previous Assignee cannot submit a late result. Coordinator still runs
+  the Project conversation.
+- **Retry.** Reuse input receipts and delivery bindings after restart.
+  Reject a missing Project or unavailable Bot. Do not fall back to general
+  chat or repeat a settled external action.
 
-1. **Task control.** Update [delivery selection](../../internal/task/delivery.go),
-   [access checks](../../internal/task/acl.go) and
-   [delivery queries](../../internal/db/queries/task_delivery.sql) together.
-   The current initial workdir lookup matches the source Bot. Explicitly
-   resolve the Project for cross-Bot delivery. Keep review wakes with
-   [the Assignee](../../internal/task/reconcile.go). Route instructions,
-   monitor waits, attachments and stop requests to the actual delivery.
-2. **Work reads.** [Board](../../internal/server/board.go) and
-   [work lists](../../internal/server/work.go) must use the real Session
-   owner for delivery links. Carry both Bot identities. Task cards and
-   detail views consume the same reference. A delegated Task must appear
-   once across both Bots in an unfiltered view.
-3. **Scheduling.** Extend the [existing preflight](../dev/automations.md#schedule-and-target).
-   Check Bot and Project at save time and again before dispatch. If a bound
-   Session is incompatible, report the skipped run. Never switch Sessions
-   to make a bound schedule succeed.
-4. **Public contracts.** Keep OpenAPI, generated clients, tool descriptions
-   and web and native routes consistent. The write response identifies the
-   saved record and its current delivery. Invalidate affected lists and
-   detail views after commit. Clients must not infer success from a stream
-   event alone.
+## Acceptance checks
 
-### Read model and cache
-
-Use one server projection for [Home and its filters](project-navigation.md#which-rows-appear).
-Reuse the existing work list's Task grouping and keep Board's delivery
-groups. Resolve eligible roots before filtering or pagination. A related
-run cannot produce a second action count. Filter by Project ID, work
-kind, attention and query. Count distinct matching roots. For the Needs
-you count, apply scope and query across all kinds. A Bot filter for work
-includes managed and executed Tasks. Label the two responsibilities in
-detail.
-
-Cache by scope, filter, query and page. Use stable keys per root across
-updates. On a status transition refresh both the old and new lists, the
-detail and the affected counts. After a stream gap, refetch a snapshot.
-When clearing unread state, acknowledge only the displayed versions.
-Do not clear a pending decision. Board retains its global attention
-semantics, including setup and held events outside the Home work list.
-
-## Delivery order
-
-1. Separate delivery from review for Tasks without a Project. Test the
-   current same-Bot path and the delegated path. Preserve explicit work
-   limits throughout the handoff. Refuse a handoff that cannot enforce them.
-2. Add Project identity, location selection and policies to control.
-   Extend the existing directory picker with a separate Project choice.
-   Verify ordinary and delegated inputs before enabling Project creation.
-3. Connect scheduled work, memory lookup, scoped work queries and the
-   shared navigation. Enable the new Home only when filtering, attention
-   and deep links agree on both clients.
-
-Each step must preserve existing owner data and old links. Do not convert
-Bots to Projects or infer an Executor from a previous child Session.
-
-## Implementation checks
-
-Use two Bots and two Projects with the same directory name on different
-Runners. Keep one Project restricted to one machine. Also keep a Session,
-a Task and a schedule without a Project.
-
-| Exercise                                                                        | Observable result                                                                                           |
-| ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Open the same Task from Home, Project, Board and the Executor's work list.      | One key and Timeline. Open Session reaches the Executor. Back restores the source view.                     |
-| Delegate, submit, request changes, restart and accept. Replay the review input. | One active Session before acceptance. Only the Assignee Main receives the review wake. No duplicate effect. |
-| Stop or replace the Executor while work is pending. Deliver the old reply.      | The new generation is unchanged. The old Session cannot approve or submit.                                  |
-| Try a disallowed CLI host, explicit tool target, child, monitor and schedule.   | Each path refuses the target before work leaves the permitted machine.                                      |
-
-Also check that a Project rename preserves history, an Automation mismatch
-produces a visible failure or skip, and an unscoped Task still follows its
-original path. Verify the [client checks](project-navigation.md#navigation-and-failure-checks)
-against the same data on Web and native.
+1. With only the built-in Bot configured, create Cherry and ask a question.
+   Open Cherry in two windows. Both resolve to one Main, distinct from
+   Coordinator's direct chat. No extra Bot or model setup appears.
+2. Assign identically titled fixes in Cherry and Dex to one Coder. Verify
+   two Task keys, two delivery Sessions and one copy of Coder's process.
+   Change the active Project while a result arrives. Only the originating
+   card updates. Check each input for the other Project's test marker.
+3. Ask Coder for a short inspection. Verify one child report to the
+   parent, no Task and no new chat destination.
+4. Request changes from the Cherry card. Verify the same delivery resumes
+   and Dex is unchanged. Accept via Board. Confirm Cherry reflects
+   `done`. Verify Project Main cannot call the Assignee-only action.
+5. Stop or reassign a Task, restart and replay an old result. Verify no
+   duplicate delivery and no stale acceptance. Remove access to a required
+   location and verify the next attempt stops.
+6. Open an existing Bot Main, historical Session and schedule. Confirm
+   their original links and workdirs still work. Verify a schedule bound
+   to the wrong Project cannot run.

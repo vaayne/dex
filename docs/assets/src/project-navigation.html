@@ -1,65 +1,54 @@
-<div style="max-width: 1120px; box-sizing: border-box; position: relative;">
+<div style="max-width: 1040px; box-sizing: border-box; position: relative;">
   <style>
-    .pn { font: 15px/1.4 'Segoe UI', sans-serif; background: #f8fafc; color: #1f2937; padding: 24px; }
-    .pn h2 { font-size: 23px; font-weight: 700; margin: 0 0 18px; }
-    .pn .pair { display: grid; grid-template-columns: 2fr 1fr; gap: 22px; }
-    .pn .screen { background: #ffffff; border: 1px solid #5b6b8c; border-radius: 14px; overflow: hidden; }
-    .pn .wide { display: grid; grid-template-columns: 32% 1fr; }
-    .pn .bar { display: flex; align-items: center; justify-content: space-between; padding: 13px 16px; font-weight: 700; }
-    .pn .side { background: #eef2fb; padding: 11px; display: grid; gap: 3px; font-size: 14px; }
-    .pn .side div { padding: 3px 9px; }
-    .pn .side b { display: block; padding: 9px 9px 2px; }
-    .pn .sel { color: #265aac; background: #dfe5fb; border-radius: 7px; font-weight: 700; }
-    .pn .filter { display: flex; justify-content: space-between; align-items: center; gap: 2px; padding: 6px 9px; font-size: 13px; }
-    .pn .filter span { padding: 6px; }
-    .pn .find { background: #eef2fb; padding: 7px 12px; border-radius: 14px; margin: 0 12px 6px; }
-    .pn .row { margin: 0 15px; display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid #d9e3f4; }
-    .pn .row i { background: #d4eded; font-weight: 700; font-style: normal; width: 36px; text-align: center; border-radius: 50%; line-height: 36px; flex-shrink: 0; }
-    .pn .row em { display: block; font-size: 13px; font-style: normal; }
-    .pn .phone { display: flex; flex-direction: column; }
-    .pn .phone .filter span { padding: 4px; white-space: nowrap; }
-    .pn .phone .filter { font-size: 12px; margin: auto 8px 11px; border: 1px solid #5b6b8c; border-radius: 22px; }
-    .pn .note { margin: 12px 0 0; font-size: 14px; }
+    .pn { font: 16px/1.45 'Segoe UI', sans-serif; background: #ffffff; color: #1f2937; display: grid; grid-template-columns: 25% 1fr; border: 1px solid #5b6b8c; border-radius: 14px; overflow: hidden; }
+    .pn * { box-sizing: border-box; }
+    .pn .side { padding: 14px; background: #f8fafc; border-right: 1px solid #5b6b8c; }
+    .pn .side > div { padding: 5px 12px; display: flex; align-items: center; gap: 10px; }
+    .pn .side .group { margin: 12px 0 4px; padding-top: 10px; border-top: 1px solid #d9e3f4; justify-content: space-between; color: #676f7e; font-size: 14px; font-weight: bold; }
+    .pn .side .selected { background: #dfe5fb; color: #265aac; border-radius: 7px; font-weight: bold; }
+    .pn .bot { background: #eef2fb; color: #265aac; font-weight: 700; line-height: 26px; width: 26px; border-radius: 50%; text-align: center; font-size: 13px; }
+    .pn .folder { position: relative; width: 19px; height: 14px; border: 1.5px solid currentColor; border-radius: 3px; margin: 4px 4px 0 3px; }
+    .pn .folder:before { content: ""; display: block; position: absolute; border: 1.5px solid currentColor; border-bottom: 0; width: 8px; height: 3px; top: -4px; left: -1.5px; border-radius: 3px 3px 0 0; }
+    .pn .chat { display: flex; flex-direction: column; padding: 0 32px 24px; }
+    .pn .bar, .pn .line { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .pn .bar { padding: 16px 0; border-bottom: 1px solid #d9e3f4; }
+    .pn .bar strong { font-size: 21px; }
+    .pn .small { color: #676f7e; font-size: 14px; }
+    .pn .message { margin: 26px 0; padding: 12px 18px; border-radius: 16px 16px 3px 16px; background: #eef2fb; align-self: flex-end; }
+    .pn .name { display: flex; align-items: center; gap: 10px; font-weight: 700; margin-bottom: 8px; }
+    .pn .task { margin: 18px 0 30px; border: 1px solid #d9e3f4; border-radius: 12px; padding: 16px 20px; }
+    .pn .link { color: #265aac; font-weight: 600; }
+    .pn .box { margin-top: auto; border: 1px solid #5b6b8c; padding: 14px 18px; border-radius: 16px; }
   </style>
   <div class="pn">
-    <h2>One Project list on two screen sizes</h2>
-    <div class="pair">
-      <div class="screen wide">
-        <div class="side">
-          <div>Search</div>
-          <div>Home</div>
-          <div>Board</div>
-          <div>Artifacts</div>
-          <div>Automations</div>
-          <div>Integrations</div>
-          <b>Projects +</b>
-          <div class="sel">Reports</div>
-          <div>Website</div>
-          <b>Bots +</b>
-          <div>Editor</div>
-          <div>Coder</div>
-          <div>Analyst</div>
-          <b>Settings</b>
-        </div>
-        <div>
-          <div class="bar"><span>Reports</span><span>New +</span></div>
-          <div class="find">Search Reports</div>
-          <div class="filter"><span class="sel">All</span><span>Needs you (1)</span><span>Chats</span><span>Tasks</span><span>Automations</span></div>
-          <div class="row"><i>C</i><div><b>Fix PDF export</b><em>Coder · Task · 09:42</em><em>Review requested</em></div></div>
-          <div class="row"><i>E</i><div><b>Layout for small screens</b><em>Editor · Chat · 09:30</em><em>Keep the preview on one line.</em></div></div>
-          <div class="row"><i>A</i><div><b>Weekly summary</b><em>Analyst · Automation · 08:00</em><em>Three reports are ready.</em></div></div>
-        </div>
+    <div class="side">
+      <div class="small">Search</div>
+      <div><span class="bot">Co</span> Coordinator</div>
+      <div class="group">Projects <span>+</span></div>
+      <div class="selected"><span class="folder"></span> Cherry</div>
+      <div><span class="folder"></span> Dex</div>
+      <div><span class="folder"></span> Recall</div>
+      <div class="group">Bots <span>+</span></div>
+      <div><span class="bot">C</span> Coder</div>
+      <div><span class="bot">D</span> Designer</div>
+      <div class="group">Workspace</div>
+      <div>Board</div>
+      <div>Automations</div>
+      <div>Artifacts</div>
+      <div>Integrations</div>
+      <div>Settings</div>
+    </div>
+    <div class="chat">
+      <div class="bar"><strong>Cherry</strong><span class="small">Project settings</span></div>
+      <div class="message">Ask Coder to fix PDF export and check the result.</div>
+      <div class="name"><span class="bot">Co</span> Coordinator</div>
+      <div>Coder fixed the missing page numbers and tested the export.</div>
+      <div class="task">
+        <div class="line"><b>Fix PDF export</b><span class="link">In review</span></div>
+        <div class="small">T-42 &nbsp;·&nbsp; Cherry &nbsp;·&nbsp; Assigned to Coder</div>
+        <div class="line" style="margin-top: 18px;"><span>Test report and sample PDF</span><span class="link">Review Task</span></div>
       </div>
-      <div class="screen phone">
-        <div class="bar"><span>Menu</span><span>Reports ▾</span><span>New</span></div>
-        <div class="find">Search Reports</div>
-        <div class="row"><i>C</i><div><b>Fix PDF export</b><em>Coder · Task · 09:42</em><em>Review requested</em></div></div>
-        <div class="row"><i>E</i><div><b>Layout for small screens</b><em>Editor · Chat · 09:30</em><em>Keep the preview on one line.</em></div></div>
-        <div class="row"><i>A</i><div><b>Weekly summary</b><em>Analyst · Automation · 08:00</em><em>Three reports are ready.</em></div></div>
-        <div class="filter"><span class="sel">All</span><span>Needs you (1)</span><span>Chats</span><span>Tasks</span><span>Automations</span></div>
-      </div>
-      <div class="note">Desktop · The sidebar selects the destination. The list filters the work.</div>
-      <div class="note">Phone · The title selects the Project. The filter stays within reach.</div>
+      <div class="box line"><span class="small">Message Coordinator in Cherry</span><span class="link">Send</span></div>
     </div>
   </div>
 </div>

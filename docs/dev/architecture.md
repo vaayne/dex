@@ -128,10 +128,10 @@ Source: [task-board.html](../assets/src/task-board.html).
 See [Tasks](tasks.md) for Task access control and Event routing, and
 [Sessions](sessions.md#internal-delegation) for child delegation.
 
-Today, a child in another Bot reports to its parent. The Assignee keeps
-the Task. [Reassignment](tasks.md#session-admission-and-access) transfers
-responsibility to another Bot. The [target design for Task delegation](../design/projects-and-task-delegation.md#delegate-a-task)
-separates the Bot that manages the Task from the Bot that runs its Task Session.
+The [proposed Project architecture](../design/project-architecture.md)
+reuses the built-in Bot, Session queue and Task lifecycle. It adds a
+separate Main conversation for each Project. The Assignee's Bot Main
+keeps its review authority.
 
 ## Agent loop and extensions
 
