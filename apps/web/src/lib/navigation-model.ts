@@ -7,17 +7,18 @@ import { attentionItems, boardAttentionOptions, botStatus, heldEventsOptions } f
 import { useNow } from "./clock";
 import { useRecentSessions, type RecentSession } from "./recent-sessions";
 
-export function buildNavigationModel(input: {
-  bots: Pick<Bot, "id">[];
+export function buildNavigationModel<T extends Pick<Bot, "id">>(input: {
+  bots: T[];
   board?: BoardAttention;
   visits: RecentSession[];
   now: number;
 }) {
   const { bots, board, visits, now } = input;
   const groups = activity(board, now, visits);
+  const visibleBots = bots.filter((bot) => bot.id !== "coordinator");
 
   const model = {
-    bots: bots.map(({ id }) => ({
+    bots: visibleBots.map(({ id }) => ({
       id: id!,
       status: botStatus(id!, board, now),
       unread: groups.status.filter((row) => row.botId === id && (row.unread || row.state === "attention"))
@@ -25,7 +26,7 @@ export function buildNavigationModel(input: {
     })),
   };
 
-  return { model, groups };
+  return { model, groups, visibleBots };
 }
 
 export function useNavigationModel() {
@@ -38,12 +39,12 @@ export function useNavigationModel() {
   const { count: attention } = attentionItems(board.data, held.data);
   const errors = settings.data?.providers.filter((p) => p.error).length ?? 0;
 
-  const { model, groups } = useMemo(
+  const { model, groups, visibleBots } = useMemo(
     () => buildNavigationModel({ bots: bots.data?.bots ?? [], board: board.data, visits, now }),
     [bots.data, board.data, visits, now],
   );
 
-  return { model, groups, bots, attention, errors };
+  return { model, groups, visibleBots, bots, attention, errors };
 }
 
 export const NavigationContext = createContext<ReturnType<typeof useNavigationModel> | null>(null);

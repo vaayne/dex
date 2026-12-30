@@ -111,9 +111,9 @@ func (s *Service) ListActiveMonitorCounts(ctx context.Context) (map[int64]int, e
 	return out, nil
 }
 
-// EffectiveRunnerID is the Runner that runs the input of c: its own, else its bot's.
+// EffectiveRunnerID resolves the selection without changing the stored override.
 func (c Session) EffectiveRunnerID() string {
-	return c.effectiveRunnerID
+	return cmp.Or(c.RunnerID, c.ProjectRunnerID, runner.LocalID)
 }
 
 // lastEnd names how the input that ended last ended. A rejected input never ran, so it is no result.
@@ -162,7 +162,7 @@ func (s *Service) BoardSessions(ctx context.Context) ([]Session, error) {
 		}
 		c := Session{ID: r.ID, BotID: r.BotID, ChannelKey: r.ChannelKey, Title: r.Title, ParentID: r.ParentID.Int64,
 			ExecutionID: r.ExecutionID.Int64, SeenAt: r.SeenAt, UpdatedAt: r.UpdatedAt, Busy: r.Busy != 0, RunningSince: r.RunningSince,
-			effectiveRunnerID: cmp.Or(r.RunnerID, r.ProjectRunnerID, runner.LocalID), AutomationID: r.AutomationID, HasOwnerMessage: r.HasOwnerMessage != 0}
+			RunnerID: r.RunnerID, ProjectRunnerID: r.ProjectRunnerID, AutomationID: r.AutomationID, HasOwnerMessage: r.HasOwnerMessage != 0}
 		c.Ended, c.EndedAt = lastEnd(r.LastStatus, r.LastReason, r.LastSettledAt)
 		if row, ok := open[c.ID]; ok && row.Question.BotID == c.BotID {
 			q, err := questionOf(row.Question)

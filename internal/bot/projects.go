@@ -164,6 +164,7 @@ func (s *Service) UpdateProject(ctx context.Context, id string, patch ProjectPat
 	if err != nil {
 		return Project{}, err
 	}
+	s.Changes.Publish(change.TopicProjects, change.TopicSessions, change.TopicBoard)
 	return projectView(ctx, s.q, row)
 }
 
@@ -249,5 +250,6 @@ func (s *Service) CreateProject(ctx context.Context, requestID *string, patch Pr
 	if !exists {
 		s.Changes.Publish(change.TopicBots, change.TopicBoard)
 	}
+	s.Changes.Publish(change.TopicProjects)
 	return p, nil
 }

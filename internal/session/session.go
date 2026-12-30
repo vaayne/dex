@@ -55,7 +55,7 @@ type Session struct {
 	Settings          Settings
 	effectiveProvider string
 	effectiveModelID  string
-	effectiveRunnerID string
+
 	// AutomationID names the Automation that owns this Session, or empty for ordinary chats.
 	AutomationID string
 	// ParentID is the session that created this child session. It is zero for any other session.
@@ -827,7 +827,7 @@ func (s *Service) list(ctx context.Context, botID string, work bool) ([]Session,
 			HasOwnerMessage: r.HasOwnerMessage != 0,
 			Busy:            r.Pending > 0, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel},
 			AutomationID: r.AutomationID, RunnerEditable: r.RunnerEditable != 0, ParentID: r.ParentID.Int64, Question: bySession[r.ID],
-			ExecutionID: r.ExecutionID.Int64, RunningSince: r.RunningSince, SeenAt: r.SeenAt, effectiveProvider: r.EffectiveProvider, effectiveModelID: r.EffectiveModelID, effectiveRunnerID: cmp.Or(r.RunnerID, r.ProjectRunnerID, runner.LocalID),
+			ExecutionID: r.ExecutionID.Int64, RunningSince: r.RunningSince, SeenAt: r.SeenAt, effectiveProvider: r.EffectiveProvider, effectiveModelID: r.EffectiveModelID,
 		}
 		item.Ended, item.EndedAt = lastEnd(r.LastStatus, r.LastReason, r.LastSettledAt)
 		item.LastSource = r.LastSource.String
@@ -870,7 +870,7 @@ func (s *Service) Get(ctx context.Context, botID string, id int64) (Session, err
 		Busy:            r.Pending > 0, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel},
 		AutomationID: r.AutomationID, RunnerEditable: r.RunnerEditable != 0, ParentID: r.ParentID.Int64, ExecutionID: r.ExecutionID.Int64, Question: question,
 		ForkedFrom:        forkOrigin(r),
-		effectiveProvider: r.EffectiveProvider, effectiveModelID: r.EffectiveModelID, effectiveRunnerID: cmp.Or(r.RunnerID, r.ProjectRunnerID, runner.LocalID),
+		effectiveProvider: r.EffectiveProvider, effectiveModelID: r.EffectiveModelID,
 		RunningSince: r.RunningSince, SeenAt: r.SeenAt,
 	}
 	if isolatedEventSession(c.ChannelKey) {

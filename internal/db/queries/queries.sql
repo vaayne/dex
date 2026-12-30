@@ -527,6 +527,9 @@ UPDATE sessions SET abort_pending = 0 WHERE id = ?;
 SELECT c.id, c.bot_id, c.execution_id FROM sessions c
 WHERE c.abort_pending = 1;
 
+-- name: SetSessionLocation :exec
+UPDATE sessions SET runner_id = ?, cwd = ? WHERE id = ? AND bot_id = ?;
+
 -- name: SetSessionCwd :exec
 UPDATE sessions SET cwd = ? WHERE id = ? AND bot_id = ?;
 

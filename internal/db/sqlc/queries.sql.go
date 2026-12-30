@@ -2406,6 +2406,27 @@ func (q *Queries) SetSessionCwd(ctx context.Context, arg SetSessionCwdParams) er
 	return err
 }
 
+const setSessionLocation = `-- name: SetSessionLocation :exec
+UPDATE sessions SET runner_id = ?, cwd = ? WHERE id = ? AND bot_id = ?
+`
+
+type SetSessionLocationParams struct {
+	RunnerID string `json:"runner_id"`
+	Cwd      string `json:"cwd"`
+	ID       int64  `json:"id"`
+	BotID    string `json:"bot_id"`
+}
+
+func (q *Queries) SetSessionLocation(ctx context.Context, arg SetSessionLocationParams) error {
+	_, err := q.db.ExecContext(ctx, setSessionLocation,
+		arg.RunnerID,
+		arg.Cwd,
+		arg.ID,
+		arg.BotID,
+	)
+	return err
+}
+
 const setSessionSettings = `-- name: SetSessionSettings :exec
 UPDATE sessions SET model_provider = ?, model_id = ?, thinking_level = ?
 WHERE id = ? AND bot_id = ?

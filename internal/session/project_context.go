@@ -34,7 +34,7 @@ func projectContext(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (sqlc.
 }
 
 func inheritLocation(c *sqlc.Session, p sqlc.Project) error {
-	if c.RunnerID != "" || c.Cwd != "" || !p.Workdir.Valid {
+	if c.RunnerID != "" || !p.Workdir.Valid {
 		return nil
 	}
 	var w struct {
@@ -47,7 +47,10 @@ func inheritLocation(c *sqlc.Session, p sqlc.Project) error {
 	if w.RunnerID == "" {
 		return fmt.Errorf("%w: invalid project workdir", ErrRunnerInvalid)
 	}
-	c.RunnerID, c.Cwd = w.RunnerID, w.Path
+	c.RunnerID = w.RunnerID
+	if c.Cwd == "" {
+		c.Cwd = w.Path
+	}
 	return nil
 }
 

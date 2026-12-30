@@ -4,6 +4,7 @@ import { checkSession } from "./session";
 
 const queries = new Map([
   ["bots", ["listBots", "getBot"]],
+  ["projects", ["listProjects", "getProject"]],
   ["settings", ["getSettings", "listModels"]],
   // Live CLI requests can change while the session stays active.
   ["sessions", ["listWorkSessions", "listSessions", "getMainSession", "getSession"]],

@@ -1,7 +1,7 @@
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import { createClient } from "../src/api/generated/client";
-import { updateBot } from "../src/api/generated/sdk.gen";
+import { createProject, updateBot, updateProject } from "../src/api/generated/sdk.gen";
 
 test("Project Main keeps a draft separate from another Project and Dex", async ({ app, browser, screen }) => {
   await app.open("/");
@@ -37,4 +37,26 @@ test("Project Main keeps a draft separate from another Project and Dex", async (
   await browser.locator(`#desktop-sidebar nav[aria-label="Projects"] a[href="${first}"]`).tap();
   await expect(screen.getByRole("textbox", "Message Coordinator")).toHaveValue("Dex draft");
   await expect(screen.getByText("echo: Beta message", { exact: true })).not.toBeVisible();
+});
+
+test("the open sidebar receives Project creation and rename from another client", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await app.open("/");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+  const projects = screen.getByRole("navigation", "Projects", { exact: true });
+  await expect(projects).toBeVisible();
+  const name = "Other window " + crypto.randomUUID();
+  const { data } = await createProject({ client, body: { name }, throwOnError: true });
+  await expect(projects.getByRole("link", name, { exact: true })).toBeVisible();
+  await updateProject({
+    client,
+    path: { projectId: data.id },
+    body: { name: name + " renamed" },
+    throwOnError: true,
+  });
+  await expect(projects.getByRole("link", name + " renamed", { exact: true })).toBeVisible();
+  await expect(projects.getByRole("link", name, { exact: true })).not.toBeVisible();
 });

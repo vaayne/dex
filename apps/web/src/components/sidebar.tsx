@@ -74,7 +74,7 @@ export function Sidebar({
   className?: string;
   resize?: SidebarResize;
 }) {
-  const { bots } = useNavigation();
+  const { bots, visibleBots } = useNavigation();
   const [creating, setCreating] = useState(false);
   const [area] = path.split("/").filter(Boolean);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -146,19 +146,17 @@ export function Sidebar({
                 <Plus className="size-3.5" aria-hidden />
               </button>
             </div>
-            {(bots.data?.bots ?? [])
-              .filter((bot) => bot.id !== "coordinator")
-              .map((bot, index) => (
-                <BotContext.Provider key={bot.id} value={bot.id!}>
-                  <BotGroup
-                    bot={bot}
-                    status={statuses.get(bot.id!)}
-                    open={bot.id === openBot}
-                    shortcut={showHints && index < 9 ? `⌘${index + 1}` : undefined}
-                    onNavigate={onNavigate}
-                  />
-                </BotContext.Provider>
-              ))}
+            {visibleBots.map((bot, index) => (
+              <BotContext.Provider key={bot.id} value={bot.id!}>
+                <BotGroup
+                  bot={bot}
+                  status={statuses.get(bot.id!)}
+                  open={bot.id === openBot}
+                  shortcut={showHints && index < 9 ? `⌘${index + 1}` : undefined}
+                  onNavigate={onNavigate}
+                />
+              </BotContext.Provider>
+            ))}
             {bots.isError ? (
               <p role="alert" className="px-2 text-xs text-red">
                 Could not load the bots.

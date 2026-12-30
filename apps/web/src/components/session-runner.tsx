@@ -38,7 +38,9 @@ export async function saveSessionLocation(
 
     if (rejection) throw rejection;
 
-    if ((actual.runnerId ?? "") !== runnerId) throw changed;
+    const savedRunnerId = session.projectId && cwd ? expectedEffectiveRunnerId : runnerId;
+
+    if ((actual.runnerId ?? "") !== savedRunnerId) throw changed;
 
     // Only a nonempty project can have a different canonical path.
     if ((exact || !cwd || !actual.cwd) && (actual.cwd ?? "") !== cwd) throw changed;

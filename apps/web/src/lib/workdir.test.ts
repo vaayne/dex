@@ -7,6 +7,6 @@ test("a Session uses a complete location from one source", () => {
   expect(effectiveSessionRunner(session)).toBe("mac");
   expect(effectiveSessionCwd(session)).toBe("/repo");
   expect(effectiveSessionCwd({ ...session, runnerId: "local" })).toBe("");
-  expect(effectiveSessionRunner({ ...session, cwd: "/tmp" })).toBe("local");
+  expect(effectiveSessionRunner({ ...session, cwd: "/tmp" })).toBe("mac");
   expect(effectiveSessionRunner({ cwd: "" })).toBe("local");
 });

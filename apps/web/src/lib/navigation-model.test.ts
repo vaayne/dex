@@ -2,8 +2,8 @@ import { expect, test } from "vite-plus/test";
 import { buildNavigationModel } from "./navigation-model";
 
 test("navigation reports Bot status and unread counts and partitions Session activity", () => {
-  const { model, groups } = buildNavigationModel({
-    bots: [{ id: "reviewer" }, { id: "worker" }, { id: "idle" }],
+  const { model, groups, visibleBots } = buildNavigationModel({
+    bots: [{ id: "reviewer" }, { id: "coordinator" }, { id: "worker" }, { id: "idle" }],
     board: {
       sessions: [
         { id: 1, botId: "reviewer", title: "Main", main: true, busy: false, state: "attention" },
@@ -22,6 +22,7 @@ test("navigation reports Bot status and unread counts and partitions Session act
     now: 10,
   });
 
+  expect(visibleBots.map((bot) => bot.id)).toEqual(["reviewer", "worker", "idle"]);
   expect(model.bots).toEqual([
     { id: "reviewer", status: "needs", unread: 2 },
     { id: "worker", status: "working", unread: 0 },

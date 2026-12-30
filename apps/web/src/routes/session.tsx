@@ -538,8 +538,6 @@ function Session({
 
   const runnerNames = useMemo(() => new Map(runnerList.map((env) => [env.id, env.name])), [runnerList]);
 
-  const runsIn = confirmedSession?.runnerId || runnerList.find((env) => env.default)?.id;
-
   const runnerName = (id: string) =>
     runnerList.find((env) => env.id === id)?.name ?? (id === "local" ? "Local" : id);
 
@@ -549,11 +547,11 @@ function Session({
   const messageActions = useMemo<MessageActions>(
     () => ({
       pending: forkPending,
-      forkTargets: runnerList.filter((env) => env.id !== runsIn),
+      forkTargets: runnerList.filter((env) => env.id !== effectiveRunner),
       fork: (entryId, before, text, runnerId) =>
         actionHandlersRef.current.fork(entryId, before, text, runnerId),
     }),
-    [forkPending, runnerList, runsIn],
+    [forkPending, runnerList, effectiveRunner],
   );
 
   const error =

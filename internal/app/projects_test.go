@@ -376,3 +376,41 @@ func TestUserKeepsProjectNoticesAndUnreadResultsSeparate(t *testing.T) {
 		return a == nil && b != nil && b.State == "done", []any{a, b}
 	})
 }
+
+func TestUserChangesProjectDirectoryOnTheInheritedRunner(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	m := enrollMachine(t, d)
+	m.connect(d)
+	setMachineModel(t, d, "bash")
+	var p bot.Project
+	d.must(t, "POST", "/api/projects", map[string]any{"name": "Outbound", "workdir": bot.Workdir{RunnerID: m.envID}}, &p, 201)
+	c := botSession{bots: &bots{t: t, d: d}, bot: "coordinator", id: p.MainSessionID}
+	path := fmt.Sprintf("/api/bots/coordinator/sessions/%d", c.id)
+	var view api.Session
+	d.must(t, "GET", path, nil, &view)
+	if view.RunnerId != nil || view.ProjectWorkdir == nil || view.ProjectWorkdir.RunnerID != m.envID {
+		t.Fatal(view)
+	}
+	id := c.send("pwd")
+	c.watch().until(t, "remote workspace", answered("bash: "+m.botWorkspace("coordinator")))
+	conn := sessionDB(t, d)
+	eventually(t, "first input settled", func() (bool, any) { s, _, _ := receiptState(t, conn, id); return s == "done", s })
+	dir := filepath.Join(m.botWorkspace("coordinator"), "selected")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	d.must(t, "PUT", path+"/project", map[string]string{"cwd": dir, "expectedRunnerId": "", "expectedEffectiveRunnerId": "local"}, nil, 409)
+	d.must(t, "PUT", path+"/project", map[string]string{"cwd": dir, "expectedRunnerId": "", "expectedEffectiveRunnerId": m.envID}, &view)
+	if view.RunnerId == nil || *view.RunnerId != m.envID || view.Cwd != dir {
+		t.Fatal(view)
+	}
+	d.must(t, "PUT", path+"/runner", map[string]string{"runnerId": "local"}, nil, 409)
+	m.disconnect()
+	m.waitOnline(d, false)
+	c.send("pwd")
+	eventually(t, "selected Runner offline", func() (bool, any) { r := d.boardSession(t, c.id); return r != nil && r.State == "offline", r })
+	d.must(t, "PUT", path+"/project", map[string]string{"cwd": ""}, nil, 409)
+	m.connect(d)
+	c.watch().until(t, "same Runner, new directory", answered("bash: "+dir))
+}
