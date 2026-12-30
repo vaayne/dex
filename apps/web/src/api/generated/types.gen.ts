@@ -10,6 +10,7 @@ export type ToolModel = {
     modelId: string;
     operations: Array<string>;
     selected: boolean;
+    inherited: boolean;
 };
 
 /**
@@ -5431,6 +5432,63 @@ export type GetProviderQuotaResponses = {
 
 export type GetProviderQuotaResponse = GetProviderQuotaResponses[keyof GetProviderQuotaResponses];
 
+export type GetGlobalToolModelsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/settings/tool-models';
+};
+
+export type GetGlobalToolModelsErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type GetGlobalToolModelsError = GetGlobalToolModelsErrors[keyof GetGlobalToolModelsErrors];
+
+export type GetGlobalToolModelsResponses = {
+    /**
+     * Saved bindings and available models for the global defaults.
+     */
+    200: Array<ToolModel>;
+};
+
+export type GetGlobalToolModelsResponse = GetGlobalToolModelsResponses[keyof GetGlobalToolModelsResponses];
+
+export type SetGlobalToolModelData = {
+    /**
+     * Clear one binding with empty provider and model IDs.
+     */
+    body: {
+        slot: string;
+        provider: string;
+        modelId: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/settings/tool-models';
+};
+
+export type SetGlobalToolModelErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type SetGlobalToolModelError = SetGlobalToolModelErrors[keyof SetGlobalToolModelErrors];
+
+export type SetGlobalToolModelResponses = {
+    /**
+     * Saved the selected binding.
+     */
+    204: void;
+};
+
+export type SetGlobalToolModelResponse = SetGlobalToolModelResponses[keyof SetGlobalToolModelResponses];
+
 export type GetToolModelsData = {
     body?: never;
     path: {
@@ -5464,6 +5522,7 @@ export type SetToolModelData = {
      */
     body: {
         slot: string;
+        inherit?: boolean;
         provider: string;
         modelId: string;
     };

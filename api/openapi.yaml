@@ -1393,6 +1393,37 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/settings/tool-models:
+    get:
+      operationId: getGlobalToolModels
+      responses:
+        "200":
+          description: Saved bindings and available models for the global defaults.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ToolModel" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: setGlobalToolModel
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [slot, provider, modelId]
+              properties:
+                slot: { type: string }
+                provider: { type: string, x-go-type: "*string" }
+                modelId: { type: string, x-go-type: "*string" }
+              description: Clear one binding with empty provider and model IDs.
+      responses:
+        "204":
+          description: Saved the selected binding.
+        default: { $ref: "#/components/responses/Error" }
+
   /api/bots/{botId}/tool-models:
     parameters:
       - $ref: "#/components/parameters/BotId"
@@ -1418,8 +1449,9 @@ paths:
               required: [slot, provider, modelId]
               properties:
                 slot: { type: string }
-                provider: { type: string }
-                modelId: { type: string }
+                inherit: { type: boolean }
+                provider: { type: string, x-go-type: "*string" }
+                modelId: { type: string, x-go-type: "*string" }
               description: Clear one binding with empty provider and model IDs.
       responses:
         "204":
@@ -3915,13 +3947,14 @@ components:
   schemas:
     ToolModel:
       type: object
-      required: [slot, provider, modelId, operations, selected]
+      required: [slot, provider, modelId, operations, selected, inherited]
       properties:
         slot: { type: string }
         provider: { type: string }
         modelId: { type: string }
         operations: { type: array, items: { type: string } }
         selected: { type: boolean }
+        inherited: { type: boolean }
     TaskLink:
       type: object
       description: >

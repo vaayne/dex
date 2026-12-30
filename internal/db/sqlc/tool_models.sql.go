@@ -9,20 +9,6 @@ import (
 	"context"
 )
 
-const clearToolModel = `-- name: ClearToolModel :exec
-DELETE FROM bot_tool_models WHERE bot_id = ? AND slot = ?
-`
-
-type ClearToolModelParams struct {
-	BotID string `json:"bot_id"`
-	Slot  string `json:"slot"`
-}
-
-func (q *Queries) ClearToolModel(ctx context.Context, arg ClearToolModelParams) error {
-	_, err := q.db.ExecContext(ctx, clearToolModel, arg.BotID, arg.Slot)
-	return err
-}
-
 const getToolModel = `-- name: GetToolModel :one
 SELECT bot_id, slot, provider, model_id, capability, revision FROM bot_tool_models WHERE bot_id = ? AND slot = ?
 `
@@ -44,6 +30,68 @@ func (q *Queries) GetToolModel(ctx context.Context, arg GetToolModelParams) (Bot
 		&i.Revision,
 	)
 	return i, err
+}
+
+const listInheritingBots = `-- name: ListInheritingBots :many
+SELECT b.id FROM bots b WHERE NOT EXISTS (
+    SELECT 1 FROM bot_tool_models local
+    WHERE local.bot_id = b.id AND local.slot = ? AND local.capability != 'inherit'
+)
+`
+
+func (q *Queries) ListInheritingBots(ctx context.Context, slot string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listInheritingBots, slot)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listToolModelBots = `-- name: ListToolModelBots :many
+SELECT DISTINCT b.id FROM bots b
+JOIN bot_tool_models m ON m.bot_id IN ('', b.id)
+WHERE m.provider = ? AND (m.bot_id = b.id OR NOT EXISTS (
+    SELECT 1 FROM bot_tool_models local
+    WHERE local.bot_id = b.id AND local.slot = m.slot AND local.capability != 'inherit'
+))
+`
+
+func (q *Queries) ListToolModelBots(ctx context.Context, provider string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listToolModelBots, provider)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listToolModels = `-- name: ListToolModels :many

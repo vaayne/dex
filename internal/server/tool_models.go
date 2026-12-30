@@ -15,12 +15,40 @@ func (h *handler) GetToolModels(ctx context.Context, req api.GetToolModelsReques
 }
 
 func (h *handler) SetToolModel(ctx context.Context, req api.SetToolModelRequestObject) (api.SetToolModelResponseObject, error) {
-	if req.Body == nil {
+	if req.Body == nil || req.Body.Provider == nil || req.Body.ModelId == nil {
 		return nil, errInvalid
 	}
 	b := req.Body
-	if err := h.Settings.SetToolModel(ctx, req.BotId, b.Slot, b.Provider, b.ModelId); err != nil {
+	var err error
+	if b.Inherit != nil && *b.Inherit {
+		if *b.Provider != "" || *b.ModelId != "" {
+			return nil, errInvalid
+		}
+		err = h.Settings.InheritToolModel(ctx, req.BotId, b.Slot)
+	} else {
+		err = h.Settings.SetToolModel(ctx, req.BotId, b.Slot, *b.Provider, *b.ModelId)
+	}
+	if err != nil {
 		return nil, err
 	}
 	return api.SetToolModel204Response{}, nil
+}
+
+func (h *handler) GetGlobalToolModels(ctx context.Context, _ api.GetGlobalToolModelsRequestObject) (api.GetGlobalToolModelsResponseObject, error) {
+	models, err := h.Settings.GlobalToolModels(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return api.GetGlobalToolModels200JSONResponse(models), nil
+}
+
+func (h *handler) SetGlobalToolModel(ctx context.Context, req api.SetGlobalToolModelRequestObject) (api.SetGlobalToolModelResponseObject, error) {
+	b := req.Body
+	if b == nil || b.Provider == nil || b.ModelId == nil {
+		return nil, errInvalid
+	}
+	if err := h.Settings.SetGlobalToolModel(ctx, b.Slot, *b.Provider, *b.ModelId); err != nil {
+		return nil, err
+	}
+	return api.SetGlobalToolModel204Response{}, nil
 }

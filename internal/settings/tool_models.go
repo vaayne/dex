@@ -2,6 +2,8 @@ package settings
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"maps"
 	"net/url"
@@ -41,7 +43,23 @@ func slotFor(op string) string {
 }
 
 // The directory has no decision capability. Limit choices to routes tested by ai.Decide.
-var decisionModels = map[string]string{"openai": "gpt-6-luna", "google": "gemini-decision-2", "typesafe": "jev-latest"}
+func decisionModel(p ai.ProviderConfig) string {
+	switch p.DirectoryID {
+	case "openai":
+		if p.API == ai.APIOpenAICompletions || p.API == ai.APIOpenAIResponses {
+			return "gpt-6-luna"
+		}
+	case "google":
+		if p.API == ai.APIGoogleGenerativeAI {
+			return "gemini-decision-2"
+		}
+	case "typesafe":
+		if p.API == ai.APIOpenAICompletions {
+			return "jev-latest"
+		}
+	}
+	return ""
+}
 
 func (s *Service) toolChoices(row sqlc.Provider) (ai.ProviderConfig, map[string]string) {
 	c := decodeConnection(row.Connection)
@@ -57,21 +75,36 @@ func (s *Service) toolChoices(row sqlc.Provider) (ai.ProviderConfig, map[string]
 			choices[id] = string(cfg.Operation)
 		}
 	}
-	if id := decisionModels[p.DirectoryID]; id != "" {
+	if id := decisionModel(p); id != "" {
 		choices[id] = "decision"
 	}
 	return p, choices
 }
 
+var toolSlots = []string{"decision", "image", "transcription", "synthesis"}
+
 func (s *Service) ToolModels(ctx context.Context, botID string) ([]api.ToolModel, error) {
+	if botID == "" {
+		return nil, ErrInvalid
+	}
+	return s.toolModels(ctx, botID)
+}
+
+func (s *Service) GlobalToolModels(ctx context.Context) ([]api.ToolModel, error) {
+	return s.toolModels(ctx, "")
+}
+
+func (s *Service) toolModels(ctx context.Context, botID string) ([]api.ToolModel, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	ok, err := s.q.BotExists(ctx, botID)
-	if err != nil {
-		return nil, err
-	}
-	if !ok {
-		return nil, ErrInvalid
+	if botID != "" {
+		ok, err := s.q.BotExists(ctx, botID)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, ErrInvalid
+		}
 	}
 	saved, err := s.q.ListToolModels(ctx, botID)
 	if err != nil {
@@ -82,25 +115,50 @@ func (s *Service) ToolModels(ctx context.Context, botID string) ([]api.ToolModel
 		return nil, err
 	}
 	out := []api.ToolModel{}
+	available := map[string]map[string]string{}
 	for _, row := range rows {
 		_, choices := s.toolChoices(row)
+		available[row.ID] = choices
 		for _, id := range slices.Sorted(maps.Keys(choices)) {
 			ops := toolOperations[choices[id]]
-			slot := slotFor(ops[0])
-			m := api.ToolModel{Slot: slot, Provider: row.ID, ModelId: id, Operations: ops}
-			for i, b := range saved {
-				if b.Slot == slot && b.Provider == row.ID && b.ModelID == id {
-					m.Selected = true
-					m.Operations = allowedOps(b.Capability, choices[id])
-					saved = slices.Delete(saved, i, i+1)
-					break
-				}
+			if len(ops) == 0 {
+				continue
 			}
-			out = append(out, m)
+			out = append(out, api.ToolModel{Slot: slotFor(ops[0]), Provider: row.ID, ModelId: id, Operations: ops})
 		}
 	}
 	for _, b := range saved {
-		out = append(out, api.ToolModel{Slot: b.Slot, Provider: b.Provider, ModelId: b.ModelID, Selected: true, Operations: []string{}})
+		if b.Provider == "" {
+			continue
+		}
+		selected := api.ToolModel{Slot: b.Slot, Provider: b.Provider, ModelId: b.ModelID, Selected: true, Operations: []string{}}
+		i := slices.IndexFunc(out, func(m api.ToolModel) bool {
+			return m.Slot == b.Slot && m.Provider == b.Provider && m.ModelId == b.ModelID
+		})
+		if i < 0 {
+			out = append(out, selected)
+			continue
+		}
+		selected.Operations = allowedOps(b.Capability, available[b.Provider][b.ModelID])
+		out[i] = selected
+	}
+	if botID != "" {
+		global, err := s.q.ListToolModels(ctx, "")
+		if err != nil {
+			return nil, err
+		}
+		for _, slot := range toolSlots {
+			inherit := api.ToolModel{Slot: slot, Inherited: true, Operations: []string{}, Selected: !slices.ContainsFunc(saved, func(b sqlc.BotToolModel) bool { return b.Slot == slot && b.Capability != "inherit" })}
+			for _, g := range global {
+				if g.Slot == slot && g.Provider != "" {
+					inherit.Provider, inherit.ModelId = g.Provider, g.ModelID
+					if ops := allowedOps(g.Capability, available[g.Provider][g.ModelID]); len(ops) > 0 {
+						inherit.Operations = ops
+					}
+				}
+			}
+			out = append(out, inherit)
+		}
 	}
 	return out, nil
 }
@@ -110,43 +168,96 @@ func allowedOps(saved, current string) []string {
 }
 
 func (s *Service) SetToolModel(ctx context.Context, botID, slot, provider, model string) error {
+	if botID == "" {
+		return ErrInvalid
+	}
+	return s.setToolModel(ctx, botID, slot, provider, model, false)
+}
+
+func (s *Service) SetGlobalToolModel(ctx context.Context, slot, provider, model string) error {
+	return s.setToolModel(ctx, "", slot, provider, model, false)
+}
+
+func (s *Service) InheritToolModel(ctx context.Context, botID, slot string) error {
+	if botID == "" {
+		return ErrInvalid
+	}
+	return s.setToolModel(ctx, botID, slot, "", "", true)
+}
+
+func (s *Service) setToolModel(ctx context.Context, botID, slot, provider, model string, inherit bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !slices.Contains([]string{"decision", "image", "transcription", "synthesis"}, slot) {
+	if !slices.Contains(toolSlots, slot) {
 		return ErrInvalid
 	}
-	ok, err := s.q.BotExists(ctx, botID)
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return ErrInvalid
-	}
-	if provider == "" && model == "" {
-		err = s.q.ClearToolModel(ctx, sqlc.ClearToolModelParams{BotID: botID, Slot: slot})
+	affected := []string{botID}
+	if botID != "" {
+		ok, err := s.q.BotExists(ctx, botID)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return ErrInvalid
+		}
 	} else {
-		row, e := s.q.GetProvider(ctx, provider)
-		if e != nil {
+		var err error
+		affected, err = s.q.ListInheritingBots(ctx, slot)
+		if err != nil {
+			return err
+		}
+	}
+	capability := "off"
+	if inherit {
+		capability = "inherit"
+	} else if provider != "" || model != "" {
+		row, err := s.q.GetProvider(ctx, provider)
+		if errors.Is(err, sql.ErrNoRows) {
 			return errToolUnavailable
 		}
+		if err != nil {
+			return err
+		}
 		_, choices := s.toolChoices(row)
-		capability := choices[model]
+		capability = choices[model]
 		ops := toolOperations[capability]
 		if model == "" || len(ops) == 0 || slotFor(ops[0]) != slot {
 			return errToolUnavailable
 		}
-		err = s.q.SetToolModel(ctx, sqlc.SetToolModelParams{BotID: botID, Slot: slot, Provider: provider, ModelID: model, Capability: capability, Revision: uuid.NewV7().String()})
 	}
+	err := s.q.SetToolModel(ctx, sqlc.SetToolModelParams{BotID: botID, Slot: slot, Provider: provider, ModelID: model, Capability: capability, Revision: uuid.NewV7().String()})
 	if err == nil {
+		for _, id := range affected {
+			s.markToolModelsStale(id)
+		}
 		s.Changes.Publish(change.TopicSettings)
 	}
 	return err
 }
 
+// Open harnesses pin the revision at registration. Reload when the Bot is idle.
+func (s *Service) markToolModelsStale(botID string) {
+	if s.bots != nil {
+		s.bots.MarkStale(botID, "tool models changed")
+	}
+}
+
 func (s *Service) binding(ctx context.Context, botID, operation string) (sqlc.BotToolModel, ai.ProviderConfig, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	b, err := s.q.GetToolModel(ctx, sqlc.GetToolModelParams{BotID: botID, Slot: slotFor(operation)})
+	slot := slotFor(operation)
+	ok, err := s.q.BotExists(ctx, botID)
+	if botID == "" || slot == "" || err != nil || !ok {
+		return sqlc.BotToolModel{}, ai.ProviderConfig{}, errToolUnavailable
+	}
+	b, err := s.q.GetToolModel(ctx, sqlc.GetToolModelParams{BotID: botID, Slot: slot})
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && b.Capability == "inherit") {
+		localRevision := b.Revision
+		b, err = s.q.GetToolModel(ctx, sqlc.GetToolModelParams{BotID: "", Slot: slot})
+		if err == nil && b.Revision != "" {
+			b.Revision = "global/" + botID + "/" + localRevision + "/" + b.Revision
+		}
+	}
 	if err != nil || b.Revision == "" || b.Provider == "" || b.ModelID == "" {
 		return sqlc.BotToolModel{}, ai.ProviderConfig{}, errToolUnavailable
 	}

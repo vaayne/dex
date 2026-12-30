@@ -336,15 +336,23 @@ Codex through OAR 0.159.1 uses the usage check before input.
 ### Tool models
 
 In Settings, open Providers and add a directory instance with an explicit
-endpoint. In Bot settings, open Tool models. Select an instance and a model
-for each operation. Select None to revoke that binding. These choices apply
-only to the current Bot, including when you edit the default Bot. They do
-not change chat, fallback, or Telegram speech settings.
+endpoint. Open Settings, then General, then Global tool models. Each
+operation starts off. A global choice applies to every Bot that inherits
+that operation. Calls can incur charges. New Bots inherit each global
+choice. An upgrade keeps existing Bot selections and sets all other slots
+on existing Bots to Off. This includes the default Bot.
+
+In Bot settings, open Tool models. Choose Global to follow that setting,
+select an instance and model to override it, or select Off to block the
+operation. This also applies to the default Bot. Deleting an instance turns
+its overrides off. It cannot switch a Bot to a global provider. These choices
+do not change chat, fallback, or Telegram speech settings.
 
 Decision choices use the protocol fixtures for OpenAI (`gpt-6-luna`),
 Google (`gemini-decision-2`), and TypeSafe (`jev-latest`) when the directory
 contains that provider. Media requires an OpenAI-compatible HTTP protocol.
-The selector reads dedicated entries from the local directory. For OpenAI,
+The selector reads dedicated entries from the local directory. With the
+bundled offline OpenAI directory,
 it also supports [image generation and edits](https://developers.openai.com/api/docs/guides/image-generation)
 with `gpt-image-2`, [transcription](https://developers.openai.com/api/docs/guides/speech-to-text)
 with `gpt-4o-mini-transcribe`, and [speech synthesis](https://developers.openai.com/api/docs/guides/text-to-speech)
@@ -354,5 +362,6 @@ request. The first tool call can incur charges.
 The Bot stores each choice separately in control.sqlite. Image access is
 limited to the operations available when you save the choice. Clear and
 select the model again to grant a new operation. Removing an instance clears
-its bindings. The host checks the binding and its revision before it returns
+its bindings. Changes revoke old grants immediately. An open Bot loads new
+grants when it is idle. The host checks the binding and its revision before it returns
 the provider configuration. A binding alone cannot install a tool.

@@ -1,6 +1,7 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { getToolModelsOptions } from "../api/generated/@tanstack/react-query.gen";
-import { setToolModel } from "../api/generated/sdk.gen";
+import { useMutation, useQuery, type UseQueryResult } from "@tanstack/react-query";
+import { getGlobalToolModelsOptions, getToolModelsOptions } from "../api/generated/@tanstack/react-query.gen";
+import { setGlobalToolModel, setToolModel } from "../api/generated/sdk.gen";
+import type { Error as ApiError, ToolModel } from "../api/generated/types.gen";
 import { Failure, Loading } from "./feedback";
 import { Select } from "./form";
 import { Panel, Section, SettingRow } from "./page";
@@ -13,12 +14,22 @@ const slots = [
 ] as const;
 
 export function ToolModelSettings({ botId }: { botId: string }) {
-  const path = { botId };
-  const models = useQuery(getToolModelsOptions({ path }));
+  const models = useQuery(getToolModelsOptions({ path: { botId } }));
 
+  return <ToolModelForm models={models} botId={botId} />;
+}
+
+export function GlobalToolModelSettings() {
+  const models = useQuery(getGlobalToolModelsOptions());
+
+  return <ToolModelForm models={models} />;
+}
+
+function ToolModelForm({ models, botId }: { models: UseQueryResult<ToolModel[], ApiError>; botId?: string }) {
   const save = useMutation({
-    mutationFn: async (body: { slot: string; provider: string; modelId: string }) => {
-      await setToolModel({ path, body, throwOnError: true });
+    mutationFn: async (body: { slot: string; provider: string; modelId: string; inherit?: boolean }) => {
+      if (botId) await setToolModel({ path: { botId }, body, throwOnError: true });
+      else await setGlobalToolModel({ body, throwOnError: true });
     },
     onSettled: async () => {
       await models.refetch();
@@ -27,8 +38,12 @@ export function ToolModelSettings({ botId }: { botId: string }) {
 
   return (
     <Section
-      title="Tool models"
-      caption="Each choice enables one tool for this Bot only. Choose None to disable it."
+      title={botId ? "Tool models" : "Global tool models"}
+      caption={
+        botId
+          ? "Use the global setting, choose a model for this Bot, or turn the tool off."
+          : "Changes apply to all Bots that inherit this setting. Tool calls can incur charges."
+      }
     >
       {models.isPending ? (
         <Loading />
@@ -46,11 +61,11 @@ export function ToolModelSettings({ botId }: { botId: string }) {
             const current = choices[selected];
 
             const hint =
-              current && !current.operations.length
+              current?.provider && !current.operations.length
                 ? "Unavailable"
                 : !choices.length
                   ? "No compatible provider model"
-                  : slot === "image" && current
+                  : slot === "image" && current?.provider
                     ? current.operations.map((op) => (op === "image.edit" ? "Edit" : "Generate")).join(" · ")
                     : undefined;
 
@@ -63,17 +78,21 @@ export function ToolModelSettings({ botId }: { botId: string }) {
                   disabled={save.isPending || !choices.length}
                   onChange={(event) => {
                     const choice = choices[Number(event.target.value)];
-                    save.mutate({ slot, provider: choice?.provider ?? "", modelId: choice?.modelId ?? "" });
+
+                    if (choice?.inherited) save.mutate({ slot, provider: "", modelId: "", inherit: true });
+                    else
+                      save.mutate({ slot, provider: choice?.provider ?? "", modelId: choice?.modelId ?? "" });
                   }}
                 >
-                  <option value={-1}>None</option>
+                  <option value={-1}>Off</option>
                   {choices.map((choice, i) => (
                     <option
-                      key={choice.provider + "/" + choice.modelId}
+                      key={choice.inherited ? "inherit" : choice.provider + "/" + choice.modelId}
                       value={i}
-                      disabled={!choice.operations.length}
+                      disabled={!choice.inherited && !choice.operations.length}
                     >
-                      {choice.provider} / {choice.modelId}
+                      {choice.inherited ? "Global · " : ""}
+                      {choice.provider ? choice.provider + " / " + choice.modelId : "Off"}
                     </option>
                   ))}
                 </Select>

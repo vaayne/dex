@@ -1,3 +1,4 @@
+import { GlobalToolModelSettings } from "../components/tool-model-settings";
 import { useBotSettings } from "../lib/bot-scope";
 import { hasNativeBridge, playHaptic } from "../lib/native-host";
 import { toggleChatWidth, useChatWidth } from "../lib/chat-width";
@@ -57,6 +58,7 @@ export function GeneralSettingsPage() {
           </Panel>
         </Section>
       )}
+      <GlobalToolModelSettings />
     </SettingsPage>
   );
 }

@@ -18,7 +18,7 @@ func TestUserToolModels(t *testing.T) {
 	ctx := t.Context()
 	dir := t.TempDir()
 	catalog := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"openai":{"name":"OpenAI","api":"https://example.org","npm":"@ai-sdk/openai","models":{"gpt-image-2":{"name":"Chat","limit":{"context":8192},"modalities":{"input":["text","image"],"output":["text"]}},"paint":{"type":"image","modalities":{"input":["text","image"],"output":["image"]}},"listen":{"type":"transcription","modalities":{"input":["audio"],"output":["text"]}},"say":{"type":"speech","modalities":{"input":["text"],"output":["audio"]}},"chat":{"name":"Chat","limit":{"context":8192},"modalities":{"input":["text","image"],"output":["text"]}}}}}`))
+		_, _ = w.Write([]byte(`{"openai":{"name":"OpenAI","api":"https://example.org","npm":"@ai-sdk/openai","models":{"gpt-4o-mini-transcribe":{"type":"transcription","modalities":{"input":["text"],"output":["text"]}},"gpt-image-2":{"type":"image","modalities":{"input":["text"],"output":["image/png"]}},"gpt-4o-mini-tts":{"name":"Chat","limit":{"context":8192},"modalities":{"input":["text","image"],"output":["text"]}},"paint":{"type":"image","modalities":{"input":["text","image"],"output":["image"]}},"listen":{"type":"transcription","modalities":{"input":["audio"],"output":["text"]}},"say":{"type":"speech","modalities":{"input":["text"],"output":["audio"]}},"chat":{"name":"Chat","limit":{"context":8192},"modalities":{"input":["text","image"],"output":["text"]}}}}}`))
 	}))
 	defer catalog.Close()
 	conn, err := db.Open(ctx, filepath.Join(dir, "control.sqlite"))
@@ -38,12 +38,61 @@ func TestUserToolModels(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	for _, id := range []string{"a", "b"} {
+		if _, err := bots.Create(ctx, id, engine.Options{}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	p := Provider{ID: "local-test", Name: "Local", DirectoryID: "openai", API: "openai-completions", BaseURL: catalog.URL, APIKey: "test", Models: []string{"chat"}}
 	if _, err := s.SetProvider(ctx, p); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetToolModel(ctx, "a", "image", p.ID, "gpt-image-2"); err == nil {
+	wrong := p
+	wrong.ID, wrong.API = "wrong", "anthropic-messages"
+	if _, err := s.SetProvider(ctx, wrong); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetToolModel(ctx, "a", "decision", wrong.ID, "gpt-6-luna"); err == nil {
+		t.Fatal("accepted a mismatched decision protocol")
+	}
+	if err := s.SetToolModel(ctx, "a", "image", p.ID, "gpt-image-2"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := s.ResolveToolModel(ctx, "a", "image.edit"); err == nil {
+		t.Fatal("preset expanded a generation-only declaration")
+	}
+	if err := s.SetToolModel(ctx, "a", "synthesis", p.ID, "gpt-4o-mini-tts"); err == nil {
 		t.Fatal("chat declaration did not override a media preset")
+	}
+	if err := s.SetToolModel(ctx, "a", "transcription", p.ID, "gpt-4o-mini-transcribe"); err == nil {
+		t.Fatal("accepted transcription with text input")
+	}
+	incompatible := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"openai":{"name":"OpenAI","npm":"@ai-sdk/openai","models":{"gpt-image-2":{"type":"image","modalities":{"input":["text"],"output":["image/jpeg"]}},"chat":{"name":"Chat","limit":{"context":8192}}}}}`))
+	}))
+	defer incompatible.Close()
+	otherDir := t.TempDir()
+	other, err := engine.New(engine.Config{DataDir: otherDir, Home: t.TempDir(), Vault: vaulttest.New(t, otherDir), FakeModel: true, ModelsDevURL: incompatible.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = other.Close(context.WithoutCancel(ctx)) }()
+	other.Catalog.SyncModelsDev(ctx)
+	changed := New(conn, other.Catalog, other, nil)
+	if _, _, _, err := changed.ResolveToolModel(ctx, "a", "image.generate"); err == nil {
+		t.Fatal("continued a grant for JPEG-only output")
+	}
+	if err := changed.SetToolModel(ctx, "a", "image", p.ID, "gpt-image-2"); err == nil {
+		t.Fatal("accepted JPEG-only output")
+	}
+	choices, err := changed.ToolModels(ctx, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, choice := range choices {
+		if choice.ModelId == "gpt-image-2" && (!choice.Selected || len(choice.Operations) != 0) {
+			t.Fatal("listed JPEG-only output as available")
+		}
 	}
 	// Simulate a grant saved before paint supported editing.
 	if err := s.q.SetToolModel(ctx, sqlc.SetToolModelParams{BotID: "a", Slot: "image", Provider: p.ID, ModelID: "paint", Capability: "image-generation", Revision: "prior"}); err != nil {
@@ -53,6 +102,59 @@ func TestUserToolModels(t *testing.T) {
 		t.Fatal("catalog granted edit access")
 	}
 	if _, _, _, err := s.ResolveToolModel(ctx, "a", "image.generate"); err != nil {
+		t.Fatal(err)
+	}
+	// Global changes affect only inheriting Bots. Restoring inheritance cannot revive a grant.
+	if err := s.SetGlobalToolModel(ctx, "decision", p.ID, "gpt-6-luna"); err != nil {
+		t.Fatal(err)
+	}
+	resolve := func(id string) string {
+		t.Helper()
+		_, _, v, err := s.ResolveToolModel(ctx, id, "decision")
+		if err != nil || v == "" {
+			t.Fatal(id, err)
+		}
+		return v
+	}
+	reject := func(id string) {
+		t.Helper()
+		if _, _, _, err := s.ResolveToolModel(ctx, id, "decision"); err == nil {
+			t.Fatal("unexpected decision access", id)
+		}
+	}
+	reject("")
+	reject("missing")
+	for _, id := range []string{"a", "b"} {
+		if err := s.InheritToolModel(ctx, id, "decision"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := resolve("a")
+	if _, err := s.ToolProvider(ctx, "b", "decision", old); err == nil {
+		t.Fatal("cross-bot revision")
+	}
+	if err := s.SetToolModel(ctx, "a", "decision", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	reject("a")
+	if err := s.InheritToolModel(ctx, "a", "decision"); err != nil {
+		t.Fatal(err)
+	}
+	if resolve("a") == old {
+		t.Fatal("restored a revoked global grant")
+	}
+	if err := s.SetToolModel(ctx, "a", "decision", p.ID, "gpt-6-luna"); err != nil {
+		t.Fatal(err)
+	}
+	override := resolve("a")
+	if err := s.SetGlobalToolModel(ctx, "decision", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	reject("b")
+	if resolve("a") != override {
+		t.Fatal("global change revoked override")
+	}
+	if err := bots.ReloadDirty(ctx, "b"); err != nil {
 		t.Fatal(err)
 	}
 	// When the owner saves, clears and restores each choice, previous grants expire.
@@ -101,12 +203,31 @@ func TestUserToolModels(t *testing.T) {
 	if err != nil || config.ID != p.ID || config.ModelConfigs["paint"].Operation != "image-edit" {
 		t.Fatal("edit configuration unavailable", err)
 	}
+	checkReload := func() {
+		t.Helper()
+		if ids := bots.ReadyReloads(); len(ids) != 1 || ids[0] != "a" {
+			t.Fatalf("expected only Bot a to reload, got %v", ids)
+		}
+		if err := bots.ReloadDirty(ctx, "a"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkReload()
 	p.APIKey = "replacement"
 	if _, err := restarted.SetProvider(ctx, p); err != nil {
 		t.Fatal(err)
 	}
+	checkReload()
 	if _, err := restarted.ToolProvider(ctx, "a", "image.edit", revision); err == nil {
 		t.Fatal("accepted stale instance")
+	}
+	second := p
+	second.ID = "second"
+	if _, err := restarted.SetProvider(ctx, second); err != nil {
+		t.Fatal(err)
+	}
+	if err := restarted.SetGlobalToolModel(ctx, "image", second.ID, "paint"); err != nil {
+		t.Fatal(err)
 	}
 	if err := restarted.DeleteProvider(ctx, p.ID); err != nil {
 		t.Fatal(err)

@@ -1,7 +1,7 @@
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import { createClient } from "../src/api/generated/client";
-import { deleteProvider, getToolModels, setProvider } from "../src/api/generated/sdk.gen";
+import { deleteProvider, getToolModels, setProvider, setToolModel } from "../src/api/generated/sdk.gen";
 
 test("the owner can clear an image model without changing transcription", async ({
   app,
@@ -9,7 +9,7 @@ test("the owner can clear an image model without changing transcription", async 
   screen,
 }) => {
   await app.open("/settings/general");
-  await expect(screen.getByText("Tool models")).toHaveCount(0);
+  await expect(screen.getByText("Global tool models")).toBeVisible();
 
   const baseUrl = new URL(await browser.url()).origin;
   const client = createClient({ baseUrl });
@@ -30,22 +30,59 @@ test("the owner can clear an image model without changing transcription", async 
   });
 
   try {
+    await app.open("/settings/general");
+    const globalImage = screen.getByLabel("Image model");
+    await globalImage.selectOption({ label: "tool-local / gpt-image-2" });
+    await expect(screen.getByText("Generate · Edit")).toBeVisible();
+
     await app.open("/b/default/bot");
 
     const image = screen.getByLabel("Image model");
     const transcription = screen.getByLabel("Transcription model");
 
-    await image.selectOption({ label: "tool-local / gpt-image-2" });
+    await image.selectOption({ label: "Global · tool-local / gpt-image-2" });
     await expect(screen.getByText("Generate · Edit")).toBeVisible();
     await transcription.selectOption({ label: "tool-local / gpt-4o-mini-transcribe" });
     await expect(transcription).toBeEnabled();
-    await image.selectOption({ label: "None" });
+    await image.selectOption({ label: "Off" });
     await expect(screen.getByText("Generate · Edit")).toHaveCount(0);
+
+    const partial = await fetch(baseUrl + "/api/bots/default/tool-models", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Origin: baseUrl },
+      body: JSON.stringify({ slot: "transcription" }),
+    });
+
+    expect(partial.status).toBe(400);
 
     const { data } = await getToolModels({ client, path: { botId: "default" }, throwOnError: true });
 
-    expect(data.filter((m) => m.selected).map((m) => m.slot)).toEqual(["transcription"]);
+    expect(data.filter((m) => m.selected && !m.inherited).map((m) => m.slot)).toEqual(["transcription"]);
+
+    await setToolModel({
+      client,
+      path: { botId: "default" },
+      body: { slot: "transcription", provider: "", modelId: "" },
+      throwOnError: true,
+    });
+    await expect(transcription).toHaveValue("-1");
+
+    await image.selectOption({ label: "Global · tool-local / gpt-image-2" });
+    await expect(screen.getByText("Generate · Edit")).toBeVisible();
+    await app.open("/settings/general");
+    await screen.getByLabel("Image model").selectOption({ label: "Off" });
+    await expect(screen.getByText("Generate · Edit")).toHaveCount(0);
+    await app.open("/b/default/bot");
+    await expect(screen.getByText("Generate · Edit")).toHaveCount(0);
+    await image.selectOption({ label: "tool-local / gpt-image-2" });
+    await expect(screen.getByText("Generate · Edit")).toBeVisible();
   } finally {
     await deleteProvider({ client, path, throwOnError: true });
   }
+
+  await app.open("/settings/general");
+  await expect(screen.getByLabel("Image model")).toBeDisabled();
+  await app.open("/b/default/bot");
+  await expect(screen.getByLabel("Image model")).toHaveValue("-1");
+  await expect(screen.getByRole("option", "tool-local / gpt-image-2")).toHaveCount(0);
 });
