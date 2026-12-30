@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/vaayne/dex/internal/artifact"
@@ -299,6 +300,14 @@ func TestUserCannotPublishOutsideWorkspaceOrOverTheLimit(t *testing.T) {
 	if rows, err := s.List(artifact.Filter{}); err != nil || len(rows) != 0 {
 		t.Fatalf("rows=%+v err=%v", rows, err)
 	}
+	for _, size := range []int64{artifact.MaxSize - 1, artifact.MaxSize} {
+		if err := os.Truncate(large, size); err != nil {
+			t.Fatal(err)
+		}
+		if got := publish(t, s, 1, artifact.PublishArgs{Path: "large.bin"}); got.Size != size {
+			t.Fatalf("size=%d, want %d", got.Size, size)
+		}
+	}
 }
 
 func TestLatestFromRequestSelectsMatchingRequestOnly(t *testing.T) {
@@ -369,5 +378,80 @@ func TestUserPublishesOnlyWithinOneProject(t *testing.T) {
 	rows, err = s.List(artifact.Filter{ProjectID: "none"})
 	if err != nil || len(rows) != 1 || rows[0].ID != direct.ID {
 		t.Fatalf("direct=%+v err=%v", rows, err)
+	}
+}
+
+func TestUserRecoversFromAbsoluteArtifactPath(t *testing.T) {
+	t.Parallel()
+	// Given a source file and a Runner that can go offline.
+	data := t.TempDir()
+	const rel = "studio/mobile.html"
+	dir := filepath.Join(data, "agents", "default", "workspace")
+	if err := os.MkdirAll(filepath.Join(dir, "studio"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	writeSource(t, data, rel, "synthetic")
+	reads := 0
+	offline := errors.New("offline private-runner")
+	s := artifact.New(data, func(ctx context.Context, c engine.TaskContext, p string, n int64) ([]byte, error) {
+		reads++
+		if reads == 1 {
+			return nil, offline
+		}
+		return localWorkspaceReader(data)(ctx, c, p, n)
+	})
+	s.Changes = &change.Broker{}
+	if err := s.Start(); err != nil {
+		t.Fatal(err)
+	}
+	run := func(p string) error {
+		_, err := s.Publish(t.Context(), engine.TaskContext{BotID: "default"}, 1, artifact.PublishArgs{Path: p})
+		return err
+	}
+	// When the source path is absolute, even inside the workspace, reject it before reading.
+	for _, p := range []string{"/mnt/data/T312/mobile.html", filepath.Join(dir, rel)} {
+		if err := run(p); !errors.Is(err, artifact.ErrInvalidName) || reads != 0 || !strings.Contains(err.Error(), "Bot workspace") || !strings.Contains(err.Error(), rel) || strings.Contains(err.Error(), p) {
+			t.Errorf("absolute path: reads=%d error=%v", reads, err)
+		}
+	}
+	// Then the relative path reaches the Runner. Preserve causes without exposing private details.
+	for _, tc := range []struct {
+		path  string
+		cause error
+	}{{rel, offline}, {"private-missing", os.ErrNotExist}} {
+		if err := run(tc.path); !errors.Is(err, tc.cause) || !strings.Contains(err.Error(), "Runner read") || strings.Contains(err.Error(), "private") {
+			t.Errorf("read: %v", err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(data, "artifacts", ".staging"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(rel); err == nil || !strings.Contains(err.Error(), "commit") || !strings.Contains(err.Error(), "not committed") || strings.Contains(err.Error(), ".staging") {
+		t.Errorf("staging: %v", err)
+	}
+	if err := os.Remove(filepath.Join(data, "artifacts", ".staging")); err != nil {
+		t.Fatal(err)
+	}
+	// Discard the response. Find the committed Version without another publish.
+	if err := run(rel); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.List(artifact.Filter{SessionID: 1})
+	if err != nil || len(rows) != 1 || rows[0].Latest().Number != 1 || readVersion(t, s, rows[0].ID, 1) != "synthetic" {
+		t.Fatalf("recovery: %+v %v", rows, err)
+	}
+	// A conflict at rename must not invite an automatic retry.
+	conflict := filepath.Join(data, "artifacts", rows[0].ID, "2")
+	if err := os.WriteFile(conflict, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(rel); err == nil || !strings.Contains(err.Error(), "unknown") || !strings.Contains(err.Error(), "artifact_list") {
+		t.Errorf("rename: %v", err)
+	}
+	if err := os.Remove(conflict); err != nil {
+		t.Fatal(err)
+	}
+	if next := publish(t, s, 1, artifact.PublishArgs{Path: rel}); next.ID != rows[0].ID || next.Version != 2 {
+		t.Fatal("intentional repeat must add v2")
 	}
 }
