@@ -18,6 +18,7 @@ import { Files, Monitor, MoreHorizontal, PanelRight, Settings as SettingsIcon } 
 
 import {
   getMainSessionOptions,
+  listProjectsOptions,
   getTaskOptions,
   listBotsOptions,
   listRunnersOptions,
@@ -261,6 +262,8 @@ function BotPane({
 
   const shown = detailId ? session.data : onMain ? main.data : undefined;
   const confirmedShown = detailId && session.isPlaceholderData ? undefined : shown;
+  const projects = useQuery({ ...listProjectsOptions(), enabled: !!confirmedShown?.projectId });
+  const project = projects.data?.projects.find((p) => p.mainSessionId === confirmedShown?.id);
 
   // The chat desktop follows the session's effective Runner, but only once
   // that binding is confirmed. While the session is loading there is no safe
@@ -582,7 +585,7 @@ function BotPane({
 
   const headerTitles = chatHeaderTitles({
     isMain,
-    sessionTitle: shown?.title,
+    sessionTitle: project?.name ?? shown?.title,
     taskTitle,
     loaded: Boolean(shown),
   });

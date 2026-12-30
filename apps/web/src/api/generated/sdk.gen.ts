@@ -1467,7 +1467,7 @@ export const listBots = <ThrowOnError extends boolean = false>(options?: Options
 });
 
 /**
- * Create a Bot. Copy the default workdir and omitted models. Only an inherited model copies the default thinking level.
+ * Create a Bot. Copy omitted models from the default Bot. Only an inherited model copies the default thinking level.
  */
 export const createBot = <ThrowOnError extends boolean = false>(options: Options<CreateBotData, ThrowOnError>): RequestResult<CreateBotResponses, CreateBotErrors, ThrowOnError> => (options.client ?? client).post<CreateBotResponses, CreateBotErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
@@ -1494,7 +1494,7 @@ export const getBot = <ThrowOnError extends boolean = false>(options: Options<Ge
 });
 
 /**
- * Save this bot's settings. Its next message uses them. A changed workdir Runner reloads open sessions when idle and resets the project of sessions and automations that follow the bot.
+ * Save this bot's settings. Its next message uses them.
  */
 export const updateBot = <ThrowOnError extends boolean = false>(options: Options<UpdateBotData, ThrowOnError>): RequestResult<UpdateBotResponses, UpdateBotErrors, ThrowOnError> => (options.client ?? client).put<UpdateBotResponses, UpdateBotErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
@@ -1682,7 +1682,7 @@ export const setSessionRunner = <ThrowOnError extends boolean = false>(options: 
 });
 
 /**
- * Sets the project directory of a session from the next message. Main, separate Web sessions, and child sessions accept the change. Read-only sessions return 403. Empty cwd restores the Bot workdir or the workspace on a pinned Runner. The path must be an existing absolute directory; ~ and ~/ expand to the home directory.
+ * Sets the project directory of a session from the next message. Main, separate Web sessions, and child sessions accept the change. Read-only sessions return 403. Empty cwd restores the Project location or runtime workspace. The path must be an existing absolute directory; ~ and ~/ expand to the home directory.
  *
  */
 export const setSessionProject = <ThrowOnError extends boolean = false>(options: Options<SetSessionProjectData, ThrowOnError>): RequestResult<SetSessionProjectResponses, SetSessionProjectErrors, ThrowOnError> => (options.client ?? client).put<SetSessionProjectResponses, SetSessionProjectErrors, ThrowOnError>({

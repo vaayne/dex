@@ -132,6 +132,7 @@ func New(config Config) (*Bots, error) {
 		return nil, err
 	}
 	bots := &Bots{vault: config.Vault, Catalog: newCatalog(config.FakeModel, config.FakeInputSuffixes...), config: config, codeSandbox: codeSandbox, skillStores: map[string]*skillStore{}, memory: newMemoryRepo(filepath.Join(config.DataDir, "memory"), config.BaseEnv), env: newToolEnv(config.Home, config.BaseEnv, config.LoginEnv), resources: map[string]*botResources{}, deleted: map[string]struct{}{}, activity: map[Ref]*activityRecord{}, activityWatches: map[Ref]*childActivityWatch{}, recovering: map[string]map[durable.ConversationID]bool{}, opening: map[string]*botOpening{}, busy: map[string]int{}, dirty: map[string]string{}, refused: map[string]string{}, reloadWake: make(chan struct{}, 1), serial: map[Ref]chan struct{}{}, closeDone: make(chan struct{})}
+	bots.memory.project = config.MemoryProject
 	bots.Catalog.hostEnv = bots.env
 	bots.Catalog.cliRunners = config.CLIRunners
 	bots.Catalog.modelsDev = newModelsDevStore(config.DataDir, config.ModelsDevURL, config.FakeModel)

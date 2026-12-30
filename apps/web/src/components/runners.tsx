@@ -14,15 +14,13 @@ import {
 import { sampleInterval } from "../lib/runner-resources";
 import { useForeground } from "../lib/use-foreground";
 import { useApp } from "../lib/app-state";
-import { reassignedBot, saveBot } from "../lib/bot";
-import { runnerAttention, runnerKindBadge, runnerOptionLabel, formatSshTarget } from "../lib/runners";
+import { runnerAttention, runnerKindBadge, formatSshTarget } from "../lib/runners";
 import { MachineList, type MachineFilter } from "./runner-resources";
 import { refreshRunners } from "../lib/queries";
 import { BotAvatarStack } from "./bot-avatar";
 import { Confirm } from "./confirm";
 import { SettingsDrawer } from "./dialog";
 import { Failure, Loading } from "./feedback";
-import { Field, Select } from "./form";
 import { Panel } from "./page";
 import { RunnerDesktop } from "./runner-desktop";
 import { RunnerDialog, runnerChoices } from "./runner-dialog";
@@ -231,8 +229,6 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
       {selected && removeOpen ? (
         <DeleteRunnerDialog
           env={selected}
-          users={usersByEnv.get(selected.id) ?? []}
-          others={envs.filter((env) => env.id !== selected.id)}
           onCancel={() => setRemoveOpen(false)}
           onRemoved={() => {
             setRemoveOpen(false);
@@ -246,21 +242,14 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
 
 function DeleteRunnerDialog({
   env,
-  users,
-  others,
   onCancel,
   onRemoved,
 }: {
   env: Runner;
-  users: Bot[];
-  others: Runner[];
   onCancel: () => void;
   onRemoved: () => void;
 }) {
   const { notify } = useApp();
-  const [targetEnvId, setTargetEnvId] = useState("");
-  const current = users.length > 0;
-  const names = users.map((bot) => bot.name).join(", ");
   const machine = env.kind === "runner";
   const settings = useQuery({ ...getSettingsOptions(), enabled: machine, staleTime: 0 });
 
@@ -273,20 +262,11 @@ function DeleteRunnerDialog({
     onSettled: () => refreshRunners(),
   });
 
-  const reassign = useMutation({
-    mutationFn: async () => {
-      await Promise.all(
-        users.map((user) => saveBot(user.id!, (bot) => reassignedBot(bot, env.id, targetEnvId))),
-      );
-    },
-  });
-
-  const pending = reassign.isPending || remove.isPending;
+  const pending = remove.isPending;
 
   async function confirm() {
     if (!canRemove) return;
 
-    if (current && !reassign.isSuccess) await reassign.mutateAsync();
     await remove.mutateAsync({ path: { runnerId: env.id } });
     onRemoved();
     notify(`Removed ${env.name}.`);
@@ -302,40 +282,12 @@ function DeleteRunnerDialog({
             ? "Checking which providers use this Runner."
             : "Dex deletes this Runner configuration."
       }
-      confirmLabel={current ? "Reassign bots and remove" : "Remove Runner"}
+      confirmLabel="Remove Runner"
       pending={pending}
       disabled={!canRemove}
-      error={reassign.error ?? remove.error ?? (machine ? settings.error : null)}
+      error={remove.error ?? (machine ? settings.error : null)}
       onCancel={onCancel}
       onConfirm={() => void confirm().catch(() => {})}
-    >
-      {current && canRemove ? (
-        <div className="flex flex-col gap-3 rounded-md bg-orange-tint p-3">
-          <p className="text-sm font-medium text-foreground">
-            {names} {users.length === 1 ? "uses" : "use"} this Runner now.
-          </p>
-          <Field
-            label={users.length === 1 ? "Before removal, move the bot to" : "Before removal, move bots to"}
-            hint="Each moved Bot keeps its model and uses the Bot workspace of that Runner."
-          >
-            {({ id }) => (
-              <Select
-                id={id}
-                value={targetEnvId}
-                disabled={pending}
-                onChange={(event) => setTargetEnvId(event.target.value)}
-              >
-                <option value="">Local</option>
-                {others.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {runnerOptionLabel(item)}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
-        </div>
-      ) : null}
-    </Confirm>
+    />
   );
 }

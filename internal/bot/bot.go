@@ -2,7 +2,6 @@
 package bot
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -267,15 +266,9 @@ func (s *Service) withDefaults(ctx context.Context, p Patch) (Patch, error) {
 			p.FallbackProvider, p.FallbackModelID = &d.FallbackProvider, &d.FallbackModelID
 		}
 	}
-	if p.Workdir == nil {
-		workdir := d.Workdir
-		p.Workdir = &workdir
-	}
 	return p, nil
 }
 
-// cleanBot validates a bot. old is the saved row, or nil for a new bot, whose workdir is copied
-// from the default bot and is not resolved on its Runner.
 func (s *Service) cleanBot(ctx context.Context, botID string, old *sqlc.Bot, a Bot) (Bot, error) {
 	a.Name = strings.TrimSpace(a.Name)
 	if n := utf8.RuneCountInString(a.Name); n < 1 || n > 40 {
@@ -284,12 +277,8 @@ func (s *Service) cleanBot(ctx context.Context, botID string, old *sqlc.Bot, a B
 	if a.ThinkingLevel != "" && !slices.Contains(thinkingLevels, a.ThinkingLevel) {
 		return a, fmt.Errorf("%w: unknown thinking level %q", ErrInvalid, a.ThinkingLevel)
 	}
-	if old != nil {
-		workdir, err := s.cleanWorkdir(ctx, botID, *old, a.Workdir)
-		if err != nil {
-			return a, err
-		}
-		a.Workdir = workdir
+	if a.Workdir != (Workdir{}) {
+		return a, fmt.Errorf("%w: set a workdir on a Session or Project", ErrInvalid)
 	}
 	a.Provider = strings.TrimSpace(a.Provider)
 	a.ModelID = strings.TrimSpace(a.ModelID)
@@ -343,39 +332,6 @@ func (s *Service) cleanBot(ctx context.Context, botID string, old *sqlc.Bot, a B
 
 type pathResolver func(ctx context.Context, botID, runnerID, path string) (string, error)
 
-// cleanWorkdir validates a changed workdir. A workdir equal to the saved one is kept as stored,
-// without resolving its Runner or opening it. A changed Runner must be registered; a changed path
-// must exist on that Runner.
-func (s *Service) cleanWorkdir(ctx context.Context, botID string, old sqlc.Bot, w Workdir) (Workdir, error) {
-	inputRunner := normalizeWorkdirRunner(w.RunnerID)
-	path := strings.TrimSpace(w.Path)
-	if inputRunner == old.RunnerID && path == old.Cwd {
-		return Workdir{RunnerID: old.RunnerID, Path: old.Cwd}, nil
-	}
-	resolve := runner.ResolveRunner
-	if inputRunner == old.RunnerID {
-		resolve = runner.ResolveID
-	}
-	resolved, err := resolve(ctx, s.q, inputRunner)
-	if err != nil {
-		if errors.Is(err, runner.ErrNotFound) || errors.Is(err, runner.ErrAmbiguous) {
-			return Workdir{}, fmt.Errorf("%w: %w", ErrInvalid, err)
-		}
-		return Workdir{}, err
-	}
-	runnerID := ""
-	switch {
-	case resolved.ID == "" || resolved.Kind == runner.KindLocal:
-	case !runner.IsRegisteredKind(resolved.Kind):
-		return Workdir{}, fmt.Errorf("%w: %s has unsupported Runner kind %s", ErrInvalid, resolved.Name, resolved.Kind)
-	default:
-		runnerID = resolved.ID
-	}
-	// The engine reads an empty Runner as the saved Runner of the bot.
-	path, err = s.ResolvePath.check(ctx, botID, cmp.Or(runnerID, runner.LocalID), path)
-	return Workdir{RunnerID: runnerID, Path: path}, err
-}
-
 func (resolve pathResolver) check(ctx context.Context, botID, runnerID, path string) (string, error) {
 	if path == "" || resolve == nil {
 		return path, nil
@@ -385,15 +341,6 @@ func (resolve pathResolver) check(ctx context.Context, botID, runnerID, path str
 		return "", fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	return path, err
-}
-
-// normalizeWorkdirRunner trims a workdir Runner reference, where "local" names the empty Runner.
-func normalizeWorkdirRunner(ref string) string {
-	ref = strings.TrimSpace(ref)
-	if strings.EqualFold(ref, runner.LocalID) {
-		return ""
-	}
-	return ref
 }
 
 // Home returns the storage root for a bot in the resolved data directory.

@@ -24,7 +24,21 @@ import (
 	"github.com/vaayne/dex/internal/vault"
 )
 
+func (m *memoryRepo) owner(ctx context.Context, botID string, id int64) (string, error) {
+	if m.project != nil {
+		project, err := m.project(ctx, Ref{BotID: botID, ID: id})
+		if err != nil {
+			return "", err
+		}
+		if project != "" {
+			return "project-" + project, nil
+		}
+	}
+	return botID, nil
+}
+
 type memoryRepo struct {
+	project     func(context.Context, Ref) (string, error)
 	Dir         string
 	environment []string
 	mu          sync.Mutex
@@ -130,7 +144,17 @@ const (
 
 func (m *memoryRepo) Extension(botID string, cliTools CLITools, secrets vault.Snapshot) *Extension {
 	index := func(key, rel string) *durable.PromptSection {
-		return cliTools.ExposeSection(&durable.PromptSection{Key: key, Render: func(ctx context.Context, _ durable.PromptInput) (*string, error) {
+		return cliTools.ExposeSection(&durable.PromptSection{Key: key, Render: func(ctx context.Context, input durable.PromptInput) (*string, error) {
+			owner, err := m.owner(ctx, botID, int64(input.ConversationID))
+			if err != nil {
+				return nil, err
+			}
+			if owner != botID {
+				if key == "memory" {
+					return nil, nil
+				}
+				return m.loadCLIMemory(owner, "MEMORY.md", secrets)
+			}
 			if _, isCLI := CLIProjectForTool(ctx); isCLI {
 				return m.loadCLIMemory(botID, rel, secrets)
 			}
@@ -230,10 +254,16 @@ func (m *memoryRepo) tools(botID string, cliTools CLITools) []*durable.ToolRegis
 				"caseSensitive": map[string]any{"type": "boolean", "description": "Whether matching is case-sensitive (default false)."},
 				"maxResults":    map[string]any{"type": "integer", "minimum": 1, "maximum": memorySearchMax, "description": "Maximum matching lines to return (default 50)."},
 			},
-		}, true, func(_ context.Context, _ TaskContext, args searchArgs) (string, error) {
+		}, true, func(ctx context.Context, source TaskContext, args searchArgs) (string, error) {
+			botID, err := m.owner(ctx, botID, source.ConversationID)
+			if err != nil {
+				return "", err
+			}
 			return m.searchFiles(botID, args.Query, args.Path, args.CaseSensitive, args.MaxResults)
 		})
-	native := search.native(func(context.Context, durable.ToolExecutionAPI) (TaskContext, error) { return TaskContext{}, nil })
+	native := search.native(func(_ context.Context, api durable.ToolExecutionAPI) (TaskContext, error) {
+		return TaskContext{ConversationID: int64(api.ConversationID())}, nil
+	})
 	read := m.wrapFileTool(tools.CreateReadTool(nil), "memory_read", "Read a file inside dex's long-term memory folder using a memory-relative path such as MEMORY.md, projects/foo.md, or agents/<botId>/MEMORY.md.", botID, false, durable.ReplaySafe)
 	write := m.wrapFileTool(tools.CreateWriteTool(), "memory_write", "Write a file inside dex's long-term memory folder, creating parent directories as needed. Cannot write inside .git, symlinks, or other bots' folders.", botID, true, durable.ReplayUnsafe)
 	edit := m.wrapFileTool(tools.CreateEditTool(), "memory_edit", "Edit an existing file inside dex's long-term memory folder using exact, non-overlapping replacements.", botID, false, durable.ReplayUnsafe)
@@ -254,6 +284,10 @@ func (m *memoryRepo) wrapFileTool(base *durable.ToolRegistration, name, desc, bo
 		Replay:     replay,
 		Execute: func(ctx context.Context, raw any, api durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
 			args, err := durable.FromJSONValue[map[string]any](raw)
+			if err != nil {
+				return durable.ToolExecutionResult{}, err
+			}
+			botID, err := m.owner(ctx, botID, int64(api.ConversationID()))
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
@@ -321,6 +355,21 @@ func confineRegularFile(dir, rel, store string, allowCreate bool) (string, error
 
 func resolveMemoryRelPath(botID, raw string, allowRoot bool) (string, error) {
 	trimmed := strings.TrimSpace(raw)
+	if strings.HasPrefix(botID, "project-") {
+		if trimmed == "" && !allowRoot {
+			return "", errors.New("memory path is required")
+		}
+		if trimmed != "" && !filepath.IsLocal(trimmed) {
+			return "", errors.New("invalid project memory path")
+		}
+		prefix := "agents/" + botID
+		if trimmed != prefix && !strings.HasPrefix(trimmed, prefix+"/") {
+			trimmed = path.Join(prefix, trimmed)
+		}
+		if clean := path.Clean(trimmed); clean != prefix && !strings.HasPrefix(clean, prefix+"/") {
+			return "", errors.New("invalid project memory path")
+		}
+	}
 	if trimmed == "" || trimmed == "." {
 		if allowRoot {
 			return ".", nil

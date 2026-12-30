@@ -1956,9 +1956,6 @@ type BotInput struct {
 
 	// ThinkingLevel An empty value uses the model default. Off explicitly disables thinking when supported.
 	ThinkingLevel *ThinkingLevel `json:"thinkingLevel,omitempty"`
-
-	// Workdir The Runner and working directory of the Bot. Omitted keeps the saved workdir. An unchanged workdir is kept without opening its Runner; a changed path must exist on that Runner. Empty path uses the Bot workspace.
-	Workdir jsontext.Value `json:"workdir,omitempty"`
 }
 
 // BotIntegrations defines model for BotIntegrations.
@@ -3435,7 +3432,7 @@ type Session struct {
 	CliUsage      *CLIUsage `json:"cliUsage,omitempty"`
 	CreatedAt     int64     `json:"createdAt"`
 
-	// Cwd The saved project directory. Empty uses the Bot workdir or the workspace on a pinned Runner.
+	// Cwd The saved project directory. Empty uses the Project location or runtime workspace.
 	Cwd string `json:"cwd"`
 
 	// ForkedFrom The session that a Session was forked from. Only on a single session.

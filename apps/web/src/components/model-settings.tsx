@@ -9,7 +9,6 @@ import { queryClient } from "../lib/queries";
 import { ContextWindowRow } from "./context-window";
 import { ModelPicker } from "./model-picker";
 import { Note, SettingRow } from "./page";
-import { WorkdirRow } from "./workdir";
 
 // Pickers open a popover, but they look like the Selects in the same form.
 const pickerClass =
@@ -185,7 +184,6 @@ export function ModelSettings({ settings, global = false }: { settings: BotSetti
           await queryClient.invalidateQueries({ queryKey: getSettingsQueryKey() });
         }}
       />
-      <WorkdirRow providerId={bot.provider} botId={botId} workdir={bot.workdir} />
     </>
   );
 }

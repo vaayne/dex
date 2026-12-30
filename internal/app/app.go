@@ -235,14 +235,15 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		}
 	}
 	native, err := engine.New(engine.Config{
-		MCPServers: engine.NewMCPStore(conn),
-		BotExists:  q.BotExists,
-		Vault:      secrets,
-		DataDir:    cfg.DataDir,
-		Home:       cfg.Home,
-		BaseEnv:    cfg.ToolEnv,
-		LoginEnv:   cfg.LoginEnv,
-		ExecEnv:    execProvider,
+		MCPServers:    engine.NewMCPStore(conn),
+		BotExists:     q.BotExists,
+		Vault:         secrets,
+		DataDir:       cfg.DataDir,
+		Home:          cfg.Home,
+		BaseEnv:       cfg.ToolEnv,
+		LoginEnv:      cfg.LoginEnv,
+		ExecEnv:       execProvider,
+		MemoryProject: func(ctx context.Context, ref engine.Ref) (string, error) { return sessions.MemoryProject(ctx, ref) },
 		SessionRunner: func(ctx context.Context, ref engine.Ref) (string, error) {
 			return sessions.SessionRunner(ctx, ref)
 		},

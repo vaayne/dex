@@ -21,7 +21,7 @@ var errProjectExecution = fmt.Errorf("%w: project execution is unavailable", Err
 func botSession(ctx context.Context, q *sqlc.Queries, botID string, id int64) (sqlc.Session, error) {
 	conv, err := q.GetBotSession(ctx, sqlc.GetBotSessionParams{BotID: botID, SessionID: id})
 	if conv.ProjectID.Valid {
-		return sqlc.Session{}, errProjectExecution
+		_, err = projectContext(ctx, q, conv)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
@@ -78,6 +78,9 @@ func liveToolSource(ctx context.Context, q *sqlc.Queries, r engine.TaskContext) 
 // CheckToolWrite checks the pair read by ToolSource in the caller's transaction.
 // The caller still owns its operation-specific policy (e.g. Owner or Task ACL).
 func CheckToolWrite(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, source sqlc.Submission) error {
+	if conv.ProjectID.Valid {
+		return errProjectExecution
+	}
 	if isolatedEventSession(conv.ChannelKey) {
 		return eventScopeError()
 	}

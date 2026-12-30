@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"uuid"
 
+	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/bot"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
@@ -96,7 +98,9 @@ func TestUserCreatesProjects(t *testing.T) {
 	for _, id := range []int64{second.MainSessionID, main.ID} {
 		d.must(t, "PATCH", path+"/"+first.ID, map[string]int64{"mainSessionId": id}, nil, 400)
 	}
-	d.must(t, "POST", fmt.Sprintf("/api/bots/coordinator/sessions/%d/messages", first.MainSessionID), map[string]string{"id": uuid.NewV7().String(), "text": "no execution"}, nil, 400)
+	chat := botSession{bots: &bots{t: t, d: d}, bot: "coordinator", id: first.MainSessionID}
+	chat.send("project input")
+	chat.watch().until(t, "project answer", answered("echo: project input"))
 }
 
 func TestUserRetriesProjectAfterRollback(t *testing.T) {
@@ -277,5 +281,65 @@ func TestUserChecksLocalProjectPathBeforeCreatingCoordinator(t *testing.T) {
 	create(workspace, 201)
 	if data, err := os.ReadFile(existing); err != nil || string(data) != "keep" {
 		t.Fatalf("existing file changed: %q, %v", data, err)
+	}
+}
+
+func TestUserSwitchesProjectContext(t *testing.T) {
+	t.Parallel()
+	data := t.TempDir()
+	d := startDex(t, data, "")
+	d.setModel(t, "section")
+	b := &bots{t: t, d: d}
+	var chats []botSession
+	conn := taskResultDB(t, data)
+	for _, name := range []string{"Alpha", "Beta"} {
+		dir := t.TempDir()
+		var p bot.Project
+		d.must(t, "POST", "/api/projects", map[string]any{"name": name, "instructions": "instructions-" + name, "workdir": bot.Workdir{RunnerID: "local", Path: dir}}, &p, 201)
+		c := botSession{bots: b, bot: "coordinator", id: p.MainSessionID}
+		chats = append(chats, c)
+		memory := filepath.Join(data, "memory", "agents", "project-"+p.ID)
+		if err := os.MkdirAll(memory, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(memory, "MEMORY.md"), []byte("memory-"+name), 0600); err != nil {
+			t.Fatal(err)
+		}
+		c.send("instructions")
+		c.watch().until(t, "project instructions", answeredWith("instructions-"+name))
+		c.send("agent-memory")
+		c.watch().until(t, "project memory", answeredWith("memory-"+name))
+		d.must(t, "PUT", fmt.Sprintf("/api/bots/coordinator/sessions/%d/settings", c.id), map[string]string{"provider": "faux", "modelId": "bash", "thinkingLevel": "off"}, nil)
+		receipt := c.send("pwd")
+		c.watch().until(t, "project directory", answered("bash: "+dir))
+		eventually(t, "settled project input", func() (bool, any) { status, _, _ := receiptState(t, conn, receipt); return status == "done", status })
+		next := t.TempDir()
+		d.must(t, "PATCH", "/api/projects/"+p.ID, map[string]any{"workdir": bot.Workdir{RunnerID: "local", Path: next}}, nil)
+		c.send("pwd")
+		c.watch().until(t, "updated project directory", answered("bash: "+next))
+	}
+	d.setModel(t, "bash")
+	if got := taskTurn(t, d, d.mainSession(t), "pwd"); got != "bash: "+filepath.Join(data, "agents", "default", "workspace") {
+		t.Fatal(got)
+	}
+	chats[0].send("echo alpha")
+	chats[0].watch().until(t, "return to Alpha", answered("bash: alpha"))
+}
+
+func TestUserRunsProjectMainOnCLI(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	d.app.SetDexOARScript(writeTestDexOAR(t, dexoarFixtureScript))
+	d.must(t, "PUT", cliSettingsPath, api.ProviderInput{Api: "oar", Args: new("demo"), Models: &[]string{"default"}}, nil)
+	d.must(t, "PUT", "/api/bots/default", apiBot{Name: "Dex", Provider: cliProviderID, ModelID: "default"}, nil)
+	dir := t.TempDir()
+	var p bot.Project
+	d.must(t, "POST", "/api/projects", map[string]any{"name": "CLI", "instructions": "cli-project-marker", "workdir": bot.Workdir{RunnerID: "local", Path: dir}}, &p, 201)
+	c := botSession{bots: &bots{t: t, d: d}, bot: "coordinator", id: p.MainSessionID}
+	receipt := c.send("project CLI")
+	conn := sessionDB(t, d)
+	eventually(t, "settled CLI", func() (bool, any) { status, _, _ := receiptState(t, conn, receipt); return status == "done", status })
+	if got := waitTaskFile(t, filepath.Join(dir, "cli-system")); !strings.Contains(got, "cli-project-marker") {
+		t.Fatal("missing project instructions")
 	}
 }

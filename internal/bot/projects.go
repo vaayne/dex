@@ -158,6 +158,9 @@ func (s *Service) UpdateProject(ctx context.Context, id string, patch ProjectPat
 		return Project{}, err
 	}
 	row, err := s.q.UpdateProject(ctx, sqlc.UpdateProjectParams{ID: id, Name: p.Name, Icon: p.Icon, Description: p.Description, Instructions: p.Instructions, Workdir: w, UpdatedAt: time.Now().UnixMilli()})
+	if errors.Is(err, sql.ErrNoRows) {
+		return Project{}, fmt.Errorf("%w: project workdir is in use or the Runner is locked", ErrProjectConflict)
+	}
 	if err != nil {
 		return Project{}, err
 	}

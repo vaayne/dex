@@ -1029,18 +1029,18 @@ See [background command recovery](execution.md#session-processes) after restart.
 
 ## Session Runners
 
-The Bot workdir pairs `bots.runner_id` and `bots.cwd`. If both Session fields
-are empty, the Session follows that pair. An explicit Session project takes
-precedence. Clear project restores the Bot directory. If the Session pins a
-Runner, even the current Bot Runner, an empty project uses the Bot workspace
-on that Runner. A change to the inherited directory applies at the next input.
-A Monitor command pinned to the old directory is cancelled at its next check.
+A workdir selects a Runner and path together. An empty path on a selected
+Runner means the executing Bot's workspace. An explicit Session location
+takes precedence over the Project location. With neither selection, Dex
+uses the local Bot workspace. A Project provides no file isolation.
 
-Each session runs its command and file tools on one Runner.
-`sessions.runner_id` in `control.sqlite` is the source of truth. An empty
-value follows the bot's Runner (`bots.runner_id`). `local` or a registered
-Runner ID pins the selection even if the bot's Runner changes. The `runners`
-table stores registered SSH Machines and Outbound Machines.
+Bound Automations use the Session selection. Unbound schedules keep their
+own selection. Migration copies inherited Bot locations to existing Sessions
+and unbound schedules before clearing Bot defaults. Pending input blocks
+changes to the inherited location. After execution starts the Runner stays
+locked. The next new input can use an updated directory on the same Runner.
+
+The `runners` table stores registered SSH Machines and Outbound Machines.
 `GET /api/bots/{botId}/runners` lists the available choices. Bots that use the same runner share its connection, not their
 workspaces. Calls on one Runner can overlap, including calls to the same files.
 Sequence dependent operations explicitly. SSH and runner

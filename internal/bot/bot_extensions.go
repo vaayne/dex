@@ -102,18 +102,8 @@ func ManageExtension(botID string, cli engine.CLITools, h Handlers) *engine.Exte
 	}
 	update := fields()
 	update["bot"] = map[string]any{"type": "string", "description": "Bot ID or name."}
-	update["workdir"] = map[string]any{
-		"required":    []string{"runnerId", "path"},
-		"type":        "object",
-		"description": "Working directory of the Bot. A changed path must exist on that Runner and an empty path uses the Bot workspace.",
-		"properties": map[string]any{
-			"runnerId": map[string]any{"type": "string", "description": "Registered Runner ID or unique Runner name. Empty or \"local\" selects this computer."},
-			"path":     map[string]any{"type": "string", "description": "Existing directory on that Runner. Empty uses the Bot workspace."},
-		},
-		"additionalProperties": false,
-	}
 	tools := []*durable.ToolRegistration{
-		botTool(botID, cli, false, "bot_create", "Create a bot only on an explicit Owner request here. Resolve with bot_list or bot_get first. Never create to update. The checks are the same as in the web create dialog. The workdir and omitted models come from the default Bot. Only an inherited model copies its thinking level. It gets no bot-level channels, skills, MCP servers, or vault values.",
+		botTool(botID, cli, false, "bot_create", "Create a bot only on an explicit Owner request here. Resolve with bot_list or bot_get first. Never create to update. The checks are the same as in the web create dialog. Omitted models come from the default Bot. Only an inherited model copies its thinking level. It gets no bot-level channels, skills, MCP servers, or vault values.",
 			map[string]any{"type": "object", "properties": fields(), "required": []string{"name"}, "additionalProperties": false},
 			func(ctx context.Context, c engine.TaskContext, a ToolPatch) (any, error) {
 				if h.Create == nil {
@@ -121,7 +111,7 @@ func ManageExtension(botID string, cli engine.CLITools, h Handlers) *engine.Exte
 				}
 				return h.Create(ctx, c, a)
 			}),
-		botTool(botID, cli, false, "bot_update", "Change a bot only on an explicit Owner request here. Resolve with bot_list or bot_get first. The checks are the same as on its settings page. Use provider_get to look up exact model IDs. A model change clears the old thinking level. The workdir selects the Runner and directory for tools.",
+		botTool(botID, cli, false, "bot_update", "Change a bot only on an explicit Owner request here. Resolve with bot_list or bot_get first. The checks are the same as on its settings page. Use provider_get to look up exact model IDs. A model change clears the old thinking level.",
 			map[string]any{"type": "object", "properties": update, "required": []string{"bot"}, "additionalProperties": false},
 			func(ctx context.Context, c engine.TaskContext, a ToolPatch) (any, error) {
 				if h.Update == nil {

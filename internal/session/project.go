@@ -89,6 +89,15 @@ func saveProject(ctx context.Context, q *sqlc.Queries, botID string, id int64, r
 	if err != nil {
 		return err
 	}
+	if conv.ProjectID.Valid {
+		n, err := q.CountPendingSession(ctx, id)
+		if err != nil {
+			return err
+		}
+		if n > 0 {
+			return errLocationChanged
+		}
+	}
 	if conv.RunnerID != runnerID {
 		return errLocationChanged
 	}

@@ -1761,7 +1761,7 @@ export const listBotsOptions = (options?: Options<ListBotsData>) => queryOptions
 });
 
 /**
- * Create a Bot. Copy the default workdir and omitted models. Only an inherited model copies the default thinking level.
+ * Create a Bot. Copy omitted models from the default Bot. Only an inherited model copies the default thinking level.
  */
 export const createBotMutation = (options?: Partial<Options<CreateBotData>>): UseMutationOptions<CreateBotResponse, CreateBotError, Options<CreateBotData>> => {
     const mutationOptions: UseMutationOptions<CreateBotResponse, CreateBotError, Options<CreateBotData>> = {
@@ -1793,7 +1793,7 @@ export const getBotOptions = (options: Options<GetBotData>) => queryOptions<GetB
 });
 
 /**
- * Save this bot's settings. Its next message uses them. A changed workdir Runner reloads open sessions when idle and resets the project of sessions and automations that follow the bot.
+ * Save this bot's settings. Its next message uses them.
  */
 export const updateBotMutation = (options?: Partial<Options<UpdateBotData>>): UseMutationOptions<UpdateBotResponse, UpdateBotError, Options<UpdateBotData>> => {
     const mutationOptions: UseMutationOptions<UpdateBotResponse, UpdateBotError, Options<UpdateBotData>> = {
@@ -2024,7 +2024,7 @@ export const setSessionRunnerMutation = (options?: Partial<Options<SetSessionRun
 };
 
 /**
- * Sets the project directory of a session from the next message. Main, separate Web sessions, and child sessions accept the change. Read-only sessions return 403. Empty cwd restores the Bot workdir or the workspace on a pinned Runner. The path must be an existing absolute directory; ~ and ~/ expand to the home directory.
+ * Sets the project directory of a session from the next message. Main, separate Web sessions, and child sessions accept the change. Read-only sessions return 403. Empty cwd restores the Project location or runtime workspace. The path must be an existing absolute directory; ~ and ~/ expand to the home directory.
  *
  */
 export const setSessionProjectMutation = (options?: Partial<Options<SetSessionProjectData>>): UseMutationOptions<SetSessionProjectResponse, SetSessionProjectError, Options<SetSessionProjectData>> => {

@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json/v2"
 	"errors"
 	"io"
 
@@ -78,17 +77,6 @@ func (h *handler) UpdateBot(ctx context.Context, req api.UpdateBotRequestObject)
 		a.ThinkingLevel = string(*b.ThinkingLevel)
 	} else {
 		options.KeepModelLevel = true
-	}
-	if len(b.Workdir) != 0 {
-		var workdir struct {
-			RunnerID *string `json:"runnerId"`
-			Path     *string `json:"path"`
-		}
-		if err := json.Unmarshal(b.Workdir, &workdir); err != nil || workdir.RunnerID == nil || workdir.Path == nil {
-			return nil, errInvalid
-		}
-		a.Workdir = bot.Workdir{RunnerID: *workdir.RunnerID, Path: *workdir.Path}
-		options.SetWorkdir = true
 	}
 	if err := h.Bots.SaveBot(ctx, req.BotId, a, options); err != nil {
 		return nil, err

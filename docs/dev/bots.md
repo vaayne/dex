@@ -14,7 +14,7 @@ list every three seconds and shares its cache across bot pages. The same
 response includes per-bot `automationFailed`.
 These fields come from the activity SQL query. `POST /api/bots` accepts a name
 and optional primary model, model thinking level, fallback model and instructions.
-A new Bot copies the workdir and omitted models from the built-in `default` Bot.
+A new Bot copies omitted models from the built-in `default` Bot.
 Dex skips unavailable models. An inherited model includes its thinking level.
 An explicit model starts with its own default unless the caller specifies a level.
 Instructions do not inherit. Empty strings clear a model.
@@ -69,11 +69,8 @@ with the saved bot ID. See [Skills and Integrations](skills-and-integrations.md)
 
 `GET /api/settings` returns saved provider instances, directory entries, and API protocols.
 **Settings → General** edits the `default` Bot with `PUT /api/bots/default`.
-The model and workdir are independent. A workdir pairs `runnerId` and `path`.
-An empty Runner ID selects Local. An empty path selects the Bot workspace.
-On update, Dex ignores the legacy top-level `runnerId` and keeps an omitted workdir.
-It checks a changed directory on the selected Runner. A save with an unchanged
-workdir does not need a connection to that Runner. Existing Bots keep their copies.
+Each Bot keeps its home and runtime workspace. Set a working directory on
+a Session, Project or unbound Automation.
 See [Session Runners](sessions.md#session-runners) for the limits.
 See [Channels](channels.md) for pairing and runtime status.
 
@@ -104,12 +101,14 @@ Omit `workdir` to leave the selection unchanged. Supply both `runnerId` and
 outbound Runner. A directory must exist on that Runner. An empty path
 selects the Bot workspace on that Runner. For example,
 `{"runnerId":"local","path":""}` keeps Local selected. Set both strings
-to empty to clear the selection. Bot workdir rules stay separate.
+to empty to clear the selection.
 
-Project Session input is disabled until execution can resolve Project
-instructions and workdir. Message, clear, compact, continue and fork requests
-reject a supplied `projectId` with HTTP 400 before submission. Send a direct
-message without that field.
+Open a Project through its `mainSessionId` on the Coordinator. The server
+checks the stored Project and Session before it admits user input. A Project
+uses Coordinator instructions plus Project instructions. Its memory tools
+and index use `agents/project-<id>/` in the memory repository. Project Main
+does not grant Bot Main permissions. Message, clear, compact, continue and
+fork requests reject a supplied `projectId`.
 
 ## Settings
 

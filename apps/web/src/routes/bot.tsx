@@ -81,7 +81,7 @@ function Bot({ settings }: { settings: Settings }) {
         </Panel>
         <p className="mt-1 text-xs text-muted-foreground">
           {botId === "default"
-            ? "Models and workdir also set defaults. Context applies only to this Bot."
+            ? "Models also set defaults. Context applies only to this Bot."
             : "Applies from the next message."}
         </p>
       </div>

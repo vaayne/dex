@@ -4,9 +4,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import type { Workdir } from "../api/generated/types.gen";
 import { getSettingsOptions, listBotRunnersOptions } from "../api/generated/@tanstack/react-query.gen";
 import { useApp } from "../lib/app-state";
-import { saveBot } from "../lib/bot";
-import { errorText, refreshRunners } from "../lib/queries";
-import { workdirSummary } from "../lib/workdir";
+import { errorText } from "../lib/queries";
 import { AdaptiveOverlay } from "./dialog";
 import { Failure } from "./feedback";
 import { Select } from "./form";
@@ -22,72 +20,10 @@ function runnerName(id: string, list: RunnerChoice[]): string {
   return list.find((env) => env.id === id)?.name ?? id;
 }
 
-// WorkdirRow shows the Runner and directory of a Bot and opens the editor. The default Bot and each
-// Bot use the same editor.
-export function WorkdirRow({
-  botId,
-  workdir,
-  providerId,
-}: {
-  botId: string;
-  workdir: Workdir;
-  providerId: string;
-}) {
-  const { notify } = useApp();
-  const runners = useQuery(listBotRunnersOptions({ path: { botId } }));
-  const [open, setOpen] = useState(false);
-  const list = runners.data?.runners ?? [];
-
-  const missing =
-    Boolean(workdir.runnerId) &&
-    !runners.isPending &&
-    !runners.isError &&
-    !list.some((env) => env.id === workdir.runnerId);
-
-  return (
-    <div className="border-t border-border px-4 py-3.5">
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium text-foreground">Workdir</p>
-          <p className="mt-0.5 truncate text-xs text-muted-foreground">
-            {missing
-              ? `Configured Runner (${workdir.runnerId}) is missing. Choose another Runner.`
-              : workdirSummary(workdir, runnerName(workdir.runnerId, list))}
-          </p>
-        </div>
-        <Button variant="secondary" onClick={() => setOpen(true)}>
-          Change workdir
-        </Button>
-      </div>
-      {runners.isError ? (
-        <div className="mt-3">
-          <Failure title="Could not load Runners" error={runners.error} />
-        </div>
-      ) : null}
-      {open ? (
-        <WorkdirDialog
-          botId={botId}
-          workdir={workdir}
-          onClose={() => setOpen(false)}
-          mode="bot"
-          providerId={providerId}
-          onSave={async (saved) => {
-            await saveBot(botId, (bot) => ({ ...bot, workdir: saved }));
-            await refreshRunners();
-            notify(
-              `Workdir is now ${workdirSummary(saved, runnerName(saved.runnerId, list))}. It applies from the next message.`,
-            );
-          }}
-        />
-      ) : null}
-    </div>
-  );
-}
-
 type WorkdirFormProps = {
   botId: string;
   workdir: Workdir;
-  mode: "bot" | "session" | "automation";
+  mode: "session" | "automation";
   botWorkdir?: Workdir;
   locked?: boolean;
   providerId: string;
@@ -117,23 +53,20 @@ function useWorkdirForm({
   const [paths, setPaths] = useState(() => new Map([[workdir.runnerId, workdir.path]]));
   const runnerId = locked ? workdir.runnerId : choice;
   const path = paths.get(runnerId) ?? (locked ? workdir.path : "");
-  const follow = mode !== "bot";
   const own = botWorkdir?.runnerId || "local";
-  const effective = runnerId || (follow ? own : "local");
-  const inherited = follow && !runnerId ? (botWorkdir?.path ?? "") : "";
+  const effective = runnerId || own;
+  const inherited = !runnerId ? (botWorkdir?.path ?? "") : "";
   const preview = path.trim() || inherited;
   const target = list.find((env) => env.id === effective);
 
-  const choices = list.filter((env) =>
-    mode === "bot"
-      ? env.id !== "local"
-      : mode === "session" || (!env.default && (env.kind === "local" || env.kind === "ssh")),
+  const choices = list.filter(
+    (env) => mode === "session" || (!env.default && (env.kind === "local" || env.kind === "ssh")),
   );
 
   const unavailable = !target || target.status !== "available";
   const save = useMutation({ mutationKey, mutationFn: onSave, onSuccess: onClose });
   const busy = save.isPending;
-  const title = mode === "session" ? "Session location" : mode === "bot" ? "Workdir" : "Automation location";
+  const title = mode === "session" ? "Session location" : "Automation location";
 
   const runnerField = (
     <div className="space-y-1.5">
@@ -155,8 +88,8 @@ function useWorkdirForm({
           disabled={busy || !runners.data}
           onChange={(event) => setChoice(event.target.value)}
         >
-          <option value="" disabled={follow && list.find((env) => env.id === own)?.status !== "available"}>
-            {follow ? `Follow bot (${runnerName(own, list)})` : "Local"}
+          <option value="" disabled={list.find((env) => env.id === own)?.status !== "available"}>
+            Use default ({runnerName(own, list)})
           </option>
           {runnerId && !choices.some((env) => env.id === runnerId) ? (
             <option value={runnerId} disabled>
@@ -215,7 +148,7 @@ function useWorkdirForm({
   );
 
   const directorySection = (
-    <section aria-label={mode === "bot" ? "Workdir directory" : "Project directory"} className="min-w-0">
+    <section aria-label="Project directory" className="min-w-0">
       <DirectoryBrowser
         key={effective + ":" + runnerId}
         botId={botId}

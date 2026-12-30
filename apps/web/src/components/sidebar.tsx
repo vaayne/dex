@@ -1,3 +1,4 @@
+import { ProjectNav } from "./project-nav";
 import { QuotaButton } from "./provider-quota";
 import { useRef, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
@@ -131,6 +132,7 @@ export function Sidebar({
       />
       <div className="dex-scroll-fade-host relative flex min-h-0 flex-1 flex-col">
         <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2 pb-3">
+          <ProjectNav onNavigate={onNavigate} />
           <nav aria-label="Bots" className="flex flex-col gap-0.5">
             <div className="mt-2 flex items-center justify-between px-2 pt-1 pb-2">
               <h2 className="text-xs font-medium text-muted-foreground">Bots</h2>
@@ -144,17 +146,19 @@ export function Sidebar({
                 <Plus className="size-3.5" aria-hidden />
               </button>
             </div>
-            {(bots.data?.bots ?? []).map((bot, index) => (
-              <BotContext.Provider key={bot.id} value={bot.id!}>
-                <BotGroup
-                  bot={bot}
-                  status={statuses.get(bot.id!)}
-                  open={bot.id === openBot}
-                  shortcut={showHints && index < 9 ? `⌘${index + 1}` : undefined}
-                  onNavigate={onNavigate}
-                />
-              </BotContext.Provider>
-            ))}
+            {(bots.data?.bots ?? [])
+              .filter((bot) => bot.id !== "coordinator")
+              .map((bot, index) => (
+                <BotContext.Provider key={bot.id} value={bot.id!}>
+                  <BotGroup
+                    bot={bot}
+                    status={statuses.get(bot.id!)}
+                    open={bot.id === openBot}
+                    shortcut={showHints && index < 9 ? `⌘${index + 1}` : undefined}
+                    onNavigate={onNavigate}
+                  />
+                </BotContext.Provider>
+              ))}
             {bots.isError ? (
               <p role="alert" className="px-2 text-xs text-red">
                 Could not load the bots.

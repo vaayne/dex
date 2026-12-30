@@ -702,7 +702,7 @@ export type Session = {
      */
     automationId?: string;
     /**
-     * The saved project directory. Empty uses the Bot workdir or the workspace on a pinned Runner.
+     * The saved project directory. Empty uses the Project location or runtime workspace.
      */
     cwd: string;
     /**
@@ -1024,7 +1024,7 @@ export type AutomationInput = {
     name: string;
     prompt: string;
     /**
-     * Existing absolute project directory on the Runner of the automation. "~" is the home of that Runner. Empty uses the Bot workdir or the workspace on a pinned Runner.
+     * Existing absolute project directory on the Runner of the automation. "~" is the home of that Runner. Empty uses the Project location or runtime workspace.
      */
     cwd?: string;
     schedule: Schedule;
@@ -2035,10 +2035,6 @@ export type BotInput = {
      * Bot avatar. Empty uses the default Bloub avatar (orange plush squircle for the default Bot, else a Bloub preset picked by hashing the Bot ID). bloub:plush:<shape>:<color> or bloub:flat:<shape>:<color> selects a built-in Bloub avatar. upload selects an uploaded image; PUT /api/bots/{botId}/avatar-image stores it.
      */
     avatar?: string;
-    /**
-     * The Runner and working directory of the Bot. Omitted keeps the saved workdir. An unchanged workdir is kept without opening its Runner; a changed path must exist on that Runner. Empty path uses the Bot workspace.
-     */
-    workdir?: Workdir;
     /**
      * Cap in tokens. Null restores inheritance and omission keeps the saved override.
      */

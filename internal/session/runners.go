@@ -33,6 +33,15 @@ func (s *Service) SessionRunner(ctx context.Context, ref engine.Ref) (string, er
 	if err != nil {
 		return "", err
 	}
+	if conv.ProjectID.Valid {
+		p, err := projectContext(ctx, s.q, conv)
+		if err != nil {
+			return "", err
+		}
+		if err := inheritLocation(&conv, p); err != nil {
+			return "", err
+		}
+	}
 	return conv.RunnerID, nil
 }
 

@@ -465,7 +465,12 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 			}
 		}
 		if conv.ProjectID.Valid {
-			return 0, errProjectExecution
+			if source != db.SourceUser || channelInput {
+				return 0, errProjectExecution
+			}
+			if _, err := projectContext(ctx, q, conv); err != nil {
+				return 0, err
+			}
 		}
 		if source == db.SourceEvent {
 			if err := checkSortingInput(ctx, q, conv, sqlc.Submission{ID: m.ID, Source: source}); err != nil {
