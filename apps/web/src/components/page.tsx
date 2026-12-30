@@ -7,7 +7,7 @@ import {
   type Ref,
 } from "react";
 import { Link } from "@tanstack/react-router";
-import { ArrowLeft, PanelLeft } from "lucide-react";
+import { ArrowLeft, PanelLeft, Settings } from "lucide-react";
 import { cn } from "../lib/utils";
 import { playHaptic } from "../lib/native-host";
 import { useShortcutHints } from "../lib/shortcut-hints";
@@ -15,6 +15,7 @@ import { ShortcutBadge } from "./shortcut-badge";
 
 export const ShellContext = createContext<{
   phone?: boolean;
+  phoneTabs?: boolean;
   mobileBack?: { href: string; label: string };
   boardBack?: string;
   openSearch: () => void;
@@ -104,9 +105,20 @@ function PageHeader({
 }
 
 export function MobileBackLink() {
-  const { phone, mobileBack } = useContext(ShellContext);
+  const { phone, phoneTabs, mobileBack } = useContext(ShellContext);
 
   if (!phone) return null;
+
+  if (!mobileBack && phoneTabs)
+    return (
+      <Link
+        to="/settings"
+        aria-label="Settings"
+        className="flex size-11 items-center justify-center rounded-dex-field hover:bg-accent"
+      >
+        <Settings className="size-5" aria-hidden />
+      </Link>
+    );
 
   if (!mobileBack) return <span aria-hidden className="w-11 shrink-0 sm:hidden" />;
 

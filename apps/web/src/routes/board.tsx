@@ -44,7 +44,7 @@ export function BoardPage({
   initialQuery?: string;
   onSearchChange?: (patch: BoardSearchPatch) => void;
 }) {
-  const { phone } = useContext(ShellContext);
+  const { phone, phoneTabs } = useContext(ShellContext);
   const { filter, setFilter, searchRequest, consumedSearchRef } = useContext(WorkContext)!;
   const [completedOverride, setCompletedOverride] = useState<boolean | null>(null);
   const [selectionActive, setSelectionActive] = useState(false);
@@ -204,8 +204,20 @@ export function BoardPage({
     });
   };
 
+  const quickAdd = (
+    <QuickAddTask
+      projectId={project === "none" ? undefined : project}
+      key={`quick-add:${bot ?? "all"}`}
+      bot={bot}
+      bots={bots}
+      withDialog
+      header={phoneTabs}
+      selectionActive={selectionActive}
+    />
+  );
+
   return (
-    <MainPane headerTitle={phone ? "Board" : null}>
+    <MainPane headerTitle={phone ? "Board" : null} headerActions={phoneTabs ? quickAdd : undefined}>
       <div className="mx-auto w-full max-w-[816px] space-y-5 px-4 py-5 sm:px-6 sm:py-6">
         <ProjectTabs project={project} bot={bot} />
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -305,14 +317,7 @@ export function BoardPage({
         </div>
 
         <div className="min-w-0 space-y-5">
-          <QuickAddTask
-            projectId={project === "none" ? undefined : project}
-            key={`quick-add:${bot ?? "all"}`}
-            bot={bot}
-            bots={bots}
-            withDialog
-            selectionActive={selectionActive}
-          />
+          {phoneTabs ? null : quickAdd}
 
           {tasks.isError ? (
             <Failure title="Could not load tasks" error={tasks.error} retry={() => void tasks.refetch()} />

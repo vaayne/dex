@@ -142,7 +142,7 @@ func TestSlimNativeShellMacDesktopSidebar(t *testing.T) {
 
 func TestValidNavRoute(t *testing.T) {
 	t.Parallel()
-	for _, route := range []string{"/bots", "/board", "/artifacts", "/automations", "/integrations", "/settings", "/settings/general", "/b/default", "/b/default/bot", "/b/default/s/42"} {
+	for _, route := range []string{"/bots", "/projects", "/board", "/artifacts", "/automations", "/integrations", "/settings", "/settings/general", "/b/default", "/b/default/bot", "/b/default/s/42"} {
 		if !validNavRoute(route) {
 			t.Errorf("validNavRoute(%q) = false, want true", route)
 		}
@@ -209,7 +209,7 @@ func TestSlimNativeShellIOSAndAndroidPhoneChats(t *testing.T) {
 				tabRoot  bool
 				overlays int
 			}{
-				{"/bots", true, 0}, {"/bots", true, 1}, {"/board", true, 0}, {"/artifacts", true, 0}, {"/settings", true, 0}, {"/integrations", false, 0}, {"/b/default/s/12", false, 0}, {"/b/default", false, 0},
+				{"/bots", true, 0}, {"/bots", true, 1}, {"/board", true, 0}, {"/projects", true, 0}, {"/artifacts", false, 0}, {"/settings", false, 0}, {"/integrations", false, 0}, {"/b/default/s/12", false, 0}, {"/b/default", false, 0},
 			} {
 				app.Emit(workspaceView, "hostMessage", `{"op":"routeState","path":"`+route.path+`","tabRoot":`+strconv.FormatBool(route.tabRoot)+`,"overlays":`+strconv.Itoa(route.overlays)+`}`)
 				if got := len(app.QueryMounted("id:native-tab-bar")) > 0; got != (route.tabRoot && route.overlays == 0) {

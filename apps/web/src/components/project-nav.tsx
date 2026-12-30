@@ -10,6 +10,7 @@ import {
 import { boardAttentionOptions } from "../lib/board-attention";
 import { queryClient } from "../lib/queries";
 import { newId } from "../lib/utils";
+import { MainPane } from "./page";
 import { AdaptiveOverlay } from "./dialog";
 import { Input, Select } from "./form";
 import { Button } from "./ui/button";
@@ -25,7 +26,7 @@ function projectRoute(id: number) {
   return { to: "/b/$botId/s/$sessionId" as const, params: { botId: "coordinator", sessionId: String(id) } };
 }
 
-export function ProjectNav({ onNavigate }: { onNavigate?: () => void }) {
+export function ProjectNav({ onNavigate, phone = false }: { onNavigate?: () => void; phone?: boolean }) {
   const projects = useQuery(listProjectsOptions());
   const attention = useQuery(boardAttentionOptions());
 
@@ -37,27 +38,51 @@ export function ProjectNav({ onNavigate }: { onNavigate?: () => void }) {
 
   const [creating, setCreating] = useState(false);
 
-  return (
+  const [search, setSearch] = useState("");
+  const term = search.trim().toLowerCase();
+  const rows = projects.data?.projects.filter((p) => p.name.toLowerCase().includes(term));
+
+  const list = (
     <nav aria-label="Projects" className="flex flex-col gap-0.5">
-      <div className="mt-2 flex items-center justify-between px-2 pt-1 pb-2">
-        <h2 className="text-xs font-medium text-muted-foreground">Projects</h2>
-        <button
-          type="button"
-          aria-label="New project"
-          title="New project"
-          onClick={() => setCreating(true)}
-          className="flex size-6 items-center justify-center rounded-dex-field text-muted-foreground hover:bg-accent hover:text-foreground pointer-coarse:size-11"
-        >
-          <Plus className="size-3.5" aria-hidden />
-        </button>
-      </div>
-      {projects.data?.projects.map((p) => (
+      {phone ? (
+        <Input
+          type="search"
+          aria-label="Search projects"
+          placeholder="Search projects"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+        />
+      ) : (
+        <div className="mt-2 flex items-center justify-between px-2 pt-1 pb-2">
+          <h2 className="text-xs font-medium text-muted-foreground">Projects</h2>
+          <button
+            type="button"
+            aria-label="New project"
+            title="New project"
+            onClick={() => setCreating(true)}
+            className="flex size-6 items-center justify-center rounded-dex-field text-muted-foreground hover:bg-accent hover:text-foreground pointer-coarse:size-11"
+          >
+            <Plus className="size-3.5" aria-hidden />
+          </button>
+        </div>
+      )}
+      {phone && projects.isPending ? <p role="status">Loading projects…</p> : null}
+      {phone && rows?.length === 0 ? (
+        <p className="py-8 text-center text-sm text-muted-foreground">
+          {term ? "No matching projects" : "No projects yet. Use + to create a project."}
+        </p>
+      ) : null}
+      {rows?.map((p) => (
         <Link
           key={p.id}
           {...projectRoute(p.mainSessionId)}
           onClick={onNavigate}
           activeProps={{ className: "bg-accent text-accent-foreground" }}
-          className="flex items-center gap-2 rounded-dex-field px-2 py-2 text-sm hover:bg-accent"
+          className={
+            phone
+              ? "flex min-h-14 items-center gap-3 rounded-dex-row px-2 hover:bg-accent"
+              : "flex items-center gap-2 rounded-dex-field px-2 py-2 text-sm hover:bg-accent"
+          }
         >
           <Folder className="size-4 shrink-0" aria-hidden />
           <span className="truncate">{p.name}</span>
@@ -69,6 +94,27 @@ export function ProjectNav({ onNavigate }: { onNavigate?: () => void }) {
       {projects.error ? <Failure error={projects.error} /> : null}
       {creating ? <CreateProject close={() => setCreating(false)} onNavigate={onNavigate} /> : null}
     </nav>
+  );
+
+  if (!phone) return list;
+
+  return (
+    <MainPane
+      headerTitle="Projects"
+      headerActions={
+        <Button
+          size="icon"
+          variant="ghost"
+          className="size-11"
+          aria-label="New project"
+          onClick={() => setCreating(true)}
+        >
+          <Plus />
+        </Button>
+      }
+    >
+      <div className="p-3">{list}</div>
+    </MainPane>
   );
 }
 

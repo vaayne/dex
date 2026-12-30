@@ -36,16 +36,12 @@ func (s *workspaceShell) chatsHome(cx *core.Scope) core.Node {
 		},
 		Children: []core.Node{
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter}, Children: []core.Node{
-				action(locales.SwitchWorkspace(cx), lucide.RefreshCw, s.switchWorkspace),
-				core.Text{Content: "Chats", Role: core.RoleHeader, Style: core.Style{FlexGrow: 1, FontSize: sizes.Title, FontWeight: ui.Semibold}, StyleFunc: colorStyle(colors.Text)},
+				action(locales.NavSettings(cx), lucide.Settings, func() { s.navigate("/settings") }),
+				core.Text{Content: "Bots", Role: core.RoleHeader, Style: core.Style{FlexGrow: 1, FontSize: sizes.Title, FontWeight: ui.Semibold}, StyleFunc: colorStyle(colors.Text)},
 				action(locales.NavSearch(cx), lucide.Search, func() { s.sendCommand("search") }),
 				action(locales.NavNewBot(cx), lucide.Plus, func() { s.sendCommand("new-bot") }),
 			}},
-			ui.Input{TestID: "chats-search", Placeholder: "Search chats", Label: "Search chats", Value: query.Get, OnChange: query.Set, Style: core.Style{Height: core.Pt(sizes.Target), FontSize: sizes.Body}},
-			core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceEvenly}, Children: []core.Node{
-				ui.Button{Text: locales.NavIntegrations(cx), Variant: ui.ButtonGhost, OnPress: func() { cx.DismissKeyboard(); s.navigate("/integrations") }},
-				ui.Button{Text: "Automations", Variant: ui.ButtonGhost, OnPress: func() { cx.DismissKeyboard(); s.navigate("/automations") }},
-			}},
+			ui.Input{TestID: "chats-search", Placeholder: "Search bots", Label: "Search bots", Value: query.Get, OnChange: query.Set, Style: core.Style{Height: core.Pt(sizes.Target), FontSize: sizes.Body}},
 			core.Scroll{TestID: "chats-list", Style: ui.FillRest, Children: []core.Node{
 				core.Dynamic(func(cx *core.Scope) core.Node {
 					bots := slices.Clone(s.botList())
@@ -106,12 +102,12 @@ func (s *workspaceShell) chatsHome(cx *core.Scope) core.Node {
 						}})
 					}
 					if len(rows) == 0 {
-						message := "No chats"
+						message := "No bots"
 						if term != "" {
-							message = "No matching chats"
+							message = "No matching bots"
 						}
 						if bots == nil {
-							message = "Loading chats…"
+							message = "Loading bots…"
 						}
 						rows = append(rows, core.Text{Content: message, StyleFunc: colorStyle(colors.Muted)})
 					}

@@ -44,12 +44,27 @@ test.each([
   [100, "99+"],
 ] as const)("displays a badge for %i items", (count, label) => expect(formatTabBadge(count)).toBe(label));
 
-test("only negotiated phone hosts have four roots", () => {
-  for (const path of ["/board", "/artifacts", "/settings"]) {
+test("only negotiated phone hosts have three roots", () => {
+  for (const path of ["/board", "/projects"]) {
     expect(isMobileTabRoot(path, true)).toBe(true);
     expect(isMobileTabRoot(path)).toBe(false);
   }
 
-  for (const path of ["/integrations", "/b/default", "/b/default/s/42", "/settings/general"])
+  for (const path of [
+    "/settings",
+    "/artifacts",
+    "/integrations",
+    "/b/default",
+    "/b/default/s/42",
+    "/settings/general",
+  ])
     expect(isMobileTabRoot(path, true)).toBe(false);
+});
+
+test("phone Back uses the originating tab and the Coordinator session route", () => {
+  expect(mobileParentRoute("/b/coordinator/s/42", "", "/projects")).toBe("/projects");
+  expect(mobileParentRoute("/b/coordinator/s/42", "", "/bots")).toBe("/bots");
+  expect(mobileParentRoute("/b/dex", "", "/projects")).toBe("/bots");
+  expect(mobileParentRoute("/settings", "", "/board")).toBe("/board");
+  expect(mobileParentRoute("/integrations", "", "/projects")).toBe("/settings");
 });

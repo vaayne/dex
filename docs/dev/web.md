@@ -24,7 +24,7 @@ and history.
 
 ## Workspace navigation
 
-Below 40 rem, browsers and older hosts omit the bottom tab bar. See the [native contract](native-client.md) for Chats on
+Below 40 rem, browsers and older hosts omit the bottom tab bar. See the [native contract](native-client.md) for Bots, Projects, and Board on
 iOS and Android. In browsers the `/bots` home screen mirrors the desktop sidebar in full
 screen: top-left global **Settings** (with a dot for provider errors),
 screen-centered **Dex** title, and top-right global **Search** (matching Bot

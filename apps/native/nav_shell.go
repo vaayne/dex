@@ -181,7 +181,7 @@ func validNavRoute(path string) bool {
 		return true
 	}
 	switch path {
-	case "/bots", "/artifacts", "/automations", "/integrations", "/settings", "/settings/general":
+	case "/bots", "/projects", "/artifacts", "/automations", "/integrations", "/settings", "/settings/general":
 		return true
 	}
 	parts := strings.Split(path, "/")
@@ -1073,19 +1073,17 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 func (s *workspaceShell) nativeTabIndex() int {
 	path := s.activePath()
 	switch {
-	case strings.HasPrefix(path, "/board"):
+	case strings.HasPrefix(path, "/projects"):
 		return 1
-	case strings.HasPrefix(path, "/artifacts"):
+	case strings.HasPrefix(path, "/board"):
 		return 2
-	case strings.HasPrefix(path, "/settings"):
-		return 3
 	default:
 		return 0
 	}
 }
 
 func (s *workspaceShell) nativeTabBar(cx *core.Scope) core.Node {
-	routes := [...]string{"/bots", "/board", "/artifacts", "/settings"}
+	routes := [...]string{"/bots", "/projects", "/board"}
 	return mobile.TabBar{
 		TestID: "native-tab-bar",
 		Edge:   mobile.TabBarBottom,
@@ -1099,15 +1097,10 @@ func (s *workspaceShell) nativeTabBar(cx *core.Scope) core.Node {
 					boardBadge = mobile.TabBadge{Text: strconv.Itoa(n)}
 				}
 			}
-			var settingsBadge mobile.TabBadge
-			if s.errorCount() > 0 {
-				settingsBadge = mobile.TabBadge{Dot: true}
-			}
 			return []mobile.TabBarItem{
-				{Title: "Chats", Icon: "bubble.left.and.bubble.right.fill", SVG: lucide.Bot(), TestID: "tab-chats"},
+				{Title: "Bots", Icon: "bubble.left.and.bubble.right.fill", SVG: lucide.Bot(), TestID: "tab-bots"},
+				{Title: "Projects", Icon: "folder.fill", SVG: lucide.Folder(), TestID: "tab-projects"},
 				{Title: locales.NavBoard(cx), Icon: "checklist", SVG: lucide.ListTodo(), Badge: boardBadge, TestID: "tab-board"},
-				{Title: "Files", Icon: "folder.fill", SVG: lucide.Folder(), TestID: "tab-files"},
-				{Title: locales.NavSettings(cx), Icon: "gearshape.fill", SVG: lucide.Settings(), Badge: settingsBadge, TestID: "tab-settings"},
 			}
 		},
 		Selected: s.nativeTabIndex,

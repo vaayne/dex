@@ -586,6 +586,7 @@ const router = createRouter({
     ]),
     index,
     bots,
+    ...(supportsPhoneChats() ? [page("/projects", BotsPage)] : []),
     sessions,
     board,
     globalAutomations,
