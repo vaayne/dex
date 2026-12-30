@@ -128,6 +128,11 @@ Source: [task-board.html](../assets/src/task-board.html).
 See [Tasks](tasks.md) for Task access control and Event routing, and
 [Sessions](sessions.md#internal-delegation) for child delegation.
 
+Today, a child in another Bot reports to its parent. The Assignee keeps
+the Task. [Reassignment](tasks.md#session-admission-and-access) transfers
+responsibility to another Bot. The [target design for Task delegation](../design/projects-and-task-delegation.md#delegate-a-task)
+separates the Bot that manages the Task from the Bot that runs its Task Session.
+
 ## Agent loop and extensions
 
 Around the core harness loop sit Dex's extension and file pipelines:

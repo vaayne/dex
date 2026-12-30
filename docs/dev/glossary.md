@@ -18,9 +18,11 @@ storage, and execution boundaries.
   and stores it once. See [Event subscriptions and held events](tasks.md#event-subscriptions-and-held-events).
 - **Task**: An independent work item with a stable key and an append-only
   Timeline. The **Assignee** is the Bot responsible for delivery. Its Main
-  Session manages the Task. Only the current **Task Session** can submit
-  evidence for review. Main or the Owner can set the Task to `done`. See
-  [Delivery and review](tasks.md#delivery-and-review).
+  manages the Task. Only its current **Task Session** can submit evidence
+  for review. Main or the Owner can set the Task to `done`. See
+  [Delivery and review](tasks.md#delivery-and-review). The target design
+  lets a separate [Executor](../design/projects-and-task-delegation.md#delegate-a-task)
+  run the Task Session.
 - **Blocked**: A Task has an open question or an active event Monitor. Dex
   derives this label from the current delivery. A timer alone does not block it.
 - **Inbox**: Input that a Session must process. `control.sqlite` stores intent
@@ -32,9 +34,11 @@ storage, and execution boundaries.
   the Session and the input that caused it in `questions`.
 - **Automation**: A schedule that sends a prompt to its own Session
   or a bound Session. A run requires an explicit outcome report.
-- **Project**: The working directory (`cwd`) of a Session or Automation on its
-  Runner. An empty Project follows the Bot workdir or uses the workspace on a pinned Runner. It provides project skills
-  and `<cwd>/AGENTS.md`.
+- **Project**: The current UI and API use this term for a working directory
+  (`cwd`). The directory can supply skills and `<cwd>/AGENTS.md`. See
+  [Session Runners](sessions.md#session-runners) for the defaults.
+  The [target design](../design/projects-and-task-delegation.md#bot-and-project)
+  reserves **Project** for context that several Bots can share.
 
 ## Views and navigation
 
@@ -74,8 +78,9 @@ storage, and execution boundaries.
   `dex-agent`.
   Each Runner has a **Bot workspace**, the default directory of the
   Bot on that Runner.
-- **Location model**: The Bot workdir pairs a Runner and a Project. A Session can override both. The
-  model can change without a change to the workdir. An OAR provider selects
+- **Workdir**: A Runner and a directory on that Runner. A Session can
+  override both parts of the Bot's default workdir. The model can change
+  independently of the workdir. An OAR provider selects
   the Runner for the CLI. If the CLI runs on a different Runner, it uses the
   Dex MCP bridge to access the workdir. `runner_read`, `runner_write`,
   `runner_edit`, and `runner_bash` work in the workdir when `runnerId` is
@@ -84,8 +89,9 @@ storage, and execution boundaries.
 - **Secrets**: Shared or Bot-level Vault entries and 1Password configuration.
   Dex decrypts Vault references on the control host. The Runner's `op` tool
   resolves 1Password references. See [Security](architecture.md#security).
-- **Skills**: Reusable instructions and scripts from global, Bot, and Project
-  `.agents/skills/` directories.
+- **Skills**: Reusable instructions and scripts. Dex looks for
+  [skills](skills-and-integrations.md) at the global level, for the Bot
+  and in the working directory.
 - **Skill catalog**: Searchable listings from Claude Plugins. An install opens
   a new Web Session so the Owner can follow the Bot's source review and import.
 - **Channel**: An Owner chat entry point such as Telegram, WeChat, or Feishu /
