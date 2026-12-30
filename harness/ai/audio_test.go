@@ -258,3 +258,21 @@ func ExampleProviderConfig_Transcribe() {
 	fmt.Println(text, audio.Format, len(audio.Data))
 	// Output: hello wav 46
 }
+
+func TestAudioOperationsStayOutOfChatDiscovery(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"data":[{"id":"listen"},{"id":"chat","context_window":4096},{"id":"say"}]}`)
+	}))
+	defer server.Close()
+	p := audioProvider(server.URL, "synthetic")
+	c := ai.NewCatalog(ai.CatalogOptions{Offline: true})
+	for id, cfg := range p.ModelConfigs {
+		if m, matched := c.ResolveModel(id, ai.ModelOptions{ProviderID: p.ID, API: p.API, BaseURL: p.BaseURL, Override: &cfg}); m != nil || matched {
+			t.Fatalf("resolved %s as chat", id)
+		}
+	}
+	models, matched, err := c.Discover(t.Context(), p)
+	if err != nil || len(models) != 1 || models[0].ID != "chat" || len(matched) != 1 || !matched[0] {
+		t.Fatalf("discovery=%v matched=%v err=%v", models, matched, err)
+	}
+}

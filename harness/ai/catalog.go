@@ -27,7 +27,7 @@ const (
 	DefaultCustomReasoning = true
 
 	DefaultModelsDevURL    = "https://models.dev/api.json"
-	modelsDevCacheVersion  = 3
+	modelsDevCacheVersion  = 4
 	modelsDevTTL           = 24 * time.Hour
 	modelsDevMaxBytes      = 16 << 20
 	modelsDevFetchTimeout  = 15 * time.Second
@@ -451,7 +451,7 @@ func (s *Catalog) SyncIfStale(ctx context.Context) bool {
 	defer resp.Body.Close()
 
 	now := time.Now().UnixMilli()
-	if resp.StatusCode == http.StatusNotModified && prev != nil && len(prev.providers) > 0 {
+	if resp.StatusCode == http.StatusNotModified && prev != nil && req.Header.Get("If-None-Match") != "" {
 		file := modelsDevCacheFile{Version: modelsDevCacheVersion, ETag: cmp.Or(resp.Header.Get("ETag"), prev.etag), FetchedAt: now, Models: prev.models, Providers: prev.providers}
 		if err := s.saveDisk(file); err == nil {
 			s.storeSnapshot(file)

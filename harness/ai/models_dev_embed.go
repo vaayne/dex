@@ -20,6 +20,7 @@ import (
 var embeddedCatalog embed.FS
 
 func (file modelsDevCacheFile) usable() bool {
+	// Version 3 lost audio-only input metadata. Its chat bindings cannot be repaired offline.
 	return len(file.Models) > 0 && (file.Version == 1 || file.Version == 2 ||
 		file.Version == modelsDevCacheVersion && len(file.Providers) > 0 && file.FetchedAt > 0)
 }

@@ -125,8 +125,8 @@ func TestUserCustomModelCapabilitiesAutoCompleteAndOverride(t *testing.T) {
 	defer offline.Models.Close()
 	offline.modelsDev = newModelsDevStore(dataDir, modelsDevServer.URL, false)
 	offline.SyncModelsDev(t.Context())
-	if resolved, matched := offline.resolveCustomModel(provider, "deepseek/deepseek-custom-v9", nil); !matched || resolved.Capabilities.ContextWindow != 512000 {
-		t.Fatalf("offline lookup failed: matched=%v caps=%+v", matched, resolved.Capabilities)
+	if resolved, matched := offline.resolveCustomModel(provider, "deepseek/deepseek-custom-v9", nil); !matched || resolved == nil || resolved.Capabilities.ContextWindow != 512000 {
+		t.Fatalf("offline lookup failed: matched=%v model=%+v", matched, resolved)
 	}
 }
 

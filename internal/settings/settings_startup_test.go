@@ -2,14 +2,17 @@ package settings
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
@@ -87,4 +90,30 @@ func TestUserModelChecksDistinguishPendingDiscoveryFromInvalidModels(t *testing.
 		t.Fatalf("unknown model: %v", err)
 	}
 	t.Log("artifact: pending checks are retryable; available static/faux models validate immediately")
+}
+
+func TestProviderSettingsRejectAudioBeforeSaving(t *testing.T) {
+	ctx := t.Context()
+	conn, err := db.Open(ctx, filepath.Join(t.TempDir(), "control.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	dir := t.TempDir()
+	bots, err := engine.New(engine.Config{DataDir: dir, Vault: vaulttest.New(t, dir), Home: t.TempDir(), FakeModel: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = bots.Close(context.WithoutCancel(ctx)) })
+	service := New(conn, bots.Catalog, nil, nil)
+	p := Provider{ID: "local-audio", API: "openai-completions", BaseURL: "http://127.0.0.1/v1", Models: []string{"voice"}}
+	for _, op := range []ai.Operation{ai.Transcription, ai.SpeechSynthesis} {
+		p.ModelConfigs = map[string]engine.ModelConfig{"voice": {Operation: op}}
+		if _, err := service.SetProvider(ctx, p); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "chat model") {
+			t.Fatalf("save %s: %v", op, err)
+		}
+	}
+	if _, err := sqlc.New(conn).GetProvider(ctx, p.ID); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("rejected provider persisted: %v", err)
+	}
 }
