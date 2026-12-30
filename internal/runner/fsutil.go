@@ -175,6 +175,33 @@ func readWorkspaceFile(ctx context.Context, env durableenv.ExecutionEnv, workspa
 	return out, nil
 }
 
+// ResolveProjectWorkdir checks an explicit selection before the first Project exists.
+// Opening a Local workspace would create the very directory we need to check.
+func ResolveProjectWorkdir(ctx context.Context, provider Provider, botID, runnerID, raw string) (string, error) {
+	if runnerID == LocalID {
+		var local *localProvider
+		switch p := provider.(type) {
+		case *Manager:
+			local = p.local
+		case *localProvider:
+			local = p
+		}
+		if local != nil {
+			h, err := local.handle(ctx, botID)
+			if err != nil {
+				return "", err
+			}
+			return ResolveProjectPath(ctx, stampedHandle{lease: h, stamp: localStamp}, raw)
+		}
+	}
+	h, err := provider.Open(ctx, botID, runnerID)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = h.Close(context.WithoutCancel(ctx)) }()
+	return ResolveProjectPath(ctx, h, raw)
+}
+
 // ResolveProjectPath validates and normalizes a project directory inside the environment of h.
 // Empty input returns an empty string.
 func ResolveProjectPath(ctx context.Context, h Handle, raw string) (string, error) {

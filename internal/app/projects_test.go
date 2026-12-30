@@ -1,7 +1,10 @@
 package app_test
 
 import (
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"uuid"
@@ -243,5 +246,36 @@ func TestUserSelectsProjectRunnerExplicitly(t *testing.T) {
 		} else if got.Workdir == nil || got.Workdir.RunnerID != id || got.Workdir.Path != "" {
 			t.Fatal(got)
 		}
+	}
+}
+
+func TestUserChecksLocalProjectPathBeforeCreatingCoordinator(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	d := startDex(t, dir, "")
+	home := filepath.Join(dir, "agents", "coordinator")
+	workspace := filepath.Join(home, "workspace")
+	create := func(path string, want int) {
+		t.Helper()
+		d.must(t, "POST", "/api/projects", map[string]any{"name": "work", "workdir": bot.Workdir{RunnerID: "local", Path: path}}, nil, want)
+	}
+	// An explicit directory must exist before validation, even for the Bot workspace.
+	for _, path := range []string{filepath.Join(dir, "missing"), workspace} {
+		create(path, 400)
+		if _, err := os.Lstat(home); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("project validation created Coordinator home: %v", err)
+		}
+	}
+	if err := os.MkdirAll(workspace, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	existing := filepath.Join(workspace, "existing")
+	if err := os.WriteFile(existing, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	create(existing, 400)
+	create(workspace, 201)
+	if data, err := os.ReadFile(existing); err != nil || string(data) != "keep" {
+		t.Fatalf("existing file changed: %q, %v", data, err)
 	}
 }
