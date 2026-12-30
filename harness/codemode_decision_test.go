@@ -42,6 +42,7 @@ func TestUserCodeModeDecision(t *testing.T) {
  try{await classify(model,{...input,headers:{}});return "bad"}catch{}
  return "blocked"`, "blocked", 0},
 		{"error", `try{await classify();return "bad"}catch(e){return String(e)}`, "429", 1},
+		{"invalid", `try{await classify();return "bad"}catch(e){return String(e)}`, "decision request failed", 1},
 		{"abort", `return await classify()`, "", 1},
 		{"restart", `const {answers:a}=await classify();
  await tools.gate({});
@@ -77,8 +78,10 @@ func TestUserCodeModeDecision(t *testing.T) {
 					}
 				case "malformed":
 					fmt.Fprint(w, `{"usage":{"input_tokens":1,"input_tokens_details":{"cached_tokens":2}},`+reply+"}")
+				case "invalid":
+					fmt.Fprint(w, `{"usage":{"input_tokens":7,"output_tokens":2,"input_tokens_details":{"cached_tokens":3}},"answers":[]}`)
 				case "error":
-					http.Error(w, "private-error", http.StatusTooManyRequests)
+					http.Error(w, `{"message":"private-error","usage":{"input_tokens":7,"output_tokens":2,"input_tokens_details":{"cached_tokens":3}}}`, http.StatusTooManyRequests)
 				case "restart":
 					fmt.Fprint(w, `{"usage":{"input_tokens":7,"output_tokens":2,"input_tokens_details":{"cached_tokens":3}},`+reply+"}")
 				default:
@@ -193,7 +196,7 @@ func TestUserCodeModeDecision(t *testing.T) {
 				t.Fatalf("requests %d, usage %+v, error %v", calls.Load(), usage, err)
 			}
 			u, ok := usage.Models["desk/decision"]
-			if tc.name == "restart" {
+			if tc.name == "restart" || tc.name == "invalid" || tc.name == "error" {
 				if !ok || u.Input != 4 || u.Output != 2 || u.CacheRead != 3 || u.TotalTokens != 9 {
 					t.Fatalf("decision usage %+v", u)
 				}

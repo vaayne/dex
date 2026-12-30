@@ -26,7 +26,7 @@ func (h *harness) decide(ctx context.Context, model durable.ModelRef, input ai.D
 	}
 	result, err := p.DecideWithUsage(ctx, model.ModelID, input)
 	if err != nil {
-		return nil, decisionError{err}
+		return result, decisionError{err}
 	}
 	return result, nil
 }
@@ -76,14 +76,21 @@ func (a hookAPI) Decide(ctx context.Context, step string, model durable.ModelRef
 	}
 	key := fmt.Sprintf("decision:v1:%x", sha256.Sum256(data))
 	saved, ok := task.Memos[key]
+	var failure error
 	if !ok {
-		result, err := a.decide(ctx, model, input)
-		if err != nil {
-			return nil, err
+		result, callErr := a.decide(ctx, model, input)
+		if callErr != nil && (result == nil || result.Usage == nil) {
+			return nil, callErr
 		}
-		encoded, err := json.Marshal(result.Answers)
-		if err != nil {
-			return nil, decisionError{err}
+		// An empty string marks a billed failure. Never store provider error text.
+		var encoded []byte
+		if callErr == nil {
+			encoded, err = json.Marshal(result.Answers)
+			if err != nil {
+				return nil, decisionError{err}
+			}
+		} else {
+			failure = callErr
 		}
 		// A concurrent caller may have committed first. Return the winner.
 		saved, err = a.memoCandidate(ctx, key, string(encoded), func(tx durable.Tx) error {
@@ -98,6 +105,12 @@ func (a hookAPI) Decide(ctx context.Context, step string, model durable.ModelRef
 	}
 	var answers map[string]ai.DecisionAnswer
 	encoded, _ := saved.(string)
+	if encoded == "" {
+		if failure != nil {
+			return nil, failure
+		}
+		return nil, errors.New("decision request failed")
+	}
 	if err := json.Unmarshal([]byte(encoded), &answers); err != nil {
 		return nil, decisionError{err}
 	}

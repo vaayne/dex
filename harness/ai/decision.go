@@ -64,6 +64,7 @@ type DecisionResult struct {
 }
 
 // DecideWithUsage makes the same single request as Decide and retains token counts.
+// A failed request can return a non-nil result with reported usage.
 func (p ProviderConfig) DecideWithUsage(ctx context.Context, model string, in DecisionInput) (*DecisionResult, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -114,7 +115,7 @@ func (p ProviderConfig) DecideWithUsage(ctx context.Context, model string, in De
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, decisionHTTPError(provider, resp)
+		return decisionHTTPError(provider, resp)
 	}
 	const maxResponse = 32 << 20
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))

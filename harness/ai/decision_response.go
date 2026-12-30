@@ -27,12 +27,11 @@ func (e *DecisionHTTPError) Error() string {
 	return message
 }
 
-func decisionHTTPError(provider string, resp *http.Response) *DecisionHTTPError {
+func decisionHTTPError(provider string, resp *http.Response) (*DecisionResult, error) {
 	failure := &DecisionHTTPError{StatusCode: resp.StatusCode}
-	if provider != "google" || resp.StatusCode != http.StatusBadRequest {
-		return failure
-	}
+
 	var body struct {
+		Usage jsontext.Value `json:"usage"`
 		Error struct {
 			Code string `json:"code"`
 		} `json:"error"`
@@ -40,13 +39,15 @@ func decisionHTTPError(provider string, resp *http.Response) *DecisionHTTPError 
 	const maxErrorBody = 64 << 10
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody+1))
 	if err != nil || len(data) > maxErrorBody || json.Unmarshal(data, &body) != nil {
-		return failure
+		return nil, failure
 	}
-	switch body.Error.Code {
-	case "safety", "prohibited_content", "blocklist", "image_safety", "content_blocked":
-		failure.SafetyCode = body.Error.Code
+	if provider == "google" && resp.StatusCode == http.StatusBadRequest {
+		switch body.Error.Code {
+		case "safety", "prohibited_content", "blocklist", "image_safety", "content_blocked":
+			failure.SafetyCode = body.Error.Code
+		}
 	}
-	return failure
+	return &DecisionResult{Usage: decisionUsage(body.Usage)}, failure
 }
 
 type decisionWireAnswer struct {
@@ -62,34 +63,35 @@ type decisionWireAnswer struct {
 }
 
 func (in DecisionInput) answers(provider string, data []byte) (*DecisionResult, error) {
-	var usage jsontext.Value
+	var envelope struct {
+		Usage   jsontext.Value `json:"usage"`
+		Answers jsontext.Value `json:"answers"`
+	}
+	if err := json.Unmarshal(data, &envelope); err != nil {
+		return nil, err
+	}
+	answers, err := in.decodeAnswers(provider, envelope.Answers)
+	return &DecisionResult{Answers: answers, Usage: decisionUsage(envelope.Usage)}, err
+}
+
+func (in DecisionInput) decodeAnswers(provider string, data jsontext.Value) (map[string]DecisionAnswer, error) {
 	openAI := provider == "openai"
 	named := map[string]decisionWireAnswer{}
 	if openAI {
-		var res struct {
-			Usage   jsontext.Value       `json:"usage"`
-			Answers []decisionWireAnswer `json:"answers"`
-		}
-		if err := json.Unmarshal(data, &res); err != nil {
+		var ordered []decisionWireAnswer
+		if err := json.Unmarshal(data, &ordered); err != nil {
 			return nil, err
 		}
-		usage = res.Usage
-		for _, a := range res.Answers {
+		for _, a := range ordered {
 			if _, ok := named[a.Name]; ok {
 				return nil, errors.New("duplicate decision answer")
 			}
 			named[a.Name] = a
 		}
 	} else {
-		var res struct {
-			Usage   jsontext.Value                `json:"usage"`
-			Answers map[string]decisionWireAnswer `json:"answers"`
-		}
-		if err := json.Unmarshal(data, &res); err != nil {
+		if err := json.Unmarshal(data, &named); err != nil {
 			return nil, err
 		}
-		usage = res.Usage
-		named = res.Answers
 	}
 	if len(named) != len(in.Questions) {
 		return nil, errors.New("unexpected decision answer count")
@@ -118,7 +120,7 @@ func (in DecisionInput) answers(provider string, data []byte) (*DecisionResult, 
 		}
 		out[name] = answer
 	}
-	return &DecisionResult{Answers: out, Usage: decisionUsage(usage)}, nil
+	return out, nil
 }
 
 // Cache counts are part of input_tokens. Omit malformed optional usage instead
