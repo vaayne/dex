@@ -1,4 +1,12 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useQuery } from "@tanstack/react-query";
 import { listWorkSessionsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { refreshRunningSessions } from "../lib/sessions";
@@ -7,7 +15,8 @@ import { initialWork } from "../lib/session-rail";
 // Keep navigation choices across Bot and Board routes within this signed-in shell.
 function useWorkState() {
   const [filter, setFilter] = useState(initialWork);
-  const boardScroll = useRef(0);
+  const phoneScroll = useRef(new Map<string, number>());
+  const [boardCompleted, setBoardCompleted] = useState<Record<string, boolean>>({});
   const scroll = useRef(0);
   const [drawerReturn, setDrawerReturn] = useState<string | null>(null);
   const [fullBoardReturn, setFullBoardReturn] = useState<{ href: string; drawer: boolean } | null>(null);
@@ -23,7 +32,9 @@ function useWorkState() {
   return {
     filter,
     setFilter,
-    boardScroll,
+    phoneScroll,
+    boardCompleted,
+    setBoardCompleted,
     scroll,
     saveScroll,
     drawer,
@@ -46,6 +57,44 @@ export function WorkProvider({ children }: { children: ReactNode }) {
   const value = useWorkState();
 
   return <WorkContext.Provider value={value}>{children}</WorkContext.Provider>;
+}
+
+// The native tab bar can shrink the viewport after the list mounts. The browser
+// clamps the saved offset until the bottom inset and the rows are both present.
+export function usePhoneListScroll(key?: string) {
+  const positions = useContext(WorkContext)?.phoneScroll;
+  const content = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const list = content.current;
+    const pane = list?.parentElement;
+
+    if (!key || !positions || !pane || !list) return;
+
+    const saved = positions.current;
+    const top = saved.get(key) ?? 0;
+    pane.scrollTop = top;
+
+    const observer = new ResizeObserver(() => {
+      pane.scrollTop = top;
+
+      if (pane.scrollTop >= top - 1) observer.disconnect();
+    });
+
+    if (pane.scrollTop < top - 1) {
+      observer.observe(pane);
+      observer.observe(list);
+    }
+
+    return () => {
+      observer.disconnect();
+
+      if (pane.scrollTop) saved.set(key, pane.scrollTop);
+      else saved.delete(key);
+    };
+  }, [key, positions]);
+
+  return content;
 }
 
 export function useWorkQuery(enabled: boolean) {
