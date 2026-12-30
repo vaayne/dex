@@ -54,6 +54,8 @@ type Input struct {
 	Enabled         bool          `json:"enabled"`
 	// An empty selection inherits the Project workdir or uses Local. Bound schedules use their target Session.
 	RunnerID string `json:"runnerId"`
+	// The directory picker supplies a precondition, never a Runner selection.
+	ExpectedEffectiveRunnerID string `json:"expectedEffectiveRunnerId,omitempty"`
 }
 
 // Automation is an automation with its next times and its last run.
@@ -350,6 +352,9 @@ func (s *Service) checkedLocation(ctx context.Context, botID string, in Input, s
 		return "", "", err
 	}
 	id = cmp.Or(id, runner.LocalID)
+	if in.ExpectedEffectiveRunnerID != "" && id != in.ExpectedEffectiveRunnerID {
+		return "", "", fmt.Errorf("%w: the Runner changed. Reopen the location and try again", engine.ErrBusy)
+	}
 	// An offline Runner must not block an edit of unrelated fields.
 	if in.Cwd == saved.Cwd && id == saved.RunnerID {
 		return id, in.Cwd, nil

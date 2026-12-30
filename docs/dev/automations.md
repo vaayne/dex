@@ -54,6 +54,9 @@ For `new` and `reuse`, omit both `runnerId` and `cwd` to inherit the Project
 workdir at dispatch. If the Project has no workdir, Dex uses Local.
 If you set only `cwd`, Dex saves the Runner that checked the directory on
 creation or update. A later change to the Project cannot move that path.
+The Web form sends the inherited Runner as `expectedEffectiveRunnerId` when
+you select a directory. If that Runner changed, Dex returns `409` before it
+checks the path. This check does not grant permission to select Outbound.
 An explicit Runner with an empty `cwd` selects its Bot workspace. The
 `automation_create` tool copies the calling Session's saved location when
 both fields are absent. This includes a saved Outbound location after migration.

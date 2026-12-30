@@ -2932,6 +2932,62 @@ export type MonitorList = {
     monitors: Array<Monitor>;
 };
 
+export type AutomationInputWritable = {
+    /**
+     * Reject a directory with HTTP 409 if the Runner changed after browsing.
+     */
+    expectedEffectiveRunnerId?: string;
+    projectId?: string;
+    name: string;
+    prompt: string;
+    /**
+     * Existing absolute directory on the selected Runner. "~" is the home of that Runner. An empty path uses the inherited directory or the Bot workspace. A bound schedule uses its target Session.
+     */
+    cwd?: string;
+    schedule: Schedule;
+    timeZone: string;
+    /**
+     * New starts a new session each run. Reuse uses one dedicated session. Session sends a follow-up to an existing session and uses its Runner and directory.
+     */
+    session: 'new' | 'reuse' | 'session';
+    /**
+     * Required in session mode. Absent if the saved target was deleted.
+     */
+    targetSessionId?: number;
+    enabled: boolean;
+    /**
+     * For new and reuse, omit both runnerId and cwd to inherit the Project workdir at run time. Without a Project workdir, the default is Local. If only cwd is set, Dex saves the Runner that checked that directory when you create or update the schedule. Explicit selections allow Local or SSH only. The automation_create tool can copy the calling Session location, including Outbound, when it omits both runnerId and cwd. A bound schedule always uses its target Session. A removed Runner skips the run. An update can keep the saved ID. A different Runner starts a new dedicated Session and preserves prior history.
+     *
+     */
+    runnerId?: string;
+    /**
+     * Omit on update to retain the current route. New automations default to none.
+     */
+    notification?: {
+        mode: 'none' | 'default' | 'target';
+        /**
+         * An authorized target owned by this bot.
+         */
+        targetId?: string;
+    };
+};
+
+export type AutomationWritable = AutomationInputWritable & {
+    id: string;
+    botId: string;
+    /**
+     * At most 3 times; empty when disabled or done.
+     */
+    nextRuns: Array<number>;
+    lastRun?: AutomationRun;
+    createdAt: number;
+    updatedAt: number;
+};
+
+export type AutomationListWritable = {
+    automations: Array<AutomationWritable>;
+};
+
 export type BotWritable = {
     /**
      * The bot name. Trim spaces before validation.
@@ -8857,7 +8913,7 @@ export type ListAutomationsResponses = {
 export type ListAutomationsResponse = ListAutomationsResponses[keyof ListAutomationsResponses];
 
 export type CreateAutomationData = {
-    body: AutomationInput;
+    body: AutomationInputWritable;
     path: {
         botId: string;
     };
@@ -8976,7 +9032,7 @@ export type GetAutomationResponses = {
 export type GetAutomationResponse = GetAutomationResponses[keyof GetAutomationResponses];
 
 export type UpdateAutomationData = {
-    body: AutomationInput;
+    body: AutomationInputWritable;
     path: {
         botId: string;
         automationId: string;

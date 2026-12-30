@@ -5319,6 +5319,10 @@ components:
       type: object
       required: [name, prompt, schedule, timeZone, session, enabled]
       properties:
+        expectedEffectiveRunnerId:
+          type: string
+          writeOnly: true
+          description: Reject a directory with HTTP 409 if the Runner changed after browsing.
         projectId: { type: string }
         name: { type: string, minLength: 1, maxLength: 100 }
         prompt: { type: string, minLength: 1, maxLength: 32000 }

@@ -122,8 +122,15 @@ test("Global automation uses the project Runner and clears the directory on proj
   await mkdir(dir);
   const listings: (string | null)[] = [];
   const directories = "**/api/directories**";
+  const schedules = "**/api/bots/default/automations";
+  let request: unknown;
 
   try {
+    await browser.route(schedules, (route) => {
+      if (route.request.method === "POST") request = JSON.parse(route.request.postData ?? "{}");
+
+      return route.continue();
+    });
     await browser.route(directories, (route) => {
       listings.push(new URL(route.request.url).searchParams.get("runnerId"));
 
@@ -171,8 +178,10 @@ test("Global automation uses the project Runner and clears the directory on proj
       throwOnError: true,
     });
 
+    await expect(request).toMatchObject({ runnerId: "", expectedEffectiveRunnerId: remote.id, cwd: dir });
     await expect(data.automations[0]).toMatchObject({ projectId: atlas.id, runnerId: remote.id, cwd: dir });
   } finally {
+    await browser.unroute(schedules);
     await browser.unroute(directories);
     await rm(dir, { recursive: true, force: true });
   }

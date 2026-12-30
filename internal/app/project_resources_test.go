@@ -65,12 +65,12 @@ func TestUserSchedulesProjectResources(t *testing.T) {
 func TestUserBindsProjectScheduleOnlyToSameBotAndProject(t *testing.T) {
 	t.Parallel()
 	d := startDex(t, t.TempDir(), "")
-	d.setModel(t, "echo")
+	d.setModel(t, "tool")
 	var p, other bot.Project
 	d.must(t, "POST", "/api/projects", map[string]string{"name": "Atlas"}, &p, 201)
 	d.must(t, "POST", "/api/projects", map[string]string{"name": "Other"}, &other, 201)
 	const path = "/api/bots/coordinator/automations"
-	body := boundRoutine(p.MainSessionID, "check")
+	body := boundRoutine(p.MainSessionID, `automation_report {"outcome":"unchanged","summary":"Main checked"}`)
 	d.must(t, "POST", path, body, nil, 400)
 	body["projectId"] = other.ID
 	d.must(t, "POST", path, body, nil, 400)
@@ -88,14 +88,14 @@ func TestUserBindsProjectScheduleOnlyToSameBotAndProject(t *testing.T) {
 		}
 		eventually(t, "bound run settled", func() (bool, any) {
 			var history struct {
-				Runs []runInfo `json:"runs"`
+				Runs []routineRun `json:"runs"`
 			}
 			d.must(t, "GET", path+"/"+a.ID+"/runs", nil, &history)
-			return len(history.Runs) > 0 && history.Runs[0].ID == run.ID && history.Runs[0].Status != "running", history
+			return len(history.Runs) > 0 && history.Runs[0].ID == run.ID && history.Runs[0].Status == "done" && history.Runs[0].Outcome == "unchanged" && history.Runs[0].SessionID == p.MainSessionID, history
 		})
 	}
-	main.send("still here")
-	main.watch().until(t, "project Main after two runs", answered("echo: still here"))
+	main.send("automation_list {}")
+	main.watch().until(t, "project Main after two runs", answeredWith(a.ID))
 	body = boundRoutine(d.mainSession(t), "check")
 	body["projectId"] = p.ID
 	d.must(t, "POST", routinesPath, body, nil, 400)
@@ -166,5 +166,35 @@ func TestUserPinsAutomationDirectoryToCheckedProjectRunner(t *testing.T) {
 				settledRoutine(t, d, a.ID, run.ID)
 			}
 		})
+	}
+}
+
+func TestUserSavesAutomationDirectoryOnInheritedOutboundRunner(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	m := enrollMachine(t, d)
+	m.connect(d)
+	setMachineModel(t, d, "bash")
+	var p bot.Project
+	d.must(t, "POST", "/api/projects", map[string]any{"name": "Remote", "workdir": bot.Workdir{RunnerID: m.envID}}, &p, 201)
+	// Given a directory visible to both test machines, the project determines where to check it.
+	dir := t.TempDir()
+	body := map[string]any{"projectId": p.ID, "name": "Report", "prompt": "pwd", "schedule": map[string]any{"kind": "every", "minutes": 5}, "timeZone": "UTC", "session": "new", "enabled": false, "cwd": dir, "runnerId": m.envID}
+	d.must(t, "POST", routinesPath, body, nil, 400)
+	body["runnerId"] = ""
+	body["expectedEffectiveRunnerId"] = m.envID
+	var saved routineRunner
+	d.must(t, "POST", routinesPath, body, &saved, 201)
+	if saved.RunnerID != m.envID || saved.Cwd != dir {
+		t.Fatalf("saved=%+v", saved)
+	}
+	// When the Project changes after browsing, reject stale creation and edits.
+	d.must(t, "PATCH", "/api/projects/"+p.ID, map[string]any{"workdir": bot.Workdir{RunnerID: "local"}}, nil)
+	d.must(t, "POST", routinesPath, body, nil, 409)
+	d.must(t, "PUT", routinesPath+"/"+saved.ID, body, nil, 409)
+	var after routineRunner
+	d.must(t, "GET", routinesPath+"/"+saved.ID, nil, &after)
+	if after != saved {
+		t.Fatalf("changed location: %+v", after)
 	}
 }

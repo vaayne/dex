@@ -60,8 +60,13 @@ export function AutomationDialog({
   const formId = useId();
   const browserZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
   const [name, setName] = useState(existing?.name ?? "");
-  const [cwd, setCwd] = useState(existing?.cwd ?? "");
-  const [runnerId, setRunnerId] = useState(existing?.runnerId ?? "");
+
+  const [{ cwd, runnerId, expectedEffectiveRunnerId }, setLocation] = useState({
+    cwd: existing?.cwd ?? "",
+    runnerId: existing?.runnerId ?? "",
+    expectedEffectiveRunnerId: "",
+  });
+
   const [prompt, setPrompt] = useState(existing?.prompt ?? "");
   const [kind, setKind] = useState<Schedule["kind"]>(existing?.schedule.kind ?? "daily");
   const [minutes, setMinutes] = useState(existing?.schedule.minutes ?? 30);
@@ -86,7 +91,8 @@ export function AutomationDialog({
   const project = projects.data?.projects.find((item) => item.id === projectId);
   const projectWorkdir = project?.workdir;
   const runners = useQuery({ ...listBotRunnersOptions({ path: { botId } }), enabled: !bound });
-  const effectiveRunner = runnerId || projectWorkdir?.runnerId || "local";
+  const defaultRunner = projectWorkdir?.runnerId || "local";
+  const effectiveRunner = runnerId || expectedEffectiveRunnerId || defaultRunner;
   const effectivePath = cwd || (!runnerId && projectWorkdir?.path) || "Bot workspace";
   const locationReady = !projectId || !!project;
 
@@ -201,6 +207,7 @@ export function AutomationDialog({
             prompt: prompt.trim(),
             cwd: bound ? undefined : cwd.trim(),
             runnerId: bound ? undefined : runnerId,
+            expectedEffectiveRunnerId: bound ? undefined : expectedEffectiveRunnerId || undefined,
             targetSessionId: bound ? targetId : undefined,
             schedule,
             timeZone,
@@ -224,8 +231,7 @@ export function AutomationDialog({
                   value={botId}
                   onChange={(e) => {
                     setSelectedBotId(e.target.value);
-                    setRunnerId("");
-                    setCwd("");
+                    setLocation({ runnerId: "", cwd: "", expectedEffectiveRunnerId: "" });
                     setTargetId(0);
                     setNotification("default");
                   }}
@@ -245,8 +251,7 @@ export function AutomationDialog({
             value={projectId}
             onChange={(value) => {
               setProjectId(value);
-              setRunnerId("");
-              setCwd("");
+              setLocation({ runnerId: "", cwd: "", expectedEffectiveRunnerId: "" });
               setTargetId(0);
             }}
           />
@@ -297,10 +302,13 @@ export function AutomationDialog({
                   projectWorkdir={projectWorkdir}
                   providerId={owner.data.provider}
                   botId={botId}
-                  workdir={{ runnerId, path: cwd }}
+                  workdir={{ runnerId, path: !runnerId && effectiveRunner !== defaultRunner ? "" : cwd }}
                   onSave={async (next) => {
-                    setRunnerId(next.runnerId || (next.path ? projectWorkdir?.runnerId || "local" : ""));
-                    setCwd(next.path);
+                    setLocation({
+                      runnerId: next.runnerId,
+                      cwd: next.path,
+                      expectedEffectiveRunnerId: !next.runnerId && next.path ? defaultRunner : "",
+                    });
                   }}
                   onClose={() => setEditingLocation(false)}
                 />
