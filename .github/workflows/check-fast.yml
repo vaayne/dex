@@ -27,7 +27,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: jdx/mise-action@v5.7.0
+      - uses: jdx/mise-action@v5.7.1
         with:
           install: true
           cache: true
@@ -46,7 +46,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: jdx/mise-action@v5.7.0
+      - uses: jdx/mise-action@v5.7.1
         with:
           install: true
           cache: true
@@ -72,7 +72,7 @@ jobs:
           date -u +week=%G-%V >> "$GITHUB_OUTPUT"
         shell: bash
       - if: steps.paths.outputs.ui == 'true'
-        uses: jdx/mise-action@v5.7.0
+        uses: jdx/mise-action@v5.7.1
         with:
           install: true
           cache: true
@@ -97,7 +97,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: jdx/mise-action@v5.7.0
+      - uses: jdx/mise-action@v5.7.1
         with:
           install: false
       - run: mise exec bun -- .mise/scripts/check-native-colors
@@ -131,7 +131,7 @@ jobs:
             ~/.cache/golangci-lint
           key: &go-key check-go-${{ matrix.mode }}-${{ runner.os }}-${{ hashFiles('mise.toml', 'go.mod', 'go.sum', '.golangci.yml') }}-${{ steps.paths.outputs.week }}
       - if: &run-go steps.paths.outputs.go == 'true' && steps.seed.outputs.cache-hit != 'true'
-        uses: jdx/mise-action@v5.7.0
+        uses: jdx/mise-action@v5.7.1
         with:
           install: true
           cache: true
