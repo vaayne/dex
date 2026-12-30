@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	filippo.io/age v1.4.0
-	github.com/MoeForge/moejs v0.2.0-alpha.5
+	github.com/MoeForge/moejs v0.2.0-alpha.7
 	github.com/QuantumNous/new-api/relaykit v0.3.9
 	github.com/aws/aws-sdk-go-v2 v1.51.2
 	github.com/aws/smithy-go v1.32.1
