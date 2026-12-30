@@ -13,6 +13,7 @@ import { Button } from "./ui/button";
 export function QuickAddTask({
   projectId,
   bot,
+  requireTarget = false,
   bots,
   selectionActive = false,
   withDialog = false,
@@ -21,6 +22,7 @@ export function QuickAddTask({
 }: {
   projectId?: string;
   bot?: string;
+  requireTarget?: boolean;
   bots: Bot[];
   selectionActive?: boolean;
   withDialog?: boolean;
@@ -32,7 +34,10 @@ export function QuickAddTask({
   const [dialog, setDialog] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const client = useQueryClient();
-  const assigneeBotId = selected || bots.find((item) => item.id === bot)?.id || bots[0]?.id || "";
+
+  const assigneeBotId = requireTarget
+    ? (bots.find((item) => item.id === (selected || bot))?.id ?? "")
+    : selected || bots.find((item) => item.id === bot)?.id || bots[0]?.id || "";
 
   const create = useMutation({
     mutationFn: (body: TaskCreate) => createTask({ body, throwOnError: true }),
@@ -96,7 +101,7 @@ export function QuickAddTask({
             onChange={(event) => setTitle(event.target.value)}
             className="h-8 dex-touch-row dex-touch:min-h-dex-target min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground"
           />
-          {bots.length > 1 ? (
+          {bots.length > 1 || (!assigneeBotId && requireTarget) ? (
             <select
               aria-label="Assignee Bot"
               value={assigneeBotId}
@@ -104,6 +109,11 @@ export function QuickAddTask({
               onChange={(event) => setSelected(event.target.value)}
               className="h-8 dex-touch-row dex-touch:min-h-dex-target max-w-36 shrink-0 truncate rounded-dex-row border border-input bg-background px-2 text-xs text-muted-foreground transition-colors outline-none hover:border-ring/50 hover:text-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
             >
+              {!assigneeBotId ? (
+                <option value="" disabled>
+                  Choose Bot
+                </option>
+              ) : null}
               {bots.map((choice) => (
                 <option key={choice.id} value={choice.id}>
                   {choice.name}

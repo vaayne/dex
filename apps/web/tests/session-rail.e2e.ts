@@ -146,7 +146,8 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
   expect(geometry.overflow).toBeLessThanOrEqual(0);
 
   // Other browser tests can add five newer rows while this test runs.
-  await rail.getByRole("combobox").selectOption({ value: bot.id });
+  await rail.getByRole("button", "Search Board").click();
+  await rail.getByRole("searchbox").fill(bot.name);
   await expect(inRail('a[href="/b/' + bot.id + '"]')).toHaveCount(0);
   await expect(inRail('[aria-current="page"]')).toHaveCount(0);
   const alphaLink = inRail(`a[href="/b/${bot.id}/s/${alpha.id}"]`);
@@ -250,7 +251,7 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
   const drawer = screen.getByRole("dialog", "Board");
 
   await expect(drawer).toBeVisible();
-  await rail.getByRole("combobox").selectOption({ value: bot.id });
+  await expect(rail.getByRole("combobox")).toHaveCount(0);
   await rail.getByRole("button", "Search Board").click();
   await rail.getByRole("searchbox").fill("Rail alpha");
   await expect(alphaLink).toBeVisible();
@@ -483,7 +484,8 @@ test("session rail switches in place with child Sessions, unread and running sta
     const betaLink = inRail(`a[href="/b/${bot.id}/s/${beta.id}"]`);
     const unreadLink = inRail(`a[href="/b/${bot.id}/s/${unread.id}"]`);
     const runningLink = inRail(`a[href="/b/${bot.id}/s/${running.id}"]`);
-    await rail.getByRole("combobox").selectOption({ value: bot.id });
+    await rail.getByRole("button", "Search Board").click();
+    await rail.getByRole("searchbox").fill(bot.name);
 
     await expect(rail).toBeVisible();
     await expect(alphaLink).toBeVisible();
@@ -643,32 +645,36 @@ test("the rail scrolls a long list and keeps scroll position across switches", a
 
   await expect(rail).toBeVisible();
   await expect(screen.getByRole("textbox", `Message ${bot.name}`, { exact: true })).toBeFocused();
-  await rail.getByRole("combobox").selectOption({ value: bot.id });
-  await expect(inRail("[data-rail-row]")).toHaveCount(5);
+  const recent = inRail(':is(section[aria-label="Recent"], section[aria-label="Unread"]) [data-rail-row]');
+  await expect(recent).toHaveCount(5);
   await rail.getByRole("button", "Search Board").click();
   const search = rail.getByRole("searchbox");
   await search.fill(prefix + " match");
-  await expect(inRail("[data-rail-row]")).toHaveCount(6);
+  await expect(recent).toHaveCount(6);
   await expect(rail.getByRole("button", /^Show more/)).toHaveCount(0);
   await search.fill("");
-  await expect(inRail("[data-rail-row]")).toHaveCount(5);
+  await expect(recent).toHaveCount(5);
   await rail.getByRole("button", /^Show more/).click();
-  await expect(inRail("[data-rail-row]")).toHaveCount(30);
+  await expect(recent).toHaveCount(30);
   await search.fill(prefix + " match");
   await expect(rail.getByRole("button", "Show less")).toHaveCount(0);
   await search.fill("");
-  await expect(inRail("[data-rail-row]")).toHaveCount(30);
+  await expect(recent).toHaveCount(30);
 
   // Activity outside the loaded prefix must move into it before the next page.
   const newer = await seedSession(client, bot.id, prefix + " new");
   await expect(inRail(`a[href="/b/${bot.id}/s/${newer.id}"]`)).toBeVisible();
   await rail.getByRole("button", /^Show more/).click();
+  await search.fill(prefix);
   await expect(inRail('a[href^="/b/' + bot.id + '/s/"]')).toHaveCount(57);
   await expect(inRail(`a[href="/b/${bot.id}/s/${seeded[0].id}"]`)).toHaveCount(1);
+  await search.fill("");
   await rail.getByRole("button", "Show less").click();
-  await expect(inRail("[data-rail-row]")).toHaveCount(5);
+  await expect(recent).toHaveCount(5);
   await rail.getByRole("button", /^Show more/).click();
-  await expect(inRail("[data-rail-row]")).toHaveCount(30);
+  await expect(recent).toHaveCount(30);
+  await search.fill(prefix);
+  await expect(recent).toHaveCount(57);
 
   // Settle unread state so every row keeps the quiet single-line height.
   const markAll = rail.getByRole("button", /^Mark this page as read/);
@@ -679,7 +685,7 @@ test("the rail scrolls a long list and keeps scroll position across switches", a
   }
 
   await expect(inRail('section[aria-label="Unread"]')).toHaveCount(0);
-  await expect(inRail('section[aria-label="Recent"] [data-rail-row]')).toHaveCount(30);
+  await expect(inRail('section[aria-label="Recent"] [data-rail-row]')).toHaveCount(57);
 
   const dimensions = await scrollerState();
 
@@ -734,7 +740,8 @@ test("retries a dropped message across a rail switch with the same ID and clears
 
   try {
     await app.open(main);
-    await browser.locator(railSelector).getByRole("combobox").selectOption({ value: bot.id });
+    await browser.locator(railSelector).getByRole("button", "Search Board").click();
+    await browser.locator(railSelector).getByRole("searchbox").fill(bot.name);
     const inRail = (selector: string) => browser.locator(`${railSelector} ${selector}`);
     const composer = () => screen.getByRole("textbox", `Message ${bot.name}`, { exact: true });
 
@@ -830,7 +837,8 @@ test("keeps a retried attachment draft across a rail switch and uses a new ID af
 
   try {
     await app.open(main);
-    await browser.locator(railSelector).getByRole("combobox").selectOption({ value: bot.id });
+    await browser.locator(railSelector).getByRole("button", "Search Board").click();
+    await browser.locator(railSelector).getByRole("searchbox").fill(bot.name);
     const inRail = (selector: string) => browser.locator(`${railSelector} ${selector}`);
     const composer = () => screen.getByRole("textbox", `Message ${bot.name}`, { exact: true });
 
@@ -910,7 +918,8 @@ test("a late send result does not overwrite a newer draft", async ({ app, browse
 
   try {
     await app.open(main);
-    await browser.locator(railSelector).getByRole("combobox").selectOption({ value: bot.id });
+    await browser.locator(railSelector).getByRole("button", "Search Board").click();
+    await browser.locator(railSelector).getByRole("searchbox").fill(bot.name);
     const inRail = (selector: string) => browser.locator(`${railSelector} ${selector}`);
     const composer = () => screen.getByRole("textbox", `Message ${bot.name}`, { exact: true });
 
@@ -1011,7 +1020,8 @@ test("a late success keeps a newer failed draft's attachment and retry identity"
 
   try {
     await app.open(main);
-    await browser.locator(railSelector).getByRole("combobox").selectOption({ value: bot.id });
+    await browser.locator(railSelector).getByRole("button", "Search Board").click();
+    await browser.locator(railSelector).getByRole("searchbox").fill(bot.name);
     const inRail = (selector: string) => browser.locator(`${railSelector} ${selector}`);
     const composer = () => screen.getByRole("textbox", `Message ${bot.name}`, { exact: true });
 
@@ -1147,7 +1157,8 @@ test("a late failure does not restore old text over a newer successful send", as
 
   try {
     await app.open(main);
-    await browser.locator(railSelector).getByRole("combobox").selectOption({ value: bot.id });
+    await browser.locator(railSelector).getByRole("button", "Search Board").click();
+    await browser.locator(railSelector).getByRole("searchbox").fill(bot.name);
     const inRail = (selector: string) => browser.locator(`${railSelector} ${selector}`);
     const composer = () => screen.getByRole("textbox", `Message ${bot.name}`, { exact: true });
 
@@ -1234,12 +1245,11 @@ test("Work keeps both Bots visible across navigation and excludes Main", async (
   await expect(link(a.id, first.id)).toBeVisible();
   await expect(link(b.id, second.id)).toBeVisible();
   const rail = browser.locator(railSelector);
-  const filter = rail.getByRole("combobox");
-  await filter.selectOption({ value: b.id });
+  await rail.getByRole("searchbox").fill("Implement work " + tag);
   await expect(link(a.id, first.id)).toHaveCount(0);
   await rail.getByRole("button", /^Mark this page as read/).click();
   await expect(link(b.id, second.id)).not.toHaveAttribute("aria-label", /Unread/);
-  await filter.selectOption({ value: "" });
+  await rail.getByRole("searchbox").fill(tag);
   await expect(link(a.id, first.id)).toHaveAttribute("aria-label", /Unread/);
   await rail.getByRole("button", "Pin Implement work " + tag).click();
   await browser.keyboard.press("Meta+Alt+1");
@@ -1249,7 +1259,7 @@ test("Work keeps both Bots visible across navigation and excludes Main", async (
   await link(a.id, first.id).click();
   await expect(browser).toHaveURL(`/b/${a.id}/s/${first.id}`);
   await rail.getByRole("searchbox").fill("");
-  await expect(rail.getByRole("combobox")).toHaveValue("");
+  await expect(rail.getByRole("combobox")).toHaveCount(0);
   await expect(
     browser.locator(`${railSelector} a[href="/b/${a.id}"], ${railSelector} a[href="/b/${b.id}"]`),
   ).toHaveCount(1);
@@ -1272,7 +1282,6 @@ test("Board shows one Task after delivery stops and after completion", async ({ 
   async function checkDelivery() {
     await app.open(`/b/${bot.id}`);
     const rail = browser.locator(railSelector);
-    await rail.getByRole("combobox").selectOption({ value: bot.id });
     await rail.getByRole("button", "Search Board").click();
     await rail.getByRole("searchbox").fill(task.key);
     await expect(browser.locator(`${railSelector} [data-rail-key="${task.key}"]`)).toHaveCount(1);
@@ -1394,6 +1403,12 @@ test("phone Chat opens shared Board sheet from More, disables header Bot link, a
 
     // Phone Chat header Bot name/avatar has no settings link and clicking it does not navigate;
     // Bot settings remain reachable via More -> Settings (Bot settings).
+    await browser.addInitScript(() => {
+      const matchMedia = window.matchMedia.bind(window);
+
+      window.matchMedia = (query) =>
+        matchMedia(query.replace("(pointer: coarse)", "all").replace("(pointer: fine)", "not all"));
+    });
     await browser.setViewport({ width: 390, height: 844 });
     await app.open(`/b/${bot.id}`);
     await expect(screen.getByRole("link", `Bot settings for ${bot.name}`)).toHaveCount(0);
@@ -1405,8 +1420,7 @@ test("phone Chat opens shared Board sheet from More, disables header Bot link, a
     await screen.getByRole("link", "Back").click();
     await expect(browser).toHaveURL(`/b/${bot.id}`);
 
-    // Phone Board sheet reuses the exact same SessionRail as desktop (single Bot filter, search,
-    // child expansion, actions), preserves draft, and restores focus to More on close.
+    // The phone sheet keeps its Bot filter and restores focus to More on close.
     const composer = screen.getByRole("textbox", `Message ${bot.name}`, { exact: true });
     await composer.fill("Keep phone draft intact");
 

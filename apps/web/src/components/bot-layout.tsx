@@ -69,7 +69,7 @@ import { effectiveSessionRunner } from "../lib/workdir";
 import { BotAvatar } from "./bot-avatar";
 import { useApp } from "../lib/app-state";
 import { instructionsDirty } from "../lib/instructions";
-import { useNativeBackOverlay } from "../lib/native-host";
+import { useHostCapabilities, useNativeBackOverlay } from "../lib/native-host";
 import { useNavigation } from "../lib/navigation-model";
 import { Failure, Loading } from "./feedback";
 import { InPaneContext, MainPane, MenuButton, MobileBackLink, ShellContext } from "./page";
@@ -450,12 +450,23 @@ function BotPane({
     [boardAttentionQuery.data?.taskAttention],
   );
 
-  const { options: workOptions, page, loading, error, refetch } = useWorkQuery(isChat && sessionsShown);
+  const host = useHostCapabilities();
+  const desktop = host.shell === "mac" || (host.shell === "web" && !host.touch);
+
+  const {
+    options: workOptions,
+    chatBot,
+    page,
+    loading,
+    error,
+    refetch,
+  } = useWorkQuery(isChat && sessionsShown, desktop);
 
   const view = useMemo(() => workView(bots, page, now), [bots, page, now]);
   const sessionShortcuts = view.shortcuts;
 
   const railProps = {
+    chatBot,
     view,
     bots,
     botId,

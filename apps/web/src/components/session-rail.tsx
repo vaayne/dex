@@ -56,6 +56,7 @@ type SessionRailProps = {
   resize?: { max: number; onCollapse: () => void };
   onNavigate?: () => void;
   botId: string;
+  chatBot: string | undefined;
   full?: boolean;
   footer?: React.ReactNode;
   bots: WorkBot[];
@@ -88,6 +89,7 @@ export function SessionRail({
   resize,
   onNavigate,
   botId,
+  chatBot,
   bots,
   currentSessionId,
   view,
@@ -134,7 +136,7 @@ export function SessionRail({
   }, [open, searchOpen, searchRequest, consumedSearchRef]);
   const summary = useQuery({ ...boardAttentionOptions(), enabled: open });
   const held = useQuery({ ...heldEventsOptions(), enabled: open });
-  const items = attentionItems(summary.data, held.data, filter.bot);
+  const items = attentionItems(summary.data, held.data, chatBot);
   const controlsError = summary.error ?? held.error;
   const term = filter.query.trim().toLowerCase();
   const setup = filter.unreadOnly ? [] : items.setup.filter((item) => item.name.toLowerCase().includes(term));
@@ -151,7 +153,8 @@ export function SessionRail({
   const width = resize ? Math.min(preferredWidth, resize.max) : undefined;
   const [add, setAdd] = useState(false);
   const [taskForm, setTaskForm] = useState(false);
-  const target = bots.find((b) => b.id === (filter.bot || botId)) ?? bots[0];
+  const desktop = chatBot === undefined;
+  const target = bots.find((b) => b.id === (chatBot || botId)) ?? (desktop ? undefined : bots[0]);
 
   const newSession = useNewSession((targetBotId, id) => {
     setAdd(false);
@@ -520,22 +523,24 @@ export function SessionRail({
           <h2 className="shrink-0 font-display text-xl font-semibold">Board</h2>
         )}
         <div className="ml-auto flex min-w-0 items-center gap-0.5">
-          <select
-            aria-label="Filter Board by Bot"
-            className={cn(
-              fieldClass,
-              "h-7 min-w-16 max-w-24 shrink rounded-dex-field px-1.5 text-xs max-sm:h-11 pointer-coarse:h-11",
-            )}
-            value={filter.bot}
-            onChange={(event) => setFilter({ ...filter, bot: event.target.value, limit: 5 })}
-          >
-            <option value="">All bots</option>
-            {bots.map((bot) => (
-              <option key={bot.id} value={bot.id}>
-                {bot.name}
-              </option>
-            ))}
-          </select>
+          {!desktop ? (
+            <select
+              aria-label="Filter Board by Bot"
+              className={cn(
+                fieldClass,
+                "h-7 min-w-16 max-w-24 shrink rounded-dex-field px-1.5 text-xs max-sm:h-11 pointer-coarse:h-11",
+              )}
+              value={chatBot}
+              onChange={(event) => setFilter({ ...filter, bot: event.target.value, limit: 5 })}
+            >
+              <option value="">All bots</option>
+              {bots.map((bot) => (
+                <option key={bot.id} value={bot.id}>
+                  {bot.name}
+                </option>
+              ))}
+            </select>
+          ) : null}
           <Button
             ref={searchButton}
             type="button"
@@ -587,6 +592,7 @@ export function SessionRail({
             }}
           >
             <PopoverTrigger
+              disabled={desktop && !target}
               render={
                 <Button
                   variant="ghost"
@@ -600,9 +606,11 @@ export function SessionRail({
             </PopoverTrigger>
             {add ? (
               <PopoverContent align="end" className="w-84 max-w-[94vw] p-2">
-                {taskForm ? (
+                {taskForm && (!desktop || target) ? (
                   <QuickAddTask
+                    key={desktop ? target?.id : undefined}
                     bot={target?.id}
+                    requireTarget={desktop}
                     bots={bots}
                     selectionActive
                     onCreated={() => setAdd(false)}
@@ -612,6 +620,7 @@ export function SessionRail({
                     <Button
                       variant="ghost"
                       className="w-full justify-start"
+                      disabled={desktop && !target}
                       onClick={() => setTaskForm(true)}
                     >
                       New task
@@ -728,7 +737,7 @@ export function SessionRail({
         >
           {target &&
           target.id !== "coordinator" &&
-          ((botId && currentSessionId !== undefined) || (filter.bot && filter.bot !== botId)) ? (
+          ((botId && currentSessionId !== undefined) || (chatBot && chatBot !== botId)) ? (
             <Link
               to="/b/$botId"
               params={{ botId: target.id }}
@@ -776,7 +785,7 @@ export function SessionRail({
           !summary.isPending &&
           !held.isPending ? (
             <p className="p-4 text-center text-sm text-muted-foreground">
-              {term || filter.bot || filter.unreadOnly ? "No matching items." : "All caught up."}
+              {term || chatBot || filter.unreadOnly ? "No matching items." : "All caught up."}
             </p>
           ) : null}
           <nav aria-label="Board" className="flex flex-col gap-4">
