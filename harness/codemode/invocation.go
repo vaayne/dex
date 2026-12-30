@@ -21,12 +21,15 @@ import (
 )
 
 type invocation struct {
-	modelSlots chan struct{}
-	api        durable.ToolExecutionAPI
-	options    ToolOptions
-	start      startState
-	journal    journalState
-	details    map[int]callDetail
+	images        *imageRequests
+	imagesEnabled bool
+	priorCalls    int
+	modelSlots    chan struct{}
+	api           durable.ToolExecutionAPI
+	options       ToolOptions
+	start         startState
+	journal       journalState
+	details       map[int]callDetail
 }
 
 type callDetail struct {
@@ -53,6 +56,9 @@ func (i *invocation) execute(ctx context.Context, input ToolInput) (durable.Tool
 	if err != nil {
 		return durable.ToolExecutionResult{}, err
 	}
+	i.imagesEnabled = i.images != nil && i.options.GenerateImages != nil && slices.ContainsFunc(agent.Callable, func(tool *durable.ToolRegistration) bool {
+		return tool != nil && tool.Name == modelPrefix+"generateImages"
+	})
 	if !slices.ContainsFunc(agent.Callable, func(t *durable.ToolRegistration) bool { return t != nil && t.Name == modelPrefix+"classify" }) {
 		i.options.Classify = nil
 		i.options.decisions = nil
@@ -71,7 +77,6 @@ func (i *invocation) execute(ctx context.Context, input ToolInput) (durable.Tool
 		if r.Start != nil {
 			i.start = *r.Start
 		}
-
 		journal, err := durable.TxDoc(tx, JournalDoc, i.api.TaskID())
 		if err != nil {
 			return nil, err
@@ -116,8 +121,9 @@ func (i *invocation) execute(ctx context.Context, input ToolInput) (durable.Tool
 		defer cancelRun()
 	}
 
+	i.priorCalls = len(i.journal.Issued)
 	if restored != nil {
-		if err := i.checkDecisionResults(runCtx, true); err != nil {
+		if err := i.checkModelResults(runCtx, true); err != nil {
 			return durable.ToolExecutionResult{}, err
 		}
 		return i.result(*restored), nil
@@ -202,7 +208,7 @@ func sameCall(actual Call, expected issuedCall) bool {
 	if actual.Name != expected.Name || actual.Global != expected.Global {
 		return false
 	}
-	if bytes.Equal(actual.Args, expected.Args) {
+	if bytes.Equal(journalArgs(actual), expected.Args) {
 		return true
 	}
 	var left, right any
@@ -281,6 +287,13 @@ func (i *invocation) replay(ctx context.Context, run *Run) error {
 		if entry.Detail != nil {
 			i.details[entry.ID] = *entry.Detail
 		}
+		if call.Global && call.Name == imageGlobal {
+			var err error
+			outcome, err = i.imageOutcome(ctx, outcome, true)
+			if err != nil {
+				return err
+			}
+		}
 		if err := run.Deliver(entry.ID, int64(entry.At), outcome); err != nil {
 			return err
 		}
@@ -288,6 +301,27 @@ func (i *invocation) replay(ctx context.Context, run *Run) error {
 			return fmt.Errorf("code mode replay call %d produced a different call count", entry.ID)
 		}
 		delivered[entry.ID] = true
+	}
+	return nil
+}
+
+// Pending tools can revoke access while the script stops. Check each receipt
+// in journal order before publishing the result or committing store writes.
+func (i *invocation) checkModelResults(ctx context.Context, restored bool) error {
+	for _, entry := range i.journal.Entries {
+		if entry.Detail == nil || entry.Outcome == nil {
+			continue
+		}
+		var err error
+		switch entry.Detail.Name {
+		case imageGlobal:
+			_, err = i.imageOutcome(ctx, *entry.Outcome, restored || entry.ID <= i.priorCalls)
+		case decisionGlobal:
+			_, err = i.decisionOutcome(ctx, *entry.Outcome, restored)
+		}
+		if err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -334,7 +368,7 @@ func (i *invocation) finish(parentCtx, runCtx context.Context, run *Run) (*store
 				return nil, err
 			}
 			// A losing tool can revoke access while it handles cancellation.
-			err := i.checkDecisionResults(runCtx, false)
+			err := i.checkModelResults(runCtx, false)
 			if parentCtx.Err() != nil {
 				return nil, parentCtx.Err()
 			}
@@ -361,7 +395,7 @@ func (i *invocation) finish(parentCtx, runCtx context.Context, run *Run) (*store
 				if call.Global && call.Name == decisionGlobal {
 					call.Args = decisionDigest(call)
 				}
-				next = append(next, issuedCall{Name: call.Name, Args: call.Args, Global: call.Global})
+				next = append(next, issuedCall{Name: call.Name, Args: journalArgs(call), Global: call.Global})
 			}
 			if err := i.changeJournal(parentCtx, func(doc *delta.Object) error {
 				if i.journal.FirstIssued == nil {
@@ -436,6 +470,13 @@ func (i *invocation) deliver(ctx, runCtx context.Context, run *Run, got completi
 			return err
 		}
 	}
+	if entry.Detail != nil && entry.Detail.Name == imageGlobal {
+		var err error
+		got.outcome, err = i.imageOutcome(runCtx, got.outcome, entry.ID <= i.priorCalls)
+		if err != nil {
+			return err
+		}
+	}
 	if err := run.Deliver(entry.ID, int64(entry.At), got.outcome); err != nil {
 		return err
 	}
@@ -449,14 +490,14 @@ func (i *invocation) deliver(ctx, runCtx context.Context, run *Run, got completi
 
 func (i *invocation) call(ctx context.Context, call Call) completion {
 	entry := journalEntry{ID: call.ID}
-	if call.Global && call.Name != "models.classify" && call.Name != "models.generateImages" {
+	if call.Global && call.Name != "models.classify" && call.Name != imageGlobal {
 		outcome, err := i.invokeGlobal(ctx, call)
 		entry.At = i.api.Now()
 		entry.Outcome = &outcome
 		return completion{entry: entry, outcome: outcome, err: err}
 	}
 	row := callDetail{ID: call.ID, Name: call.Name, Args: cut(string(call.Args), 200), Status: "ok"}
-	if call.Global && call.Name == decisionGlobal {
+	if call.Global && (call.Name == imageGlobal || call.Name == decisionGlobal) {
 		row.Args = ""
 	}
 	invoke := i.nested

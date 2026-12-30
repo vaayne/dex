@@ -30,7 +30,7 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: jdx/mise-action@v5.7.0
+      - uses: jdx/mise-action@v5.7.1
         with:
           install: false
       - run: mise exec go bun -- go build -o "$RUNNER_TEMP/release-stable" ./.mise/scripts/stable

@@ -3,7 +3,6 @@ package artifact
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path"
 	"path/filepath"
@@ -88,7 +87,10 @@ func (s *Service) commit(id string, rec record, v Version, data []byte) error {
 	if err := s.writeJSON(path.Join(dir, "meta.json"), v); err != nil {
 		return err
 	}
-	return s.root.Rename(tmp, target)
+	if err := s.root.Rename(tmp, target); err != nil {
+		return &PublishError{Stage: "commit", Unknown: true, cause: err}
+	}
+	return nil
 }
 
 // Rename changes the label of an Artifact. Earlier links stay valid because they use the ID.
@@ -137,37 +139,88 @@ func (s *Service) Delete(id string) error {
 	return s.root.RemoveAll(tmp)
 }
 
+// PublishDirectory describes the same grant as withToolWorkspace without disclosing its path.
+func PublishDirectory(ctx context.Context) string {
+	if wd, ok := engine.CLIWorkdirForTool(ctx); ok && !wd.DefaultWorkspace {
+		return "CLI cwd"
+	}
+	return "Bot workspace"
+}
+
+// PublishError keeps filesystem and Runner details out of the tool response.
+type PublishError struct {
+	Stage     string
+	Unknown   bool
+	directory string
+	cause     error
+}
+
+// PublishCallerError hides sensitive source and channel errors.
+func PublishCallerError(err error) error { return &PublishError{Stage: "caller", cause: err} }
+
+func (e *PublishError) Unwrap() error { return e.cause }
+
+func (e *PublishError) Error() string {
+	if e.Unknown {
+		return "Artifact commit status unknown. Check artifact_list in the source Session before any retry."
+	}
+	switch e.Stage {
+	case "caller":
+		return "Artifact caller check failed, not committed. Check Session access and Artifact service availability."
+	case "path":
+		return "Artifact path rejected, not committed. Use a relative file path such as studio/mobile.html from the current Runner's " + e.directory + "."
+	case "read":
+		reason := "failed"
+		switch {
+		case errors.Is(e.cause, os.ErrNotExist):
+			reason = "failed (file not found)"
+		case errors.Is(e.cause, os.ErrPermission):
+			reason = "failed (access denied)"
+		case errors.Is(e.cause, context.DeadlineExceeded):
+			reason = "timed out"
+		}
+		return "Runner read " + reason + ", not committed. Check Runner availability and the relative path in the " + e.directory + ". Use a regular file of at most 20 MiB."
+	case "target":
+		return "Artifact target check failed, not committed. Verify the Artifact ID and Version. The Artifact and Session must have the same project."
+	default:
+		return "Artifact commit failed, not committed. Check Artifact storage before retrying."
+	}
+}
+
 // Publish stores the working directory file as a new Version. The Version goes to the Artifact in
 // args.ArtifactID, else to the Artifact that this Session published from the same path before, else
 // to a new Artifact named like the file. Each publish makes a Version, also when the bytes did not
 // change. The name of an existing Artifact does not change.
 func (s *Service) Publish(ctx context.Context, caller engine.TaskContext, sessionID int64, args PublishArgs) (Published, error) {
+	fail := func(stage string, cause error) (Published, error) {
+		return Published{}, &PublishError{Stage: stage, directory: PublishDirectory(ctx), cause: cause}
+	}
 	if !filepath.IsLocal(args.Path) || args.Path == "." {
-		return Published{}, fmt.Errorf("%w: use a workspace-relative file path", ErrInvalidName)
+		return fail("path", ErrInvalidName)
 	}
 	sourcePath := filepath.ToSlash(filepath.Clean(args.Path))
 	fileName := filepath.Base(args.Path)
 	if err := checkName(fileName); err != nil {
-		return Published{}, err
+		return fail("path", err)
 	}
 	if args.ArtifactID != "" {
 		if err := checkID(args.ArtifactID); err != nil {
-			return Published{}, err
+			return fail("target", err)
 		}
 	}
 	data, err := s.readWorkspace(ctx, caller, args.Path, MaxSize)
 	if err != nil {
-		return Published{}, err
+		return fail("read", err)
 	}
 	if len(data) > MaxSize {
-		return Published{}, errors.New("publish a regular file of at most 20 MiB")
+		return fail("read", errors.New("publish a regular file of at most 20 MiB"))
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	id := args.ArtifactID
 	if id == "" {
 		if id, err = s.sessionArtifact(sessionID, sourcePath); err != nil {
-			return Published{}, err
+			return fail("target", err)
 		}
 	}
 	rec := record{ProjectID: args.ProjectID, Name: fileName}
@@ -180,15 +233,18 @@ func (s *Service) Publish(ctx context.Context, caller engine.TaskContext, sessio
 	} else {
 		existing, err := s.Get(id)
 		if err != nil {
-			return Published{}, err
+			return fail("target", err)
 		}
 		if existing.ProjectID != args.ProjectID {
-			return Published{}, errors.New("artifact and session must have the same project")
+			return fail("target", errors.New("artifact and session must have the same project"))
 		}
 		rec.Name, v.Number = existing.Name, existing.Latest().Number+1
 	}
 	if err := s.commit(id, rec, v, data); err != nil {
-		return Published{}, err
+		if _, ok := errors.AsType[*PublishError](err); ok {
+			return Published{}, err
+		}
+		return fail("commit", err)
 	}
 	s.Changes.Publish(change.TopicArtifacts)
 	return Published{ID: id, Version: v.Number, Name: rec.Name, Size: v.Size, URL: VersionURL(id, v.Number), Body: data, FileName: fileName}, nil

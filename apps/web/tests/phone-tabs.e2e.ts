@@ -9,6 +9,7 @@ import {
   getBoardAttention,
   getMainSession,
   sendMessage,
+  setSessionSettings,
   updateBot,
 } from "../src/api/generated/sdk.gen";
 
@@ -37,6 +38,14 @@ test("phone tabs keep the Dex bot and Dex project drafts separate", async ({ app
   );
 
   const { data: project } = await createProject({ client, body: { name: "Dex" }, throwOnError: true });
+
+  // Another test can create the Coordinator before this fixture sets the Bot model.
+  await setSessionSettings({
+    client,
+    path: { botId: "coordinator", sessionId: project.mainSessionId },
+    body: { provider: "faux", modelId: "echo", thinkingLevel: "off" },
+    throwOnError: true,
+  });
 
   const navigate = async (path: string) => {
     await browser.evaluate(

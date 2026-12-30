@@ -10,6 +10,7 @@ import {
 import { boardAttentionOptions } from "../lib/board-attention";
 import { queryClient } from "../lib/queries";
 import { newId } from "../lib/utils";
+import { usePhoneListScroll } from "./work-state";
 import { MainPane } from "./page";
 import { AdaptiveOverlay } from "./dialog";
 import { Input, Select } from "./form";
@@ -22,11 +23,29 @@ function projectRequestId() {
   return stamp.slice(0, 8) + "-" + stamp.slice(8) + "-7" + newId().slice(15);
 }
 
-function projectRoute(id: number) {
-  return { to: "/b/$botId/s/$sessionId" as const, params: { botId: "coordinator", sessionId: String(id) } };
+declare module "@tanstack/history" {
+  interface HistoryState {
+    phoneProjectSession?: number;
+  }
 }
 
-export function ProjectNav({ onNavigate, phone = false }: { onNavigate?: () => void; phone?: boolean }) {
+function projectRoute(id: number, phone = false) {
+  return {
+    state: phone ? { phoneProjectSession: id } : undefined,
+    to: "/b/$botId/s/$sessionId" as const,
+    params: { botId: "coordinator", sessionId: String(id) },
+  };
+}
+
+export function ProjectNav({
+  onNavigate,
+  phone = false,
+  active = true,
+}: {
+  onNavigate?: () => void;
+  phone?: boolean;
+  active?: boolean;
+}) {
   const projects = useQuery(listProjectsOptions());
   const attention = useQuery(boardAttentionOptions());
 
@@ -41,6 +60,8 @@ export function ProjectNav({ onNavigate, phone = false }: { onNavigate?: () => v
   const [search, setSearch] = useState("");
   const term = search.trim().toLowerCase();
   const rows = projects.data?.projects.filter((p) => p.name.toLowerCase().includes(term));
+
+  const content = usePhoneListScroll(phone && active ? "projects" : undefined);
 
   const list = (
     <nav aria-label="Projects" className="flex flex-col gap-0.5">
@@ -75,7 +96,7 @@ export function ProjectNav({ onNavigate, phone = false }: { onNavigate?: () => v
       {rows?.map((p) => (
         <Link
           key={p.id}
-          {...projectRoute(p.mainSessionId)}
+          {...projectRoute(p.mainSessionId, phone)}
           onClick={onNavigate}
           activeProps={{ className: "bg-accent text-accent-foreground" }}
           className={
@@ -92,7 +113,9 @@ export function ProjectNav({ onNavigate, phone = false }: { onNavigate?: () => v
         </Link>
       ))}
       {projects.error ? <Failure error={projects.error} /> : null}
-      {creating ? <CreateProject close={() => setCreating(false)} onNavigate={onNavigate} /> : null}
+      {creating ? (
+        <CreateProject phone={phone} close={() => setCreating(false)} onNavigate={onNavigate} />
+      ) : null}
     </nav>
   );
 
@@ -113,12 +136,22 @@ export function ProjectNav({ onNavigate, phone = false }: { onNavigate?: () => v
         </Button>
       }
     >
-      <div className="p-3">{list}</div>
+      <div ref={content} className="p-3">
+        {list}
+      </div>
     </MainPane>
   );
 }
 
-function CreateProject({ close, onNavigate }: { close: () => void; onNavigate?: () => void }) {
+function CreateProject({
+  close,
+  onNavigate,
+  phone,
+}: {
+  close: () => void;
+  onNavigate?: () => void;
+  phone: boolean;
+}) {
   const navigate = useNavigate();
   const [name, setName] = useState("");
   const [instructions, setInstructions] = useState("");
@@ -133,7 +166,7 @@ function CreateProject({ close, onNavigate }: { close: () => void; onNavigate?: 
       ]);
       close();
       onNavigate?.();
-      await navigate(projectRoute(project.mainSessionId));
+      await navigate(projectRoute(project.mainSessionId, phone));
     },
   });
 

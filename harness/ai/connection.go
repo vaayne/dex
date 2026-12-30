@@ -72,6 +72,8 @@ func directoryFields(id string) []ConnectionField {
 // ProviderConfig binds a local instance ID to a stable directory identity.
 // An empty APIMode keeps historical fixed protocols and legacy routes intact.
 type ProviderConfig struct {
+	// MediaRevision identifies the current host grant. Never send it to the provider.
+	MediaRevision                      string `json:"-"`
 	ID, Name, DirectoryID, LegacyRoute string
 	API                                API
 	APIMode, BaseURL                   string

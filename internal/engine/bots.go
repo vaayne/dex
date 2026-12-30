@@ -498,7 +498,9 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 	for _, tool := range loaded.Extension.Tools {
 		cliTools.tools[tool] = cliMCPTool{native: tool}
 	}
-	code := codemode.CreateExtension(codemode.ToolOptions{Sandbox: a.codeSandbox})
+	media, images, resolveMedia := a.mediaTools(ctx, botID, cliTools, a.config.ResolveToolModel, a.config.ToolProvider)
+	decisions, classify, providers := a.decisionTools(ctx, botID, cliTools, a.config.ResolveToolModel, a.config.ToolProvider)
+	code := codemode.CreateExtension(codemode.ToolOptions{Sandbox: a.codeSandbox, Classify: classify, GenerateImages: images})
 	code.Tools[0].Description = "Run JavaScript that calls other tools. Supply a raw async function body. No Node, filesystem, network or timers. Use await searchTools(query), await describeTool(name), then return await tools.name(args). Catch errors and check object results for failures. Pending calls cancel on exit. Use text(value), image(dataUrl), store(key,value), load(key). Use tool_search and call tools directly for Owner approval or to end a turn."
 	coding := codingTools(session, a.config.BashTimeout, loaded.Vault)
 	runnerCoding := runnerCodingTools(cliTools, envs, coding)
@@ -514,6 +516,12 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 		}),
 		{Name: "mcp-server-admin", Tools: a.mcpServerTools(botID, loaded)},
 		truncatedToolCallsExtension(),
+	}
+	if media != nil {
+		builtins = append(builtins, media)
+	}
+	if decisions != nil {
+		builtins = append(builtins, decisions)
 	}
 	var app ExtensionSet
 	if a.config.Extensions != nil {
@@ -553,6 +561,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 	cli := cliCatalog{tools: cliTools, defaults: extensions, registry: registry.Snapshot()}
 	h, err := harness.OpenHarness(ctx, store, harness.Options{
 		Models: a.modelsFor(botID, store), Registry: registry,
+		DecisionProviders: providers, ResolveMedia: resolveMedia,
 		ModelSessionID: func(id durable.ConversationID) string {
 			// Conversation IDs are local to each bot's SQLite database.
 			return fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "dex:model-session:v1\x00%s\x00%d", botID, id)))
