@@ -232,6 +232,7 @@ function Session({
 
   // Both Main views stop the observed run. Only Bot Main sets Session.main.
   const projects = useQuery({ ...listProjectsOptions(), enabled: !!confirmedSession?.projectId });
+
   const isMain =
     main ||
     confirmedSession?.main === true ||
