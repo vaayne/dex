@@ -153,6 +153,51 @@ If a request fails after transmission, check provider usage before you retry.
 Run the [local example](../../harness/ai/image_test.go) with
 `mise exec -- go test ./harness/ai -run ExampleProviderConfig_GenerateImage`.
 
+### Media in the Agent Loop
+
+Run `mise exec -- go run ./harness/examples/media` for a
+[local Go host](../../harness/examples/media/main.go). It uses temporary
+SQLite storage, a faux chat model and a loopback HTTP server.
+
+Set `Options.ResolveMedia` to check current consent, conversation, task,
+instance, model and operation. Return a trusted provider with the model in
+both `Models` and `ModelConfigs`. Deny access if consent expires. The resolver
+also runs before a task reads a saved result. Direct `Harness.Media` calls
+have zero task and conversation IDs. They return usage to the caller and
+have no task ledger. Use `api.Media(ctx, step, ref, input)` in a hook,
+task phase or tool for recovery. Use the task context and a distinct step
+for each logical round.
+
+Pi [image calls](https://github.com/earendil-works/pi/blob/6549fef836a13f6e9e8a073761c809616e5dd19a/packages/durable/src/codemode/models.ts)
+use a hidden tool. To enable the same path, install the Code Mode extension
+with `ToolOptions.GenerateImages: codemode.GenerateImages`. Pass only
+`{provider, id}` and `{input: [{type: "text", text: "cat"}]}` to
+`models.generateImages`. Add one `{type: "image", mimeType: "image/png", data}`
+block to edit a PNG. Read `output[0].data` as base64. Each inline block
+has a 256 KiB base64 limit because the nested receipt and sandbox journal
+also store the result. An oversized provider response can still incur a
+charge. Use the Go API for larger images. The call log omits arguments.
+Treat tool inputs, script source and outputs as conversation data.
+
+Like [pi-voice](https://github.com/earendil-works/pi-voice/tree/970ef029),
+the example enables voice through a separate extension. The host supplies
+WAV bytes and a voice. No script receives file access or an audio global.
+Use the provider API above for other upload names.
+
+The task stores a hash of the step, model and input as the memo key.
+A durable claim precedes dispatch. A crash between the claim and the
+result commit leaves an unknown outcome even if the request never left
+the process. A repeated call returns `ErrMediaInterrupted` until a result
+exists. Check provider records before you authorize a new step. The host
+never retries or switches instances automatically.
+
+The result and model usage commit together. Image and transcript JSON
+can report token counts or a numeric cost. Binary speech and duration-only
+replies have no token or cost record. A reported zero creates a record.
+The aggregate sums reported fields only. It cannot distinguish missing
+fields within a partial record. Media calls do not consume chat turn
+limits. Enforce any separate media allowance in the host.
+
 ### Chat conversion
 
 The three chat HTTP APIs in `harness/ai` use RelayKit v0.3.9. The harness maps
