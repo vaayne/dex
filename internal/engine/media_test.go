@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json/v2"
 	"fmt"
@@ -15,7 +16,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"uuid"
+	"time"
 
 	"github.com/vaayne/dex/harness"
 	"github.com/vaayne/dex/harness/ai"
@@ -26,8 +27,9 @@ import (
 	"github.com/vaayne/dex/internal/vault"
 )
 
-func TestUserMediaGrants(t *testing.T) {
-	ctx := t.Context()
+func CheckMediaGrants(t *testing.T, uploads Config) {
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
 	var pixel bytes.Buffer
 	if err := png.Encode(&pixel, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
 		t.Fatal(err)
@@ -56,26 +58,52 @@ func TestUserMediaGrants(t *testing.T) {
 	for _, spec := range mediaOperations {
 		t.Run(spec.name, func(t *testing.T) {
 			start := requests.Load()
-			id := uuid.NewV7().String()
-			a := &Bots{config: Config{
-				OpenUpload: func(bot, upload string) (io.ReadCloser, Attachment, error) {
-					if bot != "a" || upload != id {
-						return nil, Attachment{}, harness.ErrMediaDenied
+			dir := t.TempDir()
+			path := filepath.Join(dir, "media.sqlite")
+			// SaveUpload has published the file but the tool has no durable result yet.
+			interrupted := filepath.Join(dir, "interrupted.sqlite")
+			rebound := filepath.Join(dir, "rebound.sqlite")
+			original := filepath.Join(dir, "settled.sqlite")
+			var id, foreign string
+			if spec.op == ai.Transcription || spec.op == ai.ImageEdit {
+				data, name := pixel.String(), "image.png"
+				if spec.op == ai.Transcription {
+					data, name = wav, "speech.wav"
+				}
+				save := func(bot string) string {
+					f, err := uploads.SaveUpload(bot, name, strings.NewReader(data))
+					if err != nil {
+						t.Fatal(err)
 					}
-					data := pixel.String()
-					if spec.op == ai.Transcription {
-						data = wav
+					return f.ID
+				}
+				id, foreign = save("a"), save("b")
+			}
+			var saves atomic.Int32
+			var saved atomic.Value
+			snapshot := func(dest string) error {
+				db, err := sql.Open("sqlite", path)
+				if err != nil {
+					return err
+				}
+				defer db.Close()
+				_, err = db.ExecContext(ctx, "VACUUM INTO ?", dest)
+				return err
+			}
+			a := &Bots{config: uploads}
+			a.config.SaveUpload = func(bot, name string, r io.Reader) (Attachment, error) {
+				file, err := uploads.SaveUpload(bot, name, r)
+				if err != nil {
+					return Attachment{}, err
+				}
+				saved.Store(file.ID)
+				if saves.Add(1) == 1 {
+					if err = snapshot(interrupted); err == nil {
+						err = snapshot(rebound)
 					}
-					return io.NopCloser(strings.NewReader(data)), Attachment{}, nil
-				},
-				SaveUpload: func(bot, name string, r io.Reader) (Attachment, error) {
-					data, err := io.ReadAll(r)
-					valid := name == "image.png" && bytes.Equal(data, pixel.Bytes()) || name == "speech.wav" && string(data) == wav
-					if bot != "a" || err != nil || !valid {
-						return Attachment{}, harness.ErrMediaDenied
-					}
-					return Attachment{ID: id}, nil
-				}}}
+				}
+				return file, err
+			}
 			lookup := func(_ context.Context, bot, op string) (string, string, string, error) {
 				if bot != "a" || op != spec.binding || version.Load() == 0 {
 					return "", "", "", harness.ErrMediaDenied
@@ -102,7 +130,7 @@ func TestUserMediaGrants(t *testing.T) {
 			if err := registry.Install(ext); err != nil {
 				t.Fatal(err)
 			}
-			store, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "media.sqlite"), sqlite.Options{})
+			store, err := sqlite.Open(ctx, path, sqlite.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -114,15 +142,18 @@ func TestUserMediaGrants(t *testing.T) {
 			for _, k := range spec.required {
 				args[k] = map[string]string{"text": "paint", "voice": "alloy", "uploadId": id}[k]
 			}
-			want := id
-			if spec.op == ai.Transcription {
-				want = "hello"
+			want := func() string {
+				if spec.op == ai.Transcription {
+					return "hello"
+				}
+				v, _ := saved.Load().(string)
+				return v
 			}
 			chat.SetResponses([]aitest.ResponseStep{
 				aitest.AssistantMessage([]ai.AssistantContentBlock{aitest.ToolCall(spec.name, args, nil)}, aitest.AssistantMessageOptions{StopReason: "toolUse"}),
 				aitest.ResponseFactory(func(_ context.Context, tc ai.TranscriptContext, _ ai.StreamOptions, _ *ai.Model) (ai.AssistantMessage, error) {
 					for _, m := range tc.Messages() {
-						if tool, ok := m.(ai.ToolResultMessage); ok && ai.ContentText(tool.Content) == want {
+						if tool, ok := m.(ai.ToolResultMessage); ok && ai.ContentText(tool.Content) == want() && want() != "" {
 							return aitest.AssistantMessage("done", aitest.AssistantMessageOptions{}), nil
 						}
 					}
@@ -139,12 +170,45 @@ func TestUserMediaGrants(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			sub, err := conv.Submit(ctx, durable.SubmissionDraft{Type: durable.SubmissionTypeInput, Content: ai.UserText("media")})
+			draft := durable.SubmissionDraft{Type: durable.SubmissionTypeInput, Content: ai.UserText("media"), RequestID: new("media-1")}
+			sub, err := conv.Submit(ctx, draft)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if _, err = sub.Wait(ctx); err != nil {
 				t.Fatal(err)
+			}
+			if spec.op != ai.Transcription {
+				if err := snapshot(original); err != nil {
+					t.Fatal(err)
+				}
+				nativeID := want()
+				file, _, err := uploads.OpenUpload("a", nativeID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				data, err := io.ReadAll(file)
+				_ = file.Close()
+				if err != nil || spec.op == ai.SpeechSynthesis && string(data) != wav || spec.op != ai.SpeechSynthesis && !bytes.Equal(data, pixel.Bytes()) {
+					t.Fatal("invalid upload")
+				}
+				for _, window := range []string{original, interrupted, rebound} {
+					t.Run(filepath.Base(window), func(t *testing.T) {
+						if window == rebound {
+							version.Store(0)
+							version.Store(2)
+							defer version.Store(1)
+						}
+						outputs := restoredMediaOutputs(ctx, t, window, chat, harness.Options{Models: models, Registry: registry, ResolveMedia: resolve}, conv.ID(), draft, sub.ID())
+						if len(outputs) != 1 || saves.Load() != 1 || requests.Load()-start != 1 {
+							t.Fatalf("tool results=%d saves=%d HTTP=%d", len(outputs), saves.Load(), requests.Load()-start)
+						}
+						text := ai.ContentText(outputs[0].Content)
+						if window == original && text != nativeID || window != original && (!outputs[0].IsError || strings.Contains(text, nativeID)) {
+							t.Fatal("unexpected restored upload")
+						}
+					})
+				}
 			}
 			catalog := cliCatalog{tools: cli}
 			a.resources = map[string]*botResources{"a": {harness: h, cli: catalog}}
@@ -164,6 +228,17 @@ func TestUserMediaGrants(t *testing.T) {
 				}
 			}
 			checkSearch(true)
+			if foreign != "" {
+				args["uploadId"] = foreign
+				bad, err := json.Marshal(args)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := meta.execute(ctx, spec.name, bad); err == nil || requests.Load()-start != 1 {
+					t.Fatal("foreign upload accepted")
+				}
+				args["uploadId"] = id
+			}
 			call := []byte(fmt.Sprintf(`{"name":%q,"arguments":%s}`, spec.name, raw))
 			bridge, err := NewCLIMCP(ctx, "")
 			if err != nil {
@@ -183,7 +258,7 @@ func TestUserMediaGrants(t *testing.T) {
 				}
 				return output.String()
 			}
-			if got := callCLI(); !strings.Contains(got, want) || strings.Contains(got, `"isError":true`) {
+			if got := callCLI(); !strings.Contains(got, want()) || strings.Contains(got, `"isError":true`) {
 				t.Fatalf("cli: %s", got)
 			}
 			args["baseURL"] = server.URL
@@ -215,4 +290,44 @@ func TestUserMediaGrants(t *testing.T) {
 			}
 		})
 	}
+}
+
+func restoredMediaOutputs(ctx context.Context, t *testing.T, window string, chat *aitest.Provider, opts harness.Options, id durable.ConversationID, draft durable.SubmissionDraft, submission durable.SubmissionID) []ai.ToolResultMessage {
+	t.Helper()
+	reopened, err := sqlite.Open(ctx, window, sqlite.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close(context.WithoutCancel(ctx))
+	chat.SetResponses([]aitest.ResponseStep{aitest.AssistantMessage("done", aitest.AssistantMessageOptions{})})
+	again, err := harness.OpenHarness(ctx, reopened, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close(context.WithoutCancel(ctx))
+	c, err := again.Conversation(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retry, err := c.Submit(ctx, draft)
+	if err != nil || retry.ID() != submission {
+		t.Fatalf("retry: %v", err)
+	}
+	if _, err = retry.Wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := c.Entries(ctx, durable.EntryQuery{}, 20, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var outputs []ai.ToolResultMessage
+	for _, entry := range rows.Items {
+		for _, msg := range entry.Model {
+			if tool, ok := msg.(ai.ToolResultMessage); ok {
+				outputs = append(outputs, tool)
+			}
+		}
+	}
+
+	return outputs
 }
