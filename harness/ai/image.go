@@ -30,6 +30,7 @@ func hasPNG(modalities []string) bool {
 }
 
 type Image struct {
+	Usage  *Usage `json:"-"`
 	Format string
 	Data   []byte
 }
@@ -100,7 +101,8 @@ func (p ProviderConfig) requestImage(ctx context.Context, path, contentType stri
 		return Image{}, err
 	}
 	var reply struct {
-		Data []struct {
+		Usage mediaUsage `json:"usage"`
+		Data  []struct {
 			Bytes []byte `json:"b64_json"`
 			URL   string `json:"url"`
 		} `json:"data"`
@@ -115,7 +117,7 @@ func (p ProviderConfig) requestImage(ctx context.Context, path, contentType stri
 	if err := validatePNG(item.Bytes); err != nil {
 		return Image{}, err
 	}
-	return Image{Format: "png", Data: item.Bytes}, nil
+	return Image{Format: "png", Data: item.Bytes, Usage: reply.Usage.reported()}, nil
 }
 
 func validatePNG(data []byte) error {

@@ -104,60 +104,66 @@ func (p ProviderConfig) validateMediaEndpoint() error {
 
 // Transcribe sends one audio file to the explicitly configured model.
 func (p ProviderConfig) Transcribe(ctx context.Context, model string, in TranscriptionInput) (string, error) {
+	text, _, err := p.TranscribeWithUsage(ctx, model, in)
+	return text, err
+}
+
+func (p ProviderConfig) TranscribeWithUsage(ctx context.Context, model string, in TranscriptionInput) (string, *Usage, error) {
 	if err := p.checkAudio(model, Transcription); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if in.MaxBytes == 0 {
 		in.MaxBytes = 20 << 20
 	}
 	if in.MaxBytes < 1 || in.Audio == nil || strings.TrimSpace(in.Name) == "" || strings.ContainsAny(in.Name, "\r\n") {
-		return "", errors.New("invalid speech input")
+		return "", nil, errors.New("invalid speech input")
 	}
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
 	if err := form.WriteField("model", model); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if in.Language != "" {
 		if err := form.WriteField("language", in.Language); err != nil {
-			return "", err
+			return "", nil, err
 		}
 	}
 	part, err := form.CreateFormFile("file", in.Name)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	n, err := io.Copy(part, io.LimitReader(in.Audio, in.MaxBytes+1))
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if n == 0 {
-		return "", errors.New("empty speech input")
+		return "", nil, errors.New("empty speech input")
 	}
 	if n > in.MaxBytes {
-		return "", errors.New("speech input exceeds configured byte budget")
+		return "", nil, errors.New("speech input exceeds configured byte budget")
 	}
 	if err := form.Close(); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	payload, err := p.postAudio(ctx, "transcriptions", form.FormDataContentType(), &body, min(in.MaxBytes, 65536))
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	var result struct {
-		Text string `json:"text"`
+		Usage mediaUsage `json:"usage"`
+		Text  string     `json:"text"`
 	}
 	if err := json.Unmarshal(payload, &result); err != nil {
-		return "", errors.New("speech provider returned an invalid transcript")
+		return "", nil, errors.New("speech provider returned an invalid transcript")
 	}
 	result.Text = strings.TrimSpace(result.Text)
 	if result.Text == "" {
-		return "", errors.New("speech provider returned an empty transcript")
+		return "", nil, errors.New("speech provider returned an empty transcript")
 	}
-	return result.Text, nil
+	return result.Text, result.Usage.reported(), nil
 }
 
 // Synthesize requests PCM audio in a WAV container.

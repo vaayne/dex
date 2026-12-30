@@ -175,6 +175,7 @@ type ToolExecutionAPI interface {
 	TaskID() TaskID
 	ConversationID() ConversationID
 	CallID() string
+	MediaAPI
 	Wake() *WakeReason
 	Checkpoint() (JSONValue, bool)
 	Registry() RegistrySnapshot

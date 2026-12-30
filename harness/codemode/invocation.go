@@ -198,7 +198,7 @@ func sameCall(actual Call, expected issuedCall) bool {
 	if actual.Name != expected.Name || actual.Global != expected.Global {
 		return false
 	}
-	if bytes.Equal(actual.Args, expected.Args) {
+	if bytes.Equal(journalArgs(actual), expected.Args) {
 		return true
 	}
 	var left, right any
@@ -331,7 +331,7 @@ func (i *invocation) finish(parentCtx, runCtx context.Context, cancelRun context
 		if len(calls) > prior || i.journal.FirstIssued == nil {
 			next := slices.Clone(i.journal.Issued)
 			for _, call := range calls[prior:] {
-				next = append(next, issuedCall{Name: call.Name, Args: call.Args, Global: call.Global})
+				next = append(next, issuedCall{Name: call.Name, Args: journalArgs(call), Global: call.Global})
 			}
 			if err := i.changeJournal(parentCtx, func(doc *delta.Object) error {
 				if i.journal.FirstIssued == nil {
@@ -419,6 +419,9 @@ func (i *invocation) call(ctx context.Context, call Call) completion {
 		return completion{entry: entry, outcome: outcome, err: err}
 	}
 	row := callDetail{ID: call.ID, Name: call.Name, Args: cut(string(call.Args), 200), Status: "ok"}
+	if call.Global && call.Name == "models.generateImages" {
+		row.Args = ""
+	}
 	invoke := i.nested
 	if call.Global {
 		invoke = i.modelCall

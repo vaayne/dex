@@ -11,6 +11,7 @@ type HookAPI interface {
 	durable.DocumentReader
 	ConversationID() durable.ConversationID
 	TaskID() durable.TaskID
+	durable.MediaAPI
 	Entry(context.Context, durable.EntryID) (*durable.EntryRecord, error)
 }
 
