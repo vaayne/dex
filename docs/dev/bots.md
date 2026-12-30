@@ -87,6 +87,19 @@ For the list APIs, omit `projectId` for all work. Use `none` for work without
 a Project or the Project ID for one Project. Combine this with `botId` to
 filter by assignee, schedule owner or Version publisher.
 
+Agents can use `project_list`, `project_get`, `project_create` and
+`project_update` with the same access checks as the Bot tools. Only a direct
+Owner message can authorize a write. The tools call the Project service
+without a control token. The list returns only IDs and names. For a read or
+update, set `project` to an ID or a unique name. An exact ID takes priority.
+If a name matches several Projects without regard to case, the tool returns
+only candidate IDs and names. Select an ID before you retry.
+
+For `project_create`, supply a name and a canonical UUIDv7 `requestId`.
+Reuse both the ID and the same fields on retry. For `project_update`, omit
+fields to keep their values. To change `workdir`, supply both `runnerId` and
+`path`. Set both to empty strings to clear the override.
+
 Use `POST /api/projects` with a name. To retry safely, supply a UUIDv7
 `requestId` on the first request and repeat the same fields. This ID becomes
 the Project ID. A different payload with that ID returns 409. Without an ID,

@@ -50,10 +50,11 @@ type DeleteArgs struct {
 
 // Handlers binds the bot tools to business services without a transport.
 type Handlers struct {
-	List   func(context.Context, engine.TaskContext) ([]Info, error)
-	Get    func(context.Context, engine.TaskContext, string) (Info, error)
-	Create func(context.Context, engine.TaskContext, ToolPatch) (Info, error)
-	Update func(context.Context, engine.TaskContext, ToolPatch) (Info, error)
+	projects *Tools
+	List     func(context.Context, engine.TaskContext) ([]Info, error)
+	Get      func(context.Context, engine.TaskContext, string) (Info, error)
+	Create   func(context.Context, engine.TaskContext, ToolPatch) (Info, error)
+	Update   func(context.Context, engine.TaskContext, ToolPatch) (Info, error)
 	// Delete saves the approval question; only the Owner can approve deletion.
 	Delete func(context.Context, engine.TaskContext, DeleteArgs) (session.QuestionInfo, error)
 }
@@ -63,6 +64,8 @@ var errBotsUnavailable = errors.New("bot service is unavailable")
 // ReadExtension adds the read tools. Main, Session, and automation sessions have them.
 func ReadExtension(botID string, cli engine.CLITools, h Handlers) *engine.Extension {
 	return &engine.Extension{Name: "bots", Tools: []*durable.ToolRegistration{
+		projectTool(botID, cli, h, "project_list", true, "List Projects and stable IDs."),
+		projectTool(botID, cli, h, "project_get", true, "Read by Project ID or unique name. For ambiguous names choose a candidate ID.", "project"),
 		botTool(botID, cli, true, "bot_list", "List the owner's bots: ID, name, model, first line of the instructions, and running session count. Never shows vault values.", map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
 			func(ctx context.Context, c engine.TaskContext, _ ToolPatch) (any, error) {
 				if h.List == nil {
@@ -101,6 +104,8 @@ func ManageExtension(botID string, cli engine.CLITools, h Handlers) *engine.Exte
 	update := fields()
 	update["bot"] = map[string]any{"type": "string", "description": "Bot ID or name."}
 	tools := []*durable.ToolRegistration{
+		projectTool(botID, cli, h, "project_create", false, "Create on Owner request. Reuse the same UUIDv7 requestId and fields on retry.", "name", "requestId"),
+		projectTool(botID, cli, h, "project_update", false, "Patch by Project ID or unique name on Owner request. Omit unchanged fields. Clear workdir with two empty strings.", "project"),
 		botTool(botID, cli, false, "bot_create", "Create a bot only on an explicit Owner request here. Resolve with bot_list or bot_get first. Never create to update. The checks are the same as in the web create dialog. Omitted models come from the default Bot. Only an inherited model copies its thinking level. It gets no bot-level channels, skills, MCP servers, or vault values.",
 			map[string]any{"type": "object", "properties": fields(), "required": []string{"name"}, "additionalProperties": false},
 			func(ctx context.Context, c engine.TaskContext, a ToolPatch) (any, error) {
@@ -183,7 +188,7 @@ func botIDSchema(field string) map[string]any {
 
 // botTool wraps one JSON tool. A change that is interrupted is not run again, because the tool has
 // no receipt: PiG reports the interruption and the model reads the bot list again.
-func botTool(botID string, cli engine.CLITools, readOnly bool, name, description string, schema map[string]any, invoke func(context.Context, engine.TaskContext, ToolPatch) (any, error)) *durable.ToolRegistration {
+func botTool[A any](botID string, cli engine.CLITools, readOnly bool, name, description string, schema map[string]any, invoke func(context.Context, engine.TaskContext, A) (any, error)) *durable.ToolRegistration {
 	tool := engine.NewContextJSONTool(name, description, schema, true, invoke).CLINative(botID, cli, readOnly)
 	if !readOnly {
 		tool.Replay = durable.ReplayUnsafe
