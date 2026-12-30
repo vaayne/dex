@@ -66,7 +66,6 @@ func (s *workspaceShell) initNavSignals(cx *core.Scope, target string) {
 	if core.Untracked(cx, func() bool { return touchPlatform(cx) && isPhoneViewport(cx) }) {
 		initialPath = "/bots"
 	}
-	s.phoneChats = core.NewSignal(cx, false)
 	s.nativeNavActive = core.NewSignal(cx, false)
 	s.sidebarOpen = core.NewSignal(cx, initialSidebarOpen)
 	s.sidebarWidth = core.NewSignal(cx, initialSidebarWidth)

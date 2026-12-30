@@ -172,6 +172,7 @@ func nativeAppInfoEqual(a, b nativeAppInfo) bool {
 }
 
 func (s *workspaceShell) thinWebView(cx *core.Scope) core.Node {
+	s.phoneChats = core.NewSignal(cx, false)
 	ready := core.NewSignal(cx, false)
 	remote := s.client.local == nil
 	incompatible := core.NewSignal(cx, false)
