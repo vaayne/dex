@@ -26,6 +26,9 @@ func (c *Catalog) Provider(p ProviderConfig) *ModelsProvider {
 		}
 	}
 	for _, id := range ids {
+		if p.ModelConfigs[id].Operation != "" {
+			continue
+		}
 		m, _ := c.instanceModel(p, id, nil)
 		opts.Models = append(opts.Models, m)
 	}
@@ -106,6 +109,9 @@ func (c *Catalog) Discover(ctx context.Context, p ProviderConfig) ([]*Model, []b
 	for _, entry := range *list.Data {
 		if entry.ID == nil {
 			return nil, nil, fmt.Errorf("model discovery entry has no id")
+		}
+		if p.ModelConfigs[*entry.ID].Operation != "" {
+			continue
 		}
 		var meta *UpstreamModel
 		if entry.Name != "" || entry.Window != nil || entry.Tokens != nil || entry.Reasoning != nil {

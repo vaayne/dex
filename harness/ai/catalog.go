@@ -36,6 +36,7 @@ const (
 
 // ModelConfig stores user-configured capability overrides for one custom HTTP model.
 type ModelConfig struct {
+	Operation       Operation            `json:"operation,omitempty"`
 	ContextWindow   int                  `json:"contextWindow"`
 	MaxOutputTokens int                  `json:"maxOutputTokens"`
 	Reasoning       bool                 `json:"reasoning"`
@@ -349,6 +350,10 @@ func parseModelsDevRaw(raw []byte) (modelsDevCacheFile, error) {
 			ID: pk, Name: cmp.Or(pv.Name, pk), BaseURL: pv.BaseURL, Package: pv.Package, Env: pv.Env,
 		})
 		for mk, mv := range pv.Models {
+			// A dedicated audio input cannot carry a chat prompt.
+			if slices.Contains(mv.Modalities.Input, "audio") && !slices.Contains(mv.Modalities.Input, "text") {
+				continue
+			}
 			if (len(mv.Modalities.Output) > 0 && !slices.Contains(mv.Modalities.Output, "text")) || (mv.Type != "" && mv.Type != "chat") || mv.Limit.Context <= 0 || mv.Limit.Context > 100_000_000 {
 				continue
 			}

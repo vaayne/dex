@@ -436,6 +436,15 @@ func (c *Catalog) SearchModelTemplates(query string, limit int) []ModelTemplate 
 
 // ValidateModelConfig checks a user-supplied custom model configuration.
 func ValidateModelConfig(cfg ModelConfig) error {
+	if cfg.Operation != "" {
+		if cfg.Operation != Transcription && cfg.Operation != SpeechSynthesis {
+			return fmt.Errorf("unsupported model operation")
+		}
+		if cfg.ContextWindow != 0 || cfg.MaxOutputTokens != 0 || cfg.Reasoning || len(cfg.Input) != 0 {
+			return fmt.Errorf("audio operations cannot override chat capabilities")
+		}
+		return nil
+	}
 	if cfg.ContextWindow < 1 || cfg.ContextWindow > 2147483647 || cfg.MaxOutputTokens < 1 || cfg.MaxOutputTokens > 2147483647 {
 		return fmt.Errorf("context window and max output tokens must be between 1 and 2147483647")
 	}
