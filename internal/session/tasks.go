@@ -45,6 +45,9 @@ func acceptsIndependentInput(ctx context.Context, q *sqlc.Queries, c sqlc.Sessio
 	if c.ProjectID.Valid {
 		return false, nil
 	}
+	return acceptsScheduledInput(ctx, q, c)
+}
+func acceptsScheduledInput(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (bool, error) {
 	if isolatedEventSession(c.ChannelKey) {
 		return false, nil
 	}

@@ -1226,11 +1226,19 @@ func (q *Queries) LatestDream(ctx context.Context, botID string) (LatestDreamRow
 }
 
 const listAllAutomations = `-- name: ListAllAutomations :many
-SELECT a.id, a.bot_id, a.name, a.prompt, a.schedule, a.time_zone, a.enabled, a.next_due_at, a.created_at, a.updated_at, a.cwd, a.notification_route, a.runner_id, a.session, a.target_session_id, a.notification_target, a.project_id FROM automations a JOIN bots b ON b.id = a.bot_id ORDER BY a.created_at, a.id
+SELECT a.id, a.bot_id, a.name, a.prompt, a.schedule, a.time_zone, a.enabled, a.next_due_at, a.created_at, a.updated_at, a.cwd, a.notification_route, a.runner_id, a.session, a.target_session_id, a.notification_target, a.project_id FROM automations a JOIN bots b ON b.id = a.bot_id
+WHERE (CAST(?1 AS TEXT) = '' OR a.bot_id = ?1)
+  AND (CAST(?2 AS TEXT) = '' OR (?2 = 'none' AND a.project_id IS NULL) OR a.project_id = ?2)
+ ORDER BY a.created_at, a.id
 `
 
-func (q *Queries) ListAllAutomations(ctx context.Context) ([]Automation, error) {
-	rows, err := q.db.QueryContext(ctx, listAllAutomations)
+type ListAllAutomationsParams struct {
+	BotFilter     string `json:"bot_filter"`
+	ProjectFilter string `json:"project_filter"`
+}
+
+func (q *Queries) ListAllAutomations(ctx context.Context, arg ListAllAutomationsParams) ([]Automation, error) {
+	rows, err := q.db.QueryContext(ctx, listAllAutomations, arg.BotFilter, arg.ProjectFilter)
 	if err != nil {
 		return nil, err
 	}

@@ -426,6 +426,7 @@ export type TaskSession = {
 };
 
 export type TaskCreate = {
+    projectId?: string;
     title: string;
     status?: 'ready' | 'in_progress';
     assigneeBotId: string;
@@ -910,6 +911,7 @@ export type WithdrawnMessage = {
  * An Artifact with its latest Version.
  */
 export type Artifact = {
+    projectId?: string;
     id: string;
     name: string;
     /**
@@ -1016,12 +1018,14 @@ export type NotificationTargets = {
 };
 
 export type AutomationTarget = {
+    projectId?: string;
     id: number;
     title: string;
     main: boolean;
 };
 
 export type AutomationInput = {
+    projectId?: string;
     name: string;
     prompt: string;
     /**
@@ -1057,7 +1061,6 @@ export type AutomationInput = {
 };
 
 export type Automation = AutomationInput & {
-    projectId?: string;
     id: string;
     botId: string;
     /**
@@ -3113,6 +3116,10 @@ export type ListTasksData = {
     body?: never;
     path?: never;
     query?: {
+        /**
+         * Omit for all projects. Use none for work without a project.
+         */
+        projectId?: string;
         /**
          * Comma-separated Task keys referenced by the transcript.
          */
@@ -7515,6 +7522,10 @@ export type ListArtifactsData = {
     path?: never;
     query?: {
         /**
+         * Omit for all projects. Use none for work without a project.
+         */
+        projectId?: string;
+        /**
          * Only Artifacts that this Bot published a Version of.
          */
         botId?: string;
@@ -8784,6 +8795,10 @@ export type ListAllAutomationsData = {
     body?: never;
     path?: never;
     query?: {
+        /**
+         * Omit for all projects. Use none for work without a project.
+         */
+        projectId?: string;
         /**
          * Optional bot ID filter.
          */

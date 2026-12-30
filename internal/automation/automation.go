@@ -41,6 +41,7 @@ var ErrNotFound = errors.New("automation not found")
 
 // Input is what the user sets.
 type Input struct {
+	ProjectID       string        `json:"projectId,omitempty"`
 	Notification    *Notification `json:"notification,omitempty"`
 	Cwd             string        `json:"cwd"`
 	Name            string        `json:"name"`
@@ -56,7 +57,6 @@ type Input struct {
 
 // Automation is an automation with its next times and its last run.
 type Automation struct {
-	ProjectID string `json:"projectId,omitempty"`
 	Input
 	ID        string  `json:"id"`
 	BotID     string  `json:"botId"`
@@ -207,10 +207,17 @@ func millis(times []time.Time) []int64 {
 }
 
 func (s *Service) checkTarget(ctx context.Context, botID string, in Input) error {
+	if in.ProjectID != "" {
+		if _, err := s.q.GetProject(ctx, in.ProjectID); errors.Is(err, sql.ErrNoRows) {
+			return invalid("unknown project")
+		} else if err != nil {
+			return err
+		}
+	}
 	if in.Session != "session" {
 		return nil
 	}
-	_, err := session.AutomationTarget(ctx, s.q, botID, targetID(in))
+	_, err := session.AutomationTarget(ctx, s.q, botID, sql.NullString{String: in.ProjectID, Valid: in.ProjectID != ""}, targetID(in))
 	if errors.Is(err, session.ErrAutomationTarget) {
 		return invalid(err.Error())
 	}
@@ -243,7 +250,7 @@ func (s *Service) create(ctx context.Context, botID string, in Input, inheritedR
 	}
 	now := s.now()
 	row := sqlc.Automation{
-		ID: uuid.NewV7().String(), BotID: botID, CreatedAt: now.UnixMilli(), UpdatedAt: now.UnixMilli(), NotificationRoute: "none",
+		ProjectID: sql.NullString{String: in.ProjectID, Valid: in.ProjectID != ""}, ID: uuid.NewV7().String(), BotID: botID, CreatedAt: now.UnixMilli(), UpdatedAt: now.UnixMilli(), NotificationRoute: "none",
 	}
 	if err := s.applyNotification(ctx, &row, in.Notification); err != nil {
 		return Automation{}, err
@@ -268,6 +275,9 @@ func (s *Service) Update(ctx context.Context, botID string, id string, in Input)
 	row, err := s.get(ctx, botID, id)
 	if err != nil {
 		return Automation{}, err
+	}
+	if row.ProjectID.String != in.ProjectID {
+		return Automation{}, invalid("cannot change the project")
 	}
 	if err := s.checkTarget(ctx, botID, in); err != nil {
 		return Automation{}, err
@@ -332,7 +342,11 @@ func (s *Service) project(ctx context.Context, botID string, in Input, saved sql
 	if in.Cwd == "" || (in.Cwd == saved.Cwd && in.RunnerID == saved.RunnerID) {
 		return in.Cwd, nil
 	}
-	cwd, err := s.resolveProject(ctx, botID, in.RunnerID, in.Cwd)
+	id, _, err := session.AutomationLocation(ctx, s.q, in.ProjectID, in.RunnerID, in.Cwd)
+	if err != nil {
+		return "", err
+	}
+	cwd, err := s.resolveProject(ctx, botID, id, in.Cwd)
 	if errors.Is(err, runner.ErrInvalidPath) {
 		return "", fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
@@ -446,11 +460,8 @@ func (s *Service) List(ctx context.Context, botID string) ([]Automation, error) 
 }
 
 // ListAll returns automations across all active bots, or for botID when non-empty, oldest first.
-func (s *Service) ListAll(ctx context.Context, botID string) ([]Automation, error) {
-	if botID != "" {
-		return s.List(ctx, botID)
-	}
-	rows, err := s.q.ListAllAutomations(ctx)
+func (s *Service) ListAll(ctx context.Context, botID, projectID string) ([]Automation, error) {
+	rows, err := s.q.ListAllAutomations(ctx, sqlc.ListAllAutomationsParams{BotFilter: botID, ProjectFilter: projectID})
 	if err != nil {
 		return nil, err
 	}
@@ -466,8 +477,8 @@ func (s *Service) ListAll(ctx context.Context, botID string) ([]Automation, erro
 func (s *Service) view(ctx context.Context, row sqlc.Automation) (Automation, error) {
 	a := Automation{
 		Notification: &Notification{Mode: row.NotificationRoute, TargetID: row.NotificationTarget.String},
-		Cwd:          row.Cwd, Name: row.Name, Prompt: row.Prompt, TimeZone: row.TimeZone, Session: row.Session, Enabled: row.Enabled == 1, RunnerID: row.RunnerID, TargetSessionID: row.TargetSessionID.Int64,
-		ProjectID: row.ProjectID.String, ID: row.ID, BotID: row.BotID, NextRuns: []int64{}, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
+		ProjectID:    row.ProjectID.String, Cwd: row.Cwd, Name: row.Name, Prompt: row.Prompt, TimeZone: row.TimeZone, Session: row.Session, Enabled: row.Enabled == 1, RunnerID: row.RunnerID, TargetSessionID: row.TargetSessionID.Int64,
+		ID: row.ID, BotID: row.BotID, NextRuns: []int64{}, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
 	}
 	if err := json.Unmarshal([]byte(row.Schedule), &a.Schedule); err != nil {
 		return a, fmt.Errorf("automation %s: %w", row.ID, err)

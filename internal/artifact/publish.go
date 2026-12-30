@@ -107,7 +107,7 @@ func (s *Service) Rename(id, name string) (Artifact, error) {
 		return a, err
 	}
 	defer func() { _ = s.root.RemoveAll(tmp) }()
-	if err := s.writeJSON(tmp, record{Name: name, LegacyName: a.LegacyName}); err != nil {
+	if err := s.writeJSON(tmp, record{ProjectID: a.ProjectID, Name: name, LegacyName: a.LegacyName}); err != nil {
 		return a, err
 	}
 	if err := s.root.Rename(tmp, path.Join(id, "artifact.json")); err != nil {
@@ -170,7 +170,7 @@ func (s *Service) Publish(ctx context.Context, caller engine.TaskContext, sessio
 			return Published{}, err
 		}
 	}
-	rec := record{Name: fileName}
+	rec := record{ProjectID: args.ProjectID, Name: fileName}
 	v := Version{
 		Number: 1, FileName: fileName, Size: int64(len(data)), MimeType: mimeOf(fileName, data), BotID: caller.BotID,
 		SessionID: sessionID, RequestID: caller.SourceRequestID, Source: sourcePath, CreatedAt: time.Now().UTC(),
@@ -181,6 +181,9 @@ func (s *Service) Publish(ctx context.Context, caller engine.TaskContext, sessio
 		existing, err := s.Get(id)
 		if err != nil {
 			return Published{}, err
+		}
+		if existing.ProjectID != args.ProjectID {
+			return Published{}, errors.New("artifact and session must have the same project")
 		}
 		rec.Name, v.Number = existing.Name, existing.Latest().Number+1
 	}

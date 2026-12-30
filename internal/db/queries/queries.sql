@@ -431,7 +431,10 @@ SELECT * FROM automations WHERE id = ? AND bot_id = ?;
 SELECT * FROM automations WHERE bot_id = ? ORDER BY created_at, id;
 
 -- name: ListAllAutomations :many
-SELECT a.* FROM automations a JOIN bots b ON b.id = a.bot_id ORDER BY a.created_at, a.id;
+SELECT a.* FROM automations a JOIN bots b ON b.id = a.bot_id
+WHERE (CAST(@bot_filter AS TEXT) = '' OR a.bot_id = @bot_filter)
+  AND (CAST(@project_filter AS TEXT) = '' OR (@project_filter = 'none' AND a.project_id IS NULL) OR a.project_id = @project_filter)
+ ORDER BY a.created_at, a.id;
 
 -- name: ListDueAutomations :many
 SELECT a.* FROM automations a JOIN bots b ON b.id = a.bot_id

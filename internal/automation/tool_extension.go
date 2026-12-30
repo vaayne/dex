@@ -55,6 +55,7 @@ type ToolRun struct {
 }
 
 type ToolInfo struct {
+	ProjectID       string        `json:"projectId,omitempty"`
 	Notification    *Notification `json:"notification,omitempty"`
 	ID              string        `json:"id"`
 	Name            string        `json:"name"`

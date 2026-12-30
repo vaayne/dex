@@ -64,6 +64,7 @@ type Version struct {
 
 // Artifact is a stable ID and a label for a group of Versions. Versions are in ascending order.
 type Artifact struct {
+	ProjectID  string
 	ID         string
 	Name       string
 	LegacyName string
@@ -89,6 +90,7 @@ type Published struct {
 
 // PublishArgs selects the workspace file and, optionally, the Artifact that gets the Version.
 type PublishArgs struct {
+	ProjectID  string
 	Path       string
 	ArtifactID string
 }
@@ -97,6 +99,7 @@ type PublishArgs struct {
 // not filter. When SessionIDs is non-empty, it matches any Version whose SessionID is in the set
 // and takes precedence over SessionID.
 type Filter struct {
+	ProjectID  string
 	BotID      string
 	SessionID  int64
 	SessionIDs map[int64]bool
@@ -104,6 +107,7 @@ type Filter struct {
 }
 
 type record struct {
+	ProjectID  string `json:"projectId,omitempty"`
 	Name       string `json:"name"`
 	LegacyName string `json:"legacyName,omitempty"`
 }
@@ -277,9 +281,7 @@ func (s *Service) List(f Filter) ([]Artifact, error) {
 	slices.SortFunc(out, func(x, y Artifact) int {
 		return cmp.Or(y.Latest().CreatedAt.Compare(x.Latest().CreatedAt), cmp.Compare(y.ID, x.ID))
 	})
-	if f.Limit > 0 && len(out) > f.Limit {
-		out = out[:f.Limit]
-	}
+	kept := out[:0]
 	for i := range out {
 		var rec record
 		// List does not take the mutex, so a Delete can remove an entry after the scan.
@@ -290,9 +292,17 @@ func (s *Service) List(f Filter) ([]Artifact, error) {
 		if err != nil {
 			return nil, err
 		}
+		if rec.Name == "" || (f.ProjectID != "" && f.ProjectID != cmp.Or(rec.ProjectID, "none")) {
+			continue
+		}
 		out[i].Name = rec.Name
+		out[i].ProjectID = rec.ProjectID
+		kept = append(kept, out[i])
+		if len(kept) == f.Limit {
+			break
+		}
 	}
-	return slices.DeleteFunc(out, func(a Artifact) bool { return a.Name == "" }), nil
+	return kept, nil
 }
 
 // Get returns one Artifact with all its Versions.
@@ -308,7 +318,7 @@ func (s *Service) Get(id string) (Artifact, error) {
 	if errors.Is(err, fs.ErrNotExist) || (err == nil && len(groups[id]) == 0) {
 		return Artifact{}, ErrNotFound
 	}
-	return Artifact{ID: id, Name: rec.Name, LegacyName: rec.LegacyName, Versions: groups[id]}, err
+	return Artifact{ProjectID: rec.ProjectID, ID: id, Name: rec.Name, LegacyName: rec.LegacyName, Versions: groups[id]}, err
 }
 
 // Open opens the bytes of one Version. The caller closes the file.

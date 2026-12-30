@@ -102,12 +102,13 @@ SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t
 FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE (t.status NOT IN ('done', 'cancelled') OR ?1)
   AND (CAST(?2 AS TEXT) = '' OR t.assignee_bot_id = ?2)
-  AND (CAST(?3 AS TEXT) = '' OR t.number IN (SELECT value FROM json_each(?3)))
-  AND (CAST(?4 AS TEXT) = '' OR t.status = ?4)
-  AND (?5 IS NULL OR (t.status = 'in_review') = CAST(?5 AS INTEGER))
-  AND (CAST(?6 AS TEXT) = '' OR EXISTS (
+  AND (CAST(?3 AS TEXT) = '' OR (?3 = 'none' AND t.project_id IS NULL) OR t.project_id = ?3)
+  AND (CAST(?4 AS TEXT) = '' OR t.number IN (SELECT value FROM json_each(?4)))
+  AND (CAST(?5 AS TEXT) = '' OR t.status = ?5)
+  AND (?6 IS NULL OR (t.status = 'in_review') = CAST(?6 AS INTEGER))
+  AND (CAST(?7 AS TEXT) = '' OR EXISTS (
     SELECT 1 FROM task_objects o WHERE o.task_id = t.id
-    AND (o.namespace = ?6 OR instr(o.namespace, ?6 || '/') = 1)
+    AND (o.namespace = ?7 OR instr(o.namespace, ?7 || '/') = 1)
   ))
 ORDER BY t.updated_at DESC, t.id DESC
 `
@@ -115,6 +116,7 @@ ORDER BY t.updated_at DESC, t.id DESC
 type ListTasksParams struct {
 	IncludeClosed any    `json:"include_closed"`
 	BotID         string `json:"bot_id"`
+	ProjectFilter string `json:"project_filter"`
 	Keys          string `json:"keys"`
 	StatusFilter  string `json:"status_filter"`
 	InReview      any    `json:"in_review"`
@@ -130,6 +132,7 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]ListTas
 	rows, err := q.db.QueryContext(ctx, listTasks,
 		arg.IncludeClosed,
 		arg.BotID,
+		arg.ProjectFilter,
 		arg.Keys,
 		arg.StatusFilter,
 		arg.InReview,

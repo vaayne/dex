@@ -1729,6 +1729,7 @@ type Artifact struct {
 	// ModifiedAt When the latest Version was published.
 	ModifiedAt time.Time `json:"modifiedAt"`
 	Name       string    `json:"name"`
+	ProjectId  *string   `json:"projectId,omitempty"`
 
 	// SessionId The Session that published the latest Version.
 	SessionId int64 `json:"sessionId"`
@@ -1831,9 +1832,10 @@ type AutomationRunList struct {
 
 // AutomationTarget defines model for AutomationTarget.
 type AutomationTarget struct {
-	Id    int64  `json:"id"`
-	Main  bool   `json:"main"`
-	Title string `json:"title"`
+	Id        int64   `json:"id"`
+	Main      bool    `json:"main"`
+	ProjectId *string `json:"projectId,omitempty"`
+	Title     string  `json:"title"`
 }
 
 // BoardAttention defines model for BoardAttention.
@@ -3826,6 +3828,7 @@ type TaskCreate struct {
 	AcceptanceCriteria *string           `json:"acceptanceCriteria,omitempty"`
 	AssigneeBotId      string            `json:"assigneeBotId"`
 	Note               *string           `json:"note,omitempty"`
+	ProjectId          *string           `json:"projectId,omitempty"`
 	Status             *TaskCreateStatus `json:"status,omitempty"`
 	Title              string            `json:"title"`
 }
@@ -4284,6 +4287,9 @@ type TaskRevision = int64
 
 // ListArtifactsParams defines parameters for ListArtifacts.
 type ListArtifactsParams struct {
+	// ProjectId Omit for all projects. Use none for work without a project.
+	ProjectId *string `form:"projectId,omitempty" json:"projectId,omitempty"`
+
 	// BotId Only Artifacts that this Bot published a Version of.
 	BotId *string `form:"botId,omitempty" json:"botId,omitempty"`
 
@@ -4301,6 +4307,9 @@ type RenameArtifactJSONBody struct {
 
 // ListAllAutomationsParams defines parameters for ListAllAutomations.
 type ListAllAutomationsParams struct {
+	// ProjectId Omit for all projects. Use none for work without a project.
+	ProjectId *string `form:"projectId,omitempty" json:"projectId,omitempty"`
+
 	// BotId Optional bot ID filter.
 	BotId *string `form:"botId,omitempty" json:"botId,omitempty"`
 }
@@ -4588,6 +4597,9 @@ type UpgradeSystemJSONBody struct {
 
 // ListTasksParams defines parameters for ListTasks.
 type ListTasksParams struct {
+	// ProjectId Omit for all projects. Use none for work without a project.
+	ProjectId *string `form:"projectId,omitempty" json:"projectId,omitempty"`
+
 	// Keys Comma-separated Task keys referenced by the transcript.
 	Keys     *string     `form:"keys,omitempty" json:"keys,omitempty"`
 	BotId    *string     `form:"botId,omitempty" json:"botId,omitempty"`
@@ -6112,6 +6124,19 @@ func (siw *ServerInterfaceWrapper) ListArtifacts(w http.ResponseWriter, r *http.
 	// Parameter object where we will unmarshal all parameters from the context
 	var params ListArtifactsParams
 
+	// ------------- Optional query parameter "projectId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "projectId", r.URL.Query(), &params.ProjectId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "projectId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectId", Err: err})
+		}
+		return
+	}
+
 	// ------------- Optional query parameter "botId" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "botId", r.URL.Query(), &params.BotId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
@@ -6283,6 +6308,19 @@ func (siw *ServerInterfaceWrapper) ListAllAutomations(w http.ResponseWriter, r *
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params ListAllAutomationsParams
+
+	// ------------- Optional query parameter "projectId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "projectId", r.URL.Query(), &params.ProjectId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "projectId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectId", Err: err})
+		}
+		return
+	}
 
 	// ------------- Optional query parameter "botId" -------------
 
@@ -11155,6 +11193,19 @@ func (siw *ServerInterfaceWrapper) ListTasks(w http.ResponseWriter, r *http.Requ
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params ListTasksParams
+
+	// ------------- Optional query parameter "projectId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "projectId", r.URL.Query(), &params.ProjectId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "projectId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectId", Err: err})
+		}
+		return
+	}
 
 	// ------------- Optional query parameter "keys" -------------
 

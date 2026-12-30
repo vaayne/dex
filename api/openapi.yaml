@@ -82,6 +82,10 @@ paths:
       operationId: listTasks
       parameters:
         - in: query
+          name: projectId
+          description: Omit for all projects. Use none for work without a project.
+          schema: { type: string }
+        - in: query
           name: keys
           description: Comma-separated Task keys referenced by the transcript.
           schema: { type: string }
@@ -2850,6 +2854,10 @@ paths:
         list is empty when nothing is published.
       parameters:
         - in: query
+          name: projectId
+          description: Omit for all projects. Use none for work without a project.
+          schema: { type: string }
+        - in: query
           name: botId
           description: Only Artifacts that this Bot published a Version of.
           schema: { type: string }
@@ -3640,6 +3648,10 @@ paths:
       operationId: listAllAutomations
       description: All automations across all active bots, oldest first.
       parameters:
+        - in: query
+          name: projectId
+          description: Omit for all projects. Use none for work without a project.
+          schema: { type: string }
         - in: query
           name: botId
           description: Optional bot ID filter.
@@ -4452,6 +4464,7 @@ components:
       type: object
       required: [assigneeBotId, title]
       properties:
+        projectId: { type: string }
         title: { type: string, minLength: 1, maxLength: 160 }
         status: { type: string, enum: [ready, in_progress] }
         assigneeBotId: { type: string }
@@ -5157,6 +5170,7 @@ components:
       ]
       description: An Artifact with its latest Version.
       properties:
+        projectId: { type: string }
         id: { type: string }
         name: { type: string }
         version: { type: integer, description: The latest Version number. }
@@ -5293,6 +5307,7 @@ components:
       type: object
       required: [id, title, main]
       properties:
+        projectId: { type: string }
         id: { type: integer, format: int64 }
         title: { type: string }
         main: { type: boolean }
@@ -5304,6 +5319,7 @@ components:
       type: object
       required: [name, prompt, schedule, timeZone, session, enabled]
       properties:
+        projectId: { type: string }
         name: { type: string, minLength: 1, maxLength: 100 }
         prompt: { type: string, minLength: 1, maxLength: 32000 }
         cwd:
@@ -5354,7 +5370,6 @@ components:
         - type: object
           required: [id, botId, nextRuns, createdAt, updatedAt]
           properties:
-            projectId: { type: string }
             id: { type: string }
             botId: { type: string }
             nextRuns:

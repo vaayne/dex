@@ -58,13 +58,16 @@ func AutomationTargetEligible(ctx context.Context, q *sqlc.Queries, conv sqlc.Se
 	if err != nil || o.AutomationID != "" {
 		return false, err
 	}
-	return acceptsIndependentInput(ctx, q, conv)
+	if _, err := projectContext(ctx, q, conv); err != nil {
+		return false, err
+	}
+	return acceptsScheduledInput(ctx, q, conv)
 }
 
 // ErrAutomationTarget identifies a binding that cannot accept an Automation input.
 var ErrAutomationTarget = errors.New(routineSkipTargetSession)
 
-func AutomationTarget(ctx context.Context, q *sqlc.Queries, botID string, id sql.NullInt64) (sqlc.Session, error) {
+func AutomationTarget(ctx context.Context, q *sqlc.Queries, botID string, projectID sql.NullString, id sql.NullInt64) (sqlc.Session, error) {
 	if !id.Valid {
 		return sqlc.Session{}, ErrAutomationTarget
 	}
@@ -74,6 +77,9 @@ func AutomationTarget(ctx context.Context, q *sqlc.Queries, botID string, id sql
 	}
 	if err != nil {
 		return conv, err
+	}
+	if conv.ProjectID != projectID {
+		return sqlc.Session{}, ErrAutomationTarget
 	}
 	if ok, err := AutomationTargetEligible(ctx, q, conv, botID); err != nil || !ok {
 		return sqlc.Session{}, cmp.Or(err, ErrAutomationTarget)
@@ -86,16 +92,14 @@ func AutomationTarget(ctx context.Context, q *sqlc.Queries, botID string, id sql
 func ResolveAutomation(ctx context.Context, q *sqlc.Queries, row sqlc.Automation) (sqlc.Session, ScheduledProject, string, error) {
 	var conv sqlc.Session
 	var project ScheduledProject
-	if row.ProjectID.Valid {
-		return conv, project, "", errProjectExecution
-	}
+
 	bot, err := q.GetBot(ctx, row.BotID)
 	if err != nil {
 		return conv, project, "", err
 	}
 	runnerID, cwd := row.RunnerID, row.Cwd
 	if row.Session == "session" {
-		conv, err = AutomationTarget(ctx, q, row.BotID, row.TargetSessionID)
+		conv, err = AutomationTarget(ctx, q, row.BotID, row.ProjectID, row.TargetSessionID)
 		if errors.Is(err, ErrAutomationTarget) {
 			return conv, project, routineSkipTargetSession, nil
 		}
@@ -114,11 +118,29 @@ func ResolveAutomation(ctx context.Context, q *sqlc.Queries, row sqlc.Automation
 	if bot.ModelID == "" && conv.ModelID == "" {
 		return conv, project, RoutineSkipNoModel, nil
 	}
+	runnerID, cwd, err = AutomationLocation(ctx, q, row.ProjectID.String, runnerID, cwd)
+	if err != nil {
+		return conv, project, "", err
+	}
 	project, err = scheduledProject(ctx, q, runnerID, cwd)
 	if errors.Is(err, sql.ErrNoRows) {
 		return conv, project, RoutineRemovedRunner(project.RunnerID), nil
 	}
 	return conv, project, "", err
+}
+
+// AutomationLocation resolves defaults without storing them as overrides.
+func AutomationLocation(ctx context.Context, q *sqlc.Queries, id, runnerID, cwd string) (string, string, error) {
+	if id == "" {
+		return runnerID, cwd, nil
+	}
+	p, err := q.GetProject(ctx, id)
+	if err != nil {
+		return "", "", err
+	}
+	c := sqlc.Session{RunnerID: runnerID, Cwd: cwd}
+	err = inheritLocation(&c, p)
+	return c.RunnerID, c.Cwd, err
 }
 
 // AutomationInputResult describes a committed run or a replay that made no change.
@@ -165,6 +187,9 @@ func bindAutomationSession(ctx context.Context, q *sqlc.Queries, in AutomationIn
 			return conv, err
 		}
 		if err == nil {
+			if prev.BotID != in.Expected.BotID || prev.ProjectID != in.Expected.ProjectID {
+				return conv, ErrAutomationTarget
+			}
 			last, err := q.LastAutomationRunLocation(ctx, prev.ID)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return conv, err
@@ -185,7 +210,7 @@ func bindAutomationSession(ctx context.Context, q *sqlc.Queries, in AutomationIn
 	if startNew {
 		var err error
 		conv, err = q.EnsureSession(ctx, sqlc.EnsureSessionParams{
-			BotID:      in.Expected.BotID,
+			ProjectID: in.Expected.ProjectID, BotID: in.Expected.BotID,
 			ChannelKey: sessionPrefix + uuid.NewV7().String(),
 			Title:      in.Expected.Name,
 			CreatedAt:  in.Run.CreatedAt,

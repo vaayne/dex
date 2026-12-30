@@ -19,7 +19,7 @@ import (
 )
 
 func (s *Service) artifactSource(ctx context.Context, q *sqlc.Queries, r engine.TaskContext) (sqlc.Session, sqlc.Submission, error) {
-	conv, source, err := liveToolSource(ctx, q, r)
+	conv, source, err := liveWorkSource(ctx, q, r)
 	if err != nil {
 		return conv, source, err
 	}
