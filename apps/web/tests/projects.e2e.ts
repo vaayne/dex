@@ -46,8 +46,9 @@ test("Project Main keeps a draft separate from another Project and Dex", async (
   await browser.locator(`#desktop-sidebar nav[aria-label="Projects"] a[href="${first}"]`).tap();
   await expect(screen.getByRole("textbox", "Message Coordinator")).toHaveValue("Dex draft");
   await expect(screen.getByRole("button", "Copy message", { exact: true })).toHaveCount(1);
-  await expect(fork).toHaveCount(0);
-  await expect(edit).toHaveCount(0);
+  await app.screenshot("project-after");
+  await expect(fork.first()).toBeVisible();
+  await expect(edit.first()).toBeVisible();
   await expect(screen.getByText("echo: Beta message", { exact: true })).not.toBeVisible();
 });
 

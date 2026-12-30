@@ -616,7 +616,7 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 			}
 			boundTask = true
 		}
-		if channelKey != MainKey && !conv.ProjectID.Valid && source != db.SourceDream {
+		if channelKey != MainKey && !isProjectMain(conv) && source != db.SourceDream {
 			if err := q.SetFirstSessionTitle(ctx, sqlc.SetFirstSessionTitleParams{ID: conv.ID, Title: sessionTitle}); err != nil {
 				return 0, err
 			}

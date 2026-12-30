@@ -159,11 +159,11 @@ func repeatedTurn(ctx context.Context, q *sqlc.Queries, caller engine.TaskContex
 // storeChildTurn is the receipt boundary for session_new, session_send and
 // session_fork. Re-read the parent under the writer after any Runner work.
 func storeChildTurn(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, child sqlc.Session, message, whenBusy string, now int64) (*tasksvc.Ledger, error) {
-	parent, source, err := liveToolSource(ctx, q, r)
+	parent, source, err := liveWorkSource(ctx, q, r)
 	if err != nil {
 		return nil, err
 	}
-	if !child.ParentID.Valid || child.ParentID.Int64 != parent.ID {
+	if child.ProjectID != parent.ProjectID || !child.ParentID.Valid || child.ParentID.Int64 != parent.ID {
 		return nil, ErrNotFound
 	}
 	if whenBusy == "steer" {
@@ -290,7 +290,7 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 			return sqlc.Session{}, err
 		}
 		return q.CreateRelatedSession(ctx, sqlc.CreateRelatedSessionParams{
-			BotID: target.ID, ChannelKey: sessionPrefix + uuid.NewV7().String(), Title: a.Title,
+			ProjectID: parent.ProjectID, BotID: target.ID, ChannelKey: sessionPrefix + uuid.NewV7().String(), Title: a.Title,
 			ModelProvider: settings.Provider, ModelID: settings.ModelID, ThinkingLevel: settings.ThinkingLevel, Cwd: cwd, RunnerID: environment,
 			ParentID: sql.NullInt64{Int64: parent.ID, Valid: true}, CreatedAt: now,
 		})
@@ -406,7 +406,7 @@ func (s *Service) ToolSessionFork(ctx context.Context, r engine.TaskContext, a F
 			return err
 		}
 		if !fork.ParentID.Valid {
-			caller, source, err := liveToolSource(ctx, q, r)
+			caller, source, err := liveWorkSource(ctx, q, r)
 			if err != nil {
 				return err
 			}

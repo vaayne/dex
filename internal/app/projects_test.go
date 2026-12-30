@@ -447,3 +447,30 @@ func TestUserStopsOnlyTheObservedProjectTurn(t *testing.T) {
 	abort(next, 200)
 	waitTaskPIDGone(t, filepath.Join(dir, "project-next.pid"))
 }
+
+func TestUserDelegatesTwoProjectsToOneCoder(t *testing.T) {
+	t.Parallel()
+	s := startBots(t)
+	s.d.setModel(t, "spawn")
+	for _, name := range []string{"Cherry", "Dex"} {
+		dir := t.TempDir()
+		var p bot.Project
+		s.d.must(t, "POST", "/api/projects", map[string]any{"name": name, "instructions": "scope-" + name, "workdir": bot.Workdir{RunnerID: "local", Path: dir}}, &p, 201)
+		parent := botSession{bots: s, bot: "coordinator", id: p.MainSessionID}
+		child := parent.newChild(map[string]any{"bot": "Coder", "title": "Check", "message": "instructions"})
+		c := botSession{bots: s, bot: s.b.ID, id: child.conversation(t)}
+		c.watch().until(t, "Coder instructions", answeredWith("Instruction marker of Coder"))
+		c.watch().until(t, "Project instructions", answeredWith("scope-"+name))
+		eventually(t, "result only in original parent", func() (bool, any) {
+			n := count(t, s.conn, "SELECT count(*) FROM submissions WHERE result_child_id=? AND session_id=?", c.id, parent.id)
+			return n == 1, n
+		})
+		s.d.must(t, "PUT", fmt.Sprintf("/api/bots/coordinator/sessions/%d/settings", parent.id), map[string]string{"provider": "faux", "modelId": "tool", "thinkingLevel": "off"}, nil)
+		parent.send("task_new " + taskJSON(t, map[string]string{"title": "Same work", "assigneeBotId": s.b.ID, "status": "in_progress"}))
+		eventually(t, "one delivery in the source Project", func() (bool, any) {
+			n := count(t, s.conn, "SELECT count(*) FROM tasks t JOIN sessions c ON c.id=t.responsible_session_id WHERE t.project_id=? AND c.project_id=t.project_id AND c.bot_id=? AND t.title='Same work' AND c.runner_id='' AND c.cwd=''", p.ID, s.b.ID)
+			return n == 1, n
+		})
+	}
+	s.echoSession(s.b.ID, "direct")
+}

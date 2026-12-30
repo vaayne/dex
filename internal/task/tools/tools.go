@@ -115,7 +115,7 @@ func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action
 	if conv.AbortPending != 0 {
 		return zero, fmt.Errorf("%w: the source Session is stopping", tasksvc.ErrForbidden)
 	}
-	if err := session.CheckToolWrite(ctx, q, conv, source); err != nil {
+	if err := session.CheckWorkWrite(ctx, q, conv, source); err != nil {
 		return zero, errors.Join(tasksvc.ErrForbidden, err)
 	}
 	actor, err := tasksvc.BotForInput(ctx, q, conv, source, c.RunInputIDs...)

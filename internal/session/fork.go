@@ -123,9 +123,7 @@ func (s *Service) forkReplay(ctx context.Context, botID string, receipt sqlc.Ope
 // environment drops the cwd. A fork whose copied history last ran in another environment ends that
 // history with a notice.
 func (s *Service) fork(ctx context.Context, conv sqlc.Session, entryID int64, before bool, runnerID string, store func(context.Context, *sqlc.Queries, sqlc.Session) error) (sqlc.Session, error) {
-	if conv.ProjectID.Valid {
-		return sqlc.Session{}, errProjectExecution
-	}
+
 	if s.leaseUntil.Load() != 0 {
 		return sqlc.Session{}, engine.ErrMaintenance
 	}
@@ -189,7 +187,7 @@ func (s *Service) fork(ctx context.Context, conv sqlc.Session, entryID int64, be
 		return sqlc.Session{}, ErrTaskConflict
 	}
 	fork, err := q.CreateRelatedSession(ctx, sqlc.CreateRelatedSessionParams{
-		BotID: conv.BotID, ChannelKey: sessionPrefix + uuid.NewV7().String(), Title: title,
+		ProjectID: conv.ProjectID, BotID: conv.BotID, ChannelKey: sessionPrefix + uuid.NewV7().String(), Title: title,
 		ModelProvider: conv.ModelProvider, ModelID: conv.ModelID, ThinkingLevel: conv.ThinkingLevel, Cwd: cwd, RunnerID: runnerID,
 		ExecutionID: sql.NullInt64{Int64: ref.ID, Valid: copied}, ForkedFrom: sql.NullInt64{Int64: conv.ID, Valid: true}, ParentID: conv.ParentID,
 		CreatedAt: s.now().UnixMilli(),

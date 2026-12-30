@@ -38,6 +38,7 @@ import {
   listSessionMonitorsOptions,
   listSessionsOptions,
   listBotsOptions,
+  listProjectsOptions,
   listBotRunnersOptions,
 } from "../api/generated/@tanstack/react-query.gen";
 import { mergeHistory, retryMessage, retryRequest, runningStatusLabel } from "../lib/session-state";
@@ -230,7 +231,11 @@ function Session({
   }, [answerWaiting, eventSession, refetchSession, visible]);
 
   // Both Main views stop the observed run. Only Bot Main sets Session.main.
-  const isMain = main || confirmedSession?.main === true || Boolean(confirmedSession?.projectId);
+  const projects = useQuery({ ...listProjectsOptions(), enabled: !!confirmedSession?.projectId });
+  const isMain =
+    main ||
+    confirmedSession?.main === true ||
+    projects.data?.projects.some((p) => p.mainSessionId === confirmedSession?.id);
 
   const health = useQuery(getHealthOptions());
   const memory = health.data ? `${health.data.dataDir}/memory` : undefined;
@@ -1167,7 +1172,7 @@ function Session({
               memory={memory}
               runners={runnerNames}
               queuedActions={canWrite ? queuedActions : undefined}
-              messageActions={canWrite && !confirmedSession?.projectId ? messageActions : undefined}
+              messageActions={canWrite ? messageActions : undefined}
             />
           </GenUIActionContext.Provider>
         </ArtifactPreviewVisibility.Provider>

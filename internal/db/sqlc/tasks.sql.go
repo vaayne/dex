@@ -100,21 +100,22 @@ func (q *Queries) ConsumeTaskQuestion(ctx context.Context, arg ConsumeTaskQuesti
 
 const createTask = `-- name: CreateTask :one
 INSERT INTO tasks (id, assignee_bot_id, title, created_at, updated_at, number, status,
-  creator_kind, creator_id)
+  creator_kind, creator_id, project_id)
 VALUES (?1, ?2, ?3, ?4, ?4, ?5, ?6,
-  ?7, ?8)
+  ?7, ?8, ?9)
 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, project_id
 `
 
 type CreateTaskParams struct {
-	ID          string `json:"id"`
-	BotID       string `json:"bot_id"`
-	Title       string `json:"title"`
-	At          int64  `json:"at"`
-	Number      int64  `json:"number"`
-	Status      string `json:"status"`
-	CreatorKind string `json:"creator_kind"`
-	CreatorID   string `json:"creator_id"`
+	ID          string         `json:"id"`
+	BotID       string         `json:"bot_id"`
+	Title       string         `json:"title"`
+	At          int64          `json:"at"`
+	Number      int64          `json:"number"`
+	Status      string         `json:"status"`
+	CreatorKind string         `json:"creator_kind"`
+	CreatorID   string         `json:"creator_id"`
+	ProjectID   sql.NullString `json:"project_id"`
 }
 
 func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (Task, error) {
@@ -127,6 +128,7 @@ func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (Task, e
 		arg.Status,
 		arg.CreatorKind,
 		arg.CreatorID,
+		arg.ProjectID,
 	)
 	var i Task
 	err := row.Scan(

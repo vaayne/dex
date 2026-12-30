@@ -187,7 +187,7 @@ func (s *Service) controlTarget(ctx context.Context, q *sqlc.Queries, caller sql
 }
 
 func (s *Service) toolControlTarget(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, arg string) (controlTarget, error) {
-	caller, source, err := liveToolSource(ctx, q, r)
+	caller, source, err := liveWorkSource(ctx, q, r)
 	if err != nil {
 		return controlTarget{}, err
 	}

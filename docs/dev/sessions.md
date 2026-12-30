@@ -741,10 +741,11 @@ against them:
   and `session_fork`. A conversation that is not the parent, in any bot, gets
   "not found".
 - `session_new` with `bot` creates the conversation under the target bot. The
-  child takes the model, thinking level and workdir defaults of that bot, not
-  the settings of the parent. Admission reads the bot of the child, so the
-  child runs with the instructions, memory section, skills, MCP servers, and
-  vault of that bot.
+  target Bot supplies the model, thinking level, instructions, skills, MCP
+  servers and vault. A child or fork keeps the source Session's Project.
+  Admission adds Project instructions and selects Project memory and Workdir.
+  An explicit Session location takes priority. Without a Project or a location
+  override, the target Bot supplies the workspace.
 - A child result goes to `sessions.parent_id` in the settlement transaction, in the
   bot of the parent. The parent Session takes it from the same receipt queue as its other inputs.
 - No call path holds two Session delivery gates. A session tool runs in its own

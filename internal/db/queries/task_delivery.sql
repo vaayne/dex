@@ -50,6 +50,7 @@ SELECT EXISTS (
 -- The earliest linked top-level Session of the current Assignee Bot.
 SELECT c.* FROM task_sessions s JOIN sessions c ON c.id = s.session_id
 WHERE s.task_id = @task_id AND c.bot_id = @bot_id AND c.parent_id IS NULL
+  AND c.project_id IS (SELECT project_id FROM tasks WHERE id = s.task_id)
   AND NOT EXISTS (
       SELECT 1 FROM submissions fork JOIN task_inputs i ON i.submission_id = fork.id
       WHERE fork.session_id = c.id AND fork.session_sender_id IS NOT NULL

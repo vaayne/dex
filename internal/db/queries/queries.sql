@@ -47,8 +47,8 @@ RETURNING *;
 
 -- name: EnsureSession :one
 -- The title and the settings are set only when the session is created.
-INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, created_at)
-VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, created_at, project_id)
+VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
 RETURNING *;
 
@@ -61,7 +61,7 @@ VALUES (
     coalesce((
         SELECT c.channel_key FROM sessions c
         WHERE c.bot_id = @bot_id AND c.channel_key LIKE 'chat:%'
-            AND c.forked_from IS NULL
+            AND c.project_id IS NULL AND c.forked_from IS NULL
             -- A Task wake marks a delivery Session, current or retired.
             AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.session_id = c.id AND s.source IN ('user', 'parent', 'automation', 'dream', 'task'))
         ORDER BY c.created_at DESC, c.id DESC LIMIT 1
@@ -74,8 +74,8 @@ RETURNING *;
 -- name: CreateRelatedSession :one
 -- A child has a parent; a fork has forked_from and keeps the parent of its source.
 -- Only a fork with copied history starts with a native execution.
-INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, cwd, runner_id, execution_id, forked_from, parent_id, created_at)
-VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, cwd, runner_id, execution_id, forked_from, parent_id, created_at, project_id)
+VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: SetFirstSessionTitle :exec
@@ -609,7 +609,7 @@ WITH pending AS (
     FROM submissions WHERE status = 'pending' GROUP BY session_id
 )
 SELECT c.id, c.bot_id, c.channel_key,
-    CAST(coalesce((SELECT pr.name FROM projects pr WHERE pr.id = c.project_id), c.title) AS TEXT) AS title, c.parent_id, c.execution_id, c.seen_at,
+    CAST(coalesce((SELECT pr.name FROM projects pr WHERE pr.main_session_id = c.id), c.title) AS TEXT) AS title, c.parent_id, c.execution_id, c.seen_at,
     c.runner_id, CAST(coalesce((SELECT json_extract(pr.workdir, '$.runnerId') FROM projects pr WHERE pr.id = c.project_id), '') AS TEXT) AS project_runner_id,
     CAST(p.session_id IS NOT NULL AS INTEGER) AS busy,
     CAST(coalesce(p.started, 0) AS INTEGER) AS running_since,

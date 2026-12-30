@@ -155,6 +155,9 @@ func scopedResultTarget(ctx context.Context, q *sqlc.Queries, child sqlc.Session
 	if err != nil {
 		return 0, false, err
 	}
+	if parent.ProjectID != child.ProjectID {
+		return 0, false, ErrNotFound
+	}
 	if scoped, err := deliveryScope(ctx, q, child, turn); err != nil || !scoped {
 		return parent.ID, false, err
 	}
@@ -194,6 +197,9 @@ func (s *Service) ToolReportParent(ctx context.Context, r engine.TaskContext, a 
 	toParent := conv.ParentID.Valid && source.Source != db.SourceAutomation
 	target := conv.ParentID.Int64
 	resultID := "report:" + r.Key
+	if !toParent && conv.ProjectID.Valid {
+		return "", ErrNotFound
+	}
 	if !toParent {
 		if conv.ChannelKey == MainKey {
 			return "", errors.New("Main cannot report to itself")
@@ -228,7 +234,7 @@ func (s *Service) ToolReportParent(ctx context.Context, r engine.TaskContext, a 
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return "", err
 	}
-	if err := CheckToolWrite(ctx, q, conv, source); err != nil {
+	if err := CheckWorkWrite(ctx, q, conv, source); err != nil {
 		return "", err
 	}
 	bodyText, cut := cutRunes(a.Content, textLimit)
