@@ -43,3 +43,13 @@ test.each([
   [99, "99"],
   [100, "99+"],
 ] as const)("displays a badge for %i items", (count, label) => expect(formatTabBadge(count)).toBe(label));
+
+test("only negotiated phone hosts have four roots", () => {
+  for (const path of ["/board", "/artifacts", "/settings"]) {
+    expect(isMobileTabRoot(path, true)).toBe(true);
+    expect(isMobileTabRoot(path)).toBe(false);
+  }
+
+  for (const path of ["/integrations", "/b/default", "/b/default/s/42", "/settings/general"])
+    expect(isMobileTabRoot(path, true)).toBe(false);
+});

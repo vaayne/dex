@@ -247,3 +247,26 @@ func TestUserSeesMonitorOnlySessionUntilCancellation(t *testing.T) {
 		t.Fatalf("stale monitor = %+v", s)
 	}
 }
+
+func TestOwnerRequestsOnlyMainPreviews(t *testing.T) {
+	t.Parallel()
+	d := startDexWith(t, app.Config{DataDir: t.TempDir()})
+	d.setModel(t, "echo")
+	main := d.mainSession(t)
+	d.send(t, main, "hello")
+	d.watch(t, main).until(t, "main reply", answered("echo: hello"))
+	d.awaitIdle(t, main)
+	d.newSessionWithMessage(t, "other")
+	var result api.BoardAttention
+	d.must(t, http.MethodGet, "/api/board/attention", nil, &result)
+	if result.MainPreviews != nil {
+		t.Fatal("ordinary Board request included chat text")
+	}
+	d.must(t, http.MethodGet, "/api/board/attention?mainPreviews=true", nil, &result)
+	if result.MainPreviews == nil || len(*result.MainPreviews) != 1 {
+		t.Fatal("expected one Main preview")
+	}
+	if p := (*result.MainPreviews)[0]; p.BotId != "default" || p.Text != "echo: hello" || p.At <= 0 {
+		t.Fatalf("unexpected preview %+v", p)
+	}
+}

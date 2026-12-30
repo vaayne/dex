@@ -28,7 +28,7 @@ type HostMessage =
       recall?: boolean;
     }
   | { op: "tailRemoteExternal"; url: string }
-  | { op: "ready"; embedded: false; nativeNav?: boolean }
+  | { op: "ready"; embedded: false; nativeNav?: boolean; phoneChats?: boolean }
   | {
       op: "routeState";
       path: string;
@@ -198,6 +198,10 @@ export function isNativeThinShell(userAgent?: string): boolean {
   const tokens = agentTokens(userAgent);
 
   return tokens.includes("DexWorkspace/1") && tokens.includes("DexShell/2");
+}
+
+export function supportsPhoneChats(userAgent?: string): boolean {
+  return supportsNativeNav(userAgent) && agentTokens(userAgent).includes("DexPhoneChats/1");
 }
 
 export function supportsNativeNav(userAgent?: string): boolean {
@@ -695,7 +699,7 @@ export function listenToThinShell(navigate: (href: string) => void, handlers: Th
     clearGeometry();
     postNativeHost(
       supportsNativeNav()
-        ? { op: "ready", embedded: false, nativeNav: true }
+        ? { op: "ready", embedded: false, nativeNav: true, phoneChats: supportsPhoneChats() || undefined }
         : { op: "ready", embedded: false },
     );
     handlers.onReady?.();

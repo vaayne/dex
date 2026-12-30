@@ -154,7 +154,7 @@ func TestValidNavRoute(t *testing.T) {
 	}
 }
 
-func TestSlimNativeShellIOSAndAndroidPhoneNoTabBar(t *testing.T) {
+func TestSlimNativeShellIOSAndAndroidPhoneChats(t *testing.T) {
 	if nsgotest.Target() != "" {
 		t.Skip("This test uses the headless mobile host.")
 	}
@@ -176,39 +176,25 @@ func TestSlimNativeShellIOSAndAndroidPhoneNoTabBar(t *testing.T) {
 				nsgotest.Environment(env),
 				nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
 			wsID := app.WaitFor(workspaceView, 15*time.Second).ID
-			nativeNavReady(app)
-
-			if len(app.QueryMounted("id:native-tab-bar")) != 0 {
-				t.Fatalf("%s phone should not mount a native bottom tab bar", tc.name)
-			}
-			g := lastGeometryEvent(t, app)
-			if !g.NativeNav || g.Navigation != "tabs" || g.Bottom != 34 {
-				t.Fatalf("%s phone geometry = %+v, want nativeNav=true navigation=tabs bottom=34", tc.name, g)
-			}
-
-			// Navigating across phone home and subroutes keeps the WebView mounted with no tab bar and preserves bottom safe area.
+			app.Emit(workspaceView, "hostMessage", `{"op":"ready","nativeNav":true,"phoneChats":true}`)
 			for _, route := range []struct {
-				path    string
-				tabRoot bool
+				path     string
+				tabRoot  bool
+				overlays int
 			}{
-				{"/bots", true},
-				{"/board", false},
-				{"/settings", false},
-				{"/integrations", false},
-				{"/b/default", false},
+				{"/bots", true, 0}, {"/bots", true, 1}, {"/board", true, 0}, {"/artifacts", true, 0}, {"/settings", true, 0}, {"/integrations", false, 0}, {"/b/default/s/12", false, 0}, {"/b/default", false, 0},
 			} {
-				app.Emit(workspaceView, "hostMessage", `{"op":"routeState","path":"`+route.path+`","tabRoot":`+strconv.FormatBool(route.tabRoot)+`,"overlays":0,"providerErrors":0}`)
-				if len(app.QueryMounted("id:native-tab-bar")) != 0 {
-					t.Fatalf("%s should not mount tab bar on %s", tc.name, route.path)
+				app.Emit(workspaceView, "hostMessage", `{"op":"routeState","path":"`+route.path+`","tabRoot":`+strconv.FormatBool(route.tabRoot)+`,"overlays":`+strconv.Itoa(route.overlays)+`}`)
+				if got := len(app.QueryMounted("id:native-tab-bar")) > 0; got != (route.tabRoot && route.overlays == 0) {
+					t.Fatalf("tabs on %+v = %v", route, got)
 				}
 				if got := app.FindMounted(workspaceView).ID; got != wsID {
-					t.Fatalf("route %s remounted the WebView", route.path)
+					t.Fatal("WebView remounted")
 				}
-				if g := lastGeometryEvent(t, app); g.Bottom != 34 {
-					t.Fatalf("expected bottom=34 on %s, got %v", route.path, g.Bottom)
+				if !route.tabRoot && lastGeometryEvent(t, app).Bottom != 34 {
+					t.Fatal("lost safe area")
 				}
 			}
-
 			// Hardware Back on Android respects Web canGoBack.
 			if tc.os == core.OSAndroid {
 				app.Emit(workspaceView, "hostMessage", `{"op":"canGoBack","canGoBack":true}`)

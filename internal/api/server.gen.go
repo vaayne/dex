@@ -1843,6 +1843,7 @@ type BoardAttention struct {
 	// AttentionCount Global actionable Board rows, including unassigned held events.
 	AttentionCount *int                       `json:"attentionCount,omitempty"`
 	Automations    []BoardAttentionAutomation `json:"automations"`
+	MainPreviews   *[]MainPreview             `json:"mainPreviews,omitempty"`
 
 	// Recent Sidebar candidates per Bot. Includes regular Sessions and children with an Owner Web message. Excludes Main and dedicated Automation runs. Idle Sessions must have an ended turn and activity within the last seven days, inclusive. Separate from Board attention counts.
 	Recent []BoardRecentSession `json:"recent"`
@@ -2508,6 +2509,14 @@ type ItemEvent struct {
 
 // ItemEventType defines model for ItemEvent.Type.
 type ItemEventType string
+
+// MainPreview defines model for MainPreview.
+type MainPreview struct {
+	// At Unix milliseconds.
+	At    int64  `json:"at"`
+	BotId string `json:"botId"`
+	Text  string `json:"text"`
+}
 
 // McpCatalogEntry defines model for McpCatalogEntry.
 type McpCatalogEntry struct {
@@ -4319,6 +4328,11 @@ type ListAutomationResultsParams struct {
 	IncludeDismissed *bool `form:"includeDismissed,omitempty" json:"includeDismissed,omitempty"`
 }
 
+// GetBoardAttentionParams defines parameters for GetBoardAttention.
+type GetBoardAttentionParams struct {
+	MainPreviews *bool `form:"mainPreviews,omitempty" json:"mainPreviews,omitempty"`
+}
+
 // PutBotAvatarImageMultipartBody defines body for PutBotAvatarImage for multipart/form-data ContentType.
 type PutBotAvatarImageMultipartBody struct {
 	File openapi_types.File `json:"file"`
@@ -5572,7 +5586,7 @@ type ServerInterface interface {
 	ReadAutomationResult(w http.ResponseWriter, r *http.Request, runId string)
 
 	// (GET /api/board/attention)
-	GetBoardAttention(w http.ResponseWriter, r *http.Request)
+	GetBoardAttention(w http.ResponseWriter, r *http.Request, params GetBoardAttentionParams)
 
 	// (GET /api/bots)
 	ListBots(w http.ResponseWriter, r *http.Request)
@@ -6448,8 +6462,27 @@ func (siw *ServerInterfaceWrapper) ReadAutomationResult(w http.ResponseWriter, r
 // GetBoardAttention operation middleware
 func (siw *ServerInterfaceWrapper) GetBoardAttention(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetBoardAttentionParams
+
+	// ------------- Optional query parameter "mainPreviews" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "mainPreviews", r.URL.Query(), &params.MainPreviews, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "mainPreviews"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "mainPreviews", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetBoardAttention(w, r)
+		siw.Handler.GetBoardAttention(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -12430,6 +12463,7 @@ func (response ReadAutomationResultdefaultJSONResponse) VisitReadAutomationResul
 }
 
 type GetBoardAttentionRequestObject struct {
+	Params GetBoardAttentionParams
 }
 
 type GetBoardAttentionResponseObject interface {
@@ -22901,8 +22935,10 @@ func (sh *strictHandler) ReadAutomationResult(w http.ResponseWriter, r *http.Req
 }
 
 // GetBoardAttention operation middleware
-func (sh *strictHandler) GetBoardAttention(w http.ResponseWriter, r *http.Request) {
+func (sh *strictHandler) GetBoardAttention(w http.ResponseWriter, r *http.Request, params GetBoardAttentionParams) {
 	var request GetBoardAttentionRequestObject
+
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.GetBoardAttention(ctx, request.(GetBoardAttentionRequestObject))

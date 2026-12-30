@@ -393,6 +393,55 @@ func (q *Queries) ListDescendantSessions(ctx context.Context, arg ListDescendant
 	return items, nil
 }
 
+const listMainPreviews = `-- name: ListMainPreviews :many
+SELECT c.bot_id,
+    CAST(substr(CASE WHEN a.settled_at >= u.created_at THEN a.answer ELSE u.content END, 1, 160) AS TEXT) AS preview,
+    CAST(max(u.created_at, coalesce(a.settled_at, 0)) AS INTEGER) AS message_at
+FROM sessions c
+JOIN bots b ON b.id = c.bot_id
+JOIN submissions u ON u.rowid = (
+    SELECT x.rowid FROM submissions x WHERE x.session_id = c.id AND x.source = 'user'
+    ORDER BY x.created_at DESC, x.rowid DESC LIMIT 1
+)
+LEFT JOIN submissions a ON a.rowid = (
+    SELECT x.rowid FROM submissions x WHERE x.session_id = c.id AND x.status <> 'pending'
+        AND x.source = 'user' AND trim(x.answer) <> ''
+    ORDER BY x.settled_at DESC, x.rowid DESC LIMIT 1
+)
+WHERE c.channel_key = 'main'
+`
+
+type ListMainPreviewsRow struct {
+	BotID     string `json:"bot_id"`
+	Preview   string `json:"preview"`
+	MessageAt int64  `json:"message_at"`
+}
+
+// Compare the last input with the last reply. A queued input can precede
+// the reply to an earlier turn. Never expose wake, task or tool payloads.
+func (q *Queries) ListMainPreviews(ctx context.Context) ([]ListMainPreviewsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listMainPreviews)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMainPreviewsRow{}
+	for rows.Next() {
+		var i ListMainPreviewsRow
+		if err := rows.Scan(&i.BotID, &i.Preview, &i.MessageAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listParentInputStops = `-- name: ListParentInputStops :many
 SELECT id FROM submissions WHERE session_id = ? AND stop_requested = 1 AND status = 'pending' ORDER BY rowid
 `

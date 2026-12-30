@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -198,7 +199,11 @@ func (a *workspaceClient) GetBotAvatarImage(ctx context.Context, botID, etag str
 
 func (a *workspaceClient) GetBoardAttention(ctx context.Context) (*api.BoardAttention, error) {
 	out := new(api.BoardAttention)
-	return out, a.doJSON(ctx, http.MethodGet, "/api/board/attention", nil, out)
+	path := "/api/board/attention"
+	if runtime.GOOS == "android" || runtime.GOOS == "ios" {
+		path += "?mainPreviews=true"
+	}
+	return out, a.doJSON(ctx, http.MethodGet, path, nil, out)
 }
 
 func (a *workspaceClient) ListHeldEvents(ctx context.Context) (*api.ListHeldEvents200JSONResponse, error) {

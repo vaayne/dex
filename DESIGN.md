@@ -25,8 +25,8 @@ Designers, implementers, and reviewers must check each rule before approval.
 
 - [Web client contract](docs/dev/web.md) for routes, state, and host handshakes.
 - [Web UI rules](apps/web/AGENTS.md) for shadcn/Base UI and lint guards.
-- Native shell handshakes and mobile tabs (Bots, Board,
-  Integrations, Settings): [docs/dev/native-client.md](docs/dev/native-client.md)
+- Native shell handshakes and mobile tabs (Chats, Board,
+  Files, Settings): [docs/dev/native-client.md](docs/dev/native-client.md)
 - Interactive reference-only proposal (in-memory mock, not normative over
   shipped routes): [docs/design/prototype.html](docs/design/prototype.html)
 
@@ -345,7 +345,7 @@ behavior, never a second palette.
 | macOS native shell (title bar, menus, vibrancy, window)           | Apple HIG                                                            | NSGo and AppKit own window controls, drag areas, menus, and window material. Web owns workspace titles and controls.                                                                                                              |
 | iOS and iPadOS system UI (sheets, safe areas, Dynamic Type)       | Apple HIG                                                            | HIG interaction and accessibility requirements win over Web patterns; touch tier sizes come from tokens (44pt targets, 52pt rows).                                                                                                |
 | Android native shell (Back, dialogs, widgets, TalkBack)           | Material Design 3                                                    | Android owns system Back and hands it to Web when the bridge reports that Web can handle it.                                                                                                                                      |
-| Native WebView boundary                                           | Dex contracts (§6, native-client.md)                                 | One WebView per workspace. Web owns workspace navigation at every size. Native sends appearance, safe-area, keyboard, and Back signals.                                                                                           |
+| Native WebView boundary                                           | Dex contracts (§6, native-client.md)                                 | One WebView per workspace. Web owns routes. NSGo owns phone Chats and tabs when negotiated. Native sends appearance, safe-area, keyboard, and Back signals.                                                                       |
 | Conflict between sources                                          | Priority order                                                       | Platform interaction and accessibility requirements (HIG/Material/WCAG) beat upstream visual patterns, which beat Dex preferences. A Dex preference that overrides a platform requirement must be recorded below with its reason. |
 
 `DexShell/2` is the only supported native workspace protocol.
@@ -682,8 +682,8 @@ sets the order of the shell and workspace changes.
 
 - **Unified responsive shell:** Web and native use two width tiers based on
   window width only (never height or a separate tablet tier):
-  - **Phone** (below `640px` / `40rem`): No bottom tab bar on Web or native
-    iOS/Android. The `/bots` home screen acts as a full-screen mirror of the
+  - **Phone** (below `640px` / `40rem`): On iOS and Android with DexPhoneChats/1, NSGo shows Chats at `/bots` and bottom tabs for Chats, Board, Files (Artifacts), and Settings. Keep Chat and all details in the same WebView. Hide tabs for details, overlays, and the keyboard. Keep the list search and scroll position on Back. Mobile Web and older hosts have no bottom tabs.
+    On those hosts the `/bots` home screen acts as a full-screen mirror of the
     desktop sidebar: top-left global **Settings** (with provider-error dot),
     screen-centered **Dex** title, and top-right global **Search**; below it,
     the four shared Workspace shortcuts (**Board** with attention badge,
@@ -995,6 +995,6 @@ The four Stitch color roles are `dark.background`, `dark.card`, `orange-solid`, 
 
 The shared product kernel owns product state and stable Action IDs. The platform Shell owns OS chrome, Back dispatch, overlays, and host capabilities. Business components consume capabilities and contracts. They do not branch on platform names.
 
-Web owns workspace routing, tabs, and the sidebar in browsers and native clients. Native supplies safe-area geometry. Android owns system Back. macOS owns window controls, menu commands, and external URL handling. Use the existing `dexHost` bridge for host operations. Show the user why an action is unavailable.
+Web owns routes. NSGo owns the negotiated phone tabs and wide native sidebar. Native supplies safe-area geometry. Android owns system Back. macOS owns window controls, menu commands, and external URL handling. Use the existing `dexHost` bridge for host operations. Show the user why an action is unavailable.
 
 Back closes an open overlay first. If no overlay is open, Web opens the parent route. The [bridge fixture](docs/fixtures/host-bridge.json) records the current message samples. Keep platform WebView operations and legacy messages separate from the thin shell dispatcher.

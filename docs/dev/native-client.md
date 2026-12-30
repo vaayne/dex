@@ -24,8 +24,10 @@ Dex uses a native shell with one warm WebView for each open workspace. See
   root. Keep it mounted across routes, window sizes, and rotation.
   Switching workspaces, forgetting a workspace, or returning to sign-in
   removes the WebView.
-- **Workspace UI:** Web owns routes, tabs, the sidebar, the Board list,
-  and workspace pages at every size. See the [thin shell contract](web.md#thin-native-shell-contract).
+- **Workspace UI:** Web owns routes, the Board list,
+  and all details. NSGo owns the wide sidebar. See the [thin shell contract](web.md#thin-native-shell-contract).
+- **Phone navigation:** Hosts advertise `DexPhoneChats/1` with `DexNativeNav/1`. Web confirms `phoneChats` at ready. Below 640 points, NSGo owns Chats (`/bots`) and bottom tabs for Chats, Board (`/board`), Files (`/artifacts`) and Settings (`/settings`). Web reports these roots in `routeState`. A detail, overlay or keyboard hides the tabs. The list stays mounted under the workspace scope. Without this handshake, Web keeps its home screen.
+- **Chats data:** Mobile hosts request `mainPreviews=true` on Board attention refresh. One query compares the latest Main user input and settled user reply per Bot. Each preview contains at most 160 characters and its timestamp. Older servers can omit the field. Only Main done and failed states indicate unread results.
 - **OS services:** Native owns the connection screen, secure credentials,
   the workspace switcher, file pickers, the separate HTML preview, notices,
   the status widget, Live Activities, and macOS Quick Ask.
@@ -94,7 +96,7 @@ not UI state. Quick Ask and the native store use the same workspace client.
   `dex-native-command` for Settings, New Session, Board, Search, Sessions,
   and Toggle Sidebar. The close button hides the window. Use the Dock,
   tray **Show Dex**, or `Control+Option+Cmd+D` to restore it.
-- **Startup on iOS and Android:** Web restores the last route for the
+- **Startup on iOS and Android:** With `DexPhoneChats/1` below 640 points, open Chats. Otherwise Web restores the last route for the
   workspace. On first launch, Web opens Bots below 40 rem and Main at
   larger widths. A queued system link or share can select another route.
 - **Back:** The native workspace switcher and HTML preview take Back first.

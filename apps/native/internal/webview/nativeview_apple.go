@@ -516,6 +516,9 @@ func makeDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any),
 	agent += " DexShell/2"
 	agent += " " + nativeNavUA
 	if runtime.GOOS == "ios" {
+		agent += " DexPhoneChats/1"
+	}
+	if runtime.GOOS == "ios" {
 		agent += " " + tailRemoteRecallUA
 	}
 	if preview {

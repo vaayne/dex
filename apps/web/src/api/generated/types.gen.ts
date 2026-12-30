@@ -1072,7 +1072,17 @@ export type Automation = AutomationInput & {
     updatedAt: number;
 };
 
+export type MainPreview = {
+    botId: string;
+    text: string;
+    /**
+     * Unix milliseconds.
+     */
+    at: number;
+};
+
 export type BoardAttention = {
+    mainPreviews?: Array<MainPreview>;
     /**
      * Global actionable Board rows, including unassigned held events.
      */
@@ -3361,7 +3371,9 @@ export type CreateTaskEntryResponse = CreateTaskEntryResponses[keyof CreateTaskE
 export type GetBoardAttentionData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        mainPreviews?: boolean;
+    };
     url: '/api/board/attention';
 };
 

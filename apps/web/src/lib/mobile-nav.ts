@@ -1,4 +1,6 @@
-export function isMobileTabRoot(pathname: string): boolean {
+export function isMobileTabRoot(pathname: string, phoneChats = false): boolean {
+  if (phoneChats) return /^\/(bots|board|artifacts|settings)\/?$/.test(pathname);
+
   return /^\/bots\/?$/.test(pathname);
 }
 

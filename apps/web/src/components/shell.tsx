@@ -29,6 +29,7 @@ import {
   nativeUpgradeURL,
   listenToThinShell,
   isNativeMobile,
+  supportsPhoneChats,
   postNativeHost,
   requestNativeSidebarToggle,
   sessionRoute,
@@ -212,7 +213,8 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   const router = useRouter();
   const location = useRouterState({ select: (s) => s.location });
   const { pathname: path, searchStr } = location;
-  const tabRoot = isMobileTabRoot(path);
+  const phoneChats = phone && nativeNav.active && supportsPhoneChats();
+  const tabRoot = isMobileTabRoot(path, phoneChats);
   const chat = /^\/b\/[^/]+(?:\/s\/\d+)?\/?$/.test(path);
   const boardRoot = /^\/board\/?$/.test(path);
 
@@ -634,7 +636,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
         <div className="flex min-w-0 flex-1 flex-col">
           <main id="main" tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 outline-none">
             <BotContext.Provider value={routeBot ?? lastBot ?? "default"}>
-              <Outlet />
+              {phoneChats && isMobileTabRoot(path) ? null : <Outlet />}
             </BotContext.Provider>
           </main>
         </div>

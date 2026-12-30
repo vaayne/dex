@@ -44,7 +44,12 @@ import {
   loadSettingsIndexPage,
   loadTaskDetailPage,
 } from "./lib/route-preload";
-import { applyNativeShellClass, hasNativeBridge, isNativeMobileThinShell } from "./lib/native-host";
+import {
+  applyNativeShellClass,
+  hasNativeBridge,
+  supportsPhoneChats,
+  isNativeMobileThinShell,
+} from "./lib/native-host";
 import "./styles.css";
 
 const BoardPage = lazyRouteComponent(loadBoardPage, "BoardPage");
@@ -529,6 +534,8 @@ const index = createRoute({
   beforeLoad: () => {
     if (isNativeMobileThinShell()) {
       const phone = window.matchMedia("(width < 40rem)").matches;
+
+      if (phone && supportsPhoneChats()) throw redirect({ to: "/bots", replace: true });
       const { origin, href, protocol, host } = window.location;
       let saved: URL | undefined;
 

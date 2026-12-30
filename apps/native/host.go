@@ -96,6 +96,7 @@ type hostMessage struct {
 	Version             int      `json:"version"`
 	URL                 string   `json:"url"`
 	Nonce               string   `json:"nonce"`
+	PhoneChats          bool     `json:"phoneChats"`
 	NativeNav           bool     `json:"nativeNav"`
 	Path                string   `json:"path"`
 	TabRoot             bool     `json:"tabRoot"`
