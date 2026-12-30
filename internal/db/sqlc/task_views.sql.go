@@ -97,7 +97,7 @@ func (q *Queries) ListTaskEntries(ctx context.Context, taskID string) ([]TaskEnt
 }
 
 const listTasks = `-- name: ListTasks :many
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, CAST(EXISTS (SELECT 1 FROM task_inputs i
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.project_id, CAST(EXISTS (SELECT 1 FROM task_inputs i
   WHERE i.task_id = t.id AND i.generation = t.generation) AS INTEGER) AS has_inputs
 FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE (t.status NOT IN ('done', 'cancelled') OR ?1)
@@ -161,6 +161,7 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]ListTas
 			&i.Task.NextCheckAt,
 			&i.Task.AttentionReason,
 			&i.Task.AcceptanceResult,
+			&i.Task.ProjectID,
 			&i.HasInputs,
 		); err != nil {
 			return nil, err
@@ -177,7 +178,7 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]ListTas
 }
 
 const listWorkTasks = `-- name: ListWorkTasks :many
-SELECT t.number, t.title, t.status, t.assignee_bot_id, a.name AS bot_name, t.updated_at,
+SELECT t.project_id, t.number, t.title, t.status, t.assignee_bot_id, a.name AS bot_name, t.updated_at,
   t.responsible_session_id, t.created_at, t.attention_reason,
   CAST(coalesce((
     SELECT max(s.admitted_at)
@@ -257,23 +258,24 @@ type ListWorkTasksParams struct {
 }
 
 type ListWorkTasksRow struct {
-	Number               int64         `json:"number"`
-	Title                string        `json:"title"`
-	Status               string        `json:"status"`
-	AssigneeBotID        string        `json:"assignee_bot_id"`
-	BotName              string        `json:"bot_name"`
-	UpdatedAt            int64         `json:"updated_at"`
-	ResponsibleSessionID sql.NullInt64 `json:"responsible_session_id"`
-	CreatedAt            int64         `json:"created_at"`
-	AttentionReason      string        `json:"attention_reason"`
-	RunningAt            int64         `json:"running_at"`
-	QueuedAt             int64         `json:"queued_at"`
-	WaitAt               int64         `json:"wait_at"`
-	QuestionAt           int64         `json:"question_at"`
-	MonitorAt            int64         `json:"monitor_at"`
-	ReviewAt             int64         `json:"review_at"`
-	DeliveryID           int64         `json:"delivery_id"`
-	NeedsAttention       int64         `json:"needs_attention"`
+	ProjectID            sql.NullString `json:"project_id"`
+	Number               int64          `json:"number"`
+	Title                string         `json:"title"`
+	Status               string         `json:"status"`
+	AssigneeBotID        string         `json:"assignee_bot_id"`
+	BotName              string         `json:"bot_name"`
+	UpdatedAt            int64          `json:"updated_at"`
+	ResponsibleSessionID sql.NullInt64  `json:"responsible_session_id"`
+	CreatedAt            int64          `json:"created_at"`
+	AttentionReason      string         `json:"attention_reason"`
+	RunningAt            int64          `json:"running_at"`
+	QueuedAt             int64          `json:"queued_at"`
+	WaitAt               int64          `json:"wait_at"`
+	QuestionAt           int64          `json:"question_at"`
+	MonitorAt            int64          `json:"monitor_at"`
+	ReviewAt             int64          `json:"review_at"`
+	DeliveryID           int64          `json:"delivery_id"`
+	NeedsAttention       int64          `json:"needs_attention"`
 }
 
 // A Task wake proves delivery after the responsibility fence. Other links
@@ -288,6 +290,7 @@ func (q *Queries) ListWorkTasks(ctx context.Context, arg ListWorkTasksParams) ([
 	for rows.Next() {
 		var i ListWorkTasksRow
 		if err := rows.Scan(
+			&i.ProjectID,
 			&i.Number,
 			&i.Title,
 			&i.Status,
@@ -343,7 +346,7 @@ func (q *Queries) PlanQuestionClosed(ctx context.Context, arg PlanQuestionClosed
 
 const updateTaskRoles = `-- name: UpdateTaskRoles :one
 UPDATE tasks SET assignee_bot_id = ?1
-WHERE id = ?2 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result
+WHERE id = ?2 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, project_id
 `
 
 type UpdateTaskRolesParams struct {
@@ -373,6 +376,7 @@ func (q *Queries) UpdateTaskRoles(ctx context.Context, arg UpdateTaskRolesParams
 		&i.NextCheckAt,
 		&i.AttentionReason,
 		&i.AcceptanceResult,
+		&i.ProjectID,
 	)
 	return i, err
 }

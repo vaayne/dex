@@ -31,6 +31,7 @@ import (
 
 // Session is one conversation on one channel.
 type Session struct {
+	ProjectID      string
 	SubscriptionID string
 	ReadOnly       bool
 	Cwd            string
@@ -463,6 +464,9 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 				}
 			}
 		}
+		if conv.ProjectID.Valid {
+			return 0, errProjectExecution
+		}
 		if source == db.SourceEvent {
 			if err := checkSortingInput(ctx, q, conv, sqlc.Submission{ID: m.ID, Source: source}); err != nil {
 				return 0, err
@@ -813,7 +817,7 @@ func (s *Service) list(ctx context.Context, botID string, work bool) ([]Session,
 			continue
 		}
 		item := Session{
-			Cwd: r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.LastActivityAt,
+			ProjectID: r.ProjectID.String, Cwd: r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.LastActivityAt,
 			HasOwnerMessage: r.HasOwnerMessage != 0,
 			Busy:            r.Pending > 0, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel},
 			AutomationID: r.AutomationID, RunnerEditable: r.RunnerEditable != 0, ParentID: r.ParentID.Int64, Question: bySession[r.ID],
@@ -855,7 +859,7 @@ func (s *Service) Get(ctx context.Context, botID string, id int64) (Session, err
 		return Session{}, err
 	}
 	c := Session{
-		Cwd: r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+		ProjectID: r.ProjectID.String, Cwd: r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 		HasOwnerMessage: r.HasOwnerMessage != 0,
 		Busy:            r.Pending > 0, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel},
 		AutomationID: r.AutomationID, RunnerEditable: r.RunnerEditable != 0, ParentID: r.ParentID.Int64, ExecutionID: r.ExecutionID.Int64, Question: question,

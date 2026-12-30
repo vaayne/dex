@@ -14,11 +14,15 @@ import (
 )
 
 var errSessionInvalid = errors.New("invalid session request")
+var errProjectExecution = fmt.Errorf("%w: project execution is unavailable", ErrRejected)
 
 // botSession is the control row for an operation, not a UI projection. Use the
 // writer's queries when ownership and the operation must share a snapshot.
 func botSession(ctx context.Context, q *sqlc.Queries, botID string, id int64) (sqlc.Session, error) {
 	conv, err := q.GetBotSession(ctx, sqlc.GetBotSessionParams{BotID: botID, SessionID: id})
+	if conv.ProjectID.Valid {
+		return sqlc.Session{}, errProjectExecution
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
 	}

@@ -1692,6 +1692,66 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/projects:
+    get:
+      operationId: listProjects
+      responses:
+        "200":
+          description: Project data with stable Main Session IDs.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [projects]
+                properties:
+                  projects:
+                    type: array
+                    items: { $ref: "#/components/schemas/Project" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createProject
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateProjectInput" }
+      responses:
+        "201":
+          description: Project data with stable Main Session IDs.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/projects/{projectId}:
+    parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getProject
+      responses:
+        "200":
+          description: Project data with stable Main Session IDs.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        default: { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: updateProject
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateProjectInput" }
+      responses:
+        "200":
+          description: Project data with stable Main Session IDs.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        default: { $ref: "#/components/responses/Error" }
+
   /api/bots:
     get:
       operationId: listBots
@@ -2243,6 +2303,7 @@ paths:
         content:
           application/json:
             schema:
+              additionalProperties: false
               type: object
               required: [id]
               properties:
@@ -2289,6 +2350,7 @@ paths:
         content:
           application/json:
             schema:
+              additionalProperties: false
               type: object
               required: [id]
               properties:
@@ -2342,6 +2404,7 @@ paths:
         content:
           application/json:
             schema:
+              additionalProperties: false
               type: object
               required: [entryId]
               properties:
@@ -2395,6 +2458,7 @@ paths:
         content:
           application/json:
             schema:
+              additionalProperties: false
               type: object
               properties:
                 id: {
@@ -4326,6 +4390,7 @@ components:
         updatedAt,
       ]
       properties:
+        projectId: { type: string }
         id: { type: string }
         key: { type: string }
         number: { type: integer, format: int64 }
@@ -4793,6 +4858,7 @@ components:
         cwd,
       ]
       properties:
+        projectId: { type: string }
         id: { type: integer, format: int64 }
         channel:
           type: string
@@ -4924,6 +4990,7 @@ components:
       type: object
       required: [key, title, status, needsAttention]
       properties:
+        projectId: { type: string }
         key: { type: string }
         title: { type: string }
         status: { $ref: "#/components/schemas/TaskStatus" }
@@ -4988,6 +5055,8 @@ components:
           items: { $ref: "#/components/schemas/Session" }
 
     MessageInput:
+      additionalProperties: false
+      description: The Session selects the context. A message cannot supply a projectId.
       type: object
       required: [id, text]
       properties:
@@ -5276,6 +5345,7 @@ components:
         - type: object
           required: [id, botId, nextRuns, createdAt, updatedAt]
           properties:
+            projectId: { type: string }
             id: { type: string }
             botId: { type: string }
             nextRuns:
@@ -6312,6 +6382,68 @@ components:
         runningChannels: { type: integer, format: int64 }
         enabledAutomations: { type: integer, format: int64 }
 
+    Project:
+      type: object
+      x-go-type: bot.Project
+      x-go-type-import:
+        path: github.com/vaayne/dex/internal/bot
+      required: [
+        id,
+        name,
+        icon,
+        description,
+        instructions,
+        mainSessionId,
+        createdAt,
+        updatedAt,
+      ]
+      properties:
+        name: { type: string }
+        icon: { type: string }
+        description: { type: string }
+        instructions: { type: string }
+        workdir: { $ref: "#/components/schemas/ProjectWorkdir" }
+        id: { type: string }
+        mainSessionId: { type: integer, format: int64 }
+        createdAt: { type: integer, format: int64 }
+        updatedAt: { type: integer, format: int64 }
+    CreateProjectInput:
+      additionalProperties: false
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        icon: { type: string }
+        description: { type: string }
+        instructions: { type: string }
+        workdir: { $ref: "#/components/schemas/ProjectWorkdir" }
+        requestId:
+          type: string
+          description: Optional UUIDv7. Reuse with the same fields to retry. This ID becomes the Project ID.
+    UpdateProjectInput:
+      additionalProperties: false
+      type: object
+      properties:
+        name: { type: string }
+        icon: { type: string }
+        description: { type: string }
+        instructions: { type: string }
+        workdir: { $ref: "#/components/schemas/ProjectWorkdir" }
+    ProjectWorkdir:
+      x-go-type: bot.ProjectWorkdir
+      x-go-type-import:
+        path: github.com/vaayne/dex/internal/bot
+      type: object
+      additionalProperties: false
+      required: [runnerId, path]
+      description: Supply both fields. Set both to empty strings to clear the selection.
+      properties:
+        runnerId:
+          type: string
+          description: Use local or the exact ID of a registered SSH or outbound Runner.
+        path:
+          type: string
+          description: Existing directory on the selected Runner. An empty path selects the Bot workspace.
     Workdir:
       x-go-type: bot.Workdir
       x-go-type-import:

@@ -106,8 +106,8 @@ func (q *Queries) CreateAccessTokenIfMissing(ctx context.Context, token string) 
 
 const createAutomation = `-- name: CreateAutomation :exec
 INSERT INTO automations (
-    id, bot_id, name, prompt, schedule, time_zone, enabled, next_due_at, created_at, updated_at, cwd, notification_route, runner_id, session, target_session_id, notification_target
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    id, bot_id, name, prompt, schedule, time_zone, enabled, next_due_at, created_at, updated_at, cwd, notification_route, runner_id, session, target_session_id, notification_target, project_id
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type CreateAutomationParams struct {
@@ -127,6 +127,7 @@ type CreateAutomationParams struct {
 	Session            string         `json:"session"`
 	TargetSessionID    sql.NullInt64  `json:"target_session_id"`
 	NotificationTarget sql.NullString `json:"notification_target"`
+	ProjectID          sql.NullString `json:"project_id"`
 }
 
 func (q *Queries) CreateAutomation(ctx context.Context, arg CreateAutomationParams) error {
@@ -147,6 +148,7 @@ func (q *Queries) CreateAutomation(ctx context.Context, arg CreateAutomationPara
 		arg.Session,
 		arg.TargetSessionID,
 		arg.NotificationTarget,
+		arg.ProjectID,
 	)
 	return err
 }
@@ -286,7 +288,7 @@ func (q *Queries) CreateDream(ctx context.Context, arg CreateDreamParams) error 
 const createRelatedSession = `-- name: CreateRelatedSession :one
 INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, cwd, runner_id, execution_id, forked_from, parent_id, created_at)
 VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at
+RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, project_id
 `
 
 type CreateRelatedSessionParams struct {
@@ -338,6 +340,7 @@ func (q *Queries) CreateRelatedSession(ctx context.Context, arg CreateRelatedSes
 		&i.ParentID,
 		&i.RunnerID,
 		&i.SeenAt,
+		&i.ProjectID,
 	)
 	return i, err
 }
@@ -488,7 +491,7 @@ VALUES (
     '', ?3
 )
 ON CONFLICT (bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
-RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at
+RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, project_id
 `
 
 type EnsureEmptySessionParams struct {
@@ -517,6 +520,7 @@ func (q *Queries) EnsureEmptySession(ctx context.Context, arg EnsureEmptySession
 		&i.ParentID,
 		&i.RunnerID,
 		&i.SeenAt,
+		&i.ProjectID,
 	)
 	return i, err
 }
@@ -525,7 +529,7 @@ const ensureSession = `-- name: EnsureSession :one
 INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, created_at)
 VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
-RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at
+RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, project_id
 `
 
 type EnsureSessionParams struct {
@@ -566,6 +570,7 @@ func (q *Queries) EnsureSession(ctx context.Context, arg EnsureSessionParams) (S
 		&i.ParentID,
 		&i.RunnerID,
 		&i.SeenAt,
+		&i.ProjectID,
 	)
 	return i, err
 }
@@ -624,7 +629,7 @@ func (q *Queries) GetAccessToken(ctx context.Context) (string, error) {
 }
 
 const getAutomation = `-- name: GetAutomation :one
-SELECT id, bot_id, name, prompt, schedule, time_zone, enabled, next_due_at, created_at, updated_at, cwd, notification_route, runner_id, session, target_session_id, notification_target FROM automations WHERE id = ? AND bot_id = ?
+SELECT id, bot_id, name, prompt, schedule, time_zone, enabled, next_due_at, created_at, updated_at, cwd, notification_route, runner_id, session, target_session_id, notification_target, project_id FROM automations WHERE id = ? AND bot_id = ?
 `
 
 type GetAutomationParams struct {
@@ -652,6 +657,7 @@ func (q *Queries) GetAutomation(ctx context.Context, arg GetAutomationParams) (A
 		&i.Session,
 		&i.TargetSessionID,
 		&i.NotificationTarget,
+		&i.ProjectID,
 	)
 	return i, err
 }
@@ -727,7 +733,7 @@ func (q *Queries) GetBotAvatarImage(ctx context.Context, botID string) (GetBotAv
 }
 
 const getLatestAutomationSession = `-- name: GetLatestAutomationSession :one
-SELECT c.id, c.bot_id, c.channel_key, c.execution_id, c.created_at, c.title, c.model_provider, c.model_id, c.thinking_level, c.abort_pending, c.cwd, c.forked_from, c.parent_id, c.runner_id, c.seen_at FROM automation_runs r
+SELECT c.id, c.bot_id, c.channel_key, c.execution_id, c.created_at, c.title, c.model_provider, c.model_id, c.thinking_level, c.abort_pending, c.cwd, c.forked_from, c.parent_id, c.runner_id, c.seen_at, c.project_id FROM automation_runs r
 JOIN sessions c ON c.id = r.session_id
 WHERE r.automation_id = ? AND r.session_id IS NOT NULL
 ORDER BY r.created_at DESC, r.rowid DESC
@@ -754,6 +760,7 @@ func (q *Queries) GetLatestAutomationSession(ctx context.Context, automationID s
 		&i.ParentID,
 		&i.RunnerID,
 		&i.SeenAt,
+		&i.ProjectID,
 	)
 	return i, err
 }
@@ -890,7 +897,7 @@ func (q *Queries) GetProvider(ctx context.Context, id string) (Provider, error) 
 }
 
 const getSession = `-- name: GetSession :one
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at FROM sessions WHERE id = ?
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, project_id FROM sessions WHERE id = ?
 `
 
 func (q *Queries) GetSession(ctx context.Context, id int64) (Session, error) {
@@ -912,12 +919,13 @@ func (q *Queries) GetSession(ctx context.Context, id int64) (Session, error) {
 		&i.ParentID,
 		&i.RunnerID,
 		&i.SeenAt,
+		&i.ProjectID,
 	)
 	return i, err
 }
 
 const getSessionByKey = `-- name: GetSessionByKey :one
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at FROM sessions WHERE bot_id = ? AND channel_key = ?
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, project_id FROM sessions WHERE bot_id = ? AND channel_key = ?
 `
 
 type GetSessionByKeyParams struct {
@@ -944,13 +952,14 @@ func (q *Queries) GetSessionByKey(ctx context.Context, arg GetSessionByKeyParams
 		&i.ParentID,
 		&i.RunnerID,
 		&i.SeenAt,
+		&i.ProjectID,
 	)
 	return i, err
 }
 
 const getSessionDetails = `-- name: GetSessionDetails :one
 SELECT
-    c.id,
+    c.id, c.project_id,
     p.bot_id AS parent_bot_id,
     pa.name AS parent_bot_name,
     c.channel_key,
@@ -1019,6 +1028,7 @@ type GetSessionDetailsParams struct {
 
 type GetSessionDetailsRow struct {
 	ID                int64          `json:"id"`
+	ProjectID         sql.NullString `json:"project_id"`
 	ParentBotID       sql.NullString `json:"parent_bot_id"`
 	ParentBotName     sql.NullString `json:"parent_bot_name"`
 	ChannelKey        string         `json:"channel_key"`
@@ -1057,6 +1067,7 @@ func (q *Queries) GetSessionDetails(ctx context.Context, arg GetSessionDetailsPa
 	var i GetSessionDetailsRow
 	err := row.Scan(
 		&i.ID,
+		&i.ProjectID,
 		&i.ParentBotID,
 		&i.ParentBotName,
 		&i.ChannelKey,
@@ -1216,7 +1227,7 @@ func (q *Queries) LatestDream(ctx context.Context, botID string) (LatestDreamRow
 }
 
 const listAllAutomations = `-- name: ListAllAutomations :many
-SELECT a.id, a.bot_id, a.name, a.prompt, a.schedule, a.time_zone, a.enabled, a.next_due_at, a.created_at, a.updated_at, a.cwd, a.notification_route, a.runner_id, a.session, a.target_session_id, a.notification_target FROM automations a JOIN bots b ON b.id = a.bot_id ORDER BY a.created_at, a.id
+SELECT a.id, a.bot_id, a.name, a.prompt, a.schedule, a.time_zone, a.enabled, a.next_due_at, a.created_at, a.updated_at, a.cwd, a.notification_route, a.runner_id, a.session, a.target_session_id, a.notification_target, a.project_id FROM automations a JOIN bots b ON b.id = a.bot_id ORDER BY a.created_at, a.id
 `
 
 func (q *Queries) ListAllAutomations(ctx context.Context) ([]Automation, error) {
@@ -1245,6 +1256,7 @@ func (q *Queries) ListAllAutomations(ctx context.Context) ([]Automation, error) 
 			&i.Session,
 			&i.TargetSessionID,
 			&i.NotificationTarget,
+			&i.ProjectID,
 		); err != nil {
 			return nil, err
 		}
@@ -1345,7 +1357,7 @@ func (q *Queries) ListAutomationRuns(ctx context.Context, arg ListAutomationRuns
 }
 
 const listAutomationTargetCandidates = `-- name: ListAutomationTargetCandidates :many
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at FROM sessions WHERE bot_id = ? ORDER BY created_at DESC, id DESC
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, project_id FROM sessions WHERE bot_id = ? ORDER BY created_at DESC, id DESC
 `
 
 func (q *Queries) ListAutomationTargetCandidates(ctx context.Context, botID string) ([]Session, error) {
@@ -1373,6 +1385,7 @@ func (q *Queries) ListAutomationTargetCandidates(ctx context.Context, botID stri
 			&i.ParentID,
 			&i.RunnerID,
 			&i.SeenAt,
+			&i.ProjectID,
 		); err != nil {
 			return nil, err
 		}
@@ -1388,7 +1401,7 @@ func (q *Queries) ListAutomationTargetCandidates(ctx context.Context, botID stri
 }
 
 const listAutomations = `-- name: ListAutomations :many
-SELECT id, bot_id, name, prompt, schedule, time_zone, enabled, next_due_at, created_at, updated_at, cwd, notification_route, runner_id, session, target_session_id, notification_target FROM automations WHERE bot_id = ? ORDER BY created_at, id
+SELECT id, bot_id, name, prompt, schedule, time_zone, enabled, next_due_at, created_at, updated_at, cwd, notification_route, runner_id, session, target_session_id, notification_target, project_id FROM automations WHERE bot_id = ? ORDER BY created_at, id
 `
 
 func (q *Queries) ListAutomations(ctx context.Context, botID string) ([]Automation, error) {
@@ -1417,6 +1430,7 @@ func (q *Queries) ListAutomations(ctx context.Context, botID string) ([]Automati
 			&i.Session,
 			&i.TargetSessionID,
 			&i.NotificationTarget,
+			&i.ProjectID,
 		); err != nil {
 			return nil, err
 		}
@@ -1739,7 +1753,7 @@ func (q *Queries) ListDreamInput(ctx context.Context, arg ListDreamInputParams) 
 }
 
 const listDueAutomations = `-- name: ListDueAutomations :many
-SELECT a.id, a.bot_id, a.name, a.prompt, a.schedule, a.time_zone, a.enabled, a.next_due_at, a.created_at, a.updated_at, a.cwd, a.notification_route, a.runner_id, a.session, a.target_session_id, a.notification_target FROM automations a JOIN bots b ON b.id = a.bot_id
+SELECT a.id, a.bot_id, a.name, a.prompt, a.schedule, a.time_zone, a.enabled, a.next_due_at, a.created_at, a.updated_at, a.cwd, a.notification_route, a.runner_id, a.session, a.target_session_id, a.notification_target, a.project_id FROM automations a JOIN bots b ON b.id = a.bot_id
 WHERE a.enabled = 1 AND a.next_due_at <= ? ORDER BY a.next_due_at
 `
 
@@ -1769,6 +1783,7 @@ func (q *Queries) ListDueAutomations(ctx context.Context, nextDueAt sql.NullInt6
 			&i.Session,
 			&i.TargetSessionID,
 			&i.NotificationTarget,
+			&i.ProjectID,
 		); err != nil {
 			return nil, err
 		}
@@ -2026,7 +2041,7 @@ WITH pending AS (
     FROM submissions WHERE status = 'pending' GROUP BY session_id
 )
 SELECT
-    c.id,
+    c.id, c.project_id,
     c.bot_id,
     a.name AS bot_name,
     a.runner_id AS bot_runner_id,
@@ -2097,6 +2112,7 @@ type ListSessionSummariesParams struct {
 
 type ListSessionSummariesRow struct {
 	ID                int64          `json:"id"`
+	ProjectID         sql.NullString `json:"project_id"`
 	BotID             string         `json:"bot_id"`
 	BotName           string         `json:"bot_name"`
 	BotRunnerID       string         `json:"bot_runner_id"`
@@ -2142,6 +2158,7 @@ func (q *Queries) ListSessionSummaries(ctx context.Context, arg ListSessionSumma
 		var i ListSessionSummariesRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.ProjectID,
 			&i.BotID,
 			&i.BotName,
 			&i.BotRunnerID,

@@ -460,6 +460,10 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	botsService.Changes = changes
 	botsService.RunningChannelCount = bots.RunningCount
 	botsService.ResolvePath = native.ResolveProjectPath
+	// The first Project has no saved Coordinator to open in the engine yet.
+	botsService.ResolveProjectPath = func(ctx context.Context, botID, runnerID, path string) (string, error) {
+		return runner.ResolveProjectWorkdir(ctx, execProvider, botID, runnerID, path)
+	}
 	botsService.ChangeRunner = sessions.ChangeDefaultRunner
 	botsService.OnRunnerChanged = func(changeCtx context.Context, botID string) {
 		if err := native.CloseBot(changeCtx, botID); err != nil {

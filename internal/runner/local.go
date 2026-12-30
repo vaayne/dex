@@ -47,6 +47,17 @@ func (p *localProvider) Open(ctx context.Context, botID, runnerID string) (Handl
 }
 
 func (p *localProvider) open(ctx context.Context, botID string) (lease, error) {
+	h, err := p.handle(ctx, botID)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(h.workspace, 0o700); err != nil {
+		return nil, err
+	}
+	return h, nil
+}
+
+func (p *localProvider) handle(ctx context.Context, botID string) (*localHandle, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -54,9 +65,6 @@ func (p *localProvider) open(ctx context.Context, botID string) (lease, error) {
 		return nil, err
 	}
 	workspace := filepath.Join(p.dataDir, "agents", botID, "workspace")
-	if err := os.MkdirAll(workspace, 0o700); err != nil {
-		return nil, err
-	}
 	home := p.home
 	if home == "" {
 		// A host without a home directory leaves home empty; callers that need it report ErrInvalidPath.

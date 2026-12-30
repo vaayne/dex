@@ -1,0 +1,91 @@
+package db_test
+
+import (
+	"database/sql"
+	"path/filepath"
+	"testing"
+
+	"github.com/pressly/goose/v3"
+	"github.com/vaayne/dex/internal/db"
+)
+
+func TestUserKeepsUnassignedHistoryAcrossProjectUpgrade(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	conn, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "control.sqlite")+"?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectSQLite3, conn, migrationFS(t, func(string) bool { return true }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(ctx, 20261229120000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(ctx, `
+ INSERT INTO bots(id,name,model_provider,model_id,created_at) VALUES('b','Coordinator','faux','echo',1);
+ INSERT INTO telegram_settings(bot_id,token,allowed_users) VALUES('b','fixture','42');
+ INSERT INTO sessions(id,bot_id,channel_key,execution_id,created_at,cwd) VALUES(41,'b','main',7,1,'/work');
+ INSERT INTO submissions(id,session_id,content,status,source,created_at) VALUES('history',41,'hello','done','user',1);
+ INSERT INTO task_numbers(number) VALUES(1);
+ INSERT INTO tasks(id,assignee_bot_id,title,status,number,created_at,updated_at) VALUES('task','b','Coordinator','ready',1,1,1);
+ INSERT INTO automations(id,bot_id,name,prompt,schedule,time_zone,enabled,created_at,updated_at,cwd) VALUES('auto','b','Coordinator','check','{}','UTC',1,1,1,'/work');
+ INSERT INTO automation_runs(id,automation_id,status,created_at,session_id) VALUES('run','auto','started',1,41);
+ `); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var ok bool
+	if err := conn.QueryRowContext(ctx, `SELECT EXISTS(
+ SELECT 1 FROM bots b JOIN telegram_settings c ON c.bot_id=b.id
+ JOIN sessions s ON s.bot_id=b.id JOIN submissions h ON h.session_id=s.id
+ JOIN tasks t ON t.assignee_bot_id=b.id JOIN automations a ON a.bot_id=b.id
+ JOIN automation_runs r ON r.automation_id=a.id AND r.session_id=s.id
+ WHERE b.id='b' AND b.name='Coordinator' AND b.model_id='echo' AND c.allowed_users='42'
+ AND s.id=41 AND s.execution_id=7 AND h.content='hello' AND t.id='task' AND a.schedule='{}'
+ AND a.cwd=s.cwd AND s.project_id IS NULL AND t.project_id IS NULL AND a.project_id IS NULL
+ AND NOT EXISTS(SELECT 1 FROM projects) AND NOT EXISTS(SELECT 1 FROM bots WHERE id='coordinator')
+ AND NOT EXISTS(SELECT 1 FROM pragma_foreign_key_check)
+ AND (SELECT integrity_check FROM pragma_integrity_check)='ok')`).Scan(&ok); err != nil || !ok {
+		t.Fatalf("upgrade lost data or integrity: %v, %v", ok, err)
+	}
+}
+
+// Project identity must survive attempts to replace its Main with another Session.
+func TestUserCannotReplaceProjectMain(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	conn, err := db.Open(ctx, filepath.Join(t.TempDir(), "control.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	if _, err := conn.ExecContext(ctx, `
+ INSERT INTO bots(id,name,model_provider,model_id,created_at) VALUES('coordinator','Coordinator','','',1);
+ INSERT INTO sessions(id,bot_id,channel_key,created_at) VALUES(1,'coordinator','main',1);
+ BEGIN;
+ INSERT INTO sessions(id,bot_id,channel_key,project_id,created_at) VALUES(2,'coordinator','project:a','a',1),(3,'coordinator','project:b','b',1);
+ INSERT INTO projects(id,name,main_session_id,creation_hash,created_at,updated_at) VALUES('a','same',2,x'00',1,1),('b','same',3,x'00',1,1);
+ COMMIT;
+ INSERT INTO sessions(id,bot_id,channel_key,project_id,parent_id,created_at) VALUES(4,'coordinator','chat:child','a',2,1);
+ `); err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{
+		"UPDATE projects SET main_session_id=1 WHERE id='a'",
+		"UPDATE projects SET main_session_id=3 WHERE id='a'",
+		"UPDATE projects SET main_session_id=4 WHERE id='a'",
+		"UPDATE sessions SET parent_id=1 WHERE id=2",
+		"UPDATE sessions SET forked_from=1 WHERE id=2",
+		"UPDATE sessions SET project_id='a' WHERE id=1",
+		"DELETE FROM sessions WHERE id=2",
+	} {
+		if _, err := conn.ExecContext(ctx, stmt); err == nil {
+			t.Fatal(stmt)
+		}
+	}
+}

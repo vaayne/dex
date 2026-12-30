@@ -185,7 +185,7 @@ WITH pending AS (
     FROM submissions WHERE status = 'pending' GROUP BY session_id
 )
 SELECT
-    c.id,
+    c.id, c.project_id,
     c.bot_id,
     a.name AS bot_name,
     a.runner_id AS bot_runner_id,
@@ -251,7 +251,7 @@ ORDER BY last_activity_at DESC, c.id DESC;
 
 -- name: GetSessionDetails :one
 SELECT
-    c.id,
+    c.id, c.project_id,
     p.bot_id AS parent_bot_id,
     pa.name AS parent_bot_name,
     c.channel_key,
@@ -415,8 +415,8 @@ SELECT id FROM bots ORDER BY id;
 
 -- name: CreateAutomation :exec
 INSERT INTO automations (
-    id, bot_id, name, prompt, schedule, time_zone, enabled, next_due_at, created_at, updated_at, cwd, notification_route, runner_id, session, target_session_id, notification_target
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    id, bot_id, name, prompt, schedule, time_zone, enabled, next_due_at, created_at, updated_at, cwd, notification_route, runner_id, session, target_session_id, notification_target, project_id
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: UpdateAutomation :execrows
 UPDATE automations SET

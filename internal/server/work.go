@@ -138,7 +138,8 @@ func (h *handler) ListWorkSessions(ctx context.Context, req api.ListWorkSessions
 		botNames[t.AssigneeBotID] = t.BotName
 		ws, attentionAt, activeAt := workTaskState(t)
 		wt := &api.WorkTask{
-			Key: key, Title: t.Title, Status: api.TaskStatus(t.Status), NeedsAttention: t.NeedsAttention != 0,
+			ProjectId: optional(t.ProjectID.String),
+			Key:       key, Title: t.Title, Status: api.TaskStatus(t.Status), NeedsAttention: t.NeedsAttention != 0,
 		}
 		if ws != "" {
 			wt.WorkState = &ws
