@@ -1403,6 +1403,12 @@ test("phone Chat opens shared Board sheet from More, disables header Bot link, a
 
     // Phone Chat header Bot name/avatar has no settings link and clicking it does not navigate;
     // Bot settings remain reachable via More -> Settings (Bot settings).
+    await browser.addInitScript(() => {
+      const matchMedia = window.matchMedia.bind(window);
+
+      window.matchMedia = (query) =>
+        matchMedia(query.replace("(pointer: coarse)", "all").replace("(pointer: fine)", "not all"));
+    });
     await browser.setViewport({ width: 390, height: 844 });
     await app.open(`/b/${bot.id}`);
     await expect(screen.getByRole("link", `Bot settings for ${bot.name}`)).toHaveCount(0);

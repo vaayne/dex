@@ -451,7 +451,7 @@ function BotPane({
   );
 
   const host = useHostCapabilities();
-  const desktop = host.shell === "mac" || (host.shell === "web" && !phone && !host.touch);
+  const desktop = host.shell === "mac" || (host.shell === "web" && !host.touch);
 
   const {
     options: workOptions,

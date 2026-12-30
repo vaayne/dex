@@ -83,8 +83,8 @@ The Chat rail docks at 1024 px and above (touch and mouse alike) when at least
 can set a width from 280 to 480 px. The layout reserves 512 px for Chat.
 On narrow desktop and tablet windows Board opens from the Chat header `Board`
 button (`⌘⌥B`) into a right slide-over drawer. On phones it opens from `More` →
-`Board` into a bottom sheet drawer. In macOS and pointer Web outside the phone
-layout, omit the Chat Bot filter. Ignore the saved Board Bot for Chat results,
+`Board` into a bottom sheet drawer. On macOS and pointer Web at any
+width, omit the Chat Bot filter. Ignore the saved Board Bot for Chat results,
 attention, and shortcuts even when the rail is closed. Keep the saved choice
 when updating search, pins, or child expansion. Touch tablets and phones
 keep the filter. Chat titles are static at all widths (phone Bot name and avatar are

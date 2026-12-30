@@ -245,6 +245,10 @@ test("touch tablet shares desktop layout without a separate pad sidebar or icon 
 
     await tablet.goto(origin + "/b/default");
 
+    await tablet.getByRole("button", { name: /^Board(?: |$)/ }).tap();
+    await tablet.getByRole("combobox", { name: "Filter Board by Bot" }).waitFor();
+    await tablet.getByRole("button", { name: "Close Board", exact: true }).tap();
+
     // Below 1024px, touch tablets share the collapsed desktop shell (0px sidebar) and open the unified drawer.
     expect(await tablet.locator('aside[aria-label="Sidebar"]').count()).toBe(0);
     const show = tablet.getByRole("button", { name: /^Show sidebar/ });
@@ -326,11 +330,28 @@ test("TestUser keeps the full Board Bot choice separate from desktop Chat", asyn
     .getByRole("link", /^Board/)
     .click();
   await screen.getByRole("searchbox", "Search tasks").fill(first.name);
+  await choice.selectOption({ value: last.id });
+  await expect(choice).toHaveValue(last.id);
   await chat.click();
   await expect(screen.getByRole("button", "Expand Board", { exact: true })).toBeVisible();
   const [hidden] = await Promise.all([browser.waitForRequest(work), browser.keyboard.press("Meta+Alt+1")]);
   expect(new URL(hidden.url).searchParams.get("q")).toBe(first.name);
   expect(new URL(hidden.url).searchParams.has("botId")).toBe(false);
+
+  await browser.setViewport({ width: 600, height: 844 });
+  expect(await browser.evaluate(() => matchMedia("(pointer: fine)").matches)).toBe(true);
+  await browser.keyboard.press("Meta+j");
+  await expect(board.getByRole("searchbox")).toBeFocused();
+
+  const [narrow] = await Promise.all([
+    browser.waitForRequest(work),
+    board.getByRole("searchbox").fill(last.name),
+  ]);
+
+  expect(new URL(narrow.url).searchParams.has("botId")).toBe(false);
+  await expect(filter).toHaveCount(0);
+  await board.getByRole("button", "New task or session").click();
+  await expect(screen.getByRole("button", `New session · ${first.name}`)).toBeVisible();
 
   await browser.setViewport({ width: 390, height: 844 });
   await app.open(`/b/${first.id}`);

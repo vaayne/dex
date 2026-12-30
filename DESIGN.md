@@ -159,8 +159,8 @@ holds only `Board` (opening the shared `SessionRail` bottom sheet, which owns
 when the effective Runner is online/available (including `local`) or already
 open. Phone `/bots` rows stay clean without per-row settings gears (desktop
 `/bots` keeps its settings gear).
-Desktop Web and macOS Chat show work across Bots in both the docked rail
-and the narrow drawer. Omit the Bot filter and its space. Keep the Bot choice
+Pointer Web and macOS Chat show work across Bots in both the docked rail
+and the drawer at any width. Omit the Bot filter and its space. Keep the Bot choice
 on the full Board and in phone and tablet Chat. Search matches Tasks and
 Sessions. Desktop Chat uses the current listed Bot for new Sessions and as
 the default Task assignee. Disable creation until that Bot is available.
