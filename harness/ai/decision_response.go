@@ -61,16 +61,19 @@ type decisionWireAnswer struct {
 	Legend        map[string]string `json:"legend"`
 }
 
-func (in DecisionInput) answers(provider string, data []byte) (map[string]DecisionAnswer, error) {
+func (in DecisionInput) answers(provider string, data []byte) (*DecisionResult, error) {
+	var usage jsontext.Value
 	openAI := provider == "openai"
 	named := map[string]decisionWireAnswer{}
 	if openAI {
 		var res struct {
+			Usage   jsontext.Value       `json:"usage"`
 			Answers []decisionWireAnswer `json:"answers"`
 		}
 		if err := json.Unmarshal(data, &res); err != nil {
 			return nil, err
 		}
+		usage = res.Usage
 		for _, a := range res.Answers {
 			if _, ok := named[a.Name]; ok {
 				return nil, errors.New("duplicate decision answer")
@@ -79,11 +82,13 @@ func (in DecisionInput) answers(provider string, data []byte) (map[string]Decisi
 		}
 	} else {
 		var res struct {
+			Usage   jsontext.Value                `json:"usage"`
 			Answers map[string]decisionWireAnswer `json:"answers"`
 		}
 		if err := json.Unmarshal(data, &res); err != nil {
 			return nil, err
 		}
+		usage = res.Usage
 		named = res.Answers
 	}
 	if len(named) != len(in.Questions) {
@@ -113,7 +118,35 @@ func (in DecisionInput) answers(provider string, data []byte) (map[string]Decisi
 		}
 		out[name] = answer
 	}
-	return out, nil
+	return &DecisionResult{Answers: out, Usage: decisionUsage(usage)}, nil
+}
+
+// Cache counts are part of input_tokens. Omit malformed optional usage instead
+// of discarding a valid answer or estimating a charge.
+func decisionUsage(data jsontext.Value) *Usage {
+	var raw struct {
+		Input   *int `json:"input_tokens"`
+		Output  *int `json:"output_tokens"`
+		Details struct {
+			Read  int `json:"cached_tokens"`
+			Write int `json:"cache_write_tokens"`
+		} `json:"input_tokens_details"`
+	}
+	if len(data) == 0 || json.Unmarshal(data, &raw) != nil || raw.Input == nil && raw.Output == nil {
+		return nil
+	}
+	var input, output int
+	if raw.Input != nil {
+		input = *raw.Input
+	}
+	if raw.Output != nil {
+		output = *raw.Output
+	}
+	read, write := raw.Details.Read, raw.Details.Write
+	if input < 0 || output < 0 || read < 0 || write < 0 || read > input || write > input-read || output > math.MaxInt-input {
+		return nil
+	}
+	return &Usage{Input: input - read - write, Output: output, CacheRead: read, CacheWrite: write, TotalTokens: input + output}
 }
 
 func validProbability(p *float64) bool { return p != nil && *p >= 0 && *p <= 1 }

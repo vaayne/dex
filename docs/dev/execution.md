@@ -132,6 +132,49 @@ still records submitted messages. A replay reads the first committed answer
 for the same key. Errors do not commit an answer. Concurrent requests or a
 crash before commit can cause more than one charge.
 
+### Optional decisions in Code Mode
+
+The host must explicitly set `codemode.ToolOptions.Classify` before it calls
+`codemode.CreateExtension`. The default options do not register the hidden tool.
+Use `codemode.DecisionClassifier(allow)`, where `allow` has this signature.
+
+```go
+func(context.Context, durable.ToolExecutionAPI, durable.ModelRef) bool
+```
+
+Check the current caller, provider instance and model ID on each call.
+A nil policy disables the adapter. Keep credentials in the host configuration.
+The script can pass only the two IDs in the model object. Code Mode stores
+script source, arguments and results for recovery. Keep secrets out of them.
+
+```js
+const { answers } = await models.classify(
+  { provider: "desk", id: "decision" },
+  {
+    state: { ticket: "Duplicate charge" },
+    questions: {
+      team: {
+        type: "choice",
+        instructions: "Which team owns the ticket?",
+        criteria: { billing: "Payments", support: "Service" },
+      },
+    },
+  },
+)
+return answers.team.refused ? "manual review" : answers.team.choice
+```
+
+Use a label map for `choice`, an ordered list for `score`, or meanings for
+`true` and `false` for `bool`. The adapter sends the state as JSON text.
+A provider error rejects the call. A refusal is a named answer.
+
+The hidden child tool uses `ReplayUnsafe`. Code Mode replays a completed
+journal entry without a second request. The runtime records valid provider
+token counts under `Usage.Models[provider + "/" + id]` in the same transaction
+as the first memo. It does not estimate cost or add a second tool charge.
+Run `mise exec -- go test ./harness -run TestUserCodeModeDecision -v` to
+check the script, recovery, permission changes and cancellation locally.
+
 ## Provider conversion
 
 ### Audio operations

@@ -12,15 +12,23 @@ import (
 )
 
 func (h *harness) Decide(ctx context.Context, model durable.ModelRef, input ai.DecisionInput) (map[string]ai.DecisionAnswer, error) {
+	result, err := h.decide(ctx, model, input)
+	if err != nil {
+		return nil, err
+	}
+	return result.Answers, nil
+}
+
+func (h *harness) decide(ctx context.Context, model durable.ModelRef, input ai.DecisionInput) (*ai.DecisionResult, error) {
 	p, ok := h.decisions[model.Provider]
 	if !ok {
 		return nil, errors.New("decision provider instance is not configured")
 	}
-	answers, err := p.Decide(ctx, model.ModelID, input)
+	result, err := p.DecideWithUsage(ctx, model.ModelID, input)
 	if err != nil {
 		return nil, decisionError{err}
 	}
-	return answers, nil
+	return result, nil
 }
 
 // Task failures and reports store Error(). Provider errors can include URLs,
@@ -69,16 +77,21 @@ func (a hookAPI) Decide(ctx context.Context, step string, model durable.ModelRef
 	key := fmt.Sprintf("decision:v1:%x", sha256.Sum256(data))
 	saved, ok := task.Memos[key]
 	if !ok {
-		answers, err := a.harness.Decide(ctx, model, input)
+		result, err := a.decide(ctx, model, input)
 		if err != nil {
 			return nil, err
 		}
-		encoded, err := json.Marshal(answers)
+		encoded, err := json.Marshal(result.Answers)
 		if err != nil {
 			return nil, decisionError{err}
 		}
 		// A concurrent caller may have committed first. Return the winner.
-		saved, err = a.MemoCandidate(ctx, key, string(encoded))
+		saved, err = a.memoCandidate(ctx, key, string(encoded), func(tx durable.Tx) error {
+			if result.Usage == nil {
+				return nil
+			}
+			return RecordUsage(tx, a.ConversationID(), UsageModels, model.Provider+"/"+model.ModelID, *result.Usage)
+		})
 		if err != nil {
 			return nil, err
 		}

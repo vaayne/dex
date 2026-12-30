@@ -1,0 +1,205 @@
+package harness_test
+
+import (
+	"context"
+	"encoding/json/v2"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/vaayne/dex/harness"
+	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/ai/aitest"
+	"github.com/vaayne/dex/harness/codemode"
+	"github.com/vaayne/dex/harness/durable"
+)
+
+func TestUserCodeModeDecision(t *testing.T) {
+	t.Parallel()
+	const setup = `const model={provider:"desk",id:"decision"};
+ const input={state:{ticket:"duplicate charge"},questions:{
+ team:{type:"choice",instructions:"Team?",criteria:{billing:"Payments",support:"Service"}},
+ urgent:{type:"bool",instructions:"Urgent?",criteria:{true:"Down",false:"Available"}},
+ impact:{type:"score",instructions:"Impact?",criteria:["low","high"]}}};
+ const classify=(m=model,i=input)=>models.classify(m,i);
+ `
+	const reply = `"answers":[
+ {"name":"team","type":"choice","choice":"billing","confidence":0.8,"probabilities":[{"value":"billing","probability":0.9},{"value":"support","probability":0.1}]},
+ {"name":"impact","type":"score","score":1,"probabilities":[{"value":0,"probability":0},{"value":1,"probability":1}]},
+ {"name":"urgent","type":"refusal"}]`
+	for _, tc := range []struct {
+		name, script, want string
+		calls              int32
+	}{
+		{"off", `return typeof models`, "undefined", 0},
+		{"denied", `for (const m of [{...model,provider:"other"},{...model,id:"other"},{...model,headers:{test:1}},{...model,baseURL:"https://invalid.invalid"},{...model,apiKey:"untrusted"}]){
+ try{await classify(m);return "bad"}catch{}}
+ try{await classify(model,{...input,headers:{}});return "bad"}catch{}
+ return "blocked"`, "blocked", 0},
+		{"error", `try{await classify();return "bad"}catch(e){return String(e)}`, "429", 1},
+		{"abort", `return await classify()`, "", 1},
+		{"restart", `const {answers:a}=await classify();
+ await tools.gate({});
+ if(!a.urgent.refused || a.urgent.probability!==undefined || a.impact.score!==1 || a.team.confidence!==0.8 || a.team.probabilities.billing!==0.9) return "bad answer";
+ try{await classify();return "stale permission"}catch(e){ if(!String(e).includes("not allowed")) throw e; return "route to "+a.team.choice; }`, "route to billing", 1},
+		{"malformed", `return (await classify()).answers.team.choice`, "billing", 1},
+		{"unmetered", `return (await classify()).answers.team.choice`, "billing", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			// Given a private instance and a real JavaScript sandbox.
+			var calls atomic.Int32
+			entered, stopped := make(chan struct{}), make(chan struct{})
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if calls.Add(1) > tc.calls {
+					t.Error("unexpected provider request")
+					http.Error(w, "denied", http.StatusForbidden)
+					return
+				}
+				var body ai.JSONObject
+				if err := json.UnmarshalRead(r.Body, &body); err != nil || body["model"] != "decision" || body["input"] != `{"ticket":"duplicate charge"}` || r.Header.Get("Authorization") != "Bearer local-only" || r.URL.Path != "/decisions" {
+					t.Error("wrong model, evidence or credentials", err)
+				}
+				switch tc.name {
+				case "abort":
+					close(entered)
+					select {
+					case <-r.Context().Done():
+						close(stopped)
+					case <-ctx.Done():
+					}
+				case "malformed":
+					fmt.Fprint(w, `{"usage":{"input_tokens":1,"input_tokens_details":{"cached_tokens":2}},`+reply+"}")
+				case "error":
+					http.Error(w, "private-error", http.StatusTooManyRequests)
+				case "restart":
+					fmt.Fprint(w, `{"usage":{"input_tokens":7,"output_tokens":2,"input_tokens_details":{"cached_tokens":3}},`+reply+"}")
+				default:
+					fmt.Fprint(w, "{"+reply+"}")
+				}
+			}))
+			defer server.Close()
+			path := filepath.Join(t.TempDir(), "state.db")
+			seen := make(chan string, 1)
+			var permitted atomic.Bool
+			permitted.Store(true)
+			open := func(restart bool) harness.Harness {
+				sandbox, err := codemode.NewSandbox(codemode.SandboxOptions{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { sandbox.Close() })
+				opts := codemode.ToolOptions{Sandbox: sandbox}
+				if tc.name != "off" {
+					opts.Classify = codemode.DecisionClassifier(func(_ context.Context, api durable.ToolExecutionAPI, ref durable.ModelRef) bool {
+						return permitted.Load() && api.ConversationID() != 0 && ref.Provider == "desk" && ref.ModelID == "decision"
+					})
+				}
+				reg := harness.CreateRegistry()
+				if err := reg.Install(codemode.CreateExtension(opts)); err != nil {
+					t.Fatal(err)
+				}
+				gate := &durable.ToolRegistration{Name: "gate", Parameters: ai.JSONObject{"type": "object"}, Replay: durable.ReplaySafe, Execute: func(ctx context.Context, _ any, _ durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
+					if !restart {
+						close(entered)
+						<-ctx.Done()
+						return durable.ToolExecutionResult{}, ctx.Err()
+					}
+					return durable.ToolExecutionResult{}, nil
+				}}
+				if err := reg.Install(&durable.Extension{Name: "checkpoint", Tools: []*durable.ToolRegistration{gate}}); err != nil {
+					t.Fatal(err)
+				}
+				models := ai.CreateModels()
+				t.Cleanup(models.Close)
+				chat := aitest.NewProvider(aitest.Config{ProviderID: "faux", Models: []aitest.ModelDefinition{{ID: "chat"}}, TokensPerSecond: 100000})
+				var steps []aitest.ResponseStep
+				if !restart {
+					steps = append(steps, aitest.AssistantMessage([]ai.AssistantContentBlock{aitest.ToolCall("codemode", ai.JSONObject{"code": setup + tc.script}, &aitest.ToolCallOptions{ID: "script"})}, aitest.AssistantMessageOptions{StopReason: "toolUse"}))
+				}
+				chat.SetResponses(append(steps, aitest.ResponseFactory(func(_ context.Context, tc ai.TranscriptContext, _ ai.StreamOptions, _ *ai.Model) (ai.AssistantMessage, error) {
+					for _, m := range tc.Messages() {
+						if tr, ok := m.(ai.ToolResultMessage); ok && tr.ToolCallID == "script" {
+							seen <- ai.ContentText(tr.Content)
+							break
+						}
+					}
+					return aitest.AssistantMessage("done", aitest.AssistantMessageOptions{}), nil
+				})))
+				models.SetProvider(chat.Provider())
+				return openDecisions(t, path, harness.Options{Registry: reg, Models: models, DecisionProviders: []ai.ProviderConfig{{ID: "desk", DirectoryID: "openai", APIKey: "local-only", BaseURL: server.URL, Models: []string{"decision"}}}})
+			}
+			// When the model calls Code Mode through a real conversation.
+			h := open(false)
+			conv, err := h.CreateConversation(ctx, harness.ConversationCreateOptions{Agent: &harness.AgentChange{Model: harness.SetTo(durable.ModelRef{Provider: "faux", ModelID: "chat"})}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			sub, err := conv.Submit(ctx, durable.SubmissionDraft{Type: durable.SubmissionTypeInput, Content: ai.UserText("route")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.name == "abort" || tc.name == "restart" {
+				select {
+				case <-entered:
+				case got := <-seen:
+					t.Fatal("script stopped early", got)
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				}
+				if tc.name == "abort" {
+					if _, err := conv.Abort(ctx, nil); err != nil {
+						t.Fatal(err)
+					}
+					select {
+					case <-stopped:
+					case <-ctx.Done():
+						t.Fatal(ctx.Err())
+					}
+					return
+				}
+				if err := h.Close(ctx); err != nil {
+					t.Fatal(err)
+				}
+				permitted.Store(false)
+				h = open(true)
+				sub, err = h.Submission(ctx, sub.ID())
+				if err != nil {
+					t.Fatal(err)
+				}
+				h.Resume()
+			}
+			// Then the chat receives the script result and replay does not charge twice.
+			if receipt, err := sub.Wait(ctx); err != nil || receipt.Status != durable.SubmissionDone {
+				t.Fatal(receipt, err)
+			}
+			select {
+			case got := <-seen:
+				if !strings.Contains(got, tc.want) || strings.Contains(got, "private-error") {
+					t.Fatalf("got %q, want %q", got, tc.want)
+				}
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			usage, err := h.Usage(ctx)
+			if err != nil || calls.Load() != tc.calls || len(usage.Tools) != 0 {
+				t.Fatalf("requests %d, usage %+v, error %v", calls.Load(), usage, err)
+			}
+			u, ok := usage.Models["desk/decision"]
+			if tc.name == "restart" {
+				if !ok || u.Input != 4 || u.Output != 2 || u.CacheRead != 3 || u.TotalTokens != 9 {
+					t.Fatalf("decision usage %+v", u)
+				}
+			} else if ok {
+				t.Fatal("invented usage")
+			}
+		})
+	}
+}

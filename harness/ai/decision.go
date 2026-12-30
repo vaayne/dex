@@ -50,6 +50,21 @@ type DecisionAnswer struct {
 // Decide submits one native decision request. Check Refused before using
 // each answer. A decision grants no permission to take an action.
 func (p ProviderConfig) Decide(ctx context.Context, model string, in DecisionInput) (map[string]DecisionAnswer, error) {
+	result, err := p.DecideWithUsage(ctx, model, in)
+	if err != nil {
+		return nil, err
+	}
+	return result.Answers, nil
+}
+
+// DecisionResult includes usage only when the provider reports it.
+type DecisionResult struct {
+	Answers map[string]DecisionAnswer
+	Usage   *Usage
+}
+
+// DecideWithUsage makes the same single request as Decide and retains token counts.
+func (p ProviderConfig) DecideWithUsage(ctx context.Context, model string, in DecisionInput) (*DecisionResult, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

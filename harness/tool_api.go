@@ -313,6 +313,11 @@ func (a hookAPI) Memo(ctx context.Context, key string) (durable.JSONValue, bool,
 	return value, ok, nil
 }
 func (a hookAPI) MemoCandidate(ctx context.Context, key string, value durable.JSONValue) (durable.JSONValue, error) {
+	return a.memoCandidate(ctx, key, value, nil)
+}
+
+// onSave runs only for the first candidate, in the same commit as the memo.
+func (a hookAPI) memoCandidate(ctx context.Context, key string, value durable.JSONValue, onSave func(durable.Tx) error) (durable.JSONValue, error) {
 	if err := durable.CheckIdentity("Document key", key); err != nil {
 		return nil, err
 	}
@@ -326,6 +331,11 @@ func (a hookAPI) MemoCandidate(ctx context.Context, key string, value durable.JS
 		}
 		if prior, ok := task.Memos[key]; ok {
 			return prior, nil
+		}
+		if onSave != nil {
+			if err := onSave(tx); err != nil {
+				return nil, err
+			}
 		}
 		if task.Memos == nil {
 			task.Memos = make(durable.JSONObject)
