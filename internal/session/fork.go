@@ -118,11 +118,14 @@ func (s *Service) forkReplay(ctx context.Context, botID string, receipt sqlc.Ope
 }
 
 // fork copies the history of conv into a new Session that has the parent of conv and runs in
-// runnerID (empty follows the bot). The optional store runs in the transaction that creates
+// runnerID (empty selects Local). The optional store runs in the transaction that creates
 // the fork. Entry zero forks at the newest finished answer. A fork that moves to another effective
 // environment drops the cwd. A fork whose copied history last ran in another environment ends that
 // history with a notice.
 func (s *Service) fork(ctx context.Context, conv sqlc.Session, entryID int64, before bool, runnerID string, store func(context.Context, *sqlc.Queries, sqlc.Session) error) (sqlc.Session, error) {
+	if conv.ProjectID.Valid {
+		return sqlc.Session{}, errProjectExecution
+	}
 	if s.leaseUntil.Load() != 0 {
 		return sqlc.Session{}, engine.ErrMaintenance
 	}
@@ -138,7 +141,7 @@ func (s *Service) fork(ctx context.Context, conv sqlc.Session, entryID int64, be
 	if err != nil {
 		return sqlc.Session{}, err
 	}
-	from, to := effectiveRunner(bot, conv.RunnerID), effectiveRunner(bot, runnerID)
+	from, to := effectiveRunner(conv.RunnerID), effectiveRunner(runnerID)
 	if _, err := validRunner(runner.ResolveID(ctx, s.q, to)); err != nil {
 		return sqlc.Session{}, err
 	}
@@ -178,13 +181,6 @@ func (s *Service) fork(ctx context.Context, conv sqlc.Session, entryID int64, be
 		return sqlc.Session{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	// The notice and the cwd depend on the environment of the bot, which can change meanwhile.
-	if bot, err = q.GetBot(ctx, conv.BotID); err != nil {
-		return sqlc.Session{}, err
-	}
-	if effectiveRunner(bot, conv.RunnerID) != from || effectiveRunner(bot, runnerID) != to {
-		return sqlc.Session{}, fmt.Errorf("%w: the environment of the bot changed during the fork; fork again", engine.ErrBusy)
-	}
 	current, err := botSession(ctx, q, conv.BotID, conv.ID)
 	if err != nil {
 		return sqlc.Session{}, err

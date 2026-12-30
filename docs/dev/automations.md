@@ -10,7 +10,7 @@ and input before it exposes automation data or changes. These tools require a
 user turn in a non-dream session.
 
 Tool updates are partial. A metadata edit keeps the next due time. An enabled-only update pauses or resumes an automation
-without replacing its prompt or project directory. Creation copies the calling Session's saved project and Runner selection.
+without replacing its prompt or project directory. For creation, the location rules below apply.
 An explicit change of Runner clears the project unless the call also sets it. A run result includes
 its session ID so the bot can link to the saved transcript. Tool results name
 the duplicate-finding flag `repeatedFinding` to distinguish it from execution
@@ -41,13 +41,17 @@ An Automation does not create or fall back to another session. Its prompt queues
 a follow-up if the session is busy. Only a pending input of the same Automation
 counts as overlap across all modes. Stop and Clear work on the session as usual.
 
-The Automation API and tools select a Runner with `runnerId`. An empty value
-follows the bot. `local` or an SSH Machine ID from `runner_list` pins the Runner.
-If both `runnerId` and `cwd` are empty, each run uses the Bot workdir. A pinned
-Runner with no project uses its Bot workspace.
-The owner cannot select
-an Outbound Machine as an explicit override. A run never falls back to
-another machine. Before a run, outside any transaction, preflight resolves the
+A bound schedule always uses the target Session's Runner and directory at
+run time. Dex discards any independent location fields in this mode.
+
+For `new` and `reuse`, the API uses Local when `runnerId` is empty or absent.
+An empty `cwd` selects the Bot workspace on that Runner. The
+`automation_create` tool copies the calling Session's saved location when
+both fields are absent. This includes a saved Outbound location after migration.
+To inherit Outbound, omit both fields. Neither the tool nor the API accepts
+an explicit Outbound selection. Explicit choices are Local and SSH.
+A schedule keeps its own saved location if the caller moves later.
+A run never falls back to another machine. Before a run, outside any transaction, preflight resolves the
 effective Runner. A removed Runner skips the run. Preflight opens an SSH
 Runner with a 15-second timeout. It does not open an Outbound
 Machine. In `session` mode, the Automation uses the target Session's Runner
@@ -55,8 +59,7 @@ and project without changing them. Preflight checks if its Runner is online.
 The input transaction checks the Runner revision, project and Automation again under the writer
 lock. If they changed after preflight, a manual run returns `409` and a
 scheduled run is checked again the next minute. A change of Runner without a
-new `cwd` clears the project. A Bot's Runner change also clears the project
-for Automations that follow it.
+new `cwd` clears the directory.
 
 Each run stores its effective Runner and project (`automation_runs.runner_id`
 and `cwd`) and, for owned sessions, `automation_runs.session_id`. A reused
@@ -109,8 +112,7 @@ key prevents another input for that scheduled time.
 
 An automation can store a project `cwd`. The API and the tools check it on the
 Runner that runs the Automation, as for a Session: `~` is the home of that Runner, and
-the path must be an existing absolute directory there. An empty Runner ID checks the
-Bot's Runner. A save that keeps the same Runner and `cwd` does not open the Runner, so
+the path must be an existing absolute directory there. An empty Runner ID selects Local. A save that keeps the same Runner and `cwd` does not open the Runner, so
 an offline Runner does not block an edit or a pause. The tools check the path before
 their transaction, because the check can open a remote Runner.
 In `new` and `reuse` mode, each run sets or clears its Session directory before it

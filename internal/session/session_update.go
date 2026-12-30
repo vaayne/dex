@@ -73,11 +73,11 @@ func (s *Service) ToolSessionUpdate(ctx context.Context, r engine.TaskContext, a
 	var location ScheduledProject
 	out := UpdateResult{Session: strconv.FormatInt(target.ID, 10), Message: "Changes apply to inputs admitted after this change."}
 	if a.Cwd != nil {
-		location, err = projectTarget(ctx, s.q, target.BotID, target.RunnerID)
+		location, err = projectTarget(ctx, s.q, target)
 		if err != nil {
 			return UpdateResult{}, err
 		}
-		path, err := s.engine.ResolveProjectPath(ctx, target.BotID, target.RunnerID, *a.Cwd)
+		path, err := s.engine.ResolveProjectPath(ctx, target.BotID, location.RunnerID, *a.Cwd)
 		if err != nil {
 			return UpdateResult{}, err
 		}

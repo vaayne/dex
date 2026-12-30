@@ -21,10 +21,7 @@ var (
 	ErrRunnerLocked = errors.New("the Runner of a session is set before its first message")
 )
 
-// SessionRunner returns the explicit execution environment of the session ref, or empty when
-// it follows its bot. The engine calls it for each tool call. A native conversation without a
-// stored session follows its bot: session stores the execution ID before the first input, so no
-// tool of a session runs before its row exists.
+// SessionRunner uses the same Project location as input admission for every tool call.
 func (s *Service) SessionRunner(ctx context.Context, ref engine.Ref) (string, error) {
 	conv, err := s.q.GetSessionByExecution(ctx, sqlc.GetSessionByExecutionParams{BotID: ref.BotID, ExecutionID: sql.NullInt64{Int64: ref.ID, Valid: true}})
 	if errors.Is(err, sql.ErrNoRows) {
@@ -32,6 +29,15 @@ func (s *Service) SessionRunner(ctx context.Context, ref engine.Ref) (string, er
 	}
 	if err != nil {
 		return "", err
+	}
+	if conv.ProjectID.Valid {
+		p, err := projectContext(ctx, s.q, conv)
+		if err != nil {
+			return "", err
+		}
+		if err := inheritLocation(&conv, p); err != nil {
+			return "", err
+		}
 	}
 	return conv.RunnerID, nil
 }
@@ -61,22 +67,7 @@ func validRunner(res runner.Resolved, err error) (string, error) {
 	return res.ID, nil
 }
 
-// effectiveRunner is the environment that a session with selection id runs in: id, or the
-// environment of the bot for an empty id.
-func effectiveRunner(bot sqlc.Bot, id string) string {
-	return cmp.Or(id, bot.RunnerID, runner.LocalID)
-}
-
-// effectiveCwd is the working directory of a session with project cwd and Runner selection
-// runnerID. A session that follows its bot (empty runnerID) inherits the workdir path of the bot
-// when it has no project of its own. A session with an explicit Runner keeps its own project,
-// even when it names the Runner of the bot workdir.
-func effectiveCwd(bot sqlc.Bot, runnerID, cwd string) string {
-	if runnerID == "" {
-		return cmp.Or(cwd, bot.Cwd)
-	}
-	return cwd
-}
+func effectiveRunner(id string) string { return cmp.Or(id, runner.LocalID) }
 
 // ScheduledProject pins a directory to one revision of its effective Runner.
 // It contains no connection details. Only probes outside the writer open a Runner.
@@ -87,8 +78,8 @@ type ScheduledProject struct {
 	Kind          runner.Kind
 }
 
-func scheduledProject(ctx context.Context, q *sqlc.Queries, bot sqlc.Bot, runnerID, cwd string) (ScheduledProject, error) {
-	p := ScheduledProject{RunnerID: effectiveRunner(bot, runnerID), Cwd: effectiveCwd(bot, runnerID, cwd)}
+func scheduledProject(ctx context.Context, q *sqlc.Queries, runnerID, cwd string) (ScheduledProject, error) {
+	p := ScheduledProject{RunnerID: effectiveRunner(runnerID), Cwd: cwd}
 	if p.RunnerID == runner.LocalID {
 		return p, nil
 	}
@@ -100,15 +91,14 @@ func scheduledProject(ctx context.Context, q *sqlc.Queries, bot sqlc.Bot, runner
 	return p, nil
 }
 
-// SetRunner selects the execution environment of a session before its first message. An empty
-// runnerID makes the session follow its bot. The selection clears the project of the session,
-// because a path of one environment means nothing in another.
+// SetRunner selects the Runner before the first message. An empty selection restores
+// the Project location or the runtime workspace. A path cannot move between machines.
 func (s *Service) SetRunner(ctx context.Context, botID string, id int64, runnerID string) (Session, error) {
 	return s.SetRunnerProject(ctx, botID, id, runnerID, "", nil)
 }
 
 // SetRunnerProject resolves the project on the target before taking the writer.
-// The admission fence keeps the Bot default stable during resolution.
+// The transaction checks the resolved location again before saving.
 func (s *Service) SetRunnerProject(ctx context.Context, botID string, id int64, runnerID, path string, machineID *string) (Session, error) {
 	release, err := s.enterNative(botID)
 	if err != nil {
@@ -130,14 +120,15 @@ func (s *Service) SetRunnerProject(ctx context.Context, botID string, id int64, 
 	}
 	var target ScheduledProject
 	if path != "" || machineID != nil {
-		target, err = projectTarget(ctx, s.q, botID, runnerID)
+		current.RunnerID, current.Cwd = runnerID, ""
+		target, err = projectTarget(ctx, s.q, current)
 		if err != nil {
 			return Session{}, err
 		}
 		if machineID != nil && *machineID != target.RunnerID {
 			return Session{}, errLocationChanged
 		}
-		path, err = s.engine.ResolveProjectPath(ctx, botID, runnerID, path)
+		path, err = s.engine.ResolveProjectPath(ctx, botID, target.RunnerID, path)
 		if err != nil {
 			return Session{}, err
 		}
@@ -167,7 +158,7 @@ func (s *Service) SetRunnerProject(ctx context.Context, botID string, id int64, 
 	if n == 0 && (conv.RunnerID != runnerID || path != "") {
 		return Session{}, ErrRunnerLocked
 	}
-	if path != "" {
+	if n > 0 && (path != "" || machineID != nil) {
 		if err := saveProject(ctx, q, botID, id, runnerID, path, target); err != nil {
 			return Session{}, err
 		}

@@ -144,7 +144,7 @@ LEFT JOIN submissions s ON s.id = o.source_submission_id AND s.session_id = o.se
 JOIN sessions c ON c.id = o.session_id AND c.bot_id = o.bot_id
 JOIN bots a ON a.id = c.bot_id
 WHERE o.channel = 'web' AND o.session_id = @session_id AND o.bot_id = @bot_id
-  AND (c.channel_key = 'main' OR c.channel_key LIKE 'chat:%')
+  AND (c.channel_key = 'main' OR c.channel_key LIKE 'chat:%' OR c.project_id IS NOT NULL)
   AND (o.source_submission_id IS NULL OR s.origin = 'web' OR s.source <> 'user')
   AND o.rowid > CAST(@after_position AS INTEGER)
   AND (CAST(@before_id AS TEXT) = '' OR o.rowid < (SELECT CAST(prior.rowid AS INTEGER) FROM outbox_messages prior

@@ -26,10 +26,7 @@ func TestUserTaskDeliveryRunsOneStartDecisionWhenTheRunnerReturns(t *testing.T) 
 	d.setModel(t, "context")
 	// Given a bot on a paired runner that is not connected.
 	machineID, token := pairTaskRunner(t, d)
-	var bot apiBot
-	d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
-	bot.Workdir.RunnerID = machineID
-	d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
+	pinDeliveryRunner(t, d, "default", machineID)
 	var task api.TaskSummary
 	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"assigneeBotId": "default", "title": "Resume after reconnect", "status": "in_progress"}, &task, http.StatusCreated)
 	chat := *task.ResponsibleSessionId
@@ -177,8 +174,7 @@ func TestUserDeliveryFetchesHistoricalTaskAttachmentAfterReassignment(t *testing
 	d.must(t, http.MethodPost, "/api/bots", map[string]string{
 		"name": "Remote delivery", "provider": "faux", "modelId": "tool",
 	}, &bot, http.StatusCreated)
-	bot.Workdir.RunnerID = machineID
-	d.must(t, http.MethodPut, "/api/bots/"+bot.ID, bot, nil)
+	pinDeliveryRunner(t, d, bot.ID, machineID)
 
 	var task api.TaskSummary
 	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"title": "Historical file", "assigneeBotId": "default"}, &task, http.StatusCreated)
@@ -223,5 +219,19 @@ func TestUserDeliveryFetchesHistoricalTaskAttachmentAfterReassignment(t *testing
 		return e.Id == posted.Id && e.AttachmentBotId != nil && *e.AttachmentBotId == "default"
 	}) {
 		t.Fatalf("fetch changed the original attachment namespace: %+v", detail.Entries)
+	}
+}
+
+// Select the Runner at creation, before the first delivery receipt can start.
+func pinDeliveryRunner(t *testing.T, d *dex, botID, runnerID string) {
+	t.Helper()
+	conn := sessionDB(t, d)
+	if _, err := conn.ExecContext(t.Context(), `CREATE TABLE test_delivery_runner(bot_id TEXT PRIMARY KEY,runner_id TEXT) STRICT;
+CREATE TRIGGER test_delivery_location AFTER INSERT ON sessions WHEN NEW.bot_id IN (SELECT bot_id FROM test_delivery_runner)
+BEGIN UPDATE sessions SET runner_id=(SELECT runner_id FROM test_delivery_runner WHERE bot_id=NEW.bot_id) WHERE id=NEW.id; END;`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(t.Context(), "INSERT INTO test_delivery_runner VALUES(?,?)", botID, runnerID); err != nil {
+		t.Fatal(err)
 	}
 }

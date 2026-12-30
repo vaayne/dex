@@ -197,8 +197,8 @@ acquisitions that can open a Harness, without closing existing subscriptions.
 Startup registers saved provider credentials and static models before HTTP
 starts. Dynamic model discovery runs in the background. Dex reads models
 from OAR on the provider Runner through the embedded `dex-oar` daemon. The
-Session Runner owns the workdir. A Session inherits its Bot workdir unless it
-selects a Runner or project. The model and its optional thinking level are
+Session Runner owns the workdir. A Session override takes precedence over the
+Project location. Without either selection, Dex uses the local Bot workspace. The model and its optional thinking level are
 independent of this location. If the provider uses a different Runner, the CLI
 starts in a separate directory and uses the Dex MCP bridge to access the
 workdir through `runner_*` tools. For default OAR providers (`dex-oar`, `oar`,

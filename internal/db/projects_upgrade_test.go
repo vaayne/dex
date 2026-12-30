@@ -26,12 +26,13 @@ func TestUserKeepsUnassignedHistoryAcrossProjectUpgrade(t *testing.T) {
 	}
 	if _, err := conn.ExecContext(ctx, `
  INSERT INTO bots(id,name,model_provider,model_id,created_at) VALUES('b','Coordinator','faux','echo',1);
+ UPDATE bots SET cwd='/legacy' WHERE id='b';
  INSERT INTO telegram_settings(bot_id,token,allowed_users) VALUES('b','fixture','42');
  INSERT INTO sessions(id,bot_id,channel_key,execution_id,created_at,cwd) VALUES(41,'b','main',7,1,'/work');
  INSERT INTO submissions(id,session_id,content,status,source,created_at) VALUES('history',41,'hello','done','user',1);
  INSERT INTO task_numbers(number) VALUES(1);
  INSERT INTO tasks(id,assignee_bot_id,title,status,number,created_at,updated_at) VALUES('task','b','Coordinator','ready',1,1,1);
- INSERT INTO automations(id,bot_id,name,prompt,schedule,time_zone,enabled,created_at,updated_at,cwd) VALUES('auto','b','Coordinator','check','{}','UTC',1,1,1,'/work');
+ INSERT INTO automations(id,bot_id,name,prompt,schedule,time_zone,enabled,created_at,updated_at,cwd) VALUES('auto','b','Coordinator','check','{}' ,'UTC',1,1,1,'');
  INSERT INTO automation_runs(id,automation_id,status,created_at,session_id) VALUES('run','auto','started',1,41);
  `); err != nil {
 		t.Fatal(err)
@@ -47,7 +48,7 @@ func TestUserKeepsUnassignedHistoryAcrossProjectUpgrade(t *testing.T) {
  JOIN automation_runs r ON r.automation_id=a.id AND r.session_id=s.id
  WHERE b.id='b' AND b.name='Coordinator' AND b.model_id='echo' AND c.allowed_users='42'
  AND s.id=41 AND s.execution_id=7 AND h.content='hello' AND t.id='task' AND a.schedule='{}'
- AND a.cwd=s.cwd AND s.project_id IS NULL AND t.project_id IS NULL AND a.project_id IS NULL
+ AND a.cwd='/legacy' AND s.cwd='/work' AND a.runner_id='local' AND s.runner_id='local' AND s.project_id IS NULL AND t.project_id IS NULL AND a.project_id IS NULL
  AND NOT EXISTS(SELECT 1 FROM projects) AND NOT EXISTS(SELECT 1 FROM bots WHERE id='coordinator')
  AND NOT EXISTS(SELECT 1 FROM pragma_foreign_key_check)
  AND (SELECT integrity_check FROM pragma_integrity_check)='ok')`).Scan(&ok); err != nil || !ok {

@@ -3,7 +3,6 @@ package runner
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -131,8 +130,7 @@ func (m *Manager) Resolve(ctx context.Context, ref string) (Resolved, error) {
 	return ResolveRunner(ctx, m.q, ref)
 }
 
-// ResolveForBot reads a saved ID for botID. An empty ID resolves the bot's default Runner
-// (returning LocalID / KindLocal when the bot has no explicit Runner).
+// ResolveForBot checks Bot ownership before selecting the local workspace.
 func (m *Manager) ResolveForBot(ctx context.Context, botID, ref string) (Resolved, error) {
 	if ref != "" {
 		return ResolveID(ctx, m.q, ref)
@@ -140,17 +138,13 @@ func (m *Manager) ResolveForBot(ctx context.Context, botID, ref string) (Resolve
 	if m.q == nil {
 		return Resolved{}, nil
 	}
-	bot, err := m.q.GetBot(ctx, botID)
-	if err != nil {
+	if _, err := m.q.GetBot(ctx, botID); err != nil {
 		return Resolved{}, err
 	}
-	if bot.RunnerID == "" {
-		return Resolved{ID: LocalID, Name: LocalID, Kind: KindLocal}, nil
-	}
-	return ResolveID(ctx, m.q, bot.RunnerID)
+	return Resolved{ID: LocalID, Name: LocalID, Kind: KindLocal}, nil
 }
 
-// binding resolves runnerID for botID. Empty selects the Bot default.
+// binding resolves runnerID for botID. Empty selects Local.
 // An explicit selection names a registered environment or Local.
 func (m *Manager) binding(ctx context.Context, botID, runnerID string) (Spec, error) {
 	res, err := ResolveID(ctx, m.q, runnerID)
@@ -162,7 +156,8 @@ func (m *Manager) binding(ctx context.Context, botID, runnerID string) (Spec, er
 	}
 	switch res.ID {
 	case "":
-		return m.botBinding(ctx, botID)
+		_, err := m.ResolveForBot(ctx, botID, "")
+		return Spec{}, err
 	case LocalID:
 		return Spec{}, nil
 	}
@@ -170,24 +165,6 @@ func (m *Manager) binding(ctx context.Context, botID, runnerID string) (Spec, er
 		return Spec{}, fmt.Errorf("%w: %s has unsupported environment kind %s", ErrUnavailable, res.Name, res.Kind)
 	}
 	return SpecFromRow(res.Row), nil
-}
-
-func (m *Manager) botBinding(ctx context.Context, botID string) (Spec, error) {
-	row, err := m.q.GetBotBinding(ctx, botID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Spec{}, fmt.Errorf("bot %q not found", botID)
-	}
-	if err != nil {
-		return Spec{}, err
-	}
-	if row.RunnerID == "" {
-		return Spec{}, nil
-	}
-	if row.FoundID == "" {
-		return Spec{}, fmt.Errorf("%w: execution environment %s was removed", ErrUnavailable, row.RunnerID)
-	}
-	spec := Spec{ID: row.FoundID, Kind: Kind(row.Kind), Config: row.Config, Secret: row.Secret, UpdatedAt: row.UpdatedAt}
-	return spec, nil
 }
 
 // stamp fingerprints spec and the backend identity, so a new machine enrollment or a forgotten

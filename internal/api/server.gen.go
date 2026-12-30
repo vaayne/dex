@@ -1956,9 +1956,6 @@ type BotInput struct {
 
 	// ThinkingLevel An empty value uses the model default. Off explicitly disables thinking when supported.
 	ThinkingLevel *ThinkingLevel `json:"thinkingLevel,omitempty"`
-
-	// Workdir The Runner and working directory of the Bot. Omitted keeps the saved workdir. An unchanged workdir is kept without opening its Runner; a changed path must exist on that Runner. Empty path uses the Bot workspace.
-	Workdir jsontext.Value `json:"workdir,omitempty"`
 }
 
 // BotIntegrations defines model for BotIntegrations.
@@ -3435,7 +3432,7 @@ type Session struct {
 	CliUsage      *CLIUsage `json:"cliUsage,omitempty"`
 	CreatedAt     int64     `json:"createdAt"`
 
-	// Cwd The saved project directory. Empty uses the Bot workdir or the workspace on a pinned Runner.
+	// Cwd The stored Session directory. An empty path on a selected Runner uses its Bot workspace.
 	Cwd string `json:"cwd"`
 
 	// ForkedFrom The session that a Session was forked from. Only on a single session.
@@ -3445,7 +3442,7 @@ type Session struct {
 	// LastActivityAt Legacy activity timestamp of a running session.
 	LastActivityAt *int64 `json:"lastActivityAt,omitempty"`
 
-	// Main This is the bot's main timeline.
+	// Main True only for Bot Main. Project Main has main=false and matches Project.mainSessionId.
 	Main bool `json:"main"`
 
 	// ParentBotId The bot of the parent session. Only on a child session whose parent belongs to another bot than the one in the request path.
@@ -3455,8 +3452,9 @@ type Session struct {
 	ParentBotName *string `json:"parentBotName,omitempty"`
 
 	// ParentId The session that created this child session. Absent on any other session.
-	ParentId  *int64  `json:"parentId,omitempty"`
-	ProjectId *string `json:"projectId,omitempty"`
+	ParentId       *int64   `json:"parentId,omitempty"`
+	ProjectId      *string  `json:"projectId,omitempty"`
+	ProjectWorkdir *Workdir `json:"projectWorkdir,omitempty"`
 
 	// Question The question that the bot asked with ask_user. It waits for the user, or its answer waits in the queue.
 	Question *SessionQuestion `json:"question,omitempty"`
@@ -3467,7 +3465,7 @@ type Session struct {
 	// RunnerEditable The Session can still select a Runner before any input or native execution. Forks cannot change Runner.
 	RunnerEditable bool `json:"runnerEditable"`
 
-	// RunnerId The Runner that the Session selects: "local" or a registered Runner ID. An empty value follows the default Runner of the bot.
+	// RunnerId The Runner that the Session selects: "local" or a registered Runner ID. An empty value uses the Project selection or the runtime workspace.
 	RunnerId *string `json:"runnerId,omitempty"`
 
 	// Settings The settings that a session overrides. An absent field follows the bot's setting. provider and modelId are both present or both absent.
@@ -4344,13 +4342,13 @@ type SetPrimaryNotificationTargetJSONBody struct {
 
 // ListRecentProjectsParams defines parameters for ListRecentProjects.
 type ListRecentProjectsParams struct {
-	// RunnerId A Runner ID. Omit to use the Runner of the bot workdir.
+	// RunnerId A Runner ID. Omit to use Local.
 	RunnerId *string `form:"runnerId,omitempty" json:"runnerId,omitempty"`
 }
 
 // AbortSessionParams defines parameters for AbortSession.
 type AbortSessionParams struct {
-	// RunTarget Required on Main. Use the native task target from the snapshot or run event. Omit for other sessions.
+	// RunTarget Required on Bot Main and Project Main. Use the task target from the snapshot or run event. Omit for other sessions.
 	RunTarget *string `form:"runTarget,omitempty" json:"runTarget,omitempty"`
 }
 
@@ -4408,10 +4406,10 @@ type GetSessionItemParams struct {
 type SetSessionProjectJSONBody struct {
 	Cwd string `json:"cwd"`
 
-	// ExpectedEffectiveRunnerId Expected machine after resolving Follow bot.
+	// ExpectedEffectiveRunnerId Expected Runner after resolving the Session and Project locations.
 	ExpectedEffectiveRunnerId *string `json:"expectedEffectiveRunnerId,omitempty"`
 
-	// ExpectedRunnerId Expected Session selection. Empty means Follow bot.
+	// ExpectedRunnerId Expected stored Session Runner ID. Empty means no override.
 	ExpectedRunnerId *string `json:"expectedRunnerId,omitempty"`
 }
 
@@ -4450,7 +4448,7 @@ type ListDirectoriesParams struct {
 	Path  *string `form:"path,omitempty" json:"path,omitempty"`
 	BotId *string `form:"botId,omitempty" json:"botId,omitempty"`
 
-	// RunnerId A Runner ID. Omit to use the Runner of the bot workdir.
+	// RunnerId A Runner ID. Omit to use Local.
 	RunnerId *string `form:"runnerId,omitempty" json:"runnerId,omitempty"`
 }
 

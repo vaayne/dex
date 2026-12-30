@@ -158,9 +158,13 @@ func (s *Service) UpdateProject(ctx context.Context, id string, patch ProjectPat
 		return Project{}, err
 	}
 	row, err := s.q.UpdateProject(ctx, sqlc.UpdateProjectParams{ID: id, Name: p.Name, Icon: p.Icon, Description: p.Description, Instructions: p.Instructions, Workdir: w, UpdatedAt: time.Now().UnixMilli()})
+	if errors.Is(err, sql.ErrNoRows) {
+		return Project{}, fmt.Errorf("%w: project workdir is in use or the Runner is locked", ErrProjectConflict)
+	}
 	if err != nil {
 		return Project{}, err
 	}
+	s.Changes.Publish(change.TopicProjects, change.TopicSessions, change.TopicBoard)
 	return projectView(ctx, s.q, row)
 }
 
@@ -204,7 +208,7 @@ func (s *Service) CreateProject(ctx context.Context, requestID *string, patch Pr
 		if taken {
 			return Project{}, fmt.Errorf("%w: coordinator ID is in use", ErrProjectConflict)
 		}
-		defaults, err := s.withDefaults(ctx, Patch{Workdir: &Workdir{}})
+		defaults, err := s.withDefaults(ctx, Patch{})
 		if err != nil {
 			return Project{}, err
 		}
@@ -246,5 +250,6 @@ func (s *Service) CreateProject(ctx context.Context, requestID *string, patch Pr
 	if !exists {
 		s.Changes.Publish(change.TopicBots, change.TopicBoard)
 	}
+	s.Changes.Publish(change.TopicProjects)
 	return p, nil
 }

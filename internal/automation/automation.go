@@ -50,7 +50,7 @@ type Input struct {
 	Session         string        `json:"session"` // new, reuse, or session
 	TargetSessionID int64         `json:"targetSessionId,omitzero"`
 	Enabled         bool          `json:"enabled"`
-	// RunnerID is Local or an SSH Runner ID. An empty ID follows the Bot's Runner.
+	// An empty selection runs locally. Bound schedules use their target Session.
 	RunnerID string `json:"runnerId"`
 }
 
@@ -223,6 +223,11 @@ func targetID(in Input) sql.NullInt64 {
 
 // Create stores a new automation.
 func (s *Service) Create(ctx context.Context, botID string, in Input) (Automation, error) {
+	return s.create(ctx, botID, in, "")
+}
+
+// Only the tool can carry an existing Outbound location from the calling Session.
+func (s *Service) create(ctx context.Context, botID string, in Input, inheritedRunnerID string) (Automation, error) {
 	in, loc, err := clean(in)
 	if err != nil {
 		return Automation{}, err
@@ -230,7 +235,7 @@ func (s *Service) Create(ctx context.Context, botID string, in Input) (Automatio
 	if err := s.checkTarget(ctx, botID, in); err != nil {
 		return Automation{}, err
 	}
-	if in.RunnerID, err = s.checkRunner(ctx, in.RunnerID, ""); err != nil {
+	if in.RunnerID, err = s.checkRunner(ctx, in.RunnerID, inheritedRunnerID); err != nil {
 		return Automation{}, err
 	}
 	if in.Cwd, err = s.project(ctx, botID, in, sqlc.Automation{}); err != nil {
@@ -294,9 +299,8 @@ func (s *Service) Update(ctx context.Context, botID string, id string, in Input)
 }
 
 // checkRunner resolves and validates an Automation's Runner selection. It allows
-// an empty ID, LocalID, or a saved SSH Runner (by ID or unique name). An Automation
-// can use Outbound only if it follows the Bot's Runner. The current ID
-// stays valid for editing or pausing the Automation after its Runner is removed.
+// an empty ID, LocalID, or a saved SSH Runner (by ID or unique name).
+// An existing ID stays valid for edits or pauses after removal.
 func (s *Service) checkRunner(ctx context.Context, id, current string) (string, error) {
 	id = strings.TrimSpace(id)
 	if id == "" || id == current {
@@ -322,7 +326,7 @@ func (s *Service) checkRunner(ctx context.Context, id, current string) (string, 
 }
 
 // project returns the cwd of in, checked on the Runner that runs the Automation. An empty
-// Runner ID selects the Bot's Runner. A saved cwd on the same Runner stays valid without a
+// Runner ID selects Local. A saved cwd on the same Runner stays valid without a
 // check, so an offline Runner does not block an edit or a pause.
 func (s *Service) project(ctx context.Context, botID string, in Input, saved sqlc.Automation) (string, error) {
 	if in.Cwd == "" || (in.Cwd == saved.Cwd && in.RunnerID == saved.RunnerID) {

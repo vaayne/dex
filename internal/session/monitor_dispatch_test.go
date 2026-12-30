@@ -330,30 +330,24 @@ func TestUserMonitorQueuesWithoutSteeringAndWithdrawsOnCancel(t *testing.T) {
 }
 
 func TestUserMonitorDoesNotFollowAChangedProject(t *testing.T) {
-	for _, inherited := range []bool{false, true} {
-		t.Run(fmt.Sprintf("inherited=%t", inherited), func(t *testing.T) {
+	for _, workspace := range []bool{false, true} {
+		t.Run(fmt.Sprintf("workspace=%t", workspace), func(t *testing.T) {
 			t.Parallel()
 			r := startNative(t, "echo")
 			id, source := taskParent(t, r)
 			now := r.service.now()
 			r.service.now = func() time.Time { return now }
-			setDirectory := func() error {
-				if inherited {
-					_, err := r.conn.ExecContext(t.Context(), "UPDATE bots SET cwd=? WHERE id='bot'", t.TempDir())
-					return err
+			if !workspace {
+				if _, err := r.service.SetProject(t.Context(), "bot", id, t.TempDir()); err != nil {
+					t.Fatal(err)
 				}
-				_, err := r.service.SetProject(t.Context(), "bot", id, t.TempDir())
-				return err
-			}
-			if err := setDirectory(); err != nil {
-				t.Fatal(err)
 			}
 			info, err := r.service.ToolMonitorSet(t.Context(), source, MonitorSetArgs{DelaySeconds: 60, Command: `exit 10`, Prompt: "synthetic project check"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			// This is the same native session, but a later command would use a different directory.
-			if err := setDirectory(); err != nil {
+			if _, err := r.service.SetProject(t.Context(), "bot", id, t.TempDir()); err != nil {
 				t.Fatal(err)
 			}
 			now = now.Add(time.Minute)

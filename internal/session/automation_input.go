@@ -86,6 +86,9 @@ func AutomationTarget(ctx context.Context, q *sqlc.Queries, botID string, id sql
 func ResolveAutomation(ctx context.Context, q *sqlc.Queries, row sqlc.Automation) (sqlc.Session, ScheduledProject, string, error) {
 	var conv sqlc.Session
 	var project ScheduledProject
+	if row.ProjectID.Valid {
+		return conv, project, "", errProjectExecution
+	}
 	bot, err := q.GetBot(ctx, row.BotID)
 	if err != nil {
 		return conv, project, "", err
@@ -111,7 +114,7 @@ func ResolveAutomation(ctx context.Context, q *sqlc.Queries, row sqlc.Automation
 	if bot.ModelID == "" && conv.ModelID == "" {
 		return conv, project, RoutineSkipNoModel, nil
 	}
-	project, err = scheduledProject(ctx, q, bot, runnerID, cwd)
+	project, err = scheduledProject(ctx, q, runnerID, cwd)
 	if errors.Is(err, sql.ErrNoRows) {
 		return conv, project, RoutineRemovedRunner(project.RunnerID), nil
 	}

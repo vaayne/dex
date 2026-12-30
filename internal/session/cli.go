@@ -33,7 +33,17 @@ const (
 var errCLINotRun = errors.New("CLI turn not claimed")
 
 func (s *Service) admissionOptions(ctx context.Context, q *sqlc.Queries, bot sqlc.Bot, conv sqlc.Session) (engine.Options, error) {
+	project, err := projectContext(ctx, q, conv)
+	if err != nil {
+		return engine.Options{}, err
+	}
+	if err := inheritLocation(&conv, project); err != nil {
+		return engine.Options{}, err
+	}
 	options := sessionOptions(bot, conv)
+	if conv.ProjectID.Valid {
+		options.Instructions += "\nProject " + project.Name + " (" + project.ID + "). Use memory tools for this Project only.\n" + project.Instructions
+	}
 	p, err := q.GetProvider(ctx, options.Model.Provider)
 	options.CLI = engine.IsCLIAPI(p.Api)
 	if options.CLI {

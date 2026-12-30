@@ -2,7 +2,6 @@ package app_test
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -84,19 +83,18 @@ func TestUserManagesSSHRunnerAndExecutesBotRemotely(t *testing.T) {
 	defBot.Provider = "faux"
 	defBot.ModelID = "bash"
 	defBot.ThinkingLevel = "off"
-	defBot.Workdir.RunnerID = created.ID
+
 	d.must(t, http.MethodPut, "/api/bots/default", defBot, &defBot)
 	d.must(t, http.MethodPost, "/api/bots/default/integrations/reload", nil, nil)
 
-	d.must(t, http.MethodDelete, "/api/settings/runners/"+created.ID, nil, nil, http.StatusConflict)
-
 	var dirs directoryListing
-	d.must(t, http.MethodGet, "/api/directories?botId=default&path=~", nil, &dirs)
+	d.must(t, http.MethodGet, "/api/directories?botId=default&path=~&runnerId="+created.ID, nil, &dirs)
 	if dirs.Home != sshFix.RemoteHome {
 		t.Fatalf("directories home=%q want=%q", dirs.Home, sshFix.RemoteHome)
 	}
 
 	sessionID := d.newSession(t).ID
+	d.must(t, "PUT", sessionPath(sessionID, "runner"), map[string]string{"runnerId": created.ID}, nil)
 	out := taskTurn(t, d, sessionID, `printf "%s|%s|%s" "$REMOTE_SSH_MARKER" "${HOST_PIENV_SECRET:-}" "${LOGIN_PIENV_SECRET:-}"`)
 	if out != "bash: ssh-fake-ok||" {
 		t.Fatalf("unexpected remote bash output: %q", out)
@@ -131,20 +129,11 @@ func TestUserManagesSSHRunnerAndExecutesBotRemotely(t *testing.T) {
 	var recent struct {
 		Projects []string `json:"projects"`
 	}
-	d.must(t, http.MethodGet, "/api/bots/default/projects", nil, &recent)
+	d.must(t, http.MethodGet, "/api/bots/default/projects?runnerId="+created.ID, nil, &recent)
 	if !slices.Equal(recent.Projects, []string{remoteProject}) {
 		t.Fatalf("recent projects=%v want=[%s]", recent.Projects, remoteProject)
 	}
 
-	// Switching bot back to local allows deleting the environment.
-	// The turn returns its answer before the session settles, and a busy session blocks the switch.
-	eventually(t, "session settled before switch", func() (bool, any) {
-		var info sessionListItem
-		d.must(t, http.MethodGet, fmt.Sprintf("/api/bots/default/sessions/%d", sessionID), nil, &info)
-		return !info.Busy, info.Busy
-	})
-	defBot.Workdir.RunnerID = ""
-	d.must(t, http.MethodPut, "/api/bots/default", defBot, &defBot)
 	d.must(t, http.MethodDelete, "/api/settings/runners/"+created.ID, nil, nil, http.StatusOK)
 }
 

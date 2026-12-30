@@ -64,7 +64,6 @@ const botFixture: WorkBot = {
   fallbackProvider: "",
   fallbackModelId: "",
   instructions: "",
-  workdir: { runnerId: "local", path: "" },
 };
 
 function makeSession(extra: Partial<Session> = {}): Session {

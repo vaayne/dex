@@ -3,12 +3,15 @@ package app_test
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"uuid"
 
+	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/bot"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
@@ -96,7 +99,9 @@ func TestUserCreatesProjects(t *testing.T) {
 	for _, id := range []int64{second.MainSessionID, main.ID} {
 		d.must(t, "PATCH", path+"/"+first.ID, map[string]int64{"mainSessionId": id}, nil, 400)
 	}
-	d.must(t, "POST", fmt.Sprintf("/api/bots/coordinator/sessions/%d/messages", first.MainSessionID), map[string]string{"id": uuid.NewV7().String(), "text": "no execution"}, nil, 400)
+	chat := botSession{bots: &bots{t: t, d: d}, bot: "coordinator", id: first.MainSessionID}
+	chat.send("project input")
+	chat.watch().until(t, "project answer", answered("echo: project input"))
 }
 
 func TestUserRetriesProjectAfterRollback(t *testing.T) {
@@ -278,4 +283,167 @@ func TestUserChecksLocalProjectPathBeforeCreatingCoordinator(t *testing.T) {
 	if data, err := os.ReadFile(existing); err != nil || string(data) != "keep" {
 		t.Fatalf("existing file changed: %q, %v", data, err)
 	}
+}
+
+func TestUserSwitchesProjectContext(t *testing.T) {
+	t.Parallel()
+	data := t.TempDir()
+	d := startDex(t, data, "")
+	d.setModel(t, "section")
+	b := &bots{t: t, d: d}
+	var chats []botSession
+	conn := taskResultDB(t, data)
+	for _, name := range []string{"Alpha", "Beta"} {
+		dir := t.TempDir()
+		var p bot.Project
+		d.must(t, "POST", "/api/projects", map[string]any{"name": name, "instructions": "instructions-" + name, "workdir": bot.Workdir{RunnerID: "local", Path: dir}}, &p, 201)
+		c := botSession{bots: b, bot: "coordinator", id: p.MainSessionID}
+		chats = append(chats, c)
+		memory := filepath.Join(data, "memory", "agents", "project-"+p.ID)
+		if err := os.MkdirAll(memory, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(memory, "MEMORY.md"), []byte("memory-"+name), 0600); err != nil {
+			t.Fatal(err)
+		}
+		c.send("instructions")
+		c.watch().until(t, "project instructions", answeredWith("instructions-"+name))
+		c.send("agent-memory")
+		c.watch().until(t, "project memory", answeredWith("memory-"+name))
+		d.must(t, "PUT", fmt.Sprintf("/api/bots/coordinator/sessions/%d/settings", c.id), map[string]string{"provider": "faux", "modelId": "bash", "thinkingLevel": "off"}, nil)
+		receipt := c.send("pwd")
+		c.watch().until(t, "project directory", answered("bash: "+dir))
+		eventually(t, "settled project input", func() (bool, any) { status, _, _ := receiptState(t, conn, receipt); return status == "done", status })
+		next := t.TempDir()
+		d.must(t, "PATCH", "/api/projects/"+p.ID, map[string]any{"workdir": bot.Workdir{RunnerID: "local", Path: next}}, nil)
+		c.send("pwd")
+		c.watch().until(t, "updated project directory", answered("bash: "+next))
+	}
+	d.setModel(t, "bash")
+	if got := taskTurn(t, d, d.mainSession(t), "pwd"); got != "bash: "+filepath.Join(data, "agents", "default", "workspace") {
+		t.Fatal(got)
+	}
+	chats[0].send("echo alpha")
+	chats[0].watch().until(t, "return to Alpha", answered("bash: alpha"))
+}
+
+func TestUserRunsProjectMainOnCLI(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	d.app.SetDexOARScript(writeTestDexOAR(t, dexoarFixtureScript))
+	d.must(t, "PUT", cliSettingsPath, api.ProviderInput{Api: "oar", Args: new("demo"), Models: &[]string{"default"}}, nil)
+	d.must(t, "PUT", "/api/bots/default", apiBot{Name: "Dex", Provider: cliProviderID, ModelID: "default"}, nil)
+	dir := t.TempDir()
+	var p bot.Project
+	d.must(t, "POST", "/api/projects", map[string]any{"name": "CLI", "instructions": "cli-project-marker", "workdir": bot.Workdir{RunnerID: "local", Path: dir}}, &p, 201)
+	c := botSession{bots: &bots{t: t, d: d}, bot: "coordinator", id: p.MainSessionID}
+	receipt := c.send("project CLI")
+	conn := sessionDB(t, d)
+	eventually(t, "settled CLI", func() (bool, any) { status, _, _ := receiptState(t, conn, receipt); return status == "done", status })
+	if got := waitTaskFile(t, filepath.Join(dir, "cli-system")); !strings.Contains(got, "cli-project-marker") {
+		t.Fatal("missing project instructions")
+	}
+}
+
+func TestUserKeepsProjectNoticesAndUnreadResultsSeparate(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	d.setModel(t, "tool")
+	conn := sessionDB(t, d)
+	var sessions []botSession
+	for _, name := range []string{"Alpha", "Beta"} {
+		var p bot.Project
+		d.must(t, "POST", "/api/projects", map[string]string{"name": name}, &p, 201)
+		c := botSession{bots: &bots{t: t, d: d}, bot: "coordinator", id: p.MainSessionID}
+		sessions = append(sessions, c)
+		w := c.watch()
+		w.until(t, "empty Project notices", func(tr *transcript) bool {
+			return len(tr.noticeEvents) == 1 && len(tr.noticeEvents[0].Notifications) == 0
+		})
+		c.send(`notify_user {"content":"` + name + `"}`)
+		waitTimelineNotice(t, w, name, false)
+		waitTimelineNotice(t, c.watch(), name, true)
+		eventually(t, "Project result is unread", func() (bool, any) {
+			row := d.boardSession(t, c.id)
+			return row != nil && row.State == "done" && row.Title == name, row
+		})
+		if count(t, conn, "SELECT count(*) FROM outbox_messages WHERE session_id=? AND (channel <> 'web' OR body <> ?)", c.id, name) != 0 {
+			t.Fatal("notice left its Project")
+		}
+	}
+	d.must(t, "POST", fmt.Sprintf("/api/bots/coordinator/sessions/%d/seen", sessions[0].id), nil, nil, 204)
+	eventually(t, "only Alpha is read", func() (bool, any) {
+		a, b := d.boardSession(t, sessions[0].id), d.boardSession(t, sessions[1].id)
+		return a == nil && b != nil && b.State == "done", []any{a, b}
+	})
+}
+
+func TestUserChangesProjectDirectoryOnTheInheritedRunner(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	m := enrollMachine(t, d)
+	m.connect(d)
+	setMachineModel(t, d, "bash")
+	var p bot.Project
+	d.must(t, "POST", "/api/projects", map[string]any{"name": "Outbound", "workdir": bot.Workdir{RunnerID: m.envID}}, &p, 201)
+	c := botSession{bots: &bots{t: t, d: d}, bot: "coordinator", id: p.MainSessionID}
+	path := fmt.Sprintf("/api/bots/coordinator/sessions/%d", c.id)
+	var view api.Session
+	d.must(t, "GET", path, nil, &view)
+	if view.RunnerId != nil || view.ProjectWorkdir == nil || view.ProjectWorkdir.RunnerID != m.envID {
+		t.Fatal(view)
+	}
+	id := c.send("pwd")
+	c.watch().until(t, "remote workspace", answered("bash: "+m.botWorkspace("coordinator")))
+	conn := sessionDB(t, d)
+	eventually(t, "first input settled", func() (bool, any) { s, _, _ := receiptState(t, conn, id); return s == "done", s })
+	dir := filepath.Join(m.botWorkspace("coordinator"), "selected")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	d.must(t, "PUT", path+"/project", map[string]string{"cwd": dir, "expectedRunnerId": "", "expectedEffectiveRunnerId": "local"}, nil, 409)
+	d.must(t, "PUT", path+"/project", map[string]string{"cwd": dir, "expectedRunnerId": "", "expectedEffectiveRunnerId": m.envID}, &view)
+	if view.RunnerId == nil || *view.RunnerId != m.envID || view.Cwd != dir {
+		t.Fatal(view)
+	}
+	d.must(t, "PUT", path+"/runner", map[string]string{"runnerId": "local"}, nil, 409)
+	m.disconnect()
+	m.waitOnline(d, false)
+	c.send("pwd")
+	eventually(t, "selected Runner offline", func() (bool, any) { r := d.boardSession(t, c.id); return r != nil && r.State == "offline", r })
+	d.must(t, "PUT", path+"/project", map[string]string{"cwd": ""}, nil, 409)
+	m.connect(d)
+	c.watch().until(t, "same Runner, new directory", answered("bash: "+dir))
+}
+
+func TestUserStopsOnlyTheObservedProjectTurn(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	d := startDex(t, dir, "")
+	d.setModel(t, "bash")
+	var p bot.Project
+	d.must(t, "POST", "/api/projects", map[string]string{"name": "Stop"}, &p, 201)
+	c := botSession{bots: &bots{t: t, d: d}, bot: "coordinator", id: p.MainSessionID}
+	path := fmt.Sprintf("/api/bots/coordinator/sessions/%d", c.id)
+	var view api.Session
+	d.must(t, "GET", path, nil, &view)
+	if view.Main || view.ProjectId == nil || *view.ProjectId != p.ID {
+		t.Fatal(view)
+	}
+	c.send(taskGate(t, dir, "project-first"))
+	waitTaskFile(t, filepath.Join(dir, "project-first.pid"))
+	first := c.watch().activeRunTarget(t)
+	c.send(taskGate(t, dir, "project-next"))
+	d.must(t, "POST", path+"/abort", nil, nil, 400)
+	abort := func(target string, status int) {
+		t.Helper()
+		d.must(t, "POST", path+"/abort?runTarget="+url.QueryEscape(target), nil, nil, status)
+	}
+	abort(first, 200)
+	waitTaskPIDGone(t, filepath.Join(dir, "project-first.pid"))
+	waitTaskFile(t, filepath.Join(dir, "project-next.pid"))
+	next := c.watch().activeRunTarget(t)
+	abort(first, 409)
+	abort(next, 200)
+	waitTaskPIDGone(t, filepath.Join(dir, "project-next.pid"))
 }

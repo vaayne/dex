@@ -222,15 +222,12 @@ func TestUserEnrollsRemoteMachine(t *testing.T) {
 		}
 	}
 
-	// Changing the bot default still connects to the machine and survives an extension reload.
-	var bot apiBot
-	d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
-	bot.Workdir.RunnerID = m.envID
-	d.must(t, http.MethodPut, "/api/bots/default", bot, &bot)
+	// An explicit selection survives a reload.
 	for range 2 {
 		reloadBot(t, d)
 	}
 	session := d.newSession(t).ID
+	d.must(t, "PUT", sessionPath(session, "runner"), map[string]string{"runnerId": m.envID}, nil)
 	if got := taskTurn(t, d, session, `cat note.txt`); got != "bash: first" {
 		t.Fatalf("default runner after reloading the bot: %q", got)
 	}
@@ -295,12 +292,12 @@ func reloadBot(t *testing.T, d *dex) {
 	})
 }
 
-// useMachine makes the machine the environment of the default bot and waits for the bot to load it.
-func useMachine(t *testing.T, d *dex, m *machine, model string) {
+// Reload the model before a Session selects its Machine.
+func setMachineModel(t *testing.T, d *dex, model string) {
 	t.Helper()
 	var bot apiBot
 	d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
-	bot.Provider, bot.ModelID, bot.ThinkingLevel, bot.Workdir.RunnerID = "faux", model, "off", m.envID
+	bot.Provider, bot.ModelID, bot.ThinkingLevel = "faux", model, "off"
 	d.must(t, http.MethodPut, "/api/bots/default", bot, &bot)
 	reloadBot(t, d)
 }
@@ -312,14 +309,14 @@ func TestUserBotKeepsItsMachineAcrossAReconnect(t *testing.T) {
 	d := startDexWith(t, app.Config{DataDir: t.TempDir()})
 	m := enrollMachine(t, d)
 	m.connect(d)
-	useMachine(t, d, m, "bash")
+	setMachineModel(t, d, "bash")
 	session := d.newSession(t).ID
+	d.must(t, "PUT", sessionPath(session, "runner"), map[string]string{"runnerId": m.envID}, nil)
 	if got := taskTurn(t, d, session, `printf before > note.txt; cat note.txt`); got != "bash: before" {
 		t.Fatalf("turn before the reconnect: %q", got)
 	}
 	var other apiBot
 	d.must(t, http.MethodPost, "/api/bots", map[string]string{"name": "Busy", "provider": "faux", "modelId": "bash", "thinkingLevel": "off"}, &other, http.StatusCreated)
-	other.Workdir.RunnerID = ""
 	d.must(t, http.MethodPut, "/api/bots/"+other.ID, other, nil)
 	var opened sessionInfo
 	d.must(t, http.MethodPost, "/api/bots/"+other.ID+"/sessions", nil, &opened, http.StatusCreated)
@@ -351,12 +348,13 @@ func TestUserBotRecoversItsMachineAfterAnOfflineStart(t *testing.T) {
 	first := startDexWith(t, app.Config{DataDir: dataDir})
 	m := enrollMachine(t, first)
 	m.connect(first)
-	useMachine(t, first, m, "section")
+	setMachineModel(t, first, "section")
 	writeFile(t, filepath.Join(m.botWorkspace("default"), ".agents", "skills", "laptop-only", "SKILL.md"), "---\nname: laptop-only\ndescription: Skill on the laptop\n---\n")
 	m.disconnect()
 	first.stop()
 	d := startDexWith(t, app.Config{DataDir: dataDir})
 	session := d.newSession(t).ID
+	d.must(t, "PUT", sessionPath(session, "runner"), map[string]string{"runnerId": m.envID}, nil)
 	id := d.send(t, session, "skills")
 	// The extensions of a bot that is not open need its machine, so success means the bot opened.
 	eventually(t, "the bot opens without its machine", func() (bool, any) {

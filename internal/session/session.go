@@ -31,11 +31,12 @@ import (
 
 // Session is one conversation on one channel.
 type Session struct {
-	ProjectID      string
-	SubscriptionID string
-	ReadOnly       bool
-	Cwd            string
-	// RunnerID is the explicit environment of the session, or empty when it follows its bot.
+	ProjectID                    string
+	ProjectRunnerID, ProjectPath string
+	SubscriptionID               string
+	ReadOnly                     bool
+	Cwd                          string
+	// RunnerID is the explicit environment of the session, or empty when it inherits a location.
 	RunnerID       string
 	RunnerEditable bool
 	ID             int64
@@ -54,7 +55,7 @@ type Session struct {
 	Settings          Settings
 	effectiveProvider string
 	effectiveModelID  string
-	effectiveRunnerID string
+
 	// AutomationID names the Automation that owns this Session, or empty for ordinary chats.
 	AutomationID string
 	// ParentID is the session that created this child session. It is zero for any other session.
@@ -169,7 +170,7 @@ type Service struct {
 
 	admissionMu    sync.RWMutex             // receipt changes, withdrawals and maintenance lease confirmation
 	delivery       map[int64]*deliveryGate  // One entry per Session that used a gate since startup.
-	rebind         map[string]*sync.RWMutex // One fence per bot; see botFence.
+	botFences      map[string]*sync.RWMutex // One fence per bot; see botFence.
 	coordinationMu sync.Mutex               // delivery registry, worker registration, and Run shutdown
 	runnerOnline   chan struct{}            // broadcast under coordinationMu to admitted CLI turns
 
@@ -186,7 +187,7 @@ type Service struct {
 // New connects durable business receipts to native execution.
 func New(db *sql.DB, bots *engine.Bots, now func() time.Time, notify func(string), changed func(int64)) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Service{db: db, q: sqlc.New(db), engine: bots, now: now, notify: notify, changed: changed, wake: make(chan struct{}, 1), ctx: ctx, cancel: cancel, delivery: make(map[int64]*deliveryGate), rebind: make(map[string]*sync.RWMutex)}
+	return &Service{db: db, q: sqlc.New(db), engine: bots, now: now, notify: notify, changed: changed, wake: make(chan struct{}, 1), ctx: ctx, cancel: cancel, delivery: make(map[int64]*deliveryGate), botFences: make(map[string]*sync.RWMutex)}
 }
 
 // Run reconciles receipts at startup and after a failed cross-store write.
@@ -465,7 +466,12 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 			}
 		}
 		if conv.ProjectID.Valid {
-			return 0, errProjectExecution
+			if source != db.SourceUser || channelInput {
+				return 0, errProjectExecution
+			}
+			if _, err := projectContext(ctx, q, conv); err != nil {
+				return 0, err
+			}
 		}
 		if source == db.SourceEvent {
 			if err := checkSortingInput(ctx, q, conv, sqlc.Submission{ID: m.ID, Source: source}); err != nil {
@@ -610,7 +616,7 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 			}
 			boundTask = true
 		}
-		if channelKey != MainKey && source != db.SourceDream {
+		if channelKey != MainKey && !conv.ProjectID.Valid && source != db.SourceDream {
 			if err := q.SetFirstSessionTitle(ctx, sqlc.SetFirstSessionTitleParams{ID: conv.ID, Title: sessionTitle}); err != nil {
 				return 0, err
 			}
@@ -817,11 +823,11 @@ func (s *Service) list(ctx context.Context, botID string, work bool) ([]Session,
 			continue
 		}
 		item := Session{
-			ProjectID: r.ProjectID.String, Cwd: r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.LastActivityAt,
+			ProjectID: r.ProjectID.String, ProjectRunnerID: r.ProjectRunnerID, ProjectPath: r.ProjectPath, Cwd: r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.LastActivityAt,
 			HasOwnerMessage: r.HasOwnerMessage != 0,
 			Busy:            r.Pending > 0, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel},
 			AutomationID: r.AutomationID, RunnerEditable: r.RunnerEditable != 0, ParentID: r.ParentID.Int64, Question: bySession[r.ID],
-			ExecutionID: r.ExecutionID.Int64, RunningSince: r.RunningSince, SeenAt: r.SeenAt, effectiveProvider: r.EffectiveProvider, effectiveModelID: r.EffectiveModelID, effectiveRunnerID: cmp.Or(r.RunnerID, r.BotRunnerID, runner.LocalID),
+			ExecutionID: r.ExecutionID.Int64, RunningSince: r.RunningSince, SeenAt: r.SeenAt, effectiveProvider: r.EffectiveProvider, effectiveModelID: r.EffectiveModelID,
 		}
 		item.Ended, item.EndedAt = lastEnd(r.LastStatus, r.LastReason, r.LastSettledAt)
 		item.LastSource = r.LastSource.String
@@ -859,12 +865,12 @@ func (s *Service) Get(ctx context.Context, botID string, id int64) (Session, err
 		return Session{}, err
 	}
 	c := Session{
-		ProjectID: r.ProjectID.String, Cwd: r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+		ProjectID: r.ProjectID.String, ProjectRunnerID: r.ProjectRunnerID, ProjectPath: r.ProjectPath, Cwd: r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 		HasOwnerMessage: r.HasOwnerMessage != 0,
 		Busy:            r.Pending > 0, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel},
 		AutomationID: r.AutomationID, RunnerEditable: r.RunnerEditable != 0, ParentID: r.ParentID.Int64, ExecutionID: r.ExecutionID.Int64, Question: question,
 		ForkedFrom:        forkOrigin(r),
-		effectiveProvider: r.EffectiveProvider, effectiveModelID: r.EffectiveModelID, effectiveRunnerID: cmp.Or(r.RunnerID, r.BotRunnerID, runner.LocalID),
+		effectiveProvider: r.EffectiveProvider, effectiveModelID: r.EffectiveModelID,
 		RunningSince: r.RunningSince, SeenAt: r.SeenAt,
 	}
 	if isolatedEventSession(c.ChannelKey) {
@@ -932,7 +938,7 @@ func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow
 	var trace *slog.Logger
 	var admissionErr error
 	if nativeKind(p.Source) == "message" {
-		environment := effectiveRunner(bot, conv.RunnerID)
+		environment := effectiveRunner(conv.RunnerID)
 		trace = receiptTrace(p.SessionID, p.ID).With("agent", p.BotID, "native_namespace", "private", "environment", environment)
 		reason := "unknown"
 		switch {
@@ -1267,10 +1273,9 @@ func checkAdmission(ctx context.Context, q *sqlc.Queries, id string) error {
 	return nil
 }
 
-// sessionOptions are the run settings of a session: its own model, thinking level, and project,
-// else the bot's. A session that follows its bot also inherits the workdir path of the bot.
+// sessionOptions are the run settings of a session: its model, thinking level and resolved location.
 func sessionOptions(bot sqlc.Bot, conv sqlc.Session) engine.Options {
-	options := engine.Options{Cwd: effectiveCwd(bot, conv.RunnerID, conv.Cwd), Model: engine.ModelRef{Provider: bot.ModelProvider, ModelID: bot.ModelID}, ThinkingLevel: cmp.Or(conv.ThinkingLevel, bot.ThinkingLevel), Instructions: bot.Instructions, RunnerID: effectiveRunner(bot, conv.RunnerID)}
+	options := engine.Options{Cwd: conv.Cwd, Model: engine.ModelRef{Provider: bot.ModelProvider, ModelID: bot.ModelID}, ThinkingLevel: cmp.Or(conv.ThinkingLevel, bot.ThinkingLevel), Instructions: bot.Instructions, RunnerID: effectiveRunner(conv.RunnerID)}
 	if conv.ModelID != "" {
 		options.Model = engine.ModelRef{Provider: conv.ModelProvider, ModelID: conv.ModelID}
 		options.ThinkingLevel = conv.ThinkingLevel

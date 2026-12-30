@@ -722,7 +722,9 @@ export function SessionRail({
             if (open) saveScroll(event.currentTarget.scrollTop);
           }}
         >
-          {target && ((botId && currentSessionId !== undefined) || (filter.bot && filter.bot !== botId)) ? (
+          {target &&
+          target.id !== "coordinator" &&
+          ((botId && currentSessionId !== undefined) || (filter.bot && filter.bot !== botId)) ? (
             <Link
               to="/b/$botId"
               params={{ botId: target.id }}

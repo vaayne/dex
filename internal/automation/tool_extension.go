@@ -37,7 +37,7 @@ type ToolPatch struct {
 	TargetSessionID *int64        `json:"targetConversationId,omitempty"`
 	Enabled         *bool         `json:"enabled,omitempty"`
 	Cwd             *string       `json:"cwd,omitempty"`
-	// RunnerID is local, an SSH Machine ID, or a unique SSH Machine name; empty follows the bot's Runner.
+	// An empty RunnerID selects Local. Only an omitted location can inherit Outbound.
 	RunnerID *string `json:"runnerId,omitempty"`
 }
 
@@ -95,7 +95,7 @@ func ToolExtension(botID string, cli engine.CLITools, handlers ToolHandlers) *en
 		variant("once", map[string]any{"at": map[string]any{"type": "integer", "minimum": 1, "description": "Unix milliseconds."}}, "at"),
 	}}
 	props := func() map[string]any {
-		return map[string]any{"notification": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"mode"}, "properties": map[string]any{"mode": map[string]any{"type": "string", "enum": []string{"none", "default", "target"}}, "targetId": str()}}, "name": str(), "prompt": str(), "schedule": schedule, "timeZone": map[string]any{"type": "string", "description": "Explicit IANA time zone, for example Asia/Shanghai or UTC."}, "session": map[string]any{"type": "string", "enum": []string{"new", "reuse", "session"}}, "targetConversationId": map[string]any{"type": "integer", "minimum": 1, "description": "Required in session mode. An existing writable session of this bot."}, "enabled": map[string]any{"type": "boolean"}, "cwd": map[string]any{"type": "string", "description": "Absolute project directory on the Runner of the automation. Omit to inherit this conversation. Empty uses the bot workspace."}, "runnerId": map[string]any{"type": "string", "description": "local, an SSH Machine ID, or a unique SSH Machine name from runner_list. Omit to inherit the Runner of this session. Empty follows the bot's Runner. A run never uses another Runner: when this one is removed, runs are skipped. A new Runner drops the inherited cwd."}}
+		return map[string]any{"notification": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"mode"}, "properties": map[string]any{"mode": map[string]any{"type": "string", "enum": []string{"none", "default", "target"}}, "targetId": str()}}, "name": str(), "prompt": str(), "schedule": schedule, "timeZone": map[string]any{"type": "string", "description": "Explicit IANA time zone, for example Asia/Shanghai or UTC."}, "session": map[string]any{"type": "string", "enum": []string{"new", "reuse", "session"}}, "targetConversationId": map[string]any{"type": "integer", "minimum": 1, "description": "Required in session mode. An existing writable session of this bot."}, "enabled": map[string]any{"type": "boolean"}, "cwd": map[string]any{"type": "string", "description": "Absolute directory on the Runner. Empty uses its Bot workspace. A Runner change clears the directory unless you supply one. Bound schedules use the target Session."}, "runnerId": map[string]any{"type": "string", "description": "Use local, an SSH Machine ID or a unique SSH name from runner_list. Empty selects Local. On create, omit both runnerId and cwd to copy the calling Session location, including Outbound. On update, omitted fields keep their values. Bound schedules use the target Session. A missing Runner skips the run."}}
 	}
 	create := map[string]any{"type": "object", "properties": props(), "required": []string{"name", "prompt", "schedule", "timeZone"}, "additionalProperties": false}
 	updateProps := props()
@@ -122,7 +122,7 @@ func ToolExtension(botID string, cli engine.CLITools, handlers ToolHandlers) *en
 		}
 		return handlers.Get(ctx, c, a.ID)
 	})
-	add(false, "automation_create", "Create an automation only when the user requests one. Defaults: enabled, new session, current conversation directory. Return the saved schedule and next execution times. Only on authorized user input in Main or a writable session.", create, func(ctx context.Context, c engine.TaskContext, a ToolPatch) (any, error) {
+	add(false, "automation_create", "Create an automation only when the user requests one. The default is an enabled schedule with a new Session. Omit both location fields to copy the calling Session location. Return the saved schedule and next execution times. Only on authorized user input in Main or a writable session.", create, func(ctx context.Context, c engine.TaskContext, a ToolPatch) (any, error) {
 		if handlers.Create == nil {
 			return nil, unavailable
 		}

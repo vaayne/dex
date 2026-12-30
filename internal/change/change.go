@@ -12,6 +12,7 @@ type Topic string
 const (
 	TopicPrompts     Topic = "prompts"
 	TopicBots        Topic = "bots"
+	TopicProjects    Topic = "projects"
 	TopicSettings    Topic = "settings"
 	TopicSessions    Topic = "sessions"
 	TopicBoard       Topic = "board"

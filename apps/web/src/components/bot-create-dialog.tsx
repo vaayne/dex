@@ -24,7 +24,7 @@ export function BotCreateDialog({ onClose }: { onClose: () => void }) {
 
   const finalFocus = () => (opener?.isConnected ? opener : true);
 
-  // A new bot starts with a copy of the default bot's model, fallback, and workdir.
+  // A new bot starts with a copy of the default bot's model and fallback.
   const template = useQuery(getBotOptions({ path: { botId: "default" } }));
   const models = useQuery(listModelsOptions());
 

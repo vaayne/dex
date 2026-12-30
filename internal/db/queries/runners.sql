@@ -20,7 +20,7 @@ RETURNING *;
 DELETE FROM runners
 WHERE runners.id = @id
   AND NOT EXISTS (
-      SELECT 1 FROM bots WHERE bots.runner_id = runners.id
+      SELECT 1 FROM projects WHERE json_extract(workdir, '$.runnerId') = runners.id
   )
   AND NOT EXISTS (
       SELECT 1 FROM providers WHERE providers.runner_id = runners.id AND providers.api = 'oar'
@@ -30,22 +30,10 @@ WHERE runners.id = @id
 SELECT EXISTS(SELECT 1 FROM providers WHERE runner_id = ? AND api = 'oar');
 
 -- name: ListActiveBotsByRunner :many
-SELECT id, name FROM bots
-WHERE runner_id = ?
-ORDER BY created_at, id;
-
--- name: GetBotBinding :one
--- found_id is empty when runner_id names a deleted Runner.
-SELECT
-    a.runner_id,
-    CAST(coalesce(e.id, '') AS TEXT) AS found_id,
-    CAST(coalesce(e.kind, '') AS TEXT) AS kind,
-    CAST(coalesce(e.config, '') AS TEXT) AS config,
-    CAST(coalesce(e.secret, '') AS TEXT) AS secret,
-    CAST(coalesce(e.updated_at, 0) AS INTEGER) AS updated_at
-FROM bots a
-LEFT JOIN runners e ON e.id = a.runner_id
-WHERE a.id = ?;
+SELECT DISTINCT b.id, b.name FROM bots b JOIN sessions s ON s.bot_id = b.id
+LEFT JOIN projects p ON p.id = s.project_id
+WHERE coalesce(nullif(s.runner_id, ''), json_extract(p.workdir, '$.runnerId')) = @runner_id
+ORDER BY b.created_at, b.id;
 
 -- name: SetSessionRunner :execrows
 -- Select a Session's Runner before its first message.
@@ -53,48 +41,10 @@ UPDATE sessions SET runner_id = @runner_id, cwd = ''
 WHERE sessions.id = @id AND sessions.bot_id = @bot_id AND sessions.execution_id IS NULL AND sessions.forked_from IS NULL
   AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.session_id = sessions.id);
 
--- name: CountDefaultSessionWork :one
--- A change to the Bot's Runner waits for unsettled input, running Processes, and Stops in
--- Sessions that follow it. This includes input that PiG accepted but has not run. Session Stop
--- settles its receipts before the native stop ends, and a Main task Stop can resume the Inbox,
--- so abort_pending and main_turn_stops count until reconciliation ends them. Only pending
--- input can move with the change; see ListDefaultSessionPending.
-SELECT
-    (SELECT count(*) FROM submissions s JOIN sessions c ON c.id = s.session_id
-     WHERE c.bot_id = @bot_id AND c.runner_id = '' AND s.status = 'pending')
-    + (SELECT count(*) FROM monitors b JOIN sessions c ON c.id = b.session_id
-       WHERE c.bot_id = @bot_id AND c.runner_id = '' AND b.kind = 'command'
-       AND b.state IN ('starting', 'running'))
-    + (SELECT count(*) FROM sessions c
-       WHERE c.bot_id = @bot_id AND c.runner_id = '' AND c.abort_pending = 1)
-    + (SELECT count(*) FROM main_turn_stops m JOIN sessions c ON c.id = m.session_id
-       WHERE c.bot_id = @bot_id AND c.runner_id = '');
-
--- name: ListDefaultSessionPending :many
--- The pending input of the Sessions that follow the Bot's Runner, in receipt order.
-SELECT s.id, s.session_id, s.source, s.origin, s.attachments, s.admitted_at, s.stop_requested,
-    s.parent_request_id, c.execution_id
-FROM submissions s JOIN sessions c ON c.id = s.session_id
-WHERE c.bot_id = @bot_id AND c.runner_id = '' AND s.status = 'pending'
-ORDER BY s.rowid;
-
--- name: CountDefaultSessionUnknownProcesses :one
--- Processes that a crash left without a known end can still run on the earlier Runner.
-SELECT count(*) FROM monitors b JOIN sessions c ON c.id = b.session_id
-WHERE c.bot_id = @bot_id AND c.runner_id = '' AND b.kind = 'command' AND b.state = 'unknown';
-
 -- name: ListBotExecutions :many
 -- The native conversations of a Bot's Sessions, with their explicit Runner selection.
 SELECT execution_id, runner_id FROM sessions
 WHERE bot_id = @bot_id AND execution_id IS NOT NULL;
-
--- name: ClearDefaultSessionCwd :exec
--- Sessions that follow the Bot's Runner start in the new Runner's workspace.
-UPDATE sessions SET cwd = '' WHERE bot_id = ? AND runner_id = '';
-
--- name: ClearDefaultAutomationCwd :exec
--- Automations that follow the Bot's Runner use the new Runner's workspace.
-UPDATE automations SET cwd = '' WHERE bot_id = ? AND runner_id = '';
 
 -- name: LastAutomationRunLocation :one
 -- The Runner and project of the newest run in an Automation Session.

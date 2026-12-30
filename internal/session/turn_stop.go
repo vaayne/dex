@@ -11,14 +11,14 @@ import (
 	"github.com/vaayne/dex/internal/engine"
 )
 
-// Stop cancels the observed task on Main. Without a target, other writable
+// Stop cancels the observed task on Bot Main and Project Main. Without a target, other writable
 // sessions use session cancellation.
 func (s *Service) Stop(ctx context.Context, botID string, id int64, target *string) error {
 	c, err := s.nonDreamSession(ctx, botID, id)
 	if err != nil {
 		return err
 	}
-	if c.ChannelKey != MainKey {
+	if c.ChannelKey != MainKey && !c.ProjectID.Valid {
 		if target != nil {
 			return engine.ErrStaleRunTarget
 		}
@@ -32,7 +32,7 @@ func (s *Service) Stop(ctx context.Context, botID string, id int64, target *stri
 		return s.cancelSession(ctx, botID, id, nil)
 	}
 	if target == nil || *target == "" {
-		return fmt.Errorf("%w: Main Stop requires a task target", engine.ErrInvalidInput)
+		return fmt.Errorf("%w: Bot Main and Project Main require a Stop target", engine.ErrInvalidInput)
 	}
 	if !c.ExecutionID.Valid {
 		return engine.ErrStaleRunTarget
@@ -73,7 +73,7 @@ func (s *Service) Stop(ctx context.Context, botID string, id int64, target *stri
 			return err
 		}
 		s.retrySession(ctx, id)
-		if !errors.Is(err, engine.ErrModelsPending) && !errors.Is(err, engine.ErrMaintenance) && !errors.Is(err, errRunnerChanging) {
+		if !errors.Is(err, engine.ErrModelsPending) && !errors.Is(err, engine.ErrMaintenance) && !errors.Is(err, errBotDeleting) {
 			return err
 		}
 	}

@@ -108,7 +108,12 @@ func (t ContextJSONTool) CLINative(botID string, tools CLITools, readOnly bool) 
 
 // The shared file tools use Env for file operations. PiG asks for Agent only
 // when it detects an image. CLI file reads cannot send images.
-type cliFileToolAPI struct{ memoryToolAPI }
+type cliFileToolAPI struct {
+	memoryToolAPI
+	id durable.ConversationID
+}
+
+func (a cliFileToolAPI) ConversationID() durable.ConversationID { return a.id }
 
 func (cliFileToolAPI) Agent(context.Context) (durable.Agent, error) {
 	return durable.Agent{}, errors.New("CLI file tools cannot read images; use a UTF-8 text file")
@@ -151,7 +156,7 @@ func checkCLITextPrefix(ctx context.Context, reader durableenv.BinaryReader) err
 
 // cliFileTool runs the same confined operation that native tools use.
 func cliFileTool(native *durable.ToolRegistration, envFor func(context.Context) (durableenv.ExecutionEnv, error)) ContextJSONTool {
-	return NewContextTextTool(native.Name, native.Description, native.Parameters, true, func(ctx context.Context, _ TaskContext, args map[string]any) (string, error) {
+	return NewContextTextTool(native.Name, native.Description, native.Parameters, true, func(ctx context.Context, source TaskContext, args map[string]any) (string, error) {
 		var env durableenv.ExecutionEnv
 		if envFor != nil {
 			var err error
@@ -160,7 +165,7 @@ func cliFileTool(native *durable.ToolRegistration, envFor func(context.Context) 
 				return "", err
 			}
 		}
-		result, err := native.Execute(ctx, args, cliFileToolAPI{memoryToolAPI{env: env}})
+		result, err := native.Execute(ctx, args, cliFileToolAPI{memoryToolAPI{env: env}, durable.ConversationID(source.ConversationID)})
 		if err != nil {
 			return "", err
 		}

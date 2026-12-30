@@ -228,20 +228,30 @@ func (s *ToolService) Create(ctx context.Context, c engine.TaskContext, p ToolPa
 	if err != nil || replay {
 		return out, err
 	}
-	resolve := s.prepareProject(ctx, c.BotID, input(s.service, conv), sqlc.Automation{Cwd: conv.Cwd, RunnerID: conv.RunnerID})
+	inheritLocation := p.RunnerID == nil && p.Cwd == nil
+	var saved sqlc.Automation
+	if inheritLocation {
+		saved.RunnerID, saved.Cwd = conv.RunnerID, conv.Cwd
+	}
+	resolve := s.prepareProject(ctx, c.BotID, input(s.service, conv), saved)
 	err = s.mutate(ctx, c, "create", func(local *Service, conv sqlc.Session) (any, error) {
 		if p.ID != "" || p.Name == nil || p.Prompt == nil || p.Schedule == nil || p.TimeZone == nil {
 			return nil, invalid("name, prompt, schedule and explicit timeZone are required")
 		}
 		local.resolveProject = resolve
 		in := input(local, conv)
+		var inheritedRunnerID string
 		if p.RunnerID == nil && in.Session != "session" {
-			// Keep an inherited ID from being interpreted as a name by Create.
-			if _, err := runner.ResolveID(ctx, local.q, in.RunnerID); err != nil {
+			// Look up the stored ID under the writer. A name must never replace a missing ID.
+			resolved, err := runner.ResolveID(ctx, local.q, conv.RunnerID)
+			if err != nil {
 				return nil, invalid(err.Error())
 			}
+			if inheritLocation && resolved.Kind == runner.KindRunner {
+				inheritedRunnerID = resolved.ID
+			}
 		}
-		a, err := local.Create(ctx, c.BotID, in)
+		a, err := local.create(ctx, c.BotID, in, inheritedRunnerID)
 		return toolView(a), err
 	}, &out)
 	return out, err

@@ -1,6 +1,6 @@
 # Remote desktop
 
-The chat uses the session Runner override or the Bot default. Local means
+The desktop uses the Session Runner, then the Project Runner, then Local. Local means
 the workspace host. SSH targets have no desktop status operation. The
 official Host enforces its own access rules for all other connections.
 

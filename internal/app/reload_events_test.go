@@ -58,16 +58,17 @@ func TestUserRunnerEditReloadsOnlyItsIdleBot(t *testing.T) {
 	d := startDexWith(t, app.Config{DataDir: data})
 	m := enrollMachine(t, d)
 	m.connect(d)
-	useMachine(t, d, m, "tool")
+	setMachineModel(t, d, "tool")
 	var other apiBot
 	d.must(t, http.MethodPost, "/api/bots", map[string]string{"name": "Local", "provider": "faux", "modelId": "echo"}, &other, http.StatusCreated)
-	other.Workdir.RunnerID = ""
 	d.must(t, http.MethodPut, "/api/bots/"+other.ID, other, nil)
 	otherSession := (&bots{t: t, d: d}).echoSession(other.ID, "before the edit")
 	otherWatch := otherSession.watch()
 
 	// The edit must wait for the active MCP call before replacing the bot's resources.
-	session := d.newSessionWithMessage(t, `mcp__files__wait {"name":"edit"}`)
+	session := d.newSession(t).ID
+	d.must(t, "PUT", sessionPath(session, "runner"), map[string]string{"runnerId": m.envID}, nil)
+	d.send(t, session, `mcp__files__wait {"name":"edit"}`)
 	w := d.watch(t, session)
 	eventually(t, "active MCP call", func() (bool, any) {
 		got := readNotes(t, files)
@@ -87,37 +88,6 @@ func TestUserRunnerEditReloadsOnlyItsIdleBot(t *testing.T) {
 	// A reload closes the bot's old streams. The other bot keeps its stream.
 	otherSession.send("after the edit")
 	otherWatch.until(t, "other bot keeps its connection", answered("echo: after the edit"))
-}
-
-func TestUserIdleBotRestoresMachineWithoutNewInput(t *testing.T) {
-	t.Parallel()
-	cfg := app.Config{DataDir: t.TempDir()}
-	first := startDexWith(t, cfg)
-	m := enrollMachine(t, first)
-	m.connect(first)
-	useMachine(t, first, m, "echo")
-	writeSkill(t, filepath.Join(m.botWorkspace("default"), ".agents", "skills"), "machine-only", "description: Available on the machine")
-	m.disconnect()
-	first.stop()
-
-	d := startDexWith(t, cfg)
-	session := d.newSession(t).ID
-	d.must(t, http.MethodPut, sessionPath(session, "runner"), map[string]string{"runnerId": "local"}, nil)
-	d.send(t, session, "open without the default")
-	w := d.watch(t, session)
-	w.until(t, "the local turn ends", answered("echo: open without the default"))
-
-	m.connect(d)
-	waitReloadStream(t, w)
-	eventually(t, "the skill returns after reconnect", func() (bool, any) {
-		info := d.extensions(t)
-		for _, skill := range info.Skills {
-			if skill.Name == "machine-only" {
-				return true, nil
-			}
-		}
-		return false, info
-	})
 }
 
 func waitReloadStream(t *testing.T, w *watcher) {

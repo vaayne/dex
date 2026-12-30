@@ -257,16 +257,12 @@ test("Android opens Settings on a phone and keeps General controls available in 
   await browser.setViewport({ width: 755, height: 520 });
   await expect(browser).toHaveURL("/settings/general");
   await expect(screen.getByRole("heading", "Appearance", { exact: true })).toBeVisible();
-  await expect(screen.getByRole("button", "Change workdir")).toBeVisible();
+  await expect(screen.getByRole("button", "Change workdir")).toHaveCount(0);
   await expect(screen.getByRole("button", "Change thinking")).toHaveCount(0);
   await screen.getByRole("button", /^(Choose|Change) model$/).click();
   await screen.getByRole("option", /think/i).click();
   await expect(screen.getByRole("button", "High", { exact: true })).toBeVisible();
   await screen.getByRole("button", "Default", { exact: true }).press("Escape");
-  await screen.getByRole("button", "Change workdir").click();
-  const workdir = screen.getByRole("dialog", "Workdir");
-  await expect(workdir.getByLabel("Runner", { exact: true })).toBeVisible();
-  await workdir.getByRole("button", "Cancel", { exact: true }).first().click();
 });
 
 test("matches the browser theme color to the effective appearance", async ({ app, browser, screen }) => {

@@ -229,8 +229,8 @@ function Session({
     };
   }, [answerWaiting, eventSession, refetchSession, visible]);
 
-  // Main stops only the run that it shows. Stop never reaches child sessions.
-  const isMain = main || confirmedSession?.main === true;
+  // Both Main views stop the observed run. Only Bot Main sets Session.main.
+  const isMain = main || confirmedSession?.main === true || Boolean(confirmedSession?.projectId);
 
   const health = useQuery(getHealthOptions());
   const memory = health.data ? `${health.data.dataDir}/memory` : undefined;
@@ -313,11 +313,9 @@ function Session({
   const canCompact = !isCli || Boolean(cliProvider?.cliCapabilities?.compact);
   const canSteer = !isCli || Boolean(cliProvider?.cliCapabilities?.steer);
 
-  const effectiveRunner = confirmedSession
-    ? effectiveSessionRunner(confirmedSession, settings.bot)
-    : settings.bot.workdir.runnerId || "local";
+  const effectiveRunner = confirmedSession ? effectiveSessionRunner(confirmedSession) : "local";
 
-  const effectiveCwd = confirmedSession ? effectiveSessionCwd(confirmedSession, settings.bot) : "";
+  const effectiveCwd = confirmedSession ? effectiveSessionCwd(confirmedSession) : "";
   const modelReady = model.ok || Boolean(isCli && group) || (!isCli && fallback.ok);
 
   // Withdrawing an answer opens its question again.
@@ -540,8 +538,6 @@ function Session({
 
   const runnerNames = useMemo(() => new Map(runnerList.map((env) => [env.id, env.name])), [runnerList]);
 
-  const runsIn = confirmedSession?.runnerId || runnerList.find((env) => env.default)?.id;
-
   const runnerName = (id: string) =>
     runnerList.find((env) => env.id === id)?.name ?? (id === "local" ? "Local" : id);
 
@@ -551,11 +547,11 @@ function Session({
   const messageActions = useMemo<MessageActions>(
     () => ({
       pending: forkPending,
-      forkTargets: runnerList.filter((env) => env.id !== runsIn),
+      forkTargets: runnerList.filter((env) => env.id !== effectiveRunner),
       fork: (entryId, before, text, runnerId) =>
         actionHandlersRef.current.fork(entryId, before, text, runnerId),
     }),
-    [forkPending, runnerList, runsIn],
+    [forkPending, runnerList, effectiveRunner],
   );
 
   const error =
@@ -1171,7 +1167,7 @@ function Session({
               memory={memory}
               runners={runnerNames}
               queuedActions={canWrite ? queuedActions : undefined}
-              messageActions={canWrite ? messageActions : undefined}
+              messageActions={canWrite && !confirmedSession?.projectId ? messageActions : undefined}
             />
           </GenUIActionContext.Provider>
         </ArtifactPreviewVisibility.Provider>

@@ -45,7 +45,7 @@ func newMachineFixture(t *testing.T) *machineFixture {
 	if _, err := q.CreateRunner(t.Context(), sqlc.CreateRunnerParams{ID: "laptop", Name: "Laptop", Kind: string(runner.KindRunner), Config: "{}", CreatedAt: now, UpdatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := q.CreateBot(t.Context(), sqlc.CreateBotParams{ID: "coder", Name: "Coder", ThinkingLevel: "off", RunnerID: "laptop", CreatedAt: now}); err != nil {
+	if _, err := q.CreateBot(t.Context(), sqlc.CreateBotParams{ID: "coder", Name: "Coder", ThinkingLevel: "off", CreatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
 	mgr := runner.NewManager(runner.ManagerConfig{DataDir: t.TempDir(), Queries: q})
@@ -99,7 +99,7 @@ func (f *machineFixture) connect() func() {
 func (f *machineFixture) waitStatus(want string) {
 	f.t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
-	for got := ""; got != want; got = f.mgr.Status(f.t.Context(), "coder", "") {
+	for got := ""; got != want; got = f.mgr.Status(f.t.Context(), "coder", "laptop") {
 		if time.Now().After(deadline) {
 			f.t.Fatalf("machine status %q, want %q", got, want)
 		}
@@ -109,7 +109,7 @@ func (f *machineFixture) waitStatus(want string) {
 
 func (f *machineFixture) stamp() string {
 	f.t.Helper()
-	stamp, err := f.mgr.Stamp(f.t.Context(), "coder", "")
+	stamp, err := f.mgr.Stamp(f.t.Context(), "coder", "laptop")
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestUserFlushesDirectoryOnConnectedRunner(t *testing.T) {
 	f.connect()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	h, err := f.mgr.Open(ctx, "coder", "")
+	h, err := f.mgr.Open(ctx, "coder", "laptop")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func TestUserMachineReconnectKeepsTheBotLease(t *testing.T) {
 	// Given a bot lease on a connected machine.
 	f := newMachineFixture(t)
 	drop := f.connect()
-	h, err := f.mgr.Open(t.Context(), "coder", "")
+	h, err := f.mgr.Open(t.Context(), "coder", "laptop")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +209,7 @@ func TestUserMachineReconnectLogsRejectedWorkspace(t *testing.T) {
 	// Given a Bot lease on the original workspace.
 	f := newMachineFixture(t)
 	drop := f.connect()
-	h, err := f.mgr.Open(t.Context(), "coder", "")
+	h, err := f.mgr.Open(t.Context(), "coder", "laptop")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +265,7 @@ func TestUserMachineReconnectReplacesAHalfOpenSession(t *testing.T) {
 	// Given a lease that runs a long command on a session that Dex still holds.
 	f := newMachineFixture(t)
 	f.connect()
-	h, err := f.mgr.Open(t.Context(), "coder", "")
+	h, err := f.mgr.Open(t.Context(), "coder", "laptop")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -303,7 +303,7 @@ func TestUserMachineRevokeAndNewEnrollmentEndTheLease(t *testing.T) {
 	// Given a bot lease on a connected machine.
 	f := newMachineFixture(t)
 	f.connect()
-	h, err := f.mgr.Open(t.Context(), "coder", "")
+	h, err := f.mgr.Open(t.Context(), "coder", "laptop")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -335,7 +335,7 @@ func TestUserMachineRevokeAndNewEnrollmentEndTheLease(t *testing.T) {
 	if _, err := run(t.Context(), h, "true"); !errors.Is(err, runner.ErrUnavailable) {
 		t.Fatalf("old lease on the new enrollment: %v", err)
 	}
-	fresh, err := f.mgr.Open(t.Context(), "coder", "")
+	fresh, err := f.mgr.Open(t.Context(), "coder", "laptop")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,7 +348,7 @@ func TestUserMachineRevokeEndsAWaitingCall(t *testing.T) {
 	// Given a lease on an offline machine and a call that waits for the machine.
 	f := newMachineFixture(t)
 	drop := f.connect()
-	h, err := f.mgr.Open(t.Context(), "coder", "")
+	h, err := f.mgr.Open(t.Context(), "coder", "laptop")
 	if err != nil {
 		t.Fatal(err)
 	}

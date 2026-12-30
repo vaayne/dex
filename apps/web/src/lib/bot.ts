@@ -40,14 +40,6 @@ export function saveModel(botId: string, provider: string, modelId: string, thin
   return saveBot(botId, (saved) => ({ ...saved, provider, modelId, thinkingLevel }));
 }
 
-// reassignedBot moves a Bot off a removed Runner. The path is dropped, because a directory of one
-// Runner means nothing on another, so the Bot uses the Bot workspace of the target Runner.
-export function reassignedBot(bot: Bot, runnerId: string, targetRunnerId: string): BotInput {
-  if (bot.workdir.runnerId !== runnerId) return bot;
-
-  return { ...bot, workdir: { runnerId: targetRunnerId, path: "" } };
-}
-
 type BotModel = { label: string; ok: boolean; model?: Model };
 
 export function findModelChoice(models: Model[] | undefined, provider: string, modelId: string) {

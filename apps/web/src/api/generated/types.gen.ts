@@ -653,7 +653,7 @@ export type BotRunners = {
         desc?: string;
         kind: string;
         /**
-         * This is the default Runner of the bot.
+         * This is the local runtime Runner.
          */
         default: boolean;
         /**
@@ -686,7 +686,7 @@ export type Session = {
      */
     channel: 'web' | 'telegram' | 'wechat' | 'feishu' | 'automation';
     /**
-     * This is the bot's main timeline.
+     * True only for Bot Main. Project Main has main=false and matches Project.mainSessionId.
      */
     main: boolean;
     /**
@@ -702,11 +702,12 @@ export type Session = {
      */
     automationId?: string;
     /**
-     * The saved project directory. Empty uses the Bot workdir or the workspace on a pinned Runner.
+     * The stored Session directory. An empty path on a selected Runner uses its Bot workspace.
      */
     cwd: string;
+    projectWorkdir?: Workdir;
     /**
-     * The Runner that the Session selects: "local" or a registered Runner ID. An empty value follows the default Runner of the bot.
+     * The Runner that the Session selects: "local" or a registered Runner ID. An empty value uses the Project selection or the runtime workspace.
      */
     runnerId?: string;
     /**
@@ -1024,7 +1025,7 @@ export type AutomationInput = {
     name: string;
     prompt: string;
     /**
-     * Existing absolute project directory on the Runner of the automation. "~" is the home of that Runner. Empty uses the Bot workdir or the workspace on a pinned Runner.
+     * Existing absolute directory on the selected Runner. "~" is the home of that Runner. Empty uses the Bot workspace on that Runner. A bound schedule uses its target Session instead.
      */
     cwd?: string;
     schedule: Schedule;
@@ -1039,7 +1040,7 @@ export type AutomationInput = {
     targetSessionId?: number;
     enabled: boolean;
     /**
-     * Local or an SSH Machine ID for the runs. An empty value follows the bot's Runner. A run never uses another Runner: when this one was removed, the run is skipped with a reason. A reused session that ran on another Runner stays readable, and the run starts a new session. An update can keep a removed Runner.
+     * For new and reuse, an empty or omitted Runner means Local in this API. Explicit selections allow Local or SSH only. The automation_create tool can copy the calling Session location, including Outbound, when it omits both runnerId and cwd. A bound schedule always uses its target Session. A removed Runner skips the run. An update can keep the saved ID. A different Runner starts a new dedicated Session and preserves prior history.
      *
      */
     runnerId?: string;
@@ -2002,10 +2003,6 @@ export type Bot = {
      */
     avatar?: string;
     /**
-     * The Runner and working directory of the Bot. An empty path uses the Bot workspace of the Runner.
-     */
-    workdir: Workdir;
-    /**
      * Bot override in tokens for API models. Absent to follow the global setting.
      */
     contextWindow?: number;
@@ -2035,10 +2032,6 @@ export type BotInput = {
      * Bot avatar. Empty uses the default Bloub avatar (orange plush squircle for the default Bot, else a Bloub preset picked by hashing the Bot ID). bloub:plush:<shape>:<color> or bloub:flat:<shape>:<color> selects a built-in Bloub avatar. upload selects an uploaded image; PUT /api/bots/{botId}/avatar-image stores it.
      */
     avatar?: string;
-    /**
-     * The Runner and working directory of the Bot. Omitted keeps the saved workdir. An unchanged workdir is kept without opening its Runner; a changed path must exist on that Runner. Empty path uses the Bot workspace.
-     */
-    workdir?: Workdir;
     /**
      * Cap in tokens. Null restores inheritance and omission keeps the saved override.
      */
@@ -2957,10 +2950,6 @@ export type BotWritable = {
      * Bot avatar. Empty uses the default Bloub avatar (orange plush squircle for the default Bot, else a Bloub preset picked by hashing the Bot ID). bloub:plush:<shape>:<color> or bloub:flat:<shape>:<color> selects a built-in Bloub avatar. upload selects an uploaded image; PUT /api/bots/{botId}/avatar-image stores it.
      */
     avatar?: string;
-    /**
-     * The Runner and working directory of the Bot. An empty path uses the Bot workspace of the Runner.
-     */
-    workdir: Workdir;
     /**
      * Bot override in tokens for API models. Absent to follow the global setting.
      */
@@ -6429,7 +6418,7 @@ export type ListDirectoriesData = {
         path?: string;
         botId?: string;
         /**
-         * A Runner ID. Omit to use the Runner of the bot workdir.
+         * A Runner ID. Omit to use Local.
          */
         runnerId?: string;
     };
@@ -6475,7 +6464,7 @@ export type ListRecentProjectsData = {
     };
     query?: {
         /**
-         * A Runner ID. Omit to use the Runner of the bot workdir.
+         * A Runner ID. Omit to use Local.
          */
         runnerId?: string;
     };
@@ -6564,11 +6553,11 @@ export type SetSessionProjectData = {
     body: {
         cwd: string;
         /**
-         * Expected Session selection. Empty means Follow bot.
+         * Expected stored Session Runner ID. Empty means no override.
          */
         expectedRunnerId?: string;
         /**
-         * Expected machine after resolving Follow bot.
+         * Expected Runner after resolving the Session and Project locations.
          */
         expectedEffectiveRunnerId?: string;
     };
@@ -7184,7 +7173,7 @@ export type AbortSessionData = {
     };
     query?: {
         /**
-         * Required on Main. Use the native task target from the snapshot or run event. Omit for other sessions.
+         * Required on Bot Main and Project Main. Use the task target from the snapshot or run event. Omit for other sessions.
          */
         runTarget?: string;
     };

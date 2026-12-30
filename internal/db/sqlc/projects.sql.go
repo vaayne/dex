@@ -149,7 +149,14 @@ func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
 const updateProject = `-- name: UpdateProject :one
 UPDATE projects SET name = ?1, icon = ?2, description = ?3,
     instructions = ?4, workdir = ?5, updated_at = ?6
-WHERE id = ?7 RETURNING id, name, icon, description, instructions, main_session_id, creation_hash, workdir, created_at, updated_at
+WHERE projects.id = ?7 AND (workdir IS ?5 OR NOT EXISTS (
+    SELECT 1 FROM sessions s
+    WHERE s.project_id = projects.id AND s.runner_id = '' AND s.cwd = ''
+      AND (EXISTS (SELECT 1 FROM submissions u WHERE u.session_id = s.id AND u.status = 'pending')
+        OR (s.execution_id IS NOT NULL AND
+            coalesce(json_extract(projects.workdir, '$.runnerId'), 'local') <>
+            coalesce(json_extract(?5, '$.runnerId'), 'local')))
+)) RETURNING id, name, icon, description, instructions, main_session_id, creation_hash, workdir, created_at, updated_at
 `
 
 type UpdateProjectParams struct {

@@ -33,7 +33,7 @@ storage, and execution boundaries.
 - **Automation**: A schedule that sends a prompt to its own Session
   or a bound Session. A run requires an explicit outcome report.
 - **Project**: The working directory (`cwd`) of a Session or Automation on its
-  Runner. An empty Project follows the Bot workdir or uses the workspace on a pinned Runner. It provides project skills
+  Runner. A Session inherits a Project location or uses its runtime workspace. It provides project skills
   and `<cwd>/AGENTS.md`.
 
 ## Views and navigation
@@ -74,7 +74,7 @@ storage, and execution boundaries.
   `dex-agent`.
   Each Runner has a **Bot workspace**, the default directory of the
   Bot on that Runner.
-- **Location model**: The Bot workdir pairs a Runner and a Project. A Session can override both. The
+- **Location model**: A workdir pairs a Runner and a directory. A Session can override both. The
   model can change without a change to the workdir. An OAR provider selects
   the Runner for the CLI. If the CLI runs on a different Runner, it uses the
   Dex MCP bridge to access the workdir. `runner_read`, `runner_write`,
@@ -133,7 +133,7 @@ storage, and execution boundaries.
 | Event                             | `/board`; held events                                      | `/api/events/held`, `events`, `event_receipts`, `event_holds`, `internal/event`                                         |
 | Board attention                   | `/board`; Needs you and Updates                            | `/api/board/attention`, `/api/events/held`; `questions`, `event_holds`                                                  |
 | Automation result                 | Board Updates; Automation Session `/b/$botId/s/$sessionId` | `/api/automations/results*`                                                                                             |
-| Bot workdir                       | General and Bot settings                                   | `workdir.runnerId`, `workdir.path`, `bots.runner_id`, `bots.cwd`                                                        |
+| Project workdir                   | Project settings                                           | `workdir.runnerId`, `workdir.path`, `projects.workdir`                                                                  |
 | Runner                            | Runners; `runner_list`                                     | `/api/settings/runners`, `/api/bots/{id}/runners`, `runners`, `runner_id`, Outbound `runner_pairing`, `internal/runner` |
 | Runner change in copied history   | Runner boundary                                            | `dex.runner` entry; `boundary: "runner"` in the transcript                                                              |
 | Secrets                           | Integrations → Secrets; `secret_list`                      | Vault APIs, `vault_entries`, `/api/settings/onepassword`, `internal/vault`                                              |

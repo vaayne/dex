@@ -34,14 +34,14 @@ func (s *Service) SetProjectOnRunner(ctx context.Context, botID string, id int64
 	if isolatedEventSession(conv.ChannelKey) {
 		return "", eventScopeError()
 	}
-	target, err := projectTarget(ctx, s.q, botID, conv.RunnerID)
+	target, err := projectTarget(ctx, s.q, conv)
 	if err != nil {
 		return "", err
 	}
 	if (selectionID != nil && *selectionID != conv.RunnerID) || (machineID != nil && *machineID != target.RunnerID) {
 		return "", errLocationChanged
 	}
-	path, err = s.engine.ResolveProjectPath(ctx, botID, conv.RunnerID, path)
+	path, err = s.engine.ResolveProjectPath(ctx, botID, target.RunnerID, path)
 	if err != nil {
 		return "", err
 	}
@@ -76,12 +76,19 @@ func (s *Service) RecentProjects(ctx context.Context, botID, runnerID string) ([
 	return s.engine.FilterProjectPaths(ctx, botID, runnerID, paths, 8)
 }
 
-func projectTarget(ctx context.Context, q *sqlc.Queries, botID, runnerID string) (ScheduledProject, error) {
-	bot, err := q.GetBot(ctx, botID)
+func projectTarget(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (ScheduledProject, error) {
+	p, err := projectContext(ctx, q, c)
 	if err != nil {
 		return ScheduledProject{}, err
 	}
-	return scheduledProject(ctx, q, bot, runnerID, "")
+	if err := inheritLocation(&c, p); err != nil {
+		return ScheduledProject{}, err
+	}
+	_, err = q.GetBot(ctx, c.BotID)
+	if err != nil {
+		return ScheduledProject{}, err
+	}
+	return scheduledProject(ctx, q, c.RunnerID, c.Cwd)
 }
 
 func saveProject(ctx context.Context, q *sqlc.Queries, botID string, id int64, runnerID, path string, target ScheduledProject) error {
@@ -89,15 +96,28 @@ func saveProject(ctx context.Context, q *sqlc.Queries, botID string, id int64, r
 	if err != nil {
 		return err
 	}
+	if conv.ProjectID.Valid {
+		n, err := q.CountPendingSession(ctx, id)
+		if err != nil {
+			return err
+		}
+		if n > 0 {
+			return errLocationChanged
+		}
+	}
 	if conv.RunnerID != runnerID {
 		return errLocationChanged
 	}
-	current, err := projectTarget(ctx, q, botID, runnerID)
+	current, err := projectTarget(ctx, q, conv)
 	if err != nil {
 		return err
 	}
 	if current != target {
 		return errLocationChanged
 	}
-	return q.SetSessionCwd(ctx, sqlc.SetSessionCwdParams{Cwd: path, ID: id, BotID: botID})
+	// An edited path belongs to the machine where it was validated.
+	if path != "" && conv.ProjectID.Valid {
+		runnerID = target.RunnerID
+	}
+	return q.SetSessionLocation(ctx, sqlc.SetSessionLocationParams{RunnerID: runnerID, Cwd: path, ID: id, BotID: botID})
 }

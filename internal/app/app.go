@@ -235,14 +235,15 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		}
 	}
 	native, err := engine.New(engine.Config{
-		MCPServers: engine.NewMCPStore(conn),
-		BotExists:  q.BotExists,
-		Vault:      secrets,
-		DataDir:    cfg.DataDir,
-		Home:       cfg.Home,
-		BaseEnv:    cfg.ToolEnv,
-		LoginEnv:   cfg.LoginEnv,
-		ExecEnv:    execProvider,
+		MCPServers:    engine.NewMCPStore(conn),
+		BotExists:     q.BotExists,
+		Vault:         secrets,
+		DataDir:       cfg.DataDir,
+		Home:          cfg.Home,
+		BaseEnv:       cfg.ToolEnv,
+		LoginEnv:      cfg.LoginEnv,
+		ExecEnv:       execProvider,
+		MemoryProject: func(ctx context.Context, ref engine.Ref) (string, error) { return sessions.MemoryProject(ctx, ref) },
 		SessionRunner: func(ctx context.Context, ref engine.Ref) (string, error) {
 			return sessions.SessionRunner(ctx, ref)
 		},
@@ -459,20 +460,9 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	botsService = bot.New(q, conn, channelMu, prefs.ResolveModel)
 	botsService.Changes = changes
 	botsService.RunningChannelCount = bots.RunningCount
-	botsService.ResolvePath = native.ResolveProjectPath
 	// The first Project has no saved Coordinator to open in the engine yet.
 	botsService.ResolveProjectPath = func(ctx context.Context, botID, runnerID, path string) (string, error) {
 		return runner.ResolveProjectWorkdir(ctx, execProvider, botID, runnerID, path)
-	}
-	botsService.ChangeRunner = sessions.ChangeDefaultRunner
-	botsService.OnRunnerChanged = func(changeCtx context.Context, botID string) {
-		if err := native.CloseBot(changeCtx, botID); err != nil {
-			// Input that moved with the change can be admitted already. Reload when idle, so the
-			// earlier resources cannot stay open.
-			native.MarkStale(botID, "the default Runner changed")
-		}
-		// Admission of the moved input waits for no retry delay.
-		sessions.RetryNow()
 	}
 	*botTools = bot.Tools{Bots: botsService, Sessions: sessions, Extensions: native.Extensions}
 	sessions.ConfigureSessions(prefs.ResolveSession)

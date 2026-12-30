@@ -24,7 +24,7 @@ const cliDirectRunnerTools = " In Connected CLI, call these four Runner tools di
 
 func formatRunnerPrompt(name, id string) string {
 	if id == "" {
-		return "You work on the Bot's default Runner. " + runnerToolGuide
+		id = runner.LocalID
 	}
 	if name != "" && name != id {
 		return "You work on Runner " + name + " (" + id + "). " + runnerToolGuide

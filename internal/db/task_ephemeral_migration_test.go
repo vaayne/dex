@@ -75,7 +75,7 @@ INSERT INTO bot_deletions(bot_id, created_at, last_error) VALUES ('gone', 1, 're
 	var kept, obsolete int
 	if err := conn.QueryRowContext(ctx, `
 SELECT count(*) FROM runners r
-JOIN bots b ON b.runner_id = r.id
+JOIN bots b ON b.id = 'default'
 JOIN sessions s ON s.bot_id = b.id AND s.runner_id = r.id
 WHERE r.id = 'build' AND r.kind = 'ssh' AND r.config = '{"host":"build.test"}'
   AND r.secret = 'fixture' AND s.execution_id = 42

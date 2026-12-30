@@ -264,7 +264,7 @@ func (a *botExtensions) skillExtension(cliTools CLITools, envs *environments, bu
 		if !ok {
 			return nil, errors.New("the CLI tool has no pinned Runner")
 		}
-		// An empty pin means the CLI is local, not that it follows the Bot default.
+		// An empty pin selects the local CLI.
 		target, err := envs.byID(ctx, cmp.Or(project.RunnerID, runner.LocalID))
 		if err != nil {
 			return nil, err

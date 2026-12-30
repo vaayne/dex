@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pressly/goose/v3"
+
 	"github.com/vaayne/dex/internal/app"
 	"github.com/vaayne/dex/internal/automation"
 	"github.com/vaayne/dex/internal/runner/runnertest"
@@ -65,38 +67,7 @@ func TestUserRunsAutomationsInSelectedRunners(t *testing.T) {
 	d.must(t, http.MethodPost, "/api/bots/default/automations", routine("Local", ""), &local, http.StatusCreated)
 	firstLocal := runIn(local.ID, "bash: local")
 
-	// When the owner moves the bot to remote-box, then the next run of the following routine starts
-	// a new session there, although nobody edited the routine. Its runs tell where each one ran.
-	setBotRunner := func(id string) {
-		t.Helper()
-		var bot apiBot
-		d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
-		bot.Workdir = botWorkdir{RunnerID: id}
-		d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
-	}
-	setBotRunner(remoteEnv.ID)
-	d.must(t, http.MethodPut, "/api/bots/default", apiBot{Name: "Dex", Provider: "faux", ModelID: "bash", Workdir: botWorkdir{RunnerID: remoteEnv.ID, Path: sshFix.RemoteHome}}, nil)
-	inherited := routine("Inherited", "")
-	inherited["prompt"] = "pwd"
-	var follow routineRunner
-	d.must(t, http.MethodPost, "/api/bots/default/automations", inherited, &follow, http.StatusCreated)
-	runIn(follow.ID, "bash: "+sshFix.RemoteHome)
-	followed := runIn(local.ID, "bash: ssh-fake-ok")
-	if followed.SessionID == firstLocal.SessionID {
-		t.Fatalf("the following routine reused session %d after the bot moved", followed.SessionID)
-	}
-	d.watch(t, firstLocal.SessionID).until(t, "old local session", answered("bash: local"))
-	var runs struct {
-		Runs []struct {
-			RunnerID string `json:"runnerId"`
-		} `json:"runs"`
-	}
-	d.must(t, http.MethodGet, "/api/bots/default/automations/"+local.ID+"/runs", nil, &runs)
-	if len(runs.Runs) != 2 || runs.Runs[0].RunnerID != remoteEnv.ID || runs.Runs[1].RunnerID != "local" {
-		t.Fatalf("runs=%+v", runs.Runs)
-	}
-	setBotRunner("")
-
+	d.watch(t, firstLocal.SessionID).until(t, "local run", answered("bash: local"))
 	// When the reused routine moves to local and back, then each move starts a new session, and the
 	// earlier sessions stay readable.
 	body["runnerId"] = "local"
@@ -233,14 +204,14 @@ func TestUserSetsAutomationProjectOnSSHRunner(t *testing.T) {
 	}
 }
 
-func TestUserReusesAutomationWithInheritedWorkdir(t *testing.T) {
+func TestUserReusesAutomationWithExplicitWorkdir(t *testing.T) {
 	t.Parallel()
 	d := startDex(t, t.TempDir(), "")
 	project, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	d.must(t, http.MethodPut, "/api/bots/default", apiBot{Name: "Dex", Provider: "faux", ModelID: "bash", Workdir: botWorkdir{Path: project}}, nil)
+	d.must(t, http.MethodPut, "/api/bots/default", apiBot{Name: "Dex", Provider: "faux", ModelID: "bash"}, nil)
 	const url = "/api/bots/default/automations"
 	body := map[string]any{
 		"name": "Reuse", "prompt": "pwd", "schedule": map[string]any{"kind": "daily", "time": "09:00"},
@@ -251,10 +222,8 @@ func TestUserReusesAutomationWithInheritedWorkdir(t *testing.T) {
 	first := d.runNow(t, created.ID)
 	settledRoutine(t, d, created.ID, first.ID)
 
-	// A fixed Local Runner and an inherited Local Runner have different workdirs.
-	body["runnerId"] = ""
 	var reused int64
-	for i, cwd := range []string{"", filepath.Dir(project), ""} {
+	for i, cwd := range []string{project, filepath.Dir(project), project} {
 		prefix := fmt.Sprintf("run%d:", i)
 		body["prompt"], body["cwd"] = "echo "+prefix+"$PWD", cwd
 		d.must(t, http.MethodPut, url+"/"+created.ID, body, nil)
@@ -265,13 +234,74 @@ func TestUserReusesAutomationWithInheritedWorkdir(t *testing.T) {
 		}
 		reused = run.SessionID
 		want := cwd
-		if want == "" {
-			want = project
-		}
 		if record.Cwd != want {
 			t.Fatalf("run cwd = %q, want %q", record.Cwd, want)
 		}
 		d.watch(t, run.SessionID).until(t, "pwd in "+record.Cwd, answered("bash: "+prefix+record.Cwd))
 		t.Logf("session %d pwd matches recorded cwd %q", run.SessionID, record.Cwd)
+	}
+}
+
+func TestUserKeepsOutboundAutomationCreationAfterUpgrade(t *testing.T) {
+	t.Parallel()
+	data := t.TempDir()
+	conn := controlWriteDB(t, data)
+	provider, err := goose.NewProvider(goose.DialectSQLite3, conn, os.DirFS("../db/migrations"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = provider.UpTo(t.Context(), 20261230035653); err != nil {
+		t.Fatal(err)
+	}
+	m := &machine{t: t, envID: "legacy-runner", state: t.TempDir()}
+	dir := filepath.Join(m.state, "workspace")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = conn.ExecContext(t.Context(), `
+ INSERT INTO runners(id,name,kind,config,secret,created_at,updated_at,description) VALUES('legacy-runner','Laptop','runner','{}','',1,1,'');
+ INSERT INTO bots(id,name,model_provider,model_id,created_at,runner_id,cwd) VALUES('default','Dex','faux','tool',1,'legacy-runner',?);
+ INSERT INTO sessions(id,bot_id,channel_key,created_at) VALUES(41,'default','main',1);`, dir); err != nil {
+		t.Fatal(err)
+	}
+	d := startDex(t, data, "")
+	status, token := m.pair(d, m.issue(d))
+	if status != http.StatusOK {
+		t.Fatal(status)
+	}
+	m.token = token
+	t.Cleanup(m.disconnect)
+	m.connect(d)
+	for _, mode := range []string{"new", "reuse"} {
+		body := map[string]any{"name": mode, "prompt": "pwd", "schedule": map[string]any{"kind": "daily", "time": "09:00"}, "timeZone": "UTC", "session": mode, "enabled": false}
+		var created automation.ToolInfo
+		routineToolJSON(t, d, 41, "automation_create", body, &created)
+		if created.RunnerID != m.envID || created.Cwd != dir {
+			t.Fatal(created)
+		}
+		d.setModel(t, "bash")
+		run := d.runNow(t, created.ID)
+		if run.Status != "running" {
+			t.Fatal(run)
+		}
+		d.watch(t, run.SessionID).until(t, "inherited directory", answered("bash: "+dir))
+		settledRoutine(t, d, created.ID, run.ID)
+		var machineID string
+		if err := conn.QueryRowContext(t.Context(), "SELECT runner_id FROM automation_runs WHERE id=?", run.ID).Scan(&machineID); err != nil || machineID != m.envID {
+			t.Fatal(machineID, err)
+		}
+		t.Logf("%s ran on %s in %s", mode, machineID, dir)
+		for _, ref := range []string{m.envID, "Laptop"} {
+			body["runnerId"] = ref
+			if got := taskTool(t, d, 41, "automation_create", body); !strings.Contains(got, "select Local or an SSH Runner") {
+				t.Fatal(got)
+			}
+			d.must(t, http.MethodPost, "/api/bots/default/automations", body, nil, http.StatusBadRequest)
+		}
+		delete(body, "runnerId")
+		body["cwd"] = dir
+		if got := taskTool(t, d, 41, "automation_create", body); !strings.Contains(got, "select Local or an SSH Runner") {
+			t.Fatal(got)
+		}
 	}
 }

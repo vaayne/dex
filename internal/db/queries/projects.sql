@@ -33,4 +33,11 @@ RETURNING *;
 -- name: UpdateProject :one
 UPDATE projects SET name = @name, icon = @icon, description = @description,
     instructions = @instructions, workdir = @workdir, updated_at = @updated_at
-WHERE id = @id RETURNING *;
+WHERE projects.id = @id AND (workdir IS @workdir OR NOT EXISTS (
+    SELECT 1 FROM sessions s
+    WHERE s.project_id = projects.id AND s.runner_id = '' AND s.cwd = ''
+      AND (EXISTS (SELECT 1 FROM submissions u WHERE u.session_id = s.id AND u.status = 'pending')
+        OR (s.execution_id IS NOT NULL AND
+            coalesce(json_extract(projects.workdir, '$.runnerId'), 'local') <>
+            coalesce(json_extract(@workdir, '$.runnerId'), 'local')))
+)) RETURNING *;

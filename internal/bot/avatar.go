@@ -182,7 +182,7 @@ func (s *Service) SetAvatarImage(ctx context.Context, botID string, data []byte)
 		Name:   row.Name, ModelProvider: row.ModelProvider, ModelID: row.ModelID, ThinkingLevel: row.ThinkingLevel,
 		FallbackProvider: row.FallbackProvider, FallbackModelID: row.FallbackModelID,
 		Instructions:  row.Instructions,
-		ContextWindow: row.ContextWindow, RunnerID: row.RunnerID, Cwd: row.Cwd, ID: botID,
+		ContextWindow: row.ContextWindow, ID: botID,
 	}
 	if err := s.saveSettings(ctx, row, p); err != nil {
 		return err

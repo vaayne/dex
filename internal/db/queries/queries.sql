@@ -13,9 +13,7 @@ UPDATE bots SET
     fallback_model_id = @fallback_model_id,
     instructions = @instructions,
     avatar = @avatar,
-    context_window = @context_window,
-    cwd = @cwd,
-    runner_id = @runner_id
+    context_window = @context_window
 WHERE id = @id;
 
 -- name: GetBot :one
@@ -43,8 +41,8 @@ WHERE s.status = 'pending'
 GROUP BY c.bot_id;
 
 -- name: CreateBot :one
-INSERT INTO bots (id, name, model_provider, model_id, thinking_level, fallback_provider, fallback_model_id, instructions, avatar, runner_id, cwd, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO bots (id, name, model_provider, model_id, thinking_level, fallback_provider, fallback_model_id, instructions, avatar, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: EnsureSession :one
@@ -188,7 +186,7 @@ SELECT
     c.id, c.project_id,
     c.bot_id,
     a.name AS bot_name,
-    a.runner_id AS bot_runner_id,
+    CAST(coalesce((SELECT json_extract(pr.workdir, '$.runnerId') FROM projects pr WHERE pr.id = c.project_id), '') AS TEXT) AS project_runner_id,
     CAST(CASE WHEN c.model_id = '' THEN a.model_provider ELSE c.model_provider END AS TEXT) AS effective_provider,
     CAST(CASE WHEN c.model_id = '' THEN a.model_id ELSE c.model_id END AS TEXT) AS effective_model_id,
     p.bot_id AS parent_bot_id,
@@ -198,6 +196,7 @@ SELECT
     c.model_provider,
     c.model_id,
     c.thinking_level,
+    CAST(coalesce((SELECT json_extract(pr.workdir, '$.path') FROM projects pr WHERE pr.id = c.project_id), '') AS TEXT) AS project_path,
     c.cwd,
     c.runner_id,
     c.created_at,
@@ -261,7 +260,8 @@ SELECT
     c.thinking_level,
     CAST(CASE WHEN c.model_id = '' THEN b.model_provider ELSE c.model_provider END AS TEXT) AS effective_provider,
     CAST(CASE WHEN c.model_id = '' THEN b.model_id ELSE c.model_id END AS TEXT) AS effective_model_id,
-    b.runner_id AS bot_runner_id,
+    CAST(coalesce((SELECT json_extract(pr.workdir, '$.runnerId') FROM projects pr WHERE pr.id = c.project_id), '') AS TEXT) AS project_runner_id,
+    CAST(coalesce((SELECT json_extract(pr.workdir, '$.path') FROM projects pr WHERE pr.id = c.project_id), '') AS TEXT) AS project_path,
     c.cwd,
     c.runner_id,
     c.created_at,
@@ -527,6 +527,9 @@ UPDATE sessions SET abort_pending = 0 WHERE id = ?;
 SELECT c.id, c.bot_id, c.execution_id FROM sessions c
 WHERE c.abort_pending = 1;
 
+-- name: SetSessionLocation :exec
+UPDATE sessions SET runner_id = ?, cwd = ? WHERE id = ? AND bot_id = ?;
+
 -- name: SetSessionCwd :exec
 UPDATE sessions SET cwd = ? WHERE id = ? AND bot_id = ?;
 
@@ -605,8 +608,9 @@ WITH pending AS (
     SELECT session_id, count(*) AS total, min(admitted_at) AS started
     FROM submissions WHERE status = 'pending' GROUP BY session_id
 )
-SELECT c.id, c.bot_id, c.channel_key, c.title, c.parent_id, c.execution_id, c.seen_at,
-    c.runner_id, b.runner_id AS bot_runner_id,
+SELECT c.id, c.bot_id, c.channel_key,
+    CAST(coalesce((SELECT pr.name FROM projects pr WHERE pr.id = c.project_id), c.title) AS TEXT) AS title, c.parent_id, c.execution_id, c.seen_at,
+    c.runner_id, CAST(coalesce((SELECT json_extract(pr.workdir, '$.runnerId') FROM projects pr WHERE pr.id = c.project_id), '') AS TEXT) AS project_runner_id,
     CAST(p.session_id IS NOT NULL AS INTEGER) AS busy,
     CAST(coalesce(p.started, 0) AS INTEGER) AS running_since,
     CAST(max(c.created_at, coalesce((
@@ -623,7 +627,7 @@ LEFT JOIN submissions e ON e.rowid = (
     ORDER BY x.settled_at DESC, x.rowid DESC LIMIT 1
 )
 WHERE NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
-  AND (c.channel_key = 'main' OR c.parent_id IS NOT NULL OR
+  AND (c.channel_key = 'main' OR c.parent_id IS NOT NULL OR c.project_id IS NOT NULL OR
        (c.channel_key LIKE 'chat:%' AND (c.forked_from IS NOT NULL OR EXISTS (
            SELECT 1 FROM submissions m WHERE m.session_id = c.id AND m.source IN ('user', 'parent', 'automation', 'task')
        ))))

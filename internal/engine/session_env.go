@@ -17,7 +17,7 @@ import (
 // sessionEnv is the execution environment of one session: a lease and the tool environment
 // values for its kind.
 type sessionEnv struct {
-	// ID is the explicit selection of the session, or empty when it follows the bot.
+	// ID is the resolved Session Runner ID. An empty ID selects Local.
 	ID     string
 	Handle runner.Handle
 	Files  *botExtensions
@@ -43,7 +43,7 @@ func (s sessionEnv) executionEnv(ctx context.Context, cwd string) (durableenv.Ex
 type environments struct {
 	botID    string
 	provider runner.Provider
-	// selected returns the explicit environment of a session, or empty when it follows the bot.
+	// selected returns the resolved Session Runner ID or an empty string for Local.
 	selected func(ctx context.Context, ref Ref) (string, error)
 	files    *botExtensions
 	loaded   *loadedExtensions
@@ -60,7 +60,6 @@ type environments struct {
 	leases     map[string]sessionEnv
 	opening    map[string]chan struct{}
 	closed     bool
-	retired    bool // Do not open new leases between a default change and reload.
 }
 
 func (e *environments) vars(h runner.Handle) (map[string]string, bool) {
@@ -173,10 +172,6 @@ func (e *environments) byID(ctx context.Context, id string) (sessionEnv, error) 
 			}
 			e.mu.Unlock()
 			return previous, nil
-		}
-		if e.retired {
-			e.mu.Unlock()
-			return sessionEnv{}, ErrRunnerResetting
 		}
 		done := make(chan struct{})
 		if e.opening == nil {
@@ -368,7 +363,7 @@ func (a *Bots) environments(botID string) *environments {
 	return nil
 }
 
-// sessionRunnerID returns the explicit environment of a session, or empty when it follows its bot.
+// sessionRunnerID returns the resolved Session Runner ID or an empty string for Local.
 func (a *Bots) sessionRunnerID(ctx context.Context, ref Ref) (string, error) {
 	if ref.ID <= 0 || a.config.SessionRunner == nil {
 		return "", nil
