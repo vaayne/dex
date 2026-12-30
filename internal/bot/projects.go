@@ -14,25 +14,65 @@ import (
 
 	"github.com/vaayne/dex/internal/change"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/runner"
 )
 
 var ErrProjectConflict = errors.New("project conflict")
 
+// An explicit Local Runner must survive a Project round trip.
+type ProjectWorkdir Workdir
+
+func (w *ProjectWorkdir) UnmarshalJSON(data []byte) error {
+	var pair struct {
+		RunnerID *string `json:"runnerId"`
+		Path     *string `json:"path"`
+	}
+	if err := json.Unmarshal(data, &pair, json.RejectUnknownMembers(true)); err != nil {
+		return err
+	}
+	if pair.RunnerID == nil || pair.Path == nil {
+		return errors.New("project workdir requires runnerId and path")
+	}
+	w.RunnerID, w.Path = *pair.RunnerID, *pair.Path
+	return nil
+}
+
+func (s *Service) projectWorkdir(ctx context.Context, w ProjectWorkdir) (*ProjectWorkdir, error) {
+	if w == (ProjectWorkdir{}) {
+		return nil, nil
+	}
+	if w.RunnerID == "" {
+		return nil, fmt.Errorf("%w: select a Runner for the project directory", ErrInvalid)
+	}
+	r, err := runner.ResolveID(ctx, s.q, w.RunnerID)
+	if err != nil {
+		return nil, err
+	}
+	if r.ID != runner.LocalID && !runner.IsRegisteredKind(r.Kind) {
+		return nil, fmt.Errorf("%w: unsupported project Runner kind %s", ErrInvalid, r.Kind)
+	}
+	w.Path, err = s.ResolveProjectPath.check(ctx, "coordinator", r.ID, strings.TrimSpace(w.Path))
+	if err != nil {
+		return nil, err
+	}
+	return &w, nil
+}
+
 type Project struct {
-	ID            string   `json:"id"`
-	Name          string   `json:"name"`
-	Icon          string   `json:"icon"`
-	Description   string   `json:"description"`
-	Instructions  string   `json:"instructions"`
-	Workdir       *Workdir `json:"workdir,omitzero"`
-	MainSessionID int64    `json:"mainSessionId"`
-	CreatedAt     int64    `json:"createdAt"`
-	UpdatedAt     int64    `json:"updatedAt"`
+	ID            string          `json:"id"`
+	Name          string          `json:"name"`
+	Icon          string          `json:"icon"`
+	Description   string          `json:"description"`
+	Instructions  string          `json:"instructions"`
+	Workdir       *ProjectWorkdir `json:"workdir,omitzero"`
+	MainSessionID int64           `json:"mainSessionId"`
+	CreatedAt     int64           `json:"createdAt"`
+	UpdatedAt     int64           `json:"updatedAt"`
 }
 
 type ProjectPatch struct {
 	Name, Icon, Description, Instructions *string
-	Workdir                               *Workdir
+	Workdir                               *ProjectWorkdir
 }
 
 func projectView(ctx context.Context, q *sqlc.Queries, row sqlc.Project) (Project, error) {
@@ -93,14 +133,11 @@ func (s *Service) patchProject(ctx context.Context, p *Project, patch ProjectPat
 		p.Instructions = *patch.Instructions
 	}
 	if patch.Workdir != nil {
-		w, err := s.cleanWorkdir(ctx, "coordinator", sqlc.Bot{}, *patch.Workdir, s.ResolveProjectPath)
+		w, err := s.projectWorkdir(ctx, *patch.Workdir)
 		if err != nil {
 			return sql.NullString{}, err
 		}
-		p.Workdir = &w
-		if w == (Workdir{}) {
-			p.Workdir = nil
-		}
+		p.Workdir = w
 	}
 	if p.Workdir == nil {
 		return sql.NullString{}, nil

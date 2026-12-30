@@ -2229,8 +2229,10 @@ type CreateProjectInput struct {
 	Name         string  `json:"name"`
 
 	// RequestId Optional UUIDv7. Reuse with the same fields to retry. This ID becomes the Project ID.
-	RequestId *string  `json:"requestId,omitempty"`
-	Workdir   *Workdir `json:"workdir,omitempty"`
+	RequestId *string `json:"requestId,omitempty"`
+
+	// Workdir Supply both fields. Set both to empty strings to clear the selection.
+	Workdir *ProjectWorkdir `json:"workdir,omitempty"`
 }
 
 // DesktopAddress defines model for DesktopAddress.
@@ -2637,7 +2639,7 @@ type McpServerInput = engine.MCPServerInput
 // McpServerUpdateInput Update payload for an existing MCP declaration. The server decodes it strictly.
 type McpServerUpdateInput = engine.MCPServerUpdateInput
 
-// MessageInput defines model for MessageInput.
+// MessageInput The Session selects the context. A message cannot supply a projectId.
 type MessageInput struct {
 	// AnswersQuestionId The ID of the open question that this message answers. dex answers 409 when the question is closed. A message without this field never closes a question.
 	AnswersQuestionId *string `json:"answersQuestionId,omitempty"`
@@ -3039,6 +3041,9 @@ type PluginToolsStatus struct {
 
 // Project defines model for Project.
 type Project = bot.Project
+
+// ProjectWorkdir Supply both fields. Set both to empty strings to clear the selection.
+type ProjectWorkdir = bot.ProjectWorkdir
 
 // Prompt defines model for Prompt.
 type Prompt struct {
@@ -4119,11 +4124,13 @@ type TurnUsage struct {
 
 // UpdateProjectInput defines model for UpdateProjectInput.
 type UpdateProjectInput struct {
-	Description  *string  `json:"description,omitempty"`
-	Icon         *string  `json:"icon,omitempty"`
-	Instructions *string  `json:"instructions,omitempty"`
-	Name         *string  `json:"name,omitempty"`
-	Workdir      *Workdir `json:"workdir,omitempty"`
+	Description  *string `json:"description,omitempty"`
+	Icon         *string `json:"icon,omitempty"`
+	Instructions *string `json:"instructions,omitempty"`
+	Name         *string `json:"name,omitempty"`
+
+	// Workdir Supply both fields. Set both to empty strings to clear the selection.
+	Workdir *ProjectWorkdir `json:"workdir,omitempty"`
 }
 
 // Usage defines model for Usage.

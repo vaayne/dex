@@ -285,7 +285,7 @@ func (s *Service) cleanBot(ctx context.Context, botID string, old *sqlc.Bot, a B
 		return a, fmt.Errorf("%w: unknown thinking level %q", ErrInvalid, a.ThinkingLevel)
 	}
 	if old != nil {
-		workdir, err := s.cleanWorkdir(ctx, botID, *old, a.Workdir, s.ResolvePath)
+		workdir, err := s.cleanWorkdir(ctx, botID, *old, a.Workdir)
 		if err != nil {
 			return a, err
 		}
@@ -346,7 +346,7 @@ type pathResolver func(ctx context.Context, botID, runnerID, path string) (strin
 // cleanWorkdir validates a changed workdir. A workdir equal to the saved one is kept as stored,
 // without resolving its Runner or opening it. A changed Runner must be registered; a changed path
 // must exist on that Runner.
-func (s *Service) cleanWorkdir(ctx context.Context, botID string, old sqlc.Bot, w Workdir, resolvePath pathResolver) (Workdir, error) {
+func (s *Service) cleanWorkdir(ctx context.Context, botID string, old sqlc.Bot, w Workdir) (Workdir, error) {
 	inputRunner := normalizeWorkdirRunner(w.RunnerID)
 	path := strings.TrimSpace(w.Path)
 	if inputRunner == old.RunnerID && path == old.Cwd {
@@ -371,22 +371,20 @@ func (s *Service) cleanWorkdir(ctx context.Context, botID string, old sqlc.Bot, 
 	default:
 		runnerID = resolved.ID
 	}
-	if path == "" {
-		return Workdir{RunnerID: runnerID}, nil
+	// The engine reads an empty Runner as the saved Runner of the bot.
+	path, err = s.ResolvePath.check(ctx, botID, cmp.Or(runnerID, runner.LocalID), path)
+	return Workdir{RunnerID: runnerID, Path: path}, err
+}
+
+func (resolve pathResolver) check(ctx context.Context, botID, runnerID, path string) (string, error) {
+	if path == "" || resolve == nil {
+		return path, nil
 	}
-	if resolvePath != nil {
-		// The engine reads an empty Runner as the saved Runner of the bot, so Local is explicit.
-		explicit := cmp.Or(runnerID, runner.LocalID)
-		resolvedPath, err := resolvePath(ctx, botID, explicit, path)
-		if err != nil {
-			if errors.Is(err, runner.ErrInvalidPath) || errors.Is(err, runner.ErrUnavailable) {
-				return Workdir{}, fmt.Errorf("%w: %w", ErrInvalid, err)
-			}
-			return Workdir{}, err
-		}
-		path = resolvedPath
+	path, err := resolve(ctx, botID, runnerID, path)
+	if errors.Is(err, runner.ErrInvalidPath) || errors.Is(err, runner.ErrUnavailable) {
+		return "", fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
-	return Workdir{RunnerID: runnerID, Path: path}, nil
+	return path, err
 }
 
 // normalizeWorkdirRunner trims a workdir Runner reference, where "local" names the empty Runner.

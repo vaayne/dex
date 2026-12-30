@@ -843,6 +843,9 @@ export type SessionList = {
     sessions: Array<Session>;
 };
 
+/**
+ * The Session selects the context. A message cannot supply a projectId.
+ */
 export type MessageInput = {
     /**
      * A new UUID from the client. A retried request uses the same ID.
@@ -1917,7 +1920,7 @@ export type Project = {
     icon: string;
     description: string;
     instructions: string;
-    workdir?: Workdir;
+    workdir?: ProjectWorkdir;
     id: string;
     mainSessionId: number;
     createdAt: number;
@@ -1929,7 +1932,7 @@ export type CreateProjectInput = {
     icon?: string;
     description?: string;
     instructions?: string;
-    workdir?: Workdir;
+    workdir?: ProjectWorkdir;
     /**
      * Optional UUIDv7. Reuse with the same fields to retry. This ID becomes the Project ID.
      */
@@ -1941,7 +1944,21 @@ export type UpdateProjectInput = {
     icon?: string;
     description?: string;
     instructions?: string;
-    workdir?: Workdir;
+    workdir?: ProjectWorkdir;
+};
+
+/**
+ * Supply both fields. Set both to empty strings to clear the selection.
+ */
+export type ProjectWorkdir = {
+    /**
+     * Use local or the exact ID of a registered SSH or outbound Runner.
+     */
+    runnerId: string;
+    /**
+     * Existing directory on the selected Runner. An empty path selects the Bot workspace.
+     */
+    path: string;
 };
 
 export type Workdir = {

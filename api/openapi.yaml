@@ -2303,6 +2303,7 @@ paths:
         content:
           application/json:
             schema:
+              additionalProperties: false
               type: object
               required: [id]
               properties:
@@ -2349,6 +2350,7 @@ paths:
         content:
           application/json:
             schema:
+              additionalProperties: false
               type: object
               required: [id]
               properties:
@@ -2402,6 +2404,7 @@ paths:
         content:
           application/json:
             schema:
+              additionalProperties: false
               type: object
               required: [entryId]
               properties:
@@ -2455,6 +2458,7 @@ paths:
         content:
           application/json:
             schema:
+              additionalProperties: false
               type: object
               properties:
                 id: {
@@ -5051,6 +5055,8 @@ components:
           items: { $ref: "#/components/schemas/Session" }
 
     MessageInput:
+      additionalProperties: false
+      description: The Session selects the context. A message cannot supply a projectId.
       type: object
       required: [id, text]
       properties:
@@ -6396,7 +6402,7 @@ components:
         icon: { type: string }
         description: { type: string }
         instructions: { type: string }
-        workdir: { $ref: "#/components/schemas/Workdir" }
+        workdir: { $ref: "#/components/schemas/ProjectWorkdir" }
         id: { type: string }
         mainSessionId: { type: integer, format: int64 }
         createdAt: { type: integer, format: int64 }
@@ -6410,7 +6416,7 @@ components:
         icon: { type: string }
         description: { type: string }
         instructions: { type: string }
-        workdir: { $ref: "#/components/schemas/Workdir" }
+        workdir: { $ref: "#/components/schemas/ProjectWorkdir" }
         requestId:
           type: string
           description: Optional UUIDv7. Reuse with the same fields to retry. This ID becomes the Project ID.
@@ -6422,7 +6428,22 @@ components:
         icon: { type: string }
         description: { type: string }
         instructions: { type: string }
-        workdir: { $ref: "#/components/schemas/Workdir" }
+        workdir: { $ref: "#/components/schemas/ProjectWorkdir" }
+    ProjectWorkdir:
+      x-go-type: bot.ProjectWorkdir
+      x-go-type-import:
+        path: github.com/vaayne/dex/internal/bot
+      type: object
+      additionalProperties: false
+      required: [runnerId, path]
+      description: Supply both fields. Set both to empty strings to clear the selection.
+      properties:
+        runnerId:
+          type: string
+          description: Use local or the exact ID of a registered SSH or outbound Runner.
+        path:
+          type: string
+          description: Existing directory on the selected Runner. An empty path selects the Bot workspace.
     Workdir:
       x-go-type: bot.Workdir
       x-go-type-import:

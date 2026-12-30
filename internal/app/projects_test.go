@@ -158,12 +158,90 @@ func TestUserCreatesProjectWithWorkdir(t *testing.T) {
 	d := startDex(t, t.TempDir(), "")
 	var p bot.Project
 	d.must(t, "POST", "/api/projects", map[string]any{"name": "test", "icon": "A", "description": "desc", "instructions": "instructions", "workdir": bot.Workdir{RunnerID: "local", Path: dir}}, &p, 201)
-	if p.Workdir == nil || p.Workdir.Path != dir || p.Icon != "A" || p.Description != "desc" || p.Instructions != "instructions" {
+	if p.Workdir == nil || p.Workdir.RunnerID != "local" || p.Workdir.Path != dir || p.Icon != "A" || p.Description != "desc" || p.Instructions != "instructions" {
 		t.Fatal(p)
 	}
 	var edited bot.Project
 	d.must(t, "PATCH", "/api/projects/"+p.ID, map[string]any{"workdir": bot.Workdir{}}, &edited)
 	if edited.Workdir != nil || edited.Name != p.Name || edited.MainSessionID != p.MainSessionID {
 		t.Fatal(edited)
+	}
+}
+
+func TestUserCannotSendProjectInputToDirectChat(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	d := startDex(t, dir, "")
+	d.setModel(t, "echo")
+	main := d.mainSession(t)
+	var p bot.Project
+	d.must(t, "POST", "/api/projects", map[string]string{"name": "work"}, &p, 201)
+	base := fmt.Sprintf("/api/bots/default/sessions/%d", main)
+	conn := taskResultDB(t, dir)
+	for _, ref := range []string{p.ID, "", uuid.NewV7().String()} {
+		id := uuid.NewV7().String()
+		status, _ := d.call(t, "POST", base+"/messages", map[string]string{"id": id, "text": "wrong context", "projectId": ref})
+		var submitted bool
+		if err := conn.QueryRowContext(t.Context(), "SELECT EXISTS(SELECT 1 FROM submissions WHERE id=?)", id).Scan(&submitted); err != nil || status != 400 || submitted {
+			t.Fatalf("projectId %q: status=%d submitted=%t err=%v", ref, status, submitted, err)
+		}
+	}
+	for _, action := range []string{"continue", "compact", "clear", "fork"} {
+		body := map[string]any{"id": uuid.NewV7().String(), "projectId": p.ID}
+		if action == "fork" {
+			body["entryId"] = 1
+		}
+		d.must(t, "POST", base+"/"+action, body, nil, 400)
+	}
+	w := d.watch(t, main)
+	d.send(t, main, "direct")
+	w.until(t, "direct reply", answered("echo: direct"))
+}
+
+func TestUserSelectsProjectRunnerExplicitly(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	d := startDex(t, dir, "")
+	conn := controlWriteDB(t, dir)
+	ctx := t.Context()
+	if _, err := conn.ExecContext(ctx, `INSERT INTO runners(id,name,kind,config,secret,created_at,updated_at,description) VALUES('machine-1','My machine','ssh','{}','',1,1,''),('bad','Other','other','{}','',1,1,'')`); err != nil {
+		t.Fatal(err)
+	}
+	invalid := []map[string]string{
+		{"path": dir}, {"runnerId": "", "path": dir}, {"runnerId": "local"}, {"runnerId": "local", "path": "relative"},
+		{"runnerId": "local", "path": dir + "/missing"}, {"runnerId": "LOCAL", "path": ""}, {"runnerId": "My machine", "path": ""}, {"runnerId": "missing", "path": ""}, {"runnerId": "bad", "path": ""},
+	}
+	for _, w := range invalid {
+		d.must(t, "POST", "/api/projects", map[string]any{"name": "bad", "workdir": w}, nil, 400)
+	}
+	var clean bool
+	if err := conn.QueryRowContext(ctx, `SELECT NOT EXISTS(SELECT 1 FROM bots WHERE id='coordinator') AND NOT EXISTS(SELECT 1 FROM sessions WHERE project_id IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM projects)`).Scan(&clean); err != nil || !clean {
+		t.Fatal(clean, err)
+	}
+	var p bot.Project
+	d.must(t, "POST", "/api/projects", map[string]any{"name": "work", "workdir": bot.Workdir{RunnerID: "local"}}, &p, 201)
+	if p.Workdir == nil || p.Workdir.RunnerID != "local" || p.Workdir.Path != "" {
+		t.Fatal(p)
+	}
+	path := "/api/projects/" + p.ID
+	for _, w := range invalid {
+		d.must(t, "PATCH", path, map[string]any{"name": "bad", "workdir": w}, nil, 400)
+	}
+	var saved bot.Project
+	d.must(t, "GET", path, nil, &saved)
+	if saved.Name != "work" || saved.Workdir == nil || *saved.Workdir != *p.Workdir {
+		t.Fatal(saved)
+	}
+	for _, id := range []string{"machine-1", "local", ""} {
+		d.must(t, "PATCH", path, map[string]any{"workdir": bot.Workdir{RunnerID: id}}, nil)
+		var got bot.Project
+		d.must(t, "GET", path, nil, &got)
+		if id == "" {
+			if got.Workdir != nil {
+				t.Fatal(got)
+			}
+		} else if got.Workdir == nil || got.Workdir.RunnerID != id || got.Workdir.Path != "" {
+			t.Fatal(got)
+		}
 	}
 }

@@ -97,9 +97,19 @@ Creation commits the Bot, Session and Project together without a model call.
 Use `GET /api/projects` to list Projects. Use `GET` or `PATCH` on
 `/api/projects/{projectId}` to read or change a Project. A rename preserves
 both `id` and `mainSessionId`. Set `icon`, `description` or `instructions` to
-an empty string to clear the field. Set both `runnerId` and `path` in
-`workdir` to empty strings to clear the directory. Project Session input
-is disabled until execution can resolve Project instructions and workdir.
+an empty string to clear the field.
+
+Omit `workdir` to leave the selection unchanged. Supply both `runnerId` and
+`path` to change it. Use `local` or the exact ID of a registered SSH or
+outbound Runner. A directory must exist on that Runner. An empty path
+selects the Bot workspace on that Runner. For example,
+`{"runnerId":"local","path":""}` keeps Local selected. Set both strings
+to empty to clear the selection. Bot workdir rules stay separate.
+
+Project Session input is disabled until execution can resolve Project
+instructions and workdir. Message, clear, compact, continue and fork requests
+reject a supplied `projectId` with HTTP 400 before submission. Send a direct
+message without that field.
 
 ## Settings
 
