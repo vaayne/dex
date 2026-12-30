@@ -18,6 +18,8 @@ two-digit day, and `R` starts at `1` on each UTC release date; historical
 - Stop streaming live updates on Task-linked sessions from publishing `board` invalidations, coalesce burst change-stream events for 150 ms, and coalesce concurrent Work/Board reads without querying `WorkTasks` twice.
 - Add covering indexes for last-settled submission summaries and Web owner messages, and rewrite `ListSessionSummaries` and `ListBoardSessions` to use them and narrow single-Bot session scans.
 - Park queued non-steer inputs on busy Task-scoped sessions until the active run settles or stops instead of retrying admission on a 100 ms timer.
+- Pre-aggregate pending inputs, active monitors, and open questions in `ListWorkTasks`, guard `review_at` to `in_review` Tasks, add the `submissions_task_delivery` covering index, and filter single-Bot `ListWorkSessions` from the shared Board task snapshot.
+- Resume CLI bindings by scanning only entries after `seen_input`, load handoff context lazily from the tail within the 64 KiB prompt budget, cache incremental `SessionContext` usage totals across opens, split durable SQLite reads onto a read-only pool, and configure an automatic `GOMEMLIMIT` on small-memory (<= 2 GiB) Linux hosts when unset.
 
 ## [v26.1229.2] - 2026-12-29
 

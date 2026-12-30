@@ -90,6 +90,7 @@ type Bots struct {
 	deleted             map[string]struct{}
 	activity            map[Ref]*activityRecord
 	activityWatches     map[Ref]*childActivityWatch // one watch shared by live submissions
+	usageCache          map[Ref]sessionUsageState
 	opening             map[string]*botOpening
 	recovering          map[string]map[durable.ConversationID]bool
 	recoveryWithdrawals map[string][]RecoveryWithdrawal
@@ -131,7 +132,7 @@ func New(config Config) (*Bots, error) {
 	if err != nil {
 		return nil, err
 	}
-	bots := &Bots{vault: config.Vault, Catalog: newCatalog(config.FakeModel, config.FakeInputSuffixes...), config: config, codeSandbox: codeSandbox, skillStores: map[string]*skillStore{}, memory: newMemoryRepo(filepath.Join(config.DataDir, "memory"), config.BaseEnv), env: newToolEnv(config.Home, config.BaseEnv, config.LoginEnv), resources: map[string]*botResources{}, deleted: map[string]struct{}{}, activity: map[Ref]*activityRecord{}, activityWatches: map[Ref]*childActivityWatch{}, recovering: map[string]map[durable.ConversationID]bool{}, opening: map[string]*botOpening{}, busy: map[string]int{}, dirty: map[string]string{}, refused: map[string]string{}, reloadWake: make(chan struct{}, 1), serial: map[Ref]chan struct{}{}, closeDone: make(chan struct{})}
+	bots := &Bots{vault: config.Vault, Catalog: newCatalog(config.FakeModel, config.FakeInputSuffixes...), config: config, codeSandbox: codeSandbox, skillStores: map[string]*skillStore{}, memory: newMemoryRepo(filepath.Join(config.DataDir, "memory"), config.BaseEnv), env: newToolEnv(config.Home, config.BaseEnv, config.LoginEnv), resources: map[string]*botResources{}, deleted: map[string]struct{}{}, activity: map[Ref]*activityRecord{}, activityWatches: map[Ref]*childActivityWatch{}, usageCache: map[Ref]sessionUsageState{}, recovering: map[string]map[durable.ConversationID]bool{}, opening: map[string]*botOpening{}, busy: map[string]int{}, dirty: map[string]string{}, refused: map[string]string{}, reloadWake: make(chan struct{}, 1), serial: map[Ref]chan struct{}{}, closeDone: make(chan struct{})}
 	bots.memory.project = config.MemoryProject
 	bots.Catalog.hostEnv = bots.env
 	bots.Catalog.cliRunners = config.CLIRunners
@@ -1605,6 +1606,7 @@ func (a *Bots) reload(ctx context.Context, botID string, automatic bool) (result
 	a.mu.Lock()
 	old := a.resources[botID]
 	delete(a.resources, botID)
+	a.clearBotUsageCacheLocked(botID)
 	a.mu.Unlock()
 	slow.Stop()
 	if old != nil {
@@ -1676,6 +1678,7 @@ func (a *Bots) CloseBot(ctx context.Context, botID string) error {
 	}
 	a.mu.Lock()
 	delete(a.resources, botID)
+	a.clearBotUsageCacheLocked(botID)
 	delete(a.dirty, botID)
 	delete(a.refused, botID)
 	a.mu.Unlock()

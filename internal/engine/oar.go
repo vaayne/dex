@@ -170,6 +170,14 @@ func (a *Bots) promptOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stream 
 			return "", "Could not reset the OAR session."
 		}
 		b.ExternalID, b.InstructionsHash = "", ""
+		if p.LoadHistory != nil {
+			loaded, err := p.LoadHistory(ctx)
+			if err != nil {
+				return "", "Could not load session history for OAR handoff."
+			}
+			p.History = loaded
+			p.LoadHistory = nil
+		}
 	}
 	return a.runDexOAR(ctx, api, conn, b, p, stream, h, caps, mode)
 }

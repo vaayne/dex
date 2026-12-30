@@ -26,6 +26,7 @@ type CLIPrompt struct {
 	Request                   CLIRequest
 	ToolSuffix, OfflineSuffix string
 	History, Missed           CLIHistory
+	LoadHistory               func(context.Context) (CLIHistory, error)
 }
 
 // CLIHistory is the effective context immediately before a CLI input.
@@ -59,6 +60,279 @@ func (a *Bots) CLIHistory(ctx context.Context, ref Ref, before int64) (CLIHistor
 		view.Entries, view.Contributions = view.Entries[:i], view.Contributions[:i]
 	}
 	return CLIHistory{view: view}, nil
+}
+
+func buildCLIContributions(entries []durable.EntryRecord, edits map[durable.EntryID]durable.ContextEdit) [][]ai.Message {
+	contributions := make([][]ai.Message, len(entries))
+	for i, entry := range entries {
+		source := entry.Model
+		if edit, edited := edits[entry.ID]; edited {
+			if edit.Action == durable.ContextOmit {
+				source = nil
+			} else {
+				source = edit.Messages
+			}
+		}
+		contributions[i] = source
+	}
+	return contributions
+}
+
+func cliBeforeState(ctx context.Context, conversation interface {
+	Entries(context.Context, durable.EntryQuery, int, durable.Cursor) (durable.Page[durable.EntryRecord, durable.Cursor], error)
+	LatestHead(context.Context, *durable.EntryID) (*durable.EntryRecord, error)
+}, before int64) (head *durable.EntryRecord, beforeEntry *durable.EntryRecord, err error) {
+	var beforePtr *durable.EntryID
+	if before != 0 {
+		beforeID := durable.EntryID(before)
+		page, err := conversation.Entries(ctx, durable.EntryQuery{
+			MinEntryID: &beforeID, MaxEntryID: &beforeID, OmitData: true,
+		}, 1, nil)
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(page.Items) != 1 {
+			return nil, nil, fmt.Errorf("CLI input %d is not in the active context", before)
+		}
+		entry := page.Items[0]
+		beforeEntry = &entry
+		beforePtr = &beforeID
+	}
+	head, err = conversation.LatestHead(ctx, beforePtr)
+	if err != nil {
+		return nil, nil, err
+	}
+	if before != 0 && head != nil {
+		beforeID := durable.EntryID(before)
+		if (head.Head != nil && beforeID < *head.Head) || (beforeID != head.ID && beforeEntry.Head != nil) {
+			return nil, nil, fmt.Errorf("CLI input %d is not in the active context", before)
+		}
+	}
+	return head, beforeEntry, nil
+}
+
+// CLIResumeHistory checks whether seenInput is still active before `before` and
+// loads only entries strictly in (seenInput, before).
+func (a *Bots) CLIResumeHistory(ctx context.Context, ref Ref, before, seenInput int64) (missed CLIHistory, resumable bool, err error) {
+	if err := a.begin(ref.BotID); err != nil {
+		return CLIHistory{}, false, err
+	}
+	defer a.end(ref.BotID)
+	conversation, err := a.conversation(ctx, ref)
+	if err != nil {
+		return CLIHistory{}, false, err
+	}
+	head, beforeEntry, err := cliBeforeState(ctx, conversation, before)
+	if err != nil {
+		return CLIHistory{}, false, err
+	}
+	if seenInput <= 0 ||
+		(before != 0 && seenInput >= before) ||
+		(head != nil && int64(head.ID) > seenInput) ||
+		(head != nil && head.Head != nil && seenInput < int64(*head.Head)) {
+		return CLIHistory{}, false, nil
+	}
+	if head == nil || int64(head.ID) != seenInput {
+		seenID := durable.EntryID(seenInput)
+		page, err := conversation.Entries(ctx, durable.EntryQuery{
+			MinEntryID: &seenID, MaxEntryID: &seenID, OmitData: true,
+		}, 1, nil)
+		if err != nil {
+			return CLIHistory{}, false, err
+		}
+		if len(page.Items) != 1 || page.Items[0].Head != nil {
+			return CLIHistory{}, false, nil
+		}
+	}
+	minID := durable.EntryID(seenInput + 1)
+	if head != nil && int64(head.ID) == seenInput && head.Head != nil && *head.Head < head.ID {
+		minID = *head.Head
+	} else if before != 0 && int64(minID) >= before {
+		return CLIHistory{missed: true}, true, nil
+	}
+	query := durable.EntryQuery{Order: new(durable.ScanAscending), MinEntryID: &minID}
+	if before != 0 {
+		query.MaxEntryID = new(durable.EntryID(before - 1))
+	}
+	edits := make(map[durable.EntryID]durable.ContextEdit)
+	var active []durable.EntryRecord
+	var cursor durable.Cursor
+	for {
+		page, err := conversation.Entries(ctx, query, 64, cursor)
+		if err != nil {
+			return CLIHistory{}, false, err
+		}
+		for _, e := range page.Items {
+			for _, edit := range e.Edits {
+				edits[edit.Target] = edit
+			}
+			if head != nil && e.Head != nil {
+				continue
+			}
+			active = append(active, e)
+		}
+		if page.Next == nil {
+			break
+		}
+		cursor = *page.Next
+	}
+	if beforeEntry != nil {
+		for _, edit := range beforeEntry.Edits {
+			edits[edit.Target] = edit
+		}
+	}
+	contributions := buildCLIContributions(active, edits)
+	return CLIHistory{
+		view:   durable.ContextView{Head: head, Entries: active, Contributions: contributions},
+		missed: true,
+	}, true, nil
+}
+
+// CLIHandoffHistory loads the active head plus a bounded suffix of turns from
+// the tail covering cliHandoffBudget without scanning an entire long history.
+func (a *Bots) CLIHandoffHistory(ctx context.Context, ref Ref, before int64) (CLIHistory, error) {
+	if err := a.begin(ref.BotID); err != nil {
+		return CLIHistory{}, err
+	}
+	defer a.end(ref.BotID)
+	conversation, err := a.conversation(ctx, ref)
+	if err != nil {
+		return CLIHistory{}, err
+	}
+	head, beforeEntry, err := cliBeforeState(ctx, conversation, before)
+	if err != nil {
+		return CLIHistory{}, err
+	}
+	edits := make(map[durable.EntryID]durable.ContextEdit)
+	if beforeEntry != nil {
+		for _, edit := range beforeEntry.Edits {
+			edits[edit.Target] = edit
+		}
+	}
+	query := durable.EntryQuery{Order: new(durable.ScanDescending)}
+	if before != 0 {
+		query.MaxEntryID = new(durable.EntryID(before - 1))
+	}
+	if head != nil && head.Head != nil {
+		query.MinEntryID = head.Head
+	}
+	var revEntries []durable.EntryRecord
+	approxBytes := 0
+	exceeded := false
+	limit := 32
+	var cursor durable.Cursor
+scan:
+	for {
+		page, err := conversation.Entries(ctx, query, limit, cursor)
+		if err != nil {
+			return CLIHistory{}, err
+		}
+		for _, e := range page.Items {
+			for _, edit := range e.Edits {
+				if _, exists := edits[edit.Target]; !exists {
+					edits[edit.Target] = edit
+				}
+			}
+			if head != nil && e.Head != nil {
+				continue
+			}
+			revEntries = append(revEntries, e)
+			weight, turnStart := cliEntryHandoffWeight(e, edits)
+			if exceeded && turnStart {
+				break scan
+			}
+			approxBytes += weight
+			if approxBytes > cliHandoffBudget {
+				exceeded = true
+			}
+		}
+		if page.Next == nil {
+			break
+		}
+		cursor = *page.Next
+		limit = 64
+	}
+	if head != nil {
+		for _, edit := range head.Edits {
+			if _, exists := edits[edit.Target]; !exists {
+				edits[edit.Target] = edit
+			}
+		}
+	}
+	slices.Reverse(revEntries)
+	entries := revEntries
+	if head != nil {
+		entries = make([]durable.EntryRecord, 0, len(revEntries)+1)
+		entries = append(entries, *head)
+		entries = append(entries, revEntries...)
+	}
+	contributions := buildCLIContributions(entries, edits)
+	return CLIHistory{
+		view: durable.ContextView{Head: head, Entries: entries, Contributions: contributions},
+	}, nil
+}
+
+func cliEntryHandoffWeight(entry durable.EntryRecord, edits map[durable.EntryID]durable.ContextEdit) (weight int, turnStart bool) {
+	if entry.Kind == cliSteerKind {
+		text := metadata(entry.Data).Content
+		if text != "" {
+			return len(text) + 16, true
+		}
+		return 0, false
+	}
+	source := entry.Model
+	if edit, edited := edits[entry.ID]; edited {
+		if edit.Action == durable.ContextOmit {
+			return 0, false
+		}
+		source = edit.Messages
+	}
+	for _, message := range source {
+		switch msg := message.(type) {
+		case ai.UserMessage:
+			m := metadata(entry.Data)
+			var text string
+			if isDexInputEntry(entry.Kind) && (len(m.Attachments) > 0 || m.HasSuffix || m.HasTask) {
+				text = m.Content
+			} else {
+				_, text = compactText(msg)
+			}
+			if text == "" {
+				continue
+			}
+			weight += len(text) + 16
+			if entry.Kind != durable.CompactionEntry.Kind && entry.Kind != durable.ResetEntry.Kind {
+				turnStart = true
+			}
+		case ai.AssistantMessage:
+			for _, block := range msg.Content {
+				switch b := block.(type) {
+				case ai.TextContent:
+					if b.Text != "" {
+						weight += len(b.Text) + 12
+					}
+				case ai.ToolCall:
+					weight += len(cliToolLine(b)) + 1
+					if cliToolNamespaceMatches(b.Namespace) {
+						if output, _ := b.Arguments["output"].(string); output != "" {
+							weight += len(handoffOutput(output))
+						}
+					}
+				}
+			}
+		case ai.ToolResultMessage:
+			var output strings.Builder
+			for _, block := range msg.Content {
+				if text, ok := block.(ai.TextContent); ok {
+					output.WriteString(text.Text)
+				}
+			}
+			if output.Len() > 0 {
+				weight += len(handoffOutput(output.String()))
+			}
+		}
+	}
+	return weight, turnStart
 }
 
 // CLIBindingStatus summarizes whether a CLI binding can resume without loading

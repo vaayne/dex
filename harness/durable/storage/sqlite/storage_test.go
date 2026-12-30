@@ -213,3 +213,65 @@ func TestUserDatabaseFailureDoesNotPublishEarlierWrites(t *testing.T) {
 		t.Fatalf("reopened conversation = %+v, %v; want rolled-back write", got, err)
 	}
 }
+
+func TestUserReadsCommittedEntriesConcurrentlyWithWrites(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "state.sqlite")
+	ctx := t.Context()
+	store, err := sqlite.Open(ctx, path, sqlite.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close(ctx)
+
+	if _, err := store.Commit(ctx, [][]durable.StorageWrite{
+		{durable.ConversationWrite{Value: durable.ConversationRecord{ID: 1}}},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	const total = 40
+	errCh := make(chan error, 4)
+	done := make(chan struct{})
+	for range 3 {
+		go func() {
+			for {
+				select {
+				case <-done:
+					errCh <- nil
+					return
+				default:
+					if _, err := store.ScanEntries(ctx, durable.EntryQuery{ConversationID: 1}, 16, nil); err != nil {
+						errCh <- err
+						return
+					}
+				}
+			}
+		}()
+	}
+
+	for i := 1; i <= total; i++ {
+		id := durable.EntryID(i + 1)
+		result, err := store.Commit(ctx, [][]durable.StorageWrite{
+			{durable.EntryWrite{Value: durable.EntryRecord{ID: id, ConversationID: 1, Kind: "note"}}},
+		}, nil)
+		if err != nil || result.Kind != durable.CommitStored {
+			close(done)
+			t.Fatalf("commit %d = %+v, %v", id, result, err)
+		}
+		got, err := store.Entry(ctx, id)
+		if err != nil || got == nil || got.Entry.ID != id {
+			close(done)
+			t.Fatalf("read after commit %d = %+v, %v", id, got, err)
+		}
+	}
+	close(done)
+	for range 3 {
+		if err := <-errCh; err != nil {
+			t.Fatalf("concurrent reader error: %v", err)
+		}
+	}
+	if err := store.Close(ctx); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+}

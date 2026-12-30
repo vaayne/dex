@@ -145,6 +145,7 @@ func (l *DeleteLease) CommitClose(ctx context.Context) error {
 		}
 		a.mu.Lock()
 		delete(a.resources, l.id)
+		a.clearBotUsageCacheLocked(l.id)
 		a.mu.Unlock()
 	})
 	return l.closeErr

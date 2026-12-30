@@ -175,3 +175,179 @@ func TestUserCLIBindingStatusMatchesCLIHistory(t *testing.T) {
 	assertParity("after-reset-old", int64(omitEdit), true)
 	assertParity("after-reset-self", int64(resetID), true)
 }
+
+func TestUserCLIResumeHistoryMatchesCLIHistory(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	bots := coreEngine(t, Config{DataDir: t.TempDir()})
+	ref := coreCreate(t, bots, "alpha", coreOptions("echo"))
+	conv, err := bots.conversation(ctx, ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	appendEntry := func(d durable.EntryDraft) durable.EntryID {
+		t.Helper()
+		val, err := conv.Commit(ctx, func(tx durable.Tx) (any, error) {
+			return tx.AppendEntry(conv.ID(), d)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return val.(durable.EntryRecord).ID
+	}
+	assertResumeParity := func(label string, before, seenInput int64) {
+		t.Helper()
+		full, err := bots.CLIHistory(ctx, ref, before)
+		if err != nil {
+			gotMissed, gotResumable, gotErr := bots.CLIResumeHistory(ctx, ref, before, seenInput)
+			if gotErr == nil {
+				t.Fatalf("%s expected error matching %v, got (%+v, %v, nil)", label, err, gotMissed, gotResumable)
+			}
+			return
+		}
+		wantMissed, wantResumable := full.Since(seenInput)
+		gotMissed, gotResumable, err := bots.CLIResumeHistory(ctx, ref, before, seenInput)
+		if err != nil {
+			t.Fatalf("%s CLIResumeHistory error: %v", label, err)
+		}
+		if gotResumable != wantResumable {
+			t.Fatalf("%s resumable = %v, want %v (before=%d seen=%d)", label, gotResumable, wantResumable, before, seenInput)
+		}
+		if !wantResumable {
+			return
+		}
+		req := CLIRequest{EntryKind: "dex.user", Text: "current"}
+		if got, want := gotMissed.Prompt(req), wantMissed.Prompt(req); got != want {
+			t.Fatalf("%s Prompt mismatch:\ngot:\n%s\nwant:\n%s", label, got, want)
+		}
+		if got, want := gotMissed.HasContext(), wantMissed.HasContext(); got != want {
+			t.Fatalf("%s HasContext = %v, want %v", label, got, want)
+		}
+	}
+
+	// Empty conversation.
+	assertResumeParity("empty", 0, 0)
+	assertResumeParity("empty-nonzero", 0, 999)
+
+	u1 := appendEntry(durable.EntryDraft{Kind: "dex.user", Model: []ai.Message{ai.UserMessage{Content: ai.UserText("first question")}}})
+	a1 := appendEntry(durable.EntryDraft{Kind: "pi.assistant", Model: []ai.Message{ai.AssistantMessage{StopReason: ai.StopReasonStop, Content: []ai.AssistantContentBlock{ai.TextContent{Text: "first answer"}}}}})
+	u2 := appendEntry(durable.EntryDraft{Kind: "dex.user", Model: []ai.Message{ai.UserMessage{Content: ai.UserText("second question")}}})
+	e2 := appendEntry(durable.EntryDraft{
+		Kind:  "edit",
+		Edits: []durable.ContextEdit{{Target: u2, Action: durable.ContextReplace, Messages: []ai.Message{ai.UserMessage{Content: ai.UserText("edited second question")}}}},
+	})
+	a2 := appendEntry(durable.EntryDraft{Kind: "pi.assistant", Model: []ai.Message{ai.AssistantMessage{StopReason: ai.StopReasonStop, Content: []ai.AssistantContentBlock{ai.TextContent{Text: "second answer"}}}}})
+	nextInput := appendEntry(durable.EntryDraft{Kind: "dex.user", Model: []ai.Message{ai.UserMessage{Content: ai.UserText("incoming")}}})
+
+	assertResumeParity("zero-missed", int64(nextInput), int64(a2))
+	assertResumeParity("missed-turn-with-edit", int64(nextInput), int64(a1))
+	assertResumeParity("missed-from-first-user", int64(nextInput), int64(u1))
+	assertResumeParity("seen-equals-before", int64(nextInput), int64(nextInput))
+	assertResumeParity("seen-after-before", int64(a2), int64(nextInput))
+	assertResumeParity("before-zero-zero-missed", 0, int64(nextInput))
+	assertResumeParity("before-zero-missed", 0, int64(a1))
+	_ = e2
+
+	keep := u2
+	compactID := appendEntry(durable.EntryDraft{
+		Kind:  durable.CompactionEntry.Kind,
+		Head:  &keep,
+		Model: []ai.Message{ai.UserMessage{Content: ai.UserText("compact summary")}},
+	})
+	afterCompact := appendEntry(durable.EntryDraft{Kind: "dex.user", Model: []ai.Message{ai.UserMessage{Content: ai.UserText("after compact")}}})
+	assertResumeParity("before-before-head-err", int64(u1), int64(u1))
+	assertResumeParity("superseded-seen-before-compact", int64(afterCompact), int64(u2))
+	assertResumeParity("seen-at-compact-head", int64(afterCompact), int64(compactID))
+
+	resetID := appendEntry(durable.EntryDraft{Kind: durable.ResetEntry.Kind, HeadSelf: true})
+	afterReset := appendEntry(durable.EntryDraft{Kind: "dex.user", Model: []ai.Message{ai.UserMessage{Content: ai.UserText("after reset")}}})
+	assertResumeParity("after-reset-old-seen", int64(afterReset), int64(compactID))
+	assertResumeParity("after-reset-at-reset", int64(afterReset), int64(resetID))
+}
+
+func TestUserCLIHandoffHistoryMatchesFullPrompt(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	bots := coreEngine(t, Config{DataDir: t.TempDir()})
+	ref := coreCreate(t, bots, "alpha", coreOptions("echo"))
+	conv, err := bots.conversation(ctx, ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	appendEntry := func(d durable.EntryDraft) durable.EntryID {
+		t.Helper()
+		val, err := conv.Commit(ctx, func(tx durable.Tx) (any, error) {
+			return tx.AppendEntry(conv.ID(), d)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return val.(durable.EntryRecord).ID
+	}
+
+	first := appendEntry(durable.EntryDraft{Kind: "dex.user", Model: []ai.Message{ai.UserMessage{Content: ai.UserText("old turn to compact")}}})
+	_ = first
+	keep := appendEntry(durable.EntryDraft{Kind: "dex.user", Model: []ai.Message{ai.UserMessage{Content: ai.UserText("kept anchor")}}})
+	appendEntry(durable.EntryDraft{
+		Kind:  durable.CompactionEntry.Kind,
+		Head:  &keep,
+		Model: []ai.Message{ai.UserMessage{Content: ai.UserText("compacted summary header")}},
+	})
+	var editedTarget durable.EntryID
+	for i := range 150 {
+		u := appendEntry(durable.EntryDraft{
+			Kind:  "dex.user",
+			Model: []ai.Message{ai.UserMessage{Content: ai.UserText("question " + strings.Repeat("q", 550) + " #" + string(rune('A'+i%26)))}},
+		})
+		appendEntry(durable.EntryDraft{
+			Kind:  "pi.assistant",
+			Model: []ai.Message{ai.AssistantMessage{StopReason: ai.StopReasonStop, Content: []ai.AssistantContentBlock{ai.TextContent{Text: "answer " + strings.Repeat("a", 550)}}}},
+		})
+		if i == 145 {
+			editedTarget = u
+		}
+	}
+	appendEntry(durable.EntryDraft{
+		Kind:  "edit",
+		Edits: []durable.ContextEdit{{Target: editedTarget, Action: durable.ContextReplace, Messages: []ai.Message{ai.UserMessage{Content: ai.UserText("edited recent question")}}}},
+	})
+	before := appendEntry(durable.EntryDraft{Kind: "dex.user", Model: []ai.Message{ai.UserMessage{Content: ai.UserText("incoming")}}})
+
+	full, err := bots.CLIHistory(ctx, ref, int64(before))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bounded, err := bots.CLIHandoffHistory(ctx, ref, int64(before))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := CLIRequest{EntryKind: "dex.user", Text: "incoming"}
+	want := full.Prompt(req)
+	got := bounded.Prompt(req)
+
+	if len(got)-len(req.Text) > 64<<10 || !utf8.ValidString(got) {
+		t.Fatalf("bounded handoff exceeds budget or invalid UTF-8: len=%d", len(got))
+	}
+	if !strings.Contains(got, "bytes of earlier context omitted.") {
+		t.Fatalf("bounded handoff missing omission notice")
+	}
+	stripOmission := func(s string) (head, tail string) {
+		i := strings.Index(s, "[")
+		j := strings.Index(s, "bytes of earlier context omitted.]\n")
+		if i < 0 || j < i {
+			t.Fatalf("missing omission marker in %q", s[:min(len(s), 200)])
+		}
+		return s[:i], s[j+len("bytes of earlier context omitted.]\n"):]
+	}
+	gotHead, gotTail := stripOmission(got)
+	wantHead, wantTail := stripOmission(want)
+	if gotHead != wantHead {
+		t.Fatalf("handoff head mismatch:\ngot:\n%s\nwant:\n%s", gotHead, wantHead)
+	}
+	if gotTail != wantTail {
+		t.Fatalf("handoff tail mismatch:\ngot len=%d want len=%d", len(gotTail), len(wantTail))
+	}
+	if !strings.Contains(gotHead, "edited recent question") {
+		t.Fatalf("bounded handoff dropped edited recent question")
+	}
+}

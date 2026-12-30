@@ -45,7 +45,7 @@ func (a *Bots) SessionContext(ctx context.Context, ref Ref, opts Options, report
 		if err != nil {
 			return out, err
 		}
-		if err := readSessionUsage(ctx, conversation, active, &out); err != nil {
+		if err := a.readSessionUsage(ctx, ref, conversation, active, &out); err != nil {
 			return out, err
 		}
 	}
@@ -115,9 +115,86 @@ func (a *Bots) modelContextWindow(ctx context.Context, botID string, ref ModelRe
 	return int64(window)
 }
 
+type sessionUsageState struct {
+	lastEntryID durable.EntryID
+	totals      SessionTotals
+	latestTurn  *TurnUsage
+	turn        TurnUsage
+	open        bool
+	measured    bool
+	failed      bool
+}
+
+func (s sessionUsageState) clone() sessionUsageState {
+	if s.latestTurn != nil {
+		s.latestTurn = new(*s.latestTurn)
+	}
+	return s
+}
+
+func (s *sessionUsageState) finish() {
+	if !s.open {
+		return
+	}
+	s.totals.Turns++
+	s.latestTurn = nil
+	if s.measured {
+		s.turn.setCacheHitRate()
+		s.latestTurn = new(s.turn)
+	}
+	s.turn = TurnUsage{}
+	s.open, s.measured, s.failed = false, false, false
+}
+
+func (s *sessionUsageState) consume(entry durable.EntryRecord) {
+	switch {
+	case entry.Kind == durable.ResetEntry.Kind:
+		s.finish()
+	case entry.Kind == durable.CompactionEntry.Kind || cliCompacted(entry):
+		s.totals.Compactions++
+	case s.failed && (entry.Kind == durable.UserEntry.Kind || isDexInputEntry(entry.Kind)):
+		s.finish()
+	}
+	for _, message := range entry.Model {
+		m, ok := message.(ai.AssistantMessage)
+		if !ok {
+			continue
+		}
+		s.open = true
+		u := m.Usage
+		if u.Input > 0 || u.Output > 0 || u.CacheRead > 0 || u.CacheWrite > 0 {
+			s.measured = true
+			s.turn.add(u)
+			s.totals.add(u)
+		}
+		s.failed = m.StopReason == ai.StopReasonError
+		if m.StopReason == ai.StopReasonStop || m.StopReason == ai.StopReasonLength || m.StopReason == ai.StopReasonAborted {
+			s.finish()
+		}
+	}
+}
+
+func (s sessionUsageState) apply(out *ContextReport) {
+	cp := s.clone()
+	cp.finish()
+	cp.totals.setCacheHitRate()
+	out.SessionTotals = cp.totals
+	out.LatestTurn = cp.latestTurn
+}
+
+func (a *Bots) clearBotUsageCacheLocked(botID string) {
+	for ref := range a.usageCache {
+		if ref.BotID == botID {
+			delete(a.usageCache, ref)
+		}
+	}
+}
+
 // Read the original messages, including those before the active head and those
 // with no display item. A tool round contributes usage to the same user turn.
-func readSessionUsage(ctx context.Context, c harness.Conversation, active durable.ContextView, out *ContextReport) error {
+// Cache the pre-final-finish state so repeat opens only scan new entries while
+// keeping in-progress multi-tool turns open.
+func (a *Bots) readSessionUsage(ctx context.Context, ref Ref, c harness.Conversation, active durable.ContextView, out *ContextReport) error {
 	var tail durable.EntryID
 	for _, entry := range active.Entries {
 		tail = max(tail, entry.ID)
@@ -125,62 +202,40 @@ func readSessionUsage(ctx context.Context, c harness.Conversation, active durabl
 	if tail == 0 {
 		return nil
 	}
-	query := durable.EntryQuery{Order: new(durable.ScanAscending), MaxEntryID: &tail}
-	var cursor durable.Cursor
-	var turn TurnUsage
-	open, measured, failed := false, false, false
-	finish := func() {
-		if !open {
-			return
-		}
-		out.SessionTotals.Turns++
-		out.LatestTurn = nil
-		if measured {
-			turn.setCacheHitRate()
-			out.LatestTurn = new(turn)
-		}
-		turn = TurnUsage{}
-		open, measured, failed = false, false, false
+	a.mu.Lock()
+	cached, ok := a.usageCache[ref]
+	a.mu.Unlock()
+	var state sessionUsageState
+	if ok && cached.lastEntryID <= tail {
+		state = cached.clone()
 	}
-	for {
-		page, err := c.Entries(ctx, query, 256, cursor)
-		if err != nil {
-			return err
+	if state.lastEntryID < tail {
+		query := durable.EntryQuery{Order: new(durable.ScanAscending), MaxEntryID: &tail}
+		if state.lastEntryID > 0 {
+			query.MinEntryID = new(state.lastEntryID + 1)
 		}
-		for _, entry := range page.Items {
-			switch {
-			case entry.Kind == durable.ResetEntry.Kind:
-				finish()
-			case entry.Kind == durable.CompactionEntry.Kind || cliCompacted(entry):
-				out.SessionTotals.Compactions++
-			case failed && (entry.Kind == durable.UserEntry.Kind || isDexInputEntry(entry.Kind)):
-				finish()
+		var cursor durable.Cursor
+		for {
+			page, err := c.Entries(ctx, query, 256, cursor)
+			if err != nil {
+				return err
 			}
-			for _, message := range entry.Model {
-				m, ok := message.(ai.AssistantMessage)
-				if !ok {
-					continue
-				}
-				open = true
-				u := m.Usage
-				if u.Input > 0 || u.Output > 0 || u.CacheRead > 0 || u.CacheWrite > 0 {
-					measured = true
-					turn.add(u)
-					out.SessionTotals.add(u)
-				}
-				failed = m.StopReason == ai.StopReasonError
-				if m.StopReason == ai.StopReasonStop || m.StopReason == ai.StopReasonLength || m.StopReason == ai.StopReasonAborted {
-					finish()
-				}
+			for _, entry := range page.Items {
+				state.consume(entry)
 			}
+			if page.Next == nil {
+				break
+			}
+			cursor = *page.Next
 		}
-		if page.Next == nil {
-			break
+		state.lastEntryID = tail
+		a.mu.Lock()
+		if a.resources[ref.BotID] != nil {
+			a.usageCache[ref] = state.clone()
 		}
-		cursor = *page.Next
+		a.mu.Unlock()
 	}
-	finish()
-	out.SessionTotals.setCacheHitRate()
+	state.apply(out)
 	return nil
 }
 
