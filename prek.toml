@@ -16,6 +16,6 @@ stages = ["pre-push"]
 [[repos.hooks]]
 id = "commit-msg"
 name = "Commit message policy"
-entry = "mise exec -- node .mise/pr-policy/check.mjs commit-msg"
+entry = "mise exec -- .mise/scripts/check-policy commit-msg"
 language = "system"
 stages = ["commit-msg"]

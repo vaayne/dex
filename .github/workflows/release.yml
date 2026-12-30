@@ -48,10 +48,9 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
-      - if: inputs.resume_mac == true
-        uses: jdx/mise-action@v5.7.0
+      - uses: jdx/mise-action@v5.7.0
         with:
-          install: true
+          install: ${{ inputs.resume_mac == true }}
           cache: false
       - id: resolve
         env:
@@ -138,7 +137,7 @@ jobs:
         if: steps.resolve.outputs.should_release == 'true' && steps.resolve.outputs.mac_only != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node .mise/scripts/release-check.mjs
+        run: mise exec go -- go run ./.mise/scripts/evidence
 
   check:
     needs: prepare

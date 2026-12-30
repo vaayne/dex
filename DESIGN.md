@@ -409,9 +409,9 @@ behavior, never a second palette.
 
 Each domain lists the upstream source, the current state on `main`, the rule
 Dex adopts, recorded exceptions, and the check that verifies it. _"Lint"_
-means `.mise/scripts/check-design-lint.mjs` (web and `--native` modes, wired
+means `.mise/scripts/check-design-lint.ts` (web and `--native` modes, wired
 into `check-web` and `check-native-colors`, with `--self-test` fixtures);
-_"color checks"_ means `check-css-colors.mjs` plus `check-native-colors`;
+_"color checks"_ means `check-css-colors.ts` plus `check-native-colors`;
 _"contracts"_ means `apps/web/tests/design-contract.e2e.ts`, which runs in
 CI for UI changes (check-fast `design-contract` job).
 
@@ -616,7 +616,7 @@ macOS vibrancy chrome.
 ### Enforcement
 
 `mise run check web` (including the PostCSS-based
-`.mise/scripts/check-css-colors.mjs`, which parses every tracked
+`.mise/scripts/check-css-colors.ts`, which parses every tracked
 stylesheet under `apps/web/src` and rejects literal colors in declaration
 values) and `.mise/scripts/check-native-colors` (wired into
 `check native`, the fast local gate, and the PR `check-fast` workflow) fail
@@ -963,7 +963,7 @@ enabled.
 - Static gates run with `mise run check web` (and `mise run check native` for
   Go). The Web guard rejects bare status colors, business-layer platform
   branching and direct dialog imports outside overlay owners. The design
-  lint (`check-design-lint.mjs`, §3) checks type, layout, motion, inline
+  lint (`check-design-lint.ts`, §3) checks type, layout, motion, inline
   styles, emphasis attributes and focus replacements. Run `--self-test`
   for its positive and negative fixtures.
 - Browser contracts run with `mise run e2e tests/design-contract.e2e.ts`,

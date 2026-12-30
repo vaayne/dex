@@ -17,7 +17,7 @@ mkdir -p "$out"
 out="$(cd "$out" && pwd)"
 [ -z "$before" ] || before="$(cd "$before" && pwd)"
 
-port="$(node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')"
+port="$(bun -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')"
 data="$(mktemp -d)"
 
 # Job control gives `go run` its own process group, so the kill also stops the child binary.
@@ -35,4 +35,4 @@ curl -fs "http://127.0.0.1:$port/api/bots/default" >/dev/null || { cat "$data/se
 cd apps/web
 # The first run downloads the Chromium that the e2e suite uses; later runs skip it.
 bunx --no-install @e2e-dev/web install chromium
-DEX_SCREENSHOT_DATA="$data" node scripts/screenshots.mjs "${mode[@]}" "http://127.0.0.1:$port" "$out" "$before"
+DEX_SCREENSHOT_DATA="$data" bun scripts/screenshots.mjs "${mode[@]}" "http://127.0.0.1:$port" "$out" "$before"

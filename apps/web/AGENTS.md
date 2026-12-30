@@ -67,7 +67,7 @@ or an uploaded image (`upload`). Empty or unknown values use a deterministic
 Bloub preset (`bloub:plush:squircle:orange` for the default Bot).
 If the canvas cannot render, the avatar shows the Bot’s initial.
 
-The design lint (`.mise/scripts/check-design-lint.mjs`, run by
+The design lint (`.mise/scripts/check-design-lint.ts`, run by
 `mise run check web`) enforces the statically decidable rules from
 [DESIGN.md](../../DESIGN.md) §3: no arbitrary font-size/weight/leading, no
 off-grid spacing or sizes, and no arbitrary radius utilities. These checks

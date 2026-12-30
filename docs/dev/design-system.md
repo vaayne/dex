@@ -141,14 +141,14 @@ Use real hosts for macOS vibrancy and mobile keyboard and safe-area behavior.
 ## Design lint gates and preview
 
 Statically decidable rules from [DESIGN.md](../../DESIGN.md) §3 are enforced
-by `.mise/scripts/check-design-lint.mjs`, wired into
+by `.mise/scripts/check-design-lint.ts`, wired into
 `.mise/scripts/check-web` (Web) and `.mise/scripts/check-native-colors`
 (native Go), so `mise run check`, the pre-push hook, and PR CI run identical
 rules and a violation fails with file, line, reason, and the compliant
 replacement. The checker reads radii and durations from
 `apps/web/theme/tokens.json`. PostCSS parses declarations and `@apply`.
 TypeScript parses JSX styles and class strings, including shared primitives.
-Run `node .mise/scripts/check-design-lint.mjs --self-test` for all positive
+Run `bun .mise/scripts/check-design-lint.ts --self-test` for all positive
 and negative fixtures. The native job runs `--self-test-native` without
 Web dependencies. Rendered rules (actual sizes, alignment, focus,
 dynamic type, reduced motion) belong to the browser contracts below, and

@@ -33,6 +33,7 @@ jobs:
       - uses: jdx/mise-action@v5.7.0
         with:
           install: false
+      - run: mise exec go bun -- go build -o "$RUNNER_TEMP/release-stable" ./.mise/scripts/stable
       - uses: actions/create-github-app-token@v3
         id: app
         with:
@@ -46,4 +47,4 @@ jobs:
           SELF_HOSTED_MAC: ${{ inputs.self_hosted_mac }}
           RELEASE_APP_TOKEN: ${{ steps.app.outputs.token }}
           RELEASE_APP_SLUG: ${{ steps.app.outputs.app-slug }}
-        run: mise exec bun -- node .mise/scripts/release-stable.mjs
+        run: mise exec bun -- "$RUNNER_TEMP/release-stable"

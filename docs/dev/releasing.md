@@ -8,8 +8,14 @@ checklist when the PR is ready for review. Run `mise run check pr <number>`
 locally. For file input, give the task a JSON file with `title`, `body`, `draft`,
 and a `files` array of paths. The task reads standard input with `-`.
 
+Bash reads NUL-separated Git paths before the runner installs tools. Go selects
+test packages and checks PR policy, release evidence, and stable releases.
+Bun runs the TypeScript design checks and the workflow simulations. The
+Vite+ launcher and the OAR lifecycle test still need Node. The OAR test
+runs the npm CLI from the Node installation.
+
 The workflow runs the PR and commit validator tests. To run them locally, use
-`mise exec -- node --test .mise/pr-policy/policy.test.mjs`. Run
+`mise run check scripts`. Run
 `mise run install hooks` to install the `commit-msg` hook.
 
 The `main` ruleset requires the `PR policy` status check.
@@ -259,7 +265,7 @@ expected SHA. Release can reuse Full Check or run it on that exact commit.
   runs. The manual entry has its own controls. Coordinate manual and
   automated releases to avoid concurrent starts.
 
-Run `mise exec -- node --test .mise/scripts/release-stable.test.mjs` to exercise
+Run `mise run check scripts` to exercise
 the orchestration offline. The test uses local Git repositories and simulated
 GitHub responses.
 
@@ -285,7 +291,7 @@ A missing, pending, cancelled, failed or incomplete run, or an API error,
 starts Full Check in Release. A failed or skipped fallback blocks publication.
 Reuse leaves the Linux smoke tests, Apple checks, signing, app verification
 and publication order intact. A Mac-only resume keeps its existing checks.
-Run `mise exec -- bun test ./.mise/scripts/release-check.test.mjs` to check
+Run `mise run check scripts` to check
 the evidence and publication conditions offline.
 
 ### Mac runners
