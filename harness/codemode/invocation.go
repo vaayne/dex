@@ -109,15 +109,12 @@ func (i *invocation) execute(ctx context.Context, input ToolInput) (durable.Tool
 	if err != nil {
 		return durable.ToolExecutionResult{}, err
 	}
-	var runCtx context.Context
-	var cancelRun context.CancelFunc
+	runCtx := ctx
 	if i.start.Deadline != nil {
-		deadlineMs := int64(*i.start.Deadline)
-		runCtx, cancelRun = context.WithDeadline(ctx, time.UnixMilli(deadlineMs))
-	} else {
-		runCtx, cancelRun = context.WithCancel(ctx)
+		var cancelRun context.CancelFunc
+		runCtx, cancelRun = context.WithDeadline(ctx, time.UnixMilli(int64(*i.start.Deadline)))
+		defer cancelRun()
 	}
-	defer cancelRun()
 
 	if restored != nil {
 		if err := i.checkDecisionResults(runCtx, true); err != nil {
@@ -161,7 +158,7 @@ func (i *invocation) execute(ctx context.Context, input ToolInput) (durable.Tool
 		}
 		return durable.ToolExecutionResult{}, err
 	}
-	result, err := i.finish(ctx, runCtx, cancelRun, run)
+	result, err := i.finish(ctx, runCtx, run)
 	if err != nil {
 		return durable.ToolExecutionResult{}, err
 	}
@@ -295,15 +292,17 @@ func (i *invocation) replay(ctx context.Context, run *Run) error {
 	return nil
 }
 
-func (i *invocation) finish(parentCtx, runCtx context.Context, cancelRun context.CancelFunc, run *Run) (*storedResult, error) {
+func (i *invocation) finish(parentCtx, runCtx context.Context, run *Run) (*storedResult, error) {
 	done := make(chan completion)
 	launched := make(map[int]bool)
 	for _, entry := range i.journal.Entries {
 		launched[entry.ID] = true
 	}
+	// Stop pending calls without canceling the script deadline for the final check.
+	callCtx, cancelCalls := context.WithCancel(runCtx)
 	var callWG sync.WaitGroup
 	cleanup := func(abortNested bool) error {
-		cancelRun()
+		cancelCalls()
 		run.Close()
 		callWG.Wait()
 		if parentCtx.Err() != nil {
@@ -331,11 +330,18 @@ func (i *invocation) finish(parentCtx, runCtx context.Context, cancelRun context
 				_ = cleanup(true)
 				return nil, errors.New("code mode ended before replaying all recorded calls")
 			}
-			// Other tools can revoke access after a script receives its answers.
-			if err := i.checkDecisionResults(runCtx, false); err != nil {
-				return onErr(err)
-			}
 			if err := cleanup(true); err != nil {
+				return nil, err
+			}
+			// A losing tool can revoke access while it handles cancellation.
+			err := i.checkDecisionResults(runCtx, false)
+			if parentCtx.Err() != nil {
+				return nil, parentCtx.Err()
+			}
+			if runCtx.Err() != nil {
+				return i.saveTimeout(parentCtx)
+			}
+			if err != nil {
 				return nil, err
 			}
 			return i.saveResult(parentCtx, result)
@@ -386,10 +392,10 @@ func (i *invocation) finish(parentCtx, runCtx context.Context, cancelRun context
 			launched[call.ID] = true
 			c := call
 			callWG.Go(func() {
-				res := i.call(runCtx, c)
+				res := i.call(callCtx, c)
 				select {
 				case done <- res:
-				case <-runCtx.Done():
+				case <-callCtx.Done():
 				}
 			})
 		}
