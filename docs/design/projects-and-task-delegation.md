@@ -9,6 +9,19 @@ has its own requirements, repositories and rules. The Owner defines the
 development process once in Coder. Other Bots can delegate a change to
 Coder and review the result without directing each step.
 
+## Design guide
+
+| Question                                | Reference                                                                                                                                                                                    |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Which terms and responsibilities apply? | [Bot and Project](#bot-and-project) and [Task delegation](#delegate-a-task)                                                                                                                  |
+| Where does the Owner find work?         | [Sidebar and tablet](project-navigation.md#desktop-and-tablet) and [phone home](project-navigation.md#phone-home)                                                                            |
+| Which component owns state?             | [Component ownership](project-navigation.md#component-ownership) and [Back and recovery](project-navigation.md#navigation-and-failure-checks)                                                |
+| How does Dex enforce the design?        | [System boundaries](project-architecture.md), [delivery sequence](project-architecture.md#one-delegated-delivery) and [implementation checks](project-architecture.md#implementation-checks) |
+
+Read the two companion documents as one proposal. The domain model defines
+identity and authority. The navigation document defines the user actions.
+The architecture document defines where Dex checks those actions.
+
 ## Bot and Project
 
 A **Bot** is an assistant that can act. A **Project** groups related work
@@ -132,5 +145,6 @@ permission to merge, publish or deploy.
 ## Scope
 
 Keep one Bot per Session. This design adds no group chat, Project inbox,
-Bot role types, workflow engine or separate memory service. Screen layouts
-and rollout remain open.
+Bot role types, workflow engine or separate memory service. The proposed
+screen layouts describe navigation and interaction. Final styling, public
+API names, physical schema and rollout remain open.

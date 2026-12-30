@@ -1,0 +1,42 @@
+@startuml
+skinparam DefaultFontColor #1f2937
+skinparam ArrowColor #5b6b8c
+skinparam ArrowFontColor #1f2937
+skinparam ParticipantBackgroundColor #eef2fb
+skinparam ParticipantBorderColor #5b6b8c
+skinparam ParticipantFontColor #1f2937
+skinparam NoteBackgroundColor #dfe5fb
+skinparam NoteBorderColor #5b6b8c
+skinparam NoteFontColor #1f2937
+skinparam SequenceLifeLineBorderColor #5b6b8c
+skinparam BackgroundColor #ffffff
+title Project context and one delegated Task
+
+participant "Owner" as person
+participant "Assignee\nMain Session" as manager
+participant "Control\nTask and Timeline" as control
+participant "Executor\nTask Session" as executor
+participant "Child Session" as child
+
+person -> manager : Request work in a Project
+manager -> control : Set criteria and delegate to Coder
+note over control,executor
+  Check the Project limits and the Executor's access.
+  Bind one Task Session to this delivery.
+end note
+control -> executor : Start with the Task and Project context
+executor -> child : Assign a step within the same limits
+child --> executor : Return evidence
+executor -> control : Submit evidence for review
+control --> manager : Wake Main for review
+
+opt Correction
+  manager -> control : Post feedback on the Timeline
+  control -> executor : Resume the same Task Session
+  executor -> control : Submit revised evidence
+  control --> manager : Wake Main again
+end
+
+manager -> control : Accept the result
+manager --> person : Report the outcome
+@enduml

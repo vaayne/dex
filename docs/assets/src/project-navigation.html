@@ -1,0 +1,65 @@
+<div style="max-width: 1120px; box-sizing: border-box; position: relative;">
+  <style>
+    .pn { font: 15px/1.4 'Segoe UI', sans-serif; background: #f8fafc; color: #1f2937; padding: 24px; }
+    .pn h2 { font-size: 23px; font-weight: 700; margin: 0 0 18px; }
+    .pn .pair { display: grid; grid-template-columns: 2fr 1fr; gap: 22px; }
+    .pn .screen { background: #ffffff; border: 1px solid #5b6b8c; border-radius: 14px; overflow: hidden; }
+    .pn .wide { display: grid; grid-template-columns: 32% 1fr; }
+    .pn .bar { display: flex; align-items: center; justify-content: space-between; padding: 13px 16px; font-weight: 700; }
+    .pn .side { background: #eef2fb; padding: 11px; display: grid; gap: 3px; font-size: 14px; }
+    .pn .side div { padding: 3px 9px; }
+    .pn .side b { display: block; padding: 9px 9px 2px; }
+    .pn .sel { color: #265aac; background: #dfe5fb; border-radius: 7px; font-weight: 700; }
+    .pn .filter { display: flex; justify-content: space-between; align-items: center; gap: 2px; padding: 6px 9px; font-size: 13px; }
+    .pn .filter span { padding: 6px; }
+    .pn .find { background: #eef2fb; padding: 7px 12px; border-radius: 14px; margin: 0 12px 6px; }
+    .pn .row { margin: 0 15px; display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid #d9e3f4; }
+    .pn .row i { background: #d4eded; font-weight: 700; font-style: normal; width: 36px; text-align: center; border-radius: 50%; line-height: 36px; flex-shrink: 0; }
+    .pn .row em { display: block; font-size: 13px; font-style: normal; }
+    .pn .phone { display: flex; flex-direction: column; }
+    .pn .phone .filter span { padding: 4px; white-space: nowrap; }
+    .pn .phone .filter { font-size: 12px; margin: auto 8px 11px; border: 1px solid #5b6b8c; border-radius: 22px; }
+    .pn .note { margin: 12px 0 0; font-size: 14px; }
+  </style>
+  <div class="pn">
+    <h2>One Project list on two screen sizes</h2>
+    <div class="pair">
+      <div class="screen wide">
+        <div class="side">
+          <div>Search</div>
+          <div>Home</div>
+          <div>Board</div>
+          <div>Artifacts</div>
+          <div>Automations</div>
+          <div>Integrations</div>
+          <b>Projects +</b>
+          <div class="sel">Reports</div>
+          <div>Website</div>
+          <b>Bots +</b>
+          <div>Editor</div>
+          <div>Coder</div>
+          <div>Analyst</div>
+          <b>Settings</b>
+        </div>
+        <div>
+          <div class="bar"><span>Reports</span><span>New +</span></div>
+          <div class="find">Search Reports</div>
+          <div class="filter"><span class="sel">All</span><span>Needs you (1)</span><span>Chats</span><span>Tasks</span><span>Automations</span></div>
+          <div class="row"><i>C</i><div><b>Fix PDF export</b><em>Coder · Task · 09:42</em><em>Review requested</em></div></div>
+          <div class="row"><i>E</i><div><b>Layout for small screens</b><em>Editor · Chat · 09:30</em><em>Keep the preview on one line.</em></div></div>
+          <div class="row"><i>A</i><div><b>Weekly summary</b><em>Analyst · Automation · 08:00</em><em>Three reports are ready.</em></div></div>
+        </div>
+      </div>
+      <div class="screen phone">
+        <div class="bar"><span>Menu</span><span>Reports ▾</span><span>New</span></div>
+        <div class="find">Search Reports</div>
+        <div class="row"><i>C</i><div><b>Fix PDF export</b><em>Coder · Task · 09:42</em><em>Review requested</em></div></div>
+        <div class="row"><i>E</i><div><b>Layout for small screens</b><em>Editor · Chat · 09:30</em><em>Keep the preview on one line.</em></div></div>
+        <div class="row"><i>A</i><div><b>Weekly summary</b><em>Analyst · Automation · 08:00</em><em>Three reports are ready.</em></div></div>
+        <div class="filter"><span class="sel">All</span><span>Needs you (1)</span><span>Chats</span><span>Tasks</span><span>Automations</span></div>
+      </div>
+      <div class="note">Desktop · The sidebar selects the destination. The list filters the work.</div>
+      <div class="note">Phone · The title selects the Project. The filter stays within reach.</div>
+    </div>
+  </div>
+</div>
