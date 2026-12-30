@@ -32,9 +32,10 @@ storage, and execution boundaries.
   the Session and the input that caused it in `questions`.
 - **Automation**: A schedule that sends a prompt to its own Session
   or a bound Session. A run requires an explicit outcome report.
-- **Project**: The working directory (`cwd`) of a Session or Automation on its
-  Runner. A Session inherits a Project location or uses its runtime workspace. It provides project skills
-  and `<cwd>/AGENTS.md`.
+- **Project**: A group of work with a stable ID and its own Main Session.
+  A Project can supply a default working directory. A path never assigns work to a Project.
+- **Working directory**: The path (`cwd`) where a Session or Automation runs on its
+  Runner. Dex reads local skills and `AGENTS.md` from this directory.
 
 ## Views and navigation
 
@@ -84,7 +85,7 @@ storage, and execution boundaries.
 - **Secrets**: Shared or Bot-level Vault entries and 1Password configuration.
   Dex decrypts Vault references on the control host. The Runner's `op` tool
   resolves 1Password references. See [Security](architecture.md#security).
-- **Skills**: Reusable instructions and scripts from global, Bot, and Project
+- **Skills**: Reusable instructions and scripts from global, Bot, and working directory
   `.agents/skills/` directories.
 - **Skill catalog**: Searchable listings from Claude Plugins. An install opens
   a new Web Session so the Owner can follow the Bot's source review and import.

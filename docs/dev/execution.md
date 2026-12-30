@@ -141,9 +141,10 @@ entries to `ProviderConfig.ModelConfigs`. The directory must declare type
 `image`, text input and image output. Image input also enables editing.
 For manual configuration, use `ai.ImageGeneration`, `ai.ImageEdit` or
 `ai.ImageGenerationAndEdit`. Chat image input alone enables neither operation.
-If the directory lists chat and image operations for the same wire ID, use
-the directory image declaration to keep both. A manual model ID has one
-configuration slot. Use separate provider instances for conflicting overrides.
+If the directory lists chat and image operations for the same wire ID,
+the chat entry stays available. A directory update cannot grant editing
+permission to a caller that enabled only generation. A manual model ID has
+one configuration slot. Use separate provider instances for conflicting overrides.
 
 `GenerateImage` posts JSON to `/images/generations`. `EditImage` posts the prompt,
 model and one PNG file to `/images/edits`. Confirm permission before you send
@@ -257,7 +258,7 @@ bot. The engine registers them before calling `Resume` on the harness. The app
 selects optional extensions by name before native input admission. Keep the
 existing extension names because the durable runtime saves them with sessions.
 In a new prompt baseline, Dex puts the extension guide and skill list before
-the memory indexes. Project, Runner, and memory provenance sections follow the
+the memory indexes. Working directory, Runner, and memory provenance sections follow the
 indexes. The durable runtime keeps section positions from an existing baseline
 until it writes a new one. Interactive turns have one role section: Main, work,
 or Child.
@@ -293,7 +294,7 @@ that it can signal.
   the bash tool of the bot. `env` and `vault` apply to this Process only. See
   [Secret vault](skills-and-integrations.md#secret-vault). Use `vault:NAME` for
   explicit references because dex stores tool arguments in the transcript. dex masks vault values in line events and end wake-ups. It
-  leaves the output file as written. A conversation that has a project uses it as the
+  leaves the output file as written. A conversation that has a working directory uses it as the
   working directory. stdout and stderr go to
   `<data dir>/agents/<id>/background/<background id>.log`.
 - Wake `exit` (the default) sends one input when the command ends: the ID, the
@@ -409,7 +410,7 @@ Monitor with `vault: true` also gets secrets the Owner adds later, once the Bot
 reloads.
 
 The scheduler checks due rows in `control.sqlite` (`monitors`) in one serial
-batch. A script uses the Session's Bash environment, Runner, and project.
+batch. A script uses the Session's Bash environment, Runner, and working directory.
 It has 20 seconds and 16 KiB of combined output. Exit `0` records a baseline
 on first success and queues a prompt only when the output hash changes. Exit
 `10` queues a terminal prompt even if the hash did not change. For ordinary checks, any other
@@ -426,7 +427,7 @@ Session cancellation, Clear, Bot deletion, and Monitor cancellation prevent stal
 results from queueing. Stop a scheduled Monitor in the composer or
 with `monitor_stop`. Cancellation withdraws the Monitor's queued inputs. A running check can finish within its deadline.
 Cancellation does not stop a prompt already running. Main foreground Stop leaves Monitors active. Dex does not move a
-check to another Session, Runner, or project.
+check to another Session, Runner, or working directory.
 
 ### Composer Monitors
 
@@ -552,7 +553,7 @@ the entry is visible from the source with `Session.Entries`, then calls
 calls, because a copied call would never get its result. With `before`, the
 copy ends at the previous visible entry; when there is none, the fork has no
 native conversation yet. The control row stores `forked_from` and copies the
-model, thinking level and project, so `EnsureEmptySession` never reuses a fork and
+model, thinking level and working directory, so `EnsureEmptySession` never reuses a fork and
 `ListSessions` lists it before its first message. A fork copies committed entries
 only, so a running source gives no live run, queue or failure. The native fork
 keeps the source configuration until the next admission. A client UUID reuses

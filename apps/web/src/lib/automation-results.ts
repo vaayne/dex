@@ -9,7 +9,6 @@ import {
   readAutomationResult,
   sendMessage,
   setSessionRunner,
-  setSessionProject,
 } from "../api/generated/sdk.gen";
 import type { BotRunners, AutomationResult, Ok } from "../api/generated/types.gen";
 import { queryClient, refreshBoardAttention, refreshSessions } from "./queries";
@@ -171,9 +170,7 @@ export function useContinueResult() {
       const path = { botId, sessionId };
 
       if (!attempt.configured) {
-        // The project path belongs to this Runner. Select it before setting the project.
-        await setSessionRunner({ path, body: { runnerId }, throwOnError: true });
-        await setSessionProject({ path, body: { cwd: result.cwd ?? "" }, throwOnError: true });
+        await setSessionRunner({ path, body: { runnerId, cwd: result.cwd ?? "" }, throwOnError: true });
         attempt.configured = true;
       }
 

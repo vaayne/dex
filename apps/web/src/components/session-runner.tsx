@@ -1,6 +1,6 @@
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { getSessionQueryKey } from "../api/generated/@tanstack/react-query.gen";
-import { getSession, setSessionProject, setSessionRunner } from "../api/generated/sdk.gen";
+import { getSession, setSessionWorkdir, setSessionRunner } from "../api/generated/sdk.gen";
 import type { Error as ApiError, Session, Workdir } from "../api/generated/types.gen";
 import { queryClient, refreshSessions } from "../lib/queries";
 
@@ -42,7 +42,7 @@ export async function saveSessionLocation(
 
     if ((actual.runnerId ?? "") !== savedRunnerId) throw changed;
 
-    // Only a nonempty project can have a different canonical path.
+    // Only a nonempty working directory can have a different canonical path.
     if ((exact || !cwd || !actual.cwd) && (actual.cwd ?? "") !== cwd) throw changed;
   }
 
@@ -54,7 +54,7 @@ export async function saveSessionLocation(
     }
 
     const result = sameRunner
-      ? await setSessionProject({
+      ? await setSessionWorkdir({
           path,
           body: { cwd, expectedRunnerId: runnerId, expectedEffectiveRunnerId },
         })

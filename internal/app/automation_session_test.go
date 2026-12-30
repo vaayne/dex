@@ -324,9 +324,9 @@ func TestUserSeesAAutomationSkipWhenItsSessionIsGone(t *testing.T) {
 	}
 }
 
-func TestUserBoundAutomationUsesTheSessionRunnerAndProject(t *testing.T) {
+func TestUserBoundAutomationUsesTheSessionRunnerAndWorkdir(t *testing.T) {
 	t.Parallel()
-	// Given a session with a local pin and a project, and a different schedule Runner.
+	// Given a session with a local pin and a workdir, and a different schedule Runner.
 	ssh := runnertest.NewFakeSSH(t)
 	d := startDexWith(t, app.Config{DataDir: t.TempDir(), SSHProgram: ssh.SSHProgram})
 	d.setModel(t, "bash")
@@ -338,13 +338,13 @@ func TestUserBoundAutomationUsesTheSessionRunnerAndProject(t *testing.T) {
 	id := d.newSession(t).ID
 	sessionPath := fmt.Sprintf("/api/bots/default/sessions/%d", id)
 	d.must(t, http.MethodPut, sessionPath+"/runner", map[string]string{"runnerId": "local"}, nil)
-	project, err := filepath.EvalSymlinks(t.TempDir())
+	workdir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	d.must(t, http.MethodPut, sessionPath+"/project", map[string]string{"cwd": project}, nil)
+	d.must(t, http.MethodPut, sessionPath+"/workdir", map[string]string{"cwd": workdir}, nil)
 	body := boundRoutine(id, "pwd")
-	body["runnerId"], body["cwd"] = remote.ID, "/wrong-project"
+	body["runnerId"], body["cwd"] = remote.ID, "/wrong-workdir"
 	var routine automationInfo
 	d.must(t, http.MethodPost, routinesPath, body, &routine, http.StatusCreated)
 
@@ -353,14 +353,14 @@ func TestUserBoundAutomationUsesTheSessionRunnerAndProject(t *testing.T) {
 	if run.Status != "running" || run.SessionID != id {
 		t.Fatalf("run = %+v", run)
 	}
-	d.watch(t, id).until(t, "target project cwd", answered("bash: "+project))
+	d.watch(t, id).until(t, "target workdir cwd", answered("bash: "+workdir))
 	settledRoutine(t, d, routine.ID, run.ID)
 	var settings struct {
 		RunnerID string `json:"runnerId"`
 		Cwd      string `json:"cwd"`
 	}
 	d.must(t, http.MethodGet, sessionPath, nil, &settings)
-	if settings.RunnerID != "local" || settings.Cwd != project {
+	if settings.RunnerID != "local" || settings.Cwd != workdir {
 		t.Fatalf("target changed: %+v", settings)
 	}
 

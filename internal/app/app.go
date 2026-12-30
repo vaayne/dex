@@ -368,7 +368,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	automations := automation.New(q, sessions, time.Now)
 	automations.Changes = changes
 	automations.ConfigureRunnerStatus(envs.Status)
-	automations.ConfigureProjects(native.ResolveProjectPath)
+	automations.ConfigureWorkdirs(native.ResolveWorkdirPath)
 	// Check admits due Automations one at a time. An offline SSH host can delay
 	// the others by this timeout. Probe in parallel if many Automations use SSH.
 	automations.ConfigureProbe(func(ctx context.Context, botID, runnerID string) error {
@@ -461,7 +461,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	botsService.Changes = changes
 	botsService.RunningChannelCount = bots.RunningCount
 	// The first Project has no saved Coordinator to open in the engine yet.
-	botsService.ResolveProjectPath = func(ctx context.Context, botID, runnerID, path string) (string, error) {
+	botsService.ResolveWorkdirPath = func(ctx context.Context, botID, runnerID, path string) (string, error) {
 		return runner.ResolveProjectWorkdir(ctx, execProvider, botID, runnerID, path)
 	}
 	*botTools = bot.Tools{Bots: botsService, Sessions: sessions, Extensions: native.Extensions}

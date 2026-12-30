@@ -13,7 +13,7 @@ import {
   deleteRunner,
   patchSessionSettings,
   setProvider,
-  setSessionProject,
+  setSessionWorkdir,
   setSessionRunner,
   createProject,
   updateProject,
@@ -40,12 +40,12 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
   const client = createClient({ baseUrl: origin });
   const providerId = `composer-oar-${Date.now()}`;
   const botName = "Composer fixture";
-  const cwd = await mkdtemp(join(tmpdir(), "dex-composer-project-"));
+  const cwd = await mkdtemp(join(tmpdir(), "dex-composer-workdir-"));
   let runnerId: string | undefined;
   let providerSaved = false;
 
   try {
-    // Given a new Session with a project, an OAR model, and a choice of Runners.
+    // Given a new Session with a workdir, an OAR model, and a choice of Runners.
     const { data: offlineRunner } = await createRunner({
       client,
       body: { name: "Offline test Runner", kind: "runner" },
@@ -70,7 +70,7 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
 
     const { data: session } = await createBotSession({ client, path: { botId: bot.id }, throwOnError: true });
     const path = { botId: bot.id, sessionId: session.id };
-    await setSessionProject({ client, path, body: { cwd }, throwOnError: true });
+    await setSessionWorkdir({ client, path, body: { cwd }, throwOnError: true });
     await patchSessionSettings({
       client,
       path,
@@ -272,8 +272,8 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
 
       await location.click();
       await dialog.waitFor();
-      const project = dialog.getByRole("region", { name: "Project directory", exact: true });
-      await project.waitFor();
+      const workdir = dialog.getByRole("region", { name: "Working directory", exact: true });
+      await workdir.waitFor();
 
       // Use the layout size, not the bounding box during the opening transition.
       const runnerSize = await dialog.locator(runner).evaluate((el) => {
@@ -445,11 +445,11 @@ test("Main and a new Session use the same inline settings without sending a draf
     await location.click();
     const panel = screen.getByRole("dialog", "Session location", { exact: true });
     await expect(panel.getByRole("combobox", "Runner", { exact: true })).toBeVisible();
-    const project = panel.getByRole("region", "Project directory");
-    const directory = project.getByRole("textbox", "Directory path");
+    const workdir = panel.getByRole("region", "Working directory");
+    const directory = workdir.getByRole("textbox", "Directory path");
     await directory.fill(cwd);
     await directory.press("Enter");
-    await expect(project.getByText("No subdirectories")).toBeVisible();
+    await expect(workdir.getByText("No subdirectories")).toBeVisible();
     await expect
       .poll(() =>
         browser.evaluate(() => {
@@ -480,7 +480,7 @@ test("Main and a new Session use the same inline settings without sending a draf
   }
 });
 
-test("recovers from failed Runner and Project saves and unlocks send after a Runner conflict", async ({
+test("recovers from failed Runner and working directory saves and unlocks send after a Runner conflict", async ({
   app,
   browser,
   screen,
@@ -497,7 +497,7 @@ test("recovers from failed Runner and Project saves and unlocks send after a Run
 
   const { data: session } = await createBotSession({ client, path: { botId: bot.id }, throwOnError: true });
   const api = `${origin}/api/bots/${bot.id}/sessions/${session.id}`;
-  const rejectOnce = new Set([`${api}/runner`, `${api}/project`]);
+  const rejectOnce = new Set([`${api}/runner`, `${api}/workdir`]);
   const race = Promise.withResolvers<void>();
   let holdRunner = false;
   let runnerHeld = false;
@@ -544,10 +544,10 @@ test("recovers from failed Runner and Project saves and unlocks send after a Run
   await retriedSettings.getByRole("button", "Apply").click();
   await expect(retriedSettings).toHaveCount(0);
   await location.click();
-  const project = retriedSettings.getByRole("region", "Project directory");
-  await project.getByLabel("Directory path").fill("/tmp");
+  const workdir = retriedSettings.getByRole("region", "Working directory");
+  await workdir.getByLabel("Directory path").fill("/tmp");
   await retriedSettings.getByRole("button", "Apply").click();
-  await expect(project.getByRole("alert").filter({ hasText: "Try again" })).toBeVisible();
+  await expect(workdir.getByRole("alert").filter({ hasText: "Try again" })).toBeVisible();
   await retriedSettings.getByRole("button", "Apply").click();
   await expect(retriedSettings).toHaveCount(0);
 
@@ -832,7 +832,10 @@ test("keeps desktop Model Picker open on thinking model and commits once when dr
   await expect(panel).toBeHidden();
 });
 
-test("rejects a project save if another client changes the previewed Runner", async ({ app, browser }) => {
+test("rejects a working directory save if another client changes the previewed Runner", async ({
+  app,
+  browser,
+}) => {
   await app.open("/");
   const origin = new URL(await browser.url()).origin;
   const client = createClient({ baseUrl: origin });
@@ -873,11 +876,11 @@ test("rejects a project save if another client changes the previewed Runner", as
     await openSettings(page);
     await button("Session location").click();
     await page.getByLabel("Directory path").fill("/tmp");
-    await page.route(api + "/project", async (route) => {
+    await page.route(api + "/workdir", async (route) => {
       await select("local");
       await route.continue();
     });
-    const saved = page.waitForResponse(api + "/project");
+    const saved = page.waitForResponse(api + "/workdir");
     await button("Apply").click();
     expect((await saved).status()).toBe(409);
     expect(await (await fetch(api)).json()).toMatchObject({ runnerId: "local", cwd: "" });
@@ -923,7 +926,7 @@ test("keeps an unconfirmed location blocked after the dialog mutation expires", 
     await button("Session location").click();
     await page.getByLabel("Directory path").fill("/tmp");
     await page.route(api, (route) => route.abort());
-    await page.route(api + "/project", async (route) => {
+    await page.route(api + "/workdir", async (route) => {
       await route.fetch();
       await route.abort();
     });
@@ -1010,7 +1013,7 @@ test("requires confirmation when the inherited directory changes on the same Run
   await expect(button("Send message")).toBeEnabled();
 });
 
-test("rejects a workspace confirmation when a concurrent first message kept a project", async ({
+test("rejects a workspace confirmation when a concurrent first message kept a working directory", async ({
   app,
   browser,
   screen,

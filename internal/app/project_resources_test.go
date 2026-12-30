@@ -1,7 +1,9 @@
 package app_test
 
 import (
+	"encoding/json/v2"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -196,5 +198,23 @@ func TestUserSavesAutomationDirectoryOnInheritedOutboundRunner(t *testing.T) {
 	d.must(t, "GET", routinesPath+"/"+saved.ID, nil, &after)
 	if after != saved {
 		t.Fatalf("changed location: %+v", after)
+	}
+}
+
+func TestUserCreatesMonitorInProject(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	d.setModel(t, "tool")
+	var p bot.Project
+	dir := t.TempDir()
+	d.must(t, "POST", "/api/projects", map[string]any{"name": "Atlas", "workdir": bot.Workdir{RunnerID: "local", Path: dir}}, &p, 201)
+	got := taskTurnForBot(t, d, "coordinator", p.MainSessionID, `monitor_create {"delaySeconds":300,"prompt":"check later"}`)
+	var info bgInfo
+	if err := json.Unmarshal([]byte(strings.TrimPrefix(got, "tool: ")), &info); err != nil {
+		t.Fatal(got, err)
+	}
+	var cwd string
+	if err := sessionDB(t, d).QueryRowContext(t.Context(), "SELECT target_cwd FROM monitors WHERE id=?", strings.TrimPrefix(info.ID, "schedule-")).Scan(&cwd); err != nil || cwd != dir {
+		t.Fatal(got, cwd, err)
 	}
 }

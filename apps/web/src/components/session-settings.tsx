@@ -12,7 +12,7 @@ import { cn } from "../lib/utils";
 import { ComposerPopover, findComposerAnchor } from "./composer-popover";
 import { WorkdirPanel } from "./workdir";
 import { sessionRunnerSaveKey, saveSessionLocation } from "./session-runner";
-import { folderName } from "./session-project";
+import { folderName } from "./session-workdir";
 import { ModelPicker } from "./model-picker";
 import { Button } from "./ui/button";
 

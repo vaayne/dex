@@ -147,13 +147,13 @@ func (a *Bots) promptOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stream 
 	}
 	mode := caps.bridgeMode(b)
 	if mode == oarTokenFile && b.remote != nil && !b.remote.Info().HasCapability(outbound.CapCLIMCPFile) {
-		if b.project.Remote {
-			return "", fmt.Sprintf("Update dex-agent on the CLI Runner to use the Dex MCP bridge for Runner %s.", b.project.RunnerID)
+		if b.workdir.Remote {
+			return "", fmt.Sprintf("Update dex-agent on the CLI Runner to use the Dex MCP bridge for Runner %s.", b.workdir.RunnerID)
 		}
 		mode = ""
 	}
-	if b.project.Remote && mode == "" {
-		return "", fmt.Sprintf("This model needs the Dex MCP bridge to work on Runner %s.", b.project.RunnerID)
+	if b.workdir.Remote && mode == "" {
+		return "", fmt.Sprintf("This model needs the Dex MCP bridge to work on Runner %s.", b.workdir.RunnerID)
 	}
 	api, conn, err := a.Catalog.dexOARConn(ctx, b.RunnerID)
 	if err != nil {

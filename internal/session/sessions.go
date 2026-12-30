@@ -237,8 +237,7 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 			return Ref{}, err
 		}
 	}
-	// A child in the same bot starts from the settings and the project of its parent. A child in
-	// another bot starts from the model and workdir of that bot.
+	// Same-Bot children inherit Session overrides. Cross-Bot children keep the Project and use the target Bot model.
 	inherited := parent
 	if target.ID != r.BotID {
 		inherited = sqlc.Session{}
@@ -264,9 +263,6 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 			return Ref{}, err
 		}
 	}
-	// A child in the same bot runs in the environment of its parent unless it selects another one;
-	// a child in another bot runs in the environment of that bot. The cwd of the parent stays in
-	// the environment of the parent.
 	environment := inherited.RunnerID
 	if strings.TrimSpace(a.RunnerID) != "" {
 		var err error
@@ -293,7 +289,7 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 			}
 			environment = effectiveRunner(loc.RunnerID)
 		}
-		if cwd, err = s.engine.ResolveProjectPath(ctx, target.ID, environment, a.Cwd); err != nil {
+		if cwd, err = s.engine.ResolveWorkdirPath(ctx, target.ID, environment, a.Cwd); err != nil {
 			return Ref{}, err
 		}
 	}

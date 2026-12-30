@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   ChevronDown,
   FileText,
+  Folder,
   Link2,
   ListChecks,
   MessageSquare,
@@ -21,6 +22,7 @@ import {
   getTaskOptions,
   listArtifactVersionsOptions,
   listBotsOptions,
+  listProjectsOptions,
   listSessionMonitorsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
 import {
@@ -138,6 +140,8 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
     return { id, name: found?.name ?? "Deleted bot" };
   };
 
+  const projects = useQuery({ ...listProjectsOptions(), enabled: !!task.projectId });
+  const project = projects.data?.projects.find((p) => p.id === task.projectId);
   const assignee = botOf(task.assigneeBotId);
   const deliverables = taskDeliverables(detail.entries);
   const latestSession = latestTaskSession(detail.sessions);
@@ -282,6 +286,15 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
       wide={hasContext}
       breadcrumb={<HeaderBreadcrumb items={[{ label: "Board", to: "/board" }]} current={task.key} />}
       title={task.title}
+      description={
+        <span className="flex items-start gap-1.5 text-sm">
+          <Folder className="mt-0.5 size-4 shrink-0" aria-hidden />
+          {task.projectId ? <span className="sr-only">Project</span> : null}
+          <span className="wrap-anywhere">
+            {task.projectId ? (project?.name ?? task.projectId) : "No project"}
+          </span>
+        </span>
+      }
       actions={actionsMenu}
     >
       {body}

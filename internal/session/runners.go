@@ -69,17 +69,17 @@ func validRunner(res runner.Resolved, err error) (string, error) {
 
 func effectiveRunner(id string) string { return cmp.Or(id, runner.LocalID) }
 
-// ScheduledProject pins a directory to one revision of its effective Runner.
+// ScheduledWorkdir pins a directory to one revision of its effective Runner.
 // It contains no connection details. Only probes outside the writer open a Runner.
-type ScheduledProject struct {
+type ScheduledWorkdir struct {
 	RunnerID, Cwd string
 	Revision      int64
 	Name          string
 	Kind          runner.Kind
 }
 
-func scheduledProject(ctx context.Context, q *sqlc.Queries, runnerID, cwd string) (ScheduledProject, error) {
-	p := ScheduledProject{RunnerID: effectiveRunner(runnerID), Cwd: cwd}
+func scheduledWorkdir(ctx context.Context, q *sqlc.Queries, runnerID, cwd string) (ScheduledWorkdir, error) {
+	p := ScheduledWorkdir{RunnerID: effectiveRunner(runnerID), Cwd: cwd}
 	if p.RunnerID == runner.LocalID {
 		return p, nil
 	}
@@ -94,12 +94,12 @@ func scheduledProject(ctx context.Context, q *sqlc.Queries, runnerID, cwd string
 // SetRunner selects the Runner before the first message. An empty selection restores
 // the Project location or the runtime workspace. A path cannot move between machines.
 func (s *Service) SetRunner(ctx context.Context, botID string, id int64, runnerID string) (Session, error) {
-	return s.SetRunnerProject(ctx, botID, id, runnerID, "", nil)
+	return s.SetRunnerWorkdir(ctx, botID, id, runnerID, "", nil)
 }
 
-// SetRunnerProject resolves the project on the target before taking the writer.
+// SetRunnerWorkdir resolves the working directory on the target before taking the writer.
 // The transaction checks the resolved location again before saving.
-func (s *Service) SetRunnerProject(ctx context.Context, botID string, id int64, runnerID, path string, machineID *string) (Session, error) {
+func (s *Service) SetRunnerWorkdir(ctx context.Context, botID string, id int64, runnerID, path string, machineID *string) (Session, error) {
 	release, err := s.enterNative(botID)
 	if err != nil {
 		return Session{}, fmt.Errorf("%w: %w", engine.ErrBusy, err)
@@ -118,17 +118,17 @@ func (s *Service) SetRunnerProject(ctx context.Context, botID string, id int64, 
 			return Session{}, err
 		}
 	}
-	var target ScheduledProject
+	var target ScheduledWorkdir
 	if path != "" || machineID != nil {
 		current.RunnerID, current.Cwd = runnerID, ""
-		target, err = projectTarget(ctx, s.q, current)
+		target, err = workdirTarget(ctx, s.q, current)
 		if err != nil {
 			return Session{}, err
 		}
 		if machineID != nil && *machineID != target.RunnerID {
 			return Session{}, errLocationChanged
 		}
-		path, err = s.engine.ResolveProjectPath(ctx, botID, target.RunnerID, path)
+		path, err = s.engine.ResolveWorkdirPath(ctx, botID, target.RunnerID, path)
 		if err != nil {
 			return Session{}, err
 		}
@@ -159,7 +159,7 @@ func (s *Service) SetRunnerProject(ctx context.Context, botID string, id int64, 
 		return Session{}, ErrRunnerLocked
 	}
 	if n > 0 && (path != "" || machineID != nil) {
-		if err := saveProject(ctx, q, botID, id, runnerID, path, target); err != nil {
+		if err := saveWorkdir(ctx, q, botID, id, runnerID, path, target); err != nil {
 			return Session{}, err
 		}
 	}

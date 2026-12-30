@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowUp, Folder, GitBranch, House } from "lucide-react";
 import {
   listDirectoriesOptions,
-  listRecentProjectsOptions,
+  listRecentWorkdirsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
 import { errorText } from "../lib/queries";
 import { Button } from "./ui/button";
@@ -33,7 +33,7 @@ export function DirectoryBrowser({
   const [path, setPath] = useState("");
 
   const recent = useQuery({
-    ...listRecentProjectsOptions({ path: { botId }, query: { runnerId } }),
+    ...listRecentWorkdirsOptions({ path: { botId }, query: { runnerId } }),
     enabled: view === "recent",
     staleTime: 0,
     retry: false,
@@ -56,7 +56,7 @@ export function DirectoryBrowser({
 
   return (
     <fieldset disabled={disabled} className="min-w-0 space-y-2">
-      <legend className="mb-1 text-xs font-medium">Project directory</legend>
+      <legend className="mb-1 text-xs font-medium">Working directory</legend>
       <Input
         aria-label="Directory path"
         placeholder={inherited || "Bot workspace"}
@@ -101,7 +101,7 @@ export function DirectoryBrowser({
             onChange("");
           }}
         >
-          {inherited ? "Use Bot default" : "Use Bot workspace"}
+          Reset path
         </Button>
       </div>
       {view ? (
@@ -143,23 +143,23 @@ export function DirectoryBrowser({
             <p role="alert">{errorText(active.error)}</p>
           ) : view === "recent" ? (
             <>
-              {recent.data?.projects.length === 0 ? <p>No recent projects</p> : null}
-              {recent.data?.projects.map((project) => (
+              {recent.data?.workdirs.length === 0 ? <p>No recent working directories</p> : null}
+              {recent.data?.workdirs.map((workdir) => (
                 <Button
                   type="button"
-                  key={project}
+                  key={workdir}
                   size="sm"
                   variant="ghost"
                   className="dex-touch-row min-w-0 justify-start"
-                  title={project}
+                  title={workdir}
                   onClick={() => {
-                    onChange(project);
+                    onChange(workdir);
                     setView(undefined);
                   }}
                 >
                   <Folder />
                   <span className="truncate [direction:rtl]">
-                    <bdi dir="ltr">{project}</bdi>
+                    <bdi dir="ltr">{workdir}</bdi>
                   </span>
                 </Button>
               ))}

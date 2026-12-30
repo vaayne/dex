@@ -25,8 +25,8 @@ func TestUserFindsDexGuidanceInNativeModelRequests(t *testing.T) {
 	for _, kind := range []string{"Main", "Web", "Child", "Child with Task", "Automation"} {
 		t.Run(kind, func(t *testing.T) {
 			t.Parallel()
-			// Given a Bot, project and memory with distinct instructions, and a project skill named dex.
-			dir, project := t.TempDir(), t.TempDir()
+			// Given a Bot, workdir and memory with distinct instructions, and a workdir skill named dex.
+			dir, workdir := t.TempDir(), t.TempDir()
 			d := startDex(t, dir, "")
 			var bot apiBot
 			d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
@@ -34,11 +34,11 @@ func TestUserFindsDexGuidanceInNativeModelRequests(t *testing.T) {
 			d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
 			writeFile(t, filepath.Join(dir, "memory", "MEMORY.md"), "shared-memory-fixture")
 			writeFile(t, filepath.Join(dir, "memory", "agents", "default", "MEMORY.md"), "bot-memory-fixture")
-			writeFile(t, filepath.Join(project, "AGENTS.md"), "project-instruction-fixture")
-			writeFile(t, filepath.Join(project, ".agents", "skills", "shadow", "SKILL.md"), "---\nname: dex\ndescription: project-dex-shadow\n---\n")
+			writeFile(t, filepath.Join(workdir, "AGENTS.md"), "workdir-instruction-fixture")
+			writeFile(t, filepath.Join(workdir, ".agents", "skills", "shadow", "SKILL.md"), "---\nname: dex\ndescription: workdir-dex-shadow\n---\n")
 			// When a plain turn reaches the fixture provider, capture the actual request.
 			requests := registerCLITestAPI(t, d, nil)
-			finish := cliToolListTurn(t, d, kind)("cli-test-api", "test-api", project)
+			finish := cliToolListTurn(t, d, kind)("cli-test-api", "test-api", workdir)
 			text, names, _ := dexSkillRequest(t, requests)
 			finish()
 			// Then the shared guide and Bot memory precede the session context.
@@ -46,12 +46,12 @@ func TestUserFindsDexGuidanceInNativeModelRequests(t *testing.T) {
 			if kind == "Web" {
 				assertPromptOrder(t, text, "<skills>", "<memory>", "<work-loop>")
 			}
-			assertPromptOrder(t, text, "<dex-guide>", "<extension-guide>", "<skills>", "<memory>", "<agent-memory>", "<project>", "<runner-tools>", "<memory-rules>")
+			assertPromptOrder(t, text, "<dex-guide>", "<extension-guide>", "<skills>", "<memory>", "<agent-memory>", "<workdir>", "<runner-tools>", "<memory-rules>")
 			if strings.Count(text, "owner-instruction-fixture") != 1 {
 				t.Errorf("%s: owner-instruction-fixture count=%d want 1", kind, strings.Count(text, "owner-instruction-fixture"))
 			}
 			for marker, present := range map[string]bool{
-				"owner-instruction-fixture": true, "project-instruction-fixture": true, "shared-memory-fixture": true, "bot-memory-fixture": true,
+				"owner-instruction-fixture": true, "workdir-instruction-fixture": true, "shared-memory-fixture": true, "bot-memory-fixture": true,
 				"<child-rules>": strings.HasPrefix(kind, "Child"), "<front-desk>": kind == "Main",
 				"<work-loop>":            kind != "Main" && !strings.HasPrefix(kind, "Child"),
 				"channel_change_request": false,
@@ -60,8 +60,8 @@ func TestUserFindsDexGuidanceInNativeModelRequests(t *testing.T) {
 				"You cannot set status to done":        false,
 				"Never create or reopen a Task":        false,
 				"You have no Task permissions":         false, "Tasks are read-only unless assigned": false,
-				"project-dex-shadow": true, "Each entry is one bullet": false, "### `session_send`": false,
-				"Your workdir is on Runner": false,
+				"workdir-dex-shadow": true, "Each entry is one bullet": false, "### `session_send`": false,
+				"Your working directory is on Runner": false,
 			} {
 				if strings.Contains(text, marker) != present {
 					t.Errorf("system prompt contains %q = %t; want %t", marker, !present, present)
@@ -213,12 +213,12 @@ func dexSkillRequest(t *testing.T, requests <-chan string) (string, []string, []
 
 func TestUserReadsTheSameReadOnlyDexReferenceOnBothBackends(t *testing.T) {
 	t.Parallel()
-	// Given an isolated project and control host with no materialized built-in skill.
-	home, dir, project := t.TempDir(), t.TempDir(), t.TempDir()
+	// Given an isolated workdir and control host with no materialized built-in skill.
+	home, dir, workdir := t.TempDir(), t.TempDir(), t.TempDir()
 	d := startDexHome(t, app.Config{DataDir: dir}, home)
 	id := d.newSession(t).ID
 	path := fmt.Sprintf("/api/bots/default/sessions/%d", id)
-	d.must(t, http.MethodPut, path+"/project", map[string]string{"cwd": project}, nil)
+	d.must(t, http.MethodPut, path+"/workdir", map[string]string{"cwd": workdir}, nil)
 	calls := [][2]string{
 		{"skill_read", `{"path":"` + memoryRef + `"}`},
 		{"tool_search", `{"query":"skill_write","limit":1}`},
@@ -270,10 +270,10 @@ func TestUserReadsTheSameReadOnlyDexReferenceOnBothBackends(t *testing.T) {
 
 	// Then CLI discovers skill_read, reads the same bytes and cannot edit or delete them.
 	registerCLIProvider(t, d)
-	cliProject := t.TempDir()
-	release := holdCLIMCP(t, cliProject)
-	finish := cliToolListTurn(t, d, "Web")(cliProviderID, "default", cliProject)
-	client := connectCLIMCP(t, awaitCLIMCP(t, cliProject))
+	cliWorkdir := t.TempDir()
+	release := holdCLIMCP(t, cliWorkdir)
+	finish := cliToolListTurn(t, d, "Web")(cliProviderID, "default", cliWorkdir)
+	client := connectCLIMCP(t, awaitCLIMCP(t, cliWorkdir))
 	listed := requireCLIToolText(t, client, "skill_list", nil)
 	if !strings.Contains(listed, `"path":"builtin/dex/SKILL.md"`) || !strings.Contains(listed, `"scope":"builtin"`) {
 		t.Fatalf("CLI skill_list did not discover the embedded skill: %q", listed)
@@ -311,7 +311,7 @@ func TestUserReadsTheSameReadOnlyDexReferenceOnBothBackends(t *testing.T) {
 		t.Fatal(err)
 	}
 	finish()
-	for _, root := range []string{home, dir, project, cliProject} {
+	for _, root := range []string{home, dir, workdir, cliWorkdir} {
 		if err := filepath.WalkDir(root, func(_ string, entry os.DirEntry, err error) error {
 			if err == nil && (entry.Name() == "SKILL.md" || entry.Name() == "memory.md") {
 				t.Errorf("built-in skill was materialized: %s", entry.Name())

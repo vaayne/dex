@@ -100,16 +100,16 @@ func TestUserDirectoryListingIsCapped(t *testing.T) {
 	t.Logf("artifact: count=%d truncated=%v last=%s", len(got.Entries), got.Truncated, got.Entries[499].Name)
 }
 
-func TestUserListsRecentBotProjects(t *testing.T) {
+func TestUserListsRecentBotWorkdirs(t *testing.T) {
 	t.Parallel()
-	// Given distinct projects, duplicates, a deleted project and another bot.
+	// Given distinct workdirs, duplicates, a deleted workdir and another bot.
 	d := startDex(t, t.TempDir(), "")
 	conn := sessionDB(t, d)
 	var secondID int64
 	first, second, deleted, other := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
 	for i, path := range []string{first, second, first, deleted} {
 		id := sessionFixture(t, d, fmt.Sprintf("chat:recent-%d", i), int64(i+1))
-		d.must(t, http.MethodPut, projectURL(id), map[string]string{"cwd": path}, nil)
+		d.must(t, http.MethodPut, workdirURL(id), map[string]string{"cwd": path}, nil)
 		if path == second {
 			secondID = id
 		}
@@ -122,42 +122,42 @@ func TestUserListsRecentBotProjects(t *testing.T) {
 	if err := os.Remove(deleted); err != nil {
 		t.Fatal(err)
 	}
-	// When the user lists projects, the newest activity controls order.
+	// When the user lists workdirs, the newest activity controls order.
 	var got struct {
-		Projects []string `json:"projects"`
+		Workdirs []string `json:"workdirs"`
 	}
-	d.must(t, http.MethodGet, "/api/bots/default/projects", nil, &got)
-	if !slices.Equal(got.Projects, []string{first, second}) {
-		t.Fatalf("projects=%v", got.Projects)
+	d.must(t, http.MethodGet, "/api/bots/default/workdirs", nil, &got)
+	if !slices.Equal(got.Workdirs, []string{first, second}) {
+		t.Fatalf("workdirs=%v", got.Workdirs)
 	}
-	// Then later activity moves the older project to the front.
+	// Then later activity moves the older workdir to the front.
 	d.setModel(t, "echo")
-	if answer := taskTurn(t, d, secondID, "recent project activity"); answer != "echo: recent project activity" {
+	if answer := taskTurn(t, d, secondID, "recent workdir activity"); answer != "echo: recent workdir activity" {
 		t.Fatal(answer)
 	}
-	d.must(t, http.MethodGet, "/api/bots/default/projects", nil, &got)
-	if !slices.Equal(got.Projects, []string{second, first}) {
-		t.Fatalf("projects after activity=%v", got.Projects)
+	d.must(t, http.MethodGet, "/api/bots/default/workdirs", nil, &got)
+	if !slices.Equal(got.Workdirs, []string{second, first}) {
+		t.Fatalf("workdirs after activity=%v", got.Workdirs)
 	}
-	t.Logf("artifact: recent projects=%v", got.Projects)
+	t.Logf("artifact: recent workdirs=%v", got.Workdirs)
 	// Then the list remains capped at eight distinct existing paths.
 	expected := []string{second}
 	for i := range 9 {
 		path := t.TempDir()
 		id := sessionFixture(t, d, fmt.Sprintf("chat:limit-%d", i), int64(10+i))
-		d.must(t, http.MethodPut, projectURL(id), map[string]string{"cwd": path}, nil)
+		d.must(t, http.MethodPut, workdirURL(id), map[string]string{"cwd": path}, nil)
 		expected = slices.Insert(expected, 1, path)
 	}
-	d.must(t, http.MethodGet, "/api/bots/default/projects", nil, &got)
-	if !slices.Equal(got.Projects, expected[:8]) {
-		t.Fatalf("capped projects=%v want=%v", got.Projects, expected[:8])
+	d.must(t, http.MethodGet, "/api/bots/default/workdirs", nil, &got)
+	if !slices.Equal(got.Workdirs, expected[:8]) {
+		t.Fatalf("capped workdirs=%v want=%v", got.Workdirs, expected[:8])
 	}
-	t.Logf("artifact: capped projects=%v", got.Projects)
+	t.Logf("artifact: capped workdirs=%v", got.Workdirs)
 }
 
 // Given a removed Runner ID that matches another machine's name, browsing must
 // reject that ID before reading directories on either the other machine or Local.
-func TestUserCannotBrowseProjectsByMissingRunnerID(t *testing.T) {
+func TestUserCannotBrowseWorkdirsByMissingRunnerID(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	ssh := runnertest.NewFakeSSH(t)
@@ -177,12 +177,12 @@ func TestUserCannotBrowseProjectsByMissingRunnerID(t *testing.T) {
 	register("other", "cloud")
 	d.must(t, http.MethodPost, "/api/settings/runners/other/test", nil, nil)
 	id := sessionFixture(t, d, "chat:recent", 1)
-	d.must(t, http.MethodPut, projectURL(id), map[string]string{"cwd": home}, nil)
-	// A real path keeps the recent projects query from returning early.
-	const projects = "/api/bots/default/projects"
+	d.must(t, http.MethodPut, workdirURL(id), map[string]string{"cwd": home}, nil)
+	// A real path keeps the recent workdirs query from returning early.
+	const workdirs = "/api/bots/default/workdirs"
 	const dirs = "/api/directories?botId=default"
 	before := ssh.Invocations(t)
-	for _, path := range []string{dirs + "&runnerId=cloud&path=~", projects + "?runnerId=cloud"} {
+	for _, path := range []string{dirs + "&runnerId=cloud&path=~", workdirs + "?runnerId=cloud"} {
 		t.Logf("request %s", path)
 		status, body := d.call(t, http.MethodGet, path, nil)
 		t.Logf("GET %s: %d %s", path, status, body)
@@ -200,11 +200,11 @@ func TestUserCannotBrowseProjectsByMissingRunnerID(t *testing.T) {
 		t.Fatalf("default home=%q", listing.Home)
 	}
 	var recent struct {
-		Projects []string `json:"projects"`
+		Workdirs []string `json:"workdirs"`
 	}
-	d.must(t, http.MethodGet, projects, nil, &recent)
-	if !slices.Equal(recent.Projects, []string{home}) {
-		t.Fatalf("recent=%v", recent.Projects)
+	d.must(t, http.MethodGet, workdirs, nil, &recent)
+	if !slices.Equal(recent.Workdirs, []string{home}) {
+		t.Fatalf("recent=%v", recent.Workdirs)
 	}
 	d.must(t, http.MethodGet, dirs+"&runnerId=other&path=~", nil, &listing)
 	if listing.Home != ssh.RemoteHome || ssh.Invocations(t) == before {

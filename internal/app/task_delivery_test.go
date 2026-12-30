@@ -146,9 +146,9 @@ func TestUserTaskProcessRunsUnattendedAndReturnsOneScopedDecision(t *testing.T) 
 		count(*) FILTER (WHERE source = 'wake') FROM submissions WHERE session_id = ?`, sessionID).Scan(&decisions, &raw)
 		return err == nil && decisions == 1 && raw == 0, fmt.Sprintf("decisions=%d raw=%d err=%v", decisions, raw, err)
 	})
-	project := filepath.Join(dir, "agents", "default", "workspace")
-	if body, err := os.ReadFile(out); err != nil || strings.TrimSuffix(string(body), "\n") != project {
-		t.Fatalf("command must run once in the Session project: %q, %v", body, err)
+	workdir := filepath.Join(dir, "agents", "default", "workspace")
+	if body, err := os.ReadFile(out); err != nil || strings.TrimSuffix(string(body), "\n") != workdir {
+		t.Fatalf("command must run once in the Session workdir: %q, %v", body, err)
 	}
 }
 
@@ -206,8 +206,8 @@ func TestUserRestartsTaskInTheSameNativeSession(t *testing.T) {
 		"provider": "faux", "modelId": "bash", "thinkingLevel": "off",
 	}, nil)
 	gate := t.TempDir()
-	project := t.TempDir()
-	d.must(t, http.MethodPut, fmt.Sprintf("/api/bots/default/sessions/%d/project", id), map[string]string{"cwd": project}, nil)
+	workdir := t.TempDir()
+	d.must(t, http.MethodPut, fmt.Sprintf("/api/bots/default/sessions/%d/workdir", id), map[string]string{"cwd": workdir}, nil)
 	active := d.send(t, id, taskGate(t, gate, "old-turn"))
 	waitTaskFile(t, filepath.Join(gate, "old-turn.pid"))
 	marker := filepath.Join(gate, "queued-ran")
@@ -219,8 +219,8 @@ func TestUserRestartsTaskInTheSameNativeSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if before.Cwd != project {
-		t.Fatalf("project was not saved before Stop: %q, want %q", before.Cwd, project)
+	if before.Cwd != workdir {
+		t.Fatalf("workdir was not saved before Stop: %q, want %q", before.Cwd, workdir)
 	}
 	path := "/api/tasks/" + task.Key
 	var beforeDetail api.TaskDetail
@@ -350,8 +350,8 @@ func TestUserReassignsTaskAwayAndBackToTheOriginalSession(t *testing.T) {
 	}, &task, http.StatusCreated)
 	id := *task.ResponsibleSessionId
 	waitQuiet(t, conn)
-	project := t.TempDir()
-	d.must(t, http.MethodPut, fmt.Sprintf("/api/bots/default/sessions/%d/project", id), map[string]string{"cwd": project}, nil)
+	workdir := t.TempDir()
+	d.must(t, http.MethodPut, fmt.Sprintf("/api/bots/default/sessions/%d/workdir", id), map[string]string{"cwd": workdir}, nil)
 	d.must(t, http.MethodPut, sessionPath(id, "settings"), map[string]string{
 		"provider": "faux", "modelId": "think", "thinkingLevel": "high",
 	}, nil)
@@ -390,7 +390,7 @@ func TestUserReassignsTaskAwayAndBackToTheOriginalSession(t *testing.T) {
 		t.Fatalf("retired wait followed reassignment: %+v", detail.Blockers)
 	}
 	got, err := q.GetSession(ctx, id)
-	if err != nil || got.Cwd != project || got.ModelID != "think" || got.ThinkingLevel != "high" {
+	if err != nil || got.Cwd != workdir || got.ModelID != "think" || got.ThinkingLevel != "high" {
 		t.Fatalf("original Session settings changed: %+v, %v", got, err)
 	}
 	if again := reassign(coder.ID); again != otherID {
@@ -482,7 +482,7 @@ func TestUserStopsARunningTaskCheckAndResumesOnTheSameSession(t *testing.T) {
 	id := *task.ResponsibleSessionId
 	waitQuiet(t, conn)
 	d.setModel(t, "tool-retry")
-	project := filepath.Join(dir, "agents", "default", "workspace")
+	workdir := filepath.Join(dir, "agents", "default", "workspace")
 	// The check blocks on a FIFO after writing its PID, not before it starts.
 	gate := filepath.Join(t.TempDir(), "gate")
 	if err := syscall.Mkfifo(gate, 0o600); err != nil {
@@ -513,7 +513,7 @@ func TestUserStopsARunningTaskCheckAndResumesOnTheSameSession(t *testing.T) {
 	old := start(id, command, "old check must be stopped")
 	var pid int
 	var cwd string
-	if _, err := fmt.Sscan(waitTaskFile(t, pidFile), &pid, &cwd); err != nil || pid <= 0 || cwd != project {
+	if _, err := fmt.Sscan(waitTaskFile(t, pidFile), &pid, &cwd); err != nil || pid <= 0 || cwd != workdir {
 		t.Fatalf("check ran in %q with PID %d: %v", cwd, pid, err)
 	}
 	path := "/api/tasks/" + task.Key

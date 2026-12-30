@@ -92,8 +92,7 @@ func CheckToolWrite(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, sou
 	return CheckWorkWrite(ctx, q, conv, source)
 }
 
-// CheckWorkWrite allows child and Task operations in a Project.
-// Other tools keep their own Project restrictions.
+// CheckWorkWrite validates live work in the current Session, including its Project.
 func CheckWorkWrite(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, source sqlc.Submission) error {
 	if _, err := projectContext(ctx, q, conv); err != nil {
 		return err

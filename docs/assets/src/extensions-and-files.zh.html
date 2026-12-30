@@ -28,13 +28,13 @@
     <div class="dex-ext-zh-grid">
       <aside class="dex-ext-zh-wing left">
         <div class="dex-ext-zh-whead">能力与集成扩展</div>
-        <div class="dex-ext-zh-card">Skills 技能 <span class="dex-ext-zh-tag">三层覆盖</span><small>Global → Bot（控制面 Git）→ Project cwd；按 manifest diff 同步只读副本到远端 Runner + Skill Catalog</small></div>
+        <div class="dex-ext-zh-card">Skills 技能 <span class="dex-ext-zh-tag">三层覆盖</span><small>Global → Bot（控制面 Git）→ 工作目录；按 manifest diff 同步只读副本到远端 Runner + Skill Catalog</small></div>
         <div class="dex-ext-zh-card">MCP Servers <span class="dex-ext-zh-tag">出站工具</span><small>stdio / Streamable HTTP / OAuth / Registry 与预设；声明在 control.sqlite，运行于控制主机</small></div>
         <div class="dex-ext-zh-card">Plugins <span class="dex-ext-zh-tag">Events 与 Tools</span><small>Event 插件通过 webhook 或轮询收录事件。原生和连接 CLI 会话按 Bot 的逐工具授权调用 Tools。</small></div>
       </aside>
       <div class="dex-ext-zh-core">
         <div class="dex-ext-zh-chead">核心 · PiG Agent Loop（按 Session 运行）</div>
-        <div class="dex-ext-zh-stage">1. 组装上下文<small>Bot 指令 + Project（cwd 与 AGENTS.md）+ 共享/私有 memory/ Git + 生效的 Skills 与 MCP 工具定义</small></div>
+        <div class="dex-ext-zh-stage">1. 组装上下文<small>Bot 指令 + 工作目录与 AGENTS.md+ 共享/私有 memory/ Git + 生效的 Skills 与 MCP 工具定义</small></div>
         <div class="dex-ext-zh-arrow">↓</div>
         <div class="dex-ext-zh-stage main">2. 模型推理 ↔ 工具循环<small>OAR CLI 可在本地或 Machine 运行 · Dex 检查 MCP 权限 · 工具在绑定的 Runner 执行：</small><div class="dex-ext-zh-runners"><div class="dex-ext-zh-rchip">Local</div><div class="dex-ext-zh-rchip">SSH</div><div class="dex-ext-zh-rchip">dex-agent</div></div></div>
         <div class="dex-ext-zh-arrow">↓</div>

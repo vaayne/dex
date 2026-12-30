@@ -25,7 +25,7 @@ type Origin struct {
 }
 
 // Fork starts a new Session from the history of a writable session, up to entryID or, with before, up
-// to the entry before it. The fork takes the source's model, thinking level and project, and it
+// to the entry before it. The fork takes the source's model, thinking level and working directory, and it
 // does not run. A running source contributes only its committed entries. When nothing comes
 // before entryID, the fork is an empty Session with the same settings. Files on disk stay as they are.
 // A non-empty runnerID (local or an SSH environment) selects the environment of the fork;

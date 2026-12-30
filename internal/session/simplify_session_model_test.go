@@ -401,8 +401,8 @@ func TestUserDreamSessionRemainsIsolated(t *testing.T) {
 	if err := r.service.SetSession(ctx, "bot", conv.ID, Settings{Provider: "faux", ModelID: "echo"}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("SetSession on dream = %v, want ErrNotFound", err)
 	}
-	if _, err := r.service.SetProject(ctx, "bot", conv.ID, t.TempDir()); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("SetProject on dream = %v, want ErrNotFound", err)
+	if _, err := r.service.SetWorkdir(ctx, "bot", conv.ID, t.TempDir()); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("SetWorkdir on dream = %v, want ErrNotFound", err)
 	}
 	if _, err := r.service.SetRunner(ctx, "bot", conv.ID, "local"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("SetRunner on dream = %v, want ErrNotFound", err)

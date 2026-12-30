@@ -51,10 +51,10 @@ func (h *handler) ListDirectories(ctx context.Context, req api.ListDirectoriesRe
 	return api.ListDirectories200JSONResponse(listing), nil
 }
 
-func (h *handler) ListRecentProjects(ctx context.Context, req api.ListRecentProjectsRequestObject) (api.ListRecentProjectsResponseObject, error) {
-	projects, err := h.Sessions.RecentProjects(ctx, botID(ctx), deref(req.Params.RunnerId))
+func (h *handler) ListRecentWorkdirs(ctx context.Context, req api.ListRecentWorkdirsRequestObject) (api.ListRecentWorkdirsResponseObject, error) {
+	workdirs, err := h.Sessions.RecentWorkdirs(ctx, botID(ctx), deref(req.Params.RunnerId))
 	if err != nil {
 		return nil, err
 	}
-	return api.ListRecentProjects200JSONResponse{Projects: projects}, nil
+	return api.ListRecentWorkdirs200JSONResponse{Workdirs: workdirs}, nil
 }

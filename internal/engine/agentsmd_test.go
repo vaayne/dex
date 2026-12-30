@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func mdEngineFixture(t *testing.T) (home, data, project string) {
+func mdEngineFixture(t *testing.T) (home, data, workdir string) {
 	t.Helper()
 	return t.TempDir(), t.TempDir(), t.TempDir()
 }
@@ -49,9 +49,9 @@ func TestUserAgentsMDMissingFileChangesNothing(t *testing.T) {
 
 func TestUserAgentsMDPlainFile(t *testing.T) {
 	t.Parallel()
-	home, data, project := mdEngineFixture(t)
-	extensionFile(t, filepath.Join(project, "AGENTS.md"), "plain rules\n")
-	got, info := submitInstructions(t, home, data, project, "")
+	home, data, workdir := mdEngineFixture(t)
+	extensionFile(t, filepath.Join(workdir, "AGENTS.md"), "plain rules\n")
+	got, info := submitInstructions(t, home, data, workdir, "")
 	if !strings.Contains(got, "plain rules") || len(info.Warnings) != 0 {
 		t.Fatalf("got %q warnings %q", got, info.Warnings)
 	}
@@ -59,11 +59,11 @@ func TestUserAgentsMDPlainFile(t *testing.T) {
 
 func TestUserAgentsMDSymlinkResolvesImportsFromTheRealFile(t *testing.T) {
 	t.Parallel()
-	home, data, project := mdEngineFixture(t)
-	realDir := filepath.Join(project, "config")
+	home, data, workdir := mdEngineFixture(t)
+	realDir := filepath.Join(workdir, "config")
 	extensionFile(t, filepath.Join(realDir, "AGENTS.md"), "main\n@rules/style.md\n")
 	extensionFile(t, filepath.Join(realDir, "rules", "style.md"), "STYLE\n")
-	link := filepath.Join(project, "AGENTS.md")
+	link := filepath.Join(workdir, "AGENTS.md")
 	if err := os.Symlink(filepath.Join(realDir, "AGENTS.md"), link); err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestUserAgentsMDSymlinkResolvesImportsFromTheRealFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, info := submitInstructions(t, home, data, project, "")
+	got, info := submitInstructions(t, home, data, workdir, "")
 	if !strings.Contains(got, "main\n@rules/style.md") || !strings.Contains(got, "STYLE") || len(info.Warnings) != 0 {
 		t.Fatalf("got %q warnings %q", got, info.Warnings)
 	}
@@ -83,13 +83,13 @@ func TestUserAgentsMDSymlinkResolvesImportsFromTheRealFile(t *testing.T) {
 
 func TestUserAgentsMDHomeAndAbsoluteImports(t *testing.T) {
 	t.Parallel()
-	_, data, project := mdEngineFixture(t)
-	home := project
+	_, data, workdir := mdEngineFixture(t)
+	home := workdir
 	extensionFile(t, filepath.Join(home, "notes", "me.md"), "FROM-HOME\n")
-	abs := filepath.Join(project, "abs.md")
+	abs := filepath.Join(workdir, "abs.md")
 	extensionFile(t, abs, "FROM-ABS\n")
-	extensionFile(t, filepath.Join(project, "AGENTS.md"), "@~/notes/me.md\ntext @"+abs+"\n")
-	got, _ := submitInstructions(t, home, data, project, "")
+	extensionFile(t, filepath.Join(workdir, "AGENTS.md"), "@~/notes/me.md\ntext @"+abs+"\n")
+	got, _ := submitInstructions(t, home, data, workdir, "")
 	if !strings.Contains(got, "FROM-HOME") || !strings.Contains(got, "FROM-ABS") {
 		t.Fatalf("got %q", got)
 	}
@@ -97,16 +97,16 @@ func TestUserAgentsMDHomeAndAbsoluteImports(t *testing.T) {
 
 func TestUserAgentsMDIgnoresTokensInCodeAndMidWord(t *testing.T) {
 	t.Parallel()
-	home, data, project := mdEngineFixture(t)
-	extensionFile(t, filepath.Join(project, "secret.md"), "SECRET\n")
-	extensionFile(t, filepath.Join(project, "AGENTS.md"), "```\n@secret.md\n```\n~~~sh\n@secret.md\n~~~\nuse `@secret.md` or ``@secret.md`` or mail a@secret.md\n")
-	got, info := submitInstructions(t, home, data, project, "")
+	home, data, workdir := mdEngineFixture(t)
+	extensionFile(t, filepath.Join(workdir, "secret.md"), "SECRET\n")
+	extensionFile(t, filepath.Join(workdir, "AGENTS.md"), "```\n@secret.md\n```\n~~~sh\n@secret.md\n~~~\nuse `@secret.md` or ``@secret.md`` or mail a@secret.md\n")
+	got, info := submitInstructions(t, home, data, workdir, "")
 	if strings.Contains(got, "SECRET") || len(info.Warnings) != 0 {
 		t.Fatalf("got %q warnings %q", got, info.Warnings)
 	}
 	// A token after the closed fence still imports.
-	extensionFile(t, filepath.Join(project, "AGENTS.md"), "```\n@secret.md\n```\n@secret.md\n")
-	if got, _ := submitInstructions(t, home, data, project, ""); !strings.Contains(got, "SECRET") {
+	extensionFile(t, filepath.Join(workdir, "AGENTS.md"), "```\n@secret.md\n```\n@secret.md\n")
+	if got, _ := submitInstructions(t, home, data, workdir, ""); !strings.Contains(got, "SECRET") {
 		t.Fatalf("got %q", got)
 	}
 }
@@ -156,18 +156,18 @@ func TestUserAgentsMDDepthLimit(t *testing.T) {
 	}
 }
 
-func TestUserProjectAgentsMDImportsStayInsideTheProject(t *testing.T) {
+func TestUserWorkdirAgentsMDImportsStayInsideTheWorkdir(t *testing.T) {
 	t.Parallel()
-	home, data, project := mdEngineFixture(t)
+	home, data, workdir := mdEngineFixture(t)
 	outside := t.TempDir()
 	extensionFile(t, filepath.Join(outside, "out.md"), "OUTSIDE\n")
-	extensionFile(t, filepath.Join(project, "in.md"), "INSIDE\n@"+filepath.Join(outside, "out.md")+"\n")
-	if err := os.Symlink(outside, filepath.Join(project, "link")); err != nil {
+	extensionFile(t, filepath.Join(workdir, "in.md"), "INSIDE\n@"+filepath.Join(outside, "out.md")+"\n")
+	if err := os.Symlink(outside, filepath.Join(workdir, "link")); err != nil {
 		t.Fatal(err)
 	}
-	extensionFile(t, filepath.Join(project, "AGENTS.md"), "@in.md\n@~/x.md\n@link/out.md\n")
+	extensionFile(t, filepath.Join(workdir, "AGENTS.md"), "@in.md\n@~/x.md\n@link/out.md\n")
 	extensionFile(t, filepath.Join(home, "x.md"), "HOME\n")
-	got, _ := submitInstructions(t, home, data, project, "")
+	got, _ := submitInstructions(t, home, data, workdir, "")
 	if !strings.Contains(got, "INSIDE") || strings.Contains(got, "OUTSIDE") || strings.Contains(got, "HOME") {
 		t.Fatalf("text: %q", got)
 	}
@@ -182,7 +182,7 @@ func TestUserProjectAgentsMDImportsStayInsideTheProject(t *testing.T) {
 	if len(info.Warnings) != 3 {
 		t.Fatalf("warnings: %q", info.Warnings)
 	}
-	// A project AGENTS.md that links outside the project is skipped.
+	// A workdir AGENTS.md that links outside the workdir is skipped.
 	linked := t.TempDir()
 	if err := os.Symlink(filepath.Join(outside, "out.md"), filepath.Join(linked, "AGENTS.md")); err != nil {
 		t.Fatal(err)
@@ -194,17 +194,17 @@ func TestUserProjectAgentsMDImportsStayInsideTheProject(t *testing.T) {
 
 func TestUserAgentsMDSourcesAndOrder(t *testing.T) {
 	t.Parallel()
-	home, data, project := mdEngineFixture(t)
+	home, data, workdir := mdEngineFixture(t)
 	extensionFile(t, filepath.Join(home, ".agents", "AGENTS.md"), "R-HOME\n")
-	extensionFile(t, filepath.Join(project, "AGENTS.md"), "R-PROJECT\n")
-	extensionFile(t, filepath.Join(project, "sub", "x"), "")
+	extensionFile(t, filepath.Join(workdir, "AGENTS.md"), "R-PROJECT\n")
+	extensionFile(t, filepath.Join(workdir, "sub", "x"), "")
 	// The home file is not read, and a parent of cwd is not read.
-	if got, _ := submitInstructions(t, home, data, filepath.Join(project, "sub"), ""); got != "" {
+	if got, _ := submitInstructions(t, home, data, filepath.Join(workdir, "sub"), ""); got != "" {
 		t.Fatalf("instructions: %q", got)
 	}
 	extensionFile(t, filepath.Join(data, ".agents", "AGENTS.md"), "R-DEX\n")
 	extensionFile(t, filepath.Join(data, "agents", "a", ".agents", "AGENTS.md"), "R-AGENT\n")
-	got, _ := submitInstructions(t, home, data, project, "R-OWN")
+	got, _ := submitInstructions(t, home, data, workdir, "R-OWN")
 	last := -1
 	for _, part := range []string{"R-OWN", "R-PROJECT"} {
 		at := strings.Index(got, part)

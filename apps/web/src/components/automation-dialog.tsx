@@ -280,7 +280,7 @@ export function AutomationDialog({
           </Field>
           {!bound ? (
             <div className="min-w-0 space-y-1">
-              <p className="text-sm font-medium">Workdir</p>
+              <p className="text-sm font-medium">Working directory</p>
               <Button
                 type="button"
                 className="w-full justify-start"

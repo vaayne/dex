@@ -28,7 +28,7 @@ type agentsMDReader struct {
 	ctx  context.Context
 	env  durableenv.ExecutionEnv
 	home string
-	// confine is the real project directory.
+	// confine is the real working directory.
 	confine  string
 	seen     map[string]bool
 	out      strings.Builder
@@ -47,7 +47,7 @@ func readAgentsMDEnv(ctx context.Context, env durableenv.ExecutionEnv, targetPat
 		return agentsMD{}
 	}
 	if !r.allowed(resolved) {
-		r.warnings = append(r.warnings, targetPath+": the file is outside the project directory and dex skips it")
+		r.warnings = append(r.warnings, targetPath+": the file is outside the working directory and dex skips it")
 		return agentsMD{warnings: r.warnings}
 	}
 	r.load(resolved, 0)
@@ -101,7 +101,7 @@ func (r *agentsMDReader) load(resolved string, depth int) {
 			}
 		case r.seen[target]:
 		case !r.allowed(target):
-			r.warnings = append(r.warnings, fmt.Sprintf("%s: the import @%s is outside the project directory and dex skips it", resolved, token))
+			r.warnings = append(r.warnings, fmt.Sprintf("%s: the import @%s is outside the working directory and dex skips it", resolved, token))
 		case depth >= agentsMDDepth:
 			r.warnings = append(r.warnings, fmt.Sprintf("%s: the import @%s is deeper than %d levels and dex skips it", resolved, token, agentsMDDepth))
 		default:
@@ -225,17 +225,17 @@ func maskCodeSpans(line string) string {
 }
 
 func (a *botExtensions) instructionsContext(ctx context.Context, cwd, own string) string {
-	project := a.agentsMDContext(ctx, cwd)
-	if project.text == "" {
+	workdir := a.agentsMDContext(ctx, cwd)
+	if workdir.text == "" {
 		return own
 	}
 	if own != "" {
 		own += "\n\n---\n\n"
 	}
-	return own + "AGENTS.md of the project (" + project.path + "):\n\n" + project.text
+	return own + "AGENTS.md of the working directory (" + workdir.path + "):\n\n" + workdir.text
 }
 
-// agentsMDContext reads the project file in the session's execution environment.
+// agentsMDContext reads the workdir file in the session's execution environment.
 func (a *botExtensions) agentsMDContext(ctx context.Context, cwd string) agentsMD {
 	if cwd == "" {
 		cwd = a.workspace

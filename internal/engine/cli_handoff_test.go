@@ -67,17 +67,17 @@ func TestUserCLIBindingStatusMatchesCLIHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	assertParity := func(label string, seenInput int64, needProject bool) {
+	assertParity := func(label string, seenInput int64, needWorkdir bool) {
 		t.Helper()
 		hist, err := bots.CLIHistory(ctx, ref, 0)
 		if err != nil {
 			t.Fatalf("%s CLIHistory: %v", label, err)
 		}
 		_, wantResumable := hist.Since(seenInput)
-		wantProject := hist.LastProject()
+		wantWorkdir := hist.LastWorkdir()
 		wantHasContext := hist.HasContext()
 
-		got, err := bots.CLIBindingStatus(ctx, ref, seenInput, needProject)
+		got, err := bots.CLIBindingStatus(ctx, ref, seenInput, needWorkdir)
 		if err != nil {
 			t.Fatalf("%s CLIBindingStatus: %v", label, err)
 		}
@@ -87,11 +87,11 @@ func TestUserCLIBindingStatusMatchesCLIHistory(t *testing.T) {
 		if got.HasContext != wantHasContext {
 			t.Fatalf("%s hasContext = %v, want %v", label, got.HasContext, wantHasContext)
 		}
-		if needProject && got.LastProject != wantProject {
-			t.Fatalf("%s lastProject = %q, want %q", label, got.LastProject, wantProject)
+		if needWorkdir && got.LastWorkdir != wantWorkdir {
+			t.Fatalf("%s lastWorkdir = %q, want %q", label, got.LastWorkdir, wantWorkdir)
 		}
-		if !needProject && got.LastProject != "" {
-			t.Fatalf("%s lastProject = %q, want empty when needProject=false", label, got.LastProject)
+		if !needWorkdir && got.LastWorkdir != "" {
+			t.Fatalf("%s lastWorkdir = %q, want empty when needWorkdir=false", label, got.LastWorkdir)
 		}
 	}
 
@@ -99,7 +99,7 @@ func TestUserCLIBindingStatusMatchesCLIHistory(t *testing.T) {
 	assertParity("empty", 0, true)
 	assertParity("empty-nonzero", 999, false)
 
-	// Append a CLI input with project, plus 200 non-CLI entries to exercise paging and early stop.
+	// Append a CLI input with workdir, plus 200 non-CLI entries to exercise paging and early stop.
 	appendEntry := func(d durable.EntryDraft) durable.EntryID {
 		t.Helper()
 		val, err := conv.Commit(ctx, func(tx durable.Tx) (any, error) {
@@ -124,7 +124,7 @@ func TestUserCLIBindingStatusMatchesCLIHistory(t *testing.T) {
 		Model: []ai.Message{ai.UserMessage{Content: ai.UserText("first cli question")}},
 	})
 	assertParity("after-first-cli", int64(firstCLI), true)
-	assertParity("after-first-cli-no-proj", int64(firstCLI), false)
+	assertParity("after-first-cli-no-workdir", int64(firstCLI), false)
 
 	var lastEntry durable.EntryID
 	for range 200 {

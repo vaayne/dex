@@ -17,7 +17,7 @@ import (
 
 func fakeProvider(inputSuffixes ...string) *ai.ModelsProvider {
 	defs := []aitest.ModelDefinition{}
-	for _, id := range []string{"echo", "context", "prompt", "direct", "direct-content", "shout", "clear-project", "bash", "memory", "section", "tool", "tool-report-fail", "spawn", "spawn-notify", "spawn-monitor", "spawn-quiet", "report-series", "think", "mixed", "files", "tool-retry", "tool-names", "all-tools"} {
+	for _, id := range []string{"echo", "context", "prompt", "direct", "direct-content", "shout", "clear-workdir", "bash", "memory", "section", "tool", "tool-report-fail", "spawn", "spawn-notify", "spawn-monitor", "spawn-quiet", "report-series", "think", "mixed", "files", "tool-retry", "tool-names", "all-tools"} {
 		defs = append(defs, aitest.ModelDefinition{ID: id, Reasoning: id == "think"})
 	}
 	defs = append(defs, aitest.ModelDefinition{ID: "section-small", ContextWindow: 36000},
@@ -92,7 +92,7 @@ func fakeProvider(inputSuffixes ...string) *ai.ModelsProvider {
 				level = "off"
 			}
 			return fakeText("think " + level + ": " + text), nil
-		case "clear-project":
+		case "clear-workdir":
 			if result, ok := last.(ai.ToolResultMessage); ok {
 				switch result.ToolName {
 				case "session_update":

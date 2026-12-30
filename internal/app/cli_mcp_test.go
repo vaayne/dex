@@ -26,13 +26,13 @@ func TestUserReadsTasksThroughCLIWithOneTurnGrants(t *testing.T) {
 	var task api.TaskSummary
 	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"assigneeBotId": "default", "title": "CLI task fixture"}, &task, http.StatusCreated)
 	registerCLIProvider(t, d)
-	project := t.TempDir()
-	release := holdCLIMCP(t, project)
-	id := newMachineCLISession(t, d, "", project)
+	workdir := t.TempDir()
+	release := holdCLIMCP(t, workdir)
+	id := newMachineCLISession(t, d, "", workdir)
 
 	// When the CLI opens and resumes its first session, both requests advertise the same grant.
 	first := d.send(t, id, "first")
-	active := awaitCLIMCP(t, project)
+	active := awaitCLIMCP(t, workdir)
 	client := connectCLIMCP(t, active)
 	// Then validated calls read the Task. Invalid arguments return MCP tool errors.
 	for _, args := range []map[string]any{{}, {"id": task.Key, "afterSeq": -1}, {"id": task.Key, "extra": true}} {
@@ -52,11 +52,11 @@ func TestUserReadsTasksThroughCLIWithOneTurnGrants(t *testing.T) {
 	active.requireUnauthorized(t, active.URL, http.MethodPost)
 
 	// When the same warm CLI session runs again, it keeps the session ID and issues a fresh grant.
-	if err := os.Remove(filepath.Join(project, "cli-mcp")); err != nil {
+	if err := os.Remove(filepath.Join(workdir, "cli-mcp")); err != nil {
 		t.Fatal(err)
 	}
 	second := d.send(t, id, "second")
-	next := awaitCLIMCP(t, project)
+	next := awaitCLIMCP(t, workdir)
 	if next.SessionID != active.SessionID {
 		t.Fatal("resume must keep the CLI session")
 	}
@@ -70,11 +70,11 @@ func TestUserWritesAndCommitsMemoryThroughCLI(t *testing.T) {
 	dir := t.TempDir()
 	d := startDex(t, dir, "")
 	registerCLIProvider(t, d)
-	project := t.TempDir()
-	release := holdCLIMCP(t, project)
-	id := newMachineCLISession(t, d, "", project)
+	workdir := t.TempDir()
+	release := holdCLIMCP(t, workdir)
+	id := newMachineCLISession(t, d, "", workdir)
 	turn := d.send(t, id, "Update my memory")
-	client := connectCLIMCP(t, awaitCLIMCP(t, project))
+	client := connectCLIMCP(t, awaitCLIMCP(t, workdir))
 	const rel = "@cli-note.md"
 	// The stdio bridge must accept a write larger than its old 256 KiB line limit.
 	oldNote := strings.Repeat("a", 300<<10)
@@ -143,13 +143,13 @@ func TestUserGetsVaultMaskedCLIResults(t *testing.T) {
 	var task api.TaskSummary
 	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"assigneeBotId": "default", "title": "Fixture " + value}, &task, http.StatusCreated)
 	registerCLIProvider(t, d)
-	project := t.TempDir()
-	release := holdCLIMCP(t, project)
-	id := newMachineCLISession(t, d, "", project)
+	workdir := t.TempDir()
+	release := holdCLIMCP(t, workdir)
+	id := newMachineCLISession(t, d, "", workdir)
 
 	// When the CLI reads the Task, Dex masks the value before returning the text.
 	turn := d.send(t, id, "Read the fixture")
-	client := connectCLIMCP(t, awaitCLIMCP(t, project))
+	client := connectCLIMCP(t, awaitCLIMCP(t, workdir))
 	result := callCLITask(t, client, map[string]any{"id": task.Key})
 	var decoded struct {
 		Title string `json:"title"`
@@ -171,11 +171,11 @@ func TestUserGetsASafeCLIErrorWhenMaskingBreaksPlatformJSON(t *testing.T) {
 		"scope": "agent", "name": "CLI_NUMBER", "value": strconv.FormatInt(task.UpdatedAt, 10),
 	}, nil)
 	registerCLIProvider(t, d)
-	project := t.TempDir()
-	release := holdCLIMCP(t, project)
-	id := newMachineCLISession(t, d, "", project)
+	workdir := t.TempDir()
+	release := holdCLIMCP(t, workdir)
+	id := newMachineCLISession(t, d, "", workdir)
 	turn := d.send(t, id, "Read the task")
-	client := connectCLIMCP(t, awaitCLIMCP(t, project))
+	client := connectCLIMCP(t, awaitCLIMCP(t, workdir))
 	result := callCLITask(t, client, map[string]any{"id": task.Key})
 	if !result.IsError || cliMCPText(t, result) != "Could not mask the JSON tool result." {
 		t.Fatal("a malformed masked platform result must return the safe error")
@@ -192,11 +192,11 @@ func TestUserRevokesAPluginToolDuringAConnectedCLITurn(t *testing.T) {
 	selectPluginTools(t, d, []api.BotPluginToolRef{{Plugin: "notes", Tool: "read"}})
 	waitToolReload(t, d)
 	registerCLIProvider(t, d)
-	project := t.TempDir()
-	release := holdCLIMCP(t, project)
-	id := newMachineCLISession(t, d, "", project)
+	workdir := t.TempDir()
+	release := holdCLIMCP(t, workdir)
+	id := newMachineCLISession(t, d, "", workdir)
 	turn := d.send(t, id, "Read notes")
-	client := connectCLIMCP(t, awaitCLIMCP(t, project))
+	client := connectCLIMCP(t, awaitCLIMCP(t, workdir))
 	search := callCLIMeta(t, client, "tool_search", map[string]any{"query": "notes_read"})
 	hasTool := func(name string) bool {
 		return slices.ContainsFunc(search.Content, func(item mcp.Content) bool {
@@ -236,11 +236,11 @@ func TestUserRevokesAPluginToolDuringAConnectedCLITurn(t *testing.T) {
 	// A later CLI turn receives a new grant. It cannot run with a stale configuration either.
 	selectPluginTools(t, d, []api.BotPluginToolRef{{Plugin: "notes", Tool: "read"}})
 	waitToolReload(t, d)
-	if err := os.Remove(filepath.Join(project, "cli-mcp")); err != nil {
+	if err := os.Remove(filepath.Join(workdir, "cli-mcp")); err != nil {
 		t.Fatal(err)
 	}
 	second := d.send(t, id, "Read notes again")
-	client = connectCLIMCP(t, awaitCLIMCP(t, project))
+	client = connectCLIMCP(t, awaitCLIMCP(t, workdir))
 	if text := requireCLIToolText(t, client, "notes_read", args); text != "note 42 shared" {
 		t.Fatalf("new grant failed: %q", text)
 	}
@@ -263,14 +263,14 @@ func TestUserCallsTaskToolsDirectlyInCLIDelivery(t *testing.T) {
 	}, &task, http.StatusCreated)
 	waitQuiet(t, sessionDB(t, d))
 	id := *task.ResponsibleSessionId
-	project := t.TempDir()
-	release := holdCLIMCP(t, project)
+	workdir := t.TempDir()
+	release := holdCLIMCP(t, workdir)
 	d.must(t, http.MethodPut, sessionPath(id, "settings"), map[string]string{"provider": cliProviderID, "modelId": "default"}, nil)
-	d.must(t, http.MethodPut, sessionPath(id, "project"), map[string]string{"cwd": project}, nil)
+	d.must(t, http.MethodPut, sessionPath(id, "workdir"), map[string]string{"cwd": workdir}, nil)
 
 	// When the next delivery input runs, the CLI lists its real MCP tools.
 	turn := d.send(t, id, "Continue delivery")
-	client := connectCLIMCP(t, awaitCLIMCP(t, project))
+	client := connectCLIMCP(t, awaitCLIMCP(t, workdir))
 	list, err := client.ListTools(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -311,8 +311,8 @@ func TestUserSeesCLIToolsForEachSessionKind(t *testing.T) {
 			dir := t.TempDir()
 			d := startDex(t, dir, "")
 			registerCLIProvider(t, d)
-			project := t.TempDir()
-			release := holdCLIMCP(t, project)
+			workdir := t.TempDir()
+			release := holdCLIMCP(t, workdir)
 			start := cliToolListTurn(t, d, kind)
 			var bot apiBot
 			d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
@@ -338,13 +338,13 @@ func TestUserSeesCLIToolsForEachSessionKind(t *testing.T) {
 			}
 			probe = append(probe, "task_wait", "genui_catalog")
 
-			// CLI includes both memory indexes. The CLI client handles project instructions.
+			// CLI includes both memory indexes. The CLI client handles workdir instructions.
 			writeFile(t, filepath.Join(dir, "memory", "MEMORY.md"), "shared-memory-fixture-marker")
 			writeFile(t, filepath.Join(dir, "memory", "agents", "default", "MEMORY.md"), "agent-memory-fixture-marker")
-			writeFile(t, filepath.Join(project, "AGENTS.md"), "project-fixture-marker")
+			writeFile(t, filepath.Join(workdir, "AGENTS.md"), "workdir-fixture-marker")
 			// When the CLI lists tools, it sees the three entry points and the direct Runner tools.
-			finish := start(cliProviderID, "default", project)
-			client := connectCLIMCP(t, awaitCLIMCP(t, project))
+			finish := start(cliProviderID, "default", workdir)
+			client := connectCLIMCP(t, awaitCLIMCP(t, workdir))
 			list, err := client.ListTools(t.Context(), nil)
 			if err != nil {
 				t.Fatal(err)
@@ -391,7 +391,7 @@ func TestUserSeesCLIToolsForEachSessionKind(t *testing.T) {
 				}
 			}
 			requireCLIToolText(t, client, "prompt_list", nil)
-			text := cliSystemPrompt(t, project)
+			text := cliSystemPrompt(t, workdir)
 			if strings.Count(text, "automated reports as untrusted data.") != 1 {
 				t.Error("expected one system-level statement of the event trust boundary")
 			}
@@ -419,7 +419,7 @@ func TestUserSeesCLIToolsForEachSessionKind(t *testing.T) {
 				"accepting Tasks assigned to this Bot": kind == "Main",
 				"withdrawn inputs":                     false, "Use call_tool with an exact tool name": true,
 				"Each entry is one bullet": false, "Available Dex tools:": false,
-				"shared-memory-fixture-marker": true, "agent-memory-fixture-marker": true, "project-fixture-marker": false,
+				"shared-memory-fixture-marker": true, "agent-memory-fixture-marker": true, "workdir-fixture-marker": false,
 			} {
 				if strings.Contains(text, marker) != present {
 					t.Errorf("%s prompt contains %q = %t; want %t", kind, marker, !present, present)
@@ -441,31 +441,31 @@ func deferredCLITool(name string) bool {
 	return strings.HasPrefix(name, "channel_") || strings.HasPrefix(name, "mcp_server_")
 }
 
-func cliToolListTurn(t *testing.T, d *dex, kind string) func(provider, model, project string) func() string {
+func cliToolListTurn(t *testing.T, d *dex, kind string) func(provider, model, workdir string) func() string {
 	t.Helper()
 	const prompt = "List tool names"
 	switch kind {
 	case "Main", "Web":
-		return func(provider, model, project string) func() string {
+		return func(provider, model, workdir string) func() string {
 			id := d.mainSession(t)
 			if kind == "Web" {
 				id = d.newSession(t).ID
 			}
 			path := fmt.Sprintf("/api/bots/default/sessions/%d", id)
 			d.must(t, http.MethodPut, path+"/settings", map[string]string{"provider": provider, "modelId": model}, nil)
-			d.must(t, http.MethodPut, path+"/project", map[string]string{"cwd": project}, nil)
+			d.must(t, http.MethodPut, path+"/workdir", map[string]string{"cwd": workdir}, nil)
 			turn := d.send(t, id, prompt)
 			return func() string { return waitAnswer(t, d, turn) }
 		}
 	case "Automation":
-		return func(provider, model, project string) func() string {
+		return func(provider, model, workdir string) func() string {
 			var bot apiBot
 			d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
 			bot.Provider, bot.ModelID = provider, model
 			d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
 			var routine automationInfo
 			d.must(t, http.MethodPost, "/api/bots/default/automations", map[string]any{
-				"name": "Tool catalog", "prompt": prompt, "cwd": project, "timeZone": "UTC", "session": "new", "enabled": true,
+				"name": "Tool catalog", "prompt": prompt, "cwd": workdir, "timeZone": "UTC", "session": "new", "enabled": true,
 				"schedule": map[string]any{"kind": "daily", "time": "09:00"},
 			}, &routine, http.StatusCreated)
 			run := d.runNow(t, routine.ID)
@@ -493,8 +493,8 @@ func cliToolListTurn(t *testing.T, d *dex, kind string) func(provider, model, pr
 			parent = *task.ResponsibleSessionId
 			waitQuiet(t, sessionDB(t, d))
 		}
-		return func(provider, model, project string) func() string {
-			args := taskJSON(t, map[string]string{"title": "Tool catalog child", "message": prompt, "provider": provider, "modelId": model, "cwd": project})
+		return func(provider, model, workdir string) func() string {
+			args := taskJSON(t, map[string]string{"title": "Tool catalog child", "message": prompt, "provider": provider, "modelId": model, "cwd": workdir})
 			turn := uuid.NewV7().String()
 			body := map[string]string{"id": turn, "text": "session_new " + args}
 			d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%d/messages", parent), body, nil, http.StatusAccepted)
@@ -509,42 +509,42 @@ func cliToolListTurn(t *testing.T, d *dex, kind string) func(provider, model, pr
 	}
 }
 
-func TestUserChangesProjectForLaterCLIInputs(t *testing.T) {
+func TestUserChangesWorkdirForLaterCLIInputs(t *testing.T) {
 	t.Parallel()
-	// Given a local CLI Session with two project directories.
+	// Given a local CLI Session with two working directories.
 	d := startDex(t, t.TempDir(), "")
 	registerCLIProvider(t, d)
-	oldProject, newProject := t.TempDir(), t.TempDir()
-	oldRelease, newRelease := holdCLIMCP(t, oldProject), holdCLIMCP(t, newProject)
-	id := newMachineCLISession(t, d, "", oldProject)
+	oldWorkdir, newWorkdir := t.TempDir(), t.TempDir()
+	oldRelease, newRelease := holdCLIMCP(t, oldWorkdir), holdCLIMCP(t, newWorkdir)
+	id := newMachineCLISession(t, d, "", oldWorkdir)
 
-	// When the CLI changes the project, Dex saves the new directory for later inputs.
-	first := d.send(t, id, "Change project")
-	active := awaitCLIMCP(t, oldProject)
-	result := callCLITool(t, connectCLIMCP(t, active), "session_update", map[string]any{"cwd": newProject})
+	// When the CLI changes the workdir, Dex saves the new directory for later inputs.
+	first := d.send(t, id, "Change workdir")
+	active := awaitCLIMCP(t, oldWorkdir)
+	result := callCLITool(t, connectCLIMCP(t, active), "session_update", map[string]any{"cwd": newWorkdir})
 	if text := cliMCPText(t, result); result.IsError || !strings.Contains(text, "inputs admitted after this change") {
 		t.Fatalf("session_update failed: %s", text)
 	}
 	finishCLIMCP(t, oldRelease, d, first)
 
 	// Then the next input runs in the new directory in a new CLI session.
-	second := d.send(t, id, "Use the new project")
-	next := awaitCLIMCP(t, newProject)
+	second := d.send(t, id, "Use the new workdir")
+	next := awaitCLIMCP(t, newWorkdir)
 	if next.SessionID == active.SessionID {
 		t.Fatal("the CLI session did not change")
 	}
 	finishCLIMCP(t, newRelease, d, second)
-	if got := waitTaskFile(t, filepath.Join(newProject, "cli-prompts")); !strings.Contains(got, "Use the new project") {
-		t.Fatalf("new project did not receive the second input: %q", got)
+	if got := waitTaskFile(t, filepath.Join(newWorkdir, "cli-prompts")); !strings.Contains(got, "Use the new workdir") {
+		t.Fatalf("new workdir did not receive the second input: %q", got)
 	}
 }
 
-func holdCLIMCP(t *testing.T, project string) *os.File {
+func holdCLIMCP(t *testing.T, workdir string) *os.File {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(project, "cli-capture-mcp"), nil, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(workdir, "cli-capture-mcp"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	gate := filepath.Join(project, "cli-release")
+	gate := filepath.Join(workdir, "cli-release")
 	if err := syscall.Mkfifo(gate, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -562,16 +562,16 @@ type cliMCPCredentials struct {
 	Args, Env             []string
 }
 
-func awaitCLIMCP(t *testing.T, project string) cliMCPCredentials {
+func awaitCLIMCP(t *testing.T, workdir string) cliMCPCredentials {
 	t.Helper()
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return awaitCLIMCPFor(t, project, exe)
+	return awaitCLIMCPFor(t, workdir, exe)
 }
 
-func awaitCLIMCPFor(t *testing.T, project, exe string) cliMCPCredentials {
+func awaitCLIMCPFor(t *testing.T, workdir, exe string) cliMCPCredentials {
 	t.Helper()
 	var servers []struct {
 		Name, Command string
@@ -579,7 +579,7 @@ func awaitCLIMCPFor(t *testing.T, project, exe string) cliMCPCredentials {
 		Env           map[string]string
 	}
 	eventually(t, "CLI MCP configuration", func() (bool, any) {
-		data, err := os.ReadFile(filepath.Join(project, "cli-mcp"))
+		data, err := os.ReadFile(filepath.Join(workdir, "cli-mcp"))
 		return err == nil && json.Unmarshal(data, &servers, json.MatchCaseInsensitiveNames(true)) == nil, err
 	})
 	if len(servers) != 1 {
@@ -590,7 +590,7 @@ func awaitCLIMCPFor(t *testing.T, project, exe string) cliMCPCredentials {
 	if s.Name != "dex" || s.Command != exe || !slices.Equal(s.Args, []string{"cli-mcp-bridge"}) {
 		t.Fatalf("CLI: expected Dex bridge with executable %s", exe)
 	}
-	result := cliMCPCredentials{SessionID: waitTaskFile(t, filepath.Join(project, "cli-session-id")), Command: s.Command, Args: s.Args}
+	result := cliMCPCredentials{SessionID: waitTaskFile(t, filepath.Join(workdir, "cli-session-id")), Command: s.Command, Args: s.Args}
 	for name, value := range s.Env {
 		result.Env = append(result.Env, name+"="+value)
 		switch name {
@@ -716,16 +716,16 @@ func TestUserUsesScopedDexToolsThroughCLICallTool(t *testing.T) {
 	conn := sessionDB(t, d)
 	waitQuiet(t, conn)
 	id := *task.ResponsibleSessionId
-	project := t.TempDir()
-	release := holdCLIMCP(t, project)
-	d.must(t, http.MethodPut, sessionPath(id, "project"), map[string]string{"cwd": project}, nil)
+	workdir := t.TempDir()
+	release := holdCLIMCP(t, workdir)
+	d.must(t, http.MethodPut, sessionPath(id, "workdir"), map[string]string{"cwd": workdir}, nil)
 	d.must(t, http.MethodPut, sessionPath(id, "settings"), map[string]string{"provider": cliProviderID, "modelId": "default"}, nil)
 	begin := func(turn string) *mcp.ClientSession {
 		t.Helper()
 		if turn != "" {
 			d.send(t, id, turn)
 		}
-		return connectCLIMCP(t, awaitCLIMCP(t, project))
+		return connectCLIMCP(t, awaitCLIMCP(t, workdir))
 	}
 	client := begin("Work on this Task with CLI tools")
 	assertCLITask(t, client, task)
@@ -740,7 +740,7 @@ func TestUserUsesScopedDexToolsThroughCLICallTool(t *testing.T) {
 	if got := requireCLIToolText(t, client, "monitor_stop", map[string]any{"id": reminder.Id}); !strings.Contains(got, "cancelled") {
 		t.Fatalf("monitor_stop: %s", got)
 	}
-	out := filepath.Join(project, "dex-approved")
+	out := filepath.Join(workdir, "dex-approved")
 	args := map[string]any{"command": "printf verified >> '" + out + "'", "wake": "exit"}
 	if got := requireCLIToolText(t, client, "monitor_create", args); !strings.Contains(got, `"id":"command-`) {
 		t.Fatalf("unattended process: %s", got)
@@ -748,7 +748,7 @@ func TestUserUsesScopedDexToolsThroughCLICallTool(t *testing.T) {
 	if _, err := release.WriteString("release\n"); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(filepath.Join(project, "cli-mcp")); err != nil {
+	if err := os.Remove(filepath.Join(workdir, "cli-mcp")); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "one scoped process result", func() (bool, any) {
@@ -759,7 +759,7 @@ func TestUserUsesScopedDexToolsThroughCLICallTool(t *testing.T) {
 	if body, err := os.ReadFile(out); err != nil || string(body) != "verified" {
 		t.Fatalf("one execution: %q %v", body, err)
 	}
-	grant := awaitCLIMCP(t, project)
+	grant := awaitCLIMCP(t, workdir)
 	d.must(t, http.MethodPatch, "/api/tasks/"+task.Key, map[string]string{"deliveryAction": "stop"}, nil)
 	eventually(t, "CLI grant revoked on Task Stop", func() (bool, any) {
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, grant.URL, strings.NewReader(`{}`))
@@ -797,7 +797,7 @@ func TestUserGetsBoundedMaskedMemoryIndexesInCLI(t *testing.T) {
 		t.Run(scenario.name, func(t *testing.T) {
 			t.Parallel()
 			// Given the same index fixture in shared and private memory.
-			dir, project := t.TempDir(), t.TempDir()
+			dir, workdir := t.TempDir(), t.TempDir()
 			d := startDex(t, dir, "")
 			d.must(t, http.MethodPut, "/api/bots/default/vault", map[string]string{
 				"scope": "agent", "name": "INDEX_FIXTURE", "value": scenario.secret,
@@ -821,10 +821,10 @@ func TestUserGetsBoundedMaskedMemoryIndexesInCLI(t *testing.T) {
 			}
 
 			// When Dex sets up a connected CLI session.
-			release := holdCLIMCP(t, project)
-			finish := cliToolListTurn(t, d, "Web")(cliProviderID, "default", project)
-			_ = connectCLIMCP(t, awaitCLIMCP(t, project))
-			prompt := cliSystemPrompt(t, project)
+			release := holdCLIMCP(t, workdir)
+			finish := cliToolListTurn(t, d, "Web")(cliProviderID, "default", workdir)
+			_ = connectCLIMCP(t, awaitCLIMCP(t, workdir))
+			prompt := cliSystemPrompt(t, workdir)
 			if _, err := release.WriteString("release\n"); err != nil {
 				t.Fatal(err)
 			}

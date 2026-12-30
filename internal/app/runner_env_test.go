@@ -343,7 +343,7 @@ func TestUserBotKeepsItsMachineAcrossAReconnect(t *testing.T) {
 // TestUserBotRecoversItsMachineAfterAnOfflineStart covers a restart of dex while the machine
 // is offline. The bot has no MCP server, so only the machine connection can start the recovery.
 func TestUserBotRecoversItsMachineAfterAnOfflineStart(t *testing.T) {
-	// Given a bot on an enrolled machine with a project skill there, and dex restarts while the machine is offline.
+	// Given a bot on an enrolled machine with a workdir skill there, and dex restarts while the machine is offline.
 	dataDir := t.TempDir()
 	first := startDexWith(t, app.Config{DataDir: dataDir})
 	m := enrollMachine(t, first)

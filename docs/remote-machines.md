@@ -131,7 +131,7 @@ The command does four things:
   `device.json` in the state directory with mode `0600`.
 - It starts the service. The machine comes online in Dex within a few seconds.
 
-4. In Dex, select **Test**. Then select the Runner and directory in **Change workdir** for one Bot, and send a
+4. In Dex, select **Test**. Then select the Runner and directory in **Session location** for a Session, and send a
    request that runs `uname -sm`.
 
 If the service does not start, run `dex-agent status` as that account, then
@@ -148,7 +148,7 @@ The event shows the elapsed time and does not include either path.
 
 The machine runs as the account that ran the command, so its tools are the tools of that
 account: its `PATH`, the CLIs it installed, its logins for `gh`, `git`, and the cloud, and its
-project directories. Nothing needs a second install or a second login for that account.
+working directories. Nothing needs a second install or a second login for that account.
 
 All work sent to a runner uses the permissions of that account. This includes access to its
 files and credentials, such as `~/.ssh` and cloud logins. Separate Bot workspaces do not

@@ -155,7 +155,7 @@ func (m *memoryRepo) Extension(botID string, cliTools CLITools, secrets vault.Sn
 				}
 				return m.loadCLIMemory(owner, "MEMORY.md", secrets)
 			}
-			if _, isCLI := CLIProjectForTool(ctx); isCLI {
+			if _, isCLI := CLIWorkdirForTool(ctx); isCLI {
 				return m.loadCLIMemory(botID, rel, secrets)
 			}
 			return loadMemory(filepath.Join(m.Dir, filepath.FromSlash(rel)))

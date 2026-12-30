@@ -1309,11 +1309,13 @@ const TranscriptItem = memo(function TranscriptItem({
       // Provider groups prefix the saved CLI warning with the member ID.
       // Show the action even when diagnostics are collapsed or the model changed.
       if (
-        item.reason.endsWith("CLI prompt outcome is unknown. Check the project before sending a new message.")
+        item.reason.endsWith(
+          "CLI prompt outcome is unknown. Check the working directory before sending a new message.",
+        )
       )
         return (
           <p role="alert" className="dex-rail py-2.5 pr-3 text-sm text-red dex-touch:text-dex-body">
-            CLI result unknown. Check the project before sending a new message.
+            CLI result unknown. Check the working directory before sending a new message.
           </p>
         );
 

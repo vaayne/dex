@@ -45,12 +45,12 @@ func TestUserUsesTheSameEventMonitorThroughAPIAndCLI(t *testing.T) {
 			}
 			if mode == "CLI" {
 				registerCLIProvider(t, d)
-				project := t.TempDir()
-				release := holdCLIMCP(t, project)
-				d.must(t, http.MethodPut, sessionPath(id, "project"), map[string]string{"cwd": project}, nil)
+				workdir := t.TempDir()
+				release := holdCLIMCP(t, workdir)
+				d.must(t, http.MethodPut, sessionPath(id, "workdir"), map[string]string{"cwd": workdir}, nil)
 				d.must(t, http.MethodPut, sessionPath(id, "settings"), map[string]string{"provider": cliProviderID, "modelId": "default"}, nil)
 				d.send(t, id, "Observe CI")
-				client := connectCLIMCP(t, awaitCLIMCP(t, project))
+				client := connectCLIMCP(t, awaitCLIMCP(t, workdir))
 				t.Cleanup(func() { _, _ = release.WriteString("release\n") })
 				call = func(name string, args map[string]any) string {
 					return cliMCPText(t, callCLITool(t, client, name, args))

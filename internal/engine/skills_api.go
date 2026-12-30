@@ -235,7 +235,7 @@ func (a *Bots) GetBotSkill(ctx context.Context, botID, name, scopeFilter, file s
 	if name == "" {
 		return SkillDetail{}, ErrInvalidInput
 	}
-	if scopeFilter != "" && scopeFilter != "dex" && scopeFilter != "agent" && scopeFilter != "project" {
+	if scopeFilter != "" && scopeFilter != "dex" && scopeFilter != "agent" && scopeFilter != "workdir" {
 		return SkillDetail{}, ErrInvalidInput
 	}
 	sharedLevel := a.sharedSkillLevel()
@@ -296,14 +296,14 @@ func (a *Bots) GetBotSkill(ctx context.Context, botID, name, scopeFilter, file s
 			Truncated:   truncated,
 		}, nil
 	}
-	// Resolve the effective winning skill for this Bot (project > agent > dex).
-	if scopeFilter == "" || scopeFilter == "project" {
-		if detail, found, projErr := a.getProjectSkill(ctx, botID, name, hasShared || hasBot, hasShared, file); projErr != nil {
-			return SkillDetail{}, projErr
+	// Resolve the effective winning skill for this Bot (workdir > agent > dex).
+	if scopeFilter == "" || scopeFilter == "workdir" {
+		if detail, found, workdirErr := a.getWorkdirSkill(ctx, botID, name, hasShared || hasBot, hasShared, file); workdirErr != nil {
+			return SkillDetail{}, workdirErr
 		} else if found {
 			return detail, nil
 		}
-		if scopeFilter == "project" {
+		if scopeFilter == "workdir" {
 			return SkillDetail{}, fmt.Errorf("skill not found: %w", os.ErrNotExist)
 		}
 	}
@@ -352,7 +352,7 @@ func (a *Bots) GetBotSkill(ctx context.Context, botID, name, scopeFilter, file s
 	return SkillDetail{}, fmt.Errorf("skill not found: %w", os.ErrNotExist)
 }
 
-func (a *Bots) getProjectSkill(ctx context.Context, botID, name string, overrides, hasShared bool, file string) (SkillDetail, bool, error) {
+func (a *Bots) getWorkdirSkill(ctx context.Context, botID, name string, overrides, hasShared bool, file string) (SkillDetail, bool, error) {
 	active := cmp.Or(strings.TrimSpace(file), "SKILL.md")
 	if active != "SKILL.md" {
 		return SkillDetail{}, false, nil
@@ -363,7 +363,7 @@ func (a *Bots) getProjectSkill(ctx context.Context, botID, name string, override
 	}
 	var target *SkillInfo
 	for i := range info.Skills {
-		if info.Skills[i].Name == name && info.Skills[i].Scope == "project" {
+		if info.Skills[i].Name == name && info.Skills[i].Scope == "workdir" {
 			target = &info.Skills[i]
 			break
 		}
@@ -374,7 +374,7 @@ func (a *Bots) getProjectSkill(ctx context.Context, botID, name string, override
 	var content string
 	err = a.withRunner(ctx, botID, "", func(h runner.Handle) error {
 		if h.Kind() == runner.KindLocal {
-			data, readErr := os.ReadFile(target.Path) //nolint:gosec // Discovered project SKILL.md under the Bot workspace.
+			data, readErr := os.ReadFile(target.Path) //nolint:gosec // Discovered workdir SKILL.md under the Bot workspace.
 			if readErr != nil {
 				return readErr
 			}
@@ -407,7 +407,7 @@ func (a *Bots) getProjectSkill(ctx context.Context, botID, name string, override
 	return SkillDetail{
 		Name:        target.Name,
 		Description: target.Description,
-		Scope:       "project",
+		Scope:       "workdir",
 		DirName:     path.Base(path.Dir(filepath.ToSlash(target.Path))),
 		Path:        target.Path,
 		Overrides:   overrides,

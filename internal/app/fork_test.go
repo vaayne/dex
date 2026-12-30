@@ -81,12 +81,12 @@ func TestUserForkReplayCreatesOneSession(t *testing.T) {
 
 func TestUserForksSession(t *testing.T) {
 	t.Parallel()
-	// Given a session with its own model, thinking level and project, and two answers.
+	// Given a session with its own model, thinking level and workdir, and two answers.
 	d := startDex(t, t.TempDir(), "")
 	d.setModel(t, "echo")
 	src := d.newSession(t).ID
-	project := t.TempDir()
-	d.must(t, http.MethodPut, projectURL(src), map[string]string{"cwd": project}, nil)
+	workdir := t.TempDir()
+	d.must(t, http.MethodPut, workdirURL(src), map[string]string{"cwd": workdir}, nil)
 	d.must(t, http.MethodPut, sessionPath(src, "settings"), map[string]string{"provider": "faux", "modelId": "context", "thinkingLevel": "high"}, nil)
 	w := d.watch(t, src)
 	d.send(t, src, "one")
@@ -102,7 +102,7 @@ func TestUserForksSession(t *testing.T) {
 	fork := d.fork(t, src, first.EntryID, false)
 
 	// Then the fork is a new listed Session with the source's settings, and it does not run.
-	if fork.ForkedFrom == nil || fork.ForkedFrom.ID != src || fork.ForkedFrom.Main || fork.Cwd != project ||
+	if fork.ForkedFrom == nil || fork.ForkedFrom.ID != src || fork.ForkedFrom.Main || fork.Cwd != workdir ||
 		fork.Settings.ModelID != "context" || fork.Settings.ThinkingLevel != "high" || fork.Busy {
 		t.Fatalf("fork = %+v", fork)
 	}
@@ -133,7 +133,7 @@ func TestUserForksSession(t *testing.T) {
 
 	// When the user edits the first message in a new session, then the session is empty but keeps the settings.
 	empty := d.fork(t, src, opening.EntryID, true)
-	if empty.ForkedFrom == nil || empty.Cwd != project || empty.Settings.ModelID != "context" {
+	if empty.ForkedFrom == nil || empty.Cwd != workdir || empty.Settings.ModelID != "context" {
 		t.Fatalf("empty fork = %+v", empty)
 	}
 	if !slices.ContainsFunc(d.sessions(t), func(c sessionListItem) bool { return c.ID == empty.ID }) {
