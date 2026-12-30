@@ -253,6 +253,23 @@ test("phone Projects stops restoring a clamped position after scrolling", async 
   await expect(search).toHaveValue("Rotate");
   expect(await position()).toBeLessThan(landscape!);
   expect(await position()).toBeGreaterThan(0);
+  // Rotation can grow the viewport before the native tab bar reduces it.
+  const portrait = await position();
+  await browser.setViewport({ width: 390, height: 900 });
+  await expect.poll(position).toBeLessThan(portrait!);
+  await browser.setViewport({ width: 390, height: 844 });
+  await expect.poll(position).toBe(portrait);
+  await browser.setViewport({ width: 390, height: 780 });
+  await expect.poll(position).toBeGreaterThan(portrait!);
+  await expect
+    .poll(() =>
+      browser.evaluate((selector) => {
+        const scroller = document.querySelector(selector)!.parentElement!.parentElement!;
+
+        return scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+      }, pane),
+    )
+    .toBeLessThanOrEqual(1);
   await browser.evaluate(
     (selector) => document.querySelector(selector)?.parentElement?.parentElement?.scrollTo(0, 0),
     pane,
@@ -263,4 +280,84 @@ test("phone Projects stops restoring a clamped position after scrolling", async 
     () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
   );
   expect(await position()).toBe(0);
+});
+
+test("phone Board header Back preserves search text that looks like JSON", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  const { client, navigate } = await openPhone({ app, browser });
+
+  const { data: project } = await createProject({
+    client,
+    body: { name: "Header filters" },
+    throwOnError: true,
+  });
+
+  const title = "probe 311 true";
+
+  const { data: task } = await createTask({
+    client,
+    body: { title, status: "ready", assigneeBotId: "default", projectId: project.id },
+    throwOnError: true,
+  });
+
+  await navigate("/board?project=" + project.id);
+  const bot = screen.getByLabel("Filter Board by Bot");
+  await bot.selectOption({ value: "default" });
+  const query = screen.getByLabel("Search tasks", { exact: true });
+
+  const checkBack = async (term: string) => {
+    await query.fill(term);
+    await expect.poll(async () => new URL(await browser.url()).searchParams.get("q")).toContain(term);
+    const href = await browser.url();
+    await screen.getByText(title, { exact: true }).tap();
+    await expect(browser).toHaveURL("/board/" + task.key);
+    await screen.getByRole("link", "Back to Board", { exact: true }).tap();
+    await expect(query).toHaveValue(term);
+    await expect(bot).toHaveValue("default");
+    await expect(screen.getByLabel("Filter by project")).toHaveValue(project.id);
+    await expect(browser).toHaveURL(href);
+    await screen.getByText(title, { exact: true }).waitFor();
+  };
+
+  await checkBack("probe");
+  await checkBack("311");
+  await checkBack("true");
+});
+
+test("phone task shortcut from Chat does not inherit another Board project", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  const { client, navigate, back } = await openPhone({ app, browser });
+
+  const { data: first } = await createProject({
+    client,
+    body: { name: "Previous Board" },
+    throwOnError: true,
+  });
+
+  const { data: second } = await createProject({
+    client,
+    body: { name: "Shortcut Board" },
+    throwOnError: true,
+  });
+
+  const { data: task } = await createTask({
+    client,
+    body: { title: "Shortcut probe", status: "ready", assigneeBotId: "default", projectId: second.id },
+    throwOnError: true,
+  });
+
+  await navigate("/board?project=" + first.id);
+  await expect(screen.getByLabel("Filter by project")).toHaveValue(first.id);
+  await navigate("/b/default");
+  await screen.getByRole("button", "More", { exact: true }).waitFor();
+  await browser.keyboard.press("Meta+Alt+1");
+  await expect(browser).toHaveURL("/board/" + task.key);
+  await back();
+  await expect(browser).toHaveURL("/board");
 });

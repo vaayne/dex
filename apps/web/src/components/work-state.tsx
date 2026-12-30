@@ -75,16 +75,18 @@ export function usePhoneListScroll(key?: string) {
     const top = saved.get(key) ?? 0;
     pane.scrollTop = top;
 
-    // A shorter list can leave the target out of reach. Yield to the first
-    // scroll away from the position we actually applied.
     let applied = pane.scrollTop;
 
+    // While restoration is pending we are at the bottom. Layout can clamp the
+    // offset or move it down again. Yield when the user scrolls up from it.
+    const moved = () => pane.scrollTop < Math.min(applied, pane.scrollHeight - pane.clientHeight) - 1;
+
     const onScroll = () => {
-      if (pane.scrollTop !== applied) stop();
+      if (moved()) stop();
     };
 
     const observer = new ResizeObserver(() => {
-      if (pane.scrollTop !== applied) return stop();
+      if (moved()) return stop();
       pane.scrollTop = top;
       applied = pane.scrollTop;
 

@@ -232,7 +232,17 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   const projectSession = location.state.phoneProjectSession;
   const fromProjects = phoneHost && projectSession && path === "/b/coordinator/s/" + projectSession;
   const chat = /^\/b\/[^/]+(?:\/s\/\d+)?\/?$/.test(path);
-  const phoneRoot = fromProjects ? "/projects" : phoneChats && !chat ? lastTab : undefined;
+  const boardRoot = /^\/board\/?$/.test(path);
+  const taskDetail = !boardRoot && path.startsWith("/board/");
+  // A task shortcut from Chat has no Board origin, even if Board was the last tab.
+  const [taskSource, setTaskSource] = useState<string>();
+  const sourceBoard = phoneChats && boardRoot ? tabHref : undefined;
+
+  if (!taskDetail && sourceBoard !== taskSource) setTaskSource(sourceBoard);
+
+  const tabParent = taskDetail ? taskSource : lastTab;
+  const phoneRoot = fromProjects ? "/projects" : phoneChats && !chat ? tabParent : undefined;
+
   // Filters and version changes must not replace the Artifacts entry point.
   const [artifactSource, setArtifactSource] = useState<string>();
 
@@ -242,18 +252,16 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
     if (source !== artifactSource) setArtifactSource(source);
   }
 
-  const boardRoot = /^\/board\/?$/.test(path);
-
   const boardAttentionInWeb = boardRoot || (chat && !phone && (dockedBoard || !desktop));
   useEffect(() => {
     if (phoneHost && boardRoot) boardHref.current = tabHref;
   }, [phoneHost, boardRoot, tabHref]);
   const navAttention = boardAttentionInWeb ? 0 : attentionCount;
 
-  const taskReturn = path.startsWith("/board/") ? work.drawerReturn : null;
+  const taskReturn = taskDetail ? work.drawerReturn : null;
   const parentHref = taskReturn ?? mobileParentRoute(path, searchStr, phoneRoot, artifactSource);
 
-  const clearDrawerAfterNavigation = useEffectEvent((href: string, taskDetail: boolean) => {
+  const clearDrawerAfterNavigation = useEffectEvent((href: string) => {
     if (work.drawerReturn && !taskDetail && href !== work.drawerReturn) {
       work.setDrawerReturn(null);
       work.setDrawer(false);
@@ -261,8 +269,8 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   });
 
   useEffect(() => {
-    clearDrawerAfterNavigation(path + searchStr, !boardRoot && path.startsWith("/board/"));
-  }, [path, searchStr, boardRoot]);
+    clearDrawerAfterNavigation(path + searchStr);
+  }, [path, searchStr]);
 
   const shown = useRef(path);
   // The drawer closes when the page changes.
