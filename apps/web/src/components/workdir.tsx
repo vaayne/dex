@@ -14,7 +14,7 @@ import { PopoverTitle } from "./ui/popover";
 
 type RunnerChoice = { id: string; name: string; status?: string };
 
-function runnerName(id: string, list: RunnerChoice[]): string {
+export function runnerName(id: string, list: RunnerChoice[]): string {
   if (!id || id === "local") return "Local";
 
   return list.find((env) => env.id === id)?.name ?? id;

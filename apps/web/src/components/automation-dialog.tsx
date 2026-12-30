@@ -1,5 +1,5 @@
 import { playHaptic } from "../lib/native-host";
-import { WorkdirDialog } from "./workdir";
+import { runnerName, WorkdirDialog } from "./workdir";
 import { ProjectSelect } from "./project-nav";
 import { useBotId } from "../lib/bot-scope";
 import { useEffect, useId, useMemo, useState } from "react";
@@ -10,6 +10,8 @@ import {
   getNotificationTargetsOptions,
   getBotOptions,
   listAutomationTargetsOptions,
+  listProjectsOptions,
+  listBotRunnersOptions,
   updateAutomationMutation,
 } from "../api/generated/@tanstack/react-query.gen";
 import { previewSchedule } from "../api/generated/sdk.gen";
@@ -79,6 +81,14 @@ export function AutomationDialog({
 
   const targets = useQuery(getNotificationTargetsOptions({ path: { botId } }));
   const bound = session === "session";
+
+  const projects = useQuery({ ...listProjectsOptions(), enabled: !!projectId });
+  const project = projects.data?.projects.find((item) => item.id === projectId);
+  const projectWorkdir = project?.workdir;
+  const runners = useQuery({ ...listBotRunnersOptions({ path: { botId } }), enabled: !bound });
+  const effectiveRunner = runnerId || projectWorkdir?.runnerId || "local";
+  const effectivePath = cwd || (!runnerId && projectWorkdir?.path) || "Bot workspace";
+  const locationReady = !projectId || !!project;
 
   const sessions = useQuery({
     ...listAutomationTargetsOptions({ path: { botId } }),
@@ -231,10 +241,12 @@ export function AutomationDialog({
             </Field>
           ) : null}
           <ProjectSelect
-            disabled={!!existing}
+            disabled={!!existing || !!initialProject}
             value={projectId}
             onChange={(value) => {
               setProjectId(value);
+              setRunnerId("");
+              setCwd("");
               setTargetId(0);
             }}
           />
@@ -268,28 +280,26 @@ export function AutomationDialog({
                 type="button"
                 className="w-full justify-start"
                 variant="outline"
-                disabled={!owner.data}
+                disabled={!owner.data || !locationReady}
                 aria-label="Automation location"
                 onClick={() => setEditingLocation(true)}
               >
                 <span className="truncate">
-                  {!runnerId && projectId && !cwd ? (
-                    "Project default"
-                  ) : (
-                    <>
-                      {runnerId || "Local"} · {cwd || "Bot workspace"}
-                    </>
-                  )}
+                  {locationReady
+                    ? `${runnerName(effectiveRunner, runners.data?.runners ?? [])} · ${effectivePath}`
+                    : "Project location unavailable"}
                 </span>
               </Button>
-              {editingLocation && owner.data ? (
+              {editingLocation && owner.data && locationReady ? (
                 <WorkdirDialog
+                  key={projectWorkdir?.runnerId}
                   mode="automation"
+                  projectWorkdir={projectWorkdir}
                   providerId={owner.data.provider}
                   botId={botId}
                   workdir={{ runnerId, path: cwd }}
                   onSave={async (next) => {
-                    setRunnerId(next.runnerId);
+                    setRunnerId(next.runnerId || (next.path ? projectWorkdir?.runnerId || "local" : ""));
                     setCwd(next.path);
                   }}
                   onClose={() => setEditingLocation(false)}
