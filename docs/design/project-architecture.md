@@ -16,40 +16,35 @@
 Use the Bot with ID `default` that [startup](../../internal/app/app.go)
 already creates. Coordinator is its product role. Identify it by ID even
 if the Owner changed its name. Keep its existing name, model, instructions,
-credentials, Main history and Channel bindings on upgrade. Show its role
-in the sidebar. Create no Bot per Project.
+credentials, Main history and Channel bindings on upgrade. Use the
+[Project schema](project-schema.md) for permanent identities, lookup
+keys and the upgrade path.
 
 ## Resolve Main
 
-A **Project** has a stable ID, a name and optional instructions, references
-and default workdir. A **Session** belongs to one Bot. It can also have
-one Project. The Project stays fixed for the life of that Session.
+Resolve the destination in control. First validate the Bot and Project.
+Open the [existing Session](../dev/sessions.md) by its stable key.
+Concurrent opens must resolve to the same Session.
 
-| Destination              | Session owner | Stable lookup                                              |
-| ------------------------ | ------------- | ---------------------------------------------------------- |
-| Direct chat with any Bot | Selected Bot  | Existing Bot ID and channel key `main`                     |
-| Project chat             | Coordinator   | Built-in Bot ID and a distinct key derived from Project ID |
+- Personal reuses Coordinator's existing Main. Both paths must share
+  the transcript, draft, unread state and stream subscription.
+- Every other Project uses its own Main under Coordinator. The Project
+  ID selects the conversation even if names match.
+- A direct chat with a specialist uses that Bot's Main. New work there
+  belongs to Personal. The Bot's direct transcript stays separate from
+  Personal Main and from its Task Sessions.
 
-Use the [existing Session lookup](../dev/sessions.md) and its uniqueness
-constraint. For example, reserve `project:<id>` as an internal key. Resolve
-it in control after validating the Project. Concurrent opens must return
-the same Session. A child or Task Session with the same Project has its
-own key and cannot satisfy this lookup.
+Return the actual Bot and Session IDs to the existing message, history
+and stream paths. A Session has exactly one Project. Carry it across
+child dispatch, forks, retries and artifact publication. Validate the
+stored reference on every input. Never infer it from the active page.
 
-Carry one optional `projectId` on Sessions, Tasks and Automations.
-Bind it when the work starts. Derive it from the parent for child
-Sessions and from the Task for delivery. Do not accept a conflicting
-Project on a follow-up. A direct Bot Main has no Project.
-
-Return the actual Bot ID and Session ID to the existing message, history
-and stream paths. Keep each Project's draft and execution context separate.
-Use the stored Project on each input. A sidebar selection, a Bot name
-or a directory must never decide where a pending reply goes.
-
-Keep the [Task permission check](../../internal/task/acl.go)
-for an Assignee's Bot Main. Giving a Project its own conversation must
-never grant that Session the authority of the Bot's `main` channel.
-This also applies when Coordinator takes the Task itself.
+Keep the [Task permission check](../../internal/task/acl.go). Only a
+Bot's actual `main` channel can exercise its Assignee privileges.
+Personal Main can review a Task assigned to Coordinator. Cherry Main
+cannot, even though Coordinator runs both. A wake in Coder Main for a
+Cherry Task still refers to that Cherry Task. It does not change the
+Project of Coder's direct chat or relabel the Task as Personal.
 
 ## One Task from request to review
 
@@ -82,7 +77,9 @@ Coordinator can read Task state to summarize progress in the Project
 conversation. Derive each card from the saved Task ID and Project ID.
 Check the Task revision and delivery generation before applying a change.
 Refresh the Task after a reconnect. A stale card cannot act on a different
-delivery. Tasks without a Project keep the current Bot and Board behavior.
+delivery. For Tasks from direct Bot chat, keep the original card there.
+Show the same record in Personal's Task list. Do not copy the transcript
+into Personal Main.
 
 ## Context and access
 
@@ -108,13 +105,14 @@ delivery. Tasks without a Project keep the current Bot and Board behavior.
 
 ## Existing work and recovery
 
-- **Upgrade.** Start existing Sessions, Tasks and Automations without a
-  Project. Preserve directory fields and old links. Renaming a Project
-  changes labels only. Editing a default workdir cannot move active work.
-- **Schedules.** Keep each Automation on one Bot. If it has a Project,
-  its runs inherit that Project. For a bound Session check both Bot and
-  Project at save time and [before dispatch](../dev/automations.md#schedule-and-target).
-  Skip an incompatible run with a reason. Preserve prior run history.
+- **Upgrade.** Assign existing Sessions, Tasks and Automations to
+  Personal. Read legacy Artifact manifests as Personal. Preserve IDs,
+  directory settings, links and history. A Project rename changes labels
+  only. A new workdir default cannot move active work.
+- **Schedules.** Resolve the Bot and Project from the saved Automation.
+  Check both on a bound Session at save time and
+  [before dispatch](../dev/automations.md#schedule-and-target). Skip
+  incompatible runs with a reason. Keep Bot tool permissions unchanged.
 - **Stop and reassign.** Use the [current delivery rules](../dev/tasks.md#session-admission-and-access).
   Invalidate the old generation. Preserve Project, Task key and Timeline.
   A previous Assignee cannot submit a late result. Coordinator still runs
@@ -136,10 +134,14 @@ delivery. Tasks without a Project keep the current Bot and Board behavior.
    parent, no Task and no new chat destination.
 4. Request changes from the Cherry card. Verify the same delivery resumes
    and Dex is unchanged. Accept via Board. Confirm Cherry reflects
-   `done`. Verify Project Main cannot call the Assignee-only action.
+   `done`. Verify Cherry Main cannot call the Assignee-only action.
 5. Stop or reassign a Task, restart and replay an old result. Verify no
    duplicate delivery and no stale acceptance. Remove access to a required
    location and verify the next attempt stops.
 6. Open an existing Bot Main, historical Session and schedule. Confirm
    their original links and workdirs still work. Verify a schedule bound
    to the wrong Project cannot run.
+7. Compare Personal with the old Coordinator URL. Both open the same
+   Main. Ask Coder directly for a file and check Personal. Publish a
+   Cherry file from Coder and a second Version from Designer. Verify
+   both Versions appear under Cherry with the correct publishers.

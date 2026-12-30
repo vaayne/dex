@@ -129,9 +129,9 @@ See [Tasks](tasks.md) for Task access control and Event routing, and
 [Sessions](sessions.md#internal-delegation) for child delegation.
 
 The [proposed Project architecture](../design/project-architecture.md)
-reuses the built-in Bot, Session queue and Task lifecycle. It adds a
-separate Main conversation for each Project. The Assignee's Bot Main
-keeps its review authority.
+uses the built-in Bot's Main for Personal and one Main for each other
+Project. The [storage proposal](../design/project-schema.md) assigns work
+to Projects and keeps file provenance in the existing Artifact store.
 
 ## Agent loop and extensions
 

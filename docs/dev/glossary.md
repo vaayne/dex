@@ -38,11 +38,12 @@ storage, and execution boundaries.
 
 ### Proposed terms for Projects
 
-The [Project design](../design/projects.md#bot-and-project) gives the
-built-in Bot the role of **Coordinator**. Each **Project** has a stable
-identity and one **Project Main** run by Coordinator. Each Bot keeps its
-own Main for direct chat. The **Assignee** still owns Task delivery.
-Use **workdir** for a Runner and its directory in that proposal.
+In the [proposed model](../design/projects.md#bot-and-project),
+**Coordinator** is the built-in Bot and **Personal** is the default
+Project. They share one Main. Coordinator runs a separate Main for
+each other Project. Each specialist keeps its own Main. Every Task,
+Automation and Artifact has one Project. Use **workdir** for a Runner
+and its directory in this model.
 
 ## Views and navigation
 

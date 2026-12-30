@@ -11,33 +11,53 @@ follow both fixes without selecting Sessions or copying Coder's process.
 
 - [Desktop sidebar, conversations and components](project-navigation.md)
 - [System boundaries, Task sequence and acceptance checks](project-architecture.md)
+- [Database schema, Artifact metadata and upgrade](project-schema.md)
 
 ## Bot and Project
 
-A **Bot** defines how to work. A **Project** defines what the work is for.
-A **Main Session** is the one conversation the Owner returns to for that
-Bot or Project. These examples use the same chat controls.
+A **Project** groups work. A **Bot** supplies the methods and tools for
+that work. The **Owner** is the person who operates Dex.
 
-| Open        | Who answers        | Which conversation resumes           |
-| ----------- | ------------------ | ------------------------------------ |
-| Coordinator | The built-in Bot   | Its own Main for general work        |
-| Cherry      | Coordinator        | Cherry's Main with Cherry context    |
-| Coder       | The specialist Bot | Coder's own Main for direct requests |
+Dex starts with two permanent records. **Personal** is the default
+Project. **Coordinator** is the [built-in Bot](../dev/bots.md#bots-and-http-api)
+that runs every Project's Main Session. Personal Main and Coordinator
+Main are the same conversation. With a model configured, a new Owner
+can start there immediately.
 
-**Coordinator** is the built-in Bot responsible for every Project. Use the
-[existing default Bot](../dev/bots.md#bots-and-http-api). Set up its model
-once. With that model available, the Owner can start work without a custom
-Bot. Coordinator can answer, do the work itself or ask another Bot for help.
+| Open     | Conversation                          | Project for new work |
+| -------- | ------------------------------------- | -------------------- |
+| Personal | Coordinator's existing Main           | Personal             |
+| Cherry   | Cherry's own Main, run by Coordinator | Cherry               |
+| Coder    | Coder's own Main                      | Personal             |
 
-Create a **Project** with a name. Add instructions, reference material or
-a workdir when useful. Dex supplies Coordinator and resolves the Project's
-Main on first use. The Project has its own history and memory. The Project
-uses Coordinator's settings. There is no separate model or lead to select.
+Create a Project with a name. Add instructions, reference material or
+a workdir when useful. Each Project has separate history and memory.
+All Projects use Coordinator's configuration. There is no separate
+model or lead to select.
 
-Create a **Bot** to reuse a method. For example, Coder holds the development
-instructions, model, skills and tool settings. Change this configuration
-once for all future work that uses Coder. Creating Coder requires no Project.
-A Project can use Coder without a membership step.
+Create a Bot to reuse a method. Define Coder's development process,
+model, skills and tool settings once. Any Project can assign work to
+Coder. A direct chat with Coder and an assignment from Cherry use
+different Sessions.
+
+## Where work belongs
+
+Every Task, Automation and Artifact belongs to exactly one Project.
+Work inherits its Project from the request. A direct request to a Bot
+uses Personal. A request from Cherry stays in Cherry even if the Owner
+switches to a different conversation.
+
+| Item       | What the Project keeps        | What the Bot does                                               |
+| ---------- | ----------------------------- | --------------------------------------------------------------- |
+| Task       | Goal, Timeline and result     | The Assignee delivers the work. Reassignment keeps the Project. |
+| Automation | Schedule and run history      | One Bot runs the schedule in that Project.                      |
+| Artifact   | The file and all its Versions | Each Version records its publisher and source Session.          |
+
+For example, a Cherry Automation can publish a report directly or open
+a Task for Coder. Both stay in Cherry. If Designer adds a second Version
+of that report, the report still belongs to Cherry. The first Version
+still credits the original Bot. An Artifact can also come directly from
+a conversation.
 
 ## How Coordinator handles a request
 
@@ -85,9 +105,9 @@ Seeing progress in a Project gives Coordinator no extra authority.
 - **Project and location.** A workdir pairs a Runner with a directory.
   Changing the workdir keeps the Project. A Project can have no repository.
   Existing directory selections remain paths.
-- **Project and schedule.** Each [Automation](../dev/automations.md#schedule-and-target)
-  still belongs to one Bot. It can also carry a Project. Its runs keep that
-  context. Reuse the existing scheduler.
+- **Project and schedule.** A bound [Automation](../dev/automations.md#schedule-and-target)
+  needs a Session of its own Bot in the same Project. A run cannot rely
+  on the Project currently open in the client.
 
 Project is the only new business object. Use the existing Session queue,
 child reports, Task lifecycle, Timeline and Board. This proposal adds no

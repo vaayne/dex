@@ -19,12 +19,15 @@
     .pn .task { margin: 18px 0 30px; border: 1px solid #d9e3f4; border-radius: 12px; padding: 16px 20px; }
     .pn .link { color: #265aac; font-weight: 600; }
     .pn .box { margin-top: auto; border: 1px solid #5b6b8c; padding: 14px 18px; border-radius: 16px; }
+    .pn .tabs { display: flex; gap: 26px; padding-top: 12px; font-size: 14px; border-bottom: 1px solid #d9e3f4; }
+    .pn .tabs > span { padding-bottom: 9px; }
+    .pn .tabs .link { border-bottom: 2px solid #265aac; }
   </style>
   <div class="pn">
     <div class="side">
       <div class="small">Search</div>
-      <div><span class="bot">Co</span> Coordinator</div>
       <div class="group">Projects <span>+</span></div>
+      <div><span class="folder"></span> Personal</div>
       <div class="selected"><span class="folder"></span> Cherry</div>
       <div><span class="folder"></span> Dex</div>
       <div><span class="folder"></span> Recall</div>
@@ -40,6 +43,7 @@
     </div>
     <div class="chat">
       <div class="bar"><strong>Cherry</strong><span class="small">Project settings</span></div>
+      <div class="tabs"><span class="link">Chat</span><span>Tasks</span><span>Automations</span><span>Artifacts</span></div>
       <div class="message">Ask Coder to fix PDF export and check the result.</div>
       <div class="name"><span class="bot">Co</span> Coordinator</div>
       <div>Coder fixed the missing page numbers and tested the export.</div>

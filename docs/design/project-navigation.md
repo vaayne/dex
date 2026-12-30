@@ -15,17 +15,16 @@ The selected row tells the Owner where the next message will go.
 the desktop structure. Use the [existing visual system](../../DESIGN.md)
 for the controls.
 
-1. **Search and Coordinator.** Keep global search. Show Coordinator once
-   at the top. It opens the built-in Bot's general Main.
-2. **Projects.** Show a folder and the Project name. Select Cherry to
-   open Cherry Main. The add action asks for a name and opens that Main.
-   Show optional instructions and workdir in Project settings.
-3. **Bots.** Show custom Bots with their avatars. Select Coder to open
-   Coder Main. The add action opens the existing Bot setup. Both lists
-   collapse independently. Keep their order stable as work progresses.
+1. **Search.** Keep global search. Include the Project name in results
+   for work with the same title.
+2. **Projects.** Pin Personal first. Open it on first use. Keep the
+   existing Coordinator chat link as an alias for Personal. Select
+   Cherry to open Cherry Main. The add action asks for a name.
+3. **Bots.** List custom Bots with their avatars. Select Coder to open
+   Coder Main. Keep Coordinator settings accessible from Personal
+   without a second sidebar row. Keep both lists collapsible.
 4. **Workspace.** Keep Board, Automations, Artifacts, Integrations and
    Settings accessible. Keep the existing workspace and quota controls.
-   Board is the place to browse work by status.
 
 Use the existing resizable [Sidebar](../../apps/web/src/components/sidebar.tsx).
 Keep the Project and Bot lists scrollable above the footer. A matching
@@ -49,6 +48,18 @@ Do not nest Sessions, schedules or Tasks under a row.
   Project and Task IDs. Back returns to the originating conversation and
   position. A missing destination shows an error. Never send its draft
   to another Main.
+
+## Finding work
+
+A Project opens **Chat**. **Tasks**, **Automations** and **Artifacts**
+reuse the global views with that Project fixed. Creating work there
+inherits the Project. Opening a Task from Board and from Cherry resolves
+to the same Task ID. Editing either view updates both.
+
+The global views start with **All Projects**. Selecting **Personal**
+shows only Personal work. A Bot filter narrows Tasks by Assignee,
+schedules by running Bot and Artifacts by Version publisher. Apply both
+filters together. A Bot profile can link to these filtered views.
 
 ## Working from chat
 
@@ -77,7 +88,7 @@ Reuse the [Web components](../../apps/web/src/components/) and the
 | Area                                                | Responsibility                                                                                                           | Source of state                                            |
 | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------- |
 | Shell, Sidebar and BotLayout                        | Resolve the selected Bot or Project to its Main. Highlight one destination.                                              | Route identity and the server's Bot and Session IDs        |
-| Transcript and Composer                             | Render one chat. Store drafts by destination. Send to the resolved Main.                                                 | Session history, input receipts and local draft            |
+| Transcript and Composer                             | Render one chat. Store drafts by resolved Session. Send to the resolved Main.                                            | Session history, input receipts and local draft            |
 | WorkProvider, TaskCard and TaskDetailPane           | Show the same Task in chat and on Board. Refresh the record after a stream gap.                                          | Task ID, current status, actions and Timeline from control |
 | QuickAddTask, AutomationDialog and workdir controls | Carry the Project from the entry point. Keep Bot selection for assignments and schedules. Select a directory separately. | Form draft and validated server references                 |
 
