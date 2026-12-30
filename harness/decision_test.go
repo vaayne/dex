@@ -294,3 +294,94 @@ func TestUserDecisionErrors(t *testing.T) {
 		t.Fatal(calls.Load())
 	}
 }
+
+func TestUserDecisionToolOptInAndAbort(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	// Given a configured provider that waits for cancellation on the second request.
+	var calls atomic.Int32
+	started, stopped := make(chan struct{}), make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		switch calls.Add(1) {
+		case 1:
+			fmt.Fprint(w, `{"answers":[{"name":"charge","type":"predicate","probability":0.8}]}`)
+		case 2:
+			close(started)
+			select {
+			case <-r.Context().Done():
+				close(stopped)
+			case <-ctx.Done():
+			}
+		default:
+			t.Error("unexpected decision request")
+		}
+	}))
+	defer server.Close()
+	model := durable.ModelRef{Provider: "desk", ModelID: "decision"}
+	input := ai.DecisionInput{Text: "ticket", Questions: map[string]ai.DecisionQuestion{"charge": {Instructions: "Charge?"}}}
+	before := func(ctx context.Context, call harness.ToolHookCall, api harness.HookAPI) (*harness.BeforeToolResult, error) {
+		if call.ID == "plain" {
+			return nil, nil
+		}
+		_, err := api.Decide(ctx, call.ID, model, input)
+		return nil, err
+	}
+	var plain atomic.Bool
+	tool := &durable.ToolRegistration{Name: "desk", Parameters: ai.JSONObject{"type": "object"}, Execute: func(ctx context.Context, _ any, api durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
+		if api.CallID() == "plain" {
+			plain.Store(true)
+			return durable.ToolExecutionResult{Output: []ai.ToolResultMessageContent{ai.TextContent{Text: "done"}}}, nil
+		}
+		answers, err := api.Decide(ctx, api.CallID(), model, input)
+		if err != nil || answers["charge"].Probability == nil || *answers["charge"].Probability != 0.8 || calls.Load() != 1 {
+			t.Errorf("tool did not reuse the hook decision: %v", err)
+		}
+		_, err = api.Decide(ctx, "next", model, input)
+		return durable.ToolExecutionResult{}, err
+	}}
+	reg := harness.CreateRegistry()
+	if err := reg.Install(&durable.Extension{Name: "desk", Tools: []*durable.ToolRegistration{tool}, Hooks: []durable.HookRegistration{harness.Hook(harness.ToolTask, &harness.ToolHooks{BeforeTool: before})}}); err != nil {
+		t.Fatal(err)
+	}
+	models := ai.CreateModels()
+	defer models.Close()
+	chat := aitest.NewProvider(aitest.Config{ProviderID: "faux", Models: []aitest.ModelDefinition{{ID: "chat"}}, TokensPerSecond: 10000})
+	call := func(id string) ai.AssistantMessage {
+		return aitest.AssistantMessage([]ai.AssistantContentBlock{aitest.ToolCall("desk", ai.JSONObject{}, &aitest.ToolCallOptions{ID: id})}, aitest.AssistantMessageOptions{StopReason: string(ai.StopReasonToolUse)})
+	}
+	chat.SetResponses([]aitest.ResponseStep{call("plain"), aitest.AssistantMessage("done", aitest.AssistantMessageOptions{}), call("triage")})
+	models.SetProvider(chat.Provider())
+	h := openDecisions(t, filepath.Join(t.TempDir(), "state.db"), harness.Options{Registry: reg, Models: models, DecisionProviders: []ai.ProviderConfig{{ID: "desk", DirectoryID: "openai", BaseURL: server.URL, APIKey: "local-only"}}})
+	conv, err := h.CreateConversation(ctx, harness.ConversationCreateOptions{Agent: &harness.AgentChange{Model: harness.SetTo(durable.ModelRef{Provider: "faux", ModelID: "chat"})}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// When neither the hook nor the tool opts in, the whole turn makes no decision request.
+	draft := durable.SubmissionDraft{Type: durable.SubmissionTypeInput, Content: ai.UserText("go")}
+	sub, err := conv.Submit(ctx, draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if receipt, err := sub.Wait(ctx); err != nil || receipt.Status != durable.SubmissionDone || !plain.Load() || calls.Load() != 0 {
+		t.Fatalf("plain turn: status %s, tool ran %t, requests %d, error %v", receipt.Status, plain.Load(), calls.Load(), err)
+	}
+	// Then aborting the next turn cancels the tool's in-flight HTTP request.
+	if _, err := conv.Submit(ctx, draft); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if _, err := conv.Abort(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-stopped:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+}
