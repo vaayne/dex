@@ -37,6 +37,13 @@ func (s *Service) artifactSource(ctx context.Context, q *sqlc.Queries, r engine.
 
 func (s *Service) notifyDestination(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, source sqlc.Submission, channel string) (string, ChannelContext, bool, error) {
 	writeWeb := channel == "" && (source.Origin == "web" || source.Source != db.SourceUser)
+	// A Project has no channel of its own. Never use the Coordinator's last peer.
+	if conv.ProjectID.Valid {
+		if !writeWeb || source.Source != db.SourceUser {
+			return "", ChannelContext{}, false, errProjectExecution
+		}
+		return "", ChannelContext{}, true, nil
+	}
 	peer, route, err := s.notificationRoute(ctx, q, conv, channel)
 	if errors.Is(err, errLatestChannelUnauthorized) && writeWeb {
 		// Never fall back to an older channel or the static default. Keep the Web notice only.
@@ -166,13 +173,25 @@ func (s *Service) ToolNotify(ctx context.Context, r engine.TaskContext, a Notify
 }
 
 func (s *Service) notifySource(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, hasFile bool) (sqlc.Session, sqlc.Submission, error) {
-	lookup := liveToolSource
+	lookup := ToolSource
 	if hasFile {
 		lookup = s.artifactSource
 	}
 	conv, source, err := lookup(ctx, q, r)
 	if err != nil {
 		return conv, source, err
+	}
+	if !hasFile {
+		if conv.ProjectID.Valid {
+			if _, err = projectContext(ctx, q, conv); err == nil {
+				err = checkLiveToolInput(ctx, q, conv, source)
+			}
+		} else {
+			err = CheckToolWrite(ctx, q, conv, source)
+		}
+		if err != nil {
+			return conv, source, err
+		}
 	}
 	reason, err := notifySendDenial(ctx, q, conv, source)
 	if err == nil && reason != "" {

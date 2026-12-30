@@ -605,7 +605,8 @@ WITH pending AS (
     SELECT session_id, count(*) AS total, min(admitted_at) AS started
     FROM submissions WHERE status = 'pending' GROUP BY session_id
 )
-SELECT c.id, c.bot_id, c.channel_key, c.title, c.parent_id, c.execution_id, c.seen_at,
+SELECT c.id, c.bot_id, c.channel_key,
+    CAST(coalesce((SELECT pr.name FROM projects pr WHERE pr.id = c.project_id), c.title) AS TEXT) AS title, c.parent_id, c.execution_id, c.seen_at,
     c.runner_id, CAST(coalesce((SELECT json_extract(pr.workdir, '$.runnerId') FROM projects pr WHERE pr.id = c.project_id), '') AS TEXT) AS project_runner_id,
     CAST(p.session_id IS NOT NULL AS INTEGER) AS busy,
     CAST(coalesce(p.started, 0) AS INTEGER) AS running_since,
@@ -623,7 +624,7 @@ LEFT JOIN submissions e ON e.rowid = (
     ORDER BY x.settled_at DESC, x.rowid DESC LIMIT 1
 )
 WHERE NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
-  AND (c.channel_key = 'main' OR c.parent_id IS NOT NULL OR
+  AND (c.channel_key = 'main' OR c.parent_id IS NOT NULL OR c.project_id IS NOT NULL OR
        (c.channel_key LIKE 'chat:%' AND (c.forked_from IS NOT NULL OR EXISTS (
            SELECT 1 FROM submissions m WHERE m.session_id = c.id AND m.source IN ('user', 'parent', 'automation', 'task')
        ))))

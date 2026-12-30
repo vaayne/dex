@@ -343,3 +343,36 @@ func TestUserRunsProjectMainOnCLI(t *testing.T) {
 		t.Fatal("missing project instructions")
 	}
 }
+
+func TestUserKeepsProjectNoticesAndUnreadResultsSeparate(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	d.setModel(t, "tool")
+	conn := sessionDB(t, d)
+	var sessions []botSession
+	for _, name := range []string{"Alpha", "Beta"} {
+		var p bot.Project
+		d.must(t, "POST", "/api/projects", map[string]string{"name": name}, &p, 201)
+		c := botSession{bots: &bots{t: t, d: d}, bot: "coordinator", id: p.MainSessionID}
+		sessions = append(sessions, c)
+		w := c.watch()
+		w.until(t, "empty Project notices", func(tr *transcript) bool {
+			return len(tr.noticeEvents) == 1 && len(tr.noticeEvents[0].Notifications) == 0
+		})
+		c.send(`notify_user {"content":"` + name + `"}`)
+		waitTimelineNotice(t, w, name, false)
+		waitTimelineNotice(t, c.watch(), name, true)
+		eventually(t, "Project result is unread", func() (bool, any) {
+			row := d.boardSession(t, c.id)
+			return row != nil && row.State == "done" && row.Title == name, row
+		})
+		if count(t, conn, "SELECT count(*) FROM outbox_messages WHERE session_id=? AND (channel <> 'web' OR body <> ?)", c.id, name) != 0 {
+			t.Fatal("notice left its Project")
+		}
+	}
+	d.must(t, "POST", fmt.Sprintf("/api/bots/coordinator/sessions/%d/seen", sessions[0].id), nil, nil, 204)
+	eventually(t, "only Alpha is read", func() (bool, any) {
+		a, b := d.boardSession(t, sessions[0].id), d.boardSession(t, sessions[1].id)
+		return a == nil && b != nil && b.State == "done", []any{a, b}
+	})
+}

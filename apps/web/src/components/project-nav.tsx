@@ -7,6 +7,7 @@ import {
   listProjectsOptions,
   listBotsQueryKey,
 } from "../api/generated/@tanstack/react-query.gen";
+import { boardAttentionOptions } from "../lib/board-attention";
 import { queryClient } from "../lib/queries";
 import { newId } from "../lib/utils";
 import { AdaptiveOverlay } from "./dialog";
@@ -26,6 +27,14 @@ function projectRoute(id: number) {
 
 export function ProjectNav({ onNavigate }: { onNavigate?: () => void }) {
   const projects = useQuery(listProjectsOptions());
+  const attention = useQuery(boardAttentionOptions());
+
+  const unread = new Set(
+    attention.data?.sessions
+      .filter((s) => s.botId === "coordinator" && (s.state === "done" || s.state === "failed"))
+      .map((s) => s.id),
+  );
+
   const [creating, setCreating] = useState(false);
 
   return (
@@ -52,6 +61,9 @@ export function ProjectNav({ onNavigate }: { onNavigate?: () => void }) {
         >
           <Folder className="size-4 shrink-0" aria-hidden />
           <span className="truncate">{p.name}</span>
+          {unread.has(p.mainSessionId) ? (
+            <span role="img" aria-label="Unread" className="ml-auto size-2 rounded-full bg-primary" />
+          ) : null}
         </Link>
       ))}
       {projects.error ? <Failure error={projects.error} /> : null}
