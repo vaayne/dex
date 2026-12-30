@@ -137,7 +137,8 @@ func (h *handler) CreateTaskEntry(ctx context.Context, req api.CreateTaskEntryRe
 func taskSummary(row tasksvc.Summary) api.TaskSummary {
 	t := row.Task
 	out := api.TaskSummary{
-		Id: t.ID, Key: tasksvc.FormatKey(t.Number), Number: t.Number, Title: t.Title, Status: api.TaskStatus(t.Status),
+		ProjectId: optional(t.ProjectID.String),
+		Id:        t.ID, Key: tasksvc.FormatKey(t.Number), Number: t.Number, Title: t.Title, Status: api.TaskStatus(t.Status),
 		AssigneeBotId: t.AssigneeBotID,
 		Revision:      t.Revision, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
 		Blockers: new(taskBlockers(row.Blockers)), Blocked: len(row.Blockers) > 0, BlockerCount: int64(len(row.Blockers)),

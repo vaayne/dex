@@ -17,7 +17,7 @@ import (
 
 var (
 	ErrBotMissing = errors.New("bot not found")
-	ErrDefaultBot = errors.New("the default bot cannot be deleted")
+	ErrDefaultBot = errors.New("built-in bots cannot be deleted")
 	ErrBotBusy    = errors.New("the bot has active work; stop its sessions, processes, and runs first")
 	botIDPattern  = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 )
@@ -50,7 +50,7 @@ func SessionBotExists(ctx context.Context, q *sqlc.Queries, id int64) error {
 }
 
 func CheckDeleteBot(ctx context.Context, q *sqlc.Queries, id string) error {
-	if id == "default" {
+	if id == "default" || id == "coordinator" {
 		return ErrDefaultBot
 	}
 	if err := RequireBotExists(ctx, q, id); err != nil {
@@ -125,7 +125,7 @@ func inspectBotDeletion(ctx context.Context, conn *sql.Tx, id string) (DeletedBo
 	if err := ValidateBotID(id); err != nil {
 		return d, err
 	}
-	if id == "default" {
+	if id == "default" || id == "coordinator" {
 		return d, ErrDefaultBot
 	}
 	err := conn.QueryRowContext(ctx, `SELECT name FROM bots WHERE id = ?`, id).

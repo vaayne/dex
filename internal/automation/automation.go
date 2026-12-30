@@ -56,6 +56,7 @@ type Input struct {
 
 // Automation is an automation with its next times and its last run.
 type Automation struct {
+	ProjectID string `json:"projectId,omitempty"`
 	Input
 	ID        string  `json:"id"`
 	BotID     string  `json:"botId"`
@@ -462,7 +463,7 @@ func (s *Service) view(ctx context.Context, row sqlc.Automation) (Automation, er
 	a := Automation{
 		Notification: &Notification{Mode: row.NotificationRoute, TargetID: row.NotificationTarget.String},
 		Cwd:          row.Cwd, Name: row.Name, Prompt: row.Prompt, TimeZone: row.TimeZone, Session: row.Session, Enabled: row.Enabled == 1, RunnerID: row.RunnerID, TargetSessionID: row.TargetSessionID.Int64,
-		ID: row.ID, BotID: row.BotID, NextRuns: []int64{}, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
+		ProjectID: row.ProjectID.String, ID: row.ID, BotID: row.BotID, NextRuns: []int64{}, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
 	}
 	if err := json.Unmarshal([]byte(row.Schedule), &a.Schedule); err != nil {
 		return a, fmt.Errorf("automation %s: %w", row.ID, err)

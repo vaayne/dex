@@ -184,6 +184,9 @@ func TestUserCannotDeleteDefaultSelfAndBusyBots(t *testing.T) {
 	if err := ask("bot/default", "default"); !errors.Is(err, db.ErrDefaultBot) {
 		t.Fatalf("default: %v", err)
 	}
+	if err := ask("bot/coordinator", "coordinator"); !errors.Is(err, db.ErrDefaultBot) {
+		t.Fatalf("coordinator: %v", err)
+	}
 	if err := ask("bot/self", "bot"); !errors.Is(err, ErrQuestionInvalid) {
 		t.Fatalf("self: %v", err)
 	}

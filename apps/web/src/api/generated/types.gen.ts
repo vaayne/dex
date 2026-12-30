@@ -387,6 +387,7 @@ export type TaskWork = {
 };
 
 export type TaskSummary = {
+    projectId?: string;
     id: string;
     key: string;
     number: number;
@@ -678,6 +679,7 @@ export type SessionActivity = {
 };
 
 export type Session = {
+    projectId?: string;
     id: number;
     /**
      * The channel or origin of this session.
@@ -804,6 +806,7 @@ export type WorkUnread = {
 };
 
 export type WorkTask = {
+    projectId?: string;
     key: string;
     title: string;
     status: TaskStatus;
@@ -1050,6 +1053,7 @@ export type AutomationInput = {
 };
 
 export type Automation = AutomationInput & {
+    projectId?: string;
     id: string;
     botId: string;
     /**
@@ -1906,6 +1910,38 @@ export type BotActivity = {
     activeSessions: number;
     runningChannels: number;
     enabledAutomations: number;
+};
+
+export type Project = {
+    name: string;
+    icon: string;
+    description: string;
+    instructions: string;
+    workdir?: Workdir;
+    id: string;
+    mainSessionId: number;
+    createdAt: number;
+    updatedAt: number;
+};
+
+export type CreateProjectInput = {
+    name: string;
+    icon?: string;
+    description?: string;
+    instructions?: string;
+    workdir?: Workdir;
+    /**
+     * Optional UUIDv7. Reuse with the same fields to retry. This ID becomes the Project ID.
+     */
+    requestId?: string;
+};
+
+export type UpdateProjectInput = {
+    name?: string;
+    icon?: string;
+    description?: string;
+    instructions?: string;
+    workdir?: Workdir;
 };
 
 export type Workdir = {
@@ -5853,6 +5889,112 @@ export type PreviewScheduleResponses = {
 };
 
 export type PreviewScheduleResponse = PreviewScheduleResponses[keyof PreviewScheduleResponses];
+
+export type ListProjectsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/projects';
+};
+
+export type ListProjectsErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type ListProjectsError = ListProjectsErrors[keyof ListProjectsErrors];
+
+export type ListProjectsResponses = {
+    /**
+     * Project data with stable Main Session IDs.
+     */
+    200: {
+        projects: Array<Project>;
+    };
+};
+
+export type ListProjectsResponse = ListProjectsResponses[keyof ListProjectsResponses];
+
+export type CreateProjectData = {
+    body: CreateProjectInput;
+    path?: never;
+    query?: never;
+    url: '/api/projects';
+};
+
+export type CreateProjectErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type CreateProjectError = CreateProjectErrors[keyof CreateProjectErrors];
+
+export type CreateProjectResponses = {
+    /**
+     * Project data with stable Main Session IDs.
+     */
+    201: Project;
+};
+
+export type CreateProjectResponse = CreateProjectResponses[keyof CreateProjectResponses];
+
+export type GetProjectData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/api/projects/{projectId}';
+};
+
+export type GetProjectErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type GetProjectError = GetProjectErrors[keyof GetProjectErrors];
+
+export type GetProjectResponses = {
+    /**
+     * Project data with stable Main Session IDs.
+     */
+    200: Project;
+};
+
+export type GetProjectResponse = GetProjectResponses[keyof GetProjectResponses];
+
+export type UpdateProjectData = {
+    body: UpdateProjectInput;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/api/projects/{projectId}';
+};
+
+export type UpdateProjectErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type UpdateProjectError = UpdateProjectErrors[keyof UpdateProjectErrors];
+
+export type UpdateProjectResponses = {
+    /**
+     * Project data with stable Main Session IDs.
+     */
+    200: Project;
+};
+
+export type UpdateProjectResponse = UpdateProjectResponses[keyof UpdateProjectResponses];
 
 export type ListBotsData = {
     body?: never;

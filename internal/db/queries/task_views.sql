@@ -52,7 +52,7 @@ SELECT EXISTS (
 -- name: ListWorkTasks :many
 -- A Task wake proves delivery after the responsibility fence. Other links
 -- (including worker Sessions) must keep their own rows.
-SELECT t.number, t.title, t.status, t.assignee_bot_id, a.name AS bot_name, t.updated_at,
+SELECT t.project_id, t.number, t.title, t.status, t.assignee_bot_id, a.name AS bot_name, t.updated_at,
   t.responsible_session_id, t.created_at, t.attention_reason,
   CAST(coalesce((
     SELECT max(s.admitted_at)

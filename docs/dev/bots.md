@@ -31,7 +31,7 @@ Bot or a resource owned by another Bot returns `404`. See the
 [HTTP contract](../../api/openapi.yaml) for routes. Execution IDs can match
 across Bots, so live streams use `engine.Ref{BotID, ID}`.
 
-Only the Owner can permanently delete a Bot. The default Bot and the Bot
+Only the Owner can permanently delete a Bot. Both built-in Bots and the Bot
 asking the question cannot be deleted. A pending input, running process,
 Monitor check, external Task run, stop receipt, or unsettled cross-Bot work can
 block deletion. A Bot with native work but no control receipt also blocks
@@ -76,6 +76,30 @@ It checks a changed directory on the selected Runner. A save with an unchanged
 workdir does not need a connection to that Runner. Existing Bots keep their copies.
 See [Session Runners](sessions.md#session-runners) for the limits.
 See [Channels](channels.md) for pairing and runtime status.
+
+## Projects
+
+Dex uses the `default` Bot without a Project. A Project groups work by ID.
+Bots keep their own homes. Existing Sessions, Tasks and Automations have no
+Project. The optional `projectId` in their responses identifies assigned work.
+
+Use `POST /api/projects` with a name. To retry safely, supply a UUIDv7
+`requestId` on the first request and repeat the same fields. This ID becomes
+the Project ID. A different payload with that ID returns 409. Without an ID,
+each request creates a Project, even if the names match.
+
+The first Project creates the built-in `coordinator` Bot with available model
+defaults from Dex. A pre-existing Bot with that ID blocks setup. Both built-in
+IDs are protected from deletion. Each Project has a separate Main Session
+with key `project:<id>`. Only the Bot's own `main` key grants Bot Main access.
+Creation commits the Bot, Session and Project together without a model call.
+
+Use `GET /api/projects` to list Projects. Use `GET` or `PATCH` on
+`/api/projects/{projectId}` to read or change a Project. A rename preserves
+both `id` and `mainSessionId`. Set `icon`, `description` or `instructions` to
+an empty string to clear the field. Set both `runnerId` and `path` in
+`workdir` to empty strings to clear the directory. Project Session input
+is disabled until execution can resolve Project instructions and workdir.
 
 ## Settings
 

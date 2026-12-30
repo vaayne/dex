@@ -30,6 +30,7 @@ type Automation struct {
 	Session            string         `json:"session"`
 	TargetSessionID    sql.NullInt64  `json:"target_session_id"`
 	NotificationTarget sql.NullString `json:"notification_target"`
+	ProjectID          sql.NullString `json:"project_id"`
 }
 
 type AutomationRun struct {
@@ -400,6 +401,19 @@ type PluginKv struct {
 	ExpiresAt  sql.NullInt64 `json:"expires_at"`
 }
 
+type Project struct {
+	ID            string         `json:"id"`
+	Name          string         `json:"name"`
+	Icon          string         `json:"icon"`
+	Description   string         `json:"description"`
+	Instructions  string         `json:"instructions"`
+	MainSessionID int64          `json:"main_session_id"`
+	CreationHash  []byte         `json:"creation_hash"`
+	Workdir       sql.NullString `json:"workdir"`
+	CreatedAt     int64          `json:"created_at"`
+	UpdatedAt     int64          `json:"updated_at"`
+}
+
 type Prompt struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
@@ -470,21 +484,22 @@ type RunnerPairing struct {
 }
 
 type Session struct {
-	ID            int64         `json:"id"`
-	BotID         string        `json:"bot_id"`
-	ChannelKey    string        `json:"channel_key"`
-	ExecutionID   sql.NullInt64 `json:"execution_id"`
-	CreatedAt     int64         `json:"created_at"`
-	Title         string        `json:"title"`
-	ModelProvider string        `json:"model_provider"`
-	ModelID       string        `json:"model_id"`
-	ThinkingLevel string        `json:"thinking_level"`
-	AbortPending  int64         `json:"abort_pending"`
-	Cwd           string        `json:"cwd"`
-	ForkedFrom    sql.NullInt64 `json:"forked_from"`
-	ParentID      sql.NullInt64 `json:"parent_id"`
-	RunnerID      string        `json:"runner_id"`
-	SeenAt        int64         `json:"seen_at"`
+	ID            int64          `json:"id"`
+	BotID         string         `json:"bot_id"`
+	ChannelKey    string         `json:"channel_key"`
+	ExecutionID   sql.NullInt64  `json:"execution_id"`
+	CreatedAt     int64          `json:"created_at"`
+	Title         string         `json:"title"`
+	ModelProvider string         `json:"model_provider"`
+	ModelID       string         `json:"model_id"`
+	ThinkingLevel string         `json:"thinking_level"`
+	AbortPending  int64          `json:"abort_pending"`
+	Cwd           string         `json:"cwd"`
+	ForkedFrom    sql.NullInt64  `json:"forked_from"`
+	ParentID      sql.NullInt64  `json:"parent_id"`
+	RunnerID      string         `json:"runner_id"`
+	SeenAt        int64          `json:"seen_at"`
+	ProjectID     sql.NullString `json:"project_id"`
 }
 
 type SessionAction struct {
@@ -557,24 +572,25 @@ type TailcatServer struct {
 }
 
 type Task struct {
-	ID                   string        `json:"id"`
-	AssigneeBotID        string        `json:"assignee_bot_id"`
-	Title                string        `json:"title"`
-	CreatedAt            int64         `json:"created_at"`
-	UpdatedAt            int64         `json:"updated_at"`
-	Number               int64         `json:"number"`
-	Status               string        `json:"status"`
-	CreatorKind          string        `json:"creator_kind"`
-	CreatorID            string        `json:"creator_id"`
-	NextEntrySeq         int64         `json:"next_entry_seq"`
-	Revision             int64         `json:"revision"`
-	ResponsibleSessionID sql.NullInt64 `json:"responsible_session_id"`
-	Generation           int64         `json:"generation"`
-	AcceptanceCriteria   string        `json:"acceptance_criteria"`
-	LastMilestoneAt      int64         `json:"last_milestone_at"`
-	NextCheckAt          sql.NullInt64 `json:"next_check_at"`
-	AttentionReason      string        `json:"attention_reason"`
-	AcceptanceResult     string        `json:"acceptance_result"`
+	ID                   string         `json:"id"`
+	AssigneeBotID        string         `json:"assignee_bot_id"`
+	Title                string         `json:"title"`
+	CreatedAt            int64          `json:"created_at"`
+	UpdatedAt            int64          `json:"updated_at"`
+	Number               int64          `json:"number"`
+	Status               string         `json:"status"`
+	CreatorKind          string         `json:"creator_kind"`
+	CreatorID            string         `json:"creator_id"`
+	NextEntrySeq         int64          `json:"next_entry_seq"`
+	Revision             int64          `json:"revision"`
+	ResponsibleSessionID sql.NullInt64  `json:"responsible_session_id"`
+	Generation           int64          `json:"generation"`
+	AcceptanceCriteria   string         `json:"acceptance_criteria"`
+	LastMilestoneAt      int64          `json:"last_milestone_at"`
+	NextCheckAt          sql.NullInt64  `json:"next_check_at"`
+	AttentionReason      string         `json:"attention_reason"`
+	AcceptanceResult     string         `json:"acceptance_result"`
+	ProjectID            sql.NullString `json:"project_id"`
 }
 
 type TaskEntry struct {

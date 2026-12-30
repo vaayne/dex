@@ -15,7 +15,7 @@ func RemoveBotHome(dataDir, id string) error {
 	if err := db.ValidateBotID(id); err != nil {
 		return err
 	}
-	if id == "default" {
+	if id == "default" || id == "coordinator" {
 		return db.ErrDefaultBot
 	}
 	root, err := os.OpenRoot(dataDir)

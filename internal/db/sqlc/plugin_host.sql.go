@@ -285,7 +285,7 @@ func (q *Queries) GetEventSubscription(ctx context.Context, id string) (EventSub
 }
 
 const getEventSubscriptionEventSession = `-- name: GetEventSubscriptionEventSession :one
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at FROM sessions WHERE channel_key GLOB 'event:*'
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, project_id FROM sessions WHERE channel_key GLOB 'event:*'
   AND channel_key = 'event:' || CAST(?1 AS TEXT)
 `
 
@@ -309,6 +309,7 @@ func (q *Queries) GetEventSubscriptionEventSession(ctx context.Context, subscrip
 		&i.ParentID,
 		&i.RunnerID,
 		&i.SeenAt,
+		&i.ProjectID,
 	)
 	return i, err
 }

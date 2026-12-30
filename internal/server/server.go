@@ -129,7 +129,7 @@ func NewWithContext(ctx context.Context, cfg Config) http.Handler {
 				status = http.StatusBadRequest
 			case errors.Is(err, pluginhost.ErrInvalid):
 				status = http.StatusBadRequest
-			case errors.Is(err, pluginhost.ErrConflict):
+			case errors.Is(err, pluginhost.ErrConflict), errors.Is(err, bot.ErrProjectConflict):
 				status = http.StatusConflict
 			case errors.Is(err, pluginhost.ErrUnavailable), errors.Is(err, vmbudget.ErrFull):
 				status = http.StatusServiceUnavailable
