@@ -47,8 +47,13 @@ test("main pushes get separate groups and PRs cannot skip Go on a cache hit", ()
   for (const workflow of [fast, full]) {
     expect(workflow.concurrency.group).toContain("github.event_name == 'push' && github.run_id");
   }
-  const go = fast.jobs.go.steps;
+  const parts = fast.jobs["go-parts"];
+  expect(parts.strategy.matrix.mode).toEqual(["lint", "build-changed"]);
+  expect(fast.jobs.go.needs).toBe("go-parts");
+  expect(fast.jobs.go.steps[0].run).toContain('test "${{ needs.go-parts.result }}" = success');
+  const go = parts.steps;
   const seed = go.find(step => step.id === "seed");
+  expect(seed.with.key).toContain("matrix.mode");
   expect(seed.if).toContain("github.event_name == 'push'");
   expect(go.at(-1).if).toBe("steps.paths.outputs.go == 'true' && steps.seed.outputs.cache-hit != 'true'");
 });
@@ -129,7 +134,7 @@ function simulate({ tag = "v1.0.0", reuse = false, mac = false, skip = false, re
     if (upstream || result !== "success") blocked.add(id);
     const outputs = id === "prepare"
       ? { tag, should_release: String(!skip), mac_only: String(mac), reuse: String(reuse) }
-      : { app_ready: String(result === "success") };
+      : {};
     jobs[id] = { result, outputs };
   }
   return Object.keys(jobs).filter(id => jobs[id].result === "success" &&
@@ -145,14 +150,18 @@ test("stable and candidate publication survive only the intended skip", () => {
       expect(simulate({ tag, results: { check: result } })).toEqual([]);
     }
     expect(simulate({ tag, skip: true })).toEqual([]);
-    expect(simulate({ tag, reuse: true, results: { "mac-app": "failure" } })).toEqual(publish);
+    for (const id of ["mac-app", "smoke-darwin"]) {
+      expect(simulate({ tag, reuse: true, results: { [id]: "failure" } })).toEqual([...publish, "add-mac"]);
+    }
+    expect(simulate({ tag, reuse: true, results: { "mac-app": "failure", "smoke-darwin": "failure" } })).toEqual(publish);
     expect(simulate({ tag, reuse: true, cancelled: true })).toEqual([]);
-    for (const id of ["prepare", "server", "smoke-linux", publish[0]]) {
+    for (const id of ["prepare", "server-build", "server", "smoke-linux", publish[0]]) {
       expect(simulate({ tag, reuse: true, results: { [id]: "failure" } })).toEqual([]);
     }
     expect(simulate({ tag, reuse: true, results: { "android-app": "failure" } }))
       .toEqual(tag.includes("-") ? ["publish-candidate", "add-mac"] : []);
   }
+  expect(simulate({ mac: true, results: { server: "failure" } })).toEqual([]);
   expect(simulate({ mac: true })).toEqual(["add-mac"]);
 });
 
@@ -257,5 +266,45 @@ esac
     run({ RESUME_MAC: "true" }, "changes release inputs");
   } finally {
     rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("the Mac app can start before the server and the smoke test uses the selected Mac", () => {
+  expect(release.jobs["mac-app"].needs).toBe("prepare");
+  const smoke = release.jobs["smoke-darwin"];
+  expect(smoke.needs).toEqual(["prepare", "server"]);
+  expect(smoke["runs-on"]).toBe("${{ fromJSON(needs.prepare.outputs.mac_runner) }}");
+  expect(smoke.permissions).toEqual({ actions: "read" });
+  const steps = release.jobs["add-mac"].steps;
+  expect(steps.at(-2).if).toContain("needs.mac-app.result == 'success'");
+  expect(steps.at(-1).if).toContain("needs.smoke-darwin.result == 'success'");
+});
+
+test("server merge checks both archive digests for every target", async () => {
+  const { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync } = await import("node:fs");
+  const targets = release.jobs["server-build"].strategy.matrix.target;
+  expect(targets).toEqual(["linux_amd64", "linux_arm64", "darwin_amd64", "darwin_arm64"]);
+  const root = mkdtempSync("/tmp/dex-merge-");
+  try {
+    for (const target of targets) {
+      const dir = root + "/build-" + target;
+      mkdirSync(dir);
+      const lines = ["dex", "dex-agent"].map(binary => {
+        const name = binary + "_v1.0.0_" + target + ".tar.gz";
+        writeFileSync(dir + "/" + name, name);
+        return new Bun.CryptoHasher("sha256").update(name).digest("hex") + "  " + name;
+      });
+      writeFileSync(dir + "/" + target + ".sha256", lines.join("\n") + "\n");
+    }
+    const merge = out => Bun.spawnSync(["bash", ".mise/scripts/release-server-merge", root, root + out, "v1.0.0"]);
+    const file = root + "/build-linux_amd64/dex_v1.0.0_linux_amd64.tar.gz";
+    writeFileSync(file, "corrupt");
+    expect(merge("/bad").exitCode).not.toBe(0);
+    writeFileSync(file, "dex_v1.0.0_linux_amd64.tar.gz");
+    const result = merge("/dist");
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    expect(readFileSync(root + "/dist/checksums.txt", "utf8").trim().split("\n")).toHaveLength(8);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });

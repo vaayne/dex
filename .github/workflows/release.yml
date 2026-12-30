@@ -148,20 +148,16 @@ jobs:
     uses: ./.github/workflows/check.yml
 
   mac-app:
-    name: Package Mac app and smoke-test darwin_arm64
-    needs: [prepare, server]
+    name: Package Mac app
+    needs: prepare
     if: needs.prepare.outputs.should_release == 'true'
     runs-on: ${{ fromJSON(needs.prepare.outputs.mac_runner) }}
     timeout-minutes: 25
     permissions:
       contents: read
-      actions: read
-    outputs:
-      app_ready: ${{ steps.upload.outcome == 'success' }}
-      server_ready: ${{ steps.smoke.outcome == 'success' }}
+
     env:
       RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
-      TARGET: darwin_arm64
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -217,7 +213,18 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           compression-level: 0
-      # Run the server checks even if the app build failed.
+
+  smoke-darwin:
+    name: Smoke darwin_arm64
+    needs: [prepare, server]
+    runs-on: ${{ fromJSON(needs.prepare.outputs.mac_runner) }}
+    timeout-minutes: 10
+    permissions:
+      actions: read
+    env:
+      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+      TARGET: darwin_arm64
+    steps:
       - &download-server
         name: Download and verify server archives
         id: download
@@ -295,8 +302,12 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
-  server:
-    name: Build server
+  server-build:
+    name: Build server ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [linux_amd64, linux_arm64, darwin_amd64, darwin_arm64]
     needs: prepare
     if: needs.prepare.outputs.should_release == 'true'
     runs-on: ubuntu-24.04
@@ -321,7 +332,44 @@ jobs:
           install: true
           cache: true
       - run: mise run install
-      - run: goreleaser release --clean --skip=publish
+      # Keep the tagged tree clean for Go VCS metadata, including on resume.
+      - env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          config="$RUNNER_TEMP/target.yaml"
+          sed -e "s/^    goos: .*/    goos: [${TARGET%_*}]/" \
+              -e "s/^    goarch: .*/    goarch: [${TARGET#*_}]/" .goreleaser.yaml > "$config"
+          goreleaser release --config "$config" --clean --skip=publish
+          cd dist
+          sha256sum --strict -c checksums.txt
+          mv checksums.txt "$TARGET.sha256"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: build-${{ matrix.target }}
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+          if-no-files-found: error
+          compression-level: 0
+
+  server:
+    name: Verify server archives
+    needs: [prepare, server-build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --pattern 'build-*' --dir parts
+          bash .mise/scripts/release-server-merge parts dist "$RELEASE_TAG"
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: server
@@ -426,12 +474,19 @@ jobs:
   add-mac:
     name: Add verified Mac files
     concurrency: release-mac-${{ needs.prepare.outputs.tag }}
-    needs: [prepare, publish-stable, publish-candidate, mac-app]
+    needs: [
+      prepare,
+      publish-stable,
+      publish-candidate,
+      mac-app,
+      smoke-darwin,
+      server,
+    ]
     if: >-
       !cancelled() &&
-      (needs.prepare.outputs.mac_only == 'true' ||
+      ((needs.prepare.outputs.mac_only == 'true' && needs.server.result == 'success') ||
        needs.publish-stable.result == 'success' || needs.publish-candidate.result == 'success') &&
-      (needs.mac-app.outputs.app_ready == 'true' || needs.mac-app.outputs.server_ready == 'true')
+      (needs.mac-app.result == 'success' || needs.smoke-darwin.result == 'success')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions: *publish-permissions
@@ -441,7 +496,7 @@ jobs:
         id: checkout
         with:
           persist-credentials: false
-      - if: needs.mac-app.outputs.app_ready == 'true' && !contains(needs.prepare.outputs.tag, '-')
+      - if: needs.mac-app.result == 'success' && !contains(needs.prepare.outputs.tag, '-')
         uses: jdx/mise-action@v5.7.0
         with:
           install: true
@@ -449,8 +504,8 @@ jobs:
       - name: Add Mac app
         env:
           NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
-        if: needs.mac-app.outputs.app_ready == 'true'
+        if: needs.mac-app.result == 'success'
         run: bash .mise/scripts/release-mac-assets app
       - name: Add macOS server and agent
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && needs.mac-app.outputs.server_ready == 'true' }}
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && needs.smoke-darwin.result == 'success' }}
         run: bash .mise/scripts/release-mac-assets server

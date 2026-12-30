@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Accept exactly the two release archives for each target.
+set -euo pipefail
+parts=$1
+out=$2
+tag=$3
+mkdir "$out"
+for target in linux_amd64 linux_arm64 darwin_amd64 darwin_arm64; do
+  dir="$parts/build-$target"
+  files=("dex_${tag}_$target.tar.gz" "dex-agent_${tag}_$target.tar.gz")
+  (
+    cd "$dir"
+    sha256sum "${files[@]}" | LC_ALL=C sort
+  ) > "$out/$target.sha256"
+  LC_ALL=C sort "$dir/$target.sha256" | diff - "$out/$target.sha256"
+  mv "$dir"/*.tar.gz "$out/"
+done
+cd "$out"
+LC_ALL=C sort -k2 *.sha256 > checksums.txt
+sha256sum --strict -c checksums.txt
+test "$(find . -name '*.tar.gz' | wc -l)" -eq 8
