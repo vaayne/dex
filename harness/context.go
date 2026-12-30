@@ -45,26 +45,13 @@ func deriveContext(head *durable.EntryRecord, entries []durable.EntryRecord) dur
 	var messages []ai.Message
 	foundSystem, firstSystemIsBaseline := false, false
 	for _, entry := range active {
-		contribution := make([]ai.Message, 0, len(entry.Model))
-		source := entry.Model
-		edit, edited := edits[entry.ID]
-		if edited {
-			source = edit.Messages
-			if edit.Action == durable.ContextOmit {
-				source = nil
-			}
-		}
-		for _, message := range source {
-			if assistant, ok := message.(ai.AssistantMessage); ok {
-				if assistant.StopReason == ai.StopReasonAborted || assistant.StopReason == ai.StopReasonError || assistant.StopReason == "deferred" {
-					continue
-				}
-			}
+		contribution := ContextContribution(entry, edits)
+		for _, message := range contribution {
 			if !foundSystem && message.MessageRole() == "system" {
+				_, edited := edits[entry.ID]
 				foundSystem = true
 				firstSystemIsBaseline = baseline != nil && *baseline == entry.ID && !edited
 			}
-			contribution = append(contribution, message)
 		}
 		view.Contributions = append(view.Contributions, contribution)
 		messages = append(messages, contribution...)
@@ -77,6 +64,28 @@ func deriveContext(head *durable.EntryRecord, entries []durable.EntryRecord) dur
 		view.Messages[0] = system
 	}
 	return view
+}
+
+// ContextContribution returns the effective messages of one entry after the
+// latest edit for each target. Interrupted answers cannot enter model context.
+func ContextContribution(entry durable.EntryRecord, edits map[durable.EntryID]durable.ContextEdit) []ai.Message {
+	source := entry.Model
+	if edit, ok := edits[entry.ID]; ok {
+		if edit.Action == durable.ContextOmit {
+			return []ai.Message{}
+		}
+		source = edit.Messages
+	}
+	contribution := make([]ai.Message, 0, len(source))
+	for _, message := range source {
+		if assistant, ok := message.(ai.AssistantMessage); ok {
+			if assistant.StopReason == ai.StopReasonAborted || assistant.StopReason == ai.StopReasonError || assistant.StopReason == "deferred" {
+				continue
+			}
+		}
+		contribution = append(contribution, message)
+	}
+	return contribution
 }
 
 func isSystem(message ai.Message) bool { return message.MessageRole() == "system" }
