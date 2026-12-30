@@ -4,6 +4,16 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
 
+/**
+ * Use empty IDs to turn a tool off. Only Bot settings can inherit with empty IDs.
+ */
+export type ToolModelSelection = {
+    slot: string;
+    inherit?: boolean;
+    provider: string;
+    modelId: string;
+};
+
 export type ToolModel = {
     slot: string;
     provider: string;
@@ -5458,14 +5468,7 @@ export type GetGlobalToolModelsResponses = {
 export type GetGlobalToolModelsResponse = GetGlobalToolModelsResponses[keyof GetGlobalToolModelsResponses];
 
 export type SetGlobalToolModelData = {
-    /**
-     * Clear one binding with empty provider and model IDs.
-     */
-    body: {
-        slot: string;
-        provider: string;
-        modelId: string;
-    };
+    body: ToolModelSelection;
     path?: never;
     query?: never;
     url: '/api/settings/tool-models';
@@ -5517,15 +5520,7 @@ export type GetToolModelsResponses = {
 export type GetToolModelsResponse = GetToolModelsResponses[keyof GetToolModelsResponses];
 
 export type SetToolModelData = {
-    /**
-     * Clear one binding with empty provider and model IDs.
-     */
-    body: {
-        slot: string;
-        inherit?: boolean;
-        provider: string;
-        modelId: string;
-    };
+    body: ToolModelSelection;
     path: {
         botId: string;
     };

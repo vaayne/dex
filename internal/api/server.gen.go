@@ -4123,6 +4123,14 @@ type ToolModel struct {
 	Slot       string   `json:"slot"`
 }
 
+// ToolModelSelection Use empty IDs to turn a tool off. Only Bot settings can inherit with empty IDs.
+type ToolModelSelection struct {
+	Inherit  *bool   `json:"inherit,omitempty"`
+	ModelId  *string `json:"modelId"`
+	Provider *string `json:"provider"`
+	Slot     string  `json:"slot"`
+}
+
 // TurnUsage defines model for TurnUsage.
 type TurnUsage struct {
 	// CacheHitRate Fraction of prompt tokens read from cache. Absent without a measured denominator.
@@ -4436,14 +4444,6 @@ type SetSessionWorkdirJSONBody struct {
 	ExpectedRunnerId *string `json:"expectedRunnerId,omitempty"`
 }
 
-// SetToolModelJSONBody defines body for SetToolModel for application/json ContentType.
-type SetToolModelJSONBody struct {
-	Inherit  *bool   `json:"inherit,omitempty"`
-	ModelId  *string `json:"modelId"`
-	Provider *string `json:"provider"`
-	Slot     string  `json:"slot"`
-}
-
 // CreateUploadMultipartBody defines body for CreateUpload for multipart/form-data ContentType.
 type CreateUploadMultipartBody struct {
 	File openapi_types.File `json:"file"`
@@ -4591,13 +4591,6 @@ type GetProviderQuotaParams struct {
 
 // GetProviderQuotaParamsMode defines parameters for GetProviderQuota.
 type GetProviderQuotaParamsMode string
-
-// SetGlobalToolModelJSONBody defines body for SetGlobalToolModel for application/json ContentType.
-type SetGlobalToolModelJSONBody struct {
-	ModelId  *string `json:"modelId"`
-	Provider *string `json:"provider"`
-	Slot     string  `json:"slot"`
-}
 
 // GetSystemLogsParams defines parameters for GetSystemLogs.
 type GetSystemLogsParams struct {
@@ -4762,7 +4755,7 @@ type SetSessionSettingsJSONRequestBody = SessionSettings
 type SetSessionWorkdirJSONRequestBody SetSessionWorkdirJSONBody
 
 // SetToolModelJSONRequestBody defines body for SetToolModel for application/json ContentType.
-type SetToolModelJSONRequestBody SetToolModelJSONBody
+type SetToolModelJSONRequestBody = ToolModelSelection
 
 // CreateUploadMultipartRequestBody defines body for CreateUpload for multipart/form-data ContentType.
 type CreateUploadMultipartRequestBody CreateUploadMultipartBody
@@ -4873,7 +4866,7 @@ type ProbeRunnerJSONRequestBody = RunnerProbeInput
 type UpdateRunnerJSONRequestBody = RunnerInput
 
 // SetGlobalToolModelJSONRequestBody defines body for SetGlobalToolModel for application/json ContentType.
-type SetGlobalToolModelJSONRequestBody SetGlobalToolModelJSONBody
+type SetGlobalToolModelJSONRequestBody = ToolModelSelection
 
 // RestartSystemJSONRequestBody defines body for RestartSystem for application/json ContentType.
 type RestartSystemJSONRequestBody RestartSystemJSONBody

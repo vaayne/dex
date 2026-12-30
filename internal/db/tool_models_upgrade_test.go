@@ -7,9 +7,10 @@ import (
 
 	"github.com/pressly/goose/v3"
 	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
-func TestUserKeepsToolGrantsAcrossUpgrade(t *testing.T) {
+func TestUserKeepsToolModelsOffAfterUpgrade(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "control.sqlite")
@@ -22,33 +23,40 @@ func TestUserKeepsToolGrantsAcrossUpgrade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Given an existing default Bot and a second Bot with one explicit grant.
-	if _, err := provider.UpTo(ctx, 20261230102812); err != nil {
+	// Given an existing default Bot and a second Bot before tool settings exist.
+	if _, err := provider.UpTo(ctx, 20261230050000); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := conn.ExecContext(ctx, `
  INSERT INTO bots(id,name,model_provider,model_id,created_at) VALUES('default','Default','faux','echo',1),('b','B','faux','echo',1);
- INSERT INTO providers(id,name,api,created_at) VALUES('desk','Local','openai-responses',1);
- INSERT INTO bot_tool_models VALUES('b','decision','desk','gpt-6-luna','decision','grant');
  `); err != nil {
+		t.Fatal(err)
+	}
+
+	// When the owner upgrades, rolls back and upgrades again.
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.Down(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if err := conn.Close(); err != nil {
 		t.Fatal(err)
 	}
-	// When the owner upgrades and enables a global model.
 	upgraded, err := db.Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer upgraded.Close()
-	if _, err := upgraded.ExecContext(ctx, `INSERT INTO bot_tool_models VALUES('','decision','desk','gpt-6-luna','decision','global')`); err != nil {
-		t.Fatal(err)
+	// Then the global settings start off. Neither Bot inherits future global choices.
+	q := sqlc.New(upgraded)
+	if rows, err := q.ListToolModels(ctx, ""); err != nil || len(rows) != 0 {
+		t.Fatal("expected no global grants", rows, err)
 	}
-	// Then only the existing grant survives. All seven other slots stay off.
-	var ok bool
-	if err := upgraded.QueryRowContext(ctx, `SELECT count(*)=8 AND sum(capability='off')=7 AND
- sum(bot_id='b' AND slot='decision' AND revision='grant')=1 FROM bot_tool_models WHERE bot_id<>''`).Scan(&ok); err != nil || !ok {
-		t.Fatal("unexpected grants after upgrade", err)
+	for _, slot := range []string{"decision", "image", "transcription", "synthesis"} {
+		ids, err := q.ListInheritingBots(ctx, slot)
+		if err != nil || len(ids) != 0 {
+			t.Fatal(slot, ids, err)
+		}
 	}
 }

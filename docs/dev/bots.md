@@ -338,9 +338,9 @@ Codex through OAR 0.159.1 uses the usage check before input.
 In Settings, open Providers and add a directory instance with an explicit
 endpoint. Open Settings, then General, then Global tool models. Each
 operation starts off. A global choice applies to every Bot that inherits
-that operation. Calls can incur charges. New Bots inherit each global
-choice. An upgrade keeps existing Bot selections and sets all other slots
-on existing Bots to Off. This includes the default Bot.
+that operation. Calls can incur charges. New Bots inherit each global choice.
+Existing Bots, including the default Bot, start with each tool off after
+an upgrade. Select Global to opt in.
 
 In Bot settings, open Tool models. Choose Global to follow that setting,
 select an instance and model to override it, or select Off to block the

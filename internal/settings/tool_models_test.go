@@ -5,9 +5,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"sync/atomic"
 	"testing"
 
+	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
@@ -132,13 +134,19 @@ func TestUserToolModels(t *testing.T) {
 	if err := changed.SetToolModel(ctx, "a", "image", p.ID, "gpt-image-2"); err == nil {
 		t.Fatal("accepted JPEG-only output")
 	}
-	choices, err := changed.ToolModels(ctx, "a")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, choice := range choices {
-		if choice.ModelId == "gpt-image-2" && (!choice.Selected || len(choice.Operations) != 0) {
-			t.Fatal("listed JPEG-only output as available")
+	for _, id := range []string{"a", "b"} {
+		choices, err := changed.ToolModels(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(choices, func(m api.ToolModel) bool {
+			return m.Slot == "image" && m.Provider == p.ID && m.ModelId == "gpt-image-2"
+		})
+		if id == "a" && (i < 0 || !choices[i].Selected || len(choices[i].Operations) != 0) {
+			t.Fatal("missing unavailable image selection", choices)
+		}
+		if id == "b" && i >= 0 {
+			t.Fatal("listed incompatible image for unbound Bot")
 		}
 	}
 	// A live downgrade limits a previously saved dual grant.
@@ -191,11 +199,10 @@ func TestUserToolModels(t *testing.T) {
 	}
 	reject("")
 	reject("missing")
-	for _, id := range []string{"a", "b"} {
-		if err := s.InheritToolModel(ctx, id, "decision"); err != nil {
-			t.Fatal(err)
-		}
+	if err := s.InheritToolModel(ctx, "a", "decision"); err != nil {
+		t.Fatal(err)
 	}
+	first := resolve("b")
 	old := resolve("a")
 	if _, err := s.ToolProvider(ctx, "b", "decision", old); err == nil {
 		t.Fatal("cross-bot revision")
@@ -214,6 +221,15 @@ func TestUserToolModels(t *testing.T) {
 		t.Fatal(err)
 	}
 	override := resolve("a")
+	if err := s.SetGlobalToolModel(ctx, "decision", p.ID, "gpt-6-luna"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ToolProvider(ctx, "b", "decision", first); err == nil {
+		t.Fatal("accepted a stale global revision")
+	}
+	if resolve("a") != override || resolve("b") == first {
+		t.Fatal("unexpected revisions after a global update")
+	}
 	if err := s.SetGlobalToolModel(ctx, "decision", "", ""); err != nil {
 		t.Fatal(err)
 	}

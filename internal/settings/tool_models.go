@@ -83,6 +83,17 @@ func (s *Service) toolChoices(row sqlc.Provider) (ai.ProviderConfig, map[string]
 
 var toolSlots = []string{"decision", "image", "transcription", "synthesis"}
 
+func (s *Service) checkToolBot(ctx context.Context, botID string) error {
+	ok, err := s.q.BotExists(ctx, botID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrInvalid
+	}
+	return nil
+}
+
 func (s *Service) ToolModels(ctx context.Context, botID string) ([]api.ToolModel, error) {
 	if botID == "" {
 		return nil, ErrInvalid
@@ -98,12 +109,8 @@ func (s *Service) toolModels(ctx context.Context, botID string) ([]api.ToolModel
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if botID != "" {
-		ok, err := s.q.BotExists(ctx, botID)
-		if err != nil {
+		if err := s.checkToolBot(ctx, botID); err != nil {
 			return nil, err
-		}
-		if !ok {
-			return nil, ErrInvalid
 		}
 	}
 	saved, err := s.q.ListToolModels(ctx, botID)
@@ -127,44 +134,49 @@ func (s *Service) toolModels(ctx context.Context, botID string) ([]api.ToolModel
 			out = append(out, api.ToolModel{Slot: slotFor(ops[0]), Provider: row.ID, ModelId: id, Operations: ops})
 		}
 	}
+	// Both scopes must display unavailable selections and intersect saved grants
+	// with the current directory in the same way.
+	choice := func(b sqlc.BotToolModel) api.ToolModel {
+		ops := allowedOps(b.Capability, available[b.Provider][b.ModelID])
+		return api.ToolModel{Slot: b.Slot, Provider: b.Provider, ModelId: b.ModelID, Operations: ops}
+	}
+	overrides := map[string]bool{}
 	for _, b := range saved {
+		overrides[b.Slot] = b.Capability != "inherit"
 		if b.Provider == "" {
 			continue
 		}
-		selected := api.ToolModel{Slot: b.Slot, Provider: b.Provider, ModelId: b.ModelID, Selected: true, Operations: []string{}}
-		i := slices.IndexFunc(out, func(m api.ToolModel) bool {
-			return m.Slot == b.Slot && m.Provider == b.Provider && m.ModelId == b.ModelID
+		m := choice(b)
+		m.Selected = true
+		i := slices.IndexFunc(out, func(c api.ToolModel) bool {
+			return c.Slot == b.Slot && c.Provider == b.Provider && c.ModelId == b.ModelID
 		})
 		if i < 0 {
-			out = append(out, selected)
-			continue
+			out = append(out, m)
+		} else {
+			out[i] = m
 		}
-		selected.Operations = allowedOps(b.Capability, available[b.Provider][b.ModelID])
-		out[i] = selected
 	}
 	if botID != "" {
 		global, err := s.q.ListToolModels(ctx, "")
 		if err != nil {
 			return nil, err
 		}
+		defaults := map[string]sqlc.BotToolModel{}
+		for _, b := range global {
+			defaults[b.Slot] = b
+		}
 		for _, slot := range toolSlots {
-			inherit := api.ToolModel{Slot: slot, Inherited: true, Operations: []string{}, Selected: !slices.ContainsFunc(saved, func(b sqlc.BotToolModel) bool { return b.Slot == slot && b.Capability != "inherit" })}
-			for _, g := range global {
-				if g.Slot == slot && g.Provider != "" {
-					inherit.Provider, inherit.ModelId = g.Provider, g.ModelID
-					if ops := allowedOps(g.Capability, available[g.Provider][g.ModelID]); len(ops) > 0 {
-						inherit.Operations = ops
-					}
-				}
-			}
-			out = append(out, inherit)
+			m := choice(defaults[slot])
+			m.Slot, m.Inherited, m.Selected = slot, true, !overrides[slot]
+			out = append(out, m)
 		}
 	}
 	return out, nil
 }
 
 func allowedOps(saved, current string) []string {
-	return slices.DeleteFunc(slices.Clone(toolOperations[current]), func(op string) bool { return !slices.Contains(toolOperations[saved], op) })
+	return slices.DeleteFunc(append([]string{}, toolOperations[current]...), func(op string) bool { return !slices.Contains(toolOperations[saved], op) })
 }
 
 func (s *Service) SetToolModel(ctx context.Context, botID, slot, provider, model string) error {
@@ -193,12 +205,8 @@ func (s *Service) setToolModel(ctx context.Context, botID, slot, provider, model
 	}
 	affected := []string{botID}
 	if botID != "" {
-		ok, err := s.q.BotExists(ctx, botID)
-		if err != nil {
+		if err := s.checkToolBot(ctx, botID); err != nil {
 			return err
-		}
-		if !ok {
-			return ErrInvalid
 		}
 	} else {
 		var err error
@@ -246,8 +254,7 @@ func (s *Service) binding(ctx context.Context, botID, operation string) (sqlc.Bo
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	slot := slotFor(operation)
-	ok, err := s.q.BotExists(ctx, botID)
-	if botID == "" || slot == "" || err != nil || !ok {
+	if botID == "" || slot == "" || s.checkToolBot(ctx, botID) != nil {
 		return sqlc.BotToolModel{}, ai.ProviderConfig{}, errToolUnavailable
 	}
 	b, err := s.q.GetToolModel(ctx, sqlc.GetToolModelParams{BotID: botID, Slot: slot})

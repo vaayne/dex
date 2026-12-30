@@ -44,7 +44,7 @@ func (h *handler) GetGlobalToolModels(ctx context.Context, _ api.GetGlobalToolMo
 
 func (h *handler) SetGlobalToolModel(ctx context.Context, req api.SetGlobalToolModelRequestObject) (api.SetGlobalToolModelResponseObject, error) {
 	b := req.Body
-	if b == nil || b.Provider == nil || b.ModelId == nil {
+	if b == nil || b.Provider == nil || b.ModelId == nil || b.Inherit != nil && *b.Inherit {
 		return nil, errInvalid
 	}
 	if err := h.Settings.SetGlobalToolModel(ctx, b.Slot, *b.Provider, *b.ModelId); err != nil {
