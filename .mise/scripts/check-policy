@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# go run adds a second diagnostic to policy failures.
+set -euo pipefail
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+go build -o "$out/policy" ./.mise/scripts/policy
+"$out/policy" "$@"

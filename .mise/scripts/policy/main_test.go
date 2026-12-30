@@ -1,6 +1,9 @@
 package main
 
 import (
+	"encoding/json/v2"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -105,5 +108,27 @@ func TestUserCommit(t *testing.T) {
 		if issues, err := commit(message); err != nil || len(issues) == 0 {
 			t.Fatal(message, err)
 		}
+	}
+}
+
+func TestUserChecksAllPages(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	data, err := json.Marshal(map[string]any{"isDraft": true, "body": body, "title": "ci: Add", "files": make([]string, 100)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\ncase $1 in\n pr) printf %s '" + string(data) + "';;\n api) test \"$2\" = --paginate || exit 2; echo '[\"README.md\"]'; echo \"$PAGE\";;\n *) exit 2;;\nesac\n"
+	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PAGE", `["apps/web/src/components/new.tsx"]`)
+	issues, err := check("pr", "123")
+	if err != nil || len(issues) != 1 || !strings.Contains(issues[0], "screenshots") {
+		t.Fatal(issues, err)
+	}
+	t.Setenv("PAGE", "["+strings.Repeat(`"a",`, 2998)+`"b"]`)
+	if _, err := check("pr", "123"); err == nil || !strings.Contains(err.Error(), "3,000") {
+		t.Fatal(err)
 	}
 }

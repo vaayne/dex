@@ -31,7 +31,7 @@ case "$mode" in
     bun test ./.mise/scripts/workflows.test.ts
     ;;
   pr)
-    exec go run ./.mise/scripts/policy pr "$@"
+    exec .mise/scripts/check-policy pr "$@"
     ;;
   web)
     exec "$root/.mise/scripts/check-web" "$@"
