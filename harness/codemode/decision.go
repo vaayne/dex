@@ -41,7 +41,7 @@ func BoundDecisionClassifier(revision string, allow func(context.Context, durabl
 		}
 		out, err := Decide(ctx, decisionGlobal, ref, params, api)
 		if err == nil {
-			out.StructuredOutput = ai.JSONObject{"decisionModel": model, "revision": revision, "result": out.StructuredOutput}
+			out.StructuredOutput = decisionReceipt{"decisionModel": model, "revision": revision, "result": out.StructuredOutput}
 		}
 		return out, err
 	}
@@ -142,7 +142,19 @@ const decisionGlobal = "models.classify"
 
 var errDecisionDenied = errors.New("decision model is not allowed")
 
+type decisionReceipt ai.JSONObject
 type decisionCheck struct{ revision string }
+
+func (i *invocation) checkDecisionResults(ctx context.Context, replay bool) error {
+	for _, entry := range i.journal.Entries {
+		if entry.Detail != nil && entry.Detail.Name == decisionGlobal && entry.Outcome != nil {
+			if _, err := i.decisionOutcome(ctx, *entry.Outcome, replay); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
 
 func (i *invocation) decisionOutcome(ctx context.Context, out Outcome, replay bool) (Outcome, error) {
 	if out.Message != nil {
@@ -152,9 +164,13 @@ func (i *invocation) decisionOutcome(ctx context.Context, out Outcome, replay bo
 		Model    ai.JSONObject  `json:"decisionModel"`
 		Revision string         `json:"revision"`
 		Result   jsontext.Value `json:"result"`
+		Custom   jsontext.Value `json:"custom"`
 	}
 	if json.Unmarshal(out.Value, &receipt) != nil || receipt.Model == nil {
 		// A custom ModelCall can return arbitrary data. It cannot authorize replay.
+		if !replay && len(receipt.Custom) != 0 {
+			return Outcome{Value: receipt.Custom}, nil
+		}
 		if !replay {
 			return out, nil
 		}
@@ -200,7 +216,16 @@ func (r *decisionRequests) tool(call ModelCall) *durable.ToolRegistration {
 		if child == nil || child.Owner == nil || *child.Owner != req.parent || api.CallID() != req.callID || !r.pending.CompareAndDelete(key, req) {
 			return durable.ToolExecutionResult{}, errDecisionDenied
 		}
-		return call(ctx, req.model, req.params, api)
+		out, err := call(ctx, req.model, req.params, api)
+		if err == nil && out.HasStructuredOutput {
+			// A custom classifier can use any keys, including those of a receipt.
+			if receipt, ok := out.StructuredOutput.(decisionReceipt); ok {
+				out.StructuredOutput = ai.JSONObject(receipt)
+			} else {
+				out.StructuredOutput = ai.JSONObject{"custom": out.StructuredOutput}
+			}
+		}
+		return out, err
 	})
 }
 

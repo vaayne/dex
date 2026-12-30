@@ -41,9 +41,11 @@ func TestUserCodeModeDecision(t *testing.T) {
  try{await classify(m);return "bad"}catch{}}
  try{await classify(model,{...input,headers:{}});return "bad"}catch{}
  return "blocked"`, "blocked", 0},
+		{"custom", `return (await classify()).result`, "custom result", 0},
 		{"error", `try{await classify();return "bad"}catch(e){return String(e)}`, "429", 1},
 		{"invalid", `try{await classify();return "bad"}catch(e){return String(e)}`, "decision request failed", 1},
 		{"abort", `return await classify()`, "", 1},
+		{"final", `const {answers:a}=await classify();store("route",a.team.choice);await tools.gate({});return a.team.choice`, "not allowed", 1},
 		{"source", `const {answers:a}=await classify();await tools.gate({});return a.team.choice`, "not allowed", 1},
 		{"deadline", `return (await classify()).answers.team.choice`, "deadline exceeded", 1},
 		{"receipt", `const {answers:a}=await classify();await tools.gate({});return a.team.choice`, "not allowed", 1},
@@ -85,8 +87,8 @@ func TestUserCodeModeDecision(t *testing.T) {
 				case "invalid":
 					fmt.Fprint(w, `{"usage":{"input_tokens":7,"output_tokens":2,"input_tokens_details":{"cached_tokens":3}},"answers":[]}`)
 				case "error":
-					http.Error(w, `{"message":"private-error","usage":{"input_tokens":7,"output_tokens":2,"input_tokens_details":{"cached_tokens":3}}}`, http.StatusTooManyRequests)
-				case "restart", "revoked", "receipt", "source":
+					http.Error(w, `{"error":{"code":429,"message":"private-error"},"usage":{"input_tokens":7,"output_tokens":2,"input_tokens_details":{"cached_tokens":3}}}`, http.StatusTooManyRequests)
+				case "restart", "revoked", "receipt", "source", "final":
 					fmt.Fprint(w, `{"usage":{"input_tokens":7,"output_tokens":2,"input_tokens_details":{"cached_tokens":3}},`+reply+"}")
 				default:
 					fmt.Fprint(w, "{"+reply+"}")
@@ -122,11 +124,24 @@ func TestUserCodeModeDecision(t *testing.T) {
 						return permitted.Load() && api.ConversationID() != 0 && ref.Provider == "desk" && ref.ModelID == "decision"
 					})
 				}
+				if tc.name == "custom" {
+					var invoked atomic.Int32
+					opts.Classify = func(context.Context, ai.JSONObject, ai.JSONObject, durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
+						if invoked.Add(1) != 1 {
+							t.Error("repeated custom classifier")
+						}
+						return durable.ToolExecutionResult{HasStructuredOutput: true, StructuredOutput: ai.JSONObject{"decisionModel": ai.JSONObject{"id": "test"}, "result": "custom result"}}, nil
+					}
+				}
 				reg := harness.CreateRegistry()
 				if err := reg.Install(codemode.CreateExtension(opts)); err != nil {
 					t.Fatal(err)
 				}
 				gate := &durable.ToolRegistration{Name: "gate", Parameters: ai.JSONObject{"type": "object"}, Replay: durable.ReplaySafe, Execute: func(ctx context.Context, _ any, api durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
+					if tc.name == "final" {
+						permitted.Store(false)
+						return durable.ToolExecutionResult{}, nil
+					}
 					if !restart {
 						child, err := api.GetTask(ctx, api.TaskID())
 						if err != nil || child == nil || child.Owner == nil {
@@ -259,12 +274,18 @@ func TestUserCodeModeDecision(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
 			}
+			if tc.name == "final" {
+				store, err := durable.Snapshot(ctx, h, codemode.StoreDoc, conv.ID())
+				if err != nil || len(store.Values) != 0 {
+					t.Fatalf("stored revoked answer: %v %v", store.Values, err)
+				}
+			}
 			usage, err := h.Usage(ctx)
 			if err != nil || calls.Load() != tc.calls || len(usage.Tools) != 0 {
 				t.Fatalf("requests %d, usage %+v, error %v", calls.Load(), usage, err)
 			}
 			u, ok := usage.Models["desk/decision"]
-			if tc.name == "restart" || tc.name == "source" || tc.name == "receipt" || tc.name == "revoked" || tc.name == "invalid" || tc.name == "error" {
+			if tc.name == "final" || tc.name == "restart" || tc.name == "source" || tc.name == "receipt" || tc.name == "revoked" || tc.name == "invalid" || tc.name == "error" {
 				if !ok || u.Input != 4 || u.Output != 2 || u.CacheRead != 3 || u.TotalTokens != 9 {
 					t.Fatalf("decision usage %+v", u)
 				}

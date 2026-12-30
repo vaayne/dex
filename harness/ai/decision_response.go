@@ -32,9 +32,7 @@ func decisionHTTPError(provider string, resp *http.Response) (*DecisionResult, e
 
 	var body struct {
 		Usage jsontext.Value `json:"usage"`
-		Error struct {
-			Code string `json:"code"`
-		} `json:"error"`
+		Error jsontext.Value `json:"error"`
 	}
 	const maxErrorBody = 64 << 10
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody+1))
@@ -42,9 +40,14 @@ func decisionHTTPError(provider string, resp *http.Response) (*DecisionResult, e
 		return nil, failure
 	}
 	if provider == "google" && resp.StatusCode == http.StatusBadRequest {
-		switch body.Error.Code {
-		case "safety", "prohibited_content", "blocklist", "image_safety", "content_blocked":
-			failure.SafetyCode = body.Error.Code
+		var detail struct {
+			Code string `json:"code"`
+		}
+		if json.Unmarshal(body.Error, &detail) == nil {
+			switch detail.Code {
+			case "safety", "prohibited_content", "blocklist", "image_safety", "content_blocked":
+				failure.SafetyCode = detail.Code
+			}
 		}
 	}
 	return &DecisionResult{Usage: decisionUsage(body.Usage)}, failure

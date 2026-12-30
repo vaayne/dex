@@ -120,12 +120,8 @@ func (i *invocation) execute(ctx context.Context, input ToolInput) (durable.Tool
 	defer cancelRun()
 
 	if restored != nil {
-		for _, entry := range i.journal.Entries {
-			if entry.Detail != nil && entry.Detail.Name == decisionGlobal && entry.Outcome != nil {
-				if _, err := i.decisionOutcome(runCtx, *entry.Outcome, true); err != nil {
-					return durable.ToolExecutionResult{}, err
-				}
-			}
+		if err := i.checkDecisionResults(runCtx, true); err != nil {
+			return durable.ToolExecutionResult{}, err
 		}
 		return i.result(*restored), nil
 	}
@@ -334,6 +330,10 @@ func (i *invocation) finish(parentCtx, runCtx context.Context, cancelRun context
 			if len(run.Calls()) < len(i.journal.Issued) {
 				_ = cleanup(true)
 				return nil, errors.New("code mode ended before replaying all recorded calls")
+			}
+			// Other tools can revoke access after a script receives its answers.
+			if err := i.checkDecisionResults(runCtx, false); err != nil {
+				return onErr(err)
 			}
 			if err := cleanup(true); err != nil {
 				return nil, err

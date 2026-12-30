@@ -26,12 +26,21 @@ func TestUserDecisionGrants(t *testing.T) {
 	// Given a private instance with a single Bot grant.
 	var version, calls atomic.Int32
 	entered := make(chan struct{})
+	started := make(chan struct{})
+	inspected := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body ai.JSONObject
 		if err := json.UnmarshalRead(r.Body, &body); err != nil || body["model"] != "route" || body["input"] != `{"ticket":"charge"}` || r.Header.Get("Authorization") != "Bearer fixture" || r.URL.Path != "/decisions" {
 			t.Error("unexpected decision request", err)
 		}
 		switch calls.Add(1) {
+		case 1:
+			close(started)
+			select {
+			case <-inspected:
+			case <-ctx.Done():
+				return
+			}
 		case 3:
 			http.Error(w, "private-error", http.StatusTooManyRequests)
 			return
@@ -117,6 +126,32 @@ func TestUserDecisionGrants(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	inspection, err := h.Inspect(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, task := range inspection.Tasks {
+		raw, err := json.Marshal(task.Record.State.Checkpoint)
+		if err != nil {
+			t.Error(err)
+		}
+		if strings.Contains(string(raw), `"tool":"decide"`) {
+			found = true
+			if strings.Contains(string(raw), "charge") {
+				t.Error("decision evidence in execute checkpoint")
+			}
+		}
+	}
+	if !found {
+		t.Error("no decision checkpoint")
+	}
+	close(inspected)
 	if _, err = sub.Wait(ctx); err != nil {
 		t.Fatal(err)
 	}

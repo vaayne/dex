@@ -323,6 +323,11 @@ func (h *harness) runTool(ctx context.Context, task durable.RawTask, resumed boo
 		HasCheckpoint: hasParkedCP,
 		Tool:          name,
 	}
+	// An interrupted unsafe call cannot run again. Only a wake needs the
+	// arguments for cancellation of a parked tool.
+	if replay == durable.ReplayUnsafe && wake == nil {
+		intent.Arguments = nil
+	}
 	if err := h.recordToolIntent(ctx, task, intent, wake != nil); err != nil {
 		return err
 	}
