@@ -5,9 +5,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/binary"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
 	"image/png"
 	"io"
 	"net/http"
@@ -15,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/vaayne/dex/harness"
@@ -27,7 +31,28 @@ import (
 	"github.com/vaayne/dex/harness/env/node"
 )
 
-const wav = "RIFF\x26\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x40\x1f\x00\x00\x80\x3e\x00\x00\x02\x00\x10\x00data\x02\x00\x00\x00\x01\x00"
+// Each WAV contains one signed 16-bit mono sample at 8 kHz.
+const wavHeader = "RIFF\x26\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x40\x1f\x00\x00\x80\x3e\x00\x00\x02\x00\x10\x00data\x02\x00\x00\x00"
+const clip = wavHeader + "\x01\x00"
+const speechWAV = wavHeader + "\x34\x12"
+
+func pixelPNG(pixel color.RGBA) ([]byte, error) {
+	img := image.NewRGBA(image.Rect(0, 0, 1, 1))
+	img.SetRGBA(0, 0, pixel)
+	var buf bytes.Buffer
+	err := png.Encode(&buf, img)
+	return buf.Bytes(), err
+}
+
+func uploaded(r *http.Request, field string, want []byte) bool {
+	f, _, err := r.FormFile(field)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	data, err := io.ReadAll(f)
+	return err == nil && bytes.Equal(data, want)
+}
 
 func main() {
 	if err := run(); err != nil {
@@ -44,39 +69,58 @@ func run() error {
 		return err
 	}
 	defer os.RemoveAll(dir)
-	var sample bytes.Buffer
-	if err := png.Encode(&sample, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+	generated, err := pixelPNG(color.RGBA{R: 255, A: 255})
+	if err != nil {
 		return err
 	}
-	encoded := base64.StdEncoding.EncodeToString(sample.Bytes())
+	edited, err := pixelPNG(color.RGBA{B: 255, A: 255})
+	if err != nil {
+		return err
+	}
+	calls := map[string]*atomic.Int32{
+		"/images/generations": {}, "/images/edits": {}, "/audio/transcriptions": {}, "/audio/speech": {},
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		count := calls[r.URL.Path]
+		if count == nil {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		count.Add(1)
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
 		switch r.URL.Path {
-		case "/images/edits":
-			f, _, err := r.FormFile("image")
-			if err != nil {
-				w.WriteHeader(http.StatusBadRequest)
-				return
+		case "/images/generations", "/images/edits":
+			data := generated
+			if r.URL.Path == "/images/edits" {
+				if !uploaded(r, "image", generated) || r.FormValue("model") != "art" || r.FormValue("prompt") != "blue" {
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				data = edited
+			} else {
+				var req map[string]string
+				if json.UnmarshalRead(r.Body, &req) != nil || req["model"] != "art" || req["prompt"] != "cat" {
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
 			}
-			defer f.Close()
-			data, err := io.ReadAll(f)
-			if err != nil || !bytes.Equal(data, sample.Bytes()) {
-				w.WriteHeader(http.StatusBadRequest)
-				return
-			}
-			fallthrough
-		case "/images/generations":
-			fmt.Fprintf(w, `{"data":[{"b64_json":"%s"}],"usage":{"input_tokens":2,"output_tokens":3,"total_tokens":5}}`, encoded)
+			fmt.Fprintf(w, `{"data":[{"b64_json":"%s"}],"usage":{"input_tokens":2,"output_tokens":3,"total_tokens":5}}`, base64.StdEncoding.EncodeToString(data))
 		case "/audio/transcriptions":
+			if !uploaded(r, "file", []byte(clip)) || r.FormValue("model") != "listen" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
 			fmt.Fprint(w, `{"text":"hello","usage":{"type":"duration","seconds":1}}`)
 		case "/audio/speech":
-			body, err := io.ReadAll(r.Body)
-			if err != nil || !bytes.Contains(body, []byte(`"input":"hello"`)) {
+			var req map[string]string
+			if json.UnmarshalRead(r.Body, &req) != nil || req["input"] != "hello" || req["model"] != "say" || req["voice"] != "alloy" || req["response_format"] != "wav" {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
-			_, _ = io.WriteString(w, wav)
-		default:
-			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, speechWAV)
 		}
 	}))
 	defer srv.Close()
@@ -92,10 +136,12 @@ func run() error {
 	}
 	// The host controls the clip and voice. The script cannot select a file.
 	hook := &harness.GenerationHooks{BeforeRequest: func(ctx context.Context, req harness.GenerationRequest, api harness.HookAPI) (*harness.GenerationRequest, error) {
-		if len(req.Messages) != 1 {
-			return &req, nil
+		for _, message := range req.Messages {
+			if _, ok := message.(ai.AssistantMessage); ok {
+				return &req, nil
+			}
 		}
-		text, err := api.Media(ctx, "listen", durable.ModelRef{Provider: "local", ModelID: "listen"}, durable.MediaInput{Operation: ai.Transcription, Data: []byte(wav)})
+		text, err := api.Media(ctx, "listen", durable.ModelRef{Provider: "local", ModelID: "listen"}, durable.MediaInput{Operation: ai.Transcription, Data: []byte(clip)})
 		if err != nil {
 			return nil, err
 		}
@@ -103,7 +149,8 @@ func run() error {
 		if err != nil {
 			return nil, err
 		}
-		if string(speech.Audio.Data) != wav {
+		audio := speech.Audio.Data
+		if speech.Audio.Format != "wav" || len(audio) != len(wavHeader)+2 || !bytes.HasPrefix(audio, []byte(wavHeader)) || binary.LittleEndian.Uint16(audio[len(wavHeader):]) != 0x1234 {
 			return nil, errors.New("wrong PCM sample")
 		}
 		return &req, nil
@@ -157,12 +204,24 @@ func run() error {
 	if err != nil || receipt.Status != durable.SubmissionDone {
 		return fmt.Errorf("submission %v: %w", receipt, err)
 	}
+	for path, counter := range calls {
+		if n := counter.Load(); n != 1 {
+			return fmt.Errorf("%s received %d requests, want 1", path, n)
+		}
+	}
 	select {
 	case result := <-seen:
 		_, payload, _ := strings.CutLast(result, "\n")
 		data, err := base64.StdEncoding.DecodeString(payload)
-		if err != nil || !bytes.Equal(data, sample.Bytes()) {
-			return fmt.Errorf("unexpected script output %q", result)
+		if err != nil {
+			return err
+		}
+		decoded, err := png.Decode(bytes.NewReader(data))
+		if err != nil {
+			return err
+		}
+		if decoded.Bounds() != image.Rect(0, 0, 1, 1) || color.RGBAModel.Convert(decoded.At(0, 0)) != (color.RGBA{B: 255, A: 255}) {
+			return errors.New("expected the edited blue pixel")
 		}
 	default:
 		return errors.New("missing image")
