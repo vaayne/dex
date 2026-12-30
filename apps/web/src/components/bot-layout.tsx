@@ -265,10 +265,8 @@ function BotPane({
   const projects = useQuery({ ...listProjectsOptions(), enabled: !!confirmedShown?.projectId });
   const project = projects.data?.projects.find((p) => p.mainSessionId === confirmedShown?.id);
 
-  // The chat desktop follows the session's effective Runner, but only once
-  // that binding is confirmed. While the session is loading there is no safe
-  // default: a child session may override the bot's Runner, and guessing
-  // would briefly point the panel (and its input) at the wrong machine.
+  // Wait for the stored Session and Project location before connecting.
+  // A guessed Runner could receive input intended for a different machine.
   // Switching bot, leaving the chat routes, or changing binding closes the
   // panel and disconnects; it never follows to a new machine, and reopening
   // is always an explicit click.

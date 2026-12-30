@@ -47,29 +47,25 @@ func (s *Service) sessionGate(id int64) *deliveryGate {
 	return gate
 }
 
-// errRunnerChanging means a change of the bot's default Runner holds its fence. Admission retries.
-var errRunnerChanging = errors.New("the default Runner of the bot is changing")
+var errBotDeleting = errors.New("bot deletion in progress")
 
-// botFence orders native work of a bot against a change of its default Runner. Native work takes
-// the read side with TryRLock and fails fast; the change takes the write side with TryLock and
-// fails fast. The write side never waits for a Runner or takes a Session gate.
+// botFence prevents deletion while the Bot has native work or private file writes.
 func (s *Service) botFence(botID string) *sync.RWMutex {
 	s.coordinationMu.Lock()
 	defer s.coordinationMu.Unlock()
-	fence := s.rebind[botID]
+	fence := s.botFences[botID]
 	if fence == nil {
 		fence = &sync.RWMutex{}
-		s.rebind[botID] = fence
+		s.botFences[botID] = fence
 	}
 	return fence
 }
 
-// enterNative takes the read side of the fence of botID. It returns errRunnerChanging while the
-// default Runner changes.
+// Admission retries if deletion holds the write lock.
 func (s *Service) enterNative(botID string) (func(), error) {
 	fence := s.botFence(botID)
 	if !fence.TryRLock() {
-		return nil, errRunnerChanging
+		return nil, errBotDeleting
 	}
 	return fence.RUnlock, nil
 }
@@ -277,8 +273,8 @@ func admissionRetryReason(err error) string {
 		return "model_discovery"
 	case errors.Is(err, errStopPending):
 		return "stop_pending"
-	case errors.Is(err, errRunnerChanging):
-		return "runner_change"
+	case errors.Is(err, errBotDeleting):
+		return "bot_deletion"
 	default:
 		return "unknown"
 	}

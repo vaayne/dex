@@ -12,7 +12,7 @@ func TestFormatRunnerPrompt(t *testing.T) {
 	}{
 		{"Prod Mac", "prod-mac", "You work on Runner Prod Mac (prod-mac). "},
 		{"local", "local", "You work on Runner local. "},
-		{"", "", "You work on the Bot's default Runner. "},
+		{"", "", "You work on Runner local. "},
 	} {
 		if got := formatRunnerPrompt(tc.name, tc.id); !strings.HasPrefix(got, tc.want) {
 			t.Fatalf("formatRunnerPrompt(%q, %q) = %q, want prefix %q", tc.name, tc.id, got, tc.want)

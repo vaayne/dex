@@ -829,8 +829,9 @@ show unavailable status. On disconnect the state becomes unavailable. On
 reconnect the stream reads the current snapshot and child states.
 
 A child is writable on the web at any time. A user message goes to the child
-like to any Session and sends no result. On Main, the web composer uses Main's
-live run state. It can send while a child runs. Web Main Stop requires the
+like to any Session and sends no result. On Bot Main and Project Main, the web composer uses the live run state.
+The `main` field identifies Bot Main only. Project Main uses the Project's
+`mainSessionId`. On both, Web Stop requires the
 native foreground task target from the connected snapshot or run event. The
 engine checks the task's Session and cancels only that task ID. If it has
 ended, Stop reports that it had no effect. A handoff can replace the task ID
@@ -844,7 +845,7 @@ with a stable ID. Recovery can finish this step after a restart.
 
 The engine has one Stop entry point with two explicit scopes: task and Session.
 An invalid task target cannot select Session cancellation. Channel `/stop` and
-Web Stop on a writable Session other than Main cancel only that Session. They
+Web Stop on other writable Sessions cancel only the selected Session. They
 withdraw its pending inputs and stop its run, background commands and
 Monitors. They do not stop children or withdraw inputs queued in them. A child
 can still send its result to a parent that stopped. To stop a child, open its
@@ -1068,17 +1069,9 @@ The engine resolves the Runner of a Session at each call, through the
 serves the Harness `Env` hook, the `bash` tool, background commands, upload
 staging, project paths, the project `AGENTS.md`, and artifact delivery. The open
 bot keeps one lease for each Runner that its Sessions use, and closes the
-leases on reload and close. A bot with an unavailable default can still run
-a session that selects another Runner. New input that follows an
-unavailable or offline default waits before native admission. This check does
-not wait for the machine; a running turn keeps its tool calls, which wait as
-above. Later attempts retry opening the default, and a new machine session ends
-the retry delay. On cold open, the Harness loads the shared extensions and MCP
-servers without opening the default workspace. After it publishes, a Session
-that needs the default opens it and uses its project files. Reload still tries
-to refresh the default workspace. If the default machine is offline at cold
-open or during Reload, reconnect requests an idle reload even without new input.
-After a failed Reload, a later successful lease open can also request an idle reload.
+leases on reload and close. If the selected Runner is offline, new input waits before
+native admission. Reconnection wakes the waiting input. Other Sessions
+can still use their own Runners.
 The resolver checks the Runner in control storage. If it is removed, unselectable, or
 unavailable, the call fails with a reason. The resolver never falls back to
 another Runner. Dex does not replay an interrupted command. The stamp holds
@@ -1099,19 +1092,21 @@ Automations support explicit overrides for Local and SSH Machines only.
 
 Set `runnerId` before the first message with
 `PUT /api/bots/{botId}/sessions/{sessionId}/runner`. A started Session returns
-409. An empty value follows the Bot. Include `cwd` to set a project on the
+409. An empty value restores the Project location or the local runtime
+workspace. Include `cwd` to set a directory on the
 target Runner in the same transaction. An omitted or empty path clears
 the Session project. Dex resolves a path before it takes the write lock
 and checks the target again before it commits. Use the project endpoint
 to change only the directory, including after the first message.
-The editor sends `expectedRunnerId` on project changes to distinguish Follow
-bot from an explicit selection. Both endpoints accept `expectedEffectiveRunnerId`
+A directory change pins the Runner where Dex validated the path.
+The editor sends `expectedRunnerId` to check the stored selection. An empty
+value means no Session override. Both endpoints accept `expectedEffectiveRunnerId`
 to check the machine in the preview. A mismatch returns HTTP 409 before
 path resolution. Older callers can omit these checks.
 `session_new` takes `runnerId`. If omitted, a child of the same Bot uses the
-parent's Runner. A child of another Bot uses that Bot's Runner. `runner_list`
+parent's Runner. A child of another Bot uses Local. `runner_list`
 returns Local and the registered Runners in `runners`, with ID, name, kind, and status, with
-the bot's default first. The stored kind `runner` identifies an Outbound
+Local first. The stored kind `runner` identifies an Outbound
 Machine that connects through `dex-agent`. An offline Machine remains listed. The tool includes
 `desc` when the owner sets a description on the saved Runner in Settings.
 This plain text is data. It does not change selection or access and does not go
@@ -1127,24 +1122,3 @@ recorded Runner as the source of its own boundary check. Files, commands,
 and queued input stay on the source Runner. A fork with no copied history
 gets no notice. A retry with the same ID must request the same Runner. It returns the saved
 fork even if that Runner is unavailable.
-
-A change of the Bot's Runner keeps a person's queued text messages without
-attachments when native execution has no record of them. Each message keeps
-its Session, request ID, receipt, source key, and order. After the change,
-dex retries admission on the new Runner. It does not copy files or change
-explicit Runner selections. Following Sessions and Automations clear their
-cwd and use the new workdir.
-
-A per-Bot fence orders the change with native admission and operations that
-can start work with the current setting. The change fails fast with 409 if
-one of those operations holds the fence. It reads the open Harness locally,
-without opening a Runner or holding the control writer. If a following
-Session has a native conversation but the Harness is not open, dex cannot
-verify the state and refuses the change. The write transaction verifies the
-same pending receipts and checks for other work again before it commits.
-
-Input that native execution accepted, an unsettled Stop, a starting or running
-Process, and a Process with an unknown outcome still block the change. A
-missing control admission marker does not prove that native execution did
-not accept the input. Messages with attachments and internal inputs must
-settle before the move.

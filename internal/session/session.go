@@ -170,7 +170,7 @@ type Service struct {
 
 	admissionMu    sync.RWMutex             // receipt changes, withdrawals and maintenance lease confirmation
 	delivery       map[int64]*deliveryGate  // One entry per Session that used a gate since startup.
-	rebind         map[string]*sync.RWMutex // One fence per bot; see botFence.
+	botFences      map[string]*sync.RWMutex // One fence per bot; see botFence.
 	coordinationMu sync.Mutex               // delivery registry, worker registration, and Run shutdown
 	runnerOnline   chan struct{}            // broadcast under coordinationMu to admitted CLI turns
 
@@ -187,7 +187,7 @@ type Service struct {
 // New connects durable business receipts to native execution.
 func New(db *sql.DB, bots *engine.Bots, now func() time.Time, notify func(string), changed func(int64)) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Service{db: db, q: sqlc.New(db), engine: bots, now: now, notify: notify, changed: changed, wake: make(chan struct{}, 1), ctx: ctx, cancel: cancel, delivery: make(map[int64]*deliveryGate), rebind: make(map[string]*sync.RWMutex)}
+	return &Service{db: db, q: sqlc.New(db), engine: bots, now: now, notify: notify, changed: changed, wake: make(chan struct{}, 1), ctx: ctx, cancel: cancel, delivery: make(map[int64]*deliveryGate), botFences: make(map[string]*sync.RWMutex)}
 }
 
 // Run reconciles receipts at startup and after a failed cross-store write.

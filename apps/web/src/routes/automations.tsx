@@ -94,7 +94,7 @@ function useAutomationUpdate(automation: Automation) {
             (patch.session ?? automation.session) === "session" ? automation.targetSessionId : undefined,
           enabled: automation.enabled,
           cwd: automation.cwd,
-          // A PUT replaces the automation, so an omitted environment would make it follow the bot.
+          // A PUT replaces the schedule. Keep its Runner so an edit cannot move it to Local.
           runnerId: automation.runnerId,
           ...patch,
         },

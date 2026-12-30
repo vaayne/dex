@@ -98,7 +98,7 @@ func (s *Service) SetRunner(ctx context.Context, botID string, id int64, runnerI
 }
 
 // SetRunnerProject resolves the project on the target before taking the writer.
-// The admission fence keeps the Bot default stable during resolution.
+// The transaction checks the resolved location again before saving.
 func (s *Service) SetRunnerProject(ctx context.Context, botID string, id int64, runnerID, path string, machineID *string) (Session, error) {
 	release, err := s.enterNative(botID)
 	if err != nil {

@@ -1664,7 +1664,7 @@ export const listRecentProjects = <ThrowOnError extends boolean = false>(options
 });
 
 /**
- * Selects the Runner of a session before its first message. Its command and file tools use that Runner. An empty runnerId follows the bot's default. The selection clears the project directory unless cwd specifies a project on the selected Runner. Specify Local or a registered Machine. An invalid selection returns 400. A started Session returns 409. A read-only Session returns 403.
+ * Selects the Runner of a session before its first message. Its command and file tools use that Runner. An empty runnerId restores the Project location or the local runtime workspace. A supplied directory pins the resolved Runner with the path. An explicit Runner with no directory uses the Bot workspace on that Runner. Specify Local or a registered Machine. An invalid selection returns 400. A started Session returns 409. A read-only Session returns 403.
  *
  */
 export const setSessionRunner = <ThrowOnError extends boolean = false>(options: Options<SetSessionRunnerData, ThrowOnError>): RequestResult<SetSessionRunnerResponses, SetSessionRunnerErrors, ThrowOnError> => (options.client ?? client).put<SetSessionRunnerResponses, SetSessionRunnerErrors, ThrowOnError>({
@@ -1682,7 +1682,7 @@ export const setSessionRunner = <ThrowOnError extends boolean = false>(options: 
 });
 
 /**
- * Sets the project directory of a session from the next message. Main, separate Web sessions, and child sessions accept the change. Read-only sessions return 403. Empty cwd restores the Project location or runtime workspace. The path must be an existing absolute directory; ~ and ~/ expand to the home directory.
+ * Sets the directory for the next message. Bot Main, Project Main, other Web sessions, and child sessions accept the change. Read-only sessions return 403. A path pins the current Runner. An empty cwd uses the selected Runner workspace. Without a Session selection, the Project location or local runtime workspace applies. The path must be an existing absolute directory; ~ and ~/ expand to the home directory.
  *
  */
 export const setSessionProject = <ThrowOnError extends boolean = false>(options: Options<SetSessionProjectData, ThrowOnError>): RequestResult<SetSessionProjectResponses, SetSessionProjectErrors, ThrowOnError> => (options.client ?? client).put<SetSessionProjectResponses, SetSessionProjectErrors, ThrowOnError>({
@@ -1908,7 +1908,7 @@ export const stopSessionCliTask = <ThrowOnError extends boolean = false>(options
 });
 
 /**
- * On Main, Stop cancels only the native foreground task identified by runTarget. An ended or foreign target returns 409. Stop cannot cancel a successor task. It keeps queued input, child sessions, background commands and Monitors. On other writable sessions, omit runTarget to cancel the session. Session cancellation withdraws pending input from that session only. Processes and remote work may continue. Cancellation does not undo prior actions. Automation and channel sessions return 403.
+ * On Bot Main and Project Main, Stop cancels only the foreground task identified by runTarget. A missing target returns 400. Session.main identifies Bot Main only. For Project Main use the Project mainSessionId. An ended or foreign target returns 409. Stop cannot cancel a successor task. It keeps queued input, child sessions, background commands and Monitors. On other writable sessions, omit runTarget to cancel the session. Session cancellation withdraws pending input from that session only. Processes and remote work may continue. Cancellation does not undo prior actions. Automation and channel sessions return 403.
  *
  */
 export const abortSession = <ThrowOnError extends boolean = false>(options: Options<AbortSessionData, ThrowOnError>): RequestResult<AbortSessionResponses, AbortSessionErrors, ThrowOnError> => (options.client ?? client).post<AbortSessionResponses, AbortSessionErrors, ThrowOnError>({

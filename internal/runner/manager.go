@@ -144,7 +144,7 @@ func (m *Manager) ResolveForBot(ctx context.Context, botID, ref string) (Resolve
 	return Resolved{ID: LocalID, Name: LocalID, Kind: KindLocal}, nil
 }
 
-// binding resolves runnerID for botID. Empty selects the Bot default.
+// binding resolves runnerID for botID. Empty selects Local.
 // An explicit selection names a registered environment or Local.
 func (m *Manager) binding(ctx context.Context, botID, runnerID string) (Spec, error) {
 	res, err := ResolveID(ctx, m.q, runnerID)

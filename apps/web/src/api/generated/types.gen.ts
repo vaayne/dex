@@ -686,7 +686,7 @@ export type Session = {
      */
     channel: 'web' | 'telegram' | 'wechat' | 'feishu' | 'automation';
     /**
-     * This is the bot's main timeline.
+     * True only for Bot Main. Project Main has main=false and matches Project.mainSessionId.
      */
     main: boolean;
     /**
@@ -702,7 +702,7 @@ export type Session = {
      */
     automationId?: string;
     /**
-     * The saved project directory. Empty uses the Project location or runtime workspace.
+     * The stored Session directory. An empty path on a selected Runner uses its Bot workspace.
      */
     cwd: string;
     projectWorkdir?: Workdir;
@@ -1025,7 +1025,7 @@ export type AutomationInput = {
     name: string;
     prompt: string;
     /**
-     * Existing absolute project directory on the Runner of the automation. "~" is the home of that Runner. Empty uses the Project location or runtime workspace.
+     * Existing absolute directory on the selected Runner. "~" is the home of that Runner. Empty uses the Bot workspace on that Runner. A bound schedule uses its target Session instead.
      */
     cwd?: string;
     schedule: Schedule;
@@ -1040,7 +1040,7 @@ export type AutomationInput = {
     targetSessionId?: number;
     enabled: boolean;
     /**
-     * Local or an SSH Machine ID for the runs. An empty value follows the bot's Runner. A run never uses another Runner: when this one was removed, the run is skipped with a reason. A reused session that ran on another Runner stays readable, and the run starts a new session. An update can keep a removed Runner.
+     * For new and reuse, an empty or omitted Runner means Local in this API. Explicit selections allow Local or SSH only. The automation_create tool can copy the calling Session location, including Outbound, when it omits both runnerId and cwd. A bound schedule always uses its target Session. A removed Runner skips the run. An update can keep the saved ID. A different Runner starts a new dedicated Session and preserves prior history.
      *
      */
     runnerId?: string;
@@ -6553,11 +6553,11 @@ export type SetSessionProjectData = {
     body: {
         cwd: string;
         /**
-         * Expected Session selection. Empty means Follow bot.
+         * Expected stored Session Runner ID. Empty means no override.
          */
         expectedRunnerId?: string;
         /**
-         * Expected machine after resolving Follow bot.
+         * Expected Runner after resolving the Session and Project locations.
          */
         expectedEffectiveRunnerId?: string;
     };
@@ -7173,7 +7173,7 @@ export type AbortSessionData = {
     };
     query?: {
         /**
-         * Required on Main. Use the native task target from the snapshot or run event. Omit for other sessions.
+         * Required on Bot Main and Project Main. Use the task target from the snapshot or run event. Omit for other sessions.
          */
         runTarget?: string;
     };

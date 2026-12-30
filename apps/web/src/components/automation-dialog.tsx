@@ -260,7 +260,7 @@ export function AutomationDialog({
                 onClick={() => setEditingLocation(true)}
               >
                 <span className="truncate">
-                  {runnerId || "Follow bot"} · {cwd || "Bot workspace"}
+                  {runnerId || "Local"} · {cwd || "Bot workspace"}
                 </span>
               </Button>
               {editingLocation && owner.data ? (
@@ -391,7 +391,7 @@ export function AutomationDialog({
                 session === "reuse"
                   ? "Keeps previous runs. Skips a run if the session is busy."
                   : bound
-                    ? "Follow-ups use the session’s Runner and project."
+                    ? "Follow-ups use the target Session’s Runner and directory."
                     : undefined
               }
             >

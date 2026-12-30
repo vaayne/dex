@@ -118,7 +118,7 @@ func (s *Service) forkReplay(ctx context.Context, botID string, receipt sqlc.Ope
 }
 
 // fork copies the history of conv into a new Session that has the parent of conv and runs in
-// runnerID (empty follows the bot). The optional store runs in the transaction that creates
+// runnerID (empty selects Local). The optional store runs in the transaction that creates
 // the fork. Entry zero forks at the newest finished answer. A fork that moves to another effective
 // environment drops the cwd. A fork whose copied history last ran in another environment ends that
 // history with a notice.

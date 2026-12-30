@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pressly/goose/v3"
+
 	"github.com/vaayne/dex/internal/app"
 	"github.com/vaayne/dex/internal/automation"
 	"github.com/vaayne/dex/internal/runner/runnertest"
@@ -237,5 +239,69 @@ func TestUserReusesAutomationWithExplicitWorkdir(t *testing.T) {
 		}
 		d.watch(t, run.SessionID).until(t, "pwd in "+record.Cwd, answered("bash: "+prefix+record.Cwd))
 		t.Logf("session %d pwd matches recorded cwd %q", run.SessionID, record.Cwd)
+	}
+}
+
+func TestUserKeepsOutboundAutomationCreationAfterUpgrade(t *testing.T) {
+	t.Parallel()
+	data := t.TempDir()
+	conn := controlWriteDB(t, data)
+	provider, err := goose.NewProvider(goose.DialectSQLite3, conn, os.DirFS("../db/migrations"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = provider.UpTo(t.Context(), 20261230035653); err != nil {
+		t.Fatal(err)
+	}
+	m := &machine{t: t, envID: "legacy-runner", state: t.TempDir()}
+	dir := filepath.Join(m.state, "workspace")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = conn.ExecContext(t.Context(), `
+ INSERT INTO runners(id,name,kind,config,secret,created_at,updated_at,description) VALUES('legacy-runner','Laptop','runner','{}','',1,1,'');
+ INSERT INTO bots(id,name,model_provider,model_id,created_at,runner_id,cwd) VALUES('default','Dex','faux','tool',1,'legacy-runner',?);
+ INSERT INTO sessions(id,bot_id,channel_key,created_at) VALUES(41,'default','main',1);`, dir); err != nil {
+		t.Fatal(err)
+	}
+	d := startDex(t, data, "")
+	status, token := m.pair(d, m.issue(d))
+	if status != http.StatusOK {
+		t.Fatal(status)
+	}
+	m.token = token
+	t.Cleanup(m.disconnect)
+	m.connect(d)
+	for _, mode := range []string{"new", "reuse"} {
+		body := map[string]any{"name": mode, "prompt": "pwd", "schedule": map[string]any{"kind": "daily", "time": "09:00"}, "timeZone": "UTC", "session": mode, "enabled": false}
+		var created automation.ToolInfo
+		routineToolJSON(t, d, 41, "automation_create", body, &created)
+		if created.RunnerID != m.envID || created.Cwd != dir {
+			t.Fatal(created)
+		}
+		d.setModel(t, "bash")
+		run := d.runNow(t, created.ID)
+		if run.Status != "running" {
+			t.Fatal(run)
+		}
+		d.watch(t, run.SessionID).until(t, "inherited directory", answered("bash: "+dir))
+		settledRoutine(t, d, created.ID, run.ID)
+		var machineID string
+		if err := conn.QueryRowContext(t.Context(), "SELECT runner_id FROM automation_runs WHERE id=?", run.ID).Scan(&machineID); err != nil || machineID != m.envID {
+			t.Fatal(machineID, err)
+		}
+		t.Logf("%s ran on %s in %s", mode, machineID, dir)
+		for _, ref := range []string{m.envID, "Laptop"} {
+			body["runnerId"] = ref
+			if got := taskTool(t, d, 41, "automation_create", body); !strings.Contains(got, "select Local or an SSH Runner") {
+				t.Fatal(got)
+			}
+			d.must(t, http.MethodPost, "/api/bots/default/automations", body, nil, http.StatusBadRequest)
+		}
+		delete(body, "runnerId")
+		body["cwd"] = dir
+		if got := taskTool(t, d, 41, "automation_create", body); !strings.Contains(got, "select Local or an SSH Runner") {
+			t.Fatal(got)
+		}
 	}
 }

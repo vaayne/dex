@@ -3432,7 +3432,7 @@ type Session struct {
 	CliUsage      *CLIUsage `json:"cliUsage,omitempty"`
 	CreatedAt     int64     `json:"createdAt"`
 
-	// Cwd The saved project directory. Empty uses the Project location or runtime workspace.
+	// Cwd The stored Session directory. An empty path on a selected Runner uses its Bot workspace.
 	Cwd string `json:"cwd"`
 
 	// ForkedFrom The session that a Session was forked from. Only on a single session.
@@ -3442,7 +3442,7 @@ type Session struct {
 	// LastActivityAt Legacy activity timestamp of a running session.
 	LastActivityAt *int64 `json:"lastActivityAt,omitempty"`
 
-	// Main This is the bot's main timeline.
+	// Main True only for Bot Main. Project Main has main=false and matches Project.mainSessionId.
 	Main bool `json:"main"`
 
 	// ParentBotId The bot of the parent session. Only on a child session whose parent belongs to another bot than the one in the request path.
@@ -4348,7 +4348,7 @@ type ListRecentProjectsParams struct {
 
 // AbortSessionParams defines parameters for AbortSession.
 type AbortSessionParams struct {
-	// RunTarget Required on Main. Use the native task target from the snapshot or run event. Omit for other sessions.
+	// RunTarget Required on Bot Main and Project Main. Use the task target from the snapshot or run event. Omit for other sessions.
 	RunTarget *string `form:"runTarget,omitempty" json:"runTarget,omitempty"`
 }
 
@@ -4406,10 +4406,10 @@ type GetSessionItemParams struct {
 type SetSessionProjectJSONBody struct {
 	Cwd string `json:"cwd"`
 
-	// ExpectedEffectiveRunnerId Expected machine after resolving Follow bot.
+	// ExpectedEffectiveRunnerId Expected Runner after resolving the Session and Project locations.
 	ExpectedEffectiveRunnerId *string `json:"expectedEffectiveRunnerId,omitempty"`
 
-	// ExpectedRunnerId Expected Session selection. Empty means Follow bot.
+	// ExpectedRunnerId Expected stored Session Runner ID. Empty means no override.
 	ExpectedRunnerId *string `json:"expectedRunnerId,omitempty"`
 }
 

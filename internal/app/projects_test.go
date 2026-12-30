@@ -3,6 +3,7 @@ package app_test
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -413,4 +414,36 @@ func TestUserChangesProjectDirectoryOnTheInheritedRunner(t *testing.T) {
 	d.must(t, "PUT", path+"/project", map[string]string{"cwd": ""}, nil, 409)
 	m.connect(d)
 	c.watch().until(t, "same Runner, new directory", answered("bash: "+dir))
+}
+
+func TestUserStopsOnlyTheObservedProjectTurn(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	d := startDex(t, dir, "")
+	d.setModel(t, "bash")
+	var p bot.Project
+	d.must(t, "POST", "/api/projects", map[string]string{"name": "Stop"}, &p, 201)
+	c := botSession{bots: &bots{t: t, d: d}, bot: "coordinator", id: p.MainSessionID}
+	path := fmt.Sprintf("/api/bots/coordinator/sessions/%d", c.id)
+	var view api.Session
+	d.must(t, "GET", path, nil, &view)
+	if view.Main || view.ProjectId == nil || *view.ProjectId != p.ID {
+		t.Fatal(view)
+	}
+	c.send(taskGate(t, dir, "project-first"))
+	waitTaskFile(t, filepath.Join(dir, "project-first.pid"))
+	first := c.watch().activeRunTarget(t)
+	c.send(taskGate(t, dir, "project-next"))
+	d.must(t, "POST", path+"/abort", nil, nil, 400)
+	abort := func(target string, status int) {
+		t.Helper()
+		d.must(t, "POST", path+"/abort?runTarget="+url.QueryEscape(target), nil, nil, status)
+	}
+	abort(first, 200)
+	waitTaskPIDGone(t, filepath.Join(dir, "project-first.pid"))
+	waitTaskFile(t, filepath.Join(dir, "project-next.pid"))
+	next := c.watch().activeRunTarget(t)
+	abort(first, 409)
+	abort(next, 200)
+	waitTaskPIDGone(t, filepath.Join(dir, "project-next.pid"))
 }

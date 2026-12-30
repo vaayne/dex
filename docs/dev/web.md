@@ -143,9 +143,9 @@ saves the model and closes the picker. Default clears the level override.
 Use default clears both Session overrides.
 
 The location editor keeps a separate draft path for each Runner until it
-closes. Only Follow bot inherits a custom Bot path. A new explicit selection
-starts in the Bot workspace. Recent and Browse can open a remote connection, so the
-editor loads them only on request. Apply saves a Session or Bot location.
+closes. Without a Session override, the editor shows the Project location or
+the local runtime workspace. A new explicit Runner starts in its Bot workspace. Recent and Browse can open a remote connection, so the
+editor loads them only on request. Apply saves the Session Runner and path together.
 For an Automation it updates the form until the Owner saves the Automation.
 If a Session write fails, read the location back. Block input until Dex can
 confirm the selection or the Owner confirms the saved location.

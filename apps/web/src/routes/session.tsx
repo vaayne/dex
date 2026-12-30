@@ -229,7 +229,7 @@ function Session({
     };
   }, [answerWaiting, eventSession, refetchSession, visible]);
 
-  // Main stops only the run that it shows. Stop never reaches child sessions.
+  // Both Main views stop the observed run. Only Bot Main sets Session.main.
   const isMain = main || confirmedSession?.main === true || Boolean(confirmedSession?.projectId);
 
   const health = useQuery(getHealthOptions());

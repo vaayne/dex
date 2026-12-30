@@ -2095,8 +2095,9 @@ paths:
       operationId: setSessionRunner
       description: >
         Selects the Runner of a session before its first message. Its command and file tools
-        use that Runner. An empty runnerId follows the bot's default. The selection clears
-        the project directory unless cwd specifies a project on the selected Runner.
+        use that Runner. An empty runnerId restores the Project location or the local
+        runtime workspace. A supplied directory pins the resolved Runner with the path.
+        An explicit Runner with no directory uses the Bot workspace on that Runner.
         Specify Local or a registered Machine. An invalid
         selection returns 400. A started Session returns 409. A read-only Session returns 403.
       requestBody:
@@ -2138,9 +2139,10 @@ paths:
     put:
       operationId: setSessionProject
       description: >
-        Sets the project directory of a session from the next message. Main, separate Web sessions,
+        Sets the directory for the next message. Bot Main, Project Main, other Web sessions,
         and child sessions accept the change. Read-only sessions return 403.
-        Empty cwd restores the Project location or runtime workspace.
+        A path pins the current Runner. An empty cwd uses the selected Runner workspace.
+        Without a Session selection, the Project location or local runtime workspace applies.
         The path must be an existing absolute directory; ~ and ~/ expand to the home directory.
       requestBody:
         required: true
@@ -2153,11 +2155,11 @@ paths:
                 cwd: { type: string }
                 expectedRunnerId: {
                   type: string,
-                  description: Expected Session selection. Empty means Follow bot.,
+                  description: Expected stored Session Runner ID. Empty means no override.,
                 }
                 expectedEffectiveRunnerId: {
                   type: string,
-                  description: Expected machine after resolving Follow bot.,
+                  description: Expected Runner after resolving the Session and Project locations.,
                 }
       responses:
         "200":
@@ -2621,7 +2623,9 @@ paths:
     post:
       operationId: abortSession
       description: >
-        On Main, Stop cancels only the native foreground task identified by runTarget.
+        On Bot Main and Project Main, Stop cancels only the foreground task identified by runTarget.
+        A missing target returns 400. Session.main identifies Bot Main only.
+        For Project Main use the Project mainSessionId.
         An ended or foreign target returns 409. Stop cannot cancel a successor task.
         It keeps queued input, child sessions, background commands and Monitors.
         On other writable sessions, omit runTarget to cancel the session. Session
@@ -2631,7 +2635,7 @@ paths:
       parameters:
         - in: query
           name: runTarget
-          description: Required on Main. Use the native task target from the snapshot or run event. Omit for other sessions.
+          description: Required on Bot Main and Project Main. Use the task target from the snapshot or run event. Omit for other sessions.
           schema: { type: string }
       responses:
         "200":
@@ -4864,7 +4868,10 @@ components:
           type: string
           enum: [web, telegram, wechat, feishu, automation]
           description: The channel or origin of this session.
-        main: { type: boolean, description: This is the bot's main timeline. }
+        main: {
+          type: boolean,
+          description: True only for Bot Main. Project Main has main=false and matches Project.mainSessionId.,
+        }
         subscriptionId:
           type: string
           description: The subscription for an Event Session. Present on Event Sessions.
@@ -4876,7 +4883,7 @@ components:
           description: The automation that created the session.
         cwd:
           type: string
-          description: The saved project directory. Empty uses the Project location or runtime workspace.
+          description: The stored Session directory. An empty path on a selected Runner uses its Bot workspace.
         projectWorkdir: { $ref: "#/components/schemas/Workdir" }
         runnerId:
           type: string
@@ -5302,8 +5309,8 @@ components:
         cwd:
           type: string
           description: >-
-            Existing absolute project directory on the Runner of the automation. "~" is the home
-            of that Runner. Empty uses the Project location or runtime workspace.
+            Existing absolute directory on the selected Runner. "~" is the home of that Runner.
+            Empty uses the Bot workspace on that Runner. A bound schedule uses its target Session instead.
         schedule: { $ref: "#/components/schemas/Schedule" }
         timeZone: { type: string }
         session:
@@ -5321,11 +5328,12 @@ components:
         runnerId:
           type: string
           description: >
-            Local or an SSH Machine ID for the runs. An empty value follows the
-            bot's Runner. A run never uses another Runner: when
-            this one was removed, the run is skipped with a reason. A reused
-            session that ran on another Runner stays readable, and the
-            run starts a new session. An update can keep a removed Runner.
+            For new and reuse, an empty or omitted Runner means Local in this API.
+            Explicit selections allow Local or SSH only. The automation_create tool can
+            copy the calling Session location, including Outbound, when it omits both
+            runnerId and cwd. A bound schedule always uses its target Session.
+            A removed Runner skips the run. An update can keep the saved ID.
+            A different Runner starts a new dedicated Session and preserves prior history.
         notification:
           type: object
           description: Omit on update to retain the current route. New automations default to none.

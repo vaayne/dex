@@ -560,7 +560,7 @@ export function Composer({
               size="icon-sm"
               aria-label="Stop run"
               data-stop-run=""
-              title="Stop this run and its background work"
+              title="Stop this run"
               // A missing model blocks new messages, not stopping the current run.
               disabled={pending}
               onClick={onStop}

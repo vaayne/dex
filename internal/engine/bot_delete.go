@@ -45,7 +45,7 @@ func (a *Bots) ReserveDelete(ctx context.Context, id string) (*DeleteLease, erro
 	a.mu.Unlock()
 	var err error
 	if res != nil {
-		err = checkRunnerResourcesIdle(ctx, res, nil, nil)
+		err = checkOpenDeleteIdle(ctx, res)
 	} else {
 		err = a.checkColdDeleteIdle(ctx, id)
 	}
@@ -61,6 +61,20 @@ func (a *Bots) reserveDeleteLocked(ctx context.Context, cancel context.CancelFun
 	a.opening[id] = opening
 	a.trackLocked(id)
 	return &DeleteLease{bots: a, id: id, opening: opening, ctx: ctx}
+}
+
+func checkOpenDeleteIdle(ctx context.Context, res *botResources) error {
+	state, err := res.harness.Inspect(ctx)
+	if err != nil {
+		return fmt.Errorf("%w: the native queue cannot be checked", ErrBusy)
+	}
+	if len(state.Submissions) > 0 {
+		return fmt.Errorf("%w: native input waits or runs", ErrBusy)
+	}
+	if len(state.Tasks) > 0 {
+		return fmt.Errorf("%w: a native task runs", ErrBusy)
+	}
+	return ctx.Err()
 }
 
 func (a *Bots) checkColdDeleteIdle(ctx context.Context, id string) (resultErr error) {
