@@ -97,7 +97,10 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7.0.1
-      - run: .mise/scripts/check-native-colors
+      - uses: jdx/mise-action@v5.7.0
+        with:
+          install: false
+      - run: mise exec bun -- .mise/scripts/check-native-colors
 
   go-parts:
     name: Go ${{ matrix.mode }}
