@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	"github.com/vaayne/dex/internal/db"
@@ -55,6 +56,52 @@ func TestUserToolModels(t *testing.T) {
 	if err := s.SetToolModel(ctx, "a", "decision", wrong.ID, "gpt-6-luna"); err == nil {
 		t.Fatal("accepted a mismatched decision protocol")
 	}
+	// Changing an existing connection to Bedrock must revoke its decision grant.
+	wrong = p
+	var requests atomic.Int32
+	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer endpoint.Close()
+	wrong.ID, wrong.BaseURL = "protocol", endpoint.URL
+	if _, err := s.SetProvider(ctx, wrong); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetToolModel(ctx, "a", "decision", wrong.ID, "gpt-6-luna"); err != nil {
+		t.Fatal(err)
+	}
+	_, _, prior, err := s.ResolveToolModel(ctx, "a", "decision")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrong.API = "bedrock-converse-stream"
+	wrong.Connection = engine.ProviderConnection{Region: "us-east-1", AccessKeyID: "fixture-id"}
+	wrong.APIKey = "fixture-only"
+	if _, err := s.SetProvider(ctx, wrong); err != nil {
+		t.Fatal(err)
+	}
+	options, err := s.GlobalToolModels(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range options {
+		if m.Provider == wrong.ID && m.Slot == "decision" {
+			t.Fatal("listed Bedrock as a decision provider")
+		}
+	}
+	if _, _, _, err := s.ResolveToolModel(ctx, "a", "decision"); err == nil {
+		t.Fatal("resolved Bedrock as a decision provider")
+	}
+	if _, err := s.ToolProvider(ctx, "a", "decision", prior); err == nil {
+		t.Fatal("returned a mismatched credential")
+	}
+	if err := s.SetToolModel(ctx, "a", "decision", wrong.ID, "gpt-6-luna"); err == nil {
+		t.Fatal("accepted Bedrock for a decision")
+	}
+	if requests.Load() != 0 {
+		t.Fatal("contacted incompatible endpoint")
+	}
 	if err := s.SetToolModel(ctx, "a", "image", p.ID, "gpt-image-2"); err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +115,7 @@ func TestUserToolModels(t *testing.T) {
 		t.Fatal("accepted transcription with text input")
 	}
 	incompatible := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"openai":{"name":"OpenAI","npm":"@ai-sdk/openai","models":{"gpt-image-2":{"type":"image","modalities":{"input":["text"],"output":["image/jpeg"]}},"chat":{"name":"Chat","limit":{"context":8192}}}}}`))
+		_, _ = w.Write([]byte(`{"openai":{"name":"OpenAI","npm":"@ai-sdk/openai","models":{"paint":{"type":"image","modalities":{"input":["text"],"output":["image/png"]}},"gpt-image-2":{"type":"image","modalities":{"input":["text"],"output":["image/jpeg"]}},"chat":{"name":"Chat","limit":{"context":8192}}}}}`))
 	}))
 	defer incompatible.Close()
 	otherDir := t.TempDir()
@@ -94,14 +141,34 @@ func TestUserToolModels(t *testing.T) {
 			t.Fatal("listed JPEG-only output as available")
 		}
 	}
-	// Simulate a grant saved before paint supported editing.
-	if err := s.q.SetToolModel(ctx, sqlc.SetToolModelParams{BotID: "a", Slot: "image", Provider: p.ID, ModelID: "paint", Capability: "image-generation", Revision: "prior"}); err != nil {
+	// A live downgrade limits a previously saved dual grant.
+	if err := s.SetToolModel(ctx, "a", "image", p.ID, "paint"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := changed.ResolveToolModel(ctx, "a", "image.edit"); err == nil {
+		t.Fatal("retained edit after downgrade")
+	}
+	if _, _, _, err := changed.ResolveToolModel(ctx, "a", "image.generate"); err != nil {
+		t.Fatal(err)
+	}
+	// Saving the reduced grant must also prevent a later expansion.
+	if err := changed.SetToolModel(ctx, "a", "image", p.ID, "paint"); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, _, err := s.ResolveToolModel(ctx, "a", "image.edit"); err == nil {
 		t.Fatal("catalog granted edit access")
 	}
 	if _, _, _, err := s.ResolveToolModel(ctx, "a", "image.generate"); err != nil {
+		t.Fatal(err)
+	}
+	// A saved edit-only grant cannot acquire generation from a dual directory entry.
+	if err := s.q.SetToolModel(ctx, sqlc.SetToolModelParams{BotID: "a", Slot: "image", Provider: p.ID, ModelID: "paint", Capability: "image-edit", Revision: "edit-only"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := s.ResolveToolModel(ctx, "a", "image.generate"); err == nil {
+		t.Fatal("expanded edit-only access")
+	}
+	if _, _, _, err := s.ResolveToolModel(ctx, "a", "image.edit"); err != nil {
 		t.Fatal(err)
 	}
 	// Global changes affect only inheriting Bots. Restoring inheritance cannot revive a grant.
@@ -229,9 +296,16 @@ func TestUserToolModels(t *testing.T) {
 	if err := restarted.SetGlobalToolModel(ctx, "image", second.ID, "paint"); err != nil {
 		t.Fatal(err)
 	}
+	if err := bots.ReloadDirty(ctx, "b"); err != nil {
+		t.Fatal(err)
+	}
 	if err := restarted.DeleteProvider(ctx, p.ID); err != nil {
 		t.Fatal(err)
 	}
+	if _, _, _, err := restarted.ResolveToolModel(ctx, "a", "image.generate"); err == nil {
+		t.Fatal("deleted override fell back to global")
+	}
+	checkReload()
 	if _, err := restarted.SetProvider(ctx, p); err != nil {
 		t.Fatal(err)
 	}

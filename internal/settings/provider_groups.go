@@ -60,6 +60,11 @@ func (s *Service) deleteProvider(ctx context.Context, id string) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := s.q.WithTx(tx)
+	// The delete trigger clears the provider ID on each matching grant.
+	affected, err := q.ListToolModelBots(ctx, id)
+	if err != nil {
+		return err
+	}
 	if err := q.DeleteProvider(ctx, id); err != nil {
 		return err
 	}
@@ -85,5 +90,11 @@ func (s *Service) deleteProvider(ctx context.Context, id string) error {
 			return err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	for _, botID := range affected {
+		s.markToolModelsStale(botID)
+	}
+	return nil
 }
