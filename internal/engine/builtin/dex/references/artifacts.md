@@ -8,9 +8,8 @@ For plans, reviews, reports, screenshots and prototypes, publish by default unle
 
 - To add a Version, use a Session in the same Project. If the Artifact has
   no Project, use a Session without a Project.
-- Artifacts are shared across Bots. Publish from this Session's working
-  directory. Use `tool_search` if needed. No list call is required to publish.
-  Ordinary chat answers need no file.
+- Artifacts are shared across Bots. Use `tool_search` if needed. No list call
+  is required to publish. Ordinary chat answers need no file.
 - Use a short label such as “View report v2”. Keep IDs, checksums and workspace
   paths out of user prose. A path or attachment alone does not identify a Version.
 - To receive a handoff, call `artifact_get` with both `id` and `version`.
@@ -25,12 +24,16 @@ For plans, reviews, reports, screenshots and prototypes, publish by default unle
 ## Source and recovery
 
 - With authorization, publish in the Session that owns the file. Use a relative
-  path such as `studio/mobile.html` on its current Runner. Use the same root as
-  `runner_read` without `runnerId` (Session CLI cwd or default Bot workspace).
-  If the CLI runs on a different Runner, ignore its temporary host directory.
-  A shell `cd` does not change the root. Check the
-  source before you publish a regular file of at most 20 MiB. Do not guess a
-  basename, search other Runners or copy the file into a repository for delivery.
+  path such as `studio/mobile.html` on its current Runner. A shell `cd` does
+  not change the root. Verify the source is a regular file of at most 20 MiB.
+  Do not guess a basename, search other Runners or copy files into a repository
+  for delivery.
+- Native Sessions always publish from the Bot workspace. With a custom cwd,
+  `runner_read` without `runnerId` can read a different file at the same path.
+  Do not use that read to verify the source.
+- Only in Connected CLI does `runner_read` without `runnerId` reliably use the
+  publication root (Session CLI cwd or default Bot workspace). If the CLI runs
+  on a different Runner, ignore its temporary host directory.
 - Hand off the ID, fixed Version and URL. The recipient can use `artifact_get`
   with that ID and Version if a local copy is authorized and necessary.
 - Each publish adds a Version, even with identical bytes. Without an ID, Dex

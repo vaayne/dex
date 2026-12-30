@@ -44,11 +44,14 @@ caller that passes the active input source and channel revocation checks. Bots
 cannot rename or delete Artifacts.
 
 - `artifact_publish {path, artifactId?}` copies a regular file of at most
-  20 MiB from the working directory of the Session and returns
-  `{id, version, name, size, url}`. Use a path relative to the CLI grant's
-  working directory or the default Bot Workspace on the current Runner.
-  With `artifactId`, the file becomes
-  the next Version of that Artifact. Without it, Dex uses the Artifact that the
+  20 MiB from the current Runner and returns `{id, version, name, size, url}`.
+  Native Sessions always resolve the path relative to the Bot Workspace.
+  Native `runner_read` without `runnerId` uses the Session cwd, so it can read
+  a different file at the same path. Only in Connected CLI do both tools use
+  the same bound directory (CLI cwd or default Bot Workspace), even when
+  the CLI process runs on another Runner.
+  With `artifactId`, the file becomes the next Version of that Artifact.
+  Without it, Dex uses the Artifact that the
   same Session published from the same path before. Otherwise Dex creates a new
   Artifact named like the file. Dex does not compare bytes, so a second publish
   always adds a Version.

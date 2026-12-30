@@ -221,12 +221,15 @@ func (s *Service) notifyArtifact(id string, version int, operationKey string) (*
 
 // ArtifactExtension exposes the Artifact tools to a Session that can hand over files.
 func ArtifactExtension(botID string, cli engine.CLITools, tools ArtifactTools) *engine.Extension {
+	const publishRoot = "Native Sessions always publish from the Bot workspace, even when runner_read uses a custom cwd. " +
+		"Only in Connected CLI can you use runner_read without runnerId to check the source (Session CLI cwd or default Bot workspace). " +
+		"Ignore the temporary CLI host directory on remote calls. "
 	return &engine.Extension{
 		Name: "artifact-tools",
 		Tools: []*durable.ToolRegistration{
-			engine.NewContextJSONTool("artifact_publish", "Publish from the source Session on its current Runner. Use the same root as runner_read without runnerId (Session CLI cwd or default Bot workspace). A remote Session uses its bound directory, never the temporary CLI host directory. Use a relative path such as studio/mobile.html for a regular file up to 20 MiB. All Bots share Artifacts. Each publish adds a Version, even for identical bytes. Use artifactId in the same Project. If the response is lost, commit status is unknown. Check artifact_list in the source Session first. Do not retry while uncertain. Respect local-only requests. Never auto-publish source changes, temporary files, or sensitive content. Reuse artifactId and link the version and url. HTML runs sandboxed (connect-src 'none'): inline CSS/JS, no fetches.",
+			engine.NewContextJSONTool("artifact_publish", "Publish from the source Session on its current Runner. "+publishRoot+"Use a relative path such as studio/mobile.html for a regular file up to 20 MiB. All Bots share Artifacts. Each publish adds a Version, even for identical bytes. Use artifactId in the same Project. If the response is lost, commit status is unknown. Check artifact_list in the source Session first. Do not retry while uncertain. Respect local-only requests. Never auto-publish source changes, temporary files, or sensitive content. Reuse artifactId and link the version and url. HTML runs sandboxed (connect-src 'none'): inline CSS/JS, no fetches.",
 				engine.ObjectSchema([]string{"path"}, map[string]any{
-					"path":       map[string]any{"type": "string", "minLength": 1, "description": "Relative path to a regular file up to 20 MiB, e.g. studio/mobile.html. Use the source Session root on the current Runner (runner_read without runnerId, CLI cwd or default Bot workspace). After a timeout, check artifact_list before retrying."},
+					"path":       map[string]any{"type": "string", "minLength": 1, "description": "Relative path to a regular file up to 20 MiB, e.g. studio/mobile.html. Use the source Session on its current Runner. " + publishRoot + "After a timeout, check artifact_list before retrying."},
 					"artifactId": map[string]any{"type": "string"},
 				}), tools.Publish != nil, tools.Publish).CLINative(botID, cli, false),
 			engine.NewContextJSONTool("artifact_list", "List the latest Version of each matching Artifact (default 20, maximum 50). Filters match any Version. Another Session may have published the latest. A missing row does not rule out a commit.",
