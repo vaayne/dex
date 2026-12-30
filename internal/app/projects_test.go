@@ -13,9 +13,11 @@ import (
 	"uuid"
 
 	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/app"
 	"github.com/vaayne/dex/internal/bot"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/runner/runnertest"
 	"github.com/vaayne/dex/internal/task"
 )
 
@@ -601,5 +603,78 @@ func TestUserDirectChatSkipsEmptyProjectSession(t *testing.T) {
 	}
 	if first.Id == empty.ID || first.ProjectId != nil || again.Id != first.Id {
 		t.Fatal(empty.ID, first.Id, again.Id)
+	}
+}
+
+func TestUserMainCannotDispatchToProjectFork(t *testing.T) {
+	t.Parallel()
+	s := startBots(t)
+	var p bot.Project
+	s.d.must(t, "POST", "/api/projects", map[string]string{"name": "Cherry"}, &p, 201)
+	parent := botSession{bots: s, bot: "coordinator", id: p.MainSessionID}
+	parent.send("source")
+	w := parent.watch()
+	w.until(t, "project answer", answered("echo: source"))
+	var fork struct {
+		SessionID int64 `json:"sessionId"`
+	}
+	s.d.must(t, "POST", fmt.Sprintf("/api/bots/coordinator/sessions/%d/fork", parent.id), map[string]any{"entryId": findItem(t, &w.tr, "assistant", "echo: source").EntryID}, &fork, 201)
+	main := botSession{bots: s, bot: "default", id: s.d.mainSession(t)}
+	s.d.setModel(t, "spawn")
+	send := func(id int64) string {
+		return main.call("session_send", map[string]any{"id": fmt.Sprint(id), "message": "independent request"})
+	}
+	got := send(fork.SessionID)
+	waitQuiet(t, s.conn)
+	if !strings.Contains(got, "session not found") || count(t, s.conn, "SELECT count(*) FROM submissions WHERE session_id=? AND session_sender_id=?", fork.SessionID, main.id) != 0 || len(resultRows(t, s.conn, main.id)) != 0 {
+		t.Fatalf("project fork dispatch = %s, Main results = %d", got, len(resultRows(t, s.conn, main.id)))
+	}
+	direct := s.echoSession("coordinator", "direct")
+	toolJSON(t, send(direct.id), &childRef{})
+	rows := waitResults(t, s.conn, main.id, 1)
+	if answer := resultBody(t, rows[0].content)["answer"]; answer != "echo: independent request" {
+		t.Fatal(answer)
+	}
+}
+
+func TestUserCrossBotCwdUsesProjectRunner(t *testing.T) {
+	t.Parallel()
+	ssh := runnertest.NewFakeSSH(t)
+	d := startDexWith(t, app.Config{DataDir: t.TempDir(), SSHProgram: ssh.SSHProgram})
+	d.setModel(t, "spawn")
+	coder := d.createCoder(t)
+	var machine apiRunner
+	d.must(t, "POST", "/api/settings/runners", map[string]any{"name": "remote-box", "kind": "ssh", "config": map[string]string{"host": "remote.internal", "user": "dev"}}, &machine, 201)
+	d.must(t, "POST", "/api/settings/runners/"+machine.ID+"/test", nil, nil)
+	reloadBot(t, d)
+	var p bot.Project
+	d.must(t, "POST", "/api/projects", map[string]any{"name": "Remote", "workdir": bot.Workdir{RunnerID: machine.ID}}, &p, 201)
+	s := &bots{t: t, d: d, conn: sessionDB(t, d)}
+	parent := botSession{bots: s, bot: "coordinator", id: p.MainSessionID}
+	args := func(cwd string) map[string]any {
+		return map[string]any{"bot": coder.ID, "title": "Directory", "cwd": cwd, "provider": "faux", "modelId": "bash", "message": "pwd"}
+	}
+	// Only the SSH Runner has this directory under its home.
+	name := uuid.NewV7().String()
+	remote := filepath.Join(ssh.RemoteHome, name)
+	if err := os.Mkdir(remote, 0700); err != nil {
+		t.Fatal(err)
+	}
+	child := parent.newChild(args("~/" + name))
+	row, err := sqlc.New(s.conn).GetSession(t.Context(), child.conversation(t))
+	if err != nil || row.RunnerID != machine.ID || row.Cwd != remote || row.ProjectID.String != p.ID {
+		t.Fatal(row.RunnerID, row.Cwd, row.ProjectID, err)
+	}
+	if answer := resultBody(t, waitResults(t, s.conn, parent.id, 1)[0].content)["answer"]; answer != "bash: "+remote {
+		t.Fatal(answer)
+	}
+	direct := s.session("default")
+	if got := direct.call("session_new", args("~/"+name)); !strings.Contains(got, "directory is unavailable") {
+		t.Fatalf("local validation: %s", got)
+	}
+	local := t.TempDir()
+	direct.newChild(args(local))
+	if answer := resultBody(t, waitResults(t, s.conn, direct.id, 1)[0].content)["answer"]; answer != "bash: "+local {
+		t.Fatal(answer)
 	}
 }
