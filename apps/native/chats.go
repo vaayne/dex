@@ -26,8 +26,8 @@ func (s *workspaceShell) chatsHome(cx *core.Scope) core.Node {
 			if strings.TrimRight(s.activePath(), "/") != "/bots" || s.webOverlays.Get() > 0 {
 				return core.Style{Visibility: core.VisibilityHidden}
 			}
-			bottom := cx.Env().KeyboardHeight()
-			if !androidPlatform(cx) && bottom == 0 {
+			var bottom core.Points // mobileWorkspaceContent already insets the keyboard.
+			if !androidPlatform(cx) && cx.Env().KeyboardHeight() == 0 {
 				bottom = max(s.currentTabBarHeightTracked(), cx.Env().SafeArea().Bottom+defaultIOSTabBarHeight)
 			}
 			return core.Style{Background: colors.Background(), Padding: core.Edges{Top: cx.Env().SafeArea().Top, Left: 12, Right: 12, Bottom: bottom}}
