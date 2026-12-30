@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -32,12 +33,13 @@ type botAvatarImage struct {
 
 // The notification feed stays live when the OS suspends the Web pane.
 type workspaceStore struct {
-	attention  *core.Signal[*api.BoardAttention]
-	held       *core.Signal[*api.ListHeldEvents200JSONResponse]
-	connected  *core.Signal[bool]
-	feedFailed *core.Signal[bool]
-	retry      func()
-	bots       *core.Signal[[]api.Bot]
+	attention       *core.Signal[*api.BoardAttention]
+	held            *core.Signal[*api.ListHeldEvents200JSONResponse]
+	connected       *core.Signal[bool]
+	feedFailed      *core.Signal[bool]
+	retry           func()
+	setMainPreviews func(bool)
+	bots            *core.Signal[[]api.Bot]
 }
 
 func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspaceHost, notices *nativeNotifications, onAuthExpired func()) *workspaceStore {
@@ -60,11 +62,16 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 	report := func(failed *bool, err error) {
 		post(func() { *failed = err != nil; s.feedFailed.Set(botsFailed || boardFailed) })
 	}
+	var previews atomic.Bool
 	refreshAttention := workspaceFeed(ctx, post, func(ctx context.Context) (*api.BoardAttention, error) {
-		v, err := client.GetBoardAttention(ctx)
+		v, err := client.GetBoardAttention(ctx, previews.Load())
 		report(&boardFailed, err)
 		return v, err
 	}, s.attention.Set, expire)
+	s.setMainPreviews = func(enabled bool) {
+		previews.Store(enabled)
+		refreshAttention()
+	}
 	refreshHeld := workspaceFeed(ctx, post, client.ListHeldEvents, s.held.Set, expire)
 	avatars := core.NewSignalFunc(cx, map[botAvatarKey]botAvatarImage{}, nil)
 	var cancelAvatarRefresh context.CancelFunc

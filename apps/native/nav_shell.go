@@ -126,7 +126,7 @@ func (s *workspaceShell) chromeMode(cx *core.Scope) nativeChromeMode {
 		return chromeNone
 	}
 	if touchPlatform(cx) && isPhoneViewport(cx) {
-		if !s.phoneChats.Get() {
+		if cx.Env().Idiom() != core.IdiomPhone || !s.phoneChats.Get() {
 			return chromeNone
 		}
 		return chromeTabs
@@ -176,15 +176,6 @@ func (s *workspaceShell) currentTabBarHeightTracked() core.Points {
 	return s.tabBarHeight.Get()
 }
 
-func isNativeMobileTabRoot(path string) bool {
-	trimmed := strings.TrimRight(path, "/")
-	switch trimmed {
-	case "/bots", "/board", "/artifacts", "/settings":
-		return true
-	}
-	return false
-}
-
 func validNavRoute(path string) bool {
 	if validStatusRoute(path) {
 		return true
@@ -205,7 +196,7 @@ func (s *workspaceShell) recordPath(path string) {
 		s.currentPath.Set(path)
 	}
 	if s.isTabRoot != nil {
-		s.isTabRoot.Set(isNativeMobileTabRoot(path))
+		s.isTabRoot.Set(strings.TrimRight(path, "/") == "/bots")
 	}
 }
 

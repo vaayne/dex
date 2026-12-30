@@ -213,7 +213,13 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   const router = useRouter();
   const location = useRouterState({ select: (s) => s.location });
   const { pathname: path, searchStr } = location;
-  const phoneChats = phone && nativeNav.active && supportsPhoneChats();
+
+  const phoneChats =
+    phone &&
+    nativeNav.active &&
+    (host.shell === "iphone" || host.shell === "androidPhone") &&
+    supportsPhoneChats();
+
   const tabRoot = isMobileTabRoot(path, phoneChats);
   const chat = /^\/b\/[^/]+(?:\/s\/\d+)?\/?$/.test(path);
   const boardRoot = /^\/board\/?$/.test(path);

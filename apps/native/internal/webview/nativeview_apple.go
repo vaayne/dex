@@ -516,9 +516,10 @@ func makeDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any),
 	agent += " DexShell/2"
 	agent += " " + nativeNavUA
 	if runtime.GOOS == "ios" {
-		agent += " DexPhoneChats/1"
-	}
-	if runtime.GOOS == "ios" {
+		device := dexClass("UIDevice").Send(dexSel("currentDevice"))
+		if objc.Send[int](device, dexSel("userInterfaceIdiom")) == 0 { // UIUserInterfaceIdiomPhone
+			agent += " DexPhoneChats/1"
+		}
 		agent += " " + tailRemoteRecallUA
 	}
 	if preview {

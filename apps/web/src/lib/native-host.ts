@@ -201,7 +201,11 @@ export function isNativeThinShell(userAgent?: string): boolean {
 }
 
 export function supportsPhoneChats(userAgent?: string): boolean {
-  return supportsNativeNav(userAgent) && agentTokens(userAgent).includes("DexPhoneChats/1");
+  return (
+    isNativeMobile(userAgent) &&
+    supportsNativeNav(userAgent) &&
+    agentTokens(userAgent).includes("DexPhoneChats/1")
+  );
 }
 
 export function supportsNativeNav(userAgent?: string): boolean {

@@ -104,7 +104,7 @@ func TestUserGetsLiveAttentionWithoutWebStatusMessages(t *testing.T) {
 	tick := time.NewTicker(25 * time.Millisecond)
 	defer tick.Stop()
 	for {
-		attention, err := client.GetBoardAttention(ctx)
+		attention, err := client.GetBoardAttention(ctx, false)
 		if err != nil {
 			t.Fatal(err)
 		}

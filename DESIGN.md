@@ -25,8 +25,7 @@ Designers, implementers, and reviewers must check each rule before approval.
 
 - [Web client contract](docs/dev/web.md) for routes, state, and host handshakes.
 - [Web UI rules](apps/web/AGENTS.md) for shadcn/Base UI and lint guards.
-- Native shell handshakes and mobile tabs (Chats, Board,
-  Files, Settings): [docs/dev/native-client.md](docs/dev/native-client.md)
+- Native shell handshakes and phone navigation: [docs/dev/native-client.md](docs/dev/native-client.md)
 - Interactive reference-only proposal (in-memory mock, not normative over
   shipped routes): [docs/design/prototype.html](docs/design/prototype.html)
 
@@ -682,7 +681,7 @@ sets the order of the shell and workspace changes.
 
 - **Unified responsive shell:** Web and native use two width tiers based on
   window width only (never height or a separate tablet tier):
-  - **Phone** (below `640px` / `40rem`): On iOS and Android with DexPhoneChats/1, NSGo shows Chats at `/bots` and bottom tabs for Chats, Board, Files (Artifacts), and Settings. Keep Chat and all details in the same WebView. Hide tabs for details, overlays, and the keyboard. Keep the list search and scroll position on Back. Mobile Web and older hosts have no bottom tabs.
+  - **Phone** (below `640px` / `40rem`): Only iOS and Android phones with DexPhoneChats/1 show native Chats at `/bots`. The bottom tab count, names, and Settings position are provisional. Keep macOS and tablet navigation unchanged at every width. Keep Chat and all details in the same WebView. Hide tabs for details, overlays, and the keyboard. Keep the list search and scroll position on Back. Mobile Web and older hosts have no bottom tabs.
     On those hosts the `/bots` home screen acts as a full-screen mirror of the
     desktop sidebar: top-left global **Settings** (with provider-error dot),
     screen-centered **Dex** title, and top-right global **Search**; below it,

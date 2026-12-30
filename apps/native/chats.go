@@ -15,6 +15,8 @@ import (
 
 // Keep the scroll container and search field mounted while Web owns a detail or dialog.
 func (s *workspaceShell) chatsHome(cx *core.Scope) core.Node {
+	s.store.setMainPreviews(true)
+	cx.Cleanup(func() { s.store.setMainPreviews(false) })
 	query := core.NewSignal(cx, "")
 	sizes := shellSizes(cx)
 	colors := ui.ColorsOf(cx)

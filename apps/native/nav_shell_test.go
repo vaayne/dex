@@ -154,6 +154,33 @@ func TestValidNavRoute(t *testing.T) {
 	}
 }
 
+func TestMacWorkspaceKeepsDesktopNavigationAcrossWidths(t *testing.T) {
+	t.Parallel()
+	if nsgotest.Target() != "" {
+		t.Skip("This test uses the headless macOS host.")
+	}
+	app := startMacRemoteWorkspace(t, nil)
+	app.SetEnvironment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, TitleBar: core.Edges{Top: 52, Left: 80}})
+	id := app.FindMounted(workspaceView).ID
+	app.Emit(workspaceView, "hostMessage", `{"op":"ready","nativeNav":true,"phoneChats":true}`)
+	for _, width := range []core.Points{1200, 639, 390, 640, 1024} {
+		app.Resize(width, 844)
+		app.Emit(workspaceView, "hostMessage", `{"op":"routeState","path":"/bots","tabRoot":true}`)
+		g := lastGeometryEvent(t, app)
+		want := "split"
+		if width < 640 {
+			want = "drawer"
+		}
+		if g.Shell != "mac" || g.Navigation != want || g.TitlebarHeight == nil || *g.TitlebarHeight != 52 || !app.Exists("id:native-sidebar") || app.Exists("id:native-tab-bar") || app.Exists("id:native-chats") {
+			t.Fatalf("width %v: unexpected Mac chrome %+v", width, g)
+		}
+		app.Press("id:native-nav-settings")
+		if !webCommand(app, "dex-native-navigate", `"/settings/general"`) || app.FindMounted(workspaceView).ID != id {
+			t.Fatalf("width %v: changed Mac Settings navigation", width)
+		}
+	}
+}
+
 func TestSlimNativeShellIOSAndAndroidPhoneChats(t *testing.T) {
 	if nsgotest.Target() != "" {
 		t.Skip("This test uses the headless mobile host.")
@@ -234,7 +261,7 @@ func TestSlimNativeShellTabletSidebar(t *testing.T) {
 				nsgotest.Environment(env),
 				nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
 			app.WaitFor(workspaceView, 15*time.Second)
-			nativeNavReady(app)
+			app.Emit(workspaceView, "hostMessage", `{"op":"ready","nativeNav":true,"phoneChats":true}`)
 			app.WaitFor("id:native-sidebar", 5*time.Second)
 			if app.Exists("id:native-tab-bar") {
 				t.Fatal("tablet viewport should mount sidebar, not bottom tab bar")
@@ -256,9 +283,12 @@ func TestSlimNativeShellTabletSidebar(t *testing.T) {
 				t.Fatalf("short 800x420 geometry navigation = %q, want split", g.Navigation)
 			}
 
-			// Crossing below 640px switches to phone tabs, and 640px returns to desktop sidebar.
+			// Narrow tablets keep the existing Web layout.
 			app.Resize(639, 844)
 			app.WaitForGone("id:native-sidebar", 5*time.Second)
+			if len(app.QueryMounted("id:native-tab-bar")) != 0 || len(app.QueryMounted("id:native-chats")) != 0 {
+				t.Fatal("narrow tablet mounted the phone UI")
+			}
 			if g := lastGeometryEvent(t, app); g.Navigation != "tabs" {
 				t.Fatalf("639px geometry navigation = %q, want tabs", g.Navigation)
 			}
