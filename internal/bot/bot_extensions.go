@@ -24,7 +24,6 @@ type Info struct {
 	// Instructions is the first line in bot_list and the full text in bot_get.
 	Instructions    string   `json:"instructions"`
 	Avatar          string   `json:"avatar"`
-	Workdir         Workdir  `json:"workdir"`
 	Skills          []string `json:"skills,omitempty"`
 	McpServers      []string `json:"mcpServers,omitempty"`
 	RunningSessions *int64   `json:"runningSessions,omitempty"`
@@ -32,16 +31,15 @@ type Info struct {
 
 // ToolPatch is the input of bot_create and bot_update. Omitted fields stay as they are.
 type ToolPatch struct {
-	Bot              string   `json:"bot,omitempty"`
-	Name             *string  `json:"name,omitempty"`
-	Instructions     *string  `json:"instructions,omitempty"`
-	Avatar           *string  `json:"avatar,omitempty"`
-	Provider         *string  `json:"provider,omitempty"`
-	ModelID          *string  `json:"modelId,omitempty"`
-	ThinkingLevel    *string  `json:"thinkingLevel,omitempty"`
-	FallbackProvider *string  `json:"fallbackProvider,omitempty"`
-	FallbackModelID  *string  `json:"fallbackModelId,omitempty"`
-	Workdir          *Workdir `json:"workdir,omitempty"`
+	Bot              string  `json:"bot,omitempty"`
+	Name             *string `json:"name,omitempty"`
+	Instructions     *string `json:"instructions,omitempty"`
+	Avatar           *string `json:"avatar,omitempty"`
+	Provider         *string `json:"provider,omitempty"`
+	ModelID          *string `json:"modelId,omitempty"`
+	ThinkingLevel    *string `json:"thinkingLevel,omitempty"`
+	FallbackProvider *string `json:"fallbackProvider,omitempty"`
+	FallbackModelID  *string `json:"fallbackModelId,omitempty"`
 }
 
 // DeleteArgs is the input of bot_delete.
@@ -75,7 +73,7 @@ func ReadExtension(botID string, cli engine.CLITools, h Handlers) *engine.Extens
 					Bots []Info `json:"bots"`
 				}{bots}, err
 			}),
-		botTool(botID, cli, true, "bot_get", "Read one bot by ID or name: model, thinking level, workdir, instructions, skill names, and MCP server names. Never shows vault values.", botIDSchema("bot"),
+		botTool(botID, cli, true, "bot_get", "Read one bot by ID or name: model, thinking level, instructions, skill names, and MCP server names. Never shows vault values.", botIDSchema("bot"),
 			func(ctx context.Context, c engine.TaskContext, a ToolPatch) (any, error) {
 				if h.Get == nil {
 					return nil, errBotsUnavailable

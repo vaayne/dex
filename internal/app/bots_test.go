@@ -15,20 +15,14 @@ import (
 	"uuid"
 )
 
-type botWorkdir struct {
-	RunnerID string `json:"runnerId"`
-	Path     string `json:"path"`
-}
-
 type apiBot struct {
-	ID            string     `json:"id"`
-	Name          string     `json:"name"`
-	Provider      string     `json:"provider"`
-	ModelID       string     `json:"modelId"`
-	ThinkingLevel string     `json:"thinkingLevel"`
-	Instructions  string     `json:"instructions"`
-	Avatar        string     `json:"avatar"`
-	Workdir       botWorkdir `json:"workdir"`
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	Provider      string `json:"provider"`
+	ModelID       string `json:"modelId"`
+	ThinkingLevel string `json:"thinkingLevel"`
+	Instructions  string `json:"instructions"`
+	Avatar        string `json:"avatar"`
 }
 
 func TestUserCreatesAndValidatesBots(t *testing.T) {

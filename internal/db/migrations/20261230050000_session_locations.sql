@@ -14,8 +14,9 @@ FROM bots AS b
 WHERE a.bot_id = b.id AND a.runner_id = '' AND a.target_session_id IS NULL
     AND (b.runner_id <> '' OR b.cwd <> '' OR a.cwd <> '');
 
-UPDATE bots SET runner_id = '', cwd = '' WHERE runner_id <> '' OR cwd <> '';
+ALTER TABLE bots DROP COLUMN cwd;
+ALTER TABLE bots DROP COLUMN runner_id;
 
 -- +goose Down
--- Explicit locations remain valid in the previous schema.
-SELECT 1;
+ALTER TABLE bots ADD COLUMN runner_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE bots ADD COLUMN cwd TEXT NOT NULL DEFAULT '';

@@ -537,10 +537,10 @@ func activeMonitorTarget(c sqlc.Session) bool {
 }
 
 func monitorProject(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (ScheduledProject, error) {
-	bot, err := q.GetBot(ctx, c.BotID)
+	_, err := q.GetBot(ctx, c.BotID)
 	var p ScheduledProject
 	if err == nil {
-		p, err = scheduledProject(ctx, q, bot, c.RunnerID, c.Cwd)
+		p, err = scheduledProject(ctx, q, c.RunnerID, c.Cwd)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, errMonitorTarget

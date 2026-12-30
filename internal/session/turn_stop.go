@@ -18,7 +18,7 @@ func (s *Service) Stop(ctx context.Context, botID string, id int64, target *stri
 	if err != nil {
 		return err
 	}
-	if c.ChannelKey != MainKey {
+	if c.ChannelKey != MainKey && !c.ProjectID.Valid {
 		if target != nil {
 			return engine.ErrStaleRunTarget
 		}

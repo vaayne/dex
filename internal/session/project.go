@@ -77,11 +77,11 @@ func (s *Service) RecentProjects(ctx context.Context, botID, runnerID string) ([
 }
 
 func projectTarget(ctx context.Context, q *sqlc.Queries, botID, runnerID string) (ScheduledProject, error) {
-	bot, err := q.GetBot(ctx, botID)
+	_, err := q.GetBot(ctx, botID)
 	if err != nil {
 		return ScheduledProject{}, err
 	}
-	return scheduledProject(ctx, q, bot, runnerID, "")
+	return scheduledProject(ctx, q, runnerID, "")
 }
 
 func saveProject(ctx context.Context, q *sqlc.Queries, botID string, id int64, runnerID, path string, target ScheduledProject) error {

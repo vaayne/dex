@@ -2,7 +2,13 @@ import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import { chromium } from "playwright-core";
 import { createClient } from "../src/api/generated/client";
-import { createBot, createRunner, deleteRunner, updateBot } from "../src/api/generated/sdk.gen";
+import {
+  createBot,
+  createRunner,
+  deleteRunner,
+  getMainSession,
+  setSessionRunner,
+} from "../src/api/generated/sdk.gen";
 
 for (const native of [false, true]) {
   test(`${native ? "App" : "Web"} samples only while Runners is visible`, async ({ app, browser }) => {
@@ -103,7 +109,12 @@ test("remote chat checks the Runner status while the desktop is open", async ({ 
   });
 
   try {
-    await updateBot({ ...options, path, body: { ...body, workdir: { runnerId: runner.id, path: "" } } });
+    const { data: main } = await getMainSession({ ...options, path });
+    await setSessionRunner({
+      ...options,
+      path: { ...path, sessionId: main.id },
+      body: { runnerId: runner.id },
+    });
     const page = await chrome.newPage({ baseURL });
     let lists = 0;
     page.on("request", (request) => {
@@ -125,7 +136,6 @@ test("remote chat checks the Runner status while the desktop is open", async ({ 
     expect(lists).toBe(3);
   } finally {
     await chrome.close();
-    await updateBot({ ...options, path, body: { ...body, workdir: { runnerId: "", path: "" } } });
     await deleteRunner({ ...options, path: { runnerId: runner.id } });
   }
 });

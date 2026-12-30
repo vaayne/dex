@@ -41,7 +41,7 @@ func TestUserPiEnvManagerConnectsWithTOFUAndRejectsChangedHostKey(t *testing.T) 
 		t.Fatal(err)
 	}
 	if _, err := q.CreateBot(t.Context(), sqlc.CreateBotParams{
-		ID: "bot-ssh", Name: "SSH Bot", ThinkingLevel: "off", RunnerID: envRow.ID, CreatedAt: now,
+		ID: "bot-ssh", Name: "SSH Bot", ThinkingLevel: "off", CreatedAt: now,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestUserPiEnvManagerConnectsWithTOFUAndRejectsChangedHostKey(t *testing.T) 
 	}
 
 	// Open creates per-bot workspace and runs remote commands over the Runner protocol.
-	h, err := mgr.Open(t.Context(), "bot-ssh", "")
+	h, err := mgr.Open(t.Context(), "bot-ssh", envRow.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,8 +153,8 @@ func TestUserPiEnvUsesLoginShellByDefaultAndRespectsOptOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, bot := range []sqlc.CreateBotParams{
-		{ID: "bot-login", Name: "Login Bot", ThinkingLevel: "off", RunnerID: "env-login-default", CreatedAt: now},
-		{ID: "bot-nologin", Name: "No Login Bot", ThinkingLevel: "off", RunnerID: "env-login-off", CreatedAt: now},
+		{ID: "bot-login", Name: "Login Bot", ThinkingLevel: "off", CreatedAt: now},
+		{ID: "bot-nologin", Name: "No Login Bot", ThinkingLevel: "off", CreatedAt: now},
 	} {
 		if _, err := q.CreateBot(t.Context(), bot); err != nil {
 			t.Fatal(err)
@@ -169,7 +169,7 @@ func TestUserPiEnvUsesLoginShellByDefaultAndRespectsOptOut(t *testing.T) {
 	t.Cleanup(func() { _ = mgr.Close(context.Background()) })
 
 	// Default loginShell (omitted -> true) captures login & interactive shell exports.
-	hLogin, err := mgr.Open(t.Context(), "bot-login", "")
+	hLogin, err := mgr.Open(t.Context(), "bot-login", "env-login-default")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +188,7 @@ func TestUserPiEnvUsesLoginShellByDefaultAndRespectsOptOut(t *testing.T) {
 	}
 
 	// Explicit loginShell=false skips login and interactive rc startup.
-	hNoLogin, err := mgr.Open(t.Context(), "bot-nologin", "")
+	hNoLogin, err := mgr.Open(t.Context(), "bot-nologin", "env-login-off")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +228,7 @@ func TestUserPiEnvBotsShareOneConnectionUntilConfigChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"bot-a", "bot-b"} {
-		if _, err := q.CreateBot(t.Context(), sqlc.CreateBotParams{ID: id, Name: id, ThinkingLevel: "off", RunnerID: envRow.ID, CreatedAt: now}); err != nil {
+		if _, err := q.CreateBot(t.Context(), sqlc.CreateBotParams{ID: id, Name: id, ThinkingLevel: "off", CreatedAt: now}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -246,14 +246,14 @@ func TestUserPiEnvBotsShareOneConnectionUntilConfigChanges(t *testing.T) {
 	}
 
 	// When both bots open the environment.
-	hA, err := mgr.Open(t.Context(), "bot-a", "")
+	hA, err := mgr.Open(t.Context(), "bot-a", envRow.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = hA.Close(context.Background()) }()
 	run(hA)
 	afterFirst := sshFix.Invocations(t)
-	hB, err := mgr.Open(t.Context(), "bot-b", "")
+	hB, err := mgr.Open(t.Context(), "bot-b", envRow.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +264,7 @@ func TestUserPiEnvBotsShareOneConnectionUntilConfigChanges(t *testing.T) {
 	if got := sshFix.Invocations(t); got != afterFirst {
 		t.Fatalf("second bot ran ssh %d more times, want 0", got-afterFirst)
 	}
-	if stamp, err := mgr.Stamp(t.Context(), "bot-a", ""); err != nil || stamp != hA.Stamp() || hA.Stamp() == "" {
+	if stamp, err := mgr.Stamp(t.Context(), "bot-a", envRow.ID); err != nil || stamp != hA.Stamp() || hA.Stamp() == "" {
 		t.Fatalf("stamp=%q err=%v handle=%q", stamp, err, hA.Stamp())
 	}
 
@@ -281,11 +281,11 @@ func TestUserPiEnvBotsShareOneConnectionUntilConfigChanges(t *testing.T) {
 
 	// Then the open lease still works but is stale, and the next open connects with the new configuration.
 	run(hA)
-	if stamp, _ := mgr.Stamp(t.Context(), "bot-a", ""); stamp == hA.Stamp() {
+	if stamp, _ := mgr.Stamp(t.Context(), "bot-a", envRow.ID); stamp == hA.Stamp() {
 		t.Fatal("stamp did not change after the environment changed")
 	}
 	beforeReopen := sshFix.Invocations(t)
-	hA2, err := mgr.Open(t.Context(), "bot-a", "")
+	hA2, err := mgr.Open(t.Context(), "bot-a", envRow.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,11 +302,11 @@ func TestUserPiEnvBotsShareOneConnectionUntilConfigChanges(t *testing.T) {
 	if err := mgr.ForgetHostKey(runner.SpecFromRow(updated)); err != nil {
 		t.Fatal(err)
 	}
-	if stamp, _ := mgr.Stamp(t.Context(), "bot-a", ""); stamp == hA2.Stamp() {
+	if stamp, _ := mgr.Stamp(t.Context(), "bot-a", envRow.ID); stamp == hA2.Stamp() {
 		t.Fatal("stamp did not change after the host key was forgotten")
 	}
 	beforeForgetOpen := sshFix.Invocations(t)
-	hA3, err := mgr.Open(t.Context(), "bot-a", "")
+	hA3, err := mgr.Open(t.Context(), "bot-a", envRow.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -332,7 +332,7 @@ func TestUserPiEnvOpenFailsWhenDexStopsDuringTheFirstConnect(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := q.CreateBot(t.Context(), sqlc.CreateBotParams{ID: "bot-slow", Name: "Slow", ThinkingLevel: "off", RunnerID: "env-slow", CreatedAt: now}); err != nil {
+	if _, err := q.CreateBot(t.Context(), sqlc.CreateBotParams{ID: "bot-slow", Name: "Slow", ThinkingLevel: "off", CreatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
 	mgr := runner.NewManager(runner.ManagerConfig{DataDir: dataDir, Queries: q, SSHProgram: sshFix.SSHProgram})
@@ -346,7 +346,7 @@ func TestUserPiEnvOpenFailsWhenDexStopsDuringTheFirstConnect(t *testing.T) {
 	}
 	result := make(chan opened, 1)
 	go func() {
-		h, err := mgr.Open(t.Context(), "bot-slow", "")
+		h, err := mgr.Open(t.Context(), "bot-slow", "env-slow")
 		result <- opened{h, err}
 	}()
 	deadline := time.Now().Add(20 * time.Second)
@@ -437,7 +437,7 @@ func TestUserPiEnvRealExecCancelAndFileOps(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := q.CreateBot(t.Context(), sqlc.CreateBotParams{
-		ID: "bot-ops", Name: "Ops Bot", ThinkingLevel: "off", RunnerID: "env-ops", CreatedAt: now,
+		ID: "bot-ops", Name: "Ops Bot", ThinkingLevel: "off", CreatedAt: now,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -445,7 +445,7 @@ func TestUserPiEnvRealExecCancelAndFileOps(t *testing.T) {
 	mgr := runner.NewManager(runner.ManagerConfig{DataDir: dataDir, Queries: q, SSHProgram: sshFix.SSHProgram})
 	t.Cleanup(func() { _ = mgr.Close(context.Background()) })
 
-	h, err := mgr.Open(t.Context(), "bot-ops", "")
+	h, err := mgr.Open(t.Context(), "bot-ops", "env-ops")
 	if err != nil {
 		t.Fatal(err)
 	}

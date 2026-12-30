@@ -230,7 +230,7 @@ function Session({
   }, [answerWaiting, eventSession, refetchSession, visible]);
 
   // Main stops only the run that it shows. Stop never reaches child sessions.
-  const isMain = main || confirmedSession?.main === true;
+  const isMain = main || confirmedSession?.main === true || Boolean(confirmedSession?.projectId);
 
   const health = useQuery(getHealthOptions());
   const memory = health.data ? `${health.data.dataDir}/memory` : undefined;
@@ -313,11 +313,9 @@ function Session({
   const canCompact = !isCli || Boolean(cliProvider?.cliCapabilities?.compact);
   const canSteer = !isCli || Boolean(cliProvider?.cliCapabilities?.steer);
 
-  const effectiveRunner = confirmedSession
-    ? effectiveSessionRunner(confirmedSession, settings.bot)
-    : settings.bot.workdir.runnerId || "local";
+  const effectiveRunner = confirmedSession ? effectiveSessionRunner(confirmedSession) : "local";
 
-  const effectiveCwd = confirmedSession ? effectiveSessionCwd(confirmedSession, settings.bot) : "";
+  const effectiveCwd = confirmedSession ? effectiveSessionCwd(confirmedSession) : "";
   const modelReady = model.ok || Boolean(isCli && group) || (!isCli && fallback.ok);
 
   // Withdrawing an answer opens its question again.

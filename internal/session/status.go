@@ -162,7 +162,7 @@ func (s *Service) BoardSessions(ctx context.Context) ([]Session, error) {
 		}
 		c := Session{ID: r.ID, BotID: r.BotID, ChannelKey: r.ChannelKey, Title: r.Title, ParentID: r.ParentID.Int64,
 			ExecutionID: r.ExecutionID.Int64, SeenAt: r.SeenAt, UpdatedAt: r.UpdatedAt, Busy: r.Busy != 0, RunningSince: r.RunningSince,
-			effectiveRunnerID: cmp.Or(r.RunnerID, r.BotRunnerID, runner.LocalID), AutomationID: r.AutomationID, HasOwnerMessage: r.HasOwnerMessage != 0}
+			effectiveRunnerID: cmp.Or(r.RunnerID, r.ProjectRunnerID, runner.LocalID), AutomationID: r.AutomationID, HasOwnerMessage: r.HasOwnerMessage != 0}
 		c.Ended, c.EndedAt = lastEnd(r.LastStatus, r.LastReason, r.LastSettledAt)
 		if row, ok := open[c.ID]; ok && row.Question.BotID == c.BotID {
 			q, err := questionOf(row.Question)

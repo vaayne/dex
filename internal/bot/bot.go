@@ -23,17 +23,12 @@ import (
 // ErrInvalid means that a requested bot change is invalid.
 var ErrInvalid = errors.New("invalid settings")
 
-// ErrRunnerBusy is a change of the bot's environment while sessions that follow it have
-// queued input or running background commands.
-var ErrRunnerBusy = errors.New("sessions that use the environment of the bot have queued input or running background commands")
-
 // ErrNotFound means that the bot does not exist.
 var ErrNotFound = errors.New("bot not found")
 
 var thinkingLevels = []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}
 
-// Workdir is the Runner and working directory of a Bot. An empty RunnerID is the built-in Local
-// Runner, and an empty Path uses the Bot workspace of that Runner.
+// Workdir selects a Runner and a path together.
 type Workdir struct {
 	RunnerID string `json:"runnerId"`
 	Path     string `json:"path"`
@@ -44,7 +39,6 @@ type SaveOptions struct {
 	SetContextWindow bool
 	KeepModelLevel   bool
 	KeepInstructions bool
-	SetWorkdir       bool
 	SetAvatar        bool
 }
 
@@ -55,14 +49,8 @@ type Service struct {
 	db                  *sql.DB
 	Changes             *change.Broker // Set before use.
 	RunningChannelCount func(string) int64
-	// ResolvePath validates and normalizes a workdir path on the Runner of the bot. Set before use.
-	ResolvePath        pathResolver
-	ResolveProjectPath pathResolver
-	OnRunnerChanged    func(ctx context.Context, botID string)
-	// ChangeRunner runs commit, the change of the default Runner of botID, with the
-	// native work of the bot fenced. commit gets the pending input that may move, or nil.
-	ChangeRunner func(ctx context.Context, botID string, commit func(movable map[string]bool) error) error
-	mu           *sync.Mutex // shared with channel settings by app
+	ResolveProjectPath  pathResolver
+	mu                  *sync.Mutex // shared with channel settings by app
 }
 
 // New connects storage, the shared channel lock, and model validation.
@@ -93,9 +81,8 @@ type Bot struct {
 	// Avatar is empty for the default Bloub avatar,
 	// "bloub:plush:<shape>:<color>", "bloub:flat:<shape>:<color>", or "upload"
 	// for an uploaded image. Unknown values use the default avatar.
-	Avatar        string  `json:"avatar"`
-	Workdir       Workdir `json:"workdir"`
-	ContextWindow *int    `json:"contextWindow,omitzero"`
+	Avatar        string `json:"avatar"`
+	ContextWindow *int   `json:"contextWindow,omitzero"`
 }
 
 // Bot reads one bot.
@@ -116,7 +103,7 @@ func botView(row sqlc.Bot) Bot {
 		ContextWindow: window,
 		ID:            row.ID, Name: row.Name, Provider: row.ModelProvider, ModelID: row.ModelID,
 		ThinkingLevel: row.ThinkingLevel, FallbackProvider: row.FallbackProvider, FallbackModelID: row.FallbackModelID,
-		Instructions: row.Instructions, Avatar: row.Avatar, Workdir: Workdir{RunnerID: row.RunnerID, Path: row.Cwd},
+		Instructions: row.Instructions, Avatar: row.Avatar,
 	}
 }
 
@@ -141,7 +128,7 @@ func (s *Service) ListBots(ctx context.Context) ([]Bot, error) {
 	return bots, nil
 }
 
-// SaveBot changes one bot. An omitted window or workdir keeps the saved value.
+// SaveBot changes one bot. An omitted window keeps the saved value.
 func (s *Service) SaveBot(ctx context.Context, id string, a Bot, o SaveOptions) error {
 	var oldRow sqlc.Bot
 	err := func() error {
@@ -160,9 +147,6 @@ func (s *Service) SaveBot(ctx context.Context, id string, a Bot, o SaveOptions) 
 		}
 		if o.KeepInstructions {
 			a.Instructions = oldRow.Instructions
-		}
-		if !o.SetWorkdir {
-			a.Workdir = Workdir{RunnerID: oldRow.RunnerID, Path: oldRow.Cwd}
 		}
 		if !o.SetAvatar {
 			a.Avatar = oldRow.Avatar
@@ -183,7 +167,7 @@ func (s *Service) SaveBot(ctx context.Context, id string, a Bot, o SaveOptions) 
 			ContextWindow: window,
 			ModelProvider: a.Provider, ModelID: a.ModelID, ThinkingLevel: a.ThinkingLevel,
 			FallbackProvider: a.FallbackProvider, FallbackModelID: a.FallbackModelID,
-			Instructions: a.Instructions, Avatar: a.Avatar, RunnerID: a.Workdir.RunnerID, Cwd: a.Workdir.Path, ID: id, Name: a.Name,
+			Instructions: a.Instructions, Avatar: a.Avatar, ID: id, Name: a.Name,
 		}); err != nil {
 			return err
 		}
@@ -191,9 +175,6 @@ func (s *Service) SaveBot(ctx context.Context, id string, a Bot, o SaveOptions) 
 	}()
 	if err != nil {
 		return err
-	}
-	if oldRow.RunnerID != a.Workdir.RunnerID && s.OnRunnerChanged != nil {
-		s.OnRunnerChanged(ctx, id)
 	}
 	return nil
 }
@@ -215,7 +196,7 @@ func (s *Service) CreateBot(ctx context.Context, p Patch) (Bot, error) {
 	row, err := s.q.CreateBot(ctx, sqlc.CreateBotParams{
 		ID: id, Name: a.Name, ModelProvider: a.Provider, ModelID: a.ModelID,
 		ThinkingLevel: a.ThinkingLevel, FallbackProvider: a.FallbackProvider, FallbackModelID: a.FallbackModelID,
-		Instructions: a.Instructions, Avatar: a.Avatar, RunnerID: a.Workdir.RunnerID, Cwd: a.Workdir.Path, CreatedAt: time.Now().UnixMilli(),
+		Instructions: a.Instructions, Avatar: a.Avatar, CreatedAt: time.Now().UnixMilli(),
 	})
 	if err == nil {
 		s.Changes.Publish(change.TopicBots, change.TopicBoard)
@@ -224,7 +205,7 @@ func (s *Service) CreateBot(ctx context.Context, p Patch) (Bot, error) {
 }
 
 // withDefaults fills the fields that p omits from the built-in default bot, so a new bot starts
-// with its model, thinking level, fallback model, and workdir. A saved model that
+// with its model, thinking level, and fallback model. A saved model that
 // is no longer available is not copied.
 func (s *Service) withDefaults(ctx context.Context, p Patch) (Patch, error) {
 	row, err := s.q.GetBot(ctx, "default")
@@ -276,9 +257,6 @@ func (s *Service) cleanBot(ctx context.Context, botID string, old *sqlc.Bot, a B
 	}
 	if a.ThinkingLevel != "" && !slices.Contains(thinkingLevels, a.ThinkingLevel) {
 		return a, fmt.Errorf("%w: unknown thinking level %q", ErrInvalid, a.ThinkingLevel)
-	}
-	if a.Workdir != (Workdir{}) {
-		return a, fmt.Errorf("%w: set a workdir on a Session or Project", ErrInvalid)
 	}
 	a.Provider = strings.TrimSpace(a.Provider)
 	a.ModelID = strings.TrimSpace(a.ModelID)

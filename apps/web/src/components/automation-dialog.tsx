@@ -260,8 +260,7 @@ export function AutomationDialog({
                 onClick={() => setEditingLocation(true)}
               >
                 <span className="truncate">
-                  {runnerId || "Follow bot"} ·{" "}
-                  {cwd || (!runnerId && owner.data?.workdir.path) || "Bot workspace"}
+                  {runnerId || "Follow bot"} · {cwd || "Bot workspace"}
                 </span>
               </Button>
               {editingLocation && owner.data ? (
@@ -270,7 +269,6 @@ export function AutomationDialog({
                   providerId={owner.data.provider}
                   botId={botId}
                   workdir={{ runnerId, path: cwd }}
-                  botWorkdir={owner.data.workdir}
                   onSave={async (next) => {
                     setRunnerId(next.runnerId);
                     setCwd(next.path);

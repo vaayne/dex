@@ -28,7 +28,6 @@ function seededClient(tasks: TaskSummary[] = []) {
         fallbackProvider: "",
         fallbackModelId: "",
         instructions: "",
-        workdir: { runnerId: "", path: "" },
       },
       {
         id: "coder",
@@ -39,7 +38,6 @@ function seededClient(tasks: TaskSummary[] = []) {
         fallbackProvider: "",
         fallbackModelId: "",
         instructions: "",
-        workdir: { runnerId: "", path: "" },
       },
     ],
   });

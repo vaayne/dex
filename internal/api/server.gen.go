@@ -3452,8 +3452,9 @@ type Session struct {
 	ParentBotName *string `json:"parentBotName,omitempty"`
 
 	// ParentId The session that created this child session. Absent on any other session.
-	ParentId  *int64  `json:"parentId,omitempty"`
-	ProjectId *string `json:"projectId,omitempty"`
+	ParentId       *int64   `json:"parentId,omitempty"`
+	ProjectId      *string  `json:"projectId,omitempty"`
+	ProjectWorkdir *Workdir `json:"projectWorkdir,omitempty"`
 
 	// Question The question that the bot asked with ask_user. It waits for the user, or its answer waits in the queue.
 	Question *SessionQuestion `json:"question,omitempty"`
@@ -3464,7 +3465,7 @@ type Session struct {
 	// RunnerEditable The Session can still select a Runner before any input or native execution. Forks cannot change Runner.
 	RunnerEditable bool `json:"runnerEditable"`
 
-	// RunnerId The Runner that the Session selects: "local" or a registered Runner ID. An empty value follows the default Runner of the bot.
+	// RunnerId The Runner that the Session selects: "local" or a registered Runner ID. An empty value uses the Project selection or the runtime workspace.
 	RunnerId *string `json:"runnerId,omitempty"`
 
 	// Settings The settings that a session overrides. An absent field follows the bot's setting. provider and modelId are both present or both absent.
@@ -4341,7 +4342,7 @@ type SetPrimaryNotificationTargetJSONBody struct {
 
 // ListRecentProjectsParams defines parameters for ListRecentProjects.
 type ListRecentProjectsParams struct {
-	// RunnerId A Runner ID. Omit to use the Runner of the bot workdir.
+	// RunnerId A Runner ID. Omit to use Local.
 	RunnerId *string `form:"runnerId,omitempty" json:"runnerId,omitempty"`
 }
 
@@ -4447,7 +4448,7 @@ type ListDirectoriesParams struct {
 	Path  *string `form:"path,omitempty" json:"path,omitempty"`
 	BotId *string `form:"botId,omitempty" json:"botId,omitempty"`
 
-	// RunnerId A Runner ID. Omit to use the Runner of the bot workdir.
+	// RunnerId A Runner ID. Omit to use Local.
 	RunnerId *string `form:"runnerId,omitempty" json:"runnerId,omitempty"`
 }
 

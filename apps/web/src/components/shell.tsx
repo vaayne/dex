@@ -348,7 +348,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   });
 
   const switchBotByIndex = useEffectEvent((index: number) => {
-    const bot = model.bots[index];
+    const bot = model.bots.filter((item) => item.id !== "coordinator")[index];
 
     if (!bot?.id) return false;
 

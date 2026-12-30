@@ -189,9 +189,9 @@ func (q *Queries) CreateAutomationRun(ctx context.Context, arg CreateAutomationR
 }
 
 const createBot = `-- name: CreateBot :one
-INSERT INTO bots (id, name, model_provider, model_id, thinking_level, fallback_provider, fallback_model_id, instructions, avatar, runner_id, cwd, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, name, model_provider, model_id, instructions, created_at, runner_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, avatar
+INSERT INTO bots (id, name, model_provider, model_id, thinking_level, fallback_provider, fallback_model_id, instructions, avatar, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id, name, model_provider, model_id, instructions, created_at, fallback_provider, fallback_model_id, context_window, primary_notification_target, thinking_level, avatar
 `
 
 type CreateBotParams struct {
@@ -204,8 +204,6 @@ type CreateBotParams struct {
 	FallbackModelID  string `json:"fallback_model_id"`
 	Instructions     string `json:"instructions"`
 	Avatar           string `json:"avatar"`
-	RunnerID         string `json:"runner_id"`
-	Cwd              string `json:"cwd"`
 	CreatedAt        int64  `json:"created_at"`
 }
 
@@ -220,8 +218,6 @@ func (q *Queries) CreateBot(ctx context.Context, arg CreateBotParams) (Bot, erro
 		arg.FallbackModelID,
 		arg.Instructions,
 		arg.Avatar,
-		arg.RunnerID,
-		arg.Cwd,
 		arg.CreatedAt,
 	)
 	var i Bot
@@ -232,12 +228,10 @@ func (q *Queries) CreateBot(ctx context.Context, arg CreateBotParams) (Bot, erro
 		&i.ModelID,
 		&i.Instructions,
 		&i.CreatedAt,
-		&i.RunnerID,
 		&i.FallbackProvider,
 		&i.FallbackModelID,
 		&i.ContextWindow,
 		&i.PrimaryNotificationTarget,
-		&i.Cwd,
 		&i.ThinkingLevel,
 		&i.Avatar,
 	)
@@ -691,7 +685,7 @@ func (q *Queries) GetAutomationRun(ctx context.Context, id string) (AutomationRu
 }
 
 const getBot = `-- name: GetBot :one
-SELECT id, name, model_provider, model_id, instructions, created_at, runner_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, avatar FROM bots WHERE id = ?
+SELECT id, name, model_provider, model_id, instructions, created_at, fallback_provider, fallback_model_id, context_window, primary_notification_target, thinking_level, avatar FROM bots WHERE id = ?
 `
 
 func (q *Queries) GetBot(ctx context.Context, id string) (Bot, error) {
@@ -704,12 +698,10 @@ func (q *Queries) GetBot(ctx context.Context, id string) (Bot, error) {
 		&i.ModelID,
 		&i.Instructions,
 		&i.CreatedAt,
-		&i.RunnerID,
 		&i.FallbackProvider,
 		&i.FallbackModelID,
 		&i.ContextWindow,
 		&i.PrimaryNotificationTarget,
-		&i.Cwd,
 		&i.ThinkingLevel,
 		&i.Avatar,
 	)
@@ -969,7 +961,8 @@ SELECT
     c.thinking_level,
     CAST(CASE WHEN c.model_id = '' THEN b.model_provider ELSE c.model_provider END AS TEXT) AS effective_provider,
     CAST(CASE WHEN c.model_id = '' THEN b.model_id ELSE c.model_id END AS TEXT) AS effective_model_id,
-    b.runner_id AS bot_runner_id,
+    CAST(coalesce((SELECT json_extract(pr.workdir, '$.runnerId') FROM projects pr WHERE pr.id = c.project_id), '') AS TEXT) AS project_runner_id,
+    CAST(coalesce((SELECT json_extract(pr.workdir, '$.path') FROM projects pr WHERE pr.id = c.project_id), '') AS TEXT) AS project_path,
     c.cwd,
     c.runner_id,
     c.created_at,
@@ -1038,7 +1031,8 @@ type GetSessionDetailsRow struct {
 	ThinkingLevel     string         `json:"thinking_level"`
 	EffectiveProvider string         `json:"effective_provider"`
 	EffectiveModelID  string         `json:"effective_model_id"`
-	BotRunnerID       string         `json:"bot_runner_id"`
+	ProjectRunnerID   string         `json:"project_runner_id"`
+	ProjectPath       string         `json:"project_path"`
 	Cwd               string         `json:"cwd"`
 	RunnerID          string         `json:"runner_id"`
 	CreatedAt         int64          `json:"created_at"`
@@ -1077,7 +1071,8 @@ func (q *Queries) GetSessionDetails(ctx context.Context, arg GetSessionDetailsPa
 		&i.ThinkingLevel,
 		&i.EffectiveProvider,
 		&i.EffectiveModelID,
-		&i.BotRunnerID,
+		&i.ProjectRunnerID,
+		&i.ProjectPath,
 		&i.Cwd,
 		&i.RunnerID,
 		&i.CreatedAt,
@@ -1515,7 +1510,7 @@ WITH pending AS (
     FROM submissions WHERE status = 'pending' GROUP BY session_id
 )
 SELECT c.id, c.bot_id, c.channel_key, c.title, c.parent_id, c.execution_id, c.seen_at,
-    c.runner_id, b.runner_id AS bot_runner_id,
+    c.runner_id, CAST(coalesce((SELECT json_extract(pr.workdir, '$.runnerId') FROM projects pr WHERE pr.id = c.project_id), '') AS TEXT) AS project_runner_id,
     CAST(p.session_id IS NOT NULL AS INTEGER) AS busy,
     CAST(coalesce(p.started, 0) AS INTEGER) AS running_since,
     CAST(max(c.created_at, coalesce((
@@ -1548,7 +1543,7 @@ type ListBoardSessionsRow struct {
 	ExecutionID     sql.NullInt64  `json:"execution_id"`
 	SeenAt          int64          `json:"seen_at"`
 	RunnerID        string         `json:"runner_id"`
-	BotRunnerID     string         `json:"bot_runner_id"`
+	ProjectRunnerID string         `json:"project_runner_id"`
 	Busy            int64          `json:"busy"`
 	RunningSince    int64          `json:"running_since"`
 	UpdatedAt       int64          `json:"updated_at"`
@@ -1578,7 +1573,7 @@ func (q *Queries) ListBoardSessions(ctx context.Context) ([]ListBoardSessionsRow
 			&i.ExecutionID,
 			&i.SeenAt,
 			&i.RunnerID,
-			&i.BotRunnerID,
+			&i.ProjectRunnerID,
 			&i.Busy,
 			&i.RunningSince,
 			&i.UpdatedAt,
@@ -1629,7 +1624,7 @@ func (q *Queries) ListBotIDs(ctx context.Context) ([]string, error) {
 }
 
 const listBots = `-- name: ListBots :many
-SELECT id, name, model_provider, model_id, instructions, created_at, runner_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, avatar FROM bots ORDER BY created_at, id
+SELECT id, name, model_provider, model_id, instructions, created_at, fallback_provider, fallback_model_id, context_window, primary_notification_target, thinking_level, avatar FROM bots ORDER BY created_at, id
 `
 
 // Startup starts channels for these bots.
@@ -1649,12 +1644,10 @@ func (q *Queries) ListBots(ctx context.Context) ([]Bot, error) {
 			&i.ModelID,
 			&i.Instructions,
 			&i.CreatedAt,
-			&i.RunnerID,
 			&i.FallbackProvider,
 			&i.FallbackModelID,
 			&i.ContextWindow,
 			&i.PrimaryNotificationTarget,
-			&i.Cwd,
 			&i.ThinkingLevel,
 			&i.Avatar,
 		); err != nil {
@@ -2044,7 +2037,7 @@ SELECT
     c.id, c.project_id,
     c.bot_id,
     a.name AS bot_name,
-    a.runner_id AS bot_runner_id,
+    CAST(coalesce((SELECT json_extract(pr.workdir, '$.runnerId') FROM projects pr WHERE pr.id = c.project_id), '') AS TEXT) AS project_runner_id,
     CAST(CASE WHEN c.model_id = '' THEN a.model_provider ELSE c.model_provider END AS TEXT) AS effective_provider,
     CAST(CASE WHEN c.model_id = '' THEN a.model_id ELSE c.model_id END AS TEXT) AS effective_model_id,
     p.bot_id AS parent_bot_id,
@@ -2054,6 +2047,7 @@ SELECT
     c.model_provider,
     c.model_id,
     c.thinking_level,
+    CAST(coalesce((SELECT json_extract(pr.workdir, '$.path') FROM projects pr WHERE pr.id = c.project_id), '') AS TEXT) AS project_path,
     c.cwd,
     c.runner_id,
     c.created_at,
@@ -2115,7 +2109,7 @@ type ListSessionSummariesRow struct {
 	ProjectID         sql.NullString `json:"project_id"`
 	BotID             string         `json:"bot_id"`
 	BotName           string         `json:"bot_name"`
-	BotRunnerID       string         `json:"bot_runner_id"`
+	ProjectRunnerID   string         `json:"project_runner_id"`
 	EffectiveProvider string         `json:"effective_provider"`
 	EffectiveModelID  string         `json:"effective_model_id"`
 	ParentBotID       sql.NullString `json:"parent_bot_id"`
@@ -2125,6 +2119,7 @@ type ListSessionSummariesRow struct {
 	ModelProvider     string         `json:"model_provider"`
 	ModelID           string         `json:"model_id"`
 	ThinkingLevel     string         `json:"thinking_level"`
+	ProjectPath       string         `json:"project_path"`
 	Cwd               string         `json:"cwd"`
 	RunnerID          string         `json:"runner_id"`
 	CreatedAt         int64          `json:"created_at"`
@@ -2161,7 +2156,7 @@ func (q *Queries) ListSessionSummaries(ctx context.Context, arg ListSessionSumma
 			&i.ProjectID,
 			&i.BotID,
 			&i.BotName,
-			&i.BotRunnerID,
+			&i.ProjectRunnerID,
 			&i.EffectiveProvider,
 			&i.EffectiveModelID,
 			&i.ParentBotID,
@@ -2171,6 +2166,7 @@ func (q *Queries) ListSessionSummaries(ctx context.Context, arg ListSessionSumma
 			&i.ModelProvider,
 			&i.ModelID,
 			&i.ThinkingLevel,
+			&i.ProjectPath,
 			&i.Cwd,
 			&i.RunnerID,
 			&i.CreatedAt,
@@ -2592,10 +2588,8 @@ UPDATE bots SET
     fallback_model_id = ?6,
     instructions = ?7,
     avatar = ?8,
-    context_window = ?9,
-    cwd = ?10,
-    runner_id = ?11
-WHERE id = ?12
+    context_window = ?9
+WHERE id = ?10
 `
 
 type UpdateBotSettingsParams struct {
@@ -2608,8 +2602,6 @@ type UpdateBotSettingsParams struct {
 	Instructions     string        `json:"instructions"`
 	Avatar           string        `json:"avatar"`
 	ContextWindow    sql.NullInt64 `json:"context_window"`
-	Cwd              string        `json:"cwd"`
-	RunnerID         string        `json:"runner_id"`
 	ID               string        `json:"id"`
 }
 
@@ -2624,8 +2616,6 @@ func (q *Queries) UpdateBotSettings(ctx context.Context, arg UpdateBotSettingsPa
 		arg.Instructions,
 		arg.Avatar,
 		arg.ContextWindow,
-		arg.Cwd,
-		arg.RunnerID,
 		arg.ID,
 	)
 	return err

@@ -112,7 +112,6 @@ test.each(["Android", "iOS"])(
       fallbackProvider: "",
       fallbackModelId: "",
       instructions: "",
-      workdir: { runnerId: "", path: "" },
     };
 
     client.setQueryData(getBotOptions({ path: { botId: "default" } }).queryKey, bot);
@@ -165,7 +164,6 @@ test("the Web header is read-only and Board precedes the tools menu", async () =
     fallbackProvider: "",
     fallbackModelId: "",
     instructions: "",
-    workdir: { runnerId: "", path: "" },
   };
 
   const session: Session = {
@@ -241,7 +239,6 @@ test("desktop task session header merges task key, status, and single title with
     fallbackProvider: "",
     fallbackModelId: "",
     instructions: "",
-    workdir: { runnerId: "", path: "" },
   };
 
   const sameTitle = "修复 macOS 客户端左侧栏无法拖动调宽";

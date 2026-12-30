@@ -162,7 +162,7 @@ func TestUserGetsAWakeUpWithTheExitStatusWhenABackgroundCommandEnds(t *testing.T
 	conn := taskResultDB(t, dir)
 	session := bgSession(t, d)
 	project := t.TempDir()
-	d.must(t, http.MethodPut, "/api/bots/default", apiBot{Name: "Dex", Provider: "faux", ModelID: "spawn", Workdir: botWorkdir{Path: project}}, nil)
+	d.must(t, "PUT", projectURL(session), map[string]string{"cwd": project}, nil)
 	script := filepath.Join(dir, "build.sh")
 	if err := os.WriteFile(script, []byte("pwd\nprintf 'compiling %s\\n' \"$DEX_DATA_DIR\"\nwhile ! test -f "+filepath.Join(dir, "build.done")+"; do sleep 0.05; done\necho 'build failed: 2 errors' >&2\nexit 3\n"), 0o700); err != nil {
 		t.Fatal(err)

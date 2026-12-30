@@ -1849,7 +1849,7 @@ export const putBotAvatarImageMutation = (options?: Partial<Options<PutBotAvatar
 export const listBotRunnersQueryKey = (options: Options<ListBotRunnersData>) => createQueryKey('listBotRunners', options);
 
 /**
- * Lists the Runners that the bot's sessions can use. The Runner of the bot workdir comes first, followed by Local and the other registered Runners. Each entry has a status, but no configuration or secrets. Registration does not guarantee connectivity.
+ * Lists the Runners that the bot's sessions can use. Local comes first, followed by registered Runners. Each entry has a status, but no configuration or secrets. Registration does not guarantee connectivity.
  *
  */
 export const listBotRunnersOptions = (options: Options<ListBotRunnersData>) => queryOptions<ListBotRunnersResponse, ListBotRunnersError, ListBotRunnersResponse, ReturnType<typeof listBotRunnersQueryKey>>({

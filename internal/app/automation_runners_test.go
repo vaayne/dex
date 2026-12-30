@@ -65,38 +65,7 @@ func TestUserRunsAutomationsInSelectedRunners(t *testing.T) {
 	d.must(t, http.MethodPost, "/api/bots/default/automations", routine("Local", ""), &local, http.StatusCreated)
 	firstLocal := runIn(local.ID, "bash: local")
 
-	// When the owner moves the bot to remote-box, then the next run of the following routine starts
-	// a new session there, although nobody edited the routine. Its runs tell where each one ran.
-	setBotRunner := func(id string) {
-		t.Helper()
-		var bot apiBot
-		d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
-		bot.Workdir = botWorkdir{RunnerID: id}
-		d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
-	}
-	setBotRunner(remoteEnv.ID)
-	d.must(t, http.MethodPut, "/api/bots/default", apiBot{Name: "Dex", Provider: "faux", ModelID: "bash", Workdir: botWorkdir{RunnerID: remoteEnv.ID, Path: sshFix.RemoteHome}}, nil)
-	inherited := routine("Inherited", "")
-	inherited["prompt"] = "pwd"
-	var follow routineRunner
-	d.must(t, http.MethodPost, "/api/bots/default/automations", inherited, &follow, http.StatusCreated)
-	runIn(follow.ID, "bash: "+sshFix.RemoteHome)
-	followed := runIn(local.ID, "bash: ssh-fake-ok")
-	if followed.SessionID == firstLocal.SessionID {
-		t.Fatalf("the following routine reused session %d after the bot moved", followed.SessionID)
-	}
-	d.watch(t, firstLocal.SessionID).until(t, "old local session", answered("bash: local"))
-	var runs struct {
-		Runs []struct {
-			RunnerID string `json:"runnerId"`
-		} `json:"runs"`
-	}
-	d.must(t, http.MethodGet, "/api/bots/default/automations/"+local.ID+"/runs", nil, &runs)
-	if len(runs.Runs) != 2 || runs.Runs[0].RunnerID != remoteEnv.ID || runs.Runs[1].RunnerID != "local" {
-		t.Fatalf("runs=%+v", runs.Runs)
-	}
-	setBotRunner("")
-
+	d.watch(t, firstLocal.SessionID).until(t, "local run", answered("bash: local"))
 	// When the reused routine moves to local and back, then each move starts a new session, and the
 	// earlier sessions stay readable.
 	body["runnerId"] = "local"
@@ -233,14 +202,14 @@ func TestUserSetsAutomationProjectOnSSHRunner(t *testing.T) {
 	}
 }
 
-func TestUserReusesAutomationWithInheritedWorkdir(t *testing.T) {
+func TestUserReusesAutomationWithExplicitWorkdir(t *testing.T) {
 	t.Parallel()
 	d := startDex(t, t.TempDir(), "")
 	project, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	d.must(t, http.MethodPut, "/api/bots/default", apiBot{Name: "Dex", Provider: "faux", ModelID: "bash", Workdir: botWorkdir{Path: project}}, nil)
+	d.must(t, http.MethodPut, "/api/bots/default", apiBot{Name: "Dex", Provider: "faux", ModelID: "bash"}, nil)
 	const url = "/api/bots/default/automations"
 	body := map[string]any{
 		"name": "Reuse", "prompt": "pwd", "schedule": map[string]any{"kind": "daily", "time": "09:00"},
@@ -251,10 +220,8 @@ func TestUserReusesAutomationWithInheritedWorkdir(t *testing.T) {
 	first := d.runNow(t, created.ID)
 	settledRoutine(t, d, created.ID, first.ID)
 
-	// A fixed Local Runner and an inherited Local Runner have different workdirs.
-	body["runnerId"] = ""
 	var reused int64
-	for i, cwd := range []string{"", filepath.Dir(project), ""} {
+	for i, cwd := range []string{project, filepath.Dir(project), project} {
 		prefix := fmt.Sprintf("run%d:", i)
 		body["prompt"], body["cwd"] = "echo "+prefix+"$PWD", cwd
 		d.must(t, http.MethodPut, url+"/"+created.ID, body, nil)
@@ -265,9 +232,6 @@ func TestUserReusesAutomationWithInheritedWorkdir(t *testing.T) {
 		}
 		reused = run.SessionID
 		want := cwd
-		if want == "" {
-			want = project
-		}
 		if record.Cwd != want {
 			t.Fatalf("run cwd = %q, want %q", record.Cwd, want)
 		}

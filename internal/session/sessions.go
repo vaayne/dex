@@ -275,9 +275,9 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 		}
 	}
 	cwd := inherited.Cwd
-	if source, err := s.q.GetBot(ctx, r.BotID); err != nil {
+	if _, err := s.q.GetBot(ctx, r.BotID); err != nil {
 		return Ref{}, err
-	} else if effectiveRunner(target, environment) != effectiveRunner(source, parent.RunnerID) {
+	} else if effectiveRunner(environment) != effectiveRunner(parent.RunnerID) {
 		cwd = ""
 	}
 	if a.Cwd != "" {

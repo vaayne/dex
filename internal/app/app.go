@@ -460,20 +460,9 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	botsService = bot.New(q, conn, channelMu, prefs.ResolveModel)
 	botsService.Changes = changes
 	botsService.RunningChannelCount = bots.RunningCount
-	botsService.ResolvePath = native.ResolveProjectPath
 	// The first Project has no saved Coordinator to open in the engine yet.
 	botsService.ResolveProjectPath = func(ctx context.Context, botID, runnerID, path string) (string, error) {
 		return runner.ResolveProjectWorkdir(ctx, execProvider, botID, runnerID, path)
-	}
-	botsService.ChangeRunner = sessions.ChangeDefaultRunner
-	botsService.OnRunnerChanged = func(changeCtx context.Context, botID string) {
-		if err := native.CloseBot(changeCtx, botID); err != nil {
-			// Input that moved with the change can be admitted already. Reload when idle, so the
-			// earlier resources cannot stay open.
-			native.MarkStale(botID, "the default Runner changed")
-		}
-		// Admission of the moved input waits for no retry delay.
-		sessions.RetryNow()
 	}
 	*botTools = bot.Tools{Bots: botsService, Sessions: sessions, Extensions: native.Extensions}
 	sessions.ConfigureSessions(prefs.ResolveSession)

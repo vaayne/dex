@@ -176,26 +176,23 @@ func TestUserIntervalCatchUpKeepsScheduleAlignment(t *testing.T) {
 	}
 }
 
-// Given a routine that follows a bot on an SSH environment, when the bot moves to another
-// environment during the reachability check, then no run is stored for the environment that was
-// not checked, and the caller is told to run it again.
+// A schedule edit during a reachability check invalidates the observed location.
 func TestUserRoutineRunsOnlyOnTheCheckedRunner(t *testing.T) {
 	f := newRoutineFixture(t)
 	ctx := t.Context()
 	if _, err := f.conn.ExecContext(ctx, `INSERT INTO runners (id,name,kind,config,secret,created_at,updated_at) VALUES ('box','box','ssh','{"host":"box.internal"}','',0,0)`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.conn.ExecContext(ctx, `UPDATE bots SET runner_id = 'box' WHERE id = 'a'`); err != nil {
-		t.Fatal(err)
-	}
-	a, err := f.routines.Create(ctx, "a", routineInput())
+	input := routineInput()
+	input.RunnerID = "box"
+	a, err := f.routines.Create(ctx, "a", input)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var probed []string
 	f.routines.ConfigureProbe(func(ctx context.Context, botID, runnerID string) error {
 		probed = append(probed, runnerID)
-		_, err := f.conn.ExecContext(ctx, `UPDATE bots SET runner_id = '' WHERE id = ?`, botID)
+		_, err := f.conn.ExecContext(ctx, `UPDATE automations SET runner_id = '' WHERE bot_id = ?`, botID)
 		return err
 	})
 	if _, err := f.routines.RunNow(ctx, "a", a.ID); !errors.Is(err, engine.ErrBusy) {

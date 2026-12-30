@@ -277,11 +277,7 @@ func (s *Service) DeleteRunner(ctx context.Context, id string) error {
 		if hasCLIs {
 			return fmt.Errorf("%w: remove the CLI providers that use %q first", ErrConflict, saved.Name)
 		}
-		users, listErr := s.q.ListActiveBotsByRunner(ctx, id)
-		if listErr != nil {
-			return listErr
-		}
-		return fmt.Errorf("%w: execution environment %q is used by %d active bot(s)", ErrConflict, saved.Name, max(1, len(users)))
+		return fmt.Errorf("%w: a Project uses %q", ErrConflict, saved.Name)
 	}
 	if s.envs != nil {
 		_ = s.envs.Changed(ctx, runner.SpecFromRow(saved), nil)
@@ -513,11 +509,9 @@ func runnerView(row sqlc.Runner) (Runner, error) {
 	}, nil
 }
 
-// SessionRunners lists the execution environments for the sessions of botID: the
-// Runner of the bot workdir first, then local and the other registered environments.
-// It has no configuration and no secrets.
+// SessionRunners returns Local and the registered Runners without secrets.
 func (s *Service) SessionRunners(ctx context.Context, botID string) ([]engine.RunnerInfo, error) {
-	bot, err := s.q.GetBot(ctx, botID)
+	_, err := s.q.GetBot(ctx, botID)
 	if err != nil {
 		return nil, err
 	}
@@ -527,14 +521,7 @@ func (s *Service) SessionRunners(ctx context.Context, botID string) ([]engine.Ru
 	}
 	own := engine.RunnerInfo{ID: runner.LocalID, Name: runner.LocalID, Kind: string(runner.KindLocal), Default: true, Status: s.envs.Status(ctx, botID, "")}
 	out := []engine.RunnerInfo{own}
-	if bot.RunnerID != "" {
-		out = append(out, engine.RunnerInfo{ID: runner.LocalID, Name: runner.LocalID, Kind: string(runner.KindLocal), Status: "available"})
-	}
 	for _, r := range rows {
-		if r.ID == bot.RunnerID {
-			out[0].ID, out[0].Name, out[0].Kind, out[0].Description = r.ID, r.Name, r.Kind, r.Description
-			continue
-		}
 		if runner.IsRegisteredKind(runner.Kind(r.Kind)) {
 			out = append(out, engine.RunnerInfo{ID: r.ID, Name: r.Name, Description: r.Description, Kind: r.Kind, Status: s.envs.Status(ctx, botID, r.ID)})
 		}

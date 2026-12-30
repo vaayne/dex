@@ -28,7 +28,8 @@ func TestUserKeepsBotModelSettingsAfterUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err = conn.ExecContext(ctx, `INSERT INTO bots(id,name,model_provider,model_id,thinking_level,runner_id,instructions,created_at)
- VALUES ('a','A','p','m','off','remote','shared',1),('b','B','p','m','high','','',2)`); err != nil {
+ VALUES ('a','A','p','m','off','remote','shared',1),('b','B','p','m','high','','',2);
+INSERT INTO sessions(id,bot_id,channel_key,created_at) VALUES(9,'a','main',1)`); err != nil {
 		t.Fatal(err)
 	}
 	if err = conn.Close(); err != nil {
@@ -46,13 +47,17 @@ func TestUserKeepsBotModelSettingsAfterUpgrade(t *testing.T) {
 	}
 	// Then only the new Bot starts without a level.
 	for id, want := range map[string]string{"a": "off", "b": "high", "fresh": ""} {
-		var level, runner, cwd string
-		if err = upgraded.QueryRowContext(ctx, "SELECT thinking_level,runner_id,cwd FROM bots WHERE id=?", id).Scan(&level, &runner, &cwd); err != nil {
+		var level string
+		if err = upgraded.QueryRowContext(ctx, "SELECT thinking_level FROM bots WHERE id=?", id).Scan(&level); err != nil {
 			t.Fatal(err)
 		}
-		if level != want || cwd != "" || id == "a" && runner != "remote" {
-			t.Fatalf("%s: level=%q runner=%q cwd=%q", id, level, runner, cwd)
+		if level != want {
+			t.Fatalf("%s: level=%q", id, level)
 		}
+	}
+	session, err := q.GetSession(ctx, 9)
+	if err != nil || session.RunnerID != "remote" || session.Cwd != "" {
+		t.Fatalf("location after migration: %+v %v", session, err)
 	}
 	a, err := q.GetBot(ctx, "a")
 	if err != nil || a.Instructions != "shared" {

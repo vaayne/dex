@@ -15,7 +15,6 @@ import (
 // Patch changes the fields that are not nil.
 type Patch struct {
 	Name, Instructions, Avatar, Provider, ModelID, ThinkingLevel, FallbackProvider, FallbackModelID *string
-	Workdir                                                                                         *Workdir
 }
 
 func applyPatch(a *Bot, p Patch) {
@@ -39,9 +38,7 @@ func applyPatch(a *Bot, p Patch) {
 			*f.dst = *f.src
 		}
 	}
-	if p.Workdir != nil {
-		a.Workdir = *p.Workdir
-	}
+
 }
 
 // patchBot merges a patch into a saved active bot and applies the checks of SaveBot. The
@@ -73,7 +70,7 @@ func (s *Service) patchBot(ctx context.Context, id string, p Patch) (Bot, error)
 			ContextWindow: oldRow.ContextWindow,
 			ModelProvider: a.Provider, ModelID: a.ModelID, ThinkingLevel: a.ThinkingLevel,
 			FallbackProvider: a.FallbackProvider, FallbackModelID: a.FallbackModelID,
-			Instructions: a.Instructions, Avatar: a.Avatar, RunnerID: a.Workdir.RunnerID, Cwd: a.Workdir.Path, ID: id, Name: a.Name,
+			Instructions: a.Instructions, Avatar: a.Avatar, ID: id, Name: a.Name,
 		}); err != nil {
 			return err
 		}
@@ -82,9 +79,6 @@ func (s *Service) patchBot(ctx context.Context, id string, p Patch) (Bot, error)
 	}()
 	if err != nil {
 		return Bot{}, err
-	}
-	if oldRow.RunnerID != out.Workdir.RunnerID && s.OnRunnerChanged != nil {
-		s.OnRunnerChanged(ctx, id)
 	}
 	return out, nil
 }
@@ -128,7 +122,7 @@ func botInfo(a Bot) Info {
 	return Info{
 		ID: a.ID, Name: a.Name, Provider: a.Provider, ModelID: a.ModelID, ThinkingLevel: a.ThinkingLevel,
 		FallbackProvider: a.FallbackProvider, FallbackModelID: a.FallbackModelID,
-		Instructions: a.Instructions, Avatar: a.Avatar, Workdir: a.Workdir,
+		Instructions: a.Instructions, Avatar: a.Avatar,
 	}
 }
 
@@ -209,7 +203,6 @@ func (t *Tools) update(ctx context.Context, c engine.TaskContext, p ToolPatch) (
 	updated, err := t.Bots.patchBot(ctx, target.ID, Patch{
 		Name: p.Name, Avatar: p.Avatar, Instructions: p.Instructions, Provider: p.Provider, ModelID: p.ModelID,
 		ThinkingLevel: p.ThinkingLevel, FallbackProvider: p.FallbackProvider, FallbackModelID: p.FallbackModelID,
-		Workdir: p.Workdir,
 	})
 	return botInfo(updated), err
 }

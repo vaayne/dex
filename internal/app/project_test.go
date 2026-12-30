@@ -161,11 +161,8 @@ func TestUserSessionProjectKeepsUploadedFilesAccessible(t *testing.T) {
 func TestUserClearsProjectWithinTurn(t *testing.T) {
 	t.Parallel()
 	d := startDex(t, t.TempDir(), "")
-	project, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	d.must(t, http.MethodPut, "/api/bots/default", apiBot{Name: "Dex", Provider: "faux", ModelID: "clear-project", Workdir: botWorkdir{Path: project}}, nil)
+	project := filepath.Join(d.dataDir(t), "agents", "default", "workspace")
+	d.setModel(t, "clear-project")
 	id := d.newSession(t).ID
 	d.must(t, http.MethodPut, projectURL(id), map[string]string{"cwd": t.TempDir()}, nil)
 	if got := taskTurn(t, d, id, "clear and run pwd"); got != project {

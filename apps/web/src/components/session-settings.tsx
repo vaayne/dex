@@ -114,15 +114,16 @@ export function SessionLocation({
   const pending = useIsMutating({ mutationKey }) > 0;
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
 
-  const [preview, setPreview] = useState<{ session: Session; botWorkdir: Settings["bot"]["workdir"] } | null>(
-    null,
-  );
+  const [preview, setPreview] = useState<{
+    session: Session;
+    projectWorkdir: Session["projectWorkdir"];
+  } | null>(null);
 
   const [wasOpen, setWasOpen] = useState(open);
 
   if (open !== wasOpen) {
     setWasOpen(open);
-    setPreview(open ? { session, botWorkdir: settings.bot.workdir } : null);
+    setPreview(open ? { session, projectWorkdir: session.projectWorkdir } : null);
   }
 
   useLayoutEffect(() => {
@@ -155,7 +156,7 @@ export function SessionLocation({
     </Button>
   );
 
-  const snapshot = preview ?? { session, botWorkdir: settings.bot.workdir };
+  const snapshot = preview ?? { session, projectWorkdir: session.projectWorkdir };
 
   return (
     <ComposerPopover
@@ -174,11 +175,11 @@ export function SessionLocation({
           mode="session"
           botId={botId}
           workdir={{ runnerId: snapshot.session.runnerId ?? "", path: snapshot.session.cwd ?? "" }}
-          botWorkdir={snapshot.botWorkdir}
+          projectWorkdir={snapshot.projectWorkdir}
           locked={!session.runnerEditable}
           providerId={session.settings.modelId ? (session.settings.provider ?? "") : settings.bot.provider}
           mutationKey={mutationKey}
-          onSave={(next) => saveSessionLocation(botId, snapshot.session, snapshot.botWorkdir, next)}
+          onSave={(next) => saveSessionLocation(botId, snapshot.session, snapshot.projectWorkdir, next)}
           onClose={() => onOpenChange(false)}
         />
       )}

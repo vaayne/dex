@@ -141,7 +141,7 @@ func (s *Service) fork(ctx context.Context, conv sqlc.Session, entryID int64, be
 	if err != nil {
 		return sqlc.Session{}, err
 	}
-	from, to := effectiveRunner(bot, conv.RunnerID), effectiveRunner(bot, runnerID)
+	from, to := effectiveRunner(conv.RunnerID), effectiveRunner(runnerID)
 	if _, err := validRunner(runner.ResolveID(ctx, s.q, to)); err != nil {
 		return sqlc.Session{}, err
 	}
@@ -181,13 +181,6 @@ func (s *Service) fork(ctx context.Context, conv sqlc.Session, entryID int64, be
 		return sqlc.Session{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	// The notice and the cwd depend on the environment of the bot, which can change meanwhile.
-	if bot, err = q.GetBot(ctx, conv.BotID); err != nil {
-		return sqlc.Session{}, err
-	}
-	if effectiveRunner(bot, conv.RunnerID) != from || effectiveRunner(bot, runnerID) != to {
-		return sqlc.Session{}, fmt.Errorf("%w: the environment of the bot changed during the fork; fork again", engine.ErrBusy)
-	}
 	current, err := botSession(ctx, q, conv.BotID, conv.ID)
 	if err != nil {
 		return sqlc.Session{}, err

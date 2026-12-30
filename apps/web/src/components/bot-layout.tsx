@@ -285,8 +285,7 @@ function BotPane({
 
   const recents = useRecentSessions();
 
-  const effectiveRunnerId =
-    botConfirmed && confirmedShown ? effectiveSessionRunner(confirmedShown, settings.bot) : "";
+  const effectiveRunnerId = botConfirmed && confirmedShown ? effectiveSessionRunner(confirmedShown) : "";
 
   const [desktopOpen, setDesktopOpen] = useState(false);
   const foreground = useForeground();
@@ -636,7 +635,7 @@ function BotPane({
                 mobileTitle
               ) : (
                 <div className="flex min-w-0 max-w-full items-center gap-1.5">
-                  {isMain ? (
+                  {isMain || confirmedShown?.projectId ? (
                     <span className="flex min-h-8 min-w-0 max-w-36 shrink-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-sm text-muted-foreground">
                       <BotAvatar
                         bot={settings.bot}

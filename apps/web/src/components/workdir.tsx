@@ -24,7 +24,7 @@ type WorkdirFormProps = {
   botId: string;
   workdir: Workdir;
   mode: "session" | "automation";
-  botWorkdir?: Workdir;
+  projectWorkdir?: Workdir;
   locked?: boolean;
   providerId: string;
   mutationKey?: readonly unknown[];
@@ -36,7 +36,7 @@ function useWorkdirForm({
   botId,
   workdir,
   mode,
-  botWorkdir,
+  projectWorkdir,
   locked,
   providerId,
   mutationKey,
@@ -53,9 +53,9 @@ function useWorkdirForm({
   const [paths, setPaths] = useState(() => new Map([[workdir.runnerId, workdir.path]]));
   const runnerId = locked ? workdir.runnerId : choice;
   const path = paths.get(runnerId) ?? (locked ? workdir.path : "");
-  const own = botWorkdir?.runnerId || "local";
+  const own = projectWorkdir?.runnerId || "local";
   const effective = runnerId || own;
-  const inherited = !runnerId ? (botWorkdir?.path ?? "") : "";
+  const inherited = !runnerId ? (projectWorkdir?.path ?? "") : "";
   const preview = path.trim() || inherited;
   const target = list.find((env) => env.id === effective);
 

@@ -70,22 +70,7 @@ func validRunner(res runner.Resolved, err error) (string, error) {
 	return res.ID, nil
 }
 
-// effectiveRunner is the environment that a session with selection id runs in: id, or the
-// environment of the bot for an empty id.
-func effectiveRunner(bot sqlc.Bot, id string) string {
-	return cmp.Or(id, bot.RunnerID, runner.LocalID)
-}
-
-// effectiveCwd is the working directory of a session with project cwd and Runner selection
-// runnerID. A session that follows its bot (empty runnerID) inherits the workdir path of the bot
-// when it has no project of its own. A session with an explicit Runner keeps its own project,
-// even when it names the Runner of the bot workdir.
-func effectiveCwd(bot sqlc.Bot, runnerID, cwd string) string {
-	if runnerID == "" {
-		return cmp.Or(cwd, bot.Cwd)
-	}
-	return cwd
-}
+func effectiveRunner(id string) string { return cmp.Or(id, runner.LocalID) }
 
 // ScheduledProject pins a directory to one revision of its effective Runner.
 // It contains no connection details. Only probes outside the writer open a Runner.
@@ -96,8 +81,8 @@ type ScheduledProject struct {
 	Kind          runner.Kind
 }
 
-func scheduledProject(ctx context.Context, q *sqlc.Queries, bot sqlc.Bot, runnerID, cwd string) (ScheduledProject, error) {
-	p := ScheduledProject{RunnerID: effectiveRunner(bot, runnerID), Cwd: effectiveCwd(bot, runnerID, cwd)}
+func scheduledProject(ctx context.Context, q *sqlc.Queries, runnerID, cwd string) (ScheduledProject, error) {
+	p := ScheduledProject{RunnerID: effectiveRunner(runnerID), Cwd: cwd}
 	if p.RunnerID == runner.LocalID {
 		return p, nil
 	}

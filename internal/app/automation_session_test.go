@@ -326,7 +326,7 @@ func TestUserSeesAAutomationSkipWhenItsSessionIsGone(t *testing.T) {
 
 func TestUserBoundAutomationUsesTheSessionRunnerAndProject(t *testing.T) {
 	t.Parallel()
-	// Given a session with a local pin and a project, and a bot that defaults to an SSH environment.
+	// Given a session with a local pin and a project, and a different schedule Runner.
 	ssh := runnertest.NewFakeSSH(t)
 	d := startDexWith(t, app.Config{DataDir: t.TempDir(), SSHProgram: ssh.SSHProgram})
 	d.setModel(t, "bash")
@@ -334,10 +334,6 @@ func TestUserBoundAutomationUsesTheSessionRunnerAndProject(t *testing.T) {
 	d.must(t, http.MethodPost, "/api/settings/runners", map[string]any{
 		"name": "not-the-target", "kind": "ssh", "config": map[string]string{"host": "fixture.internal", "user": "dev"},
 	}, &remote, http.StatusCreated)
-	var bot apiBot
-	d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
-	bot.Workdir.RunnerID = remote.ID
-	d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
 	ssh.Refuse(t, "fixture.internal")
 	id := d.newSession(t).ID
 	sessionPath := fmt.Sprintf("/api/bots/default/sessions/%d", id)
@@ -370,6 +366,7 @@ func TestUserBoundAutomationUsesTheSessionRunnerAndProject(t *testing.T) {
 
 	// A different bound session that follows the offline SSH default skips without input.
 	offline := d.newSession(t).ID
+	d.must(t, "PUT", fmt.Sprintf("/api/bots/default/sessions/%d/runner", offline), map[string]string{"runnerId": remote.ID}, nil)
 	var unavailable automationInfo
 	d.must(t, http.MethodPost, routinesPath, boundRoutine(offline, "pwd"), &unavailable, http.StatusCreated)
 	if skipped := d.runNow(t, unavailable.ID); skipped.Status != "skipped" || skipped.SessionID != 0 || !strings.Contains(skipped.Reason, "unavailable") {

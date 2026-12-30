@@ -653,7 +653,7 @@ export type BotRunners = {
         desc?: string;
         kind: string;
         /**
-         * This is the default Runner of the bot.
+         * This is the local runtime Runner.
          */
         default: boolean;
         /**
@@ -705,8 +705,9 @@ export type Session = {
      * The saved project directory. Empty uses the Project location or runtime workspace.
      */
     cwd: string;
+    projectWorkdir?: Workdir;
     /**
-     * The Runner that the Session selects: "local" or a registered Runner ID. An empty value follows the default Runner of the bot.
+     * The Runner that the Session selects: "local" or a registered Runner ID. An empty value uses the Project selection or the runtime workspace.
      */
     runnerId?: string;
     /**
@@ -2002,10 +2003,6 @@ export type Bot = {
      */
     avatar?: string;
     /**
-     * The Runner and working directory of the Bot. An empty path uses the Bot workspace of the Runner.
-     */
-    workdir: Workdir;
-    /**
      * Bot override in tokens for API models. Absent to follow the global setting.
      */
     contextWindow?: number;
@@ -2953,10 +2950,6 @@ export type BotWritable = {
      * Bot avatar. Empty uses the default Bloub avatar (orange plush squircle for the default Bot, else a Bloub preset picked by hashing the Bot ID). bloub:plush:<shape>:<color> or bloub:flat:<shape>:<color> selects a built-in Bloub avatar. upload selects an uploaded image; PUT /api/bots/{botId}/avatar-image stores it.
      */
     avatar?: string;
-    /**
-     * The Runner and working directory of the Bot. An empty path uses the Bot workspace of the Runner.
-     */
-    workdir: Workdir;
     /**
      * Bot override in tokens for API models. Absent to follow the global setting.
      */
@@ -6425,7 +6418,7 @@ export type ListDirectoriesData = {
         path?: string;
         botId?: string;
         /**
-         * A Runner ID. Omit to use the Runner of the bot workdir.
+         * A Runner ID. Omit to use Local.
          */
         runnerId?: string;
     };
@@ -6471,7 +6464,7 @@ export type ListRecentProjectsData = {
     };
     query?: {
         /**
-         * A Runner ID. Omit to use the Runner of the bot workdir.
+         * A Runner ID. Omit to use Local.
          */
         runnerId?: string;
     };

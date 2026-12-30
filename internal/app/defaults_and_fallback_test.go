@@ -9,23 +9,11 @@ import (
 	"uuid"
 
 	"github.com/vaayne/dex/internal/api"
-	"github.com/vaayne/dex/internal/app"
-	"github.com/vaayne/dex/internal/runner/runnertest"
 )
 
 func TestUserCreatesReadyBotsFromTheDefaultBot(t *testing.T) {
 	t.Parallel()
-	// Given a fresh installation with an SSH machine.
-	ssh := runnertest.NewFakeSSH(t)
-	d := startDexWith(t, app.Config{
-		DataDir:    t.TempDir(),
-		SSHProgram: ssh.SSHProgram, Home: t.TempDir(),
-	})
-	var env apiRunner
-	d.must(t, http.MethodPost, "/api/settings/runners", map[string]any{
-		"name": "Default SSH", "kind": "ssh", "config": map[string]any{"host": "default.example.test", "user": "dev"},
-	}, &env, http.StatusCreated)
-
+	d := startDex(t, t.TempDir(), "")
 	// When the owner configures the default bot.
 	d.must(t, http.MethodPut, "/api/bots/default", map[string]any{
 		"name":             "Dex",
@@ -34,14 +22,13 @@ func TestUserCreatesReadyBotsFromTheDefaultBot(t *testing.T) {
 		"thinkingLevel":    "off",
 		"fallbackProvider": "faux",
 		"fallbackModelId":  "shout",
-		"workdir":          map[string]string{"runnerId": env.ID, "path": ""},
 	}, nil)
 
-	// Then a bot with only a name copies its model, fallback, and workdir and answers at once.
+	// Then a bot with only a name copies its model and fallback and answers at once.
 	var quick api.Bot
 	d.must(t, http.MethodPost, "/api/bots", map[string]string{"name": "Quick Bot"}, &quick, http.StatusCreated)
 	if quick.Provider != "faux" || quick.ModelID != "echo" || quick.ThinkingLevel != "off" ||
-		quick.FallbackProvider != "faux" || quick.FallbackModelID != "shout" || quick.Workdir.RunnerID != env.ID {
+		quick.FallbackProvider != "faux" || quick.FallbackModelID != "shout" {
 		t.Fatalf("quick bot did not copy the default bot: %+v", quick)
 	}
 	var quickMain sessionListItem
@@ -52,13 +39,13 @@ func TestUserCreatesReadyBotsFromTheDefaultBot(t *testing.T) {
 	quickWatch.until(t, "quick bot answers with the copied model", answered("echo: ready out of the box"))
 
 	// Explicit fields win over the copy. An old client that still sends runnerId is ignored, and
-	// the new bot copies the default workdir.
+	// the new bot has its own workspace.
 	var local api.Bot
 	d.must(t, http.MethodPost, "/api/bots", map[string]any{
 		"name": "Local Bot", "modelId": "tool", "provider": "faux", "runnerId": "",
 	}, &local, http.StatusCreated)
-	if local.ModelID != "tool" || local.Workdir.RunnerID != env.ID || local.FallbackModelID != "shout" {
-		t.Fatalf("explicit fields = %+v, want faux/tool with the copied workdir and fallback", local)
+	if local.ModelID != "tool" || local.FallbackModelID != "shout" {
+		t.Fatalf("explicit fields = %+v, want faux/tool with the copied fallback", local)
 	}
 
 	// bot_create without model fields copies the default bot too. The tool session sets its own
@@ -79,14 +66,12 @@ func TestUserCreatesReadyBotsFromTheDefaultBot(t *testing.T) {
 	var template api.Bot
 	d.must(t, http.MethodGet, "/api/bots/default", nil, &template)
 	if foundToolBot == nil || foundToolBot.ModelID == "" || foundToolBot.ModelID != template.ModelID ||
-		foundToolBot.FallbackModelID != template.FallbackModelID || foundToolBot.Workdir.RunnerID != env.ID {
+		foundToolBot.FallbackModelID != template.FallbackModelID {
 		t.Fatalf("bot_create did not copy the default bot: %+v", listed.Bots)
 	}
 
-	// Keep the workdir unchanged so the PUT tests only a model change.
 	d.must(t, http.MethodPut, "/api/bots/default", map[string]any{
 		"name": "Dex", "provider": "faux", "modelId": "shout", "thinkingLevel": "off",
-		"workdir": map[string]string{"runnerId": template.Workdir.RunnerID, "path": template.Workdir.Path},
 	}, nil)
 	d.must(t, http.MethodGet, "/api/bots/"+quick.ID, nil, &quick)
 	if quick.ModelID != "echo" {

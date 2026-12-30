@@ -1883,8 +1883,8 @@ paths:
     get:
       operationId: listBotRunners
       description: >
-        Lists the Runners that the bot's sessions can use. The Runner of the bot workdir
-        comes first, followed by Local and the other registered Runners. Each entry
+        Lists the Runners that the bot's sessions can use. Local
+        comes first, followed by registered Runners. Each entry
         has a status, but no configuration or secrets. Registration does not guarantee connectivity.
       responses:
         "200":
@@ -2023,7 +2023,7 @@ paths:
           schema: { type: string }
         - in: query
           name: runnerId
-          description: A Runner ID. Omit to use the Runner of the bot workdir.
+          description: A Runner ID. Omit to use Local.
           schema: { type: string }
       responses:
         "200":
@@ -2067,7 +2067,7 @@ paths:
       parameters:
         - in: query
           name: runnerId
-          description: A Runner ID. Omit to use the Runner of the bot workdir.
+          description: A Runner ID. Omit to use Local.
           schema: { type: string }
       responses:
         "200":
@@ -4813,7 +4813,7 @@ components:
               kind: { type: string }
               default: {
                 type: boolean,
-                description: This is the default Runner of the bot.,
+                description: This is the local runtime Runner.,
               }
               status:
                 type: string
@@ -4877,11 +4877,12 @@ components:
         cwd:
           type: string
           description: The saved project directory. Empty uses the Project location or runtime workspace.
+        projectWorkdir: { $ref: "#/components/schemas/Workdir" }
         runnerId:
           type: string
           description: >-
             The Runner that the Session selects: "local" or a registered Runner ID. An empty value
-            follows the default Runner of the bot.
+            uses the Project selection or the runtime workspace.
         runnerEditable:
           type: boolean
           description: The Session can still select a Runner before any input or native execution. Forks cannot change Runner.
@@ -6473,7 +6474,6 @@ components:
         fallbackProvider,
         fallbackModelId,
         instructions,
-        workdir,
       ]
       properties:
         id: { type: string, readOnly: true, description: The bot ID. }
@@ -6501,10 +6501,6 @@ components:
           type: string,
           description: "Bot avatar. Empty uses the default Bloub avatar (orange plush squircle for the default Bot, else a Bloub preset picked by hashing the Bot ID). bloub:plush:<shape>:<color> or bloub:flat:<shape>:<color> selects a built-in Bloub avatar. upload selects an uploaded image; PUT /api/bots/{botId}/avatar-image stores it.",
         }
-        workdir:
-          allOf:
-            - $ref: "#/components/schemas/Workdir"
-          description: The Runner and working directory of the Bot. An empty path uses the Bot workspace of the Runner.
         contextWindow:
           type: integer
           minimum: 1

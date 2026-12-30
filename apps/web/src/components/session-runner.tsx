@@ -1,6 +1,6 @@
 import { skipToken, useQuery } from "@tanstack/react-query";
-import { getBotQueryKey, getSessionQueryKey } from "../api/generated/@tanstack/react-query.gen";
-import { getBot, getSession, setSessionProject, setSessionRunner } from "../api/generated/sdk.gen";
+import { getSessionQueryKey } from "../api/generated/@tanstack/react-query.gen";
+import { getSession, setSessionProject, setSessionRunner } from "../api/generated/sdk.gen";
 import type { Error as ApiError, Session, Workdir } from "../api/generated/types.gen";
 import { queryClient, refreshSessions } from "../lib/queries";
 
@@ -15,27 +15,26 @@ export function useUnconfirmedLocation(sessionId: number) {
 export async function saveSessionLocation(
   botId: string,
   session: Session,
-  botWorkdir: Workdir,
+  projectWorkdir: Workdir | undefined,
   next: Workdir,
 ) {
   const path = { botId, sessionId: session.id };
   const key = getSessionQueryKey({ path });
   const { runnerId, path: cwd } = next;
-  const expectedEffectiveRunnerId = runnerId || botWorkdir.runnerId || "local";
+  const expectedEffectiveRunnerId = runnerId || projectWorkdir?.runnerId || "local";
   const sameRunner = runnerId === (session.runnerId ?? "");
   const changed = new Error("The location changed. Reopen the location and try again.");
 
   async function check(actual: Session, exact: boolean, rejection?: ApiError) {
     queryClient.setQueryData(key, actual);
 
-    if (!runnerId || !actual.runnerId) {
-      const { data: bot } = await getBot({ path: { botId }, throwOnError: true });
-      queryClient.setQueryData(getBotQueryKey({ path: { botId } }), bot);
-
-      if (!runnerId && (bot.workdir.runnerId || "local") !== expectedEffectiveRunnerId) throw changed;
-
-      if (!runnerId && !cwd && bot.workdir.path !== botWorkdir.path) throw changed;
-    }
+    if (
+      !runnerId &&
+      !cwd &&
+      ((actual.projectWorkdir?.runnerId || "local") !== expectedEffectiveRunnerId ||
+        actual.projectWorkdir?.path !== projectWorkdir?.path)
+    )
+      throw changed;
 
     if (rejection) throw rejection;
 

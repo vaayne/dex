@@ -11,7 +11,6 @@ import (
 
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
-	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/runner"
 )
 
@@ -207,15 +206,13 @@ func TestUserCannotSwitchRunnerDuringFirstAdmission(t *testing.T) {
 	// When the owner tries to switch, the settings transaction cannot run or wait for the old Runner.
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	called := false
-	err = r.service.ChangeDefaultRunner(ctx, "bot", func(map[string]bool) error {
-		called = true
-		return nil
-	})
-	if called || !errors.Is(err, engine.ErrBusy) {
-		t.Fatalf("the switch must refuse active preparation: called=%t, err=%v", called, err)
+	receipt, err := r.q.GetSubmission(ctx, id)
+	if err != nil {
+		t.Fatal(err)
 	}
-
+	if _, err := r.service.SetRunner(ctx, "bot", receipt.SessionID, "local"); !errors.Is(err, ErrRunnerLocked) {
+		t.Fatalf("switch during preparation: %v", err)
+	}
 	// Then the original receipt alone runs when Runner preparation can continue.
 	release()
 	if sub := awaitReceipt(t, r, id); sub.Status != "done" || sub.Answer.String != "echo: one answer" {

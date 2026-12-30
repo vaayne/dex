@@ -37,7 +37,6 @@ const fixtureBot: WorkBot = {
   fallbackProvider: "",
   fallbackModelId: "",
   instructions: "",
-  workdir: { runnerId: "", path: "" },
 };
 
 const bots: WorkBot[] = [

@@ -7,7 +7,6 @@ import {
   discoverSshConfigOptions,
   getHealthOptions,
   getSettingsOptions,
-  listBotsOptions,
   listRunnersOptions,
   testRunnerMutation,
 } from "../api/generated/@tanstack/react-query.gen";
@@ -43,7 +42,6 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
   });
 
   const healthQuery = useQuery(getHealthOptions());
-  const botsQuery = useQuery(listBotsOptions());
   const sshConfigQuery = useQuery(discoverSshConfigOptions());
 
   const [selection, select] = useState<Selection | null>(
@@ -62,13 +60,6 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
   );
 
   const usersByEnv = new Map<string, Bot[]>();
-
-  for (const bot of botsQuery.data?.bots ?? []) {
-    const id = bot.workdir.runnerId || "local";
-    const users = usersByEnv.get(id) ?? [];
-    users.push(bot);
-    usersByEnv.set(id, users);
-  }
 
   const test = useMutation({
     ...testRunnerMutation(),

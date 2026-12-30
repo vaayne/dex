@@ -1544,7 +1544,7 @@ export const putBotAvatarImage = <ThrowOnError extends boolean = false>(options:
 });
 
 /**
- * Lists the Runners that the bot's sessions can use. The Runner of the bot workdir comes first, followed by Local and the other registered Runners. Each entry has a status, but no configuration or secrets. Registration does not guarantee connectivity.
+ * Lists the Runners that the bot's sessions can use. Local comes first, followed by registered Runners. Each entry has a status, but no configuration or secrets. Registration does not guarantee connectivity.
  *
  */
 export const listBotRunners = <ThrowOnError extends boolean = false>(options: Options<ListBotRunnersData, ThrowOnError>): RequestResult<ListBotRunnersResponses, ListBotRunnersErrors, ThrowOnError> => (options.client ?? client).get<ListBotRunnersResponses, ListBotRunnersErrors, ThrowOnError>({

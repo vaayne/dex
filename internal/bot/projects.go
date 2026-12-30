@@ -207,7 +207,7 @@ func (s *Service) CreateProject(ctx context.Context, requestID *string, patch Pr
 		if taken {
 			return Project{}, fmt.Errorf("%w: coordinator ID is in use", ErrProjectConflict)
 		}
-		defaults, err := s.withDefaults(ctx, Patch{Workdir: &Workdir{}})
+		defaults, err := s.withDefaults(ctx, Patch{})
 		if err != nil {
 			return Project{}, err
 		}
