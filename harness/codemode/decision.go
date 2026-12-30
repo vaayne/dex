@@ -145,17 +145,6 @@ var errDecisionDenied = errors.New("decision model is not allowed")
 type decisionReceipt ai.JSONObject
 type decisionCheck struct{ revision string }
 
-func (i *invocation) checkDecisionResults(ctx context.Context, replay bool) error {
-	for _, entry := range i.journal.Entries {
-		if entry.Detail != nil && entry.Detail.Name == decisionGlobal && entry.Outcome != nil {
-			if _, err := i.decisionOutcome(ctx, *entry.Outcome, replay); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
 func (i *invocation) decisionOutcome(ctx context.Context, out Outcome, replay bool) (Outcome, error) {
 	if out.Message != nil {
 		return out, nil

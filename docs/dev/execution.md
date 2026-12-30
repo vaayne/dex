@@ -288,6 +288,83 @@ If a request fails after transmission, check provider usage before you retry.
 Run the [local example](../../harness/ai/image_test.go) with
 `mise exec -- go test ./harness/ai -run ExampleProviderConfig_GenerateImage`.
 
+### Media in the Agent Loop
+
+Run `mise exec -- go run ./harness/examples/media` for a
+[local Go host](../../harness/examples/media/main.go). It uses temporary
+SQLite storage, a faux chat model and a loopback HTTP server.
+
+The Bot media extension uses a separate model selection for images,
+transcription and speech. The Agent and CLI use the same tools. Use
+`tool_search` and `call_tool` in the CLI. Pass `text` to `image_generate`.
+For `image_edit`, also pass the PNG upload ID as `uploadId`.
+For `audio_transcribe`, pass the PCM WAV upload ID as `uploadId` and
+an optional `language`. For `audio_synthesize`, pass `text` and `voice`.
+The tools return a Bot upload ID or the transcript. Only the current Bot
+can supply uploads. A change to the selection invalidates the old grant,
+including saved image receipts and queued calls. A pending media call from
+an older version without a binding cannot run. CLI Code Mode checks each
+used grant again before returning output, a value or an error.
+
+The speech client accepts WAV responses up to 32 MiB. Bot uploads have a
+20 MiB limit. A larger valid response means generation succeeded but delivery
+failed. Dex returns no upload ID and does not retry. The provider can still
+charge for generation. A binary WAV response has no usage report, so usage
+remains unknown.
+
+Set `Options.ResolveMedia` to check current consent, conversation, task,
+instance, model and operation. Return a trusted provider with the model in
+both `Models` and `ModelConfigs`. Deny access if consent expires. The resolver
+also runs before a task reads a saved result. Direct `Harness.Media` calls
+have zero task and conversation IDs. They return usage to the caller and
+have no task ledger. Use `api.Media(ctx, step, ref, input)` in a hook,
+task phase or tool for recovery. Use the task context and a distinct step
+for each logical round.
+
+Pi [image calls](https://github.com/earendil-works/pi/blob/6549fef836a13f6e9e8a073761c809616e5dd19a/packages/durable/src/codemode/models.ts)
+use a hidden tool. To enable the same path, install the Code Mode extension
+with `ToolOptions.GenerateImages: codemode.GenerateImages`. Pass only
+`{provider, id}` and `{input: [{type: "text", text: "cat"}]}` to
+`models.generateImages`. Add one `{type: "image", mimeType: "image/png", data}`
+block to edit a PNG. Read `output[0].data` as base64. Each inline block
+has a 256 KiB base64 limit to bound sandbox transfers. An oversized
+provider response can still incur a charge. Use the Go API for larger images.
+
+Code Mode validates the blocks and hands them to the hidden child in memory.
+The task input, live slot and checkpoint carry a digest. The call log omits
+arguments. Only the child memo holds the generated PNG. The nested receipt
+and journal refer to that memo. Each delivery checks the parent task,
+conversation and current provider permission, including after restart.
+If the upload is lost before execution, the call can fail. This avoids a
+second file store or a durable copy of the prompt and reference image.
+An old inline result without a trusted reference cannot be replayed.
+Scripts can still explicitly include data in their source, output or store.
+Treat these as conversation data.
+
+Like [pi-voice](https://github.com/earendil-works/pi-voice/tree/970ef029),
+the example enables voice through a separate extension. The host supplies
+WAV bytes and a voice. No script receives file access or an audio global.
+Use the provider API above for other upload names.
+
+The task stores a hash of the step, model and input as the memo key.
+A durable claim precedes dispatch. A crash between the claim and the
+result commit leaves an unknown outcome even if the request never left
+the process. A repeated call returns `ErrMediaInterrupted` until a result
+exists. Check provider records before you authorize a new step. The host
+never retries or switches instances automatically.
+
+Input validation errors, explicit HTTP rejections and invalid responses
+save a safe failure. Repeating the step returns that failure without a new
+request. Transport errors, incomplete reads and server errors leave the
+claim unresolved. The result or failure and any reported usage commit
+together, including when the PNG or transcript is unusable.
+Image and transcript JSON
+can report token counts or a numeric cost. Binary speech and duration-only
+replies have no token or cost record. A reported zero creates a record.
+The aggregate sums reported fields only. It cannot distinguish missing
+fields within a partial record. Media calls do not consume chat turn
+limits. Enforce any separate media allowance in the host.
+
 ### Chat conversion
 
 The three chat HTTP APIs in `harness/ai` use RelayKit v0.3.9. The harness maps

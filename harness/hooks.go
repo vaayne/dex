@@ -12,6 +12,7 @@ type HookAPI interface {
 	durable.DocumentReader
 	ConversationID() durable.ConversationID
 	TaskID() durable.TaskID
+	durable.MediaAPI
 	Entry(context.Context, durable.EntryID) (*durable.EntryRecord, error)
 }
 
@@ -101,5 +102,5 @@ func (h *harness) agent(ctx context.Context, id durable.ConversationID) (durable
 	if state == nil {
 		state = &AgentState{}
 	}
-	return resolveAgent(*state, registry, h.settings().Extensions), registry, nil
+	return resolveAgent(ctx, *state, registry, h.settings().Extensions), registry, nil
 }
