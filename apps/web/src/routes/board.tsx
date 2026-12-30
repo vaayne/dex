@@ -15,7 +15,7 @@ import { ReviewSummary } from "../components/task-review";
 import { Button } from "../components/ui/button";
 import { Input, fieldClass } from "../components/ui/input";
 import { StatusBadge } from "../components/ui/status-badge";
-import { WorkContext } from "../components/work-state";
+import { WorkContext, usePhoneListScroll } from "../components/work-state";
 import { ResultUpdateError, useBatchResults, useDismissResults } from "../lib/automation-results";
 import { attentionItems, boardAttentionOptions, heldEventsOptions } from "../lib/board-attention";
 import { nextBoardFocusIndex } from "../lib/board-keyboard";
@@ -45,13 +45,16 @@ export function BoardPage({
   onSearchChange?: (patch: BoardSearchPatch) => void;
 }) {
   const { phone, phoneTabs } = useContext(ShellContext);
-  const { boardScroll, filter, setFilter, searchRequest, consumedSearchRef } = useContext(WorkContext)!;
-  const [completedOverride, setCompletedOverride] = useState<boolean | null>(null);
+
+  const { boardCompleted, setBoardCompleted, filter, setFilter, searchRequest, consumedSearchRef } =
+    useContext(WorkContext)!;
+
+  const [localCompleted, setLocalCompleted] = useState<boolean | null>(null);
   const [selectionActive, setSelectionActive] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (initialBot !== undefined || initialQuery !== undefined) {
+    if (phoneTabs || initialBot !== undefined || initialQuery !== undefined) {
       setFilter((previous) => ({
         ...previous,
         bot: initialBot ?? "",
@@ -59,7 +62,7 @@ export function BoardPage({
         limit: 5,
       }));
     }
-  }, [initialBot, initialQuery, setFilter]);
+  }, [phoneTabs, initialBot, initialQuery, setFilter]);
 
   useLayoutEffect(() => {
     if (searchRequest !== consumedSearchRef.current && searchInputRef.current) {
@@ -118,18 +121,15 @@ export function BoardPage({
     listTasksOptions({ query: { includeClosed: true, projectId: project, botId: bot } }),
   );
 
-  const boardContent = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const pane = boardContent.current?.parentElement;
+  const viewKey = JSON.stringify([project, bot, term]);
+  const completedOverride = phoneTabs ? boardCompleted[viewKey] : localCompleted;
 
-    if (!phoneTabs || !pane || tasks.isPending) return;
-    pane.scrollTop = boardScroll.current;
+  const setCompletedOverride = (expanded: boolean) => {
+    if (phoneTabs) setBoardCompleted((previous) => ({ ...previous, [viewKey]: expanded }));
+    else setLocalCompleted(expanded);
+  };
 
-    return () => {
-      boardScroll.current = pane.scrollTop;
-    };
-  }, [phoneTabs, boardScroll, tasks.isPending]);
-
+  const boardContent = usePhoneListScroll(phoneTabs && !tasks.isPending ? viewKey : undefined);
   const botTasks = tasks.data?.tasks ?? [];
 
   const filteredTasks = term

@@ -183,7 +183,7 @@ func toolSelection(value ToolChange) Selection {
 	return Selection{Names: toolKeys(value.List)}
 }
 
-func resolveAgent(state AgentState, registry durable.RegistrySnapshot, defaults []*durable.Extension) durable.Agent {
+func resolveAgent(ctx context.Context, state AgentState, registry durable.RegistrySnapshot, defaults []*durable.Extension) durable.Agent {
 	agent := durable.Agent{
 		Model: state.Model, ThinkingLevel: state.ThinkingLevel, Instructions: state.Instructions,
 		Cwd: state.Cwd, MaxTurns: state.MaxTurns, Compaction: state.Compaction,
@@ -238,6 +238,10 @@ func resolveAgent(state AgentState, registry durable.RegistrySnapshot, defaults 
 	}
 	model := NewOrderedMap[*durable.ToolRegistration]()
 	for _, tool := range selectTools(tools, state.Tools) {
+		// Check only the winning registration. Revocation must not expose a shadowed tool.
+		if tool.Available != nil && !tool.Available(ctx) {
+			continue
+		}
 		if canCall(tool, durable.CallerTools) {
 			agent.Callable = append(agent.Callable, tool)
 		}
@@ -307,7 +311,7 @@ func ResolveAgent(state *AgentState, registry durable.RegistrySnapshot, settings
 	if state == nil {
 		state = &AgentState{}
 	}
-	return resolveAgent(*state, registry, settings.Extensions)
+	return resolveAgent(context.Background(), *state, registry, settings.Extensions)
 }
 
 func addModelTools(tx durable.Tx, id durable.ConversationID, names []string) error {

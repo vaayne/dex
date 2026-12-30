@@ -7,7 +7,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import { Link } from "@tanstack/react-router";
+import { defaultParseSearch, Link } from "@tanstack/react-router";
 import { ArrowLeft, PanelLeft, Settings } from "lucide-react";
 import { cn } from "../lib/utils";
 import { closeTopNativeOverlay, playHaptic, useNativeOverlayCount } from "../lib/native-host";
@@ -125,12 +125,16 @@ export function MobileBackLink() {
 
   if (!mobileBack) return <span aria-hidden className="w-11 shrink-0 sm:hidden" />;
 
-  const [parent, query] = mobileBack.href.split("?");
+  const [parent, query = ""] = mobileBack.href.split("?");
 
   return (
     <Link
       to={parent}
-      search={Object.fromEntries(new URLSearchParams(query))}
+      search={
+        phoneTabs && parent === "/board"
+          ? defaultParseSearch(query)
+          : Object.fromEntries(new URLSearchParams(query))
+      }
       aria-label={mobileBack.label}
       onPointerDown={() => {
         pressedLayers.current = layers;

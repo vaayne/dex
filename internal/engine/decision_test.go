@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json/v2"
 	"fmt"
 	"net/http"
@@ -82,11 +83,32 @@ func TestUserDecisionGrants(t *testing.T) {
 	if err := cli.compile(); err != nil {
 		t.Fatal(err)
 	}
+	// Capture the model call before the unsafe execution checkpoint.
+	cases := []struct{ name, instance, revision string }{
+		{"instance", "other", "1"},
+		{"source", "desk", "override"},
+		{"unchanged", "desk", "1"},
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "state.sqlite")
+	ext.Tools[0].PrepareArguments = func(args any) (any, error) {
+		db, err := sql.Open("sqlite", path)
+		if err != nil {
+			return nil, err
+		}
+		defer db.Close()
+		for _, tc := range cases {
+			if _, err := db.ExecContext(ctx, "VACUUM INTO ?", filepath.Join(dir, tc.name)); err != nil {
+				return nil, err
+			}
+		}
+		return args, nil
+	}
 	reg := harness.CreateRegistry()
 	if err := reg.Install(ext); err != nil {
 		t.Fatal(err)
 	}
-	store, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "state.sqlite"), sqlite.Options{})
+	store, err := sqlite.Open(ctx, path, sqlite.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +144,8 @@ func TestUserDecisionGrants(t *testing.T) {
 		t.Fatal(err)
 	}
 	// When the native model and the CLI invoke the same tool.
-	sub, err := conv.Submit(ctx, durable.SubmissionDraft{Type: durable.SubmissionTypeInput, Content: ai.UserText("route")})
+	draft := durable.SubmissionDraft{Type: durable.SubmissionTypeInput, Content: ai.UserText("route"), RequestID: new("decision-1")}
+	sub, err := conv.Submit(ctx, draft)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,5 +234,34 @@ func TestUserDecisionGrants(t *testing.T) {
 	usage, err := conv.Usage(ctx)
 	if err != nil || usage.Models["desk/route"].TotalTokens != 27 || len(usage.Tools) != 0 || calls.Load() != 5 {
 		t.Fatal(usage, err, calls.Load())
+	}
+	// A restart must not send a pending call to a replacement grant.
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fresh, _, providers := a.decisionTools(ctx, "a", CLITools{}, func(context.Context, string, string) (string, string, string, error) {
+				return tc.instance, "route", tc.revision, nil
+			}, func(context.Context, string, string, string) (ai.ProviderConfig, error) {
+				p := ps[0]
+				p.ID = tc.instance
+				return p, nil
+			})
+			registry := harness.CreateRegistry()
+			if err := registry.Install(fresh); err != nil {
+				t.Fatal(err)
+			}
+			before := calls.Load()
+			outputs := restoredMediaOutputs(ctx, t, filepath.Join(dir, tc.name), chat, harness.Options{Models: models, Registry: registry, DecisionProviders: providers}, conv.ID(), draft, sub.ID())
+			if len(outputs) != 1 || outputs[0].ToolName != "decide" {
+				t.Fatalf("restored results: %v", outputs)
+			}
+			got := calls.Load() - before
+			if tc.name == "unchanged" {
+				if got != 1 || outputs[0].IsError || ai.ContentText(outputs[0].Content) != want {
+					t.Fatalf("original grant: HTTP=%d result=%v", got, outputs[0])
+				}
+			} else if got != 0 || !outputs[0].IsError {
+				t.Fatalf("replaced grant: HTTP=%d failure=%v", got, outputs[0].IsError)
+			}
+		})
 	}
 }

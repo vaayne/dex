@@ -48,6 +48,7 @@ import { BoardAttentionControls } from "./board-rows";
 import { attentionItems, boardAttentionOptions, heldEventsOptions } from "../lib/board-attention";
 import { useDismissResults, useReadResults } from "../lib/automation-results";
 import { WorkContext } from "./work-state";
+import { ShellContext } from "./page";
 
 type SessionRailProps = {
   open: boolean;
@@ -97,6 +98,8 @@ export function SessionRail({
   error,
   onRetry,
 }: SessionRailProps) {
+  const { phoneTabs } = useContext(ShellContext);
+
   const {
     filter,
     setFilter,
@@ -641,6 +644,7 @@ export function SessionRail({
           {!full ? (
             <Link
               to="/board"
+              search={phoneTabs ? { bot: filter.bot || undefined, q: filter.query || undefined } : undefined}
               aria-label="Expand Board to full page"
               title="Expand Board to full page"
               className="inline-flex size-7 shrink-0 items-center justify-center rounded-dex-field hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-sm:size-11 pointer-coarse:size-11"

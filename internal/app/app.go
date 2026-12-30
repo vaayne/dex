@@ -254,6 +254,9 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		SessionRunner: func(ctx context.Context, ref engine.Ref) (string, error) {
 			return sessions.SessionRunner(ctx, ref)
 		},
+		SaveUpload: func(botID, name string, r io.Reader) (engine.Attachment, error) {
+			return upload.New(bot.Home(cfg.DataDir, botID)).Save(name, r)
+		},
 		OpenUpload: func(botID, uploadID string) (io.ReadCloser, engine.Attachment, error) {
 			return upload.New(bot.Home(cfg.DataDir, botID)).Open(uploadID)
 		},

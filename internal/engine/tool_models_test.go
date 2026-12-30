@@ -13,12 +13,8 @@ func TestUserToolModelCatalog(t *testing.T) {
 	// Given the normal offline baseline before the first refresh.
 	dir := t.TempDir()
 	c := &Catalog{modelsDev: newModelsDevStore(dir, "", false)}
-	if _, ok := any(c.directory()).(interface {
-		MediaModelDeclarations(string) map[string]ai.Operation
-	}); ok {
-		if got := c.MediaModels("openai")["gpt-image-2"].Operation; got != ai.ImageGenerationAndEdit {
-			t.Fatalf("bundled operation: %q", got)
-		}
+	if got := c.MediaModels("openai")["gpt-image-2"].Operation; got != ai.ImageGenerationAndEdit {
+		t.Fatalf("bundled operation: %q", got)
 	}
 	// When a v5 disk snapshot replaces it, missing records can be filtered declarations.
 	if err := os.MkdirAll(filepath.Join(dir, "cache"), 0700); err != nil {

@@ -1112,7 +1112,9 @@ func (s *workspaceShell) nativeTabBar(cx *core.Scope) core.Node {
 				return
 			}
 			mobile.PlayHaptic(cx, mobile.HapticSelection)
-			if s.navigate != nil {
+			if routes[index] == "/board" && s.sendCommand != nil {
+				s.sendCommand("board")
+			} else if s.navigate != nil {
 				s.navigate(routes[index])
 			}
 		},

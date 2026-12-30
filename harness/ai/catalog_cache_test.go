@@ -4,6 +4,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -204,5 +205,58 @@ func TestCatalogDiscardsLossyAudioCache(t *testing.T) {
 	check(reopened)
 	if !slices.Equal(reopened.Models("demo")["vision"].Input, []string{"text", "image"}) {
 		t.Fatal("missing cached vision model")
+	}
+}
+
+func TestUserMediaDeclarations(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "cache.json")
+	legacy := fmt.Sprintf(`{"version":5,"etag":"old","fetchedAt":%d,"providers":[{"id":"demo"}],"models":[{"provider":"demo","modelId":"chat","id":"demo/chat","contextWindow":4096}]}`, time.Now().Add(time.Hour).UnixMilli())
+	if err := os.WriteFile(path, []byte(legacy), 0600); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("If-None-Match") != "" {
+			t.Error("sent v5 validator")
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		_, _ = io.WriteString(w, `{"demo":{"models":{
+ "chat":{"limit":{"context":4096}},
+ "jpeg":{"type":"image","modalities":{"input":["text"],"output":["image/jpeg"]}},
+ "gen":{"type":"image","modalities":{"input":["text"],"output":["image/png"]}},
+ "listen":{"type":"transcription","modalities":{"input":["text"],"output":["text"]}},
+ "voice":{"type":"speech","modalities":{"input":["audio"],"output":["audio"]}},
+ "shared":{"limit":{"context":4096}},
+ "art":{"id":"shared","type":"image","modalities":{"input":["text","image"],"output":["image"]}}
+ }}}`)
+	}))
+	defer server.Close()
+	opts := ai.CatalogOptions{SourceURL: server.URL, CachePath: path}
+	if ai.NewCatalog(ai.CatalogOptions{Offline: true}).MediaModelDeclarations("openai") == nil {
+		t.Fatal("missing bundled baseline")
+	}
+	c := ai.NewCatalog(opts)
+	for _, old := range []*ai.Catalog{c, ai.NewCatalog(ai.CatalogOptions{Offline: true, CachePath: path})} {
+		if old.MediaModelDeclarations("demo") != nil {
+			t.Fatal("v5 cannot establish absence")
+		}
+	}
+	if !c.SyncIfStale(t.Context()) {
+		t.Fatal("v5 did not force a full refresh")
+	}
+	for _, catalog := range []*ai.Catalog{c, ai.NewCatalog(opts)} {
+		want := map[string]ai.Operation{"chat": "", "jpeg": "", "gen": ai.ImageGeneration, "listen": "", "voice": "", "shared": ai.ImageGenerationAndEdit}
+		if got := catalog.MediaModelDeclarations("demo"); !maps.Equal(got, want) {
+			t.Errorf("declarations: %v", got)
+		}
+		if len(catalog.AudioModels("demo")) != 0 || len(catalog.ImageModels("demo")) != 2 || len(catalog.Models("demo")) != 2 {
+			t.Error("unexpected catalog visibility")
+		}
+		for _, id := range []string{"jpeg", "listen", "voice"} {
+			if m, _ := catalog.ResolveModel(id, ai.ModelOptions{DirectoryID: "demo"}); m != nil {
+				t.Errorf("%s became chat", id)
+			}
+		}
 	}
 }

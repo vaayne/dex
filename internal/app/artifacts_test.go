@@ -131,3 +131,29 @@ func TestUserManagesArtifactVersions(t *testing.T) {
 		t.Fatalf("source=%q err=%v", body, err)
 	}
 }
+
+func TestUserPublishesFromTheBotWorkspaceWithANativeWorkdir(t *testing.T) {
+	t.Parallel()
+	// Given a native Session with different files at the same relative path.
+	data, cwd := t.TempDir(), t.TempDir()
+	d := startDex(t, data, "")
+	id := d.newSession(t).ID
+	d.must(t, http.MethodPut, workdirURL(id), map[string]string{"cwd": cwd}, nil)
+	writeFile(t, filepath.Join(cwd, "report.md"), "session copy")
+	writeFile(t, filepath.Join(data, "agents", "default", "workspace", "report.md"), "workspace copy")
+
+	// When the Agent looks up publication and reads the file without runnerId.
+	hint := taskTool(t, d, id, "tool_search", map[string]any{"query": "artifact_publish", "limit": 1})
+	if !strings.Contains(hint, "Native Sessions always publish from the Bot workspace") || !strings.Contains(hint, "Only in Connected CLI") {
+		t.Errorf("missing native and CLI root distinction: %s", hint)
+	}
+	if got := taskTool(t, d, id, "runner_read", map[string]string{"path": "report.md"}); !strings.Contains(got, "session copy") {
+		t.Fatalf("native runner_read: %q", got)
+	}
+
+	// Then publication still takes the bytes from the Bot workspace.
+	published := deliverArtifact(t, d, id, "report.md")
+	if _, body := readArtifactURL(t, d, published.URL); string(body) != "workspace copy" {
+		t.Fatalf("published %q, want workspace copy", body)
+	}
+}

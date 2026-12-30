@@ -30,6 +30,7 @@ func hasPNG(modalities []string) bool {
 }
 
 type Image struct {
+	Usage  *Usage `json:"-"`
 	Format string
 	Data   []byte
 }
@@ -37,12 +38,23 @@ type Image struct {
 var ErrImageOutcomeUnknown = errors.New("image provider outcome unknown")
 
 func (p ProviderConfig) checkImage(model, prompt string, op Operation) error {
+	if strings.TrimSpace(prompt) == "" || !utf8.ValidString(prompt) || utf8.RuneCountInString(prompt) > 32000 {
+		return errors.New("invalid image prompt")
+	}
+	return p.ValidateMediaModel(model, op)
+}
+
+// ValidateMediaModel checks a configured operation without a network request.
+func (p ProviderConfig) ValidateMediaModel(model string, op Operation) error {
+	if op == Transcription || op == SpeechSynthesis {
+		return p.checkAudio(model, op)
+	}
+	if op != ImageGeneration && op != ImageEdit {
+		return errors.New("unsupported media operation")
+	}
 	cfg := p.ModelConfigs[model]
 	if !p.supportsOpenAIMedia() || strings.TrimSpace(model) == "" || !utf8.ValidString(model) || (cfg.Operation != op && cfg.Operation != ImageGenerationAndEdit) {
 		return errors.New("unsupported image operation for provider or model")
-	}
-	if strings.TrimSpace(prompt) == "" || !utf8.ValidString(prompt) || utf8.RuneCountInString(prompt) > 32000 {
-		return errors.New("invalid image prompt")
 	}
 	if err := ValidateModelConfig(cfg); err != nil {
 		return err
@@ -97,7 +109,7 @@ func (p ProviderConfig) EditImage(ctx context.Context, model, prompt string, src
 func (p ProviderConfig) requestImage(ctx context.Context, path, contentType string, body *bytes.Buffer) (Image, error) {
 	raw, err := p.postMedia(ctx, "images/"+path, contentType, body, 24<<20, ErrImageOutcomeUnknown)
 	if err != nil {
-		return Image{}, err
+		return Image{Usage: reportedMediaUsage(raw)}, err
 	}
 	var reply struct {
 		Data [1]struct {
@@ -105,17 +117,19 @@ func (p ProviderConfig) requestImage(ctx context.Context, path, contentType stri
 			URL   string `json:"url"`
 		} `json:"data"`
 	}
+	out := Image{Usage: reportedMediaUsage(raw)}
 	if json.Unmarshal(raw, &reply) != nil {
-		return Image{}, errors.New("invalid image response: expected one base64 image")
+		return out, errors.New("invalid image response: expected one base64 image")
 	}
 	item := reply.Data[0]
 	if len(item.Bytes) == 0 && item.URL != "" {
-		return Image{}, errors.New("URL-only image response is unsupported")
+		return out, errors.New("URL-only image response is unsupported")
 	}
 	if err := validatePNG(item.Bytes); err != nil {
-		return Image{}, err
+		return out, err
 	}
-	return Image{Format: "png", Data: item.Bytes}, nil
+	out.Format, out.Data = "png", item.Bytes
+	return out, nil
 }
 
 func validatePNG(data []byte) error {

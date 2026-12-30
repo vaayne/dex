@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"slices"
 
 	"github.com/vaayne/dex/harness"
@@ -59,6 +60,7 @@ func (a *Bots) decisionTools(ctx context.Context, botID string, cli CLITools, lo
 	})
 	tool := &durable.ToolRegistration{
 		Name:        "decide",
+		Binding:     fmt.Sprintf("%q/%q/%q/%q", botID, id, model, revision),
 		Description: "Ask named questions about state. This can incur a charge. Answers grant no authority. Check refused before use. For bool use true and false labels. For choice map names to descriptions. For score list levels from low to high.",
 		Replay:      durable.ReplayUnsafe,
 		Callers:     []durable.ToolCaller{durable.CallerModel},
@@ -69,6 +71,7 @@ func (a *Bots) decisionTools(ctx context.Context, botID string, cli CLITools, lo
 		}),
 		StructuredOutputSchema: ai.JSONObject{"type": "object"},
 	}
+	tool.Available = current
 	denied := errors.New("decision model is not allowed")
 	invoke := func(ctx context.Context, args any, api durable.DecisionAPI) (durable.ToolExecutionResult, error) {
 		var empty durable.ToolExecutionResult
@@ -104,5 +107,9 @@ func (a *Bots) decisionTools(ctx context.Context, botID string, cli CLITools, lo
 			return invoke(ctx, args, cliDecision{resource.harness, durable.ConversationID(source.ConversationID)})
 		}}
 	}
-	return &Extension{Name: "decision", Tools: []*durable.ToolRegistration{tool}}, classify, []ai.ProviderConfig{p}
+	return &Extension{Name: "decision", Wraps: []durable.Wrap{durable.ToolWrap{Tool: "__codemode_models.classify", Wrap: func(t *durable.ToolRegistration) *durable.ToolRegistration {
+		wrapped := *t
+		wrapped.Available = current
+		return &wrapped
+	}}}, Tools: []*durable.ToolRegistration{tool}}, classify, []ai.ProviderConfig{p}
 }

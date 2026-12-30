@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"database/sql"
+	"encoding/json/v2"
 	"fmt"
 	"net/http"
 	"os"
@@ -189,9 +190,24 @@ func TestUserNeedsAnOnlineWorkdirForLocalCLI(t *testing.T) {
 	turn := d.send(t, id, "use the tool")
 	grant := awaitCLIMCP(t, cwd)
 	client := connectCLIMCP(t, grant)
+	if prompt := cliSystemPrompt(t, cwd); !strings.Contains(prompt, "artifact_publish uses the Bot workspace.") || !strings.Contains(prompt, "CLI host directory") {
+		t.Error("missing remote artifact root before first call")
+	}
 	requireCLIDirectText(t, client, "runner_write", map[string]any{"runnerId": m.envID, "path": "routed.txt", "content": "remote"})
 	if data, err := os.ReadFile(filepath.Join(m.botWorkspace("default"), "routed.txt")); err != nil || string(data) != "remote" {
 		t.Fatalf("workdir Runner got %q, %v", data, err)
+	}
+	writeFile(t, filepath.Join(cwd, "routed.txt"), "host")
+	if got := requireCLIDirectText(t, client, "runner_read", map[string]any{"path": "routed.txt"}); !strings.Contains(got, "remote") {
+		t.Fatalf("runner_read: %q", got)
+	}
+	var published deliveredArtifact
+	text := requireCLIToolText(t, client, "artifact_publish", map[string]any{"path": "routed.txt"})
+	if err := json.Unmarshal([]byte(text), &published); err != nil {
+		t.Fatal(err)
+	}
+	if _, body := readArtifactURL(t, d, published.URL); string(body) != "remote" {
+		t.Fatalf("published %q, want remote", body)
 	}
 	finishCLIMCP(t, release, d, turn)
 	grant.requireUnauthorized(t, grant.URL, http.MethodPost)
