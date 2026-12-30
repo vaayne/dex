@@ -214,7 +214,6 @@ func (a CLITools) compile() error {
 		if err != nil {
 			return fmt.Errorf("compile CLI tool %s schema: %w", registration.Name, err)
 		}
-		tool.available = registration.Available
 		tool.validator = validator
 		a.tools[registration] = tool
 	}
@@ -246,6 +245,7 @@ func (c cliCatalog) selectTools(extensions []*Extension) map[string]cliMCPTool {
 	for _, extension := range extensions {
 		for _, native := range extension.Tools {
 			if tool, ok := c.tools.tools[native]; ok {
+				tool.available = native.Available
 				selected[native.Name] = tool
 			} else {
 				// A later extension replaces the native tool, even without a CLI descriptor.

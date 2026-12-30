@@ -2,7 +2,6 @@ package harness
 
 import (
 	"context"
-	"slices"
 
 	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/harness/durable"
@@ -102,10 +101,5 @@ func (h *harness) agent(ctx context.Context, id durable.ConversationID) (durable
 	if state == nil {
 		state = &AgentState{}
 	}
-	agent := resolveAgent(*state, registry, h.settings().Extensions)
-	unavailable := func(tool *durable.ToolRegistration) bool { return tool.Available != nil && !tool.Available(ctx) }
-	agent.Tools = slices.DeleteFunc(agent.Tools, unavailable)
-	agent.Callable = slices.DeleteFunc(agent.Callable, unavailable)
-	agent.Deferred = slices.DeleteFunc(agent.Deferred, unavailable)
-	return agent, registry, nil
+	return resolveAgent(ctx, *state, registry, h.settings().Extensions), registry, nil
 }

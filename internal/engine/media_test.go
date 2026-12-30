@@ -331,3 +331,49 @@ func restoredMediaOutputs(ctx context.Context, t *testing.T, window string, chat
 
 	return outputs
 }
+
+func TestUserRevokedToolShadowsEarlierRegistration(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	var enabled atomic.Bool
+	first := &durable.ToolRegistration{Name: "image_generate"}
+	last := &durable.ToolRegistration{Name: first.Name, Available: func(context.Context) bool { return enabled.Load() }}
+	extensions := []*Extension{{Name: "first", Tools: []*durable.ToolRegistration{first}}, {Name: "last", Tools: []*durable.ToolRegistration{last}}}
+	registry := harness.CreateRegistry()
+	cli := newCLITools()
+	for _, ext := range extensions {
+		if err := registry.Install(ext); err != nil {
+			t.Fatal(err)
+		}
+		tool := ext.Tools[0]
+		tool.Execute = func(context.Context, any, durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
+			return durable.ToolExecutionResult{}, nil
+		}
+		cli.tools[tool] = cliMCPTool{native: tool}
+	}
+	if err := cli.compile(); err != nil {
+		t.Fatal(err)
+	}
+	enabled.Store(true)
+	meta := cliMetaTools{tools: (cliCatalog{tools: cli}).selectTools(extensions)}
+	agent := func() durable.Agent { return harness.ResolveAgent(nil, registry.Snapshot(), durable.Settings{}, nil) }
+	if a := agent(); len(a.Tools) != 1 || a.Tools[0] != last || len(a.Callable) != 1 {
+		t.Fatal("missing replacement")
+	}
+	checkSearch := func(want bool) {
+		result, err := meta.search(ctx, []byte(`{"query":"image_generate"}`))
+		data, _ := json.Marshal(result)
+		if err != nil || bytes.Contains(data, []byte(last.Name)) != want {
+			t.Errorf("search visible=%v: %v", want, err)
+		}
+	}
+	checkSearch(true)
+	enabled.Store(false)
+	checkSearch(false)
+	if a := agent(); len(a.Tools)+len(a.Deferred)+len(a.Callable) != 0 {
+		t.Error("revoked replacement still visible")
+	}
+	if _, err := meta.execute(ctx, last.Name, []byte("{}")); err == nil || !strings.Contains(err.Error(), "unknown tool") {
+		t.Errorf("old CLI grant: %v", err)
+	}
+}
