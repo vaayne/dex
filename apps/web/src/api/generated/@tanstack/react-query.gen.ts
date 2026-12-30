@@ -1054,7 +1054,7 @@ export const listOarRuntimesMutation = (options?: Partial<Options<ListOarRuntime
 };
 
 /**
- * Installs a runtime or signs in on the selected Runner.
+ * Runs one explicit runtime action on the selected Runner.
  */
 export const setupOarMutation = (options?: Partial<Options<SetupOarData>>): UseMutationOptions<SetupOarResponse, SetupOarError, Options<SetupOarData>> => {
     const mutationOptions: UseMutationOptions<SetupOarResponse, SetupOarError, Options<SetupOarData>> = {

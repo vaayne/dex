@@ -1,44 +1,25 @@
 import readline from "node:readline";
 import crypto from "node:crypto";
+import { managedPackage, executableTarget, writesSharedPrefix } from "./managed";
 import {
-  antigravityRuntime,
-  claudeRuntime,
-  codebuddyRuntime,
-  codexRuntime,
-  createPiRuntime,
+  defaultRuntimes,
   createRuntimeRegistry,
-  devinRuntime,
-  dshRuntime,
-  factoryRuntime,
-  grokRuntime,
+  createPiRuntime,
   installedSessionCapabilities,
-  kimiRuntime,
-  museRuntime,
-  opencodeRuntime,
-  qoderRuntime,
-  qwenRuntime,
+  type InstallationSnapshot,
   type AvailableInstallation,
   type Runtime,
   type Session,
   type SessionOptions,
 } from "@botiverse/oar";
 
-const runtimesRegistry = createRuntimeRegistry([
-  antigravityRuntime,
-  claudeRuntime,
-  codebuddyRuntime,
-  codexRuntime,
-  devinRuntime,
-  dshRuntime,
-  factoryRuntime,
-  grokRuntime,
-  kimiRuntime,
-  museRuntime,
-  opencodeRuntime,
-  createPiRuntime({ execution: "subprocess", command: "pi" }),
-  qwenRuntime,
-  qoderRuntime,
-]);
+const runtimesRegistry = createRuntimeRegistry(
+  defaultRuntimes
+    .list()
+    .map((rt) =>
+      rt.id === "pi" ? createPiRuntime({ execution: "subprocess", command: "pi" }) : rt,
+    ),
+);
 
 type JsonRpcId = string | number | null;
 
@@ -159,6 +140,80 @@ function serializeCapabilities(rt: Runtime, inst: AvailableInstallation, session
   };
 }
 
+async function lifecycle(rt: Runtime, inst: InstallationSnapshot | null) {
+  const actions: string[] = [];
+  if (inst?.kind === "not_found" && rt.install) actions.push("install");
+  if (inst?.kind === "available") {
+    if (rt.login) actions.push("login");
+    if (rt.logout) actions.push("logout");
+  }
+  if (
+    inst?.kind === "available" ||
+    (inst?.kind === "unsupported" && inst.code === "version_unsupported")
+  ) {
+    if (inst.via === "bundled") return { actions, source: "bundled" };
+    if (rt.checkUpdate) actions.push("check");
+    const version = inst.kind === "available" ? inst.version : inst.installedVersion;
+    const managed = await managedPackage(rt.id, inst.command);
+    const { source, target } = managed
+      ? { source: "managed", target: managed.target }
+      : executableTarget(rt.id, inst.command, version);
+    if (
+      target &&
+      rt.upgrade &&
+      (rt.id !== "opencode" || /^(?:opencode\s+)?v?2\./.test(version ?? ""))
+    )
+      actions.push("upgrade");
+    if (managed?.remove) actions.push("uninstall");
+    return { actions, source, target, managed };
+  }
+  return { actions };
+}
+
+const operations = new Map<string, string>();
+const starting = new Map<symbol, string>();
+
+async function dispatch(method: string, params: Record<string, unknown>) {
+  const id = strParam(params, "runtimeId") ?? "";
+  if (method === "session.open") {
+    if (operations.has(id) && operations.get(id) !== "runtime.check")
+      throw new Error("Runtime setup in progress");
+    const key = Symbol();
+    starting.set(key, id);
+    try {
+      return await handleMethod(method, params);
+    } finally {
+      starting.delete(key);
+    }
+  }
+  if (
+    ![
+      "runtime.install",
+      "runtime.login",
+      "runtime.logout",
+      "runtime.upgrade",
+      "runtime.check",
+      "runtime.uninstall",
+    ].includes(method)
+  )
+    return handleMethod(method, params);
+  if (
+    operations.has(id) ||
+    (writesSharedPrefix(id, method) &&
+      [...operations].some(([other, op]) => writesSharedPrefix(other, op))) ||
+    (method !== "runtime.check" &&
+      ([...starting.values()].includes(id) ||
+        [...sessions.values()].some((s) => s.runtimeId === id)))
+  )
+    return { runtimeId: id, result: { kind: "busy" } };
+  operations.set(id, method);
+  try {
+    return await handleMethod(method, params);
+  } finally {
+    operations.delete(id);
+  }
+}
+
 async function handleMethod(method: string, params: Record<string, unknown>): Promise<unknown> {
   switch (method) {
     case "ping":
@@ -181,7 +236,8 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
               installation && installation.kind === "available"
                 ? installedSessionCapabilities(rt, installation)
                 : null;
-            return { runtimeId: rt.id, installation, capabilities };
+            const { actions, source, target } = await lifecycle(rt, installation);
+            return { runtimeId: rt.id, installation, capabilities, actions, source, target };
           } catch (err) {
             return { runtimeId: rt.id, error: err instanceof Error ? err.message : String(err) };
           }
@@ -233,6 +289,55 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
       return { runtimeId: rt.id, models };
     }
 
+    case "runtime.logout":
+    case "runtime.check":
+    case "runtime.upgrade":
+    case "runtime.uninstall": {
+      const rt = getRuntime(strParam(params, "runtimeId") ?? "");
+      const inst = await rt.installation?.({ timeoutMs: 15000 });
+      const unsupported = { runtimeId: rt.id, result: { kind: "unsupported" } };
+      if (
+        !inst ||
+        !(
+          inst.kind === "available" ||
+          (inst.kind === "unsupported" && inst.code === "version_unsupported")
+        )
+      )
+        return unsupported;
+      const current = await lifecycle(rt, inst);
+      if (!current.actions.includes(method.slice("runtime.".length))) return unsupported;
+      if (
+        (method === "runtime.upgrade" || method === "runtime.uninstall") &&
+        params.target !== current.target
+      )
+        return unsupported;
+      if (method === "runtime.uninstall") {
+        if (!current.managed?.remove) return unsupported;
+        await current.managed.remove();
+        return { runtimeId: rt.id, result: { kind: "uninstalled" } };
+      }
+      const result =
+        method === "runtime.logout" && inst.kind === "available"
+          ? await rt.logout?.(inst)
+          : method === "runtime.check"
+            ? await rt.checkUpdate?.(inst)
+            : method === "runtime.upgrade" && inst.via === "executable"
+              ? await rt.upgrade?.(inst)
+              : undefined;
+      if (!result) return unsupported;
+      const { kind } = result;
+      return {
+        runtimeId: rt.id,
+        result: {
+          kind,
+          reason: "reason" in result ? result.reason : undefined,
+          ...(result.kind === "ok"
+            ? { latest: result.latest, updateAvailable: result.updateAvailable }
+            : {}),
+          ...(result.kind === "upgraded" ? { latest: result.to } : {}),
+        },
+      };
+    }
     case "runtime.install": {
       const timeoutMs = timeoutParam(params, 600000);
       const line = strParam(params, "line");
@@ -240,7 +345,29 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
       if (!rt.install) {
         return { runtimeId: rt.id, result: { kind: "unsupported", reason: "configuration" } };
       }
-      const result = await rt.install({ timeoutMs, ...(line ? { line } : {}) });
+      const handleId = strParam(params, "handleId");
+      if ((await rt.installation?.({ timeoutMs: 15000 }))?.kind !== "not_found")
+        return { runtimeId: rt.id, result: { kind: "unsupported" } };
+      const result = await rt.install({
+        timeoutMs,
+        ...(line ? { line } : {}),
+        onProgress: ({ stageIndex, totalStages, phase, completed, total, unit }) => {
+          if (handleId)
+            notify("session.event", {
+              handleId,
+              sessionId: handleId,
+              event: {
+                kind: "install_progress",
+                stageIndex,
+                totalStages,
+                phase,
+                completed,
+                total,
+                unit,
+              },
+            });
+        },
+      });
       return { runtimeId: rt.id, result };
     }
 
@@ -250,7 +377,10 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
       const loginId = strParam(params, "handleId") ?? crypto.randomUUID();
       const rt = getRuntime(strParam(params, "runtimeId") ?? "");
       if (!rt.login) {
-        return { runtimeId: rt.id, result: { kind: "unsupported", reason: "unsupported_installation" } };
+        return {
+          runtimeId: rt.id,
+          result: { kind: "unsupported", reason: "unsupported_installation" },
+        };
       }
       const inst = await probeAvailable(rt);
       const controller = new AbortController();
@@ -262,7 +392,11 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
           {
             signal: controller.signal,
             onEvent: (event) => {
-              notify("session.event", { handleId: loginId, sessionId: loginId, event: { kind: "login_event", event } });
+              notify("session.event", {
+                handleId: loginId,
+                sessionId: loginId,
+                event: { kind: "login_event", event },
+              });
             },
             prompt: () => {
               manualRequired = true;
@@ -352,7 +486,10 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
         Array.isArray(params.images) && params.images.length > 0
           ? (params.images as NonNullable<Parameters<Session["prompt"]>[1]>["images"])
           : undefined;
-      const opts = inputId || images ? { ...(inputId ? { inputId } : {}), ...(images ? { images } : {}) } : undefined;
+      const opts =
+        inputId || images
+          ? { ...(inputId ? { inputId } : {}), ...(images ? { images } : {}) }
+          : undefined;
       if (mode === "steer") {
         return await requireMethod(active, "steer").call(active.session, text, opts);
       }
@@ -378,7 +515,9 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
 
     case "session.compact": {
       const active = getSession(params.handleId);
-      return await requireMethod(active, "compact").call(active.session, { timeoutMs: timeoutParam(params, 60000) });
+      return await requireMethod(active, "compact").call(active.session, {
+        timeoutMs: timeoutParam(params, 60000),
+      });
     }
 
     case "session.abort": {
@@ -403,9 +542,12 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
 
     case "session.close": {
       const active = getSession(params.handleId);
-      sessions.delete(active.handleId);
       active.unsubscribe();
-      await active.session.dispose();
+      try {
+        await active.session.dispose();
+      } finally {
+        sessions.delete(active.handleId);
+      }
       return { ok: true, handleId: active.handleId };
     }
 
@@ -450,7 +592,7 @@ rl.on("line", (line) => {
     sendError(id, -32600, "invalid request");
     return;
   }
-  void handleMethod(req.method, req.params ?? {}).then(
+  void dispatch(req.method, req.params ?? {}).then(
     (result) => {
       if (req.id !== undefined) sendResult(id, result);
     },
@@ -458,8 +600,10 @@ rl.on("line", (line) => {
       const message = err instanceof Error ? err.message : String(err);
       const data: Record<string, unknown> = {};
       if (err instanceof Error && err.name) data.name = err.name;
-      if (err && typeof err === "object" && "code" in err) data.code = (err as { code: unknown }).code;
-      if (req.id !== undefined) sendError(id, -32000, message, Object.keys(data).length > 0 ? data : undefined);
+      if (err && typeof err === "object" && "code" in err)
+        data.code = (err as { code: unknown }).code;
+      if (req.id !== undefined)
+        sendError(id, -32000, message, Object.keys(data).length > 0 ? data : undefined);
     },
   );
 });

@@ -1047,7 +1047,7 @@ paths:
   /api/settings/oar-setup:
     post:
       operationId: setupOar
-      description: Installs a runtime or signs in on the selected Runner.
+      description: Runs one explicit runtime action on the selected Runner.
       requestBody:
         required: true
         content:
@@ -1060,9 +1060,13 @@ paths:
                   type: string,
                   description: Use local for the built-in Local Runner.,
                 }
-                action: { type: string, enum: [install, login] }
+                action: {
+                  type: string,
+                  enum: [install, login, logout, check, upgrade, uninstall],
+                }
                 runtimeId: { type: string }
                 line: { type: string, enum: [v1, v2] }
+                target: { type: string }
       responses:
         "200":
           description: >
@@ -6472,6 +6476,9 @@ components:
         version: { type: string }
         command: { type: string }
         status: { type: string }
+        source: { type: string }
+        actions: { type: array, items: { type: string } }
+        target: { type: string }
 
     OarEvent:
       type: object
@@ -6479,7 +6486,7 @@ components:
       properties:
         kind: {
           type: string,
-          enum: [auth_url, device_code, manual, done, error],
+          enum: [auth_url, device_code, manual, progress, result, done, error],
         }
         url: { type: string }
         code: { type: string }

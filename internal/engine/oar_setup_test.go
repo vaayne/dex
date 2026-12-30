@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -38,7 +39,7 @@ rl.on("line", (line) => {
         jsonrpc: "2.0",
         id: req.id,
         result: [
-          { runtimeId: "codex", installation: { kind: "available", version: "1.0", command: "/bin/codex" } },
+          { runtimeId: "codex", target:"a".repeat(64), installation: { kind: "available", version: "1.0", command: "/bin/codex" } },
           { runtimeId: "opencode", installation: { kind: "not_found" } },
           { runtimeId: "claude", error: "private-error" },
         ],
@@ -56,11 +57,19 @@ rl.on("line", (line) => {
       break;
     case "runtime.install":
       if (p.runtimeId === "opencode" && p.line === "v2") {
+        send({jsonrpc:"2.0",method:"session.event",params:{handleId:p.handleId,sessionId:p.handleId,event:{kind:"install_progress",stageIndex:0,totalStages:2,phase:"started",detail:"private-data"}}});
         send({ jsonrpc: "2.0", id: req.id, result: { runtimeId: "opencode", result: { kind: "installed" } } });
       } else {
         send({ jsonrpc: "2.0", id: req.id, error: { code: -32000, message: "private-output private-stderr" } });
       }
       break;
+    case "runtime.upgrade":
+      if(p.target !== "a".repeat(64)) throw Error("invalid target");
+      send({jsonrpc:"2.0",id:req.id,result:{runtimeId:p.runtimeId,result:{kind:"current"}}});
+      return;
+    case "runtime.check":
+      send({jsonrpc:"2.0",id:req.id,result:{runtimeId:p.runtimeId,result:{kind:"ok",latest:"2.0",updateAvailable:true}}});
+      return;
     case "runtime.login":
       if (p.runtimeId === "claude") {
         send({ jsonrpc: "2.0", id: req.id, result: { runtimeId: "claude", result: { kind: "manual" } } });
@@ -116,11 +125,11 @@ rl.on("line", (line) => {
 
 	// Then a failing runtime does not hide the status of the other runtimes.
 	for _, want := range []OARRuntime{
-		{ID: "codex", Installation: "available", Version: "1.0", Command: "/bin/codex", Status: "logged_out"},
+		{ID: "codex", Target: "local/codex/" + strings.Repeat("a", 64), Installation: "available", Version: "1.0", Command: "/bin/codex", Status: "logged_out"},
 		{ID: "opencode", Installation: "not_found", Status: "unknown"},
 		{ID: "claude", Installation: "unknown", Status: "unknown"},
 	} {
-		if !slices.Contains(runtimes, want) {
+		if !slices.ContainsFunc(runtimes, func(row OARRuntime) bool { return reflect.DeepEqual(row, want) }) {
 			t.Errorf("runtimes = %+v, missing %+v", runtimes, want)
 		}
 	}
@@ -131,15 +140,16 @@ rl.on("line", (line) => {
 		events = append(events, event)
 		return nil
 	}
-	if err := catalog.SetupOAR(t.Context(), runnerID, "install", "opencode", "v2", emit); err != nil {
+	if err := catalog.SetupOAR(t.Context(), runnerID, "install", "opencode", "v2", "", emit); err != nil {
 		t.Fatal(err)
 	}
-	if err := catalog.SetupOAR(t.Context(), runnerID, "login", "codex", "", emit); err != nil {
+	if err := catalog.SetupOAR(t.Context(), runnerID, "login", "codex", "", "", emit); err != nil {
 		t.Fatal(err)
 	}
 
 	// Then the user only sees browser actions the UI can safely present.
 	want := []OAREvent{
+		{Kind: "progress", Message: "Stage 1 of 2 · started"},
 		{Kind: "auth_url", URL: "https://example.test/authorize"},
 		{Kind: "device_code", URL: "https://example.test/device", Code: "A1-B2"},
 	}
@@ -147,16 +157,32 @@ rl.on("line", (line) => {
 		t.Errorf("login events = %+v, want %+v", events, want)
 	}
 	events = nil
-	if err := catalog.SetupOAR(t.Context(), runnerID, "login", "claude", "", emit); err != nil {
+	if err := catalog.SetupOAR(t.Context(), runnerID, "check", "codex", "", "", emit); err != nil || !slices.Equal(events, []OAREvent{{Kind: "result", Message: "Update available · 2.0"}}) {
+		t.Fatalf("check: %+v, %v", events, err)
+	}
+	if err := catalog.SetupOAR(t.Context(), runnerID, "uninstall", "codex", "", "", emit); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("missing confirmation: %v", err)
+	}
+	target := runtimes[0].Target
+	for _, bad := range []string{"", "other/codex/" + strings.Repeat("a", 64), "local/pi/" + strings.Repeat("a", 64), "local/codex/bad"} {
+		if err := catalog.SetupOAR(t.Context(), runnerID, "upgrade", "codex", "", bad, emit); !errors.Is(err, ErrInvalidInput) {
+			t.Fatalf("upgrade target %q: %v", bad, err)
+		}
+	}
+	if err := catalog.SetupOAR(t.Context(), runnerID, "upgrade", "codex", "", target, emit); err != nil {
+		t.Fatal(err)
+	}
+	events = nil
+	if err := catalog.SetupOAR(t.Context(), runnerID, "login", "claude", "", "", emit); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(events, []OAREvent{{Kind: "manual"}}) {
 		t.Errorf("manual login events = %+v, want manual handoff", events)
 	}
-	if err := catalog.SetupOAR(t.Context(), runnerID, "install", "codex", "", emit); err == nil || strings.Contains(err.Error(), "private-") {
+	if err := catalog.SetupOAR(t.Context(), runnerID, "install", "codex", "", "", emit); err == nil || strings.Contains(err.Error(), "private-") {
 		t.Errorf("install error = %v, want a safe failure", err)
 	}
-	if err := catalog.SetupOAR(t.Context(), runnerID, "install", "--help", "", emit); !errors.Is(err, ErrInvalidInput) {
+	if err := catalog.SetupOAR(t.Context(), runnerID, "install", "--help", "", "", emit); !errors.Is(err, ErrInvalidInput) {
 		t.Errorf("invalid runtime error = %v, want ErrInvalidInput", err)
 	}
 
@@ -166,7 +192,7 @@ rl.on("line", (line) => {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	err = catalog.SetupOAR(ctx, runnerID, "login", "codex", "", func(OAREvent) error {
+	err = catalog.SetupOAR(ctx, runnerID, "login", "codex", "", "", func(OAREvent) error {
 		cancel()
 		return nil
 	})

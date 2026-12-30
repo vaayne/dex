@@ -35,6 +35,8 @@ if [[ "$mode" == static ]]; then
   exit 0
 fi
 
+phase node --test "$root/internal/dexoar/lifecycle.test.mjs"
+
 if [[ "$mode" == changed ]]; then
   base="${2:-origin/main}"
   head="${3:-HEAD}"

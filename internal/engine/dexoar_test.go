@@ -4,6 +4,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -169,7 +170,7 @@ rl.on("close", () => process.exit(0));
 		t.Fatalf("OARRuntimes: %v", err)
 	}
 	wantRT := OARRuntime{ID: "codex", Installation: "available", Version: "1.0", Command: "/bin/codex", Status: "logged_out"}
-	if !slices.Contains(runtimes, wantRT) {
+	if !slices.ContainsFunc(runtimes, func(row OARRuntime) bool { return reflect.DeepEqual(row, wantRT) }) {
 		t.Fatalf("runtimes = %+v, missing %+v", runtimes, wantRT)
 	}
 
@@ -178,10 +179,10 @@ rl.on("close", () => process.exit(0));
 		events = append(events, ev)
 		return nil
 	}
-	if err := a.Catalog.SetupOAR(t.Context(), "local", "install", "opencode", "v2", emit); err != nil {
+	if err := a.Catalog.SetupOAR(t.Context(), "local", "install", "opencode", "v2", "", emit); err != nil {
 		t.Fatalf("setup install: %v", err)
 	}
-	if err := a.Catalog.SetupOAR(t.Context(), "local", "login", "codex", "", emit); err != nil {
+	if err := a.Catalog.SetupOAR(t.Context(), "local", "login", "codex", "", "", emit); err != nil {
 		t.Fatalf("setup login: %v", err)
 	}
 	wantEvents := []OAREvent{

@@ -728,6 +728,8 @@ const (
 	OarEventKindDone       OarEventKind = "done"
 	OarEventKindError      OarEventKind = "error"
 	OarEventKindManual     OarEventKind = "manual"
+	OarEventKindProgress   OarEventKind = "progress"
+	OarEventKindResult     OarEventKind = "result"
 )
 
 // Valid indicates whether the value is a known member of the OarEventKind enum.
@@ -742,6 +744,10 @@ func (e OarEventKind) Valid() bool {
 	case OarEventKindError:
 		return true
 	case OarEventKindManual:
+		return true
+	case OarEventKindProgress:
+		return true
+	case OarEventKindResult:
 		return true
 	default:
 		return false
@@ -1044,16 +1050,16 @@ func (e SessionResultItemKind) Valid() bool {
 
 // Defines values for SessionResultItemReportKind.
 const (
-	Final    SessionResultItemReportKind = "final"
-	Progress SessionResultItemReportKind = "progress"
+	SessionResultItemReportKindFinal    SessionResultItemReportKind = "final"
+	SessionResultItemReportKindProgress SessionResultItemReportKind = "progress"
 )
 
 // Valid indicates whether the value is a known member of the SessionResultItemReportKind enum.
 func (e SessionResultItemReportKind) Valid() bool {
 	switch e {
-	case Final:
+	case SessionResultItemReportKindFinal:
 		return true
-	case Progress:
+	case SessionResultItemReportKindProgress:
 		return true
 	default:
 		return false
@@ -1098,16 +1104,16 @@ func (e SnapshotEventType) Valid() bool {
 
 // Defines values for SystemStatusPendingAction.
 const (
-	Restart SystemStatusPendingAction = "restart"
-	Upgrade SystemStatusPendingAction = "upgrade"
+	SystemStatusPendingActionRestart SystemStatusPendingAction = "restart"
+	SystemStatusPendingActionUpgrade SystemStatusPendingAction = "upgrade"
 )
 
 // Valid indicates whether the value is a known member of the SystemStatusPendingAction enum.
 func (e SystemStatusPendingAction) Valid() bool {
 	switch e {
-	case Restart:
+	case SystemStatusPendingActionRestart:
 		return true
-	case Upgrade:
+	case SystemStatusPendingActionUpgrade:
 		return true
 	default:
 		return false
@@ -1620,16 +1626,28 @@ func (e QueryEventArchiveJSONBodyAction) Valid() bool {
 
 // Defines values for SetupOarJSONBodyAction.
 const (
-	Install SetupOarJSONBodyAction = "install"
-	Login   SetupOarJSONBodyAction = "login"
+	SetupOarJSONBodyActionCheck     SetupOarJSONBodyAction = "check"
+	SetupOarJSONBodyActionInstall   SetupOarJSONBodyAction = "install"
+	SetupOarJSONBodyActionLogin     SetupOarJSONBodyAction = "login"
+	SetupOarJSONBodyActionLogout    SetupOarJSONBodyAction = "logout"
+	SetupOarJSONBodyActionUninstall SetupOarJSONBodyAction = "uninstall"
+	SetupOarJSONBodyActionUpgrade   SetupOarJSONBodyAction = "upgrade"
 )
 
 // Valid indicates whether the value is a known member of the SetupOarJSONBodyAction enum.
 func (e SetupOarJSONBodyAction) Valid() bool {
 	switch e {
-	case Install:
+	case SetupOarJSONBodyActionCheck:
 		return true
-	case Login:
+	case SetupOarJSONBodyActionInstall:
+		return true
+	case SetupOarJSONBodyActionLogin:
+		return true
+	case SetupOarJSONBodyActionLogout:
+		return true
+	case SetupOarJSONBodyActionUninstall:
+		return true
+	case SetupOarJSONBodyActionUpgrade:
 		return true
 	default:
 		return false
@@ -2780,11 +2798,14 @@ type OarEventKind string
 
 // OarRuntime defines model for OarRuntime.
 type OarRuntime struct {
-	Command      *string `json:"command,omitempty"`
-	Id           string  `json:"id"`
-	Installation string  `json:"installation"`
-	Status       *string `json:"status,omitempty"`
-	Version      *string `json:"version,omitempty"`
+	Actions      *[]string `json:"actions,omitempty"`
+	Command      *string   `json:"command,omitempty"`
+	Id           string    `json:"id"`
+	Installation string    `json:"installation"`
+	Source       *string   `json:"source,omitempty"`
+	Status       *string   `json:"status,omitempty"`
+	Target       *string   `json:"target,omitempty"`
+	Version      *string   `json:"version,omitempty"`
 }
 
 // Ok defines model for Ok.
@@ -4469,8 +4490,9 @@ type SetupOarJSONBody struct {
 	Line   *SetupOarJSONBodyLine  `json:"line,omitempty"`
 
 	// RunnerId Use local for the built-in Local Runner.
-	RunnerId  string `json:"runnerId"`
-	RuntimeId string `json:"runtimeId"`
+	RunnerId  string  `json:"runnerId"`
+	RuntimeId string  `json:"runtimeId"`
+	Target    *string `json:"target,omitempty"`
 }
 
 // SetupOarJSONBodyAction defines model for SetupOarJSONBody.Action.

@@ -54,7 +54,16 @@ const names = new Map([
   ["oi", "oi"],
 ]);
 
-const manualInstall = new Set(["cursor", "morph"]);
+type RuntimeAction = "install" | "login" | "logout" | "check" | "upgrade" | "uninstall";
+
+const labels = {
+  install: "Install",
+  login: "Sign in",
+  logout: "Sign out",
+  check: "Check for updates",
+  upgrade: "Upgrade",
+  uninstall: "Uninstall",
+};
 
 const access =
   "Native tools can run commands and change files on this Runner without asking. Dex MCP approvals still apply.";
@@ -78,7 +87,8 @@ function statusOf(runtime: OarRuntime) {
   if (runtime.installation !== "available") {
     if (runtime.installation === "unknown") return "Check installation";
 
-    return runtime.installation === "not_found" && !manualInstall.has(runtime.id)
+    return runtime.installation === "not_found" &&
+      (runtime.actions?.includes("install") ?? !["cursor", "morph"].includes(runtime.id))
       ? "Install"
       : "Manual setup";
   }
@@ -414,7 +424,10 @@ function CliRuntimeDetail({
   const detectedStatus = statusOf(runtime);
   const [line, setLine] = useState<"v1" | "v2">("v2");
   const [expanded, setExpanded] = useState(false);
-  const [action, setAction] = useState<"install" | "login" | null>(null);
+  const [action, setAction] = useState<RuntimeAction | null>(null);
+  const [message, setMessage] = useState("");
+  const [confirm, setConfirm] = useState<{ action: RuntimeAction; target?: string } | null>(null);
+  const supports = (key: RuntimeAction) => runtime.actions?.includes(key) ?? key === "login";
   const [setupError, setSetupError] = useState("");
   const [authUrl, setAuthUrl] = useState("");
   const [deviceCode, setDeviceCode] = useState("");
@@ -457,12 +470,14 @@ function CliRuntimeDetail({
     setDeviceCode("");
   }
 
-  async function runSetup(next: "install" | "login") {
+  async function runSetup(next: RuntimeAction, target?: string) {
     if (busy || operation.current) return;
 
     const controller = new AbortController();
     operation.current = controller;
     setAction(next);
+    setConfirm(null);
+    setMessage("");
     setSetupError("");
     setAuthUrl("");
     setDeviceCode("");
@@ -475,22 +490,32 @@ function CliRuntimeDetail({
 
       if (event.code) setDeviceCode(event.code);
 
-      if (event.kind === "manual")
+      if (event.message) setMessage(event.message);
+
+      if (event.kind === "manual" && (next === "login" || next === "install"))
         setManual({ action: next, command: next === "login" ? loginCommand : installCommand });
     };
 
     try {
       await setupOar(
-        { runnerId, action: next, runtimeId: runtime.id, line: next === "install" ? release : undefined },
+        {
+          runnerId,
+          target,
+          action: next,
+          runtimeId: runtime.id,
+          line: next === "install" ? release : undefined,
+        },
         onEvent,
         controller.signal,
       );
-
-      if (!controller.signal.aborted) onCheck();
     } catch (error) {
-      if (!controller.signal.aborted) setSetupError(errorText(error));
+      if (!controller.signal.aborted) {
+        setMessage("");
+        setSetupError(errorText(error));
+      }
     } finally {
       if (!controller.signal.aborted) {
+        onCheck();
         operation.current = null;
         setAction(null);
         setAuthUrl("");
@@ -528,21 +553,112 @@ function CliRuntimeDetail({
             {runtime.status === "logged_in"
               ? "Signed in"
               : available
-                ? "Installed"
+                ? runtime.status === "logged_out"
+                  ? "Signed out"
+                  : "Account unknown"
                 : runtime.installation === "not_found"
                   ? "Not installed"
-                  : "Installation unverified"}
+                  : runtime.installation === "unsupported"
+                    ? "Unsupported"
+                    : "Probe failed"}
             {runtime.version ? ` · ${runtime.version}` : ""}
           </p>
         </div>
         <Status label={label} />
       </div>
 
+      {runtime.command || runtime.source ? (
+        <div className="space-y-2 text-sm">
+          <p className="wrap-anywhere text-muted-foreground">
+            {runnerName} ·{" "}
+            {runtime.source === "managed"
+              ? "OAR-managed npm"
+              : runtime.source === "bundled"
+                ? "Bundled"
+                : runtime.source === "shim"
+                  ? "Version manager"
+                  : runtime.source === "external"
+                    ? "External"
+                    : "Source unknown"}{" "}
+            · <code>{runtime.command}</code>
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {(["check", "upgrade", "logout", "uninstall"] as const).map((key) =>
+              supports(key) && (key !== "logout" || runtime.status !== "logged_out") ? (
+                <Button
+                  key={key}
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() =>
+                    key === "check" ? void runSetup(key) : setConfirm({ action: key, target: runtime.target })
+                  }
+                >
+                  {labels[key]}
+                </Button>
+              ) : null,
+            )}
+          </div>
+          {confirm && !busy ? (
+            <div className="space-y-2 rounded-lg border border-border p-3">
+              <p className="wrap-anywhere">
+                {labels[confirm.action]} {name} on {runnerName}?
+              </p>
+              {confirm.action === "uninstall" ? (
+                <p>
+                  Remove only the managed npm package and launcher. Keep account data, configuration, history
+                  and other copies.
+                </p>
+              ) : null}
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" onClick={() => setConfirm(null)}>
+                  Cancel
+                </Button>
+                <Button
+                  disabled={confirm.target !== runtime.target}
+                  onClick={() =>
+                    void runSetup(confirm.action, confirm.action === "logout" ? undefined : confirm.target)
+                  }
+                >
+                  Confirm {labels[confirm.action]}
+                </Button>
+              </div>
+            </div>
+          ) : null}
+          {!supports("uninstall") ? (
+            <p className="text-xs text-muted-foreground">
+              {runtime.source === "shim" ? (
+                <>
+                  Use the original version manager on {runnerName} to upgrade or remove this runtime. Dex
+                  cannot verify which copy the launcher selects.
+                </>
+              ) : runtime.source === "managed" ? (
+                <>
+                  {runnerName} cannot run npm from PATH. Add the OAR Node toolchain’s bin directory to PATH.
+                  Restart the Runner and check again.
+                </>
+              ) : (
+                <>
+                  To remove this copy, use its original package manager or vendor uninstaller on {runnerName}.
+                  Dex cannot verify ownership.
+                </>
+              )}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+      {message && !action ? (
+        <p role="status" className="wrap-anywhere text-sm">
+          {message}
+        </p>
+      ) : null}
       {action ? (
         <div className="space-y-3 rounded-lg border border-border p-3">
           <p role="status" className="flex items-center gap-2 text-sm font-medium">
             <Spinner />
-            {action === "install" ? `Installing ${name}…` : `Waiting for ${name} sign-in…`}
+            {action === "install"
+              ? `Installing ${name}…`
+              : `${labels[action]} · ${name} on ${runnerName}…`}{" "}
+            {message}
           </p>
           {deviceCode ? (
             <div className="space-y-2">
@@ -567,9 +683,9 @@ function CliRuntimeDetail({
               </Button>
             </div>
           ) : null}
-          {action === "install" ? (
+          {action !== "login" ? (
             <p className="text-sm text-muted-foreground">
-              Closing this window can leave the installer running on {runnerName}.
+              Closing this window can leave the operation running on {runnerName}.
             </p>
           ) : (
             <Button size="sm" variant="outline" onClick={stopSetup}>
@@ -636,9 +752,6 @@ function CliRuntimeDetail({
         </div>
       ) : (
         <>
-          <p className="wrap-anywhere text-sm text-muted-foreground">
-            {runnerName} · <code className="font-mono text-xs">{runtime.command ?? runtime.id}</code>
-          </p>
           {canList ? (
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-1">
@@ -679,7 +792,7 @@ function CliRuntimeDetail({
               )}
             </div>
           ) : null}
-          {!fallback && !ready && (!canList || models.isError || models.isSuccess) ? (
+          {supports("login") && !fallback && !ready && (!canList || models.isError || models.isSuccess) ? (
             <div className="space-y-3">
               <h4 className="text-sm font-semibold">Sign in to list models</h4>
               <p className="text-sm text-muted-foreground">
