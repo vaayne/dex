@@ -303,17 +303,15 @@ func (s *ToolService) prepareProject(ctx context.Context, botID string, in Input
 	}
 	in.RunnerID = resolved
 	in.Cwd = strings.TrimSpace(in.Cwd)
-	effective, _, locationErr := session.AutomationLocation(ctx, s.service.q, in.ProjectID, in.RunnerID, in.Cwd)
-	if locationErr != nil {
-		return func(_ context.Context, _, _, _ string) (string, error) { return "", locationErr }
+	effective, cwd, err := s.service.checkedLocation(ctx, botID, in, saved)
+	if err != nil {
+		return func(_ context.Context, _, _, _ string) (string, error) { return "", err }
 	}
-	in.RunnerID = effective
-	cwd, err := s.service.project(ctx, botID, in, saved)
 	return func(_ context.Context, _, runnerID, path string) (string, error) {
 		if runnerID != effective || path != in.Cwd {
 			return "", invalid("the Runner or project changed during the call; try again")
 		}
-		return cwd, err
+		return cwd, nil
 	}
 }
 

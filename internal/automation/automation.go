@@ -8,6 +8,7 @@
 package automation
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json/v2"
@@ -143,7 +144,7 @@ func clean(in Input) (Input, *time.Location, error) {
 		if in.TargetSessionID != 0 {
 			return in, nil, invalid("only session mode accepts a target session")
 		}
-		// Create and Update check the path on the Runner, see project.
+		// Create and Update check the path on the Runner, see checkedLocation.
 		in.Cwd = strings.TrimSpace(in.Cwd)
 	default:
 		return in, nil, invalid("the session must be new, reuse, or session")
@@ -248,7 +249,7 @@ func (s *Service) create(ctx context.Context, botID string, in Input, inheritedR
 	if in.RunnerID, err = s.checkRunner(ctx, in.RunnerID, inheritedRunnerID); err != nil {
 		return Automation{}, err
 	}
-	if in.Cwd, err = s.project(ctx, botID, in, sqlc.Automation{}); err != nil {
+	if in.RunnerID, in.Cwd, err = s.checkedLocation(ctx, botID, in, sqlc.Automation{}); err != nil {
 		return Automation{}, err
 	}
 	now := s.now()
@@ -288,7 +289,7 @@ func (s *Service) Update(ctx context.Context, botID string, id string, in Input)
 	if in.RunnerID, err = s.checkRunner(ctx, in.RunnerID, row.RunnerID); err != nil {
 		return Automation{}, err
 	}
-	if in.Cwd, err = s.project(ctx, botID, in, row); err != nil {
+	if in.RunnerID, in.Cwd, err = s.checkedLocation(ctx, botID, in, row); err != nil {
 		return Automation{}, err
 	}
 	if err := s.applyNotification(ctx, &row, in.Notification); err != nil {
@@ -338,22 +339,26 @@ func (s *Service) checkRunner(ctx context.Context, id, current string) (string, 
 	return res.ID, nil
 }
 
-// project returns the cwd of in, checked on the Runner that runs the Automation. An empty
-// Runner ID inherits the Project location or selects Local. A saved cwd on the same Runner stays valid without a
-// check, so an offline Runner does not block an edit or a pause.
-func (s *Service) project(ctx context.Context, botID string, in Input, saved sqlc.Automation) (string, error) {
-	if in.Cwd == "" || (in.Cwd == saved.Cwd && in.RunnerID == saved.RunnerID) {
-		return in.Cwd, nil
+// An explicit directory belongs to the Runner that checked it. Only schedules
+// without a location override follow later changes to the Project workdir.
+func (s *Service) checkedLocation(ctx context.Context, botID string, in Input, saved sqlc.Automation) (string, string, error) {
+	if in.Cwd == "" {
+		return in.RunnerID, "", nil
 	}
 	id, _, err := session.AutomationLocation(ctx, s.q, in.ProjectID, in.RunnerID, in.Cwd)
 	if err != nil {
-		return "", err
+		return "", "", err
+	}
+	id = cmp.Or(id, runner.LocalID)
+	// An offline Runner must not block an edit of unrelated fields.
+	if in.Cwd == saved.Cwd && id == saved.RunnerID {
+		return id, in.Cwd, nil
 	}
 	cwd, err := s.resolveProject(ctx, botID, id, in.Cwd)
 	if errors.Is(err, runner.ErrInvalidPath) {
-		return "", fmt.Errorf("%w: %w", ErrInvalid, err)
+		return "", "", fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
-	return cwd, err
+	return id, cwd, err
 }
 
 func (s *Service) applyNotification(ctx context.Context, row *sqlc.Automation, n *Notification) error {

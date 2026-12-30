@@ -50,9 +50,11 @@ counts as overlap across all modes. Stop and Clear work on the session as usual.
 A bound schedule always uses the target Session's Runner and directory at
 run time. Dex discards any independent location fields in this mode.
 
-For `new` and `reuse`, a missing Runner inherits the Project workdir at dispatch.
-If the Project has no workdir, Dex uses Local.
-An empty `cwd` selects the Bot workspace on that Runner. The
+For `new` and `reuse`, omit both `runnerId` and `cwd` to inherit the Project
+workdir at dispatch. If the Project has no workdir, Dex uses Local.
+If you set only `cwd`, Dex saves the Runner that checked the directory on
+creation or update. A later change to the Project cannot move that path.
+An explicit Runner with an empty `cwd` selects its Bot workspace. The
 `automation_create` tool copies the calling Session's saved location when
 both fields are absent. This includes a saved Outbound location after migration.
 To inherit Outbound, omit both fields. Neither the tool nor the API accepts

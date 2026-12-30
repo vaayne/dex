@@ -8,6 +8,7 @@ import (
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/app"
 	"github.com/vaayne/dex/internal/bot"
+	"github.com/vaayne/dex/internal/runner/runnertest"
 )
 
 func TestUserSchedulesProjectResources(t *testing.T) {
@@ -77,11 +78,24 @@ func TestUserBindsProjectScheduleOnlyToSameBotAndProject(t *testing.T) {
 	d.must(t, "POST", routinesPath, body, nil, 400)
 	var a automationInfo
 	d.must(t, "POST", path, body, &a, 201)
-	var run runInfo
-	d.must(t, "POST", path+"/"+a.ID+"/run", nil, &run, 202)
-	if run.SessionID != p.MainSessionID {
-		t.Fatal(run)
+	main := botSession{bots: &bots{t: t, d: d}, bot: "coordinator", id: p.MainSessionID}
+	for range 2 {
+		d.must(t, "GET", "/api/projects/"+p.ID, nil, nil)
+		var run runInfo
+		d.must(t, "POST", path+"/"+a.ID+"/run", nil, &run, 202)
+		if run.SessionID != p.MainSessionID || run.Status != "running" {
+			t.Fatal(run)
+		}
+		eventually(t, "bound run settled", func() (bool, any) {
+			var history struct {
+				Runs []runInfo `json:"runs"`
+			}
+			d.must(t, "GET", path+"/"+a.ID+"/runs", nil, &history)
+			return len(history.Runs) > 0 && history.Runs[0].ID == run.ID && history.Runs[0].Status != "running", history
+		})
 	}
+	main.send("still here")
+	main.watch().until(t, "project Main after two runs", answered("echo: still here"))
 	body = boundRoutine(d.mainSession(t), "check")
 	body["projectId"] = p.ID
 	d.must(t, "POST", routinesPath, body, nil, 400)
@@ -116,5 +130,41 @@ func TestUserSkipsChangedProjectBindingAfterRestart(t *testing.T) {
 	d.must(t, "GET", path+"/"+a.ID+"/runs", nil, &history)
 	if len(history.Runs) != 1 || history.Runs[0].ID != run.ID || run.Status != "skipped" || run.Reason == "" || run.SessionID != 0 {
 		t.Fatalf("run=%+v history=%+v", run, history)
+	}
+}
+
+func TestUserPinsAutomationDirectoryToCheckedProjectRunner(t *testing.T) {
+	ssh := runnertest.NewFakeSSH(t)
+	d := startDexWith(t, app.Config{DataDir: t.TempDir(), Home: t.TempDir(), SSHProgram: ssh.SSHProgram})
+	d.setModel(t, "bash")
+	var remote apiRunner
+	d.must(t, "POST", "/api/settings/runners", map[string]any{"name": "Remote", "kind": "ssh", "config": map[string]any{"host": "remote.internal", "user": "dev"}}, &remote, 201)
+	for _, mode := range []string{"new", "reuse"} {
+		t.Run(mode, func(t *testing.T) {
+			// Given a Project on SSH, create one directory override and add another by editing a schedule.
+			var p bot.Project
+			d.must(t, "POST", "/api/projects", map[string]any{"name": mode, "workdir": bot.Workdir{RunnerID: remote.ID}}, &p, 201)
+			body := map[string]any{"projectId": p.ID, "name": "Location", "prompt": `printf %s "${REMOTE_SSH_MARKER:-local}"`, "schedule": map[string]any{"kind": "every", "minutes": 5}, "timeZone": "UTC", "session": mode, "enabled": false}
+			var dynamic, created, edited routineRunner
+			d.must(t, "POST", routinesPath, body, &dynamic, 201)
+			d.must(t, "POST", routinesPath, body, &edited, 201)
+			body["cwd"] = ssh.RemoteHome
+			d.must(t, "POST", routinesPath, body, &created, 201)
+			d.must(t, "PUT", routinesPath+"/"+edited.ID, body, &edited)
+			if created.RunnerID != remote.ID || edited.RunnerID != remote.ID || dynamic.RunnerID != "" {
+				t.Fatalf("create=%+v edit=%+v inherit=%+v", created, edited, dynamic)
+			}
+			// When the Project moves to Local, only the schedule without an override follows it.
+			d.must(t, "PATCH", "/api/projects/"+p.ID, map[string]any{"workdir": bot.Workdir{RunnerID: "local"}}, nil)
+			for _, a := range []routineRunner{created, edited, dynamic} {
+				want := "bash: ssh-fake-ok"
+				if a.ID == dynamic.ID {
+					want = "bash: local"
+				}
+				run := d.runNow(t, a.ID)
+				d.watch(t, run.SessionID).until(t, "schedule location", answered(want))
+				settledRoutine(t, d, a.ID, run.ID)
+			}
+		})
 	}
 }

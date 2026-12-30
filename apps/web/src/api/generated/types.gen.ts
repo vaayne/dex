@@ -1044,7 +1044,7 @@ export type AutomationInput = {
     targetSessionId?: number;
     enabled: boolean;
     /**
-     * For new and reuse, an empty Runner inherits the Project workdir or uses Local if none is set. Explicit selections allow Local or SSH only. The automation_create tool can copy the calling Session location, including Outbound, when it omits both runnerId and cwd. A bound schedule always uses its target Session. A removed Runner skips the run. An update can keep the saved ID. A different Runner starts a new dedicated Session and preserves prior history.
+     * For new and reuse, omit both runnerId and cwd to inherit the Project workdir at run time. Without a Project workdir, the default is Local. If only cwd is set, Dex saves the Runner that checked that directory when you create or update the schedule. Explicit selections allow Local or SSH only. The automation_create tool can copy the calling Session location, including Outbound, when it omits both runnerId and cwd. A bound schedule always uses its target Session. A removed Runner skips the run. An update can keep the saved ID. A different Runner starts a new dedicated Session and preserves prior history.
      *
      */
     runnerId?: string;
