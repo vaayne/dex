@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"io"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/durable"
 	"github.com/vaayne/dex/internal/dexoar"
 )
 
@@ -264,7 +266,7 @@ rl.on("line", (line) => {
       break;
     case "session.input":
       send({ jsonrpc: "2.0", id: req.id, result: { kind: "accepted", seq: 1 } });
-      send({ jsonrpc: "2.0", method: "session.event", params: { handleId: p.handleId, sessionId: "fresh-id", event: { kind: "text_delta", text: "recovered" } } });
+      send({ jsonrpc: "2.0", method: "session.event", params: { handleId: p.handleId, sessionId: "fresh-id", event: { kind: "text_delta", text: p.text.includes("lazy handoff body") ? "recovered-with-handoff" : "recovered" } } });
       send({ jsonrpc: "2.0", method: "session.event", params: { handleId: p.handleId, sessionId: "fresh-id", event: { kind: "turn_ended", outcome: { kind: "completed" } } } });
       break;
     case "session.close":
@@ -297,11 +299,32 @@ rl.on("close", () => process.exit(0));
 		t.Fatal(err)
 	}
 	b.Command, b.Runtime, b.ExternalID = "dex-oar", "demo", "stale-id"
+	loadCalls := 0
 	answer, failure := a.PromptCLI(t.Context(), b, CLIPrompt{
 		Request: CLIRequest{Target: &CLITarget{Model: ModelRef{Provider: p.ID, ModelID: "m"}}, EntryKind: "dex.user", Text: "hi"},
+		LoadHistory: func(context.Context) (CLIHistory, error) {
+			loadCalls++
+			return CLIHistory{view: durable.ContextView{
+				Entries:       []durable.EntryRecord{{Kind: "dex.user"}},
+				Contributions: [][]ai.Message{{ai.UserMessage{Content: ai.UserText("lazy handoff body")}}},
+			}}, nil
+		},
 	}, CLIStream{}, fixtureCLIHooks(&b))
-	if failure != "" || answer != "recovered" || b.ExternalID != "fresh-id" {
-		t.Fatalf("got answer=%q failure=%q externalID=%q", answer, failure, b.ExternalID)
+	if failure != "" || answer != "recovered-with-handoff" || b.ExternalID != "fresh-id" || loadCalls != 1 {
+		t.Fatalf("got answer=%q failure=%q externalID=%q loadCalls=%d", answer, failure, b.ExternalID, loadCalls)
+	}
+
+	// Successful resume must not call LoadHistory.
+	resumedLoads := 0
+	answer, failure = a.PromptCLI(t.Context(), b, CLIPrompt{
+		Request: CLIRequest{Target: &CLITarget{Model: ModelRef{Provider: p.ID, ModelID: "m"}}, EntryKind: "dex.user", Text: "hi again"},
+		LoadHistory: func(context.Context) (CLIHistory, error) {
+			resumedLoads++
+			return CLIHistory{}, nil
+		},
+	}, CLIStream{}, fixtureCLIHooks(&b))
+	if failure != "" || answer != "recovered" || resumedLoads != 0 {
+		t.Fatalf("resume got answer=%q failure=%q resumedLoads=%d", answer, failure, resumedLoads)
 	}
 }
 

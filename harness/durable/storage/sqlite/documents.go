@@ -53,7 +53,7 @@ func filterLifetime(query *scan, at durable.DocumentPoint) {
 }
 
 func (s *Storage) FindDocument(ctx context.Context, a durable.DocumentAddress, at durable.DocumentPoint) (*durable.DocumentRecord, error) {
-	return s.findDocument(ctx, s.db, a, at)
+	return s.findDocument(ctx, s.readDB, a, at)
 }
 
 func (s *Storage) ScanDocuments(ctx context.Context, q durable.DocumentQuery, limit int, cursor durable.Cursor) (durable.Page[durable.DocumentRecord, durable.Cursor], error) {
@@ -63,11 +63,11 @@ func (s *Storage) ScanDocuments(ctx context.Context, q durable.DocumentQuery, li
 		query.filter("kind", q.Kind)
 	}
 	filterLifetime(&query, q.At)
-	return scanRecords[durable.DocumentRecord](ctx, s.db, "SELECT id, record FROM documents", "id", query, limit, cursor, new(durable.ScanAscending), durable.ScanAscending)
+	return scanRecords[durable.DocumentRecord](ctx, s.readDB, "SELECT id, record FROM documents", "id", query, limit, cursor, new(durable.ScanAscending), durable.ScanAscending)
 }
 
 func (s *Storage) Document(ctx context.Context, id durable.DocumentID, at durable.DocumentPoint) (*durable.StoredDocument, error) {
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := s.readDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err
 	}

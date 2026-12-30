@@ -361,16 +361,31 @@ func (s *Service) bindCLIMember(ctx context.Context, request engine.CLIRequest, 
 	}
 	// Slow host and context reads stay outside the control writer. Only the
 	// active native task may claim this input, and it is the only binding writer.
-	history, err := s.engine.CLIHistory(ctx, ref, request.InputID)
-	if err != nil {
-		return turn, err
+	var (
+		history   engine.CLIHistory
+		missed    engine.CLIHistory
+		resumable bool
+	)
+	if matchesCLIBinding(binding, target, pin, provider) && binding.SeenInput > 0 {
+		missed, resumable, err = s.engine.CLIResumeHistory(ctx, ref, request.InputID, binding.SeenInput)
+		if err != nil {
+			return turn, err
+		}
 	}
-	missed, resumable := history.Since(binding.SeenInput)
-	replace := !matchesCLIBinding(binding, target, pin, provider) || !resumable
+	replace := !resumable
+	if replace {
+		history, err = s.engine.CLIHandoffHistory(ctx, ref, request.InputID)
+		if err != nil {
+			return turn, err
+		}
+	}
 	turn.prompt = engine.CLIPrompt{Request: request, History: history, Missed: missed}
 	if !replace {
 		pin.ExternalID = binding.ExternalID.String
 		pin.InstructionsHash = binding.InstructionsHash
+		turn.prompt.LoadHistory = func(loadCtx context.Context) (engine.CLIHistory, error) {
+			return s.engine.CLIHandoffHistory(loadCtx, ref, request.InputID)
+		}
 	}
 	pin.Command, pin.Runtime = provider.Command, provider.Args
 	// Keep the offline guidance in the instructions, including the fallback

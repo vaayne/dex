@@ -81,10 +81,13 @@ func (h *handler) readWorkSnapshot(ctx context.Context, bot string) (*workSnapsh
 	}
 	tasks := boardSnap.tasks
 	if bot != "" {
-		tasks, err = h.Tasks.WorkTasks(ctx, bot, false)
-		if err != nil {
-			return nil, err
+		filtered := make([]sqlc.ListWorkTasksRow, 0, len(tasks))
+		for _, t := range tasks {
+			if t.AssigneeBotID == bot {
+				filtered = append(filtered, t)
+			}
 		}
+		tasks = filtered
 	}
 	return &workSnapshot{sessions: sessions, tasks: tasks, board: boardSnap.attention}, nil
 }

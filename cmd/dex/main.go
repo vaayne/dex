@@ -44,6 +44,7 @@ func serve(ctx context.Context, cfg service.Config, token string, requireToken b
 	// Wrap a fresh TextHandler writing directly to os.Stderr rather than slog.Default().Handler():
 	// Go's default handler bridges back through log.Logger, which deadlocks on outMu when SetDefault routes log back into slog.
 	slog.SetDefault(slog.New(sysops.TeeHandler(slog.NewTextHandler(os.Stderr, nil), logBuf)))
+	configureMemoryLimit()
 
 	addr := cfg.Addr()
 	listener, err := new(net.ListenConfig).Listen(ctx, "tcp", addr)

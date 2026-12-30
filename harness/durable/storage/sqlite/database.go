@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	_ "embed"
+	"errors"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -34,6 +35,7 @@ type Options struct {
 
 type Storage struct {
 	db       *sql.DB
+	readDB   *sql.DB
 	mu       sync.Mutex
 	nextID   int64
 	closed   bool
@@ -51,7 +53,7 @@ func Open(ctx context.Context, path string, options Options) (*Storage, error) {
 	if err != nil {
 		return nil, err
 	}
-	store := &Storage{db: db, readOnly: options.ReadOnly, publish: options.Publish}
+	store := &Storage{db: db, readDB: db, readOnly: options.ReadOnly, publish: options.Publish}
 	if options.ReadOnly {
 		var version int
 		err = db.QueryRowContext(ctx, "SELECT version FROM durable_schema WHERE singleton=1").Scan(&version)
@@ -67,6 +69,14 @@ func Open(ctx context.Context, path string, options Options) (*Storage, error) {
 	if err = store.initialize(ctx); err != nil {
 		_ = db.Close()
 		return nil, err
+	}
+	if path != ":memory:" {
+		readDB, err := openReadDatabase(path)
+		if err != nil {
+			_ = db.Close()
+			return nil, err
+		}
+		store.readDB = readDB
 	}
 	return store, nil
 }
@@ -136,7 +146,11 @@ func (s *Storage) Close(context.Context) error {
 		return nil
 	}
 	s.closed = true
-	return s.db.Close()
+	var readErr error
+	if s.readDB != nil && s.readDB != s.db {
+		readErr = s.readDB.Close()
+	}
+	return errors.Join(readErr, s.db.Close())
 }
 
 func openDatabase(path string, readOnly bool) (*sql.DB, error) {
@@ -157,5 +171,22 @@ func openDatabase(path string, readOnly bool) (*sql.DB, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
+	return db, nil
+}
+
+// Separate read-only pool lets long history/context scans run alongside WAL
+// commits without stalling writes on the single writer connection.
+func openReadDatabase(path string) (*sql.DB, error) {
+	location := url.URL{
+		Scheme:   "file",
+		Path:     path,
+		RawQuery: url.Values{"mode": {"ro"}, "_pragma": {"busy_timeout(5000)", "query_only(1)"}}.Encode(),
+	}
+	db, err := sql.Open("sqlite", location.String())
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(4)
+	db.SetMaxIdleConns(4)
 	return db, nil
 }

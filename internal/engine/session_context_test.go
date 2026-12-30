@@ -2,9 +2,11 @@ package engine
 
 import (
 	"context"
+	"reflect"
 	"testing"
 
 	"github.com/vaayne/dex/harness"
+	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/harness/durable"
 )
 
@@ -83,4 +85,93 @@ func TestUserInspectsNativeContextAcrossCompactionAndReset(t *testing.T) {
 		cleared.SessionTotals.Input != before.SessionTotals.Input || cleared.Tokens >= before.Tokens {
 		t.Fatalf("cleared context: %+v, before: %+v", cleared, before)
 	}
+}
+
+func TestUserSessionUsageCacheMatchesColdScanAcrossTurnBoundaries(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	a := coreEngine(t, Config{ContextWindow: func(context.Context, string) int { return 24000 }})
+	opts := coreOptions("echo")
+	ref := coreCreate(t, a, "alpha", opts)
+	conv, err := a.conversation(ctx, ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	appendEntry := func(d durable.EntryDraft) {
+		t.Helper()
+		if _, err := conv.Commit(ctx, func(tx durable.Tx) (any, error) {
+			return tx.AppendEntry(conv.ID(), d)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkMatchesCold := func(label string) {
+		t.Helper()
+		warm, err := a.SessionContext(ctx, ref, opts, nil)
+		if err != nil {
+			t.Fatalf("%s warm: %v", label, err)
+		}
+		a.mu.Lock()
+		delete(a.usageCache, ref)
+		a.mu.Unlock()
+		cold, err := a.SessionContext(ctx, ref, opts, nil)
+		if err != nil {
+			t.Fatalf("%s cold: %v", label, err)
+		}
+		if !reflect.DeepEqual(warm.SessionTotals, cold.SessionTotals) || !reflect.DeepEqual(warm.LatestTurn, cold.LatestTurn) {
+			t.Fatalf("%s mismatch:\nwarm=%+v latest=%+v\ncold=%+v latest=%+v",
+				label, warm.SessionTotals, warm.LatestTurn, cold.SessionTotals, cold.LatestTurn)
+		}
+	}
+
+	// Step 1: mid-turn tool-use assistant call (must stay open in cache, not finalize!).
+	appendEntry(durable.EntryDraft{Kind: "dex.user", Model: []ai.Message{ai.UserMessage{Content: ai.UserText("run")}}})
+	appendEntry(durable.EntryDraft{Kind: "pi.assistant", Model: []ai.Message{ai.AssistantMessage{
+		StopReason: ai.StopReasonToolUse,
+		Usage:      ai.Usage{Input: 100, Output: 20, CacheRead: 50},
+		Content:    []ai.AssistantContentBlock{ai.TextContent{Text: "calling tool"}},
+	}}})
+	checkMatchesCold("mid-turn-1")
+
+	// Step 2: repeat with no new entries.
+	checkMatchesCold("mid-turn-repeat")
+
+	// Step 3: finish the same turn; must still count as 1 turn total.
+	appendEntry(durable.EntryDraft{Kind: "pi.assistant", Model: []ai.Message{ai.AssistantMessage{
+		StopReason: ai.StopReasonStop,
+		Usage:      ai.Usage{Input: 120, Output: 30, CacheRead: 80},
+		Content:    []ai.AssistantContentBlock{ai.TextContent{Text: "done"}},
+	}}})
+	checkMatchesCold("turn-finished")
+	got, err := a.SessionContext(ctx, ref, opts, nil)
+	if err != nil || got.SessionTotals.Turns != 1 {
+		t.Fatalf("expected 1 merged turn, got %+v err=%v", got.SessionTotals, err)
+	}
+
+	// Step 4: error turn followed by next user message closes error turn.
+	appendEntry(durable.EntryDraft{Kind: "dex.user", Model: []ai.Message{ai.UserMessage{Content: ai.UserText("fail")}}})
+	appendEntry(durable.EntryDraft{Kind: "pi.assistant", Model: []ai.Message{ai.AssistantMessage{
+		StopReason: ai.StopReasonError,
+		Usage:      ai.Usage{Input: 10, Output: 5},
+	}}})
+	checkMatchesCold("error-open")
+	appendEntry(durable.EntryDraft{Kind: "dex.user", Model: []ai.Message{ai.UserMessage{Content: ai.UserText("next")}}})
+	checkMatchesCold("after-error-next-user")
+
+	// Step 5: CLI compaction note (with and without outcome).
+	okNote, err := durable.ToJSONValue(compactionNote{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	failNote, err := durable.ToJSONValue(compactionNote{Outcome: "failed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	appendEntry(durable.EntryDraft{Kind: compactionNoteKind, Data: okNote})
+	appendEntry(durable.EntryDraft{Kind: compactionNoteKind, Data: failNote})
+	checkMatchesCold("cli-compaction-notes")
+
+	// Step 6: reset preserves totals.
+	appendEntry(durable.EntryDraft{Kind: durable.ResetEntry.Kind, HeadSelf: true})
+	checkMatchesCold("after-reset")
 }
