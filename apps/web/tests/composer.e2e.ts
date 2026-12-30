@@ -832,7 +832,10 @@ test("keeps desktop Model Picker open on thinking model and commits once when dr
   await expect(panel).toBeHidden();
 });
 
-test("rejects a working directory save if another client changes the previewed Runner", async ({ app, browser }) => {
+test("rejects a working directory save if another client changes the previewed Runner", async ({
+  app,
+  browser,
+}) => {
   await app.open("/");
   const origin = new URL(await browser.url()).origin;
   const client = createClient({ baseUrl: origin });
