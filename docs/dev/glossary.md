@@ -39,11 +39,11 @@ storage, and execution boundaries.
 ### Proposed terms for Projects
 
 In the [proposed model](../design/projects.md#bot-and-project),
-**Coordinator** is the built-in Bot and **Personal** is the default
-Project. They share one Main. Coordinator runs a separate Main for
-each other Project. Each specialist keeps its own Main. Every Task,
-Automation and Artifact has one Project. Use **workdir** for a Runner
-and its directory in this model.
+**Dex** is the initial name of the default Bot for direct chat.
+**Coordinator** is a separate built-in Bot that runs each Project's
+own Main. A **Project** groups related work and supplies optional
+context. A Bot has its own home and can work without a Project.
+A **workdir** selects a Runner and a directory for execution.
 
 ## Views and navigation
 

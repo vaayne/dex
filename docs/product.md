@@ -8,7 +8,7 @@ Bots can use external model providers and run commands on other machines.
 
 [Projects and the built-in Coordinator](design/projects.md) describes a
 proposed way to use the same Bots across Projects. A new Owner starts
-in Personal with the built-in Coordinator. The scope below describes
+in direct chat with Dex. Projects are optional. The scope below describes
 the current product.
 
 ## Scope

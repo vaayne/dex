@@ -17,25 +17,30 @@ for the controls.
 
 1. **Search.** Keep global search. Include the Project name in results
    for work with the same title.
-2. **Projects.** Pin Personal first. Open it on first use. Keep the
-   existing Coordinator chat link as an alias for Personal. Select
-   Cherry to open Cherry Main. The add action asks for a name.
-3. **Bots.** List custom Bots with their avatars. Select Coder to open
-   Coder Main. Keep Coordinator settings accessible from Personal
-   without a second sidebar row. Keep both lists collapsible.
+2. **Projects.** Start with an empty list and an add action. Ask for
+   a name. Open the new Project's Main. Select Cherry to return to
+   Cherry Main. Keep both the Project and Bot groups collapsible.
+3. **Bots.** Show the default Bot first, then custom Bots. Open the
+   default Bot's Main on first use. Respect an existing name or link.
+   Keep Coordinator out of the chat list by default. Link its shared
+   Bot settings from Project settings. Explain that a model change
+   there applies to all Projects.
 4. **Workspace.** Keep Board, Automations, Artifacts, Integrations and
    Settings accessible. Keep the existing workspace and quota controls.
 
 Use the existing resizable [Sidebar](../../apps/web/src/components/sidebar.tsx).
 Keep the Project and Bot lists scrollable above the footer. A matching
 name in both lists is valid. Distinguish them by group, icon and ID.
+Use the folder for Projects and the avatar for Bots. For example, the
+Dex folder opens the Dex Project. The Dex avatar returns to direct chat.
+Keep the destination type in search results and accessible names.
 Do not nest Sessions, schedules or Tasks under a row.
 
 ## One conversation per destination
 
 - **Open.** Go straight to the transcript and composer. A new Project opens
-  an empty conversation with a ready composer. If the built-in Bot has no
-  usable model, offer its setup and preserve the draft. Opening the page
+  an empty conversation with a ready composer. If the responding Bot has
+  no usable model, offer its setup and preserve the draft. Opening the page
   sends no model request.
 - **Orient.** In a Project, show the Project name first and Coordinator
   as the responding Bot. The header opens Project settings. In a direct
@@ -56,10 +61,12 @@ reuse the global views with that Project fixed. Creating work there
 inherits the Project. Opening a Task from Board and from Cherry resolves
 to the same Task ID. Editing either view updates both.
 
-The global views start with **All Projects**. Selecting **Personal**
-shows only Personal work. A Bot filter narrows Tasks by Assignee,
-schedules by running Bot and Artifacts by Version publisher. Apply both
-filters together. A Bot profile can link to these filtered views.
+The global views start with **All**, including work outside Projects.
+Choose **No project** to find that work alone. Choose a Project to limit
+results to its ID. New work from a global form has no Project unless
+the Owner selects one. A Bot filter narrows Tasks by Assignee, schedules
+by running Bot and Artifacts by Version publisher. Apply both filters
+together. A Bot profile can link to these views.
 
 ## Working from chat
 
@@ -85,12 +92,12 @@ Keep the current conversation open when the Owner dismisses the choice.
 Reuse the [Web components](../../apps/web/src/components/) and the
 [Task detail route](../../apps/web/src/routes/task-detail.tsx).
 
-| Area                                                | Responsibility                                                                                                           | Source of state                                            |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------- |
-| Shell, Sidebar and BotLayout                        | Resolve the selected Bot or Project to its Main. Highlight one destination.                                              | Route identity and the server's Bot and Session IDs        |
-| Transcript and Composer                             | Render one chat. Store drafts by resolved Session. Send to the resolved Main.                                            | Session history, input receipts and local draft            |
-| WorkProvider, TaskCard and TaskDetailPane           | Show the same Task in chat and on Board. Refresh the record after a stream gap.                                          | Task ID, current status, actions and Timeline from control |
-| QuickAddTask, AutomationDialog and workdir controls | Carry the Project from the entry point. Keep Bot selection for assignments and schedules. Select a directory separately. | Form draft and validated server references                 |
+| Area                                                | Responsibility                                                                                                                   | Source of state                                            |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Shell, Sidebar and BotLayout                        | Resolve the selected Bot or Project to its Main. Highlight one destination.                                                      | Route identity and the server's Bot and Session IDs        |
+| Transcript and Composer                             | Render one chat. Store drafts by resolved Session. Send to the resolved Main.                                                    | Session history, input receipts and local draft            |
+| WorkProvider, TaskCard and TaskDetailPane           | Show the same Task in chat and on Board. Refresh the record after a stream gap.                                                  | Task ID, current status, actions and Timeline from control |
+| QuickAddTask, AutomationDialog and workdir controls | Keep the optional Project from the entry point. Keep Bot selection for assignments and schedules. Select a directory separately. | Form draft and validated server references                 |
 
 Keep historical Sessions and execution details reachable from search
 and linked records. Opening a trace does not replace Main. The design

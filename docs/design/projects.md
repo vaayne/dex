@@ -4,10 +4,11 @@
 > The [glossary](../dev/glossary.md) and [architecture](../dev/architecture.md)
 > describe the current product.
 
-Open **Cherry** to continue the Cherry conversation. Ask for a fix.
-Open **Dex** and ask for another fix. The same Coder can work on both.
-Each result returns to the Project that requested it. The Owner can
-follow both fixes without selecting Sessions or copying Coder's process.
+Start a direct chat with **Dex**. No Project is required. When two
+products need the same development process, create the **Cherry** and
+**Dex** Projects. Assign a fix in each to **Coder**. Each result returns
+to the conversation that requested it. The Owner can follow both fixes
+without selecting Sessions or copying Coder's process.
 
 - [Desktop sidebar, conversations and components](project-navigation.md)
 - [System boundaries, Task sequence and acceptance checks](project-architecture.md)
@@ -15,37 +16,44 @@ follow both fixes without selecting Sessions or copying Coder's process.
 
 ## Bot and Project
 
-A **Project** groups work. A **Bot** supplies the methods and tools for
-that work. The **Owner** is the person who operates Dex.
+A **Bot** supplies instructions, a model and tools. Each Bot has a home,
+a workspace and a Main Session for direct chat. A Bot can work in many
+Projects. It has no Project membership. The **Owner** operates Dex.
 
-Dex starts with two permanent records. **Personal** is the default
-Project. **Coordinator** is the [built-in Bot](../dev/bots.md#bots-and-http-api)
-that runs every Project's Main Session. Personal Main and Coordinator
-Main are the same conversation. With a model configured, a new Owner
-can start there immediately.
+A **Project** groups work with a common purpose. Give it a name to start.
+Its instructions, reference material and workdir are optional. Each
+Project has its own Main Session, history and memory. It needs no model,
+team list or dedicated Bot.
 
-| Open     | Conversation                          | Project for new work |
-| -------- | ------------------------------------- | -------------------- |
-| Personal | Coordinator's existing Main           | Personal             |
-| Cherry   | Cherry's own Main, run by Coordinator | Cherry               |
-| Coder    | Coder's own Main                      | Personal             |
+### Two built-in Bots
 
-Create a Project with a name. Add instructions, reference material or
-a workdir when useful. Each Project has separate history and memory.
-All Projects use Coordinator's configuration. There is no separate
-model or lead to select.
+- **Dex** is the initial name of the [default Bot](../dev/bots.md#bots-and-http-api).
+  Open its direct chat on first use. Keep the Owner's settings and
+  existing Channels. A new Owner can configure a model and start there.
+- **Coordinator** runs the Main of every Project. All Projects use this
+  one Bot. Its own Bot Main receives its Task reviews. Each Project
+  conversation stays separate from that Main and from every other Project.
 
-Create a Bot to reuse a method. Define Coder's development process,
-model, skills and tool settings once. Any Project can assign work to
-Coder. A direct chat with Coder and an assignment from Cherry use
-different Sessions.
+Open a Bot to use its own instructions. Open a Project to include that
+Project's instructions. The two entries can even have the same name.
+
+| Destination                      | Session                     | Instructions                | Project for new work |
+| -------------------------------- | --------------------------- | --------------------------- | -------------------- |
+| Bots / Dex                       | Dex Main                    | Dex                         | None                 |
+| Bots / Coder                     | Coder Main                  | Coder                       | None                 |
+| Projects / Dex                   | Dex Project Main            | Coordinator and Dex Project | Dex                  |
+| Work assigned to Coder in Cherry | Coder child or Task Session | Coder and Cherry            | Cherry               |
+
+Set up Coder's skills and development process once. Assignments can use
+them without changing Coder's direct conversation or its home.
 
 ## Where work belongs
 
-Every Task, Automation and Artifact belongs to exactly one Project.
-Work inherits its Project from the request. A direct request to a Bot
-uses Personal. A request from Cherry stays in Cherry even if the Owner
-switches to a different conversation.
+A Task, Automation or Artifact can have one Project or none. Use the
+Project of the request even if the Owner changes the active page. Work
+created in direct chat stays outside Projects. Find it in the global
+views or filter by Bot. **No project** is a filter. It has no record,
+instructions, directory or Main Session.
 
 | Item       | What the Project keeps        | What the Bot does                                               |
 | ---------- | ----------------------------- | --------------------------------------------------------------- |
@@ -102,9 +110,10 @@ Seeing progress in a Project gives Coordinator no extra authority.
 - **Knowledge and methods.** Keep Cherry decisions in Cherry. Keep
   Coder's reusable process in Coder. Never inject another Project's
   conversation into a new assignment.
-- **Project and location.** A workdir pairs a Runner with a directory.
-  Changing the workdir keeps the Project. A Project can have no repository.
-  Existing directory selections remain paths.
+- **Bot home and workdir.** The Bot keeps its own storage. A workdir
+  selects a Runner and directory for work. Setting one on Cherry never
+  changes the home of Coder or Coordinator. Projects can work without
+  a fixed directory. This version has no repository binding.
 - **Project and schedule.** A bound [Automation](../dev/automations.md#schedule-and-target)
   needs a Session of its own Bot in the same Project. A run cannot rely
   on the Project currently open in the client.
