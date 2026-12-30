@@ -10,6 +10,26 @@ two-digit day, and `R` starts at `1` on each UTC release date; historical
 
 ## [Unreleased]
 
+## [v26.1230.1] - 2026-12-30
+
+### Upgrade notes
+
+- Stop Dex and all other writers. Keep the previous binary. Back up the entire data directory, including the vault identity, Bot homes and SQLite sidecar files. Verify the backup. Back up external working directories separately. To roll back, restore the full backup before you start the previous binary. See the [upgrade and recovery steps](https://github.com/vaayne/dex/blob/v26.1230.1/docs/dev/architecture.md#upgrade-to-projects) (#977).
+- Dex migrates the database at startup. Existing Sessions, Tasks and Automations keep their IDs and stay outside Projects. Dex preserves inherited Bot locations for Sessions and independent Automations. Check your history, Tasks, Automation runs, Runners and working directories before you resume work (#977).
+- All tool models start **Off** for existing Bots, including the default Bot. In each Bot's **Tool models** settings, select **Global** for each operation that should use the global model. New Bots inherit global settings. Global operations start off. Provider calls can incur charges (#987, #994).
+
+### Added
+
+- Create an optional Project with its own Main chat with the Coordinator Bot. Child Sessions, Tasks, Automations and Artifacts keep their Project context. Set a default Runner and working directory for a Project or override them for a Session (#971, #972, #974, #975, #977).
+- Check CLI versions and account status on the selected Runner in **Settings > Providers**. Upgrade or remove supported runtimes there. Registering a provider does not install a CLI (#968).
+- Choose global models for decisions, transcription, speech synthesis, image generation and image editing. Override or disable each operation per Bot for native and CLI calls (#978, #980, #983, #987, #993, #994).
+
+### Changed
+
+- Switch between Bots, Projects and Board with three tabs on iPhone and Android phones. Back restores the Project list or the previous Board filters (#988, #991).
+- Mac now uses the desktop Web sidebar. Desktop Chat no longer shows a Bot filter (#992, #998).
+- Bots get clearer instructions for publishing Artifacts from the correct directory and checking for a saved version before retrying. Native Sessions publish from the Bot workspace. Connected CLI Sessions use their CLI working directory (#990).
+
 ### Fixed
 
 - Read CLI binding status from the latest context head and recent entries instead of scanning full conversation history in `GetSession`. Release the harness read lock while `conversation.Context` pages entries.
@@ -660,7 +680,8 @@ This release covers all changes since `v0.19.1`, including `v0.20.0-rc.1` to `v0
 
 - **Telegram**: Remove legacy text and delivery shims (#166).
 
-[Unreleased]: https://github.com/vaayne/dex/compare/v26.1229.2...HEAD
+[Unreleased]: https://github.com/vaayne/dex/compare/v26.1230.1...HEAD
+[v26.1230.1]: https://github.com/vaayne/dex/compare/v26.1229.2...v26.1230.1
 [v26.1229.2]: https://github.com/vaayne/dex/compare/v26.1229.1...v26.1229.2
 [v26.1229.1]: https://github.com/vaayne/dex/compare/v26.1228.1...v26.1229.1
 [v26.1228.1]: https://github.com/vaayne/dex/compare/v0.37.0...v26.1228.1
