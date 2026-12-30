@@ -57,8 +57,9 @@ type Service struct {
 	Changes             *change.Broker // Set before use.
 	RunningChannelCount func(string) int64
 	// ResolvePath validates and normalizes a workdir path on the Runner of the bot. Set before use.
-	ResolvePath     func(ctx context.Context, botID, runnerID, path string) (string, error)
-	OnRunnerChanged func(ctx context.Context, botID string)
+	ResolvePath        pathResolver
+	ResolveProjectPath pathResolver
+	OnRunnerChanged    func(ctx context.Context, botID string)
 	// ChangeRunner runs commit, the change of the default Runner of botID, with the
 	// native work of the bot fenced. commit gets the pending input that may move, or nil.
 	ChangeRunner func(ctx context.Context, botID string, commit func(movable map[string]bool) error) error
@@ -284,7 +285,7 @@ func (s *Service) cleanBot(ctx context.Context, botID string, old *sqlc.Bot, a B
 		return a, fmt.Errorf("%w: unknown thinking level %q", ErrInvalid, a.ThinkingLevel)
 	}
 	if old != nil {
-		workdir, err := s.cleanWorkdir(ctx, botID, *old, a.Workdir)
+		workdir, err := s.cleanWorkdir(ctx, botID, *old, a.Workdir, s.ResolvePath)
 		if err != nil {
 			return a, err
 		}
@@ -340,10 +341,12 @@ func (s *Service) cleanBot(ctx context.Context, botID string, old *sqlc.Bot, a B
 	return a, nil
 }
 
+type pathResolver func(ctx context.Context, botID, runnerID, path string) (string, error)
+
 // cleanWorkdir validates a changed workdir. A workdir equal to the saved one is kept as stored,
 // without resolving its Runner or opening it. A changed Runner must be registered; a changed path
 // must exist on that Runner.
-func (s *Service) cleanWorkdir(ctx context.Context, botID string, old sqlc.Bot, w Workdir) (Workdir, error) {
+func (s *Service) cleanWorkdir(ctx context.Context, botID string, old sqlc.Bot, w Workdir, resolvePath pathResolver) (Workdir, error) {
 	inputRunner := normalizeWorkdirRunner(w.RunnerID)
 	path := strings.TrimSpace(w.Path)
 	if inputRunner == old.RunnerID && path == old.Cwd {
@@ -371,10 +374,10 @@ func (s *Service) cleanWorkdir(ctx context.Context, botID string, old sqlc.Bot, 
 	if path == "" {
 		return Workdir{RunnerID: runnerID}, nil
 	}
-	if s.ResolvePath != nil {
+	if resolvePath != nil {
 		// The engine reads an empty Runner as the saved Runner of the bot, so Local is explicit.
 		explicit := cmp.Or(runnerID, runner.LocalID)
-		resolvedPath, err := s.ResolvePath(ctx, botID, explicit, path)
+		resolvedPath, err := resolvePath(ctx, botID, explicit, path)
 		if err != nil {
 			if errors.Is(err, runner.ErrInvalidPath) || errors.Is(err, runner.ErrUnavailable) {
 				return Workdir{}, fmt.Errorf("%w: %w", ErrInvalid, err)

@@ -93,7 +93,7 @@ func (s *Service) patchProject(ctx context.Context, p *Project, patch ProjectPat
 		p.Instructions = *patch.Instructions
 	}
 	if patch.Workdir != nil {
-		w, err := s.cleanWorkdir(ctx, "coordinator", sqlc.Bot{}, *patch.Workdir)
+		w, err := s.cleanWorkdir(ctx, "coordinator", sqlc.Bot{}, *patch.Workdir, s.ResolveProjectPath)
 		if err != nil {
 			return sql.NullString{}, err
 		}
@@ -154,16 +154,10 @@ func (s *Service) CreateProject(ctx context.Context, requestID *string, patch Pr
 	if !errors.Is(err, sql.ErrNoRows) {
 		return Project{}, err
 	}
-	p := Project{ID: id}
-	w, err := s.patchProject(ctx, &p, patch)
-	if err != nil {
-		return Project{}, err
-	}
 	exists, err := s.q.HasProjects(ctx)
 	if err != nil {
 		return Project{}, err
 	}
-	now := time.Now().UnixMilli()
 	var coordinator Bot
 	if !exists {
 		taken, err := s.q.BotExists(ctx, "coordinator")
@@ -179,6 +173,12 @@ func (s *Service) CreateProject(ctx context.Context, requestID *string, patch Pr
 		}
 		applyPatch(&coordinator, defaults)
 	}
+	p := Project{ID: id}
+	w, err := s.patchProject(ctx, &p, patch)
+	if err != nil {
+		return Project{}, err
+	}
+	now := time.Now().UnixMilli()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Project{}, err

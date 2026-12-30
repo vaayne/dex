@@ -151,3 +151,19 @@ func TestUserKeepsBotOnCoordinatorIDCollision(t *testing.T) {
 	}
 	d.mainSession(t)
 }
+
+func TestUserCreatesProjectWithWorkdir(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	d := startDex(t, t.TempDir(), "")
+	var p bot.Project
+	d.must(t, "POST", "/api/projects", map[string]any{"name": "test", "icon": "A", "description": "desc", "instructions": "instructions", "workdir": bot.Workdir{RunnerID: "local", Path: dir}}, &p, 201)
+	if p.Workdir == nil || p.Workdir.Path != dir || p.Icon != "A" || p.Description != "desc" || p.Instructions != "instructions" {
+		t.Fatal(p)
+	}
+	var edited bot.Project
+	d.must(t, "PATCH", "/api/projects/"+p.ID, map[string]any{"workdir": bot.Workdir{}}, &edited)
+	if edited.Workdir != nil || edited.Name != p.Name || edited.MainSessionID != p.MainSessionID {
+		t.Fatal(edited)
+	}
+}
