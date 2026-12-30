@@ -1167,7 +1167,7 @@ function Session({
               memory={memory}
               runners={runnerNames}
               queuedActions={canWrite ? queuedActions : undefined}
-              messageActions={canWrite ? messageActions : undefined}
+              messageActions={canWrite && !confirmedSession?.projectId ? messageActions : undefined}
             />
           </GenUIActionContext.Provider>
         </ArtifactPreviewVisibility.Provider>

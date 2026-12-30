@@ -33,9 +33,21 @@ test("Project Main keeps a draft separate from another Project and Dex", async (
   const first = await create("Dex");
   await create("Beta");
   await bots.getByRole("link", /^Dex(?:,|$)/).tap();
-  await expect(screen.getByRole("textbox", "Message Dex")).toHaveValue("");
+  const direct = screen.getByRole("textbox", "Message Dex");
+  const fork = screen.getByRole("button", "Fork from here", { exact: true });
+  const edit = screen.getByRole("button", "Edit in new session", { exact: true });
+
+  await expect(direct).toHaveValue("");
+  await direct.fill("Direct chat");
+  await direct.press("Enter");
+  await expect(screen.getByText("echo: Direct chat", { exact: true })).toBeVisible();
+  await expect(fork.first()).toBeVisible();
+  await expect(edit.first()).toBeVisible();
   await browser.locator(`#desktop-sidebar nav[aria-label="Projects"] a[href="${first}"]`).tap();
   await expect(screen.getByRole("textbox", "Message Coordinator")).toHaveValue("Dex draft");
+  await expect(screen.getByRole("button", "Copy message", { exact: true })).toHaveCount(1);
+  await expect(fork).toHaveCount(0);
+  await expect(edit).toHaveCount(0);
   await expect(screen.getByText("echo: Beta message", { exact: true })).not.toBeVisible();
 });
 
