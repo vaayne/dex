@@ -27,7 +27,7 @@ const (
 	DefaultCustomReasoning = true
 
 	DefaultModelsDevURL    = "https://models.dev/api.json"
-	modelsDevCacheVersion  = 4
+	modelsDevCacheVersion  = 5
 	modelsDevTTL           = 24 * time.Hour
 	modelsDevMaxBytes      = 16 << 20
 	modelsDevFetchTimeout  = 15 * time.Second
@@ -236,7 +236,12 @@ func (s *Catalog) storeSnapshot(file modelsDevCacheFile) {
 			if snap.byProvider[m.Provider] == nil {
 				snap.byProvider[m.Provider] = make(map[string]CatalogModel)
 			}
-			snap.byProvider[m.Provider][m.ModelID] = m
+			// A wire ID can have both a chat declaration and a dedicated operation.
+			// Keep chat for resolution. Operation queries read the full snapshot.
+			entries := snap.byProvider[m.Provider]
+			if prev, exists := entries[m.ModelID]; !exists || prev.Operation != "" {
+				entries[m.ModelID] = m
+			}
 		}
 		if m.Operation != "" {
 			continue
@@ -372,12 +377,12 @@ func parseModelsDevRaw(raw []byte) (modelsDevCacheFile, error) {
 			op := Operation(mv.Type)
 			switch mv.Type {
 			case "image":
-				if !slices.Contains(mv.Modalities.Input, "text") || !hasPNG(mv.Modalities.Output) {
-					continue
-				}
-				op = ImageGeneration
-				if hasPNG(mv.Modalities.Input) {
-					op = ImageGenerationAndEdit
+				// Retain the dedicated type even when the PNG client cannot use it.
+				if slices.Contains(mv.Modalities.Input, "text") && hasPNG(mv.Modalities.Output) {
+					op = ImageGeneration
+					if hasPNG(mv.Modalities.Input) {
+						op = ImageGenerationAndEdit
+					}
 				}
 			case string(Transcription), string(SpeechSynthesis):
 				input, output := op.Modalities()

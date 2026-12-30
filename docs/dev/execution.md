@@ -141,6 +141,9 @@ entries to `ProviderConfig.ModelConfigs`. The directory must declare type
 `image`, text input and image output. Image input also enables editing.
 For manual configuration, use `ai.ImageGeneration`, `ai.ImageEdit` or
 `ai.ImageGenerationAndEdit`. Chat image input alone enables neither operation.
+If the directory lists chat and image operations for the same wire ID, use
+the directory image declaration to keep both. A manual model ID has one
+configuration slot. Use separate provider instances for conflicting overrides.
 
 `GenerateImage` posts JSON to `/images/generations`. `EditImage` posts the prompt,
 model and one PNG file to `/images/edits`. Confirm permission before you send

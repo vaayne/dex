@@ -45,3 +45,21 @@ func TestUserProviderRegistersOneCatalogSnapshot(t *testing.T) {
 		}
 	}
 }
+
+func TestImageAndVisionShareDirectoryID(t *testing.T) {
+	chat := CatalogModel{Provider: "demo", ModelID: "shared", ID: "demo/shared", ContextWindow: 4096, Input: []string{"text", "image"}}
+	art := CatalogModel{Provider: "demo", ModelID: "shared", ID: "demo/shared", Operation: ImageGenerationAndEdit}
+	for _, entries := range [][]CatalogModel{{chat, art}, {art, chat}} {
+		var c Catalog
+		c.storeSnapshot(modelsDevCacheFile{Models: entries})
+		images := c.ImageModels("demo")
+		if images["shared"].Operation != ImageGenerationAndEdit {
+			t.Error("lost image operation")
+		}
+		p := ProviderConfig{ID: "instance", DirectoryID: "demo", API: APIOpenAIResponses, ModelConfigs: images}
+		models := c.Provider(p).GetModels()
+		if len(models) != 1 || models[0].ID != "shared" || !models[0].Capabilities.SupportsImages {
+			t.Error("lost vision chat")
+		}
+	}
+}
