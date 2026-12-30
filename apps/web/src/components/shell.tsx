@@ -219,6 +219,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   const phoneChats = phone && phoneHost && (host.shell === "iphone" || host.shell === "androidPhone");
 
   const tabRoot = isMobileTabRoot(path, phoneChats);
+  const boardHref = useRef("/board");
   const [lastTab, setLastTab] = useState("/bots");
   const [visitedProjects, setVisitedProjects] = useState(false);
   const projectsOpen = phoneHost && /^\/projects\/?$/.test(path);
@@ -228,8 +229,20 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   const tabHref = path.replace(/\/$/, "") + (path.startsWith("/board") ? searchStr : "");
 
   if (phoneChats && tabRoot && tabHref !== lastTab) setLastTab(tabHref);
-  const phoneRoot = phoneChats ? lastTab : undefined;
+  const projectSession = location.state.phoneProjectSession;
+  const fromProjects = phoneHost && projectSession && path === "/b/coordinator/s/" + projectSession;
   const chat = /^\/b\/[^/]+(?:\/s\/\d+)?\/?$/.test(path);
+  const boardRoot = /^\/board\/?$/.test(path);
+  const taskDetail = !boardRoot && path.startsWith("/board/");
+  // A task shortcut from Chat has no Board origin, even if Board was the last tab.
+  const [taskSource, setTaskSource] = useState<string>();
+  const sourceBoard = phoneChats && boardRoot ? tabHref : undefined;
+
+  if (!taskDetail && sourceBoard !== taskSource) setTaskSource(sourceBoard);
+
+  const tabParent = taskDetail ? taskSource : lastTab;
+  const phoneRoot = fromProjects ? "/projects" : phoneChats && !chat ? tabParent : undefined;
+
   // Filters and version changes must not replace the Artifacts entry point.
   const [artifactSource, setArtifactSource] = useState<string>();
 
@@ -239,15 +252,16 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
     if (source !== artifactSource) setArtifactSource(source);
   }
 
-  const boardRoot = /^\/board\/?$/.test(path);
-
   const boardAttentionInWeb = boardRoot || (chat && !phone && (dockedBoard || !desktop));
+  useEffect(() => {
+    if (phoneHost && boardRoot) boardHref.current = tabHref;
+  }, [phoneHost, boardRoot, tabHref]);
   const navAttention = boardAttentionInWeb ? 0 : attentionCount;
 
-  const taskReturn = path.startsWith("/board/") ? work.drawerReturn : null;
+  const taskReturn = taskDetail ? work.drawerReturn : null;
   const parentHref = taskReturn ?? mobileParentRoute(path, searchStr, phoneRoot, artifactSource);
 
-  const clearDrawerAfterNavigation = useEffectEvent((href: string, taskDetail: boolean) => {
+  const clearDrawerAfterNavigation = useEffectEvent((href: string) => {
     if (work.drawerReturn && !taskDetail && href !== work.drawerReturn) {
       work.setDrawerReturn(null);
       work.setDrawer(false);
@@ -255,8 +269,8 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   });
 
   useEffect(() => {
-    clearDrawerAfterNavigation(path + searchStr, !boardRoot && path.startsWith("/board/"));
-  }, [path, searchStr, boardRoot]);
+    clearDrawerAfterNavigation(path + searchStr);
+  }, [path, searchStr]);
 
   const shown = useRef(path);
   // The drawer closes when the page changes.
@@ -315,7 +329,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
     (botId, id) => void router.navigate({ href: sessionRoute(botId, String(id)) }),
   );
 
-  const receiveCommand = useEffectEvent((command: NativeCommand | "help") => {
+  const receiveCommand = useEffectEvent((command: NativeCommand | "help", keyboard = false) => {
     const boardDrawer = command === "switcher" ? document.querySelector(".dex-session-drawer") : null;
 
     if (
@@ -358,7 +372,8 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
         void router.navigate({ to: "/settings" });
         break;
       case "board":
-        void router.navigate({ to: "/board" });
+        if (phoneChats && !keyboard) void router.navigate({ href: boardHref.current, replace: true });
+        else void router.navigate({ to: "/board" });
         break;
       case "new-session":
         if (!create.isPending) create.mutate(routeBot ?? lastBot ?? "default");
@@ -401,7 +416,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
       if (command === "help" && isEditable(event.target)) return;
       event.preventDefault();
 
-      receiveCommand(command);
+      receiveCommand(command, true);
     }
 
     window.addEventListener("keydown", onKeyDown);
@@ -670,7 +685,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
             <BotContext.Provider value={routeBot ?? lastBot ?? "default"}>
               {phoneHost && visitedProjects ? (
                 <div className={projectsOpen ? "flex min-w-0 flex-1" : "hidden"}>
-                  <ProjectNav phone />
+                  <ProjectNav phone active={projectsOpen} />
                 </div>
               ) : null}
               {projectsOpen || (phoneChats && isMobileTabRoot(path)) ? null : <Outlet />}

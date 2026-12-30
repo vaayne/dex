@@ -217,6 +217,10 @@ func TestSlimNativeShellIOSAndAndroidPhoneChats(t *testing.T) {
 			if len(app.QueryMounted("id:native-chats")) != 1 {
 				t.Fatal("phone did not mount the preview feed")
 			}
+			app.SelectTab("id:native-tab-bar", 2)
+			if !webCommand(app, "dex-native-command", `"board"`) {
+				t.Fatal("Board tab did not request the remembered Board view")
+			}
 			for _, route := range []struct {
 				path     string
 				tabRoot  bool
