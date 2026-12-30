@@ -189,6 +189,7 @@ func cliFileTool(native *durable.ToolRegistration, envFor func(context.Context) 
 }
 
 type cliMCPTool struct {
+	available func(context.Context) bool
 	native    *durable.ToolRegistration // Set only for Dex-loaded MCP tools.
 	tool      ContextJSONTool
 	readOnly  bool
@@ -213,6 +214,7 @@ func (a CLITools) compile() error {
 		if err != nil {
 			return fmt.Errorf("compile CLI tool %s schema: %w", registration.Name, err)
 		}
+		tool.available = registration.Available
 		tool.validator = validator
 		a.tools[registration] = tool
 	}

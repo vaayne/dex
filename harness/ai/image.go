@@ -38,12 +38,23 @@ type Image struct {
 var ErrImageOutcomeUnknown = errors.New("image provider outcome unknown")
 
 func (p ProviderConfig) checkImage(model, prompt string, op Operation) error {
+	if strings.TrimSpace(prompt) == "" || !utf8.ValidString(prompt) || utf8.RuneCountInString(prompt) > 32000 {
+		return errors.New("invalid image prompt")
+	}
+	return p.ValidateMediaModel(model, op)
+}
+
+// ValidateMediaModel checks a configured operation without a network request.
+func (p ProviderConfig) ValidateMediaModel(model string, op Operation) error {
+	if op == Transcription || op == SpeechSynthesis {
+		return p.checkAudio(model, op)
+	}
+	if op != ImageGeneration && op != ImageEdit {
+		return errors.New("unsupported media operation")
+	}
 	cfg := p.ModelConfigs[model]
 	if !p.supportsOpenAIMedia() || strings.TrimSpace(model) == "" || !utf8.ValidString(model) || (cfg.Operation != op && cfg.Operation != ImageGenerationAndEdit) {
 		return errors.New("unsupported image operation for provider or model")
-	}
-	if strings.TrimSpace(prompt) == "" || !utf8.ValidString(prompt) || utf8.RuneCountInString(prompt) > 32000 {
-		return errors.New("invalid image prompt")
 	}
 	if err := ValidateModelConfig(cfg); err != nil {
 		return err

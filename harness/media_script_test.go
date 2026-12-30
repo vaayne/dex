@@ -80,7 +80,7 @@ func imageFixture(t *testing.T, red uint8) string {
 }
 
 func TestScriptMedia(t *testing.T) {
-	for _, mode := range []string{"replay", "cancel", "invalid"} {
+	for _, mode := range []string{"replay", "cancel", "invalid", "timeout"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 			defer cancel()
@@ -98,7 +98,7 @@ func TestScriptMedia(t *testing.T) {
 			defer db.Close()
 			snap := &imageSnapshots{Storage: store, db: db, dir: dir}
 			src, output := imageFixture(t, 13), imageFixture(t, 42)
-			var requests atomic.Int32
+			var requests, checks atomic.Int32
 			started, release, stopped := make(chan struct{}), make(chan struct{}), make(chan struct{})
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if requests.Add(1) != 1 || mode == "invalid" {
@@ -124,8 +124,12 @@ func TestScriptMedia(t *testing.T) {
 			source := fmt.Sprintf(`const model={provider:"local",id:"art"%s};
  const result=await models.generateImages(model,{input:[{type:"text",text:["SECRET","PROMPT"].join("-")},{type:"image",mimeType:"image/png",data:"%s"+"%s"}]});
  return result.output[0].data;`, extra, src[:32], src[32:])
+			if mode == "timeout" {
+				source = "// @options: {\"timeout_ms\":500}\n" + source
+				close(release)
+			}
 			seen := make(chan string, 1)
-			options := func(t *testing.T, restart, denied bool) harness.Options {
+			options := func(t *testing.T, restart, denied bool, revision string) harness.Options {
 				t.Helper()
 				sandbox, err := codemode.NewSandbox(codemode.SandboxOptions{})
 				if err != nil {
@@ -153,11 +157,19 @@ func TestScriptMedia(t *testing.T) {
 				}))
 				chat.SetResponses(steps)
 				models.SetProvider(chat.Provider())
-				return harness.Options{Registry: reg, Models: models, ResolveMedia: func(context.Context, durable.ConversationID, durable.TaskID, durable.ModelRef, ai.Operation) (ai.ProviderConfig, bool) {
-					return ai.ProviderConfig{ID: "local", API: ai.APIOpenAIResponses, APIKey: "PRIVATE-KEY", BaseURL: server.URL, Models: []string{"art"}, ModelConfigs: map[string]ai.ModelConfig{"art": {Operation: ai.ImageGenerationAndEdit}}}, !denied
+				return harness.Options{Registry: reg, Models: models, ResolveMedia: func(auth context.Context, _ durable.ConversationID, _ durable.TaskID, _ durable.ModelRef, _ ai.Operation) (ai.ProviderConfig, bool) {
+					if mode == "timeout" && checks.Add(1) == 3 {
+						select {
+						case <-auth.Done():
+						case <-time.After(2 * time.Second):
+							t.Error("delivery authorization outlived script deadline")
+						}
+						return ai.ProviderConfig{}, false
+					}
+					return ai.ProviderConfig{MediaRevision: revision, ID: "local", API: ai.APIOpenAIResponses, APIKey: "PRIVATE-KEY", BaseURL: server.URL, Models: []string{"art"}, ModelConfigs: map[string]ai.ModelConfig{"art": {Operation: ai.ImageGenerationAndEdit}}}, !denied
 				}}
 			}
-			h, err := harness.OpenHarness(ctx, snap, options(t, false, false))
+			h, err := harness.OpenHarness(ctx, snap, options(t, false, false, "first"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -166,6 +178,7 @@ func TestScriptMedia(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			before := time.Now()
 			sub, err := conv.Submit(ctx, durable.SubmissionDraft{Type: durable.SubmissionTypeInput, Content: ai.UserText("paint")})
 			if err != nil {
 				t.Fatal(err)
@@ -198,7 +211,7 @@ func TestScriptMedia(t *testing.T) {
 					t.Errorf("sensitive inputs persisted in %v", leaks)
 				}
 			}
-			if mode != "invalid" {
+			if mode != "invalid" && mode != "timeout" {
 				select {
 				case <-started:
 				case <-ctx.Done():
@@ -232,6 +245,13 @@ func TestScriptMedia(t *testing.T) {
 					t.Fatal(ctx.Err())
 				}
 			}
+			if mode == "timeout" {
+				wait(t, sub, false)
+				if elapsed := time.Since(before); elapsed > 1500*time.Millisecond || elapsed < 450*time.Millisecond || checks.Load() != 3 || requests.Load() != 1 {
+					t.Fatalf("elapsed=%v checks=%d requests=%d", elapsed, checks.Load(), requests.Load())
+				}
+				return
+			}
 			wait(t, sub, mode != "invalid")
 			check()
 			if err := h.Close(ctx); err != nil {
@@ -247,8 +267,8 @@ func TestScriptMedia(t *testing.T) {
 				t.Fatal("missing replay snapshots")
 			}
 			for _, window := range []string{"receipt", "journal"} {
-				for _, deny := range []bool{false, true} {
-					t.Run(fmt.Sprintf("%s/deny=%t", window, deny), func(t *testing.T) {
+				for _, grant := range []string{"first", "denied", "rebound"} {
+					t.Run(window+"/"+grant, func(t *testing.T) {
 
 						path := filepath.Join(t.TempDir(), "restart")
 						data, err := os.ReadFile(filepath.Join(dir, window))
@@ -258,13 +278,13 @@ func TestScriptMedia(t *testing.T) {
 						if err := os.WriteFile(path, data, 0600); err != nil {
 							t.Fatal(err)
 						}
-						reopened := mediaHarness(ctx, t, path, options(t, true, deny))
+						reopened := mediaHarness(ctx, t, path, options(t, true, grant == "denied", grant))
 						reopened.Resume()
 						resumed, err := reopened.Submission(ctx, sub.ID())
 						if err != nil {
 							t.Fatal(err)
 						}
-						wait(t, resumed, !deny)
+						wait(t, resumed, grant == "first")
 						usage, err := reopened.Usage(ctx)
 						if err != nil || usage.Models["local/art"].TotalTokens != 7 || requests.Load() != 1 {
 							t.Fatalf("usage %v requests %d err %v", usage, requests.Load(), err)

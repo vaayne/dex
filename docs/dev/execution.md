@@ -163,6 +163,16 @@ Run `mise exec -- go run ./harness/examples/media` for a
 [local Go host](../../harness/examples/media/main.go). It uses temporary
 SQLite storage, a faux chat model and a loopback HTTP server.
 
+The Bot media extension uses a separate model selection for images,
+transcription and speech. The Agent and CLI use the same tools. Use
+`tool_search` and `call_tool` in the CLI. Pass `text` to `image_generate`.
+For `image_edit`, also pass the PNG upload ID as `uploadId`.
+For `audio_transcribe`, pass the PCM WAV upload ID as `uploadId` and
+an optional `language`. For `audio_synthesize`, pass `text` and `voice`.
+The tools return a Bot upload ID or the transcript. Only the current Bot
+can supply uploads. A change to the selection invalidates the old grant,
+including saved image receipts. Code Mode uses the same image permissions.
+
 Set `Options.ResolveMedia` to check current consent, conversation, task,
 instance, model and operation. Return a trusted provider with the model in
 both `Models` and `ModelConfigs`. Deny access if consent expires. The resolver

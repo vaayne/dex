@@ -207,6 +207,8 @@ type ToolOutputLimits struct {
 	Retain   ToolOutputRetain
 }
 type ToolRegistration struct {
+	// Available filters discovery. The executor must also check authorization.
+	Available func(context.Context) bool `json:"-"`
 	ai.ToolSchema
 	Namespace              *ToolNamespace
 	Replay                 ToolReplay

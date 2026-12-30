@@ -89,6 +89,7 @@ func requestMedia(ctx context.Context, p ai.ProviderConfig, id string, in durabl
 }
 
 type mediaMemo struct {
+	Revision string `json:"revision,omitempty"`
 	durable.MediaResult
 	Model     durable.ModelRef `json:"model"`
 	Operation ai.Operation     `json:"operation"`
@@ -139,6 +140,9 @@ func (a hookAPI) Media(ctx context.Context, step string, ref durable.ModelRef, i
 		if err != nil {
 			return out, err
 		}
+		if saved.Revision != p.MediaRevision {
+			return out, ErrMediaDenied
+		}
 		if saved.Failure != "" {
 			return saved.MediaResult, errors.New(saved.Failure)
 		}
@@ -146,7 +150,7 @@ func (a hookAPI) Media(ctx context.Context, step string, ref durable.ModelRef, i
 		return saved.MediaResult, nil
 	}
 	out, callErr := requestMedia(ctx, p, ref.ModelID, in)
-	memo := mediaMemo{MediaResult: out, Model: ref, Operation: in.Operation}
+	memo := mediaMemo{Revision: p.MediaRevision, MediaResult: out, Model: ref, Operation: in.Operation}
 	if callErr != nil {
 		if errors.Is(callErr, ai.ErrAudioOutcomeUnknown) || errors.Is(callErr, ai.ErrImageOutcomeUnknown) || ctx.Err() != nil {
 			return out, callErr
@@ -174,6 +178,13 @@ func (a hookAPI) Media(ctx context.Context, step string, ref durable.ModelRef, i
 		return durable.MediaResult{}, errors.Join(ErrMediaInterrupted, err)
 	}
 	if callErr == nil {
+		current, err := a.authorizeMedia(ctx, a.task, ref, in.Operation)
+		if err != nil {
+			return durable.MediaResult{}, err
+		}
+		if current.MediaRevision != p.MediaRevision {
+			return durable.MediaResult{}, ErrMediaDenied
+		}
 		out.Receipt = receipt
 	}
 	return out, callErr
@@ -192,8 +203,12 @@ func (a *toolAPI) ReadImage(ctx context.Context, receipt durable.MediaReceipt) (
 	if err != nil || memo.Failure != "" || len(memo.Image.Data) == 0 || (memo.Operation != ai.ImageGeneration && memo.Operation != ai.ImageEdit) {
 		return ai.Image{}, ErrMediaDenied
 	}
-	if _, err := a.authorizeMedia(ctx, *child, memo.Model, memo.Operation); err != nil {
+	p, err := a.authorizeMedia(ctx, *child, memo.Model, memo.Operation)
+	if err != nil {
 		return ai.Image{}, err
+	}
+	if p.MediaRevision != memo.Revision {
+		return ai.Image{}, ErrMediaDenied
 	}
 	return memo.Image, nil
 }

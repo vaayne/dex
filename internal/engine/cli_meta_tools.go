@@ -92,6 +92,9 @@ func (a cliMetaTools) search(ctx context.Context, raw jsontext.Value) (*mcp.Call
 	definitions := make(map[string]codemode.Tool, len(a.tools))
 	candidates := make([]*durable.ToolRegistration, 0, len(a.tools))
 	for _, name := range slices.Sorted(maps.Keys(a.tools)) {
+		if available := a.tools[name].available; available != nil && !available(ctx) {
+			continue
+		}
 		tool := a.tools[name].definition(name, a.secrets.Mask)
 		definitions[name] = tool
 		var parameters map[string]any
@@ -164,7 +167,7 @@ func (a cliMetaTools) call(ctx context.Context, raw jsontext.Value) (*mcp.CallTo
 
 func (a cliMetaTools) execute(ctx context.Context, name string, raw jsontext.Value) (*mcp.CallToolResult, error) {
 	tool, ok := a.tools[name]
-	if !ok {
+	if !ok || (tool.available != nil && !tool.available(ctx)) {
 		return nil, errors.New("unknown tool; use tool_search to find its exact name")
 	}
 	args := make(map[string]any)
@@ -268,6 +271,10 @@ func (a cliMetaTools) code(ctx context.Context, raw jsontext.Value) (*mcp.CallTo
 
 	opts := vmbudget.Options(a.dataDir)
 	names := slices.Sorted(maps.Keys(a.tools))
+	names = slices.DeleteFunc(names, func(name string) bool {
+		available := a.tools[name].available
+		return available != nil && !available(ctx)
+	})
 	// Exact names must claim their slots before a different name can add an alias.
 	for _, exact := range []bool{true, false} {
 		for _, name := range names {

@@ -180,13 +180,14 @@ func (p ProviderConfig) Synthesize(ctx context.Context, model, text, voice strin
 	if err != nil {
 		return Audio{}, err
 	}
-	if !validWAV(data) {
+	if !ValidWAV(data) {
 		return Audio{}, errors.New("invalid or truncated WAV response")
 	}
 	return Audio{Format: "wav", Data: data}, nil
 }
 
-func validWAV(b []byte) bool {
+// ValidWAV checks the PCM container and sample boundaries.
+func ValidWAV(b []byte) bool {
 	le := binary.LittleEndian
 	if len(b) < 12 || string(b[:4]) != "RIFF" || string(b[8:12]) != "WAVE" || int64(le.Uint32(b[4:])) != int64(len(b)-8) {
 		return false

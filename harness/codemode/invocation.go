@@ -113,11 +113,21 @@ func (i *invocation) execute(ctx context.Context, input ToolInput) (durable.Tool
 	if err != nil {
 		return durable.ToolExecutionResult{}, err
 	}
+	var runCtx context.Context
+	var cancelRun context.CancelFunc
+	if i.start.Deadline != nil {
+		deadlineMs := int64(*i.start.Deadline)
+		runCtx, cancelRun = context.WithDeadline(ctx, time.UnixMilli(deadlineMs))
+	} else {
+		runCtx, cancelRun = context.WithCancel(ctx)
+	}
+	defer cancelRun()
+
 	i.priorCalls = len(i.journal.Issued)
 	if restored != nil {
 		for _, entry := range i.journal.Entries {
 			if entry.Detail != nil && entry.Detail.Name == imageGlobal && entry.Outcome != nil {
-				if _, err := i.imageOutcome(ctx, *entry.Outcome, true); err != nil {
+				if _, err := i.imageOutcome(runCtx, *entry.Outcome, true); err != nil {
 					return durable.ToolExecutionResult{}, err
 				}
 			}
@@ -133,17 +143,9 @@ func (i *invocation) execute(ctx context.Context, input ToolInput) (durable.Tool
 		PendingNamespaces: i.start.Catalog.pending(),
 		Tools:             i.start.Tools, Globals: i.start.Globals, Deterministic: true,
 	}
-	var runCtx context.Context
-	var cancelRun context.CancelFunc
 	if i.start.Deadline != nil {
-		deadlineMs := int64(*i.start.Deadline)
-		opts.DeadlineMs = &deadlineMs
-		runCtx, cancelRun = context.WithDeadline(ctx, time.UnixMilli(deadlineMs))
-	} else {
-		runCtx, cancelRun = context.WithCancel(ctx)
+		opts.DeadlineMs = new(int64(*i.start.Deadline))
 	}
-	defer cancelRun()
-
 	run, err := i.options.Sandbox.Start(runCtx, parsed.Code, opts)
 	if err != nil {
 		return durable.ToolExecutionResult{}, err
@@ -397,14 +399,14 @@ func (i *invocation) finish(parentCtx, runCtx context.Context, cancelRun context
 			if got.err != nil {
 				return onErr(got.err)
 			}
-			if err := i.deliver(parentCtx, run, got); err != nil {
+			if err := i.deliver(parentCtx, runCtx, run, got); err != nil {
 				return onErr(err)
 			}
 		}
 	}
 }
 
-func (i *invocation) deliver(ctx context.Context, run *Run, got completion) error {
+func (i *invocation) deliver(ctx, runCtx context.Context, run *Run, got completion) error {
 	entry := got.entry
 	if err := i.changeJournal(ctx, func(doc *delta.Object) error {
 		raw, err := durable.ToJSONValue(entry)
@@ -422,7 +424,7 @@ func (i *invocation) deliver(ctx context.Context, run *Run, got completion) erro
 	}
 	if entry.Detail != nil && entry.Detail.Name == imageGlobal {
 		var err error
-		got.outcome, err = i.imageOutcome(ctx, got.outcome, entry.ID <= i.priorCalls)
+		got.outcome, err = i.imageOutcome(runCtx, got.outcome, entry.ID <= i.priorCalls)
 		if err != nil {
 			return err
 		}
