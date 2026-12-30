@@ -272,6 +272,7 @@ type handler struct {
 	*pluginhost.Service
 	samples         sampleGate
 	board           boardReads
+	work            workReads
 	runnerReleaseMu sync.Mutex
 	mcpOAuth        mcpOAuthRequests
 }

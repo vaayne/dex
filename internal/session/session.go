@@ -147,6 +147,7 @@ type Service struct {
 	checkStagedInputIn   func(context.Context, *sqlc.Queries, string, string, Message) error
 	discardStagedIn      func(context.Context, *sqlc.Queries, string) error
 	changed              func(sessionID int64)
+	liveChanged          func(sessionID int64)
 	// StartBotDeletion transfers the committed reservation to an asynchronous cleanup.
 	// False leaves the durable receipt for the next reconciliation.
 	StartBotDeletion   func(context.Context, db.DeletedBot, *engine.DeleteLease, func()) bool
@@ -238,6 +239,9 @@ func (s *Service) Wake() {
 	}
 }
 
+// ConfigureLiveChanged separates streaming transcript updates from durable board signals.
+func (s *Service) ConfigureLiveChanged(fn func(int64)) { s.liveChanged = fn }
+
 // reconcileSession runs with only the target Session's delivery gate held.
 func (s *Service) reconcileSession(ctx context.Context, id int64, until string) error {
 	if s.leaseUntil.Load() != 0 {
@@ -247,26 +251,41 @@ func (s *Service) reconcileSession(ctx context.Context, id int64, until string) 
 		return err
 	}
 	gate := s.sessionGate(id)
-	blocked := gate.cliBlocked.Load()
 	pending, err := s.q.ListPendingSubmissions(ctx, id)
 	if err != nil {
 		return err
 	}
+	hasWaiting := false
 	for _, p := range pending {
-		if blocked && p.WhenBusy != "steer" {
+		if _, ok := s.waiting.Load(p.ID); ok {
+			hasWaiting = true
+			break
+		}
+	}
+	var parked error
+	for _, p := range pending {
+		if p.WhenBusy == "steer" {
+			if gate.steerBlocked.Load() {
+				continue
+			}
+		} else if gate.queueBlocked.Load() {
 			continue
 		}
 		if _, ok := s.waiting.Load(p.ID); !ok {
-			if err := s.admit(ctx, p); err != nil {
-				return err
+			if err := s.admitPending(ctx, p, hasWaiting); err != nil {
+				if !errors.Is(err, errParkedBusy) || p.WhenBusy == "steer" {
+					return err
+				}
+				parked = err
+			} else if _, ok := s.waiting.Load(p.ID); ok {
+				hasWaiting = true
 			}
-			blocked = gate.cliBlocked.Load()
 		}
 		if p.ID == until {
 			break
 		}
 	}
-	return nil
+	return parked
 }
 
 // ErrMessageID means a message ID was reused for a different request.
@@ -899,7 +918,11 @@ func forkOrigin(r sqlc.GetSessionDetailsRow) *Origin {
 }
 
 // admit crosses the durable admission boundary with a stable request ID.
-func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow) (resultErr error) {
+func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow) error {
+	return s.admitPending(parent, p, false)
+}
+
+func (s *Service) admitPending(parent context.Context, p sqlc.ListPendingSubmissionsRow, hasWaiting bool) (resultErr error) {
 	if s.leaseUntil.Load() != 0 {
 		return nil
 	}
@@ -1143,7 +1166,7 @@ func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow
 	}
 
 	if input.Child {
-		input.Changed = func() { s.signal(conv.ID) }
+		input.Changed = func() { s.signalLive(conv.ID) }
 	}
 	if input.CLI && current.WhenBusy == "steer" && !p.AdmittedAt.Valid && !taskWake && (!scoped || source == db.SourceUser) {
 		if err := input.BeforeAdmission(ctx); err != nil {
@@ -1172,10 +1195,17 @@ func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow
 		input.WhenBusy = "followUp"
 	}
 	stage.Store("submit")
+	markBlocked := func() {
+		gate := s.sessionGate(p.SessionID)
+		gate.queueBlocked.Store(true)
+		if p.WhenBusy == "steer" {
+			gate.steerBlocked.Store(true)
+		}
+	}
 	sub, err := s.engine.Submit(ctx, ref, input)
 	if errors.Is(err, engine.ErrCLIQueueFull) {
 		admissionErr = err
-		s.sessionGate(p.SessionID).cliBlocked.Store(true)
+		markBlocked()
 		return nil
 	}
 	if err != nil {
@@ -1190,6 +1220,10 @@ func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow
 		if eventOrigin == "" && !taskWake && current.WhenBusy == "reject" && errors.Is(err, engine.ErrBusy) {
 			// A rejected input is final. Retrying it would run it after the current run.
 			return s.settle(parent, p.ID, engine.Outcome{Status: "unanswered", Reason: rejectedBusy})
+		}
+		if hasWaiting && (errors.Is(err, engine.ErrBusy) || errors.Is(err, engine.ErrOriginBusy) || errors.Is(err, engine.ErrCLITargetBusy)) {
+			markBlocked()
+			return errors.Join(errParkedBusy, err)
 		}
 		return s.admissionError(parent, p.ID, err)
 	}
@@ -1312,23 +1346,17 @@ func inputForSession(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, op
 	return input, nil
 }
 
-// settleNative records a native outcome. A native abort comes from Withdraw (Stop settles the receipt
-// first). Withdraw holds the Session delivery lock from the abort to the receipt write, so waiting for
-// the lock lets it finish first. The settlement then finds a withdrawn receipt and changes nothing,
-// so no "No answer" reply goes to the channel. CLI settlement also holds the gate so it cannot
-// release the queue slot before admission marks it full.
+// settleNative records a native outcome. It always holds the Session delivery
+// lock so blocked queued inputs are cleared only after any in-flight admission
+// finishes, and so a withdrawn receipt settles before a worker can reply.
 func (s *Service) settleNative(sessionID int64, id string, sub *engine.Submission) error {
 	event, err := sub.Wait(s.ctx)
-	if sub.CLI || (event.Status == "unanswered" && event.Reason == "aborted") {
-		unlock, err := s.lockSession(s.ctx, sessionID)
-		if err != nil {
-			return err
-		}
-		defer unlock()
-		if sub.CLI {
-			s.sessionGate(sessionID).cliBlocked.Store(false)
-		}
+	unlock, lockErr := s.lockSession(s.ctx, sessionID)
+	if lockErr != nil {
+		return lockErr
 	}
+	defer unlock()
+	s.sessionGate(sessionID).clearBlocked()
 	if err != nil {
 		return err
 	}
@@ -1386,6 +1414,14 @@ func (s *Service) signal(sessionID int64) {
 	if s.changed != nil {
 		s.changed(sessionID)
 	}
+}
+
+func (s *Service) signalLive(sessionID int64) {
+	if s.liveChanged != nil {
+		s.liveChanged(sessionID)
+		return
+	}
+	s.signal(sessionID)
 }
 
 // createExecution binds a new conversation while admission holds the Session gate.

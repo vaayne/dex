@@ -1475,6 +1475,16 @@ const listBoardSessions = `-- name: ListBoardSessions :many
 WITH pending AS (
     SELECT session_id, count(*) AS total, min(admitted_at) AS started
     FROM submissions WHERE status = 'pending' GROUP BY session_id
+),
+last_settled AS (
+    SELECT session_id, status, reason, settled_at
+    FROM (
+        SELECT s.session_id, s.status, s.reason, s.settled_at,
+               row_number() OVER (PARTITION BY s.session_id ORDER BY s.settled_at DESC, s.rowid DESC) AS rn
+        FROM submissions s
+        WHERE s.status <> 'pending'
+    )
+    WHERE rn = 1
 )
 SELECT c.id, c.bot_id, c.channel_key,
     CAST(coalesce((SELECT pr.name FROM projects pr WHERE pr.main_session_id = c.id), c.title) AS TEXT) AS title, c.parent_id, c.execution_id, c.seen_at,
@@ -1490,10 +1500,7 @@ SELECT c.id, c.bot_id, c.channel_key,
 FROM sessions c
 JOIN bots b ON b.id = c.bot_id
 LEFT JOIN pending p ON p.session_id = c.id
-LEFT JOIN submissions e ON e.rowid = (
-    SELECT x.rowid FROM submissions x WHERE x.session_id = c.id AND x.status <> 'pending'
-    ORDER BY x.settled_at DESC, x.rowid DESC LIMIT 1
-)
+LEFT JOIN last_settled e ON e.session_id = c.id
 WHERE NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
   AND (c.channel_key = 'main' OR c.parent_id IS NOT NULL OR c.project_id IS NOT NULL OR
        (c.channel_key LIKE 'chat:%' AND (c.forked_from IS NOT NULL OR EXISTS (
@@ -1997,9 +2004,28 @@ func (q *Queries) ListSessionQueuedUserSubmissions(ctx context.Context, sessionI
 }
 
 const listSessionSummaries = `-- name: ListSessionSummaries :many
-WITH pending AS (
+WITH target_sessions AS (
+    SELECT s0.id FROM sessions s0 WHERE CAST(?1 AS INTEGER) = 1
+    UNION
+    SELECT s1.id FROM sessions s1 WHERE CAST(?1 AS INTEGER) = 0 AND s1.bot_id = ?2
+    UNION
+    SELECT sc.id FROM sessions sc JOIN sessions sp ON sp.id = sc.parent_id
+    WHERE CAST(?1 AS INTEGER) = 0 AND sp.bot_id = ?2
+),
+pending AS (
     SELECT session_id, count(*) AS total, min(admitted_at) AS started
     FROM submissions WHERE status = 'pending' GROUP BY session_id
+),
+last_settled AS (
+    SELECT session_id, source, status, reason, settled_at
+    FROM (
+        SELECT s.session_id, s.source, s.status, s.reason, s.settled_at,
+               row_number() OVER (PARTITION BY s.session_id ORDER BY s.settled_at DESC, s.rowid DESC) AS rn
+        FROM submissions s
+        WHERE s.status <> 'pending'
+          AND (CAST(?1 AS INTEGER) = 1 OR s.session_id IN (SELECT id FROM target_sessions))
+    )
+    WHERE rn = 1
 )
 SELECT
     c.id, c.project_id,
@@ -2038,15 +2064,13 @@ SELECT
     e.settled_at AS last_settled_at,
     tk.number AS task_number,
     tk.title AS task_title
-FROM sessions c
+FROM target_sessions ts
+JOIN sessions c ON c.id = ts.id
 JOIN bots a ON a.id = c.bot_id
 LEFT JOIN sessions p ON p.id = c.parent_id
 LEFT JOIN bots pa ON pa.id = p.bot_id
 LEFT JOIN pending b ON b.session_id = c.id
-LEFT JOIN submissions e ON e.rowid = (
-    SELECT x.rowid FROM submissions x WHERE x.session_id = c.id AND x.status <> 'pending'
-    ORDER BY x.settled_at DESC, x.rowid DESC LIMIT 1
-)
+LEFT JOIN last_settled e ON e.session_id = c.id
 LEFT JOIN tasks tk ON tk.id = coalesce(
     (SELECT t.id FROM tasks t
      WHERE t.responsible_session_id = c.id
@@ -2058,8 +2082,7 @@ LEFT JOIN tasks tk ON tk.id = coalesce(
      ORDER BY ts.linked_at DESC, ts.task_id DESC
      LIMIT 1)
 )
-WHERE (CAST(?1 AS INTEGER) = 1 OR c.bot_id = ?2 OR p.bot_id = ?2)
-    AND (c.channel_key LIKE 'chat:%' OR c.parent_id IS NOT NULL)
+WHERE (c.channel_key LIKE 'chat:%' OR c.parent_id IS NOT NULL)
     AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
     AND (c.parent_id IS NOT NULL OR c.forked_from IS NOT NULL OR EXISTS (
         SELECT 1 FROM submissions m WHERE m.session_id = c.id AND m.source IN ('user', 'parent', 'automation', 'task')

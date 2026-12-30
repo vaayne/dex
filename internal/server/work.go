@@ -7,12 +7,87 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/session"
 	"github.com/vaayne/dex/internal/task"
 )
+
+type workReads struct {
+	mu     sync.Mutex
+	groups map[string]*workReadGroup
+}
+
+type workReadGroup struct {
+	mu   sync.Mutex
+	next atomic.Pointer[workRead]
+}
+
+type workRead struct {
+	snapshot *workSnapshot
+}
+
+type workSnapshot struct {
+	sessions []session.Session
+	tasks    []sqlc.ListWorkTasksRow
+	board    *api.BoardAttention
+}
+
+func (r *workReads) group(bot string) *workReadGroup {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.groups == nil {
+		r.groups = make(map[string]*workReadGroup)
+	}
+	g := r.groups[bot]
+	if g == nil {
+		g = &workReadGroup{}
+		r.groups[bot] = g
+	}
+	return g
+}
+
+func (h *handler) workSnapshot(ctx context.Context, bot string) (*workSnapshot, error) {
+	g := h.work.group(bot)
+	batch := g.next.Load()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if batch != nil && batch.snapshot != nil {
+		return batch.snapshot, nil
+	}
+	// Only callers already waiting on the mutex can share this snapshot.
+	g.next.Store(&workRead{})
+	snapshot, err := h.readWorkSnapshot(ctx, bot)
+	if batch != nil && err == nil {
+		batch.snapshot = snapshot
+	}
+	return snapshot, err
+}
+
+func (h *handler) readWorkSnapshot(ctx context.Context, bot string) (*workSnapshot, error) {
+	sessions, err := h.Sessions.ListWork(ctx, bot)
+	if err != nil {
+		return nil, err
+	}
+	boardSnap, err := h.boardSnapshot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tasks := boardSnap.tasks
+	if bot != "" {
+		tasks, err = h.Tasks.WorkTasks(ctx, bot, false)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return &workSnapshot{sessions: sessions, tasks: tasks, board: boardSnap.attention}, nil
+}
 
 func (h *handler) MarkWorkSeen(ctx context.Context, req api.MarkWorkSeenRequestObject) (api.MarkWorkSeenResponseObject, error) {
 	if req.Body == nil {
@@ -89,18 +164,11 @@ func workTaskState(t sqlc.ListWorkTasksRow) (api.TaskWorkState, int64, int64) {
 func (h *handler) ListWorkSessions(ctx context.Context, req api.ListWorkSessionsRequestObject) (api.ListWorkSessionsResponseObject, error) {
 	p := req.Params
 	bot := deref(p.BotId)
-	sessions, err := h.Sessions.ListWork(ctx, bot)
+	snap, err := h.workSnapshot(ctx, bot)
 	if err != nil {
 		return nil, err
 	}
-	tasks, err := h.Tasks.WorkTasks(ctx, bot, false)
-	if err != nil {
-		return nil, err
-	}
-	board, err := h.boardAttention(ctx)
-	if err != nil {
-		return nil, err
-	}
+	sessions, tasks, board := snap.sessions, snap.tasks, snap.board
 	term := strings.ToLower(strings.TrimSpace(deref(p.Q)))
 	pins := map[string]bool{}
 	for key := range strings.SplitSeq(deref(p.Pins), ",") {

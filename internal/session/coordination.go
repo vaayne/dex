@@ -32,8 +32,14 @@ type deliveryGate struct {
 	token         chan struct{}
 	queuedOffline atomic.Bool
 	turnOffline   atomic.Bool
-	cliBlocked    atomic.Bool // the native CLI follow-up slot is full
+	queueBlocked  atomic.Bool // non-steer queued inputs wait until an active run settles or stops
+	steerBlocked  atomic.Bool // a steer fallback (e.g. CLI) also waits until settlement
 	retry         retryBackoff
+}
+
+func (g *deliveryGate) clearBlocked() {
+	g.queueBlocked.Store(false)
+	g.steerBlocked.Store(false)
 }
 
 func (s *Service) sessionGate(id int64) *deliveryGate {
@@ -179,9 +185,18 @@ func (s *Service) dispatch(ctx context.Context) error {
 		sessions[id] = struct{}{}
 	}
 	for _, p := range pending {
-		if _, waiting := s.waiting.Load(p.ID); !waiting && !s.sessionGate(p.SessionID).cliBlocked.Load() {
-			sessions[p.SessionID] = struct{}{}
+		if _, waiting := s.waiting.Load(p.ID); waiting {
+			continue
 		}
+		gate := s.sessionGate(p.SessionID)
+		if p.WhenBusy == "steer" {
+			if gate.steerBlocked.Load() {
+				continue
+			}
+		} else if gate.queueBlocked.Load() {
+			continue
+		}
+		sessions[p.SessionID] = struct{}{}
 	}
 	// A queued action waits outside the delivery gate: the gate orders delivery, and the action needs
 	// the turn finished rather than the gate. It applies after delivery released the gate, and only
@@ -225,8 +240,13 @@ func (s *Service) dispatch(ctx context.Context) error {
 	return nil
 }
 
+var errParkedBusy = errors.New("queued input waiting for active run")
+
 func (s *Service) deliverSession(ctx context.Context, id int64, until string) {
 	if err := s.reconcileSession(ctx, id, until); err != nil {
+		if errors.Is(err, errParkedBusy) {
+			return
+		}
 		if ctx.Err() == nil {
 			slog.DebugContext(ctx, "session reconciliation deferred", "session", id, "reason", admissionRetryReason(err))
 		}

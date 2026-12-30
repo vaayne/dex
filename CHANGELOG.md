@@ -15,6 +15,9 @@ two-digit day, and `R` starts at `1` on each UTC release date; historical
 - Read CLI binding status from the latest context head and recent entries instead of scanning full conversation history in `GetSession`. Release the harness read lock while `conversation.Context` pages entries.
 - Limit `control.sqlite` to 8 pooled connections, raise CLI write timeouts to 10 seconds, and deduplicate and throttle CLI context usage updates while flushing the final value at turn end.
 - Defer `pi.live` disk flushes for 10 seconds and checkpoint active `pi.live` documents after 128 deltas to reduce SQLite write amplification.
+- Stop streaming live updates on Task-linked sessions from publishing `board` invalidations, coalesce burst change-stream events for 150 ms, and coalesce concurrent Work/Board reads without querying `WorkTasks` twice.
+- Add covering indexes for last-settled submission summaries and Web owner messages, and rewrite `ListSessionSummaries` and `ListBoardSessions` to use them and narrow single-Bot session scans.
+- Park queued non-steer inputs on busy Task-scoped sessions until the active run settles or stops instead of retrying admission on a 100 ms timer.
 
 ## [v26.1229.2] - 2026-12-29
 
