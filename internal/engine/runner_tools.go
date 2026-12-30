@@ -46,13 +46,21 @@ func runnerCodingTools(cli CLITools, envs *environments, base *durable.Extension
 				Render: func(ctx context.Context, input durable.PromptInput) (*string, error) {
 					name, id := envs.currentRunner(ctx, int64(input.ConversationID))
 					workdir, connected := CLIWorkdirForTool(ctx)
-					if workdir.Remote {
-						return new(fmt.Sprintf("Your working directory is on Runner %s at %q. Use runner_read, runner_write, runner_edit, and runner_bash for all file and shell work. Omit runnerId to start in the working directory."+
-							cliDirectRunnerTools, id, workdir.Cwd)), nil
+					root := "Bot workspace"
+					if connected && !workdir.DefaultWorkspace {
+						root = "Session CLI cwd"
 					}
 					prompt := formatRunnerPrompt(name, id)
+					if workdir.Remote {
+						prompt = fmt.Sprintf("Your working directory is on Runner %s at %q. Use runner_read, runner_write, runner_edit, and runner_bash for all file and shell work. Omit runnerId to start in the working directory.", id, workdir.Cwd)
+					}
+
 					if connected {
 						prompt += cliDirectRunnerTools
+					}
+					prompt += " artifact_publish uses the " + root + "."
+					if workdir.Remote {
+						prompt += " Do not publish from the CLI host directory."
 					}
 					return new(prompt), nil
 				},

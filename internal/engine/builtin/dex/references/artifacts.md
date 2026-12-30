@@ -25,8 +25,10 @@ For plans, reviews, reports, screenshots and prototypes, publish by default unle
 ## Source and recovery
 
 - With authorization, publish in the Session that owns the file. Use a relative
-  path such as `studio/mobile.html` on its current Runner. The base is the CLI
-  cwd or the default Bot workspace. A shell `cd` does not change it. Check the
+  path such as `studio/mobile.html` on its current Runner. Use the same root as
+  `runner_read` without `runnerId` (Session CLI cwd or default Bot workspace).
+  If the CLI runs on a different Runner, ignore its temporary host directory.
+  A shell `cd` does not change the root. Check the
   source before you publish a regular file of at most 20 MiB. Do not guess a
   basename, search other Runners or copy the file into a repository for delivery.
 - Hand off the ID, fixed Version and URL. The recipient can use `artifact_get`

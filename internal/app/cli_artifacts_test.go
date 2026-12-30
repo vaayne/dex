@@ -22,9 +22,12 @@ func TestUserEditsAnArtifactInTheWorkdirOfACLISession(t *testing.T) {
 	turn := d.send(t, id, "first")
 	client := connectCLIMCP(t, awaitCLIMCP(t, workdir))
 
+	if prompt := cliSystemPrompt(t, workdir); !strings.Contains(prompt, "artifact_publish uses the Session CLI cwd.") {
+		t.Error("missing custom artifact root before first call")
+	}
 	search := callCLIMeta(t, client, "tool_search", map[string]any{"query": "artifact_publish", "limit": 1})
 	hint := cliMCPText(t, search)
-	for _, want := range []string{"current Runner", "CLI cwd", "Bot workspace", "20 MiB", "studio/mobile.html", "artifact_list"} {
+	for _, want := range []string{"source Session", "runner_read without runnerId", "current Runner", "CLI cwd", "Bot workspace", "20 MiB", "studio/mobile.html", "artifact_list"} {
 		if !strings.Contains(hint, want) || strings.Contains(hint, workdir) {
 			t.Fatalf("publish guidance missing %q or disclosed cwd: %s", want, hint)
 		}
