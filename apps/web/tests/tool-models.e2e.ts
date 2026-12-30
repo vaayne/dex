@@ -59,6 +59,15 @@ test("the owner can clear an image model without changing transcription", async 
 
     expect(data.filter((m) => m.selected && !m.inherited).map((m) => m.slot)).toEqual(["transcription"]);
 
+    const choices = data.filter((m) => m.slot === "transcription");
+
+    const selected = choices.findIndex(
+      (m) => m.provider === path.providerId && m.modelId === "gpt-4o-mini-transcribe",
+    );
+
+    expect(selected).toBeGreaterThanOrEqual(0);
+    await expect(transcription).toHaveValue(String(selected));
+
     await setToolModel({
       client,
       path: { botId: "default" },
