@@ -1,5 +1,6 @@
 import { playHaptic } from "../lib/native-host";
-import { WorkdirDialog } from "./workdir";
+import { runnerName, WorkdirDialog } from "./workdir";
+import { ProjectSelect } from "./project-nav";
 import { useBotId } from "../lib/bot-scope";
 import { useEffect, useId, useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -9,6 +10,8 @@ import {
   getNotificationTargetsOptions,
   getBotOptions,
   listAutomationTargetsOptions,
+  listProjectsOptions,
+  listBotRunnersOptions,
   updateAutomationMutation,
 } from "../api/generated/@tanstack/react-query.gen";
 import { previewSchedule } from "../api/generated/sdk.gen";
@@ -35,16 +38,19 @@ function localDateTime(at: number) {
 
 export function AutomationDialog({
   existing,
+  initialProject,
   botId: botIdProp,
   selectableBots,
   onClose,
 }: {
+  initialProject?: string;
   existing?: Automation;
   botId?: string;
   selectableBots?: Bot[];
   onClose: () => void;
 }) {
   const contextBotId = useBotId();
+  const [projectId, setProjectId] = useState(existing ? existing.projectId : initialProject);
 
   const [selectedBotId, setSelectedBotId] = useState(
     existing?.botId || botIdProp || selectableBots?.[0]?.id || contextBotId,
@@ -54,8 +60,13 @@ export function AutomationDialog({
   const formId = useId();
   const browserZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
   const [name, setName] = useState(existing?.name ?? "");
-  const [cwd, setCwd] = useState(existing?.cwd ?? "");
-  const [runnerId, setRunnerId] = useState(existing?.runnerId ?? "");
+
+  const [{ cwd, runnerId, expectedEffectiveRunnerId }, setLocation] = useState({
+    cwd: existing?.cwd ?? "",
+    runnerId: existing?.runnerId ?? "",
+    expectedEffectiveRunnerId: "",
+  });
+
   const [prompt, setPrompt] = useState(existing?.prompt ?? "");
   const [kind, setKind] = useState<Schedule["kind"]>(existing?.schedule.kind ?? "daily");
   const [minutes, setMinutes] = useState(existing?.schedule.minutes ?? 30);
@@ -76,13 +87,22 @@ export function AutomationDialog({
   const targets = useQuery(getNotificationTargetsOptions({ path: { botId } }));
   const bound = session === "session";
 
+  const projects = useQuery({ ...listProjectsOptions(), enabled: !!projectId });
+  const project = projects.data?.projects.find((item) => item.id === projectId);
+  const projectWorkdir = project?.workdir;
+  const runners = useQuery({ ...listBotRunnersOptions({ path: { botId } }), enabled: !bound });
+  const defaultRunner = projectWorkdir?.runnerId || "local";
+  const effectiveRunner = runnerId || expectedEffectiveRunnerId || defaultRunner;
+  const effectivePath = cwd || (!runnerId && projectWorkdir?.path) || "Bot workspace";
+  const locationReady = !projectId || !!project;
+
   const sessions = useQuery({
     ...listAutomationTargetsOptions({ path: { botId } }),
     enabled: bound,
     staleTime: 0,
   });
 
-  const targetsForRoutine = sessions.data?.targets ?? [];
+  const targetsForRoutine = sessions.data?.targets.filter((target) => target.projectId === projectId) ?? [];
   const validTarget = !bound || targetsForRoutine.some((target) => target.id === targetId);
   const [editingLocation, setEditingLocation] = useState(false);
   const owner = useQuery({ ...getBotOptions({ path: { botId } }), enabled: !bound });
@@ -182,10 +202,12 @@ export function AutomationDialog({
           if (!validSchedule || !validTarget || pending) return;
 
           const body = {
+            projectId,
             name: name.trim(),
             prompt: prompt.trim(),
             cwd: bound ? undefined : cwd.trim(),
             runnerId: bound ? undefined : runnerId,
+            expectedEffectiveRunnerId: bound ? undefined : expectedEffectiveRunnerId || undefined,
             targetSessionId: bound ? targetId : undefined,
             schedule,
             timeZone,
@@ -209,8 +231,7 @@ export function AutomationDialog({
                   value={botId}
                   onChange={(e) => {
                     setSelectedBotId(e.target.value);
-                    setRunnerId("");
-                    setCwd("");
+                    setLocation({ runnerId: "", cwd: "", expectedEffectiveRunnerId: "" });
                     setTargetId(0);
                     setNotification("default");
                   }}
@@ -225,6 +246,15 @@ export function AutomationDialog({
               )}
             </Field>
           ) : null}
+          <ProjectSelect
+            disabled={!!existing || !!initialProject}
+            value={projectId}
+            onChange={(value) => {
+              setProjectId(value);
+              setLocation({ runnerId: "", cwd: "", expectedEffectiveRunnerId: "" });
+              setTargetId(0);
+            }}
+          />
           <Field label="Name">
             {({ id }) => (
               <Input
@@ -255,23 +285,30 @@ export function AutomationDialog({
                 type="button"
                 className="w-full justify-start"
                 variant="outline"
-                disabled={!owner.data}
+                disabled={!owner.data || !locationReady}
                 aria-label="Automation location"
                 onClick={() => setEditingLocation(true)}
               >
                 <span className="truncate">
-                  {runnerId || "Local"} · {cwd || "Bot workspace"}
+                  {locationReady
+                    ? `${runnerName(effectiveRunner, runners.data?.runners ?? [])} · ${effectivePath}`
+                    : "Project location unavailable"}
                 </span>
               </Button>
-              {editingLocation && owner.data ? (
+              {editingLocation && owner.data && locationReady ? (
                 <WorkdirDialog
+                  key={projectWorkdir?.runnerId}
                   mode="automation"
+                  projectWorkdir={projectWorkdir}
                   providerId={owner.data.provider}
                   botId={botId}
-                  workdir={{ runnerId, path: cwd }}
+                  workdir={{ runnerId, path: !runnerId && effectiveRunner !== defaultRunner ? "" : cwd }}
                   onSave={async (next) => {
-                    setRunnerId(next.runnerId);
-                    setCwd(next.path);
+                    setLocation({
+                      runnerId: next.runnerId,
+                      cwd: next.path,
+                      expectedEffectiveRunnerId: !next.runnerId && next.path ? defaultRunner : "",
+                    });
                   }}
                   onClose={() => setEditingLocation(false)}
                 />

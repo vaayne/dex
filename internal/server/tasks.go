@@ -16,7 +16,7 @@ import (
 func (h *handler) ListTasks(ctx context.Context, req api.ListTasksRequestObject) (api.ListTasksResponseObject, error) {
 	p := req.Params
 	rows, err := h.Tasks.ListTasks(ctx, tasksvc.Filter{
-		Keys: deref(p.Keys), BotID: deref(p.BotId), Status: stringValue(p.Status), Source: deref(p.Source),
+		ProjectID: deref(p.ProjectId), Keys: deref(p.Keys), BotID: deref(p.BotId), Status: stringValue(p.Status), Source: deref(p.Source),
 		IncludeClosed: p.IncludeClosed != nil && *p.IncludeClosed, Blocked: p.Blocked, InReview: p.InReview,
 	})
 	if err != nil {
@@ -35,7 +35,7 @@ func (h *handler) CreateTask(ctx context.Context, req api.CreateTaskRequestObjec
 		return nil, errInvalid
 	}
 	row, err := h.Tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{
-		AssigneeBotID: b.AssigneeBotId, Title: b.Title, Status: stringValue(b.Status), Note: deref(b.Note),
+		ProjectID: deref(b.ProjectId), AssigneeBotID: b.AssigneeBotId, Title: b.Title, Status: stringValue(b.Status), Note: deref(b.Note),
 		AcceptanceCriteria: deref(b.AcceptanceCriteria),
 	})
 	if err != nil {

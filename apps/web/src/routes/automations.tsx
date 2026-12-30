@@ -1,3 +1,4 @@
+import { ProjectTabs, ProjectSelect } from "../components/project-nav";
 import { playHaptic } from "../lib/native-host";
 import { useBotSettings, useBotId } from "../lib/bot-scope";
 import { useState } from "react";
@@ -85,6 +86,7 @@ function useAutomationUpdate(automation: Automation) {
       update.mutate({
         path: { botId, automationId: automation.id },
         body: {
+          projectId: automation.projectId,
           name: automation.name,
           prompt: automation.prompt,
           schedule: automation.schedule,
@@ -125,23 +127,36 @@ function EnabledSwitch({ automation }: { automation: Automation }) {
 }
 
 export function AutomationsPage({
+  project,
+  onProjectChange,
   botFilter,
   onBotFilterChange,
 }: {
+  project?: string;
+  onProjectChange?: (project?: string) => void;
   botFilter?: string;
   onBotFilterChange?: (bot?: string) => void;
 }) {
   return (
     <FramedPage headerTitle="Automations" title="Automations">
-      <AutomationsSection botFilter={botFilter} onBotFilterChange={onBotFilterChange} />
+      <AutomationsSection
+        project={project}
+        onProjectChange={onProjectChange}
+        botFilter={botFilter}
+        onBotFilterChange={onBotFilterChange}
+      />
     </FramedPage>
   );
 }
 
 function AutomationsSection({
+  project,
+  onProjectChange,
   botFilter,
   onBotFilterChange,
 }: {
+  project?: string;
+  onProjectChange?: (project?: string) => void;
   botFilter?: string;
   onBotFilterChange?: (bot?: string) => void;
 }) {
@@ -150,7 +165,7 @@ function AutomationsSection({
   const activeBot = botFilter ? botList.find((b) => b.id === botFilter) : undefined;
 
   const automations = useQuery({
-    ...listAllAutomationsOptions({ query: botFilter ? { botId: botFilter } : undefined }),
+    ...listAllAutomationsOptions({ query: { botId: botFilter, projectId: project } }),
     refetchInterval: 10_000,
   });
 
@@ -167,6 +182,12 @@ function AutomationsSection({
 
   return (
     <>
+      <ProjectTabs project={project} bot={botFilter} />
+      {onProjectChange ? (
+        <div className="mb-3">
+          <ProjectSelect filter value={project} onChange={onProjectChange} />
+        </div>
+      ) : null}
       {botList.length > 1 && onBotFilterChange ? (
         <div
           role="group"
@@ -276,6 +297,7 @@ function AutomationsSection({
 
       {create ? (
         <AutomationDialog
+          initialProject={project === "none" ? undefined : project}
           botId={defaultCreateBotId}
           selectableBots={activeBot ? undefined : botList}
           onClose={() => setCreate(false)}

@@ -37,8 +37,7 @@ func TestUserDeletedBotRejectsLateChannelInput(t *testing.T) {
 	}
 }
 
-// The scheduler read a due routine, then the owner deleted the idle bot. The routine did not
-// change, so the snapshot check passes; the deletion check must stop the run.
+// The scheduler can hold a snapshot after the owner removes the routine and then the bot.
 func TestUserDeletedBotRejectsSchedulerSnapshot(t *testing.T) {
 	t.Parallel()
 	r := startNative(t, "echo")
@@ -46,8 +45,21 @@ func TestUserDeletedBotRejectsSchedulerSnapshot(t *testing.T) {
 	if _, err := r.conn.ExecContext(t.Context(), `INSERT INTO automations(id,bot_id,name,prompt,schedule,time_zone,session,enabled,next_due_at,created_at,updated_at) VALUES('auto','bot','Check','late scheduled input','{"kind":"once","at":1}','UTC','new',1,1,?,?)`, now, now); err != nil {
 		t.Fatal(err)
 	}
-	snapshot, err := r.q.GetAutomation(t.Context(), sqlc.GetAutomationParams{ID: "auto", BotID: "bot"})
+	key := sqlc.GetAutomationParams{ID: "auto", BotID: "bot"}
+	snapshot, err := r.q.GetAutomation(t.Context(), key)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := dbtest.DeleteBot(t.Context(), r.conn, "bot"); !errors.Is(err, db.ErrBotBusy) {
+		t.Fatalf("err = %v, want ErrBotBusy", err)
+	}
+	if _, err := r.q.GetBot(t.Context(), snapshot.BotID); err != nil {
+		t.Fatalf("bot missing after blocked deletion: %v", err)
+	}
+	if got, err := r.q.GetAutomation(t.Context(), key); err != nil || got != snapshot {
+		t.Fatalf("automation changed after blocked deletion: got %+v, want %+v, err=%v", got, snapshot, err)
+	}
+	if err := r.q.DeleteAutomation(t.Context(), sqlc.DeleteAutomationParams{ID: snapshot.ID, BotID: snapshot.BotID}); err != nil {
 		t.Fatal(err)
 	}
 	if err := dbtest.DeleteBot(t.Context(), r.conn, "bot"); err != nil {

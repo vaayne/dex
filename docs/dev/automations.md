@@ -34,8 +34,14 @@ in `automation_runs.session_id`, either reused or fresh per run), or to a saved
 existing session, and moves `next_due_at` past now. The message uses normal
 durable delivery.
 
+The Bot and optional Project stay fixed. The create tool takes the Project
+from the calling Session. An HTTP update must repeat the saved `projectId`
+if the schedule has one. Each run keeps its link to the schedule, even when
+Dex skips the run before it creates a Session. Tasks and Artifacts take the
+Project from the run Session.
+
 In `session` mode, the Automation stores the ID of an eligible non-Automation Session
-of its own Bot, including a child Session. Deleting the Session clears the reference. Both a save and the input writer
+of its own Bot and Project, including a child Session. Both can also have no Project. Deleting the Session clears the reference. Both a save and the input writer
 validate the target. A missing or ineligible target skips the run with a reason.
 An Automation does not create or fall back to another session. Its prompt queues as
 a follow-up if the session is busy. Only a pending input of the same Automation
@@ -44,8 +50,14 @@ counts as overlap across all modes. Stop and Clear work on the session as usual.
 A bound schedule always uses the target Session's Runner and directory at
 run time. Dex discards any independent location fields in this mode.
 
-For `new` and `reuse`, the API uses Local when `runnerId` is empty or absent.
-An empty `cwd` selects the Bot workspace on that Runner. The
+For `new` and `reuse`, omit both `runnerId` and `cwd` to inherit the Project
+workdir at dispatch. If the Project has no workdir, Dex uses Local.
+If you set only `cwd`, Dex saves the Runner that checked the directory on
+creation or update. A later change to the Project cannot move that path.
+The Web form sends the inherited Runner as `expectedEffectiveRunnerId` when
+you select a directory. If that Runner changed, Dex returns `409` before it
+checks the path. This check does not grant permission to select Outbound.
+An explicit Runner with an empty `cwd` selects its Bot workspace. The
 `automation_create` tool copies the calling Session's saved location when
 both fields are absent. This includes a saved Outbound location after migration.
 To inherit Outbound, omit both fields. Neither the tool nor the API accepts

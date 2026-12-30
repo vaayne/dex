@@ -1,14 +1,18 @@
 package app_test
 
 import (
+	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/dbtest"
 )
 
-func TestUserFindsTasksAcrossBotsUntilTheirBotIsDeleted(t *testing.T) {
+func TestUserCannotDeleteBotWithAssignedTasks(t *testing.T) {
 	t.Parallel()
 	// Given a Task that belongs to a second bot.
 	d := startDex(t, t.TempDir(), "")
@@ -19,7 +23,7 @@ func TestUserFindsTasksAcrossBotsUntilTheirBotIsDeleted(t *testing.T) {
 	path := tasks + "/" + task.Key
 
 	// When the Owner reads the global list, the new Task is visible.
-	// When the Owner deletes its Bot, the Task leaves the list.
+	// Deletion must identify the Task that blocks it.
 	visible := func() bool {
 		var list api.TaskList
 		d.must(t, http.MethodGet, "/api/tasks?includeClosed=true", nil, &list)
@@ -30,9 +34,8 @@ func TestUserFindsTasksAcrossBotsUntilTheirBotIsDeleted(t *testing.T) {
 	if detail.Task.Status != api.TaskStatusReady || detail.Task.AssigneeBotId != coder.ID || len(detail.Entries) != 1 || !visible() {
 		t.Fatalf("expected a ready Task of the second Bot, got %+v", detail)
 	}
-	deleteCoder(t, d)
-	if visible() {
-		t.Fatal("the Task list still shows the Task of the deleted Bot")
+	err := dbtest.DeleteBot(t.Context(), sessionDB(t, d), coder.ID)
+	if !errors.Is(err, db.ErrBotBusy) || !strings.Contains(err.Error(), task.Key) || !visible() {
+		t.Fatalf("delete with dependent Task: %v", err)
 	}
-	d.must(t, http.MethodGet, path, nil, nil, http.StatusNotFound)
 }

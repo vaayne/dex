@@ -45,6 +45,7 @@ type ArtifactGetArgs struct {
 
 // ArtifactSummary is one Artifact with its latest Version and the Bot and Session that published it.
 type ArtifactSummary struct {
+	ProjectID string    `json:"projectId,omitempty"`
 	ID        string    `json:"id"`
 	Name      string    `json:"name"`
 	Version   int       `json:"version"`
@@ -106,7 +107,7 @@ func (s *Service) ToolArtifactPublish(ctx context.Context, r engine.TaskContext,
 	if err != nil {
 		return artifact.Published{}, err
 	}
-	return s.artifacts.Publish(ctx, r, conv.ID, artifact.PublishArgs(a))
+	return s.artifacts.Publish(ctx, r, conv.ID, artifact.PublishArgs{Path: a.Path, ArtifactID: a.ArtifactID, ProjectID: conv.ProjectID.String})
 }
 
 // ToolArtifactList finds Artifacts of all Bots, the most recent first.
@@ -126,7 +127,7 @@ func (s *Service) ToolArtifactList(ctx context.Context, r engine.TaskContext, a 
 	for _, row := range rows {
 		v := row.Latest()
 		out = append(out, ArtifactSummary{
-			ID: row.ID, Name: row.Name, Version: v.Number, FileName: v.FileName, MimeType: v.MimeType, Size: v.Size,
+			ProjectID: row.ProjectID, ID: row.ID, Name: row.Name, Version: v.Number, FileName: v.FileName, MimeType: v.MimeType, Size: v.Size,
 			BotID: v.BotID, SessionID: v.SessionID, URL: artifact.VersionURL(row.ID, v.Number), UpdatedAt: v.CreatedAt,
 		})
 	}

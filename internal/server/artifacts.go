@@ -29,13 +29,13 @@ var inlineByExtension = map[string]string{
 func artifactModel(a artifact.Artifact) api.Artifact {
 	v := a.Latest()
 	return api.Artifact{
-		Id: a.ID, Name: a.Name, Version: v.Number, Url: artifact.VersionURL(a.ID, v.Number), Size: v.Size, FileName: v.FileName,
+		ProjectId: optional(a.ProjectID), Id: a.ID, Name: a.Name, Version: v.Number, Url: artifact.VersionURL(a.ID, v.Number), Size: v.Size, FileName: v.FileName,
 		MimeType: v.MimeType, BotId: v.BotID, SessionId: v.SessionID, CreatedAt: a.CreatedAt(), ModifiedAt: v.CreatedAt,
 	}
 }
 
 func (h *handler) ListArtifacts(ctx context.Context, req api.ListArtifactsRequestObject) (api.ListArtifactsResponseObject, error) {
-	var filter artifact.Filter
+	filter := artifact.Filter{ProjectID: deref(req.Params.ProjectId)}
 	if req.Params.BotId != nil {
 		filter.BotID = *req.Params.BotId
 	}

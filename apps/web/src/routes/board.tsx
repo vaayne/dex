@@ -1,3 +1,4 @@
+import { ProjectTabs, ProjectSelect } from "../components/project-nav";
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -30,16 +31,15 @@ import {
 } from "../lib/tasks";
 import { cn } from "../lib/utils";
 
-type BoardSearchPatch = {
-  bot?: string;
-  q?: string;
-};
+type BoardSearchPatch = { project?: string; bot?: string; q?: string };
 
 export function BoardPage({
+  project,
   initialBot,
   initialQuery,
   onSearchChange,
 }: {
+  project?: string;
   initialBot?: string;
   initialQuery?: string;
   onSearchChange?: (patch: BoardSearchPatch) => void;
@@ -113,10 +113,12 @@ export function BoardPage({
 
   const summary = useQuery(boardAttentionOptions());
   const held = useQuery(heldEventsOptions());
-  const tasks = useQuery(listTasksOptions({ query: { includeClosed: true } }));
 
-  const allWorkspaceTasks = tasks.data?.tasks ?? [];
-  const botTasks = bot ? allWorkspaceTasks.filter((item) => item.assigneeBotId === bot) : allWorkspaceTasks;
+  const tasks = useQuery(
+    listTasksOptions({ query: { includeClosed: true, projectId: project, botId: bot } }),
+  );
+
+  const botTasks = tasks.data?.tasks ?? [];
 
   const filteredTasks = term
     ? botTasks.filter((item) => {
@@ -128,7 +130,7 @@ export function BoardPage({
       })
     : botTasks;
 
-  const rawItems = attentionItems(summary.data, held.data, bot);
+  const rawItems = attentionItems(project ? undefined : summary.data, project ? undefined : held.data, bot);
 
   const items = term
     ? {
@@ -205,6 +207,7 @@ export function BoardPage({
   return (
     <MainPane headerTitle={phone ? "Board" : null}>
       <div className="mx-auto w-full max-w-[816px] space-y-5 px-4 py-5 sm:px-6 sm:py-6">
+        <ProjectTabs project={project} bot={bot} />
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <h1
             id="page-title"
@@ -214,6 +217,7 @@ export function BoardPage({
             Board
           </h1>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <ProjectSelect filter value={project} onChange={(next) => onSearchChange?.({ project: next })} />
             <select
               aria-label="Filter Board by Bot"
               className={cn(fieldClass, "h-9 min-w-0 px-2.5 text-sm sm:w-44 max-sm:h-11 pointer-coarse:h-11")}
@@ -302,6 +306,7 @@ export function BoardPage({
 
         <div className="min-w-0 space-y-5">
           <QuickAddTask
+            projectId={project === "none" ? undefined : project}
             key={`quick-add:${bot ?? "all"}`}
             bot={bot}
             bots={bots}

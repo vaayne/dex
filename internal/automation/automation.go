@@ -8,6 +8,7 @@
 package automation
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json/v2"
@@ -41,6 +42,7 @@ var ErrNotFound = errors.New("automation not found")
 
 // Input is what the user sets.
 type Input struct {
+	ProjectID       string        `json:"projectId,omitempty"`
 	Notification    *Notification `json:"notification,omitempty"`
 	Cwd             string        `json:"cwd"`
 	Name            string        `json:"name"`
@@ -50,13 +52,14 @@ type Input struct {
 	Session         string        `json:"session"` // new, reuse, or session
 	TargetSessionID int64         `json:"targetSessionId,omitzero"`
 	Enabled         bool          `json:"enabled"`
-	// An empty selection runs locally. Bound schedules use their target Session.
+	// An empty selection inherits the Project workdir or uses Local. Bound schedules use their target Session.
 	RunnerID string `json:"runnerId"`
+	// The directory picker supplies a precondition, never a Runner selection.
+	ExpectedEffectiveRunnerID string `json:"expectedEffectiveRunnerId,omitempty"`
 }
 
 // Automation is an automation with its next times and its last run.
 type Automation struct {
-	ProjectID string `json:"projectId,omitempty"`
 	Input
 	ID        string  `json:"id"`
 	BotID     string  `json:"botId"`
@@ -143,7 +146,7 @@ func clean(in Input) (Input, *time.Location, error) {
 		if in.TargetSessionID != 0 {
 			return in, nil, invalid("only session mode accepts a target session")
 		}
-		// Create and Update check the path on the Runner, see project.
+		// Create and Update check the path on the Runner, see checkedLocation.
 		in.Cwd = strings.TrimSpace(in.Cwd)
 	default:
 		return in, nil, invalid("the session must be new, reuse, or session")
@@ -207,10 +210,20 @@ func millis(times []time.Time) []int64 {
 }
 
 func (s *Service) checkTarget(ctx context.Context, botID string, in Input) error {
+	if err := db.RequireBotExists(ctx, s.q, botID); err != nil {
+		return err
+	}
+	if in.ProjectID != "" {
+		if _, err := s.q.GetProject(ctx, in.ProjectID); errors.Is(err, sql.ErrNoRows) {
+			return invalid("unknown project")
+		} else if err != nil {
+			return err
+		}
+	}
 	if in.Session != "session" {
 		return nil
 	}
-	_, err := session.AutomationTarget(ctx, s.q, botID, targetID(in))
+	_, err := session.AutomationTarget(ctx, s.q, botID, sql.NullString{String: in.ProjectID, Valid: in.ProjectID != ""}, targetID(in))
 	if errors.Is(err, session.ErrAutomationTarget) {
 		return invalid(err.Error())
 	}
@@ -238,12 +251,12 @@ func (s *Service) create(ctx context.Context, botID string, in Input, inheritedR
 	if in.RunnerID, err = s.checkRunner(ctx, in.RunnerID, inheritedRunnerID); err != nil {
 		return Automation{}, err
 	}
-	if in.Cwd, err = s.project(ctx, botID, in, sqlc.Automation{}); err != nil {
+	if in.RunnerID, in.Cwd, err = s.checkedLocation(ctx, botID, in, sqlc.Automation{}); err != nil {
 		return Automation{}, err
 	}
 	now := s.now()
 	row := sqlc.Automation{
-		ID: uuid.NewV7().String(), BotID: botID, CreatedAt: now.UnixMilli(), UpdatedAt: now.UnixMilli(), NotificationRoute: "none",
+		ProjectID: sql.NullString{String: in.ProjectID, Valid: in.ProjectID != ""}, ID: uuid.NewV7().String(), BotID: botID, CreatedAt: now.UnixMilli(), UpdatedAt: now.UnixMilli(), NotificationRoute: "none",
 	}
 	if err := s.applyNotification(ctx, &row, in.Notification); err != nil {
 		return Automation{}, err
@@ -269,13 +282,16 @@ func (s *Service) Update(ctx context.Context, botID string, id string, in Input)
 	if err != nil {
 		return Automation{}, err
 	}
+	if row.ProjectID.String != in.ProjectID {
+		return Automation{}, invalid("cannot change the project")
+	}
 	if err := s.checkTarget(ctx, botID, in); err != nil {
 		return Automation{}, err
 	}
 	if in.RunnerID, err = s.checkRunner(ctx, in.RunnerID, row.RunnerID); err != nil {
 		return Automation{}, err
 	}
-	if in.Cwd, err = s.project(ctx, botID, in, row); err != nil {
+	if in.RunnerID, in.Cwd, err = s.checkedLocation(ctx, botID, in, row); err != nil {
 		return Automation{}, err
 	}
 	if err := s.applyNotification(ctx, &row, in.Notification); err != nil {
@@ -325,18 +341,29 @@ func (s *Service) checkRunner(ctx context.Context, id, current string) (string, 
 	return res.ID, nil
 }
 
-// project returns the cwd of in, checked on the Runner that runs the Automation. An empty
-// Runner ID selects Local. A saved cwd on the same Runner stays valid without a
-// check, so an offline Runner does not block an edit or a pause.
-func (s *Service) project(ctx context.Context, botID string, in Input, saved sqlc.Automation) (string, error) {
-	if in.Cwd == "" || (in.Cwd == saved.Cwd && in.RunnerID == saved.RunnerID) {
-		return in.Cwd, nil
+// An explicit directory belongs to the Runner that checked it. Only schedules
+// without a location override follow later changes to the Project workdir.
+func (s *Service) checkedLocation(ctx context.Context, botID string, in Input, saved sqlc.Automation) (string, string, error) {
+	if in.Cwd == "" {
+		return in.RunnerID, "", nil
 	}
-	cwd, err := s.resolveProject(ctx, botID, in.RunnerID, in.Cwd)
+	id, _, err := session.AutomationLocation(ctx, s.q, in.ProjectID, in.RunnerID, in.Cwd)
+	if err != nil {
+		return "", "", err
+	}
+	id = cmp.Or(id, runner.LocalID)
+	if in.ExpectedEffectiveRunnerID != "" && id != in.ExpectedEffectiveRunnerID {
+		return "", "", fmt.Errorf("%w: the Runner changed. Reopen the location and try again", engine.ErrBusy)
+	}
+	// An offline Runner must not block an edit of unrelated fields.
+	if in.Cwd == saved.Cwd && id == saved.RunnerID {
+		return id, in.Cwd, nil
+	}
+	cwd, err := s.resolveProject(ctx, botID, id, in.Cwd)
 	if errors.Is(err, runner.ErrInvalidPath) {
-		return "", fmt.Errorf("%w: %w", ErrInvalid, err)
+		return "", "", fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
-	return cwd, err
+	return id, cwd, err
 }
 
 func (s *Service) applyNotification(ctx context.Context, row *sqlc.Automation, n *Notification) error {
@@ -432,25 +459,12 @@ func (s *Service) ListTargetCandidates(ctx context.Context, botID string) ([]sql
 
 // List returns all automations, oldest first.
 func (s *Service) List(ctx context.Context, botID string) ([]Automation, error) {
-	rows, err := s.q.ListAutomations(ctx, botID)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]Automation, len(rows))
-	for i, row := range rows {
-		if out[i], err = s.view(ctx, row); err != nil {
-			return nil, err
-		}
-	}
-	return out, nil
+	return s.ListAll(ctx, botID, "")
 }
 
 // ListAll returns automations across all active bots, or for botID when non-empty, oldest first.
-func (s *Service) ListAll(ctx context.Context, botID string) ([]Automation, error) {
-	if botID != "" {
-		return s.List(ctx, botID)
-	}
-	rows, err := s.q.ListAllAutomations(ctx)
+func (s *Service) ListAll(ctx context.Context, botID, projectID string) ([]Automation, error) {
+	rows, err := s.q.ListAllAutomations(ctx, sqlc.ListAllAutomationsParams{BotFilter: botID, ProjectFilter: projectID})
 	if err != nil {
 		return nil, err
 	}
@@ -466,8 +480,8 @@ func (s *Service) ListAll(ctx context.Context, botID string) ([]Automation, erro
 func (s *Service) view(ctx context.Context, row sqlc.Automation) (Automation, error) {
 	a := Automation{
 		Notification: &Notification{Mode: row.NotificationRoute, TargetID: row.NotificationTarget.String},
-		Cwd:          row.Cwd, Name: row.Name, Prompt: row.Prompt, TimeZone: row.TimeZone, Session: row.Session, Enabled: row.Enabled == 1, RunnerID: row.RunnerID, TargetSessionID: row.TargetSessionID.Int64,
-		ProjectID: row.ProjectID.String, ID: row.ID, BotID: row.BotID, NextRuns: []int64{}, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
+		ProjectID:    row.ProjectID.String, Cwd: row.Cwd, Name: row.Name, Prompt: row.Prompt, TimeZone: row.TimeZone, Session: row.Session, Enabled: row.Enabled == 1, RunnerID: row.RunnerID, TargetSessionID: row.TargetSessionID.Int64,
+		ID: row.ID, BotID: row.BotID, NextRuns: []int64{}, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
 	}
 	if err := json.Unmarshal([]byte(row.Schedule), &a.Schedule); err != nil {
 		return a, fmt.Errorf("automation %s: %w", row.ID, err)

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/vaayne/dex/internal/db/sqlc"
@@ -55,6 +56,13 @@ func CheckDeleteBot(ctx context.Context, q *sqlc.Queries, id string) error {
 	}
 	if err := RequireBotExists(ctx, q, id); err != nil {
 		return err
+	}
+	work, err := q.BotWorkDependencies(ctx, id)
+	if err != nil {
+		return err
+	}
+	if len(work) > 0 {
+		return fmt.Errorf("%w: %s", ErrBotBusy, strings.Join(work, ", "))
 	}
 	busy, err := q.BotDeleteBusy(ctx, id)
 	if err == nil && busy {
@@ -169,10 +177,10 @@ func DeleteBotData(ctx context.Context, tx *sql.Tx, opts DeleteBotOptions) (Dele
 	if err := dismissBotQuestions(ctx, tx, opts); err != nil {
 		return d, err
 	}
-	if err := detachBotTasks(ctx, tx, id, now); err != nil {
-		return d, err
-	}
-	if err := removeBotTasks(ctx, tx, id); err != nil {
+	if err := execDeleteStatements(ctx, tx, id,
+		`DELETE FROM task_sessions WHERE session_id IN `+botSessions,
+		`DELETE FROM task_inputs WHERE submission_id IN `+botSubmissions,
+	); err != nil {
 		return d, err
 	}
 	if err := removeBotVaultEntries(ctx, tx, q, d); err != nil {
@@ -192,7 +200,6 @@ func DeleteBotData(ctx context.Context, tx *sql.Tx, opts DeleteBotOptions) (Dele
 
 const botSessions = `(SELECT id FROM sessions WHERE bot_id = ?1)`
 const botSubmissions = `(SELECT id FROM submissions WHERE session_id IN ` + botSessions + `)`
-const botTasks = `(SELECT id FROM tasks WHERE assignee_bot_id = ?1)`
 
 func execDeleteStatements(ctx context.Context, tx *sql.Tx, id string, statements ...string) error {
 	for _, stmt := range statements {
@@ -217,53 +224,6 @@ func dismissBotQuestions(ctx context.Context, tx *sql.Tx, opts DeleteBotOptions)
 		WHERE action_bot_id = ?1 AND id <> ?2 AND status IN ('open', 'answered') AND session_id NOT IN `+botSessions,
 		opts.BotID, opts.ExcludeQuestionID, opts.Now.UnixMilli())
 	return err
-}
-
-func detachBotTasks(ctx context.Context, tx *sql.Tx, id string, now int64) error {
-	if err := execDeleteStatements(ctx, tx, id,
-		`DELETE FROM task_sessions WHERE session_id IN `+botSessions,
-	); err != nil {
-		return err
-	}
-	return filterDeletedTaskWakes(ctx, tx, id, now)
-}
-
-func filterDeletedTaskWakes(ctx context.Context, tx *sql.Tx, id string, now int64) error {
-	const deletedKeys = `(SELECT 'T-' || number FROM tasks WHERE assignee_bot_id = ?1)`
-	ids, err := collectDeleteRows[string](ctx, tx, `UPDATE submissions AS s SET content = json_set(content, '$.items', (
-		SELECT json_group_array(json(item.value)) FROM json_each(s.content, '$.items') item
-		WHERE item.value ->> 'taskKey' NOT IN `+deletedKeys+`
-	)) WHERE s.session_id NOT IN `+botSessions+` AND s.source = 'task' AND s.status = 'pending' AND s.admitted_at IS NULL
-	AND EXISTS (SELECT 1 FROM json_each(s.content, '$.items') WHERE value ->> 'taskKey' IN `+deletedKeys+`)
-	RETURNING id`, id)
-	if err != nil {
-		return err
-	}
-	for _, submissionID := range ids {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM task_inputs WHERE submission_id = ?`, submissionID); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE submissions SET status = 'unanswered', reason = 'withdrawn', settled_at = ?2
-			WHERE id = ?1 AND json_array_length(content, '$.items') = 0`, submissionID, now); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO task_inputs (submission_id, task_id)
-			SELECT s.id, t.id FROM submissions s JOIN sessions c ON c.id = s.session_id
-			JOIN tasks t ON t.assignee_bot_id = c.bot_id AND 'T-' || t.number = s.content ->> '$.items[0].taskKey'
-			WHERE s.id = ? AND json_array_length(s.content, '$.items') = 1`, submissionID); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func removeBotTasks(ctx context.Context, tx *sql.Tx, id string) error {
-	return execDeleteStatements(ctx, tx, id,
-		`DELETE FROM task_inputs WHERE task_id IN `+botTasks+` OR submission_id IN `+botSubmissions,
-		`DELETE FROM task_sessions WHERE task_id IN `+botTasks,
-		`DELETE FROM task_objects WHERE task_id IN `+botTasks,
-		`DELETE FROM tasks WHERE assignee_bot_id = ?1`,
-	)
 }
 
 func removeBotVaultEntries(ctx context.Context, tx *sql.Tx, q *sqlc.Queries, d DeletedBot) error {
@@ -306,8 +266,6 @@ func removeBotRecords(ctx context.Context, tx *sql.Tx, id string) error {
 		`DELETE FROM telegram_callbacks WHERE bot_id = ?1`,
 		`DELETE FROM channel_webhook_queue WHERE bot_id = ?1`,
 		`DELETE FROM channel_commands WHERE bot_id = ?1`,
-		`DELETE FROM automation_runs WHERE automation_id IN (SELECT id FROM automations WHERE bot_id = ?1)`,
-		`DELETE FROM automations WHERE bot_id = ?1`,
 		`DELETE FROM question_messages WHERE bot_id = ?1 OR question_id IN (SELECT id FROM questions WHERE session_id IN `+botSessions+`)`,
 		`DELETE FROM questions WHERE session_id IN `+botSessions,
 		`DELETE FROM outbox_files WHERE bot_id = ?1`,

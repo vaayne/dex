@@ -1,3 +1,4 @@
+import { ProjectTabs, ProjectSelect } from "../components/project-nav";
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { linkOptions, Link, useNavigate } from "@tanstack/react-router";
@@ -124,6 +125,8 @@ export function ArtifactsPage({
   artifactId,
   versionNumber,
   sessionId,
+  project,
+  onProjectChange,
   botFilter,
   onSelectArtifact,
   onSelectVersion,
@@ -132,6 +135,8 @@ export function ArtifactsPage({
   artifactId?: string;
   versionNumber?: number;
   sessionId?: number;
+  project?: string;
+  onProjectChange?: (project?: string) => void;
   botFilter?: string;
   onSelectArtifact: (id?: string) => void;
   onSelectVersion: (version?: number) => void;
@@ -156,7 +161,12 @@ export function ArtifactsPage({
   const [editing, setEditing] = useState<ArtifactTarget>();
   const [name, setName] = useState("");
   const [confirm, setConfirm] = useState<ArtifactTarget>();
-  const list = useQuery({ ...listArtifactsOptions({ query: {} }), staleTime: 0 });
+
+  const list = useQuery({
+    ...listArtifactsOptions({ query: { projectId: project, botId: botFilter } }),
+    staleTime: 0,
+  });
+
   const botsQuery = useQuery(listBotsOptions());
   const bots = botsQuery.data?.bots ?? [];
   const isActiveBot = (id: string) => bots.some((bot) => bot.id === id);
@@ -173,8 +183,7 @@ export function ArtifactsPage({
     ),
   );
 
-  const byType = matching.filter((item) => typeFilter === "All" || fileType(item.fileName) === typeFilter);
-  const artifacts = byType.filter((item) => !botFilter || item.botId === botFilter);
+  const artifacts = matching.filter((item) => typeFilter === "All" || fileType(item.fileName) === typeFilter);
   // Explicit deep links can name older versions from a different Bot than the list row.
   const explicit = artifactId ? all.find((item) => item.id === artifactId) : undefined;
   const active = artifactId ? explicit : desktop && !previewDismissed ? artifacts[0] : undefined;
@@ -441,6 +450,7 @@ export function ArtifactsPage({
 
   return (
     <MainPane headerTitle="Artifacts">
+      <ProjectTabs project={project} bot={botFilter} />
       <div ref={listRef} className="flex h-full min-h-0">
         <aside
           aria-label="Artifacts"
@@ -450,6 +460,7 @@ export function ArtifactsPage({
           )}
         >
           <div className="space-y-2 border-b border-border p-3">
+            {onProjectChange ? <ProjectSelect filter value={project} onChange={onProjectChange} /> : null}
             <Input
               ref={searchRef}
               type="search"
@@ -467,10 +478,10 @@ export function ArtifactsPage({
                   value={botFilter ?? ""}
                   onChange={(event) => onBotFilterChange(event.currentTarget.value || undefined)}
                 >
-                  <option value="">All bots ({byType.length})</option>
+                  <option value="">All bots</option>
                   {bots.map((bot) => (
                     <option key={bot.id} value={bot.id}>
-                      {bot.name} ({byType.filter((item) => item.botId === bot.id).length})
+                      {bot.name}
                     </option>
                   ))}
                 </Select>

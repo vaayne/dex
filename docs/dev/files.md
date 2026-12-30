@@ -11,11 +11,17 @@ to a Bot. [`internal/artifact`](../../internal/artifact/store.go) owns the layou
 under `<data dir>/artifacts/`:
 
 ```text
-<artifact UUIDv7>/artifact.json        name, legacy name
+<artifact UUIDv7>/artifact.json        name, legacy name, optional projectId
 <artifact UUIDv7>/<n>/meta.json        file name, size, type, Bot, Session, request, source path, time
 <artifact UUIDv7>/<n>/file/<name>      the bytes
 .staging/                              unfinished changes
 ```
+
+The first publisher's Session sets the Project. Older manifests have no Project.
+To add a Version by ID or by path, the Session must have the same Project,
+including no Project. A rename keeps this value. A Bot filter matches any
+Version publisher. Dex applies both filters before the result limit.
+The Project does not change read access.
 
 There is no database table. All access goes through one `os.Root` for that
 directory, so no path or symlink leaves it. A Version never changes after Dex

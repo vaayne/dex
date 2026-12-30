@@ -1226,11 +1226,19 @@ func (q *Queries) LatestDream(ctx context.Context, botID string) (LatestDreamRow
 }
 
 const listAllAutomations = `-- name: ListAllAutomations :many
-SELECT a.id, a.bot_id, a.name, a.prompt, a.schedule, a.time_zone, a.enabled, a.next_due_at, a.created_at, a.updated_at, a.cwd, a.notification_route, a.runner_id, a.session, a.target_session_id, a.notification_target, a.project_id FROM automations a JOIN bots b ON b.id = a.bot_id ORDER BY a.created_at, a.id
+SELECT a.id, a.bot_id, a.name, a.prompt, a.schedule, a.time_zone, a.enabled, a.next_due_at, a.created_at, a.updated_at, a.cwd, a.notification_route, a.runner_id, a.session, a.target_session_id, a.notification_target, a.project_id FROM automations a JOIN bots b ON b.id = a.bot_id
+WHERE (CAST(?1 AS TEXT) = '' OR a.bot_id = ?1)
+  AND (CAST(?2 AS TEXT) = '' OR (?2 = 'none' AND a.project_id IS NULL) OR a.project_id = ?2)
+ORDER BY a.created_at, a.id
 `
 
-func (q *Queries) ListAllAutomations(ctx context.Context) ([]Automation, error) {
-	rows, err := q.db.QueryContext(ctx, listAllAutomations)
+type ListAllAutomationsParams struct {
+	BotFilter     string `json:"bot_filter"`
+	ProjectFilter string `json:"project_filter"`
+}
+
+func (q *Queries) ListAllAutomations(ctx context.Context, arg ListAllAutomationsParams) ([]Automation, error) {
+	rows, err := q.db.QueryContext(ctx, listAllAutomations, arg.BotFilter, arg.ProjectFilter)
 	if err != nil {
 		return nil, err
 	}
@@ -1399,57 +1407,12 @@ func (q *Queries) ListAutomationTargetCandidates(ctx context.Context, botID stri
 	return items, nil
 }
 
-const listAutomations = `-- name: ListAutomations :many
-SELECT id, bot_id, name, prompt, schedule, time_zone, enabled, next_due_at, created_at, updated_at, cwd, notification_route, runner_id, session, target_session_id, notification_target, project_id FROM automations WHERE bot_id = ? ORDER BY created_at, id
-`
-
-func (q *Queries) ListAutomations(ctx context.Context, botID string) ([]Automation, error) {
-	rows, err := q.db.QueryContext(ctx, listAutomations, botID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []Automation{}
-	for rows.Next() {
-		var i Automation
-		if err := rows.Scan(
-			&i.ID,
-			&i.BotID,
-			&i.Name,
-			&i.Prompt,
-			&i.Schedule,
-			&i.TimeZone,
-			&i.Enabled,
-			&i.NextDueAt,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.Cwd,
-			&i.NotificationRoute,
-			&i.RunnerID,
-			&i.Session,
-			&i.TargetSessionID,
-			&i.NotificationTarget,
-			&i.ProjectID,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listBoardAutomations = `-- name: ListBoardAutomations :many
 SELECT a.id, a.bot_id, a.name, a.enabled, a.session, a.target_session_id,
     b.model_provider, b.model_id, b.fallback_provider, b.fallback_model_id,
     c.id AS target_id, c.model_provider AS target_provider, c.model_id AS target_model
 FROM automations a JOIN bots b ON b.id = a.bot_id
-LEFT JOIN sessions c ON c.id = a.target_session_id AND c.bot_id = a.bot_id
+LEFT JOIN sessions c ON c.id = a.target_session_id AND c.bot_id = a.bot_id AND c.project_id IS a.project_id
     AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
 ORDER BY b.created_at, b.id, a.created_at, a.id
 `

@@ -16,7 +16,6 @@ SELECT EXISTS(
       AND NOT EXISTS (SELECT 1 FROM task_sessions WHERE session_id = s.id)
       AND NOT EXISTS (SELECT 1 FROM tasks WHERE responsible_session_id = s.id)
       AND NOT EXISTS (SELECT 1 FROM automation_runs WHERE session_id = s.id)
-      AND NOT EXISTS (SELECT 1 FROM automations WHERE target_session_id = s.id)
 );
 
 -- name: CreateProjectMain :one

@@ -12,7 +12,7 @@ func (h *handler) ListAllAutomations(ctx context.Context, req api.ListAllAutomat
 	if req.Params.BotId != nil {
 		botFilter = *req.Params.BotId
 	}
-	list, err := h.Automations.ListAll(ctx, botFilter)
+	list, err := h.Automations.ListAll(ctx, botFilter, deref(req.Params.ProjectId))
 	if err != nil {
 		return nil, err
 	}
@@ -34,7 +34,7 @@ func (h *handler) ListAutomationTargets(ctx context.Context, _ api.ListAutomatio
 	}
 	targets := make([]api.AutomationTarget, 0, len(rows))
 	for _, row := range rows {
-		targets = append(targets, api.AutomationTarget{Id: row.ID, Title: row.Title, Main: row.ChannelKey == session.MainKey})
+		targets = append(targets, api.AutomationTarget{ProjectId: optional(row.ProjectID.String), Id: row.ID, Title: row.Title, Main: row.ChannelKey == session.MainKey})
 	}
 	return api.ListAutomationTargets200JSONResponse{Targets: targets}, nil
 }

@@ -11,12 +11,14 @@ import { Field, Input, Select } from "./form";
 import { Button } from "./ui/button";
 
 export function QuickAddTask({
+  projectId,
   bot,
   bots,
   selectionActive = false,
   withDialog = false,
   onCreated,
 }: {
+  projectId?: string;
   bot?: string;
   bots: Bot[];
   selectionActive?: boolean;
@@ -133,7 +135,7 @@ export function QuickAddTask({
 
   function submit(body: TaskCreate) {
     playHaptic("medium");
-    create.mutate(body);
+    create.mutate({ ...body, projectId });
   }
 }
 

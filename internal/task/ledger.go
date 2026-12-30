@@ -67,6 +67,7 @@ func (l *Ledger) record(ctx context.Context, actor Actor, task sqlc.Task, entry 
 }
 
 type CreateTaskParams struct {
+	ProjectID          string
 	AssigneeBotID      string
 	Title              string
 	AcceptanceCriteria string
@@ -97,6 +98,14 @@ func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams
 	case StatusReady, StatusInProgress:
 	default:
 		return sqlc.Task{}, ErrInvalid
+	}
+	if actor.kind == ActorOwner && p.ProjectID != "" {
+		if _, err := l.q.GetProject(ctx, p.ProjectID); errors.Is(err, sql.ErrNoRows) {
+			return sqlc.Task{}, ErrInvalid
+		} else if err != nil {
+			return sqlc.Task{}, err
+		}
+		actor.projectID = sql.NullString{String: p.ProjectID, Valid: true}
 	}
 	task, err := l.createProjection(ctx, sqlc.CreateTaskParams{
 		ID: uuid.NewV7().String(), BotID: p.AssigneeBotID, Title: p.Title, At: now, Status: p.Status,

@@ -53,7 +53,7 @@ func toolRun(r Run) ToolRun {
 }
 
 func toolView(a Automation) ToolInfo {
-	out := ToolInfo{Notification: a.Notification, ID: a.ID, Name: a.Name, Prompt: a.Prompt, Schedule: ToolSchedule(a.Schedule), TimeZone: a.TimeZone, Session: a.Session, TargetSessionID: a.TargetSessionID, Enabled: a.Enabled, Cwd: a.Cwd, RunnerID: a.RunnerID, NextRuns: a.NextRuns, CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt}
+	out := ToolInfo{ProjectID: a.ProjectID, Notification: a.Notification, ID: a.ID, Name: a.Name, Prompt: a.Prompt, Schedule: ToolSchedule(a.Schedule), TimeZone: a.TimeZone, Session: a.Session, TargetSessionID: a.TargetSessionID, Enabled: a.Enabled, Cwd: a.Cwd, RunnerID: a.RunnerID, NextRuns: a.NextRuns, CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt}
 	if a.LastRun != nil {
 		out.LastRun = new(toolRun(*a.LastRun))
 	}
@@ -116,7 +116,7 @@ func (s *ToolService) operation(ctx context.Context, q *sqlc.Queries, c engine.T
 	if !errors.Is(err, sql.ErrNoRows) {
 		return conv, false, err
 	}
-	if err := session.CheckToolWrite(ctx, q, conv, source); err != nil {
+	if err := session.CheckWorkWrite(ctx, q, conv, source); err != nil {
 		return conv, false, errors.Join(ErrInvalid, err)
 	}
 	return conv, false, nil
@@ -220,7 +220,7 @@ func (s *ToolService) Create(ctx context.Context, c engine.TaskContext, p ToolPa
 				patch.RunnerID = &resolved
 			}
 		}
-		in := Input{Enabled: true, Session: "new", Cwd: conv.Cwd, RunnerID: conv.RunnerID, Notification: &Notification{Mode: "default"}}
+		in := Input{ProjectID: conv.ProjectID.String, Enabled: true, Session: "new", Cwd: conv.Cwd, RunnerID: conv.RunnerID, Notification: &Notification{Mode: "default"}}
 		applyPatch(&in, patch)
 		return in
 	}
@@ -303,12 +303,15 @@ func (s *ToolService) prepareProject(ctx context.Context, botID string, in Input
 	}
 	in.RunnerID = resolved
 	in.Cwd = strings.TrimSpace(in.Cwd)
-	cwd, err := s.service.project(ctx, botID, in, saved)
+	effective, cwd, err := s.service.checkedLocation(ctx, botID, in, saved)
+	if err != nil {
+		return func(_ context.Context, _, _, _ string) (string, error) { return "", err }
+	}
 	return func(_ context.Context, _, runnerID, path string) (string, error) {
-		if runnerID != in.RunnerID || path != in.Cwd {
+		if runnerID != effective || path != in.Cwd {
 			return "", invalid("the Runner or project changed during the call; try again")
 		}
-		return cwd, err
+		return cwd, nil
 	}
 }
 
