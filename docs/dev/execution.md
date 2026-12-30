@@ -133,6 +133,26 @@ Run the [local example](../../harness/ai/audio_test.go) with
 `mise exec -- go test ./harness/ai -run ExampleProviderConfig_Transcribe`.
 It uses an isolated HTTP server and a single PCM sample.
 
+### Image operations
+
+Use the same OpenAI connection and directory feed as for audio.
+Select entries from `catalog.ImageModels(directoryID)` and copy the approved
+entries to `ProviderConfig.ModelConfigs`. The directory must declare type
+`image`, text input and image output. Image input also enables editing.
+For manual configuration, use `ai.ImageGeneration`, `ai.ImageEdit` or
+`ai.ImageGenerationAndEdit`. Chat image input alone enables neither operation.
+
+`GenerateImage` posts JSON to `/images/generations`. `EditImage` posts the prompt,
+model and one PNG file to `/images/edits`. Confirm permission before you send
+the image. Use a context deadline. Prompts can contain up to 32000 characters.
+The client accepts one inline `b64_json` PNG in a JSON response up to 24 MiB.
+Input and output PNGs must fit within 16 MiB and 4096 pixels per side.
+The client rejects URL-only replies and redirects. It never retries.
+If a request fails after transmission, check provider usage before you retry.
+
+Run the [local example](../../harness/ai/image_test.go) with
+`mise exec -- go test ./harness/ai -run ExampleProviderConfig_GenerateImage`.
+
 ### Chat conversion
 
 The three chat HTTP APIs in `harness/ai` use RelayKit v0.3.9. The harness maps

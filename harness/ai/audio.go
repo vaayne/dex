@@ -11,6 +11,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -27,6 +28,10 @@ const (
 // Chat models declare their own modalities.
 func (op Operation) Modalities() (input, output string) {
 	switch op {
+	case ImageGeneration:
+		return "text", "image"
+	case ImageEdit, ImageGenerationAndEdit:
+		return "image", "image"
 	case Transcription:
 		return "audio", "text"
 	case SpeechSynthesis:
@@ -39,11 +44,15 @@ func (op Operation) Modalities() (input, output string) {
 // AudioModels returns detached operation declarations for one directory provider.
 // Select only entries supported by the configured endpoint before using them in ModelConfigs.
 func (c *Catalog) AudioModels(provider string) map[string]ModelConfig {
+	return c.operationModels(provider, Transcription, SpeechSynthesis)
+}
+
+func (c *Catalog) operationModels(provider string, operations ...Operation) map[string]ModelConfig {
 	out := make(map[string]ModelConfig)
 	if c != nil {
 		if snap := c.snap.Load(); snap != nil {
 			for _, m := range snap.byProvider[provider] {
-				if m.Operation == Transcription || m.Operation == SpeechSynthesis {
+				if slices.Contains(operations, m.Operation) {
 					out[m.ModelID] = ModelConfig{Operation: m.Operation}
 				}
 			}
@@ -67,12 +76,6 @@ type Audio struct {
 // a 5xx response or an incomplete response body. Callers must not send it again automatically.
 var ErrAudioOutcomeUnknown = errors.New("speech provider outcome unknown")
 
-// audioUnknownError keeps the public message while matching ErrAudioOutcomeUnknown.
-type audioUnknownError string
-
-func (e audioUnknownError) Error() string        { return string(e) }
-func (e audioUnknownError) Is(target error) bool { return target == ErrAudioOutcomeUnknown }
-
 func (p ProviderConfig) checkAudio(model string, op Operation) error {
 	cfg := p.ModelConfigs[model]
 	if !p.SupportsSpeech() || strings.TrimSpace(model) == "" || cfg.Operation != op {
@@ -81,6 +84,10 @@ func (p ProviderConfig) checkAudio(model string, op Operation) error {
 	if err := ValidateModelConfig(cfg); err != nil {
 		return err
 	}
+	return p.validateMediaEndpoint()
+}
+
+func (p ProviderConfig) validateMediaEndpoint() error {
 	if err := p.ValidateCredentials(); err != nil {
 		return err
 	}
@@ -90,7 +97,7 @@ func (p ProviderConfig) checkAudio(model string, op Operation) error {
 	base, _ := url.Parse(p.BaseURL)
 	loopback := base.Hostname() == "localhost" || base.Hostname() == "127.0.0.1" || base.Hostname() == "::1"
 	if base.Scheme != "https" && !loopback {
-		return errors.New("speech requires an explicit HTTPS provider endpoint or loopback HTTP")
+		return errors.New("media requires an explicit HTTPS provider endpoint or loopback HTTP")
 	}
 	return nil
 }
@@ -212,12 +219,16 @@ func validWAV(b []byte) bool {
 }
 
 func (p ProviderConfig) postAudio(ctx context.Context, path, contentType string, body io.Reader, limit int64) ([]byte, error) {
+	return p.postMedia(ctx, "audio/"+path, contentType, body, limit, ErrAudioOutcomeUnknown)
+}
+
+func (p ProviderConfig) postMedia(ctx context.Context, path, contentType string, body io.Reader, limit int64, unknown error) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(p.BaseURL, "/")+"/audio/"+path, body)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(p.BaseURL, "/")+"/"+path, body)
 	if err != nil {
-		return nil, errors.New("speech request is invalid")
+		return nil, errors.New("media request is invalid")
 	}
 	req.Header.Set("Content-Type", contentType)
 	if p.APIKey != "" {
@@ -226,22 +237,22 @@ func (p ProviderConfig) postAudio(ctx context.Context, path, contentType string,
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := client.Do(req)
 	if err != nil {
-		return nil, errors.Join(audioUnknownError("speech provider outcome unknown; automatic retry is disabled"), ctx.Err())
+		return nil, errors.Join(unknown, ctx.Err())
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
 		if response.StatusCode >= http.StatusInternalServerError {
-			return nil, audioUnknownError(fmt.Sprintf("speech provider HTTP %d; remote outcome unknown; automatic retry is disabled", response.StatusCode))
+			return nil, fmt.Errorf("HTTP %d: %w", response.StatusCode, unknown)
 		}
-		return nil, fmt.Errorf("speech provider rejected the request: HTTP %d; automatic retry is disabled", response.StatusCode)
+		return nil, fmt.Errorf("media provider rejected the request: HTTP %d; automatic retry is disabled", response.StatusCode)
 	}
 
 	payload, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
 	if err != nil {
-		return nil, errors.Join(audioUnknownError("speech provider response incomplete; outcome unknown; automatic retry is disabled"), ctx.Err())
+		return nil, errors.Join(fmt.Errorf("incomplete response: %w", unknown), ctx.Err())
 	}
 	if int64(len(payload)) > limit {
-		return nil, errors.New("speech response exceeds configured byte budget")
+		return nil, errors.New("media response exceeds configured byte budget")
 	}
 	return payload, nil
 }

@@ -93,7 +93,9 @@ func (p ProviderConfig) SetupAPI() API {
 	return ""
 }
 
-func (p ProviderConfig) SupportsSpeech() bool {
+func (p ProviderConfig) SupportsSpeech() bool { return p.supportsOpenAIMedia() }
+
+func (p ProviderConfig) supportsOpenAIMedia() bool {
 	return p.BaseURL != "" && p.LegacyRoute == "" && p.DirectoryID != "cloudflare-ai-gateway" && (p.API == APIOpenAICompletions || p.API == APIOpenAIResponses)
 }
 
