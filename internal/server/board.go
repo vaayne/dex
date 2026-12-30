@@ -43,7 +43,7 @@ func (h *handler) GetBoardAttention(ctx context.Context, req api.GetBoardAttenti
 		}
 		previews := make([]api.MainPreview, 0, len(rows))
 		for _, row := range rows {
-			previews = append(previews, api.MainPreview{BotId: row.BotID, Text: row.Preview, At: row.MessageAt})
+			previews = append(previews, api.MainPreview{BotId: row.BotID, Text: row.Preview, At: row.MessageAt, Unread: row.Unread != 0})
 		}
 		response.MainPreviews = &previews
 	}

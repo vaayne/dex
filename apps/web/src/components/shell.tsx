@@ -215,29 +215,37 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   const location = useRouterState({ select: (s) => s.location });
   const { pathname: path, searchStr } = location;
 
-  const phoneChats =
-    phone &&
-    nativeNav.active &&
-    (host.shell === "iphone" || host.shell === "androidPhone") &&
-    supportsPhoneChats();
+  const phoneHost = nativeNav.active && supportsPhoneChats();
+  const phoneChats = phone && phoneHost && (host.shell === "iphone" || host.shell === "androidPhone");
 
   const tabRoot = isMobileTabRoot(path, phoneChats);
   const [lastTab, setLastTab] = useState("/bots");
   const [visitedProjects, setVisitedProjects] = useState(false);
-  const projectsOpen = phoneChats && /^\/projects\/?$/.test(path);
+  const projectsOpen = phoneHost && /^\/projects\/?$/.test(path);
 
   if (projectsOpen && !visitedProjects) setVisitedProjects(true);
 
-  if (phoneChats && tabRoot && path.replace(/\/$/, "") !== lastTab) setLastTab(path.replace(/\/$/, ""));
+  const tabHref = path.replace(/\/$/, "") + (path.startsWith("/board") ? searchStr : "");
+
+  if (phoneChats && tabRoot && tabHref !== lastTab) setLastTab(tabHref);
   const phoneRoot = phoneChats ? lastTab : undefined;
   const chat = /^\/b\/[^/]+(?:\/s\/\d+)?\/?$/.test(path);
+  // Filters and version changes must not replace the Artifacts entry point.
+  const [artifactSource, setArtifactSource] = useState<string>();
+
+  if (phoneHost && path !== "/artifacts") {
+    const source = chat || path === "/settings" ? location.href : undefined;
+
+    if (source !== artifactSource) setArtifactSource(source);
+  }
+
   const boardRoot = /^\/board\/?$/.test(path);
 
   const boardAttentionInWeb = boardRoot || (chat && !phone && (dockedBoard || !desktop));
   const navAttention = boardAttentionInWeb ? 0 : attentionCount;
 
   const taskReturn = path.startsWith("/board/") ? work.drawerReturn : null;
-  const parentHref = taskReturn ?? mobileParentRoute(path, searchStr, phoneRoot);
+  const parentHref = taskReturn ?? mobileParentRoute(path, searchStr, phoneRoot, artifactSource);
 
   const clearDrawerAfterNavigation = useEffectEvent((href: string, taskDetail: boolean) => {
     if (work.drawerReturn && !taskDetail && href !== work.drawerReturn) {
@@ -516,7 +524,9 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
         phone && !tabRoot
           ? {
               href: parentHref,
-              label: taskReturn ? "Back to Board" : mobileBackLabel(path, searchStr, phoneRoot),
+              label: taskReturn
+                ? "Back to Board"
+                : mobileBackLabel(path, searchStr, phoneRoot, artifactSource),
             }
           : undefined,
       openSearch: () => changeSearch(true),
@@ -534,6 +544,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
     };
   }, [
     navAttention,
+    artifactSource,
     parentHref,
     phoneRoot,
     phoneChats,
@@ -657,7 +668,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
         <div className="flex min-w-0 flex-1 flex-col">
           <main id="main" tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 outline-none">
             <BotContext.Provider value={routeBot ?? lastBot ?? "default"}>
-              {phoneChats && visitedProjects ? (
+              {phoneHost && visitedProjects ? (
                 <div className={projectsOpen ? "flex min-w-0 flex-1" : "hidden"}>
                   <ProjectNav phone />
                 </div>

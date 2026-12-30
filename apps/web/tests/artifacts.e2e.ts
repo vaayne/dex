@@ -432,3 +432,50 @@ test("a user opens each HTML version from a Main notification in the iPhone shel
     await deleteArtifact({ client, path: { artifactId: id }, throwOnError: true });
   }
 });
+
+test("phone header Back closes Versions, detail and Artifacts in order", async ({ app, browser, screen }) => {
+  await browser.setViewport({ width: 390, height: 844 });
+  await browser.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgent", {
+      value: "DexWorkspace/1 DexPlatform/iOS DexShell/2 DexNativeNav/1 DexPhoneChats/1",
+    });
+    Object.assign(window, { __dexHostToken: "phone-artifacts", dexHost: { postMessage() {} } });
+  });
+  await app.open("/bots");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+  const path = await startArtifactSession(client);
+  const data = process.env.DEX_E2E_DATA_DIR || join(process.cwd(), ".e2e", "data");
+  const workspace = join(data, "agents", "default", "workspace");
+  const file = `phone-${Date.now()}.md`;
+  await mkdir(workspace, { recursive: true });
+  await writeFile(join(workspace, file), "Phone review");
+  let artifactId = "";
+
+  try {
+    artifactId = (await publishArtifact(client, path, file)).id;
+    const session = `/b/default/s/${path.sessionId}`;
+    await app.open(session);
+    await screen.getByRole("textbox", "Message Dex").waitFor();
+    await browser.evaluate(() =>
+      window.dispatchEvent(new CustomEvent("dex-native-navigate", { detail: "/artifacts" })),
+    );
+    await screen.getByRole("button", { name: new RegExp(file) }).tap();
+    const detail = screen.getByRole("region", "Artifact detail");
+    const back = screen.getByRole("link", "Back", { exact: true });
+    await screen.getByRole("button", "Version 1 of 1").tap();
+    const versions = screen.getByRole("list", "Version history");
+    await expect(versions).toBeVisible();
+    await back.tap();
+    await expect(versions).toBeHidden();
+    await expect(detail).toBeVisible();
+    await back.tap();
+    await expect(detail).toBeHidden();
+    await expect(browser).toHaveURL("/artifacts");
+    await back.tap();
+    await expect(browser).toHaveURL(session);
+  } finally {
+    await rm(join(workspace, file), { force: true });
+
+    if (artifactId) await deleteArtifact({ client, path: { artifactId }, throwOnError: true });
+  }
+});

@@ -1073,6 +1073,10 @@ export type Automation = AutomationInput & {
 };
 
 export type MainPreview = {
+    /**
+     * The last Main reply is newer than the last visit.
+     */
+    unread: boolean;
     botId: string;
     text: string;
     /**

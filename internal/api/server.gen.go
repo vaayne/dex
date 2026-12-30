@@ -2516,6 +2516,9 @@ type MainPreview struct {
 	At    int64  `json:"at"`
 	BotId string `json:"botId"`
 	Text  string `json:"text"`
+
+	// Unread The last Main reply is newer than the last visit.
+	Unread bool `json:"unread"`
 }
 
 // McpCatalogEntry defines model for McpCatalogEntry.

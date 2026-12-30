@@ -45,7 +45,7 @@ export function BoardPage({
   onSearchChange?: (patch: BoardSearchPatch) => void;
 }) {
   const { phone, phoneTabs } = useContext(ShellContext);
-  const { filter, setFilter, searchRequest, consumedSearchRef } = useContext(WorkContext)!;
+  const { boardScroll, filter, setFilter, searchRequest, consumedSearchRef } = useContext(WorkContext)!;
   const [completedOverride, setCompletedOverride] = useState<boolean | null>(null);
   const [selectionActive, setSelectionActive] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -117,6 +117,18 @@ export function BoardPage({
   const tasks = useQuery(
     listTasksOptions({ query: { includeClosed: true, projectId: project, botId: bot } }),
   );
+
+  const boardContent = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const pane = boardContent.current?.parentElement;
+
+    if (!phoneTabs || !pane || tasks.isPending) return;
+    pane.scrollTop = boardScroll.current;
+
+    return () => {
+      boardScroll.current = pane.scrollTop;
+    };
+  }, [phoneTabs, boardScroll, tasks.isPending]);
 
   const botTasks = tasks.data?.tasks ?? [];
 
@@ -218,7 +230,7 @@ export function BoardPage({
 
   return (
     <MainPane headerTitle={phone ? "Board" : null} headerActions={phoneTabs ? quickAdd : undefined}>
-      <div className="mx-auto w-full max-w-[816px] space-y-5 px-4 py-5 sm:px-6 sm:py-6">
+      <div ref={boardContent} className="mx-auto w-full max-w-[816px] space-y-5 px-4 py-5 sm:px-6 sm:py-6">
         <ProjectTabs project={project} bot={bot} />
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <h1

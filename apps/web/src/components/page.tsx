@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useId,
+  useRef,
   type ComponentPropsWithRef,
   type ReactNode,
   type Ref,
@@ -9,7 +10,7 @@ import {
 import { Link } from "@tanstack/react-router";
 import { ArrowLeft, PanelLeft, Settings } from "lucide-react";
 import { cn } from "../lib/utils";
-import { playHaptic } from "../lib/native-host";
+import { closeTopNativeOverlay, playHaptic, useNativeOverlayCount } from "../lib/native-host";
 import { useShortcutHints } from "../lib/shortcut-hints";
 import { ShortcutBadge } from "./shortcut-badge";
 
@@ -105,6 +106,8 @@ function PageHeader({
 }
 
 export function MobileBackLink() {
+  const layers = useNativeOverlayCount();
+  const pressedLayers = useRef(0);
   const { phone, phoneTabs, mobileBack } = useContext(ShellContext);
 
   if (!phone) return null;
@@ -129,7 +132,18 @@ export function MobileBackLink() {
       to={parent}
       search={Object.fromEntries(new URLSearchParams(query))}
       aria-label={mobileBack.label}
-      onClick={() => playHaptic("selection")}
+      onPointerDown={() => {
+        pressedLayers.current = layers;
+      }}
+      onClick={(event) => {
+        playHaptic("selection");
+
+        // An outside press can dismiss a popover before the link receives its click.
+        const dismissed = event.detail > 0 && pressedLayers.current > layers;
+        pressedLayers.current = 0;
+
+        if (phoneTabs && (dismissed || closeTopNativeOverlay())) event.preventDefault();
+      }}
       className="flex size-11 shrink-0 items-center justify-center rounded-dex-field text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring sm:hidden"
     >
       <ArrowLeft className="size-5" aria-hidden />

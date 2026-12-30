@@ -262,11 +262,53 @@ func TestOwnerRequestsOnlyMainPreviews(t *testing.T) {
 	if result.MainPreviews != nil {
 		t.Fatal("ordinary Board request included chat text")
 	}
-	d.must(t, http.MethodGet, "/api/board/attention?mainPreviews=true", nil, &result)
-	if result.MainPreviews == nil || len(*result.MainPreviews) != 1 {
-		t.Fatal("expected one Main preview")
-	}
-	if p := (*result.MainPreviews)[0]; p.BotId != "default" || p.Text != "echo: hello" || p.At <= 0 {
+	if p := mainPreview(t, d); p.BotId != "default" || p.Text != "echo: hello" || p.At <= 0 || !p.Unread {
 		t.Fatalf("unexpected preview %+v", p)
 	}
+
+	d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%d/seen", main), nil, nil, http.StatusNoContent)
+	if p := mainPreview(t, d); p.Unread {
+		t.Fatalf("read reply = %+v", p)
+	}
+	d.send(t, main, "again")
+	d.watch(t, main).until(t, "new reply", answered("echo: again"))
+	d.awaitIdle(t, main)
+	if p := mainPreview(t, d); !p.Unread || p.Text != "echo: again" {
+		t.Fatalf("new reply = %+v", p)
+	}
+}
+
+func mainPreview(t *testing.T, d *dex) api.MainPreview {
+	t.Helper()
+	var result api.BoardAttention
+	d.must(t, http.MethodGet, "/api/board/attention?mainPreviews=true", nil, &result)
+	if result.MainPreviews == nil || len(*result.MainPreviews) != 1 {
+		t.Fatalf("expected one Main preview: %+v", result.MainPreviews)
+	}
+	return (*result.MainPreviews)[0]
+}
+
+func TestMainPreviewDropsWithdrawnSearchText(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	d.setModel(t, "bash")
+	main := d.mainSession(t)
+	first := newGatedRun(t, "preview")
+	defer first.open()
+	d.send(t, main, first.command)
+	first.waitStarted(t)
+	before := mainPreview(t, d)
+	const text = "withdraw-search-marker"
+	id := d.send(t, main, text)
+	d.watch(t, main).until(t, "second message queued", queuedItem(id))
+	if p := mainPreview(t, d); p.Text != text {
+		t.Fatalf("queued input = %+v", p)
+	}
+	var back withdrawn
+	d.must(t, http.MethodPost, withdrawPath(main, id), nil, &back)
+	if p := mainPreview(t, d); p != before {
+		t.Fatalf("after withdrawal = %+v, want %+v", p, before)
+	}
+	first.open()
+	d.awaitIdle(t, main)
 }

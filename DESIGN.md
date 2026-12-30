@@ -154,7 +154,7 @@ Phones keep a single trailing `More (…)` trigger on Chat whose minimal menu
 holds only `Board` (opening the shared `SessionRail` bottom sheet, which owns
 `+` New task/session and `Back to Main`), `Settings` (accessible name
 `Bot settings`, with unsaved-draft dot and `Automations` inside Bot settings),
-`Artifacts` (sole phone navigation entry to `/artifacts`), and `Desktop` /
+`Artifacts` (also available from global Settings with phone tabs), and `Desktop` /
 `Hide desktop` (accessible name `Remote desktop` / `Hide remote desktop`) only
 when the effective Runner is online/available (including `local`) or already
 open. Phone `/bots` rows stay clean without per-row settings gears (desktop
@@ -714,13 +714,12 @@ sets the order of the shell and workspace changes.
   The minimal `More` menu on phones keeps only `Board` (opening the shared
   `SessionRail` in a bottom sheet, which provides `+` New task/session and
   `Back to Main`), `Settings` (accessible name `Bot settings`, unsaved-draft
-  dot, and `Automations` inside Bot settings), `Artifacts` (kept as the sole
-  phone navigation entry to `/artifacts`), and `Desktop` / `Hide desktop`
+  dot, and `Automations` inside Bot settings), `Artifacts`, and `Desktop` / `Hide desktop`
   (accessible name `Remote desktop` / `Hide remote desktop`) only when the
   effective Runner is online/available (including `local`) or already open to
   hide. Phone `/bots` rows stay free of per-row settings gear buttons (desktop
   `/bots` keeps its settings gear). Desktop keeps its original
-  `PanelRight` / `Board` header toggle with no `More` menu. On phones, the
+  `PanelRight` / `Board` header toggle with no `More` menu. On mobile Web and older hosts, the
   `/bots` home screen omits any bottom tab bar: global `Settings` (with
   provider-error dot) sits top-left, `Dex` is centered across the screen, and
   global `Search` (matching Bot names, models, providers, and workspace pages)
@@ -765,7 +764,7 @@ sets the order of the shell and workspace changes.
   Bot names in the sidebar, Bots list, Chat header, Board rows, and Task Detail.
 - **Bots.** On desktop, keep an inline client-side `Search bots` filter over
   `name`, `modelId`, and `provider` above the single-column list with status
-  and per-row settings gear. On phones, `/bots` is the full-screen home screen
+  and per-row settings gear. On mobile Web and older hosts, `/bots` is the full-screen home screen
   with top-left global `Settings`, centered `Dex` title, top-right `Search`,
   four shared Workspace entries (`Board`, `Artifacts`, `Automations`,
   `Integrations`), and a `Bots` section (`+` `New bot`) using a centered
@@ -819,7 +818,7 @@ sets the order of the shell and workspace changes.
   button whose minimal menu holds only `Board` (opening the shared
   `SessionRail` bottom sheet for `+` New task/session and `Back to Main`),
   `Settings` (accessible name `Bot settings`, with unsaved-draft dot and
-  `Automations` inside), `Artifacts` (sole phone entry to `/artifacts`), and
+  `Automations` inside), `Artifacts`, and
   `Desktop` / `Hide desktop` (accessible name `Remote desktop` /
   `Hide remote desktop`) only when the effective Runner is online/available
   (including `local`) or already open. Phone `/bots` rows omit per-row settings

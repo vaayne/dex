@@ -5392,8 +5392,12 @@ components:
 
     MainPreview:
       type: object
-      required: [botId, text, at]
+      required: [botId, text, at, unread]
       properties:
+        unread: {
+          type: boolean,
+          description: The last Main reply is newer than the last visit.,
+        }
         botId: { type: string }
         text: { type: string, maxLength: 160 }
         at: { type: integer, format: int64, description: Unix milliseconds. }

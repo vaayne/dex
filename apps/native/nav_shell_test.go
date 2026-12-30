@@ -203,7 +203,20 @@ func TestSlimNativeShellIOSAndAndroidPhoneChats(t *testing.T) {
 				nsgotest.Environment(env),
 				nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
 			wsID := app.WaitFor(workspaceView, 15*time.Second).ID
+			nativeNavReady(app)
+			if len(app.QueryMounted("id:native-chats")) != 0 {
+				t.Fatal("old host mounted the preview feed")
+			}
+			app.Resize(844, 390)
 			app.Emit(workspaceView, "hostMessage", `{"op":"ready","nativeNav":true,"phoneChats":true}`)
+			app.WaitFor("id:native-sidebar", 5*time.Second)
+			if len(app.QueryMounted("id:native-chats")) != 0 {
+				t.Fatal("wide viewport mounted the preview feed")
+			}
+			app.Resize(390, 844)
+			if len(app.QueryMounted("id:native-chats")) != 1 {
+				t.Fatal("phone did not mount the preview feed")
+			}
 			for _, route := range []struct {
 				path     string
 				tabRoot  bool

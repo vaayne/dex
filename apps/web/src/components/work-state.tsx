@@ -7,6 +7,7 @@ import { initialWork } from "../lib/session-rail";
 // Keep navigation choices across Bot and Board routes within this signed-in shell.
 function useWorkState() {
   const [filter, setFilter] = useState(initialWork);
+  const boardScroll = useRef(0);
   const scroll = useRef(0);
   const [drawerReturn, setDrawerReturn] = useState<string | null>(null);
   const [fullBoardReturn, setFullBoardReturn] = useState<{ href: string; drawer: boolean } | null>(null);
@@ -22,6 +23,7 @@ function useWorkState() {
   return {
     filter,
     setFilter,
+    boardScroll,
     scroll,
     saveScroll,
     drawer,

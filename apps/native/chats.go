@@ -59,8 +59,6 @@ func (s *workspaceShell) chatsHome(cx *core.Scope) core.Node {
 								continue
 							}
 							switch a.State {
-							case api.BoardAttentionSessionStateDone, api.BoardAttentionSessionStateFailed:
-								status[a.BotId] = "● Unread"
 							case api.BoardAttentionSessionStateRunning:
 								status[a.BotId] = "Running"
 							case api.BoardAttentionSessionStateQueued:
@@ -69,6 +67,9 @@ func (s *workspaceShell) chatsHome(cx *core.Scope) core.Node {
 								status[a.BotId] = "Offline"
 							case api.BoardAttentionSessionStateAttention:
 								status[a.BotId] = locales.NavNeedsYou(cx)
+							case api.BoardAttentionSessionStateDone, api.BoardAttentionSessionStateFailed:
+								// Main unread state comes from the last reply and read receipt.
+								continue
 							}
 						}
 					}
@@ -77,6 +78,9 @@ func (s *workspaceShell) chatsHome(cx *core.Scope) core.Node {
 					var rows []core.Node
 					for _, b := range bots {
 						p := previews[b.ID]
+						if p.Unread {
+							status[b.ID] = strings.TrimSpace("● Unread " + status[b.ID])
+						}
 						if !strings.Contains(strings.ToLower(b.Name+" "+b.ID+" "+p.Text), term) {
 							continue
 						}

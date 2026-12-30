@@ -65,6 +65,14 @@ test("phone Back uses the originating tab and the Coordinator session route", ()
   expect(mobileParentRoute("/b/coordinator/s/42", "", "/projects")).toBe("/projects");
   expect(mobileParentRoute("/b/coordinator/s/42", "", "/bots")).toBe("/bots");
   expect(mobileParentRoute("/b/dex", "", "/projects")).toBe("/bots");
+  expect(mobileParentRoute("/artifacts", "?bot=work", "/board")).toBe("/b/work");
   expect(mobileParentRoute("/settings", "", "/board")).toBe("/board");
   expect(mobileParentRoute("/integrations", "", "/projects")).toBe("/settings");
+});
+
+test("phone Back keeps Board filters and uses the Artifacts source before the bot filter", () => {
+  expect(mobileParentRoute("/settings", "", "/board?project=dex")).toBe("/board?project=dex");
+  expect(mobileBackLabel("/settings", "", "/board?project=dex")).toBe("Back to Board");
+  expect(mobileParentRoute("/artifacts", "?bot=dex", "/board", "/settings")).toBe("/settings");
+  expect(mobileParentRoute("/artifacts", "", "/bots", "/b/dex/s/9")).toBe("/b/dex/s/9");
 });

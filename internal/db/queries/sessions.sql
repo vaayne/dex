@@ -197,12 +197,13 @@ WHERE sessions.id = versions.id AND sessions.bot_id = versions.bot_id
 -- Compare the last input with the last reply. A queued input can precede
 -- the reply to an earlier turn. Never expose wake, task or tool payloads.
 SELECT c.bot_id,
+    CAST(coalesce(a.settled_at, 0) > c.seen_at AS INTEGER) AS unread,
     CAST(substr(CASE WHEN a.settled_at >= u.created_at THEN a.answer ELSE u.content END, 1, 160) AS TEXT) AS preview,
     CAST(max(u.created_at, coalesce(a.settled_at, 0)) AS INTEGER) AS message_at
 FROM sessions c
 JOIN bots b ON b.id = c.bot_id
 JOIN submissions u ON u.rowid = (
-    SELECT x.rowid FROM submissions x WHERE x.session_id = c.id AND x.source = 'user'
+    SELECT x.rowid FROM submissions x WHERE x.session_id = c.id AND x.source = 'user' AND x.reason IS NOT 'withdrawn'
     ORDER BY x.created_at DESC, x.rowid DESC LIMIT 1
 )
 LEFT JOIN submissions a ON a.rowid = (

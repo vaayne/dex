@@ -395,12 +395,13 @@ func (q *Queries) ListDescendantSessions(ctx context.Context, arg ListDescendant
 
 const listMainPreviews = `-- name: ListMainPreviews :many
 SELECT c.bot_id,
+    CAST(coalesce(a.settled_at, 0) > c.seen_at AS INTEGER) AS unread,
     CAST(substr(CASE WHEN a.settled_at >= u.created_at THEN a.answer ELSE u.content END, 1, 160) AS TEXT) AS preview,
     CAST(max(u.created_at, coalesce(a.settled_at, 0)) AS INTEGER) AS message_at
 FROM sessions c
 JOIN bots b ON b.id = c.bot_id
 JOIN submissions u ON u.rowid = (
-    SELECT x.rowid FROM submissions x WHERE x.session_id = c.id AND x.source = 'user'
+    SELECT x.rowid FROM submissions x WHERE x.session_id = c.id AND x.source = 'user' AND x.reason IS NOT 'withdrawn'
     ORDER BY x.created_at DESC, x.rowid DESC LIMIT 1
 )
 LEFT JOIN submissions a ON a.rowid = (
@@ -413,6 +414,7 @@ WHERE c.channel_key = 'main'
 
 type ListMainPreviewsRow struct {
 	BotID     string `json:"bot_id"`
+	Unread    int64  `json:"unread"`
 	Preview   string `json:"preview"`
 	MessageAt int64  `json:"message_at"`
 }
@@ -428,7 +430,12 @@ func (q *Queries) ListMainPreviews(ctx context.Context) ([]ListMainPreviewsRow, 
 	items := []ListMainPreviewsRow{}
 	for rows.Next() {
 		var i ListMainPreviewsRow
-		if err := rows.Scan(&i.BotID, &i.Preview, &i.MessageAt); err != nil {
+		if err := rows.Scan(
+			&i.BotID,
+			&i.Unread,
+			&i.Preview,
+			&i.MessageAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
