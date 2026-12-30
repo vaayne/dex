@@ -166,6 +166,7 @@ type Config struct {
 	CLIRunners        *runner.Runners
 	// OpenUpload opens a Bot upload by ID and reports the type detected from its content.
 	OpenUpload func(botID, uploadID string) (io.ReadCloser, Attachment, error)
+	SaveUpload func(botID, name string, r io.Reader) (Attachment, error)
 	// CLITurn runs or recovers the claimed CLI turn for one admitted request.
 	CLITurn func(ctx context.Context, request CLIRequest, stream CLIStream) (answer, failure string)
 	// Extensions supplies application extensions at bot open and reload. ctx ends with the open.

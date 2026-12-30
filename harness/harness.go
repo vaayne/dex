@@ -34,6 +34,7 @@ type Options struct {
 	Env            func(context.Context, EnvTarget) (env.ExecutionEnv, error)
 	Now            func() float64
 	OnReport       func(durable.Report)
+	ResolveMedia   MediaResolver
 }
 
 type Harness interface {
@@ -46,6 +47,7 @@ type Harness interface {
 	Conversation(context.Context, durable.ConversationID) (Conversation, error)
 	Inspect(context.Context) (Inspection, error)
 	WatchTaskGraph(context.Context) (*TaskGraphWatch, error)
+	Media(context.Context, durable.ModelRef, durable.MediaInput) (durable.MediaResult, error)
 	WatchDocument(context.Context, durable.DocumentAddress) (*Watch[*durable.StoredDocument], error)
 	GetTask(context.Context, durable.TaskID) (*durable.RawTask, error)
 	WaitForTask(context.Context, durable.TaskID) (durable.SettledTask[durable.JSONValue], error)

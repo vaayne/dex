@@ -27,7 +27,7 @@ const (
 	DefaultCustomReasoning = true
 
 	DefaultModelsDevURL    = "https://models.dev/api.json"
-	modelsDevCacheVersion  = 5
+	modelsDevCacheVersion  = 6
 	modelsDevTTL           = 24 * time.Hour
 	modelsDevMaxBytes      = 16 << 20
 	modelsDevFetchTimeout  = 15 * time.Second
@@ -178,12 +178,13 @@ type modelsDevCacheFile struct {
 }
 
 type modelsDevSnapshot struct {
-	providers  []CatalogProvider
-	index      *specIndex
-	models     []CatalogModel
-	byProvider map[string]map[string]CatalogModel
-	fetchedAt  time.Time
-	etag       string
+	completeDeclarations bool
+	providers            []CatalogProvider
+	index                *specIndex
+	models               []CatalogModel
+	byProvider           map[string]map[string]CatalogModel
+	fetchedAt            time.Time
+	etag                 string
 }
 
 // Catalog serves local models.dev snapshots. Only SyncIfStale can fetch updates.
@@ -226,9 +227,31 @@ func (s *Catalog) snapshot() *modelsDevSnapshot {
 	return s.snap.Load()
 }
 
+// MediaModelDeclarations returns exact wire IDs from one directory snapshot.
+// An empty operation reserves a chat or unsupported ID. A nil map means the
+// directory cannot establish absence, so callers must not add presets.
+func (s *Catalog) MediaModelDeclarations(provider string) map[string]Operation {
+	snap := s.snapshot()
+	if snap == nil || !snap.completeDeclarations {
+		return nil
+	}
+	out := make(map[string]Operation)
+	for _, m := range snap.models {
+		if m.Provider != provider || m.ModelID == "" {
+			continue
+		}
+		if input, _ := m.Operation.Modalities(); input != "" {
+			out[m.ModelID] = m.Operation
+		} else if _, exists := out[m.ModelID]; !exists {
+			out[m.ModelID] = ""
+		}
+	}
+	return out
+}
+
 func (s *Catalog) storeSnapshot(file modelsDevCacheFile) {
 	// Keep the wire ID for built-ins. Only custom model templates share canonical IDs.
-	snap := &modelsDevSnapshot{providers: file.Providers, models: file.Models, byProvider: make(map[string]map[string]CatalogModel), fetchedAt: time.UnixMilli(file.FetchedAt), etag: file.ETag}
+	snap := &modelsDevSnapshot{completeDeclarations: file.Version == modelsDevCacheVersion, providers: file.Providers, models: file.Models, byProvider: make(map[string]map[string]CatalogModel), fetchedAt: time.UnixMilli(file.FetchedAt), etag: file.ETag}
 	templates := make(map[string]CatalogModel)
 	for _, m := range file.Models {
 		// Keep dedicated wire IDs so an explicit selection cannot fall back to custom chat.
@@ -271,11 +294,11 @@ func (s *Catalog) loadDisk() {
 		slog.Warn("models.dev cache ignored", "err", err)
 		return
 	}
-	if prev := s.snap.Load(); prev != nil && (file.Version != modelsDevCacheVersion ||
+	if prev := s.snap.Load(); prev != nil && (file.Version < 5 ||
 		file.FetchedAt <= prev.fetchedAt.UnixMilli()) {
 		return
 	}
-	// Version 1 lacks provider identity. Keep its templates offline and force a full refresh.
+	// Legacy snapshots omit declarations. Keep offline templates but force a full refresh.
 	if file.Version != modelsDevCacheVersion {
 		file.ETag = ""
 		file.FetchedAt = 0
@@ -374,10 +397,10 @@ func parseModelsDevRaw(raw []byte) (modelsDevCacheFile, error) {
 			if modelID == "" {
 				continue
 			}
-			op := Operation(mv.Type)
+			// Reserve unsupported IDs so they cannot become custom chat models or presets.
+			op := Operation("unsupported")
 			switch mv.Type {
 			case "image":
-				// Retain the dedicated type even when the PNG client cannot use it.
 				if slices.Contains(mv.Modalities.Input, "text") && hasPNG(mv.Modalities.Output) {
 					op = ImageGeneration
 					if hasPNG(mv.Modalities.Input) {
@@ -385,24 +408,18 @@ func parseModelsDevRaw(raw []byte) (modelsDevCacheFile, error) {
 					}
 				}
 			case string(Transcription), string(SpeechSynthesis):
-				input, output := op.Modalities()
-				if !slices.Contains(mv.Modalities.Input, input) || !slices.Contains(mv.Modalities.Output, output) {
-					continue
+				input, output := Operation(mv.Type).Modalities()
+				if slices.Contains(mv.Modalities.Input, input) && slices.Contains(mv.Modalities.Output, output) {
+					op = Operation(mv.Type)
 				}
 			case "", "chat":
-				op = ""
-			default:
-				continue
+				audioOnly := slices.Contains(mv.Modalities.Input, "audio") && !slices.Contains(mv.Modalities.Input, "text")
+				if !audioOnly && (len(mv.Modalities.Output) == 0 || slices.Contains(mv.Modalities.Output, "text")) && mv.Limit.Context > 0 && mv.Limit.Context <= 100_000_000 {
+					op = ""
+				}
 			}
 			if op != "" {
 				out = append(out, CatalogModel{Provider: pk, ModelID: modelID, Operation: op, ID: cmp.Or(mv.CanonicalModelID, pk+"/"+modelID), Name: cmp.Or(mv.Name, modelID)})
-				continue
-			}
-			// A dedicated audio input cannot carry a chat prompt.
-			if slices.Contains(mv.Modalities.Input, "audio") && !slices.Contains(mv.Modalities.Input, "text") {
-				continue
-			}
-			if (len(mv.Modalities.Output) > 0 && !slices.Contains(mv.Modalities.Output, "text")) || mv.Limit.Context <= 0 || mv.Limit.Context > 100_000_000 {
 				continue
 			}
 			key := strings.TrimSpace(mv.CanonicalModelID)

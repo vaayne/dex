@@ -92,6 +92,9 @@ func (i *invocation) modelCall(ctx context.Context, call Call) (Outcome, durable
 	case <-ctx.Done():
 		return Outcome{}, durable.NestedToolExecutionResult{}, ctx.Err()
 	}
+	if call.Name == imageGlobal {
+		return i.imageCall(ctx, call, args[0], args[1])
+	}
 	if call.Name == decisionGlobal {
 		return i.decisionCall(ctx, call, args[0], args[1])
 	}
