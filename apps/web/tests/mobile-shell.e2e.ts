@@ -776,3 +776,50 @@ test("the narrow iPad sidebar toggle clears the top safe area and opens the unif
   await toggle.click();
   await expect(screen.getByRole("dialog", "Navigation")).toBeVisible();
 });
+
+for (const host of ["Web", "macOS"]) {
+  test(`${host} keeps one workspace sidebar across the desktop breakpoint`, async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    // Given a selected Bot in a docked workspace.
+    await browser.setViewport({ width: 1120, height: 800 });
+
+    if (host === "macOS") {
+      await browser.addInitScript(() => {
+        Object.defineProperty(navigator, "userAgent", {
+          value: "DexWorkspace/1 DexPlatform/macOS DexShell/2",
+        });
+      });
+    }
+
+    await app.open("/b/default");
+    const sidebar = browser.locator(".dex-sidebar");
+
+    const checkNavigation = async () => {
+      await expect(sidebar).toHaveCount(1);
+      await expect(sidebar.getByRole("navigation", "Projects")).toBeVisible();
+      await expect(sidebar.getByRole("navigation", "Bots").getByRole("link", /^Dex/)).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+      await expect(sidebar.getByRole("button", "Search workspace")).toBeVisible();
+      await expect(sidebar.getByRole("link", /^Settings/)).toBeVisible();
+    };
+
+    await checkNavigation();
+
+    // When the window narrows, the same navigation opens in a drawer.
+    await browser.setViewport({ width: 1023, height: 800 });
+    await expect(sidebar).toHaveCount(0);
+    await screen.getByRole("button", /^Show sidebar/).click();
+    await expect(screen.getByRole("dialog", "Navigation")).toBeVisible();
+    await checkNavigation();
+
+    // Then the drawer closes and the sidebar docks once at the breakpoint.
+    await browser.setViewport({ width: 1024, height: 800 });
+    await expect(screen.getByRole("dialog", "Navigation")).toBeHidden();
+    await checkNavigation();
+  });
+}

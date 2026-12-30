@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -74,8 +75,12 @@ func TestUserGetsLiveAttentionWithoutWebStatusMessages(t *testing.T) {
 	// Given a signed-in workspace with a question already open.
 	dex := startNativeDex(t, token)
 	var rotated atomic.Bool
+	var botLists atomic.Int32
 	rotatedAPI := server.New(server.Config{Token: "replacement-token"})
 	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/bots" {
+			botLists.Add(1)
+		}
 		if rotated.Load() {
 			rotatedAPI.ServeHTTP(w, r)
 			return
@@ -133,9 +138,12 @@ func TestUserGetsLiveAttentionWithoutWebStatusMessages(t *testing.T) {
 	second := newQuestion("New question")
 	native.WaitUntil(15*time.Second, func() bool { return native.Badge == 2 && len(native.Notifications) == 1 })
 	thinReady(native)
+	if got := botLists.Load(); got != 0 {
+		t.Errorf("Mac fetched the native Bot list %d times, want 0", got)
+	}
 	notification := native.Notifications[0]
 	_, route, ok := parseNotificationID(notification.ID)
-	if !ok || route != sessionPathForNotice(second) || notification.Body != "New question" {
+	if !ok || route != sessionPathForNotice(second) || notification.Body != "New question" || !strings.HasSuffix(notification.Title, " · Dex") {
 		t.Fatalf("notification = %+v, route = %q", notification, route)
 	}
 	native.Emit("id:dex-workspace", "hostMessage", `{"op":"status","working":0,"attention":0,"route":"/board"}`)

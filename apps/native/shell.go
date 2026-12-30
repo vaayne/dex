@@ -63,7 +63,7 @@ func (s *workspaceShell) workspace(cx *core.Scope) core.Node {
 		StyleFunc: func() core.Style {
 			if mac {
 				// Let the unified vibrancy or sidebar backdrop show behind the
-				// transparent WKWebView so left native sidebar and right Web
+				// transparent WKWebView so the Web sidebar and the
 				// session rail share the same surface.
 				return core.Style{Background: 0}
 			}

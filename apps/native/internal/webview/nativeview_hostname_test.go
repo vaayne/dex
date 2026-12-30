@@ -1,6 +1,21 @@
 package webview
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
+
+func TestUserGetsWebNavigationOnlyOnMacInAppleWorkspace(t *testing.T) {
+	t.Parallel()
+	// Given the two Apple hosts, when Web reads the workspace agent,
+	// then both use the thin shell and only iOS requests native navigation.
+	for _, platform := range []string{"darwin", "ios"} {
+		agent := appleWorkspaceAgent(platform)
+		if !strings.Contains(agent, " DexShell/2") || strings.Contains(agent, " DexNativeNav/1") != (platform == "ios") {
+			t.Errorf("unexpected %s workspace agent: %s", platform, agent)
+		}
+	}
+}
 
 func TestDeviceMachineTokenCarriesUsableHostname(t *testing.T) {
 	t.Parallel()

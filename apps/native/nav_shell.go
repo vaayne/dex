@@ -112,6 +112,9 @@ func (s *workspaceShell) isNativeNavActiveTracked() bool {
 func (s *workspaceShell) setNativeNavActive(active bool) {
 	if s.nativeNavActive != nil {
 		s.nativeNavActive.Set(active)
+		if s.store != nil {
+			s.store.setNativeNav(active)
+		}
 	}
 }
 

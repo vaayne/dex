@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"maps"
+	"net/http"
 	"runtime"
 	"slices"
 	"strconv"
@@ -39,6 +40,7 @@ type workspaceStore struct {
 	feedFailed      *core.Signal[bool]
 	retry           func()
 	setMainPreviews func(bool)
+	setNativeNav    func(bool)
 	bots            *core.Signal[[]api.Bot]
 }
 
@@ -75,7 +77,11 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 	refreshHeld := workspaceFeed(ctx, post, client.ListHeldEvents, s.held.Set, expire)
 	avatars := core.NewSignalFunc(cx, map[botAvatarKey]botAvatarImage{}, nil)
 	var cancelAvatarRefresh context.CancelFunc
-	refreshBots := workspaceFeed(ctx, post, func(ctx context.Context) ([]api.Bot, error) {
+	// Mac uses Web navigation. Only a negotiated native sidebar needs the
+	// Bot list there. Mobile also uses the list for Live Activities.
+	mac := cx.Env().OS() == core.OSMacOS
+	var nativeNav atomic.Bool
+	loadBots := workspaceFeed(ctx, post, func(ctx context.Context) ([]api.Bot, error) {
 		v, err := client.ListBots(ctx)
 		report(&botsFailed, err)
 		return v, err
@@ -129,6 +135,16 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 		}
 		avatars.Set(next)
 	}, expire)
+	refreshBots := func() {
+		if !mac || nativeNav.Load() {
+			loadBots()
+		}
+	}
+	s.setNativeNav = func(active bool) {
+		if mac && !nativeNav.Swap(active) && active {
+			loadBots()
+		}
+	}
 	var tick func()
 	tick = func() {
 		if attention := s.attention.GetUntracked(); s.connected.GetUntracked() && attention != nil && slices.ContainsFunc(attention.Sessions, func(session api.BoardAttentionSession) bool {
@@ -262,14 +278,35 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 			}
 			seenQuestions[question.Id] = true
 			if !seed {
-				notices.show(cx, host.target, hostMessage{
-					Kind:       "ask",
-					BotID:      session.BotId,
-					SessionSeg: sessionSegment(session),
-					ItemID:     question.Id,
-					Title:      questionNotificationTitle(locales.QuestionNotification(cx), session, bots),
-					Body:       question.Text,
-				})
+				show := func(bots []api.Bot) {
+					notices.show(cx, host.target, hostMessage{
+						Kind:       "ask",
+						BotID:      session.BotId,
+						SessionSeg: sessionSegment(session),
+						ItemID:     question.Id,
+						Title:      questionNotificationTitle(locales.QuestionNotification(cx), session, bots),
+						Body:       question.Text,
+					})
+				}
+				if !mac || nativeNav.Load() || (session.Main && session.TaskKey == nil) {
+					show(bots)
+					continue
+				}
+				// Look up the display name only for a new notification. The
+				// title falls back to the Bot ID if the lookup fails.
+				go func() {
+					lookup, cancel := context.WithTimeout(ctx, workspaceProbeTimeout)
+					defer cancel()
+					var b api.Bot
+					if err := client.doJSON(lookup, http.MethodGet, botPath(session.BotId), nil, &b); errors.Is(err, errDexAuthRequired) {
+						expire()
+						return
+					} else if err != nil {
+						post(func() { show(nil) })
+						return
+					}
+					post(func() { show([]api.Bot{b}) })
+				}()
 			}
 		}
 	})
