@@ -27,7 +27,7 @@ const (
 	DefaultCustomReasoning = true
 
 	DefaultModelsDevURL    = "https://models.dev/api.json"
-	modelsDevCacheVersion  = 4
+	modelsDevCacheVersion  = 5
 	modelsDevTTL           = 24 * time.Hour
 	modelsDevMaxBytes      = 16 << 20
 	modelsDevFetchTimeout  = 15 * time.Second
@@ -236,7 +236,12 @@ func (s *Catalog) storeSnapshot(file modelsDevCacheFile) {
 			if snap.byProvider[m.Provider] == nil {
 				snap.byProvider[m.Provider] = make(map[string]CatalogModel)
 			}
-			snap.byProvider[m.Provider][m.ModelID] = m
+			// A wire ID can have both a chat declaration and a dedicated operation.
+			// Keep chat for resolution. Operation queries read the full snapshot.
+			entries := snap.byProvider[m.Provider]
+			if prev, exists := entries[m.ModelID]; !exists || prev.Operation != "" {
+				entries[m.ModelID] = m
+			}
 		}
 		if m.Operation != "" {
 			continue
@@ -370,18 +375,34 @@ func parseModelsDevRaw(raw []byte) (modelsDevCacheFile, error) {
 				continue
 			}
 			op := Operation(mv.Type)
-			if op == Transcription || op == SpeechSynthesis {
-				input, output := op.Modalities()
-				if slices.Contains(mv.Modalities.Input, input) && slices.Contains(mv.Modalities.Output, output) {
-					out = append(out, CatalogModel{Provider: pk, ModelID: modelID, Operation: op, ID: cmp.Or(mv.CanonicalModelID, pk+"/"+modelID), Name: cmp.Or(mv.Name, modelID)})
+			switch mv.Type {
+			case "image":
+				// Retain the dedicated type even when the PNG client cannot use it.
+				if slices.Contains(mv.Modalities.Input, "text") && hasPNG(mv.Modalities.Output) {
+					op = ImageGeneration
+					if hasPNG(mv.Modalities.Input) {
+						op = ImageGenerationAndEdit
+					}
 				}
+			case string(Transcription), string(SpeechSynthesis):
+				input, output := op.Modalities()
+				if !slices.Contains(mv.Modalities.Input, input) || !slices.Contains(mv.Modalities.Output, output) {
+					continue
+				}
+			case "", "chat":
+				op = ""
+			default:
+				continue
+			}
+			if op != "" {
+				out = append(out, CatalogModel{Provider: pk, ModelID: modelID, Operation: op, ID: cmp.Or(mv.CanonicalModelID, pk+"/"+modelID), Name: cmp.Or(mv.Name, modelID)})
 				continue
 			}
 			// A dedicated audio input cannot carry a chat prompt.
 			if slices.Contains(mv.Modalities.Input, "audio") && !slices.Contains(mv.Modalities.Input, "text") {
 				continue
 			}
-			if (len(mv.Modalities.Output) > 0 && !slices.Contains(mv.Modalities.Output, "text")) || (mv.Type != "" && mv.Type != "chat") || mv.Limit.Context <= 0 || mv.Limit.Context > 100_000_000 {
+			if (len(mv.Modalities.Output) > 0 && !slices.Contains(mv.Modalities.Output, "text")) || mv.Limit.Context <= 0 || mv.Limit.Context > 100_000_000 {
 				continue
 			}
 			key := strings.TrimSpace(mv.CanonicalModelID)

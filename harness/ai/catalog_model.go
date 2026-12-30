@@ -233,6 +233,17 @@ func (snap *modelsDevSnapshot) resolve(id string, p ModelOptions) (*Model, bool)
 		spec, known = snap.lookupKnownModel(id)
 	} else if snap != nil {
 		spec, known = snap.byProvider[p.DirectoryID][id]
+		// Chat visibility depends on the directory declarations. Only the saved
+		// operation authorizes a generation or edit request.
+		if known && spec.Operation == "" && p.Override != nil {
+			_, output := p.Override.Operation.Modalities()
+			if output == "image" && slices.ContainsFunc(snap.models, func(m CatalogModel) bool {
+				_, declaredOutput := m.Operation.Modalities()
+				return m.Provider == p.DirectoryID && m.ModelID == id && declaredOutput == "image"
+			}) {
+				p.Override = nil
+			}
+		}
 	}
 	return resolveModel(id, p, spec, known)
 }
@@ -444,11 +455,11 @@ func (c *Catalog) SearchModelTemplates(query string, limit int) []ModelTemplate 
 // ValidateModelConfig checks a user-supplied custom model configuration.
 func ValidateModelConfig(cfg ModelConfig) error {
 	if cfg.Operation != "" {
-		if cfg.Operation != Transcription && cfg.Operation != SpeechSynthesis {
+		if input, _ := cfg.Operation.Modalities(); input == "" {
 			return fmt.Errorf("unsupported model operation")
 		}
 		if cfg.ContextWindow != 0 || cfg.MaxOutputTokens != 0 || cfg.Reasoning || len(cfg.Input) != 0 {
-			return fmt.Errorf("audio operations cannot override chat capabilities")
+			return fmt.Errorf("dedicated operations cannot override chat capabilities")
 		}
 		return nil
 	}

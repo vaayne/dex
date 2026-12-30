@@ -33,8 +33,9 @@ func TestUserCatalogUsesNewestCompleteOfflineSnapshot(t *testing.T) {
 	}{
 		{2, time.Now().Add(24 * time.Hour).UnixMilli(), "deepseek"},
 		{3, time.Now().Add(24 * time.Hour).UnixMilli(), "deepseek"},
-		{4, 1, "deepseek"},
-		{4, time.Now().Add(24 * time.Hour).UnixMilli(), "offline"},
+		{4, time.Now().Add(24 * time.Hour).UnixMilli(), "deepseek"},
+		{5, 1, "deepseek"},
+		{5, time.Now().Add(24 * time.Hour).UnixMilli(), "offline"},
 	} {
 		raw := fmt.Sprintf(`{"version":%d,"fetchedAt":%d,"providers":[{"id":"offline"}],"models":[{"id":"offline/chat","provider":"offline","modelId":"chat","contextWindow":2048}]}`, tc.version, tc.timestamp)
 		if err := os.WriteFile(opts.CachePath, []byte(raw), 0600); err != nil {
@@ -55,8 +56,15 @@ func TestUserCatalogRetainsSnapshotOnRefreshFailure(t *testing.T) {
 		calls.Add(1)
 		switch mode.Load() {
 		case 0:
+			if r.Header.Get("If-None-Match") != "" {
+				t.Error("sent obsolete image ETag")
+			}
 			w.Header().Set("ETag", "original")
-			_, _ = fmt.Fprint(w, `{"example":{"name":"Example","npm":"@ai-sdk/openai-compatible","api":"https://example.test","models":{"chat":{"limit":{"context":4096}}}}}`)
+			_, _ = fmt.Fprint(w, `{"example":{"name":"Example","npm":"@ai-sdk/openai-compatible","api":"https://example.test","models":{
+                "chat":{"limit":{"context":4096},"modalities":{"input":["text","image"],"output":["text"]}},
+                "art":{"id":"chat","type":"image","modalities":{"input":["text","image"],"output":["image"]}},
+                "listen":{"type":"transcription","modalities":{"input":["audio"],"output":["text"]}}
+            }}}`)
 		case 1:
 			if r.Header.Get("If-None-Match") != "original" {
 				t.Error("missing original ETag")
@@ -71,9 +79,33 @@ func TestUserCatalogRetainsSnapshotOnRefreshFailure(t *testing.T) {
 	defer server.Close()
 
 	opts := ai.CatalogOptions{SourceURL: server.URL, CachePath: filepath.Join(t.TempDir(), "cache.json")}
-	if !ai.NewCatalog(opts).SyncIfStale(t.Context()) {
+	legacy := fmt.Sprintf(`{"version":4,"etag":"obsolete","fetchedAt":%d,"providers":[{"id":"example"}],"models":[{"provider":"example","modelId":"chat","id":"example/chat","contextWindow":4096}]}`, time.Now().UnixMilli())
+	if err := os.WriteFile(opts.CachePath, []byte(legacy), 0600); err != nil {
+		t.Fatal(err)
+	}
+	initial := ai.NewCatalog(opts)
+	if !initial.SyncIfStale(t.Context()) {
 		t.Fatal("initial sync failed")
 	}
+	checkModels := func(c *ai.Catalog) {
+		t.Helper()
+		if len(c.Models("example")) != 1 || c.ImageModels("example")["chat"].Operation != ai.ImageGenerationAndEdit ||
+			c.AudioModels("example")["listen"].Operation != ai.Transcription {
+			t.Fatal("missing chat, image or audio declaration")
+		}
+		// The directory added editing after the caller enabled generation.
+		p := ai.ProviderConfig{ID: "instance", DirectoryID: "example", API: ai.APIOpenAIResponses, BaseURL: server.URL, APIKey: "local",
+			ModelConfigs: map[string]ai.ModelConfig{"chat": {Operation: ai.ImageGeneration}}}
+		models := c.Provider(p).GetModels()
+		if len(models) != 1 || models[0].ID != "chat" || !models[0].Capabilities.SupportsImages {
+			t.Error("a directory upgrade hid vision chat")
+		}
+		before := calls.Load()
+		if _, err := p.EditImage(t.Context(), "chat", "edit", samplePNG()); err == nil || calls.Load() != before {
+			t.Fatal("a directory upgrade enabled editing")
+		}
+	}
+	checkModels(initial)
 	stale := func() *ai.Catalog {
 		t.Helper()
 		raw, err := os.ReadFile(opts.CachePath)
@@ -97,9 +129,10 @@ func TestUserCatalogRetainsSnapshotOnRefreshFailure(t *testing.T) {
 	mode.Store(1)
 	stale().SyncIfStale(t.Context())
 	refreshed := ai.NewCatalog(opts)
-	if calls.Load() != 2 || len(refreshed.Models("example")) != 1 {
-		t.Fatal("304 lost models")
+	if calls.Load() != 2 {
+		t.Fatal("missing conditional refresh")
 	}
+	checkModels(refreshed)
 	mode.Store(2)
 	old := stale()
 	if old.SyncIfStale(t.Context()) || calls.Load() != 3 || len(old.Models("example")) != 1 {
