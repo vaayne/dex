@@ -41,7 +41,7 @@ export function mobileParentRoute(
 
   if (area === "integrations" && id === "events" && section) return "/integrations?section=plugins";
 
-  if (area === "board" && id) return "/board";
+  if (area === "board" && id) return root?.startsWith("/board?") ? root : "/board";
 
   if (area === "settings" && id) return "/settings";
 

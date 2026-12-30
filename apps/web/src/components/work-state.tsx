@@ -75,19 +75,35 @@ export function usePhoneListScroll(key?: string) {
     const top = saved.get(key) ?? 0;
     pane.scrollTop = top;
 
-    const observer = new ResizeObserver(() => {
-      pane.scrollTop = top;
+    // A shorter list can leave the target out of reach. Yield to the first
+    // scroll away from the position we actually applied.
+    let applied = pane.scrollTop;
 
-      if (pane.scrollTop >= top - 1) observer.disconnect();
+    const onScroll = () => {
+      if (pane.scrollTop !== applied) stop();
+    };
+
+    const observer = new ResizeObserver(() => {
+      if (pane.scrollTop !== applied) return stop();
+      pane.scrollTop = top;
+      applied = pane.scrollTop;
+
+      if (applied >= top - 1) stop();
     });
 
-    if (pane.scrollTop < top - 1) {
+    const stop = () => {
+      observer.disconnect();
+      pane.removeEventListener("scroll", onScroll);
+    };
+
+    if (applied < top - 1) {
+      pane.addEventListener("scroll", onScroll);
       observer.observe(pane);
       observer.observe(list);
     }
 
     return () => {
-      observer.disconnect();
+      stop();
 
       if (pane.scrollTop) saved.set(key, pane.scrollTop);
       else saved.delete(key);

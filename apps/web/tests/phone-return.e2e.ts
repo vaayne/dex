@@ -160,3 +160,107 @@ test("landscape system Back returns to filtered Projects", async ({ app, browser
   await back();
   await expect(browser).toHaveURL("/bots");
 });
+
+test("phone task Back keeps the Board project, Bot and search", async ({ app, browser, screen }) => {
+  const { client, navigate, back } = await openPhone({ app, browser });
+
+  const { data: project } = await createProject({
+    client,
+    body: { name: "Return filters" },
+    throwOnError: true,
+  });
+
+  const { data: task } = await createTask({
+    client,
+    body: { title: "Filter probe", status: "ready", assigneeBotId: "default", projectId: project.id },
+    throwOnError: true,
+  });
+
+  await navigate("/board?project=" + project.id);
+  const bot = screen.getByLabel("Filter Board by Bot");
+  await bot.selectOption({ value: "default" });
+  const query = screen.getByLabel("Search tasks", { exact: true });
+  await query.fill("probe");
+  await expect.poll(async () => new URL(await browser.url()).searchParams.get("q")).toBe("probe");
+  await screen.getByText("Filter probe", { exact: true }).tap();
+  await expect(browser).toHaveURL("/board/" + task.key);
+  await back();
+  await expect(bot).toHaveValue("default");
+  await expect(query).toHaveValue("probe");
+  await expect(screen.getByLabel("Filter by project")).toHaveValue(project.id);
+});
+
+test("phone Chat expands the Board drawer with its own Bot and search", async ({ app, browser, screen }) => {
+  const { navigate } = await openPhone({ app, browser });
+  await navigate("/b/default");
+  await screen.getByRole("button", "More", { exact: true }).tap();
+  await screen.getByRole("menuitem", { name: /^Board(?: |$)/ }).tap();
+  await screen.getByLabel("Filter Board by Bot").selectOption({ value: "default" });
+  await screen.getByRole("button", "Search Board", { exact: true }).tap();
+  await screen.getByLabel("Search tasks and sessions").fill("drawer");
+  await screen.getByRole("link", "Expand Board to full page").tap();
+  const query = screen.getByLabel("Search tasks", { exact: true });
+  await query.waitFor();
+  await expect(query).toHaveValue("drawer");
+  await expect(screen.getByLabel("Filter Board by Bot")).toHaveValue("default");
+  await expect(screen.getByLabel("Filter by project")).toHaveValue("");
+  await navigate("/board");
+  await expect(query).toHaveValue("");
+  await expect(screen.getByLabel("Filter Board by Bot")).toHaveValue("");
+});
+
+test("phone Projects stops restoring a clamped position after scrolling", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  const { client, navigate, back } = await openPhone({ app, browser });
+  await Promise.all(
+    Array.from({ length: 17 }, (_, i) =>
+      createProject({ client, body: { name: "Rotate " + i }, throwOnError: true }),
+    ),
+  );
+  const { data: project } = await createProject({ client, body: { name: "Rotate 17" }, throwOnError: true });
+  await navigate("/projects");
+  const search = screen.getByLabel("Search projects");
+  await search.fill("Rotate");
+  const row = screen.getByRole("link", "Rotate 17", { exact: true });
+  await row.tap();
+  await expect(browser).toHaveURL("/b/coordinator/s/" + project.mainSessionId);
+  await browser.setViewport({ width: 844, height: 390 });
+  await back();
+  await expect(browser).toHaveURL("/projects");
+  await expect(search).toHaveValue("Rotate");
+  const pane = 'nav[aria-label="Projects"]';
+
+  const position = () =>
+    browser.evaluate(
+      (selector) => document.querySelector(selector)?.parentElement?.parentElement?.scrollTop,
+      pane,
+    );
+
+  await browser.evaluate(
+    (selector) => document.querySelector(selector)?.parentElement?.parentElement?.scrollTo(0, 10000),
+    pane,
+  );
+  const landscape = await position();
+  expect(landscape).toBeGreaterThan(0);
+  await row.tap();
+  await expect(browser).toHaveURL("/b/coordinator/s/" + project.mainSessionId);
+  await browser.setViewport({ width: 390, height: 844 });
+  await back();
+  await expect(browser).toHaveURL("/projects");
+  await expect(search).toHaveValue("Rotate");
+  expect(await position()).toBeLessThan(landscape!);
+  expect(await position()).toBeGreaterThan(0);
+  await browser.evaluate(
+    (selector) => document.querySelector(selector)?.parentElement?.parentElement?.scrollTo(0, 0),
+    pane,
+  );
+  await expect.poll(position).toBe(0);
+  await browser.setViewport({ width: 390, height: 520 });
+  await browser.evaluate(
+    () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+  );
+  expect(await position()).toBe(0);
+});
