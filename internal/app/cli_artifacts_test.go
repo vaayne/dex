@@ -4,6 +4,7 @@ import (
 	"encoding/json/v2"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -20,6 +21,15 @@ func TestUserEditsAnArtifactInTheWorkdirOfACLISession(t *testing.T) {
 	id := newMachineCLISession(t, d, "", workdir)
 	turn := d.send(t, id, "first")
 	client := connectCLIMCP(t, awaitCLIMCP(t, workdir))
+
+	search := callCLIMeta(t, client, "tool_search", map[string]any{"query": "artifact_publish", "limit": 1})
+	hint := cliMCPText(t, search)
+	for _, want := range []string{"current Runner", "CLI cwd", "Bot workspace", "20 MiB", "studio/mobile.html", "artifact_list"} {
+		if !strings.Contains(hint, want) || strings.Contains(hint, workdir) {
+			t.Fatalf("publish guidance missing %q or disclosed cwd: %s", want, hint)
+		}
+	}
+	requireCLIToolError(t, client, "artifact_publish", map[string]any{"path": filepath.Join(workdir, "report.md")}, "CLI cwd")
 
 	// When the CLI publishes the path, the Artifact has the bytes of the working directory.
 	var published deliveredArtifact

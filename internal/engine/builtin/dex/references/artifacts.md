@@ -21,3 +21,26 @@ For plans, reviews, reports, screenshots and prototypes, publish by default unle
   a relative link, explain the limit. Give a summary or the original file only
   as authorized for that channel. Never invent links, bypass access checks or
   send an unsolicited notification.
+
+## Source and recovery
+
+- With authorization, publish in the Session that owns the file. Use a relative
+  path such as `studio/mobile.html` on its current Runner. The base is the CLI
+  cwd or the default Bot workspace. A shell `cd` does not change it. Check the
+  source before you publish a regular file of at most 20 MiB. Do not guess a
+  basename, search other Runners or copy the file into a repository for delivery.
+- Hand off the ID, fixed Version and URL. The recipient can use `artifact_get`
+  with that ID and Version if a local copy is authorized and necessary.
+- Each publish adds a Version, even with identical bytes. Without an ID, Dex
+  looks up the same Session and relative path. Check the target after a change
+  of working directory or Runner.
+- After a timeout or lost response, the commit status is unknown. First call
+  `artifact_list` with the source `sessionId`. Compare ID, Version, update time
+  and size. Filters match any Version. The list shows only the latest Version
+  per matching ID (default 20 rows, maximum 50). Another Session can publish
+  a later Version that hides the one you need. Absence does not
+  prove failure. If authorized, verify the exact Version against the source
+  bytes or checksum. If still uncertain, stop and report the gap.
+- Retry only after you confirm no commit and correct the cause. For a committed
+  Version, reuse its URL. If only the preview fails, check access and sandbox
+  limits separately. HTML cannot fetch external data.

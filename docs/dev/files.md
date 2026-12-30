@@ -45,14 +45,17 @@ cannot rename or delete Artifacts.
 
 - `artifact_publish {path, artifactId?}` copies a regular file of at most
   20 MiB from the working directory of the Session and returns
-  `{id, version, name, size, url}`. The working directory is the Bot Workspace,
-  or the working directory of the OAR grant. With `artifactId`, the file becomes
+  `{id, version, name, size, url}`. Use a path relative to the CLI grant's
+  working directory or the default Bot Workspace on the current Runner.
+  With `artifactId`, the file becomes
   the next Version of that Artifact. Without it, Dex uses the Artifact that the
   same Session published from the same path before. Otherwise Dex creates a new
   Artifact named like the file. Dex does not compare bytes, so a second publish
   always adds a Version.
 - `artifact_list {botId?, sessionId?, limit?}` lists the latest Artifacts of all
-  Bots. Each row names the Bot and Session of its latest Version. It is read-only.
+  Bots (default 20 rows, maximum 50). A Bot or Session filter matches any
+  Version of an Artifact. Each row describes the latest Version of that ID,
+  even if a different Session published it. This tool is read-only.
 - `artifact_get {id, version?}` copies a Version into the working directory of
   the Session under `uploads/` and returns the path relative to it. Dex stages the
   Upload to the Runner of the Session with the existing Runner file staging, and
@@ -61,6 +64,15 @@ cannot rename or delete Artifacts.
   unchanged to `artifact_publish`.
 
 Edit the copy and publish it with `artifactId` to add the next Version.
+
+The `artifact_publish` handler logs one terminal event per call. Count distinct
+`call_id` values (a digest of the operation key or a fresh UUID if absent).
+The event gives the stage, result, directory type and path type. A successful
+rename commits the Version. A failure before rename means no commit. On a
+rename error, treat the result as unknown. The event excludes calls that
+fail to decode or never reach the handler. It cannot confirm response delivery.
+After a lost response, check the source Session with `artifact_list` and verify
+the fixed Version before any retry. A missing row does not prove failure.
 
 Artifact routes need the authenticated Owner:
 

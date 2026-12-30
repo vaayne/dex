@@ -3,9 +3,14 @@ package session
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
+	"log/slog"
+	"path/filepath"
 	"time"
+	"uuid"
 
 	"github.com/vaayne/dex/internal/artifact"
 	"github.com/vaayne/dex/internal/db/sqlc"
@@ -104,10 +109,50 @@ func (s *Service) artifactCaller(ctx context.Context, r engine.TaskContext) (sql
 // ToolArtifactPublish stores a Version without writing an Outbox message.
 func (s *Service) ToolArtifactPublish(ctx context.Context, r engine.TaskContext, a ArtifactPublishArgs) (artifact.Published, error) {
 	conv, err := s.artifactCaller(ctx, r)
+	var out artifact.Published
 	if err != nil {
-		return artifact.Published{}, err
+		err = artifact.PublishCallerError(err)
+	} else {
+		out, err = s.artifacts.Publish(ctx, r, conv.ID, artifact.PublishArgs{Path: a.Path, ArtifactID: a.ArtifactID, ProjectID: conv.ProjectID.String})
 	}
-	return s.artifacts.Publish(ctx, r, conv.ID, artifact.PublishArgs{Path: a.Path, ArtifactID: a.ArtifactID, ProjectID: conv.ProjectID.String})
+	// The handler observes the commit, not delivery of the serialized response.
+	stage, result := publishOutcome(err)
+	slog.InfoContext(ctx, "artifact_publish", "call_id", publishCallID(r.Key), "stage", stage, "result", result,
+		"directory", artifact.PublishDirectory(ctx), "path_kind", publishPathKind(a.Path))
+	return out, err
+}
+
+func publishOutcome(err error) (stage, result string) {
+	if err == nil {
+		return "commit", "committed"
+	}
+	failure, ok := errors.AsType[*artifact.PublishError](err)
+	if !ok {
+		return "publish", "unknown"
+	}
+	if failure.Unknown {
+		return failure.Stage, "unknown"
+	}
+	return failure.Stage, "not_committed"
+}
+
+func publishCallID(key string) string {
+	if key == "" {
+		return uuid.NewV4().String()
+	}
+	sum := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(sum[:16])
+}
+
+func publishPathKind(path string) string {
+	switch {
+	case filepath.IsAbs(path):
+		return "absolute"
+	case !filepath.IsLocal(path) || path == ".":
+		return "invalid"
+	default:
+		return "relative"
+	}
 }
 
 // ToolArtifactList finds Artifacts of all Bots, the most recent first.
@@ -179,12 +224,12 @@ func ArtifactExtension(botID string, cli engine.CLITools, tools ArtifactTools) *
 	return &engine.Extension{
 		Name: "artifact-tools",
 		Tools: []*durable.ToolRegistration{
-			engine.NewContextJSONTool("artifact_publish", "Copy a file of your working directory into the Artifacts of all Bots as a new Version. artifactId adds it to an Artifact. Respect local-only requests. Never auto-publish source changes, temporary files, or sensitive content. Reuse artifactId and link the version and url. HTML runs sandboxed (connect-src 'none'): inline CSS/JS, no fetches.",
+			engine.NewContextJSONTool("artifact_publish", "Publish a regular file up to 20 MiB from the current Runner. Use a relative path such as studio/mobile.html from the Session CLI cwd or default Bot workspace. All Bots share Artifacts. Each publish adds a Version, even for identical bytes. Use artifactId in the same Project. If the response is lost, commit status is unknown. Check artifact_list in the source Session first. Do not retry while uncertain. Respect local-only requests. Never auto-publish source changes, temporary files, or sensitive content. Reuse artifactId and link the version and url. HTML runs sandboxed (connect-src 'none'): inline CSS/JS, no fetches.",
 				engine.ObjectSchema([]string{"path"}, map[string]any{
-					"path":       map[string]any{"type": "string", "minLength": 1},
+					"path":       map[string]any{"type": "string", "minLength": 1, "description": "Regular file up to 20 MiB relative to the current Runner's CLI cwd or default Bot workspace, e.g. studio/mobile.html. After a timeout, check artifact_list before retrying."},
 					"artifactId": map[string]any{"type": "string"},
 				}), tools.Publish != nil, tools.Publish).CLINative(botID, cli, false),
-			engine.NewContextJSONTool("artifact_list", "List the latest Artifacts of all Bots. Each row names its Bot and Session.",
+			engine.NewContextJSONTool("artifact_list", "List the latest Version of each matching Artifact (default 20, maximum 50). Filters match any Version. Another Session may have published the latest. A missing row does not rule out a commit.",
 				engine.ObjectSchema(nil, map[string]any{
 					"botId":     map[string]any{"type": "string"},
 					"sessionId": map[string]any{"type": "integer", "minimum": 1},
