@@ -8,6 +8,7 @@ import {
   createBot,
   createProject,
   createRunner,
+  updateProject,
   updateBot,
   listTasks,
   listAllAutomations,
@@ -210,20 +211,37 @@ test("Board and Project show the same Task owner for duplicate titles", async ({
 
   const [{ data: assigned }, { data: other }] = await Promise.all([create(project.id), create()]);
 
+  const heading = browser.locator("header");
+  const assignee = screen.getByRole("button", "Assignee Bot", { exact: true });
+
   async function inspect(key: string, label: string) {
     await browser.locator(`a[data-board-row][href="/board/${key}"]`).tap();
-    const assignee = screen.getByRole("button", "Assignee Bot");
-    await expect(assignee).toBeVisible();
-    await app.screenshot(key);
-    await expect(screen.getByText(label, { exact: true }).first()).toBeVisible();
+    await expect(heading.getByText(label, { exact: true })).toBeVisible();
     await expect(assignee).toContainText(bot.name);
+    await app.screenshot(key);
   }
 
   await app.open("/b/coordinator/s/" + project.mainSessionId);
   await screen.getByRole("navigation", "Project views").getByRole("link", "Tasks").tap();
-  await inspect(assigned.key, "Project: Pilot");
+  await inspect(assigned.key, bot.name);
   await app.open("/board");
-  await inspect(assigned.key, "Project: Pilot");
+  await inspect(assigned.key, bot.name);
   await app.open("/board");
   await inspect(other.key, "No project");
+
+  const name = "跨端发布验证-" + "ReleaseCandidate".repeat(4);
+  await updateProject({ client, path: { projectId: project.id }, body: { name }, throwOnError: true });
+  await browser.setViewport({ width: 390, height: 844 });
+  await app.open("/board/" + assigned.key);
+  await expect(heading.getByText(name, { exact: true })).toBeVisible();
+  await app.screenshot("long-project");
+  expect(await browser.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+  const status = screen.getByRole("button", "Status", { exact: true });
+  await status.tap();
+  await expect(screen.getByRole("button", "In Progress", { exact: true })).toBeVisible();
+  await browser.keyboard.press("Escape");
+  await assignee.tap();
+  await screen.getByRole("button", bot.name, { exact: true }).tap();
+  await expect(assignee).toContainText(bot.name);
 });
