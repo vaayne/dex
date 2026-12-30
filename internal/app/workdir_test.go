@@ -10,9 +10,9 @@ import (
 	"uuid"
 )
 
-func projectURL(id int64) string { return fmt.Sprintf("/api/bots/default/sessions/%d/project", id) }
+func workdirURL(id int64) string { return fmt.Sprintf("/api/bots/default/sessions/%d/workdir", id) }
 
-func assertProject(t *testing.T, d *dex, id int64, want string) {
+func assertWorkdir(t *testing.T, d *dex, id int64, want string) {
 	t.Helper()
 	var got struct {
 		Cwd *string `json:"cwd"`
@@ -23,26 +23,26 @@ func assertProject(t *testing.T, d *dex, id int64, want string) {
 	}
 }
 
-func TestUserSessionProjectRunsAndClearsToWorkspace(t *testing.T) {
+func TestUserSessionWorkdirRunsAndClearsToWorkspace(t *testing.T) {
 	t.Parallel()
-	// Given a session and an existing project directory.
-	data, project := t.TempDir(), t.TempDir()
-	project, err := filepath.EvalSymlinks(project)
+	// Given a session and an existing working directory.
+	data, workdir := t.TempDir(), t.TempDir()
+	workdir, err := filepath.EvalSymlinks(workdir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	d := startDex(t, data, "")
 	d.setModel(t, "bash")
 	id := d.newSession(t).ID
-	// When the user sets a project, the next command runs there.
-	d.must(t, http.MethodPut, projectURL(id), map[string]string{"cwd": "  " + project + "/./  "}, nil)
-	assertProject(t, d, id, project)
-	if got := taskTurn(t, d, id, "pwd"); got != "bash: "+project {
+	// When the user sets a workdir, the next command runs there.
+	d.must(t, http.MethodPut, workdirURL(id), map[string]string{"cwd": "  " + workdir + "/./  "}, nil)
+	assertWorkdir(t, d, id, workdir)
+	if got := taskTurn(t, d, id, "pwd"); got != "bash: "+workdir {
 		t.Fatal(got)
 	}
-	// Then clearing the project returns commands to the workspace.
-	d.must(t, http.MethodPut, projectURL(id), map[string]string{"cwd": " "}, nil)
-	assertProject(t, d, id, "")
+	// Then clearing the workdir returns commands to the workspace.
+	d.must(t, http.MethodPut, workdirURL(id), map[string]string{"cwd": " "}, nil)
+	assertWorkdir(t, d, id, "")
 	workspace, err := filepath.EvalSymlinks(filepath.Join(data, "agents", "default", "workspace"))
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +52,7 @@ func TestUserSessionProjectRunsAndClearsToWorkspace(t *testing.T) {
 	}
 }
 
-func TestUserSessionProjectRejectsInvalidPathsAndDreamSessions(t *testing.T) {
+func TestUserSessionWorkdirRejectsInvalidPathsAndDreamSessions(t *testing.T) {
 	t.Parallel()
 	d := startDex(t, t.TempDir(), "")
 	id := d.newSession(t).ID
@@ -67,8 +67,8 @@ func TestUserSessionProjectRejectsInvalidPathsAndDreamSessions(t *testing.T) {
 				writeFile(t, path, "file")
 			}
 			// When the user sets an invalid path, the API refuses it without changing the Session.
-			d.must(t, http.MethodPut, projectURL(id), map[string]string{"cwd": path}, nil, http.StatusBadRequest)
-			assertProject(t, d, id, "")
+			d.must(t, http.MethodPut, workdirURL(id), map[string]string{"cwd": path}, nil, http.StatusBadRequest)
+			assertWorkdir(t, d, id, "")
 		})
 	}
 	t.Run("dream", func(t *testing.T) {
@@ -76,43 +76,43 @@ func TestUserSessionProjectRejectsInvalidPathsAndDreamSessions(t *testing.T) {
 		if _, err := sessionDB(t, d).ExecContext(t.Context(), "INSERT INTO submissions (id,session_id,content,attachments,source,status,created_at) VALUES ('ro-dream',?,'x','[]','dream','done',1)", dreamID); err != nil {
 			t.Fatal(err)
 		}
-		// When a user tries to set or clear a dream session's project, the API returns 404.
+		// When a user tries to set or clear a dream session's workdir, the API returns 404.
 		for _, path := range []string{t.TempDir(), ""} {
-			d.must(t, http.MethodPut, projectURL(dreamID), map[string]string{"cwd": path}, nil, http.StatusNotFound)
+			d.must(t, http.MethodPut, workdirURL(dreamID), map[string]string{"cwd": path}, nil, http.StatusNotFound)
 		}
 	})
 }
 
-func TestUserSessionToolSetsProjectForLaterMessages(t *testing.T) {
+func TestUserSessionToolSetsWorkdirForLaterMessages(t *testing.T) {
 	t.Parallel()
 	// Given a Session using the real tool boundary.
-	project, err := filepath.EvalSymlinks(t.TempDir())
+	workdir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	d := startDex(t, t.TempDir(), "")
 	id := d.newSession(t).ID
 	// When session_update runs, it returns the stored path and updates the API.
-	got := taskTool(t, d, id, "session_update", map[string]string{"cwd": project})
-	if !strings.Contains(got, project) {
+	got := taskTool(t, d, id, "session_update", map[string]string{"cwd": workdir})
+	if !strings.Contains(got, workdir) {
 		t.Fatalf("session_update result: %s", got)
 	}
-	assertProject(t, d, id, project)
+	assertWorkdir(t, d, id, workdir)
 	d.setModel(t, "bash")
 	// Then a later message runs in the selected directory.
-	if got := taskTurn(t, d, id, "pwd"); got != "bash: "+project {
+	if got := taskTurn(t, d, id, "pwd"); got != "bash: "+workdir {
 		t.Fatal(got)
 	}
 	got = taskTool(t, d, id, "session_update", map[string]string{"cwd": ""})
 	if !strings.Contains(got, `""`) {
 		t.Fatal(got)
 	}
-	assertProject(t, d, id, "")
+	assertWorkdir(t, d, id, "")
 }
 
-func TestUserSessionProjectExpandsHomeAndSurvivesRestart(t *testing.T) {
+func TestUserSessionWorkdirExpandsHomeAndSurvivesRestart(t *testing.T) {
 	t.Parallel()
-	// Given a Session with a project expressed relative to the server's home.
+	// Given a Session with a workdir expressed relative to the server's home.
 	home, err := os.UserHomeDir()
 	if err != nil {
 		t.Fatal(err)
@@ -122,24 +122,24 @@ func TestUserSessionProjectExpandsHomeAndSurvivesRestart(t *testing.T) {
 	id := d.newSession(t).ID
 	for _, path := range []string{"~", "~/./"} {
 		// When the same setting is saved again, it stores the same clean absolute path.
-		d.must(t, http.MethodPut, projectURL(id), map[string]string{"cwd": path}, nil)
-		assertProject(t, d, id, filepath.Clean(home))
+		d.must(t, http.MethodPut, workdirURL(id), map[string]string{"cwd": path}, nil)
+		assertWorkdir(t, d, id, filepath.Clean(home))
 	}
 	d.stop()
-	// Then restarting dex keeps the saved project directory.
+	// Then restarting dex keeps the saved working directory.
 	d = startDex(t, data, "")
-	assertProject(t, d, id, filepath.Clean(home))
+	assertWorkdir(t, d, id, filepath.Clean(home))
 }
 
-func TestUserSessionProjectKeepsUploadedFilesAccessible(t *testing.T) {
+func TestUserSessionWorkdirKeepsUploadedFilesAccessible(t *testing.T) {
 	t.Parallel()
-	// Given an upload in the workspace and a Session in a different project directory.
+	// Given an upload in the workspace and a Session in a different working directory.
 	data := t.TempDir()
 	d := startDex(t, data, "")
 	d.setModel(t, "echo")
-	file := d.mustUpload(t, "project-notes.txt", []byte("project evidence"))
+	file := d.mustUpload(t, "workdir-notes.txt", []byte("workdir evidence"))
 	id := d.newSession(t).ID
-	d.must(t, http.MethodPut, projectURL(id), map[string]string{"cwd": t.TempDir()}, nil)
+	d.must(t, http.MethodPut, workdirURL(id), map[string]string{"cwd": t.TempDir()}, nil)
 	// When the message has an attachment, the model gets its absolute workspace path.
 	d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%d/messages", id), map[string]any{
 		"id": uuid.NewV7().String(), "text": "read notes", "attachments": []string{file.ID},
@@ -151,26 +151,26 @@ func TestUserSessionProjectKeepsUploadedFilesAccessible(t *testing.T) {
 	if user := w.tr.items[0]; user.Kind != "user" || user.Text != "read notes" || len(user.Attachments) != 1 {
 		t.Fatalf("user item = %+v", user)
 	}
-	// Then that path resolves to the uploaded file, regardless of the selected project.
+	// Then that path resolves to the uploaded file, regardless of the selected workdir.
 	content, err := os.ReadFile(path)
-	if err != nil || string(content) != "project evidence" {
+	if err != nil || string(content) != "workdir evidence" {
 		t.Fatalf("attachment: %q %v", content, err)
 	}
 }
 
-func TestUserClearsProjectWithinTurn(t *testing.T) {
+func TestUserClearsWorkdirWithinTurn(t *testing.T) {
 	t.Parallel()
 	d := startDex(t, t.TempDir(), "")
-	project := filepath.Join(d.dataDir(t), "agents", "default", "workspace")
-	d.setModel(t, "clear-project")
+	workdir := filepath.Join(d.dataDir(t), "agents", "default", "workspace")
+	d.setModel(t, "clear-workdir")
 	id := d.newSession(t).ID
-	d.must(t, http.MethodPut, projectURL(id), map[string]string{"cwd": t.TempDir()}, nil)
-	if got := taskTurn(t, d, id, "clear and run pwd"); got != project {
-		t.Errorf("same turn pwd = %q, want %q", got, project)
+	d.must(t, http.MethodPut, workdirURL(id), map[string]string{"cwd": t.TempDir()}, nil)
+	if got := taskTurn(t, d, id, "clear and run pwd"); got != workdir {
+		t.Errorf("same turn pwd = %q, want %q", got, workdir)
 	}
-	assertProject(t, d, id, "")
+	assertWorkdir(t, d, id, "")
 	d.setModel(t, "bash")
-	if got := taskTurn(t, d, id, "pwd"); got != "bash: "+project {
+	if got := taskTurn(t, d, id, "pwd"); got != "bash: "+workdir {
 		t.Fatal(got)
 	}
 }

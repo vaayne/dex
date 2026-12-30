@@ -96,7 +96,7 @@ func TestUserRunsSessionsInSelectedRunners(t *testing.T) {
 	sshFix := runnertest.NewFakeSSH(t)
 	cfg := app.Config{DataDir: t.TempDir(), Home: t.TempDir(), SSHProgram: sshFix.SSHProgram}
 	d := startDexWith(t, cfg)
-	writeFile(t, filepath.Join(cfg.DataDir, "agents", "default", "workspace", ".agents", "skills", "local-only", "SKILL.md"), "---\nname: local-only\ndescription: Local project skill\n---\n")
+	writeFile(t, filepath.Join(cfg.DataDir, "agents", "default", "workspace", ".agents", "skills", "local-only", "SKILL.md"), "---\nname: local-only\ndescription: Local workdir skill\n---\n")
 	saveVault(t, d, "default", "agent", "GITHUB_TOKEN", "github-test-vault-value")
 	writeFile(t, filepath.Join(cfg.DataDir, ".agents", "skills", "dex-shared", "SKILL.md"), "---\nname: dex-shared\ndescription: Shared skill\n---\n")
 
@@ -174,7 +174,7 @@ func TestUserRunsSessionsInSelectedRunners(t *testing.T) {
 		t.Fatalf("SSH session copy %q = %q", copied.Path, out)
 	}
 
-	// Then skill discovery and synchronization use the SSH session, not the bot's local project.
+	// Then skill discovery and synchronization use the SSH session, not the bot's local workdir.
 	d.must(t, http.MethodPut, sessionPath(fresh, "settings"), map[string]string{"provider": "faux", "modelId": "section"}, nil)
 	if out := taskTurn(t, d, fresh, "skills"); !strings.Contains(out, ".dex/skills/dex/dex-shared/SKILL.md") || strings.Contains(out, "local-only") || strings.Contains(out, cfg.DataDir) {
 		t.Fatalf("SSH session skills=%q", out)
@@ -213,7 +213,7 @@ func TestUserRunsSessionsInSelectedRunners(t *testing.T) {
 	}
 }
 
-// Given a local session with a project, when the owner forks it to an SSH environment, then the fork
+// Given a local session with a workdir, when the owner forks it to an SSH environment, then the fork
 // keeps the history, starts in the SSH workspace, and tells the user and the bot that it moved.
 func TestUserForksSessionToAnotherRunner(t *testing.T) {
 	sshFix := runnertest.NewFakeSSH(t)
@@ -227,8 +227,8 @@ func TestUserForksSessionToAnotherRunner(t *testing.T) {
 
 	d.setModel(t, "bash")
 	src := d.newSession(t).ID
-	project := t.TempDir()
-	d.must(t, http.MethodPut, projectURL(src), map[string]string{"cwd": project}, nil)
+	workdir := t.TempDir()
+	d.must(t, http.MethodPut, workdirURL(src), map[string]string{"cwd": workdir}, nil)
 	if out := taskTurn(t, d, src, marker); out != "bash: local" {
 		t.Fatalf("source bash=%q", out)
 	}
@@ -256,7 +256,7 @@ func TestUserForksSessionToAnotherRunner(t *testing.T) {
 	}
 	d.must(t, http.MethodPost, sessionPath(src, "fork"), map[string]any{"id": body["id"], "entryId": entry, "runnerId": "local"}, nil, http.StatusConflict)
 
-	// Then the fork selects remote-box, has no project, and shows the notice once after the history.
+	// Then the fork selects remote-box, has no workdir, and shows the notice once after the history.
 	var fork struct {
 		forkInfo
 		RunnerID string `json:"runnerId"`
@@ -286,7 +286,7 @@ func TestUserForksSessionToAnotherRunner(t *testing.T) {
 	if out := taskTurn(t, d, fork.ID, marker); out != "bash: ssh-fake-ok" {
 		t.Fatalf("fork bash=%q", out)
 	}
-	assertProject(t, d, src, project)
+	assertWorkdir(t, d, src, workdir)
 	if out := taskTurn(t, d, src, marker); out != "bash: local" {
 		t.Fatalf("source bash after fork=%q", out)
 	}
@@ -298,7 +298,7 @@ func TestUserForksSessionToAnotherRunner(t *testing.T) {
 	if n := countKind(&same.tr, "boundary"); n != 0 {
 		t.Fatalf("same environment fork has %d boundaries: %+v", n, same.tr.items)
 	}
-	assertProject(t, d, created.SessionID, project)
+	assertWorkdir(t, d, created.SessionID, workdir)
 
 	// When the bot forks a child session to remote-box, then the forked child runs there.
 	var child childRef
@@ -385,21 +385,21 @@ func TestUserSavesSessionLocation(t *testing.T) {
 	d.must(t, http.MethodPost, "/api/settings/runners", map[string]any{"name": "Remote", "kind": "ssh", "config": map[string]string{"host": "remote.internal", "user": "dev"}}, &remote, http.StatusCreated)
 	d.setModel(t, "bash")
 	id := d.newSession(t).ID
-	dir := filepath.Join(ssh.RemoteHome, "project")
+	dir := filepath.Join(ssh.RemoteHome, "workdir")
 	writeFile(t, filepath.Join(dir, "note"), "hello")
 	url := sessionPath(id, "runner")
 	set := func(machine, path string, status int) {
 		d.must(t, http.MethodPut, url, map[string]string{"runnerId": machine, "cwd": path}, nil, status)
 	}
 	set(remote.ID, dir, http.StatusOK)
-	assertProject(t, d, id, dir)
+	assertWorkdir(t, d, id, dir)
 	set("local", filepath.Join(t.TempDir(), "missing"), http.StatusBadRequest)
-	assertProject(t, d, id, dir)
+	assertWorkdir(t, d, id, dir)
 	if got := taskTurn(t, d, id, "cat note"); got != "bash: hello" {
 		t.Fatal(got)
 	}
 	set("local", t.TempDir(), http.StatusConflict)
-	assertProject(t, d, id, dir)
+	assertWorkdir(t, d, id, dir)
 	fresh := d.newSession(t).ID
 	if got := taskTurn(t, d, fresh, "pwd"); !strings.Contains(got, "workspace") || strings.Contains(got, dir) {
 		t.Fatal(got)

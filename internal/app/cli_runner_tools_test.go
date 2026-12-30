@@ -26,17 +26,17 @@ func TestUserCallsRunnerToolsFromCLI(t *testing.T) {
 	}
 	registerCLIProvider(t, d)
 
-	project := t.TempDir()
+	workdir := t.TempDir()
 	workspace := filepath.Join(dir, "agents", "default", "workspace")
 	if err := os.MkdirAll(workspace, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	release := holdCLIMCP(t, project)
-	id := newMachineCLISession(t, d, "", project)
+	release := holdCLIMCP(t, workdir)
+	id := newMachineCLISession(t, d, "", workdir)
 	turn := d.send(t, id, "Use runner tools")
-	client := connectCLIMCP(t, awaitCLIMCP(t, project))
-	setup := cliSystemPrompt(t, project)
-	if strings.Contains(setup, "Your workdir is on Runner") || !strings.Contains(setup, "You work on Runner local.") || !strings.Contains(setup, "runner_read") {
+	client := connectCLIMCP(t, awaitCLIMCP(t, workdir))
+	setup := cliSystemPrompt(t, workdir)
+	if strings.Contains(setup, "Your working directory is on Runner") || !strings.Contains(setup, "You work on Runner local.") || !strings.Contains(setup, "runner_read") {
 		t.Fatalf("CLI prompt missing runner guidance: %q", setup)
 	}
 
@@ -125,12 +125,12 @@ func TestUserCallsRunnerToolsFromCLI(t *testing.T) {
 		t.Fatalf("runner_bash failure: isError=%v text=%q", failed.IsError, text)
 	}
 
-	// The relative path landed in the Bot workspace, not in the Session project.
+	// The relative path landed in the Bot workspace, not in the Session workdir.
 	if _, err := os.Stat(filepath.Join(workspace, "notes", "hello.txt")); err != nil {
 		t.Fatalf("file missing from the Bot workspace: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(project, "notes", "hello.txt")); !os.IsNotExist(err) {
-		t.Fatalf("relative write reached the Session project: %v", err)
+	if _, err := os.Stat(filepath.Join(workdir, "notes", "hello.txt")); !os.IsNotExist(err) {
+		t.Fatalf("relative write reached the Session workdir: %v", err)
 	}
 
 	// An image file returns MCP image content.

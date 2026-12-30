@@ -131,7 +131,7 @@ See [Tasks](tasks.md) for Task access control and Event routing, and
 ## Agent loop and extensions
 
 Around the core harness loop sit Dex's extension and file pipelines:
-three-tier Skills (Global, Bot Git, and Project `cwd`), outbound MCP servers,
+three-tier Skills (Global, Bot Git, and working directory), outbound MCP servers,
 Event and Tool Plugins, Vault and 1Password secrets, inbound uploads and
 optional STT transcription, and Artifacts from `notify_user`.
 
@@ -205,7 +205,7 @@ workdir through `runner_*` tools. For default OAR providers (`dex-oar`, `oar`,
 or empty command), Dex and `dex-agent` supervise an embedded stdio JSON-RPC 2.0
 daemon built on `@botiverse/oar` (requiring Node.js 24+), reuse warm session
 handles across turns, and add replies to the native transcript. On a Machine,
-Dex checks the host key, project path, and `dex-oar` capability (or
+Dex checks the host key, working directory, and `dex-oar` capability (or
 `spawn-once` for custom executable paths). Dex records the native ID from the
 first OAR event. The next turn waits for cleanup. See
 [OAR CLI providers](sessions.md#oar-cli-providers).

@@ -295,7 +295,7 @@ two-digit day, and `R` starts at `1` on each UTC release date; historical
 
 ### Upgrade notes
 
-- `session_set_cwd` is removed. Replace calls with `session_update` and set `cwd` to change the project directory (#730).
+- `session_set_cwd` is removed. Replace calls with `session_update` and set `cwd` to change the working directory (#730).
 - Global and Bot Secrets moved into **Integrations → Secrets**. Legacy links at `/settings/secrets` and `/b/<botId>/secrets` redirect automatically (#733).
 - On startup, a database migration marks stale pending inputs from superseded Task generations as `stopped`, so restarted Tasks reuse their original Session without replaying old commands (#732).
 
@@ -307,7 +307,7 @@ two-digit day, and `R` starts at `1` on each UTC release date; historical
 
 ### Changed
 
-- **Task delivery**: Each Task now reuses its earliest linked top-level Session for the current Assignee Bot across Stop, Done/Cancelled Reopen, and reassignment, preserving conversation history, model overrides, and project settings (#732).
+- **Task delivery**: Each Task now reuses its earliest linked top-level Session for the current Assignee Bot across Stop, Done/Cancelled Reopen, and reassignment, preserving conversation history, model overrides, and working directory settings (#732).
 - **Navigation and IA**: Move active Sessions into the left sidebar under Bots as compact single-line rows (capped at 5 plus **All sessions**) and remove the desktop right-side Activity panel and top-right Activity pill (#726). Unify Global and Bot **Integrations** into four symmetric tabs (**MCP | Skills | Plugins | Secrets**), simplify Global **Settings** to four areas (**General / Providers / Runners / About**), and shorten `MCP servers` to `MCP` (#733).
 - **Bot status dot**: Left-sidebar Bot status dots now reflect only that Bot's Main Session (`needs` or `working`); child Sessions, Tasks, and Automations no longer light them (#731).
 - **Design system and iOS HIG**: Migrate Web and Native palettes to official `@radix-ui/colors` with split status text and solid dot tokens (#720), enforce Spectrum dual-track `Button` emphasis and `StatusBadge` primitives (#721), and polish iOS touch surfaces (mobile `/settings` grouped list with `< Settings` back navigation, borderless mobile groups, two-line Board cards, and aligned Integrations search and safe-area spacing) (#727).
@@ -318,8 +318,8 @@ two-digit day, and `R` starts at `1` on each UTC release date; historical
 
 ### Upgrade notes
 
-- Dex keeps existing Bot instructions in Shared. Main and Work start empty. Dex also keeps each Bot's Runner and thinking level. The new project path starts empty and uses the Bot workspace (#692, #700).
-- If you use the Bot API, read and update the Runner and project with `workdir.runnerId` and `workdir.path`. Send both fields together. Dex ignores the old top-level `runnerId` on update. New Bots copy the default Bot's workdir and any models you omit (#692).
+- Dex keeps existing Bot instructions in Shared. Main and Work start empty. Dex also keeps each Bot's Runner and thinking level. The new working directory starts empty and uses the Bot workspace (#692, #700).
+- If you use the Bot API, read and update the Runner and working directory with `workdir.runnerId` and `workdir.path`. Send both fields together. Dex ignores the old top-level `runnerId` on update. New Bots copy the default Bot's workdir and any models you omit (#692).
 - If an OAR runtime accepts MCP servers over stdio but rejects credentials in the server configuration, update `dex-agent` on the CLI Machine to use Dex tools in this mode. Dex passes the bridge a private token file. Use a trusted account because other processes under that account can read the file during the turn (#701).
 - If your Bot instructions or skills call `genui_catalog`, replace that call with `skill_read` and set `path` to `builtin/dex/references/genui.md` (#697).
 
@@ -331,7 +331,7 @@ two-digit day, and `R` starts at `1` on each UTC release date; historical
 
 ### Changed
 
-- Choose a model and thinking level independently of the Runner and project. Preview and confirm the Session Runner and project together in the Web composer. If the project change fails, the Session stays on its original Runner (#692, #696).
+- Choose a model and thinking level independently of the Runner and working directory. Preview and confirm the Session Runner and working directory together in the Web composer. If the working directory change fails, the Session stays on its original Runner (#692, #696).
 - Track Session activity in a compact view and open Activity in a side panel on desktop. Needs you now includes all Tasks in review. Unread results and failed runs alone no longer increase the count (#690, #691, #693, #694).
 - Use tabs and larger touch controls in the mobile apps. On iPhone, swipe from the leading edge to go back (#688, #689).
 - Dex distinguishes Owner input from child reports and automatic events in CLI Sessions. Only the Session responsible for a Task receives its decision brief (#699, #700).
@@ -342,7 +342,7 @@ two-digit day, and `R` starts at `1` on each UTC release date; historical
 ### Upgrade notes
 
 - Dex replaces direct ACP providers with OAR (#676, #680, #681). The upgrade deletes direct ACP settings and clears the affected Bot and Session model selections. If a Bot used ACP as its primary model, it also loses its fallback. Session history stays available. To keep using a CLI, [set up OAR](https://github.com/vaayne/dex/blob/v0.26.0/docs/oar.md) on the provider Runner and select models again. On an Outbound Machine, update `dex-agent` to a build that supports `spawn-once`.
-- OAR runs only with **Full access**. Native CLI tools can run commands and change files on the provider Runner without confirmation. Use a trusted Runner and project. Dex permissions and approvals still apply to Dex MCP calls.
+- OAR runs only with **Full access**. Native CLI tools can run commands and change files on the provider Runner without confirmation. Use a trusted Runner and working directory. Dex permissions and approvals still apply to Dex MCP calls.
 - The upgrade removes Task dependencies, split relationships and old Task waits (#666, #669). Check open Tasks and set up any waits you still need as Session event Monitors. Timeline entries now use `kind` alone. Remove `tag` from `task_post` calls and update integrations that read it (#667).
 
 ### Added
@@ -421,13 +421,13 @@ two-digit day, and `R` starts at `1` on each UTC release date; historical
 
 ### Changed
 
-- A Session works in one place: its Runner and its Project. An ACP model must run on the Session Runner. Dex now rejects a message to an ACP model on another Runner (`409`) and does not move the turn to the provider's Runner (#629).
+- A Session works in one place: its Runner and its working directory. An ACP model must run on the Session Runner. Dex now rejects a message to an ACP model on another Runner (`409`) and does not move the turn to the provider's Runner (#629).
 - Every signed-in header has one global **Activity** button for Session navigation, and **All sessions** at `/sessions` lists the Sessions of all Bots. Sidebars list only workspace navigation and Bots (#610).
-- Every writable Session, including Main, uses one Settings popover for Runner, Project, and ACP settings. One Monitors list shows reminders, checks, and processes, and `monitor_create` no longer takes `type` (#614, #625).
+- Every writable Session, including Main, uses one Settings popover for Runner, working directory, and ACP settings. One Monitors list shows reminders, checks, and processes, and `monitor_create` no longer takes `type` (#614, #625).
 - Each active Task has one responsible Session, and Main stays available for Owner requests. Child, Task, Automation, and Fork Sessions share one execution model (#615, #616).
 - Telegram, Feishu, and WeChat get complete replies in as few messages as the platform limits allow, without a link to Web for the rest (#612).
 - Bots are deleted permanently after Owner approval. Bot and Session archive actions are removed. Previously archived Session history stays (#613).
-- `set_project` is now `session_set_cwd`, `notify_user` sends a published Artifact version, and `task_my_workload` is removed. The Assignee Bot can cancel or reopen its Task. The external agent lease API (`/api/tasks/external/*` and the `dex task` commands) is removed (#623, #624).
+- `notify_user` sends a published Artifact version, and `task_my_workload` is removed. The Assignee Bot can cancel or reopen its Task. The external agent lease API (`/api/tasks/external/*` and the `dex task` commands) is removed (#623, #624).
 - The ACP MCP bridge sends the MCP 2026 request headers and relays requests concurrently, so a long tool call does not block other Dex tools (#617, #620, #629).
 - Pull requests no longer need an issue link (#608).
 
@@ -455,7 +455,7 @@ two-digit day, and `R` starts at `1` on each UTC release date; historical
 ### Changed
 
 - Start Main chat updates sooner, load fewer assets on the first page, and improve Board loading, global search, and mobile controls (#592).
-- Show consistent Session states across Web and native chat and lists. On narrow screens, group Runner, Project, ACP Mode, and usage in Session settings, and center Jump to latest over the transcript (#593).
+- Show consistent Session states across Web and native chat and lists. On narrow screens, group Runner, working directory, ACP Mode, and usage in Session settings, and center Jump to latest over the transcript (#593).
 
 ### Fixed
 
@@ -468,7 +468,7 @@ two-digit day, and `R` starts at `1` on each UTC release date; historical
 - The Web, macOS, iOS, and Android shells share three size-based layouts: a phone drawer, a tablet icon rail with a drawer, and a resizable desktop sidebar. Phones and tablets open on the default Bot's Main chat, and every layout lists active Sessions and keeps the running pill in the chat header (#582).
 - Each Session in the sidebar shows its state with its own icon and short text: Needs you, Running, Stalled, Queued, Offline, Done, or Failed. A finished or failed Session stays in the sidebar as unread until the Owner opens or dismisses it, and ACP permission requests count as Needs you (#588).
 - Render Mermaid diagrams in chat with Diagram and Code views, and add a wide (1280px) chat reading width toggle on Web and native desktop (#583).
-- The composer keeps attachments, model, Activity, and Send in the card, and moves Runner, Project, ACP Mode, and usage to a row below it. On phones, every control is visible and at least 44px tall (#586).
+- The composer keeps attachments, model, Activity, and Send in the card, and moves Runner, working directory, ACP Mode, and usage to a row below it. On phones, every control is visible and at least 44px tall (#586).
 - Antigravity (`agy`) sessions default to a new Full access mode that approves edits and commands without asking. ACP `/compact` without a reply now shows `Context compacted.` (#584).
 
 ### Fixed
@@ -482,7 +482,7 @@ two-digit day, and `R` starts at `1` on each UTC release date; historical
 - The wide Web and macOS sidebars list running Sessions and Sessions waiting for an answer under each Bot (#578).
 - The chat transcript folds completed work, renders child progress and final reports as Markdown, and shows ACP terminal output and Antigravity edits in tool cards (#562, #576).
 - Child Sessions use ordinary session controls and approvals. Stopping a parent no longer stops its children (#567).
-- The native workspace switcher preserves sign-in state for each server. The Web and native new-session actions no longer copy the current project to a Session that might run on a different Machine (#569, #572).
+- The native workspace switcher preserves sign-in state for each server. The Web and native new-session actions no longer copy the current working directory to a Session that might run on a different Machine (#569, #572).
 - Update Go, Web, and GitHub Actions dependencies (#563, #564, #565). Skip the pull request policy check for bot-authored pull requests (#573).
 
 ### Fixed

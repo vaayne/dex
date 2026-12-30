@@ -45,7 +45,7 @@ func TestUserFindsEveryEmbeddedDexReferenceInTheIndex(t *testing.T) {
 
 func TestUserReadsAnotherBuiltinSkillWithoutChangingSkillPrecedence(t *testing.T) {
 	t.Parallel()
-	// Given two embedded skills and a second name also in managed and project skills.
+	// Given two embedded skills and a second name also in managed and workdir skills.
 	const refPath = "builtin/quickstart/references/note.md"
 	const refText = "This built-in reference has no Dex rules.\n"
 	const indexOnly = "builtin/standalone/SKILL.md"
@@ -64,8 +64,8 @@ func TestUserReadsAnotherBuiltinSkillWithoutChangingSkillPrecedence(t *testing.T
 		a.stores[level.Scope].repo = newMemoryRepo(root, nil)
 		extensionFile(t, filepath.Join(root, "quickstart", "SKILL.md"), "---\ndescription: "+level.Scope+" fixture\n---\n")
 	}
-	project := t.TempDir()
-	extensionFile(t, filepath.Join(project, ".agents", "skills", "quickstart", "SKILL.md"), "---\ndescription: Project fixture\n---\n")
+	workdir := t.TempDir()
+	extensionFile(t, filepath.Join(workdir, ".agents", "skills", "quickstart", "SKILL.md"), "---\ndescription: Workdir fixture\n---\n")
 	cli := newCLITools()
 	ext := a.skillExtension(cli, nil, store)
 	tool := func(name string) *durable.ToolRegistration {
@@ -109,9 +109,9 @@ func TestUserReadsAnotherBuiltinSkillWithoutChangingSkillPrecedence(t *testing.T
 		t.Fatalf("listed skill paths/scopes %v; want %v", got, want)
 	}
 	var warnings []string
-	visible := a.skillsContext(ctx, nil, project, &warnings, true)
-	if len(visible) != 1 || visible[0].Scope != "project" || visible[0].Description != "Project fixture" || !visible[0].Overrides {
-		t.Fatalf("project skill lost normal precedence: %+v, warnings: %v", visible, warnings)
+	visible := a.skillsContext(ctx, nil, workdir, &warnings, true)
+	if len(visible) != 1 || visible[0].Scope != "workdir" || visible[0].Description != "Workdir fixture" || !visible[0].Overrides {
+		t.Fatalf("workdir skill lost normal precedence: %+v, warnings: %v", visible, warnings)
 	}
 	if len(ext.Sections) != 0 {
 		t.Fatal("generic skill registration added a prompt section")

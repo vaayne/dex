@@ -16,6 +16,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/vaayne/dex/harness/env/node"
 	"github.com/vaayne/dex/internal/api"
+	projectbot "github.com/vaayne/dex/internal/bot"
 	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
@@ -177,7 +178,9 @@ func TestUserDeliveryFetchesHistoricalTaskAttachmentAfterReassignment(t *testing
 	pinDeliveryRunner(t, d, bot.ID, machineID)
 
 	var task api.TaskSummary
-	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"title": "Historical file", "assigneeBotId": "default"}, &task, http.StatusCreated)
+	var project projectbot.Project
+	d.must(t, "POST", "/api/projects", map[string]string{"name": "Atlas"}, &project, 201)
+	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"projectId": project.ID, "title": "Historical file", "assigneeBotId": "default"}, &task, http.StatusCreated)
 	path := "/api/tasks/" + task.Key
 	body := []byte("owner feedback from the original Bot")
 	file := d.mustUpload(t, "feedback.txt", body)

@@ -144,7 +144,7 @@ export function ScopeBadge({
   overrides,
   overriddenByBot,
 }: {
-  scope: "dex" | "agent" | "project";
+  scope: "dex" | "agent" | "workdir";
   overrides?: boolean;
   overriddenByBot?: boolean;
 }) {
@@ -156,7 +156,7 @@ export function ScopeBadge({
         ? "Shared"
         : scope === "agent"
           ? "Bot"
-          : "Project";
+          : "Working directory";
 
   return (
     <Badge

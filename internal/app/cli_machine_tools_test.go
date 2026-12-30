@@ -19,7 +19,7 @@ import (
 	"github.com/vaayne/dex/internal/session"
 )
 
-func TestUserReadsSeparateProjectsWithPrivateCLITokenFiles(t *testing.T) {
+func TestUserReadsSeparateWorkdirsWithPrivateCLITokenFiles(t *testing.T) {
 	t.Parallel()
 	if os.Geteuid() == 0 {
 		t.Skip("dex-agent cannot run as root")
@@ -41,17 +41,17 @@ func TestUserReadsSeparateProjectsWithPrivateCLITokenFiles(t *testing.T) {
 		grant         cliMCPCredentials
 	}
 	var turns []turn
-	// When two turns overlap, only one project is on the CLI Machine.
+	// When two turns overlap, only one workdir is on the CLI Machine.
 	runners := []string{"local", m.envID}
 	for _, runner := range runners {
-		project := t.TempDir()
-		writeFile(t, filepath.Join(project, "marker"), runner)
+		workdir := t.TempDir()
+		writeFile(t, filepath.Join(workdir, "marker"), runner)
 		capture := filepath.Join(m.state, runner)
 		if err := os.Mkdir(capture, 0700); err != nil {
 			t.Fatal(err)
 		}
 		release := holdCLIMCP(t, capture)
-		id := newMachineCLISession(t, d, runner, project)
+		id := newMachineCLISession(t, d, runner, workdir)
 		request := d.send(t, id, runner)
 		var entries []struct {
 			Command string   `json:"command"`
@@ -76,7 +76,7 @@ func TestUserReadsSeparateProjectsWithPrivateCLITokenFiles(t *testing.T) {
 		grant := cliMCPCredentials{Command: exe, Args: args, URL: args[2], Token: string(token)}
 		turns = append(turns, turn{id, request, path, release, grant})
 	}
-	// Then each bridge reads its own project without an explicit runnerId.
+	// Then each bridge reads its own workdir without an explicit runnerId.
 	if turns[0].path == turns[1].path || turns[0].grant.Token == turns[1].grant.Token {
 		t.Fatal("shared credentials")
 	}
@@ -84,7 +84,7 @@ func TestUserReadsSeparateProjectsWithPrivateCLITokenFiles(t *testing.T) {
 		client := connectCLIMCP(t, tr.grant)
 		got := requireCLIDirectText(t, client, "runner_read", map[string]any{"path": "marker"})
 		if !strings.Contains(got, runners[i]) {
-			t.Fatal("wrong project")
+			t.Fatal("wrong workdir")
 		}
 		if i == 0 {
 			d.must(t, http.MethodPost, sessionPath(tr.id, "abort"), nil, nil)

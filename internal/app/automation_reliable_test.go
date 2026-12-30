@@ -141,9 +141,9 @@ func TestUserAutomationReportsStructuredOutcomesAndDuplicates(t *testing.T) {
 	}
 }
 
-func TestUserAutomationRestoresItsProjectOnReuse(t *testing.T) {
+func TestUserAutomationRestoresItsWorkdirOnReuse(t *testing.T) {
 	t.Parallel()
-	// Given a reusable routine with a project directory.
+	// Given a reusable routine with a working directory.
 	d := startDex(t, t.TempDir(), "")
 	d.setModel(t, "bash")
 	first, err := filepath.EvalSymlinks(t.TempDir())
@@ -154,15 +154,15 @@ func TestUserAutomationRestoresItsProjectOnReuse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body := map[string]any{"name": "Project check", "prompt": "pwd", "schedule": map[string]any{"kind": "daily", "time": "09:00"}, "timeZone": "Asia/Shanghai", "session": "reuse", "enabled": true, "cwd": first}
+	body := map[string]any{"name": "Workdir check", "prompt": "pwd", "schedule": map[string]any{"kind": "daily", "time": "09:00"}, "timeZone": "Asia/Shanghai", "session": "reuse", "enabled": true, "cwd": first}
 	var a automationInfo
 	d.must(t, http.MethodPost, "/api/bots/default/automations", body, &a, http.StatusCreated)
 	run := d.runNow(t, a.ID)
-	d.watch(t, run.SessionID).until(t, "project cwd", answered("bash: "+first))
+	d.watch(t, run.SessionID).until(t, "workdir cwd", answered("bash: "+first))
 	settledRoutine(t, d, a.ID, run.ID)
 
 	// When the owner changes the Session directory, the next run restores the Automation directory.
-	d.must(t, http.MethodPut, projectURL(run.SessionID), map[string]string{"cwd": second}, nil)
+	d.must(t, http.MethodPut, workdirURL(run.SessionID), map[string]string{"cwd": second}, nil)
 	next := d.runNow(t, a.ID)
 	if next.SessionID != run.SessionID {
 		t.Fatal("routine did not reuse its session")
@@ -171,7 +171,7 @@ func TestUserAutomationRestoresItsProjectOnReuse(t *testing.T) {
 		t.Fatalf("recorded cwd = %q, want %q", record.Cwd, first)
 	}
 	d.watch(t, next.SessionID).until(t, "restored automation cwd", answered("bash: "+first))
-	assertProject(t, d, next.SessionID, first)
+	assertWorkdir(t, d, next.SessionID, first)
 }
 
 func TestUserAutomationRecoversCommittedInputWithoutRepeatingScheduledRun(t *testing.T) {

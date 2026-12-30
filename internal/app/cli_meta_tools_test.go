@@ -52,11 +52,11 @@ func TestUserCallsCustomCLIToolsFromStdioHTTPAndOAuth(t *testing.T) {
 		t.Fatalf("reload: %d %s", status, body)
 	}
 	registerCLIProvider(t, d)
-	project := t.TempDir()
-	release := holdCLIMCP(t, project)
-	id := newMachineCLISession(t, d, "", project)
+	workdir := t.TempDir()
+	release := holdCLIMCP(t, workdir)
+	id := newMachineCLISession(t, d, "", workdir)
 	turn := d.send(t, id, "Read the notes")
-	client := connectCLIMCP(t, awaitCLIMCP(t, project))
+	client := connectCLIMCP(t, awaitCLIMCP(t, workdir))
 
 	// When the CLI searches, it receives masked metadata and the exact JS call hint.
 	search := func(name string) string {
@@ -91,7 +91,7 @@ func TestUserCallsCustomCLIToolsFromStdioHTTPAndOAuth(t *testing.T) {
 	if called := callCLITool(t, client, vaultToolName, nil); !called.IsError || !strings.Contains(cliMCPText(t, called), "unknown tool") {
 		t.Error("call_tool reached a tool whose name contains a Vault value")
 	}
-	setup := cliSystemPrompt(t, project)
+	setup := cliSystemPrompt(t, workdir)
 	_, index, found := strings.Cut(setup, "Connected user MCP servers: ")
 	if names, _, _ := strings.Cut(index, "."); !found || !strings.Contains(names, "local (4 tools)") || !strings.Contains(names, "oauth (8 tools)") || !strings.Contains(names, "shared (9 tools)") {
 		t.Fatalf("unexpected user MCP index: %q", names)
@@ -158,11 +158,11 @@ func TestUserGetsSeparateCLIMcpAndAPIBodyLimits(t *testing.T) {
 	t.Parallel()
 	d := startDex(t, t.TempDir(), "")
 	registerCLIProvider(t, d)
-	project := t.TempDir()
-	release := holdCLIMCP(t, project)
-	id := newMachineCLISession(t, d, "", project)
+	workdir := t.TempDir()
+	release := holdCLIMCP(t, workdir)
+	id := newMachineCLISession(t, d, "", workdir)
 	turn := d.send(t, id, "Hold the CLI grant")
-	grant := awaitCLIMCP(t, project)
+	grant := awaitCLIMCP(t, workdir)
 
 	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"codemode","arguments":{"code":"` +
 		strings.Repeat(" ", cliproc.CLIMCPMessageLimit) + `"}}}`

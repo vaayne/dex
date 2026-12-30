@@ -10,8 +10,8 @@ and input before it exposes automation data or changes. These tools require a
 user turn in a non-dream session.
 
 Tool updates are partial. A metadata edit keeps the next due time. An enabled-only update pauses or resumes an automation
-without replacing its prompt or project directory. For creation, the location rules below apply.
-An explicit change of Runner clears the project unless the call also sets it. A run result includes
+without replacing its prompt or working directory. For creation, the location rules below apply.
+An explicit change of Runner clears the working directory unless the call also sets it. A run result includes
 its session ID so the bot can link to the saved transcript. Tool results name
 the duplicate-finding flag `repeatedFinding` to distinguish it from execution
 counts. The HTTP API keeps its `duplicate` field. The tools do not provide deletion.
@@ -67,13 +67,13 @@ A run never falls back to another machine. Before a run, outside any transaction
 effective Runner. A removed Runner skips the run. Preflight opens an SSH
 Runner with a 15-second timeout. It does not open an Outbound
 Machine. In `session` mode, the Automation uses the target Session's Runner
-and project without changing them. Preflight checks if its Runner is online.
-The input transaction checks the Runner revision, project and Automation again under the writer
+and working directory without changing them. Preflight checks if its Runner is online.
+The input transaction checks the Runner revision, working directory and Automation again under the writer
 lock. If they changed after preflight, a manual run returns `409` and a
 scheduled run is checked again the next minute. A change of Runner without a
 new `cwd` clears the directory.
 
-Each run stores its effective Runner and project (`automation_runs.runner_id`
+Each run stores its effective Runner and working directory (`automation_runs.runner_id`
 and `cwd`) and, for owned sessions, `automation_runs.session_id`. A reused
 Session continues on the same effective Runner if it can apply the saved Runner
 selection. Otherwise Dex starts a new Session and links the new run to it. Automation Sessions use
@@ -122,7 +122,7 @@ record. A crash after commit leaves an input that normal session reconciliation
 can admit. If the schedule cursor did not advance, the unique automation/due
 key prevents another input for that scheduled time.
 
-An automation can store a project `cwd`. The API and the tools check it on the
+An automation can store a working directory (`cwd`). The API and the tools check it on the
 Runner that runs the Automation, as for a Session: `~` is the home of that Runner, and
 the path must be an existing absolute directory there. An empty Runner ID selects Local. A save that keeps the same Runner and `cwd` does not open the Runner, so
 an offline Runner does not block an edit or a pause. The tools check the path before
@@ -198,7 +198,7 @@ all unread results for that Session as read, uses the standard composer for
 direct replies in the same Session, and lets the Owner mark a failed run handled.
 Read and dismiss writes invalidate the result list and Board attention.
 Continue in a session pins the run's available Local or Machine Runner and
-sets its project. An unavailable or missing Runner
+sets its working directory. An unavailable or missing Runner
 prevents creation. The first message quotes the Automation name, outcome,
 summary, and run transcript reference. A retry in the same Session view keeps the Session and
 message request IDs.

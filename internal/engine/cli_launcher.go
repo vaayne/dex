@@ -31,10 +31,10 @@ func (a *Bots) pinLocalCLIDir(ctx context.Context, botID, dir string) (CLIBindin
 	return a.pinCLI(ctx, cwd)
 }
 
-// pinCLI identifies the host and canonical project path for a local CLI session.
+// pinCLI identifies the host and canonical working directory path for a local CLI session.
 func (a *Bots) pinCLI(ctx context.Context, cwd string) (CLIBinding, error) {
 	if !filepath.IsAbs(cwd) {
-		return CLIBinding{}, errors.Join(ErrInvalidInput, errors.New("an absolute local project directory is required"))
+		return CLIBinding{}, errors.Join(ErrInvalidInput, errors.New("an absolute local working directory is required"))
 	}
 	cwd, err := filepath.EvalSymlinks(cwd)
 	if err != nil {
@@ -42,7 +42,7 @@ func (a *Bots) pinCLI(ctx context.Context, cwd string) (CLIBinding, error) {
 	}
 	info, err := os.Stat(cwd)
 	if err != nil || !info.IsDir() {
-		return CLIBinding{}, errors.Join(ErrInvalidInput, errors.New("the local project directory is unavailable"), err)
+		return CLIBinding{}, errors.Join(ErrInvalidInput, errors.New("the local working directory is unavailable"), err)
 	}
 	if err := ctx.Err(); err != nil {
 		return CLIBinding{}, err
@@ -110,17 +110,17 @@ func (a *Bots) cliWorkdir(ctx context.Context, botID, runnerID, cwd string) (str
 
 // PinCLITurn keeps the provider connection and the original workdir for this turn.
 func (a *Bots) PinCLITurn(ctx context.Context, runnerID, botID string, sessionID int64, target CLITarget) (CLIBinding, error) {
-	project := CLIToolProject{RunnerID: target.RunnerID, DefaultWorkspace: target.Cwd == "", Remote: runnerID != target.RunnerID}
+	workdir := CLIToolWorkdir{RunnerID: target.RunnerID, DefaultWorkspace: target.Cwd == "", Remote: runnerID != target.RunnerID}
 	var pin CLIBinding
 	var err error
 	cwd, dir := target.Cwd, ""
-	if project.Remote {
-		project.Cwd, err = a.cliWorkdir(ctx, botID, project.RunnerID, cwd)
+	if workdir.Remote {
+		workdir.Cwd, err = a.cliWorkdir(ctx, botID, workdir.RunnerID, cwd)
 		if err != nil {
 			return CLIBinding{}, err
 		}
 		// A workdir change must force a handoff, even on the same CLI host.
-		hash := sha256.Sum256([]byte(project.RunnerID + "\n" + project.Cwd))
+		hash := sha256.Sum256([]byte(workdir.RunnerID + "\n" + workdir.Cwd))
 		dir = fmt.Sprintf("%d/%x", sessionID, hash[:12])
 	}
 	switch {
@@ -134,12 +134,12 @@ func (a *Bots) PinCLITurn(ctx context.Context, runnerID, botID string, sessionID
 		pin, err = a.pinCLI(ctx, cwd)
 	}
 	if err != nil && runnerID == runner.LocalID {
-		return CLIBinding{}, &privateError{message: "The local CLI host or project directory is unavailable.", cause: err}
+		return CLIBinding{}, &privateError{message: "The local CLI host or working directory is unavailable.", cause: err}
 	}
-	if !project.Remote {
-		project.Cwd = pin.Cwd
+	if !workdir.Remote {
+		workdir.Cwd = pin.Cwd
 	}
-	pin.RunnerID, pin.project = runnerID, project
+	pin.RunnerID, pin.workdir = runnerID, workdir
 	return pin, err
 }
 
@@ -163,28 +163,28 @@ func (a *Bots) pinMachineCLIDir(ctx context.Context, runnerID, botID, cwd, sessi
 	}
 	cwd, err = remoteCLIDirectory(ctx, client, cwd)
 	if err != nil {
-		return CLIBinding{}, remoteCLIPathError(err, "The CLI project directory is unavailable on the Runner.")
+		return CLIBinding{}, remoteCLIPathError(err, "The CLI working directory is unavailable on the Runner.")
 	}
 	return CLIBinding{HostKey: client.Info().CLIHostKey, Cwd: cwd, remote: client}, nil
 }
 
 func remoteCLIDirectory(ctx context.Context, client *outbound.Client, cwd string) (string, error) {
 	if !path.IsAbs(cwd) {
-		return "", errors.New("an absolute project directory is required")
+		return "", errors.New("an absolute working directory is required")
 	}
 	var canonical outbound.PathResult
 	if err := client.Call(ctx, outbound.MethodCanonical, &outbound.PathParams{Path: cwd}, &canonical); err != nil {
 		return "", err
 	}
 	if !path.IsAbs(canonical.Path) {
-		return "", errors.New("the canonical project directory is not absolute")
+		return "", errors.New("the canonical working directory is not absolute")
 	}
 	var info env.FileInfo
 	if err := client.Call(ctx, outbound.MethodStat, &outbound.PathParams{Path: canonical.Path}, &info); err != nil {
 		return "", err
 	}
 	if info.Kind != env.FileKindDirectory {
-		return "", errors.New("the CLI project path is not a directory")
+		return "", errors.New("the CLI working directory path is not a directory")
 	}
 	return canonical.Path, nil
 }

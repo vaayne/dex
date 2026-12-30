@@ -172,9 +172,14 @@ func TestUserCreatesProjectWithWorkdir(t *testing.T) {
 	if p.Workdir == nil || p.Workdir.RunnerID != "local" || p.Workdir.Path != dir || p.Icon != "A" || p.Description != "desc" || p.Instructions != "instructions" {
 		t.Fatal(p)
 	}
+	var renamed bot.Project
+	d.must(t, "PATCH", "/api/projects/"+p.ID, map[string]string{"name": "renamed"}, &renamed)
+	if renamed.Workdir == nil || *renamed.Workdir != *p.Workdir || renamed.Name != "renamed" {
+		t.Fatal(renamed)
+	}
 	var edited bot.Project
 	d.must(t, "PATCH", "/api/projects/"+p.ID, map[string]any{"workdir": bot.Workdir{}}, &edited)
-	if edited.Workdir != nil || edited.Name != p.Name || edited.MainSessionID != p.MainSessionID {
+	if edited.Workdir != nil || edited.Name != "renamed" || edited.MainSessionID != p.MainSessionID {
 		t.Fatal(edited)
 	}
 }
@@ -315,12 +320,12 @@ func TestUserSwitchesProjectContext(t *testing.T) {
 		c.watch().until(t, "project memory", answeredWith("memory-"+name))
 		d.must(t, "PUT", fmt.Sprintf("/api/bots/coordinator/sessions/%d/settings", c.id), map[string]string{"provider": "faux", "modelId": "bash", "thinkingLevel": "off"}, nil)
 		receipt := c.send("pwd")
-		c.watch().until(t, "project directory", answered("bash: "+dir))
+		c.watch().until(t, "working directory", answered("bash: "+dir))
 		eventually(t, "settled project input", func() (bool, any) { status, _, _ := receiptState(t, conn, receipt); return status == "done", status })
 		next := t.TempDir()
 		d.must(t, "PATCH", "/api/projects/"+p.ID, map[string]any{"workdir": bot.Workdir{RunnerID: "local", Path: next}}, nil)
 		c.send("pwd")
-		c.watch().until(t, "updated project directory", answered("bash: "+next))
+		c.watch().until(t, "updated working directory", answered("bash: "+next))
 	}
 	d.setModel(t, "bash")
 	if got := taskTurn(t, d, d.mainSession(t), "pwd"); got != "bash: "+filepath.Join(data, "agents", "default", "workspace") {
@@ -381,7 +386,7 @@ func TestUserKeepsProjectNoticesAndUnreadResultsSeparate(t *testing.T) {
 	})
 }
 
-func TestUserChangesProjectDirectoryOnTheInheritedRunner(t *testing.T) {
+func TestUserChangesSessionWorkdirOnTheInheritedProjectRunner(t *testing.T) {
 	t.Parallel()
 	d := startDex(t, t.TempDir(), "")
 	m := enrollMachine(t, d)
@@ -404,9 +409,9 @@ func TestUserChangesProjectDirectoryOnTheInheritedRunner(t *testing.T) {
 	if err := os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	d.must(t, "PUT", path+"/project", map[string]string{"cwd": dir, "expectedRunnerId": "", "expectedEffectiveRunnerId": "local"}, nil, 409)
-	d.must(t, "PUT", path+"/project", map[string]string{"cwd": dir, "expectedRunnerId": "", "expectedEffectiveRunnerId": m.envID}, &view)
-	if view.RunnerId == nil || *view.RunnerId != m.envID || view.Cwd != dir {
+	d.must(t, "PUT", path+"/workdir", map[string]string{"cwd": dir, "expectedRunnerId": "", "expectedEffectiveRunnerId": "local"}, nil, 409)
+	d.must(t, "PUT", path+"/workdir", map[string]string{"cwd": dir, "expectedRunnerId": "", "expectedEffectiveRunnerId": m.envID}, &view)
+	if view.ProjectId == nil || *view.ProjectId != p.ID || view.RunnerId == nil || *view.RunnerId != m.envID || view.Cwd != dir {
 		t.Fatal(view)
 	}
 	d.must(t, "PUT", path+"/runner", map[string]string{"runnerId": "local"}, nil, 409)
@@ -414,7 +419,7 @@ func TestUserChangesProjectDirectoryOnTheInheritedRunner(t *testing.T) {
 	m.waitOnline(d, false)
 	c.send("pwd")
 	eventually(t, "selected Runner offline", func() (bool, any) { r := d.boardSession(t, c.id); return r != nil && r.State == "offline", r })
-	d.must(t, "PUT", path+"/project", map[string]string{"cwd": ""}, nil, 409)
+	d.must(t, "PUT", path+"/workdir", map[string]string{"cwd": ""}, nil, 409)
 	m.connect(d)
 	c.watch().until(t, "same Runner, new directory", answered("bash: "+dir))
 }

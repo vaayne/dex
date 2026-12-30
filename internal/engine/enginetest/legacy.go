@@ -14,7 +14,7 @@ import (
 
 // LegacyCLI stops two real PiG turns before they can project their CLI receipts.
 // Only the isolated fixture uses the wire tags from the previous release.
-func LegacyCLI(t *testing.T, dir, project string, control *sql.DB) (int64, int64) {
+func LegacyCLI(t *testing.T, dir, workdir string, control *sql.DB) (int64, int64) {
 	t.Helper()
 	ctx := t.Context()
 	placed := make(chan struct{}, 1)
@@ -35,7 +35,7 @@ func LegacyCLI(t *testing.T, dir, project string, control *sql.DB) (int64, int64
 	if _, err := bots.Catalog.ConfigureAsync(ctx, []engine.ProviderSettings{{ID: "retired", API: "oar", Command: "unused", Args: "demo", Models: []string{"m"}}}); err != nil {
 		t.Fatal(err)
 	}
-	options := engine.Options{CLI: true, Model: engine.ModelRef{Provider: "retired", ModelID: "m"}, RunnerID: "local", Cwd: project}
+	options := engine.Options{CLI: true, Model: engine.ModelRef{Provider: "retired", ModelID: "m"}, RunnerID: "local", Cwd: workdir}
 	ref, err := bots.Create(ctx, "default", options)
 	if err != nil {
 		t.Fatal(err)

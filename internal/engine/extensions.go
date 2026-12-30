@@ -218,22 +218,22 @@ func distinctLevels(levels []ExtensionLevel) []ExtensionLevel {
 	return out
 }
 
-// skillsContext reads skills from the project's cwd/.agents/skills and, when
+// skillsContext reads skills from <cwd>/.agents/skills and, when
 // available, from the dex and bot stores.
 func (a *botExtensions) skillsContext(ctx context.Context, remoteEnv durableenv.ExecutionEnv, cwd string, errs *[]string, includeManaged bool) []SkillInfo {
 	if cwd == "" {
 		cwd = a.workspace
 	}
-	projectDir := canonicalExtensionPath(filepath.Join(cwd, ".agents"))
+	agentsDir := canonicalExtensionPath(filepath.Join(cwd, ".agents"))
 	if a.isRemote() {
-		projectDir = runner.JoinTargetPath(cwd, ".agents")
+		agentsDir = runner.JoinTargetPath(cwd, ".agents")
 		if remoteEnv != nil {
-			if canon, err := remoteEnv.CanonicalPath(ctx, projectDir); err == nil {
-				projectDir = canon
+			if canon, err := remoteEnv.CanonicalPath(ctx, agentsDir); err == nil {
+				agentsDir = canon
 			}
 		}
 	}
-	levels := []ExtensionLevel{{"project", projectDir}}
+	levels := []ExtensionLevel{{"workdir", agentsDir}}
 	byName := map[string]SkillInfo{}
 	if includeManaged {
 		managed, warnings := a.managedSkills()
@@ -245,7 +245,7 @@ func (a *botExtensions) skillsContext(ctx context.Context, remoteEnv durableenv.
 	for _, l := range distinctLevels(levels) {
 		var dir string
 		var found []SkillInfo
-		if l.Scope == "project" && a.isRemote() {
+		if l.Scope == "workdir" && a.isRemote() {
 			env := remoteEnv
 			if env == nil {
 				var err error
@@ -757,8 +757,8 @@ func skillsText(skills []SkillInfo) *string {
 	return new(strings.Join(lines, "\n"))
 }
 
-func (a *botExtensions) projectSection() *durable.PromptSection {
-	return &durable.PromptSection{Key: "project", Render: func(_ context.Context, input durable.PromptInput) (*string, error) {
+func (a *botExtensions) workdirSection() *durable.PromptSection {
+	return &durable.PromptSection{Key: "workdir", Render: func(_ context.Context, input durable.PromptInput) (*string, error) {
 		if a.sessionPrompts && input.Env == nil {
 			return nil, nil
 		}
@@ -766,7 +766,7 @@ func (a *botExtensions) projectSection() *durable.PromptSection {
 		if input.Env != nil {
 			cwd = input.Env.Cwd()
 		}
-		return new(fmt.Sprintf("Current project directory: %q. Main and Chat sessions can call session_update to change or clear the project directory.", cwd)), nil
+		return new(fmt.Sprintf("Current working directory: %q. Main and Chat sessions can call session_update to change or clear the working directory.", cwd)), nil
 	}}
 }
 

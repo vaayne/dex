@@ -507,7 +507,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 		sessionTraceExtension(botID), compactionExtension(), toolSearchExtension(),
 		coding, vaultExtension(botID, loaded.Vault, cliTools), skills, code,
 		loaded.Extension, a.memory.Extension(botID, cliTools, loaded.Vault),
-		{Name: "project-context", Sections: []*durable.PromptSection{files.projectSection()}},
+		{Name: "workdir-context", Sections: []*durable.PromptSection{files.workdirSection()}},
 		runnerCoding,
 		memoryContextExtension(botID, cliTools, func(ctx context.Context, id durable.ConversationID) (string, error) {
 			return a.source(ctx, Ref{BotID: botID, ID: int64(id)})
@@ -522,9 +522,9 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 			Environment: func(ctx context.Context, id int64) (ToolEnvironment, error) {
 				var s sessionEnv
 				var err error
-				if project, ok := CLIProjectForTool(ctx); ok {
-					s, err = envs.byID(ctx, project.RunnerID)
-					s.ID = project.RunnerID
+				if workdir, ok := CLIWorkdirForTool(ctx); ok {
+					s, err = envs.byID(ctx, workdir.RunnerID)
+					s.ID = workdir.RunnerID
 				} else {
 					s, err = envs.session(ctx, id)
 				}
@@ -652,7 +652,7 @@ func botChange(options Options) harness.AgentChange {
 	return change
 }
 
-// botChange adds the project AGENTS.md from the session's execution environment.
+// botChange adds the workdir AGENTS.md from the session's execution environment.
 // It reads the file at each admission so an edit applies on the next input.
 func (a *Bots) botChange(ctx context.Context, ref Ref, options Options) harness.AgentChange {
 	if options.CLI {
@@ -660,7 +660,7 @@ func (a *Bots) botChange(ctx context.Context, ref Ref, options Options) harness.
 	}
 	files := a.files(ref.BotID, nil)
 	if envs := a.environments(ref.BotID); envs != nil {
-		// An unavailable environment has no project AGENTS.md to read; its tools fail at the call.
+		// An unavailable environment has no workdir AGENTS.md to read; its tools fail at the call.
 		s, err := envs.session(ctx, ref.ID)
 		if err != nil {
 			return botChange(options)
@@ -1311,10 +1311,10 @@ func (a *Bots) files(botID string, handle runner.Handle) *botExtensions {
 }
 
 // withToolWorkspace runs with the Runner and working directory of a tool call: the Bot Workspace,
-// or the project directory of the CLI grant, which the CLI selects independently of the Session.
+// or the working directory of the CLI grant, which the CLI selects independently of the Session.
 func (a *Bots) withToolWorkspace(ctx context.Context, caller TaskContext, run func(h runner.Handle, dir string) error) error {
-	if project, ok := CLIProjectForTool(ctx); ok {
-		return a.withRunner(ctx, caller.BotID, project.RunnerID, func(h runner.Handle) error { return run(h, project.Cwd) })
+	if workdir, ok := CLIWorkdirForTool(ctx); ok {
+		return a.withRunner(ctx, caller.BotID, workdir.RunnerID, func(h runner.Handle) error { return run(h, workdir.Cwd) })
 	}
 	runnerID, err := a.sessionRunnerID(ctx, Ref{BotID: caller.BotID, ID: caller.ConversationID})
 	if err != nil {
@@ -1343,30 +1343,30 @@ func (a *Bots) StageAttachment(ctx context.Context, caller TaskContext, attachme
 	})
 }
 
-// ResolveProjectPath validates and normalizes a project path inside an execution environment of
+// ResolveWorkdirPath validates and normalizes a working directory path inside an execution environment of
 // the bot. An empty runnerID selects the bot's own environment.
-func (a *Bots) ResolveProjectPath(ctx context.Context, botID, runnerID, raw string) (string, error) {
+func (a *Bots) ResolveWorkdirPath(ctx context.Context, botID, runnerID, raw string) (string, error) {
 	if strings.TrimSpace(raw) == "" {
 		return "", nil
 	}
 	var resolved string
 	err := a.withRunner(ctx, botID, runnerID, func(h runner.Handle) error {
 		var err error
-		resolved, err = runner.ResolveProjectPath(ctx, h, raw)
+		resolved, err = runner.ResolveWorkdirPath(ctx, h, raw)
 		return err
 	})
 	return resolved, err
 }
 
-// FilterProjectPaths keeps up to limit existing directory paths from paths inside an environment of the bot.
-func (a *Bots) FilterProjectPaths(ctx context.Context, botID, runnerID string, paths []string, limit int) ([]string, error) {
+// FilterWorkdirPaths keeps up to limit existing directory paths from paths inside an environment of the bot.
+func (a *Bots) FilterWorkdirPaths(ctx context.Context, botID, runnerID string, paths []string, limit int) ([]string, error) {
 	if len(paths) == 0 || limit <= 0 {
 		return []string{}, nil
 	}
 	var existing []string
 	err := a.withRunner(ctx, botID, runnerID, func(h runner.Handle) error {
 		for _, p := range paths {
-			if _, resErr := runner.ResolveProjectPath(ctx, h, p); resErr == nil {
+			if _, resErr := runner.ResolveWorkdirPath(ctx, h, p); resErr == nil {
 				existing = append(existing, p)
 				if len(existing) >= limit {
 					break
@@ -1469,7 +1469,7 @@ func (a *Bots) Extensions(ctx context.Context, botID string) (ExtensionInfo, err
 		files, needsReload := resource.envs.defaultFiles()
 		restoreMCP = needsReload
 		if stampErr != nil || currentExec != resource.execStamp {
-			// Show the stored configuration, not project skills from a stale handle.
+			// Show the stored configuration, not workdir skills from a stale handle.
 			files = a.files(botID, nil)
 			files.defaultUnavailable = true
 		} else if files.defaultUnavailable && !resource.envs.restoreDefault {

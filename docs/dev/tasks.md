@@ -134,7 +134,7 @@ data does not add a channel notification or an external action handler.
 
 **Stop delivery** returns the Task to **Ready**. Starting it again reuses
 the Assignee Bot's earliest linked top-level Session, by link time then
-Session ID, with its conversation, model, project, and Runner settings.
+Session ID, with its conversation, model, working directory, and Runner settings.
 Reassigning an active Task reuses the new Assignee Bot's linked Session or
 creates one on its first assignment. Historical links remain. Source runner
 and working directory defaults apply only when creating a Session. Dex

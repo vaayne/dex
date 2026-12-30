@@ -684,7 +684,7 @@ func (a *Bots) verifyLocalCLIPin(ctx context.Context, b CLIBinding) error {
 		return err
 	}
 	if pin.Cwd != b.Cwd || (b.HostKey != "" && pin.HostKey != b.HostKey) {
-		return errors.New("the original local CLI host, home, or project directory is unavailable")
+		return errors.New("the original local CLI host, home, or working directory is unavailable")
 	}
 	return nil
 }

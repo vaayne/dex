@@ -26,7 +26,7 @@ func TestUserMonitorScriptWakeOnlyOnChangeAndTerminal(t *testing.T) {
 	now := r.service.now()
 	r.service.now = func() time.Time { return now }
 	cwd := t.TempDir()
-	if _, err := r.service.SetProject(t.Context(), "bot", id, cwd); err != nil {
+	if _, err := r.service.SetWorkdir(t.Context(), "bot", id, cwd); err != nil {
 		t.Fatal(err)
 	}
 	value := filepath.Join(cwd, "reading")
@@ -37,7 +37,7 @@ func TestUserMonitorScriptWakeOnlyOnChangeAndTerminal(t *testing.T) {
 		}
 	}
 	write("waiting")
-	// Given a synthetic status file, a relative project path, and a per-check vault reference.
+	// Given a synthetic status file, a relative working directory path, and a per-check vault reference.
 	info, err := r.service.ToolMonitorSet(t.Context(), source, MonitorSetArgs{DelaySeconds: 60, IntervalSeconds: 60, MaxRuns: 10, Prompt: "Read the fixture's status", Command: `case "$MONITOR_FIXTURE" in monitor-vault-*) ;; *) exit 3;; esac; cat ./reading || exit 2; if [ "$(cat ./reading)" = done ]; then exit 10; fi`, Env: map[string]string{"MONITOR_FIXTURE": "vault:MONITOR_FIXTURE"}})
 	if err != nil {
 		t.Fatal(err)
@@ -182,7 +182,7 @@ func TestUserCancelsMonitorDuringSyntheticCheck(t *testing.T) {
 	now := r.service.now()
 	r.service.now = func() time.Time { return now }
 	cwd := t.TempDir()
-	if _, err := r.service.SetProject(t.Context(), "bot", id, cwd); err != nil {
+	if _, err := r.service.SetWorkdir(t.Context(), "bot", id, cwd); err != nil {
 		t.Fatal(err)
 	}
 	args := MonitorSetArgs{DelaySeconds: 60, MaxRuns: 1, Prompt: "wait for fixture", Command: `printf test > started; for i in {1..100}; do test -f release && break; sleep .05; done; exit 10`}
@@ -276,7 +276,7 @@ func TestUserMonitorQueuesWithoutSteeringAndWithdrawsOnCancel(t *testing.T) {
 	now := r.service.now()
 	r.service.now = func() time.Time { return now }
 	cwd := t.TempDir()
-	if _, err := r.service.SetProject(t.Context(), "bot", id, cwd); err != nil {
+	if _, err := r.service.SetWorkdir(t.Context(), "bot", id, cwd); err != nil {
 		t.Fatal(err)
 	}
 	info, err := r.service.ToolMonitorSet(t.Context(), source, MonitorSetArgs{DelaySeconds: 60, IntervalSeconds: 60, MaxRuns: 2, Prompt: "synthetic queued follow-up"})
@@ -329,7 +329,7 @@ func TestUserMonitorQueuesWithoutSteeringAndWithdrawsOnCancel(t *testing.T) {
 	}
 }
 
-func TestUserMonitorDoesNotFollowAChangedProject(t *testing.T) {
+func TestUserMonitorDoesNotFollowAChangedWorkdir(t *testing.T) {
 	for _, workspace := range []bool{false, true} {
 		t.Run(fmt.Sprintf("workspace=%t", workspace), func(t *testing.T) {
 			t.Parallel()
@@ -338,16 +338,16 @@ func TestUserMonitorDoesNotFollowAChangedProject(t *testing.T) {
 			now := r.service.now()
 			r.service.now = func() time.Time { return now }
 			if !workspace {
-				if _, err := r.service.SetProject(t.Context(), "bot", id, t.TempDir()); err != nil {
+				if _, err := r.service.SetWorkdir(t.Context(), "bot", id, t.TempDir()); err != nil {
 					t.Fatal(err)
 				}
 			}
-			info, err := r.service.ToolMonitorSet(t.Context(), source, MonitorSetArgs{DelaySeconds: 60, Command: `exit 10`, Prompt: "synthetic project check"})
+			info, err := r.service.ToolMonitorSet(t.Context(), source, MonitorSetArgs{DelaySeconds: 60, Command: `exit 10`, Prompt: "synthetic workdir check"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			// This is the same native session, but a later command would use a different directory.
-			if _, err := r.service.SetProject(t.Context(), "bot", id, t.TempDir()); err != nil {
+			if _, err := r.service.SetWorkdir(t.Context(), "bot", id, t.TempDir()); err != nil {
 				t.Fatal(err)
 			}
 			now = now.Add(time.Minute)
@@ -356,7 +356,7 @@ func TestUserMonitorDoesNotFollowAChangedProject(t *testing.T) {
 			}
 			got := listedMonitor(t, r, id, info.ID)
 			if got.State != "cancelled" || got.Outcome != "monitor target is no longer valid" || got.Runs != 0 {
-				t.Fatalf("monitor followed a project change: %+v", got)
+				t.Fatalf("monitor followed a workdir change: %+v", got)
 			}
 		})
 	}

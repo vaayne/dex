@@ -636,37 +636,37 @@ func childCwd(t *testing.T, conn *sql.DB, child int64) string {
 	return cwd
 }
 
-func TestUserChildSessionRunsInTheGivenProject(t *testing.T) {
+func TestUserChildSessionRunsInTheGivenWorkdir(t *testing.T) {
 	t.Parallel()
-	// Given a parent in the bot workspace and a project with a skill that only the project has.
+	// Given a parent in the bot workspace and a workdir with a skill that only the workdir has.
 	data := t.TempDir()
-	project, err := filepath.EvalSymlinks(t.TempDir())
+	workdir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeSkill(t, filepath.Join(project, ".agents", "skills"), "project-check", "description: Project-only check")
+	writeSkill(t, filepath.Join(workdir, ".agents", "skills"), "workdir-check", "description: Workdir-only check")
 	d := startDex(t, data, "")
 	conn := taskResultDB(t, data)
 	parent := newParent(t, d)
-	// When the parent gives the project as cwd to two children.
+	// When the parent gives the workdir as cwd to two children.
 	var ref childRef
 	d.setModel(t, "spawn")
-	toolJSON(t, callSessionTool(t, d, parent, "session_new", map[string]any{"title": "Skills", "message": "skills", "cwd": project, "provider": "faux", "modelId": "section"}), &ref)
-	toolJSON(t, callSessionTool(t, d, parent, "session_new", map[string]any{"title": "Shell", "message": "pwd > child-cwd", "cwd": project, "provider": "faux", "modelId": "bash"}), &childRef{})
+	toolJSON(t, callSessionTool(t, d, parent, "session_new", map[string]any{"title": "Skills", "message": "skills", "cwd": workdir, "provider": "faux", "modelId": "section"}), &ref)
+	toolJSON(t, callSessionTool(t, d, parent, "session_new", map[string]any{"title": "Shell", "message": "pwd > child-cwd", "cwd": workdir, "provider": "faux", "modelId": "bash"}), &childRef{})
 	rows := waitResults(t, conn, parent, 2)
-	// Then the child cwd is the project, its shell runs there, and it finds the project skill.
-	if got := childCwd(t, conn, ref.conversation(t)); got != project {
-		t.Fatalf("child cwd = %q, want %q", got, project)
+	// Then the child cwd is the workdir, its shell runs there, and it finds the workdir skill.
+	if got := childCwd(t, conn, ref.conversation(t)); got != workdir {
+		t.Fatalf("child cwd = %q, want %q", got, workdir)
 	}
 	// The children end in any order, so find the result by its session.
 	i := slices.IndexFunc(rows, func(r resultRow) bool { return resultBody(t, r.content)["session"] == ref.ID })
 	if i < 0 {
 		t.Fatalf("no result of session %s: %+v", ref.ID, rows)
 	}
-	if got := resultBody(t, rows[i].content)["answer"].(string); !strings.Contains(got, "Project-only check") {
-		t.Fatalf("project skill missing: %s", got)
+	if got := resultBody(t, rows[i].content)["answer"].(string); !strings.Contains(got, "Workdir-only check") {
+		t.Fatalf("workdir skill missing: %s", got)
 	}
-	if got := waitTaskFile(t, filepath.Join(project, "child-cwd")); strings.TrimSpace(got) != project {
+	if got := waitTaskFile(t, filepath.Join(workdir, "child-cwd")); strings.TrimSpace(got) != workdir {
 		t.Fatalf("shell cwd: %q", got)
 	}
 	if got := childCwd(t, conn, parent); got != "" {
@@ -674,26 +674,26 @@ func TestUserChildSessionRunsInTheGivenProject(t *testing.T) {
 	}
 }
 
-func TestUserChildSessionInheritsTheParentProject(t *testing.T) {
+func TestUserChildSessionInheritsTheParentWorkdir(t *testing.T) {
 	t.Parallel()
-	// Given a Session with a selected project.
+	// Given a Session with a selected workdir.
 	data := t.TempDir()
-	project, err := filepath.EvalSymlinks(t.TempDir())
+	workdir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	d := startDex(t, data, "")
 	conn := taskResultDB(t, data)
 	parent := newParent(t, d)
-	d.must(t, http.MethodPut, projectURL(parent), map[string]string{"cwd": project}, nil)
+	d.must(t, http.MethodPut, workdirURL(parent), map[string]string{"cwd": workdir}, nil)
 	// When the Session creates a child without cwd.
 	child := spawnChild(t, d, parent, "Inherit", "pwd > inherited-cwd", "bash")
 	waitResults(t, conn, parent, 1)
 	// Then the child has the cwd of the parent.
-	if got := childCwd(t, conn, child.conversation(t)); got != project {
-		t.Fatalf("child cwd = %q, want %q", got, project)
+	if got := childCwd(t, conn, child.conversation(t)); got != workdir {
+		t.Fatalf("child cwd = %q, want %q", got, workdir)
 	}
-	if got := waitTaskFile(t, filepath.Join(project, "inherited-cwd")); strings.TrimSpace(got) != project {
+	if got := waitTaskFile(t, filepath.Join(workdir, "inherited-cwd")); strings.TrimSpace(got) != workdir {
 		t.Fatalf("shell cwd: %q", got)
 	}
 }
@@ -701,14 +701,14 @@ func TestUserChildSessionInheritsTheParentProject(t *testing.T) {
 func TestUserChangesModelForChildWithoutCopyingParentLevel(t *testing.T) {
 	t.Parallel()
 	// Given a parent with a saved level and a Session location.
-	dir, project := t.TempDir(), t.TempDir()
+	dir, workdir := t.TempDir(), t.TempDir()
 	d := startDex(t, dir, "")
 	parent := newParent(t, d)
 	conn := taskResultDB(t, dir)
-	d.must(t, "PUT", projectURL(parent), map[string]string{"cwd": project}, nil)
+	d.must(t, "PUT", workdirURL(parent), map[string]string{"cwd": workdir}, nil)
 	d.must(t, http.MethodPut, sessionPath(parent, "settings"), map[string]string{"provider": "faux", "modelId": "spawn", "thinkingLevel": "high"}, nil)
 	// When children select other models, they inherit the workdir only.
-	for i, tc := range []struct{ model, input, want string }{{"think", "level", "think off: level"}, {"bash", "pwd", "bash: " + project}} {
+	for i, tc := range []struct{ model, input, want string }{{"think", "level", "think off: level"}, {"bash", "pwd", "bash: " + workdir}} {
 		spawnChild(t, d, parent, tc.model, tc.input, tc.model)
 		row := waitResults(t, conn, parent, i+1)[i]
 		if got := resultBody(t, row.content)["answer"]; got != tc.want {

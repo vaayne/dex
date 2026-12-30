@@ -8,7 +8,7 @@ import { errorText } from "../lib/queries";
 import { AdaptiveOverlay } from "./dialog";
 import { Failure } from "./feedback";
 import { Select } from "./form";
-import { DirectoryBrowser } from "./session-project";
+import { DirectoryBrowser } from "./session-workdir";
 import { Button } from "./ui/button";
 import { PopoverTitle } from "./ui/popover";
 
@@ -141,14 +141,14 @@ function useWorkdirForm({
         <p className="text-muted-foreground">
           {cliRunnerId === effective
             ? "The CLI runs in this directory."
-            : `The CLI stays on ${runnerName(cliRunnerId, list)} in a separate session directory. Its tools run there. Use Dex MCP runner_* tools to access this project.`}
+            : `The CLI stays on ${runnerName(cliRunnerId, list)} in a separate session directory. Its tools run there. Use Dex MCP runner_* tools to access this working directory.`}
         </p>
       ) : null}
     </div>
   );
 
   const directorySection = (
-    <section aria-label="Project directory" className="min-w-0">
+    <section aria-label="Working directory" className="min-w-0">
       <DirectoryBrowser
         key={effective + ":" + runnerId}
         botId={botId}

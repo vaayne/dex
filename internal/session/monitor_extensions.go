@@ -78,7 +78,7 @@ type ProcessStartArgs struct {
 	EnvKind runner.Kind `json:"-"`
 	// OutputDir holds the output files of the bot.
 	OutputDir string `json:"-"`
-	// Workspace is the working directory when the conversation has no project.
+	// Workspace is the working directory when the conversation has no working directory.
 	Workspace  string              `json:"-"`
 	MaskOutput func(string) string `json:"-"`
 }
@@ -134,7 +134,7 @@ func MonitorExtension(runtime engine.ExtensionRuntime, tools MonitorTools) *engi
 					"command":         map[string]any{"type": "string", "minLength": 1, "description": "Bash to run. On schedule it gets 20s and 16 KiB; without a schedule it starts at once with about 64 MiB."},
 					"wake":            map[string]any{"type": "string", "enum": []string{"exit", "lines", "none"}, "description": "A command that starts at once only. exit (the default): one wake-up when the command ends. lines: a wake-up for the lines that the command prints on stdout. none: no wake-up."},
 					"timeout":         map[string]any{"type": "integer", "minimum": 1, "description": "A command that starts at once only. Seconds. The default is 1800 seconds for exit and none, or 300 seconds for lines. A lines command has a maximum of 1800 seconds. Set a longer timeout for exit if needed."},
-					"cwd":             map[string]any{"type": "string", "description": "A command that starts at once only. The working directory. The default is the project directory of this session."},
+					"cwd":             map[string]any{"type": "string", "description": "A command that starts at once only. The working directory. The default is the working directory of this session."},
 					"namespace":       map[string]any{"type": "string", "description": "Trusted Event condition. The Event namespace."},
 					"objectType":      map[string]any{"type": "string", "description": "Trusted Event condition. The object type."},
 					"objectKey":       map[string]any{"type": "string", "description": "Trusted Event condition. The object key."},

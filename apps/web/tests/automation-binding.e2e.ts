@@ -4,7 +4,7 @@ import { expect } from "e2e";
 const json = { "content-type": "application/json" };
 
 describe("Automation session binding", () => {
-  test("saves an existing session instead of a project directory", async ({ app, browser, screen }) => {
+  test("saves an existing session instead of a working directory", async ({ app, browser, screen }) => {
     await app.open("/");
     const origin = new URL(await browser.url()).origin;
 

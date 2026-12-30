@@ -533,7 +533,7 @@ UPDATE sessions SET runner_id = ?, cwd = ? WHERE id = ? AND bot_id = ?;
 -- name: SetSessionCwd :exec
 UPDATE sessions SET cwd = ? WHERE id = ? AND bot_id = ?;
 
--- name: ListRecentProjects :many
+-- name: ListRecentWorkdirs :many
 WITH activity AS (
     SELECT c.cwd, c.id, max(
         c.created_at,

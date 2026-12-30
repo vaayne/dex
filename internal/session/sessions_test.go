@@ -78,7 +78,7 @@ func TestUserSessionNewReplayKeepsIdentity(t *testing.T) {
 
 func TestUserSessionNewReplayKeepsTheSavedDirectory(t *testing.T) {
 	t.Parallel()
-	// Given a call that created a child in project A.
+	// Given a call that created a child in workdir A.
 	r := startNative(t, "echo")
 	parent, source := taskParent(t, r)
 	a, b := t.TempDir(), t.TempDir()
@@ -86,8 +86,8 @@ func TestUserSessionNewReplayKeepsTheSavedDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// When the parent switches to project B and the same call runs again.
-	if _, err := r.service.SetProject(t.Context(), "bot", parent, b); err != nil {
+	// When the parent switches to workdir B and the same call runs again.
+	if _, err := r.service.SetWorkdir(t.Context(), "bot", parent, b); err != nil {
 		t.Fatal(err)
 	}
 	for _, cwd := range []string{"", b} {
@@ -99,7 +99,7 @@ func TestUserSessionNewReplayKeepsTheSavedDirectory(t *testing.T) {
 			t.Fatalf("replay with cwd %q made another child: %+v", cwd, replay)
 		}
 	}
-	// Then the child keeps project A, and no second child exists.
+	// Then the child keeps workdir A, and no second child exists.
 	id, err := strconv.ParseInt(first.ID, 10, 64)
 	if err != nil {
 		t.Fatal(err)

@@ -160,7 +160,11 @@ func (s *Service) askIn(ctx context.Context, q *sqlc.Queries, r engine.TaskConte
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return QuestionInfo{}, 0, err
 	}
-	conv, source, err := liveToolSource(ctx, q, r)
+	lookup := liveWorkSource
+	if action != nil {
+		lookup = liveToolSource
+	}
+	conv, source, err := lookup(ctx, q, r)
 	if err != nil {
 		return QuestionInfo{}, 0, err
 	}

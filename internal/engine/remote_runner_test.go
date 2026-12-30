@@ -48,15 +48,15 @@ func TestUserExecutesToolsInRemotePipeEnvironment(t *testing.T) {
 		}
 	}
 
-	// Populate a remote project tree outside workspace, with AGENTS.md (+ @import) and project skill.
-	remoteProject := filepath.Join(remoteHome, "repo")
-	remoteProjectFiles := map[string]string{
-		filepath.Join(remoteProject, "AGENTS.md"):                               "Remote project instructions\n@notes/rule.md\n@../escaped.md\n",
-		filepath.Join(remoteProject, "notes", "rule.md"):                        "Imported remote rule",
+	// Populate a remote workdir tree outside workspace, with AGENTS.md (+ @import) and workdir skill.
+	remoteWorkdir := filepath.Join(remoteHome, "repo")
+	remoteWorkdirFiles := map[string]string{
+		filepath.Join(remoteWorkdir, "AGENTS.md"):                               "Remote workdir instructions\n@notes/rule.md\n@../escaped.md\n",
+		filepath.Join(remoteWorkdir, "notes", "rule.md"):                        "Imported remote rule",
 		filepath.Join(remoteHome, "escaped.md"):                                 "MUST_NOT_IMPORT_OUTSIDE",
-		filepath.Join(remoteProject, ".agents", "skills", "remote", "SKILL.md"): "---\nname: remote\ndescription: Remote project skill\n---\nRemote instructions\n",
+		filepath.Join(remoteWorkdir, ".agents", "skills", "remote", "SKILL.md"): "---\nname: remote\ndescription: Remote workdir skill\n---\nRemote instructions\n",
 	}
-	for p, body := range remoteProjectFiles {
+	for p, body := range remoteWorkdirFiles {
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -80,7 +80,7 @@ func TestUserExecutesToolsInRemotePipeEnvironment(t *testing.T) {
 		ExecEnv: provider,
 	})
 
-	// Given a healthy default workspace with a project skill.
+	// Given a healthy default workspace with a workdir skill.
 	remoteWS := filepath.Join(remoteRoot, "agents", "a", "workspace")
 	workspaceSkill := filepath.Join(remoteWS, ".agents", "skills", "workspace-notes", "SKILL.md")
 	extensionFile(t, workspaceSkill, "---\ndescription: Default workspace notes\n---\n")
@@ -112,53 +112,53 @@ func TestUserExecutesToolsInRemotePipeEnvironment(t *testing.T) {
 		}
 	}
 
-	// When checking skills prompt section at remote project cwd, synced dex skill uses remote path and remote project skill appears.
-	projOpts := Options{Model: ModelRef{Provider: "faux", ModelID: "section"}, ThinkingLevel: "off", Cwd: remoteProject}
-	projRef := coreCreate(t, a, "a", projOpts)
-	skillsSub, err := a.Submit(t.Context(), projRef, Input{
+	// When checking skills prompt section at remote workdir cwd, synced dex skill uses remote path and remote workdir skill appears.
+	workdirOpts := Options{Model: ModelRef{Provider: "faux", ModelID: "section"}, ThinkingLevel: "off", Cwd: remoteWorkdir}
+	workdirRef := coreCreate(t, a, "a", workdirOpts)
+	skillsSub, err := a.Submit(t.Context(), workdirRef, Input{
 		RequestID: "req-sec-skills",
 		Content:   "skills",
 		Kind:      "message",
 		Origin:    "web",
 		Source:    "dex:a/chat/2",
-		Options:   projOpts,
+		Options:   workdirOpts,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	skillsSec := coreWait(t, skillsSub).Answer
 	wantDexSkillPath := filepath.Join(remoteWS, ".dex", "skills", "dex", "deploy", "SKILL.md")
-	canonProject, err := filepath.EvalSymlinks(remoteProject)
+	canonWorkdir, err := filepath.EvalSymlinks(remoteWorkdir)
 	if err != nil {
-		canonProject = remoteProject
+		canonWorkdir = remoteWorkdir
 	}
-	wantProjectSkillPath := filepath.Join(canonProject, ".agents", "skills", "remote", "SKILL.md")
+	wantWorkdirSkillPath := filepath.Join(canonWorkdir, ".agents", "skills", "remote", "SKILL.md")
 	if !strings.Contains(skillsSec, wantDexSkillPath) || strings.Contains(skillsSec, dataDir) {
 		t.Fatalf("skills section must map host skill to remote path (%s) without leaking dataDir: %s", wantDexSkillPath, skillsSec)
 	}
-	if !strings.Contains(skillsSec, wantProjectSkillPath) {
-		t.Fatalf("skills section missing remote project skill %s: %s", wantProjectSkillPath, skillsSec)
+	if !strings.Contains(skillsSec, wantWorkdirSkillPath) {
+		t.Fatalf("skills section missing remote workdir skill %s: %s", wantWorkdirSkillPath, skillsSec)
 	}
-	projectEdit, _ := json.Marshal(map[string]any{"path": wantProjectSkillPath, "edits": []map[string]string{{"oldText": "Remote instructions", "newText": "Updated project instructions"}}})
-	got := coreWait(t, coreSubmit(t, a, projRef, "req-project-skill-edit", "edit "+string(projectEdit), "tool")).Answer
-	if data, err := os.ReadFile(wantProjectSkillPath); err != nil || !strings.Contains(string(data), "Updated project instructions") {
-		t.Fatalf("normal edit tool cannot edit the remote project skill: %s (%q, %v)", got, data, err)
+	workdirEdit, _ := json.Marshal(map[string]any{"path": wantWorkdirSkillPath, "edits": []map[string]string{{"oldText": "Remote instructions", "newText": "Updated workdir instructions"}}})
+	got := coreWait(t, coreSubmit(t, a, workdirRef, "req-workdir-skill-edit", "edit "+string(workdirEdit), "tool")).Answer
+	if data, err := os.ReadFile(wantWorkdirSkillPath); err != nil || !strings.Contains(string(data), "Updated workdir instructions") {
+		t.Fatalf("normal edit tool cannot edit the remote workdir skill: %s (%q, %v)", got, data, err)
 	}
 
-	// Verify remote project AGENTS.md & confined import loaded while outside import was skipped.
-	instSub, err := a.Submit(t.Context(), projRef, Input{
+	// Verify remote workdir AGENTS.md & confined import loaded while outside import was skipped.
+	instSub, err := a.Submit(t.Context(), workdirRef, Input{
 		RequestID: "req-agentsmd",
 		Content:   "instructions",
 		Kind:      "message",
 		Origin:    "web",
 		Source:    "dex:a/chat/2",
-		Options:   projOpts,
+		Options:   workdirOpts,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	inst := coreWait(t, instSub).Answer
-	if !strings.Contains(inst, "Remote project instructions") || !strings.Contains(inst, "Imported remote rule") || strings.Contains(inst, "MUST_NOT_IMPORT_OUTSIDE") {
+	if !strings.Contains(inst, "Remote workdir instructions") || !strings.Contains(inst, "Imported remote rule") || strings.Contains(inst, "MUST_NOT_IMPORT_OUTSIDE") {
 		t.Fatalf("unexpected remote AGENTS.md instructions: %q", inst)
 	}
 
@@ -223,10 +223,10 @@ func TestUserExecutesToolsInRemotePipeEnvironment(t *testing.T) {
 		t.Fatalf("memory_search=%q", memSearch)
 	}
 
-	// Verify ResolveProjectPath and ListDirectories route through the remote pipe handle.
-	resolvedProj, err := a.ResolveProjectPath(t.Context(), "a", "", "~/repo")
-	if err != nil || resolvedProj != remoteProject {
-		t.Fatalf("ResolveProjectPath=%q err=%v want=%q", resolvedProj, err, remoteProject)
+	// Verify ResolveWorkdirPath and ListDirectories route through the remote pipe handle.
+	resolvedPath, err := a.ResolveWorkdirPath(t.Context(), "a", "", "~/repo")
+	if err != nil || resolvedPath != remoteWorkdir {
+		t.Fatalf("ResolveWorkdirPath=%q err=%v want=%q", resolvedPath, err, remoteWorkdir)
 	}
 	listing, err := a.ListDirectories(t.Context(), "a", "", nil)
 	if err != nil {

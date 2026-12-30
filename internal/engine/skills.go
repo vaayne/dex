@@ -260,12 +260,12 @@ func skillText(text string) durable.ToolExecutionResult {
 
 func (a *botExtensions) skillExtension(cliTools CLITools, envs *environments, builtins builtinSkillStore) *durable.Extension {
 	pinnedEnv := func(ctx context.Context) (durableenv.ExecutionEnv, error) {
-		project, ok := CLIProjectForTool(ctx)
+		workdir, ok := CLIWorkdirForTool(ctx)
 		if !ok {
 			return nil, errors.New("the CLI tool has no pinned Runner")
 		}
 		// An empty pin selects the local CLI.
-		target, err := envs.byID(ctx, cmp.Or(project.RunnerID, runner.LocalID))
+		target, err := envs.byID(ctx, cmp.Or(workdir.RunnerID, runner.LocalID))
 		if err != nil {
 			return nil, err
 		}
@@ -283,7 +283,7 @@ func (a *botExtensions) skillExtension(cliTools CLITools, envs *environments, bu
 			target := a
 			if bound, ok := api.Env().(*sessionPromptEnv); ok {
 				target = bound.files
-				if _, cli := CLIProjectForTool(ctx); cli {
+				if _, cli := CLIWorkdirForTool(ctx); cli {
 					if err := target.syncRemoteSkills(ctx, bound); err != nil {
 						return durable.ToolExecutionResult{}, fmt.Errorf("sync skills before listing on the Session Runner: %w", err)
 					}

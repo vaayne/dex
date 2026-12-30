@@ -101,7 +101,7 @@ func ReadWorkspaceFile(ctx context.Context, h Handle, relPath string, maxBytes i
 }
 
 // ReadFileIn is ReadWorkspaceFile for another working directory in the environment of h, such as
-// the project directory of a CLI Session.
+// the working directory of a CLI Session.
 func ReadFileIn(ctx context.Context, h Handle, dir, relPath string, maxBytes int64) ([]byte, error) {
 	env, err := h.Env(ctx, h.Workspace(), nil)
 	if err != nil {
@@ -191,7 +191,7 @@ func ResolveProjectWorkdir(ctx context.Context, provider Provider, botID, runner
 			if err != nil {
 				return "", err
 			}
-			return ResolveProjectPath(ctx, stampedHandle{lease: h, stamp: localStamp}, raw)
+			return ResolveWorkdirPath(ctx, stampedHandle{lease: h, stamp: localStamp}, raw)
 		}
 	}
 	h, err := provider.Open(ctx, botID, runnerID)
@@ -199,20 +199,20 @@ func ResolveProjectWorkdir(ctx context.Context, provider Provider, botID, runner
 		return "", err
 	}
 	defer func() { _ = h.Close(context.WithoutCancel(ctx)) }()
-	return ResolveProjectPath(ctx, h, raw)
+	return ResolveWorkdirPath(ctx, h, raw)
 }
 
-// ResolveProjectPath validates and normalizes a project directory inside the environment of h.
+// ResolveWorkdirPath validates and normalizes a working directory inside the environment of h.
 // Empty input returns an empty string.
-func ResolveProjectPath(ctx context.Context, h Handle, raw string) (string, error) {
+func ResolveWorkdirPath(ctx context.Context, h Handle, raw string) (string, error) {
 	env, err := h.Env(ctx, h.Workspace(), nil)
 	if err != nil {
 		return "", err
 	}
-	return resolveProjectPath(ctx, env, h.Home(), raw)
+	return resolveWorkdirPath(ctx, env, h.Home(), raw)
 }
 
-func resolveProjectPath(ctx context.Context, env durableenv.ExecutionEnv, home, raw string) (string, error) {
+func resolveWorkdirPath(ctx context.Context, env durableenv.ExecutionEnv, home, raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return "", nil
@@ -265,7 +265,7 @@ func listDirectories(ctx context.Context, env durableenv.ExecutionEnv, home stri
 			return DirectoryListing{}, fmt.Errorf("%w: path must be absolute", ErrInvalidPath)
 		}
 	}
-	selected, err := resolveProjectPath(ctx, env, home, selected)
+	selected, err := resolveWorkdirPath(ctx, env, home, selected)
 	if err != nil {
 		return DirectoryListing{}, err
 	}

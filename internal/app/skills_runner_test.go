@@ -88,7 +88,7 @@ printf script-ran
 		t.Fatal(got)
 	}
 
-	// The installer writes into a project directory. Import keeps ordinary files,
+	// The installer writes into a working directory. Import keeps ordinary files,
 	// including ignored files, and reports an external link without copying it.
 	source := filepath.Join(first.botWorkspace("default"), "installer", "example")
 	for rel, body := range map[string]string{

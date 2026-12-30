@@ -94,5 +94,5 @@ clears the old thinking level unless you supply one. Model settings apply to
 the next input. The result reports the effective provider, model ID, and
 thinking level.
 
-Use an absolute `cwd`, or pass an empty string to use the Bot workspace or
-workdir. A running CLI turn keeps its original directory.
+Use an absolute `cwd`. Pass an empty string to clear the directory override.
+A running CLI turn keeps its original directory.

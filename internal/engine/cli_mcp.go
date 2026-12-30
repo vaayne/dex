@@ -123,7 +123,7 @@ func (cliFileToolAPI) Agent(context.Context) (durable.Agent, error) {
 // Use the same reader so this check and the read see the same file.
 func (e confinedFileEnv) OpenBinaryReader(ctx context.Context, path string, opts *durableenv.OpenBinaryReaderOptions) (durableenv.BinaryReader, error) {
 	reader, err := e.ExecutionEnv.OpenBinaryReader(ctx, path, opts)
-	if _, cli := CLIProjectForTool(ctx); err != nil || !cli {
+	if _, cli := CLIWorkdirForTool(ctx); err != nil || !cli {
 		return reader, err
 	}
 	if err := checkCLITextPrefix(ctx, reader); err != nil {
@@ -324,19 +324,19 @@ type CLIMCP struct {
 
 type cliMCPGrantKey struct{}
 type cliMCPStatusKey struct{}
-type cliToolProjectKey struct{}
+type cliToolWorkdirKey struct{}
 
-// CLIToolProject is the verified Runner location bound to a CLI tool grant.
-type CLIToolProject struct {
+// CLIToolWorkdir is the verified Runner location bound to a CLI tool grant.
+type CLIToolWorkdir struct {
 	RunnerID, Cwd    string
 	DefaultWorkspace bool
 	Remote           bool
 }
 
-// CLIProjectForTool returns the location pinned by the grant, if this is a CLI call.
-func CLIProjectForTool(ctx context.Context) (CLIToolProject, bool) {
-	project, ok := ctx.Value(cliToolProjectKey{}).(CLIToolProject)
-	return project, ok
+// CLIWorkdirForTool returns the location pinned by the grant, if this is a CLI call.
+func CLIWorkdirForTool(ctx context.Context) (CLIToolWorkdir, bool) {
+	workdir, ok := ctx.Value(cliToolWorkdirKey{}).(CLIToolWorkdir)
+	return workdir, ok
 }
 
 // NewCLIMCP creates the shared CLI grant handler. The App lifetime bounds every grant.
@@ -392,7 +392,7 @@ func (b *Bots) GrantCLIMCP(ctx context.Context, a *CLIMCP, input Input, source T
 	if len(tools) == 0 {
 		return nil, nil
 	}
-	ctx = context.WithValue(ctx, cliToolProjectKey{}, pin.project)
+	ctx = context.WithValue(ctx, cliToolWorkdirKey{}, pin.workdir)
 	prompt, err := resource.cli.renderPrompt(ctx, extensions, tools, source.ConversationID)
 	if err != nil {
 		return nil, err

@@ -47,7 +47,7 @@ func TestUserManagesSSHRunnerAndExecutesBotRemotely(t *testing.T) {
 	localHome := t.TempDir()
 	sshFix := runnertest.NewFakeSSH(t)
 
-	if err := os.MkdirAll(filepath.Join(sshFix.RemoteHome, "remote-proj", ".git"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(sshFix.RemoteHome, "remote-workdir", ".git"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 
@@ -110,7 +110,7 @@ func TestUserManagesSSHRunnerAndExecutesBotRemotely(t *testing.T) {
 		t.Fatalf("artifact body=%q", body)
 	}
 
-	// Remote background command and remote project path resolution.
+	// Remote background command and remote working directory path resolution.
 	conn := taskResultDB(t, dataDir)
 	d.setModel(t, "spawn")
 	bgStarted := bgStart(t, d, sessionID, map[string]any{"command": `printf "%s\n" "$REMOTE_SSH_MARKER"`})
@@ -121,17 +121,17 @@ func TestUserManagesSSHRunnerAndExecutesBotRemotely(t *testing.T) {
 	if wakes[0].result.Event != "exited" || !strings.Contains(wakes[0].result.Output, "ssh-fake-ok") {
 		t.Fatalf("unexpected remote background wake: %+v", wakes[0].result)
 	}
-	remoteProject := filepath.Join(sshFix.RemoteHome, "remote-proj")
-	if projRes := taskTool(t, d, sessionID, "session_update", map[string]any{"cwd": "~/remote-proj"}); strings.HasPrefix(projRes, "tool error:") {
-		t.Fatalf("session_update failed: %s", projRes)
+	remoteWorkdir := filepath.Join(sshFix.RemoteHome, "remote-workdir")
+	if workdirResult := taskTool(t, d, sessionID, "session_update", map[string]any{"cwd": "~/remote-workdir"}); strings.HasPrefix(workdirResult, "tool error:") {
+		t.Fatalf("session_update failed: %s", workdirResult)
 	}
-	assertProject(t, d, sessionID, remoteProject)
+	assertWorkdir(t, d, sessionID, remoteWorkdir)
 	var recent struct {
-		Projects []string `json:"projects"`
+		Workdirs []string `json:"workdirs"`
 	}
-	d.must(t, http.MethodGet, "/api/bots/default/projects?runnerId="+created.ID, nil, &recent)
-	if !slices.Equal(recent.Projects, []string{remoteProject}) {
-		t.Fatalf("recent projects=%v want=[%s]", recent.Projects, remoteProject)
+	d.must(t, http.MethodGet, "/api/bots/default/workdirs?runnerId="+created.ID, nil, &recent)
+	if !slices.Equal(recent.Workdirs, []string{remoteWorkdir}) {
+		t.Fatalf("recent workdirs=%v want=[%s]", recent.Workdirs, remoteWorkdir)
 	}
 
 	d.must(t, http.MethodDelete, "/api/settings/runners/"+created.ID, nil, nil, http.StatusOK)

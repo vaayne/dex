@@ -63,9 +63,9 @@ func TestUserExtensionsMergeAndRefreshSkills(t *testing.T) {
 		t.Fatalf("broken skill exposed wider entry: %v %v", prompt, err)
 	}
 }
-func TestUserProjectSkillsFollowTheConversationCwd(t *testing.T) {
+func TestUserWorkdirSkillsFollowTheConversationCwd(t *testing.T) {
 	t.Parallel()
-	// Given a project skill in the bot workspace and another in a repository
+	// Given a workdir skill in the bot workspace and another in a repository
 	a, _, data := extensionFixture(t)
 	repo := t.TempDir()
 	extensionFile(t, filepath.Join(data, "agents", "a", "workspace", ".agents", "skills", "notes", "SKILL.md"), "---\ndescription: workspace notes\n---\n")
@@ -77,13 +77,13 @@ func TestUserProjectSkillsFollowTheConversationCwd(t *testing.T) {
 	defer loaded.Close(t.Context())
 	section := loaded.Extension.Sections[1]
 
-	// When a request has no environment, then the project level is the workspace
+	// When a request has no environment, then the workdir level is the workspace
 	prompt, err := section.Render(t.Context(), durable.PromptInput{})
 	if err != nil || prompt == nil || !strings.Contains(*prompt, "workspace notes") || strings.Contains(*prompt, "repo lint") {
 		t.Fatalf("workspace prompt: %v %v", prompt, err)
 	}
 
-	// When the conversation's cwd is the repository, then the project level is the repository
+	// When the conversation's cwd is the repository, then the workdir level is the repository
 	env := envnode.NewNodeExecutionEnv(envnode.ExecutionEnvOptions{Cwd: repo})
 	prompt, err = section.Render(t.Context(), durable.PromptInput{Env: env})
 	if err != nil || prompt == nil || !strings.Contains(*prompt, "- lint: repo lint") || strings.Contains(*prompt, "workspace notes") {

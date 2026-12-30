@@ -54,8 +54,8 @@ func TestUserSwitchesOARToAPIAndBack(t *testing.T) {
 	d := startDex(t, t.TempDir(), "")
 	registerCLIProvider(t, d)
 	requests := registerCLITestAPI(t, d, nil)
-	project := t.TempDir()
-	id := newMachineCLISession(t, d, "", project)
+	workdir := t.TempDir()
+	id := newMachineCLISession(t, d, "", workdir)
 	d.send(t, id, "CLI question")
 	d.watch(t, id).until(t, "OAR reply", answered("new: CLI question"))
 	d.waitSettled(t, id)
@@ -72,7 +72,7 @@ func TestUserSwitchesOARToAPIAndBack(t *testing.T) {
 	d.send(t, id, "back to CLI")
 	d.watch(t, id).until(t, "missed history", answeredWith("loaded: Context from earlier"))
 	d.waitSettled(t, id)
-	log := waitTaskFile(t, filepath.Join(project, "cli-prompts"))
+	log := waitTaskFile(t, filepath.Join(workdir, "cli-prompts"))
 	if strings.Count(log, "CLI question") != 1 || !strings.Contains(log, "API reply") || strings.Count(log, "back to CLI") != 1 {
 		t.Fatalf("history: %q", log)
 	}
@@ -80,7 +80,7 @@ func TestUserSwitchesOARToAPIAndBack(t *testing.T) {
 	d.must(t, http.MethodPost, sessionPath(id, "clear"), map[string]string{"id": uuid.NewV7().String(), "handoff": "new topic"}, nil, http.StatusAccepted)
 	d.send(t, id, "after clear")
 	d.watch(t, id).until(t, "cleared context", answeredWith("new: Context from earlier"))
-	log = waitTaskFile(t, filepath.Join(project, "cli-prompts"))
+	log = waitTaskFile(t, filepath.Join(workdir, "cli-prompts"))
 	if strings.Count(log, "API reply") != 1 || !strings.Contains(log, "new topic") || strings.Count(log, "after clear") != 1 {
 		t.Fatalf("cleared history: %q", log)
 	}

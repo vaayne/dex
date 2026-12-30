@@ -23,7 +23,7 @@ func (s *Service) readAttachment(ctx context.Context, c engine.TaskContext, key 
 	if err != nil {
 		return TaskDetail{}, err
 	}
-	if err := session.CheckToolWrite(ctx, q, conv, source); err != nil {
+	if err := session.CheckWorkWrite(ctx, q, conv, source); err != nil {
 		return TaskDetail{}, err
 	}
 	task, err := tasksvc.Lookup(ctx, q, key)
@@ -37,7 +37,7 @@ func (s *Service) readAttachment(ctx context.Context, c engine.TaskContext, key 
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return TaskDetail{}, err
 	}
-	if bound.ID != task.ID || conv.ID != task.ResponsibleSessionID.Int64 || conv.BotID != task.AssigneeBotID {
+	if conv.ProjectID != task.ProjectID || bound.ID != task.ID || conv.ID != task.ResponsibleSessionID.Int64 || conv.BotID != task.AssigneeBotID {
 		return TaskDetail{}, invalid("copying an attachment requires the current Delivery Session of this Task")
 	}
 	entry, err := q.GetTaskEntryByID(ctx, sqlc.GetTaskEntryByIDParams{ID: attachment.EntryID, TaskID: task.ID})

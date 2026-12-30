@@ -28,9 +28,9 @@ func requireCLIToolError(t *testing.T, client *mcp.ClientSession, name string, a
 }
 
 // cliSystemPrompt returns the Dex system prompt that the CLI received in its last session/resume.
-func cliSystemPrompt(t *testing.T, project string) string {
+func cliSystemPrompt(t *testing.T, workdir string) string {
 	t.Helper()
-	return waitTaskFile(t, filepath.Join(project, "cli-system"))
+	return waitTaskFile(t, filepath.Join(workdir, "cli-system"))
 }
 
 func exitAction(t *testing.T, d *dex, id string) string {
@@ -47,9 +47,9 @@ func TestUserAsksAndNotifiesThroughCLI(t *testing.T) {
 	// Given a Web CLI Session with a delivered channel notice in its Outbox.
 	d := startDex(t, t.TempDir(), "")
 	registerCLIProvider(t, d)
-	project := t.TempDir()
-	release := holdCLIMCP(t, project)
-	id := newMachineCLISession(t, d, "", project)
+	workdir := t.TempDir()
+	release := holdCLIMCP(t, workdir)
+	id := newMachineCLISession(t, d, "", workdir)
 	conn := sessionDB(t, d)
 	if _, err := conn.ExecContext(t.Context(), `INSERT INTO outbox_messages (id, event_id, bot_id, session_id, kind, peer, body, status, created_at, delivered_at)
 		VALUES ('fixture-notice', 'fixture-notice', 'default', ?, 'proactive', 'telegram:fixture', 'Delivered fixture notice', 'sent', 1, 1)`, id); err != nil {
@@ -58,8 +58,8 @@ func TestUserAsksAndNotifiesThroughCLI(t *testing.T) {
 
 	// When the CLI reads the GenUI catalog, sends a progress notice, and asks a question.
 	first := d.send(t, id, "Ask me")
-	client := connectCLIMCP(t, awaitCLIMCP(t, project))
-	prompt := cliSystemPrompt(t, project)
+	client := connectCLIMCP(t, awaitCLIMCP(t, workdir))
+	prompt := cliSystemPrompt(t, workdir)
 	assertDexGuide(t, prompt)
 	for _, marker := range []string{"Recent messages already delivered", "Delivered fixture notice"} {
 		if strings.Contains(prompt, marker) {
@@ -89,11 +89,11 @@ func TestUserAsksAndNotifiesThroughCLI(t *testing.T) {
 	}
 
 	// When the user answers and the CLI sends a final notice.
-	if err := os.Remove(filepath.Join(project, "cli-mcp")); err != nil {
+	if err := os.Remove(filepath.Join(workdir, "cli-mcp")); err != nil {
 		t.Fatal(err)
 	}
 	second := d.answer(t, id, q.ID, "First", http.StatusAccepted)
-	client = connectCLIMCP(t, awaitCLIMCP(t, project))
+	client = connectCLIMCP(t, awaitCLIMCP(t, workdir))
 	if got := requireCLIToolText(t, client, "notify_user", map[string]any{"content": "Final fixture"}); !strings.HasSuffix(got, cliTurnEnds) {
 		t.Fatalf("final notice: %s", got)
 	}
@@ -116,13 +116,13 @@ func TestUserRequestsBotDeleteApprovalThroughCLI(t *testing.T) {
 	d := startDex(t, t.TempDir(), "")
 	coder := d.createCoder(t)
 	registerCLIProvider(t, d)
-	project := t.TempDir()
-	release := holdCLIMCP(t, project)
-	id := newMachineCLISession(t, d, "", project)
+	workdir := t.TempDir()
+	release := holdCLIMCP(t, workdir)
+	id := newMachineCLISession(t, d, "", workdir)
 
 	// When the CLI asks to delete the Bot.
 	turn := d.send(t, id, "Delete Coder")
-	client := connectCLIMCP(t, awaitCLIMCP(t, project))
+	client := connectCLIMCP(t, awaitCLIMCP(t, workdir))
 	got := requireCLIToolText(t, client, "bot_delete", map[string]any{"bot": "Coder", "reason": "Not used any more"})
 	if !strings.Contains(got, `"status":"pending_approval"`) || !strings.HasSuffix(got, cliTurnEnds) || strings.Count(got, "Your turn ends now") != 1 {
 		t.Fatalf("bot_delete: %s", got)
@@ -149,23 +149,23 @@ func TestUserReportsAnAutomationOutcomeThroughCLI(t *testing.T) {
 	// Given an Automation that runs on the OAR CLI.
 	d := startDex(t, t.TempDir(), "")
 	registerCLIProvider(t, d)
-	project := t.TempDir()
+	workdir := t.TempDir()
 	main := d.mainSession(t)
 	d.must(t, http.MethodPut, sessionPath(main, "settings"), map[string]string{"provider": "faux", "modelId": "echo"}, nil)
-	release := holdCLIMCP(t, project)
+	release := holdCLIMCP(t, workdir)
 	var bot apiBot
 	d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
 	bot.Provider, bot.ModelID = cliProviderID, "default"
 	d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
 	var routine automationInfo
 	d.must(t, http.MethodPost, "/api/bots/default/automations", map[string]any{
-		"name": "CLI report", "prompt": "Check the fixture", "cwd": project, "timeZone": "UTC", "session": "new", "enabled": true,
+		"name": "CLI report", "prompt": "Check the fixture", "cwd": workdir, "timeZone": "UTC", "session": "new", "enabled": true,
 		"schedule": map[string]any{"kind": "daily", "time": "09:00"},
 	}, &routine, http.StatusCreated)
 
 	// When the run reports its outcome and tries to notify the user.
 	run := d.runNow(t, routine.ID)
-	client := connectCLIMCP(t, awaitCLIMCP(t, project))
+	client := connectCLIMCP(t, awaitCLIMCP(t, workdir))
 	requireCLIToolError(t, client, "notify_user", map[string]any{"content": "Not allowed"}, "cannot notify the user")
 	if got := requireCLIToolText(t, client, "automation_report", map[string]any{"outcome": "changed", "summary": "CLI fixture changed", "changeKey": "cli-fixture"}); got != "Automation report saved." {
 		t.Fatalf("automation_report: %s", got)
@@ -187,7 +187,7 @@ func TestUserReportsAnAutomationOutcomeThroughCLI(t *testing.T) {
 	if got := resultBody(t, rows[0].content)["answer"]; got != "Automation sends one Main report" {
 		t.Fatalf("Automation's Main report: %v", got)
 	}
-	if got := waitTaskFile(t, filepath.Join(project, "cli-prompts")); !strings.Contains(got, "Automation reporting instructions") {
+	if got := waitTaskFile(t, filepath.Join(workdir, "cli-prompts")); !strings.Contains(got, "Automation reporting instructions") {
 		t.Fatalf("CLI Automation prompt: %q", got)
 	}
 }
@@ -197,11 +197,11 @@ func TestUserChildReportsItsFinalResultOnceThroughCLI(t *testing.T) {
 	// Given a parent Session that delegates to a CLI child whose CLI writes no text after the report.
 	d := startDex(t, t.TempDir(), "")
 	registerCLIProvider(t, d)
-	project := t.TempDir()
-	release := holdCLIMCP(t, project)
+	workdir := t.TempDir()
+	release := holdCLIMCP(t, workdir)
 	d.setModel(t, "tool")
 	parent := d.mainSession(t)
-	args := taskJSON(t, map[string]string{"title": "CLI child", "message": "Report back silent", "provider": cliProviderID, "modelId": "default", "cwd": project})
+	args := taskJSON(t, map[string]string{"title": "CLI child", "message": "Report back silent", "provider": cliProviderID, "modelId": "default", "cwd": workdir})
 	turn := uuid.NewV7().String()
 	d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%d/messages", parent), map[string]string{"id": turn, "text": "session_new " + args}, nil, http.StatusAccepted)
 	var child childRef
@@ -210,7 +210,7 @@ func TestUserChildReportsItsFinalResultOnceThroughCLI(t *testing.T) {
 	}
 
 	// When the child sends a final report and ends its turn with no text.
-	client := connectCLIMCP(t, awaitCLIMCP(t, project))
+	client := connectCLIMCP(t, awaitCLIMCP(t, workdir))
 	if got := requireCLIToolText(t, client, "session_report", map[string]any{"content": "Child final fixture"}); !strings.HasPrefix(got, "Reported to parent: ") || !strings.HasSuffix(got, cliTurnEnds) {
 		t.Fatalf("session_report: %s", got)
 	}
@@ -325,14 +325,14 @@ func TestUserMainQueuesIndependentWorkThroughCLI(t *testing.T) {
 	// Given an Owner turn on CLI Main and an independently configured target.
 	d := startDex(t, t.TempDir(), "")
 	registerCLIProvider(t, d)
-	project := t.TempDir()
-	release := holdCLIMCP(t, project)
+	workdir := t.TempDir()
+	release := holdCLIMCP(t, workdir)
 	target := newParent(t, d)
 	main := d.mainSession(t)
 	d.must(t, http.MethodPut, sessionPath(main, "settings"), map[string]string{"provider": cliProviderID, "modelId": "default"}, nil)
-	d.must(t, http.MethodPut, sessionPath(main, "project"), map[string]string{"cwd": project}, nil)
+	d.must(t, http.MethodPut, sessionPath(main, "workdir"), map[string]string{"cwd": workdir}, nil)
 	d.send(t, main, "Send independent work")
-	client := connectCLIMCP(t, awaitCLIMCP(t, project))
+	client := connectCLIMCP(t, awaitCLIMCP(t, workdir))
 
 	// When the CLI uses the same session_send schema, it can queue only.
 	id := fmt.Sprint(target)

@@ -47,7 +47,7 @@ SELECT execution_id, runner_id FROM sessions
 WHERE bot_id = @bot_id AND execution_id IS NOT NULL;
 
 -- name: LastAutomationRunLocation :one
--- The Runner and project of the newest run in an Automation Session.
+-- The Runner and working directory of the newest run in an Automation Session.
 SELECT r.runner_id, r.cwd FROM automation_runs r
 JOIN submissions s ON s.id = r.id
 WHERE s.session_id = ?
