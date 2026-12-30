@@ -280,24 +280,25 @@ func (q *Queries) CreateDream(ctx context.Context, arg CreateDreamParams) error 
 }
 
 const createRelatedSession = `-- name: CreateRelatedSession :one
-INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, cwd, runner_id, execution_id, forked_from, parent_id, created_at)
-VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, cwd, runner_id, execution_id, forked_from, parent_id, created_at, project_id)
+VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, project_id
 `
 
 type CreateRelatedSessionParams struct {
-	BotID         string        `json:"bot_id"`
-	ChannelKey    string        `json:"channel_key"`
-	Title         string        `json:"title"`
-	ModelProvider string        `json:"model_provider"`
-	ModelID       string        `json:"model_id"`
-	ThinkingLevel string        `json:"thinking_level"`
-	Cwd           string        `json:"cwd"`
-	RunnerID      string        `json:"runner_id"`
-	ExecutionID   sql.NullInt64 `json:"execution_id"`
-	ForkedFrom    sql.NullInt64 `json:"forked_from"`
-	ParentID      sql.NullInt64 `json:"parent_id"`
-	CreatedAt     int64         `json:"created_at"`
+	BotID         string         `json:"bot_id"`
+	ChannelKey    string         `json:"channel_key"`
+	Title         string         `json:"title"`
+	ModelProvider string         `json:"model_provider"`
+	ModelID       string         `json:"model_id"`
+	ThinkingLevel string         `json:"thinking_level"`
+	Cwd           string         `json:"cwd"`
+	RunnerID      string         `json:"runner_id"`
+	ExecutionID   sql.NullInt64  `json:"execution_id"`
+	ForkedFrom    sql.NullInt64  `json:"forked_from"`
+	ParentID      sql.NullInt64  `json:"parent_id"`
+	CreatedAt     int64          `json:"created_at"`
+	ProjectID     sql.NullString `json:"project_id"`
 }
 
 // A child has a parent; a fork has forked_from and keeps the parent of its source.
@@ -316,6 +317,7 @@ func (q *Queries) CreateRelatedSession(ctx context.Context, arg CreateRelatedSes
 		arg.ForkedFrom,
 		arg.ParentID,
 		arg.CreatedAt,
+		arg.ProjectID,
 	)
 	var i Session
 	err := row.Scan(
@@ -477,7 +479,7 @@ VALUES (
     coalesce((
         SELECT c.channel_key FROM sessions c
         WHERE c.bot_id = ?1 AND c.channel_key LIKE 'chat:%'
-            AND c.forked_from IS NULL
+            AND c.project_id IS NULL AND c.forked_from IS NULL
             -- A Task wake marks a delivery Session, current or retired.
             AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.session_id = c.id AND s.source IN ('user', 'parent', 'automation', 'dream', 'task'))
         ORDER BY c.created_at DESC, c.id DESC LIMIT 1
@@ -520,20 +522,21 @@ func (q *Queries) EnsureEmptySession(ctx context.Context, arg EnsureEmptySession
 }
 
 const ensureSession = `-- name: EnsureSession :one
-INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, created_at)
-VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, created_at, project_id)
+VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
 RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, project_id
 `
 
 type EnsureSessionParams struct {
-	BotID         string `json:"bot_id"`
-	ChannelKey    string `json:"channel_key"`
-	Title         string `json:"title"`
-	ModelProvider string `json:"model_provider"`
-	ModelID       string `json:"model_id"`
-	ThinkingLevel string `json:"thinking_level"`
-	CreatedAt     int64  `json:"created_at"`
+	BotID         string         `json:"bot_id"`
+	ChannelKey    string         `json:"channel_key"`
+	Title         string         `json:"title"`
+	ModelProvider string         `json:"model_provider"`
+	ModelID       string         `json:"model_id"`
+	ThinkingLevel string         `json:"thinking_level"`
+	CreatedAt     int64          `json:"created_at"`
+	ProjectID     sql.NullString `json:"project_id"`
 }
 
 // The title and the settings are set only when the session is created.
@@ -546,6 +549,7 @@ func (q *Queries) EnsureSession(ctx context.Context, arg EnsureSessionParams) (S
 		arg.ModelID,
 		arg.ThinkingLevel,
 		arg.CreatedAt,
+		arg.ProjectID,
 	)
 	var i Session
 	err := row.Scan(
@@ -1510,7 +1514,7 @@ WITH pending AS (
     FROM submissions WHERE status = 'pending' GROUP BY session_id
 )
 SELECT c.id, c.bot_id, c.channel_key,
-    CAST(coalesce((SELECT pr.name FROM projects pr WHERE pr.id = c.project_id), c.title) AS TEXT) AS title, c.parent_id, c.execution_id, c.seen_at,
+    CAST(coalesce((SELECT pr.name FROM projects pr WHERE pr.main_session_id = c.id), c.title) AS TEXT) AS title, c.parent_id, c.execution_id, c.seen_at,
     c.runner_id, CAST(coalesce((SELECT json_extract(pr.workdir, '$.runnerId') FROM projects pr WHERE pr.id = c.project_id), '') AS TEXT) AS project_runner_id,
     CAST(p.session_id IS NOT NULL AS INTEGER) AS busy,
     CAST(coalesce(p.started, 0) AS INTEGER) AS running_since,

@@ -70,6 +70,7 @@ type TaskSession struct {
 }
 
 type TaskInfo struct {
+	ProjectID            string        `json:"projectId,omitempty"`
 	Revision             int64         `json:"revision"`
 	ResponsibleSessionID int64         `json:"responsibleSessionId,omitzero"`
 	Goal                 string        `json:"goal,omitempty"`

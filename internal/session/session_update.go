@@ -36,7 +36,7 @@ func (s *Service) ToolSessionUpdate(ctx context.Context, r engine.TaskContext, a
 	if err != nil {
 		return UpdateResult{}, err
 	}
-	_, source, err := liveToolSource(ctx, s.q, r)
+	_, source, err := liveWorkSource(ctx, s.q, r)
 	if err != nil {
 		return UpdateResult{}, err
 	}
@@ -90,7 +90,7 @@ func (s *Service) ToolSessionUpdate(ctx context.Context, r engine.TaskContext, a
 		return UpdateResult{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	caller, source, err = liveToolSource(ctx, q, r)
+	caller, source, err = liveWorkSource(ctx, q, r)
 	if err != nil {
 		return UpdateResult{}, err
 	}

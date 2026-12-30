@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
@@ -20,6 +21,9 @@ func projectContext(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (sqlc.
 	if err != nil {
 		return p, err
 	}
+	if p.MainSessionID != c.ID && strings.HasPrefix(c.ChannelKey, sessionPrefix) {
+		return p, nil
+	}
 	if p.MainSessionID != c.ID {
 		return p, errProjectExecution
 	}
@@ -31,6 +35,10 @@ func projectContext(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (sqlc.
 		return p, errProjectExecution
 	}
 	return p, nil
+}
+
+func isProjectMain(c sqlc.Session) bool {
+	return c.ProjectID.Valid && c.ChannelKey == "project:"+c.ProjectID.String
 }
 
 func inheritLocation(c *sqlc.Session, p sqlc.Project) error {
@@ -55,7 +63,7 @@ func inheritLocation(c *sqlc.Session, p sqlc.Project) error {
 }
 
 func (s *Service) MemoryProject(ctx context.Context, ref engine.Ref) (string, error) {
-	if ref.BotID != "coordinator" || ref.ID == 0 {
+	if ref.ID == 0 {
 		return "", nil
 	}
 	c, err := s.q.GetSessionByExecution(ctx, sqlc.GetSessionByExecutionParams{BotID: ref.BotID, ExecutionID: sql.NullInt64{Int64: ref.ID, Valid: true}})

@@ -75,11 +75,28 @@ func liveToolSource(ctx context.Context, q *sqlc.Queries, r engine.TaskContext) 
 	return conv, source, err
 }
 
+func liveWorkSource(ctx context.Context, q *sqlc.Queries, r engine.TaskContext) (sqlc.Session, sqlc.Submission, error) {
+	conv, source, err := ToolSource(ctx, q, r)
+	if err == nil {
+		err = CheckWorkWrite(ctx, q, conv, source)
+	}
+	return conv, source, err
+}
+
 // CheckToolWrite checks the pair read by ToolSource in the caller's transaction.
 // The caller still owns its operation-specific policy (e.g. Owner or Task ACL).
 func CheckToolWrite(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, source sqlc.Submission) error {
 	if conv.ProjectID.Valid {
 		return errProjectExecution
+	}
+	return CheckWorkWrite(ctx, q, conv, source)
+}
+
+// CheckWorkWrite allows child and Task operations in a Project.
+// Other tools keep their own Project restrictions.
+func CheckWorkWrite(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, source sqlc.Submission) error {
+	if _, err := projectContext(ctx, q, conv); err != nil {
+		return err
 	}
 	if isolatedEventSession(conv.ChannelKey) {
 		return eventScopeError()

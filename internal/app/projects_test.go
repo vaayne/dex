@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/url"
@@ -12,9 +13,11 @@ import (
 	"uuid"
 
 	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/app"
 	"github.com/vaayne/dex/internal/bot"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/runner/runnertest"
 	"github.com/vaayne/dex/internal/task"
 )
 
@@ -446,4 +449,232 @@ func TestUserStopsOnlyTheObservedProjectTurn(t *testing.T) {
 	abort(first, 409)
 	abort(next, 200)
 	waitTaskPIDGone(t, filepath.Join(dir, "project-next.pid"))
+}
+
+func TestUserDelegatesTwoProjectsToOneCoder(t *testing.T) {
+	t.Parallel()
+	s := startBots(t)
+	s.d.setModel(t, "spawn")
+	q := sqlc.New(s.conn)
+	var deliveries []botSession
+	var dirs []string
+	for _, name := range []string{"Cherry", "Dex"} {
+		dir := t.TempDir()
+		var p bot.Project
+		s.d.must(t, "POST", "/api/projects", map[string]any{"name": name, "instructions": "scope-" + name, "workdir": bot.Workdir{RunnerID: "local", Path: dir}}, &p, 201)
+		parent := botSession{bots: s, bot: "coordinator", id: p.MainSessionID}
+		child := parent.newChild(map[string]any{"bot": "Coder", "title": "Check", "message": "instructions"})
+		c := botSession{bots: s, bot: s.b.ID, id: child.conversation(t)}
+		c.watch().until(t, "Coder instructions", answeredWith("Instruction marker of Coder"))
+		c.watch().until(t, "Project instructions", answeredWith("scope-"+name))
+		waitResults(t, s.conn, parent.id, 1)
+		memory := filepath.Join(s.dir, "memory", "agents", "project-"+p.ID)
+		if err := os.MkdirAll(memory, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(memory, "MEMORY.md"), []byte("private-"+name), 0600); err != nil {
+			t.Fatal(err)
+		}
+		parent.newChild(map[string]any{"bot": "Coder", "title": "Memory", "message": "agent-memory"})
+		rows := waitResults(t, s.conn, parent.id, 2)
+		if !strings.Contains(rows[1].content, "private-"+name) {
+			t.Fatal(rows[1].content)
+		}
+		parent.newChild(map[string]any{"bot": "Coder", "title": "Workdir", "message": "pwd", "provider": "faux", "modelId": "bash"})
+		rows = waitResults(t, s.conn, parent.id, 3)
+		if got := resultBody(t, rows[2].content)["answer"]; got != "bash: "+dir {
+			t.Fatalf("Coder workdir = %v", got)
+		}
+		s.d.must(t, "PUT", fmt.Sprintf("/api/bots/coordinator/sessions/%d/settings", parent.id), map[string]string{"provider": "faux", "modelId": "tool", "thinkingLevel": "off"}, nil)
+		parent.send("task_new " + taskJSON(t, map[string]string{"title": "Same work", "assigneeBotId": s.b.ID, "status": "in_progress"}))
+		eventually(t, "one delivery in the source Project", func() (bool, any) {
+			n := count(t, s.conn, "SELECT count(*) FROM tasks t JOIN sessions c ON c.id=t.responsible_session_id WHERE t.project_id=? AND c.project_id=t.project_id AND c.bot_id=? AND t.title='Same work' AND c.runner_id='' AND c.cwd=''", p.ID, s.b.ID)
+			return n == 1, n
+		})
+		var taskID string
+		var delivery int64
+		if err := s.conn.QueryRowContext(t.Context(), "SELECT id,responsible_session_id FROM tasks WHERE project_id=?", p.ID).Scan(&taskID, &delivery); err != nil {
+			t.Fatal(err)
+		}
+		waitQuiet(t, s.conn)
+		var old string
+		if err := s.conn.QueryRowContext(t.Context(), "SELECT id FROM submissions WHERE session_id=? AND source='task' LIMIT 1", delivery).Scan(&old); err != nil {
+			t.Fatal(err)
+		}
+		if bound, err := q.TaskForScopedReceipt(t.Context(), old); err != nil || bound.ID != taskID {
+			t.Fatal(bound.ID, err)
+		}
+		for _, assignee := range []string{"coordinator", s.b.ID} {
+			var moved api.TaskSummary
+			s.d.must(t, "PATCH", "/api/tasks/"+taskID, map[string]string{"assigneeBotId": assignee}, &moved)
+			if moved.ProjectId == nil || *moved.ProjectId != p.ID || moved.ResponsibleSessionId == nil {
+				t.Fatal(moved)
+			}
+			sessionID := *moved.ResponsibleSessionId
+			if sessionID == p.MainSessionID || (assignee == s.b.ID) != (sessionID == delivery) {
+				t.Fatalf("wrong delivery for %s: %d", assignee, sessionID)
+			}
+			waitQuiet(t, s.conn)
+			if assignee == "coordinator" {
+				for _, status := range []string{"in_review", "done"} {
+					id := parent.send("task_update " + taskJSON(t, map[string]string{"id": taskID, "status": status, "result": "wrong session"}))
+					if got := waitSettled(t, s.conn, id); !strings.Contains(got, "task action not allowed") {
+						t.Fatalf("Project Main %s: %s", status, got)
+					}
+				}
+			}
+		}
+		if _, err := q.TaskForScopedReceipt(t.Context(), old); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf("retired result is still eligible: %v", err)
+		}
+		deliveries = append(deliveries, botSession{bots: s, bot: s.b.ID, id: delivery})
+		dirs = append(dirs, dir)
+	}
+	// Hold both deliveries until direct chat has answered on the same Bot.
+	for i, c := range deliveries {
+		s.d.must(t, "PUT", fmt.Sprintf("/api/bots/%s/sessions/%d/settings", c.bot, c.id), map[string]string{"provider": "faux", "modelId": "bash", "thinkingLevel": "off"}, nil)
+		c.send("pwd > actual-dir; " + taskGate(t, dirs[i], "work"))
+		waitTaskFile(t, filepath.Join(dirs[i], "work.pid"))
+		if got := strings.TrimSpace(waitTaskFile(t, filepath.Join(dirs[i], "actual-dir"))); got != dirs[i] {
+			t.Fatalf("delivery %d ran in %s", c.id, got)
+		}
+	}
+	direct := s.echoSession(s.b.ID, "direct")
+	if n := count(t, s.conn, "SELECT count(*) FROM sessions WHERE id=? AND project_id IS NULL", direct.id); n != 1 {
+		t.Fatal("direct chat inherited a Project")
+	}
+	if n := count(t, s.conn, "SELECT count(DISTINCT session_id) FROM submissions WHERE session_id IN (?,?) AND status='pending' AND admitted_at IS NOT NULL", deliveries[0].id, deliveries[1].id); n != 2 {
+		t.Fatalf("concurrent deliveries = %d", n)
+	}
+	for _, dir := range dirs {
+		releaseResultGate(t, dir, "work")
+	}
+	waitQuiet(t, s.conn)
+	if n := count(t, s.conn, "SELECT count(*) FROM submissions WHERE source='child'"); n != 6 {
+		t.Fatalf("expected only the six delegated results, got %d", n)
+	}
+}
+
+func TestUserRetriesProjectFork(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	d.setModel(t, "echo")
+	var p bot.Project
+	d.must(t, "POST", "/api/projects", map[string]string{"name": "Cherry"}, &p, 201)
+	parent := botSession{bots: &bots{t: t, d: d}, bot: "coordinator", id: p.MainSessionID}
+	parent.send("source")
+	w := parent.watch()
+	w.until(t, "source answer", answered("echo: source"))
+	body := map[string]any{"id": uuid.NewV7().String(), "entryId": findItem(t, &w.tr, "assistant", "echo: source").EntryID}
+	var id int64
+	for range 2 {
+		var out struct {
+			SessionID int64 `json:"sessionId"`
+		}
+		d.must(t, "POST", fmt.Sprintf("/api/bots/coordinator/sessions/%d/fork", parent.id), body, &out, 201)
+		if id != 0 && id != out.SessionID {
+			t.Fatal("duplicate fork")
+		}
+		id = out.SessionID
+	}
+	var view api.Session
+	d.must(t, "GET", fmt.Sprintf("/api/bots/coordinator/sessions/%d", id), nil, &view)
+	if view.ProjectId == nil || *view.ProjectId != p.ID || view.Main || view.Title != "Cherry (fork)" {
+		t.Fatal(view)
+	}
+	fork := botSession{bots: parent.bots, bot: parent.bot, id: id}
+	fork.send("follow-up")
+	fork.watch().until(t, "fork answer", answered("echo: follow-up"))
+}
+
+func TestUserDirectChatSkipsEmptyProjectSession(t *testing.T) {
+	t.Parallel()
+	s := startBots(t)
+	var p bot.Project
+	s.d.must(t, "POST", "/api/projects", map[string]string{"name": "Cherry"}, &p, 201)
+	q := sqlc.New(controlWriteDB(t, s.dir))
+	empty, err := q.EnsureSession(t.Context(), sqlc.EnsureSessionParams{BotID: s.b.ID, ChannelKey: "chat:" + uuid.NewV7().String(), ProjectID: sql.NullString{String: p.ID, Valid: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var first, again api.Session
+	for _, out := range []*api.Session{&first, &again} {
+		s.d.must(t, "POST", "/api/bots/"+s.b.ID+"/sessions", nil, out, 201)
+	}
+	if first.Id == empty.ID || first.ProjectId != nil || again.Id != first.Id {
+		t.Fatal(empty.ID, first.Id, again.Id)
+	}
+}
+
+func TestUserMainCannotDispatchToProjectFork(t *testing.T) {
+	t.Parallel()
+	s := startBots(t)
+	var p bot.Project
+	s.d.must(t, "POST", "/api/projects", map[string]string{"name": "Cherry"}, &p, 201)
+	parent := botSession{bots: s, bot: "coordinator", id: p.MainSessionID}
+	parent.send("source")
+	w := parent.watch()
+	w.until(t, "project answer", answered("echo: source"))
+	var fork struct {
+		SessionID int64 `json:"sessionId"`
+	}
+	s.d.must(t, "POST", fmt.Sprintf("/api/bots/coordinator/sessions/%d/fork", parent.id), map[string]any{"entryId": findItem(t, &w.tr, "assistant", "echo: source").EntryID}, &fork, 201)
+	main := botSession{bots: s, bot: "default", id: s.d.mainSession(t)}
+	s.d.setModel(t, "spawn")
+	send := func(id int64) string {
+		return main.call("session_send", map[string]any{"id": fmt.Sprint(id), "message": "independent request"})
+	}
+	got := send(fork.SessionID)
+	waitQuiet(t, s.conn)
+	if !strings.Contains(got, "session not found") || count(t, s.conn, "SELECT count(*) FROM submissions WHERE session_id=? AND session_sender_id=?", fork.SessionID, main.id) != 0 || len(resultRows(t, s.conn, main.id)) != 0 {
+		t.Fatalf("project fork dispatch = %s, Main results = %d", got, len(resultRows(t, s.conn, main.id)))
+	}
+	direct := s.echoSession("coordinator", "direct")
+	toolJSON(t, send(direct.id), &childRef{})
+	rows := waitResults(t, s.conn, main.id, 1)
+	if answer := resultBody(t, rows[0].content)["answer"]; answer != "echo: independent request" {
+		t.Fatal(answer)
+	}
+}
+
+func TestUserCrossBotCwdUsesProjectRunner(t *testing.T) {
+	t.Parallel()
+	ssh := runnertest.NewFakeSSH(t)
+	d := startDexWith(t, app.Config{DataDir: t.TempDir(), SSHProgram: ssh.SSHProgram})
+	d.setModel(t, "spawn")
+	coder := d.createCoder(t)
+	var machine apiRunner
+	d.must(t, "POST", "/api/settings/runners", map[string]any{"name": "remote-box", "kind": "ssh", "config": map[string]string{"host": "remote.internal", "user": "dev"}}, &machine, 201)
+	d.must(t, "POST", "/api/settings/runners/"+machine.ID+"/test", nil, nil)
+	reloadBot(t, d)
+	var p bot.Project
+	d.must(t, "POST", "/api/projects", map[string]any{"name": "Remote", "workdir": bot.Workdir{RunnerID: machine.ID}}, &p, 201)
+	s := &bots{t: t, d: d, conn: sessionDB(t, d)}
+	parent := botSession{bots: s, bot: "coordinator", id: p.MainSessionID}
+	args := func(cwd string) map[string]any {
+		return map[string]any{"bot": coder.ID, "title": "Directory", "cwd": cwd, "provider": "faux", "modelId": "bash", "message": "pwd"}
+	}
+	// Only the SSH Runner has this directory under its home.
+	name := uuid.NewV7().String()
+	remote := filepath.Join(ssh.RemoteHome, name)
+	if err := os.Mkdir(remote, 0700); err != nil {
+		t.Fatal(err)
+	}
+	child := parent.newChild(args("~/" + name))
+	row, err := sqlc.New(s.conn).GetSession(t.Context(), child.conversation(t))
+	if err != nil || row.RunnerID != machine.ID || row.Cwd != remote || row.ProjectID.String != p.ID {
+		t.Fatal(row.RunnerID, row.Cwd, row.ProjectID, err)
+	}
+	if answer := resultBody(t, waitResults(t, s.conn, parent.id, 1)[0].content)["answer"]; answer != "bash: "+remote {
+		t.Fatal(answer)
+	}
+	direct := s.session("default")
+	if got := direct.call("session_new", args("~/"+name)); !strings.Contains(got, "directory is unavailable") {
+		t.Fatalf("local validation: %s", got)
+	}
+	local := t.TempDir()
+	direct.newChild(args(local))
+	if answer := resultBody(t, waitResults(t, s.conn, direct.id, 1)[0].content)["answer"]; answer != "bash: "+local {
+		t.Fatal(answer)
+	}
 }

@@ -20,6 +20,7 @@ const (
 
 // Actor is the authenticated identity, separate from the source of the run input.
 type Actor struct {
+	projectID sql.NullString
 	kind      string
 	botID     string
 	child     bool
@@ -50,7 +51,7 @@ func BotForInput(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, src sq
 	_, scoped, err := ActiveDeliveryTask(ctx, q, conv.ID)
 	return Actor{
 		kind:      ActorBot,
-		botID:     conv.BotID,
+		projectID: conv.ProjectID, botID: conv.BotID,
 		sessionID: conv.ID,
 		sourceID:  src.ID,
 		runInputs: inputs,

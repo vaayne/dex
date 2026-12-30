@@ -100,7 +100,7 @@ func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams
 	}
 	task, err := l.createProjection(ctx, sqlc.CreateTaskParams{
 		ID: uuid.NewV7().String(), BotID: p.AssigneeBotID, Title: p.Title, At: now, Status: p.Status,
-		CreatorKind: actor.kind, CreatorID: actor.botID,
+		ProjectID: actor.projectID, CreatorKind: actor.kind, CreatorID: actor.botID,
 	})
 	if err != nil {
 		return sqlc.Task{}, err

@@ -630,6 +630,7 @@ func (q *Queries) TaskCreationSource(ctx context.Context, taskID string) (string
 const taskDeliverySession = `-- name: TaskDeliverySession :one
 SELECT c.id, c.bot_id, c.channel_key, c.execution_id, c.created_at, c.title, c.model_provider, c.model_id, c.thinking_level, c.abort_pending, c.cwd, c.forked_from, c.parent_id, c.runner_id, c.seen_at, c.project_id FROM task_sessions s JOIN sessions c ON c.id = s.session_id
 WHERE s.task_id = ?1 AND c.bot_id = ?2 AND c.parent_id IS NULL
+  AND c.project_id IS (SELECT project_id FROM tasks WHERE id = s.task_id)
   AND NOT EXISTS (
       SELECT 1 FROM submissions fork JOIN task_inputs i ON i.submission_id = fork.id
       WHERE fork.session_id = c.id AND fork.session_sender_id IS NOT NULL
