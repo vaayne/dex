@@ -5,9 +5,11 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -89,16 +91,10 @@ func TestUserDecisionRoute(t *testing.T) {
 	})
 	chat.SetResponses([]aitest.ResponseStep{reply, reply})
 	models.SetProvider(chat.Provider())
-	db, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "state.db"), sqlite.Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close(context.WithoutCancel(ctx))
-	h, err := harness.OpenHarness(ctx, db, harness.Options{Registry: reg, Models: models, DecisionProviders: []ai.ProviderConfig{{ID: "desk", DirectoryID: "typesafe", BaseURL: server.URL, APIKey: "local-only", Models: []string{"jev-latest"}}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer h.Close(context.WithoutCancel(ctx))
+	h := openDecisions(t, filepath.Join(t.TempDir(), "state.db"), harness.Options{
+		Registry: reg, Models: models,
+		DecisionProviders: []ai.ProviderConfig{{ID: "desk", DirectoryID: "typesafe", BaseURL: server.URL, APIKey: "local-only", Models: []string{"jev-latest"}}},
+	})
 	for i, want := range []string{"route to billing", "route to support"} {
 		// When the host submits a ticket through the normal loop.
 		conv, err := h.CreateConversation(ctx, harness.ConversationCreateOptions{Ownership: durable.ConversationOwnership{Kind: durable.ConversationOwnerless}, Agent: &harness.AgentChange{Model: harness.SetTo(durable.ModelRef{Provider: "faux", ModelID: "chat"})}})
@@ -121,5 +117,180 @@ func TestUserDecisionRoute(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 		}
+	}
+}
+
+func openDecisions(t *testing.T, path string, opts harness.Options) harness.Harness {
+	t.Helper()
+	db, err := sqlite.Open(t.Context(), path, sqlite.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close(context.Background()) })
+	h, err := harness.OpenHarness(t.Context(), db, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := h.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	return h
+}
+
+func TestUserDecisionRestart(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	// Given two independent instances with the same model ID.
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		switch r.Header.Get("Authorization") {
+		case "Bearer first-test":
+			fmt.Fprint(w, `{"answers":[{"name":"charge","type":"predicate","probability":0.8}]}`)
+		case "Bearer second-test":
+			fmt.Fprint(w, `{"answers":[{"name":"charge","type":"refusal"}]}`)
+		default:
+			t.Error("unexpected instance")
+		}
+	}))
+	defer server.Close()
+	opts := harness.Options{Registry: harness.CreateRegistry()}
+	for _, id := range []string{"first", "second"} {
+		opts.DecisionProviders = append(opts.DecisionProviders, ai.ProviderConfig{ID: id, DirectoryID: "openai", APIKey: id + "-test", BaseURL: server.URL})
+	}
+	saved := make(chan struct{})
+	task := &harness.TaskDefinition{Name: "decision", Revision: 1, Start: func(any) (durable.JSONObject, error) { return durable.JSONObject{"phase": "check"}, nil }, Phases: map[string]harness.TaskPhase{
+		"check": func(ctx context.Context, record durable.RawTask, rt harness.TaskRuntime) (harness.TaskChange, error) {
+			for i, call := range []struct{ step, instance, text string }{
+				{"round/1", "first", "private evidence"},
+				{"round/2", "first", "private evidence"},
+				{"round/1", "first", "changed evidence"},
+				{"round/1", "second", "private evidence"},
+			} {
+				a, err := rt.Decide(ctx, call.step, durable.ModelRef{Provider: call.instance, ModelID: "decision"}, ai.DecisionInput{Text: call.text, Questions: map[string]ai.DecisionQuestion{"charge": {Instructions: "Charge?"}}})
+				if err != nil {
+					return nil, err
+				}
+				answer := a["charge"]
+				if call.instance == "second" {
+					if !answer.Refused || answer.Probability != nil {
+						return nil, errors.New("refusal lost")
+					}
+				} else if answer.Probability == nil || *answer.Probability != 0.8 {
+					return nil, errors.New("wrong probability")
+				}
+				if i == 0 && record.Restarts == 0 {
+					close(saved)
+					<-ctx.Done()
+					return nil, ctx.Err()
+				}
+			}
+			return complete("checked"), nil
+		},
+	}}
+	if err := opts.Registry.Install(&durable.Extension{Name: "check", Tasks: []durable.AnyTask{task}}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "state.db")
+	h := openDecisions(t, path, opts)
+	id := startCustom(ctx, t, h, task)
+	h.Resume()
+	select {
+	case <-saved:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	// When the host restarts after the first answer commits.
+	if err := h.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	h = openDecisions(t, path, opts)
+	h.Resume()
+	result, err := h.WaitForTask(ctx, id)
+	if err != nil || result.State.Outcome.Result == nil || *result.State.Outcome.Result != "checked" {
+		t.Fatalf("task failed: %+v %v", result, err)
+	}
+	// Then only changes to the step, instance or evidence cause more requests.
+	if calls.Load() != 4 {
+		t.Fatalf("got %d requests", calls.Load())
+	}
+	record, err := h.GetTask(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(record)
+	if err != nil || strings.Contains(string(data), "evidence") || strings.Contains(string(data), "-test") {
+		t.Fatal("unsafe task record", err)
+	}
+}
+
+func TestUserDecisionErrors(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	// Given a local provider with an allowlist and no fallback.
+	var calls atomic.Int32
+	started, stopped := make(chan struct{}), make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		switch calls.Add(1) {
+		case 1:
+			fmt.Fprint(w, `{"answers":{}}`)
+		case 2:
+			http.Error(w, "private evidence", http.StatusTooManyRequests)
+		case 3:
+			close(started)
+			select {
+			case <-r.Context().Done():
+				close(stopped)
+			case <-ctx.Done():
+			}
+		default:
+			t.Error("unexpected retry")
+		}
+	}))
+	defer server.Close()
+	h := openDecisions(t, filepath.Join(t.TempDir(), "host.db"), harness.Options{DecisionProviders: []ai.ProviderConfig{
+		{ID: "desk", DirectoryID: "typesafe", APIKey: "local-only", BaseURL: server.URL, Models: []string{"jev-latest"}},
+		{ID: "chat", DirectoryID: "faux", BaseURL: server.URL},
+	}})
+	input := questions("private evidence")
+	// When the host requests an unavailable route, no HTTP request is sent.
+	for _, ref := range []durable.ModelRef{{Provider: "unknown", ModelID: "jev-latest"}, {Provider: "chat", ModelID: "chat"}, {Provider: "desk", ModelID: "other"}} {
+		if a, err := h.Decide(ctx, ref, input); err == nil || a != nil || calls.Load() != 0 {
+			t.Fatalf("unexpected route result: %v", err)
+		}
+	}
+	// Then missing answers, provider errors and cancellation remain distinct.
+	if a, err := h.Decide(ctx, triage, input); err == nil || a != nil {
+		t.Fatal("accepted missing answers")
+	}
+	a, err := h.Decide(ctx, triage, input)
+	if failure, ok := errors.AsType[*ai.DecisionHTTPError](err); !ok || failure.StatusCode != http.StatusTooManyRequests || a != nil || strings.Contains(err.Error(), "private evidence") {
+		t.Fatal("unsafe or missing provider error")
+	}
+	run, stop := context.WithCancel(ctx)
+	defer stop()
+	done := make(chan error, 1)
+	go func() { _, err := h.Decide(run, triage, input); done <- err }()
+	select {
+	case <-started:
+		stop()
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	select {
+	case <-stopped:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if calls.Load() != 3 {
+		t.Fatal(calls.Load())
 	}
 }
