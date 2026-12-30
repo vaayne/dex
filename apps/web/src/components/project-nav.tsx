@@ -11,7 +11,7 @@ import { boardAttentionOptions } from "../lib/board-attention";
 import { queryClient } from "../lib/queries";
 import { newId } from "../lib/utils";
 import { AdaptiveOverlay } from "./dialog";
-import { Input } from "./form";
+import { Input, Select } from "./form";
 import { Button } from "./ui/button";
 import { Failure } from "./feedback";
 
@@ -133,5 +133,66 @@ function CreateProject({ close, onNavigate }: { close: () => void; onNavigate?: 
         {create.error ? <Failure error={create.error} /> : null}
       </form>
     </AdaptiveOverlay>
+  );
+}
+
+export function ProjectSelect({
+  value,
+  onChange,
+  filter = false,
+  disabled = false,
+}: {
+  value?: string;
+  onChange: (value?: string) => void;
+  filter?: boolean;
+  disabled?: boolean;
+}) {
+  const projects = useQuery(listProjectsOptions());
+
+  return (
+    <Select
+      aria-label={filter ? "Filter by project" : "Project"}
+      className="min-w-0 max-w-48"
+      disabled={disabled}
+      value={value ?? ""}
+      onChange={(e) => onChange(e.target.value || undefined)}
+    >
+      {filter ? <option value="">All projects</option> : null}
+      <option value={filter ? "none" : ""}>No project</option>
+      {projects.data?.projects.map((p) => (
+        <option key={p.id} value={p.id}>
+          {p.name}
+        </option>
+      ))}
+    </Select>
+  );
+}
+
+export function ProjectTabs({ project, bot }: { project?: string; bot?: string }) {
+  const projects = useQuery({ ...listProjectsOptions(), enabled: !!project && project !== "none" });
+  const current = projects.data?.projects.find((p) => p.id === project);
+
+  if (!current) return null;
+  const search = { project, bot };
+
+  return (
+    <nav
+      aria-label="Project views"
+      className="flex items-center gap-3 overflow-x-auto px-3 py-2 text-sm text-muted-foreground"
+    >
+      <span className="truncate font-medium text-foreground">{current.name}</span>
+      <Link {...projectRoute(current.mainSessionId)} activeProps={{ className: "text-primary" }}>
+        Chat
+      </Link>
+      <Link to="/board" search={search} activeProps={{ className: "text-primary" }}>
+        Tasks
+      </Link>
+      <Link to="/automations" search={search} activeProps={{ className: "text-primary" }}>
+        Automations
+      </Link>
+      <Link to="/artifacts" search={search} activeProps={{ className: "text-primary" }}>
+        Artifacts
+      </Link>
+    </nav>
   );
 }

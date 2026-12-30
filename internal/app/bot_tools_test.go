@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/vaayne/dex/internal/app"
+	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/dbtest"
 )
 
@@ -125,6 +126,10 @@ func TestUserPermanentlyDeletesBotAndStopsChannelWithApproval(t *testing.T) {
 		"name": "Nightly", "prompt": "summarize", "timeZone": "UTC", "session": "new", "enabled": true,
 		"schedule": map[string]any{"kind": "once", "at": time.Now().Add(time.Hour).UnixMilli()},
 	}, &auto, http.StatusCreated)
+	if err := dbtest.DeleteBot(t.Context(), conn, bot.ID); !errors.Is(err, db.ErrBotBusy) || !strings.Contains(err.Error(), auto.ID) {
+		t.Fatalf("delete with scheduled work: %v", err)
+	}
+	d.must(t, http.MethodDelete, "/api/bots/"+bot.ID+"/automations/"+auto.ID, nil, nil)
 	historyBefore := count(t, conn, "SELECT count(*) FROM sessions WHERE bot_id = ?", bot.ID)
 	if historyBefore == 0 {
 		t.Fatal("the bot has no conversation")

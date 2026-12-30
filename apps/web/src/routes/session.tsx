@@ -1,3 +1,4 @@
+import { ProjectTabs } from "../components/project-nav";
 import { useCurrentCLI } from "../components/provider-quota";
 import { SessionStatusIcon } from "../components/session-status";
 import { BotAvatar } from "../components/bot-avatar";
@@ -1203,6 +1204,7 @@ function Session({
       data-chat-width={chatWidth}
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-sidebar sm:bg-card dex-touch:bg-sidebar"
     >
+      {confirmedSession?.projectId ? <ProjectTabs project={confirmedSession.projectId} /> : null}
       <ThreadContext.Provider value={threads}>
         <div className="relative flex min-h-0 flex-1">
           <div ref={chatPane} className="flex min-w-0 flex-1 flex-col">

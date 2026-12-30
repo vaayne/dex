@@ -199,23 +199,23 @@ const legacyAutomations = createRoute({
 const globalAutomations = createRoute({
   getParentRoute: () => root,
   path: "/automations",
-  validateSearch: (search: { bot?: unknown }) => {
-    // eslint-disable-next-line anti-slop/no-runtime-typeof
-    if (typeof search.bot === "string" && search.bot) return { bot: search.bot };
-
-    return {};
-  },
+  validateSearch: z.object({
+    bot: z.string().optional().catch(undefined),
+    project: z.string().optional().catch(undefined),
+  }),
   component: withPagePreload(AutomationsRoute, AutomationsPage),
 });
 
 function AutomationsRoute() {
-  const { bot } = globalAutomations.useSearch();
+  const { bot, project } = globalAutomations.useSearch();
   const navigate = globalAutomations.useNavigate();
 
   return (
     <AutomationsPage
       botFilter={bot}
-      onBotFilterChange={(next) => void navigate({ search: next ? { bot: next } : {} })}
+      project={project}
+      onProjectChange={(next) => void navigate({ search: { bot, project: next } })}
+      onBotFilterChange={(next) => void navigate({ search: { bot: next, project } })}
     />
   );
 }
@@ -224,6 +224,7 @@ const board = createRoute({
   getParentRoute: () => root,
   path: "/board",
   validateSearch: z.object({
+    project: z.string().optional().catch(undefined),
     bot: z.string().optional().catch(undefined),
     q: z.union([z.string(), z.number(), z.boolean()]).transform(String).optional().catch(undefined),
   }),
@@ -231,12 +232,13 @@ const board = createRoute({
 });
 
 function BoardRoute() {
-  const { bot, q } = board.useSearch();
+  const { bot, q, project } = board.useSearch();
   const navigate = board.useNavigate();
 
   return (
     <BoardPage
       initialBot={bot}
+      project={project}
       initialQuery={q}
       onSearchChange={(patch) =>
         void navigate({
@@ -431,7 +433,13 @@ const legacySessions = createRoute({
   },
 });
 
-type ArtifactsSearch = { artifact?: string; version?: number; session?: number; bot?: string };
+type ArtifactsSearch = {
+  project?: string;
+  artifact?: string;
+  version?: number;
+  session?: number;
+  bot?: string;
+};
 
 const artifacts = createRoute({
   getParentRoute: () => root,
@@ -441,8 +449,9 @@ const artifacts = createRoute({
     version?: unknown;
     session?: unknown;
     bot?: unknown;
+    project?: unknown;
   }): ArtifactsSearch => {
-    const out: ArtifactsSearch = {};
+    const out: ArtifactsSearch = { project: z.string().optional().catch(undefined).parse(search.project) };
 
     // eslint-disable-next-line anti-slop/no-runtime-typeof
     if (typeof search.artifact === "string" && search.artifact) out.artifact = search.artifact;
@@ -464,12 +473,14 @@ const artifacts = createRoute({
 });
 
 function ArtifactsRoute() {
-  const { artifact, version, session: sessionId, bot } = artifacts.useSearch();
+  const { artifact, version, session: sessionId, bot, project } = artifacts.useSearch();
   const navigate = artifacts.useNavigate();
 
   return (
     <ArtifactsPage
       artifactId={artifact}
+      project={project}
+      onProjectChange={(next) => void navigate({ search: { bot, project: next } })}
       versionNumber={version}
       sessionId={sessionId}
       botFilter={bot}

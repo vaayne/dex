@@ -51,7 +51,7 @@ type Input struct {
 	Session         string        `json:"session"` // new, reuse, or session
 	TargetSessionID int64         `json:"targetSessionId,omitzero"`
 	Enabled         bool          `json:"enabled"`
-	// An empty selection runs locally. Bound schedules use their target Session.
+	// An empty selection inherits the Project workdir or uses Local. Bound schedules use their target Session.
 	RunnerID string `json:"runnerId"`
 }
 
@@ -207,6 +207,9 @@ func millis(times []time.Time) []int64 {
 }
 
 func (s *Service) checkTarget(ctx context.Context, botID string, in Input) error {
+	if err := db.RequireBotExists(ctx, s.q, botID); err != nil {
+		return err
+	}
 	if in.ProjectID != "" {
 		if _, err := s.q.GetProject(ctx, in.ProjectID); errors.Is(err, sql.ErrNoRows) {
 			return invalid("unknown project")
@@ -336,7 +339,7 @@ func (s *Service) checkRunner(ctx context.Context, id, current string) (string, 
 }
 
 // project returns the cwd of in, checked on the Runner that runs the Automation. An empty
-// Runner ID selects Local. A saved cwd on the same Runner stays valid without a
+// Runner ID inherits the Project location or selects Local. A saved cwd on the same Runner stays valid without a
 // check, so an offline Runner does not block an edit or a pause.
 func (s *Service) project(ctx context.Context, botID string, in Input, saved sqlc.Automation) (string, error) {
 	if in.Cwd == "" || (in.Cwd == saved.Cwd && in.RunnerID == saved.RunnerID) {
@@ -446,17 +449,7 @@ func (s *Service) ListTargetCandidates(ctx context.Context, botID string) ([]sql
 
 // List returns all automations, oldest first.
 func (s *Service) List(ctx context.Context, botID string) ([]Automation, error) {
-	rows, err := s.q.ListAutomations(ctx, botID)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]Automation, len(rows))
-	for i, row := range rows {
-		if out[i], err = s.view(ctx, row); err != nil {
-			return nil, err
-		}
-	}
-	return out, nil
+	return s.ListAll(ctx, botID, "")
 }
 
 // ListAll returns automations across all active bots, or for botID when non-empty, oldest first.

@@ -5326,7 +5326,7 @@ components:
           type: string
           description: >-
             Existing absolute directory on the selected Runner. "~" is the home of that Runner.
-            Empty uses the Bot workspace on that Runner. A bound schedule uses its target Session instead.
+            An empty path uses the inherited directory or the Bot workspace. A bound schedule uses its target Session.
         schedule: { $ref: "#/components/schemas/Schedule" }
         timeZone: { type: string }
         session:
@@ -5344,7 +5344,7 @@ components:
         runnerId:
           type: string
           description: >
-            For new and reuse, an empty or omitted Runner means Local in this API.
+            For new and reuse, an empty Runner inherits the Project workdir or uses Local if none is set.
             Explicit selections allow Local or SSH only. The automation_create tool can
             copy the calling Session location, including Outbound, when it omits both
             runnerId and cwd. A bound schedule always uses its target Session.

@@ -336,3 +336,38 @@ func TestLatestFromRequestSelectsMatchingRequestOnly(t *testing.T) {
 		t.Fatalf("req-2 got (%q, %+v, %v), want (%q, v1; v2=%+v)", id, got, err, v3.ID, v2)
 	}
 }
+
+func TestUserPublishesOnlyWithinOneProject(t *testing.T) {
+	t.Parallel()
+	// Given a renamed file and a newer file without a Project.
+	s, data := newService(t)
+	const path = "out/report.md"
+	writeSource(t, data, path, "one")
+	first := publish(t, s, 1, artifact.PublishArgs{Path: path, ProjectID: "atlas"})
+	if _, err := s.Rename(first.ID, "Report"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(data, "agents", "other", "workspace", path), []byte("two"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	second := publishAs(t, s, "other", 2, artifact.PublishArgs{Path: path, ProjectID: "atlas", ArtifactID: first.ID})
+	direct := publish(t, s, 3, artifact.PublishArgs{Path: path})
+	// When a Session supplies the ID or reuses its path, a mismatch must fail.
+	for _, tc := range []struct {
+		session     int64
+		project, id string
+	}{{1, "", ""}, {1, "beta", ""}, {3, "atlas", ""}, {3, "atlas", direct.ID}, {3, "", first.ID}, {3, "beta", first.ID}} {
+		if _, err := s.Publish(t.Context(), engine.TaskContext{BotID: "default"}, tc.session, artifact.PublishArgs{Path: path, ProjectID: tc.project, ArtifactID: tc.id}); err == nil {
+			t.Fatalf("accepted %+v", tc)
+		}
+	}
+	// Then the filter matches the first publisher before the limit and returns both Versions.
+	rows, err := s.List(artifact.Filter{BotID: "default", ProjectID: "atlas", Limit: 1})
+	if err != nil || len(rows) != 1 || rows[0].ProjectID != "atlas" || rows[0].Name != "Report" || rows[0].Latest().SessionID != 2 || rows[0].Latest().BotID != "other" || rows[0].Versions[0].SessionID != 1 || second.Version != 2 || second.URL == first.URL || readVersion(t, s, first.ID, 1) != "one" || readVersion(t, s, first.ID, 2) != "two" {
+		t.Fatalf("rows=%+v err=%v", rows, err)
+	}
+	rows, err = s.List(artifact.Filter{ProjectID: "none"})
+	if err != nil || len(rows) != 1 || rows[0].ID != direct.ID {
+		t.Fatalf("direct=%+v err=%v", rows, err)
+	}
+}

@@ -1029,7 +1029,7 @@ export type AutomationInput = {
     name: string;
     prompt: string;
     /**
-     * Existing absolute directory on the selected Runner. "~" is the home of that Runner. Empty uses the Bot workspace on that Runner. A bound schedule uses its target Session instead.
+     * Existing absolute directory on the selected Runner. "~" is the home of that Runner. An empty path uses the inherited directory or the Bot workspace. A bound schedule uses its target Session.
      */
     cwd?: string;
     schedule: Schedule;
@@ -1044,7 +1044,7 @@ export type AutomationInput = {
     targetSessionId?: number;
     enabled: boolean;
     /**
-     * For new and reuse, an empty or omitted Runner means Local in this API. Explicit selections allow Local or SSH only. The automation_create tool can copy the calling Session location, including Outbound, when it omits both runnerId and cwd. A bound schedule always uses its target Session. A removed Runner skips the run. An update can keep the saved ID. A different Runner starts a new dedicated Session and preserves prior history.
+     * For new and reuse, an empty Runner inherits the Project workdir or uses Local if none is set. Explicit selections allow Local or SSH only. The automation_create tool can copy the calling Session location, including Outbound, when it omits both runnerId and cwd. A bound schedule always uses its target Session. A removed Runner skips the run. An update can keep the saved ID. A different Runner starts a new dedicated Session and preserves prior history.
      *
      */
     runnerId?: string;

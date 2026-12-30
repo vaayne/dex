@@ -35,7 +35,9 @@ Only the Owner can permanently delete a Bot. Both built-in Bots and the Bot
 asking the question cannot be deleted. A pending input, running process,
 Monitor check, external Task run, stop receipt, or unsettled cross-Bot work can
 block deletion. A Bot with native work but no control receipt also blocks
-deletion. Stop work before asking again.
+deletion. Stop work before asking again. Dex also lists assigned Tasks and
+Automations that block deletion. Reassign the Tasks and remove the schedules
+before you delete the Bot.
 
 A Bot fence and a native reservation order deletion against execution and
 private file writes. The SQLite writer checks that the Bot still exists before
@@ -79,6 +81,11 @@ See [Channels](channels.md) for pairing and runtime status.
 Dex uses the `default` Bot without a Project. A Project groups work by ID.
 Bots keep their own homes. Existing Sessions, Tasks and Automations have no
 Project. The optional `projectId` in their responses identifies assigned work.
+
+The Board, Automations and Artifacts pages share the same Project views.
+For the list APIs, omit `projectId` for all work. Use `none` for work without
+a Project or the Project ID for one Project. Combine this with `botId` to
+filter by assignee, schedule owner or Version publisher.
 
 Use `POST /api/projects` with a name. To retry safely, supply a UUIDv7
 `requestId` on the first request and repeat the same fields. This ID becomes

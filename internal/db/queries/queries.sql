@@ -427,14 +427,11 @@ WHERE id = ? AND bot_id = ?;
 -- name: GetAutomation :one
 SELECT * FROM automations WHERE id = ? AND bot_id = ?;
 
--- name: ListAutomations :many
-SELECT * FROM automations WHERE bot_id = ? ORDER BY created_at, id;
-
 -- name: ListAllAutomations :many
 SELECT a.* FROM automations a JOIN bots b ON b.id = a.bot_id
 WHERE (CAST(@bot_filter AS TEXT) = '' OR a.bot_id = @bot_filter)
   AND (CAST(@project_filter AS TEXT) = '' OR (@project_filter = 'none' AND a.project_id IS NULL) OR a.project_id = @project_filter)
- ORDER BY a.created_at, a.id;
+ORDER BY a.created_at, a.id;
 
 -- name: ListDueAutomations :many
 SELECT a.* FROM automations a JOIN bots b ON b.id = a.bot_id
@@ -651,6 +648,6 @@ SELECT a.id, a.bot_id, a.name, a.enabled, a.session, a.target_session_id,
     b.model_provider, b.model_id, b.fallback_provider, b.fallback_model_id,
     c.id AS target_id, c.model_provider AS target_provider, c.model_id AS target_model
 FROM automations a JOIN bots b ON b.id = a.bot_id
-LEFT JOIN sessions c ON c.id = a.target_session_id AND c.bot_id = a.bot_id
+LEFT JOIN sessions c ON c.id = a.target_session_id AND c.bot_id = a.bot_id AND c.project_id IS a.project_id
     AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
 ORDER BY b.created_at, b.id, a.created_at, a.id;

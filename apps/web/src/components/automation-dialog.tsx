@@ -1,5 +1,6 @@
 import { playHaptic } from "../lib/native-host";
 import { WorkdirDialog } from "./workdir";
+import { ProjectSelect } from "./project-nav";
 import { useBotId } from "../lib/bot-scope";
 import { useEffect, useId, useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -35,16 +36,19 @@ function localDateTime(at: number) {
 
 export function AutomationDialog({
   existing,
+  initialProject,
   botId: botIdProp,
   selectableBots,
   onClose,
 }: {
+  initialProject?: string;
   existing?: Automation;
   botId?: string;
   selectableBots?: Bot[];
   onClose: () => void;
 }) {
   const contextBotId = useBotId();
+  const [projectId, setProjectId] = useState(existing ? existing.projectId : initialProject);
 
   const [selectedBotId, setSelectedBotId] = useState(
     existing?.botId || botIdProp || selectableBots?.[0]?.id || contextBotId,
@@ -82,7 +86,7 @@ export function AutomationDialog({
     staleTime: 0,
   });
 
-  const targetsForRoutine = sessions.data?.targets ?? [];
+  const targetsForRoutine = sessions.data?.targets.filter((target) => target.projectId === projectId) ?? [];
   const validTarget = !bound || targetsForRoutine.some((target) => target.id === targetId);
   const [editingLocation, setEditingLocation] = useState(false);
   const owner = useQuery({ ...getBotOptions({ path: { botId } }), enabled: !bound });
@@ -182,6 +186,7 @@ export function AutomationDialog({
           if (!validSchedule || !validTarget || pending) return;
 
           const body = {
+            projectId,
             name: name.trim(),
             prompt: prompt.trim(),
             cwd: bound ? undefined : cwd.trim(),
@@ -225,6 +230,14 @@ export function AutomationDialog({
               )}
             </Field>
           ) : null}
+          <ProjectSelect
+            disabled={!!existing}
+            value={projectId}
+            onChange={(value) => {
+              setProjectId(value);
+              setTargetId(0);
+            }}
+          />
           <Field label="Name">
             {({ id }) => (
               <Input
@@ -260,7 +273,13 @@ export function AutomationDialog({
                 onClick={() => setEditingLocation(true)}
               >
                 <span className="truncate">
-                  {runnerId || "Local"} · {cwd || "Bot workspace"}
+                  {!runnerId && projectId && !cwd ? (
+                    "Project default"
+                  ) : (
+                    <>
+                      {runnerId || "Local"} · {cwd || "Bot workspace"}
+                    </>
+                  )}
                 </span>
               </Button>
               {editingLocation && owner.data ? (

@@ -6,6 +6,8 @@ For plans, reviews, reports, screenshots and prototypes, publish by default unle
 
 ## Delivery and handoff
 
+- To add a Version, use a Session in the same Project. If the Artifact has
+  no Project, use a Session without a Project.
 - Artifacts are shared across Bots. Publish from this Session's working
   directory. Use `tool_search` if needed. No list call is required to publish.
   Ordinary chat answers need no file.
