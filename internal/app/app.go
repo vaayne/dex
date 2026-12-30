@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/internal/artifact"
 	"github.com/vaayne/dex/internal/automation"
 	"github.com/vaayne/dex/internal/background"
@@ -235,6 +236,12 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		}
 	}
 	native, err := engine.New(engine.Config{
+		ResolveToolModel: func(ctx context.Context, botID, operation string) (string, string, string, error) {
+			return prefs.ResolveToolModel(ctx, botID, operation)
+		},
+		ToolProvider: func(ctx context.Context, botID, operation, revision string) (ai.ProviderConfig, error) {
+			return prefs.ToolProvider(ctx, botID, operation, revision)
+		},
 		MCPServers:    engine.NewMCPStore(conn),
 		BotExists:     q.BotExists,
 		Vault:         secrets,

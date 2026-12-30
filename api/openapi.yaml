@@ -1393,6 +1393,56 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/settings/tool-models:
+    get:
+      operationId: getGlobalToolModels
+      responses:
+        "200":
+          description: Saved bindings and available models for the global defaults.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ToolModel" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: setGlobalToolModel
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ToolModelSelection" }
+      responses:
+        "204":
+          description: Saved the selected binding.
+        default: { $ref: "#/components/responses/Error" }
+
+  /api/bots/{botId}/tool-models:
+    parameters:
+      - $ref: "#/components/parameters/BotId"
+    get:
+      operationId: getToolModels
+      responses:
+        "200":
+          description: Saved bindings and available models for this Bot.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ToolModel" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: setToolModel
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ToolModelSelection" }
+      responses:
+        "204":
+          description: Saved the selected binding.
+        default: { $ref: "#/components/responses/Error" }
+
   /api/bots/{botId}/channels:
     parameters:
       - $ref: "#/components/parameters/BotId"
@@ -3880,6 +3930,25 @@ components:
           schema: { type: string, format: binary }
 
   schemas:
+    ToolModelSelection:
+      type: object
+      description: Use empty IDs to turn a tool off. Only Bot settings can inherit with empty IDs.
+      required: [slot, provider, modelId]
+      properties:
+        slot: { type: string }
+        inherit: { type: boolean }
+        provider: { type: string, x-go-type: "*string" }
+        modelId: { type: string, x-go-type: "*string" }
+    ToolModel:
+      type: object
+      required: [slot, provider, modelId, operations, selected, inherited]
+      properties:
+        slot: { type: string }
+        provider: { type: string }
+        modelId: { type: string }
+        operations: { type: array, items: { type: string } }
+        selected: { type: boolean }
+        inherited: { type: boolean }
     TaskLink:
       type: object
       description: >

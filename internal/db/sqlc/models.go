@@ -92,6 +92,15 @@ type BotPluginTool struct {
 	ToolName   string `json:"tool_name"`
 }
 
+type BotToolModel struct {
+	BotID      string `json:"bot_id"`
+	Slot       string `json:"slot"`
+	Provider   string `json:"provider"`
+	ModelID    string `json:"model_id"`
+	Capability string `json:"capability"`
+	Revision   string `json:"revision"`
+}
+
 type CancelUnpairedChannelWork struct {
 	BotID    string `json:"bot_id"`
 	Platform string `json:"platform"`

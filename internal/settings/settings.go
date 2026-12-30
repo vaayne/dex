@@ -375,8 +375,15 @@ func (s *Service) saveProvider(ctx context.Context, id string, mode providerSave
 		ModelConfigs: encodedConfigs, DirectoryID: p.DirectoryID, LegacyRoute: p.LegacyRoute,
 		Connection: string(connection), SessionToken: p.SessionToken,
 	}
+	affected, err := s.q.ListToolModelBots(ctx, id)
+	if err != nil {
+		return Provider{}, err
+	}
 	if err := s.q.UpsertProvider(ctx, row); err != nil {
 		return Provider{}, err
+	}
+	for _, botID := range affected {
+		s.markToolModelsStale(botID)
 	}
 	discovery, err := s.registerProviders(ctx, false)
 	if err != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 
@@ -40,8 +41,9 @@ func cloneModelConfigs(src map[string]ModelConfig) map[string]ModelConfig {
 
 // Keep the registration view used by models.go until built-in registration moves to ai.
 type modelsDevStore struct {
-	url  string
-	snap catalogView
+	bundledOnly bool
+	url         string
+	snap        catalogView
 }
 type catalogView struct{ *ai.Catalog }
 type registrationSnapshot struct {
@@ -61,7 +63,12 @@ func newModelsDevStore(dataDir, overrideURL string, fakeModel bool) *modelsDevSt
 	if !opts.Offline && url == "" {
 		url = ai.DefaultModelsDevURL
 	}
-	return &modelsDevStore{url: url, snap: catalogView{ai.NewCatalog(opts)}}
+	store := &modelsDevStore{url: url, snap: catalogView{ai.NewCatalog(opts)}}
+	if opts.Offline {
+		_, err := os.Stat(opts.CachePath)
+		store.bundledOnly = opts.CachePath == "" || errors.Is(err, os.ErrNotExist)
+	}
+	return store
 }
 
 func (c *Catalog) directory() *ai.Catalog {

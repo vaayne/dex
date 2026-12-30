@@ -4113,6 +4113,24 @@ type ToolItemKind string
 // ToolItemStatus A call that ended without a result is an error.
 type ToolItemStatus string
 
+// ToolModel defines model for ToolModel.
+type ToolModel struct {
+	Inherited  bool     `json:"inherited"`
+	ModelId    string   `json:"modelId"`
+	Operations []string `json:"operations"`
+	Provider   string   `json:"provider"`
+	Selected   bool     `json:"selected"`
+	Slot       string   `json:"slot"`
+}
+
+// ToolModelSelection Use empty IDs to turn a tool off. Only Bot settings can inherit with empty IDs.
+type ToolModelSelection struct {
+	Inherit  *bool   `json:"inherit,omitempty"`
+	ModelId  *string `json:"modelId"`
+	Provider *string `json:"provider"`
+	Slot     string  `json:"slot"`
+}
+
 // TurnUsage defines model for TurnUsage.
 type TurnUsage struct {
 	// CacheHitRate Fraction of prompt tokens read from cache. Absent without a measured denominator.
@@ -4736,6 +4754,9 @@ type SetSessionSettingsJSONRequestBody = SessionSettings
 // SetSessionWorkdirJSONRequestBody defines body for SetSessionWorkdir for application/json ContentType.
 type SetSessionWorkdirJSONRequestBody SetSessionWorkdirJSONBody
 
+// SetToolModelJSONRequestBody defines body for SetToolModel for application/json ContentType.
+type SetToolModelJSONRequestBody = ToolModelSelection
+
 // CreateUploadMultipartRequestBody defines body for CreateUpload for multipart/form-data ContentType.
 type CreateUploadMultipartRequestBody CreateUploadMultipartBody
 
@@ -4843,6 +4864,9 @@ type ProbeRunnerJSONRequestBody = RunnerProbeInput
 
 // UpdateRunnerJSONRequestBody defines body for UpdateRunner for application/json ContentType.
 type UpdateRunnerJSONRequestBody = RunnerInput
+
+// SetGlobalToolModelJSONRequestBody defines body for SetGlobalToolModel for application/json ContentType.
+type SetGlobalToolModelJSONRequestBody = ToolModelSelection
 
 // RestartSystemJSONRequestBody defines body for RestartSystem for application/json ContentType.
 type RestartSystemJSONRequestBody RestartSystemJSONBody
@@ -5796,6 +5820,12 @@ type ServerInterface interface {
 	// (PUT /api/bots/{botId}/sessions/{sessionId}/workdir)
 	SetSessionWorkdir(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
 
+	// (GET /api/bots/{botId}/tool-models)
+	GetToolModels(w http.ResponseWriter, r *http.Request, botId BotId)
+
+	// (PUT /api/bots/{botId}/tool-models)
+	SetToolModel(w http.ResponseWriter, r *http.Request, botId BotId)
+
 	// (POST /api/bots/{botId}/uploads)
 	CreateUpload(w http.ResponseWriter, r *http.Request, botId string)
 
@@ -6056,6 +6086,12 @@ type ServerInterface interface {
 
 	// (POST /api/settings/runners/{runnerId}/test)
 	TestRunner(w http.ResponseWriter, r *http.Request, runnerId RunnerId)
+
+	// (GET /api/settings/tool-models)
+	GetGlobalToolModels(w http.ResponseWriter, r *http.Request)
+
+	// (PUT /api/settings/tool-models)
+	SetGlobalToolModel(w http.ResponseWriter, r *http.Request)
 
 	// (POST /api/system/backup)
 	BackupSystemDatabase(w http.ResponseWriter, r *http.Request)
@@ -8885,6 +8921,58 @@ func (siw *ServerInterfaceWrapper) SetSessionWorkdir(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// GetToolModels operation middleware
+func (siw *ServerInterfaceWrapper) GetToolModels(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "botId" -------------
+	var botId BotId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetToolModels(w, r, botId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetToolModel operation middleware
+func (siw *ServerInterfaceWrapper) SetToolModel(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "botId" -------------
+	var botId BotId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetToolModel(w, r, botId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // CreateUpload operation middleware
 func (siw *ServerInterfaceWrapper) CreateUpload(w http.ResponseWriter, r *http.Request) {
 
@@ -11054,6 +11142,34 @@ func (siw *ServerInterfaceWrapper) TestRunner(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// GetGlobalToolModels operation middleware
+func (siw *ServerInterfaceWrapper) GetGlobalToolModels(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetGlobalToolModels(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetGlobalToolModel operation middleware
+func (siw *ServerInterfaceWrapper) SetGlobalToolModel(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetGlobalToolModel(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // BackupSystemDatabase operation middleware
 func (siw *ServerInterfaceWrapper) BackupSystemDatabase(w http.ResponseWriter, r *http.Request) {
 
@@ -11762,6 +11878,10 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/settings/providers/{providerId}", wrapper.DeleteProvider)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/providers/{providerId}", wrapper.SetProvider)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/providers/{providerId}/quota", wrapper.GetProviderQuota)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/tool-models", wrapper.GetGlobalToolModels)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/tool-models", wrapper.SetGlobalToolModel)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/tool-models", wrapper.GetToolModels)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/bots/{botId}/tool-models", wrapper.SetToolModel)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/channels", wrapper.GetChannels)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/notification-targets", wrapper.GetNotificationTargets)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/bots/{botId}/notification-targets", wrapper.SetPrimaryNotificationTarget)
@@ -17064,6 +17184,79 @@ func (response SetSessionWorkdirdefaultJSONResponse) VisitSetSessionWorkdirRespo
 	return err
 }
 
+type GetToolModelsRequestObject struct {
+	BotId BotId `json:"botId"`
+}
+
+type GetToolModelsResponseObject interface {
+	VisitGetToolModelsResponse(w http.ResponseWriter) error
+}
+
+type GetToolModels200JSONResponse []ToolModel
+
+func (response GetToolModels200JSONResponse) VisitGetToolModelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetToolModelsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetToolModelsdefaultJSONResponse) VisitGetToolModelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetToolModelRequestObject struct {
+	BotId BotId `json:"botId"`
+	Body  *SetToolModelJSONRequestBody
+}
+
+type SetToolModelResponseObject interface {
+	VisitSetToolModelResponse(w http.ResponseWriter) error
+}
+
+type SetToolModel204Response struct {
+}
+
+func (response SetToolModel204Response) VisitSetToolModelResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SetToolModeldefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SetToolModeldefaultJSONResponse) VisitSetToolModelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateUploadRequestObject struct {
 	BotId string `json:"botId"`
 	Body  *multipart.Reader
@@ -21316,6 +21509,77 @@ func (response TestRunnerdefaultJSONResponse) VisitTestRunnerResponse(w http.Res
 	return err
 }
 
+type GetGlobalToolModelsRequestObject struct {
+}
+
+type GetGlobalToolModelsResponseObject interface {
+	VisitGetGlobalToolModelsResponse(w http.ResponseWriter) error
+}
+
+type GetGlobalToolModels200JSONResponse []ToolModel
+
+func (response GetGlobalToolModels200JSONResponse) VisitGetGlobalToolModelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetGlobalToolModelsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetGlobalToolModelsdefaultJSONResponse) VisitGetGlobalToolModelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetGlobalToolModelRequestObject struct {
+	Body *SetGlobalToolModelJSONRequestBody
+}
+
+type SetGlobalToolModelResponseObject interface {
+	VisitSetGlobalToolModelResponse(w http.ResponseWriter) error
+}
+
+type SetGlobalToolModel204Response struct {
+}
+
+func (response SetGlobalToolModel204Response) VisitSetGlobalToolModelResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SetGlobalToolModeldefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SetGlobalToolModeldefaultJSONResponse) VisitSetGlobalToolModelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type BackupSystemDatabaseRequestObject struct {
 }
 
@@ -22275,6 +22539,12 @@ type StrictServerInterface interface {
 	// (PUT /api/bots/{botId}/sessions/{sessionId}/workdir)
 	SetSessionWorkdir(ctx context.Context, request SetSessionWorkdirRequestObject) (SetSessionWorkdirResponseObject, error)
 
+	// (GET /api/bots/{botId}/tool-models)
+	GetToolModels(ctx context.Context, request GetToolModelsRequestObject) (GetToolModelsResponseObject, error)
+
+	// (PUT /api/bots/{botId}/tool-models)
+	SetToolModel(ctx context.Context, request SetToolModelRequestObject) (SetToolModelResponseObject, error)
+
 	// (POST /api/bots/{botId}/uploads)
 	CreateUpload(ctx context.Context, request CreateUploadRequestObject) (CreateUploadResponseObject, error)
 
@@ -22535,6 +22805,12 @@ type StrictServerInterface interface {
 
 	// (POST /api/settings/runners/{runnerId}/test)
 	TestRunner(ctx context.Context, request TestRunnerRequestObject) (TestRunnerResponseObject, error)
+
+	// (GET /api/settings/tool-models)
+	GetGlobalToolModels(ctx context.Context, request GetGlobalToolModelsRequestObject) (GetGlobalToolModelsResponseObject, error)
+
+	// (PUT /api/settings/tool-models)
+	SetGlobalToolModel(ctx context.Context, request SetGlobalToolModelRequestObject) (SetGlobalToolModelResponseObject, error)
 
 	// (POST /api/system/backup)
 	BackupSystemDatabase(ctx context.Context, request BackupSystemDatabaseRequestObject) (BackupSystemDatabaseResponseObject, error)
@@ -25104,6 +25380,65 @@ func (sh *strictHandler) SetSessionWorkdir(w http.ResponseWriter, r *http.Reques
 	}
 }
 
+// GetToolModels operation middleware
+func (sh *strictHandler) GetToolModels(w http.ResponseWriter, r *http.Request, botId BotId) {
+	var request GetToolModelsRequestObject
+
+	request.BotId = botId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetToolModels(ctx, request.(GetToolModelsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetToolModels")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetToolModelsResponseObject); ok {
+		if err := validResponse.VisitGetToolModelsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetToolModel operation middleware
+func (sh *strictHandler) SetToolModel(w http.ResponseWriter, r *http.Request, botId BotId) {
+	var request SetToolModelRequestObject
+
+	request.BotId = botId
+
+	var body SetToolModelJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetToolModel(ctx, request.(SetToolModelRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetToolModel")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetToolModelResponseObject); ok {
+		if err := validResponse.VisitSetToolModelResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // CreateUpload operation middleware
 func (sh *strictHandler) CreateUpload(w http.ResponseWriter, r *http.Request, botId string) {
 	var request CreateUploadRequestObject
@@ -27562,6 +27897,61 @@ func (sh *strictHandler) TestRunner(w http.ResponseWriter, r *http.Request, runn
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(TestRunnerResponseObject); ok {
 		if err := validResponse.VisitTestRunnerResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetGlobalToolModels operation middleware
+func (sh *strictHandler) GetGlobalToolModels(w http.ResponseWriter, r *http.Request) {
+	var request GetGlobalToolModelsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetGlobalToolModels(ctx, request.(GetGlobalToolModelsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetGlobalToolModels")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetGlobalToolModelsResponseObject); ok {
+		if err := validResponse.VisitGetGlobalToolModelsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetGlobalToolModel operation middleware
+func (sh *strictHandler) SetGlobalToolModel(w http.ResponseWriter, r *http.Request) {
+	var request SetGlobalToolModelRequestObject
+
+	var body SetGlobalToolModelJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetGlobalToolModel(ctx, request.(SetGlobalToolModelRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetGlobalToolModel")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetGlobalToolModelResponseObject); ok {
+		if err := validResponse.VisitSetGlobalToolModelResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
