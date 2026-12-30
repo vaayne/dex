@@ -5,6 +5,7 @@ import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import { createClient } from "../src/api/generated/client";
 import {
+  createBot,
   createProject,
   createRunner,
   updateBot,
@@ -185,4 +186,44 @@ test("Global automation uses the project Runner and clears the directory on proj
     await browser.unroute(directories);
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("Board and Project show the same Task owner for duplicate titles", async ({ app, browser, screen }) => {
+  await app.open("/");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Pilot", provider: "faux", modelId: "echo" },
+    throwOnError: true,
+  });
+
+  const { data: project } = await createProject({ client, body: { name: bot.name }, throwOnError: true });
+
+  function create(projectId?: string) {
+    return createTask({
+      client,
+      body: { title: "Ship release", assigneeBotId: bot.id, projectId },
+      throwOnError: true,
+    });
+  }
+
+  const [{ data: assigned }, { data: other }] = await Promise.all([create(project.id), create()]);
+
+  async function inspect(key: string, label: string) {
+    await browser.locator(`a[data-board-row][href="/board/${key}"]`).tap();
+    const assignee = screen.getByRole("button", "Assignee Bot");
+    await expect(assignee).toBeVisible();
+    await app.screenshot(key);
+    await expect(screen.getByText(label, { exact: true }).first()).toBeVisible();
+    await expect(assignee).toContainText(bot.name);
+  }
+
+  await app.open("/b/coordinator/s/" + project.mainSessionId);
+  await screen.getByRole("navigation", "Project views").getByRole("link", "Tasks").tap();
+  await inspect(assigned.key, "Project: Pilot");
+  await app.open("/board");
+  await inspect(assigned.key, "Project: Pilot");
+  await app.open("/board");
+  await inspect(other.key, "No project");
 });

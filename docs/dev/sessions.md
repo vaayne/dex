@@ -62,8 +62,8 @@ projection, but lists only active work and unread results. `busy` alone does not
 ### Composer settings
 
 Main and all other non-dream sessions use the same composer controls. Settings opens
-a non-modal panel with Runner and Project. Browse or save a directory in the
-same panel. A project change takes effect with the next message.
+a panel with the Runner and working directory. A change to the directory
+applies to the next message. It does not change Project membership.
 
 `runnerEditable` reports whether a session can still pick its Runner.
 The server uses the same conditions as the Runner write: no native execution,
@@ -381,7 +381,7 @@ The catalog includes these platform tools when the native selection permits them
 - Sessions and projects: `session_new`, `session_send`, `session_stop`,
   `session_compact`, `session_fork`, `session_list`, `session_read`,
   `session_search`, `runner_list`, `session_update`. An OAR child queues a
-  message sent with `mode: steer`. A project change applies to inputs admitted
+  message sent with `mode: steer`. A directory change applies to inputs admitted
   after the change. The active CLI keeps its current directory.
   `session_update` requires at least one setting and reports the effective
   provider, model ID, and thinking level.

@@ -21,6 +21,7 @@ import {
   getTaskOptions,
   listArtifactVersionsOptions,
   listBotsOptions,
+  listProjectsOptions,
   listSessionMonitorsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
 import {
@@ -314,6 +315,8 @@ function TaskPropertyStrip({
   pending: boolean;
   onPatch: (changes: TaskUpdate) => void;
 }) {
+  const projects = useQuery({ ...listProjectsOptions(), enabled: !!task.projectId });
+  const project = projects.data?.projects.find((p) => p.id === task.projectId);
   const [assigneeOpen, setAssigneeOpen] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
   const [confirmForceClose, setConfirmForceClose] = useState(false);
@@ -363,6 +366,10 @@ function TaskPropertyStrip({
             ))}
           </PopoverContent>
         </Popover>
+
+        <span className="max-w-full text-sm wrap-anywhere text-muted-foreground">
+          {task.projectId ? `Project: ${project?.name ?? task.projectId}` : "No project"}
+        </span>
 
         <Popover open={assigneeOpen} onOpenChange={setAssigneeOpen}>
           <PopoverTrigger disabled={pending} className={pillClass} aria-label="Assignee Bot">

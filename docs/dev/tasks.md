@@ -12,6 +12,8 @@ work as `done`.
 Source: [task-board.html](../assets/src/task-board.html).
 
 A Task created with `task_new` keeps the source Session's optional Project.
+Board and the Project Tasks view open the same Task by key. The detail
+view shows the current Project name or `No project` beside the Assignee.
 Delivery reuses a Session only for the same Task, Assignee and Project.
 Reassignment keeps the Project. The Project Main can request work and show
 the Task card. Only the Owner or the Assignee's Bot Main can accept the result.
