@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"uuid"
@@ -13,6 +14,8 @@ import (
 	"github.com/vaayne/dex/harness/codemode"
 	"github.com/vaayne/dex/harness/durable"
 )
+
+const mediaWAVLimit = 20 << 20
 
 type mediaOperation struct {
 	op                         ai.Operation
@@ -75,7 +78,7 @@ func (a *Bots) mediaTools(ctx context.Context, botID string, cli CLITools, looku
 		if spec.op == ai.Transcription {
 			props["language"] = map[string]any{"type": "string", "maxLength": 64}
 		}
-		tool := &durable.ToolRegistration{Name: spec.name, Description: spec.description, Parameters: ObjectSchema(spec.required, props), Replay: durable.ReplayUnsafe, Available: current, Callers: []durable.ToolCaller{durable.CallerModel}}
+		tool := &durable.ToolRegistration{Name: spec.name, Binding: fmt.Sprintf("%q/%q/%q/%q", botID, id, model, revision), Description: spec.description, Parameters: ObjectSchema(spec.required, props), Replay: durable.ReplayUnsafe, Available: current, Callers: []durable.ToolCaller{durable.CallerModel}}
 		invoke := func(ctx context.Context, args any, api durable.MediaAPI) (durable.ToolExecutionResult, error) {
 			var empty durable.ToolExecutionResult
 			if !current(ctx) {
@@ -97,6 +100,9 @@ func (a *Bots) mediaTools(ctx context.Context, botID string, cli CLITools, looku
 				name, data := "image.png", out.Image.Data
 				if spec.op == ai.SpeechSynthesis {
 					name, data = "speech.wav", out.Audio.Data
+					if len(data) > mediaWAVLimit {
+						return empty, errors.New("speech generated but delivery failed: WAV exceeds the 20 MiB Bot upload limit; do not retry")
+					}
 				}
 				file, err := a.config.SaveUpload(botID, name, bytes.NewReader(data))
 				if err != nil {
@@ -206,7 +212,7 @@ func (a *Bots) mediaInput(botID string, spec mediaOperation, raw any) (durable.M
 			return empty, invalid
 		}
 		defer func() { _ = file.Close() }()
-		limit := 20 << 20
+		limit := mediaWAVLimit
 		if spec.op == ai.ImageEdit {
 			limit = 16 << 20
 		}

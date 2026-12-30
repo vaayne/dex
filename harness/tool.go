@@ -27,6 +27,7 @@ type toolInput struct {
 	Kind         string          `json:"kind"`
 	Assistant    durable.EntryID `json:"assistant,omitzero"`
 	CallID       string          `json:"callId,omitempty"`
+	Binding      string          `json:"binding,omitempty"`
 	Unoffered    bool            `json:"unoffered,omitzero"`
 	Parent       durable.TaskID  `json:"parent,omitzero"`
 	ParentCallID string          `json:"parentCallId,omitempty"`
@@ -127,6 +128,9 @@ func resolveToolFromAgent(agent durable.Agent, registry durable.RegistrySnapshot
 	}
 	for _, candidate := range candidates {
 		if candidate.Name == name && (input.Namespace == "" || toolInNamespace(registry, candidate, input.Namespace)) {
+			if input.Kind == "model" && input.Binding != candidate.Binding {
+				return nil
+			}
 			return candidate
 		}
 	}

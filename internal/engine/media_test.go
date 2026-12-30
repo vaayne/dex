@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json/v2"
 	"fmt"
 	"image"
@@ -14,6 +15,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -36,6 +38,7 @@ func CheckMediaGrants(t *testing.T, uploads Config) {
 	}
 	const wav = "RIFF\x26\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x40\x1f\x00\x00\x80\x3e\x00\x00\x02\x00\x10\x00data\x02\x00\x00\x00\x01\x00"
 	var requests atomic.Int32
+	var speechSize atomic.Int32
 	var version atomic.Int32
 	var revoke atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -49,6 +52,14 @@ func CheckMediaGrants(t *testing.T, uploads Config) {
 		case "/audio/transcriptions":
 			_, _ = io.WriteString(w, `{"text":"hello"}`)
 		case "/audio/speech":
+			if size := speechSize.Load(); size > 0 {
+				data := make([]byte, size<<20)
+				copy(data, wav)
+				binary.LittleEndian.PutUint32(data[4:], uint32(len(data)-8))
+				binary.LittleEndian.PutUint32(data[40:], uint32(len(data)-44))
+				_, _ = w.Write(data)
+				return
+			}
 			_, _ = io.WriteString(w, wav)
 		default:
 			w.WriteHeader(http.StatusNotFound)
@@ -104,14 +115,23 @@ func CheckMediaGrants(t *testing.T, uploads Config) {
 				}
 				return file, err
 			}
+			instance := func() string {
+				if version.Load() == 3 {
+					return "other"
+				}
+				return "instance"
+			}
 			lookup := func(_ context.Context, bot, op string) (string, string, string, error) {
 				if bot != "a" || op != spec.binding || version.Load() == 0 {
 					return "", "", "", harness.ErrMediaDenied
 				}
-				return "instance", "model", fmt.Sprint(version.Load()), nil
+				if version.Load() == 3 {
+					return instance(), "model", "1", nil
+				}
+				return instance(), "model", fmt.Sprint(version.Load()), nil
 			}
 			provider := func(_ context.Context, _, _, _ string) (ai.ProviderConfig, error) {
-				return ai.ProviderConfig{ID: "instance", API: ai.APIOpenAIResponses, APIKey: "local", BaseURL: server.URL, Models: []string{"model"}, ModelConfigs: map[string]ai.ModelConfig{"model": {Operation: spec.op}}}, nil
+				return ai.ProviderConfig{ID: instance(), API: ai.APIOpenAIResponses, APIKey: "local", BaseURL: server.URL, Models: []string{"model"}, ModelConfigs: map[string]ai.ModelConfig{"model": {Operation: spec.op}}}, nil
 			}
 			cli := newCLITools()
 			version.Store(0)
@@ -149,8 +169,26 @@ func CheckMediaGrants(t *testing.T, uploads Config) {
 				v, _ := saved.Load().(string)
 				return v
 			}
+			var ordinary *Extension
+			calls := []ai.AssistantContentBlock{aitest.ToolCall(spec.name, args, nil)}
+			queued, ready := filepath.Join(dir, "queued.sqlite"), filepath.Join(dir, "ready.sqlite")
+			if spec.op == ai.Transcription {
+				capture := func(dest string) func(any) (any, error) {
+					save := sync.OnceValue(func() error { return snapshot(dest) })
+					return func(args any) (any, error) { return args, save() }
+				}
+				ext.Tools[0].PrepareArguments = capture(ready)
+				first := &durable.ToolRegistration{Name: "first", Parameters: ai.JSONObject{"type": "object"}, ExecutionMode: durable.ToolSequential, PrepareArguments: capture(queued), Execute: func(context.Context, any, durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
+					return durable.ToolExecutionResult{Output: []ai.ToolResultMessageContent{ai.TextContent{Text: "ok"}}}, nil
+				}}
+				ordinary = &Extension{Name: "ordinary", Tools: []*durable.ToolRegistration{first}}
+				if err := registry.Install(ordinary); err != nil {
+					t.Fatal(err)
+				}
+				calls = append([]ai.AssistantContentBlock{aitest.ToolCall("first", ai.JSONObject{}, nil)}, calls...)
+			}
 			chat.SetResponses([]aitest.ResponseStep{
-				aitest.AssistantMessage([]ai.AssistantContentBlock{aitest.ToolCall(spec.name, args, nil)}, aitest.AssistantMessageOptions{StopReason: "toolUse"}),
+				aitest.AssistantMessage(calls, aitest.AssistantMessageOptions{StopReason: "toolUse"}),
 				aitest.ResponseFactory(func(_ context.Context, tc ai.TranscriptContext, _ ai.StreamOptions, _ *ai.Model) (ai.AssistantMessage, error) {
 					for _, m := range tc.Messages() {
 						if tool, ok := m.(ai.ToolResultMessage); ok && ai.ContentText(tool.Content) == want() && want() != "" {
@@ -287,6 +325,115 @@ func CheckMediaGrants(t *testing.T, uploads Config) {
 			}
 			if n := requests.Load() - start; n != 3 {
 				t.Fatalf("requests=%d", n)
+			}
+			if spec.op == ai.SpeechSynthesis {
+				version.Store(1)
+				for _, size := range []int32{20, 21} {
+					t.Run(fmt.Sprintf("%dMiB", size), func(t *testing.T) {
+						speechSize.Store(size)
+						before := requests.Load()
+						out, err := meta.execute(ctx, spec.name, raw)
+						if size == 20 {
+							if err != nil || out == nil {
+								t.Fatalf("20 MiB delivery: %v", err)
+							}
+							file, info, e := uploads.OpenUpload("a", want())
+							if e != nil {
+								t.Fatal(e)
+							}
+							_ = file.Close()
+							if info.Size != 20<<20 {
+								t.Fatal(info.Size)
+							}
+						} else if err == nil || out != nil || !strings.Contains(err.Error(), "20 MiB") {
+							t.Errorf("oversize delivery: %v", err)
+						}
+						usage, e := conv.Usage(ctx)
+						if _, ok := usage.Models["instance/model"]; e != nil || ok || requests.Load()-before != 1 {
+							t.Fatalf("HTTP=%d usage=%v err=%v", requests.Load()-before, usage, e)
+						}
+					})
+				}
+			}
+			if spec.op == ai.Transcription {
+				meta.dataDir = dir
+				for _, window := range []string{queued, ready} {
+					for _, next := range []int32{3, 2, 1} {
+						t.Run(fmt.Sprintf("%s-%d", filepath.Base(window), next), func(t *testing.T) {
+							version.Store(next)
+							before := requests.Load()
+							copyPath := filepath.Join(t.TempDir(), "restart.sqlite")
+							db, err := sql.Open("sqlite", window)
+							if err != nil {
+								t.Fatal(err)
+							}
+							defer db.Close()
+							if _, err = db.ExecContext(ctx, "VACUUM INTO ?", copyPath); err != nil {
+								t.Fatal(err)
+							}
+							fresh, _, resolve := a.mediaTools(ctx, "a", CLITools{}, lookup, provider)
+							reg := harness.CreateRegistry()
+							if err = reg.Install(fresh); err != nil {
+								t.Fatal(err)
+							}
+							if err = reg.Install(ordinary); err != nil {
+								t.Fatal(err)
+							}
+							outputs := restoredMediaOutputs(ctx, t, copyPath, chat, harness.Options{Models: models, Registry: reg, ResolveMedia: resolve}, conv.ID(), draft, sub.ID())
+							if len(outputs) == 2 && outputs[0].ToolName == spec.name {
+								outputs[0], outputs[1] = outputs[1], outputs[0]
+							}
+							if len(outputs) != 2 || outputs[0].IsError || ai.ContentText(outputs[0].Content) != "ok" {
+								t.Fatalf("ordinary tool: %v", outputs)
+							}
+							got := requests.Load() - before
+							if next != 1 && (got != 0 || !outputs[1].IsError) || next == 1 && (got != 1 || ai.ContentText(outputs[1].Content) != "hello") {
+								t.Errorf("restored HTTP=%d failure=%v", got, outputs[1].IsError)
+							}
+						})
+					}
+				}
+				for _, next := range []int32{1, 0, 2} {
+					t.Run(fmt.Sprintf("script-%d", next), func(t *testing.T) {
+						version.Store(1)
+						before := requests.Load()
+						waiting, release := make(chan struct{}), make(chan struct{})
+						meta.tools["pause"] = cliMCPTool{native: &durable.ToolRegistration{Execute: func(ctx context.Context, _ any, _ durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
+							close(waiting)
+							select {
+							case <-release:
+							case <-ctx.Done():
+								return durable.ToolExecutionResult{}, ctx.Err()
+							}
+							return durable.ToolExecutionResult{}, nil
+						}}}
+						go func() {
+							select {
+							case <-waiting:
+								version.Store(next)
+								close(release)
+							case <-ctx.Done():
+							}
+						}()
+						end := "return value"
+						if next == 2 {
+							end = "throw new Error(value)"
+						}
+						code, _ := json.Marshal(map[string]string{"code": fmt.Sprintf("const value=await tools.audio_transcribe(%s); text(value); await tools.pause({}); %s", raw, end)})
+						result, err := meta.code(ctx, code)
+						data, _ := json.Marshal(result)
+						if requests.Load() != before+1 || version.Load() != next {
+							t.Fatalf("pause not reached: %s %v", data, err)
+						}
+						if next == 1 {
+							if err != nil || result.IsError || bytes.Count(data, []byte("hello")) != 2 {
+								t.Fatalf("control: %s %v", data, err)
+							}
+						} else if result != nil || err == nil || strings.Contains(err.Error(), "hello") {
+							t.Errorf("script delivered after grant change: %s %v", data, err)
+						}
+					})
+				}
 			}
 		})
 	}

@@ -11,6 +11,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"uuid"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -275,13 +276,19 @@ func (a cliMetaTools) code(ctx context.Context, raw jsontext.Value) (*mcp.CallTo
 		available := a.tools[name].available
 		return available != nil && !available(ctx)
 	})
+	var checks []func() bool
 	// Exact names must claim their slots before a different name can add an alias.
 	for _, exact := range []bool{true, false} {
 		for _, name := range names {
 			if (codemode.ToCodemodeIdentifier(name) == name) == exact {
+				var used atomic.Bool
+				if available := a.tools[name].available; available != nil {
+					checks = append(checks, func() bool { return !used.Load() || available(ctx) })
+				}
 				opts.Tools = append(opts.Tools, codemode.Tool{
 					Name: name, Description: maskJSONOrText(a.tools[name].description(), a.secrets.Mask),
 					Execute: func(ctx context.Context, args json.RawMessage) (json.RawMessage, error) {
+						used.Store(true)
 						return a.codeCall(ctx, name, args)
 					},
 				})
@@ -297,6 +304,12 @@ func (a cliMetaTools) code(ctx context.Context, raw jsontext.Value) (*mcp.CallTo
 	}
 	defer func() { _ = sb.Close() }()
 	res, err := sb.Execute(ctx, parsed.Code, codemode.ExecuteOptions{TimeoutMs: float64(timeout)})
+	// A script can retain a tool result in its output, return value or error.
+	for _, allowed := range checks {
+		if !allowed() {
+			return nil, errors.New("tool authorization changed during script execution")
+		}
+	}
 	if err != nil {
 		return nil, err
 	}

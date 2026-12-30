@@ -18,6 +18,7 @@ type pendingToolCall struct {
 	Assistant durable.EntryID `json:"assistant"`
 	CallID    string          `json:"callId"`
 	Name      string          `json:"name"`
+	Binding   string          `json:"binding,omitempty"`
 	Unoffered bool            `json:"unoffered,omitempty"`
 }
 
@@ -558,15 +559,15 @@ func (h *harness) commitAssistant(ctx context.Context, task durable.RawTask, age
 		if len(calls) == 0 {
 			return h.settleGeneration(tx, current, live, next, state, entry.ID, "", "")
 		}
+		registrations := make(map[string]*durable.ToolRegistration, len(agent.Tools))
+		for _, t := range agent.Tools {
+			registrations[t.Name] = t
+		}
 		sequential := h.settings().ToolExecution == durable.ToolSequential
 		if !sequential {
-			toolModes := make(map[string]durable.ToolExecutionMode, len(agent.Tools))
-			for _, t := range agent.Tools {
-				toolModes[t.Name] = t.ExecutionMode
-			}
 			for _, call := range calls {
 				if slices.ContainsFunc(tools, func(tool ai.ToolSchema) bool { return tool.Name == call.Name }) &&
-					toolModes[call.Name] == durable.ToolSequential {
+					registrations[call.Name] != nil && registrations[call.Name].ExecutionMode == durable.ToolSequential {
 					sequential = true
 					break
 				}
@@ -577,12 +578,16 @@ func (h *harness) commitAssistant(ctx context.Context, task durable.RawTask, age
 		var slots []ToolSlot
 		for idx, call := range calls {
 			offered := slices.ContainsFunc(tools, func(tool ai.ToolSchema) bool { return tool.Name == call.Name })
+			var binding string
+			if t := registrations[call.Name]; offered && t != nil {
+				binding = t.Binding
+			}
 			if sequential && idx > 0 {
-				pending = append(pending, pendingToolCall{Assistant: entry.ID, CallID: call.ID, Name: call.Name, Unoffered: !offered})
+				pending = append(pending, pendingToolCall{Binding: binding, Assistant: entry.ID, CallID: call.ID, Name: call.Name, Unoffered: !offered})
 				slots = append(slots, ToolSlot{CallID: call.ID, Name: call.Name, Status: ToolSlotPending, Unoffered: !offered})
 				continue
 			}
-			id, err := createToolTask(tx, task.ConversationID, task.ID, toolInput{Kind: "model", Assistant: entry.ID, CallID: call.ID, Unoffered: !offered})
+			id, err := createToolTask(tx, task.ConversationID, task.ID, toolInput{Binding: binding, Kind: "model", Assistant: entry.ID, CallID: call.ID, Unoffered: !offered})
 			if err != nil {
 				return err
 			}
@@ -617,7 +622,7 @@ func (h *harness) releaseNextPendingTool(ctx context.Context, task durable.RawTa
 		nextCall := checkpoint.Pending[0]
 		rest := append([]pendingToolCall(nil), checkpoint.Pending[1:]...)
 		id, err := createToolTask(tx, task.ConversationID, task.ID, toolInput{
-			Kind: "model", Assistant: nextCall.Assistant, CallID: nextCall.CallID, Unoffered: nextCall.Unoffered,
+			Binding: nextCall.Binding, Kind: "model", Assistant: nextCall.Assistant, CallID: nextCall.CallID, Unoffered: nextCall.Unoffered,
 		})
 		if err != nil {
 			return err

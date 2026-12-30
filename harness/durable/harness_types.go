@@ -207,6 +207,9 @@ type ToolOutputLimits struct {
 	Retain   ToolOutputRetain
 }
 type ToolRegistration struct {
+	// Binding pins a model call to the offered registration across restarts.
+	// Use a non-secret identifier. Empty preserves ordinary unbound tools.
+	Binding string `json:"-"`
 	// Available filters discovery. The executor must also check authorization.
 	Available func(context.Context) bool `json:"-"`
 	ai.ToolSchema

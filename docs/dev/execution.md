@@ -171,7 +171,15 @@ For `audio_transcribe`, pass the PCM WAV upload ID as `uploadId` and
 an optional `language`. For `audio_synthesize`, pass `text` and `voice`.
 The tools return a Bot upload ID or the transcript. Only the current Bot
 can supply uploads. A change to the selection invalidates the old grant,
-including saved image receipts. Code Mode uses the same image permissions.
+including saved image receipts and queued calls. A pending media call from
+an older version without a binding cannot run. CLI Code Mode checks each
+used grant again before returning output, a value or an error.
+
+The speech client accepts WAV responses up to 32 MiB. Bot uploads have a
+20 MiB limit. A larger valid response means generation succeeded but delivery
+failed. Dex returns no upload ID and does not retry. The provider can still
+charge for generation. A binary WAV response has no usage report, so usage
+remains unknown.
 
 Set `Options.ResolveMedia` to check current consent, conversation, task,
 instance, model and operation. Return a trusted provider with the model in
