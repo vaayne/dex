@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/url"
@@ -452,6 +453,9 @@ func TestUserDelegatesTwoProjectsToOneCoder(t *testing.T) {
 	t.Parallel()
 	s := startBots(t)
 	s.d.setModel(t, "spawn")
+	q := sqlc.New(s.conn)
+	var deliveries []botSession
+	var dirs []string
 	for _, name := range []string{"Cherry", "Dex"} {
 		dir := t.TempDir()
 		var p bot.Project
@@ -491,6 +495,13 @@ func TestUserDelegatesTwoProjectsToOneCoder(t *testing.T) {
 			t.Fatal(err)
 		}
 		waitQuiet(t, s.conn)
+		var old string
+		if err := s.conn.QueryRowContext(t.Context(), "SELECT id FROM submissions WHERE session_id=? AND source='task' LIMIT 1", delivery).Scan(&old); err != nil {
+			t.Fatal(err)
+		}
+		if bound, err := q.TaskForScopedReceipt(t.Context(), old); err != nil || bound.ID != taskID {
+			t.Fatal(bound.ID, err)
+		}
 		for _, assignee := range []string{"coordinator", s.b.ID} {
 			var moved api.TaskSummary
 			s.d.must(t, "PATCH", "/api/tasks/"+taskID, map[string]string{"assigneeBotId": assignee}, &moved)
@@ -502,9 +513,44 @@ func TestUserDelegatesTwoProjectsToOneCoder(t *testing.T) {
 				t.Fatalf("wrong delivery for %s: %d", assignee, sessionID)
 			}
 			waitQuiet(t, s.conn)
+			if assignee == "coordinator" {
+				for _, status := range []string{"in_review", "done"} {
+					id := parent.send("task_update " + taskJSON(t, map[string]string{"id": taskID, "status": status, "result": "wrong session"}))
+					if got := waitSettled(t, s.conn, id); !strings.Contains(got, "task action not allowed") {
+						t.Fatalf("Project Main %s: %s", status, got)
+					}
+				}
+			}
+		}
+		if _, err := q.TaskForScopedReceipt(t.Context(), old); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf("retired result is still eligible: %v", err)
+		}
+		deliveries = append(deliveries, botSession{bots: s, bot: s.b.ID, id: delivery})
+		dirs = append(dirs, dir)
+	}
+	// Hold both deliveries until direct chat has answered on the same Bot.
+	for i, c := range deliveries {
+		s.d.must(t, "PUT", fmt.Sprintf("/api/bots/%s/sessions/%d/settings", c.bot, c.id), map[string]string{"provider": "faux", "modelId": "bash", "thinkingLevel": "off"}, nil)
+		c.send("pwd > actual-dir; " + taskGate(t, dirs[i], "work"))
+		waitTaskFile(t, filepath.Join(dirs[i], "work.pid"))
+		if got := strings.TrimSpace(waitTaskFile(t, filepath.Join(dirs[i], "actual-dir"))); got != dirs[i] {
+			t.Fatalf("delivery %d ran in %s", c.id, got)
 		}
 	}
-	s.echoSession(s.b.ID, "direct")
+	direct := s.echoSession(s.b.ID, "direct")
+	if n := count(t, s.conn, "SELECT count(*) FROM sessions WHERE id=? AND project_id IS NULL", direct.id); n != 1 {
+		t.Fatal("direct chat inherited a Project")
+	}
+	if n := count(t, s.conn, "SELECT count(DISTINCT session_id) FROM submissions WHERE session_id IN (?,?) AND status='pending' AND admitted_at IS NOT NULL", deliveries[0].id, deliveries[1].id); n != 2 {
+		t.Fatalf("concurrent deliveries = %d", n)
+	}
+	for _, dir := range dirs {
+		releaseResultGate(t, dir, "work")
+	}
+	waitQuiet(t, s.conn)
+	if n := count(t, s.conn, "SELECT count(*) FROM submissions WHERE source='child'"); n != 6 {
+		t.Fatalf("expected only the six delegated results, got %d", n)
+	}
 }
 
 func TestUserRetriesProjectFork(t *testing.T) {
@@ -537,4 +583,23 @@ func TestUserRetriesProjectFork(t *testing.T) {
 	fork := botSession{bots: parent.bots, bot: parent.bot, id: id}
 	fork.send("follow-up")
 	fork.watch().until(t, "fork answer", answered("echo: follow-up"))
+}
+
+func TestUserDirectChatSkipsEmptyProjectSession(t *testing.T) {
+	t.Parallel()
+	s := startBots(t)
+	var p bot.Project
+	s.d.must(t, "POST", "/api/projects", map[string]string{"name": "Cherry"}, &p, 201)
+	q := sqlc.New(controlWriteDB(t, s.dir))
+	empty, err := q.EnsureSession(t.Context(), sqlc.EnsureSessionParams{BotID: s.b.ID, ChannelKey: "chat:" + uuid.NewV7().String(), ProjectID: sql.NullString{String: p.ID, Valid: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var first, again api.Session
+	for _, out := range []*api.Session{&first, &again} {
+		s.d.must(t, "POST", "/api/bots/"+s.b.ID+"/sessions", nil, out, 201)
+	}
+	if first.Id == empty.ID || first.ProjectId != nil || again.Id != first.Id {
+		t.Fatal(empty.ID, first.Id, again.Id)
+	}
 }
