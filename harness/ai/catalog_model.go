@@ -219,8 +219,12 @@ type ModelOptions struct {
 }
 
 // ResolveModel applies explicit capabilities over discovery, catalog metadata and defaults.
+// A dedicated operation has no chat model and returns nil, false.
 // The bool reports whether discovery or the catalog supplied capabilities.
 func (c *Catalog) ResolveModel(id string, p ModelOptions) (*Model, bool) {
+	if p.Override != nil && p.Override.Operation != "" {
+		return nil, false
+	}
 	var spec CatalogModel
 	var known bool
 	if p.DirectoryID == "" {

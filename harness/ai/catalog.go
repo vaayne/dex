@@ -64,6 +64,10 @@ type UpstreamModel struct {
 
 // CatalogModel describes a wire model ID and its canonical template ID.
 type CatalogModel struct {
+	Operation Operation `json:"operation,omitempty"`
+	// Directory declarations describe the upstream chat model. They do not enable audio endpoints.
+	AudioInput       bool                 `json:"audioInput,omitzero"`
+	AudioOutput      bool                 `json:"audioOutput,omitzero"`
 	Provider         string               `json:"provider,omitzero"`
 	ModelID          string               `json:"modelId,omitzero"`
 	Rank             int                  `json:"rank,omitzero"`
@@ -220,6 +224,9 @@ func (s *Catalog) storeSnapshot(file modelsDevCacheFile) {
 	snap := &modelsDevSnapshot{providers: file.Providers, models: file.Models, byProvider: make(map[string]map[string]CatalogModel), fetchedAt: time.UnixMilli(file.FetchedAt), etag: file.ETag}
 	templates := make(map[string]CatalogModel)
 	for _, m := range file.Models {
+		if m.Operation != "" {
+			continue
+		}
 		if m.Provider != "" && m.ModelID != "" {
 			if snap.byProvider[m.Provider] == nil {
 				snap.byProvider[m.Provider] = make(map[string]CatalogModel)
@@ -350,15 +357,23 @@ func parseModelsDevRaw(raw []byte) (modelsDevCacheFile, error) {
 			ID: pk, Name: cmp.Or(pv.Name, pk), BaseURL: pv.BaseURL, Package: pv.Package, Env: pv.Env,
 		})
 		for mk, mv := range pv.Models {
+			modelID := cmp.Or(strings.TrimSpace(mv.ID), strings.TrimSpace(mk))
+			if modelID == "" {
+				continue
+			}
+			op := Operation(mv.Type)
+			if op == Transcription || op == SpeechSynthesis {
+				input, output := op.Modalities()
+				if slices.Contains(mv.Modalities.Input, input) && slices.Contains(mv.Modalities.Output, output) {
+					out = append(out, CatalogModel{Provider: pk, ModelID: modelID, Operation: op, ID: cmp.Or(mv.CanonicalModelID, pk+"/"+modelID), Name: cmp.Or(mv.Name, modelID)})
+				}
+				continue
+			}
 			// A dedicated audio input cannot carry a chat prompt.
 			if slices.Contains(mv.Modalities.Input, "audio") && !slices.Contains(mv.Modalities.Input, "text") {
 				continue
 			}
 			if (len(mv.Modalities.Output) > 0 && !slices.Contains(mv.Modalities.Output, "text")) || (mv.Type != "" && mv.Type != "chat") || mv.Limit.Context <= 0 || mv.Limit.Context > 100_000_000 {
-				continue
-			}
-			modelID := cmp.Or(strings.TrimSpace(mv.ID), strings.TrimSpace(mk))
-			if modelID == "" {
 				continue
 			}
 			key := strings.TrimSpace(mv.CanonicalModelID)
@@ -381,6 +396,7 @@ func parseModelsDevRaw(raw []byte) (modelsDevCacheFile, error) {
 			}
 			spec := CatalogModel{Provider: pk, ModelID: modelID, Rank: rank, ToolCall: mv.ToolCall,
 				ID: key, Name: cmp.Or(strings.TrimSpace(mv.Name), modelID), ContextWindow: mv.Limit.Context, MaxOutputTokens: maxOut,
+				AudioInput: slices.Contains(mv.Modalities.Input, "audio"), AudioOutput: slices.Contains(mv.Modalities.Output, "audio"),
 				Reasoning: mv.Reasoning, Input: normalizeInputModalities(mv.Modalities.Input)}
 			if mv.Reasoning {
 				for _, opt := range mv.ReasoningOptions {

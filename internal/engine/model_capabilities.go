@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -118,4 +119,10 @@ func (c *Catalog) SyncModelsDev(ctx context.Context) {
 	}
 }
 
-func ValidateModelConfig(cfg ModelConfig) error { return ai.ValidateModelConfig(ai.ModelConfig(cfg)) }
+// Settings only configure chat models. Channel speech has separate consent and model selection.
+func ValidateModelConfig(cfg ModelConfig) error {
+	if cfg.Operation != "" {
+		return errors.New("provider settings require a chat model")
+	}
+	return ai.ValidateModelConfig(ai.ModelConfig(cfg))
+}
