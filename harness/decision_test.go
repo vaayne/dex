@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -383,5 +384,144 @@ func TestUserDecisionToolOptInAndAbort(t *testing.T) {
 	case <-stopped:
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
+	}
+}
+
+func decisionTask(t *testing.T, server *httptest.Server, phase harness.TaskPhase, abort func(context.Context, durable.RawTask, harness.TaskRuntime) error, report func(durable.Report)) (harness.Harness, durable.TaskID) {
+	t.Helper()
+	task := &harness.TaskDefinition{Name: "decide", Revision: 1, Start: func(any) (durable.JSONObject, error) { return durable.JSONObject{"phase": "run"}, nil }, Phases: map[string]harness.TaskPhase{"run": phase}, Abort: abort}
+	reg := harness.CreateRegistry()
+	if err := reg.Install(&durable.Extension{Name: "check", Tasks: []durable.AnyTask{task}}); err != nil {
+		t.Fatal(err)
+	}
+	h := openDecisions(t, filepath.Join(t.TempDir(), "task.db"), harness.Options{Registry: reg, OnReport: report, DecisionProviders: []ai.ProviderConfig{{ID: "desk", DirectoryID: "typesafe", APIKey: "local-only", BaseURL: server.URL}}})
+	id := startCustom(t.Context(), t, h, task)
+	h.Resume()
+	return h, id
+}
+
+func TestUserDecisionPrivateFailure(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	// Given a provider that echoes evidence in an invalid JSON field path.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"answers":{"private-evidence":{"confidence":"bad"}}}`)
+	}))
+	defer server.Close()
+	reports := make(chan error, 1)
+	// When a task returns the decision error to the scheduler.
+	h, id := decisionTask(t, server, func(ctx context.Context, _ durable.RawTask, rt harness.TaskRuntime) (harness.TaskChange, error) {
+		_, err := rt.Decide(ctx, "check", triage, questions("private-evidence"))
+		return nil, err
+	}, nil, func(r durable.Report) {
+		if r.Kind == "task" {
+			reports <- r.Error
+		}
+	})
+	result, err := h.WaitForTask(ctx, id)
+	if err != nil || result.State.Outcome.Status != durable.OutcomeFaulted || result.State.Outcome.Error == nil {
+		t.Fatal("expected faulted task", err)
+	}
+	// Then the stored task and report are safe to log, and code can inspect the cause.
+	data, err := json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "private-evidence") {
+		t.Error("task stored provider field path")
+	}
+	select {
+	case err := <-reports:
+		var logs strings.Builder
+		slog.New(slog.NewJSONHandler(&logs, nil)).Error("bot execution", "type", "task", "error", err)
+		if strings.Contains(logs.String(), "private-evidence") || strings.Contains(err.Error(), "private-evidence") {
+			t.Error("task report logged provider field path")
+		}
+		if _, ok := errors.AsType[*json.SemanticError](err); !ok {
+			t.Error("lost decoding cause")
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+}
+
+func TestUserDecisionEmptyOptions(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		fmt.Fprint(w, `{"answers":{"charge":{"type":"noul","noul":0.9,"confidence":0.8}}}`)
+	}))
+	defer server.Close()
+	h, id := decisionTask(t, server, func(ctx context.Context, _ durable.RawTask, rt harness.TaskRuntime) (harness.TaskChange, error) {
+		// Given a saved probability for this step.
+		q := ai.DecisionQuestion{Instructions: "Charge?"}
+		input := ai.DecisionInput{Text: "ticket", Questions: map[string]ai.DecisionQuestion{"charge": q}}
+		if _, err := rt.Decide(ctx, "check", triage, input); err != nil {
+			return nil, err
+		}
+		// When a caller supplies empty choices or levels, the saved answer must not bypass validation.
+		for name, invalid := range map[string]ai.DecisionQuestion{
+			"choices": {Instructions: q.Instructions, Choices: map[string]string{}},
+			"levels":  {Instructions: q.Instructions, Levels: []string{}},
+		} {
+			input.Questions["charge"] = invalid
+			if answers, err := rt.Decide(ctx, "check", triage, input); err == nil || answers != nil {
+				t.Errorf("accepted empty %s", name)
+			}
+		}
+		return complete("checked"), nil
+	}, nil, nil)
+	// Then only the valid request reached the provider.
+	if result, err := h.WaitForTask(ctx, id); err != nil || result.State.Outcome.Status != durable.OutcomeCompleted || calls.Load() != 1 {
+		t.Fatalf("requests %d, error %v", calls.Load(), err)
+	}
+}
+
+func TestUserDecisionAfterAbort(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	// Given a task with a cleanup callback that tries to start a decision.
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		fmt.Fprint(w, `{"answers":{}}`)
+	}))
+	defer server.Close()
+	started := make(chan struct{})
+	aborted := make(chan error, 1)
+	h, id := decisionTask(t, server, func(ctx context.Context, _ durable.RawTask, _ harness.TaskRuntime) (harness.TaskChange, error) {
+		close(started)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}, func(ctx context.Context, _ durable.RawTask, rt harness.TaskRuntime) error {
+		_, err := rt.Decide(ctx, "cleanup", triage, questions("ticket"))
+		aborted <- err
+		return nil
+	}, nil)
+	// When the host aborts a running task.
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if _, err := h.AbortTask(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	// Then the callback cannot issue an HTTP request.
+	select {
+	case err := <-aborted:
+		if !errors.Is(err, context.Canceled) || calls.Load() != 0 {
+			t.Errorf("abort callback sent %d requests, error %v", calls.Load(), err)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if result, err := h.WaitForTask(ctx, id); err != nil || result.State.Outcome.Status != durable.OutcomeAborted {
+		t.Fatal("expected aborted task", err)
 	}
 }

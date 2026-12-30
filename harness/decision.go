@@ -16,7 +16,34 @@ func (h *harness) Decide(ctx context.Context, model durable.ModelRef, input ai.D
 	if !ok {
 		return nil, errors.New("decision provider instance is not configured")
 	}
-	return p.Decide(ctx, model.ModelID, input)
+	answers, err := p.Decide(ctx, model.ModelID, input)
+	if err != nil {
+		return nil, decisionError{err}
+	}
+	return answers, nil
+}
+
+// Task failures and reports store Error(). Provider errors can include URLs,
+// evidence or JSON paths. Keep the cause available for errors.Is and errors.As.
+type decisionError struct{ cause error }
+
+func (e decisionError) Unwrap() error { return e.cause }
+
+func (e decisionError) Error() string {
+	if failure, ok := errors.AsType[*ai.DecisionHTTPError](e.cause); ok {
+		return failure.Error()
+	}
+	if errors.Is(e.cause, context.Canceled) {
+		return context.Canceled.Error()
+	}
+	if errors.Is(e.cause, context.DeadlineExceeded) {
+		return context.DeadlineExceeded.Error()
+	}
+	switch message := e.cause.Error(); message {
+	case "unsupported decision provider", "unsupported decision route or model":
+		return message
+	}
+	return "decision request failed"
 }
 
 func (a hookAPI) Decide(ctx context.Context, step string, model durable.ModelRef, input ai.DecisionInput) (map[string]ai.DecisionAnswer, error) {
@@ -26,16 +53,21 @@ func (a hookAPI) Decide(ctx context.Context, step string, model durable.ModelRef
 	if step == "" {
 		return nil, errors.New("decision step is required")
 	}
-	// Hash the evidence and question definitions. Map iteration order must not change the key.
-	data, err := json.Marshal([]any{step, model, input}, json.Deterministic(true))
+	// An abort callback runs with the harness context, which can still be live.
+	task, err := a.GetTask(ctx, a.TaskID())
 	if err != nil {
 		return nil, err
+	}
+	if task == nil || task.AbortRequested || task.State.Status != durable.TaskRunning {
+		return nil, context.Canceled
+	}
+	// Only nil choices and levels mean a probability. Empty collections are invalid.
+	data, err := json.Marshal([]any{step, model, input}, json.Deterministic(true), json.FormatNilMapAsNull(true), json.FormatNilSliceAsNull(true))
+	if err != nil {
+		return nil, decisionError{err}
 	}
 	key := fmt.Sprintf("decision:v1:%x", sha256.Sum256(data))
-	saved, ok, err := a.Memo(ctx, key)
-	if err != nil {
-		return nil, err
-	}
+	saved, ok := task.Memos[key]
 	if !ok {
 		answers, err := a.harness.Decide(ctx, model, input)
 		if err != nil {
@@ -43,7 +75,7 @@ func (a hookAPI) Decide(ctx context.Context, step string, model durable.ModelRef
 		}
 		encoded, err := json.Marshal(answers)
 		if err != nil {
-			return nil, err
+			return nil, decisionError{err}
 		}
 		// A concurrent caller may have committed first. Return the winner.
 		saved, err = a.MemoCandidate(ctx, key, string(encoded))
@@ -54,7 +86,7 @@ func (a hookAPI) Decide(ctx context.Context, step string, model durable.ModelRef
 	var answers map[string]ai.DecisionAnswer
 	encoded, _ := saved.(string)
 	if err := json.Unmarshal([]byte(encoded), &answers); err != nil {
-		return nil, err
+		return nil, decisionError{err}
 	}
 	return answers, nil
 }

@@ -114,7 +114,10 @@ The loop makes no automatic requests. A decision does not grant permission
 or add a tool to the model or Code Mode.
 
 In a hook, task phase, or tool, call `api.Decide(ctx, step, model, input)`.
-Pass the execution context so that abort cancels the request. Check the error
+Pass the execution context so that abort cancels the request. An abort callback
+cannot start a decision. The harness limits the text of decision errors in
+task records and logs. Use `errors.Is` or `errors.As` to inspect the cause.
+Do not log the underlying provider error. Check the error
 and each named answer for refusal before you use it. The extension selects
 the next action. The [external Go example](../../harness/decision_test.go)
 runs with `mise exec -- go test ./harness -run TestUserDecisionRoute -v`.
