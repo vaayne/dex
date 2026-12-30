@@ -16,7 +16,7 @@ import (
 )
 
 func standaloneSession(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (bool, error) {
-	if !strings.HasPrefix(c.ChannelKey, sessionPrefix) {
+	if c.ProjectID.Valid || !strings.HasPrefix(c.ChannelKey, sessionPrefix) {
 		return false, nil
 	}
 	if c.ParentID.Valid {

@@ -1,7 +1,16 @@
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import { createClient } from "../src/api/generated/client";
-import { createProject, updateBot, updateProject } from "../src/api/generated/sdk.gen";
+import {
+  createBot,
+  getTask,
+  listTasks,
+  setSessionSettings,
+  sendMessage,
+  createProject,
+  updateBot,
+  updateProject,
+} from "../src/api/generated/sdk.gen";
 
 test("Project Main keeps a draft separate from another Project and Dex", async ({ app, browser, screen }) => {
   await app.open("/");
@@ -46,6 +55,7 @@ test("Project Main keeps a draft separate from another Project and Dex", async (
   await browser.locator(`#desktop-sidebar nav[aria-label="Projects"] a[href="${first}"]`).tap();
   await expect(screen.getByRole("textbox", "Message Coordinator")).toHaveValue("Dex draft");
   await expect(screen.getByRole("button", "Copy message", { exact: true })).toHaveCount(1);
+  await screen.getByText("echo: Dex message", { exact: true }).hover();
   await app.screenshot("project-after");
   await expect(fork.first()).toBeVisible();
   await expect(edit.first()).toBeVisible();
@@ -72,4 +82,74 @@ test("the open sidebar receives Project creation and rename from another client"
   });
   await expect(projects.getByRole("link", name + " renamed", { exact: true })).toBeVisible();
   await expect(projects.getByRole("link", name, { exact: true })).not.toBeVisible();
+});
+
+test("Cherry and Dex track separate Tasks with one Coder", async ({ app, browser, screen }) => {
+  await app.open("/");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: coder } = await createBot({
+    client,
+    body: { name: "Coder " + crypto.randomUUID().slice(0, 6), provider: "faux", modelId: "tool" },
+    throwOnError: true,
+  });
+
+  const title = "Check " + crypto.randomUUID().slice(0, 8);
+
+  async function assign(name: string) {
+    const { data: p } = await createProject({ client, body: { name }, throwOnError: true });
+    const path = { botId: "coordinator", sessionId: p.mainSessionId };
+    await setSessionSettings({
+      client,
+      path,
+      body: { provider: "faux", modelId: "tool", thinkingLevel: "off" },
+      throwOnError: true,
+    });
+    await sendMessage({
+      client,
+      path,
+      body: {
+        id: crypto.randomUUID(),
+        text: "task_new " + JSON.stringify({ title, status: "in_progress", assigneeBotId: coder.id }),
+      },
+      throwOnError: true,
+    });
+
+    return p;
+  }
+
+  const [cherry, dex] = await Promise.all([assign("Cherry"), assign("Dex")]);
+  await app.open("/b/" + coder.id);
+  const direct = screen.getByRole("textbox", "Message " + coder.name);
+  await direct.fill("Direct chat");
+  await direct.press("Enter");
+  await expect(screen.getByText("Direct chat", { exact: true }).first()).toBeVisible();
+
+  async function approve(p: typeof cherry) {
+    await app.open("/b/coordinator/s/" + p.mainSessionId);
+    const { data: list } = await listTasks({ client, throwOnError: true });
+    const matches = list.tasks.filter((t) => t.title === title && t.projectId === p.id);
+    expect(matches).toHaveLength(1);
+    const taskKey = matches[0]!.key;
+    const card = screen.getByRole("region", "Task " + taskKey + ": " + title, { exact: true });
+    await expect(card).toBeVisible();
+    const { data: detail } = await getTask({ client, path: { taskKey }, throwOnError: true });
+    await sendMessage({
+      client,
+      path: { botId: coder.id, sessionId: detail.task.responsibleSessionId! },
+      body: {
+        id: crypto.randomUUID(),
+        text:
+          "task_update " + JSON.stringify({ id: taskKey, status: "in_review", result: "Verified " + p.name }),
+      },
+      throwOnError: true,
+    });
+    await expect(card.getByText("Verified " + p.name, { exact: true })).toBeVisible({ timeout: 15000 });
+    await card.getByRole("button", "Approve", { exact: true }).first().click();
+    await expect(card.getByText("Done", { exact: true })).toBeVisible();
+    await app.screenshot("approved-" + p.name);
+  }
+
+  await approve(cherry);
+  await approve(dex);
 });

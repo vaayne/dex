@@ -123,7 +123,6 @@ func (s *Service) forkReplay(ctx context.Context, botID string, receipt sqlc.Ope
 // environment drops the cwd. A fork whose copied history last ran in another environment ends that
 // history with a notice.
 func (s *Service) fork(ctx context.Context, conv sqlc.Session, entryID int64, before bool, runnerID string, store func(context.Context, *sqlc.Queries, sqlc.Session) error) (sqlc.Session, error) {
-
 	if s.leaseUntil.Load() != 0 {
 		return sqlc.Session{}, engine.ErrMaintenance
 	}
@@ -139,7 +138,15 @@ func (s *Service) fork(ctx context.Context, conv sqlc.Session, entryID int64, be
 	if err != nil {
 		return sqlc.Session{}, err
 	}
-	from, to := effectiveRunner(conv.RunnerID), effectiveRunner(runnerID)
+	project, err := projectContext(ctx, s.q, conv)
+	if err != nil {
+		return sqlc.Session{}, err
+	}
+	source := conv
+	if err := inheritLocation(&source, project); err != nil {
+		return sqlc.Session{}, err
+	}
+	from, to := effectiveRunner(source.RunnerID), effectiveRunner(cmp.Or(runnerID, source.RunnerID))
 	if _, err := validRunner(runner.ResolveID(ctx, s.q, to)); err != nil {
 		return sqlc.Session{}, err
 	}
@@ -168,6 +175,8 @@ func (s *Service) fork(ctx context.Context, conv sqlc.Session, entryID int64, be
 	title := conv.Title
 	if conv.ChannelKey == MainKey {
 		title = "Main"
+	} else if isProjectMain(conv) {
+		title = project.Name
 	}
 	if title != "" {
 		title += " (fork)"

@@ -461,16 +461,80 @@ func TestUserDelegatesTwoProjectsToOneCoder(t *testing.T) {
 		c := botSession{bots: s, bot: s.b.ID, id: child.conversation(t)}
 		c.watch().until(t, "Coder instructions", answeredWith("Instruction marker of Coder"))
 		c.watch().until(t, "Project instructions", answeredWith("scope-"+name))
-		eventually(t, "result only in original parent", func() (bool, any) {
-			n := count(t, s.conn, "SELECT count(*) FROM submissions WHERE result_child_id=? AND session_id=?", c.id, parent.id)
-			return n == 1, n
-		})
+		waitResults(t, s.conn, parent.id, 1)
+		memory := filepath.Join(s.dir, "memory", "agents", "project-"+p.ID)
+		if err := os.MkdirAll(memory, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(memory, "MEMORY.md"), []byte("private-"+name), 0600); err != nil {
+			t.Fatal(err)
+		}
+		parent.newChild(map[string]any{"bot": "Coder", "title": "Memory", "message": "agent-memory"})
+		rows := waitResults(t, s.conn, parent.id, 2)
+		if !strings.Contains(rows[1].content, "private-"+name) {
+			t.Fatal(rows[1].content)
+		}
+		parent.newChild(map[string]any{"bot": "Coder", "title": "Workdir", "message": "pwd", "provider": "faux", "modelId": "bash"})
+		rows = waitResults(t, s.conn, parent.id, 3)
+		if got := resultBody(t, rows[2].content)["answer"]; got != "bash: "+dir {
+			t.Fatalf("Coder workdir = %v", got)
+		}
 		s.d.must(t, "PUT", fmt.Sprintf("/api/bots/coordinator/sessions/%d/settings", parent.id), map[string]string{"provider": "faux", "modelId": "tool", "thinkingLevel": "off"}, nil)
 		parent.send("task_new " + taskJSON(t, map[string]string{"title": "Same work", "assigneeBotId": s.b.ID, "status": "in_progress"}))
 		eventually(t, "one delivery in the source Project", func() (bool, any) {
 			n := count(t, s.conn, "SELECT count(*) FROM tasks t JOIN sessions c ON c.id=t.responsible_session_id WHERE t.project_id=? AND c.project_id=t.project_id AND c.bot_id=? AND t.title='Same work' AND c.runner_id='' AND c.cwd=''", p.ID, s.b.ID)
 			return n == 1, n
 		})
+		var taskID string
+		var delivery int64
+		if err := s.conn.QueryRowContext(t.Context(), "SELECT id,responsible_session_id FROM tasks WHERE project_id=?", p.ID).Scan(&taskID, &delivery); err != nil {
+			t.Fatal(err)
+		}
+		waitQuiet(t, s.conn)
+		for _, assignee := range []string{"coordinator", s.b.ID} {
+			var moved api.TaskSummary
+			s.d.must(t, "PATCH", "/api/tasks/"+taskID, map[string]string{"assigneeBotId": assignee}, &moved)
+			if moved.ProjectId == nil || *moved.ProjectId != p.ID || moved.ResponsibleSessionId == nil {
+				t.Fatal(moved)
+			}
+			sessionID := *moved.ResponsibleSessionId
+			if sessionID == p.MainSessionID || (assignee == s.b.ID) != (sessionID == delivery) {
+				t.Fatalf("wrong delivery for %s: %d", assignee, sessionID)
+			}
+			waitQuiet(t, s.conn)
+		}
 	}
 	s.echoSession(s.b.ID, "direct")
+}
+
+func TestUserRetriesProjectFork(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	d.setModel(t, "echo")
+	var p bot.Project
+	d.must(t, "POST", "/api/projects", map[string]string{"name": "Cherry"}, &p, 201)
+	parent := botSession{bots: &bots{t: t, d: d}, bot: "coordinator", id: p.MainSessionID}
+	parent.send("source")
+	w := parent.watch()
+	w.until(t, "source answer", answered("echo: source"))
+	body := map[string]any{"id": uuid.NewV7().String(), "entryId": findItem(t, &w.tr, "assistant", "echo: source").EntryID}
+	var id int64
+	for range 2 {
+		var out struct {
+			SessionID int64 `json:"sessionId"`
+		}
+		d.must(t, "POST", fmt.Sprintf("/api/bots/coordinator/sessions/%d/fork", parent.id), body, &out, 201)
+		if id != 0 && id != out.SessionID {
+			t.Fatal("duplicate fork")
+		}
+		id = out.SessionID
+	}
+	var view api.Session
+	d.must(t, "GET", fmt.Sprintf("/api/bots/coordinator/sessions/%d", id), nil, &view)
+	if view.ProjectId == nil || *view.ProjectId != p.ID || view.Main || view.Title != "Cherry (fork)" {
+		t.Fatal(view)
+	}
+	fork := botSession{bots: parent.bots, bot: parent.bot, id: id}
+	fork.send("follow-up")
+	fork.watch().until(t, "fork answer", answered("echo: follow-up"))
 }

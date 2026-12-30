@@ -167,7 +167,7 @@ func storeChildTurn(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, 
 		return nil, ErrNotFound
 	}
 	if whenBusy == "steer" {
-		if ok, err := acceptsIndependentInput(ctx, q, parent); err != nil || !ok {
+		if scoped, err := inDelivery(ctx, q, parent); err != nil || scoped {
 			return nil, cmp.Or(err, ErrTaskConflict)
 		}
 	}
@@ -281,6 +281,18 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 		cwd = ""
 	}
 	if a.Cwd != "" {
+		// Pin an explicit path to the machine that validated it.
+		if environment == "" && parent.ProjectID.Valid {
+			p, err := projectContext(ctx, s.q, parent)
+			if err != nil {
+				return Ref{}, err
+			}
+			var loc sqlc.Session
+			if err := inheritLocation(&loc, p); err != nil {
+				return Ref{}, err
+			}
+			environment = effectiveRunner(loc.RunnerID)
+		}
 		if cwd, err = s.engine.ResolveProjectPath(ctx, target.ID, environment, a.Cwd); err != nil {
 			return Ref{}, err
 		}
