@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"os"
 	"runtime"
 	"strconv"
 	"strings"
@@ -30,7 +29,6 @@ import (
 const (
 	artifactPreviewUA  = "DexHtmlPreview/1"
 	artifactViewerUA   = "DexArtifactViewer/1"
-	nativeNavUA        = "DexNativeNav/1"
 	tailRemoteRecallUA = "DexTailRemoteRecall/1"
 )
 
@@ -502,19 +500,7 @@ func makeDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any),
 	config := dexClass("WKWebViewConfiguration").Send(dexSel("new"))
 	defer config.Send(dexSel("release"))
 	config.Send(dexSel("setWebsiteDataStore:"), store)
-	agent := "DexWorkspace/1 DexPlatform/macOS"
-	if runtime.GOOS == "darwin" {
-		if hostname, err := os.Hostname(); err == nil {
-			if token := deviceMachineToken(hostname); token != "" {
-				agent += " " + token
-			}
-		}
-	}
-	if runtime.GOOS == "ios" {
-		agent = "DexWorkspace/1 DexPlatform/iOS"
-	}
-	agent += " DexShell/2"
-	agent += " " + nativeNavUA
+	agent := appleWorkspaceAgent(runtime.GOOS)
 	if runtime.GOOS == "ios" {
 		device := dexClass("UIDevice").Send(dexSel("currentDevice"))
 		if objc.Send[int](device, dexSel("userInterfaceIdiom")) == 0 { // UIUserInterfaceIdiomPhone

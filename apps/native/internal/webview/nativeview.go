@@ -27,6 +27,19 @@ const LocalTarget = "local"
 // Viewer would run on the same machine that hosts TailRemote.
 const deviceMachineUA = "DexDeviceMachine/"
 
+func appleWorkspaceAgent(platform string) string {
+	if platform == "ios" {
+		return "DexWorkspace/1 DexPlatform/iOS DexShell/2 DexNativeNav/1"
+	}
+	agent := "DexWorkspace/1 DexPlatform/macOS"
+	if hostname, err := os.Hostname(); err == nil {
+		if token := deviceMachineToken(hostname); token != "" {
+			agent += " " + token
+		}
+	}
+	return agent + " DexShell/2"
+}
+
 func deviceMachineToken(hostname string) string {
 	var token strings.Builder
 	for _, r := range hostname {

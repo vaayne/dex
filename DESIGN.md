@@ -697,11 +697,11 @@ sets the order of the shell and workspace changes.
     keep step-by-step Back.
   - **Desktop (including tablets)** (`640px` and above): Touch and mouse share
     the same desktop layout at the same width, with one two-state left sidebar
-    (full open or completely hidden at `0px`; no `52px` icon rail). On Web,
+    (full open or completely hidden at `0px`; no `52px` icon rail). On Web and macOS,
     `>= 1024px` docks the resizable sidebar (`180–380px`, default `260px`) and
     `640–1023px` opens the exact same sidebar content in a left overlay drawer
     via the header `Show sidebar` button or `⌘B`. On native (`DexNativeNav/1`),
-    macOS, iPadOS, and Android tablets share the native sidebar (`260pt`
+    older Mac hosts, iPadOS, and Android tablets share the native sidebar (`260pt`
     default, clamped on narrow windows, `0pt` when collapsed) and reopen it
     from Web's `Show sidebar` header button or `⌘B`. On macOS, NSGo owns window
     controls, menus, and window material.
