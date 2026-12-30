@@ -56,3 +56,122 @@ func TestUserGetsOnlyCurrentDeliveryBriefInCLIHandoff(t *testing.T) {
 		t.Fatal(prompt)
 	}
 }
+
+func TestUserCLIBindingStatusMatchesCLIHistory(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	bots := coreEngine(t, Config{DataDir: t.TempDir()})
+	ref := coreCreate(t, bots, "alpha", coreOptions("echo"))
+	conv, err := bots.conversation(ctx, ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	assertParity := func(label string, seenInput int64, needProject bool) {
+		t.Helper()
+		hist, err := bots.CLIHistory(ctx, ref, 0)
+		if err != nil {
+			t.Fatalf("%s CLIHistory: %v", label, err)
+		}
+		_, wantResumable := hist.Since(seenInput)
+		wantProject := hist.LastProject()
+		wantHasContext := hist.HasContext()
+
+		got, err := bots.CLIBindingStatus(ctx, ref, seenInput, needProject)
+		if err != nil {
+			t.Fatalf("%s CLIBindingStatus: %v", label, err)
+		}
+		if got.Resumable != wantResumable {
+			t.Fatalf("%s resumable = %v, want %v (seen=%d)", label, got.Resumable, wantResumable, seenInput)
+		}
+		if got.HasContext != wantHasContext {
+			t.Fatalf("%s hasContext = %v, want %v", label, got.HasContext, wantHasContext)
+		}
+		if needProject && got.LastProject != wantProject {
+			t.Fatalf("%s lastProject = %q, want %q", label, got.LastProject, wantProject)
+		}
+		if !needProject && got.LastProject != "" {
+			t.Fatalf("%s lastProject = %q, want empty when needProject=false", label, got.LastProject)
+		}
+	}
+
+	// Empty conversation.
+	assertParity("empty", 0, true)
+	assertParity("empty-nonzero", 999, false)
+
+	// Append a CLI input with project, plus 200 non-CLI entries to exercise paging and early stop.
+	appendEntry := func(d durable.EntryDraft) durable.EntryID {
+		t.Helper()
+		val, err := conv.Commit(ctx, func(tx durable.Tx) (any, error) {
+			return tx.AppendEntry(conv.ID(), d)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return val.(durable.EntryRecord).ID
+	}
+	cliData, err := durable.ToJSONValue(inputMetadata{
+		RequestID: "req-1",
+		Content:   "first cli question",
+		CLI:       &CLITarget{Cwd: "/repo/one", Model: ModelRef{Provider: "oar", ModelID: "m"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstCLI := appendEntry(durable.EntryDraft{
+		Kind:  "dex.user",
+		Data:  cliData,
+		Model: []ai.Message{ai.UserMessage{Content: ai.UserText("first cli question")}},
+	})
+	assertParity("after-first-cli", int64(firstCLI), true)
+	assertParity("after-first-cli-no-proj", int64(firstCLI), false)
+
+	var lastEntry durable.EntryID
+	for range 200 {
+		lastEntry = appendEntry(durable.EntryDraft{
+			Kind:  "pi.assistant",
+			Model: []ai.Message{ai.AssistantMessage{StopReason: ai.StopReasonStop, Content: []ai.AssistantContentBlock{ai.TextContent{Text: "reply"}}}},
+		})
+	}
+	assertParity("after-200-replies", int64(lastEntry), true)
+	assertParity("after-200-replies-old-seen", int64(firstCLI), true)
+
+	// Switched cwd.
+	cliData2, err := durable.ToJSONValue(inputMetadata{
+		RequestID: "req-2",
+		Content:   "second cli question",
+		CLI:       &CLITarget{Cwd: "/repo/two", Model: ModelRef{Provider: "oar", ModelID: "m"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondCLI := appendEntry(durable.EntryDraft{
+		Kind:  "dex.user",
+		Data:  cliData2,
+		Model: []ai.Message{ai.UserMessage{Content: ai.UserText("second cli question")}},
+	})
+	assertParity("after-cwd-switch", int64(secondCLI), true)
+
+	// Compaction marker invalidates seenInput before head and keeps seenInput at or after head.
+	keepFrom := secondCLI
+	compactID := appendEntry(durable.EntryDraft{
+		Kind:  durable.CompactionEntry.Kind,
+		Head:  &keepFrom,
+		Model: []ai.Message{ai.UserMessage{Content: ai.UserText("compaction summary")}},
+	})
+	assertParity("compacted-before-head", int64(firstCLI), true)
+	assertParity("compacted-at-head", int64(compactID), true)
+	assertParity("compacted-between-keep-and-head", int64(secondCLI), true)
+
+	// Omit the compaction summary via edit so only omitted/empty entries exist? Still keeps secondCLI.
+	omitEdit := appendEntry(durable.EntryDraft{
+		Kind:  "edit",
+		Edits: []durable.ContextEdit{{Target: compactID, Action: durable.ContextOmit}},
+	})
+	assertParity("after-omit-summary", int64(omitEdit), true)
+
+	// Reset clears context and invalidates older seenInput.
+	resetID := appendEntry(durable.EntryDraft{Kind: durable.ResetEntry.Kind, HeadSelf: true})
+	assertParity("after-reset-old", int64(omitEdit), true)
+	assertParity("after-reset-self", int64(resetID), true)
+}

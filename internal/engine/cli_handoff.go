@@ -61,6 +61,143 @@ func (a *Bots) CLIHistory(ctx context.Context, ref Ref, before int64) (CLIHistor
 	return CLIHistory{view: view}, nil
 }
 
+// CLIBindingStatus summarizes whether a CLI binding can resume without loading
+// the full active history.
+type CLIBindingStatus struct {
+	Resumable   bool
+	LastProject string
+	HasContext  bool
+}
+
+// CLIBindingStatus matches CLIHistory.Since, LastProject, and HasContext while
+// scanning backwards only until the needed fields are resolved.
+func (a *Bots) CLIBindingStatus(ctx context.Context, ref Ref, seenInput int64, needProject bool) (CLIBindingStatus, error) {
+	if err := a.begin(ref.BotID); err != nil {
+		return CLIBindingStatus{}, err
+	}
+	defer a.end(ref.BotID)
+	conversation, err := a.conversation(ctx, ref)
+	if err != nil {
+		return CLIBindingStatus{}, err
+	}
+	head, err := conversation.LatestHead(ctx, nil)
+	if err != nil {
+		return CLIBindingStatus{}, err
+	}
+	var status CLIBindingStatus
+	if seenInput > 0 &&
+		(head == nil || int64(head.ID) <= seenInput) &&
+		(head == nil || head.Head == nil || seenInput >= int64(*head.Head)) {
+		if head != nil && int64(head.ID) == seenInput {
+			status.Resumable = true
+		} else {
+			seen := durable.EntryID(seenInput)
+			page, err := conversation.Entries(ctx, durable.EntryQuery{
+				MinEntryID: &seen, MaxEntryID: &seen, OmitData: true,
+			}, 1, nil)
+			if err != nil {
+				return CLIBindingStatus{}, err
+			}
+			status.Resumable = len(page.Items) == 1 && page.Items[0].Head == nil
+		}
+	}
+	query := durable.EntryQuery{Order: new(durable.ScanDescending)}
+	if head != nil && head.Head != nil {
+		query.MinEntryID = head.Head
+	}
+	edits := make(map[durable.EntryID]durable.ContextEdit)
+	foundProject := false
+	var cursor durable.Cursor
+	limit := 16
+	for {
+		page, err := conversation.Entries(ctx, query, limit, cursor)
+		if err != nil {
+			return CLIBindingStatus{}, err
+		}
+		for _, e := range page.Items {
+			for _, edit := range e.Edits {
+				if _, exists := edits[edit.Target]; !exists {
+					edits[edit.Target] = edit
+				}
+			}
+			if head != nil && e.Head != nil {
+				continue
+			}
+			if needProject && !foundProject && isDexInputEntry(e.Kind) {
+				if target := metadata(e.Data).CLI; target != nil {
+					status.LastProject = target.Cwd
+					foundProject = true
+				}
+			}
+			if !status.HasContext && entryHasCLIContext(e, edits) {
+				status.HasContext = true
+			}
+			if status.HasContext && (!needProject || foundProject) {
+				return status, nil
+			}
+		}
+		if page.Next == nil {
+			break
+		}
+		cursor = *page.Next
+		limit = 64
+	}
+	if head != nil {
+		if needProject && !foundProject && isDexInputEntry(head.Kind) {
+			if target := metadata(head.Data).CLI; target != nil {
+				status.LastProject = target.Cwd
+			}
+		}
+		if !status.HasContext && entryHasCLIContext(*head, edits) {
+			status.HasContext = true
+		}
+	}
+	return status, nil
+}
+
+func entryHasCLIContext(entry durable.EntryRecord, edits map[durable.EntryID]durable.ContextEdit) bool {
+	if entry.Kind == cliSteerKind {
+		return metadata(entry.Data).Content != ""
+	}
+	source := entry.Model
+	if edit, edited := edits[entry.ID]; edited {
+		if edit.Action == durable.ContextOmit {
+			return false
+		}
+		source = edit.Messages
+	}
+	for _, message := range source {
+		switch msg := message.(type) {
+		case ai.UserMessage:
+			m := metadata(entry.Data)
+			var text string
+			if isDexInputEntry(entry.Kind) && (len(m.Attachments) > 0 || m.HasSuffix || m.HasTask) {
+				text = m.Content
+			} else {
+				_, text = compactText(msg)
+			}
+			if text != "" {
+				return true
+			}
+		case ai.AssistantMessage:
+			if msg.StopReason == ai.StopReasonAborted || msg.StopReason == ai.StopReasonError || msg.StopReason == "deferred" {
+				continue
+			}
+			for _, block := range msg.Content {
+				switch b := block.(type) {
+				case ai.TextContent:
+					if b.Text != "" {
+						return true
+					}
+				case ai.ToolCall:
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // Since returns the context the bound CLI has not seen. A new context head
 // invalidates the anchor even if compaction kept the input.
 func (h CLIHistory) Since(seenInput int64) (CLIHistory, bool) {

@@ -349,3 +349,103 @@ func TestUserGenerationIsolatesReasoningUsage(t *testing.T) {
 		t.Fatalf("rescanned %d committed rows", n)
 	}
 }
+
+type pausedContextStorage struct {
+	durable.Storage
+	paused, resume chan struct{}
+	once           atomic.Bool
+}
+
+func (s *pausedContextStorage) ScanEntries(ctx context.Context, q durable.EntryQuery, limit int, cursor durable.Cursor) (durable.Page[durable.EntryRecord, durable.Cursor], error) {
+	page, err := s.Storage.ScanEntries(ctx, q, limit, cursor)
+	if err == nil && q.Order != nil && *q.Order == durable.ScanAscending && page.Next != nil && cursor == nil && s.once.CompareAndSwap(false, true) {
+		close(s.paused)
+		select {
+		case <-s.resume:
+		case <-ctx.Done():
+			return page, ctx.Err()
+		}
+	}
+	return page, err
+}
+
+func TestUserContextReleasesLockWhilePaging(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	db, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "context-lock.sqlite"), sqlite.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := &pausedContextStorage{Storage: db, paused: make(chan struct{}), resume: make(chan struct{})}
+	h, err := OpenHarness(ctx, store, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := h.Close(context.WithoutCancel(ctx)); err != nil {
+			t.Error(err)
+		}
+	}()
+	c, err := h.CreateConversation(ctx, ConversationCreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty, err := c.Context(ctx, nil)
+	if err != nil || len(empty.Entries) != 0 {
+		t.Fatalf("empty context = %+v, %v", empty, err)
+	}
+	if _, err := c.Commit(ctx, func(tx durable.Tx) (any, error) {
+		for range 260 {
+			if _, err := tx.AppendEntry(c.ID(), durable.EntryDraft{Kind: "pi.user", Model: []ai.Message{ai.UserMessage{Content: ai.UserText("hi")}}}); err != nil {
+				return nil, err
+			}
+		}
+		return nil, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		v, err := c.Context(ctx, nil)
+		if err == nil && len(v.Entries) != 260 {
+			t.Errorf("pinned context returned %d entries, want 260", len(v.Entries))
+		}
+		done <- err
+	}()
+	select {
+	case <-store.paused:
+	case err := <-done:
+		t.Fatalf("ended before pagination paused: %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	// Committing while Context is paused between pages must not block on the ReadView lock.
+	committed := make(chan error, 1)
+	go func() {
+		_, err := c.Commit(ctx, func(tx durable.Tx) (any, error) {
+			_, err := tx.AppendEntry(c.ID(), durable.EntryDraft{Kind: "pi.user", Model: []ai.Message{ai.UserMessage{Content: ai.UserText("after")}}})
+			return nil, err
+		})
+		committed <- err
+	}()
+	select {
+	case err := <-committed:
+		if err != nil {
+			close(store.resume)
+			t.Fatalf("concurrent commit failed: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		close(store.resume)
+		t.Fatal("conversation.Context held ReadView lock while paging entries")
+	}
+	close(store.resume)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	// Context with explicit At still validates visibility and bounds.
+	head, err := c.LatestHead(ctx, nil)
+	if err != nil || head != nil {
+		t.Fatalf("LatestHead = %+v, %v", head, err)
+	}
+}

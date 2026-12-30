@@ -53,6 +53,9 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
+	// Bound pooled connections so SQLite's POSIX lock close path does not pin dozens of FDs.
+	db.SetMaxOpenConns(8)
+	db.SetMaxIdleConns(8)
 	if seeded {
 		if err := db.PingContext(ctx); err != nil {
 			return nil, errors.Join(fmt.Errorf("open %s: %w", path, err), db.Close())

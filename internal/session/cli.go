@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/vaayne/dex/internal/change"
@@ -23,7 +24,11 @@ import (
 // ErrCLIAction rejects actions that cannot start a CLI turn without a new message.
 var ErrCLIAction = errors.New("switch to an API model to continue this session")
 
-const cliNotRun = "Local CLI did not run this input."
+const (
+	cliNotRun               = "Local CLI did not run this input."
+	cliWriteTimeout         = 10 * time.Second
+	cliUsagePersistInterval = 5 * time.Second
+)
 
 var errCLINotRun = errors.New("CLI turn not claimed")
 
@@ -115,7 +120,7 @@ func (s *Service) RunCLITurn(ctx context.Context, request engine.CLIRequest, str
 	answer, failure = s.runUntilDispatch(ctx, request, turn, stream, &forkAnchor)
 	if failure == "" {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), cliWriteTimeout)
 		defer cancel()
 	} else if ctx.Err() != nil {
 		return "", engine.CLIUnknownOutcome
@@ -181,12 +186,58 @@ func (s *Service) promptCLIMember(ctx context.Context, request engine.CLIRequest
 	hooks.ReplaceSession = func(ctx context.Context, externalID string) error {
 		return cliWrite(s.q.ReplaceCliSession(ctx, sqlc.ReplaceCliSessionParams{SessionID: sessionID, ExternalID: sql.NullString{String: externalID, Valid: true}}))
 	}
-	hooks.OnContextUsage = func(usage engine.CLIUsage) {
-		write, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-		defer cancel()
-		if err := saveCLIUsage(write, s.q, sessionID, usage); err != nil {
-			log.WarnContext(write, "save CLI usage", "err", err)
+	var (
+		usageMu         sync.Mutex
+		lastSavedUsage  engine.CLIUsage
+		pendingUsage    engine.CLIUsage
+		hasSavedUsage   bool
+		hasPendingUsage bool
+		lastUsageSaveAt time.Time
+		usageSaving     bool
+	)
+	flushUsage := func(force bool) {
+		usageMu.Lock()
+		if !hasPendingUsage || (usageSaving && !force) {
+			usageMu.Unlock()
+			return
 		}
+		usage := pendingUsage
+		if hasSavedUsage && usage == lastSavedUsage {
+			hasPendingUsage = false
+			usageMu.Unlock()
+			return
+		}
+		if !force && !lastUsageSaveAt.IsZero() && time.Since(lastUsageSaveAt) < cliUsagePersistInterval {
+			usageMu.Unlock()
+			return
+		}
+		hasPendingUsage = false
+		lastUsageSaveAt = time.Now()
+		usageSaving = true
+		usageMu.Unlock()
+		write, cancel := context.WithTimeout(context.WithoutCancel(ctx), cliWriteTimeout)
+		err := saveCLIUsage(write, s.q, sessionID, usage)
+		cancel()
+		usageMu.Lock()
+		usageSaving = false
+		if err != nil {
+			log.WarnContext(write, "save CLI usage", "err", err)
+			if !hasPendingUsage {
+				pendingUsage = usage
+				hasPendingUsage = true
+			}
+		} else {
+			lastSavedUsage = usage
+			hasSavedUsage = true
+		}
+		usageMu.Unlock()
+	}
+	hooks.OnContextUsage = func(usage engine.CLIUsage) {
+		usageMu.Lock()
+		pendingUsage = usage
+		hasPendingUsage = true
+		usageMu.Unlock()
+		flushUsage(false)
 	}
 	hooks.OnForkAnchor = func(anchor string) {
 		*forkAnchor = anchor
@@ -195,7 +246,7 @@ func (s *Service) promptCLIMember(ctx context.Context, request engine.CLIRequest
 		s.signal(sessionID)
 	}
 	hooks.OnInstructions = func(hash string) {
-		write, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		write, cancel := context.WithTimeout(context.WithoutCancel(ctx), cliWriteTimeout)
 		defer cancel()
 		if err := cliWrite(s.q.SetCliInstructionsHash(write, sqlc.SetCliInstructionsHashParams{
 			SessionID: sessionID, InstructionsHash: hash,
@@ -219,6 +270,7 @@ func (s *Service) promptCLIMember(ctx context.Context, request engine.CLIRequest
 		stream.OnProvider(request.Target.Model.Provider)
 	}
 	answer, failure = s.engine.PromptCLI(ctx, turn.pin, turn.prompt, stream, hooks)
+	flushUsage(true)
 	if dispatched && (offline || rejected) {
 		// Only an unsent RPC or an explicit quota refusal permits a new dispatch.
 		if err := cliWrite(s.q.ResetUnsentCliAttempt(ctx, id)); err != nil {
@@ -387,15 +439,14 @@ func (s *Service) CLIDetails(ctx context.Context, c Session, botID string) (repo
 	if !ok || c.ExecutionID == 0 {
 		return report, false, binding.ProviderID
 	}
-	history, err := s.engine.CLIHistory(ctx, engine.Ref{BotID: botID, ID: c.ExecutionID}, 0)
+	status, err := s.engine.CLIBindingStatus(ctx, engine.Ref{BotID: botID, ID: c.ExecutionID}, binding.SeenInput, sameTarget)
 	if err != nil {
 		return report, false, binding.ProviderID
 	}
-	_, resumable := history.Since(binding.SeenInput)
-	if !resumable {
+	if !status.Resumable {
 		report = nil
 	}
-	return report, (!sameTarget || c.Cwd != history.LastProject() || !c.Busy && !resumable) && history.HasContext(), binding.ProviderID
+	return report, (!sameTarget || c.Cwd != status.LastProject || !c.Busy && !status.Resumable) && status.HasContext, binding.ProviderID
 }
 
 func matchesCLIBinding(binding sqlc.CliBinding, target engine.CLITarget, pin engine.CLIBinding, provider sqlc.Provider) bool {

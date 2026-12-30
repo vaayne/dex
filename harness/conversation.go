@@ -16,6 +16,7 @@ type Conversation interface {
 	Configure(context.Context, AgentChange) error
 	Context(context.Context, *durable.ContextOptions) (durable.ContextView, error)
 	Entries(context.Context, durable.EntryQuery, int, durable.Cursor) (durable.Page[durable.EntryRecord, durable.Cursor], error)
+	LatestHead(context.Context, *durable.EntryID) (*durable.EntryRecord, error)
 	Fork(context.Context, durable.EntryID, ConversationCreateOptions) (Conversation, error)
 	Watch(context.Context, *WatchOptions) (*ConversationWatch, error)
 	Compact(context.Context, *CompactionInput) (durable.TaskID, error)
@@ -68,9 +69,14 @@ func (c *conversation) Entries(ctx context.Context, query durable.EntryQuery, li
 	return c.h.store.ScanEntries(ctx, query, limit, cursor)
 }
 
-func (c *conversation) Context(ctx context.Context, options *durable.ContextOptions) (view durable.ContextView, err error) {
-	err = c.h.session.ReadView(ctx, func(durable.DocumentReader) error {
-		var at *durable.EntryID
+func (c *conversation) LatestHead(ctx context.Context, at *durable.EntryID) (*durable.EntryRecord, error) {
+	return c.h.store.FindLatestHeadMarker(ctx, c.id, at)
+}
+
+func (c *conversation) Context(ctx context.Context, options *durable.ContextOptions) (durable.ContextView, error) {
+	var marker *durable.EntryRecord
+	var tail durable.EntryID
+	err := c.h.session.ReadView(ctx, func(durable.DocumentReader) error {
 		if options != nil && options.At != nil {
 			entry, err := c.h.store.VisibleEntry(ctx, c.id, *options.At)
 			if err != nil {
@@ -79,16 +85,22 @@ func (c *conversation) Context(ctx context.Context, options *durable.ContextOpti
 			if entry == nil {
 				return fmt.Errorf("entry %d is not visible in conversation %d", *options.At, c.id)
 			}
-			at = options.At
+			tail = *options.At
+		} else {
+			page, err := c.Entries(ctx, durable.EntryQuery{Order: new(durable.ScanDescending), OmitData: true}, 1, nil)
+			if err != nil || len(page.Items) == 0 {
+				return err
+			}
+			tail = page.Items[0].ID
 		}
-		marker, err := c.h.store.FindLatestHeadMarker(ctx, c.id, at)
-		if err != nil {
-			return err
-		}
-		view, err = c.readContext(ctx, marker, durable.EntryQuery{MaxEntryID: at})
+		var err error
+		marker, err = c.h.store.FindLatestHeadMarker(ctx, c.id, &tail)
 		return err
 	})
-	return view, err
+	if err != nil || tail == 0 {
+		return durable.ContextView{}, err
+	}
+	return c.readContext(ctx, marker, durable.EntryQuery{MaxEntryID: &tail})
 }
 
 // Generation only needs model contributions. Pin the immutable range under

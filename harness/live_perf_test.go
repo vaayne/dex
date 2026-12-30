@@ -285,3 +285,62 @@ func TestUserDeferredProgressHonorsEarliestWindow(t *testing.T) {
 		})
 	}
 }
+
+func TestUserLiveDocCheckpointsActiveTurnAtLimit(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	path := filepath.Join(t.TempDir(), "live-limit.sqlite")
+	store, err := sqlite.Open(ctx, path, sqlite.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := harness.OpenHarness(ctx, store, harness.Options{
+		SetTimer: func(time.Duration, func()) func() { return func() {} },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close(context.WithoutCancel(ctx))
+
+	conv, err := h.CreateConversation(ctx, harness.ConversationCreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 135 {
+		msg := &ai.AssistantMessage{
+			StopReason: ai.StopReasonPending,
+			Content:    []ai.AssistantContentBlock{ai.TextContent{Text: fmt.Sprintf("chunk-%d", i)}},
+		}
+		raw, err := durable.ToJSONValue(harness.LiveGeneration{Attempt: 1, Message: msg})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := conv.Commit(ctx, func(tx durable.Tx) (any, error) {
+			live, err := durable.TxDoc(tx, harness.LiveDoc, conv.ID())
+			if err != nil {
+				return nil, err
+			}
+			return nil, live.Set("generation", raw)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var liveDocID int64
+	if err := db.QueryRowContext(ctx, "SELECT id FROM documents WHERE kind = 'pi.live' AND owner_id = ? AND retired_at IS NULL", conv.ID()).Scan(&liveDocID); err != nil {
+		t.Fatal(err)
+	}
+	var revCount int
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM document_revisions WHERE document_id = ?", liveDocID).Scan(&revCount); err != nil {
+		t.Fatal(err)
+	}
+	// Initial base (1) + 128 deltas, then checkpoint base replaces previous revisions.
+	if revCount >= 135 {
+		t.Fatalf("pi.live revision count after 135 active updates = %d, expected checkpoint cap before 135", revCount)
+	}
+}

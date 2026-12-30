@@ -557,7 +557,13 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 			return fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "dex:model-session:v1\x00%s\x00%d", botID, id)))
 		},
 		Settings: func() *harness.Settings {
-			return &harness.Settings{Extensions: extensions, AfterFailedRun: durable.AfterFailedRunContinue, SteeringMode: durable.QueueAll, FollowUpMode: durable.QueueAll}
+			return &harness.Settings{
+				Extensions:     extensions,
+				AfterFailedRun: durable.AfterFailedRunContinue,
+				SteeringMode:   durable.QueueAll,
+				FollowUpMode:   durable.QueueAll,
+				Progress:       durable.ProgressPolicy{PersistWithinMs: 10_000},
+			}
 		},
 		Env: func(envCtx context.Context, target harness.EnvTarget) (durableenv.ExecutionEnv, error) {
 			agent, err := durable.Snapshot(envCtx, target.Read, harness.AgentDoc, target.ConversationID)
