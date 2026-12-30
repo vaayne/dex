@@ -24,8 +24,8 @@ and history.
 
 ## Workspace navigation
 
-Below 40 rem, phones omit any bottom tab bar on both Web and native
-iOS/Android. The `/bots` home screen mirrors the desktop sidebar in full
+Below 40 rem, browsers and older hosts omit the bottom tab bar. See the [native contract](native-client.md) for Bots, Projects, and Board on
+iOS and Android. In browsers the `/bots` home screen mirrors the desktop sidebar in full
 screen: top-left global **Settings** (with a dot for provider errors),
 screen-centered **Dex** title, and top-right global **Search** (matching Bot
 names, models, providers, and workspace pages). Below the header sit the four
@@ -125,7 +125,7 @@ Main, `Bot avatar + current Session title` on other sessions) with no secondary
 Task context bar and a single trailing `More` menu holding only `Board` (which
 opens the shared `SessionRail` bottom sheet with `+` New task/session and
 `Back to Main`), `Settings` (accessible name `Bot settings`, with unsaved-draft
-dot and `Automations` inside), `Artifacts` (sole phone entry to `/artifacts`),
+dot and `Automations` inside), `Artifacts` (phone entry to `/artifacts`),
 and `Desktop` / `Hide desktop` (accessible name `Remote desktop` /
 `Hide remote desktop`) only when the effective Runner is online/available
 (including `local`) or already open. Phone `/bots` rows omit per-row settings

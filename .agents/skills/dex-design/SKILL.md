@@ -64,7 +64,7 @@ Web content uses exactly two density modes, `Pointer` and `Touch`. Never branch 
 ## Implementation workflow
 
 1. **Respect shipped contracts first**: Verify existing routes (`/bots`,
-   `/b/$botId`, `/board/$taskKey`, `DexMobileTabs/1` 4 tabs) and native bridges
+   `/b/$botId`, `/board/$taskKey`, `DexPhoneChats/1` phone list) and native bridges
    before proposing layout changes.
 2. **Apply visual hierarchy**: Map conceptual tiers to `bg-sidebar` (canvas),
    `bg-background` (surface), and `bg-card` (elevated) separated by the

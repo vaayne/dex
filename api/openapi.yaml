@@ -187,6 +187,10 @@ paths:
   /api/board/attention:
     get:
       operationId: getBoardAttention
+      parameters:
+        - name: mainPreviews
+          in: query
+          schema: { type: boolean }
       description: Owner attention and session activity across Bots.
       responses:
         "200":
@@ -5455,10 +5459,24 @@ components:
             createdAt: { type: integer, format: int64 }
             updatedAt: { type: integer, format: int64 }
 
+    MainPreview:
+      type: object
+      required: [botId, text, at, unread]
+      properties:
+        unread: {
+          type: boolean,
+          description: The last Main reply is newer than the last visit.,
+        }
+        botId: { type: string }
+        text: { type: string, maxLength: 160 }
+        at: { type: integer, format: int64, description: Unix milliseconds. }
     BoardAttention:
       type: object
       required: [sessions, recent, automations, results]
       properties:
+        mainPreviews:
+          type: array
+          items: { $ref: "#/components/schemas/MainPreview" }
         attentionCount:
           type: integer
           description: Global actionable Board rows, including unassigned held events.

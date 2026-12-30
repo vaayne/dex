@@ -142,7 +142,7 @@ func TestSlimNativeShellMacDesktopSidebar(t *testing.T) {
 
 func TestValidNavRoute(t *testing.T) {
 	t.Parallel()
-	for _, route := range []string{"/bots", "/board", "/artifacts", "/automations", "/integrations", "/settings", "/settings/general", "/b/default", "/b/default/bot", "/b/default/s/42"} {
+	for _, route := range []string{"/bots", "/projects", "/board", "/artifacts", "/automations", "/integrations", "/settings", "/settings/general", "/b/default", "/b/default/bot", "/b/default/s/42"} {
 		if !validNavRoute(route) {
 			t.Errorf("validNavRoute(%q) = false, want true", route)
 		}
@@ -154,7 +154,34 @@ func TestValidNavRoute(t *testing.T) {
 	}
 }
 
-func TestSlimNativeShellIOSAndAndroidPhoneNoTabBar(t *testing.T) {
+func TestMacWorkspaceKeepsDesktopNavigationAcrossWidths(t *testing.T) {
+	t.Parallel()
+	if nsgotest.Target() != "" {
+		t.Skip("This test uses the headless macOS host.")
+	}
+	app := startMacRemoteWorkspace(t, nil)
+	app.SetEnvironment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, TitleBar: core.Edges{Top: 52, Left: 80}})
+	id := app.FindMounted(workspaceView).ID
+	app.Emit(workspaceView, "hostMessage", `{"op":"ready","nativeNav":true,"phoneChats":true}`)
+	for _, width := range []core.Points{1200, 639, 390, 640, 1024} {
+		app.Resize(width, 844)
+		app.Emit(workspaceView, "hostMessage", `{"op":"routeState","path":"/bots","tabRoot":true}`)
+		g := lastGeometryEvent(t, app)
+		want := "split"
+		if width < 640 {
+			want = "drawer"
+		}
+		if g.Shell != "mac" || g.Navigation != want || g.TitlebarHeight == nil || *g.TitlebarHeight != 52 || !app.Exists("id:native-sidebar") || app.Exists("id:native-tab-bar") || app.Exists("id:native-chats") {
+			t.Fatalf("width %v: unexpected Mac chrome %+v", width, g)
+		}
+		app.Press("id:native-nav-settings")
+		if !webCommand(app, "dex-native-navigate", `"/settings/general"`) || app.FindMounted(workspaceView).ID != id {
+			t.Fatalf("width %v: changed Mac Settings navigation", width)
+		}
+	}
+}
+
+func TestSlimNativeShellIOSAndAndroidPhoneChats(t *testing.T) {
 	if nsgotest.Target() != "" {
 		t.Skip("This test uses the headless mobile host.")
 	}
@@ -177,38 +204,37 @@ func TestSlimNativeShellIOSAndAndroidPhoneNoTabBar(t *testing.T) {
 				nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
 			wsID := app.WaitFor(workspaceView, 15*time.Second).ID
 			nativeNavReady(app)
-
-			if len(app.QueryMounted("id:native-tab-bar")) != 0 {
-				t.Fatalf("%s phone should not mount a native bottom tab bar", tc.name)
+			if len(app.QueryMounted("id:native-chats")) != 0 {
+				t.Fatal("old host mounted the preview feed")
 			}
-			g := lastGeometryEvent(t, app)
-			if !g.NativeNav || g.Navigation != "tabs" || g.Bottom != 34 {
-				t.Fatalf("%s phone geometry = %+v, want nativeNav=true navigation=tabs bottom=34", tc.name, g)
+			app.Resize(844, 390)
+			app.Emit(workspaceView, "hostMessage", `{"op":"ready","nativeNav":true,"phoneChats":true}`)
+			app.WaitFor("id:native-sidebar", 5*time.Second)
+			if len(app.QueryMounted("id:native-chats")) != 0 {
+				t.Fatal("wide viewport mounted the preview feed")
 			}
-
-			// Navigating across phone home and subroutes keeps the WebView mounted with no tab bar and preserves bottom safe area.
+			app.Resize(390, 844)
+			if len(app.QueryMounted("id:native-chats")) != 1 {
+				t.Fatal("phone did not mount the preview feed")
+			}
 			for _, route := range []struct {
-				path    string
-				tabRoot bool
+				path     string
+				tabRoot  bool
+				overlays int
 			}{
-				{"/bots", true},
-				{"/board", false},
-				{"/settings", false},
-				{"/integrations", false},
-				{"/b/default", false},
+				{"/bots", true, 0}, {"/bots", true, 1}, {"/board", true, 0}, {"/projects", true, 0}, {"/artifacts", false, 0}, {"/settings", false, 0}, {"/integrations", false, 0}, {"/b/default/s/12", false, 0}, {"/b/default", false, 0},
 			} {
-				app.Emit(workspaceView, "hostMessage", `{"op":"routeState","path":"`+route.path+`","tabRoot":`+strconv.FormatBool(route.tabRoot)+`,"overlays":0,"providerErrors":0}`)
-				if len(app.QueryMounted("id:native-tab-bar")) != 0 {
-					t.Fatalf("%s should not mount tab bar on %s", tc.name, route.path)
+				app.Emit(workspaceView, "hostMessage", `{"op":"routeState","path":"`+route.path+`","tabRoot":`+strconv.FormatBool(route.tabRoot)+`,"overlays":`+strconv.Itoa(route.overlays)+`}`)
+				if got := len(app.QueryMounted("id:native-tab-bar")) > 0; got != (route.tabRoot && route.overlays == 0) {
+					t.Fatalf("tabs on %+v = %v", route, got)
 				}
 				if got := app.FindMounted(workspaceView).ID; got != wsID {
-					t.Fatalf("route %s remounted the WebView", route.path)
+					t.Fatal("WebView remounted")
 				}
-				if g := lastGeometryEvent(t, app); g.Bottom != 34 {
-					t.Fatalf("expected bottom=34 on %s, got %v", route.path, g.Bottom)
+				if !route.tabRoot && lastGeometryEvent(t, app).Bottom != 34 {
+					t.Fatal("lost safe area")
 				}
 			}
-
 			// Hardware Back on Android respects Web canGoBack.
 			if tc.os == core.OSAndroid {
 				app.Emit(workspaceView, "hostMessage", `{"op":"canGoBack","canGoBack":true}`)
@@ -248,7 +274,7 @@ func TestSlimNativeShellTabletSidebar(t *testing.T) {
 				nsgotest.Environment(env),
 				nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
 			app.WaitFor(workspaceView, 15*time.Second)
-			nativeNavReady(app)
+			app.Emit(workspaceView, "hostMessage", `{"op":"ready","nativeNav":true,"phoneChats":true}`)
 			app.WaitFor("id:native-sidebar", 5*time.Second)
 			if app.Exists("id:native-tab-bar") {
 				t.Fatal("tablet viewport should mount sidebar, not bottom tab bar")
@@ -270,9 +296,12 @@ func TestSlimNativeShellTabletSidebar(t *testing.T) {
 				t.Fatalf("short 800x420 geometry navigation = %q, want split", g.Navigation)
 			}
 
-			// Crossing below 640px switches to phone tabs, and 640px returns to desktop sidebar.
+			// Narrow tablets keep the existing Web layout.
 			app.Resize(639, 844)
 			app.WaitForGone("id:native-sidebar", 5*time.Second)
+			if len(app.QueryMounted("id:native-tab-bar")) != 0 || len(app.QueryMounted("id:native-chats")) != 0 {
+				t.Fatal("narrow tablet mounted the phone UI")
+			}
 			if g := lastGeometryEvent(t, app); g.Navigation != "tabs" {
 				t.Fatalf("639px geometry navigation = %q, want tabs", g.Navigation)
 			}

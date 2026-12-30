@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -32,10 +33,13 @@ type botAvatarImage struct {
 
 // The notification feed stays live when the OS suspends the Web pane.
 type workspaceStore struct {
-	attention *core.Signal[*api.BoardAttention]
-	held      *core.Signal[*api.ListHeldEvents200JSONResponse]
-	connected *core.Signal[bool]
-	bots      *core.Signal[[]api.Bot]
+	attention       *core.Signal[*api.BoardAttention]
+	held            *core.Signal[*api.ListHeldEvents200JSONResponse]
+	connected       *core.Signal[bool]
+	feedFailed      *core.Signal[bool]
+	retry           func()
+	setMainPreviews func(bool)
+	bots            *core.Signal[[]api.Bot]
 }
 
 func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspaceHost, notices *nativeNotifications, onAuthExpired func()) *workspaceStore {
@@ -53,11 +57,29 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 		})
 	}
 	expire := func() { post(onAuthExpired) }
-	refreshAttention := workspaceFeed(ctx, post, client.GetBoardAttention, s.attention.Set, expire)
+	s.feedFailed = core.NewSignal(cx, false)
+	botsFailed, boardFailed := false, false
+	report := func(failed *bool, err error) {
+		post(func() { *failed = err != nil; s.feedFailed.Set(botsFailed || boardFailed) })
+	}
+	var previews atomic.Bool
+	refreshAttention := workspaceFeed(ctx, post, func(ctx context.Context) (*api.BoardAttention, error) {
+		v, err := client.GetBoardAttention(ctx, previews.Load())
+		report(&boardFailed, err)
+		return v, err
+	}, s.attention.Set, expire)
+	s.setMainPreviews = func(enabled bool) {
+		previews.Store(enabled)
+		refreshAttention()
+	}
 	refreshHeld := workspaceFeed(ctx, post, client.ListHeldEvents, s.held.Set, expire)
 	avatars := core.NewSignalFunc(cx, map[botAvatarKey]botAvatarImage{}, nil)
 	var cancelAvatarRefresh context.CancelFunc
-	refreshBots := workspaceFeed(ctx, post, client.ListBots, func(bots []api.Bot) {
+	refreshBots := workspaceFeed(ctx, post, func(ctx context.Context) ([]api.Bot, error) {
+		v, err := client.ListBots(ctx)
+		report(&botsFailed, err)
+		return v, err
+	}, func(bots []api.Bot) {
 		s.bots.Set(bots)
 		if runtime.GOOS == "android" || !widget.ActivitiesEnabled() {
 			return
@@ -118,6 +140,7 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 	}
 	cx.AfterFunc(15*time.Second, tick)
 	board := func() { refreshAttention(); refreshHeld() }
+	s.retry = func() { refreshAttention(); refreshBots() }
 	go client.streamChanges(ctx, func() {
 		board()
 		refreshBots()

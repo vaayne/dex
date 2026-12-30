@@ -37,6 +37,7 @@ type nativeChromeMode uint8
 const (
 	chromeNone nativeChromeMode = iota
 	chromeSidebar
+	chromeTabs
 )
 
 func (s *workspaceShell) initNavSignals(cx *core.Scope, target string) {
@@ -74,6 +75,7 @@ func (s *workspaceShell) initNavSignals(cx *core.Scope, target string) {
 	s.isTabRoot = core.NewSignal(cx, true)
 	s.webOverlays = core.NewSignal(cx, 0)
 	s.providerErrors = core.NewSignal(cx, 0)
+	s.tabBarHeight = core.NewSignal(cx, core.Points(0))
 	s.avatarTick = core.NewSignal(cx, uint64(0))
 	s.target = target
 	if target == localWorkspaceTarget {
@@ -124,7 +126,10 @@ func (s *workspaceShell) chromeMode(cx *core.Scope) nativeChromeMode {
 		return chromeNone
 	}
 	if touchPlatform(cx) && isPhoneViewport(cx) {
-		return chromeNone
+		if cx.Env().Idiom() != core.IdiomPhone || !s.phoneChats.Get() {
+			return chromeNone
+		}
+		return chromeTabs
 	}
 	return chromeSidebar
 }
@@ -143,8 +148,32 @@ func (s *workspaceShell) isSidebarOpenTracked(cx *core.Scope) bool {
 	return s.sidebarOpen.Get()
 }
 
-func isNativeMobileTabRoot(path string) bool {
-	return strings.TrimRight(path, "/") == "/bots"
+func (s *workspaceShell) tabBarVisible(cx *core.Scope) bool {
+	if s.chromeMode(cx) != chromeTabs || s.isTabRoot == nil || s.webOverlays == nil {
+		return false
+	}
+	return s.isTabRoot.GetUntracked() && s.webOverlays.GetUntracked() == 0 && cx.Env().KeyboardHeight() == 0
+}
+
+func (s *workspaceShell) tabBarVisibleTracked(cx *core.Scope) bool {
+	if s.chromeMode(cx) != chromeTabs || s.isTabRoot == nil || s.webOverlays == nil {
+		return false
+	}
+	return s.isTabRoot.Get() && s.webOverlays.Get() == 0 && cx.Env().KeyboardHeight() == 0
+}
+
+func (s *workspaceShell) currentTabBarHeight() core.Points {
+	if s.tabBarHeight == nil {
+		return 0
+	}
+	return s.tabBarHeight.GetUntracked()
+}
+
+func (s *workspaceShell) currentTabBarHeightTracked() core.Points {
+	if s.tabBarHeight == nil {
+		return 0
+	}
+	return s.tabBarHeight.Get()
 }
 
 func validNavRoute(path string) bool {
@@ -152,7 +181,7 @@ func validNavRoute(path string) bool {
 		return true
 	}
 	switch path {
-	case "/bots", "/artifacts", "/automations", "/integrations", "/settings", "/settings/general":
+	case "/bots", "/projects", "/artifacts", "/automations", "/integrations", "/settings", "/settings/general":
 		return true
 	}
 	parts := strings.Split(path, "/")
@@ -167,7 +196,7 @@ func (s *workspaceShell) recordPath(path string) {
 		s.currentPath.Set(path)
 	}
 	if s.isTabRoot != nil {
-		s.isTabRoot.Set(isNativeMobileTabRoot(path))
+		s.isTabRoot.Set(strings.TrimRight(path, "/") == "/bots")
 	}
 }
 
@@ -1037,6 +1066,52 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 			},
 			footer,
 			resizer,
+		},
+	}
+}
+
+func (s *workspaceShell) nativeTabIndex() int {
+	path := s.activePath()
+	switch {
+	case strings.HasPrefix(path, "/projects"):
+		return 1
+	case strings.HasPrefix(path, "/board"):
+		return 2
+	default:
+		return 0
+	}
+}
+
+func (s *workspaceShell) nativeTabBar(cx *core.Scope) core.Node {
+	routes := [...]string{"/bots", "/projects", "/board"}
+	return mobile.TabBar{
+		TestID: "native-tab-bar",
+		Edge:   mobile.TabBarBottom,
+		Label:  locales.NavNavigation(cx),
+		ItemsFunc: func() []mobile.TabBarItem {
+			var boardBadge mobile.TabBadge
+			if n := s.attentionCount(); n > 0 && strings.TrimRight(s.activePath(), "/") != "/board" {
+				if n > 99 {
+					boardBadge = mobile.TabBadge{Text: "99+"}
+				} else {
+					boardBadge = mobile.TabBadge{Text: strconv.Itoa(n)}
+				}
+			}
+			return []mobile.TabBarItem{
+				{Title: "Bots", Icon: "bubble.left.and.bubble.right.fill", SVG: lucide.Bot(), TestID: "tab-bots"},
+				{Title: "Projects", Icon: "folder.fill", SVG: lucide.Folder(), TestID: "tab-projects"},
+				{Title: locales.NavBoard(cx), Icon: "checklist", SVG: lucide.ListTodo(), Badge: boardBadge, TestID: "tab-board"},
+			}
+		},
+		Selected: s.nativeTabIndex,
+		OnChange: func(index int) {
+			if index < 0 || index >= len(routes) {
+				return
+			}
+			mobile.PlayHaptic(cx, mobile.HapticSelection)
+			if s.navigate != nil {
+				s.navigate(routes[index])
+			}
 		},
 	}
 }

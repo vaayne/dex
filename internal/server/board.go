@@ -35,12 +35,24 @@ type boardSnapshot struct {
 	tasks     []sqlc.ListWorkTasksRow
 }
 
-func (h *handler) GetBoardAttention(ctx context.Context, _ api.GetBoardAttentionRequestObject) (api.GetBoardAttentionResponseObject, error) {
+func (h *handler) GetBoardAttention(ctx context.Context, req api.GetBoardAttentionRequestObject) (api.GetBoardAttentionResponseObject, error) {
 	out, err := h.boardAttention(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return api.GetBoardAttention200JSONResponse(*out), nil
+	response := api.GetBoardAttention200JSONResponse(*out)
+	if req.Params.MainPreviews != nil && *req.Params.MainPreviews {
+		rows, err := h.Sessions.MainPreviews(ctx)
+		if err != nil {
+			return nil, err
+		}
+		previews := make([]api.MainPreview, 0, len(rows))
+		for _, row := range rows {
+			previews = append(previews, api.MainPreview{BotId: row.BotID, Text: row.Preview, At: row.MessageAt, Unread: row.Unread != 0})
+		}
+		response.MainPreviews = &previews
+	}
+	return response, nil
 }
 
 func (h *handler) boardAttention(ctx context.Context) (*api.BoardAttention, error) {

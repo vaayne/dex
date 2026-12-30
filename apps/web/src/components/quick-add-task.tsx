@@ -16,6 +16,7 @@ export function QuickAddTask({
   bots,
   selectionActive = false,
   withDialog = false,
+  header = false,
   onCreated,
 }: {
   projectId?: string;
@@ -23,6 +24,7 @@ export function QuickAddTask({
   bots: Bot[];
   selectionActive?: boolean;
   withDialog?: boolean;
+  header?: boolean;
   onCreated?: () => void;
 }) {
   const [title, setTitle] = useState("");
@@ -44,75 +46,83 @@ export function QuickAddTask({
 
   const canSubmit = Boolean(assigneeBotId && title.trim() && !create.isPending);
 
+  const triggerButton = (
+    <Button
+      ref={trigger}
+      type="button"
+      size="icon-sm"
+      variant="ghost"
+      aria-label="New task"
+      aria-haspopup="dialog"
+      className={header ? "size-11" : "-ml-2 shrink-0 max-sm:size-11 pointer-coarse:size-11"}
+      onClick={() => {
+        if (create.isPending) return;
+
+        create.reset();
+        setDialog(true);
+      }}
+    >
+      <Plus />
+    </Button>
+  );
+
   return (
     <div className="space-y-2">
-      <form
-        className="flex items-center gap-2 rounded-dex-field border border-input bg-popover shadow-input px-3 py-1.5 transition-[color,box-shadow,background-color,border-color] hover:border-ring/50 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30"
-        onSubmit={(event) => {
-          event.preventDefault();
+      {header ? (
+        triggerButton
+      ) : (
+        <form
+          className="flex items-center gap-2 rounded-dex-field border border-input bg-popover shadow-input px-3 py-1.5 transition-[color,box-shadow,background-color,border-color] hover:border-ring/50 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30"
+          onSubmit={(event) => {
+            event.preventDefault();
 
-          if (canSubmit) {
-            submit({ title: title.trim(), assigneeBotId, status: "ready" });
-          }
-        }}
-      >
-        {withDialog ? (
-          <Button
-            ref={trigger}
-            type="button"
-            size="icon-sm"
-            variant="ghost"
-            aria-label="New task"
-            aria-haspopup="dialog"
-            className="-ml-2 shrink-0 max-sm:size-11 pointer-coarse:size-11"
-            onClick={() => {
-              if (create.isPending) return;
-
-              create.reset();
-              setDialog(true);
-            }}
-          >
-            <Plus />
-          </Button>
-        ) : (
-          <Plus className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-        )}
-        <input
-          type="text"
-          aria-label="Task title"
-          placeholder="New task…"
-          value={title}
-          maxLength={160}
-          disabled={create.isPending}
-          onChange={(event) => setTitle(event.target.value)}
-          className="h-8 dex-touch-row dex-touch:min-h-dex-target min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground"
-        />
-        {bots.length > 1 ? (
-          <select
-            aria-label="Assignee Bot"
-            value={assigneeBotId}
+            if (canSubmit) {
+              submit({ title: title.trim(), assigneeBotId, status: "ready" });
+            }
+          }}
+        >
+          {withDialog ? (
+            triggerButton
+          ) : (
+            <Plus className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+          )}
+          <input
+            type="text"
+            aria-label="Task title"
+            placeholder="New task…"
+            value={title}
+            maxLength={160}
             disabled={create.isPending}
-            onChange={(event) => setSelected(event.target.value)}
-            className="h-8 dex-touch-row dex-touch:min-h-dex-target max-w-36 shrink-0 truncate rounded-dex-row border border-input bg-background px-2 text-xs text-muted-foreground transition-colors outline-none hover:border-ring/50 hover:text-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
-          >
-            {bots.map((choice) => (
-              <option key={choice.id} value={choice.id}>
-                {choice.name}
-              </option>
-            ))}
-          </select>
-        ) : null}
-        {title.trim() ? (
-          <Button
-            type="submit"
-            size="xs"
-            variant={selectionActive ? "default" : "accent"}
-            disabled={!canSubmit}
-          >
-            Add
-          </Button>
-        ) : null}
-      </form>
+            onChange={(event) => setTitle(event.target.value)}
+            className="h-8 dex-touch-row dex-touch:min-h-dex-target min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground"
+          />
+          {bots.length > 1 ? (
+            <select
+              aria-label="Assignee Bot"
+              value={assigneeBotId}
+              disabled={create.isPending}
+              onChange={(event) => setSelected(event.target.value)}
+              className="h-8 dex-touch-row dex-touch:min-h-dex-target max-w-36 shrink-0 truncate rounded-dex-row border border-input bg-background px-2 text-xs text-muted-foreground transition-colors outline-none hover:border-ring/50 hover:text-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+            >
+              {bots.map((choice) => (
+                <option key={choice.id} value={choice.id}>
+                  {choice.name}
+                </option>
+              ))}
+            </select>
+          ) : null}
+          {title.trim() ? (
+            <Button
+              type="submit"
+              size="xs"
+              variant={selectionActive ? "default" : "accent"}
+              disabled={!canSubmit}
+            >
+              Add
+            </Button>
+          ) : null}
+        </form>
+      )}
       {dialog ? (
         <NewTaskDialog
           bots={bots}

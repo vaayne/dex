@@ -29,6 +29,7 @@ import {
   nativeUpgradeURL,
   listenToThinShell,
   isNativeMobile,
+  supportsPhoneChats,
   postNativeHost,
   requestNativeSidebarToggle,
   sessionRoute,
@@ -41,6 +42,7 @@ import { putMainSessionDraft } from "../lib/session-draft";
 import { useInstructionDrafts } from "../lib/app-state";
 import { instructionsDirty } from "../lib/instructions";
 import { ShellContext } from "./page";
+import { ProjectNav } from "./project-nav";
 import { Sidebar, sidebarWidth } from "./sidebar";
 import { SearchDialog } from "./search-dialog";
 import { useSystemTheme } from "./theme";
@@ -212,15 +214,38 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   const router = useRouter();
   const location = useRouterState({ select: (s) => s.location });
   const { pathname: path, searchStr } = location;
-  const tabRoot = isMobileTabRoot(path);
+
+  const phoneHost = nativeNav.active && supportsPhoneChats();
+  const phoneChats = phone && phoneHost && (host.shell === "iphone" || host.shell === "androidPhone");
+
+  const tabRoot = isMobileTabRoot(path, phoneChats);
+  const [lastTab, setLastTab] = useState("/bots");
+  const [visitedProjects, setVisitedProjects] = useState(false);
+  const projectsOpen = phoneHost && /^\/projects\/?$/.test(path);
+
+  if (projectsOpen && !visitedProjects) setVisitedProjects(true);
+
+  const tabHref = path.replace(/\/$/, "") + (path.startsWith("/board") ? searchStr : "");
+
+  if (phoneChats && tabRoot && tabHref !== lastTab) setLastTab(tabHref);
+  const phoneRoot = phoneChats ? lastTab : undefined;
   const chat = /^\/b\/[^/]+(?:\/s\/\d+)?\/?$/.test(path);
+  // Filters and version changes must not replace the Artifacts entry point.
+  const [artifactSource, setArtifactSource] = useState<string>();
+
+  if (phoneHost && path !== "/artifacts") {
+    const source = chat || path === "/settings" ? location.href : undefined;
+
+    if (source !== artifactSource) setArtifactSource(source);
+  }
+
   const boardRoot = /^\/board\/?$/.test(path);
 
   const boardAttentionInWeb = boardRoot || (chat && !phone && (dockedBoard || !desktop));
   const navAttention = boardAttentionInWeb ? 0 : attentionCount;
 
   const taskReturn = path.startsWith("/board/") ? work.drawerReturn : null;
-  const parentHref = taskReturn ?? mobileParentRoute(path, searchStr);
+  const parentHref = taskReturn ?? mobileParentRoute(path, searchStr, phoneRoot, artifactSource);
 
   const clearDrawerAfterNavigation = useEffectEvent((href: string, taskDetail: boolean) => {
     if (work.drawerReturn && !taskDetail && href !== work.drawerReturn) {
@@ -493,10 +518,16 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   const shell = useMemo(() => {
     return {
       phone,
+      phoneTabs: phoneChats,
       boardBack: taskReturn ?? undefined,
       mobileBack:
         phone && !tabRoot
-          ? { href: parentHref, label: taskReturn ? "Back to Board" : mobileBackLabel(path, searchStr) }
+          ? {
+              href: parentHref,
+              label: taskReturn
+                ? "Back to Board"
+                : mobileBackLabel(path, searchStr, phoneRoot, artifactSource),
+            }
           : undefined,
       openSearch: () => changeSearch(true),
       sidebar: {
@@ -513,7 +544,10 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
     };
   }, [
     navAttention,
+    artifactSource,
     parentHref,
+    phoneRoot,
+    phoneChats,
     taskReturn,
     changeSearch,
     desktop,
@@ -634,7 +668,12 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
         <div className="flex min-w-0 flex-1 flex-col">
           <main id="main" tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 outline-none">
             <BotContext.Provider value={routeBot ?? lastBot ?? "default"}>
-              <Outlet />
+              {phoneHost && visitedProjects ? (
+                <div className={projectsOpen ? "flex min-w-0 flex-1" : "hidden"}>
+                  <ProjectNav phone />
+                </div>
+              ) : null}
+              {projectsOpen || (phoneChats && isMobileTabRoot(path)) ? null : <Outlet />}
             </BotContext.Provider>
           </main>
         </div>

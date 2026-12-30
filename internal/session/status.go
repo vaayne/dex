@@ -141,6 +141,10 @@ func (s *Service) LiveState(ctx context.Context, botID string, id int64) (LiveSt
 	return LiveState{ID: r.ID, ParentID: r.ParentID.Int64, ExecutionID: r.ExecutionID.Int64, Busy: r.Busy != 0, WaitsForOwner: r.QuestionStatus == "open"}, nil
 }
 
+func (s *Service) MainPreviews(ctx context.Context) ([]sqlc.ListMainPreviewsRow, error) {
+	return s.q.ListMainPreviews(ctx)
+}
+
 // BoardSessions returns activity for all Bots. BotID always identifies the owner.
 func (s *Service) BoardSessions(ctx context.Context) ([]Session, error) {
 	rows, err := s.q.ListBoardSessions(ctx)

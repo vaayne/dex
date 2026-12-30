@@ -2,8 +2,8 @@ import { getBoardAttentionOptions, listHeldEventsOptions } from "../api/generate
 import { sessionState } from "./sessions";
 import type { BoardAttention, BoardAttentionSession, HeldEvent } from "../api/generated/types.gen";
 
-export function boardAttentionOptions() {
-  const options = getBoardAttentionOptions();
+export function boardAttentionOptions(mainPreviews = false) {
+  const options = getBoardAttentionOptions(mainPreviews ? { query: { mainPreviews: true } } : undefined);
 
   return {
     ...options,

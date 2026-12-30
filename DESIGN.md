@@ -25,8 +25,7 @@ Designers, implementers, and reviewers must check each rule before approval.
 
 - [Web client contract](docs/dev/web.md) for routes, state, and host handshakes.
 - [Web UI rules](apps/web/AGENTS.md) for shadcn/Base UI and lint guards.
-- Native shell handshakes and mobile tabs (Bots, Board,
-  Integrations, Settings): [docs/dev/native-client.md](docs/dev/native-client.md)
+- Native shell handshakes and phone navigation: [docs/dev/native-client.md](docs/dev/native-client.md)
 - Interactive reference-only proposal (in-memory mock, not normative over
   shipped routes): [docs/design/prototype.html](docs/design/prototype.html)
 
@@ -155,7 +154,7 @@ Phones keep a single trailing `More (…)` trigger on Chat whose minimal menu
 holds only `Board` (opening the shared `SessionRail` bottom sheet, which owns
 `+` New task/session and `Back to Main`), `Settings` (accessible name
 `Bot settings`, with unsaved-draft dot and `Automations` inside Bot settings),
-`Artifacts` (sole phone navigation entry to `/artifacts`), and `Desktop` /
+`Artifacts` (also available from global Settings with phone tabs), and `Desktop` /
 `Hide desktop` (accessible name `Remote desktop` / `Hide remote desktop`) only
 when the effective Runner is online/available (including `local`) or already
 open. Phone `/bots` rows stay clean without per-row settings gears (desktop
@@ -345,7 +344,7 @@ behavior, never a second palette.
 | macOS native shell (title bar, menus, vibrancy, window)           | Apple HIG                                                            | NSGo and AppKit own window controls, drag areas, menus, and window material. Web owns workspace titles and controls.                                                                                                              |
 | iOS and iPadOS system UI (sheets, safe areas, Dynamic Type)       | Apple HIG                                                            | HIG interaction and accessibility requirements win over Web patterns; touch tier sizes come from tokens (44pt targets, 52pt rows).                                                                                                |
 | Android native shell (Back, dialogs, widgets, TalkBack)           | Material Design 3                                                    | Android owns system Back and hands it to Web when the bridge reports that Web can handle it.                                                                                                                                      |
-| Native WebView boundary                                           | Dex contracts (§6, native-client.md)                                 | One WebView per workspace. Web owns workspace navigation at every size. Native sends appearance, safe-area, keyboard, and Back signals.                                                                                           |
+| Native WebView boundary                                           | Dex contracts (§6, native-client.md)                                 | One WebView per workspace. Web owns routes. NSGo owns phone Bots and tabs when negotiated. Native sends appearance, safe-area, keyboard, and Back signals.                                                                        |
 | Conflict between sources                                          | Priority order                                                       | Platform interaction and accessibility requirements (HIG/Material/WCAG) beat upstream visual patterns, which beat Dex preferences. A Dex preference that overrides a platform requirement must be recorded below with its reason. |
 
 `DexShell/2` is the only supported native workspace protocol.
@@ -682,8 +681,8 @@ sets the order of the shell and workspace changes.
 
 - **Unified responsive shell:** Web and native use two width tiers based on
   window width only (never height or a separate tablet tier):
-  - **Phone** (below `640px` / `40rem`): No bottom tab bar on Web or native
-    iOS/Android. The `/bots` home screen acts as a full-screen mirror of the
+  - **Phone** (below `640px` / `40rem`): Only iOS and Android phones with DexPhoneChats/1 open native Bots at `/bots`. Show Bots, Projects, and Board in that order. Place Settings at the top left and the current create action at the top right. Keep macOS and tablet navigation unchanged at every width. Keep Chat and all details in the same WebView. Hide tabs for details, overlays, and the keyboard. Keep the list search and scroll position on Back. Mobile Web and older hosts have no bottom tabs.
+    On those hosts the `/bots` home screen acts as a full-screen mirror of the
     desktop sidebar: top-left global **Settings** (with provider-error dot),
     screen-centered **Dex** title, and top-right global **Search**; below it,
     the four shared Workspace shortcuts (**Board** with attention badge,
@@ -715,13 +714,12 @@ sets the order of the shell and workspace changes.
   The minimal `More` menu on phones keeps only `Board` (opening the shared
   `SessionRail` in a bottom sheet, which provides `+` New task/session and
   `Back to Main`), `Settings` (accessible name `Bot settings`, unsaved-draft
-  dot, and `Automations` inside Bot settings), `Artifacts` (kept as the sole
-  phone navigation entry to `/artifacts`), and `Desktop` / `Hide desktop`
+  dot, and `Automations` inside Bot settings), `Artifacts`, and `Desktop` / `Hide desktop`
   (accessible name `Remote desktop` / `Hide remote desktop`) only when the
   effective Runner is online/available (including `local`) or already open to
   hide. Phone `/bots` rows stay free of per-row settings gear buttons (desktop
   `/bots` keeps its settings gear). Desktop keeps its original
-  `PanelRight` / `Board` header toggle with no `More` menu. On phones, the
+  `PanelRight` / `Board` header toggle with no `More` menu. On mobile Web and older hosts, the
   `/bots` home screen omits any bottom tab bar: global `Settings` (with
   provider-error dot) sits top-left, `Dex` is centered across the screen, and
   global `Search` (matching Bot names, models, providers, and workspace pages)
@@ -766,7 +764,7 @@ sets the order of the shell and workspace changes.
   Bot names in the sidebar, Bots list, Chat header, Board rows, and Task Detail.
 - **Bots.** On desktop, keep an inline client-side `Search bots` filter over
   `name`, `modelId`, and `provider` above the single-column list with status
-  and per-row settings gear. On phones, `/bots` is the full-screen home screen
+  and per-row settings gear. On mobile Web and older hosts, `/bots` is the full-screen home screen
   with top-left global `Settings`, centered `Dex` title, top-right `Search`,
   four shared Workspace entries (`Board`, `Artifacts`, `Automations`,
   `Integrations`), and a `Bots` section (`+` `New bot`) using a centered
@@ -820,7 +818,7 @@ sets the order of the shell and workspace changes.
   button whose minimal menu holds only `Board` (opening the shared
   `SessionRail` bottom sheet for `+` New task/session and `Back to Main`),
   `Settings` (accessible name `Bot settings`, with unsaved-draft dot and
-  `Automations` inside), `Artifacts` (sole phone entry to `/artifacts`), and
+  `Automations` inside), `Artifacts`, and
   `Desktop` / `Hide desktop` (accessible name `Remote desktop` /
   `Hide remote desktop`) only when the effective Runner is online/available
   (including `local`) or already open. Phone `/bots` rows omit per-row settings
@@ -995,6 +993,6 @@ The four Stitch color roles are `dark.background`, `dark.card`, `orange-solid`, 
 
 The shared product kernel owns product state and stable Action IDs. The platform Shell owns OS chrome, Back dispatch, overlays, and host capabilities. Business components consume capabilities and contracts. They do not branch on platform names.
 
-Web owns workspace routing, tabs, and the sidebar in browsers and native clients. Native supplies safe-area geometry. Android owns system Back. macOS owns window controls, menu commands, and external URL handling. Use the existing `dexHost` bridge for host operations. Show the user why an action is unavailable.
+Web owns routes. NSGo owns the negotiated phone tabs and wide native sidebar. Native supplies safe-area geometry. Android owns system Back. macOS owns window controls, menu commands, and external URL handling. Use the existing `dexHost` bridge for host operations. Show the user why an action is unavailable.
 
 Back closes an open overlay first. If no overlay is open, Web opens the parent route. The [bridge fixture](docs/fixtures/host-bridge.json) records the current message samples. Keep platform WebView operations and legacy messages separate from the thin shell dispatcher.

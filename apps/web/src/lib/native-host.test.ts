@@ -9,6 +9,7 @@ import {
   listenToThinShell,
   requestNativeSidebarToggle,
   supportsNativeNav,
+  supportsPhoneChats,
   useNativeKeyboardHeight,
   useNativeNav,
   isLocalNativeWorkspace,
@@ -515,6 +516,16 @@ test("the thin shell reads keyboard and optional title bar measurements until th
   expect(keyboard()).toBe("<span>0</span>");
   expect(styles.size).toBe(0);
   expect(dataset.macosTitlebar).toBeUndefined();
+});
+
+test("only native mobile hosts can negotiate phone Chats", () => {
+  const tokens = "DexWorkspace/1 DexShell/2 DexNativeNav/1 DexPhoneChats/1";
+
+  expect(supportsPhoneChats(`${tokens} DexPlatform/macOS`)).toBe(false);
+  expect(supportsPhoneChats(tokens)).toBe(false);
+  expect(supportsPhoneChats(`${tokens} DexPlatform/iOS`)).toBe(true);
+  expect(supportsPhoneChats(`${tokens} DexPlatform/Android`)).toBe(true);
+  expect(supportsPhoneChats("DexWorkspace/1 DexShell/2 DexPlatform/iOS DexNativeNav/1")).toBe(false);
 });
 
 test("supportsNativeNav requires both DexShell/2 and DexNativeNav/1 and reports ready flag", async () => {

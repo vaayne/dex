@@ -63,3 +63,25 @@ func TestUserFallsBackWhenUploadedBotAvatarIsOversized(t *testing.T) {
 		t.Fatalf("oversized fetch = %d bytes, err %v", len(data), err)
 	}
 }
+
+func TestMainPreviewsRequireOptIn(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("mainPreviews") == "true" {
+			_, _ = w.Write([]byte(`{"mainPreviews":[{"botId":"default","unread":true}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(server.Close)
+	client := &workspaceClient{origin: server.URL}
+	for _, enabled := range []bool{false, true, false} {
+		board, err := client.GetBoardAttention(t.Context(), enabled)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (board.MainPreviews != nil) != enabled {
+			t.Fatalf("mainPreviews=%t: %+v", enabled, board)
+		}
+	}
+}

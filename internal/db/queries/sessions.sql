@@ -192,3 +192,23 @@ WHERE sessions.id = versions.id AND sessions.bot_id = versions.bot_id
   AND NOT EXISTS (SELECT 1 FROM submissions d WHERE d.session_id = sessions.id AND d.source = 'dream')
   AND sessions.seen_at < min(versions.seen_at, @now,
     coalesce((SELECT max(s.settled_at) FROM submissions s WHERE s.session_id = sessions.id), 0));
+
+-- name: ListMainPreviews :many
+-- Compare the last input with the last reply. A queued input can precede
+-- the reply to an earlier turn. Never expose wake, task or tool payloads.
+SELECT c.bot_id,
+    CAST(coalesce(a.settled_at, 0) > c.seen_at AS INTEGER) AS unread,
+    CAST(substr(CASE WHEN a.settled_at >= u.created_at THEN a.answer ELSE u.content END, 1, 160) AS TEXT) AS preview,
+    CAST(max(u.created_at, coalesce(a.settled_at, 0)) AS INTEGER) AS message_at
+FROM sessions c
+JOIN bots b ON b.id = c.bot_id
+JOIN submissions u ON u.rowid = (
+    SELECT x.rowid FROM submissions x WHERE x.session_id = c.id AND x.source = 'user' AND x.reason IS NOT 'withdrawn'
+    ORDER BY x.created_at DESC, x.rowid DESC LIMIT 1
+)
+LEFT JOIN submissions a ON a.rowid = (
+    SELECT x.rowid FROM submissions x WHERE x.session_id = c.id AND x.status <> 'pending'
+        AND x.source = 'user' AND trim(x.answer) <> ''
+    ORDER BY x.settled_at DESC, x.rowid DESC LIMIT 1
+)
+WHERE c.channel_key = 'main';

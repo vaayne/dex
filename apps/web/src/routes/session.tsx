@@ -86,7 +86,7 @@ import {
 import type { SlashCommand } from "../components/slash-commands";
 import { ModelPicker } from "../components/model-picker";
 import { Failure, Loading } from "../components/feedback";
-import { InsetCard, MainPane, Note } from "../components/page";
+import { InsetCard, MainPane, Note, ShellContext } from "../components/page";
 import { ScrollFadeOverlay, useScrollFade } from "../components/scroll-fade";
 import { Button } from "../components/ui/button";
 import { cn, newId } from "../lib/utils";
@@ -207,7 +207,8 @@ function Session({
   const isAutomation = confirmedSession?.channel === "automation";
   const eventSession = readOnly || isEventSession(confirmedSession);
 
-  useMarkSeen(botId, sessionId, !eventSession);
+  const phoneMain = !!useContext(ShellContext).phoneTabs && (main || confirmedSession?.main === true);
+  useMarkSeen(botId, sessionId, !eventSession && (!phoneMain || visible), phoneMain);
 
   const refetchSession = session.refetch;
 

@@ -2,19 +2,21 @@ import {
   createContext,
   useContext,
   useId,
+  useRef,
   type ComponentPropsWithRef,
   type ReactNode,
   type Ref,
 } from "react";
 import { Link } from "@tanstack/react-router";
-import { ArrowLeft, PanelLeft } from "lucide-react";
+import { ArrowLeft, PanelLeft, Settings } from "lucide-react";
 import { cn } from "../lib/utils";
-import { playHaptic } from "../lib/native-host";
+import { closeTopNativeOverlay, playHaptic, useNativeOverlayCount } from "../lib/native-host";
 import { useShortcutHints } from "../lib/shortcut-hints";
 import { ShortcutBadge } from "./shortcut-badge";
 
 export const ShellContext = createContext<{
   phone?: boolean;
+  phoneTabs?: boolean;
   mobileBack?: { href: string; label: string };
   boardBack?: string;
   openSearch: () => void;
@@ -104,9 +106,22 @@ function PageHeader({
 }
 
 export function MobileBackLink() {
-  const { phone, mobileBack } = useContext(ShellContext);
+  const layers = useNativeOverlayCount();
+  const pressedLayers = useRef(0);
+  const { phone, phoneTabs, mobileBack } = useContext(ShellContext);
 
   if (!phone) return null;
+
+  if (!mobileBack && phoneTabs)
+    return (
+      <Link
+        to="/settings"
+        aria-label="Settings"
+        className="flex size-11 items-center justify-center rounded-dex-field hover:bg-accent"
+      >
+        <Settings className="size-5" aria-hidden />
+      </Link>
+    );
 
   if (!mobileBack) return <span aria-hidden className="w-11 shrink-0 sm:hidden" />;
 
@@ -117,7 +132,18 @@ export function MobileBackLink() {
       to={parent}
       search={Object.fromEntries(new URLSearchParams(query))}
       aria-label={mobileBack.label}
-      onClick={() => playHaptic("selection")}
+      onPointerDown={() => {
+        pressedLayers.current = layers;
+      }}
+      onClick={(event) => {
+        playHaptic("selection");
+
+        // An outside press can dismiss a popover before the link receives its click.
+        const dismissed = event.detail > 0 && pressedLayers.current > layers;
+        pressedLayers.current = 0;
+
+        if (phoneTabs && (dismissed || closeTopNativeOverlay())) event.preventDefault();
+      }}
       className="flex size-11 shrink-0 items-center justify-center rounded-dex-field text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring sm:hidden"
     >
       <ArrowLeft className="size-5" aria-hidden />
