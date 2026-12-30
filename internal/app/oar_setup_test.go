@@ -111,7 +111,7 @@ rl.on("line", (line) => {
 		}
 	}
 	owner := map[string]string{"Authorization": "Bearer " + token}
-	if res := d.request(t, http.MethodPost, setup, `{"runnerId":"local","action":"uninstall","runtimeId":"codex"}`, owner); res.StatusCode != http.StatusBadRequest {
+	if res := d.request(t, http.MethodPost, setup, `{"runnerId":"local","action":"__invalid__","runtimeId":"codex"}`, owner); res.StatusCode != http.StatusBadRequest {
 		t.Errorf("Unsupported setup action: got %d, want 400", res.StatusCode)
 	}
 	post := func(path, body string) *http.Response {
