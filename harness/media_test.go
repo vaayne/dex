@@ -148,7 +148,7 @@ func TestMediaInterruption(t *testing.T) {
 			var calls atomic.Int32
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if calls.Add(1) != 1 {
-					w.WriteHeader(500)
+					w.WriteHeader(http.StatusInternalServerError)
 					return
 				}
 				_, _ = io.Copy(io.Discard, r.Body)
@@ -214,7 +214,7 @@ func TestMediaInterruption(t *testing.T) {
 
 func TestMediaBoundaries(t *testing.T) {
 	var calls atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		switch calls.Add(1) {
 		case 1:
 			fmt.Fprint(w, `{"text":"ok","usage":{"total_tokens":0}}`)
@@ -225,7 +225,7 @@ func TestMediaBoundaries(t *testing.T) {
 		case 4:
 			fmt.Fprint(w, "private malformed response")
 		case 5:
-			w.WriteHeader(503)
+			w.WriteHeader(http.StatusServiceUnavailable)
 			fmt.Fprint(w, "private error")
 		default:
 			t.Error("unexpected retry")

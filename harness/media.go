@@ -31,11 +31,13 @@ func (h *harness) resolveMedia(ctx context.Context, task durable.RawTask, ref du
 	p, ok := h.options.ResolveMedia(ctx, task.ConversationID, task.ID, ref, in.Operation)
 	op := p.ModelConfigs[ref.ModelID].Operation
 	image := in.Operation == ai.ImageGeneration || in.Operation == ai.ImageEdit
-	if !ok || p.ID != ref.Provider || !slices.Contains(p.Models, ref.ModelID) || (op != in.Operation && !(image && op == ai.ImageGenerationAndEdit)) {
+	if !ok || p.ID != ref.Provider || !slices.Contains(p.Models, ref.ModelID) || (op != in.Operation && (!image || op != ai.ImageGenerationAndEdit)) {
 		return ai.ProviderConfig{}, ErrMediaDenied
 	}
 	valid := false
 	switch in.Operation {
+	case ai.ImageGenerationAndEdit:
+		return ai.ProviderConfig{}, ErrMediaDenied
 	case ai.ImageGeneration, ai.ImageEdit:
 		valid = (in.Operation == ai.ImageEdit) == (len(in.Data) > 0) && len(in.Data) <= 16<<20 && len(in.Text) <= 128000 && in.Voice == "" && in.Language == ""
 	case ai.Transcription:
@@ -60,6 +62,8 @@ func (h *harness) Media(ctx context.Context, ref durable.ModelRef, in durable.Me
 
 func requestMedia(ctx context.Context, p ai.ProviderConfig, id string, in durable.MediaInput) (out durable.MediaResult, err error) {
 	switch in.Operation {
+	case ai.ImageGenerationAndEdit:
+		return out, ErrMediaDenied
 	case ai.ImageGeneration:
 		out.Image, err = p.GenerateImage(ctx, id, in.Text)
 	case ai.ImageEdit:

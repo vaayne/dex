@@ -54,13 +54,13 @@ func run() error {
 		case "/images/edits":
 			f, _, err := r.FormFile("image")
 			if err != nil {
-				w.WriteHeader(400)
+				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
 			defer f.Close()
 			data, err := io.ReadAll(f)
 			if err != nil || !bytes.Equal(data, sample.Bytes()) {
-				w.WriteHeader(400)
+				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
 			fallthrough
@@ -71,12 +71,12 @@ func run() error {
 		case "/audio/speech":
 			body, err := io.ReadAll(r.Body)
 			if err != nil || !bytes.Contains(body, []byte(`"input":"hello"`)) {
-				w.WriteHeader(400)
+				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
-			io.WriteString(w, wav)
+			_, _ = io.WriteString(w, wav)
 		default:
-			w.WriteHeader(404)
+			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
 	defer srv.Close()
