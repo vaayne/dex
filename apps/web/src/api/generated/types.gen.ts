@@ -4,6 +4,14 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
 
+export type ToolModel = {
+    slot: string;
+    provider: string;
+    modelId: string;
+    operations: Array<string>;
+    selected: boolean;
+};
+
 /**
  * An external object linked to the Task, such as a GitHub PR. The source that owns the namespace gives the meaning of type and key.
  *
@@ -5422,6 +5430,67 @@ export type GetProviderQuotaResponses = {
 };
 
 export type GetProviderQuotaResponse = GetProviderQuotaResponses[keyof GetProviderQuotaResponses];
+
+export type GetToolModelsData = {
+    body?: never;
+    path: {
+        botId: string;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/tool-models';
+};
+
+export type GetToolModelsErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type GetToolModelsError = GetToolModelsErrors[keyof GetToolModelsErrors];
+
+export type GetToolModelsResponses = {
+    /**
+     * Saved bindings and available models for this Bot.
+     */
+    200: Array<ToolModel>;
+};
+
+export type GetToolModelsResponse = GetToolModelsResponses[keyof GetToolModelsResponses];
+
+export type SetToolModelData = {
+    /**
+     * Clear one binding with empty provider and model IDs.
+     */
+    body: {
+        slot: string;
+        provider: string;
+        modelId: string;
+    };
+    path: {
+        botId: string;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/tool-models';
+};
+
+export type SetToolModelErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type SetToolModelError = SetToolModelErrors[keyof SetToolModelErrors];
+
+export type SetToolModelResponses = {
+    /**
+     * Saved the selected binding.
+     */
+    204: void;
+};
+
+export type SetToolModelResponse = SetToolModelResponses[keyof SetToolModelResponses];
 
 export type GetChannelsData = {
     body?: never;

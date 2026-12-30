@@ -1393,6 +1393,39 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/bots/{botId}/tool-models:
+    parameters:
+      - $ref: "#/components/parameters/BotId"
+    get:
+      operationId: getToolModels
+      responses:
+        "200":
+          description: Saved bindings and available models for this Bot.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ToolModel" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: setToolModel
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [slot, provider, modelId]
+              properties:
+                slot: { type: string }
+                provider: { type: string }
+                modelId: { type: string }
+              description: Clear one binding with empty provider and model IDs.
+      responses:
+        "204":
+          description: Saved the selected binding.
+        default: { $ref: "#/components/responses/Error" }
+
   /api/bots/{botId}/channels:
     parameters:
       - $ref: "#/components/parameters/BotId"
@@ -3880,6 +3913,15 @@ components:
           schema: { type: string, format: binary }
 
   schemas:
+    ToolModel:
+      type: object
+      required: [slot, provider, modelId, operations, selected]
+      properties:
+        slot: { type: string }
+        provider: { type: string }
+        modelId: { type: string }
+        operations: { type: array, items: { type: string } }
+        selected: { type: boolean }
     TaskLink:
       type: object
       description: >

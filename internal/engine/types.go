@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/vault"
 )
@@ -129,6 +130,9 @@ func (o Outcome) Equal(other Outcome) bool {
 }
 
 type Config struct {
+	ResolveToolModel func(ctx context.Context, botID, operation string) (providerID, modelID, revision string, err error)
+	ToolProvider     func(ctx context.Context, botID, operation, revision string) (ai.ProviderConfig, error)
+
 	MCPServers *MCPStore
 	// BotExists prevents a stale native reference from reopening deleted Bot state.
 	BotExists func(context.Context, string) (bool, error)
