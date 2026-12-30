@@ -102,6 +102,10 @@ func (c *Catalog) ModelsByProvider() map[string]map[string]CatalogModel {
 func cloneCatalogModels(src map[string]CatalogModel) map[string]CatalogModel {
 	models := maps.Clone(src)
 	for id, m := range models {
+		if m.Operation != "" {
+			delete(models, id)
+			continue
+		}
 		models[id] = m.clone()
 	}
 	return models
@@ -134,7 +138,7 @@ func (c *Catalog) Model(provider, id string) (*Model, bool) {
 
 // LookupKnownModel finds an unbound template by canonical ID or unambiguous alias.
 func (c *Catalog) LookupKnownModel(id string) (CatalogModel, bool) {
-	spec, ok := c.lookupKnownModel(id)
+	spec, ok := c.snapshot().lookupKnownModel(id)
 	return spec.clone(), ok
 }
 
@@ -152,7 +156,10 @@ func hasUnknownTag(s string) bool {
 	return found && !slices.Contains(safeRoutingSuffixes, ":"+tag)
 }
 
-func (c *Catalog) lookupKnownModel(rawID string) (CatalogModel, bool) {
+func (snap *modelsDevSnapshot) lookupKnownModel(rawID string) (CatalogModel, bool) {
+	if snap == nil {
+		return CatalogModel{}, false
+	}
 	id := strings.ToLower(strings.TrimSpace(rawID))
 	bare := id
 	if _, after, ok := strings.CutLast(id, "/"); ok {
@@ -194,14 +201,8 @@ func (c *Catalog) lookupKnownModel(rawID string) (CatalogModel, bool) {
 		}
 	}
 
-	var mdIndex *specIndex
-	if c != nil {
-		if snap := c.snap.Load(); snap != nil {
-			mdIndex = snap.index
-		}
-	}
 	for _, candidate := range candidates {
-		if spec, ok := mdIndex.lookup(candidate); ok {
+		if spec, ok := snap.index.lookup(candidate); ok {
 			return spec, true
 		}
 	}
@@ -219,16 +220,19 @@ type ModelOptions struct {
 }
 
 // ResolveModel applies explicit capabilities over discovery, catalog metadata and defaults.
+// A dedicated operation has no chat model and returns nil, false.
 // The bool reports whether discovery or the catalog supplied capabilities.
 func (c *Catalog) ResolveModel(id string, p ModelOptions) (*Model, bool) {
+	return c.snapshot().resolve(id, p)
+}
+
+func (snap *modelsDevSnapshot) resolve(id string, p ModelOptions) (*Model, bool) {
 	var spec CatalogModel
 	var known bool
 	if p.DirectoryID == "" {
-		spec, known = c.lookupKnownModel(id)
-	} else if c != nil {
-		if snap := c.snap.Load(); snap != nil {
-			spec, known = snap.byProvider[p.DirectoryID][id]
-		}
+		spec, known = snap.lookupKnownModel(id)
+	} else if snap != nil {
+		spec, known = snap.byProvider[p.DirectoryID][id]
 	}
 	return resolveModel(id, p, spec, known)
 }
@@ -313,6 +317,9 @@ func (m *Model) applyCompletionDefaults(known, bound bool) {
 }
 
 func resolveModel(id string, p ModelOptions, spec CatalogModel, known bool) (*Model, bool) {
+	if spec.Operation != "" || (p.Override != nil && p.Override.Operation != "") {
+		return nil, false
+	}
 	if p.APIMode == APIAuto && p.LegacyRoute == "" {
 		p.API, p.BaseURL = automaticRoute(p.DirectoryID, id, p.API, p.BaseURL)
 	}
@@ -436,6 +443,15 @@ func (c *Catalog) SearchModelTemplates(query string, limit int) []ModelTemplate 
 
 // ValidateModelConfig checks a user-supplied custom model configuration.
 func ValidateModelConfig(cfg ModelConfig) error {
+	if cfg.Operation != "" {
+		if cfg.Operation != Transcription && cfg.Operation != SpeechSynthesis {
+			return fmt.Errorf("unsupported model operation")
+		}
+		if cfg.ContextWindow != 0 || cfg.MaxOutputTokens != 0 || cfg.Reasoning || len(cfg.Input) != 0 {
+			return fmt.Errorf("audio operations cannot override chat capabilities")
+		}
+		return nil
+	}
 	if cfg.ContextWindow < 1 || cfg.ContextWindow > 2147483647 || cfg.MaxOutputTokens < 1 || cfg.MaxOutputTokens > 2147483647 {
 		return fmt.Errorf("context window and max output tokens must be between 1 and 2147483647")
 	}

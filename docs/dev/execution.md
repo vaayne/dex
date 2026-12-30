@@ -106,7 +106,36 @@ work can run.
 
 ## Provider conversion
 
-The three HTTP APIs in `harness/ai` use RelayKit v0.3.9. The harness maps
+### Audio operations
+
+Use `ai.ProviderConfig` with an OpenAI Completions or Responses connection.
+Confirm endpoint support and permission to send the content before the call.
+Declare each wire model ID in `ModelConfigs` with `Operation: ai.Transcription`
+or `Operation: ai.SpeechSynthesis`. These entries stay out of chat registration.
+For directory discovery, set `CatalogOptions.SourceURL` to
+`https://models.dev/api.json?type=all` and use a separate cache path.
+Call `SyncIfStale`, then select entries from `catalog.AudioModels(directoryID)`.
+The default chat feed can omit dedicated models. A dedicated entry must have a
+matching type and input and output modalities. The models.dev chat flags `AudioInput` and `AudioOutput` describe upstream
+modalities only. Older snapshots can omit both flags. A model name or a chat
+modality cannot enable a file upload.
+
+`Transcribe` sends multipart data to `/audio/transcriptions`. Set the file name
+and reader in `TranscriptionInput`. The language is optional. The default
+upload limit is 20 MiB. The JSON reply limit is the smaller of 64 KiB and the
+upload limit. `Synthesize` sends up to 4096 characters and a voice ID of up to
+256 bytes to `/audio/speech`. It accepts PCM WAV files with explicit chunk
+sizes up to 32 MiB. Use a context deadline for both calls. The client rejects
+redirects and sends no automatic retries. If `errors.Is(err, ai.ErrAudioOutcomeUnknown)`
+is true, the provider may have processed the request.
+
+Run the [local example](../../harness/ai/audio_test.go) with
+`mise exec -- go test ./harness/ai -run ExampleProviderConfig_Transcribe`.
+It uses an isolated HTTP server and a single PCM sample.
+
+### Chat conversion
+
+The three chat HTTP APIs in `harness/ai` use RelayKit v0.3.9. The harness maps
 the transcript to a Responses request once. This input supports call IDs
 and image tool results. RelayKit selects Chat Completions, Responses, or
 Anthropic Messages with `ConvertRequest`. The harness supplies model limits,

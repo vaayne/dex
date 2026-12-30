@@ -27,7 +27,7 @@ const (
 	DefaultCustomReasoning = true
 
 	DefaultModelsDevURL    = "https://models.dev/api.json"
-	modelsDevCacheVersion  = 3
+	modelsDevCacheVersion  = 4
 	modelsDevTTL           = 24 * time.Hour
 	modelsDevMaxBytes      = 16 << 20
 	modelsDevFetchTimeout  = 15 * time.Second
@@ -36,6 +36,7 @@ const (
 
 // ModelConfig stores user-configured capability overrides for one custom HTTP model.
 type ModelConfig struct {
+	Operation       Operation            `json:"operation,omitempty"`
 	ContextWindow   int                  `json:"contextWindow"`
 	MaxOutputTokens int                  `json:"maxOutputTokens"`
 	Reasoning       bool                 `json:"reasoning"`
@@ -63,6 +64,10 @@ type UpstreamModel struct {
 
 // CatalogModel describes a wire model ID and its canonical template ID.
 type CatalogModel struct {
+	Operation Operation `json:"operation,omitempty"`
+	// Directory declarations describe the upstream chat model. They do not enable audio endpoints.
+	AudioInput       bool                 `json:"audioInput,omitzero"`
+	AudioOutput      bool                 `json:"audioOutput,omitzero"`
 	Provider         string               `json:"provider,omitzero"`
 	ModelID          string               `json:"modelId,omitzero"`
 	Rank             int                  `json:"rank,omitzero"`
@@ -214,16 +219,27 @@ func NewCatalog(o CatalogOptions) *Catalog {
 	return s
 }
 
+func (s *Catalog) snapshot() *modelsDevSnapshot {
+	if s == nil {
+		return nil
+	}
+	return s.snap.Load()
+}
+
 func (s *Catalog) storeSnapshot(file modelsDevCacheFile) {
 	// Keep the wire ID for built-ins. Only custom model templates share canonical IDs.
 	snap := &modelsDevSnapshot{providers: file.Providers, models: file.Models, byProvider: make(map[string]map[string]CatalogModel), fetchedAt: time.UnixMilli(file.FetchedAt), etag: file.ETag}
 	templates := make(map[string]CatalogModel)
 	for _, m := range file.Models {
+		// Keep dedicated wire IDs so an explicit selection cannot fall back to custom chat.
 		if m.Provider != "" && m.ModelID != "" {
 			if snap.byProvider[m.Provider] == nil {
 				snap.byProvider[m.Provider] = make(map[string]CatalogModel)
 			}
 			snap.byProvider[m.Provider][m.ModelID] = m
+		}
+		if m.Operation != "" {
+			continue
 		}
 		key := strings.ToLower(m.ID)
 		if prev, ok := templates[key]; !ok || m.Rank > prev.Rank {
@@ -349,11 +365,23 @@ func parseModelsDevRaw(raw []byte) (modelsDevCacheFile, error) {
 			ID: pk, Name: cmp.Or(pv.Name, pk), BaseURL: pv.BaseURL, Package: pv.Package, Env: pv.Env,
 		})
 		for mk, mv := range pv.Models {
-			if (len(mv.Modalities.Output) > 0 && !slices.Contains(mv.Modalities.Output, "text")) || (mv.Type != "" && mv.Type != "chat") || mv.Limit.Context <= 0 || mv.Limit.Context > 100_000_000 {
-				continue
-			}
 			modelID := cmp.Or(strings.TrimSpace(mv.ID), strings.TrimSpace(mk))
 			if modelID == "" {
+				continue
+			}
+			op := Operation(mv.Type)
+			if op == Transcription || op == SpeechSynthesis {
+				input, output := op.Modalities()
+				if slices.Contains(mv.Modalities.Input, input) && slices.Contains(mv.Modalities.Output, output) {
+					out = append(out, CatalogModel{Provider: pk, ModelID: modelID, Operation: op, ID: cmp.Or(mv.CanonicalModelID, pk+"/"+modelID), Name: cmp.Or(mv.Name, modelID)})
+				}
+				continue
+			}
+			// A dedicated audio input cannot carry a chat prompt.
+			if slices.Contains(mv.Modalities.Input, "audio") && !slices.Contains(mv.Modalities.Input, "text") {
+				continue
+			}
+			if (len(mv.Modalities.Output) > 0 && !slices.Contains(mv.Modalities.Output, "text")) || (mv.Type != "" && mv.Type != "chat") || mv.Limit.Context <= 0 || mv.Limit.Context > 100_000_000 {
 				continue
 			}
 			key := strings.TrimSpace(mv.CanonicalModelID)
@@ -376,6 +404,7 @@ func parseModelsDevRaw(raw []byte) (modelsDevCacheFile, error) {
 			}
 			spec := CatalogModel{Provider: pk, ModelID: modelID, Rank: rank, ToolCall: mv.ToolCall,
 				ID: key, Name: cmp.Or(strings.TrimSpace(mv.Name), modelID), ContextWindow: mv.Limit.Context, MaxOutputTokens: maxOut,
+				AudioInput: slices.Contains(mv.Modalities.Input, "audio"), AudioOutput: slices.Contains(mv.Modalities.Output, "audio"),
 				Reasoning: mv.Reasoning, Input: normalizeInputModalities(mv.Modalities.Input)}
 			if mv.Reasoning {
 				for _, opt := range mv.ReasoningOptions {
@@ -430,7 +459,7 @@ func (s *Catalog) SyncIfStale(ctx context.Context) bool {
 	defer resp.Body.Close()
 
 	now := time.Now().UnixMilli()
-	if resp.StatusCode == http.StatusNotModified && prev != nil && len(prev.providers) > 0 {
+	if resp.StatusCode == http.StatusNotModified && prev != nil && req.Header.Get("If-None-Match") != "" {
 		file := modelsDevCacheFile{Version: modelsDevCacheVersion, ETag: cmp.Or(resp.Header.Get("ETag"), prev.etag), FetchedAt: now, Models: prev.models, Providers: prev.providers}
 		if err := s.saveDisk(file); err == nil {
 			s.storeSnapshot(file)

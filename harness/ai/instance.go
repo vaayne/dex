@@ -19,26 +19,27 @@ func (c *Catalog) Provider(p ProviderConfig) *ModelsProvider {
 		Route: strings.Join([]string{p.DirectoryID, p.LegacyRoute, p.APIMode, p.Connection.Region, p.Connection.AccessKeyID}, "\x00"),
 		Auth:  p.auth,
 	}
+	// A refresh between enumeration and resolution could turn a removed audio ID into custom chat.
+	snap := c.snapshot()
 	ids := p.Models
-	if len(ids) == 0 && p.DirectoryID != "" && c != nil {
-		if snap := c.snap.Load(); snap != nil {
-			ids = slices.Sorted(maps.Keys(snap.byProvider[p.DirectoryID]))
-		}
+	if len(ids) == 0 && p.DirectoryID != "" && snap != nil {
+		ids = slices.Sorted(maps.Keys(snap.byProvider[p.DirectoryID]))
 	}
 	for _, id := range ids {
-		m, _ := c.instanceModel(p, id, nil)
-		opts.Models = append(opts.Models, m)
+		if m, _ := snap.instanceModel(p, id, nil); m != nil {
+			opts.Models = append(opts.Models, m)
+		}
 	}
 	return CreateProvider(opts)
 }
 
-func (c *Catalog) instanceModel(p ProviderConfig, id string, upstream *UpstreamModel) (*Model, bool) {
+func (snap *modelsDevSnapshot) instanceModel(p ProviderConfig, id string, upstream *UpstreamModel) (*Model, bool) {
 	opts := ModelOptions{ProviderID: p.ID, DirectoryID: p.DirectoryID, LegacyRoute: p.LegacyRoute,
 		APIMode: p.APIMode, API: p.API, BaseURL: p.BaseURL, Deployment: p.Connection.Deployment, APIVersion: p.Connection.APIVersion, Upstream: upstream}
 	if cfg, ok := p.ModelConfigs[id]; ok {
 		opts.Override = &cfg
 	}
-	return c.ResolveModel(id, opts)
+	return snap.resolve(id, opts)
 }
 
 // Discover returns endpoint models and whether the corresponding capabilities were matched.
@@ -103,6 +104,7 @@ func (c *Catalog) Discover(ctx context.Context, p ProviderConfig) ([]*Model, []b
 	}
 	out := make([]*Model, 0, len(*list.Data))
 	matched := make([]bool, 0, len(*list.Data))
+	snap := c.snapshot()
 	for _, entry := range *list.Data {
 		if entry.ID == nil {
 			return nil, nil, fmt.Errorf("model discovery entry has no id")
@@ -113,7 +115,10 @@ func (c *Catalog) Discover(ctx context.Context, p ProviderConfig) ([]*Model, []b
 				Name: entry.Name, ContextWindow: entry.Window, MaxOutputTokens: entry.Tokens, Reasoning: entry.Reasoning,
 			}
 		}
-		m, ok := c.instanceModel(p, *entry.ID, meta)
+		m, ok := snap.instanceModel(p, *entry.ID, meta)
+		if m == nil {
+			continue
+		}
 		out = append(out, m)
 		matched = append(matched, ok)
 	}
