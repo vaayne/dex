@@ -142,6 +142,19 @@ func GenerateImages(ctx context.Context, model, params ai.JSONObject, api durabl
 	return durable.ToolExecutionResult{HasStructuredOutput: true, StructuredOutput: ai.JSONObject{"receipt": result.Receipt, "provider": provider, "model": id}}, nil
 }
 
+// A script can suspend after it receives an image. Recheck before publishing
+// its return value or committing any store writes.
+func (i *invocation) checkImages(ctx context.Context, restored bool) error {
+	for _, entry := range i.journal.Entries {
+		if entry.Detail != nil && entry.Detail.Name == imageGlobal && entry.Outcome != nil {
+			if _, err := i.imageOutcome(ctx, *entry.Outcome, restored || entry.ID <= i.priorCalls); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // A completed child and a completed journal entry must pass the same check.
 // Legacy inline results have no trusted binding to a media step.
 func (i *invocation) imageOutcome(ctx context.Context, out Outcome, replay bool) (Outcome, error) {

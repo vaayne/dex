@@ -125,12 +125,8 @@ func (i *invocation) execute(ctx context.Context, input ToolInput) (durable.Tool
 
 	i.priorCalls = len(i.journal.Issued)
 	if restored != nil {
-		for _, entry := range i.journal.Entries {
-			if entry.Detail != nil && entry.Detail.Name == imageGlobal && entry.Outcome != nil {
-				if _, err := i.imageOutcome(runCtx, *entry.Outcome, true); err != nil {
-					return durable.ToolExecutionResult{}, err
-				}
-			}
+		if err := i.checkImages(runCtx, true); err != nil {
+			return durable.ToolExecutionResult{}, err
 		}
 		return i.result(*restored), nil
 	}
@@ -336,6 +332,9 @@ func (i *invocation) finish(parentCtx, runCtx context.Context, cancelRun context
 			if len(run.Calls()) < len(i.journal.Issued) {
 				_ = cleanup(true)
 				return nil, errors.New("code mode ended before replaying all recorded calls")
+			}
+			if err := i.checkImages(runCtx, false); err != nil {
+				return onErr(err)
 			}
 			if err := cleanup(true); err != nil {
 				return nil, err
