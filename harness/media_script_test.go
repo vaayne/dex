@@ -80,7 +80,7 @@ func imageFixture(t *testing.T, red uint8) string {
 }
 
 func TestScriptMedia(t *testing.T) {
-	for _, mode := range []string{"replay", "cancel", "invalid", "timeout", "revoke", "finalTimeout"} {
+	for _, mode := range []string{"replay", "cancel", "invalid", "timeout", "revoke", "cleanup", "finalTimeout"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 			defer cancel()
@@ -129,6 +129,10 @@ func TestScriptMedia(t *testing.T) {
 			if mode == "revoke" {
 				source = strings.Replace(source, "return result", `await tools.pause({}); store("saved",result.output[0].data); return result`, 1)
 			}
+			if mode == "cleanup" {
+				source = strings.Replace(source, "await models.generateImages", "await Promise.race([tools.pause({}),models.generateImages", 1)
+				source = strings.Replace(source, ";\n return result", `]); store("saved",result.output[0].data); return result`, 1)
+			}
 			timeout := 500 * time.Millisecond
 			if mode == "finalTimeout" {
 				timeout = 1500 * time.Millisecond
@@ -149,9 +153,14 @@ func TestScriptMedia(t *testing.T) {
 				if err := reg.Install(codemode.CreateExtension(codemode.ToolOptions{Sandbox: sandbox, GenerateImages: codemode.GenerateImages})); err != nil {
 					t.Fatal(err)
 				}
-				if mode == "revoke" {
+				if mode == "revoke" || mode == "cleanup" {
 					if err := reg.Install(&durable.Extension{Name: "pause", Tools: []*durable.ToolRegistration{{Name: "pause", Parameters: ai.JSONObject{"type": "object"}, Callers: []durable.ToolCaller{durable.CallerTools}, Execute: func(ctx context.Context, _ any, _ durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
 						close(blocked)
+						if mode == "cleanup" {
+							<-ctx.Done()
+							revoked.Store(true)
+							return durable.ToolExecutionResult{}, ctx.Err()
+						}
 						select {
 						case <-resume:
 							return durable.ToolExecutionResult{}, nil
@@ -256,6 +265,13 @@ func TestScriptMedia(t *testing.T) {
 					}
 					return
 				}
+				if mode == "cleanup" {
+					select {
+					case <-blocked:
+					case <-ctx.Done():
+						t.Fatal(ctx.Err())
+					}
+				}
 				close(release)
 			}
 			wait := func(t *testing.T, sub durable.Submission, want bool) {
@@ -280,7 +296,16 @@ func TestScriptMedia(t *testing.T) {
 				}
 				revoked.Store(true)
 				close(resume)
+			}
+			if mode == "revoke" || mode == "cleanup" {
 				wait(t, sub, false)
+				if !revoked.Load() {
+					t.Fatal("pending tool not cancelled")
+				}
+				usage, err := h.Usage(ctx)
+				if err != nil || usage.Models["local/art"].TotalTokens != 7 {
+					t.Fatalf("media usage %v: %v", usage, err)
+				}
 				saved, err := durable.Snapshot(ctx, h, codemode.StoreDoc, conv.ID())
 				if err != nil || saved != nil && saved.Values["saved"] != nil || requests.Load() != 1 {
 					t.Fatalf("revoked store or request count: %v %d", err, requests.Load())

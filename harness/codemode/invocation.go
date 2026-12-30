@@ -166,7 +166,7 @@ func (i *invocation) execute(ctx context.Context, input ToolInput) (durable.Tool
 		}
 		return durable.ToolExecutionResult{}, err
 	}
-	result, err := i.finish(ctx, runCtx, cancelRun, run)
+	result, err := i.finish(ctx, runCtx, run)
 	if err != nil {
 		return durable.ToolExecutionResult{}, err
 	}
@@ -297,15 +297,18 @@ func (i *invocation) replay(ctx context.Context, run *Run) error {
 	return nil
 }
 
-func (i *invocation) finish(parentCtx, runCtx context.Context, cancelRun context.CancelFunc, run *Run) (*storedResult, error) {
+func (i *invocation) finish(parentCtx, runCtx context.Context, run *Run) (*storedResult, error) {
 	done := make(chan completion)
 	launched := make(map[int]bool)
 	for _, entry := range i.journal.Entries {
 		launched[entry.ID] = true
 	}
+	// Stop outstanding calls without cancelling the script deadline for final authorization.
+	callCtx, cancelCalls := context.WithCancel(runCtx)
+	defer cancelCalls()
 	var callWG sync.WaitGroup
 	cleanup := func(abortNested bool) error {
-		cancelRun()
+		cancelCalls()
 		run.Close()
 		callWG.Wait()
 		if parentCtx.Err() != nil {
@@ -333,10 +336,17 @@ func (i *invocation) finish(parentCtx, runCtx context.Context, cancelRun context
 				_ = cleanup(true)
 				return nil, errors.New("code mode ended before replaying all recorded calls")
 			}
-			if err := i.checkImages(runCtx, false); err != nil {
-				return onErr(err)
-			}
 			if err := cleanup(true); err != nil {
+				return nil, err
+			}
+			err := i.checkImages(runCtx, false)
+			if parentCtx.Err() != nil {
+				return nil, parentCtx.Err()
+			}
+			if runCtx.Err() != nil {
+				return i.saveTimeout(parentCtx)
+			}
+			if err != nil {
 				return nil, err
 			}
 			return i.saveResult(parentCtx, result)
@@ -384,10 +394,10 @@ func (i *invocation) finish(parentCtx, runCtx context.Context, cancelRun context
 			launched[call.ID] = true
 			c := call
 			callWG.Go(func() {
-				res := i.call(runCtx, c)
+				res := i.call(callCtx, c)
 				select {
 				case done <- res:
-				case <-runCtx.Done():
+				case <-callCtx.Done():
 				}
 			})
 		}
