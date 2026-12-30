@@ -23,16 +23,16 @@ when changed directly. `Full Check` keeps the full `-race` suite and sharded
 `internal/app` tests. To run the Web and Go checks locally, use
 `mise run check web static` and `mise run check go changed origin/main HEAD`.
 The Go task builds the embedded Web assets first. Check also runs the native color
-guard and the browser design tests for affected paths. Its five PR jobs keep
-their names even when the scope excludes Go or browser work. A missing diff
+guard and the browser design tests for affected paths. The Go gate requires both full lint and the parallel build and incremental test job.
+Each job has a separate weekly cache. The required checks keep their names even when the scope excludes Go or browser work. A missing diff
 runs both. The Go and browser jobs use separate weekly caches. On `main`,
-Check runs the affected browser tests and seeds the fast Go cache on a miss.
+Check runs the affected browser tests and seeds each fast Go cache on a miss.
 Full Check covers the other checks. Measure the 120 s PR target from run
 creation to the last required result. Include queue time and cache saves.
 Cold builds and runner queues can exceed this target.
 
 [Full Check](../../.github/workflows/check.yml) runs for every push to `main`.
-Each push has its own concurrency group. The ten jobs cover `mise run check:full`
+Each push has its own concurrency group. The eleven jobs cover `mise run check:full`
 in parallel. Start Full Check manually to test a PR before merge. To inspect
 a push, select **Actions > Full Check** or use the commit SHA.
 
@@ -46,8 +46,8 @@ Three app jobs partition the `internal/app` tests and run them without the
 race detector, because it made them several times slower for little gain.
 An engine job runs `internal/engine` with the race detector, and two session
 jobs partition `internal/session` with the race detector; neither embeds the
-web UI, so they skip the frontend install and build. The Go job uses
-`mise run check go without-integration` for lint, builds, `internal/db` (without
+web UI, so they skip the frontend install and build. The Go lint job reads the fast lint cache. A separate job uses
+`mise run check go build-without-integration` for builds, `internal/db` (without
 `-race`, since its migration tests run `modernc.org/sqlite` without package
 goroutines and warm the shared fresh-database test template), and all other
 packages with `-race`; local `mise run check go` still runs every package. Run
@@ -268,7 +268,7 @@ GitHub responses.
 Release compares the checkout commit with the event SHA. The prepare job
 looks up this repository's `.github/workflows/check.yml` by workflow ID.
 It checks the latest matching `push` on `main` for that exact SHA. The run,
-all ten jobs in the same attempt and their checks must have succeeded.
+all eleven jobs in the same attempt and their checks must have succeeded.
 Cache cleanup and save can be skipped on a hit. The prepare summary links
 to the reused run or records the fallback. PR, manual and Nightly runs cannot
 qualify. A matching name, version, tree or ancestor is insufficient.
@@ -309,7 +309,9 @@ This is a [public repository](https://docs.github.com/en/actions/reference/secur
 - **Stable release**: Full Check, both Linux smoke tests and Android verification gate the Linux server, Linux agent and Android app. The workflow serializes stable publication. Only the newest version becomes latest. It keeps the previous signed Mac feed at `releases/latest/download/appcast-macos_arm64.xml` after it checks the versioned download URL, SHA-256 and Ed25519 signature of the previous disk image. If that check fails, legacy Mac updates wait for the new app. The stable release starts with an Android-only `nsgo-update.yaml` and an immutable copy named `nsgo-update-android_arm64.yaml`. The release also includes any external notes that the signed manifest names. Mac clients that read YAML wait for the Mac target.
 - **Release candidate**: Full Check and both Linux smoke tests gate Linux publication. Android follows when ready. Candidates never become latest. Each app job uploads its package, checksum, and XML appcast. The apps check the latest stable manifest.
 
-One macOS runner packages the app and tests the arm64 server and agent. After the job ends, each successful check permits a separate upload to the original tag. The disk image and its checksum precede the new XML feed. For stable releases, the workflow verifies the original Android manifest with the configured key and the published APK. A Mac-only resume takes its build number from that manifest. If the Mac XML already points to this tag, the workflow verifies and reuses the published disk image. It adds that Mac target to the signed manifest and verifies both packages before it replaces the shared YAML. The macOS archives follow a successful smoke test. The workflow then replaces the Linux-only `checksums.txt` with the full list. GitHub briefly removes each old manifest during replacement. If the upload fails, the workflow tries to restore the previous file. A Mac failure leaves the initial release public and marks the run as failed. Use **Re-run failed jobs** for temporary failures. Publish a new version for code changes.
+Four parallel GoReleaser jobs each build one OS and architecture pair from the same configuration. The merge job verifies both checksums per target and combines all eight archives before smoke tests. Each job repeats asset generation to keep the tagged tree and build hooks intact.
+
+The Mac app starts with the server builds. A separate job tests the darwin arm64 server and agent after the merge. Both jobs use the selected runner pool. A single Mac mini runs them in sequence. After both jobs finish, each successful check permits a separate upload to the original tag. The disk image and its checksum precede the new XML feed. For stable releases, the workflow verifies the original Android manifest with the configured key and the published APK. A Mac-only resume takes its build number from that manifest. If the Mac XML already points to this tag, the workflow verifies and reuses the published disk image. It adds that Mac target to the signed manifest and verifies both packages before it replaces the shared YAML. The macOS archives follow a successful smoke test. The workflow then replaces the Linux-only `checksums.txt` with the full list. GitHub briefly removes each old manifest during replacement. If the upload fails, the workflow tries to restore the previous file. A Mac failure leaves the initial release public and marks the run as failed. Use **Re-run failed jobs** for temporary failures. Publish a new version for code changes.
 
 Until the macOS archives appear in `checksums.txt`, Mac installation and server updates can fail before they replace the executable. Retry later or set `DEX_VERSION` to a complete release for a fresh server install. A Mac agent checks for the matching version on reconnect. An incompatible agent cannot connect until that version is available. If the server cached the Linux-only list, the first checksum failure clears that cache. Reconnect again after the update backoff.
 

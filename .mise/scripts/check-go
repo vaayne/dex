@@ -7,8 +7,8 @@ cd "$root"
 
 mode="${1:-all}"
 case "$mode" in
-  all|without-app|without-integration|static|changed) ;;
-  *) echo "Usage: .mise/scripts/check-go [all|without-app|without-integration|static|changed [base [head]]]" >&2; exit 2 ;;
+  all|without-app|without-integration|static|lint|build-changed|build-without-integration|changed) ;;
+  *) echo "Usage: .mise/scripts/check-go [all|without-app|without-integration|static|lint|build-changed|build-without-integration|changed [base [head]]]" >&2; exit 2 ;;
 esac
 
 if [[ "${DEX_SKIP_WEB_BUILD:-0}" != 1 ]]; then
@@ -19,7 +19,7 @@ if [[ "${DEX_SKIP_DEXOAR_BUILD:-0}" != 1 ]]; then
 fi
 
 phase() {
-  if [[ "$mode" == changed ]]; then
+  if [[ "$mode" == *changed ]]; then
     echo "Run $*"
     time "$@"
   else
@@ -27,9 +27,14 @@ phase() {
   fi
 }
 
-phase "$root/.mise/scripts/check-harness-boundary"
-phase golangci-lint fmt --diff
-phase golangci-lint run
+if [[ "$mode" != build-* ]]; then
+  phase "$root/.mise/scripts/check-harness-boundary"
+  phase golangci-lint fmt --diff
+  phase golangci-lint run
+  if [[ "$mode" == lint ]]; then
+    exit 0
+  fi
+fi
 phase go build ./...
 if [[ "$mode" == static ]]; then
   exit 0
@@ -37,7 +42,7 @@ fi
 
 phase node --test "$root/internal/dexoar/lifecycle.test.mjs"
 
-if [[ "$mode" == changed ]]; then
+if [[ "$mode" == *changed ]]; then
   base="${2:-origin/main}"
   head="${3:-HEAD}"
   time affected_output="$(node "$root/.mise/scripts/go-affected-packages.mjs" "$base" "$head")"
@@ -63,7 +68,7 @@ packages=()
 while IFS= read -r package; do
   if [[ "$package" == github.com/vaayne/dex/internal/app ]]; then continue; fi
   if [[ "$package" == github.com/vaayne/dex/internal/db ]]; then continue; fi
-  if [[ "$mode" == without-integration ]]; then
+  if [[ "$mode" == *without-integration ]]; then
     case "$package" in
       github.com/vaayne/dex/internal/session|github.com/vaayne/dex/internal/engine) continue ;;
     esac
