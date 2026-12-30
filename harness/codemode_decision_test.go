@@ -44,10 +44,14 @@ func TestUserCodeModeDecision(t *testing.T) {
 		{"error", `try{await classify();return "bad"}catch(e){return String(e)}`, "429", 1},
 		{"invalid", `try{await classify();return "bad"}catch(e){return String(e)}`, "decision request failed", 1},
 		{"abort", `return await classify()`, "", 1},
+		{"source", `const {answers:a}=await classify();await tools.gate({});return a.team.choice`, "not allowed", 1},
+		{"deadline", `return (await classify()).answers.team.choice`, "deadline exceeded", 1},
+		{"receipt", `const {answers:a}=await classify();await tools.gate({});return a.team.choice`, "not allowed", 1},
+		{"revoked", `const {answers:a}=await classify();await tools.gate({});return a.team.choice`, "not allowed", 1},
 		{"restart", `const {answers:a}=await classify();
  await tools.gate({});
  if(!a.urgent.refused || a.urgent.probability!==undefined || a.impact.score!==1 || a.team.confidence!==0.8 || a.team.probabilities.billing!==0.9) return "bad answer";
- try{await classify();return "stale permission"}catch(e){ if(!String(e).includes("not allowed")) throw e; return "route to "+a.team.choice; }`, "route to billing", 1},
+ return "route to "+a.team.choice;`, "route to billing", 1},
 		{"malformed", `return (await classify()).answers.team.choice`, "billing", 1},
 		{"unmetered", `return (await classify()).answers.team.choice`, "billing", 1},
 	} {
@@ -82,7 +86,7 @@ func TestUserCodeModeDecision(t *testing.T) {
 					fmt.Fprint(w, `{"usage":{"input_tokens":7,"output_tokens":2,"input_tokens_details":{"cached_tokens":3}},"answers":[]}`)
 				case "error":
 					http.Error(w, `{"message":"private-error","usage":{"input_tokens":7,"output_tokens":2,"input_tokens_details":{"cached_tokens":3}}}`, http.StatusTooManyRequests)
-				case "restart":
+				case "restart", "revoked", "receipt", "source":
 					fmt.Fprint(w, `{"usage":{"input_tokens":7,"output_tokens":2,"input_tokens_details":{"cached_tokens":3}},`+reply+"}")
 				default:
 					fmt.Fprint(w, "{"+reply+"}")
@@ -91,6 +95,7 @@ func TestUserCodeModeDecision(t *testing.T) {
 			defer server.Close()
 			path := filepath.Join(t.TempDir(), "state.db")
 			seen := make(chan string, 1)
+			var parent durable.TaskID
 			var permitted atomic.Bool
 			permitted.Store(true)
 			open := func(restart bool) harness.Harness {
@@ -101,7 +106,19 @@ func TestUserCodeModeDecision(t *testing.T) {
 				t.Cleanup(func() { sandbox.Close() })
 				opts := codemode.ToolOptions{Sandbox: sandbox}
 				if tc.name != "off" {
-					opts.Classify = codemode.DecisionClassifier(func(_ context.Context, api durable.ToolExecutionAPI, ref durable.ModelRef) bool {
+					revision := "global-v1"
+					if restart && tc.name == "source" {
+						revision = "bot-v1"
+					}
+					opts.Classify = codemode.BoundDecisionClassifier(revision, func(checkCtx context.Context, api durable.ToolExecutionAPI, ref durable.ModelRef) bool {
+						if tc.name == "deadline" && calls.Load() == 1 {
+							if _, ok := checkCtx.Deadline(); !ok {
+								t.Error("missing decision delivery deadline")
+								return false
+							}
+							<-checkCtx.Done()
+							return false
+						}
 						return permitted.Load() && api.ConversationID() != 0 && ref.Provider == "desk" && ref.ModelID == "decision"
 					})
 				}
@@ -109,8 +126,13 @@ func TestUserCodeModeDecision(t *testing.T) {
 				if err := reg.Install(codemode.CreateExtension(opts)); err != nil {
 					t.Fatal(err)
 				}
-				gate := &durable.ToolRegistration{Name: "gate", Parameters: ai.JSONObject{"type": "object"}, Replay: durable.ReplaySafe, Execute: func(ctx context.Context, _ any, _ durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
+				gate := &durable.ToolRegistration{Name: "gate", Parameters: ai.JSONObject{"type": "object"}, Replay: durable.ReplaySafe, Execute: func(ctx context.Context, _ any, api durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
 					if !restart {
+						child, err := api.GetTask(ctx, api.TaskID())
+						if err != nil || child == nil || child.Owner == nil {
+							return durable.ToolExecutionResult{}, fmt.Errorf("missing gate parent")
+						}
+						parent = *child.Owner
 						close(entered)
 						<-ctx.Done()
 						return durable.ToolExecutionResult{}, ctx.Err()
@@ -123,9 +145,13 @@ func TestUserCodeModeDecision(t *testing.T) {
 				models := ai.CreateModels()
 				t.Cleanup(models.Close)
 				chat := aitest.NewProvider(aitest.Config{ProviderID: "faux", Models: []aitest.ModelDefinition{{ID: "chat"}}, TokensPerSecond: 100000})
+				source := setup + tc.script
+				if tc.name == "deadline" {
+					source = "// @options: {\"timeout_ms\":1500}\n" + source
+				}
 				var steps []aitest.ResponseStep
 				if !restart {
-					steps = append(steps, aitest.AssistantMessage([]ai.AssistantContentBlock{aitest.ToolCall("codemode", ai.JSONObject{"code": setup + tc.script}, &aitest.ToolCallOptions{ID: "script"})}, aitest.AssistantMessageOptions{StopReason: "toolUse"}))
+					steps = append(steps, aitest.AssistantMessage([]ai.AssistantContentBlock{aitest.ToolCall("codemode", ai.JSONObject{"code": source}, &aitest.ToolCallOptions{ID: "script"})}, aitest.AssistantMessageOptions{StopReason: "toolUse"}))
 				}
 				chat.SetResponses(append(steps, aitest.ResponseFactory(func(_ context.Context, tc ai.TranscriptContext, _ ai.StreamOptions, _ *ai.Model) (ai.AssistantMessage, error) {
 					for _, m := range tc.Messages() {
@@ -149,7 +175,7 @@ func TestUserCodeModeDecision(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if tc.name == "abort" || tc.name == "restart" {
+			if tc.name == "abort" || tc.name == "restart" || tc.name == "source" || tc.name == "receipt" || tc.name == "revoked" {
 				select {
 				case <-entered:
 				case got := <-seen:
@@ -158,6 +184,23 @@ func TestUserCodeModeDecision(t *testing.T) {
 					t.Fatal(ctx.Err())
 				}
 				if tc.name == "abort" {
+					inspection, err := h.Inspect(ctx)
+					if err != nil {
+						t.Fatal(err)
+					}
+					live, err := durable.Snapshot(ctx, h, harness.LiveDoc, conv.ID())
+					if err != nil {
+						t.Fatal(err)
+					}
+					for _, task := range inspection.Tasks {
+						raw, _ := json.Marshal(task.Record.Input)
+						if strings.Contains(string(raw), "__codemode_models.classify") {
+							data, err := json.Marshal([]any{task.Record.Input, task.Record.State.Checkpoint, live.NestedTools})
+							if err != nil || strings.Contains(string(data), "duplicate charge") {
+								t.Error("private nested arguments", err)
+							}
+						}
+					}
 					if _, err := conv.Abort(ctx, nil); err != nil {
 						t.Fatal(err)
 					}
@@ -168,10 +211,35 @@ func TestUserCodeModeDecision(t *testing.T) {
 					}
 					return
 				}
+				// Simulate interruption after child settlement but before journal delivery.
+				_, err = conv.Commit(ctx, func(tx durable.Tx) (any, error) {
+					journal, err := durable.TxDoc(tx, codemode.JournalDoc, parent)
+					if err != nil {
+						return nil, err
+					}
+					data, err := json.Marshal(journal.Snapshot())
+					if err != nil || strings.Contains(string(data), "duplicate charge") {
+						return nil, fmt.Errorf("journal retained evidence")
+					}
+					if tc.name == "receipt" {
+						issued, _ := journal.Get("issued").([]any)
+						if len(issued) != 2 {
+							return nil, fmt.Errorf("expected two issued calls")
+						}
+						if err := journal.Set("issued", issued[:1]); err != nil {
+							return nil, err
+						}
+						return nil, journal.Set("entries", []any{})
+					}
+					return nil, nil
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
 				if err := h.Close(ctx); err != nil {
 					t.Fatal(err)
 				}
-				permitted.Store(false)
+				permitted.Store(tc.name == "restart" || tc.name == "source")
 				h = open(true)
 				sub, err = h.Submission(ctx, sub.ID())
 				if err != nil {
@@ -196,7 +264,7 @@ func TestUserCodeModeDecision(t *testing.T) {
 				t.Fatalf("requests %d, usage %+v, error %v", calls.Load(), usage, err)
 			}
 			u, ok := usage.Models["desk/decision"]
-			if tc.name == "restart" || tc.name == "invalid" || tc.name == "error" {
+			if tc.name == "restart" || tc.name == "source" || tc.name == "receipt" || tc.name == "revoked" || tc.name == "invalid" || tc.name == "error" {
 				if !ok || u.Input != 4 || u.Output != 2 || u.CacheRead != 3 || u.TotalTokens != 9 {
 					t.Fatalf("decision usage %+v", u)
 				}

@@ -2,10 +2,12 @@ package codemode
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"sync"
 
 	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/harness/durable"
@@ -15,6 +17,11 @@ import (
 // The policy must check the current caller and both IDs on every new call.
 // A nil policy leaves models.classify disabled.
 func DecisionClassifier(allow func(context.Context, durable.ToolExecutionAPI, durable.ModelRef) bool) ModelCall {
+	return BoundDecisionClassifier("", allow)
+}
+
+// BoundDecisionClassifier pins saved answers to the grant that produced them.
+func BoundDecisionClassifier(revision string, allow func(context.Context, durable.ToolExecutionAPI, durable.ModelRef) bool) ModelCall {
 	if allow == nil {
 		return nil
 	}
@@ -25,39 +32,54 @@ func DecisionClassifier(allow func(context.Context, durable.ToolExecutionAPI, du
 		if len(model) != 2 || provider == "" || id == "" || !allow(ctx, api, ref) {
 			return durable.ToolExecutionResult{}, errors.New("decision model is not allowed")
 		}
-		input, err := classifierInput(params)
-		if err != nil {
-			return durable.ToolExecutionResult{}, err
-		}
-		answers, err := api.Decide(ctx, "models.classify", ref, input)
-		if err != nil {
-			return durable.ToolExecutionResult{}, err
-		}
-		out := ai.JSONObject{}
-		for name, a := range answers {
-			answer := ai.JSONObject{}
-			switch {
-			case a.Refused:
-				answer["refused"] = true
-			case a.Probability != nil:
-				answer["probability"] = *a.Probability
-			case a.Score != nil:
-				answer["score"] = *a.Score
-			default:
-				answer["choice"] = a.Choice
+		// Only the host can supply a typed receipt. Never run inference on replay.
+		if check, ok := params["check"].(decisionCheck); ok {
+			if check.revision != revision {
+				return durable.ToolExecutionResult{}, errDecisionDenied
 			}
-			if a.Confidence != nil {
-				answer["confidence"] = *a.Confidence
-			}
-			if a.Probabilities != nil {
-				answer["probabilities"] = a.Probabilities
-			}
-			out[name] = answer
+			return durable.ToolExecutionResult{HasStructuredOutput: true, StructuredOutput: true}, nil
 		}
-		return durable.ToolExecutionResult{HasStructuredOutput: true, StructuredOutput: ai.JSONObject{"answers": out}}, nil
+		out, err := Decide(ctx, decisionGlobal, ref, params, api)
+		if err == nil {
+			out.StructuredOutput = ai.JSONObject{"decisionModel": model, "revision": revision, "result": out.StructuredOutput}
+		}
+		return out, err
 	}
 }
 
+// Decide uses the same question and answer format for scripts and direct calls.
+func Decide(ctx context.Context, step string, ref durable.ModelRef, params ai.JSONObject, api durable.DecisionAPI) (durable.ToolExecutionResult, error) {
+	input, err := classifierInput(params)
+	if err != nil {
+		return durable.ToolExecutionResult{}, err
+	}
+	answers, err := api.Decide(ctx, step, ref, input)
+	if err != nil {
+		return durable.ToolExecutionResult{}, err
+	}
+	out := ai.JSONObject{}
+	for name, a := range answers {
+		answer := ai.JSONObject{}
+		switch {
+		case a.Refused:
+			answer["refused"] = true
+		case a.Probability != nil:
+			answer["probability"] = *a.Probability
+		case a.Score != nil:
+			answer["score"] = *a.Score
+		default:
+			answer["choice"] = a.Choice
+		}
+		if a.Confidence != nil {
+			answer["confidence"] = *a.Confidence
+		}
+		if len(a.Probabilities) > 0 {
+			answer["probabilities"] = a.Probabilities
+		}
+		out[name] = answer
+	}
+	return durable.ToolExecutionResult{HasStructuredOutput: true, StructuredOutput: ai.JSONObject{"answers": out}}, nil
+}
 func classifierInput(params ai.JSONObject) (ai.DecisionInput, error) {
 	var req struct {
 		State  ai.JSONObject `json:"state"`
@@ -114,4 +136,92 @@ func classifierInput(params ai.JSONObject) (ai.DecisionInput, error) {
 		input.Questions[name] = question
 	}
 	return input, nil
+}
+
+const decisionGlobal = "models.classify"
+
+var errDecisionDenied = errors.New("decision model is not allowed")
+
+type decisionCheck struct{ revision string }
+
+func (i *invocation) decisionOutcome(ctx context.Context, out Outcome, replay bool) (Outcome, error) {
+	if out.Message != nil {
+		return out, nil
+	}
+	var receipt struct {
+		Model    ai.JSONObject  `json:"decisionModel"`
+		Revision string         `json:"revision"`
+		Result   jsontext.Value `json:"result"`
+	}
+	if json.Unmarshal(out.Value, &receipt) != nil || receipt.Model == nil {
+		// A custom ModelCall can return arbitrary data. It cannot authorize replay.
+		if !replay {
+			return out, nil
+		}
+		return Outcome{}, errDecisionDenied
+	}
+	if err := ctx.Err(); err != nil {
+		return Outcome{}, err
+	}
+	if i.options.Classify == nil {
+		return Outcome{}, errDecisionDenied
+	}
+	checked, err := i.options.Classify(ctx, receipt.Model, ai.JSONObject{"check": decisionCheck{receipt.Revision}}, i.api)
+	if ctx.Err() != nil {
+		return Outcome{}, ctx.Err()
+	}
+	if err != nil || checked.StructuredOutput != true {
+		return Outcome{}, errDecisionDenied
+	}
+	return Outcome{Value: receipt.Result}, nil
+}
+
+// A child task and its checkpoint retain only a digest. The owning invocation
+// releases the evidence even if the child never starts.
+type decisionRequests struct{ pending sync.Map }
+type decisionRequest struct {
+	parent        durable.TaskID
+	callID        string
+	model, params ai.JSONObject
+}
+
+func (r *decisionRequests) tool(call ModelCall) *durable.ToolRegistration {
+	return modelTool("classify", func(ctx context.Context, model, _ ai.JSONObject, api durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
+		key, _ := model["digest"].(string)
+		value, _ := r.pending.Load(key)
+		req, ok := value.(*decisionRequest)
+		if !ok {
+			return durable.ToolExecutionResult{}, errDecisionDenied
+		}
+		child, err := api.GetTask(ctx, api.TaskID())
+		if err != nil {
+			return durable.ToolExecutionResult{}, err
+		}
+		if child == nil || child.Owner == nil || *child.Owner != req.parent || api.CallID() != req.callID || !r.pending.CompareAndDelete(key, req) {
+			return durable.ToolExecutionResult{}, errDecisionDenied
+		}
+		return call(ctx, req.model, req.params, api)
+	})
+}
+
+func decisionDigest(call Call) []byte { return fmt.Appendf(nil, `"%x"`, sha256.Sum256(call.Args)) }
+func (i *invocation) decisionCall(ctx context.Context, call Call, model, params ai.JSONObject) (Outcome, durable.NestedToolExecutionResult, error) {
+	var empty durable.NestedToolExecutionResult
+	r := i.options.decisions
+	if r == nil {
+		return Outcome{}, empty, errDecisionDenied
+	}
+	req := &decisionRequest{parent: i.api.TaskID(), callID: fmt.Sprintf("%s/c%d", i.api.CallID(), call.ID), model: model, params: params}
+	key := fmt.Sprintf("%d/%d/%x", req.parent, call.ID, sha256.Sum256(call.Args))
+	if _, loaded := r.pending.LoadOrStore(key, req); loaded {
+		return Outcome{}, empty, errDecisionDenied
+	}
+	defer r.pending.CompareAndDelete(key, req)
+	raw, err := json.Marshal(ai.JSONObject{"model": ai.JSONObject{"digest": key}, "context": ai.JSONObject{}})
+	if err != nil {
+		return Outcome{}, empty, err
+	}
+	call.Args = raw
+	call.Name = "__codemode_" + decisionGlobal
+	return i.nested(ctx, call)
 }

@@ -132,6 +132,61 @@ still records submitted messages. A replay reads the first committed answer
 for the same key. Errors do not commit an answer. Concurrent requests or a
 crash before commit can cause more than one charge.
 
+### Bot decisions
+
+The engine adapter requires the Bot tool model settings and the Bot registration
+that connects those settings to the engine. Without this registration the tool
+is unavailable. The default is off.
+
+1. In Settings, configure an OpenAI provider instance. This example uses `desk`.
+2. In the Bot tool models, select `desk` and `gpt-6-luna` for Decision.
+3. Reload the idle Bot. Start a new turn.
+4. To disable the tool, turn Decision off for this Bot. Reload the Bot to refresh its catalog.
+
+The adapter uses the effective binding from Settings. Settings selects the
+source of that binding. A change from an inherited binding to a Bot override
+must give the grant a new revision, even if both IDs stay the same.
+The old CLI grant cannot use the new binding.
+
+A native Agent calls `decide` with this input.
+
+```json
+{
+  "state": { "ticket": "Duplicate charge" },
+  "questions": {
+    "billing": {
+      "type": "bool",
+      "instructions": "Is this a billing issue?",
+      "criteria": { "true": "Payment", "false": "Other" }
+    }
+  }
+}
+```
+
+A connected CLI Agent calls `tool_search` with `{"query":"decide"}`.
+It then calls `call_tool` with the following request.
+
+```json
+{
+  "name": "decide",
+  "arguments": {
+    "state": { "ticket": "Duplicate charge" },
+    "questions": {
+      "billing": {
+        "type": "bool",
+        "instructions": "Is this a billing issue?",
+        "criteria": { "true": "Payment", "false": "Other" }
+      }
+    }
+  }
+}
+```
+
+Both calls can incur a charge. Read `answers.billing.refused` before you use
+`answers.billing.probability`. The answer gives no permission to act.
+The Bot supplies the instance and model. The script adapter checks the same
+binding and uses the same input and answer format.
+
 ### Optional decisions in Code Mode
 
 The host must explicitly set `codemode.ToolOptions.Classify` before it calls
@@ -145,7 +200,9 @@ func(context.Context, durable.ToolExecutionAPI, durable.ModelRef) bool
 Check the current caller, provider instance and model ID on each call.
 A nil policy disables the adapter. Keep credentials in the host configuration.
 The script can pass only the two IDs in the model object. Code Mode stores
-script source, arguments and results for recovery. Keep secrets out of them.
+script source and results for recovery. Keep secrets out of them. The child
+task, live slot and checkpoint receive a digest. The host holds the original
+arguments in memory until the child consumes them or the call ends.
 
 ```js
 const { answers } = await models.classify(
@@ -169,7 +226,10 @@ Use a label map for `choice`, an ordered list for `score`, or meanings for
 A provider error rejects the call. A refusal is a named answer.
 
 The hidden child tool uses `ReplayUnsafe`. Code Mode replays a completed
-journal entry without a second request. The runtime records valid provider
+journal entry without a second request. The host checks the current grant
+before it returns a saved answer. Use `BoundDecisionClassifier` to bind answers
+to a grant revision. A failed request with reported usage saves a failure
+marker and the usage together. The runtime records valid provider
 token counts under `Usage.Models[provider + "/" + id]` in the same transaction
 as the first memo. It does not estimate cost or add a second tool charge.
 Run `mise exec -- go test ./harness -run TestUserCodeModeDecision -v` to

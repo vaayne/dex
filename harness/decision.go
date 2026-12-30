@@ -85,7 +85,7 @@ func (a hookAPI) Decide(ctx context.Context, step string, model durable.ModelRef
 		// An empty string marks a billed failure. Never store provider error text.
 		var encoded []byte
 		if callErr == nil {
-			encoded, err = json.Marshal(result.Answers)
+			encoded, err = json.Marshal(result.Answers, json.FormatNilMapAsNull(true))
 			if err != nil {
 				return nil, decisionError{err}
 			}
@@ -115,4 +115,28 @@ func (a hookAPI) Decide(ctx context.Context, step string, model durable.ModelRef
 		return nil, decisionError{err}
 	}
 	return answers, nil
+}
+
+// DecideForConversation accounts for one explicit CLI call outside task replay.
+func (h *harness) DecideForConversation(ctx context.Context, id durable.ConversationID, ref durable.ModelRef, in ai.DecisionInput) (map[string]ai.DecisionAnswer, error) {
+	conv, err := h.Conversation(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if conv == nil {
+		return nil, errors.New("decision conversation unavailable")
+	}
+	result, callErr := h.decide(ctx, ref, in)
+	if result != nil && result.Usage != nil {
+		_, err = conv.Commit(context.WithoutCancel(ctx), func(tx durable.Tx) (any, error) {
+			return nil, RecordUsage(tx, id, UsageModels, ref.Provider+"/"+ref.ModelID, *result.Usage)
+		})
+		if err != nil {
+			return nil, decisionError{err}
+		}
+	}
+	if callErr != nil {
+		return nil, callErr
+	}
+	return result.Answers, nil
 }

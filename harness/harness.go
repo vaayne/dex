@@ -39,6 +39,7 @@ type Options struct {
 type Harness interface {
 	// Decide makes a direct request outside task replay.
 	Decide(context.Context, durable.ModelRef, ai.DecisionInput) (map[string]ai.DecisionAnswer, error)
+	DecideForConversation(context.Context, durable.ConversationID, durable.ModelRef, ai.DecisionInput) (map[string]ai.DecisionAnswer, error)
 	Usage(context.Context) (UsageState, error)
 	durable.DocumentReader
 	CreateConversation(context.Context, ConversationCreateOptions) (Conversation, error)
