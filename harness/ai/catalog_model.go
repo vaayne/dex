@@ -138,7 +138,7 @@ func (c *Catalog) Model(provider, id string) (*Model, bool) {
 
 // LookupKnownModel finds an unbound template by canonical ID or unambiguous alias.
 func (c *Catalog) LookupKnownModel(id string) (CatalogModel, bool) {
-	spec, ok := c.lookupKnownModel(id)
+	spec, ok := c.snapshot().lookupKnownModel(id)
 	return spec.clone(), ok
 }
 
@@ -156,7 +156,10 @@ func hasUnknownTag(s string) bool {
 	return found && !slices.Contains(safeRoutingSuffixes, ":"+tag)
 }
 
-func (c *Catalog) lookupKnownModel(rawID string) (CatalogModel, bool) {
+func (snap *modelsDevSnapshot) lookupKnownModel(rawID string) (CatalogModel, bool) {
+	if snap == nil {
+		return CatalogModel{}, false
+	}
 	id := strings.ToLower(strings.TrimSpace(rawID))
 	bare := id
 	if _, after, ok := strings.CutLast(id, "/"); ok {
@@ -198,14 +201,8 @@ func (c *Catalog) lookupKnownModel(rawID string) (CatalogModel, bool) {
 		}
 	}
 
-	var mdIndex *specIndex
-	if c != nil {
-		if snap := c.snap.Load(); snap != nil {
-			mdIndex = snap.index
-		}
-	}
 	for _, candidate := range candidates {
-		if spec, ok := mdIndex.lookup(candidate); ok {
+		if spec, ok := snap.index.lookup(candidate); ok {
 			return spec, true
 		}
 	}
@@ -226,14 +223,16 @@ type ModelOptions struct {
 // A dedicated operation has no chat model and returns nil, false.
 // The bool reports whether discovery or the catalog supplied capabilities.
 func (c *Catalog) ResolveModel(id string, p ModelOptions) (*Model, bool) {
+	return c.snapshot().resolve(id, p)
+}
+
+func (snap *modelsDevSnapshot) resolve(id string, p ModelOptions) (*Model, bool) {
 	var spec CatalogModel
 	var known bool
 	if p.DirectoryID == "" {
-		spec, known = c.lookupKnownModel(id)
-	} else if c != nil {
-		if snap := c.snap.Load(); snap != nil {
-			spec, known = snap.byProvider[p.DirectoryID][id]
-		}
+		spec, known = snap.lookupKnownModel(id)
+	} else if snap != nil {
+		spec, known = snap.byProvider[p.DirectoryID][id]
 	}
 	return resolveModel(id, p, spec, known)
 }

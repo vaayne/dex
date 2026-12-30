@@ -219,6 +219,13 @@ func NewCatalog(o CatalogOptions) *Catalog {
 	return s
 }
 
+func (s *Catalog) snapshot() *modelsDevSnapshot {
+	if s == nil {
+		return nil
+	}
+	return s.snap.Load()
+}
+
 func (s *Catalog) storeSnapshot(file modelsDevCacheFile) {
 	// Keep the wire ID for built-ins. Only custom model templates share canonical IDs.
 	snap := &modelsDevSnapshot{providers: file.Providers, models: file.Models, byProvider: make(map[string]map[string]CatalogModel), fetchedAt: time.UnixMilli(file.FetchedAt), etag: file.ETag}
