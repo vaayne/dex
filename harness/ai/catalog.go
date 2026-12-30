@@ -370,18 +370,34 @@ func parseModelsDevRaw(raw []byte) (modelsDevCacheFile, error) {
 				continue
 			}
 			op := Operation(mv.Type)
-			if op == Transcription || op == SpeechSynthesis {
-				input, output := op.Modalities()
-				if slices.Contains(mv.Modalities.Input, input) && slices.Contains(mv.Modalities.Output, output) {
-					out = append(out, CatalogModel{Provider: pk, ModelID: modelID, Operation: op, ID: cmp.Or(mv.CanonicalModelID, pk+"/"+modelID), Name: cmp.Or(mv.Name, modelID)})
+			switch mv.Type {
+			case "image":
+				if !slices.Contains(mv.Modalities.Input, "text") || !hasPNG(mv.Modalities.Output) {
+					continue
 				}
+				op = ImageGeneration
+				if hasPNG(mv.Modalities.Input) {
+					op = ImageGenerationAndEdit
+				}
+			case string(Transcription), string(SpeechSynthesis):
+				input, output := op.Modalities()
+				if !slices.Contains(mv.Modalities.Input, input) || !slices.Contains(mv.Modalities.Output, output) {
+					continue
+				}
+			case "", "chat":
+				op = ""
+			default:
+				continue
+			}
+			if op != "" {
+				out = append(out, CatalogModel{Provider: pk, ModelID: modelID, Operation: op, ID: cmp.Or(mv.CanonicalModelID, pk+"/"+modelID), Name: cmp.Or(mv.Name, modelID)})
 				continue
 			}
 			// A dedicated audio input cannot carry a chat prompt.
 			if slices.Contains(mv.Modalities.Input, "audio") && !slices.Contains(mv.Modalities.Input, "text") {
 				continue
 			}
-			if (len(mv.Modalities.Output) > 0 && !slices.Contains(mv.Modalities.Output, "text")) || (mv.Type != "" && mv.Type != "chat") || mv.Limit.Context <= 0 || mv.Limit.Context > 100_000_000 {
+			if (len(mv.Modalities.Output) > 0 && !slices.Contains(mv.Modalities.Output, "text")) || mv.Limit.Context <= 0 || mv.Limit.Context > 100_000_000 {
 				continue
 			}
 			key := strings.TrimSpace(mv.CanonicalModelID)

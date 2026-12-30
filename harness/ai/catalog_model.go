@@ -444,11 +444,11 @@ func (c *Catalog) SearchModelTemplates(query string, limit int) []ModelTemplate 
 // ValidateModelConfig checks a user-supplied custom model configuration.
 func ValidateModelConfig(cfg ModelConfig) error {
 	if cfg.Operation != "" {
-		if cfg.Operation != Transcription && cfg.Operation != SpeechSynthesis {
+		if input, _ := cfg.Operation.Modalities(); input == "" {
 			return fmt.Errorf("unsupported model operation")
 		}
 		if cfg.ContextWindow != 0 || cfg.MaxOutputTokens != 0 || cfg.Reasoning || len(cfg.Input) != 0 {
-			return fmt.Errorf("audio operations cannot override chat capabilities")
+			return fmt.Errorf("dedicated operations cannot override chat capabilities")
 		}
 		return nil
 	}
