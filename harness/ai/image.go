@@ -109,7 +109,7 @@ func (p ProviderConfig) EditImage(ctx context.Context, model, prompt string, src
 func (p ProviderConfig) requestImage(ctx context.Context, path, contentType string, body *bytes.Buffer) (Image, error) {
 	raw, err := p.postMedia(ctx, "images/"+path, contentType, body, 24<<20, ErrImageOutcomeUnknown)
 	if err != nil {
-		return Image{}, err
+		return Image{Usage: reportedMediaUsage(raw)}, err
 	}
 	var reply struct {
 		Data [1]struct {

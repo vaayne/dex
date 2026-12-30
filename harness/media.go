@@ -80,6 +80,7 @@ func requestMedia(ctx context.Context, p ai.ProviderConfig, id string, in durabl
 		out.Transcript, out.Usage, err = p.TranscribeWithUsage(ctx, id, ai.TranscriptionInput{Name: "input.wav", Language: in.Language, Audio: bytes.NewReader(in.Data)})
 	case ai.SpeechSynthesis:
 		out.Audio, err = p.Synthesize(ctx, id, in.Text, in.Voice)
+		out.Usage, out.Audio.Usage = out.Audio.Usage, nil
 	}
 	if out.Image.Usage != nil {
 		out.Usage = out.Image.Usage
@@ -152,7 +153,7 @@ func (a hookAPI) Media(ctx context.Context, step string, ref durable.ModelRef, i
 	out, callErr := requestMedia(ctx, p, ref.ModelID, in)
 	memo := mediaMemo{Revision: p.MediaRevision, MediaResult: out, Model: ref, Operation: in.Operation}
 	if callErr != nil {
-		if errors.Is(callErr, ai.ErrAudioOutcomeUnknown) || errors.Is(callErr, ai.ErrImageOutcomeUnknown) || ctx.Err() != nil {
+		if ctx.Err() != nil || out.Usage == nil && (errors.Is(callErr, ai.ErrAudioOutcomeUnknown) || errors.Is(callErr, ai.ErrImageOutcomeUnknown)) {
 			return out, callErr
 		}
 		// The media adapters expose fixed validation messages and HTTP status only.

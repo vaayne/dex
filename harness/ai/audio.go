@@ -66,6 +66,7 @@ type TranscriptionInput struct {
 }
 
 type Audio struct {
+	Usage  *Usage `json:"-"`
 	Format string
 	Data   []byte
 }
@@ -148,7 +149,7 @@ func (p ProviderConfig) TranscribeWithUsage(ctx context.Context, model string, i
 	}
 	payload, err := p.postAudio(ctx, "transcriptions", form.FormDataContentType(), &body, min(in.MaxBytes, 65536))
 	if err != nil {
-		return "", nil, err
+		return "", reportedMediaUsage(payload), err
 	}
 	var result struct {
 		Text string `json:"text"`
@@ -178,7 +179,7 @@ func (p ProviderConfig) Synthesize(ctx context.Context, model, text, voice strin
 	}
 	data, err := p.postAudio(ctx, "speech", "application/json", bytes.NewReader(body), 32<<20)
 	if err != nil {
-		return Audio{}, err
+		return Audio{Usage: reportedMediaUsage(data)}, err
 	}
 	if !ValidWAV(data) {
 		return Audio{}, errors.New("invalid or truncated WAV response")
@@ -246,10 +247,16 @@ func (p ProviderConfig) postMedia(ctx context.Context, path, contentType string,
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		if response.StatusCode >= http.StatusInternalServerError {
-			return nil, fmt.Errorf("HTTP %d: %w", response.StatusCode, unknown)
+		// Keep the HTTP error independent of the provider's error schema.
+		const maxError = 64 << 10
+		raw, readErr := io.ReadAll(io.LimitReader(response.Body, maxError+1))
+		if readErr != nil || len(raw) > maxError {
+			raw = nil
 		}
-		return nil, fmt.Errorf("media provider rejected the request: HTTP %d; automatic retry is disabled", response.StatusCode)
+		if response.StatusCode >= http.StatusInternalServerError {
+			return raw, fmt.Errorf("HTTP %d: %w", response.StatusCode, unknown)
+		}
+		return raw, fmt.Errorf("media provider rejected the request: HTTP %d; automatic retry is disabled", response.StatusCode)
 	}
 
 	payload, err := io.ReadAll(io.LimitReader(response.Body, limit+1))

@@ -276,6 +276,9 @@ func TestMediaFailureReplay(t *testing.T) {
 		match                    string
 	}{
 		{"input", durable.MediaInput{Operation: ai.ImageEdit, Data: []byte("broken"), Text: "cat"}, "", 0, 0, 0, "PNG"},
+		{"image503", durable.MediaInput{Operation: ai.ImageGeneration, Text: "cat"}, `{"error":{"code":500,"message":"private"},"usage":{"total_tokens":7}}`, http.StatusServiceUnavailable, 1, 7, "503"},
+		{"audio400", durable.MediaInput{Operation: ai.Transcription, Data: []byte("sample")}, `{"error":{"code":{},"message":"private"},"usage":{"total_tokens":9}}`, http.StatusBadRequest, 1, 9, "400"},
+		{"speech502", durable.MediaInput{Operation: ai.SpeechSynthesis, Text: "cat", Voice: "alloy"}, `{"error":{"code":502,"message":"private"},"usage":{"total_tokens":8}}`, http.StatusBadGateway, 1, 8, "502"},
 		{"rejected", durable.MediaInput{Operation: ai.ImageGeneration, Text: "cat"}, "private", http.StatusForbidden, 1, 0, "403"},
 		{"image", durable.MediaInput{Operation: ai.ImageGeneration, Text: "cat"}, `{"data":[{"b64_json":"YWJj"}],"usage":{"total_tokens":7}}`, http.StatusOK, 1, 7, "PNG"},
 		{"transcript", durable.MediaInput{Operation: ai.Transcription, Data: []byte("sample")}, `{"text":"","usage":{"total_tokens":9}}`, http.StatusOK, 1, 9, "empty transcript"},
