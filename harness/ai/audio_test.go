@@ -31,8 +31,8 @@ func audioProvider(base, key string) ai.ProviderConfig {
 }
 
 func TestAudioInstances(t *testing.T) {
-	for _, key := range []string{"local-one", "local-two"} {
-		t.Run(key, func(t *testing.T) {
+	for i, key := range []string{"local-one", "local-two"} {
+		t.Run(fmt.Sprintf("instance-%d", i+1), func(t *testing.T) {
 			t.Parallel()
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bearer "+key {
