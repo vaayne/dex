@@ -102,6 +102,10 @@ func (c *Catalog) ModelsByProvider() map[string]map[string]CatalogModel {
 func cloneCatalogModels(src map[string]CatalogModel) map[string]CatalogModel {
 	models := maps.Clone(src)
 	for id, m := range models {
+		if m.Operation != "" {
+			delete(models, id)
+			continue
+		}
 		models[id] = m.clone()
 	}
 	return models
@@ -222,9 +226,6 @@ type ModelOptions struct {
 // A dedicated operation has no chat model and returns nil, false.
 // The bool reports whether discovery or the catalog supplied capabilities.
 func (c *Catalog) ResolveModel(id string, p ModelOptions) (*Model, bool) {
-	if p.Override != nil && p.Override.Operation != "" {
-		return nil, false
-	}
 	var spec CatalogModel
 	var known bool
 	if p.DirectoryID == "" {
@@ -317,6 +318,9 @@ func (m *Model) applyCompletionDefaults(known, bound bool) {
 }
 
 func resolveModel(id string, p ModelOptions, spec CatalogModel, known bool) (*Model, bool) {
+	if spec.Operation != "" || (p.Override != nil && p.Override.Operation != "") {
+		return nil, false
+	}
 	if p.APIMode == APIAuto && p.LegacyRoute == "" {
 		p.API, p.BaseURL = automaticRoute(p.DirectoryID, id, p.API, p.BaseURL)
 	}

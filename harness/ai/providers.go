@@ -207,6 +207,9 @@ func registerProviders(models *Models, ids map[string][]string, keys map[string]
 		}
 		var configured []*Model
 		for _, id := range ids[p.ID] {
+			if catalog[p.ID][id].Operation != "" {
+				continue
+			}
 			model := p.model(id, catalog[p.ID])
 			if configure != nil {
 				configure(model)

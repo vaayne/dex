@@ -224,14 +224,15 @@ func (s *Catalog) storeSnapshot(file modelsDevCacheFile) {
 	snap := &modelsDevSnapshot{providers: file.Providers, models: file.Models, byProvider: make(map[string]map[string]CatalogModel), fetchedAt: time.UnixMilli(file.FetchedAt), etag: file.ETag}
 	templates := make(map[string]CatalogModel)
 	for _, m := range file.Models {
-		if m.Operation != "" {
-			continue
-		}
+		// Keep dedicated wire IDs so an explicit selection cannot fall back to custom chat.
 		if m.Provider != "" && m.ModelID != "" {
 			if snap.byProvider[m.Provider] == nil {
 				snap.byProvider[m.Provider] = make(map[string]CatalogModel)
 			}
 			snap.byProvider[m.Provider][m.ModelID] = m
+		}
+		if m.Operation != "" {
+			continue
 		}
 		key := strings.ToLower(m.ID)
 		if prev, ok := templates[key]; !ok || m.Rank > prev.Rank {

@@ -276,3 +276,61 @@ func TestAudioOperationsStayOutOfChatDiscovery(t *testing.T) {
 		t.Fatalf("discovery=%v matched=%v err=%v", models, matched, err)
 	}
 }
+
+func TestDirectoryAudioCannotFallBackToChat(t *testing.T) {
+	const id = "whisper-large-v3"
+	var discoveryCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/models" {
+			discoveryCalls.Add(1)
+			_, _ = io.WriteString(w, `{"data":[{"id":"whisper-large-v3"}]}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{
+ "groq":{"npm":"@ai-sdk/groq","models":{
+ "whisper-large-v3":{"type":"transcription","modalities":{"input":["audio"],"output":["text"]}},
+ "chat":{"limit":{"context":4096}}}},
+ "other":{"models":{"whisper-large-v3":{"limit":{"context":8192}}}}
+ }`)
+	}))
+	defer server.Close()
+	opts := ai.CatalogOptions{SourceURL: server.URL, CachePath: filepath.Join(t.TempDir(), "catalog.json")}
+	initial := ai.NewCatalog(opts)
+	if !initial.SyncIfStale(t.Context()) {
+		t.Fatal("catalog refresh failed")
+	}
+	opts.Offline = true
+	for _, c := range []*ai.Catalog{initial, ai.NewCatalog(opts)} {
+		p := ai.ProviderConfig{ID: "account", DirectoryID: "groq", BaseURL: server.URL + "/v1", API: ai.APIOpenAICompletions, APIKey: "synthetic", Models: []string{id, "chat"}}
+		if m, ok := c.ResolveModel(id, ai.ModelOptions{ProviderID: p.ID, DirectoryID: p.DirectoryID}); m != nil || ok {
+			t.Error("audio resolved as chat")
+		}
+		if m, ok := c.Model("groq", id); m != nil || ok {
+			t.Error("directory selected audio as chat")
+		}
+		if _, ok := c.ModelsByProvider()["groq"][id]; ok {
+			t.Error("audio in chat snapshot")
+		}
+		if list := c.Provider(p).GetModels(); len(list) != 1 || list[0].ID != "chat" {
+			t.Error("audio in explicit model list")
+		}
+		reg := ai.CreateModels()
+		c.RegisterBuiltins(reg, map[string][]string{"groq": p.Models}, map[string]string{"groq": "synthetic"}, nil)
+		if reg.GetModel("groq", id) != nil || reg.GetModel("groq", "chat") == nil {
+			t.Error("incorrect built-in registration")
+		}
+		reg.Close()
+		before := discoveryCalls.Load()
+		if _, _, err := c.Discover(t.Context(), p); err == nil || discoveryCalls.Load() != before {
+			t.Fatal("directory connection triggered endpoint discovery")
+		}
+		if m, ok := c.ResolveModel(id, ai.ModelOptions{ProviderID: p.ID, DirectoryID: "other"}); !ok || m == nil || m.Capabilities.ContextWindow != 8192 {
+			t.Error("blocked another directory's chat model")
+		}
+		p.DirectoryID = ""
+		p.ID = "groq"
+		if list, _, err := c.Discover(t.Context(), p); err != nil || len(list) != 1 || list[0].ID != id {
+			t.Fatalf("blocked independent endpoint: %v", err)
+		}
+	}
+}
