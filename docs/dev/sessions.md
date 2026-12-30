@@ -390,6 +390,8 @@ The catalog includes these platform tools when the native selection permits them
   summaries. A filtered list or provider detail shows a bounded set of model
   capabilities per provider. Results keep the API key private. Writes require
   an explicit Owner request in Main.
+- [Projects](bots.md#projects): `project_list`, `project_get`, `project_create`,
+  and `project_update`. Writes require a direct Owner message.
 - Bots and storage: `bot_list`, `bot_get`, `bot_create`, `bot_update`,
   `secret_list`, `memory_search`, `memory_read`, `memory_write`, `memory_edit`.
   Memory tools use the Bot's memory permissions. Reads reject images and check

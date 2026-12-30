@@ -128,7 +128,7 @@ func botInfo(a Bot) Info {
 
 // Handlers returns the engine callbacks.
 func (t *Tools) Handlers() Handlers {
-	return Handlers{List: t.list, Get: t.get, Create: t.create, Update: t.update, Delete: t.askDelete}
+	return Handlers{projects: t, List: t.list, Get: t.get, Create: t.create, Update: t.update, Delete: t.askDelete}
 }
 
 func (t *Tools) list(ctx context.Context, c engine.TaskContext) ([]Info, error) {
