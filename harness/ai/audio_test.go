@@ -88,7 +88,7 @@ func TestAudioCancellation(t *testing.T) {
 	}
 }
 
-func TestAudioCancelDuringUpload(t *testing.T) {
+func TestAudioCancelWhileWaitingForResponse(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
@@ -288,9 +288,9 @@ func TestDirectoryAudioCannotFallBackToChat(t *testing.T) {
 		}
 		_, _ = io.WriteString(w, `{
  "groq":{"npm":"@ai-sdk/groq","models":{
- "whisper-large-v3":{"type":"transcription","modalities":{"input":["audio"],"output":["text"]}},
+ "whisper-large-v3":{"canonical_model_id":"shared/whisper-large-v3","type":"transcription","modalities":{"input":["audio"],"output":["text"]}},
  "chat":{"limit":{"context":4096}}}},
- "other":{"models":{"whisper-large-v3":{"limit":{"context":8192}}}}
+ "other":{"models":{"whisper-large-v3":{"canonical_model_id":"shared/whisper-large-v3","type":"chat","modalities":{"input":["text"],"output":["text"]},"limit":{"context":8192}}}}
  }`)
 	}))
 	defer server.Close()
@@ -302,6 +302,9 @@ func TestDirectoryAudioCannotFallBackToChat(t *testing.T) {
 	opts.Offline = true
 	for _, c := range []*ai.Catalog{initial, ai.NewCatalog(opts)} {
 		p := ai.ProviderConfig{ID: "account", DirectoryID: "groq", BaseURL: server.URL + "/v1", API: ai.APIOpenAICompletions, APIKey: "synthetic", Models: []string{id, "chat"}}
+		if c.AudioModels("groq")[id].Operation != ai.Transcription || c.AudioModels("other")[id].Operation != "" {
+			t.Error("shared canonical ID changed the provider's operation")
+		}
 		if m, ok := c.ResolveModel(id, ai.ModelOptions{ProviderID: p.ID, DirectoryID: p.DirectoryID}); m != nil || ok {
 			t.Error("audio resolved as chat")
 		}
