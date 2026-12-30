@@ -124,7 +124,7 @@ key prevents another input for that scheduled time.
 
 An automation can store a working directory (`cwd`). The API and the tools check it on the
 Runner that runs the Automation, as for a Session: `~` is the home of that Runner, and
-the path must be an existing absolute directory there. An empty Runner ID selects Local. A save that keeps the same Runner and `cwd` does not open the Runner, so
+the path must be an existing absolute directory there. Without a Runner override, Dex uses the Project Runner or Local. A save that keeps the same Runner and `cwd` does not open the Runner, so
 an offline Runner does not block an edit or a pause. The tools check the path before
 their transaction, because the check can open a remote Runner.
 In `new` and `reuse` mode, each run sets or clears its Session directory before it

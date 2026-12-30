@@ -402,12 +402,12 @@ The catalog includes these platform tools when the native selection permits them
   Dex commits changes to the Memory and Skill repositories in Git when the
   turn settles.
 - Automation management: `automation_list`, `automation_get`, `automation_create`,
-  `automation_update`, `automation_run`. For new or reused Sessions, Automation
-  checks an explicit `cwd` on the Dex host and does not accept an Outbound
-  Runner as its own target. To run an Automation in an existing Machine Session,
+  `automation_update`, `automation_run`. For new or reused Sessions, Dex
+  checks an explicit `cwd` on the effective Runner. See the
+  [Automation location rules](automations.md) for inherited Outbound locations. To run an Automation in an existing Machine Session,
   select that Session and do not set a separate `cwd` or Runner.
 - Monitors: `monitor_create`, `monitor_list`, `monitor_stop`. A process uses the
-  turn's frozen project as its default. An absolute `cwd` sets the directory
+  turn's working directory as its default. An absolute `cwd` sets the directory
   directly. A relative `cwd` resolves from the frozen working directory. A Monitor check
   command requires the Session's current working directory to match the turn.
   Use the canonical working directory path without symbolic links. A Monitor without a
@@ -743,7 +743,7 @@ against them:
 - `session_new` with `bot` creates the conversation under the target bot. The
   target Bot supplies the model, thinking level, instructions, skills, MCP
   servers and vault. A child or fork keeps the source Session's Project.
-  Admission adds Project instructions and selects Project memory and Workdir.
+  Admission adds Project instructions and selects Project memory and the default working directory.
   An explicit Session location takes priority. Without a Project or a location
   override, the target Bot supplies the workspace.
 - A child result goes to `sessions.parent_id` in the settlement transaction, in the
