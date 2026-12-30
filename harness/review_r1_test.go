@@ -636,6 +636,7 @@ func TestCodemodeTimeoutAndRaceAbortNestedTools(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer sb.Close()
+		slowStarted := make(chan struct{})
 		var slowFinished atomic.Bool
 		var slowAborted atomic.Bool
 
@@ -645,13 +646,20 @@ func TestCodemodeTimeoutAndRaceAbortNestedTools(t *testing.T) {
 			Tools: []*durable.ToolRegistration{
 				{
 					Name: "fast", Description: "fast", Parameters: durable.JSONObject{"type": "object"},
-					Execute: func(context.Context, any, durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
+					Execute: func(ctx context.Context, _ any, _ durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
+						// Cancellation before Execute cannot reach the slow tool's handler.
+						select {
+						case <-slowStarted:
+						case <-ctx.Done():
+							return durable.ToolExecutionResult{}, ctx.Err()
+						}
 						return durable.ToolExecutionResult{Output: []ai.ToolResultMessageContent{ai.TextContent{Text: "fast_win"}}}, nil
 					},
 				},
 				{
 					Name: "slow", Description: "slow", Parameters: durable.JSONObject{"type": "object"},
 					Execute: func(execCtx context.Context, _ any, _ durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
+						close(slowStarted)
 						select {
 						case <-execCtx.Done():
 							slowAborted.Store(true)

@@ -15,6 +15,7 @@ type ToolOptions struct {
 	Sandbox                  *Sandbox
 	Globals                  []HostGlobal
 	Classify, GenerateImages ModelCall
+	decisions                *decisionRequests
 }
 
 type ToolInput struct {
@@ -43,12 +44,15 @@ func CreateTool(options ToolOptions) *durable.ToolRegistration {
 }
 
 func CreateExtension(options ToolOptions) *durable.Extension {
+	if options.Classify != nil {
+		options.decisions = new(decisionRequests)
+	}
 	ext := &durable.Extension{
 		Name:  ToolName,
 		Tools: []*durable.ToolRegistration{CreateTool(options)},
 	}
 	if options.Classify != nil {
-		ext.Tools = append(ext.Tools, modelTool("classify", options.Classify))
+		ext.Tools = append(ext.Tools, options.decisions.tool(options.Classify))
 	}
 	if options.GenerateImages != nil {
 		ext.Tools = append(ext.Tools, modelTool("generateImages", options.GenerateImages))

@@ -53,6 +53,10 @@ func (i *invocation) execute(ctx context.Context, input ToolInput) (durable.Tool
 	if err != nil {
 		return durable.ToolExecutionResult{}, err
 	}
+	if !slices.ContainsFunc(agent.Callable, func(t *durable.ToolRegistration) bool { return t != nil && t.Name == modelPrefix+"classify" }) {
+		i.options.Classify = nil
+		i.options.decisions = nil
+	}
 	var restored *storedResult
 	_, err = i.api.Commit(ctx, func(tx durable.Tx) (any, error) {
 		runDoc, err := durable.TxDoc(tx, RunDoc, i.api.TaskID())
@@ -67,9 +71,7 @@ func (i *invocation) execute(ctx context.Context, input ToolInput) (durable.Tool
 		if r.Start != nil {
 			i.start = *r.Start
 		}
-		if restored != nil {
-			return nil, nil
-		}
+
 		journal, err := durable.TxDoc(tx, JournalDoc, i.api.TaskID())
 		if err != nil {
 			return nil, err
@@ -107,7 +109,17 @@ func (i *invocation) execute(ctx context.Context, input ToolInput) (durable.Tool
 	if err != nil {
 		return durable.ToolExecutionResult{}, err
 	}
+	runCtx := ctx
+	if i.start.Deadline != nil {
+		var cancelRun context.CancelFunc
+		runCtx, cancelRun = context.WithDeadline(ctx, time.UnixMilli(int64(*i.start.Deadline)))
+		defer cancelRun()
+	}
+
 	if restored != nil {
+		if err := i.checkDecisionResults(runCtx, true); err != nil {
+			return durable.ToolExecutionResult{}, err
+		}
 		return i.result(*restored), nil
 	}
 	if i.start.Version != ModuleVersion || i.start.Fingerprint != i.options.Sandbox.Fingerprint() {
@@ -119,17 +131,9 @@ func (i *invocation) execute(ctx context.Context, input ToolInput) (durable.Tool
 		PendingNamespaces: i.start.Catalog.pending(),
 		Tools:             i.start.Tools, Globals: i.start.Globals, Deterministic: true,
 	}
-	var runCtx context.Context
-	var cancelRun context.CancelFunc
 	if i.start.Deadline != nil {
-		deadlineMs := int64(*i.start.Deadline)
-		opts.DeadlineMs = &deadlineMs
-		runCtx, cancelRun = context.WithDeadline(ctx, time.UnixMilli(deadlineMs))
-	} else {
-		runCtx, cancelRun = context.WithCancel(ctx)
+		opts.DeadlineMs = new(int64(*i.start.Deadline))
 	}
-	defer cancelRun()
-
 	run, err := i.options.Sandbox.Start(runCtx, parsed.Code, opts)
 	if err != nil {
 		return durable.ToolExecutionResult{}, err
@@ -154,7 +158,7 @@ func (i *invocation) execute(ctx context.Context, input ToolInput) (durable.Tool
 		}
 		return durable.ToolExecutionResult{}, err
 	}
-	result, err := i.finish(ctx, runCtx, cancelRun, run)
+	result, err := i.finish(ctx, runCtx, run)
 	if err != nil {
 		return durable.ToolExecutionResult{}, err
 	}
@@ -213,6 +217,9 @@ func sameCall(actual Call, expected issuedCall) bool {
 // Older JSON v2 journals omitted {}. Only accept that spelling when the nested
 // task independently records the same tool and an empty object for this call.
 func (i *invocation) checkCall(ctx context.Context, call Call, expected issuedCall) error {
+	if call.Global && call.Name == decisionGlobal {
+		call.Args = decisionDigest(call)
+	}
 	if sameCall(call, expected) {
 		return nil
 	}
@@ -255,6 +262,13 @@ func (i *invocation) replay(ctx context.Context, run *Run) error {
 		switch {
 		case entry.Outcome != nil:
 			outcome = *entry.Outcome
+			if call.Global && call.Name == decisionGlobal {
+				var err error
+				outcome, err = i.decisionOutcome(ctx, outcome, true)
+				if err != nil {
+					return err
+				}
+			}
 		case !call.Global:
 			got := i.call(ctx, call)
 			if got.err != nil {
@@ -278,15 +292,17 @@ func (i *invocation) replay(ctx context.Context, run *Run) error {
 	return nil
 }
 
-func (i *invocation) finish(parentCtx, runCtx context.Context, cancelRun context.CancelFunc, run *Run) (*storedResult, error) {
+func (i *invocation) finish(parentCtx, runCtx context.Context, run *Run) (*storedResult, error) {
 	done := make(chan completion)
 	launched := make(map[int]bool)
 	for _, entry := range i.journal.Entries {
 		launched[entry.ID] = true
 	}
+	// Stop pending calls without canceling the script deadline for the final check.
+	callCtx, cancelCalls := context.WithCancel(runCtx)
 	var callWG sync.WaitGroup
 	cleanup := func(abortNested bool) error {
-		cancelRun()
+		cancelCalls()
 		run.Close()
 		callWG.Wait()
 		if parentCtx.Err() != nil {
@@ -317,6 +333,17 @@ func (i *invocation) finish(parentCtx, runCtx context.Context, cancelRun context
 			if err := cleanup(true); err != nil {
 				return nil, err
 			}
+			// A losing tool can revoke access while it handles cancellation.
+			err := i.checkDecisionResults(runCtx, false)
+			if parentCtx.Err() != nil {
+				return nil, parentCtx.Err()
+			}
+			if runCtx.Err() != nil {
+				return i.saveTimeout(parentCtx)
+			}
+			if err != nil {
+				return nil, err
+			}
 			return i.saveResult(parentCtx, result)
 		}
 		if runCtx.Err() != nil {
@@ -331,6 +358,9 @@ func (i *invocation) finish(parentCtx, runCtx context.Context, cancelRun context
 		if len(calls) > prior || i.journal.FirstIssued == nil {
 			next := slices.Clone(i.journal.Issued)
 			for _, call := range calls[prior:] {
+				if call.Global && call.Name == decisionGlobal {
+					call.Args = decisionDigest(call)
+				}
 				next = append(next, issuedCall{Name: call.Name, Args: call.Args, Global: call.Global})
 			}
 			if err := i.changeJournal(parentCtx, func(doc *delta.Object) error {
@@ -362,10 +392,10 @@ func (i *invocation) finish(parentCtx, runCtx context.Context, cancelRun context
 			launched[call.ID] = true
 			c := call
 			callWG.Go(func() {
-				res := i.call(runCtx, c)
+				res := i.call(callCtx, c)
 				select {
 				case done <- res:
-				case <-runCtx.Done():
+				case <-callCtx.Done():
 				}
 			})
 		}
@@ -376,14 +406,14 @@ func (i *invocation) finish(parentCtx, runCtx context.Context, cancelRun context
 			if got.err != nil {
 				return onErr(got.err)
 			}
-			if err := i.deliver(parentCtx, run, got); err != nil {
+			if err := i.deliver(parentCtx, runCtx, run, got); err != nil {
 				return onErr(err)
 			}
 		}
 	}
 }
 
-func (i *invocation) deliver(ctx context.Context, run *Run, got completion) error {
+func (i *invocation) deliver(ctx, runCtx context.Context, run *Run, got completion) error {
 	entry := got.entry
 	if err := i.changeJournal(ctx, func(doc *delta.Object) error {
 		raw, err := durable.ToJSONValue(entry)
@@ -398,6 +428,13 @@ func (i *invocation) deliver(ctx context.Context, run *Run, got completion) erro
 	i.journal.Entries = append(i.journal.Entries, entry)
 	if entry.Detail != nil {
 		i.details[entry.ID] = *entry.Detail
+	}
+	if entry.Detail != nil && entry.Detail.Name == decisionGlobal {
+		var err error
+		got.outcome, err = i.decisionOutcome(runCtx, got.outcome, false)
+		if err != nil {
+			return err
+		}
 	}
 	if err := run.Deliver(entry.ID, int64(entry.At), got.outcome); err != nil {
 		return err
@@ -419,6 +456,9 @@ func (i *invocation) call(ctx context.Context, call Call) completion {
 		return completion{entry: entry, outcome: outcome, err: err}
 	}
 	row := callDetail{ID: call.ID, Name: call.Name, Args: cut(string(call.Args), 200), Status: "ok"}
+	if call.Global && call.Name == decisionGlobal {
+		row.Args = ""
+	}
 	invoke := i.nested
 	if call.Global {
 		invoke = i.modelCall

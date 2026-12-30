@@ -104,6 +104,137 @@ starting the task scheduler, `Bots` withdraws pending inputs and marks
 isolated conversations aborted, and only then calls `Resume` so unisolated
 work can run.
 
+## Decisions in Go extensions
+
+Set `Options.DecisionProviders` to the instances that trusted extensions can use.
+Use the instance ID in `durable.ModelRef.Provider`. The decision model can be
+different from the chat model. It does not need a chat registration.
+The host can call `Harness.Decide(ctx, model, input)` directly without replay.
+The loop makes no automatic requests. A decision does not grant permission
+or add a tool to the model or Code Mode.
+
+In a hook, task phase, or tool, call `api.Decide(ctx, step, model, input)`.
+Pass the execution context so that abort cancels the request. An abort callback
+cannot start a decision. The harness limits the text of decision errors in
+task records and logs. Use `errors.Is` or `errors.As` to inspect the cause.
+Do not log the underlying provider error. Check the error
+and each named answer for refusal before you use it. The extension selects
+the next action. The [external Go example](../../harness/decision_test.go)
+runs with `mise exec -- go test ./harness -run TestUserDecisionRoute -v`.
+It uses a local HTTP server and a faux chat model.
+
+Use a stable step name per extension and logical round. Include the call ID
+for separate tool calls. The task memo key hashes the step, model reference,
+and input. Keep instance IDs stable across restarts. Only use public labels
+for question and choice names because the memo stores the answers.
+The memo excludes credentials and raw evidence. Normal conversation storage
+still records submitted messages. A replay reads the first committed answer
+for the same key. Errors do not commit an answer. Concurrent requests or a
+crash before commit can cause more than one charge.
+
+### Bot decisions
+
+The engine adapter requires the Bot tool model settings and the Bot registration
+that connects those settings to the engine. Without this registration the tool
+is unavailable. The default is off.
+
+1. In Settings, configure an OpenAI provider instance. This example uses `desk`.
+2. In the Bot tool models, select `desk` and `gpt-6-luna` for Decision.
+3. Reload the idle Bot. Start a new turn.
+4. To disable the tool, turn Decision off for this Bot. Reload the Bot to refresh its catalog.
+
+The adapter uses the effective binding from Settings. Settings selects the
+source of that binding. A change from an inherited binding to a Bot override
+must give the grant a new revision, even if both IDs stay the same.
+The old CLI grant cannot use the new binding.
+
+A native Agent calls `decide` with this input.
+
+```json
+{
+  "state": { "ticket": "Duplicate charge" },
+  "questions": {
+    "billing": {
+      "type": "bool",
+      "instructions": "Is this a billing issue?",
+      "criteria": { "true": "Payment", "false": "Other" }
+    }
+  }
+}
+```
+
+A connected CLI Agent calls `tool_search` with `{"query":"decide"}`.
+It then calls `call_tool` with the following request.
+
+```json
+{
+  "name": "decide",
+  "arguments": {
+    "state": { "ticket": "Duplicate charge" },
+    "questions": {
+      "billing": {
+        "type": "bool",
+        "instructions": "Is this a billing issue?",
+        "criteria": { "true": "Payment", "false": "Other" }
+      }
+    }
+  }
+}
+```
+
+Both calls can incur a charge. Read `answers.billing.refused` before you use
+`answers.billing.probability`. The answer gives no permission to act.
+The Bot supplies the instance and model. The script adapter checks the same
+binding and uses the same input and answer format.
+
+### Optional decisions in Code Mode
+
+The host must explicitly set `codemode.ToolOptions.Classify` before it calls
+`codemode.CreateExtension`. The default options do not register the hidden tool.
+Use `codemode.DecisionClassifier(allow)`, where `allow` has this signature.
+
+```go
+func(context.Context, durable.ToolExecutionAPI, durable.ModelRef) bool
+```
+
+Check the current caller, provider instance and model ID on each call.
+A nil policy disables the adapter. Keep credentials in the host configuration.
+The script can pass only the two IDs in the model object. Code Mode stores
+script source and results for recovery. Keep secrets out of them. The child
+task, live slot and checkpoint receive a digest. The host holds the original
+arguments in memory until the child consumes them or the call ends.
+
+```js
+const { answers } = await models.classify(
+  { provider: "desk", id: "decision" },
+  {
+    state: { ticket: "Duplicate charge" },
+    questions: {
+      team: {
+        type: "choice",
+        instructions: "Which team owns the ticket?",
+        criteria: { billing: "Payments", support: "Service" },
+      },
+    },
+  },
+)
+return answers.team.refused ? "manual review" : answers.team.choice
+```
+
+Use a label map for `choice`, an ordered list for `score`, or meanings for
+`true` and `false` for `bool`. The adapter sends the state as JSON text.
+A provider error rejects the call. A refusal is a named answer.
+
+The hidden child tool uses `ReplayUnsafe`. Code Mode replays a completed
+journal entry without a second request. The host checks the current grant
+before it returns a saved answer. Use `BoundDecisionClassifier` to bind answers
+to a grant revision. A failed request with reported usage saves a failure
+marker and the usage together. The runtime records valid provider
+token counts under `Usage.Models[provider + "/" + id]` in the same transaction
+as the first memo. It does not estimate cost or add a second tool charge.
+Run `mise exec -- go test ./harness -run TestUserCodeModeDecision -v` to
+check the script, recovery, permission changes and cancellation locally.
+
 ## Provider conversion
 
 ### Audio operations

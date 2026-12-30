@@ -27,26 +27,30 @@ func (e *DecisionHTTPError) Error() string {
 	return message
 }
 
-func decisionHTTPError(provider string, resp *http.Response) *DecisionHTTPError {
+func decisionHTTPError(provider string, resp *http.Response) (*DecisionResult, error) {
 	failure := &DecisionHTTPError{StatusCode: resp.StatusCode}
-	if provider != "google" || resp.StatusCode != http.StatusBadRequest {
-		return failure
-	}
+
 	var body struct {
-		Error struct {
-			Code string `json:"code"`
-		} `json:"error"`
+		Usage jsontext.Value `json:"usage"`
+		Error jsontext.Value `json:"error"`
 	}
 	const maxErrorBody = 64 << 10
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody+1))
 	if err != nil || len(data) > maxErrorBody || json.Unmarshal(data, &body) != nil {
-		return failure
+		return nil, failure
 	}
-	switch body.Error.Code {
-	case "safety", "prohibited_content", "blocklist", "image_safety", "content_blocked":
-		failure.SafetyCode = body.Error.Code
+	if provider == "google" && resp.StatusCode == http.StatusBadRequest {
+		var detail struct {
+			Code string `json:"code"`
+		}
+		if json.Unmarshal(body.Error, &detail) == nil {
+			switch detail.Code {
+			case "safety", "prohibited_content", "blocklist", "image_safety", "content_blocked":
+				failure.SafetyCode = detail.Code
+			}
+		}
 	}
-	return failure
+	return &DecisionResult{Usage: decisionUsage(body.Usage)}, failure
 }
 
 type decisionWireAnswer struct {
@@ -61,30 +65,36 @@ type decisionWireAnswer struct {
 	Legend        map[string]string `json:"legend"`
 }
 
-func (in DecisionInput) answers(provider string, data []byte) (map[string]DecisionAnswer, error) {
+func (in DecisionInput) answers(provider string, data []byte) (*DecisionResult, error) {
+	var envelope struct {
+		Usage   jsontext.Value `json:"usage"`
+		Answers jsontext.Value `json:"answers"`
+	}
+	if err := json.Unmarshal(data, &envelope); err != nil {
+		return nil, err
+	}
+	answers, err := in.decodeAnswers(provider, envelope.Answers)
+	return &DecisionResult{Answers: answers, Usage: decisionUsage(envelope.Usage)}, err
+}
+
+func (in DecisionInput) decodeAnswers(provider string, data jsontext.Value) (map[string]DecisionAnswer, error) {
 	openAI := provider == "openai"
 	named := map[string]decisionWireAnswer{}
 	if openAI {
-		var res struct {
-			Answers []decisionWireAnswer `json:"answers"`
-		}
-		if err := json.Unmarshal(data, &res); err != nil {
+		var ordered []decisionWireAnswer
+		if err := json.Unmarshal(data, &ordered); err != nil {
 			return nil, err
 		}
-		for _, a := range res.Answers {
+		for _, a := range ordered {
 			if _, ok := named[a.Name]; ok {
 				return nil, errors.New("duplicate decision answer")
 			}
 			named[a.Name] = a
 		}
 	} else {
-		var res struct {
-			Answers map[string]decisionWireAnswer `json:"answers"`
-		}
-		if err := json.Unmarshal(data, &res); err != nil {
+		if err := json.Unmarshal(data, &named); err != nil {
 			return nil, err
 		}
-		named = res.Answers
 	}
 	if len(named) != len(in.Questions) {
 		return nil, errors.New("unexpected decision answer count")
@@ -114,6 +124,34 @@ func (in DecisionInput) answers(provider string, data []byte) (map[string]Decisi
 		out[name] = answer
 	}
 	return out, nil
+}
+
+// Cache counts are part of input_tokens. Omit malformed optional usage instead
+// of discarding a valid answer or estimating a charge.
+func decisionUsage(data jsontext.Value) *Usage {
+	var raw struct {
+		Input   *int `json:"input_tokens"`
+		Output  *int `json:"output_tokens"`
+		Details struct {
+			Read  int `json:"cached_tokens"`
+			Write int `json:"cache_write_tokens"`
+		} `json:"input_tokens_details"`
+	}
+	if len(data) == 0 || json.Unmarshal(data, &raw) != nil || raw.Input == nil && raw.Output == nil {
+		return nil
+	}
+	var input, output int
+	if raw.Input != nil {
+		input = *raw.Input
+	}
+	if raw.Output != nil {
+		output = *raw.Output
+	}
+	read, write := raw.Details.Read, raw.Details.Write
+	if input < 0 || output < 0 || read < 0 || write < 0 || read > input || write > input-read || output > math.MaxInt-input {
+		return nil
+	}
+	return &Usage{Input: input - read - write, Output: output, CacheRead: read, CacheWrite: write, TotalTokens: input + output}
 }
 
 func validProbability(p *float64) bool { return p != nil && *p >= 0 && *p <= 1 }
