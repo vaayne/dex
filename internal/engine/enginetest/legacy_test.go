@@ -164,7 +164,7 @@ func TestUserImportsDuplicateLegacyIDs(t *testing.T) {
 		}
 		return a.Close()
 	}
-	for _, stage := range []string{"nested", "bad-nested", "bad-call", "missing-call", "restore", "before", "after", "write", "wal", "orphan", "v1", "v2"} {
+	for _, stage := range []string{"nested", "task-receipt", "bad-nested", "nested-key", "nested-parent", "nested-owner", "nested-conversation", "nested-delta", "bad-call", "missing-call", "restore", "before", "after", "write", "wal", "orphan", "v1", "v2"} {
 		t.Run(stage, func(t *testing.T) {
 			root := t.TempDir()
 			l := New321(t)
@@ -178,7 +178,7 @@ func TestUserImportsDuplicateLegacyIDs(t *testing.T) {
 				copyFile(filepath.Join(backups[0], rel), filepath.Join(root, rel))
 			}
 			switch stage {
-			case "nested", "bad-nested", "bad-call", "missing-call":
+			case "nested", "task-receipt", "bad-nested", "nested-key", "nested-parent", "nested-owner", "nested-conversation", "nested-delta", "bad-call", "missing-call":
 				path := filepath.Join(root, "agents", "Dex", "state.sqlite")
 				legacy, e := sql.Open("sqlite", path)
 				l.check(e)
@@ -194,21 +194,45 @@ func TestUserImportsDuplicateLegacyIDs(t *testing.T) {
 					seq := fixture.num("select next_seq from durable_metadata")
 					fixture.run("insert into record_ids values(?,'task'),(?,'document')", task, task+1)
 					fixture.run(`insert into tasks select ?1,conversation_id,kind,status,abort_requested,background,
-					json_set(record,'$.id',?1,'$.owner',id,'$.input',json_object('kind','nested','key','nested','parent',id,'call',json_object('id','child','name','read','arguments',json('{}'))),'$.state.outcome.result',json_object('kind','nested')) from tasks where id=?2`, task, parent)
+					json_set(record,'$.id',?1,'$.owner',id,'$.input',json_object('kind','nested','key','nested','parent',id,'parentCallId',record->>'$.input.callId','call',json_object('id',(record->>'$.input.callId')||'/nested','name','read','arguments',json('{}'))),'$.state.outcome.result',json_object('kind','nested')) from tasks where id=?2`, task, parent)
 					fixture.run(`insert into documents values(?1,'pi.tool.nested-call',1,'nested','task',?2,?3,null,
 					json_object('id',?1,'kind','pi.tool.nested-call','key','nested','scope',json_object('kind','task','taskId',?2),'createdAt',?3))`, task+1, parent, seq)
-					result := task
-					if stage == "bad-nested" {
-						result = parent
+					fixture.run(`insert into document_revisions values(?,?,'base',1,json_object('kind','nested','taskId',?))`, task+1, seq, task)
+					other := fixture.num("select id from tasks where kind='pi.generation' limit 1")
+					switch stage {
+					case "task-receipt":
+						fixture.run("update document_revisions set content=json_object('kind','task','taskId',?) where document_id=?", other, task+1)
+					case "nested-key":
+						fixture.run("update tasks set record=json_set(record,'$.input.key','other') where id=?", task)
+					case "nested-parent":
+						fixture.run("update tasks set record=json_set(record,'$.input.parent',?) where id=?", other, task)
+					case "nested-owner":
+						fixture.run("update tasks set record=json_set(record,'$.owner',?) where id=?", other, task)
+					case "nested-conversation":
+						fixture.run("update tasks set conversation_id=?1,record=json_set(record,'$.conversationId',?1) where id=?2", fixture.num("select max(id) from conversations"), task)
 					}
-					fixture.run(`insert into document_revisions values(?,?,'base',1,json_object('taskId',?,'result',json_object('taskId',?,'structuredOutput',json_object('taskId',?))))`, task+1, seq, task, result, parent)
-					fixture.run("update durable_metadata set next_id=next_id+2,next_seq=next_seq+1")
+					switch stage {
+					case "nested-key", "nested-parent":
+						fixture.run("update document_revisions set content=json_set(content,'$.result',json_object('taskId',?)) where document_id=?", task, task+1)
+					case "nested", "bad-nested", "nested-delta":
+						target, result := task, task
+						if stage == "bad-nested" {
+							result = parent
+						} else if stage == "nested-delta" {
+							target, result = other, other
+						}
+						fixture.run(`insert into document_revisions values(?,?,'delta',1,json_array(
+						json_array('s',json_array('taskId'),?),json_array('s',json_array('result'),json_object('taskId',?,'structuredOutput',json_object('taskId',?)))))`, task+1, seq+1, target, result, parent)
+					}
+					fixture.run("update durable_metadata set next_id=next_id+2,next_seq=next_seq+2")
 				}
 				l.check(legacy.Close())
-				if stage != "nested" {
+				if stage != "nested" && stage != "task-receipt" {
 					before := l.digest(root)
 					if err := restart(root); err == nil {
 						t.Fatal("accepted corrupt " + stage)
+					} else if strings.Contains(stage, "nested") && !strings.Contains(err.Error(), "nested document") {
+						t.Fatalf("unexpected failure for %s: %v", stage, err)
 					}
 					l.checkOriginals(root, before)
 					return
@@ -298,6 +322,9 @@ func TestUserImportsDuplicateLegacyIDs(t *testing.T) {
 			c.require("(select count(*) from exec_conversations)=4 and (select count(*) from exec_submissions)=2")
 			if stage == "nested" {
 				c.require(`exists(select 1 from exec_document_revisions r join exec_documents d on d.id=r.document_id join exec_tasks t on t.id=r.content->>'taskId' where d.kind='pi.tool.nested-call' and t.record->>'owner'=d.owner_id and r.content->>'$.result.taskId'=t.id and r.content->>'$.result.structuredOutput.taskId'=? and d.owner_id<>?1)`, payloadID)
+			}
+			if stage == "task-receipt" {
+				c.require(`exists(select 1 from exec_document_revisions r join exec_documents d on d.id=r.document_id join exec_tasks t on t.id=r.content->>'taskId' join exec_tasks p on p.id=d.owner_id where d.kind='pi.tool.nested-call' and r.content->>'kind'='task' and t.kind='pi.generation' and t.conversation_id=p.conversation_id)`)
 			}
 			if stage == "wal" {
 				c.require("(select count(*) from sessions where title='WAL only')=2")

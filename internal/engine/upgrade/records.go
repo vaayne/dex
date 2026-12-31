@@ -287,7 +287,8 @@ func (m translation) documents(ctx context.Context, tx *sql.Tx) error {
 			}
 		}
 		prev, ver = id, version
-		if _, ok := value.(map[string]any); !ok {
+		object, ok := value.(map[string]any)
+		if !ok {
 			return fmt.Errorf("invalid document %d", id)
 		}
 		var paths string
@@ -307,13 +308,8 @@ func (m translation) documents(ctx context.Context, tx *sql.Tx) error {
 			})
 		case "pi.tool.nested-call":
 			paths = "taskId:task result.taskId:task"
-			receipt, _ := value.(map[string]any)
-			if result, has := receipt["result"]; has {
-				body, ok := result.(map[string]any)
-				task, valid := receipt["taskId"].(float64)
-				if !ok || !valid || task <= 0 || body["taskId"] != task {
-					return fmt.Errorf("nested document %d has mismatched result task", id)
-				}
+			if err := validateNestedReceipt(ctx, tx, id, object); err != nil {
+				return fmt.Errorf("nested document %d at sequence %d: %w", id, seq, err)
 			}
 		case "pi.agent", "pi.usage", "pi.codemode.run", "pi.codemode.store", "pi.codemode.journal":
 		default:
@@ -345,4 +341,48 @@ func (m translation) documents(ctx context.Context, tx *sql.Tx) error {
 		}
 	}
 	return rows.Err()
+}
+
+// Check each reconstructed revision in the source namespace. RecordedNestedTool
+// looks up a child by its parent's document key, even before a result exists.
+func validateNestedReceipt(ctx context.Context, tx *sql.Tx, id int64, receipt map[string]any) error {
+	task, ok := receipt["taskId"].(float64)
+	if !ok || task <= 0 {
+		return errors.New("invalid receipt task")
+	}
+	result, completed := receipt["result"]
+	switch receipt["kind"] {
+	case "task":
+		// CreateTaskErased shares the document family but accepts arbitrary
+		// task inputs and ownership. The normal ID rewrite checks its target.
+		if completed {
+			return errors.New("unexpected tool result on a task receipt")
+		}
+		return nil
+	case "nested":
+		if completed {
+			body, ok := result.(map[string]any)
+			if !ok || body["taskId"] != task {
+				return errors.New("mismatched result task")
+			}
+		}
+	default:
+		return errors.New("unknown receipt kind")
+	}
+	var matches bool
+	err := tx.QueryRowContext(ctx, `select exists(
+ select 1 from old.exec_documents d
+ join old.exec_tasks p on p.id=d.owner_id and p.kind='pi.tool'
+ join old.exec_tasks t on t.id=? and t.conversation_id=p.conversation_id
+ where d.id=? and d.scope_kind='task' and d.family=1 and d.key_value<>''
+ and t.kind='pi.tool' and t.id<>p.id and t.record->>'owner'=p.id
+ and t.record->>'$.input.kind'='nested' and t.record->>'$.input.parent'=p.id
+ and json_type(t.record,'$.input.key')='text' and t.record->>'$.input.key'=d.key_value)`, task, id).Scan(&matches)
+	if err != nil {
+		return err
+	}
+	if !matches {
+		return fmt.Errorf("task %.0f does not match the parent tool, conversation or call key", task)
+	}
+	return nil
 }
