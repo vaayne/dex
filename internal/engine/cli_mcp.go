@@ -363,6 +363,12 @@ func (b *Bots) GrantCLIMCP(ctx context.Context, a *CLIMCP, input Input, source T
 	if eventExtension(input.Origin) != "" {
 		return nil, nil
 	}
+	if source.ConversationID <= 0 {
+		return nil, nil
+	}
+	if err := b.checkRef(ctx, Ref{BotID: source.BotID, ID: source.ConversationID}); err != nil {
+		return nil, err
+	}
 	command, endpoint := a.executable, a.url
 	if pin.remote != nil {
 		info := pin.remote.Info()

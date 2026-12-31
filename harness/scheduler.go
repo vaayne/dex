@@ -120,7 +120,7 @@ func (h *harness) launch(id durable.TaskID) {
 	h.running[id] = cancel
 	h.workers.Go(func() {
 		defer cancel()
-		err := h.executeTask(ctx, id)
+		err := h.executeTask(h.ctx, ctx, id)
 		h.mu.Lock()
 		delete(h.running, id)
 		h.mu.Unlock()
@@ -137,7 +137,21 @@ func (h *harness) launch(id durable.TaskID) {
 	})
 }
 
-func (h *harness) executeTask(ctx context.Context, id durable.TaskID) error {
+func (h *harness) executeTask(harnessCtx, ctx context.Context, id durable.TaskID) error {
+	// Abort commits its mark before cancelling the task context. Read the
+	// committed task with the harness lifetime context so a canceled run still
+	// observes the abort request while harness shutdown still interrupts the read.
+	stored, err := h.GetTask(harnessCtx, id)
+	if err != nil || stored == nil || stored.State.Status == durable.TaskTerminal {
+		return err
+	}
+	deps, depErr := h.dependencies(ctx, stored.ConversationID)
+	if depErr != nil {
+		if stored.AbortRequested {
+			return h.abortWithoutDependencies(*stored)
+		}
+		return nil
+	}
 	var previous durable.TaskStatus
 	var custom *TaskDefinition
 	commitCtx := context.WithoutCancel(ctx)
@@ -147,7 +161,7 @@ func (h *harness) executeTask(ctx context.Context, id durable.TaskID) error {
 			return (*durable.RawTask)(nil), err
 		}
 		previous = task.State.Status
-		definition := h.options.Registry.Snapshot().Task(task.Kind)
+		definition := deps.Registry.Task(task.Kind)
 		if h.blockedBy(*task, definition) != "" {
 			return (*durable.RawTask)(nil), nil
 		}
@@ -215,13 +229,13 @@ func (h *harness) executeTask(ctx context.Context, id durable.TaskID) error {
 		return nil
 	}
 	if task.AbortRequested {
-		return h.abortTask(*task)
+		return h.abortTask(*task, deps)
 	}
 	if previous == durable.TaskRunning && task.AbandonOnRestart {
 		return h.settleTask(commitCtx, task.ID, durable.TaskOutcome[durable.JSONValue]{Status: durable.OutcomeAborted, Reason: new("restart")})
 	}
 	if custom != nil && task.Restarts > 0 {
-		limit := h.settings().RestartLimit
+		limit := deps.Settings.RestartLimit
 		if limit <= 0 {
 			limit = 5
 		}
@@ -248,8 +262,12 @@ func (h *harness) executeTask(ctx context.Context, id durable.TaskID) error {
 	if err == nil || h.ctx.Err() != nil {
 		return err
 	}
+	if errors.Is(err, ErrDependencyUnavailable) {
+		h.publish()
+		return nil
+	}
 	if current, readErr := h.GetTask(commitCtx, id); readErr == nil && current != nil && current.AbortRequested {
-		return h.abortTask(*current)
+		return h.abortTask(*current, deps)
 	}
 	if task.Kind == GenerationTask.Kind() {
 		return errors.Join(err, h.endGeneration(commitCtx, *task, 0, RunFaulted, err.Error()))
@@ -262,6 +280,22 @@ func (h *harness) executeTask(ctx context.Context, id durable.TaskID) error {
 	return errors.Join(err, h.settleTask(commitCtx, id, durable.TaskOutcome[durable.JSONValue]{
 		Status: durable.OutcomeFaulted, Error: &durable.TaskOutcomeError{Message: err.Error()},
 	}))
+}
+
+// abortWithoutDependencies settles stored work when its resource scope cannot
+// load, without waiting for that scope to become available.
+func (h *harness) abortWithoutDependencies(task durable.RawTask) error {
+	if err := h.abortOwnedChildren(task); err != nil {
+		return err
+	}
+	switch task.Kind {
+	case GenerationTask.Kind():
+		return h.endGeneration(h.ctx, task, 0, RunAborted, "")
+	case ToolTask.Kind():
+		return h.abortTool(task)
+	}
+	reason := "dependency_unavailable"
+	return h.settleTask(h.ctx, task.ID, durable.TaskOutcome[any]{Status: durable.OutcomeOrphaned, Reason: &reason})
 }
 
 func (h *harness) abortOwnedChildren(task durable.RawTask) error {
@@ -304,7 +338,7 @@ func finishTask(tx durable.Tx, task *durable.RawTask, outcome durable.TaskOutcom
 	task.EndedAt = new(now())
 	return tx.SaveTask(*task)
 }
-func (h *harness) abortTask(task durable.RawTask) error {
+func (h *harness) abortTask(task durable.RawTask, deps Dependencies) error {
 	if err := h.abortOwnedChildren(task); err != nil {
 		return err
 	}
@@ -314,7 +348,7 @@ func (h *harness) abortTask(task durable.RawTask) error {
 	case ToolTask.Kind():
 		return h.abortTool(task)
 	}
-	def := h.options.Registry.Snapshot().Task(task.Kind)
+	def := deps.Registry.Task(task.Kind)
 	if def == nil || def.Version() != task.Version {
 		reason := h.definitionBlock(task, def)
 		if reason == "" {

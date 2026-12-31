@@ -211,6 +211,12 @@ type ConfiguredChannelAddress struct {
 	ID        any    `json:"id"`
 }
 
+type ConversationOwner struct {
+	ConversationID int64  `json:"conversation_id"`
+	BotID          string `json:"bot_id"`
+	CreatedAt      int64  `json:"created_at"`
+}
+
 type Dream struct {
 	ID               string `json:"id"`
 	BotID            string `json:"bot_id"`
@@ -342,7 +348,6 @@ type ExecEntry struct {
 
 type ExecRecordID struct {
 	ID         int64  `json:"id"`
-	BotID      string `json:"bot_id"`
 	RecordType string `json:"record_type"`
 }
 

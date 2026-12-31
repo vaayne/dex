@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"io"
 	"slices"
@@ -137,7 +138,9 @@ type Config struct {
 	// BotExists prevents a stale native reference from reopening deleted Bot state.
 	BotExists func(context.Context, string) (bool, error)
 	// Vault is the shared secret store on control.sqlite.
-	Vault         *vault.Store
+	Vault *vault.Store
+	// ControlDB shares the control database with the engine. Nil opens control.sqlite.
+	ControlDB     *sql.DB
 	DataDir, Home string
 	// BaseEnv is the tool environment when LoginEnv is nil or fails.
 	BaseEnv map[string]string

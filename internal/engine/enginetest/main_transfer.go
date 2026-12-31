@@ -242,7 +242,7 @@ func (l *Lab321) Rehearse() (string, string) {
 		var cwd string
 		l.check(s.QueryRow("select cwd from sessions where id=?", old).Scan(&cwd))
 		execution := s.num("select coalesce(execution_id,0) from sessions where id=?", old)
-		s.require("not exists(select 1 from exec_conversations c join exec_record_ids r using(id) where bot_id=? and c.id<>?)", b, execution)
+		s.require("not exists(select 1 from exec_conversations c join conversation_owners o on o.conversation_id=c.id where o.bot_id=? and c.id<>?)", b, execution)
 		s.require(`not exists(select 1 from operations o where o.bot_id=? and not exists(select 1 from exec_tasks t where o.key=o.bot_id||'/'||t.id and t.kind='pi.tool' and o.session_id=? and o.source_request_id=json_extract(t.record,'$.memos."dex.sourceRequestId"')))`, b, old)
 		s.run("create temp table target as select * from projects where id=?", p)
 		s.run("delete from projects where id=?", p)
@@ -251,7 +251,7 @@ func (l *Lab321) Rehearse() (string, string) {
 		s.run("update target set main_session_id=?,instructions=(select instructions from bots where id=?),workdir=json_object('runnerId','local','path',?)", old, b, cwd)
 		s.run("insert into projects select * from target")
 		s.run("drop table target")
-		s.run("update exec_record_ids set bot_id='coordinator' where bot_id=?", b)
+		s.run("update conversation_owners set bot_id='coordinator' where bot_id=?", b)
 		s.run("update operations set key='coordinator/'||substr(key,instr(key,'/')+1),bot_id='coordinator' where bot_id=?", b)
 		s.run("update tasks set project_id=? where creator_id=?", p, b)
 		s.run("update sessions set project_id=? where parent_id=? or id in(select session_id from task_sessions join tasks on tasks.id=task_id where project_id=?)", p, old, p)

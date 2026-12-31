@@ -28,20 +28,29 @@ func (a *Bots) Watch(ctx context.Context, ref Ref) (*Watch, error) {
 		return nil, err
 	}
 	defer a.end(ref.BotID)
-	conversation, err := a.conversation(ctx, ref)
+	conversation, resource, err := a.conversationResource(ctx, ref)
 	if err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(ctx)
+	stop := resource.onClose(cancel)
+	cleanup := func() {
+		stop()
+		cancel()
+	}
+	if err := ctx.Err(); err != nil {
+		cleanup()
+		return nil, err
+	}
 	native, err := conversation.Watch(ctx, nil)
 	if err != nil {
-		cancel()
+		cleanup()
 		return nil, err
 	}
 	active := activeContext{ref: ref, hideToolArguments: a.config.HideToolArguments}
 	current, err := active.project(ctx, conversation, native.Snapshot)
 	if err != nil {
-		cancel()
+		cleanup()
 		native.Close()
 		return nil, err
 	}
@@ -52,7 +61,7 @@ func (a *Bots) Watch(ctx context.Context, ref Ref) (*Watch, error) {
 		defer close(done)
 		defer close(events)
 		defer native.Close()
-		defer cancel()
+		defer cleanup()
 		for value := range native.Changes {
 			next, err := active.project(ctx, conversation, value)
 			if err != nil {

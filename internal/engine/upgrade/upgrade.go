@@ -153,7 +153,7 @@ func inspectLayout(ctx context.Context, path string) (layout, error) {
 		if tables != 9 {
 			return layout{}, errors.New("incomplete unified schema")
 		}
-		return state, requireSQL(ctx, c, "(select version from durable_schema where singleton=1)=4 and exists(select 1 from durable_metadata where singleton=1)")
+		return state, requireSQL(ctx, c, "(select version from durable_schema where singleton=1) in (4,5) and exists(select 1 from durable_metadata where singleton=1)")
 	}
 	if tables != 0 {
 		return layout{}, errors.New("unexpected partial execution migration")
@@ -309,8 +309,27 @@ func prepareUpgrade(ctx context.Context, root, backup string, bots []string, uni
 		if err = db.PrepareSplitControl(ctx, c); err == nil {
 			imports, err = planImports(ctx, c, backup, bots)
 		}
+		if err == nil {
+			err = db.PrepareUnifiedControl(ctx, c)
+		}
 		if err = errors.Join(err, c.Close()); err != nil {
 			return err
+		}
+		if len(imports) > 0 {
+			target, err := openExisting(candidate)
+			if err != nil {
+				return err
+			}
+			target.SetMaxOpenConns(1)
+			for _, src := range imports {
+				if err = src.merge(ctx, target); err != nil {
+					err = fmt.Errorf("%s: %w", src.bot, err)
+					break
+				}
+			}
+			if err = errors.Join(err, target.Close()); err != nil {
+				return err
+			}
 		}
 	}
 	target, err := db.Open(ctx, candidate)
@@ -319,11 +338,6 @@ func prepareUpgrade(ctx context.Context, root, backup string, bots []string, uni
 	}
 	defer target.Close()
 	target.SetMaxOpenConns(1)
-	for _, src := range imports {
-		if err = src.merge(ctx, target); err != nil {
-			return fmt.Errorf("%s: %w", src.bot, err)
-		}
-	}
 	missing, err := sqlc.New(target).HasMissingExecution(ctx)
 	if err != nil {
 		return err

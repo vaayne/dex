@@ -256,6 +256,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		MCPServers: engine.NewMCPStore(conn),
 		BotExists:  q.BotExists,
 		Vault:      secrets,
+		ControlDB:  conn,
 		DataDir:    cfg.DataDir,
 		Home:       cfg.Home,
 		BaseEnv:    cfg.ToolEnv,
@@ -365,6 +366,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		jobs.Close()
 		return nil, errors.Join(err, envs.Close(context.WithoutCancel(ctx)), conn.Close())
 	}
+	native.HoldScheduling()
 	if cfg.DexOARScript != "" {
 		native.Catalog.SetDexOARConfig(dexoar.Config{ScriptPath: cfg.DexOARScript})
 	}
@@ -466,9 +468,6 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	}
 	for _, row := range pendingDeletes {
 		native.MarkDeleted(row.BotID)
-	}
-	if err := sessions.RecoverSessions(ctx); err != nil {
-		return nil, err
 	}
 	discovery, err := prefs.RegisterStartupProviders(runCtx)
 	if err != nil {
@@ -584,6 +583,14 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	// Queued input of the machine now waits for it.
 	envs.Runners().OnOffline(func(string) { changes.Publish(change.TopicSessions, change.TopicBoard) })
 	sessions.ConfigureCLIMCP(cliMCP)
+	// All providers, Bot tools, and CLI MCP configuration exist before recovery
+	// can release persisted native work to the shared Harness.
+	if err := sessions.RecoverSessions(ctx); err != nil {
+		return nil, err
+	}
+	if err := native.StartScheduling(ctx); err != nil {
+		return nil, err
+	}
 	a.handler = server.NewWithContext(runCtx, server.Config{
 		CLIMCP:                  cliMCP,
 		WebHandler:              cfg.WebHandler,

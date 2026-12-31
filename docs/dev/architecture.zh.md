@@ -33,9 +33,19 @@ Dex 将 HTTP、渠道适配器、业务服务与模型执行全部运行在单�
 3. **控制主机 vs Session Runner**：记忆、Vault 解密与 MCP 留在控制主机；bash 和文件工具在 Session 选定的 Runner（Local / SSH / `dex-agent`）上执行，绝不静默降级。
    Session 优先使用显式指定的 Runner 和工作目录。未指定时，Session 使用项目的默认位置。两者都没有时，Session 使用本机的 Bot 工作区。模型与可选推理等级一起选择，与工作目录相互独立。
 
-Goose 在 `control.sqlite` 中创建业务表和 `exec_*` 执行表。Session 的业务 ID 保持稳定，非空的 `sessions.execution_id` 全局唯一，对应一个执行会话。引擎用 `exec_record_ids.bot_id` 限制读写范围。SQLite 统一分配执行 ID 和提交序号。关闭 Bot 仅关闭其连接，删除 Bot 则在同一事务内清理执行记录。
+Goose 在 `control.sqlite` 中创建业务表和 `exec_*` 执行表。一个 `Bots` 引擎只在 `control.sqlite` 上打开一个共享执行存储和一个共享原生 Harness（`ensureShared`），所有 Bot 共用一个任务调度器。执行 ID 由 SQLite 全局统一分配，提交序号在各写事务加锁后分配，允许有空洞。Session 的业务 ID 保持稳定，非空的 `sessions.execution_id` 全局唯一，对应一个原生会话。
 
-首次启动会在数据目录下新建 `execution-backup-*`，备份含 WAL 已提交记录的控制库与各 Bot 库。Dex 在副本中重排执行 ID 和提交序列，保留业务会话 ID，校验后原子替换控制库。中断后重启会继续处理，校验失败时停止。请保留备份、原库和 `.execution-upgrade` 标记。还原时先停机，在独立目录按原路径恢复备份中的 `control.sqlite` 和各 `agents/<bot>/state.sqlite`，并配套恢复工作区和设置。新版启动会重新合库。数据库备份覆盖业务和执行记录，工作区与密钥需另行备份。
+Bot 隔离由 Dex 归属层保证：`control.sqlite` 的 `conversation_owners` 表记录 `conversation_id` 到 `bot_id` 的归属；每个会话必须有直接归属行（`resolveOwner` 对缺失行返回 `errOwnerNotFound`），`parent` 和 `owner` 派生边仅校验是否与该直接归属一致，不用于推导归属。每次按 `Ref` 访问都校验 `Ref.BotID` 与该归属一致，不一致返回 `ErrNotFound`；`exec_record_ids` 不再含 `bot_id` 列。每个 Conversation 的模型集、工具注册表与权限由其所属 Bot 的依赖快照提供（见 [Execution](execution.md)）；压缩回执在会话文档作用域内使用带 Bot 前缀的键。`CloseBot` 在确认该 Bot 无活动工作后仅关闭其自身运行时资源，共享存储与 Harness 保持打开。删除 Bot 在同一业务事务内（`DeleteBotData`）只清理该 Bot 名下会话（来自 `conversation_owners` 与 `sessions.execution_id`）的执行记录、带其 Bot 前缀的压缩回执以及对应 `conversation_owners` 行；提交后 `ForgetConversations` 释放这些会话的缓存依赖与归属状态，`DeleteLease.CommitClose` 再按 Bot 清理并关闭空闲（`!h.active`）DexOAR 句柄（`evictBot`），随后关闭其运行时附加资源。
+
+`upgrade.Storage` 按布局选择以下三条路径之一。三条路径都会经 `db.Open` 执行待应用的 Goose 迁移，其中包括 `20270101000000_shared_execution_owner.sql`（durable v5）：校验所有非空 `sessions.execution_id` 都能解析到同 Bot 的原生会话（即使原生表原本为空也不得悬空）、五类 `exec_record_ids` 记录类型与对应表一一匹配、`parent.at` 在父会话谱系内可见、`owner.taskId` 属于声明的 `owner.conversationId`，并校验文档作用域、压缩回执键与外键一致性；任一校验失败都在该迁移事务内整体回滚，保留 v4 旧 ID、`bot_id` 列与原回执键。通过后从旧 `bot_id` 回填 `conversation_owners`，把旧压缩回执键改写为带 Bot 前缀的键，并删除 `exec_record_ids.bot_id`。
+
+- 已统一且已应用渠道目标迁移（`state.unified` 且 `state.channels`，Goose `20261230162636`）：`Storage` 不创建备份或候选库，也不替换 `control.sqlite`；正常启动的 `db.Open` 直接在原 `control.sqlite` 上就地执行待应用迁移，执行 ID 保持不变。
+- 已统一但未应用渠道目标迁移（`state.unified` 且非 `state.channels`）：`Storage` 仍走快照、候选库与原子替换，但 `prepareUpgrade` 跳过拆分库导入与合并，只对候选库运行 `db.Open` 执行待应用 Goose 迁移；执行 ID 保持不变，不会二次偏移。
+- 按 Bot 拆分的旧库：Dex 在数据目录新建 `execution-backup-*`，用 `VACUUM INTO` 备份含 WAL 已提交记录的 `control.sqlite` 和各 `agents/<bot>/state.sqlite`；先把候选库迁移到统一 schema `20261231100000`（durable v4）再以 durable v4 打开各分库，导入时按 Bot 分配独立的执行 ID 区间与提交序列偏移，并保留业务 Session ID。
+
+对需要替换 `control.sqlite` 的两条路径，Dex 会在替换前对候选库做会话执行记录、SQLite 完整性与外键检查。`.execution-upgrade` 符号链接供中断后的启动续跑；Dex 原子重命名候选库，并把原 `state.sqlite` 移入备份目录下的 `original`（位于各 Bot 目录之外）。校验失败则停止启动。请保留备份、原库与标记文件，不要删除，并预留快照、工作副本和合并库的磁盘空间；数据库备份同时覆盖业务与 `exec_*` 表，工作区与密钥需另行备份。此处只说明前向升级路径，暂不承诺降级到旧版本。
+
+启动时 `internal/app` 先调用 `HoldScheduling` 暂停共享调度；`RecoverSessions` 登记需中止的恢复目标与撤回项后，`StartScheduling` 先执行输入撤回与会话隔离，再对唯一的共享 Harness 调用 `Resume`。单 Bot 冷启动在加载完该 Bot 的扩展与 MCP 运行时资源、并完成其恢复会话隔离后，才把依赖发布到共享 Harness。
 
 ## 3. Trigger → Inbox → Outbox 路由与单库可靠性
 

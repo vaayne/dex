@@ -57,11 +57,18 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 	default:
 		return nil, fmt.Errorf("%w: input kind", ErrInvalidInput)
 	}
-	conversation, release, err := a.acquireConversation(ctx, ref, false)
+	conversation, release, err := a.acquireConversation(ctx, ref)
 	if err != nil {
 		return nil, err
 	}
 	defer release()
+	h, err := a.harness(ctx, ref.BotID)
+	if err != nil {
+		return nil, err
+	}
+	if err := h.PrepareConversation(ctx, conversation.ID()); err != nil {
+		return nil, err
+	}
 	slow := warnSlow(ref, "lookup_request")
 	defer func() { slow.Stop() }()
 	// Replay must not change settings or reclassify an existing execution.
@@ -103,10 +110,6 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 	}
 	var native durable.Submission
 	if record := existing; record != nil {
-		h, err := a.harness(ctx, ref.BotID)
-		if err != nil {
-			return nil, err
-		}
 		native, err = h.Submission(ctx, record.ID)
 		if err != nil {
 			return nil, err
@@ -228,10 +231,6 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 			if _, ok := errors.AsType[*durable.ConversationBusyError](err); ok {
 				return nil, errors.Join(ErrBusy, err)
 			}
-			return nil, err
-		}
-		h, err := a.harness(ctx, ref.BotID)
-		if err != nil {
 			return nil, err
 		}
 		if native, err = h.Submission(ctx, id); err != nil {

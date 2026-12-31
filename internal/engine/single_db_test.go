@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	datadb "github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/host/sysops"
 )
 
@@ -108,11 +109,14 @@ func TestUserRestoresExecutionAndRollsBackBotDeletion(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, "DELETE FROM bots WHERE id='alpha'"); err != nil {
+	if _, err := datadb.DeleteBotData(ctx, tx, datadb.DeleteBotOptions{BotID: "alpha", Now: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	var n int
 	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM exec_entries WHERE conversation_id=?", refs[0].ID).Scan(&n); err != nil || n != 0 {
+		t.Fatal(n, err)
+	}
+	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM exec_record_ids WHERE id=?", refs[0].ID).Scan(&n); err != nil || n != 0 {
 		t.Fatal(n, err)
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO exec_record_ids SELECT * FROM exec_record_ids"); err == nil {
@@ -127,10 +131,18 @@ func TestUserRestoresExecutionAndRollsBackBotDeletion(t *testing.T) {
 	if err := a.CloseBot(ctx, "alpha"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(ctx, "DELETE FROM bots WHERE id='alpha'"); err != nil {
+	tx2, err := db.BeginTx(ctx, nil)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM exec_record_ids WHERE bot_id='alpha'").Scan(&n); err != nil || n != 0 {
+	if _, err := datadb.DeleteBotData(ctx, tx2, datadb.DeleteBotOptions{BotID: "alpha", Now: time.Now()}); err != nil {
+		_ = tx2.Rollback()
+		t.Fatal(err)
+	}
+	if err := tx2.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM exec_record_ids WHERE id=?", refs[0].ID).Scan(&n); err != nil || n != 0 {
 		t.Fatal(n, err)
 	}
 	if got := coreWait(t, coreSubmit(t, a, refs[1], "again", "alive", "echo")); got.Answer != "echo: alive" {

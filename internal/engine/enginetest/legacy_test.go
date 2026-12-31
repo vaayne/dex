@@ -400,9 +400,9 @@ and t.channel_context->>'bindingVersion'=c.version and s.bot_id='Dex' and t.exec
 		refs[i].ID = s.num("select execution_id from sessions where bot_id=? and channel_key='main'", refs[i].BotID)
 	}
 	b := start(work)
-	s.require("not exists(select 1 from exec_record_ids where bot_id='removed')")
+	s.require("not exists(select 1 from conversation_owners where bot_id='removed')")
 	s.require(`(select count(*) from monitors m join sessions c on m.session_id=c.id join exec_tasks t on m.operation_key=m.bot_id||'/'||(t.record->>'$.memos."dex.legacyTaskId"') where c.execution_id=m.target_execution_id and t.conversation_id=c.execution_id)=2`)
-	s.require(`(select count(*) from operations o join exec_tasks t on o.key=o.bot_id||'/'||(t.record->>'$.memos."dex.legacyTaskId"')  join exec_record_ids i on i.id=t.id and i.bot_id=o.bot_id where t.kind='pi.tool')=2`)
+	s.require(`(select count(*) from operations o join exec_tasks t on o.key=o.bot_id||'/'||(t.record->>'$.memos."dex.legacyTaskId"') join conversation_owners i on i.conversation_id=t.conversation_id and i.bot_id=o.bot_id where t.kind='pi.tool')=2`)
 	currentAnswer := s.num("select record->>'answer' from exec_submissions where request_id='Dex'")
 	n, err = sqlc.New(s.DB).CreateTurnResult(ctx, sqlc.CreateTurnResultParams{ID: "retry", TurnID: "Dex", NativeAnswerID: sql.NullInt64{Int64: currentAnswer, Valid: true}})
 	l.check(err)

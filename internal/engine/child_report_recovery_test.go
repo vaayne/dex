@@ -97,7 +97,7 @@ func TestUserKeepsChildReportReceiptsAfterRestart(t *testing.T) {
 				t.Fatal(err)
 			}
 			path := filepath.Join(dir, "control.sqlite")
-			store, err := storage.Open(t.Context(), path, storage.Options{BotID: botID})
+			store, err := storage.Open(t.Context(), path, storage.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -113,6 +113,9 @@ func TestUserKeepsChildReportReceiptsAfterRestart(t *testing.T) {
 				t.Fatal(err)
 			}
 			ref := engine.Ref{BotID: botID, ID: int64(conv.ID())}
+			if _, err := conn.ExecContext(ctx, "INSERT INTO conversation_owners(conversation_id, bot_id) VALUES (?, ?)", ref.ID, botID); err != nil {
+				t.Fatal(err)
+			}
 			if err := q.SetExecution(ctx, sqlc.SetExecutionParams{ID: child.ID, ExecutionID: sql.NullInt64{Int64: ref.ID, Valid: true}}); err != nil {
 				t.Fatal(err)
 			}

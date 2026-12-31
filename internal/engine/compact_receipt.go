@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"strconv"
 
 	"github.com/vaayne/dex/harness"
 	"github.com/vaayne/dex/harness/durable"
@@ -24,10 +25,17 @@ type compactAdmission struct {
 	created bool
 }
 
+// scopedDocumentKey encodes the old per-Bot namespace and the original request
+// ID without ambiguity. The length prefix keeps the owner boundary explicit.
+func scopedDocumentKey(botID, requestID string) string {
+	return strconv.Itoa(len(botID)) + ":" + botID + requestID
+}
+
 // compactOnce commits the operation key with the PiG compaction task.
-func compactOnce(ctx context.Context, conversation harness.Conversation, conversationID durable.ConversationID, requestID, instructions string, beforeAdmission func(context.Context) error) (compactAdmission, error) {
+func compactOnce(ctx context.Context, conversation harness.Conversation, botID string, conversationID durable.ConversationID, requestID, instructions string, beforeAdmission func(context.Context) error) (compactAdmission, error) {
+	key := scopedDocumentKey(botID, requestID)
 	result, err := conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
-		doc, err := tx.Document(durable.DocumentAddress{Kind: compactReceipts.Kind, Scope: durable.DocumentRecordScope{Kind: durable.ScopeSession}, Key: &requestID}, compactReceipts)
+		doc, err := tx.Document(durable.DocumentAddress{Kind: compactReceipts.Kind, Scope: durable.DocumentRecordScope{Kind: durable.ScopeSession}, Key: &key}, compactReceipts)
 		if err != nil {
 			return nil, err
 		}

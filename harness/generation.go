@@ -30,8 +30,7 @@ type generationCheckpoint struct {
 	Compacted bool              `json:"compacted,omitempty"`
 }
 
-func (h *harness) shouldAutoCompact(agent durable.Agent, contextWindow int, messages []ai.Message) bool {
-	settings := h.settings().Compaction
+func (h *harness) shouldAutoCompact(settings durable.CompactionPolicy, agent durable.Agent, contextWindow int, messages []ai.Message) bool {
 	if !settings.Enabled {
 		return false
 	}
@@ -91,7 +90,11 @@ func (h *harness) generate(ctx context.Context, task durable.RawTask) error {
 		if live == nil || live.Run == nil || live.Run.TaskID != task.ID {
 			return h.settleTask(ctx, task.ID, durable.TaskOutcome[durable.JSONValue]{Status: durable.OutcomeOrphaned})
 		}
-		agent, _, err := h.agent(ctx, c.id)
+		deps, err := h.dependencies(ctx, c.id)
+		if err != nil {
+			return err
+		}
+		agent, _, err := h.agentFor(ctx, c.id, deps)
 		if err != nil {
 			return err
 		}
@@ -146,10 +149,10 @@ func (h *harness) generate(ctx context.Context, task durable.RawTask) error {
 			checkpoint = generationCheckpoint{Phase: "prepare", Attempt: 1}
 			continue
 		}
-		if agent.Model == nil || h.options.Models == nil {
+		if agent.Model == nil || deps.Models == nil {
 			return h.endGeneration(ctx, task, 0, RunNoModel, "")
 		}
-		model := h.options.Models.GetModel(agent.Model.Provider, agent.Model.ModelID)
+		model := deps.Models.GetModel(agent.Model.Provider, agent.Model.ModelID)
 		if model == nil {
 			return h.endGeneration(ctx, task, 0, RunNoModel, "")
 		}
@@ -172,7 +175,7 @@ func (h *harness) generate(ctx context.Context, task durable.RawTask) error {
 		if err != nil {
 			return err
 		}
-		if !checkpoint.Compacted && model.Capabilities.ContextWindow > 0 && h.shouldAutoCompact(agent, model.Capabilities.ContextWindow, request.Messages) {
+		if !checkpoint.Compacted && model.Capabilities.ContextWindow > 0 && h.shouldAutoCompact(deps.Settings.Compaction, agent, model.Capabilities.ContextWindow, request.Messages) {
 			var compactID durable.TaskID
 			if _, err := h.commit(ctx, func(tx durable.Tx) (any, error) {
 				var err error
@@ -193,7 +196,7 @@ func (h *harness) generate(ctx context.Context, task durable.RawTask) error {
 		if err := h.recordModelAttempt(ctx, task, checkpoint, sysEntry); err != nil {
 			return err
 		}
-		message, err := h.streamGeneration(ctx, task, agent, model, request, checkpoint.Attempt)
+		message, err := h.streamGeneration(ctx, task, deps, agent, model, request, checkpoint.Attempt)
 		if err != nil {
 			return err
 		}
@@ -202,7 +205,7 @@ func (h *harness) generate(ctx context.Context, task durable.RawTask) error {
 		}
 		if message.StopReason == ai.StopReasonError || message.StopReason == ai.StopReasonAborted {
 			if message.StopReason == ai.StopReasonError {
-				policy := h.settings().Retry
+				policy := deps.Settings.Retry
 				if policy.Enabled && checkpoint.Attempt <= policy.MaxRetries && isRetryableModelError(message) {
 					checkpoint.Attempt++
 					if err := h.recordModelAttempt(ctx, task, checkpoint, nil); err != nil {
@@ -233,7 +236,7 @@ func (h *harness) generate(ctx context.Context, task durable.RawTask) error {
 		if system := ai.GetCurrentSystemMessage(request.Messages); system != nil {
 			offered = system.ToolsAdded
 		}
-		settled, nextCheckpoint, err := h.commitAssistant(ctx, task, agent, message, offered)
+		settled, nextCheckpoint, err := h.commitAssistant(ctx, task, deps, agent, message, offered)
 		if err != nil {
 			return err
 		}
@@ -358,15 +361,15 @@ func (h *harness) modelSessionID(id durable.ConversationID) string {
 	return h.options.ModelSessionID(id)
 }
 
-func (h *harness) streamGeneration(ctx context.Context, task durable.RawTask, agent durable.Agent, model *ai.Model, request ai.Context, attempt int) (*ai.AssistantMessage, error) {
-	settings := h.settings()
+func (h *harness) streamGeneration(ctx context.Context, task durable.RawTask, deps Dependencies, agent durable.Agent, model *ai.Model, request ai.Context, attempt int) (*ai.AssistantMessage, error) {
+	settings := deps.Settings
 	timeout := settings.Stream.TimeoutMs
 	if timeout != nil && *timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, time.Duration(*timeout)*time.Millisecond)
 		defer cancel()
 	}
-	stream := h.options.Models.StreamSimple(ctx, model, request, ai.StreamOptions{
+	stream := deps.Models.StreamSimple(ctx, model, request, ai.StreamOptions{
 		SessionID: h.modelSessionID(task.ConversationID),
 		Thinking:  ai.ThinkingLevel(agent.ThinkingLevel), Headers: settings.Stream.Headers,
 	})
@@ -521,7 +524,7 @@ func (h *harness) commitLiveRun(ctx context.Context, task durable.RawTask, fn fu
 	return err
 }
 
-func (h *harness) commitAssistant(ctx context.Context, task durable.RawTask, agent durable.Agent, message *ai.AssistantMessage, tools []ai.ToolSchema) (bool, generationCheckpoint, error) {
+func (h *harness) commitAssistant(ctx context.Context, task durable.RawTask, deps Dependencies, agent durable.Agent, message *ai.AssistantMessage, tools []ai.ToolSchema) (bool, generationCheckpoint, error) {
 	// Completions can finish with an explicit stop while returning tool calls.
 	// Keep the provider stop reason in history and dispatch through the normal checks.
 	reason, _, _ := strings.Cut(message.RawStopReason, ".")
@@ -535,7 +538,7 @@ func (h *harness) commitAssistant(ctx context.Context, task durable.RawTask, age
 	var nextCheckpoint generationCheckpoint
 	settled := true
 	err := h.commitLiveRun(ctx, task, func(tx durable.Tx, current *durable.RawTask, live *delta.Object, state LiveState) error {
-		next, err := prepareBoundary(tx, task.ConversationID, h.queueModes())
+		next, err := prepareBoundary(tx, task.ConversationID, queueModesFromSettings(deps.Settings))
 		if err != nil {
 			return err
 		}
@@ -557,13 +560,13 @@ func (h *harness) commitAssistant(ctx context.Context, task durable.RawTask, age
 			}
 		}
 		if len(calls) == 0 {
-			return h.settleGeneration(tx, current, live, next, state, entry.ID, "", "")
+			return h.settleGeneration(tx, current, live, next, state, entry.ID, "", "", deps.Settings.AfterFailedRun)
 		}
 		registrations := make(map[string]*durable.ToolRegistration, len(agent.Tools))
 		for _, t := range agent.Tools {
 			registrations[t.Name] = t
 		}
-		sequential := h.settings().ToolExecution == durable.ToolSequential
+		sequential := deps.Settings.ToolExecution == durable.ToolSequential
 		if !sequential {
 			for _, call := range calls {
 				if slices.ContainsFunc(tools, func(tool ai.ToolSchema) bool { return tool.Name == call.Name }) &&
@@ -643,19 +646,23 @@ func (h *harness) releaseNextPendingTool(ctx context.Context, task durable.RawTa
 }
 
 func (h *harness) advanceGeneration(ctx context.Context, task durable.RawTask, boundaryInputs bool, addedTools []string) error {
+	deps, err := h.dependencies(ctx, task.ConversationID)
+	if err != nil {
+		return err
+	}
 	return h.commitLiveRun(ctx, task, func(tx durable.Tx, current *durable.RawTask, live *delta.Object, state LiveState) error {
 		if len(addedTools) > 0 {
 			if err := addModelTools(tx, task.ConversationID, addedTools); err != nil {
 				return err
 			}
 		}
-		next, err := prepareBoundary(tx, task.ConversationID, h.queueModes())
+		next, err := prepareBoundary(tx, task.ConversationID, queueModesFromSettings(deps.Settings))
 		if err != nil {
 			return err
 		}
 		if boundaryInputs {
 			if hasResetItems(next) {
-				return h.settleGeneration(tx, current, live, next, state, 0, RunReset, "")
+				return h.settleGeneration(tx, current, live, next, state, 0, RunReset, "", deps.Settings.AfterFailedRun)
 			}
 			placed, err := next.apply(tx, false, now())
 			if err != nil {
@@ -679,12 +686,16 @@ func hasResetItems(next boundary) bool {
 }
 
 func (h *harness) endGeneration(ctx context.Context, task durable.RawTask, answer durable.EntryID, reason RunFailureReason, detail string) error {
+	settings := h.settings()
+	if deps, err := h.dependencies(ctx, task.ConversationID); err == nil {
+		settings = *deps.Settings
+	}
 	_, err := h.commit(ctx, func(tx durable.Tx) (any, error) {
 		current, err := tx.Task(task.ID)
 		if err != nil || current == nil || current.State.Status == durable.TaskTerminal {
 			return nil, err
 		}
-		next, err := prepareBoundary(tx, task.ConversationID, h.queueModes())
+		next, err := prepareBoundary(tx, task.ConversationID, queueModesFromSettings(&settings))
 		if err != nil {
 			return nil, err
 		}
@@ -696,12 +707,12 @@ func (h *harness) endGeneration(ctx context.Context, task durable.RawTask, answe
 		if err != nil {
 			return nil, err
 		}
-		return nil, h.settleGeneration(tx, current, live, next, state, answer, reason, detail)
+		return nil, h.settleGeneration(tx, current, live, next, state, answer, reason, detail, settings.AfterFailedRun)
 	})
 	return err
 }
 
-func (h *harness) settleGeneration(tx durable.Tx, task *durable.RawTask, live *delta.Object, next boundary, state LiveState, answer durable.EntryID, reason RunFailureReason, detail string) error {
+func (h *harness) settleGeneration(tx durable.Tx, task *durable.RawTask, live *delta.Object, next boundary, state LiveState, answer durable.EntryID, reason RunFailureReason, detail string, afterFailedRun durable.AfterFailedRun) error {
 	outcome := durable.TaskOutcome[durable.JSONValue]{Status: durable.OutcomeCompleted}
 	if state.Run == nil || state.Run.TaskID != task.ID {
 		outcome.Status = durable.OutcomeOrphaned
@@ -741,7 +752,7 @@ func (h *harness) settleGeneration(tx durable.Tx, task *durable.RawTask, live *d
 	if err := finishTask(tx, task, outcome); err != nil {
 		return err
 	}
-	if reason != RunAborted && (reason == "" || reason == RunReset || h.settings().AfterFailedRun == durable.AfterFailedRunContinue) {
+	if reason != RunAborted && (reason == "" || reason == RunReset || afterFailedRun == durable.AfterFailedRunContinue) {
 		placed, err := next.apply(tx, true, now())
 		if err != nil {
 			return err
@@ -750,7 +761,7 @@ func (h *harness) settleGeneration(tx durable.Tx, task *durable.RawTask, live *d
 			return startRun(tx, task.ConversationID, live, placed, reason != "")
 		}
 	}
-	if reason != "" && h.settings().AfterFailedRun == durable.AfterFailedRunWithdraw {
+	if reason != "" && afterFailedRun == durable.AfterFailedRunWithdraw {
 		return WithdrawQueuedInputsFor(tx, task.ConversationID, string(reason))
 	}
 	return nil

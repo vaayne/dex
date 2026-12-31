@@ -58,7 +58,7 @@ func (a *Bots) Withdraw(ctx context.Context, ref Ref, requestID string) (Withdra
 	if requestID == "" {
 		return "", fmt.Errorf("%w: request ID is required", ErrInvalidInput)
 	}
-	conversation, release, err := a.acquireConversation(ctx, ref, false)
+	conversation, release, err := a.acquireConversation(ctx, ref)
 	if err != nil {
 		return "", err
 	}

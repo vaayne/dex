@@ -36,11 +36,11 @@ func (h *harness) plan(ctx context.Context, state Inspection, launch func(durabl
 		}
 	}
 	for _, item := range state.Tasks {
-		if item.Blocked != "" {
-			continue
-		}
 		t := item.Record
 		ready := t.AbortRequested
+		if item.Blocked != "" && !ready {
+			continue
+		}
 		if !ready {
 			switch t.State.Status {
 			case durable.TaskPending, durable.TaskRunning:

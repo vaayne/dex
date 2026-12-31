@@ -89,6 +89,11 @@ func (a *Bots) PromptCLI(ctx context.Context, binding CLIBinding, prompt CLIProm
 	if hooks.Revoke != nil {
 		defer hooks.Revoke()
 	}
+	if prompt.Request.Ref.ID != 0 {
+		if err := a.checkRef(ctx, prompt.Request.Ref); err != nil {
+			return "", "The session is not available for this Bot."
+		}
+	}
 	if remote {
 		if binding.remote == nil {
 			return "", "The CLI Runner must be pinned before launch."

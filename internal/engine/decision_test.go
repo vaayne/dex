@@ -178,6 +178,7 @@ func TestUserDecisionGrants(t *testing.T) {
 	if _, err = sub.Wait(ctx); err != nil {
 		t.Fatal(err)
 	}
+	attachTestOwner(ctx, t, a, path, conv.ID(), "a", store, h)
 	catalog := cliCatalog{tools: cli}
 	a.resources = map[string]*botResources{"a": {harness: h, cli: catalog}}
 	meta := cliMetaTools{source: TaskContext{BotID: "a", ConversationID: int64(conv.ID())}, tools: catalog.selectTools([]*Extension{ext})}

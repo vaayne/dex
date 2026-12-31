@@ -29,15 +29,15 @@ func readRecord[T any](row *sql.Row) (*T, error) {
 }
 
 func (s *Storage) Conversation(ctx context.Context, id durable.ConversationID) (*durable.ConversationRecord, error) {
-	return readRecord[durable.ConversationRecord](s.readDB.QueryRowContext(ctx, "SELECT record FROM exec_conversations JOIN exec_record_ids USING(id) WHERE id = ? AND bot_id=?", id, s.botID))
+	return readRecord[durable.ConversationRecord](s.readDB.QueryRowContext(ctx, "SELECT record FROM exec_conversations WHERE id = ?", id))
 }
 
 func (s *Storage) Task(ctx context.Context, id durable.TaskID) (*durable.RawTask, error) {
-	return readRecord[durable.RawTask](s.readDB.QueryRowContext(ctx, "SELECT record FROM exec_tasks JOIN exec_record_ids USING(id) WHERE id = ? AND bot_id=?", id, s.botID))
+	return readRecord[durable.RawTask](s.readDB.QueryRowContext(ctx, "SELECT record FROM exec_tasks WHERE id = ?", id))
 }
 
 func (s *Storage) Submission(ctx context.Context, id durable.SubmissionID) (*durable.SubmissionRecord, error) {
-	return readRecord[durable.SubmissionRecord](s.readDB.QueryRowContext(ctx, "SELECT record FROM exec_submissions JOIN exec_record_ids USING(id) WHERE id = ? AND bot_id=?", id, s.botID))
+	return readRecord[durable.SubmissionRecord](s.readDB.QueryRowContext(ctx, "SELECT record FROM exec_submissions WHERE id = ?", id))
 }
 
 func (s *Storage) SubmissionByRequest(ctx context.Context, conversation durable.ConversationID, request string) (*durable.SubmissionRecord, error) {
@@ -45,11 +45,11 @@ func (s *Storage) SubmissionByRequest(ctx context.Context, conversation durable.
 		return nil, err
 	}
 	return readRecord[durable.SubmissionRecord](s.readDB.QueryRowContext(ctx,
-		"SELECT record FROM exec_submissions JOIN exec_record_ids USING(id) WHERE bot_id=? AND conversation_id = ? AND request_id = ? ORDER BY id LIMIT 1", s.botID, conversation, request))
+		"SELECT record FROM exec_submissions WHERE conversation_id = ? AND request_id = ? ORDER BY id LIMIT 1", conversation, request))
 }
 
 func (s *Storage) Entry(ctx context.Context, id durable.EntryID) (*durable.EntryAt, error) {
-	return readEntry(s.readDB.QueryRowContext(ctx, "SELECT record, commit_seq FROM exec_entries JOIN exec_record_ids USING(id) WHERE id = ? AND bot_id=?", id, s.botID))
+	return readEntry(s.readDB.QueryRowContext(ctx, "SELECT record, commit_seq FROM exec_entries WHERE id = ?", id))
 }
 
 func readEntry(row *sql.Row) (*durable.EntryAt, error) {
@@ -79,7 +79,7 @@ func (s *Storage) readLineage(ctx context.Context, id durable.ConversationID) (*
 	if err != nil {
 		return nil, false, err
 	}
-	record, err := readRecord[durable.ConversationRecord](tx.QueryRowContext(ctx, "SELECT record FROM exec_conversations JOIN exec_record_ids USING(id) WHERE id = ? AND bot_id=?", id, s.botID))
+	record, err := readRecord[durable.ConversationRecord](tx.QueryRowContext(ctx, "SELECT record FROM exec_conversations WHERE id = ?", id))
 	if err == nil && record == nil {
 		err = &durable.StorageRequestError{Message: fmt.Sprintf("unknown conversation: %d", id)}
 	}
@@ -97,8 +97,8 @@ func (s *Storage) VisibleEntry(ctx context.Context, conversation durable.Convers
 	}
 	defer func() { _ = tx.Rollback() }()
 	return readEntry(tx.QueryRowContext(ctx, lineageCTE+
-		"SELECT e.record, e.commit_seq FROM exec_entries e JOIN exec_record_ids r ON r.id=e.id AND r.bot_id=? JOIN visible v ON e.conversation_id = v.conversation_id AND e.id <= v.max_entry WHERE e.id = ?",
-		durable.MaxID, conversation, s.botID, id))
+		"SELECT e.record, e.commit_seq FROM exec_entries e JOIN visible v ON e.conversation_id = v.conversation_id AND e.id <= v.max_entry WHERE e.id = ?",
+		durable.MaxID, conversation, id))
 }
 
 func (s *Storage) FindLatestHeadMarker(ctx context.Context, conversation durable.ConversationID, upper *durable.EntryID) (*durable.EntryRecord, error) {
@@ -112,8 +112,8 @@ func (s *Storage) FindLatestHeadMarker(ctx context.Context, conversation durable
 		maxID = *upper
 	}
 	return readRecord[durable.EntryRecord](tx.QueryRowContext(ctx, lineageCTE+
-		"SELECT e.record FROM exec_entries e JOIN exec_record_ids r ON r.id=e.id AND r.bot_id=? JOIN visible v ON e.conversation_id = v.conversation_id AND e.id <= v.max_entry WHERE e.head IS NOT NULL ORDER BY e.id DESC LIMIT 1",
-		maxID, conversation, s.botID))
+		"SELECT e.record FROM exec_entries e JOIN visible v ON e.conversation_id = v.conversation_id AND e.id <= v.max_entry WHERE e.head IS NOT NULL ORDER BY e.id DESC LIMIT 1",
+		maxID, conversation))
 }
 
 type scan struct {
@@ -215,19 +215,17 @@ func scanRecords[T any](ctx context.Context, db querier, from, idColumn string, 
 
 func (s *Storage) ScanConversations(ctx context.Context, q durable.ConversationQuery, limit int, cursor durable.Cursor) (durable.Page[durable.ConversationRecord, durable.Cursor], error) {
 	var query scan
-	query.filter("bot_id", s.botID)
 	if q.OwnerConversationID != nil {
 		query.filter("owner_conversation_id", q.OwnerConversationID)
 	}
 	if q.OwnerTaskID != nil {
 		query.filter("owner_task_id", q.OwnerTaskID)
 	}
-	return scanRecords[durable.ConversationRecord](ctx, s.readDB, "SELECT id, record FROM exec_conversations JOIN exec_record_ids USING(id)", "id", query, limit, cursor, q.Order, durable.ScanAscending)
+	return scanRecords[durable.ConversationRecord](ctx, s.readDB, "SELECT id, record FROM exec_conversations", "id", query, limit, cursor, q.Order, durable.ScanAscending)
 }
 
 func (s *Storage) ScanTasks(ctx context.Context, q durable.TaskQuery, limit int, cursor durable.Cursor) (durable.Page[durable.RawTask, durable.Cursor], error) {
 	var query scan
-	query.filter("bot_id", s.botID)
 	if q.ConversationID != nil {
 		query.filter("conversation_id", q.ConversationID)
 	}
@@ -243,19 +241,18 @@ func (s *Storage) ScanTasks(ctx context.Context, q durable.TaskQuery, limit int,
 	if q.Background != nil {
 		query.filter("background", q.Background)
 	}
-	return scanRecords[durable.RawTask](ctx, s.readDB, "SELECT id, record FROM exec_tasks JOIN exec_record_ids USING(id)", "id", query, limit, cursor, q.Order, durable.ScanAscending)
+	return scanRecords[durable.RawTask](ctx, s.readDB, "SELECT id, record FROM exec_tasks", "id", query, limit, cursor, q.Order, durable.ScanAscending)
 }
 
 func (s *Storage) ScanSubmissions(ctx context.Context, q durable.SubmissionQuery, limit int, cursor durable.Cursor) (durable.Page[durable.SubmissionRecord, durable.Cursor], error) {
 	var query scan
-	query.filter("bot_id", s.botID)
 	if q.ConversationID != nil {
 		query.filter("conversation_id", q.ConversationID)
 	}
 	if q.Status != nil {
 		query.filter("status", q.Status)
 	}
-	return scanRecords[durable.SubmissionRecord](ctx, s.readDB, "SELECT id, record FROM exec_submissions JOIN exec_record_ids USING(id)", "id", query, limit, cursor, q.Order, durable.ScanAscending)
+	return scanRecords[durable.SubmissionRecord](ctx, s.readDB, "SELECT id, record FROM exec_submissions", "id", query, limit, cursor, q.Order, durable.ScanAscending)
 }
 
 func (s *Storage) ScanEntries(ctx context.Context, q durable.EntryQuery, limit int, cursor durable.Cursor) (durable.Page[durable.EntryRecord, durable.Cursor], error) {
@@ -272,7 +269,7 @@ func (s *Storage) ScanEntries(ctx context.Context, q durable.EntryQuery, limit i
 	if q.OmitData {
 		record = "json_remove(e.record, '$.data')"
 	}
-	from := "SELECT e.id, " + record + " FROM exec_entries e JOIN exec_record_ids r ON r.id=e.id"
+	from := "SELECT e.id, " + record + " FROM exec_entries e"
 	var query scan
 	if fork {
 		from = lineageCTE + from + " JOIN visible v ON e.conversation_id = v.conversation_id AND e.id <= v.max_entry"
@@ -282,7 +279,6 @@ func (s *Storage) ScanEntries(ctx context.Context, q durable.EntryQuery, limit i
 		query.filter("e.conversation_id", q.ConversationID)
 		query.add("e.id <= ?", upper)
 	}
-	query.filter("r.bot_id", s.botID)
 	if q.MinEntryID != nil {
 		query.add("e.id >= ?", *q.MinEntryID)
 	}

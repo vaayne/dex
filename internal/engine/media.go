@@ -120,7 +120,10 @@ func (a *Bots) mediaTools(ctx context.Context, botID string, cli CLITools, looku
 		}
 		if cli.tools != nil {
 			cli.tools[tool] = cliMCPTool{tool: ContextJSONTool{description: tool.Description, schema: tool.Parameters}, rich: func(ctx context.Context, source TaskContext, args map[string]any) (durable.ToolExecutionResult, error) {
-				if source.BotID != botID || !current(ctx) {
+				if source.BotID != botID || source.ConversationID <= 0 || !current(ctx) {
+					return durable.ToolExecutionResult{}, harness.ErrMediaDenied
+				}
+				if err := a.checkRef(ctx, Ref{BotID: source.BotID, ID: source.ConversationID}); err != nil {
 					return durable.ToolExecutionResult{}, harness.ErrMediaDenied
 				}
 				a.mu.Lock()
@@ -166,7 +169,7 @@ func (c cliMedia) Media(ctx context.Context, _ string, ref durable.ModelRef, in 
 	if err != nil || conv == nil {
 		return durable.MediaResult{}, harness.ErrMediaDenied
 	}
-	out, callErr := c.h.Media(ctx, ref, in)
+	out, callErr := c.h.MediaForConversation(ctx, c.id, ref, in)
 	if out.Usage != nil {
 		_, err = conv.Commit(context.WithoutCancel(ctx), func(tx durable.Tx) (any, error) {
 			return nil, harness.RecordUsage(tx, c.id, harness.UsageModels, ref.Provider+"/"+ref.ModelID, *out.Usage)
