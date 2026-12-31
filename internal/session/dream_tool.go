@@ -25,7 +25,7 @@ func (s *Service) ToolReadDreamMessage(ctx context.Context, caller engine.TaskCo
 		return DreamMessagePage{}, denied
 	}
 	owner, err := s.q.GetSession(ctx, message.SessionID)
-	if err != nil || owner.BotID != caller.BotID || owner.ParentID.Valid {
+	if err != nil || owner.BotID != caller.BotID || owner.ParentID.Valid || owner.ProjectID.Valid {
 		return DreamMessagePage{}, denied
 	}
 	if dreaming, err := InDream(ctx, s.q, owner); err != nil || dreaming {

@@ -74,12 +74,29 @@ func TestUserDreamReadsOnlyItsOwnIncludedMessage(t *testing.T) {
 		}
 	}
 	caller := engine.TaskContext{BotID: "bot", ConversationID: 102, SourceRequestID: "run"}
+	// A stale digest can name a top-level Project message from the same Bot.
+	tx, err := r.conn.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO sessions (id, bot_id, channel_key, project_id, created_at) VALUES (103, 'bot', 'project:alpha', 'alpha', 1);
+		INSERT INTO projects (id, name, main_session_id, creation_hash, created_at, updated_at) VALUES ('alpha', 'Alpha', 103, X'01', 1, 1);
+		INSERT INTO submissions (id, session_id, content, attachments, origin, source, status, created_at, settled_at)
+			VALUES ('private', 103, 'project note', '[]', 'web', 'user', 'done', 1, 2);
+		UPDATE submissions SET content = content || '{"message_id":"private"}' WHERE id = 'run';`); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
 	// When the dream requests the next page at a Unicode character boundary.
 	page, err := r.service.ToolReadDreamMessage(ctx, caller, DreamMessageRequest{MessageID: "original", Field: "user", Offset: 4000})
 	if err != nil || !strings.HasPrefix(page.Text, "CORRECTION") || page.HasMore {
 		t.Fatalf("page = %+v, %v", page, err)
 	}
-	// Then other bots, non-dream callers, and messages not in the digest are denied.
+	// Then the source tool independently rejects Project records, other callers and absent IDs.
 	for _, tc := range []struct {
 		caller engine.TaskContext
 		id     string
@@ -87,6 +104,7 @@ func TestUserDreamReadsOnlyItsOwnIncludedMessage(t *testing.T) {
 		{engine.TaskContext{BotID: "other", ConversationID: 102, SourceRequestID: "run"}, "original"},
 		{engine.TaskContext{BotID: "bot", ConversationID: 101, SourceRequestID: "run"}, "original"},
 		{caller, "run"},
+		{caller, "private"},
 	} {
 		if _, err := r.service.ToolReadDreamMessage(ctx, tc.caller, DreamMessageRequest{MessageID: tc.id, Field: "user"}); err == nil {
 			t.Fatalf("unexpected access: %+v", tc)
