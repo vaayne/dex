@@ -86,7 +86,7 @@ func TestUserImplicitNotificationFollowsLatestChannelInput(t *testing.T) {
 	cfg := app.Config{DataDir: dir, TelegramAPIURL: tg.srv.URL, WechatAPIURL: wx.srv.URL, WechatCDNURL: wx.srv.URL + "/c2c", WechatHTTPClient: wx.srv.Client(), Version: "test"}
 	d := startDexWith(t, cfg)
 	d.setModel(t, "echo")
-	d.must(t, http.MethodPut, "/api/bots/default/channels/telegram", map[string]any{"token": fakeToken, "allowedUsers": []int64{42}}, nil)
+	d.must(t, http.MethodPut, d.channel(t, "default", "telegram")+"/telegram", map[string]any{"token": fakeToken, "allowedUsers": []int64{42}}, nil)
 	connectWechat(t, d)
 	type target struct {
 		ID       string `json:"id"`
@@ -176,7 +176,10 @@ func startTelegramAndWechat(t *testing.T, tg *fakeTelegram, wx *fakeWechat, dir 
 	t.Helper()
 	d := startDexWith(t, app.Config{DataDir: dir, TelegramAPIURL: tg.srv.URL, WechatAPIURL: wx.srv.URL, WechatCDNURL: wx.srv.URL + "/c2c", WechatHTTPClient: wx.srv.Client(), Version: "test"})
 	d.setModel(t, "echo")
-	d.must(t, http.MethodPut, "/api/bots/default/channels/telegram", telegram, nil)
+	if hook, ok := telegram["webhook"].(map[string]string); ok {
+		hook["url"] = "https://hooks.example.test" + d.hook(t, "default", "telegram")
+	}
+	d.must(t, http.MethodPut, d.channel(t, "default", "telegram")+"/telegram", telegram, nil)
 	connectWechat(t, d)
 	var targets struct {
 		Targets []struct {
@@ -254,7 +257,7 @@ func TestUserChannelCommandSwitchesImplicitNotificationOnce(t *testing.T) {
 	// After a fresh WeChat /help and a WeChat disconnect, nothing falls back to Telegram.
 	wx.batch("3", wxText(3, "owner", "/help"))
 	waitCompletedCommand(t, conn, "wechat:owner", 2)
-	d.must(t, http.MethodDelete, "/api/bots/default/channels/wechat", nil, nil)
+	d.must(t, http.MethodDelete, d.channel(t, "default", "wechat")+"/wechat", nil, nil)
 	d.send(t, main, `notify_user {"content":"after disconnect"}`)
 	d.awaitIdle(t, main)
 	var channelRows, webRows int
@@ -275,11 +278,11 @@ func TestUserOlderTelegramWebhookDoesNotTakeTheNewerWechatRoute(t *testing.T) {
 	tg.files["held.txt"] = "held download"
 	const secret = "telegram-hook-secret"
 	d := startTelegramAndWechat(t, tg, wx, t.TempDir(), map[string]any{"token": fakeToken, "allowedUsers": []int64{42}, "transport": "webhook",
-		"webhook": map[string]string{"url": "https://hooks.example.test" + telegramHook, "secretToken": secret}})
+		"webhook": map[string]string{"secretToken": secret}})
 	tg.nextEvent(t, "setWebhook")
 	conn := sessionDB(t, d)
 	main := d.mainSession(t)
-	postChannelHook(t, d, telegramHook, []byte(`{"update_id":200,"message":{"message_id":200,"from":{"id":42},"chat":{"id":42,"type":"private"},"document":{"file_id":"held.txt","file_name":"held.txt"}}}`),
+	postChannelHook(t, d, d.hook(t, "default", "telegram"), []byte(`{"update_id":200,"message":{"message_id":200,"from":{"id":42},"chat":{"id":42,"type":"private"},"document":{"file_id":"held.txt","file_name":"held.txt"}}}`),
 		map[string]string{"X-Telegram-Bot-Api-Secret-Token": secret}, http.StatusOK)
 	tg.nextEvent(t, "download")
 	var hookAt int64

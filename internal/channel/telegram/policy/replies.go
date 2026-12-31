@@ -27,6 +27,9 @@ func (p *Policy) DecorateReply(ctx context.Context, r sqlc.OutboxMessage, part *
 	if err := json.Unmarshal([]byte(r.ChannelContext), &identity); err != nil {
 		return err
 	}
+	if _, _, err := p.sessions.QuestionAnswerableFromChannel(ctx, p.q, p.channelID, r.Peer, identity, question.ID); err != nil {
+		return err
+	}
 	conv, err := p.q.GetSession(ctx, r.SessionID)
 	if err != nil {
 		return err

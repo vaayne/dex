@@ -40,6 +40,9 @@ func New(botDir string) *Store {
 	return &Store{botDir: botDir}
 }
 
+// ForBot opens the workspace selected when the Channel accepted the input.
+type ForBot func(id string) *Store
+
 // uploadsDir is the uploads directory, relative to the bot directory.
 const uploadsDir = "workspace/uploads"
 

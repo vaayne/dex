@@ -147,7 +147,7 @@ buttons. A stale Question button cannot become ordinary model input.
 ## Inbound webhooks
 
 Webhooks are optional for Telegram and Feishu/Lark. Existing installations do
-not need a public listener. Set the transport separately for each bot's channel
+not need a public listener. Set the transport separately for each Channel
 through its authenticated settings API. If a request omits `transport`, dex
 keeps the saved transport for the same platform account. The Channels page can
 still update the other settings without changing the transport.
@@ -157,12 +157,11 @@ still update the other settings without changing the transport.
 Keep dex on its private address (default `127.0.0.1:8787`). Use a public DNS
 name and a TLS reverse proxy with a trusted certificate. Expose only the
 needed callback paths. This example does not expose the admin API. To serve the
-admin API over HTTPS, follow the [authenticated HTTPS setup](../../README.md#deploy-an-https-entry-point). For example, for the `default` bot, a Caddy site can
-use these rules:
+admin API over HTTPS, follow the [authenticated HTTPS setup](../../README.md#deploy-an-https-entry-point). Use each Channel ID in the Caddy path.
 
 ```caddyfile
 hooks.example.net {
-    @channelHooks path /hooks/channels/telegram/default /hooks/channels/feishu/default
+    @channelHooks path /hooks/channels/telegram/TELEGRAM_CHANNEL_ID /hooks/channels/feishu/FEISHU_CHANNEL_ID
     handle @channelHooks {
         reverse_proxy 127.0.0.1:8787
     }
@@ -172,7 +171,7 @@ hooks.example.net {
 }
 ```
 
-Replace `default` with the target bot ID. Remove paths for channels you do
+Replace each placeholder with its Channel ID. Remove paths for channels you do
 not use. Forward the POST body and provider headers without changes. Do not
 require the dex access token on callback paths. Dex authenticates those requests
 with the platform credentials. Do not log callback bodies, security headers,
@@ -185,7 +184,7 @@ or wait for a bot result.
 1. Configure the public HTTPS route. Use port 443 with a trusted certificate.
    Telegram also lists ports 80, 88, and 8443 for webhooks. Dex does not upload
    a self-signed certificate.
-2. Send `PUT /api/bots/{botId}/channels/telegram` with the following fields.
+2. Send `PUT /api/channels/{channelId}/telegram` with the following fields.
    Keep the current `allowedUsers` list. An empty `token` keeps the saved bot
    token. Generate a random `secretToken` that meets the
    [Bot API requirements](https://core.telegram.org/bots/api#setwebhook).
@@ -196,7 +195,7 @@ or wait for a bot result.
      "allowedUsers": [123456789],
      "transport": "webhook",
      "webhook": {
-       "url": "https://hooks.example.net/hooks/channels/telegram/default",
+       "url": "https://hooks.example.net/hooks/channels/telegram/TELEGRAM_CHANNEL_ID",
        "secretToken": "REPLACE_WITH_A_RANDOM_SECRET"
      }
    }
@@ -230,14 +229,14 @@ registration without dropping updates before you start dex in polling mode.
    app. Copy its Verification Token. If you set an Encrypt Key, copy that key
    as well. Use the same security settings on both sides. Prefer encryption
    because the token is in the body of unencrypted events.
-2. Send `PUT /api/bots/{botId}/channels/feishu`. Keep the app ID and
+2. Send `PUT /api/channels/{channelId}/feishu`. Keep the app ID and
    brand (`feishu` or `lark`). An empty `appSecret` keeps the secret for the
    same app. Use `"transport": "webhook"` and
    `"webhook": {"verificationToken": "REPLACE_WITH_PLATFORM_TOKEN"}`.
    Include `encryptKey` in `webhook` only if the platform uses one. Dex stops
    the WebSocket when it applies this configuration.
 3. In **Event Subscriptions**, select the option that sends events to your
-   server. Use `https://hooks.example.net/hooks/channels/feishu/default` as
+   server. Use `https://hooks.example.net/hooks/channels/feishu/FEISHU_CHANNEL_ID` as
    the Request URL. Keep the `im.message.receive_v1` subscription. Save the
    settings and release the app version if the console requires it. Dex
    answers the platform's `challenge` only after it verifies the token. With
@@ -294,31 +293,75 @@ message bodies and channel credentials.
 
 ## Shared channels
 
-The app creates one Manager for each active Bot. The Manager runs that Bot's
-configured channels. Shutdown stops all Managers before the database closes.
-Uploads use the Bot's workspace. Session notifications
-wake all Managers; each Manager reads only its bot's replies and commands. This fan-out
-is a limit: route notifications by bot if wakeups become costly.
+### Select a Main
 
-Channel settings use `bot_id` as their primary key. Telegram bot IDs, WeChat bot IDs,
-and Feishu app IDs cannot be assigned to multiple bots. A duplicate returns 409 and names the
-bot that owns the credential. QR login and registration sessions are also per bot.
-WeChat runtime state is keyed by bot ID and owner.
+Open **Channels** in Bot or Project settings. Add a Channel to the current
+Main or select **Manage** to update credentials, pair the owner or scan a
+WeChat code. Several Channels can use the same Main. Projects with the same
+name show their Main Session IDs. Select the previous Main to switch back.
 
-The app shares one channel settings lock across all bots and platforms.
-[`pairing.Service`](../../internal/channel/pairing/channels.go) combines the
-platform settings views and owns approvals, notification targets, and channel
-stop after Bot deletion. Each platform owns its credentials and setup state.
+`POST /api/channels` creates a Channel and returns its binding. For example,
+send `{"platform":"telegram","target":{"type":"bot","id":"default"}}`.
+Use `{"type":"project","id":"PROJECT_ID"}` for a Project. Dex creates a
+missing Bot Main on demand. Only Bot and Project Mains can receive input.
+`GET /api/channels` lists bindings without creating any resources.
+`GET /api/channels/{channelId}` returns the binding and its platform settings.
+Use `/api/channels/{channelId}/{platform}` to manage that account.
 
-The question receipt commits the Bot deletion before the app stops its
-channels. The app holds the settings lock while it stops the runtimes, cancels
-Feishu registration, and invalidates WeChat login. An in-flight save or pairing
-must still find the Bot under the SQLite writer before it can change state.
+Send `target` and `expectedVersion` to `PUT /api/channels/{channelId}` to
+switch the destination. Dex stores the Main Session ID and a version that
+starts at 1. A stale version returns `409`. Read the new binding before retrying.
 
-[`delivery.Manager`](../../internal/channel/delivery/manager.go) owns bot lifetime,
-commands, and reply delivery. Settings changes stop the old bot
-before they start its replacement. Settings expose runtime status: `off`,
-`running`, `error` with a reason, or `needs_login`.
+The Channel ID stays the same through transfers and restarts. So do the
+credentials, pairing and webhook path `/hooks/channels/{platform}/{channelId}`.
+Move a Channel before deleting its current Bot to keep the account. A Bot
+that reuses the deleted Bot ID has no access to the transferred Channel.
+Move Channels away from a Project before removing its Main.
+
+A switch cancels pending setup, unused pairing codes, old command receipts,
+channel questions and pending deliveries. It removes the previous Bot's
+notification target and affected Automation routes. A switch back cannot
+restore a button or a pending approval. A new Web question on the current
+Bot Main can use Telegram's `/question`. Use Web for Project controls.
+
+The adapter records the version before it downloads media. The command
+writer and sender check it again. A switch cannot recall a part that the
+platform accepted. Dex hashes the platform, external account ID and message
+or update ID together. After Channel deletion, it keeps the digest, platform
+and version to reject a replay.
+
+On the first start after an upgrade, Dex takes a snapshot in
+`execution-backup-*` in the data directory. This works with separate Bot
+databases and with a single database. Each configured account gets an
+independent Channel ID and keeps its Bot Main. Dex creates a missing Main
+above the Session ID watermark. Existing webhook URLs still reach the same
+Channel after a transfer. The old path grants no access to a new Bot.
+
+Dex copies credentials, pairings, pending deliveries, files, receipts and
+approval state. Only the matching WeChat account and owner can use a saved
+cursor or context token. Unpaired runtime records stay in the protected
+snapshot. Protect the backup like the live database. Dex validates the copy
+before replacing the database. If the upgrade stops, restart Dex to retry
+or finish cleanup. Downgrade is disabled because it would remove revocation
+history.
+
+Direct replies use the original account and peer. Notifications use only
+the selected Main. An explicit destination must match one paired address.
+With no explicit destination, Dex uses the latest source. If that source is
+no longer authorized, Dex keeps a default Web notice on Web only. A primary
+address applies only if the Main has no channel source. A Task question
+wakes the assigned Bot Main. The wake alone sends no channel message.
+A Project Task can send a notice through its Project Main.
+
+The app starts each configured Channel by Channel ID. Uploads
+use the destination Bot's workspace. Each
+[`delivery.Manager`](../../internal/channel/delivery/manager.go) reads
+only its Channel's replies and commands. Shutdown stops the Managers before
+the database closes. The app shares one settings lock across platforms.
+[`pairing.Service`](../../internal/channel/pairing/channels.go) owns
+bindings, switches, approvals and notification targets.
+Each adapter owns its credentials and setup state. An in-flight save must
+still find a valid destination under the SQLite writer.
 
 The app passes the manager to Feishu and WeChat. For Telegram, the app
 combines the manager with the [Telegram policy](../../internal/channel/telegram/policy/)
@@ -371,10 +414,10 @@ transaction. Session writes reply Outbox rows in the same transaction as
 settlement.
 
 A peer names a remote destination, such as `telegram:7`. Owner input from all
-channels enters Main with that peer as the origin. Session checks current
+channels enters the selected Main with that peer as the origin. Session checks current
 pairing in the input transaction. Telegram uses its private peer and sender
 rules. Feishu and WeChat use the common account and peer check from `pairing`.
-The receipt saves the account and peer. Ordinary channel input cannot select
+The receipt saves the Channel ID, binding version, Main, account and peer. Ordinary channel input cannot select
 a Session. See [reply routing](sessions.md#input-and-replies).
 
 `/clear`, `/new`, `/stop`, and `/help` use durable command
@@ -407,7 +450,7 @@ source key and routing facts remain. There is no feedback store, model input,
 or GitHub write. The reply remains on the messaging platform like any other
 message.
 
-Each platform has one durable sender. All platform message bodies, including command acknowledgements and Automation alerts, go through the Outbox. Direct channel inputs can queue final replies or a short error. Ordinary Web and background output stay in the transcript. Background runs can call `notify_user` to queue a message before the run ends. An explicit channel must be paired. If a platform has multiple targets, specify `channel:target`. With no channel, the tool uses the exact peer and account of the bot's latest authorized channel input, whatever input started the turn. That input is a direct message or a shared command, such as `/help`, that completed. Order is durable receipt order. An input is received when Dex writes it under the Session writer, or earlier when a verified webhook queue row, a Telegram album member, or a speech note stored it first. Platform timestamps are not used. In the same millisecond, the later write wins, and a message wins over a command. Web, system, and outbound messages, rejected commands, and duplicate deliveries do not change this route. A command stored before this rule has no receipt time and does not select the route. A bot with no channel message uses its primary notification target. If the latest channel message is no longer authorized, the tool does not use an older channel or the primary target: a Web or system turn keeps only the Web notice, and other turns get an error.
+Each Channel has one durable sender. All platform message bodies, including command acknowledgements and Automation alerts, go through the Outbox. Direct channel inputs can queue final replies or a short error. Ordinary Web and background output stay in the transcript. Background runs can call `notify_user` to queue a message before the run ends. An explicit channel must be paired. If a platform has multiple targets, specify `channel:target`. With no channel, the tool uses the exact peer and account of the selected Main's latest authorized channel input, whatever input started the turn. That input is a direct message or a shared command, such as `/help`, that completed. Order is durable receipt order. An input is received when Dex writes it under the Session writer, or earlier when a verified webhook queue row, a Telegram album member, or a speech note stored it first. Platform timestamps are not used. In the same millisecond, the later write wins, and a message wins over a command. Web, system, and outbound messages, rejected commands, and duplicate deliveries do not change this route. A Main with no channel message can use one matching primary notification target. If the latest channel message is no longer authorized, the tool does not use an older channel or the primary target: a Web or system turn keeps only the Web notice, and other turns get an error.
 
 The key `(event_id, channel, target)` identifies one delivery. An event can
 have independent deliveries to different destinations. The sender freezes the
@@ -539,6 +582,12 @@ bot ID to select another active bot. The tools return runtime states, pairing
 flags, and authorized notification destinations. They omit runtime error text,
 credentials, pairing codes, and login details. The transcript omits raw tool
 arguments. Argument errors do not echo rejected values.
+
+If several accounts on one platform use the same Bot Main, status and
+pairing results show each public account ID separately. A platform name
+alone cannot authorize a disconnect or pairing change in this case.
+Notification selectors and approvals show the full destination ID. For
+example, `111/telegram:42` and `222/telegram:42` use different accounts.
 
 A live Owner turn in a writable Session can use these tools, including in a
 child Session. Web and paired private input have the same Owner access. A
@@ -680,7 +729,7 @@ and clears the runtime pause in one transaction. A scan for the same bot and
 owner keeps the same destination. If the write fails, the service restarts the
 previous account only if the bot is still active. A successful save ends the
 live login. A repeated poll can read its confirmation without saving again.
-A new login, disconnect, or Bot deletion invalidates older requests.
+A new login, disconnect, destination change or Channel deletion invalidates older requests.
 
 The bot ignores other senders, group messages, bot echoes, and unfinished
 messages. It stores the owner's latest context token before it admits a

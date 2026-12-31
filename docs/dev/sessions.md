@@ -133,7 +133,9 @@ A child row names the bot of its parent in `parentBotId` and `parentBotName`
 when the parent belongs to another bot than the one in the path. Detail has the
 parent fields.
 
-Channel input enters Main. Separate Web Sessions and dedicated Automation
+A Channel selects one Bot Main or Project Main by Session ID. A change of
+destination invalidates its old input and delivery authority. Separate Web
+Sessions and dedicated Automation
 transcripts have their own contexts. The composer is available in Main and
 writable Sessions, including children. A Session ID is never reused after its
 Bot is deleted. Cross-Bot children keep their child scope even if they lose the
@@ -160,7 +162,7 @@ and cache writes. The rate is absent when the denominator is zero.
 Every enqueue writes `submissions.source` (`user`, `parent`, `child`,
 `automation`, `dream`, `wake`, `task`, or `reset`) and `submissions.origin` for
 the reply route. Web input in Main and other Web sessions uses `web`.
-Channel input uses the exact peer, such as `telegram:7`, and always enters main.
+Channel input uses the exact peer, such as `telegram:7`, and enters the selected Main.
 Delegated, scheduled, dream, and Task inputs leave `origin` empty.
 Retrying the same request ID with a different session, source, content,
 attachments, mode, or reply address is rejected as a conflict.

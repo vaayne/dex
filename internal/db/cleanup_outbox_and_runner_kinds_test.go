@@ -79,8 +79,8 @@ VALUES ('telegram', '123', 'event', 'bot', 4, X'0102');`); err != nil {
 		})
 	}
 
-	// Run the current queries against the current schema.
-	if _, err := provider.Up(ctx); err != nil {
+	// Check the published schema with its original transport data.
+	if _, err := provider.UpTo(ctx, 20261230150000); err != nil {
 		t.Fatal(err)
 	}
 	// Then the delivery wake and superseding still find the pending message from before the upgrade.

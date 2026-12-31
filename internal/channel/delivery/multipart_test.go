@@ -18,6 +18,7 @@ import (
 
 	"github.com/vaayne/dex/internal/channel"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/session"
 )
 
 // The durable sender talks to a local HTTP endpoint. The system boundary can
@@ -91,7 +92,7 @@ func setMultipartBody(t *testing.T, conn *sql.DB, body string) {
 
 func revokeMultipartPeer(t *testing.T, m *Manager) {
 	t.Helper()
-	if _, err := m.q.SetTelegramSettings(t.Context(), sqlc.SetTelegramSettingsParams{BotID: "fixture-bot", Token: "123:fixture", AllowedUsers: "99", Options: "{}"}); err != nil {
+	if _, err := m.q.SetTelegramSettings(t.Context(), sqlc.SetTelegramSettingsParams{ChannelID: "fixture-bot", Token: "123:fixture", AllowedUsers: "99", Options: "{}"}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -287,10 +288,10 @@ func TestUserMultipartLeavesOtherPeersAndControlResponsiveWithoutOvertaking(t *t
 	}
 	exec(`UPDATE telegram_settings SET allowed_users='42,43';
 UPDATE outbox_messages SET source_submission_id=NULL WHERE id='final';
-INSERT INTO outbox_messages (id,event_id,bot_id,session_id,kind,peer,channel_context,body,created_at)
-VALUES ('slow','slow','fixture-bot',1,'proactive','telegram:43','{"accountId":"123"}','other peer',5),
-       ('later','later','fixture-bot',1,'proactive','telegram:42','{"accountId":"123"}','later reply',6),
-       ('file:final','file:final','fixture-bot',1,'file','telegram:42','{"accountId":"123"}','file.txt',7);
+INSERT INTO outbox_messages (id,event_id,bot_id,channel_id,session_id,kind,peer,channel_context,body,created_at)
+VALUES ('slow','slow','fixture-bot','fixture-bot',1,'proactive','telegram:43','{"channelId":"fixture-bot","targetId":1,"bindingVersion":1,"accountId":"123"}','other peer',5),
+       ('later','later','fixture-bot','fixture-bot',1,'proactive','telegram:42','{"channelId":"fixture-bot","targetId":1,"bindingVersion":1,"accountId":"123"}','later reply',6),
+       ('file:final','file:final','fixture-bot','fixture-bot',1,'file','telegram:42','{"channelId":"fixture-bot","targetId":1,"bindingVersion":1,"accountId":"123"}','file.txt',7);
 INSERT INTO outbox_files (id,bot_id,operation_key,submission_id,outbox_id,name,mime_type,body)
 VALUES ('snap','fixture-bot','op','original','file:final','file.txt','text/plain',cast('file' AS BLOB));`)
 	seen := make(chan string, 20)
@@ -330,8 +331,8 @@ VALUES ('snap','fixture-bot','op','original','file:final','file.txt','text/plain
 		t.Fatalf("batch wake = %s, want 1s", wake)
 	}
 	check("final:5", "final:6", "final:7", "final:8", "final:9")
-	exec(`INSERT INTO outbox_messages (id,event_id,bot_id,session_id,kind,peer,channel_context,body,created_at)
-VALUES ('stop','stop','fixture-bot',1,'control','telegram:42','{"accountId":"123"}','Stopped',8);`)
+	exec(`INSERT INTO outbox_messages (id,event_id,bot_id,channel_id,session_id,kind,peer,channel_context,body,created_at)
+VALUES ('stop','stop','fixture-bot','fixture-bot',1,'control','telegram:42','{"channelId":"fixture-bot","targetId":1,"bindingVersion":1,"accountId":"123"}','Stopped',8);`)
 	if wake := multipartFlush(t, m, rt); wake != time.Second {
 		t.Fatalf("early wake = %s, want 1s", wake)
 	}
@@ -389,5 +390,62 @@ func TestUserMultipartWaitsForPlatformAndRequiresTelegramReceipt(t *testing.T) {
 	}
 	if want := []string{"final", "final", "final", "final:1"}; !slices.Equal(got, want) {
 		t.Fatalf("requests = %v, want %v", got, want)
+	}
+}
+
+func TestUserSwitchCancelsPartRetryAndDelayedInput(t *testing.T) {
+	// Given a pinned input and a confirmed first part followed by a failed send.
+	m, conn := pendingTelegramConclusion(t)
+	ctx := t.Context()
+	var actor session.ChannelContext
+	if err := m.PinChannel(ctx, "telegram:42", "delayed", &actor); err != nil {
+		t.Fatal(err)
+	}
+	setMultipartBody(t, conn, "first\nsecond")
+	m.partPace = 0
+	seen := make(chan string, 8)
+	bot := localMultipartPlatform(t, func(w http.ResponseWriter, r multipartRequest) {
+		seen <- r.id
+		if r.id == "final:1" {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = fmt.Fprint(w, r.id)
+	})
+	multipartFlush(t, m, &runtime{bot: bot})
+	if row := multipartRow(t, m); row.Attempts != 1 || row.Status != "pending" {
+		t.Fatal(row.Status)
+	}
+	// When a channel switches to a project and back before a retry.
+	if _, err := conn.ExecContext(ctx, `
+ INSERT INTO bots (id,name,model_provider,model_id,created_at) VALUES ('coordinator','Coordinator','','',1);
+ `); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO sessions(id,bot_id,channel_key,project_id,created_at) VALUES (3,'coordinator','project:a','a',1);
+ INSERT INTO projects(id,name,main_session_id,creation_hash,created_at,updated_at) VALUES('a','Atlas',3,x'00',1,1);`); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	for v, id := range []int64{3, 1} {
+		if n, err := m.q.SetChannelTarget(ctx, sqlc.SetChannelTargetParams{ID: "fixture-bot", Version: int64(v + 1), TargetSessionID: id}); err != nil || n != 1 {
+			t.Fatal(err)
+		}
+	}
+	// Then neither a delayed input nor the failed part crosses the switch.
+	if err := m.PinChannel(ctx, "telegram:42", "delayed", &actor); !errors.Is(err, session.ErrChannelUnauthorized) {
+		t.Fatal(err)
+	}
+	m.now = func() time.Time { return time.Now().Add(time.Hour) }
+	multipartFlush(t, m, &runtime{bot: bot})
+	if row := multipartRow(t, m); row.Status != "superseded" || len(seen) != 2 {
+		t.Fatalf("status=%s requests=%d", row.Status, len(seen))
 	}
 }

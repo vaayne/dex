@@ -1,3 +1,4 @@
+import { useChannelId } from "./channel-kit";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 
@@ -8,7 +9,6 @@ import {
   getTelegramManagedSetupOptions,
   setTelegramManagerMutation,
 } from "../api/generated/@tanstack/react-query.gen";
-import { useBotId } from "../lib/bot-scope";
 import { refreshSettings } from "../lib/queries";
 import { AdaptiveOverlay } from "./dialog";
 import { Failure } from "./feedback";
@@ -114,7 +114,7 @@ export function TelegramManagedCreation({
   available: boolean;
   replacing: boolean;
 }) {
-  const botId = useBotId();
+  const channelId = useChannelId();
   const [setup, setSetup] = useState<{ initial: TelegramManagedSetup; replacing: boolean }>();
 
   const begin = useMutation({
@@ -130,7 +130,7 @@ export function TelegramManagedCreation({
           size="sm"
           variant="secondary"
           disabled={begin.isPending || !!setup}
-          onClick={() => begin.mutate({ path: { botId } })}
+          onClick={() => begin.mutate({ path: { channelId } })}
         >
           Create a new Bot
         </Button>
@@ -150,8 +150,8 @@ function SetupDialog({
   replacing: boolean;
   onClose: () => void;
 }) {
-  const botId = useBotId();
-  const path = { botId, setupId: initial.id };
+  const channelId = useChannelId();
+  const path = { channelId, setupId: initial.id };
 
   const setup = useQuery({
     ...getTelegramManagedSetupOptions({ path }),

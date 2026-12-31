@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"database/sql"
+	"encoding/json/v2"
 	"errors"
 
 	"github.com/vaayne/dex/internal/db/sqlc"
@@ -20,7 +21,7 @@ type SourceReceipt struct {
 // StagedSource describes an adapter's receipt. A stage can own uploads without
 // confirming receipt of the source. A committed input can own several sources.
 type StagedSource struct {
-	BotID        string
+	ChannelID    string
 	SubmissionID string // Set when a business submission owns this source.
 	Received     bool
 	OwnsUploads  bool
@@ -47,8 +48,8 @@ func (s *Service) ReceivedSource(ctx context.Context, source string) (bool, erro
 	return staged.Received, err
 }
 
-// LookupSource finds stored input for a bot. It rejects another bot's source.
-func (s *Service) LookupSource(ctx context.Context, botID, source string) (SourceReceipt, error) {
+// LookupSource returns only the input received by this Channel.
+func (s *Service) LookupSource(ctx context.Context, channelID, source string) (SourceReceipt, error) {
 	id, err := SubmissionSourceIn(ctx, s.q, source)
 	if err != nil {
 		return SourceReceipt{}, err
@@ -61,7 +62,7 @@ func (s *Service) LookupSource(ctx context.Context, botID, source string) (Sourc
 		if err != nil {
 			return SourceReceipt{}, err
 		}
-		if staged.BotID != "" && staged.BotID != botID {
+		if staged.ChannelID != "" && staged.ChannelID != channelID {
 			return SourceReceipt{}, ErrNotFound
 		}
 		if staged.SubmissionID == "" {
@@ -73,7 +74,17 @@ func (s *Service) LookupSource(ctx context.Context, botID, source string) (Sourc
 	if err != nil {
 		return SourceReceipt{}, err
 	}
-	if _, err := botSession(ctx, s.q, botID, sub.SessionID); err != nil {
+	var actor ChannelContext
+	if err := json.Unmarshal([]byte(sub.ChannelContext), &actor); err != nil {
+		return SourceReceipt{}, err
+	}
+	if actor.ChannelID != channelID {
+		return SourceReceipt{}, ErrNotFound
+	}
+	if err := actor.checkSession(ctx, s.q, sub.SessionID); err != nil {
+		if errors.Is(err, ErrChannelUnauthorized) {
+			return SourceReceipt{}, ErrNotFound
+		}
 		return SourceReceipt{}, err
 	}
 	return SourceReceipt{ID: id, SessionID: sub.SessionID, Pending: sub.Status == "pending" && sub.ChannelRevoked == 0}, nil

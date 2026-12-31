@@ -111,7 +111,7 @@ func TestUserCannotDisconnectFeishuAfterDeletionCommit(t *testing.T) {
 	// Given saved credentials, deletion the bot as the old runtime stops.
 	conn, q, id := setupDB(t, filepath.Join(t.TempDir(), "control.sqlite"))
 	ctx := t.Context()
-	if err := q.SetFeishuSettings(ctx, sqlc.SetFeishuSettingsParams{BotID: id, AppID: "saved-app", AppSecret: "test-secret", Brand: "feishu"}); err != nil {
+	if err := q.SetFeishuSettings(ctx, sqlc.SetFeishuSettingsParams{ChannelID: id, AppID: "saved-app", AppSecret: "test-secret", Brand: "feishu"}); err != nil {
 		t.Fatal(err)
 	}
 	var deletionErr error
@@ -137,7 +137,7 @@ func TestUserCannotPairFeishuAfterDeletionCommit(t *testing.T) {
 	// Given an deleted Bot with a still-valid Feishu code and a runtime that has not stopped yet.
 	conn, q, id := setupDB(t, filepath.Join(t.TempDir(), "control.sqlite"))
 	ctx := t.Context()
-	if err := q.SetFeishuSettings(ctx, sqlc.SetFeishuSettingsParams{BotID: id, AppID: "app", AppSecret: "secret", Brand: "feishu", PairingCode: "code", PairingExpiresAt: time.Now().Add(time.Minute).UnixMilli()}); err != nil {
+	if err := q.SetFeishuSettings(ctx, sqlc.SetFeishuSettingsParams{ChannelID: id, AppID: "app", AppSecret: "secret", Brand: "feishu", PairingCode: "code", PairingExpiresAt: time.Now().Add(time.Minute).UnixMilli()}); err != nil {
 		t.Fatal(err)
 	}
 	if err := dbtest.DeleteBot(ctx, conn, id); err != nil {
@@ -163,6 +163,9 @@ func setupDB(t *testing.T, path string) (*sql.DB, *sqlc.Queries, string) {
 	q := sqlc.New(conn)
 	const id = "coder"
 	if err := q.CreateBotIfMissing(t.Context(), sqlc.CreateBotIfMissingParams{ID: id, Name: "Coder"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := dbtest.Channel(t.Context(), q, id, "feishu"); err != nil {
 		t.Fatal(err)
 	}
 	return conn, q, id

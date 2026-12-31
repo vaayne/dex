@@ -441,9 +441,9 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	if err := jobs.Every("plugin-polls", cmp.Or(cfg.PluginPollCheck, pluginhost.PollCheck), a.pluginHost.PollDue); err != nil {
 		return nil, err
 	}
-	setTelegram := func(botID string, config *telegram.Config) {
-		channels := bots.Bot(botID)
-		uploads := upload.New(bot.Home(cfg.DataDir, botID))
+	uploads := func(id string) *upload.Store { return upload.New(bot.Home(cfg.DataDir, id)) }
+	setTelegram := func(channelID string, config *telegram.Config) {
+		channels := bots.channel(channelID)
 		if config == nil {
 			channels.Set("telegram", nil) //nolint:contextcheck // Manager owns the app lifetime, not the settings request.
 			if err := channels.CleanupTelegramAlbums(runCtx, uploads); err != nil {
@@ -491,24 +491,22 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	*botTools = bot.Tools{Bots: botsService, Sessions: sessions, Extensions: native.Extensions}
 	sessions.ConfigureSessions(prefs.ResolveSession)
 	var feishuSetup *feishu.SetupService
-	setFeishu := func(botID string, config *feishu.Config) { //nolint:contextcheck // The manager owns the bot lifetime.
-		manager := bots.Bot(botID).Manager
-		uploads := upload.New(bot.Home(cfg.DataDir, botID))
+	setFeishu := func(channelID string, config *feishu.Config) { //nolint:contextcheck // The manager owns the bot lifetime.
+		manager := bots.channel(channelID).Manager
 		if config == nil {
 			manager.Set("feishu", nil)
 			return
 		}
 		manager.Set("feishu", feishu.New(*config, manager, uploads, func(ctx context.Context, owner, code string) (bool, error) {
-			return feishuSetup.Pair(ctx, botID, owner, code)
+			return feishuSetup.Pair(ctx, channelID, owner, code)
 		}))
 	}
 	feishuSetup = feishu.NewSetup(q, conn, channelMu, cfg.FeishuAPIURL, cfg.FeishuAccountsURL, setFeishu, func(id string) channel.Status {
 		return bots.Status(id, "feishu")
 	})
 	wxOptions := wechat.Options{APIURL: cfg.WechatAPIURL, CDNURL: cfg.WechatCDNURL, HTTPClient: cfg.WechatHTTPClient, Version: cfg.Version}
-	setWechat := func(botID string, config *wechat.Config) { //nolint:contextcheck // bot lifetime belongs to the manager
-		manager := bots.Bot(botID).Manager
-		uploads := upload.New(bot.Home(cfg.DataDir, botID))
+	setWechat := func(channelID string, config *wechat.Config) { //nolint:contextcheck // bot lifetime belongs to the manager
+		manager := bots.channel(channelID).Manager
 		if config == nil {
 			manager.Set("wechat", nil)
 			return
@@ -534,10 +532,6 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		})
 	}
 	sessions.ReclaimBotDeletion = func(ctx context.Context, deleted db.DeletedBot) { reclaim(ctx, deleted, nil) }
-	activeBots, err := q.ListBots(ctx)
-	if err != nil {
-		return nil, err
-	}
 	// The stored token always exists, so `dex token` works before the host changes.
 	stored, err := prefs.AccessToken(ctx)
 	if err != nil {
@@ -696,26 +690,8 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	if err := jobs.Every("telegram-manager", time.Second, telegramSetup.ManagerPoll()); err != nil {
 		return nil, err
 	}
-	for _, bot := range activeBots {
-		tg, err := telegramSetup.Config(ctx, bot.ID)
-		if err != nil {
-			return nil, err
-		}
-		wx, err := wechatSetup.Config(ctx, bot.ID)
-		if err != nil {
-			return nil, err
-		}
-		fs, err := feishuSetup.Config(ctx, bot.ID)
-		if err != nil {
-			return nil, err
-		}
-		if tg == nil || db.CanStartChannel(ctx, q, bot.ID) {
-			setTelegram(bot.ID, tg)
-		}
-		setFeishu(bot.ID, fs)
-		if wx == nil || db.CanStartChannel(ctx, q, bot.ID) {
-			setWechat(bot.ID, wx)
-		}
+	if err := pairings.Start(ctx); err != nil {
+		return nil, err
 	}
 	jobs.Start(runCtx)
 	a.dataLock = lock

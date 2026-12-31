@@ -26,12 +26,16 @@ func planImports(ctx context.Context, c *sql.DB, backup string, bots []string) (
 	if err := requireSQL(ctx, c, "not exists(select 1 from bot_deletions join bots on bots.id=bot_id)"); err != nil {
 		return nil, err
 	}
+	// Speech receipts are keyed by platform input, independent of native tool IDs.
+	if err := requireSQL(ctx, c, "not exists(select 1 from telegram_effects where kind<>'stt' or operation_key<>'stt:'||source_key)"); err != nil {
+		return nil, err
+	}
 	var stores []splitStore
 	// An unused Bot may have no database. Any stored execution reference
 	// requires a source, even if its Session no longer has an active binding.
 	rows, err := c.QueryContext(ctx, `select bot_id from sessions where execution_id is not null
  union select bot_id from monitors where target_execution_id<>0
- union select bot_id from telegram_callbacks where execution_id<>0
+ union select s.bot_id from telegram_callbacks t left join sessions s on s.id=t.session_id where t.execution_id<>0
  union select s.bot_id from cli_bindings b left join sessions s on s.id=b.session_id where b.seen_input<>0
  union select s.bot_id from submissions u left join sessions s on s.id=u.result_child_id where u.native_answer_id<>0
  union select bot_id from operations where action='fork' and result->>'entryId'<>0`)
@@ -131,7 +135,7 @@ func (s splitStore) control(ctx context.Context, c *sql.DB) error {
 	for _, ref := range []struct{ from, field, kind string }{
 		{"sessions", "execution_id", "conversations"},
 		{"monitors", "target_execution_id", "conversations"},
-		{"telegram_callbacks", "execution_id", "conversations"},
+		{"telegram_callbacks t join sessions s on s.id=t.session_id", "t.execution_id", "conversations"},
 		{"cli_bindings join sessions on sessions.id=session_id", "seen_input", "entries"},
 		{"submissions join sessions on sessions.id=result_child_id", "native_answer_id", "entries"},
 		{"operations where action='fork' and", "json_extract(result,'$.entryId')", "entries"},
@@ -154,7 +158,7 @@ func (s splitStore) control(ctx context.Context, c *sql.DB) error {
 		"update sessions set execution_id=-(execution_id+?2) where bot_id=?1 and execution_id>0",
 		"update sessions set execution_id=-execution_id where bot_id=?1 and execution_id<0",
 		"update monitors set target_execution_id=target_execution_id+?2 where bot_id=?1 and target_execution_id>0",
-		"update telegram_callbacks set execution_id=execution_id+?2 where bot_id=?1 and execution_id>0",
+		"update telegram_callbacks set execution_id=execution_id+?2 where execution_id>0 and session_id in(select id from sessions where bot_id=?1)",
 		"update cli_bindings set seen_input=seen_input+?2 where seen_input>0 and session_id in(select id from sessions where bot_id=?1)",
 		"update submissions set native_answer_id=-(native_answer_id+?2) where native_answer_id>0 and result_child_id in(select id from sessions where bot_id=?1)",
 		"update submissions set native_answer_id=-native_answer_id where native_answer_id<0 and result_child_id in(select id from sessions where bot_id=?1)",
@@ -164,7 +168,7 @@ func (s splitStore) control(ctx context.Context, c *sql.DB) error {
 			return fmt.Errorf("%s: %w", q, err)
 		}
 	}
-	for table, col := range map[string]string{"operations": "key", "questions": "tool_operation_key", "monitors": "operation_key", "outbox_files": "operation_key", "telegram_effects": "operation_key"} {
+	for table, col := range map[string]string{"operations": "key", "questions": "tool_operation_key", "monitors": "operation_key", "outbox_files": "operation_key"} {
 		// Other keys (Web request UUIDs, for example) are business identifiers.
 		prefix := "bot_id||'/'"
 		suffix := "substr(" + col + ",length(bot_id)+2)"

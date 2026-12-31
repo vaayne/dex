@@ -246,15 +246,28 @@ func (s *Service) answerContent(ctx context.Context, tx *sql.Tx, q *sqlc.Queries
 // QuestionAnswerableFromChannel verifies that an inbound channel actor can answer questionID.
 // Main sessions keep single-owner channel authorization; non-Main sessions must belong to the
 // bot's session tree and trace their question source back to the same channel bot and peer.
-func (s *Service) QuestionAnswerableFromChannel(ctx context.Context, q *sqlc.Queries, botID, peer string, identity ChannelContext, questionID string) (sqlc.Question, sqlc.Session, error) {
+func (s *Service) QuestionAnswerableFromChannel(ctx context.Context, q *sqlc.Queries, channelID, peer string, identity ChannelContext, questionID string) (sqlc.Question, sqlc.Session, error) {
+	row, conv, err := s.channelQuestion(ctx, q, channelID, peer, identity, questionID)
+	if err == nil && row.Status != "open" {
+		return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
+	}
+	return row, conv, err
+}
+
+// Validate the original route even for a quote of a consumed question.
+func (s *Service) channelQuestion(ctx context.Context, q *sqlc.Queries, channelID, peer string, identity ChannelContext, questionID string) (sqlc.Question, sqlc.Session, error) {
 	if q == nil {
 		q = s.q
 	}
-	if err := s.checkChannelInput(ctx, q, botID, peer, identity); err != nil {
+	binding, err := identity.Binding(ctx, q, channelID, peer)
+	if err != nil {
+		return sqlc.Question{}, sqlc.Session{}, err
+	}
+	if err := s.checkChannelInput(ctx, q, channelID, peer, identity); err != nil {
 		return sqlc.Question{}, sqlc.Session{}, err
 	}
 	row, err := q.GetQuestion(ctx, questionID)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && row.Status != "open") {
+	if errors.Is(err, sql.ErrNoRows) {
 		return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
 	}
 	if err != nil {
@@ -267,18 +280,25 @@ func (s *Service) QuestionAnswerableFromChannel(ctx context.Context, q *sqlc.Que
 	if err != nil {
 		return sqlc.Question{}, sqlc.Session{}, err
 	}
-	if conv.ChannelKey == MainKey {
-		if conv.BotID != botID || row.BotID != botID {
+	switch {
+	case binding.IsProject != 0:
+		if conv.ID != binding.TargetSessionID {
 			return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
 		}
-		return row, conv, nil
-	}
-	inTree, err := InBotTree(ctx, q, botID, row.SessionID)
-	if err != nil {
-		return sqlc.Question{}, sqlc.Session{}, err
-	}
-	if !inTree {
+	case conv.ProjectID.Valid:
 		return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
+	case conv.ChannelKey == MainKey:
+		if conv.ID != binding.TargetSessionID || row.BotID != binding.TargetBot {
+			return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
+		}
+	default:
+		inTree, err := InBotTree(ctx, q, binding.TargetBot, row.SessionID)
+		if err != nil {
+			return sqlc.Question{}, sqlc.Session{}, err
+		}
+		if !inTree {
+			return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
+		}
 	}
 	sourceSub, err := q.GetSubmission(ctx, row.SourceSubmissionID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -287,11 +307,25 @@ func (s *Service) QuestionAnswerableFromChannel(ctx context.Context, q *sqlc.Que
 	if err != nil {
 		return sqlc.Question{}, sqlc.Session{}, err
 	}
-	route, err := s.resolveChannelRoute(ctx, q, conv, sourceSub)
+	if sourceSub.SessionID != conv.ID || (conv.ProjectID.Valid && sourceSub.Source != db.SourceUser) {
+		return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
+	}
+	if conv.ChannelKey == MainKey && sourceSub.Source == db.SourceUser && sourceSub.Origin == "web" && sourceSub.CreatedAt > binding.ChangedAt {
+		return row, conv, nil
+	}
+	route, err := s.resolveChannelRoute(ctx, q, sourceSub)
 	if err != nil {
 		return sqlc.Question{}, sqlc.Session{}, err
 	}
-	if route.revoked || route.botID != botID || route.peer != peer {
+	if route.revoked || route.channelID != channelID || route.peer != peer {
+		return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
+	}
+	// A delegated question inherits the original user input through its parent requests.
+	var original ChannelContext
+	if err := json.Unmarshal([]byte(route.channelContext), &original); err != nil {
+		return sqlc.Question{}, sqlc.Session{}, err
+	}
+	if original.AccountID != identity.AccountID || original.SenderID != identity.SenderID || original.ChannelID != channelID || original.BindingVersion != identity.BindingVersion || original.TargetID != identity.TargetID {
 		return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
 	}
 	return row, conv, nil
@@ -369,7 +403,7 @@ func (s *Service) withQuestion(ctx context.Context, id string, event engine.Outc
 	if err != nil {
 		return event, err
 	}
-	route, err := s.resolveChannelRoute(ctx, s.q, conv, sub)
+	route, err := s.resolveChannelRoute(ctx, s.q, sub)
 	if err != nil {
 		return event, err
 	}

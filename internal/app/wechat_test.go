@@ -246,8 +246,8 @@ func wxSentText(sent wechatSent) string {
 func connectWechat(t *testing.T, d *dex) {
 	t.Helper()
 	var login wechatLogin
-	d.must(t, http.MethodPost, "/api/bots/default/channels/wechat/login", nil, &login)
-	d.must(t, http.MethodPost, "/api/bots/default/channels/wechat/login/"+login.ID+"/poll", map[string]string{}, &login)
+	d.must(t, http.MethodPost, d.channel(t, "default", "wechat")+"/wechat/login", nil, &login)
+	d.must(t, http.MethodPost, d.channel(t, "default", "wechat")+"/wechat/login/"+login.ID+"/poll", map[string]string{}, &login)
 	if login.Status != "confirmed" {
 		t.Fatalf("login: %+v", login)
 	}
@@ -272,8 +272,8 @@ func TestUserWechatQRHandlesVerificationRedirectAndExpiry(t *testing.T) {
 	target.statuses = []map[string]any{{"status": "expired"}}
 	d := startWechat(t, f, t.TempDir())
 	var login wechatLogin
-	d.must(t, http.MethodPost, "/api/bots/default/channels/wechat/login", nil, &login)
-	path := "/api/bots/default/channels/wechat/login/" + login.ID + "/poll"
+	d.must(t, http.MethodPost, d.channel(t, "default", "wechat")+"/wechat/login", nil, &login)
+	path := d.channel(t, "default", "wechat") + "/wechat/login/" + login.ID + "/poll"
 	// When the user supplies the phone digits and the server redirects and expires QR codes.
 	for _, expected := range []string{"wait", "scaned", "need_verifycode", "scaned_but_redirect", "expired", "expired", "confirmed"} {
 		body := map[string]string{}
@@ -312,10 +312,10 @@ func TestUserWechatQRStopsAfterThreeRefreshes(t *testing.T) {
 			f.statuses = []map[string]any{{"status": state}, {"status": state}, {"status": state}, {"status": state}}
 			d := startWechat(t, f, t.TempDir())
 			var login wechatLogin
-			d.must(t, http.MethodPost, "/api/bots/default/channels/wechat/login", nil, &login)
+			d.must(t, http.MethodPost, d.channel(t, "default", "wechat")+"/wechat/login", nil, &login)
 			// When the initial code and three replacements fail, the session stops.
 			for range 4 {
-				d.must(t, http.MethodPost, "/api/bots/default/channels/wechat/login/"+login.ID+"/poll", map[string]string{}, &login)
+				d.must(t, http.MethodPost, d.channel(t, "default", "wechat")+"/wechat/login/"+login.ID+"/poll", map[string]string{}, &login)
 			}
 			f.mu.Lock()
 			count := f.qrCount
@@ -334,15 +334,15 @@ func TestUserWechatAlreadyBoundDoesNotInventAnOwner(t *testing.T) {
 	f.statuses = []map[string]any{{"status": "binded_redirect"}}
 	d := startWechat(t, f, t.TempDir())
 	var login wechatLogin
-	d.must(t, http.MethodPost, "/api/bots/default/channels/wechat/login", nil, &login)
+	d.must(t, http.MethodPost, d.channel(t, "default", "wechat")+"/wechat/login", nil, &login)
 	// When the user polls, no owner or token is fabricated.
-	d.must(t, http.MethodPost, "/api/bots/default/channels/wechat/login/"+login.ID+"/poll", map[string]string{}, &login)
+	d.must(t, http.MethodPost, d.channel(t, "default", "wechat")+"/wechat/login/"+login.ID+"/poll", map[string]string{}, &login)
 	var settings struct {
 		Wechat struct {
 			Enabled bool `json:"enabled"`
 		} `json:"wechat"`
 	}
-	d.must(t, http.MethodGet, "/api/bots/default/channels", nil, &settings)
+	d.must(t, http.MethodGet, d.channel(t, "default", "wechat"), nil, &settings)
 	if login.Active || login.Status != "binded_redirect" || settings.Wechat.Enabled {
 		t.Fatalf("login=%+v settings=%+v", login, settings)
 	}
@@ -581,7 +581,7 @@ func TestUserWechatStaleLoginNeedsNewScan(t *testing.T) {
 						} `json:"status"`
 					} `json:"wechat"`
 				}
-				d.must(t, http.MethodGet, "/api/bots/default/channels", nil, &s)
+				d.must(t, http.MethodGet, d.channel(t, "default", "wechat"), nil, &s)
 				return s.Wechat.Status.State == "needs_login", s
 			})
 			var until int64
@@ -671,9 +671,9 @@ func TestUserWechatQRTimeoutKeepsWaiting(t *testing.T) {
 	client.Timeout = 100 * time.Millisecond
 	d := startDexWith(t, app.Config{DataDir: t.TempDir(), WechatAPIURL: f.srv.URL, WechatHTTPClient: &client})
 	var login wechatLogin
-	d.must(t, http.MethodPost, "/api/bots/default/channels/wechat/login", nil, &login)
+	d.must(t, http.MethodPost, d.channel(t, "default", "wechat")+"/wechat/login", nil, &login)
 	// When the poll times out, the user can continue with the same active QR session.
-	d.must(t, http.MethodPost, "/api/bots/default/channels/wechat/login/"+login.ID+"/poll", map[string]string{}, &login)
+	d.must(t, http.MethodPost, d.channel(t, "default", "wechat")+"/wechat/login/"+login.ID+"/poll", map[string]string{}, &login)
 	if login.Status != "wait" || !login.Active {
 		t.Fatalf("timed out login: %+v", login)
 	}
@@ -686,13 +686,13 @@ func TestUserWechatCannotActivateWithoutOwner(t *testing.T) {
 	f.statuses = []map[string]any{{"status": "confirmed", "bot_token": "secret", "ilink_bot_id": "bot1", "baseurl": f.srv.URL}}
 	d := startWechat(t, f, t.TempDir())
 	var login wechatLogin
-	d.must(t, http.MethodPost, "/api/bots/default/channels/wechat/login", nil, &login)
+	d.must(t, http.MethodPost, d.channel(t, "default", "wechat")+"/wechat/login", nil, &login)
 	// When the owner ID is absent, no account or admission rule is activated.
-	status, body := d.call(t, http.MethodPost, "/api/bots/default/channels/wechat/login/"+login.ID+"/poll", map[string]string{})
+	status, body := d.call(t, http.MethodPost, d.channel(t, "default", "wechat")+"/wechat/login/"+login.ID+"/poll", map[string]string{})
 	if status == http.StatusOK {
 		t.Fatalf("accepted missing owner: %s", body)
 	}
-	status, body = d.call(t, http.MethodPost, "/api/bots/default/channels/wechat/login/"+login.ID+"/poll", map[string]string{})
+	status, body = d.call(t, http.MethodPost, d.channel(t, "default", "wechat")+"/wechat/login/"+login.ID+"/poll", map[string]string{})
 	if status == http.StatusOK {
 		t.Fatalf("repeated poll accepted missing owner: %s", body)
 	}
@@ -701,7 +701,7 @@ func TestUserWechatCannotActivateWithoutOwner(t *testing.T) {
 			Enabled bool `json:"enabled"`
 		} `json:"wechat"`
 	}
-	d.must(t, http.MethodGet, "/api/bots/default/channels", nil, &settings)
+	d.must(t, http.MethodGet, d.channel(t, "default", "wechat"), nil, &settings)
 	if settings.Wechat.Enabled {
 		t.Fatal("account enabled without owner")
 	}
@@ -757,7 +757,7 @@ func TestUserWechatUnpairDoesNotSendAnOldPendingReply(t *testing.T) {
 		return err == nil && n == 1, fmt.Sprintf("pending=%d err=%v", n, err)
 	})
 	// When the owner unpairs and scans again, the old reply stays failed.
-	d.must(t, http.MethodDelete, "/api/bots/default/channels/wechat", nil, nil)
+	d.must(t, http.MethodDelete, d.channel(t, "default", "wechat")+"/wechat", nil, nil)
 	f.staleSend.Store(false)
 	connectWechat(t, d)
 	if n := count(t, conn, `SELECT count(*) FROM outbox_messages o
@@ -815,8 +815,8 @@ func TestUserWechatRetriesLocalActivationAfterFailedSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	var login wechatLogin
-	d.must(t, http.MethodPost, "/api/bots/default/channels/wechat/login", nil, &login)
-	path := "/api/bots/default/channels/wechat/login/" + login.ID + "/poll"
+	d.must(t, http.MethodPost, d.channel(t, "default", "wechat")+"/wechat/login", nil, &login)
+	path := d.channel(t, "default", "wechat") + "/wechat/login/" + login.ID + "/poll"
 	status, body := d.call(t, http.MethodPost, path, map[string]string{})
 	if status == http.StatusOK {
 		t.Fatalf("failed save reported success: %s", body)
@@ -881,7 +881,7 @@ func TestUserWechatTemporaryCDNFailuresKeepBatch(t *testing.T) {
 						} `json:"status"`
 					} `json:"wechat"`
 				}
-				d.must(t, http.MethodGet, "/api/bots/default/channels", nil, &s)
+				d.must(t, http.MethodGet, d.channel(t, "default", "wechat"), nil, &s)
 				return s.Wechat.Status.State == "error", s
 			})
 			var cursor string
@@ -930,7 +930,7 @@ func TestUserWechatReplaySkipsAdmittedMediaAndCleansPartialUploads(t *testing.T)
 				} `json:"status"`
 			} `json:"wechat"`
 		}
-		d.must(t, http.MethodGet, "/api/bots/default/channels", nil, &s)
+		d.must(t, http.MethodGet, d.channel(t, "default", "wechat"), nil, &s)
 		return s.Wechat.Status.State == "error", s
 	})
 	uploads := filepath.Join(dir, "agents", app.DefaultBotID, "workspace", "uploads", "*", "*")
@@ -980,7 +980,7 @@ func TestUserWechatRetriesRuntimeReadAfterRestart(t *testing.T) {
 				} `json:"status"`
 			} `json:"wechat"`
 		}
-		d.must(t, http.MethodGet, "/api/bots/default/channels", nil, &s)
+		d.must(t, http.MethodGet, d.channel(t, "default", "wechat"), nil, &s)
 		return s.Wechat.Status.State == "error", s
 	})
 	// When storage recovers, Run retries without another settings change.
@@ -1061,11 +1061,11 @@ func TestUserWechatRescanJoinsOldRequestBeforeClearingPause(t *testing.T) {
 		t.Fatal(err)
 	}
 	var login wechatLogin
-	d.must(t, http.MethodPost, "/api/bots/default/channels/wechat/login", nil, &login)
+	d.must(t, http.MethodPost, d.channel(t, "default", "wechat")+"/wechat/login", nil, &login)
 	// When a replacement confirms, activation cancels and joins the old request first.
 	done := make(chan error, 1)
 	go func() {
-		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, d.srv.URL+"/api/bots/default/channels/wechat/login/"+login.ID+"/poll", strings.NewReader("{}"))
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, d.srv.URL+d.channel(t, "default", "wechat")+"/wechat/login/"+login.ID+"/poll", strings.NewReader("{}"))
 		if err != nil {
 			done <- err
 			return
@@ -1125,8 +1125,8 @@ func TestUserWechatInterruptedCommandSkipsMediaBeforeCompletion(t *testing.T) {
 	connectWechat(t, d)
 	_ = f.next(t)
 	conn := wxConn(t, dir)
-	if _, err := conn.ExecContext(t.Context(), `INSERT INTO channel_commands (bot_id, source_key, peer, channel_key, command, channel_context)
-VALUES ('default', 'wechat:bot1:2', 'wechat:owner', 'main', '/stop', '{"accountId":"bot1"}')`); err != nil {
+	if _, err := conn.ExecContext(t.Context(), `INSERT INTO channel_commands (channel_id, source_key, peer, channel_key, command, channel_context)
+SELECT id,'wechat:bot1:2','wechat:owner','main','/stop',json_object('accountId','bot1','channelId',id,'bindingVersion',version,'targetId',target_session_id) FROM channels WHERE platform='wechat'`); err != nil {
 		t.Fatal(err)
 	}
 	// When the source replays with unavailable media, the receipt still completes.

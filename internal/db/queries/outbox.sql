@@ -19,10 +19,10 @@ WHERE session_id = @session_id AND peer = @peer
 
 -- name: InsertOutboxMessage :execrows
 INSERT INTO outbox_messages (
-    id, event_id, bot_id, session_id, source_submission_id,
+    id, event_id, bot_id, channel_id, session_id, source_submission_id,
     kind, peer, channel_context, topic_key, body, reason, status, created_at, delivered_at, rendered_message, deliver_after
 ) VALUES (
-    @id, @event_id, @bot_id, @session_id, @source_submission_id,
+    @id, @event_id, (SELECT bot_id FROM sessions WHERE id=@session_id), @channel_id, @session_id, @source_submission_id,
     @kind, @peer, coalesce(nullif(CAST(@channel_context AS TEXT), ''), '{}'),
     @topic_key, @body, @reason, @status, @created_at, @delivered_at, @rendered_message, @deliver_after
 )
@@ -42,9 +42,9 @@ SELECT * FROM outbox_messages WHERE id = ?;
 SELECT peer FROM outbox_messages WHERE event_id = ? AND kind = 'automation' AND status = 'pending';
 
 -- name: CreateNotificationFile :exec
-INSERT INTO outbox_messages (id, event_id, bot_id, session_id, source_submission_id,
+INSERT INTO outbox_messages (id, event_id, bot_id, channel_id, session_id, source_submission_id,
     kind, peer, channel_context, body, created_at, deliver_after)
-SELECT 'file:' || o.id, 'file:' || o.event_id, o.bot_id, o.session_id, o.source_submission_id,
+SELECT 'file:' || o.id, 'file:' || o.event_id, o.bot_id, o.channel_id, o.session_id, o.source_submission_id,
     'file', o.peer, o.channel_context, @name, o.created_at, o.deliver_after
 FROM outbox_messages o WHERE o.id = @notification_id AND o.status = 'pending';
 
@@ -67,18 +67,17 @@ SELECT operation_key, name, mime_type, length(body) AS size, body FROM outbox_fi
 SELECT o.id, o.session_id, o.source_submission_id, o.kind, o.peer, o.channel_context,
        o.reason, o.created_at, o.rendered_message, o.attempts, o.retry_at, o.error
 FROM outbox_messages o
-JOIN sessions c ON c.id = o.session_id
 LEFT JOIN submissions src ON src.id = o.source_submission_id
 WHERE o.status = 'pending'
-  AND o.bot_id = @bot_id AND o.channel = @channel AND o.deliver_after <= @now
+  AND o.channel_id = @channel_id AND o.channel = @channel AND o.deliver_after <= @now
   AND (
       o.kind != 'reply'
       OR NOT EXISTS (
-          SELECT 1 FROM submissions p JOIN sessions pc ON pc.id = p.session_id
+          SELECT 1 FROM submissions p
           WHERE p.status = 'pending' AND p.origin = o.peer
             AND p.rowid < coalesce(src.rowid, o.rowid)
             AND p.source = 'user' AND p.channel_revoked = 0
-            AND pc.bot_id = o.bot_id
+            AND p.channel_context ->> 'channelId' = o.channel_id
             AND NOT EXISTS (
                 SELECT 1 FROM outbox_messages prior
                 WHERE prior.source_submission_id = p.id
@@ -124,10 +123,10 @@ UPDATE submissions SET exit_action = @exit_action WHERE id = @id AND status = 'p
 
 -- name: InsertStoppedOutboxForSession :exec
 INSERT INTO outbox_messages (
-    id, event_id, bot_id, session_id, source_submission_id,
+    id, event_id, bot_id, channel_id, session_id, source_submission_id,
     kind, peer, channel_context, reason, status, created_at
 )
-SELECT s.id, 'reply:' || @bot_id || ':' || s.id, @bot_id, s.session_id, s.id,
+SELECT s.id, 'reply:' || (s.channel_context ->> 'channelId') || ':' || s.id, @bot_id, s.channel_context ->> 'channelId', s.session_id, s.id,
     'reply', s.origin, s.channel_context, 'stopped', 'pending', @now
 FROM submissions s
 WHERE s.session_id = @session_id AND s.status = 'pending' AND s.source = 'user'

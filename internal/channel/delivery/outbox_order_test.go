@@ -59,11 +59,12 @@ func TestUserChannelReplyPassesQuietHoursAlert(t *testing.T) {
 	// Given an alert is deferred and two replies go to the same peer.
 	if _, err := conn.ExecContext(ctx, `INSERT INTO bots (id, name, model_provider, model_id, created_at) VALUES ('bot', 'Bot', '', '', 1);
 INSERT INTO sessions (id, bot_id, channel_key, created_at) VALUES (1, 'bot', 'main', 1);
-INSERT INTO telegram_settings (bot_id, token, allowed_users) VALUES ('bot', '123:fixture', '42');
-INSERT INTO outbox_messages (id, event_id, bot_id, session_id, kind, peer, channel_context, body, created_at, deliver_after)
-VALUES ('alert', 'remind:alert', 'bot', 1, 'automation', 'telegram:42', '{"accountId":"123"}', 'Alert', 1, ?),
-       ('first', 'reply:first', 'bot', 1, 'reply', 'telegram:42', '{"accountId":"123"}', 'First reply', 2, 0),
-       ('second', 'reply:second', 'bot', 1, 'reply', 'telegram:42', '{"accountId":"123"}', 'Second reply', 3, 0);`, end.UnixMilli()); err != nil {
+INSERT INTO channels(id,platform,target_session_id) VALUES ('bot','telegram',1);
+INSERT INTO telegram_settings (channel_id, token, allowed_users) VALUES ('bot', '123:fixture', '42');
+INSERT INTO outbox_messages (id, event_id, bot_id,channel_id, session_id, kind, peer, channel_context, body, created_at, deliver_after)
+VALUES ('alert', 'remind:alert', 'bot','bot', 1, 'automation', 'telegram:42', '{"channelId":"bot","targetId":1,"bindingVersion":1,"accountId":"123"}', 'Alert', 1, ?),
+       ('first', 'reply:first', 'bot','bot', 1, 'reply', 'telegram:42', '{"channelId":"bot","targetId":1,"bindingVersion":1,"accountId":"123"}', 'First reply', 2, 0),
+       ('second', 'reply:second', 'bot','bot', 1, 'reply', 'telegram:42', '{"channelId":"bot","targetId":1,"bindingVersion":1,"accountId":"123"}', 'Second reply', 3, 0);`, end.UnixMilli()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -112,14 +113,15 @@ func TestUserChannelRepliesKeepInputOrderThroughStopAndRetry(t *testing.T) {
 	// Given the second answer is ready before the first input has settled.
 	exec(`INSERT INTO bots (id, name, model_provider, model_id, created_at) VALUES ('bot', 'Bot', '', '', 1);
 INSERT INTO sessions (id, bot_id, channel_key, created_at) VALUES (1, 'bot', 'main', 1);
-INSERT INTO telegram_settings (bot_id, token, allowed_users) VALUES ('bot', '123:fixture', '42,43');
+INSERT INTO channels(id,platform,target_session_id) VALUES ('bot','telegram',1);
+INSERT INTO telegram_settings (channel_id, token, allowed_users) VALUES ('bot', '123:fixture', '42,43');
 INSERT INTO submissions (id, session_id, content, status, origin, created_at, channel_context) VALUES
-    ('first', 1, 'first', 'pending', 'telegram:42', 1, '{"accountId":"123"}'),
-    ('second', 1, 'second', 'done', 'telegram:42', 2, '{"accountId":"123"}'),
-    ('other', 1, 'other', 'done', 'telegram:43', 3, '{"accountId":"123"}');
-INSERT INTO outbox_messages (id, event_id, bot_id, session_id, source_submission_id, kind, peer, channel_context, body, created_at)
-VALUES ('second', 'reply:bot:second', 'bot', 1, 'second', 'reply', 'telegram:42', '{"accountId":"123"}', 'second answer', 2),
-       ('other', 'reply:bot:other', 'bot', 1, 'other', 'reply', 'telegram:43', '{"accountId":"123"}', 'other answer', 3);`)
+    ('first', 1, 'first', 'pending', 'telegram:42', 1, '{"channelId":"bot","targetId":1,"bindingVersion":1,"accountId":"123"}'),
+    ('second', 1, 'second', 'done', 'telegram:42', 2, '{"channelId":"bot","targetId":1,"bindingVersion":1,"accountId":"123"}'),
+    ('other', 1, 'other', 'done', 'telegram:43', 3, '{"channelId":"bot","targetId":1,"bindingVersion":1,"accountId":"123"}');
+INSERT INTO outbox_messages (id, event_id, bot_id,channel_id, session_id, source_submission_id, kind, peer, channel_context, body, created_at)
+VALUES ('second', 'reply:bot:second', 'bot','bot', 1, 'second', 'reply', 'telegram:42', '{"channelId":"bot","targetId":1,"bindingVersion":1,"accountId":"123"}', 'second answer', 2),
+       ('other', 'reply:bot:other', 'bot','bot', 1, 'other', 'reply', 'telegram:43', '{"channelId":"bot","targetId":1,"bindingVersion":1,"accountId":"123"}', 'other answer', 3);`)
 	flush("other")
 
 	// When Stop replaces the first answer with a reply that needs a retry,
@@ -153,9 +155,10 @@ VALUES ('second', 'reply:bot:second', 'bot', 1, 'second', 'reply', 'telegram:42'
     ('revoked', 1, 'revoked', 'pending', 'telegram:42', 6, 1),
     ('failed', 1, 'failed', 'pending', 'telegram:42', 7, 0),
     ('last', 1, 'last', 'done', 'telegram:42', 8, 0);
-INSERT INTO outbox_messages (id, event_id, bot_id, session_id, source_submission_id, kind, peer, channel_context, body, created_at)
-VALUES ('failed', 'reply:bot:failed', 'bot', 1, 'failed', 'reply', 'telegram:42', '{"accountId":"123"}', 'failed answer', 7),
-       ('last', 'reply:bot:last', 'bot', 1, 'last', 'reply', 'telegram:42', '{"accountId":"123"}', 'last answer', 8);`)
+UPDATE submissions SET channel_context=json_object('channelId','bot') WHERE id IN ('silent','revoked','failed','last');
+INSERT INTO outbox_messages (id, event_id, bot_id,channel_id, session_id, source_submission_id, kind, peer, channel_context, body, created_at)
+VALUES ('failed', 'reply:bot:failed', 'bot','bot', 1, 'failed', 'reply', 'telegram:42', '{"channelId":"bot","targetId":1,"bindingVersion":1,"accountId":"123"}', 'failed answer', 7),
+       ('last', 'reply:bot:last', 'bot','bot', 1, 'last', 'reply', 'telegram:42', '{"channelId":"bot","targetId":1,"bindingVersion":1,"accountId":"123"}', 'last answer', 8);`)
 	bot.fail = channel.ErrPermanent
 	flush("failed")
 	flush("last")

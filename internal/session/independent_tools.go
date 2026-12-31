@@ -64,16 +64,17 @@ func (s *Service) sendIndependent(ctx context.Context, r engine.TaskContext, a S
 	if priorErr != nil && !errors.Is(priorErr, sql.ErrNoRows) {
 		return Ref{}, priorErr
 	}
-	lookup := liveToolSource
-	if priorErr == nil {
-		lookup = ToolSource
-	}
-	caller, source, err := lookup(ctx, q, r)
+	caller, source, err := ToolSource(ctx, q, r)
 	if err != nil {
 		return Ref{}, err
 	}
 	if !s.mainOwnerInput(caller, source) || caller.ID == id {
 		return Ref{}, ErrNotFound
+	}
+	if priorErr != nil {
+		if err := CheckToolWrite(ctx, q, caller, source); err != nil {
+			return Ref{}, err
+		}
 	}
 	if a.Mode == "steer" {
 		return Ref{}, fmt.Errorf("%w: independent requests must use queue", errSessionInvalid)

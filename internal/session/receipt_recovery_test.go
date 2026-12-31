@@ -25,7 +25,7 @@ func TestUserReceiptRecoveryKeepsNativeAnswerAfterModelChange(t *testing.T) {
 				}
 				action := filepath.Join(r.dir, "actions")
 				content := "printf x >> " + action + "; printf 'saved native answer'"
-				if err := r.service.SubmitMessage(t.Context(), "bot", "telegram:7", "stable-source", Message{Content: content}); err != nil {
+				if err := testSubmitMessage(t.Context(), r.service, "bot", "telegram:7", "stable-source", Message{Content: content}); err != nil {
 					t.Fatal(err)
 				}
 				id, err := r.q.GetSubmissionBySource(t.Context(), sql.NullString{String: "stable-source", Valid: true})
@@ -77,7 +77,7 @@ func TestUserReceiptRecoveryKeepsNativeAnswerAfterModelChange(t *testing.T) {
 				if !got.AdmittedAt.Valid || got.Reason.Valid || got.Origin != "telegram:7" || got.Content != content {
 					t.Fatalf("recovered receipt: %+v", got)
 				}
-				if err := r.service.SubmitMessage(t.Context(), "bot", "telegram:7", "stable-source", Message{Content: "duplicate"}); err != nil {
+				if err := testSubmitMessage(t.Context(), r.service, "bot", "telegram:7", "stable-source", Message{Content: "duplicate"}); err != nil {
 					t.Fatal(err)
 				}
 				var count int

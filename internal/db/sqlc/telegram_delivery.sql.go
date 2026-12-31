@@ -11,16 +11,16 @@ import (
 
 const setTelegramRetryAt = `-- name: SetTelegramRetryAt :exec
 UPDATE telegram_settings SET retry_at = max(retry_at, ?1)
-WHERE bot_id = ?2 AND token = ?3
+WHERE channel_id = ?2 AND token = ?3
 `
 
 type SetTelegramRetryAtParams struct {
-	RetryAt any    `json:"retry_at"`
-	BotID   string `json:"bot_id"`
-	Token   string `json:"token"`
+	RetryAt   any    `json:"retry_at"`
+	ChannelID string `json:"channel_id"`
+	Token     string `json:"token"`
 }
 
 func (q *Queries) SetTelegramRetryAt(ctx context.Context, arg SetTelegramRetryAtParams) error {
-	_, err := q.db.ExecContext(ctx, setTelegramRetryAt, arg.RetryAt, arg.BotID, arg.Token)
+	_, err := q.db.ExecContext(ctx, setTelegramRetryAt, arg.RetryAt, arg.ChannelID, arg.Token)
 	return err
 }

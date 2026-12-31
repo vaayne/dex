@@ -439,11 +439,11 @@ func (q *Queries) DeleteProvider(ctx context.Context, id string) error {
 }
 
 const deleteTelegramSettings = `-- name: DeleteTelegramSettings :exec
-DELETE FROM telegram_settings WHERE bot_id = ?
+DELETE FROM telegram_settings WHERE channel_id = ?
 `
 
-func (q *Queries) DeleteTelegramSettings(ctx context.Context, botID string) error {
-	_, err := q.db.ExecContext(ctx, deleteTelegramSettings, botID)
+func (q *Queries) DeleteTelegramSettings(ctx context.Context, channelID string) error {
+	_, err := q.db.ExecContext(ctx, deleteTelegramSettings, channelID)
 	return err
 }
 
@@ -1179,14 +1179,14 @@ func (q *Queries) GetSubmissionReply(ctx context.Context, id string) (GetSubmiss
 }
 
 const getTelegramSettings = `-- name: GetTelegramSettings :one
-SELECT bot_id, token, allowed_users, pairing_code, pairing_expires, retry_at, options, webhook_url, webhook_secret FROM telegram_settings WHERE bot_id = ?
+SELECT channel_id, token, allowed_users, pairing_code, pairing_expires, retry_at, options, webhook_url, webhook_secret FROM telegram_settings WHERE channel_id = ?
 `
 
-func (q *Queries) GetTelegramSettings(ctx context.Context, botID string) (TelegramSetting, error) {
-	row := q.db.QueryRowContext(ctx, getTelegramSettings, botID)
+func (q *Queries) GetTelegramSettings(ctx context.Context, channelID string) (TelegramSetting, error) {
+	row := q.db.QueryRowContext(ctx, getTelegramSettings, channelID)
 	var i TelegramSetting
 	err := row.Scan(
-		&i.BotID,
+		&i.ChannelID,
 		&i.Token,
 		&i.AllowedUsers,
 		&i.PairingCode,
@@ -2195,23 +2195,23 @@ const pairTelegramOwner = `-- name: PairTelegramOwner :one
 UPDATE telegram_settings
 SET allowed_users = CAST(?1 AS TEXT),
     pairing_code = '', pairing_expires = 0
-WHERE bot_id = ?2 AND allowed_users = '' AND token = ?3 AND pairing_code = ?4
+WHERE channel_id = ?2 AND allowed_users = '' AND token = ?3 AND pairing_code = ?4
     AND pairing_code <> '' AND pairing_expires > ?5
 RETURNING allowed_users
 `
 
 type PairTelegramOwnerParams struct {
-	UserID string `json:"user_id"`
-	BotID  string `json:"bot_id"`
-	Token  string `json:"token"`
-	Code   string `json:"code"`
-	Now    int64  `json:"now"`
+	UserID    string `json:"user_id"`
+	ChannelID string `json:"channel_id"`
+	Token     string `json:"token"`
+	Code      string `json:"code"`
+	Now       int64  `json:"now"`
 }
 
 func (q *Queries) PairTelegramOwner(ctx context.Context, arg PairTelegramOwnerParams) (string, error) {
 	row := q.db.QueryRowContext(ctx, pairTelegramOwner,
 		arg.UserID,
-		arg.BotID,
+		arg.ChannelID,
 		arg.Token,
 		arg.Code,
 		arg.Now,
@@ -2443,31 +2443,31 @@ func (q *Queries) SetSessionSettings(ctx context.Context, arg SetSessionSettings
 }
 
 const setTelegramPairing = `-- name: SetTelegramPairing :exec
-UPDATE telegram_settings SET pairing_code = ?, pairing_expires = ? WHERE bot_id = ?
+UPDATE telegram_settings SET pairing_code = ?, pairing_expires = ? WHERE channel_id = ?
 `
 
 type SetTelegramPairingParams struct {
 	PairingCode    string `json:"pairing_code"`
 	PairingExpires int64  `json:"pairing_expires"`
-	BotID          string `json:"bot_id"`
+	ChannelID      string `json:"channel_id"`
 }
 
 func (q *Queries) SetTelegramPairing(ctx context.Context, arg SetTelegramPairingParams) error {
-	_, err := q.db.ExecContext(ctx, setTelegramPairing, arg.PairingCode, arg.PairingExpires, arg.BotID)
+	_, err := q.db.ExecContext(ctx, setTelegramPairing, arg.PairingCode, arg.PairingExpires, arg.ChannelID)
 	return err
 }
 
 const setTelegramSettings = `-- name: SetTelegramSettings :one
-INSERT INTO telegram_settings (bot_id, token, allowed_users, options, webhook_url, webhook_secret)
+INSERT INTO telegram_settings (channel_id, token, allowed_users, options, webhook_url, webhook_secret)
 VALUES (?, ?, ?, ?, ?, ?)
-ON CONFLICT (bot_id) DO UPDATE SET token = excluded.token, allowed_users = excluded.allowed_users, options = excluded.options, pairing_code = '', pairing_expires = 0,
+ON CONFLICT (channel_id) DO UPDATE SET token = excluded.token, allowed_users = excluded.allowed_users, options = excluded.options, pairing_code = '', pairing_expires = 0,
 webhook_url = excluded.webhook_url, webhook_secret = excluded.webhook_secret,
 retry_at = CASE WHEN substr(token, 1, instr(token, ':') - 1) = substr(excluded.token, 1, instr(excluded.token, ':') - 1) THEN retry_at ELSE 0 END
 RETURNING retry_at
 `
 
 type SetTelegramSettingsParams struct {
-	BotID         string `json:"bot_id"`
+	ChannelID     string `json:"channel_id"`
 	Token         string `json:"token"`
 	AllowedUsers  string `json:"allowed_users"`
 	Options       string `json:"options"`
@@ -2477,7 +2477,7 @@ type SetTelegramSettingsParams struct {
 
 func (q *Queries) SetTelegramSettings(ctx context.Context, arg SetTelegramSettingsParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, setTelegramSettings,
-		arg.BotID,
+		arg.ChannelID,
 		arg.Token,
 		arg.AllowedUsers,
 		arg.Options,

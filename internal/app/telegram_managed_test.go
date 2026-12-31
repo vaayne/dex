@@ -16,7 +16,6 @@ import (
 	"github.com/vaayne/dex/internal/dbtest"
 )
 
-const managedSetupPath = "/api/bots/default/channels/telegram/managed"
 const telegramManagerPath = "/api/telegram/manager"
 
 func TestUserCanStartManagedTelegramOnlyWithManagementMode(t *testing.T) {
@@ -34,14 +33,14 @@ func TestUserCanStartManagedTelegramOnlyWithManagementMode(t *testing.T) {
 		body         any
 	}{
 		{http.MethodPut, telegramManagerPath, map[string]string{"token": "456:managerSecret"}},
-		{http.MethodPost, managedSetupPath, nil},
+		{http.MethodPost, d.channel(t, "default", "telegram") + "/telegram/managed", nil},
 	} {
 		if status, body := d.call(t, action.method, action.path, action.body); status != http.StatusBadRequest {
 			t.Fatalf("%s %s = %d %s, want 400", action.method, action.path, status, body)
 		}
 	}
 	// Then the existing-token flow remains usable.
-	if status, body := d.call(t, http.MethodPut, "/api/bots/default/channels/telegram", map[string]any{"token": fakeToken, "allowedUsers": []int64{42}}); status != http.StatusOK {
+	if status, body := d.call(t, http.MethodPut, d.channel(t, "default", "telegram")+"/telegram", map[string]any{"token": fakeToken, "allowedUsers": []int64{42}}); status != http.StatusOK {
 		t.Fatalf("save existing token = %d %s", status, body)
 	}
 }
@@ -61,7 +60,6 @@ type managedTelegramAPI struct {
 
 const managerTestToken = "456:managerSecret"
 const managedTestToken = "789:managedSecret"
-const telegramChannelPath = "/api/bots/default/channels/telegram"
 
 func fakeManagedTelegram(t *testing.T, failToken bool) *managedTelegramAPI {
 	t.Helper()
@@ -157,8 +155,8 @@ func (f *managedTelegramAPI) managed(id, owner int64, username string) {
 func configureManagedTelegram(t *testing.T, d *dex) {
 	t.Helper()
 	d.must(t, http.MethodPut, telegramManagerPath, map[string]string{"token": managerTestToken}, nil)
-	var channels api.Channels
-	d.must(t, http.MethodGet, "/api/bots/default/channels", nil, &channels)
+	var channels api.ChannelResource
+	d.must(t, http.MethodGet, d.channel(t, "default", "telegram"), nil, &channels)
 	if !channels.Telegram.ManagedCreationAvailable {
 		t.Fatal("managed creation is not available")
 	}
@@ -194,9 +192,9 @@ func TestUserConnectsManagedTelegramAndKeepsItAfterReplay(t *testing.T) {
 	dir := t.TempDir()
 	f := fakeManagedTelegram(t, false)
 	d := startDex(t, dir, f.server.URL)
-	d.must(t, http.MethodPut, telegramChannelPath, map[string]any{"token": fakeToken, "allowedUsers": []int64{11}, "options": map[string]bool{"silent": true}}, nil)
+	d.must(t, http.MethodPut, d.channel(t, "default", "telegram")+"/telegram", map[string]any{"token": fakeToken, "allowedUsers": []int64{11}, "options": map[string]bool{"silent": true}}, nil)
 	configureManagedTelegram(t, d)
-	path, username := beginAndVerifyManagedTelegram(t, d, f, managedSetupPath, 1)
+	path, username := beginAndVerifyManagedTelegram(t, d, f, d.channel(t, "default", "telegram")+"/telegram/managed", 1)
 
 	// When Telegram confirms creation and delivers the same update twice.
 	f.managed(2, 42, username)
@@ -210,12 +208,12 @@ func TestUserConnectsManagedTelegramAndKeepsItAfterReplay(t *testing.T) {
 		t.Fatalf("setup = %+v, token requests = %d", setup, f.fetched.Load())
 	}
 	assertManagedChannel := func(d *dex) {
-		var channels api.Channels
-		d.must(t, http.MethodGet, "/api/bots/default/channels", nil, &channels)
+		var channels api.ChannelResource
+		d.must(t, http.MethodGet, d.channel(t, "default", "telegram"), nil, &channels)
 		if tg := channels.Telegram; tg.BotID != "789" || len(tg.AllowedUsers) != 1 || tg.AllowedUsers[0] != 42 || !tg.Options.Silent {
 			t.Fatalf("wrong managed channel %+v", tg)
 		}
-		for _, p := range []string{path, "/api/bots/default/channels", "/api/bots/default/vault"} {
+		for _, p := range []string{path, d.channel(t, "default", "telegram"), "/api/bots/default/vault"} {
 			if _, raw := d.call(t, http.MethodGet, p, nil); strings.Contains(raw, managedTestToken) || strings.Contains(raw, managerTestToken) {
 				t.Fatalf("API %s exposed a credential", p)
 			}
@@ -223,9 +221,9 @@ func TestUserConnectsManagedTelegramAndKeepsItAfterReplay(t *testing.T) {
 	}
 	assertManagedChannel(d)
 	// Editing with a blank token must retain the vault reference, including across restart.
-	d.must(t, http.MethodPut, telegramChannelPath, map[string]any{"token": "", "allowedUsers": []int64{42}}, nil)
+	d.must(t, http.MethodPut, d.channel(t, "default", "telegram")+"/telegram", map[string]any{"token": "", "allowedUsers": []int64{42}}, nil)
 	var stored string
-	if err := controlWriteDB(t, dir).QueryRowContext(t.Context(), "SELECT token FROM telegram_settings WHERE bot_id='default'").Scan(&stored); err != nil || stored == managedTestToken {
+	if err := controlWriteDB(t, dir).QueryRowContext(t.Context(), "SELECT token FROM telegram_settings WHERE channel_id IN (SELECT id FROM channel_destinations WHERE bot_id='default')").Scan(&stored); err != nil || stored == managedTestToken {
 		t.Fatalf("managed credential must not be stored in SQLite: %v", err)
 	}
 	d.stop()
@@ -235,7 +233,7 @@ func TestUserConnectsManagedTelegramAndKeepsItAfterReplay(t *testing.T) {
 	waitManaged(t, func() bool { return f.offset.Load() >= 4 && f.childPolls.Load() > priorPolls })
 	assertManagedChannel(d)
 	// A subsequent setup cannot claim the same bot under a different username.
-	path2, username2 := beginAndVerifyManagedTelegram(t, d, f, managedSetupPath, 4)
+	path2, username2 := beginAndVerifyManagedTelegram(t, d, f, d.channel(t, "default", "telegram")+"/telegram/managed", 4)
 	if username2 == username {
 		t.Fatal("setup links must have distinct usernames")
 	}
@@ -259,19 +257,19 @@ func TestUserKeepsTelegramWebhookWhenConnectingManagedBot(t *testing.T) {
 	d := startDex(t, dir, f.server.URL)
 	d.setModel(t, "echo")
 	const secret = "managed-webhook-secret"
-	const endpoint = "https://hooks.example.test" + telegramHook
-	d.must(t, http.MethodPut, telegramChannelPath, map[string]any{
+	endpoint := "https://hooks.example.test" + d.hook(t, "default", "telegram")
+	d.must(t, http.MethodPut, d.channel(t, "default", "telegram")+"/telegram", map[string]any{
 		"token": fakeToken, "allowedUsers": []int64{11}, "transport": "webhook",
 		"webhook": map[string]string{"url": endpoint, "secretToken": secret},
 	}, nil)
 	f.old.nextEvent(t, "setWebhook")
 	configureManagedTelegram(t, d)
-	path, username := beginAndVerifyManagedTelegram(t, d, f, managedSetupPath, 1)
+	path, username := beginAndVerifyManagedTelegram(t, d, f, d.channel(t, "default", "telegram")+"/telegram/managed", 1)
 
 	// When Telegram confirms the new bot, the old webhook is removed and the new bot uses its settings.
 	f.managed(2, 42, username)
 	waitManaged(t, func() bool { return f.offset.Load() >= 3 })
-	status, view := d.call(t, http.MethodGet, "/api/bots/default/channels", nil)
+	status, view := d.call(t, http.MethodGet, d.channel(t, "default", "telegram"), nil)
 	if status != http.StatusOK || !strings.Contains(view, `"transport":"webhook"`) || !strings.Contains(view, endpoint) ||
 		strings.Contains(view, secret) || strings.Contains(view, managedTestToken) {
 		t.Fatalf("managed channel did not retain a write-only webhook configuration (HTTP %d)", status)
@@ -285,15 +283,15 @@ func TestUserKeepsTelegramWebhookWhenConnectingManagedBot(t *testing.T) {
 	f.child.nextEvent(t, "setWebhook")
 
 	// Then a token-free edit and a restart keep webhook intake on the new account.
-	d.must(t, http.MethodPut, telegramChannelPath, map[string]any{"token": "", "allowedUsers": []int64{42}}, nil)
+	d.must(t, http.MethodPut, d.channel(t, "default", "telegram")+"/telegram", map[string]any{"token": "", "allowedUsers": []int64{42}}, nil)
 	f.child.nextEvent(t, "setWebhook")
 	d.stop()
 	d = startDex(t, dir, f.server.URL)
 	f.child.nextEvent(t, "setWebhook")
 	const header = "X-Telegram-Bot-Api-Secret-Token"
 	payload := telegramHookMessage(t, 201, 42, "managed webhook")
-	postChannelHook(t, d, telegramHook, payload, map[string]string{header: "wrong"}, http.StatusUnauthorized)
-	postChannelHook(t, d, telegramHook, payload, map[string]string{header: secret}, http.StatusOK)
+	postChannelHook(t, d, d.hook(t, "default", "telegram"), payload, map[string]string{header: "wrong"}, http.StatusUnauthorized)
+	postChannelHook(t, d, d.hook(t, "default", "telegram"), payload, map[string]string{header: secret}, http.StatusOK)
 	waitTaskChannelText(t, f.child, "echo: managed webhook")
 	assertWebhookInputs(t, dir, "telegram:789:201", 1)
 	if polls := f.childPolls.Load(); polls != 0 {
@@ -309,16 +307,16 @@ func TestUserKeepsTelegramWebhookWhenManagedBotCannotRemoveOldRegistration(t *te
 	d := startDex(t, dir, f.server.URL)
 	d.setModel(t, "echo")
 	const secret = "original-webhook-secret"
-	d.must(t, http.MethodPut, telegramChannelPath, map[string]any{
+	d.must(t, http.MethodPut, d.channel(t, "default", "telegram")+"/telegram", map[string]any{
 		"token": fakeToken, "allowedUsers": []int64{11}, "transport": "webhook",
-		"webhook": map[string]string{"url": "https://hooks.example.test" + telegramHook, "secretToken": secret},
+		"webhook": map[string]string{"url": "https://hooks.example.test" + d.hook(t, "default", "telegram"), "secretToken": secret},
 	}, nil)
 	f.old.nextEvent(t, "setWebhook")
 	f.old.mu.Lock()
 	f.old.failures["deleteWebhook"] = []platformFailure{{HTTPStatus: http.StatusServiceUnavailable}}
 	f.old.mu.Unlock()
 	configureManagedTelegram(t, d)
-	path, username := beginAndVerifyManagedTelegram(t, d, f, managedSetupPath, 1)
+	path, username := beginAndVerifyManagedTelegram(t, d, f, d.channel(t, "default", "telegram")+"/telegram/managed", 1)
 
 	// When Telegram confirms creation, replacement fails and the original bot still answers.
 	f.managed(2, 42, username)
@@ -333,7 +331,7 @@ func TestUserKeepsTelegramWebhookWhenManagedBotCannotRemoveOldRegistration(t *te
 	if err != nil || unused != 0 {
 		t.Fatalf("after failed replacement: unused credential kept=%t, read err=%v", unused != 0, err)
 	}
-	postChannelHook(t, d, telegramHook, telegramHookMessage(t, 201, 11, "original webhook"),
+	postChannelHook(t, d, d.hook(t, "default", "telegram"), telegramHookMessage(t, 201, 11, "original webhook"),
 		map[string]string{"X-Telegram-Bot-Api-Secret-Token": secret}, http.StatusOK)
 	waitTaskChannelText(t, f.old, "echo: original webhook")
 }
@@ -367,9 +365,9 @@ func TestUserKeepsExistingTelegramWhenManagedSetupDoesNotComplete(t *testing.T) 
 			d := startDex(t, dir, f.server.URL)
 			d.setModel(t, "echo")
 			manual := map[string]any{"token": fakeToken, "allowedUsers": []int64{11}}
-			d.must(t, http.MethodPut, telegramChannelPath, manual, nil)
+			d.must(t, http.MethodPut, d.channel(t, "default", "telegram")+"/telegram", manual, nil)
 			configureManagedTelegram(t, d)
-			path, username := beginAndVerifyManagedTelegram(t, d, f, managedSetupPath, 1)
+			path, username := beginAndVerifyManagedTelegram(t, d, f, d.channel(t, "default", "telegram")+"/telegram/managed", 1)
 			// When this setup cannot accept the next managed_bot update.
 			switch scenario.name {
 			case "renamed bot":
@@ -382,7 +380,7 @@ func TestUserKeepsExistingTelegramWhenManagedSetupDoesNotComplete(t *testing.T) 
 			case "canceled":
 				d.must(t, http.MethodDelete, path, nil, nil)
 			case "manual save supersedes setup":
-				d.must(t, http.MethodPut, telegramChannelPath, manual, nil)
+				d.must(t, http.MethodPut, d.channel(t, "default", "telegram")+"/telegram", manual, nil)
 			case "manager removed":
 				d.must(t, http.MethodPut, telegramManagerPath, map[string]string{"token": ""}, nil)
 			}
@@ -417,8 +415,8 @@ func TestUserCannotVerifyOrClaimManagedTelegramAfterDeletion(t *testing.T) {
 	configureManagedTelegram(t, d)
 	pendingBot, verifiedBot := d.createCoder(t), d.createCoder(t)
 	var pending api.TelegramManagedSetup
-	d.must(t, http.MethodPost, "/api/bots/"+pendingBot.ID+"/channels/telegram/managed", nil, &pending)
-	_, username := beginAndVerifyManagedTelegram(t, d, f, "/api/bots/"+verifiedBot.ID+"/channels/telegram/managed", 1)
+	d.must(t, http.MethodPost, d.channel(t, pendingBot.ID, "telegram")+"/telegram/managed", nil, &pending)
+	_, username := beginAndVerifyManagedTelegram(t, d, f, d.channel(t, verifiedBot.ID, "telegram")+"/telegram/managed", 1)
 
 	// When both Bots are deleted before Telegram delivers the verification and creation updates.
 	conn := sessionDB(t, d)

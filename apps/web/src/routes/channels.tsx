@@ -1,14 +1,13 @@
-import type { Channels as Settings, TelegramOptions } from "../api/generated/types.gen";
+import { ChannelList, ChannelDestination, useChannelSwitch } from "../components/channel-destination";
+import type { Telegram as Settings, TelegramOptions } from "../api/generated/types.gen";
 import { useBotId } from "../lib/bot-scope";
-import { useId, useState, type ReactNode } from "react";
-import { Link } from "@tanstack/react-router";
+import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ChevronRight } from "lucide-react";
 
 import {
   createTelegramPairingMutation,
   deleteTelegramMutation,
-  getChannelsOptions,
+  getChannelSettingsOptions,
   getNotificationTargetsOptions,
   setPrimaryNotificationTargetMutation,
   setTelegramMutation,
@@ -24,43 +23,20 @@ import { Facts, FramedPage, Mono, Note, Panel, Section } from "../components/pag
 import { Button } from "../components/ui/button";
 import {
   ChannelState,
+  ChannelAccount,
+  useChannelId,
   HowToUse,
   Notifications,
   Steps,
   TurnOff,
   channelInfo,
-  type ChannelId,
 } from "../components/channel-kit";
 import { FeishuChannel } from "./feishu";
 import { TelegramOptionsFields } from "../components/telegram-options";
 import { TelegramManagedCreation, TelegramManagerSettings } from "../components/telegram-managed";
 
-function ChannelRow({ channel, text, state }: { channel: ChannelId; text: string; state: string }) {
+export function BotChannelsSection() {
   const botId = useBotId();
-  const detailId = useId();
-
-  return (
-    <Link
-      to="/b/$botId/channels/$channelId"
-      params={{ botId, channelId: channel }}
-      aria-label={channelInfo[channel].name}
-      aria-describedby={detailId}
-      className="flex min-h-[52px] items-center gap-2 px-4 py-2 hover:bg-accent"
-    >
-      <span className="flex-1 text-sm font-medium">{channelInfo[channel].name}</span>
-      <span id={detailId} className="flex items-center gap-2 text-xs text-muted-foreground">
-        {text}
-        <ChannelState channel={channel} state={state} />
-      </span>
-      <ChevronRight size={16} className="shrink-0 text-muted-foreground" aria-hidden />
-    </Link>
-  );
-}
-
-function ChannelsSection({ settings }: { settings: Settings }) {
-  const botId = useBotId();
-  const saved = useQuery({ ...getChannelsOptions({ path: { botId } }), refetchInterval: 3000 });
-  const current = saved.data ?? settings;
 
   const targets = useQuery({
     ...getNotificationTargetsOptions({ path: { botId } }),
@@ -74,12 +50,10 @@ function ChannelsSection({ settings }: { settings: Settings }) {
 
   return (
     <div id="channels" className="pb-5">
-      <Section title="Channels" caption="Private chats share Main.">
+      <Section title="Channels" caption="Choose a Main for each private channel.">
         <Panel>
-          <div className="divide-y divide-border">
-            <ChannelRow channel="telegram" text="Allowed users only" state={current.telegram.status.state} />
-            <ChannelRow channel="wechat" text="Paired owner only" state={current.wechat.status.state} />
-            <ChannelRow channel="feishu" text="Paired owner only" state={current.feishu.status} />
+          <div className="p-4">
+            <ChannelList owner={{ type: "bot", id: botId }} />
           </div>
           <div className="border-t border-border p-4">
             <Field label="Primary notification channel" hint="Automations can override this default.">
@@ -96,7 +70,7 @@ function ChannelsSection({ settings }: { settings: Settings }) {
                   <option value="">None</option>
                   {targets.data?.targets.map((target) => (
                     <option key={target.id} value={target.id}>
-                      {target.platform}: {target.peer}
+                      {target.id}
                     </option>
                   ))}
                 </Select>
@@ -112,44 +86,58 @@ function ChannelsSection({ settings }: { settings: Settings }) {
   );
 }
 
-export function BotChannelsSection() {
-  return <WithChannels>{(settings) => <ChannelsSection settings={settings} />}</WithChannels>;
-}
+export function ChannelAccountPage({ id }: { id: string }) {
+  const saved = useQuery({
+    ...getChannelSettingsOptions({ path: { channelId: id } }),
+    refetchInterval: 3000,
+  });
 
-export function ChannelPage({ channel }: { channel: ChannelId }) {
-  const botId = useBotId();
-  const saved = useQuery({ ...getChannelsOptions({ path: { botId } }), refetchInterval: 3000 });
-  const data = saved.data;
+  const target = useChannelSwitch();
+
+  if (saved.isError && !saved.data)
+    return <Failure title="Could not load channel" error={saved.error} retry={() => void saved.refetch()} />;
+
+  if (!saved.data) return <Loading />;
+  const { binding, telegram, wechat, feishu } = saved.data;
 
   return (
-    <FramedPage titleInBotBreadcrumb title={channelInfo[channel].name}>
-      {data ? (
-        channel === "telegram" ? (
-          <Telegram settings={data} />
-        ) : channel === "wechat" ? (
-          <WechatChannel settings={data} />
-        ) : (
-          <FeishuChannel />
-        )
-      ) : saved.isError ? (
-        <Failure title="Could not load channels" error={saved.error} retry={() => void saved.refetch()} />
-      ) : (
-        <Loading />
-      )}
+    <FramedPage title={channelInfo[binding.platform].name + " · " + (binding.accountId || id)}>
+      <Section
+        title="Destination"
+        caption="Switching keeps the pairing and cancels pending deliveries, unused codes and unfinished setup."
+      >
+        <Panel>
+          <div className="p-4">
+            <ChannelDestination binding={binding} target={target} editor />
+            {target.isError && <Failure title="Could not switch destination" error={target.error} />}
+          </div>
+        </Panel>
+      </Section>
+      <ChannelAccount value={{ id, botId: binding.target.type === "bot" ? binding.target.id : "" }}>
+        <fieldset key={id + ":" + binding.version} className="min-w-0" disabled={target.isPending}>
+          {telegram ? (
+            <Telegram settings={telegram} />
+          ) : wechat ? (
+            <WechatChannel settings={wechat} />
+          ) : (
+            feishu && <FeishuChannel settings={feishu} />
+          )}
+        </fieldset>
+      </ChannelAccount>
     </FramedPage>
   );
 }
 
 function Telegram({ settings }: { settings: Settings }) {
-  const botId = useBotId();
+  const channelId = useChannelId();
   const { notify } = useApp();
-  const telegram = settings.telegram;
+  const telegram = settings;
   const [edit, setEdit] = useState(false);
   const [off, setOff] = useState(false);
-  const pairing = useMutation(createTelegramPairingMutation({ path: { botId } }));
+  const pairing = useMutation(createTelegramPairingMutation({ path: { channelId } }));
 
   const deletion = useMutation({
-    ...deleteTelegramMutation({ path: { botId } }),
+    ...deleteTelegramMutation({ path: { channelId } }),
     onSuccess: async () => {
       await refreshSettings();
       setOff(false);
@@ -257,7 +245,7 @@ function Telegram({ settings }: { settings: Settings }) {
                   size="sm"
 
                   disabled={pairing.isPending}
-                  onClick={() => pairing.mutate({ path: { botId } })}
+                  onClick={() => pairing.mutate({ path: { channelId } })}
                 >
                   {pairing.isPending ? "Creating link…" : "Create owner pairing link"}
                 </Button>
@@ -307,7 +295,7 @@ function Telegram({ settings }: { settings: Settings }) {
         <TelegramDialog
           settings={settings}
           onClose={() => setEdit(false)}
-          onNeedsPairing={() => pairing.mutate({ path: { botId } })}
+          onNeedsPairing={() => pairing.mutate({ path: { channelId } })}
         />
       ) : null}
       {off ? (
@@ -316,7 +304,7 @@ function Telegram({ settings }: { settings: Settings }) {
           description="dex stops reading the bot and forgets the saved token. The main timeline stays. To turn Telegram on again, enter the token again."
           confirmLabel="Turn off"
           onCancel={() => setOff(false)}
-          onConfirm={() => deletion.mutate({ path: { botId } })}
+          onConfirm={() => deletion.mutate({ path: { channelId } })}
           pending={deletion.isPending}
           error={deletion.error}
         />
@@ -347,19 +335,19 @@ function TelegramDialog({
   onClose: () => void;
   onNeedsPairing: () => void;
 }) {
-  const botId = useBotId();
+  const channelId = useChannelId();
   const { notify } = useApp();
-  const saved = settings.telegram.enabled;
+  const saved = settings.enabled;
   const [token, setToken] = useState("");
   const [replace, setReplace] = useState(!saved);
-  const [users, setUsers] = useState(settings.telegram.allowedUsers.join("\n"));
-  const [options, setOptions] = useState<TelegramOptions>(settings.telegram.options ?? {});
+  const [users, setUsers] = useState(settings.allowedUsers.join("\n"));
+  const [options, setOptions] = useState<TelegramOptions>(settings.options ?? {});
   const [tried, setTried] = useState(false);
   const parsed = parseUsers(users);
   const tokenError = !saved && !token.trim() ? "Enter the bot token from @BotFather." : "";
 
   const save = useMutation({
-    ...setTelegramMutation({ path: { botId } }),
+    ...setTelegramMutation({ path: { channelId } }),
     onSuccess: async (_, variables) => {
       await refreshSettings();
       onClose();
@@ -376,7 +364,7 @@ function TelegramDialog({
     setTried(true);
 
     if (tokenError || parsed.error || save.isPending) return;
-    save.mutate({ path: { botId }, body: { token: token.trim(), allowedUsers: parsed.users, options } });
+    save.mutate({ path: { channelId }, body: { token: token.trim(), allowedUsers: parsed.users, options } });
   }
 
   return (
@@ -476,18 +464,4 @@ function TelegramDialog({
       ) : null}
     </AdaptiveOverlay>
   );
-}
-
-function WithChannels({ children }: { children: (settings: Settings) => ReactNode }) {
-  const botId = useBotId();
-  const settings = useQuery(getChannelsOptions({ path: { botId } }));
-
-  if (settings.isPending) return <Loading />;
-
-  if (settings.isError)
-    return (
-      <Failure title="Could not load channels" error={settings.error} retry={() => void settings.refetch()} />
-    );
-
-  return children(settings.data);
 }

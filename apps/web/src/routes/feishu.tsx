@@ -1,10 +1,8 @@
-import { useBotId } from "../lib/bot-scope";
 import { useEffect, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   beginFeishuMutation,
   deleteFeishuMutation,
-  getFeishuOptions,
   pollFeishuMutation,
   setFeishuMutation,
 } from "../api/generated/@tanstack/react-query.gen";
@@ -14,18 +12,24 @@ import { Failure } from "../components/feedback";
 import { Field, Input, Select } from "../components/form";
 import { Facts, Mono, Note, Panel, Section } from "../components/page";
 import { cn } from "../lib/utils";
-import { ChannelState, HowToUse, Notifications, Steps, TurnOff } from "../components/channel-kit";
+import {
+  useChannelId,
+  ChannelState,
+  HowToUse,
+  Notifications,
+  Steps,
+  TurnOff,
+} from "../components/channel-kit";
 import { Confirm } from "../components/confirm";
-import type { FeishuSetup } from "../api/generated/types.gen";
+import { refreshSettings as refresh } from "../lib/queries";
+import type { Feishu, FeishuSetup } from "../api/generated/types.gen";
 
-export function FeishuChannel() {
-  const botId = useBotId();
-  const client = useQueryClient();
-  const saved = useQuery({ ...getFeishuOptions({ path: { botId } }), refetchInterval: 3000 });
+export function FeishuChannel({ settings }: { settings: Feishu }) {
+  const channelId = useChannelId();
   const [selectedBrand, setBrand] = useState<string | null>(null);
-  const brand = selectedBrand ?? saved.data?.brand ?? "feishu";
+  const brand = selectedBrand ?? settings.brand ?? "feishu";
   const [editedAppId, setAppId] = useState<string | null>(null);
-  const appId = editedAppId ?? saved.data?.appId ?? "";
+  const appId = editedAppId ?? settings.appId ?? "";
   const [reactions, setReactions] = useState<boolean | undefined>(undefined);
   const [appSecret, setAppSecret] = useState("");
   const [setup, setSetup] = useState<FeishuSetup | null>(null);
@@ -33,11 +37,8 @@ export function FeishuChannel() {
   const [off, setOff] = useState(false);
   const [expires, setExpires] = useState(0);
 
-  const refresh = () =>
-    client.invalidateQueries({ queryKey: getFeishuOptions({ path: { botId } }).queryKey });
-
   const begin = useMutation({
-    ...beginFeishuMutation({ path: { botId } }),
+    ...beginFeishuMutation({ path: { channelId } }),
     onSuccess: (data) => {
       setQrError("");
       setSetup(data);
@@ -46,7 +47,7 @@ export function FeishuChannel() {
   });
 
   const poll = useMutation({
-    ...pollFeishuMutation({ path: { botId } }),
+    ...pollFeishuMutation({ path: { channelId } }),
     onSuccess: (data) => {
       if (data.status === "created") {
         setSetup(null);
@@ -56,7 +57,7 @@ export function FeishuChannel() {
   });
 
   const save = useMutation({
-    ...setFeishuMutation({ path: { botId } }),
+    ...setFeishuMutation({ path: { channelId } }),
     onSuccess: (data) => {
       setAppSecret("");
       setAppId(null);
@@ -68,7 +69,7 @@ export function FeishuChannel() {
   });
 
   const remove = useMutation({
-    ...deleteFeishuMutation({ path: { botId } }),
+    ...deleteFeishuMutation({ path: { channelId } }),
     onSuccess: () => {
       setOff(false);
       setSetup(null);
@@ -101,16 +102,16 @@ export function FeishuChannel() {
         if (Date.now() >= expires) {
           setSetup(null);
           setQrError("The QR code expired. Create a new QR code.");
-        } else pollApp({ path: { botId }, body: { session } });
+        } else pollApp({ path: { channelId }, body: { session } });
       },
       Math.max(1, interval) * 1000,
     );
 
     return () => window.clearTimeout(timer);
-  }, [botId, session, interval, pending, pollFailed, pollApp, expires]);
+  }, [channelId, session, interval, pending, pollFailed, pollApp, expires]);
   const busy = begin.isPending || save.isPending || remove.isPending;
 
-  const connected = !!saved.data?.enabled;
+  const connected = settings.enabled;
 
   // Creating an app by QR code pairs its creator. An existing app needs its own setup steps and a
   // pairing code, so it stays folded.
@@ -135,7 +136,7 @@ export function FeishuChannel() {
           disabled={busy || !!session}
           onClick={() => {
             poll.reset();
-            begin.mutate({ path: { botId }, body: { brand } });
+            begin.mutate({ path: { channelId }, body: { brand } });
           }}
         >
           Create QR code
@@ -177,7 +178,7 @@ export function FeishuChannel() {
           onSubmit={(e) => {
             e.preventDefault();
             setSetup(null);
-            save.mutate({ path: { botId }, body: { appId, appSecret, brand, reactions } });
+            save.mutate({ path: { channelId }, body: { appId, appSecret, brand, reactions } });
           }}
         >
           <Field label="App ID">
@@ -198,7 +199,7 @@ export function FeishuChannel() {
             {({ id }) => (
               <Select
                 id={id}
-                value={(reactions ?? saved.data?.reactions) === false ? "off" : "on"}
+                value={(reactions ?? settings.reactions) === false ? "off" : "on"}
                 onChange={(e) => setReactions(e.target.value === "on")}
               >
                 <option value="on">On</option>
@@ -223,18 +224,14 @@ export function FeishuChannel() {
 
   return (
     <>
-      <Section
-        title="Connection"
-        action={saved.data ? <ChannelState channel="feishu" state={saved.data.status} /> : null}
-      >
-        {saved.isError ? <Failure title="Cannot read connection" error={saved.error} /> : null}
+      <Section title="Connection" action={<ChannelState channel="feishu" state={settings.status} />}>
         {connected ? (
           <>
             <Panel>
               <Facts
                 rows={[
-                  ["Platform", saved.data?.brand === "lark" ? "Lark" : "Feishu"],
-                  ["App ID", <Mono key="app">{saved.data?.appId}</Mono>],
+                  ["Platform", settings.brand === "lark" ? "Lark" : "Feishu"],
+                  ["App ID", <Mono key="app">{settings.appId}</Mono>],
                 ]}
               />
             </Panel>
@@ -254,16 +251,16 @@ export function FeishuChannel() {
             <div className="mt-4">{setupForm}</div>
           </Panel>
         )}
-        {saved.data?.error ? (
+        {settings.error ? (
           <div className="mt-3">
-            <Note tone="warn">{saved.data.error}</Note>
+            <Note tone="warn">{settings.error}</Note>
           </div>
         ) : null}
       </Section>
       {connected || setup?.pairingCode ? (
         <Section title="Who can use it" caption="Only the paired owner, in a private chat.">
           <Panel>
-            <Facts rows={[["Owner", saved.data?.paired ? "Paired" : "Not paired"]]} />
+            <Facts rows={[["Owner", settings.paired ? "Paired" : "Not paired"]]} />
           </Panel>
           {setup?.pairingCode ? (
             <div className="mt-3">
@@ -287,7 +284,7 @@ export function FeishuChannel() {
           description="dex stops the bot and forgets its credentials. Past chats stay."
           confirmLabel="Turn off"
           onCancel={() => setOff(false)}
-          onConfirm={() => remove.mutate({ path: { botId } })}
+          onConfirm={() => remove.mutate({ path: { channelId } })}
           pending={remove.isPending}
           error={remove.isError ? remove.error : undefined}
         />

@@ -35,9 +35,10 @@ import (
 // <message>". They do not prove that a real provider works.
 
 type dex struct {
-	stopOnce sync.Once
-	app      *app.App
-	srv      *httptest.Server
+	fixtureChannels sync.Map
+	stopOnce        sync.Once
+	app             *app.App
+	srv             *httptest.Server
 }
 
 func TestMain(m *testing.M) {
@@ -943,9 +944,9 @@ func TestInvalidRequestsAreRefused(t *testing.T) {
 			map[string]string{"api": "openai-completions", "baseUrl": "http://127.0.0.1:1/v1"}, 400},
 		{"base URL with a password", http.MethodPut, "/api/settings/providers/gw",
 			map[string]string{"api": "openai-completions", "baseUrl": "http://user:pw@127.0.0.1:1/v1"}, 400},
-		{"negative Telegram user ID", http.MethodPut, "/api/bots/default/channels/telegram",
+		{"negative Telegram user ID", http.MethodPut, d.channel(t, "default", "telegram") + "/telegram",
 			map[string]any{"token": "123:abc", "allowedUsers": []int64{-1}}, 400},
-		{"bad Telegram token", http.MethodPut, "/api/bots/default/channels/telegram", map[string]any{"token": "abc", "allowedUsers": []int64{1}}, 400},
+		{"bad Telegram token", http.MethodPut, d.channel(t, "default", "telegram") + "/telegram", map[string]any{"token": "abc", "allowedUsers": []int64{1}}, 400},
 		{"message ID that is not a UUID", http.MethodPost, "/api/bots/default/sessions/999/messages", map[string]string{"id": "1", "text": "hi"}, 400},
 		{"empty message", http.MethodPost, "/api/bots/default/sessions/999/messages", map[string]string{"id": uuid.NewV7().String(), "text": "  "}, 400},
 		{"body that is not JSON", http.MethodPost, "/api/bots/default/sessions/999/messages", "hi", 400},

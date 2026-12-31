@@ -11,45 +11,45 @@ import (
 
 const clearDiscardedTelegramAlbumMember = `-- name: ClearDiscardedTelegramAlbumMember :exec
 UPDATE telegram_album_members SET input_json = '{}'
-WHERE bot_id = ? AND source_key = ? AND state = 'discarded'
+WHERE channel_id = ? AND source_key = ? AND state = 'discarded'
 `
 
 type ClearDiscardedTelegramAlbumMemberParams struct {
-	BotID     string `json:"bot_id"`
+	ChannelID string `json:"channel_id"`
 	SourceKey string `json:"source_key"`
 }
 
 func (q *Queries) ClearDiscardedTelegramAlbumMember(ctx context.Context, arg ClearDiscardedTelegramAlbumMemberParams) error {
-	_, err := q.db.ExecContext(ctx, clearDiscardedTelegramAlbumMember, arg.BotID, arg.SourceKey)
+	_, err := q.db.ExecContext(ctx, clearDiscardedTelegramAlbumMember, arg.ChannelID, arg.SourceKey)
 	return err
 }
 
 const discardPrivateTelegramAlbums = `-- name: DiscardPrivateTelegramAlbums :exec
 UPDATE telegram_album_members SET state = 'discarded'
-WHERE bot_id = ? AND peer NOT LIKE 'telegram:-%' AND state IN ('collecting', 'sealed')
+WHERE channel_id = ? AND peer NOT LIKE 'telegram:-%' AND state IN ('collecting', 'sealed')
 `
 
-func (q *Queries) DiscardPrivateTelegramAlbums(ctx context.Context, botID string) error {
-	_, err := q.db.ExecContext(ctx, discardPrivateTelegramAlbums, botID)
+func (q *Queries) DiscardPrivateTelegramAlbums(ctx context.Context, channelID string) error {
+	_, err := q.db.ExecContext(ctx, discardPrivateTelegramAlbums, channelID)
 	return err
 }
 
 const discardUnauthorizedTelegramAlbums = `-- name: DiscardUnauthorizedTelegramAlbums :exec
 UPDATE telegram_album_members SET state = 'discarded'
-WHERE telegram_album_members.bot_id = ?1 AND state IN ('collecting', 'sealed')
- AND NOT EXISTS(SELECT 1 FROM bots a JOIN telegram_settings t ON t.bot_id = a.id
-   WHERE a.id = ?1
+WHERE telegram_album_members.channel_id = ?1 AND state IN ('collecting', 'sealed')
+ AND NOT EXISTS(SELECT 1 FROM telegram_settings t
+   WHERE t.channel_id = ?1
     AND substr(t.token, 1, instr(t.token, ':') - 1) = telegram_album_members.account_id
     AND instr(',' || replace(t.allowed_users, ' ', '') || ',', ',' || telegram_album_members.sender_id || ',') > 0)
 `
 
-func (q *Queries) DiscardUnauthorizedTelegramAlbums(ctx context.Context, botID string) error {
-	_, err := q.db.ExecContext(ctx, discardUnauthorizedTelegramAlbums, botID)
+func (q *Queries) DiscardUnauthorizedTelegramAlbums(ctx context.Context, channelID string) error {
+	_, err := q.db.ExecContext(ctx, discardUnauthorizedTelegramAlbums, channelID)
 	return err
 }
 
 const getTelegramAlbumMember = `-- name: GetTelegramAlbumMember :one
-SELECT source_key, bot_id, account_id, sender_id, peer, group_key, input_json, received_at, batch_source, state FROM telegram_album_members WHERE source_key = ?
+SELECT source_key, channel_id, account_id, sender_id, peer, group_key, input_json, received_at, batch_source, state FROM telegram_album_members WHERE source_key = ?
 `
 
 func (q *Queries) GetTelegramAlbumMember(ctx context.Context, sourceKey string) (TelegramAlbumMember, error) {
@@ -57,7 +57,7 @@ func (q *Queries) GetTelegramAlbumMember(ctx context.Context, sourceKey string) 
 	var i TelegramAlbumMember
 	err := row.Scan(
 		&i.SourceKey,
-		&i.BotID,
+		&i.ChannelID,
 		&i.AccountID,
 		&i.SenderID,
 		&i.Peer,
@@ -71,21 +71,21 @@ func (q *Queries) GetTelegramAlbumMember(ctx context.Context, sourceKey string) 
 }
 
 const hasEarlierTelegramAlbumBatch = `-- name: HasEarlierTelegramAlbumBatch :one
-SELECT EXISTS(SELECT 1 FROM telegram_album_members m WHERE m.bot_id = ?1
+SELECT EXISTS(SELECT 1 FROM telegram_album_members m WHERE m.channel_id = ?1
  AND m.group_key = ?2 AND m.batch_source <> ''
  AND (m.received_at, m.rowid) < (SELECT first.received_at, first.rowid FROM telegram_album_members first
-   WHERE first.bot_id = ?1 AND first.batch_source = ?3
+   WHERE first.channel_id = ?1 AND first.batch_source = ?3
    ORDER BY first.received_at, first.rowid LIMIT 1))
 `
 
 type HasEarlierTelegramAlbumBatchParams struct {
-	BotID       string `json:"bot_id"`
+	ChannelID   string `json:"channel_id"`
 	GroupKey    string `json:"group_key"`
 	BatchSource string `json:"batch_source"`
 }
 
 func (q *Queries) HasEarlierTelegramAlbumBatch(ctx context.Context, arg HasEarlierTelegramAlbumBatchParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, hasEarlierTelegramAlbumBatch, arg.BotID, arg.GroupKey, arg.BatchSource)
+	row := q.db.QueryRowContext(ctx, hasEarlierTelegramAlbumBatch, arg.ChannelID, arg.GroupKey, arg.BatchSource)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
@@ -93,12 +93,12 @@ func (q *Queries) HasEarlierTelegramAlbumBatch(ctx context.Context, arg HasEarli
 
 const isTelegramAlbumSealed = `-- name: IsTelegramAlbumSealed :one
 SELECT EXISTS(SELECT 1 FROM telegram_album_members
-WHERE bot_id = ?1 AND batch_source = ?2 AND state = 'sealed'
+WHERE channel_id = ?1 AND batch_source = ?2 AND state = 'sealed'
  AND peer = ?3 AND account_id = ?4 AND sender_id = ?5)
 `
 
 type IsTelegramAlbumSealedParams struct {
-	BotID       string `json:"bot_id"`
+	ChannelID   string `json:"channel_id"`
 	BatchSource string `json:"batch_source"`
 	Peer        string `json:"peer"`
 	AccountID   string `json:"account_id"`
@@ -107,7 +107,7 @@ type IsTelegramAlbumSealedParams struct {
 
 func (q *Queries) IsTelegramAlbumSealed(ctx context.Context, arg IsTelegramAlbumSealedParams) (bool, error) {
 	row := q.db.QueryRowContext(ctx, isTelegramAlbumSealed,
-		arg.BotID,
+		arg.ChannelID,
 		arg.BatchSource,
 		arg.Peer,
 		arg.AccountID,
@@ -120,7 +120,7 @@ func (q *Queries) IsTelegramAlbumSealed(ctx context.Context, arg IsTelegramAlbum
 
 const listCollectingTelegramAlbums = `-- name: ListCollectingTelegramAlbums :many
 SELECT group_key, CAST(min(received_at) AS INTEGER) AS first_at, CAST(max(received_at) AS INTEGER) AS last_at, count(*) AS members
-FROM telegram_album_members WHERE bot_id = ? AND state = 'collecting'
+FROM telegram_album_members WHERE channel_id = ? AND state = 'collecting'
 GROUP BY group_key ORDER BY min(received_at), min(rowid)
 `
 
@@ -131,8 +131,8 @@ type ListCollectingTelegramAlbumsRow struct {
 	Members  int64  `json:"members"`
 }
 
-func (q *Queries) ListCollectingTelegramAlbums(ctx context.Context, botID string) ([]ListCollectingTelegramAlbumsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listCollectingTelegramAlbums, botID)
+func (q *Queries) ListCollectingTelegramAlbums(ctx context.Context, channelID string) ([]ListCollectingTelegramAlbumsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCollectingTelegramAlbums, channelID)
 	if err != nil {
 		return nil, err
 	}
@@ -160,12 +160,12 @@ func (q *Queries) ListCollectingTelegramAlbums(ctx context.Context, botID string
 }
 
 const listDiscardedTelegramAlbumMembers = `-- name: ListDiscardedTelegramAlbumMembers :many
-SELECT source_key, bot_id, account_id, sender_id, peer, group_key, input_json, received_at, batch_source, state FROM telegram_album_members
-WHERE bot_id = ? AND state = 'discarded' AND peer NOT LIKE 'telegram:-%' AND input_json <> '{}'
+SELECT source_key, channel_id, account_id, sender_id, peer, group_key, input_json, received_at, batch_source, state FROM telegram_album_members
+WHERE channel_id = ? AND state = 'discarded' AND peer NOT LIKE 'telegram:-%' AND input_json <> '{}'
 `
 
-func (q *Queries) ListDiscardedTelegramAlbumMembers(ctx context.Context, botID string) ([]TelegramAlbumMember, error) {
-	rows, err := q.db.QueryContext(ctx, listDiscardedTelegramAlbumMembers, botID)
+func (q *Queries) ListDiscardedTelegramAlbumMembers(ctx context.Context, channelID string) ([]TelegramAlbumMember, error) {
+	rows, err := q.db.QueryContext(ctx, listDiscardedTelegramAlbumMembers, channelID)
 	if err != nil {
 		return nil, err
 	}
@@ -175,7 +175,7 @@ func (q *Queries) ListDiscardedTelegramAlbumMembers(ctx context.Context, botID s
 		var i TelegramAlbumMember
 		if err := rows.Scan(
 			&i.SourceKey,
-			&i.BotID,
+			&i.ChannelID,
 			&i.AccountID,
 			&i.SenderID,
 			&i.Peer,
@@ -200,12 +200,12 @@ func (q *Queries) ListDiscardedTelegramAlbumMembers(ctx context.Context, botID s
 
 const listSealedTelegramAlbums = `-- name: ListSealedTelegramAlbums :many
 SELECT batch_source FROM telegram_album_members
-WHERE bot_id = ? AND state = 'sealed'
+WHERE channel_id = ? AND state = 'sealed'
 GROUP BY batch_source ORDER BY min(received_at), min(rowid)
 `
 
-func (q *Queries) ListSealedTelegramAlbums(ctx context.Context, botID string) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listSealedTelegramAlbums, botID)
+func (q *Queries) ListSealedTelegramAlbums(ctx context.Context, channelID string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listSealedTelegramAlbums, channelID)
 	if err != nil {
 		return nil, err
 	}
@@ -228,18 +228,18 @@ func (q *Queries) ListSealedTelegramAlbums(ctx context.Context, botID string) ([
 }
 
 const listTelegramAlbumBatchMembers = `-- name: ListTelegramAlbumBatchMembers :many
-SELECT source_key, bot_id, account_id, sender_id, peer, group_key, input_json, received_at, batch_source, state FROM telegram_album_members
-WHERE bot_id = ? AND batch_source = ? AND state = 'sealed'
+SELECT source_key, channel_id, account_id, sender_id, peer, group_key, input_json, received_at, batch_source, state FROM telegram_album_members
+WHERE channel_id = ? AND batch_source = ? AND state = 'sealed'
 ORDER BY received_at, rowid
 `
 
 type ListTelegramAlbumBatchMembersParams struct {
-	BotID       string `json:"bot_id"`
+	ChannelID   string `json:"channel_id"`
 	BatchSource string `json:"batch_source"`
 }
 
 func (q *Queries) ListTelegramAlbumBatchMembers(ctx context.Context, arg ListTelegramAlbumBatchMembersParams) ([]TelegramAlbumMember, error) {
-	rows, err := q.db.QueryContext(ctx, listTelegramAlbumBatchMembers, arg.BotID, arg.BatchSource)
+	rows, err := q.db.QueryContext(ctx, listTelegramAlbumBatchMembers, arg.ChannelID, arg.BatchSource)
 	if err != nil {
 		return nil, err
 	}
@@ -249,7 +249,7 @@ func (q *Queries) ListTelegramAlbumBatchMembers(ctx context.Context, arg ListTel
 		var i TelegramAlbumMember
 		if err := rows.Scan(
 			&i.SourceKey,
-			&i.BotID,
+			&i.ChannelID,
 			&i.AccountID,
 			&i.SenderID,
 			&i.Peer,
@@ -273,18 +273,18 @@ func (q *Queries) ListTelegramAlbumBatchMembers(ctx context.Context, arg ListTel
 }
 
 const listUnsealedTelegramAlbumMembers = `-- name: ListUnsealedTelegramAlbumMembers :many
-SELECT source_key, bot_id, account_id, sender_id, peer, group_key, input_json, received_at, batch_source, state FROM telegram_album_members
-WHERE bot_id = ? AND group_key = ? AND state = 'collecting'
+SELECT source_key, channel_id, account_id, sender_id, peer, group_key, input_json, received_at, batch_source, state FROM telegram_album_members
+WHERE channel_id = ? AND group_key = ? AND state = 'collecting'
 ORDER BY received_at, rowid LIMIT 10
 `
 
 type ListUnsealedTelegramAlbumMembersParams struct {
-	BotID    string `json:"bot_id"`
-	GroupKey string `json:"group_key"`
+	ChannelID string `json:"channel_id"`
+	GroupKey  string `json:"group_key"`
 }
 
 func (q *Queries) ListUnsealedTelegramAlbumMembers(ctx context.Context, arg ListUnsealedTelegramAlbumMembersParams) ([]TelegramAlbumMember, error) {
-	rows, err := q.db.QueryContext(ctx, listUnsealedTelegramAlbumMembers, arg.BotID, arg.GroupKey)
+	rows, err := q.db.QueryContext(ctx, listUnsealedTelegramAlbumMembers, arg.ChannelID, arg.GroupKey)
 	if err != nil {
 		return nil, err
 	}
@@ -294,7 +294,7 @@ func (q *Queries) ListUnsealedTelegramAlbumMembers(ctx context.Context, arg List
 		var i TelegramAlbumMember
 		if err := rows.Scan(
 			&i.SourceKey,
-			&i.BotID,
+			&i.ChannelID,
 			&i.AccountID,
 			&i.SenderID,
 			&i.Peer,
@@ -319,26 +319,26 @@ func (q *Queries) ListUnsealedTelegramAlbumMembers(ctx context.Context, arg List
 
 const sealTelegramAlbumMembers = `-- name: SealTelegramAlbumMembers :exec
 UPDATE telegram_album_members SET batch_source = ?1, state = 'sealed'
-WHERE bot_id = ?2 AND state = 'collecting'
+WHERE channel_id = ?2 AND state = 'collecting'
   AND source_key IN (SELECT value FROM json_each(?3))
 `
 
 type SealTelegramAlbumMembersParams struct {
 	BatchSource string `json:"batch_source"`
-	BotID       string `json:"bot_id"`
+	ChannelID   string `json:"channel_id"`
 	Sources     any    `json:"sources"`
 }
 
 func (q *Queries) SealTelegramAlbumMembers(ctx context.Context, arg SealTelegramAlbumMembersParams) error {
-	_, err := q.db.ExecContext(ctx, sealTelegramAlbumMembers, arg.BatchSource, arg.BotID, arg.Sources)
+	_, err := q.db.ExecContext(ctx, sealTelegramAlbumMembers, arg.BatchSource, arg.ChannelID, arg.Sources)
 	return err
 }
 
 const storeTelegramAlbumMember = `-- name: StoreTelegramAlbumMember :execrows
-INSERT INTO telegram_album_members (source_key, bot_id, account_id, sender_id, peer, group_key, input_json, received_at)
-SELECT ?1, a.id, ?2, ?3, ?4, ?5, ?6, ?7
-FROM bots a JOIN telegram_settings t ON t.bot_id = a.id
-WHERE a.id = ?8
+INSERT INTO telegram_album_members (source_key, channel_id, account_id, sender_id, peer, group_key, input_json, received_at)
+SELECT ?1, t.channel_id, ?2, ?3, ?4, ?5, ?6, ?7
+FROM telegram_settings t
+WHERE t.channel_id = ?8
   AND substr(t.token, 1, instr(t.token, ':') - 1) = ?2
   AND instr(',' || replace(t.allowed_users, ' ', '') || ',', ',' || ?3 || ',') > 0
 ON CONFLICT DO NOTHING
@@ -352,7 +352,7 @@ type StoreTelegramAlbumMemberParams struct {
 	GroupKey   string `json:"group_key"`
 	InputJson  string `json:"input_json"`
 	ReceivedAt int64  `json:"received_at"`
-	BotID      string `json:"bot_id"`
+	ChannelID  string `json:"channel_id"`
 }
 
 func (q *Queries) StoreTelegramAlbumMember(ctx context.Context, arg StoreTelegramAlbumMemberParams) (int64, error) {
@@ -364,7 +364,7 @@ func (q *Queries) StoreTelegramAlbumMember(ctx context.Context, arg StoreTelegra
 		arg.GroupKey,
 		arg.InputJson,
 		arg.ReceivedAt,
-		arg.BotID,
+		arg.ChannelID,
 	)
 	if err != nil {
 		return 0, err
@@ -374,15 +374,15 @@ func (q *Queries) StoreTelegramAlbumMember(ctx context.Context, arg StoreTelegra
 
 const transferTelegramAlbumMembers = `-- name: TransferTelegramAlbumMembers :exec
 UPDATE telegram_album_members SET state = 'transferred', input_json = '{}'
-WHERE bot_id = ? AND batch_source = ? AND state = 'sealed'
+WHERE channel_id = ? AND batch_source = ? AND state = 'sealed'
 `
 
 type TransferTelegramAlbumMembersParams struct {
-	BotID       string `json:"bot_id"`
+	ChannelID   string `json:"channel_id"`
 	BatchSource string `json:"batch_source"`
 }
 
 func (q *Queries) TransferTelegramAlbumMembers(ctx context.Context, arg TransferTelegramAlbumMembersParams) error {
-	_, err := q.db.ExecContext(ctx, transferTelegramAlbumMembers, arg.BotID, arg.BatchSource)
+	_, err := q.db.ExecContext(ctx, transferTelegramAlbumMembers, arg.ChannelID, arg.BatchSource)
 	return err
 }

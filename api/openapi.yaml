@@ -1447,17 +1447,36 @@ paths:
           description: Saved the selected binding.
         default: { $ref: "#/components/responses/Error" }
 
-  /api/bots/{botId}/channels:
-    parameters:
-      - $ref: "#/components/parameters/BotId"
+  /api/channels:
     get:
-      operationId: getChannels
+      operationId: listChannels
       responses:
         "200":
-          description: Channel configuration and runtime status for this bot.
+          description: Channel destinations for Bot and Project settings.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Channels" }
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ChannelBinding" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createChannel
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [platform, target]
+              properties:
+                platform: { $ref: "#/components/schemas/ChannelPlatform" }
+                target: { $ref: "#/components/schemas/ChannelTarget" }
+      responses:
+        "201":
+          description: The new Channel and its initial destination.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChannelBinding" }
         default: { $ref: "#/components/responses/Error" }
 
   /api/bots/{botId}/notification-targets:
@@ -1515,9 +1534,37 @@ paths:
               schema: { $ref: "#/components/schemas/Ok" }
         default: { $ref: "#/components/responses/Error" }
 
-  /api/bots/{botId}/channels/telegram/managed:
+  /api/channels/{channelId}:
     parameters:
-      - $ref: "#/components/parameters/BotId"
+      - $ref: "#/components/parameters/ChannelId"
+    get:
+      operationId: getChannelSettings
+      responses:
+        "200":
+          description: Settings for this Channel, independent of its original Bot.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChannelResource" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: setChannelTarget
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedVersion, target]
+              properties:
+                expectedVersion: { type: integer, format: int64, minimum: 1 }
+                target: { $ref: "#/components/schemas/ChannelTarget" }
+      responses:
+        "204": { description: Saved the channel target. }
+        default: { $ref: "#/components/responses/Error" }
+
+  /api/channels/{channelId}/telegram/managed:
+    parameters:
+      - $ref: "#/components/parameters/ChannelId"
     post:
       operationId: beginTelegramManagedSetup
       description: Creates a setup and a private Telegram link to verify the owner.
@@ -1529,9 +1576,9 @@ paths:
               schema: { $ref: "#/components/schemas/TelegramManagedSetup" }
         default: { $ref: "#/components/responses/Error" }
 
-  /api/bots/{botId}/channels/telegram/managed/{setupId}:
+  /api/channels/{channelId}/telegram/managed/{setupId}:
     parameters:
-      - $ref: "#/components/parameters/BotId"
+      - $ref: "#/components/parameters/ChannelId"
       - name: setupId
         in: path
         required: true
@@ -1556,9 +1603,9 @@ paths:
               schema: { $ref: "#/components/schemas/Ok" }
         default: { $ref: "#/components/responses/Error" }
 
-  /api/bots/{botId}/channels/telegram/pairing:
+  /api/channels/{channelId}/telegram/pairing:
     parameters:
-      - $ref: "#/components/parameters/BotId"
+      - $ref: "#/components/parameters/ChannelId"
     post:
       operationId: createTelegramPairing
       description: Creates a single-use owner pairing link. The link expires in 10 minutes.
@@ -1576,9 +1623,9 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "500": { $ref: "#/components/responses/Error" }
 
-  /api/bots/{botId}/channels/wechat/login:
+  /api/channels/{channelId}/wechat/login:
     parameters:
-      - $ref: "#/components/parameters/BotId"
+      - $ref: "#/components/parameters/ChannelId"
     post:
       operationId: beginWechatLogin
       description: Starts QR login. The person who confirms becomes the only allowed sender.
@@ -1590,9 +1637,9 @@ paths:
               schema: { $ref: "#/components/schemas/WechatLogin" }
         default: { $ref: "#/components/responses/Error" }
 
-  /api/bots/{botId}/channels/wechat/login/{loginId}/poll:
+  /api/channels/{channelId}/wechat/login/{loginId}/poll:
     parameters:
-      - $ref: "#/components/parameters/BotId"
+      - $ref: "#/components/parameters/ChannelId"
     post:
       operationId: pollWechatLogin
       description: Polls for up to 35 seconds. Saves credentials only after confirmed login.
@@ -1616,9 +1663,9 @@ paths:
               schema: { $ref: "#/components/schemas/WechatLogin" }
         default: { $ref: "#/components/responses/Error" }
 
-  /api/bots/{botId}/channels/wechat:
+  /api/channels/{channelId}/wechat:
     parameters:
-      - $ref: "#/components/parameters/BotId"
+      - $ref: "#/components/parameters/ChannelId"
     delete:
       operationId: deleteWechat
       description: Stops WeChat and forgets its credentials. Past sessions stay read-only.
@@ -1630,9 +1677,9 @@ paths:
               schema: { $ref: "#/components/schemas/Ok" }
         default: { $ref: "#/components/responses/Error" }
 
-  /api/bots/{botId}/channels/telegram:
+  /api/channels/{channelId}/telegram:
     parameters:
-      - $ref: "#/components/parameters/BotId"
+      - $ref: "#/components/parameters/ChannelId"
     put:
       operationId: setTelegram
       description: Saves the bot and restarts it. An empty token keeps the saved token.
@@ -1660,18 +1707,9 @@ paths:
               schema: { $ref: "#/components/schemas/Ok" }
         default: { $ref: "#/components/responses/Error" }
 
-  /api/bots/{botId}/channels/feishu:
+  /api/channels/{channelId}/feishu:
     parameters:
-      - $ref: "#/components/parameters/BotId"
-    get:
-      operationId: getFeishu
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Feishu" }
-        default: { $ref: "#/components/responses/Error" }
+      - $ref: "#/components/parameters/ChannelId"
     put:
       operationId: setFeishu
       requestBody:
@@ -1696,9 +1734,9 @@ paths:
               schema: { $ref: "#/components/schemas/Ok" }
         default: { $ref: "#/components/responses/Error" }
 
-  /api/bots/{botId}/channels/feishu/registration:
+  /api/channels/{channelId}/feishu/registration:
     parameters:
-      - $ref: "#/components/parameters/BotId"
+      - $ref: "#/components/parameters/ChannelId"
     post:
       operationId: beginFeishu
       requestBody:
@@ -1714,9 +1752,9 @@ paths:
               schema: { $ref: "#/components/schemas/FeishuSetup" }
         default: { $ref: "#/components/responses/Error" }
 
-  /api/bots/{botId}/channels/feishu/registration/poll:
+  /api/channels/{channelId}/feishu/registration/poll:
     parameters:
-      - $ref: "#/components/parameters/BotId"
+      - $ref: "#/components/parameters/ChannelId"
     post:
       operationId: pollFeishu
       requestBody:
@@ -3885,6 +3923,11 @@ components:
       name: If-Match
       description: The expected Task revision as a decimal integer.
       schema: { type: integer, format: int64, minimum: 0 }
+    ChannelId:
+      in: path
+      name: channelId
+      required: true
+      schema: { type: string }
     BotId:
       in: path
       name: botId
@@ -6466,13 +6509,29 @@ components:
           type: array
           items: { type: string }
 
-    Channels:
-      x-go-type: pairing.Channels
-      x-go-type-import:
-        path: github.com/vaayne/dex/internal/channel/pairing
+    ChannelPlatform:
+      type: string
+      enum: [telegram, feishu, wechat]
+    ChannelTarget:
       type: object
-      required: [telegram, wechat, feishu]
+      required: [type, id]
       properties:
+        type: { type: string, enum: [bot, project] }
+        id: { type: string, minLength: 1 }
+    ChannelBinding:
+      type: object
+      required: [id, platform, version, target, accountId]
+      properties:
+        id: { type: string }
+        platform: { $ref: "#/components/schemas/ChannelPlatform" }
+        version: { type: integer, format: int64 }
+        target: { $ref: "#/components/schemas/ChannelTarget" }
+        accountId: { type: string }
+    ChannelResource:
+      type: object
+      required: [binding]
+      properties:
+        binding: { $ref: "#/components/schemas/ChannelBinding" }
         telegram: { $ref: "#/components/schemas/Telegram" }
         wechat: { $ref: "#/components/schemas/Wechat" }
         feishu: { $ref: "#/components/schemas/Feishu" }

@@ -12,7 +12,10 @@ func TestUserWithoutStagingBindingCannotAdmitStagedChannelInput(t *testing.T) {
 	t.Parallel()
 	// Given a paired sender and a standalone Session service without staging hooks.
 	r := startNative(t, "echo")
-	if _, err := r.q.SetTelegramSettings(t.Context(), sqlc.SetTelegramSettingsParams{BotID: "bot", Token: "123:fixture", AllowedUsers: "7"}); err != nil {
+	if _, err := r.service.Main(t.Context(), "bot"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.q.SetTelegramSettings(t.Context(), sqlc.SetTelegramSettingsParams{ChannelID: "bot", Token: "123:fixture", AllowedUsers: "7"}); err != nil {
 		t.Fatal(err)
 	}
 	// When the sender tries to submit staged input, no source receipt can commit.
@@ -22,7 +25,7 @@ func TestUserWithoutStagingBindingCannotAdmitStagedChannelInput(t *testing.T) {
 	} {
 		input.Content = "staged input"
 		input.ChannelContext = ChannelContext{AccountID: "123", SenderID: "7"}
-		if err := r.service.AcceptMessage(t.Context(), "bot", "telegram:7", source, input); !errors.Is(err, errSessionInvalid) {
+		if err := testAcceptMessage(t.Context(), r.service, "telegram:7", source, input); !errors.Is(err, errSessionInvalid) {
 			t.Fatalf("staged input %s: got %v, want invalid input", source, err)
 		}
 		if received, err := r.service.ReceivedSource(t.Context(), source); err != nil || received {
@@ -52,10 +55,13 @@ func TestUserSourceReceiptBelongsToItsBotBeforeAdmission(t *testing.T) {
 		t.Fatalf("absent source=%+v err=%v", absent, err)
 	}
 	// When a channel stores an input, its business receipt exists before admission.
-	if _, err := r.q.SetTelegramSettings(t.Context(), sqlc.SetTelegramSettingsParams{BotID: "bot", Token: "123:fixture", AllowedUsers: "7"}); err != nil {
+	if _, err := r.service.Main(t.Context(), "bot"); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.service.SubmitMessage(t.Context(), "bot", "telegram:7", "owned-source", Message{Content: "stored input", ChannelContext: ChannelContext{AccountID: "123", SenderID: "7"}}); err != nil {
+	if _, err := r.q.SetTelegramSettings(t.Context(), sqlc.SetTelegramSettingsParams{ChannelID: "bot", Token: "123:fixture", AllowedUsers: "7"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := testSubmitMessage(t.Context(), r.service, "bot", "telegram:7", "owned-source", Message{Content: "stored input", ChannelContext: ChannelContext{AccountID: "123", SenderID: "7"}}); err != nil {
 		t.Fatal(err)
 	}
 	stored, err := r.service.LookupSource(t.Context(), "bot", "owned-source")

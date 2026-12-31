@@ -15,7 +15,7 @@ import (
 
 // ReactionAllowed checks the current owner, app ID, and reaction setting before a status reaction.
 func ReactionAllowed(ctx context.Context, q *sqlc.Queries, botID, peer string, source session.ChannelContext) bool {
-	if db.RequireBotExists(ctx, q, botID) != nil {
+	if _, err := db.ChannelTarget(ctx, q, botID, "feishu"); err != nil {
 		return false
 	}
 	cfg, err := q.GetFeishuSettings(ctx, botID)

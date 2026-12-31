@@ -193,7 +193,7 @@ func (s *SetupService) refreshTelegramManager(ctx context.Context, manager *tele
 }
 
 // BeginManaged starts a setup for the current manager account.
-func (s *SetupService) BeginManaged(ctx context.Context, botID string) (ManagedSetup, error) {
+func (s *SetupService) BeginManaged(ctx context.Context, channelID string) (ManagedSetup, error) {
 	s.mu.Lock()
 	manager := s.manager
 	s.mu.Unlock()
@@ -216,16 +216,16 @@ func (s *SetupService) BeginManaged(ctx context.Context, botID string) (ManagedS
 	_, _ = rand.Read(suffix[:])
 	now := time.Now()
 	var row sqlc.TelegramManagedSetup
-	if err := db.WriteActiveChannel(ctx, s.db, botID, func(q *sqlc.Queries) error {
+	if err := db.WriteActiveChannel(ctx, s.db, channelID, "telegram", func(q *sqlc.Queries) error {
 		if err := q.PruneTelegramManagedSetups(ctx, now.Add(-24*time.Hour).Unix()); err != nil {
 			return err
 		}
-		if err := q.CancelBotTelegramManagedSetups(ctx, botID); err != nil {
+		if err := q.CancelChannelTelegramManagedSetups(ctx, channelID); err != nil {
 			return err
 		}
 		var err error
 		row, err = q.CreateTelegramManagedSetup(ctx, sqlc.CreateTelegramManagedSetupParams{
-			ID: hex.EncodeToString(secret[:]), BotID: botID, ManagerID: manager.id,
+			ID: hex.EncodeToString(secret[:]), ChannelID: channelID, ManagerID: manager.id,
 			Username: "dex_" + hex.EncodeToString(suffix[:]) + "_bot", ExpiresAt: now.Add(10 * time.Minute).Unix(),
 		})
 		return err
@@ -236,10 +236,10 @@ func (s *SetupService) BeginManaged(ctx context.Context, botID string) (ManagedS
 }
 
 // GetManaged returns the current step of a setup for this bot.
-func (s *SetupService) GetManaged(ctx context.Context, botID, id string) (ManagedSetup, error) {
+func (s *SetupService) GetManaged(ctx context.Context, channelID, id string) (ManagedSetup, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	row, err := s.q.GetTelegramManagedSetup(ctx, sqlc.GetTelegramManagedSetupParams{BotID: botID, ID: id})
+	row, err := s.q.GetTelegramManagedSetup(ctx, sqlc.GetTelegramManagedSetupParams{ChannelID: channelID, ID: id})
 	if err != nil {
 		return ManagedSetup{}, err
 	}
@@ -247,17 +247,17 @@ func (s *SetupService) GetManaged(ctx context.Context, botID, id string) (Manage
 }
 
 // CancelManaged cancels a pending setup without changing the channel.
-func (s *SetupService) CancelManaged(ctx context.Context, botID, id string) error {
+func (s *SetupService) CancelManaged(ctx context.Context, channelID, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return db.WriteActiveChannel(ctx, s.db, botID, func(q *sqlc.Queries) error {
-		return q.CancelTelegramManagedSetup(ctx, sqlc.CancelTelegramManagedSetupParams{BotID: botID, ID: id})
+	return db.WriteActiveChannel(ctx, s.db, channelID, "telegram", func(q *sqlc.Queries) error {
+		return q.CancelTelegramManagedSetup(ctx, sqlc.CancelTelegramManagedSetupParams{ChannelID: channelID, ID: id})
 	})
 }
 
 // CancelManagedSetupsInLocked invalidates pending setups in the restore transaction.
-func (s *SetupService) CancelManagedSetupsInLocked(ctx context.Context, q *sqlc.Queries, botID string) error {
-	return q.CancelBotTelegramManagedSetups(ctx, botID)
+func (s *SetupService) CancelManagedSetupsInLocked(ctx context.Context, q *sqlc.Queries, channelID string) error {
+	return q.CancelChannelTelegramManagedSetups(ctx, channelID)
 }
 
 // managedSetupView requires mu.
@@ -346,17 +346,17 @@ func (s *SetupService) connectManagedBot(ctx context.Context, manager *telegramM
 	if manager != s.manager || manager.username == "" {
 		return s.failManagedSetup(ctx, row.ID)
 	}
-	current, err := s.q.GetTelegramManagedSetup(ctx, sqlc.GetTelegramManagedSetupParams{ID: row.ID, BotID: row.BotID})
+	current, err := s.q.GetTelegramManagedSetup(ctx, sqlc.GetTelegramManagedSetupParams{ID: row.ID, ChannelID: row.ChannelID})
 	if err != nil || current.State != "pending" || current.ExpiresAt <= time.Now().Unix() {
 		return err
 	}
-	if err := s.checkTelegramAccount(ctx, row.BotID, account); err != nil {
+	if err := s.checkTelegramAccount(ctx, row.ChannelID, account); err != nil {
 		if errors.Is(err, ErrCredentialInUse) {
 			return s.failManagedSetup(ctx, row.ID)
 		}
 		return err
 	}
-	saved, err := s.q.GetTelegramSettings(ctx, row.BotID)
+	saved, err := s.q.GetTelegramSettings(ctx, row.ChannelID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
@@ -365,22 +365,22 @@ func (s *SetupService) connectManagedBot(ctx context.Context, manager *telegramM
 		options = "{}"
 	}
 	ref := account + telegramVaultMarker + row.ID
-	cfg := Config{Token: token, CredentialRef: ref, APIURL: s.apiURL, AllowedUsers: []int64{row.OwnerID}, Pair: s.pairTelegram(row.BotID, ref)}
+	cfg := Config{Token: token, CredentialRef: ref, APIURL: s.apiURL, AllowedUsers: []int64{row.OwnerID}, Pair: s.pairTelegram(row.ChannelID, ref)}
 	if err := json.Unmarshal([]byte(options), &cfg.Options); err != nil {
 		return err
 	}
 	cfg.Webhook = WebhookConfig{URL: saved.WebhookUrl, SecretToken: saved.WebhookSecret}
 	committed := false
 	if saved.WebhookUrl != "" && !strings.HasPrefix(saved.Token, account+":") {
-		old, err := s.Config(ctx, row.BotID)
+		old, err := s.Config(ctx, row.ChannelID)
 		if err != nil {
 			return err
 		}
 		// The callback URL and secret carry over, so the old account must stop sending there.
-		s.onChange(row.BotID, nil)
+		s.onChange(row.ChannelID, nil)
 		defer func() {
-			if !committed && db.CanStartChannel(ctx, s.q, row.BotID) {
-				s.onChange(row.BotID, old)
+			if !committed && db.CanStartChannel(ctx, s.q, row.ChannelID, "telegram") {
+				s.onChange(row.ChannelID, old)
 			}
 		}()
 		if err := DeleteWebhook(ctx, *old); err != nil {
@@ -388,14 +388,14 @@ func (s *SetupService) connectManagedBot(ctx context.Context, manager *telegramM
 		}
 	}
 	var changed int64
-	err = db.WriteActiveChannel(ctx, s.db, row.BotID, func(q *sqlc.Queries) error {
+	err = db.WriteActiveChannel(ctx, s.db, row.ChannelID, "telegram", func(q *sqlc.Queries) error {
 		var err error
 		changed, err = q.FinishTelegramManagedSetup(ctx, sqlc.FinishTelegramManagedSetupParams{ID: row.ID, State: "connected", Now: time.Now().Unix()})
 		if err != nil || changed == 0 {
 			return err
 		}
 		cfg.RetryAt, err = q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{
-			BotID: row.BotID, Token: ref, AllowedUsers: strconv.FormatInt(row.OwnerID, 10), Options: options,
+			ChannelID: row.ChannelID, Token: ref, AllowedUsers: strconv.FormatInt(row.OwnerID, 10), Options: options,
 			WebhookUrl: cfg.Webhook.URL, WebhookSecret: cfg.Webhook.SecretToken,
 		})
 		if err != nil {
@@ -416,20 +416,20 @@ func (s *SetupService) connectManagedBot(ctx context.Context, manager *telegramM
 		return err
 	}
 	committed = true
-	s.onChange(row.BotID, nil)
-	if db.CanStartChannel(ctx, s.q, row.BotID) {
-		s.onChange(row.BotID, &cfg)
+	s.onChange(row.ChannelID, nil)
+	if db.CanStartChannel(ctx, s.q, row.ChannelID, "telegram") {
+		s.onChange(row.ChannelID, &cfg)
 	}
 	return nil
 }
 
-func (s *SetupService) checkTelegramAccount(ctx context.Context, botID, account string) error {
-	owner, err := s.q.TelegramCredentialOwner(ctx, sqlc.TelegramCredentialOwnerParams{Account: account, BotID: botID})
+func (s *SetupService) checkTelegramAccount(ctx context.Context, channelID, account string) error {
+	owner, err := s.q.TelegramCredentialOwner(ctx, sqlc.TelegramCredentialOwnerParams{Account: account, ChannelID: channelID})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	return fmt.Errorf("%w: telegram is used by bot %q (%s)", ErrCredentialInUse, owner.Name, owner.ID)
+	return fmt.Errorf("%w: telegram is used by %q (channel %s)", ErrCredentialInUse, owner.Name, owner.ID)
 }

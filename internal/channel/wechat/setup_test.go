@@ -16,6 +16,7 @@ import (
 	"github.com/vaayne/dex/internal/channel/wechat"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/dbtest"
 )
 
 func TestUserWechatCanceledActivationRetainsCandidate(t *testing.T) {
@@ -35,7 +36,7 @@ func TestUserWechatCanceledActivationRetainsCandidate(t *testing.T) {
 	}))
 	defer srv.Close()
 	conn, q, id := setupDB(t)
-	if err := q.SetWechatSettings(t.Context(), sqlc.SetWechatSettingsParams{BotID: id, Token: "old", BaseUrl: srv.URL, WechatBotID: "previous", Owner: "owner"}); err != nil {
+	if err := q.SetWechatSettings(t.Context(), sqlc.SetWechatSettingsParams{ChannelID: id, Token: "old", BaseUrl: srv.URL, WechatBotID: "previous", Owner: "owner"}); err != nil {
 		t.Fatal(err)
 	}
 	var running *wechat.Config
@@ -64,7 +65,7 @@ func TestUserWechatCanceledActivationRetainsCandidate(t *testing.T) {
 	if err != nil || view.Status != "confirmed" || view.Active || !activated || polls.Load() != 1 {
 		t.Fatalf("retry: %+v err=%v activated=%v remote polls=%d", view, err, activated, polls.Load())
 	}
-	if _, err := q.GetWechatRuntime(t.Context(), sqlc.GetWechatRuntimeParams{BotID: "bot", Owner: "owner"}); err != nil {
+	if _, err := q.GetWechatRuntime(t.Context(), sqlc.GetWechatRuntimeParams{ChannelID: id, Owner: "owner"}); err != nil {
 		t.Fatal(err)
 	}
 	// A retry after success returns the same confirmation without activating again.
@@ -141,7 +142,7 @@ func TestUserWechatDeletionStopsBeforeForgettingCredentials(t *testing.T) {
 	// Given a connected account whose runtime is stopped at the platform boundary.
 	ctx := t.Context()
 	conn, q, id := setupDB(t)
-	if err := q.SetWechatSettings(ctx, sqlc.SetWechatSettingsParams{BotID: id, Token: "old", BaseUrl: "https://example.com", WechatBotID: "bot", Owner: "owner"}); err != nil {
+	if err := q.SetWechatSettings(ctx, sqlc.SetWechatSettingsParams{ChannelID: id, Token: "old", BaseUrl: "https://example.com", WechatBotID: "bot", Owner: "owner"}); err != nil {
 		t.Fatal(err)
 	}
 	var stoppedWithOwner string
@@ -170,7 +171,7 @@ func TestUserWechatDeleteFailureRestartsAccount(t *testing.T) {
 	// Given a connected account and a local storage failure when it is deleted.
 	ctx := t.Context()
 	conn, q, id := setupDB(t)
-	if err := q.SetWechatSettings(ctx, sqlc.SetWechatSettingsParams{BotID: id, Token: "old", BaseUrl: "https://example.com", WechatBotID: "bot", Owner: "owner"}); err != nil {
+	if err := q.SetWechatSettings(ctx, sqlc.SetWechatSettingsParams{ChannelID: id, Token: "old", BaseUrl: "https://example.com", WechatBotID: "bot", Owner: "owner"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := conn.ExecContext(ctx, `CREATE TRIGGER fail_wechat_delete BEFORE DELETE ON wechat_settings BEGIN SELECT RAISE(ABORT, 'test failure'); END`); err != nil {
@@ -200,6 +201,9 @@ func setupDB(t *testing.T) (*sql.DB, *sqlc.Queries, string) {
 	q := sqlc.New(conn)
 	const id = "default"
 	if err := q.CreateBotIfMissing(t.Context(), sqlc.CreateBotIfMissingParams{ID: id, Name: "Dex"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := dbtest.Channel(t.Context(), q, id, "wechat"); err != nil {
 		t.Fatal(err)
 	}
 	return conn, q, id

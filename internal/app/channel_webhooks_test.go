@@ -20,9 +20,6 @@ import (
 	larkevent "github.com/larksuite/oapi-sdk-go/v3/event"
 )
 
-const telegramHook = "/hooks/channels/telegram/default"
-const feishuHook = "/hooks/channels/feishu/default"
-
 func postChannelHook(t *testing.T, d *dex, path string, body []byte, headers map[string]string, want int) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
@@ -54,26 +51,26 @@ func TestUserVerifiesFeishuWebhook(t *testing.T) {
 	var setup struct {
 		PairingCode string `json:"pairingCode"`
 	}
-	d.must(t, http.MethodPut, "/api/bots/default/channels/feishu", map[string]any{
+	d.must(t, http.MethodPut, d.channel(t, "default", "feishu")+"/feishu", map[string]any{
 		"appId": "app", "appSecret": "app-secret", "brand": "feishu", "transport": "webhook",
 		"webhook": map[string]string{"verificationToken": "verify-me"},
 	}, &setup)
 	// When Feishu verifies the URL, only its valid token gets the challenge back.
-	postChannelHook(t, d, feishuHook, []byte(`{"type":"url_verification","token":"wrong","challenge":"proof"}`), nil, http.StatusUnauthorized)
-	raw := postChannelHook(t, d, feishuHook, []byte(`{"type":"url_verification","token":"verify-me","challenge":"proof"}`), nil, http.StatusOK)
+	postChannelHook(t, d, d.hook(t, "default", "feishu"), []byte(`{"type":"url_verification","token":"wrong","challenge":"proof"}`), nil, http.StatusUnauthorized)
+	raw := postChannelHook(t, d, d.hook(t, "default", "feishu"), []byte(`{"type":"url_verification","token":"verify-me","challenge":"proof"}`), nil, http.StatusOK)
 	if !strings.Contains(raw, `"challenge":"proof"`) {
 		t.Fatalf("challenge response: %s", raw)
 	}
 	// A wrong event token cannot consume a valid pairing code. A group cannot pair.
-	postChannelHook(t, d, feishuHook, feishuHookText(t, "pair", "owner", "p2p", "wrong", "/pair "+setup.PairingCode), nil, http.StatusUnauthorized)
-	postChannelHook(t, d, feishuHook, feishuHookText(t, "group", "stranger", "group", "verify-me", "/pair "+setup.PairingCode), nil, http.StatusOK)
-	postChannelHook(t, d, feishuHook, feishuHookText(t, "pair", "owner", "p2p", "verify-me", "/pair "+setup.PairingCode), nil, http.StatusOK)
+	postChannelHook(t, d, d.hook(t, "default", "feishu"), feishuHookText(t, "pair", "owner", "p2p", "wrong", "/pair "+setup.PairingCode), nil, http.StatusUnauthorized)
+	postChannelHook(t, d, d.hook(t, "default", "feishu"), feishuHookText(t, "group", "stranger", "group", "verify-me", "/pair "+setup.PairingCode), nil, http.StatusOK)
+	postChannelHook(t, d, d.hook(t, "default", "feishu"), feishuHookText(t, "pair", "owner", "p2p", "verify-me", "/pair "+setup.PairingCode), nil, http.StatusOK)
 	f.waitReply(t, "Paired.")
 	old := time.Now().Add(-8 * 24 * time.Hour)
-	postChannelHook(t, d, feishuHook, feishuHookTextAt(t, "hello", "owner", "p2p", "verify-me", "old replay", old), map[string]string{larkevent.EventRequestTimestamp: strconv.FormatInt(time.Now().Unix(), 10)}, http.StatusBadRequest)
-	postChannelHook(t, d, feishuHook, feishuHookText(t, "hello", "owner", "p2p", "verify-me", "hello webhook"), nil, http.StatusOK)
+	postChannelHook(t, d, d.hook(t, "default", "feishu"), feishuHookTextAt(t, "hello", "owner", "p2p", "verify-me", "old replay", old), map[string]string{larkevent.EventRequestTimestamp: strconv.FormatInt(time.Now().Unix(), 10)}, http.StatusBadRequest)
+	postChannelHook(t, d, d.hook(t, "default", "feishu"), feishuHookText(t, "hello", "owner", "p2p", "verify-me", "hello webhook"), nil, http.StatusOK)
 	f.waitReply(t, "echo: hello webhook")
-	_, view := d.call(t, http.MethodGet, "/api/bots/default/channels/feishu", nil)
+	_, view := d.call(t, http.MethodGet, d.channel(t, "default", "feishu"), nil)
 	if !strings.Contains(view, `"transport":"webhook"`) || strings.Contains(view, "verify-me") {
 		t.Fatalf("unexpected Feishu view: %s", view)
 	}
@@ -106,12 +103,12 @@ func TestUserSwitchesTelegramWebhookWithDurableRetriesAndRollback(t *testing.T) 
 	d := startTelegram(t, f, dir, 42)
 	f.message(100, 42, 42, "default polling")
 	waitTaskChannelText(t, f, "echo: default polling")
-	postChannelHook(t, d, telegramHook, []byte(`{}`), nil, http.StatusNotFound)
+	postChannelHook(t, d, d.hook(t, "default", "telegram"), []byte(`{}`), nil, http.StatusNotFound)
 
 	// When the owner enables the webhook, Telegram retains pending updates.
-	const settings = "/api/bots/default/channels/telegram"
+	settings := d.channel(t, "default", "telegram") + "/telegram"
 	const secret = "telegram-hook-secret"
-	const endpoint = "https://hooks.example.test" + telegramHook
+	endpoint := "https://hooks.example.test" + d.hook(t, "default", "telegram")
 	webhook := map[string]any{"token": "", "allowedUsers": []int64{42}, "transport": "webhook",
 		"webhook": map[string]string{"url": endpoint, "secretToken": secret}}
 	polling := map[string]any{"token": "", "allowedUsers": []int64{42}, "transport": "polling"}
@@ -123,16 +120,16 @@ func TestUserSwitchesTelegramWebhookWithDurableRetriesAndRollback(t *testing.T) 
 	if registered.URL != endpoint || registered.Secret != secret || registered.Drop || registered.Max != 1 || !slices.Equal(registered.Updates, []string{"message", "edited_message", "callback_query"}) {
 		t.Fatalf("incorrect registration: %+v", registered)
 	}
-	_, view := d.call(t, http.MethodGet, "/api/bots/default/channels", nil)
+	_, view := d.call(t, http.MethodGet, d.channel(t, "default", "telegram"), nil)
 	if !strings.Contains(view, `"transport":"webhook"`) || strings.Contains(view, secret) {
 		t.Fatalf("unexpected Telegram view: %s", view)
 	}
 
 	const header = "X-Telegram-Bot-Api-Secret-Token"
 	headers := map[string]string{header: secret}
-	postChannelHook(t, d, telegramHook, telegramHookMessage(t, 201, 42, "forged"), map[string]string{header: "wrong"}, http.StatusUnauthorized)
-	postChannelHook(t, d, telegramHook, []byte(`{}`), headers, http.StatusBadRequest)
-	postChannelHook(t, d, telegramHook, []byte(`{"update_id":200,"message":{"message_id":200,"from":{"id":42},"chat":{"id":42,"type":"private"},"document":{"file_id":"held.txt","file_name":"held.txt"}}}`), headers, http.StatusOK)
+	postChannelHook(t, d, d.hook(t, "default", "telegram"), telegramHookMessage(t, 201, 42, "forged"), map[string]string{header: "wrong"}, http.StatusUnauthorized)
+	postChannelHook(t, d, d.hook(t, "default", "telegram"), []byte(`{}`), headers, http.StatusBadRequest)
+	postChannelHook(t, d, d.hook(t, "default", "telegram"), []byte(`{"update_id":200,"message":{"message_id":200,"from":{"id":42},"chat":{"id":42,"type":"private"},"document":{"file_id":"held.txt","file_name":"held.txt"}}}`), headers, http.StatusOK)
 	f.nextEvent(t, "download")
 
 	// A failed storage write cannot ACK. An accepted update behind the held
@@ -142,11 +139,11 @@ func TestUserSwitchesTelegramWebhookWithDurableRetriesAndRollback(t *testing.T) 
 		t.Fatal(err)
 	}
 	msg := telegramHookMessage(t, 201, 42, "durable webhook")
-	postChannelHook(t, d, telegramHook, msg, headers, http.StatusServiceUnavailable)
+	postChannelHook(t, d, d.hook(t, "default", "telegram"), msg, headers, http.StatusServiceUnavailable)
 	if _, err := conn.ExecContext(t.Context(), `DROP TRIGGER reject_webhook`); err != nil {
 		t.Fatal(err)
 	}
-	postChannelHook(t, d, telegramHook, msg, headers, http.StatusOK)
+	postChannelHook(t, d, d.hook(t, "default", "telegram"), msg, headers, http.StatusOK)
 	assertWebhookInputs(t, dir, "telegram:123:201", 0)
 	d.stop()
 	close(fileGate)
@@ -156,12 +153,12 @@ func TestUserSwitchesTelegramWebhookWithDurableRetriesAndRollback(t *testing.T) 
 	f.mu.Unlock()
 	d = startDex(t, dir, f.srv.URL)
 	f.nextEvent(t, "registerWaiting")
-	postChannelHook(t, d, telegramHook, telegramHookMessage(t, 201, 42, "changed retry"), headers, http.StatusOK)
+	postChannelHook(t, d, d.hook(t, "default", "telegram"), telegramHookMessage(t, 201, 42, "changed retry"), headers, http.StatusOK)
 	waitTaskChannelText(t, f, "echo: durable webhook")
 	close(registerGate)
 	f.nextEvent(t, "setWebhook")
-	postChannelHook(t, d, telegramHook, telegramHookMessage(t, 202, 99, "unauthorized"), headers, http.StatusOK)
-	postChannelHook(t, d, telegramHook, telegramHookMessage(t, 203, 42, "webhook barrier"), headers, http.StatusOK)
+	postChannelHook(t, d, d.hook(t, "default", "telegram"), telegramHookMessage(t, 202, 99, "unauthorized"), headers, http.StatusOK)
+	postChannelHook(t, d, d.hook(t, "default", "telegram"), telegramHookMessage(t, 203, 42, "webhook barrier"), headers, http.StatusOK)
 	waitTaskChannelText(t, f, "echo: webhook barrier")
 	assertWebhookInputs(t, dir, "telegram:123:201", 1)
 	assertWebhookInputs(t, dir, "telegram:123:202", 0)
@@ -173,12 +170,12 @@ func TestUserSwitchesTelegramWebhookWithDurableRetriesAndRollback(t *testing.T) 
 	f.mu.Unlock()
 	d.must(t, http.MethodPut, settings, polling, nil, http.StatusInternalServerError)
 	f.nextEvent(t, "setWebhook")
-	postChannelHook(t, d, telegramHook, msg, headers, http.StatusOK)
+	postChannelHook(t, d, d.hook(t, "default", "telegram"), msg, headers, http.StatusOK)
 	f.message(202, 42, 42, "replayed across transport")
 	f.message(204, 42, 42, "pending for rollback")
 	d.must(t, http.MethodPut, settings, polling, nil)
 	f.nextEvent(t, "deleteWebhook")
-	postChannelHook(t, d, telegramHook, msg, headers, http.StatusNotFound)
+	postChannelHook(t, d, d.hook(t, "default", "telegram"), msg, headers, http.StatusNotFound)
 	waitTaskChannelText(t, f, "echo: pending for rollback")
 	assertWebhookInputs(t, dir, "telegram:123:202", 0)
 	if conflicts := f.webhookPolls.Load(); conflicts != 0 {
@@ -192,14 +189,15 @@ func TestUserKeepsPendingAndRecentWebhookEventsAfterCleanup(t *testing.T) {
 	dir := t.TempDir()
 	d := startDex(t, dir, "")
 	conn := controlWriteDB(t, dir)
+	d.channel(t, "default", "telegram")
 	now := time.Now()
 	old := now.Add(-8 * 24 * time.Hour).UnixMilli()
 	if _, err := conn.ExecContext(t.Context(), `
-INSERT INTO channel_webhook_queue (platform, account, event_id, bot_id, received_at, payload)
-VALUES ('telegram', '123', 'recent', 'default', ?, NULL),
-       ('telegram', '123', 'skew-margin', 'default', ?, NULL),
-       ('telegram', '123', 'handled', 'default', ?, NULL),
-       ('telegram', '123', 'pending', 'default', ?, CAST('{}' AS BLOB))`, now.UnixMilli(), now.Add(-7*24*time.Hour-time.Minute).UnixMilli(), old, old); err != nil {
+INSERT INTO channel_webhook_queue (platform, account, event_id, channel_id, received_at, payload)
+VALUES ('telegram', '123', 'recent', (SELECT id FROM channels WHERE platform='telegram'), ?, NULL),
+       ('telegram', '123', 'skew-margin', (SELECT id FROM channels WHERE platform='telegram'), ?, NULL),
+       ('telegram', '123', 'handled', (SELECT id FROM channels WHERE platform='telegram'), ?, NULL),
+       ('telegram', '123', 'pending', (SELECT id FROM channels WHERE platform='telegram'), ?, CAST('{}' AS BLOB))`, now.UnixMilli(), now.Add(-7*24*time.Hour-time.Minute).UnixMilli(), old, old); err != nil {
 		t.Fatal(err)
 	}
 	d.stop()
@@ -264,20 +262,20 @@ func TestUserSwitchesFeishuToEncryptedWebhookAndBack(t *testing.T) {
 	dir := t.TempDir()
 	d := startFeishu(t, f, dir)
 	pairFeishu(t, d, f)
-	postChannelHook(t, d, feishuHook, []byte(`{}`), nil, http.StatusNotFound)
+	postChannelHook(t, d, d.hook(t, "default", "feishu"), []byte(`{}`), nil, http.StatusNotFound)
 	f.mu.Lock()
 	wsRequests := f.startupRequests
 	f.mu.Unlock()
 
 	// When the owner switches, only encrypted and signed events enter the inbox.
-	const settings = "/api/bots/default/channels/feishu"
+	settings := d.channel(t, "default", "feishu") + "/feishu"
 	d.must(t, http.MethodPut, settings, map[string]any{"appId": "app", "appSecret": "", "brand": "feishu", "transport": "webhook",
 		"webhook": map[string]string{"verificationToken": "verify-me", "encryptKey": feishuTestEncryptKey}}, nil)
 	plaintextChallenge := []byte(`{"type":"url_verification","token":"verify-me","challenge":"encrypted-proof"}`)
-	postChannelHook(t, d, feishuHook, plaintextChallenge, nil, http.StatusUnauthorized)
-	postChannelHook(t, d, feishuHook, encryptedFeishuHook(t, []byte(`} invalid {`)), nil, http.StatusUnauthorized)
+	postChannelHook(t, d, d.hook(t, "default", "feishu"), plaintextChallenge, nil, http.StatusUnauthorized)
+	postChannelHook(t, d, d.hook(t, "default", "feishu"), encryptedFeishuHook(t, []byte(`} invalid {`)), nil, http.StatusUnauthorized)
 	body := encryptedFeishuHook(t, plaintextChallenge)
-	if raw := postChannelHook(t, d, feishuHook, body, nil, http.StatusOK); !strings.Contains(raw, `"challenge":"encrypted-proof"`) {
+	if raw := postChannelHook(t, d, d.hook(t, "default", "feishu"), body, nil, http.StatusOK); !strings.Contains(raw, `"challenge":"encrypted-proof"`) {
 		t.Fatalf("encrypted challenge: %s", raw)
 	}
 	headers := map[string]string{larkevent.EventRequestNonce: "nonce"}
@@ -288,28 +286,28 @@ func TestUserSwitchesFeishuToEncryptedWebhookAndBack(t *testing.T) {
 	body = encryptedFeishuHook(t, feishuHookText(t, "secure", "owner", "p2p", "verify-me", "signed webhook"))
 	headers[larkevent.EventRequestTimestamp] = strconv.FormatInt(old.Unix(), 10)
 	sign(body)
-	postChannelHook(t, d, feishuHook, body, headers, http.StatusBadRequest)
+	postChannelHook(t, d, d.hook(t, "default", "feishu"), body, headers, http.StatusBadRequest)
 	headers[larkevent.EventRequestTimestamp] = strconv.FormatInt(time.Now().Unix(), 10)
 	oldBody := encryptedFeishuHook(t, feishuHookTextAt(t, "secure", "owner", "p2p", "verify-me", "old event", old))
 	sign(oldBody)
-	postChannelHook(t, d, feishuHook, oldBody, headers, http.StatusBadRequest)
+	postChannelHook(t, d, d.hook(t, "default", "feishu"), oldBody, headers, http.StatusBadRequest)
 
 	// A signed time beyond the skew is rejected. A small clock difference is allowed.
 	future := time.Now().Add(6 * time.Minute)
 	headers[larkevent.EventRequestTimestamp] = strconv.FormatInt(future.Unix(), 10)
 	sign(body)
-	postChannelHook(t, d, feishuHook, body, headers, http.StatusBadRequest)
+	postChannelHook(t, d, d.hook(t, "default", "feishu"), body, headers, http.StatusBadRequest)
 	nearFuture := time.Now().Add(30 * time.Second)
 	headers[larkevent.EventRequestTimestamp] = strconv.FormatInt(nearFuture.Unix(), 10)
 	futureBody := encryptedFeishuHook(t, feishuHookTextAt(t, "secure", "owner", "p2p", "verify-me", "future event", future))
 	sign(futureBody)
-	postChannelHook(t, d, feishuHook, futureBody, headers, http.StatusBadRequest)
+	postChannelHook(t, d, d.hook(t, "default", "feishu"), futureBody, headers, http.StatusBadRequest)
 	body = encryptedFeishuHook(t, feishuHookTextAt(t, "secure", "owner", "p2p", "verify-me", "signed webhook", nearFuture))
-	postChannelHook(t, d, feishuHook, body, nil, http.StatusUnauthorized)
+	postChannelHook(t, d, d.hook(t, "default", "feishu"), body, nil, http.StatusUnauthorized)
 	headers[larkevent.EventSignature] = "bad-signature"
-	postChannelHook(t, d, feishuHook, body, headers, http.StatusUnauthorized)
+	postChannelHook(t, d, d.hook(t, "default", "feishu"), body, headers, http.StatusUnauthorized)
 	sign(body)
-	postChannelHook(t, d, feishuHook, body, headers, http.StatusOK)
+	postChannelHook(t, d, d.hook(t, "default", "feishu"), body, headers, http.StatusOK)
 	f.waitReply(t, "echo: signed webhook")
 	d.stop()
 
@@ -319,10 +317,10 @@ func TestUserSwitchesFeishuToEncryptedWebhookAndBack(t *testing.T) {
 	retry := bytes.Replace(feishuHookText(t, "changed", "owner", "p2p", "verify-me", "changed retry"), []byte(`"event-changed"`), []byte(`"event-secure"`), 1)
 	body = encryptedFeishuHook(t, retry)
 	sign(body)
-	postChannelHook(t, d, feishuHook, body, headers, http.StatusOK)
+	postChannelHook(t, d, d.hook(t, "default", "feishu"), body, headers, http.StatusOK)
 	body = encryptedFeishuHook(t, feishuHookText(t, "barrier", "owner", "p2p", "verify-me", "Feishu barrier"))
 	sign(body)
-	postChannelHook(t, d, feishuHook, body, headers, http.StatusOK)
+	postChannelHook(t, d, d.hook(t, "default", "feishu"), body, headers, http.StatusOK)
 	f.waitReply(t, "echo: Feishu barrier")
 	assertWebhookInputs(t, dir, "feishu:app:secure", 1)
 	assertWebhookInputs(t, dir, "feishu:app:changed", 0)
@@ -335,7 +333,7 @@ func TestUserSwitchesFeishuToEncryptedWebhookAndBack(t *testing.T) {
 
 	// Rolling back starts the WebSocket without making the HTTP endpoint active.
 	d.must(t, http.MethodPut, settings, map[string]any{"appId": "app", "appSecret": "", "brand": "feishu", "transport": "websocket"}, nil)
-	postChannelHook(t, d, feishuHook, body, headers, http.StatusNotFound)
+	postChannelHook(t, d, d.hook(t, "default", "feishu"), body, headers, http.StatusNotFound)
 	f.events <- retry
 	waitSignal(t, f.ack, "WebSocket ACK for replay across transports")
 	f.text(t, "after-rollback", "owner", "p2p", "WebSocket restored")

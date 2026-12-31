@@ -15,10 +15,10 @@ import (
 )
 
 // CreatePairing replaces the previous link. The code grants host access.
-func (s *SetupService) CreatePairing(ctx context.Context, botID string) (string, int64, error) {
+func (s *SetupService) CreatePairing(ctx context.Context, channelID string) (string, int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	cfg, err := s.Config(ctx, botID)
+	cfg, err := s.Config(ctx, channelID)
 	if err != nil {
 		return "", 0, err
 	}
@@ -36,15 +36,15 @@ func (s *SetupService) CreatePairing(ctx context.Context, botID string) (string,
 	_, _ = rand.Read(code)
 	value := hex.EncodeToString(code)
 	expires := time.Now().Add(10 * time.Minute).Unix()
-	if err := db.WriteActiveChannel(ctx, s.db, botID, func(q *sqlc.Queries) error {
-		return q.SetTelegramPairing(ctx, sqlc.SetTelegramPairingParams{BotID: botID, PairingCode: value, PairingExpires: expires})
+	if err := db.WriteActiveChannel(ctx, s.db, channelID, "telegram", func(q *sqlc.Queries) error {
+		return q.SetTelegramPairing(ctx, sqlc.SetTelegramPairingParams{ChannelID: channelID, PairingCode: value, PairingExpires: expires})
 	}); err != nil {
 		return "", 0, err
 	}
 	return "https://t.me/" + username + "?start=" + value, expires, nil
 }
 
-func (s *SetupService) pairTelegram(botID, token string) func(context.Context, string, int64) ([]int64, error) {
+func (s *SetupService) pairTelegram(channelID, token string) func(context.Context, string, int64) ([]int64, error) {
 	return func(ctx context.Context, code string, user int64) ([]int64, error) {
 		// Never wait: settings changes hold mu while joining this bot.
 		if !s.mu.TryLock() {
@@ -55,9 +55,9 @@ func (s *SetupService) pairTelegram(botID, token string) func(context.Context, s
 			return nil, nil
 		}
 		var users string
-		err := db.WriteActiveChannel(ctx, s.db, botID, func(q *sqlc.Queries) error {
+		err := db.WriteActiveChannel(ctx, s.db, channelID, "telegram", func(q *sqlc.Queries) error {
 			var err error
-			users, err = q.PairTelegramOwner(ctx, sqlc.PairTelegramOwnerParams{BotID: botID, Token: token, Code: code, UserID: strconv.FormatInt(user, 10), Now: time.Now().Unix()})
+			users, err = q.PairTelegramOwner(ctx, sqlc.PairTelegramOwnerParams{ChannelID: channelID, Token: token, Code: code, UserID: strconv.FormatInt(user, 10), Now: time.Now().Unix()})
 			return err
 		})
 		if errors.Is(err, sql.ErrNoRows) {

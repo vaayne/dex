@@ -34,7 +34,7 @@ export function mobileParentRoute(
 
     if (section === "bot") return `/b/${id}`;
 
-    if (section === "integrations" || section === "skills" || section === "channels") return `/b/${id}/bot`;
+    if (section === "integrations" || section === "skills") return `/b/${id}/bot`;
 
     if (section === "automations" && detail) return `/automations?bot=${id}`;
   }

@@ -21,7 +21,7 @@ func TestUserCannotSaveTelegramSettingsAfterDeletionCommit(t *testing.T) {
 	t.Parallel()
 	// Given saved Telegram credentials and a request to replace them.
 	q, writer, id := deleteRaceDB(t)
-	if _, err := q.SetTelegramSettings(t.Context(), sqlc.SetTelegramSettingsParams{BotID: id, Token: "123:old", Options: "{}"}); err != nil {
+	if _, err := q.SetTelegramSettings(t.Context(), sqlc.SetTelegramSettingsParams{ChannelID: id, Token: "123:old", Options: "{}"}); err != nil {
 		t.Fatal(err)
 	}
 	var started bool
@@ -57,10 +57,10 @@ func TestUserCannotPairTelegramAfterDeletionCommit(t *testing.T) {
 	// Given an deleted Bot with a valid pairing code and a runtime that has not stopped yet.
 	q, writer, id := deleteRaceDB(t)
 	ctx := t.Context()
-	if _, err := q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{BotID: id, Token: "123:secret", Options: "{}"}); err != nil {
+	if _, err := q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{ChannelID: id, Token: "123:secret", Options: "{}"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := q.SetTelegramPairing(ctx, sqlc.SetTelegramPairingParams{BotID: id, PairingCode: "code", PairingExpires: time.Now().Add(time.Minute).Unix()}); err != nil {
+	if err := q.SetTelegramPairing(ctx, sqlc.SetTelegramPairingParams{ChannelID: id, PairingCode: "code", PairingExpires: time.Now().Add(time.Minute).Unix()}); err != nil {
 		t.Fatal(err)
 	}
 	s := telegram.NewSetup(q, writer, new(sync.Mutex), "", nil, nil, nil)
@@ -88,7 +88,7 @@ func TestUserCannotDeleteTelegramAfterDeletionCommit(t *testing.T) {
 	// Given a saved Telegram account, deletion its bot when disconnect stops the runtime.
 	q, writer, id := deleteRaceDB(t)
 	ctx := t.Context()
-	if _, err := q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{BotID: id, Token: "123:old", Options: "{}"}); err != nil {
+	if _, err := q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{ChannelID: id, Token: "123:old", Options: "{}"}); err != nil {
 		t.Fatal(err)
 	}
 	var deletionErr error
@@ -118,7 +118,7 @@ func TestUserCannotCreateTelegramPairingLinkAfterDeletionCommit(t *testing.T) {
 	// Given an unpaired account, deletion its bot while Telegram returns the username.
 	q, writer, id := deleteRaceDB(t)
 	ctx := t.Context()
-	if _, err := q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{BotID: id, Token: "123:secret", Options: "{}"}); err != nil {
+	if _, err := q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{ChannelID: id, Token: "123:secret", Options: "{}"}); err != nil {
 		t.Fatal(err)
 	}
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -154,6 +154,9 @@ func deleteRaceDB(t *testing.T) (*sqlc.Queries, *sql.DB, string) {
 	q := sqlc.New(open())
 	const id = "coder"
 	if err := q.CreateBotIfMissing(t.Context(), sqlc.CreateBotIfMissingParams{ID: id, Name: "Coder"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := dbtest.Channel(t.Context(), q, id, "telegram"); err != nil {
 		t.Fatal(err)
 	}
 	writer := open()

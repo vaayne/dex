@@ -24,7 +24,7 @@ func bindTestChannelPolicy(s *Service) {
 			if source.AccountID == "" {
 				return nil
 			}
-			paired, err := q.ChannelPaired(ctx, sqlc.ChannelPairedParams{BotID: botID, Peer: peer, AccountID: source.AccountID})
+			paired, err := q.ChannelPaired(ctx, sqlc.ChannelPairedParams{ChannelID: botID, Peer: peer, AccountID: source.AccountID})
 			if err == nil && !paired {
 				return ErrChannelUnauthorized
 			}
@@ -79,4 +79,32 @@ func TestUserWithoutChannelPolicyCanOnlyActFromWeb(t *testing.T) {
 	if err := s.Clear(ctx, "bot", target.ID, "web-clear", "web", ""); err != nil {
 		t.Fatalf("web Clear needs no channel policy: %v", err)
 	}
+}
+
+func testChannelID(bot, peer string) string {
+	platform, _, _ := strings.Cut(peer, ":")
+	if platform == "telegram" {
+		return bot
+	}
+	return bot + "." + platform
+}
+
+func testAcceptMessage(ctx context.Context, s *Service, peer, source string, m Message) error {
+	return testChannelMessage(ctx, s, "bot", peer, source, m, s.AcceptMessage)
+}
+
+func testSubmitMessage(ctx context.Context, s *Service, bot, peer, source string, m Message) error {
+	return testChannelMessage(ctx, s, bot, peer, source, m, s.SubmitMessage)
+}
+
+func testChannelMessage(ctx context.Context, s *Service, bot, peer, source string, m Message, receive func(context.Context, string, string, string, Message) error) error {
+	main, err := s.Main(ctx, bot)
+	if err != nil {
+		return err
+	}
+	m.ChannelContext.ChannelID = testChannelID(bot, peer)
+	m.ChannelContext.TargetID = main.ID
+	m.ChannelContext.BindingVersion = 1
+	m.ChannelContext.UploadBot = bot
+	return receive(ctx, m.ChannelContext.ChannelID, peer, source, m)
 }

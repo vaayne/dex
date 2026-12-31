@@ -17,6 +17,7 @@ import (
 )
 
 type inbound interface {
+	PinChannel(context.Context, string, string, *session.ChannelContext) error
 	channel.WebhookInbox
 	Receive(ctx context.Context, peer, source string, msg session.Message) error
 	QueueChannelNotice(ctx context.Context, peer, source string, identity session.ChannelContext, body string) error
@@ -31,13 +32,13 @@ type Bot struct {
 	client    *client
 	reactions *client
 	manager   inbound
-	uploads   *upload.Store
+	uploads   upload.ForBot
 	pair      func(context.Context, string, string) (bool, error)
 	mu        sync.Mutex
 }
 
 // New creates a bot. pair atomically consumes a manual setup code.
-func New(cfg Config, manager inbound, uploads *upload.Store, pair func(context.Context, string, string) (bool, error)) *Bot {
+func New(cfg Config, manager inbound, uploads upload.ForBot, pair func(context.Context, string, string) (bool, error)) *Bot {
 	reactionClient := newClient(cfg)
 	reactionClient.once = true
 	return &Bot{cfg: cfg, client: newClient(cfg), reactions: reactionClient, manager: manager, uploads: uploads, pair: pair}
@@ -132,6 +133,12 @@ func (b *Bot) receive(sessionCtx, botCtx context.Context, data []byte) error {
 	}
 	peer := "feishu:" + m.Sender
 	actor := session.ChannelContext{AccountID: b.cfg.AppID, SenderID: m.Sender, MessageID: m.ID}
+	if err := b.manager.PinChannel(botCtx, peer, source, &actor); err != nil {
+		if errors.Is(err, session.ErrChannelUnauthorized) {
+			return nil
+		}
+		return err
+	}
 	if channel.IsFeedbackCommand(m.Text) {
 		text := channel.FeedbackCommand
 		if m.PlainText {
@@ -144,7 +151,7 @@ func (b *Bot) receive(sessionCtx, botCtx context.Context, data []byte) error {
 	defer func() {
 		if !stored {
 			for _, attachment := range msg.Attachments {
-				if err := b.uploads.Remove(attachment.ID); err != nil {
+				if err := b.uploads(actor.UploadBot).Remove(attachment.ID); err != nil {
 					slog.Warn("feishu: upload cleanup failed", "err", err)
 				}
 			}
@@ -158,7 +165,7 @@ func (b *Bot) receive(sessionCtx, botCtx context.Context, data []byte) error {
 			}
 			return err
 		}
-		attachment, saveErr := b.uploads.Save(resource.Name, reader)
+		attachment, saveErr := b.uploads(actor.UploadBot).Save(resource.Name, reader)
 		if saveErr == nil {
 			msg.Attachments = append(msg.Attachments, attachment)
 		}

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"database/sql"
+	"encoding/json/v2"
 	"errors"
 	"net/http"
 	"strings"
@@ -31,12 +32,12 @@ func bindSessionChannels(sessions *session.Service) {
 			}
 			return nil
 		},
-		CheckInputIn: func(ctx context.Context, q *sqlc.Queries, botID, peer string, source session.ChannelContext) error {
+		CheckInputIn: func(ctx context.Context, q *sqlc.Queries, channelID, peer string, source session.ChannelContext) error {
 			var err error
 			if strings.HasPrefix(peer, "telegram:") {
-				err = telegrampolicy.CheckInputActorIn(ctx, q, botID, peer, source)
+				err = telegrampolicy.CheckInputActorIn(ctx, q, channelID, peer, source)
 			} else {
-				err = pairing.RequirePairedChannel(ctx, q, botID, peer, source.AccountID)
+				err = pairing.RequirePairedChannel(ctx, q, channelID, peer, source.AccountID)
 			}
 			// Keep the platform error and mark a lost binding, unlike a storage failure.
 			if errors.Is(err, telegrampolicy.ErrTelegramUnauthorized) || errors.Is(err, pairing.ErrNotPaired) {
@@ -55,18 +56,26 @@ func checkChannelCommandIn(ctx context.Context, q *sqlc.Queries, source, botID s
 	if source == "" {
 		return nil
 	}
-	if err := telegrampolicy.CheckCommandIn(ctx, q, source, botID, sessionID); err != nil {
-		return err
-	}
 	command, err := q.GetChannelCommand(ctx, source)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil // An ordinary input has no command receipt.
+		return telegrampolicy.CheckCommandIn(ctx, q, source, botID, sessionID)
 	}
 	if err != nil {
 		return err
 	}
+	if err := telegrampolicy.CheckCommandIn(ctx, q, source, command.ChannelID, sessionID); err != nil {
+		return err
+	}
 	// Revocation ends delivery even if the user pairs again before the effect acquires the writer.
-	if command.DeliveredAt.Valid || command.BotID != botID {
+	var actor session.ChannelContext
+	if err := json.Unmarshal([]byte(command.ChannelContext), &actor); err != nil {
+		return err
+	}
+	target, err := actor.Binding(ctx, q, command.ChannelID, command.Peer)
+	if err != nil {
+		return err
+	}
+	if command.DeliveredAt.Valid || target.TargetBot != botID || (!strings.HasPrefix(command.Command, "/answer ") && target.TargetSessionID != sessionID) {
 		return session.ErrChannelUnauthorized
 	}
 	return nil
@@ -104,13 +113,13 @@ type botChannels struct {
 	*telegrampolicy.Policy
 }
 
-func newBotChannels(ctx context.Context, db *sql.DB, sessions *session.Service, botID string) *botChannels {
-	policy := telegrampolicy.New(db, sessions, botID)
+func newBotChannels(ctx context.Context, db *sql.DB, sessions *session.Service, channelID string) *botChannels {
+	policy := telegrampolicy.New(db, sessions, channelID)
 	q := sqlc.New(db)
-	manager := delivery.New(ctx, db, sessions, botID, pairing.RequirePairedChannel, map[string]delivery.Policy{"telegram": policy}, map[string]delivery.ReactionAuthorizer{
+	manager := delivery.New(ctx, db, sessions, channelID, pairing.RequirePairedChannel, map[string]delivery.Policy{"telegram": policy}, map[string]delivery.ReactionAuthorizer{
 		"telegram": policy.ReactionAllowed,
 		"feishu": func(ctx context.Context, peer string, source session.ChannelContext) bool {
-			return feishu.ReactionAllowed(ctx, q, botID, peer, source)
+			return feishu.ReactionAllowed(ctx, q, channelID, peer, source)
 		},
 	})
 	return &botChannels{Manager: manager, Policy: policy}
@@ -129,7 +138,7 @@ type channelRegistry struct {
 	managers map[string]*botChannels
 }
 
-func (r *channelRegistry) Bot(id string) *botChannels {
+func (r *channelRegistry) channel(id string) *botChannels {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.managers[id] == nil {
@@ -146,8 +155,15 @@ func (r *channelRegistry) webhook(w http.ResponseWriter, req *http.Request) {
 		http.NotFound(w, req)
 		return
 	}
+	id, err := sqlc.New(r.db).ChannelWebhookID(req.Context(), sqlc.ChannelWebhookIDParams{
+		Platform: platform, Path: req.PathValue("channelId"),
+	})
+	if err != nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
 	r.mu.Lock()
-	manager := r.managers[req.PathValue("botId")]
+	manager := r.managers[id]
 	r.mu.Unlock()
 	if manager == nil {
 		http.NotFound(w, req)
@@ -156,9 +172,9 @@ func (r *channelRegistry) webhook(w http.ResponseWriter, req *http.Request) {
 	manager.Webhook(w, req, platform)
 }
 
-func (r *channelRegistry) Status(botID, platform string) channel.Status {
+func (r *channelRegistry) Status(channelID, platform string) channel.Status {
 	r.mu.Lock()
-	m := r.managers[botID]
+	m := r.managers[channelID]
 	r.mu.Unlock()
 	if m == nil {
 		return channel.Status{State: "off"}
@@ -168,26 +184,30 @@ func (r *channelRegistry) Status(botID, platform string) channel.Status {
 
 func (r *channelRegistry) RunningCount(botID string) int64 {
 	var count int64
-	for _, platform := range []string{"telegram", "wechat", "feishu"} {
-		if r.Status(botID, platform).State == "running" {
+	rows, err := sqlc.New(r.db).ListBotChannels(r.ctx, botID)
+	if err != nil {
+		return 0
+	}
+	for _, c := range rows {
+		if r.Status(c.ID, c.Platform).State == "running" {
 			count++
 		}
 	}
 	return count
 }
 
-func (r *channelRegistry) reactionIntake(botID, peer, id string, source session.ChannelContext) {
+func (r *channelRegistry) reactionIntake(channelID, peer, id string, source session.ChannelContext) {
 	r.mu.Lock()
-	m := r.managers[botID]
+	m := r.managers[channelID]
 	r.mu.Unlock()
 	if m != nil {
 		m.TrackReaction(peer, id, source)
 	}
 }
 
-func (r *channelRegistry) reactionAdmission(botID, peer, id string, sub *engine.Submission) {
+func (r *channelRegistry) reactionAdmission(channelID, peer, id string, sub *engine.Submission) {
 	r.mu.Lock()
-	m := r.managers[botID]
+	m := r.managers[channelID]
 	r.mu.Unlock()
 	if m != nil {
 		m.ReactionAdmission(peer, id, sub)
@@ -197,8 +217,7 @@ func (r *channelRegistry) reactionAdmission(botID, peer, id string, sub *engine.
 func (r *channelRegistry) Notify(key string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	// Global fan-out; route by bot if the number of bots makes wakeups costly.
-	// Each manager filters durable replies and commands by bot.
+	// Each manager reads only its own Channel.
 	for _, manager := range r.managers {
 		manager.Notify(key)
 	}

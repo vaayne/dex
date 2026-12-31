@@ -12,8 +12,9 @@ import (
 )
 
 func TestUserBotDeletionInvalidatesInflightWechatLogin(t *testing.T) {
+	const platform = "wechat"
 	t.Parallel()
-	for _, mode := range []string{"approval", "committed"} {
+	for _, mode := range []string{"approval", "committed", "switch"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 			// Given a WeChat login whose QR status poll waits at the remote service.
@@ -32,19 +33,25 @@ func TestUserBotDeletionInvalidatesInflightWechatLogin(t *testing.T) {
 			bot := d.createCoder(t)
 			prefix := "/api/bots/" + bot.ID
 			var login wechatLogin
-			d.must(t, http.MethodPost, prefix+"/channels/wechat/login", nil, &login)
+			d.must(t, http.MethodPost, d.channel(t, prefix, "wechat")+"/wechat/login", nil, &login)
 			type result struct {
 				status int
 				body   string
 			}
 			done := make(chan result, 1)
 			go func() {
-				status, body := d.call(t, http.MethodPost, prefix+"/channels/wechat/login/"+login.ID+"/poll", map[string]string{})
+				status, body := d.call(t, http.MethodPost, d.channel(t, prefix, "wechat")+"/wechat/login/"+login.ID+"/poll", map[string]string{})
 				done <- result{status, body}
 			}()
 			waitSignal(t, hold.entered, "the QR poll reaches the remote service")
-			// When deletion commits during the remote request.
-			if mode == "approval" {
+			// When the owner deletes the Bot or switches Main during the remote request.
+			if mode == "switch" {
+				var project struct {
+					MainSessionID int64 `json:"mainSessionId"`
+				}
+				d.must(t, "POST", "/api/projects", map[string]string{"name": "Atlas"}, &project, 201)
+				switchChannel(t, d, d.channel(t, bot.ID, platform), project.MainSessionID, 204)
+			} else if mode == "approval" {
 				deleteCoder(t, d)
 			} else if err := dbtest.DeleteBot(t.Context(), sessionDB(t, d), bot.ID); err != nil {
 				t.Fatal(err)
@@ -53,16 +60,16 @@ func TestUserBotDeletionInvalidatesInflightWechatLogin(t *testing.T) {
 			got := <-done
 			// Then the poll is refused, no credentials are saved, and no channel starts.
 			if got.status == http.StatusOK {
-				t.Fatalf("the login finished after the deletion: %s", got.body)
+				t.Fatalf("the login finished after the change: %s", got.body)
 			}
-			if _, body := d.call(t, http.MethodGet, prefix+"/channels", nil); strings.Contains(body, `"owner":"owner"`) {
-				t.Fatalf("the login saved credentials after the deletion: %s", body)
+			if _, body := d.call(t, http.MethodGet, d.channel(t, prefix, "wechat"), nil); strings.Contains(body, `"owner":"owner"`) {
+				t.Fatalf("the login saved credentials after the change: %s", body)
 			}
 			f.mu.Lock()
 			defer f.mu.Unlock()
 			for _, req := range f.requests {
 				if req.Path == "/ilink/bot/getupdates" {
-					t.Fatal("a deleted Bot started a WeChat channel")
+					t.Fatal("a stale registration started a WeChat channel")
 				}
 			}
 		})
@@ -70,8 +77,9 @@ func TestUserBotDeletionInvalidatesInflightWechatLogin(t *testing.T) {
 }
 
 func TestUserBotDeletionInvalidatesInflightFeishuRegistration(t *testing.T) {
+	const platform = "feishu"
 	t.Parallel()
-	for _, mode := range []string{"approval", "committed"} {
+	for _, mode := range []string{"approval", "committed", "switch"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 			// Given a Feishu registration whose device poll waits at the accounts service.
@@ -104,7 +112,7 @@ func TestUserBotDeletionInvalidatesInflightFeishuRegistration(t *testing.T) {
 			d := startDexWith(t, app.Config{DataDir: t.TempDir(), FeishuAPIURL: f.server.URL, FeishuAccountsURL: accounts.URL})
 			d.setModel(t, "echo")
 			bot := d.createCoder(t)
-			prefix := "/api/bots/" + bot.ID + "/channels/feishu/registration"
+			prefix := d.channel(t, bot.ID, "feishu") + "/feishu/registration"
 			var setup struct {
 				Session string `json:"session"`
 			}
@@ -131,8 +139,14 @@ func TestUserBotDeletionInvalidatesInflightFeishuRegistration(t *testing.T) {
 				}
 			}()
 			waitSignal(t, entered, "the device poll reaches the accounts service")
-			// When deletion commits during the remote request.
-			if mode == "approval" {
+			// When the owner deletes the Bot or switches Main during the remote request.
+			if mode == "switch" {
+				var project struct {
+					MainSessionID int64 `json:"mainSessionId"`
+				}
+				d.must(t, "POST", "/api/projects", map[string]string{"name": "Atlas"}, &project, 201)
+				switchChannel(t, d, d.channel(t, bot.ID, platform), project.MainSessionID, 204)
+			} else if mode == "approval" {
 				deleteCoder(t, d)
 			} else if err := dbtest.DeleteBot(t.Context(), sessionDB(t, d), bot.ID); err != nil {
 				t.Fatal(err)
@@ -141,15 +155,15 @@ func TestUserBotDeletionInvalidatesInflightFeishuRegistration(t *testing.T) {
 			got := <-done
 			// Then the poll is refused, no credentials are saved, and no channel starts.
 			if got.status == http.StatusOK {
-				t.Fatalf("the registration finished after the deletion: %s", got.body)
+				t.Fatalf("the registration finished after the change: %s", got.body)
 			}
-			if _, body := d.call(t, http.MethodGet, "/api/bots/"+bot.ID+"/channels", nil); strings.Contains(body, "qr-app") {
-				t.Fatalf("the registration saved credentials after the deletion: %s", body)
+			if _, body := d.call(t, http.MethodGet, d.channel(t, bot.ID, "feishu"), nil); strings.Contains(body, "qr-app") {
+				t.Fatalf("the registration saved credentials after the change: %s", body)
 			}
 			f.mu.Lock()
 			defer f.mu.Unlock()
 			if f.startupRequests != 0 {
-				t.Fatal("a deleted Bot started a Feishu channel")
+				t.Fatal("a stale registration started a Feishu channel")
 			}
 		})
 	}

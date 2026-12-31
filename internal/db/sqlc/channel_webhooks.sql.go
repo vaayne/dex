@@ -9,6 +9,24 @@ import (
 	"context"
 )
 
+const channelWebhookID = `-- name: ChannelWebhookID :one
+SELECT CAST(coalesce((SELECT channel_id FROM channel_webhook_paths
+    WHERE platform = ?1 AND path = ?2), ?2) AS TEXT) AS channel_id
+`
+
+type ChannelWebhookIDParams struct {
+	Platform string `json:"platform"`
+	Path     string `json:"path"`
+}
+
+// Paths already registered at a provider are independent of future Bot IDs.
+func (q *Queries) ChannelWebhookID(ctx context.Context, arg ChannelWebhookIDParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, channelWebhookID, arg.Platform, arg.Path)
+	var channel_id string
+	err := row.Scan(&channel_id)
+	return channel_id, err
+}
+
 const countHandledChannelWebhook = `-- name: CountHandledChannelWebhook :one
 SELECT count(*) FROM channel_webhook_queue
 WHERE platform = ? AND account = ? AND event_id = ? AND payload IS NULL
@@ -28,7 +46,7 @@ func (q *Queries) CountHandledChannelWebhook(ctx context.Context, arg CountHandl
 }
 
 const enqueueChannelWebhook = `-- name: EnqueueChannelWebhook :exec
-INSERT INTO channel_webhook_queue (platform, account, event_id, bot_id, received_at, payload)
+INSERT INTO channel_webhook_queue (platform, account, event_id, channel_id, received_at, payload)
 VALUES (?, ?, ?, ?, ?, ?)
 ON CONFLICT (platform, account, event_id) DO NOTHING
 `
@@ -37,7 +55,7 @@ type EnqueueChannelWebhookParams struct {
 	Platform   string `json:"platform"`
 	Account    string `json:"account"`
 	EventID    string `json:"event_id"`
-	BotID      string `json:"bot_id"`
+	ChannelID  string `json:"channel_id"`
 	ReceivedAt int64  `json:"received_at"`
 	Payload    []byte `json:"payload"`
 }
@@ -47,7 +65,7 @@ func (q *Queries) EnqueueChannelWebhook(ctx context.Context, arg EnqueueChannelW
 		arg.Platform,
 		arg.Account,
 		arg.EventID,
-		arg.BotID,
+		arg.ChannelID,
 		arg.ReceivedAt,
 		arg.Payload,
 	)
@@ -65,14 +83,14 @@ func (q *Queries) FinishChannelWebhook(ctx context.Context, id int64) error {
 
 const nextChannelWebhook = `-- name: NextChannelWebhook :one
 SELECT id, payload, received_at FROM channel_webhook_queue
-WHERE bot_id = ? AND platform = ? AND account = ? AND payload IS NOT NULL
+WHERE channel_id = ? AND platform = ? AND account = ? AND payload IS NOT NULL
 ORDER BY id LIMIT 1
 `
 
 type NextChannelWebhookParams struct {
-	BotID    string `json:"bot_id"`
-	Platform string `json:"platform"`
-	Account  string `json:"account"`
+	ChannelID string `json:"channel_id"`
+	Platform  string `json:"platform"`
+	Account   string `json:"account"`
 }
 
 type NextChannelWebhookRow struct {
@@ -82,7 +100,7 @@ type NextChannelWebhookRow struct {
 }
 
 func (q *Queries) NextChannelWebhook(ctx context.Context, arg NextChannelWebhookParams) (NextChannelWebhookRow, error) {
-	row := q.db.QueryRowContext(ctx, nextChannelWebhook, arg.BotID, arg.Platform, arg.Account)
+	row := q.db.QueryRowContext(ctx, nextChannelWebhook, arg.ChannelID, arg.Platform, arg.Account)
 	var i NextChannelWebhookRow
 	err := row.Scan(&i.ID, &i.Payload, &i.ReceivedAt)
 	return i, err

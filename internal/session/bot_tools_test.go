@@ -267,6 +267,11 @@ func TestDecidedActionAnswerCannotBeWithdrawnOrReopened(t *testing.T) {
 func TestBotToolCallerNeedsAPersonInMainOrASession(t *testing.T) {
 	t.Parallel()
 	r := startNative(t, "echo")
+	main, err := r.service.Main(t.Context(), "bot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inputs := pairedToolInputs(t, r, main.ID)
 	type conversation struct {
 		key, origin, owner string
 		change             bool
@@ -276,6 +281,7 @@ func TestBotToolCallerNeedsAPersonInMainOrASession(t *testing.T) {
 	for _, c := range []conversation{
 		{"main", "web", "", true, true},
 		{"chat:one", "telegram:7", "", true, true},
+		{"chat:unrelated", "telegram:7", "", true, false},
 		{"chat:two", "feishu:ou_1", "", true, true},
 		{"chat:three", "wechat:wx", "", true, true},
 		{"main", "task", "", true, false},
@@ -291,7 +297,16 @@ func TestBotToolCallerNeedsAPersonInMainOrASession(t *testing.T) {
 	} {
 		next++
 		t.Run(fmt.Sprintf("%s %s owner=%s change=%v", c.key, c.origin, c.owner, c.change), func(t *testing.T) {
-			conv, err := r.q.EnsureSession(t.Context(), sqlc.EnsureSessionParams{BotID: "bot", ChannelKey: c.key, CreatedAt: 1})
+			// Channel answers may reach a child of the bound Main, never an unrelated Session.
+			var conv sqlc.Session
+			var err error
+			if inputs[c.origin] != "" && c.key != "chat:unrelated" {
+				conv, err = r.q.CreateRelatedSession(t.Context(), sqlc.CreateRelatedSessionParams{
+					BotID: "bot", ChannelKey: c.key, CreatedAt: 1, ParentID: sql.NullInt64{Int64: main.ID, Valid: true},
+				})
+			} else {
+				conv, err = r.q.EnsureSession(t.Context(), sqlc.EnsureSessionParams{BotID: "bot", ChannelKey: c.key, CreatedAt: 1})
+			}
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -313,7 +328,7 @@ func TestBotToolCallerNeedsAPersonInMainOrASession(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: id, SessionID: conv.ID, Content: "x", Attachments: "null", Origin: c.origin, Source: source, CreatedAt: 1}); err != nil {
+			if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: id, SessionID: conv.ID, Content: "x", Attachments: "null", Origin: c.origin, ChannelContext: inputs[c.origin], Source: source, CreatedAt: 1}); err != nil {
 				t.Fatal(err)
 			}
 			err = r.service.ToolBotCaller(t.Context(), engine.TaskContext{BotID: "bot", ConversationID: next, SourceRequestID: id}, c.change)
@@ -371,8 +386,13 @@ func TestOwnerApprovalIgnoresSurroundingWhitespace(t *testing.T) {
 			r, _, source := deleteFixture(t)
 			q := askDelete(t, r, source)
 
-			// When a person answers with the approve option and surrounding whitespace, from the web or a channel.
-			if err := answer(t, r, q.ID, "telegram:7", text); err != nil {
+			// When a paired owner answers with the approve option and surrounding whitespace.
+			if _, err := r.q.SetTelegramSettings(t.Context(), sqlc.SetTelegramSettingsParams{ChannelID: "bot", Token: "123:test", AllowedUsers: "7"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := testSubmitMessage(t.Context(), r.service, "bot", "telegram:7", "telegram:123:1", Message{
+				ChannelContext: ChannelContext{AccountID: "123", SenderID: "7"}, Content: text, AnswersQuestion: q.ID,
+			}); err != nil {
 				t.Fatal(err)
 			}
 

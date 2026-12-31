@@ -478,7 +478,7 @@ func startTelegram(t *testing.T, f *fakeTelegram, dataDir string, allowed ...int
 	}
 	d := startDex(t, dataDir, f.srv.URL)
 	d.setModel(t, "echo")
-	d.must(t, http.MethodPut, "/api/bots/default/channels/telegram", map[string]any{"token": fakeToken, "allowedUsers": allowed}, nil)
+	d.must(t, http.MethodPut, d.channel(t, "default", "telegram")+"/telegram", map[string]any{"token": fakeToken, "allowedUsers": allowed}, nil)
 	return d
 }
 
@@ -577,7 +577,7 @@ func TestUserPairsTelegramOwnerOnce(t *testing.T) {
 	var pair struct {
 		URL string `json:"url"`
 	}
-	d.must(t, http.MethodPost, "/api/bots/default/channels/telegram/pairing", nil, &pair)
+	d.must(t, http.MethodPost, d.channel(t, "default", "telegram")+"/telegram/pairing", nil, &pair)
 	link, err := url.Parse(pair.URL)
 	if err != nil {
 		t.Fatal(err)
@@ -691,7 +691,7 @@ func TestUserCannotPairTelegramWithExpiredCode(t *testing.T) {
 	var pair struct {
 		URL string `json:"url"`
 	}
-	d.must(t, http.MethodPost, "/api/bots/default/channels/telegram/pairing", nil, &pair)
+	d.must(t, http.MethodPost, d.channel(t, "default", "telegram")+"/telegram/pairing", nil, &pair)
 	link, err := url.Parse(pair.URL)
 	if err != nil {
 		t.Fatal(err)
@@ -729,7 +729,7 @@ func TestUserPairsTelegramAfterControlRestart(t *testing.T) {
 	var pair struct {
 		URL string `json:"url"`
 	}
-	d.must(t, http.MethodPost, "/api/bots/default/channels/telegram/pairing", nil, &pair)
+	d.must(t, http.MethodPost, d.channel(t, "default", "telegram")+"/telegram/pairing", nil, &pair)
 	link, err := url.Parse(pair.URL)
 	if err != nil {
 		t.Fatal(err)
@@ -794,8 +794,8 @@ func TestUserSeesInvalidTelegramTokenStatus(t *testing.T) {
 func waitTelegramState(t *testing.T, d *dex, state string) {
 	t.Helper()
 	eventually(t, "Telegram status "+state, func() (bool, any) {
-		var got api.Channels
-		d.must(t, http.MethodGet, "/api/bots/default/channels", nil, &got)
+		var got api.ChannelResource
+		d.must(t, http.MethodGet, d.channel(t, "default", "telegram"), nil, &got)
 		if strings.Contains(got.Telegram.Status.Reason, fakeToken) {
 			t.Fatal("status exposed the token")
 		}

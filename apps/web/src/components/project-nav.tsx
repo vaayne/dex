@@ -1,3 +1,4 @@
+import { ChannelPicker } from "./channel-destination";
 import { useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -272,6 +273,7 @@ export function ProjectTabs({ project, bot }: { project?: string; bot?: string }
       <Link to="/artifacts" search={search} activeProps={{ className: "text-primary" }}>
         Artifacts
       </Link>
+      <ChannelPicker owner={{ type: "project", id: current.id }} name={current.name} />
     </nav>
   );
 }

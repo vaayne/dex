@@ -32,9 +32,6 @@ func TestUserTelegramButtonClaimAndDurableIntentAreAtomic(t *testing.T) {
 	if err := q.CreateBotIfMissing(t.Context(), sqlc.CreateBotIfMissingParams{ID: "bot", Name: "Bot"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := q.SetTelegramSettings(t.Context(), sqlc.SetTelegramSettingsParams{BotID: "bot", Token: "123:synthetic", AllowedUsers: "42"}); err != nil {
-		t.Fatal(err)
-	}
 	bots, err := engine.New(engine.Config{DataDir: directory, Vault: vaulttest.New(t, directory), Home: t.TempDir(), FakeModel: true})
 	if err != nil {
 		t.Fatal(err)
@@ -51,13 +48,22 @@ func TestUserTelegramButtonClaimAndDurableIntentAreAtomic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := q.CreateChannel(ctx, sqlc.CreateChannelParams{ID: "bot", TargetSessionID: target.ID, Platform: "telegram"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.SetTelegramSettings(t.Context(), sqlc.SetTelegramSettingsParams{ChannelID: "bot", Token: "123:synthetic", AllowedUsers: "42"}); err != nil {
+		t.Fatal(err)
+	}
+	identity.BindingVersion = 1
+	identity.TargetID = target.ID
+	identity.ChannelID = "bot"
 	encoded, err := json.Marshal(identity)
 	if err != nil {
 		t.Fatal(err)
 	}
 	create := func(id string) {
 		t.Helper()
-		if err := q.CreateTelegramCallback(ctx, sqlc.CreateTelegramCallbackParams{ID: id, BotID: "bot", SourceID: id, Peer: "telegram:42", ChannelContext: string(encoded), SessionID: target.ID, ExecutionID: target.ExecutionID, ObjectID: strconv.FormatInt(target.ID, 10), Action: "/status", ExpiresAt: time.Now().Add(time.Minute).UnixMilli()}); err != nil {
+		if err := q.CreateTelegramCallback(ctx, sqlc.CreateTelegramCallbackParams{ID: id, ChannelID: "bot", SourceID: id, Peer: "telegram:42", ChannelContext: string(encoded), SessionID: target.ID, ExecutionID: target.ExecutionID, ObjectID: strconv.FormatInt(target.ID, 10), Action: "/status", ExpiresAt: time.Now().Add(time.Minute).UnixMilli()}); err != nil {
 			t.Fatal(err)
 		}
 		if err := q.BindTelegramCallbackMessage(ctx, sqlc.BindTelegramCallbackMessageParams{SourceID: id, MessageID: "10"}); err != nil {
@@ -124,10 +130,10 @@ func TestUserTelegramButtonClaimAndDurableIntentAreAtomic(t *testing.T) {
 	if err := managers[0].RequirePairedChannel(ctx, q, "telegram:42", identity); err != nil {
 		t.Fatal(err)
 	}
-	if err := q.CreateChannelCommand(ctx, sqlc.CreateChannelCommandParams{BotID: "bot", SourceKey: "telegram-callback:queued-revoked-stop", Peer: "telegram:42", ChannelKey: target.ChannelKey, Command: "/stop", ChannelContext: string(encoded)}); err != nil {
+	if err := q.CreateChannelCommand(ctx, sqlc.CreateChannelCommandParams{ChannelID: "bot", SourceKey: "telegram-callback:queued-revoked-stop", Peer: "telegram:42", ChannelKey: target.ChannelKey, Command: "/stop", ChannelContext: string(encoded)}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{BotID: "bot", Token: "123:synthetic", AllowedUsers: "43"}); err != nil {
+	if _, err := q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{ChannelID: "bot", Token: "123:synthetic", AllowedUsers: "43"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.StopChannelCommand(ctx, "bot", target.ID, "telegram-callback:queued-revoked-stop", "stop must not execute"); !errors.Is(err, telegrampolicy.ErrTelegramUnauthorized) {

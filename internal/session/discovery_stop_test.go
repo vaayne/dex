@@ -79,7 +79,7 @@ func TestUserStopDuringModelDiscoveryKeepsCancellationDurable(t *testing.T) {
 	if sub := receipt(t, r, "stored"); sub.Status != "unanswered" || sub.Reason.String != "stopped" {
 		t.Fatalf("withdrawn receipt: %+v", sub)
 	}
-	if err = service.SubmitMessage(t.Context(), "bot", "telegram:7", "after-discovery-stop", Message{Content: "printf next"}); err != nil {
+	if err = testSubmitMessage(t.Context(), service, "bot", "telegram:7", "after-discovery-stop", Message{Content: "printf next"}); err != nil {
 		t.Fatal(err)
 	}
 	laterID, err := r.q.GetSubmissionBySource(t.Context(), sql.NullString{String: "after-discovery-stop", Valid: true})

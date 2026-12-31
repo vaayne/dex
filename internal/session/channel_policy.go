@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/notify"
 )
@@ -21,7 +22,7 @@ type ChannelRoute struct {
 // ChannelPolicy is bound before recovery. Write checks use the caller's writer and do not call the network.
 type ChannelPolicy struct {
 	CheckPeer       func(peer string) error
-	CheckInputIn    func(ctx context.Context, q *sqlc.Queries, botID, peer string, input ChannelContext) error
+	CheckInputIn    func(ctx context.Context, q *sqlc.Queries, channelID, peer string, input ChannelContext) error
 	CheckCommandIn  func(ctx context.Context, q *sqlc.Queries, source, botID string, sessionID int64) error
 	Route           func(peer string) ChannelRoute
 	ShapeAttachment notify.ShapeAttachment
@@ -38,11 +39,11 @@ func (s *Service) checkChannelPeer(peer string) error {
 	return s.channelPolicy.CheckPeer(peer)
 }
 
-func (s *Service) checkChannelInput(ctx context.Context, q *sqlc.Queries, botID, peer string, source ChannelContext) error {
+func (s *Service) checkChannelInput(ctx context.Context, q *sqlc.Queries, channelID, peer string, source ChannelContext) error {
 	if s.channelPolicy.CheckInputIn == nil {
 		return ErrChannelUnauthorized
 	}
-	return s.channelPolicy.CheckInputIn(ctx, q, botID, peer, source)
+	return s.channelPolicy.CheckInputIn(ctx, q, channelID, peer, source)
 }
 
 func (s *Service) checkChannelCommand(ctx context.Context, q *sqlc.Queries, source, botID string, sessionID int64) error {
@@ -80,4 +81,76 @@ func WithChannelReceipt(ctx context.Context, receivedAt int64) context.Context {
 func ChannelReceiptAt(ctx context.Context) int64 {
 	at, _ := ctx.Value(channelReceiptKey{}).(int64)
 	return at
+}
+
+// CheckBinding compares the receipt with the current slot, including switches back to the same Main.
+func (a ChannelContext) CheckBinding(ctx context.Context, q *sqlc.Queries, owner, peer string) error {
+	_, err := a.Binding(ctx, q, owner, peer)
+	return err
+}
+
+// Binding returns the validated destination of this receipt.
+func (a ChannelContext) Binding(ctx context.Context, q *sqlc.Queries, owner, peer string) (sqlc.GetChannelTargetRow, error) {
+	platform, _, _ := strings.Cut(peer, ":")
+	target, err := db.ChannelTarget(ctx, q, owner, platform)
+	if errors.Is(err, db.ErrChannelTarget) {
+		return target, ErrChannelUnauthorized
+	}
+	if err != nil {
+		return target, err
+	}
+	if a.ChannelID != owner || a.BindingVersion != target.Version || a.TargetID != target.TargetSessionID {
+		return target, ErrChannelUnauthorized
+	}
+	return target, nil
+}
+
+// ChannelCommandTarget keeps workflow ownership and button generation checks
+// on the same Main for command execution and its reply.
+func (s *Service) ChannelCommandTarget(ctx context.Context, owner, peer string, actor ChannelContext) (Session, error) {
+	binding, err := actor.Binding(ctx, s.q, owner, peer)
+	if err != nil {
+		return Session{}, err
+	}
+	row, err := s.q.GetSession(ctx, binding.TargetSessionID)
+	return Session{ID: row.ID, BotID: row.BotID, ChannelKey: row.ChannelKey, ExecutionID: row.ExecutionID.Int64}, err
+}
+
+// A quoted answer belongs to the child that asked. Its binding stays on Bot Main.
+func (a ChannelContext) checkSession(ctx context.Context, q *sqlc.Queries, id int64) error {
+	if a.TargetID == id {
+		return nil
+	}
+	conv, err := q.GetSession(ctx, id)
+	if err != nil {
+		return err
+	}
+	root, err := rootSession(ctx, q, conv)
+	if err != nil {
+		return err
+	}
+	if root.ID != a.TargetID || root.ChannelKey != MainKey {
+		return ErrChannelUnauthorized
+	}
+	return nil
+}
+
+// CheckDelivery verifies both the selected Main and the original paired sender.
+// The private chat address can differ from the sender's account address.
+func (a ChannelContext) CheckDelivery(ctx context.Context, q *sqlc.Queries, owner, peer string) error {
+	if err := a.CheckBinding(ctx, q, owner, peer); err != nil {
+		return err
+	}
+	if a.SenderID != "" {
+		platform, _, _ := strings.Cut(peer, ":")
+		peer = platform + ":" + a.SenderID
+	}
+	paired, err := q.ChannelPaired(ctx, sqlc.ChannelPairedParams{ChannelID: owner, Peer: peer, AccountID: a.AccountID})
+	if err != nil {
+		return err
+	}
+	if !paired {
+		return ErrChannelUnauthorized
+	}
+	return nil
 }

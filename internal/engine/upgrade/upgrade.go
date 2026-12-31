@@ -131,30 +131,34 @@ func snapshot(ctx context.Context, src, dst string) (err error) {
 	return syncPath(filepath.Dir(dst))
 }
 
-func unified(ctx context.Context, path string) (bool, error) {
+type layout struct {
+	unified, channels bool
+}
+
+func inspectLayout(ctx context.Context, path string) (layout, error) {
 	c, err := openExisting(path)
 	if err != nil {
-		return false, err
+		return layout{}, err
 	}
 	defer c.Close()
-	var applied bool
+	var state layout
 	var tables int
 	if err = c.QueryRowContext(ctx, "select count(*) from sqlite_schema where type='table' and (name glob 'exec_*' or name glob 'durable_*')").Scan(&tables); err != nil {
-		return false, err
+		return layout{}, err
 	}
-	if err = c.QueryRowContext(ctx, "select exists(select 1 from goose_db_version where version_id=20261231100000 and is_applied)").Scan(&applied); err != nil {
-		return false, err
+	if err = c.QueryRowContext(ctx, "select exists(select 1 from goose_db_version where version_id=20261231100000 and is_applied), exists(select 1 from goose_db_version where version_id=20261230162636 and is_applied)").Scan(&state.unified, &state.channels); err != nil {
+		return layout{}, err
 	}
-	if applied {
+	if state.unified {
 		if tables != 9 {
-			return false, errors.New("incomplete unified schema")
+			return layout{}, errors.New("incomplete unified schema")
 		}
-		return true, requireSQL(ctx, c, "(select version from durable_schema where singleton=1)=4 and exists(select 1 from durable_metadata where singleton=1)")
+		return state, requireSQL(ctx, c, "(select version from durable_schema where singleton=1)=4 and exists(select 1 from durable_metadata where singleton=1)")
 	}
 	if tables != 0 {
-		return false, errors.New("unexpected partial execution migration")
+		return layout{}, errors.New("unexpected partial execution migration")
 	}
-	return false, nil
+	return state, nil
 }
 
 // Storage runs only under the data directory lock. Until the single
@@ -167,9 +171,9 @@ func Storage(ctx context.Context, root string) error {
 	if err != nil {
 		return err
 	}
-	var done bool
+	var state layout
 	if exists {
-		done, err = unified(ctx, control)
+		state, err = inspectLayout(ctx, control)
 		if err != nil {
 			return err
 		}
@@ -180,7 +184,7 @@ func Storage(ctx context.Context, root string) error {
 		if !exists || filepath.Base(name) != name || !strings.HasPrefix(name, "execution-backup-") {
 			return errors.New("invalid execution upgrade marker")
 		}
-		if done {
+		if state.unified {
 			if err = archiveStates(root, filepath.Join(root, name)); err != nil {
 				return err
 			}
@@ -198,20 +202,22 @@ func Storage(ctx context.Context, root string) error {
 	if err != nil {
 		return err
 	}
-	if !exists || done {
+	if !exists || state.unified {
 		if len(bots) > 0 {
 			if !exists {
 				return errors.New("missing control.sqlite for legacy execution databases")
 			}
 			return errors.New("unexpected legacy state.sqlite after migration")
 		}
-		return nil
+		if !exists || state.channels {
+			return nil
+		}
 	}
 	backup, err := os.MkdirTemp(root, "execution-backup-")
 	if err != nil {
 		return err
 	}
-	if err = prepareUpgrade(ctx, root, backup, bots); err != nil {
+	if err = prepareUpgrade(ctx, root, backup, bots, state.unified); err != nil {
 		return fmt.Errorf("prepare %s: %w", backup, err)
 	}
 	if err = os.Symlink(filepath.Base(backup), pending); err != nil {
@@ -264,7 +270,7 @@ func archiveStates(root, backup string) error {
 	return nil
 }
 
-func prepareUpgrade(ctx context.Context, root, backup string, bots []string) error {
+func prepareUpgrade(ctx context.Context, root, backup string, bots []string, unified bool) error {
 	control := filepath.Join(root, controlFile)
 	saved := filepath.Join(backup, controlFile)
 	if err := snapshot(ctx, control, saved); err != nil {
@@ -292,20 +298,20 @@ func prepareUpgrade(ctx context.Context, root, backup string, bots []string) err
 	if err := snapshot(ctx, saved, candidate); err != nil {
 		return err
 	}
-	c, err := openExisting(candidate)
-	if err != nil {
-		return err
-	}
-	defer c.Close()
-	if err = db.PrepareSplitControl(ctx, c); err != nil {
-		return err
-	}
-	imports, err := planImports(ctx, c, backup, bots)
-	if err != nil {
-		return err
-	}
-	if err = c.Close(); err != nil {
-		return err
+	// Already unified installations need the same snapshot and atomic replace,
+	// but must never shift their execution IDs a second time.
+	var imports []splitStore
+	if !unified {
+		c, err := openExisting(candidate)
+		if err != nil {
+			return err
+		}
+		if err = db.PrepareSplitControl(ctx, c); err == nil {
+			imports, err = planImports(ctx, c, backup, bots)
+		}
+		if err = errors.Join(err, c.Close()); err != nil {
+			return err
+		}
 	}
 	target, err := db.Open(ctx, candidate)
 	if err != nil {

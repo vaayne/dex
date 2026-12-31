@@ -124,12 +124,12 @@ func NewWithContext(ctx context.Context, cfg Config) http.Handler {
 			}
 			status := http.StatusInternalServerError
 			switch {
-			case errors.Is(err, settings.ErrInvalid), errors.Is(err, bot.ErrInvalid), errors.Is(err, pairing.ErrNotificationTargetUnavailable), errors.Is(err, telegram.ErrInvalid), errors.Is(err, feishu.ErrInvalid), errors.Is(err, wechat.ErrInvalid), errors.Is(err, errInvalid), errors.Is(err, automation.ErrInvalid), errors.Is(err, sysops.ErrInvalid),
+			case errors.Is(err, settings.ErrInvalid), errors.Is(err, bot.ErrInvalid), errors.Is(err, db.ErrChannelTarget), errors.Is(err, pairing.ErrNotificationTargetUnavailable), errors.Is(err, telegram.ErrInvalid), errors.Is(err, feishu.ErrInvalid), errors.Is(err, wechat.ErrInvalid), errors.Is(err, errInvalid), errors.Is(err, automation.ErrInvalid), errors.Is(err, sysops.ErrInvalid),
 				errors.Is(err, artifact.ErrInvalidName), errors.Is(err, upload.ErrInvalidName), errors.Is(err, session.ErrQuestionInvalid), errors.Is(err, engine.ErrInvalidInput), errors.Is(err, session.ErrRejected), errors.Is(err, session.ErrWorkdirInvalid), errors.Is(err, session.ErrRunnerInvalid), errors.Is(err, runner.ErrNotFound), errors.Is(err, runner.ErrAmbiguous):
 				status = http.StatusBadRequest
 			case errors.Is(err, pluginhost.ErrInvalid):
 				status = http.StatusBadRequest
-			case errors.Is(err, pluginhost.ErrConflict), errors.Is(err, bot.ErrProjectConflict):
+			case errors.Is(err, pairing.ErrChannelConflict), errors.Is(err, pluginhost.ErrConflict), errors.Is(err, bot.ErrProjectConflict):
 				status = http.StatusConflict
 			case errors.Is(err, pluginhost.ErrUnavailable), errors.Is(err, vmbudget.ErrFull):
 				status = http.StatusServiceUnavailable
@@ -178,7 +178,7 @@ func NewWithContext(ctx context.Context, cfg Config) http.Handler {
 	mux.HandleFunc("GET "+mcpCallbackPath, h.finishMcpOAuth)
 	mux.HandleFunc("GET /machine-release/{file}", h.machineRelease)
 	if cfg.ChannelWebhooks != nil {
-		mux.Handle("POST /hooks/channels/{platform}/{botId}", http.MaxBytesHandler(cfg.ChannelWebhooks, 4<<20))
+		mux.Handle("POST /hooks/channels/{platform}/{channelId}", http.MaxBytesHandler(cfg.ChannelWebhooks, 4<<20))
 	}
 	mux.HandleFunc("POST /hooks/events/{id}", cfg.PluginHost.ServeWebhook)
 	mux.HandleFunc("/hooks/", http.NotFound)
@@ -286,6 +286,20 @@ func botID(ctx context.Context) string {
 // withBot checks the path before the strict handler decodes the body or opens storage.
 func (h *handler) withBot(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if channelID := r.PathValue("channelId"); channelID != "" {
+			if _, rest, ok := strings.Cut(r.Pattern, "/api/channels/{channelId}/"); ok {
+				platform, _, _ := strings.Cut(rest, "/")
+				c, err := h.Pairing.Binding(r.Context(), channelID)
+				if errors.Is(err, sql.ErrNoRows) || (err == nil && c.Platform != platform) {
+					writeError(w, http.StatusNotFound, "channel unavailable")
+					return
+				}
+				if err != nil {
+					writeError(w, http.StatusInternalServerError, err.Error())
+					return
+				}
+			}
+		}
 		id := r.PathValue("botId")
 		if r.Pattern == legacyArtifactRoute {
 			// The Bot ID only keys the lookup, so the link works after the Bot is deleted.

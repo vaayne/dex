@@ -12,6 +12,7 @@ import (
 	"github.com/vaayne/dex/internal/automation"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/dbtest"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/session"
@@ -246,10 +247,10 @@ func TestUserRoutineSkipsATargetInvalidatedDuringPreflight(t *testing.T) {
 			// Given a valid target on an SSH fixture, with the Routine preflight in progress.
 			f := newRoutineFixture(t)
 			ctx := t.Context()
-			if _, err := f.sessions.Main(ctx, "a"); err != nil {
+			if err := dbtest.Channel(ctx, f.q, "a", "telegram"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := f.conn.ExecContext(ctx, `INSERT INTO telegram_settings (bot_id, token, allowed_users) VALUES ('a', '123:fixture', '42');
+			if _, err := f.conn.ExecContext(ctx, `INSERT INTO telegram_settings (channel_id, token, allowed_users) VALUES ('a', '123:fixture', '42');
 UPDATE bots SET primary_notification_target='123/telegram:42' WHERE id='a'`); err != nil {
 				t.Fatal(err)
 			}

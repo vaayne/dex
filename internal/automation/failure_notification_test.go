@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/vaayne/dex/internal/automation"
+	"github.com/vaayne/dex/internal/dbtest"
 
 	"github.com/vaayne/dex/internal/session"
 )
@@ -25,10 +26,10 @@ func TestUserRoutineScheduleAndRunnerFailuresAlertButBusyDoesNot(t *testing.T) {
 			// Given a Routine, an existing conversation and a configured same-bot destination.
 			f := newRoutineFixture(t)
 			ctx := t.Context()
-			if _, err := f.sessions.Main(ctx, "a"); err != nil {
+			if err := dbtest.Channel(ctx, f.q, "a", "telegram"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := f.conn.ExecContext(ctx, `INSERT INTO telegram_settings (bot_id, token, allowed_users) VALUES ('a', '123:fixture', '42');
+			if _, err := f.conn.ExecContext(ctx, `INSERT INTO telegram_settings (channel_id, token, allowed_users) VALUES ('a', '123:fixture', '42');
 UPDATE bots SET primary_notification_target='123/telegram:42' WHERE id='a'`); err != nil {
 				t.Fatal(err)
 			}
@@ -100,11 +101,10 @@ UPDATE bots SET primary_notification_target='123/telegram:42' WHERE id='a'`); er
 
 func TestUserRoutineDoesNotCreateSessionToOwnAnAlert(t *testing.T) {
 	t.Parallel()
-	// Given a bot with an authorized destination but no conversation.
+	// Given a Bot with no channel or conversation.
 	f := newRoutineFixture(t)
 	ctx := t.Context()
-	if _, err := f.conn.ExecContext(ctx, `INSERT INTO telegram_settings (bot_id, token, allowed_users) VALUES ('a', '123:fixture', '42');
-UPDATE bots SET primary_notification_target='123/telegram:42', model_id='' WHERE id='a'`); err != nil {
+	if _, err := f.conn.ExecContext(ctx, `UPDATE bots SET model_id='' WHERE id='a'`); err != nil {
 		t.Fatal(err)
 	}
 	in := routineInput()
@@ -118,7 +118,7 @@ UPDATE bots SET primary_notification_target='123/telegram:42', model_id='' WHERE
 		t.Fatal(err)
 	}
 	runs, err := f.routines.Runs(ctx, "a", a.ID, 10)
-	if err != nil || len(runs) != 1 || runs[0].NotificationNote != "not delivered: no existing bot conversation" {
+	if err != nil || len(runs) != 1 || runs[0].NotificationNote != "not delivered: no notification target" {
 		t.Fatalf("runs=%+v, err=%v", runs, err)
 	}
 	var sessions, alerts int

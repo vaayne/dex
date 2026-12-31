@@ -41,7 +41,7 @@ type Config struct {
 	APIURL       string // default https://api.telegram.org
 	// Pair consumes a code and returns the new allowlist, or nil for an invalid code.
 	Pair    func(context.Context, string, int64) ([]int64, error)
-	Uploads *upload.Store
+	Uploads upload.ForBot
 	RetryAt int64
 }
 
@@ -72,6 +72,7 @@ func (c Config) botID() string {
 }
 
 type inbound interface {
+	PinChannel(context.Context, string, string, *session.ChannelContext) error
 	channel.WebhookInbox
 	Receive(ctx context.Context, peer, source string, msg session.Message) error
 	IsCommand(text string) bool
@@ -88,7 +89,7 @@ type inbound interface {
 	StoreTelegramAlbum(ctx context.Context, peer, source string, msg session.Message) error
 	ReadyTelegramAlbums(ctx context.Context) ([]Album, time.Duration, error)
 	FinishTelegramAlbum(ctx context.Context, source string) error
-	CleanupTelegramAlbums(ctx context.Context, store *upload.Store) error
+	CleanupTelegramAlbums(ctx context.Context, store upload.ForBot) error
 }
 
 // Bot is one Telegram bot that talks to one bot.
@@ -213,6 +214,12 @@ func (b *Bot) receive(ctx context.Context, u update) error {
 	}
 	peer := channelPrefix + strconv.FormatInt(m.Chat.ID, 10)
 	identity := session.ChannelContext{AccountID: b.cfg.botID(), SenderID: strconv.FormatInt(m.From.ID, 10), MessageID: strconv.FormatInt(m.ID, 10), MediaGroup: m.MediaGroupID}
+	if err := b.chats.PinChannel(ctx, peer, source, &identity); err != nil {
+		if errors.Is(err, session.ErrChannelUnauthorized) {
+			return nil
+		}
+		return err
+	}
 	if code, ok := strings.CutPrefix(m.Text, "/start "); ok && b.cfg.Pair != nil {
 		if slices.Contains(b.cfg.AllowedUsers, m.From.ID) {
 			return b.chats.QueueChannelNotice(ctx, peer, source, identity, "Telegram is already paired. Send a message to talk to dex.")
@@ -271,11 +278,12 @@ func (b *Bot) receive(ctx context.Context, u update) error {
 	if handled {
 		return nil
 	}
+	uploads := b.cfg.Uploads(identity.UploadBot)
 	var attachments []engine.Attachment
 	if staged != nil {
 		attachments = staged.Attachments
 	} else {
-		attachments, err = b.downloadTo(ctx, m, b.cfg.Uploads)
+		attachments, err = b.downloadTo(ctx, m, uploads)
 	}
 	if err != nil {
 		return b.rejectAttachment(ctx, peer, source, identity, err)
@@ -294,7 +302,7 @@ func (b *Bot) receive(ctx context.Context, u update) error {
 		if selected != nil {
 			duration = selected.Duration
 		}
-		incoming, err = b.chats.Transcribe(ctx, peer, source, incoming, duration, b.cfg.Options.STT, b.cfg.Speech, b.cfg.Uploads)
+		incoming, err = b.chats.Transcribe(ctx, peer, source, incoming, duration, b.cfg.Options.STT, b.cfg.Speech, uploads)
 		if err != nil {
 			return err
 		}
@@ -305,7 +313,7 @@ func (b *Bot) receive(ctx context.Context, u update) error {
 		receipt, lookupErr := b.chats.Source(context.WithoutCancel(ctx), source)
 		if lookupErr == nil && receipt.ID == "" && !receipt.Staged {
 			for _, attachment := range attachments {
-				if err := b.cfg.Uploads.Remove(attachment.ID); err != nil {
+				if err := uploads.Remove(attachment.ID); err != nil {
 					slog.Warn("telegram: upload cleanup failed", "err", err)
 				}
 			}

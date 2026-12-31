@@ -25,7 +25,7 @@ func TestUserPureBackgroundRunNeverAutoSendsAndMixedRunRoutesToLastUser(t *testi
 	ctx := t.Context()
 	conv, _ := taskParent(t, r)
 	if _, err := r.q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{
-		BotID:        "bot",
+		ChannelID:    "bot",
 		Token:        "123:tok",
 		AllowedUsers: "42",
 		Options:      "{}",
@@ -68,7 +68,7 @@ func TestUserPureBackgroundRunNeverAutoSendsAndMixedRunRoutesToLastUser(t *testi
 		Attachments:    "[]",
 		Origin:         "telegram:42",
 		Source:         db.SourceUser,
-		ChannelContext: `{"accountId":"123","senderId":"42"}`,
+		ChannelContext: `{"channelId":"bot","targetId":1,"bindingVersion":1,"accountId":"123","senderId":"42"}`,
 		CreatedAt:      20,
 	}); err != nil {
 		t.Fatal(err)
@@ -119,7 +119,7 @@ func TestUserPureBackgroundRunNeverAutoSendsAndMixedRunRoutesToLastUser(t *testi
 	} {
 		if _, err := r.q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
 			ID: tc.id, SessionID: conv, Content: "mystery", Attachments: "[]", Origin: "telegram:42",
-			Source: db.SourceUser, ChannelContext: `{"accountId":"123","senderId":"42"}`, CreatedAt: 30,
+			Source: db.SourceUser, ChannelContext: `{"channelId":"bot","targetId":1,"bindingVersion":1,"accountId":"123","senderId":"42"}`, CreatedAt: 30,
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -137,8 +137,11 @@ func TestUserWebSteerDuringTelegramRunKeepsAnswerInWebAndPreservesOrderAcrossRes
 	dataDir := t.TempDir()
 	r := openNativeTest(t, dataDir, "bash")
 	ctx := t.Context()
+	if _, err := r.service.Main(t.Context(), "bot"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := r.q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{
-		BotID:        "bot",
+		ChannelID:    "bot",
 		Token:        "123:tok",
 		AllowedUsers: "42",
 		Options:      "{}",
@@ -146,7 +149,7 @@ func TestUserWebSteerDuringTelegramRunKeepsAnswerInWebAndPreservesOrderAcrossRes
 		t.Fatal(err)
 	}
 	if err := r.q.SetFeishuSettings(ctx, sqlc.SetFeishuSettingsParams{
-		BotID:     "bot",
+		ChannelID: "bot.feishu",
 		AppID:     "cli_1",
 		AppSecret: "sec",
 		OwnerID:   "ou_1",
@@ -162,7 +165,7 @@ func TestUserWebSteerDuringTelegramRunKeepsAnswerInWebAndPreservesOrderAcrossRes
 	release := filepath.Join(dir, "release")
 	gateCmd := "touch '" + started + "'; while [ ! -f '" + release + "' ]; do sleep 0.05; done; echo tg-a"
 
-	if err := r.service.SubmitMessage(ctx, "bot", "telegram:42", "telegram:123:100", Message{
+	if err := testSubmitMessage(ctx, r.service, "bot", "telegram:42", "telegram:123:100", Message{
 		Content:        gateCmd,
 		ChannelContext: ChannelContext{AccountID: "123", SenderID: "42"},
 	}); err != nil {
@@ -188,13 +191,13 @@ func TestUserWebSteerDuringTelegramRunKeepsAnswerInWebAndPreservesOrderAcrossRes
 	if _, err := r.service.Send(ctx, "bot", MainKey, Message{ID: webID, Content: "echo web-b", WhenBusy: "steer"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.service.AcceptMessage(ctx, "bot", "feishu:ou_1", "feishu:cli_1:200", Message{
+	if err := testAcceptMessage(ctx, r.service, "feishu:ou_1", "feishu:cli_1:200", Message{
 		Content:        "echo feishu-c",
 		ChannelContext: ChannelContext{AccountID: "cli_1", SenderID: "ou_1"},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	feishuReceipt, err := r.service.LookupSource(ctx, "bot", "feishu:cli_1:200")
+	feishuReceipt, err := r.service.LookupSource(ctx, "bot.feishu", "feishu:cli_1:200")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,8 +250,11 @@ func TestUserBackToBackTelegramMessagesKeepQuestionButtons(t *testing.T) {
 	t.Parallel()
 	r := startNative(t, "bash")
 	ctx := t.Context()
+	if _, err := r.service.Main(t.Context(), "bot"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := r.q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{
-		BotID:        "bot",
+		ChannelID:    "bot",
 		Token:        "123:tok",
 		AllowedUsers: "42",
 		Options:      "{}",
@@ -261,7 +267,7 @@ func TestUserBackToBackTelegramMessagesKeepQuestionButtons(t *testing.T) {
 	holdStarted := filepath.Join(dir, "hold-started")
 	holdRelease := filepath.Join(dir, "hold-release")
 	holdCmd := "touch '" + holdStarted + "'; while [ ! -f '" + holdRelease + "' ]; do sleep 0.05; done; echo hold"
-	if err := r.service.SubmitMessage(ctx, "bot", "telegram:42", "telegram:123:1", Message{
+	if err := testSubmitMessage(ctx, r.service, "bot", "telegram:42", "telegram:123:1", Message{
 		Content:        holdCmd,
 		ChannelContext: ChannelContext{AccountID: "123", SenderID: "42"},
 	}); err != nil {
@@ -269,13 +275,13 @@ func TestUserBackToBackTelegramMessagesKeepQuestionButtons(t *testing.T) {
 	}
 	waitFile(t, holdStarted)
 
-	if err := r.service.SubmitMessage(ctx, "bot", "telegram:42", "telegram:123:2", Message{
+	if err := testSubmitMessage(ctx, r.service, "bot", "telegram:42", "telegram:123:2", Message{
 		Content:        "echo a1",
 		ChannelContext: ChannelContext{AccountID: "123", SenderID: "42"},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.service.SubmitMessage(ctx, "bot", "telegram:42", "telegram:123:3", Message{
+	if err := testSubmitMessage(ctx, r.service, "bot", "telegram:42", "telegram:123:3", Message{
 		Content:        "echo a2",
 		ChannelContext: ChannelContext{AccountID: "123", SenderID: "42"},
 	}); err != nil {
@@ -347,15 +353,18 @@ func TestUserChannelClearWritesZeroOutboxRows(t *testing.T) {
 	t.Parallel()
 	r := startNative(t, "echo")
 	ctx := t.Context()
+	if _, err := r.service.Main(t.Context(), "bot"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := r.q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{
-		BotID:        "bot",
+		ChannelID:    "bot",
 		Token:        "123:tok",
 		AllowedUsers: "42",
 		Options:      "{}",
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.service.SubmitMessage(ctx, "bot", "telegram:42", "telegram:123:1", Message{
+	if err := testSubmitMessage(ctx, r.service, "bot", "telegram:42", "telegram:123:1", Message{
 		Content:        "hello",
 		ChannelContext: ChannelContext{AccountID: "123", SenderID: "42"},
 	}); err != nil {
@@ -408,8 +417,11 @@ func TestUserWebRunSteeredByTelegramRoutesReplyToTelegram(t *testing.T) {
 	t.Parallel()
 	r := startNative(t, "bash")
 	ctx := t.Context()
+	if _, err := r.service.Main(t.Context(), "bot"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := r.q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{
-		BotID:        "bot",
+		ChannelID:    "bot",
 		Token:        "123:tok",
 		AllowedUsers: "42",
 		Options:      "{}",
@@ -429,7 +441,7 @@ func TestUserWebRunSteeredByTelegramRoutesReplyToTelegram(t *testing.T) {
 	waitFile(t, started)
 
 	// When Telegram steers into the active Web run, Telegram is the last user input.
-	if err := r.service.SubmitMessage(ctx, "bot", "telegram:42", "telegram:123:50", Message{
+	if err := testSubmitMessage(ctx, r.service, "bot", "telegram:42", "telegram:123:50", Message{
 		Content:        "echo tg-b",
 		WhenBusy:       "steer",
 		ChannelContext: ChannelContext{AccountID: "123", SenderID: "42"},
@@ -462,8 +474,11 @@ func TestCrashBeforeControlSettleHelper(t *testing.T) {
 	gateDir := os.Getenv("DEX_CRASH_GATE_DIR")
 	ctx := context.Background()
 	r := openNativeTest(t, dataDir, "bash")
+	if _, err := r.service.Main(t.Context(), "bot"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := r.q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{
-		BotID:        "bot",
+		ChannelID:    "bot",
 		Token:        "123:tok",
 		AllowedUsers: "42",
 		Options:      "{}",
@@ -487,7 +502,7 @@ func TestCrashBeforeControlSettleHelper(t *testing.T) {
 	// Persist Control pending submissions without settling them, then submit directly to PiG.
 	if _, err := r.q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
 		ID: tgID, SessionID: conv.ID, Content: gateCmd, Attachments: "[]",
-		Origin: "telegram:42", Source: db.SourceUser, ChannelContext: `{"accountId":"123","senderId":"42"}`, CreatedAt: 10,
+		Origin: "telegram:42", Source: db.SourceUser, ChannelContext: `{"channelId":"bot","targetId":1,"bindingVersion":1,"accountId":"123","senderId":"42"}`, CreatedAt: 10,
 	}); err != nil {
 		t.Fatal(err)
 	}

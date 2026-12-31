@@ -43,7 +43,7 @@ func (s *Service) DirectChildren(ctx context.Context, botID string, target Sessi
 
 // ResumeChildFromSource queues a turn in an existing direct child. The new turn keeps the
 // child's original parent source. turnKey must be stable across replays of the same command.
-func (s *Service) ResumeChildFromSource(ctx context.Context, botID string, target Session, peer, source, turnKey, id, message string, identity ChannelContext) error {
+func (s *Service) ResumeChildFromSource(ctx context.Context, channelID string, target Session, peer, source, turnKey, id, message string, identity ChannelContext) error {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	tx, q, err := s.writeTransaction(ctx)
@@ -51,17 +51,17 @@ func (s *Service) ResumeChildFromSource(ctx context.Context, botID string, targe
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := s.checkChannelCommand(ctx, q, source, botID, target.ID); err != nil {
+	if err := s.checkChannelCommand(ctx, q, source, target.BotID, target.ID); err != nil {
 		return err
 	}
-	if err := s.checkChannelInput(ctx, q, botID, peer, identity); err != nil {
+	if err := s.checkChannelInput(ctx, q, channelID, peer, identity); err != nil {
 		return err
 	}
 	parent, err := q.GetSession(ctx, target.ID)
 	if err != nil {
 		return err
 	}
-	if parent.BotID != botID || parent.ParentID.Valid || parent.ChannelKey != target.ChannelKey {
+	if parent.BotID != target.BotID || parent.ParentID.Valid || parent.ChannelKey != target.ChannelKey {
 		return ErrChannelUnauthorized
 	}
 	child, err := s.childOf(ctx, q, parent, id)
@@ -86,7 +86,7 @@ func (s *Service) ResumeChildFromSource(ctx context.Context, botID string, targe
 	if err := json.Unmarshal([]byte(original.ChannelContext), &actor); err != nil {
 		return err
 	}
-	if original.Source != db.SourceUser || original.SessionID != parent.ID || original.Origin != peer || original.ChannelRevoked != 0 || actor.AccountID != identity.AccountID || actor.SenderID != identity.SenderID {
+	if original.Source != db.SourceUser || original.SessionID != parent.ID || original.Origin != peer || original.ChannelRevoked != 0 || actor.ChannelID != channelID || actor.BindingVersion != identity.BindingVersion || actor.TargetID != target.ID || actor.AccountID != identity.AccountID || actor.SenderID != identity.SenderID {
 		return fmt.Errorf("%w: only the initiating actor can resume this saved child", ErrChannelUnauthorized)
 	}
 	for _, c := range []sqlc.Session{child, parent} {

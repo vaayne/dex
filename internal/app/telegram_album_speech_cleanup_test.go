@@ -40,7 +40,7 @@ BEGIN SELECT RAISE(ABORT,'hold speech reference'); END`)
 	}
 
 	// When the owner disconnects Telegram, cleanup clears the stale reference and leaves the file in history.
-	d.must(t, http.MethodDelete, "/api/bots/default/channels/telegram", nil, nil)
+	d.must(t, http.MethodDelete, d.channel(t, "default", "telegram")+"/telegram", nil, nil)
 	if n := count(t, conn, "SELECT count(*) FROM telegram_effects WHERE state='discarded' AND input_json='{}'"); n != 1 {
 		t.Fatalf("cleaned speech stage count=%d; want one", n)
 	}

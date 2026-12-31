@@ -11,11 +11,11 @@ import (
 )
 
 const addQuestionMessage = `-- name: AddQuestionMessage :exec
-INSERT OR IGNORE INTO question_messages (bot_id, peer, remote_id, question_id) VALUES (?, ?, ?, ?)
+INSERT OR IGNORE INTO question_messages (channel_id, peer, remote_id, question_id) VALUES (?, ?, ?, ?)
 `
 
 type AddQuestionMessageParams struct {
-	BotID      string `json:"bot_id"`
+	ChannelID  string `json:"channel_id"`
 	Peer       string `json:"peer"`
 	RemoteID   string `json:"remote_id"`
 	QuestionID string `json:"question_id"`
@@ -23,7 +23,7 @@ type AddQuestionMessageParams struct {
 
 func (q *Queries) AddQuestionMessage(ctx context.Context, arg AddQuestionMessageParams) error {
 	_, err := q.db.ExecContext(ctx, addQuestionMessage,
-		arg.BotID,
+		arg.ChannelID,
 		arg.Peer,
 		arg.RemoteID,
 		arg.QuestionID,
@@ -218,17 +218,17 @@ func (q *Queries) GetQuestionByAnswer(ctx context.Context, answerSubmissionID sq
 }
 
 const getQuestionByMessage = `-- name: GetQuestionByMessage :one
-SELECT question_id FROM question_messages WHERE bot_id = ? AND peer = ? AND remote_id = ?
+SELECT question_id FROM question_messages WHERE channel_id = ? AND peer = ? AND remote_id = ?
 `
 
 type GetQuestionByMessageParams struct {
-	BotID    string `json:"bot_id"`
-	Peer     string `json:"peer"`
-	RemoteID string `json:"remote_id"`
+	ChannelID string `json:"channel_id"`
+	Peer      string `json:"peer"`
+	RemoteID  string `json:"remote_id"`
 }
 
 func (q *Queries) GetQuestionByMessage(ctx context.Context, arg GetQuestionByMessageParams) (string, error) {
-	row := q.db.QueryRowContext(ctx, getQuestionByMessage, arg.BotID, arg.Peer, arg.RemoteID)
+	row := q.db.QueryRowContext(ctx, getQuestionByMessage, arg.ChannelID, arg.Peer, arg.RemoteID)
 	var question_id string
 	err := row.Scan(&question_id)
 	return question_id, err

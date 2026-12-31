@@ -20,7 +20,7 @@ const (
 )
 
 func (m *Manager) flush(ctx context.Context, name string, rt *runtime) (time.Duration, error) {
-	commands, err := m.q.ListChannelCommands(ctx, m.botID)
+	commands, err := m.q.ListChannelCommands(ctx, m.channelID)
 	if err != nil {
 		return 0, err
 	}
@@ -31,7 +31,7 @@ func (m *Manager) flush(ctx context.Context, name string, rt *runtime) (time.Dur
 			}
 		}
 	}
-	acks, err := m.q.ListChannelCommandReplies(ctx, sqlc.ListChannelCommandRepliesParams{BotID: m.botID, Prefix: sql.NullString{String: name + ":", Valid: true}})
+	acks, err := m.q.ListChannelCommandReplies(ctx, sqlc.ListChannelCommandRepliesParams{ChannelID: m.channelID, Prefix: sql.NullString{String: name + ":", Valid: true}})
 	if err != nil {
 		return 0, err
 	}
@@ -41,7 +41,7 @@ func (m *Manager) flush(ctx context.Context, name string, rt *runtime) (time.Dur
 		}
 	}
 	replies, err := m.q.ListPendingOutboxMessages(ctx, sqlc.ListPendingOutboxMessagesParams{
-		BotID: m.botID, Channel: sql.NullString{String: name, Valid: true}, Now: m.now().UnixMilli(),
+		ChannelID: m.channelID, Channel: sql.NullString{String: name, Valid: true}, Now: m.now().UnixMilli(),
 	})
 	if err != nil {
 		return 0, err
@@ -195,7 +195,7 @@ func (m *Manager) rememberQuestionMessage(ctx context.Context, q *sqlc.Queries, 
 	if err != nil {
 		return err
 	}
-	return q.AddQuestionMessage(ctx, sqlc.AddQuestionMessageParams{BotID: m.botID, Peer: peer, RemoteID: remoteID, QuestionID: question.ID})
+	return q.AddQuestionMessage(ctx, sqlc.AddQuestionMessageParams{ChannelID: m.channelID, Peer: peer, RemoteID: remoteID, QuestionID: question.ID})
 }
 
 func (m *Manager) renderFrozen(ctx context.Context, r sqlc.ListPendingOutboxMessagesRow) (channel.Part, error) {

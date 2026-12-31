@@ -130,7 +130,7 @@ func TestUserBackgroundRecoverySkipsOtherBotLoading(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, bot := range []string{"bot", "other"} {
-		if err := r.service.SubmitMessage(t.Context(), bot, "telegram:7", bot+"-pending", Message{Content: "recover"}); err != nil {
+		if err := testSubmitMessage(t.Context(), r.service, bot, "telegram:7", bot+"-pending", Message{Content: "recover"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -325,7 +325,7 @@ func TestUserMaintenanceConfirmationOrdersWebReceiptCreation(t *testing.T) {
 		t.Fatalf("pre-lease receipt: %+v", sub)
 	}
 	// Then channel input remains durable and both accepted inputs resume on release.
-	if err := r.service.SubmitMessage(t.Context(), "bot", "telegram:7", "paused-channel", Message{Content: "channel"}); err != nil {
+	if err := testSubmitMessage(t.Context(), r.service, "bot", "telegram:7", "paused-channel", Message{Content: "channel"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.service.ReleaseMaintenance(t.Context()); err != nil {
@@ -351,7 +351,7 @@ func TestUserReconcilerShutdownJoinsColdBotWorker(t *testing.T) {
 	if err := r.service.AcquireMaintenance(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.service.SubmitMessage(t.Context(), "bot", "telegram:7", "shutdown-pending", Message{Content: "recover later"}); err != nil {
+	if err := testSubmitMessage(t.Context(), r.service, "bot", "telegram:7", "shutdown-pending", Message{Content: "recover later"}); err != nil {
 		t.Fatal(err)
 	}
 	entered, release := holdBotMCP(t, r)

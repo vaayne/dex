@@ -20,6 +20,7 @@ import (
 )
 
 type inbound interface {
+	PinChannel(context.Context, string, string, *session.ChannelContext) error
 	Receive(ctx context.Context, peer, source string, msg session.Message) error
 	ReceivedSource(ctx context.Context, source string) (bool, error)
 	CommandReceived(ctx context.Context, source string) (bool, error)
@@ -34,17 +35,17 @@ type Bot struct {
 	client   *client
 	q        *sqlc.Queries
 	channels inbound
-	uploads  *upload.Store
+	uploads  upload.ForBot
 }
 
 // New connects a saved account to the shared channel manager. The bot uses q
 // only for wechat_runtime; the manager owns channel command receipts.
-func New(cfg Config, options Options, q *sqlc.Queries, channels inbound, uploads *upload.Store) *Bot {
+func New(cfg Config, options Options, q *sqlc.Queries, channels inbound, uploads upload.ForBot) *Bot {
 	return &Bot{cfg: cfg, client: newClient(options), q: q, channels: channels, uploads: uploads}
 }
 
 func (b *Bot) state(ctx context.Context) (sqlc.WechatRuntime, error) {
-	state, err := b.q.GetWechatRuntime(ctx, sqlc.GetWechatRuntimeParams{BotID: b.cfg.BotID, Owner: b.cfg.Owner})
+	state, err := b.q.GetWechatRuntime(ctx, sqlc.GetWechatRuntimeParams{ChannelID: b.cfg.ChannelID, Owner: b.cfg.Owner})
 	if errors.Is(err, sql.ErrNoRows) {
 		return state, fmt.Errorf("WeChat runtime invariant: saved account has no runtime row: %w", err)
 	}
@@ -66,7 +67,7 @@ func (b *Bot) call(ctx context.Context, endpoint string, body map[string]any, re
 	}
 	err = b.client.call(ctx, b.cfg.BaseURL, b.cfg.Token, http.MethodPost, endpoint, body, result, timeout)
 	if errors.Is(err, ErrSessionExpired) {
-		saveErr := b.q.SetWechatPause(ctx, sqlc.SetWechatPauseParams{BotID: b.cfg.BotID, Owner: b.cfg.Owner, PauseUntil: time.Now().Add(time.Hour).UnixMilli()})
+		saveErr := b.q.SetWechatPause(ctx, sqlc.SetWechatPauseParams{ChannelID: b.cfg.ChannelID, Owner: b.cfg.Owner, PauseUntil: time.Now().Add(time.Hour).UnixMilli()})
 		b.report("needs_login", "Scan again to restore WeChat. API calls pause for one hour.")
 		return errors.Join(err, saveErr)
 	}
@@ -121,7 +122,7 @@ func (b *Bot) Run(ctx context.Context) error {
 			}
 		}
 		if err == nil && batch.Cursor != "" {
-			err = b.q.SetWechatCursor(ctx, sqlc.SetWechatCursorParams{BotID: b.cfg.BotID, Owner: b.cfg.Owner, Cursor: batch.Cursor})
+			err = b.q.SetWechatCursor(ctx, sqlc.SetWechatCursorParams{ChannelID: b.cfg.ChannelID, Owner: b.cfg.Owner, Cursor: batch.Cursor})
 		}
 		if ctx.Err() != nil {
 			return nil
@@ -156,15 +157,21 @@ func (b *Bot) receive(ctx context.Context, msg message) error {
 		slog.Warn("wechat: rejected a message without its source ID")
 		return nil
 	}
-	// Commit the reply credential before Receive can enqueue work or wake the durable sender.
-	if msg.Context != "" {
-		if err := b.q.SetWechatContext(ctx, sqlc.SetWechatContextParams{BotID: b.cfg.BotID, Owner: b.cfg.Owner, ContextToken: msg.Context, MessageID: fmt.Sprintf("%020d", msg.ID)}); err != nil {
-			return err
-		}
-	}
 	source := "wechat:" + b.cfg.BotID + ":" + strconv.FormatUint(msg.ID, 10)
 	peer := "wechat:" + b.cfg.Owner
 	actor := session.ChannelContext{AccountID: b.cfg.BotID, SenderID: b.cfg.Owner}
+	if err := b.channels.PinChannel(ctx, peer, source, &actor); err != nil {
+		if errors.Is(err, session.ErrChannelUnauthorized) {
+			return nil
+		}
+		return err
+	}
+	// Commit the reply credential before Receive can enqueue work or wake the durable sender.
+	if msg.Context != "" {
+		if err := b.q.SetWechatContext(ctx, sqlc.SetWechatContextParams{ChannelID: b.cfg.ChannelID, Owner: b.cfg.Owner, ContextToken: msg.Context, MessageID: fmt.Sprintf("%020d", msg.ID)}); err != nil {
+			return err
+		}
+	}
 	if received, err := b.channels.ReceivedSource(ctx, source); err != nil {
 		return err
 	} else if received {
@@ -182,12 +189,13 @@ func (b *Bot) receive(ctx context.Context, msg message) error {
 			return b.channels.Receive(ctx, peer, source, session.Message{Content: itemText(item), ChannelContext: actor})
 		}
 	}
-	input, err := b.convert(ctx, msg.Items)
+	uploads := b.uploads(actor.UploadBot)
+	input, err := b.convert(ctx, msg.Items, uploads)
 	stored := false
 	defer func() {
 		if !stored {
 			for _, attachment := range input.Attachments {
-				if err := b.uploads.Remove(attachment.ID); err != nil {
+				if err := uploads.Remove(attachment.ID); err != nil {
 					slog.Warn("wechat: upload cleanup failed", "err", err)
 				}
 			}

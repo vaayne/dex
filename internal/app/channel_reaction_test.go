@@ -6,6 +6,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/vaayne/dex/internal/api"
 )
 
 type reactionCall struct{ message, status string }
@@ -188,7 +190,7 @@ func TestUserTelegramStatusRespectsPrivateOff(t *testing.T) {
 	f := newFakeTelegram(t)
 	data := t.TempDir()
 	d := startTelegram(t, f, data, 42)
-	d.must(t, http.MethodPut, "/api/bots/default/channels/telegram", map[string]any{"token": "", "allowedUsers": []int64{42}, "options": map[string]any{"reactions": false}}, nil)
+	d.must(t, http.MethodPut, d.channel(t, "default", "telegram")+"/telegram", map[string]any{"token": "", "allowedUsers": []int64{42}, "options": map[string]any{"reactions": false}}, nil)
 	f.message(1, 42, 42, "private off")
 	_ = f.next(t)
 	waitTelegramQueueAck(t, controlWriteDB(t, data), 1, "not_attempted")
@@ -203,17 +205,16 @@ func TestUserFeishuStatusPreservesExplicitOffAcrossSettingsReload(t *testing.T) 
 	f.reactGate = gate
 	d := startFeishu(t, f, data)
 	pairFeishu(t, d, f)
-	path := "/api/bots/default/channels/feishu"
+	resource := d.channel(t, "default", "feishu")
+	path := resource + "/feishu"
 	d.must(t, http.MethodPut, path, map[string]any{"appId": "app", "appSecret": "", "brand": "feishu", "reactions": false}, nil)
 	// When the same credentials are saved again without the option, then reloaded.
 	d.must(t, http.MethodPut, path, map[string]any{"appId": "app", "appSecret": "", "brand": "feishu"}, nil)
 	d.stop()
 	d = startFeishu(t, f, data)
-	var saved struct {
-		Reactions *bool `json:"reactions"`
-	}
-	d.must(t, http.MethodGet, path, nil, &saved)
-	if saved.Reactions == nil || *saved.Reactions {
+	var saved api.ChannelResource
+	d.must(t, http.MethodGet, resource, nil, &saved)
+	if saved.Feishu == nil || saved.Feishu.Reactions == nil || *saved.Feishu.Reactions {
 		t.Fatalf("lost explicit off: %+v", saved)
 	}
 	// Then a reply still arrives without a reaction, and groups/others still cannot trigger them.

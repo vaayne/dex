@@ -44,15 +44,16 @@ func TestUserMainQueuesIndependentSessionInput(t *testing.T) {
 	if _, err := r.service.ToolSessionSend(ctx, call, args); err == nil {
 		t.Fatal("independent work accepted steer")
 	}
+	inputs := pairedToolInputs(t, r, parent)
 	for _, input := range []struct {
 		id, source, origin string
 	}{
 		{"system", db.SourceChild, ""},
 		{"unaccepted", db.SourceUser, "unsupported:unaccepted"},
-		{"accepted", db.SourceUser, "telegram:owner"},
+		{"accepted", db.SourceUser, "telegram:7"},
 	} {
 		if _, err := r.q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
-			ID: input.id, SessionID: parent, Source: input.source, Origin: input.origin, Content: "request", Attachments: "null",
+			ID: input.id, SessionID: parent, Source: input.source, Origin: input.origin, ChannelContext: inputs[input.origin], Content: "request", Attachments: "null",
 		}); err != nil {
 			t.Fatal(err)
 		}

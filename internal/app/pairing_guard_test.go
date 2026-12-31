@@ -26,8 +26,10 @@ func TestUserPairingRetriesWhileChannelSettingsChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, stmt := range []string{
-		`INSERT INTO telegram_settings (bot_id,token,allowed_users,pairing_code,pairing_expires) VALUES ('a','123:secret','','code',9999999999)`,
-		`INSERT INTO feishu_settings (bot_id,app_id,app_secret,brand,owner_id,pairing_code,pairing_expires_at) VALUES ('a','app','secret','feishu','','code',9999999999999)`,
+		`INSERT INTO sessions (id,bot_id,channel_key,created_at) VALUES (1,'a','main',1)`,
+		`INSERT INTO channels(id,platform,target_session_id) VALUES ('a','telegram',1),('fs','feishu',1)`,
+		`INSERT INTO telegram_settings (channel_id,token,allowed_users,pairing_code,pairing_expires) VALUES ('a','123:secret','','code',9999999999)`,
+		`INSERT INTO feishu_settings (channel_id,app_id,app_secret,brand,owner_id,pairing_code,pairing_expires_at) VALUES ('fs','app','secret','feishu','','code',9999999999999)`,
 	} {
 		if _, err = conn.ExecContext(ctx, stmt); err != nil {
 			t.Fatal(err)
@@ -50,7 +52,7 @@ func TestUserPairingRetriesWhileChannelSettingsChange(t *testing.T) {
 		telegramResult <- err
 	}()
 	go func() {
-		_, err := fs.Pair(ctx, "a", "owner", "code")
+		_, err := fs.Pair(ctx, "fs", "owner", "code")
 		feishuResult <- err
 	}()
 	timeout := time.After(10 * time.Second)

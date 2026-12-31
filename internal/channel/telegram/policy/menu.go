@@ -22,7 +22,7 @@ func (p *Policy) liveOwnerSession(ctx context.Context, peer string, identity ses
 	if err := p.RequirePairedChannel(ctx, p.q, peer, identity); err != nil {
 		return session.Session{}, err
 	}
-	return p.sessions.Main(ctx, p.botID)
+	return p.sessions.ChannelCommandTarget(ctx, p.channelID, peer, identity)
 }
 
 // RunCommand resolves the target once. A revoked actor or stale button gets no reply.
@@ -42,7 +42,7 @@ func (p *Policy) RunCommand(ctx context.Context, c sqlc.ChannelCommand, runShare
 	if rest, ok := strings.CutPrefix(c.Command, "/answer "); ok {
 		return p.runAnswerCommand(ctx, c, rest, identity)
 	}
-	if err := validateTelegramControl(ctx, p.q, c.SourceKey, p.botID, target.ID); err != nil {
+	if err := validateTelegramControl(ctx, p.q, c.SourceKey, p.channelID, target.ID); err != nil {
 		if errors.Is(err, ErrTelegramUnauthorized) {
 			return "", false, nil
 		}
@@ -63,6 +63,19 @@ func (p *Policy) RunCommand(ctx context.Context, c sqlc.ChannelCommand, runShare
 	return answer, true, err
 }
 
+// Do not show a previous binding's Web question after a round trip.
+func (p *Policy) currentQuestion(ctx context.Context, target session.Session, peer string, identity session.ChannelContext) (sqlc.Question, error) {
+	q, err := p.q.GetCurrentQuestion(ctx, target.ID)
+	if err != nil {
+		return q, err
+	}
+	q, _, err = p.sessions.QuestionAnswerableFromChannel(ctx, p.q, p.channelID, peer, identity, q.ID)
+	if errors.Is(err, session.ErrQuestionClosed) {
+		return q, sql.ErrNoRows
+	}
+	return q, err
+}
+
 func (p *Policy) telegramCommand(ctx context.Context, c sqlc.ChannelCommand, target session.Session, identity session.ChannelContext) (string, bool, error) {
 	switch c.Command {
 	case "/menu", "/help":
@@ -74,7 +87,7 @@ func (p *Policy) telegramCommand(ctx context.Context, c sqlc.ChannelCommand, tar
 	case "/settings":
 		return "Change Telegram preferences on the Channels page in Dex.", true, nil
 	case "/sessions", "/workflows":
-		children, err := p.sessions.DirectChildren(ctx, p.botID, target)
+		children, err := p.sessions.DirectChildren(ctx, target.BotID, target)
 		if err != nil {
 			return "", true, err
 		}
@@ -88,7 +101,7 @@ func (p *Policy) telegramCommand(ctx context.Context, c sqlc.ChannelCommand, tar
 		}
 		return text.String(), true, nil
 	case "/question":
-		question, err := p.q.GetCurrentQuestion(ctx, target.ID)
+		question, err := p.currentQuestion(ctx, target, c.Peer, identity)
 		if errors.Is(err, sql.ErrNoRows) {
 			return "No open question in this conversation.", true, nil
 		}
@@ -104,7 +117,7 @@ func (p *Policy) telegramCommand(ctx context.Context, c sqlc.ChannelCommand, tar
 	if rest, ok := strings.CutPrefix(c.Command, "/run "); ok {
 		id, message, _ := strings.Cut(strings.TrimSpace(rest), " ")
 		// Keep the turn key of existing commands so they cannot queue a second turn after upgrade.
-		err := p.sessions.ResumeChildFromSource(ctx, p.botID, target, c.Peer, c.SourceKey, "telegram-workflow:"+c.SourceKey, id, message, identity)
+		err := p.sessions.ResumeChildFromSource(ctx, p.channelID, target, c.Peer, c.SourceKey, "telegram-workflow:"+c.SourceKey, id, message, identity)
 		if errors.Is(err, ErrTelegramUnauthorized) || errors.Is(err, session.ErrChannelUnauthorized) || errors.Is(err, session.ErrNotFound) {
 			return "This saved child is not available to this sender in the current conversation.", true, nil
 		}
@@ -126,14 +139,14 @@ func (p *Policy) runAnswerCommand(ctx context.Context, c sqlc.ChannelCommand, re
 		if err != nil {
 			return "", false, err
 		}
-		if err := validateTelegramControl(ctx, p.q, c.SourceKey, p.botID, stored.SessionID); err != nil {
+		if err := validateTelegramControl(ctx, p.q, c.SourceKey, p.channelID, stored.SessionID); err != nil {
 			if errors.Is(err, ErrTelegramUnauthorized) {
 				return "", false, nil
 			}
 			return "", false, err
 		}
 	}
-	question, _, err := p.sessions.QuestionAnswerableFromChannel(ctx, p.q, p.botID, c.Peer, identity, id)
+	question, _, err := p.sessions.QuestionAnswerableFromChannel(ctx, p.q, p.channelID, c.Peer, identity, id)
 	if errors.Is(err, ErrTelegramUnauthorized) || errors.Is(err, session.ErrChannelUnauthorized) {
 		return "", false, nil
 	}
@@ -157,7 +170,7 @@ func (p *Policy) runAnswerCommand(ctx context.Context, c sqlc.ChannelCommand, re
 	if index < 0 {
 		return "Invalid question choice.", true, nil
 	}
-	err = p.sessions.SubmitMessage(ctx, p.botID, c.Peer, c.SourceKey, session.Message{Content: options[index], AnswersQuestion: id, QuestionOnly: true, ChannelContext: identity})
+	err = p.sessions.SubmitMessage(ctx, p.channelID, c.Peer, c.SourceKey, session.Message{Content: options[index], AnswersQuestion: id, QuestionOnly: true, ChannelContext: identity})
 	if errors.Is(err, ErrTelegramUnauthorized) || errors.Is(err, session.ErrChannelUnauthorized) {
 		return "", false, nil
 	}
@@ -172,22 +185,22 @@ func (p *Policy) DecorateCommandReply(ctx context.Context, c sqlc.ChannelCommand
 	if err := json.Unmarshal([]byte(c.ChannelContext), &identity); err != nil {
 		return err
 	}
-	actions, err := p.menuActions(ctx, c.Command, target)
+	actions, err := p.menuActions(ctx, c, target, identity)
 	if err != nil {
 		return err
 	}
 	return p.addButtons(ctx, part, c.SourceKey, c.Peer, identity, target, actions)
 }
 
-func (p *Policy) menuActions(ctx context.Context, command string, target session.Session) ([]menuAction, error) {
+func (p *Policy) menuActions(ctx context.Context, c sqlc.ChannelCommand, target session.Session, identity session.ChannelContext) ([]menuAction, error) {
 	actions := []menuAction{}
-	switch command {
+	switch c.Command {
 	case "/menu", "/help":
 		for _, item := range []struct{ text, command string }{{"Status", "/status"}, {"Settings", "/settings"}, {"Sessions", "/sessions"}, {"Workflows", "/workflows"}, {"Question", "/question"}, {"Stop", "/stop"}, {"Clear context", "/clear"}} {
 			actions = append(actions, menuAction{item.text, item.command, strconv.FormatInt(target.ID, 10)})
 		}
 	case "/sessions", "/workflows":
-		children, err := p.sessions.DirectChildren(ctx, p.botID, target)
+		children, err := p.sessions.DirectChildren(ctx, target.BotID, target)
 		if err != nil {
 			return nil, err
 		}
@@ -195,7 +208,7 @@ func (p *Policy) menuActions(ctx context.Context, command string, target session
 			actions = append(actions, menuAction{"Resume " + child.Title, "/run " + child.ID, child.ID})
 		}
 	case "/question":
-		question, err := p.q.GetCurrentQuestion(ctx, target.ID)
+		question, err := p.currentQuestion(ctx, target, c.Peer, identity)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
 		}
@@ -223,6 +236,14 @@ func questionActions(question sqlc.Question) ([]menuAction, error) {
 }
 
 func (p *Policy) addButtons(ctx context.Context, part *channel.Part, source, peer string, identity session.ChannelContext, target session.Session, actions []menuAction) error {
+	binding, err := identity.Binding(ctx, p.q, p.channelID, peer)
+	if err != nil {
+		return err
+	}
+	// A Bot Main can forward a child's question. A Project can answer only its own.
+	if binding.IsProject != 0 && target.ID != binding.TargetSessionID {
+		return ErrTelegramUnauthorized
+	}
 	if len(actions) == 0 || part.Rich == nil {
 		return nil
 	}
@@ -236,7 +257,7 @@ func (p *Policy) addButtons(ctx context.Context, part *channel.Part, source, pee
 	}
 	for ordinal, action := range actions {
 		id := uuid.NewV7().String()
-		if err := p.q.CreateTelegramCallback(ctx, sqlc.CreateTelegramCallbackParams{ID: id, BotID: p.botID, SourceID: source, Ordinal: int64(ordinal), Peer: peer, ChannelContext: string(encoded), SessionID: target.ID, ExecutionID: target.ExecutionID, ContextRevision: revision, Label: action.text, ObjectID: action.object, Action: action.action, ExpiresAt: time.Now().Add(15 * time.Minute).UnixMilli()}); err != nil {
+		if err := p.q.CreateTelegramCallback(ctx, sqlc.CreateTelegramCallbackParams{ID: id, ChannelID: p.channelID, SourceID: source, Ordinal: int64(ordinal), Peer: peer, ChannelContext: string(encoded), SessionID: target.ID, ExecutionID: target.ExecutionID, ContextRevision: revision, Label: action.text, ObjectID: action.object, Action: action.action, ExpiresAt: time.Now().Add(15 * time.Minute).UnixMilli()}); err != nil {
 			return err
 		}
 		stored, err := p.q.GetTelegramCallbackSlot(ctx, sqlc.GetTelegramCallbackSlotParams{SourceID: source, Ordinal: int64(ordinal)})
@@ -271,10 +292,17 @@ func (p *Policy) ClaimTelegramCallback(ctx context.Context, id, peer, remote str
 	if err := json.Unmarshal([]byte(row.ChannelContext), &original); err != nil {
 		return false, err
 	}
-	if !telegramCallbackObject(row) || row.BotID != p.botID || row.Peer != peer || row.MessageID != remote || remote == "" || row.ConsumedAt.Valid || row.ExpiresAt <= time.Now().UnixMilli() || original.AccountID != identity.AccountID || original.SenderID != identity.SenderID {
+	if err := original.CheckBinding(ctx, q, p.channelID, peer); errors.Is(err, session.ErrChannelUnauthorized) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	identity.UploadBot = original.UploadBot
+	identity.ChannelID, identity.BindingVersion, identity.TargetID = original.ChannelID, original.BindingVersion, original.TargetID
+	if !telegramCallbackObject(row) || row.ChannelID != p.channelID || row.Peer != peer || row.MessageID != remote || remote == "" || row.ConsumedAt.Valid || row.ExpiresAt <= time.Now().UnixMilli() || original.AccountID != identity.AccountID || original.SenderID != identity.SenderID {
 		return false, nil
 	}
-	allowed, err := telegramInputAllowed(ctx, q, p.botID, peer, identity)
+	allowed, err := telegramInputAllowed(ctx, q, p.channelID, peer, identity)
 	if err != nil {
 		return false, err
 	}
@@ -292,7 +320,7 @@ func (p *Policy) ClaimTelegramCallback(ctx context.Context, id, peer, remote str
 	if err != nil {
 		return false, err
 	}
-	allowedSession, err := callbackSessionAllowed(ctx, q, p.botID, row.Action, conv)
+	allowedSession, err := callbackSessionAllowed(ctx, q, p.channelID, row.Action, conv)
 	if err != nil {
 		return false, err
 	}
@@ -308,7 +336,7 @@ func (p *Policy) ClaimTelegramCallback(ctx context.Context, id, peer, remote str
 		return false, err
 	}
 	source := callbackSourcePrefix + id
-	if err := q.CreateChannelCommand(ctx, sqlc.CreateChannelCommandParams{BotID: p.botID, SourceKey: source, Peer: peer, ChannelKey: conv.ChannelKey, Command: row.Action, ChannelContext: string(encoded), ReceivedAt: session.ChannelReceiptAt(ctx)}); err != nil {
+	if err := q.CreateChannelCommand(ctx, sqlc.CreateChannelCommandParams{ChannelID: p.channelID, SourceKey: source, Peer: peer, ChannelKey: conv.ChannelKey, Command: row.Action, ChannelContext: string(encoded), ReceivedAt: session.ChannelReceiptAt(ctx)}); err != nil {
 		return false, err
 	}
 	if err := tx.Commit(); err != nil {

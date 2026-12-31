@@ -65,7 +65,18 @@ func TestUserLocalWorkspaceServesUIAndFiles(t *testing.T) {
 	if err != nil || got.Status != http.StatusOK || !bytes.Equal(got.Body, data) {
 		t.Fatalf("download upload: status %d, body %q, error %v", got.Status, got.Body, err)
 	}
-	fetchLocal(t, bridge, http.MethodDelete, "/api/bots/"+bot+"/channels/telegram", nil, "", http.StatusOK)
+	bodyJSON, err := json.Marshal(map[string]any{"platform": "telegram", "target": map[string]string{"type": "bot", "id": bot}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	created := fetchLocal(t, bridge, http.MethodPost, "/api/channels", bodyJSON, "application/json", http.StatusCreated)
+	var channel struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(created.Body, &channel); err != nil {
+		t.Fatal(err)
+	}
+	fetchLocal(t, bridge, http.MethodDelete, "/api/channels/"+channel.ID+"/telegram", nil, "", http.StatusOK)
 }
 
 func TestUserEditsLocalWorkspaceAndReceivesEvents(t *testing.T) {

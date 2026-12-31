@@ -24,7 +24,7 @@ func (p *Policy) SpeechInput(ctx context.Context, source string) (*session.Messa
 	if err != nil {
 		return nil, false, err
 	}
-	if row.BotID != p.botID || row.State == "discarded" {
+	if row.ChannelID != p.channelID || row.State == "discarded" {
 		return nil, true, nil
 	}
 	if row.InputJson == "{}" {
@@ -46,7 +46,7 @@ func (p *Policy) Transcribe(ctx context.Context, peer, source string, msg sessio
 		if marshalErr != nil {
 			return msg, marshalErr
 		}
-		n, createErr := p.q.CreateTelegramEffect(ctx, sqlc.CreateTelegramEffectParams{OperationKey: key, BotID: p.botID, AccountID: msg.ChannelContext.AccountID, SenderID: msg.ChannelContext.SenderID, Peer: peer, SourceKey: source, Kind: "stt", InputJson: string(input), CreatedAt: time.Now().UnixMilli()})
+		n, createErr := p.q.CreateTelegramEffect(ctx, sqlc.CreateTelegramEffectParams{OperationKey: key, ChannelID: p.channelID, AccountID: msg.ChannelContext.AccountID, SenderID: msg.ChannelContext.SenderID, Peer: peer, SourceKey: source, Kind: "stt", InputJson: string(input), CreatedAt: time.Now().UnixMilli()})
 		if createErr != nil {
 			return msg, createErr
 		}
@@ -58,7 +58,7 @@ func (p *Policy) Transcribe(ctx context.Context, peer, source string, msg sessio
 	if err != nil {
 		return msg, err
 	}
-	if row.BotID != p.botID || row.State == "discarded" {
+	if row.ChannelID != p.channelID || row.State == "discarded" {
 		return msg, errors.New("speech input is no longer authorized")
 	}
 	// The stored effect, or an earlier verified webhook row, is the durable receipt.
@@ -170,10 +170,10 @@ func (p *Policy) FinishSpeechInput(ctx context.Context, source string, album boo
 	if err != nil {
 		return err
 	}
-	if effect.BotID != p.botID || effect.InputJson == "{}" {
+	if effect.ChannelID != p.channelID || effect.InputJson == "{}" {
 		return nil
 	}
-	receipt, err := p.sessions.LookupSource(ctx, p.botID, source)
+	receipt, err := p.sessions.LookupSource(ctx, p.channelID, source)
 	if err != nil {
 		return err
 	}
@@ -183,13 +183,13 @@ func (p *Policy) FinishSpeechInput(ctx context.Context, source string, album boo
 	return p.q.ClearTelegramEffectInput(ctx, "stt:"+source)
 }
 
-func (p *Policy) cleanupSpeechInputs(ctx context.Context, store *upload.Store) error {
-	rows, err := p.q.ListDiscardedTelegramEffectInputs(ctx, p.botID)
+func (p *Policy) cleanupSpeechInputs(ctx context.Context, store upload.ForBot) error {
+	rows, err := p.q.ListDiscardedTelegramEffectInputs(ctx, p.channelID)
 	if err != nil {
 		return err
 	}
 	for _, row := range rows {
-		receipt, err := p.sessions.LookupSource(ctx, p.botID, row.SourceKey)
+		receipt, err := p.sessions.LookupSource(ctx, p.channelID, row.SourceKey)
 		if err != nil {
 			return err
 		}
@@ -199,7 +199,7 @@ func (p *Policy) cleanupSpeechInputs(ctx context.Context, store *upload.Store) e
 				return err
 			}
 			for _, file := range msg.Attachments {
-				if err := store.Remove(file.ID); err != nil && !errors.Is(err, upload.ErrNotFound) {
+				if err := store(msg.ChannelContext.UploadBot).Remove(file.ID); err != nil && !errors.Is(err, upload.ErrNotFound) {
 					return fmt.Errorf("release speech upload: %w", err)
 				}
 			}

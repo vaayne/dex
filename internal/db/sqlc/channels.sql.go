@@ -25,31 +25,31 @@ func (q *Queries) CompleteChannelCommand(ctx context.Context, arg CompleteChanne
 }
 
 const countChannelPending = `-- name: CountChannelPending :one
-SELECT count(*) FROM submissions s JOIN sessions c ON c.id = s.session_id
-WHERE s.status = 'pending' AND c.bot_id = ?1 AND s.origin = ?2
+SELECT count(*) FROM submissions s
+WHERE s.status = 'pending' AND s.channel_context ->> 'channelId' = ?1 AND s.origin = ?2
 `
 
 type CountChannelPendingParams struct {
-	BotID string `json:"bot_id"`
-	Peer  string `json:"peer"`
+	ChannelID string `json:"channel_id"`
+	Peer      string `json:"peer"`
 }
 
 func (q *Queries) CountChannelPending(ctx context.Context, arg CountChannelPendingParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countChannelPending, arg.BotID, arg.Peer)
+	row := q.db.QueryRowContext(ctx, countChannelPending, arg.ChannelID, arg.Peer)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
 }
 
 const createChannelCommand = `-- name: CreateChannelCommand :exec
-INSERT INTO channel_commands (bot_id, source_key, peer, channel_key, command, channel_context, received_at)
+INSERT INTO channel_commands (channel_id, source_key, peer, channel_key, command, channel_context, received_at)
 VALUES (?1, ?2, ?3, ?4, ?5, coalesce(nullif(CAST(?6 AS TEXT), ''), '{}'),
     coalesce(nullif(CAST(?7 AS INTEGER), 0), CAST(unixepoch('subsec') * 1000 AS INTEGER)))
 ON CONFLICT DO NOTHING
 `
 
 type CreateChannelCommandParams struct {
-	BotID          string `json:"bot_id"`
+	ChannelID      string `json:"channel_id"`
 	SourceKey      string `json:"source_key"`
 	Peer           string `json:"peer"`
 	ChannelKey     string `json:"channel_key"`
@@ -61,7 +61,7 @@ type CreateChannelCommandParams struct {
 // Zero received_at means the command was received when this statement writes it.
 func (q *Queries) CreateChannelCommand(ctx context.Context, arg CreateChannelCommandParams) error {
 	_, err := q.db.ExecContext(ctx, createChannelCommand,
-		arg.BotID,
+		arg.ChannelID,
 		arg.SourceKey,
 		arg.Peer,
 		arg.ChannelKey,
@@ -73,14 +73,14 @@ func (q *Queries) CreateChannelCommand(ctx context.Context, arg CreateChannelCom
 }
 
 const createFeedbackCommand = `-- name: CreateFeedbackCommand :exec
-INSERT INTO channel_commands (bot_id, source_key, peer, channel_key, command, channel_context, completed, answer, received_at)
+INSERT INTO channel_commands (channel_id, source_key, peer, channel_key, command, channel_context, completed, answer, received_at)
 VALUES (?1, ?2, ?3, 'main', '/feedback', ?4, 1, ?5,
     coalesce(nullif(CAST(?6 AS INTEGER), 0), CAST(unixepoch('subsec') * 1000 AS INTEGER)))
 ON CONFLICT DO NOTHING
 `
 
 type CreateFeedbackCommandParams struct {
-	BotID          string `json:"bot_id"`
+	ChannelID      string `json:"channel_id"`
 	SourceKey      string `json:"source_key"`
 	Peer           string `json:"peer"`
 	ChannelContext string `json:"channel_context"`
@@ -91,7 +91,7 @@ type CreateFeedbackCommandParams struct {
 // The existing command receipt is the outbox. Store the reply atomically with its source key.
 func (q *Queries) CreateFeedbackCommand(ctx context.Context, arg CreateFeedbackCommandParams) error {
 	_, err := q.db.ExecContext(ctx, createFeedbackCommand,
-		arg.BotID,
+		arg.ChannelID,
 		arg.SourceKey,
 		arg.Peer,
 		arg.ChannelContext,
@@ -102,7 +102,7 @@ func (q *Queries) CreateFeedbackCommand(ctx context.Context, arg CreateFeedbackC
 }
 
 const feishuCredentialOwner = `-- name: FeishuCredentialOwner :one
-SELECT a.id, a.name FROM bots a JOIN feishu_settings s ON s.bot_id = a.id WHERE s.app_id = ?
+SELECT s.channel_id AS id, CAST(coalesce(a.name,'Channel') AS TEXT) AS name FROM feishu_settings s LEFT JOIN channel_destinations a ON s.channel_id = a.id AND a.platform='feishu' WHERE s.app_id = ?
 `
 
 type FeishuCredentialOwnerRow struct {
@@ -118,14 +118,14 @@ func (q *Queries) FeishuCredentialOwner(ctx context.Context, appID string) (Feis
 }
 
 const getChannelCommand = `-- name: GetChannelCommand :one
-SELECT bot_id, source_key, peer, channel_key, command, answer, completed, delivered_at, channel_context, received_at FROM channel_commands WHERE source_key = ?
+SELECT channel_id, source_key, peer, channel_key, command, answer, completed, delivered_at, channel_context, received_at FROM channel_commands WHERE source_key = ?
 `
 
 func (q *Queries) GetChannelCommand(ctx context.Context, sourceKey string) (ChannelCommand, error) {
 	row := q.db.QueryRowContext(ctx, getChannelCommand, sourceKey)
 	var i ChannelCommand
 	err := row.Scan(
-		&i.BotID,
+		&i.ChannelID,
 		&i.SourceKey,
 		&i.Peer,
 		&i.ChannelKey,
@@ -225,20 +225,20 @@ func (q *Queries) ListBotActivity(ctx context.Context) ([]ListBotActivityRow, er
 }
 
 const listChannelCommandReplies = `-- name: ListChannelCommandReplies :many
-SELECT c.bot_id, c.source_key, c.peer, c.channel_key, c.command, c.answer, c.completed, c.delivered_at, c.channel_context, c.received_at FROM channel_commands c
+SELECT c.channel_id, c.source_key, c.peer, c.channel_key, c.command, c.answer, c.completed, c.delivered_at, c.channel_context, c.received_at FROM channel_commands c
 WHERE c.completed = 1 AND c.delivered_at IS NULL
-AND c.bot_id = ?1 AND c.peer LIKE ?2 || '%'
+AND c.channel_id = ?1 AND c.peer LIKE ?2 || '%'
 AND NOT EXISTS (SELECT 1 FROM outbox_messages o WHERE o.id = c.source_key)
 ORDER BY c.rowid
 `
 
 type ListChannelCommandRepliesParams struct {
-	BotID  string         `json:"bot_id"`
-	Prefix sql.NullString `json:"prefix"`
+	ChannelID string         `json:"channel_id"`
+	Prefix    sql.NullString `json:"prefix"`
 }
 
 func (q *Queries) ListChannelCommandReplies(ctx context.Context, arg ListChannelCommandRepliesParams) ([]ChannelCommand, error) {
-	rows, err := q.db.QueryContext(ctx, listChannelCommandReplies, arg.BotID, arg.Prefix)
+	rows, err := q.db.QueryContext(ctx, listChannelCommandReplies, arg.ChannelID, arg.Prefix)
 	if err != nil {
 		return nil, err
 	}
@@ -247,7 +247,7 @@ func (q *Queries) ListChannelCommandReplies(ctx context.Context, arg ListChannel
 	for rows.Next() {
 		var i ChannelCommand
 		if err := rows.Scan(
-			&i.BotID,
+			&i.ChannelID,
 			&i.SourceKey,
 			&i.Peer,
 			&i.ChannelKey,
@@ -272,11 +272,11 @@ func (q *Queries) ListChannelCommandReplies(ctx context.Context, arg ListChannel
 }
 
 const listChannelCommands = `-- name: ListChannelCommands :many
-SELECT bot_id, source_key, peer, channel_key, command, answer, completed, delivered_at, channel_context, received_at FROM channel_commands WHERE bot_id = ? AND completed = 0 AND delivered_at IS NULL
+SELECT channel_id, source_key, peer, channel_key, command, answer, completed, delivered_at, channel_context, received_at FROM channel_commands WHERE channel_id = ? AND completed = 0 AND delivered_at IS NULL
 `
 
-func (q *Queries) ListChannelCommands(ctx context.Context, botID string) ([]ChannelCommand, error) {
-	rows, err := q.db.QueryContext(ctx, listChannelCommands, botID)
+func (q *Queries) ListChannelCommands(ctx context.Context, channelID string) ([]ChannelCommand, error) {
+	rows, err := q.db.QueryContext(ctx, listChannelCommands, channelID)
 	if err != nil {
 		return nil, err
 	}
@@ -285,7 +285,7 @@ func (q *Queries) ListChannelCommands(ctx context.Context, botID string) ([]Chan
 	for rows.Next() {
 		var i ChannelCommand
 		if err := rows.Scan(
-			&i.BotID,
+			&i.ChannelID,
 			&i.SourceKey,
 			&i.Peer,
 			&i.ChannelKey,
@@ -340,14 +340,14 @@ func (q *Queries) SaveChannelCommandAnswer(ctx context.Context, arg SaveChannelC
 }
 
 const telegramCredentialOwner = `-- name: TelegramCredentialOwner :one
-SELECT a.id, a.name FROM bots a JOIN telegram_settings s ON s.bot_id = a.id
-WHERE substr(s.token, 1, instr(s.token, ':') - 1) = ?1 AND s.bot_id != ?2
-ORDER BY a.id LIMIT 1
+SELECT s.channel_id AS id, CAST(coalesce(a.name,'Channel') AS TEXT) AS name FROM telegram_settings s LEFT JOIN channel_destinations a ON s.channel_id = a.id AND a.platform='telegram'
+WHERE substr(s.token, 1, instr(s.token, ':') - 1) = ?1 AND s.channel_id != ?2
+ORDER BY s.channel_id LIMIT 1
 `
 
 type TelegramCredentialOwnerParams struct {
-	Account string `json:"account"`
-	BotID   string `json:"bot_id"`
+	Account   string `json:"account"`
+	ChannelID string `json:"channel_id"`
 }
 
 type TelegramCredentialOwnerRow struct {
@@ -356,14 +356,14 @@ type TelegramCredentialOwnerRow struct {
 }
 
 func (q *Queries) TelegramCredentialOwner(ctx context.Context, arg TelegramCredentialOwnerParams) (TelegramCredentialOwnerRow, error) {
-	row := q.db.QueryRowContext(ctx, telegramCredentialOwner, arg.Account, arg.BotID)
+	row := q.db.QueryRowContext(ctx, telegramCredentialOwner, arg.Account, arg.ChannelID)
 	var i TelegramCredentialOwnerRow
 	err := row.Scan(&i.ID, &i.Name)
 	return i, err
 }
 
 const wechatCredentialOwner = `-- name: WechatCredentialOwner :one
-SELECT a.id, a.name FROM bots a JOIN wechat_settings s ON s.bot_id = a.id WHERE s.wechat_bot_id = ?
+SELECT s.channel_id AS id, CAST(coalesce(a.name,'Channel') AS TEXT) AS name FROM wechat_settings s LEFT JOIN channel_destinations a ON s.channel_id = a.id AND a.platform='wechat' WHERE s.wechat_bot_id = ?
 `
 
 type WechatCredentialOwnerRow struct {

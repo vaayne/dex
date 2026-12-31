@@ -1,5 +1,4 @@
-import type { Channels as Settings } from "../api/generated/types.gen";
-import { useBotId } from "../lib/bot-scope";
+import type { Wechat as Settings } from "../api/generated/types.gen";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { WechatLogin } from "../api/generated/types.gen";
@@ -14,7 +13,7 @@ import { Failure, Spinner } from "./feedback";
 import { Field, Input } from "./form";
 import { Facts, Mono, Note, Panel, Section } from "./page";
 import { Confirm } from "./confirm";
-import { ChannelState, HowToUse, Notifications, Steps, TurnOff } from "./channel-kit";
+import { useChannelId, ChannelState, HowToUse, Notifications, Steps, TurnOff } from "./channel-kit";
 
 const loginText: Record<WechatLogin["status"], string> = {
   wait: "Scan this QR code with WeChat on your phone.",
@@ -28,12 +27,12 @@ const loginText: Record<WechatLogin["status"], string> = {
 };
 
 export function WechatChannel({ settings }: { settings: Settings }) {
-  const botId = useBotId();
-  const account = settings.wechat;
+  const channelId = useChannelId();
+  const account = settings;
   const [login, setLogin] = useState<WechatLogin>();
   const [code, setCode] = useState("");
   const [off, setOff] = useState(false);
-  const start = useMutation({ ...beginWechatLoginMutation({ path: { botId } }), onSuccess: setLogin });
+  const start = useMutation({ ...beginWechatLoginMutation({ path: { channelId } }), onSuccess: setLogin });
 
   const poll = useMutation({
     ...pollWechatLoginMutation(),
@@ -45,7 +44,7 @@ export function WechatChannel({ settings }: { settings: Settings }) {
   });
 
   const deletion = useMutation({
-    ...deleteWechatMutation({ path: { botId } }),
+    ...deleteWechatMutation({ path: { channelId } }),
     onSuccess: async () => {
       setOff(false);
       setLogin(undefined);
@@ -60,11 +59,11 @@ export function WechatChannel({ settings }: { settings: Settings }) {
     if (!login?.active || login.status === "need_verifycode" || pending) return;
 
     const timer = window.setTimeout(() => {
-      pollLogin({ path: { botId, loginId: login.id }, body: {} });
+      pollLogin({ path: { channelId, loginId: login.id }, body: {} });
     }, 1000);
 
     return () => window.clearTimeout(timer);
-  }, [botId, login, pending, pollLogin]);
+  }, [channelId, login, pending, pollLogin]);
 
   const scan = (
     <Button
@@ -73,7 +72,7 @@ export function WechatChannel({ settings }: { settings: Settings }) {
       disabled={start.isPending || pending}
       onClick={() => {
         poll.reset();
-        start.mutate({ path: { botId } });
+        start.mutate({ path: { channelId } });
       }}
     >
       {start.isPending ? "Getting QR code…" : account.enabled ? "Scan again" : "Connect WeChat"}
@@ -129,7 +128,7 @@ export function WechatChannel({ settings }: { settings: Settings }) {
 
                   if (!/^[0-9]{1,16}$/.test(code) || pending) return;
 
-                  pollLogin({ path: { botId, loginId: login.id }, body: { verifyCode: code } });
+                  pollLogin({ path: { channelId, loginId: login.id }, body: { verifyCode: code } });
                   setCode("");
                 }}
               >
@@ -181,7 +180,7 @@ export function WechatChannel({ settings }: { settings: Settings }) {
           description="dex stops the bot and forgets its credentials. Past sessions remain available. Scan again to reconnect."
           confirmLabel="Turn off"
           onCancel={() => setOff(false)}
-          onConfirm={() => deletion.mutate({ path: { botId } })}
+          onConfirm={() => deletion.mutate({ path: { channelId } })}
           pending={deletion.isPending}
           error={deletion.error}
         />

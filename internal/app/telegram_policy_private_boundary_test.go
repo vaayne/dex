@@ -56,12 +56,19 @@ func TestUserCannotReachMainThroughNonPrivateTelegramPeer(t *testing.T) {
 			t.Fatalf("Session accepted non-private peer %q: %v", peer, err)
 		}
 	}
-	// An input with a private peer but a revoked actor must also leave Main absent.
-	if _, err := q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{BotID: "bot", Token: "123:synthetic", AllowedUsers: "43"}); err != nil {
+	// A configured Channel has a Main, but a revoked actor cannot submit to it.
+	target, err := service.Main(ctx, "bot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = q.CreateChannel(ctx, sqlc.CreateChannelParams{ID: "bot", Platform: "telegram", TargetSessionID: target.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{ChannelID: "bot", Token: "123:synthetic", AllowedUsers: "43"}); err != nil {
 		t.Fatal(err)
 	}
 	const source = "telegram:123:revoked"
-	err = manager.Receive(ctx, "telegram:42", source, session.Message{Content: "revoked input", ChannelContext: session.ChannelContext{AccountID: "123", SenderID: "42"}})
+	err = manager.Receive(ctx, "telegram:42", source, session.Message{Content: "revoked input", ChannelContext: session.ChannelContext{BindingVersion: 1, ChannelID: "bot", TargetID: target.ID, AccountID: "123", SenderID: "42"}})
 	if !errors.Is(err, telegrampolicy.ErrTelegramUnauthorized) {
 		t.Fatalf("revoked input did not get the authorization error: %v", err)
 	}
@@ -76,7 +83,7 @@ func TestUserCannotReachMainThroughNonPrivateTelegramPeer(t *testing.T) {
 	if err := conn.QueryRowContext(ctx, "SELECT count(*) FROM sessions").Scan(&sessions); err != nil {
 		t.Fatal(err)
 	}
-	if commands != 0 || sessions != 0 {
+	if commands != 0 || sessions != 1 {
 		t.Fatalf("private command side effects preceded rejection: commands=%d sessions=%d", commands, sessions)
 	}
 }

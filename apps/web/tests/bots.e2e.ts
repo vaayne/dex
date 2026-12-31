@@ -10,6 +10,7 @@ import {
   createBotSession,
   deleteTelegram,
   getMainSession,
+  createChannel,
   listBots,
   sendMessage,
   setTelegram,
@@ -102,10 +103,18 @@ test("TestUserSeesOnlyNamesAndAvatarsInPhoneBotsList", async ({ app, browser, sc
 
   const gate = await mkdtemp(join(tmpdir(), "dex-bots-activity-"));
 
+  const { data: setup } = await createChannel({
+    client,
+    body: { platform: "telegram", target: { type: "bot", id: path.botId } },
+    throwOnError: true,
+  });
+
+  const telegram = { channelId: setup.id };
+
   try {
     await setTelegram({
       client,
-      path,
+      path: telegram,
       body: { token: "457:channelFixture", allowedUsers: [42] },
       throwOnError: true,
     });
@@ -175,7 +184,7 @@ test("TestUserSeesOnlyNamesAndAvatarsInPhoneBotsList", async ({ app, browser, sc
     await expect(row).toContainText("1 running channel");
   } finally {
     await rmdir(gate).catch(() => undefined);
-    await deleteTelegram({ client, path, throwOnError: true });
+    await deleteTelegram({ client, path: telegram, throwOnError: true });
   }
 });
 

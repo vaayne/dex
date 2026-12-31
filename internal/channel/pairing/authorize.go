@@ -11,8 +11,8 @@ import (
 var ErrNotPaired = errors.New("channel is not paired")
 
 // RequirePairedChannel checks that the account and peer have a current binding.
-func RequirePairedChannel(ctx context.Context, q *sqlc.Queries, botID, peer, accountID string) error {
-	paired, err := q.ChannelPaired(ctx, sqlc.ChannelPairedParams{BotID: botID, Peer: peer, AccountID: accountID})
+func RequirePairedChannel(ctx context.Context, q *sqlc.Queries, channelID, peer, accountID string) error {
+	paired, err := q.ChannelPaired(ctx, sqlc.ChannelPairedParams{ChannelID: channelID, Peer: peer, AccountID: accountID})
 	if err == nil && !paired {
 		return ErrNotPaired
 	}

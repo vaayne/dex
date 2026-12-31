@@ -77,7 +77,7 @@ func TestUserManagesChannelsOnlyThroughOwnerReview(t *testing.T) {
 	bot := d.createCoder(t)
 	base := "/api/bots/" + bot.ID
 	setTelegram := func(users ...int64) {
-		d.must(t, http.MethodPut, base+"/channels/telegram", map[string]any{"token": fakeToken, "allowedUsers": users}, nil)
+		d.must(t, http.MethodPut, d.channel(t, base, "telegram")+"/telegram", map[string]any{"token": fakeToken, "allowedUsers": users}, nil)
 	}
 	setTelegram(42, 43)
 	session := d.newSession(t).ID
@@ -160,6 +160,21 @@ func TestUserManagesChannelsOnlyThroughOwnerReview(t *testing.T) {
 		t.Fatalf("did not clear primary: %s", got)
 	}
 
+	// Returning the account cannot revive a change requested for an older binding.
+	beforeMove := channelApprovalPath(t, request(bot.ID, "disconnect", "telegram"))
+	var home struct {
+		ID int64 `json:"id"`
+	}
+	d.must(t, http.MethodGet, base+"/sessions/main", nil, &home)
+	switchChannel(t, d, d.channel(t, base, "telegram"), d.mainSession(t), 204)
+	if got := read("channel_pairing", bot.ID); !strings.Contains(got, `"telegram":false`) {
+		t.Fatal(got)
+	}
+	if got := read("channel_pairing", "default"); !strings.Contains(got, `"telegram":true`) {
+		t.Fatal(got)
+	}
+	switchChannel(t, d, d.channel(t, base, "telegram"), home.ID, 204)
+	reviewChannelChange(t, d, owner, http.MethodPost, beforeMove, "", http.StatusConflict)
 	// A revoked target cannot be selected, even when another peer is added later.
 	removed := channelApprovalPath(t, request(bot.ID, "set_notification_target", target.ID))
 	reused := channelApprovalPath(t, request(bot.ID, "set_notification_target", target.ID))
@@ -178,7 +193,7 @@ func TestUserManagesChannelsOnlyThroughOwnerReview(t *testing.T) {
 
 	// A replacement token for the same account also invalidates the approval.
 	staleToken := channelApprovalPath(t, request(bot.ID, "disconnect", "telegram"))
-	d.must(t, http.MethodPut, base+"/channels/telegram", map[string]any{"token": "123:replacement", "allowedUsers": []int64{44}}, nil)
+	d.must(t, http.MethodPut, d.channel(t, base, "telegram")+"/telegram", map[string]any{"token": "123:replacement", "allowedUsers": []int64{44}}, nil)
 	reviewChannelChange(t, d, owner, http.MethodPost, staleToken, "", http.StatusConflict)
 	if got := read("channel_pairing", bot.ID); !strings.Contains(got, `"telegram":true`) {
 		t.Fatalf("a stale approval disconnected the replacement: %q", got)
@@ -186,16 +201,16 @@ func TestUserManagesChannelsOnlyThroughOwnerReview(t *testing.T) {
 	setTelegram(44)
 
 	// Owner approval changes pairing without resetting the saved webhook.
-	hook := "/hooks/channels/telegram/" + bot.ID
+	hook := d.hook(t, bot.ID, "telegram")
 	const hookSecret = "owner-review-webhook"
-	d.must(t, http.MethodPut, base+"/channels/telegram", map[string]any{
+	d.must(t, http.MethodPut, d.channel(t, base, "telegram")+"/telegram", map[string]any{
 		"token": "", "allowedUsers": []int64{44}, "transport": "webhook",
 		"webhook": map[string]string{"url": "https://hooks.example.test" + hook, "secretToken": hookSecret},
 	}, nil)
 	f.nextEvent(t, "setWebhook")
 	revoke := channelApprovalPath(t, request(bot.ID, "revoke_pairing", "telegram"))
 	// Delivery backoff changes runtime state without changing pairing authority.
-	if _, err := sessionDB(t, d).ExecContext(t.Context(), `UPDATE telegram_settings SET retry_at = retry_at + 1 WHERE bot_id = ?`, bot.ID); err != nil {
+	if _, err := sessionDB(t, d).ExecContext(t.Context(), `UPDATE telegram_settings SET retry_at = retry_at + 1 WHERE channel_id IN (SELECT id FROM channel_destinations WHERE bot_id=?)`, bot.ID); err != nil {
 		t.Fatal(err)
 	}
 	reviewChannelChange(t, d, owner, http.MethodPost, revoke, "", http.StatusOK)
@@ -208,7 +223,7 @@ func TestUserManagesChannelsOnlyThroughOwnerReview(t *testing.T) {
 	var pairing struct {
 		URL string `json:"url"`
 	}
-	d.must(t, http.MethodPost, base+"/channels/telegram/pairing", nil, &pairing)
+	d.must(t, http.MethodPost, d.channel(t, base, "telegram")+"/telegram/pairing", nil, &pairing)
 	_, code, ok := strings.Cut(pairing.URL, "?start=")
 	if !ok || code == "" || strings.Contains(read("channel_pairing", bot.ID), code) {
 		t.Fatal("the pairing secret must only appear in the secure settings response")
@@ -257,9 +272,9 @@ func TestUserRevokesFeishuPairingWithoutReplacingCredentials(t *testing.T) {
 	path := channelApprovalPath(t, answer)
 	reviewChannelChange(t, d, d.srv.Client(), http.MethodPost, path, "", http.StatusOK)
 	// Then the app stays connected to settings, and the secure form can issue a new code without a new secret.
-	var config feishu.Feishu
-	base := "/api/bots/default/channels/feishu"
-	d.must(t, http.MethodGet, base, nil, &config)
+
+	base := d.channel(t, "default", "feishu") + "/feishu"
+	config := d.feishuView(t, base)
 	if !config.Enabled || config.Paired {
 		t.Fatalf("Feishu settings after revocation: %+v", config)
 	}
@@ -287,7 +302,7 @@ func TestUserCannotApproveFeishuChangeAfterReplacement(t *testing.T) {
 	d.setModel(t, "echo")
 	pairFeishu(t, d, f)
 	session := d.newSession(t).ID
-	const base = "/api/bots/default/channels/feishu"
+	base := d.channel(t, "default", "feishu") + "/feishu"
 	request := func(operation string) string {
 		return channelApprovalPath(t, taskTool(t, d, session, "channel_request_change", map[string]string{"operation": operation, "target": "feishu"}))
 	}
@@ -304,8 +319,7 @@ func TestUserCannotApproveFeishuChangeAfterReplacement(t *testing.T) {
 		})
 	}
 	assertReplacement := func() {
-		var view feishu.Feishu
-		d.must(t, http.MethodGet, base, nil, &view)
+		view := d.feishuView(t, base)
 		if view.AppID != "replacement-app" || !view.Paired {
 			t.Fatalf("replacement binding was changed: %+v", view)
 		}
@@ -337,7 +351,7 @@ func TestUserCannotApproveWechatDisconnectAfterReplacement(t *testing.T) {
 	d := startWechat(t, f, t.TempDir())
 	connectWechat(t, d)
 	session := d.newSession(t).ID
-	const base = "/api/bots/default/channels"
+	base := d.channel(t, "default", "wechat")
 	request := func() string {
 		return channelApprovalPath(t, taskTool(t, d, session, "channel_request_change", map[string]string{"operation": "disconnect", "target": "wechat"}))
 	}
@@ -426,4 +440,13 @@ func TestUserChannelToolsRequireOwnerInputInTheCallingSession(t *testing.T) {
 	if got := taskTool(t, d, id, "channel_status", map[string]string{}); !strings.Contains(got, `"telegram":"running"`) {
 		t.Fatalf("direct Owner turn in child: %q", got)
 	}
+}
+
+func (d *dex) feishuView(t *testing.T, path string) feishu.Feishu {
+	t.Helper()
+	var resource struct {
+		Feishu feishu.Feishu `json:"feishu"`
+	}
+	d.must(t, "GET", strings.TrimSuffix(path, "/feishu"), nil, &resource)
+	return resource.Feishu
 }

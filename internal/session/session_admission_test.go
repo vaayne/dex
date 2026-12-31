@@ -189,7 +189,7 @@ func TestUserCannotSwitchRunnerDuringFirstAdmission(t *testing.T) {
 	r := startNative(t, "echo", func(p runner.Provider) runner.Provider { gate.Provider = p; return gate })
 	release := sync.OnceFunc(func() { close(gate.release) })
 	defer release()
-	if err := r.service.AcceptMessage(t.Context(), "bot", "telegram:7", "first-on-old-runner", Message{Content: "one answer"}); err != nil {
+	if err := testAcceptMessage(t.Context(), r.service, "telegram:7", "first-on-old-runner", Message{Content: "one answer"}); err != nil {
 		t.Fatal(err)
 	}
 	id, err := r.q.GetSubmissionBySource(t.Context(), sql.NullString{String: "first-on-old-runner", Valid: true})
@@ -228,7 +228,7 @@ func TestUserInputRetriesAfterStalledRunnerOpen(t *testing.T) {
 	defer close(gate.release)
 	r.service.admissionTimeout = time.Second
 	const key = "stalled-open"
-	if err := r.service.AcceptMessage(t.Context(), "bot", "telegram:7", key, Message{Content: "retry me"}); err != nil {
+	if err := testAcceptMessage(t.Context(), r.service, "telegram:7", key, Message{Content: "retry me"}); err != nil {
 		t.Fatal(err)
 	}
 	id, err := r.q.GetSubmissionBySource(t.Context(), sql.NullString{String: key, Valid: true})

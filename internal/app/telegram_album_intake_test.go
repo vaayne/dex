@@ -10,16 +10,16 @@ const albumWebhookSecret = "album-intake-hook-secret"
 
 func enableAlbumWebhook(t *testing.T, d *dex, f *fakeTelegram) {
 	t.Helper()
-	d.must(t, http.MethodPut, "/api/bots/default/channels/telegram", map[string]any{
+	d.must(t, http.MethodPut, d.channel(t, "default", "telegram")+"/telegram", map[string]any{
 		"allowedUsers": []int64{42}, "transport": "webhook",
-		"webhook": map[string]string{"url": "https://hooks.example.test" + telegramHook, "secretToken": albumWebhookSecret},
+		"webhook": map[string]string{"url": "https://hooks.example.test" + d.hook(t, "default", "telegram"), "secretToken": albumWebhookSecret},
 	}, nil)
 	f.nextEvent(t, "setWebhook")
 }
 
 func postAlbumMember(t *testing.T, d *dex, update map[string]any) {
 	t.Helper()
-	postChannelHook(t, d, telegramHook, hookJSON(t, update),
+	postChannelHook(t, d, d.hook(t, "default", "telegram"), hookJSON(t, update),
 		map[string]string{"X-Telegram-Bot-Api-Secret-Token": albumWebhookSecret}, http.StatusOK)
 }
 

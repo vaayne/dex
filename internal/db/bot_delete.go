@@ -72,7 +72,7 @@ func CheckDeleteBot(ctx context.Context, q *sqlc.Queries, id string) error {
 }
 
 // WriteActiveChannel serializes a channel setting write with deletion.
-func WriteActiveChannel(ctx context.Context, conn *sql.DB, botID string, write func(*sqlc.Queries) error) error {
+func WriteActiveChannel(ctx context.Context, conn *sql.DB, channelID, platform string, write func(*sqlc.Queries) error) error {
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -82,7 +82,9 @@ func WriteActiveChannel(ctx context.Context, conn *sql.DB, botID string, write f
 	if err := q.LockBotWriter(ctx); err != nil {
 		return err
 	}
-	if err := RequireBotExists(ctx, q, botID); err != nil {
+	if _, err := ChannelTarget(ctx, q, channelID, platform); errors.Is(err, ErrChannelTarget) {
+		return ErrBotMissing
+	} else if err != nil {
 		return err
 	}
 	if err := write(q); err != nil {
@@ -91,10 +93,10 @@ func WriteActiveChannel(ctx context.Context, conn *sql.DB, botID string, write f
 	return tx.Commit()
 }
 
-func CanStartChannel(ctx context.Context, q *sqlc.Queries, botID string) bool {
-	err := RequireBotExists(context.WithoutCancel(ctx), q, botID)
-	if err != nil && !errors.Is(err, ErrBotMissing) {
-		slog.WarnContext(ctx, "check bot before starting channel", "bot", botID, "err", err)
+func CanStartChannel(ctx context.Context, q *sqlc.Queries, channelID, platform string) bool {
+	_, err := ChannelTarget(context.WithoutCancel(ctx), q, channelID, platform)
+	if err != nil && !errors.Is(err, ErrChannelTarget) {
+		slog.WarnContext(ctx, "check destination before starting channel", "channel", channelID, "err", err)
 	}
 	return err == nil
 }
@@ -109,6 +111,7 @@ type DeletedBot struct {
 	BotID            string
 	Name             string
 	LegacyVaultFiles []string
+	Channels         []sqlc.ListBotChannelsRow
 }
 
 func collectDeleteRows[T any](ctx context.Context, conn *sql.Tx, query string, args ...any) ([]T, error) {
@@ -183,7 +186,11 @@ func DeleteBotData(ctx context.Context, tx *sql.Tx, opts DeleteBotOptions) (Dele
 	); err != nil {
 		return d, err
 	}
-	if err := removeBotVaultEntries(ctx, tx, q, d); err != nil {
+	d.Channels, err = q.ListBotChannels(ctx, id)
+	if err != nil {
+		return d, err
+	}
+	if err := removeBotVaultEntries(ctx, tx, d); err != nil {
 		return d, err
 	}
 	if err := removeBotRecords(ctx, tx, id); err != nil {
@@ -226,13 +233,10 @@ func dismissBotQuestions(ctx context.Context, tx *sql.Tx, opts DeleteBotOptions)
 	return err
 }
 
-func removeBotVaultEntries(ctx context.Context, tx *sql.Tx, q *sqlc.Queries, d DeletedBot) error {
-	tg, err := q.GetTelegramSettings(ctx, d.BotID)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM vault_entries WHERE kind = 'credential' AND owner = ''
-		AND name = ?1 AND instr(?1, '::vault:') > 0 AND NOT EXISTS (SELECT 1 FROM telegram_manager WHERE credential_ref = ?1)`, tg.Token); err != nil {
+func removeBotVaultEntries(ctx context.Context, tx *sql.Tx, d DeletedBot) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM vault_entries WHERE kind='credential' AND owner=''
+ AND name IN (SELECT token FROM telegram_settings WHERE channel_id IN (SELECT id FROM channels WHERE platform='telegram' AND target_session_id IN `+botSessions+`))
+ AND instr(name,'::vault:')>0 AND NOT EXISTS (SELECT 1 FROM telegram_manager WHERE credential_ref=vault_entries.name)`, d.BotID); err != nil {
 		return err
 	}
 	for _, file := range d.LegacyVaultFiles[1:] {
@@ -256,20 +260,11 @@ func removeBotVaultEntries(ctx context.Context, tx *sql.Tx, q *sqlc.Queries, d D
 
 func removeBotRecords(ctx context.Context, tx *sql.Tx, id string) error {
 	if err := execDeleteStatements(ctx, tx, id,
-		`DELETE FROM wechat_runtime WHERE (bot_id, owner) IN (SELECT wechat_bot_id, owner FROM wechat_settings WHERE bot_id = ?1)`,
-		`DELETE FROM telegram_settings WHERE bot_id = ?1`,
-		`DELETE FROM feishu_settings WHERE bot_id = ?1`,
-		`DELETE FROM wechat_settings WHERE bot_id = ?1`,
-		`DELETE FROM telegram_managed_setups WHERE bot_id = ?1`,
-		`DELETE FROM telegram_album_members WHERE bot_id = ?1`,
-		`DELETE FROM telegram_effects WHERE bot_id = ?1`,
-		`DELETE FROM telegram_callbacks WHERE bot_id = ?1`,
-		`DELETE FROM channel_webhook_queue WHERE bot_id = ?1`,
-		`DELETE FROM channel_commands WHERE bot_id = ?1`,
-		`DELETE FROM question_messages WHERE bot_id = ?1 OR question_id IN (SELECT id FROM questions WHERE session_id IN `+botSessions+`)`,
+		`DELETE FROM channels WHERE target_session_id IN `+botSessions,
+		`DELETE FROM question_messages WHERE question_id IN (SELECT id FROM questions WHERE session_id IN `+botSessions+`)`,
 		`DELETE FROM questions WHERE session_id IN `+botSessions,
-		`DELETE FROM outbox_files WHERE bot_id = ?1`,
-		`DELETE FROM outbox_messages WHERE bot_id = ?1 OR session_id IN `+botSessions+` OR source_submission_id IN `+botSubmissions,
+		`DELETE FROM outbox_files WHERE submission_id IN `+botSubmissions,
+		`DELETE FROM outbox_messages WHERE session_id IN `+botSessions+` OR source_submission_id IN `+botSubmissions,
 		`DELETE FROM monitors WHERE bot_id = ?1 OR session_id IN `+botSessions+` OR source_submission_id IN `+botSubmissions+` OR root_request_id IN `+botSubmissions,
 		`DELETE FROM cli_attempts WHERE submission_id IN `+botSubmissions,
 		`DELETE FROM cli_bindings WHERE session_id IN `+botSessions,

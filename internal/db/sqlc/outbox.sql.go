@@ -79,9 +79,9 @@ func (q *Queries) CountOutboxFileSnapshots(ctx context.Context, submissionID sql
 }
 
 const createNotificationFile = `-- name: CreateNotificationFile :exec
-INSERT INTO outbox_messages (id, event_id, bot_id, session_id, source_submission_id,
+INSERT INTO outbox_messages (id, event_id, bot_id, channel_id, session_id, source_submission_id,
     kind, peer, channel_context, body, created_at, deliver_after)
-SELECT 'file:' || o.id, 'file:' || o.event_id, o.bot_id, o.session_id, o.source_submission_id,
+SELECT 'file:' || o.id, 'file:' || o.event_id, o.bot_id, o.channel_id, o.session_id, o.source_submission_id,
     'file', o.peer, o.channel_context, ?1, o.created_at, o.deliver_after
 FROM outbox_messages o WHERE o.id = ?2 AND o.status = 'pending'
 `
@@ -199,7 +199,7 @@ func (q *Queries) GetOutboxFile(ctx context.Context, outboxID sql.NullString) (G
 }
 
 const getOutboxMessage = `-- name: GetOutboxMessage :one
-SELECT id, event_id, bot_id, session_id, source_submission_id, kind, peer, channel, target, channel_context, topic_key, body, reason, rendered_message, remote_ids, status, retry_at, attempts, error, created_at, delivered_at, deliver_after FROM outbox_messages WHERE id = ?
+SELECT id, event_id, bot_id, channel_id, session_id, source_submission_id, kind, peer, channel, target, channel_context, topic_key, body, reason, rendered_message, remote_ids, status, retry_at, attempts, error, created_at, delivered_at, deliver_after FROM outbox_messages WHERE id = ?
 `
 
 func (q *Queries) GetOutboxMessage(ctx context.Context, id string) (OutboxMessage, error) {
@@ -209,6 +209,7 @@ func (q *Queries) GetOutboxMessage(ctx context.Context, id string) (OutboxMessag
 		&i.ID,
 		&i.EventID,
 		&i.BotID,
+		&i.ChannelID,
 		&i.SessionID,
 		&i.SourceSubmissionID,
 		&i.Kind,
@@ -296,10 +297,10 @@ func (q *Queries) InsertNotificationFileSnapshot(ctx context.Context, arg Insert
 
 const insertOutboxMessage = `-- name: InsertOutboxMessage :execrows
 INSERT INTO outbox_messages (
-    id, event_id, bot_id, session_id, source_submission_id,
+    id, event_id, bot_id, channel_id, session_id, source_submission_id,
     kind, peer, channel_context, topic_key, body, reason, status, created_at, delivered_at, rendered_message, deliver_after
 ) VALUES (
-    ?1, ?2, ?3, ?4, ?5,
+    ?1, ?2, (SELECT bot_id FROM sessions WHERE id=?3), ?4, ?3, ?5,
     ?6, ?7, coalesce(nullif(CAST(?8 AS TEXT), ''), '{}'),
     ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16
 )
@@ -309,8 +310,8 @@ ON CONFLICT (event_id, channel, target) DO NOTHING
 type InsertOutboxMessageParams struct {
 	ID                 string         `json:"id"`
 	EventID            string         `json:"event_id"`
-	BotID              string         `json:"bot_id"`
 	SessionID          int64          `json:"session_id"`
+	ChannelID          string         `json:"channel_id"`
 	SourceSubmissionID sql.NullString `json:"source_submission_id"`
 	Kind               string         `json:"kind"`
 	Peer               string         `json:"peer"`
@@ -329,8 +330,8 @@ func (q *Queries) InsertOutboxMessage(ctx context.Context, arg InsertOutboxMessa
 	result, err := q.db.ExecContext(ctx, insertOutboxMessage,
 		arg.ID,
 		arg.EventID,
-		arg.BotID,
 		arg.SessionID,
+		arg.ChannelID,
 		arg.SourceSubmissionID,
 		arg.Kind,
 		arg.Peer,
@@ -352,10 +353,10 @@ func (q *Queries) InsertOutboxMessage(ctx context.Context, arg InsertOutboxMessa
 
 const insertStoppedOutboxForSession = `-- name: InsertStoppedOutboxForSession :exec
 INSERT INTO outbox_messages (
-    id, event_id, bot_id, session_id, source_submission_id,
+    id, event_id, bot_id, channel_id, session_id, source_submission_id,
     kind, peer, channel_context, reason, status, created_at
 )
-SELECT s.id, 'reply:' || ?1 || ':' || s.id, ?1, s.session_id, s.id,
+SELECT s.id, 'reply:' || (s.channel_context ->> 'channelId') || ':' || s.id, ?1, s.channel_context ->> 'channelId', s.session_id, s.id,
     'reply', s.origin, s.channel_context, 'stopped', 'pending', ?2
 FROM submissions s
 WHERE s.session_id = ?3 AND s.status = 'pending' AND s.source = 'user'
@@ -379,18 +380,17 @@ const listPendingOutboxMessages = `-- name: ListPendingOutboxMessages :many
 SELECT o.id, o.session_id, o.source_submission_id, o.kind, o.peer, o.channel_context,
        o.reason, o.created_at, o.rendered_message, o.attempts, o.retry_at, o.error
 FROM outbox_messages o
-JOIN sessions c ON c.id = o.session_id
 LEFT JOIN submissions src ON src.id = o.source_submission_id
 WHERE o.status = 'pending'
-  AND o.bot_id = ?1 AND o.channel = ?2 AND o.deliver_after <= ?3
+  AND o.channel_id = ?1 AND o.channel = ?2 AND o.deliver_after <= ?3
   AND (
       o.kind != 'reply'
       OR NOT EXISTS (
-          SELECT 1 FROM submissions p JOIN sessions pc ON pc.id = p.session_id
+          SELECT 1 FROM submissions p
           WHERE p.status = 'pending' AND p.origin = o.peer
             AND p.rowid < coalesce(src.rowid, o.rowid)
             AND p.source = 'user' AND p.channel_revoked = 0
-            AND pc.bot_id = o.bot_id
+            AND p.channel_context ->> 'channelId' = o.channel_id
             AND NOT EXISTS (
                 SELECT 1 FROM outbox_messages prior
                 WHERE prior.source_submission_id = p.id
@@ -402,9 +402,9 @@ ORDER BY (o.kind IN ('control', 'feedback')) DESC, coalesce(src.rowid, o.rowid),
 `
 
 type ListPendingOutboxMessagesParams struct {
-	BotID   string         `json:"bot_id"`
-	Channel sql.NullString `json:"channel"`
-	Now     int64          `json:"now"`
+	ChannelID string         `json:"channel_id"`
+	Channel   sql.NullString `json:"channel"`
+	Now       int64          `json:"now"`
 }
 
 type ListPendingOutboxMessagesRow struct {
@@ -426,7 +426,7 @@ type ListPendingOutboxMessagesRow struct {
 // can hold later rows for the same peer. An earlier input without a terminal reply
 // can also hold the queue before it has an Outbox row.
 func (q *Queries) ListPendingOutboxMessages(ctx context.Context, arg ListPendingOutboxMessagesParams) ([]ListPendingOutboxMessagesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listPendingOutboxMessages, arg.BotID, arg.Channel, arg.Now)
+	rows, err := q.db.QueryContext(ctx, listPendingOutboxMessages, arg.ChannelID, arg.Channel, arg.Now)
 	if err != nil {
 		return nil, err
 	}

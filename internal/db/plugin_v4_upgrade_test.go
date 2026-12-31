@@ -57,7 +57,7 @@ func TestUserKeepsEventHistoryWhenPluginPermissionsAreReset(t *testing.T) {
 	}
 
 	// When Dex upgrades, the owner must reinstall and grant tools individually.
-	if _, err := provider.Up(ctx); err != nil {
+	if _, err := provider.UpTo(ctx, 20261224140000); err != nil {
 		t.Fatal(err)
 	}
 	assertTaskBoardRows(t, conn, `SELECT name FROM plugins`)
