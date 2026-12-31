@@ -108,8 +108,8 @@ func TestUserKeepsBotSessionsAndUploadsSeparate(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if aExecution == 0 || bExecution == 0 || aExecution == bExecution {
-		t.Fatalf("expected distinct execution conversation IDs: A=%d B=%d", aExecution, bExecution)
+	if aExecution <= 0 || bExecution <= 0 || aExecution == bExecution {
+		t.Fatalf("expected positive, distinct execution conversation IDs: A=%d B=%d", aExecution, bExecution)
 	}
 	t.Logf("artifact: execution conversation IDs A=%d B=%d", aExecution, bExecution)
 	// Then snapshots and history use each stream's bot.
