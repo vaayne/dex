@@ -76,10 +76,15 @@ for all Bots. Execution IDs are globally unique and allocated in SQLite.
 `upgrade.Storage` selects one of three paths. Every path runs `db.Open` to
 apply pending Goose migrations. This includes
 `20270101000000_shared_execution_owner.sql` (durable schema v5), which checks
-Session, parent, owner, compact receipt, and foreign-key consistency,
-backfills `conversation_owners` from the old `bot_id`, rewrites
-`dex.compact.receipt` keys with the Bot namespace, and drops
-`exec_record_ids.bot_id`.
+that every non-null `sessions.execution_id` resolves to a conversation of the
+same Bot (also when native tables are otherwise empty), that all five
+`exec_record_ids` record types match their typed tables with one owner, that
+`parent.at` is visible in the parent lineage, and that `owner.taskId` belongs
+to `owner.conversationId`, plus document scopes, compact receipt keys, and
+foreign keys. Any failed check rolls back the migration transaction and leaves
+v4 IDs, `bot_id`, and old receipt keys unchanged. The migration then backfills
+`conversation_owners` from the old `bot_id`, rewrites `dex.compact.receipt`
+keys with the Bot namespace, and drops `exec_record_ids.bot_id`.
 
 - Unified database with the channel-targets migration applied (`state.unified`
   and `state.channels`, Goose `20261230162636`): `Storage` creates no backup
@@ -115,9 +120,10 @@ See [Channel upgrades](channels.md#shared-channels) for the account mapping.
 A Session has a stable business ID. Its nullable, globally unique
 `sessions.execution_id` identifies one native conversation. The
 `conversation_owners` table in `control.sqlite` maps `conversation_id` to
-`bot_id`. Derived conversations also check their verified `parent` and `owner`
-conversation links. Each `Ref` lookup checks `Ref.BotID` against this owner
-and returns `ErrNotFound` on mismatch. `exec_record_ids` has no `bot_id`
+`bot_id`. A direct `conversation_owners` row is required (`resolveOwner`
+rejects a missing row); `parent` and `owner` links are only checked to match
+that direct owner, never to supply it. Each `Ref` lookup checks `Ref.BotID`
+against this owner and returns `ErrNotFound` on mismatch. `exec_record_ids` has no `bot_id`
 column. Each conversation gets its model set, tool registry, and permissions
 from its owning Bot (see [Execution](execution.md#native-execution-boundary)).
 Compaction receipts use Bot-prefixed keys in session document scope. SQLite
@@ -129,7 +135,9 @@ the business transaction. It deletes only execution records for that Bot's
 conversation IDs (from `conversation_owners` and `sessions.execution_id`) and
 its owner-prefixed compaction receipts, then deletes its `conversation_owners`
 rows. After commit, `ForgetConversations` releases cached conversation
-dependencies and owner state for those IDs.
+dependencies and owner state for those IDs, and `DeleteLease.CommitClose` evicts
+and closes idle (`!h.active`) DexOAR handles of that Bot (`evictBot`) before
+closing its runtime extras.
 
 Business `tasks` and `submissions` track Board work and input receipts.
 Engine `exec_tasks`, `exec_submissions` and `exec_documents` track native work,

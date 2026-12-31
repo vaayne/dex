@@ -53,7 +53,8 @@ effects. A memo alone cannot make a remote write atomic with a local commit.
 `harness/durable` defines the session and transaction contracts.
 `harness/durable/storage/sqlite` implements these contracts on SQLite. Dex
 opens one shared store on `control.sqlite`; the upgrade importer opens legacy
-split stores at durable schema v4.
+split stores at durable schema v4 (`OpenUpTo` stops strictly at its target
+version).
 Use `:memory:` for a temporary SQLite index. The JSONL adapter uses this index
 for reads. It writes task and document records before a commit marker in
 `main.jsonl`. Give each directory one writer. A read-only open loads a snapshot
@@ -109,8 +110,10 @@ scheduler worker; later `Resume` calls only wake it.
 
 Bot isolation uses Dex ownership in the shared store, not separate Harness
 instances. `Options.Resolve` maps each `conversation_id` to its owning Bot
-through `conversation_owners` and verified `parent` and `owner` links. It
-returns that Bot's `Dependencies` as an immutable per-conversation snapshot:
+through its required direct `conversation_owners` row (`resolveOwner` rejects
+a missing row). `parent` and `owner` links are only checked to equal that
+direct owner, never to derive it. `Options.Resolve` then returns that Bot's
+`Dependencies` as an immutable per-conversation snapshot:
 `Models` (`modelsFor(botID, store)`, bound to that Bot and its `owned` check),
 `Registry` (the Bot's extension, MCP, skill, Vault, and memory tool registry),
 `Settings`, and `Decisions`. `Env` and `ResolveMedia` also resolve through the
@@ -129,7 +132,10 @@ before it releases the hold and calls `Resume`. A cold Bot open loads the Bot's
 `botResources`, applies its pending withdrawals and isolation, publishes its
 resources, and then calls `Resume`. `CloseBot` checks `nativeBusy` only for that
 Bot's owned conversations and closes only its loaded extensions and
-environments. It keeps the shared store and Harness open.
+environments. It keeps the shared store and Harness open. After a Bot delete
+transaction commits, `ForgetConversations` calls `ReleaseConversations` and
+`CommitClose` evicts and closes only that Bot's idle (`!h.active`) DexOAR
+handles (`pool.evictBot`).
 
 ## Decisions in Go extensions
 
@@ -677,6 +683,18 @@ as `unanswered` with reason `withdrawn` and keeps its request ID and source
 key, so a channel redelivery does not run it. It sets `delivered_at`, so the
 reply outbox sends nothing. A repeated call returns the same message. The
 withdrawal writes no `dex.withdrawn` entry, so Edit leaves no stale bubble.
+
+`Bots.StopTask` aborts only the named foreground native task and leaves queued
+input; `Bots.StopSession` cancels the session and withdraws its queued input.
+After `StopTask` aborts the task, any queued native `followUp` or `steer` items
+need a `SubmissionTypeContinue` boundary to run. If loading the Session's
+dependencies fails, `StopTask` returns an error after the abort already
+succeeded and submits no boundary. In the session layer, `applyMainStop` then
+does not call `FinishMainTurnStop`, so the `main_turn_stops` record and the
+queued inputs stay pending for retry. Retries submit `SubmissionTypeContinue`
+with the stable `stopResumePrefix` request ID so they do not duplicate the
+continuation. If dependencies stay unavailable, queued work remains pending
+and does not keep executing.
 
 `POST /api/bots/{botId}/sessions/{id}/clear` uses the Session delivery gate and a SQLite writer
 transaction to check pending input and insert `context_reset` together. The
