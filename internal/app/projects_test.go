@@ -331,6 +331,15 @@ func TestUserSwitchesProjectContext(t *testing.T) {
 	if got := taskTurn(t, d, d.mainSession(t), "pwd"); got != "bash: "+filepath.Join(data, "agents", "default", "workspace") {
 		t.Fatal(got)
 	}
+	var main sessionListItem
+	d.must(t, "GET", "/api/bots/coordinator/sessions/main", nil, &main)
+	ordinary := botSession{bots: b, bot: "coordinator", id: main.ID}
+	message := ordinary.send("instructions")
+	eventually(t, "settled ordinary input", func() (bool, any) { status, _, _ := receiptState(t, conn, message); return status == "done", status })
+	records, err := sqlc.New(conn).ListDreamInput(t.Context(), sqlc.ListDreamInputParams{BotID: "coordinator", AfterSettledAt: sql.NullInt64{Valid: true}, MaxRows: 100})
+	if err != nil || len(records) != 1 || records[0].ID != message {
+		t.Fatalf("Dream input = %v, %v, want only %s", records, err, message)
+	}
 	chats[0].send("echo alpha")
 	chats[0].watch().until(t, "return to Alpha", answered("bash: alpha"))
 }
@@ -345,7 +354,40 @@ func TestUserRunsProjectMainOnCLI(t *testing.T) {
 	var p bot.Project
 	d.must(t, "POST", "/api/projects", map[string]any{"name": "CLI", "instructions": "cli-project-marker", "workdir": bot.Workdir{RunnerID: "local", Path: dir}}, &p, 201)
 	c := botSession{bots: &bots{t: t, d: d}, bot: "coordinator", id: p.MainSessionID}
+	root := filepath.Join(d.dataDir(t), "memory")
+	writeFile(t, filepath.Join(root, "MEMORY.md"), "private-global")
+	writeFile(t, filepath.Join(root, "agents", "coordinator", "MEMORY.md"), "private-bot")
+	writeFile(t, filepath.Join(root, "agents", ".project-shared", "global.md"), "concise replies")
+	writeFile(t, filepath.Join(root, "agents", ".project-shared", "bot-coordinator.md"), "confirm assumptions")
+	writeFile(t, filepath.Join(root, "agents", "project-"+p.ID, "MEMORY.md"), "project note")
+	release := holdCLIMCP(t, dir)
 	receipt := c.send("project CLI")
+	client := connectCLIMCP(t, awaitCLIMCP(t, dir))
+	prompt := cliSystemPrompt(t, dir)
+	if strings.Contains(prompt, "private-") || !strings.Contains(prompt, "concise replies") || !strings.Contains(prompt, "confirm assumptions") || !strings.Contains(prompt, "project note") {
+		t.Fatal("incorrect CLI Project memory")
+	}
+	if got := requireCLIToolText(t, client, "memory_search", map[string]any{"query": "concise"}); got != "No matches found." {
+		t.Fatal(got)
+	}
+	if got := requireCLIToolText(t, client, "memory_search", map[string]any{"query": "concise", "scope": "global_summary"}); !strings.Contains(got, "concise replies") {
+		t.Fatal(got)
+	}
+	requireCLIToolText(t, client, "memory_write", map[string]any{"scope": "project", "path": "note.md", "content": "project only"})
+	if got := requireCLIToolText(t, client, "memory_read", map[string]any{"path": "note.md"}); got != "project only" {
+		t.Fatal(got)
+	}
+	for _, scope := range []string{"global", "bot", "bot_summary", "global_summary"} {
+		if !callCLITool(t, client, "memory_write", map[string]any{"scope": scope, "path": "SUMMARY.md", "content": "blocked"}).IsError {
+			t.Fatal(scope)
+		}
+	}
+	if !callCLITool(t, client, "memory_read", map[string]any{"scope": "global_summary", "path": "MEMORY.md"}).IsError {
+		t.Fatal("CLI read Global index")
+	}
+	if _, err := release.WriteString("release\n"); err != nil {
+		t.Fatal(err)
+	}
 	conn := sessionDB(t, d)
 	eventually(t, "settled CLI", func() (bool, any) { status, _, _ := receiptState(t, conn, receipt); return status == "done", status })
 	if got := waitTaskFile(t, filepath.Join(dir, "cli-system")); !strings.Contains(got, "cli-project-marker") {
@@ -461,6 +503,9 @@ func TestUserDelegatesTwoProjectsToOneCoder(t *testing.T) {
 	s := startBots(t)
 	s.d.setModel(t, "spawn")
 	q := sqlc.New(s.conn)
+	shared := filepath.Join(s.dir, "memory", "agents", ".project-shared")
+	writeFile(t, filepath.Join(shared, "bot-"+s.b.ID+".md"), "Coder summary")
+	writeFile(t, filepath.Join(shared, "bot-coordinator.md"), "Coordinator summary")
 	var deliveries []botSession
 	var dirs []string
 	for _, name := range []string{"Cherry", "Dex"} {
@@ -485,9 +530,14 @@ func TestUserDelegatesTwoProjectsToOneCoder(t *testing.T) {
 		if !strings.Contains(rows[1].content, "private-"+name) {
 			t.Fatal(rows[1].content)
 		}
-		parent.newChild(map[string]any{"bot": "Coder", "title": "Workdir", "message": "pwd", "provider": "faux", "modelId": "bash"})
+		parent.newChild(map[string]any{"bot": "Coder", "title": "Shared", "message": "memory"})
 		rows = waitResults(t, s.conn, parent.id, 3)
-		if got := resultBody(t, rows[2].content)["answer"]; got != "bash: "+dir {
+		if !strings.Contains(rows[2].content, "Coder summary") || strings.Contains(rows[2].content, "Coordinator summary") {
+			t.Fatal(rows[2].content)
+		}
+		parent.newChild(map[string]any{"bot": "Coder", "title": "Workdir", "message": "pwd", "provider": "faux", "modelId": "bash"})
+		rows = waitResults(t, s.conn, parent.id, 4)
+		if got := resultBody(t, rows[3].content)["answer"]; got != "bash: "+dir {
 			t.Fatalf("Coder workdir = %v", got)
 		}
 		s.d.must(t, "PUT", fmt.Sprintf("/api/bots/coordinator/sessions/%d/settings", parent.id), map[string]string{"provider": "faux", "modelId": "tool", "thinkingLevel": "off"}, nil)
@@ -532,6 +582,10 @@ func TestUserDelegatesTwoProjectsToOneCoder(t *testing.T) {
 		if _, err := q.TaskForScopedReceipt(t.Context(), old); !errors.Is(err, sql.ErrNoRows) {
 			t.Fatalf("retired result is still eligible: %v", err)
 		}
+		s.d.must(t, "PUT", fmt.Sprintf("/api/bots/%s/sessions/%d/settings", s.b.ID, delivery), map[string]string{"provider": "faux", "modelId": "memory", "thinkingLevel": "off"}, nil)
+		if got := taskTurnForBot(t, s.d, s.b.ID, delivery, "Check shared experience"); !strings.Contains(got, "Coder summary") || strings.Contains(got, "Coordinator summary") {
+			t.Fatal(got)
+		}
 		deliveries = append(deliveries, botSession{bots: s, bot: s.b.ID, id: delivery})
 		dirs = append(dirs, dir)
 	}
@@ -555,8 +609,8 @@ func TestUserDelegatesTwoProjectsToOneCoder(t *testing.T) {
 		releaseResultGate(t, dir, "work")
 	}
 	waitQuiet(t, s.conn)
-	if n := count(t, s.conn, "SELECT count(*) FROM submissions WHERE source='child'"); n != 6 {
-		t.Fatalf("expected only the six delegated results, got %d", n)
+	if n := count(t, s.conn, "SELECT count(*) FROM submissions WHERE source='child'"); n != 8 {
+		t.Fatalf("expected only the eight delegated results, got %d", n)
 	}
 }
 

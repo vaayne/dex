@@ -394,7 +394,8 @@ The catalog includes these platform tools when the native selection permits them
   and `project_update`. Writes require a direct Owner message.
 - Bots and storage: `bot_list`, `bot_get`, `bot_create`, `bot_update`,
   `secret_list`, `memory_search`, `memory_read`, `memory_write`, `memory_edit`.
-  Memory tools use the Bot's memory permissions. Reads reject images and check
+  Memory tools use the [Session and Bot scopes](bots.md#memory).
+  Reads reject images and check
   the file prefix for binary bytes before they decode text.
 - Skills: `skill_list`, `skill_read`, `skill_write`, `skill_edit`, `skill_delete`.
   Managed reads use the same text check as Memory. Managed skill lists, writes,

@@ -126,7 +126,7 @@ to empty to clear the selection.
 Open a Project through its `mainSessionId` on the Coordinator. The server
 checks the stored Project and Session before it admits user input. A Project
 uses Coordinator instructions plus Project instructions. Its memory tools
-and index use `agents/project-<id>/` in the memory repository. Project Main
+and index use `agents/project-<id>/` and the read-only [summaries](#memory). Project Main
 does not grant Bot Main permissions. Message, clear, compact, continue and
 fork requests reject a supplied `projectId`.
 
@@ -234,10 +234,28 @@ current model cannot replace an existing native answer.
 
 The memory is a git repo in the
 [Agent Memory Repo](https://github.com/AgentMemoryRepo/agentmemoryrepo) format
-at `<data dir>/memory/`. It belongs to the user, so all bots and channels
-share it.
+at `<data dir>/memory/`. Each prompt section and tool call resolves the stored
+Session by execution ID and executing Bot. A failed lookup grants no access.
+Child and Task Sessions use their own Project and executing Bot.
 
-- **Read.** The [`memory` extension](../../internal/engine/memory.go) adds
+- **Projects.** Both API and Connected OAR inject up to 4 KiB from the Project
+  index and up to 1 KiB from each read-only summary. Dex masks Vault values
+  before it truncates text at UTF-8 boundaries. The Project index uses
+  `agent-memory`. The two summaries use `memory`. No original Bot or Global
+  index enters the Project. Project facts take precedence over Bot facts,
+  then Global facts. Memory grants no authority. Project tools default to
+  the Project root. Only explicit summary scopes can read or search outside
+  it. All writes stay in the Project.
+- **Sharing.** The reserved directory `agents/.project-shared/` contains
+  `global.md` for Owner preferences and `bot-<botId>.md` for role experience.
+  Each file starts absent. All Projects can use Global and the current Bot's
+  summary. Ordinary Sessions must select `global_summary` or `bot_summary`
+  and path `SUMMARY.md` to maintain them. Legacy paths cannot access them.
+  Dex checks the complete text on writes and edits for links, credential
+  patterns and known Vault values. Dex never follows links or derives
+  summaries from indexes. Bot deletion also removes that Bot's summary.
+
+- **Ordinary reads.** The [`memory` extension](../../internal/engine/memory.go) adds
   shared `MEMORY.md` and the Bot's `agents/<botId>/MEMORY.md` to the prompt.
   API requests show up to 16,000 UTF-16 units from each index. Connected OAR
   uses the same path rules as `memory_read` and masks Vault values. Each OAR
@@ -251,9 +269,9 @@ share it.
   the engine commits edits left by a crash. Dex does not synchronize the repo.
   The source is
   `dex:<agentId>/chat/<sessionId>`, or `dex:<agentId>/dream/<dreamId>`.
-  Owner facts go in shared `MEMORY.md` and its topic files. Role experience
-  and ways of working go in `agents/<botId>/`, with its own `MEMORY.md`
-  entry point. This keeps one bot's habits out of the owner's preferences.
+  Use `scope=bot` for new ordinary notes and `scope=global` for shared facts.
+  Without scope, ordinary paths retain their original root and
+  `agents/<botId>/` selects the Bot. Explicit scopes reject conflicting paths.
 - **Dream.** The [scheduler](../../internal/scheduler/scheduler.go) runs [`dream.Dreamer`](../../internal/dream/dream.go)
   at start and then every hour. The schedule only causes a check; the
   `dreams` table decides. One Dreamer checks every bot. When a bot has a
@@ -263,6 +281,7 @@ share it.
   no dream read is 24 h old or more, the check starts a dream. A dream is a
   hidden session identified by its `dream` submission. Its system prompt holds the dream
   instructions and the privacy and language parts of the bot instructions.
+  Dream skips Project Sessions and cannot access summaries.
   Its message holds the new messages as JSON lines, in settle order, with
   local times: up to 500 messages or 100,000 bytes. A text longer than 4,000
   characters keeps its first 3,000 and last 1,000 characters and is marked as

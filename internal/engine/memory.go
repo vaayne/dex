@@ -24,21 +24,8 @@ import (
 	"github.com/vaayne/dex/internal/vault"
 )
 
-func (m *memoryRepo) owner(ctx context.Context, botID string, id int64) (string, error) {
-	if m.project != nil {
-		project, err := m.project(ctx, Ref{BotID: botID, ID: id})
-		if err != nil {
-			return "", err
-		}
-		if project != "" {
-			return "project-" + project, nil
-		}
-	}
-	return botID, nil
-}
-
 type memoryRepo struct {
-	project     func(context.Context, Ref) (string, error)
+	lookup      func(context.Context, Ref) (MemoryContext, error)
 	Dir         string
 	environment []string
 	mu          sync.Mutex
@@ -145,20 +132,18 @@ const (
 func (m *memoryRepo) Extension(botID string, cliTools CLITools, secrets vault.Snapshot) *Extension {
 	index := func(key, rel string) *durable.PromptSection {
 		return cliTools.ExposeSection(&durable.PromptSection{Key: key, Render: func(ctx context.Context, input durable.PromptInput) (*string, error) {
-			owner, err := m.owner(ctx, botID, int64(input.ConversationID))
+			access, err := m.access(ctx, botID, int64(input.ConversationID))
 			if err != nil {
 				return nil, err
 			}
-			if owner != botID {
+			if access.ProjectID != "" {
 				if key == "memory" {
-					return nil, nil
+					return m.projectSummaries(botID, secrets), nil
 				}
-				return m.loadCLIMemory(owner, "MEMORY.md", secrets)
+				return m.loadIndex("project-"+access.ProjectID, "MEMORY.md", secrets, true)
 			}
-			if _, isCLI := CLIWorkdirForTool(ctx); isCLI {
-				return m.loadCLIMemory(botID, rel, secrets)
-			}
-			return loadMemory(filepath.Join(m.Dir, filepath.FromSlash(rel)))
+			_, cli := CLIWorkdirForTool(ctx)
+			return m.loadIndex(botID, rel, secrets, cli)
 		}})
 	}
 	return &Extension{
@@ -167,7 +152,7 @@ func (m *memoryRepo) Extension(botID string, cliTools CLITools, secrets vault.Sn
 			index("memory", "MEMORY.md"),
 			index("agent-memory", path.Join("agents", botID, "MEMORY.md")),
 		},
-		Tools: m.tools(botID, cliTools),
+		Tools: m.tools(botID, cliTools, secrets),
 	}
 }
 
@@ -192,7 +177,7 @@ func memoryContextExtension(botID string, cliTools CLITools, source func(context
 	}
 }
 
-func (m *memoryRepo) loadCLIMemory(botID, rel string, secrets vault.Snapshot) (*string, error) {
+func (m *memoryRepo) loadIndex(botID, rel string, secrets vault.Snapshot, bounded bool) (*string, error) {
 	rel, err := m.confineFile(botID, rel, false)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -221,6 +206,13 @@ func (m *memoryRepo) loadCLIMemory(botID, rel string, secrets vault.Snapshot) (*
 		return nil, nil
 	}
 	text = strings.ToValidUTF8(text, "\uFFFD")
+	if !bounded {
+		units := utf16.Encode([]rune(text))
+		if len(units) > 16000 {
+			text = string(utf16.Decode(units[:16000])) + fmt.Sprintf("\n\n[MEMORY.md has %d characters. Only the first 16000 are shown. Move entries to topic files.]", len(units))
+		}
+		return new(text), nil
+	}
 	const limit = 4 << 10
 	const notice = "\n\n[Truncated to 4 KiB for CLI; use memory_read for full file.]"
 	if len(text) > limit {
@@ -236,37 +228,50 @@ type memoryToolAPI struct {
 
 func (a memoryToolAPI) Env() durableenv.ExecutionEnv { return a.env }
 
-func (m *memoryRepo) tools(botID string, cliTools CLITools) []*durable.ToolRegistration {
+func (m *memoryRepo) tools(botID string, cliTools CLITools, secrets vault.Snapshot) []*durable.ToolRegistration {
 	type searchArgs struct {
-		Query         string `json:"query"`
-		Path          string `json:"path"`
-		CaseSensitive bool   `json:"caseSensitive"`
-		MaxResults    int    `json:"maxResults"`
+		Scope         *string `json:"scope"`
+		Query         string  `json:"query"`
+		Path          string  `json:"path"`
+		CaseSensitive bool    `json:"caseSensitive"`
+		MaxResults    int     `json:"maxResults"`
 	}
-	search := NewContextTextTool("memory_search", "Search files inside dex's long-term memory folder. Searches shared memory and this bot's agents/<botId>/ files; cannot access .git, symlinks, or other bots' folders.",
+	search := NewContextTextTool("memory_search", "Search Project memory in Projects, or Global and current Bot memory elsewhere. Select summaries explicitly.",
 		map[string]any{
 			"type":                 "object",
 			"additionalProperties": false,
 			"required":             []string{"query"},
 			"properties": map[string]any{
+				"scope":         memoryScopeSchema(),
 				"query":         map[string]any{"type": "string", "minLength": 1, "description": "Text to search for."},
 				"path":          map[string]any{"type": "string", "description": "Optional memory-relative file or directory path."},
 				"caseSensitive": map[string]any{"type": "boolean", "description": "Whether matching is case-sensitive (default false)."},
 				"maxResults":    map[string]any{"type": "integer", "minimum": 1, "maximum": memorySearchMax, "description": "Maximum matching lines to return (default 50)."},
 			},
 		}, true, func(ctx context.Context, source TaskContext, args searchArgs) (string, error) {
-			botID, err := m.owner(ctx, botID, source.ConversationID)
+			access, err := m.access(ctx, botID, source.ConversationID)
 			if err != nil {
 				return "", err
 			}
-			return m.searchFiles(botID, args.Query, args.Path, args.CaseSensitive, args.MaxResults)
+			var scope string
+			if args.Scope != nil {
+				scope = *args.Scope
+				if scope == "" {
+					return "", errMemoryScope
+				}
+			}
+			target, err := access.resolve(botID, scope, args.Path, true, false)
+			if err != nil {
+				return "", err
+			}
+			return m.search(target, args.Query, args.CaseSensitive, args.MaxResults, secrets)
 		})
 	native := search.native(func(_ context.Context, api durable.ToolExecutionAPI) (TaskContext, error) {
 		return TaskContext{ConversationID: int64(api.ConversationID())}, nil
 	})
-	read := m.wrapFileTool(tools.CreateReadTool(nil), "memory_read", "Read a file inside dex's long-term memory folder using a memory-relative path such as MEMORY.md, projects/foo.md, or agents/<botId>/MEMORY.md.", botID, false, durable.ReplaySafe)
-	write := m.wrapFileTool(tools.CreateWriteTool(), "memory_write", "Write a file inside dex's long-term memory folder, creating parent directories as needed. Cannot write inside .git, symlinks, or other bots' folders.", botID, true, durable.ReplayUnsafe)
-	edit := m.wrapFileTool(tools.CreateEditTool(), "memory_edit", "Edit an existing file inside dex's long-term memory folder using exact, non-overlapping replacements.", botID, false, durable.ReplayUnsafe)
+	read := m.wrapFileTool(tools.CreateReadTool(nil), "memory_read", "Read a file inside dex's long-term memory folder using a memory-relative path such as MEMORY.md, projects/foo.md, or agents/<botId>/MEMORY.md.", botID, secrets, false, durable.ReplaySafe)
+	write := m.wrapFileTool(tools.CreateWriteTool(), "memory_write", "Write a file inside dex's long-term memory folder, creating parent directories as needed. Cannot write inside .git, symlinks, or other bots' folders.", botID, secrets, true, durable.ReplayUnsafe)
+	edit := m.wrapFileTool(tools.CreateEditTool(), "memory_edit", "Edit an existing file inside dex's long-term memory folder using exact, non-overlapping replacements.", botID, secrets, false, durable.ReplayUnsafe)
 	return []*durable.ToolRegistration{
 		cliTools.Expose(native, search, true),
 		cliTools.Expose(read, cliFileTool(read, nil), true),
@@ -275,10 +280,12 @@ func (m *memoryRepo) tools(botID string, cliTools CLITools) []*durable.ToolRegis
 	}
 }
 
-func (m *memoryRepo) wrapFileTool(base *durable.ToolRegistration, name, desc, botID string, allowCreate bool, replay durable.ToolReplay) *durable.ToolRegistration {
+func (m *memoryRepo) wrapFileTool(base *durable.ToolRegistration, name, desc, botID string, secrets vault.Snapshot, allowCreate bool, replay durable.ToolReplay) *durable.ToolRegistration {
 	schema := base.ToolSchema
 	schema.Name = name
 	schema.Description = desc
+	props, _ := schema.Parameters["properties"].(map[string]any)
+	props["scope"] = memoryScopeSchema()
 	return &durable.ToolRegistration{
 		ToolSchema: schema,
 		Replay:     replay,
@@ -287,20 +294,38 @@ func (m *memoryRepo) wrapFileTool(base *durable.ToolRegistration, name, desc, bo
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
-			botID, err := m.owner(ctx, botID, int64(api.ConversationID()))
+			access, err := m.access(ctx, botID, int64(api.ConversationID()))
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
 			rawPath, _ := args["path"].(string)
-			rel, err := m.confineFile(botID, rawPath, allowCreate)
+			scope, ok := args["scope"].(string)
+			if _, present := args["scope"]; present && (!ok || scope == "") {
+				return durable.ToolExecutionResult{}, errMemoryScope
+			}
+			target, err := access.resolve(botID, scope, rawPath, false, replay == durable.ReplayUnsafe)
+			if err != nil {
+				return durable.ToolExecutionResult{}, err
+			}
+			rel, err := confineRegularFile(m.Dir, target.rel, "memory", allowCreate)
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
 			cloned := maps.Clone(args)
+			delete(cloned, "scope")
 			cloned["path"] = rel
 			env := envnode.NewNodeExecutionEnv(envnode.ExecutionEnvOptions{Cwd: m.Dir})
 			absolute := filepath.Join(m.Dir, filepath.FromSlash(rel))
-			return base.Execute(ctx, cloned, memoryToolAPI{ToolExecutionAPI: api, env: confinedFileEnv{env, absolute}})
+			var files durableenv.ExecutionEnv = confinedFileEnv{env, absolute}
+			if target.summary {
+				if !allowCreate {
+					if _, err := m.readSummary(rel, secrets); err != nil {
+						return durable.ToolExecutionResult{}, err
+					}
+				}
+				files = summaryEnv{files, secrets}
+			}
+			return base.Execute(ctx, cloned, memoryToolAPI{ToolExecutionAPI: api, env: files})
 		},
 	}
 }
@@ -395,6 +420,9 @@ func resolveMemoryRelPath(botID, raw string, allowRoot bool) (string, error) {
 			}
 			return "", errors.New("agents path must target your own bot directory")
 		}
+		if !allowRoot && strings.EqualFold(path.Dir(clean), "agents") {
+			return "", errors.New("memory path must name a file below the scope root")
+		}
 		if !strings.EqualFold(owner, botID) {
 			return "", fmt.Errorf("access to agents/%s is forbidden for bot %s", owner, botID)
 		}
@@ -409,14 +437,11 @@ func memoryAgentOwner(rel string) (owner string, scoped bool) {
 	return owner, strings.EqualFold(first, "agents")
 }
 
-func (m *memoryRepo) searchFiles(botID, query, relPath string, caseSensitive bool, maxResults int) (string, error) {
+func (m *memoryRepo) search(target memoryTarget, query string, caseSensitive bool, maxResults int, secrets vault.Snapshot) (string, error) {
 	if query == "" {
 		return "", errors.New("query is required")
 	}
-	start, err := resolveMemoryRelPath(botID, relPath, true)
-	if err != nil {
-		return "", err
-	}
+	start := target.rel
 	maxResults = min(cmp.Or(maxResults, memorySearchDefault), memorySearchMax)
 
 	root, err := os.OpenRoot(m.Dir)
@@ -426,6 +451,18 @@ func (m *memoryRepo) searchFiles(botID, query, relPath string, caseSensitive boo
 	defer func() { _ = root.Close() }()
 
 	if start != "." {
+		for parent := path.Dir(start); parent != "."; parent = path.Dir(parent) {
+			info, err := root.Lstat(filepath.FromSlash(parent))
+			if errors.Is(err, os.ErrNotExist) {
+				return "No matches found.", nil
+			}
+			if err != nil {
+				return "", err
+			}
+			if !info.IsDir() {
+				return "", errors.New("invalid memory directory")
+			}
+		}
 		info, err := root.Lstat(filepath.FromSlash(start))
 		if _, scoped := memoryAgentOwner(start); errors.Is(err, os.ErrNotExist) && scoped {
 			return "No matches found.", nil
@@ -433,8 +470,8 @@ func (m *memoryRepo) searchFiles(botID, query, relPath string, caseSensitive boo
 		if err != nil {
 			return "", err
 		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			return "", errors.New("symlinks are not allowed in memory")
+		if info.Mode()&os.ModeSymlink != 0 || target.summary && !info.Mode().IsRegular() {
+			return "", errors.New("invalid memory search target")
 		}
 	}
 
@@ -454,7 +491,7 @@ func (m *memoryRepo) searchFiles(botID, query, relPath string, caseSensitive boo
 			}
 			return nil
 		}
-		if owner, scoped := memoryAgentOwner(rel); scoped && owner != "" && !strings.EqualFold(owner, botID) {
+		if owner, scoped := memoryAgentOwner(rel); scoped && !target.summary && (target.global || owner != "" && !strings.EqualFold(owner, target.owner)) {
 			if d.IsDir() {
 				return fs.SkipDir
 			}
@@ -471,6 +508,12 @@ func (m *memoryRepo) searchFiles(botID, query, relPath string, caseSensitive boo
 		data, readErr := root.ReadFile(localRel)
 		if readErr != nil {
 			return readErr
+		}
+		if target.summary {
+			if err := validateSummary(string(data), secrets); err != nil {
+				return err
+			}
+			rel = "SUMMARY.md"
 		}
 		lineNo := 0
 		for line := range strings.Lines(strings.ReplaceAll(string(data), "\r\n", "\n")) {
@@ -501,25 +544,6 @@ func (m *memoryRepo) searchFiles(botID, query, relPath string, caseSensitive boo
 		out += fmt.Sprintf("\n\n[Search reached limit of %d matches.]", maxResults)
 	}
 	return out, nil
-}
-
-func loadMemory(path string) (*string, error) {
-	data, err := os.ReadFile(path) //nolint:gosec // Paths select the shared index or this bot's index.
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	text := strings.TrimSpace(string(data))
-	if text == "" {
-		return nil, nil
-	}
-	units := utf16.Encode([]rune(text))
-	if len(units) > 16000 {
-		text = string(utf16.Decode(units[:16000])) + fmt.Sprintf("\n\n[MEMORY.md has %d characters. Only the first 16000 are shown. Move entries to topic files.]", len(units))
-	}
-	return new(text), nil
 }
 
 // RemoveBotMemory reclaims the current private memory without rewriting shared Git history.
@@ -575,36 +599,46 @@ func (m *memoryRepo) removeBot(ctx context.Context, dataDir, id string) error {
 	if _, err := root.Lstat(full); !errors.Is(err, os.ErrNotExist) {
 		return errors.Join(errors.New("private memory not removed"), err)
 	}
+	summary := summaryPath(id)
+	if err := privatepath.CheckDir(root, "memory", "agents", ".project-shared"); err == nil {
+		if err := root.Remove(filepath.Join("memory", summary)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	if !hasGit {
 		return nil
 	}
 	git := func(args ...string) (string, error) {
 		return m.git(ctx, append([]string{"--no-optional-locks", "--literal-pathspecs", "-c", "commit.gpgsign=false"}, args...)...)
 	}
-	dirty, err := git("diff", "--name-only", "--", path)
-	if err != nil {
-		return err
-	}
-	if dirty != "" {
-		if _, err := git("add", "-A", "--", path); err != nil {
+	for _, rel := range []string{path, summary} {
+		dirty, err := git("diff", "--name-only", "--", rel)
+		if err != nil {
 			return err
 		}
-	}
-	staged, err := git("diff", "--cached", "--name-only", "--", path)
-	if err != nil {
-		return err
-	}
-	if staged != "" {
-		if _, err := git("-c", "user.name=dex", "-c", "user.email=dex@localhost", "commit", "--quiet", "-m", "Remove memory for deleted bot "+id, "--", path); err != nil {
+		if dirty != "" {
+			if _, err := git("add", "-A", "--", rel); err != nil {
+				return err
+			}
+		}
+		staged, err := git("diff", "--cached", "--name-only", "--", rel)
+		if err != nil {
 			return err
 		}
-	}
-	status, err := git("status", "--porcelain", "--", path)
-	if err != nil {
-		return err
-	}
-	if status != "" {
-		return errors.New("private memory deletion still pending in Git")
+		if staged != "" {
+			if _, err := git("-c", "user.name=dex", "-c", "user.email=dex@localhost", "commit", "--quiet", "-m", "Remove memory for deleted bot "+id, "--", rel); err != nil {
+				return err
+			}
+		}
+		status, err := git("status", "--porcelain", "--", rel)
+		if err != nil {
+			return err
+		}
+		if status != "" {
+			return errors.New("private memory deletion still pending in Git")
+		}
 	}
 	return nil
 }

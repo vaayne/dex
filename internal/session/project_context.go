@@ -62,13 +62,24 @@ func inheritLocation(c *sqlc.Session, p sqlc.Project) error {
 	return nil
 }
 
-func (s *Service) MemoryProject(ctx context.Context, ref engine.Ref) (string, error) {
-	if ref.ID == 0 {
-		return "", nil
-	}
+func (s *Service) MemoryContext(ctx context.Context, ref engine.Ref) (engine.MemoryContext, error) {
 	c, err := s.q.GetSessionByExecution(ctx, sqlc.GetSessionByExecutionParams{BotID: ref.BotID, ExecutionID: sql.NullInt64{Int64: ref.ID, Valid: true}})
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", errProjectExecution
+		return engine.MemoryContext{}, errProjectExecution
 	}
-	return c.ProjectID.String, err
+	if err != nil {
+		return engine.MemoryContext{}, err
+	}
+	if c.ProjectID.Valid {
+		p, err := projectContext(ctx, s.q, c)
+		if err != nil {
+			return engine.MemoryContext{}, err
+		}
+		if p.ID == "" {
+			return engine.MemoryContext{}, errProjectExecution
+		}
+		return engine.MemoryContext{ProjectID: p.ID}, nil
+	}
+	dream, err := InDream(ctx, s.q, c)
+	return engine.MemoryContext{Dream: dream}, err
 }

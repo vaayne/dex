@@ -242,15 +242,17 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		ToolProvider: func(ctx context.Context, botID, operation, revision string) (ai.ProviderConfig, error) {
 			return prefs.ToolProvider(ctx, botID, operation, revision)
 		},
-		MCPServers:    engine.NewMCPStore(conn),
-		BotExists:     q.BotExists,
-		Vault:         secrets,
-		DataDir:       cfg.DataDir,
-		Home:          cfg.Home,
-		BaseEnv:       cfg.ToolEnv,
-		LoginEnv:      cfg.LoginEnv,
-		ExecEnv:       execProvider,
-		MemoryProject: func(ctx context.Context, ref engine.Ref) (string, error) { return sessions.MemoryProject(ctx, ref) },
+		MCPServers: engine.NewMCPStore(conn),
+		BotExists:  q.BotExists,
+		Vault:      secrets,
+		DataDir:    cfg.DataDir,
+		Home:       cfg.Home,
+		BaseEnv:    cfg.ToolEnv,
+		LoginEnv:   cfg.LoginEnv,
+		ExecEnv:    execProvider,
+		MemoryContext: func(ctx context.Context, ref engine.Ref) (engine.MemoryContext, error) {
+			return sessions.MemoryContext(ctx, ref)
+		},
 		SessionRunner: func(ctx context.Context, ref engine.Ref) (string, error) {
 			return sessions.SessionRunner(ctx, ref)
 		},
