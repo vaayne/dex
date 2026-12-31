@@ -10,13 +10,13 @@ skinparam NoteBorderColor #5b6b8c
 skinparam NoteFontColor #1f2937
 skinparam SequenceLifeLineBorderColor #5b6b8c
 skinparam BackgroundColor #ffffff
-title Dex: Dual-DB Admission, Execution, and Settlement
+title Dex: Admission, Execution, and Settlement
 
 participant "Web / Channel" as caller
 participant "Session service" as session
 participant "control.sqlite\n(Business facts)" as cdb
 participant "PiG engine" as engine
-participant "state.sqlite\n(Execution store)" as adb
+participant "control.sqlite\n(Execution store)" as adb
 participant "Outbox sender" as outbox
 
 caller -> session : Submit input (stable request_id)

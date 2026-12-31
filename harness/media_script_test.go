@@ -220,7 +220,7 @@ func TestScriptMedia(t *testing.T) {
 				t.Fatal(err)
 			}
 			check := func() {
-				rows, err := db.QueryContext(ctx, "SELECT 'task',record FROM tasks UNION ALL SELECT d.kind,r.content FROM documents d JOIN document_revisions r ON d.id=r.document_id")
+				rows, err := db.QueryContext(ctx, "SELECT 'task',record FROM exec_tasks UNION ALL SELECT d.kind,r.content FROM exec_documents d JOIN exec_document_revisions r ON d.id=r.document_id")
 				if err != nil {
 					t.Fatal(err)
 				}

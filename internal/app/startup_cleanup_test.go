@@ -3,6 +3,7 @@ package app_test
 import (
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -60,4 +61,42 @@ func TestUserCanRestartAfterStartupFailure(t *testing.T) {
 			t.Logf("artifact: %s startup failure retained cause; corrected app reopened SQLite and delivered one native answer", failure)
 		})
 	}
+}
+
+func TestUserCannotStartWithIncompleteExecutionImport(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	cfg := app.Config{DataDir: dir, Home: t.TempDir(), FakeModel: true}
+	reject := func(reason string) {
+		t.Helper()
+		a, err := app.Start(t.Context(), cfg)
+		if a != nil {
+			_ = a.Close()
+		}
+		if err == nil || !strings.Contains(err.Error(), reason) {
+			t.Fatalf("want %s, got %v", reason, err)
+		}
+	}
+	legacy := filepath.Join(dir, "agents", "default", "state.sqlite")
+	if err := os.MkdirAll(filepath.Dir(legacy), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(legacy, []byte("synthetic"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	reject("offline import")
+	if _, err := os.Stat(filepath.Join(dir, "control.sqlite")); !os.IsNotExist(err) {
+		t.Fatal("created database before checking legacy files", err)
+	}
+	if err := os.Rename(legacy, filepath.Join(t.TempDir(), "old")); err != nil {
+		t.Fatal(err)
+	}
+	d := startDex(t, dir, "")
+	id := d.mainSession(t)
+	conn := sessionDB(t, d)
+	d.stop()
+	if _, err := conn.ExecContext(t.Context(), "UPDATE sessions SET execution_id=42 WHERE id=?", id); err != nil {
+		t.Fatal(err)
+	}
+	reject("missing or mismatched session execution")
 }

@@ -162,7 +162,7 @@ func TestCodemodeReplayAcrossRestart(t *testing.T) {
 					t.Fatal(err)
 				}
 				// Change only the module version in the persisted start record.
-				res, err := db.ExecContext(ctx, `UPDATE document_revisions SET content=replace(content,?,?) WHERE document_id IN (SELECT id FROM documents WHERE kind='pi.codemode.run') AND instr(content,'"fingerprint"')>0`, fmt.Sprintf(`"version":%d`, cm.ModuleVersion), fmt.Sprintf(`"version":%d`, cm.ModuleVersion-1))
+				res, err := db.ExecContext(ctx, `UPDATE exec_document_revisions SET content=replace(content,?,?) WHERE document_id IN (SELECT id FROM exec_documents WHERE kind='pi.codemode.run') AND instr(content,'"fingerprint"')>0`, fmt.Sprintf(`"version":%d`, cm.ModuleVersion), fmt.Sprintf(`"version":%d`, cm.ModuleVersion-1))
 				err = errors.Join(err, db.Close())
 				if err != nil {
 					t.Fatal(err)

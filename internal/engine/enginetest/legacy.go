@@ -4,7 +4,6 @@ package enginetest
 import (
 	"context"
 	"database/sql"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -64,20 +63,15 @@ func LegacyCLI(t *testing.T, dir, workdir string, control *sql.DB) (int64, int64
 	if err := bots.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	store, err := sql.Open("sqlite", filepath.Join(dir, "agents", "default", "state.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-	if _, err := store.ExecContext(ctx, `UPDATE entries SET record=replace(replace(replace(replace(replace(record,'"cli":','"acp":'),'"oar"','"acp"'),'dex.cli_tool','dex.acp_tool'),'"cli:','"acp:'),'"CLI: ','"ACP: ')`); err != nil {
+	if _, err := control.ExecContext(ctx, `UPDATE exec_entries SET record=replace(replace(replace(replace(replace(record,'"cli":','"acp":'),'"oar"','"acp"'),'dex.cli_tool','dex.acp_tool'),'"cli:','"acp:'),'"CLI: ','"ACP: ')`); err != nil {
 		t.Fatal(err)
 	}
 	var pending int
-	if err := store.QueryRowContext(ctx, `SELECT count(*) FROM submissions WHERE status='placed'`).Scan(&pending); err != nil || pending != 2 {
+	if err := control.QueryRowContext(ctx, `SELECT count(*) FROM exec_submissions WHERE status='placed'`).Scan(&pending); err != nil || pending != 2 {
 		t.Fatalf("placed CLI inputs=%d, err=%v", pending, err)
 	}
 	var inputs, tools int
-	if err := store.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE record LIKE '%"acp":%'), count(*) FILTER (WHERE record LIKE '%dex.acp_tool%' AND record LIKE '%"acp"%') FROM entries`).Scan(&inputs, &tools); err != nil || inputs != 3 || tools == 0 {
+	if err := control.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE record LIKE '%"acp":%'), count(*) FILTER (WHERE record LIKE '%dex.acp_tool%' AND record LIKE '%"acp"%') FROM exec_entries`).Scan(&inputs, &tools); err != nil || inputs != 3 || tools == 0 {
 		t.Fatalf("legacy PiG fixture: inputs=%d, tool replies=%d, err=%v", inputs, tools, err)
 	}
 	return ref.ID, other.ID

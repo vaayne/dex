@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"strconv"
 	"sync"
 
 	"github.com/vaayne/dex/harness/durable"
@@ -24,9 +23,14 @@ var schemaV2 string
 //go:embed v3.sql
 var schemaV3 string
 
-const CurrentSqliteSchemaVersion = 3
+//go:embed v4.sql
+var schemaV4 string
+
+const CurrentSqliteSchemaVersion = 4
 
 type Options struct {
+	// BotID selects the Bot in a control database migrated by Dex.
+	BotID    string
 	ReadOnly bool
 	// Publish runs before committing one validated batch to an in-memory index.
 	// A journal uses it to publish durable data before readers can see it.
@@ -37,7 +41,7 @@ type Storage struct {
 	db       *sql.DB
 	readDB   *sql.DB
 	mu       sync.Mutex
-	nextID   int64
+	botID    string
 	closed   bool
 	readOnly bool
 	publish  func(durable.Seq, []durable.StorageWrite) error
@@ -53,20 +57,21 @@ func Open(ctx context.Context, path string, options Options) (*Storage, error) {
 	if err != nil {
 		return nil, err
 	}
-	store := &Storage{db: db, readDB: db, readOnly: options.ReadOnly, publish: options.Publish}
-	if options.ReadOnly {
+	store := &Storage{botID: options.BotID, db: db, readDB: db, readOnly: options.ReadOnly, publish: options.Publish}
+	if options.ReadOnly || options.BotID != "" {
 		var version int
 		err = db.QueryRowContext(ctx, "SELECT version FROM durable_schema WHERE singleton=1").Scan(&version)
 		if err == nil && version != CurrentSqliteSchemaVersion {
-			err = fmt.Errorf("read-only storage requires schema %d, got %d", CurrentSqliteSchemaVersion, version)
+			err = fmt.Errorf("storage requires schema %d, got %d", CurrentSqliteSchemaVersion, version)
 		}
 		if err != nil {
 			_ = db.Close()
 			return nil, err
 		}
-		return store, nil
-	}
-	if err = store.initialize(ctx); err != nil {
+		if options.ReadOnly {
+			return store, nil
+		}
+	} else if err = store.initialize(ctx); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
@@ -100,7 +105,7 @@ func (s *Storage) initialize(ctx context.Context) error {
 	if version > CurrentSqliteSchemaVersion {
 		return fmt.Errorf("unsupported SQLite schema version %d", version)
 	}
-	for i, schema := range []string{schemaV1, schemaV2, schemaV3} {
+	for i, schema := range []string{schemaV1, schemaV2, schemaV3, schemaV4} {
 		if i < version {
 			continue
 		}
@@ -110,14 +115,6 @@ func (s *Storage) initialize(ctx context.Context) error {
 		if _, err = tx.ExecContext(ctx, "UPDATE durable_schema SET version=? WHERE singleton=1", i+1); err != nil {
 			return err
 		}
-	}
-	var next string
-	if err = tx.QueryRowContext(ctx, "SELECT next_id FROM durable_metadata WHERE singleton=1").Scan(&next); err != nil {
-		return err
-	}
-	s.nextID, err = strconv.ParseInt(next, 10, 64)
-	if err != nil {
-		return err
 	}
 	return tx.Commit()
 }
@@ -131,12 +128,15 @@ func (s *Storage) MintID() (int64, error) {
 	if s.closed {
 		return 0, sql.ErrConnDone
 	}
-	if s.nextID > durable.MaxID {
-		return 0, fmt.Errorf("durable ID space exhausted")
+	// IDs can have gaps. A reservation survives a crash and other open Bot handles.
+	var id int64
+	err := s.db.QueryRowContext(context.Background(), `UPDATE durable_metadata SET next_id=next_id+1
+ WHERE singleton=1 AND CAST(next_id AS INTEGER) BETWEEN 2 AND ?
+ AND next_id=CAST(CAST(next_id AS INTEGER) AS TEXT) RETURNING next_id-1`, durable.MaxID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, fmt.Errorf("invalid or exhausted durable ID sequence")
 	}
-	id := s.nextID
-	s.nextID++
-	return id, nil
+	return id, err
 }
 
 func (s *Storage) Close(context.Context) error {
@@ -159,7 +159,7 @@ func openDatabase(path string, readOnly bool) (*sql.DB, error) {
 		location := url.URL{
 			Scheme:   "file",
 			Path:     path,
-			RawQuery: url.Values{"_pragma": {"busy_timeout(5000)", "journal_mode(WAL)"}}.Encode(),
+			RawQuery: url.Values{"_txlock": {"immediate"}, "_pragma": {"busy_timeout(5000)", "journal_mode(WAL)", "foreign_keys(1)"}}.Encode(),
 		}
 		if readOnly {
 			location.RawQuery = url.Values{"mode": {"ro"}, "_pragma": {"busy_timeout(5000)"}}.Encode()

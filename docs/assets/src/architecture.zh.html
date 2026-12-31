@@ -31,7 +31,7 @@
   <section class="dex-bnd-zh">
     <h1 class="dex-bnd-zh-title">Dex 核心架构：三条不可妥协的硬边界</h1>
     <p class="dex-bnd-zh-sub">
-      单 Go 进程 (cmd/dex) 内部按“双库数据归属 · 投递解耦 · 执行宿主隔离”清晰切分
+      单 Go 进程 (cmd/dex) 内部按“单库数据归属 · 投递解耦 · 执行宿主隔离”清晰切分
     </p>
     <div class="dex-bnd-zh-grid">
       <div class="dex-bnd-zh-panel ctrl">
@@ -75,12 +75,12 @@
           </div>
         </div>
         <div class="dex-bnd-zh-db">
-          agents/&lt;id&gt;/state.sqlite<small>仅引擎可打开：pi.inbox、Runs、Transcript、工具调用（业务层绝不直读）</small>
+          control.sqlite · exec_*<small>引擎管理：pi.inbox、Runs、Transcript、工具调用（业务层绝不直读）</small>
         </div>
       </div>
     </div>
     <div class="dex-bnd-zh-bridge">
-      边界 1 契约：<span>控制面仅通过强类型 Go 接口 + 稳定 request_id 调用引擎，双库不共享事务，崩溃后按 request_id 自动对齐。</span>
+      边界 1 契约：<span>控制面仅通过强类型 Go 接口 + 稳定 request_id 调用引擎，准入与结算分步提交，崩溃后按 request_id 自动对齐。</span>
     </div>
     <div class="dex-bnd-zh-bottom">
       <div class="dex-bnd-zh-strip deliv">

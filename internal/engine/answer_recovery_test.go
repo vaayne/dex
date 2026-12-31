@@ -20,11 +20,11 @@ func TestUserDoneNativeInputWithoutAnswerFailsSettlement(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Corrupt one completed native input. A reset is a valid done write without an Answer.
-	db, err := sql.Open("sqlite", filepath.Join(config.DataDir, "agents", "alpha", "state.sqlite"))
+	db, err := sql.Open("sqlite", filepath.Join(config.DataDir, "control.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = db.ExecContext(t.Context(), `UPDATE submissions SET record = json_remove(record, '$.answer') WHERE json_extract(record, '$.requestId') = 'damaged'`)
+	_, err = db.ExecContext(t.Context(), `UPDATE exec_submissions SET record = json_remove(record, '$.answer') WHERE json_extract(record, '$.requestId') = 'damaged'`)
 	if err != nil {
 		t.Fatal(err)
 	}

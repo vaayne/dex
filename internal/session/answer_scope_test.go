@@ -53,7 +53,7 @@ func TestUserAnswerDedupIsScopedToChild(t *testing.T) {
 		}
 		answers = append(answers, result.NativeAnswerID.Int64)
 	}
-	if answers[0] != answers[1] {
-		t.Fatalf("test requires equal native answer IDs in separate stores: %v", answers)
+	if answers[0] == answers[1] {
+		t.Fatalf("child answers must have globally unique IDs: %v", answers)
 	}
 }

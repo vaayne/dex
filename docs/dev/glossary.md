@@ -25,8 +25,7 @@ storage, and execution boundaries.
   derives this label from the current delivery. A timer alone does not block it.
 - **Inbox**: Input that a Session must process. `control.sqlite` stores intent
   and receipts in `submissions`. PiG stores queued input in `pi.inbox` documents
-  in the `documents` table of `agents/<id>/state.sqlite`. The two databases
-  separate business receipts from native admission. A Task wake is one kind
+  in the `exec_documents` table of the same database. A Task wake is one kind
   of Inbox item.
 - **Question**: A decision that a Session needs from the Owner. Dex records
   the Session and the input that caused it in `questions`.

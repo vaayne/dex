@@ -163,11 +163,34 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			err = errors.Join(err, releaseWorkspaceLock(lock))
 		}
 	}()
+	agents := filepath.Join(cfg.DataDir, "agents")
+	entries, err := os.ReadDir(agents)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() && entry.Type()&os.ModeSymlink == 0 {
+			continue
+		}
+		path := filepath.Join(agents, entry.Name(), "state.sqlite")
+		if _, err := os.Lstat(path); err == nil {
+			return nil, fmt.Errorf("legacy execution database %s requires offline import", path)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+	}
 	conn, err := db.Open(ctx, filepath.Join(cfg.DataDir, "control.sqlite"))
 	if err != nil {
 		return nil, err
 	}
 	q := sqlc.New(conn)
+	missing, err := q.HasMissingExecution(ctx)
+	if err != nil {
+		return nil, errors.Join(err, conn.Close())
+	}
+	if missing {
+		return nil, errors.Join(errors.New("missing or mismatched session execution: check offline import"), conn.Close())
+	}
 	err = q.CreateBotIfMissing(ctx, sqlc.CreateBotIfMissingParams{
 		ID: DefaultBotID, Name: "Dex", CreatedAt: time.Now().UnixMilli(),
 	})
