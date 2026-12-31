@@ -41,7 +41,7 @@ func (s *Storage) findDocument(ctx context.Context, db querier, a durable.Docume
 	query.add("kind = ? AND scope_kind = ? AND owner_id = ? AND family = ? AND key_value = ?", a.Kind, a.Scope.Kind, scopeOwner(a.Scope), family, key)
 	filterLifetime(&query, at)
 	return readRecord[durable.DocumentRecord](db.QueryRowContext(ctx,
-		"SELECT record FROM documents WHERE "+query.where[0]+" AND "+query.where[1]+" ORDER BY created_at DESC LIMIT 1", query.args...))
+		"SELECT record FROM exec_documents JOIN exec_record_ids USING(id) WHERE bot_id=? AND "+query.where[0]+" AND "+query.where[1]+" ORDER BY created_at DESC LIMIT 1", append([]any{s.botID}, query.args...)...))
 }
 
 func filterLifetime(query *scan, at durable.DocumentPoint) {
@@ -58,12 +58,13 @@ func (s *Storage) FindDocument(ctx context.Context, a durable.DocumentAddress, a
 
 func (s *Storage) ScanDocuments(ctx context.Context, q durable.DocumentQuery, limit int, cursor durable.Cursor) (durable.Page[durable.DocumentRecord, durable.Cursor], error) {
 	var query scan
+	query.filter("bot_id", s.botID)
 	query.add("scope_kind = ? AND owner_id = ?", q.Scope.Kind, scopeOwner(q.Scope))
 	if q.Kind != nil {
 		query.filter("kind", q.Kind)
 	}
 	filterLifetime(&query, q.At)
-	return scanRecords[durable.DocumentRecord](ctx, s.readDB, "SELECT id, record FROM documents", "id", query, limit, cursor, new(durable.ScanAscending), durable.ScanAscending)
+	return scanRecords[durable.DocumentRecord](ctx, s.readDB, "SELECT id, record FROM exec_documents JOIN exec_record_ids USING(id)", "id", query, limit, cursor, new(durable.ScanAscending), durable.ScanAscending)
 }
 
 func (s *Storage) Document(ctx context.Context, id durable.DocumentID, at durable.DocumentPoint) (*durable.StoredDocument, error) {
@@ -76,7 +77,7 @@ func (s *Storage) Document(ctx context.Context, id durable.DocumentID, at durabl
 }
 
 func (s *Storage) documentRecord(ctx context.Context, db querier, id durable.DocumentID) (*durable.DocumentRecord, error) {
-	return readRecord[durable.DocumentRecord](db.QueryRowContext(ctx, "SELECT record FROM documents WHERE id = ?", id))
+	return readRecord[durable.DocumentRecord](db.QueryRowContext(ctx, "SELECT record FROM exec_documents JOIN exec_record_ids USING(id) WHERE id = ? AND bot_id=?", id, s.botID))
 }
 
 func (s *Storage) readDocument(ctx context.Context, db querier, id durable.DocumentID, at durable.DocumentPoint) (*durable.StoredDocument, error) {
@@ -98,7 +99,7 @@ func (s *Storage) readDocument(ctx context.Context, db querier, id durable.Docum
 	stored := durable.StoredDocument{Record: *record}
 	var seq durable.Seq
 	var raw []byte
-	err = db.QueryRowContext(ctx, "SELECT seq, version, content FROM document_revisions WHERE document_id = ? AND kind = 'base' AND seq <= ? ORDER BY seq DESC LIMIT 1", id, upper).
+	err = db.QueryRowContext(ctx, "SELECT seq, version, content FROM exec_document_revisions WHERE document_id = ? AND kind = 'base' AND seq <= ? ORDER BY seq DESC LIMIT 1", id, upper).
 		Scan(&seq, &stored.Version, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("document %d is missing a required base", id)
@@ -109,7 +110,7 @@ func (s *Storage) readDocument(ctx context.Context, db querier, id durable.Docum
 	if err := json.Unmarshal(raw, &stored.Value); err != nil {
 		return nil, err
 	}
-	rows, err := db.QueryContext(ctx, "SELECT kind, version, content FROM document_revisions WHERE document_id = ? AND seq > ? AND seq <= ? ORDER BY seq", id, seq, upper)
+	rows, err := db.QueryContext(ctx, "SELECT kind, version, content FROM exec_document_revisions WHERE document_id = ? AND seq > ? AND seq <= ? ORDER BY seq", id, seq, upper)
 	if err != nil {
 		return nil, err
 	}

@@ -63,11 +63,11 @@ func TestUserLiveDocCheckpointsOnlyWhenIdle(t *testing.T) {
 	}
 	defer db.Close()
 	var liveDocID int64
-	if err := db.QueryRowContext(ctx, "SELECT id FROM documents WHERE kind = 'pi.live' AND owner_id = ? AND retired_at IS NULL", conv.ID()).Scan(&liveDocID); err != nil {
+	if err := db.QueryRowContext(ctx, "SELECT id FROM exec_documents WHERE kind = 'pi.live' AND owner_id = ? AND retired_at IS NULL", conv.ID()).Scan(&liveDocID); err != nil {
 		t.Fatal(err)
 	}
 	var revCount int
-	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM document_revisions WHERE document_id = ?", liveDocID).Scan(&revCount); err != nil {
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM exec_document_revisions WHERE document_id = ?", liveDocID).Scan(&revCount); err != nil {
 		t.Fatal(err)
 	}
 	if revCount != 25 {
@@ -332,11 +332,11 @@ func TestUserLiveDocCheckpointsActiveTurnAtLimit(t *testing.T) {
 	}
 	defer db.Close()
 	var liveDocID int64
-	if err := db.QueryRowContext(ctx, "SELECT id FROM documents WHERE kind = 'pi.live' AND owner_id = ? AND retired_at IS NULL", conv.ID()).Scan(&liveDocID); err != nil {
+	if err := db.QueryRowContext(ctx, "SELECT id FROM exec_documents WHERE kind = 'pi.live' AND owner_id = ? AND retired_at IS NULL", conv.ID()).Scan(&liveDocID); err != nil {
 		t.Fatal(err)
 	}
 	var revCount int
-	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM document_revisions WHERE document_id = ?", liveDocID).Scan(&revCount); err != nil {
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM exec_document_revisions WHERE document_id = ?", liveDocID).Scan(&revCount); err != nil {
 		t.Fatal(err)
 	}
 	// Initial base (1) + 128 deltas, then checkpoint base replaces previous revisions.

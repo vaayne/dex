@@ -1,0 +1,344 @@
+// Package upgrade imports split Bot databases before application startup.
+package upgrade
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
+)
+
+const controlFile = "control.sqlite"
+const stateFile = "state.sqlite"
+
+func syncPath(path string) error {
+	f, err := os.Open(path) //nolint:gosec // Sync only files and directories in the locked data directory.
+	if err != nil {
+		return err
+	}
+	return errors.Join(f.Sync(), f.Close())
+}
+
+func openExisting(path string) (*sql.DB, error) {
+	u := url.URL{Scheme: "file", Path: path, RawQuery: "mode=rw&_pragma=foreign_keys(1)"}
+	c, err := sql.Open("sqlite", u.String())
+	if err == nil {
+		c.SetMaxOpenConns(1)
+	}
+	return c, err
+}
+
+func regular(path string) (bool, error) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !info.Mode().IsRegular() || info.Size() == 0 {
+		return false, fmt.Errorf("invalid database %s", path)
+	}
+	return true, nil
+}
+
+func splitFiles(root string) ([]string, error) {
+	dir := filepath.Join(root, "agents")
+	entries, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	var bots []string
+	for _, entry := range entries {
+		if !entry.IsDir() && entry.Type()&os.ModeSymlink == 0 {
+			continue
+		}
+		path := filepath.Join(dir, entry.Name(), stateFile)
+		exists, e := regular(path)
+		if e != nil {
+			return nil, e
+		}
+		if exists {
+			if !entry.IsDir() {
+				return nil, fmt.Errorf("linked Bot directory %s", path)
+			}
+			bots = append(bots, entry.Name())
+		} else if e = checkSidecars(path); e != nil {
+			return nil, e
+		}
+	}
+	return bots, nil
+}
+
+func checkSidecars(path string) error {
+	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
+		if _, err := os.Lstat(path + suffix); !errors.Is(err, os.ErrNotExist) {
+			return errors.Join(fmt.Errorf("unexpected SQLite sidecar %s", path+suffix), err)
+		}
+	}
+	return nil
+}
+
+func checkStore(ctx context.Context, c *sql.DB) error {
+	var result string
+	if err := c.QueryRowContext(ctx, "pragma integrity_check").Scan(&result); err != nil {
+		return err
+	}
+	if result != "ok" {
+		return fmt.Errorf("integrity check: %s", result)
+	}
+	return requireSQL(ctx, c, "not exists(select 1 from pragma_foreign_key_check)")
+}
+
+func requireSQL(ctx context.Context, c *sql.DB, condition string, args ...any) error {
+	var ok bool
+	if err := c.QueryRowContext(ctx, "select coalesce(("+condition+"),0)", args...).Scan(&ok); err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("inconsistent storage: %s", condition)
+	}
+	return nil
+}
+
+// VACUUM INTO includes committed WAL frames. Close the last writer and require
+// a clean main file before replacing it, so no old WAL can follow the rename.
+func snapshot(ctx context.Context, src, dst string) (err error) {
+	c, err := openExisting(src)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, c.Close()) }()
+	if err = checkStore(ctx, c); err != nil {
+		return err
+	}
+	if _, err = c.ExecContext(ctx, "VACUUM INTO ?", dst); err != nil {
+		return err
+	}
+	if err = os.Chmod(dst, 0600); err != nil {
+		return err
+	}
+	if err = syncPath(dst); err != nil {
+		return err
+	}
+	return syncPath(filepath.Dir(dst))
+}
+
+func unified(ctx context.Context, path string) (bool, error) {
+	c, err := openExisting(path)
+	if err != nil {
+		return false, err
+	}
+	defer c.Close()
+	var applied bool
+	var tables int
+	if err = c.QueryRowContext(ctx, "select count(*) from sqlite_schema where type='table' and (name glob 'exec_*' or name glob 'durable_*')").Scan(&tables); err != nil {
+		return false, err
+	}
+	if err = c.QueryRowContext(ctx, "select exists(select 1 from goose_db_version where version_id=20261231100000 and is_applied)").Scan(&applied); err != nil {
+		return false, err
+	}
+	if applied {
+		if tables != 9 {
+			return false, errors.New("incomplete unified schema")
+		}
+		return true, requireSQL(ctx, c, "(select version from durable_schema where singleton=1)=4 and exists(select 1 from durable_metadata where singleton=1)")
+	}
+	if tables != 0 {
+		return false, errors.New("unexpected partial execution migration")
+	}
+	return false, nil
+}
+
+// Storage runs only under the data directory lock. Until the single
+// rename, every original database is authoritative. After it, the Goose row
+// and durable schema identify the committed database even after a crash.
+func Storage(ctx context.Context, root string) error {
+	control := filepath.Join(root, controlFile)
+	pending := filepath.Join(root, ".execution-upgrade")
+	exists, err := regular(control)
+	if err != nil {
+		return err
+	}
+	var done bool
+	if exists {
+		done, err = unified(ctx, control)
+		if err != nil {
+			return err
+		}
+	} else if err = checkSidecars(control); err != nil {
+		return err
+	}
+	if name, e := os.Readlink(pending); e == nil {
+		if !exists || filepath.Base(name) != name || !strings.HasPrefix(name, "execution-backup-") {
+			return errors.New("invalid execution upgrade marker")
+		}
+		if done {
+			if err = archiveStates(root, filepath.Join(root, name)); err != nil {
+				return err
+			}
+		}
+		if err = os.Remove(pending); err != nil {
+			return err
+		}
+		if err = syncPath(root); err != nil {
+			return err
+		}
+	} else if !errors.Is(e, os.ErrNotExist) {
+		return e
+	}
+	bots, err := splitFiles(root)
+	if err != nil {
+		return err
+	}
+	if !exists || done {
+		if len(bots) > 0 {
+			if !exists {
+				return errors.New("missing control.sqlite for legacy execution databases")
+			}
+			return errors.New("unexpected legacy state.sqlite after migration")
+		}
+		return nil
+	}
+	backup, err := os.MkdirTemp(root, "execution-backup-")
+	if err != nil {
+		return err
+	}
+	if err = prepareUpgrade(ctx, root, backup, bots); err != nil {
+		return fmt.Errorf("prepare %s: %w", backup, err)
+	}
+	if err = os.Symlink(filepath.Base(backup), pending); err != nil {
+		return err
+	}
+	if err = syncPath(root); err != nil {
+		return err
+	}
+	if err = os.Rename(filepath.Join(backup, "candidate"), control); err != nil {
+		return err
+	}
+	if err = syncPath(root); err != nil {
+		return err
+	}
+	if err = archiveStates(root, backup); err != nil {
+		return err
+	}
+	if err = os.Remove(pending); err != nil {
+		return err
+	}
+	return syncPath(root)
+}
+
+func archiveStates(root, backup string) error {
+	bots, err := splitFiles(backup)
+	if err != nil {
+		return err
+	}
+	for _, bot := range bots {
+		src := filepath.Join(root, "agents", bot, stateFile)
+		dst := filepath.Join(backup, "agents", bot, "original")
+		if ok, e := regular(dst); e != nil {
+			return e
+		} else if ok {
+			continue
+		}
+		if err = checkSidecars(src); err != nil {
+			return err
+		}
+		if err = os.Rename(src, dst); err != nil {
+			return err
+		}
+		if err = syncPath(filepath.Dir(dst)); err != nil {
+			return err
+		}
+		if err = syncPath(filepath.Dir(src)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func prepareUpgrade(ctx context.Context, root, backup string, bots []string) error {
+	control := filepath.Join(root, controlFile)
+	saved := filepath.Join(backup, controlFile)
+	if err := snapshot(ctx, control, saved); err != nil {
+		return err
+	}
+	for _, bot := range bots {
+		rel := filepath.Join("agents", bot, stateFile)
+		dst := filepath.Join(backup, rel)
+		if err := os.MkdirAll(filepath.Dir(dst), 0700); err != nil {
+			return err
+		}
+		if err := snapshot(ctx, filepath.Join(root, rel), dst); err != nil {
+			return fmt.Errorf("%s: %w", bot, err)
+		}
+		if err := checkSidecars(filepath.Join(root, rel)); err != nil {
+			return err
+		}
+	}
+	if len(bots) > 0 {
+		if err := syncPath(filepath.Join(backup, "agents")); err != nil {
+			return err
+		}
+	}
+	candidate := filepath.Join(backup, "candidate")
+	if err := snapshot(ctx, saved, candidate); err != nil {
+		return err
+	}
+	c, err := openExisting(candidate)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	if err = db.PrepareSplitControl(ctx, c); err != nil {
+		return err
+	}
+	imports, err := planImports(ctx, c, backup, bots)
+	if err != nil {
+		return err
+	}
+	if err = c.Close(); err != nil {
+		return err
+	}
+	target, err := db.Open(ctx, candidate)
+	if err != nil {
+		return err
+	}
+	defer target.Close()
+	target.SetMaxOpenConns(1)
+	for _, src := range imports {
+		if err = src.merge(ctx, target); err != nil {
+			return fmt.Errorf("%s: %w", src.bot, err)
+		}
+	}
+	missing, err := sqlc.New(target).HasMissingExecution(ctx)
+	if err != nil {
+		return err
+	}
+	if missing {
+		return errors.New("missing or mismatched session execution")
+	}
+	if err = checkStore(ctx, target); err != nil {
+		return err
+	}
+	if err = target.Close(); err != nil {
+		return err
+	}
+	if err = checkSidecars(candidate); err != nil {
+		return err
+	}
+	if err = checkSidecars(control); err != nil {
+		return err
+	}
+	if err = syncPath(candidate); err != nil {
+		return err
+	}
+	return syncPath(backup)
+}

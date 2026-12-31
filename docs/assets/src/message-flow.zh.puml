@@ -10,13 +10,13 @@ skinparam NoteBorderColor #5b6b8c
 skinparam NoteFontColor #1f2937
 skinparam SequenceLifeLineBorderColor #5b6b8c
 skinparam BackgroundColor #ffffff
-title Dex：双库接力（业务准入 → 引擎执行 → 单事务结算）
+title Dex：单库接力（业务准入 → 引擎执行 → 单事务结算）
 
 participant "Web / 渠道" as caller
 participant "Session 服务" as session
 participant "control.sqlite\n(业务事实)" as cdb
 participant "PiG 引擎" as engine
-participant "state.sqlite\n(执行真相)" as adb
+participant "control.sqlite\n(执行真相)" as adb
 participant "Outbox 投递" as outbox
 
 caller -> session : 提交输入 (稳定 request_id)

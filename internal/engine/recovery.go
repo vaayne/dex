@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"path/filepath"
 
 	"github.com/vaayne/dex/harness/durable"
@@ -52,14 +51,8 @@ func (a *Bots) RecoveryOutcome(ctx context.Context, ref Ref, requestID string) (
 	a.opening[ref.BotID] = opening
 	a.mu.Unlock()
 	defer a.finishOpening(ref.BotID, opening)
-	dir := filepath.Join(a.config.DataDir, "agents", ref.BotID)
-	path := filepath.Join(dir, "state.sqlite")
-	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		return Recovered{State: RecoveryAbsent}, nil
-	} else if err != nil {
-		return Recovered{}, err
-	}
-	store, err := storage.Open(ctx, path, storage.Options{})
+	path := filepath.Join(a.config.DataDir, "control.sqlite")
+	store, err := storage.Open(ctx, path, storage.Options{BotID: ref.BotID})
 	if err != nil {
 		return Recovered{}, err
 	}

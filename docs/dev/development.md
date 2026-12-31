@@ -110,7 +110,7 @@ source and its PNG in the same change.
 - Inspect business receipts in `control.sqlite`. Use engine history and watch
   methods to inspect execution state. Business code must not query bot
   execution tables.
-- Each bot uses `<data dir>/agents/<id>/state.sqlite` and its own workspace.
+- All Bots share `control.sqlite`. Each Bot has its own workspace.
   Stop dex before you copy a complete data directory for backup or inspection.
 - Vault values are in `control.sqlite` as age ciphertext. Keep
   `<data dir>/vault/identity.txt` with any copy that must read them. If the

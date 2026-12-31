@@ -4,6 +4,7 @@ package enginetest
 import (
 	"context"
 	"database/sql"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -64,21 +65,55 @@ func LegacyCLI(t *testing.T, dir, workdir string, control *sql.DB) (int64, int64
 	if err := bots.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	store, err := sql.Open("sqlite", filepath.Join(dir, "agents", "default", "state.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-	if _, err := store.ExecContext(ctx, `UPDATE entries SET record=replace(replace(replace(replace(replace(record,'"cli":','"acp":'),'"oar"','"acp"'),'dex.cli_tool','dex.acp_tool'),'"cli:','"acp:'),'"CLI: ','"ACP: ')`); err != nil {
+	if _, err := control.ExecContext(ctx, `UPDATE exec_entries SET record=replace(replace(replace(replace(replace(record,'"cli":','"acp":'),'"oar"','"acp"'),'dex.cli_tool','dex.acp_tool'),'"cli:','"acp:'),'"CLI: ','"ACP: ')`); err != nil {
 		t.Fatal(err)
 	}
 	var pending int
-	if err := store.QueryRowContext(ctx, `SELECT count(*) FROM submissions WHERE status='placed'`).Scan(&pending); err != nil || pending != 2 {
+	if err := control.QueryRowContext(ctx, `SELECT count(*) FROM exec_submissions WHERE status='placed'`).Scan(&pending); err != nil || pending != 2 {
 		t.Fatalf("placed CLI inputs=%d, err=%v", pending, err)
 	}
 	var inputs, tools int
-	if err := store.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE record LIKE '%"acp":%'), count(*) FILTER (WHERE record LIKE '%dex.acp_tool%' AND record LIKE '%"acp"%') FROM entries`).Scan(&inputs, &tools); err != nil || inputs != 3 || tools == 0 {
+	if err := control.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE record LIKE '%"acp":%'), count(*) FILTER (WHERE record LIKE '%dex.acp_tool%' AND record LIKE '%"acp"%') FROM exec_entries`).Scan(&inputs, &tools); err != nil || inputs != 3 || tools == 0 {
 		t.Fatalf("legacy PiG fixture: inputs=%d, tool replies=%d, err=%v", inputs, tools, err)
 	}
 	return ref.ID, other.ID
+}
+
+// LegacyState builds a split v3 Bot database from a single-Bot execution fixture.
+// The caller closes the returned connection before starting Dex.
+func LegacyState(t *testing.T, path, seed, schemaDir string) *sql.DB {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = legacy.Close() })
+	legacy.SetMaxOpenConns(1)
+	run := func(query string, args ...any) {
+		t.Helper()
+		if _, err := legacy.ExecContext(t.Context(), query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("create table durable_schema(singleton integer primary key,version integer) strict;insert into durable_schema values(1,3)")
+	for _, v := range []string{"v1.sql", "v2.sql", "v3.sql"} {
+		raw, e := os.ReadFile(filepath.Join(schemaDir, v)) //nolint:gosec // Tests select the tracked SQLite schemas.
+		if e != nil {
+			t.Fatal(e)
+		}
+		run(string(raw))
+	}
+	if seed != "" {
+		run("attach ? as seed", "file:"+seed+"?mode=ro")
+		run("update durable_metadata set (next_id,next_seq)=(select next_id,next_seq from seed.durable_metadata)")
+		run("insert into record_ids select id,record_type from seed.exec_record_ids")
+		for _, table := range []string{"conversations", "tasks", "submissions", "entries", "documents", "document_revisions"} {
+			run("insert into " + table + " select * from seed.exec_" + table)
+		}
+		run("detach seed")
+	}
+	return legacy
 }

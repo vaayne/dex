@@ -541,7 +541,13 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 			},
 		})
 	}
-	store, err := storage.Open(ctx, filepath.Join(dir, "state.sqlite"), storage.Options{})
+	if _, err := os.Lstat(filepath.Join(dir, "state.sqlite")); !errors.Is(err, os.ErrNotExist) {
+		if err != nil {
+			return nil, err
+		}
+		return nil, errors.New("legacy state.sqlite requires startup migration")
+	}
+	store, err := storage.Open(ctx, filepath.Join(a.config.DataDir, "control.sqlite"), storage.Options{BotID: botID})
 	if err != nil {
 		return nil, err
 	}

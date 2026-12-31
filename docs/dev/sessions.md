@@ -940,8 +940,8 @@ start and Runner acknowledgement times are unknown.
 
 At process start, control reads the native state of every pending input in a
 child with a pending parent input, including admission gaps. The engine reads
-committed records without opening or resuming a Harness. Control never opens
-`state.sqlite`. A saved completion or failure settles through the normal
+committed records without opening or resuming a Harness. Control calls the engine
+through its typed API. A saved completion or failure settles through the normal
 transaction. If a parent input is placed in an unfinished run, recovery
 interrupts the placed inputs and withdraws queued and unadmitted inputs. Each
 placed parent input gets an interrupted result with the withdrawal count.

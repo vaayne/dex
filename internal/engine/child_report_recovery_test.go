@@ -96,11 +96,8 @@ func TestUserKeepsChildReportReceiptsAfterRestart(t *testing.T) {
 			if err := registry.Install(interrupted); err != nil {
 				t.Fatal(err)
 			}
-			path := filepath.Join(dir, "agents", botID, "state.sqlite")
-			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-				t.Fatal(err)
-			}
-			store, err := storage.Open(t.Context(), path, storage.Options{})
+			path := filepath.Join(dir, "control.sqlite")
+			store, err := storage.Open(t.Context(), path, storage.Options{BotID: botID})
 			if err != nil {
 				t.Fatal(err)
 			}
