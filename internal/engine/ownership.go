@@ -39,22 +39,40 @@ func (a *Bots) owner(ctx context.Context, id durable.ConversationID) (string, er
 	if id <= 0 {
 		return "", fmt.Errorf("%w: conversation ID", ErrInvalidInput)
 	}
-	return a.resolveOwner(ctx, id, map[durable.ConversationID]bool{})
+	for {
+		a.ownersMu.RLock()
+		epoch := a.ownerEpoch
+		cached, ok := a.owners[id]
+		a.ownersMu.RUnlock()
+		if ok {
+			return cached, nil
+		}
+		// A transfer can split a parent/child read across two ownership states.
+		// Recheck the whole chain before reporting even a missing or conflicting owner.
+		owner, err := a.resolveOwner(ctx, id, map[durable.ConversationID]bool{}, epoch)
+		a.ownersMu.RLock()
+		stable := epoch == a.ownerEpoch
+		a.ownersMu.RUnlock()
+		if stable {
+			return owner, err
+		}
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+	}
 }
 
-func (a *Bots) resolveOwner(ctx context.Context, id durable.ConversationID, seen map[durable.ConversationID]bool) (string, error) {
+func (a *Bots) resolveOwner(ctx context.Context, id durable.ConversationID, seen map[durable.ConversationID]bool, epoch uint64) (string, error) {
 	if seen[id] {
 		return "", fmt.Errorf("%w: cycle at conversation %d", errOwnerConflict, id)
 	}
 	if len(seen) > 64 {
 		return "", fmt.Errorf("%w: ownership chain too deep", errOwnerConflict)
 	}
-	a.ownersMu.RLock()
-	epoch := a.ownerEpoch
-	cached, ok := a.owners[id]
-	a.ownersMu.RUnlock()
-	if ok {
-		return cached, nil
+	if len(seen) != 0 {
+		if cached, ok := a.cachedOwner(id); ok {
+			return cached, nil
+		}
 	}
 	owner, hasDirect, err := a.ownerRow(ctx, id)
 	if err != nil {
@@ -96,7 +114,7 @@ func (a *Bots) resolveOwner(ctx context.Context, id durable.ConversationID, seen
 		return nil
 	}
 	if record.Parent != nil {
-		parentOwner, err := a.resolveOwner(ctx, record.Parent.ConversationID, seen)
+		parentOwner, err := a.resolveOwner(ctx, record.Parent.ConversationID, seen, epoch)
 		if err != nil {
 			if errors.Is(err, errOwnerNotFound) {
 				return "", fmt.Errorf("%w: parent of conversation %d", errOwnerNotFound, id)
@@ -108,7 +126,7 @@ func (a *Bots) resolveOwner(ctx context.Context, id durable.ConversationID, seen
 		}
 	}
 	if record.Owner != nil {
-		ownerOwner, err := a.resolveOwner(ctx, record.Owner.ConversationID, seen)
+		ownerOwner, err := a.resolveOwner(ctx, record.Owner.ConversationID, seen, epoch)
 		if err != nil {
 			return "", err
 		}
@@ -120,11 +138,9 @@ func (a *Bots) resolveOwner(ctx context.Context, id durable.ConversationID, seen
 	if a.owners == nil {
 		a.owners = map[durable.ConversationID]string{}
 	}
-	if epoch != a.ownerEpoch {
-		a.ownersMu.Unlock()
-		return "", errOwnerConflict
+	if epoch == a.ownerEpoch {
+		a.owners[id] = owner
 	}
-	a.owners[id] = owner
 	a.ownersMu.Unlock()
 	return owner, nil
 }

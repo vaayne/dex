@@ -1,10 +1,14 @@
 package app_test
 
 import (
+	"database/sql"
 	"encoding/json/v2"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"uuid"
 
@@ -557,6 +561,18 @@ func TestUserConvertedDescendantAutomation(t *testing.T) {
 	s.d.must(t, "POST", base, boundRoutine(child, "bound check"), &routine, 201)
 	run := func() {
 		t.Helper()
+		// A bound routine does not grant the parent's channel access to a different Bot.
+		q := sqlc.New(s.conn)
+		main, err := q.GetSession(t.Context(), parent.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		children, err := q.ListChannelChildren(t.Context(), sqlc.ListChannelChildrenParams{
+			BotID: main.BotID, ParentID: sql.NullInt64{Int64: main.ID, Valid: true},
+		})
+		if err != nil || len(children) != 0 {
+			t.Fatalf("cross-Bot channel children = %d, err = %v", len(children), err)
+		}
 		var r api.AutomationRun
 		s.d.must(t, "POST", base+"/"+routine.ID+"/run", nil, &r, 202)
 		if r.SessionID != child || s.conversation(child).bot != s.b.ID {
@@ -704,5 +720,67 @@ func TestUserConvertedCompactReceipts(t *testing.T) {
 	// Then no replay appended a receipt under a different namespace.
 	if n := count(t, taskResultDB(t, dir), "SELECT count(*) FROM exec_documents WHERE kind='dex.compact.receipt'"); n != 3 {
 		t.Fatalf("receipts %d", n)
+	}
+}
+
+func TestUserConvertedCLIProjectGrants(t *testing.T) {
+	t.Parallel()
+	// Given a CLI profile used by a child in P2 before its Main becomes a Project.
+	s := startBots(t)
+	d := s.d
+	d.setModel(t, "spawn")
+	registerCLIProvider(t, d)
+	var speech, decisions atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/decisions":
+			decisions.Add(1)
+			fmt.Fprint(w, `{"answers":[{"name":"billing","type":"predicate","probability":0.93}],"usage":{"input_tokens":7,"output_tokens":2}}`)
+		case "/audio/speech":
+			speech.Add(1)
+			fmt.Fprint(w, "RIFF\x26\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x40\x1f\x00\x00\x80\x3e\x00\x00\x02\x00\x10\x00data\x02\x00\x00\x00\x01\x00")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	d.must(t, "PUT", "/api/settings/providers/desk", map[string]string{"directoryId": "openai", "name": "desk", "api": "openai-responses", "baseUrl": server.URL, "apiKey": "fixture"}, nil)
+	d.must(t, "PUT", "/api/settings/tool-models", map[string]string{"slot": "decision", "provider": "desk", "modelId": "gpt-6-luna"}, nil, 204)
+	d.applied(t)
+	var p2 bot.Project
+	d.must(t, "POST", "/api/projects", map[string]string{"name": "P2"}, &p2, 201)
+	parent := botSession{bots: s, bot: "coordinator", id: p2.MainSessionID}
+	child := parent.newChild(map[string]any{"bot": "Coder", "title": "Worker", "message": "hello", "provider": "faux", "modelId": "echo"}).conversation(t)
+	waitResults(t, s.conn, parent.id, 1)
+	var main sessionListItem
+	d.must(t, "GET", "/api/bots/"+s.b.ID+"/sessions/main", nil, &main)
+	convertSource(t, d, s.b.ID)
+	// When a global speech grant is added, only the new Project can use it.
+	d.must(t, "PUT", "/api/settings/tool-models", map[string]string{"slot": "synthesis", "provider": "desk", "modelId": "gpt-4o-mini-tts"}, nil, 204)
+	d.applied(t)
+	for _, id := range []int64{main.ID, child} {
+		dir := t.TempDir()
+		release := holdCLIMCP(t, dir)
+		path := fmt.Sprintf("/api/bots/coordinator/sessions/%d", id)
+		d.must(t, "PUT", path+"/settings", map[string]string{"provider": cliProviderID, "modelId": "default"}, nil)
+		d.must(t, "PUT", path+"/workdir", map[string]string{"cwd": dir}, nil)
+		turn := (botSession{bots: s, bot: "coordinator", id: id}).send("probe")
+		client := connectCLIMCP(t, awaitCLIMCP(t, dir))
+		// Then both grants still permit the original decision model.
+		var args map[string]any
+		if err := json.Unmarshal([]byte(`{"state":{"ticket":"charge"},"questions":{"billing":{"type":"bool","instructions":"Billing?","criteria":{"true":"Payment","false":"Other"}}}}`), &args); err != nil {
+			t.Fatal(err)
+		}
+		if got := requireCLIToolText(t, client, "decide", args); !strings.Contains(got, "0.93") {
+			t.Fatal(got)
+		}
+		result := callCLITool(t, client, "audio_synthesize", map[string]any{"text": "hello", "voice": "alloy"})
+		if result.IsError != (id == child) {
+			t.Fatalf("session %d speech: %s", id, cliMCPText(t, result))
+		}
+		finishCLIMCP(t, release, d, turn)
+	}
+	if decisions.Load() != 2 || speech.Load() != 1 {
+		t.Fatalf("decision %d speech %d", decisions.Load(), speech.Load())
 	}
 }

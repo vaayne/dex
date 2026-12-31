@@ -71,6 +71,12 @@ type cliTurn struct {
 	receipt *sqlc.CliAttempt
 }
 
+// History and wake authorization follow the current Session owner. The CLI
+// ticket keeps the execution profile for the Runner and tool grants.
+func (turn cliTurn) ownerRef() engine.Ref {
+	return engine.Ref{BotID: turn.session.BotID, ID: turn.session.ExecutionID.Int64}
+}
+
 func saveCLIUsage(ctx context.Context, q *sqlc.Queries, sessionID int64, usage engine.CLIUsage) error {
 	data, err := json.Marshal(usage)
 	if err != nil {
@@ -355,7 +361,8 @@ func (s *Service) claimCLITurn(ctx context.Context, request engine.CLIRequest) (
 }
 
 func (s *Service) bindCLIMember(ctx context.Context, request engine.CLIRequest, turn cliTurn, provider sqlc.Provider, pin engine.CLIBinding, group *cliProviderGroup) (cliTurn, error) {
-	ref, conv, p := request.Ref, turn.session, turn.source
+	conv, p := turn.session, turn.source
+	ref := turn.ownerRef()
 	target := *request.Target
 	cliRunner := cliRunnerID(provider)
 
