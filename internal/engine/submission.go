@@ -57,7 +57,7 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 	default:
 		return nil, fmt.Errorf("%w: input kind", ErrInvalidInput)
 	}
-	conversation, release, err := a.acquireConversation(ctx, ref, false)
+	conversation, release, err := a.acquireConversation(ctx, ref)
 	if err != nil {
 		return nil, err
 	}

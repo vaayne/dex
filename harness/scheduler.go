@@ -120,7 +120,7 @@ func (h *harness) launch(id durable.TaskID) {
 	h.running[id] = cancel
 	h.workers.Go(func() {
 		defer cancel()
-		err := h.executeTask(ctx, id)
+		err := h.executeTask(h.ctx, ctx, id)
 		h.mu.Lock()
 		delete(h.running, id)
 		h.mu.Unlock()
@@ -137,8 +137,11 @@ func (h *harness) launch(id durable.TaskID) {
 	})
 }
 
-func (h *harness) executeTask(ctx context.Context, id durable.TaskID) error {
-	stored, err := h.GetTask(ctx, id)
+func (h *harness) executeTask(harnessCtx, ctx context.Context, id durable.TaskID) error {
+	// Abort commits its mark before cancelling the task context. Read the
+	// committed task with the harness lifetime context so a canceled run still
+	// observes the abort request while harness shutdown still interrupts the read.
+	stored, err := h.GetTask(harnessCtx, id)
 	if err != nil || stored == nil || stored.State.Status == durable.TaskTerminal {
 		return err
 	}

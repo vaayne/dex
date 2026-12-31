@@ -618,7 +618,7 @@ func (a *Bots) SteerDexOARInput(ctx context.Context, ref Ref, input Input) (dexo
 }
 
 func (a *Bots) recordCLIEntry(ctx context.Context, ref Ref, requestID, kind string, payload any) error {
-	conversation, release, err := a.acquireConversation(ctx, ref, false)
+	conversation, release, err := a.acquireConversation(ctx, ref)
 	if err != nil {
 		return err
 	}

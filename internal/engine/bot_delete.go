@@ -80,6 +80,7 @@ func (l *DeleteLease) CommitClose(ctx context.Context) error {
 		a.markDeletedLocked(l.id)
 		res := a.resources[l.id]
 		a.mu.Unlock()
+		a.evictDexOARBot(ctx, l.id)
 		if res != nil {
 			if err := res.closeExtras(ctx); err != nil {
 				l.closeErr = err

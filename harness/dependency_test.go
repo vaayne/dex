@@ -52,7 +52,13 @@ func TestUserAbortBlockedTaskWithoutDependencies(t *testing.T) {
 	if err != nil || len(inspection.Tasks) != 1 || inspection.Tasks[0].Blocked != "dependency_unavailable" {
 		t.Fatalf("blocked task = %+v, %v", inspection, err)
 	}
-	time.Sleep(30 * time.Millisecond)
+	wake, err := h.Wake(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wake.Active || wake.At != nil {
+		t.Fatalf("blocked task made the harness runnable: %+v", wake)
+	}
 	if got, err := h.GetTask(ctx, id); err != nil || got == nil || got.State.Status != durable.TaskPending {
 		t.Fatalf("blocked task executed before dependencies: %+v, %v", got, err)
 	}

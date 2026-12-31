@@ -270,9 +270,27 @@ func warnSlow(ref Ref, stage string, attrs ...any) *time.Timer {
 }
 
 // acquireConversation holds one operation across the wait, native lookup and
-// mutation. Only a whole-Session Stop can open during maintenance: it also
-// fences recovery so Resume cannot race the abort.
-func (a *Bots) acquireConversation(ctx context.Context, ref Ref, wholeSessionStop bool) (harness.Conversation, func(), error) {
+// mutation. Stop operations validate ownership before fencing recovery and use
+// the shared Harness directly without loading Bot resources.
+func (a *Bots) acquireConversation(ctx context.Context, ref Ref) (harness.Conversation, func(), error) {
+	if err := a.begin(ref.BotID); err != nil {
+		return nil, nil, err
+	}
+	unlock, err := a.conversationGate(ctx, ref)
+	if err != nil {
+		a.end(ref.BotID)
+		return nil, nil, err
+	}
+	release := func() { unlock(); a.end(ref.BotID) }
+	conversation, err := a.conversation(ctx, ref)
+	if err != nil {
+		release()
+		return nil, nil, err
+	}
+	return conversation, release, nil
+}
+
+func (a *Bots) acquireStopConversation(ctx context.Context, ref Ref, wholeSessionStop bool) (harness.Conversation, func(), error) {
 	var err error
 	if wholeSessionStop {
 		err = a.beginSessionStop(ref)
@@ -282,6 +300,21 @@ func (a *Bots) acquireConversation(ctx context.Context, ref Ref, wholeSessionSto
 	if err != nil {
 		return nil, nil, err
 	}
+	unlock, err := a.conversationGate(ctx, ref)
+	if err != nil {
+		a.end(ref.BotID)
+		return nil, nil, err
+	}
+	release := func() { unlock(); a.end(ref.BotID) }
+	conversation, err := a.stopConversation(ctx, ref, wholeSessionStop)
+	if err != nil {
+		release()
+		return nil, nil, err
+	}
+	return conversation, release, nil
+}
+
+func (a *Bots) conversationGate(ctx context.Context, ref Ref) (func(), error) {
 	a.mu.Lock()
 	gate := a.serial[ref]
 	if gate == nil {
@@ -293,18 +326,71 @@ func (a *Bots) acquireConversation(ctx context.Context, ref Ref, wholeSessionSto
 	select {
 	case <-ctx.Done():
 		slow.Stop()
-		a.end(ref.BotID)
-		return nil, nil, ctx.Err()
+		return nil, ctx.Err()
 	case gate <- struct{}{}:
 		slow.Stop()
 	}
-	release := func() { <-gate; a.end(ref.BotID) }
-	conversation, err := a.conversation(ctx, ref)
-	if err != nil {
-		release()
-		return nil, nil, err
+	return func() { <-gate }, nil
+}
+
+// stopConversation resolves the shared conversation without opening Bot resources.
+// It keeps maintenance and open barriers for a cold whole-Session Stop.
+func (a *Bots) stopConversation(ctx context.Context, ref Ref, wholeSessionStop bool) (harness.Conversation, error) {
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		a.mu.Lock()
+		if a.closed {
+			a.mu.Unlock()
+			return nil, ErrClosed
+		}
+		if _, deleted := a.deleted[ref.BotID]; deleted {
+			a.mu.Unlock()
+			return nil, ErrItemNotFound
+		}
+		if slot := a.opening[ref.BotID]; slot != nil {
+			if slot.resetting {
+				a.mu.Unlock()
+				return nil, ErrRunnerResetting
+			}
+			opening := slot
+			a.mu.Unlock()
+			slow := warnSlow(Ref{BotID: ref.BotID}, "wait_open")
+			select {
+			case <-ctx.Done():
+				slow.Stop()
+				return nil, ctx.Err()
+			case <-opening.done:
+				slow.Stop()
+				continue
+			}
+		}
+		if wholeSessionStop && a.paused && a.resources[ref.BotID] == nil {
+			a.mu.Unlock()
+			return nil, ErrMaintenance
+		}
+		loaded := a.resources[ref.BotID] != nil
+		a.mu.Unlock()
+		if !loaded {
+			if err := a.Catalog.discoveryReady(); err != nil {
+				return nil, err
+			}
+		}
+		break
 	}
-	return conversation, release, nil
+	_, h, err := a.ensureShared(ctx)
+	if err != nil {
+		return nil, err
+	}
+	conversation, err := h.Conversation(ctx, durable.ConversationID(ref.ID))
+	if err != nil {
+		return nil, err
+	}
+	if conversation == nil {
+		return nil, ErrNotFound
+	}
+	return conversation, nil
 }
 
 // RecoveryWithdrawal identifies an exact queued request to remove before resume.
@@ -314,6 +400,29 @@ type RecoveryWithdrawal struct {
 }
 
 func (a *Bots) Recover(ctx context.Context, refs []Ref, withdrawals ...RecoveryWithdrawal) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	for _, ref := range refs {
+		if !botIDPattern.MatchString(ref.BotID) || ref.ID <= 0 {
+			return fmt.Errorf("%w: recovery reference", ErrInvalidInput)
+		}
+	}
+	for _, w := range withdrawals {
+		if !botIDPattern.MatchString(w.Ref.BotID) || w.Ref.ID <= 0 || w.RequestID == "" {
+			return fmt.Errorf("%w: recovery withdrawal", ErrInvalidInput)
+		}
+	}
+	for _, ref := range refs {
+		if err := a.validateRef(ctx, ref); err != nil {
+			return err
+		}
+	}
+	for _, w := range withdrawals {
+		if err := a.validateRef(ctx, w.Ref); err != nil {
+			return err
+		}
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -326,13 +435,13 @@ func (a *Bots) Recover(ctx context.Context, refs []Ref, withdrawals ...RecoveryW
 		return errors.New("recovery must precede opening bots")
 	}
 	for _, ref := range refs {
-		if !botIDPattern.MatchString(ref.BotID) || ref.ID <= 0 {
-			return fmt.Errorf("%w: recovery reference", ErrInvalidInput)
+		if _, deleted := a.deleted[ref.BotID]; deleted {
+			return ErrItemNotFound
 		}
 	}
 	for _, w := range withdrawals {
-		if !botIDPattern.MatchString(w.Ref.BotID) || w.Ref.ID <= 0 || w.RequestID == "" {
-			return fmt.Errorf("%w: recovery withdrawal", ErrInvalidInput)
+		if _, deleted := a.deleted[w.Ref.BotID]; deleted {
+			return ErrItemNotFound
 		}
 	}
 	if len(withdrawals) > 0 && a.recoveryWithdrawals == nil {
@@ -448,14 +557,37 @@ func (a *Bots) resolveDependencies(ctx context.Context, id durable.ConversationI
 	a.mu.Lock()
 	res := a.resources[botID]
 	held := a.schedulingHeld
+	_, stopping := a.recovering[botID][id]
 	a.mu.Unlock()
 	if res != nil {
 		return res.deps, nil
 	}
-	if !held {
+	if !held && !stopping && a.conversationNeedsResource(ctx, id) {
 		a.startResourceOpen(ctx, botID)
 	}
 	return harness.Dependencies{}, harness.ErrDependencyUnavailable
+}
+
+// conversationNeedsResource skips opening Bot resources for conversations whose
+// only live tasks are already aborting or whose scheduling is fenced by Stop.
+func (a *Bots) conversationNeedsResource(ctx context.Context, id durable.ConversationID) bool {
+	if a.store == nil {
+		return true
+	}
+	conv := id
+	tasks, err := scanPages(func(cursor durable.Cursor) (durable.Page[durable.RawTask, durable.Cursor], error) {
+		return a.store.ScanTasks(ctx, durable.TaskQuery{ConversationID: &conv}, 128, cursor)
+	})
+	if err != nil {
+		return true
+	}
+	for _, task := range tasks {
+		if task.State.Status == durable.TaskTerminal || task.AbortRequested {
+			continue
+		}
+		return true
+	}
+	return false
 }
 
 func (a *Bots) resolveMediaFor(ctx context.Context, id durable.ConversationID, _ durable.TaskID, ref durable.ModelRef, op ai.Operation) (ai.ProviderConfig, bool) {
@@ -647,8 +779,16 @@ func (a *Bots) openAndPublish(ctx context.Context, botID string, opening *botOpe
 		}
 	}()
 	a.mu.Lock()
-	withdrawals := a.recoveryWithdrawals[botID]
+	withdrawals := append([]RecoveryWithdrawal(nil), a.recoveryWithdrawals[botID]...)
 	a.mu.Unlock()
+	for _, w := range withdrawals {
+		if w.Ref.BotID != botID {
+			return fmt.Errorf("%w: recovery withdrawal BotID", ErrInvalidInput)
+		}
+		if err := a.checkRef(ctx, Ref{BotID: botID, ID: w.Ref.ID}); err != nil {
+			return err
+		}
+	}
 	for _, w := range withdrawals {
 		conversation, err := h.Conversation(ctx, durable.ConversationID(w.Ref.ID))
 		if err != nil {
@@ -697,6 +837,11 @@ func (a *Bots) openAndPublish(ctx context.Context, botID string, opening *botOpe
 			return nil
 		}
 		a.mu.Unlock()
+		for id := range pending {
+			if err := a.checkRef(ctx, Ref{BotID: botID, ID: int64(id)}); err != nil {
+				return err
+			}
+		}
 		if err := isolateConversations(ctx, h, pending); err != nil {
 			return err
 		}
@@ -1156,7 +1301,7 @@ func checkIdleIn(tx durable.Tx, id durable.ConversationID) error {
 }
 
 func (a *Bots) CheckIdle(ctx context.Context, ref Ref) error {
-	conversation, release, err := a.acquireConversation(ctx, ref, false)
+	conversation, release, err := a.acquireConversation(ctx, ref)
 	if err != nil {
 		return err
 	}
@@ -1170,7 +1315,7 @@ func (a *Bots) Reset(ctx context.Context, ref Ref, requestID, handoff string) er
 	if requestID == "" {
 		return fmt.Errorf("%w: reset request ID", ErrInvalidInput)
 	}
-	conversation, release, err := a.acquireConversation(ctx, ref, false)
+	conversation, release, err := a.acquireConversation(ctx, ref)
 	if err != nil {
 		return err
 	}
@@ -1211,7 +1356,7 @@ func (a *Bots) Continue(ctx context.Context, ref Ref, requestID string, input In
 	if input.Model.ModelID == "" {
 		return nil, ErrNoModel
 	}
-	conversation, release, err := a.acquireConversation(ctx, ref, false)
+	conversation, release, err := a.acquireConversation(ctx, ref)
 	if err != nil {
 		return nil, err
 	}
@@ -1242,7 +1387,7 @@ func (a *Bots) Compact(ctx context.Context, ref Ref, instructions, requestID str
 	if input.Model.ModelID == "" {
 		return ErrNoModel
 	}
-	conversation, release, err := a.acquireConversation(ctx, ref, false)
+	conversation, release, err := a.acquireConversation(ctx, ref)
 	if err != nil {
 		return err
 	}
@@ -1369,8 +1514,11 @@ func (a *Bots) beginSessionStop(ref Ref) error {
 	if a.closed {
 		return ErrClosed
 	}
-	// Stop may cancel open work while maintenance blocks new admission.
 	key := ref.BotID
+	if _, deleted := a.deleted[key]; deleted {
+		return ErrItemNotFound
+	}
+	// Stop may cancel open work while maintenance blocks new admission.
 	a.trackLocked(key)
 	if a.resources[key] == nil || a.opening[key] != nil {
 		if a.recovering[key] == nil {
@@ -1382,25 +1530,99 @@ func (a *Bots) beginSessionStop(ref Ref) error {
 	return nil
 }
 
+func (a *Bots) clearSessionStopRecovery(ref Ref) {
+	a.mu.Lock()
+	if list := a.recovering[ref.BotID]; list != nil {
+		delete(list, durable.ConversationID(ref.ID))
+		if len(list) == 0 {
+			delete(a.recovering, ref.BotID)
+		}
+	}
+	a.mu.Unlock()
+}
+
 func (a *Bots) stopSession(ctx context.Context, ref Ref, conversation harness.Conversation) error {
 	bounded, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	// Evict after local queue/summary cleanup so a slow remote CloseSession
 	// cannot exhaust Stop's budget, and still clean up if an earlier step fails.
 	defer a.evictDexOARSession(bounded, ref)
+	if err := a.validateStopScope(bounded, ref, conversation); err != nil {
+		return err
+	}
 	if err := withdrawQueuedInputs(bounded, conversation); err != nil {
 		return err
 	}
 	if _, err := conversation.Abort(bounded, &durable.ConversationAbortOptions{Background: true}); err != nil {
 		return err
 	}
-	return a.dropQueuedSummaries(bounded, ref, conversation)
+	if err := a.dropQueuedSummaries(bounded, conversation); err != nil {
+		return err
+	}
+	return a.waitStopOpening(bounded, ref.BotID)
+}
+
+func (a *Bots) waitStopOpening(ctx context.Context, botID string) error {
+	for {
+		a.mu.Lock()
+		if a.closed {
+			a.mu.Unlock()
+			return ErrClosed
+		}
+		opening := a.opening[botID]
+		a.mu.Unlock()
+		if opening == nil {
+			return nil
+		}
+		slow := warnSlow(Ref{BotID: botID}, "wait_open")
+		select {
+		case <-ctx.Done():
+			slow.Stop()
+			return ctx.Err()
+		case <-opening.done:
+			slow.Stop()
+		}
+	}
+}
+
+// validateStopScope rejects a scope that names a conversation owned by another Bot.
+func (a *Bots) validateStopScope(ctx context.Context, ref Ref, conversation harness.Conversation) error {
+	scope := map[durable.ConversationID]bool{conversation.ID(): true}
+	queue := []durable.ConversationID{conversation.ID()}
+	for len(queue) > 0 {
+		id := queue[0]
+		queue = queue[1:]
+		children, err := scanPages(func(cursor durable.Cursor) (durable.Page[durable.ConversationRecord, durable.Cursor], error) {
+			owner := id
+			return a.store.ScanConversations(ctx, durable.ConversationQuery{OwnerConversationID: &owner}, 256, cursor)
+		})
+		if err != nil {
+			return err
+		}
+		for _, child := range children {
+			if child.Owner == nil || scope[child.ID] {
+				continue
+			}
+			scope[child.ID] = true
+			queue = append(queue, child.ID)
+		}
+	}
+	for id := range scope {
+		owner, has, err := a.ownerRow(ctx, id)
+		if err != nil {
+			return err
+		}
+		if has && owner != ref.BotID {
+			return ErrNotFound
+		}
+	}
+	return nil
 }
 
 // dropQueuedSummaries withdraws the summaries that wait for a boundary. Native abort keeps queued
 // writes for the next run, so a summary made during the stopped run would wait for the next
 // message and hold off maintenance until then. The compaction note reports the drop.
-func (a *Bots) dropQueuedSummaries(ctx context.Context, ref Ref, conversation harness.Conversation) error {
+func (a *Bots) dropQueuedSummaries(ctx context.Context, conversation harness.Conversation) error {
 	var queue harness.InboxState
 	_, err := conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
 		inbox, err := durable.TxDoc[harness.InboxState](tx, harness.InboxDoc, conversation.ID())
@@ -1413,7 +1635,7 @@ func (a *Bots) dropQueuedSummaries(ctx context.Context, ref Ref, conversation ha
 	if err != nil {
 		return err
 	}
-	h, err := a.harness(ctx, ref.BotID)
+	_, h, err := a.ensureShared(ctx)
 	if err != nil {
 		return err
 	}
@@ -1554,13 +1776,28 @@ func (a *Bots) StartScheduling(ctx context.Context) error {
 	for bot, list := range a.recoveryWithdrawals {
 		withdrawals[bot] = append([]RecoveryWithdrawal(nil), list...)
 	}
-	pending := map[durable.ConversationID]bool{}
-	for _, list := range a.recovering {
+	var pending []Ref
+	for bot, list := range a.recovering {
 		for id := range list {
-			pending[id] = true
+			pending = append(pending, Ref{BotID: bot, ID: int64(id)})
 		}
 	}
 	a.mu.Unlock()
+	for bot, list := range withdrawals {
+		for _, w := range list {
+			if w.Ref.BotID != bot {
+				return fmt.Errorf("%w: recovery withdrawal BotID", ErrInvalidInput)
+			}
+			if err := a.checkRef(ctx, Ref{BotID: bot, ID: w.Ref.ID}); err != nil {
+				return err
+			}
+		}
+	}
+	for _, ref := range pending {
+		if err := a.checkRef(ctx, ref); err != nil {
+			return err
+		}
+	}
 	for _, list := range withdrawals {
 		for _, w := range list {
 			conversation, err := h.Conversation(ctx, durable.ConversationID(w.Ref.ID))
@@ -1576,7 +1813,11 @@ func (a *Bots) StartScheduling(ctx context.Context) error {
 		}
 	}
 	if len(pending) > 0 {
-		if err := isolateConversations(ctx, h, pending); err != nil {
+		isolated := make(map[durable.ConversationID]bool, len(pending))
+		for _, ref := range pending {
+			isolated[durable.ConversationID(ref.ID)] = true
+		}
+		if err := isolateConversations(ctx, h, isolated); err != nil {
 			return err
 		}
 	}

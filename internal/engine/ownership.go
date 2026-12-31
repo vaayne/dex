@@ -156,6 +156,23 @@ func (a *Bots) rememberOwner(id durable.ConversationID, botID string) {
 	a.ownersMu.Unlock()
 }
 
+// validateRef rejects malformed, closed, or foreign references without loading Bot resources.
+func (a *Bots) validateRef(ctx context.Context, ref Ref) error {
+	if !botIDPattern.MatchString(ref.BotID) {
+		return fmt.Errorf("%w: bot ID", ErrInvalidInput)
+	}
+	if ref.ID <= 0 {
+		return fmt.Errorf("%w: conversation ID", ErrInvalidInput)
+	}
+	a.mu.Lock()
+	closed := a.closed
+	a.mu.Unlock()
+	if closed {
+		return ErrClosed
+	}
+	return a.checkRef(ctx, ref)
+}
+
 func (a *Bots) checkRef(ctx context.Context, ref Ref) error {
 	if !botIDPattern.MatchString(ref.BotID) {
 		return fmt.Errorf("%w: bot ID", ErrInvalidInput)

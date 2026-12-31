@@ -44,7 +44,14 @@ func TestUserCanStopOpenConversationDuringMaintenance(t *testing.T) {
 func TestRecoveryReferencesRemainUntilBotOpens(t *testing.T) {
 	t.Parallel()
 	bots := coreEngine(t, Config{})
-	refs := []Ref{{BotID: "alpha", ID: 1}, {BotID: "beta", ID: 2}}
+	alpha := coreCreate(t, bots, "alpha", coreOptions("echo"))
+	beta := coreCreate(t, bots, "beta", coreOptions("echo"))
+	for _, bot := range []string{"alpha", "beta"} {
+		if err := bots.CloseBot(t.Context(), bot); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refs := []Ref{alpha, beta}
 	if err := bots.Recover(t.Context(), refs); err != nil {
 		t.Fatal(err)
 	}
