@@ -499,6 +499,22 @@ func TestUserRejectsInvalidV4ExecutionIdentityAtomically(t *testing.T) {
 		{"session document nonzero owner", `UPDATE exec_documents SET kind='custom.session', record='{"id":32,"kind":"custom.session","key":"same","scope":{"kind":"session"}}', owner_id=10 WHERE id=32`, "document_scope_mismatch"},
 		{"document scope record kind mismatch", `UPDATE exec_documents SET record=json_set(record,'$.scope.kind','task') WHERE id=30`, "document_scope_mismatch"},
 		{"compact receipt key mismatch", `UPDATE exec_documents SET key_value='other' WHERE id=32`, "compact_receipt_key_mismatch"},
+		{"entry ID 50 also has conversation row", `INSERT INTO exec_conversations(id,record) VALUES (50,'{"id":50}')`, "execution_record_identity_mismatch"},
+		{"conversation JSON id missing", `UPDATE exec_conversations SET record=json_remove(record,'$.id') WHERE id=10`, "execution_record_identity_mismatch"},
+		{"entry JSON id missing", `UPDATE exec_entries SET record=json_remove(record,'$.id') WHERE id=52`, "execution_record_identity_mismatch"},
+		{"task JSON id missing", `UPDATE exec_tasks SET record=json_remove(record,'$.id') WHERE id=61`, "execution_record_identity_mismatch"},
+		{"submission JSON id missing", `UPDATE exec_submissions SET record=json_remove(record,'$.id') WHERE id=70`, "execution_record_identity_mismatch"},
+		{"document JSON id missing", `UPDATE exec_documents SET record=json_remove(record,'$.id') WHERE id=30`, "execution_record_identity_mismatch"},
+		{"conversation JSON id string", `UPDATE exec_conversations SET record=json_set(record,'$.id','10') WHERE id=10`, "execution_record_identity_mismatch"},
+		{"entry JSON id string", `UPDATE exec_entries SET record=json_set(record,'$.id','52') WHERE id=52`, "execution_record_identity_mismatch"},
+		{"task JSON id string", `UPDATE exec_tasks SET record=json_set(record,'$.id','61') WHERE id=61`, "execution_record_identity_mismatch"},
+		{"submission JSON id string", `UPDATE exec_submissions SET record=json_set(record,'$.id','70') WHERE id=70`, "execution_record_identity_mismatch"},
+		{"document JSON id string", `UPDATE exec_documents SET record=json_set(record,'$.id','30') WHERE id=30`, "execution_record_identity_mismatch"},
+		{"conversation JSON id mismatched", `UPDATE exec_conversations SET record=json_set(record,'$.id',20) WHERE id=10`, "execution_record_identity_mismatch"},
+		{"entry JSON id mismatched", `UPDATE exec_entries SET record=json_set(record,'$.id',51) WHERE id=52`, "execution_record_identity_mismatch"},
+		{"alpha task 60 JSON id is beta task 61", `UPDATE exec_tasks SET record=json_set(record,'$.id',61) WHERE id=60`, "execution_record_identity_mismatch"},
+		{"submission JSON id mismatched", `UPDATE exec_submissions SET record=json_set(record,'$.id',71) WHERE id=70`, "execution_record_identity_mismatch"},
+		{"document JSON id mismatched", `UPDATE exec_documents SET record=json_set(record,'$.id',31) WHERE id=30`, "execution_record_identity_mismatch"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -16,6 +16,7 @@ CREATE INDEX IF NOT EXISTS conversation_owners_by_bot ON conversation_owners(bot
 CREATE TABLE _execution_identity_check (
     session_owner INTEGER NOT NULL CONSTRAINT session_execution_owner_mismatch CHECK (session_owner = 1),
     record_types INTEGER NOT NULL CONSTRAINT execution_record_type_mismatch CHECK (record_types = 1),
+    record_identity INTEGER NOT NULL CONSTRAINT execution_record_identity_mismatch CHECK (record_identity = 1),
     conversation_parent INTEGER NOT NULL CONSTRAINT conversation_parent_owner_mismatch CHECK (conversation_parent = 1),
     conversation_owner INTEGER NOT NULL CONSTRAINT conversation_owner_mismatch CHECK (conversation_owner = 1),
     record_conversations INTEGER NOT NULL CONSTRAINT record_conversation_mismatch CHECK (record_conversations = 1),
@@ -49,6 +50,37 @@ INSERT INTO _execution_identity_check VALUES (
             (r.record_type = 'task' AND NOT EXISTS (SELECT 1 FROM exec_tasks t WHERE t.id = r.id)) OR
             (r.record_type = 'submission' AND NOT EXISTS (SELECT 1 FROM exec_submissions t WHERE t.id = r.id)) OR
             (r.record_type = 'document' AND NOT EXISTS (SELECT 1 FROM exec_documents t WHERE t.id = r.id))
+    ) THEN 1 ELSE 0 END,
+    CASE WHEN NOT EXISTS (
+        SELECT c.id FROM exec_conversations c
+        LEFT JOIN exec_record_ids r ON r.id = c.id
+        WHERE r.id IS NULL OR r.record_type <> 'conversation'
+           OR json_type(c.record, '$.id') IS NOT 'integer'
+           OR json_extract(c.record, '$.id') IS NOT c.id
+        UNION ALL
+        SELECT e.id FROM exec_entries e
+        LEFT JOIN exec_record_ids r ON r.id = e.id
+        WHERE r.id IS NULL OR r.record_type <> 'entry'
+           OR json_type(e.record, '$.id') IS NOT 'integer'
+           OR json_extract(e.record, '$.id') IS NOT e.id
+        UNION ALL
+        SELECT t.id FROM exec_tasks t
+        LEFT JOIN exec_record_ids r ON r.id = t.id
+        WHERE r.id IS NULL OR r.record_type <> 'task'
+           OR json_type(t.record, '$.id') IS NOT 'integer'
+           OR json_extract(t.record, '$.id') IS NOT t.id
+        UNION ALL
+        SELECT s.id FROM exec_submissions s
+        LEFT JOIN exec_record_ids r ON r.id = s.id
+        WHERE r.id IS NULL OR r.record_type <> 'submission'
+           OR json_type(s.record, '$.id') IS NOT 'integer'
+           OR json_extract(s.record, '$.id') IS NOT s.id
+        UNION ALL
+        SELECT d.id FROM exec_documents d
+        LEFT JOIN exec_record_ids r ON r.id = d.id
+        WHERE r.id IS NULL OR r.record_type <> 'document'
+           OR json_type(d.record, '$.id') IS NOT 'integer'
+           OR json_extract(d.record, '$.id') IS NOT d.id
     ) THEN 1 ELSE 0 END,
     CASE WHEN NOT EXISTS (
         SELECT 1 FROM exec_conversations c
