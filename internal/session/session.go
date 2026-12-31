@@ -91,7 +91,7 @@ type ChannelContext struct {
 	UploadBot      string `json:"uploadBot,omitempty"`
 	ChannelID      string `json:"channelId,omitempty"`
 	TargetID       int64  `json:"targetId,omitzero"`
-	BindingVersion int64  `json:"bindingVersion"`
+	BindingVersion int64  `json:"bindingVersion,omitzero"`
 	AccountID      string `json:"accountId,omitempty"`
 	SenderID       string `json:"senderId,omitempty"`
 	MessageID      string `json:"messageId,omitempty"`

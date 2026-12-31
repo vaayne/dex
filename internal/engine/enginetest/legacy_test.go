@@ -164,7 +164,7 @@ func TestUserImportsDuplicateLegacyIDs(t *testing.T) {
 		}
 		return a.Close()
 	}
-	for _, stage := range []string{"nested", "task-receipt", "bad-nested", "nested-key", "nested-parent", "nested-owner", "nested-conversation", "nested-delta", "bad-call", "missing-call", "restore", "before", "after", "write", "wal", "orphan", "v1", "v2"} {
+	for _, stage := range []string{"callback", "nested", "task-receipt", "bad-nested", "nested-key", "nested-parent", "nested-owner", "nested-conversation", "nested-delta", "bad-call", "missing-call", "restore", "before", "after", "write", "wal", "orphan", "v1", "v2"} {
 		t.Run(stage, func(t *testing.T) {
 			root := t.TempDir()
 			l := New321(t)
@@ -178,6 +178,16 @@ func TestUserImportsDuplicateLegacyIDs(t *testing.T) {
 				copyFile(filepath.Join(backups[0], rel), filepath.Join(root, rel))
 			}
 			switch stage {
+			case "callback":
+				// Cherry's channel carries a question from its child on Dex. Both executions start at 2.
+				c := l.open(root)
+				l.check(db.PrepareSplitControl(ctx, c.DB))
+				c.run(`insert into channels(id,platform,target_session_id)
+select 'tg','telegram',id from sessions where bot_id='Cherry' and channel_key='main'`)
+				c.run(`insert into telegram_callbacks(id,channel_id,source_id,ordinal,peer,channel_context,session_id,execution_id,context_revision,label,object_id,action,expires_at)
+select 'answer',c.id,'source',0,'telegram:42',json_object('channelId',c.id,'targetId',c.target_session_id,'bindingVersion',c.version),
+s.id,s.execution_id,'','Yes','question','/answer question 0',? from channels c join sessions s on s.parent_id=c.target_session_id`, time.Now().Add(time.Hour).UnixMilli())
+				l.check(c.Close())
 			case "nested", "task-receipt", "bad-nested", "nested-key", "nested-parent", "nested-owner", "nested-conversation", "nested-delta", "bad-call", "missing-call":
 				path := filepath.Join(root, "agents", "Dex", "state.sqlite")
 				legacy, e := sql.Open("sqlite", path)
@@ -320,6 +330,10 @@ func TestUserImportsDuplicateLegacyIDs(t *testing.T) {
 			c := l.open(root)
 			defer c.Close()
 			c.require("(select count(*) from exec_conversations)=4 and (select count(*) from exec_submissions)=2")
+			if stage == "callback" {
+				c.require(`exists(select 1 from telegram_callbacks t join sessions s on s.id=t.session_id
+where t.id='answer' and t.channel_id='tg' and s.bot_id='Dex' and t.execution_id=s.execution_id and t.execution_id<>2)`)
+			}
 			if stage == "nested" {
 				c.require(`exists(select 1 from exec_document_revisions r join exec_documents d on d.id=r.document_id join exec_tasks t on t.id=r.content->>'taskId' where d.kind='pi.tool.nested-call' and t.record->>'owner'=d.owner_id and r.content->>'$.result.taskId'=t.id and r.content->>'$.result.structuredOutput.taskId'=? and d.owner_id<>?1)`, payloadID)
 			}

@@ -197,17 +197,27 @@ func checkCrossBotChildQuestions(t *testing.T, returned bool) {
 	q1Msg := telegramNextContaining(t, f, "[Cross Worker] First cross-bot question?")
 	childID := awaitChildByTitle(t, conn, d.mainSession(t), "Cross Worker")
 	q1 := awaitBotQuestionState(t, d, coder.ID, childID, "open")
+	answer := func(update int64, msg sentMessage, question, option string) {
+		t.Helper()
+		// The fake exposes the message before its HTTP response binds the buttons.
+		eventually(t, "Telegram question receipt", func() (bool, any) {
+			n := count(t, conn, "SELECT count(*) FROM question_messages WHERE question_id=? AND remote_id=?", question, fmt.Sprint(msg.ID))
+			return n == 1, n
+		})
+		f.callback(update, 42, 42, 0, msg.ID, f.button(t, msg.ID, option))
+		if got := f.callbackResult(t); got.Text != "Accepted." {
+			t.Fatalf("question %s callback: %s", question, got.Text)
+		}
+	}
 
 	// Clicking Q1 routes to Bot B's child, which asks Q2 and delivers Q2 through Bot A's Telegram.
-	f.callback(2, 42, 42, 0, q1Msg.ID, f.button(t, q1Msg.ID, q2ToolCall))
-	f.callbackResult(t)
+	answer(2, q1Msg, q1.ID, q2ToolCall)
 	q2Msg := telegramNextContaining(t, f, "[Cross Worker] Second cross-bot question?")
 	q2 := awaitBotQuestionState(t, d, coder.ID, childID, "open")
 
 	// Clicking Q2 resolves Bot B's child and delivers the final reply through Bot A's Telegram.
 	setBotSessionModel(t, d, coder.ID, childID, "echo")
-	f.callback(3, 42, 42, 0, q2Msg.ID, f.button(t, q2Msg.ID, "Ship final"))
-	f.callbackResult(t)
+	answer(3, q2Msg, q2.ID, "Ship final")
 	awaitBotQuestionState(t, d, coder.ID, childID, "")
 	if finalMsg := telegramNextContaining(t, f, "echo: Answer to: Second cross-bot question?"); !strings.Contains(finalMsg.Text, "Ship final") {
 		t.Fatalf("expected final cross-bot reply, got %q", finalMsg.Text)

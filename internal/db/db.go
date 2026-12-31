@@ -211,7 +211,9 @@ func migrate(ctx context.Context, db *sql.DB) error { return migrateThrough(ctx,
 
 // PrepareSplitControl upgrades an isolated control copy before execution IDs become global.
 func PrepareSplitControl(ctx context.Context, db *sql.DB) error {
-	return migrateThrough(ctx, db, 20261230150000)
+	// Apply all control migrations before the global execution ID constraint.
+	const singleDatabase = 20261231100000
+	return migrateThrough(ctx, db, singleDatabase-1)
 }
 
 func migrateThrough(ctx context.Context, db *sql.DB, version int64) error {
