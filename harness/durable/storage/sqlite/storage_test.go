@@ -2,6 +2,7 @@ package sqlite_test
 
 import (
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -292,6 +293,16 @@ func TestUserStorageMigrationKeepsCallerTrigger(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var version, columns, indexes int
+	if err := raw.QueryRowContext(ctx, `SELECT version FROM durable_schema WHERE singleton=1`).Scan(&version); err != nil || version != 4 {
+		t.Fatalf("OpenUpTo(4) schema version = %d, want 4 (%v)", version, err)
+	}
+	if err := raw.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('exec_record_ids') WHERE name='bot_id'`).Scan(&columns); err != nil || columns != 1 {
+		t.Fatalf("OpenUpTo(4) bot_id column count = %d, want 1 (%v)", columns, err)
+	}
+	if err := raw.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE name='exec_record_ids_bot' AND type='index'`).Scan(&indexes); err != nil || indexes != 1 {
+		t.Fatalf("OpenUpTo(4) exec_record_ids_bot index count = %d, want 1 (%v)", indexes, err)
+	}
 	if _, err := raw.ExecContext(ctx, `CREATE TABLE caller_bots(id TEXT PRIMARY KEY) STRICT`); err != nil {
 		t.Fatal(err)
 	}
@@ -311,17 +322,64 @@ func TestUserStorageMigrationKeepsCallerTrigger(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer raw.Close()
-	var version, columns, indexes, triggers int
+	var colsAfter, idxAfter, trgAfter int
 	if err := raw.QueryRowContext(ctx, `SELECT version FROM durable_schema WHERE singleton=1`).Scan(&version); err != nil || version != 5 {
 		t.Fatalf("schema version = %d, %v", version, err)
 	}
-	if err := raw.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('exec_record_ids') WHERE name='bot_id'`).Scan(&columns); err != nil || columns != 0 {
-		t.Fatalf("legacy bot_id columns = %d, %v", columns, err)
+	if err := raw.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('exec_record_ids') WHERE name='bot_id'`).Scan(&colsAfter); err != nil || colsAfter != 0 {
+		t.Fatalf("legacy bot_id columns = %d, %v", colsAfter, err)
 	}
-	if err := raw.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE name='exec_record_ids_bot' AND type='index'`).Scan(&indexes); err != nil || indexes != 0 {
-		t.Fatalf("legacy index count = %d, %v", indexes, err)
+	if err := raw.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE name='exec_record_ids_bot' AND type='index'`).Scan(&idxAfter); err != nil || idxAfter != 0 {
+		t.Fatalf("legacy index count = %d, %v", idxAfter, err)
 	}
-	if err := raw.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE name='delete_bot_execution' AND type='trigger'`).Scan(&triggers); err != nil || triggers != 1 {
-		t.Fatalf("caller trigger count = %d, %v", triggers, err)
+	if err := raw.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE name='delete_bot_execution' AND type='trigger'`).Scan(&trgAfter); err != nil || trgAfter != 1 {
+		t.Fatalf("caller trigger count = %d, %v", trgAfter, err)
+	}
+}
+
+func TestUserOpenUpToStopsAtEachTarget(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	for _, target := range []int{1, 2, 3, 4, 5} {
+		t.Run(fmt.Sprintf("v%d", target), func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "state.sqlite")
+			store, err := sqlite.OpenUpTo(ctx, path, sqlite.Options{}, target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := store.Close(ctx); err != nil {
+				t.Fatal(err)
+			}
+			store, err = sqlite.OpenUpTo(ctx, path, sqlite.Options{}, target)
+			if err != nil {
+				t.Fatalf("reopen target %d: %v", target, err)
+			}
+			defer store.Close(ctx)
+			raw, err := sql.Open("sqlite", "file:"+path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer raw.Close()
+			var version int
+			if err := raw.QueryRowContext(ctx, `SELECT version FROM durable_schema WHERE singleton=1`).Scan(&version); err != nil || version != target {
+				t.Fatalf("version = %d, want %d (%v)", version, target, err)
+			}
+			if target < 4 {
+				assertTableCount := func(name string, want int) {
+					var n int
+					if err := raw.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE type='table' AND name=?`, name).Scan(&n); err != nil || n != want {
+						t.Fatalf("table %s count = %d, want %d (%v)", name, n, want, err)
+					}
+				}
+				assertTableCount("conversations", 1)
+				assertTableCount("exec_conversations", 0)
+			} else {
+				var n int
+				if err := raw.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='exec_conversations'`).Scan(&n); err != nil || n != 1 {
+					t.Fatalf("exec_conversations table count = %d, want 1 (%v)", n, err)
+				}
+			}
+		})
 	}
 }

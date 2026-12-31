@@ -114,6 +114,9 @@ func (s *Storage) initialize(ctx context.Context, target int) error {
 		return fmt.Errorf("storage requires schema %d, got %d", target, version)
 	}
 	for i, schema := range []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5} {
+		if i >= target {
+			break
+		}
 		if i < version {
 			continue
 		}

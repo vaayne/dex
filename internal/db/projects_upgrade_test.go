@@ -38,6 +38,17 @@ func TestUserKeepsUnassignedHistoryAcrossProjectUpgrade(t *testing.T) {
  `); err != nil {
 		t.Fatal(err)
 	}
+	// Reach unified v4 schema, then link the legacy session to its native conversation
+	// before the v5 ownership migration validates execution references.
+	if _, err := provider.UpTo(ctx, 20261231100000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(ctx, `
+		INSERT INTO exec_record_ids(id,bot_id,record_type) VALUES (7,'b','conversation');
+		INSERT INTO exec_conversations(id,owner_conversation_id,owner_task_id,record) VALUES (7,NULL,NULL,'{"id":7}');
+	`); err != nil {
+		t.Fatal(err)
+	}
 	if err := conn.Close(); err != nil {
 		t.Fatal(err)
 	}
