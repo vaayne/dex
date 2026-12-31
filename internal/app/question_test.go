@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"uuid"
+
+	"github.com/vaayne/dex/internal/bot"
 )
 
 type questionView struct {
@@ -256,6 +258,18 @@ func TestUserAnswersQuestionByQuotingItInTelegram(t *testing.T) {
 	f.reply(5, 42, 7, "again", asked.ID)
 	if got := f.next(t).Text; got != "echo: again" {
 		t.Fatalf("quote of a closed question: %q", got)
+	}
+
+	// A quote from a previous binding must not become ordinary input after a round trip.
+	var project bot.Project
+	d.must(t, "POST", "/api/projects", map[string]string{"name": "Atlas"}, &project, 201)
+	for _, id := range []int64{project.MainSessionID, mainID} {
+		switchChannel(t, d, d.channel(t, "default", "telegram"), id, 204)
+	}
+	f.reply(6, 42, 7, "old quote", asked.ID)
+	f.message(7, 42, 7, "new message")
+	if got := f.next(t).Text; got != "echo: new message" {
+		t.Fatalf("stale quote reached Main: %q", got)
 	}
 }
 

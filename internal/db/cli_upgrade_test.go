@@ -233,17 +233,21 @@ rl.on("close", () => process.exit(0));
 	assertTaskBoardRows(t, conn, `SELECT name FROM sqlite_schema WHERE name LIKE 'acp_%'`)
 	assertTaskBoardRows(t, conn, `SELECT * FROM pragma_foreign_key_check`)
 	assertTaskBoardRows(t, conn, `SELECT name FROM pragma_table_info('cli_bindings') WHERE name='creation_started'`)
-	if _, err := p.DownTo(ctx, 20261216110000); err != nil {
+	// Exercise only the CLI migrations on the state written by the running app.
+	if _, err := p.ApplyVersion(ctx, 20261216120000, false); err != nil {
 		t.Fatal(err)
 	}
 	assertTaskBoardRows(t, conn, `SELECT json_array(session_id,creation_started,external_id) FROM cli_bindings ORDER BY session_id`, `[1,1,"fresh"]`, `[3,0,null]`)
 	exec("UPDATE cli_bindings SET creation_started=1 WHERE session_id=3")
-	if _, err := p.Up(ctx); err != nil {
+	if _, err := p.ApplyVersion(ctx, 20261216120000, true); err != nil {
 		t.Fatal(err)
 	}
 	assertTaskBoardRows(t, conn, `SELECT json_array(session_id,external_id,process_group) FROM cli_bindings ORDER BY session_id`, `[1,"fresh",0]`, `[3,null,43821]`)
 	assertTaskBoardRows(t, conn, `SELECT * FROM pragma_foreign_key_check`)
-	if _, err := p.DownTo(ctx, 20261216100000); err != nil {
+	if _, err := p.ApplyVersion(ctx, 20261216120000, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.ApplyVersion(ctx, 20261216110000, false); err != nil {
 		t.Fatal(err)
 	}
 	assertTaskBoardRows(t, conn, `SELECT id FROM providers ORDER BY id`, "current", "gateway")

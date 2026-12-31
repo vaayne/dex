@@ -18,18 +18,9 @@ func TestUserCanManageChannelsFromWebAndPairedPrivateSession(t *testing.T) {
 		t.Fatalf("web input: session=%d error=%v", got, err)
 	}
 	// When the owner uses a private chat, alone or in a shared run, the tools stay available.
-	if _, err := r.q.SetTelegramSettings(t.Context(), sqlc.SetTelegramSettingsParams{ChannelID: "bot", Token: "123:test", AllowedUsers: "7"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.q.SetFeishuSettings(t.Context(), sqlc.SetFeishuSettingsParams{ChannelID: "bot.feishu", AppID: "app", OwnerID: "ou_1", Brand: "feishu"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.q.SetWechatSettings(t.Context(), sqlc.SetWechatSettingsParams{ChannelID: "bot.wechat", WechatBotID: "wx", Owner: "wx"}); err != nil {
-		t.Fatal(err)
-	}
-	for origin, account := range map[string]string{"telegram:7": "123", "feishu:ou_1": "app", "wechat:wx": "wx"} {
+	for origin, receipt := range pairedToolInputs(t, r, id) {
 		if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{
-			ID: origin, SessionID: id, ChannelContext: fmt.Sprintf(`{"channelId":%q,"targetId":%d,"bindingVersion":1,"accountId":%q}`, testChannelID("bot", origin), id, account), Content: "manage channels", Attachments: "null", Origin: origin, Source: db.SourceUser, CreatedAt: 2,
+			ID: origin, SessionID: id, ChannelContext: receipt, Content: "manage channels", Attachments: "null", Origin: origin, Source: db.SourceUser, CreatedAt: 2,
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -44,4 +35,22 @@ func TestUserCanManageChannelsFromWebAndPairedPrivateSession(t *testing.T) {
 			t.Errorf("private %s input: session=%d error=%v", origin, got, err)
 		}
 	}
+}
+
+func pairedToolInputs(t *testing.T, r *nativeTest, id int64) map[string]string {
+	t.Helper()
+	if _, err := r.q.SetTelegramSettings(t.Context(), sqlc.SetTelegramSettingsParams{ChannelID: "bot", Token: "123:test", AllowedUsers: "7"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.q.SetFeishuSettings(t.Context(), sqlc.SetFeishuSettingsParams{ChannelID: "bot.feishu", AppID: "app", OwnerID: "ou_1", Brand: "feishu"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.q.SetWechatSettings(t.Context(), sqlc.SetWechatSettingsParams{ChannelID: "bot.wechat", WechatBotID: "wx", Owner: "wx"}); err != nil {
+		t.Fatal(err)
+	}
+	inputs := make(map[string]string)
+	for origin, account := range map[string]string{"telegram:7": "123", "feishu:ou_1": "app", "wechat:wx": "wx"} {
+		inputs[origin] = fmt.Sprintf(`{"channelId":%q,"targetId":%d,"bindingVersion":1,"accountId":%q}`, testChannelID("bot", origin), id, account)
+	}
+	return inputs
 }

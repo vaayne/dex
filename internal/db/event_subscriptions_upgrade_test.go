@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/pressly/goose/v3"
-	"github.com/vaayne/dex/internal/db"
 )
 
 func TestUserKeepsRSSHistoryAcrossEventSubscriptionRename(t *testing.T) {
@@ -66,14 +65,8 @@ func TestUserKeepsRSSHistoryAcrossEventSubscriptionRename(t *testing.T) {
 				if _, err := provider.DownTo(ctx, previous); err != nil {
 					t.Fatal(err)
 				}
-			} else {
-				conn, err := db.Open(ctx, path)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := conn.Close(); err != nil {
-					t.Fatal(err)
-				}
+			} else if _, err := provider.UpTo(ctx, 20261224140000); err != nil {
+				t.Fatal(err)
 			}
 
 			// Then the subscription can resume with its history, credentials and open batch.

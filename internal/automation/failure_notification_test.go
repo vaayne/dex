@@ -29,7 +29,7 @@ func TestUserRoutineScheduleAndRunnerFailuresAlertButBusyDoesNot(t *testing.T) {
 			if err := dbtest.Channel(ctx, f.q, "a", "telegram"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := f.conn.ExecContext(ctx, `INSERT INTO telegram_settings (bot_id, token, allowed_users) VALUES ('a', '123:fixture', '42');
+			if _, err := f.conn.ExecContext(ctx, `INSERT INTO telegram_settings (channel_id, token, allowed_users) VALUES ('a', '123:fixture', '42');
 UPDATE bots SET primary_notification_target='123/telegram:42' WHERE id='a'`); err != nil {
 				t.Fatal(err)
 			}

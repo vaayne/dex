@@ -34,7 +34,7 @@ func TestUserKeepsToolModelsOffAfterUpgrade(t *testing.T) {
 	}
 
 	// When the owner upgrades, rolls back and upgrades again.
-	if _, err := provider.Up(ctx); err != nil {
+	if _, err := provider.UpTo(ctx, 20261230102812); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := provider.Down(ctx); err != nil {

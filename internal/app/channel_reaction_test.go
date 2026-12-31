@@ -6,6 +6,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/vaayne/dex/internal/api"
 )
 
 type reactionCall struct{ message, status string }
@@ -203,17 +205,16 @@ func TestUserFeishuStatusPreservesExplicitOffAcrossSettingsReload(t *testing.T) 
 	f.reactGate = gate
 	d := startFeishu(t, f, data)
 	pairFeishu(t, d, f)
-	path := d.channel(t, "default", "feishu") + "/feishu"
+	resource := d.channel(t, "default", "feishu")
+	path := resource + "/feishu"
 	d.must(t, http.MethodPut, path, map[string]any{"appId": "app", "appSecret": "", "brand": "feishu", "reactions": false}, nil)
 	// When the same credentials are saved again without the option, then reloaded.
 	d.must(t, http.MethodPut, path, map[string]any{"appId": "app", "appSecret": "", "brand": "feishu"}, nil)
 	d.stop()
 	d = startFeishu(t, f, data)
-	var saved struct {
-		Reactions *bool `json:"reactions"`
-	}
-	d.must(t, http.MethodGet, path, nil, &saved)
-	if saved.Reactions == nil || *saved.Reactions {
+	var saved api.ChannelResource
+	d.must(t, http.MethodGet, resource, nil, &saved)
+	if saved.Feishu == nil || saved.Feishu.Reactions == nil || *saved.Feishu.Reactions {
 		t.Fatalf("lost explicit off: %+v", saved)
 	}
 	// Then a reply still arrives without a reaction, and groups/others still cannot trigger them.

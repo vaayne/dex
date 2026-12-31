@@ -65,7 +65,7 @@ func TestUserWechatCanceledActivationRetainsCandidate(t *testing.T) {
 	if err != nil || view.Status != "confirmed" || view.Active || !activated || polls.Load() != 1 {
 		t.Fatalf("retry: %+v err=%v activated=%v remote polls=%d", view, err, activated, polls.Load())
 	}
-	if _, err := q.GetWechatRuntime(t.Context(), sqlc.GetWechatRuntimeParams{ChannelID: "bot", Owner: "owner"}); err != nil {
+	if _, err := q.GetWechatRuntime(t.Context(), sqlc.GetWechatRuntimeParams{ChannelID: id, Owner: "owner"}); err != nil {
 		t.Fatal(err)
 	}
 	// A retry after success returns the same confirmation without activating again.

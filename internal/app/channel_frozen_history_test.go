@@ -77,8 +77,14 @@ func TestUserResumesHistoricalTelegramRichAndWeChatText(t *testing.T) {
 				read = func() (string, string) { got := f.next(t); return wxSentText(got), got.Msg.ClientID }
 			}
 			sessionID := d.mainSession(t)
-			d.stop()
 			conn := controlWriteDB(t, dir)
+			// The platform sees the send before Dex commits its receipt. A pending
+			// route reply would also retry on restart, ahead of the frozen message.
+			eventually(t, "route reply committed", func() (bool, any) {
+				n := count(t, conn, "SELECT count(*) FROM outbox_messages WHERE kind='reply' AND peer=? AND status='sent'", peer)
+				return n == 1, n
+			})
+			d.stop()
 			r, err := conn.ExecContext(t.Context(), `INSERT INTO outbox_messages
 				(id, event_id, bot_id, channel_id, session_id, kind, peer, channel_context, body, rendered_message, created_at)
 				SELECT ?, ?, 'default', channel_id, ?, 'proactive', peer, channel_context, 'Do not render this body', ?, 1

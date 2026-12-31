@@ -450,9 +450,16 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 					return replay(prior)
 				}
 			}
-			_, targetConv, err := s.QuestionAnswerableFromChannel(ctx, q, channelID, origin, m.ChannelContext, m.AnswersQuestion)
+			question, targetConv, err := s.channelQuestion(ctx, q, channelID, origin, m.ChannelContext, m.AnswersQuestion)
 			if err != nil {
 				return 0, err
+			}
+			if question.Status != "open" {
+				// Only a fresh quote in this Main can become ordinary input.
+				if question.Status != "consumed" || m.QuestionOnly || m.ReplyTo == "" || targetConv.ID != conv.ID {
+					return 0, ErrQuestionClosed
+				}
+				m.AnswersQuestion = ""
 			}
 			conv = targetConv
 			channelKey = conv.ChannelKey

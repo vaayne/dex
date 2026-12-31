@@ -247,6 +247,15 @@ func (s *Service) answerContent(ctx context.Context, tx *sql.Tx, q *sqlc.Queries
 // Main sessions keep single-owner channel authorization; non-Main sessions must belong to the
 // bot's session tree and trace their question source back to the same channel bot and peer.
 func (s *Service) QuestionAnswerableFromChannel(ctx context.Context, q *sqlc.Queries, channelID, peer string, identity ChannelContext, questionID string) (sqlc.Question, sqlc.Session, error) {
+	row, conv, err := s.channelQuestion(ctx, q, channelID, peer, identity, questionID)
+	if err == nil && row.Status != "open" {
+		return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
+	}
+	return row, conv, err
+}
+
+// Validate the original route even for a quote of a consumed question.
+func (s *Service) channelQuestion(ctx context.Context, q *sqlc.Queries, channelID, peer string, identity ChannelContext, questionID string) (sqlc.Question, sqlc.Session, error) {
 	if q == nil {
 		q = s.q
 	}
@@ -258,7 +267,7 @@ func (s *Service) QuestionAnswerableFromChannel(ctx context.Context, q *sqlc.Que
 		return sqlc.Question{}, sqlc.Session{}, err
 	}
 	row, err := q.GetQuestion(ctx, questionID)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && row.Status != "open") {
+	if errors.Is(err, sql.ErrNoRows) {
 		return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
 	}
 	if err != nil {

@@ -2,46 +2,26 @@ package db_test
 
 import (
 	"database/sql"
-	"os"
 	"path/filepath"
-	"strings"
 	"testing"
-	"testing/fstest"
 
 	"github.com/pressly/goose/v3"
-	"github.com/vaayne/dex/internal/db"
-	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
 func TestUserKeepsQuotedQuestionsAfterAgentScopeUpgrade(t *testing.T) {
 	t.Parallel()
 	// Given a database with a question mapping from before agent-scoped remote IDs.
-	entries, err := os.ReadDir("migrations")
-	if err != nil {
-		t.Fatal(err)
-	}
-	oldSchema := fstest.MapFS{}
-	for _, entry := range entries {
-		if !strings.HasSuffix(entry.Name(), ".sql") || entry.Name() >= "20261110142827_" {
-			continue
-		}
-		content, err := os.ReadFile(filepath.Join("migrations", entry.Name()))
-		if err != nil {
-			t.Fatal(err)
-		}
-		oldSchema[entry.Name()] = &fstest.MapFile{Data: content}
-	}
 	path := filepath.Join(t.TempDir(), "control.sqlite")
 	old, err := sql.Open("sqlite", "file:"+path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = old.Close() })
-	migrations, err := goose.NewProvider(goose.DialectSQLite3, old, oldSchema)
+	migrations, err := goose.NewProvider(goose.DialectSQLite3, old, migrationFS(t, func(string) bool { return true }))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := migrations.Up(t.Context()); err != nil {
+	if _, err := migrations.UpTo(t.Context(), 20261110130000); err != nil {
 		t.Fatal(err)
 	}
 	for _, statement := range []string{
@@ -54,24 +34,18 @@ func TestUserKeepsQuotedQuestionsAfterAgentScopeUpgrade(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := old.Close(); err != nil {
+	// When the agent-scoping migration runs, another bot can use the same remote ID.
+	if _, err := migrations.UpTo(t.Context(), 20261110142827); err != nil {
 		t.Fatal(err)
 	}
-
-	// When startup applies the new migration and another bot records the same remote ID.
-	conn, err := db.Open(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	q := sqlc.New(conn)
-	if err := q.AddQuestionMessage(t.Context(), sqlc.AddQuestionMessageParams{ChannelID: "second", Peer: "telegram:7", RemoteID: "7001", QuestionID: "q2"}); err != nil {
+	if _, err := old.ExecContext(t.Context(), `INSERT INTO question_messages (agent_id, peer, remote_id, question_id) VALUES ('second','telegram:7','7001','q2')`); err != nil {
 		t.Fatal(err)
 	}
 
 	// Then both the old and the new quote resolve to the question of the correct bot.
 	for agentID, want := range map[string]string{"first": "q1", "second": "q2"} {
-		got, err := q.GetQuestionByMessage(t.Context(), sqlc.GetQuestionByMessageParams{ChannelID: agentID, Peer: "telegram:7", RemoteID: "7001"})
+		var got string
+		err := old.QueryRowContext(t.Context(), `SELECT question_id FROM question_messages WHERE agent_id=? AND peer='telegram:7' AND remote_id='7001'`, agentID).Scan(&got)
 		if err != nil || got != want {
 			t.Fatalf("agent %s: got %q, want %q: %v", agentID, got, want, err)
 		}

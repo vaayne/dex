@@ -79,8 +79,8 @@ func TestUserFeishuMultipartRetryResumesAfterRestart(t *testing.T) {
 
 func enqueueChannelNotice(t *testing.T, conn *sql.DB, session int64, peer, id, body string) {
 	t.Helper()
-	var route string
-	if err := conn.QueryRowContext(t.Context(), "SELECT channel_context FROM outbox_messages WHERE kind='reply' AND peer=?", peer).Scan(&route); err != nil {
+	var channelID, route string
+	if err := conn.QueryRowContext(t.Context(), "SELECT channel_id, channel_context FROM outbox_messages WHERE kind='reply' AND peer=?", peer).Scan(&channelID, &route); err != nil {
 		t.Fatal(err)
 	}
 	tx, err := conn.BeginTx(t.Context(), nil)
@@ -88,7 +88,7 @@ func enqueueChannelNotice(t *testing.T, conn *sql.DB, session int64, peer, id, b
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	_, err = notify.EnqueueInTx(t.Context(), sqlc.New(tx), notify.Message{ID: id, EventID: id, BotID: "default", SessionID: session, Kind: "proactive", Peer: peer, ChannelContext: route, Body: body, Now: time.Now()})
+	_, err = notify.EnqueueInTx(t.Context(), sqlc.New(tx), notify.Message{ID: id, EventID: id, BotID: "default", SessionID: session, Kind: "proactive", Peer: peer, ChannelID: channelID, ChannelContext: route, Body: body, Now: time.Now()})
 	if err != nil {
 		t.Fatal(err)
 	}
