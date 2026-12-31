@@ -14,6 +14,21 @@ import (
 
 type Settings = durable.Settings
 
+// ErrDependencyUnavailable means a conversation's resources are not ready yet.
+// Callers leave the work untouched or report it as blocked.
+var ErrDependencyUnavailable = errors.New("conversation dependencies unavailable")
+
+// Dependencies is the immutable resource snapshot for one conversation.
+type Dependencies struct {
+	Models    durable.Models
+	Registry  durable.RegistrySnapshot
+	Settings  *Settings
+	Decisions map[string]ai.ProviderConfig
+}
+
+// ResolveDependencies builds one conversation's immutable resource snapshot.
+type ResolveDependencies func(context.Context, durable.ConversationID) (Dependencies, error)
+
 type EnvTarget struct {
 	ConversationID durable.ConversationID
 	Cwd            *string
@@ -28,6 +43,10 @@ type Options struct {
 	Models   durable.Models
 	// DecisionProviders lists the instances available to trusted Go extensions.
 	DecisionProviders []ai.ProviderConfig
+	// Resolve returns per-conversation dependencies. When set, Registry is not a
+	// process-wide dependency and Changes wakes scheduling after a scope update.
+	Resolve ResolveDependencies
+	Changes <-chan struct{}
 	// ModelSessionID identifies a conversation across model attempts and restarts.
 	ModelSessionID func(durable.ConversationID) string
 	Settings       func() *Settings
@@ -45,9 +64,12 @@ type Harness interface {
 	durable.DocumentReader
 	CreateConversation(context.Context, ConversationCreateOptions) (Conversation, error)
 	Conversation(context.Context, durable.ConversationID) (Conversation, error)
+	PrepareConversation(context.Context, durable.ConversationID) error
+	ReleaseConversations([]durable.ConversationID)
 	Inspect(context.Context) (Inspection, error)
 	WatchTaskGraph(context.Context) (*TaskGraphWatch, error)
 	Media(context.Context, durable.ModelRef, durable.MediaInput) (durable.MediaResult, error)
+	MediaForConversation(context.Context, durable.ConversationID, durable.ModelRef, durable.MediaInput) (durable.MediaResult, error)
 	WatchDocument(context.Context, durable.DocumentAddress) (*Watch[*durable.StoredDocument], error)
 	GetTask(context.Context, durable.TaskID) (*durable.RawTask, error)
 	WaitForTask(context.Context, durable.TaskID) (durable.SettledTask[durable.JSONValue], error)
@@ -100,6 +122,8 @@ type harness struct {
 
 	failedMigration  sync.Map
 	unsubscribe      func()
+	depsMu           sync.RWMutex
+	prepared         map[durable.ConversationID]Dependencies
 	signals          sync.Mutex
 	changed          chan struct{}
 	convChanged      map[durable.ConversationID]chan struct{}
@@ -142,8 +166,9 @@ func OpenHarness(ctx context.Context, store durable.Storage, options Options) (H
 		docChanged:    make(map[docWatchKey]chan struct{}),
 		running:       make(map[durable.TaskID]context.CancelFunc),
 		abortedOutput: make(map[durable.TaskID]string),
+		prepared:      make(map[durable.ConversationID]Dependencies),
 	}
-	if h.options.Registry == nil {
+	if h.options.Resolve == nil && h.options.Registry == nil {
 		h.options.Registry = CreateRegistry()
 	}
 	session, err := durable.OpenSession(ctx, store, durable.SessionOptions{
@@ -156,7 +181,20 @@ func OpenHarness(ctx context.Context, store durable.Storage, options Options) (H
 		return nil, err
 	}
 	h.session = session
-	h.unsubscribe = h.options.Registry.Subscribe(h.publish)
+	if options.Resolve == nil {
+		h.unsubscribe = h.options.Registry.Subscribe(h.publish)
+	} else if options.Changes != nil {
+		h.workers.Go(func() {
+			for {
+				select {
+				case <-h.ctx.Done():
+					return
+				case <-options.Changes:
+					h.publish()
+				}
+			}
+		})
+	}
 	if !options.ReadOnly && options.OnWake != nil {
 		h.workers.Go(h.watchWake)
 	}
@@ -256,6 +294,88 @@ func (h *harness) docChange(addr durable.DocumentAddress) <-chan struct{} {
 	return ch
 }
 
+func normalizeSettings(in *Settings) Settings {
+	defaults := Settings{
+		Retry:        durable.ConversationRetryPolicy{Enabled: true, MaxRetries: 3, BaseDelayMs: 2000},
+		Compaction:   durable.CompactionPolicy{Enabled: true, ReserveTokens: 16_384, KeepRecentTokens: 20_000},
+		SteeringMode: durable.QueueOneAtATime, FollowUpMode: durable.QueueOneAtATime,
+	}
+	if in == nil {
+		return defaults
+	}
+	out := *in
+	if !out.Retry.Enabled && out.Retry.MaxRetries == 0 && out.Retry.BaseDelayMs == 0 {
+		out.Retry = defaults.Retry
+	}
+	if !out.Compaction.Enabled && out.Compaction.ReserveTokens == 0 && out.Compaction.KeepRecentTokens == 0 {
+		out.Compaction = defaults.Compaction
+	}
+	if out.SteeringMode == "" {
+		out.SteeringMode = durable.QueueOneAtATime
+	}
+	if out.FollowUpMode == "" {
+		out.FollowUpMode = durable.QueueOneAtATime
+	}
+	return out
+}
+
+func (h *harness) dependencies(ctx context.Context, id durable.ConversationID) (Dependencies, error) {
+	var deps Dependencies
+	if h.options.Resolve == nil {
+		settings := normalizeSettings(h.settingsFunc())
+		deps = Dependencies{
+			Models: h.options.Models, Registry: h.options.Registry.Snapshot(),
+			Settings: &settings, Decisions: h.decisions,
+		}
+	} else {
+		var err error
+		deps, err = h.options.Resolve(ctx, id)
+		if err != nil {
+			return Dependencies{}, err
+		}
+		if deps.Registry == nil {
+			return Dependencies{}, fmt.Errorf("%w: missing registry", ErrDependencyUnavailable)
+		}
+		settings := normalizeSettings(deps.Settings)
+		deps.Settings = &settings
+		if deps.Decisions == nil {
+			deps.Decisions = map[string]ai.ProviderConfig{}
+		}
+	}
+	h.depsMu.Lock()
+	h.prepared[id] = deps
+	h.depsMu.Unlock()
+	return deps, nil
+}
+
+func (h *harness) preparedDependencies(id durable.ConversationID) (Dependencies, error) {
+	h.depsMu.RLock()
+	deps, ok := h.prepared[id]
+	h.depsMu.RUnlock()
+	if !ok {
+		return Dependencies{}, ErrDependencyUnavailable
+	}
+	return deps, nil
+}
+
+func (h *harness) PrepareConversation(ctx context.Context, id durable.ConversationID) error {
+	_, err := h.dependencies(ctx, id)
+	return err
+}
+
+func (h *harness) ReleaseConversations(ids []durable.ConversationID) {
+	h.depsMu.Lock()
+	for _, id := range ids {
+		delete(h.prepared, id)
+	}
+	h.depsMu.Unlock()
+	h.signals.Lock()
+	for _, id := range ids {
+		h.dropContext(id)
+	}
+	h.signals.Unlock()
+}
+
 func (h *harness) commit(ctx context.Context, fn func(durable.Tx) (any, error), options ...durable.CommitOptions) (any, error) {
 	var option durable.CommitOptions
 	if len(options) > 0 {
@@ -279,29 +399,21 @@ func (h *harness) Snapshot(ctx context.Context, address durable.DocumentAddress,
 	return h.session.Snapshot(ctx, address, point)
 }
 
-func (h *harness) settings() Settings {
-	defaults := Settings{
-		Retry:        durable.ConversationRetryPolicy{Enabled: true, MaxRetries: 3, BaseDelayMs: 2000},
-		Compaction:   durable.CompactionPolicy{Enabled: true, ReserveTokens: 16_384, KeepRecentTokens: 20_000},
-		SteeringMode: durable.QueueOneAtATime, FollowUpMode: durable.QueueOneAtATime,
+func (h *harness) settingsFunc() *Settings {
+	if h.options.Settings == nil {
+		return nil
 	}
-	if h.options.Settings != nil {
-		if settings := h.options.Settings(); settings != nil {
-			out := *settings
-			if !out.Retry.Enabled && out.Retry.MaxRetries == 0 && out.Retry.BaseDelayMs == 0 {
-				out.Retry = defaults.Retry
-			}
-			if !out.Compaction.Enabled && out.Compaction.ReserveTokens == 0 && out.Compaction.KeepRecentTokens == 0 {
-				out.Compaction = defaults.Compaction
-			}
-			return out
-		}
-	}
-	return defaults
+	return h.options.Settings()
 }
 
-func (h *harness) queueModes() QueueModes {
-	settings := h.settings()
+func (h *harness) settings() Settings {
+	return normalizeSettings(h.settingsFunc())
+}
+
+func queueModesFromSettings(settings *Settings) QueueModes {
+	if settings == nil {
+		return QueueModes{SteeringMode: durable.QueueOneAtATime, FollowUpMode: durable.QueueOneAtATime}
+	}
 	return QueueModes{SteeringMode: settings.SteeringMode, FollowUpMode: settings.FollowUpMode}
 }
 
@@ -542,14 +654,12 @@ func (h *harness) scanLiveTasks(ctx context.Context) ([]durable.RawTask, error) 
 
 func (h *harness) Inspect(ctx context.Context) (Inspection, error) {
 	var state Inspection
+	var tasks []durable.RawTask
 	err := h.session.ReadView(ctx, func(durable.DocumentReader) error {
-		tasks, err := h.scanLiveTasks(ctx)
+		var err error
+		tasks, err = h.scanLiveTasks(ctx)
 		if err != nil {
 			return err
-		}
-		registry := h.options.Registry.Snapshot()
-		for _, task := range tasks {
-			state.Tasks = append(state.Tasks, InspectionTask{Record: task, Blocked: h.blockedBy(task, registry.Task(task.Kind))})
 		}
 		for _, status := range []durable.SubmissionStatus{durable.SubmissionQueued, durable.SubmissionPlaced} {
 			submissions, err := scanAll(func(cursor durable.Cursor) (durable.Page[durable.SubmissionRecord, durable.Cursor], error) {
@@ -562,7 +672,19 @@ func (h *harness) Inspect(ctx context.Context) (Inspection, error) {
 		}
 		return nil
 	})
-	return state, err
+	if err != nil {
+		return state, err
+	}
+	for _, task := range tasks {
+		blocked := ""
+		if deps, depErr := h.dependencies(ctx, task.ConversationID); depErr != nil {
+			blocked = "dependency_unavailable"
+		} else {
+			blocked = h.blockedBy(task, deps.Registry.Task(task.Kind))
+		}
+		state.Tasks = append(state.Tasks, InspectionTask{Record: task, Blocked: blocked})
+	}
+	return state, nil
 }
 
 func scanAll[T any](scan func(durable.Cursor) (durable.Page[T, durable.Cursor], error)) ([]T, error) {
@@ -613,7 +735,9 @@ func (h *harness) shutdown(ctx context.Context, cause error) {
 	closeCtx := context.WithoutCancel(ctx)
 	go func() {
 		h.workers.Wait()
-		h.unsubscribe()
+		if h.unsubscribe != nil {
+			h.unsubscribe()
+		}
 		err := h.session.Close(closeCtx)
 		h.mu.Lock()
 		h.end.Error = errors.Join(cause, err)

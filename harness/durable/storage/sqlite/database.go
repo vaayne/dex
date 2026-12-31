@@ -26,14 +26,13 @@ var schemaV3 string
 //go:embed v4.sql
 var schemaV4 string
 
-const CurrentSqliteSchemaVersion = 4
+//go:embed v5.sql
+var schemaV5 string
+
+const CurrentSqliteSchemaVersion = 5
 
 type Options struct {
-	// BotID selects the Bot in a control database migrated by Dex.
-	BotID string
-	// RuntimeKey selects a Project partition of the physical Bot storage in Dex.
-	RuntimeKey string
-	ReadOnly   bool
+	ReadOnly bool
 	// Publish runs before committing one validated batch to an in-memory index.
 	// A journal uses it to publish durable data before readers can see it.
 	Publish func(durable.Seq, []durable.StorageWrite) error
@@ -43,8 +42,6 @@ type Storage struct {
 	db       *sql.DB
 	readDB   *sql.DB
 	mu       sync.Mutex
-	botID    string
-	physical string
 	closed   bool
 	readOnly bool
 	publish  func(durable.Seq, []durable.StorageWrite) error
@@ -53,6 +50,15 @@ type Storage struct {
 var _ durable.Storage = (*Storage)(nil)
 
 func Open(ctx context.Context, path string, options Options) (*Storage, error) {
+	return OpenUpTo(ctx, path, options, CurrentSqliteSchemaVersion)
+}
+
+// OpenUpTo opens or migrates storage to target schema version. Legacy split
+// stores import into a unified database before the latest migration runs.
+func OpenUpTo(ctx context.Context, path string, options Options, target int) (*Storage, error) {
+	if target < 1 || target > CurrentSqliteSchemaVersion {
+		return nil, fmt.Errorf("unsupported SQLite schema target %d", target)
+	}
 	if options.Publish != nil && path != ":memory:" {
 		return nil, fmt.Errorf("publication requires an in-memory index")
 	}
@@ -60,24 +66,20 @@ func Open(ctx context.Context, path string, options Options) (*Storage, error) {
 	if err != nil {
 		return nil, err
 	}
-	store := &Storage{botID: options.BotID, db: db, readDB: db, readOnly: options.ReadOnly, publish: options.Publish}
-	if options.RuntimeKey != "" {
-		store.physical, store.botID = options.BotID, options.RuntimeKey
-	}
-	if options.ReadOnly || options.BotID != "" {
+	store := &Storage{db: db, readDB: db, readOnly: options.ReadOnly, publish: options.Publish}
+	if options.ReadOnly {
 		var version int
 		err = db.QueryRowContext(ctx, "SELECT version FROM durable_schema WHERE singleton=1").Scan(&version)
-		if err == nil && version != CurrentSqliteSchemaVersion {
-			err = fmt.Errorf("storage requires schema %d, got %d", CurrentSqliteSchemaVersion, version)
+		if err == nil && version != target {
+			err = fmt.Errorf("storage requires schema %d, got %d", target, version)
 		}
 		if err != nil {
 			_ = db.Close()
 			return nil, err
 		}
-		if options.ReadOnly {
-			return store, nil
-		}
-	} else if err = store.initialize(ctx); err != nil {
+		return store, nil
+	}
+	if err = store.initialize(ctx, target); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
@@ -92,7 +94,7 @@ func Open(ctx context.Context, path string, options Options) (*Storage, error) {
 	return store, nil
 }
 
-func (s *Storage) initialize(ctx context.Context) error {
+func (s *Storage) initialize(ctx context.Context, target int) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -108,10 +110,13 @@ func (s *Storage) initialize(ctx context.Context) error {
 	if err = tx.QueryRowContext(ctx, "SELECT version FROM durable_schema WHERE singleton=1").Scan(&version); err != nil {
 		return err
 	}
-	if version > CurrentSqliteSchemaVersion {
-		return fmt.Errorf("unsupported SQLite schema version %d", version)
+	if version > target {
+		return fmt.Errorf("storage requires schema %d, got %d", target, version)
 	}
-	for i, schema := range []string{schemaV1, schemaV2, schemaV3, schemaV4} {
+	for i, schema := range []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5} {
+		if i >= target {
+			break
+		}
 		if i < version {
 			continue
 		}
@@ -195,11 +200,4 @@ func openReadDatabase(path string) (*sql.DB, error) {
 	db.SetMaxOpenConns(4)
 	db.SetMaxIdleConns(4)
 	return db, nil
-}
-
-func (s *Storage) recordTable() string {
-	if s.physical != "" {
-		return "scoped_record_ids"
-	}
-	return "exec_record_ids"
 }

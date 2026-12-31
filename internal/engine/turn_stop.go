@@ -58,14 +58,14 @@ func (a *Bots) ValidateRunTarget(ctx context.Context, ref Ref, target string) er
 	if err != nil {
 		return err
 	}
-	if err := a.begin(ref.BotID); err != nil {
+	if err := a.validateRef(ctx, ref); err != nil {
 		return err
 	}
-	defer a.end(ref.BotID)
-	c, err := a.conversation(ctx, ref)
+	c, release, err := a.acquireStopConversation(ctx, ref, false)
 	if err != nil {
 		return err
 	}
+	defer release()
 	current, err := isCurrentRun(ctx, c, id)
 	if err != nil {
 		return err
@@ -81,13 +81,27 @@ func (a *Bots) StopSession(ctx context.Context, ref Ref) error {
 	if !botIDPattern.MatchString(ref.BotID) || ref.ID <= 0 {
 		return fmt.Errorf("%w: cancellation reference", ErrInvalidInput)
 	}
-	c, release, err := a.acquireConversation(ctx, ref, true)
+	checkCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	if err := a.validateRef(checkCtx, ref); err != nil {
+		cancel()
+		return err
+	}
+	if err := a.validateStopScope(checkCtx, ref); err != nil {
+		cancel()
+		return err
+	}
+	cancel()
+	c, release, err := a.acquireStopConversation(ctx, ref, true)
 	if err != nil {
 		a.evictDexOARSession(ctx, ref)
 		return err
 	}
 	defer release()
-	return a.stopSession(ctx, ref, c)
+	if err := a.stopSession(ctx, ref, c); err != nil {
+		return err
+	}
+	a.clearSessionStopRecovery(ref)
+	return nil
 }
 
 // StopTask cancels only the named native foreground task without withdrawing queued input.
@@ -101,12 +115,18 @@ func (a *Bots) StopTask(ctx context.Context, ref Ref, target string) (resultErr 
 	}
 	finish := traceTaskStop(ctx, ref, id)
 	defer func() { finish(resultErr) }()
-	c, release, err := a.acquireConversation(ctx, ref, false)
+	if err := a.validateRef(ctx, ref); err != nil {
+		return err
+	}
+	c, release, err := a.acquireStopConversation(ctx, ref, false)
 	if err != nil {
 		return err
 	}
 	defer release()
-	return a.stopTask(ctx, ref, c, id)
+	if err := a.stopTask(ctx, ref, c, id); err != nil {
+		return err
+	}
+	return a.waitStopOpening(ctx, ref.BotID)
 }
 
 func traceTaskStop(ctx context.Context, ref Ref, id durable.TaskID) func(error) {
@@ -131,7 +151,7 @@ func traceTaskStop(ctx context.Context, ref Ref, id durable.TaskID) func(error) 
 }
 
 func (a *Bots) stopTask(ctx context.Context, ref Ref, c harness.Conversation, id durable.TaskID) error {
-	h, err := a.executionHarness(ctx, ref)
+	_, h, err := a.ensureShared(ctx)
 	if err != nil {
 		return err
 	}
@@ -172,6 +192,8 @@ func (a *Bots) stopTask(ctx context.Context, ref Ref, c harness.Conversation, id
 	// PiG 0.7 ends the generation on task abort without taking a final Inbox boundary.
 	// Continue admits that boundary, without another user entry. Check idle + queued in
 	// the same transaction, so retry after a crash cannot start a second run.
+	// Only prepare dependencies when a queued steer or follow-up needs the boundary.
+	needsBoundary := false
 	_, err = c.Commit(ctx, func(tx durable.Tx) (any, error) {
 		live, err := liveState(tx, c.ID())
 		if err != nil || live.Run != nil {
@@ -195,15 +217,52 @@ func (a *Bots) stopTask(ctx context.Context, ref Ref, c harness.Conversation, id
 		}
 		for _, item := range inbox.Items {
 			if item.Mode == harness.InboxFollowUp || item.Mode == harness.InboxSteer {
-				request := stopResumePrefix + strconv.FormatInt(int64(id), 10)
-				_, err = c.Admit(tx, durable.SubmissionDraft{Type: durable.SubmissionTypeContinue, RequestID: &request})
-				return nil, err
+				needsBoundary = true
+				break
 			}
 		}
 		return nil, nil
 	})
 	if err != nil {
 		return err
+	}
+	if needsBoundary {
+		// Continuing queued input needs the Session's dependency snapshot. Stop itself
+		// above already succeeded on the shared Harness even if loading fails here.
+		if _, err := a.ensureResource(ctx, ref.BotID); err != nil {
+			return err
+		}
+		if err := h.PrepareConversation(ctx, c.ID()); err != nil {
+			return err
+		}
+		_, err = c.Commit(ctx, func(tx durable.Tx) (any, error) {
+			live, err := liveState(tx, c.ID())
+			if err != nil || live.Run != nil {
+				return nil, err
+			}
+			if live.RunFailure == nil || live.RunFailure.TaskID != id {
+				return nil, nil
+			}
+			doc, err := durable.TxDoc[harness.InboxState](tx, harness.InboxDoc, c.ID())
+			if err != nil {
+				return nil, err
+			}
+			inbox, err := durable.DecodeDoc[harness.InboxState](doc.Snapshot())
+			if err != nil {
+				return nil, err
+			}
+			for _, item := range inbox.Items {
+				if item.Mode == harness.InboxFollowUp || item.Mode == harness.InboxSteer {
+					request := stopResumePrefix + strconv.FormatInt(int64(id), 10)
+					_, err = c.Admit(tx, durable.SubmissionDraft{Type: durable.SubmissionTypeContinue, RequestID: &request})
+					return nil, err
+				}
+			}
+			return nil, nil
+		})
+		if err != nil {
+			return err
+		}
 	}
 	if !marked {
 		return ErrStaleRunTarget

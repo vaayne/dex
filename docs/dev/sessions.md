@@ -163,7 +163,7 @@ During [conversion](bots.md#convert-a-bot-to-a-project), Dex records new
 user messages, Automation runs, resets, Dreams, Events, reports and Task
 wakes in `conversion_inputs`.
 Each row points to the original submission. Admission skips these rows
-until the transfer commits. An answer to an open question can still reach
+until cleanup finishes or the request expires or is cancelled. An answer to an open question can still reach
 the active turn. Child recovery skips held input. On commit, the worker
 wakes Session delivery. It uses the original submission IDs and queue order.
 A native admission receipt removes the hold. After a restart, Dex checks

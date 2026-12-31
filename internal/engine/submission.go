@@ -49,12 +49,6 @@ func (s *Submission) Wait(ctx context.Context) (Outcome, error) {
 }
 
 func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, error) {
-	business := ref
-	key, err := a.executionKey(ctx, ref)
-	if err != nil {
-		return nil, err
-	}
-	ref.BotID = key
 	if input.RequestID == "" {
 		return nil, fmt.Errorf("%w: request ID is required", ErrInvalidInput)
 	}
@@ -63,11 +57,22 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 	default:
 		return nil, fmt.Errorf("%w: input kind", ErrInvalidInput)
 	}
-	conversation, release, err := a.acquireConversation(ctx, ref, false)
+	conversation, release, err := a.acquireConversation(ctx, ref)
 	if err != nil {
 		return nil, err
 	}
 	defer release()
+	key, err := a.executionKey(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+	h, err := a.harness(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	if err := h.PrepareConversation(ctx, conversation.ID()); err != nil {
+		return nil, err
+	}
 	slow := warnSlow(ref, "lookup_request")
 	defer func() { slow.Stop() }()
 	// Replay must not change settings or reclassify an existing execution.
@@ -109,18 +114,11 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 	}
 	var native durable.Submission
 	if record := existing; record != nil {
-		h, err := a.executionHarness(ctx, ref)
-		if err != nil {
-			return nil, err
-		}
 		native, err = h.Submission(ctx, record.ID)
 		if err != nil {
 			return nil, err
 		}
 	} else {
-		if err := a.checkProjectGrants(business.BotID, key); err != nil {
-			return nil, err
-		}
 		if input.BeforeAdmission != nil {
 			if err := input.BeforeAdmission(ctx); err != nil {
 				return nil, err
@@ -132,7 +130,7 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 		}
 		slow.Stop()
 		slow = warnSlow(ref, "prepare_input")
-		inputDirectory, err := a.prepareInput(ctx, ref, &input)
+		inputDirectory, err := a.prepareInput(ctx, Ref{BotID: key, ID: ref.ID}, &input)
 		if err != nil {
 			return nil, err
 		}
@@ -140,7 +138,7 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 		slow = warnSlow(ref, "native_admit")
 		kind := inputEntryKind(input)
 		whenBusy := durable.WhenBusy(cmp.Or(input.WhenBusy, string(durable.WhenBusyFollowUp)))
-		edit := a.inputExtensionEdit(input, a.pluginExtensions(ref.BotID))
+		edit := a.inputExtensionEdit(input, a.pluginExtensions(key))
 		var id durable.SubmissionID
 		_, err = conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
 			if input.BeforeAdmission != nil {
@@ -239,17 +237,13 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 			}
 			return nil, err
 		}
-		h, err := a.executionHarness(ctx, ref)
-		if err != nil {
-			return nil, err
-		}
 		if native, err = h.Submission(ctx, id); err != nil {
 			return nil, err
 		}
 	}
 	slow.Stop()
 	slow = warnSlow(ref, "activity_watch")
-	return a.settleSubmission(ctx, business, ref, conversation, input, native), nil
+	return a.settleSubmission(ctx, ref, key, conversation, input, native), nil
 }
 
 func (a *Bots) prepareInput(ctx context.Context, ref Ref, input *Input) (string, error) {
@@ -292,7 +286,7 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, input *Input) (string,
 				return "", err
 			}
 			inputDirectory = target.Handle.Workspace()
-			if err := a.stageAttachments(ctx, ref.BotID, target.Handle, target.Handle.Workspace(), input.Attachments); err != nil {
+			if err := a.stageAttachments(ctx, envs.botID, target.Handle, target.Handle.Workspace(), input.Attachments); err != nil {
 				return "", err
 			}
 		}
@@ -335,7 +329,7 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, input *Input) (string,
 	if h == nil {
 		return "", nil
 	}
-	return h.Workspace(), a.stageAttachments(ctx, ref.BotID, h, h.Workspace(), input.Attachments)
+	return h.Workspace(), a.stageAttachments(ctx, envs.botID, h, h.Workspace(), input.Attachments)
 }
 
 // stageAttachments copies uploads into dir, a working directory of the Runner, unless dir is the Bot
@@ -347,12 +341,6 @@ func (a *Bots) stageAttachments(ctx context.Context, botID string, h runner.Hand
 	remoteEnv, err := h.Env(ctx, h.Workspace(), nil)
 	if err != nil {
 		return err
-	}
-	if a.config.RuntimeStorage != nil {
-		botID, err = a.config.RuntimeStorage(ctx, botID)
-		if err != nil {
-			return err
-		}
 	}
 	localWorkspace := filepath.Join(a.config.DataDir, "agents", botID, "workspace")
 	for _, attachment := range attachments {
@@ -445,10 +433,15 @@ func (a *Bots) clearMissingThinking(input *Input) {
 func (a *Bots) configureAPI(ctx context.Context, ref Ref, conversation harness.Conversation, input Input) error {
 	defer warnSlow(ref, "configure_api").Stop()
 	a.clearMissingThinking(&input)
+	key, err := a.executionKey(ctx, ref)
+	if err != nil {
+		return err
+	}
+	ref.BotID = key
 	change := a.botChange(ctx, ref, input.Options)
 	edit := a.inputExtensionEdit(input, a.pluginExtensions(ref.BotID))
 	id := conversation.ID()
-	_, err := conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
+	_, err = conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
 		doc, err := durable.TxDoc[harness.AgentState](tx, harness.AgentDoc, id)
 		if err != nil {
 			return nil, err
@@ -468,14 +461,14 @@ func (a *Bots) configureAPI(ctx context.Context, ref Ref, conversation harness.C
 	return err
 }
 
-func (a *Bots) settleSubmission(ctx context.Context, business, ref Ref, conversation harness.Conversation, input Input, native durable.Submission) *Submission {
+func (a *Bots) settleSubmission(ctx context.Context, ref Ref, key string, conversation harness.Conversation, input Input, native durable.Submission) *Submission {
 	result := &Submission{ID: int64(native.ID()), CLI: input.CLI, native: native, done: make(chan struct{})}
-	stopActivity, watchErr := a.startActivityWatch(ctx, business, conversation, input)
+	stopActivity, watchErr := a.startActivityWatch(ctx, ref, conversation, input)
 	if watchErr != nil {
 		slog.Error("track session activity", "agent", ref.BotID, "conversation", ref.ID, "error", watchErr)
 	}
 	settlementCtx := context.WithoutCancel(ctx)
-	a.settle(ref.BotID, func() {
+	a.settle(key, func() {
 		defer close(result.done)
 		if stopActivity != nil {
 			defer stopActivity()
@@ -526,7 +519,7 @@ func (a *Bots) settleSubmission(ctx context.Context, business, ref Ref, conversa
 		if _, err := a.memory.Commit(settlementCtx, "Update memory from "+input.Source); err != nil {
 			slog.Error("commit bot memory", "agent", ref.BotID, "error", err)
 		}
-		if err := a.commitSkills(settlementCtx, ref.BotID, input.Source); err != nil {
+		if err := a.commitSkills(settlementCtx, key, input.Source); err != nil {
 			slog.Error("commit bot skills", "agent", ref.BotID, "error", err)
 		}
 	})

@@ -545,6 +545,9 @@ func (p *dexOARPool) steerTarget(ref Ref) (*dexOARHandle, error) {
 // SteerDexOARInput stages any attachments and sends a mid-turn steering input
 // to the active dex-oar handle matching input.Model.Provider.
 func (a *Bots) SteerDexOARInput(ctx context.Context, ref Ref, input Input) (dexoar.ControlOutcome, error) {
+	if err := a.checkRef(ctx, ref); err != nil {
+		return dexoar.ControlOutcome{}, err
+	}
 	pool := a.dexOARPool()
 	h, err := pool.steerTarget(ref)
 	if err != nil {
@@ -561,7 +564,11 @@ func (a *Bots) SteerDexOARInput(ctx context.Context, ref Ref, input Input) (dexo
 	if len(input.Attachments) == 0 {
 		text = inputText(input, "")
 	} else {
-		envs := a.environments(ref.BotID)
+		key, err := a.executionKey(ctx, ref)
+		if err != nil {
+			return dexoar.ControlOutcome{}, err
+		}
+		envs := a.environments(key)
 		if envs == nil {
 			return dexoar.ControlOutcome{}, ErrClosed
 		}
@@ -572,7 +579,7 @@ func (a *Bots) SteerDexOARInput(ctx context.Context, ref Ref, input Input) (dexo
 		if err != nil {
 			return dexoar.ControlOutcome{}, err
 		}
-		if err := a.stageAttachments(ctx, ref.BotID, target.Handle, target.Handle.Workspace(), input.Attachments); err != nil {
+		if err := a.stageAttachments(ctx, envs.botID, target.Handle, target.Handle.Workspace(), input.Attachments); err != nil {
 			return dexoar.ControlOutcome{}, err
 		}
 		text = inputText(input, target.Handle.Workspace())
@@ -615,7 +622,7 @@ func (a *Bots) SteerDexOARInput(ctx context.Context, ref Ref, input Input) (dexo
 }
 
 func (a *Bots) recordCLIEntry(ctx context.Context, ref Ref, requestID, kind string, payload any) error {
-	conversation, release, err := a.acquireConversation(ctx, ref, false)
+	conversation, release, err := a.acquireConversation(ctx, ref)
 	if err != nil {
 		return err
 	}
@@ -665,6 +672,9 @@ func (a *Bots) RecordCLICompaction(ctx context.Context, ref Ref, requestID strin
 
 // StopDexOARTask stops one background task within an open dex-oar session handle.
 func (a *Bots) StopDexOARTask(ctx context.Context, ref Ref, taskID string) (dexoar.ControlOutcome, error) {
+	if err := a.checkRef(ctx, ref); err != nil {
+		return dexoar.ControlOutcome{}, err
+	}
 	h, _, ok := a.dexOARPool().lookup(ref)
 	if !ok {
 		return dexoar.ControlOutcome{}, ErrDexOARNoActiveSession
@@ -691,6 +701,11 @@ func (a *Bots) verifyLocalCLIPin(ctx context.Context, b CLIBinding) error {
 
 // CompactDexOAR runs capability-gated manual compaction on a warm or resumed dex-oar session.
 func (a *Bots) CompactDexOAR(ctx context.Context, ref Ref, b CLIBinding, providerID string) (dexoar.ControlOutcome, error) {
+	if ref.ID != 0 {
+		if err := a.checkRef(ctx, ref); err != nil {
+			return dexoar.ControlOutcome{}, err
+		}
+	}
 	caps, err := a.Catalog.oarCapabilities(ctx, b, providerID)
 	if err != nil {
 		return dexoar.ControlOutcome{}, err
@@ -790,6 +805,9 @@ func (a *Bots) CLILiveState(ref Ref) *CLILiveState {
 func (a *Bots) InspectDexOAR(ctx context.Context, ref Ref) (CLIRuntimeInfo, error) {
 	if ref.ID == 0 {
 		return CLIRuntimeInfo{}, nil
+	}
+	if err := a.checkRef(ctx, ref); err != nil {
+		return CLIRuntimeInfo{}, err
 	}
 	pool := a.existingDexOARPool()
 	if pool == nil {

@@ -9,13 +9,17 @@ import (
 	"github.com/vaayne/dex/harness/durable"
 )
 
-func (a *Bots) modelsFor(botID string, store durable.Storage) durable.Models {
+func (a *Bots) modelsFor(botID, key string, store durable.Storage) durable.Models {
 	return &botModels{
 		Models:  a.Catalog.Models,
 		store:   store,
 		catalog: a.Catalog,
 		cli: func(ctx context.Context, model *ai.Model, ticket *cliTicket) *ai.AssistantMessageEventStream {
 			return a.streamCLI(ctx, botID, model, ticket)
+		},
+		owned: func(ctx context.Context, id durable.ConversationID) bool {
+			owner, err := a.resourceOwner(ctx, id)
+			return err == nil && owner == key
 		},
 		contextWindow: func(ctx context.Context) int {
 			if a.config.ContextWindow == nil {
@@ -42,6 +46,7 @@ type botModels struct {
 	cli           func(context.Context, *ai.Model, *cliTicket) *ai.AssistantMessageEventStream
 	fallback      func(context.Context) ModelRef
 	contextWindow func(context.Context) int
+	owned         func(context.Context, durable.ConversationID) bool
 }
 
 func (m *botModels) GetModel(provider, id string) *ai.Model {
@@ -77,6 +82,9 @@ func (m *botModels) placedCLI(provider string) bool {
 		}
 		for _, input := range page.Items {
 			if input.Entry == nil {
+				continue
+			}
+			if m.owned != nil && !m.owned(ctx, input.ConversationID) {
 				continue
 			}
 			at, err := m.store.Entry(ctx, *input.Entry)

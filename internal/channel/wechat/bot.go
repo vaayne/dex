@@ -268,6 +268,12 @@ func (b *Bot) send(ctx context.Context, peer, clientID, text string) error {
 	if errors.Is(err, ErrSessionExpired) {
 		return &channel.RetryError{Err: err}
 	}
+	// A 429 rejects this send even if its Retry-After header is absent or invalid.
+	if api, ok := errors.AsType[*apiError](err); ok && api.HTTPStatus == http.StatusTooManyRequests {
+		if _, timed := errors.AsType[*channel.RetryError](err); !timed {
+			return &channel.RetryError{Err: err}
+		}
+	}
 	if apiErr, ok := errors.AsType[*apiError](err); ok && (apiErr.InvalidUser || apiErr.HTTPStatus == 400 || apiErr.HTTPStatus == 403) {
 		return fmt.Errorf("%w: %w", channel.ErrPermanent, err)
 	}

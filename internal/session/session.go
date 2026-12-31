@@ -684,6 +684,7 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 	// channel processing this answer, so it must run on a different stack.
 	if deleted != nil {
 		s.engine.MarkDeleted(deleted.BotID)
+		s.engine.ForgetConversations(deleted.BotID, deleted.ConversationIDs)
 		s.Changes.Publish(change.TopicBots, change.TopicSessions, change.TopicBoard, change.TopicAutomations)
 		s.Wake()
 		if s.StartBotDeletion != nil {

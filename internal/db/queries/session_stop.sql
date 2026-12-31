@@ -20,10 +20,6 @@ WHERE id = @id AND status = 'pending';
 SELECT EXISTS (
     SELECT 1 FROM sessions s
     LEFT JOIN exec_conversations c ON c.id = s.execution_id
-    LEFT JOIN exec_record_ids r ON r.id = c.id
-    LEFT JOIN session_storage b ON b.session_id = s.id
-    LEFT JOIN project_runtimes h ON h.storage_key = b.storage_key AND h.project_id = b.project_id
-    LEFT JOIN scoped_record_ids v ON v.id = c.id
-    WHERE (b.session_id IS NOT NULL AND (s.bot_id <> 'coordinator' OR b.project_id IS NOT s.project_id))
-       OR (s.execution_id IS NOT NULL AND (v.bot_id IS NOT coalesce(h.runtime_key, b.storage_key, s.bot_id) OR r.bot_id IS NOT coalesce(b.storage_key, s.bot_id) OR r.record_type <> 'conversation'))
+    LEFT JOIN conversation_owners o ON o.conversation_id = c.id
+    WHERE s.execution_id IS NOT NULL AND (c.id IS NULL OR o.bot_id IS NOT s.bot_id)
 );

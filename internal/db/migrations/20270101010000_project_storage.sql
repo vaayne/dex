@@ -55,15 +55,18 @@ END;
 
 CREATE TABLE project_conversions (
     request_id TEXT PRIMARY KEY,
-    source_id TEXT NOT NULL UNIQUE,
+    source_id TEXT NOT NULL,
     preview_digest TEXT NOT NULL,
     current_preview TEXT NOT NULL CHECK (json_valid(current_preview)),
     project_id TEXT NOT NULL UNIQUE,
     project_name TEXT NOT NULL,
-    phase TEXT NOT NULL DEFAULT 'draining' CHECK (phase IN ('draining', 'releasing', 'complete')),
+    phase TEXT NOT NULL DEFAULT 'draining' CHECK (phase IN ('draining', 'releasing', 'complete','expired','cancelled')),
     created_at INTEGER NOT NULL
 ) STRICT;
 
+CREATE INDEX sessions_fork_source ON sessions(forked_from) WHERE forked_from IS NOT NULL;
+CREATE INDEX conversion_by_source ON project_conversions(source_id,phase);
+CREATE UNIQUE INDEX active_conversion ON project_conversions(source_id) WHERE phase IN ('draining','releasing');
 -- A crash can separate a platform send from the receipt transaction.
 CREATE TABLE conversion_sends (
     message_id TEXT PRIMARY KEY REFERENCES outbox_messages(id) ON DELETE CASCADE
@@ -140,6 +143,14 @@ END;
 -- +goose StatementEnd
 
 -- One runtime per existing Project. Physical keys remain stable for files and Vault.
+CREATE INDEX session_storage_by_source ON session_storage(storage_key,project_id);
+CREATE TABLE conversation_profiles (
+    conversation_id INTEGER PRIMARY KEY REFERENCES conversation_owners(conversation_id) ON DELETE CASCADE,
+    storage_key TEXT NOT NULL REFERENCES execution_profiles(id),
+    project_id TEXT NOT NULL REFERENCES projects(id)
+) STRICT;
+CREATE INDEX conversation_profiles_by_source ON conversation_profiles(storage_key,project_id);
+
 CREATE TABLE project_runtimes (
     runtime_key TEXT PRIMARY KEY,
     storage_key TEXT NOT NULL REFERENCES execution_profiles(id),
@@ -215,16 +226,6 @@ CREATE TRIGGER snapshot_runtime_plugins AFTER INSERT ON project_runtimes BEGIN
 END;
 -- +goose StatementEnd
 
-CREATE TABLE execution_scopes (
-    record_id INTEGER PRIMARY KEY REFERENCES exec_record_ids(id) ON DELETE CASCADE,
-    runtime_key TEXT NOT NULL REFERENCES project_runtimes(runtime_key)
-) STRICT;
-CREATE INDEX execution_scopes_runtime ON execution_scopes(runtime_key);
-
-CREATE VIEW scoped_record_ids AS
-SELECT r.id, r.record_type, coalesce(x.runtime_key, r.bot_id) AS bot_id
-FROM exec_record_ids r LEFT JOIN execution_scopes x ON x.record_id = r.id;
-
 -- Storage keys also address files and encrypted references. They must never
 -- become Bot IDs again, even if the Project name changes.
 CREATE TABLE project_storage (
@@ -275,13 +276,11 @@ BEGIN
 END;
 -- +goose StatementEnd
 
-DROP TRIGGER delete_bot_execution;
 DROP TRIGGER remove_bot_tool_models;
 -- +goose StatementBegin
-CREATE TRIGGER delete_bot_execution AFTER DELETE ON bots
+CREATE TRIGGER delete_bot_profile AFTER DELETE ON bots
 WHEN NOT EXISTS (SELECT 1 FROM project_storage WHERE storage_key = OLD.id)
 BEGIN
-    DELETE FROM exec_record_ids WHERE bot_id = OLD.id;
     DELETE FROM bot_tool_models WHERE bot_id = OLD.id;
     DELETE FROM execution_profiles WHERE id = OLD.id;
 END;
@@ -301,13 +300,9 @@ INSERT INTO conversion_downgrade_guard
 SELECT EXISTS (SELECT 1 FROM project_conversions) OR EXISTS (SELECT 1 FROM project_storage);
 DROP TABLE conversion_downgrade_guard;
 
+DROP INDEX sessions_fork_source;
 DROP VIEW active_profiles;
-DROP TRIGGER delete_bot_execution;
--- +goose StatementBegin
-CREATE TRIGGER delete_bot_execution AFTER DELETE ON execution_profiles BEGIN
-    DELETE FROM exec_record_ids WHERE bot_id = OLD.id;
-END;
--- +goose StatementEnd
+DROP TRIGGER delete_bot_profile;
 -- +goose StatementBegin
 CREATE TRIGGER remove_bot_tool_models AFTER DELETE ON execution_profiles BEGIN
     DELETE FROM bot_tool_models WHERE bot_id = OLD.id;
@@ -323,9 +318,8 @@ DROP TABLE conversion_sends;
 DROP TRIGGER release_converted_task;
 DROP TABLE converted_tasks;
 DROP TRIGGER inherit_session_storage;
+DROP TABLE conversation_profiles;
 DROP TABLE session_storage;
-DROP VIEW scoped_record_ids;
-DROP TABLE execution_scopes;
 DROP TRIGGER snapshot_runtime_plugins;
 DROP TRIGGER revoke_runtime_plugin;
 DROP VIEW runtime_plugin_tools;

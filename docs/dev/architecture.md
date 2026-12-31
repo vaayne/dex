@@ -70,34 +70,74 @@ Webhook Queue is a separate intake buffer.
 `<data dir>/artifacts/` holds the Artifacts of all Bots. Each
 `<data dir>/agents/<id>/` holds a workspace and `.agents/`.
 One process holds the data directory lock. Goose creates the execution tables
-in `control.sqlite`. The engine checks the schema version before it opens a Bot.
-On the first start with separate Bot databases, Dex makes SQLite snapshots
-in a new `execution-backup-*` directory under the data directory. These include
-committed WAL data. Keep enough free space for the snapshots, working copies
-and merged database. Dex preserves Session IDs. It assigns each Bot a separate
-range of execution IDs and commit sequences. It checks the merged copy before
-it replaces `control.sqlite`. It keeps the old Bot files outside the Bot homes.
-A pending `.execution-upgrade` link lets startup finish an interrupted switch.
-If validation fails, startup stops. Correct the reported problem and restart.
-Do not delete source files or the pending link.
+in `control.sqlite`. One `Bots` engine opens one shared native Harness and one
+execution store on `control.sqlite` (`ensureShared`), with one task scheduler
+for all Bots. Execution IDs are globally unique and allocated in SQLite.
+`upgrade.Storage` selects one of three paths. Every path runs `db.Open` to
+apply pending Goose migrations. This includes
+`20270101000000_shared_execution_owner.sql` (durable schema v5), which checks
+that every non-null `sessions.execution_id` resolves to a conversation of the
+same Bot (also when native tables are otherwise empty), that all five
+`exec_record_ids` record types match their typed tables with one owner, that
+`parent.at` is visible in the parent lineage, and that `owner.taskId` belongs
+to `owner.conversationId`, plus document scopes, compact receipt keys, and
+foreign keys. Any failed check rolls back the migration transaction and leaves
+v4 IDs, `bot_id`, and old receipt keys unchanged. The migration then backfills
+`conversation_owners` from the old `bot_id`, rewrites `dex.compact.receipt`
+keys with the Bot namespace, and drops `exec_record_ids.bot_id`.
+
+- Unified database with the channel-targets migration applied (`state.unified`
+  and `state.channels`, Goose `20261230162636`): `Storage` creates no backup
+  or candidate and does not rename `control.sqlite`. Normal startup `db.Open`
+  migrates `control.sqlite` directly in place. Execution IDs stay unchanged.
+- Unified database without the channel-targets migration (`state.unified` and
+  not `state.channels`): `Storage` still uses snapshots, a candidate, and
+  atomic replacement, but `prepareUpgrade` skips split import and merge. It
+  runs `db.Open` on the candidate to apply pending Goose migrations.
+  Execution IDs stay unchanged and are never shifted a second time.
+- Split per-Bot databases: Dex makes SQLite snapshots with `VACUUM INTO`
+  (including committed WAL data) of `control.sqlite` and each
+  `agents/<bot>/state.sqlite` in a new `execution-backup-*` directory under
+  the data directory. It migrates the candidate through `20261231100000`
+  (durable schema v4) before merging and opens split sources at durable
+  schema v4. It imports each Bot's records into a separate range of execution
+  IDs and commit sequences and preserves business Session IDs.
+
+For the two paths that replace `control.sqlite`, Dex checks session execution,
+SQLite integrity, and foreign keys on the candidate before replacement. A
+`.execution-upgrade` symlink lets startup finish an interrupted switch. Dex
+renames the candidate atomically and moves old `state.sqlite` files to
+`original` inside the backup directory, outside the Bot homes. If validation
+fails, startup stops. Correct the reported problem and restart. Keep enough
+free space for snapshots, working copies, and merged database. Do not delete
+source files or the pending link. This section describes forward upgrade only.
+Downgrade to a previous release is not specified here.
 
 A single database that still has Bot-owned channel settings uses the same
 snapshot and replacement process. Dex keeps its execution IDs and sequences.
 See [Channel upgrades](channels.md#shared-channels) for the account mapping.
 
-To restore the old databases, stop Dex. Use a separate data directory with
-the matching workspaces and settings. Copy the backup's `control.sqlite` and
-each `agents/<bot>/state.sqlite` into the same relative paths. Do not copy
-sidecars or archived `original` files. Start the previous release to use the
-split layout. The current release merges the restored copies on startup.
-
 A Session has a stable business ID. Its nullable, globally unique
-`sessions.execution_id` identifies one native conversation. The engine checks
-the Bot on every lookup and scan. The Bot ID in `exec_record_ids` also scopes
-documents, tasks and submissions. The engine reserves IDs in SQLite. Gaps are
-valid. Each write transaction locks the writer before it reads the next commit
-sequence. Each Bot closes only its own connections. Deleting a Bot removes
-its execution records in the business transaction.
+`sessions.execution_id` identifies one native conversation. The
+`conversation_owners` table in `control.sqlite` maps `conversation_id` to
+`bot_id`. A direct `conversation_owners` row is required (`resolveOwner`
+rejects a missing row); `parent` and `owner` links are only checked to match
+that direct owner, never to supply it. Each `Ref` lookup checks `Ref.BotID`
+against this owner and returns `ErrNotFound` on mismatch. `exec_record_ids` has no `bot_id`
+column. Each conversation gets its model set, tool registry, and permissions
+from its owning Bot (see [Execution](execution.md#native-execution-boundary)).
+Compaction receipts use Bot-prefixed keys in session document scope. SQLite
+reserves IDs in write transactions. Gaps are valid. Each write transaction
+locks the writer before it reads the next commit sequence. `CloseBot` closes
+only the target Bot's runtime resources after checking its active work, and
+keeps the shared store and Harness open. Deleting a Bot runs `DeleteBotData` in
+the business transaction. It deletes only execution records for that Bot's
+conversation IDs (from `conversation_owners` and `sessions.execution_id`) and
+its owner-prefixed compaction receipts, then deletes its `conversation_owners`
+rows. After commit, `ForgetConversations` releases cached conversation
+dependencies and owner state for those IDs, and `DeleteLease.CommitClose` evicts
+and closes idle (`!h.active`) DexOAR handles of that Bot (`evictBot`) before
+closing its runtime extras.
 
 Business `tasks` and `submissions` track Board work and input receipts.
 Engine `exec_tasks`, `exec_submissions` and `exec_documents` track native work,
@@ -241,14 +281,17 @@ first OAR event. The next turn waits for cleanup. See
 readiness as `runtimeReady`. Health and Settings remain available during
 discovery. A cold Bot cannot open during discovery, so its receipts can stay
 pending. History, reload, and model checks that need discovery return `503`.
-SSE clients reconnect. Cold open loads shared extensions and MCP before
-publishing a Harness. Each Session opens its Runner lease after that barrier.
+SSE clients reconnect. Cold open loads Bot extensions and MCP into Bot
+resources before publishing its dependencies to the shared Harness. Each
+Session opens its Runner lease after that barrier.
 
 Shutdown cancels and joins discovery. The cleanup path also handles startup
 failure. It stops scheduler jobs and Channels before the session consumer,
-then closes execution resources and business storage. Recovery registers
-interrupted child work before Harness resume. Reload or an ended native watch
-closes its SSE stream. The browser reconnects for a new snapshot.
+then closes execution resources and business storage. Startup holds shared
+scheduling (`HoldScheduling`). `RecoverSessions` registers interrupted child
+work and input withdrawals before `StartScheduling` applies withdrawals and
+isolation and calls `Resume` on the one shared Harness. Reload or an ended
+native watch closes its SSE stream. The browser reconnects for a new snapshot.
 
 ## Web cache updates
 

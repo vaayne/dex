@@ -255,19 +255,16 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		},
 		MCPServers: engine.NewMCPStore(conn),
 		BotExists:  q.ExecutionProfileExists,
-		ToolRuntime: func(ctx context.Context, key string, execution int64) (string, error) {
-			return q.ToolRuntime(ctx, sqlc.ToolRuntimeParams{Storage: key, Execution: execution})
-		},
-		RuntimeStorage: q.RuntimeStorage,
-		CoordinatorStorage: func(ctx context.Context, session, execution int64) (string, error) {
-			return q.CoordinatorStorage(ctx, sqlc.CoordinatorStorageParams{Session: session, Execution: execution})
-		},
-		Vault:    secrets,
-		DataDir:  cfg.DataDir,
-		Home:     cfg.Home,
-		BaseEnv:  cfg.ToolEnv,
-		LoginEnv: cfg.LoginEnv,
-		ExecEnv:  execProvider,
+		ControlDB:  conn,
+
+		RuntimeStorage:     q.RuntimeStorage,
+		CoordinatorStorage: q.CoordinatorStorage,
+		Vault:              secrets,
+		DataDir:            cfg.DataDir,
+		Home:               cfg.Home,
+		BaseEnv:            cfg.ToolEnv,
+		LoginEnv:           cfg.LoginEnv,
+		ExecEnv:            execProvider,
 		MemoryContext: func(ctx context.Context, ref engine.Ref) (engine.MemoryContext, error) {
 			return sessions.MemoryContext(ctx, ref)
 		},
@@ -372,6 +369,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		jobs.Close()
 		return nil, errors.Join(err, envs.Close(context.WithoutCancel(ctx)), conn.Close())
 	}
+	native.HoldScheduling()
 	if cfg.DexOARScript != "" {
 		native.Catalog.SetDexOARConfig(dexoar.Config{ScriptPath: cfg.DexOARScript})
 	}
@@ -477,9 +475,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	if err := q.FailUnconfirmedConversionSends(ctx); err != nil {
 		return nil, err
 	}
-	if err := sessions.RecoverSessions(ctx); err != nil {
-		return nil, err
-	}
+
 	discovery, err := prefs.RegisterStartupProviders(runCtx)
 	if err != nil {
 		return nil, err
@@ -495,6 +491,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	botsService.Changes = changes
 	botsService.WakeConvertedInputs = sessions.Wake
 	botsService.HoldIdle = native.HoldIdle
+	botsService.RefreshConverted = native.RefreshConverted
 	botsService.RunningChannelCount = bots.RunningCount
 	// The first Project has no saved Coordinator to open in the engine yet.
 	botsService.ResolveWorkdirPath = func(ctx context.Context, botID, runnerID, path string) (string, error) {
@@ -596,6 +593,17 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	// Queued input of the machine now waits for it.
 	envs.Runners().OnOffline(func(string) { changes.Publish(change.TopicSessions, change.TopicBoard) })
 	sessions.ConfigureCLIMCP(cliMCP)
+	// All providers, Bot tools, and CLI MCP configuration exist before recovery
+	// can release persisted native work to the shared Harness.
+	if err := botsService.ResumeConversions(ctx); err != nil {
+		return nil, err
+	}
+	if err := sessions.RecoverSessions(ctx); err != nil {
+		return nil, err
+	}
+	if err := native.StartScheduling(ctx); err != nil {
+		return nil, err
+	}
 	a.handler = server.NewWithContext(runCtx, server.Config{
 		CLIMCP:                  cliMCP,
 		WebHandler:              cfg.WebHandler,

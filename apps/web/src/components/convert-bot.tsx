@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useMutation, useMutationState, useQuery } from "@tanstack/react-query";
 
 import {
+  cancelConversionMutation,
   confirmConversionMutation,
   getConversionOptions,
   listBotsQueryKey,
@@ -17,12 +18,6 @@ import { projectRequestId, projectRoute } from "./project-nav";
 import { Button } from "./ui/button";
 
 const receiptKey = (botId: string) => "dex-conversion:" + botId;
-
-declare module "@tanstack/history" {
-  interface HistoryState {
-    conversionUpdate?: { sessionId: number; text: string };
-  }
-}
 
 export function ConvertBot({ botId }: { botId: string }) {
   const [open, setOpen] = useState(false);
@@ -53,8 +48,11 @@ function ConversionDialog({ botId, close }: { botId: string; close: () => void }
     gcTime: 0,
   });
 
-  const receipt = convert.data;
-  const pending = convert.isPending || convert.isSuccess;
+  const cancel = useMutation(cancelConversionMutation());
+  const status = useQuery({ ...getConversionOptions({ path: { requestId } }), enabled: convert.isSuccess });
+  const receipt = cancel.data ?? status.data ?? convert.data;
+  const stopped = receipt?.phase === "expired" || receipt?.phase === "cancelled";
+  const pending = convert.isPending || (convert.isSuccess && !stopped);
   const p = preview.data;
 
   return (
@@ -64,11 +62,18 @@ function ConversionDialog({ botId, close }: { botId: string; close: () => void }
       onClose={close}
       footer={
         <>
-          <Button variant="ghost" disabled={pending} onClick={close}>
-            Cancel
+          <Button
+            variant="ghost"
+            disabled={cancel.isPending || (pending && receipt?.phase !== "draining")}
+            onClick={() => {
+              if (receipt?.phase === "draining") cancel.mutate({ path: { requestId } });
+              else close();
+            }}
+          >
+            {stopped ? "Close" : "Cancel"}
           </Button>
           <Button
-            disabled={!p || pending}
+            disabled={!p || pending || stopped}
             onClick={() => {
               if (!p) return;
 
@@ -89,7 +94,7 @@ function ConversionDialog({ botId, close }: { botId: string; close: () => void }
         <div className="space-y-3 text-sm">
           <p>
             Dex will create <strong>{preview.data.projectName}</strong> and delete this Bot after the
-            transfer. If the name is taken, Dex will add a number.
+            transfer.
           </p>
           <p>
             {preview.data.mainSessionId
@@ -106,14 +111,15 @@ function ConversionDialog({ botId, close }: { botId: string; close: () => void }
             Dex will wait for active work and keep files, settings and connections. Work in other projects
             stays there.
           </p>
-          {pending ? (
+          {pending ? <p role="status">Waiting for active work to finish…</p> : null}
+          {stopped ? (
             <p role="status">
-              {receipt?.changed
-                ? `Updated transfer to ${receipt.preview.projectName}.`
-                : "Waiting for active work to finish…"}
+              {receipt.phase === "expired"
+                ? "The transfer changed. Close and preview it again."
+                : "Conversion cancelled."}
             </p>
           ) : null}
-
+          {cancel.isError ? <Failure error={cancel.error} /> : null}
           {convert.isError ? <Failure title="Could not verify the transfer" error={convert.error} /> : null}
         </div>
       )}
@@ -136,23 +142,21 @@ export function useConversionRedirect(botId: string) {
     ...getConversionOptions({ path: { requestId } }),
     enabled: Boolean(requestId),
     refetchInterval: (query) =>
-      query.state.data?.phase === "complete" || (!query.state.data && query.state.error) ? false : 750,
+      ["expired", "cancelled", "complete"].includes(query.state.data?.phase ?? "") ||
+      (!query.state.data && query.state.error)
+        ? false
+        : 750,
   });
 
   useEffect(() => {
-    if (receipt?.phase !== "complete") return;
+    if (!receipt || receipt.phase === "draining" || receipt.phase === "releasing") return;
+    sessionStorage.removeItem(receiptKey(botId));
+
+    if (receipt.phase !== "complete") return;
 
     const p = receipt.preview;
 
-    const conversionUpdate = receipt.changed
-      ? {
-          sessionId: p.mainSessionId,
-          text: `Updated transfer to ${p.projectName} · Sessions ${p.sessionsToMove} · Tasks ${p.tasksToMove} · Automations ${p.automationsToMove}`,
-        }
-      : undefined;
-
-    sessionStorage.removeItem(receiptKey(botId));
-    void navigate({ ...projectRoute(p.mainSessionId), state: { conversionUpdate } });
+    void navigate(projectRoute(p.mainSessionId));
     void queryClient.invalidateQueries({ queryKey: listProjectsOptions().queryKey });
     void queryClient.invalidateQueries({ queryKey: listBotsQueryKey() });
   }, [botId, navigate, receipt]);

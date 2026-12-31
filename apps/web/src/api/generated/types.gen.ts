@@ -6220,6 +6220,33 @@ export type PreviewConversionResponses = {
 
 export type PreviewConversionResponse = PreviewConversionResponses[keyof PreviewConversionResponses];
 
+export type CancelConversionData = {
+    body?: never;
+    path: {
+        requestId: string;
+    };
+    query?: never;
+    url: '/api/project-conversions/{requestId}';
+};
+
+export type CancelConversionErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type CancelConversionError = CancelConversionErrors[keyof CancelConversionErrors];
+
+export type CancelConversionResponses = {
+    /**
+     * The final receipt or the current status if the transfer has committed.
+     */
+    200: ConversionReceipt;
+};
+
+export type CancelConversionResponse = CancelConversionResponses[keyof CancelConversionResponses];
+
 export type GetConversionData = {
     body?: never;
     path: {

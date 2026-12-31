@@ -15,7 +15,7 @@ import {
   useRef,
 } from "react";
 import { useIsMutating, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowDown, Check, GitBranch } from "lucide-react";
 import type {
   Attachment,
@@ -170,18 +170,6 @@ function ForkOrigin({ origin }: { origin: NonNullable<SessionInfo["forkedFrom"]>
         )}
         . The original session is unchanged. Files on disk are not rolled back.
       </p>
-    </div>
-  );
-}
-
-function ConversionNotice({ sessionId }: { sessionId: number }) {
-  const update = useLocation({ select: (location) => location.state.conversionUpdate });
-
-  if (update?.sessionId !== sessionId) return null;
-
-  return (
-    <div role="status" className="text-sm text-muted-foreground">
-      {update.text}
     </div>
   );
 }
@@ -889,7 +877,6 @@ function Session({
   const composer = !hasSession ? null : (
     <>
       <div className="@container mb-2 flex min-h-0 flex-col gap-2 empty:hidden">
-        <ConversionNotice sessionId={sessionId} />
         {isAutomation ? <AutomationResultStrip sessionId={sessionId} /> : null}
         {withdraw.error ? (
           <div role="alert">

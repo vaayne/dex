@@ -96,23 +96,16 @@ func (s *Storage) claim(ctx context.Context, tx *sql.Tx, id int64, kind string, 
 	if id < 1 || id > durable.MaxID {
 		return refuse("invalid %s ID: %d", kind, id)
 	}
-	var existing, bot string
-	err := tx.QueryRowContext(ctx, "SELECT record_type,bot_id FROM "+s.recordTable()+" WHERE id = ?", id).Scan(&existing, &bot)
+	var existing string
+	err := tx.QueryRowContext(ctx, "SELECT record_type FROM exec_record_ids WHERE id = ?", id).Scan(&existing)
 	switch {
 	case err == nil:
-		if mutable && existing == kind && bot == s.botID {
+		if mutable && existing == kind {
 			return nil
 		}
 		return refuse("ID %d already belongs to %s", id, existing)
 	case errors.Is(err, sql.ErrNoRows):
-		owner := s.botID
-		if s.physical != "" {
-			owner = s.physical
-		}
-		_, err = tx.ExecContext(ctx, "INSERT INTO exec_record_ids (id, record_type,bot_id) VALUES (?, ?,?)", id, kind, owner)
-		if err == nil && owner != s.botID {
-			_, err = tx.ExecContext(ctx, "INSERT INTO execution_scopes(record_id,runtime_key) VALUES (?,?)", id, s.botID)
-		}
+		_, err = tx.ExecContext(ctx, "INSERT INTO exec_record_ids (id, record_type) VALUES (?, ?)", id, kind)
 	}
 	return err
 }

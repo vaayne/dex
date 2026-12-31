@@ -57,6 +57,9 @@ func (s *Service) convert(ctx context.Context, job sqlc.ProjectConversion) error
 		}
 		defer release()
 	}
+	if job.Phase == "releasing" {
+		return s.releaseConversion(ctx, job)
+	}
 	var coordinator Bot
 	exists, err := s.q.HasProjects(ctx)
 	if err != nil {
@@ -79,7 +82,7 @@ func (s *Service) convert(ctx context.Context, job sqlc.ProjectConversion) error
 		return err
 	}
 	job, err = q.GetConversion(ctx, job.RequestID)
-	if err != nil || job.Phase == "complete" {
+	if err != nil || job.Phase != "draining" {
 		return err
 	}
 	source := job.SourceID
@@ -89,6 +92,19 @@ func (s *Service) convert(ctx context.Context, job sqlc.ProjectConversion) error
 	}
 	p, err := conversionPreview(ctx, q, source)
 	if err != nil {
+		return err
+	}
+	if p.Digest != job.PreviewDigest {
+		data, err := json.Marshal(p)
+		if err != nil {
+			return err
+		}
+		if _, err = q.StopConversion(ctx, sqlc.StopConversionParams{Request: job.RequestID, Phase: "expired", Preview: sql.NullString{String: string(data), Valid: true}}); err != nil {
+			return err
+		}
+		if err = tx.Commit(); err == nil && s.WakeConvertedInputs != nil {
+			s.WakeConvertedInputs()
+		}
 		return err
 	}
 	now := time.Now().UnixMilli()
@@ -152,7 +168,7 @@ func (s *Service) convert(ctx context.Context, job sqlc.ProjectConversion) error
 	if err := q.CreateProjectRuntimes(ctx, sqlc.CreateProjectRuntimesParams{Source: source, Project: row.ID}); err != nil {
 		return err
 	}
-	if err := q.PartitionProjectRecords(ctx, source); err != nil {
+	if err := transferOwners(ctx, q, source, job.ProjectID); err != nil {
 		return err
 	}
 	preview, err := json.Marshal(p)
@@ -172,9 +188,85 @@ func (s *Service) convert(ctx context.Context, job sqlc.ProjectConversion) error
 	if err := tx.Commit(); err != nil {
 		return err
 	}
+	return s.releaseConversion(ctx, job)
+}
+func (s *Service) releaseConversion(ctx context.Context, job sqlc.ProjectConversion) error {
+	if s.RefreshConverted != nil {
+		ids, err := s.q.ConvertedConversations(ctx, job.SourceID)
+		if err != nil {
+			return err
+		}
+		if err = s.RefreshConverted(ctx, job.SourceID, ids); err != nil {
+			return err
+		}
+	}
+	if err := s.q.CompleteConversion(ctx, job.RequestID); err != nil {
+		return err
+	}
 	if s.WakeConvertedInputs != nil {
 		s.WakeConvertedInputs()
 	}
 	s.Changes.Publish(change.TopicBots, change.TopicBoard, change.TopicProjects)
+	return nil
+}
+
+// Resolve both lineage edges before writing. A detached root belongs to the
+// source Main. A derived conversation must agree with every ancestor.
+func transferOwners(ctx context.Context, q *sqlc.Queries, source, main string) error {
+	rows, err := q.ConversionConversations(ctx, source)
+	if err != nil {
+		return err
+	}
+	byID := make(map[int64]sqlc.ConversionConversationsRow, len(rows))
+	for _, r := range rows {
+		byID[r.ConversationID] = r
+	}
+	projects := make(map[int64]string, len(rows))
+	var resolve func(int64) (string, error)
+	resolve = func(id int64) (string, error) {
+		if project, ok := projects[id]; ok {
+			if project == "" {
+				return "", ErrProjectConflict
+			}
+			return project, nil
+		}
+		r := byID[id]
+		if !r.NativeID.Valid {
+			return "", ErrProjectConflict
+		}
+		projects[id] = ""
+		domain := r.Project
+		for _, edge := range []int64{r.Parent, r.OwnerConversationID.Int64} {
+			if edge == 0 {
+				continue
+			}
+			inherited, err := resolve(edge)
+			if err != nil || domain != "" && domain != inherited {
+				return "", ErrProjectConflict
+			}
+			domain = inherited
+		}
+		if domain == "" {
+			domain = main
+		}
+		projects[id] = domain
+		return domain, nil
+	}
+	for _, r := range rows {
+		project, err := resolve(r.ConversationID)
+		if err != nil {
+			return err
+		}
+		if err = q.BindConversationProfile(ctx, sqlc.BindConversationProfileParams{ConversationID: r.ConversationID, StorageKey: source, ProjectID: project}); err != nil {
+			return err
+		}
+	}
+	n, err := q.TransferOwners(ctx, source)
+	if err != nil {
+		return err
+	}
+	if n != int64(len(rows)) {
+		return ErrProjectConflict
+	}
 	return nil
 }

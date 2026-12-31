@@ -46,11 +46,13 @@ test("preview, cancel, then convert a Bot and open the same Main", async ({ app,
   await expect(browser).toHaveURL(`/b/${bot.id}/bot`);
   await preview.tap();
   await expect(screen.getByText("Continue in the same Main conversation.")).toBeVisible();
-  // Another tab takes the proposed name after the preview. One confirmation still suffices.
+  // Another tab takes the proposed name after the preview. Review the new destination before committing.
   await createProject({ client, body: { name: bot.name }, throwOnError: true });
   await screen.getByRole("button", "Convert to project", { exact: true }).tap();
+  await expect(screen.getByText("The transfer changed. Close and preview it again.")).toBeVisible();
+  await screen.getByRole("button", "Close", { exact: true }).tap();
+  await preview.tap();
+  await expect(screen.getByText(bot.name + " (2)")).toBeVisible();
+  await screen.getByRole("button", "Convert to project", { exact: true }).tap();
   await expect(browser).toHaveURL(`/b/coordinator/s/${main.id}`);
-  await expect(
-    screen.getByText(`Updated transfer to ${bot.name} (2) · Sessions 1 · Tasks 0 · Automations 0`),
-  ).toBeVisible();
 });

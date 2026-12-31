@@ -34,7 +34,8 @@ func TestDeleteBotExecutionOwnership(t *testing.T) {
  COMMIT;`)
 	for i, id := range []string{"source", "ordinary"} {
 		n := i * 10
-		exec(`INSERT INTO exec_record_ids VALUES (?,?,'conversation'),(?,?,'entry'),(?,?,'task'),(?,?,'submission'),(?,?,'document')`, n+2, id, n+3, id, n+4, id, n+5, id, n+6, id)
+		exec(`INSERT INTO exec_record_ids VALUES (?,'conversation'),(?,'entry'),(?,'task'),(?,'submission'),(?,'document')`, n+2, n+3, n+4, n+5, n+6)
+		exec(`INSERT INTO conversation_owners VALUES (?,?,0)`, n+2, id)
 		exec(`INSERT INTO exec_conversations(id,record) VALUES (?,'{}')`, n+2)
 		exec(`INSERT INTO exec_entries(id,conversation_id,commit_seq,record) VALUES (?,?,1,'{}')`, n+3, n+2)
 		exec(`INSERT INTO exec_tasks VALUES (?,?,'test','terminal',0,0,'{}')`, n+4, n+2)
@@ -44,6 +45,10 @@ func TestDeleteBotExecutionOwnership(t *testing.T) {
 	}
 	exec(`INSERT INTO project_storage(storage_key,project_id) VALUES ('source','p')`)
 	exec(`DELETE FROM bots WHERE id IN ('source','ordinary')`)
+	var retained string
+	if err := c.QueryRowContext(ctx, `SELECT group_concat(id) FROM execution_profiles WHERE id IN ('source','ordinary')`).Scan(&retained); err != nil || retained != "source" {
+		t.Fatalf("retained profiles %q: %v", retained, err)
+	}
 	for i, table := range []string{"exec_conversations", "exec_entries", "exec_tasks", "exec_submissions", "exec_documents", "exec_document_revisions"} {
 		column := "id"
 		if table == "exec_document_revisions" {
@@ -53,7 +58,7 @@ func TestDeleteBotExecutionOwnership(t *testing.T) {
 		if err := c.QueryRowContext(ctx, "SELECT count(*),min("+column+") FROM "+table).Scan(&count, &id); err != nil {
 			t.Fatal(err)
 		}
-		if count != 1 || id != min(i+2, 6) {
+		if count != 2 || id != min(i+2, 6) {
 			t.Errorf("%s count=%d id=%d", table, count, id)
 		}
 	}
@@ -71,7 +76,7 @@ func TestDeleteBotExecutionOwnership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.DownTo(ctx, 20261231100000); err == nil || !strings.Contains(err.Error(), "project_conversion_requires_current_schema") {
+	if _, err := provider.DownTo(ctx, 20270101000000); err == nil || !strings.Contains(err.Error(), "project_conversion_requires_current_schema") {
 		t.Fatalf("expected a downgrade guard for retained profiles, got %v", err)
 	}
 	var public int

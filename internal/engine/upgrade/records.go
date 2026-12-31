@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 
@@ -94,7 +95,9 @@ var splitTables = []struct {
 	{"conversations", "conversation", "id+?1,owner_conversation_id+?1,owner_task_id+?1", "parent.conversationId:conversation parent.at:entry owner.conversationId:conversation owner.taskId:task", func() any { return new(durable.ConversationRecord) }},
 	{"entries", "entry", "id+?1,conversation_id+?1,head+?1,commit_seq+?2", "conversationId:conversation head:entry byTaskId:task edits[].target:entry", func() any { return new(durable.EntryRecord) }},
 	{"tasks", "task", "id+?1,conversation_id+?1,kind,status,abort_requested,background", `conversationId:conversation owner:task state.on[]:task state.wake.ended[]:task
- input.assistant:entry input.parent:task state.checkpoint.round[]:task state.checkpoint.pending[].assistant:entry
+ input.assistant:entry input.parent:task state.checkpoint.assistant:entry state.checkpoint.cutoff:entry state.checkpoint.poll.cutoff:entry
+ state.checkpoint.answer:entry state.checkpoint.tasks[]:task state.checkpoint.run.first:entry state.checkpoint.run.last:entry state.checkpoint.run.answer:entry
+ state.checkpoint.round[]:task state.checkpoint.pending[].assistant:entry
  state.checkpoint.wake.ended[]:task state.checkpoint.firstKept:entry state.checkpoint.tail:entry
  state.outcome.result.entryId:entry state.outcome.result.submissionId:submission`, func() any { return new(durable.RawTask) }},
 	{"submissions", "submission", "id+?1,conversation_id+?1,request_id,status", "conversationId:conversation entry:entry answer:entry notify.taskId:task", func() any { return new(durable.SubmissionRecord) }},
@@ -155,11 +158,28 @@ func (s splitStore) copyRecords(ctx context.Context, c *sql.DB) error {
 			if m.ids[id] != spec.kind {
 				return fmt.Errorf("wrong type for %s %d", table, id)
 			}
-			record, e := m.rewrite(raw, "id:"+spec.kind+" "+spec.paths)
+			paths := "id:" + spec.kind + " " + spec.paths
+			if spec.kind == "task" {
+				raw, e = upgradeGeneration(ctx, tx, raw)
+				if e != nil {
+					return fmt.Errorf("task %d: %w", id, e)
+				}
+			}
+			record, e := m.rewrite(raw, paths)
 			if e != nil {
 				return fmt.Errorf("%s %d: %w", table, id, e)
 			}
-			if e = json.Unmarshal(record, spec.record(), json.RejectUnknownMembers(true)); e != nil {
+			decoded := spec.record()
+			if e = json.Unmarshal(record, decoded, json.RejectUnknownMembers(true)); e != nil {
+				return fmt.Errorf("%s %d: %w", table, id, e)
+			}
+			switch v := decoded.(type) {
+			case *durable.EntryRecord:
+				record, e = translateEntry(record, v)
+			case *durable.DocumentRecord:
+				e = validateAddress(v)
+			}
+			if e != nil {
 				return fmt.Errorf("%s %d: %w", table, id, e)
 			}
 			if _, e = tx.ExecContext(ctx, "update "+table+" set record=? where id=?", string(record), id+s.offset); e != nil { //nolint:gosec // Table names come from splitTables.
@@ -200,7 +220,7 @@ func (m translation) validate(ctx context.Context, c *sql.DB) error {
  or (c.record->>'parent' is not null and (c.record->>'$.parent.conversationId' is null or c.record->>'$.parent.at' is null))`,
 		`entries e where e.conversation_id<1 or (e.record->>'byTaskId' is not null and not exists(
  select 1 from old.exec_tasks t where t.id=e.record->>'byTaskId' and t.conversation_id=e.conversation_id))`,
-		`entries e where e.record->>'kind' in ('dex.user','dex.session_result','dex.wake','dex.task_wake')
+		`entries e where e.record->>'kind' in ('dex.user','dex.task_result','dex.session_result','dex.wake','dex.task_wake')
  and not exists(select 1 from old.exec_submissions u where u.conversation_id=e.conversation_id
  and u.request_id=e.record->>'$.data.requestId' and u.record->>'entry'=e.id)`,
 		`tasks t where t.conversation_id<1 or (t.kind='pi.tool' and (
@@ -223,17 +243,19 @@ func (m translation) validate(ctx context.Context, c *sql.DB) error {
  or a.record->>'status' is not a.status or (a.record->>'type' in ('input','continue','write')) is not true
  or (a.record->>'entry' is not null and e.id is null)
  or (a.status='done' and a.record->>'type'='input' and (r.id is null or e.id is null))
- or (e.record->>'kind' in ('dex.user','dex.session_result','dex.wake','dex.task_wake') and e.record->>'$.data.requestId' is not a.request_id)
+ or (e.record->>'kind' in ('dex.user','dex.task_result','dex.session_result','dex.wake','dex.task_wake') and e.record->>'$.data.requestId' is not a.request_id)
  or (a.record->>'answer' is not null and r.record->>'kind' is not 'pi.assistant')`,
 		`submissions where request_id is not null group by conversation_id,request_id having count(*)>1`,
 		`conversations where record->>'$.owner.conversationId' is not owner_conversation_id or record->>'$.owner.taskId' is not owner_task_id`,
 		`entries where record->>'conversationId' is not conversation_id or record->>'head' is not head or
- (record->>'kind' in ('pi.user','pi.assistant','pi.system','pi.tool-result','pi.reset','pi.compaction','dex.user','dex.session_result','dex.wake','dex.task_wake','dex.runner','dex.compaction','dex.withdrawn','dex.cli.steer','dex.reset')) is not true`,
+ (record->>'kind' in ('pi.user','pi.assistant','pi.system','pi.tool-result','pi.reset','pi.compaction','dex.user','dex.task_result','dex.session_result','dex.wake','dex.task_wake','dex.environment','dex.runner','dex.compaction','dex.withdrawn','dex.cli.steer','dex.reset')) is not true`,
 		`tasks where (record->>'version' between 1 and case kind when 'pi.generation' then 3 when 'pi.tool' then 5 else 1 end) is not true or kind not in ('pi.generation','pi.tool','pi.compaction') or record->>'kind' is not kind or record->>'conversationId' is not conversation_id or record->>'$.state.status' is not status or record->>'abortRequested' is not abort_requested or record->>'background' is not background`,
 		`documents d where record->>'kind' is not kind or record->>'$.scope.kind' is not scope_kind or
  coalesce(record->>'$.scope.conversationId',record->>'$.scope.taskId',0) is not owner_id or
  record->>'createdAt' is not created_at or record->>'retiredAt' is not retired_at or
- family is not (record->>'key' is not null) or coalesce(record->>'key','') is not key_value or not exists(select 1 from old.exec_document_revisions r where r.document_id=d.id)`,
+ family is not (record->>'key' is not null) or coalesce(record->>'key','') is not key_value or
+ ((retired_at is null or (scope_kind='conversation' and record->>'history' is not 'latest'))
+ and not exists(select 1 from old.exec_document_revisions r where r.document_id=d.id))`,
 	} {
 		if err := requireSQL(ctx, c, "not exists(select 1 from old.exec_"+bad+")"); err != nil {
 			return err
@@ -251,7 +273,10 @@ compactionFailure.taskId:task runFailure.taskId:task runFailure.inputs[]:submiss
 // A delta can replace an entire array or one field. Replay in the source
 // namespace and checkpoint each ID-bearing revision at its original point.
 func (m translation) documents(ctx context.Context, tx *sql.Tx) error {
-	rows, err := tx.QueryContext(ctx, `select r.document_id,r.seq,r.kind,r.version,r.content,d.kind from old.exec_document_revisions r
+	rows, err := tx.QueryContext(ctx, `select r.document_id,r.seq,r.kind,r.version,r.content,d.kind,d.owner_id,
+ d.kind='pi.inbox' and d.retired_at is null and not exists(
+ select 1 from old.exec_document_revisions later where later.document_id=r.document_id and later.seq>r.seq)
+ from old.exec_document_revisions r
  left join old.exec_documents d on d.id=r.document_id order by r.document_id,r.seq`)
 	if err != nil {
 		return err
@@ -261,11 +286,12 @@ func (m translation) documents(ctx context.Context, tx *sql.Tx) error {
 	var ver int
 	var value any
 	for rows.Next() {
-		var id, seq int64
+		var id, seq, owner int64
+		var activeInbox bool
 		var kind, doc string
 		var version int
 		var raw []byte
-		if err = rows.Scan(&id, &seq, &kind, &version, &raw, &doc); err != nil {
+		if err = rows.Scan(&id, &seq, &kind, &version, &raw, &doc, &owner, &activeInbox); err != nil {
 			return err
 		}
 		if kind == "base" {
@@ -291,13 +317,41 @@ func (m translation) documents(ctx context.Context, tx *sql.Tx) error {
 		if !ok {
 			return fmt.Errorf("invalid document %d", id)
 		}
+		if version < 1 || version > 1 && (doc != "pi.live" || version > 4) {
+			return fmt.Errorf("unsupported %s version %d", doc, version)
+		}
 		var paths string
 		var decoded any
+		// Keep the replay value in the source namespace for subsequent patches.
+		checkpoint := kind == "delta"
 		switch doc {
 		case "pi.live":
 			paths = livePaths
 			decoded = new(harness.LiveState)
+		case "pi.provider":
+			if checkpoint {
+				return errors.New("unexpected provider delta")
+			}
+			if err = validateProvider(raw); err != nil {
+				return err
+			}
+		case "dex.task_binding":
+			if kind == "delta" {
+				raw, err = json.Marshal(value)
+				if err != nil {
+					return err
+				}
+			}
+			raw, err = m.binding(ctx, tx, owner, raw)
+			if err != nil {
+				return err
+			}
+			kind = "base"
 		case "pi.inbox":
+			if updated, changed := translateInbox(object); changed {
+				object = updated
+				checkpoint = true
+			}
 			paths = "items[].id:submission items[].entry.head:entry items[].entry.byTaskId:task items[].entry.edits[].target:entry"
 			decoded = new(harness.InboxState)
 		case "dex.compact.receipt":
@@ -308,21 +362,26 @@ func (m translation) documents(ctx context.Context, tx *sql.Tx) error {
 			})
 		case "pi.tool.nested-call":
 			paths = "taskId:task result.taskId:task"
+			// PiG through v0.7 only wrote nested calls. An explicit null is corrupt.
+			if _, present := object["kind"]; !present {
+				object = maps.Clone(object)
+				object["kind"] = "nested"
+				checkpoint = true
+			}
 			if err := validateNestedReceipt(ctx, tx, id, object); err != nil {
 				return fmt.Errorf("nested document %d at sequence %d: %w", id, seq, err)
 			}
-		case "pi.agent", "pi.usage", "pi.codemode.run", "pi.codemode.store", "pi.codemode.journal":
-		default:
-			return fmt.Errorf("unknown document %s", doc)
-		}
-		if version < 1 || version > 1 && (doc != "pi.live" || version > 4) {
-			return fmt.Errorf("unsupported %s version %d", doc, version)
 		}
 		if paths != "" {
-			if kind == "delta" {
-				raw, err = json.Marshal(value)
+			if checkpoint {
+				raw, err = json.Marshal(object)
 				if err != nil {
 					return err
+				}
+			}
+			if doc == "pi.inbox" {
+				if err = validateInbox(ctx, tx, owner, raw, activeInbox); err != nil {
+					return fmt.Errorf("inbox document %d at sequence %d: %w", id, seq, err)
 				}
 			}
 			raw, err = m.rewrite(raw, paths)

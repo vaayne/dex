@@ -73,7 +73,7 @@ SELECT o.id FROM outbox_messages o JOIN channels c ON c.id=o.channel_id
 JOIN sessions s ON s.id=c.target_session_id
 LEFT JOIN session_storage b ON b.session_id=s.id AND b.project_id=s.project_id
 JOIN project_conversions j ON j.source_id=coalesce(b.storage_key,s.bot_id)
-WHERE o.id=? AND o.status='pending'
+WHERE o.id=? AND o.status='pending' AND j.phase IN ('draining','releasing','complete')
 `
 
 func (q *Queries) ClaimConversionSend(ctx context.Context, id string) (int64, error) {

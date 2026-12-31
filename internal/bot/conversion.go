@@ -74,7 +74,11 @@ func conversionPreview(ctx context.Context, q *sqlc.Queries, id string) (Convers
 		SessionsToMove: inventory.SessionsToMove, SessionsInProjects: inventory.SessionsInProjects,
 		TasksToMove: inventory.TasksToMove, AutomationsToMove: inventory.AutomationsToMove,
 		SubscriptionsOwned: inventory.SubscriptionsOwned, NotificationTargets: inventory.NotificationTargets}
-	data, err := json.Marshal(p)
+	bindings, err := q.ConversionBindings(ctx, id)
+	if err != nil {
+		return ConversionPreview{}, err
+	}
+	data, err := json.Marshal([]any{p, source, bindings})
 	if err != nil {
 		return ConversionPreview{}, err
 	}
@@ -129,6 +133,12 @@ func (s *Service) ConfirmConversion(ctx context.Context, id, requestID, digest s
 	if err != nil {
 		return zero, err
 	}
+	if p.Digest != digest {
+		receipt, err = q.StopConversion(ctx, sqlc.StopConversionParams{Request: requestID, Phase: "expired"})
+		if err != nil {
+			return zero, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return zero, err
 	}
@@ -137,4 +147,15 @@ func (s *Service) ConfirmConversion(ctx context.Context, id, requestID, digest s
 
 func (s *Service) Conversion(ctx context.Context, requestID string) (sqlc.ProjectConversion, error) {
 	return s.q.GetConversion(ctx, requestID)
+}
+
+func (s *Service) CancelConversion(ctx context.Context, id string) (sqlc.ProjectConversion, error) {
+	job, err := s.q.StopConversion(ctx, sqlc.StopConversionParams{Request: id, Phase: "cancelled"})
+	if errors.Is(err, sql.ErrNoRows) {
+		return s.Conversion(ctx, id)
+	}
+	if err == nil && s.WakeConvertedInputs != nil {
+		s.WakeConvertedInputs()
+	}
+	return job, err
 }

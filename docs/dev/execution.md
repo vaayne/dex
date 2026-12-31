@@ -7,8 +7,9 @@ and transcript subscriptions and history.
 
 `internal/engine.Bots` owns one concrete execution service. Business code
 uses typed Go calls and `Ref{BotID, ID}`. An execution ID names a PiG
-conversation, while a session ID names a business record in `control.sqlite`.
-`sessions.execution_id` connects the two records.
+conversation in the shared execution store, while a session ID names a
+business record in `control.sqlite`. `sessions.execution_id` connects the two
+records. Every `Ref` lookup checks `BotID` against `conversation_owners`.
 
 - `Create` creates the execution conversation. `Submit` durably admits an
   input with a stable request ID and returns a `Submission`. `Submission.Wait`
@@ -50,7 +51,10 @@ run again after a crash. Use a durable memo and an idempotency key for external
 effects. A memo alone cannot make a remote write atomic with a local commit.
 
 `harness/durable` defines the session and transaction contracts.
-`harness/durable/storage/sqlite` implements these contracts for existing bot databases.
+`harness/durable/storage/sqlite` implements these contracts on SQLite. Dex
+opens one shared store on `control.sqlite`; the upgrade importer opens legacy
+split stores at durable schema v4 (`OpenUpTo` stops strictly at its target
+version).
 Use `:memory:` for a temporary SQLite index. The JSONL adapter uses this index
 for reads. It writes task and document records before a commit marker in
 `main.jsonl`. Give each directory one writer. A read-only open loads a snapshot
@@ -99,18 +103,46 @@ directory listings. Conversation `Watch` reads durable progress. It does
 not use filesystem notifications. SSH and Outbound share the Runner
 client. The standalone SSH helper uses only the Go standard library.
 
-Opening a bot harness takes two steps. `OpenHarness` loads persisted SQLite state without
-starting the task scheduler, `Bots` withdraws pending inputs and marks
-isolated conversations aborted, and only then calls `Resume` so unisolated
-work can run.
+One `Bots` engine opens one shared Harness with `OpenHarness` on the shared
+`control.sqlite` store (`ensureShared`). `OpenHarness` loads persisted SQLite
+state without starting the task scheduler. The first `Resume` starts the
+scheduler worker; later `Resume` calls only wake it.
+
+Bot isolation uses Dex ownership in the shared store, not separate Harness
+instances. `Options.Resolve` maps each `conversation_id` to its owning Bot
+through its required direct `conversation_owners` row (`resolveOwner` rejects
+a missing row). `parent` and `owner` links are only checked to equal that
+direct owner, never to derive it. `Options.Resolve` then returns that Bot's
+`Dependencies` as an immutable per-conversation snapshot:
+`Models` (`modelsFor(botID, store)`, bound to that Bot and its `owned` check),
+`Registry` (the Bot's extension, MCP, skill, Vault, and memory tool registry),
+`Settings`, and `Decisions`. `Env` and `ResolveMedia` also resolve through the
+owner Bot. `PrepareConversation` resolves and caches these dependencies before
+conversation operations and task phases read them. The `Changes` channel wakes
+scheduling after Bot resource updates. `ReleaseConversations` drops cached
+dependencies and contexts for released conversations.
+
+Recovery and startup keep the one scheduler paused until isolation finishes.
+`Bots.Recover` registers recovery references and input withdrawals and fails
+once a Bot resource open has started. `HoldScheduling` holds shared scheduling. In startup,
+`internal/app` runs `RecoverSessions` (which calls `Recover`) and then
+`StartScheduling`. `StartScheduling` applies all `withdrawNative` calls and
+`isolateConversations` (withdraws queued inputs and aborts isolated tasks)
+before it releases the hold and calls `Resume`. A cold Bot open loads the Bot's
+`botResources`, applies its pending withdrawals and isolation, publishes its
+resources, and then calls `Resume`. `CloseBot` checks `nativeBusy` only for that
+Bot's owned conversations and closes only its loaded extensions and
+environments. It keeps the shared store and Harness open. After a Bot delete
+transaction commits, `ForgetConversations` calls `ReleaseConversations` and
+`CommitClose` evicts and closes only that Bot's idle (`!h.active`) DexOAR
+handles (`pool.evictBot`).
 
 ### Converted Session storage
 
-The Coordinator owns the business Session. The Session binding selects the
-original storage key. At startup, Dex checks the Project, the conversation
-record type and the storage key. For the first input, the engine uses the
-Session ID because the native conversation does not yet exist. Use the
-Session ID on upload requests to select its workspace. See
+The Coordinator owns each converted Session and its conversation. Dex
+uses the Session binding for the first input. Creation and fork bind the
+conversation owner and execution profile in one transaction. Each upload
+request uses the Session ID to select the workspace. See
 [Bot conversion](bots.md#convert-a-bot-to-a-project).
 
 While a Bot exists, settings come from `bots`. The row in
@@ -126,11 +158,13 @@ updated grants. A reload failure keeps admission closed. Work already sent
 to an external service can still finish.
 
 A storage key can serve Sessions in several Projects. Each existing Project
-has its own runtime key for that source. The key selects a Harness, recovery
-queue and usage cache. The SQLite view `scoped_record_ids` restricts lookups
-and scans. A new record and its scope commit together. Document revisions
-stay with their document. The original key still addresses the Runner,
-workspace and encrypted data.
+has a separate resource key for the source. Dex maps the conversation ID
+to the original profile and Project in `conversation_profiles`. The shared
+Harness resolves tools, environment and models through that binding.
+Compaction receipts use the original profile namespace. Conversion changes
+`conversation_owners` and business bindings. It keeps all execution records
+and IDs. Dex releases the affected conversation caches before it resumes
+admission. It retries interrupted cleanup from the committed receipt.
 
 For existing Projects, Dex records Vault and MCP references, plugin grants
 and tool model revisions during the transfer. Loading a runtime checks the
@@ -437,7 +471,9 @@ files intact.
 Business packages define the tool schemas, prompt sections, and handlers.
 Use native extension descriptors and the engine tool call context.
 `internal/app` supplies these extensions when the engine opens or reloads a
-bot. The engine registers them before calling `Resume` on the harness. The app
+Bot's resources. The engine exposes each Bot's registry snapshot through
+`Options.Resolve` only for conversations owned by that Bot, after the Bot's
+recovery barrier allows `Resume`. The app
 selects optional extensions by name before native input admission. Keep the
 existing extension names because the durable runtime saves them with sessions.
 In a new prompt baseline, Dex puts the extension guide and skill list before
@@ -683,6 +719,18 @@ key, so a channel redelivery does not run it. It sets `delivered_at`, so the
 reply outbox sends nothing. A repeated call returns the same message. The
 withdrawal writes no `dex.withdrawn` entry, so Edit leaves no stale bubble.
 
+`Bots.StopTask` aborts only the named foreground native task and leaves queued
+input; `Bots.StopSession` cancels the session and withdraws its queued input.
+After `StopTask` aborts the task, any queued native `followUp` or `steer` items
+need a `SubmissionTypeContinue` boundary to run. If loading the Session's
+dependencies fails, `StopTask` returns an error after the abort already
+succeeded and submits no boundary. In the session layer, `applyMainStop` then
+does not call `FinishMainTurnStop`, so the `main_turn_stops` record and the
+queued inputs stay pending for retry. Retries submit `SubmissionTypeContinue`
+with the stable `stopResumePrefix` request ID so they do not duplicate the
+continuation. If dependencies stay unavailable, queued work remains pending
+and does not keep executing.
+
 `POST /api/bots/{botId}/sessions/{id}/clear` uses the Session delivery gate and a SQLite writer
 transaction to check pending input and insert `context_reset` together. The
 engine also checks its active run and native Inbox. A refused request stores no reset.
@@ -716,8 +764,12 @@ The summary contains selected older user and assistant text and native entry
 IDs. Its limit is 4 KiB, including up to 1 KiB of manual instructions. It omits
 thinking, tool output, and attachments. History entries remain readable.
 A manual request ID binds the Session and instructions. Control records that
-binding before the call; native commits its own receipt with the compaction
-job. A retry rechecks native admission instead of trusting the control marker.
+binding before the call. Native commits its own receipt in the same transaction
+as the compaction job: a `dex.compact.receipt` document in session document
+scope. Its key uses `scopedDocumentKey`, `<byte length of Bot ID>:<Bot ID><request ID>`,
+so different Bots can use the same request ID in the shared store. A retry
+returns the existing task only when both conversation ID and instructions
+match; otherwise it fails.
 
 `Bots.Compact` starts a native manual compaction. It also runs during a run;
 the summary then waits in the native Inbox for the run's next boundary. A conversation

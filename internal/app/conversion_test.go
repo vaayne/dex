@@ -84,7 +84,7 @@ func TestUserConvertedMainSurvivesRestart(t *testing.T) {
 		var n [3]int
 		err := conn.QueryRowContext(ctx, `SELECT count(DISTINCT r.record_type), count(DISTINCT r.id),count(d.seq)
  FROM exec_record_ids r LEFT JOIN exec_document_revisions d ON d.document_id=r.id
- WHERE r.bot_id=?`, source.ID).Scan(&n[0], &n[1], &n[2])
+`).Scan(&n[0], &n[1], &n[2])
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -138,7 +138,7 @@ func TestUserConvertedMainSurvivesRestart(t *testing.T) {
 	send("other-after")
 	path = mainPath
 	var scopes int
-	if err := conn.QueryRowContext(ctx, "SELECT count(DISTINCT r.bot_id) FROM scoped_record_ids r JOIN sessions s ON s.execution_id=r.id WHERE s.id IN (?,?)", main.ID, delivery).Scan(&scopes); err != nil || scopes != 2 {
+	if err := conn.QueryRowContext(ctx, "SELECT count(DISTINCT r.project_id) FROM conversation_profiles r JOIN sessions s ON s.execution_id=r.conversation_id WHERE s.id IN (?,?)", main.ID, delivery).Scan(&scopes); err != nil || scopes != 2 {
 		t.Fatalf("runtime count %d err=%v", scopes, err)
 	}
 	uploadPath := "/api/bots/coordinator/uploads/" + file.ID
@@ -582,6 +582,8 @@ func TestUserConvertedChildModels(t *testing.T) {
 	// Given a spawn Bot and an echo Coordinator.
 	s := startBots(t)
 	parent := spawnSource(t, s)
+	workdir := t.TempDir()
+	s.d.must(t, "PUT", fmt.Sprintf("/api/bots/%s/sessions/%d/workdir", parent.bot, parent.id), map[string]string{"cwd": workdir}, nil)
 	convertSource(t, s.d, parent.bot)
 	parent.bot = "coordinator"
 	// When the converted Main starts children, only same-identity children inherit its defaults.
@@ -597,6 +599,9 @@ func TestUserConvertedChildModels(t *testing.T) {
 		tc.args["message"] = "hello"
 		child := parent.newChild(tc.args).conversation(t)
 		waitResults(t, s.conn, parent.id, i+1)
+		if got := s.conversation(child); tc.name != "cross" && got.cwd != workdir || tc.name == "cross" && got.cwd != "" {
+			t.Errorf("%s child cwd %q", tc.name, got.cwd)
+		}
 		if got := s.conversation(child); got.bot != tc.bot || got.model != tc.model {
 			t.Errorf("%s child got %s/%s want %s/%s", tc.name, got.bot, got.model, tc.bot, tc.model)
 		}
@@ -655,5 +660,49 @@ func TestUserConvertedTelegramUnknownDelivery(t *testing.T) {
 				t.Fatalf("multipart attempts %d", n)
 			}
 		})
+	}
+}
+
+func TestUserConvertedCompactReceipts(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	d := startDex(t, dir, "")
+	d.setModel(t, "echo")
+	// Given two Bots and the Coordinator with independent compaction receipts.
+	var project bot.Project
+	d.must(t, "POST", "/api/projects", map[string]string{"name": "Native"}, &project, 201)
+	bodies := map[int64]map[string]string{}
+	seed := func(botID string, id int64) {
+		t.Helper()
+		path := fmt.Sprintf("/api/bots/%s/sessions/%d", botID, id)
+		w := d.watchPath(t, path+"/events")
+		d.must(t, "POST", path+"/messages", map[string]string{"text": "short", "id": uuid.NewV7().String()}, nil, 202)
+		w.until(t, "reply", answeredWith("short"))
+		waitQuiet(t, taskResultDB(t, dir))
+		body := map[string]string{"id": uuid.NewV7().String(), "instructions": botID}
+		bodies[id] = body
+		d.must(t, "POST", path+"/compact", body, nil, 202)
+		w.until(t, "compact receipt", compaction("nothing"))
+	}
+	seed("coordinator", project.MainSessionID)
+	for _, name := range []string{"Alpha", "Beta"} {
+		var b apiBot
+		d.must(t, "POST", "/api/bots", map[string]string{"name": name, "provider": "faux", "modelId": "echo"}, &b, 201)
+		var main sessionListItem
+		d.must(t, "GET", "/api/bots/"+b.ID+"/sessions/main", nil, &main)
+		seed(b.ID, main.ID)
+		convertSource(t, d, b.ID)
+	}
+	// When the server reopens, each replay must find only its original receipt.
+	d.stop()
+	d = startDex(t, dir, "")
+	for id, body := range bodies {
+		path := fmt.Sprintf("/api/bots/coordinator/sessions/%d/compact", id)
+		d.must(t, "POST", path, body, nil, 202)
+		d.must(t, "POST", path, map[string]string{"id": body["id"], "instructions": "changed"}, nil, 409)
+	}
+	// Then no replay appended a receipt under a different namespace.
+	if n := count(t, taskResultDB(t, dir), "SELECT count(*) FROM exec_documents WHERE kind='dex.compact.receipt'"); n != 3 {
+		t.Fatalf("receipts %d", n)
 	}
 }

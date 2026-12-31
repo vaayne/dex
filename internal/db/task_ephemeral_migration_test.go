@@ -68,6 +68,16 @@ VALUES (1, 'default', 'session:1', 1, 'build', 42);
 INSERT INTO bot_deletions(bot_id, created_at, last_error) VALUES ('gone', 1, 'retry');`); err != nil {
 		t.Fatal(err)
 	}
+	// Reach unified v4 schema and link session 42 to its native conversation before
+	// the remaining migrations run.
+	if _, err := p.UpTo(ctx, 20261231100000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(ctx, `
+INSERT INTO exec_record_ids(id,bot_id,record_type) VALUES (42,'default','conversation');
+INSERT INTO exec_conversations(id,owner_conversation_id,owner_task_id,record) VALUES (42,NULL,NULL,'{"id":42}');`); err != nil {
+		t.Fatal(err)
+	}
 	// When the database upgrades, only the unused schema is removed.
 	if _, err := p.Up(ctx); err != nil {
 		t.Fatal(err)

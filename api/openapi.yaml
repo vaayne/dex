@@ -1837,6 +1837,15 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ConversionReceipt" }
         default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: cancelConversion
+      responses:
+        "200":
+          description: The final receipt or the current status if the transfer has committed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConversionReceipt" }
+        default: { $ref: "#/components/responses/Error" }
   /api/projects:
     get:
       operationId: listProjects

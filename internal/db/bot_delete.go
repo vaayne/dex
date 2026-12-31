@@ -112,6 +112,7 @@ type DeletedBot struct {
 	Name             string
 	LegacyVaultFiles []string
 	Channels         []sqlc.ListBotChannelsRow
+	ConversationIDs  []int64
 }
 
 func collectDeleteRows[T any](ctx context.Context, conn *sql.Tx, query string, args ...any) ([]T, error) {
@@ -193,6 +194,9 @@ func DeleteBotData(ctx context.Context, tx *sql.Tx, opts DeleteBotOptions) (Dele
 	if err := removeBotVaultEntries(ctx, tx, d); err != nil {
 		return d, err
 	}
+	if err := removeBotExecution(ctx, tx, id, &d); err != nil {
+		return d, err
+	}
 	if err := removeBotRecords(ctx, tx, id); err != nil {
 		return d, err
 	}
@@ -203,6 +207,78 @@ func DeleteBotData(ctx context.Context, tx *sql.Tx, opts DeleteBotOptions) (Dele
 	_, err = tx.ExecContext(ctx, `INSERT INTO bot_deletions (bot_id, legacy_vault_files, created_at)
 			VALUES (?, ?, ?)`, id, string(data), now)
 	return d, err
+}
+
+func jsonIDArray(ids []int64) (string, error) {
+	if len(ids) == 0 {
+		return "[]", nil
+	}
+	data, err := json.Marshal(ids)
+	return string(data), err
+}
+
+// removeBotExecution removes Dex-owned execution records inside the same
+// business transaction. Conversation ownership is captured first; only the
+// deleted Bot's rows and its session-scoped compact receipts are removed.
+func removeBotExecution(ctx context.Context, tx *sql.Tx, id string, d *DeletedBot) error {
+	conversations, err := collectDeleteRows[int64](ctx, tx, `SELECT conversation_id FROM conversation_owners WHERE bot_id = ?1
+	 UNION SELECT execution_id FROM sessions WHERE bot_id = ?1 AND execution_id IS NOT NULL`, id)
+	if err != nil {
+		return err
+	}
+	d.ConversationIDs = conversations
+	convJSON, err := jsonIDArray(conversations)
+	if err != nil {
+		return err
+	}
+	taskIDs, err := collectDeleteRows[int64](ctx, tx,
+		`SELECT id FROM exec_tasks WHERE conversation_id IN (SELECT value FROM json_each(?1))`, convJSON)
+	if err != nil {
+		return err
+	}
+	taskJSON, err := jsonIDArray(taskIDs)
+	if err != nil {
+		return err
+	}
+	docs, err := collectDeleteRows[int64](ctx, tx, `SELECT id FROM exec_documents
+		WHERE (scope_kind = 'conversation' AND owner_id IN (SELECT value FROM json_each(?1)))
+		OR (scope_kind = 'task' AND owner_id IN (SELECT value FROM json_each(?2)))`, convJSON, taskJSON)
+	if err != nil {
+		return err
+	}
+	prefix := fmt.Sprintf("%d:%s", len(id), id)
+	receipts, err := collectDeleteRows[int64](ctx, tx, `SELECT id FROM exec_documents
+		WHERE scope_kind = 'session' AND kind = 'dex.compact.receipt'
+		AND substr(key_value, 1, ?) = ?`, len(prefix), prefix)
+	if err != nil {
+		return err
+	}
+	related, err := collectDeleteRows[int64](ctx, tx, `SELECT id FROM exec_entries WHERE conversation_id IN (SELECT value FROM json_each(?1))
+		UNION SELECT id FROM exec_tasks WHERE conversation_id IN (SELECT value FROM json_each(?1))
+		UNION SELECT id FROM exec_submissions WHERE conversation_id IN (SELECT value FROM json_each(?1))`, convJSON)
+	if err != nil {
+		return err
+	}
+	records := make(map[int64]bool)
+	for _, ids := range [][]int64{conversations, taskIDs, docs, receipts, related} {
+		for _, value := range ids {
+			records[value] = true
+		}
+	}
+	recordIDs := make([]int64, 0, len(records))
+	for value := range records {
+		recordIDs = append(recordIDs, value)
+	}
+	recordJSON, err := jsonIDArray(recordIDs)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx,
+		`DELETE FROM exec_record_ids WHERE id IN (SELECT value FROM json_each(?1))`, recordJSON); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `DELETE FROM conversation_owners WHERE bot_id = ?`, id)
+	return err
 }
 
 const botSessions = `(SELECT id FROM sessions WHERE bot_id = ?1)`

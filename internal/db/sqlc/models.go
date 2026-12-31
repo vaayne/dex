@@ -226,6 +226,18 @@ type ConfiguredChannelAddress struct {
 	ID        any    `json:"id"`
 }
 
+type ConversationOwner struct {
+	ConversationID int64  `json:"conversation_id"`
+	BotID          string `json:"bot_id"`
+	CreatedAt      int64  `json:"created_at"`
+}
+
+type ConversationProfile struct {
+	ConversationID int64  `json:"conversation_id"`
+	StorageKey     string `json:"storage_key"`
+	ProjectID      string `json:"project_id"`
+}
+
 type ConversionInput struct {
 	SubmissionID string `json:"submission_id"`
 	RequestID    string `json:"request_id"`
@@ -372,7 +384,6 @@ type ExecEntry struct {
 
 type ExecRecordID struct {
 	ID         int64  `json:"id"`
-	BotID      string `json:"bot_id"`
 	RecordType string `json:"record_type"`
 }
 
@@ -407,11 +418,6 @@ type ExecutionProfile struct {
 	PrimaryNotificationTarget sql.NullString `json:"primary_notification_target"`
 	ThinkingLevel             string         `json:"thinking_level"`
 	Avatar                    string         `json:"avatar"`
-}
-
-type ExecutionScope struct {
-	RecordID   int64  `json:"record_id"`
-	RuntimeKey string `json:"runtime_key"`
 }
 
 type FeishuSetting struct {
@@ -717,12 +723,6 @@ type RuntimeVault struct {
 	Kind       string `json:"kind"`
 	Owner      string `json:"owner"`
 	Name       string `json:"name"`
-}
-
-type ScopedRecordID struct {
-	ID         int64  `json:"id"`
-	RecordType string `json:"record_type"`
-	BotID      string `json:"bot_id"`
 }
 
 type Session struct {

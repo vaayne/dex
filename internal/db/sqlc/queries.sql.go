@@ -1815,7 +1815,7 @@ FROM submissions s
 JOIN sessions c ON c.id = s.session_id
 WHERE s.status = 'pending' AND (CAST(?1 AS INTEGER) = 0 OR s.session_id = ?1)
 AND NOT EXISTS (SELECT 1 FROM conversion_inputs i JOIN project_conversions j ON j.request_id = i.request_id
-    WHERE i.submission_id = s.id AND j.phase <> 'complete')
+    WHERE i.submission_id = s.id AND j.phase IN ('draining','releasing'))
 ORDER BY CASE WHEN s.source = 'task' AND s.admitted_at IS NULL THEN EXISTS (
     SELECT 1 FROM submissions running
     WHERE running.session_id = s.session_id AND running.status = 'pending' AND running.admitted_at IS NOT NULL

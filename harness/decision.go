@@ -12,15 +12,15 @@ import (
 )
 
 func (h *harness) Decide(ctx context.Context, model durable.ModelRef, input ai.DecisionInput) (map[string]ai.DecisionAnswer, error) {
-	result, err := h.decide(ctx, model, input)
+	result, err := h.decideWith(ctx, h.decisions, model, input)
 	if err != nil {
 		return nil, err
 	}
 	return result.Answers, nil
 }
 
-func (h *harness) decide(ctx context.Context, model durable.ModelRef, input ai.DecisionInput) (*ai.DecisionResult, error) {
-	p, ok := h.decisions[model.Provider]
+func (h *harness) decideWith(ctx context.Context, decisions map[string]ai.ProviderConfig, model durable.ModelRef, input ai.DecisionInput) (*ai.DecisionResult, error) {
+	p, ok := decisions[model.Provider]
 	if !ok {
 		return nil, errors.New("decision provider instance is not configured")
 	}
@@ -78,7 +78,11 @@ func (a hookAPI) Decide(ctx context.Context, step string, model durable.ModelRef
 	saved, ok := task.Memos[key]
 	var failure error
 	if !ok {
-		result, callErr := a.decide(ctx, model, input)
+		deps, depErr := a.dependencies(ctx, a.ConversationID())
+		if depErr != nil {
+			return nil, depErr
+		}
+		result, callErr := a.decideWith(ctx, deps.Decisions, model, input)
 		if callErr != nil && (result == nil || result.Usage == nil) {
 			return nil, callErr
 		}
@@ -126,7 +130,11 @@ func (h *harness) DecideForConversation(ctx context.Context, id durable.Conversa
 	if conv == nil {
 		return nil, errors.New("decision conversation unavailable")
 	}
-	result, callErr := h.decide(ctx, ref, in)
+	deps, err := h.dependencies(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	result, callErr := h.decideWith(ctx, deps.Decisions, ref, in)
 	if result != nil && result.Usage != nil {
 		_, err = conv.Commit(context.WithoutCancel(ctx), func(tx durable.Tx) (any, error) {
 			return nil, RecordUsage(tx, id, UsageModels, ref.Provider+"/"+ref.ModelID, *result.Usage)

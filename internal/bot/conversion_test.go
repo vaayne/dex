@@ -1,6 +1,7 @@
 package bot_test
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"path/filepath"
@@ -84,7 +85,7 @@ func TestConfirmConversion(t *testing.T) {
 	for range 4 {
 		wg.Go(func() {
 			receipt, err := s.ConfirmConversion(ctx, b.ID, request, p.Digest)
-			if err != nil || receipt.RequestID != request || receipt.ProjectName != "Research (2)" {
+			if err != nil || receipt.Phase != "expired" || receipt.RequestID != request || receipt.ProjectName != "Research (2)" {
 				t.Errorf("receipt=%+v err=%v", receipt, err)
 			}
 		})
@@ -92,6 +93,10 @@ func TestConfirmConversion(t *testing.T) {
 	wg.Wait()
 	if _, err := s.ConfirmConversion(ctx, b.ID, request, current.Digest); !errors.Is(err, bot.ErrProjectConflict) {
 		t.Fatalf("different digest: %v", err)
+	}
+	fresh, err := s.ConfirmConversion(ctx, b.ID, uuid.NewV7().String(), current.Digest)
+	if err != nil || fresh.Phase != "draining" {
+		t.Fatalf("fresh %+v %v", fresh, err)
 	}
 	if _, err := s.ConfirmConversion(ctx, b.ID, uuid.NewV7().String(), current.Digest); !errors.Is(err, bot.ErrProjectConflict) {
 		t.Fatalf("duplicate source: %v", err)
@@ -128,13 +133,28 @@ func TestResumeConversion(t *testing.T) {
 		t.Fatal(err)
 	}
 	request := uuid.NewV7().String()
-	receipt, err := s.ConfirmConversion(ctx, b.ID, request, p.Digest)
+	_, err = s.ConfirmConversion(ctx, b.ID, request, p.Digest)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A settings edit during drain must reach the retained profile.
+	// A changed configuration requires a fresh confirmation.
 	b.Instructions = "edited while draining"
 	if err := s.SaveBot(ctx, b.ID, b, bot.SaveOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.ResumeConversions(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if old, err := s.Conversion(ctx, request); err != nil || old.Phase != "expired" {
+		t.Fatalf("stale receipt %+v %v", old, err)
+	}
+	p, err = s.PreviewConversion(ctx, b.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request = uuid.NewV7().String()
+	receipt, err := s.ConfirmConversion(ctx, b.ID, request, p.Digest)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := q.GetExecutionProfile(ctx, b.ID); !errors.Is(err, sql.ErrNoRows) {
@@ -220,6 +240,11 @@ func TestConvertedProjectBoundaries(t *testing.T) {
 		exec("INSERT INTO vault_entries VALUES ('agent',?,?,x'00',1)", b.ID, name)
 	}
 	grant("prior")
+	// A native child without a business Session must follow its owner into the existing Project.
+	exec(`INSERT INTO exec_record_ids VALUES (101,'conversation'),(102,'conversation'),(103,'conversation')`)
+	exec(`INSERT INTO exec_conversations(id,owner_conversation_id,record) VALUES (101,NULL,'{"id":101}'),(102,101,'{"id":102}'),(103,NULL,'{"id":103}')`)
+	exec(`INSERT INTO conversation_owners VALUES (101,?,0),(102,?,0),(103,?,0)`, b.ID, b.ID, b.ID)
+	exec(`INSERT INTO sessions(id,bot_id,channel_key,project_id,execution_id,created_at) VALUES (201,?,'chat:demo',?,101,0)`, b.ID, other.ID)
 	p, err := s.PreviewConversion(ctx, b.ID)
 	if err != nil || p.MainSessionID != 0 {
 		t.Fatalf("preview %+v %v", p, err)
@@ -239,6 +264,11 @@ func TestConvertedProjectBoundaries(t *testing.T) {
 		t.Fatalf("partial project: %v", err)
 	}
 	exec("DROP TRIGGER fail_transfer")
+	exec(`UPDATE exec_conversations SET record='{"id":102,"parent":{"conversationId":103}}' WHERE id=102`)
+	if err = s.ResumeConversions(ctx); !errors.Is(err, bot.ErrProjectConflict) {
+		t.Fatalf("cross-project edges: %v", err)
+	}
+	exec(`UPDATE exec_conversations SET record='{"id":102}' WHERE id=102`)
 	if err := s.ResumeConversions(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -273,6 +303,11 @@ func TestConvertedProjectBoundaries(t *testing.T) {
 	var runtime string
 	if err := conn.QueryRowContext(ctx, "SELECT runtime_key FROM project_runtimes WHERE project_id=?", other.ID).Scan(&runtime); err != nil {
 		t.Fatal(err)
+	}
+	for id, want := range map[int64]string{101: runtime, 102: runtime, 103: b.ID} {
+		if got, err := q.ConversationRuntime(ctx, id); err != nil || got != want {
+			t.Fatalf("conversation %d runtime %q want %q: %v", id, got, want, err)
+		}
 	}
 	grant("later")
 	check := func(want int) {
@@ -363,5 +398,71 @@ func TestConversionKeepsEventOwnershipAndDeliverySeparate(t *testing.T) {
 		if err != nil || count != 1 {
 			t.Fatalf("lost subscription or report: %d %v", count, err)
 		}
+	}
+}
+
+func TestUserCancelsOrRetriesConversion(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	c, err := db.Open(ctx, filepath.Join(t.TempDir(), "control.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	q := sqlc.New(c)
+	s := bot.New(q, c, new(sync.Mutex), nil)
+	b, err := s.CreateBot(ctx, bot.Patch{Name: new("Lab")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Given one bound declaration, a replacement must invalidate the preview even at the same count.
+	if _, err = c.ExecContext(ctx, "INSERT INTO mcp_servers(bot_id,name,config,position,updated_at) VALUES (?,'first','{}',0,1)", b.ID); err != nil {
+		t.Fatal(err)
+	}
+	claim := func() sqlc.ProjectConversion {
+		t.Helper()
+		p, err := s.PreviewConversion(ctx, b.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		job, err := s.ConfirmConversion(ctx, b.ID, uuid.NewV7().String(), p.Digest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return job
+	}
+	stale := claim()
+	if _, err = c.ExecContext(ctx, "UPDATE mcp_servers SET name='second' WHERE bot_id=?", b.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.ResumeConversions(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Conversion(ctx, stale.RequestID); err != nil || got.Phase != "expired" {
+		t.Fatalf("expired %+v %v", got, err)
+	}
+	// When cancellation wins before the transaction, replay returns the same final state.
+	cancelled := claim()
+	for range 2 {
+		if got, err := s.CancelConversion(ctx, cancelled.RequestID); err != nil || got.Phase != "cancelled" {
+			t.Fatalf("cancel %+v %v", got, err)
+		}
+	}
+	// Then cancellation after commit cannot undo ownership. Recovery finishes the same request.
+	retry := claim()
+	failure := errors.New("resource close failed")
+	s.RefreshConverted = func(context.Context, string, []int64) error { return failure }
+	if err = s.ResumeConversions(ctx); !errors.Is(err, failure) {
+		t.Fatalf("refresh %v", err)
+	}
+	if got, err := s.CancelConversion(ctx, retry.RequestID); err != nil || got.Phase != "releasing" {
+		t.Fatalf("committed %+v %v", got, err)
+	}
+	s = bot.New(q, c, new(sync.Mutex), nil)
+	if err = s.ResumeConversions(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Conversion(ctx, retry.RequestID); err != nil || got.Phase != "complete" {
+		t.Fatalf("recovered %+v %v", got, err)
 	}
 }

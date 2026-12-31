@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"io"
 	"slices"
@@ -131,9 +132,8 @@ func (o Outcome) Equal(other Outcome) bool {
 }
 
 type Config struct {
-	ToolRuntime        func(context.Context, string, int64) (string, error)
 	RuntimeStorage     func(context.Context, string) (string, error)
-	CoordinatorStorage func(context.Context, int64, int64) (string, error)
+	CoordinatorStorage func(context.Context, int64) (string, error)
 	ResolveToolModel   func(ctx context.Context, botID, operation string) (providerID, modelID, revision string, err error)
 	ToolProvider       func(ctx context.Context, botID, operation, revision string) (ai.ProviderConfig, error)
 
@@ -141,7 +141,9 @@ type Config struct {
 	// BotExists prevents a stale native reference from reopening deleted Bot state.
 	BotExists func(context.Context, string) (bool, error)
 	// Vault is the shared secret store on control.sqlite.
-	Vault         *vault.Store
+	Vault *vault.Store
+	// ControlDB shares the control database with the engine. Nil opens control.sqlite.
+	ControlDB     *sql.DB
 	DataDir, Home string
 	// BaseEnv is the tool environment when LoginEnv is nil or fails.
 	BaseEnv map[string]string

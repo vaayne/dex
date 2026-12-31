@@ -38,7 +38,7 @@ func (a *Bots) SessionContext(ctx context.Context, ref Ref, opts Options, report
 		if err != nil {
 			return out, err
 		}
-		ref.BotID = key
+
 		if a.config.RuntimeStorage != nil {
 			physical, err = a.config.RuntimeStorage(ctx, key)
 			if err != nil {

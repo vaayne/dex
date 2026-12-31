@@ -42,3 +42,12 @@ func (h *handler) GetConversion(ctx context.Context, r api.GetConversionRequestO
 	receipt, err := conversionReceipt(row)
 	return api.GetConversion200JSONResponse(receipt), err
 }
+
+func (h *handler) CancelConversion(ctx context.Context, r api.CancelConversionRequestObject) (api.CancelConversionResponseObject, error) {
+	row, err := h.Bots.CancelConversion(ctx, r.RequestId)
+	if err != nil {
+		return nil, err
+	}
+	receipt, err := conversionReceipt(row)
+	return api.CancelConversion200JSONResponse(receipt), err
+}

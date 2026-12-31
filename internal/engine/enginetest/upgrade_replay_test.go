@@ -86,7 +86,7 @@ func TestUserKeepsToolReceiptsAcrossUpgrade(t *testing.T) {
 			ext := &durable.Extension{Name: tc.ext, Tools: []*durable.ToolRegistration{tool}}
 			registry := harness.CreateRegistry()
 			l.check(registry.Install(ext))
-			st, e := storage.Open(ctx, filepath.Join(dir, "control.sqlite"), storage.Options{BotID: "bot"})
+			st, e := storage.Open(ctx, filepath.Join(dir, "control.sqlite"), storage.Options{})
 			l.check(e)
 			defer st.Close(context.WithoutCancel(ctx))
 			old, e := harness.OpenHarness(ctx, st, harness.Options{Registry: registry, Models: bots.Catalog.Models})

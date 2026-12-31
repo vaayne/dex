@@ -2,13 +2,8 @@ package engine
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"path/filepath"
 	"sync"
-
-	"github.com/vaayne/dex/harness/durable"
-	storage "github.com/vaayne/dex/harness/durable/storage/sqlite"
 )
 
 // DeleteLease holds the runtime slot while control commits or aborts a Bot deletion.
@@ -28,6 +23,9 @@ func (a *Bots) ReserveDelete(ctx context.Context, id string) (*DeleteLease, erro
 	if !botIDPattern.MatchString(id) || id == "default" {
 		return nil, ErrInvalidInput
 	}
+	if _, _, err := a.ensureShared(ctx); err != nil {
+		return nil, err
+	}
 	a.mu.Lock()
 	if a.closed || a.paused || a.opening[id] != nil || a.busy[id] != 0 {
 		a.mu.Unlock()
@@ -40,14 +38,16 @@ func (a *Bots) ReserveDelete(ctx context.Context, id string) (*DeleteLease, erro
 	ctx, cancel := context.WithCancel(ctx)
 	lease := a.reserveDeleteLocked(ctx, cancel, id)
 	res := a.resources[id]
+	_ = res
 	a.mu.Unlock()
-	var err error
-	if res != nil {
-		err = checkOpenDeleteIdle(ctx, res)
-	} else {
-		err = a.checkColdDeleteIdle(ctx, id)
+	if busy, err := a.nativeBusy(ctx, &id); err != nil {
+		lease.Abort()
+		return nil, fmt.Errorf("%w: the native queue cannot be checked", ErrBusy)
+	} else if busy {
+		lease.Abort()
+		return nil, fmt.Errorf("%w: native work waits or runs", ErrBusy)
 	}
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		lease.Abort()
 		return nil, err
 	}
@@ -59,42 +59,6 @@ func (a *Bots) reserveDeleteLocked(ctx context.Context, cancel context.CancelFun
 	a.opening[id] = opening
 	a.trackLocked(id)
 	return &DeleteLease{bots: a, id: id, opening: opening, ctx: ctx}
-}
-
-func checkOpenDeleteIdle(ctx context.Context, res *botResources) error {
-	state, err := res.harness.Inspect(ctx)
-	if err != nil {
-		return fmt.Errorf("%w: the native queue cannot be checked", ErrBusy)
-	}
-	if len(state.Submissions) > 0 {
-		return fmt.Errorf("%w: native input waits or runs", ErrBusy)
-	}
-	if len(state.Tasks) > 0 {
-		return fmt.Errorf("%w: a native task runs", ErrBusy)
-	}
-	return ctx.Err()
-}
-
-func (a *Bots) checkColdDeleteIdle(ctx context.Context, id string) (resultErr error) {
-	path := filepath.Join(a.config.DataDir, "control.sqlite")
-	store, err := storage.Open(ctx, path, storage.Options{BotID: id})
-	if err != nil {
-		return fmt.Errorf("%w: check native database: %w", ErrBusy, err)
-	}
-	defer func() { resultErr = errors.Join(resultErr, store.Close(context.WithoutCancel(ctx))) }()
-	for _, status := range []durable.TaskStatus{durable.TaskPending, durable.TaskRunning} {
-		page, err := store.ScanTasks(ctx, durable.TaskQuery{Status: &status}, 1, nil)
-		if err != nil || len(page.Items) != 0 {
-			return fmt.Errorf("%w: a native task may run", ErrBusy)
-		}
-	}
-	for _, status := range []durable.SubmissionStatus{durable.SubmissionQueued, durable.SubmissionPlaced} {
-		page, err := store.ScanSubmissions(ctx, durable.SubmissionQuery{Status: &status}, 1, nil)
-		if err != nil || len(page.Items) != 0 {
-			return fmt.Errorf("%w: native input may wait or run", ErrBusy)
-		}
-	}
-	return ctx.Err()
 }
 
 func (l *DeleteLease) finish() {
@@ -116,11 +80,8 @@ func (l *DeleteLease) CommitClose(ctx context.Context) error {
 		a.markDeletedLocked(l.id)
 		res := a.resources[l.id]
 		a.mu.Unlock()
+		a.evictDexOARBot(ctx, l.id)
 		if res != nil {
-			if err := res.harness.Close(ctx); err != nil {
-				l.closeErr = err
-				return
-			}
 			if err := res.closeExtras(ctx); err != nil {
 				l.closeErr = err
 				return
@@ -138,6 +99,13 @@ func (a *Bots) markDeletedLocked(id string) {
 	a.deleted[id] = struct{}{}
 	delete(a.dirty, id)
 	delete(a.refused, id)
+	a.ownersMu.Lock()
+	for conv, owner := range a.owners {
+		if owner == id {
+			delete(a.owners, conv)
+		}
+	}
+	a.ownersMu.Unlock()
 }
 
 // MarkDeleted installs the durable deletion marker during startup, before any Bot can open.

@@ -6055,6 +6055,9 @@ type ServerInterface interface {
 	// (GET /api/models)
 	ListModels(w http.ResponseWriter, r *http.Request, params ListModelsParams)
 
+	// (DELETE /api/project-conversions/{requestId})
+	CancelConversion(w http.ResponseWriter, r *http.Request, requestId string)
+
 	// (GET /api/project-conversions/{requestId})
 	GetConversion(w http.ResponseWriter, r *http.Request, requestId string)
 
@@ -10011,6 +10014,32 @@ func (siw *ServerInterfaceWrapper) ListModels(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// CancelConversion operation middleware
+func (siw *ServerInterfaceWrapper) CancelConversion(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "requestId" -------------
+	var requestId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "requestId", r.PathValue("requestId"), &requestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "requestId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CancelConversion(w, r, requestId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetConversion operation middleware
 func (siw *ServerInterfaceWrapper) GetConversion(w http.ResponseWriter, r *http.Request) {
 
@@ -12212,6 +12241,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/channels/{channelId}/feishu/registration/poll", wrapper.PollFeishu)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/automations/preview", wrapper.PreviewSchedule)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/conversion", wrapper.PreviewConversion)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/project-conversions/{requestId}", wrapper.CancelConversion)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/project-conversions/{requestId}", wrapper.GetConversion)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/project-conversions/{requestId}", wrapper.ConfirmConversion)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/projects", wrapper.ListProjects)
@@ -19354,6 +19384,45 @@ func (response ListModelsdefaultJSONResponse) VisitListModelsResponse(w http.Res
 	return err
 }
 
+type CancelConversionRequestObject struct {
+	RequestId string `json:"requestId"`
+}
+
+type CancelConversionResponseObject interface {
+	VisitCancelConversionResponse(w http.ResponseWriter) error
+}
+
+type CancelConversion200JSONResponse ConversionReceipt
+
+func (response CancelConversion200JSONResponse) VisitCancelConversionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelConversiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CancelConversiondefaultJSONResponse) VisitCancelConversionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetConversionRequestObject struct {
 	RequestId string `json:"requestId"`
 }
@@ -23144,6 +23213,9 @@ type StrictServerInterface interface {
 	// (GET /api/models)
 	ListModels(ctx context.Context, request ListModelsRequestObject) (ListModelsResponseObject, error)
 
+	// (DELETE /api/project-conversions/{requestId})
+	CancelConversion(ctx context.Context, request CancelConversionRequestObject) (CancelConversionResponseObject, error)
+
 	// (GET /api/project-conversions/{requestId})
 	GetConversion(ctx context.Context, request GetConversionRequestObject) (GetConversionResponseObject, error)
 
@@ -26827,6 +26899,32 @@ func (sh *strictHandler) ListModels(w http.ResponseWriter, r *http.Request, para
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListModelsResponseObject); ok {
 		if err := validResponse.VisitListModelsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CancelConversion operation middleware
+func (sh *strictHandler) CancelConversion(w http.ResponseWriter, r *http.Request, requestId string) {
+	var request CancelConversionRequestObject
+
+	request.RequestId = requestId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CancelConversion(ctx, request.(CancelConversionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CancelConversion")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CancelConversionResponseObject); ok {
+		if err := validResponse.VisitCancelConversionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -168,9 +168,9 @@ func (s *Service) fork(ctx context.Context, conv sqlc.Session, entryID int64, be
 	if err != nil {
 		return sqlc.Session{}, err
 	}
-	var forkedCLI *nativeCLIFork
+	var forkedCLI *nativeCLIForkPlan
 	if copied && from == to {
-		forkedCLI = s.tryForkDexOAR(ctx, bot, conv, ref)
+		forkedCLI = s.planForkDexOAR(ctx, bot, conv, ref)
 	}
 	title := conv.Title
 	if conv.ChannelKey == MainKey {
@@ -181,76 +181,105 @@ func (s *Service) fork(ctx context.Context, conv sqlc.Session, entryID int64, be
 	if title != "" {
 		title += " (fork)"
 	}
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-	tx, q, err := s.writeTransaction(ctx)
-	if err != nil {
-		return sqlc.Session{}, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	current, err := botSession(ctx, q, conv.BotID, conv.ID)
-	if err != nil {
-		return sqlc.Session{}, err
-	}
-	if current.ParentID != conv.ParentID {
-		return sqlc.Session{}, ErrTaskConflict
-	}
-	fork, err := q.CreateRelatedSession(ctx, sqlc.CreateRelatedSessionParams{
-		ProjectID: conv.ProjectID, BotID: conv.BotID, ChannelKey: sessionPrefix + uuid.NewV7().String(), Title: title,
-		ModelProvider: conv.ModelProvider, ModelID: conv.ModelID, ThinkingLevel: conv.ThinkingLevel, Cwd: cwd, RunnerID: runnerID,
-		ExecutionID: sql.NullInt64{Int64: ref.ID, Valid: copied}, ForkedFrom: sql.NullInt64{Int64: conv.ID, Valid: true}, ParentID: conv.ParentID,
-		CreatedAt: s.now().UnixMilli(),
-	})
-	if err != nil {
-		return fork, err
-	}
-	if forkedCLI != nil {
-		params := forkedCLI.binding
-		params.SessionID = fork.ID
-		if err := q.CreateCliBinding(ctx, params); err != nil {
+	fork, err := func() (sqlc.Session, error) {
+		s.writeMu.Lock()
+		defer s.writeMu.Unlock()
+		tx, q, err := s.writeTransaction(ctx)
+		if err != nil {
+			return sqlc.Session{}, err
+		}
+		defer func() { _ = tx.Rollback() }()
+		current, err := botSession(ctx, q, conv.BotID, conv.ID)
+		if err != nil {
+			return sqlc.Session{}, err
+		}
+		if current.ParentID != conv.ParentID {
+			return sqlc.Session{}, ErrTaskConflict
+		}
+		fork, err := q.CreateRelatedSession(ctx, sqlc.CreateRelatedSessionParams{
+			ProjectID: conv.ProjectID, BotID: conv.BotID, ChannelKey: sessionPrefix + uuid.NewV7().String(), Title: title,
+			ModelProvider: conv.ModelProvider, ModelID: conv.ModelID, ThinkingLevel: conv.ThinkingLevel, Cwd: cwd, RunnerID: runnerID,
+			ExecutionID: sql.NullInt64{Int64: ref.ID, Valid: copied}, ForkedFrom: sql.NullInt64{Int64: conv.ID, Valid: true}, ParentID: conv.ParentID,
+			CreatedAt: s.now().UnixMilli(),
+		})
+		if err != nil {
 			return fork, err
 		}
-		if _, err := q.SetCliExternalID(ctx, sqlc.SetCliExternalIDParams{
-			SessionID:  fork.ID,
-			ExternalID: sql.NullString{String: forkedCLI.externalID, Valid: true},
-		}); err != nil {
-			return fork, err
-		}
-		if _, err := q.SetCliSeenInput(ctx, sqlc.SetCliSeenInputParams{
-			SessionID: fork.ID,
-			SeenInput: forkedCLI.seenInput,
-		}); err != nil {
-			return fork, err
-		}
-		if forkedCLI.instructionsHash != "" {
-			if _, err := q.SetCliInstructionsHash(ctx, sqlc.SetCliInstructionsHashParams{
-				SessionID:        fork.ID,
-				InstructionsHash: forkedCLI.instructionsHash,
-			}); err != nil {
+		if store != nil {
+			if err := store(ctx, q, fork); err != nil {
 				return fork, err
 			}
 		}
-	}
-	if store != nil {
-		if err := store(ctx, q, fork); err != nil {
+		if err := tx.Commit(); err != nil {
 			return fork, err
 		}
+		return fork, nil
+	}()
+	if err != nil {
+		return sqlc.Session{}, err
 	}
-	if err := tx.Commit(); err != nil {
-		return fork, err
+	// External CLI sessions are created only after the fork binding commits.
+	// A failed external fork keeps the ordinary handoff fallback.
+	if forkedCLI != nil {
+		externalID, err := s.engine.ForkDexOAR(ctx, forkedCLI.cliBinding, forkedCLI.providerID, forkedCLI.through)
+		if err != nil {
+			if !errors.Is(err, engine.ErrDexOARUnsupportedControl) {
+				slog.WarnContext(ctx, "native CLI fork failed; falling back to handoff", "session", conv.ID, "err", err)
+			}
+		} else if err := s.attachCLIFork(ctx, fork.ID, forkedCLI, externalID); err != nil {
+			slog.WarnContext(ctx, "record native CLI fork binding", "session", fork.ID, "err", err)
+		}
 	}
 	s.Changes.Publish(change.TopicSessions)
 	return fork, nil
 }
 
-type nativeCLIFork struct {
+type nativeCLIForkPlan struct {
+	cliBinding       engine.CLIBinding
+	providerID       string
+	through          string
 	binding          sqlc.CreateCliBindingParams
-	externalID       string
 	seenInput        int64
 	instructionsHash string
 }
 
-func (s *Service) tryForkDexOAR(ctx context.Context, bot sqlc.Bot, conv sqlc.Session, forkedRef engine.Ref) *nativeCLIFork {
+func (s *Service) attachCLIFork(ctx context.Context, sessionID int64, plan *nativeCLIForkPlan, externalID string) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	tx, q, err := s.writeTransaction(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	params := plan.binding
+	params.SessionID = sessionID
+	if err := q.CreateCliBinding(ctx, params); err != nil {
+		return err
+	}
+	if _, err := q.SetCliExternalID(ctx, sqlc.SetCliExternalIDParams{
+		SessionID:  sessionID,
+		ExternalID: sql.NullString{String: externalID, Valid: true},
+	}); err != nil {
+		return err
+	}
+	if _, err := q.SetCliSeenInput(ctx, sqlc.SetCliSeenInputParams{
+		SessionID: sessionID,
+		SeenInput: plan.seenInput,
+	}); err != nil {
+		return err
+	}
+	if plan.instructionsHash != "" {
+		if _, err := q.SetCliInstructionsHash(ctx, sqlc.SetCliInstructionsHashParams{
+			SessionID:        sessionID,
+			InstructionsHash: plan.instructionsHash,
+		}); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *Service) planForkDexOAR(ctx context.Context, bot sqlc.Bot, conv sqlc.Session, forkedRef engine.Ref) *nativeCLIForkPlan {
 	options := sessionOptions(bot, conv)
 	if options.Model.Provider == "" {
 		return nil
@@ -294,22 +323,17 @@ func (s *Service) tryForkDexOAR(ctx context.Context, bot sqlc.Bot, conv sqlc.Ses
 			return nil
 		}
 	}
-	cliBinding := engine.CLIBinding{
-		Command:    provider.Command,
-		Runtime:    provider.Args,
-		RunnerID:   binding.RunnerID,
-		HostKey:    binding.HostKey,
-		Cwd:        binding.Cwd,
-		ExternalID: binding.ExternalID.String,
-	}
-	newExternalID, err := s.engine.ForkDexOAR(ctx, cliBinding, provider.ID, through)
-	if err != nil {
-		if !errors.Is(err, engine.ErrDexOARUnsupportedControl) {
-			slog.WarnContext(ctx, "native CLI fork failed; falling back to handoff", "session", conv.ID, "err", err)
-		}
-		return nil
-	}
-	return &nativeCLIFork{
+	return &nativeCLIForkPlan{
+		cliBinding: engine.CLIBinding{
+			Command:    provider.Command,
+			Runtime:    provider.Args,
+			RunnerID:   binding.RunnerID,
+			HostKey:    binding.HostKey,
+			Cwd:        binding.Cwd,
+			ExternalID: binding.ExternalID.String,
+		},
+		providerID: provider.ID,
+		through:    through,
 		binding: sqlc.CreateCliBindingParams{
 			ProviderID: binding.ProviderID,
 			HostKey:    binding.HostKey,
@@ -319,7 +343,6 @@ func (s *Service) tryForkDexOAR(ctx context.Context, bot sqlc.Bot, conv sqlc.Ses
 			Command:    binding.Command,
 			Runtime:    binding.Runtime,
 		},
-		externalID:       newExternalID,
 		seenInput:        lastEntryID,
 		instructionsHash: binding.InstructionsHash,
 	}
