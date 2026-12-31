@@ -1002,16 +1002,13 @@ func (e SessionActivityState) Valid() bool {
 
 // Defines values for SessionQuestionAction.
 const (
-	Delete      SessionQuestionAction = "delete"
-	ShareMemory SessionQuestionAction = "share_memory"
+	Delete SessionQuestionAction = "delete"
 )
 
 // Valid indicates whether the value is a known member of the SessionQuestionAction enum.
 func (e SessionQuestionAction) Valid() bool {
 	switch e {
 	case Delete:
-		return true
-	case ShareMemory:
 		return true
 	default:
 		return false
@@ -1868,7 +1865,7 @@ type BoardAttentionAutomation struct {
 	TargetSessionId *int64 `json:"targetSessionId,omitempty"`
 }
 
-// BoardAttentionQuestion An open question that waits for the Owner. Shared memory changes have no quick answers. Open the Session to review the full proposal.
+// BoardAttentionQuestion An open question that waits for the Owner.
 type BoardAttentionQuestion struct {
 	Id      string   `json:"id"`
 	Options []string `json:"options"`
@@ -1893,7 +1890,7 @@ type BoardAttentionSession struct {
 	// ParentTitle Title of the parent Session when this Session is a child Session.
 	ParentTitle *string `json:"parentTitle,omitempty"`
 
-	// Question An open question that waits for the Owner. Shared memory changes have no quick answers. Open the Session to review the full proposal.
+	// Question An open question that waits for the Owner.
 	Question *BoardAttentionQuestion `json:"question,omitempty"`
 
 	// Since When the running input started, or when the unread result ended.
@@ -3549,7 +3546,7 @@ type SessionOrigin struct {
 
 // SessionQuestion The question that the bot asked with ask_user. It waits for the user, or its answer waits in the queue.
 type SessionQuestion struct {
-	// Action The Owner can approve Bot deletion or a shared memory summary. Only the first option approves.
+	// Action Present when the question asks the Owner to approve Bot deletion. Only the first option approves.
 	Action *SessionQuestionAction `json:"action,omitempty"`
 
 	// Answer The text of the answer. Present when the status is answered.
@@ -3565,7 +3562,7 @@ type SessionQuestion struct {
 	Text   string                `json:"text"`
 }
 
-// SessionQuestionAction The Owner can approve Bot deletion or a shared memory summary. Only the first option approves.
+// SessionQuestionAction Present when the question asks the Owner to approve Bot deletion. Only the first option approves.
 type SessionQuestionAction string
 
 // SessionQuestionStatus open waits for an answer. answered means the answer is saved and runs after the current reply.

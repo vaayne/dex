@@ -78,13 +78,3 @@ WITH RECURSIVE line(question_id, id, parent_id) AS (
 SELECT sqlc.embed(q), t.number AS task_number, t.title AS task_title FROM questions q
 LEFT JOIN tasks t ON t.id = (SELECT task_id FROM scope WHERE question_id = q.id ORDER BY priority LIMIT 1)
 WHERE q.status = 'open';
-
--- name: SetSummaryOutcome :execrows
--- Replace the conservative receipt only after the one permitted file operation.
-UPDATE questions SET outcome = @outcome
-WHERE id = @id AND action = 'share_memory' AND status = 'answered'
-    AND answer_submission_id = @submission_id AND outcome = @expected;
-
--- name: SetSummaryAnswer :execrows
-UPDATE submissions SET content = @content
-WHERE id = @id AND status = 'pending' AND admitted_at IS NULL AND content = @expected;

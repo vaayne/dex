@@ -249,14 +249,17 @@ Child and Task Sessions use their own Project and executing Bot.
 - **Sharing.** The reserved directory `agents/.project-shared/` contains
   `global.md` for Owner preferences and `bot-<botId>.md` for role experience.
   Each file starts absent. All Projects can use Global and the current Bot's
-  summary. Ordinary Sessions must select `global_summary` or `bot_summary`
-  and path `SUMMARY.md` to maintain them. Legacy paths cannot access them.
-  Every write, edit and clear requires a separate Owner decision. Dex checks
-  the complete result for links, credential patterns and known Vault values
-  before it asks and again before it publishes. The
-  [approval question](sessions.md#questions) shows the target, audience and
-  full replacement text. Dex never follows links or derives summaries from
-  indexes. Bot deletion also removes that Bot's summary.
+  summary. Ordinary Sessions and Dreams can maintain them without Owner
+  confirmation. They must select `global_summary` or `bot_summary` and path
+  `SUMMARY.md`. Legacy paths cannot access them. Bot deletion removes that
+  Bot's summary.
+  The model decides what to share. It can misjudge sensitivity or scope.
+  Dex checks the complete result of writes and edits for links, credential
+  patterns and known Vault values. These checks cannot detect all private
+  facts. The [memory guide](../../internal/engine/builtin/dex/references/memory.md)
+  limits sharing to stable, non-sensitive guidance that applies across
+  Projects. The model must honor requests to keep information private and
+  omit uncertain items.
 
 - **Ordinary reads.** The [`memory` extension](../../internal/engine/memory.go) adds
   shared `MEMORY.md` and the Bot's `agents/<botId>/MEMORY.md` to the prompt.
@@ -284,14 +287,18 @@ Child and Task Sessions use their own Project and executing Bot.
   no dream read is 24 h old or more, the check starts a dream. A dream is a
   hidden session identified by its `dream` submission. Its system prompt holds the dream
   instructions and the privacy and language parts of the bot instructions.
-  Dream skips Project Sessions and cannot access summaries.
+  The Dream digest and `memory_source_read` exclude Project Sessions.
   Its message holds the new messages as JSON lines, in settle order, with
   local times: up to 500 messages or 100,000 bytes. A text longer than 4,000
   characters keeps its first 3,000 and last 1,000 characters and is marked as
   cut. The bot adds what repeats across its sessions. It tidies its own folder
   and shared entries whose session sources all belong to it. Entries with other
   bots' sources, including mixed sources, can only gain `uncertain: yes`.
-  Shared entries with no session source stay unchanged. The
+  Ordinary shared entries with no session source stay unchanged.
+  Dream also maintains the two summaries. It reads the target before each
+  change, makes a minimal edit and keeps unrelated entries. It paraphrases
+  individual points without source links. It must never copy original text
+  or migrate notes in bulk. The
   `dreams` table records the last message that each dream read; the next dream
   starts after that Bot's newest done dream. A failed or interrupted Dream
   leaves that cursor unchanged for the next eligible check. `memory_source_read`

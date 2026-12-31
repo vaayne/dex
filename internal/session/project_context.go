@@ -80,6 +80,5 @@ func (s *Service) MemoryContext(ctx context.Context, ref engine.Ref) (engine.Mem
 		}
 		return engine.MemoryContext{ProjectID: p.ID}, nil
 	}
-	dream, err := InDream(ctx, s.q, c)
-	return engine.MemoryContext{Dream: dream}, err
+	return engine.MemoryContext{}, nil
 }

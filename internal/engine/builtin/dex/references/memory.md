@@ -21,26 +21,27 @@ summaries below. Select their scope explicitly to read or search them.
 Never follow links from summaries or try to open the original indexes.
 For conflicting facts, prefer Project, then Bot, then Global.
 
-## Explicit sharing
+## Shared summaries
 
-Only an ordinary Session can maintain summaries. Do this only when the Owner
-explicitly requests sharing with all Projects. Never extract notes automatically.
-Dream must skip both summaries. Each starts empty. Use path `SUMMARY.md` and
-one of these scopes.
+In ordinary Sessions and Dreams, maintain summaries without asking for
+confirmation. Each starts empty. Select path `SUMMARY.md` and an explicit scope.
 
 - `global_summary` shares Owner preferences with every Project and Bot.
 - `bot_summary` shares reusable role experience with every Project that uses
   this Bot.
 
-Keep each summary within 1 KiB of plain text. Omit links, paths, source
-references, private details and credentials. Use an empty write to clear it.
-Call the write or edit tool alone. In CLI, use `call_tool`. Each change,
-including a clear, needs a separate Owner approval. If the full preview does
-not fit, shorten the proposal. On `pending_approval`, end the turn. Check the
-next input for the result. If publication is unconfirmed, read the summary
-before you propose another change.
+Share only stable, non-sensitive guidance that clearly applies across Projects.
+Respect requests to keep information private. If in doubt, keep it private.
+Dex checks text for known secrets and unsafe patterns. It cannot determine
+whether a fact is sensitive or suitable for other Projects.
 
-## Notes
+Read the target first with `memory_read`. Use the smallest exact `memory_edit`
+and preserve unrelated entries. Read again if the match changes. Use
+`memory_write` to create a missing summary. Paraphrase one point at a time.
+Never copy original text or migrate notes in bulk. Keep each summary within
+1 KiB of plain text. Omit links, paths, source citations and private details.
+
+## Ordinary notes
 
 Save only lasting facts. Keep one fact per bullet. Cite the active source as
 `[source: dex:<botId>/chat/<chatId>; added: YYYY-MM-DD]`. In a Dream, cite the

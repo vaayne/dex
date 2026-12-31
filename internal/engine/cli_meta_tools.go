@@ -338,7 +338,6 @@ func (a cliMetaTools) code(ctx context.Context, raw jsontext.Value) (*mcp.CallTo
 }
 
 func (a cliMetaTools) codeCall(ctx context.Context, name string, raw json.RawMessage) (json.RawMessage, error) {
-	a.source.inScript = true
 	result, err := a.execute(ctx, name, raw)
 	if err != nil {
 		return nil, errors.New(maskJSONOrText(err.Error(), a.secrets.Mask))

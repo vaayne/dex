@@ -263,7 +263,7 @@ func TestUserReadsTheSameReadOnlyDexReferenceOnBothBackends(t *testing.T) {
 	if !slices.Contains(nextNames, "skill_write") || len(last) != 3 || !strings.Contains(last[2], "read-only") {
 		t.Errorf("expected a discovered direct write and read-only error: %v", last)
 	}
-	if len(first) != 1 || !strings.Contains(first[0], "global_summary") || !strings.Contains(first[0], "pending_approval") {
+	if len(first) != 1 || !strings.Contains(first[0], "# Memory") || !strings.Contains(first[0], "global_summary") {
 		t.Fatalf("native did not read embedded memory guidance: %q", first)
 	}
 	waitAnswer(t, d, turn)

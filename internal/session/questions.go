@@ -41,7 +41,7 @@ type Question struct {
 	Status string
 	// Answer is the text of an answered question.
 	Answer string
-	// Action is what control does when the Owner approves, or empty for a plain question.
+	// Action is what control does when the owner approves ("delete"), or empty for a plain question.
 	Action string
 	// Outcome is the decision of control on an answered action question.
 	Outcome string
@@ -152,9 +152,6 @@ func questionText(a AskUserArgs) (string, []string, string, error) {
 // or 0 for a replay of the same tool call, which writes nothing.
 func (s *Service) askIn(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, text string, options []string, encoded string, action *questionAction, planID int64) (QuestionInfo, int64, error) {
 	if prior, err := q.GetQuestionByOperation(ctx, r.Key); err == nil {
-		if action != nil && action.kind == summaryAction && (prior.Status != "open" || prior.Action.String != summaryAction || prior.Approval.String != action.approval || prior.SourceSubmissionID != r.SourceRequestID) {
-			return QuestionInfo{}, 0, ErrQuestionClosed
-		}
 		stored, err := questionOf(prior)
 		if err != nil {
 			return QuestionInfo{}, 0, err

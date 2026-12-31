@@ -11,13 +11,13 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	durableenv "github.com/vaayne/dex/harness/env"
 	"github.com/vaayne/dex/internal/vault"
 )
 
 // MemoryContext comes from the execution's persisted Session, never tool arguments.
 type MemoryContext struct {
 	ProjectID string
-	Dream     bool
 }
 
 func (m *memoryRepo) access(ctx context.Context, botID string, id int64) (MemoryContext, error) {
@@ -28,7 +28,7 @@ func (m *memoryRepo) access(ctx context.Context, botID string, id int64) (Memory
 }
 
 func memoryScopeSchema() map[string]any {
-	return map[string]any{"type": "string", "enum": []string{"global", "bot", "project", "global_summary", "bot_summary"}, "description": "Use bot for new ordinary notes, project in Projects. Omit for legacy paths. For global_summary or bot_summary use SUMMARY.md. Changes require Owner approval. Call alone and end the turn."}
+	return map[string]any{"type": "string", "enum": []string{"global", "bot", "project", "global_summary", "bot_summary"}, "description": "Use bot for ordinary notes, project in Projects. Omit for legacy paths. For SUMMARY.md select global_summary (Owner preferences) or bot_summary (this Bot's experience). Share only stable, non-sensitive guidance reusable across Projects. Read first. Projects have read-only access to summaries."}
 }
 
 var errMemoryScope = errors.New("memory scope and path must match this session")
@@ -42,7 +42,7 @@ func (a MemoryContext) resolve(botID, scope, raw string, search, write bool) (me
 	var t memoryTarget
 	if scope == "global_summary" || scope == "bot_summary" {
 		validPath := raw == "SUMMARY.md" || search && raw == ""
-		if a.Dream || write && a.ProjectID != "" || !validPath {
+		if write && a.ProjectID != "" || !validPath {
 			return t, errMemoryScope
 		}
 		if scope == "global_summary" {
@@ -95,6 +95,23 @@ func validateSummary(text string, secrets vault.Snapshot) error {
 		return errors.New("shared summaries require plain text without secrets, paths or links")
 	}
 	return nil
+}
+
+// Validate the final text after the edit tool has applied all replacements.
+type summaryEnv struct {
+	durableenv.ExecutionEnv
+	secrets vault.Snapshot
+}
+
+func (e summaryEnv) WriteFile(ctx context.Context, p string, data any) error {
+	text, ok := data.(string)
+	if !ok {
+		return errMemoryScope
+	}
+	if err := validateSummary(text, e.secrets); err != nil {
+		return err
+	}
+	return e.ExecutionEnv.WriteFile(ctx, p, data)
 }
 
 func (m *memoryRepo) readSummary(rel string, secrets vault.Snapshot) (string, error) {

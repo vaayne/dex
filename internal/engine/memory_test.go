@@ -139,24 +139,26 @@ func TestUserSharesOnlySelectedMemoryWithProjects(t *testing.T) {
 	call(1, write, map[string]any{"scope": "bot", "path": "agents/b/MEMORY.md", "content": "bad"}, false)
 	call(1, write, map[string]any{"scope": "project", "path": "MEMORY.md", "content": "bad"}, false)
 	call(1, write, map[string]any{"path": "agents/.project-shared/global.md", "content": "bad"}, false)
-	// Without the approval service, even safe text must not reach disk.
-	call(1, write, map[string]any{"scope": "global_summary", "path": "SUMMARY.md", "content": "shared preference"}, false)
-	call(1, write, map[string]any{"scope": "bot_summary", "path": "SUMMARY.md", "content": "shared role"}, false)
-	shared := filepath.Join(repo.Dir, "agents", ".project-shared")
-	if err := os.Mkdir(shared, 0700); err != nil {
+	call(1, write, map[string]any{"scope": "global_summary", "path": "SUMMARY.md", "content": "shared preference"}, true)
+	call(1, write, map[string]any{"scope": "bot_summary", "path": "SUMMARY.md", "content": "shared role"}, true)
+	// Another Bot can maintain its own summary without replacing this Bot's entry.
+	other := repo.Extension("b", CLITools{}, vault.Snapshot{})
+	if _, err := other.Tools[write].Execute(t.Context(), map[string]any{"scope": "bot_summary", "path": "SUMMARY.md", "content": "other role"}, cliFileToolAPI{id: 1}); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(shared, "bot-a.md"), []byte("shared role"), 0600); err != nil {
-		t.Fatal(err)
+	if got := call(1, read, map[string]any{"scope": "bot_summary", "path": "SUMMARY.md"}, true); !strings.Contains(got, "shared role") {
+		t.Fatalf("Bot summary crossed scopes: %s", got)
 	}
 	for _, bad := range []string{"[[owner]]", "dex:a/chat/1", "https://private.example", "password=foo", "GITHUB_TOKEN=example", "sk-fakevalue", "agents/a/note.md", "[note](private)"} {
 		call(1, write, map[string]any{"scope": "global_summary", "path": "SUMMARY.md", "content": bad}, false)
 	}
-	edit := func(id durable.ConversationID, old, next string) {
+	edit := func(id durable.ConversationID, old, next string, ok bool) {
 		t.Helper()
-		call(id, editTool, map[string]any{"scope": "bot_summary", "path": "SUMMARY.md", "edits": []map[string]string{{"oldText": old, "newText": next}}}, false)
+		call(id, editTool, map[string]any{"scope": "bot_summary", "path": "SUMMARY.md", "edits": []map[string]string{{"oldText": old, "newText": next}}}, ok)
 	}
-	edit(1, "shared role", "new role")
+	edit(1, "shared role", "pass word", true)
+	edit(1, " ", "", false)
+	edit(1, "pass word", "shared role", true)
 	for _, scope := range []string{"global", "bot"} {
 		if got := call(1, search, map[string]any{"scope": scope, "path": ".", "query": "private"}, true); strings.Count(got, "private") != 1 {
 			t.Fatal(got)
@@ -188,7 +190,7 @@ func TestUserSharesOnlySelectedMemoryWithProjects(t *testing.T) {
 	if got := call(2, read, map[string]any{"scope": "bot_summary", "path": "SUMMARY.md"}, true); !strings.Contains(got, "shared role") {
 		t.Fatal(got)
 	}
-	edit(2, "shared role", "bad")
+	edit(2, "shared role", "bad", false)
 	call(2, read, map[string]any{"scope": "bot", "path": "MEMORY.md"}, false)
 	call(2, search, map[string]any{"scope": "global", "query": "private"}, false)
 	call(2, write, map[string]any{"scope": "project", "path": "agents/project-beta/MEMORY.md", "content": "bad"}, false)
