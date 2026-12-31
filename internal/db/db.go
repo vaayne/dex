@@ -207,7 +207,14 @@ func writeCachedTemplate(name string, data []byte) {
 	}
 }
 
-func migrate(ctx context.Context, db *sql.DB) error {
+func migrate(ctx context.Context, db *sql.DB) error { return migrateThrough(ctx, db, 1<<63-1) }
+
+// PrepareSplitControl upgrades an isolated control copy before execution IDs become global.
+func PrepareSplitControl(ctx context.Context, db *sql.DB) error {
+	return migrateThrough(ctx, db, 20261230150000)
+}
+
+func migrateThrough(ctx context.Context, db *sql.DB, version int64) error {
 	dir, err := fs.Sub(migrations, "migrations")
 	if err != nil {
 		return err
@@ -219,6 +226,6 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	_, err = provider.Up(ctx)
+	_, err = provider.UpTo(ctx, version)
 	return err
 }

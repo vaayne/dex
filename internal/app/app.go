@@ -33,6 +33,7 @@ import (
 	"github.com/vaayne/dex/internal/dexoar"
 	"github.com/vaayne/dex/internal/dream"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/engine/upgrade"
 	"github.com/vaayne/dex/internal/event"
 	"github.com/vaayne/dex/internal/host/loginenv"
 	"github.com/vaayne/dex/internal/host/sysops"
@@ -163,21 +164,8 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			err = errors.Join(err, releaseWorkspaceLock(lock))
 		}
 	}()
-	agents := filepath.Join(cfg.DataDir, "agents")
-	entries, err := os.ReadDir(agents)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, err
-	}
-	for _, entry := range entries {
-		if !entry.IsDir() && entry.Type()&os.ModeSymlink == 0 {
-			continue
-		}
-		path := filepath.Join(agents, entry.Name(), "state.sqlite")
-		if _, err := os.Lstat(path); err == nil {
-			return nil, fmt.Errorf("legacy execution database %s requires offline import", path)
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return nil, err
-		}
+	if err := upgrade.Storage(ctx, cfg.DataDir); err != nil {
+		return nil, fmt.Errorf("upgrade execution storage: %w", err)
 	}
 	conn, err := db.Open(ctx, filepath.Join(cfg.DataDir, "control.sqlite"))
 	if err != nil {
@@ -189,7 +177,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		return nil, errors.Join(err, conn.Close())
 	}
 	if missing {
-		return nil, errors.Join(errors.New("missing or mismatched session execution: check offline import"), conn.Close())
+		return nil, errors.Join(errors.New("missing or mismatched session execution"), conn.Close())
 	}
 	err = q.CreateBotIfMissing(ctx, sqlc.CreateBotIfMissingParams{
 		ID: DefaultBotID, Name: "Dex", CreatedAt: time.Now().UnixMilli(),

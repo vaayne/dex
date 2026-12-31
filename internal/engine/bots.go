@@ -545,7 +545,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 		if err != nil {
 			return nil, err
 		}
-		return nil, errors.New("legacy state.sqlite requires offline import")
+		return nil, errors.New("legacy state.sqlite requires startup migration")
 	}
 	store, err := storage.Open(ctx, filepath.Join(a.config.DataDir, "control.sqlite"), storage.Options{BotID: botID})
 	if err != nil {

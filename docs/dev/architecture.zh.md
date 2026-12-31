@@ -35,7 +35,7 @@ Dex 将 HTTP、渠道适配器、业务服务与模型执行全部运行在单�
 
 Goose 在 `control.sqlite` 中创建业务表和 `exec_*` 执行表。Session 的业务 ID 保持稳定，非空的 `sessions.execution_id` 全局唯一，对应一个执行会话。引擎用 `exec_record_ids.bot_id` 限制读写范围。SQLite 统一分配执行 ID 和提交序号。关闭 Bot 仅关闭其连接，删除 Bot 则在同一事务内清理执行记录。
 
-启动时发现旧 Bot 数据库或缺失的执行记录会报错。仅在停写的隔离副本上预演导入。数据库备份覆盖业务和执行记录，工作区与密钥需另行备份。
+首次启动会在数据目录下新建 `execution-backup-*`，备份含 WAL 已提交记录的控制库与各 Bot 库。Dex 在副本中重排执行 ID 和提交序列，保留业务会话 ID，校验后原子替换控制库。中断后重启会继续处理，校验失败时停止。请保留备份、原库和 `.execution-upgrade` 标记。还原时先停机，在独立目录按原路径恢复备份中的 `control.sqlite` 和各 `agents/<bot>/state.sqlite`，并配套恢复工作区和设置。新版启动会重新合库。数据库备份覆盖业务和执行记录，工作区与密钥需另行备份。
 
 ## 3. Trigger → Inbox → Outbox 路由与单库可靠性
 

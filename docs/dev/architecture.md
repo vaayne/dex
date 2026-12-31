@@ -71,8 +71,21 @@ Webhook Queue is a separate intake buffer.
 `<data dir>/agents/<id>/` holds a workspace and `.agents/`.
 One process holds the data directory lock. Goose creates the execution tables
 in `control.sqlite`. The engine checks the schema version before it opens a Bot.
-If an old Bot database exists, startup stops before migration. Import the data
-offline on a copy. Do not remove old files to bypass the check.
+On the first start with separate Bot databases, Dex makes SQLite snapshots
+in a new `execution-backup-*` directory under the data directory. These include
+committed WAL data. Keep enough free space for the snapshots, working copies
+and merged database. Dex preserves Session IDs. It assigns each Bot a separate
+range of execution IDs and commit sequences. It checks the merged copy before
+it replaces `control.sqlite`. It keeps the old Bot files outside the Bot homes.
+A pending `.execution-upgrade` link lets startup finish an interrupted switch.
+If validation fails, startup stops. Correct the reported problem and restart.
+Do not delete source files or the pending link.
+
+To restore the old databases, stop Dex. Use a separate data directory with
+the matching workspaces and settings. Copy the backup's `control.sqlite` and
+each `agents/<bot>/state.sqlite` into the same relative paths. Do not copy
+sidecars or archived `original` files. Start the previous release to use the
+split layout. The current release merges the restored copies on startup.
 
 A Session has a stable business ID. Its nullable, globally unique
 `sessions.execution_id` identifies one native conversation. The engine checks

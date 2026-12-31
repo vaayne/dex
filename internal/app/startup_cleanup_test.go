@@ -84,7 +84,7 @@ func TestUserCannotStartWithIncompleteExecutionImport(t *testing.T) {
 	if err := os.WriteFile(legacy, []byte("synthetic"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	reject("offline import")
+	reject("missing control.sqlite")
 	if _, err := os.Stat(filepath.Join(dir, "control.sqlite")); !os.IsNotExist(err) {
 		t.Fatal("created database before checking legacy files", err)
 	}
