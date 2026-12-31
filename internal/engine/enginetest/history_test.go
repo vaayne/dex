@@ -190,16 +190,20 @@ func TestUserUpgradesPendingWork(t *testing.T) {
 	for _, bot := range []string{"a", "b"} {
 		c := LegacyState(t, filepath.Join(root, "agents", bot, "state.sqlite"), "", "../../../harness/durable/storage/sqlite")
 		_, err = c.ExecContext(t.Context(), `
- update durable_metadata set next_id=13,next_seq=5;
- insert into record_ids values(2,'conversation'),(3,'conversation'),(4,'document'),(5,'submission'),(6,'submission'),(7,'submission'),(8,'submission'),(9,'entry'),(10,'task'),(11,'task'),(12,'submission');
+ update durable_metadata set next_id=17,next_seq=5;
+ insert into record_ids values(2,'conversation'),(3,'conversation'),(4,'document'),(5,'submission'),(6,'submission'),(7,'submission'),(8,'submission'),(9,'entry'),(10,'task'),(11,'task'),(12,'submission'),(14,'submission'),(15,'entry'),(16,'document');
  insert into conversations values(2,null,null,'{"id":2}'),(3,null,null,'{"id":3}');
  insert into documents values(4,'pi.inbox',0,'','conversation',2,1,null,'{"id":4,"kind":"pi.inbox","scope":{"kind":"conversation","conversationId":2},"history":"latest","fork":"initial","createdAt":1}');
  insert into submissions select id,owner,request,'queued',json_object('id',id,'conversationId',owner,'requestId',request,'type',kind,'status','queued') from
  (select 5 id,2 owner,'report:1' request,'input' kind union all select 6,3,'report:1','input' union all select 7,2,'other','input' union all select 8,2,null,'write' union all select 12,2,null,'input');
  insert into document_revisions values
- (4,1,'base',1,'{"items":[]}'),
- (4,2,'delta',1,'[["p",["items"],0,0,[{"id":5,"mode":"followUp","entry":{"kind":"dex.task_result","data":{"requestId":"report:1"}},"content":"private"}]]]'),
+ (4,1,'base',1,'{"items":[{"id":14,"mode":"followUp","entry":{"kind":"dex.user","data":{"requestId":"settled"}},"content":"old"}]}'),
+ (4,2,'delta',1,'[["p",["items"],0,1,[{"id":5,"mode":"followUp","entry":{"kind":"dex.task_result","data":{"requestId":"report:1"}},"content":"private"}]]]'),
  (4,3,'delta',1,'[["s",["items",0,"id"],5],["p",["items"],1,0,[{"id":8,"mode":"write","entry":{"kind":"pi.reset","head":"self"}},{"id":12,"mode":"steer","content":"legacy"}]]]');
+ insert into entries values(15,2,null,2,'{"id":15,"conversationId":2,"kind":"dex.user","data":{"requestId":"settled"}}');
+ insert into submissions values(14,2,'settled','done','{"id":14,"conversationId":2,"requestId":"settled","type":"input","status":"done","entry":15,"answer":9}');
+ insert into documents select 16,kind,family,key_value,scope_kind,owner_id,1,1,json_set(record,'$.id',16,'$.retiredAt',1) from documents where id=4;
+ insert into document_revisions select 16,seq,kind,version,content from document_revisions where document_id=4 and seq=1;
  insert into entries values(9,2,null,4,'{"id":9,"conversationId":2,"kind":"pi.assistant","model":[{"role":"assistant","content":[{"type":"toolCall","id":"a","name":"read","arguments":{}},{"type":"toolCall","id":"c","name":"read","arguments":{}},{"type":"toolCall","id":"b","name":"read","arguments":{}}]}]}');
  insert into tasks values
  (10,2,'pi.generation','waiting',0,0,'{"id":10,"conversationId":2,"kind":"pi.generation","version":1,"input":{},"background":false,"abortRequested":false,"state":{"status":"waiting","checkpoint":{"phase":"tools","assistant":9,"tools":[11],"pending":["c","b"]},"on":[11],"policy":"allSettled"}}'),
@@ -211,15 +215,36 @@ func TestUserUpgradesPendingWork(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	const nextRound = `insert into record_ids values(13,'task');
+ insert into tasks select 13,conversation_id,kind,status,abort_requested,background,json_set(record,'$.id',13,'$.input.callId','c') from tasks where id=11;
+ update tasks set record=json_set(record,'$.state.on[0]',13,'$.state.checkpoint',json('{"phase":"tools","round":[13],"pending":[{"assistant":9,"callId":"b","name":"read"}]}')) where id=10;`
+	// The current scheduler keeps only the last task in a sequential round.
+	t.Run("current-sequential", func(t *testing.T) {
+		if err := upgrade.Storage(t.Context(), splitHistoryCopy(t, root, nextRound)); err != nil {
+			t.Fatal(err)
+		}
+	})
 	for _, tc := range []struct{ name, mutation string }{
 		{"ordered", ""},
+		{"empty-pending", `update tasks set record=json_set(record,'$.state.checkpoint.pending',json('[]')) where id=10`},
+		{"current-earlier-replay", nextRound + `update tasks set record=json_set(record,'$.state.checkpoint.pending[0].callId','a') where id=10`},
+		{"omitted-started", `update tasks set record=json_set(record,'$.state.checkpoint.tools',json('[]'),'$.state.checkpoint.pending[0]','a') where id=10`},
+		{"unlisted-started", `insert into record_ids values(13,'task');
+ insert into tasks select 13,conversation_id,kind,status,abort_requested,background,json_set(record,'$.id',13,'$.input.callId','c') from tasks where id=11`},
+		{"missing-tools", `update tasks set record=json_remove(record,'$.state.checkpoint.tools','$.state.checkpoint.pending') where id=10`},
+		{"missing-pending", `update tasks set record=json_remove(record,'$.state.checkpoint.pending') where id=10`},
+		{"current-replay", `update tasks set record=json_set(record,'$.state.checkpoint',json('{"phase":"tools","round":[11],"pending":[{"assistant":9,"callId":"a","name":"read"}]}')) where id=10`},
 		{"already-started", `update tasks set record=json_set(record,'$.state.checkpoint.pending[0]','a') where id=10`},
 		{"duplicate-tools", `update tasks set record=json_set(record,'$.state.checkpoint.tools[#]',11) where id=10`},
 		{"duplicate-call", `insert into record_ids values(13,'task');
  insert into tasks select 13,conversation_id,kind,status,abort_requested,background,json_set(record,'$.id',13) from tasks where id=11;
- update durable_metadata set next_id=14;
  update tasks set record=json_set(record,'$.state.checkpoint.tools[#]',13) where id=10`},
 		{"duplicate-pending", `update tasks set record=json_set(record,'$.state.checkpoint.pending[1]','c') where id=10`},
+		{"settled-latest", `update document_revisions set content=json_set(content,'$[0][2]',14,'$[#]',json('["s",["items",0,"entry","data","requestId"],"settled"]')) where document_id=4 and seq=3`},
+		{"unanswered-latest", `update submissions set status='unanswered',record=json_set(record,'$.status','unanswered','$.reason','aborted') where id=5`},
+		{"placed-latest", `update submissions set status='placed',record=json_set(record,'$.status','placed','$.entry',9) where id=12`},
+		{"queued-with-entry", `update submissions set record=json_set(record,'$.entry',9) where id=8`},
+		{"queued-with-answer", `update submissions set record=json_set(record,'$.answer',9) where id=5`},
 		{"foreign-owner", `update document_revisions set content=json_set(content,'$[0][4][0].id',6) where seq=2`},
 		{"wrong-request", `update document_revisions set content=json_set(content,'$[0][2]',7) where seq=3`},
 		{"repeated-input", `update document_revisions set content=json_set(content,'$[1][4][1].id',5) where seq=3`},
@@ -257,7 +282,7 @@ func TestUserUpgradesPendingWork(t *testing.T) {
  and r.content->>'$.items[1].entry.head'='self' and r.content->>'$.items[2].mode'='steer'
  from exec_tasks t join exec_tasks u on u.record->>'owner'=t.id join exec_documents d on d.owner_id=t.conversation_id
  join exec_document_revisions r on r.document_id=d.id join exec_submissions s on s.conversation_id=d.owner_id
- where t.id>12 and s.request_id='report:1' order by r.seq desc limit 1`).Scan(&valid)
+ where d.retired_at is null and t.id>16 and s.request_id='report:1' order by r.seq desc limit 1`).Scan(&valid)
 			if e != nil || !valid {
 				t.Fatal("lost pending work", e)
 			}

@@ -273,7 +273,10 @@ compactionFailure.taskId:task runFailure.taskId:task runFailure.inputs[]:submiss
 // A delta can replace an entire array or one field. Replay in the source
 // namespace and checkpoint each ID-bearing revision at its original point.
 func (m translation) documents(ctx context.Context, tx *sql.Tx) error {
-	rows, err := tx.QueryContext(ctx, `select r.document_id,r.seq,r.kind,r.version,r.content,d.kind,d.owner_id from old.exec_document_revisions r
+	rows, err := tx.QueryContext(ctx, `select r.document_id,r.seq,r.kind,r.version,r.content,d.kind,d.owner_id,
+ d.kind='pi.inbox' and d.retired_at is null and not exists(
+ select 1 from old.exec_document_revisions later where later.document_id=r.document_id and later.seq>r.seq)
+ from old.exec_document_revisions r
  left join old.exec_documents d on d.id=r.document_id order by r.document_id,r.seq`)
 	if err != nil {
 		return err
@@ -284,10 +287,11 @@ func (m translation) documents(ctx context.Context, tx *sql.Tx) error {
 	var value any
 	for rows.Next() {
 		var id, seq, owner int64
+		var activeInbox bool
 		var kind, doc string
 		var version int
 		var raw []byte
-		if err = rows.Scan(&id, &seq, &kind, &version, &raw, &doc, &owner); err != nil {
+		if err = rows.Scan(&id, &seq, &kind, &version, &raw, &doc, &owner, &activeInbox); err != nil {
 			return err
 		}
 		if kind == "base" {
@@ -376,7 +380,7 @@ func (m translation) documents(ctx context.Context, tx *sql.Tx) error {
 				}
 			}
 			if doc == "pi.inbox" {
-				if err = validateInbox(ctx, tx, owner, raw); err != nil {
+				if err = validateInbox(ctx, tx, owner, raw, activeInbox); err != nil {
 					return fmt.Errorf("inbox document %d at sequence %d: %w", id, seq, err)
 				}
 			}

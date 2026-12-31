@@ -184,16 +184,18 @@ func (m translation) binding(ctx context.Context, tx *sql.Tx, owner int64, raw [
 
 // Historical inbox revisions may reference submissions that have since settled.
 // Check their stable identity. Plain PiG inputs and writes can lack a key.
-func validateInbox(ctx context.Context, tx *sql.Tx, owner int64, raw []byte) error {
+func validateInbox(ctx context.Context, tx *sql.Tx, owner int64, raw []byte, active bool) error {
 	var valid bool
 	err := tx.QueryRowContext(ctx, `select json_type(?1,'$.items') is 'array'
  and count(distinct s.id)=json_array_length(?1,'$.items')
  from json_each(?1,'$.items') i join old.exec_submissions s on s.id=i.value->>'id'
  where json_type(i.value,'$.id')='integer' and s.conversation_id=?2
+ and (not ?3 or (s.status='queued' and s.record->>'entry' is null and s.record->>'answer' is null
+ and s.record->>'reason' is null and s.record->>'detail' is null))
  and s.record->>'type'=case i.value->>'mode' when 'write' then 'write'
  when 'followUp' then 'input' when 'steer' then 'input' end
  and (json_type(i.value,'$.entry.data.requestId') is null or
- (json_type(i.value,'$.entry.data.requestId')='text' and i.value->>'$.entry.data.requestId'=s.request_id))`, string(raw), owner).Scan(&valid)
+ (json_type(i.value,'$.entry.data.requestId')='text' and i.value->>'$.entry.data.requestId'=s.request_id))`, string(raw), owner, active).Scan(&valid)
 	if err != nil {
 		return err
 	}
@@ -273,65 +275,21 @@ func upgradeGeneration(ctx context.Context, tx *sql.Tx, raw []byte) ([]byte, err
 		cp["compacted"] = jsontext.Value("true")
 		changed = true
 	}
-	if tools, old := cp["tools"]; old {
-		var assistant int64
-		var pending []string
-		if cp["round"] != nil || json.Unmarshal(cp["assistant"], &assistant) != nil || assistant <= 0 {
-			return nil, errors.New("invalid generation round")
-		}
-		if v := cp["pending"]; v != nil {
-			if err := json.Unmarshal(v, &pending); err != nil {
-				return nil, err
-			}
-		}
-		var valid bool
-		// Each started call must occur exactly once and cannot be scheduled again.
-		if err := tx.QueryRowContext(ctx, `select json_type(?1)='array'
- and count(distinct t.record->>'$.input.callId')=json_array_length(?1)
- from json_each(?1) v join old.exec_tasks t on v.value=t.id
- where v.type='integer' and t.kind='pi.tool' and t.conversation_id=?2
- and t.record->>'owner'=?3 and t.record->>'$.input.assistant'=?4
- and t.record->>'$.input.callId' not in (select value from json_each(?5,'$.state.checkpoint.pending'))`,
-			string(tools), task.Conversation, task.ID, assistant, string(raw)).Scan(&valid); err != nil {
+	var phase string
+	if v := cp["phase"]; v != nil {
+		if err := json.Unmarshal(v, &phase); err != nil {
 			return nil, err
 		}
-		if !valid {
-			return nil, errors.New("invalid generation tools")
+	}
+	if phase == "tools" || cp["tools"] != nil {
+		if phase == "tools" && cp["tools"] != nil && cp["pending"] == nil {
+			return nil, errors.New("invalid pending calls")
 		}
-		var record []byte
-		if err := tx.QueryRowContext(ctx, "select record from old.exec_entries where id=? and conversation_id=? and record->>'kind'='pi.assistant'", assistant, task.Conversation).Scan(&record); err != nil {
-			return nil, err
-		}
-		var entry durable.EntryRecord
-		if err := json.Unmarshal(record, &entry); err != nil {
-			return nil, err
-		}
-		calls := map[string]string{}
-		for _, msg := range entry.Model {
-			if a, ok := msg.(ai.AssistantMessage); ok {
-				for _, block := range a.Content {
-					if call, ok := block.(ai.ToolCall); ok {
-						calls[call.ID] = call.Name
-					}
-				}
-			}
-		}
-		list := make([]map[string]any, 0, len(pending))
-		for _, id := range pending {
-			if id == "" || calls[id] == "" {
-				return nil, errors.New("invalid pending call")
-			}
-			list = append(list, map[string]any{"assistant": assistant, "callId": id, "name": calls[id]})
-			delete(calls, id)
-		}
-		encoded, err := json.Marshal(list)
+		legacy, err := validateRound(ctx, tx, task.ID, task.Conversation, cp)
 		if err != nil {
 			return nil, err
 		}
-		cp["pending"] = encoded
-		cp["round"] = tools
-		delete(cp, "tools")
-		changed = true
+		changed = changed || legacy
 	}
 	if !changed {
 		return raw, nil
@@ -343,4 +301,120 @@ func upgradeGeneration(ctx context.Context, tx *sql.Tx, raw []byte) ([]byte, err
 	var result []byte
 	err = tx.QueryRowContext(ctx, "select json_set(?, '$.state.checkpoint', json(?))", string(raw), string(encoded)).Scan(&result)
 	return result, err
+}
+
+// PiG kept all tasks started by this assistant in tools. The current scheduler
+// can replace round with only the next task. In both formats, earlier calls
+// still exist in storage and must never appear in pending again.
+func validateRound(ctx context.Context, tx *sql.Tx, generation, conversation int64, cp map[string]jsontext.Value) (bool, error) {
+	tools, legacy := cp["tools"]
+	if !legacy {
+		tools = cp["round"]
+	}
+	var round []int64
+	if json.Unmarshal(tools, &round) != nil || len(round) == 0 || legacy && cp["round"] != nil {
+		return false, errors.New("invalid generation tools")
+	}
+	var assistant int64
+	var raw []byte
+	err := tx.QueryRowContext(ctx, `select e.id,e.record from old.exec_tasks t
+ join old.exec_entries e on e.id=t.record->>'$.input.assistant'
+ where t.id=? and e.conversation_id=? and e.record->>'kind'='pi.assistant'`, round[0], conversation).Scan(&assistant, &raw)
+	if err != nil {
+		return false, err
+	}
+	if legacy || cp["assistant"] != nil {
+		var declared int64
+		if json.Unmarshal(cp["assistant"], &declared) != nil || declared != assistant {
+			return false, errors.New("invalid generation assistant")
+		}
+	}
+	var entry durable.EntryRecord
+	if err = json.Unmarshal(raw, &entry); err != nil {
+		return false, err
+	}
+	calls := map[string]string{}
+	for _, msg := range entry.Model {
+		if a, ok := msg.(ai.AssistantMessage); ok {
+			for _, block := range a.Content {
+				if call, ok := block.(ai.ToolCall); ok {
+					if call.ID == "" || call.Name == "" || calls[call.ID] != "" {
+						return false, errors.New("invalid assistant tool call")
+					}
+					calls[call.ID] = call.Name
+				}
+			}
+		}
+	}
+	rows, err := tx.QueryContext(ctx, `select id,record->>'$.input.callId' from old.exec_tasks
+ where conversation_id=? and kind='pi.tool' and record->>'owner'=? and record->>'$.input.assistant'=?`, conversation, generation, assistant)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	started := map[int64]bool{}
+	for rows.Next() {
+		var id int64
+		var call string
+		if err = rows.Scan(&id, &call); err != nil {
+			return false, err
+		}
+		if calls[call] == "" {
+			return false, errors.New("invalid generation tools")
+		}
+		started[id] = true
+		delete(calls, call)
+	}
+	if err = rows.Err(); err != nil {
+		return false, err
+	}
+	for _, id := range round {
+		if !started[id] {
+			return false, errors.New("invalid generation tools")
+		}
+		delete(started, id)
+	}
+	if legacy && len(started) > 0 {
+		return false, errors.New("invalid generation tools")
+	}
+	type pendingCall struct {
+		Assistant int64  `json:"assistant"`
+		CallID    string `json:"callId"`
+		Name      string `json:"name"`
+	}
+	var pending []pendingCall
+	if legacy {
+		var ids []string
+		if cp["pending"] != nil {
+			if json.Unmarshal(cp["pending"], &ids) != nil || ids == nil {
+				return false, errors.New("invalid pending calls")
+			}
+		}
+		for _, id := range ids {
+			pending = append(pending, pendingCall{assistant, id, calls[id]})
+		}
+	} else if v := cp["pending"]; v != nil {
+		if err = json.Unmarshal(v, &pending); err != nil {
+			return false, err
+		}
+	}
+	for _, call := range pending {
+		if call.Assistant != assistant || call.Name == "" || calls[call.CallID] != call.Name {
+			return false, errors.New("invalid pending call")
+		}
+		delete(calls, call.CallID)
+	}
+	if len(calls) != 0 {
+		return false, errors.New("invalid pending calls")
+	}
+	if legacy {
+		encoded, err := json.Marshal(pending)
+		if err != nil {
+			return false, err
+		}
+		cp["pending"] = encoded
+		cp["round"] = tools
+		delete(cp, "tools")
+	}
+	return legacy, nil
 }
