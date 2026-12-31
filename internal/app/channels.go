@@ -155,8 +155,15 @@ func (r *channelRegistry) webhook(w http.ResponseWriter, req *http.Request) {
 		http.NotFound(w, req)
 		return
 	}
+	id, err := sqlc.New(r.db).ChannelWebhookID(req.Context(), sqlc.ChannelWebhookIDParams{
+		Platform: platform, Path: req.PathValue("channelId"),
+	})
+	if err != nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
 	r.mu.Lock()
-	manager := r.managers[req.PathValue("channelId")]
+	manager := r.managers[id]
 	r.mu.Unlock()
 	if manager == nil {
 		http.NotFound(w, req)

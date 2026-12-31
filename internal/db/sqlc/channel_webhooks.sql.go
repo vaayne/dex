@@ -9,6 +9,24 @@ import (
 	"context"
 )
 
+const channelWebhookID = `-- name: ChannelWebhookID :one
+SELECT CAST(coalesce((SELECT channel_id FROM channel_webhook_paths
+    WHERE platform = ?1 AND path = ?2), ?2) AS TEXT) AS channel_id
+`
+
+type ChannelWebhookIDParams struct {
+	Platform string `json:"platform"`
+	Path     string `json:"path"`
+}
+
+// Paths already registered at a provider are independent of future Bot IDs.
+func (q *Queries) ChannelWebhookID(ctx context.Context, arg ChannelWebhookIDParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, channelWebhookID, arg.Platform, arg.Path)
+	var channel_id string
+	err := row.Scan(&channel_id)
+	return channel_id, err
+}
+
 const countHandledChannelWebhook = `-- name: CountHandledChannelWebhook :one
 SELECT count(*) FROM channel_webhook_queue
 WHERE platform = ? AND account = ? AND event_id = ? AND payload IS NULL

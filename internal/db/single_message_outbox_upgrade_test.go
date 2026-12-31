@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/pressly/goose/v3"
+	"github.com/vaayne/dex/internal/db"
 )
 
 func TestUserUpgradeDoesNotReplayPartiallySentOutbox(t *testing.T) {
@@ -52,7 +53,7 @@ FROM (
 	}
 	// When Dex upgrades, no legacy pending channel delivery is replayed (even at a matching peer),
 	// unbound legacy Telegram files are deleted, delivered receipts are kept, and pending webhooks survive.
-	upgraded, err := openReleasedSchema(t, path)
+	upgraded, err := db.Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,25 +77,7 @@ FROM (
 	if err := upgraded.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE name IN ('channel_bindings', 'channel_follow_ups')`).Scan(&removedTables); err != nil || removedTables != 0 {
 		t.Fatalf("removed tables = %d: %v", removedTables, err)
 	}
-	if err := upgraded.QueryRowContext(ctx, `SELECT options FROM telegram_settings WHERE bot_id = 'fixture'`).Scan(&options); err != nil || options != "{}" {
+	if err := upgraded.QueryRowContext(ctx, `SELECT options FROM telegram_settings t JOIN channel_destinations c ON c.id=t.channel_id WHERE c.bot_id='fixture' AND c.target_session_id=101`).Scan(&options); err != nil || options != "{}" {
 		t.Fatalf("options = %q, want {}: %v", options, err)
 	}
-}
-
-// These upgrade fixtures exercise published migrations with populated transport tables.
-func openReleasedSchema(t *testing.T, path string) (*sql.DB, error) {
-	t.Helper()
-	conn, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)")
-	if err != nil {
-		return nil, err
-	}
-	provider, err := goose.NewProvider(goose.DialectSQLite3, conn, migrationFS(t, func(name string) bool { return name < "20261230162636" }))
-	if err == nil {
-		_, err = provider.Up(t.Context())
-	}
-	if err != nil {
-		_ = conn.Close()
-		return nil, err
-	}
-	return conn, nil
 }

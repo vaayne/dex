@@ -29,7 +29,7 @@ func TestUserKeepsUnassignedHistoryAcrossProjectUpgrade(t *testing.T) {
  INSERT INTO bots(id,name,model_provider,model_id,created_at) VALUES('b','Coordinator','faux','echo',1);
  UPDATE bots SET cwd='/legacy' WHERE id='b';
  INSERT INTO telegram_settings(bot_id,token,allowed_users) VALUES('b','fixture','42');
- INSERT INTO sessions(id,bot_id,channel_key,execution_id,created_at,cwd) VALUES(41,'b','main',7,1,'/work');
+ INSERT INTO sessions(id,bot_id,channel_key,execution_id,created_at,cwd) VALUES(41,'b','chat:automation',7,1,'/work');
  INSERT INTO submissions(id,session_id,content,status,source,created_at) VALUES('history',41,'hello','done','user',1);
  INSERT INTO task_numbers(number) VALUES(1);
  INSERT INTO tasks(id,assignee_bot_id,title,status,number,created_at,updated_at) VALUES('task','b','Coordinator','ready',1,1,1);
@@ -41,21 +41,22 @@ func TestUserKeepsUnassignedHistoryAcrossProjectUpgrade(t *testing.T) {
 	if err := conn.Close(); err != nil {
 		t.Fatal(err)
 	}
-	upgraded, err := openReleasedSchema(t, path)
+	upgraded, err := db.Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := upgraded.Close(); err != nil {
 		t.Fatal(err)
 	}
-	reopened, err := openReleasedSchema(t, path)
+	reopened, err := db.Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = reopened.Close() })
 	var ok bool
 	if err := reopened.QueryRowContext(ctx, `SELECT EXISTS(
- SELECT 1 FROM bots b JOIN telegram_settings c ON c.bot_id=b.id
+ SELECT 1 FROM bots b JOIN channel_destinations d ON d.bot_id=b.id AND d.target_session_id>41
+ JOIN telegram_settings c ON c.channel_id=d.id
  JOIN sessions s ON s.bot_id=b.id JOIN submissions h ON h.session_id=s.id
  JOIN tasks t ON t.assignee_bot_id=b.id JOIN automations a ON a.bot_id=b.id
  JOIN automation_runs r ON r.automation_id=a.id AND r.session_id=s.id

@@ -162,6 +162,12 @@ type ChannelReceipt struct {
 	Version    int64          `json:"version"`
 }
 
+type ChannelWebhookPath struct {
+	Platform  string `json:"platform"`
+	Path      string `json:"path"`
+	ChannelID string `json:"channel_id"`
+}
+
 type ChannelWebhookQueue struct {
 	ID         int64  `json:"id"`
 	Platform   string `json:"platform"`

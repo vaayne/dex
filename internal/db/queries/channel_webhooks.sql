@@ -1,3 +1,8 @@
+-- name: ChannelWebhookID :one
+-- Paths already registered at a provider are independent of future Bot IDs.
+SELECT CAST(coalesce((SELECT channel_id FROM channel_webhook_paths
+    WHERE platform = @platform AND path = @path), @path) AS TEXT) AS channel_id;
+
 -- name: EnqueueChannelWebhook :exec
 INSERT INTO channel_webhook_queue (platform, account, event_id, channel_id, received_at, payload)
 VALUES (?, ?, ?, ?, ?, ?)

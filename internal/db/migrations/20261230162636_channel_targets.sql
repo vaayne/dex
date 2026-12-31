@@ -1,41 +1,42 @@
 -- +goose Up
--- This development schema has no conversion for configured installations.
--- Stop before replacing any populated transport table.
-CREATE TABLE channel_install_guard (occupied INTEGER CHECK (occupied=0)) STRICT;
-INSERT INTO channel_install_guard SELECT EXISTS (SELECT 1 FROM telegram_settings) OR
-    EXISTS (SELECT 1 FROM wechat_settings) OR
-    EXISTS (SELECT 1 FROM feishu_settings) OR
-    EXISTS (SELECT 1 FROM channel_commands) OR
-    EXISTS (SELECT 1 FROM question_messages) OR
-    EXISTS (SELECT 1 FROM telegram_album_members) OR
-    EXISTS (SELECT 1 FROM telegram_effects) OR
-    EXISTS (SELECT 1 FROM telegram_managed_setups) OR
-    EXISTS (SELECT 1 FROM channel_webhook_queue) OR
-    EXISTS (SELECT 1 FROM telegram_callbacks) OR
-    EXISTS (SELECT 1 FROM outbox_messages) OR
-    EXISTS (SELECT 1 FROM outbox_files) OR
-    EXISTS (SELECT 1 FROM wechat_runtime);
-DROP TABLE channel_install_guard;
+-- Remove dependencies before renaming their source tables. Goose runs this in one transaction.
 DROP VIEW outbox_delivery_diagnostics;
+DROP TRIGGER release_outbox_files;
+DROP TRIGGER finish_outbox_command;
+DROP TRIGGER revoke_deleted_telegram_albums;
+DROP TRIGGER revoke_changed_telegram_albums;
+DROP TRIGGER discard_deleted_telegram_effects;
+DROP TRIGGER discard_revoked_telegram_effects;
+DROP TRIGGER telegram_managed_settings_insert;
+DROP TRIGGER telegram_managed_settings_update;
+DROP TRIGGER telegram_managed_settings_delete;
+DROP TRIGGER cancel_telegram_outbox_on_update;
+DROP TRIGGER cancel_telegram_outbox_on_delete;
+DROP TRIGGER cancel_feishu_outbox_on_update;
+DROP TRIGGER cancel_feishu_outbox_on_delete;
+DROP TRIGGER cancel_wechat_outbox_on_update;
+DROP TRIGGER cancel_wechat_outbox_on_delete;
+DROP TRIGGER fail_unpaired_outbox;
 DROP VIEW configured_channel_addresses;
+DROP TRIGGER cancel_unpaired_channel_work;
 DROP VIEW cancel_unpaired_channel_work;
 DROP TRIGGER bot_notification_target_update;
 DROP TRIGGER automation_notification_target_insert;
 DROP TRIGGER automation_notification_target_update;
 
-DROP TABLE outbox_files;
-DROP TABLE outbox_messages;
-DROP TABLE telegram_callbacks;
-DROP TABLE channel_webhook_queue;
-DROP TABLE telegram_managed_setups;
-DROP TABLE telegram_effects;
-DROP TABLE telegram_album_members;
-DROP TABLE question_messages;
-DROP TABLE channel_commands;
-DROP TABLE feishu_settings;
-DROP TABLE wechat_settings;
-DROP TABLE telegram_settings;
-DROP TABLE wechat_runtime;
+ALTER TABLE outbox_files RENAME TO old_outbox_files;
+ALTER TABLE outbox_messages RENAME TO old_outbox_messages;
+ALTER TABLE telegram_callbacks RENAME TO old_telegram_callbacks;
+ALTER TABLE channel_webhook_queue RENAME TO old_channel_webhook_queue;
+ALTER TABLE telegram_managed_setups RENAME TO old_telegram_managed_setups;
+ALTER TABLE telegram_effects RENAME TO old_telegram_effects;
+ALTER TABLE telegram_album_members RENAME TO old_telegram_album_members;
+ALTER TABLE question_messages RENAME TO old_question_messages;
+ALTER TABLE channel_commands RENAME TO old_channel_commands;
+ALTER TABLE feishu_settings RENAME TO old_feishu_settings;
+ALTER TABLE wechat_settings RENAME TO old_wechat_settings;
+ALTER TABLE telegram_settings RENAME TO old_telegram_settings;
+ALTER TABLE wechat_runtime RENAME TO old_wechat_runtime;
 
 CREATE VIEW main_sessions AS
 SELECT s.id, s.bot_id, s.project_id FROM sessions s
@@ -243,6 +244,230 @@ SELECT c.*, m.bot_id, m.project_id, coalesce(p.name,b.name) AS name
 FROM channels c JOIN main_sessions m ON m.id=c.target_session_id
 JOIN bots b ON b.id=m.bot_id LEFT JOIN projects p ON p.id=m.project_id;
 
+-- Keep the digest after deletion so the same account cannot replay an input on another Bot.
+CREATE TABLE channel_receipts (
+    source_hash BLOB PRIMARY KEY,
+    channel_id TEXT REFERENCES channels(id) ON DELETE SET NULL,
+    platform TEXT NOT NULL,
+    version INTEGER NOT NULL
+) STRICT;
+
+-- Provider registrations can outlive the Bot whose name was used in the URL.
+CREATE TABLE channel_webhook_paths (
+    platform TEXT NOT NULL,
+    path TEXT NOT NULL,
+    channel_id TEXT NOT NULL UNIQUE REFERENCES channels(id) ON DELETE CASCADE,
+    PRIMARY KEY (platform,path)
+) STRICT;
+
+-- Use the old key only during this import. Retain detached history without
+-- configuring an account or granting it a new pairing.
+CREATE TABLE channel_import (
+    bot_id TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    channel_id TEXT NOT NULL UNIQUE DEFAULT (lower(hex(randomblob(16)))),
+    route TEXT,
+    PRIMARY KEY (bot_id,platform)
+) STRICT;
+
+INSERT INTO channel_import(bot_id,platform)
+SELECT bot_id,'telegram' FROM old_telegram_settings
+UNION SELECT bot_id,'wechat' FROM old_wechat_settings
+UNION SELECT bot_id,'feishu' FROM old_feishu_settings
+UNION SELECT bot_id,'telegram' FROM old_telegram_managed_setups
+UNION SELECT bot_id,'telegram' FROM old_telegram_album_members
+UNION SELECT bot_id,'telegram' FROM old_telegram_effects
+UNION SELECT bot_id,'telegram' FROM old_telegram_callbacks
+UNION SELECT bot_id,platform FROM old_channel_webhook_queue
+UNION SELECT bot_id,substr(peer,1,instr(peer,':')-1) FROM old_channel_commands
+UNION SELECT bot_id,substr(peer,1,instr(peer,':')-1) FROM old_question_messages
+UNION SELECT bot_id,channel FROM old_outbox_messages WHERE channel IN ('telegram','feishu','wechat');
+
+-- Do not reuse the ID of a deleted session.
+INSERT INTO sessions(id,bot_id,channel_key,title,created_at)
+SELECT w.last_id + row_number() OVER (ORDER BY b.id), b.id, 'main', b.name, b.created_at
+FROM bots b CROSS JOIN session_id_watermark w
+WHERE EXISTS (SELECT 1 FROM channel_import WHERE bot_id=b.id)
+  AND NOT EXISTS (SELECT 1 FROM sessions WHERE bot_id=b.id AND channel_key='main');
+
+-- A missing or ambiguous Main must abort the import.
+INSERT INTO channels(id,platform,target_session_id)
+SELECT i.channel_id,i.platform,m.id FROM channel_import i
+LEFT JOIN main_sessions m ON m.bot_id=i.bot_id AND m.project_id IS NULL;
+
+UPDATE channel_import SET route=json_object('uploadBot',bot_id,'channelId',channel_id,
+    'targetId',(SELECT target_session_id FROM channels WHERE id=channel_id),'bindingVersion',1);
+
+INSERT INTO channel_webhook_paths(platform,path,channel_id)
+SELECT 'telegram',bot_id,channel_id FROM channel_import JOIN old_telegram_settings USING(bot_id)
+WHERE platform='telegram' AND webhook_url<>''
+UNION ALL SELECT 'feishu',bot_id,channel_id FROM channel_import JOIN old_feishu_settings USING(bot_id)
+WHERE platform='feishu' AND verification_token<>'';
+
+INSERT INTO telegram_settings(
+    rowid, channel_id, token, allowed_users, pairing_code, pairing_expires, retry_at, options,
+    webhook_url, webhook_secret)
+SELECT t.rowid, i.channel_id, t.token, t.allowed_users, t.pairing_code, t.pairing_expires, t.retry_at,
+    t.options, t.webhook_url, t.webhook_secret
+FROM old_telegram_settings t LEFT JOIN channel_import i ON i.bot_id=t.bot_id AND i.platform='telegram';
+
+INSERT INTO wechat_settings(
+    rowid, channel_id, token, base_url, wechat_bot_id, owner)
+SELECT t.rowid, i.channel_id, t.token, t.base_url, t.wechat_bot_id, t.owner
+FROM old_wechat_settings t LEFT JOIN channel_import i ON i.bot_id=t.bot_id AND i.platform='wechat';
+
+INSERT INTO feishu_settings(
+    rowid, channel_id, app_id, app_secret, brand, owner_id, pairing_code, pairing_expires_at,
+    reactions, verification_token, encrypt_key)
+SELECT t.rowid, i.channel_id, t.app_id, t.app_secret, t.brand, t.owner_id, t.pairing_code,
+    t.pairing_expires_at, t.reactions, t.verification_token, t.encrypt_key
+FROM old_feishu_settings t LEFT JOIN channel_import i ON i.bot_id=t.bot_id AND i.platform='feishu';
+
+INSERT INTO channel_commands(
+    rowid, channel_id, source_key, peer, channel_key, command, answer, completed, delivered_at,
+    channel_context, received_at)
+SELECT t.rowid, i.channel_id, t.source_key, t.peer, t.channel_key, t.command, t.answer, t.completed,
+    t.delivered_at, json_patch(t.channel_context,i.route), t.received_at
+FROM old_channel_commands t LEFT JOIN channel_import i ON i.bot_id=t.bot_id AND i.platform=substr(t.peer,1,instr(t.peer,':')-1);
+
+INSERT INTO question_messages(
+    channel_id, peer, remote_id, question_id)
+SELECT i.channel_id, t.peer, t.remote_id, t.question_id
+FROM old_question_messages t LEFT JOIN channel_import i ON i.bot_id=t.bot_id AND i.platform=substr(t.peer,1,instr(t.peer,':')-1);
+
+INSERT INTO telegram_album_members(
+    rowid, source_key, channel_id, account_id, sender_id, peer, group_key, input_json, received_at,
+    batch_source, state)
+SELECT t.rowid, t.source_key, i.channel_id, t.account_id, t.sender_id, t.peer, t.group_key,
+    CASE WHEN t.input_json='{}' THEN '{}'
+         ELSE json_patch(t.input_json,json_object('ChannelContext',json(i.route))) END,
+    t.received_at, t.batch_source, t.state
+FROM old_telegram_album_members t LEFT JOIN channel_import i ON i.bot_id=t.bot_id AND i.platform='telegram';
+
+INSERT INTO telegram_effects(
+    rowid, operation_key, channel_id, account_id, sender_id, peer, source_key, kind, input_json,
+    state, text, body, name, result_json, error, created_at)
+SELECT t.rowid, t.operation_key, i.channel_id, t.account_id, t.sender_id, t.peer, t.source_key, t.kind,
+    CASE WHEN t.input_json='{}' THEN '{}'
+         ELSE json_patch(t.input_json,json_object('ChannelContext',json(i.route))) END, t.state,
+    t.text, t.body, t.name, t.result_json, t.error, t.created_at
+FROM old_telegram_effects t LEFT JOIN channel_import i ON i.bot_id=t.bot_id AND i.platform='telegram';
+
+INSERT INTO telegram_managed_setups(
+    rowid, id, channel_id, manager_id, username, expires_at, owner_id, telegram_bot_id, state)
+SELECT t.rowid, t.id, i.channel_id, t.manager_id, t.username, t.expires_at, t.owner_id,
+    t.telegram_bot_id, t.state
+FROM old_telegram_managed_setups t LEFT JOIN channel_import i ON i.bot_id=t.bot_id AND i.platform='telegram';
+
+INSERT INTO channel_webhook_queue(
+    id, platform, account, event_id, channel_id, received_at, payload)
+SELECT t.id, t.platform, t.account, t.event_id, i.channel_id, t.received_at, t.payload
+FROM old_channel_webhook_queue t LEFT JOIN channel_import i ON i.bot_id=t.bot_id AND i.platform=t.platform;
+
+INSERT INTO telegram_callbacks(
+    rowid, id, channel_id, source_id, ordinal, peer, channel_context, session_id, execution_id,
+    context_revision, label, object_id, action, message_id, expires_at, consumed_at)
+SELECT t.rowid, t.id, i.channel_id, t.source_id, t.ordinal, t.peer,
+    json_patch(t.channel_context,i.route), t.session_id, t.execution_id, t.context_revision,
+    t.label, t.object_id, t.action, t.message_id, t.expires_at, t.consumed_at
+FROM old_telegram_callbacks t LEFT JOIN channel_import i ON i.bot_id=t.bot_id AND i.platform='telegram';
+
+INSERT INTO outbox_messages(
+    rowid, id, event_id, bot_id, channel_id, session_id, source_submission_id, kind, peer,
+    channel_context, topic_key, body, reason, rendered_message, remote_ids, status, retry_at,
+    attempts, error, created_at, delivered_at, deliver_after)
+SELECT t.rowid, t.id, t.event_id, (SELECT bot_id FROM sessions WHERE id=t.session_id),
+    coalesce(i.channel_id,''), t.session_id, t.source_submission_id, t.kind, t.peer,
+    CASE WHEN i.route IS NULL THEN t.channel_context ELSE json_patch(t.channel_context,i.route) END,
+    t.topic_key, t.body, t.reason, t.rendered_message, t.remote_ids, t.status, t.retry_at,
+    t.attempts, t.error, t.created_at, t.delivered_at, t.deliver_after
+FROM old_outbox_messages t LEFT JOIN channel_import i ON i.bot_id=t.bot_id AND i.platform=t.channel;
+
+INSERT INTO outbox_files SELECT * FROM old_outbox_files;
+
+-- WeChat keyed cursors by provider account and owner. An unpaired owner's
+-- old token stays in the protected backup and cannot authorize a new owner.
+INSERT INTO wechat_runtime
+SELECT s.channel_id,r.owner,r.cursor,r.context_token,r.context_message_id,r.pause_until
+FROM old_wechat_runtime r JOIN wechat_settings s ON s.wechat_bot_id=r.bot_id AND s.owner=r.owner;
+
+CREATE VIEW configured_channel_addresses AS
+SELECT s.channel_id, 'telegram' AS platform, substr(s.token, 1, instr(s.token, ':') - 1) AS account_id,
+       'telegram:' || CAST(u.value AS INTEGER) AS peer,
+       substr(s.token, 1, instr(s.token, ':') - 1) || '/telegram:' || CAST(u.value AS INTEGER) AS id
+FROM telegram_settings s, json_each('[' || replace(json_quote(replace(s.allowed_users, ' ', '')), ',', '","') || ']') u
+WHERE CAST(u.value AS INTEGER) > 0 AND CAST(CAST(u.value AS INTEGER) AS TEXT) = u.value
+UNION ALL
+SELECT channel_id, 'feishu', app_id, 'feishu:' || owner_id, app_id || '/feishu:' || owner_id
+FROM feishu_settings WHERE owner_id <> ''
+UNION ALL
+SELECT channel_id, 'wechat', wechat_bot_id, 'wechat:' || owner, wechat_bot_id || '/wechat:' || owner
+FROM wechat_settings WHERE owner <> '';
+
+-- A missing cursor could replay an entire WeChat batch. Abort before
+-- replacing the database if an active account cannot resume safely.
+CREATE TABLE channel_import_check (
+    missing_wechat_runtime INTEGER CHECK (missing_wechat_runtime=0),
+    unroutable_pending_delivery INTEGER CHECK (unroutable_pending_delivery=0)
+) STRICT;
+INSERT INTO channel_import_check
+SELECT EXISTS (SELECT 1 FROM wechat_settings s LEFT JOIN wechat_runtime r USING(channel_id,owner)
+               WHERE r.channel_id IS NULL),
+       EXISTS (SELECT 1 FROM outbox_messages o WHERE o.status='pending' AND o.channel<>'web'
+               AND NOT EXISTS (SELECT 1 FROM configured_channel_addresses a
+                   WHERE a.channel_id=o.channel_id AND a.account_id=o.channel_context->>'accountId'
+                   AND a.peer=CASE WHEN o.channel='telegram'
+                       THEN coalesce('telegram:'||nullif(o.channel_context->>'senderId',''),o.peer)
+                       ELSE o.peer END));
+DROP TABLE channel_import_check;
+
+-- An answer can belong to a delegated child. Its sender used the root account.
+WITH RECURSIVE tree(id,bot_id) AS (
+    SELECT id,bot_id FROM main_sessions WHERE project_id IS NULL
+    UNION ALL SELECT s.id,t.bot_id FROM sessions s JOIN tree t ON t.id=s.parent_id
+)
+UPDATE submissions AS s SET channel_context=json_patch(s.channel_context,i.route),
+    channel_revoked=s.channel_revoked OR NOT EXISTS (
+        SELECT 1 FROM configured_channel_addresses a
+        WHERE a.channel_id=i.channel_id AND a.account_id=s.channel_context->>'accountId'
+          AND a.peer=CASE WHEN i.platform='telegram'
+              THEN coalesce('telegram:'||nullif(s.channel_context->>'senderId',''),s.origin)
+              ELSE s.origin END
+    )
+FROM tree t JOIN channel_import i ON i.bot_id=t.bot_id
+WHERE s.session_id=t.id AND s.source IN ('user','wake') AND substr(s.origin,1,instr(s.origin,':')-1)=i.platform;
+
+-- A deleted account leaves a tombstone. Never assign its input to a different owner.
+WITH receipts(source_key,channel_id) AS (
+    SELECT source_key, channel_context->>'channelId' FROM submissions
+    WHERE source='user' AND source_key IS NOT NULL
+    UNION ALL SELECT source_key,channel_id FROM channel_commands
+    UNION ALL SELECT source_key,channel_id FROM telegram_album_members
+    UNION ALL SELECT source_key,channel_id FROM telegram_effects WHERE kind='stt'
+)
+INSERT INTO channel_receipts(source_hash,channel_id,platform,version)
+SELECT dex_channel_source_hash(source_key),
+       CASE WHEN min(channel_id)=max(channel_id) THEN min(channel_id) END,
+       substr(source_key,1,instr(source_key,':')-1),1
+FROM receipts
+WHERE source_key GLOB 'telegram:?*:?*' OR source_key GLOB 'feishu:?*:?*' OR source_key GLOB 'wechat:?*:?*'
+GROUP BY source_key;
+
+DROP TABLE old_outbox_files;
+DROP TABLE old_outbox_messages;
+DROP TABLE old_telegram_callbacks;
+DROP TABLE old_channel_webhook_queue;
+DROP TABLE old_telegram_managed_setups;
+DROP TABLE old_telegram_effects;
+DROP TABLE old_telegram_album_members;
+DROP TABLE old_question_messages;
+DROP TABLE old_channel_commands;
+DROP TABLE old_feishu_settings;
+DROP TABLE old_wechat_settings;
+DROP TABLE old_telegram_settings;
+DROP TABLE old_wechat_runtime;
+DROP TABLE channel_import;
+
 CREATE INDEX channel_webhook_handled_received_at ON "channel_webhook_queue"(received_at) WHERE payload IS NULL;
 CREATE INDEX outbox_messages_source ON outbox_messages (source_submission_id) WHERE source_submission_id IS NOT NULL;
 CREATE INDEX outbox_files_submission ON outbox_files (submission_id) WHERE submission_id IS NOT NULL;
@@ -374,18 +599,6 @@ END;
 CREATE INDEX channel_commands_ingress ON channel_commands (json_extract(channel_context, '$.targetId'), received_at) WHERE completed = 1 AND received_at > 0;
 CREATE INDEX task_notice_progress ON outbox_messages(topic_key) WHERE status = 'pending' AND rendered_message = '';
 CREATE INDEX outbox_messages_web_session ON outbox_messages (session_id) WHERE channel = 'web';
-CREATE VIEW configured_channel_addresses AS
-SELECT s.channel_id, 'telegram' AS platform, substr(s.token, 1, instr(s.token, ':') - 1) AS account_id,
-       'telegram:' || CAST(u.value AS INTEGER) AS peer,
-       substr(s.token, 1, instr(s.token, ':') - 1) || '/telegram:' || CAST(u.value AS INTEGER) AS id
-FROM telegram_settings s, json_each('[' || replace(json_quote(replace(s.allowed_users, ' ', '')), ',', '","') || ']') u
-WHERE CAST(u.value AS INTEGER) > 0 AND CAST(CAST(u.value AS INTEGER) AS TEXT) = u.value
-UNION ALL
-SELECT channel_id, 'feishu', app_id, 'feishu:' || owner_id, app_id || '/feishu:' || owner_id
-FROM feishu_settings WHERE owner_id <> ''
-UNION ALL
-SELECT channel_id, 'wechat', wechat_bot_id, 'wechat:' || owner, wechat_bot_id || '/wechat:' || owner
-FROM wechat_settings WHERE owner <> '';
 CREATE VIEW bot_channel_addresses AS
 SELECT a.id, c.bot_id, a.platform, a.account_id, a.peer, c.id AS channel_id, c.version, c.target_session_id
 FROM configured_channel_addresses a JOIN channel_destinations c
@@ -501,14 +714,6 @@ BEGIN
     WHERE source_key=NEW.source_key;
 END;
 -- +goose StatementEnd
-
--- Keep the digest after deletion so the same account cannot replay an input on another Bot.
-CREATE TABLE channel_receipts (
-    source_hash BLOB PRIMARY KEY,
-    channel_id TEXT REFERENCES channels(id) ON DELETE SET NULL,
-    platform TEXT NOT NULL,
-    version INTEGER NOT NULL
-) STRICT;
 
 -- +goose StatementBegin
 CREATE TRIGGER delete_channel BEFORE DELETE ON channels

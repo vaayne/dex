@@ -81,6 +81,10 @@ A pending `.execution-upgrade` link lets startup finish an interrupted switch.
 If validation fails, startup stops. Correct the reported problem and restart.
 Do not delete source files or the pending link.
 
+A single database that still has Bot-owned channel settings uses the same
+snapshot and replacement process. Dex keeps its execution IDs and sequences.
+See [Channel upgrades](channels.md#shared-channels) for the account mapping.
+
 To restore the old databases, stop Dex. Use a separate data directory with
 the matching workspaces and settings. Copy the backup's `control.sqlite` and
 each `agents/<bot>/state.sqlite` into the same relative paths. Do not copy

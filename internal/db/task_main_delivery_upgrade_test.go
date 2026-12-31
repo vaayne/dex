@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/pressly/goose/v3"
-
+	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
@@ -63,7 +63,7 @@ func TestUserUpgradesToMainDeliveryAndDropsReviewerKind(t *testing.T) {
 	}
 
 	// When Dex opens the database and applies the migration.
-	conn, err := openReleasedSchema(t, path)
+	conn, err := db.Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}

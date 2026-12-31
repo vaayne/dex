@@ -328,9 +328,22 @@ The adapter records the version before it downloads media. The command
 writer and sender check it again. A switch cannot recall a part that the
 platform accepted. Dex hashes the platform, external account ID and message
 or update ID together. After Channel deletion, it keeps the digest, platform
-and version to reject a replay. The development schema requires empty
-transport tables. Migration stops if it finds existing transport data.
-Downgrade is disabled because it would remove revocation history.
+and version to reject a replay.
+
+On the first start after an upgrade, Dex takes a snapshot in
+`execution-backup-*` in the data directory. This works with separate Bot
+databases and with a single database. Each configured account gets an
+independent Channel ID and keeps its Bot Main. Dex creates a missing Main
+above the Session ID watermark. Existing webhook URLs still reach the same
+Channel after a transfer. The old path grants no access to a new Bot.
+
+Dex copies credentials, pairings, pending deliveries, files, receipts and
+approval state. Only the matching WeChat account and owner can use a saved
+cursor or context token. Unpaired runtime records stay in the protected
+snapshot. Protect the backup like the live database. Dex validates the copy
+before replacing the database. If the upgrade stops, restart Dex to retry
+or finish cleanup. Downgrade is disabled because it would remove revocation
+history.
 
 Direct replies use the original account and peer. Notifications use only
 the selected Main. An explicit destination must match one paired address.

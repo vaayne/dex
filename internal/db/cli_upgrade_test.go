@@ -141,6 +141,8 @@ rl.on("close", () => process.exit(0));
 		t.Fatal(err)
 	}
 	// When Dex opens the workspace, upgrades it, and opens it again.
+	// Release the fixture writer before startup replaces control.sqlite.
+	conn.SetMaxIdleConns(0)
 	cfg := app.Config{
 		DataDir:      dir,
 		Home:         t.TempDir(),
@@ -153,6 +155,7 @@ rl.on("close", () => process.exit(0));
 		if err != nil {
 			t.Fatal(err)
 		}
+		conn.SetMaxIdleConns(2)
 		call := func(session, method, path, body string) string {
 			t.Helper()
 			req := httptest.NewRequestWithContext(ctx, method, "/api/bots/default/sessions/"+session+"/"+path, strings.NewReader(body))
