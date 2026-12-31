@@ -1547,9 +1547,6 @@ func (a *Bots) stopSession(ctx context.Context, ref Ref, conversation harness.Co
 	// Evict after local queue/summary cleanup so a slow remote CloseSession
 	// cannot exhaust Stop's budget, and still clean up if an earlier step fails.
 	defer a.evictDexOARSession(bounded, ref)
-	if err := a.validateStopScope(bounded, ref, conversation); err != nil {
-		return err
-	}
 	if err := withdrawQueuedInputs(bounded, conversation); err != nil {
 		return err
 	}
@@ -1586,9 +1583,10 @@ func (a *Bots) waitStopOpening(ctx context.Context, botID string) error {
 }
 
 // validateStopScope rejects a scope that names a conversation owned by another Bot.
-func (a *Bots) validateStopScope(ctx context.Context, ref Ref, conversation harness.Conversation) error {
-	scope := map[durable.ConversationID]bool{conversation.ID(): true}
-	queue := []durable.ConversationID{conversation.ID()}
+func (a *Bots) validateStopScope(ctx context.Context, ref Ref) error {
+	root := durable.ConversationID(ref.ID)
+	scope := map[durable.ConversationID]bool{root: true}
+	queue := []durable.ConversationID{root}
 	for len(queue) > 0 {
 		id := queue[0]
 		queue = queue[1:]
@@ -1613,7 +1611,7 @@ func (a *Bots) validateStopScope(ctx context.Context, ref Ref, conversation harn
 			return err
 		}
 		if has && owner != ref.BotID {
-			return ErrNotFound
+			return fmt.Errorf("%w: conversation %d", errOwnerConflict, id)
 		}
 	}
 	return nil

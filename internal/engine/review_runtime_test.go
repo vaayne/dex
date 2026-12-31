@@ -334,6 +334,7 @@ func TestUserStopDoesNotAbortOtherBotInForeignScope(t *testing.T) {
 	command := fmt.Sprintf("touch %q; while [ ! -f %q ]; do sleep 0.05; done; echo done", started, gate)
 	coreSubmit(t, a, alpha, "running", command, "bash")
 	coreFile(t, started)
+	queued := coreSubmit(t, a, alpha, "queued", "queued work", "echo")
 	w, err := a.Watch(ctx, alpha)
 	if err != nil {
 		t.Fatal(err)
@@ -341,6 +342,24 @@ func TestUserStopDoesNotAbortOtherBotInForeignScope(t *testing.T) {
 	target := w.Snapshot.RunTarget
 	w.Close()
 	alphaTask, err := runTargetID(alpha, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	valid := coreCreate(t, a, "alpha", coreOptions("bash"))
+	validGate := filepath.Join(t.TempDir(), "valid-release")
+	validStarted := filepath.Join(t.TempDir(), "valid-started")
+	t.Cleanup(func() { _ = os.WriteFile(validGate, nil, 0o600) })
+	validCommand := fmt.Sprintf("touch %q; while [ ! -f %q ]; do sleep 0.05; done; echo done", validStarted, validGate)
+	coreSubmit(t, a, valid, "valid-running", validCommand, "bash")
+	coreFile(t, validStarted)
+	validQueued := coreSubmit(t, a, valid, "valid-queued", "queued valid work", "echo")
+	validWatch, err := a.Watch(ctx, valid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	validTarget := validWatch.Snapshot.RunTarget
+	validWatch.Close()
+	validTask, err := runTargetID(valid, validTarget)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,9 +405,13 @@ func TestUserStopDoesNotAbortOtherBotInForeignScope(t *testing.T) {
 	}
 	broken.Store(true)
 	b := coreEngine(t, config)
+	b.HoldScheduling()
+	if err := b.Recover(ctx, []Ref{valid}); err != nil {
+		t.Fatal(err)
+	}
 	beta := coreCreate(t, b, "beta", coreOptions("echo"))
-	if err := b.StopSession(ctx, alpha); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("StopSession with foreign child scope = %v, want ErrNotFound", err)
+	if err := b.StopSession(ctx, alpha); !errors.Is(err, errOwnerConflict) || errors.Is(err, ErrNotFound) {
+		t.Fatalf("StopSession with foreign child scope = %v, want ownership conflict", err)
 	}
 	for _, id := range []durable.TaskID{alphaTask, childTaskID} {
 		task, err := b.sharedHarness.GetTask(ctx, id)
@@ -396,7 +419,39 @@ func TestUserStopDoesNotAbortOtherBotInForeignScope(t *testing.T) {
 			t.Fatalf("task %d changed by rejected stop: task=%+v err=%v", id, task, err)
 		}
 	}
+	queuedID := durable.SubmissionID(queued.ID)
+	if rec, err := b.store.Submission(ctx, queuedID); err != nil || rec == nil || rec.Status != durable.SubmissionQueued {
+		t.Fatalf("queued input changed by rejected stop: rec=%+v err=%v", rec, err)
+	}
+	if err := b.StartScheduling(ctx); err != nil {
+		t.Fatal(err)
+	}
+	validTaskNow, err := b.sharedHarness.GetTask(ctx, validTask)
+	if err != nil || validTaskNow == nil || (!validTaskNow.AbortRequested && validTaskNow.State.Status != durable.TaskTerminal) {
+		t.Fatalf("existing valid recovery was cleared by rejected stop: task=%+v err=%v", validTaskNow, err)
+	}
+	validQueuedID := durable.SubmissionID(validQueued.ID)
+	if rec, err := b.store.Submission(ctx, validQueuedID); err != nil || rec == nil || rec.Status != durable.SubmissionUnanswered {
+		t.Fatalf("existing valid recovery did not withdraw queued input: rec=%+v err=%v", rec, err)
+	}
 	if got := coreWait(t, coreSubmit(t, b, beta, "after", "beta works", "echo")); got.Answer != "echo: beta works" {
 		t.Fatalf("beta after rejected stop = %+v", got)
+	}
+
+	broken.Store(false)
+	if _, err := b.History(ctx, alpha, 1<<60, 1); err != nil {
+		t.Fatalf("reopen alpha after rejected stop: %v", err)
+	}
+	for _, id := range []durable.TaskID{alphaTask, childTaskID} {
+		task, err := b.sharedHarness.GetTask(ctx, id)
+		if err != nil || task == nil || task.State.Status == durable.TaskTerminal || task.AbortRequested {
+			t.Fatalf("task %d changed after alpha reopened: task=%+v err=%v", id, task, err)
+		}
+	}
+	if rec, err := b.store.Submission(ctx, queuedID); err != nil || rec == nil || rec.Status != durable.SubmissionQueued {
+		t.Fatalf("queued input withdrawn after alpha reopened: rec=%+v err=%v", rec, err)
+	}
+	if got := coreWait(t, coreSubmit(t, b, beta, "after-open", "beta still works", "echo")); got.Answer != "echo: beta still works" {
+		t.Fatalf("beta after alpha reopened = %+v", got)
 	}
 }

@@ -283,7 +283,7 @@ func (h *harness) executeTask(harnessCtx, ctx context.Context, id durable.TaskID
 }
 
 // abortWithoutDependencies settles stored work when its resource scope cannot
-// load. A withdrawal must not block Bot deletion forever.
+// load, without waiting for that scope to become available.
 func (h *harness) abortWithoutDependencies(task durable.RawTask) error {
 	if err := h.abortOwnedChildren(task); err != nil {
 		return err

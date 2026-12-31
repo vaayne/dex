@@ -81,9 +81,16 @@ func (a *Bots) StopSession(ctx context.Context, ref Ref) error {
 	if !botIDPattern.MatchString(ref.BotID) || ref.ID <= 0 {
 		return fmt.Errorf("%w: cancellation reference", ErrInvalidInput)
 	}
-	if err := a.validateRef(ctx, ref); err != nil {
+	checkCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	if err := a.validateRef(checkCtx, ref); err != nil {
+		cancel()
 		return err
 	}
+	if err := a.validateStopScope(checkCtx, ref); err != nil {
+		cancel()
+		return err
+	}
+	cancel()
 	c, release, err := a.acquireStopConversation(ctx, ref, true)
 	if err != nil {
 		a.evictDexOARSession(ctx, ref)
