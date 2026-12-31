@@ -356,11 +356,12 @@ func TestSequentialToolsAcrossRestart(t *testing.T) {
 
 func TestDuplicateAndEmptyToolCallIDsRejectedZeroExecution(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-	defer cancel()
 
 	runCase := func(t *testing.T, sse string, abort bool) (int64, []string) {
 		t.Helper()
+		// Each independent case opens a fresh SQLite store and runs its own turn.
+		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+		defer cancel()
 		var runs atomic.Int64
 		var mu sync.Mutex
 		var seenVals []string

@@ -724,17 +724,18 @@ func TestUserStalledCLIInputWriteTimesOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	// When a steer request fills the pipe.
-	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
-	defer cancel()
+	// Fill the pipe without spending the write deadline constructing a multi-MiB request.
+	input := InputParams{Text: strings.Repeat("x", 256<<10)}
 	result := make(chan error, 1)
 	go func() {
-		result <- client.Call(ctx, "session.input", InputParams{Text: strings.Repeat("x", 2<<20)}, nil)
+		ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+		defer cancel()
+		result <- client.Call(ctx, "session.input", input, nil)
 	}()
 	// Then the caller can stop waiting without a reply.
 	select {
 	case err := <-result:
-		if !errors.Is(err, context.DeadlineExceeded) {
+		if !errors.Is(err, context.DeadlineExceeded) || !errors.Is(err, os.ErrDeadlineExceeded) {
 			t.Fatalf("write: %v", err)
 		}
 	case <-time.After(3 * time.Second):
