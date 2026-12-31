@@ -368,6 +368,9 @@ func (a *Bots) sessionRunnerID(ctx context.Context, ref Ref) (string, error) {
 	if ref.ID <= 0 || a.config.SessionRunner == nil {
 		return "", nil
 	}
+	if err := a.checkRef(ctx, ref); err != nil {
+		return "", err
+	}
 	id, err := a.config.SessionRunner(ctx, ref)
 	if err != nil {
 		return "", fmt.Errorf("read the environment of the session: %w", err)

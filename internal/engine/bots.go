@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -45,6 +46,55 @@ type botResources struct {
 	cli       cliCatalog
 	// plugins names the installed plugin extensions of the Bot.
 	plugins []string
+	deps    harness.Dependencies
+	media   harness.MediaResolver
+	// Watches subscribe to this Bot resource generation.
+	watchMu        sync.Mutex
+	watchesClosed  bool
+	watchSeq       uint64
+	watchCallbacks map[uint64]func()
+}
+
+// onClose registers a callback while this resource generation is current.
+// The returned stop reports whether it removed the callback before release.
+func (r *botResources) onClose(callback func()) func() bool {
+	r.watchMu.Lock()
+	if r.watchesClosed {
+		r.watchMu.Unlock()
+		callback()
+		return func() bool { return false }
+	}
+	if r.watchCallbacks == nil {
+		r.watchCallbacks = make(map[uint64]func())
+	}
+	r.watchSeq++
+	id := r.watchSeq
+	r.watchCallbacks[id] = callback
+	r.watchMu.Unlock()
+	return func() bool {
+		r.watchMu.Lock()
+		defer r.watchMu.Unlock()
+		if _, ok := r.watchCallbacks[id]; !ok {
+			return false
+		}
+		delete(r.watchCallbacks, id)
+		return true
+	}
+}
+
+func (r *botResources) closeWatches() {
+	r.watchMu.Lock()
+	if r.watchesClosed {
+		r.watchMu.Unlock()
+		return
+	}
+	r.watchesClosed = true
+	callbacks := r.watchCallbacks
+	r.watchCallbacks = nil
+	r.watchMu.Unlock()
+	for _, callback := range callbacks {
+		callback()
+	}
 }
 
 type activityRecord struct {
@@ -86,6 +136,16 @@ type Bots struct {
 	vault               *vault.Store
 	mu                  sync.Mutex
 	dexoarPool          *dexOARPool
+	sharedMu            sync.Mutex
+	store               durable.Storage
+	sharedHarness       harness.Harness
+	control             *sql.DB
+	controlOwned        bool
+	depsChanges         chan struct{}
+	ownersMu            sync.RWMutex
+	owners              map[durable.ConversationID]string
+	schedulingHeld      bool
+	sharedResumed       bool
 	resources           map[string]*botResources
 	deleted             map[string]struct{}
 	activity            map[Ref]*activityRecord
@@ -132,7 +192,7 @@ func New(config Config) (*Bots, error) {
 	if err != nil {
 		return nil, err
 	}
-	bots := &Bots{vault: config.Vault, Catalog: newCatalog(config.FakeModel, config.FakeInputSuffixes...), config: config, codeSandbox: codeSandbox, skillStores: map[string]*skillStore{}, memory: newMemoryRepo(filepath.Join(config.DataDir, "memory"), config.BaseEnv), env: newToolEnv(config.Home, config.BaseEnv, config.LoginEnv), resources: map[string]*botResources{}, deleted: map[string]struct{}{}, activity: map[Ref]*activityRecord{}, activityWatches: map[Ref]*childActivityWatch{}, usageCache: map[Ref]sessionUsageState{}, recovering: map[string]map[durable.ConversationID]bool{}, opening: map[string]*botOpening{}, busy: map[string]int{}, dirty: map[string]string{}, refused: map[string]string{}, reloadWake: make(chan struct{}, 1), serial: map[Ref]chan struct{}{}, closeDone: make(chan struct{})}
+	bots := &Bots{vault: config.Vault, Catalog: newCatalog(config.FakeModel, config.FakeInputSuffixes...), config: config, codeSandbox: codeSandbox, skillStores: map[string]*skillStore{}, memory: newMemoryRepo(filepath.Join(config.DataDir, "memory"), config.BaseEnv), env: newToolEnv(config.Home, config.BaseEnv, config.LoginEnv), resources: map[string]*botResources{}, deleted: map[string]struct{}{}, activity: map[Ref]*activityRecord{}, activityWatches: map[Ref]*childActivityWatch{}, usageCache: map[Ref]sessionUsageState{}, recovering: map[string]map[durable.ConversationID]bool{}, opening: map[string]*botOpening{}, owners: map[durable.ConversationID]string{}, depsChanges: make(chan struct{}, 1), busy: map[string]int{}, dirty: map[string]string{}, refused: map[string]string{}, reloadWake: make(chan struct{}, 1), serial: map[Ref]chan struct{}{}, closeDone: make(chan struct{})}
 	bots.memory.lookup = config.MemoryContext
 	bots.Catalog.hostEnv = bots.env
 	bots.Catalog.cliRunners = config.CLIRunners
@@ -292,7 +352,206 @@ func (a *Bots) Recover(ctx context.Context, refs []Ref, withdrawals ...RecoveryW
 	return nil
 }
 
-func (a *Bots) harness(ctx context.Context, botID string) (harness.Harness, error) {
+func (a *Bots) ensureShared(ctx context.Context) (durable.Storage, harness.Harness, error) {
+	a.sharedMu.Lock()
+	defer a.sharedMu.Unlock()
+	if a.store != nil && a.sharedHarness != nil {
+		return a.store, a.sharedHarness, nil
+	}
+	a.mu.Lock()
+	closed := a.closed
+	a.mu.Unlock()
+	if closed {
+		return nil, nil, ErrClosed
+	}
+	if err := os.MkdirAll(a.config.DataDir, 0o700); err != nil {
+		return nil, nil, err
+	}
+	path := filepath.Join(a.config.DataDir, "control.sqlite")
+	store, err := storage.Open(ctx, path, storage.Options{})
+	if err != nil {
+		return nil, nil, err
+	}
+	cleanup := func() {
+		_ = store.Close(context.WithoutCancel(ctx))
+	}
+	control := a.config.ControlDB
+	owned := false
+	if control == nil {
+		dsn := "file:" + path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)"
+		control, err = sql.Open("sqlite", dsn)
+		if err != nil {
+			cleanup()
+			return nil, nil, err
+		}
+		control.SetMaxOpenConns(1)
+		owned = true
+	}
+	if _, err = control.ExecContext(ctx, ownersDDL); err != nil {
+		if owned {
+			_ = control.Close()
+		}
+		cleanup()
+		return nil, nil, err
+	}
+	if _, err = control.ExecContext(ctx, ownersIndexDDL); err != nil {
+		if owned {
+			_ = control.Close()
+		}
+		cleanup()
+		return nil, nil, err
+	}
+	h, err := harness.OpenHarness(ctx, store, a.sharedHarnessOptions())
+	if err != nil {
+		if owned {
+			_ = control.Close()
+		}
+		cleanup()
+		return nil, nil, err
+	}
+	a.store, a.sharedHarness, a.control, a.controlOwned = store, h, control, owned
+	return store, h, nil
+}
+
+func (a *Bots) sharedHarnessOptions() harness.Options {
+	return harness.Options{
+		Resolve: a.resolveDependencies,
+		Changes: a.depsChanges,
+		Settings: func() *harness.Settings {
+			return &harness.Settings{
+				AfterFailedRun: durable.AfterFailedRunContinue,
+				SteeringMode:   durable.QueueAll,
+				FollowUpMode:   durable.QueueAll,
+				Progress:       durable.ProgressPolicy{PersistWithinMs: 10_000},
+			}
+		},
+		ModelSessionID: func(id durable.ConversationID) string {
+			botID, ok := a.cachedOwner(id)
+			if !ok {
+				return ""
+			}
+			return fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "dex:model-session:v1\x00%s\x00%d", botID, id)))
+		},
+		ResolveMedia: a.resolveMediaFor,
+		Env:          a.resolveEnvironment,
+		OnReport: func(report durable.Report) {
+			slog.Error("native execution", "type", report.Kind, "error", report.Error)
+		},
+	}
+}
+
+func (a *Bots) resolveDependencies(ctx context.Context, id durable.ConversationID) (harness.Dependencies, error) {
+	botID, err := a.owner(ctx, id)
+	if err != nil {
+		return harness.Dependencies{}, err
+	}
+	a.mu.Lock()
+	res := a.resources[botID]
+	held := a.schedulingHeld
+	a.mu.Unlock()
+	if res != nil {
+		return res.deps, nil
+	}
+	if !held {
+		a.startResourceOpen(ctx, botID)
+	}
+	return harness.Dependencies{}, harness.ErrDependencyUnavailable
+}
+
+func (a *Bots) resolveMediaFor(ctx context.Context, id durable.ConversationID, _ durable.TaskID, ref durable.ModelRef, op ai.Operation) (ai.ProviderConfig, bool) {
+	if id <= 0 {
+		return ai.ProviderConfig{}, false
+	}
+	botID, err := a.owner(ctx, id)
+	if err != nil {
+		return ai.ProviderConfig{}, false
+	}
+	a.mu.Lock()
+	res := a.resources[botID]
+	a.mu.Unlock()
+	if res == nil || res.media == nil {
+		return ai.ProviderConfig{}, false
+	}
+	return res.media(ctx, id, 0, ref, op)
+}
+
+func (a *Bots) resolveEnvironment(ctx context.Context, target harness.EnvTarget) (durableenv.ExecutionEnv, error) {
+	botID, err := a.owner(ctx, target.ConversationID)
+	if err != nil {
+		return nil, err
+	}
+	a.mu.Lock()
+	res := a.resources[botID]
+	h := a.sharedHarness
+	a.mu.Unlock()
+	if res == nil || res.envs == nil || h == nil {
+		return nil, harness.ErrDependencyUnavailable
+	}
+	agent, err := durable.Snapshot(ctx, h, harness.AgentDoc, target.ConversationID)
+	if err != nil || hasCLIExtension(agent) || storedEventExtension(agent) != "" {
+		return nil, err
+	}
+	s, err := res.envs.session(ctx, int64(target.ConversationID))
+	if err != nil {
+		return nil, err
+	}
+	cwd := ""
+	if target.Cwd != nil {
+		cwd = *target.Cwd
+	}
+	exec, err := s.executionEnv(ctx, cwd)
+	if err != nil {
+		return nil, err
+	}
+	return &sessionPromptEnv{ExecutionEnv: exec, files: s.Files, botID: botID, conversation: target.ConversationID}, nil
+}
+
+func harnessDependencyUnavailable() error { return harness.ErrDependencyUnavailable }
+
+func (a *Bots) notifyDependencies() {
+	select {
+	case a.depsChanges <- struct{}{}:
+	default:
+	}
+}
+
+func (a *Bots) harnessOpen() bool {
+	a.sharedMu.Lock()
+	defer a.sharedMu.Unlock()
+	return a.sharedHarness != nil
+}
+
+func (a *Bots) startResourceOpen(parent context.Context, botID string) {
+	a.mu.Lock()
+	if a.closed || a.paused || a.schedulingHeld || a.resources[botID] != nil || a.opening[botID] != nil {
+		a.mu.Unlock()
+		return
+	}
+	if _, deleted := a.deleted[botID]; deleted {
+		a.mu.Unlock()
+		return
+	}
+	// One caller leaving must not abort a shared Bot load; shutdown still cancels it.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), botOpenTimeout)
+	opening := &botOpening{done: make(chan struct{}), cancel: cancel}
+	a.opening[botID] = opening
+	a.trackLocked(botID)
+	a.mu.Unlock()
+	go func() {
+		defer a.end(botID)
+		err := a.openAndPublish(ctx, botID, opening, false)
+		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, ErrClosed) {
+			slog.Warn("open bot resources", "agent", botID, "err", err)
+		}
+	}()
+}
+
+func (a *Bots) ensureResources(ctx context.Context, botID string) error {
+	_, err := a.ensureResource(ctx, botID)
+	return err
+}
+
+func (a *Bots) ensureResource(ctx context.Context, botID string) (*botResources, error) {
 	if !botIDPattern.MatchString(botID) {
 		return nil, fmt.Errorf("%w: bot ID", ErrInvalidInput)
 	}
@@ -327,7 +586,7 @@ func (a *Bots) harness(ctx context.Context, botID string) (harness.Harness, erro
 		}
 		if resource := a.resources[botID]; resource != nil {
 			a.mu.Unlock()
-			return resource.harness, nil
+			return resource, nil
 		}
 		if a.paused {
 			a.mu.Unlock()
@@ -337,9 +596,21 @@ func (a *Bots) harness(ctx context.Context, botID string) (harness.Harness, erro
 		opening := &botOpening{done: make(chan struct{}), cancel: cancel}
 		a.opening[botID] = opening
 		a.mu.Unlock()
-		h, err := a.openAndPublish(openCtx, botID, opening, false)
-		return h, a.closedDuring(ctx, err)
+		if err := a.openAndPublish(openCtx, botID, opening, false); err != nil {
+			return nil, a.closedDuring(ctx, err)
+		}
 	}
+}
+
+func (a *Bots) harness(ctx context.Context, botID string) (harness.Harness, error) {
+	if err := a.ensureResources(ctx, botID); err != nil {
+		return nil, err
+	}
+	_, h, err := a.ensureShared(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return h, nil
 }
 
 // closedDuring reports ErrClosed when Close cancelled an open that the caller's own context still
@@ -357,31 +628,35 @@ func (a *Bots) closedDuring(ctx context.Context, err error) error {
 	return err
 }
 
-// The opening slot owns the target until recovery finishes and Resume is safe.
-func (a *Bots) openAndPublish(ctx context.Context, botID string, opening *botOpening, reload bool) (_ harness.Harness, resultErr error) {
+// The opening slot owns the target until recovery finishes and publication is safe.
+func (a *Bots) openAndPublish(ctx context.Context, botID string, opening *botOpening, reload bool) (resultErr error) {
 	defer a.finishOpening(botID, opening)
 	defer warnSlow(Ref{BotID: botID}, "open").Stop()
-	resource, err := a.open(ctx, botID, reload)
+	store, h, err := a.ensureShared(ctx)
 	if err != nil {
-		return nil, err
+		return err
+	}
+	resource, err := a.open(ctx, botID, reload, store, h)
+	if err != nil {
+		return err
 	}
 	defer func() {
 		if resultErr != nil {
 			cleanup := context.WithoutCancel(ctx)
-			resultErr = errors.Join(resultErr, resource.harness.Close(cleanup), resource.closeExtras(cleanup))
+			resultErr = errors.Join(resultErr, resource.closeExtras(cleanup))
 		}
 	}()
 	a.mu.Lock()
 	withdrawals := a.recoveryWithdrawals[botID]
 	a.mu.Unlock()
 	for _, w := range withdrawals {
-		conversation, err := resource.harness.Conversation(ctx, durable.ConversationID(w.Ref.ID))
+		conversation, err := h.Conversation(ctx, durable.ConversationID(w.Ref.ID))
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if conversation != nil {
-			if _, err := withdrawNative(ctx, resource.harness, conversation, w.RequestID); err != nil {
-				return nil, err
+			if _, err := withdrawNative(ctx, h, conversation, w.RequestID); err != nil {
+				return err
 			}
 		}
 	}
@@ -390,11 +665,11 @@ func (a *Bots) openAndPublish(ctx context.Context, botID string, opening *botOpe
 		a.mu.Lock()
 		if a.closed {
 			a.mu.Unlock()
-			return nil, ErrClosed
+			return ErrClosed
 		}
 		if err := ctx.Err(); err != nil {
 			a.mu.Unlock()
-			return nil, err
+			return err
 		}
 		pending := map[durable.ConversationID]bool{}
 		for id := range a.recovering[botID] {
@@ -406,23 +681,30 @@ func (a *Bots) openAndPublish(ctx context.Context, botID string, opening *botOpe
 			delete(a.recovering, botID)
 			delete(a.recoveryWithdrawals, botID)
 			a.resources[botID] = resource
-			resource.harness.Resume()
+			held := a.schedulingHeld
+			if !held {
+				a.sharedResumed = true
+			}
 			a.mu.Unlock()
-			// A machine can reconnect before the cold Harness is visible to OnOnline.
+			a.notifyDependencies()
+			if !held {
+				h.Resume()
+			}
+			// A machine can reconnect before the cold resources are visible to OnOnline.
 			if !reload && resource.envs != nil && resource.envs.restoreDefault {
 				a.MarkRestorable(ctx, botID)
 			}
-			return resource.harness, nil
+			return nil
 		}
 		a.mu.Unlock()
-		if err := isolateConversations(ctx, resource.harness, pending); err != nil {
-			return nil, err
+		if err := isolateConversations(ctx, h, pending); err != nil {
+			return err
 		}
 		maps.Copy(isolated, pending)
 	}
 }
 
-func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResources, resultErr error) {
+func (a *Bots) open(ctx context.Context, botID string, reload bool, store durable.Storage, shared harness.Harness) (_ *botResources, resultErr error) {
 	if err := a.Catalog.discoveryReady(); err != nil {
 		return nil, err
 	}
@@ -436,7 +718,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 		}
 	}
 	dir := filepath.Join(a.config.DataDir, "agents", botID)
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
 	if err := a.memory.Open(ctx); err != nil {
@@ -444,7 +726,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 	}
 	var execHandle runner.Handle
 	var ownErr error
-	// Reload refreshes the default workspace. A cold Harness leaves that work to its Sessions.
+	// Reload refreshes the default workspace. A cold scope leaves that work to its Sessions.
 	if reload {
 		slow := warnSlow(Ref{BotID: botID}, "reload_runner")
 		execHandle, ownErr = a.config.ExecEnv.Open(ctx, botID, "")
@@ -480,7 +762,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 		return envs.session(ctx, int64(id))
 	}
 	files.sessionPrompts = true
-	// MCP tools are shared by all Sessions. Register them before recovery can resume.
+	// MCP tools belong to this Bot's scope. Register them before recovery can resume.
 	loaded, err := files.Load(ctx)
 	if err != nil {
 		return nil, err
@@ -500,7 +782,17 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 		cliTools.tools[tool] = cliMCPTool{native: tool}
 	}
 	media, images, resolveMedia := a.mediaTools(ctx, botID, cliTools, a.config.ResolveToolModel, a.config.ToolProvider)
-	decisions, classify, providers := a.decisionTools(ctx, botID, cliTools, a.config.ResolveToolModel, a.config.ToolProvider)
+	decisionsExt, classify, providers := a.decisionTools(ctx, botID, cliTools, a.config.ResolveToolModel, a.config.ToolProvider)
+	decisionMap := make(map[string]ai.ProviderConfig, len(providers))
+	for _, p := range providers {
+		if p.ID == "" {
+			return nil, errors.New("decision providers require unique nonempty instance IDs")
+		}
+		if _, exists := decisionMap[p.ID]; exists {
+			return nil, errors.New("decision providers require unique nonempty instance IDs")
+		}
+		decisionMap[p.ID] = p
+	}
 	code := codemode.CreateExtension(codemode.ToolOptions{Sandbox: a.codeSandbox, Classify: classify, GenerateImages: images})
 	code.Tools[0].Description = "Run JavaScript that calls other tools. Supply a raw async function body. No Node, filesystem, network or timers. Use await searchTools(query), await describeTool(name), then return await tools.name(args). Catch errors and check object results for failures. Pending calls cancel on exit. Use text(value), image(dataUrl), store(key,value), load(key). Use tool_search and call tools directly for Owner approval or to end a turn."
 	coding := codingTools(session, a.config.BashTimeout, loaded.Vault)
@@ -521,8 +813,8 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 	if media != nil {
 		builtins = append(builtins, media)
 	}
-	if decisions != nil {
-		builtins = append(builtins, decisions)
+	if decisionsExt != nil {
+		builtins = append(builtins, decisionsExt)
 	}
 	var app ExtensionSet
 	if a.config.Extensions != nil {
@@ -547,15 +839,6 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 		}
 		return nil, errors.New("legacy state.sqlite requires startup migration")
 	}
-	store, err := storage.Open(ctx, filepath.Join(a.config.DataDir, "control.sqlite"), storage.Options{BotID: botID})
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		if resultErr != nil {
-			resultErr = errors.Join(resultErr, store.Close(context.WithoutCancel(ctx)))
-		}
-	}()
 	builtins = append(builtins, automationReportPrompt(store))
 	app.Optional = append(slices.Clone(app.Optional), a.cliExtension(botID, store))
 	extensions, plugins, err := app.install(registry, builtins)
@@ -566,49 +849,20 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 		return nil, err
 	}
 	cli := cliCatalog{tools: cliTools, defaults: extensions, registry: registry.Snapshot()}
-	h, err := harness.OpenHarness(ctx, store, harness.Options{
-		Models: a.modelsFor(botID, store), Registry: registry,
-		DecisionProviders: providers, ResolveMedia: resolveMedia,
-		ModelSessionID: func(id durable.ConversationID) string {
-			// Conversation IDs are local to each bot's SQLite database.
-			return fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "dex:model-session:v1\x00%s\x00%d", botID, id)))
-		},
-		Settings: func() *harness.Settings {
-			return &harness.Settings{
-				Extensions:     extensions,
-				AfterFailedRun: durable.AfterFailedRunContinue,
-				SteeringMode:   durable.QueueAll,
-				FollowUpMode:   durable.QueueAll,
-				Progress:       durable.ProgressPolicy{PersistWithinMs: 10_000},
-			}
-		},
-		Env: func(envCtx context.Context, target harness.EnvTarget) (durableenv.ExecutionEnv, error) {
-			agent, err := durable.Snapshot(envCtx, target.Read, harness.AgentDoc, target.ConversationID)
-			if err != nil || hasCLIExtension(agent) || storedEventExtension(agent) != "" {
-				return nil, err
-			}
-			s, err := envs.session(envCtx, int64(target.ConversationID))
-			if err != nil {
-				return nil, err
-			}
-			cwd := ""
-			if target.Cwd != nil {
-				cwd = *target.Cwd
-			}
-			exec, err := s.executionEnv(envCtx, cwd)
-			if err != nil {
-				return nil, err
-			}
-			return &sessionPromptEnv{ExecutionEnv: exec, files: s.Files, botID: botID, conversation: target.ConversationID}, nil
-		},
-		OnReport: func(report durable.Report) {
-			slog.Error("bot execution", "agent", botID, "type", report.Kind, "error", report.Error)
-		},
-	})
-	if err != nil {
-		return nil, err
+	settings := &harness.Settings{
+		Extensions:     extensions,
+		AfterFailedRun: durable.AfterFailedRunContinue,
+		SteeringMode:   durable.QueueAll,
+		FollowUpMode:   durable.QueueAll,
+		Progress:       durable.ProgressPolicy{PersistWithinMs: 10_000},
 	}
-	return &botResources{harness: h, store: store, loaded: loaded, execStamp: execStamp, envs: envs, cli: cli, plugins: plugins}, nil
+	deps := harness.Dependencies{
+		Models:    a.modelsFor(botID, store),
+		Registry:  cli.registry,
+		Settings:  settings,
+		Decisions: decisionMap,
+	}
+	return &botResources{harness: shared, store: store, loaded: loaded, execStamp: execStamp, envs: envs, cli: cli, plugins: plugins, deps: deps, media: resolveMedia}, nil
 }
 
 // Withdrawal and abort marks commit before the paused Harness can run saved work.
@@ -637,21 +891,30 @@ func isolateConversations(ctx context.Context, h harness.Harness, isolated map[d
 }
 
 func (a *Bots) conversation(ctx context.Context, ref Ref) (harness.Conversation, error) {
-	if ref.ID <= 0 {
-		return nil, fmt.Errorf("%w: conversation ID", ErrInvalidInput)
+	conversation, _, err := a.conversationResource(ctx, ref)
+	return conversation, err
+}
+
+func (a *Bots) conversationResource(ctx context.Context, ref Ref) (harness.Conversation, *botResources, error) {
+	if err := a.checkRef(ctx, ref); err != nil {
+		return nil, nil, err
 	}
-	h, err := a.harness(ctx, ref.BotID)
+	resource, err := a.ensureResource(ctx, ref.BotID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	_, h, err := a.ensureShared(ctx)
+	if err != nil {
+		return nil, nil, err
 	}
 	conversation, err := h.Conversation(ctx, durable.ConversationID(ref.ID))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if conversation == nil {
-		return nil, ErrNotFound
+		return nil, nil, ErrNotFound
 	}
-	return conversation, nil
+	return conversation, resource, nil
 }
 
 func botChange(options Options) harness.AgentChange {
@@ -701,6 +964,9 @@ func (a *Bots) Create(ctx context.Context, botID string, options Options) (Ref, 
 	change := botChange(options)
 	conversation, err := h.CreateConversation(ctx, harness.ConversationCreateOptions{Ownership: durable.ConversationOwnership{Kind: durable.ConversationOwnerless}, Agent: &change})
 	if err != nil {
+		return Ref{}, err
+	}
+	if err := a.bindOwner(ctx, conversation.ID(), botID); err != nil {
 		return Ref{}, err
 	}
 	return Ref{BotID: botID, ID: int64(conversation.ID())}, nil
@@ -781,6 +1047,9 @@ func (a *Bots) Fork(ctx context.Context, ref Ref, entryID int64, before bool, mo
 	}
 	copied, err := conversation.Fork(ctx, at, harness.ConversationCreateOptions{Ownership: durable.ConversationOwnership{Kind: durable.ConversationOwnerless}})
 	if err != nil {
+		return Ref{}, false, err
+	}
+	if err := a.bindOwner(ctx, copied.ID(), ref.BotID); err != nil {
 		return Ref{}, false, err
 	}
 	if m.Text != "" {
@@ -995,7 +1264,7 @@ func (a *Bots) Compact(ctx context.Context, ref Ref, instructions, requestID str
 		id, err = conversation.Compact(ctx, &harness.CompactionInput{Reason: durable.CompactionManual, Instructions: keep})
 	} else {
 		var admission compactAdmission
-		admission, err = compactOnce(ctx, conversation, durable.ConversationID(ref.ID), requestID, instructions, input.BeforeAdmission)
+		admission, err = compactOnce(ctx, conversation, ref.BotID, durable.ConversationID(ref.ID), requestID, instructions, input.BeforeAdmission)
 		id = admission.id
 		if err == nil && !admission.created {
 			return nil
@@ -1210,6 +1479,9 @@ func withdrawQueuedInputs(ctx context.Context, conversation harness.Conversation
 }
 
 func (a *Bots) Quiesce(ctx context.Context) error {
+	if _, _, err := a.ensureShared(ctx); err != nil {
+		return err
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.closed {
@@ -1231,12 +1503,10 @@ func (a *Bots) idleLocked(ctx context.Context) error {
 	if len(a.busy) > 0 {
 		return ErrBusy
 	}
-	for _, resource := range a.resources {
-		state, err := resource.harness.Inspect(ctx)
-		if err != nil {
+	if a.sharedResumed || len(a.resources) > 0 {
+		if busy, err := a.nativeBusy(ctx, nil); err != nil {
 			return err
-		}
-		if len(state.Tasks) > 0 || len(state.Submissions) > 0 {
+		} else if busy {
 			return ErrBusy
 		}
 	}
@@ -1251,16 +1521,74 @@ func (a *Bots) botIdleLocked(ctx context.Context, botID string) error {
 	if a.opening[botID] != nil || a.busy[botID] > 0 {
 		return ErrBusy
 	}
-	if resource := a.resources[botID]; resource != nil {
-		state, err := resource.harness.Inspect(ctx)
-		if err != nil {
+	if a.sharedResumed || a.resources[botID] != nil {
+		if busy, err := a.nativeBusy(ctx, &botID); err != nil {
 			return err
-		}
-		if len(state.Tasks) > 0 || len(state.Submissions) > 0 {
+		} else if busy {
 			return ErrBusy
 		}
 	}
 	return ctx.Err()
+}
+
+// HoldScheduling keeps the shared Harness paused while startup registers recovery.
+func (a *Bots) HoldScheduling() {
+	a.mu.Lock()
+	a.schedulingHeld = true
+	a.mu.Unlock()
+}
+
+// StartScheduling applies all startup withdrawals and isolation before the one
+// shared Harness can run persisted work.
+func (a *Bots) StartScheduling(ctx context.Context) error {
+	_, h, err := a.ensureShared(ctx)
+	if err != nil {
+		return err
+	}
+	a.mu.Lock()
+	if a.closed {
+		a.mu.Unlock()
+		return ErrClosed
+	}
+	withdrawals := map[string][]RecoveryWithdrawal{}
+	for bot, list := range a.recoveryWithdrawals {
+		withdrawals[bot] = append([]RecoveryWithdrawal(nil), list...)
+	}
+	pending := map[durable.ConversationID]bool{}
+	for _, list := range a.recovering {
+		for id := range list {
+			pending[id] = true
+		}
+	}
+	a.mu.Unlock()
+	for _, list := range withdrawals {
+		for _, w := range list {
+			conversation, err := h.Conversation(ctx, durable.ConversationID(w.Ref.ID))
+			if err != nil {
+				return err
+			}
+			if conversation == nil {
+				continue
+			}
+			if _, err := withdrawNative(ctx, h, conversation, w.RequestID); err != nil {
+				return err
+			}
+		}
+	}
+	if len(pending) > 0 {
+		if err := isolateConversations(ctx, h, pending); err != nil {
+			return err
+		}
+	}
+	a.mu.Lock()
+	a.recovering = map[string]map[durable.ConversationID]bool{}
+	a.recoveryWithdrawals = nil
+	a.schedulingHeld = false
+	a.sharedResumed = true
+	a.mu.Unlock()
+	a.notifyDependencies()
+	h.Resume()
+	return nil
 }
 
 func (a *Bots) Resume() {
@@ -1299,8 +1627,16 @@ func (a *Bots) close(ctx context.Context) {
 	a.mu.Lock()
 	resources := maps.Clone(a.resources)
 	a.mu.Unlock()
-	for _, resource := range resources {
-		errs = append(errs, resource.harness.Close(ctx))
+	a.sharedMu.Lock()
+	h := a.sharedHarness
+	control := a.control
+	owned := a.controlOwned
+	a.sharedMu.Unlock()
+	if h != nil {
+		errs = append(errs, h.Close(ctx))
+	}
+	if owned && control != nil {
+		errs = append(errs, control.Close())
 	}
 	a.settlements.Wait()
 	a.Catalog.work.Wait()
@@ -1537,6 +1873,9 @@ func (a *Bots) reload(ctx context.Context, botID string, automatic bool) (result
 	if !botIDPattern.MatchString(botID) {
 		return ErrInvalidInput
 	}
+	if _, _, err := a.ensureShared(ctx); err != nil {
+		return err
+	}
 	a.mu.Lock()
 	if a.closed {
 		a.mu.Unlock()
@@ -1621,13 +1960,13 @@ func (a *Bots) reload(ctx context.Context, botID string, automatic bool) (result
 		// Keep exclusive ownership until the old writer has stopped.
 		cleanup := context.WithoutCancel(openCtx)
 		a.evictDexOARBot(cleanup, botID)
-		if err := errors.Join(old.harness.Close(cleanup), old.closeExtras(cleanup)); err != nil {
+		if err := old.closeExtras(cleanup); err != nil {
 			a.finishOpening(botID, opening)
 			return err
 		}
 	}
 	slow.Stop()
-	_, err := a.openAndPublish(openCtx, botID, opening, true)
+	err := a.openAndPublish(openCtx, botID, opening, true)
 	return a.closedDuring(ctx, err)
 }
 
@@ -1644,6 +1983,9 @@ func (a *Bots) finishOpening(botID string, opening *botOpening) {
 func (a *Bots) CloseBot(ctx context.Context, botID string) error {
 	if !botIDPattern.MatchString(botID) {
 		return ErrInvalidInput
+	}
+	if _, _, err := a.ensureShared(ctx); err != nil {
+		return err
 	}
 	a.mu.Lock()
 	if a.closed {
@@ -1673,14 +2015,10 @@ func (a *Bots) CloseBot(ctx context.Context, botID string) error {
 		closing.cancel()
 	}()
 
-	if res != nil {
-		state, err := res.harness.Inspect(ctx)
-		if err != nil {
-			return err
-		}
-		if len(state.Tasks) > 0 || len(state.Submissions) > 0 {
-			return ErrBusy
-		}
+	if busy, err := a.nativeBusy(ctx, &botID); err != nil {
+		return err
+	} else if busy {
+		return ErrBusy
 	}
 	a.mu.Lock()
 	delete(a.resources, botID)
@@ -1692,7 +2030,7 @@ func (a *Bots) CloseBot(ctx context.Context, botID string) error {
 	if res != nil {
 		cleanupCtx := context.WithoutCancel(ctx)
 		a.evictDexOARBot(cleanupCtx, botID)
-		if err := errors.Join(res.harness.Close(cleanupCtx), res.closeExtras(cleanupCtx)); err != nil {
+		if err := res.closeExtras(cleanupCtx); err != nil {
 			return err
 		}
 	}
@@ -1743,14 +2081,16 @@ func (a *Bots) Health(ctx context.Context) error {
 	if a.closed {
 		return ErrClosed
 	}
-	for id, resource := range a.resources {
+	a.sharedMu.Lock()
+	h := a.sharedHarness
+	a.sharedMu.Unlock()
+	if h != nil {
 		select {
-		case <-resource.harness.Closed():
-			end := resource.harness.End()
-			if end.Error != nil {
-				return fmt.Errorf("bot %s: %w", id, end.Error)
+		case <-h.Closed():
+			if end := h.End(); end.Error != nil {
+				return fmt.Errorf("native execution: %w", end.Error)
 			}
-			return fmt.Errorf("bot %s: %w", id, ErrClosed)
+			return ErrClosed
 		default:
 		}
 	}
@@ -1758,6 +2098,7 @@ func (a *Bots) Health(ctx context.Context) error {
 }
 
 func (r *botResources) closeExtras(ctx context.Context) error {
+	r.closeWatches()
 	var errs []error
 	if r.loaded != nil {
 		errs = append(errs, r.loaded.Close(ctx))

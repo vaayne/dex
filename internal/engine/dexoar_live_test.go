@@ -179,7 +179,7 @@ rl.on("close", () => process.exit(0));
 		t.Fatal(err)
 	}
 	b.Command, b.Runtime = "dex-oar", "demo"
-	ref := Ref{BotID: "bot", ID: 1}
+	ref := coreCreate(t, a, "bot", Options{CLI: true, Model: ModelRef{Provider: p.ID, ModelID: "m1"}})
 	hooks := fixtureCLIHooks(&b)
 
 	runTurn := func(ctx context.Context, model, effort, text string, stream CLIStream) (string, string) {
@@ -433,8 +433,10 @@ rl.on("close", () => process.exit(0));
 	b.Command = "dex-oar"
 
 	// Unsupported runtime is rejected before any session.open or session.compact RPC.
+	refWarm := coreCreate(t, a, "bot", Options{CLI: true, Model: ModelRef{Provider: pSupported.ID, ModelID: "m"}})
+	refCold := coreCreate(t, a, "bot", Options{CLI: true, Model: ModelRef{Provider: pSupported.ID, ModelID: "m"}})
 	b.Runtime, b.ExternalID = "unsupported", "sess-u"
-	if _, err := a.CompactDexOAR(t.Context(), Ref{BotID: "bot", ID: 10}, b, pUnsupported.ID); !errors.Is(err, ErrDexOARUnsupportedControl) {
+	if _, err := a.CompactDexOAR(t.Context(), refWarm, b, pUnsupported.ID); !errors.Is(err, ErrDexOARUnsupportedControl) {
 		t.Fatalf("unsupported compact err = %v, want ErrDexOARUnsupportedControl", err)
 	}
 	if s := readStats(); s.Opens != 0 || len(s.Compacts) != 0 {
@@ -443,10 +445,9 @@ rl.on("close", () => process.exit(0));
 
 	// Open a warm session via a completed turn, then compact on the warm handle.
 	b.Runtime, b.ExternalID = "supported", ""
-	ref := Ref{BotID: "bot", ID: 2}
 	ans, fail := a.PromptCLI(t.Context(), b, CLIPrompt{
 		Request: CLIRequest{
-			Ref:       ref,
+			Ref:       refWarm,
 			Target:    &CLITarget{Model: ModelRef{Provider: pSupported.ID, ModelID: "m"}},
 			EntryKind: "dex.user",
 			Text:      "hi",
@@ -456,7 +457,7 @@ rl.on("close", () => process.exit(0));
 		t.Fatalf("setup turn: ans=%q fail=%q ext=%q", ans, fail, b.ExternalID)
 	}
 
-	out, err := a.CompactDexOAR(t.Context(), ref, b, pSupported.ID)
+	out, err := a.CompactDexOAR(t.Context(), refWarm, b, pSupported.ID)
 	if err != nil || out.Kind != "completed" {
 		t.Fatalf("warm compact = (%+v, %v)", out, err)
 	}
@@ -467,13 +468,246 @@ rl.on("close", () => process.exit(0));
 	// Cold compact resumes in a temporary handle and closes it.
 	bCold := b
 	bCold.ExternalID = "cold-sess-99"
-	out, err = a.CompactDexOAR(t.Context(), Ref{BotID: "bot", ID: 99}, bCold, pSupported.ID)
+	out, err = a.CompactDexOAR(t.Context(), refCold, bCold, pSupported.ID)
 	if err != nil || out.Kind != "completed" {
 		t.Fatalf("cold compact = (%+v, %v)", out, err)
 	}
 	if s := readStats(); s.Opens != 2 || len(s.Compacts) != 2 || s.Closes != 1 {
 		t.Fatalf("after cold compact stats=%+v", s)
 	}
+}
+
+func TestUserDexOARForeignRefRejectedBeforeExternalWork(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	statsFile := filepath.Join(dir, "foreign-ref-stats.json")
+	script := filepath.Join(dir, "foreign-ref-helper.mjs")
+	src := `
+import fs from "node:fs";
+import readline from "node:readline";
+const statsFile = process.env.STATS_FILE;
+const stats = { opens: 0, inputs: 0, compacts: [], closes: 0 };
+const save = () => fs.writeFileSync(statsFile, JSON.stringify(stats));
+save();
+let lastSessionId = "foreign-sess-1";
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+const send = (obj) => process.stdout.write(JSON.stringify(obj) + "\n");
+rl.on("line", (line) => {
+  const req = JSON.parse(line);
+  const p = req.params ?? {};
+  switch (req.method) {
+    case "runtime.installation":
+      if (p.runtimeId === "unsupported") {
+        send({
+          jsonrpc: "2.0",
+          id: req.id,
+          result: [{
+            runtimeId: p.runtimeId,
+            installation: { kind: "available", version: "1.0" },
+            capabilities: { manualCompaction: { kind: "unsupported", reason: "not supported" } },
+          }],
+        });
+      } else {
+        send({
+          jsonrpc: "2.0",
+          id: req.id,
+          result: [{
+            runtimeId: p.runtimeId,
+            installation: { kind: "available", version: "1.0" },
+            capabilities: { manualCompaction: { kind: "supported", activeTurn: "reject" } },
+          }],
+        });
+      }
+      break;
+    case "session.open":
+      stats.opens++;
+      save();
+      lastSessionId = p.resume || "foreign-sess-1";
+      send({
+        jsonrpc: "2.0",
+        id: req.id,
+        result: {
+          handleId: p.handleId,
+          sessionId: lastSessionId,
+          runtimeId: p.runtimeId,
+          capabilities: {
+            session: { queue: { durable: false } },
+            methods: { compact: p.runtimeId === "supported" },
+          },
+        },
+      });
+      break;
+    case "session.input":
+      stats.inputs++;
+      save();
+      send({ jsonrpc: "2.0", id: req.id, result: { kind: "accepted", seq: 1 } });
+      send({ jsonrpc: "2.0", method: "session.event", params: { handleId: p.handleId, sessionId: lastSessionId, event: { kind: "text_delta", text: "ready" } } });
+      send({ jsonrpc: "2.0", method: "session.event", params: { handleId: p.handleId, sessionId: lastSessionId, event: { kind: "turn_ended", outcome: { kind: "completed" } } } });
+      break;
+    case "session.compact":
+      stats.compacts.push(p.handleId);
+      save();
+      send({ jsonrpc: "2.0", id: req.id, result: { kind: "completed" } });
+      break;
+    case "session.close":
+      stats.closes++;
+      save();
+      send({ jsonrpc: "2.0", id: req.id, result: { ok: true } });
+      break;
+  }
+});
+rl.on("close", () => process.exit(0));
+`
+	if err := os.WriteFile(script, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	readStats := func() (s struct {
+		Opens    int      `json:"opens"`
+		Inputs   int      `json:"inputs"`
+		Compacts []string `json:"compacts"`
+		Closes   int      `json:"closes"`
+	}) {
+		t.Helper()
+		raw, err := os.ReadFile(statsFile)
+		if errors.Is(err, os.ErrNotExist) {
+			return s
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(raw, &s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+
+	a := coreEngine(t, Config{CLITimeout: 15 * time.Second, BaseEnv: map[string]string{"PATH": os.Getenv("PATH")}})
+	a.Catalog.SetDexOARConfig(dexoar.Config{
+		ScriptPath: script,
+		Env:        []string{"PATH=" + os.Getenv("PATH"), "STATS_FILE=" + statsFile},
+	})
+	p := ProviderSettings{ID: "dexoar-foreign-live", API: "oar", Command: "dex-oar", Args: "supported", Models: []string{"m"}}
+	pUnsupported := ProviderSettings{ID: "dexoar-foreign-unsup", API: "oar", Command: "dex-oar", Args: "unsupported", Models: []string{"m"}}
+	op, err := a.Catalog.ConfigureAsync(t.Context(), []ProviderSettings{p, pUnsupported})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if failures, err := op.Wait(t.Context()); err != nil || len(failures) > 0 {
+		t.Fatalf("configure failures=%+v err=%v", failures, err)
+	}
+
+	b, err := a.pinCLI(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.Command, b.Runtime = "dex-oar", "supported"
+	target := &CLITarget{Model: ModelRef{Provider: p.ID, ModelID: "m"}}
+	alphaRef := coreCreate(t, a, "alpha", Options{CLI: true, Model: target.Model})
+	betaRef := coreCreate(t, a, "beta", Options{CLI: true, Model: target.Model})
+
+	t.Run("PromptCLI", func(t *testing.T) {
+		const wantFailure = "The session is not available for this Bot."
+		badBinding := b
+		badBinding.Cwd = filepath.Join(t.TempDir(), "missing-cwd")
+		foreignRefs := []Ref{
+			{BotID: "beta", ID: alphaRef.ID},
+			{BotID: "alpha", ID: betaRef.ID},
+			{BotID: "alpha", ID: -5},
+			{BotID: "alpha", ID: 1 << 40},
+		}
+		before := readStats()
+		loadCalls, revoked := 0, 0
+		for _, ref := range foreignRefs {
+			hooks := fixtureCLIHooks(&badBinding)
+			prevRevoke := hooks.Revoke
+			hooks.Revoke = func() {
+				revoked++
+				if prevRevoke != nil {
+					prevRevoke()
+				}
+			}
+			ans, failure := a.PromptCLI(t.Context(), badBinding, CLIPrompt{
+				Request: CLIRequest{Ref: ref, Target: target, EntryKind: "dex.user", Text: "hi"},
+				LoadHistory: func(context.Context) (CLIHistory, error) {
+					loadCalls++
+					return CLIHistory{}, nil
+				},
+			}, CLIStream{}, hooks)
+			if ans != "" || failure != wantFailure {
+				t.Errorf("PromptCLI(%+v) = (%q, %q), want (\"\", %q)", ref, ans, failure, wantFailure)
+			}
+		}
+		if revoked != len(foreignRefs) {
+			t.Errorf("Revoke calls = %d, want %d", revoked, len(foreignRefs))
+		}
+		if loadCalls != 0 {
+			t.Errorf("LoadHistory called %d times on rejected refs", loadCalls)
+		}
+		if after := readStats(); after.Opens != before.Opens || after.Inputs != before.Inputs {
+			t.Errorf("PromptCLI rejected refs started external work: before=%+v after=%+v", before, after)
+		}
+	})
+
+	t.Run("CompactDexOAR", func(t *testing.T) {
+		bUnsup := b
+		bUnsup.Runtime, bUnsup.ExternalID = "unsupported", "unsup-external"
+		bCold := b
+		bCold.ExternalID = "beta-cold-external-secret"
+		cases := []struct {
+			ref      Ref
+			binding  CLIBinding
+			provider string
+			wantErr  error
+		}{
+			{Ref{BotID: "alpha", ID: betaRef.ID}, bUnsup, pUnsupported.ID, ErrNotFound},
+			{Ref{BotID: "beta", ID: alphaRef.ID}, bCold, p.ID, ErrNotFound},
+			{Ref{BotID: "alpha", ID: -9}, bCold, p.ID, ErrInvalidInput},
+			{Ref{BotID: "alpha", ID: 1 << 40}, bCold, p.ID, ErrNotFound},
+		}
+		before := readStats()
+		for _, tc := range cases {
+			_, err := a.CompactDexOAR(t.Context(), tc.ref, tc.binding, tc.provider)
+			if !errors.Is(err, tc.wantErr) {
+				t.Errorf("CompactDexOAR(%+v) err = %v, want %v", tc.ref, err, tc.wantErr)
+			}
+			if err != nil && strings.Contains(err.Error(), bCold.ExternalID) {
+				t.Errorf("CompactDexOAR(%+v) error leaked external session ID: %v", tc.ref, err)
+			}
+		}
+		if after := readStats(); after.Opens != before.Opens || len(after.Compacts) != len(before.Compacts) {
+			t.Errorf("CompactDexOAR rejected refs started external sessions: before=%+v after=%+v", before, after)
+		}
+	})
+
+	t.Run("LegalPaths", func(t *testing.T) {
+		// Zero ID remains valid for unassociated CLI prompts.
+		ans, failure := a.PromptCLI(t.Context(), b, CLIPrompt{
+			Request: CLIRequest{Ref: Ref{BotID: "alpha", ID: 0}, Target: target, EntryKind: "dex.user", Text: "hi"},
+		}, CLIStream{}, fixtureCLIHooks(&b))
+		if failure != "" || ans != "ready" {
+			t.Fatalf("zero-ID PromptCLI = (%q, %q), want (\"ready\", \"\")", ans, failure)
+		}
+
+		// Zero ID remains valid for cold compact of an unlinked execution (session/run_actions.go).
+		bZeroCold := b
+		bZeroCold.ExternalID = "zero-id-cold-session"
+		out, err := a.CompactDexOAR(t.Context(), Ref{BotID: "alpha", ID: 0}, bZeroCold, p.ID)
+		if err != nil || out.Kind != "completed" {
+			t.Fatalf("zero-ID cold CompactDexOAR = (%+v, %v)", out, err)
+		}
+
+		// Owner-matching non-zero ref remains valid on the cold path.
+		bAlphaCold := b
+		bAlphaCold.ExternalID = "alpha-owned-cold-session"
+		out, err = a.CompactDexOAR(t.Context(), alphaRef, bAlphaCold, p.ID)
+		if err != nil || out.Kind != "completed" {
+			t.Fatalf("owner alpha cold CompactDexOAR = (%+v, %v)", out, err)
+		}
+		// Owner beta still reads its own history, untouched by rejected foreign calls.
+		if _, err := a.History(t.Context(), betaRef, 1<<60, 100); err != nil {
+			t.Fatalf("beta owner History: %v", err)
+		}
+	})
 }
 
 func TestEngineDexOARInspectAndFork(t *testing.T) {

@@ -5,10 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"path/filepath"
 
 	"github.com/vaayne/dex/harness/durable"
-	storage "github.com/vaayne/dex/harness/durable/storage/sqlite"
 )
 
 // RecoveryState is how far native execution got with one input.
@@ -46,18 +44,21 @@ func (a *Bots) RecoveryOutcome(ctx context.Context, ref Ref, requestID string) (
 		a.mu.Unlock()
 		return Recovered{}, errors.New("recovery must precede opening bots")
 	}
-	readCtx, cancel := context.WithCancel(ctx)
-	opening := &botOpening{done: make(chan struct{}), cancel: cancel}
-	a.opening[ref.BotID] = opening
 	a.mu.Unlock()
-	defer a.finishOpening(ref.BotID, opening)
-	path := filepath.Join(a.config.DataDir, "control.sqlite")
-	store, err := storage.Open(ctx, path, storage.Options{BotID: ref.BotID})
+	store, _, err := a.ensureShared(ctx)
 	if err != nil {
 		return Recovered{}, err
 	}
-	defer func() { resultErr = errors.Join(resultErr, store.Close(context.WithoutCancel(ctx))) }()
-	record, err := store.SubmissionByRequest(readCtx, durable.ConversationID(ref.ID), requestID)
+	owner, err := a.owner(ctx, durable.ConversationID(ref.ID))
+	switch {
+	case errors.Is(err, errOwnerNotFound):
+		return Recovered{State: RecoveryAbsent}, nil
+	case err != nil:
+		return Recovered{}, err
+	case owner != ref.BotID:
+		return Recovered{State: RecoveryAbsent}, nil
+	}
+	record, err := store.SubmissionByRequest(ctx, durable.ConversationID(ref.ID), requestID)
 	if err != nil {
 		return Recovered{}, err
 	}
@@ -79,7 +80,7 @@ func (a *Bots) RecoveryOutcome(ctx context.Context, ref Ref, requestID string) (
 			return Recovered{}, errors.New("completed native input has no answer")
 		}
 		outcome.AnswerID = int64(*record.Answer)
-		entry, err := store.Entry(readCtx, *record.Answer)
+		entry, err := store.Entry(ctx, *record.Answer)
 		if err != nil {
 			return Recovered{}, err
 		}
@@ -87,7 +88,7 @@ func (a *Bots) RecoveryOutcome(ctx context.Context, ref Ref, requestID string) (
 			return Recovered{}, errors.New("completed native input has no answer entry")
 		}
 		outcome.Answer = answerText(entry.Entry.Model)
-		runInputs, err := runInputIDsForAnswer(storeEntryScanner{ctx: readCtx, store: store}, durable.ConversationID(ref.ID), *record.Answer)
+		runInputs, err := runInputIDsForAnswer(storeEntryScanner{ctx: ctx, store: store}, durable.ConversationID(ref.ID), *record.Answer)
 		if err != nil {
 			slog.Warn("resolve recovered run input membership", "agent", ref.BotID, "conversation", ref.ID, "answer_id", *record.Answer, "error", err)
 			runInputs = nil

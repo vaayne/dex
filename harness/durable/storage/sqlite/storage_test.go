@@ -1,6 +1,7 @@
 package sqlite_test
 
 import (
+	"database/sql"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -273,5 +274,54 @@ func TestUserReadsCommittedEntriesConcurrentlyWithWrites(t *testing.T) {
 	}
 	if err := store.Close(ctx); err != nil {
 		t.Fatalf("close: %v", err)
+	}
+}
+
+func TestUserStorageMigrationKeepsCallerTrigger(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "state.sqlite")
+	v4, err := sqlite.OpenUpTo(ctx, path, sqlite.Options{}, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := v4.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.ExecContext(ctx, `CREATE TABLE caller_bots(id TEXT PRIMARY KEY) STRICT`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.ExecContext(ctx, `CREATE TRIGGER delete_bot_execution AFTER DELETE ON caller_bots BEGIN SELECT 1; END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := sqlite.Open(ctx, path, sqlite.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close(ctx)
+	raw, err = sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	var version, columns, indexes, triggers int
+	if err := raw.QueryRowContext(ctx, `SELECT version FROM durable_schema WHERE singleton=1`).Scan(&version); err != nil || version != 5 {
+		t.Fatalf("schema version = %d, %v", version, err)
+	}
+	if err := raw.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('exec_record_ids') WHERE name='bot_id'`).Scan(&columns); err != nil || columns != 0 {
+		t.Fatalf("legacy bot_id columns = %d, %v", columns, err)
+	}
+	if err := raw.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE name='exec_record_ids_bot' AND type='index'`).Scan(&indexes); err != nil || indexes != 0 {
+		t.Fatalf("legacy index count = %d, %v", indexes, err)
+	}
+	if err := raw.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE name='delete_bot_execution' AND type='trigger'`).Scan(&triggers); err != nil || triggers != 1 {
+		t.Fatalf("caller trigger count = %d, %v", triggers, err)
 	}
 }

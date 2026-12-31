@@ -96,7 +96,7 @@ func (s *splitStore) prepare(ctx context.Context, c *sql.DB) error {
 		return err
 	}
 	// Reuse the original v2/v3 migrations, including indexed string decoding.
-	st, err := storage.Open(ctx, s.path, storage.Options{})
+	st, err := storage.OpenUpTo(ctx, s.path, storage.Options{}, 4)
 	if err != nil {
 		return err
 	}

@@ -188,8 +188,10 @@ func TestUserReviewsDeliveryOnce(t *testing.T) {
 		} `json:"entries"`
 	}
 	d.must(t, http.MethodGet, path, nil, &detail)
+	initial := make(map[int64]bool, len(detail.Entries))
 	var id int64
 	for _, e := range detail.Entries {
+		initial[e.ID] = true
 		if e.Review != nil && e.Review.Gap == "Migration pending" {
 			id = e.ID
 		}
@@ -231,8 +233,26 @@ func TestUserReviewsDeliveryOnce(t *testing.T) {
 	// Then one entry returns the delivery to work.
 	var after api.TaskDetail
 	d.must(t, http.MethodGet, path, nil, &after)
-	if after.Task.Status != "in_progress" || len(after.Entries) != len(detail.Entries)+2 {
-		t.Fatalf("unexpected feedback: %+v", after)
+	var prior, notes, progress, reconciled int
+	var unexpected []api.TaskEntry
+	for _, entry := range after.Entries {
+		if initial[entry.Id] {
+			prior++
+			continue
+		}
+		switch {
+		case entry.ActorKind == "owner" && entry.Kind == api.TaskEntryKindNote && entry.ReviewEntryId != nil && *entry.ReviewEntryId == id:
+			notes++
+		case entry.Kind == api.TaskEntryKindStatus && entry.Status != nil && *entry.Status == api.TaskStatusInProgress:
+			progress++
+		case entry.Kind == api.TaskEntryKindUpdate && entry.ActorKind == "system":
+			reconciled++
+		default:
+			unexpected = append(unexpected, entry)
+		}
+	}
+	if after.Task.Status != api.TaskStatusInProgress || prior != len(initial) || notes != 1 || progress != 1 || len(unexpected) != 0 {
+		t.Fatalf("unexpected feedback: status=%q prior=%d/%d notes=%d progress=%d reconciled=%d unexpected=%+v", after.Task.Status, prior, len(initial), notes, progress, reconciled, unexpected)
 	}
 }
 

@@ -172,6 +172,9 @@ func (a *Bots) stopTask(ctx context.Context, ref Ref, c harness.Conversation, id
 	// PiG 0.7 ends the generation on task abort without taking a final Inbox boundary.
 	// Continue admits that boundary, without another user entry. Check idle + queued in
 	// the same transaction, so retry after a crash cannot start a second run.
+	if err := h.PrepareConversation(ctx, c.ID()); err != nil {
+		return err
+	}
 	_, err = c.Commit(ctx, func(tx durable.Tx) (any, error) {
 		live, err := liveState(tx, c.ID())
 		if err != nil || live.Run != nil {

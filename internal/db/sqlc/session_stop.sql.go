@@ -81,8 +81,8 @@ const hasMissingExecution = `-- name: HasMissingExecution :one
 SELECT EXISTS (
     SELECT 1 FROM sessions s
     LEFT JOIN exec_conversations c ON c.id = s.execution_id
-    LEFT JOIN exec_record_ids r ON r.id = c.id
-    WHERE s.execution_id IS NOT NULL AND r.bot_id IS NOT s.bot_id
+    LEFT JOIN conversation_owners o ON o.conversation_id = c.id
+    WHERE s.execution_id IS NOT NULL AND (c.id IS NULL OR o.bot_id IS NOT s.bot_id)
 )
 `
 

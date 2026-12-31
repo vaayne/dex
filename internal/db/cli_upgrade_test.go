@@ -55,6 +55,9 @@ func TestUserReadsLegacyCLIHistoryAndSelectsOARAfterUpgrade(t *testing.T) {
 	if _, err := p.ApplyVersion(ctx, 20261231100000, true); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := p.ApplyVersion(ctx, 20270101000000, true); err != nil {
+		t.Fatal(err)
+	}
 	id, lost := enginetest.LegacyCLI(t, dir, workdir, conn)
 	exec(`INSERT INTO sessions(id,bot_id,channel_key,cwd,model_provider,model_id,execution_id,acp_mode,created_at) VALUES(1,'default','main',?,'retired','m',?,'plan',1)`, workdir, id)
 	exec(`INSERT INTO bots(id,name,model_provider,model_id,created_at) VALUES('other','Other','faux','echo',1);

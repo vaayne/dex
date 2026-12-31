@@ -101,7 +101,10 @@ func (a *Bots) decisionTools(ctx context.Context, botID string, cli CLITools, lo
 			a.mu.Lock()
 			resource := a.resources[botID]
 			a.mu.Unlock()
-			if source.BotID != botID || resource == nil || resource.cli.tools.tools[tool].rich == nil {
+			if source.BotID != botID || source.ConversationID <= 0 || resource == nil || resource.cli.tools.tools[tool].rich == nil {
+				return durable.ToolExecutionResult{}, denied
+			}
+			if err := a.checkRef(ctx, Ref{BotID: source.BotID, ID: source.ConversationID}); err != nil {
 				return durable.ToolExecutionResult{}, denied
 			}
 			return invoke(ctx, args, cliDecision{resource.harness, durable.ConversationID(source.ConversationID)})
