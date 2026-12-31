@@ -197,6 +197,11 @@ func (h *handler) readBoard(ctx context.Context) (*boardSnapshot, error) {
 		}
 		if q := c.Question; q != nil && q.Status == "open" {
 			item.Question = &api.BoardAttentionQuestion{Id: q.ID, Text: q.Text, Options: q.Options}
+			// Live Activity truncates this text. Never offer approval on a partial preview.
+			if q.Action == string(api.ShareMemory) {
+				item.Question.Text = "Open the Session to review the shared memory change."
+				item.Question.Options = []string{}
+			}
 			item.TaskKey, item.TaskTitle = optional(c.TaskKey), optional(c.TaskTitle)
 			if index, ok := delivery[c.ID]; ok && tasks[index].AssigneeBotID == c.BotID {
 				needs[task.FormatKey(tasks[index].Number)] = true

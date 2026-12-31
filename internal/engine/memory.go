@@ -25,13 +25,14 @@ import (
 )
 
 type memoryRepo struct {
-	lookup      func(context.Context, Ref) (MemoryContext, error)
-	Dir         string
-	environment []string
-	mu          sync.Mutex
-	ready       bool
-	noGit       bool
-	kind        string
+	lookup         func(context.Context, Ref) (MemoryContext, error)
+	requestSummary func(context.Context, TaskContext, SummaryChange) (string, error)
+	Dir            string
+	environment    []string
+	mu             sync.Mutex
+	ready          bool
+	noGit          bool
+	kind           string
 }
 
 func newMemoryRepo(path string, environment map[string]string) *memoryRepo {
@@ -317,13 +318,13 @@ func (m *memoryRepo) wrapFileTool(base *durable.ToolRegistration, name, desc, bo
 			env := envnode.NewNodeExecutionEnv(envnode.ExecutionEnvOptions{Cwd: m.Dir})
 			absolute := filepath.Join(m.Dir, filepath.FromSlash(rel))
 			var files durableenv.ExecutionEnv = confinedFileEnv{env, absolute}
+			if target.summary && replay == durable.ReplayUnsafe {
+				return m.proposeSummary(ctx, api, base, files, cloned, botID, scope, rel, secrets)
+			}
 			if target.summary {
-				if !allowCreate {
-					if _, err := m.readSummary(rel, secrets); err != nil {
-						return durable.ToolExecutionResult{}, err
-					}
+				if _, err := m.readSummary(rel, secrets); err != nil {
+					return durable.ToolExecutionResult{}, err
 				}
-				files = summaryEnv{files, secrets}
 			}
 			return base.Execute(ctx, cloned, memoryToolAPI{ToolExecutionAPI: api, env: files})
 		},

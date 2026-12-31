@@ -110,7 +110,8 @@ func (t ContextJSONTool) CLINative(botID string, tools CLITools, readOnly bool) 
 // when it detects an image. CLI file reads cannot send images.
 type cliFileToolAPI struct {
 	memoryToolAPI
-	id durable.ConversationID
+	id     durable.ConversationID
+	source TaskContext
 }
 
 func (a cliFileToolAPI) ConversationID() durable.ConversationID { return a.id }
@@ -165,7 +166,7 @@ func cliFileTool(native *durable.ToolRegistration, envFor func(context.Context) 
 				return "", err
 			}
 		}
-		result, err := native.Execute(ctx, args, cliFileToolAPI{memoryToolAPI{env: env}, durable.ConversationID(source.ConversationID)})
+		result, err := native.Execute(ctx, args, cliFileToolAPI{env: env, id: durable.ConversationID(source.ConversationID), source: source})
 		if err != nil {
 			return "", err
 		}

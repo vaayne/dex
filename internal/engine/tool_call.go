@@ -19,6 +19,7 @@ type TaskContext struct {
 	SourceRequestID string
 	RunInputIDs     []string
 	Key             string
+	inScript        bool
 }
 
 // RunnerInfo is an execution environment that a session can select. It has no secrets.
@@ -171,7 +172,7 @@ func turnEndingCall(ctx context.Context, api durable.ToolExecutionAPI, botID, to
 	if err != nil {
 		return TaskContext{}, err
 	}
-	if live == nil || len(live.Tools) != 1 {
+	if live == nil || len(live.Tools) != 1 || live.Tools[0].Name != tool {
 		return TaskContext{}, fmt.Errorf("%s must be the only tool call", tool)
 	}
 	return toolCall(ctx, api, botID)

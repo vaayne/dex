@@ -390,6 +390,21 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 	boundTask := false
 	sessionID, err := func() (int64, error) {
 		ctx := receiptCtx
+		// Keep admission, Stop and withdrawal behind the final publication report.
+		// Take the delivery gate before the SQLite writer, as Stop does.
+		if m.AnswersQuestion != "" {
+			row, err := s.q.GetQuestion(ctx, m.AnswersQuestion)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return 0, err
+			}
+			if row.Action.String == summaryAction && row.Status == "open" {
+				unlock, err := s.lockSession(ctx, row.SessionID)
+				if err != nil {
+					return 0, err
+				}
+				defer unlock()
+			}
+		}
 		s.admissionMu.RLock()
 		defer s.admissionMu.RUnlock()
 		// Known maintenance rejection must not create a web receipt that executes later.
@@ -645,6 +660,9 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 		}
 		createdReceipt = true
 		deleted = decision.deletion
+		if decision.summary != nil {
+			s.finishSummary(ctx, conv, m, decision)
+		}
 		if s.channelIntake != nil && sourceKey != "" && m.ChannelContext.MessageID != "" && !m.QuestionOnly {
 			s.channelIntake(channelBotID, origin, m.ID, m.ChannelContext)
 		}

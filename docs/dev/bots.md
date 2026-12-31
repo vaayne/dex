@@ -251,9 +251,12 @@ Child and Task Sessions use their own Project and executing Bot.
   Each file starts absent. All Projects can use Global and the current Bot's
   summary. Ordinary Sessions must select `global_summary` or `bot_summary`
   and path `SUMMARY.md` to maintain them. Legacy paths cannot access them.
-  Dex checks the complete text on writes and edits for links, credential
-  patterns and known Vault values. Dex never follows links or derives
-  summaries from indexes. Bot deletion also removes that Bot's summary.
+  Every write, edit and clear requires a separate Owner decision. Dex checks
+  the complete result for links, credential patterns and known Vault values
+  before it asks and again before it publishes. The
+  [approval question](sessions.md#questions) shows the target, audience and
+  full replacement text. Dex never follows links or derives summaries from
+  indexes. Bot deletion also removes that Bot's summary.
 
 - **Ordinary reads.** The [`memory` extension](../../internal/engine/memory.go) adds
   shared `MEMORY.md` and the Bot's `agents/<botId>/MEMORY.md` to the prompt.

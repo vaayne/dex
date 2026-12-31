@@ -263,7 +263,7 @@ func TestUserReadsTheSameReadOnlyDexReferenceOnBothBackends(t *testing.T) {
 	if !slices.Contains(nextNames, "skill_write") || len(last) != 3 || !strings.Contains(last[2], "read-only") {
 		t.Errorf("expected a discovered direct write and read-only error: %v", last)
 	}
-	if len(first) != 1 || !strings.Contains(first[0], "Agent Memory Repo") {
+	if len(first) != 1 || !strings.Contains(first[0], "global_summary") || !strings.Contains(first[0], "pending_approval") {
 		t.Fatalf("native did not read embedded memory guidance: %q", first)
 	}
 	waitAnswer(t, d, turn)
@@ -299,7 +299,7 @@ func TestUserReadsTheSameReadOnlyDexReferenceOnBothBackends(t *testing.T) {
 		t.Errorf("native and CLI reference contents differ")
 	}
 	for name, args := range map[string]map[string]any{
-		"skill_edit":   {"path": memoryRef, "edits": []map[string]string{{"oldText": "Agent", "newText": "Shadow"}}},
+		"skill_edit":   {"path": memoryRef, "edits": []map[string]string{{"oldText": "# Memory", "newText": "# Shadow"}}},
 		"skill_delete": {"path": "builtin/dex"},
 	} {
 		res := callCLITool(t, client, name, args)

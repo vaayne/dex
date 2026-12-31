@@ -436,3 +436,49 @@ func (q *Queries) ReopenQuestion(ctx context.Context, submissionID sql.NullStrin
 	}
 	return result.RowsAffected()
 }
+
+const setSummaryAnswer = `-- name: SetSummaryAnswer :execrows
+UPDATE submissions SET content = ?1
+WHERE id = ?2 AND status = 'pending' AND admitted_at IS NULL AND content = ?3
+`
+
+type SetSummaryAnswerParams struct {
+	Content  string `json:"content"`
+	ID       string `json:"id"`
+	Expected string `json:"expected"`
+}
+
+func (q *Queries) SetSummaryAnswer(ctx context.Context, arg SetSummaryAnswerParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setSummaryAnswer, arg.Content, arg.ID, arg.Expected)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setSummaryOutcome = `-- name: SetSummaryOutcome :execrows
+UPDATE questions SET outcome = ?1
+WHERE id = ?2 AND action = 'share_memory' AND status = 'answered'
+    AND answer_submission_id = ?3 AND outcome = ?4
+`
+
+type SetSummaryOutcomeParams struct {
+	Outcome      sql.NullString `json:"outcome"`
+	ID           string         `json:"id"`
+	SubmissionID sql.NullString `json:"submission_id"`
+	Expected     sql.NullString `json:"expected"`
+}
+
+// Replace the conservative receipt only after the one permitted file operation.
+func (q *Queries) SetSummaryOutcome(ctx context.Context, arg SetSummaryOutcomeParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setSummaryOutcome,
+		arg.Outcome,
+		arg.ID,
+		arg.SubmissionID,
+		arg.Expected,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}

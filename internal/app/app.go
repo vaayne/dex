@@ -253,6 +253,9 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		MemoryContext: func(ctx context.Context, ref engine.Ref) (engine.MemoryContext, error) {
 			return sessions.MemoryContext(ctx, ref)
 		},
+		RequestSummary: func(ctx context.Context, call engine.TaskContext, change engine.SummaryChange) (string, error) {
+			return sessions.RequestSummary(ctx, call, change)
+		},
 		SessionRunner: func(ctx context.Context, ref engine.Ref) (string, error) {
 			return sessions.SessionRunner(ctx, ref)
 		},

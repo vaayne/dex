@@ -484,7 +484,8 @@ PiG ends the turn only when every call terminates, so a mixed round gets a tool
 error and no question. The answer is a normal message with `answersQuestionId`.
 The receipt, the new `answered` status and the content wrapper `Answer to:
 <question>` commit in one transaction. A message without that field never closes
-a question. Withdrawing the answer reopens the question. The answered input's
+a question. Withdrawing an ordinary answer reopens the question. An action
+decision is final. The answered input's
 settlement consumes it. Session cancellation and Clear dismiss open and answered
 questions in their writer transaction. A direct channel input can receive its
 question through the Outbox. Other questions stay in Web except when the
@@ -501,6 +502,22 @@ quote without a match.
 The settle worker takes the Session delivery gate before it settles an aborted
 input. A withdraw holds the same lock, so a withdrawn channel message never gets
 a "no answer" reply.
+
+For `share_memory`, the native or CLI tool prepares the final text in memory.
+The question quotes the complete replacement on one line. It escapes line
+breaks, tabs and repeated spaces. Dex rejects a preview over 1000 characters.
+Board and Live Activity direct the Owner to the Session for a full preview.
+Only the Owner can approve the first option within 15 minutes. The proposal
+binds the Session, Bot, target, original file version and replacement text.
+Project and Dream Sessions cannot request publication.
+
+The answer transaction records the decision and consumes the approval before
+Dex changes the file. The Session delivery gate keeps the answer out of the
+model until Dex records the result. Under the memory lock, Dex checks the
+Session scope, Vault, file version and expiry again. It replaces the file
+with a rename in the same directory. If Dex stops before it records the
+result, the receipt says that publication is unconfirmed. Recovery never
+repeats the write. Read the file to check the result.
 
 ## Event Sessions
 

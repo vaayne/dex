@@ -34,6 +34,11 @@ one of these scopes.
 
 Keep each summary within 1 KiB of plain text. Omit links, paths, source
 references, private details and credentials. Use an empty write to clear it.
+Call the write or edit tool alone. In CLI, use `call_tool`. Each change,
+including a clear, needs a separate Owner approval. If the full preview does
+not fit, shorten the proposal. On `pending_approval`, end the turn. Check the
+next input for the result. If publication is unconfirmed, read the summary
+before you propose another change.
 
 ## Notes
 

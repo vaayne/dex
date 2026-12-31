@@ -911,9 +911,9 @@ export type SessionQuestion = {
      */
     answer?: string;
     /**
-     * Present when the question asks the Owner to approve Bot deletion. Only the first option approves.
+     * The Owner can approve Bot deletion or a shared memory summary. Only the first option approves.
      */
-    action?: 'delete';
+    action?: 'delete' | 'share_memory';
     /**
      * What control decided for the answer. Present for an answered action question.
      */
@@ -1181,7 +1181,7 @@ export type BoardAttentionSession = {
 };
 
 /**
- * An open question that waits for the Owner.
+ * An open question that waits for the Owner. Shared memory changes have no quick answers. Open the Session to review the full proposal.
  */
 export type BoardAttentionQuestion = {
     id: string;

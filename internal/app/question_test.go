@@ -12,6 +12,7 @@ import (
 )
 
 type questionView struct {
+	Action  string   `json:"action"`
 	ID      string   `json:"id"`
 	Text    string   `json:"text"`
 	Options []string `json:"options"`
