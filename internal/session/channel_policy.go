@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/notify"
 )
@@ -80,4 +81,37 @@ func WithChannelReceipt(ctx context.Context, receivedAt int64) context.Context {
 func ChannelReceiptAt(ctx context.Context) int64 {
 	at, _ := ctx.Value(channelReceiptKey{}).(int64)
 	return at
+}
+
+// CheckBinding compares the receipt with the current slot, including switches back to the same Main.
+func (a ChannelContext) CheckBinding(ctx context.Context, q *sqlc.Queries, owner, peer string) error {
+	platform, _, _ := strings.Cut(peer, ":")
+	target, id, err := db.ChannelTarget(ctx, q, owner, platform)
+	if err != nil {
+		return err
+	}
+	if (a.OwnerID != "" && a.OwnerID != owner) || a.BindingVersion != target.Version || a.TargetID != id {
+		return ErrChannelUnauthorized
+	}
+	return nil
+}
+
+// CheckDelivery verifies both the selected Main and the original paired sender.
+// The private chat address can differ from the sender's account address.
+func (a ChannelContext) CheckDelivery(ctx context.Context, q *sqlc.Queries, owner, peer string) error {
+	if err := a.CheckBinding(ctx, q, owner, peer); err != nil {
+		return err
+	}
+	if a.SenderID != "" {
+		platform, _, _ := strings.Cut(peer, ":")
+		peer = platform + ":" + a.SenderID
+	}
+	paired, err := q.ChannelPaired(ctx, sqlc.ChannelPairedParams{BotID: owner, Peer: peer, AccountID: a.AccountID})
+	if err != nil {
+		return err
+	}
+	if !paired {
+		return ErrChannelUnauthorized
+	}
+	return nil
 }

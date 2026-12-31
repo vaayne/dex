@@ -28,7 +28,7 @@ func (s *Service) artifactSource(ctx context.Context, q *sqlc.Queries, r engine.
 		if err := json.Unmarshal([]byte(source.ChannelContext), &input); err != nil {
 			return conv, source, err
 		}
-		if err := s.checkChannelInput(ctx, q, conv.BotID, source.Origin, input); err != nil {
+		if err := s.checkChannelInput(ctx, q, cmp.Or(input.OwnerID, conv.BotID), source.Origin, input); err != nil {
 			return conv, source, err
 		}
 	}
@@ -37,13 +37,6 @@ func (s *Service) artifactSource(ctx context.Context, q *sqlc.Queries, r engine.
 
 func (s *Service) notifyDestination(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, source sqlc.Submission, channel string) (string, ChannelContext, bool, error) {
 	writeWeb := channel == "" && (source.Origin == "web" || source.Source != db.SourceUser)
-	// A Project has no channel of its own. Never use the Coordinator's last peer.
-	if conv.ProjectID.Valid {
-		if !writeWeb || source.Source != db.SourceUser {
-			return "", ChannelContext{}, false, errProjectExecution
-		}
-		return "", ChannelContext{}, true, nil
-	}
 	peer, route, err := s.notificationRoute(ctx, q, conv, channel)
 	if errors.Is(err, errLatestChannelUnauthorized) && writeWeb {
 		// Never fall back to an older channel or the static default. Keep the Web notice only.
@@ -147,7 +140,7 @@ func (s *Service) ToolNotify(ctx context.Context, r engine.TaskContext, a Notify
 		}
 	}
 	result, err := notify.EnqueueInTx(ctx, q, notify.Message{
-		ID: eventID, EventID: eventID, BotID: conv.BotID, SessionID: conv.ID,
+		ID: eventID, EventID: eventID, BotID: cmp.Or(route.OwnerID, conv.BotID), WebBotID: conv.BotID, SessionID: conv.ID,
 		SourceSubmissionID: sourceID, Kind: "proactive", Peer: peer, ChannelContext: string(identity),
 		TopicKey: a.TopicKey, Body: a.Content, Attachment: attachment, ShapeAttachment: s.channelPolicy.ShapeAttachment,
 		Now: s.now(), WriteWeb: writeWeb, AllowSupersede: true, Deferrable: deferrable,
@@ -302,11 +295,15 @@ type channelRouteTarget struct {
 func (s *Service) resolveChannelRoute(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, sub sqlc.Submission) (channelRouteTarget, error) {
 	if sub.Source == db.SourceUser && isChannelOrigin(sub.Origin) {
 		root, err := rootSession(ctx, q, conv)
+		var identity ChannelContext
+		if e := json.Unmarshal([]byte(sub.ChannelContext), &identity); e != nil {
+			return channelRouteTarget{}, e
+		}
 		if err != nil {
 			return channelRouteTarget{}, err
 		}
 		return channelRouteTarget{
-			botID:          root.BotID,
+			botID:          cmp.Or(identity.OwnerID, root.BotID),
 			peer:           sub.Origin,
 			channelContext: sub.ChannelContext,
 			revoked:        sub.ChannelRevoked != 0,
@@ -464,49 +461,59 @@ var errLatestChannelUnauthorized = errors.New("the latest channel input is no lo
 // Bot with no channel input uses the primary notification target. The route keeps the sender, so
 // a later revocation of that sender still cancels the pending delivery.
 func (s *Service) notificationRoute(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, channel string) (string, ChannelContext, error) {
-	if channel == "" {
-		latest, err := q.GetLatestChannelIngress(ctx, conv.BotID)
-		if errors.Is(err, sql.ErrNoRows) {
-			target, err := q.GetPrimaryNotificationTarget(ctx, conv.BotID)
-			if errors.Is(err, sql.ErrNoRows) {
-				return "", ChannelContext{}, nil
-			}
-			if err != nil {
-				return "", ChannelContext{}, err
-			}
-			return target.Peer, ChannelContext{AccountID: target.AccountID}, nil
-		}
+	var main int64
+	if conv.ProjectID.Valid {
+		project, err := projectContext(ctx, q, conv)
 		if err != nil {
 			return "", ChannelContext{}, err
 		}
-		var input ChannelContext
-		if err := json.Unmarshal([]byte(latest.ChannelContext), &input); err != nil {
-			return "", ChannelContext{}, err
-		}
-		if latest.ChannelRevoked != 0 {
-			return "", ChannelContext{}, errLatestChannelUnauthorized
-		}
-		if err := s.checkChannelInput(ctx, q, conv.BotID, latest.Peer, input); errors.Is(err, ErrChannelUnauthorized) {
-			return "", ChannelContext{}, errLatestChannelUnauthorized
-		} else if err != nil {
-			return "", ChannelContext{}, err
-		}
-		return latest.Peer, ChannelContext{AccountID: input.AccountID, SenderID: input.SenderID}, nil
+		main = project.MainSessionID
 	}
-	platform, _, explicitPeer := strings.Cut(channel, ":")
-	paired, err := q.ListPairedChannel(ctx, sqlc.ListPairedChannelParams{BotID: conv.BotID, Platform: platform})
+	if channel == "" {
+		latest, err := q.GetLatestChannelIngress(ctx, sqlc.GetLatestChannelIngressParams{BotID: conv.BotID, Project: conv.ProjectID.String})
+		if err == nil {
+			var input ChannelContext
+			if err := json.Unmarshal([]byte(latest.ChannelContext), &input); err != nil {
+				return "", ChannelContext{}, err
+			}
+			if latest.ChannelRevoked != 0 || input.TargetID != main {
+				return "", ChannelContext{}, errLatestChannelUnauthorized
+			}
+			owner := cmp.Or(input.OwnerID, conv.BotID)
+			if err := input.CheckBinding(ctx, q, owner, latest.Peer); err != nil {
+				return "", ChannelContext{}, err
+			}
+			if err := s.checkChannelInput(ctx, q, owner, latest.Peer, input); errors.Is(err, ErrChannelUnauthorized) {
+				return "", ChannelContext{}, errLatestChannelUnauthorized
+			} else if err != nil {
+				return "", ChannelContext{}, err
+			}
+			return latest.Peer, ChannelContext{OwnerID: input.OwnerID, BindingVersion: input.BindingVersion, TargetID: main, AccountID: input.AccountID, SenderID: input.SenderID}, nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return "", ChannelContext{}, err
+		}
+	}
+	targets, err := q.ScopedChannelAddresses(ctx, sqlc.ScopedChannelAddressesParams{BotID: conv.BotID, Project: conv.ProjectID.String, Destination: channel})
 	if err != nil {
 		return "", ChannelContext{}, err
 	}
-	if !explicitPeer && len(paired) > 1 {
+	switch len(targets) {
+	case 0:
+		if channel == "" {
+			return "", ChannelContext{}, nil
+		}
+		return "", ChannelContext{}, errors.New("notification channel is not paired")
+	case 1:
+		target := targets[0]
+		input := ChannelContext{AccountID: target.AccountID, TargetID: main, BindingVersion: target.Version}
+		if target.Version != 0 {
+			input.OwnerID = target.OwnerID
+		}
+		return target.Peer, input, nil
+	default:
 		return "", ChannelContext{}, errors.New("multiple targets are paired; specify the channel and target")
 	}
-	for _, p := range paired {
-		if !explicitPeer || p.Peer == channel {
-			return p.Peer, ChannelContext{AccountID: p.AccountID}, nil
-		}
-	}
-	return "", ChannelContext{}, errors.New("notification channel is not paired")
 }
 
 // WakeAutomationOutbox nudges channel delivery after commit without waking any conversation.
@@ -618,9 +625,15 @@ func queueAutomationOutbox(ctx context.Context, q *sqlc.Queries, runID string, c
 	if !failure {
 		topicKey = "automation:" + run.AutomationID
 	}
-	chCtx, err := json.Marshal(struct {
-		AccountID string `json:"accountId"`
-	}{AccountID: info.AccountID})
+	platform, _, _ := strings.Cut(info.Peer, ":")
+	target, main, err := db.ChannelTarget(ctx, q, info.BotID, platform)
+	if errors.Is(err, db.ErrChannelTarget) || main != 0 {
+		return q.SetAutomationRunNotificationNote(ctx, sqlc.SetAutomationRunNotificationNoteParams{ID: runID, NotificationNote: "not delivered: target outside bot scope"})
+	}
+	if err != nil {
+		return err
+	}
+	chCtx, err := json.Marshal(ChannelContext{AccountID: info.AccountID, BindingVersion: target.Version})
 	if err != nil {
 		return err
 	}

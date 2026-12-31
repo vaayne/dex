@@ -4,11 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json/v2"
+	"errors"
 	"strconv"
 	"time"
 
 	"github.com/vaayne/dex/internal/channel"
+	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/session"
 )
 
 const maxPartsPerFlush = 5
@@ -61,6 +64,18 @@ func (m *Manager) sendBatch(ctx context.Context, name string, bot channel.Bot, r
 		}
 		if err := ctx.Err(); err != nil {
 			return partBatch{}, err
+		}
+		var actor session.ChannelContext
+		if err := json.Unmarshal([]byte(r.ChannelContext), &actor); err != nil {
+			return partBatch{}, err
+		}
+		if m.pairingCheck != nil {
+			if err := actor.CheckDelivery(ctx, m.q, m.botID, r.Peer); err != nil {
+				if errors.Is(err, db.ErrChannelTarget) || errors.Is(err, session.ErrChannelUnauthorized) {
+					return partBatch{}, m.q.SupersedeOutboxByID(ctx, r.ID)
+				}
+				return partBatch{}, err
+			}
 		}
 		active, err := m.q.CanSendOutbox(ctx, r.ID)
 		if err != nil || !active {

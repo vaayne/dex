@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"strings"
@@ -110,6 +111,20 @@ func checkLiveToolInput(ctx context.Context, q *sqlc.Queries, conv sqlc.Session,
 	}
 	if source.ChannelRevoked != 0 {
 		return ErrChannelUnauthorized
+	}
+	if source.Source == db.SourceUser && isChannelOrigin(source.Origin) {
+		var actor ChannelContext
+		if err := json.Unmarshal([]byte(source.ChannelContext), &actor); err != nil {
+			return err
+		}
+		if actor.BindingVersion != 0 {
+			if actor.TargetID != 0 && actor.TargetID != conv.ID {
+				return ErrChannelUnauthorized
+			}
+			if err := actor.CheckDelivery(ctx, q, actor.OwnerID, source.Origin); err != nil {
+				return err
+			}
+		}
 	}
 	if err := db.RequireBotExists(ctx, q, conv.BotID); err != nil {
 		return err

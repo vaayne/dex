@@ -56,6 +56,9 @@ func (p *Policy) StoreTelegramAlbum(ctx context.Context, peer, source string, ms
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
+	if err := identity.CheckBinding(ctx, q, p.botID, peer); err != nil {
+		return err
+	}
 	if err := p.RequirePairedChannel(ctx, q, peer, identity); err != nil {
 		return err
 	}

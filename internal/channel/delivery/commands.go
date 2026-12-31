@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/vaayne/dex/internal/channel"
+	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/session"
 )
@@ -55,6 +56,12 @@ func (m *Manager) Receive(ctx context.Context, peer, source string, msg session.
 	basicCommand := cmd == "/clear" || cmd == "/new" || cmd == "/stop" || cmd == "/help"
 	platformCommand := policy != nil && policy.IsCommand(cmd)
 	isCommand := isFeedback || basicCommand || platformCommand
+	if isCommand && msg.ChannelContext.TargetID != 0 && !strings.HasPrefix(cmd, "/answer ") {
+		return nil
+	}
+	if err := msg.ChannelContext.CheckBinding(ctx, m.q, m.botID, peer); err != nil {
+		return err
+	}
 	if !isCommand || msg.AlbumSource != "" || len(msg.Attachments) > 0 {
 		return m.sessions.AcceptMessage(ctx, m.botID, peer, source, msg)
 	}
@@ -172,7 +179,10 @@ func (m *Manager) runSharedCommand(ctx context.Context, c sqlc.ChannelCommand, t
 
 // QueueChannelNotice records a platform acknowledgement without a model input.
 func (m *Manager) QueueChannelNotice(ctx context.Context, peer, source string, identity session.ChannelContext, body string) error {
-	target, err := m.sessions.Main(ctx, m.botID)
+	if err := m.PinChannel(ctx, peer, source, &identity); err != nil {
+		return err
+	}
+	target, err := m.commandTarget(ctx, identity)
 	if err != nil {
 		return err
 	}
@@ -197,7 +207,11 @@ func (m *Manager) queueCommandReply(ctx context.Context, bot channel.Bot, r sqlc
 	if r.Answer == "" {
 		return m.q.MarkChannelCommandDelivered(ctx, sqlc.MarkChannelCommandDeliveredParams{SourceKey: r.SourceKey, DeliveredAt: sql.NullInt64{Int64: now, Valid: true}})
 	}
-	target, err := m.sessions.Main(ctx, m.botID)
+	var actor session.ChannelContext
+	if err := json.Unmarshal([]byte(r.ChannelContext), &actor); err != nil {
+		return err
+	}
+	target, err := m.commandTarget(ctx, actor)
 	if err != nil {
 		return err
 	}
@@ -237,4 +251,35 @@ func (m *Manager) queueCommandReply(ctx context.Context, bot channel.Bot, r sqlc
 	}
 	_, err = m.q.InsertOutboxMessage(ctx, params)
 	return err
+}
+
+// PinChannel records the binding before media downloads and other deferred work.
+func (m *Manager) PinChannel(ctx context.Context, peer, source string, actor *session.ChannelContext) error {
+	platform, _, _ := strings.Cut(peer, ":")
+	owner := sql.NullString{String: m.botID, Valid: true}
+	receipt, err := m.q.PinChannelReceipt(ctx, sqlc.PinChannelReceiptParams{BotID: owner, Platform: platform, SourceKey: source})
+	if err != nil {
+		return err
+	}
+	target, id, err := db.ChannelTarget(ctx, m.q, m.botID, platform)
+	if err != nil {
+		return err
+	}
+	if receipt.BotID != owner || receipt.Platform != platform || receipt.Version != target.Version || (session.ChannelReceiptAt(ctx) > 0 && session.ChannelReceiptAt(ctx) <= target.ChangedAt) {
+		return session.ErrChannelUnauthorized
+	}
+	if target.Version != 0 {
+		actor.OwnerID = m.botID
+		actor.TargetID = id
+		actor.BindingVersion = target.Version
+	}
+	return nil
+}
+
+func (m *Manager) commandTarget(ctx context.Context, actor session.ChannelContext) (session.Session, error) {
+	if actor.TargetID == 0 {
+		return m.sessions.Main(ctx, m.botID)
+	}
+	row, err := m.q.GetSession(ctx, actor.TargetID)
+	return session.Session{ID: row.ID, ExecutionID: row.ExecutionID.Int64}, err
 }

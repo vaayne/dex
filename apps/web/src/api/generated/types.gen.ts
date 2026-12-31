@@ -1936,6 +1936,9 @@ export type SshConfigDiscovery = {
 };
 
 export type Channels = {
+    projectIds?: {
+        [key: string]: string;
+    };
     telegram: Telegram;
     wechat: Wechat;
     feishu: Feishu;
@@ -5588,6 +5591,39 @@ export type GetChannelsResponses = {
 };
 
 export type GetChannelsResponse = GetChannelsResponses[keyof GetChannelsResponses];
+
+export type SetChannelTargetData = {
+    body: {
+        platform: 'telegram' | 'feishu' | 'wechat';
+        /**
+         * Use an empty string for Bot Main.
+         */
+        projectId: string;
+    };
+    path: {
+        botId: string;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/channels';
+};
+
+export type SetChannelTargetErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type SetChannelTargetError = SetChannelTargetErrors[keyof SetChannelTargetErrors];
+
+export type SetChannelTargetResponses = {
+    /**
+     * Saved the channel target.
+     */
+    204: void;
+};
+
+export type SetChannelTargetResponse = SetChannelTargetResponses[keyof SetChannelTargetResponses];
 
 export type GetNotificationTargetsData = {
     body?: never;

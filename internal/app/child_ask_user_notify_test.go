@@ -114,8 +114,17 @@ func feishuReplyMessage(t *testing.T, f *fakeFeishu, id, user, text, parentID st
 
 func TestUserTelegramConcurrentChildrenAskUserRouteAnswers(t *testing.T) {
 	t.Parallel()
+	t.Run("original", func(t *testing.T) { checkConcurrentChildQuestions(t, false) })
+	t.Run("returned", func(t *testing.T) { checkConcurrentChildQuestions(t, true) })
+}
+
+func checkConcurrentChildQuestions(t *testing.T, returned bool) {
+	t.Helper()
 	// Given a Telegram-paired Bot whose Main spawns two children concurrently.
 	f, d, conn := startTelegramSpawn(t, 42)
+	if returned {
+		returnToBotMain(t, d)
+	}
 	f.message(1, 42, 42, spawnAskChild(t, "", "Child A", "Question for A?", "Option A1", "Option A2"))
 	mainID := d.mainSession(t)
 	childA := awaitChildByTitle(t, conn, mainID, "Child A")
@@ -169,8 +178,17 @@ func TestUserTelegramConcurrentChildrenAskUserRouteAnswers(t *testing.T) {
 
 func TestUserCrossBotChildAskUserRoutesThroughRootTelegram(t *testing.T) {
 	t.Parallel()
+	t.Run("original", func(t *testing.T) { checkCrossBotChildQuestions(t, false) })
+	t.Run("returned", func(t *testing.T) { checkCrossBotChildQuestions(t, true) })
+}
+
+func checkCrossBotChildQuestions(t *testing.T, returned bool) {
+	t.Helper()
 	// Given Bot A (paired Telegram) and Bot B (Coder, no Telegram).
 	f, d, conn := startTelegramSpawn(t, 42)
+	if returned {
+		returnToBotMain(t, d)
+	}
 	coder := d.createCoder(t)
 
 	// When Bot A Main spawns a child on Bot B whose Q1 option triggers a follow-up Q2.
@@ -329,5 +347,34 @@ func TestUserClosedChildQuestionSupersedesOutboxAndRejectsStaleButton(t *testing
 		if err := conn.QueryRowContext(t.Context(), `SELECT status FROM outbox_messages WHERE id = ?`, "question:"+qID).Scan(&status); err != nil || status != "superseded" {
 			t.Fatalf("question %s outbox status = %q (err=%v), want superseded", qID, status, err)
 		}
+	}
+}
+
+func returnToBotMain(t *testing.T, d *dex) {
+	t.Helper()
+	var p struct {
+		ID string `json:"id"`
+	}
+	d.must(t, "POST", "/api/projects", map[string]string{"name": "Atlas"}, &p, 201)
+	for _, id := range []string{p.ID, ""} {
+		d.must(t, "PUT", "/api/bots/default/channels", map[string]string{"platform": "telegram", "projectId": id}, nil, 204)
+	}
+}
+
+func TestUserCannotAnswerOldChildAfterReturningToBotMain(t *testing.T) {
+	t.Parallel()
+	f, d, conn := startTelegramSpawn(t, 42)
+	f.message(1, 42, 42, spawnAskChild(t, "", "Old child", "Old question?", "Accept", "Reject"))
+	msg := telegramNextContaining(t, f, "Old question?")
+	child := awaitChildByTitle(t, conn, d.mainSession(t), "Old child")
+	q := d.awaitQuestion(t, child, "open")
+	button := f.button(t, msg.ID, "Accept")
+	returnToBotMain(t, d)
+	f.callback(2, 42, 42, 0, msg.ID, button)
+	if got := f.callbackResult(t); got.Text == "Accepted." {
+		t.Fatal("old child accepted")
+	}
+	if status := questionStatus(t, conn, q.ID); status == "consumed" || status == "answered" {
+		t.Fatal(status)
 	}
 }

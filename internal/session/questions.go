@@ -250,6 +250,9 @@ func (s *Service) QuestionAnswerableFromChannel(ctx context.Context, q *sqlc.Que
 	if q == nil {
 		q = s.q
 	}
+	if err := identity.CheckBinding(ctx, q, botID, peer); err != nil {
+		return sqlc.Question{}, sqlc.Session{}, err
+	}
 	if err := s.checkChannelInput(ctx, q, botID, peer, identity); err != nil {
 		return sqlc.Question{}, sqlc.Session{}, err
 	}
@@ -267,18 +270,30 @@ func (s *Service) QuestionAnswerableFromChannel(ctx context.Context, q *sqlc.Que
 	if err != nil {
 		return sqlc.Question{}, sqlc.Session{}, err
 	}
-	if conv.ChannelKey == MainKey {
-		if conv.BotID != botID || row.BotID != botID {
+	if identity.TargetID != 0 {
+		if conv.ID != identity.TargetID {
 			return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
 		}
-		return row, conv, nil
-	}
-	inTree, err := InBotTree(ctx, q, botID, row.SessionID)
-	if err != nil {
-		return sqlc.Question{}, sqlc.Session{}, err
-	}
-	if !inTree {
-		return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
+	} else {
+		if conv.ProjectID.Valid {
+			return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
+		}
+		if conv.ChannelKey == MainKey {
+			if conv.BotID != botID || row.BotID != botID {
+				return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
+			}
+			if identity.BindingVersion == 0 {
+				return row, conv, nil
+			}
+		} else {
+			inTree, err := InBotTree(ctx, q, botID, row.SessionID)
+			if err != nil {
+				return sqlc.Question{}, sqlc.Session{}, err
+			}
+			if !inTree {
+				return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
+			}
+		}
 	}
 	sourceSub, err := q.GetSubmission(ctx, row.SourceSubmissionID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -287,12 +302,25 @@ func (s *Service) QuestionAnswerableFromChannel(ctx context.Context, q *sqlc.Que
 	if err != nil {
 		return sqlc.Question{}, sqlc.Session{}, err
 	}
+	if sourceSub.SessionID != conv.ID || (identity.TargetID != 0 && sourceSub.Source != db.SourceUser) {
+		return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
+	}
 	route, err := s.resolveChannelRoute(ctx, q, conv, sourceSub)
 	if err != nil {
 		return sqlc.Question{}, sqlc.Session{}, err
 	}
 	if route.revoked || route.botID != botID || route.peer != peer {
 		return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
+	}
+	// A delegated question inherits the original user input through its parent requests.
+	if identity.BindingVersion != 0 {
+		var original ChannelContext
+		if err := json.Unmarshal([]byte(route.channelContext), &original); err != nil {
+			return sqlc.Question{}, sqlc.Session{}, err
+		}
+		if original.AccountID != identity.AccountID || original.SenderID != identity.SenderID || original.OwnerID != botID || original.BindingVersion != identity.BindingVersion || original.TargetID != identity.TargetID {
+			return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
+		}
 	}
 	return row, conv, nil
 }

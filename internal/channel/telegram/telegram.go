@@ -72,6 +72,7 @@ func (c Config) botID() string {
 }
 
 type inbound interface {
+	PinChannel(context.Context, string, string, *session.ChannelContext) error
 	channel.WebhookInbox
 	Receive(ctx context.Context, peer, source string, msg session.Message) error
 	IsCommand(text string) bool
@@ -213,6 +214,12 @@ func (b *Bot) receive(ctx context.Context, u update) error {
 	}
 	peer := channelPrefix + strconv.FormatInt(m.Chat.ID, 10)
 	identity := session.ChannelContext{AccountID: b.cfg.botID(), SenderID: strconv.FormatInt(m.From.ID, 10), MessageID: strconv.FormatInt(m.ID, 10), MediaGroup: m.MediaGroupID}
+	if err := b.chats.PinChannel(ctx, peer, source, &identity); err != nil {
+		if errors.Is(err, session.ErrChannelUnauthorized) {
+			return nil
+		}
+		return err
+	}
 	if code, ok := strings.CutPrefix(m.Text, "/start "); ok && b.cfg.Pair != nil {
 		if slices.Contains(b.cfg.AllowedUsers, m.From.ID) {
 			return b.chats.QueueChannelNotice(ctx, peer, source, identity, "Telegram is already paired. Send a message to talk to dex.")

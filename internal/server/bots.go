@@ -159,3 +159,13 @@ func (h *handler) GetBotAvatarImage(ctx context.Context, req api.GetBotAvatarIma
 		Headers: api.GetBotAvatarImage200ResponseHeaders{CacheControl: &cache, ETag: &etag, XContentTypeOptions: &nosniff},
 	}, nil
 }
+
+func (h *handler) SetChannelTarget(ctx context.Context, req api.SetChannelTargetRequestObject) (api.SetChannelTargetResponseObject, error) {
+	if req.Body == nil || req.Body.ProjectId == nil {
+		return nil, errInvalid
+	}
+	if err := h.Pairing.SetChannelTarget(ctx, botID(ctx), string(req.Body.Platform), *req.Body.ProjectId); err != nil {
+		return nil, err
+	}
+	return api.SetChannelTarget204Response{}, nil
+}

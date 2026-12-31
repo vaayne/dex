@@ -1459,6 +1459,25 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Channels" }
         default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: setChannelTarget
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [platform, projectId]
+              properties:
+                platform: { type: string, enum: [telegram, feishu, wechat] }
+                projectId: {
+                  type: string,
+                  x-go-type: "*string",
+                  description: "Use an empty string for Bot Main.",
+                }
+      responses:
+        "204": { description: Saved the channel target. }
+        default: { $ref: "#/components/responses/Error" }
 
   /api/bots/{botId}/notification-targets:
     parameters:
@@ -6473,6 +6492,7 @@ components:
       type: object
       required: [telegram, wechat, feishu]
       properties:
+        projectIds: { type: object, additionalProperties: { type: string } }
         telegram: { $ref: "#/components/schemas/Telegram" }
         wechat: { $ref: "#/components/schemas/Wechat" }
         feishu: { $ref: "#/components/schemas/Feishu" }

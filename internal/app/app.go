@@ -684,24 +684,8 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		return nil, err
 	}
 	for _, bot := range activeBots {
-		tg, err := telegramSetup.Config(ctx, bot.ID)
-		if err != nil {
+		if err := pairings.Start(ctx, bot.ID); err != nil {
 			return nil, err
-		}
-		wx, err := wechatSetup.Config(ctx, bot.ID)
-		if err != nil {
-			return nil, err
-		}
-		fs, err := feishuSetup.Config(ctx, bot.ID)
-		if err != nil {
-			return nil, err
-		}
-		if tg == nil || db.CanStartChannel(ctx, q, bot.ID) {
-			setTelegram(bot.ID, tg)
-		}
-		setFeishu(bot.ID, fs)
-		if wx == nil || db.CanStartChannel(ctx, q, bot.ID) {
-			setWechat(bot.ID, wx)
 		}
 	}
 	jobs.Start(runCtx)

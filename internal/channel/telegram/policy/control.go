@@ -76,6 +76,9 @@ func validateTelegramControl(ctx context.Context, q *sqlc.Queries, source, botID
 	if err := json.Unmarshal([]byte(row.ChannelContext), &original); err != nil {
 		return err
 	}
+	if err := original.CheckBinding(ctx, q, botID, row.Peer); err != nil || actor.BindingVersion != original.BindingVersion || actor.TargetID != original.TargetID {
+		return ErrTelegramUnauthorized
+	}
 	if !PrivatePeer(row.Peer) || row.MessageID == "" || actor.AccountID != original.AccountID || actor.SenderID != original.SenderID || actor.MessageID != row.MessageID {
 		return ErrTelegramUnauthorized
 	}
@@ -87,6 +90,10 @@ func callbackSessionAllowed(ctx context.Context, q *sqlc.Queries, botID, action 
 		return true, nil
 	}
 	if strings.HasPrefix(action, "/answer ") {
+		if conv.ProjectID.Valid {
+			_, id, err := db.ChannelTarget(ctx, q, botID, "telegram")
+			return id == conv.ID, err
+		}
 		return session.InBotTree(ctx, q, botID, conv.ID)
 	}
 	return false, nil

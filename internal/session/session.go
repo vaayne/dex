@@ -88,12 +88,15 @@ type Settings struct {
 
 // ChannelContext records the platform identity that authorized channel input.
 type ChannelContext struct {
-	AccountID  string `json:"accountId,omitempty"`
-	SenderID   string `json:"senderId,omitempty"`
-	MessageID  string `json:"messageId,omitempty"`
-	Edited     bool   `json:"edited,omitzero"`
-	MediaKind  string `json:"mediaKind,omitempty"`
-	MediaGroup string `json:"mediaGroup,omitempty"`
+	OwnerID        string `json:"ownerId,omitempty"`
+	TargetID       int64  `json:"targetId,omitzero"`
+	BindingVersion int64  `json:"bindingVersion,omitzero"`
+	AccountID      string `json:"accountId,omitempty"`
+	SenderID       string `json:"senderId,omitempty"`
+	MessageID      string `json:"messageId,omitempty"`
+	Edited         bool   `json:"edited,omitzero"`
+	MediaKind      string `json:"mediaKind,omitempty"`
+	MediaGroup     string `json:"mediaGroup,omitempty"`
 }
 
 // Message is direct input from Web or a paired channel.
@@ -367,6 +370,9 @@ func (s *Service) submitMessage(ctx context.Context, botID, peer, sourceKey stri
 	}
 	_, err := s.enqueue(ctx, botID, MainKey, sourceKey, db.SourceUser, peer, m, deferAdmission)
 	if errors.Is(err, ErrQuestionClosed) && m.AnswersQuestion != "" && !m.QuestionOnly {
+		if m.ChannelContext.BindingVersion != 0 {
+			return nil
+		}
 		// The question closed while the user wrote. The words still reach the bot as a plain message.
 		m.AnswersQuestion = ""
 		addContext()
@@ -415,6 +421,18 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 		defer func() { _ = tx.Rollback() }()
 		var bot sqlc.Bot
 		var conv sqlc.Session
+		if channelInput {
+			if err := m.ChannelContext.CheckBinding(ctx, q, channelBotID, origin); err != nil {
+				return 0, err
+			}
+			if m.ChannelContext.TargetID != 0 {
+				target, err := q.GetSession(ctx, m.ChannelContext.TargetID)
+				if err != nil {
+					return 0, err
+				}
+				botID, channelKey = target.BotID, target.ChannelKey
+			}
+		}
 		sessionTitle := title(m.Content)
 		if sessionTitle == "" && len(m.Attachments) > 0 {
 			sessionTitle = title(m.Attachments[0].Name)
@@ -485,7 +503,7 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 			}
 		}
 		if conv.ProjectID.Valid {
-			if source != db.SourceUser || channelInput {
+			if source != db.SourceUser || (channelInput && conv.ID != m.ChannelContext.TargetID) {
 				return 0, errProjectExecution
 			}
 			if _, err := projectContext(ctx, q, conv); err != nil {
@@ -525,7 +543,7 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 			return 0, err
 		}
 		if channelInput && m.AnswersQuestion == "" {
-			if ok, err := acceptsIndependentInput(ctx, q, conv); err != nil || !ok {
+			if ok, err := acceptsScheduledInput(ctx, q, conv); err != nil || !ok {
 				return 0, cmp.Or(err, ErrTaskConflict)
 			}
 		}

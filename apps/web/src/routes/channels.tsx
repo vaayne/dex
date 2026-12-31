@@ -2,13 +2,15 @@ import type { Channels as Settings, TelegramOptions } from "../api/generated/typ
 import { useBotId } from "../lib/bot-scope";
 import { useId, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 
 import {
   createTelegramPairingMutation,
   deleteTelegramMutation,
   getChannelsOptions,
+  listProjectsOptions,
+  setChannelTargetMutation,
   getNotificationTargetsOptions,
   setPrimaryNotificationTargetMutation,
   setTelegramMutation,
@@ -74,7 +76,7 @@ function ChannelsSection({ settings }: { settings: Settings }) {
 
   return (
     <div id="channels" className="pb-5">
-      <Section title="Channels" caption="Private chats share Main.">
+      <Section title="Channels" caption="Choose a Main for each private channel.">
         <Panel>
           <div className="divide-y divide-border">
             <ChannelRow channel="telegram" text="Allowed users only" state={current.telegram.status.state} />
@@ -118,19 +120,84 @@ export function BotChannelsSection() {
 
 export function ChannelPage({ channel }: { channel: ChannelId }) {
   const botId = useBotId();
+  const client = useQueryClient();
   const saved = useQuery({ ...getChannelsOptions({ path: { botId } }), refetchInterval: 3000 });
   const data = saved.data;
+  const projects = useQuery(listProjectsOptions());
+  const byName = Map.groupBy(projects.data?.projects ?? [], (project) => project.name);
+
+  const target = useMutation({
+    ...setChannelTargetMutation(),
+    onSuccess: (_, { path, body }) => {
+      // The switch has committed even if the next settings read fails.
+      const { queryKey } = getChannelsOptions({ path });
+
+      client.setQueryData(queryKey, (current) =>
+        current
+          ? { ...current, projectIds: { ...current.projectIds, [body.platform]: body.projectId } }
+          : current,
+      );
+
+      return client.invalidateQueries({ queryKey });
+    },
+  });
+
+  const selected = data?.projectIds?.[channel] ?? "";
 
   return (
     <FramedPage titleInBotBreadcrumb title={channelInfo[channel].name}>
+      {data && (
+        <Section title="Destination">
+          <Panel>
+            <div className="p-4">
+              <Field
+                label="Send messages to"
+                hint="Switching cancels pending deliveries and unfinished pairing. Unused links and codes expire. Saved credentials and existing pairings stay with this Bot."
+              >
+                {({ id, describedBy }) => (
+                  <Select
+                    id={id}
+                    aria-describedby={describedBy}
+                    value={selected}
+                    disabled={target.isPending}
+                    onChange={(event) =>
+                      target.mutate({
+                        path: { botId },
+                        body: { platform: channel, projectId: event.target.value },
+                      })
+                    }
+                  >
+                    <option value="">Bot Main</option>
+                    {selected && !projects.data?.projects.some((p) => p.id === selected) && (
+                      <option disabled value={selected}>
+                        Project unavailable
+                      </option>
+                    )}
+                    {projects.data?.projects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} · Project Main
+                        {byName.get(p.name)?.length === 1 ? "" : ` #${p.mainSessionId}`}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </Field>
+              {target.isError && <Failure title="Could not switch destination" error={target.error} />}
+              {projects.isError && <Failure title="Could not load projects" error={projects.error} />}
+            </div>
+          </Panel>
+        </Section>
+      )}
       {data ? (
-        channel === "telegram" ? (
-          <Telegram settings={data} />
-        ) : channel === "wechat" ? (
-          <WechatChannel settings={data} />
-        ) : (
-          <FeishuChannel />
-        )
+        <fieldset key={`${botId}:${channel}:${selected}`} className="min-w-0" disabled={target.isPending}>
+          {channel === "telegram" ? (
+            <Telegram settings={data} />
+          ) : channel === "wechat" ? (
+            <WechatChannel settings={data} />
+          ) : (
+            <FeishuChannel />
+          )}
+        </fieldset>
       ) : saved.isError ? (
         <Failure title="Could not load channels" error={saved.error} retry={() => void saved.refetch()} />
       ) : (

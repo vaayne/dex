@@ -78,7 +78,7 @@ WHERE o.status = 'pending'
           WHERE p.status = 'pending' AND p.origin = o.peer
             AND p.rowid < coalesce(src.rowid, o.rowid)
             AND p.source = 'user' AND p.channel_revoked = 0
-            AND pc.bot_id = o.bot_id
+            AND coalesce(p.channel_context ->> 'ownerId',pc.bot_id) = o.bot_id
             AND NOT EXISTS (
                 SELECT 1 FROM outbox_messages prior
                 WHERE prior.source_submission_id = p.id
@@ -127,7 +127,7 @@ INSERT INTO outbox_messages (
     id, event_id, bot_id, session_id, source_submission_id,
     kind, peer, channel_context, reason, status, created_at
 )
-SELECT s.id, 'reply:' || @bot_id || ':' || s.id, @bot_id, s.session_id, s.id,
+SELECT s.id, 'reply:' || coalesce(s.channel_context ->> 'ownerId', @bot_id) || ':' || s.id, coalesce(s.channel_context ->> 'ownerId', @bot_id), s.session_id, s.id,
     'reply', s.origin, s.channel_context, 'stopped', 'pending', @now
 FROM submissions s
 WHERE s.session_id = @session_id AND s.status = 'pending' AND s.source = 'user'

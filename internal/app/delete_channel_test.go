@@ -12,8 +12,9 @@ import (
 )
 
 func TestUserBotDeletionInvalidatesInflightWechatLogin(t *testing.T) {
+	const platform = "wechat"
 	t.Parallel()
-	for _, mode := range []string{"approval", "committed"} {
+	for _, mode := range []string{"approval", "committed", "switch"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 			// Given a WeChat login whose QR status poll waits at the remote service.
@@ -43,8 +44,14 @@ func TestUserBotDeletionInvalidatesInflightWechatLogin(t *testing.T) {
 				done <- result{status, body}
 			}()
 			waitSignal(t, hold.entered, "the QR poll reaches the remote service")
-			// When deletion commits during the remote request.
-			if mode == "approval" {
+			// When the owner deletes the Bot or switches Main during the remote request.
+			if mode == "switch" {
+				var project struct {
+					ID string `json:"id"`
+				}
+				d.must(t, "POST", "/api/projects", map[string]string{"name": "Atlas"}, &project, 201)
+				d.must(t, "PUT", "/api/bots/"+bot.ID+"/channels", map[string]string{"platform": platform, "projectId": project.ID}, nil, 204)
+			} else if mode == "approval" {
 				deleteCoder(t, d)
 			} else if err := dbtest.DeleteBot(t.Context(), sessionDB(t, d), bot.ID); err != nil {
 				t.Fatal(err)
@@ -53,16 +60,16 @@ func TestUserBotDeletionInvalidatesInflightWechatLogin(t *testing.T) {
 			got := <-done
 			// Then the poll is refused, no credentials are saved, and no channel starts.
 			if got.status == http.StatusOK {
-				t.Fatalf("the login finished after the deletion: %s", got.body)
+				t.Fatalf("the login finished after the change: %s", got.body)
 			}
 			if _, body := d.call(t, http.MethodGet, prefix+"/channels", nil); strings.Contains(body, `"owner":"owner"`) {
-				t.Fatalf("the login saved credentials after the deletion: %s", body)
+				t.Fatalf("the login saved credentials after the change: %s", body)
 			}
 			f.mu.Lock()
 			defer f.mu.Unlock()
 			for _, req := range f.requests {
 				if req.Path == "/ilink/bot/getupdates" {
-					t.Fatal("a deleted Bot started a WeChat channel")
+					t.Fatal("a stale registration started a WeChat channel")
 				}
 			}
 		})
@@ -70,8 +77,9 @@ func TestUserBotDeletionInvalidatesInflightWechatLogin(t *testing.T) {
 }
 
 func TestUserBotDeletionInvalidatesInflightFeishuRegistration(t *testing.T) {
+	const platform = "feishu"
 	t.Parallel()
-	for _, mode := range []string{"approval", "committed"} {
+	for _, mode := range []string{"approval", "committed", "switch"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 			// Given a Feishu registration whose device poll waits at the accounts service.
@@ -131,8 +139,14 @@ func TestUserBotDeletionInvalidatesInflightFeishuRegistration(t *testing.T) {
 				}
 			}()
 			waitSignal(t, entered, "the device poll reaches the accounts service")
-			// When deletion commits during the remote request.
-			if mode == "approval" {
+			// When the owner deletes the Bot or switches Main during the remote request.
+			if mode == "switch" {
+				var project struct {
+					ID string `json:"id"`
+				}
+				d.must(t, "POST", "/api/projects", map[string]string{"name": "Atlas"}, &project, 201)
+				d.must(t, "PUT", "/api/bots/"+bot.ID+"/channels", map[string]string{"platform": platform, "projectId": project.ID}, nil, 204)
+			} else if mode == "approval" {
 				deleteCoder(t, d)
 			} else if err := dbtest.DeleteBot(t.Context(), sessionDB(t, d), bot.ID); err != nil {
 				t.Fatal(err)
@@ -141,15 +155,15 @@ func TestUserBotDeletionInvalidatesInflightFeishuRegistration(t *testing.T) {
 			got := <-done
 			// Then the poll is refused, no credentials are saved, and no channel starts.
 			if got.status == http.StatusOK {
-				t.Fatalf("the registration finished after the deletion: %s", got.body)
+				t.Fatalf("the registration finished after the change: %s", got.body)
 			}
 			if _, body := d.call(t, http.MethodGet, "/api/bots/"+bot.ID+"/channels", nil); strings.Contains(body, "qr-app") {
-				t.Fatalf("the registration saved credentials after the deletion: %s", body)
+				t.Fatalf("the registration saved credentials after the change: %s", body)
 			}
 			f.mu.Lock()
 			defer f.mu.Unlock()
 			if f.startupRequests != 0 {
-				t.Fatal("a deleted Bot started a Feishu channel")
+				t.Fatal("a stale registration started a Feishu channel")
 			}
 		})
 	}

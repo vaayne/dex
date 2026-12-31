@@ -187,6 +187,9 @@ func (s *SetupService) activateLocked(ctx context.Context, botID string, cfg *Co
 	// Join old requests before resetting runtime state shared with the replacement.
 	s.onChange(botID, nil)
 	if err := db.WriteActiveChannel(ctx, s.db, botID, func(q *sqlc.Queries) error {
+		if _, _, err := db.ChannelTarget(ctx, q, botID, "wechat"); err != nil {
+			return err
+		}
 		owner, err := q.WechatCredentialOwner(ctx, cfg.BotID)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
@@ -253,6 +256,9 @@ func (s *SetupService) StopLocked(botID string) {
 // PrepareStartLocked loads settings before the coordinator starts any channel.
 // The returned function requires the same lock and rechecks Bot existence before starting.
 func (s *SetupService) PrepareStartLocked(ctx context.Context, botID string) (func(context.Context), error) {
+	if _, _, err := db.ChannelTarget(ctx, s.q, botID, "wechat"); err != nil {
+		return nil, err
+	}
 	cfg, err := s.Config(ctx, botID)
 	if err != nil {
 		return nil, err

@@ -17,6 +17,7 @@ import (
 )
 
 type inbound interface {
+	PinChannel(context.Context, string, string, *session.ChannelContext) error
 	channel.WebhookInbox
 	Receive(ctx context.Context, peer, source string, msg session.Message) error
 	QueueChannelNotice(ctx context.Context, peer, source string, identity session.ChannelContext, body string) error
@@ -132,6 +133,12 @@ func (b *Bot) receive(sessionCtx, botCtx context.Context, data []byte) error {
 	}
 	peer := "feishu:" + m.Sender
 	actor := session.ChannelContext{AccountID: b.cfg.AppID, SenderID: m.Sender, MessageID: m.ID}
+	if err := b.manager.PinChannel(botCtx, peer, source, &actor); err != nil {
+		if errors.Is(err, session.ErrChannelUnauthorized) {
+			return nil
+		}
+		return err
+	}
 	if channel.IsFeedbackCommand(m.Text) {
 		text := channel.FeedbackCommand
 		if m.PlainText {

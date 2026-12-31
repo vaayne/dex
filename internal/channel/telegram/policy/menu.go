@@ -22,6 +22,12 @@ func (p *Policy) liveOwnerSession(ctx context.Context, peer string, identity ses
 	if err := p.RequirePairedChannel(ctx, p.q, peer, identity); err != nil {
 		return session.Session{}, err
 	}
+	if identity.TargetID != 0 {
+		if err := identity.CheckBinding(ctx, p.q, p.botID, peer); err != nil {
+			return session.Session{}, err
+		}
+		return session.Session{ID: identity.TargetID}, nil
+	}
 	return p.sessions.Main(ctx, p.botID)
 }
 
@@ -223,6 +229,12 @@ func questionActions(question sqlc.Question) ([]menuAction, error) {
 }
 
 func (p *Policy) addButtons(ctx context.Context, part *channel.Part, source, peer string, identity session.ChannelContext, target session.Session, actions []menuAction) error {
+	if err := identity.CheckBinding(ctx, p.q, p.botID, peer); err != nil {
+		return err
+	}
+	if identity.TargetID != 0 && target.ID != identity.TargetID {
+		return ErrTelegramUnauthorized
+	}
 	if len(actions) == 0 || part.Rich == nil {
 		return nil
 	}
@@ -271,6 +283,10 @@ func (p *Policy) ClaimTelegramCallback(ctx context.Context, id, peer, remote str
 	if err := json.Unmarshal([]byte(row.ChannelContext), &original); err != nil {
 		return false, err
 	}
+	if err := original.CheckBinding(ctx, q, p.botID, peer); err != nil {
+		return false, nil
+	}
+	identity.OwnerID, identity.BindingVersion, identity.TargetID = original.OwnerID, original.BindingVersion, original.TargetID
 	if !telegramCallbackObject(row) || row.BotID != p.botID || row.Peer != peer || row.MessageID != remote || remote == "" || row.ConsumedAt.Valid || row.ExpiresAt <= time.Now().UnixMilli() || original.AccountID != identity.AccountID || original.SenderID != identity.SenderID {
 		return false, nil
 	}

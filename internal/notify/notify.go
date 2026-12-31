@@ -14,7 +14,7 @@ import (
 
 // Message describes the destinations and delivery policy that the caller selected.
 type Message struct {
-	ID, EventID, BotID                   string
+	ID, EventID, BotID, WebBotID         string
 	SessionID                            int64
 	SourceSubmissionID                   sql.NullString
 	Kind, Peer, ChannelContext           string
@@ -118,7 +118,7 @@ func EnqueueInTx(ctx context.Context, q *sqlc.Queries, msg Message) (Result, err
 		}
 		now := msg.Now.UnixMilli()
 		n, err := q.InsertOutboxMessage(ctx, sqlc.InsertOutboxMessageParams{
-			ID: webID, EventID: msg.EventID, BotID: msg.BotID, SessionID: msg.SessionID,
+			ID: webID, EventID: msg.EventID, BotID: cmp.Or(msg.WebBotID, msg.BotID), SessionID: msg.SessionID,
 			SourceSubmissionID: msg.SourceSubmissionID, Kind: cmp.Or(msg.Kind, "proactive"), Peer: "web:timeline",
 			Body: body, Status: "sent", CreatedAt: now, DeliveredAt: sql.NullInt64{Int64: now, Valid: true},
 		})

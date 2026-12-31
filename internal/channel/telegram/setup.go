@@ -226,6 +226,9 @@ func (s *SetupService) setLocked(ctx context.Context, botID, token string, allow
 		}
 	}
 	if err := db.WriteActiveChannel(ctx, s.db, botID, func(q *sqlc.Queries) error {
+		if _, _, err := db.ChannelTarget(ctx, q, botID, "telegram"); err != nil {
+			return err
+		}
 		var err error
 		cfg.RetryAt, err = q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{BotID: botID,
 			Token: key, AllowedUsers: strings.Join(users, ","), Options: string(encoded),
@@ -300,6 +303,9 @@ func (s *SetupService) StopLocked(botID string) {
 // PrepareStartLocked loads settings before the coordinator starts any channel.
 // The returned function requires the same lock and rechecks Bot existence before starting.
 func (s *SetupService) PrepareStartLocked(ctx context.Context, botID string) (func(context.Context), error) {
+	if _, _, err := db.ChannelTarget(ctx, s.q, botID, "telegram"); err != nil {
+		return nil, err
+	}
 	cfg, err := s.Config(ctx, botID)
 	if err != nil {
 		return nil, err

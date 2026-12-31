@@ -294,6 +294,65 @@ message bodies and channel credentials.
 
 ## Shared channels
 
+### Select a Main
+
+Open a Bot's channel settings. Choose **Bot Main** or a **Project Main**
+before you connect an account. Each Bot has one slot for Telegram, one for
+Feishu, and one for WeChat. Each slot has one destination. Several slots can
+use the same Project. Two accounts on the same platform need two Bots with
+free slots. The Bot owns the credentials, pairing, and runtime. The Project
+uses its own Main session ID, even when two Projects share the Coordinator.
+
+If you deleted the Dex and Cherry Bots, use a remaining Bot with a free slot.
+For example, select Dex for Telegram and Cherry for Feishu. Enter the Telegram
+token and pair again. Register the Feishu app or enter its credentials and
+pair again. For WeChat, select the Project before you scan the login code.
+You do not need a Bot with the Project name. Do not replace an occupied slot.
+Deletion removes the Bot's settings. Dex cannot recover deleted credentials.
+The default Bot and the Coordinator cannot be deleted. Active work or
+scheduled Automations can also block deletion of other Bots.
+Move the destination to Bot Main before you remove a referenced Project.
+The database prevents deletion while a slot references that Project.
+
+Use `PUT /api/bots/{botId}/channels` with `platform` and `projectId`.
+An empty project ID selects Bot Main. Existing installations use Bot Main
+until you select a Project. GET returns the saved IDs in `projectIds`.
+A switch preserves credentials and existing pairings. It clears unused
+Telegram and Feishu pairing codes in the same transaction. Request a new
+code even if you switch back. The switch also invalidates pending setup,
+old source receipts, open channel questions, and pending deliveries for that
+slot. The adapter records the binding version before it downloads media.
+The sender checks the version, Main, and current pairing before each part,
+including retries. A switch cannot recall a part that the platform accepted.
+An invalid Project blocks delivery. It cannot redirect input to Bot Main.
+Dex hashes the platform, external account ID and message or update ID together.
+After Bot deletion, the receipt keeps only this digest, the platform and the
+binding version. Dex removes the Bot reference and the WeChat runtime.
+A new login skips recorded inputs before it saves a WeChat reply token.
+A different account can use the same message ID.
+
+On upgrade, Dex creates these receipts from existing Telegram, Feishu and
+WeChat submissions and commands. It also checks Telegram album members and
+speech inputs. If a Bot was deleted before the upgrade and no source records
+remain, Dex cannot recognize those old messages when the platform sends
+them again.
+
+A direct reply uses the original account and peer. For notifications, Dex
+limits the search to the selected Main. An explicit destination must match
+one paired address. Without a destination, Dex uses the latest source.
+If the Main has no source, exactly one primary address must match.
+For a Web notice with external delivery, the session Bot owns the timeline
+entry. The Bot with the paired account owns the external delivery.
+A Task question wakes the assigned Bot Main. The wake alone sends no
+channel message. The assigned Bot Main can call `notify_user` within its
+own scope. A Project Task session can send a notice to the Project channel.
+
+After you return to Bot Main, a child can ask questions through its parent,
+even if another Bot runs the child. Dex checks the original sender, account,
+and binding version before it accepts an answer.
+Use the Web session for Project controls. Bot commands cannot control a
+Project through its shared Coordinator.
+
 The app creates one Manager for each active Bot. The Manager runs that Bot's
 configured channels. Shutdown stops all Managers before the database closes.
 Uploads use the Bot's workspace. Session notifications
@@ -371,7 +430,7 @@ transaction. Session writes reply Outbox rows in the same transaction as
 settlement.
 
 A peer names a remote destination, such as `telegram:7`. Owner input from all
-channels enters Main with that peer as the origin. Session checks current
+channels enters the selected Main with that peer as the origin. Session checks current
 pairing in the input transaction. Telegram uses its private peer and sender
 rules. Feishu and WeChat use the common account and peer check from `pairing`.
 The receipt saves the account and peer. Ordinary channel input cannot select
@@ -407,7 +466,7 @@ source key and routing facts remain. There is no feedback store, model input,
 or GitHub write. The reply remains on the messaging platform like any other
 message.
 
-Each platform has one durable sender. All platform message bodies, including command acknowledgements and Automation alerts, go through the Outbox. Direct channel inputs can queue final replies or a short error. Ordinary Web and background output stay in the transcript. Background runs can call `notify_user` to queue a message before the run ends. An explicit channel must be paired. If a platform has multiple targets, specify `channel:target`. With no channel, the tool uses the exact peer and account of the bot's latest authorized channel input, whatever input started the turn. That input is a direct message or a shared command, such as `/help`, that completed. Order is durable receipt order. An input is received when Dex writes it under the Session writer, or earlier when a verified webhook queue row, a Telegram album member, or a speech note stored it first. Platform timestamps are not used. In the same millisecond, the later write wins, and a message wins over a command. Web, system, and outbound messages, rejected commands, and duplicate deliveries do not change this route. A command stored before this rule has no receipt time and does not select the route. A bot with no channel message uses its primary notification target. If the latest channel message is no longer authorized, the tool does not use an older channel or the primary target: a Web or system turn keeps only the Web notice, and other turns get an error.
+Each platform has one durable sender. All platform message bodies, including command acknowledgements and Automation alerts, go through the Outbox. Direct channel inputs can queue final replies or a short error. Ordinary Web and background output stay in the transcript. Background runs can call `notify_user` to queue a message before the run ends. An explicit channel must be paired. If a platform has multiple targets, specify `channel:target`. With no channel, the tool uses the exact peer and account of the selected Main's latest authorized channel input, whatever input started the turn. That input is a direct message or a shared command, such as `/help`, that completed. Order is durable receipt order. An input is received when Dex writes it under the Session writer, or earlier when a verified webhook queue row, a Telegram album member, or a speech note stored it first. Platform timestamps are not used. In the same millisecond, the later write wins, and a message wins over a command. Web, system, and outbound messages, rejected commands, and duplicate deliveries do not change this route. A command stored before this rule has no receipt time and does not select the route. A Main with no channel message can use one matching primary notification target. If the latest channel message is no longer authorized, the tool does not use an older channel or the primary target: a Web or system turn keeps only the Web notice, and other turns get an error.
 
 The key `(event_id, channel, target)` identifies one delivery. An event can
 have independent deliveries to different destinations. The sender freezes the

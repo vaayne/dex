@@ -20,6 +20,7 @@ import (
 )
 
 type inbound interface {
+	PinChannel(context.Context, string, string, *session.ChannelContext) error
 	Receive(ctx context.Context, peer, source string, msg session.Message) error
 	ReceivedSource(ctx context.Context, source string) (bool, error)
 	CommandReceived(ctx context.Context, source string) (bool, error)
@@ -156,15 +157,21 @@ func (b *Bot) receive(ctx context.Context, msg message) error {
 		slog.Warn("wechat: rejected a message without its source ID")
 		return nil
 	}
+	source := "wechat:" + b.cfg.BotID + ":" + strconv.FormatUint(msg.ID, 10)
+	peer := "wechat:" + b.cfg.Owner
+	actor := session.ChannelContext{AccountID: b.cfg.BotID, SenderID: b.cfg.Owner}
+	if err := b.channels.PinChannel(ctx, peer, source, &actor); err != nil {
+		if errors.Is(err, session.ErrChannelUnauthorized) {
+			return nil
+		}
+		return err
+	}
 	// Commit the reply credential before Receive can enqueue work or wake the durable sender.
 	if msg.Context != "" {
 		if err := b.q.SetWechatContext(ctx, sqlc.SetWechatContextParams{BotID: b.cfg.BotID, Owner: b.cfg.Owner, ContextToken: msg.Context, MessageID: fmt.Sprintf("%020d", msg.ID)}); err != nil {
 			return err
 		}
 	}
-	source := "wechat:" + b.cfg.BotID + ":" + strconv.FormatUint(msg.ID, 10)
-	peer := "wechat:" + b.cfg.Owner
-	actor := session.ChannelContext{AccountID: b.cfg.BotID, SenderID: b.cfg.Owner}
 	if received, err := b.channels.ReceivedSource(ctx, source); err != nil {
 		return err
 	} else if received {

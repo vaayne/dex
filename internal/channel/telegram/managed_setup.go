@@ -217,6 +217,9 @@ func (s *SetupService) BeginManaged(ctx context.Context, botID string) (ManagedS
 	now := time.Now()
 	var row sqlc.TelegramManagedSetup
 	if err := db.WriteActiveChannel(ctx, s.db, botID, func(q *sqlc.Queries) error {
+		if _, _, err := db.ChannelTarget(ctx, q, botID, "telegram"); err != nil {
+			return err
+		}
 		if err := q.PruneTelegramManagedSetups(ctx, now.Add(-24*time.Hour).Unix()); err != nil {
 			return err
 		}
@@ -389,6 +392,9 @@ func (s *SetupService) connectManagedBot(ctx context.Context, manager *telegramM
 	}
 	var changed int64
 	err = db.WriteActiveChannel(ctx, s.db, row.BotID, func(q *sqlc.Queries) error {
+		if _, _, err := db.ChannelTarget(ctx, q, row.BotID, "telegram"); err != nil {
+			return err
+		}
 		var err error
 		changed, err = q.FinishTelegramManagedSetup(ctx, sqlc.FinishTelegramManagedSetupParams{ID: row.ID, State: "connected", Now: time.Now().Unix()})
 		if err != nil || changed == 0 {

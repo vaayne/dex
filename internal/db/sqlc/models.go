@@ -119,6 +119,21 @@ type ChannelCommand struct {
 	ReceivedAt     int64         `json:"received_at"`
 }
 
+type ChannelReceipt struct {
+	SourceHash []byte         `json:"source_hash"`
+	BotID      sql.NullString `json:"bot_id"`
+	Platform   string         `json:"platform"`
+	Version    int64          `json:"version"`
+}
+
+type ChannelTarget struct {
+	BotID     string         `json:"bot_id"`
+	Platform  string         `json:"platform"`
+	ProjectID sql.NullString `json:"project_id"`
+	Version   int64          `json:"version"`
+	ChangedAt int64          `json:"changed_at"`
+}
+
 type ChannelWebhookQueue struct {
 	ID         int64  `json:"id"`
 	Platform   string `json:"platform"`

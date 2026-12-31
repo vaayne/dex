@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"database/sql"
+	"encoding/json/v2"
 	"errors"
 
 	"github.com/vaayne/dex/internal/db/sqlc"
@@ -73,7 +74,15 @@ func (s *Service) LookupSource(ctx context.Context, botID, source string) (Sourc
 	if err != nil {
 		return SourceReceipt{}, err
 	}
-	if _, err := botSession(ctx, s.q, botID, sub.SessionID); err != nil {
+	var actor ChannelContext
+	if err := json.Unmarshal([]byte(sub.ChannelContext), &actor); err != nil {
+		return SourceReceipt{}, err
+	}
+	if actor.OwnerID != "" {
+		if actor.OwnerID != botID || (actor.TargetID != 0 && actor.TargetID != sub.SessionID) {
+			return SourceReceipt{}, ErrNotFound
+		}
+	} else if _, err := botSession(ctx, s.q, botID, sub.SessionID); err != nil {
 		return SourceReceipt{}, err
 	}
 	return SourceReceipt{ID: id, SessionID: sub.SessionID, Pending: sub.Status == "pending" && sub.ChannelRevoked == 0}, nil

@@ -37,6 +37,9 @@ func (s *SetupService) CreatePairing(ctx context.Context, botID string) (string,
 	value := hex.EncodeToString(code)
 	expires := time.Now().Add(10 * time.Minute).Unix()
 	if err := db.WriteActiveChannel(ctx, s.db, botID, func(q *sqlc.Queries) error {
+		if _, _, err := db.ChannelTarget(ctx, q, botID, "telegram"); err != nil {
+			return err
+		}
 		return q.SetTelegramPairing(ctx, sqlc.SetTelegramPairingParams{BotID: botID, PairingCode: value, PairingExpires: expires})
 	}); err != nil {
 		return "", 0, err
@@ -56,6 +59,9 @@ func (s *SetupService) pairTelegram(botID, token string) func(context.Context, s
 		}
 		var users string
 		err := db.WriteActiveChannel(ctx, s.db, botID, func(q *sqlc.Queries) error {
+			if _, _, err := db.ChannelTarget(ctx, q, botID, "telegram"); err != nil {
+				return err
+			}
 			var err error
 			users, err = q.PairTelegramOwner(ctx, sqlc.PairTelegramOwnerParams{BotID: botID, Token: token, Code: code, UserID: strconv.FormatInt(user, 10), Now: time.Now().Unix()})
 			return err
