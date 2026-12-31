@@ -91,8 +91,8 @@ func callbackSessionAllowed(ctx context.Context, q *sqlc.Queries, botID, action 
 	}
 	if strings.HasPrefix(action, "/answer ") {
 		if conv.ProjectID.Valid {
-			_, id, err := db.ChannelTarget(ctx, q, botID, "telegram")
-			return id == conv.ID, err
+			target, err := db.ChannelTarget(ctx, q, botID, "telegram")
+			return target.TargetSessionID == conv.ID, err
 		}
 		return session.InBotTree(ctx, q, botID, conv.ID)
 	}

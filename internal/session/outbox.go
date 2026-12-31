@@ -468,15 +468,21 @@ func (s *Service) notificationRoute(ctx context.Context, q *sqlc.Queries, conv s
 			return "", ChannelContext{}, err
 		}
 		main = project.MainSessionID
+	} else {
+		row, err := q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{BotID: conv.BotID, ChannelKey: MainKey})
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return "", ChannelContext{}, err
+		}
+		main = row.ID
 	}
 	if channel == "" {
-		latest, err := q.GetLatestChannelIngress(ctx, sqlc.GetLatestChannelIngressParams{BotID: conv.BotID, Project: conv.ProjectID.String})
+		latest, err := q.GetLatestChannelIngress(ctx, sqlc.GetLatestChannelIngressParams{BotID: conv.BotID, MainID: main})
 		if err == nil {
 			var input ChannelContext
 			if err := json.Unmarshal([]byte(latest.ChannelContext), &input); err != nil {
 				return "", ChannelContext{}, err
 			}
-			if latest.ChannelRevoked != 0 || input.TargetID != main {
+			if latest.ChannelRevoked != 0 || (input.TargetID != 0 && input.TargetID != main) {
 				return "", ChannelContext{}, errLatestChannelUnauthorized
 			}
 			owner := cmp.Or(input.OwnerID, conv.BotID)
@@ -494,7 +500,7 @@ func (s *Service) notificationRoute(ctx context.Context, q *sqlc.Queries, conv s
 			return "", ChannelContext{}, err
 		}
 	}
-	targets, err := q.ScopedChannelAddresses(ctx, sqlc.ScopedChannelAddressesParams{BotID: conv.BotID, Project: conv.ProjectID.String, Destination: channel})
+	targets, err := q.ScopedChannelAddresses(ctx, sqlc.ScopedChannelAddressesParams{BotID: conv.BotID, MainID: main, Destination: channel})
 	if err != nil {
 		return "", ChannelContext{}, err
 	}
@@ -626,14 +632,14 @@ func queueAutomationOutbox(ctx context.Context, q *sqlc.Queries, runID string, c
 		topicKey = "automation:" + run.AutomationID
 	}
 	platform, _, _ := strings.Cut(info.Peer, ":")
-	target, main, err := db.ChannelTarget(ctx, q, info.BotID, platform)
-	if errors.Is(err, db.ErrChannelTarget) || main != 0 {
+	target, err := db.ChannelTarget(ctx, q, info.BotID, platform)
+	if errors.Is(err, db.ErrChannelTarget) || target.IsProject != 0 {
 		return q.SetAutomationRunNotificationNote(ctx, sqlc.SetAutomationRunNotificationNoteParams{ID: runID, NotificationNote: "not delivered: target outside bot scope"})
 	}
 	if err != nil {
 		return err
 	}
-	chCtx, err := json.Marshal(ChannelContext{AccountID: info.AccountID, BindingVersion: target.Version})
+	chCtx, err := json.Marshal(ChannelContext{AccountID: info.AccountID, BindingVersion: target.Version, TargetID: target.TargetSessionID})
 	if err != nil {
 		return err
 	}

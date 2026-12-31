@@ -1936,8 +1936,9 @@ export type SshConfigDiscovery = {
 };
 
 export type Channels = {
-    projectIds?: {
-        [key: string]: string;
+    botMainSessionId: number;
+    targetSessionIds: {
+        [key: string]: number;
     };
     telegram: Telegram;
     wechat: Wechat;
@@ -5595,10 +5596,7 @@ export type GetChannelsResponse = GetChannelsResponses[keyof GetChannelsResponse
 export type SetChannelTargetData = {
     body: {
         platform: 'telegram' | 'feishu' | 'wechat';
-        /**
-         * Use an empty string for Bot Main.
-         */
-        projectId: string;
+        targetSessionId: number;
     };
     path: {
         botId: string;

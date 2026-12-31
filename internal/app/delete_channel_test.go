@@ -47,10 +47,10 @@ func TestUserBotDeletionInvalidatesInflightWechatLogin(t *testing.T) {
 			// When the owner deletes the Bot or switches Main during the remote request.
 			if mode == "switch" {
 				var project struct {
-					ID string `json:"id"`
+					MainSessionID int64 `json:"mainSessionId"`
 				}
 				d.must(t, "POST", "/api/projects", map[string]string{"name": "Atlas"}, &project, 201)
-				d.must(t, "PUT", "/api/bots/"+bot.ID+"/channels", map[string]string{"platform": platform, "projectId": project.ID}, nil, 204)
+				d.must(t, "PUT", "/api/bots/"+bot.ID+"/channels", map[string]any{"platform": platform, "targetSessionId": project.MainSessionID}, nil, 204)
 			} else if mode == "approval" {
 				deleteCoder(t, d)
 			} else if err := dbtest.DeleteBot(t.Context(), sessionDB(t, d), bot.ID); err != nil {
@@ -142,10 +142,10 @@ func TestUserBotDeletionInvalidatesInflightFeishuRegistration(t *testing.T) {
 			// When the owner deletes the Bot or switches Main during the remote request.
 			if mode == "switch" {
 				var project struct {
-					ID string `json:"id"`
+					MainSessionID int64 `json:"mainSessionId"`
 				}
 				d.must(t, "POST", "/api/projects", map[string]string{"name": "Atlas"}, &project, 201)
-				d.must(t, "PUT", "/api/bots/"+bot.ID+"/channels", map[string]string{"platform": platform, "projectId": project.ID}, nil, 204)
+				d.must(t, "PUT", "/api/bots/"+bot.ID+"/channels", map[string]any{"platform": platform, "targetSessionId": project.MainSessionID}, nil, 204)
 			} else if mode == "approval" {
 				deleteCoder(t, d)
 			} else if err := dbtest.DeleteBot(t.Context(), sessionDB(t, d), bot.ID); err != nil {

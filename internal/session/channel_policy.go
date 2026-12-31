@@ -85,12 +85,53 @@ func ChannelReceiptAt(ctx context.Context) int64 {
 
 // CheckBinding compares the receipt with the current slot, including switches back to the same Main.
 func (a ChannelContext) CheckBinding(ctx context.Context, q *sqlc.Queries, owner, peer string) error {
+	_, err := a.Binding(ctx, q, owner, peer)
+	return err
+}
+
+// Binding returns the validated destination of this receipt.
+func (a ChannelContext) Binding(ctx context.Context, q *sqlc.Queries, owner, peer string) (sqlc.GetChannelTargetRow, error) {
 	platform, _, _ := strings.Cut(peer, ":")
-	target, id, err := db.ChannelTarget(ctx, q, owner, platform)
+	target, err := db.ChannelTarget(ctx, q, owner, platform)
+	if err != nil {
+		return target, err
+	}
+	// Legacy receipts and inputs before lazy Main creation have no target ID.
+	legacy := a.TargetID == 0 && target.Version == 0
+	if (a.OwnerID != "" && a.OwnerID != owner) || a.BindingVersion != target.Version || (!legacy && a.TargetID != target.TargetSessionID) {
+		return target, ErrChannelUnauthorized
+	}
+	return target, nil
+}
+
+// ChannelCommandTarget keeps workflow ownership and button generation checks
+// on the same Main for command execution and its reply.
+func (s *Service) ChannelCommandTarget(ctx context.Context, owner, peer string, actor ChannelContext) (Session, error) {
+	binding, err := actor.Binding(ctx, s.q, owner, peer)
+	if err != nil {
+		return Session{}, err
+	}
+	if binding.TargetSessionID == 0 {
+		return s.Main(ctx, owner)
+	}
+	row, err := s.q.GetSession(ctx, binding.TargetSessionID)
+	return Session{ID: row.ID, ChannelKey: row.ChannelKey, ExecutionID: row.ExecutionID.Int64}, err
+}
+
+// A quoted answer belongs to the child that asked. Its binding stays on Bot Main.
+func (a ChannelContext) checkSession(ctx context.Context, q *sqlc.Queries, id int64) error {
+	if a.TargetID == 0 || a.TargetID == id {
+		return nil
+	}
+	conv, err := q.GetSession(ctx, id)
 	if err != nil {
 		return err
 	}
-	if (a.OwnerID != "" && a.OwnerID != owner) || a.BindingVersion != target.Version || a.TargetID != id {
+	root, err := rootSession(ctx, q, conv)
+	if err != nil {
+		return err
+	}
+	if root.ID != a.TargetID || root.ChannelKey != MainKey || root.BotID != a.OwnerID {
 		return ErrChannelUnauthorized
 	}
 	return nil

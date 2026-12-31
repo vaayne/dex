@@ -250,7 +250,8 @@ func (s *Service) QuestionAnswerableFromChannel(ctx context.Context, q *sqlc.Que
 	if q == nil {
 		q = s.q
 	}
-	if err := identity.CheckBinding(ctx, q, botID, peer); err != nil {
+	binding, err := identity.Binding(ctx, q, botID, peer)
+	if err != nil {
 		return sqlc.Question{}, sqlc.Session{}, err
 	}
 	if err := s.checkChannelInput(ctx, q, botID, peer, identity); err != nil {
@@ -270,29 +271,27 @@ func (s *Service) QuestionAnswerableFromChannel(ctx context.Context, q *sqlc.Que
 	if err != nil {
 		return sqlc.Question{}, sqlc.Session{}, err
 	}
-	if identity.TargetID != 0 {
-		if conv.ID != identity.TargetID {
+	switch {
+	case binding.IsProject != 0:
+		if conv.ID != binding.TargetSessionID {
 			return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
 		}
-	} else {
-		if conv.ProjectID.Valid {
+	case conv.ProjectID.Valid:
+		return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
+	case conv.ChannelKey == MainKey:
+		if conv.BotID != botID || row.BotID != botID {
 			return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
 		}
-		if conv.ChannelKey == MainKey {
-			if conv.BotID != botID || row.BotID != botID {
-				return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
-			}
-			if identity.BindingVersion == 0 {
-				return row, conv, nil
-			}
-		} else {
-			inTree, err := InBotTree(ctx, q, botID, row.SessionID)
-			if err != nil {
-				return sqlc.Question{}, sqlc.Session{}, err
-			}
-			if !inTree {
-				return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
-			}
+		if identity.BindingVersion == 0 {
+			return row, conv, nil
+		}
+	default:
+		inTree, err := InBotTree(ctx, q, botID, row.SessionID)
+		if err != nil {
+			return sqlc.Question{}, sqlc.Session{}, err
+		}
+		if !inTree {
+			return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
 		}
 	}
 	sourceSub, err := q.GetSubmission(ctx, row.SourceSubmissionID)
@@ -302,7 +301,7 @@ func (s *Service) QuestionAnswerableFromChannel(ctx context.Context, q *sqlc.Que
 	if err != nil {
 		return sqlc.Question{}, sqlc.Session{}, err
 	}
-	if sourceSub.SessionID != conv.ID || (identity.TargetID != 0 && sourceSub.Source != db.SourceUser) {
+	if sourceSub.SessionID != conv.ID || (conv.ProjectID.Valid && sourceSub.Source != db.SourceUser) {
 		return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
 	}
 	route, err := s.resolveChannelRoute(ctx, q, conv, sourceSub)

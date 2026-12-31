@@ -4382,10 +4382,8 @@ type PutBotAvatarImageMultipartBody struct {
 
 // SetChannelTargetJSONBody defines body for SetChannelTarget for application/json ContentType.
 type SetChannelTargetJSONBody struct {
-	Platform SetChannelTargetJSONBodyPlatform `json:"platform"`
-
-	// ProjectId Use an empty string for Bot Main.
-	ProjectId *string `json:"projectId"`
+	Platform        SetChannelTargetJSONBodyPlatform `json:"platform"`
+	TargetSessionId int64                            `json:"targetSessionId"`
 }
 
 // SetChannelTargetJSONBodyPlatform defines model for SetChannelTargetJSONBody.Platform.

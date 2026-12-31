@@ -22,13 +22,7 @@ func (p *Policy) liveOwnerSession(ctx context.Context, peer string, identity ses
 	if err := p.RequirePairedChannel(ctx, p.q, peer, identity); err != nil {
 		return session.Session{}, err
 	}
-	if identity.TargetID != 0 {
-		if err := identity.CheckBinding(ctx, p.q, p.botID, peer); err != nil {
-			return session.Session{}, err
-		}
-		return session.Session{ID: identity.TargetID}, nil
-	}
-	return p.sessions.Main(ctx, p.botID)
+	return p.sessions.ChannelCommandTarget(ctx, p.botID, peer, identity)
 }
 
 // RunCommand resolves the target once. A revoked actor or stale button gets no reply.
@@ -229,10 +223,12 @@ func questionActions(question sqlc.Question) ([]menuAction, error) {
 }
 
 func (p *Policy) addButtons(ctx context.Context, part *channel.Part, source, peer string, identity session.ChannelContext, target session.Session, actions []menuAction) error {
-	if err := identity.CheckBinding(ctx, p.q, p.botID, peer); err != nil {
+	binding, err := identity.Binding(ctx, p.q, p.botID, peer)
+	if err != nil {
 		return err
 	}
-	if identity.TargetID != 0 && target.ID != identity.TargetID {
+	// A Bot Main can forward a child's question. A Project can answer only its own.
+	if binding.IsProject != 0 && target.ID != binding.TargetSessionID {
 		return ErrTelegramUnauthorized
 	}
 	if len(actions) == 0 || part.Rich == nil {

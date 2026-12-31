@@ -1467,14 +1467,10 @@ paths:
           application/json:
             schema:
               type: object
-              required: [platform, projectId]
+              required: [platform, targetSessionId]
               properties:
                 platform: { type: string, enum: [telegram, feishu, wechat] }
-                projectId: {
-                  type: string,
-                  x-go-type: "*string",
-                  description: "Use an empty string for Bot Main.",
-                }
+                targetSessionId: { type: integer, format: int64, minimum: 1 }
       responses:
         "204": { description: Saved the channel target. }
         default: { $ref: "#/components/responses/Error" }
@@ -6490,9 +6486,13 @@ components:
       x-go-type-import:
         path: github.com/vaayne/dex/internal/channel/pairing
       type: object
-      required: [telegram, wechat, feishu]
+      required: [telegram, wechat, feishu, botMainSessionId, targetSessionIds]
       properties:
-        projectIds: { type: object, additionalProperties: { type: string } }
+        botMainSessionId: { type: integer, format: int64 }
+        targetSessionIds: {
+          type: object,
+          additionalProperties: { type: integer, format: int64 },
+        }
         telegram: { $ref: "#/components/schemas/Telegram" }
         wechat: { $ref: "#/components/schemas/Wechat" }
         feishu: { $ref: "#/components/schemas/Feishu" }

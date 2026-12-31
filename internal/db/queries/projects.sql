@@ -8,15 +8,7 @@ SELECT * FROM projects ORDER BY created_at, id;
 SELECT EXISTS(SELECT 1 FROM projects);
 
 -- name: ValidProjectMain :one
-SELECT EXISTS(
-    SELECT 1 FROM sessions s
-    WHERE s.id = @session_id AND s.project_id = @project_id
-      AND s.bot_id = 'coordinator' AND s.channel_key = 'project:' || @project_id
-      AND s.parent_id IS NULL AND s.forked_from IS NULL
-      AND NOT EXISTS (SELECT 1 FROM task_sessions WHERE session_id = s.id)
-      AND NOT EXISTS (SELECT 1 FROM tasks WHERE responsible_session_id = s.id)
-      AND NOT EXISTS (SELECT 1 FROM automation_runs WHERE session_id = s.id)
-);
+SELECT EXISTS(SELECT 1 FROM main_sessions WHERE id = @session_id AND project_id = @project_id);
 
 -- name: CreateProjectMain :one
 INSERT INTO sessions (id, bot_id, channel_key, project_id, created_at)

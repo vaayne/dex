@@ -20,7 +20,7 @@ func TestUserRoutesChannelToProjectMain(t *testing.T) {
 			e.d.must(t, "POST", "/api/projects", map[string]string{"name": "Boreal"}, &b, 201)
 			// When the owner switches A to B to A and then back to Bot Main.
 			for i, p := range []bot.Project{a, b, a, {MainSessionID: e.d.mainSession(t)}} {
-				e.d.must(t, "PUT", "/api/bots/default/channels", map[string]string{"platform": platform, "projectId": p.ID}, nil, 204)
+				e.d.must(t, "PUT", "/api/bots/default/channels", map[string]any{"platform": platform, "targetSessionId": p.MainSessionID}, nil, 204)
 				text := []string{"first", "second", "third", "fourth"}[i]
 				e.send(text)
 				// Then each reply reaches the paired peer from the selected Main.
@@ -55,8 +55,8 @@ func TestUserPairsFreshSlotsBeforeProjectInput(t *testing.T) {
 	d.must(t, "POST", "/api/projects", map[string]string{"name": "Dex"}, &a, 201)
 	d.must(t, "POST", "/api/projects", map[string]string{"name": "Cherry"}, &b, 201)
 	// When the owner selects each Main before entering credentials or scanning.
-	for platform, id := range map[string]string{"telegram": a.ID, "feishu": b.ID, "wechat": a.ID} {
-		d.must(t, "PUT", "/api/bots/default/channels", map[string]string{"platform": platform, "projectId": id}, nil, 204)
+	for platform, id := range map[string]int64{"telegram": a.MainSessionID, "feishu": b.MainSessionID, "wechat": a.MainSessionID} {
+		d.must(t, "PUT", "/api/bots/default/channels", map[string]any{"platform": platform, "targetSessionId": id}, nil, 204)
 	}
 	d.must(t, "PUT", "/api/bots/default/channels/telegram", map[string]any{"token": fakeToken, "allowedUsers": []int64{}}, nil)
 	var pair struct {
@@ -102,8 +102,8 @@ func TestUserProjectChannelNoticesAndQuestions(t *testing.T) {
 			e.d.setModel(t, "tool")
 			var p bot.Project
 			e.d.must(t, "POST", "/api/projects", map[string]string{"name": "Atlas"}, &p, 201)
-			e.d.must(t, "PUT", "/api/bots/default/channels", map[string]string{"platform": platform, "projectId": p.ID}, nil, 204)
-			e.d.must(t, "PUT", "/api/bots/default/channels", map[string]string{"platform": platform, "projectId": "missing"}, nil, 400)
+			e.d.must(t, "PUT", "/api/bots/default/channels", map[string]any{"platform": platform, "targetSessionId": p.MainSessionID}, nil, 204)
+			e.d.must(t, "PUT", "/api/bots/default/channels", map[string]any{"platform": platform, "targetSessionId": 9999999}, nil, 400)
 			e.d.must(t, "PUT", "/api/bots/default/channels", map[string]string{"platform": platform}, nil, 400)
 			// When work sends an implicit notice and then asks the owner to choose.
 			e.send(`notify_user {"content":"Atlas ready"}`)
@@ -118,7 +118,7 @@ func TestUserProjectChannelNoticesAndQuestions(t *testing.T) {
 				}
 				return false, e.sends()
 			})
-			e.d.must(t, "PUT", "/api/bots/default/channels", map[string]string{"platform": platform, "projectId": ""}, nil, 204)
+			e.d.must(t, "PUT", "/api/bots/default/channels", map[string]any{"platform": platform, "targetSessionId": e.d.mainSession(t)}, nil, 204)
 			if n := count(t, sessionDB(t, e.d), "SELECT count(*) FROM questions WHERE session_id=? AND status='dismissed'", p.MainSessionID); n != 1 {
 				t.Fatal(n)
 			}
@@ -135,7 +135,7 @@ func TestUserSwitchesProjectWithTelegramButtons(t *testing.T) {
 	d.must(t, "POST", "/api/projects", map[string]string{"name": "Atlas"}, &a, 201)
 	d.must(t, "POST", "/api/projects", map[string]string{"name": "Boreal"}, &b, 201)
 	bind := func(p bot.Project) {
-		d.must(t, "PUT", "/api/bots/default/channels", map[string]string{"platform": "telegram", "projectId": p.ID}, nil, 204)
+		d.must(t, "PUT", "/api/bots/default/channels", map[string]any{"platform": "telegram", "targetSessionId": p.MainSessionID}, nil, 204)
 	}
 	bind(a)
 	f.message(1, 42, 7, askJSON)
@@ -178,7 +178,7 @@ func TestUserProjectNotificationScope(t *testing.T) {
 	var a, b bot.Project
 	d.must(t, "POST", "/api/projects", map[string]string{"name": "Atlas"}, &a, 201)
 	d.must(t, "POST", "/api/projects", map[string]string{"name": "Boreal"}, &b, 201)
-	d.must(t, "PUT", "/api/bots/default/channels", map[string]string{"platform": "telegram", "projectId": a.ID}, nil, 204)
+	d.must(t, "PUT", "/api/bots/default/channels", map[string]any{"platform": "telegram", "targetSessionId": a.MainSessionID}, nil, 204)
 	d.must(t, "PUT", "/api/bots/default/notification-targets", map[string]string{"targetId": "123/telegram:42"}, nil)
 	conn := sessionDB(t, d)
 	notify := func(p bot.Project, body, channel string) {
@@ -208,5 +208,36 @@ func TestUserProjectNotificationScope(t *testing.T) {
 	}
 	if n := count(t, conn, "SELECT count(*) FROM outbox_messages WHERE channel='telegram' AND body IN ('cross-project','ambiguous')"); n != 0 {
 		t.Fatal(n)
+	}
+}
+
+func TestUserBindsOnlyAuthorizedMainSessionIDs(t *testing.T) {
+	t.Parallel()
+	// Given a new Bot without a Main and an unrelated Bot.
+	d := startDex(t, t.TempDir(), "")
+	var host apiBot
+	d.must(t, "POST", "/api/bots", map[string]string{"name": "Host"}, &host, 201)
+	path := "/api/bots/" + host.ID + "/channels"
+	var settings struct {
+		Main    int64            `json:"botMainSessionId"`
+		Targets map[string]int64 `json:"targetSessionIds"`
+	}
+	// When the owner opens channel settings, all slots use the new Main.
+	d.must(t, "GET", path, nil, &settings)
+	var main, chat sessionInfo
+	d.must(t, "GET", "/api/bots/"+host.ID+"/sessions/main", nil, &main)
+	d.must(t, "POST", "/api/bots/"+host.ID+"/sessions", nil, &chat, 201)
+	if settings.Main != main.ID || len(settings.Targets) != 3 {
+		t.Fatalf("settings %+v, Main %d", settings, main.ID)
+	}
+	for _, platform := range []string{"telegram", "feishu", "wechat"} {
+		if settings.Targets[platform] != main.ID {
+			t.Fatal(settings)
+		}
+		// Then neither a different Bot nor an ordinary chat can receive this slot.
+		for _, id := range []int64{0, -1, d.mainSession(t), chat.ID, 999999} {
+			d.must(t, "PUT", path, map[string]any{"platform": platform, "targetSessionId": id}, nil, 400)
+		}
+		d.must(t, "PUT", path, map[string]any{"platform": platform, "targetSessionId": main.ID}, nil, 204)
 	}
 }

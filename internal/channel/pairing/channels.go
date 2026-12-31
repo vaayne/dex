@@ -3,7 +3,6 @@ package pairing
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"log/slog"
 	"maps"
@@ -33,13 +32,14 @@ func New(q *sqlc.Queries, mu *sync.Mutex, tg *telegram.SetupService, fs *feishu.
 
 // Channels holds the public settings and runtime state for one bot.
 type Channels struct {
-	ProjectIDs map[string]string `json:"projectIds"`
-	Feishu     feishu.Feishu     `json:"feishu"`
-	Telegram   telegram.Telegram `json:"telegram"`
-	Wechat     wechat.Wechat     `json:"wechat"`
+	BotMainSessionID int64             `json:"botMainSessionId"`
+	TargetSessionIDs map[string]int64  `json:"targetSessionIds"`
+	Feishu           feishu.Feishu     `json:"feishu"`
+	Telegram         telegram.Telegram `json:"telegram"`
+	Wechat           wechat.Wechat     `json:"wechat"`
 }
 
-func (s *Service) Channels(ctx context.Context, botID string) (Channels, error) {
+func (s *Service) Channels(ctx context.Context, botID string, mainID int64) (Channels, error) {
 	tg, err := s.telegram.View(ctx, botID)
 	if err != nil {
 		return Channels{}, err
@@ -56,14 +56,14 @@ func (s *Service) Channels(ctx context.Context, botID string) (Channels, error) 
 	if err != nil {
 		return Channels{}, err
 	}
-	ids := map[string]string{}
+	ids := map[string]int64{}
 	for _, t := range targets {
-		ids[t.Platform] = t.ProjectID.String
+		ids[t.Platform] = t.TargetSessionID
 	}
-	return Channels{ProjectIDs: ids, Telegram: tg, Wechat: wx, Feishu: fs}, nil
+	return Channels{BotMainSessionID: mainID, TargetSessionIDs: ids, Telegram: tg, Wechat: wx, Feishu: fs}, nil
 }
 
-func (s *Service) SetChannelTarget(ctx context.Context, owner, platform, project string) error {
+func (s *Service) SetChannelTarget(ctx context.Context, owner, platform string, id int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch platform {
@@ -71,21 +71,20 @@ func (s *Service) SetChannelTarget(ctx context.Context, owner, platform, project
 	default:
 		return db.ErrChannelTarget
 	}
-	if project != "" {
-		if _, err := db.ProjectChannelMain(ctx, s.q, project); err != nil {
-			return err
-		}
-	}
-	previous, _, err := db.ChannelTarget(ctx, s.q, owner, platform)
+	previous, err := db.ChannelTarget(ctx, s.q, owner, platform)
 	inactive := errors.Is(err, db.ErrChannelTarget)
 	if err != nil && !inactive {
 		return err
 	}
-	if previous.ProjectID.String == project {
+	if !inactive && previous.TargetSessionID == id {
 		return nil
 	}
-	if err := s.q.SetChannelTarget(ctx, sqlc.SetChannelTargetParams{BotID: owner, Platform: platform, ProjectID: sql.NullString{String: project, Valid: project != ""}}); err != nil {
+	changed, err := s.q.SetChannelTarget(ctx, sqlc.SetChannelTargetParams{OwnerBotID: owner, Platform: platform, TargetSessionID: id})
+	if err != nil {
 		return err
+	}
+	if changed == 0 {
+		return db.ErrChannelTarget
 	}
 	maps.DeleteFunc(s.channelApprovals, func(_ string, a channelApproval) bool { return a.BotID == owner })
 	switch platform {

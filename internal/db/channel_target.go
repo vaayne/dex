@@ -27,33 +27,20 @@ func init() {
 
 var ErrChannelTarget = errors.New("invalid settings: channel target unavailable")
 
-// ChannelTarget returns version zero for a slot that has always used Bot Main.
-func ChannelTarget(ctx context.Context, q *sqlc.Queries, owner, platform string) (sqlc.ChannelTarget, int64, error) {
-	t, err := q.GetChannelTarget(ctx, sqlc.GetChannelTargetParams{BotID: owner, Platform: platform})
+// A slot can be absent only before the first Bot Main is created.
+func ChannelTarget(ctx context.Context, q *sqlc.Queries, owner, platform string) (sqlc.GetChannelTargetRow, error) {
+	t, err := q.GetChannelTarget(ctx, sqlc.GetChannelTargetParams{OwnerBotID: owner, Platform: platform})
 	if errors.Is(err, sql.ErrNoRows) {
-		return sqlc.ChannelTarget{}, 0, nil
+		_, err = q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{BotID: owner, ChannelKey: "main"})
+		if errors.Is(err, sql.ErrNoRows) {
+			return t, nil
+		}
+		if err == nil {
+			return t, ErrChannelTarget
+		}
 	}
-	if err != nil || !t.ProjectID.Valid {
-		return t, 0, err
+	if err == nil && t.Valid == 0 {
+		return t, ErrChannelTarget
 	}
-	id, err := ProjectChannelMain(ctx, q, t.ProjectID.String)
-	return t, id, err
-}
-
-func ProjectChannelMain(ctx context.Context, q *sqlc.Queries, id string) (int64, error) {
-	p, err := q.GetProject(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, ErrChannelTarget
-	}
-	if err != nil {
-		return 0, err
-	}
-	ok, err := q.ValidProjectMain(ctx, sqlc.ValidProjectMainParams{SessionID: p.MainSessionID, ProjectID: sql.NullString{String: id, Valid: true}})
-	if err != nil {
-		return 0, err
-	}
-	if !ok {
-		return 0, ErrChannelTarget
-	}
-	return p.MainSessionID, nil
+	return t, err
 }

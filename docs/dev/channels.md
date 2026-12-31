@@ -312,11 +312,15 @@ Deletion removes the Bot's settings. Dex cannot recover deleted credentials.
 The default Bot and the Coordinator cannot be deleted. Active work or
 scheduled Automations can also block deletion of other Bots.
 Move the destination to Bot Main before you remove a referenced Project.
-The database prevents deletion while a slot references that Project.
+The database prevents deletion of a referenced Main.
 
-Use `PUT /api/bots/{botId}/channels` with `platform` and `projectId`.
-An empty project ID selects Bot Main. Existing installations use Bot Main
-until you select a Project. GET returns the saved IDs in `projectIds`.
+Use `PUT /api/bots/{botId}/channels` with `platform` and `targetSessionId`.
+GET returns `botMainSessionId` and the selected `targetSessionIds` by platform.
+Use the Bot's own Main ID or a Project's `mainSessionId`. Dex checks the
+Session before it saves the binding and again before delivery. Each binding
+stores the owner Bot ID, platform, Session ID and version. The upgrade sets
+existing slots to Bot Main at version zero. If the Bot has no Main yet,
+Dex fills only unbound slots when it creates Main.
 A switch preserves credentials and existing pairings. It clears unused
 Telegram and Feishu pairing codes in the same transaction. Request a new
 code even if you switch back. The switch also invalidates pending setup,

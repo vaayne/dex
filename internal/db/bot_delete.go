@@ -279,6 +279,7 @@ func removeBotRecords(ctx context.Context, tx *sql.Tx, id string) error {
 		`DELETE FROM operations WHERE bot_id = ?1 OR session_id IN `+botSessions+` OR source_request_id IN `+botSubmissions,
 		`DELETE FROM dreams WHERE bot_id = ?1 OR id IN `+botSubmissions,
 		`DELETE FROM submissions WHERE session_id IN `+botSessions,
+		`DELETE FROM channel_targets WHERE owner_bot_id = ?1`,
 		`DELETE FROM sessions WHERE bot_id = ?1`,
 		`DELETE FROM vault_entries WHERE kind = 'credential' AND owner = ''
 			AND name IN (SELECT 'plugin-source/' || id FROM event_subscriptions WHERE bot_id = ?1)`,

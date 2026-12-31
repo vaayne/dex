@@ -430,6 +430,7 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 				if err != nil {
 					return 0, err
 				}
+				conv = target
 				botID, channelKey = target.BotID, target.ChannelKey
 			}
 		}
@@ -482,16 +483,18 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 			if err != nil {
 				return 0, err
 			}
-			if channelKey == MainKey {
-				// Keep Main creation in the receipt transaction so a rejected input leaves no session.
-				sessionTitle = bot.Name
-			}
-			conv, err = q.EnsureSession(ctx, sqlc.EnsureSessionParams{
-				BotID: botID, ChannelKey: channelKey, Title: sessionTitle,
-				CreatedAt: submittedAt,
-			})
-			if err != nil {
-				return 0, err
+			if conv.ID == 0 {
+				if channelKey == MainKey {
+					// Keep Main creation in the receipt transaction so a rejected input leaves no session.
+					sessionTitle = bot.Name
+				}
+				conv, err = q.EnsureSession(ctx, sqlc.EnsureSessionParams{
+					BotID: botID, ChannelKey: channelKey, Title: sessionTitle,
+					CreatedAt: submittedAt,
+				})
+				if err != nil {
+					return 0, err
+				}
 			}
 			if channelInput {
 				if err := s.checkChannelCommand(ctx, q, sourceKey, channelBotID, conv.ID); err != nil {

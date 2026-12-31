@@ -134,7 +134,10 @@ export function ChannelPage({ channel }: { channel: ChannelId }) {
 
       client.setQueryData(queryKey, (current) =>
         current
-          ? { ...current, projectIds: { ...current.projectIds, [body.platform]: body.projectId } }
+          ? {
+              ...current,
+              targetSessionIds: { ...current.targetSessionIds, [body.platform]: body.targetSessionId },
+            }
           : current,
       );
 
@@ -142,7 +145,7 @@ export function ChannelPage({ channel }: { channel: ChannelId }) {
     },
   });
 
-  const selected = data?.projectIds?.[channel] ?? "";
+  const selected = data?.targetSessionIds[channel];
 
   return (
     <FramedPage titleInBotBreadcrumb title={channelInfo[channel].name}>
@@ -163,18 +166,19 @@ export function ChannelPage({ channel }: { channel: ChannelId }) {
                     onChange={(event) =>
                       target.mutate({
                         path: { botId },
-                        body: { platform: channel, projectId: event.target.value },
+                        body: { platform: channel, targetSessionId: Number(event.target.value) },
                       })
                     }
                   >
-                    <option value="">Bot Main</option>
-                    {selected && !projects.data?.projects.some((p) => p.id === selected) && (
-                      <option disabled value={selected}>
-                        Project unavailable
-                      </option>
-                    )}
+                    <option value={data.botMainSessionId}>Bot Main</option>
+                    {selected !== data.botMainSessionId &&
+                      !projects.data?.projects.some((p) => p.mainSessionId === selected) && (
+                        <option disabled value={selected}>
+                          Project unavailable
+                        </option>
+                      )}
                     {projects.data?.projects.map((p) => (
-                      <option key={p.id} value={p.id}>
+                      <option key={p.mainSessionId} value={p.mainSessionId}>
                         {p.name} · Project Main
                         {byName.get(p.name)?.length === 1 ? "" : ` #${p.mainSessionId}`}
                       </option>

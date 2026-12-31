@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"database/sql"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"testing"
@@ -50,28 +51,33 @@ func TestUserImplicitNotificationUsesOnlyTheLatestAuthorizedChannelInput(t *test
 		calls++
 		return notifyKey(call, fmt.Sprintf("bot/notify-%d", calls), channel)
 	}
-	route := func(id string) (string, string) {
+	route := func(id string) (string, ChannelContext) {
 		t.Helper()
 		row, err := r.q.GetOutboxMessage(ctx, id)
 		if err != nil {
 			t.Fatalf("outbox %s: %v", id, err)
 		}
-		return row.Peer, row.ChannelContext
+		var identity ChannelContext
+		if err := json.Unmarshal([]byte(row.ChannelContext), &identity); err != nil {
+			t.Fatal(err)
+		}
+		return row.Peer, identity
 	}
-	want := func(what string, call engine.TaskContext, peer, identity string) string {
+	want := func(what string, call engine.TaskContext, peer, account, sender string) string {
 		t.Helper()
 		id, err := notify(call, "")
 		if err != nil {
 			t.Fatalf("%s: %v", what, err)
 		}
+		identity := ChannelContext{TargetID: convID, AccountID: account, SenderID: sender}
 		if gotPeer, gotIdentity := route(id); gotPeer != peer || gotIdentity != identity {
-			t.Fatalf("%s: route=%s %s, want %s %s", what, gotPeer, gotIdentity, peer, identity)
+			t.Fatalf("%s: route=%s %+v, want %s %+v", what, gotPeer, gotIdentity, peer, identity)
 		}
 		return id
 	}
 
 	// With no channel input, the static default remains the route.
-	want("no history", webCall, "telegram:42", `{"accountId":"123"}`)
+	want("no history", webCall, "telegram:42", "123", "")
 
 	// Another Bot's channel input, Web input, and system wakes do not switch this Bot.
 	if err := r.q.CreateBotIfMissing(ctx, sqlc.CreateBotIfMissingParams{ID: "other", Name: "Other"}); err != nil {
@@ -92,13 +98,13 @@ func TestUserImplicitNotificationUsesOnlyTheLatestAuthorizedChannelInput(t *test
 			t.Fatal(err)
 		}
 	}
-	want("non-channel input", webCall, "telegram:42", `{"accountId":"123"}`)
+	want("non-channel input", webCall, "telegram:42", "123", "")
 
 	// When owner 43 writes, the exact peer, account, and sender become the route.
 	accept("telegram:43", "telegram:123:43:1", "123", "43", Message{})
 	tgCall := webCall
 	tgCall.SourceRequestID = sourceID(t, r, "telegram:123:43:1")
-	want("Telegram peer 43", webCall, "telegram:43", `{"accountId":"123","senderId":"43"}`)
+	want("Telegram peer 43", webCall, "telegram:43", "123", "43")
 
 	// A command received at exactly the same time cannot replace that message.
 	input, err := r.q.GetSubmission(ctx, tgCall.SourceRequestID)
@@ -114,12 +120,12 @@ func TestUserImplicitNotificationUsesOnlyTheLatestAuthorizedChannelInput(t *test
 	if err := r.q.CompleteChannelCommand(ctx, sqlc.CompleteChannelCommandParams{SourceKey: "tied-command", Answer: "help"}); err != nil {
 		t.Fatal(err)
 	}
-	want("command tie", webCall, "telegram:43", `{"accountId":"123","senderId":"43"}`)
+	want("command tie", webCall, "telegram:43", "123", "43")
 
 	// When the owner switches to WeChat, an older album stored later does not switch back.
 	accept("wechat:owner", "wechat:wx:1", "wx", "owner", Message{})
 	accept("telegram:42", "telegram:123:42:album", "123", "42", Message{AlbumSource: "album", ReceivedAt: 1})
-	replayed := want("WeChat after a late album", webCall, "wechat:owner", `{"accountId":"wx","senderId":"owner"}`)
+	replayed := want("WeChat after a late album", webCall, "wechat:owner", "wx", "owner")
 	replayKey := fmt.Sprintf("bot/notify-%d", calls)
 
 	// An explicit channel wins and keeps its pairing check.

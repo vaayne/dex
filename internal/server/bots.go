@@ -89,7 +89,11 @@ func (h *handler) UpdateBot(ctx context.Context, req api.UpdateBotRequestObject)
 }
 
 func (h *handler) GetChannels(ctx context.Context, _ api.GetChannelsRequestObject) (api.GetChannelsResponseObject, error) {
-	channels, err := h.Pairing.Channels(ctx, botID(ctx))
+	main, err := h.Sessions.Main(ctx, botID(ctx))
+	if err != nil {
+		return nil, err
+	}
+	channels, err := h.Pairing.Channels(ctx, botID(ctx), main.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -161,10 +165,10 @@ func (h *handler) GetBotAvatarImage(ctx context.Context, req api.GetBotAvatarIma
 }
 
 func (h *handler) SetChannelTarget(ctx context.Context, req api.SetChannelTargetRequestObject) (api.SetChannelTargetResponseObject, error) {
-	if req.Body == nil || req.Body.ProjectId == nil {
+	if req.Body == nil || req.Body.TargetSessionId <= 0 {
 		return nil, errInvalid
 	}
-	if err := h.Pairing.SetChannelTarget(ctx, botID(ctx), string(req.Body.Platform), *req.Body.ProjectId); err != nil {
+	if err := h.Pairing.SetChannelTarget(ctx, botID(ctx), string(req.Body.Platform), req.Body.TargetSessionId); err != nil {
 		return nil, err
 	}
 	return api.SetChannelTarget204Response{}, nil

@@ -15,12 +15,13 @@ SELECT EXISTS (SELECT 1 FROM outbox_messages WHERE id = ? AND status = 'pending'
 WITH message AS (
     SELECT s.origin AS peer,
            s.channel_context, s.channel_revoked, s.received_at
-    FROM submissions s JOIN sessions c ON c.id = s.session_id
-    WHERE ((c.bot_id = @bot_id AND c.project_id IS NULL AND CAST(@project AS TEXT) = '') OR (c.project_id = @project AND c.channel_key = 'project:' || @project)) AND s.source = 'user' AND s.origin LIKE '%:%'
+    FROM submissions s
+    WHERE s.session_id = @main_id AND s.source = 'user' AND s.origin LIKE '%:%'
     ORDER BY s.received_at DESC, s.rowid DESC LIMIT 1
 ), command AS (
-    SELECT peer, channel_context, received_at FROM channel_commands
-    WHERE bot_id = @bot_id AND coalesce(channel_context ->> 'targetId',0)=0 AND CAST(@project AS TEXT) = '' AND completed = 1 AND received_at > 0
+    SELECT peer, channel_context, received_at FROM channel_commands c
+    WHERE c.bot_id = @bot_id AND coalesce(channel_context ->> 'targetId',
+          (SELECT x.id FROM sessions x WHERE x.bot_id = @bot_id AND x.channel_key = 'main'), 0) = @main_id AND completed = 1 AND received_at > 0
     ORDER BY received_at DESC, rowid DESC LIMIT 1
 ), candidates AS (
     SELECT peer, channel_context, channel_revoked, received_at, 1 AS direct FROM message
@@ -31,29 +32,34 @@ SELECT peer, channel_context, channel_revoked FROM candidates
 ORDER BY received_at DESC, direct DESC LIMIT 1;
 
 -- name: GetChannelTarget :one
-SELECT * FROM channel_targets WHERE bot_id = ? AND platform = ?;
+SELECT t.target_session_id, t.version, t.changed_at,
+       CAST(m.project_id IS NOT NULL AS INTEGER) AS is_project,
+       CAST(m.id IS NOT NULL AS INTEGER) AS valid
+FROM channel_targets t
+LEFT JOIN main_sessions m ON m.id = t.target_session_id AND (m.bot_id = t.owner_bot_id OR m.project_id IS NOT NULL)
+WHERE t.owner_bot_id = @owner_bot_id AND t.platform = @platform;
 
 -- name: ListChannelTargets :many
-SELECT * FROM channel_targets WHERE bot_id = ?;
+SELECT * FROM channel_targets WHERE owner_bot_id = ?;
 
--- name: SetChannelTarget :exec
-INSERT OR REPLACE INTO channel_targets (bot_id, platform, project_id, version, changed_at)
-SELECT @bot_id, @platform, sqlc.narg(project_id), coalesce(t.version, 0) + 1, CAST(unixepoch('subsec') * 1000 AS INTEGER)
-FROM (SELECT 1) seed LEFT JOIN channel_targets t ON t.bot_id = @bot_id AND t.platform = @platform
-WHERE t.project_id IS NOT sqlc.narg(project_id);
+-- name: SetChannelTarget :execrows
+INSERT OR REPLACE INTO channel_targets (owner_bot_id, platform, target_session_id, version, changed_at)
+SELECT @owner_bot_id, @platform, @target_session_id, coalesce(t.version, 0) + 1, CAST(unixepoch('subsec') * 1000 AS INTEGER)
+FROM main_sessions m LEFT JOIN channel_targets t ON t.owner_bot_id = @owner_bot_id AND t.platform = @platform
+WHERE m.id = @target_session_id AND (m.bot_id = @owner_bot_id OR m.project_id IS NOT NULL)
+  AND t.target_session_id IS NOT @target_session_id;
 
 -- name: ScopedChannelAddresses :many
 SELECT CAST(a.bot_id AS TEXT) AS owner_id, CAST(a.peer AS TEXT) AS peer,
        CAST(a.account_id AS TEXT) AS account_id, CAST(coalesce(t.version,0) AS INTEGER) AS version
 FROM configured_channel_addresses a JOIN bots b ON b.id = a.bot_id
-LEFT JOIN channel_targets t ON t.bot_id = a.bot_id AND t.platform = a.platform
-WHERE ((t.project_id IS NULL AND a.bot_id = @bot_id AND CAST(@project AS TEXT) = '')
-    OR t.project_id = CAST(@project AS TEXT))
+LEFT JOIN channel_targets t ON t.owner_bot_id = a.bot_id AND t.platform = a.platform
+WHERE (t.target_session_id = @main_id OR (@main_id = 0 AND t.owner_bot_id IS NULL AND a.bot_id = @bot_id))
 AND ((CAST(@destination AS TEXT) = '' AND a.id = b.primary_notification_target)
     OR a.platform = @destination OR a.peer = @destination);
 
 -- name: PinChannelReceipt :one
 INSERT INTO channel_receipts(source_hash, bot_id, platform, version)
-VALUES(dex_channel_source_hash(CAST(@source_key AS TEXT)),@bot_id,@platform,coalesce((SELECT version FROM channel_targets WHERE bot_id=@bot_id AND platform=@platform),0))
+VALUES(dex_channel_source_hash(CAST(@source_key AS TEXT)),@bot_id,@platform,coalesce((SELECT version FROM channel_targets WHERE owner_bot_id=@bot_id AND platform=@platform),0))
 ON CONFLICT(source_hash) DO UPDATE SET version=channel_receipts.version
 RETURNING *;

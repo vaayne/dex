@@ -18,6 +18,8 @@ import type { ChannelId } from "../components/channel-kit";
 const path = { path: { botId: "default" } };
 
 const connected: Channels = {
+  botMainSessionId: 1,
+  targetSessionIds: { telegram: 1, wechat: 1, feishu: 1 },
   telegram: { enabled: true, botId: "123456", allowedUsers: [42], status: { state: "running" } },
   wechat: { enabled: true, owner: "wx-owner", botId: "wx-bot", status: { state: "running" } },
   feishu: { enabled: true, appId: "cli_app", brand: "lark", paired: true, status: "running", error: "" },
@@ -136,6 +138,7 @@ test("user keeps the saved Lark platform when opening settings", async () => {
 test("user sees Needs owner for unpaired Feishu on the Bot Channels page", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
   client.setQueryData(getChannelsOptions(path).queryKey, {
+    ...connected,
     feishu: { enabled: true, appId: "app", brand: "feishu", paired: false, status: "needs_login", error: "" },
     telegram: { enabled: false, allowedUsers: [], status: { state: "off" } },
     wechat: { enabled: false, status: { state: "off" } },

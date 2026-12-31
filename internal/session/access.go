@@ -118,8 +118,8 @@ func checkLiveToolInput(ctx context.Context, q *sqlc.Queries, conv sqlc.Session,
 			return err
 		}
 		if actor.BindingVersion != 0 {
-			if actor.TargetID != 0 && actor.TargetID != conv.ID {
-				return ErrChannelUnauthorized
+			if err := actor.checkSession(ctx, q, conv.ID); err != nil {
+				return err
 			}
 			if err := actor.CheckDelivery(ctx, q, actor.OwnerID, source.Origin); err != nil {
 				return err

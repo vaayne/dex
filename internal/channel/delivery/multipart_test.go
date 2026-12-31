@@ -434,8 +434,8 @@ func TestUserSwitchCancelsPartRetryAndDelayedInput(t *testing.T) {
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	for _, project := range []string{"a", ""} {
-		if err := m.q.SetChannelTarget(ctx, sqlc.SetChannelTargetParams{BotID: m.botID, Platform: "telegram", ProjectID: sql.NullString{String: project, Valid: project != ""}}); err != nil {
+	for _, id := range []int64{3, 1} {
+		if n, err := m.q.SetChannelTarget(ctx, sqlc.SetChannelTargetParams{OwnerBotID: m.botID, Platform: "telegram", TargetSessionID: id}); err != nil || n != 1 {
 			t.Fatal(err)
 		}
 	}

@@ -56,11 +56,12 @@ func (m *Manager) Receive(ctx context.Context, peer, source string, msg session.
 	basicCommand := cmd == "/clear" || cmd == "/new" || cmd == "/stop" || cmd == "/help"
 	platformCommand := policy != nil && policy.IsCommand(cmd)
 	isCommand := isFeedback || basicCommand || platformCommand
-	if isCommand && msg.ChannelContext.TargetID != 0 && !strings.HasPrefix(cmd, "/answer ") {
-		return nil
-	}
-	if err := msg.ChannelContext.CheckBinding(ctx, m.q, m.botID, peer); err != nil {
+	target, err := msg.ChannelContext.Binding(ctx, m.q, m.botID, peer)
+	if err != nil {
 		return err
+	}
+	if isCommand && target.IsProject != 0 && !strings.HasPrefix(cmd, "/answer ") {
+		return nil
 	}
 	if !isCommand || msg.AlbumSource != "" || len(msg.Attachments) > 0 {
 		return m.sessions.AcceptMessage(ctx, m.botID, peer, source, msg)
@@ -182,7 +183,7 @@ func (m *Manager) QueueChannelNotice(ctx context.Context, peer, source string, i
 	if err := m.PinChannel(ctx, peer, source, &identity); err != nil {
 		return err
 	}
-	target, err := m.commandTarget(ctx, identity)
+	target, err := m.sessions.ChannelCommandTarget(ctx, m.botID, peer, identity)
 	if err != nil {
 		return err
 	}
@@ -211,7 +212,7 @@ func (m *Manager) queueCommandReply(ctx context.Context, bot channel.Bot, r sqlc
 	if err := json.Unmarshal([]byte(r.ChannelContext), &actor); err != nil {
 		return err
 	}
-	target, err := m.commandTarget(ctx, actor)
+	target, err := m.sessions.ChannelCommandTarget(ctx, m.botID, r.Peer, actor)
 	if err != nil {
 		return err
 	}
@@ -261,25 +262,17 @@ func (m *Manager) PinChannel(ctx context.Context, peer, source string, actor *se
 	if err != nil {
 		return err
 	}
-	target, id, err := db.ChannelTarget(ctx, m.q, m.botID, platform)
+	target, err := db.ChannelTarget(ctx, m.q, m.botID, platform)
 	if err != nil {
 		return err
 	}
 	if receipt.BotID != owner || receipt.Platform != platform || receipt.Version != target.Version || (session.ChannelReceiptAt(ctx) > 0 && session.ChannelReceiptAt(ctx) <= target.ChangedAt) {
 		return session.ErrChannelUnauthorized
 	}
-	if target.Version != 0 {
+	if target.TargetSessionID != 0 {
 		actor.OwnerID = m.botID
-		actor.TargetID = id
+		actor.TargetID = target.TargetSessionID
 		actor.BindingVersion = target.Version
 	}
 	return nil
-}
-
-func (m *Manager) commandTarget(ctx context.Context, actor session.ChannelContext) (session.Session, error) {
-	if actor.TargetID == 0 {
-		return m.sessions.Main(ctx, m.botID)
-	}
-	row, err := m.q.GetSession(ctx, actor.TargetID)
-	return session.Session{ID: row.ID, ExecutionID: row.ExecutionID.Int64}, err
 }

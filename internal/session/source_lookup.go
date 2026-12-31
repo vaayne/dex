@@ -79,8 +79,14 @@ func (s *Service) LookupSource(ctx context.Context, botID, source string) (Sourc
 		return SourceReceipt{}, err
 	}
 	if actor.OwnerID != "" {
-		if actor.OwnerID != botID || (actor.TargetID != 0 && actor.TargetID != sub.SessionID) {
+		if actor.OwnerID != botID {
 			return SourceReceipt{}, ErrNotFound
+		}
+		if err := actor.checkSession(ctx, s.q, sub.SessionID); err != nil {
+			if errors.Is(err, ErrChannelUnauthorized) {
+				return SourceReceipt{}, ErrNotFound
+			}
+			return SourceReceipt{}, err
 		}
 	} else if _, err := botSession(ctx, s.q, botID, sub.SessionID); err != nil {
 		return SourceReceipt{}, err

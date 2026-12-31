@@ -353,12 +353,31 @@ func TestUserClosedChildQuestionSupersedesOutboxAndRejectsStaleButton(t *testing
 func returnToBotMain(t *testing.T, d *dex) {
 	t.Helper()
 	var p struct {
-		ID string `json:"id"`
+		MainSessionID int64 `json:"mainSessionId"`
 	}
 	d.must(t, "POST", "/api/projects", map[string]string{"name": "Atlas"}, &p, 201)
-	for _, id := range []string{p.ID, ""} {
-		d.must(t, "PUT", "/api/bots/default/channels", map[string]string{"platform": "telegram", "projectId": id}, nil, 204)
+	for _, id := range []int64{p.MainSessionID, d.mainSession(t)} {
+		d.must(t, "PUT", "/api/bots/default/channels", map[string]any{"platform": "telegram", "targetSessionId": id}, nil, 204)
 	}
+}
+
+func TestUserResumesTelegramWorkflowAfterReturningToBotMain(t *testing.T) {
+	t.Parallel()
+	// Given a child started by this sender after the channel returned to Bot Main.
+	f, d, conn := startTelegramSpawn(t, 42)
+	returnToBotMain(t, d)
+	f.message(1, 42, 42, childJSON(t, map[string]any{
+		"tool": "session_new", "title": "Writer", "message": "Draft", "provider": "faux", "modelId": "echo",
+	}))
+	d.awaitIdle(t, awaitChildByTitle(t, conn, d.mainSession(t), "Writer"))
+
+	// When the sender selects the child from the workflow menu.
+	f.message(2, 42, 42, "/workflows")
+	menu := telegramNextContaining(t, f, "Saved child workflows")
+	f.callback(3, 42, 42, 0, menu.ID, f.button(t, menu.ID, "Resume Writer"))
+
+	// Then the same sender can resume the saved workflow.
+	telegramNextContaining(t, f, "Saved child workflow queued")
 }
 
 func TestUserCannotAnswerOldChildAfterReturningToBotMain(t *testing.T) {
@@ -367,6 +386,7 @@ func TestUserCannotAnswerOldChildAfterReturningToBotMain(t *testing.T) {
 	f.message(1, 42, 42, spawnAskChild(t, "", "Old child", "Old question?", "Accept", "Reject"))
 	msg := telegramNextContaining(t, f, "Old question?")
 	child := awaitChildByTitle(t, conn, d.mainSession(t), "Old child")
+	d.must(t, "PUT", "/api/bots/default/channels", map[string]any{"platform": "telegram", "targetSessionId": child}, nil, 400)
 	q := d.awaitQuestion(t, child, "open")
 	button := f.button(t, msg.ID, "Accept")
 	returnToBotMain(t, d)

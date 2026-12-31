@@ -127,11 +127,11 @@ type ChannelReceipt struct {
 }
 
 type ChannelTarget struct {
-	BotID     string         `json:"bot_id"`
-	Platform  string         `json:"platform"`
-	ProjectID sql.NullString `json:"project_id"`
-	Version   int64          `json:"version"`
-	ChangedAt int64          `json:"changed_at"`
+	OwnerBotID      string `json:"owner_bot_id"`
+	Platform        string `json:"platform"`
+	TargetSessionID int64  `json:"target_session_id"`
+	Version         int64  `json:"version"`
+	ChangedAt       int64  `json:"changed_at"`
 }
 
 type ChannelWebhookQueue struct {
@@ -271,6 +271,12 @@ type FeishuSetting struct {
 	Reactions         sql.NullInt64 `json:"reactions"`
 	VerificationToken string        `json:"verification_token"`
 	EncryptKey        string        `json:"encrypt_key"`
+}
+
+type MainSession struct {
+	ID        int64          `json:"id"`
+	BotID     string         `json:"bot_id"`
+	ProjectID sql.NullString `json:"project_id"`
 }
 
 type MainTurnStop struct {

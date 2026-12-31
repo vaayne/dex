@@ -208,7 +208,7 @@ func (s *SetupService) save(ctx context.Context, botID string, cfg Config, pairi
 		}
 	}
 	return db.WriteActiveChannel(ctx, s.db, botID, func(q *sqlc.Queries) error {
-		if _, _, err := db.ChannelTarget(ctx, q, botID, "feishu"); err != nil {
+		if _, err := db.ChannelTarget(ctx, q, botID, "feishu"); err != nil {
 			return err
 		}
 		owner, err := q.FeishuCredentialOwner(ctx, cfg.AppID)
@@ -234,7 +234,7 @@ func (s *SetupService) Pair(ctx context.Context, botID, owner, code string) (boo
 	}
 	var rows int64
 	err := db.WriteActiveChannel(ctx, s.db, botID, func(q *sqlc.Queries) error {
-		if _, _, err := db.ChannelTarget(ctx, q, botID, "feishu"); err != nil {
+		if _, err := db.ChannelTarget(ctx, q, botID, "feishu"); err != nil {
 			return err
 		}
 		var err error
@@ -299,7 +299,7 @@ func (s *SetupService) StopLocked(botID string) {
 // PrepareStartLocked loads settings before the coordinator starts any channel.
 // The returned function requires the same lock and rechecks Bot existence before starting.
 func (s *SetupService) PrepareStartLocked(ctx context.Context, botID string) (func(context.Context), error) {
-	if _, _, err := db.ChannelTarget(ctx, s.q, botID, "feishu"); err != nil {
+	if _, err := db.ChannelTarget(ctx, s.q, botID, "feishu"); err != nil {
 		return nil, err
 	}
 	cfg, err := s.Config(ctx, botID)

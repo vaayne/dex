@@ -20,27 +20,31 @@ for (const platform of ["telegram", "feishu", "wechat"]) {
       const destination = async () => {
         const { data } = await getChannels({ client, path: { botId: "default" }, throwOnError: true });
 
-        return data.projectIds?.[platform] ?? "";
+        return String(data.targetSessionIds[platform]);
       };
+
+      const main = String(
+        (await getChannels({ client, path: { botId: "default" }, throwOnError: true })).data.botMainSessionId,
+      );
 
       await app.open("/b/default/channels/" + platform);
       const select = screen.getByRole("combobox", "Send messages to");
-      await expect(select).toHaveValue("", { timeout: 15_000 });
-      await expect(browser.locator(`option[value="${unique.id}"]`)).toHaveText(
+      await expect(select).toHaveValue(main, { timeout: 15_000 });
+      await expect(browser.locator(`option[value="${unique.mainSessionId}"]`)).toHaveText(
         unique.name + " · Project Main",
       );
-      await expect(browser.locator(`option[value="${first.id}"]`)).toHaveText(
+      await expect(browser.locator(`option[value="${first.mainSessionId}"]`)).toHaveText(
         `${first.name} · Project Main #${first.mainSessionId}`,
       );
       await select.selectOption({ label: `${second.name} · Project Main #${second.mainSessionId}` });
-      await expect.poll(destination).toBe(second.id);
+      await expect.poll(destination).toBe(String(second.mainSessionId));
       await browser.reload();
-      await expect(select).toHaveValue(second.id, { timeout: 15_000 });
-      expect(await destination()).toBe(second.id);
+      await expect(select).toHaveValue(String(second.mainSessionId), { timeout: 15_000 });
+      expect(await destination()).toBe(String(second.mainSessionId));
       await app.screenshot("channel-target-" + platform);
       await select.selectOption({ label: "Bot Main" });
-      await expect.poll(destination).toBe("");
-      await expect(select).toHaveValue("", { timeout: 15_000 });
+      await expect.poll(destination).toBe(main);
+      await expect(select).toHaveValue(main, { timeout: 15_000 });
     },
   );
 }
@@ -73,6 +77,10 @@ for (const setup of ["telegram", "feishu", "feishu-qr", "wechat"]) {
       });
     }
 
+    const main = String(
+      (await getChannels({ client, path: { botId: bot.id }, throwOnError: true })).data.botMainSessionId,
+    );
+
     await app.open(`/b/${bot.id}/channels/${platform}`);
     const select = screen.getByRole("combobox", "Send messages to");
     const link = screen.getByRole("link", "Open Telegram and select Start");
@@ -94,7 +102,7 @@ for (const setup of ["telegram", "feishu", "feishu-qr", "wechat"]) {
         return route.fulfill({ status: 409, contentType: "application/json", body: "{}" });
       });
 
-      await select.selectOption({ value: project.id });
+      await select.selectOption({ value: String(project.mainSessionId) });
       await expect(screen.getByText("Could not switch destination")).toBeVisible();
       await expect(link).toBeVisible();
     } else if (setup === "feishu") {
@@ -122,8 +130,8 @@ for (const setup of ["telegram", "feishu", "feishu-qr", "wechat"]) {
       await expect(phone).toHaveCount(0);
     };
 
-    await switchTo(project.id);
-    await switchTo("");
+    await switchTo(String(project.mainSessionId));
+    await switchTo(main);
 
     if (setup === "wechat") {
       await screen.getByRole("button", "Connect WeChat").click();
@@ -148,8 +156,8 @@ for (const setup of ["telegram", "feishu", "feishu-qr", "wechat"]) {
       try {
         await screen.getByRole("button", "Create owner pairing link").click();
         await expect.poll(() => ready).toBe(true);
-        await switchTo(project.id);
-        await switchTo("");
+        await switchTo(String(project.mainSessionId));
+        await switchTo(main);
         const delivered = browser.waitForResponse(path);
 
         release.resolve();
@@ -169,7 +177,7 @@ for (const setup of ["telegram", "feishu", "feishu-qr", "wechat"]) {
       const owner = screen.getByText("42", { exact: true });
 
       await expect(owner).toBeVisible({ timeout: 15_000 });
-      await switchTo(project.id);
+      await switchTo(String(project.mainSessionId));
       await expect(owner).toBeVisible();
     }
   });
