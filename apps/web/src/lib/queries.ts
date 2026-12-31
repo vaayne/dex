@@ -12,6 +12,7 @@ export const queryClient = new QueryClient({
 export async function refreshSettings() {
   await queryClient.invalidateQueries({ queryKey: [{ _id: "getChannels" }] });
   await Promise.all([
+    queryClient.invalidateQueries({ queryKey: [{ _id: "getChannelSettings" }] }),
     queryClient.invalidateQueries({ queryKey: [{ _id: "getSettings" }] }),
     queryClient.invalidateQueries({ queryKey: [{ _id: "getToolModels" }] }),
     queryClient.invalidateQueries({ queryKey: [{ _id: "getGlobalToolModels" }] }),

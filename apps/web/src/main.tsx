@@ -67,6 +67,7 @@ const PromptsPage = lazyRouteComponent(loadPromptsPage, "PromptsPage");
 const SettingsIndexPage = lazyRouteComponent(loadSettingsIndexPage, "SettingsIndexPage");
 const ProvidersPage = lazyRouteComponent(loadProvidersPage, "ProvidersPage");
 const ChannelPage = lazyRouteComponent(loadChannelPage, "ChannelPage");
+const ChannelAccountPage = lazyRouteComponent(loadChannelPage, "ChannelAccountPage");
 const BotIntegrationsPage = lazyRouteComponent(loadBotIntegrationsPage, "BotIntegrationsPage");
 const RunnersPage = lazyRouteComponent(loadRunnersPage, "RunnersPage");
 const AboutPage = lazyRouteComponent(loadAboutPage, "AboutPage");
@@ -363,6 +364,18 @@ const devRoutes = import.meta.env.DEV
     ]
   : [];
 
+const channelAccount = createRoute({
+  getParentRoute: () => root,
+  path: "/channels/$channelId",
+  component: withPagePreload(ChannelAccountRoute, ChannelAccountPage),
+});
+
+function ChannelAccountRoute() {
+  const { channelId } = channelAccount.useParams();
+
+  return <ChannelAccountPage key={channelId} id={channelId} />;
+}
+
 const channel = createRoute({
   getParentRoute: () => botPages,
   path: "/channels/$channelId",
@@ -585,6 +598,7 @@ const router = createRouter({
       botSecrets,
     ]),
     index,
+    channelAccount,
     bots,
     ...(supportsPhoneChats() ? [page("/projects", () => null)] : []),
     sessions,

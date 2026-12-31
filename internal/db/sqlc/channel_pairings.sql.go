@@ -188,15 +188,15 @@ func (q *Queries) GetSetupChannel(ctx context.Context, arg GetSetupChannelParams
 }
 
 const listBotChannels = `-- name: ListBotChannels :many
-SELECT c.address, c.platform, CAST(a.address IS NOT NULL AS INTEGER) AS configured
+SELECT c.address, c.platform, CAST(coalesce(a.account_id,'') AS TEXT) AS account_id
 FROM channel_destinations c LEFT JOIN channel_accounts a ON a.platform=c.platform AND a.address=c.address
 WHERE c.bot_id=? AND c.project_id IS NULL
 `
 
 type ListBotChannelsRow struct {
-	Address    string `json:"address"`
-	Platform   string `json:"platform"`
-	Configured int64  `json:"configured"`
+	Address   string `json:"address"`
+	Platform  string `json:"platform"`
+	AccountID string `json:"account_id"`
 }
 
 func (q *Queries) ListBotChannels(ctx context.Context, botID string) ([]ListBotChannelsRow, error) {
@@ -208,7 +208,7 @@ func (q *Queries) ListBotChannels(ctx context.Context, botID string) ([]ListBotC
 	items := []ListBotChannelsRow{}
 	for rows.Next() {
 		var i ListBotChannelsRow
-		if err := rows.Scan(&i.Address, &i.Platform, &i.Configured); err != nil {
+		if err := rows.Scan(&i.Address, &i.Platform, &i.AccountID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

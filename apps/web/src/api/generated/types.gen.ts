@@ -3120,6 +3120,8 @@ export type TaskKey = string;
  */
 export type TaskRevision = number;
 
+export type ChannelId = string;
+
 export type BotId = string;
 
 export type AutomationId = string;
@@ -5749,13 +5751,40 @@ export type SetTelegramManagerResponses = {
 
 export type SetTelegramManagerResponse = SetTelegramManagerResponses[keyof SetTelegramManagerResponses];
 
+export type GetChannelSettingsData = {
+    body?: never;
+    path: {
+        channelId: string;
+    };
+    query?: never;
+    url: '/api/channels/{channelId}';
+};
+
+export type GetChannelSettingsErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type GetChannelSettingsError = GetChannelSettingsErrors[keyof GetChannelSettingsErrors];
+
+export type GetChannelSettingsResponses = {
+    /**
+     * Settings for this Channel, independent of its original Bot.
+     */
+    200: Channels;
+};
+
+export type GetChannelSettingsResponse = GetChannelSettingsResponses[keyof GetChannelSettingsResponses];
+
 export type BeginTelegramManagedSetupData = {
     body?: never;
     path: {
-        botId: string;
+        channelId: string;
     };
     query?: never;
-    url: '/api/bots/{botId}/channels/telegram/managed';
+    url: '/api/channels/{channelId}/telegram/managed';
 };
 
 export type BeginTelegramManagedSetupErrors = {
@@ -5779,11 +5808,11 @@ export type BeginTelegramManagedSetupResponse = BeginTelegramManagedSetupRespons
 export type CancelTelegramManagedSetupData = {
     body?: never;
     path: {
-        botId: string;
+        channelId: string;
         setupId: string;
     };
     query?: never;
-    url: '/api/bots/{botId}/channels/telegram/managed/{setupId}';
+    url: '/api/channels/{channelId}/telegram/managed/{setupId}';
 };
 
 export type CancelTelegramManagedSetupErrors = {
@@ -5807,11 +5836,11 @@ export type CancelTelegramManagedSetupResponse = CancelTelegramManagedSetupRespo
 export type GetTelegramManagedSetupData = {
     body?: never;
     path: {
-        botId: string;
+        channelId: string;
         setupId: string;
     };
     query?: never;
-    url: '/api/bots/{botId}/channels/telegram/managed/{setupId}';
+    url: '/api/channels/{channelId}/telegram/managed/{setupId}';
 };
 
 export type GetTelegramManagedSetupErrors = {
@@ -5835,10 +5864,10 @@ export type GetTelegramManagedSetupResponse = GetTelegramManagedSetupResponses[k
 export type CreateTelegramPairingData = {
     body?: never;
     path: {
-        botId: string;
+        channelId: string;
     };
     query?: never;
-    url: '/api/bots/{botId}/channels/telegram/pairing';
+    url: '/api/channels/{channelId}/telegram/pairing';
 };
 
 export type CreateTelegramPairingErrors = {
@@ -5869,10 +5898,10 @@ export type CreateTelegramPairingResponse = CreateTelegramPairingResponses[keyof
 export type BeginWechatLoginData = {
     body?: never;
     path: {
-        botId: string;
+        channelId: string;
     };
     query?: never;
-    url: '/api/bots/{botId}/channels/wechat/login';
+    url: '/api/channels/{channelId}/wechat/login';
 };
 
 export type BeginWechatLoginErrors = {
@@ -5898,11 +5927,11 @@ export type PollWechatLoginData = {
         verifyCode?: string;
     };
     path: {
-        botId: string;
+        channelId: string;
         loginId: string;
     };
     query?: never;
-    url: '/api/bots/{botId}/channels/wechat/login/{loginId}/poll';
+    url: '/api/channels/{channelId}/wechat/login/{loginId}/poll';
 };
 
 export type PollWechatLoginErrors = {
@@ -5926,10 +5955,10 @@ export type PollWechatLoginResponse = PollWechatLoginResponses[keyof PollWechatL
 export type DeleteWechatData = {
     body?: never;
     path: {
-        botId: string;
+        channelId: string;
     };
     query?: never;
-    url: '/api/bots/{botId}/channels/wechat';
+    url: '/api/channels/{channelId}/wechat';
 };
 
 export type DeleteWechatErrors = {
@@ -5953,10 +5982,10 @@ export type DeleteWechatResponse = DeleteWechatResponses[keyof DeleteWechatRespo
 export type DeleteTelegramData = {
     body?: never;
     path: {
-        botId: string;
+        channelId: string;
     };
     query?: never;
-    url: '/api/bots/{botId}/channels/telegram';
+    url: '/api/channels/{channelId}/telegram';
 };
 
 export type DeleteTelegramErrors = {
@@ -5980,10 +6009,10 @@ export type DeleteTelegramResponse = DeleteTelegramResponses[keyof DeleteTelegra
 export type SetTelegramData = {
     body: TelegramInputWritable;
     path: {
-        botId: string;
+        channelId: string;
     };
     query?: never;
-    url: '/api/bots/{botId}/channels/telegram';
+    url: '/api/channels/{channelId}/telegram';
 };
 
 export type SetTelegramErrors = {
@@ -6011,10 +6040,10 @@ export type SetTelegramResponse = SetTelegramResponses[keyof SetTelegramResponse
 export type DeleteFeishuData = {
     body?: never;
     path: {
-        botId: string;
+        channelId: string;
     };
     query?: never;
-    url: '/api/bots/{botId}/channels/feishu';
+    url: '/api/channels/{channelId}/feishu';
 };
 
 export type DeleteFeishuErrors = {
@@ -6038,10 +6067,10 @@ export type DeleteFeishuResponse = DeleteFeishuResponses[keyof DeleteFeishuRespo
 export type GetFeishuData = {
     body?: never;
     path: {
-        botId: string;
+        channelId: string;
     };
     query?: never;
-    url: '/api/bots/{botId}/channels/feishu';
+    url: '/api/channels/{channelId}/feishu';
 };
 
 export type GetFeishuErrors = {
@@ -6065,10 +6094,10 @@ export type GetFeishuResponse = GetFeishuResponses[keyof GetFeishuResponses];
 export type SetFeishuData = {
     body: FeishuInputWritable;
     path: {
-        botId: string;
+        channelId: string;
     };
     query?: never;
-    url: '/api/bots/{botId}/channels/feishu';
+    url: '/api/channels/{channelId}/feishu';
 };
 
 export type SetFeishuErrors = {
@@ -6092,10 +6121,10 @@ export type SetFeishuResponse = SetFeishuResponses[keyof SetFeishuResponses];
 export type BeginFeishuData = {
     body: FeishuBrand;
     path: {
-        botId: string;
+        channelId: string;
     };
     query?: never;
-    url: '/api/bots/{botId}/channels/feishu/registration';
+    url: '/api/channels/{channelId}/feishu/registration';
 };
 
 export type BeginFeishuErrors = {
@@ -6119,10 +6148,10 @@ export type BeginFeishuResponse = BeginFeishuResponses[keyof BeginFeishuResponse
 export type PollFeishuData = {
     body: FeishuPoll;
     path: {
-        botId: string;
+        channelId: string;
     };
     query?: never;
-    url: '/api/bots/{botId}/channels/feishu/registration/poll';
+    url: '/api/channels/{channelId}/feishu/registration/poll';
 };
 
 export type PollFeishuErrors = {

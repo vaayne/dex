@@ -57,7 +57,7 @@ for (const platform of ["telegram", "feishu", "wechat"]) {
   );
 }
 
-for (const setup of ["telegram", "feishu", "feishu-qr", "wechat"]) {
+for (const setup of ["telegram", "feishu", "feishu-qr", "wechat"] as const) {
   test("Switching destinations cancels pending setup on " + setup, async ({ app, browser, screen }) => {
     await app.open("/");
     const origin = new URL(await browser.url()).origin;
@@ -76,10 +76,19 @@ for (const setup of ["telegram", "feishu", "feishu-qr", "wechat"]) {
       throwOnError: true,
     });
 
+    const { data: account } = await getChannels({
+      client,
+      path: { botId: bot.id },
+      query: { platform },
+      throwOnError: true,
+    });
+
+    const channelId = account.channelIds[platform]!;
+
     if (setup === "telegram") {
       await setTelegram({
         client,
-        path: { botId: bot.id },
+        path: { channelId },
         body: { token: "458:pairingFixture", allowedUsers: [] },
         throwOnError: true,
       });
@@ -148,7 +157,7 @@ for (const setup of ["telegram", "feishu", "feishu-qr", "wechat"]) {
 
     if (setup === "telegram") {
       // Hold a real pairing response until after the owner has switched away and back.
-      const path = `${origin}/api/bots/${bot.id}/channels/telegram/pairing`;
+      const path = `${origin}/api/channels/${channelId}/telegram/pairing`;
       const release = Promise.withResolvers<void>();
       let ready = false;
 
@@ -178,7 +187,7 @@ for (const setup of ["telegram", "feishu", "feishu-qr", "wechat"]) {
 
       await setTelegram({
         client,
-        path: { botId: bot.id },
+        path: { channelId },
         body: { token: "458:pairingFixture", allowedUsers: [42] },
         throwOnError: true,
       });
@@ -207,14 +216,19 @@ test("Project and Bot settings edit one channel", async ({ app, browser, screen 
     throwOnError: true,
   });
 
-  await setTelegram({
+  const { data: setup } = await getChannels({
     client,
     path: { botId: bot.id },
-    body: { token: "459:relayFixture", allowedUsers: [42] },
+    query: { platform: "telegram" },
     throwOnError: true,
   });
 
-  const { data: setup } = await getChannels({ client, path: { botId: bot.id }, throwOnError: true });
+  await setTelegram({
+    client,
+    path: { channelId: setup.channelIds.telegram! },
+    body: { token: "459:relayFixture", allowedUsers: [42] },
+    throwOnError: true,
+  });
 
   await app.open(`/b/coordinator/s/${project.mainSessionId}`);
   await screen.getByRole("button", "Channels").click();
@@ -224,6 +238,9 @@ test("Project and Bot settings edit one channel", async ({ app, browser, screen 
   await picker.selectOption({ value: String(project.mainSessionId) });
   await expect(picker).toHaveValue(String(project.mainSessionId));
   await app.screenshot("project-channels");
+  await screen.getByRole("link", "Manage Telegram · 459").click();
+  await expect(browser).toHaveURL("/channels/" + setup.channelIds.telegram);
+  await expect(screen.getByRole("button", "Edit")).toBeVisible();
   await app.open(`/b/${bot.id}/channels/telegram`);
 
   const destination = screen.getByRole("combobox", "Send messages to");

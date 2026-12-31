@@ -2,6 +2,10 @@ package app_test
 
 import (
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/vaayne/dex/internal/api"
@@ -194,6 +198,8 @@ func TestUserTransfersAllChannelsAndKeepsWebhookAddresses(t *testing.T) {
 	for _, platform := range []string{"telegram", "feishu", "wechat"} {
 		switchChannel(t, d, path, platform, p.MainSessionID, 204)
 	}
+	var original api.Channels
+	d.must(t, "GET", path, nil, &original)
 	// When the original Bot is deleted and the app restarts, the old paths still accept verified updates.
 	deleteCoder(t, d)
 	d.stop()
@@ -220,6 +226,95 @@ func TestUserTransfersAllChannelsAndKeepsWebhookAddresses(t *testing.T) {
 	// Then all three inputs reached the same Project Main, without a new pairing.
 	if n := count(t, sessionDB(t, d), "SELECT count(*) FROM submissions WHERE session_id=? AND source='user'", p.MainSessionID); n != 3 {
 		t.Fatal(n)
+	}
+	// The owner can still edit the original accounts without granting them to the replacement.
+	account := func(platform string) string { return "/api/channels/" + original.ChannelIDs[platform] }
+	var view api.Channels
+	d.must(t, "GET", account("telegram"), nil, &view)
+	if view.ChannelIDs["telegram"] != original.ChannelIDs["telegram"] || !view.Telegram.Enabled {
+		t.Fatal("lost original channel")
+	}
+	d.must(t, "PUT", account("telegram")+"/telegram", map[string]any{"token": fakeToken, "allowedUsers": []int64{}}, nil)
+	var pair struct {
+		URL string `json:"url"`
+	}
+	d.must(t, "POST", account("telegram")+"/telegram/pairing", nil, &pair)
+	link, err := url.Parse(pair.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	postChannelHook(t, d, telegramPath, telegramHookMessage(t, 2, 42, "/start "+link.Query().Get("start")), map[string]string{"X-Telegram-Bot-Api-Secret-Token": secret}, 200)
+	if got := tg.next(t); got.ChatID != 42 || !strings.Contains(got.Text, "paired") {
+		t.Fatal(got)
+	}
+	d.must(t, "PUT", account("feishu")+"/feishu", map[string]any{"appId": "app", "appSecret": "changed", "brand": "feishu"}, &setup)
+	d.must(t, "POST", account("wechat")+"/wechat/login", nil, &login)
+	d.must(t, "POST", account("wechat")+"/wechat/login/"+login.ID+"/poll", map[string]string{}, &login)
+	if login.Active || login.Status != "confirmed" {
+		t.Fatal(login.Status)
+	}
+	d.must(t, "POST", account("telegram")+"/wechat/login", nil, nil, 404)
+	d.must(t, "GET", path+"?platform=telegram", nil, &replacement)
+	if replacement.Telegram.Enabled || replacement.ChannelIDs["telegram"] == original.ChannelIDs["telegram"] {
+		t.Fatal("replacement reclaimed the original account")
+	}
+}
+
+func TestUserDistinguishesTwoAccountsForTheSamePeer(t *testing.T) {
+	t.Parallel()
+	// Given two Telegram accounts with the same private recipient.
+	a, b := newFakeTelegram(t), newFakeTelegram(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for id, f := range map[string]*fakeTelegram{"111": a, "222": b} {
+			if method, ok := strings.CutPrefix(r.URL.Path, "/bot"+id+":fixture/"); ok {
+				if method == "getMe" {
+					fmt.Fprintf(w, `{"ok":true,"result":{"id":%s,"username":"test_bot"}}`, id)
+					return
+				}
+				r.URL.Path = "/bot" + fakeToken + "/" + method
+				f.serve(w, r)
+				return
+			}
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	d := startDexWith(t, app.Config{DataDir: t.TempDir(), TelegramAPIURL: srv.URL})
+	d.setModel(t, "tool")
+	from := d.createCoder(t)
+	path := "/api/bots/" + from.ID + "/channels"
+	for p, id := range map[string]string{path: "111", "/api/bots/default/channels": "222"} {
+		d.must(t, "PUT", p+"/telegram", map[string]any{"token": id + ":fixture", "allowedUsers": []int64{42}}, nil)
+	}
+	// When both accounts point at the receiving Bot, reads identify both and writes require an exact account.
+	switchChannel(t, d, path, "telegram", d.mainSession(t), 204)
+	session := d.newSession(t).ID
+	for tool, expected := range map[string]string{"channel_status": `"running"`, "channel_pairing": "true"} {
+		got := taskTool(t, d, session, tool, map[string]string{})
+		if !strings.Contains(got, `"111":`+expected) || !strings.Contains(got, `"222":`+expected) || strings.Contains(got, "fixture") {
+			t.Errorf("%s: %s", tool, got)
+		}
+	}
+	change := func(op, target string) string {
+		return taskTool(t, d, session, "channel_request_change", map[string]string{"operation": op, "target": target})
+	}
+	if got := change("disconnect", "telegram"); !strings.HasPrefix(got, "tool error:") {
+		t.Fatal(got)
+	}
+	const target = "111/telegram:42"
+	link := channelApprovalPath(t, change("set_notification_target", target))
+	page := reviewChannelChange(t, d, d.srv.Client(), "GET", link, "", 200)
+	if !strings.Contains(page, "111") || !strings.Contains(page, "telegram:42") {
+		t.Error("approval omitted account or peer")
+	}
+	// Then the receiving Bot can send an Automation through the transferred account.
+	body := map[string]any{"name": "Check", "prompt": `automation_report {"outcome":"changed","summary":"For B"}`, "schedule": map[string]string{"kind": "daily", "time": "09:00"}, "timeZone": "UTC", "session": "new", "enabled": true, "notification": map[string]string{"mode": "target", "targetId": target}}
+	var routine automationInfo
+	d.must(t, "POST", "/api/bots/default/automations", body, &routine, 201)
+	run := d.runNow(t, routine.ID)
+	settledRoutine(t, d, routine.ID, run.ID)
+	if got := a.next(t); got.ChatID != 42 || !strings.Contains(got.Text, "Check: changed") || len(b.sent) != 0 {
+		t.Fatal(got)
 	}
 }
 

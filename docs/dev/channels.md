@@ -185,7 +185,7 @@ or wait for a bot result.
 1. Configure the public HTTPS route. Use port 443 with a trusted certificate.
    Telegram also lists ports 80, 88, and 8443 for webhooks. Dex does not upload
    a self-signed certificate.
-2. Send `PUT /api/bots/{botId}/channels/telegram` with the following fields.
+2. Send `PUT /api/channels/{channelId}/telegram` with the following fields.
    Keep the current `allowedUsers` list. An empty `token` keeps the saved bot
    token. Generate a random `secretToken` that meets the
    [Bot API requirements](https://core.telegram.org/bots/api#setwebhook).
@@ -230,7 +230,7 @@ registration without dropping updates before you start dex in polling mode.
    app. Copy its Verification Token. If you set an Encrypt Key, copy that key
    as well. Use the same security settings on both sides. Prefer encryption
    because the token is in the body of unencrypted events.
-2. Send `PUT /api/bots/{botId}/channels/feishu`. Keep the app ID and
+2. Send `PUT /api/channels/{channelId}/feishu`. Keep the app ID and
    brand (`feishu` or `lark`). An empty `appSecret` keeps the secret for the
    same app. Use `"transport": "webhook"` and
    `"webhook": {"verificationToken": "REPLACE_WITH_PLATFORM_TOKEN"}`.
@@ -309,6 +309,13 @@ Channel first. Deletion removes only Channels that still use that Bot's Main.
 A new Bot with the old ID cannot take over an address still in use.
 Move Channels away from a Project before you remove its Main.
 
+Open **Channels** in Bot or Project settings. Select **Manage** beside an
+account to update its credentials, pair the owner or scan a new WeChat code.
+The page uses `GET /api/channels/{channelId}`. Platform operations use
+`/api/channels/{channelId}/{platform}` and require that exact platform.
+They work after you delete the original Bot. Bot setup paths still open
+only the account created from that Bot's own setup page.
+
 `GET /api/bots/{botId}/channels` returns existing Channel IDs and the Bot
 Main ID. Open a platform with `?platform=telegram`, `feishu` or `wechat` to
 create its Channel if needed. `GET /api/channels` lists the bindings. Use `PUT /api/channels`
@@ -339,7 +346,9 @@ platform accepted. Dex hashes the platform, external account ID and message
 or update ID together. After Channel deletion, it keeps the digest, platform
 and version to reject a replay. On upgrade, Dex reads existing submissions,
 commands, Telegram album members and speech inputs. It cannot recognize an
-input if all its records were deleted before the upgrade.
+input if all its records were deleted before the upgrade. Dex refuses a
+downgrade if a destination changed, even after a switch back, or if the
+previous tables cannot reproduce the stored receipts.
 
 Direct replies use the original account and peer. Notifications use only
 the selected Main. An explicit destination must match one paired address.
@@ -578,6 +587,12 @@ bot ID to select another active bot. The tools return runtime states, pairing
 flags, and authorized notification destinations. They omit runtime error text,
 credentials, pairing codes, and login details. The transcript omits raw tool
 arguments. Argument errors do not echo rejected values.
+
+If several accounts on one platform use the same Bot Main, status and
+pairing results show each public account ID separately. A platform name
+alone cannot authorize a disconnect or pairing change in this case.
+Notification selectors and approvals show the full destination ID. For
+example, `111/telegram:42` and `222/telegram:42` use different accounts.
 
 A live Owner turn in a writable Session can use these tools, including in a
 child Session. Web and paired private input have the same Owner access. A

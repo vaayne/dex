@@ -136,3 +136,46 @@ VALUES('old',?1||':123:2',?1||':42','main','/help',1);`, platform); err != nil {
 		}
 	}
 }
+
+func TestUserCannotDowngradeAwayChannelRevocations(t *testing.T) {
+	for name, fixture := range map[string]string{
+		"empty": "",
+		"returned": `INSERT INTO bots(id,name,model_provider,model_id,created_at) VALUES('a','A','','',1),('b','B','','',1);
+  INSERT INTO sessions(id,bot_id,channel_key,created_at) VALUES(1,'a','main',1),(2,'b','main',1);
+  INSERT INTO channels(id,platform,address,target_session_id) VALUES('1.fixture','telegram','a',1);
+  UPDATE channels SET target_session_id=2,version=1;
+  UPDATE channels SET target_session_id=1,version=2;`,
+		"deleted": `INSERT INTO channel_receipts VALUES(dex_channel_source_hash('telegram:111:1'),NULL,'telegram',0)`,
+		"pending": `INSERT INTO channel_receipts VALUES(dex_channel_source_hash('telegram:111:2'),'a','telegram',0)`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given an upgraded database with or without a revocation to preserve.
+			ctx := t.Context()
+			conn, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "control.sqlite")+"?_pragma=foreign_keys(1)")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			p, err := goose.NewProvider(goose.DialectSQLite3, conn, migrationFS(t, func(string) bool { return true }))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = p.UpTo(ctx, 20261230162636); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = conn.ExecContext(ctx, fixture); err != nil {
+				t.Fatal(err)
+			}
+			// When a downgrade would lose a version or receipt, it must fail atomically.
+			_, err = p.Down(ctx)
+			if (err == nil) != (fixture == "") {
+				t.Fatalf("downgrade: %v", err)
+			}
+			if fixture != "" {
+				if _, err = conn.ExecContext(ctx, "SELECT * FROM channel_receipts"); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}

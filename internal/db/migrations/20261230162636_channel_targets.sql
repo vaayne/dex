@@ -606,17 +606,24 @@ CREATE TABLE channel_receipts (
 
 -- Legacy sources belong to Bot Main at version zero. Album members and
 -- speech inputs can have a durable receipt before a submission exists.
-WITH legacy(source_key, bot_id) AS (
+CREATE VIEW legacy_channel_receipts AS
+WITH legacy(source_key,bot_id) AS (
     SELECT s.source_key, c.bot_id FROM submissions s JOIN sessions c ON c.id = s.session_id
     WHERE s.source_key IS NOT NULL AND s.source = 'user'
     UNION ALL SELECT source_key, bot_id FROM channel_commands
     UNION ALL SELECT source_key, bot_id FROM telegram_album_members
     UNION ALL SELECT source_key, bot_id FROM telegram_effects WHERE kind = 'stt'
+), sources AS (
+    SELECT source_key,bot_id,substr(source_key,1,instr(source_key,':')-1) AS platform
+    FROM legacy
+    WHERE source_key GLOB 'telegram:?*:?*' OR source_key GLOB 'feishu:?*:?*' OR source_key GLOB 'wechat:?*:?*'
 )
+SELECT dex_channel_source_hash(s.source_key) AS source_hash,c.address AS bot_id,s.platform,0 AS version
+FROM sources s LEFT JOIN channels c ON c.address=s.bot_id AND c.platform=s.platform;
+
+-- An unconfigured legacy account has no owner. Keep its digest to block replay.
 INSERT INTO channel_receipts(source_hash, bot_id, platform, version)
-SELECT dex_channel_source_hash(source_key), bot_id, substr(source_key, 1, instr(source_key, ':') - 1), 0
-FROM legacy
-WHERE source_key GLOB 'telegram:?*:?*' OR source_key GLOB 'feishu:?*:?*' OR source_key GLOB 'wechat:?*:?*'
+SELECT * FROM legacy_channel_receipts WHERE true
 ON CONFLICT(source_hash) DO NOTHING;
 
 
@@ -641,12 +648,19 @@ END;
 -- +goose StatementEnd
 
 -- +goose Down
--- Do not restore legacy routing if it could give another Bot the account.
+-- Downgrading erases binding versions and any receipts without a legacy source.
+-- Either loss could reactivate an old button or admit a duplicate message.
 CREATE TABLE channel_rollback_guard (changed INTEGER CHECK (changed=0)) STRICT;
 INSERT INTO channel_rollback_guard SELECT EXISTS (
-    SELECT 1 FROM channel_destinations WHERE project_id IS NOT NULL OR address<>bot_id
+    SELECT 1 FROM channels c LEFT JOIN main_sessions m ON m.id=c.target_session_id
+    WHERE c.version<>0 OR m.id IS NULL OR m.project_id IS NOT NULL OR c.address<>m.bot_id
+) OR EXISTS (
+    SELECT source_hash,bot_id,platform,version FROM channel_receipts
+    EXCEPT
+    SELECT * FROM legacy_channel_receipts
 );
 DROP TABLE channel_rollback_guard;
+DROP VIEW legacy_channel_receipts;
 DROP TRIGGER reject_late_command;
 DROP TRIGGER cancel_unpaired_channel_work;
 DROP TRIGGER automation_notification_target_update;

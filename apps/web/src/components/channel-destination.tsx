@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -135,6 +136,14 @@ function ChannelDialog({ mainId, name, close }: { mainId: number; name: string; 
               <div key={c.id}>
                 {c.targetSessionId === mainId && <p className="text-xs font-medium">Connected here</p>}
                 <ChannelDestination binding={c} target={target} />
+                <Link
+                  className="text-sm font-medium underline underline-offset-4"
+                  to="/channels/$channelId"
+                  params={{ channelId: c.id }}
+                  onClick={close}
+                >
+                  Manage {channelInfo[c.platform].name} · {c.accountId || c.address}
+                </Link>
               </div>
             ))}
           </>

@@ -37,7 +37,10 @@ const targets: NotificationTargets = {
 async function render(channel: ChannelId, channels = connected) {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
   client.setQueryData(getChannelsOptions({ ...path, query: { platform: channel } }).queryKey, channels);
-  client.setQueryData(getFeishuOptions(path).queryKey, connected.feishu satisfies Feishu);
+  client.setQueryData(
+    getFeishuOptions({ path: { channelId: connected.channelIds.feishu! } }).queryKey,
+    connected.feishu satisfies Feishu,
+  );
   client.setQueryData(getNotificationTargetsOptions(path).queryKey, targets);
 
   const router = createRouter({
@@ -109,7 +112,7 @@ test("user sees when Telegram transcription is off", async () => {
 
 test("user keeps the saved Lark platform when opening settings", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
-  client.setQueryData(getFeishuOptions(path).queryKey, {
+  client.setQueryData(getFeishuOptions({ path: { channelId: "" } }).queryKey, {
     brand: "lark",
     appId: "lark-app",
     enabled: true,

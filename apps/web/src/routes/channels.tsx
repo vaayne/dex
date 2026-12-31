@@ -3,13 +3,14 @@ import type { Channels as Settings, TelegramOptions } from "../api/generated/typ
 import { useBotId } from "../lib/bot-scope";
 import { useId, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 
 import {
   createTelegramPairingMutation,
   deleteTelegramMutation,
   getChannelsOptions,
+  getChannelSettingsOptions,
   getNotificationTargetsOptions,
   setPrimaryNotificationTargetMutation,
   setTelegramMutation,
@@ -25,6 +26,8 @@ import { Facts, FramedPage, Mono, Note, Panel, Section } from "../components/pag
 import { Button } from "../components/ui/button";
 import {
   ChannelState,
+  ChannelAccount,
+  useChannelId,
   HowToUse,
   Notifications,
   Steps,
@@ -100,7 +103,7 @@ function ChannelsSection({ settings }: { settings: Settings }) {
                   <option value="">None</option>
                   {targets.data?.targets.map((target) => (
                     <option key={target.id} value={target.id}>
-                      {target.platform}: {target.peer}
+                      {target.id}
                     </option>
                   ))}
                 </Select>
@@ -128,34 +131,79 @@ export function ChannelPage({ channel }: { channel: ChannelId }) {
     refetchInterval: 3000,
   });
 
+  return <ChannelEditor saved={saved} platform={channel} />;
+}
+
+export function ChannelAccountPage({ id }: { id: string }) {
+  const saved = useQuery({
+    ...getChannelSettingsOptions({ path: { channelId: id } }),
+    refetchInterval: 3000,
+  });
+
+  return <ChannelEditor saved={saved} id={id} />;
+}
+
+function ChannelEditor({
+  saved,
+  platform,
+  id,
+}: {
+  saved: UseQueryResult<Settings, unknown>;
+  platform?: ChannelId;
+  id?: string;
+}) {
   const data = saved.data;
   const { channels, target } = useChannelDestinations();
-  const binding = channels.data?.find((c) => c.id === data?.channelIds[channel]);
+  const channelId = platform ? data?.channelIds[platform] : id;
+  const binding = channels.data?.find((c) => c.id === channelId);
+  const channel = platform ?? binding?.platform;
+
+  if (saved.isError)
+    return <Failure title="Could not load channels" error={saved.error} retry={() => void saved.refetch()} />;
+
+  if (!channel && channels.error) return <Failure error={channels.error} />;
+
+  if (!channel || !data || !channelId) return <Loading />;
+
   const selected = binding?.version;
 
   return (
-    <FramedPage titleInBotBreadcrumb title={channelInfo[channel].name}>
-      {data && (
-        <Section
-          title="Destination"
-          caption="Switching keeps the pairing and cancels pending deliveries, unused codes and unfinished setup."
-        >
-          <Panel>
-            <div className="p-4">
-              {binding ? (
-                <ChannelDestination binding={binding} target={target} home={data.botMainSessionId} />
-              ) : channels.error ? (
-                <Failure error={channels.error} />
-              ) : (
-                <Loading />
-              )}
-              {target.isError && <Failure title="Could not switch destination" error={target.error} />}
-            </div>
-          </Panel>
-        </Section>
-      )}
-      {data ? (
-        <fieldset key={`${botId}:${channel}:${selected}`} className="min-w-0" disabled={target.isPending}>
+    <FramedPage
+      titleInBotBreadcrumb={!id}
+      title={
+        id
+          ? channelInfo[channel].name + " · " + (binding?.accountId || binding?.address)
+          : channelInfo[channel].name
+      }
+    >
+      <Section
+        title="Destination"
+        caption="Switching keeps the pairing and cancels pending deliveries, unused codes and unfinished setup."
+      >
+        <Panel>
+          <div className="p-4">
+            {binding ? (
+              <ChannelDestination
+                binding={binding}
+                target={target}
+                home={data.botMainSessionId || undefined}
+              />
+            ) : channels.error ? (
+              <Failure error={channels.error} />
+            ) : (
+              <Loading />
+            )}
+            {target.isError && <Failure title="Could not switch destination" error={target.error} />}
+          </div>
+        </Panel>
+      </Section>
+      <ChannelAccount
+        value={{
+          id: channelId,
+          showNotifications: !id && (!binding || binding.targetSessionId === data.botMainSessionId),
+        }}
+      >
+        <fieldset key={`${channelId}:${selected}`} className="min-w-0" disabled={target.isPending}>
           {channel === "telegram" ? (
             <Telegram settings={data} />
           ) : channel === "wechat" ? (
@@ -164,25 +212,21 @@ export function ChannelPage({ channel }: { channel: ChannelId }) {
             <FeishuChannel />
           )}
         </fieldset>
-      ) : saved.isError ? (
-        <Failure title="Could not load channels" error={saved.error} retry={() => void saved.refetch()} />
-      ) : (
-        <Loading />
-      )}
+      </ChannelAccount>
     </FramedPage>
   );
 }
 
 function Telegram({ settings }: { settings: Settings }) {
-  const botId = useBotId();
+  const channelId = useChannelId();
   const { notify } = useApp();
   const telegram = settings.telegram;
   const [edit, setEdit] = useState(false);
   const [off, setOff] = useState(false);
-  const pairing = useMutation(createTelegramPairingMutation({ path: { botId } }));
+  const pairing = useMutation(createTelegramPairingMutation({ path: { channelId } }));
 
   const deletion = useMutation({
-    ...deleteTelegramMutation({ path: { botId } }),
+    ...deleteTelegramMutation({ path: { channelId } }),
     onSuccess: async () => {
       await refreshSettings();
       setOff(false);
@@ -290,7 +334,7 @@ function Telegram({ settings }: { settings: Settings }) {
                   size="sm"
 
                   disabled={pairing.isPending}
-                  onClick={() => pairing.mutate({ path: { botId } })}
+                  onClick={() => pairing.mutate({ path: { channelId } })}
                 >
                   {pairing.isPending ? "Creating link…" : "Create owner pairing link"}
                 </Button>
@@ -340,7 +384,7 @@ function Telegram({ settings }: { settings: Settings }) {
         <TelegramDialog
           settings={settings}
           onClose={() => setEdit(false)}
-          onNeedsPairing={() => pairing.mutate({ path: { botId } })}
+          onNeedsPairing={() => pairing.mutate({ path: { channelId } })}
         />
       ) : null}
       {off ? (
@@ -349,7 +393,7 @@ function Telegram({ settings }: { settings: Settings }) {
           description="dex stops reading the bot and forgets the saved token. The main timeline stays. To turn Telegram on again, enter the token again."
           confirmLabel="Turn off"
           onCancel={() => setOff(false)}
-          onConfirm={() => deletion.mutate({ path: { botId } })}
+          onConfirm={() => deletion.mutate({ path: { channelId } })}
           pending={deletion.isPending}
           error={deletion.error}
         />
@@ -380,7 +424,7 @@ function TelegramDialog({
   onClose: () => void;
   onNeedsPairing: () => void;
 }) {
-  const botId = useBotId();
+  const channelId = useChannelId();
   const { notify } = useApp();
   const saved = settings.telegram.enabled;
   const [token, setToken] = useState("");
@@ -392,7 +436,7 @@ function TelegramDialog({
   const tokenError = !saved && !token.trim() ? "Enter the bot token from @BotFather." : "";
 
   const save = useMutation({
-    ...setTelegramMutation({ path: { botId } }),
+    ...setTelegramMutation({ path: { channelId } }),
     onSuccess: async (_, variables) => {
       await refreshSettings();
       onClose();
@@ -409,7 +453,7 @@ function TelegramDialog({
     setTried(true);
 
     if (tokenError || parsed.error || save.isPending) return;
-    save.mutate({ path: { botId }, body: { token: token.trim(), allowedUsers: parsed.users, options } });
+    save.mutate({ path: { channelId }, body: { token: token.trim(), allowedUsers: parsed.users, options } });
   }
 
   return (

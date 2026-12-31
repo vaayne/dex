@@ -7,7 +7,7 @@ import (
 )
 
 func (h *handler) BeginWechatLogin(ctx context.Context, _ api.BeginWechatLoginRequestObject) (api.BeginWechatLoginResponseObject, error) {
-	view, err := h.Wechat.Begin(ctx, botID(ctx))
+	view, err := h.Wechat.Begin(ctx, channelAddress(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -19,7 +19,7 @@ func (h *handler) PollWechatLogin(ctx context.Context, req api.PollWechatLoginRe
 	if req.Body != nil {
 		code = deref(req.Body.VerifyCode)
 	}
-	view, err := h.Wechat.Poll(ctx, botID(ctx), req.LoginId, code)
+	view, err := h.Wechat.Poll(ctx, channelAddress(ctx), req.LoginId, code)
 	if err != nil {
 		return nil, err
 	}
@@ -27,7 +27,7 @@ func (h *handler) PollWechatLogin(ctx context.Context, req api.PollWechatLoginRe
 }
 
 func (h *handler) DeleteWechat(ctx context.Context, _ api.DeleteWechatRequestObject) (api.DeleteWechatResponseObject, error) {
-	if err := h.Wechat.Delete(ctx, botID(ctx)); err != nil {
+	if err := h.Wechat.Delete(ctx, channelAddress(ctx)); err != nil {
 		return nil, err
 	}
 	return api.DeleteWechat200JSONResponse(ok), nil

@@ -327,7 +327,7 @@ export function AutomationDialog({
                 <option value="default">Primary channel</option>
                 {targets.data?.targets.map((target) => (
                   <option key={target.id} value={`target:${target.id}`}>
-                    {target.platform}: {target.peer}
+                    {target.id}
                   </option>
                 ))}
               </Select>

@@ -61,7 +61,7 @@ FROM channels c LEFT JOIN channel_accounts a ON a.platform=c.platform AND a.addr
 ORDER BY c.id;
 
 -- name: ListBotChannels :many
-SELECT c.address, c.platform, CAST(a.address IS NOT NULL AS INTEGER) AS configured
+SELECT c.address, c.platform, CAST(coalesce(a.account_id,'') AS TEXT) AS account_id
 FROM channel_destinations c LEFT JOIN channel_accounts a ON a.platform=c.platform AND a.address=c.address
 WHERE c.bot_id=? AND c.project_id IS NULL;
 

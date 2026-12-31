@@ -88,6 +88,14 @@ func (h *handler) UpdateBot(ctx context.Context, req api.UpdateBotRequestObject)
 	return api.UpdateBot200JSONResponse(bot), nil
 }
 
+func (h *handler) GetChannelSettings(ctx context.Context, req api.GetChannelSettingsRequestObject) (api.GetChannelSettingsResponseObject, error) {
+	settings, err := h.Pairing.ChannelSettings(ctx, req.ChannelId)
+	if err != nil {
+		return nil, err
+	}
+	return api.GetChannelSettings200JSONResponse(settings), nil
+}
+
 func (h *handler) GetChannels(ctx context.Context, req api.GetChannelsRequestObject) (api.GetChannelsResponseObject, error) {
 	main, err := h.Sessions.Main(ctx, botID(ctx))
 	if err != nil {

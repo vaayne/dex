@@ -62,6 +62,23 @@ func (s *Service) Channels(ctx context.Context, mainID int64, setup string) (Cha
 		}
 		ids[platform], addresses[platform] = c.ID, c.Address
 	}
+	return s.settings(ctx, mainID, ids, addresses)
+}
+
+// Channel resolves the stable ID independently of the setup page and current destination.
+func (s *Service) Channel(ctx context.Context, id string) (sqlc.Channel, error) {
+	return s.q.GetChannel(ctx, id)
+}
+
+func (s *Service) ChannelSettings(ctx context.Context, id string) (Channels, error) {
+	c, err := s.Channel(ctx, id)
+	if err != nil {
+		return Channels{}, err
+	}
+	return s.settings(ctx, 0, map[string]string{c.Platform: c.ID}, map[string]string{c.Platform: c.Address})
+}
+
+func (s *Service) settings(ctx context.Context, mainID int64, ids, addresses map[string]string) (Channels, error) {
 	tg, err := s.telegram.View(ctx, addresses["telegram"])
 	if err != nil {
 		return Channels{}, err

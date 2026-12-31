@@ -303,6 +303,13 @@ type FeishuSetting struct {
 	EncryptKey        string        `json:"encrypt_key"`
 }
 
+type LegacyChannelReceipt struct {
+	SourceHash any            `json:"source_hash"`
+	BotID      sql.NullString `json:"bot_id"`
+	Platform   string         `json:"platform"`
+	Version    int64          `json:"version"`
+}
+
 type MainSession struct {
 	ID        int64          `json:"id"`
 	BotID     string         `json:"bot_id"`

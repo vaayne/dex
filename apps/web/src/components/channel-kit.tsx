@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   getNotificationTargetsOptions,
@@ -12,6 +12,9 @@ import { Button } from "./ui/button";
 
 // Every channel page uses this frame and the same sections in the same order: Connection, Who can
 // use it, Notifications, Commands and limits, Turn off. The channel files own only the first two.
+
+export const ChannelAccount = createContext({ id: "", showNotifications: true });
+export const useChannelId = () => useContext(ChannelAccount).id;
 
 export type ChannelId = "telegram" | "wechat" | "feishu";
 
@@ -50,6 +53,12 @@ export function Steps({ children }: { children: ReactNode }) {
 
 /** Lets this channel's owner receive automation results. */
 export function Notifications({ channel }: { channel: ChannelId }) {
+  const { showNotifications } = useContext(ChannelAccount);
+
+  return showNotifications ? <BotNotifications channel={channel} /> : null;
+}
+
+function BotNotifications({ channel }: { channel: ChannelId }) {
   const botId = useBotId();
 
   const targets = useQuery({
@@ -71,7 +80,7 @@ export function Notifications({ channel }: { channel: ChannelId }) {
           <ul className="divide-y divide-border">
             {own.map((target) => (
               <li key={target.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                <Mono className="min-w-0 flex-1 [overflow-wrap:anywhere]">{target.peer}</Mono>
+                <Mono className="min-w-0 flex-1 [overflow-wrap:anywhere]">{target.id}</Mono>
                 {targets.data?.primaryId === target.id ? (
                   <Badge
                     variant="secondary"
