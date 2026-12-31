@@ -375,6 +375,11 @@ func (m translation) documents(ctx context.Context, tx *sql.Tx) error {
 					return err
 				}
 			}
+			if doc == "pi.inbox" {
+				if err = validateInbox(ctx, tx, owner, raw); err != nil {
+					return fmt.Errorf("inbox document %d at sequence %d: %w", id, seq, err)
+				}
+			}
 			raw, err = m.rewrite(raw, paths)
 			if err != nil {
 				return err

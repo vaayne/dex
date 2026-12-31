@@ -14,6 +14,7 @@ import (
 	"github.com/vaayne/dex/internal/app"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/engine/upgrade"
 	"github.com/vaayne/dex/internal/vault/vaulttest"
 )
 
@@ -110,41 +111,15 @@ func TestUserUpgradesSplitHistory(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			bad := cfg
-			bad.DataDir = t.TempDir()
+			bad.DataDir = splitHistoryCopy(t, root, tc.mutation)
 			bad.Home = t.TempDir()
-			if err := os.CopyFS(bad.DataDir, os.DirFS(root)); err != nil {
-				t.Fatal(err)
-			}
-			c, e := sql.Open("sqlite", filepath.Join(bad.DataDir, "agents/b/state.sqlite"))
-			if e != nil {
-				t.Fatal(e)
-			}
-			defer c.Close()
-			if _, e = c.ExecContext(t.Context(), tc.mutation); e != nil {
-				t.Fatal(e)
-			}
-			if e = c.Close(); e != nil {
-				t.Fatal(e)
-			}
-			digest := func(path string) [32]byte {
-				v, e := os.ReadFile(filepath.Join(bad.DataDir, path))
-				if e != nil {
-					t.Fatal(e)
-				}
-				return sha256.Sum256(v)
-			}
-			originals := map[string][32]byte{}
-			for _, p := range []string{"control.sqlite", "agents/a/state.sqlite", "agents/b/state.sqlite"} {
-				originals[p] = digest(p)
-			}
+			before := splitDigests(t, bad.DataDir)
 			if a, e := app.Start(t.Context(), bad); e == nil {
 				_ = a.Close()
 				t.Fatal("accepted corrupt history")
 			}
-			for p, want := range originals {
-				if digest(p) != want {
-					t.Fatal("modified", p)
-				}
+			if splitDigests(t, bad.DataDir) != before {
+				t.Fatal("modified original database")
 			}
 		})
 	}
@@ -191,4 +166,133 @@ func TestUserUpgradesSplitHistory(t *testing.T) {
 	if len(history()) != len(items)+2 {
 		t.Fatal("replayed input or lost history")
 	}
+}
+
+// Exercise the startup storage boundary without dispatching pending work.
+func TestUserUpgradesPendingWork(t *testing.T) {
+	t.Parallel()
+	// Given a PiG round with one started call, two pending calls and a patched queue.
+	root := t.TempDir()
+	control, err := sql.Open("sqlite", filepath.Join(root, "control.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer control.Close()
+	if err = db.PrepareSplitControl(t.Context(), control); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = control.ExecContext(t.Context(), "insert into bots(id,name,model_provider,model_id,created_at) values('a','A','faux','echo',1),('b','B','faux','echo',1)"); err != nil {
+		t.Fatal(err)
+	}
+	if err = control.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, bot := range []string{"a", "b"} {
+		c := LegacyState(t, filepath.Join(root, "agents", bot, "state.sqlite"), "", "../../../harness/durable/storage/sqlite")
+		_, err = c.ExecContext(t.Context(), `
+ update durable_metadata set next_id=13,next_seq=5;
+ insert into record_ids values(2,'conversation'),(3,'conversation'),(4,'document'),(5,'submission'),(6,'submission'),(7,'submission'),(8,'submission'),(9,'entry'),(10,'task'),(11,'task'),(12,'submission');
+ insert into conversations values(2,null,null,'{"id":2}'),(3,null,null,'{"id":3}');
+ insert into documents values(4,'pi.inbox',0,'','conversation',2,1,null,'{"id":4,"kind":"pi.inbox","scope":{"kind":"conversation","conversationId":2},"history":"latest","fork":"initial","createdAt":1}');
+ insert into submissions select id,owner,request,'queued',json_object('id',id,'conversationId',owner,'requestId',request,'type',kind,'status','queued') from
+ (select 5 id,2 owner,'report:1' request,'input' kind union all select 6,3,'report:1','input' union all select 7,2,'other','input' union all select 8,2,null,'write' union all select 12,2,null,'input');
+ insert into document_revisions values
+ (4,1,'base',1,'{"items":[]}'),
+ (4,2,'delta',1,'[["p",["items"],0,0,[{"id":5,"mode":"followUp","entry":{"kind":"dex.task_result","data":{"requestId":"report:1"}},"content":"private"}]]]'),
+ (4,3,'delta',1,'[["s",["items",0,"id"],5],["p",["items"],1,0,[{"id":8,"mode":"write","entry":{"kind":"pi.reset","head":"self"}},{"id":12,"mode":"steer","content":"legacy"}]]]');
+ insert into entries values(9,2,null,4,'{"id":9,"conversationId":2,"kind":"pi.assistant","model":[{"role":"assistant","content":[{"type":"toolCall","id":"a","name":"read","arguments":{}},{"type":"toolCall","id":"c","name":"read","arguments":{}},{"type":"toolCall","id":"b","name":"read","arguments":{}}]}]}');
+ insert into tasks values
+ (10,2,'pi.generation','waiting',0,0,'{"id":10,"conversationId":2,"kind":"pi.generation","version":1,"input":{},"background":false,"abortRequested":false,"state":{"status":"waiting","checkpoint":{"phase":"tools","assistant":9,"tools":[11],"pending":["c","b"]},"on":[11],"policy":"allSettled"}}'),
+ (11,2,'pi.tool','pending',0,0,'{"id":11,"conversationId":2,"kind":"pi.tool","version":2,"input":{"kind":"model","assistant":9,"callId":"a"},"owner":10,"background":false,"abortRequested":false,"state":{"status":"pending"}}');`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = c.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct{ name, mutation string }{
+		{"ordered", ""},
+		{"already-started", `update tasks set record=json_set(record,'$.state.checkpoint.pending[0]','a') where id=10`},
+		{"duplicate-tools", `update tasks set record=json_set(record,'$.state.checkpoint.tools[#]',11) where id=10`},
+		{"duplicate-call", `insert into record_ids values(13,'task');
+ insert into tasks select 13,conversation_id,kind,status,abort_requested,background,json_set(record,'$.id',13) from tasks where id=11;
+ update durable_metadata set next_id=14;
+ update tasks set record=json_set(record,'$.state.checkpoint.tools[#]',13) where id=10`},
+		{"duplicate-pending", `update tasks set record=json_set(record,'$.state.checkpoint.pending[1]','c') where id=10`},
+		{"foreign-owner", `update document_revisions set content=json_set(content,'$[0][4][0].id',6) where seq=2`},
+		{"wrong-request", `update document_revisions set content=json_set(content,'$[0][2]',7) where seq=3`},
+		{"repeated-input", `update document_revisions set content=json_set(content,'$[1][4][1].id',5) where seq=3`},
+		{"wrong-mode", `update document_revisions set content=json_set(content,'$[1][4][0].id',7) where seq=3`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := splitHistoryCopy(t, root, tc.mutation)
+			before := splitDigests(t, dir)
+			// When startup reaches the second Bot, reject contradictions before replacement.
+			e := upgrade.Storage(t.Context(), dir)
+			if tc.mutation != "" {
+				if e == nil {
+					t.Fatal("accepted conflicting pending work")
+				}
+				if splitDigests(t, dir) != before {
+					t.Fatal("modified original database")
+				}
+				return
+			}
+			if e != nil {
+				t.Fatal(e)
+			}
+			// Then the valid call sequence and queue still point into the same Bot.
+			c, e := sql.Open("sqlite", filepath.Join(dir, "control.sqlite"))
+			if e != nil {
+				t.Fatal(e)
+			}
+			defer c.Close()
+			var valid bool
+			e = c.QueryRowContext(t.Context(), `select json_extract(t.record,'$.state.checkpoint.pending[0].callId')='c'
+ and t.record->>'$.state.checkpoint.pending[1].callId'='b' and t.record->>'$.state.checkpoint.round[0]'=u.id
+ and t.record->>'$.state.checkpoint.pending[0].assistant'=u.record->>'$.input.assistant'
+ and r.content->>'$.items[0].entry.kind'='dex.session_result' and r.content->>'$.items[0].id'=s.id
+ and r.content->>'$.items[1].entry.head'='self' and r.content->>'$.items[2].mode'='steer'
+ from exec_tasks t join exec_tasks u on u.record->>'owner'=t.id join exec_documents d on d.owner_id=t.conversation_id
+ join exec_document_revisions r on r.document_id=d.id join exec_submissions s on s.conversation_id=d.owner_id
+ where t.id>12 and s.request_id='report:1' order by r.seq desc limit 1`).Scan(&valid)
+			if e != nil || !valid {
+				t.Fatal("lost pending work", e)
+			}
+		})
+	}
+}
+
+func splitHistoryCopy(t *testing.T, root, mutation string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS(root)); err != nil {
+		t.Fatal(err)
+	}
+	if mutation != "" {
+		c, e := sql.Open("sqlite", filepath.Join(dir, "agents/b/state.sqlite"))
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer c.Close()
+		if _, e = c.ExecContext(t.Context(), mutation); e != nil {
+			t.Fatal(e)
+		}
+	}
+	return dir
+}
+
+func splitDigests(t *testing.T, dir string) [3][32]byte {
+	t.Helper()
+	var result [3][32]byte
+	for i, p := range []string{"control.sqlite", "agents/a/state.sqlite", "agents/b/state.sqlite"} {
+		data, e := os.ReadFile(filepath.Join(dir, p))
+		if e != nil {
+			t.Fatal(e)
+		}
+		result[i] = sha256.Sum256(data)
+	}
+	return result
 }

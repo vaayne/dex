@@ -182,6 +182,27 @@ func (m translation) binding(ctx context.Context, tx *sql.Tx, owner int64, raw [
 	return json.Marshal(b)
 }
 
+// Historical inbox revisions may reference submissions that have since settled.
+// Check their stable identity. Plain PiG inputs and writes can lack a key.
+func validateInbox(ctx context.Context, tx *sql.Tx, owner int64, raw []byte) error {
+	var valid bool
+	err := tx.QueryRowContext(ctx, `select json_type(?1,'$.items') is 'array'
+ and count(distinct s.id)=json_array_length(?1,'$.items')
+ from json_each(?1,'$.items') i join old.exec_submissions s on s.id=i.value->>'id'
+ where json_type(i.value,'$.id')='integer' and s.conversation_id=?2
+ and s.record->>'type'=case i.value->>'mode' when 'write' then 'write'
+ when 'followUp' then 'input' when 'steer' then 'input' end
+ and (json_type(i.value,'$.entry.data.requestId') is null or
+ (json_type(i.value,'$.entry.data.requestId')='text' and i.value->>'$.entry.data.requestId'=s.request_id))`, string(raw), owner).Scan(&valid)
+	if err != nil {
+		return err
+	}
+	if !valid {
+		return errors.New("invalid inbox submission")
+	}
+	return nil
+}
+
 func translateInbox(source map[string]any) (map[string]any, bool) {
 	items, _ := source["items"].([]any)
 	var out []any
@@ -264,10 +285,14 @@ func upgradeGeneration(ctx context.Context, tx *sql.Tx, raw []byte) ([]byte, err
 			}
 		}
 		var valid bool
-		if err := tx.QueryRowContext(ctx, `select json_type(?1)='array' and not exists(
- select 1 from json_each(?1) v left join old.exec_tasks t on v.value=t.id
- where v.type<>'integer' or t.kind is not 'pi.tool' or t.conversation_id is not ?2
- or t.record->>'owner' is not ?3 or t.record->>'$.input.assistant' is not ?4)`, string(tools), task.Conversation, task.ID, assistant).Scan(&valid); err != nil {
+		// Each started call must occur exactly once and cannot be scheduled again.
+		if err := tx.QueryRowContext(ctx, `select json_type(?1)='array'
+ and count(distinct t.record->>'$.input.callId')=json_array_length(?1)
+ from json_each(?1) v join old.exec_tasks t on v.value=t.id
+ where v.type='integer' and t.kind='pi.tool' and t.conversation_id=?2
+ and t.record->>'owner'=?3 and t.record->>'$.input.assistant'=?4
+ and t.record->>'$.input.callId' not in (select value from json_each(?5,'$.state.checkpoint.pending'))`,
+			string(tools), task.Conversation, task.ID, assistant, string(raw)).Scan(&valid); err != nil {
 			return nil, err
 		}
 		if !valid {
