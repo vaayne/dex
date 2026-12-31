@@ -172,12 +172,17 @@ the native submission before it settles an interrupted child turn.
 An Event subscription keeps separate storage keys for the owner and
 notification target. Verify the subscription ID, destination key and
 Project binding before processing a batch. Reports go to the bound Main.
-The transfer retains batch positions and outbox IDs. For a Channel bound to a
-converting or converted Main, Dex records each outbound part in `conversion_sends` before
-it contacts the channel. The receipt transaction clears this record.
-If Dex restarts before it records the outcome, it marks the delivery as
-failed. It does not send the part again. Explicit retry responses still use
-the platform retry policy. Other Channels use their usual delivery policy.
+The transfer retains batch positions and outbox IDs. For a Channel bound to
+a Bot that can convert, Dex records each part in `conversion_sends` before
+it contacts the platform. Confirmation protects sends already in flight
+and subsequent sends. The receipt transaction clears the record. If the
+outcome of a protected send is unknown, Dex marks the delivery as failed,
+including after a restart. An explicit rate limit still permits a retry.
+Other Channels keep their usual retry policy.
+
+An Automation bound to a delegated Session keeps its executor. While the
+parent is outside a Project, a converted delegate cannot send Automation
+reports to Coordinator Main. Ordinary child results still go to the parent.
 
 ## Input and replies
 

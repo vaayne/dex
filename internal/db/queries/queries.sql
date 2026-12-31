@@ -242,7 +242,7 @@ SELECT
     tk.title AS task_title
 FROM target_sessions ts
 JOIN sessions c ON c.id = ts.id
-JOIN active_profiles a ON a.id = coalesce((SELECT storage_key FROM session_storage WHERE session_id=c.id AND project_id=c.project_id), c.bot_id)
+JOIN active_profiles a ON a.id = coalesce((SELECT storage_key FROM session_storage b JOIN execution_domains d ON d.id=b.project_id WHERE session_id=c.id AND d.project_id IS c.project_id), c.bot_id)
 LEFT JOIN sessions p ON p.id = c.parent_id
 LEFT JOIN bots pa ON pa.id = p.bot_id
 LEFT JOIN pending b ON b.session_id = c.id
@@ -307,7 +307,7 @@ SELECT
     tk.number AS task_number,
     tk.title AS task_title
 FROM sessions c
-JOIN active_profiles b ON b.id = coalesce((SELECT storage_key FROM session_storage WHERE session_id=c.id AND project_id=c.project_id), c.bot_id)
+JOIN active_profiles b ON b.id = coalesce((SELECT storage_key FROM session_storage b JOIN execution_domains d ON d.id=b.project_id WHERE session_id=c.id AND d.project_id IS c.project_id), c.bot_id)
 LEFT JOIN submissions s ON s.session_id = c.id
 -- The input that ended last decides the unread result.
 LEFT JOIN submissions e ON e.id = (

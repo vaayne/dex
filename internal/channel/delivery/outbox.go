@@ -167,9 +167,12 @@ func (m *Manager) recordSendError(ctx context.Context, r sqlc.ListPendingOutboxM
 		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 	}
+	var uncertain int64
 	delay := 5 * time.Second << min(r.Attempts, 6)
 	if flood, ok := errors.AsType[*channel.RetryError](err); ok {
 		delay = max(delay, flood.After)
+	} else if claimed && !channel.DialFailed(err) && !errors.Is(err, channel.ErrPermanent) {
+		uncertain = 1
 	}
 	if r.Kind == "feedback" {
 		// A platform error can quote the private draft.
@@ -184,7 +187,7 @@ func (m *Manager) recordSendError(ctx context.Context, r sqlc.ListPendingOutboxM
 	if errors.Is(err, channel.ErrPermanent) || expired {
 		return 0, m.q.FailOutboxMessage(ctx, sqlc.FailOutboxMessageParams{ID: r.ID, Reason: err.Error()})
 	}
-	if stored := m.q.SetOutboxError(ctx, sqlc.SetOutboxErrorParams{ID: r.ID, RetryAt: now.Add(delay).UnixMilli(), Reason: err.Error()}); stored != nil {
+	if stored := m.q.SetOutboxError(ctx, sqlc.SetOutboxErrorParams{ID: r.ID, Uncertain: uncertain, RetryAt: now.Add(delay).UnixMilli(), Reason: err.Error()}); stored != nil {
 		return 0, errors.Join(err, stored)
 	}
 	return delay, nil

@@ -148,8 +148,12 @@ Dex checks the preview at confirmation and again in the transfer transaction.
 If a binding, permission, setting or proposed name changes, the request
 expires. Review the new preview and use a new request ID. Use DELETE on
 the receipt path to cancel a draining request. After the transfer commits,
-DELETE returns the current receipt. Dex resumes resource cleanup on startup
-before it schedules work.
+DELETE returns the current receipt. If conversation ownership conflicts,
+Dex rolls back the transfer and expires the request. Correct the conflict
+before you request a new preview. A temporary error leaves the request
+available for retry or cancellation. At startup, Dex restores committed
+transfers before scheduling. The worker retries uncommitted requests
+without blocking other Bots.
 
 Dex keeps the Main Session ID and its execution ID. If the Bot has no Main,
 Dex creates the Project Main. The transfer transaction binds the Sessions

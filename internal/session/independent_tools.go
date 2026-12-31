@@ -230,6 +230,12 @@ func reportsToMain(ctx context.Context, q *sqlc.Queries, c sqlc.Session, source 
 	if c.ChannelKey == MainKey || source.SessionSenderID.Valid || eventInputOrigin(c, source) != "" {
 		return false, nil
 	}
+	if c.BotID == "coordinator" && !c.ProjectID.Valid {
+		// A converted delegate outside a Project has no route to Coordinator Main.
+		if _, err := q.SessionStorage(ctx, c.ID); !errors.Is(err, sql.ErrNoRows) {
+			return false, err
+		}
+	}
 	if scoped, err := deliveryScope(ctx, q, c, source.ID); err != nil || scoped {
 		return false, err
 	}

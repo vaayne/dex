@@ -138,6 +138,8 @@ func (s *Service) ConfirmConversion(ctx context.Context, id, requestID, digest s
 		if err != nil {
 			return zero, err
 		}
+	} else if err := q.ProtectConversionSends(ctx, id); err != nil {
+		return zero, err
 	}
 	if err := tx.Commit(); err != nil {
 		return zero, err

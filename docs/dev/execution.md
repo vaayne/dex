@@ -145,6 +145,13 @@ conversation owner and execution profile in one transaction. Each upload
 request uses the Session ID to select the workspace. See
 [Bot conversion](bots.md#convert-a-bot-to-a-project).
 
+A delegated Session follows the Project of the root Session. If the executor
+converts first, `execution_domains` keeps the delegation separate from the
+executor's Project. The child has no Project until the root converts.
+At that point, the binding keys follow the root into its Project. The
+executor keeps its runtime, grant snapshot and bound Automation. Neither
+conversion changes which parent can send a turn or receive its result.
+
 While a Bot exists, settings come from `bots`. The row in
 `execution_profiles` holds the resource key and the notification reference.
 The transfer reads the latest settings in the same transaction that deletes

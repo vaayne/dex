@@ -3,13 +3,16 @@ package app_test
 import (
 	"database/sql"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 	"uuid"
 
 	"github.com/vaayne/dex/internal/api"
@@ -641,6 +644,10 @@ func TestUserConvertedTelegramUnknownDelivery(t *testing.T) {
 			tg.message(1, 42, 42, "route")
 			waitTaskChannelText(t, tg, "echo: route")
 			conn := controlWriteDB(t, cfg.DataDir)
+			eventually(t, "initial receipt committed", func() (bool, any) {
+				n := count(t, conn, "SELECT count(*) FROM outbox_messages WHERE kind='reply' AND status='sent'")
+				return n == 1, n
+			})
 			eventually(t, "route confirmed", func() (bool, any) {
 				n := count(t, conn, "SELECT count(*) FROM outbox_messages WHERE kind='reply' AND status='sent'")
 				return n == 1, n
@@ -782,5 +789,208 @@ func TestUserConvertedCLIProjectGrants(t *testing.T) {
 	}
 	if decisions.Load() != 2 || speech.Load() != 1 {
 		t.Fatalf("decision %d speech %d", decisions.Load(), speech.Load())
+	}
+}
+
+func TestUserDelegationAcrossConversions(t *testing.T) {
+	t.Parallel()
+	for _, executorFirst := range []bool{true, false} {
+		t.Run(fmt.Sprintf("executor-first-%t", executorFirst), func(t *testing.T) {
+			t.Parallel()
+			// Given a projectless parent with a child and bound routine on another Bot.
+			s := startBots(t)
+			parent := spawnSource(t, s)
+			outsider := s.session("default")
+			child := parent.newChild(map[string]any{"bot": "Coder", "title": "Worker", "message": "first", "provider": "faux", "modelId": "tool"})
+			id := child.conversation(t)
+			waitResults(t, s.conn, parent.id, 1)
+			var routine api.Automation
+			s.d.must(t, "POST", "/api/bots/"+s.b.ID+"/automations", boundRoutine(id, crossMarkerCall), &routine, 201)
+			var report api.Automation
+			s.d.must(t, "POST", "/api/bots/"+s.b.ID+"/automations", boundRoutine(id, `session_report {"content":"private progress","final":false}`), &report, 201)
+			order := []string{parent.bot, s.b.ID}
+			if executorFirst {
+				order[0], order[1] = order[1], order[0]
+			}
+			executor := s.b.ID
+			// When either side converts, only the parent can continue the original delegation.
+			for i, source := range order {
+				convertSource(t, s.d, source)
+				if source == parent.bot {
+					parent.bot = "coordinator"
+				} else {
+					executor = "coordinator"
+				}
+				if got := outsider.call("session_send", map[string]any{"id": child.ID, "message": "intrude"}); !strings.HasPrefix(got, "spawn error") {
+					t.Fatalf("outsider: %s", got)
+				}
+				parent.operate("session_send", map[string]any{"id": child.ID, "message": crossMarkerCall})
+				rows := waitResults(t, s.conn, parent.id, i+2)
+				if got := resultBody(t, rows[i+1].content)["answer"]; got != "tool: from-b" {
+					t.Fatalf("executor: %v", got)
+				}
+				// Then the child follows its parent scope, never the executor's private Project.
+				q := sqlc.New(s.conn)
+				a, err := q.GetSession(t.Context(), parent.id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				b, err := q.GetSession(t.Context(), id)
+				if err != nil || b.ProjectID != a.ProjectID || b.BotID != executor {
+					t.Fatalf("scope: %v %v %v", a.ProjectID, b.ProjectID, err)
+				}
+				children, err := q.ListChannelChildren(t.Context(), sqlc.ListChannelChildrenParams{BotID: a.BotID, ParentID: b.ParentID})
+				if err != nil || len(children) != 0 {
+					t.Fatalf("channel exposed cross-Bot child: %d %v", len(children), err)
+				}
+				if executor == "coordinator" {
+					private, err := q.ConvertedProject(t.Context(), s.b.ID)
+					if err != nil {
+						t.Fatal(err)
+					}
+					writeFile(t, filepath.Join(s.dir, "memory", "agents", "project-"+private.ID, "MEMORY.md"), "executor-private-marker")
+					key := (botSession{bots: s, bot: executor, id: id}).send(`memory_read {"scope":"project","path":"MEMORY.md"}`)
+					if state := waitSettled(t, s.conn, key); !strings.HasPrefix(state, "done/") || strings.Contains(state, "executor-private-marker") {
+						t.Fatalf("delegation read executor Project memory: %s", state)
+					}
+				}
+				var run api.AutomationRun
+				s.d.must(t, "POST", "/api/bots/"+executor+"/automations/"+routine.ID+"/run", nil, &run, 202)
+				if run.SessionID != id || !strings.Contains(waitSettled(t, s.conn, run.ID), "tool: from-b") {
+					t.Fatalf("bound executor: %+v", run)
+				}
+				if executor == "coordinator" {
+					s.d.must(t, "POST", "/api/bots/"+executor+"/automations/"+report.ID+"/run", nil, &run, 202)
+					state := waitSettled(t, s.conn, run.ID)
+					if _, err := q.GetSubmission(t.Context(), "report:automation:"+run.ID); !errors.Is(err, sql.ErrNoRows) {
+						t.Fatalf("delegated report escaped to Main: %s %v", state, err)
+					}
+				}
+				waitQuiet(t, s.conn)
+			}
+		})
+	}
+}
+
+func TestUserRecoversConflictingConversion(t *testing.T) {
+	t.Parallel()
+	// Given a persisted request whose native owner points at missing history.
+	dir := t.TempDir()
+	d := startDex(t, dir, "")
+	d.setModel(t, "echo")
+	src := d.createCoder(t)
+	var p bot.ConversionPreview
+	d.must(t, "GET", "/api/bots/"+src.ID+"/conversion", nil, &p)
+	d.stop()
+	conn := controlWriteDB(t, dir)
+	raw, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := uuid.NewV7().String()
+	if _, err := conn.ExecContext(t.Context(), `INSERT INTO conversation_owners VALUES (9000000,?,0)`, src.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(t.Context(), `INSERT INTO project_conversions(request_id,source_id,preview_digest,current_preview,project_id,project_name,created_at) VALUES(?,?,?,?,?,?,0)`, request, src.ID, p.Digest, string(raw), uuid.NewV7().String(), p.ProjectName); err != nil {
+		t.Fatal(err)
+	}
+	// When the worker sees the conflict on startup, the other Bot remains usable.
+	d = startDex(t, dir, "")
+	id := d.newSessionWithMessage(t, "still here")
+	d.watch(t, id).until(t, "unrelated reply", answeredWith("echo: still here"))
+	eventually(t, "conflicting conversion released", func() (bool, any) {
+		var r api.ConversionReceipt
+		d.must(t, "GET", "/api/project-conversions/"+request, nil, &r)
+		return r.Phase == "expired", r.Phase
+	})
+	// Then a new preview and confirmation work once the synthetic fault is removed.
+	if _, err := conn.ExecContext(t.Context(), "DELETE FROM conversation_owners WHERE conversation_id=9000000"); err != nil {
+		t.Fatal(err)
+	}
+	convertSource(t, d, src.ID)
+}
+
+func TestUserTelegramSendAcrossConfirmation(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"lost", "receipt", "limited"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			// Given a send that reached Telegram before confirmation.
+			tg := newFakeTelegram(t)
+			cfg := app.Config{DataDir: t.TempDir(), TelegramAPIURL: tg.srv.URL, Version: "test"}
+			d := startDexWith(t, cfg)
+			d.setModel(t, "echo")
+			src := d.createCoder(t)
+			path := d.channel(t, src.ID, "telegram")
+			d.must(t, "PUT", path+"/telegram", map[string]any{"token": fakeToken, "allowedUsers": []int64{42}}, nil)
+			tg.message(1, 42, 42, "route")
+			waitTaskChannelText(t, tg, "echo: route")
+			conn := controlWriteDB(t, cfg.DataDir)
+			var main sessionListItem
+			d.must(t, "GET", "/api/bots/"+src.ID+"/sessions/main", nil, &main)
+			entered, gate := make(chan struct{}), make(chan struct{})
+			release := sync.OnceFunc(func() { close(gate) })
+			defer release()
+			f := platformFailure{Entered: entered, Gate: gate}
+			switch kind {
+			case "lost":
+				f.Disconnect = true
+			case "limited":
+				f.Code = 429
+				f.Retry = 1
+			case "receipt":
+				if _, err := conn.ExecContext(t.Context(), `CREATE TRIGGER lose_receipt BEFORE UPDATE OF status ON outbox_messages WHEN NEW.id='window' AND NEW.status='sent' BEGIN SELECT RAISE(ABORT,'receipt interrupted'); END`); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tg.mu.Lock()
+			tg.failures["sendRichMessage"] = []platformFailure{f}
+			tg.mu.Unlock()
+			enqueueChannelNotice(t, conn, main.ID, "telegram:42", "window", "window-probe")
+			select {
+			case <-entered:
+			case <-time.After(15 * time.Second):
+				t.Fatal("no send")
+			}
+			// When conversion overlaps the remote effect, recovery must keep an uncertain part fenced.
+			convertSource(t, d, src.ID)
+			release()
+			if kind == "receipt" {
+				waitTaskChannelText(t, tg, "window-probe")
+			} else {
+				eventually(t, "delivery decision", func() (bool, any) {
+					n := count(t, conn, "SELECT count(*) FROM outbox_messages WHERE id='window' AND (status='failed' OR attempts>0)")
+					return n == 1, n
+				})
+			}
+			d.stop()
+			if _, err := conn.ExecContext(t.Context(), "DROP TRIGGER IF EXISTS lose_receipt; UPDATE outbox_messages SET retry_at=1 WHERE id='window' AND status='pending'"); err != nil {
+				t.Fatal(err)
+			}
+			startDexWith(t, cfg)
+			// Then only a definitive refusal permits a retry.
+			if kind == "limited" {
+				waitTaskChannelText(t, tg, "window-probe")
+			} else if count(t, conn, "SELECT count(*) FROM outbox_messages WHERE id='window' AND status='failed'") != 1 {
+				t.Fatal("uncertain send replayable after recovery")
+			}
+			tg.message(2, 42, 42, "barrier")
+			waitTaskChannelText(t, tg, "echo: barrier")
+			tg.mu.Lock()
+			defer tg.mu.Unlock()
+			n := 0
+			for _, r := range tg.requests {
+				if r.Method == "sendRichMessage" && strings.Contains(r.RichHTML, "window-probe") {
+					n++
+				}
+			}
+			want := 1
+			if kind == "limited" {
+				want = 2
+			}
+			if n != want {
+				t.Fatalf("attempts=%d want %d", n, want)
+			}
+		})
 	}
 }

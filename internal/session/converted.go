@@ -12,7 +12,7 @@ import (
 // Converted Sessions keep a private profile even when the Project executes
 // under the shared Coordinator.
 func executionProfile(ctx context.Context, q *sqlc.Queries, c sqlc.Session, bot sqlc.Bot) (sqlc.Bot, error) {
-	if c.BotID != "coordinator" || !c.ProjectID.Valid {
+	if c.BotID != "coordinator" {
 		return bot, nil
 	}
 	binding, err := q.SessionStorage(ctx, c.ID)
@@ -77,7 +77,7 @@ func (s *Service) UploadStorage(ctx context.Context, id string, sessionID int64)
 	if err != nil {
 		return "", err
 	}
-	if id != "coordinator" || !c.ProjectID.Valid {
+	if id != "coordinator" {
 		return id, nil
 	}
 	b, err := s.q.SessionStorage(ctx, c.ID)

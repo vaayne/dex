@@ -245,6 +245,8 @@ type ConversionInput struct {
 
 type ConversionSend struct {
 	MessageID string `json:"message_id"`
+	SourceID  string `json:"source_id"`
+	Protected int64  `json:"protected"`
 }
 
 type ConvertedTask struct {
@@ -403,6 +405,11 @@ type ExecTask struct {
 	AbortRequested int64  `json:"abort_requested"`
 	Background     int64  `json:"background"`
 	Record         string `json:"record"`
+}
+
+type ExecutionDomain struct {
+	ID        string         `json:"id"`
+	ProjectID sql.NullString `json:"project_id"`
 }
 
 type ExecutionProfile struct {

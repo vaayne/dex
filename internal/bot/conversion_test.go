@@ -268,7 +268,14 @@ func TestConvertedProjectBoundaries(t *testing.T) {
 	if err = s.ResumeConversions(ctx); !errors.Is(err, bot.ErrProjectConflict) {
 		t.Fatalf("cross-project edges: %v", err)
 	}
+	if got, err := s.Conversion(ctx, job.RequestID); err != nil || got.Phase != "expired" {
+		t.Fatalf("conflict receipt %s: %v", got.Phase, err)
+	}
 	exec(`UPDATE exec_conversations SET record='{"id":102}' WHERE id=102`)
+	job, err = s.ConfirmConversion(ctx, b.ID, uuid.NewV7().String(), p.Digest)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := s.ResumeConversions(ctx); err != nil {
 		t.Fatal(err)
 	}

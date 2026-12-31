@@ -30,14 +30,38 @@ func (s *Service) RunConversions(ctx context.Context) {
 	}
 }
 
+// RecoverConversions restores committed ownership before scheduling starts.
+// Uncommitted requests can drain in the worker without blocking unrelated Bots.
+func (s *Service) RecoverConversions(ctx context.Context) error {
+	return s.resumeConversions(ctx, true)
+}
+
 func (s *Service) ResumeConversions(ctx context.Context) error {
+	return s.resumeConversions(ctx, false)
+}
+
+func (s *Service) resumeConversions(ctx context.Context, committedOnly bool) error {
 	jobs, err := s.q.PendingConversions(ctx)
 	if err != nil {
 		return err
 	}
 	var result error
 	for _, job := range jobs {
+		if committedOnly && job.Phase != "releasing" {
+			continue
+		}
 		if err := s.convert(ctx, job); err != nil {
+			if job.Phase == "draining" && errors.Is(err, ErrProjectConflict) {
+				// The transfer rolled back. Retire only the still-draining request,
+				// never a committed release or a cancellation that won the race.
+				_, stopErr := s.q.StopConversion(ctx, sqlc.StopConversionParams{Request: job.RequestID, Phase: "expired"})
+				if stopErr == nil && s.WakeConvertedInputs != nil {
+					s.WakeConvertedInputs()
+				}
+				if stopErr != nil && !errors.Is(stopErr, sql.ErrNoRows) {
+					err = errors.Join(err, stopErr)
+				}
+			}
 			result = errors.Join(result, fmt.Errorf("conversion %s: %w", job.RequestID, err))
 		}
 	}
@@ -147,10 +171,13 @@ func (s *Service) convert(ctx context.Context, job sqlc.ProjectConversion) error
 	if err := q.RegisterProjectStorage(ctx, sqlc.RegisterProjectStorageParams{StorageKey: source, ProjectID: row.ID}); err != nil {
 		return err
 	}
-	if err := q.BindConversionSessions(ctx, sqlc.BindConversionSessionsParams{Source: source, Project: row.ID, Main: p.MainSessionID}); err != nil {
+	if err := q.BindDelegatedSessions(ctx, source); err != nil {
 		return err
 	}
-	if err := q.TransferProjectSessions(ctx, sqlc.TransferProjectSessionsParams{Source: sql.NullString{String: source, Valid: true}, Project: project}); err != nil {
+	if err := q.BindConversionSessions(ctx, sqlc.BindConversionSessionsParams{Source: source, Main: p.MainSessionID}); err != nil {
+		return err
+	}
+	if err := q.TransferProjectSessions(ctx, sql.NullString{String: source, Valid: true}); err != nil {
 		return err
 	}
 	if err := q.TransferSessionQuestions(ctx, source); err != nil {

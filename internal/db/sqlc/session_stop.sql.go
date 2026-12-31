@@ -46,7 +46,7 @@ func (q *Queries) GetBotSession(ctx context.Context, arg GetBotSessionParams) (S
 
 const getSessionByExecution = `-- name: GetSessionByExecution :one
 SELECT s.id, s.bot_id, s.channel_key, s.execution_id, s.created_at, s.title, s.model_provider, s.model_id, s.thinking_level, s.abort_pending, s.cwd, s.forked_from, s.parent_id, s.runner_id, s.seen_at, s.project_id FROM sessions s LEFT JOIN session_storage b ON s.id = b.session_id
-WHERE (s.bot_id = ?1 OR (s.bot_id = 'coordinator' AND b.storage_key = ?1 AND b.project_id = s.project_id))
+WHERE (s.bot_id = ?1 OR (s.bot_id = 'coordinator' AND b.storage_key = ?1 AND (SELECT project_id FROM execution_domains WHERE id=b.project_id) IS s.project_id))
 AND s.execution_id = ?2
 `
 

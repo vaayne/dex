@@ -476,6 +476,10 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		return nil, err
 	}
 
+	if err := q.ReleaseOrdinarySends(ctx); err != nil {
+		return nil, err
+	}
+
 	discovery, err := prefs.RegisterStartupProviders(runCtx)
 	if err != nil {
 		return nil, err
@@ -595,7 +599,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	sessions.ConfigureCLIMCP(cliMCP)
 	// All providers, Bot tools, and CLI MCP configuration exist before recovery
 	// can release persisted native work to the shared Harness.
-	if err := botsService.ResumeConversions(ctx); err != nil {
+	if err := botsService.RecoverConversions(ctx); err != nil {
 		return nil, err
 	}
 	if err := sessions.RecoverSessions(ctx); err != nil {

@@ -44,15 +44,31 @@ WHERE id = @main AND bot_id = @source AND channel_key = 'main' AND project_id IS
 -- name: RegisterProjectStorage :exec
 INSERT INTO project_storage (storage_key, project_id) VALUES (?, ?);
 
+-- name: BindDelegatedSessions :exec
+-- Only trees rooted outside the source are still projectless after placement.
+-- Walk upward by primary key, including nested delegations and forks.
+WITH RECURSIVE ancestors(child,id) AS (
+    SELECT id,coalesce(parent_id,forked_from) FROM sessions
+    WHERE sessions.bot_id=@source AND project_id IS NULL
+    UNION
+    SELECT a.child,coalesce(s.parent_id,s.forked_from) FROM ancestors a
+    JOIN sessions s ON s.id=a.id WHERE s.parent_id IS NOT NULL OR s.forked_from IS NOT NULL
+)
+INSERT INTO session_storage(session_id,storage_key,project_id)
+SELECT a.child,@source,'bot:' || s.bot_id FROM ancestors a JOIN sessions s ON s.id=a.id
+WHERE s.parent_id IS NULL AND s.forked_from IS NULL AND s.project_id IS NULL AND s.bot_id<>@source;
+
 -- name: BindConversionSessions :exec
 INSERT INTO session_storage (session_id, storage_key, project_id)
-SELECT id, @source AS storage_key, coalesce(project_id, @project) AS project_id FROM sessions WHERE bot_id = @source OR id = @main;
+SELECT id, @source AS storage_key, project_id FROM sessions WHERE (bot_id = @source OR id = @main) AND project_id IS NOT NULL;
 
 -- name: TransferProjectSessions :exec
-UPDATE sessions SET bot_id = 'coordinator', project_id = coalesce(project_id, @project),
+UPDATE sessions SET bot_id = 'coordinator',
     channel_key = CASE WHEN channel_key LIKE 'chat:%' THEN 'chat:' || @source || ':' || id
         ELSE channel_key END
-WHERE bot_id = @source;
+WHERE bot_id = @source AND EXISTS (
+    SELECT 1 FROM session_storage WHERE session_id=sessions.id AND storage_key=@source
+);
 
 -- name: TransferProjectTasks :exec
 UPDATE tasks SET project_id = coalesce(project_id, @project), assignee_bot_id = 'coordinator'
@@ -61,11 +77,14 @@ WHERE assignee_bot_id = @source;
 -- name: TransferProjectAutomations :exec
 -- Only a binding to a moved Session follows a different Bot into this new
 -- Project. Its executor and all unrelated schedules stay with that Bot.
-UPDATE automations SET project_id = @project
+UPDATE automations SET project_id = CASE WHEN session='session' THEN
+    (SELECT s.project_id FROM sessions s WHERE s.id=automations.target_session_id)
+    ELSE @project END
 WHERE automations.project_id IS NULL AND (automations.bot_id = @source OR
     (session = 'session' AND EXISTS (
-        SELECT 1 FROM sessions s WHERE s.id = automations.target_session_id
-        AND s.bot_id = automations.bot_id AND s.project_id = @project
+        SELECT 1 FROM sessions s LEFT JOIN session_storage b ON b.session_id=s.id
+        WHERE s.id = automations.target_session_id
+        AND coalesce(b.storage_key,s.bot_id) = automations.bot_id AND s.project_id = @project
     )));
 
 -- name: RetireConvertedIdentity :execrows
@@ -75,7 +94,7 @@ AND EXISTS (SELECT 1 FROM project_storage r JOIN projects p ON r.project_id = p.
     JOIN session_storage b ON b.session_id = p.main_session_id AND b.storage_key = r.storage_key
     WHERE r.storage_key = @source AND p.id = @project)
 AND NOT EXISTS (SELECT 1 FROM session_storage b JOIN sessions s ON s.id = b.session_id
-    WHERE b.storage_key = @source AND (s.bot_id <> 'coordinator' OR s.project_id IS NOT b.project_id
+    WHERE b.storage_key = @source AND (s.bot_id <> 'coordinator' OR s.project_id IS NOT (SELECT project_id FROM execution_domains WHERE id=b.project_id)
         OR (s.execution_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM conversation_profiles e WHERE e.conversation_id = s.execution_id AND e.storage_key = @source AND e.project_id = b.project_id))));
 
 -- name: FinishConversion :exec
@@ -83,7 +102,7 @@ UPDATE project_conversions SET phase = 'releasing', current_preview = @preview, 
 WHERE request_id = @request;
 
 -- name: SessionStorage :one
-SELECT b.* FROM session_storage b JOIN sessions s ON s.id = b.session_id AND s.project_id = b.project_id
+SELECT b.* FROM session_storage b JOIN sessions s ON s.id = b.session_id AND s.project_id IS (SELECT project_id FROM execution_domains WHERE id=b.project_id)
 WHERE s.id = @session AND s.bot_id = 'coordinator';
 
 -- name: ExecutionProfileExists :one
@@ -97,7 +116,7 @@ SELECT e.* FROM execution_profiles e JOIN project_storage p ON p.storage_key=e.i
 SELECT CAST(coalesce(h.runtime_key, b.storage_key, s.bot_id) AS TEXT) AS storage_key
 FROM sessions s LEFT JOIN session_storage b ON b.session_id=s.id
 LEFT JOIN project_runtimes h ON h.storage_key=b.storage_key AND h.project_id=b.project_id
-WHERE s.id=@session AND s.bot_id='coordinator' AND (b.session_id IS NULL OR b.project_id=s.project_id)
+WHERE s.id=@session AND s.bot_id='coordinator' AND (b.session_id IS NULL OR (SELECT project_id FROM execution_domains WHERE id=b.project_id) IS s.project_id)
 AND (b.storage_key IS NULL OR h.runtime_key IS NOT NULL OR EXISTS (SELECT 1 FROM project_storage r WHERE r.storage_key=b.storage_key AND r.project_id=b.project_id))
 AND NOT EXISTS (SELECT 1 FROM project_conversions j WHERE j.source_id=b.storage_key AND j.phase='releasing');
 
@@ -132,7 +151,7 @@ SELECT CAST(coalesce((SELECT storage_key FROM project_runtimes WHERE runtime_key
 
 -- name: CreateProjectRuntimes :exec
 INSERT INTO project_runtimes(runtime_key,storage_key,project_id)
-SELECT lower(hex(randomblob(16))), @source, p.id FROM projects p
+SELECT lower(hex(randomblob(16))), @source, p.id FROM execution_domains p
 WHERE p.id <> @project AND (EXISTS (SELECT 1 FROM session_storage b WHERE b.storage_key = @source AND b.project_id = p.id)
  OR EXISTS (SELECT 1 FROM converted_tasks t WHERE t.storage_key = @source AND t.project_id = p.id)
  OR EXISTS (SELECT 1 FROM automations a WHERE a.bot_id = @source AND a.project_id = p.id));
@@ -179,7 +198,7 @@ SELECT CAST(coalesce(h.runtime_key,p.storage_key,o.bot_id) AS TEXT)
  LEFT JOIN session_storage b ON b.session_id=s.id
  WHERE o.conversation_id=? AND o.bot_id='coordinator'
  AND (s.id IS NULL OR (s.bot_id=o.bot_id AND b.storage_key IS p.storage_key AND b.project_id IS p.project_id
- AND (b.project_id IS NULL OR b.project_id=s.project_id)))
+ AND (b.project_id IS NULL OR (SELECT project_id FROM execution_domains WHERE id=b.project_id) IS s.project_id)))
  AND (p.storage_key IS NULL OR h.runtime_key IS NOT NULL OR EXISTS (SELECT 1 FROM project_storage r WHERE r.storage_key=p.storage_key AND r.project_id=p.project_id))
  AND NOT EXISTS (SELECT 1 FROM project_conversions j WHERE j.source_id=p.storage_key AND j.phase='releasing');
 
@@ -190,7 +209,7 @@ VALUES (?,'coordinator',?);
 -- name: NewConversationDomain :one
 SELECT b.storage_key,b.project_id FROM sessions s
 LEFT JOIN session_storage b ON b.session_id=s.id
-WHERE s.id=? AND s.bot_id='coordinator' AND (b.session_id IS NULL OR b.project_id=s.project_id);
+WHERE s.id=? AND s.bot_id='coordinator' AND (b.session_id IS NULL OR (SELECT project_id FROM execution_domains WHERE id=b.project_id) IS s.project_id);
 
 -- name: ForkConversationDomain :one
 SELECT b.storage_key,b.project_id FROM conversation_owners o
@@ -199,13 +218,13 @@ WHERE o.conversation_id=? AND o.bot_id='coordinator';
 
 -- name: MoveConversionDescendants :exec
 WITH RECURSIVE tree(id) AS (
-    SELECT id FROM sessions WHERE bot_id = @source AND project_id IS NULL
+    SELECT sessions.id FROM sessions WHERE sessions.bot_id = @source AND sessions.project_id IS NULL AND sessions.parent_id IS NULL AND sessions.forked_from IS NULL
     UNION
     SELECT s.id FROM tree t CROSS JOIN sessions s INDEXED BY sessions_parent ON t.id=s.parent_id WHERE s.project_id IS NULL
     UNION SELECT s.id FROM tree t CROSS JOIN sessions s INDEXED BY sessions_fork_source ON t.id=s.forked_from
     WHERE s.project_id IS NULL
 )
-UPDATE sessions SET project_id = @project WHERE sessions.bot_id <> @source AND sessions.id IN (SELECT id FROM tree);
+UPDATE sessions SET project_id = @project WHERE sessions.channel_key <> 'main' AND sessions.id IN (SELECT id FROM tree);
 
 -- name: TransferSessionQuestions :exec
 UPDATE questions SET bot_id='coordinator' WHERE bot_id=@source AND session_id IN

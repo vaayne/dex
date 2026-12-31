@@ -51,17 +51,16 @@ func (q *Queries) BindConversationProfile(ctx context.Context, arg BindConversat
 
 const bindConversionSessions = `-- name: BindConversionSessions :exec
 INSERT INTO session_storage (session_id, storage_key, project_id)
-SELECT id, ?1 AS storage_key, coalesce(project_id, ?2) AS project_id FROM sessions WHERE bot_id = ?1 OR id = ?3
+SELECT id, ?1 AS storage_key, project_id FROM sessions WHERE (bot_id = ?1 OR id = ?2) AND project_id IS NOT NULL
 `
 
 type BindConversionSessionsParams struct {
-	Source  string `json:"source"`
-	Project string `json:"project"`
-	Main    int64  `json:"main"`
+	Source string `json:"source"`
+	Main   int64  `json:"main"`
 }
 
 func (q *Queries) BindConversionSessions(ctx context.Context, arg BindConversionSessionsParams) error {
-	_, err := q.db.ExecContext(ctx, bindConversionSessions, arg.Source, arg.Project, arg.Main)
+	_, err := q.db.ExecContext(ctx, bindConversionSessions, arg.Source, arg.Main)
 	return err
 }
 
@@ -110,6 +109,26 @@ type BindCreatedTaskParams struct {
 
 func (q *Queries) BindCreatedTask(ctx context.Context, arg BindCreatedTaskParams) error {
 	_, err := q.db.ExecContext(ctx, bindCreatedTask, arg.TaskID, arg.StorageKey, arg.ProjectID)
+	return err
+}
+
+const bindDelegatedSessions = `-- name: BindDelegatedSessions :exec
+WITH RECURSIVE ancestors(child,id) AS (
+    SELECT id,coalesce(parent_id,forked_from) FROM sessions
+    WHERE sessions.bot_id=?1 AND project_id IS NULL
+    UNION
+    SELECT a.child,coalesce(s.parent_id,s.forked_from) FROM ancestors a
+    JOIN sessions s ON s.id=a.id WHERE s.parent_id IS NOT NULL OR s.forked_from IS NOT NULL
+)
+INSERT INTO session_storage(session_id,storage_key,project_id)
+SELECT a.child,?1,'bot:' || s.bot_id FROM ancestors a JOIN sessions s ON s.id=a.id
+WHERE s.parent_id IS NULL AND s.forked_from IS NULL AND s.project_id IS NULL AND s.bot_id<>?1
+`
+
+// Only trees rooted outside the source are still projectless after placement.
+// Walk upward by primary key, including nested delegations and forks.
+func (q *Queries) BindDelegatedSessions(ctx context.Context, source string) error {
+	_, err := q.db.ExecContext(ctx, bindDelegatedSessions, source)
 	return err
 }
 
@@ -201,7 +220,7 @@ SELECT CAST(coalesce(h.runtime_key,p.storage_key,o.bot_id) AS TEXT)
  LEFT JOIN session_storage b ON b.session_id=s.id
  WHERE o.conversation_id=? AND o.bot_id='coordinator'
  AND (s.id IS NULL OR (s.bot_id=o.bot_id AND b.storage_key IS p.storage_key AND b.project_id IS p.project_id
- AND (b.project_id IS NULL OR b.project_id=s.project_id)))
+ AND (b.project_id IS NULL OR (SELECT project_id FROM execution_domains WHERE id=b.project_id) IS s.project_id)))
  AND (p.storage_key IS NULL OR h.runtime_key IS NOT NULL OR EXISTS (SELECT 1 FROM project_storage r WHERE r.storage_key=p.storage_key AND r.project_id=p.project_id))
  AND NOT EXISTS (SELECT 1 FROM project_conversions j WHERE j.source_id=p.storage_key AND j.phase='releasing')
 `
@@ -425,7 +444,7 @@ const coordinatorStorage = `-- name: CoordinatorStorage :one
 SELECT CAST(coalesce(h.runtime_key, b.storage_key, s.bot_id) AS TEXT) AS storage_key
 FROM sessions s LEFT JOIN session_storage b ON b.session_id=s.id
 LEFT JOIN project_runtimes h ON h.storage_key=b.storage_key AND h.project_id=b.project_id
-WHERE s.id=?1 AND s.bot_id='coordinator' AND (b.session_id IS NULL OR b.project_id=s.project_id)
+WHERE s.id=?1 AND s.bot_id='coordinator' AND (b.session_id IS NULL OR (SELECT project_id FROM execution_domains WHERE id=b.project_id) IS s.project_id)
 AND (b.storage_key IS NULL OR h.runtime_key IS NOT NULL OR EXISTS (SELECT 1 FROM project_storage r WHERE r.storage_key=b.storage_key AND r.project_id=b.project_id))
 AND NOT EXISTS (SELECT 1 FROM project_conversions j WHERE j.source_id=b.storage_key AND j.phase='releasing')
 `
@@ -439,7 +458,7 @@ func (q *Queries) CoordinatorStorage(ctx context.Context, session int64) (string
 
 const createProjectRuntimes = `-- name: CreateProjectRuntimes :exec
 INSERT INTO project_runtimes(runtime_key,storage_key,project_id)
-SELECT lower(hex(randomblob(16))), ?1, p.id FROM projects p
+SELECT lower(hex(randomblob(16))), ?1, p.id FROM execution_domains p
 WHERE p.id <> ?2 AND (EXISTS (SELECT 1 FROM session_storage b WHERE b.storage_key = ?1 AND b.project_id = p.id)
  OR EXISTS (SELECT 1 FROM converted_tasks t WHERE t.storage_key = ?1 AND t.project_id = p.id)
  OR EXISTS (SELECT 1 FROM automations a WHERE a.bot_id = ?1 AND a.project_id = p.id))
@@ -583,13 +602,13 @@ func (q *Queries) GetProfileSession(ctx context.Context, arg GetProfileSessionPa
 
 const moveConversionDescendants = `-- name: MoveConversionDescendants :exec
 WITH RECURSIVE tree(id) AS (
-    SELECT id FROM sessions WHERE bot_id = ?1 AND project_id IS NULL
+    SELECT sessions.id FROM sessions WHERE sessions.bot_id = ?1 AND sessions.project_id IS NULL AND sessions.parent_id IS NULL AND sessions.forked_from IS NULL
     UNION
     SELECT s.id FROM tree t CROSS JOIN sessions s INDEXED BY sessions_parent ON t.id=s.parent_id WHERE s.project_id IS NULL
     UNION SELECT s.id FROM tree t CROSS JOIN sessions s INDEXED BY sessions_fork_source ON t.id=s.forked_from
     WHERE s.project_id IS NULL
 )
-UPDATE sessions SET project_id = ?2 WHERE sessions.bot_id <> ?1 AND sessions.id IN (SELECT id FROM tree)
+UPDATE sessions SET project_id = ?2 WHERE sessions.channel_key <> 'main' AND sessions.id IN (SELECT id FROM tree)
 `
 
 type MoveConversionDescendantsParams struct {
@@ -605,7 +624,7 @@ func (q *Queries) MoveConversionDescendants(ctx context.Context, arg MoveConvers
 const newConversationDomain = `-- name: NewConversationDomain :one
 SELECT b.storage_key,b.project_id FROM sessions s
 LEFT JOIN session_storage b ON b.session_id=s.id
-WHERE s.id=? AND s.bot_id='coordinator' AND (b.session_id IS NULL OR b.project_id=s.project_id)
+WHERE s.id=? AND s.bot_id='coordinator' AND (b.session_id IS NULL OR (SELECT project_id FROM execution_domains WHERE id=b.project_id) IS s.project_id)
 `
 
 type NewConversationDomainRow struct {
@@ -695,7 +714,7 @@ AND EXISTS (SELECT 1 FROM project_storage r JOIN projects p ON r.project_id = p.
     JOIN session_storage b ON b.session_id = p.main_session_id AND b.storage_key = r.storage_key
     WHERE r.storage_key = ?1 AND p.id = ?2)
 AND NOT EXISTS (SELECT 1 FROM session_storage b JOIN sessions s ON s.id = b.session_id
-    WHERE b.storage_key = ?1 AND (s.bot_id <> 'coordinator' OR s.project_id IS NOT b.project_id
+    WHERE b.storage_key = ?1 AND (s.bot_id <> 'coordinator' OR s.project_id IS NOT (SELECT project_id FROM execution_domains WHERE id=b.project_id)
         OR (s.execution_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM conversation_profiles e WHERE e.conversation_id = s.execution_id AND e.storage_key = ?1 AND e.project_id = b.project_id))))
 `
 
@@ -750,7 +769,7 @@ func (q *Queries) RuntimeStorage(ctx context.Context, key string) (string, error
 }
 
 const sessionStorage = `-- name: SessionStorage :one
-SELECT b.session_id, b.storage_key, b.project_id FROM session_storage b JOIN sessions s ON s.id = b.session_id AND s.project_id = b.project_id
+SELECT b.session_id, b.storage_key, b.project_id FROM session_storage b JOIN sessions s ON s.id = b.session_id AND s.project_id IS (SELECT project_id FROM execution_domains WHERE id=b.project_id)
 WHERE s.id = ?1 AND s.bot_id = 'coordinator'
 `
 
@@ -818,11 +837,14 @@ func (q *Queries) TransferOwners(ctx context.Context, botID string) (int64, erro
 }
 
 const transferProjectAutomations = `-- name: TransferProjectAutomations :exec
-UPDATE automations SET project_id = ?1
+UPDATE automations SET project_id = CASE WHEN session='session' THEN
+    (SELECT s.project_id FROM sessions s WHERE s.id=automations.target_session_id)
+    ELSE ?1 END
 WHERE automations.project_id IS NULL AND (automations.bot_id = ?2 OR
     (session = 'session' AND EXISTS (
-        SELECT 1 FROM sessions s WHERE s.id = automations.target_session_id
-        AND s.bot_id = automations.bot_id AND s.project_id = ?1
+        SELECT 1 FROM sessions s LEFT JOIN session_storage b ON b.session_id=s.id
+        WHERE s.id = automations.target_session_id
+        AND coalesce(b.storage_key,s.bot_id) = automations.bot_id AND s.project_id = ?1
     )))
 `
 
@@ -859,19 +881,16 @@ func (q *Queries) TransferProjectMain(ctx context.Context, arg TransferProjectMa
 }
 
 const transferProjectSessions = `-- name: TransferProjectSessions :exec
-UPDATE sessions SET bot_id = 'coordinator', project_id = coalesce(project_id, ?1),
-    channel_key = CASE WHEN channel_key LIKE 'chat:%' THEN 'chat:' || ?2 || ':' || id
+UPDATE sessions SET bot_id = 'coordinator',
+    channel_key = CASE WHEN channel_key LIKE 'chat:%' THEN 'chat:' || ?1 || ':' || id
         ELSE channel_key END
-WHERE bot_id = ?2
+WHERE bot_id = ?1 AND EXISTS (
+    SELECT 1 FROM session_storage WHERE session_id=sessions.id AND storage_key=?1
+)
 `
 
-type TransferProjectSessionsParams struct {
-	Project sql.NullString `json:"project"`
-	Source  sql.NullString `json:"source"`
-}
-
-func (q *Queries) TransferProjectSessions(ctx context.Context, arg TransferProjectSessionsParams) error {
-	_, err := q.db.ExecContext(ctx, transferProjectSessions, arg.Project, arg.Source)
+func (q *Queries) TransferProjectSessions(ctx context.Context, source sql.NullString) error {
+	_, err := q.db.ExecContext(ctx, transferProjectSessions, source)
 	return err
 }
 

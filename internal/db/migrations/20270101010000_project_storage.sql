@@ -69,8 +69,11 @@ CREATE INDEX conversion_by_source ON project_conversions(source_id,phase);
 CREATE UNIQUE INDEX active_conversion ON project_conversions(source_id) WHERE phase IN ('draining','releasing');
 -- A crash can separate a platform send from the receipt transaction.
 CREATE TABLE conversion_sends (
-    message_id TEXT PRIMARY KEY REFERENCES outbox_messages(id) ON DELETE CASCADE
+    message_id TEXT PRIMARY KEY REFERENCES outbox_messages(id) ON DELETE CASCADE,
+    source_id TEXT NOT NULL,
+    protected INTEGER NOT NULL CHECK(protected IN (0,1))
 ) STRICT;
+CREATE INDEX conversion_sends_source ON conversion_sends(source_id);
 
 -- +goose StatementBegin
 CREATE TRIGGER settle_conversion_send AFTER UPDATE OF status, attempts, rendered_message ON outbox_messages
@@ -125,20 +128,46 @@ BEGIN
 END;
 -- +goose StatementEnd
 
+-- A delegated tree belongs to its root, even if the executor converts first.
+-- A projectless root has a temporary domain. When the root converts, only
+-- its binding keys change. The runtime and its grant snapshot stay intact.
+CREATE TABLE execution_domains (
+    id TEXT PRIMARY KEY,
+    project_id TEXT UNIQUE REFERENCES projects(id),
+    CHECK (CASE WHEN project_id IS NULL THEN id GLOB 'bot:?*' ELSE id=project_id END)
+) STRICT;
+INSERT INTO execution_domains SELECT id,id FROM projects;
+
+-- +goose StatementBegin
+CREATE TRIGGER register_execution_domain AFTER INSERT ON projects BEGIN
+    UPDATE execution_domains SET id=NEW.id, project_id=NEW.id
+    WHERE id='bot:' || (SELECT source_id FROM project_conversions WHERE project_id=NEW.id AND phase='draining');
+    INSERT INTO execution_domains VALUES(NEW.id,NEW.id) ON CONFLICT(id) DO NOTHING;
+END;
+-- +goose StatementEnd
+
 CREATE TABLE session_storage (
     session_id INTEGER PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
     storage_key TEXT NOT NULL REFERENCES execution_profiles(id),
-    project_id TEXT NOT NULL REFERENCES projects(id)
+    project_id TEXT NOT NULL REFERENCES execution_domains(id) ON UPDATE CASCADE
 ) STRICT;
 
 -- +goose StatementBegin
+CREATE TRIGGER register_delegation_domain BEFORE INSERT ON session_storage
+WHEN NEW.project_id GLOB 'bot:?*'
+BEGIN
+    INSERT INTO execution_domains(id) VALUES(NEW.project_id) ON CONFLICT(id) DO NOTHING;
+END;
+-- +goose StatementEnd
+
+-- +goose StatementBegin
 CREATE TRIGGER inherit_session_storage AFTER INSERT ON sessions
-WHEN NEW.bot_id = 'coordinator' AND NEW.project_id IS NOT NULL
+WHEN NEW.bot_id = 'coordinator'
 AND (NEW.parent_id IS NOT NULL OR NEW.forked_from IS NOT NULL)
 BEGIN
     INSERT INTO session_storage(session_id, storage_key, project_id)
-    SELECT NEW.id, b.storage_key, b.project_id FROM session_storage b
-    WHERE b.session_id = coalesce(NEW.forked_from, NEW.parent_id) AND b.project_id = NEW.project_id;
+    SELECT NEW.id, b.storage_key, b.project_id FROM session_storage b JOIN execution_domains d ON d.id=b.project_id
+    WHERE b.session_id = coalesce(NEW.forked_from, NEW.parent_id) AND d.project_id IS NEW.project_id;
 END;
 -- +goose StatementEnd
 
@@ -147,16 +176,20 @@ CREATE INDEX session_storage_by_source ON session_storage(storage_key,project_id
 CREATE TABLE conversation_profiles (
     conversation_id INTEGER PRIMARY KEY REFERENCES conversation_owners(conversation_id) ON DELETE CASCADE,
     storage_key TEXT NOT NULL REFERENCES execution_profiles(id),
-    project_id TEXT NOT NULL REFERENCES projects(id)
+    project_id TEXT NOT NULL REFERENCES execution_domains(id) ON UPDATE CASCADE
 ) STRICT;
 CREATE INDEX conversation_profiles_by_source ON conversation_profiles(storage_key,project_id);
 
 CREATE TABLE project_runtimes (
     runtime_key TEXT PRIMARY KEY,
     storage_key TEXT NOT NULL REFERENCES execution_profiles(id),
-    project_id TEXT NOT NULL REFERENCES projects(id),
+    project_id TEXT NOT NULL REFERENCES execution_domains(id) ON UPDATE CASCADE,
     UNIQUE(storage_key, project_id)
 ) STRICT;
+
+CREATE INDEX session_storage_domain ON session_storage(project_id);
+CREATE INDEX conversation_profiles_domain ON conversation_profiles(project_id);
+CREATE INDEX project_runtimes_domain ON project_runtimes(project_id);
 
 -- Only store references. A deleted credential or declaration loses its binding.
 CREATE TABLE runtime_tool_models (
@@ -318,6 +351,7 @@ DROP TABLE conversion_sends;
 DROP TRIGGER release_converted_task;
 DROP TABLE converted_tasks;
 DROP TRIGGER inherit_session_storage;
+DROP TRIGGER register_delegation_domain;
 DROP TABLE conversation_profiles;
 DROP TABLE session_storage;
 DROP TRIGGER snapshot_runtime_plugins;
@@ -328,6 +362,8 @@ DROP TABLE runtime_vault;
 DROP TABLE runtime_tool_models;
 DROP TABLE runtime_mcp;
 DROP TABLE project_runtimes;
+DROP TRIGGER register_execution_domain;
+DROP TABLE execution_domains;
 DROP TRIGGER require_session_identity;
 DROP TRIGGER switch_converted_channel;
 DROP VIEW bot_channel_addresses;

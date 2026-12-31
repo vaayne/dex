@@ -67,21 +67,26 @@ func (q *Queries) CancelPendingQuestionOutboxBySource(ctx context.Context, sourc
 	return err
 }
 
-const claimConversionSend = `-- name: ClaimConversionSend :execrows
-INSERT INTO conversion_sends(message_id)
-SELECT o.id FROM outbox_messages o JOIN channels c ON c.id=o.channel_id
+const claimConversionSend = `-- name: ClaimConversionSend :one
+INSERT INTO conversion_sends(message_id,source_id,protected)
+SELECT o.id,coalesce(b.storage_key,s.bot_id),EXISTS (
+    SELECT 1 FROM project_conversions j WHERE j.source_id=coalesce(b.storage_key,s.bot_id)
+    AND j.phase IN ('draining','releasing','complete'))
+FROM outbox_messages o JOIN channels c ON c.id=o.channel_id
 JOIN sessions s ON s.id=c.target_session_id
 LEFT JOIN session_storage b ON b.session_id=s.id AND b.project_id=s.project_id
-JOIN project_conversions j ON j.source_id=coalesce(b.storage_key,s.bot_id)
-WHERE o.id=? AND o.status='pending' AND j.phase IN ('draining','releasing','complete')
+WHERE o.id=? AND o.status='pending' AND coalesce(b.storage_key,s.bot_id) NOT IN ('default','coordinator')
+ON CONFLICT(message_id) DO NOTHING
+RETURNING protected
 `
 
+// Record the source before the first network byte. Confirmation promotes
+// outstanding attempts under the same SQLite writer as the conversion.
 func (q *Queries) ClaimConversionSend(ctx context.Context, id string) (int64, error) {
-	result, err := q.db.ExecContext(ctx, claimConversionSend, id)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+	row := q.db.QueryRowContext(ctx, claimConversionSend, id)
+	var protected int64
+	err := row.Scan(&protected)
+	return protected, err
 }
 
 const countOutboxFileSnapshots = `-- name: CountOutboxFileSnapshots :one
@@ -130,7 +135,7 @@ func (q *Queries) FailOutboxMessage(ctx context.Context, arg FailOutboxMessagePa
 
 const failUnconfirmedConversionSends = `-- name: FailUnconfirmedConversionSends :exec
 UPDATE outbox_messages SET status='failed', error='Delivery outcome unknown after interruption',retry_at=0
-WHERE status='pending' AND id IN (SELECT message_id FROM conversion_sends)
+WHERE status='pending' AND id IN (SELECT message_id FROM conversion_sends WHERE protected=1)
 `
 
 func (q *Queries) FailUnconfirmedConversionSends(ctx context.Context) error {
@@ -571,6 +576,15 @@ func (q *Queries) MarkOutboxSent(ctx context.Context, arg MarkOutboxSentParams) 
 	return err
 }
 
+const protectConversionSends = `-- name: ProtectConversionSends :exec
+UPDATE conversion_sends SET protected=1 WHERE source_id=?
+`
+
+func (q *Queries) ProtectConversionSends(ctx context.Context, sourceID string) error {
+	_, err := q.db.ExecContext(ctx, protectConversionSends, sourceID)
+	return err
+}
+
 const recordLateOutboxReceipt = `-- name: RecordLateOutboxReceipt :execrows
 UPDATE outbox_messages
 SET remote_ids = json_insert(remote_ids, '$[#]', json_object('id', CAST(?1 AS TEXT), 'kind', CAST(?2 AS TEXT)))
@@ -592,19 +606,53 @@ func (q *Queries) RecordLateOutboxReceipt(ctx context.Context, arg RecordLateOut
 	return result.RowsAffected()
 }
 
+const releaseOrdinarySend = `-- name: ReleaseOrdinarySend :exec
+DELETE FROM conversion_sends WHERE message_id=? AND protected=0
+`
+
+func (q *Queries) ReleaseOrdinarySend(ctx context.Context, messageID string) error {
+	_, err := q.db.ExecContext(ctx, releaseOrdinarySend, messageID)
+	return err
+}
+
+const releaseOrdinarySends = `-- name: ReleaseOrdinarySends :exec
+DELETE FROM conversion_sends WHERE protected=0
+`
+
+func (q *Queries) ReleaseOrdinarySends(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, releaseOrdinarySends)
+	return err
+}
+
 const setOutboxError = `-- name: SetOutboxError :exec
-UPDATE outbox_messages SET retry_at = ?1, error = ?2, attempts = attempts + 1
-WHERE id = ?3 AND status = 'pending'
+WITH decision(stop) AS MATERIALIZED (
+ SELECT CAST(?1 AS INTEGER) AND EXISTS (
+    SELECT 1 FROM conversion_sends WHERE message_id=?2 AND protected=1)
+)
+UPDATE outbox_messages SET
+    status=CASE WHEN (SELECT stop FROM decision) THEN 'failed' ELSE 'pending' END,
+    retry_at=CASE WHEN (SELECT stop FROM decision) THEN 0 ELSE CAST(?3 AS INTEGER) END,
+    error=CASE WHEN (SELECT stop FROM decision) THEN 'Delivery outcome unknown' ELSE CAST(?4 AS TEXT) END,
+    attempts=attempts+1
+WHERE id=?2 AND status='pending'
 `
 
 type SetOutboxErrorParams struct {
-	RetryAt int64  `json:"retry_at"`
-	Reason  string `json:"reason"`
-	ID      string `json:"id"`
+	Uncertain int64  `json:"uncertain"`
+	ID        string `json:"id"`
+	RetryAt   int64  `json:"retry_at"`
+	Reason    string `json:"reason"`
 }
 
+// A confirmation can arrive while the platform is processing the request.
+// Decide whether to retry and clear the claim in one writer statement.
 func (q *Queries) SetOutboxError(ctx context.Context, arg SetOutboxErrorParams) error {
-	_, err := q.db.ExecContext(ctx, setOutboxError, arg.RetryAt, arg.Reason, arg.ID)
+	_, err := q.db.ExecContext(ctx, setOutboxError,
+		arg.Uncertain,
+		arg.ID,
+		arg.RetryAt,
+		arg.Reason,
+	)
 	return err
 }
 
