@@ -45,7 +45,9 @@ func (q *Queries) GetBotSession(ctx context.Context, arg GetBotSessionParams) (S
 }
 
 const getSessionByExecution = `-- name: GetSessionByExecution :one
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, project_id FROM sessions WHERE bot_id = ? AND execution_id = ?
+SELECT s.id, s.bot_id, s.channel_key, s.execution_id, s.created_at, s.title, s.model_provider, s.model_id, s.thinking_level, s.abort_pending, s.cwd, s.forked_from, s.parent_id, s.runner_id, s.seen_at, s.project_id FROM sessions s LEFT JOIN session_storage b ON s.id = b.session_id
+WHERE (s.bot_id = ?1 OR (s.bot_id = 'coordinator' AND b.storage_key = ?1 AND b.project_id = s.project_id))
+AND s.execution_id = ?2
 `
 
 type GetSessionByExecutionParams struct {
@@ -82,7 +84,11 @@ SELECT EXISTS (
     SELECT 1 FROM sessions s
     LEFT JOIN exec_conversations c ON c.id = s.execution_id
     LEFT JOIN exec_record_ids r ON r.id = c.id
-    WHERE s.execution_id IS NOT NULL AND r.bot_id IS NOT s.bot_id
+    LEFT JOIN session_storage b ON b.session_id = s.id
+    LEFT JOIN project_runtimes h ON h.storage_key = b.storage_key AND h.project_id = b.project_id
+    LEFT JOIN scoped_record_ids v ON v.id = c.id
+    WHERE (b.session_id IS NOT NULL AND (s.bot_id <> 'coordinator' OR b.project_id IS NOT s.project_id))
+       OR (s.execution_id IS NOT NULL AND (v.bot_id IS NOT coalesce(h.runtime_key, b.storage_key, s.bot_id) OR r.bot_id IS NOT coalesce(b.storage_key, s.bot_id) OR r.record_type <> 'conversation'))
 )
 `
 

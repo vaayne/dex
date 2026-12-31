@@ -30,8 +30,10 @@ const CurrentSqliteSchemaVersion = 4
 
 type Options struct {
 	// BotID selects the Bot in a control database migrated by Dex.
-	BotID    string
-	ReadOnly bool
+	BotID string
+	// RuntimeKey selects a Project partition of the physical Bot storage in Dex.
+	RuntimeKey string
+	ReadOnly   bool
 	// Publish runs before committing one validated batch to an in-memory index.
 	// A journal uses it to publish durable data before readers can see it.
 	Publish func(durable.Seq, []durable.StorageWrite) error
@@ -42,6 +44,7 @@ type Storage struct {
 	readDB   *sql.DB
 	mu       sync.Mutex
 	botID    string
+	physical string
 	closed   bool
 	readOnly bool
 	publish  func(durable.Seq, []durable.StorageWrite) error
@@ -58,6 +61,9 @@ func Open(ctx context.Context, path string, options Options) (*Storage, error) {
 		return nil, err
 	}
 	store := &Storage{botID: options.BotID, db: db, readDB: db, readOnly: options.ReadOnly, publish: options.Publish}
+	if options.RuntimeKey != "" {
+		store.physical, store.botID = options.BotID, options.RuntimeKey
+	}
 	if options.ReadOnly || options.BotID != "" {
 		var version int
 		err = db.QueryRowContext(ctx, "SELECT version FROM durable_schema WHERE singleton=1").Scan(&version)
@@ -189,4 +195,11 @@ func openReadDatabase(path string) (*sql.DB, error) {
 	db.SetMaxOpenConns(4)
 	db.SetMaxIdleConns(4)
 	return db, nil
+}
+
+func (s *Storage) recordTable() string {
+	if s.physical != "" {
+		return "scoped_record_ids"
+	}
+	return "exec_record_ids"
 }

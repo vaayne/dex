@@ -213,7 +213,11 @@ func warnSlow(ref Ref, stage string, attrs ...any) *time.Timer {
 // mutation. Only a whole-Session Stop can open during maintenance: it also
 // fences recovery so Resume cannot race the abort.
 func (a *Bots) acquireConversation(ctx context.Context, ref Ref, wholeSessionStop bool) (harness.Conversation, func(), error) {
-	var err error
+	key, err := a.executionKey(ctx, ref)
+	if err != nil {
+		return nil, nil, err
+	}
+	ref.BotID = key
 	if wholeSessionStop {
 		err = a.beginSessionStop(ref)
 	} else {
@@ -254,6 +258,25 @@ type RecoveryWithdrawal struct {
 }
 
 func (a *Bots) Recover(ctx context.Context, refs []Ref, withdrawals ...RecoveryWithdrawal) error {
+	refs = slices.Clone(refs)
+	withdrawals = slices.Clone(withdrawals)
+	resolve := func(ref *Ref) error {
+		key, err := a.executionKey(ctx, *ref)
+		if err == nil {
+			ref.BotID = key
+		}
+		return err
+	}
+	for i := range refs {
+		if err := resolve(&refs[i]); err != nil {
+			return err
+		}
+	}
+	for i := range withdrawals {
+		if err := resolve(&withdrawals[i].Ref); err != nil {
+			return err
+		}
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -426,6 +449,15 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 	if err := a.Catalog.discoveryReady(); err != nil {
 		return nil, err
 	}
+	var runtimeKey string
+	if a.config.RuntimeStorage != nil {
+		runtimeKey = botID
+		physical, err := a.config.RuntimeStorage(ctx, runtimeKey)
+		if err != nil {
+			return nil, err
+		}
+		botID = physical
+	}
 	if a.config.BotExists != nil {
 		exists, err := a.config.BotExists(ctx, botID)
 		if err != nil {
@@ -457,6 +489,9 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 		execStamp, _ = a.config.ExecEnv.Stamp(ctx, botID, "")
 	}
 	files := a.files(botID, execHandle)
+	if botID != runtimeKey {
+		files.runtimeKey = runtimeKey
+	}
 	files.defaultUnavailable = execHandle == nil
 	envs := &environments{
 		botID: botID, provider: a.config.ExecEnv, selected: a.sessionRunnerID, files: files,
@@ -499,8 +534,17 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 	for _, tool := range loaded.Extension.Tools {
 		cliTools.tools[tool] = cliMCPTool{native: tool}
 	}
-	media, images, resolveMedia := a.mediaTools(ctx, botID, cliTools, a.config.ResolveToolModel, a.config.ToolProvider)
-	decisions, classify, providers := a.decisionTools(ctx, botID, cliTools, a.config.ResolveToolModel, a.config.ToolProvider)
+	lookup, provider := a.config.ResolveToolModel, a.config.ToolProvider
+	if runtimeKey != "" && runtimeKey != botID && lookup != nil && provider != nil {
+		lookup = func(ctx context.Context, _ string, operation string) (string, string, string, error) {
+			return a.config.ResolveToolModel(ctx, runtimeKey, operation)
+		}
+		provider = func(ctx context.Context, _ string, operation, revision string) (ai.ProviderConfig, error) {
+			return a.config.ToolProvider(ctx, runtimeKey, operation, revision)
+		}
+	}
+	media, images, resolveMedia := a.mediaTools(ctx, botID, cliTools, lookup, provider)
+	decisions, classify, providers := a.decisionTools(ctx, botID, cliTools, lookup, provider)
 	code := codemode.CreateExtension(codemode.ToolOptions{Sandbox: a.codeSandbox, Classify: classify, GenerateImages: images})
 	code.Tools[0].Description = "Run JavaScript that calls other tools. Supply a raw async function body. No Node, filesystem, network or timers. Use await searchTools(query), await describeTool(name), then return await tools.name(args). Catch errors and check object results for failures. Pending calls cancel on exit. Use text(value), image(dataUrl), store(key,value), load(key). Use tool_search and call tools directly for Owner approval or to end a turn."
 	coding := codingTools(session, a.config.BashTimeout, loaded.Vault)
@@ -513,7 +557,11 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 		{Name: "workdir-context", Sections: []*durable.PromptSection{files.workdirSection()}},
 		runnerCoding,
 		memoryContextExtension(botID, cliTools, func(ctx context.Context, id durable.ConversationID) (string, error) {
-			return a.source(ctx, Ref{BotID: botID, ID: int64(id)})
+			key := botID
+			if runtimeKey != "" {
+				key = runtimeKey
+			}
+			return a.source(ctx, Ref{BotID: key, ID: int64(id)})
 		}),
 		{Name: "mcp-server-admin", Tools: a.mcpServerTools(botID, loaded)},
 		truncatedToolCallsExtension(),
@@ -527,7 +575,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 	var app ExtensionSet
 	if a.config.Extensions != nil {
 		app = a.config.Extensions(ctx, ExtensionRuntime{
-			BotID: botID, BotDir: dir, Secrets: loaded.Vault, CLITools: cliTools,
+			RuntimeKey: runtimeKey, BotID: botID, BotDir: dir, Secrets: loaded.Vault, CLITools: cliTools,
 			Environment: func(ctx context.Context, id int64) (ToolEnvironment, error) {
 				var s sessionEnv
 				var err error
@@ -547,7 +595,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 		}
 		return nil, errors.New("legacy state.sqlite requires startup migration")
 	}
-	store, err := storage.Open(ctx, filepath.Join(a.config.DataDir, "control.sqlite"), storage.Options{BotID: botID})
+	store, err := storage.Open(ctx, filepath.Join(a.config.DataDir, "control.sqlite"), storage.Options{BotID: botID, RuntimeKey: runtimeKey})
 	if err != nil {
 		return nil, err
 	}
@@ -640,7 +688,7 @@ func (a *Bots) conversation(ctx context.Context, ref Ref) (harness.Conversation,
 	if ref.ID <= 0 {
 		return nil, fmt.Errorf("%w: conversation ID", ErrInvalidInput)
 	}
-	h, err := a.harness(ctx, ref.BotID)
+	h, err := a.executionHarness(ctx, ref)
 	if err != nil {
 		return nil, err
 	}
@@ -688,6 +736,14 @@ func (a *Bots) botChange(ctx context.Context, ref Ref, options Options) harness.
 }
 
 func (a *Bots) Create(ctx context.Context, botID string, options Options) (Ref, error) {
+	businessID := botID
+	if botID == "coordinator" && a.config.CoordinatorStorage != nil {
+		key, err := a.config.CoordinatorStorage(ctx, options.SessionID, 0)
+		if err != nil {
+			return Ref{}, err
+		}
+		botID = key
+	}
 	if err := a.begin(botID); err != nil {
 		return Ref{}, err
 	}
@@ -703,7 +759,7 @@ func (a *Bots) Create(ctx context.Context, botID string, options Options) (Ref, 
 	if err != nil {
 		return Ref{}, err
 	}
-	return Ref{BotID: botID, ID: int64(conversation.ID())}, nil
+	return Ref{BotID: businessID, ID: int64(conversation.ID())}, nil
 }
 
 // Fork copies the committed history of ref into a new native conversation, which keeps the
@@ -942,11 +998,20 @@ func (a *Bots) Continue(ctx context.Context, ref Ref, requestID string, input In
 	if input.Model.ModelID == "" {
 		return nil, ErrNoModel
 	}
+	business := ref
+	key, err := a.executionKey(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+	ref.BotID = key
 	conversation, release, err := a.acquireConversation(ctx, ref, false)
 	if err != nil {
 		return nil, err
 	}
 	defer release()
+	if err := a.checkProjectGrants(business.BotID, key); err != nil {
+		return nil, err
+	}
 	// The user can choose another model after a model error; the continued run uses it.
 	if err := a.configureAPI(ctx, ref, conversation, input); err != nil {
 		return nil, err
@@ -963,7 +1028,7 @@ func (a *Bots) Continue(ctx context.Context, ref Ref, requestID string, input In
 	if input.Changed != nil {
 		input.Changed()
 	}
-	return a.settleSubmission(ctx, ref, conversation, input, native), nil
+	return a.settleSubmission(ctx, business, ref, conversation, input, native), nil
 }
 
 // Compact starts a manual compaction and returns its native task ID. It runs beside an active run;
@@ -973,16 +1038,25 @@ func (a *Bots) Compact(ctx context.Context, ref Ref, instructions, requestID str
 	if input.Model.ModelID == "" {
 		return ErrNoModel
 	}
+	business := ref.BotID
+	key, err := a.executionKey(ctx, ref)
+	if err != nil {
+		return err
+	}
+	ref.BotID = key
 	conversation, release, err := a.acquireConversation(ctx, ref, false)
 	if err != nil {
 		return err
 	}
 	defer release()
+	if err := a.checkProjectGrants(business, key); err != nil {
+		return err
+	}
 	// The summary uses the conversation model, so it must be the chat's current choice.
 	if err := a.configureAPI(ctx, ref, conversation, input); err != nil {
 		return err
 	}
-	h, err := a.harness(ctx, ref.BotID)
+	h, err := a.executionHarness(ctx, ref)
 	if err != nil {
 		return err
 	}
@@ -1144,7 +1218,7 @@ func (a *Bots) dropQueuedSummaries(ctx context.Context, ref Ref, conversation ha
 	if err != nil {
 		return err
 	}
-	h, err := a.harness(ctx, ref.BotID)
+	h, err := a.executionHarness(ctx, ref)
 	if err != nil {
 		return err
 	}
@@ -1573,8 +1647,20 @@ func (a *Bots) reload(ctx context.Context, botID string, automatic bool) (result
 	defer a.end(botID)
 	slow.Stop()
 	slow = warnSlow(ref, "reload_preflight")
-	files := a.files(botID, nil)
-	execStamp, _ := a.config.ExecEnv.Stamp(openCtx, botID, "")
+	physical := botID
+	if a.config.RuntimeStorage != nil {
+		var err error
+		physical, err = a.config.RuntimeStorage(openCtx, botID)
+		if err != nil {
+			a.finishOpening(botID, opening)
+			return err
+		}
+	}
+	files := a.files(physical, nil)
+	if physical != botID {
+		files.runtimeKey = botID
+	}
+	execStamp, _ := a.config.ExecEnv.Stamp(openCtx, physical, "")
 	stamp := files.stamp(openCtx) + "|" + execStamp
 	if automatic && refused == stamp {
 		a.finishOpening(botID, opening)
@@ -1766,4 +1852,40 @@ func (r *botResources) closeExtras(ctx context.Context) error {
 		errs = append(errs, r.envs.close(ctx))
 	}
 	return errors.Join(errs...)
+}
+
+func (a *Bots) executionHarness(ctx context.Context, ref Ref) (harness.Harness, error) {
+	key, err := a.executionKey(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+	return a.harness(ctx, key)
+}
+
+func (a *Bots) executionKey(ctx context.Context, ref Ref) (string, error) {
+	if ref.BotID == "coordinator" && a.config.CoordinatorStorage != nil {
+		return a.config.CoordinatorStorage(ctx, 0, ref.ID)
+	}
+	return ref.BotID, nil
+}
+
+// HoldIdle prevents a native open, reload or submission from racing a change
+// of ownership. Releasing it keeps the live Runner and listeners attached.
+func (a *Bots) HoldIdle(ctx context.Context, key string) (func(), error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.closed || a.paused {
+		return nil, ErrBusy
+	}
+	if err := a.botIdleLocked(ctx, key); err != nil {
+		return nil, err
+	}
+	_, cancel := context.WithCancel(ctx)
+	slot := &botOpening{done: make(chan struct{}), cancel: cancel, resetting: true}
+	a.opening[key] = slot
+	a.trackLocked(key)
+	return func() {
+		a.finishOpening(key, slot)
+		a.end(key)
+	}, nil
 }

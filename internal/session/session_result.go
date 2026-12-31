@@ -198,7 +198,18 @@ func (s *Service) ToolReportParent(ctx context.Context, r engine.TaskContext, a 
 	target := conv.ParentID.Int64
 	resultID := "report:" + r.Key
 	if !toParent && conv.ProjectID.Valid {
-		return "", ErrNotFound
+		key, err := channelProfile(ctx, q, conv)
+		if err != nil {
+			return "", err
+		}
+		if key == "" || isProjectMain(conv) {
+			return "", ErrNotFound
+		}
+		main, err := q.ConvertedProject(ctx, key)
+		if err != nil {
+			return "", err
+		}
+		target = main.MainSessionID
 	}
 	if !toParent {
 		if conv.ChannelKey == MainKey {
@@ -211,17 +222,19 @@ func (s *Service) ToolReportParent(ctx context.Context, r engine.TaskContext, a 
 		if source.Source == db.SourceAutomation {
 			resultID = "report:automation:" + source.ID
 		}
-		bot, err := q.GetBot(ctx, conv.BotID)
-		if err != nil {
-			return "", err
+		if !conv.ProjectID.Valid {
+			bot, err := q.GetBot(ctx, conv.BotID)
+			if err != nil {
+				return "", err
+			}
+			main, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{
+				BotID: bot.ID, ChannelKey: MainKey, Title: bot.Name, CreatedAt: s.now().UnixMilli(),
+			})
+			if err != nil {
+				return "", err
+			}
+			target = main.ID
 		}
-		main, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{
-			BotID: bot.ID, ChannelKey: MainKey, Title: bot.Name, CreatedAt: s.now().UnixMilli(),
-		})
-		if err != nil {
-			return "", err
-		}
-		target = main.ID
 	}
 	if err := db.SessionBotExists(ctx, q, target); err != nil {
 		return "", err

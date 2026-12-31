@@ -134,7 +134,7 @@ func (s *Service) activatePackage(ctx context.Context, pkg bundle, scope *api.Pl
 				return err
 			}
 		}
-		return nil
+		return q.PruneRuntimePluginGrants(ctx, name)
 	}); err != nil {
 		return err
 	}

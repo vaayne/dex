@@ -21,6 +21,34 @@ func projectContext(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (sqlc.
 	if err != nil {
 		return p, err
 	}
+	if turn, ok := strings.CutPrefix(c.ChannelKey, eventResearchPrefix); ok {
+		parent, err := q.GetSession(ctx, c.ParentID.Int64)
+		if err != nil {
+			return p, err
+		}
+		sub, err := q.GetSubmission(ctx, turn)
+		if err != nil {
+			return p, err
+		}
+		if !eventParent(parent, c) || p.MainSessionID != parent.ID || sub.SessionID != c.ID || sub.Source != "parent" {
+			return p, errProjectExecution
+		}
+		return p, nil
+	}
+	if id, ok := eventSubscriptionID(c.ChannelKey); ok {
+		src, err := q.GetEventSessionEventSubscription(ctx, id)
+		if err != nil {
+			return p, err
+		}
+		valid, err := eventSessionMatches(ctx, q, c, src)
+		if err != nil {
+			return p, err
+		}
+		if !valid {
+			return p, errProjectExecution
+		}
+		return p, nil
+	}
 	if p.MainSessionID != c.ID && strings.HasPrefix(c.ChannelKey, sessionPrefix) {
 		return p, nil
 	}
@@ -78,7 +106,24 @@ func (s *Service) MemoryContext(ctx context.Context, ref engine.Ref) (engine.Mem
 		if p.ID == "" {
 			return engine.MemoryContext{}, errProjectExecution
 		}
-		return engine.MemoryContext{ProjectID: p.ID}, nil
+		access := engine.MemoryContext{ProjectID: p.ID}
+		if c.BotID == "coordinator" {
+			binding, err := s.q.SessionStorage(ctx, c.ID)
+			if errors.Is(err, sql.ErrNoRows) {
+				return access, nil
+			}
+			if err != nil {
+				return access, err
+			}
+			owner, err := s.q.ConvertedProject(ctx, binding.StorageKey)
+			if err != nil {
+				return access, err
+			}
+			if owner.ID == p.ID {
+				access.PrivateOwner = binding.StorageKey
+			}
+		}
+		return access, nil
 	}
 	return engine.MemoryContext{}, nil
 }

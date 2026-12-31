@@ -419,7 +419,10 @@ func (s *Service) MonitorCommand(ctx context.Context, botID string, sessionID in
 	if err != nil {
 		return "", err
 	}
-	if row.SessionID != sessionID || row.BotID != botID || row.Kind == background.KindCommand || row.Command == "" {
+	if _, err := botSession(ctx, s.q, botID, sessionID); err != nil {
+		return "", err
+	}
+	if row.SessionID != sessionID || row.Kind == background.KindCommand || row.Command == "" {
 		return "", ErrNotFound
 	}
 	return row.Command, nil
@@ -465,8 +468,11 @@ func (s *Service) cancelMonitor(ctx context.Context, botID string, sessionID int
 	if s.leaseUntil.Load() != 0 {
 		return MonitorInfo{}, engine.ErrMaintenance
 	}
+	if _, err := botSession(ctx, s.q, botID, sessionID); err != nil {
+		return MonitorInfo{}, err
+	}
 	row, err := s.q.GetMonitor(ctx, monitorID)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && (row.SessionID != sessionID || row.BotID != botID || row.Kind == background.KindCommand)) {
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && (row.SessionID != sessionID || row.Kind == background.KindCommand)) {
 		return MonitorInfo{}, ErrNotFound
 	}
 	if err != nil {
@@ -555,8 +561,14 @@ func monitorWorkdir(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (Sched
 }
 
 func monitorTarget(ctx context.Context, q *sqlc.Queries, row sqlc.Monitor) (sqlc.Session, error) {
-	c, err := botSession(ctx, q, row.BotID, row.SessionID)
-	if errors.Is(err, ErrNotFound) {
+	c, err := q.GetSession(ctx, row.SessionID)
+	if err == nil && c.BotID != row.BotID {
+		b, err := q.SessionStorage(ctx, row.SessionID)
+		if err != nil || b.StorageKey != row.BotID {
+			return c, errMonitorTarget
+		}
+	}
+	if errors.Is(err, sql.ErrNoRows) {
 		return c, errMonitorTarget
 	}
 	if err != nil {
@@ -708,9 +720,12 @@ func authorizeWake(ctx context.Context, q *sqlc.Queries, source sqlc.Submission,
 	if err != nil {
 		return err
 	}
-	if row.State == "cancelled" || source.SessionID != row.SessionID || row.BotID != ref.BotID || (row.TargetExecutionID != 0 && row.TargetExecutionID != ref.ID) {
+	if row.State == "cancelled" || source.SessionID != row.SessionID || (row.TargetExecutionID != 0 && row.TargetExecutionID != ref.ID) {
 		return errMonitorTarget
 	}
-	_, err = monitorTarget(ctx, q, row)
+	target, err := monitorTarget(ctx, q, row)
+	if err == nil && target.BotID != ref.BotID {
+		return errMonitorTarget
+	}
 	return err
 }

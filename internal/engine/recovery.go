@@ -37,6 +37,19 @@ func (a *Bots) RecoveryOutcome(ctx context.Context, ref Ref, requestID string) (
 	if !botIDPattern.MatchString(ref.BotID) || ref.ID <= 0 || requestID == "" {
 		return Recovered{}, fmt.Errorf("%w: recovery input", ErrInvalidInput)
 	}
+	key, err := a.executionKey(ctx, ref)
+	if err != nil {
+		return Recovered{}, err
+	}
+	ref.BotID = key
+	options := storage.Options{BotID: key}
+	if a.config.RuntimeStorage != nil {
+		options.RuntimeKey = key
+		options.BotID, err = a.config.RuntimeStorage(ctx, key)
+		if err != nil {
+			return Recovered{}, err
+		}
+	}
 	if err := a.begin(""); err != nil {
 		return Recovered{}, err
 	}
@@ -52,7 +65,7 @@ func (a *Bots) RecoveryOutcome(ctx context.Context, ref Ref, requestID string) (
 	a.mu.Unlock()
 	defer a.finishOpening(ref.BotID, opening)
 	path := filepath.Join(a.config.DataDir, "control.sqlite")
-	store, err := storage.Open(ctx, path, storage.Options{BotID: ref.BotID})
+	store, err := storage.Open(ctx, path, options)
 	if err != nil {
 		return Recovered{}, err
 	}

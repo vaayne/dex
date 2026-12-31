@@ -64,10 +64,12 @@ export function DraftAttachment({
 
 // GET /api/bots/{botId}/uploads/{id} serves an image inline and any other file as a download.
 export function MessageAttachments({
+  sessionId,
   files,
   botId,
   className,
 }: {
+  sessionId?: number;
   files: Attachment[];
   botId: string;
   className?: string;
@@ -78,7 +80,7 @@ export function MessageAttachments({
         isImage(f.mimeType) ? (
           <li key={f.id} className="min-w-0">
             <ImagePreview
-              src={`/api/bots/${encodeURIComponent(botId)}/uploads/${f.id}`}
+              src={`/api/bots/${encodeURIComponent(botId)}/uploads/${f.id}${sessionId ? `?sessionId=${sessionId}` : ""}`}
               alt={f.name}
               className="h-28 max-w-[min(240px,100%)] rounded-xl bg-card object-cover"
             />
@@ -86,7 +88,7 @@ export function MessageAttachments({
         ) : (
           <li key={f.id} className="min-w-0">
             <a
-              href={`/api/bots/${encodeURIComponent(botId)}/uploads/${f.id}`}
+              href={`/api/bots/${encodeURIComponent(botId)}/uploads/${f.id}${sessionId ? `?sessionId=${sessionId}` : ""}`}
               download={f.name}
               className="flex h-10 min-w-0 items-center gap-2 rounded-lg bg-card py-1 pr-2.5 pl-1 text-xs transition-colors hover:bg-accent"
             >

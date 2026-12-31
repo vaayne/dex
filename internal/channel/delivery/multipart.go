@@ -84,8 +84,16 @@ func (m *Manager) sendBatch(ctx context.Context, name string, bot channel.Bot, r
 		if err := ctx.Err(); err != nil {
 			return partBatch{}, err
 		}
+		claimed, err := m.q.ClaimConversionSend(ctx, r.ID)
+		if err != nil {
+			return partBatch{}, err
+		}
 		receipt, sendErr := bot.Send(ctx, r.Peer, partDeliveryID(r.ID, batch.Next), part)
 		if sendErr != nil || name != "wechat" && receipt.MessageID == "" {
+			if claimed != 0 && ctx.Err() != nil && errors.Is(sendErr, ctx.Err()) {
+				// The platform may already have applied this part. Never repeat an unknown effect.
+				return partBatch{}, m.q.FailOutboxMessage(context.WithoutCancel(ctx), sqlc.FailOutboxMessageParams{ID: r.ID, Reason: "Delivery outcome unknown"})
+			}
 			return partBatch{sendErr: unconfirmed(sendErr), progressAt: batch.ProgressAt}, nil
 		}
 		if !multipart {

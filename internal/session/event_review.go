@@ -59,7 +59,7 @@ func (s *Service) reviewEventSubscription(ctx context.Context, call engine.TaskC
 		return "", eventScopeError()
 	}
 	main, err := q.GetSession(ctx, report.SessionID)
-	if err != nil || main.ChannelKey != MainKey || main.BotID != conv.BotID {
+	if err != nil || !eventParent(main, conv) {
 		return "", eventScopeError()
 	}
 	batch, err := q.GetEventSubscriptionBatchByReport(ctx, sub.ParentRequestID)

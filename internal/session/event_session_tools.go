@@ -191,6 +191,10 @@ func settleEventBatch(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, s
 		return 0, err
 	}
 	src, err := q.GetEventSessionEventSubscription(ctx, batch.SubscriptionID)
+	var matches bool
+	if err == nil {
+		matches, err = eventSessionMatches(ctx, q, conv, src)
+	}
 	var failure string
 	switch {
 	case routineCanceled(outcome.Status, outcome.Reason) || conv.AbortPending != 0 || sub.StopRequested != 0:
@@ -199,7 +203,7 @@ func settleEventBatch(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, s
 		failure = eventBatchDisabled
 	case err != nil:
 		return 0, err
-	case !sortingEnabled(src) || src.BotID != conv.BotID:
+	case !sortingEnabled(src) || !matches:
 		failure = eventBatchDisabled
 	case !strings.HasPrefix(sub.ID, sortingAttemptPrefix(src)):
 		failure = "subscription changed during sorting"
@@ -214,11 +218,7 @@ func settleEventBatch(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, s
 	var reportInput sql.NullString
 	var mainID int64
 	if batch.ReportEventIds.String != "[]" {
-		bot, err := q.GetBot(ctx, src.BotID)
-		if err != nil {
-			return 0, err
-		}
-		main, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: src.BotID, ChannelKey: MainKey, Title: bot.Name, CreatedAt: now})
+		main, err := reportMain(ctx, q, src.BotID, now)
 		if err != nil {
 			return 0, err
 		}
@@ -246,7 +246,7 @@ func settleEventResearch(ctx context.Context, q *sqlc.Queries, conv sqlc.Session
 	if err != nil {
 		return 0, err
 	}
-	if parent.ChannelKey != MainKey || parent.BotID != conv.BotID {
+	if !eventParent(parent, conv) {
 		return 0, nil
 	}
 	id := "event-research-result:" + sub.ID

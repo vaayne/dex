@@ -15,7 +15,7 @@ import {
   useRef,
 } from "react";
 import { useIsMutating, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { ArrowDown, Check, GitBranch } from "lucide-react";
 import type {
   Attachment,
@@ -174,6 +174,18 @@ function ForkOrigin({ origin }: { origin: NonNullable<SessionInfo["forkedFrom"]>
   );
 }
 
+function ConversionNotice({ sessionId }: { sessionId: number }) {
+  const update = useLocation({ select: (location) => location.state.conversionUpdate });
+
+  if (update?.sessionId !== sessionId) return null;
+
+  return (
+    <div role="status" className="text-sm text-muted-foreground">
+      {update.text}
+    </div>
+  );
+}
+
 function Session({
   sessionId,
   settings,
@@ -266,7 +278,7 @@ function Session({
   const queryClient = useQueryClient();
   const send = useMutation(sendMessageMutation());
   const models = useQuery(listModelsOptions());
-  const files = useDraftAttachments(draftState);
+  const files = useDraftAttachments(draftState, sessionId);
 
   const applyDraft = useEffectEvent((text: string, sharedFiles: File[]) => {
     if (text) setDraft((prior) => (prior ? `${prior}\n\n${text}` : text));
@@ -877,6 +889,7 @@ function Session({
   const composer = !hasSession ? null : (
     <>
       <div className="@container mb-2 flex min-h-0 flex-col gap-2 empty:hidden">
+        <ConversionNotice sessionId={sessionId} />
         {isAutomation ? <AutomationResultStrip sessionId={sessionId} /> : null}
         {withdraw.error ? (
           <div role="alert">

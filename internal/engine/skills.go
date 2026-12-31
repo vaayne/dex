@@ -134,6 +134,13 @@ func (a *botExtensions) openSkills(ctx context.Context) error {
 }
 
 func (a *Bots) commitSkills(ctx context.Context, botID, source string) error {
+	if a.config.RuntimeStorage != nil {
+		var err error
+		botID, err = a.config.RuntimeStorage(ctx, botID)
+		if err != nil {
+			return err
+		}
+	}
 	files := a.files(botID, nil)
 	skillWrites.Lock()
 	defer skillWrites.Unlock()

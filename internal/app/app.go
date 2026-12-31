@@ -254,13 +254,20 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			return prefs.ToolProvider(ctx, botID, operation, revision)
 		},
 		MCPServers: engine.NewMCPStore(conn),
-		BotExists:  q.BotExists,
-		Vault:      secrets,
-		DataDir:    cfg.DataDir,
-		Home:       cfg.Home,
-		BaseEnv:    cfg.ToolEnv,
-		LoginEnv:   cfg.LoginEnv,
-		ExecEnv:    execProvider,
+		BotExists:  q.ExecutionProfileExists,
+		ToolRuntime: func(ctx context.Context, key string, execution int64) (string, error) {
+			return q.ToolRuntime(ctx, sqlc.ToolRuntimeParams{Storage: key, Execution: execution})
+		},
+		RuntimeStorage: q.RuntimeStorage,
+		CoordinatorStorage: func(ctx context.Context, session, execution int64) (string, error) {
+			return q.CoordinatorStorage(ctx, sqlc.CoordinatorStorageParams{Session: session, Execution: execution})
+		},
+		Vault:    secrets,
+		DataDir:  cfg.DataDir,
+		Home:     cfg.Home,
+		BaseEnv:  cfg.ToolEnv,
+		LoginEnv: cfg.LoginEnv,
+		ExecEnv:  execProvider,
 		MemoryContext: func(ctx context.Context, ref engine.Ref) (engine.MemoryContext, error) {
 			return sessions.MemoryContext(ctx, ref)
 		},
@@ -353,7 +360,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			return int(window)
 		},
 		FallbackModel: func(ctx context.Context, botID string) engine.ModelRef {
-			row, err := q.GetBot(ctx, botID)
+			row, err := q.ActiveProfileByKey(ctx, botID)
 			if err != nil {
 				return engine.ModelRef{}
 			}
@@ -467,6 +474,9 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	for _, row := range pendingDeletes {
 		native.MarkDeleted(row.BotID)
 	}
+	if err := q.FailUnconfirmedConversionSends(ctx); err != nil {
+		return nil, err
+	}
 	if err := sessions.RecoverSessions(ctx); err != nil {
 		return nil, err
 	}
@@ -483,6 +493,8 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	}
 	botsService = bot.New(q, conn, channelMu, prefs.ResolveModel)
 	botsService.Changes = changes
+	botsService.WakeConvertedInputs = sessions.Wake
+	botsService.HoldIdle = native.HoldIdle
 	botsService.RunningChannelCount = bots.RunningCount
 	// The first Project has no saved Coordinator to open in the engine yet.
 	botsService.ResolveWorkdirPath = func(ctx context.Context, botID, runnerID, path string) (string, error) {
@@ -642,6 +654,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	}
 	a.wg.Go(func() { native.Catalog.SyncModelsDev(runCtx) })
 	a.wg.Go(func() { sessions.Run(runCtx) })
+	a.wg.Go(func() { botsService.RunConversions(runCtx) })
 	a.wg.Go(func() { runReloads(runCtx, native, sessions) })
 	a.wg.Go(func() {
 		select {

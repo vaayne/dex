@@ -27,7 +27,8 @@ func (q *Queries) GetMCPServer(ctx context.Context, arg GetMCPServerParams) (str
 
 const listMCPServers = `-- name: ListMCPServers :many
 SELECT bot_id, name, config FROM mcp_servers
-WHERE bot_id = '' OR bot_id = ?
+WHERE ((mcp_servers.bot_id = '' OR mcp_servers.bot_id = ?1) AND NOT EXISTS (SELECT 1 FROM project_runtimes WHERE runtime_key = ?1))
+ OR EXISTS (SELECT 1 FROM runtime_mcp r WHERE r.runtime_key = ?1 AND r.bot_id = mcp_servers.bot_id AND r.name = mcp_servers.name)
 ORDER BY bot_id, position
 `
 
@@ -37,8 +38,8 @@ type ListMCPServersRow struct {
 	Config string `json:"config"`
 }
 
-func (q *Queries) ListMCPServers(ctx context.Context, botID string) ([]ListMCPServersRow, error) {
-	rows, err := q.db.QueryContext(ctx, listMCPServers, botID)
+func (q *Queries) ListMCPServers(ctx context.Context, key string) ([]ListMCPServersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listMCPServers, key)
 	if err != nil {
 		return nil, err
 	}

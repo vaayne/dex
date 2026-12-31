@@ -131,6 +131,29 @@ and index use `agents/project-<id>/` and the read-only [summaries](#memory). Pro
 does not grant Bot Main permissions. Message, clear, compact, continue and
 fork requests reject a supplied `projectId`.
 
+### Convert a Bot to a Project
+
+In Bot settings, select **Preview conversion**. Dex shows the proposed
+Project name and the work that will move. Cancel to leave the Bot unchanged.
+Select **Convert to project** once. Dex waits for active work, transfers the
+work, and opens the Project Main. The default Bot and Coordinator cannot
+convert. A name conflict adds a number to the new name.
+
+Use `GET /api/bots/{botId}/conversion` to read the preview. Send its
+`sourceId` and `digest` to `POST /api/project-conversions/{requestId}`.
+Use a canonical UUIDv7. Save the request ID before you send the request.
+Repeat the same request if you lose the receipt. Dex returns 409 if the ID
+already has different input. Use GET on the same path to check progress.
+Dex checks the preview again under the writer lock. The receipt includes
+the current preview and indicates if it changed.
+
+Dex keeps the Main Session ID and its execution ID. If the Bot has no Main,
+Dex creates the Project Main. The transfer transaction binds the Sessions
+to their storage keys before it deletes the source identity. It leaves work
+in other Projects in those Projects. It keeps the original Task entries.
+Only the Main of the Task's Project can manage a transferred Task as Main.
+Ordinary Bot deletion still removes its execution records.
+
 ## Settings
 
 Bot Settings keeps one draft per Bot. The sidebar shows which Bots have a draft.

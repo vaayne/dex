@@ -24,7 +24,34 @@ const (
 )
 
 func ensureEventSession(ctx context.Context, q *sqlc.Queries, src sqlc.GetEventSessionEventSubscriptionRow, now int64) (sqlc.Session, error) {
-	return q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: src.BotID, ChannelKey: db.EventChannel(src.ID, src.OwnerID, src.BotID), Title: src.Name, CreatedAt: now})
+	args := sqlc.EnsureSessionParams{BotID: src.BotID, ChannelKey: db.EventChannel(src.ID, src.OwnerID, src.BotID), Title: src.Name, CreatedAt: now}
+	p, err := q.ConvertedProject(ctx, src.BotID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return q.EnsureSession(ctx, args)
+	}
+	if err != nil {
+		return sqlc.Session{}, err
+	}
+	args.BotID = "coordinator"
+	args.ProjectID = sql.NullString{String: p.ID, Valid: true}
+	c, err := q.EnsureSession(ctx, args)
+	if err != nil {
+		return c, err
+	}
+	if c.ProjectID != args.ProjectID {
+		return c, eventScopeError()
+	}
+	if err := q.BindProjectSession(ctx, sqlc.BindProjectSessionParams{SessionID: c.ID, StorageKey: src.BotID, ProjectID: p.ID}); err != nil {
+		return c, err
+	}
+	ok, err := eventSessionMatches(ctx, q, c, src)
+	if err != nil {
+		return c, err
+	}
+	if !ok {
+		return c, eventScopeError()
+	}
+	return c, nil
 }
 
 // WakeEventSubscription checks a realtime subscription after its intake commits. The scheduler
@@ -140,7 +167,7 @@ func (s *Service) queueEventBatchInTx(ctx context.Context, subscriptionID string
 	default:
 		return 0, err
 	}
-	bot, err := q.GetBot(ctx, src.BotID)
+	profile, err := q.ActiveProfileByKey(ctx, src.BotID)
 	if err != nil {
 		return 0, err
 	}
@@ -151,7 +178,7 @@ func (s *Service) queueEventBatchInTx(ctx context.Context, subscriptionID string
 	if conv.AbortPending != 0 {
 		return 0, nil
 	}
-	_, err = s.eventOptions(ctx, q, bot, conv)
+	_, err = s.eventOptions(ctx, q, sqlc.Bot(profile), conv)
 	if errors.Is(err, ErrNoModel) || errors.Is(err, engine.ErrModelsPending) {
 		return 0, nil
 	}
@@ -204,7 +231,12 @@ func checkSortingInput(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, 
 		return eventScopeError()
 	case err != nil:
 		return err
-	case src.BotID != conv.BotID || conv.ChannelKey != db.EventChannel(src.ID, src.OwnerID, src.BotID):
+	}
+	ok, err := eventSessionMatches(ctx, q, conv, src)
+	if err != nil {
+		return err
+	}
+	if !ok {
 		return eventScopeError()
 	}
 	// Owner tuning uses the same isolated subscription, but has no frozen batch.

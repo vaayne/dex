@@ -98,9 +98,10 @@ func (a *Bots) decisionTools(ctx context.Context, botID string, cli CLITools, lo
 	}
 	if cli.tools != nil {
 		cli.tools[tool] = cliMCPTool{tool: ContextJSONTool{description: tool.Description, schema: tool.Parameters}, rich: func(ctx context.Context, source TaskContext, args map[string]any) (durable.ToolExecutionResult, error) {
-			a.mu.Lock()
-			resource := a.resources[botID]
-			a.mu.Unlock()
+			resource, err := a.toolResources(ctx, source)
+			if err != nil {
+				return durable.ToolExecutionResult{}, err
+			}
 			if source.BotID != botID || resource == nil || resource.cli.tools.tools[tool].rich == nil {
 				return durable.ToolExecutionResult{}, denied
 			}

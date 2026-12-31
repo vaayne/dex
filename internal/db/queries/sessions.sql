@@ -126,6 +126,7 @@ ORDER BY s.rowid LIMIT 1;
 SELECT id, parent_request_id IS NOT NULL AS from_parent, stop_requested
 FROM submissions
 WHERE session_id = ? AND status = 'pending'
+AND NOT EXISTS (SELECT 1 FROM conversion_inputs i WHERE i.submission_id = submissions.id)
 ORDER BY rowid;
 
 -- name: ListStopPendingSessions :many

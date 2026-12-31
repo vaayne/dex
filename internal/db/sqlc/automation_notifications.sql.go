@@ -16,7 +16,7 @@ SELECT a.name, a.bot_id, CAST(b.channel_id AS TEXT) AS channel_id, b.version, b.
     CAST(COALESCE(s.answer, '') AS TEXT) AS answer
 FROM automation_runs r
 JOIN automations a ON a.id = r.automation_id
-JOIN bots bot ON bot.id = a.bot_id
+JOIN active_profiles bot ON bot.id = a.bot_id
 JOIN bot_channel_addresses b ON b.bot_id = a.bot_id AND b.id =
     CASE a.notification_route WHEN 'default' THEN bot.primary_notification_target WHEN 'target' THEN a.notification_target END
 LEFT JOIN submissions s ON s.id = r.id
@@ -53,7 +53,7 @@ func (q *Queries) GetAutomationOutboxInfo(ctx context.Context, id string) (GetAu
 
 const getAutomationOutboxSession = `-- name: GetAutomationOutboxSession :one
 SELECT id FROM sessions
-WHERE bot_id = ? AND parent_id IS NULL
+WHERE (bot_id = ?1 OR id = (SELECT p.main_session_id FROM projects p JOIN project_storage r ON r.project_id=p.id WHERE r.storage_key=?1)) AND parent_id IS NULL
 ORDER BY (channel_key = 'main') DESC, id
 LIMIT 1
 `
@@ -104,7 +104,7 @@ const getPrimaryNotificationTarget = `-- name: GetPrimaryNotificationTarget :one
 SELECT CAST(a.id AS TEXT) AS id, CAST(a.bot_id AS TEXT) AS bot_id,
        CAST(a.platform AS TEXT) AS platform, CAST(a.account_id AS TEXT) AS account_id,
        CAST(a.peer AS TEXT) AS peer
-FROM bots b
+FROM active_profiles b
 JOIN bot_channel_addresses a ON a.id = b.primary_notification_target AND a.bot_id = b.id
 WHERE b.id = ?
 `

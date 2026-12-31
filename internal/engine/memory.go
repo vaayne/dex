@@ -140,6 +140,9 @@ func (m *memoryRepo) Extension(botID string, cliTools CLITools, secrets vault.Sn
 				if key == "memory" {
 					return m.projectSummaries(botID, secrets), nil
 				}
+				if access.PrivateOwner != "" {
+					return m.loadIndex(access.PrivateOwner, "agents/"+access.PrivateOwner+"/MEMORY.md", secrets, true)
+				}
 				return m.loadIndex("project-"+access.ProjectID, "MEMORY.md", secrets, true)
 			}
 			_, cli := CLIWorkdirForTool(ctx)

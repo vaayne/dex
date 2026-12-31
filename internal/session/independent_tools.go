@@ -16,7 +16,20 @@ import (
 )
 
 func standaloneSession(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (bool, error) {
-	if c.ProjectID.Valid || !strings.HasPrefix(c.ChannelKey, sessionPrefix) {
+	if c.ProjectID.Valid {
+		binding, err := q.SessionStorage(ctx, c.ID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		p, err := q.ConvertedProject(ctx, binding.StorageKey)
+		if err != nil || p.ID != c.ProjectID.String {
+			return false, err
+		}
+	}
+	if !strings.HasPrefix(c.ChannelKey, sessionPrefix) {
 		return false, nil
 	}
 	if c.ParentID.Valid {
@@ -35,7 +48,7 @@ func standaloneSession(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (bo
 }
 
 func (s *Service) mainOwnerInput(c sqlc.Session, source sqlc.Submission) bool {
-	return c.ChannelKey == MainKey && !c.ParentID.Valid && s.ownerInput(source)
+	return (c.ChannelKey == MainKey || isProjectMain(c)) && !c.ParentID.Valid && s.ownerInput(source)
 }
 
 func (s *Service) queueIndependentTurn(ctx context.Context, q *sqlc.Queries, caller sqlc.Session, source sqlc.Submission, target sqlc.Session, key, message string) error {
@@ -97,6 +110,9 @@ func (s *Service) sendIndependent(ctx context.Context, r engine.TaskContext, a S
 	if err != nil {
 		return Ref{}, err
 	}
+	if caller.ProjectID != target.ProjectID {
+		return Ref{}, ErrNotFound
+	}
 	if target.ChannelKey != MainKey || target.BotID == caller.BotID {
 		if ok, err := standaloneSession(ctx, q, target); err != nil || !ok {
 			return Ref{}, cmp.Or(err, ErrNotFound)
@@ -153,7 +169,7 @@ func (s *Service) controlTarget(ctx context.Context, q *sqlc.Queries, caller sql
 	if c.ParentID.Valid && c.ParentID.Int64 == caller.ID {
 		return controlTarget{session: c}, nil
 	}
-	if caller.ChannelKey != MainKey || caller.BotID != c.BotID {
+	if (caller.ChannelKey != MainKey && !isProjectMain(caller)) || caller.BotID != c.BotID || caller.ProjectID != c.ProjectID {
 		return controlTarget{}, ErrNotFound
 	}
 

@@ -18,7 +18,7 @@ import { Input, Select } from "./form";
 import { Button } from "./ui/button";
 import { Failure } from "./feedback";
 
-function projectRequestId() {
+export function projectRequestId() {
   const stamp = Date.now().toString(16).padStart(12, "0");
 
   return stamp.slice(0, 8) + "-" + stamp.slice(8) + "-7" + newId().slice(15);
@@ -30,7 +30,7 @@ declare module "@tanstack/history" {
   }
 }
 
-function projectRoute(id: number, phone = false) {
+export function projectRoute(id: number, phone = false) {
   return {
     state: phone ? { phoneProjectSession: id } : undefined,
     to: "/b/$botId/s/$sessionId" as const,

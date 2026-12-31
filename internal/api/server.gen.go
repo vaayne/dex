@@ -2249,6 +2249,18 @@ type ContextWindowInput struct {
 	ContextWindow jsontext.Value `json:"contextWindow"`
 }
 
+// ConversionPreview defines model for ConversionPreview.
+type ConversionPreview = bot.ConversionPreview
+
+// ConversionReceipt defines model for ConversionReceipt.
+type ConversionReceipt struct {
+	Changed   bool              `json:"changed"`
+	Phase     string            `json:"phase"`
+	Preview   ConversionPreview `json:"preview"`
+	ProjectId string            `json:"projectId"`
+	RequestId string            `json:"requestId"`
+}
+
 // CreateBotInput defines model for CreateBotInput.
 type CreateBotInput struct {
 	// Avatar Bot avatar. Empty uses the default Bloub avatar. bloub:plush:<shape>:<color> or bloub:flat:<shape>:<color> selects a built-in Bloub avatar. upload is refused here; store an image with PUT /api/bots/{botId}/avatar-image after creating the Bot.
@@ -4529,6 +4541,18 @@ type CreateUploadMultipartBody struct {
 	File openapi_types.File `json:"file"`
 }
 
+// CreateUploadParams defines parameters for CreateUpload.
+type CreateUploadParams struct {
+	// SessionId Resolve the workspace from this Session.
+	SessionId *int64 `form:"sessionId,omitempty" json:"sessionId,omitempty"`
+}
+
+// GetUploadParams defines parameters for GetUpload.
+type GetUploadParams struct {
+	// SessionId Resolve the workspace from this Session.
+	SessionId *int64 `form:"sessionId,omitempty" json:"sessionId,omitempty"`
+}
+
 // DeleteVaultParams defines parameters for DeleteVault.
 type DeleteVaultParams struct {
 	Scope IntegrationScope `form:"scope" json:"scope"`
@@ -4608,6 +4632,12 @@ type GetSharedSkillParams struct {
 type ListModelsParams struct {
 	// ExcludeProvider Exclude this account before listing choices for a replacement model.
 	ExcludeProvider *string `form:"excludeProvider,omitempty" json:"excludeProvider,omitempty"`
+}
+
+// ConfirmConversionJSONBody defines body for ConfirmConversion for application/json ContentType.
+type ConfirmConversionJSONBody struct {
+	Digest   string `json:"digest"`
+	SourceId string `json:"sourceId"`
 }
 
 // QueryEventArchiveJSONBody defines body for QueryEventArchive for application/json ContentType.
@@ -4886,6 +4916,9 @@ type CreateSharedSkillJSONRequestBody = SkillCreateInput
 
 // UpdateSharedSkillJSONRequestBody defines body for UpdateSharedSkill for application/json ContentType.
 type UpdateSharedSkillJSONRequestBody = SkillUpdateInput
+
+// ConfirmConversionJSONRequestBody defines body for ConfirmConversion for application/json ContentType.
+type ConfirmConversionJSONRequestBody ConfirmConversionJSONBody
 
 // CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
 type CreateProjectJSONRequestBody = CreateProjectInput
@@ -5746,6 +5779,9 @@ type ServerInterface interface {
 	// (PUT /api/bots/{botId}/avatar-image)
 	PutBotAvatarImage(w http.ResponseWriter, r *http.Request, botId string)
 
+	// (GET /api/bots/{botId}/conversion)
+	PreviewConversion(w http.ResponseWriter, r *http.Request, botId string)
+
 	// (GET /api/bots/{botId}/integrations)
 	GetBotIntegrations(w http.ResponseWriter, r *http.Request, botId string)
 
@@ -5885,10 +5921,10 @@ type ServerInterface interface {
 	SetToolModel(w http.ResponseWriter, r *http.Request, botId BotId)
 
 	// (POST /api/bots/{botId}/uploads)
-	CreateUpload(w http.ResponseWriter, r *http.Request, botId string)
+	CreateUpload(w http.ResponseWriter, r *http.Request, botId string, params CreateUploadParams)
 
 	// (GET /api/bots/{botId}/uploads/{uploadId})
-	GetUpload(w http.ResponseWriter, r *http.Request, botId string, uploadId string)
+	GetUpload(w http.ResponseWriter, r *http.Request, botId string, uploadId string, params GetUploadParams)
 
 	// (DELETE /api/bots/{botId}/vault)
 	DeleteVault(w http.ResponseWriter, r *http.Request, botId string, params DeleteVaultParams)
@@ -6018,6 +6054,12 @@ type ServerInterface interface {
 
 	// (GET /api/models)
 	ListModels(w http.ResponseWriter, r *http.Request, params ListModelsParams)
+
+	// (GET /api/project-conversions/{requestId})
+	GetConversion(w http.ResponseWriter, r *http.Request, requestId string)
+
+	// (POST /api/project-conversions/{requestId})
+	ConfirmConversion(w http.ResponseWriter, r *http.Request, requestId string)
 
 	// (GET /api/projects)
 	ListProjects(w http.ResponseWriter, r *http.Request)
@@ -7034,6 +7076,32 @@ func (siw *ServerInterfaceWrapper) PutBotAvatarImage(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PutBotAvatarImage(w, r, botId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PreviewConversion operation middleware
+func (siw *ServerInterfaceWrapper) PreviewConversion(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "botId" -------------
+	var botId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PreviewConversion(w, r, botId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -8699,8 +8767,24 @@ func (siw *ServerInterfaceWrapper) CreateUpload(w http.ResponseWriter, r *http.R
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateUploadParams
+
+	// ------------- Optional query parameter "sessionId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sessionId", r.URL.Query(), &params.SessionId, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sessionId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sessionId", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CreateUpload(w, r, botId)
+		siw.Handler.CreateUpload(w, r, botId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -8734,8 +8818,24 @@ func (siw *ServerInterfaceWrapper) GetUpload(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetUploadParams
+
+	// ------------- Optional query parameter "sessionId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sessionId", r.URL.Query(), &params.SessionId, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sessionId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sessionId", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetUpload(w, r, botId, uploadId)
+		siw.Handler.GetUpload(w, r, botId, uploadId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9902,6 +10002,58 @@ func (siw *ServerInterfaceWrapper) ListModels(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListModels(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetConversion operation middleware
+func (siw *ServerInterfaceWrapper) GetConversion(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "requestId" -------------
+	var requestId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "requestId", r.PathValue("requestId"), &requestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "requestId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetConversion(w, r, requestId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ConfirmConversion operation middleware
+func (siw *ServerInterfaceWrapper) ConfirmConversion(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "requestId" -------------
+	var requestId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "requestId", r.PathValue("requestId"), &requestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "requestId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ConfirmConversion(w, r, requestId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -12059,6 +12211,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/channels/{channelId}/feishu/registration", wrapper.BeginFeishu)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/channels/{channelId}/feishu/registration/poll", wrapper.PollFeishu)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/automations/preview", wrapper.PreviewSchedule)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/conversion", wrapper.PreviewConversion)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/project-conversions/{requestId}", wrapper.GetConversion)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/project-conversions/{requestId}", wrapper.ConfirmConversion)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/projects", wrapper.ListProjects)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/projects", wrapper.CreateProject)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/projects/{projectId}", wrapper.GetProject)
@@ -13647,6 +13802,45 @@ type PutBotAvatarImagedefaultJSONResponse struct {
 }
 
 func (response PutBotAvatarImagedefaultJSONResponse) VisitPutBotAvatarImageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewConversionRequestObject struct {
+	BotId string `json:"botId"`
+}
+
+type PreviewConversionResponseObject interface {
+	VisitPreviewConversionResponse(w http.ResponseWriter) error
+}
+
+type PreviewConversion200JSONResponse ConversionPreview
+
+func (response PreviewConversion200JSONResponse) VisitPreviewConversionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewConversiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PreviewConversiondefaultJSONResponse) VisitPreviewConversionResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -16796,8 +16990,9 @@ func (response SetToolModeldefaultJSONResponse) VisitSetToolModelResponse(w http
 }
 
 type CreateUploadRequestObject struct {
-	BotId string `json:"botId"`
-	Body  *multipart.Reader
+	BotId  string `json:"botId"`
+	Params CreateUploadParams
+	Body   *multipart.Reader
 }
 
 type CreateUploadResponseObject interface {
@@ -16880,6 +17075,7 @@ func (response CreateUploaddefaultJSONResponse) VisitCreateUploadResponse(w http
 type GetUploadRequestObject struct {
 	BotId    string `json:"botId"`
 	UploadId string `json:"uploadId"`
+	Params   GetUploadParams
 }
 
 type GetUploadResponseObject interface {
@@ -19147,6 +19343,85 @@ type ListModelsdefaultJSONResponse struct {
 }
 
 func (response ListModelsdefaultJSONResponse) VisitListModelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConversionRequestObject struct {
+	RequestId string `json:"requestId"`
+}
+
+type GetConversionResponseObject interface {
+	VisitGetConversionResponse(w http.ResponseWriter) error
+}
+
+type GetConversion200JSONResponse ConversionReceipt
+
+func (response GetConversion200JSONResponse) VisitGetConversionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConversiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetConversiondefaultJSONResponse) VisitGetConversionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConfirmConversionRequestObject struct {
+	RequestId string `json:"requestId"`
+	Body      *ConfirmConversionJSONRequestBody
+}
+
+type ConfirmConversionResponseObject interface {
+	VisitConfirmConversionResponse(w http.ResponseWriter) error
+}
+
+type ConfirmConversion202JSONResponse ConversionReceipt
+
+func (response ConfirmConversion202JSONResponse) VisitConfirmConversionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConfirmConversiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ConfirmConversiondefaultJSONResponse) VisitConfirmConversionResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -22593,6 +22868,9 @@ type StrictServerInterface interface {
 	// (PUT /api/bots/{botId}/avatar-image)
 	PutBotAvatarImage(ctx context.Context, request PutBotAvatarImageRequestObject) (PutBotAvatarImageResponseObject, error)
 
+	// (GET /api/bots/{botId}/conversion)
+	PreviewConversion(ctx context.Context, request PreviewConversionRequestObject) (PreviewConversionResponseObject, error)
+
 	// (GET /api/bots/{botId}/integrations)
 	GetBotIntegrations(ctx context.Context, request GetBotIntegrationsRequestObject) (GetBotIntegrationsResponseObject, error)
 
@@ -22865,6 +23143,12 @@ type StrictServerInterface interface {
 
 	// (GET /api/models)
 	ListModels(ctx context.Context, request ListModelsRequestObject) (ListModelsResponseObject, error)
+
+	// (GET /api/project-conversions/{requestId})
+	GetConversion(ctx context.Context, request GetConversionRequestObject) (GetConversionResponseObject, error)
+
+	// (POST /api/project-conversions/{requestId})
+	ConfirmConversion(ctx context.Context, request ConfirmConversionRequestObject) (ConfirmConversionResponseObject, error)
 
 	// (GET /api/projects)
 	ListProjects(ctx context.Context, request ListProjectsRequestObject) (ListProjectsResponseObject, error)
@@ -23859,6 +24143,32 @@ func (sh *strictHandler) PutBotAvatarImage(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PutBotAvatarImageResponseObject); ok {
 		if err := validResponse.VisitPutBotAvatarImageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PreviewConversion operation middleware
+func (sh *strictHandler) PreviewConversion(w http.ResponseWriter, r *http.Request, botId string) {
+	var request PreviewConversionRequestObject
+
+	request.BotId = botId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PreviewConversion(ctx, request.(PreviewConversionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PreviewConversion")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PreviewConversionResponseObject); ok {
+		if err := validResponse.VisitPreviewConversionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -25248,10 +25558,11 @@ func (sh *strictHandler) SetToolModel(w http.ResponseWriter, r *http.Request, bo
 }
 
 // CreateUpload operation middleware
-func (sh *strictHandler) CreateUpload(w http.ResponseWriter, r *http.Request, botId string) {
+func (sh *strictHandler) CreateUpload(w http.ResponseWriter, r *http.Request, botId string, params CreateUploadParams) {
 	var request CreateUploadRequestObject
 
 	request.BotId = botId
+	request.Params = params
 
 	if reader, err := r.MultipartReader(); err != nil {
 		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode multipart body: %w", err))
@@ -25281,11 +25592,12 @@ func (sh *strictHandler) CreateUpload(w http.ResponseWriter, r *http.Request, bo
 }
 
 // GetUpload operation middleware
-func (sh *strictHandler) GetUpload(w http.ResponseWriter, r *http.Request, botId string, uploadId string) {
+func (sh *strictHandler) GetUpload(w http.ResponseWriter, r *http.Request, botId string, uploadId string, params GetUploadParams) {
 	var request GetUploadRequestObject
 
 	request.BotId = botId
 	request.UploadId = uploadId
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.GetUpload(ctx, request.(GetUploadRequestObject))
@@ -26515,6 +26827,65 @@ func (sh *strictHandler) ListModels(w http.ResponseWriter, r *http.Request, para
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListModelsResponseObject); ok {
 		if err := validResponse.VisitListModelsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetConversion operation middleware
+func (sh *strictHandler) GetConversion(w http.ResponseWriter, r *http.Request, requestId string) {
+	var request GetConversionRequestObject
+
+	request.RequestId = requestId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetConversion(ctx, request.(GetConversionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetConversion")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetConversionResponseObject); ok {
+		if err := validResponse.VisitGetConversionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ConfirmConversion operation middleware
+func (sh *strictHandler) ConfirmConversion(w http.ResponseWriter, r *http.Request, requestId string) {
+	var request ConfirmConversionRequestObject
+
+	request.RequestId = requestId
+
+	var body ConfirmConversionJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ConfirmConversion(ctx, request.(ConfirmConversionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ConfirmConversion")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ConfirmConversionResponseObject); ok {
+		if err := validResponse.VisitConfirmConversionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

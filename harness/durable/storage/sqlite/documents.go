@@ -41,7 +41,7 @@ func (s *Storage) findDocument(ctx context.Context, db querier, a durable.Docume
 	query.add("kind = ? AND scope_kind = ? AND owner_id = ? AND family = ? AND key_value = ?", a.Kind, a.Scope.Kind, scopeOwner(a.Scope), family, key)
 	filterLifetime(&query, at)
 	return readRecord[durable.DocumentRecord](db.QueryRowContext(ctx,
-		"SELECT record FROM exec_documents JOIN exec_record_ids USING(id) WHERE bot_id=? AND "+query.where[0]+" AND "+query.where[1]+" ORDER BY created_at DESC LIMIT 1", append([]any{s.botID}, query.args...)...))
+		"SELECT record FROM exec_documents JOIN "+s.recordTable()+" USING(id) WHERE bot_id=? AND "+query.where[0]+" AND "+query.where[1]+" ORDER BY created_at DESC LIMIT 1", append([]any{s.botID}, query.args...)...))
 }
 
 func filterLifetime(query *scan, at durable.DocumentPoint) {
@@ -64,7 +64,7 @@ func (s *Storage) ScanDocuments(ctx context.Context, q durable.DocumentQuery, li
 		query.filter("kind", q.Kind)
 	}
 	filterLifetime(&query, q.At)
-	return scanRecords[durable.DocumentRecord](ctx, s.readDB, "SELECT id, record FROM exec_documents JOIN exec_record_ids USING(id)", "id", query, limit, cursor, new(durable.ScanAscending), durable.ScanAscending)
+	return scanRecords[durable.DocumentRecord](ctx, s.readDB, "SELECT id, record FROM exec_documents JOIN "+s.recordTable()+" USING(id)", "id", query, limit, cursor, new(durable.ScanAscending), durable.ScanAscending)
 }
 
 func (s *Storage) Document(ctx context.Context, id durable.DocumentID, at durable.DocumentPoint) (*durable.StoredDocument, error) {
@@ -77,7 +77,7 @@ func (s *Storage) Document(ctx context.Context, id durable.DocumentID, at durabl
 }
 
 func (s *Storage) documentRecord(ctx context.Context, db querier, id durable.DocumentID) (*durable.DocumentRecord, error) {
-	return readRecord[durable.DocumentRecord](db.QueryRowContext(ctx, "SELECT record FROM exec_documents JOIN exec_record_ids USING(id) WHERE id = ? AND bot_id=?", id, s.botID))
+	return readRecord[durable.DocumentRecord](db.QueryRowContext(ctx, "SELECT record FROM exec_documents JOIN "+s.recordTable()+" USING(id) WHERE id = ? AND bot_id=?", id, s.botID))
 }
 
 func (s *Storage) readDocument(ctx context.Context, db querier, id durable.DocumentID, at durable.DocumentPoint) (*durable.StoredDocument, error) {

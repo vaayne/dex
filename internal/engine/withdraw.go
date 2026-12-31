@@ -63,7 +63,7 @@ func (a *Bots) Withdraw(ctx context.Context, ref Ref, requestID string) (Withdra
 		return "", err
 	}
 	defer release()
-	h, err := a.harness(ctx, ref.BotID)
+	h, err := a.executionHarness(ctx, ref)
 	if err != nil {
 		return "", err
 	}

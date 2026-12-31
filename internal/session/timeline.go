@@ -46,6 +46,14 @@ var ErrResetID = errors.New("the reset ID belongs to another input")
 
 // ExistingMain reads the main conversation without creating one.
 func (s *Service) ExistingMain(ctx context.Context, botID string) (*Session, error) {
+	p, err := s.q.ConvertedProject(ctx, botID)
+	if err == nil {
+		main, err := s.Get(ctx, "coordinator", p.MainSessionID)
+		return &main, err
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
 	row, err := s.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{BotID: botID, ChannelKey: MainKey})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil

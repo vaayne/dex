@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"maps"
 )
 
@@ -10,7 +11,16 @@ import (
 func (a *Bots) MarkStale(botID, reason string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.closed || (a.resources[botID] == nil && a.opening[botID] == nil) {
+	if a.closed {
+		return
+	}
+	for key, res := range a.resources {
+		if key != botID && res.envs != nil && res.envs.botID == botID {
+			a.dirty[key] = reason
+			a.wakeReloads()
+		}
+	}
+	if a.resources[botID] == nil && a.opening[botID] == nil {
 		return
 	}
 	a.dirty[botID] = reason
@@ -92,4 +102,19 @@ func (a *Bots) ReadyReloads() []string {
 
 func (a *Bots) ReloadDirty(ctx context.Context, botID string) error {
 	return a.reload(ctx, botID, true)
+}
+
+// A Project can share a physical profile with a different grant set. Once
+// settings change, never admit new work against the previous snapshot.
+// Existing receipts still settle while idle reload waits for them.
+func (a *Bots) checkProjectGrants(business, key string) error {
+	if business == key {
+		return nil
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.dirty[key] != "" || a.refused[key] != "" {
+		return errors.New("project execution grants await reload")
+	}
+	return nil
 }

@@ -23,3 +23,8 @@ UPDATE vault_revision SET rev = rev + 1 WHERE id = 1;
 
 -- name: VaultRevision :one
 SELECT rev FROM vault_revision WHERE id = 1;
+
+-- name: RuntimeVaultEntries :many
+SELECT v.kind, v.name, v.ciphertext, v.updated_at FROM vault_entries v
+JOIN runtime_vault r ON r.kind = v.kind AND r.owner = v.owner AND r.name = v.name
+WHERE r.runtime_key = ?;

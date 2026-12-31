@@ -91,12 +91,12 @@ DELETE FROM bot_plugin_tools WHERE plugin_name = @plugin_name AND tool_name = @t
 
 -- name: GetPluginToolState :one
 SELECT p.tools_config
-FROM effective_plugin_tools g JOIN plugins p ON p.name = g.plugin_name
+FROM runtime_plugin_tools g JOIN plugins p ON p.name = g.plugin_name
 WHERE g.bot_id = @bot_id AND g.plugin_name = @plugin_name AND g.tool_name = @tool_name AND p.enabled = 1;
 
 -- name: ListBotToolPlugins :many
 SELECT p.name, g.tool_name
-FROM effective_plugin_tools g JOIN plugins p ON p.name = g.plugin_name
+FROM runtime_plugin_tools g JOIN plugins p ON p.name = g.plugin_name
 WHERE g.bot_id = ? AND p.enabled = 1 ORDER BY p.name, g.tool_name;
 
 -- name: ListSharedPluginTools :many
@@ -121,3 +121,9 @@ WHERE s.plugin_name = @plugin_name AND s.tool_name = @tool_name;
 
 -- name: UnblockSharedPluginTool :execrows
 DELETE FROM blocked_plugin_tools WHERE bot_id = ? AND plugin_name = ? AND tool_name = ?;
+
+-- name: PruneRuntimePluginGrants :exec
+DELETE FROM runtime_plugin_grants WHERE runtime_plugin_grants.plugin_name = @plugin_name AND NOT EXISTS (
+    SELECT 1 FROM project_runtimes h JOIN effective_plugin_tools t ON t.bot_id = h.storage_key
+    WHERE h.runtime_key = runtime_plugin_grants.runtime_key AND t.plugin_name = runtime_plugin_grants.plugin_name
+      AND t.tool_name = runtime_plugin_grants.tool_name);

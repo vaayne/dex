@@ -1,3 +1,4 @@
+import { useConversionRedirect } from "./convert-bot";
 import { WorkContext, useWorkQuery } from "./work-state";
 import {
   lazy,
@@ -115,6 +116,9 @@ export function BotLayout() {
 
 function BotView() {
   const botId = useBotId();
+
+  useConversionRedirect(botId);
+
   const bots = useQuery(listBotsOptions());
   const listed = bots.data?.bots.find((bot) => bot.id === botId);
   const settings = useBotSettings(botId);

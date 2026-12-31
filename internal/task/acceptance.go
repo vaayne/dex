@@ -28,7 +28,11 @@ func (l *Ledger) transitionStatus(ctx context.Context, actor Actor, source strin
 		}
 		return l.submitReview(ctx, actor, t, result, now, review)
 	case StatusDone:
-		if actor.kind != ActorOwner && (!actor.isMainInput() || !actor.isAssignee(t)) {
+		allowed, err := actor.manages(ctx, l.q, t)
+		if err != nil {
+			return t, err
+		}
+		if actor.kind != ActorOwner && !allowed {
 			return t, ErrForbidden
 		}
 		return l.closeTask(ctx, actor, t, result, now)

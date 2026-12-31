@@ -254,7 +254,12 @@ func (s *Service) binding(ctx context.Context, botID, operation string) (sqlc.Bo
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	slot := slotFor(operation)
-	if botID == "" || slot == "" || s.checkToolBot(ctx, botID) != nil {
+	runtimeKey := botID
+	botID, err := s.q.RuntimeStorage(ctx, runtimeKey)
+	if err != nil || botID == "" || slot == "" {
+		return sqlc.BotToolModel{}, ai.ProviderConfig{}, errToolUnavailable
+	}
+	if _, err := s.q.ActiveProfileByKey(ctx, botID); err != nil {
 		return sqlc.BotToolModel{}, ai.ProviderConfig{}, errToolUnavailable
 	}
 	b, err := s.q.GetToolModel(ctx, sqlc.GetToolModelParams{BotID: botID, Slot: slot})
@@ -267,6 +272,12 @@ func (s *Service) binding(ctx context.Context, botID, operation string) (sqlc.Bo
 	}
 	if err != nil || b.Revision == "" || b.Provider == "" || b.ModelID == "" {
 		return sqlc.BotToolModel{}, ai.ProviderConfig{}, errToolUnavailable
+	}
+	if runtimeKey != botID {
+		revision, err := s.q.RuntimeToolRevision(ctx, sqlc.RuntimeToolRevisionParams{RuntimeKey: runtimeKey, Slot: slot})
+		if err != nil || revision != b.Revision {
+			return sqlc.BotToolModel{}, ai.ProviderConfig{}, errToolUnavailable
+		}
 	}
 	row, err := s.q.GetProvider(ctx, b.Provider)
 	if err != nil {

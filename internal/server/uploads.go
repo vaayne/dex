@@ -15,8 +15,16 @@ import (
 	"github.com/vaayne/dex/internal/upload"
 )
 
-func (h *handler) uploads(ctx context.Context) *upload.Store {
-	return upload.New(bot.Home(h.DataDir, botID(ctx)))
+func (h *handler) uploads(ctx context.Context, sessionID *int64) (*upload.Store, error) {
+	key := botID(ctx)
+	if sessionID != nil {
+		var err error
+		key, err = h.Sessions.UploadStorage(ctx, key, *sessionID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return upload.New(bot.Home(h.DataDir, key)), nil
 }
 
 func resolveAttachments(store *upload.Store, ids []string) ([]engine.Attachment, error) {
@@ -61,8 +69,12 @@ func (h *handler) CreateUpload(ctx context.Context, req api.CreateUploadRequestO
 		}
 		var a engine.Attachment
 		err = h.Sessions.WithBotIO(ctx, botID(ctx), func() error {
+			store, err := h.uploads(ctx, req.Params.SessionId)
+			if err != nil {
+				return err
+			}
 			var saveErr error
-			a, saveErr = h.uploads(ctx).Save(params["filename"], part)
+			a, saveErr = store.Save(params["filename"], part)
 			return saveErr
 		})
 		if err != nil {
@@ -85,7 +97,11 @@ func uploadError(err error) error {
 var inlineTypes = []string{"image/png", "image/jpeg", "image/gif", "image/webp"}
 
 func (h *handler) GetUpload(ctx context.Context, req api.GetUploadRequestObject) (api.GetUploadResponseObject, error) {
-	f, a, err := h.uploads(ctx).Open(req.UploadId)
+	store, err := h.uploads(ctx, req.Params.SessionId)
+	if err != nil {
+		return nil, err
+	}
+	f, a, err := store.Open(req.UploadId)
 	if err != nil {
 		return nil, err
 	}

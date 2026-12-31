@@ -112,7 +112,7 @@ func (h *handler) GetSession(ctx context.Context, req api.GetSessionRequestObjec
 
 // message validates a message from the client. The text can be empty when the message has an
 // attachment.
-func (h *handler) message(ctx context.Context, in api.MessageInput) (session.Message, error) {
+func (h *handler) message(ctx context.Context, sessionID int64, in api.MessageInput) (session.Message, error) {
 	id, err := uuid.Parse(in.Id)
 	if err != nil {
 		return session.Message{}, errors.Join(errInvalid, errors.New("the message ID must be a UUID"))
@@ -131,7 +131,16 @@ func (h *handler) message(ctx context.Context, in api.MessageInput) (session.Mes
 	if (m.Content == "" && len(ids) == 0) || utf8.RuneCountInString(m.Content) > maxMessage {
 		return session.Message{}, errors.Join(errInvalid, errors.New("the message must have 1 to 32000 characters"))
 	}
-	m.Attachments, err = resolveAttachments(h.uploads(ctx), ids)
+	if len(ids) > 0 {
+		store, err := h.uploads(ctx, &sessionID)
+		if err != nil {
+			return m, err
+		}
+		m.Attachments, err = resolveAttachments(store, ids)
+		if err != nil {
+			return m, err
+		}
+	}
 	return m, err
 }
 
@@ -147,7 +156,7 @@ func (h *handler) SendMessage(ctx context.Context, req api.SendMessageRequestObj
 	if req.Body == nil {
 		return nil, errInvalid
 	}
-	m, err := h.message(ctx, *req.Body)
+	m, err := h.message(ctx, req.SessionId, *req.Body)
 	if err != nil {
 		return nil, err
 	}

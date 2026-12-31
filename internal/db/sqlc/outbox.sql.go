@@ -67,6 +67,23 @@ func (q *Queries) CancelPendingQuestionOutboxBySource(ctx context.Context, sourc
 	return err
 }
 
+const claimConversionSend = `-- name: ClaimConversionSend :execrows
+INSERT INTO conversion_sends(message_id)
+SELECT o.id FROM outbox_messages o JOIN channels c ON c.id=o.channel_id
+JOIN sessions s ON s.id=c.target_session_id
+LEFT JOIN session_storage b ON b.session_id=s.id AND b.project_id=s.project_id
+JOIN project_conversions j ON j.source_id=coalesce(b.storage_key,s.bot_id)
+WHERE o.id=? AND o.status='pending'
+`
+
+func (q *Queries) ClaimConversionSend(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, claimConversionSend, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const countOutboxFileSnapshots = `-- name: CountOutboxFileSnapshots :one
 SELECT count(*) FROM outbox_files WHERE submission_id = ?
 `
@@ -108,6 +125,16 @@ type FailOutboxMessageParams struct {
 
 func (q *Queries) FailOutboxMessage(ctx context.Context, arg FailOutboxMessageParams) error {
 	_, err := q.db.ExecContext(ctx, failOutboxMessage, arg.Reason, arg.ID)
+	return err
+}
+
+const failUnconfirmedConversionSends = `-- name: FailUnconfirmedConversionSends :exec
+UPDATE outbox_messages SET status='failed', error='Delivery outcome unknown after interruption',retry_at=0
+WHERE status='pending' AND id IN (SELECT message_id FROM conversion_sends)
+`
+
+func (q *Queries) FailUnconfirmedConversionSends(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, failUnconfirmedConversionSends)
 	return err
 }
 
@@ -465,14 +492,14 @@ const listTimelineNotifications = `-- name: ListTimelineNotifications :many
 SELECT CAST(o.rowid AS INTEGER) AS position, o.id, o.body, o.created_at
 FROM outbox_messages o
 LEFT JOIN submissions s ON s.id = o.source_submission_id AND s.session_id = o.session_id
-JOIN sessions c ON c.id = o.session_id AND c.bot_id = o.bot_id
+JOIN sessions c ON c.id = o.session_id AND (c.bot_id = o.bot_id OR EXISTS (SELECT 1 FROM session_storage b WHERE b.session_id=c.id AND b.storage_key=o.bot_id))
 JOIN bots a ON a.id = c.bot_id
-WHERE o.channel = 'web' AND o.session_id = ?1 AND o.bot_id = ?2
+WHERE o.channel = 'web' AND o.session_id = ?1 AND c.bot_id = ?2
   AND (c.channel_key = 'main' OR c.channel_key LIKE 'chat:%' OR c.project_id IS NOT NULL)
   AND (o.source_submission_id IS NULL OR s.origin = 'web' OR s.source <> 'user')
   AND o.rowid > CAST(?3 AS INTEGER)
   AND (CAST(?4 AS TEXT) = '' OR o.rowid < (SELECT CAST(prior.rowid AS INTEGER) FROM outbox_messages prior
-      WHERE prior.id = ?4 AND prior.channel = 'web' AND prior.session_id = ?1 AND prior.bot_id = ?2))
+      WHERE prior.id = ?4 AND prior.channel = 'web' AND prior.session_id = ?1 AND prior.bot_id IN (?2,coalesce((SELECT storage_key FROM session_storage WHERE session_id=c.id),c.bot_id))))
 ORDER BY o.rowid DESC
 LIMIT ?5
 `

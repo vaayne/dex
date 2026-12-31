@@ -19,6 +19,7 @@ type Extension = durable.Extension
 
 // ExtensionRuntime provides bot resources before recovery can execute tools.
 type ExtensionRuntime struct {
+	RuntimeKey    string
 	BotID, BotDir string
 	Environment   func(context.Context, int64) (ToolEnvironment, error)
 	Secrets       vault.Snapshot

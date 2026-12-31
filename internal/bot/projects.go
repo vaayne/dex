@@ -227,7 +227,7 @@ func (s *Service) CreateProject(ctx context.Context, requestID *string, patch Pr
 	defer func() { _ = tx.Rollback() }()
 	q := s.q.WithTx(tx)
 	if !exists {
-		_, err = q.CreateBot(ctx, sqlc.CreateBotParams{ID: "coordinator", Name: "Coordinator", ModelProvider: coordinator.Provider, ModelID: coordinator.ModelID, ThinkingLevel: coordinator.ThinkingLevel, FallbackProvider: coordinator.FallbackProvider, FallbackModelID: coordinator.FallbackModelID, CreatedAt: now})
+		err = createCoordinator(ctx, q, coordinator, now)
 		if err != nil {
 			return Project{}, err
 		}
@@ -252,4 +252,9 @@ func (s *Service) CreateProject(ctx context.Context, requestID *string, patch Pr
 	}
 	s.Changes.Publish(change.TopicProjects)
 	return p, nil
+}
+
+func createCoordinator(ctx context.Context, q *sqlc.Queries, coordinator Bot, now int64) error {
+	_, err := q.CreateBot(ctx, sqlc.CreateBotParams{ID: "coordinator", Name: "Coordinator", ModelProvider: coordinator.Provider, ModelID: coordinator.ModelID, ThinkingLevel: coordinator.ThinkingLevel, FallbackProvider: coordinator.FallbackProvider, FallbackModelID: coordinator.FallbackModelID, CreatedAt: now})
+	return err
 }

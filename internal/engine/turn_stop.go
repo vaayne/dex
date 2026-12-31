@@ -131,7 +131,7 @@ func traceTaskStop(ctx context.Context, ref Ref, id durable.TaskID) func(error) 
 }
 
 func (a *Bots) stopTask(ctx context.Context, ref Ref, c harness.Conversation, id durable.TaskID) error {
-	h, err := a.harness(ctx, ref.BotID)
+	h, err := a.executionHarness(ctx, ref)
 	if err != nil {
 		return err
 	}

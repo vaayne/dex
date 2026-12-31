@@ -61,10 +61,15 @@ func toolView(a Automation) ToolInfo {
 }
 
 func (s *ToolService) List(ctx context.Context, c engine.TaskContext) ([]ToolInfo, error) {
-	if _, _, err := s.toolCaller(ctx, s.service.q, c); err != nil {
+	conv, _, err := s.toolCaller(ctx, s.service.q, c)
+	if err != nil {
 		return nil, err
 	}
-	rows, err := s.service.List(ctx, c.BotID)
+	filter := ""
+	if conv.BotID != c.BotID {
+		filter = conv.ProjectID.String
+	}
+	rows, err := s.service.ListAll(ctx, c.BotID, filter)
 	if err != nil {
 		return nil, err
 	}
@@ -77,12 +82,16 @@ func (s *ToolService) List(ctx context.Context, c engine.TaskContext) ([]ToolInf
 }
 
 func (s *ToolService) Get(ctx context.Context, c engine.TaskContext, id string) (ToolInfo, error) {
-	if _, _, err := s.toolCaller(ctx, s.service.q, c); err != nil {
+	conv, _, err := s.toolCaller(ctx, s.service.q, c)
+	if err != nil {
 		return ToolInfo{}, err
 	}
 	a, err := s.service.Get(ctx, c.BotID, id)
 	if err != nil {
 		return ToolInfo{}, err
+	}
+	if conv.BotID != c.BotID && conv.ProjectID.String != a.ProjectID {
+		return ToolInfo{}, ErrNotFound
 	}
 	runs, err := s.service.Runs(ctx, c.BotID, id, 10)
 	if err != nil {
@@ -259,12 +268,16 @@ func (s *ToolService) Create(ctx context.Context, c engine.TaskContext, p ToolPa
 
 func (s *ToolService) Update(ctx context.Context, c engine.TaskContext, p ToolPatch) (ToolInfo, error) {
 	var out ToolInfo
-	if _, replay, err := s.operation(ctx, s.service.q, c, "update", &out); err != nil || replay {
+	conv, replay, err := s.operation(ctx, s.service.q, c, "update", &out)
+	if err != nil || replay {
 		return out, err
 	}
 	saved, err := s.service.Get(ctx, c.BotID, p.ID)
 	if err != nil {
 		return out, err
+	}
+	if conv.BotID != c.BotID && conv.ProjectID.String != saved.ProjectID {
+		return out, ErrNotFound
 	}
 	apply := func(svc *Service, base Input, currentRunner string) Input {
 		patch := p
@@ -317,18 +330,22 @@ func (s *ToolService) prepareWorkdir(ctx context.Context, botID string, in Input
 
 func (s *ToolService) Run(ctx context.Context, c engine.TaskContext, id string) (ToolRun, error) {
 	var out ToolRun
-	if _, replay, err := s.operation(ctx, s.service.q, c, "run", &out); err != nil || replay {
+	conv, replay, err := s.operation(ctx, s.service.q, c, "run", &out)
+	if err != nil || replay {
 		return out, err
 	}
 	// The Runner check does network I/O. The tool does it before the transaction
 	// and the input transaction compares the Runner again. The transaction checks
 	// if the Automation exists so a retry of a stored call can still replay.
 	row, preErr := s.service.get(ctx, c.BotID, id)
+	if preErr == nil && conv.BotID != c.BotID && conv.ProjectID != row.ProjectID {
+		return out, ErrNotFound
+	}
 	var input session.AutomationInput
 	if preErr == nil {
 		input, preErr = s.service.preflight(ctx, row)
 	}
-	err := s.mutate(ctx, c, "run", func(local *Service, _ sqlc.Session) (any, error) {
+	err = s.mutate(ctx, c, "run", func(local *Service, _ sqlc.Session) (any, error) {
 		if preErr != nil {
 			return nil, preErr
 		}

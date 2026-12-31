@@ -97,6 +97,11 @@ func (l *Ledger) startDeliveryFrom(ctx context.Context, t sqlc.Task, sourceID st
 	if err != nil {
 		return t, err
 	}
+	if created && t.AssigneeBotID == "coordinator" {
+		if err := l.q.BindConvertedDelivery(ctx, sqlc.BindConvertedDeliveryParams{Session: conv.ID, Task: t.ID}); err != nil {
+			return t, err
+		}
+	}
 	if created && t.Generation == 1 {
 		if sourceID == "" {
 			sourceID, err = l.q.TaskCreationSource(ctx, t.ID)

@@ -104,6 +104,40 @@ starting the task scheduler, `Bots` withdraws pending inputs and marks
 isolated conversations aborted, and only then calls `Resume` so unisolated
 work can run.
 
+### Converted Session storage
+
+The Coordinator owns the business Session. The Session binding selects the
+original storage key. At startup, Dex checks the Project, the conversation
+record type and the storage key. For the first input, the engine uses the
+Session ID because the native conversation does not yet exist. Use the
+Session ID on upload requests to select its workspace. See
+[Bot conversion](bots.md#convert-a-bot-to-a-project).
+
+While a Bot exists, settings come from `bots`. The row in
+`execution_profiles` holds the resource key and the notification reference.
+The transfer reads the latest settings in the same transaction that deletes
+the Bot. Only a Project storage binding can expose the retained profile to
+the engine. The key cannot create a new Bot or Main.
+After the first conversion request, Dex blocks a schema downgrade that
+would drop the input queue or expose the private profile as a Bot.
+
+When a grant changes, new Project inputs wait for the runtime to load the
+updated grants. A reload failure keeps admission closed. Work already sent
+to an external service can still finish.
+
+A storage key can serve Sessions in several Projects. Each existing Project
+has its own runtime key for that source. The key selects a Harness, recovery
+queue and usage cache. The SQLite view `scoped_record_ids` restricts lookups
+and scans. A new record and its scope commit together. Document revisions
+stay with their document. The original key still addresses the Runner,
+workspace and encrypted data.
+
+For existing Projects, Dex records Vault and MCP references, plugin grants
+and tool model revisions during the transfer. Loading a runtime checks the
+references against the current configuration. A plugin call checks the
+live grant again. A tool model call must match the saved revision. A new
+grant on the source cannot add a tool to a different Project.
+
 ## Decisions in Go extensions
 
 Set `Options.DecisionProviders` to the instances that trusted extensions can use.

@@ -49,6 +49,12 @@ func (s *Submission) Wait(ctx context.Context) (Outcome, error) {
 }
 
 func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, error) {
+	business := ref
+	key, err := a.executionKey(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+	ref.BotID = key
 	if input.RequestID == "" {
 		return nil, fmt.Errorf("%w: request ID is required", ErrInvalidInput)
 	}
@@ -103,7 +109,7 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 	}
 	var native durable.Submission
 	if record := existing; record != nil {
-		h, err := a.harness(ctx, ref.BotID)
+		h, err := a.executionHarness(ctx, ref)
 		if err != nil {
 			return nil, err
 		}
@@ -112,6 +118,9 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 			return nil, err
 		}
 	} else {
+		if err := a.checkProjectGrants(business.BotID, key); err != nil {
+			return nil, err
+		}
 		if input.BeforeAdmission != nil {
 			if err := input.BeforeAdmission(ctx); err != nil {
 				return nil, err
@@ -230,7 +239,7 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 			}
 			return nil, err
 		}
-		h, err := a.harness(ctx, ref.BotID)
+		h, err := a.executionHarness(ctx, ref)
 		if err != nil {
 			return nil, err
 		}
@@ -240,7 +249,7 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 	}
 	slow.Stop()
 	slow = warnSlow(ref, "activity_watch")
-	return a.settleSubmission(ctx, ref, conversation, input, native), nil
+	return a.settleSubmission(ctx, business, ref, conversation, input, native), nil
 }
 
 func (a *Bots) prepareInput(ctx context.Context, ref Ref, input *Input) (string, error) {
@@ -338,6 +347,12 @@ func (a *Bots) stageAttachments(ctx context.Context, botID string, h runner.Hand
 	remoteEnv, err := h.Env(ctx, h.Workspace(), nil)
 	if err != nil {
 		return err
+	}
+	if a.config.RuntimeStorage != nil {
+		botID, err = a.config.RuntimeStorage(ctx, botID)
+		if err != nil {
+			return err
+		}
 	}
 	localWorkspace := filepath.Join(a.config.DataDir, "agents", botID, "workspace")
 	for _, attachment := range attachments {
@@ -453,9 +468,9 @@ func (a *Bots) configureAPI(ctx context.Context, ref Ref, conversation harness.C
 	return err
 }
 
-func (a *Bots) settleSubmission(ctx context.Context, ref Ref, conversation harness.Conversation, input Input, native durable.Submission) *Submission {
+func (a *Bots) settleSubmission(ctx context.Context, business, ref Ref, conversation harness.Conversation, input Input, native durable.Submission) *Submission {
 	result := &Submission{ID: int64(native.ID()), CLI: input.CLI, native: native, done: make(chan struct{})}
-	stopActivity, watchErr := a.startActivityWatch(ctx, ref, conversation, input)
+	stopActivity, watchErr := a.startActivityWatch(ctx, business, conversation, input)
 	if watchErr != nil {
 		slog.Error("track session activity", "agent", ref.BotID, "conversation", ref.ID, "error", watchErr)
 	}

@@ -1788,6 +1788,55 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/bots/{botId}/conversion:
+    parameters:
+      - in: path
+        name: botId
+        required: true
+        schema: { type: string }
+    get:
+      operationId: previewConversion
+      responses:
+        "200":
+          description: A read-only preview of the new Project.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConversionPreview" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/project-conversions/{requestId}:
+    parameters:
+      - in: path
+        name: requestId
+        required: true
+        schema: { type: string }
+    post:
+      operationId: confirmConversion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sourceId, digest]
+              properties:
+                sourceId: { type: string }
+                digest: { type: string }
+      responses:
+        "202":
+          description: A durable conversion receipt.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConversionReceipt" }
+        default: { $ref: "#/components/responses/Error" }
+    get:
+      operationId: getConversion
+      responses:
+        "200":
+          description: The latest conversion status.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConversionReceipt" }
+        default: { $ref: "#/components/responses/Error" }
   /api/projects:
     get:
       operationId: listProjects
@@ -2884,6 +2933,11 @@ paths:
         schema: { type: string }
     post:
       operationId: createUpload
+      parameters:
+        - name: sessionId
+          in: query
+          description: Resolve the workspace from this Session.
+          schema: { type: integer, format: int64 }
       description: >
         Stores one file for a later message, in the bot workspace at
         `uploads/<id>/<name>`. The bot reads it with its tools. The largest
@@ -2920,6 +2974,11 @@ paths:
         schema: { type: string }
     get:
       operationId: getUpload
+      parameters:
+        - name: sessionId
+          in: query
+          description: Resolve the workspace from this Session.
+          schema: { type: integer, format: int64 }
       description: >
         The file of an upload. PNG, JPEG, GIF and WebP images come inline with
         their type; all other files come as a download of type
@@ -6558,6 +6617,43 @@ components:
         runningChannels: { type: integer, format: int64 }
         enabledAutomations: { type: integer, format: int64 }
 
+    ConversionPreview:
+      type: object
+      x-go-type: bot.ConversionPreview
+      x-go-type-import:
+        path: github.com/vaayne/dex/internal/bot
+      required: [
+        sourceId,
+        projectName,
+        digest,
+        mainSessionId,
+        sessionsToMove,
+        sessionsInProjects,
+        tasksToMove,
+        automationsToMove,
+        subscriptionsOwned,
+        notificationTargets,
+      ]
+      properties:
+        sourceId: { type: string }
+        projectName: { type: string }
+        digest: { type: string }
+        mainSessionId: { type: integer, format: int64 }
+        sessionsToMove: { type: integer, format: int64 }
+        sessionsInProjects: { type: integer, format: int64 }
+        tasksToMove: { type: integer, format: int64 }
+        automationsToMove: { type: integer, format: int64 }
+        subscriptionsOwned: { type: integer, format: int64 }
+        notificationTargets: { type: integer, format: int64 }
+    ConversionReceipt:
+      type: object
+      required: [requestId, projectId, phase, preview, changed]
+      properties:
+        requestId: { type: string }
+        projectId: { type: string }
+        phase: { type: string }
+        preview: { $ref: "#/components/schemas/ConversionPreview" }
+        changed: { type: boolean }
     Project:
       type: object
       x-go-type: bot.Project

@@ -157,6 +157,28 @@ and the message estimate belongs to System & runtime. Cache statistics use
 recorded counters only. Divide cache reads by the sum of new input, cache reads,
 and cache writes. The rate is absent when the denominator is zero.
 
+### Inputs during conversion
+
+During [conversion](bots.md#convert-a-bot-to-a-project), Dex records new
+user messages, Automation runs, resets, Dreams, Events, reports and Task
+wakes in `conversion_inputs`.
+Each row points to the original submission. Admission skips these rows
+until the transfer commits. An answer to an open question can still reach
+the active turn. Child recovery skips held input. On commit, the worker
+wakes Session delivery. It uses the original submission IDs and queue order.
+A native admission receipt removes the hold. After a restart, Dex checks
+the native submission before it settles an interrupted child turn.
+
+An Event subscription keeps separate storage keys for the owner and
+notification target. Verify the subscription ID, destination key and
+Project binding before processing a batch. Reports go to the bound Main.
+The transfer retains batch positions and outbox IDs. For a Channel bound to a
+converting or converted Main, Dex records each outbound part in `conversion_sends` before
+it contacts the channel. The receipt transaction clears this record.
+If Dex restarts before it records the outcome, it marks the delivery as
+failed. It does not send the part again. Explicit retry responses still use
+the platform retry policy. Other Channels use their usual delivery policy.
+
 ## Input and replies
 
 Every enqueue writes `submissions.source` (`user`, `parent`, `child`,

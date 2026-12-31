@@ -106,6 +106,27 @@ func (s *Store) Stamp(ctx context.Context) string {
 	return "vault:" + strconv.FormatInt(rev, 10)
 }
 
+// LoadRuntime reads only live references granted to this Project at conversion.
+func (s *Store) LoadRuntime(ctx context.Context, runtimeKey string) (Snapshot, error) {
+	rows, err := s.q.RuntimeVaultEntries(ctx, runtimeKey)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	wide, narrow := map[string]entry{}, map[string]entry{}
+	for _, row := range rows {
+		value, err := s.decrypt(row.Ciphertext)
+		if err != nil {
+			return Snapshot{}, err
+		}
+		entries := wide
+		if row.Kind == kindAgent {
+			entries = narrow
+		}
+		entries[row.Name] = entry{Value: value, UpdatedAt: time.UnixMilli(row.UpdatedAt).UTC()}
+	}
+	return snapshot(wide, narrow), nil
+}
+
 // Load reads the dex level and the bot level.
 func (s *Store) Load(ctx context.Context, botID string) (Snapshot, error) {
 	wide, err := s.read(ctx, s.q, kindDex, "")

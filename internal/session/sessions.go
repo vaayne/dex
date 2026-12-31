@@ -228,7 +228,7 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 		}
 		return s.ref(ctx, s.q, c)
 	}
-	target, err := s.q.GetBot(ctx, r.BotID)
+	target, err := s.q.GetBot(ctx, parent.BotID)
 	if err != nil {
 		return Ref{}, err
 	}
@@ -239,7 +239,7 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 	}
 	// Same-Bot children inherit Session overrides. Cross-Bot children keep the Project and use the target Bot model.
 	inherited := parent
-	if target.ID != r.BotID {
+	if target.ID != parent.BotID {
 		inherited = sqlc.Session{}
 	}
 	inheritedOptions := sessionOptions(target, inherited)
@@ -271,7 +271,7 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 		}
 	}
 	cwd := inherited.Cwd
-	if _, err := s.q.GetBot(ctx, r.BotID); err != nil {
+	if _, err := s.q.GetBot(ctx, parent.BotID); err != nil {
 		return Ref{}, err
 	} else if effectiveRunner(environment) != effectiveRunner(parent.RunnerID) {
 		cwd = ""

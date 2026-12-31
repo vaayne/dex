@@ -33,6 +33,10 @@ const (
 var errCLINotRun = errors.New("CLI turn not claimed")
 
 func (s *Service) admissionOptions(ctx context.Context, q *sqlc.Queries, bot sqlc.Bot, conv sqlc.Session) (engine.Options, error) {
+	bot, err := executionProfile(ctx, q, conv, bot)
+	if err != nil {
+		return engine.Options{}, err
+	}
 	project, err := projectContext(ctx, q, conv)
 	if err != nil {
 		return engine.Options{}, err
@@ -335,7 +339,7 @@ func (s *Service) claimCLITurn(ctx context.Context, request engine.CLIRequest) (
 	if err := checkAdmission(ctx, q, id); err != nil {
 		return turn, err
 	}
-	if err := db.RequireBotExists(ctx, q, ref.BotID); err != nil {
+	if err := db.RequireBotExists(ctx, q, conv.BotID); err != nil {
 		return turn, err
 	}
 	if newClaim {
@@ -423,7 +427,7 @@ func (s *Service) bindCLIMember(ctx context.Context, request engine.CLIRequest, 
 	if err := checkAdmission(ctx, q, request.RequestID); err != nil {
 		return turn, err
 	}
-	if err := db.RequireBotExists(ctx, q, ref.BotID); err != nil {
+	if err := db.RequireBotExists(ctx, q, conv.BotID); err != nil {
 		return turn, err
 	}
 	if group != nil {

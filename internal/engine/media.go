@@ -123,9 +123,10 @@ func (a *Bots) mediaTools(ctx context.Context, botID string, cli CLITools, looku
 				if source.BotID != botID || !current(ctx) {
 					return durable.ToolExecutionResult{}, harness.ErrMediaDenied
 				}
-				a.mu.Lock()
-				resource := a.resources[botID]
-				a.mu.Unlock()
+				resource, err := a.toolResources(ctx, source)
+				if err != nil {
+					return durable.ToolExecutionResult{}, err
+				}
 				if resource == nil || resource.cli.tools.tools[tool].rich == nil {
 					return durable.ToolExecutionResult{}, harness.ErrMediaDenied
 				}
