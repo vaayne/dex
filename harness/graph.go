@@ -34,39 +34,58 @@ type TaskGraphState struct {
 }
 
 func (h *harness) taskGraph(ctx context.Context) (graph TaskGraph, changed <-chan struct{}, err error) {
+	var tasks []durable.RawTask
 	err = h.session.ReadView(ctx, func(durable.DocumentReader) error {
 		changed = h.change()
-		tasks, err := h.scanLiveTasks(ctx)
-		if err != nil {
-			return err
+		var scanErr error
+		tasks, scanErr = h.scanLiveTasks(ctx)
+		return scanErr
+	})
+	if err != nil {
+		return graph, changed, err
+	}
+	blocked := make(map[durable.TaskID]string, len(tasks))
+	for _, t := range tasks {
+		reason := "dependency_unavailable"
+		if deps, depErr := h.dependencies(ctx, t.ConversationID); depErr == nil {
+			reason = h.blockedBy(t, deps.Registry.Task(t.Kind))
 		}
-		registry := h.options.Registry.Snapshot()
-		graph.Tasks = make(map[durable.TaskID]TaskGraphNode, len(tasks))
+		blocked[t.ID] = reason
+	}
+	ownedByTask := map[durable.TaskID][]durable.ConversationID{}
+	err = h.session.ReadView(ctx, func(durable.DocumentReader) error {
 		for _, t := range tasks {
-			state := t.State
-			node := TaskGraphNode{Blocked: h.blockedBy(t, registry.Task(t.Kind)), ID: t.ID, Kind: t.Kind, ConversationID: t.ConversationID, Owner: t.Owner, Background: t.Background, AbortRequested: t.AbortRequested,
-				State: TaskGraphState{Status: state.Status, On: state.On, Policy: state.Policy, Until: state.Until, Signals: state.Signals}}
-			if state.Checkpoint != nil {
-				cp, _ := (*state.Checkpoint).(durable.JSONObject)
-				node.State.Phase, _ = cp["phase"].(string)
-			}
-			if state.Outcome != nil {
-				node.State.Outcome = state.Outcome.Status
-			}
-			owned, err := scanAll(func(cursor durable.Cursor) (durable.Page[durable.ConversationRecord, durable.Cursor], error) {
+			owned, scanErr := scanAll(func(cursor durable.Cursor) (durable.Page[durable.ConversationRecord, durable.Cursor], error) {
 				return h.store.ScanConversations(ctx, durable.ConversationQuery{OwnerTaskID: &t.ID}, 128, cursor)
 			})
-			if err != nil {
-				return err
+			if scanErr != nil {
+				return scanErr
 			}
 			for _, c := range owned {
-				node.Conversations = append(node.Conversations, c.ID)
+				ownedByTask[t.ID] = append(ownedByTask[t.ID], c.ID)
 			}
-			graph.Tasks[t.ID] = node
 		}
 		return nil
 	})
-	return
+	if err != nil {
+		return graph, changed, err
+	}
+	graph.Tasks = make(map[durable.TaskID]TaskGraphNode, len(tasks))
+	for _, t := range tasks {
+		state := t.State
+		node := TaskGraphNode{Blocked: blocked[t.ID], ID: t.ID, Kind: t.Kind, ConversationID: t.ConversationID, Owner: t.Owner, Background: t.Background, AbortRequested: t.AbortRequested,
+			State: TaskGraphState{Status: state.Status, On: state.On, Policy: state.Policy, Until: state.Until, Signals: state.Signals}}
+		if state.Checkpoint != nil {
+			cp, _ := (*state.Checkpoint).(durable.JSONObject)
+			node.State.Phase, _ = cp["phase"].(string)
+		}
+		if state.Outcome != nil {
+			node.State.Outcome = state.Outcome.Status
+		}
+		node.Conversations = ownedByTask[t.ID]
+		graph.Tasks[t.ID] = node
+	}
+	return graph, changed, nil
 }
 
 type TaskGraphWatch = Watch[TaskGraph]

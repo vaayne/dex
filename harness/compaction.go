@@ -52,7 +52,11 @@ func (h *harness) compact(ctx context.Context, task durable.RawTask) error {
 			return h.summarize(ctx, task, pinned, input.Instructions)
 		}
 	}
-	agent, _, err := h.agent(ctx, task.ConversationID)
+	deps, err := h.dependencies(ctx, task.ConversationID)
+	if err != nil {
+		return err
+	}
+	agent, _, err := h.agentFor(ctx, task.ConversationID, deps)
 	if err != nil {
 		return err
 	}
@@ -62,7 +66,7 @@ func (h *harness) compact(ctx context.Context, task durable.RawTask) error {
 		return err
 	}
 	const defaultRecentTokens = 20_000
-	keep := h.settings().Compaction.KeepRecentTokens
+	keep := deps.Settings.Compaction.KeepRecentTokens
 	if keep == 0 {
 		keep = defaultRecentTokens
 	}
@@ -133,6 +137,9 @@ func (h *harness) compact(ctx context.Context, task durable.RawTask) error {
 }
 
 func (h *harness) placeSummary(ctx context.Context, task durable.RawTask, firstKept durable.EntryID, summary string, message *ai.AssistantMessage) error {
+	if err := h.PrepareConversation(ctx, task.ConversationID); err != nil {
+		return err
+	}
 	conversation := &conversation{h: h, id: task.ConversationID}
 	input, err := durable.FromJSONValue[CompactionInput](task.Input)
 	if err != nil {

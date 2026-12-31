@@ -44,12 +44,20 @@ func (c *conversation) Configure(ctx context.Context, change AgentChange) error 
 }
 
 func (c *conversation) Admit(tx durable.Tx, draft durable.SubmissionDraft) (durable.SubmissionID, error) {
-	return admitSubmission(tx, c.id, draft, now(), c.h.queueModes())
+	deps, err := c.h.preparedDependencies(c.id)
+	if err != nil {
+		return 0, err
+	}
+	settings := deps.Settings
+	return admitSubmission(tx, c.id, draft, now(), QueueModes{SteeringMode: settings.SteeringMode, FollowUpMode: settings.FollowUpMode})
 }
 
 func (c *conversation) Submit(ctx context.Context, draft durable.SubmissionDraft) (durable.Submission, error) {
 	if c.h.options.ReadOnly {
 		return nil, &durable.ReadOnlySessionError{}
+	}
+	if err := c.h.PrepareConversation(ctx, c.id); err != nil {
+		return nil, err
 	}
 	var id durable.SubmissionID
 	_, err := c.Commit(ctx, func(tx durable.Tx) (any, error) {

@@ -60,8 +60,14 @@ func (a hookAPI) Agent(ctx context.Context) (durable.Agent, error) {
 	agent, _, err := a.agent(ctx, a.ConversationID())
 	return agent, err
 }
-func (a hookAPI) Models() durable.Models { return a.options.Models }
-func (a hookAPI) Now() float64           { return a.now() }
+func (a hookAPI) Models() durable.Models {
+	deps, err := a.preparedDependencies(a.ConversationID())
+	if err != nil {
+		return nil
+	}
+	return deps.Models
+}
+func (a hookAPI) Now() float64 { return a.now() }
 func (a hookAPI) Env(ctx context.Context) (env.ExecutionEnv, error) {
 	if a.options.Env == nil {
 		return nil, nil

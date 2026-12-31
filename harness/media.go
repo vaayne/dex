@@ -61,7 +61,15 @@ func (h *harness) resolveMedia(ctx context.Context, task durable.RawTask, ref du
 
 // Media makes a single direct request. Only task calls have a replay journal and ledger.
 func (h *harness) Media(ctx context.Context, ref durable.ModelRef, in durable.MediaInput) (durable.MediaResult, error) {
-	p, err := h.resolveMedia(ctx, durable.RawTask{}, ref, in)
+	return h.media(ctx, durable.RawTask{}, ref, in)
+}
+
+func (h *harness) MediaForConversation(ctx context.Context, id durable.ConversationID, ref durable.ModelRef, in durable.MediaInput) (durable.MediaResult, error) {
+	return h.media(ctx, durable.RawTask{ConversationID: id}, ref, in)
+}
+
+func (h *harness) media(ctx context.Context, task durable.RawTask, ref durable.ModelRef, in durable.MediaInput) (durable.MediaResult, error) {
+	p, err := h.resolveMedia(ctx, task, ref, in)
 	if err != nil {
 		return durable.MediaResult{}, err
 	}
