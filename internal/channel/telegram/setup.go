@@ -55,8 +55,8 @@ type Telegram struct {
 }
 
 // View returns public Telegram settings and managed setup availability.
-func (s *SetupService) View(ctx context.Context, botID string) (Telegram, error) {
-	view, err := s.view(ctx, botID)
+func (s *SetupService) View(ctx context.Context, channelID string) (Telegram, error) {
+	view, err := s.view(ctx, channelID)
 	if err == nil {
 		view.ManagerConfigured, view.ManagedCreationAvailable = s.managerStatus()
 	}
@@ -64,9 +64,9 @@ func (s *SetupService) View(ctx context.Context, botID string) (Telegram, error)
 }
 
 // view leaves out manager status so callers can hold the settings lock.
-func (s *SetupService) view(ctx context.Context, botID string) (Telegram, error) {
+func (s *SetupService) view(ctx context.Context, channelID string) (Telegram, error) {
 	view := Telegram{AllowedUsers: []int64{}, Status: channel.Status{State: "off"}, Transport: "polling"}
-	row, err := s.q.GetTelegramSettings(ctx, botID)
+	row, err := s.q.GetTelegramSettings(ctx, channelID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return Telegram{}, err
 	}
@@ -85,20 +85,20 @@ func (s *SetupService) view(ctx context.Context, botID string) (Telegram, error)
 		}
 	}
 	if s.status != nil {
-		view.Status = s.status(botID)
+		view.Status = s.status(channelID)
 	}
 	return view, nil
 }
 
 // State returns the runtime state and pairing flag without provider error text.
-func (s *SetupService) State(ctx context.Context, botID string) (state string, paired bool, err error) {
-	view, err := s.view(ctx, botID)
+func (s *SetupService) State(ctx context.Context, channelID string) (state string, paired bool, err error) {
+	view, err := s.view(ctx, channelID)
 	return view.Status.State, len(view.AllowedUsers) != 0, err
 }
 
 // FingerprintLocked detects changes to the saved account or pairing before approval.
-func (s *SetupService) FingerprintLocked(ctx context.Context, botID string) ([sha256.Size]byte, error) {
-	row, err := s.q.GetTelegramSettings(ctx, botID)
+func (s *SetupService) FingerprintLocked(ctx context.Context, channelID string) ([sha256.Size]byte, error) {
+	row, err := s.q.GetTelegramSettings(ctx, channelID)
 	if err != nil {
 		return [sha256.Size]byte{}, err
 	}
@@ -108,8 +108,8 @@ func (s *SetupService) FingerprintLocked(ctx context.Context, botID string) ([sh
 }
 
 // Config returns the saved bot configuration, or nil when Telegram is off.
-func (s *SetupService) Config(ctx context.Context, botID string) (*Config, error) {
-	row, err := s.q.GetTelegramSettings(ctx, botID)
+func (s *SetupService) Config(ctx context.Context, channelID string) (*Config, error) {
+	row, err := s.q.GetTelegramSettings(ctx, channelID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -124,7 +124,7 @@ func (s *SetupService) Config(ctx context.Context, botID string) (*Config, error
 	if err := json.Unmarshal([]byte(row.Options), &options); err != nil {
 		return nil, err
 	}
-	cfg := &Config{Options: options, Token: row.Token, AllowedUsers: users, APIURL: s.apiURL, Pair: s.pairTelegram(botID, row.Token), RetryAt: row.RetryAt,
+	cfg := &Config{Options: options, Token: row.Token, AllowedUsers: users, APIURL: s.apiURL, Pair: s.pairTelegram(channelID, row.Token), RetryAt: row.RetryAt,
 		Webhook: WebhookConfig{URL: row.WebhookUrl, SecretToken: row.WebhookSecret}}
 	if strings.Contains(row.Token, telegramVaultMarker) {
 		cfg.CredentialRef = row.Token
@@ -140,18 +140,18 @@ func (s *SetupService) Config(ctx context.Context, botID string) (*Config, error
 }
 
 // Set saves the configuration and restarts the bot. An empty token keeps the saved token.
-func (s *SetupService) Set(ctx context.Context, botID string, token string, allowedUsers []int64, options *Options, transport string, webhook *WebhookConfig) error {
+func (s *SetupService) Set(ctx context.Context, channelID string, token string, allowedUsers []int64, options *Options, transport string, webhook *WebhookConfig) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.setLocked(ctx, botID, token, allowedUsers, options, transport, webhook)
+	return s.setLocked(ctx, channelID, token, allowedUsers, options, transport, webhook)
 }
 
-func (s *SetupService) setLocked(ctx context.Context, botID, token string, allowedUsers []int64, options *Options, transport string, webhook *WebhookConfig) error {
-	if _, err := db.ChannelTarget(ctx, s.q, botID, "telegram"); err != nil {
+func (s *SetupService) setLocked(ctx context.Context, channelID, token string, allowedUsers []int64, options *Options, transport string, webhook *WebhookConfig) error {
+	if _, err := db.ChannelTarget(ctx, s.q, channelID, "telegram"); err != nil {
 		return err
 	}
 	// Pairing uses TryLock, so this snapshot cannot change before the old bot joins.
-	saved, err := s.Config(ctx, botID)
+	saved, err := s.Config(ctx, channelID)
 	if err != nil {
 		return err
 	}
@@ -175,7 +175,7 @@ func (s *SetupService) setLocked(ctx context.Context, botID, token string, allow
 		return fmt.Errorf("%w: the manager bot must be separate from the channel bot", ErrInvalid)
 	}
 	key := cmp.Or(cfg.CredentialRef, cfg.Token)
-	cfg.Pair = s.pairTelegram(botID, key)
+	cfg.Pair = s.pairTelegram(channelID, key)
 	account, _, _ := strings.Cut(cfg.Token, ":")
 	sameBot := saved != nil && strings.HasPrefix(saved.Token, account+":")
 	if sameBot {
@@ -198,7 +198,7 @@ func (s *SetupService) setLocked(ctx context.Context, botID, token string, allow
 	if err := cfg.Validate(); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
-	if err := s.checkTelegramAccount(ctx, botID, account); err != nil {
+	if err := s.checkTelegramAccount(ctx, channelID, account); err != nil {
 		return err
 	}
 	users := make([]string, len(allowedUsers))
@@ -209,11 +209,11 @@ func (s *SetupService) setLocked(ctx context.Context, botID, token string, allow
 	if err != nil {
 		return err
 	}
-	s.onChange(botID, nil)
+	s.onChange(channelID, nil)
 	committed := false
 	defer func() {
-		if !committed && saved != nil && db.CanStartChannel(ctx, s.q, botID, "telegram") {
-			s.onChange(botID, saved)
+		if !committed && saved != nil && db.CanStartChannel(ctx, s.q, channelID, "telegram") {
+			s.onChange(channelID, saved)
 		}
 	}()
 	if saved != nil && saved.Webhook.URL != "" && (!sameBot || cfg.Webhook.URL == "") {
@@ -225,9 +225,9 @@ func (s *SetupService) setLocked(ctx context.Context, botID, token string, allow
 			return err
 		}
 	}
-	if err := db.WriteActiveChannel(ctx, s.db, botID, "telegram", func(q *sqlc.Queries) error {
+	if err := db.WriteActiveChannel(ctx, s.db, channelID, "telegram", func(q *sqlc.Queries) error {
 		var err error
-		cfg.RetryAt, err = q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{BotID: botID,
+		cfg.RetryAt, err = q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{ChannelID: channelID,
 			Token: key, AllowedUsers: strings.Join(users, ","), Options: string(encoded),
 			WebhookUrl: cfg.Webhook.URL, WebhookSecret: cfg.Webhook.SecretToken,
 		})
@@ -239,35 +239,35 @@ func (s *SetupService) setLocked(ctx context.Context, botID, token string, allow
 		return err
 	}
 	committed = true
-	if db.CanStartChannel(ctx, s.q, botID, "telegram") {
-		s.onChange(botID, &cfg)
+	if db.CanStartChannel(ctx, s.q, channelID, "telegram") {
+		s.onChange(channelID, &cfg)
 	}
 	return nil
 }
 
 // RevokePairingLocked clears the owners and code without changing the account or transport.
-func (s *SetupService) RevokePairingLocked(ctx context.Context, botID string) error {
-	return s.setLocked(ctx, botID, "", nil, nil, "", nil)
+func (s *SetupService) RevokePairingLocked(ctx context.Context, channelID string) error {
+	return s.setLocked(ctx, channelID, "", nil, nil, "", nil)
 }
 
 // Delete turns Telegram off and forgets the token.
-func (s *SetupService) Delete(ctx context.Context, botID string) error {
+func (s *SetupService) Delete(ctx context.Context, channelID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.DisconnectLocked(ctx, botID)
+	return s.DisconnectLocked(ctx, channelID)
 }
 
 // DisconnectLocked stops the runtime, revokes the webhook, and deletes saved settings.
-func (s *SetupService) DisconnectLocked(ctx context.Context, botID string) error {
-	saved, err := s.Config(ctx, botID)
+func (s *SetupService) DisconnectLocked(ctx context.Context, channelID string) error {
+	saved, err := s.Config(ctx, channelID)
 	if err != nil {
 		return err
 	}
-	s.onChange(botID, nil)
+	s.onChange(channelID, nil)
 	committed := false
 	defer func() {
-		if !committed && saved != nil && db.CanStartChannel(ctx, s.q, botID, "telegram") {
-			s.onChange(botID, saved)
+		if !committed && saved != nil && db.CanStartChannel(ctx, s.q, channelID, "telegram") {
+			s.onChange(channelID, saved)
 		}
 	}()
 	if saved != nil && saved.Webhook.URL != "" {
@@ -275,8 +275,8 @@ func (s *SetupService) DisconnectLocked(ctx context.Context, botID string) error
 			return err
 		}
 	}
-	if err := db.WriteActiveChannel(ctx, s.db, botID, "telegram", func(q *sqlc.Queries) error {
-		if err := q.DeleteTelegramSettings(ctx, botID); err != nil {
+	if err := db.WriteActiveChannel(ctx, s.db, channelID, "telegram", func(q *sqlc.Queries) error {
+		if err := q.DeleteTelegramSettings(ctx, channelID); err != nil {
 			return err
 		}
 		if saved == nil {
@@ -288,28 +288,28 @@ func (s *SetupService) DisconnectLocked(ctx context.Context, botID string) error
 	}
 	committed = true
 	// Run cleanup again for staged uploads that deletion discarded.
-	s.onChange(botID, nil)
+	s.onChange(channelID, nil)
 	return nil
 }
 
 // StopLocked stops the runtime without changing saved settings.
-func (s *SetupService) StopLocked(botID string) {
-	s.onChange(botID, nil)
+func (s *SetupService) StopLocked(channelID string) {
+	s.onChange(channelID, nil)
 }
 
 // PrepareStartLocked loads settings before the coordinator starts any channel.
-// The returned function requires the same lock and rechecks Bot existence before starting.
-func (s *SetupService) PrepareStartLocked(ctx context.Context, botID string) (func(context.Context), error) {
-	if _, err := db.ChannelTarget(ctx, s.q, botID, "telegram"); err != nil {
+// The returned function requires the same lock and rechecks the destination before starting.
+func (s *SetupService) PrepareStartLocked(ctx context.Context, channelID string) (func(context.Context), error) {
+	if _, err := db.ChannelTarget(ctx, s.q, channelID, "telegram"); err != nil {
 		return nil, err
 	}
-	cfg, err := s.Config(ctx, botID)
+	cfg, err := s.Config(ctx, channelID)
 	if err != nil {
 		return nil, err
 	}
 	return func(startCtx context.Context) {
-		if cfg == nil || db.CanStartChannel(startCtx, s.q, botID, "telegram") {
-			s.onChange(botID, cfg)
+		if cfg == nil || db.CanStartChannel(startCtx, s.q, channelID, "telegram") {
+			s.onChange(channelID, cfg)
 		}
 	}, nil
 }

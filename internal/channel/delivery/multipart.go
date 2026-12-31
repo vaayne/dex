@@ -70,7 +70,7 @@ func (m *Manager) sendBatch(ctx context.Context, name string, bot channel.Bot, r
 			return partBatch{}, err
 		}
 		if m.pairingCheck != nil {
-			if err := actor.CheckDelivery(ctx, m.q, m.botID, r.Peer); err != nil {
+			if err := actor.CheckDelivery(ctx, m.q, m.channelID, r.Peer); err != nil {
 				if errors.Is(err, db.ErrChannelTarget) || errors.Is(err, session.ErrChannelUnauthorized) {
 					return partBatch{}, m.q.SupersedeOutboxByID(ctx, r.ID)
 				}

@@ -31,7 +31,7 @@ func TestUserStagedSourceDoesNotExposeAnotherBotsUpload(t *testing.T) {
 	if err := dbtest.Channel(ctx, q, "owner", "telegram"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{BotID: "owner", Token: "123:fixture", AllowedUsers: "42"}); err != nil {
+	if _, err := q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{ChannelID: "owner", Token: "123:fixture", AllowedUsers: "42"}); err != nil {
 		t.Fatal(err)
 	}
 	// Given one received album member and one speech claim that has not been received.
@@ -41,12 +41,12 @@ func TestUserStagedSourceDoesNotExposeAnotherBotsUpload(t *testing.T) {
 	p := policy.New(conn, sessions, "owner")
 	if err := p.StoreTelegramAlbum(ctx, "telegram:42", album, session.Message{
 		Attachments:    []engine.Attachment{{Name: "album.txt"}},
-		ChannelContext: session.ChannelContext{AccountID: "123", SenderID: "42", MediaGroup: "album"},
+		ChannelContext: session.ChannelContext{TargetID: 1, BindingVersion: 1, ChannelID: "owner", AccountID: "123", SenderID: "42", MediaGroup: "album"},
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if n, err := q.CreateTelegramEffect(ctx, sqlc.CreateTelegramEffectParams{
-		OperationKey: "stt:" + speech, SourceKey: speech, BotID: "owner", AccountID: "123", SenderID: "42",
+		OperationKey: "stt:" + speech, SourceKey: speech, ChannelID: "owner", AccountID: "123", SenderID: "42",
 		Peer: "telegram:42", Kind: "stt", InputJson: `{"Attachments":[{"name":"voice.ogg"}]}`,
 	}); err != nil || n != 1 {
 		t.Fatalf("stage speech: inserted=%d err=%v", n, err)

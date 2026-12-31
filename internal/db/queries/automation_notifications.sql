@@ -26,7 +26,7 @@ UPDATE bots SET primary_notification_target = ? WHERE id = ?;
 
 -- name: GetAutomationOutboxInfo :one
 -- The run ID is the ID of its submission, which keeps the final answer of the run.
-SELECT a.name, a.bot_id, CAST(b.address AS TEXT) AS address, b.version, b.target_session_id,
+SELECT a.name, a.bot_id, CAST(b.channel_id AS TEXT) AS channel_id, b.version, b.target_session_id,
     CAST(b.account_id AS TEXT) AS account_id, CAST(b.peer AS TEXT) AS peer,
     CAST(COALESCE(s.answer, '') AS TEXT) AS answer
 FROM automation_runs r

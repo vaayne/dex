@@ -10,6 +10,7 @@ import (
 
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/bot"
+	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
 func (h *handler) ListBots(ctx context.Context, _ api.ListBotsRequestObject) (api.ListBotsResponseObject, error) {
@@ -88,30 +89,6 @@ func (h *handler) UpdateBot(ctx context.Context, req api.UpdateBotRequestObject)
 	return api.UpdateBot200JSONResponse(bot), nil
 }
 
-func (h *handler) GetChannelSettings(ctx context.Context, req api.GetChannelSettingsRequestObject) (api.GetChannelSettingsResponseObject, error) {
-	settings, err := h.Pairing.ChannelSettings(ctx, req.ChannelId)
-	if err != nil {
-		return nil, err
-	}
-	return api.GetChannelSettings200JSONResponse(settings), nil
-}
-
-func (h *handler) GetChannels(ctx context.Context, req api.GetChannelsRequestObject) (api.GetChannelsResponseObject, error) {
-	main, err := h.Sessions.Main(ctx, botID(ctx))
-	if err != nil {
-		return nil, err
-	}
-	var setup string
-	if req.Params.Platform != nil {
-		setup = string(*req.Params.Platform)
-	}
-	channels, err := h.Pairing.Channels(ctx, main.ID, setup)
-	if err != nil {
-		return nil, err
-	}
-	return api.GetChannels200JSONResponse(channels), nil
-}
-
 func (h *handler) GetNotificationTargets(ctx context.Context, _ api.GetNotificationTargetsRequestObject) (api.GetNotificationTargetsResponseObject, error) {
 	targets, err := h.Pairing.NotificationTargets(ctx, botID(ctx))
 	if err != nil {
@@ -176,6 +153,14 @@ func (h *handler) GetBotAvatarImage(ctx context.Context, req api.GetBotAvatarIma
 	}, nil
 }
 
+func channelBinding(c sqlc.ListChannelsRow) api.ChannelBinding {
+	target := api.ChannelTarget{Type: "bot", Id: c.BotID}
+	if c.ProjectID.Valid {
+		target = api.ChannelTarget{Type: "project", Id: c.ProjectID.String}
+	}
+	return api.ChannelBinding{Id: c.ID, Platform: api.ChannelPlatform(c.Platform), Version: c.Version, Target: target, AccountId: c.AccountID}
+}
+
 func (h *handler) ListChannels(ctx context.Context, _ api.ListChannelsRequestObject) (api.ListChannelsResponseObject, error) {
 	rows, err := h.Pairing.List(ctx)
 	if err != nil {
@@ -183,39 +168,75 @@ func (h *handler) ListChannels(ctx context.Context, _ api.ListChannelsRequestObj
 	}
 	list := make(api.ListChannels200JSONResponse, 0, len(rows))
 	for _, c := range rows {
-		list = append(list, api.ChannelBinding{Id: c.ID, Address: c.Address, Platform: api.ChannelBindingPlatform(c.Platform), Version: c.Version, TargetSessionId: c.TargetSessionID, AccountId: c.AccountID})
+		list = append(list, channelBinding(c))
 	}
 	return list, nil
 }
 
+func (h *handler) channelMain(ctx context.Context, t api.ChannelTarget) (int64, error) {
+	if t.Id == "" {
+		return 0, errInvalid
+	}
+	switch t.Type {
+	case "bot":
+		m, err := h.Sessions.Main(ctx, t.Id)
+		return m.ID, err
+	case "project":
+		p, err := h.Bots.Project(ctx, t.Id)
+		if err != nil {
+			return 0, err
+		}
+		return p.MainSessionID, nil
+	}
+	return 0, errInvalid
+}
+
+func (h *handler) CreateChannel(ctx context.Context, req api.CreateChannelRequestObject) (api.CreateChannelResponseObject, error) {
+	b := req.Body
+	if b == nil || !b.Platform.Valid() {
+		return nil, errInvalid
+	}
+	main, err := h.channelMain(ctx, b.Target)
+	if err != nil {
+		return nil, err
+	}
+	c, err := h.Pairing.Create(ctx, string(b.Platform), main)
+	if err != nil {
+		return nil, err
+	}
+	return api.CreateChannel201JSONResponse{Id: c.ID, Platform: b.Platform, Target: b.Target, Version: c.Version}, nil
+}
+
+func (h *handler) GetChannelSettings(ctx context.Context, req api.GetChannelSettingsRequestObject) (api.GetChannelSettingsResponseObject, error) {
+	c, err := h.Pairing.Binding(ctx, req.ChannelId)
+	if err != nil {
+		return nil, err
+	}
+	view := api.GetChannelSettings200JSONResponse{Binding: channelBinding(c)}
+	switch c.Platform {
+	case "telegram":
+		v, e := h.Telegram.View(ctx, c.ID)
+		view.Telegram, err = &v, e
+	case "feishu":
+		v, e := h.Feishu.View(ctx, c.ID)
+		view.Feishu, err = &v, e
+	case "wechat":
+		v, e := h.Wechat.View(ctx, c.ID)
+		view.Wechat, err = &v, e
+	}
+	return view, err
+}
+
 func (h *handler) SetChannelTarget(ctx context.Context, req api.SetChannelTargetRequestObject) (api.SetChannelTargetResponseObject, error) {
 	b := req.Body
-	if b == nil || b.ExpectedVersion == nil || *b.ExpectedVersion < 0 {
+	if b == nil || b.ExpectedVersion < 1 {
 		return nil, errInvalid
 	}
-	var id int64
-	switch {
-	case b.BotId != nil && b.ProjectId == nil && b.TargetSessionId == nil:
-		main, err := h.Sessions.Main(ctx, *b.BotId)
-		if err != nil {
-			return nil, err
-		}
-		id = main.ID
-	case b.ProjectId != nil && b.BotId == nil && b.TargetSessionId == nil:
-		project, err := h.Bots.Project(ctx, *b.ProjectId)
-		if err != nil {
-			return nil, err
-		}
-		id = project.MainSessionID
-	case b.TargetSessionId != nil && b.BotId == nil && b.ProjectId == nil:
-		id = *b.TargetSessionId
-	default:
-		return nil, errInvalid
+	main, err := h.channelMain(ctx, b.Target)
+	if err != nil {
+		return nil, err
 	}
-	if id <= 0 {
-		return nil, errInvalid
-	}
-	if err := h.Pairing.SetChannelTarget(ctx, b.ChannelId, *b.ExpectedVersion, id); err != nil {
+	if err = h.Pairing.SetChannelTarget(ctx, req.ChannelId, b.ExpectedVersion, main); err != nil {
 		return nil, err
 	}
 	return api.SetChannelTarget204Response{}, nil

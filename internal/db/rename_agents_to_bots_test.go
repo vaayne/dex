@@ -123,7 +123,7 @@ VALUES ('source', 'example.invalid:993', 'fixture', 'secret', 'INBOX', 'config',
 	}
 
 	// Then the later migrations drop the legacy plugin tables, and the references stay valid.
-	if _, err := provider.Up(ctx); err != nil {
+	if _, err := provider.UpTo(ctx, 20261230150000); err != nil {
 		t.Fatal(err)
 	}
 	checkBotSQL(t, conn, `SELECT count(*) FROM sqlite_schema WHERE name GLOB 'plugin_github_*' OR name GLOB 'plugin_email_*'`, "0")

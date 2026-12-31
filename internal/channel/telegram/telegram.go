@@ -41,7 +41,7 @@ type Config struct {
 	APIURL       string // default https://api.telegram.org
 	// Pair consumes a code and returns the new allowlist, or nil for an invalid code.
 	Pair    func(context.Context, string, int64) ([]int64, error)
-	Uploads *upload.Store
+	Uploads upload.ForBot
 	RetryAt int64
 }
 
@@ -89,7 +89,7 @@ type inbound interface {
 	StoreTelegramAlbum(ctx context.Context, peer, source string, msg session.Message) error
 	ReadyTelegramAlbums(ctx context.Context) ([]Album, time.Duration, error)
 	FinishTelegramAlbum(ctx context.Context, source string) error
-	CleanupTelegramAlbums(ctx context.Context, store *upload.Store) error
+	CleanupTelegramAlbums(ctx context.Context, store upload.ForBot) error
 }
 
 // Bot is one Telegram bot that talks to one bot.
@@ -278,7 +278,7 @@ func (b *Bot) receive(ctx context.Context, u update) error {
 	if handled {
 		return nil
 	}
-	uploads := b.cfg.Uploads.ForBot(identity.UploadBot)
+	uploads := b.cfg.Uploads(identity.UploadBot)
 	var attachments []engine.Attachment
 	if staged != nil {
 		attachments = staged.Attachments

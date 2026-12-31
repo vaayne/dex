@@ -20,8 +20,6 @@ test.each([
   ["/b/default/bot", "", "/b/default", "Back"],
   ["/b/default/integrations", "", "/b/default/bot", "Back"],
   ["/b/default/skills", "", "/b/default/bot", "Back"],
-  ["/b/default/channels", "", "/b/default/bot", "Back"],
-  ["/b/default/channels/telegram", "", "/b/default/bot", "Back"],
   ["/b/default/automations/daily", "", "/automations?bot=default", "Back to Automations"],
   ["/artifacts", "?bot=work", "/b/work", "Back"],
   ["/automations", "?bot=work", "/b/work", "Back"],

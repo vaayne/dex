@@ -38,7 +38,7 @@ func TestUserCanDisconnectTelegramWhileItApprovesAnotherBotDeletion(t *testing.T
 	t.Cleanup(release)
 	conn := sessionDB(t, d)
 	d.setModel(t, "tool")
-	const channel = "/api/bots/default/channels/telegram"
+	channel := d.channel(t, "default", "telegram") + "/telegram"
 	d.must(t, http.MethodPut, channel, map[string]any{"token": fakeToken, "allowedUsers": []int64{42}}, nil)
 	bot := d.createCoder(t)
 	home := filepath.Join(dir, "agents", bot.ID)
@@ -73,7 +73,7 @@ func TestUserCanDisconnectTelegramWhileItApprovesAnotherBotDeletion(t *testing.T
 	case <-time.After(10 * time.Second):
 		t.Fatal("Telegram disconnect is waiting for approval cleanup")
 	}
-	if n := count(t, conn, `SELECT count(*) FROM telegram_settings WHERE bot_id = 'default'`); n != 0 {
+	if n := count(t, conn, `SELECT count(*) FROM telegram_settings WHERE channel_id IN (SELECT id FROM channel_destinations WHERE bot_id='default')`); n != 0 {
 		t.Fatalf("default Bot still has Telegram settings: %d", n)
 	}
 	if got := questionOutcome(t, conn, q.ID); !strings.Contains(got, "is permanently deleted") {

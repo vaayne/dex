@@ -33,7 +33,7 @@ type runtime struct {
 }
 
 // PairingCheck checks an account binding before a shared channel command.
-type PairingCheck func(ctx context.Context, q *sqlc.Queries, botID, peer, accountID string) error
+type PairingCheck func(ctx context.Context, q *sqlc.Queries, channelID, peer, accountID string) error
 
 // Manager runs bots and sends replies from durable storage.
 type Manager struct {
@@ -43,7 +43,7 @@ type Manager struct {
 	q         *sqlc.Queries
 	db        *sql.DB
 	sessions  *session.Service
-	botID     string
+	channelID string
 	now       func() time.Time
 	timer     func(time.Duration) (<-chan time.Time, func())
 	partPace  time.Duration
@@ -61,9 +61,9 @@ type Manager struct {
 
 // New creates a manager with optional policies and reaction authorizers keyed by platform.
 // Close it before closing the database.
-func New(ctx context.Context, db *sql.DB, sessions *session.Service, botID string, pairingCheck PairingCheck, policies map[string]Policy, reactionAllowed map[string]ReactionAuthorizer) *Manager {
+func New(ctx context.Context, db *sql.DB, sessions *session.Service, channelID string, pairingCheck PairingCheck, policies map[string]Policy, reactionAllowed map[string]ReactionAuthorizer) *Manager {
 	return &Manager{
-		ctx: ctx, db: db, q: sqlc.New(db), sessions: sessions, botID: botID, now: time.Now,
+		ctx: ctx, db: db, q: sqlc.New(db), sessions: sessions, channelID: channelID, now: time.Now,
 		commands: make(map[string]chan struct{}), bots: make(map[string]*runtime),
 		timer: deliveryTimer, partPace: 200 * time.Millisecond, batchPace: time.Second,
 		pairingCheck: pairingCheck, policies: maps.Clone(policies), reactionAllowed: maps.Clone(reactionAllowed),
@@ -174,12 +174,12 @@ func (m *Manager) ReceivedSource(ctx context.Context, source string) (bool, erro
 
 // Source returns the stored input and typing state for this manager's bot.
 func (m *Manager) Source(ctx context.Context, source string) (session.SourceReceipt, error) {
-	return m.sessions.LookupSource(ctx, m.botID, source)
+	return m.sessions.LookupSource(ctx, m.channelID, source)
 }
 
 // Pending reports input whose answer returns to this peer.
 func (m *Manager) Pending(ctx context.Context, peer string) (bool, error) {
-	n, err := m.q.CountChannelPending(ctx, sqlc.CountChannelPendingParams{BotID: m.botID, Peer: peer})
+	n, err := m.q.CountChannelPending(ctx, sqlc.CountChannelPendingParams{ChannelID: m.channelID, Peer: peer})
 	return n > 0, err
 }
 

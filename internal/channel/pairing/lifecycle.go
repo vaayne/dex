@@ -9,11 +9,11 @@ func (s *Service) StopChannels(channels []sqlc.ListBotChannelsRow) {
 	for _, c := range channels {
 		switch c.Platform {
 		case "telegram":
-			s.telegram.StopLocked(c.Address)
+			s.telegram.StopLocked(c.ID)
 		case "feishu":
-			s.feishu.StopLocked(c.Address)
+			s.feishu.StopLocked(c.ID)
 		case "wechat":
-			s.wechat.StopLocked(c.Address)
+			s.wechat.StopLocked(c.ID)
 		}
 	}
 }

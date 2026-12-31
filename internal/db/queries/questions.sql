@@ -55,10 +55,10 @@ UPDATE questions SET status = 'dismissed', settled_at = @now
 WHERE session_id = @session_id AND status IN ('open', 'answered');
 
 -- name: AddQuestionMessage :exec
-INSERT OR IGNORE INTO question_messages (bot_id, peer, remote_id, question_id) VALUES (?, ?, ?, ?);
+INSERT OR IGNORE INTO question_messages (channel_id, peer, remote_id, question_id) VALUES (?, ?, ?, ?);
 
 -- name: GetQuestionByMessage :one
-SELECT question_id FROM question_messages WHERE bot_id = ? AND peer = ? AND remote_id = ?;
+SELECT question_id FROM question_messages WHERE channel_id = ? AND peer = ? AND remote_id = ?;
 
 -- name: ListBoardQuestions :many
 -- Resolve the same responsible ancestor or managed fork as SessionDeliveryTask

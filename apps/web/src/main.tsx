@@ -10,7 +10,6 @@ import {
   type RouteComponent,
   RouterProvider,
   redirect,
-  notFound,
   Link,
 } from "@tanstack/react-router";
 import { errorText, queryClient } from "./lib/queries";
@@ -66,7 +65,7 @@ const GeneralSettingsPage = lazyRouteComponent(loadGeneralSettingsPage, "General
 const PromptsPage = lazyRouteComponent(loadPromptsPage, "PromptsPage");
 const SettingsIndexPage = lazyRouteComponent(loadSettingsIndexPage, "SettingsIndexPage");
 const ProvidersPage = lazyRouteComponent(loadProvidersPage, "ProvidersPage");
-const ChannelPage = lazyRouteComponent(loadChannelPage, "ChannelPage");
+
 const ChannelAccountPage = lazyRouteComponent(loadChannelPage, "ChannelAccountPage");
 const BotIntegrationsPage = lazyRouteComponent(loadBotIntegrationsPage, "BotIntegrationsPage");
 const RunnersPage = lazyRouteComponent(loadRunnersPage, "RunnersPage");
@@ -177,14 +176,6 @@ function BotIntegrationsRoute() {
     />
   );
 }
-
-const botChannels = createRoute({
-  getParentRoute: () => botPages,
-  path: "/channels",
-  beforeLoad: ({ params }) => {
-    throw redirect({ to: "/b/$botId/bot", params, hash: "channels", replace: true });
-  },
-});
 
 const botSecrets = createRoute({
   getParentRoute: () => botPages,
@@ -374,27 +365,6 @@ function ChannelAccountRoute() {
   const { channelId } = channelAccount.useParams();
 
   return <ChannelAccountPage key={channelId} id={channelId} />;
-}
-
-const channel = createRoute({
-  getParentRoute: () => botPages,
-  path: "/channels/$channelId",
-  beforeLoad: ({ params }) => {
-    if (params.channelId !== "wechat" && params.channelId !== "telegram" && params.channelId !== "feishu")
-      throw notFound();
-  },
-  component: withPagePreload(ChannelRoute, ChannelPage),
-});
-
-function ChannelRoute() {
-  const { channelId } = channel.useParams();
-
-  return (
-    <ChannelPage
-      key={channelId}
-      channel={channelId === "wechat" ? "wechat" : channelId === "feishu" ? "feishu" : "telegram"}
-    />
-  );
 }
 
 // Legacy links open the Plugins section in Integrations.
@@ -588,13 +558,11 @@ const router = createRouter({
       eventSession,
       legacySessions,
       legacyArtifacts,
-      channel,
       legacyAutomations,
       automation,
       botSettings,
       skills,
       botIntegrations,
-      botChannels,
       botSecrets,
     ]),
     index,

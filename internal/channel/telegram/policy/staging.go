@@ -14,7 +14,7 @@ import (
 func LookupStagedSourceIn(ctx context.Context, q *sqlc.Queries, source string, includeUnreceived bool) (session.StagedSource, error) {
 	member, err := q.GetTelegramAlbumMember(ctx, source)
 	if err == nil {
-		staged := session.StagedSource{BotID: member.BotID, Received: true, OwnsUploads: true}
+		staged := session.StagedSource{ChannelID: member.ChannelID, Received: true, OwnsUploads: true}
 		// The batch receipt owns the file as soon as it commits, even if Finish has not run.
 		if includeUnreceived && member.BatchSource != "" {
 			staged.SubmissionID, err = session.SubmissionSourceIn(ctx, q, member.BatchSource)
@@ -34,23 +34,23 @@ func LookupStagedSourceIn(ctx context.Context, q *sqlc.Queries, source string, i
 	if err != nil {
 		return session.StagedSource{}, err
 	}
-	return session.StagedSource{BotID: effect.BotID, OwnsUploads: effect.InputJson != "{}"}, nil
+	return session.StagedSource{ChannelID: effect.ChannelID, OwnsUploads: effect.InputJson != "{}"}, nil
 }
 
 // CheckInputIn checks that staged input is still valid while Session holds the writer.
-func CheckInputIn(ctx context.Context, q *sqlc.Queries, botID, peer string, input session.Message) error {
+func CheckInputIn(ctx context.Context, q *sqlc.Queries, channelID, peer string, input session.Message) error {
 	if input.SpeechSource != "" {
 		effect, err := q.GetTelegramEffect(ctx, input.SpeechSource)
 		if err != nil {
 			return err
 		}
-		if effect.BotID != botID || effect.State == "discarded" {
+		if effect.ChannelID != channelID || effect.State == "discarded" {
 			return errors.New("speech input discarded before admission")
 		}
 	}
 	if input.AlbumSource != "" {
 		sealed, err := q.IsTelegramAlbumSealed(ctx, sqlc.IsTelegramAlbumSealedParams{
-			BotID: botID, BatchSource: input.AlbumSource, Peer: peer,
+			ChannelID: channelID, BatchSource: input.AlbumSource, Peer: peer,
 			AccountID: input.ChannelContext.AccountID, SenderID: input.ChannelContext.SenderID,
 		})
 		if err != nil {
@@ -73,10 +73,10 @@ func DiscardStagedIn(ctx context.Context, q *sqlc.Queries, botID string) error {
 		if row.Platform != "telegram" {
 			continue
 		}
-		if err := q.DiscardTelegramInputEffects(ctx, row.Address); err != nil {
+		if err := q.DiscardTelegramInputEffects(ctx, row.ID); err != nil {
 			return err
 		}
-		if err := q.DiscardPrivateTelegramAlbums(ctx, row.Address); err != nil {
+		if err := q.DiscardPrivateTelegramAlbums(ctx, row.ID); err != nil {
 			return err
 		}
 	}

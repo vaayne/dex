@@ -33,17 +33,18 @@ func TestUserClosedQuestionOutboxSupersedesWithoutSending(t *testing.T) {
 			t.Cleanup(manager.Close)
 			if _, err := conn.ExecContext(ctx, `
 INSERT INTO bots (id,name,model_provider,model_id,created_at) VALUES ('fixture-bot','Fixture','','',1);
-INSERT INTO telegram_settings (bot_id,token,allowed_users) VALUES ('fixture-bot','123:fixture','42');
 INSERT INTO sessions (id,bot_id,channel_key,title,created_at) VALUES (1,'fixture-bot','main','Main',1),(2,'fixture-bot','session:child','Child',1);
+INSERT INTO channels(id,platform,target_session_id) VALUES ('fixture-bot','telegram',1);
+INSERT INTO telegram_settings (channel_id,token,allowed_users) VALUES ('fixture-bot','123:fixture','42');
 UPDATE sessions SET parent_id=1 WHERE id=2;
 INSERT INTO submissions (id,session_id,content,status,source_key,origin,source,channel_context,created_at) VALUES
-    ('original',1,'Delegate','done','original-key','telegram:42','user','{"accountId":"123","senderId":"42"}',1),
+    ('original',1,'Delegate','done','original-key','telegram:42','user','{"channelId":"fixture-bot","targetId":1,"bindingVersion":1,"accountId":"123","senderId":"42"}',1),
     ('child-turn',2,'Ask user','done',NULL,'','parent','{}',2);
 UPDATE submissions SET parent_request_id='original' WHERE id='child-turn';
 INSERT INTO questions (id,bot_id,session_id,source_submission_id,tool_operation_key,text,options_json,status,created_at)
 VALUES ('q-1','fixture-bot',2,'child-turn','op-1','Proceed?','["Yes","No"]','open',2);
-INSERT INTO outbox_messages (id,event_id,bot_id,session_id,source_submission_id,kind,peer,channel_context,body,rendered_message,status,created_at)
-VALUES ('question:q-1','question:q-1','fixture-bot',2,'child-turn','question','telegram:42','{"accountId":"123","senderId":"42"}','[Child] Proceed?',?, 'pending',3);`, tc.rendered); err != nil {
+INSERT INTO outbox_messages (id,event_id,bot_id,channel_id,session_id,source_submission_id,kind,peer,channel_context,body,rendered_message,status,created_at)
+VALUES ('question:q-1','question:q-1','fixture-bot','fixture-bot',2,'child-turn','question','telegram:42','{"channelId":"fixture-bot","targetId":1,"bindingVersion":1,"accountId":"123","senderId":"42"}','[Child] Proceed?',?, 'pending',3);`, tc.rendered); err != nil {
 				t.Fatal(err)
 			}
 

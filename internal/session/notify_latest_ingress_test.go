@@ -19,10 +19,10 @@ func TestUserImplicitNotificationUsesOnlyTheLatestAuthorizedChannelInput(t *test
 	ctx := t.Context()
 	convID, webCall := taskParent(t, r)
 	// Given Telegram owners 42 and 43 on account 123, a WeChat owner, and Telegram 42 as the default.
-	if _, err := r.q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{BotID: "bot", Token: "123:fixture", AllowedUsers: "42,43"}); err != nil {
+	if _, err := r.q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{ChannelID: "bot", Token: "123:fixture", AllowedUsers: "42,43"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.q.SetWechatSettings(ctx, sqlc.SetWechatSettingsParams{BotID: "bot", WechatBotID: "wx", Owner: "owner"}); err != nil {
+	if err := r.q.SetWechatSettings(ctx, sqlc.SetWechatSettingsParams{ChannelID: "bot.wechat", WechatBotID: "wx", Owner: "owner"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.q.SetPrimaryNotificationTarget(ctx, sqlc.SetPrimaryNotificationTargetParams{ID: "bot", PrimaryNotificationTarget: sql.NullString{String: "123/telegram:42", Valid: true}}); err != nil {
@@ -38,7 +38,7 @@ func TestUserImplicitNotificationUsesOnlyTheLatestAuthorizedChannelInput(t *test
 		t.Helper()
 		m.Content = source
 		m.ChannelContext = ChannelContext{AccountID: account, SenderID: sender, MessageID: source}
-		if err := r.service.AcceptMessage(ctx, "bot", peer, source, m); err != nil {
+		if err := testAcceptMessage(ctx, r.service, peer, source, m); err != nil {
 			t.Fatalf("accept %s: %v", source, err)
 		}
 	}
@@ -69,7 +69,7 @@ func TestUserImplicitNotificationUsesOnlyTheLatestAuthorizedChannelInput(t *test
 		if err != nil {
 			t.Fatalf("%s: %v", what, err)
 		}
-		identity := ChannelContext{TargetID: convID, AccountID: account, SenderID: sender}
+		identity := ChannelContext{BindingVersion: 1, ChannelID: testChannelID("bot", peer), TargetID: convID, AccountID: account, SenderID: sender}
 		if gotPeer, gotIdentity := route(id); gotPeer != peer || gotIdentity != identity {
 			t.Fatalf("%s: route=%s %+v, want %s %+v", what, gotPeer, gotIdentity, peer, identity)
 		}
@@ -112,8 +112,8 @@ func TestUserImplicitNotificationUsesOnlyTheLatestAuthorizedChannelInput(t *test
 		t.Fatal(err)
 	}
 	if err := r.q.CreateChannelCommand(ctx, sqlc.CreateChannelCommandParams{
-		BotID: "bot", SourceKey: "tied-command", Peer: "telegram:42", ChannelKey: MainKey,
-		Command: "/help", ChannelContext: `{"accountId":"123"}`, ReceivedAt: input.ReceivedAt,
+		ChannelID: "bot", SourceKey: "tied-command", Peer: "telegram:42", ChannelKey: MainKey,
+		Command: "/help", ChannelContext: `{"channelId":"bot","targetId":1,"bindingVersion":1,"accountId":"123"}`, ReceivedAt: input.ReceivedAt,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestUserImplicitNotificationUsesOnlyTheLatestAuthorizedChannelInput(t *test
 	}
 
 	// When the WeChat owner is revoked, nothing falls back to Telegram or the static default.
-	if err := r.q.SetWechatSettings(ctx, sqlc.SetWechatSettingsParams{BotID: "bot", WechatBotID: "wx", Owner: ""}); err != nil {
+	if err := r.q.SetWechatSettings(ctx, sqlc.SetWechatSettingsParams{ChannelID: "bot.wechat", WechatBotID: "wx", Owner: ""}); err != nil {
 		t.Fatal(err)
 	}
 	var before int

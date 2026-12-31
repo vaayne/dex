@@ -48,7 +48,7 @@ func TestUserCannotPairSecondTelegramOwner(t *testing.T) {
 	dir := t.TempDir()
 	d := startTelegram(t, f, dir, 42)
 	// When someone requests another pairing link.
-	status, raw := d.call(t, http.MethodPost, "/api/bots/default/channels/telegram/pairing", nil)
+	status, raw := d.call(t, http.MethodPost, d.channel(t, "default", "telegram")+"/telegram/pairing", nil)
 	// Then link creation is rejected.
 	if status != http.StatusBadRequest {
 		t.Fatalf("pairing status = %d: %s", status, raw)
@@ -73,8 +73,8 @@ func TestUserCannotPairSecondTelegramOwner(t *testing.T) {
 
 func assertTelegramOwner(t *testing.T, d *dex) {
 	t.Helper()
-	var got api.Channels
-	d.must(t, http.MethodGet, "/api/bots/default/channels", nil, &got)
+	var got api.ChannelResource
+	d.must(t, http.MethodGet, d.channel(t, "default", "telegram"), nil, &got)
 	if !slices.Equal(got.Telegram.AllowedUsers, []int64{42}) {
 		t.Fatalf("allowed users = %v", got.Telegram.AllowedUsers)
 	}
@@ -91,7 +91,7 @@ func TestUserTelegramPairingAcknowledgementSurvivesFailure(t *testing.T) {
 			var pair struct {
 				URL string `json:"url"`
 			}
-			d.must(t, http.MethodPost, "/api/bots/default/channels/telegram/pairing", nil, &pair)
+			d.must(t, http.MethodPost, d.channel(t, "default", "telegram")+"/telegram/pairing", nil, &pair)
 			link, err := url.Parse(pair.URL)
 			if err != nil {
 				t.Fatal(err)

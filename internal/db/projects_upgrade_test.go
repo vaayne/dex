@@ -41,14 +41,14 @@ func TestUserKeepsUnassignedHistoryAcrossProjectUpgrade(t *testing.T) {
 	if err := conn.Close(); err != nil {
 		t.Fatal(err)
 	}
-	upgraded, err := db.Open(ctx, path)
+	upgraded, err := openReleasedSchema(t, path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := upgraded.Close(); err != nil {
 		t.Fatal(err)
 	}
-	reopened, err := db.Open(ctx, path)
+	reopened, err := openReleasedSchema(t, path)
 	if err != nil {
 		t.Fatal(err)
 	}

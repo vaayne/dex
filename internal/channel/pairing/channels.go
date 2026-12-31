@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"maps"
 	"sync"
+	"uuid"
 
 	"github.com/vaayne/dex/internal/channel/feishu"
 	"github.com/vaayne/dex/internal/channel/telegram"
@@ -31,64 +32,13 @@ func New(q *sqlc.Queries, mu *sync.Mutex, tg *telegram.SetupService, fs *feishu.
 	return &Service{q: q, mu: mu, telegram: tg, feishu: fs, wechat: wx, channelApprovals: make(map[string]channelApproval)}
 }
 
-// Channels holds the public settings and runtime state for one bot.
-type Channels struct {
-	BotMainSessionID int64             `json:"botMainSessionId"`
-	ChannelIDs       map[string]string `json:"channelIds"`
-	Feishu           feishu.Feishu     `json:"feishu"`
-	Telegram         telegram.Telegram `json:"telegram"`
-	Wechat           wechat.Wechat     `json:"wechat"`
+func (s *Service) Create(ctx context.Context, platform string, mainID int64) (sqlc.Channel, error) {
+	return s.q.CreateChannel(ctx, sqlc.CreateChannelParams{ID: uuid.New().String(), Platform: platform, TargetSessionID: mainID})
 }
 
-func (s *Service) SetupChannel(ctx context.Context, mainID int64, platform string, create bool) (sqlc.Channel, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	c, err := s.q.GetSetupChannel(ctx, sqlc.GetSetupChannelParams{MainID: mainID, Platform: platform})
-	if !errors.Is(err, sql.ErrNoRows) || !create {
-		return c, err
-	}
-	return s.q.CreateSetupChannel(ctx, sqlc.CreateSetupChannelParams{Platform: platform, MainID: mainID})
-}
-
-func (s *Service) Channels(ctx context.Context, mainID int64, setup string) (Channels, error) {
-	ids, addresses := map[string]string{}, map[string]string{}
-	for _, platform := range []string{"telegram", "feishu", "wechat"} {
-		c, err := s.SetupChannel(ctx, mainID, platform, platform == setup)
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
-		}
-		if err != nil {
-			return Channels{}, err
-		}
-		ids[platform], addresses[platform] = c.ID, c.Address
-	}
-	return s.settings(ctx, mainID, ids, addresses)
-}
-
-// Channel resolves the stable ID independently of the setup page and current destination.
-func (s *Service) Channel(ctx context.Context, id string) (sqlc.Channel, error) {
-	return s.q.GetChannel(ctx, id)
-}
-
-func (s *Service) ChannelSettings(ctx context.Context, id string) (Channels, error) {
-	c, err := s.Channel(ctx, id)
-	if err != nil {
-		return Channels{}, err
-	}
-	return s.settings(ctx, 0, map[string]string{c.Platform: c.ID}, map[string]string{c.Platform: c.Address})
-}
-
-func (s *Service) settings(ctx context.Context, mainID int64, ids, addresses map[string]string) (Channels, error) {
-	tg, err := s.telegram.View(ctx, addresses["telegram"])
-	if err != nil {
-		return Channels{}, err
-	}
-	wx, err := s.wechat.View(ctx, addresses["wechat"])
-	if err != nil {
-		return Channels{}, err
-	}
-	fs, err := s.feishu.View(ctx, addresses["feishu"])
-	return Channels{BotMainSessionID: mainID, ChannelIDs: ids, Telegram: tg, Wechat: wx, Feishu: fs}, err
+func (s *Service) Binding(ctx context.Context, id string) (sqlc.ListChannelsRow, error) {
+	row, err := s.q.GetChannelBinding(ctx, id)
+	return sqlc.ListChannelsRow(row), err
 }
 
 func (s *Service) List(ctx context.Context) ([]sqlc.ListChannelsRow, error) {
@@ -111,7 +61,7 @@ func (s *Service) SetChannelTarget(ctx context.Context, channelID string, versio
 		return ErrChannelConflict
 	}
 	if c.TargetSessionID == id {
-		_, err = db.ChannelTarget(ctx, s.q, c.Address, c.Platform)
+		_, err = db.ChannelTarget(ctx, s.q, c.ID, c.Platform)
 		return err
 	}
 	old, err := s.q.GetSession(ctx, c.TargetSessionID)
@@ -126,13 +76,13 @@ func (s *Service) SetChannelTarget(ctx context.Context, channelID string, versio
 		return db.ErrChannelTarget
 	}
 	maps.DeleteFunc(s.channelApprovals, func(_ string, p channelApproval) bool {
-		return (p.address == c.Address && p.target == c.Platform) || (p.address == "" && p.BotID == old.BotID && !old.ProjectID.Valid)
+		return (p.channelID == c.ID && p.target == c.Platform) || (p.channelID == "" && p.BotID == old.BotID && !old.ProjectID.Valid)
 	})
 	switch c.Platform {
 	case "feishu":
-		s.feishu.CancelRegistrationLocked(c.Address)
+		s.feishu.CancelRegistrationLocked(c.ID)
 	case "wechat":
-		s.wechat.CancelLoginLocked(c.Address)
+		s.wechat.CancelLoginLocked(c.ID)
 	}
 	return nil
 }
@@ -148,7 +98,7 @@ func (s *Service) Start(ctx context.Context) error {
 		if c.AccountID == "" {
 			continue
 		}
-		if err := s.startLocked(ctx, c.Address, c.Platform); errors.Is(err, db.ErrChannelTarget) {
+		if err := s.startLocked(ctx, c.ID, c.Platform); errors.Is(err, db.ErrChannelTarget) {
 			slog.WarnContext(ctx, "channel disabled until its destination is changed", "channel", c.ID)
 		} else if err != nil {
 			return err

@@ -28,7 +28,7 @@ func (s *Service) artifactSource(ctx context.Context, q *sqlc.Queries, r engine.
 		if err := json.Unmarshal([]byte(source.ChannelContext), &input); err != nil {
 			return conv, source, err
 		}
-		if err := s.checkChannelInput(ctx, q, cmp.Or(input.OwnerID, conv.BotID), source.Origin, input); err != nil {
+		if err := s.checkChannelInput(ctx, q, input.ChannelID, source.Origin, input); err != nil {
 			return conv, source, err
 		}
 	}
@@ -140,7 +140,7 @@ func (s *Service) ToolNotify(ctx context.Context, r engine.TaskContext, a Notify
 		}
 	}
 	result, err := notify.EnqueueInTx(ctx, q, notify.Message{
-		ID: eventID, EventID: eventID, BotID: cmp.Or(route.OwnerID, conv.BotID), WebBotID: conv.BotID, SessionID: conv.ID,
+		ID: eventID, EventID: eventID, ChannelID: route.ChannelID, BotID: conv.BotID, SessionID: conv.ID,
 		SourceSubmissionID: sourceID, Kind: "proactive", Peer: peer, ChannelContext: string(identity),
 		TopicKey: a.TopicKey, Body: a.Content, Attachment: attachment, ShapeAttachment: s.channelPolicy.ShapeAttachment,
 		Now: s.now(), WriteWeb: writeWeb, AllowSupersede: true, Deferrable: deferrable,
@@ -280,7 +280,7 @@ func rootSession(ctx context.Context, q *sqlc.Queries, conv sqlc.Session) (sqlc.
 }
 
 type channelRouteTarget struct {
-	botID          string
+	channelID      string
 	peer           string
 	channelContext string
 	revoked        bool
@@ -289,21 +289,16 @@ type channelRouteTarget struct {
 }
 
 // resolveChannelRoute resolves the external channel destination for a submission.
-// Direct channel user inputs route back to their origin (using the root session's bot for
-// cross-bot children). Delegated parent turns route only when they ask an open question and
+// Direct channel user inputs route back to their Channel. Delegated parent turns route only when they ask an open question and
 // trace back through parent_request_id to an authorized, unrevoked channel user input.
-func (s *Service) resolveChannelRoute(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, sub sqlc.Submission) (channelRouteTarget, error) {
+func (s *Service) resolveChannelRoute(ctx context.Context, q *sqlc.Queries, sub sqlc.Submission) (channelRouteTarget, error) {
 	if sub.Source == db.SourceUser && isChannelOrigin(sub.Origin) {
-		root, err := rootSession(ctx, q, conv)
 		var identity ChannelContext
 		if e := json.Unmarshal([]byte(sub.ChannelContext), &identity); e != nil {
 			return channelRouteTarget{}, e
 		}
-		if err != nil {
-			return channelRouteTarget{}, err
-		}
 		return channelRouteTarget{
-			botID:          cmp.Or(identity.OwnerID, root.BotID),
+			channelID:      identity.ChannelID,
 			peer:           sub.Origin,
 			channelContext: sub.ChannelContext,
 			revoked:        sub.ChannelRevoked != 0,
@@ -342,28 +337,17 @@ func (s *Service) resolveChannelRoute(ctx context.Context, q *sqlc.Queries, conv
 	if cur.Source != db.SourceUser || !isChannelOrigin(cur.Origin) || cur.ChannelRevoked != 0 {
 		return channelRouteTarget{}, nil
 	}
-	rootConv, err := q.GetSession(ctx, cur.SessionID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return channelRouteTarget{}, nil
-	}
-	if err != nil {
-		return channelRouteTarget{}, err
-	}
-	rootConv, err = rootSession(ctx, q, rootConv)
-	if err != nil {
-		return channelRouteTarget{}, err
-	}
 	var rootChCtx ChannelContext
 	if err := json.Unmarshal([]byte(cur.ChannelContext), &rootChCtx); err != nil {
 		return channelRouteTarget{}, err
 	}
-	if err := s.checkChannelInput(ctx, q, cmp.Or(rootChCtx.OwnerID, rootConv.BotID), cur.Origin, rootChCtx); errors.Is(err, ErrChannelUnauthorized) {
+	if err := s.checkChannelInput(ctx, q, rootChCtx.ChannelID, cur.Origin, rootChCtx); errors.Is(err, ErrChannelUnauthorized) {
 		return channelRouteTarget{}, nil
 	} else if err != nil {
 		return channelRouteTarget{}, err
 	}
 	return channelRouteTarget{
-		botID:          cmp.Or(rootChCtx.OwnerID, rootConv.BotID),
+		channelID:      rootChCtx.ChannelID,
 		peer:           cur.Origin,
 		channelContext: cur.ChannelContext,
 		questionID:     qRow.ID,
@@ -371,7 +355,7 @@ func (s *Service) resolveChannelRoute(ctx context.Context, q *sqlc.Queries, conv
 }
 
 func (s *Service) writeOutboxOnSettle(ctx context.Context, q *sqlc.Queries, sub sqlc.Submission, conv sqlc.Session, event engine.Outcome, now int64) (string, error) {
-	route, err := s.resolveChannelRoute(ctx, q, conv, sub)
+	route, err := s.resolveChannelRoute(ctx, q, sub)
 	if err != nil || route.peer == "" {
 		return "", err
 	}
@@ -382,7 +366,7 @@ func (s *Service) writeOutboxOnSettle(ctx context.Context, q *sqlc.Queries, sub 
 		msg := notify.Message{
 			ID:                 "question:" + route.questionID,
 			EventID:            "question:" + route.questionID,
-			BotID:              route.botID,
+			ChannelID:          route.channelID,
 			SessionID:          conv.ID,
 			SourceSubmissionID: sql.NullString{String: sub.ID, Valid: true},
 			Kind:               "question",
@@ -398,7 +382,7 @@ func (s *Service) writeOutboxOnSettle(ctx context.Context, q *sqlc.Queries, sub 
 	}
 	peer := route.peer
 	msg := notify.Message{
-		ID: sub.ID, EventID: "reply:" + route.botID + ":" + sub.ID, BotID: route.botID, SessionID: conv.ID,
+		ID: sub.ID, EventID: "reply:" + route.channelID + ":" + sub.ID, ChannelID: route.channelID, SessionID: conv.ID,
 		SourceSubmissionID: sql.NullString{String: sub.ID, Valid: true}, Kind: "reply", Peer: peer,
 		ChannelContext: route.channelContext, Now: time.UnixMilli(now),
 	}
@@ -428,7 +412,7 @@ func (s *Service) writeOutboxOnSettle(ctx context.Context, q *sqlc.Queries, sub 
 			}
 		}
 		if event.AnswerID > 0 {
-			msg.EventID = fmt.Sprintf("reply:%s:%d:%d", route.botID, conv.ID, event.AnswerID)
+			msg.EventID = fmt.Sprintf("reply:%s:%d:%d", route.channelID, conv.ID, event.AnswerID)
 		}
 		if route.revoked {
 			msg.Status = "failed"
@@ -476,16 +460,16 @@ func (s *Service) notificationRoute(ctx context.Context, q *sqlc.Queries, conv s
 		main = row.ID
 	}
 	if channel == "" {
-		latest, err := q.GetLatestChannelIngress(ctx, sqlc.GetLatestChannelIngressParams{BotID: conv.BotID, MainID: main})
+		latest, err := q.GetLatestChannelIngress(ctx, main)
 		if err == nil {
 			var input ChannelContext
 			if err := json.Unmarshal([]byte(latest.ChannelContext), &input); err != nil {
 				return "", ChannelContext{}, err
 			}
-			if latest.ChannelRevoked != 0 || (input.TargetID != 0 && input.TargetID != main) {
+			if latest.ChannelRevoked != 0 || input.TargetID != main {
 				return "", ChannelContext{}, errLatestChannelUnauthorized
 			}
-			owner := cmp.Or(input.OwnerID, conv.BotID)
+			owner := input.ChannelID
 			if err := input.CheckBinding(ctx, q, owner, latest.Peer); errors.Is(err, ErrChannelUnauthorized) {
 				return "", ChannelContext{}, errLatestChannelUnauthorized
 			} else if err != nil {
@@ -496,7 +480,7 @@ func (s *Service) notificationRoute(ctx context.Context, q *sqlc.Queries, conv s
 			} else if err != nil {
 				return "", ChannelContext{}, err
 			}
-			return latest.Peer, ChannelContext{OwnerID: input.OwnerID, BindingVersion: input.BindingVersion, TargetID: main, AccountID: input.AccountID, SenderID: input.SenderID}, nil
+			return latest.Peer, ChannelContext{ChannelID: input.ChannelID, BindingVersion: input.BindingVersion, TargetID: main, AccountID: input.AccountID, SenderID: input.SenderID}, nil
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return "", ChannelContext{}, err
@@ -515,9 +499,7 @@ func (s *Service) notificationRoute(ctx context.Context, q *sqlc.Queries, conv s
 	case 1:
 		target := targets[0]
 		input := ChannelContext{AccountID: target.AccountID, TargetID: main, BindingVersion: target.Version}
-		if target.Version != 0 || target.OwnerID != conv.BotID {
-			input.OwnerID = target.OwnerID
-		}
+		input.ChannelID = target.ChannelID
 		return target.Peer, input, nil
 	default:
 		return "", ChannelContext{}, errors.New("multiple targets are paired; specify the channel and target")
@@ -633,14 +615,14 @@ func queueAutomationOutbox(ctx context.Context, q *sqlc.Queries, runID string, c
 	if !failure {
 		topicKey = "automation:" + run.AutomationID
 	}
-	chCtx, err := json.Marshal(ChannelContext{OwnerID: info.Address, AccountID: info.AccountID, BindingVersion: info.Version, TargetID: info.TargetSessionID})
+	chCtx, err := json.Marshal(ChannelContext{ChannelID: info.ChannelID, AccountID: info.AccountID, BindingVersion: info.Version, TargetID: info.TargetSessionID})
 	if err != nil {
 		return err
 	}
 	_, err = notify.EnqueueInTx(ctx, q, notify.Message{
 		ID:                 "automation:" + runID,
 		EventID:            "remind:" + runID,
-		BotID:              info.Address,
+		ChannelID:          info.ChannelID,
 		SessionID:          convID,
 		SourceSubmissionID: source,
 		Kind:               "automation",

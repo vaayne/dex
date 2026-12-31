@@ -85,7 +85,7 @@ type BotChannelAddress struct {
 	Platform        string `json:"platform"`
 	AccountID       string `json:"account_id"`
 	Peer            any    `json:"peer"`
-	Address         string `json:"address"`
+	ChannelID       string `json:"channel_id"`
 	Version         int64  `json:"version"`
 	TargetSessionID int64  `json:"target_session_id"`
 }
@@ -113,14 +113,13 @@ type BotToolModel struct {
 }
 
 type CancelUnpairedChannelWork struct {
-	BotID    string `json:"bot_id"`
-	Platform string `json:"platform"`
+	ChannelID string `json:"channel_id"`
+	Platform  string `json:"platform"`
 }
 
 type Channel struct {
 	ID              string `json:"id"`
 	Platform        string `json:"platform"`
-	Address         string `json:"address"`
 	TargetSessionID int64  `json:"target_session_id"`
 	Version         int64  `json:"version"`
 	ChangedAt       int64  `json:"changed_at"`
@@ -128,12 +127,12 @@ type Channel struct {
 
 type ChannelAccount struct {
 	Platform  string `json:"platform"`
-	Address   string `json:"address"`
+	ChannelID string `json:"channel_id"`
 	AccountID string `json:"account_id"`
 }
 
 type ChannelCommand struct {
-	BotID          string        `json:"bot_id"`
+	ChannelID      string        `json:"channel_id"`
 	SourceKey      string        `json:"source_key"`
 	Peer           string        `json:"peer"`
 	ChannelKey     string        `json:"channel_key"`
@@ -148,7 +147,6 @@ type ChannelCommand struct {
 type ChannelDestination struct {
 	ID              string         `json:"id"`
 	Platform        string         `json:"platform"`
-	Address         string         `json:"address"`
 	TargetSessionID int64          `json:"target_session_id"`
 	Version         int64          `json:"version"`
 	ChangedAt       int64          `json:"changed_at"`
@@ -159,7 +157,7 @@ type ChannelDestination struct {
 
 type ChannelReceipt struct {
 	SourceHash []byte         `json:"source_hash"`
-	BotID      sql.NullString `json:"bot_id"`
+	ChannelID  sql.NullString `json:"channel_id"`
 	Platform   string         `json:"platform"`
 	Version    int64          `json:"version"`
 }
@@ -169,7 +167,7 @@ type ChannelWebhookQueue struct {
 	Platform   string `json:"platform"`
 	Account    string `json:"account"`
 	EventID    string `json:"event_id"`
-	BotID      string `json:"bot_id"`
+	ChannelID  string `json:"channel_id"`
 	ReceivedAt int64  `json:"received_at"`
 	Payload    []byte `json:"payload"`
 }
@@ -200,7 +198,7 @@ type CliBinding struct {
 }
 
 type ConfiguredChannelAddress struct {
-	BotID     string `json:"bot_id"`
+	ChannelID string `json:"channel_id"`
 	Platform  string `json:"platform"`
 	AccountID string `json:"account_id"`
 	Peer      any    `json:"peer"`
@@ -291,7 +289,7 @@ type EventSubscription struct {
 }
 
 type FeishuSetting struct {
-	BotID             string        `json:"bot_id"`
+	ChannelID         string        `json:"channel_id"`
 	AppID             string        `json:"app_id"`
 	AppSecret         string        `json:"app_secret"`
 	Brand             string        `json:"brand"`
@@ -301,13 +299,6 @@ type FeishuSetting struct {
 	Reactions         sql.NullInt64 `json:"reactions"`
 	VerificationToken string        `json:"verification_token"`
 	EncryptKey        string        `json:"encrypt_key"`
-}
-
-type LegacyChannelReceipt struct {
-	SourceHash any            `json:"source_hash"`
-	BotID      sql.NullString `json:"bot_id"`
-	Platform   string         `json:"platform"`
-	Version    int64          `json:"version"`
 }
 
 type MainSession struct {
@@ -431,6 +422,7 @@ type OutboxMessage struct {
 	ID                 string         `json:"id"`
 	EventID            string         `json:"event_id"`
 	BotID              string         `json:"bot_id"`
+	ChannelID          string         `json:"channel_id"`
 	SessionID          int64          `json:"session_id"`
 	SourceSubmissionID sql.NullString `json:"source_submission_id"`
 	Kind               string         `json:"kind"`
@@ -523,7 +515,7 @@ type Question struct {
 }
 
 type QuestionMessage struct {
-	BotID      string `json:"bot_id"`
+	ChannelID  string `json:"channel_id"`
 	Peer       string `json:"peer"`
 	RemoteID   string `json:"remote_id"`
 	QuestionID string `json:"question_id"`
@@ -698,7 +690,7 @@ type TaskSession struct {
 
 type TelegramAlbumMember struct {
 	SourceKey   string `json:"source_key"`
-	BotID       string `json:"bot_id"`
+	ChannelID   string `json:"channel_id"`
 	AccountID   string `json:"account_id"`
 	SenderID    string `json:"sender_id"`
 	Peer        string `json:"peer"`
@@ -711,7 +703,7 @@ type TelegramAlbumMember struct {
 
 type TelegramCallback struct {
 	ID              string        `json:"id"`
-	BotID           string        `json:"bot_id"`
+	ChannelID       string        `json:"channel_id"`
 	SourceID        string        `json:"source_id"`
 	Ordinal         int64         `json:"ordinal"`
 	Peer            string        `json:"peer"`
@@ -729,7 +721,7 @@ type TelegramCallback struct {
 
 type TelegramEffect struct {
 	OperationKey string `json:"operation_key"`
-	BotID        string `json:"bot_id"`
+	ChannelID    string `json:"channel_id"`
 	AccountID    string `json:"account_id"`
 	SenderID     string `json:"sender_id"`
 	Peer         string `json:"peer"`
@@ -747,7 +739,7 @@ type TelegramEffect struct {
 
 type TelegramManagedSetup struct {
 	ID            string        `json:"id"`
-	BotID         string        `json:"bot_id"`
+	ChannelID     string        `json:"channel_id"`
 	ManagerID     int64         `json:"manager_id"`
 	Username      string        `json:"username"`
 	ExpiresAt     int64         `json:"expires_at"`
@@ -768,7 +760,7 @@ type TelegramQueueAcknowledgement struct {
 }
 
 type TelegramSetting struct {
-	BotID          string `json:"bot_id"`
+	ChannelID      string `json:"channel_id"`
 	Token          string `json:"token"`
 	AllowedUsers   string `json:"allowed_users"`
 	PairingCode    string `json:"pairing_code"`
@@ -793,7 +785,7 @@ type VaultRevision struct {
 }
 
 type WechatRuntime struct {
-	BotID            string `json:"bot_id"`
+	ChannelID        string `json:"channel_id"`
 	Owner            string `json:"owner"`
 	Cursor           string `json:"cursor"`
 	ContextToken     string `json:"context_token"`
@@ -802,7 +794,7 @@ type WechatRuntime struct {
 }
 
 type WechatSetting struct {
-	BotID       string `json:"bot_id"`
+	ChannelID   string `json:"channel_id"`
 	Token       string `json:"token"`
 	BaseUrl     string `json:"base_url"`
 	WechatBotID string `json:"wechat_bot_id"`

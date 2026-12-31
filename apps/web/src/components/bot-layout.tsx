@@ -81,12 +81,6 @@ const ChatRunnerDesktop = lazy(() =>
   import("./runner-desktop").then((module) => ({ default: module.ChatRunnerDesktop })),
 );
 
-const channelNames = new Map([
-  ["telegram", "Telegram"],
-  ["wechat", "WeChat"],
-  ["feishu", "Feishu / Lark"],
-]);
-
 type BotCrumb = { label: string; to?: "/b/$botId/bot" | "/automations" };
 
 function botPageCrumbs(segment: string | undefined, detail: string | undefined): BotCrumb[] {
@@ -96,11 +90,6 @@ function botPageCrumbs(segment: string | undefined, detail: string | undefined):
     case "integrations":
     case "skills":
       return [{ label: "Settings", to: "/b/$botId/bot" }, { label: "Integrations" }];
-    case "channels":
-      return [
-        { label: "Settings", to: "/b/$botId/bot" },
-        { label: (detail && channelNames.get(detail)) || "Channels" },
-      ];
     case "automations":
       return detail
         ? [{ label: "Automations", to: "/automations" }, { label: "Automation" }]

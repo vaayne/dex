@@ -78,14 +78,15 @@ func seedMultipartOutbox(t *testing.T, conn *sql.DB) {
 	t.Helper()
 	execMultipartSQL(t, conn, `INSERT INTO bots (id, name, model_provider, model_id, created_at) VALUES ('fixture', 'Fixture', '', '', 1);
 		INSERT INTO sessions (id, bot_id, channel_key, created_at) VALUES (1, 'fixture', 'main', 1);
-		INSERT INTO telegram_settings (bot_id, token, allowed_users) VALUES ('fixture', '123:fixture', '42');`)
+		INSERT INTO channels(id,platform,target_session_id) VALUES ('fixture','telegram',1);
+INSERT INTO telegram_settings (channel_id, token, allowed_users) VALUES ('fixture', '123:fixture', '42');`)
 }
 
 func insertMultipartMessage(t *testing.T, conn *sql.DB, id string) {
 	t.Helper()
 	execMultipartSQL(t, conn, `INSERT INTO outbox_messages
-		(id, event_id, bot_id, session_id, kind, peer, channel_context, body, created_at, rendered_message)
-		VALUES (?, ?, 'fixture', 1, 'proactive', 'telegram:42', '{"accountId":"123"}', 'body', 1, '{}')`, id, id)
+		(id, event_id, bot_id,channel_id, session_id, kind, peer, channel_context, body, created_at, rendered_message)
+		VALUES (?, ?, 'fixture','fixture', 1, 'proactive', 'telegram:42', '{"channelId":"fixture","targetId":1,"bindingVersion":1,"accountId":"123"}', 'body', 1, '{}')`, id, id)
 }
 
 func execMultipartSQL(t *testing.T, conn *sql.DB, query string, args ...any) {

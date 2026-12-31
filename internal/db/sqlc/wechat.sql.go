@@ -10,29 +10,29 @@ import (
 )
 
 const deleteWechatSettings = `-- name: DeleteWechatSettings :exec
-DELETE FROM wechat_settings WHERE bot_id = ?
+DELETE FROM wechat_settings WHERE channel_id = ?
 `
 
-func (q *Queries) DeleteWechatSettings(ctx context.Context, botID string) error {
-	_, err := q.db.ExecContext(ctx, deleteWechatSettings, botID)
+func (q *Queries) DeleteWechatSettings(ctx context.Context, channelID string) error {
+	_, err := q.db.ExecContext(ctx, deleteWechatSettings, channelID)
 	return err
 }
 
 const ensureWechatRuntime = `-- name: EnsureWechatRuntime :one
-INSERT INTO wechat_runtime (bot_id, owner) VALUES (?, ?)
-ON CONFLICT (bot_id, owner) DO UPDATE SET bot_id = excluded.bot_id RETURNING bot_id, owner, cursor, context_token, context_message_id, pause_until
+INSERT INTO wechat_runtime (channel_id, owner) VALUES (?, ?)
+ON CONFLICT (channel_id, owner) DO UPDATE SET channel_id = excluded.channel_id RETURNING channel_id, owner, cursor, context_token, context_message_id, pause_until
 `
 
 type EnsureWechatRuntimeParams struct {
-	BotID string `json:"bot_id"`
-	Owner string `json:"owner"`
+	ChannelID string `json:"channel_id"`
+	Owner     string `json:"owner"`
 }
 
 func (q *Queries) EnsureWechatRuntime(ctx context.Context, arg EnsureWechatRuntimeParams) (WechatRuntime, error) {
-	row := q.db.QueryRowContext(ctx, ensureWechatRuntime, arg.BotID, arg.Owner)
+	row := q.db.QueryRowContext(ctx, ensureWechatRuntime, arg.ChannelID, arg.Owner)
 	var i WechatRuntime
 	err := row.Scan(
-		&i.BotID,
+		&i.ChannelID,
 		&i.Owner,
 		&i.Cursor,
 		&i.ContextToken,
@@ -43,19 +43,19 @@ func (q *Queries) EnsureWechatRuntime(ctx context.Context, arg EnsureWechatRunti
 }
 
 const getWechatRuntime = `-- name: GetWechatRuntime :one
-SELECT bot_id, owner, cursor, context_token, context_message_id, pause_until FROM wechat_runtime WHERE bot_id = ? AND owner = ?
+SELECT channel_id, owner, cursor, context_token, context_message_id, pause_until FROM wechat_runtime WHERE channel_id = ? AND owner = ?
 `
 
 type GetWechatRuntimeParams struct {
-	BotID string `json:"bot_id"`
-	Owner string `json:"owner"`
+	ChannelID string `json:"channel_id"`
+	Owner     string `json:"owner"`
 }
 
 func (q *Queries) GetWechatRuntime(ctx context.Context, arg GetWechatRuntimeParams) (WechatRuntime, error) {
-	row := q.db.QueryRowContext(ctx, getWechatRuntime, arg.BotID, arg.Owner)
+	row := q.db.QueryRowContext(ctx, getWechatRuntime, arg.ChannelID, arg.Owner)
 	var i WechatRuntime
 	err := row.Scan(
-		&i.BotID,
+		&i.ChannelID,
 		&i.Owner,
 		&i.Cursor,
 		&i.ContextToken,
@@ -66,14 +66,14 @@ func (q *Queries) GetWechatRuntime(ctx context.Context, arg GetWechatRuntimePara
 }
 
 const getWechatSettings = `-- name: GetWechatSettings :one
-SELECT bot_id, token, base_url, wechat_bot_id, owner FROM wechat_settings WHERE bot_id = ?
+SELECT channel_id, token, base_url, wechat_bot_id, owner FROM wechat_settings WHERE channel_id = ?
 `
 
-func (q *Queries) GetWechatSettings(ctx context.Context, botID string) (WechatSetting, error) {
-	row := q.db.QueryRowContext(ctx, getWechatSettings, botID)
+func (q *Queries) GetWechatSettings(ctx context.Context, channelID string) (WechatSetting, error) {
+	row := q.db.QueryRowContext(ctx, getWechatSettings, channelID)
 	var i WechatSetting
 	err := row.Scan(
-		&i.BotID,
+		&i.ChannelID,
 		&i.Token,
 		&i.BaseUrl,
 		&i.WechatBotID,
@@ -84,13 +84,13 @@ func (q *Queries) GetWechatSettings(ctx context.Context, botID string) (WechatSe
 
 const setWechatContext = `-- name: SetWechatContext :exec
 UPDATE wechat_runtime SET context_token = ?1, context_message_id = ?2
-WHERE bot_id = ?3 AND owner = ?4 AND context_message_id <= ?2
+WHERE channel_id = ?3 AND owner = ?4 AND context_message_id <= ?2
 `
 
 type SetWechatContextParams struct {
 	ContextToken string `json:"context_token"`
 	MessageID    string `json:"message_id"`
-	BotID        string `json:"bot_id"`
+	ChannelID    string `json:"channel_id"`
 	Owner        string `json:"owner"`
 }
 
@@ -98,50 +98,50 @@ func (q *Queries) SetWechatContext(ctx context.Context, arg SetWechatContextPara
 	_, err := q.db.ExecContext(ctx, setWechatContext,
 		arg.ContextToken,
 		arg.MessageID,
-		arg.BotID,
+		arg.ChannelID,
 		arg.Owner,
 	)
 	return err
 }
 
 const setWechatCursor = `-- name: SetWechatCursor :exec
-UPDATE wechat_runtime SET cursor = ? WHERE bot_id = ? AND owner = ?
+UPDATE wechat_runtime SET cursor = ? WHERE channel_id = ? AND owner = ?
 `
 
 type SetWechatCursorParams struct {
-	Cursor string `json:"cursor"`
-	BotID  string `json:"bot_id"`
-	Owner  string `json:"owner"`
+	Cursor    string `json:"cursor"`
+	ChannelID string `json:"channel_id"`
+	Owner     string `json:"owner"`
 }
 
 func (q *Queries) SetWechatCursor(ctx context.Context, arg SetWechatCursorParams) error {
-	_, err := q.db.ExecContext(ctx, setWechatCursor, arg.Cursor, arg.BotID, arg.Owner)
+	_, err := q.db.ExecContext(ctx, setWechatCursor, arg.Cursor, arg.ChannelID, arg.Owner)
 	return err
 }
 
 const setWechatPause = `-- name: SetWechatPause :exec
-UPDATE wechat_runtime SET pause_until = ? WHERE bot_id = ? AND owner = ?
+UPDATE wechat_runtime SET pause_until = ? WHERE channel_id = ? AND owner = ?
 `
 
 type SetWechatPauseParams struct {
 	PauseUntil int64  `json:"pause_until"`
-	BotID      string `json:"bot_id"`
+	ChannelID  string `json:"channel_id"`
 	Owner      string `json:"owner"`
 }
 
 func (q *Queries) SetWechatPause(ctx context.Context, arg SetWechatPauseParams) error {
-	_, err := q.db.ExecContext(ctx, setWechatPause, arg.PauseUntil, arg.BotID, arg.Owner)
+	_, err := q.db.ExecContext(ctx, setWechatPause, arg.PauseUntil, arg.ChannelID, arg.Owner)
 	return err
 }
 
 const setWechatSettings = `-- name: SetWechatSettings :exec
-INSERT INTO wechat_settings (bot_id, token, base_url, wechat_bot_id, owner) VALUES (?, ?, ?, ?, ?)
-ON CONFLICT (bot_id) DO UPDATE SET token = excluded.token, base_url = excluded.base_url,
+INSERT INTO wechat_settings (channel_id, token, base_url, wechat_bot_id, owner) VALUES (?, ?, ?, ?, ?)
+ON CONFLICT (channel_id) DO UPDATE SET token = excluded.token, base_url = excluded.base_url,
 wechat_bot_id = excluded.wechat_bot_id, owner = excluded.owner
 `
 
 type SetWechatSettingsParams struct {
-	BotID       string `json:"bot_id"`
+	ChannelID   string `json:"channel_id"`
 	Token       string `json:"token"`
 	BaseUrl     string `json:"base_url"`
 	WechatBotID string `json:"wechat_bot_id"`
@@ -150,7 +150,7 @@ type SetWechatSettingsParams struct {
 
 func (q *Queries) SetWechatSettings(ctx context.Context, arg SetWechatSettingsParams) error {
 	_, err := q.db.ExecContext(ctx, setWechatSettings,
-		arg.BotID,
+		arg.ChannelID,
 		arg.Token,
 		arg.BaseUrl,
 		arg.WechatBotID,

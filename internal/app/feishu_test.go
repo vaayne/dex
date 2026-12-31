@@ -362,7 +362,7 @@ func pairFeishu(t *testing.T, d *dex, f *fakeFeishu) {
 	var result struct {
 		PairingCode string `json:"pairingCode"`
 	}
-	d.must(t, http.MethodPut, "/api/bots/default/channels/feishu", map[string]string{"appId": "app", "appSecret": "app-secret", "brand": "feishu"}, &result)
+	d.must(t, http.MethodPut, d.channel(t, "default", "feishu")+"/feishu", map[string]string{"appId": "app", "appSecret": "app-secret", "brand": "feishu"}, &result)
 	if result.PairingCode == "" {
 		t.Fatal("missing one-time code")
 	}
@@ -376,7 +376,7 @@ func pairFeishu(t *testing.T, d *dex, f *fakeFeishu) {
 		t.Fatalf("pair retry reached bot: %+v", sessions)
 	}
 	assertNoStoredInput(t, d)
-	_, body := d.call(t, http.MethodGet, "/api/bots/default/channels/feishu", nil)
+	_, body := d.call(t, http.MethodGet, d.channel(t, "default", "feishu"), nil)
 	if strings.Contains(body, "app-secret") || strings.Contains(body, result.PairingCode) || !strings.Contains(body, `"paired":true`) {
 		t.Fatalf("unsafe settings response: %s", body)
 	}
@@ -387,8 +387,8 @@ func TestUserCannotConnectSameFeishuAppToTwoBots(t *testing.T) {
 	// Given two bots and a Feishu app connected to the first bot.
 	d := startDex(t, t.TempDir(), "")
 	second := d.createCoder(t)
-	const firstPath = "/api/bots/default/channels/feishu"
-	secondPath := "/api/bots/" + second.ID + "/channels/feishu"
+	firstPath := d.channel(t, "default", "feishu") + "/feishu"
+	secondPath := d.channel(t, second.ID, "feishu") + "/feishu"
 	credentials := map[string]any{
 		"appId": "shared-app", "appSecret": "test-secret", "brand": "feishu", "transport": "webhook",
 		"webhook": map[string]string{"verificationToken": "test-token"},
@@ -396,15 +396,11 @@ func TestUserCannotConnectSameFeishuAppToTwoBots(t *testing.T) {
 	d.must(t, http.MethodPut, firstPath, credentials, nil)
 
 	// When the second bot tries the same app ID, then only the first bot keeps it.
-	if status, body := d.call(t, http.MethodPut, secondPath, credentials); status != http.StatusConflict || !strings.Contains(body, "default") {
+	if status, body := d.call(t, http.MethodPut, secondPath, credentials); status != http.StatusConflict || !strings.Contains(body, strings.TrimPrefix(d.channel(t, "default", "feishu"), "/api/channels/")) {
 		t.Fatalf("duplicate app: %d %s", status, body)
 	}
-	var first, other struct {
-		AppID   string `json:"appId"`
-		Enabled bool   `json:"enabled"`
-	}
-	d.must(t, http.MethodGet, firstPath, nil, &first)
-	d.must(t, http.MethodGet, secondPath, nil, &other)
+	first := d.feishuView(t, firstPath)
+	other := d.feishuView(t, secondPath)
 	if !first.Enabled || first.AppID != "shared-app" || other.Enabled {
 		t.Fatalf("first bot: %+v; second bot: %+v", first, other)
 	}
@@ -539,7 +535,7 @@ func TestUserCreatesFeishuAppAndPairsTheCreator(t *testing.T) {
 		Session string `json:"session"`
 		Status  string `json:"status"`
 	}
-	d.must(t, http.MethodPost, "/api/bots/default/channels/feishu/registration", map[string]string{"brand": "feishu"}, &setup)
+	d.must(t, http.MethodPost, d.channel(t, "default", "feishu")+"/feishu/registration", map[string]string{"brand": "feishu"}, &setup)
 	if !strings.Contains(setup.QRURL, "addons=") || !strings.Contains(setup.QRURL, "createOnly=true") {
 		t.Fatal("missing setup parameters")
 	}
@@ -557,9 +553,9 @@ func TestUserCreatesFeishuAppAndPairsTheCreator(t *testing.T) {
 		case <-deadline.C:
 			t.Fatal("registration did not finish")
 		}
-		d.must(t, http.MethodPost, "/api/bots/default/channels/feishu/registration/poll", map[string]string{"session": setup.Session}, &setup)
+		d.must(t, http.MethodPost, d.channel(t, "default", "feishu")+"/feishu/registration/poll", map[string]string{"session": setup.Session}, &setup)
 	}
-	_, body := d.call(t, http.MethodGet, "/api/bots/default/channels/feishu", nil)
+	_, body := d.call(t, http.MethodGet, d.channel(t, "default", "feishu"), nil)
 	if !strings.Contains(body, `"appId":"qr-app"`) {
 		t.Fatalf("missing saved app ID: %s", body)
 	}
@@ -711,7 +707,7 @@ func TestUserCancelsFeishuSetupWhileAccountsServiceWaits(t *testing.T) {
 			defer once.Do(func() { close(release) })
 			f := newFakeFeishu(t)
 			d := startDexWith(t, app.Config{DataDir: t.TempDir(), FeishuAccountsURL: accounts.URL, FeishuAPIURL: f.server.URL})
-			path := "/api/bots/default/channels/feishu/registration"
+			path := d.channel(t, "default", "feishu") + "/feishu/registration"
 			body := map[string]string{"brand": "feishu"}
 			if action == "poll" {
 				var setup struct {
@@ -746,7 +742,7 @@ func TestUserCancelsFeishuSetupWhileAccountsServiceWaits(t *testing.T) {
 			// When the user turns the channel off, then cancellation completes before accounts respond.
 			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 			defer cancel()
-			req, err := http.NewRequestWithContext(ctx, http.MethodDelete, d.srv.URL+"/api/bots/default/channels/feishu", nil)
+			req, err := http.NewRequestWithContext(ctx, http.MethodDelete, d.srv.URL+d.channel(t, "default", "feishu")+"/feishu", nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -767,10 +763,7 @@ func TestUserCancelsFeishuSetupWhileAccountsServiceWaits(t *testing.T) {
 			case <-time.After(5 * time.Second):
 				t.Fatal("stale registration did not finish")
 			}
-			var saved struct {
-				Enabled bool `json:"enabled"`
-			}
-			d.must(t, http.MethodGet, "/api/bots/default/channels/feishu", nil, &saved)
+			saved := d.feishuView(t, d.channel(t, "default", "feishu"))
 			if saved.Enabled {
 				t.Fatal("late credentials restored a canceled channel")
 			}
@@ -889,7 +882,7 @@ func TestUserFeishuRegistrationFollowsLarkBrandRedirect(t *testing.T) {
 		Session string `json:"session"`
 		Status  string `json:"status"`
 	}
-	d.must(t, http.MethodPost, "/api/bots/default/channels/feishu/registration", map[string]string{"brand": "feishu"}, &setup)
+	d.must(t, http.MethodPost, d.channel(t, "default", "feishu")+"/feishu/registration", map[string]string{"brand": "feishu"}, &setup)
 	deadline := time.NewTimer(5 * time.Second)
 	defer deadline.Stop()
 	tick := time.NewTicker(50 * time.Millisecond)
@@ -900,16 +893,12 @@ func TestUserFeishuRegistrationFollowsLarkBrandRedirect(t *testing.T) {
 		case <-deadline.C:
 			t.Fatal("lark registration did not finish")
 		}
-		d.must(t, http.MethodPost, "/api/bots/default/channels/feishu/registration/poll", map[string]string{"session": setup.Session}, &setup)
+		d.must(t, http.MethodPost, d.channel(t, "default", "feishu")+"/feishu/registration/poll", map[string]string{"session": setup.Session}, &setup)
 	}
 	if polls != 2 {
 		t.Fatalf("poll attempts = %d, want 2 (redirected for lark)", polls)
 	}
-	var status struct {
-		Brand  string `json:"brand"`
-		Paired bool   `json:"paired"`
-	}
-	d.must(t, http.MethodGet, "/api/bots/default/channels/feishu", nil, &status)
+	status := d.feishuView(t, d.channel(t, "default", "feishu"))
 	if status.Brand != "lark" || !status.Paired {
 		t.Fatalf("feishu status after lark redirect = %+v", status)
 	}

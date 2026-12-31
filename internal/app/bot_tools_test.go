@@ -117,7 +117,7 @@ func TestUserPermanentlyDeletesBotAndStopsChannelWithApproval(t *testing.T) {
 	d := startDexWith(t, app.Config{DataDir: dir, TelegramAPIURL: f.srv.URL, AutomationCheck: 100 * time.Millisecond})
 	conn := sessionDB(t, d)
 	bot := d.createCoder(t)
-	d.must(t, http.MethodPut, "/api/bots/"+bot.ID+"/channels/telegram", map[string]any{"token": fakeToken, "allowedUsers": []int64{42}}, nil)
+	d.must(t, http.MethodPut, d.channel(t, bot.ID, "telegram")+"/telegram", map[string]any{"token": fakeToken, "allowedUsers": []int64{42}}, nil)
 	waitSignal(t, f.pollStarted, "Telegram polling starts")
 	var history sessionInfo
 	d.must(t, http.MethodPost, "/api/bots/"+bot.ID+"/sessions", nil, &history, http.StatusCreated)

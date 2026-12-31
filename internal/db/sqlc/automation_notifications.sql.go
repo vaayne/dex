@@ -11,7 +11,7 @@ import (
 )
 
 const getAutomationOutboxInfo = `-- name: GetAutomationOutboxInfo :one
-SELECT a.name, a.bot_id, CAST(b.address AS TEXT) AS address, b.version, b.target_session_id,
+SELECT a.name, a.bot_id, CAST(b.channel_id AS TEXT) AS channel_id, b.version, b.target_session_id,
     CAST(b.account_id AS TEXT) AS account_id, CAST(b.peer AS TEXT) AS peer,
     CAST(COALESCE(s.answer, '') AS TEXT) AS answer
 FROM automation_runs r
@@ -26,7 +26,7 @@ WHERE r.id = ?
 type GetAutomationOutboxInfoRow struct {
 	Name            string `json:"name"`
 	BotID           string `json:"bot_id"`
-	Address         string `json:"address"`
+	ChannelID       string `json:"channel_id"`
 	Version         int64  `json:"version"`
 	TargetSessionID int64  `json:"target_session_id"`
 	AccountID       string `json:"account_id"`
@@ -41,7 +41,7 @@ func (q *Queries) GetAutomationOutboxInfo(ctx context.Context, id string) (GetAu
 	err := row.Scan(
 		&i.Name,
 		&i.BotID,
-		&i.Address,
+		&i.ChannelID,
 		&i.Version,
 		&i.TargetSessionID,
 		&i.AccountID,

@@ -33,15 +33,15 @@ func telegramCallbackObject(row sqlc.TelegramCallback) bool {
 }
 
 // CheckCommandIn rechecks a claimed callback under the effect's existing SQLite writer.
-func CheckCommandIn(ctx context.Context, q *sqlc.Queries, source, botID string, sessionID int64) error {
-	return validateTelegramControl(ctx, q, source, botID, sessionID)
+func CheckCommandIn(ctx context.Context, q *sqlc.Queries, source, channelID string, sessionID int64) error {
+	return validateTelegramControl(ctx, q, source, channelID, sessionID)
 }
 
 // validateTelegramControl is the read-only validity check of a claimed callback command. Other
 // sources pass. The command must keep its button's peer, conversation, generation, object,
 // expiry, actor, and active binding. It returns ErrTelegramUnauthorized for a stale command.
 // Effects must call it again under their writer through CheckCommandIn.
-func validateTelegramControl(ctx context.Context, q *sqlc.Queries, source, botID string, sessionID int64) error {
+func validateTelegramControl(ctx context.Context, q *sqlc.Queries, source, channelID string, sessionID int64) error {
 	id, callback := strings.CutPrefix(source, callbackSourcePrefix)
 	if !callback {
 		return nil
@@ -62,11 +62,11 @@ func validateTelegramControl(ctx context.Context, q *sqlc.Queries, source, botID
 	if err != nil {
 		return err
 	}
-	allowedSession, err := callbackSessionAllowed(ctx, q, row.BotID, row.Action, conv)
+	allowedSession, err := callbackSessionAllowed(ctx, q, row.ChannelID, row.Action, conv)
 	if err != nil {
 		return err
 	}
-	if !telegramCallbackObject(row) || row.BotID != botID || row.SessionID != sessionID || !row.ConsumedAt.Valid || row.ExpiresAt <= time.Now().UnixMilli() || command.BotID != row.BotID || command.Peer != row.Peer || command.Command != row.Action || command.ChannelKey != conv.ChannelKey || !allowedSession || conv.ExecutionID.Int64 != row.ExecutionID || revision != row.ContextRevision {
+	if !telegramCallbackObject(row) || row.ChannelID != channelID || row.SessionID != sessionID || !row.ConsumedAt.Valid || row.ExpiresAt <= time.Now().UnixMilli() || command.ChannelID != row.ChannelID || command.Peer != row.Peer || command.Command != row.Action || command.ChannelKey != conv.ChannelKey || !allowedSession || conv.ExecutionID.Int64 != row.ExecutionID || revision != row.ContextRevision {
 		return ErrTelegramUnauthorized
 	}
 	var actor, original session.ChannelContext
@@ -76,7 +76,7 @@ func validateTelegramControl(ctx context.Context, q *sqlc.Queries, source, botID
 	if err := json.Unmarshal([]byte(row.ChannelContext), &original); err != nil {
 		return err
 	}
-	if err := original.CheckBinding(ctx, q, botID, row.Peer); errors.Is(err, session.ErrChannelUnauthorized) {
+	if err := original.CheckBinding(ctx, q, channelID, row.Peer); errors.Is(err, session.ErrChannelUnauthorized) {
 		return ErrTelegramUnauthorized
 	} else if err != nil {
 		return err
@@ -87,11 +87,11 @@ func validateTelegramControl(ctx context.Context, q *sqlc.Queries, source, botID
 	if !PrivatePeer(row.Peer) || row.MessageID == "" || actor.AccountID != original.AccountID || actor.SenderID != original.SenderID || actor.MessageID != row.MessageID {
 		return ErrTelegramUnauthorized
 	}
-	return authorizeTelegramActor(ctx, q, botID, actor.AccountID, actor.SenderID)
+	return authorizeTelegramActor(ctx, q, channelID, actor.AccountID, actor.SenderID)
 }
 
-func callbackSessionAllowed(ctx context.Context, q *sqlc.Queries, botID, action string, conv sqlc.Session) (bool, error) {
-	target, err := db.ChannelTarget(ctx, q, botID, "telegram")
+func callbackSessionAllowed(ctx context.Context, q *sqlc.Queries, channelID, action string, conv sqlc.Session) (bool, error) {
+	target, err := db.ChannelTarget(ctx, q, channelID, "telegram")
 	if err != nil {
 		return false, err
 	}
@@ -115,11 +115,11 @@ func positiveTelegramID(value string) bool {
 	return err == nil && id > 0 && strconv.FormatInt(id, 10) == value
 }
 
-func authorizeTelegramActor(ctx context.Context, q *sqlc.Queries, botID, accountID, senderID string) error {
+func authorizeTelegramActor(ctx context.Context, q *sqlc.Queries, channelID, accountID, senderID string) error {
 	if !positiveTelegramID(accountID) || !positiveTelegramID(senderID) {
 		return ErrTelegramUnauthorized
 	}
-	cfg, err := q.GetTelegramSettings(ctx, botID)
+	cfg, err := q.GetTelegramSettings(ctx, channelID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrTelegramUnauthorized
 	}
@@ -139,16 +139,16 @@ func authorizeTelegramActor(ctx context.Context, q *sqlc.Queries, botID, account
 }
 
 // CheckInputActorIn rechecks the actor before a Session stores a Telegram input.
-func CheckInputActorIn(ctx context.Context, q *sqlc.Queries, botID, peer string, source session.ChannelContext) error {
+func CheckInputActorIn(ctx context.Context, q *sqlc.Queries, channelID, peer string, source session.ChannelContext) error {
 	if !PrivatePeer(peer) {
 		return ErrTelegramUnauthorized
 	}
-	return authorizeTelegramActor(ctx, q, botID, source.AccountID, source.SenderID)
+	return authorizeTelegramActor(ctx, q, channelID, source.AccountID, source.SenderID)
 }
 
 // telegramInputAllowed checks current pairing before a transport downloads bytes or claims a button.
-func telegramInputAllowed(ctx context.Context, q *sqlc.Queries, botID, peer string, source session.ChannelContext) (bool, error) {
-	err := CheckInputActorIn(ctx, q, botID, peer, source)
+func telegramInputAllowed(ctx context.Context, q *sqlc.Queries, channelID, peer string, source session.ChannelContext) (bool, error) {
+	err := CheckInputActorIn(ctx, q, channelID, peer, source)
 	if errors.Is(err, ErrTelegramUnauthorized) {
 		return false, nil
 	}

@@ -33,12 +33,12 @@ WHEN NEW.source_key='telegram:123:1' BEGIN SELECT RAISE(ABORT, 'album member ins
 			// When Telegram sends the member, the failed write leaves it available for retry.
 			if transport == "webhook" {
 				const secret = "album-hook-secret"
-				d.must(t, http.MethodPut, "/api/bots/default/channels/telegram", map[string]any{
+				d.must(t, http.MethodPut, d.channel(t, "default", "telegram")+"/telegram", map[string]any{
 					"allowedUsers": []int64{42}, "transport": "webhook",
-					"webhook": map[string]string{"url": "https://hooks.example.test" + telegramHook, "secretToken": secret},
+					"webhook": map[string]string{"url": "https://hooks.example.test" + d.hook(t, "default", "telegram"), "secretToken": secret},
 				}, nil)
 				f.nextEvent(t, "setWebhook")
-				postChannelHook(t, d, telegramHook, hookJSON(t, telegramAlbumUpdate("retry", 1, "member.txt")),
+				postChannelHook(t, d, d.hook(t, "default", "telegram"), hookJSON(t, telegramAlbumUpdate("retry", 1, "member.txt")),
 					map[string]string{"X-Telegram-Bot-Api-Secret-Token": secret}, http.StatusOK)
 			} else {
 				f.albumFiles("retry", 1, "member.txt")

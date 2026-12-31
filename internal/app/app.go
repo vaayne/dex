@@ -394,7 +394,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	routineTools.ConfigureChannelOrigins(sessions.UserOrigin)
 	hub = live.New(sessions, native)
 	sessions.ConfigureLiveChanged(hub.Changed)
-	bots = &channelRegistry{ctx: runCtx, db: conn, sessions: sessions, changes: changes, managers: make(map[channelKey]*botChannels)}
+	bots = &channelRegistry{ctx: runCtx, db: conn, sessions: sessions, changes: changes, managers: make(map[string]*botChannels)}
 	sessions.ConfigureChannelReceipts(bots.reactionIntake, bots.reactionAdmission)
 	bindSessionChannels(sessions)
 	taskToolService.ConfigureChannelOrigins(sessions.UserOrigin)
@@ -428,9 +428,9 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	if err := jobs.Every("plugin-polls", cmp.Or(cfg.PluginPollCheck, pluginhost.PollCheck), a.pluginHost.PollDue); err != nil {
 		return nil, err
 	}
-	setTelegram := func(botID string, config *telegram.Config) {
-		channels := bots.channel("telegram", botID)
-		uploads := upload.New(bot.Home(cfg.DataDir, botID))
+	uploads := func(id string) *upload.Store { return upload.New(bot.Home(cfg.DataDir, id)) }
+	setTelegram := func(channelID string, config *telegram.Config) {
+		channels := bots.channel(channelID)
 		if config == nil {
 			channels.Set("telegram", nil) //nolint:contextcheck // Manager owns the app lifetime, not the settings request.
 			if err := channels.CleanupTelegramAlbums(runCtx, uploads); err != nil {
@@ -478,24 +478,22 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	*botTools = bot.Tools{Bots: botsService, Sessions: sessions, Extensions: native.Extensions}
 	sessions.ConfigureSessions(prefs.ResolveSession)
 	var feishuSetup *feishu.SetupService
-	setFeishu := func(botID string, config *feishu.Config) { //nolint:contextcheck // The manager owns the bot lifetime.
-		manager := bots.channel("feishu", botID).Manager
-		uploads := upload.New(bot.Home(cfg.DataDir, botID))
+	setFeishu := func(channelID string, config *feishu.Config) { //nolint:contextcheck // The manager owns the bot lifetime.
+		manager := bots.channel(channelID).Manager
 		if config == nil {
 			manager.Set("feishu", nil)
 			return
 		}
 		manager.Set("feishu", feishu.New(*config, manager, uploads, func(ctx context.Context, owner, code string) (bool, error) {
-			return feishuSetup.Pair(ctx, botID, owner, code)
+			return feishuSetup.Pair(ctx, channelID, owner, code)
 		}))
 	}
 	feishuSetup = feishu.NewSetup(q, conn, channelMu, cfg.FeishuAPIURL, cfg.FeishuAccountsURL, setFeishu, func(id string) channel.Status {
 		return bots.Status(id, "feishu")
 	})
 	wxOptions := wechat.Options{APIURL: cfg.WechatAPIURL, CDNURL: cfg.WechatCDNURL, HTTPClient: cfg.WechatHTTPClient, Version: cfg.Version}
-	setWechat := func(botID string, config *wechat.Config) { //nolint:contextcheck // bot lifetime belongs to the manager
-		manager := bots.channel("wechat", botID).Manager
-		uploads := upload.New(bot.Home(cfg.DataDir, botID))
+	setWechat := func(channelID string, config *wechat.Config) { //nolint:contextcheck // bot lifetime belongs to the manager
+		manager := bots.channel(channelID).Manager
 		if config == nil {
 			manager.Set("wechat", nil)
 			return

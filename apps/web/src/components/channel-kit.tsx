@@ -4,7 +4,7 @@ import {
   getNotificationTargetsOptions,
   setPrimaryNotificationTargetMutation,
 } from "../api/generated/@tanstack/react-query.gen";
-import { useBotId } from "../lib/bot-scope";
+
 import { Failure } from "./feedback";
 import { Mono, Note, Panel, Section } from "./page";
 import { Badge } from "./ui/badge";
@@ -13,7 +13,7 @@ import { Button } from "./ui/button";
 // Every channel page uses this frame and the same sections in the same order: Connection, Who can
 // use it, Notifications, Commands and limits, Turn off. The channel files own only the first two.
 
-export const ChannelAccount = createContext({ id: "", showNotifications: true });
+export const ChannelAccount = createContext({ id: "", botId: "" });
 export const useChannelId = () => useContext(ChannelAccount).id;
 
 export type ChannelId = "telegram" | "wechat" | "feishu";
@@ -53,14 +53,12 @@ export function Steps({ children }: { children: ReactNode }) {
 
 /** Lets this channel's owner receive automation results. */
 export function Notifications({ channel }: { channel: ChannelId }) {
-  const { showNotifications } = useContext(ChannelAccount);
+  const { botId } = useContext(ChannelAccount);
 
-  return showNotifications ? <BotNotifications channel={channel} /> : null;
+  return botId ? <BotNotifications botId={botId} channel={channel} /> : null;
 }
 
-function BotNotifications({ channel }: { channel: ChannelId }) {
-  const botId = useBotId();
-
+function BotNotifications({ channel, botId }: { channel: ChannelId; botId: string }) {
   const targets = useQuery({
     ...getNotificationTargetsOptions({ path: { botId } }),
     refetchInterval: 3000,

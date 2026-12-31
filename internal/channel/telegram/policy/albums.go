@@ -56,14 +56,14 @@ func (p *Policy) StoreTelegramAlbum(ctx context.Context, peer, source string, ms
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	if err := identity.CheckBinding(ctx, q, p.botID, peer); err != nil {
+	if err := identity.CheckBinding(ctx, q, p.channelID, peer); err != nil {
 		return err
 	}
 	if err := p.RequirePairedChannel(ctx, q, peer, identity); err != nil {
 		return err
 	}
 	n, err := q.StoreTelegramAlbumMember(ctx, sqlc.StoreTelegramAlbumMemberParams{
-		BotID: p.botID, SourceKey: source, AccountID: identity.AccountID, SenderID: identity.SenderID,
+		ChannelID: p.channelID, SourceKey: source, AccountID: identity.AccountID, SenderID: identity.SenderID,
 		Peer: peer, GroupKey: group, InputJson: string(data), ReceivedAt: time.Now().UnixMilli(),
 	})
 	if err != nil {
@@ -96,7 +96,7 @@ func (p *Policy) ReadyTelegramAlbums(ctx context.Context) ([]telegram.Album, tim
 		return nil, 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	groups, err := q.ListCollectingTelegramAlbums(ctx, p.botID)
+	groups, err := q.ListCollectingTelegramAlbums(ctx, p.channelID)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -111,7 +111,7 @@ func (p *Policy) ReadyTelegramAlbums(ctx context.Context) ([]telegram.Album, tim
 			delay = min(delay, time.Duration(due-now)*time.Millisecond)
 			continue
 		}
-		members, err := q.ListUnsealedTelegramAlbumMembers(ctx, sqlc.ListUnsealedTelegramAlbumMembersParams{BotID: p.botID, GroupKey: group.GroupKey})
+		members, err := q.ListUnsealedTelegramAlbumMembers(ctx, sqlc.ListUnsealedTelegramAlbumMembersParams{ChannelID: p.channelID, GroupKey: group.GroupKey})
 		if err != nil {
 			return nil, 0, err
 		}
@@ -124,7 +124,7 @@ func (p *Policy) ReadyTelegramAlbums(ctx context.Context) ([]telegram.Album, tim
 			return nil, 0, err
 		}
 		batch := group.GroupKey + ":batch:" + members[0].SourceKey
-		if err := q.SealTelegramAlbumMembers(ctx, sqlc.SealTelegramAlbumMembersParams{BotID: p.botID, BatchSource: batch, Sources: string(encoded)}); err != nil {
+		if err := q.SealTelegramAlbumMembers(ctx, sqlc.SealTelegramAlbumMembersParams{ChannelID: p.channelID, BatchSource: batch, Sources: string(encoded)}); err != nil {
 			return nil, 0, err
 		}
 		if group.Members > 10 {
@@ -134,13 +134,13 @@ func (p *Policy) ReadyTelegramAlbums(ctx context.Context) ([]telegram.Album, tim
 	if err := tx.Commit(); err != nil {
 		return nil, 0, err
 	}
-	batches, err := p.q.ListSealedTelegramAlbums(ctx, p.botID)
+	batches, err := p.q.ListSealedTelegramAlbums(ctx, p.channelID)
 	if err != nil {
 		return nil, 0, err
 	}
 	ready := make([]telegram.Album, 0, len(batches))
 	for _, source := range batches {
-		members, err := p.q.ListTelegramAlbumBatchMembers(ctx, sqlc.ListTelegramAlbumBatchMembersParams{BotID: p.botID, BatchSource: source})
+		members, err := p.q.ListTelegramAlbumBatchMembers(ctx, sqlc.ListTelegramAlbumBatchMembersParams{ChannelID: p.channelID, BatchSource: source})
 		if err != nil {
 			return nil, 0, err
 		}
@@ -175,7 +175,7 @@ func (p *Policy) ReadyTelegramAlbums(ctx context.Context) ([]telegram.Album, tim
 				notes = append(notes, input.ChannelNote)
 			}
 		}
-		late, err := p.q.HasEarlierTelegramAlbumBatch(ctx, sqlc.HasEarlierTelegramAlbumBatchParams{BotID: p.botID, GroupKey: members[0].GroupKey, BatchSource: source})
+		late, err := p.q.HasEarlierTelegramAlbumBatch(ctx, sqlc.HasEarlierTelegramAlbumBatchParams{ChannelID: p.channelID, GroupKey: members[0].GroupKey, BatchSource: source})
 		if err != nil {
 			return nil, 0, err
 		}
@@ -193,22 +193,22 @@ func (p *Policy) ReadyTelegramAlbums(ctx context.Context) ([]telegram.Album, tim
 
 // FinishTelegramAlbum transfers upload ownership to the stored business input.
 func (p *Policy) FinishTelegramAlbum(ctx context.Context, source string) error {
-	receipt, err := p.sessions.LookupSource(ctx, p.botID, source)
+	receipt, err := p.sessions.LookupSource(ctx, p.channelID, source)
 	if err != nil {
 		return err
 	}
 	if receipt.ID == "" {
 		return errors.New("album input has no business receipt")
 	}
-	return p.q.TransferTelegramAlbumMembers(ctx, sqlc.TransferTelegramAlbumMembersParams{BotID: p.botID, BatchSource: source})
+	return p.q.TransferTelegramAlbumMembers(ctx, sqlc.TransferTelegramAlbumMembersParams{ChannelID: p.channelID, BatchSource: source})
 }
 
 // CleanupTelegramAlbums deletes only uploads that never transferred to a business input.
-func (p *Policy) CleanupTelegramAlbums(ctx context.Context, store *upload.Store) error {
-	if err := p.q.DiscardUnauthorizedTelegramAlbums(ctx, p.botID); err != nil {
+func (p *Policy) CleanupTelegramAlbums(ctx context.Context, store upload.ForBot) error {
+	if err := p.q.DiscardUnauthorizedTelegramAlbums(ctx, p.channelID); err != nil {
 		return err
 	}
-	members, err := p.q.ListDiscardedTelegramAlbumMembers(ctx, p.botID)
+	members, err := p.q.ListDiscardedTelegramAlbumMembers(ctx, p.channelID)
 	if err != nil {
 		return err
 	}
@@ -226,12 +226,12 @@ func (p *Policy) CleanupTelegramAlbums(ctx context.Context, store *upload.Store)
 				return err
 			}
 			for _, file := range msg.Attachments {
-				if err := store.ForBot(msg.ChannelContext.UploadBot).Remove(file.ID); err != nil && !errors.Is(err, upload.ErrNotFound) {
+				if err := store(msg.ChannelContext.UploadBot).Remove(file.ID); err != nil && !errors.Is(err, upload.ErrNotFound) {
 					return err
 				}
 			}
 		}
-		if err := p.q.ClearDiscardedTelegramAlbumMember(ctx, sqlc.ClearDiscardedTelegramAlbumMemberParams{BotID: p.botID, SourceKey: member.SourceKey}); err != nil {
+		if err := p.q.ClearDiscardedTelegramAlbumMember(ctx, sqlc.ClearDiscardedTelegramAlbumMemberParams{ChannelID: p.channelID, SourceKey: member.SourceKey}); err != nil {
 			return err
 		}
 	}

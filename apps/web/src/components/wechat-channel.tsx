@@ -1,4 +1,4 @@
-import type { Channels as Settings } from "../api/generated/types.gen";
+import type { Wechat as Settings } from "../api/generated/types.gen";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { WechatLogin } from "../api/generated/types.gen";
@@ -28,7 +28,7 @@ const loginText: Record<WechatLogin["status"], string> = {
 
 export function WechatChannel({ settings }: { settings: Settings }) {
   const channelId = useChannelId();
-  const account = settings.wechat;
+  const account = settings;
   const [login, setLogin] = useState<WechatLogin>();
   const [code, setCode] = useState("");
   const [off, setOff] = useState(false);

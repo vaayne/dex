@@ -19,27 +19,27 @@ func (q *Queries) CancelAllTelegramManagedSetups(ctx context.Context) error {
 	return err
 }
 
-const cancelBotTelegramManagedSetups = `-- name: CancelBotTelegramManagedSetups :exec
-UPDATE telegram_managed_setups SET state = 'canceled' WHERE bot_id = ? AND state = 'pending'
+const cancelChannelTelegramManagedSetups = `-- name: CancelChannelTelegramManagedSetups :exec
+UPDATE telegram_managed_setups SET state = 'canceled' WHERE channel_id = ? AND state = 'pending'
 `
 
-func (q *Queries) CancelBotTelegramManagedSetups(ctx context.Context, botID string) error {
-	_, err := q.db.ExecContext(ctx, cancelBotTelegramManagedSetups, botID)
+func (q *Queries) CancelChannelTelegramManagedSetups(ctx context.Context, channelID string) error {
+	_, err := q.db.ExecContext(ctx, cancelChannelTelegramManagedSetups, channelID)
 	return err
 }
 
 const cancelTelegramManagedSetup = `-- name: CancelTelegramManagedSetup :exec
 UPDATE telegram_managed_setups SET state = 'canceled'
-WHERE id = ? AND bot_id = ? AND state = 'pending'
+WHERE id = ? AND channel_id = ? AND state = 'pending'
 `
 
 type CancelTelegramManagedSetupParams struct {
-	ID    string `json:"id"`
-	BotID string `json:"bot_id"`
+	ID        string `json:"id"`
+	ChannelID string `json:"channel_id"`
 }
 
 func (q *Queries) CancelTelegramManagedSetup(ctx context.Context, arg CancelTelegramManagedSetupParams) error {
-	_, err := q.db.ExecContext(ctx, cancelTelegramManagedSetup, arg.ID, arg.BotID)
+	_, err := q.db.ExecContext(ctx, cancelTelegramManagedSetup, arg.ID, arg.ChannelID)
 	return err
 }
 
@@ -48,10 +48,10 @@ UPDATE telegram_managed_setups SET telegram_bot_id = ?1
 WHERE telegram_managed_setups.username = ?2 AND telegram_managed_setups.manager_id = ?3
   AND telegram_managed_setups.owner_id = ?4 AND telegram_managed_setups.state = 'pending'
   AND telegram_managed_setups.expires_at > ?5 AND (telegram_managed_setups.telegram_bot_id IS NULL OR telegram_managed_setups.telegram_bot_id = ?1)
-  AND EXISTS (SELECT 1 FROM channels WHERE platform='telegram' AND address=telegram_managed_setups.bot_id)
+  AND EXISTS (SELECT 1 FROM channels WHERE platform='telegram' AND id=telegram_managed_setups.channel_id)
   AND NOT EXISTS (SELECT 1 FROM telegram_managed_setups AS other
                   WHERE other.telegram_bot_id = ?1 AND other.username <> ?2)
-RETURNING id, bot_id, manager_id, username, expires_at, owner_id, telegram_bot_id, state
+RETURNING id, channel_id, manager_id, username, expires_at, owner_id, telegram_bot_id, state
 `
 
 type ClaimTelegramManagedBotParams struct {
@@ -73,7 +73,7 @@ func (q *Queries) ClaimTelegramManagedBot(ctx context.Context, arg ClaimTelegram
 	var i TelegramManagedSetup
 	err := row.Scan(
 		&i.ID,
-		&i.BotID,
+		&i.ChannelID,
 		&i.ManagerID,
 		&i.Username,
 		&i.ExpiresAt,
@@ -85,13 +85,13 @@ func (q *Queries) ClaimTelegramManagedBot(ctx context.Context, arg ClaimTelegram
 }
 
 const createTelegramManagedSetup = `-- name: CreateTelegramManagedSetup :one
-INSERT INTO telegram_managed_setups (id, bot_id, manager_id, username, expires_at)
-VALUES (?, ?, ?, ?, ?) RETURNING id, bot_id, manager_id, username, expires_at, owner_id, telegram_bot_id, state
+INSERT INTO telegram_managed_setups (id, channel_id, manager_id, username, expires_at)
+VALUES (?, ?, ?, ?, ?) RETURNING id, channel_id, manager_id, username, expires_at, owner_id, telegram_bot_id, state
 `
 
 type CreateTelegramManagedSetupParams struct {
 	ID        string `json:"id"`
-	BotID     string `json:"bot_id"`
+	ChannelID string `json:"channel_id"`
 	ManagerID int64  `json:"manager_id"`
 	Username  string `json:"username"`
 	ExpiresAt int64  `json:"expires_at"`
@@ -100,7 +100,7 @@ type CreateTelegramManagedSetupParams struct {
 func (q *Queries) CreateTelegramManagedSetup(ctx context.Context, arg CreateTelegramManagedSetupParams) (TelegramManagedSetup, error) {
 	row := q.db.QueryRowContext(ctx, createTelegramManagedSetup,
 		arg.ID,
-		arg.BotID,
+		arg.ChannelID,
 		arg.ManagerID,
 		arg.Username,
 		arg.ExpiresAt,
@@ -108,7 +108,7 @@ func (q *Queries) CreateTelegramManagedSetup(ctx context.Context, arg CreateTele
 	var i TelegramManagedSetup
 	err := row.Scan(
 		&i.ID,
-		&i.BotID,
+		&i.ChannelID,
 		&i.ManagerID,
 		&i.Username,
 		&i.ExpiresAt,
@@ -131,7 +131,7 @@ func (q *Queries) DeleteTelegramManagerCredential(ctx context.Context) error {
 const finishTelegramManagedSetup = `-- name: FinishTelegramManagedSetup :execrows
 UPDATE telegram_managed_setups SET state = ?1
 WHERE telegram_managed_setups.id = ?2 AND state = 'pending' AND expires_at > ?3
-  AND EXISTS (SELECT 1 FROM channels WHERE platform='telegram' AND address=telegram_managed_setups.bot_id)
+  AND EXISTS (SELECT 1 FROM channels WHERE platform='telegram' AND id=telegram_managed_setups.channel_id)
 `
 
 type FinishTelegramManagedSetupParams struct {
@@ -149,20 +149,20 @@ func (q *Queries) FinishTelegramManagedSetup(ctx context.Context, arg FinishTele
 }
 
 const getTelegramManagedSetup = `-- name: GetTelegramManagedSetup :one
-SELECT id, bot_id, manager_id, username, expires_at, owner_id, telegram_bot_id, state FROM telegram_managed_setups WHERE id = ? AND bot_id = ?
+SELECT id, channel_id, manager_id, username, expires_at, owner_id, telegram_bot_id, state FROM telegram_managed_setups WHERE id = ? AND channel_id = ?
 `
 
 type GetTelegramManagedSetupParams struct {
-	ID    string `json:"id"`
-	BotID string `json:"bot_id"`
+	ID        string `json:"id"`
+	ChannelID string `json:"channel_id"`
 }
 
 func (q *Queries) GetTelegramManagedSetup(ctx context.Context, arg GetTelegramManagedSetupParams) (TelegramManagedSetup, error) {
-	row := q.db.QueryRowContext(ctx, getTelegramManagedSetup, arg.ID, arg.BotID)
+	row := q.db.QueryRowContext(ctx, getTelegramManagedSetup, arg.ID, arg.ChannelID)
 	var i TelegramManagedSetup
 	err := row.Scan(
 		&i.ID,
-		&i.BotID,
+		&i.ChannelID,
 		&i.ManagerID,
 		&i.Username,
 		&i.ExpiresAt,
@@ -177,7 +177,7 @@ const pairTelegramManagedOwner = `-- name: PairTelegramManagedOwner :exec
 UPDATE telegram_managed_setups SET owner_id = ?1
 WHERE telegram_managed_setups.id = ?2 AND manager_id = ?3 AND owner_id = 0
   AND state = 'pending' AND expires_at > ?4
-  AND EXISTS (SELECT 1 FROM channels WHERE platform='telegram' AND address=telegram_managed_setups.bot_id)
+  AND EXISTS (SELECT 1 FROM channels WHERE platform='telegram' AND id=telegram_managed_setups.channel_id)
 `
 
 type PairTelegramManagedOwnerParams struct {

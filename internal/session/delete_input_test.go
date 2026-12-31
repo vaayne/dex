@@ -23,13 +23,18 @@ func submissionCount(t *testing.T, r *nativeTest) int {
 func TestUserDeletedBotRejectsLateChannelInput(t *testing.T) {
 	t.Parallel()
 	r := startNative(t, "echo")
+	main, err := r.service.Main(t.Context(), "bot")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := dbtest.DeleteBot(t.Context(), r.conn, "bot"); err != nil {
 		t.Fatal(err)
 	}
 	for _, origin := range []string{"telegram:42", "feishu:owner", "wechat:owner"} {
-		err := r.service.SubmitMessage(t.Context(), "bot", origin, "late-"+origin, Message{Content: "late input"})
-		if !errors.Is(err, db.ErrBotMissing) {
-			t.Fatalf("%s: err = %v, want ErrBotMissing", origin, err)
+		id := testChannelID("bot", origin)
+		err := r.service.SubmitMessage(t.Context(), id, origin, "late-"+origin, Message{Content: "late input", ChannelContext: ChannelContext{ChannelID: id, TargetID: main.ID}})
+		if !errors.Is(err, ErrChannelUnauthorized) {
+			t.Fatalf("%s: err = %v, want ErrChannelUnauthorized", origin, err)
 		}
 	}
 	if n := submissionCount(t, r); n != 0 {
@@ -80,7 +85,7 @@ func TestUserDeletedBotRejectsSchedulerSnapshot(t *testing.T) {
 func TestUserInputBeforeDeleteMakesTheBotBusy(t *testing.T) {
 	t.Parallel()
 	r := startNative(t, "echo")
-	if err := r.service.AcceptMessage(t.Context(), "bot", "telegram:42", "first", Message{Content: "hello"}); err != nil {
+	if err := testAcceptMessage(t.Context(), r.service, "telegram:42", "first", Message{Content: "hello"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := dbtest.DeleteBot(t.Context(), r.conn, "bot"); !errors.Is(err, db.ErrBotBusy) {

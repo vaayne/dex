@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
@@ -57,9 +58,9 @@ func (m *Manager) Receive(ctx context.Context, peer, source string, msg session.
 	platformCommand := policy != nil && policy.IsCommand(cmd)
 	isCommand := isFeedback || basicCommand || platformCommand
 	if !isCommand || msg.AlbumSource != "" || len(msg.Attachments) > 0 {
-		return m.sessions.AcceptMessage(ctx, m.botID, peer, source, msg)
+		return m.sessions.AcceptMessage(ctx, m.channelID, peer, source, msg)
 	}
-	target, err := msg.ChannelContext.Binding(ctx, m.q, m.botID, peer)
+	target, err := msg.ChannelContext.Binding(ctx, m.q, m.channelID, peer)
 	if err != nil {
 		return err
 	}
@@ -70,7 +71,7 @@ func (m *Manager) Receive(ctx context.Context, peer, source string, msg session.
 		if err := policy.RequirePairedChannel(ctx, m.q, peer, msg.ChannelContext); err != nil {
 			return err
 		}
-	} else if err := m.pairingCheck(ctx, m.q, m.botID, peer, msg.ChannelContext.AccountID); err != nil {
+	} else if err := m.pairingCheck(ctx, m.q, m.channelID, peer, msg.ChannelContext.AccountID); err != nil {
 		return err
 	}
 	identity, err := json.Marshal(msg.ChannelContext)
@@ -79,13 +80,13 @@ func (m *Manager) Receive(ctx context.Context, peer, source string, msg session.
 	}
 	if isFeedback {
 		answer := feedbackReply(cmd)
-		if err := m.q.CreateFeedbackCommand(ctx, sqlc.CreateFeedbackCommandParams{BotID: m.botID, SourceKey: source, Peer: peer, ChannelContext: string(identity), Answer: answer, ReceivedAt: session.ChannelReceiptAt(ctx)}); err != nil {
+		if err := m.q.CreateFeedbackCommand(ctx, sqlc.CreateFeedbackCommandParams{ChannelID: m.channelID, SourceKey: source, Peer: peer, ChannelContext: string(identity), Answer: answer, ReceivedAt: session.ChannelReceiptAt(ctx)}); err != nil {
 			return err
 		}
 		m.Notify(peer)
 		return nil
 	}
-	if err = m.q.CreateChannelCommand(ctx, sqlc.CreateChannelCommandParams{BotID: m.botID, SourceKey: source, Peer: peer, ChannelKey: session.MainKey, Command: cmd, ChannelContext: string(identity), ReceivedAt: session.ChannelReceiptAt(ctx)}); err != nil {
+	if err = m.q.CreateChannelCommand(ctx, sqlc.CreateChannelCommandParams{ChannelID: m.channelID, SourceKey: source, Peer: peer, ChannelKey: session.MainKey, Command: cmd, ChannelContext: string(identity), ReceivedAt: session.ChannelReceiptAt(ctx)}); err != nil {
 		return err
 	}
 	return m.CompleteCommand(ctx, source)
@@ -121,7 +122,7 @@ func (m *Manager) CompleteCommand(ctx context.Context, source string) error {
 	if err != nil {
 		return err
 	}
-	if c.BotID != m.botID || c.Completed != 0 || c.DeliveredAt.Valid {
+	if c.ChannelID != m.channelID || c.Completed != 0 || c.DeliveredAt.Valid {
 		return nil
 	}
 	runShared := func(ctx context.Context, targetID int64) (string, error) {
@@ -163,7 +164,7 @@ func (m *Manager) runSharedCommand(ctx context.Context, c sqlc.ChannelCommand, t
 	if err := json.Unmarshal([]byte(c.ChannelContext), &actor); err != nil {
 		return "", err
 	}
-	binding, err := actor.Binding(ctx, m.q, m.botID, c.Peer)
+	binding, err := actor.Binding(ctx, m.q, m.channelID, c.Peer)
 	if err != nil {
 		return "", err
 	}
@@ -188,7 +189,7 @@ func (m *Manager) QueueChannelNotice(ctx context.Context, peer, source string, i
 	if err := m.PinChannel(ctx, peer, source, &identity); err != nil {
 		return err
 	}
-	target, err := m.sessions.ChannelCommandTarget(ctx, m.botID, peer, identity)
+	target, err := m.sessions.ChannelCommandTarget(ctx, m.channelID, peer, identity)
 	if err != nil {
 		return err
 	}
@@ -198,7 +199,7 @@ func (m *Manager) QueueChannelNotice(ctx context.Context, peer, source string, i
 	}
 	id := "notice:" + source
 	if _, err := m.q.InsertOutboxMessage(ctx, sqlc.InsertOutboxMessageParams{
-		ID: id, EventID: id, BotID: m.botID, SessionID: target.ID,
+		ID: id, EventID: id, ChannelID: m.channelID, SessionID: target.ID,
 		Kind: "control", Peer: peer, ChannelContext: string(encoded), Body: body,
 		Status: "pending", CreatedAt: time.Now().UnixMilli(),
 	}); err != nil {
@@ -217,7 +218,7 @@ func (m *Manager) queueCommandReply(ctx context.Context, bot channel.Bot, r sqlc
 	if err := json.Unmarshal([]byte(r.ChannelContext), &actor); err != nil {
 		return err
 	}
-	target, err := m.sessions.ChannelCommandTarget(ctx, m.botID, r.Peer, actor)
+	target, err := m.sessions.ChannelCommandTarget(ctx, m.channelID, r.Peer, actor)
 	if err != nil {
 		return err
 	}
@@ -251,7 +252,7 @@ func (m *Manager) queueCommandReply(ctx context.Context, bot channel.Bot, r sqlc
 		return err
 	}
 	params := sqlc.InsertOutboxMessageParams{
-		ID: r.SourceKey, EventID: "control:" + r.SourceKey, BotID: m.botID, SessionID: target.ID,
+		ID: r.SourceKey, EventID: "control:" + r.SourceKey, ChannelID: m.channelID, SessionID: target.ID,
 		Kind: kind, Peer: r.Peer, ChannelContext: r.ChannelContext, RenderedMessage: encoded,
 		Status: "pending", CreatedAt: now,
 	}
@@ -262,20 +263,23 @@ func (m *Manager) queueCommandReply(ctx context.Context, bot channel.Bot, r sqlc
 // PinChannel records the binding before media downloads and other deferred work.
 func (m *Manager) PinChannel(ctx context.Context, peer, source string, actor *session.ChannelContext) error {
 	platform, _, _ := strings.Cut(peer, ":")
-	owner := sql.NullString{String: m.botID, Valid: true}
-	receipt, err := m.q.PinChannelReceipt(ctx, sqlc.PinChannelReceiptParams{BotID: owner, Platform: platform, SourceKey: source})
+	digest := sha256.Sum256([]byte(source))
+	receipt, err := m.q.PinChannelReceipt(ctx, sqlc.PinChannelReceiptParams{ChannelID: m.channelID, Platform: platform, SourceHash: digest[:]})
+	if errors.Is(err, sql.ErrNoRows) {
+		return session.ErrChannelUnauthorized
+	}
 	if err != nil {
 		return err
 	}
-	target, err := db.ChannelTarget(ctx, m.q, m.botID, platform)
+	target, err := db.ChannelTarget(ctx, m.q, m.channelID, platform)
 	if err != nil {
 		return err
 	}
-	if receipt.BotID != owner || receipt.Platform != platform || receipt.Version != target.Version || (session.ChannelReceiptAt(ctx) > 0 && session.ChannelReceiptAt(ctx) <= target.ChangedAt) {
+	if receipt.ChannelID.String != m.channelID || receipt.Platform != platform || receipt.Version != target.Version || (session.ChannelReceiptAt(ctx) > 0 && session.ChannelReceiptAt(ctx) <= target.ChangedAt) {
 		return session.ErrChannelUnauthorized
 	}
 	actor.UploadBot = target.TargetBot
-	actor.OwnerID = m.botID
+	actor.ChannelID = m.channelID
 	actor.TargetID = target.TargetSessionID
 	actor.BindingVersion = target.Version
 	return nil

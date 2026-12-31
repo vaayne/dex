@@ -37,12 +37,12 @@ func TestUserChannelQueuesDoNotReadWebHistory(t *testing.T) {
 	}
 	t.Logf("artifact: modernc.org/sqlite engine=%s; main history=10000", version)
 	q := sqlc.New(conn)
-	if count, err := q.CountChannelPending(t.Context(), sqlc.CountChannelPendingParams{BotID: "default", Peer: "wechat:owner"}); err != nil || count != 0 {
+	if count, err := q.CountChannelPending(t.Context(), sqlc.CountChannelPendingParams{ChannelID: "default", Peer: "wechat:owner"}); err != nil || count != 0 {
 		t.Fatalf("empty pending queue: %d, %v", count, err)
 	}
 
 	// When SQLite plans the query, it uses the pending index for the exact origin.
-	rows, err := conn.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+channelQuery(t, "CountChannelPending"), sql.Named("bot_id", "default"), sql.Named("peer", "wechat:owner"))
+	rows, err := conn.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+channelQuery(t, "CountChannelPending"), sql.Named("channel_id", "default"), sql.Named("peer", "wechat:owner"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,10 +71,11 @@ func TestUserChannelQueuesDoNotReadWebHistory(t *testing.T) {
 		('pending',1,'wait','pending',1,'telegram:7','user'),
 		('near-peer',1,'wait','pending',1,'telegram:70','user'),
 		('other-pending',2,'wait','pending',1,'telegram:7','user'),
-		('wechat-pending',1,'wait','pending',1,'wechat:owner','user')`); err != nil {
+		('wechat-pending',1,'wait','pending',1,'wechat:owner','user');
+ UPDATE submissions SET channel_context=json_object('channelId','default') WHERE session_id=1 AND status='pending'`); err != nil {
 		t.Fatal(err)
 	}
-	count, err := q.CountChannelPending(t.Context(), sqlc.CountChannelPendingParams{BotID: "default", Peer: "telegram:7"})
+	count, err := q.CountChannelPending(t.Context(), sqlc.CountChannelPendingParams{ChannelID: "default", Peer: "telegram:7"})
 	if err != nil || count != 1 {
 		t.Fatalf("exact peer pending: %d, %v", count, err)
 	}
@@ -91,18 +92,19 @@ func TestUserTelegramPendingResetDoesNotHoldFollowingReply(t *testing.T) {
 	t.Cleanup(func() { _ = conn.Close() })
 	if _, err := conn.ExecContext(ctx, `
 INSERT INTO bots (id, name, model_provider, model_id, created_at) VALUES ('bot', 'Bot', '', '', 1);
-INSERT INTO telegram_settings (bot_id, token, allowed_users) VALUES ('bot', '123:fixture', '42');
 INSERT INTO sessions (id, bot_id, channel_key, created_at) VALUES (1, 'bot', 'main', 1);
-INSERT INTO channels(id,platform,address,target_session_id) VALUES ('1.fixture','telegram','bot',1);
+INSERT INTO channels(id,platform,target_session_id) VALUES ('bot','telegram',1);
+INSERT INTO telegram_settings (channel_id, token, allowed_users) VALUES ('bot', '123:fixture', '42');
 INSERT INTO submissions (id, session_id, content, status, origin, created_at) VALUES
   ('earlier', 1, 'input', 'pending', 'telegram:42', 1),
   ('later', 1, 'input', 'done', 'telegram:42', 2);
-INSERT INTO outbox_messages (id, event_id, bot_id, session_id, source_submission_id, kind, peer, channel_context, body, created_at)
-VALUES ('reply', 'reply:later', 'bot', 1, 'later', 'reply', 'telegram:42', '{"accountId":"123","senderId":"42"}', 'answer', 2);`); err != nil {
+ UPDATE submissions SET channel_context=json_object('channelId','bot');
+INSERT INTO outbox_messages (id, event_id, bot_id,channel_id, session_id, source_submission_id, kind, peer, channel_context, body, created_at)
+VALUES ('reply', 'reply:later', 'bot','bot', 1, 'later', 'reply', 'telegram:42', '{"channelId":"bot","targetId":1,"bindingVersion":1,"accountId":"123","senderId":"42"}', 'answer', 2);`); err != nil {
 		t.Fatal(err)
 	}
 	q := sqlc.New(conn)
-	params := sqlc.ListPendingOutboxMessagesParams{BotID: "bot", Channel: sql.NullString{String: "telegram", Valid: true}}
+	params := sqlc.ListPendingOutboxMessagesParams{ChannelID: "bot", Channel: sql.NullString{String: "telegram", Valid: true}}
 	if replies, err := q.ListPendingOutboxMessages(ctx, params); err != nil || len(replies) != 0 {
 		t.Fatalf("replies = %+v, want the pending input to hold the reply: %v", replies, err)
 	}

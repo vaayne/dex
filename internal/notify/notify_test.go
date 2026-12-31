@@ -81,15 +81,16 @@ func TestUserNotificationEnqueueIsAtomicAndReplaySafe(t *testing.T) {
 	t.Cleanup(func() { _ = conn.Close() })
 	if _, err := conn.ExecContext(ctx, `INSERT INTO bots (id, name, model_provider, model_id, created_at) VALUES ('bot', 'Bot', '', '', 1);
 INSERT INTO sessions (id, bot_id, channel_key, created_at) VALUES (1, 'bot', 'main', 1);
-INSERT INTO telegram_settings (bot_id, token, allowed_users) VALUES ('bot', '123:fixture', '42,43');
+INSERT INTO channels(id,platform,target_session_id) VALUES ('bot','telegram',1);
+INSERT INTO telegram_settings (channel_id, token, allowed_users) VALUES ('bot', '123:fixture', '42,43');
 INSERT INTO submissions (id, session_id, content, status, origin, created_at) VALUES ('source', 1, '', 'done', 'web', 1);`); err != nil {
 		t.Fatal(err)
 	}
 	q := sqlc.New(conn)
 	now := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
 	msg := notify.Message{
-		ID: "alert", EventID: "event", BotID: "bot", SessionID: 1,
-		Kind: "automation", Peer: "telegram:42", ChannelContext: `{"accountId":"123"}`,
+		ID: "alert", EventID: "event", BotID: "bot", ChannelID: "bot", SessionID: 1,
+		Kind: "automation", Peer: "telegram:42", ChannelContext: `{"channelId":"bot","targetId":1,"bindingVersion":1,"accountId":"123"}`,
 		TopicKey: "topic", Now: now, Deferrable: true, AllowSupersede: true,
 		SourceSubmissionID: sql.NullString{String: "source", Valid: true},
 	}
@@ -134,7 +135,7 @@ INSERT INTO submissions (id, session_id, content, status, origin, created_at) VA
 		}
 	}
 	pending, err := inTx.ListPendingOutboxMessages(ctx, sqlc.ListPendingOutboxMessagesParams{
-		BotID: "bot", Channel: sql.NullString{String: "telegram", Valid: true}, Now: now.Add(8 * time.Hour).UnixMilli(),
+		ChannelID: "bot", Channel: sql.NullString{String: "telegram", Valid: true}, Now: now.Add(8 * time.Hour).UnixMilli(),
 	})
 	if err != nil || len(pending) != 3 || pending[0].ID != "alert" {
 		t.Fatalf("sendable messages = %+v, error = %v", pending, err)

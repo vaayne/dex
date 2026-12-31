@@ -31,11 +31,10 @@ func TestUserRevokedAfterCommandPreflightCannotStopOrClear(t *testing.T) {
 	}
 	setOwner := func(allowed string) {
 		t.Helper()
-		if _, err := q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{BotID: bot, Token: "123:fixture", AllowedUsers: allowed}); err != nil {
+		if _, err := q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{ChannelID: bot, Token: "123:fixture", AllowedUsers: allowed}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	setOwner("42")
 	bots, err := engine.New(engine.Config{DataDir: dir, Vault: vaulttest.New(t, dir), Home: t.TempDir(), FakeModel: true})
 	if err != nil {
 		t.Fatal(err)
@@ -50,14 +49,15 @@ func TestUserRevokedAfterCommandPreflightCannotStopOrClear(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := q.CreateSetupChannel(ctx, sqlc.CreateSetupChannelParams{MainID: target.ID, Platform: "telegram"}); err != nil {
+	if _, err := q.CreateChannel(ctx, sqlc.CreateChannelParams{ID: "bot", TargetSessionID: target.ID, Platform: "telegram"}); err != nil {
 		t.Fatal(err)
 	}
+	setOwner("42")
 	// Given persisted commands whose sender passed preflight while paired.
 	const peer, stopSource, clearSource = "telegram:42", "telegram:123:1", "telegram:123:2"
-	actor := session.ChannelContext{AccountID: "123", SenderID: "42"}
+	actor := session.ChannelContext{BindingVersion: 1, ChannelID: bot, TargetID: target.ID, AccountID: "123", SenderID: "42"}
 	for source, command := range map[string]string{stopSource: "/stop", clearSource: "/clear"} {
-		if err := q.CreateChannelCommand(ctx, sqlc.CreateChannelCommandParams{BotID: bot, SourceKey: source, Peer: peer, ChannelKey: target.ChannelKey, Command: command, ChannelContext: `{"accountId":"123","senderId":"42"}`}); err != nil {
+		if err := q.CreateChannelCommand(ctx, sqlc.CreateChannelCommandParams{ChannelID: bot, SourceKey: source, Peer: peer, ChannelKey: target.ChannelKey, Command: command, ChannelContext: `{"channelId":"bot","targetId":1,"bindingVersion":1,"accountId":"123","senderId":"42"}`}); err != nil {
 			t.Fatal(err)
 		}
 		if err := manager.RequirePairedChannel(ctx, q, peer, actor); err != nil {

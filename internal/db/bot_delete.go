@@ -72,7 +72,7 @@ func CheckDeleteBot(ctx context.Context, q *sqlc.Queries, id string) error {
 }
 
 // WriteActiveChannel serializes a channel setting write with deletion.
-func WriteActiveChannel(ctx context.Context, conn *sql.DB, botID, platform string, write func(*sqlc.Queries) error) error {
+func WriteActiveChannel(ctx context.Context, conn *sql.DB, channelID, platform string, write func(*sqlc.Queries) error) error {
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -82,7 +82,7 @@ func WriteActiveChannel(ctx context.Context, conn *sql.DB, botID, platform strin
 	if err := q.LockBotWriter(ctx); err != nil {
 		return err
 	}
-	if _, err := ChannelTarget(ctx, q, botID, platform); errors.Is(err, ErrChannelTarget) {
+	if _, err := ChannelTarget(ctx, q, channelID, platform); errors.Is(err, ErrChannelTarget) {
 		return ErrBotMissing
 	} else if err != nil {
 		return err
@@ -93,10 +93,10 @@ func WriteActiveChannel(ctx context.Context, conn *sql.DB, botID, platform strin
 	return tx.Commit()
 }
 
-func CanStartChannel(ctx context.Context, q *sqlc.Queries, botID, platform string) bool {
-	_, err := ChannelTarget(context.WithoutCancel(ctx), q, botID, platform)
+func CanStartChannel(ctx context.Context, q *sqlc.Queries, channelID, platform string) bool {
+	_, err := ChannelTarget(context.WithoutCancel(ctx), q, channelID, platform)
 	if err != nil && !errors.Is(err, ErrChannelTarget) {
-		slog.WarnContext(ctx, "check destination before starting channel", "address", botID, "err", err)
+		slog.WarnContext(ctx, "check destination before starting channel", "channel", channelID, "err", err)
 	}
 	return err == nil
 }
@@ -235,7 +235,7 @@ func dismissBotQuestions(ctx context.Context, tx *sql.Tx, opts DeleteBotOptions)
 
 func removeBotVaultEntries(ctx context.Context, tx *sql.Tx, d DeletedBot) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM vault_entries WHERE kind='credential' AND owner=''
- AND name IN (SELECT token FROM telegram_settings WHERE bot_id IN (SELECT address FROM channels WHERE platform='telegram' AND target_session_id IN `+botSessions+`))
+ AND name IN (SELECT token FROM telegram_settings WHERE channel_id IN (SELECT id FROM channels WHERE platform='telegram' AND target_session_id IN `+botSessions+`))
  AND instr(name,'::vault:')>0 AND NOT EXISTS (SELECT 1 FROM telegram_manager WHERE credential_ref=vault_entries.name)`, d.BotID); err != nil {
 		return err
 	}

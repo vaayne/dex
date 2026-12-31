@@ -140,9 +140,9 @@ func TestUserMovesTelegramBotWithoutReplayingOldInput(t *testing.T) {
 	var beta apiBot
 	d.must(t, http.MethodPost, "/api/bots", map[string]string{"name": "Beta", "provider": "faux", "modelId": "shout", "thinkingLevel": "off"}, &beta, http.StatusCreated)
 	// When the saved credential moves, the new bot starts at offset zero.
-	d.must(t, http.MethodDelete, "/api/bots/default/channels/telegram", nil, nil)
+	d.must(t, http.MethodDelete, d.channel(t, "default", "telegram")+"/telegram", nil, nil)
 	base := "/api/bots/" + beta.ID
-	d.must(t, http.MethodPut, base+"/channels/telegram", map[string]any{"token": fakeToken, "allowedUsers": []int64{42}}, nil)
+	d.must(t, http.MethodPut, d.channel(t, base, "telegram")+"/telegram", map[string]any{"token": fakeToken, "allowedUsers": []int64{42}}, nil)
 	f.message(2, 42, 7, "new beta input")
 	// Then the old global source is skipped and the next input reaches Beta.
 	if got := f.next(t); got.Text != "shout: new beta input" {

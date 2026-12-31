@@ -273,7 +273,7 @@ export function ProjectTabs({ project, bot }: { project?: string; bot?: string }
       <Link to="/artifacts" search={search} activeProps={{ className: "text-primary" }}>
         Artifacts
       </Link>
-      <ChannelPicker mainId={current.mainSessionId} name={current.name} />
+      <ChannelPicker owner={{ type: "project", id: current.id }} name={current.name} />
     </nav>
   );
 }

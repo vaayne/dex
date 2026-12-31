@@ -30,7 +30,7 @@ func TestUserConnectsTelegramBotsToSeparateBots(t *testing.T) {
 	d.must(t, http.MethodPost, "/api/bots", map[string]string{"name": "B", "provider": "faux", "modelId": "shout", "thinkingLevel": "off"}, &b, http.StatusCreated)
 	aBase, bBase := "/api/bots/default", "/api/bots/"+b.ID
 	for _, config := range []struct{ base, token string }{{aBase, fakeToken}, {bBase, secondToken}} {
-		d.must(t, http.MethodPut, config.base+"/channels/telegram", map[string]any{"token": config.token, "allowedUsers": []int64{42}}, nil)
+		d.must(t, http.MethodPut, d.channel(t, config.base, "telegram")+"/telegram", map[string]any{"token": config.token, "allowedUsers": []int64{42}}, nil)
 	}
 	// When both bots get the same remote peer and update ID, each input reaches its own main.
 	for run := range 2 {
@@ -59,7 +59,7 @@ func TestUserConnectsTelegramBotsToSeparateBots(t *testing.T) {
 		}
 		if run == 0 {
 			// Then the same credential cannot start a second poller, and the conflict names its owner.
-			status, body := d.call(t, http.MethodPut, bBase+"/channels/telegram", map[string]any{"token": fakeToken, "allowedUsers": []int64{42}})
+			status, body := d.call(t, http.MethodPut, d.channel(t, bBase, "telegram")+"/telegram", map[string]any{"token": fakeToken, "allowedUsers": []int64{42}})
 			if status != http.StatusConflict || !strings.Contains(body, "Dex") {
 				t.Fatalf("credential conflict=%d %s", status, body)
 			}

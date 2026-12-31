@@ -12,6 +12,6 @@ func Channel(ctx context.Context, q *sqlc.Queries, botID, platform string) error
 	if err != nil {
 		return err
 	}
-	_, err = q.CreateSetupChannel(ctx, sqlc.CreateSetupChannelParams{MainID: m.ID, Platform: platform})
+	_, err = q.CreateChannel(ctx, sqlc.CreateChannelParams{ID: botID, TargetSessionID: m.ID, Platform: platform})
 	return err
 }

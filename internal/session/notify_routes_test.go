@@ -17,14 +17,14 @@ func TestUserReceivesRequiredAndUrgentNoticesDuringQuietHours(t *testing.T) {
 	now := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
 	r.service.now = func() time.Time { return now }
 	conv, call := taskParent(t, r)
-	if _, err := r.q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{BotID: "bot", Token: "123:fixture", AllowedUsers: "42"}); err != nil {
+	if _, err := r.q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{ChannelID: "bot", Token: "123:fixture", AllowedUsers: "42"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.q.SetQuietHours(ctx, sqlc.SetQuietHoursParams{QuietHoursStart: "23:00", QuietHoursEnd: "08:00", QuietHoursTimezone: "UTC"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
-		ID: "channel-input", SessionID: conv, Origin: "telegram:42", Source: db.SourceUser, Content: "question", Attachments: "null", ChannelContext: `{"accountId":"123"}`,
+		ID: "channel-input", SessionID: conv, Origin: "telegram:42", Source: db.SourceUser, Content: "question", Attachments: "null", ChannelContext: `{"channelId":"bot","targetId":1,"bindingVersion":1,"accountId":"123"}`,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestUserBoundAutomationCannotSendThroughAnInteractiveToolRegistration(t *te
 	r := startNative(t, "echo")
 	ctx := t.Context()
 	conv, call := taskParent(t, r)
-	if _, err := r.q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{BotID: "bot", Token: "123:fixture", AllowedUsers: "42"}); err != nil {
+	if _, err := r.q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{ChannelID: "bot", Token: "123:fixture", AllowedUsers: "42"}); err != nil {
 		t.Fatal(err)
 	}
 	// The Session is Main, but the source receipt belongs to the Automation.
@@ -90,10 +90,10 @@ func TestUserReceivesDistinctNotificationsFromTheSameRun(t *testing.T) {
 	ctx := t.Context()
 	_, call := taskParent(t, r)
 	// Given a default Telegram target and a paired WeChat target.
-	if _, err := r.q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{BotID: "bot", Token: "123:fixture", AllowedUsers: "42"}); err != nil {
+	if _, err := r.q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{ChannelID: "bot", Token: "123:fixture", AllowedUsers: "42"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.q.SetWechatSettings(ctx, sqlc.SetWechatSettingsParams{BotID: "bot", WechatBotID: "wx", Owner: "owner"}); err != nil {
+	if err := r.q.SetWechatSettings(ctx, sqlc.SetWechatSettingsParams{ChannelID: "bot.wechat", WechatBotID: "wx", Owner: "owner"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.q.SetPrimaryNotificationTarget(ctx, sqlc.SetPrimaryNotificationTargetParams{

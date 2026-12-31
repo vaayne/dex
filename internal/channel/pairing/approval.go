@@ -31,7 +31,7 @@ type ChannelApproval struct {
 
 type channelApproval struct {
 	ChannelApproval
-	address     string
+	channelID   string
 	peer        string
 	caller      string
 	session     int64
@@ -90,11 +90,11 @@ func (s *Service) channelToolRead(ctx context.Context, id, view string) (any, er
 		var paired bool
 		switch row.Platform {
 		case "telegram":
-			state, paired, err = s.telegram.State(ctx, row.Address)
+			state, paired, err = s.telegram.State(ctx, row.ID)
 		case "feishu":
-			state, paired, err = s.feishu.State(ctx, row.Address)
+			state, paired, err = s.feishu.State(ctx, row.ID)
 		case "wechat":
-			state, paired, err = s.wechat.State(ctx, row.Address)
+			state, paired, err = s.wechat.State(ctx, row.ID)
 		}
 		if err != nil {
 			return nil, errors.New("cannot read channel settings")
@@ -126,12 +126,12 @@ func (s *Service) botAccount(ctx context.Context, id, platform string) (sqlc.Lis
 		if row.Platform != platform || row.AccountID == "" {
 			continue
 		}
-		if match.Address != "" {
+		if match.ID != "" {
 			return match, ErrChannelApproval
 		}
 		match = row
 	}
-	if match.Address == "" {
+	if match.ID == "" {
 		return match, ErrChannelApproval
 	}
 	return match, nil
@@ -167,8 +167,8 @@ func (s *Service) requestChannelChange(ctx context.Context, caller string, sessi
 		if err != nil {
 			return nil, ErrChannelApproval
 		}
-		p.address = account.Address
-		p.fingerprint, err = s.channelFingerprintLocked(ctx, p.address, target)
+		p.channelID = account.ID
+		p.fingerprint, err = s.channelFingerprintLocked(ctx, p.channelID, target)
 		if err != nil {
 			return nil, ErrChannelApproval
 		}
@@ -210,14 +210,14 @@ func (s *Service) requestChannelChange(ctx context.Context, caller string, sessi
 
 // channelFingerprintLocked detects replacement of the account or pairing before approval.
 // Only the hash stays in the pending request, and it never leaves control.
-func (s *Service) channelFingerprintLocked(ctx context.Context, bot, platform string) ([sha256.Size]byte, error) {
+func (s *Service) channelFingerprintLocked(ctx context.Context, channelID, platform string) ([sha256.Size]byte, error) {
 	switch platform {
 	case "telegram":
-		return s.telegram.FingerprintLocked(ctx, bot)
+		return s.telegram.FingerprintLocked(ctx, channelID)
 	case "feishu":
-		return s.feishu.FingerprintLocked(ctx, bot)
+		return s.feishu.FingerprintLocked(ctx, channelID)
 	case "wechat":
-		return s.wechat.FingerprintLocked(ctx, bot)
+		return s.wechat.FingerprintLocked(ctx, channelID)
 	default:
 		return [sha256.Size]byte{}, ErrChannelApproval
 	}
@@ -262,10 +262,10 @@ func (s *Service) ConfirmChannelChange(ctx context.Context, id string) (err erro
 	}
 	if p.operation == "disconnect" || p.operation == "revoke_pairing" {
 		account, err := s.botAccount(ctx, p.BotID, p.target)
-		if err != nil || account.Address != p.address {
+		if err != nil || account.ID != p.channelID {
 			return ErrChannelApproval
 		}
-		fingerprint, err := s.channelFingerprintLocked(ctx, p.address, p.target)
+		fingerprint, err := s.channelFingerprintLocked(ctx, p.channelID, p.target)
 		if err != nil || fingerprint != p.fingerprint {
 			return ErrChannelApproval
 		}
@@ -283,18 +283,18 @@ func (s *Service) applyChannelChangeLocked(ctx context.Context, p channelApprova
 	case "disconnect":
 		switch p.target {
 		case "telegram":
-			return s.telegram.DisconnectLocked(ctx, p.address)
+			return s.telegram.DisconnectLocked(ctx, p.channelID)
 		case "feishu":
-			return s.feishu.DisconnectLocked(ctx, p.address)
+			return s.feishu.DisconnectLocked(ctx, p.channelID)
 		case "wechat":
-			return s.wechat.DisconnectLocked(ctx, p.address)
+			return s.wechat.DisconnectLocked(ctx, p.channelID)
 		}
 	case "revoke_pairing":
 		switch p.target {
 		case "telegram":
-			return s.telegram.RevokePairingLocked(ctx, p.address)
+			return s.telegram.RevokePairingLocked(ctx, p.channelID)
 		case "feishu":
-			return s.feishu.RevokePairingLocked(ctx, p.address)
+			return s.feishu.RevokePairingLocked(ctx, p.channelID)
 		}
 	}
 	return ErrChannelApproval

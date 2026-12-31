@@ -42,8 +42,8 @@ func openNativeTest(t *testing.T, dir, model string, wrap ...func(runner.Provide
 	// real bindings when a test first creates Main, even on a restarted database.
 	if _, err := conn.ExecContext(t.Context(), `CREATE TRIGGER IF NOT EXISTS test_channel_setup
  AFTER INSERT ON sessions WHEN NEW.channel_key='main' BEGIN
- INSERT INTO channels(id,platform,address,target_session_id)
- SELECT NEW.id||'.'||platform,platform,NEW.bot_id,NEW.id
+ INSERT INTO channels(id,platform,target_session_id)
+ SELECT CASE WHEN platform='telegram' THEN NEW.bot_id ELSE NEW.bot_id||'.'||platform END,platform,NEW.id
  FROM (SELECT 'telegram' platform UNION ALL SELECT 'wechat' UNION ALL SELECT 'feishu');
  END`); err != nil {
 		t.Fatal(err)
@@ -198,7 +198,7 @@ func TestUserRetryCompletesReceiptWithoutAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Maintenance accepts the channel intent without claiming native admission.
-	err := r.service.SubmitMessage(t.Context(), "bot", "telegram:7", "source-7", Message{Content: "retry me"})
+	err := testSubmitMessage(t.Context(), r.service, "bot", "telegram:7", "source-7", Message{Content: "retry me"})
 	if err != nil {
 		t.Fatalf("durable channel intent rejected: %v", err)
 	}
@@ -212,7 +212,7 @@ func TestUserRetryCompletesReceiptWithoutAdmission(t *testing.T) {
 	if err = r.service.ReleaseMaintenance(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if err = r.service.SubmitMessage(t.Context(), "bot", "telegram:7", "source-7", Message{Content: "must not replace content"}); err != nil {
+	if err = testSubmitMessage(t.Context(), r.service, "bot", "telegram:7", "source-7", Message{Content: "must not replace content"}); err != nil {
 		t.Fatal(err)
 	}
 	if !receipt(t, r, id).AdmittedAt.Valid {
@@ -285,7 +285,7 @@ func TestUserSettlementWriteFailureRetriesWithoutAnotherInput(t *testing.T) {
 func TestUserDuplicateDeterministicRejectionReturnsSavedFailure(t *testing.T) {
 	t.Parallel()
 	r := startNative(t, "")
-	err := r.service.SubmitMessage(t.Context(), "bot", "telegram:7", "rejected", Message{Content: "no configured model"})
+	err := testSubmitMessage(t.Context(), r.service, "bot", "telegram:7", "rejected", Message{Content: "no configured model"})
 	if !errors.Is(err, ErrRejected) {
 		t.Fatalf("rejection: %v", err)
 	}
@@ -294,7 +294,7 @@ func TestUserDuplicateDeterministicRejectionReturnsSavedFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := receipt(t, r, id)
-	err = r.service.SubmitMessage(t.Context(), "bot", "telegram:7", "rejected", Message{Content: "retry"})
+	err = testSubmitMessage(t.Context(), r.service, "bot", "telegram:7", "rejected", Message{Content: "retry"})
 	if !errors.Is(err, ErrRejected) {
 		t.Fatalf("saved rejection: %v", err)
 	}

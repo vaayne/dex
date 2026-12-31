@@ -32,7 +32,7 @@ func TestUserProjectTaskChannelWake(t *testing.T) {
 			d.must(t, "POST", "/api/projects", map[string]string{"name": "Atlas"}, &a, 201)
 			d.must(t, "POST", "/api/projects", map[string]string{"name": "Boreal"}, &b, 201)
 			bind := func(p bot.Project) {
-				switchChannel(t, d, "/api/bots/default/channels", platform, p.MainSessionID, 204)
+				switchChannel(t, d, d.channel(t, "default", platform), p.MainSessionID, 204)
 			}
 			d.setModel(t, "echo")
 			e.send("ready")
@@ -47,7 +47,7 @@ func TestUserProjectTaskChannelWake(t *testing.T) {
 			d.must(t, "PATCH", fmt.Sprintf("/api/bots/default/sessions/%d/settings", main), map[string]string{"provider": cliProviderID, "modelId": "default"}, nil)
 			release := holdCLIMCP(t, dir)
 			sid := *work.ResponsibleSessionId
-			switchChannel(t, d, "/api/bots/default/channels", platform, sid, 400)
+			switchChannel(t, d, d.channel(t, "default", platform), sid, 400)
 			d.send(t, sid, askJSON)
 			q := d.awaitQuestion(t, sid, "open")
 			wake := task.AttentionWakePrefix(work.Id, 1) + "question:" + q.ID
@@ -102,9 +102,9 @@ func TestUserSwitchInvalidatesUnusedPairingCodes(t *testing.T) {
 				var a, b bot.Project
 				d.must(t, "POST", "/api/projects", map[string]string{"name": "Atlas"}, &a, 201)
 				d.must(t, "POST", "/api/projects", map[string]string{"name": "Boreal"}, &b, 201)
-				const path = "/api/bots/default/channels"
+				path := d.channel(t, "default", platform)
 				bind := func(p bot.Project) {
-					switchChannel(t, d, path, platform, p.MainSessionID, 204)
+					switchChannel(t, d, path, p.MainSessionID, 204)
 				}
 				bind(a)
 				if platform == "telegram" {
@@ -175,7 +175,7 @@ func testProjectAndTaskNotices(t *testing.T, platform string) {
 	coder := d.createCoder(t)
 	var p bot.Project
 	d.must(t, "POST", "/api/projects", map[string]string{"name": "Atlas"}, &p, 201)
-	switchChannel(t, d, "/api/bots/default/channels", platform, p.MainSessionID, 204)
+	switchChannel(t, d, d.channel(t, "default", platform), p.MainSessionID, 204)
 	e.send(`notify_user {"content":"ready"}`)
 	e.wait(t, "ready")
 	var work api.TaskSummary
@@ -200,7 +200,7 @@ func testProjectAndTaskNotices(t *testing.T, platform string) {
 	// Once Boreal has a live route, Atlas Task updates still belong only to Atlas.
 	var b bot.Project
 	d.must(t, "POST", "/api/projects", map[string]string{"name": "Boreal"}, &b, 201)
-	switchChannel(t, d, "/api/bots/default/channels", platform, b.MainSessionID, 204)
+	switchChannel(t, d, d.channel(t, "default", platform), b.MainSessionID, 204)
 	e.send(`notify_user {"content":"Boreal ready"}`)
 	e.wait(t, "Boreal ready")
 	taskSession := botSession{bots: &bots{t: t, d: d}, bot: coder.ID, id: *work.ResponsibleSessionId}

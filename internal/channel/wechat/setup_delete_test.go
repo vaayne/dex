@@ -23,7 +23,7 @@ func TestUserCannotReplaceWechatAccountAfterDeletionCommit(t *testing.T) {
 	// Given a connected account and a QR login that would replace it.
 	q, writer, id := deleteRaceDB(t)
 	server := confirmingWechat(t)
-	if err := q.SetWechatSettings(t.Context(), sqlc.SetWechatSettingsParams{BotID: id, Token: "old-token", BaseUrl: server.URL, WechatBotID: "old-bot", Owner: "old-owner"}); err != nil {
+	if err := q.SetWechatSettings(t.Context(), sqlc.SetWechatSettingsParams{ChannelID: id, Token: "old-token", BaseUrl: server.URL, WechatBotID: "old-bot", Owner: "old-owner"}); err != nil {
 		t.Fatal(err)
 	}
 	var started bool
@@ -48,7 +48,7 @@ func TestUserCannotReplaceWechatAccountAfterDeletionCommit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, runtimeErr := q.GetWechatRuntime(t.Context(), sqlc.GetWechatRuntimeParams{BotID: "new-bot", Owner: "new-owner"})
+	_, runtimeErr := q.GetWechatRuntime(t.Context(), sqlc.GetWechatRuntimeParams{ChannelID: "new-bot", Owner: "new-owner"})
 	account := ""
 	if cfg != nil {
 		account = cfg.BotID
@@ -63,7 +63,7 @@ func TestUserCannotDisconnectWechatAfterDeletionCommit(t *testing.T) {
 	// Given a connected account, deletion the bot as the runtime stops.
 	q, writer, id := deleteRaceDB(t)
 	ctx := t.Context()
-	if err := q.SetWechatSettings(ctx, sqlc.SetWechatSettingsParams{BotID: id, Token: "old-token", BaseUrl: "https://example.com", WechatBotID: "old-bot", Owner: "old-owner"}); err != nil {
+	if err := q.SetWechatSettings(ctx, sqlc.SetWechatSettingsParams{ChannelID: id, Token: "old-token", BaseUrl: "https://example.com", WechatBotID: "old-bot", Owner: "old-owner"}); err != nil {
 		t.Fatal(err)
 	}
 	var deletionErr error
@@ -107,7 +107,7 @@ func TestUserCannotActivateWechatAccountClaimedDuringSave(t *testing.T) {
 	}
 
 	// When another writer claims the account before activation gets the writer.
-	claim := sqlc.SetWechatSettingsParams{BotID: other, Token: "new-token", BaseUrl: server.URL, WechatBotID: "new-bot", Owner: "new-owner"}
+	claim := sqlc.SetWechatSettingsParams{ChannelID: other, Token: "new-token", BaseUrl: server.URL, WechatBotID: "new-bot", Owner: "new-owner"}
 	saveErr := commitBeforeChannelWrite(t, writer, func(ctx context.Context, tx *sql.Tx) error {
 		return sqlc.New(tx).SetWechatSettings(ctx, claim)
 	}, func(ctx context.Context) error {

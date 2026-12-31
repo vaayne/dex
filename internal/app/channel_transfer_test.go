@@ -24,8 +24,8 @@ func TestUserRejectsLateChannelCommands(t *testing.T) {
 			e.d.must(t, "POST", "/api/projects", map[string]string{"name": "Atlas"}, &p, 201)
 			conn := sessionDB(t, e.d)
 			if _, err := conn.ExecContext(t.Context(), fmt.Sprintf(`CREATE TRIGGER switch_before_receipt BEFORE INSERT ON channel_commands BEGIN
- UPDATE channels SET target_session_id=%[2]d,version=version+1 WHERE platform='%[1]s' AND address='default';
- UPDATE channels SET target_session_id=%[3]d,version=version+1 WHERE platform='%[1]s' AND address='default';
+ UPDATE channels SET target_session_id=%[2]d,version=version+1 WHERE platform='%[1]s';
+ UPDATE channels SET target_session_id=%[3]d,version=version+1 WHERE platform='%[1]s';
  END;`, platform, p.MainSessionID, main)); err != nil {
 				t.Fatal(err)
 			}
@@ -62,7 +62,7 @@ func TestUserAnswersNewWebQuestionAfterChannelReturn(t *testing.T) {
 	var p bot.Project
 	d.must(t, "POST", "/api/projects", map[string]string{"name": "Atlas"}, &p, 201)
 	for _, id := range []int64{p.MainSessionID, main} {
-		switchChannel(t, d, "/api/bots/default/channels", "telegram", id, 204)
+		switchChannel(t, d, d.channel(t, "default", "telegram"), id, 204)
 	}
 	// When the user requests the new Web question and presses a button.
 	d.send(t, main, askJSON)
@@ -97,7 +97,7 @@ func TestUserCannotReviveWebQuestionAfterChannelReturn(t *testing.T) {
 	old := f.button(t, sent.ID, "Investigate only")
 	// When the channel returns, the button and a new menu request both refer to an old question.
 	for _, id := range []int64{p.MainSessionID, main} {
-		switchChannel(t, d, "/api/bots/default/channels", "telegram", id, 204)
+		switchChannel(t, d, d.channel(t, "default", "telegram"), id, 204)
 	}
 	f.callback(2, 42, 42, 0, sent.ID, old)
 	if result := f.callbackResult(t); result.Text == "Accepted." {
@@ -121,11 +121,11 @@ func TestUserKeepsProjectNoticesAfterDeletingOriginalBot(t *testing.T) {
 	d := startDex(t, dir, f.srv.URL)
 	d.setModel(t, "tool")
 	host := d.createCoder(t)
-	path := "/api/bots/" + host.ID + "/channels"
+	path := d.channel(t, host.ID, "telegram")
 	d.must(t, "PUT", path+"/telegram", map[string]any{"token": fakeToken, "allowedUsers": []int64{42}}, nil)
 	var p bot.Project
 	d.must(t, "POST", "/api/projects", map[string]string{"name": "Atlas"}, &p, 201)
-	switchChannel(t, d, path, "telegram", p.MainSessionID, 204)
+	switchChannel(t, d, path, p.MainSessionID, 204)
 	f.message(1, 42, 42, `notify_user {"content":"ready"}`)
 	if got := f.next(t); got.Text != "ready" {
 		t.Fatal(got)
@@ -155,19 +155,50 @@ func TestUserKeepsProjectNoticesAfterDeletingOriginalBot(t *testing.T) {
 	}
 }
 
-func switchChannel(t *testing.T, d *dex, path, platform string, target int64, want int) {
+// channel names a synthetic account so tests can reuse its ID after a transfer.
+func (d *dex) channel(t *testing.T, bot, platform string) string {
 	t.Helper()
-	var setup api.Channels
-	d.must(t, "GET", path+"?platform="+platform, nil, &setup)
-	var channels []api.ChannelBinding
-	d.must(t, "GET", "/api/channels", nil, &channels)
-	for _, c := range channels {
-		if c.Id == setup.ChannelIDs[platform] {
-			d.must(t, "PUT", "/api/channels", map[string]any{"channelId": c.Id, "expectedVersion": c.Version, "targetSessionId": target}, nil, want)
-			return
+	bot = strings.TrimPrefix(bot, "/api/bots/")
+	key := bot + "/" + platform
+	if path, ok := d.fixtureChannels.Load(key); ok {
+		return path.(string)
+	}
+	var list []api.ChannelBinding
+	d.must(t, "GET", "/api/channels", nil, &list)
+	var binding api.ChannelBinding
+	for _, c := range list {
+		if c.Target.Type == "bot" && c.Target.Id == bot && string(c.Platform) == platform {
+			binding = c
+			break
 		}
 	}
-	t.Fatalf("no %s channel in %s", platform, path)
+	if binding.Id == "" {
+		d.must(t, "POST", "/api/channels", map[string]any{"platform": platform, "target": api.ChannelTarget{Type: "bot", Id: bot}}, &binding, 201)
+		if binding.Target.Id != bot || binding.Version != 1 || binding.Id == "" || string(binding.Platform) != platform {
+			t.Fatalf("invalid binding: %+v", binding)
+		}
+	}
+	path := "/api/channels/" + binding.Id
+	d.fixtureChannels.Store(key, path)
+	return path
+}
+
+func (d *dex) hook(t *testing.T, bot, platform string) string {
+	return "/hooks/channels/" + platform + "/" + strings.TrimPrefix(d.channel(t, bot, platform), "/api/channels/")
+}
+
+func switchChannel(t *testing.T, d *dex, path string, main int64, want int) {
+	t.Helper()
+	var saved api.ChannelResource
+	d.must(t, "GET", path, nil, &saved)
+	var target api.ChannelTarget
+	if want == 400 {
+		target.Type = "session"
+		target.Id = fmt.Sprint(main)
+	} else if err := sessionDB(t, d).QueryRowContext(t.Context(), "SELECT CASE WHEN project_id IS NULL THEN 'bot' ELSE 'project' END,coalesce(project_id,bot_id) FROM main_sessions WHERE id=?", main).Scan(&target.Type, &target.Id); err != nil {
+		t.Fatal(err)
+	}
+	d.must(t, "PUT", path, map[string]any{"expectedVersion": saved.Binding.Version, "target": target}, nil, want)
 }
 
 func TestUserTransfersAllChannelsAndKeepsWebhookAddresses(t *testing.T) {
@@ -178,28 +209,31 @@ func TestUserTransfersAllChannelsAndKeepsWebhookAddresses(t *testing.T) {
 	d := startDexWith(t, cfg)
 	d.setModel(t, "echo")
 	host := d.createCoder(t)
-	path := "/api/bots/" + host.ID + "/channels"
-	telegramPath := "/hooks/channels/telegram/" + host.ID
-	feishuPath := "/hooks/channels/feishu/" + host.ID
+	original := map[string]string{}
+	for _, platform := range []string{"telegram", "feishu", "wechat"} {
+		original[platform] = d.channel(t, host.ID, platform)
+	}
+	account := func(platform string) string { return original[platform] }
+	telegramPath := d.hook(t, host.ID, "telegram")
+	feishuPath := d.hook(t, host.ID, "feishu")
 	const secret = "fixture-secret"
-	d.must(t, "PUT", path+"/telegram", map[string]any{"token": fakeToken, "allowedUsers": []int64{42}, "transport": "webhook", "webhook": map[string]string{"url": "https://hooks.example.test" + telegramPath, "secretToken": secret}}, nil)
+	d.must(t, "PUT", account("telegram")+"/telegram", map[string]any{"token": fakeToken, "allowedUsers": []int64{42}, "transport": "webhook", "webhook": map[string]string{"url": "https://hooks.example.test" + telegramPath, "secretToken": secret}}, nil)
 	tg.nextEvent(t, "setWebhook")
 	var setup struct {
 		PairingCode string `json:"pairingCode"`
 	}
-	d.must(t, "PUT", path+"/feishu", map[string]any{"appId": "app", "appSecret": "fixture", "brand": "feishu", "transport": "webhook", "webhook": map[string]string{"verificationToken": "verify-me"}}, &setup)
+	d.must(t, "PUT", account("feishu")+"/feishu", map[string]any{"appId": "app", "appSecret": "fixture", "brand": "feishu", "transport": "webhook", "webhook": map[string]string{"verificationToken": "verify-me"}}, &setup)
 	postChannelHook(t, d, feishuPath, feishuHookText(t, "pair", "owner", "p2p", "verify-me", "/pair "+setup.PairingCode), nil, 200)
 	fs.waitReply(t, "Paired.")
 	var login wechatLogin
-	d.must(t, "POST", path+"/wechat/login", nil, &login)
-	d.must(t, "POST", path+"/wechat/login/"+login.ID+"/poll", map[string]string{}, &login)
+	d.must(t, "POST", account("wechat")+"/wechat/login", nil, &login)
+	d.must(t, "POST", account("wechat")+"/wechat/login/"+login.ID+"/poll", map[string]string{}, &login)
 	var p bot.Project
 	d.must(t, "POST", "/api/projects", map[string]string{"name": "Atlas"}, &p, 201)
 	for _, platform := range []string{"telegram", "feishu", "wechat"} {
-		switchChannel(t, d, path, platform, p.MainSessionID, 204)
+		switchChannel(t, d, account(platform), p.MainSessionID, 204)
 	}
-	var original api.Channels
-	d.must(t, "GET", path, nil, &original)
+
 	// When the original Bot is deleted and the app restarts, the old paths still accept verified updates.
 	deleteCoder(t, d)
 	d.stop()
@@ -210,10 +244,10 @@ func TestUserTransfersAllChannelsAndKeepsWebhookAddresses(t *testing.T) {
 	if _, err := conn.ExecContext(t.Context(), `INSERT INTO bots(id,name,model_provider,model_id,created_at) VALUES(?,'Replacement','faux','echo',1)`, host.ID); err != nil {
 		t.Fatal(err)
 	}
-	var replacement api.Channels
-	d.must(t, "GET", path, nil, &replacement)
-	if n := count(t, conn, "SELECT count(*) FROM channels WHERE target_session_id=? AND address=?", replacement.BotMainSessionID, host.ID); n != 0 {
-		t.Fatal("address reclaimed")
+	var replacement api.ChannelResource
+	newPath := d.channel(t, host.ID, "telegram")
+	if newPath == account("telegram") {
+		t.Fatal("replacement reclaimed the original channel")
 	}
 	postChannelHook(t, d, telegramPath, telegramHookMessage(t, 1, 42, "alpha"), map[string]string{"X-Telegram-Bot-Api-Secret-Token": secret}, 200)
 	waitTaskChannelText(t, tg, "echo: alpha")
@@ -228,10 +262,9 @@ func TestUserTransfersAllChannelsAndKeepsWebhookAddresses(t *testing.T) {
 		t.Fatal(n)
 	}
 	// The owner can still edit the original accounts without granting them to the replacement.
-	account := func(platform string) string { return "/api/channels/" + original.ChannelIDs[platform] }
-	var view api.Channels
+	var view api.ChannelResource
 	d.must(t, "GET", account("telegram"), nil, &view)
-	if view.ChannelIDs["telegram"] != original.ChannelIDs["telegram"] || !view.Telegram.Enabled {
+	if "/api/channels/"+view.Binding.Id != account("telegram") || !view.Telegram.Enabled {
 		t.Fatal("lost original channel")
 	}
 	d.must(t, "PUT", account("telegram")+"/telegram", map[string]any{"token": fakeToken, "allowedUsers": []int64{}}, nil)
@@ -254,8 +287,8 @@ func TestUserTransfersAllChannelsAndKeepsWebhookAddresses(t *testing.T) {
 		t.Fatal(login.Status)
 	}
 	d.must(t, "POST", account("telegram")+"/wechat/login", nil, nil, 404)
-	d.must(t, "GET", path+"?platform=telegram", nil, &replacement)
-	if replacement.Telegram.Enabled || replacement.ChannelIDs["telegram"] == original.ChannelIDs["telegram"] {
+	d.must(t, "GET", newPath, nil, &replacement)
+	if replacement.Telegram.Enabled || "/api/channels/"+replacement.Binding.Id == account("telegram") {
 		t.Fatal("replacement reclaimed the original account")
 	}
 }
@@ -282,12 +315,12 @@ func TestUserDistinguishesTwoAccountsForTheSamePeer(t *testing.T) {
 	d := startDexWith(t, app.Config{DataDir: t.TempDir(), TelegramAPIURL: srv.URL})
 	d.setModel(t, "tool")
 	from := d.createCoder(t)
-	path := "/api/bots/" + from.ID + "/channels"
-	for p, id := range map[string]string{path: "111", "/api/bots/default/channels": "222"} {
+	path := d.channel(t, from.ID, "telegram")
+	for p, id := range map[string]string{path: "111", d.channel(t, "default", "telegram"): "222"} {
 		d.must(t, "PUT", p+"/telegram", map[string]any{"token": id + ":fixture", "allowedUsers": []int64{42}}, nil)
 	}
 	// When both accounts point at the receiving Bot, reads identify both and writes require an exact account.
-	switchChannel(t, d, path, "telegram", d.mainSession(t), 204)
+	switchChannel(t, d, path, d.mainSession(t), 204)
 	session := d.newSession(t).ID
 	for tool, expected := range map[string]string{"channel_status": `"running"`, "channel_pairing": "true"} {
 		got := taskTool(t, d, session, tool, map[string]string{})
@@ -325,17 +358,15 @@ func TestUserMovesChannelAcrossBotsWithVersionConflict(t *testing.T) {
 	d := startTelegram(t, f, t.TempDir(), 42)
 	d.setModel(t, "tool")
 	b := d.createCoder(t)
-	var settings api.Channels
-	d.must(t, "GET", "/api/bots/default/channels", nil, &settings)
-	id := settings.ChannelIDs["telegram"]
+	path := d.channel(t, "default", "telegram")
 	body := map[string]any{"name": "Check", "prompt": `automation_report {"outcome":"changed","summary":"A private"}`, "schedule": map[string]any{"kind": "daily", "time": "09:00"}, "timeZone": "UTC", "session": "new", "enabled": true, "notification": map[string]string{"mode": "target", "targetId": "123/telegram:42"}}
 	var routine struct {
 		ID string `json:"id"`
 	}
 	d.must(t, "POST", "/api/bots/default/automations", body, &routine, 201)
 	// When one editor picks B without a Main, a stale editor cannot overwrite the change.
-	d.must(t, "PUT", "/api/channels", map[string]any{"channelId": id, "expectedVersion": 0, "botId": b.ID}, nil, 204)
-	d.must(t, "PUT", "/api/channels", map[string]any{"channelId": id, "expectedVersion": 0, "botId": "default"}, nil, 409)
+	d.must(t, "PUT", path, map[string]any{"expectedVersion": 1, "target": api.ChannelTarget{Type: "bot", Id: b.ID}}, nil, 204)
+	d.must(t, "PUT", path, map[string]any{"expectedVersion": 1, "target": api.ChannelTarget{Type: "bot", Id: "default"}}, nil, 409)
 	run := d.runNow(t, routine.ID)
 	settledRoutine(t, d, routine.ID, run.ID)
 	f.message(1, 42, 42, "B only")
@@ -347,8 +378,8 @@ func TestUserMovesChannelAcrossBotsWithVersionConflict(t *testing.T) {
 	if count(t, conn, "SELECT count(*) FROM submissions s JOIN sessions c ON c.id=s.session_id WHERE c.bot_id=? AND c.channel_key='main' AND s.origin='telegram:42'", b.ID) != 1 || count(t, conn, "SELECT count(*) FROM outbox_messages WHERE kind='automation'") != 0 {
 		t.Fatal("wrong Bot scope")
 	}
-	d.must(t, "PUT", "/api/channels", map[string]any{"channelId": id, "expectedVersion": 1, "botId": "default"}, nil, 204)
-	d.must(t, "PUT", "/api/channels", map[string]any{"channelId": id, "expectedVersion": 0, "botId": b.ID}, nil, 409)
+	d.must(t, "PUT", path, map[string]any{"expectedVersion": 2, "target": api.ChannelTarget{Type: "bot", Id: "default"}}, nil, 204)
+	d.must(t, "PUT", path, map[string]any{"expectedVersion": 1, "target": api.ChannelTarget{Type: "bot", Id: b.ID}}, nil, 409)
 }
 
 func TestUserDeletesTheCurrentChannelDestination(t *testing.T) {
@@ -357,27 +388,78 @@ func TestUserDeletesTheCurrentChannelDestination(t *testing.T) {
 	f := newFakeTelegram(t)
 	d := startTelegram(t, f, t.TempDir(), 42)
 	b := d.createCoder(t)
-	const path = "/api/bots/default/channels"
-	var before, after api.Channels
-	d.must(t, "GET", path, nil, &before)
-	id := before.ChannelIDs["telegram"]
-	d.must(t, "PUT", "/api/channels", map[string]any{"channelId": id, "expectedVersion": 0, "botId": b.ID}, nil, 204)
+	path := d.channel(t, "default", "telegram")
+	d.must(t, "PUT", path, map[string]any{"expectedVersion": 1, "target": api.ChannelTarget{Type: "bot", Id: b.ID}}, nil, 204)
 	f.message(1, 42, 42, "previous")
 	waitTaskChannelText(t, f, "echo: previous")
-	waitQuiet(t, sessionDB(t, d))
+	conn := sessionDB(t, d)
+	waitQuiet(t, conn)
+	id := strings.TrimPrefix(path, "/api/channels/")
+	if _, err := conn.ExecContext(t.Context(), `INSERT INTO channel_commands(channel_id,source_key,peer,channel_key,command,channel_context)
+ SELECT id,'command','telegram:42','main','/help',json_object('channelId',id,'targetId',target_session_id,'bindingVersion',version) FROM channels WHERE id=?1;
+ INSERT INTO telegram_album_members(source_key,channel_id,account_id,sender_id,peer,group_key,input_json,received_at,state) VALUES('album',?1,'123','42','telegram:42','g','{}',1,'discarded');
+ INSERT INTO telegram_effects(operation_key,channel_id,account_id,sender_id,peer,source_key,kind,state,created_at) VALUES('voice',?1,'123','42','telegram:42','stt','stt','discarded',1);`, id); err != nil {
+		t.Fatal(err)
+	}
 	// When the owner deletes its current destination, the old editor cannot change a new account.
 	deleteCoder(t, d)
-	d.must(t, "GET", path, nil, &after)
-	if after.ChannelIDs["telegram"] != "" || count(t, sessionDB(t, d), "SELECT count(*) FROM telegram_settings") != 0 {
-		t.Fatal("deleted Channel or pairing survived")
+	d.must(t, "GET", path, nil, nil, 404)
+	for _, table := range []string{"telegram_settings", "channel_commands", "telegram_album_members", "telegram_effects"} {
+		if count(t, conn, "SELECT count(*) FROM "+table+" WHERE channel_id=?", id) != 0 {
+			t.Fatalf("orphaned %s", table)
+		}
 	}
-	d.must(t, "PUT", "/api/channels", map[string]any{"channelId": id, "expectedVersion": 1, "botId": "default"}, nil, 400)
-	// Then a new account can use the original setup page.
+	if count(t, conn, "SELECT count(*) FROM channel_receipts WHERE channel_id IS NULL") < 1 {
+		t.Fatal("missing replay digest")
+	}
+	d.must(t, "PUT", path, map[string]any{"expectedVersion": 2, "target": api.ChannelTarget{Type: "bot", Id: "default"}}, nil, 400)
+	// Then a new account can receive fresh messages only.
+	d.fixtureChannels.Delete("default/telegram")
+	path = d.channel(t, "default", "telegram")
 	d.must(t, "PUT", path+"/telegram", map[string]any{"token": fakeToken, "allowedUsers": []int64{42}}, nil)
 	d.setModel(t, "echo")
 	f.message(1, 42, 42, "previous")
 	f.message(2, 42, 42, "fresh")
 	if got := f.next(t); got.Text != "echo: fresh" {
 		t.Fatal(got)
+	}
+}
+
+func TestUserRejectsOldWechatBatchAndApprovalAfterRestart(t *testing.T) {
+	t.Parallel()
+	// Given a WeChat batch and two pending approvals on Bot Main.
+	wx, tg := newFakeWechat(t), newFakeTelegram(t)
+	dir := t.TempDir()
+	d := startTelegramAndWechat(t, tg, wx, dir, map[string]any{"token": fakeToken, "allowedUsers": []int64{42}})
+	wx.batch("old", wxText(1, "owner", "old"))
+	if got := wxSentText(wx.next(t)); got != "echo: old" {
+		t.Fatal(got)
+	}
+	d.setModel(t, "tool")
+	approval := channelApprovalPath(t, taskTool(t, d, d.newSession(t).ID, "channel_request_change", map[string]string{"operation": "disconnect", "target": "wechat"}))
+	tg.message(1, 42, 42, askJSON)
+	asked := tg.next(t)
+	button := tg.button(t, asked.ID, "Investigate only")
+	var project bot.Project
+	d.must(t, "POST", "/api/projects", map[string]string{"name": "Atlas"}, &project, 201)
+	for _, platform := range []string{"wechat", "telegram"} {
+		switchChannel(t, d, d.channel(t, "default", platform), project.MainSessionID, 204)
+	}
+	// When both accounts restart in the Project, replay the batch and press the old button.
+	d.stop()
+	d = startDexWith(t, app.Config{DataDir: dir, TelegramAPIURL: tg.srv.URL, WechatAPIURL: wx.srv.URL, WechatCDNURL: wx.srv.URL + "/c2c", WechatHTTPClient: wx.srv.Client(), Version: "test"})
+	setBotSessionModel(t, d, "coordinator", project.MainSessionID, "echo")
+	reviewChannelChange(t, d, d.srv.Client(), "POST", approval, "", 409)
+	tg.callback(2, 42, 42, 0, asked.ID, button)
+	if got := tg.callbackResult(t); got.Text == "Accepted." {
+		t.Fatal(got)
+	}
+	wx.batch("replayed", wxText(1, "owner", "old"), wxText(2, "owner", "new"))
+	// Then the new Main accepts only fresh input.
+	if got := wxSentText(wx.next(t)); got != "echo: new" {
+		t.Fatal(got)
+	}
+	if n := count(t, sessionDB(t, d), "SELECT count(*) FROM submissions WHERE session_id=? AND source='user'", project.MainSessionID); n != 1 {
+		t.Fatal(n)
 	}
 }

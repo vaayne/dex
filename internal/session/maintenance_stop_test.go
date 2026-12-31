@@ -96,7 +96,7 @@ func TestUserMaintenanceStopDefersColdCancellationUntilRelease(t *testing.T) {
 	if sub := receipt(t, r, "cold"); sub.Reason.String != "stopped" {
 		t.Fatalf("withdrawn receipt: %+v", sub)
 	}
-	if err = service.SubmitMessage(t.Context(), "bot", "telegram:7", "after-stop", Message{Content: "printf next"}); err != nil {
+	if err = testSubmitMessage(t.Context(), service, "bot", "telegram:7", "after-stop", Message{Content: "printf next"}); err != nil {
 		t.Fatal(err)
 	}
 	err = service.reconcileSession(t.Context(), c.ID, "")

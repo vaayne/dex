@@ -187,21 +187,39 @@ func (e CLIEventType) Valid() bool {
 	}
 }
 
-// Defines values for ChannelBindingPlatform.
+// Defines values for ChannelPlatform.
 const (
-	ChannelBindingPlatformFeishu   ChannelBindingPlatform = "feishu"
-	ChannelBindingPlatformTelegram ChannelBindingPlatform = "telegram"
-	ChannelBindingPlatformWechat   ChannelBindingPlatform = "wechat"
+	ChannelPlatformFeishu   ChannelPlatform = "feishu"
+	ChannelPlatformTelegram ChannelPlatform = "telegram"
+	ChannelPlatformWechat   ChannelPlatform = "wechat"
 )
 
-// Valid indicates whether the value is a known member of the ChannelBindingPlatform enum.
-func (e ChannelBindingPlatform) Valid() bool {
+// Valid indicates whether the value is a known member of the ChannelPlatform enum.
+func (e ChannelPlatform) Valid() bool {
 	switch e {
-	case ChannelBindingPlatformFeishu:
+	case ChannelPlatformFeishu:
 		return true
-	case ChannelBindingPlatformTelegram:
+	case ChannelPlatformTelegram:
 		return true
-	case ChannelBindingPlatformWechat:
+	case ChannelPlatformWechat:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ChannelTargetType.
+const (
+	ChannelTargetTypeBot     ChannelTargetType = "bot"
+	ChannelTargetTypeProject ChannelTargetType = "project"
+)
+
+// Valid indicates whether the value is a known member of the ChannelTargetType enum.
+func (e ChannelTargetType) Valid() bool {
+	switch e {
+	case ChannelTargetTypeBot:
+		return true
+	case ChannelTargetTypeProject:
 		return true
 	default:
 		return false
@@ -1621,27 +1639,6 @@ func (e WakeItemKind) Valid() bool {
 	}
 }
 
-// Defines values for GetChannelsParamsPlatform.
-const (
-	GetChannelsParamsPlatformFeishu   GetChannelsParamsPlatform = "feishu"
-	GetChannelsParamsPlatformTelegram GetChannelsParamsPlatform = "telegram"
-	GetChannelsParamsPlatformWechat   GetChannelsParamsPlatform = "wechat"
-)
-
-// Valid indicates whether the value is a known member of the GetChannelsParamsPlatform enum.
-func (e GetChannelsParamsPlatform) Valid() bool {
-	switch e {
-	case GetChannelsParamsPlatformFeishu:
-		return true
-	case GetChannelsParamsPlatformTelegram:
-		return true
-	case GetChannelsParamsPlatformWechat:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for QueryEventArchiveJSONBodyAction.
 const (
 	QueryEventArchiveJSONBodyActionList    QueryEventArchiveJSONBodyAction = "list"
@@ -2189,22 +2186,35 @@ type CatalogProvider = engine.CatalogProvider
 
 // ChannelBinding defines model for ChannelBinding.
 type ChannelBinding struct {
-	AccountId       string                 `json:"accountId"`
-	Address         string                 `json:"address"`
-	Id              string                 `json:"id"`
-	Platform        ChannelBindingPlatform `json:"platform"`
-	TargetSessionId int64                  `json:"targetSessionId"`
-	Version         int64                  `json:"version"`
+	AccountId string          `json:"accountId"`
+	Id        string          `json:"id"`
+	Platform  ChannelPlatform `json:"platform"`
+	Target    ChannelTarget   `json:"target"`
+	Version   int64           `json:"version"`
 }
 
-// ChannelBindingPlatform defines model for ChannelBinding.Platform.
-type ChannelBindingPlatform string
+// ChannelPlatform defines model for ChannelPlatform.
+type ChannelPlatform string
+
+// ChannelResource defines model for ChannelResource.
+type ChannelResource struct {
+	Binding  ChannelBinding `json:"binding"`
+	Feishu   *Feishu        `json:"feishu,omitempty"`
+	Telegram *Telegram      `json:"telegram,omitempty"`
+	Wechat   *Wechat        `json:"wechat,omitempty"`
+}
 
 // ChannelStatus defines model for ChannelStatus.
 type ChannelStatus = channel.Status
 
-// Channels defines model for Channels.
-type Channels = pairing.Channels
+// ChannelTarget defines model for ChannelTarget.
+type ChannelTarget struct {
+	Id   string            `json:"id"`
+	Type ChannelTargetType `json:"type"`
+}
+
+// ChannelTargetType defines model for ChannelTarget.Type.
+type ChannelTargetType string
 
 // ChildEvent Current state of this session or an observed child. Idle is not a turn outcome. A disconnected client must show unavailable until the new stream supplies this state.
 type ChildEvent struct {
@@ -4417,15 +4427,6 @@ type PutBotAvatarImageMultipartBody struct {
 	File openapi_types.File `json:"file"`
 }
 
-// GetChannelsParams defines parameters for GetChannels.
-type GetChannelsParams struct {
-	// Platform Open setup for this platform.
-	Platform *GetChannelsParamsPlatform `form:"platform,omitempty" json:"platform,omitempty"`
-}
-
-// GetChannelsParamsPlatform defines parameters for GetChannels.
-type GetChannelsParamsPlatform string
-
 // StartMcpOAuthJSONBody defines body for StartMcpOAuth for application/json ContentType.
 type StartMcpOAuthJSONBody struct {
 	Native *bool `json:"native,omitempty"`
@@ -4549,13 +4550,16 @@ type ListRecentWorkdirsParams struct {
 	RunnerId *string `form:"runnerId,omitempty" json:"runnerId,omitempty"`
 }
 
+// CreateChannelJSONBody defines body for CreateChannel for application/json ContentType.
+type CreateChannelJSONBody struct {
+	Platform ChannelPlatform `json:"platform"`
+	Target   ChannelTarget   `json:"target"`
+}
+
 // SetChannelTargetJSONBody defines body for SetChannelTarget for application/json ContentType.
 type SetChannelTargetJSONBody struct {
-	BotId           *string `json:"botId,omitempty"`
-	ChannelId       string  `json:"channelId"`
-	ExpectedVersion *int64  `json:"expectedVersion"`
-	ProjectId       *string `json:"projectId,omitempty"`
-	TargetSessionId *int64  `json:"targetSessionId,omitempty"`
+	ExpectedVersion int64         `json:"expectedVersion"`
+	Target          ChannelTarget `json:"target"`
 }
 
 // PollWechatLoginJSONBody defines body for PollWechatLogin for application/json ContentType.
@@ -4840,6 +4844,9 @@ type CreateUploadMultipartRequestBody CreateUploadMultipartBody
 
 // PutVaultJSONRequestBody defines body for PutVault for application/json ContentType.
 type PutVaultJSONRequestBody PutVaultJSONBody
+
+// CreateChannelJSONRequestBody defines body for CreateChannel for application/json ContentType.
+type CreateChannelJSONRequestBody CreateChannelJSONBody
 
 // SetChannelTargetJSONRequestBody defines body for SetChannelTarget for application/json ContentType.
 type SetChannelTargetJSONRequestBody SetChannelTargetJSONBody
@@ -5739,9 +5746,6 @@ type ServerInterface interface {
 	// (PUT /api/bots/{botId}/avatar-image)
 	PutBotAvatarImage(w http.ResponseWriter, r *http.Request, botId string)
 
-	// (GET /api/bots/{botId}/channels)
-	GetChannels(w http.ResponseWriter, r *http.Request, botId BotId, params GetChannelsParams)
-
 	// (GET /api/bots/{botId}/integrations)
 	GetBotIntegrations(w http.ResponseWriter, r *http.Request, botId string)
 
@@ -5901,17 +5905,17 @@ type ServerInterface interface {
 	// (GET /api/channels)
 	ListChannels(w http.ResponseWriter, r *http.Request)
 
-	// (PUT /api/channels)
-	SetChannelTarget(w http.ResponseWriter, r *http.Request)
+	// (POST /api/channels)
+	CreateChannel(w http.ResponseWriter, r *http.Request)
 
 	// (GET /api/channels/{channelId})
 	GetChannelSettings(w http.ResponseWriter, r *http.Request, channelId ChannelId)
 
+	// (PUT /api/channels/{channelId})
+	SetChannelTarget(w http.ResponseWriter, r *http.Request, channelId ChannelId)
+
 	// (DELETE /api/channels/{channelId}/feishu)
 	DeleteFeishu(w http.ResponseWriter, r *http.Request, channelId ChannelId)
-
-	// (GET /api/channels/{channelId}/feishu)
-	GetFeishu(w http.ResponseWriter, r *http.Request, channelId ChannelId)
 
 	// (PUT /api/channels/{channelId}/feishu)
 	SetFeishu(w http.ResponseWriter, r *http.Request, channelId ChannelId)
@@ -7030,48 +7034,6 @@ func (siw *ServerInterfaceWrapper) PutBotAvatarImage(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PutBotAvatarImage(w, r, botId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// GetChannels operation middleware
-func (siw *ServerInterfaceWrapper) GetChannels(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "botId" -------------
-	var botId BotId
-
-	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
-		return
-	}
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params GetChannelsParams
-
-	// ------------- Optional query parameter "platform" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "platform", r.URL.Query(), &params.Platform, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "platform"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "platform", Err: err})
-		}
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetChannels(w, r, botId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -8946,11 +8908,11 @@ func (siw *ServerInterfaceWrapper) ListChannels(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
-// SetChannelTarget operation middleware
-func (siw *ServerInterfaceWrapper) SetChannelTarget(w http.ResponseWriter, r *http.Request) {
+// CreateChannel operation middleware
+func (siw *ServerInterfaceWrapper) CreateChannel(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.SetChannelTarget(w, r)
+		siw.Handler.CreateChannel(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -8986,6 +8948,32 @@ func (siw *ServerInterfaceWrapper) GetChannelSettings(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
+// SetChannelTarget operation middleware
+func (siw *ServerInterfaceWrapper) SetChannelTarget(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "channelId" -------------
+	var channelId ChannelId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "channelId", r.PathValue("channelId"), &channelId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "channelId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetChannelTarget(w, r, channelId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // DeleteFeishu operation middleware
 func (siw *ServerInterfaceWrapper) DeleteFeishu(w http.ResponseWriter, r *http.Request) {
 
@@ -9003,32 +8991,6 @@ func (siw *ServerInterfaceWrapper) DeleteFeishu(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DeleteFeishu(w, r, channelId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// GetFeishu operation middleware
-func (siw *ServerInterfaceWrapper) GetFeishu(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "channelId" -------------
-	var channelId ChannelId
-
-	err = runtime.BindStyledParameterWithOptions("simple", "channelId", r.PathValue("channelId"), &channelId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "channelId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetFeishu(w, r, channelId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -12076,13 +12038,13 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/tool-models", wrapper.SetGlobalToolModel)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/tool-models", wrapper.GetToolModels)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/bots/{botId}/tool-models", wrapper.SetToolModel)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/channels", wrapper.GetChannels)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/channels", wrapper.ListChannels)
-	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/channels", wrapper.SetChannelTarget)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/channels", wrapper.CreateChannel)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/notification-targets", wrapper.GetNotificationTargets)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/bots/{botId}/notification-targets", wrapper.SetPrimaryNotificationTarget)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/telegram/manager", wrapper.SetTelegramManager)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/channels/{channelId}", wrapper.GetChannelSettings)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/channels/{channelId}", wrapper.SetChannelTarget)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/channels/{channelId}/telegram/managed", wrapper.BeginTelegramManagedSetup)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/channels/{channelId}/telegram/managed/{setupId}", wrapper.CancelTelegramManagedSetup)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/channels/{channelId}/telegram/managed/{setupId}", wrapper.GetTelegramManagedSetup)
@@ -12093,7 +12055,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/channels/{channelId}/telegram", wrapper.DeleteTelegram)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/channels/{channelId}/telegram", wrapper.SetTelegram)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/channels/{channelId}/feishu", wrapper.DeleteFeishu)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/channels/{channelId}/feishu", wrapper.GetFeishu)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/channels/{channelId}/feishu", wrapper.SetFeishu)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/channels/{channelId}/feishu/registration", wrapper.BeginFeishu)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/channels/{channelId}/feishu/registration/poll", wrapper.PollFeishu)
@@ -13686,46 +13647,6 @@ type PutBotAvatarImagedefaultJSONResponse struct {
 }
 
 func (response PutBotAvatarImagedefaultJSONResponse) VisitPutBotAvatarImageResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetChannelsRequestObject struct {
-	BotId  BotId `json:"botId"`
-	Params GetChannelsParams
-}
-
-type GetChannelsResponseObject interface {
-	VisitGetChannelsResponse(w http.ResponseWriter) error
-}
-
-type GetChannels200JSONResponse Channels
-
-func (response GetChannels200JSONResponse) VisitGetChannelsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetChannelsdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response GetChannelsdefaultJSONResponse) VisitGetChannelsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -17310,8 +17231,87 @@ func (response ListChannelsdefaultJSONResponse) VisitListChannelsResponse(w http
 	return err
 }
 
+type CreateChannelRequestObject struct {
+	Body *CreateChannelJSONRequestBody
+}
+
+type CreateChannelResponseObject interface {
+	VisitCreateChannelResponse(w http.ResponseWriter) error
+}
+
+type CreateChannel201JSONResponse ChannelBinding
+
+func (response CreateChannel201JSONResponse) VisitCreateChannelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateChanneldefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateChanneldefaultJSONResponse) VisitCreateChannelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetChannelSettingsRequestObject struct {
+	ChannelId ChannelId `json:"channelId"`
+}
+
+type GetChannelSettingsResponseObject interface {
+	VisitGetChannelSettingsResponse(w http.ResponseWriter) error
+}
+
+type GetChannelSettings200JSONResponse ChannelResource
+
+func (response GetChannelSettings200JSONResponse) VisitGetChannelSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetChannelSettingsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetChannelSettingsdefaultJSONResponse) VisitGetChannelSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SetChannelTargetRequestObject struct {
-	Body *SetChannelTargetJSONRequestBody
+	ChannelId ChannelId `json:"channelId"`
+	Body      *SetChannelTargetJSONRequestBody
 }
 
 type SetChannelTargetResponseObject interface {
@@ -17332,45 +17332,6 @@ type SetChannelTargetdefaultJSONResponse struct {
 }
 
 func (response SetChannelTargetdefaultJSONResponse) VisitSetChannelTargetResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetChannelSettingsRequestObject struct {
-	ChannelId ChannelId `json:"channelId"`
-}
-
-type GetChannelSettingsResponseObject interface {
-	VisitGetChannelSettingsResponse(w http.ResponseWriter) error
-}
-
-type GetChannelSettings200JSONResponse Channels
-
-func (response GetChannelSettings200JSONResponse) VisitGetChannelSettingsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetChannelSettingsdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response GetChannelSettingsdefaultJSONResponse) VisitGetChannelSettingsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -17410,45 +17371,6 @@ type DeleteFeishudefaultJSONResponse struct {
 }
 
 func (response DeleteFeishudefaultJSONResponse) VisitDeleteFeishuResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetFeishuRequestObject struct {
-	ChannelId ChannelId `json:"channelId"`
-}
-
-type GetFeishuResponseObject interface {
-	VisitGetFeishuResponse(w http.ResponseWriter) error
-}
-
-type GetFeishu200JSONResponse Feishu
-
-func (response GetFeishu200JSONResponse) VisitGetFeishuResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetFeishudefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response GetFeishudefaultJSONResponse) VisitGetFeishuResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -22671,9 +22593,6 @@ type StrictServerInterface interface {
 	// (PUT /api/bots/{botId}/avatar-image)
 	PutBotAvatarImage(ctx context.Context, request PutBotAvatarImageRequestObject) (PutBotAvatarImageResponseObject, error)
 
-	// (GET /api/bots/{botId}/channels)
-	GetChannels(ctx context.Context, request GetChannelsRequestObject) (GetChannelsResponseObject, error)
-
 	// (GET /api/bots/{botId}/integrations)
 	GetBotIntegrations(ctx context.Context, request GetBotIntegrationsRequestObject) (GetBotIntegrationsResponseObject, error)
 
@@ -22833,17 +22752,17 @@ type StrictServerInterface interface {
 	// (GET /api/channels)
 	ListChannels(ctx context.Context, request ListChannelsRequestObject) (ListChannelsResponseObject, error)
 
-	// (PUT /api/channels)
-	SetChannelTarget(ctx context.Context, request SetChannelTargetRequestObject) (SetChannelTargetResponseObject, error)
+	// (POST /api/channels)
+	CreateChannel(ctx context.Context, request CreateChannelRequestObject) (CreateChannelResponseObject, error)
 
 	// (GET /api/channels/{channelId})
 	GetChannelSettings(ctx context.Context, request GetChannelSettingsRequestObject) (GetChannelSettingsResponseObject, error)
 
+	// (PUT /api/channels/{channelId})
+	SetChannelTarget(ctx context.Context, request SetChannelTargetRequestObject) (SetChannelTargetResponseObject, error)
+
 	// (DELETE /api/channels/{channelId}/feishu)
 	DeleteFeishu(ctx context.Context, request DeleteFeishuRequestObject) (DeleteFeishuResponseObject, error)
-
-	// (GET /api/channels/{channelId}/feishu)
-	GetFeishu(ctx context.Context, request GetFeishuRequestObject) (GetFeishuResponseObject, error)
 
 	// (PUT /api/channels/{channelId}/feishu)
 	SetFeishu(ctx context.Context, request SetFeishuRequestObject) (SetFeishuResponseObject, error)
@@ -23940,33 +23859,6 @@ func (sh *strictHandler) PutBotAvatarImage(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PutBotAvatarImageResponseObject); ok {
 		if err := validResponse.VisitPutBotAvatarImageResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// GetChannels operation middleware
-func (sh *strictHandler) GetChannels(w http.ResponseWriter, r *http.Request, botId BotId, params GetChannelsParams) {
-	var request GetChannelsRequestObject
-
-	request.BotId = botId
-	request.Params = params
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.GetChannels(ctx, request.(GetChannelsRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetChannels")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetChannelsResponseObject); ok {
-		if err := validResponse.VisitGetChannelsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -25552,11 +25444,11 @@ func (sh *strictHandler) ListChannels(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// SetChannelTarget operation middleware
-func (sh *strictHandler) SetChannelTarget(w http.ResponseWriter, r *http.Request) {
-	var request SetChannelTargetRequestObject
+// CreateChannel operation middleware
+func (sh *strictHandler) CreateChannel(w http.ResponseWriter, r *http.Request) {
+	var request CreateChannelRequestObject
 
-	var body SetChannelTargetJSONRequestBody
+	var body CreateChannelJSONRequestBody
 	if err := runtime.BindJSONBody(r, &body); err != nil {
 		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
 		return
@@ -25564,18 +25456,18 @@ func (sh *strictHandler) SetChannelTarget(w http.ResponseWriter, r *http.Request
 	request.Body = &body
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.SetChannelTarget(ctx, request.(SetChannelTargetRequestObject))
+		return sh.ssi.CreateChannel(ctx, request.(CreateChannelRequestObject))
 	}
 	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "SetChannelTarget")
+		handler = middleware(handler, "CreateChannel")
 	}
 
 	response, err := handler(r.Context(), w, r, request)
 
 	if err != nil {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(SetChannelTargetResponseObject); ok {
-		if err := validResponse.VisitSetChannelTargetResponse(w); err != nil {
+	} else if validResponse, ok := response.(CreateChannelResponseObject); ok {
+		if err := validResponse.VisitCreateChannelResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -25609,6 +25501,39 @@ func (sh *strictHandler) GetChannelSettings(w http.ResponseWriter, r *http.Reque
 	}
 }
 
+// SetChannelTarget operation middleware
+func (sh *strictHandler) SetChannelTarget(w http.ResponseWriter, r *http.Request, channelId ChannelId) {
+	var request SetChannelTargetRequestObject
+
+	request.ChannelId = channelId
+
+	var body SetChannelTargetJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetChannelTarget(ctx, request.(SetChannelTargetRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetChannelTarget")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetChannelTargetResponseObject); ok {
+		if err := validResponse.VisitSetChannelTargetResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // DeleteFeishu operation middleware
 func (sh *strictHandler) DeleteFeishu(w http.ResponseWriter, r *http.Request, channelId ChannelId) {
 	var request DeleteFeishuRequestObject
@@ -25628,32 +25553,6 @@ func (sh *strictHandler) DeleteFeishu(w http.ResponseWriter, r *http.Request, ch
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DeleteFeishuResponseObject); ok {
 		if err := validResponse.VisitDeleteFeishuResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// GetFeishu operation middleware
-func (sh *strictHandler) GetFeishu(w http.ResponseWriter, r *http.Request, channelId ChannelId) {
-	var request GetFeishuRequestObject
-
-	request.ChannelId = channelId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.GetFeishu(ctx, request.(GetFeishuRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetFeishu")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetFeishuResponseObject); ok {
-		if err := validResponse.VisitGetFeishuResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

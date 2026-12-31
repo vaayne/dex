@@ -33,14 +33,14 @@ func TestUserBotDeletionInvalidatesInflightWechatLogin(t *testing.T) {
 			bot := d.createCoder(t)
 			prefix := "/api/bots/" + bot.ID
 			var login wechatLogin
-			d.must(t, http.MethodPost, prefix+"/channels/wechat/login", nil, &login)
+			d.must(t, http.MethodPost, d.channel(t, prefix, "wechat")+"/wechat/login", nil, &login)
 			type result struct {
 				status int
 				body   string
 			}
 			done := make(chan result, 1)
 			go func() {
-				status, body := d.call(t, http.MethodPost, prefix+"/channels/wechat/login/"+login.ID+"/poll", map[string]string{})
+				status, body := d.call(t, http.MethodPost, d.channel(t, prefix, "wechat")+"/wechat/login/"+login.ID+"/poll", map[string]string{})
 				done <- result{status, body}
 			}()
 			waitSignal(t, hold.entered, "the QR poll reaches the remote service")
@@ -50,7 +50,7 @@ func TestUserBotDeletionInvalidatesInflightWechatLogin(t *testing.T) {
 					MainSessionID int64 `json:"mainSessionId"`
 				}
 				d.must(t, "POST", "/api/projects", map[string]string{"name": "Atlas"}, &project, 201)
-				switchChannel(t, d, "/api/bots/"+bot.ID+"/channels", platform, project.MainSessionID, 204)
+				switchChannel(t, d, d.channel(t, bot.ID, platform), project.MainSessionID, 204)
 			} else if mode == "approval" {
 				deleteCoder(t, d)
 			} else if err := dbtest.DeleteBot(t.Context(), sessionDB(t, d), bot.ID); err != nil {
@@ -62,7 +62,7 @@ func TestUserBotDeletionInvalidatesInflightWechatLogin(t *testing.T) {
 			if got.status == http.StatusOK {
 				t.Fatalf("the login finished after the change: %s", got.body)
 			}
-			if _, body := d.call(t, http.MethodGet, prefix+"/channels", nil); strings.Contains(body, `"owner":"owner"`) {
+			if _, body := d.call(t, http.MethodGet, d.channel(t, prefix, "wechat"), nil); strings.Contains(body, `"owner":"owner"`) {
 				t.Fatalf("the login saved credentials after the change: %s", body)
 			}
 			f.mu.Lock()
@@ -112,7 +112,7 @@ func TestUserBotDeletionInvalidatesInflightFeishuRegistration(t *testing.T) {
 			d := startDexWith(t, app.Config{DataDir: t.TempDir(), FeishuAPIURL: f.server.URL, FeishuAccountsURL: accounts.URL})
 			d.setModel(t, "echo")
 			bot := d.createCoder(t)
-			prefix := "/api/bots/" + bot.ID + "/channels/feishu/registration"
+			prefix := d.channel(t, bot.ID, "feishu") + "/feishu/registration"
 			var setup struct {
 				Session string `json:"session"`
 			}
@@ -145,7 +145,7 @@ func TestUserBotDeletionInvalidatesInflightFeishuRegistration(t *testing.T) {
 					MainSessionID int64 `json:"mainSessionId"`
 				}
 				d.must(t, "POST", "/api/projects", map[string]string{"name": "Atlas"}, &project, 201)
-				switchChannel(t, d, "/api/bots/"+bot.ID+"/channels", platform, project.MainSessionID, 204)
+				switchChannel(t, d, d.channel(t, bot.ID, platform), project.MainSessionID, 204)
 			} else if mode == "approval" {
 				deleteCoder(t, d)
 			} else if err := dbtest.DeleteBot(t.Context(), sessionDB(t, d), bot.ID); err != nil {
@@ -157,7 +157,7 @@ func TestUserBotDeletionInvalidatesInflightFeishuRegistration(t *testing.T) {
 			if got.status == http.StatusOK {
 				t.Fatalf("the registration finished after the change: %s", got.body)
 			}
-			if _, body := d.call(t, http.MethodGet, "/api/bots/"+bot.ID+"/channels", nil); strings.Contains(body, "qr-app") {
+			if _, body := d.call(t, http.MethodGet, d.channel(t, bot.ID, "feishu"), nil); strings.Contains(body, "qr-app") {
 				t.Fatalf("the registration saved credentials after the change: %s", body)
 			}
 			f.mu.Lock()

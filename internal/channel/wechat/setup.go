@@ -54,15 +54,15 @@ func NewSetup(q *sqlc.Queries, conn *sql.DB, mu *sync.Mutex, options Options, on
 }
 
 // Config returns the saved account, or nil when WeChat is off.
-func (s *SetupService) Config(ctx context.Context, botID string) (*Config, error) {
-	row, err := s.q.GetWechatSettings(ctx, botID)
+func (s *SetupService) Config(ctx context.Context, channelID string) (*Config, error) {
+	row, err := s.q.GetWechatSettings(ctx, channelID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	cfg := &Config{Token: row.Token, BaseURL: row.BaseUrl, BotID: row.WechatBotID, Owner: row.Owner}
+	cfg := &Config{ChannelID: channelID, Token: row.Token, BaseURL: row.BaseUrl, BotID: row.WechatBotID, Owner: row.Owner}
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
@@ -70,9 +70,9 @@ func (s *SetupService) Config(ctx context.Context, botID string) (*Config, error
 }
 
 // View returns the public account and runtime status.
-func (s *SetupService) View(ctx context.Context, botID string) (Wechat, error) {
+func (s *SetupService) View(ctx context.Context, channelID string) (Wechat, error) {
 	view := Wechat{Status: channel.Status{State: "off"}}
-	cfg, err := s.Config(ctx, botID)
+	cfg, err := s.Config(ctx, channelID)
 	if err != nil {
 		return view, err
 	}
@@ -82,26 +82,26 @@ func (s *SetupService) View(ctx context.Context, botID string) (Wechat, error) {
 		view.Owner = cfg.Owner
 	}
 	if s.status != nil {
-		view.Status = s.status(botID)
+		view.Status = s.status(channelID)
 	}
 	return view, nil
 }
 
 // State returns the runtime state and pairing flag without provider error text.
-func (s *SetupService) State(ctx context.Context, botID string) (state string, paired bool, err error) {
-	view, err := s.View(ctx, botID)
+func (s *SetupService) State(ctx context.Context, channelID string) (state string, paired bool, err error) {
+	view, err := s.View(ctx, channelID)
 	return view.Status.State, view.Enabled, err
 }
 
 // FingerprintLocked detects changes to credentials or QR login before approval.
-func (s *SetupService) FingerprintLocked(ctx context.Context, botID string) ([sha256.Size]byte, error) {
-	row, err := s.q.GetWechatSettings(ctx, botID)
+func (s *SetupService) FingerprintLocked(ctx context.Context, channelID string) ([sha256.Size]byte, error) {
+	row, err := s.q.GetWechatSettings(ctx, channelID)
 	if err != nil {
 		return [sha256.Size]byte{}, err
 	}
 	var id string
 	var confirmed bool
-	if session := s.sessions[botID]; session != nil {
+	if session := s.sessions[channelID]; session != nil {
 		id, confirmed = session.id, session.confirmed.ID != ""
 	}
 	encoded, err := json.Marshal([]any{row, id, confirmed})
@@ -109,10 +109,10 @@ func (s *SetupService) FingerprintLocked(ctx context.Context, botID string) ([sh
 }
 
 // Begin replaces a temporary QR session. No credential is stored yet.
-func (s *SetupService) Begin(ctx context.Context, botID string) (LoginView, error) {
+func (s *SetupService) Begin(ctx context.Context, channelID string) (LoginView, error) {
 	session := &loginSession{id: uuid.NewV7().String()}
 	s.mu.Lock()
-	s.sessions[botID] = session
+	s.sessions[channelID] = session
 	s.mu.Unlock()
 	login, view, err := beginLogin(ctx, session.id, s.options)
 	if err != nil {
@@ -120,10 +120,10 @@ func (s *SetupService) Begin(ctx context.Context, botID string) (LoginView, erro
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.sessions[botID] != session {
+	if s.sessions[channelID] != session {
 		return view, fmt.Errorf("%w: WeChat login was replaced", ErrInvalid)
 	}
-	if _, err := db.ChannelTarget(ctx, s.q, botID, "wechat"); err != nil {
+	if _, err := db.ChannelTarget(ctx, s.q, channelID, "wechat"); err != nil {
 		return view, err
 	}
 	session.login = login
@@ -131,19 +131,19 @@ func (s *SetupService) Begin(ctx context.Context, botID string) (LoginView, erro
 }
 
 // Poll saves credentials only if the same session is still current after polling.
-func (s *SetupService) Poll(ctx context.Context, botID, id, code string) (LoginView, error) {
+func (s *SetupService) Poll(ctx context.Context, channelID, id, code string) (LoginView, error) {
 	if code != "" && !verifyDigits.MatchString(code) {
 		return LoginView{}, fmt.Errorf("%w: enter the digits shown on your phone", ErrInvalid)
 	}
 	s.mu.Lock()
-	session := s.sessions[botID]
+	session := s.sessions[channelID]
 	if session == nil || id != session.id {
 		s.mu.Unlock()
 		return LoginView{}, fmt.Errorf("%w: start a new WeChat login", ErrInvalid)
 	}
 	if session.confirmed.ID != "" {
 		view := session.confirmed
-		_, err := db.ChannelTarget(ctx, s.q, botID, "wechat")
+		_, err := db.ChannelTarget(ctx, s.q, channelID, "wechat")
 		s.mu.Unlock()
 		return view, err
 	}
@@ -159,19 +159,19 @@ func (s *SetupService) Poll(ctx context.Context, botID, id, code string) (LoginV
 	view, err := login.pollLocked(ctx, code)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.sessions[botID] != session {
+	if s.sessions[channelID] != session {
 		return LoginView{}, fmt.Errorf("%w: WeChat login was replaced", ErrInvalid)
 	}
 	if err != nil {
 		return view, err
 	}
-	if _, err := db.ChannelTarget(ctx, s.q, botID, "wechat"); err != nil {
+	if _, err := db.ChannelTarget(ctx, s.q, channelID, "wechat"); err != nil {
 		return view, err
 	}
 	if login.candidate == nil {
 		return view, nil
 	}
-	if err := s.activateLocked(ctx, botID, login.candidate); err != nil {
+	if err := s.activateLocked(ctx, channelID, login.candidate); err != nil {
 		return view, err
 	}
 	// Keep confirmation available for a retry, without retaining a live login.
@@ -180,60 +180,61 @@ func (s *SetupService) Poll(ctx context.Context, botID, id, code string) (LoginV
 	return view, nil
 }
 
-func (s *SetupService) activateLocked(ctx context.Context, botID string, cfg *Config) error {
-	previous, err := s.Config(ctx, botID)
+func (s *SetupService) activateLocked(ctx context.Context, channelID string, cfg *Config) error {
+	cfg.ChannelID = channelID
+	previous, err := s.Config(ctx, channelID)
 	if err != nil {
 		return err
 	}
 	// Join old requests before resetting runtime state shared with the replacement.
-	s.onChange(botID, nil)
-	if err := db.WriteActiveChannel(ctx, s.db, botID, "wechat", func(q *sqlc.Queries) error {
+	s.onChange(channelID, nil)
+	if err := db.WriteActiveChannel(ctx, s.db, channelID, "wechat", func(q *sqlc.Queries) error {
 		owner, err := q.WechatCredentialOwner(ctx, cfg.BotID)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		if err == nil && owner.ID != botID {
-			return fmt.Errorf("%w: wechat is used by bot %q (%s)", ErrCredentialInUse, owner.Name, owner.ID)
+		if err == nil && owner.ID != channelID {
+			return fmt.Errorf("%w: wechat is used by %q (channel %s)", ErrCredentialInUse, owner.Name, owner.ID)
 		}
-		if err := q.SetWechatSettings(ctx, sqlc.SetWechatSettingsParams{BotID: botID, Token: cfg.Token, BaseUrl: cfg.BaseURL, WechatBotID: cfg.BotID, Owner: cfg.Owner}); err != nil {
+		if err := q.SetWechatSettings(ctx, sqlc.SetWechatSettingsParams{ChannelID: channelID, Token: cfg.Token, BaseUrl: cfg.BaseURL, WechatBotID: cfg.BotID, Owner: cfg.Owner}); err != nil {
 			return err
 		}
-		if _, err := q.EnsureWechatRuntime(ctx, sqlc.EnsureWechatRuntimeParams{BotID: cfg.BotID, Owner: cfg.Owner}); err != nil {
+		if _, err := q.EnsureWechatRuntime(ctx, sqlc.EnsureWechatRuntimeParams{ChannelID: channelID, Owner: cfg.Owner}); err != nil {
 			return err
 		}
-		return q.SetWechatPause(ctx, sqlc.SetWechatPauseParams{BotID: cfg.BotID, Owner: cfg.Owner, PauseUntil: 0})
+		return q.SetWechatPause(ctx, sqlc.SetWechatPauseParams{ChannelID: channelID, Owner: cfg.Owner, PauseUntil: 0})
 	}); err != nil {
-		if previous != nil && db.CanStartChannel(ctx, s.q, botID, "wechat") {
-			s.onChange(botID, previous)
+		if previous != nil && db.CanStartChannel(ctx, s.q, channelID, "wechat") {
+			s.onChange(channelID, previous)
 		}
 		return err
 	}
-	if db.CanStartChannel(ctx, s.q, botID, "wechat") {
-		s.onChange(botID, cfg)
+	if db.CanStartChannel(ctx, s.q, channelID, "wechat") {
+		s.onChange(channelID, cfg)
 	}
 	return nil
 }
 
 // Delete stops the bot, forgets credentials, and invalidates any QR poll in flight.
-func (s *SetupService) Delete(ctx context.Context, botID string) error {
+func (s *SetupService) Delete(ctx context.Context, channelID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.DisconnectLocked(ctx, botID)
+	return s.DisconnectLocked(ctx, channelID)
 }
 
 // DisconnectLocked removes credentials after it stops the runtime.
-func (s *SetupService) DisconnectLocked(ctx context.Context, botID string) error {
-	s.CancelLoginLocked(botID)
-	previous, err := s.Config(ctx, botID)
+func (s *SetupService) DisconnectLocked(ctx context.Context, channelID string) error {
+	s.CancelLoginLocked(channelID)
+	previous, err := s.Config(ctx, channelID)
 	if err != nil {
 		return err
 	}
-	s.onChange(botID, nil)
-	if err := db.WriteActiveChannel(ctx, s.db, botID, "wechat", func(q *sqlc.Queries) error {
-		return q.DeleteWechatSettings(ctx, botID)
+	s.onChange(channelID, nil)
+	if err := db.WriteActiveChannel(ctx, s.db, channelID, "wechat", func(q *sqlc.Queries) error {
+		return q.DeleteWechatSettings(ctx, channelID)
 	}); err != nil {
-		if previous != nil && db.CanStartChannel(ctx, s.q, botID, "wechat") {
-			s.onChange(botID, previous)
+		if previous != nil && db.CanStartChannel(ctx, s.q, channelID, "wechat") {
+			s.onChange(channelID, previous)
 		}
 		return err
 	}
@@ -241,29 +242,29 @@ func (s *SetupService) DisconnectLocked(ctx context.Context, botID string) error
 }
 
 // CancelLoginLocked invalidates responses from remote calls already in flight.
-func (s *SetupService) CancelLoginLocked(botID string) {
-	delete(s.sessions, botID)
+func (s *SetupService) CancelLoginLocked(channelID string) {
+	delete(s.sessions, channelID)
 }
 
 // StopLocked cancels login and stops the runtime without changing saved settings.
-func (s *SetupService) StopLocked(botID string) {
-	s.CancelLoginLocked(botID)
-	s.onChange(botID, nil)
+func (s *SetupService) StopLocked(channelID string) {
+	s.CancelLoginLocked(channelID)
+	s.onChange(channelID, nil)
 }
 
 // PrepareStartLocked loads settings before the coordinator starts any channel.
-// The returned function requires the same lock and rechecks Bot existence before starting.
-func (s *SetupService) PrepareStartLocked(ctx context.Context, botID string) (func(context.Context), error) {
-	if _, err := db.ChannelTarget(ctx, s.q, botID, "wechat"); err != nil {
+// The returned function requires the same lock and rechecks the destination before starting.
+func (s *SetupService) PrepareStartLocked(ctx context.Context, channelID string) (func(context.Context), error) {
+	if _, err := db.ChannelTarget(ctx, s.q, channelID, "wechat"); err != nil {
 		return nil, err
 	}
-	cfg, err := s.Config(ctx, botID)
+	cfg, err := s.Config(ctx, channelID)
 	if err != nil {
 		return nil, err
 	}
 	return func(startCtx context.Context) {
-		if cfg == nil || db.CanStartChannel(startCtx, s.q, botID, "wechat") {
-			s.onChange(botID, cfg)
+		if cfg == nil || db.CanStartChannel(startCtx, s.q, channelID, "wechat") {
+			s.onChange(channelID, cfg)
 		}
 	}, nil
 }

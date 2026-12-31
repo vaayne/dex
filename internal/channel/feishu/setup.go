@@ -70,8 +70,8 @@ func NewSetup(q *sqlc.Queries, conn *sql.DB, mu *sync.Mutex, apiURL, accountsURL
 }
 
 // Config returns the saved credentials, or nil when off.
-func (s *SetupService) Config(ctx context.Context, botID string) (*Config, error) {
-	row, err := s.q.GetFeishuSettings(ctx, botID)
+func (s *SetupService) Config(ctx context.Context, channelID string) (*Config, error) {
+	row, err := s.q.GetFeishuSettings(ctx, channelID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -87,15 +87,15 @@ func (s *SetupService) Config(ctx context.Context, botID string) (*Config, error
 }
 
 // View returns the saved public configuration.
-func (s *SetupService) View(ctx context.Context, botID string) (Feishu, error) {
-	cfg, err := s.Config(ctx, botID)
+func (s *SetupService) View(ctx context.Context, channelID string) (Feishu, error) {
+	cfg, err := s.Config(ctx, channelID)
 	if err != nil {
 		return Feishu{}, err
 	}
 	if cfg == nil {
 		return Feishu{Brand: "feishu", Status: "off", Transport: "websocket"}, nil
 	}
-	runtime := s.status(botID)
+	runtime := s.status(channelID)
 	transport := "websocket"
 	if cfg.Webhook.VerificationToken != "" {
 		transport = "webhook"
@@ -104,19 +104,19 @@ func (s *SetupService) View(ctx context.Context, botID string) (Feishu, error) {
 }
 
 // State returns the runtime state and pairing flag without provider error text.
-func (s *SetupService) State(ctx context.Context, botID string) (state string, paired bool, err error) {
-	view, err := s.View(ctx, botID)
+func (s *SetupService) State(ctx context.Context, channelID string) (state string, paired bool, err error) {
+	view, err := s.View(ctx, channelID)
 	return view.Status, view.Paired, err
 }
 
 // FingerprintLocked detects changes to credentials, pairing, or a registration before approval.
-func (s *SetupService) FingerprintLocked(ctx context.Context, botID string) ([sha256.Size]byte, error) {
-	row, err := s.q.GetFeishuSettings(ctx, botID)
+func (s *SetupService) FingerprintLocked(ctx context.Context, channelID string) ([sha256.Size]byte, error) {
+	row, err := s.q.GetFeishuSettings(ctx, channelID)
 	if err != nil {
 		return [sha256.Size]byte{}, err
 	}
 	var setup string
-	if session := s.sessions[botID]; session != nil {
+	if session := s.sessions[channelID]; session != nil {
 		setup = session.id
 	}
 	encoded, err := json.Marshal([]any{row, setup})
@@ -126,7 +126,7 @@ func (s *SetupService) FingerprintLocked(ctx context.Context, botID string) ([sh
 func validBrand(brand string) bool { return brand == "feishu" || brand == "lark" }
 
 // Set saves manual credentials and resets owner authorization on a credential change.
-func (s *SetupService) Set(ctx context.Context, botID string, appID, secret, brand string, reactions *bool, transport string, webhook *WebhookConfig) (Setup, error) {
+func (s *SetupService) Set(ctx context.Context, channelID string, appID, secret, brand string, reactions *bool, transport string, webhook *WebhookConfig) (Setup, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	appID = strings.TrimSpace(appID)
@@ -136,7 +136,7 @@ func (s *SetupService) Set(ctx context.Context, botID string, appID, secret, bra
 	}
 	cfg := Config{Reactions: reactions, AppID: appID, AppSecret: secret, Brand: brand, APIURL: s.apiURL}
 	// Pairing uses TryLock, so the snapshot stays valid while the old bot stops.
-	saved, err := s.Config(ctx, botID)
+	saved, err := s.Config(ctx, channelID)
 	if err != nil {
 		return Setup{}, err
 	}
@@ -177,29 +177,29 @@ func (s *SetupService) Set(ctx context.Context, botID string, appID, secret, bra
 		}
 		pairing = hex.EncodeToString(b)
 	}
-	if err := s.replaceLocked(ctx, botID, saved, cfg, pairing); err != nil {
+	if err := s.replaceLocked(ctx, channelID, saved, cfg, pairing); err != nil {
 		return Setup{}, err
 	}
-	s.CancelRegistrationLocked(botID)
+	s.CancelRegistrationLocked(channelID)
 	return Setup{Status: "saved", PairingCode: pairing, ExpiresIn: 600}, nil
 }
 
 // replaceLocked joins the old runtime before a write can change its authority.
-func (s *SetupService) replaceLocked(ctx context.Context, botID string, saved *Config, cfg Config, pairing string) error {
-	s.onChange(botID, nil)
-	if err := s.save(ctx, botID, cfg, pairing); err != nil {
-		if saved != nil && db.CanStartChannel(ctx, s.q, botID, "feishu") {
-			s.onChange(botID, saved)
+func (s *SetupService) replaceLocked(ctx context.Context, channelID string, saved *Config, cfg Config, pairing string) error {
+	s.onChange(channelID, nil)
+	if err := s.save(ctx, channelID, cfg, pairing); err != nil {
+		if saved != nil && db.CanStartChannel(ctx, s.q, channelID, "feishu") {
+			s.onChange(channelID, saved)
 		}
 		return err
 	}
-	if db.CanStartChannel(ctx, s.q, botID, "feishu") {
-		s.onChange(botID, &cfg)
+	if db.CanStartChannel(ctx, s.q, channelID, "feishu") {
+		s.onChange(channelID, &cfg)
 	}
 	return nil
 }
 
-func (s *SetupService) save(ctx context.Context, botID string, cfg Config, pairing string) error {
+func (s *SetupService) save(ctx context.Context, channelID string, cfg Config, pairing string) error {
 	var reactions sql.NullInt64
 	if cfg.Reactions != nil {
 		reactions.Valid = true
@@ -207,20 +207,20 @@ func (s *SetupService) save(ctx context.Context, botID string, cfg Config, pairi
 			reactions.Int64 = 1
 		}
 	}
-	return db.WriteActiveChannel(ctx, s.db, botID, "feishu", func(q *sqlc.Queries) error {
+	return db.WriteActiveChannel(ctx, s.db, channelID, "feishu", func(q *sqlc.Queries) error {
 		owner, err := q.FeishuCredentialOwner(ctx, cfg.AppID)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		if err == nil && owner.ID != botID {
-			return fmt.Errorf("%w: feishu is used by bot %q (%s)", ErrCredentialInUse, owner.Name, owner.ID)
+		if err == nil && owner.ID != channelID {
+			return fmt.Errorf("%w: feishu is used by %q (channel %s)", ErrCredentialInUse, owner.Name, owner.ID)
 		}
-		return q.SetFeishuSettings(ctx, sqlc.SetFeishuSettingsParams{Reactions: reactions, BotID: botID, AppID: cfg.AppID, AppSecret: cfg.AppSecret, Brand: cfg.Brand, OwnerID: cfg.OwnerID, PairingCode: pairing, PairingExpiresAt: time.Now().Add(10 * time.Minute).UnixMilli(), VerificationToken: cfg.Webhook.VerificationToken, EncryptKey: cfg.Webhook.EncryptKey})
+		return q.SetFeishuSettings(ctx, sqlc.SetFeishuSettingsParams{Reactions: reactions, ChannelID: channelID, AppID: cfg.AppID, AppSecret: cfg.AppSecret, Brand: cfg.Brand, OwnerID: cfg.OwnerID, PairingCode: pairing, PairingExpiresAt: time.Now().Add(10 * time.Minute).UnixMilli(), VerificationToken: cfg.Webhook.VerificationToken, EncryptKey: cfg.Webhook.EncryptKey})
 	})
 }
 
 // Pair consumes a one-time code only from a DM. The caller checks the DM boundary.
-func (s *SetupService) Pair(ctx context.Context, botID, owner, code string) (bool, error) {
+func (s *SetupService) Pair(ctx context.Context, channelID, owner, code string) (bool, error) {
 	// Never wait: settings changes hold mu while stopping this bot.
 	if !s.mu.TryLock() {
 		return false, errors.New("channel settings are changing; retry pairing")
@@ -230,9 +230,9 @@ func (s *SetupService) Pair(ctx context.Context, botID, owner, code string) (boo
 		return false, nil
 	}
 	var rows int64
-	err := db.WriteActiveChannel(ctx, s.db, botID, "feishu", func(q *sqlc.Queries) error {
+	err := db.WriteActiveChannel(ctx, s.db, channelID, "feishu", func(q *sqlc.Queries) error {
 		var err error
-		rows, err = q.PairFeishuOwner(ctx, sqlc.PairFeishuOwnerParams{BotID: botID, OwnerID: owner, PairingCode: code, PairingExpiresAt: time.Now().UnixMilli()})
+		rows, err = q.PairFeishuOwner(ctx, sqlc.PairFeishuOwnerParams{ChannelID: channelID, OwnerID: owner, PairingCode: code, PairingExpiresAt: time.Now().UnixMilli()})
 		return err
 	})
 	// The running bot adopts the saved owner without restarting itself.
@@ -240,8 +240,8 @@ func (s *SetupService) Pair(ctx context.Context, botID, owner, code string) (boo
 }
 
 // RevokePairingLocked keeps the credentials. A new code must come from Settings.
-func (s *SetupService) RevokePairingLocked(ctx context.Context, botID string) error {
-	saved, err := s.Config(ctx, botID)
+func (s *SetupService) RevokePairingLocked(ctx context.Context, channelID string) error {
+	saved, err := s.Config(ctx, channelID)
 	if err != nil {
 		return err
 	}
@@ -250,71 +250,71 @@ func (s *SetupService) RevokePairingLocked(ctx context.Context, botID string) er
 	}
 	cfg := *saved
 	cfg.OwnerID = ""
-	return s.replaceLocked(ctx, botID, saved, cfg, "")
+	return s.replaceLocked(ctx, channelID, saved, cfg, "")
 }
 
 // Delete removes credentials and cancels a pending registration.
-func (s *SetupService) Delete(ctx context.Context, botID string) error {
+func (s *SetupService) Delete(ctx context.Context, channelID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.DisconnectLocked(ctx, botID)
+	return s.DisconnectLocked(ctx, channelID)
 }
 
 // DisconnectLocked removes credentials after it stops the runtime.
-func (s *SetupService) DisconnectLocked(ctx context.Context, botID string) error {
-	saved, err := s.Config(ctx, botID)
+func (s *SetupService) DisconnectLocked(ctx context.Context, channelID string) error {
+	saved, err := s.Config(ctx, channelID)
 	if err != nil {
 		return err
 	}
-	s.onChange(botID, nil)
-	if err := db.WriteActiveChannel(ctx, s.db, botID, "feishu", func(q *sqlc.Queries) error {
-		return q.DeleteFeishuSettings(ctx, botID)
+	s.onChange(channelID, nil)
+	if err := db.WriteActiveChannel(ctx, s.db, channelID, "feishu", func(q *sqlc.Queries) error {
+		return q.DeleteFeishuSettings(ctx, channelID)
 	}); err != nil {
-		if saved != nil && db.CanStartChannel(ctx, s.q, botID, "feishu") {
-			s.onChange(botID, saved)
+		if saved != nil && db.CanStartChannel(ctx, s.q, channelID, "feishu") {
+			s.onChange(channelID, saved)
 		}
 		return err
 	}
-	s.CancelRegistrationLocked(botID)
+	s.CancelRegistrationLocked(channelID)
 	return nil
 }
 
 // CancelRegistrationLocked invalidates responses from remote calls already in flight.
-func (s *SetupService) CancelRegistrationLocked(botID string) {
-	delete(s.sessions, botID)
+func (s *SetupService) CancelRegistrationLocked(channelID string) {
+	delete(s.sessions, channelID)
 }
 
 // StopLocked cancels registration and stops the runtime without changing saved settings.
-func (s *SetupService) StopLocked(botID string) {
-	s.CancelRegistrationLocked(botID)
-	s.onChange(botID, nil)
+func (s *SetupService) StopLocked(channelID string) {
+	s.CancelRegistrationLocked(channelID)
+	s.onChange(channelID, nil)
 }
 
 // PrepareStartLocked loads settings before the coordinator starts any channel.
-// The returned function requires the same lock and rechecks Bot existence before starting.
-func (s *SetupService) PrepareStartLocked(ctx context.Context, botID string) (func(context.Context), error) {
-	if _, err := db.ChannelTarget(ctx, s.q, botID, "feishu"); err != nil {
+// The returned function requires the same lock and rechecks the destination before starting.
+func (s *SetupService) PrepareStartLocked(ctx context.Context, channelID string) (func(context.Context), error) {
+	if _, err := db.ChannelTarget(ctx, s.q, channelID, "feishu"); err != nil {
 		return nil, err
 	}
-	cfg, err := s.Config(ctx, botID)
+	cfg, err := s.Config(ctx, channelID)
 	if err != nil {
 		return nil, err
 	}
 	return func(startCtx context.Context) {
-		if cfg == nil || db.CanStartChannel(startCtx, s.q, botID, "feishu") {
-			s.onChange(botID, cfg)
+		if cfg == nil || db.CanStartChannel(startCtx, s.q, channelID, "feishu") {
+			s.onChange(channelID, cfg)
 		}
 	}, nil
 }
 
 // Begin keeps the platform device code on the server.
-func (s *SetupService) Begin(ctx context.Context, botID, brand string) (Setup, error) {
+func (s *SetupService) Begin(ctx context.Context, channelID, brand string) (Setup, error) {
 	if !validBrand(brand) {
 		return Setup{}, fmt.Errorf("%w: choose Feishu or Lark", ErrInvalid)
 	}
 	session := &registrationSession{id: uuid.NewV7().String(), brand: brand}
 	s.mu.Lock()
-	s.sessions[botID] = session
+	s.sessions[channelID] = session
 	s.mu.Unlock()
 	data, err := s.registrar.Begin(ctx, brand)
 	if err != nil {
@@ -322,10 +322,10 @@ func (s *SetupService) Begin(ctx context.Context, botID, brand string) (Setup, e
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.sessions[botID] != session {
+	if s.sessions[channelID] != session {
 		return Setup{}, fmt.Errorf("%w: registration was replaced or canceled", ErrInvalid)
 	}
-	if _, err := db.ChannelTarget(ctx, s.q, botID, "feishu"); err != nil {
+	if _, err := db.ChannelTarget(ctx, s.q, channelID, "feishu"); err != nil {
 		return Setup{}, err
 	}
 	now := time.Now()
@@ -336,9 +336,9 @@ func (s *SetupService) Begin(ctx context.Context, botID, brand string) (Setup, e
 }
 
 // Poll saves credentials only from the active server-owned device session.
-func (s *SetupService) Poll(ctx context.Context, botID, id string) (Setup, error) {
+func (s *SetupService) Poll(ctx context.Context, channelID, id string) (Setup, error) {
 	s.mu.Lock()
-	session := s.sessions[botID]
+	session := s.sessions[channelID]
 	if session == nil || id != session.id || time.Now().After(session.expires) {
 		s.mu.Unlock()
 		return Setup{}, fmt.Errorf("%w: registration expired; create a new QR code", ErrInvalid)
@@ -354,13 +354,13 @@ func (s *SetupService) Poll(ctx context.Context, botID, id string) (Setup, error
 	data, err := s.registrar.Poll(ctx, session.brand, session.device)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.sessions[botID] != session || time.Now().After(session.expires) {
+	if s.sessions[channelID] != session || time.Now().After(session.expires) {
 		return Setup{}, fmt.Errorf("%w: registration was replaced or expired", ErrInvalid)
 	}
 	if err != nil {
 		return Setup{}, err
 	}
-	if _, err := db.ChannelTarget(ctx, s.q, botID, "feishu"); err != nil {
+	if _, err := db.ChannelTarget(ctx, s.q, channelID, "feishu"); err != nil {
 		return Setup{}, err
 	}
 	if data.Error != "" {
@@ -372,16 +372,16 @@ func (s *SetupService) Poll(ctx context.Context, botID, id string) (Setup, error
 		brand = "lark"
 	}
 	cfg := Config{AppID: data.AppID, AppSecret: data.AppSecret, OwnerID: data.UserInfo.OpenID, Brand: brand, APIURL: s.apiURL}
-	saved, err := s.Config(ctx, botID)
+	saved, err := s.Config(ctx, channelID)
 	if err != nil {
 		return Setup{}, err
 	}
 	if saved != nil {
 		cfg.Reactions = saved.Reactions
 	}
-	if err := s.replaceLocked(ctx, botID, saved, cfg, ""); err != nil {
+	if err := s.replaceLocked(ctx, channelID, saved, cfg, ""); err != nil {
 		return Setup{}, err
 	}
-	s.CancelRegistrationLocked(botID)
+	s.CancelRegistrationLocked(channelID)
 	return Setup{Status: "created"}, nil
 }

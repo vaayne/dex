@@ -14,8 +14,11 @@ func TestUserInboxContractRecordsSourceAndRejectsImmutableIntentMismatch(t *test
 	ctx := t.Context()
 
 	// Given a paired Telegram channel on the test bot.
+	if _, err := r.service.Main(t.Context(), "bot"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := r.q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{
-		BotID:        "bot",
+		ChannelID:    "bot",
 		Token:        "123:tok",
 		AllowedUsers: "42",
 		Options:      "{}",
@@ -28,9 +31,9 @@ func TestUserInboxContractRecordsSourceAndRejectsImmutableIntentMismatch(t *test
 	if _, err := r.service.Send(ctx, "bot", MainKey, Message{ID: webID, Content: "hello web"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.service.AcceptMessage(ctx, "bot", "telegram:42", "telegram:123:1", Message{
+	if err := testAcceptMessage(ctx, r.service, "telegram:42", "telegram:123:1", Message{
 		Content:        "hello tg",
-		ChannelContext: ChannelContext{AccountID: "123", SenderID: "42"},
+		ChannelContext: ChannelContext{BindingVersion: 1, ChannelID: "bot", TargetID: 1, AccountID: "123", SenderID: "42"},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +62,7 @@ func TestUserInboxContractRecordsSourceAndRejectsImmutableIntentMismatch(t *test
 	if _, err := r.service.enqueue(ctx, "bot", MainKey, "", db.SourceUser, "telegram:42", Message{
 		ID:             webID,
 		Content:        "hello web",
-		ChannelContext: ChannelContext{AccountID: "123", SenderID: "42"},
+		ChannelContext: ChannelContext{BindingVersion: 1, ChannelID: "bot", TargetID: 1, AccountID: "123", SenderID: "42"},
 	}, true); !errors.Is(err, ErrMessageID) {
 		t.Fatalf("origin mismatch error = %v, want ErrMessageID", err)
 	}

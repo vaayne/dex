@@ -1447,24 +1447,6 @@ paths:
           description: Saved the selected binding.
         default: { $ref: "#/components/responses/Error" }
 
-  /api/bots/{botId}/channels:
-    parameters:
-      - $ref: "#/components/parameters/BotId"
-    get:
-      operationId: getChannels
-      parameters:
-        - name: platform
-          in: query
-          description: Open setup for this platform.
-          schema: { type: string, enum: [telegram, feishu, wechat] }
-      responses:
-        "200":
-          description: Channel configuration and runtime status for this bot.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Channels" }
-        default: { $ref: "#/components/responses/Error" }
-
   /api/channels:
     get:
       operationId: listChannels
@@ -1477,28 +1459,24 @@ paths:
                 type: array
                 items: { $ref: "#/components/schemas/ChannelBinding" }
         default: { $ref: "#/components/responses/Error" }
-    put:
-      operationId: setChannelTarget
+    post:
+      operationId: createChannel
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [channelId, expectedVersion]
+              required: [platform, target]
               properties:
-                channelId: { type: string }
-                expectedVersion: {
-                  type: integer,
-                  format: int64,
-                  minimum: 0,
-                  x-go-type: "*int64",
-                }
-                botId: { type: string }
-                projectId: { type: string }
-                targetSessionId: { type: integer, format: int64, minimum: 1 }
+                platform: { $ref: "#/components/schemas/ChannelPlatform" }
+                target: { $ref: "#/components/schemas/ChannelTarget" }
       responses:
-        "204": { description: Saved the channel target. }
+        "201":
+          description: The new Channel and its initial destination.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChannelBinding" }
         default: { $ref: "#/components/responses/Error" }
 
   /api/bots/{botId}/notification-targets:
@@ -1566,7 +1544,22 @@ paths:
           description: Settings for this Channel, independent of its original Bot.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Channels" }
+              schema: { $ref: "#/components/schemas/ChannelResource" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: setChannelTarget
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedVersion, target]
+              properties:
+                expectedVersion: { type: integer, format: int64, minimum: 1 }
+                target: { $ref: "#/components/schemas/ChannelTarget" }
+      responses:
+        "204": { description: Saved the channel target. }
         default: { $ref: "#/components/responses/Error" }
 
   /api/channels/{channelId}/telegram/managed:
@@ -1717,15 +1710,6 @@ paths:
   /api/channels/{channelId}/feishu:
     parameters:
       - $ref: "#/components/parameters/ChannelId"
-    get:
-      operationId: getFeishu
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Feishu" }
-        default: { $ref: "#/components/responses/Error" }
     put:
       operationId: setFeishu
       requestBody:
@@ -6525,25 +6509,29 @@ components:
           type: array
           items: { type: string }
 
+    ChannelPlatform:
+      type: string
+      enum: [telegram, feishu, wechat]
+    ChannelTarget:
+      type: object
+      required: [type, id]
+      properties:
+        type: { type: string, enum: [bot, project] }
+        id: { type: string, minLength: 1 }
     ChannelBinding:
       type: object
-      required: [id, platform, version, targetSessionId, accountId, address]
+      required: [id, platform, version, target, accountId]
       properties:
         id: { type: string }
-        platform: { type: string, enum: [telegram, feishu, wechat] }
+        platform: { $ref: "#/components/schemas/ChannelPlatform" }
         version: { type: integer, format: int64 }
-        targetSessionId: { type: integer, format: int64 }
+        target: { $ref: "#/components/schemas/ChannelTarget" }
         accountId: { type: string }
-        address: { type: string }
-    Channels:
-      x-go-type: pairing.Channels
-      x-go-type-import:
-        path: github.com/vaayne/dex/internal/channel/pairing
+    ChannelResource:
       type: object
-      required: [telegram, wechat, feishu, botMainSessionId, channelIds]
+      required: [binding]
       properties:
-        botMainSessionId: { type: integer, format: int64 }
-        channelIds: { type: object, additionalProperties: { type: string } }
+        binding: { $ref: "#/components/schemas/ChannelBinding" }
         telegram: { $ref: "#/components/schemas/Telegram" }
         wechat: { $ref: "#/components/schemas/Wechat" }
         feishu: { $ref: "#/components/schemas/Feishu" }

@@ -4,12 +4,12 @@ import { createClient } from "../src/api/generated/client";
 import {
   createBot,
   createProject,
-  getChannels,
+  createChannel,
   listChannels,
   setTelegram,
 } from "../src/api/generated/sdk.gen";
 
-for (const platform of ["telegram", "feishu", "wechat"]) {
+for (const platform of ["telegram", "feishu", "wechat"] as const) {
   test(
     "Choose the second project with the same name and return to Bot Main on " + platform,
     async ({ app, browser, screen }) => {
@@ -23,34 +23,36 @@ for (const platform of ["telegram", "feishu", "wechat"]) {
       const second = await create(first.name);
       const unique = await create("Boreal " + platform);
 
+      const { data: binding } = await createChannel({
+        client,
+        body: { platform, target: { type: "bot", id: "default" } },
+        throwOnError: true,
+      });
+
       const destination = async () => {
-        const { data } = await getChannels({ client, path: { botId: "default" }, throwOnError: true });
-
         const list = await listChannels({ client, throwOnError: true });
+        const t = list.data.find((c) => c.id === binding.id)?.target;
 
-        return String(list.data.find((c) => c.id === data.channelIds[platform])?.targetSessionId);
+        return t?.type + ":" + t?.id;
       };
 
-      const main = String(
-        (await getChannels({ client, path: { botId: "default" }, throwOnError: true })).data.botMainSessionId,
-      );
-
-      await app.open("/b/default/channels/" + platform);
+      const main = "bot:default";
+      await app.open("/channels/" + binding.id);
       const select = screen.getByRole("combobox", "Send messages to");
       await expect(select).toHaveValue(main, { timeout: 15_000 });
-      await expect(browser.locator(`option[value="${unique.mainSessionId}"]`)).toHaveText(
+      await expect(browser.locator(`option[value="project:${unique.id}"]`)).toHaveText(
         unique.name + " · Project Main",
       );
-      await expect(browser.locator(`option[value="${first.mainSessionId}"]`)).toHaveText(
+      await expect(browser.locator(`option[value="project:${first.id}"]`)).toHaveText(
         `${first.name} · Project Main #${first.mainSessionId}`,
       );
       await select.selectOption({ label: `${second.name} · Project Main #${second.mainSessionId}` });
-      await expect.poll(destination).toBe(String(second.mainSessionId));
+      await expect.poll(destination).toBe("project:" + second.id);
       await browser.reload();
-      await expect(select).toHaveValue(String(second.mainSessionId), { timeout: 15_000 });
-      expect(await destination()).toBe(String(second.mainSessionId));
+      await expect(select).toHaveValue("project:" + second.id, { timeout: 15_000 });
+      expect(await destination()).toBe("project:" + second.id);
       await app.screenshot("channel-target-" + platform);
-      await select.selectOption({ label: "Bot Main" });
+      await select.selectOption({ value: main });
       await expect.poll(destination).toBe(main);
       await expect(select).toHaveValue(main, { timeout: 15_000 });
     },
@@ -76,14 +78,13 @@ for (const setup of ["telegram", "feishu", "feishu-qr", "wechat"] as const) {
       throwOnError: true,
     });
 
-    const { data: account } = await getChannels({
+    const { data: account } = await createChannel({
       client,
-      path: { botId: bot.id },
-      query: { platform },
+      body: { platform, target: { type: "bot", id: bot.id } },
       throwOnError: true,
     });
 
-    const channelId = account.channelIds[platform]!;
+    const channelId = account.id;
 
     if (setup === "telegram") {
       await setTelegram({
@@ -94,11 +95,8 @@ for (const setup of ["telegram", "feishu", "feishu-qr", "wechat"] as const) {
       });
     }
 
-    const main = String(
-      (await getChannels({ client, path: { botId: bot.id }, throwOnError: true })).data.botMainSessionId,
-    );
-
-    await app.open(`/b/${bot.id}/channels/${platform}`);
+    const main = "bot:" + bot.id;
+    await app.open("/channels/" + channelId);
     const select = screen.getByRole("combobox", "Send messages to");
     const link = screen.getByRole("link", "Open Telegram and select Start");
     const code = screen.getByText(/^\/pair /);
@@ -111,7 +109,7 @@ for (const setup of ["telegram", "feishu", "feishu-qr", "wechat"] as const) {
 
       let reject = true;
 
-      await browser.route(`${origin}/api/channels`, (route) => {
+      await browser.route(`${origin}/api/channels/${channelId}`, (route) => {
         if (route.request.method !== "PUT" || !reject) return route.continue();
 
         reject = false;
@@ -119,7 +117,7 @@ for (const setup of ["telegram", "feishu", "feishu-qr", "wechat"] as const) {
         return route.fulfill({ status: 409, contentType: "application/json", body: "{}" });
       });
 
-      await select.selectOption({ value: String(project.mainSessionId) });
+      await select.selectOption({ value: "project:" + project.id });
       await expect(screen.getByText("Could not switch destination")).toBeVisible();
       await expect(link).toBeVisible();
     } else if (setup === "feishu") {
@@ -147,7 +145,7 @@ for (const setup of ["telegram", "feishu", "feishu-qr", "wechat"] as const) {
       await expect(phone).toHaveCount(0);
     };
 
-    await switchTo(String(project.mainSessionId));
+    await switchTo("project:" + project.id);
     await switchTo(main);
 
     if (setup === "wechat") {
@@ -173,7 +171,7 @@ for (const setup of ["telegram", "feishu", "feishu-qr", "wechat"] as const) {
       try {
         await screen.getByRole("button", "Create owner pairing link").click();
         await expect.poll(() => ready).toBe(true);
-        await switchTo(String(project.mainSessionId));
+        await switchTo("project:" + project.id);
         await switchTo(main);
         const delivered = browser.waitForResponse(path);
 
@@ -194,7 +192,7 @@ for (const setup of ["telegram", "feishu", "feishu-qr", "wechat"] as const) {
       const owner = screen.getByText("42", { exact: true });
 
       await expect(owner).toBeVisible({ timeout: 15_000 });
-      await switchTo(String(project.mainSessionId));
+      await switchTo("project:" + project.id);
       await expect(owner).toBeVisible();
     }
   });
@@ -216,16 +214,15 @@ test("Project and Bot settings edit one channel", async ({ app, browser, screen 
     throwOnError: true,
   });
 
-  const { data: setup } = await getChannels({
+  const { data: setup } = await createChannel({
     client,
-    path: { botId: bot.id },
-    query: { platform: "telegram" },
+    body: { platform: "telegram", target: { type: "bot", id: bot.id } },
     throwOnError: true,
   });
 
   await setTelegram({
     client,
-    path: { channelId: setup.channelIds.telegram! },
+    path: { channelId: setup.id },
     body: { token: "459:relayFixture", allowedUsers: [42] },
     throwOnError: true,
   });
@@ -235,17 +232,18 @@ test("Project and Bot settings edit one channel", async ({ app, browser, screen 
 
   const picker = screen.getByRole("combobox", "Telegram · 459");
 
-  await picker.selectOption({ value: String(project.mainSessionId) });
-  await expect(picker).toHaveValue(String(project.mainSessionId));
+  await picker.selectOption({ value: "project:" + project.id });
+  await expect(picker).toHaveValue("project:" + project.id);
   await app.screenshot("project-channels");
   await screen.getByRole("link", "Manage Telegram · 459").click();
-  await expect(browser).toHaveURL("/channels/" + setup.channelIds.telegram);
+  await expect(browser).toHaveURL("/channels/" + setup.id);
   await expect(screen.getByRole("button", "Edit")).toBeVisible();
-  await app.open(`/b/${bot.id}/channels/telegram`);
+  await app.open(`/b/${bot.id}/bot`);
+  await screen.getByRole("link", "Manage Telegram · 459").click();
 
   const destination = screen.getByRole("combobox", "Send messages to");
 
-  await expect(destination).toHaveValue(String(project.mainSessionId));
-  await destination.selectOption({ value: String(setup.botMainSessionId) });
-  await expect(destination).toHaveValue(String(setup.botMainSessionId));
+  await expect(destination).toHaveValue("project:" + project.id);
+  await destination.selectOption({ value: "bot:" + bot.id });
+  await expect(destination).toHaveValue("bot:" + bot.id);
 });

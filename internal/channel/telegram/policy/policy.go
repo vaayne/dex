@@ -15,14 +15,14 @@ const peerPrefix = "telegram:"
 
 // Policy owns the Telegram rules for one bot, even when its transport is off.
 type Policy struct {
-	db       *sql.DB
-	q        *sqlc.Queries
-	sessions *session.Service
-	botID    string
+	db        *sql.DB
+	q         *sqlc.Queries
+	sessions  *session.Service
+	channelID string
 }
 
-func New(db *sql.DB, sessions *session.Service, botID string) *Policy {
-	return &Policy{db: db, q: sqlc.New(db), sessions: sessions, botID: botID}
+func New(db *sql.DB, sessions *session.Service, channelID string) *Policy {
+	return &Policy{db: db, q: sqlc.New(db), sessions: sessions, channelID: channelID}
 }
 
 func (*Policy) AdmitInput(peer string) error { return CheckPeer(peer) }
@@ -37,7 +37,7 @@ func CheckPeer(peer string) error {
 
 // RequirePairedChannel checks the private peer and the allowed sender.
 func (p *Policy) RequirePairedChannel(ctx context.Context, q *sqlc.Queries, peer string, actor session.ChannelContext) error {
-	allowed, err := telegramInputAllowed(ctx, q, p.botID, peer, actor)
+	allowed, err := telegramInputAllowed(ctx, q, p.channelID, peer, actor)
 	if err == nil && !allowed {
 		return ErrTelegramUnauthorized
 	}
@@ -55,9 +55,9 @@ func (*Policy) IsCommand(text string) bool {
 
 // SetTelegramRetryAt persists a FloodWait retry deadline for polling.
 func (p *Policy) SetTelegramRetryAt(ctx context.Context, token string, until int64) error {
-	return p.q.SetTelegramRetryAt(ctx, sqlc.SetTelegramRetryAtParams{BotID: p.botID, Token: token, RetryAt: until})
+	return p.q.SetTelegramRetryAt(ctx, sqlc.SetTelegramRetryAtParams{ChannelID: p.channelID, Token: token, RetryAt: until})
 }
 
 func (p *Policy) TelegramInputAllowed(ctx context.Context, peer string, source session.ChannelContext) (bool, error) {
-	return telegramInputAllowed(ctx, p.q, p.botID, peer, source)
+	return telegramInputAllowed(ctx, p.q, p.channelID, peer, source)
 }

@@ -357,18 +357,18 @@ ON CONFLICT (id) DO UPDATE SET
 DELETE FROM providers WHERE id = ?;
 
 -- name: GetTelegramSettings :one
-SELECT * FROM telegram_settings WHERE bot_id = ?;
+SELECT * FROM telegram_settings WHERE channel_id = ?;
 
 -- name: SetTelegramSettings :one
-INSERT INTO telegram_settings (bot_id, token, allowed_users, options, webhook_url, webhook_secret)
+INSERT INTO telegram_settings (channel_id, token, allowed_users, options, webhook_url, webhook_secret)
 VALUES (?, ?, ?, ?, ?, ?)
-ON CONFLICT (bot_id) DO UPDATE SET token = excluded.token, allowed_users = excluded.allowed_users, options = excluded.options, pairing_code = '', pairing_expires = 0,
+ON CONFLICT (channel_id) DO UPDATE SET token = excluded.token, allowed_users = excluded.allowed_users, options = excluded.options, pairing_code = '', pairing_expires = 0,
 webhook_url = excluded.webhook_url, webhook_secret = excluded.webhook_secret,
 retry_at = CASE WHEN substr(token, 1, instr(token, ':') - 1) = substr(excluded.token, 1, instr(excluded.token, ':') - 1) THEN retry_at ELSE 0 END
 RETURNING retry_at;
 
 -- name: DeleteTelegramSettings :exec
-DELETE FROM telegram_settings WHERE bot_id = ?;
+DELETE FROM telegram_settings WHERE channel_id = ?;
 
 -- name: CreateAccessTokenIfMissing :exec
 INSERT INTO access_token (id, token) VALUES (1, ?) ON CONFLICT (id) DO NOTHING;
@@ -514,13 +514,13 @@ JOIN submissions s ON s.id = r.id
 WHERE r.automation_id = ? AND s.status = 'pending';
 
 -- name: SetTelegramPairing :exec
-UPDATE telegram_settings SET pairing_code = ?, pairing_expires = ? WHERE bot_id = ?;
+UPDATE telegram_settings SET pairing_code = ?, pairing_expires = ? WHERE channel_id = ?;
 
 -- name: PairTelegramOwner :one
 UPDATE telegram_settings
 SET allowed_users = CAST(sqlc.arg(user_id) AS TEXT),
     pairing_code = '', pairing_expires = 0
-WHERE bot_id = sqlc.arg(bot_id) AND allowed_users = '' AND token = sqlc.arg(token) AND pairing_code = sqlc.arg(code)
+WHERE channel_id = sqlc.arg(channel_id) AND allowed_users = '' AND token = sqlc.arg(token) AND pairing_code = sqlc.arg(code)
     AND pairing_code <> '' AND pairing_expires > sqlc.arg(now)
 RETURNING allowed_users;
 

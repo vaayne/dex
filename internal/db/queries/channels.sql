@@ -3,15 +3,15 @@ SELECT id FROM submissions WHERE source_key = @source_key;
 
 -- name: CreateChannelCommand :exec
 -- Zero received_at means the command was received when this statement writes it.
-INSERT INTO channel_commands (bot_id, source_key, peer, channel_key, command, channel_context, received_at)
-VALUES (@bot_id, @source_key, @peer, @channel_key, @command, coalesce(nullif(CAST(@channel_context AS TEXT), ''), '{}'),
+INSERT INTO channel_commands (channel_id, source_key, peer, channel_key, command, channel_context, received_at)
+VALUES (@channel_id, @source_key, @peer, @channel_key, @command, coalesce(nullif(CAST(@channel_context AS TEXT), ''), '{}'),
     coalesce(nullif(CAST(@received_at AS INTEGER), 0), CAST(unixepoch('subsec') * 1000 AS INTEGER)))
 ON CONFLICT DO NOTHING;
 
 -- name: CreateFeedbackCommand :exec
 -- The existing command receipt is the outbox. Store the reply atomically with its source key.
-INSERT INTO channel_commands (bot_id, source_key, peer, channel_key, command, channel_context, completed, answer, received_at)
-VALUES (@bot_id, @source_key, @peer, 'main', '/feedback', @channel_context, 1, @answer,
+INSERT INTO channel_commands (channel_id, source_key, peer, channel_key, command, channel_context, completed, answer, received_at)
+VALUES (@channel_id, @source_key, @peer, 'main', '/feedback', @channel_context, 1, @answer,
     coalesce(nullif(CAST(@received_at AS INTEGER), 0), CAST(unixepoch('subsec') * 1000 AS INTEGER)))
 ON CONFLICT DO NOTHING;
 
@@ -25,12 +25,12 @@ UPDATE channel_commands SET completed = 1, answer = ? WHERE source_key = ?;
 UPDATE channel_commands SET answer = ? WHERE source_key = ?;
 
 -- name: ListChannelCommands :many
-SELECT * FROM channel_commands WHERE bot_id = ? AND completed = 0 AND delivered_at IS NULL;
+SELECT * FROM channel_commands WHERE channel_id = ? AND completed = 0 AND delivered_at IS NULL;
 
 -- name: ListChannelCommandReplies :many
 SELECT c.* FROM channel_commands c
 WHERE c.completed = 1 AND c.delivered_at IS NULL
-AND c.bot_id = @bot_id AND c.peer LIKE @prefix || '%'
+AND c.channel_id = @channel_id AND c.peer LIKE @prefix || '%'
 AND NOT EXISTS (SELECT 1 FROM outbox_messages o WHERE o.id = c.source_key)
 ORDER BY c.rowid;
 
@@ -40,19 +40,19 @@ UPDATE channel_commands SET delivered_at = @delivered_at,
 WHERE source_key = @source_key;
 
 -- name: CountChannelPending :one
-SELECT count(*) FROM submissions s JOIN sessions c ON c.id = s.session_id
-WHERE s.status = 'pending' AND coalesce(s.channel_context ->> 'ownerId',c.bot_id) = @bot_id AND s.origin = @peer;
+SELECT count(*) FROM submissions s
+WHERE s.status = 'pending' AND s.channel_context ->> 'channelId' = @channel_id AND s.origin = @peer;
 
 -- name: TelegramCredentialOwner :one
-SELECT s.bot_id AS id, CAST(coalesce(a.name,'Channel') AS TEXT) AS name FROM telegram_settings s LEFT JOIN channel_destinations a ON s.bot_id = a.address AND a.platform='telegram'
-WHERE substr(s.token, 1, instr(s.token, ':') - 1) = sqlc.arg(account) AND s.bot_id != sqlc.arg(bot_id)
-ORDER BY s.bot_id LIMIT 1;
+SELECT s.channel_id AS id, CAST(coalesce(a.name,'Channel') AS TEXT) AS name FROM telegram_settings s LEFT JOIN channel_destinations a ON s.channel_id = a.id AND a.platform='telegram'
+WHERE substr(s.token, 1, instr(s.token, ':') - 1) = sqlc.arg(account) AND s.channel_id != sqlc.arg(channel_id)
+ORDER BY s.channel_id LIMIT 1;
 
 -- name: WechatCredentialOwner :one
-SELECT s.bot_id AS id, CAST(coalesce(a.name,'Channel') AS TEXT) AS name FROM wechat_settings s LEFT JOIN channel_destinations a ON s.bot_id = a.address AND a.platform='wechat' WHERE s.wechat_bot_id = ?;
+SELECT s.channel_id AS id, CAST(coalesce(a.name,'Channel') AS TEXT) AS name FROM wechat_settings s LEFT JOIN channel_destinations a ON s.channel_id = a.id AND a.platform='wechat' WHERE s.wechat_bot_id = ?;
 
 -- name: FeishuCredentialOwner :one
-SELECT s.bot_id AS id, CAST(coalesce(a.name,'Channel') AS TEXT) AS name FROM feishu_settings s LEFT JOIN channel_destinations a ON s.bot_id = a.address AND a.platform='feishu' WHERE s.app_id = ?;
+SELECT s.channel_id AS id, CAST(coalesce(a.name,'Channel') AS TEXT) AS name FROM feishu_settings s LEFT JOIN channel_destinations a ON s.channel_id = a.id AND a.platform='feishu' WHERE s.app_id = ?;
 
 -- name: ListBotActivity :many
 WITH active AS (

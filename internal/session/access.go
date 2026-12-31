@@ -117,13 +117,11 @@ func checkLiveToolInput(ctx context.Context, q *sqlc.Queries, conv sqlc.Session,
 		if err := json.Unmarshal([]byte(source.ChannelContext), &actor); err != nil {
 			return err
 		}
-		if actor.BindingVersion != 0 {
-			if err := actor.checkSession(ctx, q, conv.ID); err != nil {
-				return err
-			}
-			if err := actor.CheckDelivery(ctx, q, actor.OwnerID, source.Origin); err != nil {
-				return err
-			}
+		if err := actor.checkSession(ctx, q, conv.ID); err != nil {
+			return err
+		}
+		if err := actor.CheckDelivery(ctx, q, actor.ChannelID, source.Origin); err != nil {
+			return err
 		}
 	}
 	if err := db.RequireBotExists(ctx, q, conv.BotID); err != nil {

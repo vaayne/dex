@@ -1,4 +1,4 @@
-import type { Channels, Feishu, NotificationTargets } from "../api/generated/types.gen";
+import type { ChannelResource, NotificationTargets } from "../api/generated/types.gen";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -6,20 +6,17 @@ import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } fr
 import { expect, test } from "vite-plus/test";
 
 import {
-  getChannelsOptions,
-  getFeishuOptions,
+  getChannelSettingsOptions,
   getNotificationTargetsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
 import { AppProvider } from "../lib/app-state";
-import { ChannelPage, BotChannelsSection } from "./channels";
-import { FeishuChannel } from "./feishu";
+import { ChannelAccountPage } from "./channels";
+
 import type { ChannelId } from "../components/channel-kit";
 
 const path = { path: { botId: "default" } };
 
-const connected: Channels = {
-  botMainSessionId: 1,
-  channelIds: { telegram: "telegram:1", wechat: "wechat:1", feishu: "feishu:1" },
+const connected: Required<Omit<ChannelResource, "binding">> = {
   telegram: { enabled: true, botId: "123456", allowedUsers: [42], status: { state: "running" } },
   wechat: { enabled: true, owner: "wx-owner", botId: "wx-bot", status: { state: "running" } },
   feishu: { enabled: true, appId: "cli_app", brand: "lark", paired: true, status: "running", error: "" },
@@ -36,15 +33,20 @@ const targets: NotificationTargets = {
 
 async function render(channel: ChannelId, channels = connected) {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
-  client.setQueryData(getChannelsOptions({ ...path, query: { platform: channel } }).queryKey, channels);
-  client.setQueryData(
-    getFeishuOptions({ path: { channelId: connected.channelIds.feishu! } }).queryKey,
-    connected.feishu satisfies Feishu,
-  );
+  client.setQueryData(getChannelSettingsOptions({ path: { channelId: channel } }).queryKey, {
+    binding: {
+      id: channel,
+      accountId: "",
+      platform: channel,
+      target: { type: "bot", id: "default" },
+      version: 1,
+    },
+    [channel]: channels[channel],
+  });
   client.setQueryData(getNotificationTargetsOptions(path).queryKey, targets);
 
   const router = createRouter({
-    routeTree: createRootRoute({ component: () => createElement(ChannelPage, { channel }) }),
+    routeTree: createRootRoute({ component: () => createElement(ChannelAccountPage, { id: channel }) }),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
 
@@ -111,59 +113,7 @@ test("user sees when Telegram transcription is off", async () => {
 });
 
 test("user keeps the saved Lark platform when opening settings", async () => {
-  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
-  client.setQueryData(getFeishuOptions({ path: { channelId: "" } }).queryKey, {
-    brand: "lark",
-    appId: "lark-app",
-    enabled: true,
-    paired: true,
-    status: "running",
-    error: "",
-  });
-
-  const router = createRouter({
-    routeTree: createRootRoute({ component: FeishuChannel }),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
-  });
-
-  await router.load();
-
-  const html = renderToStaticMarkup(
-    createElement(QueryClientProvider, { client }, createElement(RouterProvider, { router })),
-  );
-
+  const html = await render("feishu");
   expect(html).toContain('<option value="lark" selected="">Lark</option>');
   expect(html).not.toContain('<option value="feishu" selected="">');
-
-  client.clear();
-});
-
-test("user sees Needs owner for unpaired Feishu on the Bot Channels page", async () => {
-  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
-  client.setQueryData(getChannelsOptions(path).queryKey, {
-    ...connected,
-    feishu: { enabled: true, appId: "app", brand: "feishu", paired: false, status: "needs_login", error: "" },
-    telegram: { enabled: false, allowedUsers: [], status: { state: "off" } },
-    wechat: { enabled: false, status: { state: "off" } },
-  });
-  client.setQueryData(getNotificationTargetsOptions(path).queryKey, { primaryId: "", targets: [] });
-
-  const router = createRouter({
-    routeTree: createRootRoute({ component: BotChannelsSection }),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
-  });
-
-  await router.load();
-
-  const html = renderToStaticMarkup(
-    createElement(
-      QueryClientProvider,
-      { client },
-      createElement(AppProvider, null, createElement(RouterProvider, { router })),
-    ),
-  );
-
-  expect(html).toContain("Needs owner");
-
-  client.clear();
 });

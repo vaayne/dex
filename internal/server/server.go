@@ -22,7 +22,6 @@ import (
 	"github.com/vaayne/dex/internal/channel/telegram"
 	"github.com/vaayne/dex/internal/channel/wechat"
 	"github.com/vaayne/dex/internal/db"
-	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/event"
 	"github.com/vaayne/dex/internal/host/sysops"
@@ -157,7 +156,7 @@ func NewWithContext(ctx context.Context, cfg Config) http.Handler {
 			}
 		},
 	})
-	api.HandlerWithOptions(strict, api.StdHTTPServerOptions{BaseRouter: channelRoutes{mux, h}, Middlewares: []api.MiddlewareFunc{h.withBot}})
+	api.HandlerWithOptions(strict, api.StdHTTPServerOptions{BaseRouter: mux, Middlewares: []api.MiddlewareFunc{h.withBot}})
 	if cfg.CLIMCP != nil {
 		mux.Handle(engine.CLIMCPPath, cfg.CLIMCP)
 	}
@@ -179,7 +178,7 @@ func NewWithContext(ctx context.Context, cfg Config) http.Handler {
 	mux.HandleFunc("GET "+mcpCallbackPath, h.finishMcpOAuth)
 	mux.HandleFunc("GET /machine-release/{file}", h.machineRelease)
 	if cfg.ChannelWebhooks != nil {
-		mux.Handle("POST /hooks/channels/{platform}/{address}", http.MaxBytesHandler(cfg.ChannelWebhooks, 4<<20))
+		mux.Handle("POST /hooks/channels/{platform}/{channelId}", http.MaxBytesHandler(cfg.ChannelWebhooks, 4<<20))
 	}
 	mux.HandleFunc("POST /hooks/events/{id}", cfg.PluginHost.ServeWebhook)
 	mux.HandleFunc("/hooks/", http.NotFound)
@@ -278,55 +277,6 @@ type handler struct {
 	mcpOAuth        mcpOAuthRequests
 }
 
-type channelAddressKey struct{}
-
-func channelAddress(ctx context.Context) string {
-	return ctx.Value(channelAddressKey{}).(string) //nolint:forcetypeassert // channelRoutes resolves every platform route.
-}
-
-// Register the old setup paths against the same handlers as the Channel API.
-// A Bot path can only open its own setup page, never a transferred account by address.
-type channelRoutes struct {
-	*http.ServeMux
-	h *handler
-}
-
-func (m channelRoutes) HandleFunc(pattern string, next func(http.ResponseWriter, *http.Request)) {
-	prefix, rest, ok := strings.Cut(pattern, "/api/channels/{channelId}/")
-	if !ok {
-		m.ServeMux.HandleFunc(pattern, next)
-		return
-	}
-	platform, _, _ := strings.Cut(rest, "/")
-	serve := func(w http.ResponseWriter, r *http.Request) {
-		ctx := r.Context()
-		var c sqlc.Channel
-		var err error
-		if id := r.PathValue("botId"); id != "" {
-			main, e := m.h.Sessions.Main(ctx, id)
-			err = e
-			if err == nil {
-				c, err = m.h.Pairing.SetupChannel(ctx, main.ID, platform, true)
-			}
-			r.SetPathValue("botId", "")
-			r.SetPathValue("channelId", c.ID)
-		} else {
-			c, err = m.h.Pairing.Channel(ctx, r.PathValue("channelId"))
-		}
-		if errors.Is(err, sql.ErrNoRows) || errors.Is(err, db.ErrBotMissing) || (err == nil && c.Platform != platform) {
-			writeError(w, http.StatusNotFound, "channel unavailable")
-			return
-		}
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		next(w, r.WithContext(context.WithValue(ctx, channelAddressKey{}, c.Address)))
-	}
-	m.ServeMux.HandleFunc(pattern, serve)
-	m.ServeMux.HandleFunc(prefix+"/api/bots/{botId}/channels/"+rest, serve)
-}
-
 type botKey struct{}
 
 func botID(ctx context.Context) string {
@@ -336,6 +286,20 @@ func botID(ctx context.Context) string {
 // withBot checks the path before the strict handler decodes the body or opens storage.
 func (h *handler) withBot(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if channelID := r.PathValue("channelId"); channelID != "" {
+			if _, rest, ok := strings.Cut(r.Pattern, "/api/channels/{channelId}/"); ok {
+				platform, _, _ := strings.Cut(rest, "/")
+				c, err := h.Pairing.Binding(r.Context(), channelID)
+				if errors.Is(err, sql.ErrNoRows) || (err == nil && c.Platform != platform) {
+					writeError(w, http.StatusNotFound, "channel unavailable")
+					return
+				}
+				if err != nil {
+					writeError(w, http.StatusInternalServerError, err.Error())
+					return
+				}
+			}
+		}
 		id := r.PathValue("botId")
 		if r.Pattern == legacyArtifactRoute {
 			// The Bot ID only keys the lookup, so the link works after the Bot is deleted.

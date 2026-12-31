@@ -112,7 +112,7 @@ func TestUserStopsCurrentChannelAnswer(t *testing.T) {
 	}
 	// Then the runtime status is visible without credentials.
 	var settings map[string]any
-	d.must(t, http.MethodGet, "/api/bots/default/channels", nil, &settings)
+	d.must(t, http.MethodGet, d.channel(t, "default", "telegram"), nil, &settings)
 	tg := settings["telegram"].(map[string]any)
 	if tg["status"].(map[string]any)["state"] != "running" {
 		t.Fatalf("status: %v", tg)

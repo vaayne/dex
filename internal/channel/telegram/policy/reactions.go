@@ -27,7 +27,7 @@ func (p *Policy) AcknowledgeQueue(ctx context.Context, bot channel.Reactor, peer
 }
 
 func (p *Policy) ReactionAllowed(ctx context.Context, peer string, source session.ChannelContext) bool {
-	enabled, err := p.q.TelegramPrivateReactionsEnabled(ctx, p.botID)
+	enabled, err := p.q.TelegramPrivateReactionsEnabled(ctx, p.channelID)
 	if err != nil || !enabled {
 		return false
 	}

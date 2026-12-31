@@ -10,7 +10,7 @@ import {
   createBotSession,
   deleteTelegram,
   getMainSession,
-  getChannels,
+  createChannel,
   listBots,
   sendMessage,
   setTelegram,
@@ -103,14 +103,13 @@ test("TestUserSeesOnlyNamesAndAvatarsInPhoneBotsList", async ({ app, browser, sc
 
   const gate = await mkdtemp(join(tmpdir(), "dex-bots-activity-"));
 
-  const { data: setup } = await getChannels({
+  const { data: setup } = await createChannel({
     client,
-    path,
-    query: { platform: "telegram" },
+    body: { platform: "telegram", target: { type: "bot", id: path.botId } },
     throwOnError: true,
   });
 
-  const telegram = { channelId: setup.channelIds.telegram! };
+  const telegram = { channelId: setup.id };
 
   try {
     await setTelegram({

@@ -223,7 +223,7 @@ func TestUserChildAskUserChannelIsolationAndFeishuReply(t *testing.T) {
 	ft, ff := newFakeTelegram(t), newFakeFeishu(t)
 	d := startDexWith(t, app.Config{DataDir: t.TempDir(), TelegramAPIURL: ft.srv.URL, FeishuAPIURL: ff.server.URL})
 	d.setModel(t, "spawn")
-	d.must(t, http.MethodPut, "/api/bots/default/channels/telegram", map[string]any{"token": fakeToken, "allowedUsers": []int64{42, 99}}, nil)
+	d.must(t, http.MethodPut, d.channel(t, "default", "telegram")+"/telegram", map[string]any{"token": fakeToken, "allowedUsers": []int64{42, 99}}, nil)
 	pairFeishu(t, d, ff)
 	conn := sessionDB(t, d)
 
@@ -280,7 +280,7 @@ func TestUserChildAskUserChannelIsolationAndFeishuReply(t *testing.T) {
 
 	var remoteID string
 	eventually(t, "feishu question_messages row", func() (bool, any) {
-		err := conn.QueryRowContext(t.Context(), `SELECT remote_id FROM question_messages WHERE bot_id = 'default' AND question_id = ?`, feishuQ.ID).Scan(&remoteID)
+		err := conn.QueryRowContext(t.Context(), `SELECT remote_id FROM question_messages WHERE channel_id IN (SELECT id FROM channel_destinations WHERE bot_id='default') AND question_id = ?`, feishuQ.ID).Scan(&remoteID)
 		return err == nil && remoteID != "", err
 	})
 	setBotSessionModel(t, d, "default", feishuChild, "echo")
@@ -357,7 +357,7 @@ func returnToBotMain(t *testing.T, d *dex) {
 	}
 	d.must(t, "POST", "/api/projects", map[string]string{"name": "Atlas"}, &p, 201)
 	for _, id := range []int64{p.MainSessionID, d.mainSession(t)} {
-		switchChannel(t, d, "/api/bots/default/channels", "telegram", id, 204)
+		switchChannel(t, d, d.channel(t, "default", "telegram"), id, 204)
 	}
 }
 
@@ -386,7 +386,7 @@ func TestUserCannotAnswerOldChildAfterReturningToBotMain(t *testing.T) {
 	f.message(1, 42, 42, spawnAskChild(t, "", "Old child", "Old question?", "Accept", "Reject"))
 	msg := telegramNextContaining(t, f, "Old question?")
 	child := awaitChildByTitle(t, conn, d.mainSession(t), "Old child")
-	switchChannel(t, d, "/api/bots/default/channels", "telegram", child, 400)
+	switchChannel(t, d, d.channel(t, "default", "telegram"), child, 400)
 	q := d.awaitQuestion(t, child, "open")
 	button := f.button(t, msg.ID, "Accept")
 	returnToBotMain(t, d)

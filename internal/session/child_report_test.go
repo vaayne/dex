@@ -171,7 +171,7 @@ func TestUserChildReportIsHandledBeforeSilentExit(t *testing.T) {
 				t.Fatalf("child did not return its setup result to the parent: %+v, %v", setup, err)
 			}
 			if tc.interrupted {
-				if _, err := r.q.SetTelegramSettings(t.Context(), sqlc.SetTelegramSettingsParams{BotID: "bot", Token: "123:fixture", AllowedUsers: "42"}); err != nil {
+				if _, err := r.q.SetTelegramSettings(t.Context(), sqlc.SetTelegramSettingsParams{ChannelID: "bot", Token: "123:fixture", AllowedUsers: "42"}); err != nil {
 					t.Fatal(err)
 				}
 				if _, err := r.q.SetPrimaryNotificationTarget(t.Context(), sqlc.SetPrimaryNotificationTargetParams{ID: "bot", PrimaryNotificationTarget: sql.NullString{String: "123/telegram:42", Valid: true}}); err != nil {

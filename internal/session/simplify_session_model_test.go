@@ -144,9 +144,12 @@ func TestChannelStopCommandFencesActiveDeliveryTask(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := r.service.Main(ctx, "bot"); err != nil {
+		t.Fatal(err)
+	}
 	const sourceKey = "telegram:chat:1:stop-delivery"
 	if err := r.q.CreateChannelCommand(ctx, sqlc.CreateChannelCommandParams{
-		BotID: "bot", SourceKey: sourceKey, Peer: "telegram:1", ChannelKey: conv.ChannelKey, Command: "/stop",
+		ChannelID: "bot", SourceKey: sourceKey, Peer: "telegram:1", ChannelKey: conv.ChannelKey, Command: "/stop",
 	}); err != nil {
 		t.Fatal(err)
 	}

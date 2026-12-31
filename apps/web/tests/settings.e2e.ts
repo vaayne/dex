@@ -166,12 +166,11 @@ test("uses the single-page Bot settings profile and unified Secrets", async ({ a
   await expect(screen.getByRole("navigation", "Settings pages", { exact: true })).toHaveCount(0);
 
   // Channels are inline on the Bot profile page and drill down directly.
-  const telegram = screen.getByRole("link", "Telegram", { exact: true });
-  await expect(telegram).toBeVisible();
-  await telegram.tap();
-  await expect(browser).toHaveURL("/b/default/channels/telegram");
-  await screen.getByRole("navigation", "Breadcrumb").getByRole("link", "Settings", { exact: true }).tap();
-  await expect(browser).toHaveURL("/b/default/bot");
+  await screen.getByRole("button", "Add Telegram").tap();
+  await expect(screen.getByRole("button", "Connect bot")).toBeVisible();
+  expect(new URL(await browser.url()).pathname).toMatch(/^\/channels\/[^/]+$/);
+  await browser.back();
+  await expect(browser).toHaveURL("/b/default/bot#instructions");
 
   await expect(screen.getByRole("link", /Inherited shared secrets/)).toHaveCount(0);
   await screen

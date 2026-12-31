@@ -39,10 +39,11 @@ type Options struct {
 
 // Config is saved only by settings after QR confirmation. Owner is the authenticated scanner.
 type Config struct {
-	Token   string
-	BaseURL string
-	BotID   string
-	Owner   string
+	ChannelID string
+	Token     string
+	BaseURL   string
+	BotID     string
+	Owner     string
 }
 
 // Validate refuses incomplete login results and credential-bearing URLs.

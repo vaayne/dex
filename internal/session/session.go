@@ -89,9 +89,9 @@ type Settings struct {
 // ChannelContext records the platform identity that authorized channel input.
 type ChannelContext struct {
 	UploadBot      string `json:"uploadBot,omitempty"`
-	OwnerID        string `json:"ownerId,omitempty"`
+	ChannelID      string `json:"channelId,omitempty"`
 	TargetID       int64  `json:"targetId,omitzero"`
-	BindingVersion int64  `json:"bindingVersion,omitzero"`
+	BindingVersion int64  `json:"bindingVersion"`
 	AccountID      string `json:"accountId,omitempty"`
 	SenderID       string `json:"senderId,omitempty"`
 	MessageID      string `json:"messageId,omitempty"`
@@ -338,56 +338,47 @@ func (s *Service) ConfigureChannelReceipts(intake func(string, string, string, C
 }
 
 // SubmitMessage stores a channel update and attempts native admission before returning.
-func (s *Service) SubmitMessage(ctx context.Context, botID, peer, sourceKey string, m Message) error {
-	return s.submitMessage(ctx, botID, peer, sourceKey, m, false)
+func (s *Service) SubmitMessage(ctx context.Context, channelID, peer, sourceKey string, m Message) error {
+	return s.submitMessage(ctx, channelID, peer, sourceKey, m, false)
 }
 
 // AcceptMessage returns when the source receipt commits, without waiting for native admission.
-func (s *Service) AcceptMessage(ctx context.Context, botID, peer, sourceKey string, m Message) error {
-	return s.submitMessage(ctx, botID, peer, sourceKey, m, true)
+func (s *Service) AcceptMessage(ctx context.Context, channelID, peer, sourceKey string, m Message) error {
+	return s.submitMessage(ctx, channelID, peer, sourceKey, m, true)
 }
 
-func (s *Service) submitMessage(ctx context.Context, botID, peer, sourceKey string, m Message, deferAdmission bool) error {
+func (s *Service) submitMessage(ctx context.Context, channelID, peer, sourceKey string, m Message, deferAdmission bool) error {
 	if err := s.checkChannelPeer(peer); err != nil {
 		return err
 	}
+	if channelID == "" || m.ChannelContext.ChannelID != channelID {
+		return ErrChannelUnauthorized
+	}
 	m.ID = uuid.NewV7().String()
 	if m.ReplyTo != "" {
-		switch id, err := s.q.GetQuestionByMessage(ctx, sqlc.GetQuestionByMessageParams{BotID: botID, Peer: peer, RemoteID: m.ReplyTo}); {
+		switch id, err := s.q.GetQuestionByMessage(ctx, sqlc.GetQuestionByMessageParams{ChannelID: channelID, Peer: peer, RemoteID: m.ReplyTo}); {
 		case err == nil:
 			m.AnswersQuestion = id
 		case !errors.Is(err, sql.ErrNoRows):
 			return err
 		}
 	}
-	content := m.Content
-	addContext := func() {
-		if m.ChannelNote != "" {
-			m.Content = strings.TrimSpace(content + "\n\n" + m.ChannelNote)
-		}
+	if m.AnswersQuestion == "" && m.ChannelNote != "" {
+		m.Content = strings.TrimSpace(m.Content + "\n\n" + m.ChannelNote)
 	}
-	if m.AnswersQuestion == "" {
-		addContext()
-	}
-	_, err := s.enqueue(ctx, botID, MainKey, sourceKey, db.SourceUser, peer, m, deferAdmission)
+	_, err := s.enqueue(ctx, m.ChannelContext.UploadBot, MainKey, sourceKey, db.SourceUser, peer, m, deferAdmission)
 	if errors.Is(err, ErrQuestionClosed) && m.AnswersQuestion != "" && !m.QuestionOnly {
-		if m.ChannelContext.BindingVersion != 0 {
-			return nil
-		}
-		// The question closed while the user wrote. The words still reach the bot as a plain message.
-		m.AnswersQuestion = ""
-		addContext()
-		_, err = s.enqueue(ctx, botID, MainKey, sourceKey, db.SourceUser, peer, m, deferAdmission)
+		return nil
 	}
 	return err
 }
 
 func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, source, origin string, m Message, deferAdmission bool) (int64, error) {
 	channelInput := sourceKey != "" || isChannelOrigin(origin)
-	channelBotID := botID
+	channelID := m.ChannelContext.ChannelID
 	complete := false
 	var deleted *db.DeletedBot
-	reservation := s.reserveAnswerDelete(ctx, cmp.Or(m.ChannelContext.UploadBot, botID), sourceKey, origin, m)
+	reservation := s.reserveAnswerDelete(ctx, botID, sourceKey, origin, m)
 	defer func() { reservation.finish() }()
 	receiptCtx := ctx
 	if reservation.lease != nil {
@@ -422,8 +413,14 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 		defer func() { _ = tx.Rollback() }()
 		var bot sqlc.Bot
 		var conv sqlc.Session
-		if channelInput && m.ChannelContext.TargetID != 0 {
+		if channelInput {
+			if m.ChannelContext.TargetID == 0 || channelID == "" {
+				return 0, ErrChannelUnauthorized
+			}
 			conv, err = q.GetSession(ctx, m.ChannelContext.TargetID)
+			if errors.Is(err, sql.ErrNoRows) {
+				return 0, ErrChannelUnauthorized
+			}
 			if err != nil {
 				return 0, err
 			}
@@ -434,7 +431,7 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 			sessionTitle = title(m.Attachments[0].Name)
 		}
 		if channelInput && m.AnswersQuestion != "" {
-			if err := s.checkChannelInput(ctx, q, channelBotID, origin, m.ChannelContext); err != nil {
+			if err := s.checkChannelInput(ctx, q, channelID, origin, m.ChannelContext); err != nil {
 				return 0, err
 			}
 			if sourceKey != "" {
@@ -447,13 +444,13 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 					if err != nil {
 						return 0, err
 					}
-					if err := s.checkChannelCommand(ctx, q, sourceKey, channelBotID, prior.SessionID); err != nil {
+					if err := s.checkChannelCommand(ctx, q, sourceKey, botID, prior.SessionID); err != nil {
 						return 0, err
 					}
 					return replay(prior)
 				}
 			}
-			_, targetConv, err := s.QuestionAnswerableFromChannel(ctx, q, channelBotID, origin, m.ChannelContext, m.AnswersQuestion)
+			_, targetConv, err := s.QuestionAnswerableFromChannel(ctx, q, channelID, origin, m.ChannelContext, m.AnswersQuestion)
 			if err != nil {
 				return 0, err
 			}
@@ -466,7 +463,7 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 			if err != nil {
 				return 0, err
 			}
-			if err := s.checkChannelCommand(ctx, q, sourceKey, channelBotID, conv.ID); err != nil {
+			if err := s.checkChannelCommand(ctx, q, sourceKey, botID, conv.ID); err != nil {
 				return 0, err
 			}
 		} else {
@@ -492,13 +489,13 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 				}
 			}
 			if channelInput {
-				if err := s.checkChannelInput(ctx, q, channelBotID, origin, m.ChannelContext); err != nil {
+				if err := s.checkChannelInput(ctx, q, channelID, origin, m.ChannelContext); err != nil {
 					return 0, err
 				}
-				if err := m.ChannelContext.CheckBinding(ctx, q, channelBotID, origin); err != nil {
+				if err := m.ChannelContext.CheckBinding(ctx, q, channelID, origin); err != nil {
 					return 0, err
 				}
-				if err := s.checkChannelCommand(ctx, q, sourceKey, channelBotID, conv.ID); err != nil {
+				if err := s.checkChannelCommand(ctx, q, sourceKey, botID, conv.ID); err != nil {
 					return 0, err
 				}
 			}
@@ -531,7 +528,7 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 			if s.checkStagedInputIn == nil {
 				return 0, fmt.Errorf("%w: staged input check is unavailable", errSessionInvalid)
 			}
-			if err := s.checkStagedInputIn(ctx, q, channelBotID, origin, m); err != nil {
+			if err := s.checkStagedInputIn(ctx, q, channelID, origin, m); err != nil {
 				return 0, err
 			}
 		}
@@ -665,7 +662,7 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 		createdReceipt = true
 		deleted = decision.deletion
 		if s.channelIntake != nil && sourceKey != "" && m.ChannelContext.MessageID != "" && !m.QuestionOnly {
-			s.channelIntake(channelBotID, origin, m.ID, m.ChannelContext)
+			s.channelIntake(channelID, origin, m.ID, m.ChannelContext)
 		}
 		return conv.ID, nil
 	}()
@@ -1254,7 +1251,7 @@ func (s *Service) admitPending(parent context.Context, p sqlc.ListPendingSubmiss
 				return err
 			}
 		}
-		s.channelAdmission(cmp.Or(route.OwnerID, p.BotID), current.Origin, p.ID, sub)
+		s.channelAdmission(route.ChannelID, current.Origin, p.ID, sub)
 	}
 	// RefreshContent already froze a Task wake and recorded its admission.
 	if err = s.markAdmitted(ctx, p.ID); err != nil {

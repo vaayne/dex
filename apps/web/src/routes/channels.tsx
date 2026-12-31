@@ -1,15 +1,12 @@
-import { ChannelPicker, ChannelDestination, useChannelDestinations } from "../components/channel-destination";
-import type { Channels as Settings, TelegramOptions } from "../api/generated/types.gen";
+import { ChannelList, ChannelDestination, useChannelSwitch } from "../components/channel-destination";
+import type { Telegram as Settings, TelegramOptions } from "../api/generated/types.gen";
 import { useBotId } from "../lib/bot-scope";
-import { useId, useState, type ReactNode } from "react";
-import { Link } from "@tanstack/react-router";
-import { useMutation, useQuery, type UseQueryResult } from "@tanstack/react-query";
-import { ChevronRight } from "lucide-react";
+import { useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
 
 import {
   createTelegramPairingMutation,
   deleteTelegramMutation,
-  getChannelsOptions,
   getChannelSettingsOptions,
   getNotificationTargetsOptions,
   setPrimaryNotificationTargetMutation,
@@ -33,38 +30,13 @@ import {
   Steps,
   TurnOff,
   channelInfo,
-  type ChannelId,
 } from "../components/channel-kit";
 import { FeishuChannel } from "./feishu";
 import { TelegramOptionsFields } from "../components/telegram-options";
 import { TelegramManagedCreation, TelegramManagerSettings } from "../components/telegram-managed";
 
-function ChannelRow({ channel, text, state }: { channel: ChannelId; text: string; state: string }) {
+export function BotChannelsSection() {
   const botId = useBotId();
-  const detailId = useId();
-
-  return (
-    <Link
-      to="/b/$botId/channels/$channelId"
-      params={{ botId, channelId: channel }}
-      aria-label={channelInfo[channel].name}
-      aria-describedby={detailId}
-      className="flex min-h-[52px] items-center gap-2 px-4 py-2 hover:bg-accent"
-    >
-      <span className="flex-1 text-sm font-medium">{channelInfo[channel].name}</span>
-      <span id={detailId} className="flex items-center gap-2 text-xs text-muted-foreground">
-        {text}
-        <ChannelState channel={channel} state={state} />
-      </span>
-      <ChevronRight size={16} className="shrink-0 text-muted-foreground" aria-hidden />
-    </Link>
-  );
-}
-
-function ChannelsSection({ settings }: { settings: Settings }) {
-  const botId = useBotId();
-  const saved = useQuery({ ...getChannelsOptions({ path: { botId } }), refetchInterval: 3000 });
-  const current = saved.data ?? settings;
 
   const targets = useQuery({
     ...getNotificationTargetsOptions({ path: { botId } }),
@@ -80,13 +52,8 @@ function ChannelsSection({ settings }: { settings: Settings }) {
     <div id="channels" className="pb-5">
       <Section title="Channels" caption="Choose a Main for each private channel.">
         <Panel>
-          <div className="flex justify-end px-3 py-1">
-            <ChannelPicker mainId={current.botMainSessionId} name="Bot" />
-          </div>
-          <div className="divide-y divide-border">
-            <ChannelRow channel="telegram" text="Allowed users only" state={current.telegram.status.state} />
-            <ChannelRow channel="wechat" text="Paired owner only" state={current.wechat.status.state} />
-            <ChannelRow channel="feishu" text="Paired owner only" state={current.feishu.status} />
+          <div className="p-4">
+            <ChannelList owner={{ type: "bot", id: botId }} />
           </div>
           <div className="border-t border-border p-4">
             <Field label="Primary notification channel" hint="Automations can override this default.">
@@ -119,97 +86,41 @@ function ChannelsSection({ settings }: { settings: Settings }) {
   );
 }
 
-export function BotChannelsSection() {
-  return <WithChannels>{(settings) => <ChannelsSection settings={settings} />}</WithChannels>;
-}
-
-export function ChannelPage({ channel }: { channel: ChannelId }) {
-  const botId = useBotId();
-
-  const saved = useQuery({
-    ...getChannelsOptions({ path: { botId }, query: { platform: channel } }),
-    refetchInterval: 3000,
-  });
-
-  return <ChannelEditor saved={saved} platform={channel} />;
-}
-
 export function ChannelAccountPage({ id }: { id: string }) {
   const saved = useQuery({
     ...getChannelSettingsOptions({ path: { channelId: id } }),
     refetchInterval: 3000,
   });
 
-  return <ChannelEditor saved={saved} id={id} />;
-}
+  const target = useChannelSwitch();
 
-function ChannelEditor({
-  saved,
-  platform,
-  id,
-}: {
-  saved: UseQueryResult<Settings, unknown>;
-  platform?: ChannelId;
-  id?: string;
-}) {
-  const data = saved.data;
-  const { channels, target } = useChannelDestinations();
-  const channelId = platform ? data?.channelIds[platform] : id;
-  const binding = channels.data?.find((c) => c.id === channelId);
-  const channel = platform ?? binding?.platform;
+  if (saved.isError && !saved.data)
+    return <Failure title="Could not load channel" error={saved.error} retry={() => void saved.refetch()} />;
 
-  if (saved.isError)
-    return <Failure title="Could not load channels" error={saved.error} retry={() => void saved.refetch()} />;
-
-  if (!channel && channels.error) return <Failure error={channels.error} />;
-
-  if (!channel || !data || !channelId) return <Loading />;
-
-  const selected = binding?.version;
+  if (!saved.data) return <Loading />;
+  const { binding, telegram, wechat, feishu } = saved.data;
 
   return (
-    <FramedPage
-      titleInBotBreadcrumb={!id}
-      title={
-        id
-          ? channelInfo[channel].name + " · " + (binding?.accountId || binding?.address)
-          : channelInfo[channel].name
-      }
-    >
+    <FramedPage title={channelInfo[binding.platform].name + " · " + (binding.accountId || id)}>
       <Section
         title="Destination"
         caption="Switching keeps the pairing and cancels pending deliveries, unused codes and unfinished setup."
       >
         <Panel>
           <div className="p-4">
-            {binding ? (
-              <ChannelDestination
-                binding={binding}
-                target={target}
-                home={data.botMainSessionId || undefined}
-              />
-            ) : channels.error ? (
-              <Failure error={channels.error} />
-            ) : (
-              <Loading />
-            )}
+            <ChannelDestination binding={binding} target={target} editor />
             {target.isError && <Failure title="Could not switch destination" error={target.error} />}
           </div>
         </Panel>
       </Section>
-      <ChannelAccount
-        value={{
-          id: channelId,
-          showNotifications: !id && (!binding || binding.targetSessionId === data.botMainSessionId),
-        }}
-      >
-        <fieldset key={`${channelId}:${selected}`} className="min-w-0" disabled={target.isPending}>
-          {channel === "telegram" ? (
-            <Telegram settings={data} />
-          ) : channel === "wechat" ? (
-            <WechatChannel settings={data} />
+      <ChannelAccount value={{ id, botId: binding.target.type === "bot" ? binding.target.id : "" }}>
+        <fieldset key={id + ":" + binding.version} className="min-w-0" disabled={target.isPending}>
+          {telegram ? (
+            <Telegram settings={telegram} />
+          ) : wechat ? (
+            <WechatChannel settings={wechat} />
           ) : (
-            <FeishuChannel />
+            feishu && <FeishuChannel settings={feishu} />
           )}
         </fieldset>
       </ChannelAccount>
@@ -220,7 +131,7 @@ function ChannelEditor({
 function Telegram({ settings }: { settings: Settings }) {
   const channelId = useChannelId();
   const { notify } = useApp();
-  const telegram = settings.telegram;
+  const telegram = settings;
   const [edit, setEdit] = useState(false);
   const [off, setOff] = useState(false);
   const pairing = useMutation(createTelegramPairingMutation({ path: { channelId } }));
@@ -426,11 +337,11 @@ function TelegramDialog({
 }) {
   const channelId = useChannelId();
   const { notify } = useApp();
-  const saved = settings.telegram.enabled;
+  const saved = settings.enabled;
   const [token, setToken] = useState("");
   const [replace, setReplace] = useState(!saved);
-  const [users, setUsers] = useState(settings.telegram.allowedUsers.join("\n"));
-  const [options, setOptions] = useState<TelegramOptions>(settings.telegram.options ?? {});
+  const [users, setUsers] = useState(settings.allowedUsers.join("\n"));
+  const [options, setOptions] = useState<TelegramOptions>(settings.options ?? {});
   const [tried, setTried] = useState(false);
   const parsed = parseUsers(users);
   const tokenError = !saved && !token.trim() ? "Enter the bot token from @BotFather." : "";
@@ -553,18 +464,4 @@ function TelegramDialog({
       ) : null}
     </AdaptiveOverlay>
   );
-}
-
-function WithChannels({ children }: { children: (settings: Settings) => ReactNode }) {
-  const botId = useBotId();
-  const settings = useQuery(getChannelsOptions({ path: { botId } }));
-
-  if (settings.isPending) return <Loading />;
-
-  if (settings.isError)
-    return (
-      <Failure title="Could not load channels" error={settings.error} retry={() => void settings.refetch()} />
-    );
-
-  return children(settings.data);
 }

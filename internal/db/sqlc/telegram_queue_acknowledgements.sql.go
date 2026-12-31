@@ -70,13 +70,13 @@ func (q *Queries) RecordTelegramQueueAcknowledgement(ctx context.Context, arg Re
 
 const telegramPrivateReactionsEnabled = `-- name: TelegramPrivateReactionsEnabled :one
 SELECT EXISTS (
-    SELECT 1 FROM telegram_settings WHERE bot_id = ?
+    SELECT 1 FROM telegram_settings WHERE channel_id = ?
     AND json_extract(options, '$.reactions') IS NOT 0
 )
 `
 
-func (q *Queries) TelegramPrivateReactionsEnabled(ctx context.Context, botID string) (bool, error) {
-	row := q.db.QueryRowContext(ctx, telegramPrivateReactionsEnabled, botID)
+func (q *Queries) TelegramPrivateReactionsEnabled(ctx context.Context, channelID string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, telegramPrivateReactionsEnabled, channelID)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
