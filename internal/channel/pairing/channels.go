@@ -7,7 +7,6 @@ import (
 	"errors"
 	"log/slog"
 	"maps"
-	"strconv"
 	"sync"
 
 	"github.com/vaayne/dex/internal/channel/feishu"
@@ -41,22 +40,23 @@ type Channels struct {
 	Wechat           wechat.Wechat     `json:"wechat"`
 }
 
-func (s *Service) SetupChannel(ctx context.Context, mainID int64, platform string) (sqlc.Channel, error) {
+func (s *Service) SetupChannel(ctx context.Context, mainID int64, platform string, create bool) (sqlc.Channel, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	key := platform + ":" + strconv.FormatInt(mainID, 10)
-	c, err := s.q.GetSetupChannel(ctx, key)
-	if !errors.Is(err, sql.ErrNoRows) {
+	c, err := s.q.GetSetupChannel(ctx, sqlc.GetSetupChannelParams{MainID: mainID, Platform: platform})
+	if !errors.Is(err, sql.ErrNoRows) || !create {
 		return c, err
 	}
-	return s.q.CreateSetupChannel(ctx, sqlc.CreateSetupChannelParams{Setup: key, Platform: platform, MainID: mainID})
+	return s.q.CreateSetupChannel(ctx, sqlc.CreateSetupChannelParams{Platform: platform, MainID: mainID})
 }
 
-func (s *Service) Channels(ctx context.Context, mainID int64) (Channels, error) {
-	ids := map[string]string{}
-	addresses := map[string]string{}
+func (s *Service) Channels(ctx context.Context, mainID int64, setup string) (Channels, error) {
+	ids, addresses := map[string]string{}, map[string]string{}
 	for _, platform := range []string{"telegram", "feishu", "wechat"} {
-		c, err := s.SetupChannel(ctx, mainID, platform)
+		c, err := s.SetupChannel(ctx, mainID, platform, platform == setup)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
 		if err != nil {
 			return Channels{}, err
 		}

@@ -314,9 +314,13 @@ func (h *handler) withBot(next http.Handler) http.Handler {
 					writeError(w, http.StatusInternalServerError, err.Error())
 					return
 				}
-				c, err := h.Pairing.SetupChannel(r.Context(), main.ID, platform)
+				c, err := h.Pairing.SetupChannel(r.Context(), main.ID, platform, true)
 				if err != nil {
-					writeError(w, http.StatusNotFound, "channel unavailable")
+					if errors.Is(err, sql.ErrNoRows) {
+						writeError(w, http.StatusNotFound, "channel unavailable")
+					} else {
+						writeError(w, http.StatusInternalServerError, err.Error())
+					}
 					return
 				}
 				id = c.Address

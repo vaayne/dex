@@ -122,7 +122,12 @@ export function BotChannelsSection() {
 
 export function ChannelPage({ channel }: { channel: ChannelId }) {
   const botId = useBotId();
-  const saved = useQuery({ ...getChannelsOptions({ path: { botId } }), refetchInterval: 3000 });
+
+  const saved = useQuery({
+    ...getChannelsOptions({ path: { botId }, query: { platform: channel } }),
+    refetchInterval: 3000,
+  });
+
   const data = saved.data;
   const { channels, target } = useChannelDestinations();
   const binding = channels.data?.find((c) => c.id === data?.channelIds[channel]);

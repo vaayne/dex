@@ -38,6 +38,16 @@ func openNativeTest(t *testing.T, dir, model string, wrap ...func(runner.Provide
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The mock adapters accept messages on all three platforms. Give them
+	// real bindings when a test first creates Main, even on a restarted database.
+	if _, err := conn.ExecContext(t.Context(), `CREATE TRIGGER IF NOT EXISTS test_channel_setup
+ AFTER INSERT ON sessions WHEN NEW.channel_key='main' BEGIN
+ INSERT INTO channels(id,platform,address,target_session_id)
+ SELECT NEW.id||'.'||platform,platform,NEW.bot_id,NEW.id
+ FROM (SELECT 'telegram' platform UNION ALL SELECT 'wechat' UNION ALL SELECT 'feishu');
+ END`); err != nil {
+		t.Fatal(err)
+	}
 	q := sqlc.New(conn)
 	if err = q.CreateBotIfMissing(t.Context(), sqlc.CreateBotIfMissingParams{ID: "bot", Name: "Bot"}); err != nil {
 		t.Fatal(err)

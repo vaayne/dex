@@ -165,7 +165,7 @@ func setupDB(t *testing.T, path string) (*sql.DB, *sqlc.Queries, string) {
 	if err := q.CreateBotIfMissing(t.Context(), sqlc.CreateBotIfMissingParams{ID: id, Name: "Coder"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := q.EnsureSession(t.Context(), sqlc.EnsureSessionParams{BotID: id, ChannelKey: "main"}); err != nil {
+	if err := dbtest.Channel(t.Context(), q, id, "feishu"); err != nil {
 		t.Fatal(err)
 	}
 	return conn, q, id

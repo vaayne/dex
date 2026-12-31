@@ -154,7 +154,7 @@ func TestUserKeepsProjectNoticesAfterDeletingOriginalBot(t *testing.T) {
 func switchChannel(t *testing.T, d *dex, path, platform string, target int64, want int) {
 	t.Helper()
 	var setup api.Channels
-	d.must(t, "GET", path, nil, &setup)
+	d.must(t, "GET", path+"?platform="+platform, nil, &setup)
 	var channels []api.ChannelBinding
 	d.must(t, "GET", "/api/channels", nil, &channels)
 	for _, c := range channels {
@@ -267,16 +267,22 @@ func TestUserDeletesTheCurrentChannelDestination(t *testing.T) {
 	d.must(t, "GET", path, nil, &before)
 	id := before.ChannelIDs["telegram"]
 	d.must(t, "PUT", "/api/channels", map[string]any{"channelId": id, "expectedVersion": 0, "botId": b.ID}, nil, 204)
+	f.message(1, 42, 42, "previous")
+	waitTaskChannelText(t, f, "echo: previous")
+	waitQuiet(t, sessionDB(t, d))
 	// When the owner deletes its current destination, the old editor cannot change a new account.
 	deleteCoder(t, d)
 	d.must(t, "GET", path, nil, &after)
-	if after.ChannelIDs["telegram"] == id || after.ChannelIDs["telegram"] == "" || count(t, sessionDB(t, d), "SELECT count(*) FROM telegram_settings") != 0 {
+	if after.ChannelIDs["telegram"] != "" || count(t, sessionDB(t, d), "SELECT count(*) FROM telegram_settings") != 0 {
 		t.Fatal("deleted Channel or pairing survived")
 	}
 	d.must(t, "PUT", "/api/channels", map[string]any{"channelId": id, "expectedVersion": 1, "botId": "default"}, nil, 400)
 	// Then a new account can use the original setup page.
 	d.must(t, "PUT", path+"/telegram", map[string]any{"token": fakeToken, "allowedUsers": []int64{42}}, nil)
 	d.setModel(t, "echo")
-	f.message(1, 42, 42, "fresh")
-	waitTaskChannelText(t, f, "echo: fresh")
+	f.message(1, 42, 42, "previous")
+	f.message(2, 42, 42, "fresh")
+	if got := f.next(t); got.Text != "echo: fresh" {
+		t.Fatal(got)
+	}
 }

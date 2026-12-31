@@ -9,6 +9,7 @@ import (
 	"github.com/vaayne/dex/internal/channel/telegram/policy"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/dbtest"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/session"
 )
@@ -27,7 +28,7 @@ func TestUserStagedSourceDoesNotExposeAnotherBotsUpload(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: "owner", ChannelKey: "main"}); err != nil {
+	if err := dbtest.Channel(ctx, q, "owner", "telegram"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{BotID: "owner", Token: "123:fixture", AllowedUsers: "42"}); err != nil {

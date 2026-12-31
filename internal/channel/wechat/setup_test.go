@@ -16,6 +16,7 @@ import (
 	"github.com/vaayne/dex/internal/channel/wechat"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/dbtest"
 )
 
 func TestUserWechatCanceledActivationRetainsCandidate(t *testing.T) {
@@ -202,7 +203,7 @@ func setupDB(t *testing.T) (*sql.DB, *sqlc.Queries, string) {
 	if err := q.CreateBotIfMissing(t.Context(), sqlc.CreateBotIfMissingParams{ID: id, Name: "Dex"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := q.EnsureSession(t.Context(), sqlc.EnsureSessionParams{BotID: id, ChannelKey: "main"}); err != nil {
+	if err := dbtest.Channel(t.Context(), q, id, "wechat"); err != nil {
 		t.Fatal(err)
 	}
 	return conn, q, id

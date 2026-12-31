@@ -36,7 +36,7 @@ const targets: NotificationTargets = {
 
 async function render(channel: ChannelId, channels = connected) {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
-  client.setQueryData(getChannelsOptions(path).queryKey, channels);
+  client.setQueryData(getChannelsOptions({ ...path, query: { platform: channel } }).queryKey, channels);
   client.setQueryData(getFeishuOptions(path).queryKey, connected.feishu satisfies Feishu);
   client.setQueryData(getNotificationTargetsOptions(path).queryKey, targets);
 

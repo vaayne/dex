@@ -51,6 +51,9 @@ func TestUserTelegramButtonClaimAndDurableIntentAreAtomic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := q.CreateSetupChannel(ctx, sqlc.CreateSetupChannelParams{MainID: target.ID, Platform: "telegram"}); err != nil {
+		t.Fatal(err)
+	}
 	encoded, err := json.Marshal(identity)
 	if err != nil {
 		t.Fatal(err)

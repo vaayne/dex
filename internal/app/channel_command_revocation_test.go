@@ -50,6 +50,9 @@ func TestUserRevokedAfterCommandPreflightCannotStopOrClear(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if _, err := q.CreateSetupChannel(ctx, sqlc.CreateSetupChannelParams{MainID: target.ID, Platform: "telegram"}); err != nil {
+		t.Fatal(err)
+	}
 	// Given persisted commands whose sender passed preflight while paired.
 	const peer, stopSource, clearSource = "telegram:42", "telegram:123:1", "telegram:123:2"
 	actor := session.ChannelContext{AccountID: "123", SenderID: "42"}

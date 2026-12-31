@@ -157,10 +157,6 @@ type ChannelDestination struct {
 	Name            string         `json:"name"`
 }
 
-type ChannelPlatform struct {
-	Platform string `json:"platform"`
-}
-
 type ChannelReceipt struct {
 	SourceHash []byte         `json:"source_hash"`
 	BotID      sql.NullString `json:"bot_id"`

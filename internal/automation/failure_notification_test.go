@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/vaayne/dex/internal/automation"
+	"github.com/vaayne/dex/internal/dbtest"
 
 	"github.com/vaayne/dex/internal/session"
 )
@@ -25,7 +26,7 @@ func TestUserRoutineScheduleAndRunnerFailuresAlertButBusyDoesNot(t *testing.T) {
 			// Given a Routine, an existing conversation and a configured same-bot destination.
 			f := newRoutineFixture(t)
 			ctx := t.Context()
-			if _, err := f.sessions.Main(ctx, "a"); err != nil {
+			if err := dbtest.Channel(ctx, f.q, "a", "telegram"); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := f.conn.ExecContext(ctx, `INSERT INTO telegram_settings (bot_id, token, allowed_users) VALUES ('a', '123:fixture', '42');

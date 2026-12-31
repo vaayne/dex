@@ -93,6 +93,7 @@ func TestUserTelegramPendingResetDoesNotHoldFollowingReply(t *testing.T) {
 INSERT INTO bots (id, name, model_provider, model_id, created_at) VALUES ('bot', 'Bot', '', '', 1);
 INSERT INTO telegram_settings (bot_id, token, allowed_users) VALUES ('bot', '123:fixture', '42');
 INSERT INTO sessions (id, bot_id, channel_key, created_at) VALUES (1, 'bot', 'main', 1);
+INSERT INTO channels(id,platform,address,target_session_id) VALUES ('1.fixture','telegram','bot',1);
 INSERT INTO submissions (id, session_id, content, status, origin, created_at) VALUES
   ('earlier', 1, 'input', 'pending', 'telegram:42', 1),
   ('later', 1, 'input', 'done', 'telegram:42', 2);

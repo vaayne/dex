@@ -309,8 +309,9 @@ Channel first. Deletion removes only Channels that still use that Bot's Main.
 A new Bot with the old ID cannot take over an address still in use.
 Move Channels away from a Project before you remove its Main.
 
-`GET /api/bots/{botId}/channels` returns the setup Channel IDs and the Bot
-Main ID. `GET /api/channels` lists the bindings. Use `PUT /api/channels`
+`GET /api/bots/{botId}/channels` returns existing Channel IDs and the Bot
+Main ID. Open a platform with `?platform=telegram`, `feishu` or `wechat` to
+create its Channel if needed. `GET /api/channels` lists the bindings. Use `PUT /api/channels`
 with `channelId`, `expectedVersion` and exactly one of `botId`, `projectId`
 or `targetSessionId`. Dex creates a missing Bot Main on demand. It saves
 only the target Session ID and the binding version. It checks the Main
@@ -320,8 +321,8 @@ Sessions cannot be destinations.
 
 The upgrade preserves the old platform address and assigns version zero to
 the initial binding. For a configured Bot without a Main, Dex allocates an
-ID above the Session watermark. The initial Main number gives each setup
-Channel a unique ID. It does not determine the current destination.
+ID above the Session watermark. The initial Main identifies the setup page.
+Each new Channel gets a unique ID even if the owner reuses that page.
 The transport tables retain the column name `bot_id` for the address.
 The address has no foreign key to a Bot. Use the platform and address from
 `GET /api/channels` for the path `/hooks/channels/{platform}/{address}`.

@@ -48,7 +48,15 @@ func TestUserKeepsLegacyPairingWhenSelectingProjectAfterUpgrade(t *testing.T) {
 	if target, err := db.ChannelTarget(ctx, q, "host", "telegram"); err != nil || target.TargetSessionID != 2 || target.Version != 0 {
 		t.Fatal(target, err)
 	}
-	if n, err := q.SetChannelTarget(ctx, sqlc.SetChannelTargetParams{ID: "telegram:2", TargetSessionID: 1}); err != nil || n != 1 {
+	channels, err := q.ListChannels(ctx)
+	if err != nil || len(channels) != 2 {
+		t.Fatal(channels, err)
+	}
+	channel, err := q.GetSetupChannel(ctx, sqlc.GetSetupChannelParams{MainID: 2, Platform: "telegram"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := q.SetChannelTarget(ctx, sqlc.SetChannelTargetParams{ID: channel.ID, TargetSessionID: 1}); err != nil || n != 1 {
 		t.Fatal(err)
 	}
 	// Then the same account has access only to the project.
@@ -65,11 +73,11 @@ func TestUserKeepsLegacyPairingWhenSelectingProjectAfterUpgrade(t *testing.T) {
 	if _, err := conn.ExecContext(ctx, `BEGIN;
  INSERT INTO sessions(id,bot_id,channel_key,project_id,created_at) VALUES(92,'coordinator','session:child','b',1);
  INSERT INTO projects(id,name,main_session_id,creation_hash,created_at,updated_at) VALUES('b','Boreal',92,x'01',1,1);
- UPDATE channels SET target_session_id=92 WHERE address='host' AND platform='feishu';
+ UPDATE channels SET target_session_id=92 WHERE address='late' AND platform='feishu';
  COMMIT;`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ChannelTarget(ctx, q, "host", "feishu"); !errors.Is(err, db.ErrChannelTarget) {
+	if _, err := db.ChannelTarget(ctx, q, "late", "feishu"); !errors.Is(err, db.ErrChannelTarget) {
 		t.Fatalf("invalid Main did not block the channel: %v", err)
 	}
 }

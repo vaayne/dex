@@ -1621,6 +1621,27 @@ func (e WakeItemKind) Valid() bool {
 	}
 }
 
+// Defines values for GetChannelsParamsPlatform.
+const (
+	GetChannelsParamsPlatformFeishu   GetChannelsParamsPlatform = "feishu"
+	GetChannelsParamsPlatformTelegram GetChannelsParamsPlatform = "telegram"
+	GetChannelsParamsPlatformWechat   GetChannelsParamsPlatform = "wechat"
+)
+
+// Valid indicates whether the value is a known member of the GetChannelsParamsPlatform enum.
+func (e GetChannelsParamsPlatform) Valid() bool {
+	switch e {
+	case GetChannelsParamsPlatformFeishu:
+		return true
+	case GetChannelsParamsPlatformTelegram:
+		return true
+	case GetChannelsParamsPlatformWechat:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for QueryEventArchiveJSONBodyAction.
 const (
 	QueryEventArchiveJSONBodyActionList    QueryEventArchiveJSONBodyAction = "list"
@@ -4393,6 +4414,15 @@ type PutBotAvatarImageMultipartBody struct {
 	File openapi_types.File `json:"file"`
 }
 
+// GetChannelsParams defines parameters for GetChannels.
+type GetChannelsParams struct {
+	// Platform Open setup for this platform.
+	Platform *GetChannelsParamsPlatform `form:"platform,omitempty" json:"platform,omitempty"`
+}
+
+// GetChannelsParamsPlatform defines parameters for GetChannels.
+type GetChannelsParamsPlatform string
+
 // PollWechatLoginJSONBody defines body for PollWechatLogin for application/json ContentType.
 type PollWechatLoginJSONBody struct {
 	VerifyCode *string `json:"verifyCode,omitempty"`
@@ -5707,7 +5737,7 @@ type ServerInterface interface {
 	PutBotAvatarImage(w http.ResponseWriter, r *http.Request, botId string)
 
 	// (GET /api/bots/{botId}/channels)
-	GetChannels(w http.ResponseWriter, r *http.Request, botId BotId)
+	GetChannels(w http.ResponseWriter, r *http.Request, botId BotId, params GetChannelsParams)
 
 	// (DELETE /api/bots/{botId}/channels/feishu)
 	DeleteFeishu(w http.ResponseWriter, r *http.Request, botId BotId)
@@ -7018,8 +7048,24 @@ func (siw *ServerInterfaceWrapper) GetChannels(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetChannelsParams
+
+	// ------------- Optional query parameter "platform" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "platform", r.URL.Query(), &params.Platform, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "platform"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "platform", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetChannels(w, r, botId)
+		siw.Handler.GetChannels(w, r, botId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -13619,7 +13665,8 @@ func (response PutBotAvatarImagedefaultJSONResponse) VisitPutBotAvatarImageRespo
 }
 
 type GetChannelsRequestObject struct {
-	BotId BotId `json:"botId"`
+	BotId  BotId `json:"botId"`
+	Params GetChannelsParams
 }
 
 type GetChannelsResponseObject interface {
@@ -23826,10 +23873,11 @@ func (sh *strictHandler) PutBotAvatarImage(w http.ResponseWriter, r *http.Reques
 }
 
 // GetChannels operation middleware
-func (sh *strictHandler) GetChannels(w http.ResponseWriter, r *http.Request, botId BotId) {
+func (sh *strictHandler) GetChannels(w http.ResponseWriter, r *http.Request, botId BotId, params GetChannelsParams) {
 	var request GetChannelsRequestObject
 
 	request.BotId = botId
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.GetChannels(ctx, request.(GetChannelsRequestObject))

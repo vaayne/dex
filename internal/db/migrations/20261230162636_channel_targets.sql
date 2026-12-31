@@ -315,41 +315,27 @@ CREATE TABLE channels (
 
 CREATE INDEX channels_destination ON channels(target_session_id);
 
-CREATE VIEW channel_platforms AS
-SELECT 'telegram' AS platform UNION ALL SELECT 'feishu' UNION ALL SELECT 'wechat';
+-- Public account identifiers. The Telegram token suffix never leaves settings.
+CREATE VIEW channel_accounts AS
+SELECT 'telegram' AS platform, bot_id AS address, substr(token,1,instr(token,':')-1) AS account_id FROM telegram_settings
+UNION ALL SELECT 'wechat',bot_id,wechat_bot_id FROM wechat_settings
+UNION ALL SELECT 'feishu',bot_id,app_id FROM feishu_settings;
 
 -- Allocate above the watermark even if the last Session was deleted.
 WITH configured AS (
-    SELECT bot_id FROM telegram_settings UNION SELECT bot_id FROM wechat_settings
-    UNION SELECT bot_id FROM feishu_settings UNION SELECT bot_id FROM telegram_managed_setups
+    SELECT address AS bot_id FROM channel_accounts UNION SELECT bot_id FROM telegram_managed_setups
 )
 INSERT INTO sessions(id,bot_id,channel_key,title,created_at)
 SELECT w.last_id + row_number() OVER (ORDER BY b.id), b.id, 'main', b.name, b.created_at
 FROM bots b JOIN configured c ON c.bot_id=b.id CROSS JOIN session_id_watermark w
 WHERE NOT EXISTS (SELECT 1 FROM sessions WHERE bot_id=b.id AND channel_key='main');
 
+-- Only actual accounts and pending registrations get a binding on upgrade.
 INSERT INTO channels(id, platform, address, target_session_id)
-SELECT platform || ':' || id, platform, bot_id, id FROM main_sessions CROSS JOIN channel_platforms
-WHERE project_id IS NULL;
-
--- The initial Session number is a non-reusable allocation key. It is never
--- used to resolve the target. An address retained by another Channel wins.
--- +goose StatementBegin
-CREATE TRIGGER allocate_channels AFTER INSERT ON sessions WHEN NEW.channel_key='main'
-BEGIN
-    INSERT INTO channels(id, platform, address, target_session_id)
-    SELECT p.platform || ':' || NEW.id, p.platform,
-        CASE WHEN EXISTS (SELECT 1 FROM channels c WHERE c.platform=p.platform AND c.address=NEW.bot_id)
-             THEN 'channel.' || NEW.id ELSE NEW.bot_id END, NEW.id
-    FROM channel_platforms p;
-END;
--- +goose StatementEnd
-
--- Public account identifiers. The Telegram token suffix never leaves settings.
-CREATE VIEW channel_accounts AS
-SELECT 'telegram' AS platform, bot_id AS address, substr(token,1,instr(token,':')-1) AS account_id FROM telegram_settings
-UNION ALL SELECT 'wechat',bot_id,wechat_bot_id FROM wechat_settings
-UNION ALL SELECT 'feishu',bot_id,app_id FROM feishu_settings;
+SELECT m.id || '.' || lower(hex(randomblob(16))), a.platform, a.address, m.id
+FROM (SELECT platform,address FROM channel_accounts
+      UNION SELECT 'telegram',bot_id FROM telegram_managed_setups) a
+JOIN main_sessions m ON m.bot_id=a.address AND m.project_id IS NULL;
 
 CREATE VIEW channel_destinations AS
 SELECT c.*, m.bot_id, m.project_id, coalesce(p.name,b.name) AS name
@@ -661,7 +647,6 @@ INSERT INTO channel_rollback_guard SELECT EXISTS (
     SELECT 1 FROM channel_destinations WHERE project_id IS NOT NULL OR address<>bot_id
 );
 DROP TABLE channel_rollback_guard;
-DROP TRIGGER allocate_channels;
 DROP TRIGGER reject_late_command;
 DROP TRIGGER cancel_unpaired_channel_work;
 DROP TRIGGER automation_notification_target_update;
@@ -671,7 +656,6 @@ DROP VIEW bot_channel_addresses;
 DROP VIEW channel_destinations;
 DROP VIEW channel_accounts;
 DROP VIEW main_sessions;
-DROP VIEW channel_platforms;
 DROP TABLE channels;
 DROP TABLE channel_receipts;
 -- +goose StatementBegin

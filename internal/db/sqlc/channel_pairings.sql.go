@@ -41,22 +41,22 @@ func (q *Queries) ChannelPaired(ctx context.Context, arg ChannelPairedParams) (b
 
 const createSetupChannel = `-- name: CreateSetupChannel :one
 INSERT INTO channels(id,platform,address,target_session_id)
-SELECT CAST(?1 AS TEXT) || '.' || lower(hex(randomblob(16))), ?2,
-       'channel.' || lower(hex(randomblob(16))), m.id
-FROM main_sessions m WHERE m.id=?3 AND m.project_id IS NULL
+SELECT m.id || '.' || lower(hex(randomblob(16))), ?1,
+       CASE WHEN EXISTS (SELECT 1 FROM channels WHERE platform=?1 AND address=m.bot_id)
+            THEN 'channel.' || lower(hex(randomblob(16))) ELSE m.bot_id END, m.id
+FROM main_sessions m WHERE m.id=?2 AND m.project_id IS NULL
 RETURNING id, platform, address, target_session_id, version, changed_at
 `
 
 type CreateSetupChannelParams struct {
-	Setup    string `json:"setup"`
 	Platform string `json:"platform"`
 	MainID   int64  `json:"main_id"`
 }
 
-// The previous Channel was deleted with its last destination. Never reuse
-// its public ID, address, credentials or outstanding editor version.
+// The prefix identifies the setup page only. The random part prevents reuse
+// of a deleted Channel ID when the same page connects another account.
 func (q *Queries) CreateSetupChannel(ctx context.Context, arg CreateSetupChannelParams) (Channel, error) {
-	row := q.db.QueryRowContext(ctx, createSetupChannel, arg.Setup, arg.Platform, arg.MainID)
+	row := q.db.QueryRowContext(ctx, createSetupChannel, arg.Platform, arg.MainID)
 	var i Channel
 	err := row.Scan(
 		&i.ID,
@@ -165,11 +165,16 @@ func (q *Queries) GetLatestChannelIngress(ctx context.Context, arg GetLatestChan
 }
 
 const getSetupChannel = `-- name: GetSetupChannel :one
-SELECT id, platform, address, target_session_id, version, changed_at FROM channels WHERE id=?1 OR id GLOB ?1 || '.*' LIMIT 1
+SELECT id, platform, address, target_session_id, version, changed_at FROM channels WHERE platform=?1 AND id GLOB CAST(?2 AS INTEGER) || '.*'
 `
 
-func (q *Queries) GetSetupChannel(ctx context.Context, setup string) (Channel, error) {
-	row := q.db.QueryRowContext(ctx, getSetupChannel, setup)
+type GetSetupChannelParams struct {
+	Platform string `json:"platform"`
+	MainID   int64  `json:"main_id"`
+}
+
+func (q *Queries) GetSetupChannel(ctx context.Context, arg GetSetupChannelParams) (Channel, error) {
+	row := q.db.QueryRowContext(ctx, getSetupChannel, arg.Platform, arg.MainID)
 	var i Channel
 	err := row.Scan(
 		&i.ID,

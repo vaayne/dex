@@ -492,13 +492,13 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 				}
 			}
 			if channelInput {
+				if err := s.checkChannelInput(ctx, q, channelBotID, origin, m.ChannelContext); err != nil {
+					return 0, err
+				}
 				if err := m.ChannelContext.CheckBinding(ctx, q, channelBotID, origin); err != nil {
 					return 0, err
 				}
 				if err := s.checkChannelCommand(ctx, q, sourceKey, channelBotID, conv.ID); err != nil {
-					return 0, err
-				}
-				if err := s.checkChannelInput(ctx, q, channelBotID, origin, m.ChannelContext); err != nil {
 					return 0, err
 				}
 			}

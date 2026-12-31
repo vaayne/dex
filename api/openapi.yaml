@@ -1452,6 +1452,11 @@ paths:
       - $ref: "#/components/parameters/BotId"
     get:
       operationId: getChannels
+      parameters:
+        - name: platform
+          in: query
+          description: Open setup for this platform.
+          schema: { type: string, enum: [telegram, feishu, wechat] }
       responses:
         "200":
           description: Channel configuration and runtime status for this bot.

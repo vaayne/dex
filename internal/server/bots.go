@@ -88,12 +88,16 @@ func (h *handler) UpdateBot(ctx context.Context, req api.UpdateBotRequestObject)
 	return api.UpdateBot200JSONResponse(bot), nil
 }
 
-func (h *handler) GetChannels(ctx context.Context, _ api.GetChannelsRequestObject) (api.GetChannelsResponseObject, error) {
+func (h *handler) GetChannels(ctx context.Context, req api.GetChannelsRequestObject) (api.GetChannelsResponseObject, error) {
 	main, err := h.Sessions.Main(ctx, botID(ctx))
 	if err != nil {
 		return nil, err
 	}
-	channels, err := h.Pairing.Channels(ctx, main.ID)
+	var setup string
+	if req.Params.Platform != nil {
+		setup = string(*req.Params.Platform)
+	}
+	channels, err := h.Pairing.Channels(ctx, main.ID, setup)
 	if err != nil {
 		return nil, err
 	}

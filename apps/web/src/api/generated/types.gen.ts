@@ -5580,7 +5580,12 @@ export type GetChannelsData = {
     path: {
         botId: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Open setup for this platform.
+         */
+        platform?: 'telegram' | 'feishu' | 'wechat';
+    };
     url: '/api/bots/{botId}/channels';
 };
 

@@ -43,14 +43,15 @@ WHERE t.address=@address AND t.platform=@platform;
 SELECT * FROM channels WHERE id=?;
 
 -- name: GetSetupChannel :one
-SELECT * FROM channels WHERE id=@setup OR id GLOB @setup || '.*' LIMIT 1;
+SELECT * FROM channels WHERE platform=@platform AND id GLOB CAST(@main_id AS INTEGER) || '.*';
 
 -- name: CreateSetupChannel :one
--- The previous Channel was deleted with its last destination. Never reuse
--- its public ID, address, credentials or outstanding editor version.
+-- The prefix identifies the setup page only. The random part prevents reuse
+-- of a deleted Channel ID when the same page connects another account.
 INSERT INTO channels(id,platform,address,target_session_id)
-SELECT CAST(@setup AS TEXT) || '.' || lower(hex(randomblob(16))), @platform,
-       'channel.' || lower(hex(randomblob(16))), m.id
+SELECT m.id || '.' || lower(hex(randomblob(16))), @platform,
+       CASE WHEN EXISTS (SELECT 1 FROM channels WHERE platform=@platform AND address=m.bot_id)
+            THEN 'channel.' || lower(hex(randomblob(16))) ELSE m.bot_id END, m.id
 FROM main_sessions m WHERE m.id=@main_id AND m.project_id IS NULL
 RETURNING *;
 

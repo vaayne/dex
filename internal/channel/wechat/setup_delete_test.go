@@ -95,7 +95,7 @@ func TestUserCannotActivateWechatAccountClaimedDuringSave(t *testing.T) {
 	if err := q.CreateBotIfMissing(t.Context(), sqlc.CreateBotIfMissingParams{ID: other, Name: "Other"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := q.EnsureSession(t.Context(), sqlc.EnsureSessionParams{BotID: other, ChannelKey: "main"}); err != nil {
+	if err := dbtest.Channel(t.Context(), q, other, "wechat"); err != nil {
 		t.Fatal(err)
 	}
 	server := confirmingWechat(t)
@@ -155,7 +155,7 @@ func deleteRaceDB(t *testing.T) (*sqlc.Queries, *sql.DB, string) {
 	if err := q.CreateBotIfMissing(t.Context(), sqlc.CreateBotIfMissingParams{ID: id, Name: "Coder"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := q.EnsureSession(t.Context(), sqlc.EnsureSessionParams{BotID: id, ChannelKey: "main"}); err != nil {
+	if err := dbtest.Channel(t.Context(), q, id, "wechat"); err != nil {
 		t.Fatal(err)
 	}
 	writer := open()

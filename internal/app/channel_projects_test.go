@@ -7,7 +7,6 @@ import (
 
 	"github.com/vaayne/dex/internal/app"
 	"github.com/vaayne/dex/internal/bot"
-	"github.com/vaayne/dex/internal/dbtest"
 )
 
 func TestUserRoutesChannelToProjectMain(t *testing.T) {
@@ -34,22 +33,11 @@ func TestUserRoutesChannelToProjectMain(t *testing.T) {
 	}
 }
 
-func TestUserPairsFreshSlotsBeforeProjectInput(t *testing.T) {
+func TestUserPairsChannelsBeforeProjectInput(t *testing.T) {
 	// Given an installation with no Dex or Cherry channel credentials.
 	tg, fs, wx := newFakeTelegram(t), newFakeFeishu(t), newFakeWechat(t)
 	cfg := app.Config{DataDir: t.TempDir(), TelegramAPIURL: tg.srv.URL, FeishuAPIURL: fs.server.URL, WechatAPIURL: wx.srv.URL, WechatCDNURL: wx.srv.URL + "/c2c", WechatHTTPClient: wx.srv.Client(), Version: "test"}
 	d := startDexWith(t, cfg)
-	var host apiBot
-	d.must(t, "GET", "/api/bots/default", nil, &host)
-	host.Name = "Host"
-	d.must(t, "PUT", "/api/bots/default", host, nil)
-	for _, name := range []string{"Dex", "Cherry"} {
-		var old apiBot
-		d.must(t, "POST", "/api/bots", map[string]string{"name": name}, &old, 201)
-		if err := dbtest.DeleteBot(t.Context(), sessionDB(t, d), old.ID); err != nil {
-			t.Fatal(err)
-		}
-	}
 	d.setModel(t, "echo")
 	var a, b bot.Project
 	d.must(t, "POST", "/api/projects", map[string]string{"name": "Dex"}, &a, 201)
@@ -222,18 +210,15 @@ func TestUserBindsOnlyAuthorizedMainSessionIDs(t *testing.T) {
 		Main    int64             `json:"botMainSessionId"`
 		Targets map[string]string `json:"channelIds"`
 	}
-	// When the owner opens channel settings, all slots use the new Main.
+	// Reading the overview must not allocate empty Channels.
 	d.must(t, "GET", path, nil, &settings)
 	var main, chat sessionInfo
 	d.must(t, "GET", "/api/bots/"+host.ID+"/sessions/main", nil, &main)
 	d.must(t, "POST", "/api/bots/"+host.ID+"/sessions", nil, &chat, 201)
-	if settings.Main != main.ID || len(settings.Targets) != 3 {
+	if settings.Main != main.ID || len(settings.Targets) != 0 {
 		t.Fatalf("settings %+v, Main %d", settings, main.ID)
 	}
 	for _, platform := range []string{"telegram", "feishu", "wechat"} {
-		if settings.Targets[platform] == "" {
-			t.Fatal(settings)
-		}
 		// Then an ordinary chat cannot receive a Channel.
 		for _, id := range []int64{0, -1, chat.ID, 999999} {
 			switchChannel(t, d, path, platform, id, 400)
