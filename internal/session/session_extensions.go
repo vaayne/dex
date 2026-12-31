@@ -21,7 +21,7 @@ type Handlers struct {
 
 // Tools are the operations of the session tools. Send, Stop, and Compact act on the children of
 // the caller, whatever bot a child belongs to. New creates a child in the caller's bot or in another
-// bot. Read reads any session of any bot. List and Search read the sessions of one bot or of all bots.
+// bot. Read, List, and Search stay in the caller's Project across Bots.
 type Tools struct {
 	Update  func(context.Context, engine.TaskContext, UpdateArgs) (UpdateResult, error)
 	New     func(context.Context, engine.TaskContext, NewArgs) (Ref, error)
@@ -291,7 +291,7 @@ func updateTool(botID string, cli engine.CLITools, update func(context.Context, 
 func ReadExtension(botID string, cli engine.CLITools, handlers Handlers) *engine.Extension {
 	sessions := handlers.Sessions
 	return &engine.Extension{Name: "session-reading", Tools: []*durable.ToolRegistration{
-		engine.NewContextJSONTool("session_list", "List up to 20 sessions by recent activity. Check progress before answering. Children across Bots always appear. Scope all adds sessions of this Bot, a named Bot or all Bots.",
+		engine.NewContextJSONTool("session_list", "List up to 20 sessions by recent activity. Check progress before answering. Project Sessions list only their own Project. Children across Bots appear by default. Scope all adds sessions of this Bot, a named Bot or all Bots.",
 			engine.ObjectSchema([]string{}, map[string]any{
 				"scope": map[string]any{"type": "string", "enum": []string{"children", "all"}},
 				"bot":   map[string]any{"type": "string", "description": "A bot ID or name, or all. It selects the other sessions that scope all lists. Omit it for this bot."},
@@ -304,7 +304,7 @@ func ReadExtension(botID string, cli engine.CLITools, handlers Handlers) *engine
 					Sessions []Info `json:"sessions"`
 				}{Sessions: list}, err
 			}).CLINative(botID, cli, true),
-		engine.NewContextJSONTool("session_read", "Read the turns of any session of any bot: the input message and the final answer of each turn, newest first. For a running session, activity says whether live data is available. For an observed child, it lists safe tool names and first-observed times, without tool inputs or outputs. It does not return thinking, tool arguments, or tool output. Each text is cut at 4000 characters. Pass before (a turn ID from next) to read older turns. Use it to inspect a stalled child or read a cut result. Pass turn and offset to read the rest of one cut text; field is answer (the default) or input.",
+		engine.NewContextJSONTool("session_read", "Project Sessions can read only their own Project. Read turns across Bots: the input message and the final answer of each turn, newest first. For a running session, activity says whether live data is available. For an observed child, it lists safe tool names and first-observed times, without tool inputs or outputs. It does not return thinking, tool arguments, or tool output. Each text is cut at 4000 characters. Pass before (a turn ID from next) to read older turns. Use it to inspect a stalled child or read a cut result. Pass turn and offset to read the rest of one cut text; field is answer (the default) or input.",
 			engine.ObjectSchema([]string{"id"}, map[string]any{
 				"id":     map[string]any{"type": "string", "minLength": 1},
 				"before": map[string]any{"type": "string"},
@@ -315,7 +315,7 @@ func ReadExtension(botID string, cli engine.CLITools, handlers Handlers) *engine
 			}), sessions.Read != nil, func(ctx context.Context, source engine.TaskContext, args ReadArgs) (Page, error) {
 				return sessions.Read(ctx, source, args)
 			}).CLINative(botID, cli, true),
-		engine.NewContextJSONTool("session_search", "Search earlier user inputs and final answers. The default is this session, including turns before compaction. Each word must occur in the input or answer of a turn. ASCII case does not matter. The turn that calls this tool is excluded.",
+		engine.NewContextJSONTool("session_search", "Search earlier user inputs and final answers. Project Sessions search only their own Project. The default is this session, including turns before compaction. Each word must occur in the input or answer of a turn. ASCII case does not matter. The turn that calls this tool is excluded.",
 			engine.ObjectSchema([]string{"query"}, map[string]any{
 				"query":   map[string]any{"type": "string", "minLength": 1},
 				"bot":     map[string]any{"type": "string", "description": "A bot ID or name, or all. The default is this bot. To search other bots, also set session to all or a session ID."},

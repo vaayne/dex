@@ -453,8 +453,8 @@ func (s *Service) ToolSessionFork(ctx context.Context, r engine.TaskContext, a F
 	return s.ref(ctx, s.q, fork)
 }
 
-// readable returns a session that a tool may read: any session of any bot except a dream.
-func (s *Service) readable(ctx context.Context, id string) (sqlc.Session, error) {
+// readable checks Project membership before the caller can inspect activity or page through turns.
+func (s *Service) readable(ctx context.Context, projectID sql.NullString, id string) (sqlc.Session, error) {
 	n, err := strconv.ParseInt(id, 10, 64)
 	if err != nil {
 		return sqlc.Session{}, ErrNotFound
@@ -465,6 +465,9 @@ func (s *Service) readable(ctx context.Context, id string) (sqlc.Session, error)
 	}
 	if err != nil {
 		return c, err
+	}
+	if projectID.Valid && c.ProjectID != projectID {
+		return sqlc.Session{}, ErrNotFound
 	}
 	if dreaming, err := InDream(ctx, s.q, c); err != nil || dreaming {
 		return c, cmp.Or(err, ErrNotFound)
@@ -489,7 +492,11 @@ func (s *Service) ToolSessionList(ctx context.Context, r engine.TaskContext, a L
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.q.ListSessions(ctx, sqlc.ListSessionsParams{BotID: botID, AllBots: boolInt(all), AllSessions: boolInt(a.Scope == "all"), ParentID: sql.NullInt64{Int64: caller.ID, Valid: true}, MaxRows: listLimit})
+	rows, err := s.q.ListSessions(ctx, sqlc.ListSessionsParams{
+		ProjectID: caller.ProjectID, BotID: botID, AllBots: boolInt(all),
+		AllSessions: boolInt(a.Scope == "all"), ParentID: sql.NullInt64{Int64: caller.ID, Valid: true},
+		MaxRows: listLimit,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -527,7 +534,7 @@ func (s *Service) ToolSessionRead(ctx context.Context, r engine.TaskContext, a R
 	if err != nil {
 		return Page{}, err
 	}
-	conv, err := s.readable(ctx, a.ID)
+	conv, err := s.readable(ctx, caller.ProjectID, a.ID)
 	if err != nil {
 		return Page{}, err
 	}
@@ -690,7 +697,10 @@ func (s *Service) ToolSessionSearch(ctx context.Context, r engine.TaskContext, a
 	if err != nil {
 		return nil, err
 	}
-	params := sqlc.SearchTurnsParams{BotID: botID, AllBots: boolInt(all), ExcludedTurnID: r.SourceRequestID, MaxRows: int64(cmp.Or(a.Limit, 20))}
+	params := sqlc.SearchTurnsParams{
+		ProjectID: caller.ProjectID, BotID: botID, AllBots: boolInt(all),
+		ExcludedTurnID: r.SourceRequestID, MaxRows: int64(cmp.Or(a.Limit, 20)),
+	}
 	for i, slot := range []*string{&params.W1, &params.W2, &params.W3, &params.W4, &params.W5, &params.W6} {
 		if i < len(words) {
 			*slot = words[i]

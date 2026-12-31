@@ -24,7 +24,8 @@ SELECT
     CAST((SELECT count(*) FROM submissions s WHERE s.session_id = c.id AND s.status = 'pending') AS INTEGER) AS pending
 FROM sessions c
 JOIN bots a ON a.id = c.bot_id
-WHERE NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
+WHERE (c.project_id = sqlc.narg(project_id) OR sqlc.narg(project_id) IS NULL)
+    AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
     AND (c.parent_id = @parent_id OR (
         CAST(@all_sessions AS INTEGER) = 1
         AND (CAST(@all_bots AS INTEGER) = 1 OR c.bot_id = @bot_id)
@@ -65,7 +66,8 @@ SELECT s.id, s.session_id, c.bot_id, a.name AS bot_name, c.title, s.content, s.a
 FROM submissions s
 JOIN sessions c ON c.id = s.session_id
 JOIN bots a ON a.id = c.bot_id
-WHERE s.source IN ('user', 'parent', 'automation')
+WHERE (c.project_id = sqlc.narg(project_id) OR sqlc.narg(project_id) IS NULL)
+    AND s.source IN ('user', 'parent', 'automation')
     AND s.id <> @excluded_turn_id
     AND (CAST(@all_bots AS INTEGER) = 1 OR c.bot_id = @bot_id)
     AND (CAST(@session_id AS INTEGER) = 0 OR c.id = @session_id)
