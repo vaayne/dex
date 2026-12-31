@@ -169,7 +169,11 @@ type restHTTP struct{ http *http.Client }
 func (h restHTTP) Do(req *http.Request) (*http.Response, error) {
 	resp, err := h.http.Do(req) //nolint:gosec // SDK uses built-in domains (an override is test-only) and fixed paths with escaped parameters.
 	if err != nil {
-		return nil, transportFailure(req.Context())
+		failure := transportFailure(req.Context())
+		if channel.DialFailed(err) {
+			return nil, &channel.RetryError{Err: failure}
+		}
+		return nil, failure
 	}
 	data, err := readHTTP(resp, 4<<20, false)
 	if err != nil {
@@ -257,16 +261,35 @@ func pause(ctx context.Context, delay time.Duration) error {
 }
 
 // Send creates a message. deliveryID stays the same across retries.
-func (c *client) Send(ctx context.Context, receiver, kind, content, deliveryID string) (string, error) {
+func (c *client) Send(ctx context.Context, receiver, kind, content, deliveryID string, single bool) (string, error) {
+	attempted := false
 	resp, err := authorized(ctx, c, func(token string) (*larkim.CreateMessageResp, error) {
+		attempted = true
 		req := larkim.NewCreateMessageReqBuilder().ReceiveIdType("open_id").Body(&larkim.CreateMessageReqBody{
 			ReceiveId: new(receiver), MsgType: new(kind), Content: new(content), Uuid: new(deliveryID),
 		}).Build()
-		return rest(ctx, c, func(ctx context.Context) (*larkim.CreateMessageResp, error) {
+		create := func(ctx context.Context) (*larkim.CreateMessageResp, error) {
 			return c.im.Message.Create(ctx, req, larkcore.WithTenantAccessToken(token))
-		})
+		}
+		if !single {
+			return rest(ctx, c, create)
+		}
+		// The durable sender owns retries. Do not replay a create inside the SDK adapter.
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		result, err := create(ctx)
+		if failure, ok := errors.AsType[*retryError](err); ok {
+			if api, ok := errors.AsType[*apiError](failure.error); ok && api.Status < 500 && (api.Code < 500 || api.Code >= 600) {
+				return result, &channel.RetryError{After: channel.RetryAfter(failure.after), Err: failure.error}
+			}
+			return result, failure.error
+		}
+		return result, err
 	})
 	if err != nil {
+		if single && !attempted {
+			return "", &channel.RetryError{Err: err}
+		}
 		return "", err
 	}
 	if resp.Data == nil || resp.Data.MessageId == nil || *resp.Data.MessageId == "" {

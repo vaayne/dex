@@ -132,7 +132,7 @@ func (c *client) call(ctx context.Context, base, token, method, endpoint string,
 	if resp.StatusCode != http.StatusOK {
 		failure := &apiError{HTTPStatus: resp.StatusCode}
 		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
-			if after := channel.RetryAfter(resp.Header.Get("Retry-After")); after > 0 {
+			if after := channel.RetryAfter(resp.Header.Get("Retry-After")); after > 0 || resp.StatusCode == http.StatusTooManyRequests {
 				return &channel.RetryError{After: after, Err: failure}
 			}
 		}

@@ -56,7 +56,14 @@ UPDATE tasks SET project_id = coalesce(project_id, @project), assignee_bot_id = 
 WHERE assignee_bot_id = @source;
 
 -- name: TransferProjectAutomations :exec
-UPDATE automations SET project_id = @project WHERE bot_id = @source AND project_id IS NULL;
+-- Only a binding to a moved Session follows a different Bot into this new
+-- Project. Its executor and all unrelated schedules stay with that Bot.
+UPDATE automations SET project_id = @project
+WHERE automations.project_id IS NULL AND (automations.bot_id = @source OR
+    (session = 'session' AND EXISTS (
+        SELECT 1 FROM sessions s WHERE s.id = automations.target_session_id
+        AND s.bot_id = automations.bot_id AND s.project_id = @project
+    )));
 
 -- name: RetireConvertedIdentity :execrows
 DELETE FROM bots WHERE bots.id = @source AND bots.id NOT IN ('default', 'coordinator')

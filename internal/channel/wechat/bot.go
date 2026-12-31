@@ -59,6 +59,9 @@ func (b *Bot) report(state, reason string) {
 func (b *Bot) call(ctx context.Context, endpoint string, body map[string]any, result any, timeout time.Duration) error {
 	state, err := b.state(ctx)
 	if err != nil {
+		if endpoint == "sendmessage" {
+			return &channel.RetryError{Err: err}
+		}
 		return err
 	}
 	if state.PauseUntil > time.Now().UnixMilli() {
@@ -252,16 +255,19 @@ func (b *Bot) send(ctx context.Context, peer, clientID, text string) error {
 	}
 	state, err := b.state(ctx)
 	if err != nil {
-		return err
+		return &channel.RetryError{Err: err}
 	}
 	if state.ContextToken == "" {
-		return errors.New("WeChat reply waits for the owner's context token")
+		return &channel.RetryError{Err: errors.New("WeChat reply waits for the owner's context token")}
 	}
 	var result struct{}
 	err = b.call(ctx, "sendmessage", map[string]any{"msg": map[string]any{
 		"from_user_id": "", "to_user_id": b.cfg.Owner, "client_id": clientID, "message_type": 2, "message_state": 2,
 		"context_token": state.ContextToken, "item_list": []any{map[string]any{"type": 1, "text_item": map[string]string{"text": text}}},
 	}}, &result, 15*time.Second)
+	if errors.Is(err, ErrSessionExpired) {
+		return &channel.RetryError{Err: err}
+	}
 	if apiErr, ok := errors.AsType[*apiError](err); ok && (apiErr.InvalidUser || apiErr.HTTPStatus == 400 || apiErr.HTTPStatus == 403) {
 		return fmt.Errorf("%w: %w", channel.ErrPermanent, err)
 	}

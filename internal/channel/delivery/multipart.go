@@ -42,6 +42,7 @@ func renderedMessage(parts []channel.Part) (string, error) {
 }
 
 type partBatch struct {
+	claimed    bool
 	more       bool
 	sendErr    error
 	progressAt int64
@@ -88,13 +89,17 @@ func (m *Manager) sendBatch(ctx context.Context, name string, bot channel.Bot, r
 		if err != nil {
 			return partBatch{}, err
 		}
+		part.SingleAttempt = claimed != 0
 		receipt, sendErr := bot.Send(ctx, r.Peer, partDeliveryID(r.ID, batch.Next), part)
 		if sendErr != nil || name != "wechat" && receipt.MessageID == "" {
-			if claimed != 0 && ctx.Err() != nil && errors.Is(sendErr, ctx.Err()) {
+			_, safe := errors.AsType[*channel.RetryError](sendErr)
+			if part.SingleAttempt && !safe && !channel.DialFailed(sendErr) && !errors.Is(sendErr, channel.ErrPermanent) {
 				// The platform may already have applied this part. Never repeat an unknown effect.
-				return partBatch{}, m.q.FailOutboxMessage(context.WithoutCancel(ctx), sqlc.FailOutboxMessageParams{ID: r.ID, Reason: "Delivery outcome unknown"})
+				settle, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+				defer cancel()
+				return partBatch{}, m.q.FailOutboxMessage(settle, sqlc.FailOutboxMessageParams{ID: r.ID, Reason: "Delivery outcome unknown"})
 			}
-			return partBatch{sendErr: unconfirmed(sendErr), progressAt: batch.ProgressAt}, nil
+			return partBatch{claimed: part.SingleAttempt, sendErr: unconfirmed(sendErr), progressAt: batch.ProgressAt}, nil
 		}
 		if !multipart {
 			return partBatch{}, m.confirmDelivery(ctx, outboxMessage(*r), part, receipt)

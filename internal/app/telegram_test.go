@@ -194,6 +194,9 @@ func (f *fakeTelegram) serve(w http.ResponseWriter, r *http.Request) {
 		f.requests = append(f.requests, platformEvent{Method: method, Text: params.Text, RichHTML: params.Rich.HTML, MessageID: params.MessageID})
 		f.mu.Unlock()
 	}
+	if failure.Disconnect {
+		panic(http.ErrAbortHandler)
+	}
 	if failure.HTTPStatus != 0 {
 		http.Error(w, "outcome unknown", failure.HTTPStatus)
 		return

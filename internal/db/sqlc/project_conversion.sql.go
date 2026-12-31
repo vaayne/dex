@@ -586,7 +586,12 @@ func (q *Queries) TransferExecutionProfile(ctx context.Context, source string) (
 }
 
 const transferProjectAutomations = `-- name: TransferProjectAutomations :exec
-UPDATE automations SET project_id = ?1 WHERE bot_id = ?2 AND project_id IS NULL
+UPDATE automations SET project_id = ?1
+WHERE automations.project_id IS NULL AND (automations.bot_id = ?2 OR
+    (session = 'session' AND EXISTS (
+        SELECT 1 FROM sessions s WHERE s.id = automations.target_session_id
+        AND s.bot_id = automations.bot_id AND s.project_id = ?1
+    )))
 `
 
 type TransferProjectAutomationsParams struct {
@@ -594,6 +599,8 @@ type TransferProjectAutomationsParams struct {
 	Source  string         `json:"source"`
 }
 
+// Only a binding to a moved Session follows a different Bot into this new
+// Project. Its executor and all unrelated schedules stay with that Bot.
 func (q *Queries) TransferProjectAutomations(ctx context.Context, arg TransferProjectAutomationsParams) error {
 	_, err := q.db.ExecContext(ctx, transferProjectAutomations, arg.Project, arg.Source)
 	return err

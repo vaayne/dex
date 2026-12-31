@@ -16,11 +16,13 @@ type RichMessage struct {
 // Part is one frozen platform payload. Text holds WeChat text or the Feishu
 // plain-text fallback. Card holds a frozen Feishu card.
 type Part struct {
-	Rich    *RichMessage `json:"rich,omitempty"`
-	Buttons []Button     `json:"buttons,omitempty"`
-	Text    string       `json:"text,omitempty"`
-	Card    string       `json:"card,omitempty"`
-	File    *File        `json:"file,omitempty"`
+	// SingleAttempt disables transport replay when the sender owns a durable claim.
+	SingleAttempt bool         `json:"-"`
+	Rich          *RichMessage `json:"rich,omitempty"`
+	Buttons       []Button     `json:"buttons,omitempty"`
+	Text          string       `json:"text,omitempty"`
+	Card          string       `json:"card,omitempty"`
+	File          *File        `json:"file,omitempty"`
 }
 
 // File identifies a temporary outbox snapshot, not an artifact entry.
@@ -46,7 +48,8 @@ type RemoteMessage struct {
 	Kind string `json:"kind,omitempty"`
 }
 
-// RetryError reports the platform's retry deadline relative to the current time.
+// RetryError means the adapter has evidence that another attempt is safe.
+// After is zero for a pre-send failure or a rejection without a deadline.
 type RetryError struct {
 	After time.Duration
 	Err   error

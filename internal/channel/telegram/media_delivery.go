@@ -36,7 +36,7 @@ func (b *Bot) Send(ctx context.Context, peer, _ string, part channel.Part) (chan
 		receipt.MessageID = id
 	}
 	if api, ok := errors.AsType[*apiError](err); ok {
-		if api.Code == 429 && api.RetryAfter > 0 {
+		if api.Code == http.StatusTooManyRequests {
 			return receipt, &channel.RetryError{After: time.Duration(api.RetryAfter) * time.Second, Err: err}
 		}
 		if (api.Code == 400 || api.Code == 403) && !errors.Is(err, channel.ErrPermanent) {
@@ -81,6 +81,9 @@ func (b *Bot) sendFile(ctx context.Context, peer string, file *channel.File) (st
 		}
 		if err := b.request(ctx, method, &body, form.FormDataContentType(), &result); err != nil {
 			return "", err
+		}
+		if result.ID <= 0 {
+			return "", errors.New("telegram media send returned no message ID")
 		}
 		return strconv.FormatInt(result.ID, 10), nil
 	}

@@ -407,6 +407,26 @@ func TestUserConvertsPairedChannels(t *testing.T) {
 		n := count(t, conn, "SELECT count(*) FROM outbox_messages WHERE session_id=? AND kind='reply' AND status='sent'", p.MainSessionID)
 		return n == 3, n
 	})
+	// Even the SDK must not repeat a create after the platform drops the response.
+	fs.mu.Lock()
+	fs.dropReplyOnce = "fs-unknown"
+	fs.mu.Unlock()
+	fs.text(t, "fs-unknown", "owner", "p2p", "fs-unknown")
+	eventually(t, "Feishu delivery outcome", func() (bool, any) {
+		n := count(t, conn, "SELECT count(*) FROM outbox_messages WHERE session_id=? AND kind='reply' AND status IN ('failed','sent')", p.MainSessionID)
+		return n == 4, n
+	})
+	fs.mu.Lock()
+	attempts := 0
+	for _, send := range fs.sends {
+		if strings.Contains(send.Content, "fs-unknown") {
+			attempts++
+		}
+	}
+	fs.mu.Unlock()
+	if attempts != 1 || count(t, conn, "SELECT count(*) FROM outbox_messages WHERE session_id=? AND kind='reply' AND status='failed'", p.MainSessionID) != 1 {
+		t.Fatalf("unconfirmed Feishu attempts: %d", attempts)
+	}
 	// Switching away invalidates old delivery receipts. A duplicate update
 	// must not become an input on the next Main.
 	main := d.mainSession(t)
@@ -420,7 +440,7 @@ func TestUserConvertsPairedChannels(t *testing.T) {
 	if n := count(t, conn, "SELECT count(*) FROM submissions WHERE session_id=? AND source='user'", main); n != 1 {
 		t.Fatalf("misdirected input: %d", n)
 	}
-	if n := count(t, conn, "SELECT count(*) FROM submissions WHERE session_id=? AND source='user'", p.MainSessionID); n != 3 {
+	if n := count(t, conn, "SELECT count(*) FROM submissions WHERE session_id=? AND source='user'", p.MainSessionID); n != 4 {
 		t.Fatalf("converted inputs: %d", n)
 	}
 }
@@ -499,5 +519,141 @@ func TestUserConversionLimitsHotProjectGrants(t *testing.T) {
 	}
 	if readNotes(t, logDir) != before {
 		t.Fatal("revoked MCP server was called")
+	}
+}
+
+func convertSource(t *testing.T, d *dex, source string) bot.ConversionPreview {
+	t.Helper()
+	var p bot.ConversionPreview
+	d.must(t, "GET", "/api/bots/"+source+"/conversion", nil, &p)
+	path := "/api/project-conversions/" + uuid.NewV7().String()
+	var receipt api.ConversionReceipt
+	d.must(t, "POST", path, map[string]string{"sourceId": source, "digest": p.Digest}, &receipt, 202)
+	eventually(t, "conversion complete", func() (bool, any) {
+		d.must(t, "GET", path, nil, &receipt)
+		return receipt.Phase == "complete", receipt.Phase
+	})
+	return p
+}
+
+func spawnSource(t *testing.T, s *bots) botSession {
+	t.Helper()
+	var a apiBot
+	s.d.must(t, "POST", "/api/bots", map[string]string{"name": "Lab", "provider": "faux", "modelId": "spawn"}, &a, 201)
+	var main sessionListItem
+	s.d.must(t, "GET", "/api/bots/"+a.ID+"/sessions/main", nil, &main)
+	return botSession{bots: s, bot: a.ID, id: main.ID}
+}
+
+func TestUserConvertedDescendantAutomation(t *testing.T) {
+	t.Parallel()
+	// Given a second Bot's routine bound to a child of the source Main.
+	s := startBots(t)
+	parent := spawnSource(t, s)
+	child := parent.newChild(map[string]any{"bot": "Coder", "title": "Worker", "message": "hello", "provider": "faux", "modelId": "echo"}).conversation(t)
+	waitResults(t, s.conn, parent.id, 1)
+	base := "/api/bots/" + s.b.ID + "/automations"
+	var routine api.Automation
+	s.d.must(t, "POST", base, boundRoutine(child, "bound check"), &routine, 201)
+	run := func() {
+		t.Helper()
+		var r api.AutomationRun
+		s.d.must(t, "POST", base+"/"+routine.ID+"/run", nil, &r, 202)
+		if r.SessionID != child || s.conversation(child).bot != s.b.ID {
+			t.Fatalf("redirected bound run %+v", r)
+		}
+		if state := waitSettled(t, s.conn, r.ID); !strings.Contains(state, "echo: bound check") {
+			t.Fatalf("bound result %s", state)
+		}
+		waitQuiet(t, s.conn)
+	}
+	run()
+	// When the Owner converts the parent, the binding follows the child.
+	convertSource(t, s.d, parent.bot)
+	run()
+	// Then a restart retains the binding and the original executor.
+	s.d.stop()
+	s.d = startDex(t, s.dir, "")
+	run()
+}
+
+func TestUserConvertedChildModels(t *testing.T) {
+	t.Parallel()
+	// Given a spawn Bot and an echo Coordinator.
+	s := startBots(t)
+	parent := spawnSource(t, s)
+	convertSource(t, s.d, parent.bot)
+	parent.bot = "coordinator"
+	// When the converted Main starts children, only same-identity children inherit its defaults.
+	for i, tc := range []struct {
+		name, bot, model string
+		args             map[string]any
+	}{
+		{"inherit", "coordinator", "spawn", map[string]any{}},
+		{"explicit", "coordinator", "shout", map[string]any{"provider": "faux", "modelId": "shout"}},
+		{"cross", s.b.ID, "section", map[string]any{"bot": "Coder"}},
+	} {
+		tc.args["title"] = tc.name
+		tc.args["message"] = "hello"
+		child := parent.newChild(tc.args).conversation(t)
+		waitResults(t, s.conn, parent.id, i+1)
+		if got := s.conversation(child); got.bot != tc.bot || got.model != tc.model {
+			t.Errorf("%s child got %s/%s want %s/%s", tc.name, got.bot, got.model, tc.bot, tc.model)
+		}
+	}
+}
+
+func TestUserConvertedTelegramUnknownDelivery(t *testing.T) {
+	t.Parallel()
+	for name, failure := range map[string]platformFailure{"lost": {Disconnect: true}, "empty": {ShortResult: true}, "gateway": {HTTPStatus: 502}, "invalid": {HTTPStatus: 200}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			// Given a converted Main with an active Telegram destination.
+			tg := newFakeTelegram(t)
+			cfg := app.Config{DataDir: t.TempDir(), TelegramAPIURL: tg.srv.URL, Version: "test"}
+			d := startDexWith(t, cfg)
+			d.setModel(t, "echo")
+			source := d.createCoder(t)
+			path := d.channel(t, source.ID, "telegram")
+			d.must(t, "PUT", path+"/telegram", map[string]any{"token": fakeToken, "allowedUsers": []int64{42}}, nil)
+			p := convertSource(t, d, source.ID)
+			tg.message(1, 42, 42, "route")
+			waitTaskChannelText(t, tg, "echo: route")
+			conn := controlWriteDB(t, cfg.DataDir)
+			eventually(t, "route confirmed", func() (bool, any) {
+				n := count(t, conn, "SELECT count(*) FROM outbox_messages WHERE kind='reply' AND status='sent'")
+				return n == 1, n
+			})
+			// When Telegram receives part two without confirming it, the first receipt remains durable.
+			tg.mu.Lock()
+			tg.failures["sendRichMessage"] = []platformFailure{{}, failure}
+			tg.mu.Unlock()
+			enqueueChannelNotice(t, conn, p.MainSessionID, "telegram:42", "ambiguous", strings.Repeat("x", 34000))
+			var status string
+			eventually(t, "delivery decision", func() (bool, any) {
+				var attempts, confirmed int
+				err := conn.QueryRowContext(t.Context(), "SELECT status,attempts,json_array_length(remote_ids) FROM outbox_messages WHERE id='ambiguous'").Scan(&status, &attempts, &confirmed)
+				return err == nil && confirmed == 1 && (attempts > 0 || status == "failed"), fmt.Sprint(status, attempts, confirmed, err)
+			})
+			if status != "failed" {
+				t.Fatalf("unknown second part scheduled for retry: %s", status)
+			}
+			d.stop()
+			// Then restart and a later successful reply must not send either part again.
+			startDexWith(t, cfg)
+			tg.message(2, 42, 42, "barrier")
+			waitTaskChannelText(t, tg, "echo: barrier")
+			tg.mu.Lock()
+			defer tg.mu.Unlock()
+			n := 0
+			for _, req := range tg.requests {
+				if req.Method == "sendRichMessage" && strings.Contains(req.RichHTML, "xxxxxxxx") {
+					n++
+				}
+			}
+			if n != 2 {
+				t.Fatalf("multipart attempts %d", n)
+			}
+		})
 	}
 }
