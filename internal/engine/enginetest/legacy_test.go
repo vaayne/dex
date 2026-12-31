@@ -207,6 +207,9 @@ s.id,s.execution_id,'','Yes','question','/answer question 0',? from sessions s w
 					fixture.run(`insert into document_revisions values(?,?,'base',1,json_object('kind','nested','taskId',?))`, task+1, seq, task)
 					other := fixture.num("select id from tasks where kind='pi.generation' limit 1")
 					switch stage {
+					case "nested":
+						// PiG v0.7 stored the nested receipt without a discriminator.
+						fixture.run("update document_revisions set content=json_remove(content,'$.kind') where document_id=?", task+1)
 					case "task-receipt":
 						fixture.run("update document_revisions set content=json_object('kind','task','taskId',?) where document_id=?", other, task+1)
 					case "nested-key":
@@ -334,7 +337,7 @@ where t.id='answer' and t.channel_context->>'channelId'=c.id and t.channel_conte
 and t.channel_context->>'bindingVersion'=c.version and s.bot_id='Dex' and t.execution_id=s.execution_id and t.execution_id<>2)`)
 			}
 			if stage == "nested" {
-				c.require(`exists(select 1 from exec_document_revisions r join exec_documents d on d.id=r.document_id join exec_tasks t on t.id=r.content->>'taskId' where d.kind='pi.tool.nested-call' and t.record->>'owner'=d.owner_id and r.content->>'$.result.taskId'=t.id and r.content->>'$.result.structuredOutput.taskId'=? and d.owner_id<>?1)`, payloadID)
+				c.require(`exists(select 1 from exec_document_revisions r join exec_documents d on d.id=r.document_id join exec_tasks t on t.id=r.content->>'taskId' where d.kind='pi.tool.nested-call' and r.content->>'kind'='nested' and t.record->>'owner'=d.owner_id and r.content->>'$.result.taskId'=t.id and r.content->>'$.result.structuredOutput.taskId'=? and d.owner_id<>?1)`, payloadID)
 			}
 			if stage == "task-receipt" {
 				c.require(`exists(select 1 from exec_document_revisions r join exec_documents d on d.id=r.document_id join exec_tasks t on t.id=r.content->>'taskId' join exec_tasks p on p.id=d.owner_id where d.kind='pi.tool.nested-call' and r.content->>'kind'='task' and t.kind='pi.generation' and t.conversation_id=p.conversation_id)`)
