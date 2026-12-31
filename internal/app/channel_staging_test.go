@@ -27,6 +27,9 @@ func TestUserStagedSourceDoesNotExposeAnotherBotsUpload(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if _, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: "owner", ChannelKey: "main"}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{BotID: "owner", Token: "123:fixture", AllowedUsers: "42"}); err != nil {
 		t.Fatal(err)
 	}

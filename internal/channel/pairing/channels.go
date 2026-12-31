@@ -3,9 +3,11 @@ package pairing
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"log/slog"
 	"maps"
+	"strconv"
 	"sync"
 
 	"github.com/vaayne/dex/internal/channel/feishu"
@@ -33,79 +35,104 @@ func New(q *sqlc.Queries, mu *sync.Mutex, tg *telegram.SetupService, fs *feishu.
 // Channels holds the public settings and runtime state for one bot.
 type Channels struct {
 	BotMainSessionID int64             `json:"botMainSessionId"`
-	TargetSessionIDs map[string]int64  `json:"targetSessionIds"`
+	ChannelIDs       map[string]string `json:"channelIds"`
 	Feishu           feishu.Feishu     `json:"feishu"`
 	Telegram         telegram.Telegram `json:"telegram"`
 	Wechat           wechat.Wechat     `json:"wechat"`
 }
 
-func (s *Service) Channels(ctx context.Context, botID string, mainID int64) (Channels, error) {
-	tg, err := s.telegram.View(ctx, botID)
-	if err != nil {
-		return Channels{}, err
-	}
-	wx, err := s.wechat.View(ctx, botID)
-	if err != nil {
-		return Channels{}, err
-	}
-	fs, err := s.feishu.View(ctx, botID)
-	if err != nil {
-		return Channels{}, err
-	}
-	targets, err := s.q.ListChannelTargets(ctx, botID)
-	if err != nil {
-		return Channels{}, err
-	}
-	ids := map[string]int64{}
-	for _, t := range targets {
-		ids[t.Platform] = t.TargetSessionID
-	}
-	return Channels{BotMainSessionID: mainID, TargetSessionIDs: ids, Telegram: tg, Wechat: wx, Feishu: fs}, nil
-}
-
-func (s *Service) SetChannelTarget(ctx context.Context, owner, platform string, id int64) error {
+func (s *Service) SetupChannel(ctx context.Context, mainID int64, platform string) (sqlc.Channel, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	switch platform {
-	case "telegram", "wechat", "feishu":
-	default:
+	key := platform + ":" + strconv.FormatInt(mainID, 10)
+	c, err := s.q.GetSetupChannel(ctx, key)
+	if !errors.Is(err, sql.ErrNoRows) {
+		return c, err
+	}
+	return s.q.CreateSetupChannel(ctx, sqlc.CreateSetupChannelParams{Setup: key, Platform: platform, MainID: mainID})
+}
+
+func (s *Service) Channels(ctx context.Context, mainID int64) (Channels, error) {
+	ids := map[string]string{}
+	addresses := map[string]string{}
+	for _, platform := range []string{"telegram", "feishu", "wechat"} {
+		c, err := s.SetupChannel(ctx, mainID, platform)
+		if err != nil {
+			return Channels{}, err
+		}
+		ids[platform], addresses[platform] = c.ID, c.Address
+	}
+	tg, err := s.telegram.View(ctx, addresses["telegram"])
+	if err != nil {
+		return Channels{}, err
+	}
+	wx, err := s.wechat.View(ctx, addresses["wechat"])
+	if err != nil {
+		return Channels{}, err
+	}
+	fs, err := s.feishu.View(ctx, addresses["feishu"])
+	return Channels{BotMainSessionID: mainID, ChannelIDs: ids, Telegram: tg, Wechat: wx, Feishu: fs}, err
+}
+
+func (s *Service) List(ctx context.Context) ([]sqlc.ListChannelsRow, error) {
+	return s.q.ListChannels(ctx)
+}
+
+var ErrChannelConflict = errors.New("channel changed; refresh the destination")
+
+func (s *Service) SetChannelTarget(ctx context.Context, channelID string, version, id int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, err := s.q.GetChannel(ctx, channelID)
+	if errors.Is(err, sql.ErrNoRows) {
 		return db.ErrChannelTarget
 	}
-	previous, err := db.ChannelTarget(ctx, s.q, owner, platform)
-	inactive := errors.Is(err, db.ErrChannelTarget)
-	if err != nil && !inactive {
+	if err != nil {
 		return err
 	}
-	if !inactive && previous.TargetSessionID == id {
-		return nil
+	if c.Version != version {
+		return ErrChannelConflict
 	}
-	changed, err := s.q.SetChannelTarget(ctx, sqlc.SetChannelTargetParams{OwnerBotID: owner, Platform: platform, TargetSessionID: id})
+	if c.TargetSessionID == id {
+		_, err = db.ChannelTarget(ctx, s.q, c.Address, c.Platform)
+		return err
+	}
+	old, err := s.q.GetSession(ctx, c.TargetSessionID)
+	if err != nil {
+		return err
+	}
+	changed, err := s.q.SetChannelTarget(ctx, sqlc.SetChannelTargetParams{ID: c.ID, Version: version, TargetSessionID: id})
 	if err != nil {
 		return err
 	}
 	if changed == 0 {
 		return db.ErrChannelTarget
 	}
-	maps.DeleteFunc(s.channelApprovals, func(_ string, a channelApproval) bool { return a.BotID == owner })
-	switch platform {
+	maps.DeleteFunc(s.channelApprovals, func(_ string, p channelApproval) bool {
+		return (p.address == c.Address && p.target == c.Platform) || (p.address == "" && p.BotID == old.BotID && !old.ProjectID.Valid)
+	})
+	switch c.Platform {
 	case "feishu":
-		s.feishu.CancelRegistrationLocked(owner)
+		s.feishu.CancelRegistrationLocked(c.Address)
 	case "wechat":
-		s.wechat.CancelLoginLocked(owner)
-	}
-	if inactive {
-		return s.startLocked(ctx, owner, platform)
+		s.wechat.CancelLoginLocked(c.Address)
 	}
 	return nil
 }
 
-// Start keeps the settings UI available when one Project Main has become invalid.
-func (s *Service) Start(ctx context.Context, owner string) error {
+func (s *Service) Start(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, platform := range []string{"telegram", "feishu", "wechat"} {
-		if err := s.startLocked(ctx, owner, platform); errors.Is(err, db.ErrChannelTarget) {
-			slog.WarnContext(ctx, "channel disabled until its destination is changed", "bot", owner, "platform", platform)
+	channels, err := s.q.ListChannels(ctx)
+	if err != nil {
+		return err
+	}
+	for _, c := range channels {
+		if c.AccountID == "" {
+			continue
+		}
+		if err := s.startLocked(ctx, c.Address, c.Platform); errors.Is(err, db.ErrChannelTarget) {
+			slog.WarnContext(ctx, "channel disabled until its destination is changed", "channel", c.ID)
 		} else if err != nil {
 			return err
 		}

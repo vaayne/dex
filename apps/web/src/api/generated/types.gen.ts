@@ -1935,10 +1935,19 @@ export type SshConfigDiscovery = {
     identityFiles: Array<string>;
 };
 
+export type ChannelBinding = {
+    id: string;
+    platform: 'telegram' | 'feishu' | 'wechat';
+    version: number;
+    targetSessionId: number;
+    accountId: string;
+    address: string;
+};
+
 export type Channels = {
     botMainSessionId: number;
-    targetSessionIds: {
-        [key: string]: number;
+    channelIds: {
+        [key: string]: string;
     };
     telegram: Telegram;
     wechat: Wechat;
@@ -5593,16 +5602,42 @@ export type GetChannelsResponses = {
 
 export type GetChannelsResponse = GetChannelsResponses[keyof GetChannelsResponses];
 
+export type ListChannelsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/channels';
+};
+
+export type ListChannelsErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type ListChannelsError = ListChannelsErrors[keyof ListChannelsErrors];
+
+export type ListChannelsResponses = {
+    /**
+     * Channel destinations for Bot and Project settings.
+     */
+    200: Array<ChannelBinding>;
+};
+
+export type ListChannelsResponse = ListChannelsResponses[keyof ListChannelsResponses];
+
 export type SetChannelTargetData = {
     body: {
-        platform: 'telegram' | 'feishu' | 'wechat';
-        targetSessionId: number;
+        channelId: string;
+        expectedVersion: number;
+        botId?: string;
+        projectId?: string;
+        targetSessionId?: number;
     };
-    path: {
-        botId: string;
-    };
+    path?: never;
     query?: never;
-    url: '/api/bots/{botId}/channels';
+    url: '/api/channels';
 };
 
 export type SetChannelTargetErrors = {

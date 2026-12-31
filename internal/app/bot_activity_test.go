@@ -24,6 +24,7 @@ func TestUserReadsAllBotActivityInOneList(t *testing.T) {
 	d := startTelegram(t, f, t.TempDir(), 42)
 	var b apiBot
 	d.must(t, http.MethodPost, "/api/bots", map[string]string{"name": "B", "provider": "faux", "modelId": "echo", "thinkingLevel": "off"}, &b, http.StatusCreated)
+	mainID := d.mainSession(t)
 	d.must(t, http.MethodPost, "/api/maintenance", nil, nil)
 	conn, err := sql.Open("sqlite", "file:"+filepath.Join(d.dataDir(t), "control.sqlite")+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
 	if err != nil {
@@ -35,9 +36,11 @@ func TestUserReadsAllBotActivityInOneList(t *testing.T) {
 		// A child session belongs to its parent via parent_id.
 		var parent any
 		if strings.HasPrefix(key, "chat:task-") {
-			parent = 100
+			parent = mainID
 		}
-		if _, err := conn.ExecContext(t.Context(), "INSERT INTO sessions (id,bot_id,channel_key,parent_id,created_at) VALUES (?1,'default',?2,?3,1)", id, key, parent); err != nil {
+		if key == "main" {
+			id = mainID
+		} else if _, err := conn.ExecContext(t.Context(), "INSERT INTO sessions (id,bot_id,channel_key,parent_id,created_at) VALUES (?1,'default',?2,?3,1)", id, key, parent); err != nil {
 			t.Fatal(err)
 		}
 		source := db.SourceUser
@@ -66,7 +69,7 @@ func TestUserReadsAllBotActivityInOneList(t *testing.T) {
 	}
 	// A finished child session that holds a pending user message is active again.
 	for _, stmt := range []string{
-		"INSERT INTO sessions (id,bot_id,channel_key,parent_id,created_at) VALUES (300,'default','chat:continued',100,1)",
+		fmt.Sprintf("INSERT INTO sessions (id,bot_id,channel_key,parent_id,created_at) VALUES (300,'default','chat:continued',%d,1)", mainID),
 		"INSERT INTO submissions (id,session_id,content,status,created_at,source) VALUES ('300',300,'goal','done',1,'user')",
 		"INSERT INTO submissions (id,session_id,content,status,created_at,source) VALUES ('continuation',300,'reply','pending',2,'user')",
 	} {

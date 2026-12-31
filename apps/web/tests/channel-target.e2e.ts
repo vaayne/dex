@@ -1,7 +1,13 @@
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import { createClient } from "../src/api/generated/client";
-import { createBot, createProject, getChannels, setTelegram } from "../src/api/generated/sdk.gen";
+import {
+  createBot,
+  createProject,
+  getChannels,
+  listChannels,
+  setTelegram,
+} from "../src/api/generated/sdk.gen";
 
 for (const platform of ["telegram", "feishu", "wechat"]) {
   test(
@@ -20,7 +26,9 @@ for (const platform of ["telegram", "feishu", "wechat"]) {
       const destination = async () => {
         const { data } = await getChannels({ client, path: { botId: "default" }, throwOnError: true });
 
-        return String(data.targetSessionIds[platform]);
+        const list = await listChannels({ client, throwOnError: true });
+
+        return String(list.data.find((c) => c.id === data.channelIds[platform])?.targetSessionId);
       };
 
       const main = String(
@@ -94,7 +102,7 @@ for (const setup of ["telegram", "feishu", "feishu-qr", "wechat"]) {
 
       let reject = true;
 
-      await browser.route(`${origin}/api/bots/${bot.id}/channels`, (route) => {
+      await browser.route(`${origin}/api/channels`, (route) => {
         if (route.request.method !== "PUT" || !reject) return route.continue();
 
         reject = false;
@@ -182,3 +190,45 @@ for (const setup of ["telegram", "feishu", "feishu-qr", "wechat"]) {
     }
   });
 }
+
+test("Project and Bot settings edit one channel", async ({ app, browser, screen }) => {
+  await app.open("/");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Relay", provider: "faux", modelId: "echo" },
+    throwOnError: true,
+  });
+
+  const { data: project } = await createProject({
+    client,
+    body: { name: "Relay project" },
+    throwOnError: true,
+  });
+
+  await setTelegram({
+    client,
+    path: { botId: bot.id },
+    body: { token: "459:relayFixture", allowedUsers: [42] },
+    throwOnError: true,
+  });
+
+  const { data: setup } = await getChannels({ client, path: { botId: bot.id }, throwOnError: true });
+
+  await app.open(`/b/coordinator/s/${project.mainSessionId}`);
+  await screen.getByRole("button", "Channels").click();
+
+  const picker = screen.getByRole("combobox", "Telegram · 459");
+
+  await picker.selectOption({ value: String(project.mainSessionId) });
+  await expect(picker).toHaveValue(String(project.mainSessionId));
+  await app.screenshot("project-channels");
+  await app.open(`/b/${bot.id}/channels/telegram`);
+
+  const destination = screen.getByRole("combobox", "Send messages to");
+
+  await expect(destination).toHaveValue(String(project.mainSessionId));
+  await destination.selectOption({ value: String(setup.botMainSessionId) });
+  await expect(destination).toHaveValue(String(setup.botMainSessionId));
+});

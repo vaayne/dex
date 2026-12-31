@@ -87,7 +87,7 @@ func TestUserUpgradesMainChannelsAndPairsTelegram(t *testing.T) {
 				`SELECT bot_id || '|' || token || '|' || allowed_users FROM telegram_settings`:                                                        "default|7:upgrade|",
 				`SELECT token || '|' || base_url || '|' || wechat_bot_id || '|' || owner FROM wechat_settings`:                                        "wx-token|https://example.com|wx-bot|wx-owner",
 				`SELECT cursor || '|' || context_token || '|' || context_message_id || '|' || pause_until FROM wechat_runtime`:                        "cursor|context|18446744073709551615|123",
-				`SELECT bot_id || '|' || channel_key FROM sessions`:                                                                                   "default|peer/saved",
+				`SELECT bot_id || '|' || channel_key FROM sessions WHERE channel_key='peer/saved'`:                                                    "default|peer/saved",
 				`SELECT content || '|' || status || '|' || answer FROM submissions`:                                                                   "hi|done|answer",
 				`SELECT source_key || '|' || peer || '|' || channel_key || '|' || command || '|' || answer || '|' || completed FROM channel_commands`: "command|wechat:wx-owner|peer/saved|/help|help|1",
 			}

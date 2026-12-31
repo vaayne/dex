@@ -26,12 +26,14 @@ func TestUserKeepsLegacyPairingWhenSelectingProjectAfterUpgrade(t *testing.T) {
 	if _, err := provider.UpTo(ctx, 20261230150000); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.ExecContext(ctx, `INSERT INTO bots(id,name,model_provider,model_id,created_at) VALUES('host','Host','','',1),('coordinator','Coordinator','','',1);
+	if _, err := conn.ExecContext(ctx, `INSERT INTO bots(id,name,model_provider,model_id,created_at) VALUES('host','Host','','',1),('late','Late','','',1),('coordinator','Coordinator','','',1);
+ INSERT INTO feishu_settings(bot_id,app_id,app_secret,brand,owner_id) VALUES('late','app','test','feishu','owner');
  INSERT INTO telegram_settings(bot_id,token,allowed_users) VALUES('host','123:fixture','42');
  BEGIN;
  INSERT INTO sessions(id,bot_id,channel_key,project_id,created_at) VALUES(1,'coordinator','project:a','a',1);
  INSERT INTO projects(id,name,main_session_id,creation_hash,created_at,updated_at) VALUES('a','Atlas',1,x'00',1,1);
  INSERT INTO sessions(id,bot_id,channel_key,created_at) VALUES(2,'host','main',1);
+ UPDATE session_id_watermark SET last_id=90;
  COMMIT;`); err != nil {
 		t.Fatal(err)
 	}
@@ -40,10 +42,13 @@ func TestUserKeepsLegacyPairingWhenSelectingProjectAfterUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := sqlc.New(conn)
+	if target, err := db.ChannelTarget(ctx, q, "late", "feishu"); err != nil || target.TargetSessionID != 91 || target.Version != 0 {
+		t.Fatal(target, err)
+	}
 	if target, err := db.ChannelTarget(ctx, q, "host", "telegram"); err != nil || target.TargetSessionID != 2 || target.Version != 0 {
 		t.Fatal(target, err)
 	}
-	if n, err := q.SetChannelTarget(ctx, sqlc.SetChannelTargetParams{OwnerBotID: "host", Platform: "telegram", TargetSessionID: 1}); err != nil || n != 1 {
+	if n, err := q.SetChannelTarget(ctx, sqlc.SetChannelTargetParams{ID: "telegram:2", TargetSessionID: 1}); err != nil || n != 1 {
 		t.Fatal(err)
 	}
 	// Then the same account has access only to the project.
@@ -51,16 +56,16 @@ func TestUserKeepsLegacyPairingWhenSelectingProjectAfterUpgrade(t *testing.T) {
 		t.Fatal(target, err)
 	}
 	for scope, want := range map[int64]int{3: 0, 1: 1, 2: 0} {
-		rows, err := q.ScopedChannelAddresses(ctx, sqlc.ScopedChannelAddressesParams{BotID: "host", MainID: scope, Destination: "telegram:42"})
+		rows, err := q.ScopedChannelAddresses(ctx, sqlc.ScopedChannelAddressesParams{MainID: scope, Destination: "telegram:42"})
 		if err != nil || len(rows) != want {
 			t.Fatal(scope, rows, err)
 		}
 	}
 	// A referenced session can exist and still fail the Project Main contract.
 	if _, err := conn.ExecContext(ctx, `BEGIN;
- INSERT INTO sessions(id,bot_id,channel_key,project_id,created_at) VALUES(3,'coordinator','session:child','b',1);
- INSERT INTO projects(id,name,main_session_id,creation_hash,created_at,updated_at) VALUES('b','Boreal',3,x'01',1,1);
- INSERT OR REPLACE INTO channel_targets VALUES('host','feishu',3,1,1);
+ INSERT INTO sessions(id,bot_id,channel_key,project_id,created_at) VALUES(92,'coordinator','session:child','b',1);
+ INSERT INTO projects(id,name,main_session_id,creation_hash,created_at,updated_at) VALUES('b','Boreal',92,x'01',1,1);
+ UPDATE channels SET target_session_id=92 WHERE address='host' AND platform='feishu';
  COMMIT;`); err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +112,7 @@ VALUES('old',?1||':123:2',?1||':42','main','/help',1);`, platform); err != nil {
 	if _, err := provider.Up(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.ExecContext(ctx, `DELETE FROM channel_commands; DELETE FROM submissions; DELETE FROM channel_targets; DELETE FROM sessions; DELETE FROM bots WHERE id='old';`); err != nil {
+	if _, err := conn.ExecContext(ctx, `DELETE FROM channel_commands; DELETE FROM submissions; DELETE FROM channels; DELETE FROM sessions; DELETE FROM bots WHERE id='old';`); err != nil {
 		t.Fatal(err)
 	}
 	// Then re-pairing cannot claim old sources. Fresh IDs and other accounts still work.

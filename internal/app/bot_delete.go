@@ -36,7 +36,7 @@ func reconcileBotDeletion(ctx context.Context, dataDir string, q *sqlc.Queries, 
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	id := d.BotID
-	pairing.StopChannels(id)
+	pairing.StopChannels(d.Channels)
 	if cancelMCP != nil {
 		cancelMCP(id)
 	}

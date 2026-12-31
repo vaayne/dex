@@ -27,19 +27,9 @@ func init() {
 
 var ErrChannelTarget = errors.New("invalid settings: channel target unavailable")
 
-// A slot can be absent only before the first Bot Main is created.
 func ChannelTarget(ctx context.Context, q *sqlc.Queries, owner, platform string) (sqlc.GetChannelTargetRow, error) {
-	t, err := q.GetChannelTarget(ctx, sqlc.GetChannelTargetParams{OwnerBotID: owner, Platform: platform})
-	if errors.Is(err, sql.ErrNoRows) {
-		_, err = q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{BotID: owner, ChannelKey: "main"})
-		if errors.Is(err, sql.ErrNoRows) {
-			return t, nil
-		}
-		if err == nil {
-			return t, ErrChannelTarget
-		}
-	}
-	if err == nil && t.Valid == 0 {
+	t, err := q.GetChannelTarget(ctx, sqlc.GetChannelTargetParams{Address: owner, Platform: platform})
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && t.Valid == 0) {
 		return t, ErrChannelTarget
 	}
 	return t, err

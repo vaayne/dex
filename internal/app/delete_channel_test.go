@@ -50,7 +50,7 @@ func TestUserBotDeletionInvalidatesInflightWechatLogin(t *testing.T) {
 					MainSessionID int64 `json:"mainSessionId"`
 				}
 				d.must(t, "POST", "/api/projects", map[string]string{"name": "Atlas"}, &project, 201)
-				d.must(t, "PUT", "/api/bots/"+bot.ID+"/channels", map[string]any{"platform": platform, "targetSessionId": project.MainSessionID}, nil, 204)
+				switchChannel(t, d, "/api/bots/"+bot.ID+"/channels", platform, project.MainSessionID, 204)
 			} else if mode == "approval" {
 				deleteCoder(t, d)
 			} else if err := dbtest.DeleteBot(t.Context(), sessionDB(t, d), bot.ID); err != nil {
@@ -145,7 +145,7 @@ func TestUserBotDeletionInvalidatesInflightFeishuRegistration(t *testing.T) {
 					MainSessionID int64 `json:"mainSessionId"`
 				}
 				d.must(t, "POST", "/api/projects", map[string]string{"name": "Atlas"}, &project, 201)
-				d.must(t, "PUT", "/api/bots/"+bot.ID+"/channels", map[string]any{"platform": platform, "targetSessionId": project.MainSessionID}, nil, 204)
+				switchChannel(t, d, "/api/bots/"+bot.ID+"/channels", platform, project.MainSessionID, 204)
 			} else if mode == "approval" {
 				deleteCoder(t, d)
 			} else if err := dbtest.DeleteBot(t.Context(), sessionDB(t, d), bot.ID); err != nil {

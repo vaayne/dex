@@ -16,6 +16,9 @@ func testTelegramAPI() (string, func()) {
 	mux.HandleFunc("POST /bot457:channelFixture/getMe", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"ok":true,"result":{"id":457,"username":"DexChannelBot","is_bot":true}}`))
 	})
+	mux.HandleFunc("POST /bot459:relayFixture/getMe", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"ok":true,"result":{"id":459,"username":"DexRelayBot","is_bot":true}}`))
+	})
 	mux.HandleFunc("POST /bot458:pairingFixture/getMe", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"ok":true,"result":{"id":458,"username":"DexPairingBot","is_bot":true}}`))
 	})
@@ -38,6 +41,7 @@ func testTelegramAPI() (string, func()) {
 	mux.HandleFunc("POST /bot456:browserFixture/getUpdates", emptyUpdates)
 	mux.HandleFunc("POST /bot457:channelFixture/getUpdates", emptyUpdates)
 	mux.HandleFunc("POST /bot458:pairingFixture/getUpdates", emptyUpdates)
+	mux.HandleFunc("POST /bot459:relayFixture/getUpdates", emptyUpdates)
 	server := httptest.NewServer(mux)
 	return server.URL, server.Close
 }

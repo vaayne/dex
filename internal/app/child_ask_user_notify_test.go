@@ -357,7 +357,7 @@ func returnToBotMain(t *testing.T, d *dex) {
 	}
 	d.must(t, "POST", "/api/projects", map[string]string{"name": "Atlas"}, &p, 201)
 	for _, id := range []int64{p.MainSessionID, d.mainSession(t)} {
-		d.must(t, "PUT", "/api/bots/default/channels", map[string]any{"platform": "telegram", "targetSessionId": id}, nil, 204)
+		switchChannel(t, d, "/api/bots/default/channels", "telegram", id, 204)
 	}
 }
 
@@ -386,7 +386,7 @@ func TestUserCannotAnswerOldChildAfterReturningToBotMain(t *testing.T) {
 	f.message(1, 42, 42, spawnAskChild(t, "", "Old child", "Old question?", "Accept", "Reject"))
 	msg := telegramNextContaining(t, f, "Old question?")
 	child := awaitChildByTitle(t, conn, d.mainSession(t), "Old child")
-	d.must(t, "PUT", "/api/bots/default/channels", map[string]any{"platform": "telegram", "targetSessionId": child}, nil, 400)
+	switchChannel(t, d, "/api/bots/default/channels", "telegram", child, 400)
 	q := d.awaitQuestion(t, child, "open")
 	button := f.button(t, msg.ID, "Accept")
 	returnToBotMain(t, d)

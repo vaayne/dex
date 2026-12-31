@@ -1,16 +1,15 @@
+import { ChannelPicker, ChannelDestination, useChannelDestinations } from "../components/channel-destination";
 import type { Channels as Settings, TelegramOptions } from "../api/generated/types.gen";
 import { useBotId } from "../lib/bot-scope";
 import { useId, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 
 import {
   createTelegramPairingMutation,
   deleteTelegramMutation,
   getChannelsOptions,
-  listProjectsOptions,
-  setChannelTargetMutation,
   getNotificationTargetsOptions,
   setPrimaryNotificationTargetMutation,
   setTelegramMutation,
@@ -78,6 +77,9 @@ function ChannelsSection({ settings }: { settings: Settings }) {
     <div id="channels" className="pb-5">
       <Section title="Channels" caption="Choose a Main for each private channel.">
         <Panel>
+          <div className="flex justify-end px-3 py-1">
+            <ChannelPicker mainId={current.botMainSessionId} name="Bot" />
+          </div>
           <div className="divide-y divide-border">
             <ChannelRow channel="telegram" text="Allowed users only" state={current.telegram.status.state} />
             <ChannelRow channel="wechat" text="Paired owner only" state={current.wechat.status.state} />
@@ -120,74 +122,29 @@ export function BotChannelsSection() {
 
 export function ChannelPage({ channel }: { channel: ChannelId }) {
   const botId = useBotId();
-  const client = useQueryClient();
   const saved = useQuery({ ...getChannelsOptions({ path: { botId } }), refetchInterval: 3000 });
   const data = saved.data;
-  const projects = useQuery(listProjectsOptions());
-  const byName = Map.groupBy(projects.data?.projects ?? [], (project) => project.name);
-
-  const target = useMutation({
-    ...setChannelTargetMutation(),
-    onSuccess: (_, { path, body }) => {
-      // The switch has committed even if the next settings read fails.
-      const { queryKey } = getChannelsOptions({ path });
-
-      client.setQueryData(queryKey, (current) =>
-        current
-          ? {
-              ...current,
-              targetSessionIds: { ...current.targetSessionIds, [body.platform]: body.targetSessionId },
-            }
-          : current,
-      );
-
-      return client.invalidateQueries({ queryKey });
-    },
-  });
-
-  const selected = data?.targetSessionIds[channel];
+  const { channels, target } = useChannelDestinations();
+  const binding = channels.data?.find((c) => c.id === data?.channelIds[channel]);
+  const selected = binding?.version;
 
   return (
     <FramedPage titleInBotBreadcrumb title={channelInfo[channel].name}>
       {data && (
-        <Section title="Destination">
+        <Section
+          title="Destination"
+          caption="Switching keeps the pairing and cancels pending deliveries, unused codes and unfinished setup."
+        >
           <Panel>
             <div className="p-4">
-              <Field
-                label="Send messages to"
-                hint="Switching cancels pending deliveries and unfinished pairing. Unused links and codes expire. Saved credentials and existing pairings stay with this Bot."
-              >
-                {({ id, describedBy }) => (
-                  <Select
-                    id={id}
-                    aria-describedby={describedBy}
-                    value={selected}
-                    disabled={target.isPending}
-                    onChange={(event) =>
-                      target.mutate({
-                        path: { botId },
-                        body: { platform: channel, targetSessionId: Number(event.target.value) },
-                      })
-                    }
-                  >
-                    <option value={data.botMainSessionId}>Bot Main</option>
-                    {selected !== data.botMainSessionId &&
-                      !projects.data?.projects.some((p) => p.mainSessionId === selected) && (
-                        <option disabled value={selected}>
-                          Project unavailable
-                        </option>
-                      )}
-                    {projects.data?.projects.map((p) => (
-                      <option key={p.mainSessionId} value={p.mainSessionId}>
-                        {p.name} · Project Main
-                        {byName.get(p.name)?.length === 1 ? "" : ` #${p.mainSessionId}`}
-                      </option>
-                    ))}
-                  </Select>
-                )}
-              </Field>
+              {binding ? (
+                <ChannelDestination binding={binding} target={target} home={data.botMainSessionId} />
+              ) : channels.error ? (
+                <Failure error={channels.error} />
+              ) : (
+                <Loading />
+              )}
               {target.isError && <Failure title="Could not switch destination" error={target.error} />}
-              {projects.isError && <Failure title="Could not load projects" error={projects.error} />}
             </div>
           </Panel>
         </Section>

@@ -46,8 +46,9 @@ from all live views. Its Bot routes return `404`. Shared Artifact links are an
 exception: they use the former Bot ID as a lookup key.
 
 A pending `bot_deletions` receipt retains only the information necessary to
-finish reclaiming resources. The app stops channels, invalidates MCP OAuth
-attempts and closes native execution before
+finish reclaiming resources. The app stops only the Channels still bound to the deleted Bot Main.
+Transferred Channels keep their pairing and webhook addresses. The app
+invalidates MCP OAuth attempts and closes native execution before
 removing private files, memory, and attributable legacy Vault files. On any
 failure, startup and a periodic job retry. The Bot never opens again while
 cleanup is pending. Memory removal commits the current change and does not
@@ -148,7 +149,7 @@ its value. An empty string clears it. `bot_list` shows only the first line of
 The web UI edits all settings.
 [`settings.Service`](../../internal/settings/settings.go) owns providers, model
 checks, and the access token. [`bot.Service`](../../internal/bot/bot.go)
-owns bot settings, activity, and channel configuration. `session.Service` saves
+owns Bot settings and activity. `session.Service` saves
 session settings with an injected validator. Each platform adapter owns its
 channel settings. Settings passes provider credentials directly to the engine
 catalog. Application settings and MCP declarations stay in `control.sqlite`.

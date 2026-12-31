@@ -199,7 +199,7 @@ func (p *Policy) cleanupSpeechInputs(ctx context.Context, store *upload.Store) e
 				return err
 			}
 			for _, file := range msg.Attachments {
-				if err := store.Remove(file.ID); err != nil && !errors.Is(err, upload.ErrNotFound) {
+				if err := store.ForBot(msg.ChannelContext.UploadBot).Remove(file.ID); err != nil && !errors.Is(err, upload.ErrNotFound) {
 					return fmt.Errorf("release speech upload: %w", err)
 				}
 			}

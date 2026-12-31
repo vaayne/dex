@@ -279,14 +279,14 @@ func (s *Service) QuestionAnswerableFromChannel(ctx context.Context, q *sqlc.Que
 	case conv.ProjectID.Valid:
 		return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
 	case conv.ChannelKey == MainKey:
-		if conv.BotID != botID || row.BotID != botID {
+		if conv.ID != binding.TargetSessionID || row.BotID != binding.TargetBot {
 			return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
 		}
 		if identity.BindingVersion == 0 {
 			return row, conv, nil
 		}
 	default:
-		inTree, err := InBotTree(ctx, q, botID, row.SessionID)
+		inTree, err := InBotTree(ctx, q, binding.TargetBot, row.SessionID)
 		if err != nil {
 			return sqlc.Question{}, sqlc.Session{}, err
 		}
@@ -303,6 +303,9 @@ func (s *Service) QuestionAnswerableFromChannel(ctx context.Context, q *sqlc.Que
 	}
 	if sourceSub.SessionID != conv.ID || (conv.ProjectID.Valid && sourceSub.Source != db.SourceUser) {
 		return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
+	}
+	if conv.ChannelKey == MainKey && sourceSub.Source == db.SourceUser && sourceSub.Origin == "web" && sourceSub.CreatedAt > binding.ChangedAt {
+		return row, conv, nil
 	}
 	route, err := s.resolveChannelRoute(ctx, q, conv, sourceSub)
 	if err != nil {

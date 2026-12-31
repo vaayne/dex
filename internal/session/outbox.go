@@ -357,13 +357,13 @@ func (s *Service) resolveChannelRoute(ctx context.Context, q *sqlc.Queries, conv
 	if err := json.Unmarshal([]byte(cur.ChannelContext), &rootChCtx); err != nil {
 		return channelRouteTarget{}, err
 	}
-	if err := s.checkChannelInput(ctx, q, rootConv.BotID, cur.Origin, rootChCtx); errors.Is(err, ErrChannelUnauthorized) {
+	if err := s.checkChannelInput(ctx, q, cmp.Or(rootChCtx.OwnerID, rootConv.BotID), cur.Origin, rootChCtx); errors.Is(err, ErrChannelUnauthorized) {
 		return channelRouteTarget{}, nil
 	} else if err != nil {
 		return channelRouteTarget{}, err
 	}
 	return channelRouteTarget{
-		botID:          rootConv.BotID,
+		botID:          cmp.Or(rootChCtx.OwnerID, rootConv.BotID),
 		peer:           cur.Origin,
 		channelContext: cur.ChannelContext,
 		questionID:     qRow.ID,
@@ -486,7 +486,9 @@ func (s *Service) notificationRoute(ctx context.Context, q *sqlc.Queries, conv s
 				return "", ChannelContext{}, errLatestChannelUnauthorized
 			}
 			owner := cmp.Or(input.OwnerID, conv.BotID)
-			if err := input.CheckBinding(ctx, q, owner, latest.Peer); err != nil {
+			if err := input.CheckBinding(ctx, q, owner, latest.Peer); errors.Is(err, ErrChannelUnauthorized) {
+				return "", ChannelContext{}, errLatestChannelUnauthorized
+			} else if err != nil {
 				return "", ChannelContext{}, err
 			}
 			if err := s.checkChannelInput(ctx, q, owner, latest.Peer, input); errors.Is(err, ErrChannelUnauthorized) {
@@ -500,7 +502,7 @@ func (s *Service) notificationRoute(ctx context.Context, q *sqlc.Queries, conv s
 			return "", ChannelContext{}, err
 		}
 	}
-	targets, err := q.ScopedChannelAddresses(ctx, sqlc.ScopedChannelAddressesParams{BotID: conv.BotID, MainID: main, Destination: channel})
+	targets, err := q.ScopedChannelAddresses(ctx, sqlc.ScopedChannelAddressesParams{MainID: main, Destination: channel})
 	if err != nil {
 		return "", ChannelContext{}, err
 	}
@@ -513,7 +515,7 @@ func (s *Service) notificationRoute(ctx context.Context, q *sqlc.Queries, conv s
 	case 1:
 		target := targets[0]
 		input := ChannelContext{AccountID: target.AccountID, TargetID: main, BindingVersion: target.Version}
-		if target.Version != 0 {
+		if target.Version != 0 || target.OwnerID != conv.BotID {
 			input.OwnerID = target.OwnerID
 		}
 		return target.Peer, input, nil
@@ -631,22 +633,14 @@ func queueAutomationOutbox(ctx context.Context, q *sqlc.Queries, runID string, c
 	if !failure {
 		topicKey = "automation:" + run.AutomationID
 	}
-	platform, _, _ := strings.Cut(info.Peer, ":")
-	target, err := db.ChannelTarget(ctx, q, info.BotID, platform)
-	if errors.Is(err, db.ErrChannelTarget) || target.IsProject != 0 {
-		return q.SetAutomationRunNotificationNote(ctx, sqlc.SetAutomationRunNotificationNoteParams{ID: runID, NotificationNote: "not delivered: target outside bot scope"})
-	}
-	if err != nil {
-		return err
-	}
-	chCtx, err := json.Marshal(ChannelContext{AccountID: info.AccountID, BindingVersion: target.Version, TargetID: target.TargetSessionID})
+	chCtx, err := json.Marshal(ChannelContext{OwnerID: info.Address, AccountID: info.AccountID, BindingVersion: info.Version, TargetID: info.TargetSessionID})
 	if err != nil {
 		return err
 	}
 	_, err = notify.EnqueueInTx(ctx, q, notify.Message{
 		ID:                 "automation:" + runID,
 		EventID:            "remind:" + runID,
-		BotID:              info.BotID,
+		BotID:              info.Address,
 		SessionID:          convID,
 		SourceSubmissionID: source,
 		Kind:               "automation",

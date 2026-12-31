@@ -188,12 +188,12 @@ func (s *SetupService) Set(ctx context.Context, botID string, appID, secret, bra
 func (s *SetupService) replaceLocked(ctx context.Context, botID string, saved *Config, cfg Config, pairing string) error {
 	s.onChange(botID, nil)
 	if err := s.save(ctx, botID, cfg, pairing); err != nil {
-		if saved != nil && db.CanStartChannel(ctx, s.q, botID) {
+		if saved != nil && db.CanStartChannel(ctx, s.q, botID, "feishu") {
 			s.onChange(botID, saved)
 		}
 		return err
 	}
-	if db.CanStartChannel(ctx, s.q, botID) {
+	if db.CanStartChannel(ctx, s.q, botID, "feishu") {
 		s.onChange(botID, &cfg)
 	}
 	return nil
@@ -207,10 +207,7 @@ func (s *SetupService) save(ctx context.Context, botID string, cfg Config, pairi
 			reactions.Int64 = 1
 		}
 	}
-	return db.WriteActiveChannel(ctx, s.db, botID, func(q *sqlc.Queries) error {
-		if _, err := db.ChannelTarget(ctx, q, botID, "feishu"); err != nil {
-			return err
-		}
+	return db.WriteActiveChannel(ctx, s.db, botID, "feishu", func(q *sqlc.Queries) error {
 		owner, err := q.FeishuCredentialOwner(ctx, cfg.AppID)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
@@ -233,10 +230,7 @@ func (s *SetupService) Pair(ctx context.Context, botID, owner, code string) (boo
 		return false, nil
 	}
 	var rows int64
-	err := db.WriteActiveChannel(ctx, s.db, botID, func(q *sqlc.Queries) error {
-		if _, err := db.ChannelTarget(ctx, q, botID, "feishu"); err != nil {
-			return err
-		}
+	err := db.WriteActiveChannel(ctx, s.db, botID, "feishu", func(q *sqlc.Queries) error {
 		var err error
 		rows, err = q.PairFeishuOwner(ctx, sqlc.PairFeishuOwnerParams{BotID: botID, OwnerID: owner, PairingCode: code, PairingExpiresAt: time.Now().UnixMilli()})
 		return err
@@ -273,10 +267,10 @@ func (s *SetupService) DisconnectLocked(ctx context.Context, botID string) error
 		return err
 	}
 	s.onChange(botID, nil)
-	if err := db.WriteActiveChannel(ctx, s.db, botID, func(q *sqlc.Queries) error {
+	if err := db.WriteActiveChannel(ctx, s.db, botID, "feishu", func(q *sqlc.Queries) error {
 		return q.DeleteFeishuSettings(ctx, botID)
 	}); err != nil {
-		if saved != nil && db.CanStartChannel(ctx, s.q, botID) {
+		if saved != nil && db.CanStartChannel(ctx, s.q, botID, "feishu") {
 			s.onChange(botID, saved)
 		}
 		return err
@@ -307,7 +301,7 @@ func (s *SetupService) PrepareStartLocked(ctx context.Context, botID string) (fu
 		return nil, err
 	}
 	return func(startCtx context.Context) {
-		if cfg == nil || db.CanStartChannel(startCtx, s.q, botID) {
+		if cfg == nil || db.CanStartChannel(startCtx, s.q, botID, "feishu") {
 			s.onChange(botID, cfg)
 		}
 	}, nil
@@ -331,7 +325,7 @@ func (s *SetupService) Begin(ctx context.Context, botID, brand string) (Setup, e
 	if s.sessions[botID] != session {
 		return Setup{}, fmt.Errorf("%w: registration was replaced or canceled", ErrInvalid)
 	}
-	if err := db.RequireBotExists(ctx, s.q, botID); err != nil {
+	if _, err := db.ChannelTarget(ctx, s.q, botID, "feishu"); err != nil {
 		return Setup{}, err
 	}
 	now := time.Now()
@@ -366,7 +360,7 @@ func (s *SetupService) Poll(ctx context.Context, botID, id string) (Setup, error
 	if err != nil {
 		return Setup{}, err
 	}
-	if err := db.RequireBotExists(ctx, s.q, botID); err != nil {
+	if _, err := db.ChannelTarget(ctx, s.q, botID, "feishu"); err != nil {
 		return Setup{}, err
 	}
 	if data.Error != "" {

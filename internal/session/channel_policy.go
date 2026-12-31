@@ -93,10 +93,13 @@ func (a ChannelContext) CheckBinding(ctx context.Context, q *sqlc.Queries, owner
 func (a ChannelContext) Binding(ctx context.Context, q *sqlc.Queries, owner, peer string) (sqlc.GetChannelTargetRow, error) {
 	platform, _, _ := strings.Cut(peer, ":")
 	target, err := db.ChannelTarget(ctx, q, owner, platform)
+	if errors.Is(err, db.ErrChannelTarget) {
+		return target, ErrChannelUnauthorized
+	}
 	if err != nil {
 		return target, err
 	}
-	// Legacy receipts and inputs before lazy Main creation have no target ID.
+	// Legacy receipts have no target ID.
 	legacy := a.TargetID == 0 && target.Version == 0
 	if (a.OwnerID != "" && a.OwnerID != owner) || a.BindingVersion != target.Version || (!legacy && a.TargetID != target.TargetSessionID) {
 		return target, ErrChannelUnauthorized
@@ -111,11 +114,8 @@ func (s *Service) ChannelCommandTarget(ctx context.Context, owner, peer string, 
 	if err != nil {
 		return Session{}, err
 	}
-	if binding.TargetSessionID == 0 {
-		return s.Main(ctx, owner)
-	}
 	row, err := s.q.GetSession(ctx, binding.TargetSessionID)
-	return Session{ID: row.ID, ChannelKey: row.ChannelKey, ExecutionID: row.ExecutionID.Int64}, err
+	return Session{ID: row.ID, BotID: row.BotID, ChannelKey: row.ChannelKey, ExecutionID: row.ExecutionID.Int64}, err
 }
 
 // A quoted answer belongs to the child that asked. Its binding stays on Bot Main.
@@ -131,7 +131,7 @@ func (a ChannelContext) checkSession(ctx context.Context, q *sqlc.Queries, id in
 	if err != nil {
 		return err
 	}
-	if root.ID != a.TargetID || root.ChannelKey != MainKey || root.BotID != a.OwnerID {
+	if root.ID != a.TargetID || root.ChannelKey != MainKey {
 		return ErrChannelUnauthorized
 	}
 	return nil

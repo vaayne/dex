@@ -30,6 +30,7 @@ type ChannelApproval struct {
 
 type channelApproval struct {
 	ChannelApproval
+	address     string
 	caller      string
 	session     int64
 	operation   string
@@ -70,15 +71,19 @@ func (s *Service) channelToolRead(ctx context.Context, id, view string) (any, er
 		}
 		return targets, nil
 	}
-	tgState, tgPaired, err := s.telegram.State(ctx, id)
+	addresses, err := s.botAddresses(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	tgState, tgPaired, err := s.telegram.State(ctx, addresses["telegram"])
 	if err != nil {
 		return nil, errors.New("cannot read channel settings")
 	}
-	fsState, fsPaired, err := s.feishu.State(ctx, id)
+	fsState, fsPaired, err := s.feishu.State(ctx, addresses["feishu"])
 	if err != nil {
 		return nil, errors.New("cannot read channel settings")
 	}
-	wxState, wxPaired, err := s.wechat.State(ctx, id)
+	wxState, wxPaired, err := s.wechat.State(ctx, addresses["wechat"])
 	if err != nil {
 		return nil, errors.New("cannot read channel settings")
 	}
@@ -87,6 +92,26 @@ func (s *Service) channelToolRead(ctx context.Context, id, view string) (any, er
 	}
 	// Provider runtime errors can contain upstream response text. Return states only.
 	return map[string]string{"telegram": tgState, "feishu": fsState, "wechat": wxState}, nil
+}
+
+// Bot tools can only select a platform. Do not guess if multiple accounts share it.
+func (s *Service) botAddresses(ctx context.Context, id string) (map[string]string, error) {
+	rows, err := s.q.ListBotChannels(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, row := range rows {
+		if row.Configured == 0 {
+			continue
+		}
+		if _, ok := out[row.Platform]; ok {
+			out[row.Platform] = ""
+		} else {
+			out[row.Platform] = row.Address
+		}
+	}
+	return out, nil
 }
 
 func (s *Service) requestChannelChange(ctx context.Context, caller string, session int64, id, op, target string) (_ any, err error) {
@@ -115,7 +140,12 @@ func (s *Service) requestChannelChange(ctx context.Context, caller string, sessi
 		if op == "revoke_pairing" && target != "telegram" && target != "feishu" {
 			return nil, errors.New("only Telegram and Feishu support revoking pairing; disconnect WeChat instead")
 		}
-		p.fingerprint, err = s.channelFingerprintLocked(ctx, id, target)
+		addresses, err := s.botAddresses(ctx, id)
+		if err != nil || addresses[target] == "" {
+			return nil, ErrChannelApproval
+		}
+		p.address = addresses[target]
+		p.fingerprint, err = s.channelFingerprintLocked(ctx, p.address, target)
 		if err != nil {
 			return nil, ErrChannelApproval
 		}
@@ -207,7 +237,11 @@ func (s *Service) ConfirmChannelChange(ctx context.Context, id string) (err erro
 		return ErrChannelApproval
 	}
 	if p.operation == "disconnect" || p.operation == "revoke_pairing" {
-		fingerprint, err := s.channelFingerprintLocked(ctx, p.BotID, p.target)
+		addresses, err := s.botAddresses(ctx, p.BotID)
+		if err != nil || addresses[p.target] != p.address {
+			return ErrChannelApproval
+		}
+		fingerprint, err := s.channelFingerprintLocked(ctx, p.address, p.target)
 		if err != nil || fingerprint != p.fingerprint {
 			return ErrChannelApproval
 		}
@@ -225,18 +259,18 @@ func (s *Service) applyChannelChangeLocked(ctx context.Context, p channelApprova
 	case "disconnect":
 		switch p.target {
 		case "telegram":
-			return s.telegram.DisconnectLocked(ctx, p.BotID)
+			return s.telegram.DisconnectLocked(ctx, p.address)
 		case "feishu":
-			return s.feishu.DisconnectLocked(ctx, p.BotID)
+			return s.feishu.DisconnectLocked(ctx, p.address)
 		case "wechat":
-			return s.wechat.DisconnectLocked(ctx, p.BotID)
+			return s.wechat.DisconnectLocked(ctx, p.address)
 		}
 	case "revoke_pairing":
 		switch p.target {
 		case "telegram":
-			return s.telegram.RevokePairingLocked(ctx, p.BotID)
+			return s.telegram.RevokePairingLocked(ctx, p.address)
 		case "feishu":
-			return s.feishu.RevokePairingLocked(ctx, p.BotID)
+			return s.feishu.RevokePairingLocked(ctx, p.address)
 		}
 	}
 	return ErrChannelApproval

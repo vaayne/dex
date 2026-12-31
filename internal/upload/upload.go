@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"unicode"
 	"uuid"
@@ -38,6 +39,15 @@ type Store struct {
 // New returns the Store of the bot with the directory botDir.
 func New(botDir string) *Store {
 	return &Store{botDir: botDir}
+}
+
+// ForBot selects the workspace pinned at intake. Older staged media stays
+// in the workspace of its original transport.
+func (s *Store) ForBot(id string) *Store {
+	if id == "" || s == nil || !filepath.IsLocal(id) || filepath.Base(id) != id || id == "." {
+		return s
+	}
+	return New(filepath.Join(filepath.Dir(s.botDir), id))
 }
 
 // uploadsDir is the uploads directory, relative to the bot directory.

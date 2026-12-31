@@ -147,7 +147,7 @@ buttons. A stale Question button cannot become ordinary model input.
 ## Inbound webhooks
 
 Webhooks are optional for Telegram and Feishu/Lark. Existing installations do
-not need a public listener. Set the transport separately for each bot's channel
+not need a public listener. Set the transport separately for each Channel
 through its authenticated settings API. If a request omits `transport`, dex
 keeps the saved transport for the same platform account. The Channels page can
 still update the other settings without changing the transport.
@@ -296,92 +296,67 @@ message bodies and channel credentials.
 
 ### Select a Main
 
-Open a Bot's channel settings. Choose **Bot Main** or a **Project Main**
-before you connect an account. Each Bot has one slot for Telegram, one for
-Feishu, and one for WeChat. Each slot has one destination. Several slots can
-use the same Project. Two accounts on the same platform need two Bots with
-free slots. The Bot owns the credentials, pairing, and runtime. The Project
-uses its own Main session ID, even when two Projects share the Coordinator.
+Use **Channels** in Bot or Project settings to change the destination of a
+connected account. You can also select a destination before pairing in Bot
+settings. Choose a Bot Main or a Project Main. Several Channels can use the
+same Main. Two Projects with the same name show their Main Session IDs.
+To return to the previous Main, select it again.
 
-If you deleted the Dex and Cherry Bots, use a remaining Bot with a free slot.
-For example, select Dex for Telegram and Cherry for Feishu. Enter the Telegram
-token and pair again. Register the Feishu app or enter its credentials and
-pair again. For WeChat, select the Project before you scan the login code.
-You do not need a Bot with the Project name. Do not replace an occupied slot.
-Deletion removes the Bot's settings. Dex cannot recover deleted credentials.
-The default Bot and the Coordinator cannot be deleted. Active work or
-scheduled Automations can also block deletion of other Bots.
-Move the destination to Bot Main before you remove a referenced Project.
-The database prevents deletion of a referenced Main.
+Each Channel has a stable ID and a unique address on its platform. The
+Channel keeps its credentials, pairing, callback path and runtime when its
+destination changes. To keep a Channel when you delete a Bot, move the
+Channel first. Deletion removes only Channels that still use that Bot's Main.
+A new Bot with the old ID cannot take over an address still in use.
+Move Channels away from a Project before you remove its Main.
 
-Use `PUT /api/bots/{botId}/channels` with `platform` and `targetSessionId`.
-GET returns `botMainSessionId` and the selected `targetSessionIds` by platform.
-Use the Bot's own Main ID or a Project's `mainSessionId`. Dex checks the
-Session before it saves the binding and again before delivery. Each binding
-stores the owner Bot ID, platform, Session ID and version. The upgrade sets
-existing slots to Bot Main at version zero. If the Bot has no Main yet,
-Dex fills only unbound slots when it creates Main.
-A switch preserves credentials and existing pairings. It clears unused
-Telegram and Feishu pairing codes in the same transaction. Request a new
-code even if you switch back. The switch also invalidates pending setup,
-old source receipts, open channel questions, and pending deliveries for that
-slot. The adapter records the binding version before it downloads media.
-The sender checks the version, Main, and current pairing before each part,
-including retries. A switch cannot recall a part that the platform accepted.
-An invalid Project blocks delivery. It cannot redirect input to Bot Main.
-Dex hashes the platform, external account ID and message or update ID together.
-After Bot deletion, the receipt keeps only this digest, the platform and the
-binding version. Dex removes the Bot reference and the WeChat runtime.
-A new login skips recorded inputs before it saves a WeChat reply token.
-A different account can use the same message ID.
+`GET /api/bots/{botId}/channels` returns the setup Channel IDs and the Bot
+Main ID. `GET /api/channels` lists the bindings. Use `PUT /api/channels`
+with `channelId`, `expectedVersion` and exactly one of `botId`, `projectId`
+or `targetSessionId`. Dex creates a missing Bot Main on demand. It saves
+only the target Session ID and the binding version. It checks the Main
+before a change and before delivery. A stale version returns `409`. Read
+the new destination before you retry. Ordinary Sessions, children and Task
+Sessions cannot be destinations.
 
-On upgrade, Dex creates these receipts from existing Telegram, Feishu and
-WeChat submissions and commands. It also checks Telegram album members and
-speech inputs. If a Bot was deleted before the upgrade and no source records
-remain, Dex cannot recognize those old messages when the platform sends
-them again.
+The upgrade preserves the old platform address and assigns version zero to
+the initial binding. For a configured Bot without a Main, Dex allocates an
+ID above the Session watermark. The initial Main number gives each setup
+Channel a unique ID. It does not determine the current destination.
+The transport tables retain the column name `bot_id` for the address.
+The address has no foreign key to a Bot. Use the platform and address from
+`GET /api/channels` for the path `/hooks/channels/{platform}/{address}`.
 
-A direct reply uses the original account and peer. For notifications, Dex
-limits the search to the selected Main. An explicit destination must match
-one paired address. Without a destination, Dex uses the latest source.
-If the Main has no source, exactly one primary address must match.
-For a Web notice with external delivery, the session Bot owns the timeline
-entry. The Bot with the paired account owns the external delivery.
-A Task question wakes the assigned Bot Main. The wake alone sends no
-channel message. The assigned Bot Main can call `notify_user` within its
-own scope. A Project Task session can send a notice to the Project channel.
+A switch cancels pending setup, unused pairing codes, old command receipts,
+channel questions and pending deliveries. It removes the previous Bot's
+notification target and affected Automation routes. A switch back cannot
+restore a button or a pending approval. A new Web question on the current
+Bot Main can use Telegram's `/question`. Use Web for Project controls.
 
-After you return to Bot Main, a child can ask questions through its parent,
-even if another Bot runs the child. Dex checks the original sender, account,
-and binding version before it accepts an answer.
-Use the Web session for Project controls. Bot commands cannot control a
-Project through its shared Coordinator.
+The adapter records the version before it downloads media. The command
+writer and sender check it again. A switch cannot recall a part that the
+platform accepted. Dex hashes the platform, external account ID and message
+or update ID together. After Channel deletion, it keeps the digest, platform
+and version to reject a replay. On upgrade, Dex reads existing submissions,
+commands, Telegram album members and speech inputs. It cannot recognize an
+input if all its records were deleted before the upgrade.
 
-The app creates one Manager for each active Bot. The Manager runs that Bot's
-configured channels. Shutdown stops all Managers before the database closes.
-Uploads use the Bot's workspace. Session notifications
-wake all Managers; each Manager reads only its bot's replies and commands. This fan-out
-is a limit: route notifications by bot if wakeups become costly.
+Direct replies use the original account and peer. Notifications use only
+the selected Main. An explicit destination must match one paired address.
+With no explicit destination, Dex uses the latest source. If that source is
+no longer authorized, Dex keeps a default Web notice on Web only. A primary
+address applies only if the Main has no channel source. A Task question
+wakes the assigned Bot Main. The wake alone sends no channel message.
+A Project Task can send a notice through its Project Main.
 
-Channel settings use `bot_id` as their primary key. Telegram bot IDs, WeChat bot IDs,
-and Feishu app IDs cannot be assigned to multiple bots. A duplicate returns 409 and names the
-bot that owns the credential. QR login and registration sessions are also per bot.
-WeChat runtime state is keyed by bot ID and owner.
-
-The app shares one channel settings lock across all bots and platforms.
-[`pairing.Service`](../../internal/channel/pairing/channels.go) combines the
-platform settings views and owns approvals, notification targets, and channel
-stop after Bot deletion. Each platform owns its credentials and setup state.
-
-The question receipt commits the Bot deletion before the app stops its
-channels. The app holds the settings lock while it stops the runtimes, cancels
-Feishu registration, and invalidates WeChat login. An in-flight save or pairing
-must still find the Bot under the SQLite writer before it can change state.
-
-[`delivery.Manager`](../../internal/channel/delivery/manager.go) owns bot lifetime,
-commands, and reply delivery. Settings changes stop the old bot
-before they start its replacement. Settings expose runtime status: `off`,
-`running`, `error` with a reason, or `needs_login`.
+The app starts each configured Channel by platform and address. Uploads
+use the destination Bot's workspace. Each
+[`delivery.Manager`](../../internal/channel/delivery/manager.go) reads
+only its Channel's replies and commands. Shutdown stops the Managers before
+the database closes. The app shares one settings lock across platforms.
+[`pairing.Service`](../../internal/channel/pairing/channels.go) combines
+platform settings and owns switches, approvals and notification targets.
+Each adapter owns its credentials and setup state. An in-flight save must
+still find a valid destination under the SQLite writer.
 
 The app passes the manager to Feishu and WeChat. For Telegram, the app
 combines the manager with the [Telegram policy](../../internal/channel/telegram/policy/)
@@ -743,7 +718,7 @@ and clears the runtime pause in one transaction. A scan for the same bot and
 owner keeps the same destination. If the write fails, the service restarts the
 previous account only if the bot is still active. A successful save ends the
 live login. A repeated poll can read its confirmation without saving again.
-A new login, disconnect, or Bot deletion invalidates older requests.
+A new login, disconnect, destination change or Channel deletion invalidates older requests.
 
 The bot ignores other senders, group messages, bot echoes, and unfinished
 messages. It stores the owner's latest context token before it admits a

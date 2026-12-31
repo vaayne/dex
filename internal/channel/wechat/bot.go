@@ -189,12 +189,13 @@ func (b *Bot) receive(ctx context.Context, msg message) error {
 			return b.channels.Receive(ctx, peer, source, session.Message{Content: itemText(item), ChannelContext: actor})
 		}
 	}
-	input, err := b.convert(ctx, msg.Items)
+	uploads := b.uploads.ForBot(actor.UploadBot)
+	input, err := b.convert(ctx, msg.Items, uploads)
 	stored := false
 	defer func() {
 		if !stored {
 			for _, attachment := range input.Attachments {
-				if err := b.uploads.Remove(attachment.ID); err != nil {
+				if err := uploads.Remove(attachment.ID); err != nil {
 					slog.Warn("wechat: upload cleanup failed", "err", err)
 				}
 			}

@@ -20,7 +20,7 @@ import (
 
 var errInvalidMessage = errors.New("invalid inbound WeChat message")
 
-func (b *Bot) convert(ctx context.Context, items []item) (session.Message, error) {
+func (b *Bot) convert(ctx context.Context, items []item, uploads *upload.Store) (session.Message, error) {
 	var input session.Message
 	var texts []string
 	for _, it := range items {
@@ -76,7 +76,7 @@ func (b *Bot) convert(ctx context.Context, items []item) (session.Message, error
 				}
 			}
 		}
-		attachment, err := b.uploads.Save(name, bytes.NewReader(data))
+		attachment, err := uploads.Save(name, bytes.NewReader(data))
 		if errors.Is(err, upload.ErrInvalidName) || errors.Is(err, upload.ErrTooLarge) {
 			return input, fmt.Errorf("%w: %w", errInvalidMessage, err)
 		}

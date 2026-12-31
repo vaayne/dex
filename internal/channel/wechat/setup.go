@@ -123,7 +123,7 @@ func (s *SetupService) Begin(ctx context.Context, botID string) (LoginView, erro
 	if s.sessions[botID] != session {
 		return view, fmt.Errorf("%w: WeChat login was replaced", ErrInvalid)
 	}
-	if err := db.RequireBotExists(ctx, s.q, botID); err != nil {
+	if _, err := db.ChannelTarget(ctx, s.q, botID, "wechat"); err != nil {
 		return view, err
 	}
 	session.login = login
@@ -142,7 +142,8 @@ func (s *SetupService) Poll(ctx context.Context, botID, id, code string) (LoginV
 		return LoginView{}, fmt.Errorf("%w: start a new WeChat login", ErrInvalid)
 	}
 	if session.confirmed.ID != "" {
-		view, err := session.confirmed, db.RequireBotExists(ctx, s.q, botID)
+		view := session.confirmed
+		_, err := db.ChannelTarget(ctx, s.q, botID, "wechat")
 		s.mu.Unlock()
 		return view, err
 	}
@@ -164,7 +165,7 @@ func (s *SetupService) Poll(ctx context.Context, botID, id, code string) (LoginV
 	if err != nil {
 		return view, err
 	}
-	if err := db.RequireBotExists(ctx, s.q, botID); err != nil {
+	if _, err := db.ChannelTarget(ctx, s.q, botID, "wechat"); err != nil {
 		return view, err
 	}
 	if login.candidate == nil {
@@ -186,10 +187,7 @@ func (s *SetupService) activateLocked(ctx context.Context, botID string, cfg *Co
 	}
 	// Join old requests before resetting runtime state shared with the replacement.
 	s.onChange(botID, nil)
-	if err := db.WriteActiveChannel(ctx, s.db, botID, func(q *sqlc.Queries) error {
-		if _, err := db.ChannelTarget(ctx, q, botID, "wechat"); err != nil {
-			return err
-		}
+	if err := db.WriteActiveChannel(ctx, s.db, botID, "wechat", func(q *sqlc.Queries) error {
 		owner, err := q.WechatCredentialOwner(ctx, cfg.BotID)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
@@ -205,12 +203,12 @@ func (s *SetupService) activateLocked(ctx context.Context, botID string, cfg *Co
 		}
 		return q.SetWechatPause(ctx, sqlc.SetWechatPauseParams{BotID: cfg.BotID, Owner: cfg.Owner, PauseUntil: 0})
 	}); err != nil {
-		if previous != nil && db.CanStartChannel(ctx, s.q, botID) {
+		if previous != nil && db.CanStartChannel(ctx, s.q, botID, "wechat") {
 			s.onChange(botID, previous)
 		}
 		return err
 	}
-	if db.CanStartChannel(ctx, s.q, botID) {
+	if db.CanStartChannel(ctx, s.q, botID, "wechat") {
 		s.onChange(botID, cfg)
 	}
 	return nil
@@ -231,10 +229,10 @@ func (s *SetupService) DisconnectLocked(ctx context.Context, botID string) error
 		return err
 	}
 	s.onChange(botID, nil)
-	if err := db.WriteActiveChannel(ctx, s.db, botID, func(q *sqlc.Queries) error {
+	if err := db.WriteActiveChannel(ctx, s.db, botID, "wechat", func(q *sqlc.Queries) error {
 		return q.DeleteWechatSettings(ctx, botID)
 	}); err != nil {
-		if previous != nil && db.CanStartChannel(ctx, s.q, botID) {
+		if previous != nil && db.CanStartChannel(ctx, s.q, botID, "wechat") {
 			s.onChange(botID, previous)
 		}
 		return err
@@ -264,7 +262,7 @@ func (s *SetupService) PrepareStartLocked(ctx context.Context, botID string) (fu
 		return nil, err
 	}
 	return func(startCtx context.Context) {
-		if cfg == nil || db.CanStartChannel(startCtx, s.q, botID) {
+		if cfg == nil || db.CanStartChannel(startCtx, s.q, botID, "wechat") {
 			s.onChange(botID, cfg)
 		}
 	}, nil

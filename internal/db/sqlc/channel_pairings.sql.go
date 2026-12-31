@@ -39,35 +39,84 @@ func (q *Queries) ChannelPaired(ctx context.Context, arg ChannelPairedParams) (b
 	return exists, err
 }
 
+const createSetupChannel = `-- name: CreateSetupChannel :one
+INSERT INTO channels(id,platform,address,target_session_id)
+SELECT CAST(?1 AS TEXT) || '.' || lower(hex(randomblob(16))), ?2,
+       'channel.' || lower(hex(randomblob(16))), m.id
+FROM main_sessions m WHERE m.id=?3 AND m.project_id IS NULL
+RETURNING id, platform, address, target_session_id, version, changed_at
+`
+
+type CreateSetupChannelParams struct {
+	Setup    string `json:"setup"`
+	Platform string `json:"platform"`
+	MainID   int64  `json:"main_id"`
+}
+
+// The previous Channel was deleted with its last destination. Never reuse
+// its public ID, address, credentials or outstanding editor version.
+func (q *Queries) CreateSetupChannel(ctx context.Context, arg CreateSetupChannelParams) (Channel, error) {
+	row := q.db.QueryRowContext(ctx, createSetupChannel, arg.Setup, arg.Platform, arg.MainID)
+	var i Channel
+	err := row.Scan(
+		&i.ID,
+		&i.Platform,
+		&i.Address,
+		&i.TargetSessionID,
+		&i.Version,
+		&i.ChangedAt,
+	)
+	return i, err
+}
+
+const getChannel = `-- name: GetChannel :one
+SELECT id, platform, address, target_session_id, version, changed_at FROM channels WHERE id=?
+`
+
+func (q *Queries) GetChannel(ctx context.Context, id string) (Channel, error) {
+	row := q.db.QueryRowContext(ctx, getChannel, id)
+	var i Channel
+	err := row.Scan(
+		&i.ID,
+		&i.Platform,
+		&i.Address,
+		&i.TargetSessionID,
+		&i.Version,
+		&i.ChangedAt,
+	)
+	return i, err
+}
+
 const getChannelTarget = `-- name: GetChannelTarget :one
-SELECT t.target_session_id, t.version, t.changed_at,
+SELECT t.target_session_id, t.version, t.changed_at, coalesce(m.bot_id,'') AS target_bot,
        CAST(m.project_id IS NOT NULL AS INTEGER) AS is_project,
        CAST(m.id IS NOT NULL AS INTEGER) AS valid
-FROM channel_targets t
-LEFT JOIN main_sessions m ON m.id = t.target_session_id AND (m.bot_id = t.owner_bot_id OR m.project_id IS NOT NULL)
-WHERE t.owner_bot_id = ?1 AND t.platform = ?2
+FROM channels t LEFT JOIN main_sessions m ON m.id=t.target_session_id
+WHERE t.address=?1 AND t.platform=?2
 `
 
 type GetChannelTargetParams struct {
-	OwnerBotID string `json:"owner_bot_id"`
-	Platform   string `json:"platform"`
+	Address  string `json:"address"`
+	Platform string `json:"platform"`
 }
 
 type GetChannelTargetRow struct {
-	TargetSessionID int64 `json:"target_session_id"`
-	Version         int64 `json:"version"`
-	ChangedAt       int64 `json:"changed_at"`
-	IsProject       int64 `json:"is_project"`
-	Valid           int64 `json:"valid"`
+	TargetSessionID int64  `json:"target_session_id"`
+	Version         int64  `json:"version"`
+	ChangedAt       int64  `json:"changed_at"`
+	TargetBot       string `json:"target_bot"`
+	IsProject       int64  `json:"is_project"`
+	Valid           int64  `json:"valid"`
 }
 
 func (q *Queries) GetChannelTarget(ctx context.Context, arg GetChannelTargetParams) (GetChannelTargetRow, error) {
-	row := q.db.QueryRowContext(ctx, getChannelTarget, arg.OwnerBotID, arg.Platform)
+	row := q.db.QueryRowContext(ctx, getChannelTarget, arg.Address, arg.Platform)
 	var i GetChannelTargetRow
 	err := row.Scan(
 		&i.TargetSessionID,
 		&i.Version,
 		&i.ChangedAt,
+		&i.TargetBot,
 		&i.IsProject,
 		&i.Valid,
 	)
@@ -83,8 +132,8 @@ WITH message AS (
     ORDER BY s.received_at DESC, s.rowid DESC LIMIT 1
 ), command AS (
     SELECT peer, channel_context, received_at FROM channel_commands c
-    WHERE c.bot_id = ?2 AND coalesce(channel_context ->> 'targetId',
-          (SELECT x.id FROM sessions x WHERE x.bot_id = ?2 AND x.channel_key = 'main'), 0) = ?1 AND completed = 1 AND received_at > 0
+    WHERE coalesce(channel_context ->> 'targetId',
+          (SELECT x.id FROM sessions x WHERE x.bot_id = c.bot_id AND x.channel_key = 'main' AND c.bot_id=?2), 0) = ?1 AND completed = 1 AND received_at > 0
     ORDER BY received_at DESC, rowid DESC LIMIT 1
 ), candidates AS (
     SELECT peer, channel_context, channel_revoked, received_at, 1 AS direct FROM message
@@ -115,25 +164,92 @@ func (q *Queries) GetLatestChannelIngress(ctx context.Context, arg GetLatestChan
 	return i, err
 }
 
-const listChannelTargets = `-- name: ListChannelTargets :many
-SELECT owner_bot_id, platform, target_session_id, version, changed_at FROM channel_targets WHERE owner_bot_id = ?
+const getSetupChannel = `-- name: GetSetupChannel :one
+SELECT id, platform, address, target_session_id, version, changed_at FROM channels WHERE id=?1 OR id GLOB ?1 || '.*' LIMIT 1
 `
 
-func (q *Queries) ListChannelTargets(ctx context.Context, ownerBotID string) ([]ChannelTarget, error) {
-	rows, err := q.db.QueryContext(ctx, listChannelTargets, ownerBotID)
+func (q *Queries) GetSetupChannel(ctx context.Context, setup string) (Channel, error) {
+	row := q.db.QueryRowContext(ctx, getSetupChannel, setup)
+	var i Channel
+	err := row.Scan(
+		&i.ID,
+		&i.Platform,
+		&i.Address,
+		&i.TargetSessionID,
+		&i.Version,
+		&i.ChangedAt,
+	)
+	return i, err
+}
+
+const listBotChannels = `-- name: ListBotChannels :many
+SELECT c.address, c.platform, CAST(a.address IS NOT NULL AS INTEGER) AS configured
+FROM channel_destinations c LEFT JOIN channel_accounts a ON a.platform=c.platform AND a.address=c.address
+WHERE c.bot_id=? AND c.project_id IS NULL
+`
+
+type ListBotChannelsRow struct {
+	Address    string `json:"address"`
+	Platform   string `json:"platform"`
+	Configured int64  `json:"configured"`
+}
+
+func (q *Queries) ListBotChannels(ctx context.Context, botID string) ([]ListBotChannelsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBotChannels, botID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ChannelTarget{}
+	items := []ListBotChannelsRow{}
 	for rows.Next() {
-		var i ChannelTarget
+		var i ListBotChannelsRow
+		if err := rows.Scan(&i.Address, &i.Platform, &i.Configured); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listChannels = `-- name: ListChannels :many
+SELECT c.id, c.platform, c.address, c.target_session_id, c.version, c.changed_at, CAST(coalesce(a.account_id,'') AS TEXT) AS account_id
+FROM channels c LEFT JOIN channel_accounts a ON a.platform=c.platform AND a.address=c.address
+ORDER BY c.id
+`
+
+type ListChannelsRow struct {
+	ID              string `json:"id"`
+	Platform        string `json:"platform"`
+	Address         string `json:"address"`
+	TargetSessionID int64  `json:"target_session_id"`
+	Version         int64  `json:"version"`
+	ChangedAt       int64  `json:"changed_at"`
+	AccountID       string `json:"account_id"`
+}
+
+func (q *Queries) ListChannels(ctx context.Context) ([]ListChannelsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listChannels)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListChannelsRow{}
+	for rows.Next() {
+		var i ListChannelsRow
 		if err := rows.Scan(
-			&i.OwnerBotID,
+			&i.ID,
 			&i.Platform,
+			&i.Address,
 			&i.TargetSessionID,
 			&i.Version,
 			&i.ChangedAt,
+			&i.AccountID,
 		); err != nil {
 			return nil, err
 		}
@@ -188,7 +304,7 @@ func (q *Queries) ListPairedChannel(ctx context.Context, arg ListPairedChannelPa
 
 const pinChannelReceipt = `-- name: PinChannelReceipt :one
 INSERT INTO channel_receipts(source_hash, bot_id, platform, version)
-VALUES(dex_channel_source_hash(CAST(?1 AS TEXT)),?2,?3,coalesce((SELECT version FROM channel_targets WHERE owner_bot_id=?2 AND platform=?3),0))
+VALUES(dex_channel_source_hash(CAST(?1 AS TEXT)),?2,?3,coalesce((SELECT version FROM channels WHERE address=?2 AND platform=?3),0))
 ON CONFLICT(source_hash) DO UPDATE SET version=channel_receipts.version
 RETURNING source_hash, bot_id, platform, version
 `
@@ -212,18 +328,17 @@ func (q *Queries) PinChannelReceipt(ctx context.Context, arg PinChannelReceiptPa
 }
 
 const scopedChannelAddresses = `-- name: ScopedChannelAddresses :many
-SELECT CAST(a.bot_id AS TEXT) AS owner_id, CAST(a.peer AS TEXT) AS peer,
-       CAST(a.account_id AS TEXT) AS account_id, CAST(coalesce(t.version,0) AS INTEGER) AS version
-FROM configured_channel_addresses a JOIN bots b ON b.id = a.bot_id
-LEFT JOIN channel_targets t ON t.owner_bot_id = a.bot_id AND t.platform = a.platform
-WHERE (t.target_session_id = ?1 OR (?1 = 0 AND t.owner_bot_id IS NULL AND a.bot_id = ?2))
-AND ((CAST(?3 AS TEXT) = '' AND a.id = b.primary_notification_target)
-    OR a.platform = ?3 OR a.peer = ?3)
+SELECT CAST(c.address AS TEXT) AS owner_id, CAST(a.peer AS TEXT) AS peer,
+       CAST(a.account_id AS TEXT) AS account_id, CAST(c.version AS INTEGER) AS version
+FROM configured_channel_addresses a JOIN channel_destinations c ON c.address=a.bot_id AND c.platform=a.platform
+JOIN bots b ON b.id=c.bot_id
+WHERE c.target_session_id = ?1
+AND ((CAST(?2 AS TEXT) = '' AND a.id = b.primary_notification_target)
+    OR a.platform = ?2 OR a.peer = ?2)
 `
 
 type ScopedChannelAddressesParams struct {
 	MainID      int64  `json:"main_id"`
-	BotID       string `json:"bot_id"`
 	Destination string `json:"destination"`
 }
 
@@ -235,7 +350,7 @@ type ScopedChannelAddressesRow struct {
 }
 
 func (q *Queries) ScopedChannelAddresses(ctx context.Context, arg ScopedChannelAddressesParams) ([]ScopedChannelAddressesRow, error) {
-	rows, err := q.db.QueryContext(ctx, scopedChannelAddresses, arg.MainID, arg.BotID, arg.Destination)
+	rows, err := q.db.QueryContext(ctx, scopedChannelAddresses, arg.MainID, arg.Destination)
 	if err != nil {
 		return nil, err
 	}
@@ -263,21 +378,19 @@ func (q *Queries) ScopedChannelAddresses(ctx context.Context, arg ScopedChannelA
 }
 
 const setChannelTarget = `-- name: SetChannelTarget :execrows
-INSERT OR REPLACE INTO channel_targets (owner_bot_id, platform, target_session_id, version, changed_at)
-SELECT ?1, ?2, ?3, coalesce(t.version, 0) + 1, CAST(unixepoch('subsec') * 1000 AS INTEGER)
-FROM main_sessions m LEFT JOIN channel_targets t ON t.owner_bot_id = ?1 AND t.platform = ?2
-WHERE m.id = ?3 AND (m.bot_id = ?1 OR m.project_id IS NOT NULL)
-  AND t.target_session_id IS NOT ?3
+UPDATE channels SET target_session_id=?1, version=version+1, changed_at=CAST(unixepoch('subsec') * 1000 AS INTEGER)
+WHERE channels.id=?2 AND channels.version=?3 AND target_session_id<>?1
+ AND EXISTS (SELECT 1 FROM main_sessions m WHERE m.id=?1)
 `
 
 type SetChannelTargetParams struct {
-	OwnerBotID      string `json:"owner_bot_id"`
-	Platform        string `json:"platform"`
 	TargetSessionID int64  `json:"target_session_id"`
+	ID              string `json:"id"`
+	Version         int64  `json:"version"`
 }
 
 func (q *Queries) SetChannelTarget(ctx context.Context, arg SetChannelTargetParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setChannelTarget, arg.OwnerBotID, arg.Platform, arg.TargetSessionID)
+	result, err := q.db.ExecContext(ctx, setChannelTarget, arg.TargetSessionID, arg.ID, arg.Version)
 	if err != nil {
 		return 0, err
 	}

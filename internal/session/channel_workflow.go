@@ -61,7 +61,7 @@ func (s *Service) ResumeChildFromSource(ctx context.Context, botID string, targe
 	if err != nil {
 		return err
 	}
-	if parent.BotID != botID || parent.ParentID.Valid || parent.ChannelKey != target.ChannelKey {
+	if parent.BotID != target.BotID || parent.ParentID.Valid || parent.ChannelKey != target.ChannelKey {
 		return ErrChannelUnauthorized
 	}
 	child, err := s.childOf(ctx, q, parent, id)

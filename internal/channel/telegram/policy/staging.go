@@ -65,8 +65,20 @@ func CheckInputIn(ctx context.Context, q *sqlc.Queries, botID, peer string, inpu
 
 // DiscardStagedIn revokes staged Main input in the same transaction as Stop or Clear.
 func DiscardStagedIn(ctx context.Context, q *sqlc.Queries, botID string) error {
-	if err := q.DiscardTelegramInputEffects(ctx, botID); err != nil {
+	rows, err := q.ListBotChannels(ctx, botID)
+	if err != nil {
 		return err
 	}
-	return q.DiscardPrivateTelegramAlbums(ctx, botID)
+	for _, row := range rows {
+		if row.Platform != "telegram" {
+			continue
+		}
+		if err := q.DiscardTelegramInputEffects(ctx, row.Address); err != nil {
+			return err
+		}
+		if err := q.DiscardPrivateTelegramAlbums(ctx, row.Address); err != nil {
+			return err
+		}
+	}
+	return nil
 }

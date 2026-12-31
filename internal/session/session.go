@@ -88,6 +88,7 @@ type Settings struct {
 
 // ChannelContext records the platform identity that authorized channel input.
 type ChannelContext struct {
+	UploadBot      string `json:"uploadBot,omitempty"`
 	OwnerID        string `json:"ownerId,omitempty"`
 	TargetID       int64  `json:"targetId,omitzero"`
 	BindingVersion int64  `json:"bindingVersion,omitzero"`
@@ -386,7 +387,7 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 	channelBotID := botID
 	complete := false
 	var deleted *db.DeletedBot
-	reservation := s.reserveAnswerDelete(ctx, botID, sourceKey, origin, m)
+	reservation := s.reserveAnswerDelete(ctx, cmp.Or(m.ChannelContext.UploadBot, botID), sourceKey, origin, m)
 	defer func() { reservation.finish() }()
 	receiptCtx := ctx
 	if reservation.lease != nil {
@@ -421,18 +422,12 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 		defer func() { _ = tx.Rollback() }()
 		var bot sqlc.Bot
 		var conv sqlc.Session
-		if channelInput {
-			if err := m.ChannelContext.CheckBinding(ctx, q, channelBotID, origin); err != nil {
+		if channelInput && m.ChannelContext.TargetID != 0 {
+			conv, err = q.GetSession(ctx, m.ChannelContext.TargetID)
+			if err != nil {
 				return 0, err
 			}
-			if m.ChannelContext.TargetID != 0 {
-				target, err := q.GetSession(ctx, m.ChannelContext.TargetID)
-				if err != nil {
-					return 0, err
-				}
-				conv = target
-				botID, channelKey = target.BotID, target.ChannelKey
-			}
+			botID, channelKey = conv.BotID, conv.ChannelKey
 		}
 		sessionTitle := title(m.Content)
 		if sessionTitle == "" && len(m.Attachments) > 0 {
@@ -497,6 +492,9 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 				}
 			}
 			if channelInput {
+				if err := m.ChannelContext.CheckBinding(ctx, q, channelBotID, origin); err != nil {
+					return 0, err
+				}
 				if err := s.checkChannelCommand(ctx, q, sourceKey, channelBotID, conv.ID); err != nil {
 					return 0, err
 				}
@@ -1250,7 +1248,13 @@ func (s *Service) admitPending(parent context.Context, p sqlc.ListPendingSubmiss
 	}
 	stage.Store("record_receipt")
 	if !taskWake && s.channelAdmission != nil {
-		s.channelAdmission(p.BotID, current.Origin, p.ID, sub)
+		var route ChannelContext
+		if isChannelOrigin(current.Origin) {
+			if err := json.Unmarshal([]byte(current.ChannelContext), &route); err != nil {
+				return err
+			}
+		}
+		s.channelAdmission(cmp.Or(route.OwnerID, p.BotID), current.Origin, p.ID, sub)
 	}
 	// RefreshContent already froze a Task wake and recorded its admission.
 	if err = s.markAdmitted(ctx, p.ID); err != nil {

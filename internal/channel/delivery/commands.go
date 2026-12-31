@@ -56,15 +56,15 @@ func (m *Manager) Receive(ctx context.Context, peer, source string, msg session.
 	basicCommand := cmd == "/clear" || cmd == "/new" || cmd == "/stop" || cmd == "/help"
 	platformCommand := policy != nil && policy.IsCommand(cmd)
 	isCommand := isFeedback || basicCommand || platformCommand
+	if !isCommand || msg.AlbumSource != "" || len(msg.Attachments) > 0 {
+		return m.sessions.AcceptMessage(ctx, m.botID, peer, source, msg)
+	}
 	target, err := msg.ChannelContext.Binding(ctx, m.q, m.botID, peer)
 	if err != nil {
 		return err
 	}
-	if isCommand && target.IsProject != 0 && !strings.HasPrefix(cmd, "/answer ") {
+	if target.IsProject != 0 && !strings.HasPrefix(cmd, "/answer ") {
 		return nil
-	}
-	if !isCommand || msg.AlbumSource != "" || len(msg.Attachments) > 0 {
-		return m.sessions.AcceptMessage(ctx, m.botID, peer, source, msg)
 	}
 	if policy != nil {
 		if err := policy.RequirePairedChannel(ctx, m.q, peer, msg.ChannelContext); err != nil {
@@ -156,22 +156,27 @@ func (m *Manager) runSharedCommand(ctx context.Context, c sqlc.ChannelCommand, t
 	}
 	switch c.Command {
 	case "/clear", "/new", "/stop":
-		if targetID == 0 {
-			target, err := m.sessions.Main(ctx, m.botID)
-			if err != nil {
-				return "", err
-			}
-			targetID = target.ID
-		}
 	default:
 		return "/clear clears the main timeline's context. It takes no text. /new does the same. /stop stops the main answer and its background work. /feedback prepares a public GitHub issue draft. /help shows these commands.", nil
 	}
+	var actor session.ChannelContext
+	if err := json.Unmarshal([]byte(c.ChannelContext), &actor); err != nil {
+		return "", err
+	}
+	binding, err := actor.Binding(ctx, m.q, m.botID, c.Peer)
+	if err != nil {
+		return "", err
+	}
+	if binding.IsProject != 0 || (targetID != 0 && targetID != binding.TargetSessionID) {
+		return "", session.ErrChannelUnauthorized
+	}
+	targetID = binding.TargetSessionID
 	if c.Command == "/stop" {
 		const answer = "Stop requested. Earlier actions are not undone. Processes and remote work may continue."
-		return answer, m.sessions.StopChannelCommand(ctx, m.botID, targetID, c.SourceKey, answer)
+		return answer, m.sessions.StopChannelCommand(ctx, binding.TargetBot, targetID, c.SourceKey, answer)
 	}
 	// Rows saved before /clear existed hold /new.
-	err := m.sessions.Clear(ctx, m.botID, targetID, "channel:"+c.SourceKey, c.Peer, "")
+	err = m.sessions.Clear(ctx, binding.TargetBot, targetID, "channel:"+c.SourceKey, c.Peer, "")
 	if errors.Is(err, session.ErrSessionBusy) {
 		return "Context not cleared. The main timeline is busy. Wait for the reply or stop it, then send /clear again.", nil
 	}
@@ -269,10 +274,9 @@ func (m *Manager) PinChannel(ctx context.Context, peer, source string, actor *se
 	if receipt.BotID != owner || receipt.Platform != platform || receipt.Version != target.Version || (session.ChannelReceiptAt(ctx) > 0 && session.ChannelReceiptAt(ctx) <= target.ChangedAt) {
 		return session.ErrChannelUnauthorized
 	}
-	if target.TargetSessionID != 0 {
-		actor.OwnerID = m.botID
-		actor.TargetID = target.TargetSessionID
-		actor.BindingVersion = target.Version
-	}
+	actor.UploadBot = target.TargetBot
+	actor.OwnerID = m.botID
+	actor.TargetID = target.TargetSessionID
+	actor.BindingVersion = target.Version
 	return nil
 }

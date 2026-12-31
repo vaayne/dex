@@ -1459,6 +1459,19 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Channels" }
         default: { $ref: "#/components/responses/Error" }
+
+  /api/channels:
+    get:
+      operationId: listChannels
+      responses:
+        "200":
+          description: Channel destinations for Bot and Project settings.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ChannelBinding" }
+        default: { $ref: "#/components/responses/Error" }
     put:
       operationId: setChannelTarget
       requestBody:
@@ -1467,9 +1480,17 @@ paths:
           application/json:
             schema:
               type: object
-              required: [platform, targetSessionId]
+              required: [channelId, expectedVersion]
               properties:
-                platform: { type: string, enum: [telegram, feishu, wechat] }
+                channelId: { type: string }
+                expectedVersion: {
+                  type: integer,
+                  format: int64,
+                  minimum: 0,
+                  x-go-type: "*int64",
+                }
+                botId: { type: string }
+                projectId: { type: string }
                 targetSessionId: { type: integer, format: int64, minimum: 1 }
       responses:
         "204": { description: Saved the channel target. }
@@ -6481,18 +6502,25 @@ components:
           type: array
           items: { type: string }
 
+    ChannelBinding:
+      type: object
+      required: [id, platform, version, targetSessionId, accountId, address]
+      properties:
+        id: { type: string }
+        platform: { type: string, enum: [telegram, feishu, wechat] }
+        version: { type: integer, format: int64 }
+        targetSessionId: { type: integer, format: int64 }
+        accountId: { type: string }
+        address: { type: string }
     Channels:
       x-go-type: pairing.Channels
       x-go-type-import:
         path: github.com/vaayne/dex/internal/channel/pairing
       type: object
-      required: [telegram, wechat, feishu, botMainSessionId, targetSessionIds]
+      required: [telegram, wechat, feishu, botMainSessionId, channelIds]
       properties:
         botMainSessionId: { type: integer, format: int64 }
-        targetSessionIds: {
-          type: object,
-          additionalProperties: { type: integer, format: int64 },
-        }
+        channelIds: { type: object, additionalProperties: { type: string } }
         telegram: { $ref: "#/components/schemas/Telegram" }
         wechat: { $ref: "#/components/schemas/Wechat" }
         feishu: { $ref: "#/components/schemas/Feishu" }

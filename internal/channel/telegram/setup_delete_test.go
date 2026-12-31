@@ -156,6 +156,9 @@ func deleteRaceDB(t *testing.T) (*sqlc.Queries, *sql.DB, string) {
 	if err := q.CreateBotIfMissing(t.Context(), sqlc.CreateBotIfMissingParams{ID: id, Name: "Coder"}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := q.EnsureSession(t.Context(), sqlc.EnsureSessionParams{BotID: id, ChannelKey: "main"}); err != nil {
+		t.Fatal(err)
+	}
 	writer := open()
 	writer.SetMaxOpenConns(1)
 	return q, writer, id

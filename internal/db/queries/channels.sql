@@ -41,18 +41,18 @@ WHERE source_key = @source_key;
 
 -- name: CountChannelPending :one
 SELECT count(*) FROM submissions s JOIN sessions c ON c.id = s.session_id
-WHERE s.status = 'pending' AND c.bot_id = @bot_id AND s.origin = @peer;
+WHERE s.status = 'pending' AND coalesce(s.channel_context ->> 'ownerId',c.bot_id) = @bot_id AND s.origin = @peer;
 
 -- name: TelegramCredentialOwner :one
-SELECT a.id, a.name FROM bots a JOIN telegram_settings s ON s.bot_id = a.id
+SELECT s.bot_id AS id, CAST(coalesce(a.name,'Channel') AS TEXT) AS name FROM telegram_settings s LEFT JOIN channel_destinations a ON s.bot_id = a.address AND a.platform='telegram'
 WHERE substr(s.token, 1, instr(s.token, ':') - 1) = sqlc.arg(account) AND s.bot_id != sqlc.arg(bot_id)
-ORDER BY a.id LIMIT 1;
+ORDER BY s.bot_id LIMIT 1;
 
 -- name: WechatCredentialOwner :one
-SELECT a.id, a.name FROM bots a JOIN wechat_settings s ON s.bot_id = a.id WHERE s.wechat_bot_id = ?;
+SELECT s.bot_id AS id, CAST(coalesce(a.name,'Channel') AS TEXT) AS name FROM wechat_settings s LEFT JOIN channel_destinations a ON s.bot_id = a.address AND a.platform='wechat' WHERE s.wechat_bot_id = ?;
 
 -- name: FeishuCredentialOwner :one
-SELECT a.id, a.name FROM bots a JOIN feishu_settings s ON s.bot_id = a.id WHERE s.app_id = ?;
+SELECT s.bot_id AS id, CAST(coalesce(a.name,'Channel') AS TEXT) AS name FROM feishu_settings s LEFT JOIN channel_destinations a ON s.bot_id = a.address AND a.platform='feishu' WHERE s.app_id = ?;
 
 -- name: ListBotActivity :many
 WITH active AS (

@@ -26,7 +26,7 @@ func (q *Queries) CompleteChannelCommand(ctx context.Context, arg CompleteChanne
 
 const countChannelPending = `-- name: CountChannelPending :one
 SELECT count(*) FROM submissions s JOIN sessions c ON c.id = s.session_id
-WHERE s.status = 'pending' AND c.bot_id = ?1 AND s.origin = ?2
+WHERE s.status = 'pending' AND coalesce(s.channel_context ->> 'ownerId',c.bot_id) = ?1 AND s.origin = ?2
 `
 
 type CountChannelPendingParams struct {
@@ -102,7 +102,7 @@ func (q *Queries) CreateFeedbackCommand(ctx context.Context, arg CreateFeedbackC
 }
 
 const feishuCredentialOwner = `-- name: FeishuCredentialOwner :one
-SELECT a.id, a.name FROM bots a JOIN feishu_settings s ON s.bot_id = a.id WHERE s.app_id = ?
+SELECT s.bot_id AS id, CAST(coalesce(a.name,'Channel') AS TEXT) AS name FROM feishu_settings s LEFT JOIN channel_destinations a ON s.bot_id = a.address AND a.platform='feishu' WHERE s.app_id = ?
 `
 
 type FeishuCredentialOwnerRow struct {
@@ -340,9 +340,9 @@ func (q *Queries) SaveChannelCommandAnswer(ctx context.Context, arg SaveChannelC
 }
 
 const telegramCredentialOwner = `-- name: TelegramCredentialOwner :one
-SELECT a.id, a.name FROM bots a JOIN telegram_settings s ON s.bot_id = a.id
+SELECT s.bot_id AS id, CAST(coalesce(a.name,'Channel') AS TEXT) AS name FROM telegram_settings s LEFT JOIN channel_destinations a ON s.bot_id = a.address AND a.platform='telegram'
 WHERE substr(s.token, 1, instr(s.token, ':') - 1) = ?1 AND s.bot_id != ?2
-ORDER BY a.id LIMIT 1
+ORDER BY s.bot_id LIMIT 1
 `
 
 type TelegramCredentialOwnerParams struct {
@@ -363,7 +363,7 @@ func (q *Queries) TelegramCredentialOwner(ctx context.Context, arg TelegramCrede
 }
 
 const wechatCredentialOwner = `-- name: WechatCredentialOwner :one
-SELECT a.id, a.name FROM bots a JOIN wechat_settings s ON s.bot_id = a.id WHERE s.wechat_bot_id = ?
+SELECT s.bot_id AS id, CAST(coalesce(a.name,'Channel') AS TEXT) AS name FROM wechat_settings s LEFT JOIN channel_destinations a ON s.bot_id = a.address AND a.platform='wechat' WHERE s.wechat_bot_id = ?
 `
 
 type WechatCredentialOwnerRow struct {

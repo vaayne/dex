@@ -216,10 +216,7 @@ func (s *SetupService) BeginManaged(ctx context.Context, botID string) (ManagedS
 	_, _ = rand.Read(suffix[:])
 	now := time.Now()
 	var row sqlc.TelegramManagedSetup
-	if err := db.WriteActiveChannel(ctx, s.db, botID, func(q *sqlc.Queries) error {
-		if _, err := db.ChannelTarget(ctx, q, botID, "telegram"); err != nil {
-			return err
-		}
+	if err := db.WriteActiveChannel(ctx, s.db, botID, "telegram", func(q *sqlc.Queries) error {
 		if err := q.PruneTelegramManagedSetups(ctx, now.Add(-24*time.Hour).Unix()); err != nil {
 			return err
 		}
@@ -253,7 +250,7 @@ func (s *SetupService) GetManaged(ctx context.Context, botID, id string) (Manage
 func (s *SetupService) CancelManaged(ctx context.Context, botID, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return db.WriteActiveChannel(ctx, s.db, botID, func(q *sqlc.Queries) error {
+	return db.WriteActiveChannel(ctx, s.db, botID, "telegram", func(q *sqlc.Queries) error {
 		return q.CancelTelegramManagedSetup(ctx, sqlc.CancelTelegramManagedSetupParams{BotID: botID, ID: id})
 	})
 }
@@ -382,7 +379,7 @@ func (s *SetupService) connectManagedBot(ctx context.Context, manager *telegramM
 		// The callback URL and secret carry over, so the old account must stop sending there.
 		s.onChange(row.BotID, nil)
 		defer func() {
-			if !committed && db.CanStartChannel(ctx, s.q, row.BotID) {
+			if !committed && db.CanStartChannel(ctx, s.q, row.BotID, "telegram") {
 				s.onChange(row.BotID, old)
 			}
 		}()
@@ -391,10 +388,7 @@ func (s *SetupService) connectManagedBot(ctx context.Context, manager *telegramM
 		}
 	}
 	var changed int64
-	err = db.WriteActiveChannel(ctx, s.db, row.BotID, func(q *sqlc.Queries) error {
-		if _, err := db.ChannelTarget(ctx, q, row.BotID, "telegram"); err != nil {
-			return err
-		}
+	err = db.WriteActiveChannel(ctx, s.db, row.BotID, "telegram", func(q *sqlc.Queries) error {
 		var err error
 		changed, err = q.FinishTelegramManagedSetup(ctx, sqlc.FinishTelegramManagedSetupParams{ID: row.ID, State: "connected", Now: time.Now().Unix()})
 		if err != nil || changed == 0 {
@@ -423,7 +417,7 @@ func (s *SetupService) connectManagedBot(ctx context.Context, manager *telegramM
 	}
 	committed = true
 	s.onChange(row.BotID, nil)
-	if db.CanStartChannel(ctx, s.q, row.BotID) {
+	if db.CanStartChannel(ctx, s.q, row.BotID, "telegram") {
 		s.onChange(row.BotID, &cfg)
 	}
 	return nil

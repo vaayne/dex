@@ -160,6 +160,21 @@ func TestUserManagesChannelsOnlyThroughOwnerReview(t *testing.T) {
 		t.Fatalf("did not clear primary: %s", got)
 	}
 
+	// Returning the account cannot revive a change requested for an older binding.
+	beforeMove := channelApprovalPath(t, request(bot.ID, "disconnect", "telegram"))
+	var home struct {
+		ID int64 `json:"id"`
+	}
+	d.must(t, http.MethodGet, base+"/sessions/main", nil, &home)
+	switchChannel(t, d, base+"/channels", "telegram", d.mainSession(t), 204)
+	if got := read("channel_pairing", bot.ID); !strings.Contains(got, `"telegram":false`) {
+		t.Fatal(got)
+	}
+	if got := read("channel_pairing", "default"); !strings.Contains(got, `"telegram":true`) {
+		t.Fatal(got)
+	}
+	switchChannel(t, d, base+"/channels", "telegram", home.ID, 204)
+	reviewChannelChange(t, d, owner, http.MethodPost, beforeMove, "", http.StatusConflict)
 	// A revoked target cannot be selected, even when another peer is added later.
 	removed := channelApprovalPath(t, request(bot.ID, "set_notification_target", target.ID))
 	reused := channelApprovalPath(t, request(bot.ID, "set_notification_target", target.ID))

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"database/sql"
+	"encoding/json/v2"
 	"errors"
 	"net/http"
 	"strings"
@@ -55,18 +56,26 @@ func checkChannelCommandIn(ctx context.Context, q *sqlc.Queries, source, botID s
 	if source == "" {
 		return nil
 	}
-	if err := telegrampolicy.CheckCommandIn(ctx, q, source, botID, sessionID); err != nil {
-		return err
-	}
 	command, err := q.GetChannelCommand(ctx, source)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil // An ordinary input has no command receipt.
+		return telegrampolicy.CheckCommandIn(ctx, q, source, botID, sessionID)
 	}
 	if err != nil {
 		return err
 	}
+	if err := telegrampolicy.CheckCommandIn(ctx, q, source, command.BotID, sessionID); err != nil {
+		return err
+	}
 	// Revocation ends delivery even if the user pairs again before the effect acquires the writer.
-	if command.DeliveredAt.Valid || command.BotID != botID {
+	var actor session.ChannelContext
+	if err := json.Unmarshal([]byte(command.ChannelContext), &actor); err != nil {
+		return err
+	}
+	target, err := actor.Binding(ctx, q, command.BotID, command.Peer)
+	if err != nil {
+		return err
+	}
+	if command.DeliveredAt.Valid || (command.BotID != botID && target.TargetBot != botID) || (!strings.HasPrefix(command.Command, "/answer ") && target.TargetSessionID != sessionID) {
 		return session.ErrChannelUnauthorized
 	}
 	return nil
@@ -120,20 +129,23 @@ func (b *botChannels) ClaimTelegramCallback(ctx context.Context, id, peer, remot
 	return b.Policy.ClaimTelegramCallback(ctx, id, peer, remote, identity, b.CompleteCommand)
 }
 
+type channelKey struct{ platform, address string }
+
 type channelRegistry struct {
 	mu       sync.Mutex
 	ctx      context.Context
 	db       *sql.DB
 	sessions *session.Service
 	changes  *change.Broker
-	managers map[string]*botChannels
+	managers map[channelKey]*botChannels
 }
 
-func (r *channelRegistry) Bot(id string) *botChannels {
+func (r *channelRegistry) channel(platform, address string) *botChannels {
+	id := channelKey{platform, address}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.managers[id] == nil {
-		manager := newBotChannels(r.ctx, r.db, r.sessions, id)
+		manager := newBotChannels(r.ctx, r.db, r.sessions, address)
 		manager.Changes = r.changes
 		r.managers[id] = manager
 	}
@@ -147,7 +159,7 @@ func (r *channelRegistry) webhook(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	r.mu.Lock()
-	manager := r.managers[req.PathValue("botId")]
+	manager := r.managers[channelKey{platform, req.PathValue("address")}]
 	r.mu.Unlock()
 	if manager == nil {
 		http.NotFound(w, req)
@@ -156,9 +168,9 @@ func (r *channelRegistry) webhook(w http.ResponseWriter, req *http.Request) {
 	manager.Webhook(w, req, platform)
 }
 
-func (r *channelRegistry) Status(botID, platform string) channel.Status {
+func (r *channelRegistry) Status(address, platform string) channel.Status {
 	r.mu.Lock()
-	m := r.managers[botID]
+	m := r.managers[channelKey{platform, address}]
 	r.mu.Unlock()
 	if m == nil {
 		return channel.Status{State: "off"}
@@ -168,8 +180,12 @@ func (r *channelRegistry) Status(botID, platform string) channel.Status {
 
 func (r *channelRegistry) RunningCount(botID string) int64 {
 	var count int64
-	for _, platform := range []string{"telegram", "wechat", "feishu"} {
-		if r.Status(botID, platform).State == "running" {
+	rows, err := sqlc.New(r.db).ListBotChannels(r.ctx, botID)
+	if err != nil {
+		return 0
+	}
+	for _, c := range rows {
+		if r.Status(c.Address, c.Platform).State == "running" {
 			count++
 		}
 	}
@@ -178,7 +194,8 @@ func (r *channelRegistry) RunningCount(botID string) int64 {
 
 func (r *channelRegistry) reactionIntake(botID, peer, id string, source session.ChannelContext) {
 	r.mu.Lock()
-	m := r.managers[botID]
+	platform, _, _ := strings.Cut(peer, ":")
+	m := r.managers[channelKey{platform, botID}]
 	r.mu.Unlock()
 	if m != nil {
 		m.TrackReaction(peer, id, source)
@@ -187,7 +204,8 @@ func (r *channelRegistry) reactionIntake(botID, peer, id string, source session.
 
 func (r *channelRegistry) reactionAdmission(botID, peer, id string, sub *engine.Submission) {
 	r.mu.Lock()
-	m := r.managers[botID]
+	platform, _, _ := strings.Cut(peer, ":")
+	m := r.managers[channelKey{platform, botID}]
 	r.mu.Unlock()
 	if m != nil {
 		m.ReactionAdmission(peer, id, sub)
@@ -197,8 +215,7 @@ func (r *channelRegistry) reactionAdmission(botID, peer, id string, sub *engine.
 func (r *channelRegistry) Notify(key string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	// Global fan-out; route by bot if the number of bots makes wakeups costly.
-	// Each manager filters durable replies and commands by bot.
+	// Each manager reads only its platform and address.
 	for _, manager := range r.managers {
 		manager.Notify(key)
 	}

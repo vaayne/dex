@@ -76,7 +76,12 @@ func validateTelegramControl(ctx context.Context, q *sqlc.Queries, source, botID
 	if err := json.Unmarshal([]byte(row.ChannelContext), &original); err != nil {
 		return err
 	}
-	if err := original.CheckBinding(ctx, q, botID, row.Peer); err != nil || actor.BindingVersion != original.BindingVersion || actor.TargetID != original.TargetID {
+	if err := original.CheckBinding(ctx, q, botID, row.Peer); errors.Is(err, session.ErrChannelUnauthorized) {
+		return ErrTelegramUnauthorized
+	} else if err != nil {
+		return err
+	}
+	if actor.BindingVersion != original.BindingVersion || actor.TargetID != original.TargetID {
 		return ErrTelegramUnauthorized
 	}
 	if !PrivatePeer(row.Peer) || row.MessageID == "" || actor.AccountID != original.AccountID || actor.SenderID != original.SenderID || actor.MessageID != row.MessageID {
@@ -86,15 +91,15 @@ func validateTelegramControl(ctx context.Context, q *sqlc.Queries, source, botID
 }
 
 func callbackSessionAllowed(ctx context.Context, q *sqlc.Queries, botID, action string, conv sqlc.Session) (bool, error) {
-	if conv.BotID == botID {
+	target, err := db.ChannelTarget(ctx, q, botID, "telegram")
+	if err != nil {
+		return false, err
+	}
+	if target.TargetSessionID == conv.ID {
 		return true, nil
 	}
-	if strings.HasPrefix(action, "/answer ") {
-		if conv.ProjectID.Valid {
-			target, err := db.ChannelTarget(ctx, q, botID, "telegram")
-			return target.TargetSessionID == conv.ID, err
-		}
-		return session.InBotTree(ctx, q, botID, conv.ID)
+	if target.IsProject == 0 && !conv.ProjectID.Valid && strings.HasPrefix(action, "/answer ") {
+		return session.InBotTree(ctx, q, target.TargetBot, conv.ID)
 	}
 	return false, nil
 }
@@ -113,12 +118,6 @@ func positiveTelegramID(value string) bool {
 func authorizeTelegramActor(ctx context.Context, q *sqlc.Queries, botID, accountID, senderID string) error {
 	if !positiveTelegramID(accountID) || !positiveTelegramID(senderID) {
 		return ErrTelegramUnauthorized
-	}
-	if err := db.RequireBotExists(ctx, q, botID); err != nil {
-		if errors.Is(err, db.ErrBotMissing) {
-			return errors.Join(ErrTelegramUnauthorized, err)
-		}
-		return err
 	}
 	cfg, err := q.GetTelegramSettings(ctx, botID)
 	if errors.Is(err, sql.ErrNoRows) {

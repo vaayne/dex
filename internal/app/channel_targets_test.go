@@ -12,6 +12,7 @@ func TestUserCanSelectOnlyTheirAuthorizedChannelTarget(t *testing.T) {
 	// Given two bots, only one with a paired Feishu owner.
 	d := startDex(t, t.TempDir(), "")
 	bot := d.createCoder(t)
+	d.must(t, "GET", "/api/bots/"+bot.ID+"/channels", nil, nil)
 	if _, err := sessionDB(t, d).ExecContext(t.Context(), `INSERT INTO feishu_settings (bot_id, app_id, app_secret, brand, owner_id) VALUES (?,'app','test-secret','feishu','owner')`, bot.ID); err != nil {
 		t.Fatal(err)
 	}

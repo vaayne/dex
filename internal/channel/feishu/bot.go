@@ -151,7 +151,7 @@ func (b *Bot) receive(sessionCtx, botCtx context.Context, data []byte) error {
 	defer func() {
 		if !stored {
 			for _, attachment := range msg.Attachments {
-				if err := b.uploads.Remove(attachment.ID); err != nil {
+				if err := b.uploads.ForBot(actor.UploadBot).Remove(attachment.ID); err != nil {
 					slog.Warn("feishu: upload cleanup failed", "err", err)
 				}
 			}
@@ -165,7 +165,7 @@ func (b *Bot) receive(sessionCtx, botCtx context.Context, data []byte) error {
 			}
 			return err
 		}
-		attachment, saveErr := b.uploads.Save(resource.Name, reader)
+		attachment, saveErr := b.uploads.ForBot(actor.UploadBot).Save(resource.Name, reader)
 		if saveErr == nil {
 			msg.Attachments = append(msg.Attachments, attachment)
 		}

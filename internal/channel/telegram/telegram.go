@@ -278,11 +278,12 @@ func (b *Bot) receive(ctx context.Context, u update) error {
 	if handled {
 		return nil
 	}
+	uploads := b.cfg.Uploads.ForBot(identity.UploadBot)
 	var attachments []engine.Attachment
 	if staged != nil {
 		attachments = staged.Attachments
 	} else {
-		attachments, err = b.downloadTo(ctx, m, b.cfg.Uploads)
+		attachments, err = b.downloadTo(ctx, m, uploads)
 	}
 	if err != nil {
 		return b.rejectAttachment(ctx, peer, source, identity, err)
@@ -301,7 +302,7 @@ func (b *Bot) receive(ctx context.Context, u update) error {
 		if selected != nil {
 			duration = selected.Duration
 		}
-		incoming, err = b.chats.Transcribe(ctx, peer, source, incoming, duration, b.cfg.Options.STT, b.cfg.Speech, b.cfg.Uploads)
+		incoming, err = b.chats.Transcribe(ctx, peer, source, incoming, duration, b.cfg.Options.STT, b.cfg.Speech, uploads)
 		if err != nil {
 			return err
 		}
@@ -312,7 +313,7 @@ func (b *Bot) receive(ctx context.Context, u update) error {
 		receipt, lookupErr := b.chats.Source(context.WithoutCancel(ctx), source)
 		if lookupErr == nil && receipt.ID == "" && !receipt.Staged {
 			for _, attachment := range attachments {
-				if err := b.cfg.Uploads.Remove(attachment.ID); err != nil {
+				if err := uploads.Remove(attachment.ID); err != nil {
 					slog.Warn("telegram: upload cleanup failed", "err", err)
 				}
 			}

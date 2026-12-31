@@ -147,7 +147,7 @@ func (s *SetupService) Set(ctx context.Context, botID string, token string, allo
 }
 
 func (s *SetupService) setLocked(ctx context.Context, botID, token string, allowedUsers []int64, options *Options, transport string, webhook *WebhookConfig) error {
-	if err := db.RequireBotExists(ctx, s.q, botID); err != nil {
+	if _, err := db.ChannelTarget(ctx, s.q, botID, "telegram"); err != nil {
 		return err
 	}
 	// Pairing uses TryLock, so this snapshot cannot change before the old bot joins.
@@ -212,7 +212,7 @@ func (s *SetupService) setLocked(ctx context.Context, botID, token string, allow
 	s.onChange(botID, nil)
 	committed := false
 	defer func() {
-		if !committed && saved != nil && db.CanStartChannel(ctx, s.q, botID) {
+		if !committed && saved != nil && db.CanStartChannel(ctx, s.q, botID, "telegram") {
 			s.onChange(botID, saved)
 		}
 	}()
@@ -225,10 +225,7 @@ func (s *SetupService) setLocked(ctx context.Context, botID, token string, allow
 			return err
 		}
 	}
-	if err := db.WriteActiveChannel(ctx, s.db, botID, func(q *sqlc.Queries) error {
-		if _, err := db.ChannelTarget(ctx, q, botID, "telegram"); err != nil {
-			return err
-		}
+	if err := db.WriteActiveChannel(ctx, s.db, botID, "telegram", func(q *sqlc.Queries) error {
 		var err error
 		cfg.RetryAt, err = q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{BotID: botID,
 			Token: key, AllowedUsers: strings.Join(users, ","), Options: string(encoded),
@@ -242,7 +239,7 @@ func (s *SetupService) setLocked(ctx context.Context, botID, token string, allow
 		return err
 	}
 	committed = true
-	if db.CanStartChannel(ctx, s.q, botID) {
+	if db.CanStartChannel(ctx, s.q, botID, "telegram") {
 		s.onChange(botID, &cfg)
 	}
 	return nil
@@ -269,7 +266,7 @@ func (s *SetupService) DisconnectLocked(ctx context.Context, botID string) error
 	s.onChange(botID, nil)
 	committed := false
 	defer func() {
-		if !committed && saved != nil && db.CanStartChannel(ctx, s.q, botID) {
+		if !committed && saved != nil && db.CanStartChannel(ctx, s.q, botID, "telegram") {
 			s.onChange(botID, saved)
 		}
 	}()
@@ -278,7 +275,7 @@ func (s *SetupService) DisconnectLocked(ctx context.Context, botID string) error
 			return err
 		}
 	}
-	if err := db.WriteActiveChannel(ctx, s.db, botID, func(q *sqlc.Queries) error {
+	if err := db.WriteActiveChannel(ctx, s.db, botID, "telegram", func(q *sqlc.Queries) error {
 		if err := q.DeleteTelegramSettings(ctx, botID); err != nil {
 			return err
 		}
@@ -311,7 +308,7 @@ func (s *SetupService) PrepareStartLocked(ctx context.Context, botID string) (fu
 		return nil, err
 	}
 	return func(startCtx context.Context) {
-		if cfg == nil || db.CanStartChannel(startCtx, s.q, botID) {
+		if cfg == nil || db.CanStartChannel(startCtx, s.q, botID, "telegram") {
 			s.onChange(botID, cfg)
 		}
 	}, nil

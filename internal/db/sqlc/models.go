@@ -79,6 +79,17 @@ type BotAvatar struct {
 	Data        []byte `json:"data"`
 }
 
+type BotChannelAddress struct {
+	ID              any    `json:"id"`
+	BotID           string `json:"bot_id"`
+	Platform        string `json:"platform"`
+	AccountID       string `json:"account_id"`
+	Peer            any    `json:"peer"`
+	Address         string `json:"address"`
+	Version         int64  `json:"version"`
+	TargetSessionID int64  `json:"target_session_id"`
+}
+
 type BotDeletion struct {
 	BotID            string `json:"bot_id"`
 	LegacyVaultFiles string `json:"legacy_vault_files"`
@@ -106,6 +117,21 @@ type CancelUnpairedChannelWork struct {
 	Platform string `json:"platform"`
 }
 
+type Channel struct {
+	ID              string `json:"id"`
+	Platform        string `json:"platform"`
+	Address         string `json:"address"`
+	TargetSessionID int64  `json:"target_session_id"`
+	Version         int64  `json:"version"`
+	ChangedAt       int64  `json:"changed_at"`
+}
+
+type ChannelAccount struct {
+	Platform  string `json:"platform"`
+	Address   string `json:"address"`
+	AccountID string `json:"account_id"`
+}
+
 type ChannelCommand struct {
 	BotID          string        `json:"bot_id"`
 	SourceKey      string        `json:"source_key"`
@@ -119,19 +145,27 @@ type ChannelCommand struct {
 	ReceivedAt     int64         `json:"received_at"`
 }
 
+type ChannelDestination struct {
+	ID              string         `json:"id"`
+	Platform        string         `json:"platform"`
+	Address         string         `json:"address"`
+	TargetSessionID int64          `json:"target_session_id"`
+	Version         int64          `json:"version"`
+	ChangedAt       int64          `json:"changed_at"`
+	BotID           string         `json:"bot_id"`
+	ProjectID       sql.NullString `json:"project_id"`
+	Name            string         `json:"name"`
+}
+
+type ChannelPlatform struct {
+	Platform string `json:"platform"`
+}
+
 type ChannelReceipt struct {
 	SourceHash []byte         `json:"source_hash"`
 	BotID      sql.NullString `json:"bot_id"`
 	Platform   string         `json:"platform"`
 	Version    int64          `json:"version"`
-}
-
-type ChannelTarget struct {
-	OwnerBotID      string `json:"owner_bot_id"`
-	Platform        string `json:"platform"`
-	TargetSessionID int64  `json:"target_session_id"`
-	Version         int64  `json:"version"`
-	ChangedAt       int64  `json:"changed_at"`
 }
 
 type ChannelWebhookQueue struct {

@@ -19,7 +19,7 @@ const path = { path: { botId: "default" } };
 
 const connected: Channels = {
   botMainSessionId: 1,
-  targetSessionIds: { telegram: 1, wechat: 1, feishu: 1 },
+  channelIds: { telegram: "telegram:1", wechat: "wechat:1", feishu: "feishu:1" },
   telegram: { enabled: true, botId: "123456", allowedUsers: [42], status: { state: "running" } },
   wechat: { enabled: true, owner: "wx-owner", botId: "wx-bot", status: { state: "running" } },
   feishu: { enabled: true, appId: "cli_app", brand: "lark", paired: true, status: "running", error: "" },

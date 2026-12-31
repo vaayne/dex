@@ -93,7 +93,7 @@ func (h *handler) GetChannels(ctx context.Context, _ api.GetChannelsRequestObjec
 	if err != nil {
 		return nil, err
 	}
-	channels, err := h.Pairing.Channels(ctx, botID(ctx), main.ID)
+	channels, err := h.Pairing.Channels(ctx, main.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -164,11 +164,46 @@ func (h *handler) GetBotAvatarImage(ctx context.Context, req api.GetBotAvatarIma
 	}, nil
 }
 
+func (h *handler) ListChannels(ctx context.Context, _ api.ListChannelsRequestObject) (api.ListChannelsResponseObject, error) {
+	rows, err := h.Pairing.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list := make(api.ListChannels200JSONResponse, 0, len(rows))
+	for _, c := range rows {
+		list = append(list, api.ChannelBinding{Id: c.ID, Address: c.Address, Platform: api.ChannelBindingPlatform(c.Platform), Version: c.Version, TargetSessionId: c.TargetSessionID, AccountId: c.AccountID})
+	}
+	return list, nil
+}
+
 func (h *handler) SetChannelTarget(ctx context.Context, req api.SetChannelTargetRequestObject) (api.SetChannelTargetResponseObject, error) {
-	if req.Body == nil || req.Body.TargetSessionId <= 0 {
+	b := req.Body
+	if b == nil || b.ExpectedVersion == nil || *b.ExpectedVersion < 0 {
 		return nil, errInvalid
 	}
-	if err := h.Pairing.SetChannelTarget(ctx, botID(ctx), string(req.Body.Platform), req.Body.TargetSessionId); err != nil {
+	var id int64
+	switch {
+	case b.BotId != nil && b.ProjectId == nil && b.TargetSessionId == nil:
+		main, err := h.Sessions.Main(ctx, *b.BotId)
+		if err != nil {
+			return nil, err
+		}
+		id = main.ID
+	case b.ProjectId != nil && b.BotId == nil && b.TargetSessionId == nil:
+		project, err := h.Bots.Project(ctx, *b.ProjectId)
+		if err != nil {
+			return nil, err
+		}
+		id = project.MainSessionID
+	case b.TargetSessionId != nil && b.BotId == nil && b.ProjectId == nil:
+		id = *b.TargetSessionId
+	default:
+		return nil, errInvalid
+	}
+	if id <= 0 {
+		return nil, errInvalid
+	}
+	if err := h.Pairing.SetChannelTarget(ctx, b.ChannelId, *b.ExpectedVersion, id); err != nil {
 		return nil, err
 	}
 	return api.SetChannelTarget204Response{}, nil

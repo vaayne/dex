@@ -129,7 +129,7 @@ func NewWithContext(ctx context.Context, cfg Config) http.Handler {
 				status = http.StatusBadRequest
 			case errors.Is(err, pluginhost.ErrInvalid):
 				status = http.StatusBadRequest
-			case errors.Is(err, pluginhost.ErrConflict), errors.Is(err, bot.ErrProjectConflict):
+			case errors.Is(err, pairing.ErrChannelConflict), errors.Is(err, pluginhost.ErrConflict), errors.Is(err, bot.ErrProjectConflict):
 				status = http.StatusConflict
 			case errors.Is(err, pluginhost.ErrUnavailable), errors.Is(err, vmbudget.ErrFull):
 				status = http.StatusServiceUnavailable
@@ -178,7 +178,7 @@ func NewWithContext(ctx context.Context, cfg Config) http.Handler {
 	mux.HandleFunc("GET "+mcpCallbackPath, h.finishMcpOAuth)
 	mux.HandleFunc("GET /machine-release/{file}", h.machineRelease)
 	if cfg.ChannelWebhooks != nil {
-		mux.Handle("POST /hooks/channels/{platform}/{botId}", http.MaxBytesHandler(cfg.ChannelWebhooks, 4<<20))
+		mux.Handle("POST /hooks/channels/{platform}/{address}", http.MaxBytesHandler(cfg.ChannelWebhooks, 4<<20))
 	}
 	mux.HandleFunc("POST /hooks/events/{id}", cfg.PluginHost.ServeWebhook)
 	mux.HandleFunc("/hooks/", http.NotFound)
@@ -306,6 +306,20 @@ func (h *handler) withBot(next http.Handler) http.Handler {
 				}
 				writeError(w, status, err.Error())
 				return
+			}
+			if _, rest, ok := strings.Cut(r.Pattern, "/channels/"); ok {
+				platform, _, _ := strings.Cut(rest, "/")
+				main, err := h.Sessions.Main(r.Context(), id)
+				if err != nil {
+					writeError(w, http.StatusInternalServerError, err.Error())
+					return
+				}
+				c, err := h.Pairing.SetupChannel(r.Context(), main.ID, platform)
+				if err != nil {
+					writeError(w, http.StatusNotFound, "channel unavailable")
+					return
+				}
+				id = c.Address
 			}
 			r = r.WithContext(context.WithValue(r.Context(), botKey{}, id))
 		}

@@ -63,6 +63,19 @@ func (p *Policy) RunCommand(ctx context.Context, c sqlc.ChannelCommand, runShare
 	return answer, true, err
 }
 
+// Do not show a previous binding's Web question after a round trip.
+func (p *Policy) currentQuestion(ctx context.Context, target session.Session, peer string, identity session.ChannelContext) (sqlc.Question, error) {
+	q, err := p.q.GetCurrentQuestion(ctx, target.ID)
+	if err != nil {
+		return q, err
+	}
+	q, _, err = p.sessions.QuestionAnswerableFromChannel(ctx, p.q, p.botID, peer, identity, q.ID)
+	if errors.Is(err, session.ErrQuestionClosed) {
+		return q, sql.ErrNoRows
+	}
+	return q, err
+}
+
 func (p *Policy) telegramCommand(ctx context.Context, c sqlc.ChannelCommand, target session.Session, identity session.ChannelContext) (string, bool, error) {
 	switch c.Command {
 	case "/menu", "/help":
@@ -74,7 +87,7 @@ func (p *Policy) telegramCommand(ctx context.Context, c sqlc.ChannelCommand, tar
 	case "/settings":
 		return "Change Telegram preferences on the Channels page in Dex.", true, nil
 	case "/sessions", "/workflows":
-		children, err := p.sessions.DirectChildren(ctx, p.botID, target)
+		children, err := p.sessions.DirectChildren(ctx, target.BotID, target)
 		if err != nil {
 			return "", true, err
 		}
@@ -88,7 +101,7 @@ func (p *Policy) telegramCommand(ctx context.Context, c sqlc.ChannelCommand, tar
 		}
 		return text.String(), true, nil
 	case "/question":
-		question, err := p.q.GetCurrentQuestion(ctx, target.ID)
+		question, err := p.currentQuestion(ctx, target, c.Peer, identity)
 		if errors.Is(err, sql.ErrNoRows) {
 			return "No open question in this conversation.", true, nil
 		}
@@ -172,22 +185,22 @@ func (p *Policy) DecorateCommandReply(ctx context.Context, c sqlc.ChannelCommand
 	if err := json.Unmarshal([]byte(c.ChannelContext), &identity); err != nil {
 		return err
 	}
-	actions, err := p.menuActions(ctx, c.Command, target)
+	actions, err := p.menuActions(ctx, c, target, identity)
 	if err != nil {
 		return err
 	}
 	return p.addButtons(ctx, part, c.SourceKey, c.Peer, identity, target, actions)
 }
 
-func (p *Policy) menuActions(ctx context.Context, command string, target session.Session) ([]menuAction, error) {
+func (p *Policy) menuActions(ctx context.Context, c sqlc.ChannelCommand, target session.Session, identity session.ChannelContext) ([]menuAction, error) {
 	actions := []menuAction{}
-	switch command {
+	switch c.Command {
 	case "/menu", "/help":
 		for _, item := range []struct{ text, command string }{{"Status", "/status"}, {"Settings", "/settings"}, {"Sessions", "/sessions"}, {"Workflows", "/workflows"}, {"Question", "/question"}, {"Stop", "/stop"}, {"Clear context", "/clear"}} {
 			actions = append(actions, menuAction{item.text, item.command, strconv.FormatInt(target.ID, 10)})
 		}
 	case "/sessions", "/workflows":
-		children, err := p.sessions.DirectChildren(ctx, p.botID, target)
+		children, err := p.sessions.DirectChildren(ctx, target.BotID, target)
 		if err != nil {
 			return nil, err
 		}
@@ -195,7 +208,7 @@ func (p *Policy) menuActions(ctx context.Context, command string, target session
 			actions = append(actions, menuAction{"Resume " + child.Title, "/run " + child.ID, child.ID})
 		}
 	case "/question":
-		question, err := p.q.GetCurrentQuestion(ctx, target.ID)
+		question, err := p.currentQuestion(ctx, target, c.Peer, identity)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
 		}
@@ -279,9 +292,12 @@ func (p *Policy) ClaimTelegramCallback(ctx context.Context, id, peer, remote str
 	if err := json.Unmarshal([]byte(row.ChannelContext), &original); err != nil {
 		return false, err
 	}
-	if err := original.CheckBinding(ctx, q, p.botID, peer); err != nil {
+	if err := original.CheckBinding(ctx, q, p.botID, peer); errors.Is(err, session.ErrChannelUnauthorized) {
 		return false, nil
+	} else if err != nil {
+		return false, err
 	}
+	identity.UploadBot = original.UploadBot
 	identity.OwnerID, identity.BindingVersion, identity.TargetID = original.OwnerID, original.BindingVersion, original.TargetID
 	if !telegramCallbackObject(row) || row.BotID != p.botID || row.Peer != peer || row.MessageID != remote || remote == "" || row.ConsumedAt.Valid || row.ExpiresAt <= time.Now().UnixMilli() || original.AccountID != identity.AccountID || original.SenderID != identity.SenderID {
 		return false, nil

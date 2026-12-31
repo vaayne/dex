@@ -71,9 +71,9 @@ func TestUserRevokingAChannelPermanentlyRejectsPendingNotifications(t *testing.T
 	t.Cleanup(func() { _ = conn.Close() })
 	for _, stmt := range []string{
 		`INSERT INTO bots (id,name,model_provider,model_id,created_at) VALUES ('a','A','faux','echo',1)`,
+		`INSERT INTO sessions (id,bot_id,channel_key,created_at) VALUES (1,'a','main',1)`,
 		`INSERT INTO telegram_settings (bot_id,token,allowed_users) VALUES ('a','123:secret','42')`,
 		`INSERT INTO automations (id,bot_id,name,prompt,schedule,time_zone,session,enabled,created_at,updated_at,notification_route,notification_target) VALUES ('r','a','R','p','{}','UTC','reuse',1,1,1,'target','123/telegram:42')`,
-		`INSERT INTO sessions (id,bot_id,channel_key,created_at) VALUES (1,'a','chat:r',1)`,
 		`INSERT INTO outbox_messages (id,event_id,bot_id,session_id,kind,peer,channel_context,body,created_at) VALUES ('result','run','a',1,'automation','telegram:42','{"accountId":"123"}','text',1)`,
 	} {
 		if _, err = conn.ExecContext(t.Context(), stmt); err != nil {
