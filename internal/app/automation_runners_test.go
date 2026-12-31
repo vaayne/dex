@@ -264,7 +264,11 @@ func TestUserKeepsOutboundAutomationCreationAfterUpgrade(t *testing.T) {
  INSERT INTO sessions(id,bot_id,channel_key,created_at) VALUES(41,'default','main',1);`, dir); err != nil {
 		t.Fatal(err)
 	}
+	if err := conn.Close(); err != nil {
+		t.Fatal(err)
+	}
 	d := startDex(t, data, "")
+	conn = taskResultDB(t, data)
 	status, token := m.pair(d, m.issue(d))
 	if status != http.StatusOK {
 		t.Fatal(status)

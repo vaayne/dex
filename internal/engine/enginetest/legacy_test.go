@@ -4,6 +4,7 @@ package enginetest
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"fmt"
 	"maps"
@@ -81,32 +82,12 @@ func TestUserImportsDuplicateLegacyIDs(t *testing.T) {
 			t.Fatal("no fork")
 		}
 		l.check(b.Close(ctx))
-		// Rebuild a v3 fixture from real, isolated Harness output.
-		folder := filepath.Join(data, "agents", bot)
-		l.check(os.MkdirAll(folder, 0700))
-		path := filepath.Join(folder, "state.sqlite")
-		legacy, e := sql.Open("sqlite", path)
-		l.check(e)
-		legacy.SetMaxOpenConns(1)
-		fixture := &store321{l, legacy}
-		fixture.run("create table durable_schema(singleton integer primary key,version integer) strict;insert into durable_schema values(1,3)")
-		for _, v := range []string{"v1", "v2", "v3"} {
-			raw, e := os.ReadFile("../../../harness/durable/storage/sqlite/" + v + ".sql")
-			l.check(e)
-			fixture.run(string(raw))
-		}
-		fixture.run("attach ? as seed", "file:"+filepath.Join(dir, "control.sqlite")+"?mode=ro")
-		fixture.run("update durable_metadata set (next_id,next_seq)=(select next_id,next_seq from seed.durable_metadata)")
-		fixture.run("insert into record_ids select id,record_type from seed.exec_record_ids")
-		for _, table := range []string{"conversations", "tasks", "submissions", "entries", "documents", "document_revisions"} {
-			fixture.run("insert into " + table + " select * from seed.exec_" + table)
-		}
-		// Local reads do not emit control receipts. Model a settled control tool memo and receipt.
+		fixture := l.legacyStore(data, bot, dir)
 		fixture.run(`update tasks set record=json_set(record,'$.memos."dex.sourceRequestId"',?) where kind='pi.tool'`, bot)
 		tool := fixture.num("select id from tasks where kind='pi.tool'")
 		answer := fixture.num("select record->>'answer' from submissions")
 		input := fixture.num("select record->>'entry' from submissions")
-		l.check(legacy.Close())
+		l.check(fixture.Close())
 		l.check(q.CreateBotIfMissing(ctx, sqlc.CreateBotIfMissingParams{ID: bot, Name: bot}))
 		row, e := q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: bot, ChannelKey: "main", Title: bot})
 		l.check(e)
@@ -144,11 +125,13 @@ func TestUserImportsDuplicateLegacyIDs(t *testing.T) {
 	convert := func(source, fault string) (string, error) {
 		work := l.clone(source)
 		if fault == "missing" {
-			l.check(os.Rename(filepath.Join(work, "agents", "Cherry", "state.sqlite"), filepath.Join(work, "misplaced")))
+			l.check(os.Rename(filepath.Join(work, "agents", "Cherry", "state.sqlite"), filepath.Join(work, "misplaced.sqlite")))
 		}
+		originals := l.digest(work)
 		for range 2 {
 			a, e := app.Start(ctx, app.Config{DataDir: work, Home: t.TempDir(), FakeModel: true, ToolEnv: map[string]string{"PATH": "/usr/bin:/bin"}})
 			if e != nil {
+				l.checkOriginals(work, originals)
 				return "", e
 			}
 			l.check(a.Close())
@@ -181,9 +164,11 @@ func TestUserImportsDuplicateLegacyIDs(t *testing.T) {
 		}
 		return a.Close()
 	}
-	for _, stage := range []string{"restore", "before", "after", "write", "wal", "orphan", "v1", "v2"} {
+	for _, stage := range []string{"nested", "bad-nested", "bad-call", "missing-call", "restore", "before", "after", "write", "wal", "orphan", "v1", "v2"} {
 		t.Run(stage, func(t *testing.T) {
 			root := t.TempDir()
+			l := New321(t)
+			var payloadID int64
 			control := filepath.Join(root, "control.sqlite")
 			backup := filepath.Join(root, "execution-backup-test")
 			marker := filepath.Join(root, ".execution-upgrade")
@@ -193,6 +178,41 @@ func TestUserImportsDuplicateLegacyIDs(t *testing.T) {
 				copyFile(filepath.Join(backups[0], rel), filepath.Join(root, rel))
 			}
 			switch stage {
+			case "nested", "bad-nested", "bad-call", "missing-call":
+				path := filepath.Join(root, "agents", "Dex", "state.sqlite")
+				legacy, e := sql.Open("sqlite", path)
+				l.check(e)
+				fixture := &store321{l, legacy}
+				if stage == "missing-call" {
+					fixture.run("update tasks set record=json_remove(record,'$.input.callId') where kind='pi.tool'")
+				} else if stage == "bad-call" {
+					fixture.run("update tasks set record=json_set(record,'$.input.callId','missing') where kind='pi.tool'")
+				} else {
+					parent := fixture.num("select id from tasks where kind='pi.tool'")
+					payloadID = parent
+					task := fixture.num("select next_id from durable_metadata")
+					seq := fixture.num("select next_seq from durable_metadata")
+					fixture.run("insert into record_ids values(?,'task'),(?,'document')", task, task+1)
+					fixture.run(`insert into tasks select ?1,conversation_id,kind,status,abort_requested,background,
+					json_set(record,'$.id',?1,'$.owner',id,'$.input',json_object('kind','nested','key','nested','parent',id,'call',json_object('id','child','name','read','arguments',json('{}'))),'$.state.outcome.result',json_object('kind','nested')) from tasks where id=?2`, task, parent)
+					fixture.run(`insert into documents values(?1,'pi.tool.nested-call',1,'nested','task',?2,?3,null,
+					json_object('id',?1,'kind','pi.tool.nested-call','key','nested','scope',json_object('kind','task','taskId',?2),'createdAt',?3))`, task+1, parent, seq)
+					result := task
+					if stage == "bad-nested" {
+						result = parent
+					}
+					fixture.run(`insert into document_revisions values(?,?,'base',1,json_object('taskId',?,'result',json_object('taskId',?,'structuredOutput',json_object('taskId',?))))`, task+1, seq, task, result, parent)
+					fixture.run("update durable_metadata set next_id=next_id+2,next_seq=next_seq+1")
+				}
+				l.check(legacy.Close())
+				if stage != "nested" {
+					before := l.digest(root)
+					if err := restart(root); err == nil {
+						t.Fatal("accepted corrupt " + stage)
+					}
+					l.checkOriginals(root, before)
+					return
+				}
 			case "before", "after":
 				l.check(os.CopyFS(backup, os.DirFS(backups[0])))
 				l.check(os.Symlink(filepath.Base(backup), marker))
@@ -208,18 +228,22 @@ func TestUserImportsDuplicateLegacyIDs(t *testing.T) {
 				c := l.open(root)
 				c.run("create trigger fail_write before update of execution_id on sessions begin select raise(abort,'synthetic write failure'); end")
 				l.check(c.Close())
+				digest := l.digest(root)
 				if err := restart(root); err == nil || !strings.Contains(err.Error(), "synthetic write failure") {
 					t.Fatal(err)
 				}
+				l.checkOriginals(root, digest)
 				c = l.open(root)
 				c.require("(select count(*) from sessions where execution_id=2)=2")
 				c.run("drop trigger fail_write")
 				l.check(c.Close())
 			case "orphan":
 				l.check(os.Rename(filepath.Join(root, "agents", "removed"), filepath.Join(root, "agents", "unknown")))
+				digest := l.digest(root)
 				if err := restart(root); err == nil || !strings.Contains(err.Error(), "unknown Bot") {
 					t.Fatal(err)
 				}
+				l.checkOriginals(root, digest)
 				return
 			case "wal":
 				tmp := t.TempDir()
@@ -231,6 +255,17 @@ func TestUserImportsDuplicateLegacyIDs(t *testing.T) {
 					copyFile(filepath.Join(tmp, "control.sqlite")+suf, control+suf)
 				}
 				l.check(c.Close())
+				state := filepath.Join(root, "agents", "Dex", "state.sqlite")
+				copyFile(state, filepath.Join(tmp, "state.sqlite"))
+				legacy, e := sql.Open("sqlite", filepath.Join(tmp, "state.sqlite"))
+				l.check(e)
+				fixture := &store321{l, legacy}
+				fixture.run("pragma journal_mode=WAL")
+				fixture.run("update tasks set record=json_set(record,'$.memos.wal','committed') where kind='pi.tool'")
+				for _, suf := range []string{"", "-wal"} {
+					copyFile(filepath.Join(tmp, "state.sqlite")+suf, state+suf)
+				}
+				l.check(legacy.Close())
 			case "v1", "v2":
 				path := filepath.Join(root, "agents", "Dex", "state.sqlite")
 				previous := filepath.Join(t.TempDir(), "v3")
@@ -261,13 +296,27 @@ func TestUserImportsDuplicateLegacyIDs(t *testing.T) {
 			c := l.open(root)
 			defer c.Close()
 			c.require("(select count(*) from exec_conversations)=4 and (select count(*) from exec_submissions)=2")
+			if stage == "nested" {
+				c.require(`exists(select 1 from exec_document_revisions r join exec_documents d on d.id=r.document_id join exec_tasks t on t.id=r.content->>'taskId' where d.kind='pi.tool.nested-call' and t.record->>'owner'=d.owner_id and r.content->>'$.result.taskId'=t.id and r.content->>'$.result.structuredOutput.taskId'=? and d.owner_id<>?1)`, payloadID)
+			}
 			if stage == "wal" {
 				c.require("(select count(*) from sessions where title='WAL only')=2")
 				saved, e := filepath.Glob(filepath.Join(root, "execution-backup-*"))
 				l.check(e)
+				target := t.TempDir()
+				for _, rel := range []string{"control.sqlite", "agents/Dex/state.sqlite", "agents/Cherry/state.sqlite", "agents/removed/state.sqlite"} {
+					copyFile(filepath.Join(saved[0], rel), filepath.Join(target, rel))
+				}
+				l.check(restart(target))
+				recovered := l.open(target)
+				defer recovered.Close()
+				recovered.require("exists(select 1 from exec_tasks where record->>'$.memos.wal'='committed')")
 				restored := l.open(saved[0])
 				defer restored.Close()
 				restored.require("(select count(*) from sessions where title='WAL only')=2")
+				c.require("exists(select 1 from exec_tasks where record->>'$.memos.wal'='committed')")
+				restored.run("attach ? as bot", filepath.Join(saved[0], "agents", "Dex", "state.sqlite"))
+				restored.require("exists(select 1 from bot.tasks where record->>'$.memos.wal'='committed')")
 			}
 		})
 	}
@@ -292,11 +341,7 @@ func TestUserImportsDuplicateLegacyIDs(t *testing.T) {
 			if n != 1 {
 				t.Fatal("expected one changed Cherry submission", n)
 			}
-			digest := l.digest(source)
 			work, err := convert(source, "")
-			if !maps.Equal(digest, l.digest(source)) {
-				t.Fatal("corrupt source changed")
-			}
 			if work != "" || err == nil || !strings.Contains(err.Error(), "Cherry") || !strings.Contains(err.Error(), "submissions") {
 				t.Fatalf("expected rejection of invalid Cherry submission, got work=%q err=%v", work, err)
 			}
@@ -313,8 +358,8 @@ func TestUserImportsDuplicateLegacyIDs(t *testing.T) {
 	}
 	b := start(work)
 	s.require("not exists(select 1 from exec_record_ids where bot_id='removed')")
-	s.require("(select count(*) from monitors m join sessions c on m.session_id=c.id join exec_tasks t on m.operation_key=m.bot_id||'/'||t.id where c.execution_id=m.target_execution_id and t.conversation_id=c.execution_id)=2")
-	s.require("(select count(*) from operations o join exec_tasks t on o.key=o.bot_id||'/'||t.id where t.kind='pi.tool')=2")
+	s.require(`(select count(*) from monitors m join sessions c on m.session_id=c.id join exec_tasks t on m.operation_key=m.bot_id||'/'||(t.record->>'$.memos."dex.legacyTaskId"') where c.execution_id=m.target_execution_id and t.conversation_id=c.execution_id)=2`)
+	s.require(`(select count(*) from operations o join exec_tasks t on o.key=o.bot_id||'/'||(t.record->>'$.memos."dex.legacyTaskId"')  join exec_record_ids i on i.id=t.id and i.bot_id=o.bot_id where t.kind='pi.tool')=2`)
 	currentAnswer := s.num("select record->>'answer' from exec_submissions where request_id='Dex'")
 	n, err = sqlc.New(s.DB).CreateTurnResult(ctx, sqlc.CreateTurnResultParams{ID: "retry", TurnID: "Dex", NativeAnswerID: sql.NullInt64{Int64: currentAnswer, Valid: true}})
 	l.check(err)
@@ -369,6 +414,27 @@ func TestUserImportsDuplicateLegacyIDs(t *testing.T) {
 		l.check(e)
 		if len(h.Items) != original+2 {
 			t.Fatal("replayed", h)
+		}
+	}
+}
+
+func (l *Lab321) legacyStore(data, bot, dir string) *store321 {
+	if dir != "" {
+		dir = filepath.Join(dir, "control.sqlite")
+	}
+	return &store321{l, LegacyState(l.t, filepath.Join(data, "agents", bot, "state.sqlite"), dir, "../../../harness/durable/storage/sqlite")}
+}
+
+func (l *Lab321) checkOriginals(root string, before map[string][32]byte) {
+	l.t.Helper()
+	for path, digest := range before {
+		if !strings.HasSuffix(path, ".sqlite") {
+			continue
+		}
+		data, e := os.ReadFile(filepath.Join(root, path))
+		l.check(e)
+		if sha256.Sum256(data) != digest {
+			l.t.Fatalf("startup modified %s", path)
 		}
 	}
 }

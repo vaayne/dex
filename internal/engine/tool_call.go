@@ -191,7 +191,21 @@ func sourceContext(ctx context.Context, api callAPI, botID string) (TaskContext,
 	if err != nil {
 		return TaskContext{}, err
 	}
-	return TaskContext{BotID: botID, ConversationID: int64(api.ConversationID()), SourceRequestID: id, Key: fmt.Sprintf("%s/%d", botID, api.TaskID())}, nil
+	// Business receipts (including hashes of the key) outlive the split
+	// databases. Only native references use the translated task ID.
+	taskID := api.TaskID()
+	legacy, ok, err := api.Memo(ctx, "dex.legacyTaskId")
+	if err != nil {
+		return TaskContext{}, err
+	}
+	if ok {
+		v, valid := legacy.(float64)
+		if !valid || v < 1 || v > float64(taskID) || float64(int64(v)) != v {
+			return TaskContext{}, errors.New("invalid legacy tool task ID")
+		}
+		taskID = durable.TaskID(v)
+	}
+	return TaskContext{BotID: botID, ConversationID: int64(api.ConversationID()), SourceRequestID: id, Key: fmt.Sprintf("%s/%d", botID, taskID)}, nil
 }
 
 // Only tools that affect the whole run need its membership in addition to the pinned source.

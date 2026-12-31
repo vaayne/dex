@@ -12,6 +12,7 @@ import (
 
 	"github.com/pressly/goose/v3"
 	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/engine/enginetest"
 )
 
 func TestUserInspectsMonitorsViaAPI(t *testing.T) {
@@ -111,8 +112,16 @@ DETACH DATABASE fixture;`); err != nil {
 			t.Fatal(err)
 		}
 	}
+	if err := conn.Close(); err != nil {
+		t.Fatal(err)
+	}
+	state := enginetest.LegacyState(t, filepath.Join(dir, "agents", "default", "state.sqlite"), snapshot, "../../harness/durable/storage/sqlite")
+	if err := state.Close(); err != nil {
+		t.Fatal(err)
+	}
 	// When Dex upgrades and the real native admission dispatcher processes the due prompt.
 	d = startDex(t, dir, "")
+	conn = taskResultDB(t, dir)
 	eventually(t, "migrated follow-up receipt", func() (bool, any) {
 		var status string
 		err := conn.QueryRowContext(t.Context(), `SELECT status FROM submissions WHERE id = 'monitor:legacy-armed:1'`).Scan(&status)

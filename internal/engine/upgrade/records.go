@@ -174,6 +174,12 @@ func (s splitStore) copyRecords(ctx context.Context, c *sql.DB) error {
 	if total != len(m.ids) {
 		return errors.New("incomplete record index")
 	}
+	// Reserve the original identity for all derived business keys. New IDs
+	// start above every imported range, so a new tool cannot reuse this key.
+	if _, err = tx.ExecContext(ctx, `update exec_tasks set record=json_insert(record,'$.memos."dex.legacyTaskId"',id-?1)
+ where kind='pi.tool' and id in (select id+?1 from old.exec_tasks)`, s.offset); err != nil {
+		return err
+	}
 	if err = m.documents(ctx, tx); err != nil {
 		return err
 	}
@@ -197,8 +203,17 @@ func (m translation) validate(ctx context.Context, c *sql.DB) error {
 		`entries e where e.record->>'kind' in ('dex.user','dex.session_result','dex.wake','dex.task_wake')
  and not exists(select 1 from old.exec_submissions u where u.conversation_id=e.conversation_id
  and u.request_id=e.record->>'$.data.requestId' and u.record->>'entry'=e.id)`,
-		`tasks t where t.conversation_id<1 or (t.kind='pi.tool' and t.record->>'$.input.kind'='model' and not exists(
- select 1 from old.exec_entries e where e.id=t.record->>'$.input.assistant' and e.conversation_id=t.conversation_id and e.record->>'kind'='pi.assistant'))`,
+		`tasks t where t.conversation_id<1 or (t.kind='pi.tool' and (
+ json_type(t.record,'$.memos."dex.legacyTaskId"') is not null or
+ coalesce(json_type(t.record,'$.memos'),'object')<>'object' or
+ case when t.record->>'$.input.kind'='nested' then json_type(t.record,'$.input.call') is not 'object'
+ else not exists(
+ select 1 from old.exec_entries e,json_each(e.record,'$.model') m,json_each(m.value,'$.content') b
+ where e.id=t.record->>'$.input.assistant' and e.conversation_id=t.conversation_id
+ and e.record->>'kind'='pi.assistant' and m.value->>'role'='assistant'
+ and b.type='object' and b.value->>'type'='toolCall' and b.value->>'id'=t.record->>'$.input.callId'
+ and json_type(t.record,'$.input.callId')='text' and length(t.record->>'$.input.callId')>0)
+ end))`,
 		`documents where (scope_kind='session')<>(owner_id=0)
  or (scope_kind='task' and record->>'$.scope.taskId' is not owner_id)
  or (scope_kind='conversation' and record->>'$.scope.conversationId' is not owner_id)`,
@@ -291,7 +306,15 @@ func (m translation) documents(ctx context.Context, tx *sql.Tx) error {
 				ConversationID int64 `json:"conversationId"`
 			})
 		case "pi.tool.nested-call":
-			paths = "taskId:task"
+			paths = "taskId:task result.taskId:task"
+			receipt, _ := value.(map[string]any)
+			if result, has := receipt["result"]; has {
+				body, ok := result.(map[string]any)
+				task, valid := receipt["taskId"].(float64)
+				if !ok || !valid || task <= 0 || body["taskId"] != task {
+					return fmt.Errorf("nested document %d has mismatched result task", id)
+				}
+			}
 		case "pi.agent", "pi.usage", "pi.codemode.run", "pi.codemode.store", "pi.codemode.journal":
 		default:
 			return fmt.Errorf("unknown document %s", doc)

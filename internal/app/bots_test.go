@@ -78,7 +78,7 @@ func TestUserCreatesAndValidatesBots(t *testing.T) {
 
 func TestUserKeepsBotSessionsAndUploadsSeparate(t *testing.T) {
 	t.Parallel()
-	// Given two bots whose first execution sessions can have the same ID.
+	// Given two Bots with separate Sessions in the same execution database.
 	dataDir := t.TempDir()
 	d := startDex(t, dataDir, "")
 	d.setModel(t, "echo")
@@ -108,10 +108,10 @@ func TestUserKeepsBotSessionsAndUploadsSeparate(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if aExecution == 0 || aExecution != bExecution {
-		t.Fatalf("expected equal execution conversation IDs: A=%d B=%d", aExecution, bExecution)
+	if aExecution == 0 || bExecution == 0 || aExecution == bExecution {
+		t.Fatalf("expected distinct execution conversation IDs: A=%d B=%d", aExecution, bExecution)
 	}
-	t.Logf("artifact: execution conversation ID=%d in both bots", aExecution)
+	t.Logf("artifact: execution conversation IDs A=%d B=%d", aExecution, bExecution)
 	// Then snapshots and history use each stream's bot.
 	for _, tc := range []struct{ path, want, other string }{{aPath, "A secret", "B secret"}, {bPath, "B secret", "A secret"}} {
 		snapshot := d.watchPath(t, tc.path+"/events")

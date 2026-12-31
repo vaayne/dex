@@ -172,12 +172,6 @@ func (s splitStore) control(ctx context.Context, c *sql.DB) error {
 		if err := requireSQL(ctx, c, "not exists(select 1 from "+table+where+" and cast("+suffix+" as integer) not in(select id from old.exec_tasks where kind='pi.tool'))", s.bot); err != nil {
 			return err
 		}
-		if _, err := c.ExecContext(ctx, "update "+table+" set "+col+"="+prefix+"||(-("+suffix+"+?2))"+where, s.bot, s.offset); err != nil { //nolint:gosec // Only constant table and column names enter the SQL.
-			return err
-		}
-		if _, err := c.ExecContext(ctx, "update "+table+" set "+col+"="+prefix+"||(-"+suffix+")"+where+" and cast("+suffix+" as integer)<0", s.bot); err != nil { //nolint:gosec // Only constant table and column names enter the SQL.
-			return err
-		}
 	}
 	return nil
 }
