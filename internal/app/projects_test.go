@@ -331,6 +331,15 @@ func TestUserSwitchesProjectContext(t *testing.T) {
 	if got := taskTurn(t, d, d.mainSession(t), "pwd"); got != "bash: "+filepath.Join(data, "agents", "default", "workspace") {
 		t.Fatal(got)
 	}
+	var main sessionListItem
+	d.must(t, "GET", "/api/bots/coordinator/sessions/main", nil, &main)
+	ordinary := botSession{bots: b, bot: "coordinator", id: main.ID}
+	message := ordinary.send("instructions")
+	eventually(t, "settled ordinary input", func() (bool, any) { status, _, _ := receiptState(t, conn, message); return status == "done", status })
+	records, err := sqlc.New(conn).ListDreamInput(t.Context(), sqlc.ListDreamInputParams{BotID: "coordinator", AfterSettledAt: sql.NullInt64{Valid: true}, MaxRows: 100})
+	if err != nil || len(records) != 1 || records[0].ID != message {
+		t.Fatalf("Dream input = %v, %v, want only %s", records, err, message)
+	}
 	chats[0].send("echo alpha")
 	chats[0].watch().until(t, "return to Alpha", answered("bash: alpha"))
 }
@@ -345,7 +354,40 @@ func TestUserRunsProjectMainOnCLI(t *testing.T) {
 	var p bot.Project
 	d.must(t, "POST", "/api/projects", map[string]any{"name": "CLI", "instructions": "cli-project-marker", "workdir": bot.Workdir{RunnerID: "local", Path: dir}}, &p, 201)
 	c := botSession{bots: &bots{t: t, d: d}, bot: "coordinator", id: p.MainSessionID}
+	root := filepath.Join(d.dataDir(t), "memory")
+	writeFile(t, filepath.Join(root, "MEMORY.md"), "private-global")
+	writeFile(t, filepath.Join(root, "agents", "coordinator", "MEMORY.md"), "private-bot")
+	writeFile(t, filepath.Join(root, "agents", ".project-shared", "global.md"), "concise replies")
+	writeFile(t, filepath.Join(root, "agents", ".project-shared", "bot-coordinator.md"), "confirm assumptions")
+	writeFile(t, filepath.Join(root, "agents", "project-"+p.ID, "MEMORY.md"), "project note")
+	release := holdCLIMCP(t, dir)
 	receipt := c.send("project CLI")
+	client := connectCLIMCP(t, awaitCLIMCP(t, dir))
+	prompt := cliSystemPrompt(t, dir)
+	if strings.Contains(prompt, "private-") || !strings.Contains(prompt, "concise replies") || !strings.Contains(prompt, "confirm assumptions") || !strings.Contains(prompt, "project note") {
+		t.Fatal("incorrect CLI Project memory")
+	}
+	if got := requireCLIToolText(t, client, "memory_search", map[string]any{"query": "concise"}); got != "No matches found." {
+		t.Fatal(got)
+	}
+	if got := requireCLIToolText(t, client, "memory_search", map[string]any{"query": "concise", "scope": "global_summary"}); !strings.Contains(got, "concise replies") {
+		t.Fatal(got)
+	}
+	requireCLIToolText(t, client, "memory_write", map[string]any{"scope": "project", "path": "note.md", "content": "project only"})
+	if got := requireCLIToolText(t, client, "memory_read", map[string]any{"path": "note.md"}); got != "project only" {
+		t.Fatal(got)
+	}
+	for _, scope := range []string{"global", "bot", "bot_summary", "global_summary"} {
+		if !callCLITool(t, client, "memory_write", map[string]any{"scope": scope, "path": "SUMMARY.md", "content": "blocked"}).IsError {
+			t.Fatal(scope)
+		}
+	}
+	if !callCLITool(t, client, "memory_read", map[string]any{"scope": "global_summary", "path": "MEMORY.md"}).IsError {
+		t.Fatal("CLI read Global index")
+	}
+	if _, err := release.WriteString("release\n"); err != nil {
+		t.Fatal(err)
+	}
 	conn := sessionDB(t, d)
 	eventually(t, "settled CLI", func() (bool, any) { status, _, _ := receiptState(t, conn, receipt); return status == "done", status })
 	if got := waitTaskFile(t, filepath.Join(dir, "cli-system")); !strings.Contains(got, "cli-project-marker") {
@@ -461,6 +503,9 @@ func TestUserDelegatesTwoProjectsToOneCoder(t *testing.T) {
 	s := startBots(t)
 	s.d.setModel(t, "spawn")
 	q := sqlc.New(s.conn)
+	shared := filepath.Join(s.dir, "memory", "agents", ".project-shared")
+	writeFile(t, filepath.Join(shared, "bot-"+s.b.ID+".md"), "Coder summary")
+	writeFile(t, filepath.Join(shared, "bot-coordinator.md"), "Coordinator summary")
 	var deliveries []botSession
 	var dirs []string
 	for _, name := range []string{"Cherry", "Dex"} {
@@ -485,9 +530,14 @@ func TestUserDelegatesTwoProjectsToOneCoder(t *testing.T) {
 		if !strings.Contains(rows[1].content, "private-"+name) {
 			t.Fatal(rows[1].content)
 		}
-		parent.newChild(map[string]any{"bot": "Coder", "title": "Workdir", "message": "pwd", "provider": "faux", "modelId": "bash"})
+		parent.newChild(map[string]any{"bot": "Coder", "title": "Shared", "message": "memory"})
 		rows = waitResults(t, s.conn, parent.id, 3)
-		if got := resultBody(t, rows[2].content)["answer"]; got != "bash: "+dir {
+		if !strings.Contains(rows[2].content, "Coder summary") || strings.Contains(rows[2].content, "Coordinator summary") {
+			t.Fatal(rows[2].content)
+		}
+		parent.newChild(map[string]any{"bot": "Coder", "title": "Workdir", "message": "pwd", "provider": "faux", "modelId": "bash"})
+		rows = waitResults(t, s.conn, parent.id, 4)
+		if got := resultBody(t, rows[3].content)["answer"]; got != "bash: "+dir {
 			t.Fatalf("Coder workdir = %v", got)
 		}
 		s.d.must(t, "PUT", fmt.Sprintf("/api/bots/coordinator/sessions/%d/settings", parent.id), map[string]string{"provider": "faux", "modelId": "tool", "thinkingLevel": "off"}, nil)
@@ -532,6 +582,10 @@ func TestUserDelegatesTwoProjectsToOneCoder(t *testing.T) {
 		if _, err := q.TaskForScopedReceipt(t.Context(), old); !errors.Is(err, sql.ErrNoRows) {
 			t.Fatalf("retired result is still eligible: %v", err)
 		}
+		s.d.must(t, "PUT", fmt.Sprintf("/api/bots/%s/sessions/%d/settings", s.b.ID, delivery), map[string]string{"provider": "faux", "modelId": "memory", "thinkingLevel": "off"}, nil)
+		if got := taskTurnForBot(t, s.d, s.b.ID, delivery, "Check shared experience"); !strings.Contains(got, "Coder summary") || strings.Contains(got, "Coordinator summary") {
+			t.Fatal(got)
+		}
 		deliveries = append(deliveries, botSession{bots: s, bot: s.b.ID, id: delivery})
 		dirs = append(dirs, dir)
 	}
@@ -555,8 +609,8 @@ func TestUserDelegatesTwoProjectsToOneCoder(t *testing.T) {
 		releaseResultGate(t, dir, "work")
 	}
 	waitQuiet(t, s.conn)
-	if n := count(t, s.conn, "SELECT count(*) FROM submissions WHERE source='child'"); n != 6 {
-		t.Fatalf("expected only the six delegated results, got %d", n)
+	if n := count(t, s.conn, "SELECT count(*) FROM submissions WHERE source='child'"); n != 8 {
+		t.Fatalf("expected only the eight delegated results, got %d", n)
 	}
 }
 
@@ -681,5 +735,96 @@ func TestUserCrossBotCwdUsesProjectRunner(t *testing.T) {
 	direct.newChild(args(local))
 	if answer := resultBody(t, waitResults(t, s.conn, direct.id, 1)[0].content)["answer"]; answer != "bash: "+local {
 		t.Fatal(answer)
+	}
+}
+
+func TestUserKeepsProjectHistoryWithinProject(t *testing.T) {
+	t.Parallel()
+	// Given two Projects with the same Coordinator and Coder, and a private Coder chat.
+	s := startBots(t)
+	s.d.setModel(t, "spawn")
+	create := func(name string) (bot.Project, botSession, botSession) {
+		t.Helper()
+		var p bot.Project
+		s.d.must(t, "POST", "/api/projects", map[string]string{"name": name}, &p, 201)
+		main := botSession{bots: s, bot: "coordinator", id: p.MainSessionID}
+		ref := main.newChild(map[string]any{"bot": "Coder", "title": name, "message": "needle " + name, "provider": "faux", "modelId": "echo"})
+		waitResults(t, s.conn, main.id, 1)
+		return p, main, botSession{bots: s, bot: s.b.ID, id: ref.conversation(t)}
+	}
+	p, main, child := create("Alpha")
+	waitSettled(t, s.conn, child.send("second"))
+	_, other, foreign := create("Beta")
+	private := s.echoSession(s.b.ID, "needle private")
+	var task api.TaskSummary
+	s.d.must(t, "POST", "/api/tasks", map[string]string{"projectId": p.ID, "title": "Inspect", "assigneeBotId": s.b.ID, "status": "in_progress"}, &task, 201)
+	waitQuiet(t, s.conn)
+	delivery := botSession{bots: s, bot: s.b.ID, id: *task.ResponsibleSessionId}
+	// Newer private and foreign matches cannot consume the search limit.
+	for _, target := range []string{"all", fmt.Sprint(foreign.id), fmt.Sprint(private.id)} {
+		var out struct {
+			Matches []searchMatch `json:"matches"`
+		}
+		toolJSON(t, main.call("session_search", map[string]any{"bot": "Coder", "session": target, "query": "needle", "limit": 1}), &out)
+		if target == "all" {
+			if len(out.Matches) != 1 || out.Matches[0].Session != fmt.Sprint(child.id) {
+				t.Errorf("search all: %v", out)
+			}
+		} else if len(out.Matches) != 0 {
+			t.Errorf("search %s: %v", target, out)
+		}
+	}
+	// When the delivery Session reads across Bots, only its own Project is visible.
+	s.d.must(t, "PUT", fmt.Sprintf("/api/bots/%s/sessions/%d/settings", delivery.bot, delivery.id), map[string]string{"provider": "faux", "modelId": "tool", "thinkingLevel": "off"}, nil)
+	for _, target := range []botSession{main, foreign, private} {
+		got := taskTurnForBot(t, s.d, delivery.bot, delivery.id, "session_read "+taskJSON(t, map[string]string{"id": fmt.Sprint(target.id)}))
+		if target == main {
+			if !strings.HasPrefix(got, "tool: ") {
+				t.Fatal(got)
+			}
+		} else if !strings.HasPrefix(got, "tool error:") || !strings.Contains(got, "session not found") {
+			t.Errorf("delivery read %d: %.100s", target.id, got)
+		}
+	}
+
+	// Then Project Main and its child have the same boundary.
+	s.d.must(t, "PUT", fmt.Sprintf("/api/bots/%s/sessions/%d/settings", child.bot, child.id), map[string]string{"provider": "faux", "modelId": "spawn", "thinkingLevel": "off"}, nil)
+	for _, caller := range []botSession{main, child} {
+		for _, target := range []botSession{other, foreign, private} {
+			got := caller.call("session_read", map[string]any{"id": fmt.Sprint(target.id)})
+			if !strings.HasPrefix(got, "spawn error") || !strings.Contains(got, "not found") {
+				t.Errorf("%d read %d: %.100s", caller.id, target.id, got)
+			}
+		}
+		var list struct {
+			Sessions []childRef `json:"sessions"`
+		}
+		toolJSON(t, caller.call("session_list", map[string]any{"bot": "all", "scope": "all"}), &list)
+		visible := map[string]bool{fmt.Sprint(main.id): true, fmt.Sprint(child.id): true, fmt.Sprint(delivery.id): true}
+		for _, row := range list.Sessions {
+			if !visible[row.ID] {
+				t.Errorf("%d listed %s", caller.id, row.ID)
+			}
+			delete(visible, row.ID)
+		}
+		if len(visible) > 0 {
+			t.Fatalf("missing sessions: %v", visible)
+		}
+		var page readPage
+		toolJSON(t, caller.call("session_read", map[string]any{"id": fmt.Sprint(main.id), "limit": 1}), &page)
+		if len(page.Turns) != 1 || page.Next == "" {
+			t.Fatal(page)
+		}
+		var older readPage
+		toolJSON(t, caller.call("session_read", map[string]any{"id": fmt.Sprint(main.id), "before": page.Next, "limit": 1}), &older)
+		if len(older.Turns) != 1 || older.Turns[0].Turn == page.Next {
+			t.Fatal(older)
+		}
+	}
+	global := botSession{bots: s, bot: "default", id: s.d.mainSession(t)}
+	var allowed readPage
+	toolJSON(t, global.call("session_read", map[string]any{"id": fmt.Sprint(foreign.id)}), &allowed)
+	if len(allowed.Turns) == 0 {
+		t.Fatal("Bot Main lost access")
 	}
 }

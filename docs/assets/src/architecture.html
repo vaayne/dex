@@ -77,12 +77,12 @@
           </div>
         </div>
         <div class="dex-bnd-en-db">
-          agents/&lt;id&gt;/state.sqlite<small>Engine-only store: pi.inbox, runs, transcripts, tool calls (business never opens it)</small>
+          control.sqlite · exec_*<small>Engine tables for pi.inbox, runs, transcripts, tool calls (business never opens it)</small>
         </div>
       </div>
     </div>
     <div class="dex-bnd-en-bridge">
-      Contract Across Boundary 1: <span>Control calls Engine via typed Go APIs with stable request_id — two stores never share a transaction.</span>
+      Contract Across Boundary 1: <span>Control calls Engine via typed Go APIs with stable request_id. Admission and settlement use separate transactions.</span>
     </div>
     <div class="dex-bnd-en-bottom">
       <div class="dex-bnd-en-strip deliv">

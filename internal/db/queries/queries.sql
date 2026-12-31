@@ -419,6 +419,7 @@ FROM submissions s
 JOIN sessions c ON c.id = s.session_id
 WHERE
     c.bot_id = @bot_id
+    AND c.project_id IS NULL
     AND c.parent_id IS NULL AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
     AND s.source IN ('user', 'parent', 'automation', 'dream')
     AND s.status != 'pending'

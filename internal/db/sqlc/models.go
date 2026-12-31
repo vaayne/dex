@@ -213,6 +213,17 @@ type Dream struct {
 	CreatedAt        int64  `json:"created_at"`
 }
 
+type DurableMetadatum struct {
+	Singleton int64  `json:"singleton"`
+	NextID    string `json:"next_id"`
+	NextSeq   int64  `json:"next_seq"`
+}
+
+type DurableSchema struct {
+	Singleton int64 `json:"singleton"`
+	Version   int64 `json:"version"`
+}
+
 type EffectivePluginTool struct {
 	BotID      string `json:"bot_id"`
 	PluginName string `json:"plugin_name"`
@@ -286,6 +297,65 @@ type EventSubscription struct {
 	PollCursor      sql.NullString `json:"poll_cursor"`
 	PolledAt        sql.NullInt64  `json:"polled_at"`
 	NotifyBotID     sql.NullString `json:"notify_bot_id"`
+}
+
+type ExecConversation struct {
+	ID                  int64         `json:"id"`
+	OwnerConversationID sql.NullInt64 `json:"owner_conversation_id"`
+	OwnerTaskID         sql.NullInt64 `json:"owner_task_id"`
+	Record              string        `json:"record"`
+}
+
+type ExecDocument struct {
+	ID        int64         `json:"id"`
+	Kind      string        `json:"kind"`
+	Family    int64         `json:"family"`
+	KeyValue  string        `json:"key_value"`
+	ScopeKind string        `json:"scope_kind"`
+	OwnerID   int64         `json:"owner_id"`
+	CreatedAt int64         `json:"created_at"`
+	RetiredAt sql.NullInt64 `json:"retired_at"`
+	Record    string        `json:"record"`
+}
+
+type ExecDocumentRevision struct {
+	DocumentID int64  `json:"document_id"`
+	Seq        int64  `json:"seq"`
+	Kind       string `json:"kind"`
+	Version    int64  `json:"version"`
+	Content    string `json:"content"`
+}
+
+type ExecEntry struct {
+	ID             int64         `json:"id"`
+	ConversationID int64         `json:"conversation_id"`
+	Head           sql.NullInt64 `json:"head"`
+	CommitSeq      int64         `json:"commit_seq"`
+	Record         string        `json:"record"`
+}
+
+type ExecRecordID struct {
+	ID         int64  `json:"id"`
+	BotID      string `json:"bot_id"`
+	RecordType string `json:"record_type"`
+}
+
+type ExecSubmission struct {
+	ID             int64          `json:"id"`
+	ConversationID int64          `json:"conversation_id"`
+	RequestID      sql.NullString `json:"request_id"`
+	Status         string         `json:"status"`
+	Record         string         `json:"record"`
+}
+
+type ExecTask struct {
+	ID             int64  `json:"id"`
+	ConversationID int64  `json:"conversation_id"`
+	Kind           string `json:"kind"`
+	Status         string `json:"status"`
+	AbortRequested int64  `json:"abort_requested"`
+	Background     int64  `json:"background"`
+	Record         string `json:"record"`
 }
 
 type FeishuSetting struct {

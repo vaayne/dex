@@ -25,7 +25,7 @@ func TestUserReadsLegacyCLIHistoryAndSelectsOARAfterUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	p, err := goose.NewProvider(goose.DialectSQLite3, conn, migrationFS(t, func(string) bool { return true }))
+	p, err := goose.NewProvider(goose.DialectSQLite3, conn, migrationFS(t, func(string) bool { return true }), goose.WithAllowOutofOrder(true))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,6 +51,10 @@ func TestUserReadsLegacyCLIHistoryAndSelectsOARAfterUpgrade(t *testing.T) {
  ('retired','Old','acp','unused','','m',1),('current','OAR','oar','/bin/sh','demo','m',2),
  ('gateway','API','openai-completions','','','api',3);`)
 	exec(`UPDATE providers SET base_url=?,api_key='test-key' WHERE id='gateway'`, gateway.URL+"/v1")
+	// Keep the old business schema while the current Harness creates the fixture.
+	if _, err := p.ApplyVersion(ctx, 20261231100000, true); err != nil {
+		t.Fatal(err)
+	}
 	id, lost := enginetest.LegacyCLI(t, dir, workdir, conn)
 	exec(`INSERT INTO sessions(id,bot_id,channel_key,cwd,model_provider,model_id,execution_id,acp_mode,created_at) VALUES(1,'default','main',?,'retired','m',?,'plan',1)`, workdir, id)
 	exec(`INSERT INTO bots(id,name,model_provider,model_id,created_at) VALUES('other','Other','faux','echo',1);

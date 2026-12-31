@@ -414,6 +414,16 @@ func (s Snapshot) List() []Metadata {
 // All lists both levels, including values that the bot level overrides.
 func (s Snapshot) All() []Metadata { return slices.Clone(s.all) }
 
+// ContainsValue also checks short values that are too common for log masking.
+func (s Snapshot) ContainsValue(text string) bool {
+	for _, entry := range s.values {
+		if entry.Value != "" && strings.Contains(text, entry.Value) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s Snapshot) HasMask() bool { return s.mask != nil }
 
 func (s Snapshot) Mask(text string) string {

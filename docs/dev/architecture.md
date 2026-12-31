@@ -38,8 +38,8 @@ Source: [architecture.html](../assets/src/architecture.html).
 
 Three hard boundaries keep the single process modular and recoverable:
 
-1. **Control Plane vs Execution Plane (Dual-DB)**: Business services own
-   `control.sqlite` and never open a Bot's `state.sqlite`. Control calls Engine
+1. **Business and execution data**: Business services and the engine own
+   separate tables in one `control.sqlite` file. Control calls Engine
    through typed Go methods with a stable `request_id`.
 2. **Decoupled Delivery**: `live.Hub` streams typed transcript events directly
    from Engine to Web over SSE. Channel replies go through a durable per-peer
@@ -68,13 +68,37 @@ Events and Board holds remain available after the
 Webhook Queue is a separate intake buffer.
 
 `<data dir>/artifacts/` holds the Artifacts of all Bots. Each
-`<data dir>/agents/<id>/` holds a workspace, `.agents/`, and
-`state.sqlite`. Only the engine opens the execution store. It owns native
-admission, queued inputs, runs, transcripts, and tool calls. The Session
-Inbox spans both databases: `submissions` tracks business intent and
-receipts, and harness `pi.inbox` documents track queued inputs after native
-admission. Business services use typed engine calls. A file lock prevents
-two runtimes from opening the same data directory.
+`<data dir>/agents/<id>/` holds a workspace and `.agents/`.
+One process holds the data directory lock. Goose creates the execution tables
+in `control.sqlite`. The engine checks the schema version before it opens a Bot.
+On the first start with separate Bot databases, Dex makes SQLite snapshots
+in a new `execution-backup-*` directory under the data directory. These include
+committed WAL data. Keep enough free space for the snapshots, working copies
+and merged database. Dex preserves Session IDs. It assigns each Bot a separate
+range of execution IDs and commit sequences. It checks the merged copy before
+it replaces `control.sqlite`. It keeps the old Bot files outside the Bot homes.
+A pending `.execution-upgrade` link lets startup finish an interrupted switch.
+If validation fails, startup stops. Correct the reported problem and restart.
+Do not delete source files or the pending link.
+
+To restore the old databases, stop Dex. Use a separate data directory with
+the matching workspaces and settings. Copy the backup's `control.sqlite` and
+each `agents/<bot>/state.sqlite` into the same relative paths. Do not copy
+sidecars or archived `original` files. Start the previous release to use the
+split layout. The current release merges the restored copies on startup.
+
+A Session has a stable business ID. Its nullable, globally unique
+`sessions.execution_id` identifies one native conversation. The engine checks
+the Bot on every lookup and scan. The Bot ID in `exec_record_ids` also scopes
+documents, tasks and submissions. The engine reserves IDs in SQLite. Gaps are
+valid. Each write transaction locks the writer before it reads the next commit
+sequence. Each Bot closes only its own connections. Deleting a Bot removes
+its execution records in the business transaction.
+
+Business `tasks` and `submissions` track Board work and input receipts.
+Engine `exec_tasks`, `exec_submissions` and `exec_documents` track native work,
+admission and the queued inputs in `pi.inbox`. A database backup contains
+both sets of tables. Back up workspace files and keys separately.
 
 ## Message flow
 
@@ -86,10 +110,10 @@ a turn.
 
 Source: [trigger-inbox-outbox.html](../assets/src/trigger-inbox-outbox.html).
 
-Because `control.sqlite` and `state.sqlite` do not share a transaction, every
+Admission and settlement use separate transactions. Each
 submission uses a stable `request_id` for idempotent admission and settlement:
 
-![Dual-DB admission, execution, and settlement](../assets/message-flow.png)
+![Admission, execution, and settlement](../assets/message-flow.png)
 
 Source: [message-flow.puml](../assets/src/message-flow.puml).
 
@@ -108,7 +132,7 @@ Source: [message-flow.puml](../assets/src/message-flow.puml).
    any eligible channel reply to the Outbox. See [reply routing](sessions.md#input-and-replies)
    and [shared delivery](channels.md#shared-channels).
 
-The two stores do not share a transaction. An interrupted creation or fork can
+Creation and binding use separate transactions. An interrupted creation or fork can
 leave an unreferenced native conversation. A restart reacquires admitted work
 by request ID. It does not guarantee that external actions occur once.
 

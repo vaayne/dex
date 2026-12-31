@@ -568,21 +568,23 @@ SELECT
     CAST((SELECT count(*) FROM submissions s WHERE s.session_id = c.id AND s.status = 'pending') AS INTEGER) AS pending
 FROM sessions c
 JOIN bots a ON a.id = c.bot_id
-WHERE NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
-    AND (c.parent_id = ?1 OR (
-        CAST(?2 AS INTEGER) = 1
-        AND (CAST(?3 AS INTEGER) = 1 OR c.bot_id = ?4)
+WHERE (c.project_id = ?1 OR ?1 IS NULL)
+    AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
+    AND (c.parent_id = ?2 OR (
+        CAST(?3 AS INTEGER) = 1
+        AND (CAST(?4 AS INTEGER) = 1 OR c.bot_id = ?5)
     ))
 ORDER BY updated_at DESC, c.id DESC
-LIMIT ?5
+LIMIT ?6
 `
 
 type ListSessionsParams struct {
-	ParentID    sql.NullInt64 `json:"parent_id"`
-	AllSessions int64         `json:"all_sessions"`
-	AllBots     int64         `json:"all_bots"`
-	BotID       string        `json:"bot_id"`
-	MaxRows     int64         `json:"max_rows"`
+	ProjectID   sql.NullString `json:"project_id"`
+	ParentID    sql.NullInt64  `json:"parent_id"`
+	AllSessions int64          `json:"all_sessions"`
+	AllBots     int64          `json:"all_bots"`
+	BotID       string         `json:"bot_id"`
+	MaxRows     int64          `json:"max_rows"`
 }
 
 type ListSessionsRow struct {
@@ -601,6 +603,7 @@ type ListSessionsRow struct {
 // bot, newest activity first. A row names the parent. The list leaves out dreams.
 func (q *Queries) ListSessions(ctx context.Context, arg ListSessionsParams) ([]ListSessionsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listSessions,
+		arg.ProjectID,
 		arg.ParentID,
 		arg.AllSessions,
 		arg.AllBots,
@@ -811,34 +814,36 @@ SELECT s.id, s.session_id, c.bot_id, a.name AS bot_name, c.title, s.content, s.a
 FROM submissions s
 JOIN sessions c ON c.id = s.session_id
 JOIN bots a ON a.id = c.bot_id
-WHERE s.source IN ('user', 'parent', 'automation')
-    AND s.id <> ?1
-    AND (CAST(?2 AS INTEGER) = 1 OR c.bot_id = ?3)
-    AND (CAST(?4 AS INTEGER) = 0 OR c.id = ?4)
-    AND s.created_at >= ?5
-    AND (CAST(?6 AS TEXT) = '' OR instr(lower(s.content), CAST(?6 AS TEXT)) > 0 OR instr(lower(coalesce(s.answer, '')), CAST(?6 AS TEXT)) > 0)
+WHERE (c.project_id = ?1 OR ?1 IS NULL)
+    AND s.source IN ('user', 'parent', 'automation')
+    AND s.id <> ?2
+    AND (CAST(?3 AS INTEGER) = 1 OR c.bot_id = ?4)
+    AND (CAST(?5 AS INTEGER) = 0 OR c.id = ?5)
+    AND s.created_at >= ?6
     AND (CAST(?7 AS TEXT) = '' OR instr(lower(s.content), CAST(?7 AS TEXT)) > 0 OR instr(lower(coalesce(s.answer, '')), CAST(?7 AS TEXT)) > 0)
     AND (CAST(?8 AS TEXT) = '' OR instr(lower(s.content), CAST(?8 AS TEXT)) > 0 OR instr(lower(coalesce(s.answer, '')), CAST(?8 AS TEXT)) > 0)
     AND (CAST(?9 AS TEXT) = '' OR instr(lower(s.content), CAST(?9 AS TEXT)) > 0 OR instr(lower(coalesce(s.answer, '')), CAST(?9 AS TEXT)) > 0)
     AND (CAST(?10 AS TEXT) = '' OR instr(lower(s.content), CAST(?10 AS TEXT)) > 0 OR instr(lower(coalesce(s.answer, '')), CAST(?10 AS TEXT)) > 0)
     AND (CAST(?11 AS TEXT) = '' OR instr(lower(s.content), CAST(?11 AS TEXT)) > 0 OR instr(lower(coalesce(s.answer, '')), CAST(?11 AS TEXT)) > 0)
+    AND (CAST(?12 AS TEXT) = '' OR instr(lower(s.content), CAST(?12 AS TEXT)) > 0 OR instr(lower(coalesce(s.answer, '')), CAST(?12 AS TEXT)) > 0)
 ORDER BY s.rowid DESC
-LIMIT ?12
+LIMIT ?13
 `
 
 type SearchTurnsParams struct {
-	ExcludedTurnID string `json:"excluded_turn_id"`
-	AllBots        int64  `json:"all_bots"`
-	BotID          string `json:"bot_id"`
-	SessionID      int64  `json:"session_id"`
-	Since          int64  `json:"since"`
-	W1             string `json:"w1"`
-	W2             string `json:"w2"`
-	W3             string `json:"w3"`
-	W4             string `json:"w4"`
-	W5             string `json:"w5"`
-	W6             string `json:"w6"`
-	MaxRows        int64  `json:"max_rows"`
+	ProjectID      sql.NullString `json:"project_id"`
+	ExcludedTurnID string         `json:"excluded_turn_id"`
+	AllBots        int64          `json:"all_bots"`
+	BotID          string         `json:"bot_id"`
+	SessionID      int64          `json:"session_id"`
+	Since          int64          `json:"since"`
+	W1             string         `json:"w1"`
+	W2             string         `json:"w2"`
+	W3             string         `json:"w3"`
+	W4             string         `json:"w4"`
+	W5             string         `json:"w5"`
+	W6             string         `json:"w6"`
+	MaxRows        int64          `json:"max_rows"`
 }
 
 type SearchTurnsRow struct {
@@ -856,6 +861,7 @@ type SearchTurnsRow struct {
 // lowercases ASCII letters of the words, and lower() does the same for the text.
 func (q *Queries) SearchTurns(ctx context.Context, arg SearchTurnsParams) ([]SearchTurnsRow, error) {
 	rows, err := q.db.QueryContext(ctx, searchTurns,
+		arg.ProjectID,
 		arg.ExcludedTurnID,
 		arg.AllBots,
 		arg.BotID,

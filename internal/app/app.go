@@ -33,6 +33,7 @@ import (
 	"github.com/vaayne/dex/internal/dexoar"
 	"github.com/vaayne/dex/internal/dream"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/engine/upgrade"
 	"github.com/vaayne/dex/internal/event"
 	"github.com/vaayne/dex/internal/host/loginenv"
 	"github.com/vaayne/dex/internal/host/sysops"
@@ -163,11 +164,21 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			err = errors.Join(err, releaseWorkspaceLock(lock))
 		}
 	}()
+	if err := upgrade.Storage(ctx, cfg.DataDir); err != nil {
+		return nil, fmt.Errorf("upgrade execution storage: %w", err)
+	}
 	conn, err := db.Open(ctx, filepath.Join(cfg.DataDir, "control.sqlite"))
 	if err != nil {
 		return nil, err
 	}
 	q := sqlc.New(conn)
+	missing, err := q.HasMissingExecution(ctx)
+	if err != nil {
+		return nil, errors.Join(err, conn.Close())
+	}
+	if missing {
+		return nil, errors.Join(errors.New("missing or mismatched session execution"), conn.Close())
+	}
 	err = q.CreateBotIfMissing(ctx, sqlc.CreateBotIfMissingParams{
 		ID: DefaultBotID, Name: "Dex", CreatedAt: time.Now().UnixMilli(),
 	})
@@ -242,15 +253,17 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		ToolProvider: func(ctx context.Context, botID, operation, revision string) (ai.ProviderConfig, error) {
 			return prefs.ToolProvider(ctx, botID, operation, revision)
 		},
-		MCPServers:    engine.NewMCPStore(conn),
-		BotExists:     q.BotExists,
-		Vault:         secrets,
-		DataDir:       cfg.DataDir,
-		Home:          cfg.Home,
-		BaseEnv:       cfg.ToolEnv,
-		LoginEnv:      cfg.LoginEnv,
-		ExecEnv:       execProvider,
-		MemoryProject: func(ctx context.Context, ref engine.Ref) (string, error) { return sessions.MemoryProject(ctx, ref) },
+		MCPServers: engine.NewMCPStore(conn),
+		BotExists:  q.BotExists,
+		Vault:      secrets,
+		DataDir:    cfg.DataDir,
+		Home:       cfg.Home,
+		BaseEnv:    cfg.ToolEnv,
+		LoginEnv:   cfg.LoginEnv,
+		ExecEnv:    execProvider,
+		MemoryContext: func(ctx context.Context, ref engine.Ref) (engine.MemoryContext, error) {
+			return sessions.MemoryContext(ctx, ref)
+		},
 		SessionRunner: func(ctx context.Context, ref engine.Ref) (string, error) {
 			return sessions.SessionRunner(ctx, ref)
 		},

@@ -50,7 +50,7 @@ func (s *Storage) commit(ctx context.Context, batches [][]durable.StorageWrite) 
 	if err := tx.QueryRowContext(ctx, "SELECT next_id, next_seq FROM durable_metadata WHERE singleton=1").Scan(&persistedID, &first); err != nil {
 		return result, 0, err
 	}
-	nextID := max(s.nextID, persistedID)
+	nextID := persistedID
 	result.Kind = durable.CommitStored
 	for i, writes := range batches {
 		if _, err := tx.ExecContext(ctx, "SAVEPOINT batch"); err != nil {
@@ -88,7 +88,7 @@ func (s *Storage) commit(ctx context.Context, batches [][]durable.StorageWrite) 
 	if err := tx.Commit(); err != nil {
 		return durable.CommitResult{}, 0, err
 	}
-	s.nextID = nextID
+
 	return result, first, nil
 }
 
@@ -96,16 +96,16 @@ func (s *Storage) claim(ctx context.Context, tx *sql.Tx, id int64, kind string, 
 	if id < 1 || id > durable.MaxID {
 		return refuse("invalid %s ID: %d", kind, id)
 	}
-	var existing string
-	err := tx.QueryRowContext(ctx, "SELECT record_type FROM record_ids WHERE id = ?", id).Scan(&existing)
+	var existing, bot string
+	err := tx.QueryRowContext(ctx, "SELECT record_type,bot_id FROM exec_record_ids WHERE id = ?", id).Scan(&existing, &bot)
 	switch {
 	case err == nil:
-		if mutable && existing == kind {
+		if mutable && existing == kind && bot == s.botID {
 			return nil
 		}
 		return refuse("ID %d already belongs to %s", id, existing)
 	case errors.Is(err, sql.ErrNoRows):
-		_, err = tx.ExecContext(ctx, "INSERT INTO record_ids (id, record_type) VALUES (?, ?)", id, kind)
+		_, err = tx.ExecContext(ctx, "INSERT INTO exec_record_ids (id, record_type,bot_id) VALUES (?, ?,?)", id, kind, s.botID)
 	}
 	return err
 }
@@ -160,18 +160,18 @@ func (s *Storage) writeBatch(ctx context.Context, tx *sql.Tx, seq durable.Seq, w
 				conversation, task = &owner.ConversationID, &owner.TaskID
 			}
 			params = []any{id, conversation, task}
-			statement = "INSERT INTO conversations (id, owner_conversation_id, owner_task_id, record) VALUES (?, ?, ?, ?)"
+			statement = "INSERT INTO exec_conversations (id, owner_conversation_id, owner_task_id, record) VALUES (?, ?, ?, ?)"
 		case durable.EntryWrite:
 			id, kind, record = int64(v.Value.ID), "entry", v.Value
 			params = []any{id, v.Value.ConversationID, v.Value.Head, seq}
-			statement = "INSERT INTO entries (id, conversation_id, head, commit_seq, record) VALUES (?, ?, ?, ?, ?)"
+			statement = "INSERT INTO exec_entries (id, conversation_id, head, commit_seq, record) VALUES (?, ?, ?, ?, ?)"
 		case durable.TaskWrite:
 			id, kind, record, mutable = int64(v.Value.ID), "task", v.Value, true
 			if err := durable.CheckIdentity("Task kind", v.Value.Kind); err != nil {
 				return 0, refuse("%v", err)
 			}
 			params = []any{id, v.Value.ConversationID, v.Value.Kind, v.Value.State.Status, v.Value.AbortRequested, v.Value.Background}
-			statement = "INSERT INTO tasks (id, conversation_id, kind, status, abort_requested, background, record) VALUES (?, ?, ?, ?, ?, ?, ?)" +
+			statement = "INSERT INTO exec_tasks (id, conversation_id, kind, status, abort_requested, background, record) VALUES (?, ?, ?, ?, ?, ?, ?)" +
 				" ON CONFLICT(id) DO UPDATE SET conversation_id=excluded.conversation_id, kind=excluded.kind, status=excluded.status," +
 				" abort_requested=excluded.abort_requested, background=excluded.background, record=excluded.record"
 		case durable.SubmissionWrite:
@@ -182,7 +182,7 @@ func (s *Storage) writeBatch(ctx context.Context, tx *sql.Tx, seq durable.Seq, w
 				}
 			}
 			params = []any{id, v.Value.ConversationID, v.Value.RequestID, v.Value.Status}
-			statement = "INSERT INTO submissions (id, conversation_id, request_id, status, record) VALUES (?, ?, ?, ?, ?)" +
+			statement = "INSERT INTO exec_submissions (id, conversation_id, request_id, status, record) VALUES (?, ?, ?, ?, ?)" +
 				" ON CONFLICT(id) DO UPDATE SET conversation_id=excluded.conversation_id, request_id=excluded.request_id, status=excluded.status, record=excluded.record"
 		case durable.DocumentRetireWrite:
 			record, err := s.documentRecord(ctx, tx, v.ID)
@@ -193,7 +193,7 @@ func (s *Storage) writeBatch(ctx context.Context, tx *sql.Tx, seq durable.Seq, w
 				return 0, refuse("document %d is not current", v.ID)
 			}
 			record.RetiredAt = &seq
-			if err := writeJSON(ctx, tx, "UPDATE documents SET retired_at=?1, record=?3 WHERE id=?2", []any{seq, v.ID}, record); err != nil {
+			if err := writeJSON(ctx, tx, "UPDATE exec_documents SET retired_at=?1, record=?3 WHERE id=?2", []any{seq, v.ID}, record); err != nil {
 				return 0, err
 			}
 			continue
@@ -280,7 +280,7 @@ func (s *Storage) writeDocument(ctx context.Context, tx *sql.Tx, seq durable.Seq
 		if current != nil {
 			return refuse("document address already has a current incarnation")
 		}
-		if err := writeJSON(ctx, tx, "INSERT INTO documents (id, kind, family, key_value, scope_kind, owner_id, created_at, retired_at, record) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		if err := writeJSON(ctx, tx, "INSERT INTO exec_documents (id, kind, family, key_value, scope_kind, owner_id, created_at, retired_at, record) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
 			[]any{id, record.Kind, family, key, record.Scope.Kind, scopeOwner(record.Scope), seq, nil}, record); err != nil {
 			return err
 		}
@@ -304,7 +304,7 @@ func (s *Storage) writeDocument(ctx context.Context, tx *sql.Tx, seq durable.Seq
 	}
 	if content.Kind == durable.ContentDelta {
 		var version int
-		err := tx.QueryRowContext(ctx, "SELECT version FROM document_revisions WHERE document_id = ? ORDER BY seq DESC LIMIT 1", id).Scan(&version)
+		err := tx.QueryRowContext(ctx, "SELECT version FROM exec_document_revisions WHERE document_id = ? ORDER BY seq DESC LIMIT 1", id).Scan(&version)
 		if errors.Is(err, sql.ErrNoRows) {
 			return refuse("document %d delta has no base", id)
 		}
@@ -316,7 +316,7 @@ func (s *Storage) writeDocument(ctx context.Context, tx *sql.Tx, seq durable.Seq
 		}
 	}
 	if currentOnly(*record) && content.Kind == durable.ContentBase {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM document_revisions WHERE document_id = ?", id); err != nil {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM exec_document_revisions WHERE document_id = ?", id); err != nil {
 			return err
 		}
 	}
@@ -324,6 +324,6 @@ func (s *Storage) writeDocument(ctx context.Context, tx *sql.Tx, seq durable.Seq
 	if content.Kind == durable.ContentDelta {
 		payload = content.Ops
 	}
-	return writeJSON(ctx, tx, "INSERT INTO document_revisions (document_id, seq, kind, version, content) VALUES (?, ?, ?, ?, ?)",
+	return writeJSON(ctx, tx, "INSERT INTO exec_document_revisions (document_id, seq, kind, version, content) VALUES (?, ?, ?, ?, ?)",
 		[]any{id, seq, content.Kind, content.Version}, payload)
 }

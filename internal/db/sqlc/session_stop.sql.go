@@ -77,6 +77,22 @@ func (q *Queries) GetSessionByExecution(ctx context.Context, arg GetSessionByExe
 	return i, err
 }
 
+const hasMissingExecution = `-- name: HasMissingExecution :one
+SELECT EXISTS (
+    SELECT 1 FROM sessions s
+    LEFT JOIN exec_conversations c ON c.id = s.execution_id
+    LEFT JOIN exec_record_ids r ON r.id = c.id
+    WHERE s.execution_id IS NOT NULL AND r.bot_id IS NOT s.bot_id
+)
+`
+
+func (q *Queries) HasMissingExecution(ctx context.Context) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasMissingExecution)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const stopSessionSubmissions = `-- name: StopSessionSubmissions :execrows
 UPDATE submissions SET status = 'unanswered', reason = 'stopped', settled_at = ?1
 WHERE session_id = ?2 AND status = 'pending'

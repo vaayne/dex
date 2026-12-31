@@ -133,7 +133,7 @@ func New(config Config) (*Bots, error) {
 		return nil, err
 	}
 	bots := &Bots{vault: config.Vault, Catalog: newCatalog(config.FakeModel, config.FakeInputSuffixes...), config: config, codeSandbox: codeSandbox, skillStores: map[string]*skillStore{}, memory: newMemoryRepo(filepath.Join(config.DataDir, "memory"), config.BaseEnv), env: newToolEnv(config.Home, config.BaseEnv, config.LoginEnv), resources: map[string]*botResources{}, deleted: map[string]struct{}{}, activity: map[Ref]*activityRecord{}, activityWatches: map[Ref]*childActivityWatch{}, usageCache: map[Ref]sessionUsageState{}, recovering: map[string]map[durable.ConversationID]bool{}, opening: map[string]*botOpening{}, busy: map[string]int{}, dirty: map[string]string{}, refused: map[string]string{}, reloadWake: make(chan struct{}, 1), serial: map[Ref]chan struct{}{}, closeDone: make(chan struct{})}
-	bots.memory.project = config.MemoryProject
+	bots.memory.lookup = config.MemoryContext
 	bots.Catalog.hostEnv = bots.env
 	bots.Catalog.cliRunners = config.CLIRunners
 	bots.Catalog.modelsDev = newModelsDevStore(config.DataDir, config.ModelsDevURL, config.FakeModel)
@@ -541,7 +541,13 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 			},
 		})
 	}
-	store, err := storage.Open(ctx, filepath.Join(dir, "state.sqlite"), storage.Options{})
+	if _, err := os.Lstat(filepath.Join(dir, "state.sqlite")); !errors.Is(err, os.ErrNotExist) {
+		if err != nil {
+			return nil, err
+		}
+		return nil, errors.New("legacy state.sqlite requires startup migration")
+	}
+	store, err := storage.Open(ctx, filepath.Join(a.config.DataDir, "control.sqlite"), storage.Options{BotID: botID})
 	if err != nil {
 		return nil, err
 	}

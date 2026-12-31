@@ -396,7 +396,8 @@ The catalog includes these platform tools when the native selection permits them
   and `project_update`. Writes require a direct Owner message.
 - Bots and storage: `bot_list`, `bot_get`, `bot_create`, `bot_update`,
   `secret_list`, `memory_search`, `memory_read`, `memory_write`, `memory_edit`.
-  Memory tools use the Bot's memory permissions. Reads reject images and check
+  Memory tools use the [Session and Bot scopes](bots.md#memory).
+  Reads reject images and check
   the file prefix for binary bytes before they decode text.
 - Skills: `skill_list`, `skill_read`, `skill_write`, `skill_edit`, `skill_delete`.
   Managed reads use the same text check as Memory. Managed skill lists, writes,
@@ -587,7 +588,7 @@ writing child separate files or directories. The tools are:
   output, or thinking. Other tool names become `other`. An available empty list
   means no tool was running in the last observation. Unavailable means there is
   no live observation. The engine observes child sessions only, and a watch can
-  fail or end before settlement. It reads any session of any bot except dreams.
+  fail or end before settlement. The Project and Event restrictions below apply. Dreams are excluded.
   `turn` with `offset` reads the rest of a cut text.
 - `session_search` finds turns whose input or answer contains every word of a
   query. It searches the current session by default, including turns before
@@ -757,12 +758,16 @@ against them:
   gate. The transaction that stores a result does not take the parent's gate.
 - Restart recovery settles the admitted inputs of each child under the bot of
   the child, and sends the one `interrupted` result to the parent in its bot.
-- `session_read` reads any session except dreams. With `session: "all"`,
+- For `session_read`, `session_list`, and `session_search`, a caller with a Project
+  can see only Sessions in that Project. This includes Project Main, children,
+  and Task delivery Sessions across Bots. The limit applies after Project filtering.
+  Callers without a Project keep their existing access. Dream and Event restrictions
+  still apply. With `session: "all"`,
   `session_search` searches all sessions of the selected bot or bots.
   `session_list` always shows the children of the caller and takes `bot` for the
   other sessions. The default bot is the caller's bot. An ambiguous bot name is
   an error that lists the IDs.
-- Artifacts are global, like `session_read`. A child publishes files with
+- Artifacts are global. A child publishes files with
   `artifact_publish`. Its tool result provides the Version URL, and each Version
   records the Bot and Session that published it. Any Session, in any Bot, can find
   the Artifact with `artifact_list`, copy it with `artifact_get`, and add a Version.
@@ -937,8 +942,8 @@ start and Runner acknowledgement times are unknown.
 
 At process start, control reads the native state of every pending input in a
 child with a pending parent input, including admission gaps. The engine reads
-committed records without opening or resuming a Harness. Control never opens
-`state.sqlite`. A saved completion or failure settles through the normal
+committed records without opening or resuming a Harness. Control calls the engine
+through its typed API. A saved completion or failure settles through the normal
 transaction. If a parent input is placed in an unfinished run, recovery
 interrupts the placed inputs and withdraws queued and unadmitted inputs. Each
 placed parent input gets an interrupted result with the withdrawal count.

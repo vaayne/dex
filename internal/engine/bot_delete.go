@@ -4,13 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"sync"
 
 	"github.com/vaayne/dex/harness/durable"
 	storage "github.com/vaayne/dex/harness/durable/storage/sqlite"
-	"github.com/vaayne/dex/internal/privatepath"
 )
 
 // DeleteLease holds the runtime slot while control commits or aborts a Bot deletion.
@@ -78,23 +76,8 @@ func checkOpenDeleteIdle(ctx context.Context, res *botResources) error {
 }
 
 func (a *Bots) checkColdDeleteIdle(ctx context.Context, id string) (resultErr error) {
-	root, err := os.OpenRoot(a.config.DataDir)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = root.Close() }()
-	if err := privatepath.CheckDir(root, "agents", id); errors.Is(err, os.ErrNotExist) {
-		return ctx.Err()
-	} else if err != nil {
-		return err
-	}
-	path := filepath.Join(a.config.DataDir, "agents", id, "state.sqlite")
-	if info, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
-		return ctx.Err()
-	} else if err != nil || !info.Mode().IsRegular() {
-		return fmt.Errorf("%w: the native database cannot be checked", ErrBusy)
-	}
-	store, err := storage.Open(ctx, path, storage.Options{})
+	path := filepath.Join(a.config.DataDir, "control.sqlite")
+	store, err := storage.Open(ctx, path, storage.Options{BotID: id})
 	if err != nil {
 		return fmt.Errorf("%w: check native database: %w", ErrBusy, err)
 	}

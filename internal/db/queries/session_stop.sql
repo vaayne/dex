@@ -13,3 +13,11 @@ WHERE session_id = @session_id AND status = 'pending';
 -- Stop ends one pending input that native execution withdrew.
 UPDATE submissions SET status = 'unanswered', reason = 'stopped', settled_at = @now
 WHERE id = @id AND status = 'pending';
+
+-- name: HasMissingExecution :one
+SELECT EXISTS (
+    SELECT 1 FROM sessions s
+    LEFT JOIN exec_conversations c ON c.id = s.execution_id
+    LEFT JOIN exec_record_ids r ON r.id = c.id
+    WHERE s.execution_id IS NOT NULL AND r.bot_id IS NOT s.bot_id
+);

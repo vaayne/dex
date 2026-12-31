@@ -300,7 +300,7 @@ func TestUserDeferredCommitsCoalesceAndReadOnlyCommitDoesNotFlush(t *testing.T) 
 	}
 	defer db.Close()
 	var ops int
-	if err := db.QueryRowContext(ctx, "SELECT json_array_length(content) FROM document_revisions WHERE document_id = ? AND kind = 'delta' ORDER BY seq DESC LIMIT 1", snap.Record.ID).Scan(&ops); err != nil || ops != 1 {
+	if err := db.QueryRowContext(ctx, "SELECT json_array_length(content) FROM exec_document_revisions WHERE document_id = ? AND kind = 'delta' ORDER BY seq DESC LIMIT 1", snap.Record.ID).Scan(&ops); err != nil || ops != 1 {
 		t.Fatalf("flushed %d ops, want one: %v", ops, err)
 	}
 	reopened, err := sqlite.Open(ctx, path, sqlite.Options{})

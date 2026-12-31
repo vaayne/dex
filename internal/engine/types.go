@@ -145,10 +145,10 @@ type Config struct {
 	// BaseEnv.
 	LoginEnv func(ctx context.Context, base map[string]string) (map[string]string, error)
 	// ExecEnv configures bot workspace and execution backends. Nil defaults to a host-local provider.
-	ExecEnv runner.Provider
+	ExecEnv       runner.Provider
+	MemoryContext func(context.Context, Ref) (MemoryContext, error)
 	// SessionRunner returns the explicit execution environment of a session, or
 	// empty when the session follows its bot. Nil makes every session follow its bot.
-	MemoryProject func(context.Context, Ref) (string, error)
 	SessionRunner func(ctx context.Context, ref Ref) (string, error)
 	// FallbackModel returns the current fallback model for a bot, or an empty ModelRef.
 	FallbackModel func(ctx context.Context, botID string) ModelRef

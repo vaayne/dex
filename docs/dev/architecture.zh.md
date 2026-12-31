@@ -2,7 +2,7 @@
 
 > English reference: [Architecture](architecture.md) · [Tasks](tasks.md).
 
-本文档按**“30 秒看懂闭环 → 三条硬边界 → 消息路由与双库可靠性 → 多 Bot 与 Board 协同”**的顺序展开，帮助快速建立 Dex 的整体架构心智模型。
+本文档按**“30 秒看懂闭环 → 三条硬边界 → 消息路由与单库可靠性 → 多 Bot 与 Board 协同”**的顺序展开，帮助快速建立 Dex 的整体架构心智模型。
 
 ## 1. 30 秒看懂 Dex：Always-On 运行闭环
 
@@ -28,12 +28,16 @@ Dex 将 HTTP、渠道适配器、业务服务与模型执行全部运行在单�
 
 源文件：[architecture.zh.html](../assets/src/architecture.zh.html)。
 
-1. **控制面 vs 执行面（双 SQLite 分治）**：业务服务只读写 `control.sqlite`，绝不直接打开每个 Bot 的 `agents/<id>/state.sqlite`；跨边界只通过强类型 Go 接口 + 稳定 `request_id` 通信。
+1. **业务和执行数据归属**：业务服务和引擎共用 `control.sqlite`，各自管理独立的表；跨边界只通过强类型 Go 接口 + 稳定 `request_id` 通信。
 2. **投递与执行解耦**：Web 实时流由 `live.Hub` 直连引擎投影推送；渠道回复经持久化 Outbox 按 peer 保序重试，慢客户端或平台抖动绝不阻塞模型运行。
 3. **控制主机 vs Session Runner**：记忆、Vault 解密与 MCP 留在控制主机；bash 和文件工具在 Session 选定的 Runner（Local / SSH / `dex-agent`）上执行，绝不静默降级。
    Session 优先使用显式指定的 Runner 和工作目录。未指定时，Session 使用项目的默认位置。两者都没有时，Session 使用本机的 Bot 工作区。模型与可选推理等级一起选择，与工作目录相互独立。
 
-## 3. Trigger → Inbox → Outbox 路由与双库可靠性
+Goose 在 `control.sqlite` 中创建业务表和 `exec_*` 执行表。Session 的业务 ID 保持稳定，非空的 `sessions.execution_id` 全局唯一，对应一个执行会话。引擎用 `exec_record_ids.bot_id` 限制读写范围。SQLite 统一分配执行 ID 和提交序号。关闭 Bot 仅关闭其连接，删除 Bot 则在同一事务内清理执行记录。
+
+首次启动会在数据目录下新建 `execution-backup-*`，备份含 WAL 已提交记录的控制库与各 Bot 库。Dex 在副本中重排执行 ID 和提交序列，保留业务会话 ID，校验后原子替换控制库。中断后重启会继续处理，校验失败时停止。请保留备份、原库和 `.execution-upgrade` 标记。还原时先停机，在独立目录按原路径恢复备份中的 `control.sqlite` 和各 `agents/<bot>/state.sqlite`，并配套恢复工作区和设置。新版启动会重新合库。数据库备份覆盖业务和执行记录，工作区与密钥需另行备份。
+
+## 3. Trigger → Inbox → Outbox 路由与单库可靠性
 
 需要运行会话的触发请求进入 `submissions`，结算时按来源分流。Event 订阅可以只收录事件。可信事件直接唤醒匹配的 Monitor。启用分拣后，Event Session 可在结算成功时向 Main 上报。
 
@@ -41,9 +45,9 @@ Dex 将 HTTP、渠道适配器、业务服务与模型执行全部运行在单�
 
 源文件：[trigger-inbox-outbox.zh.html](../assets/src/trigger-inbox-outbox.zh.html)。
 
-由于业务库与执行库不共享事务，可靠性依赖贯穿全程的稳定 `request_id`：先落业务收据返回 `202`，再幂等写入 PiG `pi.inbox` 并回写 `admitted_at`，执行结束后在单个 `control.sqlite` 事务内原子结算收据、Outbox、Question 与子会话结果：
+业务写入和执行准入分步提交，可靠性依赖贯穿全程的稳定 `request_id`：先落业务收据返回 `202`，再幂等写入 PiG `pi.inbox` 并回写 `admitted_at`，执行结束后在单个 `control.sqlite` 事务内原子结算收据、Outbox、Question 与子会话结果：
 
-![双库接力与单事务结算时序](../assets/message-flow.zh.png)
+![单库接力与单事务结算时序](../assets/message-flow.zh.png)
 
 源文件：[message-flow.zh.puml](../assets/src/message-flow.zh.puml)。
 
