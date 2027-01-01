@@ -86,6 +86,7 @@ const makeTask = (key: string, title: string): TaskSummary => ({
   number: 1,
   title,
   status: "ready",
+  ownerBotId: "default",
   assigneeBotId: "default",
   revision: 1,
   blocked: false,

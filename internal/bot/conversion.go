@@ -66,6 +66,13 @@ func conversionPreview(ctx context.Context, q *sqlc.Queries, id string) (Convers
 	for n := 2; names[strings.ToLower(name)]; n++ {
 		name = fmt.Sprintf("%s (%d)", base, n)
 	}
+	conflict, err := q.ConversionTaskConflict(ctx, id)
+	if err != nil {
+		return ConversionPreview{}, err
+	}
+	if conflict {
+		return ConversionPreview{}, fmt.Errorf("%w: conversion cannot preserve Task Owner and Executor", ErrProjectConflict)
+	}
 	inventory, err := q.ConversionInventory(ctx, id)
 	if err != nil {
 		return ConversionPreview{}, err

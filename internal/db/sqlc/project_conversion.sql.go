@@ -378,6 +378,24 @@ func (q *Queries) ConversionInventory(ctx context.Context, source string) (Conve
 	return i, err
 }
 
+const conversionTaskConflict = `-- name: ConversionTaskConflict :one
+SELECT EXISTS (
+  SELECT 1 FROM tasks WHERE project_id IS NULL
+    AND (assignee_bot_id = ?1 OR owner_bot_id = ?1)
+    AND (owner_bot_id <> assignee_bot_id OR
+      ((owner_bot_id IS NOT NULL OR EXISTS (SELECT 1 FROM sessions WHERE bot_id = ?1 AND channel_key = 'main')) AND NOT EXISTS (
+        SELECT 1 FROM main_sessions WHERE bot_id = ?1 AND project_id IS NULL
+      )))
+)
+`
+
+func (q *Queries) ConversionTaskConflict(ctx context.Context, source string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, conversionTaskConflict, source)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const convertedConversations = `-- name: ConvertedConversations :many
 SELECT conversation_id FROM conversation_profiles WHERE storage_key=?
 `
@@ -883,7 +901,7 @@ func (q *Queries) TransferProjectSessions(ctx context.Context, source sql.NullSt
 }
 
 const transferProjectTasks = `-- name: TransferProjectTasks :exec
-UPDATE tasks SET project_id = coalesce(project_id, ?1), assignee_bot_id = 'coordinator'
+UPDATE tasks SET project_id = coalesce(project_id, ?1), assignee_bot_id = 'coordinator', owner_bot_id = NULL
 WHERE assignee_bot_id = ?2
 `
 

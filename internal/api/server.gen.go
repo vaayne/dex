@@ -4028,20 +4028,23 @@ type TaskStatus string
 
 // TaskSummary defines model for TaskSummary.
 type TaskSummary struct {
-	AcceptanceCriteria   *string        `json:"acceptanceCriteria,omitempty"`
-	AcceptanceResult     *string        `json:"acceptanceResult,omitempty"`
-	AssigneeBotId        string         `json:"assigneeBotId"`
-	AttentionReason      *string        `json:"attentionReason,omitempty"`
-	Blocked              bool           `json:"blocked"`
-	BlockerCount         int64          `json:"blockerCount"`
-	Blockers             *[]TaskBlocker `json:"blockers,omitempty"`
-	CreatedAt            int64          `json:"createdAt"`
-	Goal                 *string        `json:"goal,omitempty"`
-	Id                   string         `json:"id"`
-	Key                  string         `json:"key"`
-	LastMilestoneAt      *int64         `json:"lastMilestoneAt,omitempty"`
-	NextCheckAt          *int64         `json:"nextCheckAt,omitempty"`
-	Number               int64          `json:"number"`
+	AcceptanceCriteria *string        `json:"acceptanceCriteria,omitempty"`
+	AcceptanceResult   *string        `json:"acceptanceResult,omitempty"`
+	AssigneeBotId      string         `json:"assigneeBotId"`
+	AttentionReason    *string        `json:"attentionReason,omitempty"`
+	Blocked            bool           `json:"blocked"`
+	BlockerCount       int64          `json:"blockerCount"`
+	Blockers           *[]TaskBlocker `json:"blockers,omitempty"`
+	CreatedAt          int64          `json:"createdAt"`
+	Goal               *string        `json:"goal,omitempty"`
+	Id                 string         `json:"id"`
+	Key                string         `json:"key"`
+	LastMilestoneAt    *int64         `json:"lastMilestoneAt,omitempty"`
+	NextCheckAt        *int64         `json:"nextCheckAt,omitempty"`
+	Number             int64          `json:"number"`
+
+	// OwnerBotId Bot running the Task Owner Main. Project Tasks use the Coordinator.
+	OwnerBotId           string         `json:"ownerBotId"`
 	ProjectId            *string        `json:"projectId,omitempty"`
 	ResponsibleSessionId *int64         `json:"responsibleSessionId,omitempty"`
 	Review               *TaskReview    `json:"review,omitempty"`

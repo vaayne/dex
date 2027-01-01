@@ -162,6 +162,12 @@ func (l *Ledger) createProjection(ctx context.Context, p sqlc.CreateTaskParams) 
 	if _, err := l.q.GetActiveTaskAssignee(ctx, p.BotID); err != nil {
 		return sqlc.Task{}, err
 	}
+	if !p.ProjectID.Valid {
+		if _, err := l.requireOwnerMain(ctx, sqlc.Task{AssigneeBotID: p.BotID}, p.At); err != nil {
+			return sqlc.Task{}, err
+		}
+		p.OwnerBotID = sql.NullString{String: p.BotID, Valid: true}
+	}
 	n, err := l.q.AllocateTaskNumber(ctx)
 	if err != nil {
 		return sqlc.Task{}, err

@@ -67,7 +67,7 @@ func TestUserTaskToolsFollowSingleACLRule(t *testing.T) {
 		return toolCall(bot, execution, request, toolKey)
 	}
 
-	// Only the assignee Main can close, and only the active responsible Session can submit a result.
+	// Only the Task Owner Main can close, and only the active responsible Session can submit a result.
 	for _, tc := range []struct {
 		name string
 		want error
@@ -230,5 +230,29 @@ func TestUserOldDeliveryCannotCancelReassignedTask(t *testing.T) {
 	if err != nil || current.Status != tasksvc.StatusInProgress ||
 		current.ResponsibleSessionID.Int64 != moved.ResponsibleSessionID || current.Revision != moved.Revision {
 		t.Fatalf("reassigned Task changed after rejected cancel: %+v, %v", current, err)
+	}
+}
+
+func TestReassignmentCannotGrantAcceptance(t *testing.T) {
+	s, conn := openTools(t)
+	ctx := t.Context()
+	if _, err := conn.ExecContext(ctx, `UPDATE submissions SET status='pending' WHERE id='other-user'`); err != nil {
+		t.Fatal(err)
+	}
+	other := func(key string) engine.TaskContext { return toolCall("other", 3, "other-user", key) }
+	item, err := s.New(ctx, other("create"), TaskNewArgs{Title: "Verify", AssigneeBotID: new("assignee")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated, err := s.Update(ctx, other("assign"), TaskUpdateArgs{ID: item.Key, AssigneeBotID: new("other")})
+	if err != nil || updated.OwnerBotID != "assignee" || updated.AssigneeBotID != "other" {
+		t.Fatalf("roles: %+v, %v", updated, err)
+	}
+	done := TaskUpdateArgs{ID: item.Key, Status: "done", Result: "Verified"}
+	if _, err := s.Update(ctx, other("accept"), done); !errors.Is(err, tasksvc.ErrForbidden) {
+		t.Fatalf("creator and Executor accepted: %v", err)
+	}
+	if _, err := s.Update(ctx, toolCall("assignee", 1, "user", "accept"), done); err != nil {
+		t.Fatal(err)
 	}
 }

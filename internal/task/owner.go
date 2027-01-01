@@ -234,6 +234,9 @@ func (l *Ledger) changeAssignee(ctx context.Context, actor Actor, task sqlc.Task
 	if _, err := l.q.GetActiveTaskAssignee(ctx, assignee); err != nil {
 		return sqlc.Task{}, false, err
 	}
+	if _, err := l.requireOwnerMain(ctx, task, now); err != nil {
+		return sqlc.Task{}, false, err
+	}
 	meta, err := json.Marshal(struct {
 		AssigneeBotID string `json:"assigneeBotId"`
 	}{assignee})

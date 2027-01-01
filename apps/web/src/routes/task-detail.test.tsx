@@ -15,6 +15,7 @@ function makeTask(overrides: Partial<TaskSummary>): TaskSummary {
     number: 7,
     title: "Ship timeline routing",
     status: "in_progress",
+    ownerBotId: "coder",
     assigneeBotId: "coder",
     revision: 1,
     blocked: false,

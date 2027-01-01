@@ -10,7 +10,7 @@ import (
 )
 
 const getTaskByNumber = `-- name: GetTaskByNumber :one
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.project_id FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.project_id, t.owner_bot_id FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE t.number = ?
 `
 
@@ -37,6 +37,7 @@ func (q *Queries) GetTaskByNumber(ctx context.Context, number int64) (Task, erro
 		&i.AttentionReason,
 		&i.AcceptanceResult,
 		&i.ProjectID,
+		&i.OwnerBotID,
 	)
 	return i, err
 }
@@ -224,7 +225,7 @@ func (q *Queries) ListTaskTimeline(ctx context.Context, arg ListTaskTimelinePara
 }
 
 const listToolTasks = `-- name: ListToolTasks :many
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.project_id FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.project_id, t.owner_bot_id FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE (CAST(?1 AS TEXT) = '' OR t.assignee_bot_id = ?1)
 AND (CAST(?2 AS TEXT) = 'all' OR t.status = ?2
   OR (?2 = 'open' AND t.status NOT IN ('done', 'cancelled')))
@@ -265,6 +266,7 @@ func (q *Queries) ListToolTasks(ctx context.Context, arg ListToolTasksParams) ([
 			&i.AttentionReason,
 			&i.AcceptanceResult,
 			&i.ProjectID,
+			&i.OwnerBotID,
 		); err != nil {
 			return nil, err
 		}

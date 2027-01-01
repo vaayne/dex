@@ -50,7 +50,7 @@ func (q *Queries) BotExists(ctx context.Context, botID string) (bool, error) {
 }
 
 const botWorkDependencies = `-- name: BotWorkDependencies :many
-SELECT CAST('T-' || number AS TEXT) AS resource FROM tasks WHERE assignee_bot_id = ?1
+SELECT CAST('T-' || number AS TEXT) AS resource FROM tasks WHERE assignee_bot_id = ?1 OR owner_bot_id = ?1
 UNION ALL
 SELECT 'Automation ' || name || ' (' || id || ')' FROM automations WHERE bot_id = ?1
 `

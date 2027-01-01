@@ -558,3 +558,46 @@ func TestUserAssigneeChangeClearsReviewAndRestartsDelivery(t *testing.T) {
 		t.Fatalf("reassign did not return to fresh delivery: %+v", row)
 	}
 }
+
+func TestTaskOwnerSurvivesReassignment(t *testing.T) {
+	_, q, svc := openBoardTest(t)
+	ctx := t.Context()
+	task := createBoardTestTask(t, svc, "Review", "ready")
+	if _, err := svc.UpdateTask(ctx, tasksvc.FormatKey(task.Number), tasksvc.UpdateParams{AssigneeBotID: new("other")}); err != nil {
+		t.Fatal(err)
+	}
+	task = storedTask(t, q, task.ID)
+	for id, want := range map[int64]tasksvc.Role{1: tasksvc.RoleManager, 2: tasksvc.RoleNone, 6: tasksvc.RoleNone} {
+		s, err := q.GetSession(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		actor := botForInput(ctx, t, q, s, sqlc.Submission{ID: "turn"})
+		if got, err := tasksvc.CanAct(ctx, q, actor, db.SourceUser, task); err != nil || got != want {
+			t.Errorf("Session %d got %v, %v want %v", id, got, err, want)
+		}
+	}
+}
+
+func TestLegacyTaskPinsEffectiveOwner(t *testing.T) {
+	conn, q, svc := openBoardTest(t)
+	ctx := t.Context()
+	item := createBoardTestTask(t, svc, "Legacy", "ready")
+	boardExec(t, conn, `UPDATE tasks SET owner_bot_id=NULL,assignee_bot_id='other' WHERE id=?`, item.ID)
+	key := tasksvc.FormatKey(item.Number)
+	if _, err := svc.UpdateTask(ctx, key, tasksvc.UpdateParams{AssigneeBotID: new("assignee")}); err != nil {
+		t.Fatal(err)
+	}
+	if got := storedTask(t, q, item.ID).OwnerBotID.String; got != "other" {
+		t.Fatalf("legacy Owner = %q", got)
+	}
+	for _, id := range []string{"assignee", "other"} {
+		if err := db.CheckDeleteBot(ctx, q, id); !errors.Is(err, db.ErrBotBusy) {
+			t.Fatalf("delete %s: %v", id, err)
+		}
+	}
+	boardExec(t, conn, `UPDATE sessions SET channel_key='chat:retired' WHERE id=2`)
+	if _, err := svc.UpdateTask(ctx, key, tasksvc.UpdateParams{AssigneeBotID: new("other")}); err == nil {
+		t.Fatal("missing Main silently replaced")
+	}
+}

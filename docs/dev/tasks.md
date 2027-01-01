@@ -3,9 +3,13 @@
 A Task defines an outcome and has a stable key such as `T-42`. The
 [Executor](glossary.md#task-responsibilities) is the assigned Bot. Its Task
 Session does the work and can serve multiple delivery generations.
-The **Task Owner** is the Project Main or, outside a Project, the Assignee
-Bot's Main. This guide calls that Session **Main**. The creator has no
+The **Task Owner** is the Project Main or, outside a Project, the initial
+Executor’s Main. This guide calls that Session **Main**. The creator has no
 special authority.
+Reassignment changes only the Executor. For older Tasks outside Projects,
+Dex keeps the Main of the Bot assigned at upgrade. It does not infer a
+previous Owner from history. Dex rejects conversion of either Bot when
+conversion would split these roles across Projects.
 
 Main accepts Owner requests, handles Task wakes (`review`, `question`, `stopped`, `stalled`),
 sends instructions through the Timeline, and accepts verified `in_review`
@@ -18,7 +22,7 @@ Source: [task-board.html](../assets/src/task-board.html).
 A Task created with `task_new` keeps the source Session's optional Project.
 Board and the Project Tasks view open the same Task by key. The detail
 view shows the current Project name or `No project` below the title.
-The Status and Assignee controls stay together below the heading.
+The Status and Executor controls stay together below the heading.
 Delivery reuses a Session only for the same Task, Assignee and Project.
 Reassignment keeps the Project and its Main. For example, when the Dex
 Project assigns a Task to Coder, the Coder Task Session submits the result.

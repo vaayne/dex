@@ -277,6 +277,7 @@ test("desktop task session header merges task key, status, and single title with
       status: "in_progress",
       blocked: false,
       blockerCount: 0,
+      ownerBotId: "default",
       assigneeBotId: "default",
       responsibleSessionId: 42,
       createdAt: 0,

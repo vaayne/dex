@@ -473,3 +473,48 @@ func TestUserCancelsOrRetriesConversion(t *testing.T) {
 		t.Fatalf("recovered %+v %v", got, err)
 	}
 }
+
+func TestConversionPreservesTaskOwner(t *testing.T) {
+	ctx := t.Context()
+	c, err := db.Open(ctx, filepath.Join(t.TempDir(), "control.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	s := bot.New(sqlc.New(c), c, new(sync.Mutex), nil)
+	owner, err := s.CreateBot(ctx, bot.Patch{Name: new("Lead")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	executor, err := s.CreateBot(ctx, bot.Patch{Name: new("Worker")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tasks := task.New(c, nil)
+	item, err := tasks.CreateTask(ctx, task.Owner, db.SourceUser, task.CreateTaskParams{Title: "Review", AssigneeBotID: owner.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.PreviewConversion(ctx, owner.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := s.ConfirmConversion(ctx, owner.ID, uuid.NewV7().String(), p.Digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tasks.UpdateTask(ctx, task.FormatKey(item.Number), task.UpdateParams{AssigneeBotID: &executor.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ResumeConversions(ctx); !errors.Is(err, bot.ErrProjectConflict) {
+		t.Fatalf("resume: %v", err)
+	}
+	if got, err := s.Conversion(ctx, job.RequestID); err != nil || got.Phase != "expired" {
+		t.Fatalf("receipt %s: %v", got.Phase, err)
+	}
+	for _, id := range []string{owner.ID, executor.ID} {
+		if _, err := s.PreviewConversion(ctx, id); !errors.Is(err, bot.ErrProjectConflict) {
+			t.Fatalf("preview %s: %v", id, err)
+		}
+	}
+}

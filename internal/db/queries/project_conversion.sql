@@ -71,7 +71,7 @@ WHERE bot_id = @source AND EXISTS (
 );
 
 -- name: TransferProjectTasks :exec
-UPDATE tasks SET project_id = coalesce(project_id, @project), assignee_bot_id = 'coordinator'
+UPDATE tasks SET project_id = coalesce(project_id, @project), assignee_bot_id = 'coordinator', owner_bot_id = NULL
 WHERE assignee_bot_id = @source;
 
 -- name: TransferProjectAutomations :exec
@@ -270,3 +270,13 @@ SELECT EXISTS (SELECT 1 FROM owned o WHERE EXISTS (
     SELECT 1 FROM exec_submissions u INDEXED BY exec_submissions_by_conversation
     WHERE u.conversation_id=o.id AND u.status IN ('queued','placed')
 ));
+
+-- name: ConversionTaskConflict :one
+SELECT EXISTS (
+  SELECT 1 FROM tasks WHERE project_id IS NULL
+    AND (assignee_bot_id = @source OR owner_bot_id = @source)
+    AND (owner_bot_id <> assignee_bot_id OR
+      ((owner_bot_id IS NOT NULL OR EXISTS (SELECT 1 FROM sessions WHERE bot_id = @source AND channel_key = 'main')) AND NOT EXISTS (
+        SELECT 1 FROM main_sessions WHERE bot_id = @source AND project_id IS NULL
+      )))
+);

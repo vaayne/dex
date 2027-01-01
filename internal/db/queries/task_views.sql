@@ -15,7 +15,8 @@ WHERE (t.status NOT IN ('done', 'cancelled') OR @include_closed)
 ORDER BY t.updated_at DESC, t.id DESC;
 
 -- name: UpdateTaskRoles :one
-UPDATE tasks SET assignee_bot_id = @assignee_bot_id
+UPDATE tasks SET assignee_bot_id = @assignee_bot_id,
+  owner_bot_id = CASE WHEN project_id IS NULL THEN coalesce(owner_bot_id, assignee_bot_id) END
 WHERE id = @id RETURNING *;
 
 -- name: ListTaskEntries :many
