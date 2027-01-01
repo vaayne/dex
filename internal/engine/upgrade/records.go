@@ -136,29 +136,51 @@ func (s splitStore) copyRecords(ctx context.Context, c *sql.DB) error {
 	total := 0
 	for _, spec := range splitTables {
 		table := "exec_" + spec.table
-		q := "insert into " + table + " select " + spec.columns + ",record from old." + table //nolint:gosec // Both SQL fragments come from splitTables.
+		q := "select id," + spec.columns + ",record from old." + table //nolint:gosec // Both SQL fragments come from splitTables.
 		args := []any{s.offset}
 		if strings.Contains(q, "?2") {
 			args = append(args, s.sequence)
 		}
-		if _, err = tx.ExecContext(ctx, q, args...); err != nil {
-			return err
-		}
-		rs, e := tx.QueryContext(ctx, "select id,record from old."+table) //nolint:gosec // Table names come from splitTables.
+		rs, e := tx.QueryContext(ctx, q, args...)
 		if e != nil {
 			return e
 		}
 		defer rs.Close()
+		columns, e := rs.Columns()
+		if e != nil {
+			return e
+		}
+		// Read the original ID for validation and let SQLite shift the indexed
+		// columns as before. Reuse the scan destinations for the entire table.
+		var id int64
+		var raw []byte
+		recordIndex := len(columns) - 2
+		values := make([]any, recordIndex+1)
+		placeholders := strings.Repeat("?,", recordIndex) + "?"
+		if spec.kind == "task" {
+			// Reserve the original identity for derived business keys.
+			placeholders = `?,?,?,?,?,?,case when ?3='pi.tool' then json_insert(?7,'$.memos."dex.legacyTaskId"',?8) else ?7 end`
+			values = append(values, &id)
+		}
+		dest := make([]any, len(columns))
+		dest[0] = &id
+		for i := range recordIndex {
+			dest[i+1] = &values[i]
+		}
+		dest[len(dest)-1] = &raw
+		insert, e := tx.PrepareContext(ctx, "insert into "+table+" values("+placeholders+")") //nolint:gosec // Static table specifications and placeholders.
+		if e != nil {
+			return e
+		}
+		defer insert.Close()
+		paths := "id:" + spec.kind + " " + spec.paths
 		for rs.Next() {
-			var id int64
-			var raw []byte
-			if e = rs.Scan(&id, &raw); e != nil {
+			if e = rs.Scan(dest...); e != nil {
 				return e
 			}
 			if m.ids[id] != spec.kind {
 				return fmt.Errorf("wrong type for %s %d", table, id)
 			}
-			paths := "id:" + spec.kind + " " + spec.paths
 			if spec.kind == "task" {
 				raw, e = upgradeGeneration(ctx, tx, raw)
 				if e != nil {
@@ -182,7 +204,8 @@ func (s splitStore) copyRecords(ctx context.Context, c *sql.DB) error {
 			if e != nil {
 				return fmt.Errorf("%s %d: %w", table, id, e)
 			}
-			if _, e = tx.ExecContext(ctx, "update "+table+" set record=? where id=?", string(record), id+s.offset); e != nil { //nolint:gosec // Table names come from splitTables.
+			values[recordIndex] = string(record)
+			if _, e = insert.ExecContext(ctx, values...); e != nil {
 				return e
 			}
 			total++
@@ -194,12 +217,6 @@ func (s splitStore) copyRecords(ctx context.Context, c *sql.DB) error {
 	if total != len(m.ids) {
 		return errors.New("incomplete record index")
 	}
-	// Reserve the original identity for all derived business keys. New IDs
-	// start above every imported range, so a new tool cannot reuse this key.
-	if _, err = tx.ExecContext(ctx, `update exec_tasks set record=json_insert(record,'$.memos."dex.legacyTaskId"',id-?1)
- where kind='pi.tool' and id in (select id+?1 from old.exec_tasks)`, s.offset); err != nil {
-		return err
-	}
 	if err = m.documents(ctx, tx); err != nil {
 		return err
 	}
@@ -210,20 +227,15 @@ func (s splitStore) copyRecords(ctx context.Context, c *sql.DB) error {
 }
 
 func (m translation) validate(ctx context.Context, c *sql.DB) error {
-	for _, spec := range splitTables {
-		if err := requireSQL(ctx, c, "not exists(select 1 from old.exec_"+spec.table+" where record->>'id' is not id)"); err != nil {
-			return err
-		}
-	}
 	for _, bad := range []string{
-		`conversations c where c.record->>'$.parent.conversationId'>=c.id
+		`conversations c where c.record->>'id' is not c.id or c.record->>'$.parent.conversationId'>=c.id
  or (c.record->>'parent' is not null and (c.record->>'$.parent.conversationId' is null or c.record->>'$.parent.at' is null))`,
-		`entries e where e.conversation_id<1 or (e.record->>'byTaskId' is not null and not exists(
+		`entries e where e.record->>'id' is not e.id or e.conversation_id<1 or (e.record->>'byTaskId' is not null and not exists(
  select 1 from old.exec_tasks t where t.id=e.record->>'byTaskId' and t.conversation_id=e.conversation_id))`,
 		`entries e where e.record->>'kind' in ('dex.user','dex.task_result','dex.session_result','dex.wake','dex.task_wake')
  and not exists(select 1 from old.exec_submissions u where u.conversation_id=e.conversation_id
  and u.request_id=e.record->>'$.data.requestId' and u.record->>'entry'=e.id)`,
-		`tasks t where t.conversation_id<1 or (t.kind='pi.tool' and (
+		`tasks t where t.record->>'id' is not t.id or t.conversation_id<1 or (t.kind='pi.tool' and (
  json_type(t.record,'$.memos."dex.legacyTaskId"') is not null or
  coalesce(json_type(t.record,'$.memos'),'object')<>'object' or
  case when t.record->>'$.input.kind'='nested' then json_type(t.record,'$.input.call') is not 'object'
@@ -234,12 +246,12 @@ func (m translation) validate(ctx context.Context, c *sql.DB) error {
  and b.type='object' and b.value->>'type'='toolCall' and b.value->>'id'=t.record->>'$.input.callId'
  and json_type(t.record,'$.input.callId')='text' and length(t.record->>'$.input.callId')>0)
  end))`,
-		`documents where (scope_kind='session')<>(owner_id=0)
+		`documents where record->>'id' is not id or (scope_kind='session')<>(owner_id=0)
  or (scope_kind='task' and record->>'$.scope.taskId' is not owner_id)
  or (scope_kind='conversation' and record->>'$.scope.conversationId' is not owner_id)`,
 		`submissions a left join old.exec_entries e on e.id=a.record->>'entry' and e.conversation_id=a.conversation_id
  left join old.exec_entries r on r.id=a.record->>'answer' and r.conversation_id=a.conversation_id
- where a.conversation_id<1 or a.record->>'conversationId' is not a.conversation_id or a.record->>'requestId' is not a.request_id
+ where a.record->>'id' is not a.id or a.conversation_id<1 or a.record->>'conversationId' is not a.conversation_id or a.record->>'requestId' is not a.request_id
  or a.record->>'status' is not a.status or (a.record->>'type' in ('input','continue','write')) is not true
  or (a.record->>'entry' is not null and e.id is null)
  or (a.status='done' and a.record->>'type'='input' and (r.id is null or e.id is null))
