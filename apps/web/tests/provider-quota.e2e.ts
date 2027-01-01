@@ -87,6 +87,7 @@ test("the owner reads model pools and stale quota on desktop and phone", async (
     await browser.evaluate(() => localStorage.setItem("dex-sidebar-width", "180"));
     await app.open(path);
     await expect(quota).toContainText("Antigravity");
+    await expect(browser.locator(trigger + " .bg-red-solid")).toHaveCount(1);
 
     const minWidthLayout = await browser.evaluate(() => {
       const button = document.querySelector<HTMLElement>(
@@ -170,13 +171,13 @@ test("the owner reads model pools and stale quota on desktop and phone", async (
     await browser.setViewport({ width: 390, height: 844 });
     await browser.evaluate(() => localStorage.setItem("dex-theme", "light"));
     await app.open("/bots");
-    // The offline Runner sets a provider error on the Bots header Settings link. Quota stays in Providers on phones.
-    const settings = screen.getByRole("link", /^Settings, 1 provider needs attention$/);
-    await expect(settings).toBeVisible();
+    // The drawer shows the same provider warning as the docked sidebar.
     await expect(browser.locator('ul[aria-label="Bots"]')).toBeVisible();
-    await expect(genericQuota).toHaveCount(0);
+    await screen.getByRole("button", /^Show sidebar/).click();
+    const settings = screen.getByRole("navigation", "Settings").getByRole("link", /^Settings/);
+    await expect(settings.getByRole("img", "1 provider needs attention")).toBeVisible();
     await settings.click();
-    const providers = screen.getByRole("link", "Providers", { exact: true });
+    const providers = screen.getByRole("link", /^Providers\b/);
     await expect(providers.getByRole("img", "1 provider error")).toBeVisible();
     await expect(genericQuota).toHaveCount(0);
     await expect(

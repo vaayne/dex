@@ -404,6 +404,35 @@ html.dex-macos-vibrancy .dex-session-rail {
   user-select: text;
 }
 
+html[data-host="web"] .dex-shell {
+  padding: max(var(--dex-shell-inset), var(--dex-safe-top)) max(var(--dex-shell-inset), var(--dex-safe-right))
+    max(var(--dex-shell-inset), var(--dex-safe-bottom)) max(var(--dex-shell-inset), var(--dex-safe-left));
+}
+
+/* The navigation dialog mounts outside the shell. */
+html[data-host="web"] .dex-nav-drawer .dex-sidebar {
+  padding: var(--dex-safe-top) 0 var(--dex-safe-bottom) var(--dex-safe-left);
+}
+
+/* In landscape the fixed groups can leave no room to reach Projects and Bots. */
+@media (height < 32rem) {
+  html[data-host="web"] .dex-nav-drawer {
+    overflow-y: auto;
+  }
+
+  html[data-host="web"] .dex-nav-drawer .dex-sidebar {
+    height: auto;
+    min-height: 100%;
+    align-self: flex-start;
+  }
+}
+
+@media (pointer: coarse) {
+  html[data-host="web"] :is(input, textarea, select, [contenteditable="true"]) {
+    @apply text-base;
+  }
+}
+
 html.dex-thin-shell.dex-mobile .dex-shell {
   padding-top: var(--dex-safe-top);
   padding-right: var(--dex-safe-right);
@@ -418,7 +447,7 @@ html.dex-thin-shell.dex-mobile .dex-nav-drawer .dex-sidebar {
 }
 
 @media (width < 40rem) {
-  .dex-shell {
+  .dex-native .dex-shell {
     padding-top: var(--dex-safe-top);
     padding-right: var(--dex-safe-right);
     padding-bottom: var(--dex-safe-bottom);

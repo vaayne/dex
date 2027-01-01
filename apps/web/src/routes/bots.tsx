@@ -99,9 +99,9 @@ export function BotsPage() {
           <Button
             variant="secondary"
             onClick={() => setCreating(true)}
-            className="hidden h-10 sm:inline-flex"
+            className={phone ? "hidden sm:inline-flex" : "h-11 max-sm:w-11 sm:h-10"}
           >
-            <Plus aria-hidden /> New bot
+            <Plus aria-hidden /> <span className="max-sm:sr-only">New bot</span>
           </Button>
         </>
       }
@@ -338,7 +338,7 @@ export function BotsPage() {
                         dirty ? `Bot settings (${bot.name} · Unsaved draft)` : `Bot settings (${bot.name})`
                       }
                       onClick={() => playHaptic("selection")}
-                      className="relative inline-flex size-10 shrink-0 items-center justify-center rounded-dex-field text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                      className="relative inline-flex size-10 max-sm:size-11 pointer-coarse:size-11 shrink-0 items-center justify-center rounded-dex-field text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                     >
                       <Settings className="size-4" aria-hidden />
                       {dirty ? (

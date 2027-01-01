@@ -44,7 +44,7 @@ export function BoardPage({
   initialQuery?: string;
   onSearchChange?: (patch: BoardSearchPatch) => void;
 }) {
-  const { phone, phoneTabs } = useContext(ShellContext);
+  const { compact, phoneTabs } = useContext(ShellContext);
 
   const { boardCompleted, setBoardCompleted, filter, setFilter, searchRequest, consumedSearchRef } =
     useContext(WorkContext)!;
@@ -229,7 +229,7 @@ export function BoardPage({
   );
 
   return (
-    <MainPane headerTitle={phone ? "Board" : null} headerActions={phoneTabs ? quickAdd : undefined}>
+    <MainPane headerTitle={compact ? "Board" : null} headerActions={phoneTabs ? quickAdd : undefined}>
       <div ref={boardContent} className="mx-auto w-full max-w-[816px] space-y-5 px-4 py-5 sm:px-6 sm:py-6">
         <ProjectTabs project={project} bot={bot} />
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

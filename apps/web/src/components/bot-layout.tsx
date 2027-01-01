@@ -167,7 +167,7 @@ function BotPane({
   botConfirmed: boolean;
   mainId?: number;
 }) {
-  const { phone, registerSessionRail, reportDockedBoard } = useContext(ShellContext);
+  const { compact, registerSessionRail, reportDockedBoard } = useContext(ShellContext);
   const { draft } = useApp();
   const { model: navModel, attention: attentionCount } = useNavigation();
   const botId = useBotId();
@@ -576,13 +576,13 @@ function BotPane({
 
   const taskDetail = useQuery({
     ...getTaskOptions({ path: { taskKey: taskKey ?? "" } }),
-    enabled: !phone && Boolean(taskKey),
+    enabled: !compact && Boolean(taskKey),
   });
 
-  const taskStatus = !phone && taskDetail.data?.task ? taskPrimaryStatus(taskDetail.data.task) : undefined;
+  const taskStatus = !compact && taskDetail.data?.task ? taskPrimaryStatus(taskDetail.data.task) : undefined;
 
   const taskTitle =
-    !phone && taskKey ? (taskDetail.data?.task.title ?? confirmedShown?.taskTitle) : undefined;
+    !compact && taskKey ? (taskDetail.data?.task.title ?? confirmedShown?.taskTitle) : undefined;
 
   const headerTitles = chatHeaderTitles({
     isMain,
@@ -600,7 +600,7 @@ function BotPane({
   const mobileHeaderTitle = isMain ? settings.bot.name : sessionTitle;
 
   const phoneDesktopMenuVisible =
-    phone && desktopEntryAvailable && (Boolean(desktopRunner?.runner?.online) || desktopOpen);
+    compact && desktopEntryAvailable && (Boolean(desktopRunner?.runner?.online) || desktopOpen);
 
   const menuItemClass = "max-sm:min-h-11 pointer-coarse:min-h-11";
 
@@ -633,7 +633,7 @@ function BotPane({
           <MenuButton />
           <div className="flex min-w-0 flex-1 items-center">
             {isChat ? (
-              phone ? (
+              compact ? (
                 mobileTitle
               ) : (
                 <div className="flex min-w-0 max-w-full items-center gap-1.5">
@@ -710,7 +710,7 @@ function BotPane({
               )
             ) : (
               <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-sm">
-                {phone && !eventSession ? (
+                {compact && !eventSession ? (
                   <span className="max-w-28 truncate border-r border-border pr-2 mr-1 text-muted-foreground">
                     {settings.bot.name}
                   </span>
@@ -783,7 +783,7 @@ function BotPane({
           </div>
           <div className="flex shrink-0 items-center justify-end gap-1">
             {isChat ? (
-              phone ? (
+              compact ? (
                 <DropdownMenu open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
                   <DropdownMenuTrigger
                     render={
@@ -973,7 +973,7 @@ function BotPane({
           open={railDrawerOpen}
           onOpenChange={changeDrawer}
           title="Board"
-          sheet={phone}
+          sheet={compact}
           initialFocus={work.searchRequest !== work.consumedSearchRef.current ? false : undefined}
           finalFocus={railToggle}
           className="dex-session-drawer fixed inset-y-0 right-0 top-0 left-auto z-50 flex h-full w-96 max-w-[95vw] translate-x-0 translate-y-0 dex-anim-drawer-in-right flex-col gap-0 rounded-none border-l border-border bg-sidebar p-0 shadow-raised outline-none"

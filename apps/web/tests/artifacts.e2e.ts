@@ -49,6 +49,7 @@ test("phone Back returns from Artifact detail to the originating child Session",
     artifactId = (await publishArtifact(client, path, file)).id;
     await app.open(session);
     await screen.getByRole("textbox", "Message Dex").waitFor();
+    await screen.getByRole("button", /^Show sidebar/).click();
     await screen.getByRole("link", "Artifacts", { exact: true }).click();
     await expect(browser).toHaveURL("/artifacts");
     await screen.getByRole("button", { name: new RegExp(file) }).click();

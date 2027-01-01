@@ -19,17 +19,25 @@ import {
 
 const separatorSelector = '[aria-label="Resize sidebar"]';
 
-test("phone Back returns from Chat to the phone home screen", async ({ app, browser, screen }) => {
+test("narrow Chat opens the shared sidebar from the keyboard", async ({ app, browser, screen }) => {
   await browser.setViewport({ width: 390, height: 844 });
-  await app.open("/bots");
-  await expect(screen.getByRole("navigation", "Primary navigation")).toHaveCount(0);
-  await expect(screen.getByRole("navigation", "Workspace")).toBeVisible();
-  await screen.getByRole("link", { name: /^Dex/ }).click();
+  await app.open("/b/default");
+  const show = screen.getByRole("button", /^Show sidebar/);
+  await expect(show).toBeVisible();
+  await browser.keyboard.press("Meta+b");
+  const drawer = screen.getByRole("dialog", "Navigation");
+  await expect(drawer.getByRole("navigation", "Projects")).toBeVisible();
+  await drawer.getByRole("button", "Search workspace").click();
+  await expect(screen.getByRole("dialog", "Search workspace")).toBeVisible();
+  await browser.keyboard.press("Escape");
+  await expect(show).toBeFocused();
+  await browser.keyboard.press("Enter");
+  await drawer
+    .getByRole("navigation", "Bots")
+    .getByRole("link", /^Dex(?:,|$)/)
+    .click();
+  await expect(drawer).toHaveCount(0);
   await expect(browser).toHaveURL("/b/default");
-  await expect(screen.getByRole("button", /^Open navigation/)).toBeHidden();
-  await screen.getByRole("link", "Back to Bots").click();
-  await expect(browser).toHaveURL("/bots");
-  await expect(screen.getByRole("navigation", "Workspace")).toBeVisible();
 });
 
 test("phone Chat keeps minimal More menu for Board, Settings, and Artifacts", async ({
@@ -218,12 +226,11 @@ test("resizes the desktop sidebar and opens the drawer on narrow desktop", async
   await expect(drawer.getByText("Search", { exact: true })).toBeVisible();
   await expect(drawer.getByText("Bots", { exact: true })).toBeVisible();
   await expect(drawer.getByRole("button", "New bot")).toBeVisible();
-  await expect(drawer.getByRole("link", /^Dex\b/)).toBeVisible();
+  await expect(drawer.getByRole("navigation", "Bots").getByRole("link", /^Dex(?:,|$)/)).toBeVisible();
   await expect(drawer.getByText("Integrations", { exact: true })).toBeVisible();
   await expect(drawer.getByRole("separator", "Resize sidebar")).toHaveCount(0);
   await browser.setViewport({ width: 390, height: 800 });
-  await expect(drawer).toBeHidden();
-  await expect(screen.getByRole("link", "Back to Bots")).toBeVisible();
+  await expect(drawer).toBeVisible();
   await browser.setViewport({ width: 1024, height: 800 });
   await expect(drawer).toBeHidden();
   await expectWidth(180);
@@ -652,7 +659,7 @@ test.skip("shows running work in Activity instead of the sidebar and drawer", as
     await browser.setViewport({ width: 390, height: 844 });
     const header = screen.getByRole("button", /^Sessions:.*running/);
     await expect(header).toBeVisible({ timeout: 15_000 });
-    await expect(screen.getByRole("link", "Back to Bots")).toBeVisible();
+    await expect(screen.getByRole("button", /^Show sidebar/)).toBeVisible();
 
     // A coarse-pointer phone still fits all actions when a draft shows the split run button.
     const phoneBrowser = await chromium.launch();

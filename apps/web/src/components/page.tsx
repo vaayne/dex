@@ -15,7 +15,10 @@ import { useShortcutHints } from "../lib/shortcut-hints";
 import { ShortcutBadge } from "./shortcut-badge";
 
 export const ShellContext = createContext<{
+  /** Native phone navigation, including the legacy Back link. */
   phone?: boolean;
+  /** Narrow title bars and sheets also apply to browser windows. */
+  compact?: boolean;
   phoneTabs?: boolean;
   mobileBack?: { href: string; label: string };
   boardBack?: string;
@@ -167,7 +170,7 @@ export function MenuButton() {
       aria-label={sidebarLabel}
       title={sidebarLabel}
       onClick={sidebar.toggle}
-      className="relative -ml-1 flex size-8 shrink-0 items-center justify-center rounded-dex-field text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+      className="relative -ml-1 flex size-8 max-sm:size-11 pointer-coarse:size-11 shrink-0 items-center justify-center rounded-dex-field text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
     >
       <PanelLeft size={16} />
       {sidebar.attention ? (
@@ -260,7 +263,7 @@ type PageProps = {
  */
 export function FramedPage(props: PageProps) {
   const inPane = useContext(InPaneContext);
-  const { phone } = useContext(ShellContext);
+  const { compact } = useContext(ShellContext);
 
   if (inPane) return <PanePage {...props} />;
 
@@ -285,10 +288,10 @@ export function FramedPage(props: PageProps) {
 
   const barTitle =
     breadcrumb ??
-    (phone !== false || badge || headerTitle !== title ? (
+    (compact !== false || badge || headerTitle !== title ? (
       <div className="flex min-w-0 items-center gap-2 truncate">
-        {phone !== false ? (
-          <span className={phone == null ? "sm:hidden" : "truncate"}>{title}</span>
+        {compact !== false ? (
+          <span className={compact == null ? "sm:hidden" : "truncate"}>{title}</span>
         ) : headerTitle !== title ? (
           headerTitle
         ) : null}
@@ -300,7 +303,7 @@ export function FramedPage(props: PageProps) {
     <MainPane
       headerLeading={headerLeading}
       headerTitle={barTitle}
-      headerActions={inTitleBar && phone ? actions : undefined}
+      headerActions={inTitleBar && compact ? actions : undefined}
       sideNavigation={sideNavigation}
     >
       <div

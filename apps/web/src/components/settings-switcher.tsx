@@ -45,7 +45,7 @@ export function SettingsPage({
         phone ? undefined : (
           <nav
             aria-label="Settings pages"
-            className="hidden items-center gap-1 border-b border-border sm:flex"
+            className="flex flex-wrap items-center gap-1 border-b border-border"
           >
             {globalPages.map(({ to, label }) => (
               <Link
@@ -56,7 +56,7 @@ export function SettingsPage({
                 onPointerLeave={() => cancelHoverPrefetch(`settings:${to}`)}
                 onPointerDown={() => prefetchSettings(to)}
                 onFocus={() => prefetchSettings(to)}
-                className="flex min-h-9 items-center gap-2 border-b-2 border-transparent px-2 text-sm text-muted-foreground hover:text-foreground aria-[current=page]:border-primary aria-[current=page]:font-semibold aria-[current=page]:text-foreground dex-touch-row"
+                className="flex min-h-9 max-sm:min-h-11 items-center gap-2 border-b-2 border-transparent px-2 text-sm text-muted-foreground hover:text-foreground aria-[current=page]:border-primary aria-[current=page]:font-semibold aria-[current=page]:text-foreground dex-touch-row"
               >
                 {label}
                 {to === "/settings/providers" && errors > 0 ? <ProviderErrorDot count={errors} /> : null}

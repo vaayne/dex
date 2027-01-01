@@ -43,6 +43,11 @@ func Handler() http.Handler {
 	server := assetHandler(assets)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/assets/") {
+			// Minimal hosts may have no MIME database for web manifests.
+			if r.URL.Path == "/assets/manifest.webmanifest" {
+				w.Header().Set("Content-Type", "application/manifest+json")
+				w.Header().Set("Cache-Control", "no-cache")
+			}
 			server.ServeHTTP(w, r)
 			return
 		}

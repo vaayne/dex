@@ -1417,7 +1417,7 @@ test("phone Chat opens shared Board sheet from More, disables header Bot link, a
     await screen.getByRole("button", "More", { exact: true }).click();
     await screen.getByRole("menuitem", "Bot settings").click();
     await expect(browser).toHaveURL(`/b/${bot.id}/bot`);
-    await screen.getByRole("link", "Back").click();
+    await browser.evaluate(() => history.back());
     await expect(browser).toHaveURL(`/b/${bot.id}`);
 
     // The phone sheet keeps its Bot filter and restores focus to More on close.
