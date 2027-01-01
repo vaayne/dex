@@ -160,6 +160,8 @@ test("Coordinator settings stay read-only on a direct visit", async ({ app, brow
   await createProject({ client, body: { name: "North" }, throwOnError: true });
   await createProject({ client, body: { name: "South" }, throwOnError: true });
 
+  const targets = "**/api/bots/coordinator/notification-targets";
+  await browser.route(targets, (route) => route.abort());
   await app.open("/b/coordinator/bot");
   await expect(screen.getByText("All projects share these read-only settings.")).toBeVisible();
   await expect(
@@ -168,6 +170,11 @@ test("Coordinator settings stay read-only on a direct visit", async ({ app, brow
   await expect(screen.getByRole("textbox", "Name", { exact: true })).toHaveCount(0);
   await expect(screen.getByRole("link", /^Open (North|South)$/)).toHaveCount(0);
   await expect(browser).toHaveURL("/b/coordinator/bot");
+  await expect(screen.getByText("Could not load notification targets")).toBeVisible();
+  await expect(screen.getByText("No notification targets")).toHaveCount(0);
+  await browser.unroute(targets);
+  await screen.getByRole("button", "Try again").click();
+  await expect(screen.getByText("No notification targets")).toBeVisible();
 
   const release = Promise.withResolvers<void>();
   let held = false;

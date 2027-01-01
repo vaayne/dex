@@ -834,6 +834,15 @@ func TestUserKeepsProjectHistoryWithinProject(t *testing.T) {
 	}
 }
 
+func requireCoordinatorReadOnly(t *testing.T, d *dex, method, path string, body any) {
+	t.Helper()
+	var response api.Error
+	d.must(t, method, path, body, &response, 400)
+	if !strings.Contains(response.Error, "Coordinator is read-only") {
+		t.Fatalf("%s %s: %s", method, path, response.Error)
+	}
+}
+
 func TestSharedCoordinatorReadOnly(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -843,18 +852,18 @@ func TestSharedCoordinatorReadOnly(t *testing.T) {
 	d.must(t, "POST", "/api/projects", map[string]string{"name": "A"}, &a, 201)
 	d.must(t, "POST", "/api/projects", map[string]string{"name": "B"}, &b, 201)
 	d.must(t, "PATCH", "/api/projects/"+a.ID, map[string]string{"instructions": "A only"}, nil)
-	d.must(t, "PUT", "/api/bots/coordinator", apiBot{Name: "A", Provider: "faux", ModelID: "shout"}, nil, 400)
+	requireCoordinatorReadOnly(t, d, "PUT", "/api/bots/coordinator", apiBot{Name: "A", Provider: "faux", ModelID: "shout"})
 	const path = "/api/bots/coordinator"
-	if status, raw := putAvatarImage(t, d, "coordinator", pngImage(t)); status != 400 {
+	if status, raw := putAvatarImage(t, d, "coordinator", pngImage(t)); status != 400 || !strings.Contains(string(raw), "Coordinator is read-only") {
 		t.Fatal(status, string(raw))
 	}
 	d.must(t, "GET", path+"/avatar-image", nil, nil, 404)
-	d.must(t, "PUT", path+"/tool-models", map[string]string{"slot": "image", "provider": "", "modelId": ""}, nil, 400)
-	d.must(t, "PUT", path+"/notification-targets", map[string]string{"targetId": ""}, nil, 400)
-	d.must(t, "PUT", path+"/vault", map[string]string{"scope": "agent", "name": "TEST", "value": "synthetic"}, nil, 400)
-	d.must(t, "POST", path+"/integrations/skills", map[string]string{"name": "release", "content": "---\ndescription: Release\n---\n"}, nil, 400)
-	d.must(t, "POST", path+"/integrations/mcp", map[string]string{"name": "docs", "url": "https://example.com/mcp"}, nil, 400)
-	d.must(t, "PUT", path+"/integrations/plugin-tools", map[string]any{"tools": []string{}}, nil, 400)
+	requireCoordinatorReadOnly(t, d, "PUT", path+"/tool-models", map[string]string{"slot": "image", "provider": "", "modelId": ""})
+	requireCoordinatorReadOnly(t, d, "PUT", path+"/notification-targets", map[string]string{"targetId": ""})
+	requireCoordinatorReadOnly(t, d, "PUT", path+"/vault", map[string]string{"scope": "agent", "name": "TEST", "value": "synthetic"})
+	requireCoordinatorReadOnly(t, d, "POST", path+"/integrations/skills", map[string]string{"name": "release", "content": "---\ndescription: Release\n---\n"})
+	requireCoordinatorReadOnly(t, d, "POST", path+"/integrations/mcp", map[string]string{"name": "docs", "url": "https://example.com/mcp"})
+	requireCoordinatorReadOnly(t, d, "PUT", path+"/integrations/plugin-tools", map[string]any{"tools": []string{}})
 	if got := taskTool(t, d, d.mainSession(t), "bot_update", map[string]string{"bot": "Coordinator", "instructions": "A only"}); !strings.Contains(got, "read-only") {
 		t.Fatal(got)
 	}

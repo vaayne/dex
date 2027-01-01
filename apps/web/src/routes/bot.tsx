@@ -131,10 +131,20 @@ function CoordinatorSettings({ bot }: { bot: Settings["bot"] }) {
         )}
       </Section>
       <Section title="Channels">
-        <p className="text-sm text-muted-foreground">
-          {targets.data?.targets.map((t) => t.platform + " · " + t.peer).join(", ") ||
-            "No notification targets"}
-        </p>
+        {targets.isError ? (
+          <Failure
+            title="Could not load notification targets"
+            error={targets.error}
+            retry={() => void targets.refetch()}
+          />
+        ) : targets.isPending ? (
+          <Loading />
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            {targets.data.targets.map((t) => t.platform + " · " + t.peer).join(", ") ||
+              "No notification targets"}
+          </p>
+        )}
       </Section>
       <CapabilitiesSection bot={bot} />
     </>

@@ -516,7 +516,7 @@ func TestCoordinatorGrantRejectionPreservesOtherBots(t *testing.T) {
 	d.must(t, "POST", "/api/projects", map[string]string{"name": "Atlas"}, nil, 201)
 	installToolOnlyPlugin(t, d)
 	selectPluginTools(t, d, []api.BotPluginToolRef{{Plugin: "notes", Tool: "read"}})
-	d.must(t, "PUT", pluginSettings+"/notes/tools/scope", api.PluginToolScopeUpdate{ExpectedTools: []string{"read", "list"}, BotId: new("coordinator")}, nil, 400)
+	requireCoordinatorReadOnly(t, d, "PUT", pluginSettings+"/notes/tools/scope", api.PluginToolScopeUpdate{ExpectedTools: []string{"read", "list"}, BotId: new("coordinator")})
 	var grants api.BotPluginToolList
 	d.must(t, "GET", pluginToolsPath, nil, &grants)
 	if len(grants.Tools) != 2 || !grants.Tools[0].Selected || grants.Tools[1].Selected {
