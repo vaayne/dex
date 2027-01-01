@@ -498,6 +498,48 @@ func TestUserStopsOnlyTheObservedProjectTurn(t *testing.T) {
 	waitTaskPIDGone(t, filepath.Join(dir, "project-next.pid"))
 }
 
+func TestUserProjectMainReviewsWorkAcrossBots(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	conn := sessionDB(t, d)
+	d.setModel(t, "tool")
+	assigneeMain := d.mainSession(t)
+	var project, other bot.Project
+	d.must(t, "POST", "/api/projects", map[string]string{"name": "Atlas"}, &project, 201)
+	d.must(t, "POST", "/api/projects", map[string]string{"name": "Boreal"}, &other, 201)
+	var work api.TaskSummary
+	d.must(t, "POST", "/api/tasks", map[string]string{"projectId": project.ID, "assigneeBotId": "default", "title": "Review", "status": "in_progress"}, &work, 201)
+	waitQuiet(t, conn)
+	submit := func() {
+		t.Helper()
+		taskTool(t, d, *work.ResponsibleSessionId, "task_update", map[string]string{"id": work.Key, "status": "in_review", "result": "Verified"})
+		waitQuiet(t, conn)
+	}
+	submit()
+	if n := count(t, conn, "SELECT count(*) FROM submissions WHERE session_id=? AND source='wake' AND id LIKE ?", project.MainSessionID, task.AttentionWakePrefix(work.Id, 1)+"review:%"); n != 1 {
+		t.Fatalf("Project Main got %d review wakes, want 1", n)
+	}
+	accept := "task_update " + taskJSON(t, map[string]string{"id": work.Key, "status": "done"})
+	for _, c := range []struct {
+		bot string
+		id  int64
+	}{{"default", assigneeMain}, {"coordinator", other.MainSessionID}, {"default", *work.ResponsibleSessionId}} {
+		if got := taskTurnForBot(t, d, c.bot, c.id, accept); !strings.Contains(got, "task action not allowed") {
+			t.Fatalf("unrelated or delivery session %d: %s", c.id, got)
+		}
+	}
+	taskTurnForBot(t, d, "coordinator", project.MainSessionID, "task_post "+taskJSON(t, map[string]string{"id": work.Key, "content": "Check again"}))
+	waitQuiet(t, conn)
+	if n := count(t, conn, "SELECT count(*) FROM tasks WHERE id=? AND status='in_progress' AND responsible_session_id=?", work.Id, *work.ResponsibleSessionId); n != 1 {
+		t.Fatal("feedback did not resume the same delivery")
+	}
+	submit()
+	taskTurnForBot(t, d, "coordinator", project.MainSessionID, accept)
+	if n := count(t, conn, "SELECT count(*) FROM tasks WHERE id=? AND status='done' AND acceptance_result='Verified'", work.Id); n != 1 {
+		t.Fatal("Project Main did not accept the result")
+	}
+}
+
 func TestUserDelegatesTwoProjectsToOneCoder(t *testing.T) {
 	t.Parallel()
 	s := startBots(t)
@@ -571,11 +613,9 @@ func TestUserDelegatesTwoProjectsToOneCoder(t *testing.T) {
 			}
 			waitQuiet(t, s.conn)
 			if assignee == "coordinator" {
-				for _, status := range []string{"in_review", "done"} {
-					id := parent.send("task_update " + taskJSON(t, map[string]string{"id": taskID, "status": status, "result": "wrong session"}))
-					if got := waitSettled(t, s.conn, id); !strings.Contains(got, "task action not allowed") {
-						t.Fatalf("Project Main %s: %s", status, got)
-					}
+				id := parent.send("task_update " + taskJSON(t, map[string]string{"id": taskID, "status": "in_review", "result": "wrong session"}))
+				if got := waitSettled(t, s.conn, id); !strings.Contains(got, "task action not allowed") {
+					t.Fatalf("Project Main submitted delivery: %s", got)
 				}
 			}
 		}

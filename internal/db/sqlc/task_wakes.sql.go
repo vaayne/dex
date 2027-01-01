@@ -32,7 +32,7 @@ type CreateMainAttentionWakeParams struct {
 	CreatedAt int64  `json:"created_at"`
 }
 
-// Route Task attention to the Assignee Bot's Main session.
+// Route Task attention to Project Main or, outside Projects, the assignee Bot Main.
 func (q *Queries) CreateMainAttentionWake(ctx context.Context, arg CreateMainAttentionWakeParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, createMainAttentionWake,
 		arg.ID,

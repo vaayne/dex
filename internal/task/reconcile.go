@@ -146,15 +146,26 @@ func (s *Service) ReconcileDue(ctx context.Context, now time.Time) error {
 }
 
 func (l *Ledger) wakeMain(ctx context.Context, t sqlc.Task, reason, key, body string, now int64) error {
-	mainID, err := l.q.ConvertedTaskMain(ctx, t.ID)
-	if errors.Is(err, sql.ErrNoRows) {
+	var mainID int64
+	if t.ProjectID.Valid {
+		project, getErr := l.q.GetProject(ctx, t.ProjectID.String)
+		if getErr != nil {
+			return getErr
+		}
+		mainID = project.MainSessionID
+		valid, validErr := l.q.ValidProjectMain(ctx, sqlc.ValidProjectMainParams{SessionID: mainID, ProjectID: t.ProjectID})
+		if validErr != nil {
+			return validErr
+		}
+		if !valid {
+			return fmt.Errorf("project %s has no valid Main Session", t.ProjectID.String)
+		}
+	} else {
 		main, err := l.q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: t.AssigneeBotID, ChannelKey: "main", CreatedAt: now})
 		if err != nil {
 			return err
 		}
 		mainID = main.ID
-	} else if err != nil {
-		return err
 	}
 	wakeID := fmt.Sprintf("%s%s:%s", AttentionWakePrefix(t.ID, t.Generation), reason, key)
 	n, err := l.q.CreateMainAttentionWake(ctx, sqlc.CreateMainAttentionWakeParams{

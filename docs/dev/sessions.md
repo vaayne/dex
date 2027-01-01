@@ -639,7 +639,8 @@ All callers except Dreams can list, read, and search non-Dream Sessions across B
 The table shows targets for each tool. Control means `session_stop`,
 `session_compact`, `session_fork`, and `session_update`. A child is always a
 direct child, even if another Bot owns it. A managed Task is the active delivery
-Session of a Task that this Main manages.
+Session of a Task that this Main manages within the same Bot and Project scope.
+Use the Task Timeline to steer work assigned to another Bot.
 
 | Caller                       | Send                                                       | Control                                               | Report                                |
 | ---------------------------- | ---------------------------------------------------------- | ----------------------------------------------------- | ------------------------------------- |
@@ -757,8 +758,8 @@ respect Stop. After an interruption, check for side
 effects and withdrawn inputs before notifying the user when permitted. A report
 for an Automation parent stays with that parent. A Task wake does not authorize
 creating or reopening a Task. The current delivery brief tells the responsible
-Session to submit verified work with evidence in `in_review`. Only the
-Assignee Bot’s Main can accept work with `task_update`. See the
+Session to submit verified work with evidence in `in_review`. Only the Project Main (or the
+Assignee Bot's Main for a Task without a Project) can accept work with `task_update`. See the
 [Task access rules](tasks.md#session-admission-and-access).
 The guidance does not grant access and is not included in OAR handoff history.
 

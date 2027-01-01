@@ -428,18 +428,6 @@ func (q *Queries) ConvertedProject(ctx context.Context, storageKey string) (Proj
 	return i, err
 }
 
-const convertedTaskMain = `-- name: ConvertedTaskMain :one
-SELECT p.main_session_id FROM converted_tasks t JOIN projects p ON p.id = t.project_id
-WHERE t.task_id = ?
-`
-
-func (q *Queries) ConvertedTaskMain(ctx context.Context, taskID string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, convertedTaskMain, taskID)
-	var main_session_id int64
-	err := row.Scan(&main_session_id)
-	return main_session_id, err
-}
-
 const coordinatorStorage = `-- name: CoordinatorStorage :one
 SELECT CAST(coalesce(h.runtime_key, b.storage_key, s.bot_id) AS TEXT) AS storage_key
 FROM sessions s LEFT JOIN session_storage b ON b.session_id=s.id

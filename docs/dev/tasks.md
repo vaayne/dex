@@ -1,9 +1,13 @@
 # Tasks
 
-A Task is a work item with a stable key such as `T-42`. The Assignee Bot
-owns delivery. A Task Session under that Bot owns execution and is reused
-across delivery generations. Main manages the Bot's Tasks: it accepts Owner
-requests, handles Task wakes (`review`, `question`, `stopped`, `stalled`),
+A Task defines an outcome and has a stable key such as `T-42`. The
+[Executor](glossary.md#task-responsibilities) is the assigned Bot. Its Task
+Session does the work and can serve multiple delivery generations.
+The **Task Owner** is the Project Main or, outside a Project, the Assignee
+Bot's Main. This guide calls that Session **Main**. The creator has no
+special authority.
+
+Main accepts Owner requests, handles Task wakes (`review`, `question`, `stopped`, `stalled`),
 sends instructions through the Timeline, and accepts verified `in_review`
 work as `done`.
 
@@ -16,8 +20,10 @@ Board and the Project Tasks view open the same Task by key. The detail
 view shows the current Project name or `No project` below the title.
 The Status and Assignee controls stay together below the heading.
 Delivery reuses a Session only for the same Task, Assignee and Project.
-Reassignment keeps the Project. The Project Main can request work and show
-the Task card. Only the Owner or the Assignee's Bot Main can accept the result.
+Reassignment keeps the Project and its Main. For example, when the Dex
+Project assigns a Task to Coder, the Coder Task Session submits the result.
+Dex wakes the Dex Project Main for review. Only that Main or the Owner can
+accept the result, even if another Project also uses Coder.
 
 ## Board
 
@@ -40,7 +46,7 @@ it to In Progress starts delivery.
 
 - **Wait for a dependency**. During `in_progress`, use `monitor_create` with
   `wait: true` and a `prompt` that names the dependency and reason. Use the
-  current delivery input. Assignee Main can also set a manual or Event wait
+  current delivery input. Main can also set a manual or Event wait
   on user, wake or child input by supplying `taskId`. End the turn when idle.
   - Prefer a trusted Event. Supply `namespace`, `eventType`, `objectType`,
     `objectKey` and `revision`. Omit the deadline.
@@ -143,8 +149,8 @@ external action before you repeat it.
 
 ## Timeline messages and answers
 
-Use **Send** to post an instruction. Dex delivers posts from the Owner and the
-Assignee Bot’s Main (on user, wake, or child input) to
+Use **Send** to post an instruction. Dex delivers posts from the Owner and
+Main (on user, wake, or child input) to
 the active Task Session and advances the progress clock. If the Session is
 idle, the post starts a turn. A Task Session does not receive its own posts.
 Other Sessions can post without steering delivery. System entries and
@@ -196,7 +202,7 @@ it remains bound to its own delivery for input admission.
 - Any of these Sessions can post, rename, reassign with `assigneeBotId`, or
   set `ready`, `in_progress`, or `cancelled`. Send title and assignee changes
   separately from `done` or `in_review`.
-- Only the Assignee Bot’s Main Session can set `done` through a tool.
+- Only Main can set `done` through a tool.
 - Only the responsible Session with an input bound to the current generation
   of an `in_progress` Task can submit `in_review`. It must supply a nonempty
   `result`, resolve all blockers, and finish other live work first.
@@ -233,7 +239,8 @@ Timeline for normal Task questions. Unscoped Fork and Automation targeting
 cannot reuse a reserved Task Session.
 
 Main can [control a delivery Session](sessions.md#session-permissions) for a
-Task that it manages. A fork of that Session returns its first result to the
+Task that it manages within the same Bot and Project scope. For cross-Bot
+delivery, use the Timeline. A fork of that Session returns its first result to the
 requesting Main. The fork and its descendants stay in the same Task generation.
 Stop applies to that work even after the fork returns its first result.
 Use the Task workflow to restart a stopped delivery. An independent request
@@ -280,7 +287,7 @@ with `last_milestone_at`, advancing it and clearing `attention_reason` when
 delivery writes to the Timeline, binds a new input, starts delivery, or settles
 a receipt.
 
-Dex wakes the Assignee Bot's Main Session (idempotently via
+Dex wakes Main (idempotently via
 `task-attention:<task>:<gen>:<reason>:<key>`) in four cases, without writing
 automatic Task Outbox notices:
 
