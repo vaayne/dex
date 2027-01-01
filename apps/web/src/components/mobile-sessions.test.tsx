@@ -49,6 +49,7 @@ const bots: WorkBot[] = [
 ];
 
 const mainSession: Session = {
+  runnerId: "unregistered",
   id: 1,
   channel: "web",
   main: true,
@@ -187,21 +188,18 @@ async function renderBoardPage() {
   return renderToStaticMarkup(<RouterProvider router={router} />);
 }
 
-describe("T-289 minimal phone Chat header/menu, shared SessionRail, desktop parity, and Tasks-only /board", () => {
-  test("desktop and narrow Chat headers keep main Board toggles with no More menu, while phone keeps a single More trigger", async () => {
-    const desktopHtml = await renderChatShell({ phone: false, desktop: true });
-    expect(desktopHtml).not.toContain('aria-label="More"');
-    expect(desktopHtml).toContain('aria-controls="chat-session-rail"');
-
-    const narrowHtml = await renderChatShell({ phone: false, desktop: false });
-    expect(narrowHtml).not.toContain('aria-label="More"');
-    expect(narrowHtml).toContain('aria-controls="chat-session-rail"');
-
-    const phoneHtml = await renderChatShell({ phone: true, desktop: false });
-    expect(phoneHtml.match(/aria-label="More"/g)?.length ?? 0).toBe(1);
-    expect(phoneHtml).not.toContain('aria-label="Collapse Board"');
-    expect(phoneHtml).not.toContain('aria-label="Expand Board"');
-    expect(phoneHtml).not.toContain('aria-controls="chat-session-rail"');
+describe("Chat header, shared SessionRail, and Tasks-only /board", () => {
+  test.each([
+    { phone: false, desktop: true },
+    { phone: false, desktop: false },
+    { phone: true, desktop: false },
+  ])("Board stays available without a Runner on %o", async (layout) => {
+    const html = await renderChatShell(layout);
+    const header = html.match(/<header[^>]*dex-chat-titlebar[^>]*>[\s\S]*?<\/header>/)?.[0] ?? "";
+    expect(header).toContain('aria-controls="chat-session-rail"');
+    expect(header).not.toContain("Remote desktop");
+    expect(header).not.toContain('aria-label="More"');
+    expect(header).not.toContain(">Board<");
   });
 
   test("phone Chat header stays single-line without Task bar or subtitles while desktop keeps Main link", async () => {

@@ -1,4 +1,6 @@
 import { projectFromFilter } from "../lib/creation";
+import { useApp } from "../lib/app-state";
+import { useProjectRoutes } from "../lib/project-navigation";
 import { WorkContext, WorkProvider } from "./work-state";
 import { commandDigit, workspaceCommand, hasOpenOverlay, isEditable } from "../lib/keyboard";
 import { KeyboardHelp } from "./keyboard-help";
@@ -220,8 +222,29 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   const phoneHost = nativeNav.active && supportsPhoneChats();
   const phoneChats = phone && phoneHost && (host.shell === "iphone" || host.shell === "androidPhone");
 
-  const tabRoot = isMobileTabRoot(path, phoneChats);
-  const boardHref = useRef("/board");
+  const { resource, resolveBoard } = useProjectRoutes();
+  const { notify } = useApp();
+
+  async function openBoard() {
+    const origin = router.latestLocation;
+
+    try {
+      const target = await resolveBoard();
+
+      if (router.latestLocation === origin) void router.navigate({ to: "/board", ...target });
+    } catch {
+      if (router.latestLocation === origin)
+        notify("Could not load the current session. Try opening Board again.");
+    }
+  }
+
+  const resourceFrom = ["/board", "/automations", "/artifacts"].includes(path)
+    ? location.state.resourceFrom
+    : undefined;
+
+  const settingsFrom = path.startsWith("/projects/") ? location.state.settingsFrom : undefined;
+  const sourceHref = resourceFrom ?? settingsFrom;
+  const tabRoot = !resourceFrom && isMobileTabRoot(path, phoneChats);
   const [lastTab, setLastTab] = useState("/bots");
   const [visitedProjects, setVisitedProjects] = useState(false);
   const projectsOpen = phoneHost && /^\/projects\/?$/.test(path);
@@ -255,24 +278,30 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   }
 
   const boardAttentionInWeb = boardRoot || (chat && !compact && (dockedBoard || !desktop));
-  useEffect(() => {
-    if (phoneHost && boardRoot) boardHref.current = tabHref;
-  }, [phoneHost, boardRoot, tabHref]);
+
   const navAttention = boardAttentionInWeb ? 0 : attentionCount;
 
   const taskReturn = taskDetail ? work.drawerReturn : null;
-  const parentHref = taskReturn ?? mobileParentRoute(path, searchStr, phoneRoot, artifactSource);
 
-  const clearDrawerAfterNavigation = useEffectEvent((href: string) => {
-    if (work.drawerReturn && !taskDetail && href !== work.drawerReturn) {
+  const parentHref =
+    taskReturn ??
+    mobileParentRoute(
+      path,
+      searchStr,
+      phoneRoot,
+      sourceHref ?? (path === "/artifacts" ? artifactSource : undefined),
+    );
+
+  const clearDrawerAfterNavigation = useEffectEvent((href: string, source: string | undefined) => {
+    if (work.drawerReturn && !taskDetail && source !== work.drawerReturn && href !== work.drawerReturn) {
       work.setDrawerReturn(null);
       work.setDrawer(false);
     }
   });
 
   useEffect(() => {
-    clearDrawerAfterNavigation(path + searchStr);
-  }, [path, searchStr]);
+    clearDrawerAfterNavigation(path + searchStr, resourceFrom);
+  }, [path, searchStr, resourceFrom]);
 
   const shown = useRef(path);
   // The drawer closes when the page changes.
@@ -352,7 +381,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
         else {
           work.setSearchRequest((value) => value + 1);
 
-          if (!boardRoot && !chat) void router.navigate({ to: "/board" });
+          if (!boardRoot && !chat) void router.navigate({ to: "/board", ...resource("/board") });
         }
 
         break;
@@ -372,8 +401,8 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
         void router.navigate({ to: "/settings" });
         break;
       case "board":
-        if (phoneChats && !keyboard) void router.navigate({ href: boardHref.current, replace: true });
-        else void router.navigate({ to: "/board" });
+        if (phoneChats && !keyboard) void router.navigate({ to: "/board", replace: true });
+        else void openBoard();
         break;
       case "new-session":
         setCreatingSession(true);
@@ -454,7 +483,8 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
       return;
     }
 
-    void router.navigate({ href: parentHref });
+    if (sourceHref) router.history.back();
+    else void router.navigate({ href: parentHref });
   });
 
   const receiveShare = useEffectEvent((share: NativeShare) => {
@@ -536,6 +566,17 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
       compact,
       phoneTabs: phoneChats,
       boardBack: taskReturn ?? undefined,
+      sourceBack: sourceHref
+        ? {
+            label:
+              sourceHref === "/projects"
+                ? "Back to Projects"
+                : sourceHref.startsWith("/projects/")
+                  ? "Back to project settings"
+                  : "Back to previous page",
+            go: () => router.history.back(),
+          }
+        : undefined,
       mobileBack:
         phone && !tabRoot
           ? {
@@ -560,6 +601,8 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
     };
   }, [
     navAttention,
+    sourceHref,
+    router,
     artifactSource,
     parentHref,
     phoneRoot,
@@ -725,7 +768,9 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
         <NewSessionDialog
           botId={watchedBot}
           sessionId={Number(path.match(/\/s\/(\d+)/)?.[1]) || undefined}
-          projectId={projectFromFilter(new URLSearchParams(location.searchStr).get("project"))}
+          projectId={projectFromFilter(
+            resource("/board").search?.project ?? new URLSearchParams(searchStr).get("project"),
+          )}
           onClose={() => setCreatingSession(false)}
           open={(bot, id) => void router.navigate({ href: sessionRoute(bot, String(id)) })}
         />

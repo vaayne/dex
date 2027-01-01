@@ -1,3 +1,4 @@
+import { useArtifactNavigation } from "../../lib/project-navigation";
 import { ReviewPanel } from "../task-review";
 import { createContext, useContext, useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -226,6 +227,7 @@ function extractArtifactRefs(content: string): { id: string; version: number }[]
 
 /** Live interactive Task rail embedded directly in the chat transcript. */
 export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
+  const artifactLink = useArtifactNavigation();
   const client = useQueryClient();
   const currentBotId = useBotId();
   const [expanded, setExpanded] = useState(false);
@@ -595,8 +597,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
                               {artifacts.map((art) => (
                                 <Link
                                   key={`${art.id}:${art.version}`}
-                                  to="/artifacts"
-                                  search={{ artifact: art.id, version: art.version }}
+                                  {...artifactLink(art.id, art.version)}
                                   className="inline-flex items-center gap-1 rounded-sm bg-sidebar-accent px-1.5 py-0.5 font-mono text-xs text-sidebar-accent-foreground hover:underline dex-touch-row"
                                 >
                                   <FileText aria-hidden className="size-3" />

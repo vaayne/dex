@@ -1,5 +1,5 @@
 import { projectFromFilter } from "../lib/creation";
-import { ProjectTabs, ProjectSelect } from "../components/project-nav";
+import { ProjectSelect } from "../components/project-nav";
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -247,7 +247,6 @@ export function BoardPage({
           compactWeb ? "dex-compact-board space-y-1 pt-1 pb-5" : "space-y-5 py-5",
         )}
       >
-        <ProjectTabs project={project} bot={bot} />
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <h1
             id="page-title"

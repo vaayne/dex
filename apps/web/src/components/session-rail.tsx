@@ -1,5 +1,5 @@
 import { useContext, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useLocation } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -47,7 +47,6 @@ import { BoardAttentionControls } from "./board-rows";
 import { attentionItems, boardAttentionOptions, heldEventsOptions } from "../lib/board-attention";
 import { useDismissResults, useReadResults } from "../lib/automation-results";
 import { WorkContext } from "./work-state";
-import { ShellContext } from "./page";
 
 type SessionRailProps = {
   open: boolean;
@@ -56,10 +55,10 @@ type SessionRailProps = {
   onNavigate?: () => void;
   botId: string;
   chatBot: string | undefined;
+  projectId?: string;
   full?: boolean;
   footer?: React.ReactNode;
   bots: WorkBot[];
-  projectId?: string;
   projectLoading?: boolean;
   currentSessionId?: number;
   view: ReturnType<typeof workView>;
@@ -91,8 +90,8 @@ export function SessionRail({
   onNavigate,
   botId,
   chatBot,
-  bots,
   projectId,
+  bots,
   projectLoading,
   currentSessionId,
   view,
@@ -101,7 +100,7 @@ export function SessionRail({
   error,
   onRetry,
 }: SessionRailProps) {
-  const { phoneTabs } = useContext(ShellContext);
+  const href = useLocation({ select: (location) => location.href });
 
   const {
     filter,
@@ -109,9 +108,6 @@ export function SessionRail({
     scroll,
     saveScroll,
     setDrawerReturn,
-    setDrawer,
-    fullBoardReturn,
-    setFullBoardReturn,
     searchExpanded,
     setSearchExpanded,
     searchRequest,
@@ -183,7 +179,10 @@ export function SessionRail({
 
     playHaptic("selection");
 
-    if (drawer && event.currentTarget.pathname.startsWith("/board/")) {
+    if (
+      drawer &&
+      (event.currentTarget.pathname === "/board" || event.currentTarget.pathname.startsWith("/board/"))
+    ) {
       setDrawerReturn(window.location.pathname + window.location.search);
 
       return;
@@ -487,26 +486,6 @@ export function SessionRail({
       )}
     >
       <div className="dex-session-rail-header flex h-14 shrink-0 items-center gap-1 px-2.5">
-        {full && fullBoardReturn ? (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Back to previous page"
-            onClick={() => {
-              const source = fullBoardReturn;
-              setFullBoardReturn(null);
-
-              if (source?.drawer) {
-                setDrawerReturn(source.href);
-                setDrawer(true);
-              }
-
-              if (source) void navigate({ href: source.href });
-            }}
-          >
-            <ArrowLeft className="size-4" />
-          </Button>
-        ) : null}
         {full ? (
           <h1
             id="page-title"
@@ -618,16 +597,12 @@ export function SessionRail({
           {!full ? (
             <Link
               to="/board"
-              search={phoneTabs ? { bot: filter.bot || undefined, q: filter.query || undefined } : undefined}
+              search={{ project: projectId, bot: chatBot || undefined, q: filter.query || undefined }}
+              state={{ resourceFrom: href }}
               aria-label="Expand Board to full page"
               title="Expand Board to full page"
               className="inline-flex size-7 shrink-0 items-center justify-center rounded-dex-field hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-sm:size-11 pointer-coarse:size-11"
-              onClick={(event) => {
-                const href = window.location.pathname + window.location.search;
-
-                setFullBoardReturn({ href, drawer: !!drawer });
-                followLink(event);
-              }}
+              onClick={followLink}
             >
               <Maximize2 className="size-4" />
             </Link>

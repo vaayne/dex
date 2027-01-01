@@ -90,12 +90,20 @@ function accountLabel(c: ChannelBinding) {
   return channelInfo[c.platform].name + " · " + (c.accountId || c.id);
 }
 
-export function ChannelPicker({ owner, name }: { owner: ChannelTarget; name: string }) {
+export function ChannelPicker({
+  owner,
+  name,
+  disabled,
+}: {
+  owner: ChannelTarget;
+  name: string;
+  disabled?: boolean;
+}) {
   const [open, setOpen] = useState(false);
 
   return (
     <>
-      <Button variant="ghost" size="sm" onClick={() => setOpen(true)}>
+      <Button variant="ghost" size="sm" disabled={disabled} onClick={() => setOpen(true)}>
         Channels
       </Button>
       {open && (

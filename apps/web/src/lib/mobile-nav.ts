@@ -4,17 +4,14 @@ export function isMobileTabRoot(pathname: string, phoneChats = false): boolean {
   return /^\/bots\/?$/.test(pathname);
 }
 
-export function mobileParentRoute(
-  pathname: string,
-  search?: string,
-  root?: string,
-  artifactSource?: string,
-): string {
+export function mobileParentRoute(pathname: string, search?: string, root?: string, source?: string): string {
   const [, area, id, section, detail] = pathname.replace(/\/$/, "").split("/");
 
-  if (root) {
-    if (area === "artifacts" && artifactSource) return artifactSource;
+  if (area === "projects" && section === "settings") return source ?? "/projects";
 
+  if (!id && ["board", "automations", "artifacts"].includes(area) && source) return source;
+
+  if (root) {
     if (area === "settings" && !id) return root;
 
     if (root === "/projects" && id === "coordinator" && area === "b" && section === "s") return root;
@@ -54,13 +51,10 @@ export function mobileParentRoute(
   return "/bots";
 }
 
-export function mobileBackLabel(
-  pathname: string,
-  search?: string,
-  root?: string,
-  artifactSource?: string,
-): string {
-  const parent = mobileParentRoute(pathname, search, root, artifactSource);
+export function mobileBackLabel(pathname: string, search?: string, root?: string, source?: string): string {
+  const parent = mobileParentRoute(pathname, search, root, source);
+
+  if (parent.startsWith("/projects/")) return "Back to project settings";
 
   if (parent === "/projects") return "Back to Projects";
 

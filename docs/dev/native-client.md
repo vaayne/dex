@@ -141,10 +141,9 @@ not UI state. Quick Ask and the native store use the same workspace client.
   workspaces drops pending shares. The host sends `dex-native-share` after
   Web reports readiness. Web chooses the target Bot, adds the text and files
   to its draft, and opens Main.
-- **Artifacts:** The workspace entry opens `/artifacts` in the canvas. The Chat
-  More menu's Artifacts item opens the same global directory filtered to the
-  current Bot; there is no header popover. Back from a Chat entry returns to
-  that Chat; a top-level Artifacts action clears that parent. `saveArtifact` downloads a fixed Version
+- **Artifacts:** The workspace entry opens `/artifacts` in the canvas. Project
+  links open the directory with a project filter. Back returns to the source.
+  Global navigation clears the source and filter. `saveArtifact` downloads a fixed Version
   through the workspace API and opens the system save dialog. Legacy links
   download Version 1 by its old name. Local macOS also offers Quick Look and
   Reveal in Finder. Other workspaces show a disabled Reveal action with the reason.
