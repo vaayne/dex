@@ -26,7 +26,10 @@ case "$target" in
     build_web
     build_dexoar
     mise run build catalog
-    exec go build -o bin/dex ./cmd/dex
+    go build -o bin/dex ./cmd/dex
+    if [[ -n ${DEX_MAC_SIGN_ID:-} && $(go env GOOS) == darwin ]]; then
+      codesign --force --options runtime --sign "$DEX_MAC_SIGN_ID" bin/dex
+    fi
     ;;
   web)
     build_web

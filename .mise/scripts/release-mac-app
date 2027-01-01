@@ -32,10 +32,11 @@ bash .mise/scripts/release-notes "$tag" > "$work/notes.md"
 
 build=${DEX_MAC_BUILD_NUMBER:-${GITHUB_RUN_NUMBER:-1}}
 cd apps/native
-unset NSGO_NOTARY_KEY
+: "${NSGO_NOTARY_KEY:?Set the notarization API key path}"
+: "${DEX_DEVELOPER_ID:?Set the Developer ID Application identity}"
 go tool nsgo build -target macos_arm64 \
   -version "$version" -build-number "$build" -release-notes "$work/notes.md" \
-  -channel direct -installers=true -skip-installers= -open=false -sign=- -notarize= -output "$work/build"
+  -channel direct -installers=true -skip-installers= -open=false -sign="$DEX_DEVELOPER_ID" -output "$work/build"
 dmg="dex-${version}-macos-arm64.dmg"
 stage="$work/build/releases"
 (cd "$stage" && shasum -a 256 "$dmg" > "$dmg.sha256")

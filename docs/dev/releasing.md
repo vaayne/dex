@@ -176,13 +176,14 @@ Never increment `R` or trigger a duplicate release before inspecting existing ta
    upgrade steps. The section must contain release text. Headings and HTML
    comments alone are insufficient.
 2. Open **Actions > Release Stable > Run workflow** and select `main`.
-   [Release Stable](../../.github/workflows/release-stable.yml) uses the Mac mini by default. Clear the Mac mini option to use GitHub-hosted macOS for the new Release run.
+   [Release Stable](../../.github/workflows/release-stable.yml) uses the Mac mini for the server smoke test by default. Clear the Mac mini option to run that test on GitHub-hosted macOS. Signing always runs on GitHub-hosted macOS.
    Keep the manual [Release](../../.github/workflows/release.yml) workflow for
    maintenance, candidates, and recovery. Finish any manual release before
    starting Release Stable.
 3. Open the run summary for the preparation PR, the fixed release commit, and
    the Release run. Wait for verification of the public tag, Linux and macOS
    archives, Android and Mac apps, checksums, and update feeds.
+4. Check [Apple distribution](#apple-distribution) separately. Release Stable does not wait for TestFlight.
 
 Release Stable pins the selected `main` commit. It uses the UTC date when it
 reserves `vYY.MDD.R` and keeps that date across retries. The first public
@@ -294,15 +295,32 @@ and publication order intact. A Mac-only resume keeps its existing checks.
 Run `mise run check scripts` to check
 the evidence and publication conditions offline.
 
+### Apple distribution
+
+#### Verify a release
+
+- **Mac app**. Check the [Release](../../.github/workflows/release.yml) run. Verify that the notarized disk image and its checksum appear on the release. For a stable version, check that the XML and YAML update feeds point to that image. Test an upgrade from the previous stable version. Check that the app opens and can read saved credentials.
+- **Mac server and agent**. Wait for all four Darwin archives in `checksums.txt`. The smoke test runs the signed ARM64 binaries. If a Mac job fails after Linux publication, follow [Mac recovery](#mac-runners).
+- **iOS**. A change to `VERSION` on `main` starts [TestFlight](../../.github/workflows/apple-release.yml). The workflow signs the app and both extensions, checks the IPA and uploads it. In App Store Connect, check the version, build number and processing status before you assign testers. App Review and public release require separate actions.
+
+To check an iOS build without uploading it, run **Actions > TestFlight > Run workflow** on `main`. Select **Upload to TestFlight after signing** only when you want a new beta build. Check for an existing upload before you retry a failed run.
+
+#### Configure signing
+
+All release signing jobs use temporary keychains on GitHub-hosted macOS. For each environment, set `ASC_PRIVATE_KEY` to the PEM text of a Developer team key. Set `ASC_KEY_ID` and `ASC_ISSUER_ID` for that key. Store the PKCS#12 password in `DEX_P12_PASSWORD`.
+
+- Limit `apple-release` to the `main` branch. Set `DEX_IOS_B64` to the base64 Apple Distribution PKCS#12 file. Store the base64 App Store profiles in `DEX_APP_B64`, `DEX_SHARE_B64` and `DEX_WIDGETS_B64`. Renew all three profiles when you replace the distribution certificate. See [iOS signing](../../apps/native/README.md) for the App Group requirements.
+- Limit `apple-macos` to the `main` and `release/*` branches and `v*` tags. Restrict write access to these refs. Set `DEX_MAC_B64` to the base64 Developer ID Application PKCS#12 file.
+
 ### Mac runners
 
 In `vaayne/dex`, trusted jobs use the Mac mini with all four labels `self-hosted`, `macOS`, `ARM64` and `dex-release`. The job waits for a matching runner. Linux and Android can publish while it waits. For a new manual run of Release, Release Stable, Apple client or Nightly, clear the Mac mini option or pass `-f self_hosted_mac=false` to use GitHub-hosted `macos-26`.
 
 - Apple client and Nightly use the Mac mini for manual or scheduled runs on `main` and single-level `release/*` branches. Other refs and events use GitHub-hosted macOS.
-- For a manual Release on the Mac mini, select a trusted `release/*` branch and leave **tag** empty. Release Stable passes the runner selection and the exact merge commit to Release. A tag push uses the Mac mini only if the commit is on `main` or the matching `release/<tag>` branch. Other tag pushes use GitHub-hosted macOS.
+- For a manual Release that runs the server smoke test on the Mac mini, select a trusted `release/*` branch and leave **tag** empty. Release Stable passes the runner selection and the exact merge commit to Release. A tag push uses the Mac mini only if the commit is on `main` or the matching `release/<tag>` branch. Other tag pushes use GitHub-hosted macOS.
 - A normal branch dispatch skips an existing tag. Runner selection alone never requests recovery.
 
-If Linux and Android already published but the Mac files are still missing, run `gh workflow run release.yml --ref <release-branch> -f resume_mac=true` on a `release/*` branch that carries the current workflow on top of the tagged commit. The workflow then resumes that release: it rebuilds the server archives, rebuilds and smoke-tests the Mac files on the selected runner, and compares the rebuilt Linux archives against the published `checksums.txt` before uploading only the Mac files. It refuses to resume when the branch changes anything other than the workflow, its scripts and this document, or when the Mac app, shared update manifest, and darwin server archives are complete. For an older XML-only tag, the two legacy Mac uploads are sufficient. The server archives are rebuilt from the tagged commit, because the commit is embedded in the binaries and only that tree reproduces the published archives.
+If Linux and Android already published but the Mac files are still missing, run `gh workflow run release.yml --ref <release-branch> -f resume_mac=true` on a `release/*` branch that carries the current workflow on top of the tagged commit. The workflow then resumes that release: it rebuilds the archives, signs the Mac files on hosted macOS, runs the server smoke test on the selected runner, and compares the rebuilt Linux archives against the published `checksums.txt` before uploading only the Mac files. It refuses to resume when the branch changes anything other than the workflow, its scripts and this document, or when the Mac app, shared update manifest, and darwin server archives are complete. For an older XML-only tag, the two legacy Mac uploads are sufficient. The server archives are rebuilt from the tagged commit, because the commit is embedded in the binaries and only that tree reproduces the published archives.
 
 Use an isolated, disposable Apple silicon macOS 26 VM with the [official ephemeral runner](https://docs.github.com/en/actions/reference/runners/self-hosted-runners#ephemeral-runners-for-autoscaling). Run the agent in a graphical login session for the WebKit tests. Provide Xcode with its license accepted and developer tools selected, Git, GitHub CLI, jq, curl and the standard macOS command-line tools. The workflow installs mise and the pinned tools. Destroy the VM after one job.
 
@@ -317,7 +335,7 @@ This is a [public repository](https://docs.github.com/en/actions/reference/secur
 
 Four parallel GoReleaser jobs each build one OS and architecture pair from the same configuration. The merge job verifies both checksums per target and combines all eight archives before smoke tests. Each job repeats asset generation to keep the tagged tree and build hooks intact.
 
-The Mac app starts with the server builds. A separate job tests the darwin arm64 server and agent after the merge. Both jobs use the selected runner pool. A single Mac mini runs them in sequence. After both jobs finish, each successful check permits a separate upload to the original tag. The disk image and its checksum precede the new XML feed. For stable releases, the workflow verifies the original Android manifest with the configured key and the published APK. A Mac-only resume takes its build number from that manifest. If the Mac XML already points to this tag, the workflow verifies and reuses the published disk image. It adds that Mac target to the signed manifest and verifies both packages before it replaces the shared YAML. The macOS archives follow a successful smoke test. The workflow then replaces the Linux-only `checksums.txt` with the full list. GitHub briefly removes each old manifest during replacement. If the upload fails, the workflow tries to restore the previous file. A Mac failure leaves the initial release public and marks the run as failed. Use **Re-run failed jobs** for temporary failures. Publish a new version for code changes.
+The Mac app starts with the server builds. A separate job tests the darwin arm64 server and agent after the merge. A hosted Mac signs the four Darwin executables and submits them to Apple for notarization. The selected runner tests the signed ARM64 archives. The publication job uses these archives and their new checksums. After both jobs finish, each successful check permits a separate upload to the original tag. The disk image and its checksum precede the new XML feed. For stable releases, the workflow verifies the original Android manifest with the configured key and the published APK. A Mac-only resume takes its build number from that manifest. If the Mac XML already points to this tag, the workflow verifies and reuses the published disk image. It adds that Mac target to the signed manifest and verifies both packages before it replaces the shared YAML. The macOS archives follow a successful smoke test. The workflow then replaces the Linux-only `checksums.txt` with the full list. GitHub briefly removes each old manifest during replacement. If the upload fails, the workflow tries to restore the previous file. A Mac failure leaves the initial release public and marks the run as failed. Use **Re-run failed jobs** for temporary failures. Publish a new version for code changes.
 
 Until the macOS archives appear in `checksums.txt`, Mac installation and server updates can fail before they replace the executable. Retry later or set `DEX_VERSION` to a complete release for a fresh server install. A Mac agent checks for the matching version on reconnect. An incompatible agent cannot connect until that version is available. If the server cached the Linux-only list, the first checksum failure clears that cache. Reconnect again after the update backoff.
 
@@ -325,7 +343,7 @@ Until the macOS archives appear in `checksums.txt`, Mac installation and server 
 
 GoReleaser builds `dex_<tag>_<os>_<arch>.tar.gz` and `dex-agent_<tag>_<os>_<arch>.tar.gz` for Linux and macOS on x64 and arm64, and `checksums.txt` for these archives. It builds the web UI once and embeds it in each `dex` binary. It does not publish. Smoke tests start the Linux (amd64 and arm64) and macOS arm64 binaries on their own platforms. The release notes come from [CHANGELOG.md](../../CHANGELOG.md). GoReleaser embeds the local tag into `dex` and `dex-agent` via `-X main.buildVersion` (because Go's VCS build info only stamps `v0`/`v1` tags for a non-suffixed module path), so the build job creates a local tag that it does not push. The workflow also accepts a `v*` tag push. Use the release-branch procedure above for planned releases and patches.
 
-Stable and candidate releases include `dex-<version>-macos-arm64.dmg`, its `.sha256` file, and `appcast-macos_arm64.xml`. A candidate's disk image has only the numeric prefix in its name (without `-rc.N`), because Apple's short version holds only numbers. The Mac job verifies the appcast signature entry, mounts the disk image, and checks the code signature, architecture, version, and build number of `Dex.app`. NSGo preflight verifies the signed update files against the staged package. The app uses an ad hoc signature; the release does not need Apple credentials. This workflow does not publish iPhone or simulator builds.
+Stable and candidate releases include `dex-<version>-macos-arm64.dmg`, its `.sha256` file, and `appcast-macos_arm64.xml`. A candidate's disk image has only the numeric prefix in its name (without `-rc.N`), because Apple's short version holds only numbers. The Mac job verifies the appcast signature entry, mounts the disk image, and checks the code signature, architecture, version, and build number of `Dex.app`. NSGo preflight verifies the signed update files against the staged package. NSGo signs the app with Developer ID and staples the notarization ticket to the disk image before it signs the update feed. The job verifies the ticket and checks the mounted app with Gatekeeper. This workflow does not publish iPhone or simulator builds.
 
 Each release includes `dex-<version>-android-arm64.apk`, its `.sha256` file, and `appcast-android_arm64.xml`. The Android job checks the APK signature, certificate digest, ABI, version name, and build number. NSGo preflight verifies the signed update files against the staged package.
 
@@ -333,11 +351,10 @@ Keep the Android distribution key and a recovery copy outside Git. Updates must 
 
 The repository secret `NSGO_UPDATES_KEY` holds the app update key. Both app jobs stop without it. See [app update setup](../../apps/native/README.md#configure-app-updates). Do not rename the app files or the appcasts: the appcasts name the app files, and legacy apps read the appcasts from the latest release by name.
 
-On an Apple silicon Mac, run `.mise/scripts/release-mac-app` to build the same disk image and appcast without creating a tag or publishing a release. Set `NSGO_UPDATES_KEY` first; the task stops without it. The task reads `VERSION` by default, or accepts a tag such as `v26.1228.1`, and needs that tag's section in `CHANGELOG.md`. Find `dex-<version>-macos-arm64.dmg` and `appcast-macos_arm64.xml` in `.local/release/<tag>/`. The app uses the numeric part for `CFBundleShortVersionString` and the workflow run number (locally, `1`) for `CFBundleVersion`.
+On an Apple silicon Mac, run `.mise/scripts/release-mac-app` to build the same disk image and appcast without creating a tag or publishing a release. Set `NSGO_UPDATES_KEY`, `DEX_DEVELOPER_ID`, `NSGO_NOTARY_KEY` (the private key path), `NSGO_NOTARY_KEY_ID` and `NSGO_NOTARY_ISSUER` first. The task reads `VERSION` by default, or accepts a tag such as `v26.1228.1`, and needs that tag's section in `CHANGELOG.md`. Find `dex-<version>-macos-arm64.dmg` and `appcast-macos_arm64.xml` in `.local/release/<tag>/`. The app uses the numeric part for `CFBundleShortVersionString` and the workflow run number (locally, `1`) for `CFBundleVersion`.
 
 To try the server build locally, run
 `mise exec -- goreleaser release --snapshot --clean --parallelism 1`. The output goes to
 `dist/`.
 
-The macOS binaries are signed ad hoc, not notarized. macOS blocks a binary
-from a browser download; run `xattr -d com.apple.quarantine dex` first.
+A local GoReleaser snapshot skips the release signing and notarization jobs.

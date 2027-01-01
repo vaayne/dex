@@ -18,4 +18,4 @@ cd "$root/apps/native"
 unset NSGO_NOTARY_KEY
 exec go tool nsgo build \
   -target macos_arm64,ios_simulator -channel none -installers=false -open=false \
-  -sign=- -notarize= -output ../../.local/apple-v1/build/dev
+  -sign="${DEX_MAC_SIGN_ID:--}" -notarize= -output ../../.local/apple-v1/build/dev

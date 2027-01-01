@@ -6,7 +6,7 @@ The app can run a local Dex workspace or connect to an existing Dex server. It s
 
 Find `dex-<version>-macos-arm64.dmg` and its `.sha256` file on the same [GitHub Release](https://github.com/vaayne/dex/releases). A release candidate's disk image has the stable version in its name, for example `dex-0.21.0-macos-arm64.dmg` for `v0.21.0-rc.3`. The disk image contains `Dex.app` for Apple silicon and macOS 14 or later. Open the disk image and move `Dex.app` to Applications.
 
-The app has an ad hoc signature. Apple has not notarized it. macOS can block it on first launch because it cannot verify the developer. See [Apple's guide to opening downloaded apps](https://support.apple.com/en-us/102445). The release does not include an installable iPhone app.
+The release workflow signs the app with Developer ID and notarizes the disk image. The app update feed uses the same disk image. The release does not include an installable iPhone app.
 
 ## Use Dex on macOS
 
@@ -89,7 +89,7 @@ xcrun simctl list runtimes
 mise run build apple
 ```
 
-The task builds only `macos_arm64` and `ios_simulator`. It does not launch the app, install it, start a simulator, or contact Apple's signing services. The ad hoc signatures are for local use. They do not identify a developer. There is no device IPA or Mac installer in this build.
+The task builds only `macos_arm64` and `ios_simulator`. It does not launch the app, install it or start a simulator. Set `DEX_MAC_SIGN_ID` to your signing identity in an ignored `mise.local.toml` for local Mac app, server and agent builds. Without this setting, the local app uses an ad hoc signature. Release builds require Developer ID. There is no device IPA or Mac installer in this build.
 
 Find the two app bundles under `.local/apple-v1/build/dev/<name>-<version>-<target>/`. Rebuild before runtime checks if `nsgo.yaml` changes. Reinstall the new simulator app so the test uses its current `Info.plist`. To launch the apps, set `MAC_APP` and `SIM_APP` to the corresponding `.app` paths. Set `SIM_UDID` to the ID of an already booted iPhone simulator. Run these commands only on a simulator reserved for your work. The simulator install can replace an app with the same bundle ID.
 

@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       self_hosted_mac:
-        description: "Use the Mac mini for trusted refs. Clear to use GitHub-hosted macOS."
+        description: "Run the Mac server smoke test on the Mac mini for trusted refs."
         type: boolean
         default: true
       resume_mac:
@@ -150,8 +150,9 @@ jobs:
     name: Package Mac app
     needs: prepare
     if: needs.prepare.outputs.should_release == 'true'
-    runs-on: ${{ fromJSON(needs.prepare.outputs.mac_runner) }}
-    timeout-minutes: 25
+    runs-on: macos-26
+    environment: apple-macos
+    timeout-minutes: 90
     permissions:
       contents: read
 
@@ -178,8 +179,16 @@ jobs:
             build=$(bash .mise/scripts/release-mac-assets build-number)
           fi
           echo "number=$build" >> "$GITHUB_OUTPUT"
-      - run: DEX_SKIP_WEB_BUILD=1 DEX_SKIP_DEXOAR_BUILD=1 .mise/scripts/release-mac-app "$RELEASE_TAG"
+      - name: Sign and notarize the Mac app
+        run: mise exec -- bash .mise/scripts/apple-distribution mac
         env:
+          DEX_SKIP_WEB_BUILD: "1"
+          DEX_SKIP_DEXOAR_BUILD: "1"
+          IDENTITY_B64: ${{ secrets.DEX_MAC_B64 }}
+          DEX_P12_PASSWORD: ${{ secrets.DEX_P12_PASSWORD }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
           DEX_MAC_BUILD_NUMBER: ${{ steps.mac-build.outputs.number }}
       # Verify here, not in a later job that can wait for another macOS runner.
@@ -192,11 +201,13 @@ jobs:
           version=${version%%-*}
           archive="dex-${version}-macos-arm64.dmg"
           grep -F "/$archive\"" appcast-macos_arm64.xml | grep -q 'sparkle:edSignature='
+          xcrun stapler validate "$archive"
           mount=$(mktemp -d)
           hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$archive"
           trap 'hdiutil detach "$mount"' EXIT
           app="$mount/Dex.app"
           codesign --verify --deep --strict "$app"
+          spctl --assess --type execute --verbose "$app"
           lipo "$app/Contents/MacOS/Dex" -verify_arch arm64
           test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version"
           test "$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")" = "$DEX_MAC_BUILD_NUMBER"
@@ -213,9 +224,46 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  sign-darwin:
+    name: Sign and notarize Mac server archives
+    needs: [prepare, server]
+    runs-on: macos-26
+    environment: apple-macos
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the input archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name server --dir dist
+          cd dist
+          shasum -a 256 -c checksums.txt
+      - run: bash .mise/scripts/apple-distribution server
+        env:
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          IDENTITY_B64: ${{ secrets.DEX_MAC_B64 }}
+          DEX_P12_PASSWORD: ${{ secrets.DEX_P12_PASSWORD }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: signed-server
+          path: |
+            dist/*.tar.gz
+            dist/checksums.txt
+          if-no-files-found: error
+          compression-level: 0
+
   smoke-darwin:
     name: Smoke darwin_arm64
-    needs: [prepare, server]
+    needs: [prepare, sign-darwin]
     runs-on: ${{ fromJSON(needs.prepare.outputs.mac_runner) }}
     timeout-minutes: 10
     permissions:
@@ -233,7 +281,9 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/smoke"
           cd "$RUNNER_TEMP/smoke"
-          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name server
+          artifact=server
+          if [[ $TARGET == darwin_* ]]; then artifact=signed-server; fi
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$artifact"
           grep " dex_${RELEASE_TAG}_${TARGET}.tar.gz$" checksums.txt | shasum -a 256 -c
           grep " dex-agent_${RELEASE_TAG}_${TARGET}.tar.gz$" checksums.txt | shasum -a 256 -c
           tar -xzf "dex_${RELEASE_TAG}_${TARGET}.tar.gz" dex
