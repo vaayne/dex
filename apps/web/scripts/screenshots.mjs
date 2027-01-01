@@ -490,7 +490,7 @@ async function stock() {
       await captureGlobal(desktopPage, "desktop", theme);
       await desktopCtx.close();
 
-      // Mobile Web 390: static title, contextual menu, and the shared Board drawer.
+      // Mobile Web 390: static title, direct actions, and the shared Board drawer.
       const mobileCtx = await browser.newContext({
         viewport: { width: 390, height: 844 },
         deviceScaleFactor: 2,
@@ -507,11 +507,7 @@ async function stock() {
       await mobilePage.evaluate(() => document.fonts.ready.then(() => undefined));
       await mobilePage.screenshot({ path: `${out}/t137-mobile-header-${theme}.png` });
 
-      await mobilePage.getByRole("button", { name: "More", exact: true }).click();
-      await mobilePage.getByRole("menuitem", { name: "Artifacts", exact: true }).waitFor();
-      await mobilePage.waitForTimeout(250);
-      await mobilePage.screenshot({ path: `${out}/t137-mobile-more-${theme}.png` });
-      await mobilePage.getByRole("menuitem", { name: /^Board(?: |$)/ }).click();
+      await mobilePage.getByRole("button", { name: "Board", exact: true }).click();
       const drawer = mobilePage.getByRole("dialog", { name: "Board", exact: true });
       await drawer.locator("[data-rail-row]").first().waitFor();
       await mobilePage.screenshot({

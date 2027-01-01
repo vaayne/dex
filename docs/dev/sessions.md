@@ -182,7 +182,7 @@ with the [updated summary](../assets/context-phone-summary.png), then open
 ### Measure prompt changes
 
 Start with a clean checkout of this branch. Use the repository toolchain
-and include commit `6b53bd918bede84d56924be6f4912879ac24c4f3` in the
+and include commit `03c96be5ded17b669d796ca9b79494c97bbfea1a` in the
 local Git history. From the repository root, build the embedded assets
 and run the same synthetic fixtures twice. On a shared Linux host, prefix
 each install, build and test command with `flock "$HOME/.dex-project-checks.lock"`.

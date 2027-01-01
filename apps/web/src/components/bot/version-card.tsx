@@ -1,3 +1,4 @@
+import { useArtifactNavigation } from "../../lib/project-navigation";
 import { useContext, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -35,7 +36,8 @@ export function VersionCard({
   const navigate = useNavigate();
   // Owner decision (T-161): HTML Artifact previews stay expanded by default and collapse to a single-line rail.
   const [collapsed, setCollapsed] = useState(false);
-  const search = { artifact: version.id, version: version.version, session: sessionId };
+  const artifactLink = useArtifactNavigation();
+  const target = artifactLink(version.id, version.version, sessionId);
   const fileName = entry?.fileName ?? version.name;
 
   // The mutable Artifact name is the label, not the type of a fixed Version.
@@ -50,8 +52,7 @@ export function VersionCard({
     <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
       <ArtifactIcon name={fileName} className="size-4 shrink-0 text-muted-foreground" />
       <Link
-        to="/artifacts"
-        search={search}
+        {...target}
         title={version.name}
         className="min-w-0 truncate text-sm font-medium text-foreground hover:underline"
       >
@@ -81,7 +82,7 @@ export function VersionCard({
 
   const menu = html ? (
     <>
-      <DropdownMenuItem onClick={() => void navigate({ to: "/artifacts", search })}>
+      <DropdownMenuItem onClick={() => void navigate(target)}>
         <FolderOpen aria-hidden />
         Open in Artifacts
       </DropdownMenuItem>
@@ -120,8 +121,7 @@ export function VersionCard({
           {collapseToggle}
           {!html ? (
             <Link
-              to="/artifacts"
-              search={search}
+              {...target}
               className="dex-inline-link inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring dex-touch-row"
             >
               <span>Open</span>

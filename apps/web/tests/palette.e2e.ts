@@ -70,7 +70,7 @@ test("Command J focuses Board search the first time a narrow Chat opens the draw
   await expect(search).toHaveValue("a");
 });
 
-test("tablet Board drawer finds history beyond Recent, returns to Main, and phone uses More", async ({
+test("tablet Board drawer finds history beyond Recent, returns to Main, and phone uses the same button", async ({
   app,
   browser,
   screen,
@@ -146,18 +146,11 @@ test("tablet Board drawer finds history beyond Recent, returns to Main, and phon
   await expect(browser).toHaveURL(new RegExp(`${main}/s/\\d+$`));
 
   await browser.setViewport({ width: 390, height: 844 });
-  await expect(entry).toHaveCount(0);
-
-  const openBoardFromMore = async () => {
-    await screen.getByRole("button", "More", { exact: true }).click();
-    await screen.getByRole("menuitem", { name: /^Board(?: |$)/ }).click();
-  };
-
-  await openBoardFromMore();
+  await entry.click();
   await expect(drawer).toBeVisible();
   await drawer.getByRole("link", `Back to ${bot.name} Main`).click();
   await expect(browser).toHaveURL(main);
-  await openBoardFromMore();
+  await entry.click();
   await drawer.getByRole("button", "New task or session").click();
   await screen.getByRole("button", `New session · ${bot.name}`).click();
   await expect(browser).toHaveURL(new RegExp(`${main}/s/\\d+$`));

@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 
-const base = "6b53bd918bede84d56924be6f4912879ac24c4f3";
+const base = "03c96be5ded17b669d796ca9b79494c97bbfea1a";
 const files = [
   "internal/engine/cli_stdio.go",
   "internal/engine/dex_skill.go",

@@ -8,6 +8,7 @@ import {
   createBot,
   createProject,
   createRunner,
+  setSessionSettings,
   updateProject,
   updateBot,
   listTasks,
@@ -25,14 +26,21 @@ test("Project views keep the project on new work and combine filters", async ({ 
     throwOnError: true,
   });
   const { data: p } = await createProject({ client, body: { name: "Atlas" }, throwOnError: true });
+  await setSessionSettings({
+    client,
+    path: { botId: "coordinator", sessionId: p.mainSessionId },
+    body: { provider: "faux", modelId: "tool", thinkingLevel: "off" },
+    throwOnError: true,
+  });
   await createTask({
     client,
     body: { title: "Unassigned project", assigneeBotId: "default" },
     throwOnError: true,
   });
   await app.open("/b/coordinator/s/" + p.mainSessionId);
-  const tabs = screen.getByRole("navigation", "Project views");
-  await tabs.getByRole("link", "Tasks").tap();
+  const workspaceNav = screen.getByRole("navigation", "Workspace");
+  await expect(screen.getByRole("navigation", "Project views")).toHaveCount(0);
+  await screen.getByRole("link", "Expand Board to full page").tap();
   const title = screen.getByLabel("Task title");
   await title.fill("Prepare release");
   await title.press("Enter");
@@ -41,7 +49,8 @@ test("Project views keep the project on new work and combine filters", async ({ 
   const { data } = await listTasks({ client, query: { projectId: p.id }, throwOnError: true });
   await expect(data.tasks.map((task) => task.title)).toEqual(["Prepare release"]);
   await app.screenshot("Tasks");
-  await tabs.getByRole("link", "Automations").tap();
+  await screen.getByRole("button", "Back to previous page").tap();
+  await workspaceNav.getByRole("link", "Automations").tap();
   await screen.getByRole("button", "New automation", { exact: true }).tap();
   const dialog = screen.getByRole("dialog", "New automation");
   await expect(dialog.getByLabel("Project", { exact: true })).toHaveValue(p.id);
@@ -78,7 +87,8 @@ test("Project views keep the project on new work and combine filters", async ({ 
     await rm(join(workspace, file), { force: true });
   }
 
-  await tabs.getByRole("link", "Artifacts").tap();
+  await screen.getByRole("button", "Back to previous page").tap();
+  await workspaceNav.getByRole("link", "Artifacts").tap();
   await expect(screen.getByText(file, { exact: true }).first()).toBeVisible();
   await expect(screen.getByLabel("Filter by project")).toHaveValue(p.id);
   await app.screenshot("Artifacts");
@@ -224,7 +234,7 @@ test("Board and Project show the same Task owner for duplicate titles", async ({
   }
 
   await app.open("/b/coordinator/s/" + project.mainSessionId);
-  await screen.getByRole("navigation", "Project views").getByRole("link", "Tasks").tap();
+  await screen.getByRole("link", "Expand Board to full page").tap();
   await inspect(assigned.key, bot.name);
   await app.open("/board");
   await inspect(assigned.key, bot.name);

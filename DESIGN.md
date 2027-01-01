@@ -146,17 +146,11 @@ scrolling Bots list. Keep Session navigation out of the left sidebar.
 surface. Use the same separator on both Web sidebars. Drag the left edge of Work
 to set its width from 280 to 480 px. Keep at least 512 px for Chat. Save each
 width separately and restore it when space permits. Double-click to reset.
-Narrow desktop and tablet windows open Board as a right slide-over drawer from
-the header `Board` button or `⌘⌥B`; wide desktop keeps the `PanelRight` rail
-toggle button (beside `Remote desktop` when available) with no `More` menu.
-Phones keep a single trailing `More (…)` trigger on Chat whose minimal menu
-holds only `Board` (opening the shared `SessionRail` bottom sheet, which owns
-`+` New task/session and `Back to Main`), `Settings` (accessible name
-`Bot settings`, with unsaved-draft dot and `Automations` inside Bot settings),
-`Artifacts` (also available from global Settings with phone tabs), and `Desktop` /
-`Hide desktop` (accessible name `Remote desktop` / `Hide remote desktop`) only
-when the effective Runner is online/available (including `local`) or already
-open. Legacy native phone `/bots` rows stay clean without per-row settings gears (desktop
+Chat headers keep the PanelRight icon available at every width. It toggles Board
+or switches from Remote desktop to Board. The same rail docks on wide screens
+and opens as a right drawer on narrow screens. Keep the ⌘⌥B shortcut.
+Show Remote desktop beside it when available. On compact screens the effective
+Runner must be online or already open. Legacy native phone `/bots` rows stay clean without per-row settings gears (desktop
 `/bots` keeps its settings gear).
 Pointer Web and macOS Chat show work across Bots in both the docked rail
 and the drawer at any width. Omit the Bot filter and its space. Keep the Bot choice
@@ -714,17 +708,9 @@ sets the order of the shell and workspace changes.
   single-line non-interactive title in the middle (`Bot avatar + Bot name` on
   Main chat, or `Bot avatar + current Session title` on non-Main sessions, with
   no stacked Bot subtitle, `Child session` label, status badge, or secondary
-  Task context bar / Timeline link), and a single `More (…)` trigger on the
-  right.
-  The minimal `More` menu on phones keeps only `Board` (opening the shared
-  `SessionRail` in a bottom sheet, which provides `+` New task/session and
-  `Back to Main`), `Settings` (accessible name `Bot settings`, unsaved-draft
-  dot, and `Automations` inside Bot settings), `Artifacts`, and `Desktop` / `Hide desktop`
-  (accessible name `Remote desktop` / `Hide remote desktop`) only when the
-  effective Runner is online/available (including `local`) or already open to
-  hide. Phone `/bots` rows stay free of per-row settings gear buttons (desktop
-  `/bots` keeps its settings gear). Desktop keeps its original
-  `PanelRight` / `Board` header toggle with no `More` menu. On older native phone hosts, the
+  Task context bar / Timeline link), and the shared Remote desktop and
+  Board controls on the right. Phone `/bots` rows stay free of per-row settings gear buttons (desktop
+  `/bots` keeps its settings gear). On older native phone hosts, the
   `/bots` home screen omits any bottom tab bar: global `Settings` (with
   provider-error dot) sits top-left, `Dex` is centered across the screen, and
   global `Search` (matching Bot names, models, providers, and workspace pages)
@@ -817,16 +803,9 @@ sets the order of the shell and workspace changes.
   `T-xxx` Task key and status when present, and the static Session title. On
   phones, the single-line header shows only `[BotAvatar + Bot name]` on Main
   chat or `[BotAvatar + current Session title]` on non-Main sessions, with no
-  subtitles, status badges, or Task context bar below. Desktop keeps its
-  `PanelRight` / `Board` toggle (beside `Remote desktop` when available) with
-  no `More` menu. On phones, the trailing edge keeps a single `More (…)` menu
-  button whose minimal menu holds only `Board` (opening the shared
-  `SessionRail` bottom sheet for `+` New task/session and `Back to Main`),
-  `Settings` (accessible name `Bot settings`, with unsaved-draft dot and
-  `Automations` inside), `Artifacts`, and
-  `Desktop` / `Hide desktop` (accessible name `Remote desktop` /
-  `Hide remote desktop`) only when the effective Runner is online/available
-  (including `local`) or already open. Phone `/bots` rows omit per-row settings
+  subtitles, status badges, or Task context bar below. Use the shared PanelRight icon
+  and the available Remote desktop action. The regular full-screen remote
+  toolbar also opens Board directly. Phone `/bots` rows omit per-row settings
   gears (desktop `/bots` keeps them). On Bot sub-pages, show a breadcrumb and
   omit chat-only actions.
   Use one composer card for all Sessions, including Main, Automations, and child Sessions.
@@ -876,9 +855,9 @@ sets the order of the shell and workspace changes.
   in Workspace navigation. Use a collapsible list beside the preview on desktop and
   list-to-detail navigation with a Back control on phones. Keep standard
   Dex controls for Artifact search, Bot and type filters, and Version selection.
-  Primary phone actions use 44px touch targets. The Chat header has no Session
-  Artifacts popover; the unified More menu opens `/artifacts` filtered to the
-  current Bot. Keep the preview stage clean: use the information popover to
+  Primary phone actions use 44px touch targets. Open Artifacts
+  from Workspace or Project settings. Project entries set the project filter.
+  Keep the preview stage clean: use the information popover to
   explain script execution and the platform's isolation limits. Keep Source
   available without running scripts. See
   [the Artifact contract](docs/dev/files.md#artifacts-and-file-delivery).
