@@ -380,15 +380,32 @@ func TestUserUpgradesToolResultAnswerAndCleansFailedBackup(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, tc := range []struct{ name, history string }{
-		{"settled-mixed", legacyRounds + legacyMixed},
-		{"settled-interleaved", legacyRounds + `insert into entries select 111,2,null,111,json_set(record,'$.id',111,'$.byTaskId',99) from entries where id=105; insert into record_ids values(111,'entry')`},
-		{"settled-independent", `update tasks set record=json_remove(record,'$.state.outcome.result.control') where id=19`},
+	// A declared call need not have been dispatched.
+	const direct = `update submissions set record=json_set(record,'$.answer',26) where request_id='q3';
+ delete from entries where id in (28,30);
+ delete from tasks where id in (27,29);
+ delete from record_ids where id in (27,28,29,30);`
+	const failedGeneration = `update tasks set record=json_set(record,'$.state.outcome.status','failed') where id=25`
+	const v1 = `update tasks set record=json_remove(json_set(record,'$.version',1),'$.input.kind','$.state.outcome.result.kind') where id=12;`
+	const v1Dispatch = `update tasks set record=json_remove(json_set(record,'$.version',1),'$.input.kind','$.state.outcome.result.kind') where id in (27,29);`
+	for _, tc := range []struct {
+		name, history string
+		recover       bool
+	}{
+		{"v1-history", v1, false},
+		{"v1-completing", v1 + `update tasks set status='completing',record=json_set(record,'$.state.status','completing') where id=12`, false},
+		{"v1-tool-answer", v1Dispatch, true},
+		{"direct-generation", direct, true},
+		{"direct-unowned", direct + `update entries set record=json_remove(record,'$.byTaskId') where id=26`, true},
+		{"settled-failed-generation", direct + failedGeneration, false},
+		{"settled-mixed", legacyRounds + legacyMixed, true},
+		{"settled-interleaved", legacyRounds + `insert into entries select 111,2,null,111,json_set(record,'$.id',111,'$.byTaskId',99) from entries where id=105; insert into record_ids values(111,'entry')`, true},
+		{"settled-independent", `update tasks set record=json_remove(record,'$.state.outcome.result.control') where id=19`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			dir := splitHistoryCopy(t, root, tc.history)
-			if tc.name != "settled-independent" {
+			if tc.recover {
 				pending(t, dir)
 			}
 			if err := upgrade.Storage(t.Context(), dir); err != nil {
@@ -396,18 +413,17 @@ func TestUserUpgradesToolResultAnswerAndCleansFailedBackup(t *testing.T) {
 			}
 		})
 	}
-	t.Run("undispatched", func(t *testing.T) {
-		t.Parallel()
-		// A tool call in the message does not imply that the harness dispatched it.
-		dir := splitHistoryCopy(t, root, `update submissions set record=json_set(record,'$.answer',26) where request_id='q3';
- delete from entries where id in (28,30);
- delete from tasks where id in (27,29);
- delete from record_ids where id in (27,28,29,30)`)
-		if err := upgrade.Storage(t.Context(), dir); err != nil {
-			t.Fatal(err)
-		}
-	})
 	for _, tc := range []struct{ name, mutation string }{
+		{"direct-tool-owner", direct + `update entries set record=json_set(record,'$.byTaskId',12) where id=26`},
+		{"direct-failed", direct + failedGeneration},
+		{"direct-nonterminal", direct + `update tasks set status='running',record=json_set(record,'$.state.status','running') where id=25`},
+		{"v1-dispatched", v1Dispatch + `update submissions set record=json_set(record,'$.answer',26) where request_id='q3'`},
+		{"v1-null-input", v1 + `update tasks set record=json_set(record,'$.input.kind',null) where id=12`},
+		{"v1-null-result", v1 + `update tasks set record=json_set(record,'$.state.outcome.result.kind',null) where id=12`},
+		{"v1-bad-result", v1 + `update tasks set record=json_set(record,'$.state.outcome.result.kind','nested') where id=12`},
+		{"v1-bad-link", v1 + `update tasks set record=json_set(record,'$.state.outcome.result.entryId',21) where id=12`},
+		{"modern-missing-input", `update tasks set record=json_remove(record,'$.input.kind') where id=12`},
+		{"modern-missing-result", `update tasks set record=json_remove(record,'$.state.outcome.result.kind') where id=12`},
 		{"answer-user-entry", "update submissions set record=json_set(record,'$.answer',16) where request_id='q1'"},
 		{"answer-missing-entry", "update submissions set record=json_set(record,'$.answer',999) where request_id='q1'"},
 		{"native-answer-user-entry", "update submissions set native_answer_id=6"},
@@ -450,7 +466,8 @@ func TestUserUpgradesToolResultAnswerAndCleansFailedBackup(t *testing.T) {
 			t.Parallel()
 			dir := splitHistoryCopy(t, root, "")
 			switch tc.name {
-			case "reset-after-dispatch", "reset", "forward", "backward", "assistant", "mixed-answer", "single-assistant", "shared-assistant", "intermediate",
+			case "direct-tool-owner", "direct-failed", "direct-nonterminal", "v1-dispatched",
+				"reset-after-dispatch", "reset", "forward", "backward", "assistant", "mixed-answer", "single-assistant", "shared-assistant", "intermediate",
 				"generation", "unfinished", "prefix", "parallel-order", "serial-order", "wrong-group", "no-terminate":
 				pending(t, dir)
 			}
@@ -502,7 +519,7 @@ func TestUserUpgradesToolResultAnswerAndCleansFailedBackup(t *testing.T) {
 		})
 	}
 	// When two restarts import and then reopen the same history.
-	dir := splitHistoryCopy(t, root, legacyRounds)
+	dir := splitHistoryCopy(t, root, legacyRounds+v1)
 	pending(t, dir)
 	before := splitDigests(t, dir)
 	for range 2 {
@@ -533,6 +550,9 @@ func TestUserUpgradesToolResultAnswerAndCleansFailedBackup(t *testing.T) {
  where s.bot_id='b' and s.execution_id<>2 and e.id>21 and e.record->>'kind'='pi.tool-result'
  and exists(select 1 from exec_submissions where conversation_id=2 and request_id='q0' and record->>'answer'=21)
  and exists(select 1 from exec_submissions where conversation_id=s.execution_id and request_id='q0' and record->>'answer'=e.id) and t.record->>'$.memos."dex.legacyTaskId"'=20
+ and exists(select 1 from exec_tasks v join exec_entries r on r.id=v.record->>'$.state.outcome.result.entryId'
+ where v.conversation_id=s.execution_id and v.record->>'$.memos."dex.legacyTaskId"'=12 and v.record->>'version'=1
+ and v.record->>'$.input.kind'='model' and v.record->>'$.state.outcome.result.kind'='model' and r.record->>'byTaskId'=v.id)
  and (select count(*) from exec_submissions where conversation_id=s.execution_id and record->>'answer'=e.id)=3
  and (select count(*) from submissions where id in ('q0','q3') and status='done')=2
  and (select count(*) from submissions where result_child_id=s.id)=1

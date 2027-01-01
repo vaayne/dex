@@ -105,6 +105,16 @@ var splitTables = []struct {
 }
 
 func (s splitStore) copyRecords(ctx context.Context, c *sql.DB) error {
+	// PiG v1 had only model calls. A completing task retained its original
+	// result through settlement. Fill absent tags on the private work copy
+	// before checking dispatches and links, without replacing explicit values.
+	if _, err := c.ExecContext(ctx, `update old.exec_tasks set record=case
+ when status in ('completing','terminal') and json_type(record,'$.state.outcome.result')='object'
+ then json_insert(record,'$.input.kind','model','$.state.outcome.result.kind','model')
+ else json_insert(record,'$.input.kind','model') end
+ where kind='pi.tool' and record->>'version'=1`); err != nil {
+		return err
+	}
 	m := translation{s, map[int64]string{}}
 	rows, err := c.QueryContext(ctx, "select id,record_type from old.exec_record_ids")
 	if err != nil {
@@ -244,7 +254,7 @@ func (m translation) validate(ctx context.Context, c *sql.DB) error {
 		`tasks t where t.record->>'id' is not t.id or t.conversation_id<1 or (t.kind='pi.tool' and (
  json_type(t.record,'$.memos."dex.legacyTaskId"') is not null or
  coalesce(json_type(t.record,'$.memos'),'object')<>'object' or
- case when t.record->>'$.input.kind'='nested' then json_type(t.record,'$.input.call') is not 'object'
+ case when t.record->>'$.input.kind'='nested' then t.record->>'version'=1 or json_type(t.record,'$.input.call') is not 'object'
  else not exists(
  select 1 from old.exec_entries e
  join old.exec_tasks g on g.id=t.record->>'owner' and g.kind='pi.generation' and g.conversation_id=t.conversation_id
