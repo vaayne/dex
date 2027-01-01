@@ -186,6 +186,6 @@ use. It is a review instrument, not a shipped route.
 
 Adobe Spectrum 2 owns Web components, spacing, density, and component states. Apple HIG owns the macOS, iPhone, and iPad shell. Material 3 owns the Android shell, including Back and system navigation. Radix semantic tokens in `apps/web/theme/tokens.json` own Dex colors on every host. Platform accessibility requirements and WCAG win over upstream visual defaults, and Dex exceptions are recorded in `DESIGN.md`.
 
-Mobile Web keeps Bots, Board, Integrations, and Settings as the four product entry points. iPhone uses HIG tabs and sheets. iPad switches to a docked split layout at the Pad tier. Android uses Material navigation and Back. macOS keeps native title bar and menu ownership. The embedded Web canvas never duplicates shell chrome.
+Web and installed windows use the same sidebar. It opens in a drawer below 1024 px. iPhone uses HIG tabs and sheets. iPad switches to a docked split layout at the Pad tier. Android uses Material navigation and Back. macOS keeps native title bar and menu ownership. The embedded Web canvas never duplicates shell chrome.
 
 See [Stitch project record](../design/stitch.md) for project ID, screen versions, color checks, and the required generation, screenshot, and real-device order.

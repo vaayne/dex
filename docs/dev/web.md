@@ -24,30 +24,35 @@ and history.
 
 ## Workspace navigation
 
-Below 40 rem, browsers and older hosts omit the bottom tab bar. See the [native contract](native-client.md) for Bots, Projects, and Board on
-iOS and Android. In browsers the `/bots` home screen mirrors the desktop sidebar in full
-screen: top-left global **Settings** (with a dot for provider errors),
-screen-centered **Dex** title, and top-right global **Search** (matching Bot
-names, models, providers, and workspace pages). Below the header sit the four
-shared Workspace entries (**Board** with attention badge, **Artifacts**,
-**Automations** with failure dot, and **Integrations**) in one equal-width row
-that wraps cleanly to `2×2` on narrow screens or large text, followed by the
-**Bots** section (`+` **New bot**) in a centered compact single-column list
-(40px avatar left-aligned beside the Bot name, trailing status/unread only when
-active, capped max-width on wide phones, no heavy cards, chevrons, per-row
-gears, or permanent inline filter box). Direct destinations return to `/bots` via `Back to Bots`,
-while deeper routes keep step-by-step Back (`/board/$taskKey` → `/board`,
-`/settings/*` → `/settings`, `/b/$botId/bot` → `/b/$botId`). On phones, open
-Settings and select Providers to see CLI usage. The Providers row shows a dot
-for provider errors only.
+Browsers and installed windows use one sidebar at all widths. At 1024 px
+and above, the resizable sidebar docks on the left. Below 1024 px it starts
+closed. Use **Show sidebar** or `⌘B` to open the same navigation in a drawer.
+Select a destination or press Escape to close it. The drawer includes
+Workspace links, Projects, Bots, search, and Settings. Use search to open
+the Bots directory. Its filter and per-row settings work at every width.
+Settings opens General. The page links wrap when space is limited.
 
-At 40 rem (`640px`) and above, touch tablets and pointer desktops share one
-desktop layout and one two-state left sidebar (full open or completely hidden at
-`0px`, with no `52px` icon rail). Wide windows (`>= 1024px`) dock the resizable
-sidebar; narrower windows (`640–1023px`) start collapsed at `0px` and open the
-same sidebar content in an overlay drawer from the header `Show sidebar` button
-or `⌘B`. When the sidebar is hidden on any main page, the header `Show sidebar`
-button restores it. The Settings entry opens General at these widths.
+Below 40 rem, use compact headers and sheets. Keep page actions in the
+title bar. Browser windows do not show native tabs or a Back link to Bots.
+See the [native contract](native-client.md) for tab navigation and the
+fallback for older hosts.
+
+### Install the Web app
+
+Serve Dex at the origin root over HTTPS or loopback. Use the browser's
+install command or Add to Home Screen where available. The
+[manifest](../../apps/assets/manifest.webmanifest) identifies the app by
+`/`, starts at `/`, and requests a standalone window. Dex opens the default
+chat there. A link to a specific page keeps its route. If the server requires
+a token, sign in in that window. The browser can use a separate cookie store.
+
+The embedded server serves the manifest and brand icons without API
+credentials. It revalidates the manifest and HTML on reload. New builds
+use new hashed asset URLs. Reload an open window to load an update.
+Dex adds no service worker, offline store, or push subscription. The app
+needs a connection to the server.
+
+### Providers and Runners
 
 Providers use `AdaptiveOverlay` for setup and edits. Runners use `SettingsDrawer`.
 Provider rows show up to two limits with reset times. Prefer the highest use for
@@ -66,10 +71,17 @@ state from the Runner list. The user can close the drawer while Dex waits.
 ## Board and Session navigation
 
 Board (`/board`) is a single-column Task and Attention workspace across Bots,
-shared identically across desktop and mobile. It shows the KPI strip, Bot
+shared across desktop and mobile. It shows the KPI strip, Bot
 filter, search, `QuickAddTask`, **Needs you**, **In progress**, **Waiting**,
 **Up Next**, **Updates**, and collapsed **Completed**. Opening `/sessions`
 redirects to `/board` with its Bot and query filters.
+
+Below 640 px in a browser or installed Web app, use **New task** or `N` to
+open the task form with the selected Project and Bot. Press Enter in the
+title field to create the Task. Each status button moves focus to its
+section. **Queue** goes to **Waiting** first, or **Up Next** if no Task is
+waiting. **Completed** expands the section, including cancelled Tasks.
+Empty sections and counts that are not ready have disabled buttons.
 
 Task details (`/board/$taskKey`) use a spacious 7:3 desktop layout (`≥ 64rem`):
 structured **Result**, **Goal**, and **Acceptance criteria** sit above a
@@ -130,8 +142,7 @@ opens the shared `SessionRail` bottom sheet with `+` New task/session and
 dot and `Automations` inside), `Artifacts` (phone entry to `/artifacts`),
 and `Desktop` / `Hide desktop` (accessible name `Remote desktop` /
 `Hide remote desktop`) only when the effective Runner is online/available
-(including `local`) or already open. Phone `/bots` rows omit per-row settings
-gears (desktop `/bots` keeps them).
+(including `local`) or already open. Only the legacy native phone directory omits per-row settings.
 Artifacts opens `/artifacts?bot=<current Bot>`. The Workspace sidebar opens
 the shared `/artifacts` directory. On Bot sub-pages the header shows a breadcrumb instead of the
 Chat title trigger or rail toggle and omits chat-only actions.

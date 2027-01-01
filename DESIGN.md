@@ -127,11 +127,10 @@ gap (36px height for Workspace, Quota, and Settings rows; 40px height for Bot
 rows so 32px Bloub avatars breathe). The full-width `Search ⌘K` control sits
 directly above Board in the same alignment grid so macOS traffic lights never
 crowd it. Body text starts 54px from the sidebar's inner edge at every sidebar
-width (180–380). Desktop and tablet (`>= 640px`, touch and mouse alike) share
+width (180–380). All Web windows, including installed apps, share
 one two-state left sidebar: full expanded or completely hidden (`0px`, toggled
 with `⌘B` or the header `Show sidebar` / `PanelLeft` button, with no 52px icon
-rail). Wide windows (`>= 1024px`) dock the resizable sidebar; narrow desktop
-and tablet windows (`640–1023px`) start collapsed at `0px` and open the exact
+rail). Wide windows (`>= 1024px`) dock the resizable sidebar; narrower Web windows start collapsed at `0px` and open the exact
 same sidebar content in an overlay drawer. Center icons, provider logos, and Bot
 avatars in the first column. Style the footer Quota entry as a lightweight borderless
 navigation row (`rounded-dex-field`, matching Settings) showing the current provider's
@@ -157,7 +156,7 @@ holds only `Board` (opening the shared `SessionRail` bottom sheet, which owns
 `Artifacts` (also available from global Settings with phone tabs), and `Desktop` /
 `Hide desktop` (accessible name `Remote desktop` / `Hide remote desktop`) only
 when the effective Runner is online/available (including `local`) or already
-open. Phone `/bots` rows stay clean without per-row settings gears (desktop
+open. Legacy native phone `/bots` rows stay clean without per-row settings gears (desktop
 `/bots` keeps its settings gear).
 Pointer Web and macOS Chat show work across Bots in both the docked rail
 and the drawer at any width. Omit the Bot filter and its space. Keep the Bot choice
@@ -255,9 +254,14 @@ Cards use 16px inner list padding and one
 shared hairline between adjacent rows; titles, card edges, and page
 toolbars share the content boundary. Board task titles are the row's
 primary text (number, owner, time secondary), desktop rows at least 44px
-with columns aligned across groups. Board shows a single visible
-"Board" title (the content heading); its pane title bar keeps only the
-keyboard hint and bot filter actions, never a second heading. Needs you is the page's one
+with columns aligned across groups. Show the Board title once, in the
+phone header or the wider content heading. On phone Web and installed Web
+apps below 640px, pair the Project and Bot filters. Put search and New task
+on the next row. Use a two-column grid of status buttons with counts and
+visible breakdowns. Keep each target at least 44px tall. Use 4px gaps
+between these blocks so the first tasks stay in view.
+
+Needs you is the page's one
 high-attention group — a section dot plus the per-row reason tag carry it,
 with no left bar, so its card edge aligns with every other group's, and
 narrow screens wrap secondary fields first.
@@ -682,8 +686,8 @@ sets the order of the shell and workspace changes.
 
 - **Unified responsive shell:** Web and native use two width tiers based on
   window width only (never height or a separate tablet tier):
-  - **Phone** (below `640px` / `40rem`): Only iOS and Android phones with DexPhoneChats/1 open native Bots at `/bots`. Show Bots, Projects, and Board in that order. Place Settings at the top left and the current create action at the top right. Keep macOS and tablet navigation unchanged at every width. Keep Chat and all details in the same WebView. Hide tabs for details, overlays, and the keyboard. Keep the list search and scroll position on Back. Mobile Web and older hosts have no bottom tabs.
-    On those hosts the `/bots` home screen acts as a full-screen mirror of the
+  - **Phone** (below `640px` / `40rem`): Only iOS and Android phones with DexPhoneChats/1 open native Bots at `/bots`. Show Bots, Projects, and Board in that order. Place Settings at the top left and the current create action at the top right. Keep macOS and tablet navigation unchanged at every width. Keep Chat and all details in the same WebView. Hide tabs for details, overlays, and the keyboard. Keep the list search and scroll position on Back. Web uses the shared sidebar drawer below 1024px.
+    On older native phone hosts the `/bots` home screen acts as a full-screen mirror of the
     desktop sidebar: top-left global **Settings** (with provider-error dot),
     screen-centered **Dex** title, and top-right global **Search**; below it,
     the four shared Workspace shortcuts (**Board** with attention badge,
@@ -705,7 +709,7 @@ sets the order of the shell and workspace changes.
     default, clamped on narrow windows, `0pt` when collapsed) and reopen it
     from Web's `Show sidebar` header button or `⌘B`. On macOS, NSGo owns window
     controls, menus, and window material.
-- **Mobile / iPhone:** Show `< Bots` back on both Main and child Chat. The
+- **Mobile / iPhone:** Show `< Bots` back on native phone Chat. Web shows `Show sidebar`. The
   three-part Chat header keeps the navigation/back control on the left, a
   single-line non-interactive title in the middle (`Bot avatar + Bot name` on
   Main chat, or `Bot avatar + current Session title` on non-Main sessions, with
@@ -720,7 +724,7 @@ sets the order of the shell and workspace changes.
   effective Runner is online/available (including `local`) or already open to
   hide. Phone `/bots` rows stay free of per-row settings gear buttons (desktop
   `/bots` keeps its settings gear). Desktop keeps its original
-  `PanelRight` / `Board` header toggle with no `More` menu. On mobile Web and older hosts, the
+  `PanelRight` / `Board` header toggle with no `More` menu. On older native phone hosts, the
   `/bots` home screen omits any bottom tab bar: global `Settings` (with
   provider-error dot) sits top-left, `Dex` is centered across the screen, and
   global `Search` (matching Bot names, models, providers, and workspace pages)
@@ -733,7 +737,7 @@ sets the order of the shell and workspace changes.
   usage in Providers. Keep the Settings index and Bots list free of separate
   Quota rows.
   Mobile headers use 56px
-  (`h-14`). Web subpages use a 44px Back control in the header.
+  (`h-14`). Narrow Web headers use a 44px sidebar control.
 - **Desktop / macOS / Tablets (`>= 640px`):** The left sidebar has only two
   states: full open or completely hidden (`0px`, no `52px` icon rail). In
   windowed macOS, NSGo configures a 52 pt hidden title bar (traffic lights
@@ -763,9 +767,9 @@ sets the order of the shell and workspace changes.
   mascot or uploaded image the Bot chose in its settings, else the mascot its
   ID hashes to, with the Dex teapot for the default Bot. Show the avatar beside
   Bot names in the sidebar, Bots list, Chat header, Board rows, and Task Detail.
-- **Bots.** On desktop, keep an inline client-side `Search bots` filter over
+- **Bots.** On Web at all widths, keep an inline client-side `Search bots` filter over
   `name`, `modelId`, and `provider` above the single-column list with status
-  and per-row settings gear. On mobile Web and older hosts, `/bots` is the full-screen home screen
+  and per-row settings gear. On older native phone hosts, `/bots` is the full-screen home screen
   with top-left global `Settings`, centered `Dex` title, top-right `Search`,
   four shared Workspace entries (`Board`, `Artifacts`, `Automations`,
   `Integrations`), and a `Bots` section (`+` `New bot`) using a centered

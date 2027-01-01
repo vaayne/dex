@@ -5,34 +5,130 @@ import { createClient } from "../src/api/generated/client";
 import {
   createBot,
   createBotSession,
+  createProject,
   createTask,
   listSessions,
+  listTasks,
   sendMessage,
 } from "../src/api/generated/sdk.gen";
 
 const phone = { width: 390, height: 844 };
 
-test("the full Board keeps its quick-add bar usable on a phone", async ({ app, browser, screen }) => {
+test("TestUser can scan tasks and quick-add for the filtered Bot on phone Web", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  // Given five ready tasks for one Bot.
   await browser.setViewport(phone);
-  await app.open("/board");
-  const add = screen.getByRole("button", "New task");
-  const input = screen.getByRole("textbox", "Task title");
-  await expect(add).toBeVisible();
-  await expect(input).toBeVisible();
-  const addBox = (await add.boundingBox())!;
-  const inputBox = (await input.boundingBox())!;
-  expect(addBox.height).toBeGreaterThanOrEqual(44);
-  expect(inputBox.width).toBeGreaterThanOrEqual(120);
+  await app.open("/bots");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Scan " + randomUUID().slice(0, 8), provider: "faux", modelId: "echo" },
+    throwOnError: true,
+  });
+
+  await Promise.all(
+    Array.from({ length: 5 }, (_, index) =>
+      createTask({
+        client,
+        body: { title: "Scan row " + index, status: "ready", assigneeBotId: bot.id },
+        throwOnError: true,
+      }),
+    ),
+  );
+
+  // When the user opens the filtered Board at the top.
+  await app.open("/board?bot=" + bot.id);
+  await expect(browser.locator("[data-board-row]")).toHaveCount(5);
+
+  // Then four tasks fit above the fold and Queue takes focus to Up Next.
+  const positions = await browser.evaluate(() =>
+    Array.from(document.querySelectorAll("[data-board-row]"), (row) => {
+      const { top, bottom } = row.getBoundingClientRect();
+
+      return { top, bottom };
+    }),
+  );
+
+  expect(positions[0]!.top).toBeLessThanOrEqual(280);
+  expect(positions[3]!.bottom).toBeLessThanOrEqual(phone.height);
+  await screen.getByRole("button", /Queue.*5 up next/).click();
+  await expect(screen.getByRole("region", "Up Next")).toBeFocused();
+
+  // N opens the same form as the touch trigger, with the current Bot.
+  await browser.keyboard.press("n");
+  const title = screen.getByRole("textbox", "Task title");
+  await expect(title).toBeFocused();
+  await expect(screen.getByRole("combobox", "Assignee Bot")).toHaveValue(bot.id);
+  await title.fill("Added from phone");
+  await title.press("Enter");
+  await expect(screen.getByRole("button", "New task")).toBeFocused();
+  await expect(browser.locator("[data-board-row]")).toHaveCount(6);
   expect(await browser.evaluate(() => document.documentElement.scrollWidth)).toBe(phone.width);
 });
 
-test("phone home mirrors desktop sidebar without a bottom tab bar", async ({ app, browser, screen }) => {
+test("TestUser keeps the Board task draft and assignee across rotation", async ({ app, browser, screen }) => {
+  // Given an inline draft assigned to a different Bot in the current project.
+  const landscape = { width: 844, height: 390 };
+  await browser.setViewport(landscape);
+  await app.open("/bots");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+  const name = "Rotate " + randomUUID().slice(0, 8);
+  const { data: project } = await createProject({ client, body: { name }, throwOnError: true });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name, provider: "faux", modelId: "echo" },
+    throwOnError: true,
+  });
+
+  await app.open("/board?project=" + project.id + "&bot=default");
+  const title = screen.getByRole("textbox", "Task title");
+  const assignee = screen.getByRole("combobox", "Assignee Bot");
+  await expect(assignee).toHaveValue("default");
+  await title.fill(name);
+  await assignee.selectOption({ value: bot.id });
+
+  // When the inline form gives way to the phone toolbar and comes back.
+  await browser.setViewport(phone);
+  await expect(title).toHaveCount(0);
+  await browser.setViewport(landscape);
+  await expect(title).toHaveValue(name);
+  await expect(assignee).toHaveValue(bot.id);
+
+  // Then an open phone form also keeps its edits when the toolbar moves.
+  await browser.setViewport(phone);
+  await expect(title).toHaveCount(0);
+  const add = screen.getByRole("button", "New task");
+  await add.click();
+  const dialog = screen.getByRole("dialog", "New task");
+  const draft = dialog.getByRole("textbox", "Task title");
+  await draft.fill(name + " edited");
+  await browser.setViewport(landscape);
+  await expect(browser.locator('input[aria-label="Task title"]')).toHaveCount(1);
+  await expect(draft).toHaveValue(name + " edited");
+  await expect(dialog.getByRole("combobox", "Assignee Bot")).toHaveValue(bot.id);
+  await draft.press("Enter");
+  await expect(add).toBeFocused();
+  const { data } = await listTasks({ client, query: { projectId: project.id }, throwOnError: true });
+  expect(data.tasks.map((task) => [task.title, task.assigneeBotId])).toEqual([[name + " edited", bot.id]]);
+});
+
+test("narrow Web opens Workspace pages and Board attention from the drawer", async ({
+  app,
+  browser,
+  screen,
+}) => {
   // Given a phone workspace with a long Board and an item to review.
   await browser.setViewport(phone);
   await app.open("/bots");
   await expect(screen.getByRole("navigation", "Primary navigation")).toHaveCount(0);
   const homeWorkspace = screen.getByRole("navigation", "Workspace");
-  await expect(homeWorkspace).toBeVisible();
+  const toggle = screen.getByRole("button", /^Show sidebar/);
+  await expect(toggle).toBeVisible();
   const client = createClient({ baseUrl: new URL(await browser.url()).origin });
 
   const { data: bot } = await createBot({
@@ -67,25 +163,7 @@ test("phone home mirrors desktop sidebar without a bottom tab bar", async ({ app
     throwOnError: true,
   });
 
-  // Phone home header places global Settings top-left, centers Dex, and keeps Search top-right.
-  await app.open("/bots");
-  const headerSettings = screen.getByRole("link", /^Settings(?:,|$)/);
-  await expect(headerSettings).toBeVisible();
-  expect((await headerSettings.boundingBox())!.width).toBeGreaterThanOrEqual(44);
-  expect((await headerSettings.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-
-  const homeTitleCenter = await browser.evaluate(() => {
-    const title = document.querySelector<HTMLElement>(".dex-pane-titlebar")?.querySelector("span");
-    const rect = title?.getBoundingClientRect();
-
-    return rect ? rect.x + rect.width / 2 : -1;
-  });
-
-  expect(Math.abs(homeTitleCenter - phone.width / 2)).toBeLessThanOrEqual(2);
-  await expect(browser.locator(".dex-pane-titlebar")).toContainText("Dex");
-  await expect(homeWorkspace.getByRole("link")).toHaveCount(4);
-
-  // When the owner opens each Workspace destination or Settings from phone home, Back returns to /bots.
+  // Open each destination from the same navigation drawer.
   /* eslint-disable no-await-in-loop -- Each navigation shares one page. */
   for (const [label, path] of [
     ["Board", "/board"],
@@ -93,26 +171,19 @@ test("phone home mirrors desktop sidebar without a bottom tab bar", async ({ app
     ["Automations", "/automations"],
     ["Integrations", "/integrations"],
   ]) {
+    await toggle.click();
     const link = homeWorkspace.getByRole("link", new RegExp(`^${label}(?:,|$)`));
     expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await link.click();
     await expect(browser).toHaveURL(path!);
     await expect(screen.getByRole("navigation", "Primary navigation")).toHaveCount(0);
     expect(await browser.evaluate(() => document.documentElement.scrollWidth)).toBe(phone.width);
-    await screen.getByRole("link", "Back to Bots").click();
-    await expect(browser).toHaveURL("/bots");
+    await expect(homeWorkspace).toHaveCount(0);
   }
-
   /* eslint-enable no-await-in-loop */
-  await headerSettings.click();
-  await expect(browser).toHaveURL("/settings");
-  await expect(screen.getByRole("link", "Integrations", { exact: true })).toHaveCount(0);
-  await screen.getByRole("link", "Back to Bots").click();
-  await expect(browser).toHaveURL("/bots");
 
-  const board = homeWorkspace.getByRole("link", /^Board,/);
-  await expect(board).toBeVisible();
-  await board.click();
+  await toggle.click();
+  await homeWorkspace.getByRole("link", /^Board,/).click();
   await expect(browser).toHaveURL("/board");
   await app.open(`/board?bot=${bot.id}`);
 
@@ -130,14 +201,14 @@ test("phone home mirrors desktop sidebar without a bottom tab bar", async ({ app
 
   await last.click();
   await expect(browser).toHaveURL(target!);
-  await screen.getByRole("link", "Back to Board").click();
+  await screen.getByRole("navigation", "Breadcrumb").getByRole("link", "Board").click();
   await expect(browser).toHaveURL("/board");
 
-  // Phone Chat keeps only the single More menu (Board lives in the bottom tab).
+  // Phone Chat keeps only the single More menu.
   await app.open(`/b/${bot.id}`);
-  await expect(screen.getByRole("button", { name: /^Board(?: |$)/ })).toHaveCount(0);
   const more = screen.getByRole("button", "More", { exact: true });
   await expect(more).toBeVisible();
+  await expect(screen.getByRole("button", { name: /^Board(?: |$)/ })).toHaveCount(0);
   const moreBox = (await more.boundingBox())!;
   expect(moreBox.width).toBeGreaterThanOrEqual(44);
   expect(moreBox.height).toBeGreaterThanOrEqual(44);
@@ -174,7 +245,7 @@ test("phone home mirrors desktop sidebar without a bottom tab bar", async ({ app
   await screen.getByRole("menuitem", "Bot settings").click();
   await expect(browser).toHaveURL(`/b/${bot.id}/bot`);
   await expect(screen.getByRole("link", /Automations/)).toBeVisible();
-  await screen.getByRole("link", "Back").click();
+  await browser.evaluate(() => history.back());
   await expect(browser).toHaveURL(`/b/${bot.id}`);
 
   // Phone Chat header stays single-line with non-interactive Bot avatar + name.
@@ -186,8 +257,8 @@ test("phone home mirrors desktop sidebar without a bottom tab bar", async ({ app
   await expect(screen.getByRole("navigation", "Primary navigation")).toHaveCount(0);
   await app.open("/bots");
 
-  // Phone /bots stays clean without per-row settings gears and shows Board attention on the Workspace shortcut.
-  await expect(browser.locator(`main a[href="/b/${bot.id}/bot"]`)).toHaveCount(0);
+  await expect(browser.locator(`main a[href="/b/${bot.id}/bot"]`)).toBeVisible();
+  await toggle.click();
   await expect(homeWorkspace.getByRole("link", /^Board, .+ attention$/)).toBeVisible();
 
   await browser.setViewport({ width: 1440, height: 900 });
@@ -210,7 +281,7 @@ test("phone home mirrors desktop sidebar without a bottom tab bar", async ({ app
   await expect(screen.getByRole("button", "Show sidebar, Board needs attention")).toBeVisible();
 });
 
-test("phone search opens a different Bot's session and Back returns to its parent page", async ({
+test("narrow Web search opens another Bot and keeps navigation on detail pages", async ({
   app,
   browser,
   screen,
@@ -271,30 +342,24 @@ test("phone search opens a different Bot's session and Back returns to its paren
   await screen.getByRole("menuitem", /^Board(?: |$)/).click();
   await screen.getByRole("dialog", "Board").getByRole("link", `Back to ${bot.name} Main`).click();
   await expect(browser).toHaveURL(`/b/${bot.id}`);
-  await screen.getByRole("link", "Back to Bots").click();
-  await expect(browser).toHaveURL("/bots");
 
-  // Then each deeper page has a route-aware Back control.
+  // Deep links keep the sidebar entry instead of a native Back link.
   /* eslint-disable no-await-in-loop -- Each navigation shares one page. */
-  for (const [url, name, parentUrl] of [
-    ["/b/default", "Back to Bots", "/bots"],
-    ["/board", "Back to Bots", "/bots"],
-    ["/artifacts", "Back to Bots", "/bots"],
-    ["/automations", "Back to Bots", "/bots"],
-    ["/integrations", "Back to Bots", "/bots"],
-    ["/settings", "Back to Bots", "/bots"],
-    ["/settings/general", "Back to Settings", "/settings"],
-    ["/b/default/bot", "Back", "/b/default"],
-    ["/artifacts?bot=default", "Back", "/b/default"],
-    ["/automations?bot=default", "Back", "/b/default"],
-  ] as const) {
+  for (const url of [
+    "/b/default",
+    "/board",
+    "/artifacts",
+    "/automations",
+    "/integrations",
+    "/settings",
+    "/settings/general",
+    "/b/default/bot",
+    "/artifacts?bot=default",
+    "/automations?bot=default",
+  ]) {
     await app.open(url);
-    await expect(screen.getByRole("navigation", "Primary navigation")).toHaveCount(0);
-    const back = screen.getByRole("link", name, { exact: true });
-    await expect(back).toBeVisible();
-    expect((await back.boundingBox())!.width).toBeGreaterThanOrEqual(44);
-    await back.click();
-    await expect(browser).toHaveURL(parentUrl);
+    await expect(screen.getByRole("button", /^Show sidebar/)).toBeVisible();
+    await expect(screen.getByRole("link", "Back to Bots")).toHaveCount(0);
   }
   /* eslint-enable no-await-in-loop */
 });
@@ -369,6 +434,7 @@ test("phone has native viewport and control selection while Chat text stays sele
   await browser.setViewport(phone);
   await browser.emulateMedia({ colorScheme: "light" });
   await app.open("/bots");
+  await screen.getByRole("button", /^Show sidebar/).click();
   await expect(screen.getByRole("navigation", "Workspace")).toBeVisible();
 
   const appearance = () =>
@@ -800,12 +866,12 @@ for (const host of ["Web", "macOS"]) {
     const checkNavigation = async () => {
       await expect(sidebar).toHaveCount(1);
       await expect(sidebar.getByRole("navigation", "Projects")).toBeVisible();
-      await expect(sidebar.getByRole("navigation", "Bots").getByRole("link", /^Dex/)).toHaveAttribute(
+      await expect(sidebar.getByRole("navigation", "Bots").getByRole("link", /^Dex(?:,|$)/)).toHaveAttribute(
         "aria-current",
         "page",
       );
       await expect(sidebar.getByRole("button", "Search workspace")).toBeVisible();
-      await expect(sidebar.getByRole("link", /^Settings/)).toBeVisible();
+      await expect(sidebar.getByRole("navigation", "Settings").getByRole("link", /^Settings/)).toBeVisible();
     };
 
     await checkNavigation();
@@ -823,3 +889,48 @@ for (const host of ["Web", "macOS"]) {
     await checkNavigation();
   });
 }
+
+test("narrow Web opens the shared navigation and keeps page actions", async ({ app, browser, screen }) => {
+  // Given a narrow browser on the default chat.
+  await browser.setViewport(phone);
+  await app.open("/");
+  const menu = screen.getByRole("button", /^Show sidebar/);
+  await expect(menu).toBeVisible();
+  expect((await menu.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+
+  // When the user opens a workspace page from the drawer.
+  await menu.click();
+  const drawer = screen.getByRole("dialog", "Navigation");
+  await drawer.getByRole("link", "Automations", { exact: true }).click();
+
+  // Then the same toolbar can open Settings without a trip through Bots.
+  await expect(drawer).toHaveCount(0);
+  await expect(browser).toHaveURL("/automations");
+  await expect(screen.getByRole("button", "New automation")).toBeVisible();
+  await menu.click();
+  await drawer
+    .getByRole("navigation", "Settings")
+    .getByRole("link", /^Settings/)
+    .click();
+  await expect(browser).toHaveURL("/settings/general");
+  await expect(screen.getByRole("navigation", "Settings pages")).toBeVisible();
+});
+
+test("Web advertises a root-scoped standalone app on deep links", async ({ app, browser }) => {
+  // Given a fresh visit to a workspace route.
+  await app.open("/board");
+
+  // When the browser reads the application manifest.
+  const manifest = await browser.evaluate(async () => {
+    const link = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+
+    if (!link) return null;
+    const response = await fetch(link.href);
+
+    return { type: response.headers.get("content-type"), data: await response.json() };
+  });
+
+  // Then the browser can install the same workspace from any route.
+  expect(manifest?.type).toContain("application/manifest+json");
+  expect(manifest?.data).toMatchObject({ id: "/", start_url: "/", scope: "/", display: "standalone" });
+});

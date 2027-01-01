@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { createTask } from "../api/generated/sdk.gen";
@@ -18,6 +19,7 @@ export function QuickAddTask({
   selectionActive = false,
   withDialog = false,
   header = false,
+  triggerContainer,
   onCreated,
 }: {
   projectId?: string;
@@ -27,6 +29,7 @@ export function QuickAddTask({
   selectionActive?: boolean;
   withDialog?: boolean;
   header?: boolean;
+  triggerContainer?: HTMLElement | null;
   onCreated?: () => void;
 }) {
   const [title, setTitle] = useState("");
@@ -72,9 +75,14 @@ export function QuickAddTask({
   );
 
   return (
-    <div className="space-y-2">
+    <div className={triggerContainer ? "contents" : "space-y-2"}>
       {header ? (
-        triggerButton
+        // Move only the button so resizing keeps both drafts and the open dialog mounted.
+        triggerContainer ? (
+          createPortal(triggerButton, triggerContainer)
+        ) : (
+          triggerButton
+        )
       ) : (
         <form
           className="flex items-center gap-2 rounded-dex-field border border-input bg-popover shadow-input px-3 py-1.5 transition-[color,box-shadow,background-color,border-color] hover:border-ring/50 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30"
@@ -136,6 +144,7 @@ export function QuickAddTask({
       {dialog ? (
         <NewTaskDialog
           bots={bots}
+          focusTitle={!!triggerContainer}
           initialTitle={title}
           initialAssignee={assigneeBotId}
           pending={create.isPending}
@@ -161,6 +170,7 @@ export function QuickAddTask({
 
 function NewTaskDialog({
   bots,
+  focusTitle,
   initialTitle,
   initialAssignee,
   pending,
@@ -170,6 +180,7 @@ function NewTaskDialog({
   onSubmit,
 }: {
   bots: Bot[];
+  focusTitle: boolean;
   initialTitle: string;
   initialAssignee: string;
   pending: boolean;
@@ -179,6 +190,7 @@ function NewTaskDialog({
   onSubmit: (body: TaskCreate) => void;
 }) {
   const formId = useId();
+  const titleRef = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState(initialTitle);
   const [selected, setAssignee] = useState(initialAssignee);
   const assigneeBotId = bots.find((bot) => bot.id === selected)?.id ?? bots[0]?.id ?? "";
@@ -188,6 +200,7 @@ function NewTaskDialog({
     <AdaptiveOverlay
       title="New task"
       pending={pending}
+      initialFocus={focusTitle ? titleRef : undefined}
       finalFocus={finalFocus}
       onClose={onClose}
       footer={
@@ -215,6 +228,7 @@ function NewTaskDialog({
           <Field label="Task title">
             {({ id }) => (
               <Input
+                ref={titleRef}
                 id={id}
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}

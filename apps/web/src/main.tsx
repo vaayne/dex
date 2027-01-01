@@ -48,6 +48,7 @@ import {
   hasNativeBridge,
   supportsPhoneChats,
   isNativeMobileThinShell,
+  isNativeWorkspace,
 } from "./lib/native-host";
 import "./styles.css";
 
@@ -382,7 +383,7 @@ const defaultSettings = createRoute({
   beforeLoad: () => {
     const isMobileViewport = typeof window !== "undefined" && window.matchMedia("(width < 40rem)").matches;
 
-    if (!isMobileViewport) {
+    if (!isNativeWorkspace() || !isMobileViewport) {
       throw redirect({ to: "/settings/general", replace: true });
     }
   },

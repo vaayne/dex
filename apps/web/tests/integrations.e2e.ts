@@ -171,7 +171,12 @@ test("keeps Board and Integrations above Bots and Settings in the fixed footer",
     };
   });
 
-  expect(layout.topLabels).toEqual([expect.stringMatching(/^Board/), "Artifacts", "Integrations"]);
+  expect(layout.topLabels).toEqual([
+    expect.stringMatching(/^Board/),
+    "Artifacts",
+    "Automations",
+    "Integrations",
+  ]);
   expect(layout.footerLabels).toEqual(["Settings"]);
   expect(layout.workspaceAboveBots).toBe(true);
   expect(layout.bottom <= layout.height).toBe(true);
@@ -195,11 +200,11 @@ test("keeps Board and Integrations above Bots and Settings in the fixed footer",
   // A global page has no Bot actions.
   await expect(screen.getByRole("button", "More", { exact: true })).toHaveCount(0);
 
-  // Chat returns to the phone home screen with Workspace links and top-left Settings (no bottom tab bar).
+  // Chat opens the shared workspace drawer.
   await browser.setViewport({ width: 390, height: 640 });
   await app.open("/b/default");
   await expect(screen.getByRole("navigation", "Primary navigation")).toHaveCount(0);
-  await screen.getByRole("link", "Back to Bots").tap();
+  await screen.getByRole("button", /^Show sidebar/).tap();
   const homeWorkspace = screen.getByRole("navigation", "Workspace");
   await expect(homeWorkspace.getByRole("link", /^Board/)).toBeVisible();
   await expect(homeWorkspace.getByRole("link", "Integrations", { exact: true })).toBeVisible();
@@ -310,12 +315,12 @@ test("shows an unsaved instructions draft on the mobile Bot menu", async ({ app,
     await screen
       .getByRole("textbox", "Instructions", { exact: true })
       .fill("Unsaved draft from the menu test");
-    // Use the header Back link to keep the draft in the running app.
-    await screen.getByRole("link", "Back", { exact: true }).tap();
+    await screen.getByRole("button", /^Show sidebar/).tap();
+    await browser.locator(`aside a[href="/b/${id}"]`).tap();
     await expect(browser).toHaveURL(`/b/${id}`);
 
     // The phone header has no standalone Session artifacts button; its minimal More menu marks the
-    // unsaved draft on Settings (Bot settings), phone /bots omits per-row gears, and desktop /bots keeps them.
+    // unsaved draft on Settings (Bot settings), and the directory shows the same draft.
     const artifacts = browser.locator("main").getByRole("button", "Session artifacts", { exact: true });
     await expect(artifacts).toHaveCount(0);
     const more = screen.getByRole("button", "More", { exact: true });
@@ -326,9 +331,11 @@ test("shows an unsaved instructions draft on the mobile Bot menu", async ({ app,
     await expect(botSettingsItem).toHaveText("Settings");
     await expect(botSettingsItem.getByRole("img", "Unsaved draft", { exact: true })).toBeVisible();
     await browser.keyboard.press("Escape");
-    await screen.getByRole("link", "Back to Bots", { exact: true }).tap();
+    await screen.getByRole("button", /^Show sidebar/).tap();
+    await screen.getByRole("button", "Search workspace").tap();
+    await screen.getByRole("option", "Bots", { exact: true }).click();
     await expect(browser).toHaveURL("/bots");
-    await expect(browser.locator(`main a[href="/b/${id}/bot"]`)).toHaveCount(0);
+    await expect(browser.locator(`main a[href="/b/${id}/bot"]`)).toBeVisible();
     await browser.setViewport({ width: 800, height: 720 });
     const botsSettingsLink = browser.locator(`main a[href="/b/${id}/bot"]`);
     await expect(botsSettingsLink).toBeVisible();

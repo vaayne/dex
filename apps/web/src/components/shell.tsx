@@ -195,8 +195,9 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   }, []);
 
   const desktop = useMedia(desktopSidebarQuery);
-  const phoneMedia = useMedia("(width < 40rem)");
-  const phone = nativeNav.active ? host.navigation === "tabs" : phoneMedia;
+  const narrow = useMedia("(width < 40rem)");
+  const compact = nativeNav.active ? host.navigation === "tabs" : narrow;
+  const phone = compact && isNativeWorkspace();
 
   useNativeBackOverlay(menu, () => setMenu(false));
   useNativeBackOverlay(!!search, () => changeSearch(false));
@@ -204,7 +205,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
 
   // Consume the same overlays as host Back, without adding a route for each popup.
   useBlocker({
-    disabled: !phone || !overlays,
+    disabled: !compact || !overlays,
     enableBeforeUnload: false,
     shouldBlockFn: ({ action }) => action === "BACK" && closeTopNativeOverlay(),
   });
@@ -252,7 +253,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
     if (source !== artifactSource) setArtifactSource(source);
   }
 
-  const boardAttentionInWeb = boardRoot || (chat && !phone && (dockedBoard || !desktop));
+  const boardAttentionInWeb = boardRoot || (chat && !compact && (dockedBoard || !desktop));
   useEffect(() => {
     if (phoneHost && boardRoot) boardHref.current = tabHref;
   }, [phoneHost, boardRoot, tabHref]);
@@ -533,6 +534,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   const shell = useMemo(() => {
     return {
       phone,
+      compact,
       phoneTabs: phoneChats,
       boardBack: taskReturn ?? undefined,
       mobileBack:
@@ -570,6 +572,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
     nativeNav.sidebarOpen,
     path,
     phone,
+    compact,
     sidebarOpen,
     registerSessionRail,
     searchStr,
@@ -673,7 +676,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
                 aria-label="Hide sidebar"
                 title="Hide sidebar (⌘B)"
                 onClick={toggleSidebar}
-                className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+                className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground pointer-coarse:size-11"
               >
                 <PanelLeft size={16} />
               </button>
@@ -710,7 +713,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
             lead={
               <DialogClose
                 aria-label="Close navigation"
-                className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground pointer-coarse:size-11"
+                className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground max-sm:size-11 pointer-coarse:size-11"
               >
                 <X size={17} />
               </DialogClose>
@@ -732,7 +735,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
           return (
             [
               ...document.querySelectorAll<HTMLElement>(
-                'button[aria-label^="Open navigation"], button[aria-label="Search workspace"]',
+                'button[aria-label^="Show sidebar"], button[aria-label="Search workspace"]',
               ),
             ].find((button) => button.getClientRects().length > 0) ?? true
           );

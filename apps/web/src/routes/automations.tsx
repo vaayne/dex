@@ -234,7 +234,11 @@ function AutomationsSection({
         <span className="text-xs text-muted-foreground">
           {list.length ? `${on} of ${list.length} on` : null}
         </span>
-        <Button disabled={!bots.isSuccess || noModel} onClick={() => setCreate(true)}>
+        <Button
+          className="dex-touch-row"
+          disabled={!bots.isSuccess || noModel}
+          onClick={() => setCreate(true)}
+        >
           New automation
         </Button>
       </div>

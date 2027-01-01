@@ -116,6 +116,7 @@ type ModalProps = {
   pending?: boolean;
   wide?: boolean;
   showClose?: boolean;
+  initialFocus?: ComponentProps<typeof DialogContent>["initialFocus"];
   onClose: () => void;
   finalFocus?: ComponentProps<typeof DialogContent>["finalFocus"];
   footer: ReactNode;
@@ -144,6 +145,7 @@ function ModalFrame({
   pending = false,
   wide = false,
   showClose = false,
+  initialFocus,
   onClose,
   finalFocus,
   footer,
@@ -217,7 +219,9 @@ function ModalFrame({
   if (sheet)
     return (
       <Drawer open onOpenChange={onOpenChange} disablePointerDismissal={pending}>
-        <DrawerContent finalFocus={finalFocus}>{content}</DrawerContent>
+        <DrawerContent initialFocus={initialFocus} finalFocus={finalFocus}>
+          {content}
+        </DrawerContent>
       </Drawer>
     );
 
@@ -225,6 +229,7 @@ function ModalFrame({
     <Dialog open onOpenChange={onOpenChange} disablePointerDismissal={pending}>
       <DialogContent
         showCloseButton={false}
+        initialFocus={initialFocus}
         overlayClassName={settings ? "supports-backdrop-filter:backdrop-blur-none" : undefined}
         finalFocus={finalFocus}
         className={cn(

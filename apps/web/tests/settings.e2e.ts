@@ -134,10 +134,9 @@ for (const [area, action, width] of [
 test("keeps all Settings pages available in a narrow browser", async ({ app, browser, screen }) => {
   await browser.setViewport({ width: 390, height: 844 });
   await app.open("/settings");
-  await expect(browser).toHaveURL("/settings");
-  const tabs = screen.getByRole("navigation", "Primary navigation");
-  await expect(tabs).toBeHidden();
-  await expect(screen.getByRole("link", "Back to Bots")).toBeVisible();
+  await expect(browser).toHaveURL("/settings/general");
+  const tabs = screen.getByRole("navigation", "Settings pages");
+  await expect(tabs).toBeVisible();
 
   /* eslint-disable no-await-in-loop -- Each navigation shares one page. */
   for (const [label, url] of [
@@ -146,11 +145,9 @@ test("keeps all Settings pages available in a narrow browser", async ({ app, bro
     ["Runners", "/settings/runners"],
     ["About", "/settings/about"],
   ]) {
-    await screen.getByRole("link", label, { exact: true }).click();
+    await tabs.getByRole("link", label, { exact: true }).click();
     await expect(browser).toHaveURL(url!);
-    await expect(tabs).toBeHidden();
-    await screen.getByRole("link", "Back to Settings").click();
-    await expect(browser).toHaveURL("/settings");
+    await expect(tabs).toBeVisible();
   }
   /* eslint-enable no-await-in-loop */
 });
