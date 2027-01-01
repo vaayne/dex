@@ -165,7 +165,7 @@ func (q *Queries) BindProjectSession(ctx context.Context, arg BindProjectSession
 
 const claimConversion = `-- name: ClaimConversion :one
 INSERT INTO project_conversions(request_id,source_id,preview_digest,project_name,created_at,current_preview,project_id)
-VALUES (?,?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING request_id, source_id, preview_digest, current_preview, project_id, project_name, phase, created_at
+VALUES (?,?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING request_id, source_id, preview_digest, current_preview, project_id, project_name, phase, created_at, instructions_owned, workdir_result
 `
 
 type ClaimConversionParams struct {
@@ -198,6 +198,8 @@ func (q *Queries) ClaimConversion(ctx context.Context, arg ClaimConversionParams
 		&i.ProjectName,
 		&i.Phase,
 		&i.CreatedAt,
+		&i.InstructionsOwned,
+		&i.WorkdirResult,
 	)
 	return i, err
 }
@@ -487,7 +489,7 @@ func (q *Queries) ExecutionProfileExists(ctx context.Context, id string) (bool, 
 }
 
 const finishConversion = `-- name: FinishConversion :exec
-UPDATE project_conversions SET phase = 'releasing', current_preview = ?1, project_name = ?2
+UPDATE project_conversions SET phase = 'releasing', instructions_owned = 1, workdir_result = 'converted', current_preview = ?1, project_name = ?2
 WHERE request_id = ?3
 `
 
@@ -521,7 +523,7 @@ func (q *Queries) ForkConversationDomain(ctx context.Context, conversationID int
 }
 
 const getConversion = `-- name: GetConversion :one
-SELECT request_id, source_id, preview_digest, current_preview, project_id, project_name, phase, created_at FROM project_conversions WHERE request_id = ?
+SELECT request_id, source_id, preview_digest, current_preview, project_id, project_name, phase, created_at, instructions_owned, workdir_result FROM project_conversions WHERE request_id = ?
 `
 
 func (q *Queries) GetConversion(ctx context.Context, requestID string) (ProjectConversion, error) {
@@ -536,6 +538,8 @@ func (q *Queries) GetConversion(ctx context.Context, requestID string) (ProjectC
 		&i.ProjectName,
 		&i.Phase,
 		&i.CreatedAt,
+		&i.InstructionsOwned,
+		&i.WorkdirResult,
 	)
 	return i, err
 }
@@ -639,6 +643,21 @@ func (q *Queries) NewConversationDomain(ctx context.Context, id int64) (NewConve
 	return i, err
 }
 
+const originalMainBinding = `-- name: OriginalMainBinding :one
+SELECT CAST(json_array('session',s.id,r.storage_key,'main',NULL,s.parent_id,s.forked_from,
+ s.runner_id,s.cwd,s.model_provider,s.model_id,s.thinking_level) AS TEXT)
+FROM sessions s JOIN session_storage r ON r.session_id=s.id WHERE s.id=?
+`
+
+// Reconstruct only the identity fields changed by TransferProjectMain.
+// The original digest must authenticate the rest before using this candidate.
+func (q *Queries) OriginalMainBinding(ctx context.Context, id int64) (string, error) {
+	row := q.db.QueryRowContext(ctx, originalMainBinding, id)
+	var column_1 string
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const ownerAutomationProfile = `-- name: OwnerAutomationProfile :one
 SELECT a.bot_id FROM automations a
 WHERE a.id = ?1 AND (a.bot_id = ?2 OR (?2 = 'coordinator' AND EXISTS (
@@ -658,7 +677,7 @@ func (q *Queries) OwnerAutomationProfile(ctx context.Context, arg OwnerAutomatio
 }
 
 const pendingConversions = `-- name: PendingConversions :many
-SELECT request_id, source_id, preview_digest, current_preview, project_id, project_name, phase, created_at FROM project_conversions WHERE phase IN ('draining','releasing') ORDER BY created_at, request_id
+SELECT request_id, source_id, preview_digest, current_preview, project_id, project_name, phase, created_at, instructions_owned, workdir_result FROM project_conversions WHERE phase IN ('draining','releasing') ORDER BY created_at, request_id
 `
 
 func (q *Queries) PendingConversions(ctx context.Context) ([]ProjectConversion, error) {
@@ -679,6 +698,8 @@ func (q *Queries) PendingConversions(ctx context.Context) ([]ProjectConversion, 
 			&i.ProjectName,
 			&i.Phase,
 			&i.CreatedAt,
+			&i.InstructionsOwned,
+			&i.WorkdirResult,
 		); err != nil {
 			return nil, err
 		}
@@ -693,6 +714,51 @@ func (q *Queries) PendingConversions(ctx context.Context) ([]ProjectConversion, 
 	return items, nil
 }
 
+const pinConvertedLocations = `-- name: PinConvertedLocations :exec
+UPDATE sessions SET runner_id='local'
+WHERE project_id=?1 AND runner_id='' AND (cwd<>'' OR execution_id IS NOT NULL
+ OR EXISTS (SELECT 1 FROM cli_bindings c WHERE c.session_id=sessions.id))
+`
+
+func (q *Queries) PinConvertedLocations(ctx context.Context, project sql.NullString) error {
+	_, err := q.db.ExecContext(ctx, pinConvertedLocations, project)
+	return err
+}
+
+const projectOwnsInstructions = `-- name: ProjectOwnsInstructions :one
+SELECT EXISTS(SELECT 1 FROM project_conversions c
+ JOIN project_storage r ON r.project_id=c.project_id AND r.storage_key=c.source_id
+ WHERE c.project_id=?1 AND c.source_id=?2 AND c.instructions_owned=1)
+`
+
+type ProjectOwnsInstructionsParams struct {
+	Project string `json:"project"`
+	Source  string `json:"source"`
+}
+
+func (q *Queries) ProjectOwnsInstructions(ctx context.Context, arg ProjectOwnsInstructionsParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, projectOwnsInstructions, arg.Project, arg.Source)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const recordConversionDefaults = `-- name: RecordConversionDefaults :exec
+UPDATE project_conversions SET instructions_owned=?1, workdir_result=?2
+WHERE request_id=?3
+`
+
+type RecordConversionDefaultsParams struct {
+	Owned   sql.NullInt64 `json:"owned"`
+	Result  string        `json:"result"`
+	Request string        `json:"request"`
+}
+
+func (q *Queries) RecordConversionDefaults(ctx context.Context, arg RecordConversionDefaultsParams) error {
+	_, err := q.db.ExecContext(ctx, recordConversionDefaults, arg.Owned, arg.Result, arg.Request)
+	return err
+}
+
 const registerProjectStorage = `-- name: RegisterProjectStorage :exec
 INSERT INTO project_storage (storage_key, project_id) VALUES (?, ?)
 `
@@ -704,6 +770,21 @@ type RegisterProjectStorageParams struct {
 
 func (q *Queries) RegisterProjectStorage(ctx context.Context, arg RegisterProjectStorageParams) error {
 	_, err := q.db.ExecContext(ctx, registerProjectStorage, arg.StorageKey, arg.ProjectID)
+	return err
+}
+
+const restoreConversionDefaults = `-- name: RestoreConversionDefaults :exec
+UPDATE projects SET instructions=?1, workdir=?2 WHERE id=?3
+`
+
+type RestoreConversionDefaultsParams struct {
+	Instructions string         `json:"instructions"`
+	Workdir      sql.NullString `json:"workdir"`
+	Project      string         `json:"project"`
+}
+
+func (q *Queries) RestoreConversionDefaults(ctx context.Context, arg RestoreConversionDefaultsParams) error {
+	_, err := q.db.ExecContext(ctx, restoreConversionDefaults, arg.Instructions, arg.Workdir, arg.Project)
 	return err
 }
 
@@ -782,7 +863,7 @@ func (q *Queries) SessionStorage(ctx context.Context, session int64) (SessionSto
 
 const stopConversion = `-- name: StopConversion :one
 UPDATE project_conversions SET phase=?1,current_preview=coalesce(?2,current_preview)
-WHERE request_id=?3 AND phase='draining' RETURNING request_id, source_id, preview_digest, current_preview, project_id, project_name, phase, created_at
+WHERE request_id=?3 AND phase='draining' RETURNING request_id, source_id, preview_digest, current_preview, project_id, project_name, phase, created_at, instructions_owned, workdir_result
 `
 
 type StopConversionParams struct {
@@ -803,6 +884,8 @@ func (q *Queries) StopConversion(ctx context.Context, arg StopConversionParams) 
 		&i.ProjectName,
 		&i.Phase,
 		&i.CreatedAt,
+		&i.InstructionsOwned,
+		&i.WorkdirResult,
 	)
 	return i, err
 }
@@ -917,4 +1000,76 @@ UPDATE questions SET bot_id='coordinator' WHERE bot_id=?1 AND session_id IN
 func (q *Queries) TransferSessionQuestions(ctx context.Context, source string) error {
 	_, err := q.db.ExecContext(ctx, transferSessionQuestions, source)
 	return err
+}
+
+const uncheckedConversions = `-- name: UncheckedConversions :many
+SELECT request_id, source_id, preview_digest, current_preview, project_id, project_name, phase, created_at, instructions_owned, workdir_result FROM project_conversions WHERE phase='complete' AND instructions_owned IS NULL
+`
+
+func (q *Queries) UncheckedConversions(ctx context.Context) ([]ProjectConversion, error) {
+	rows, err := q.db.QueryContext(ctx, uncheckedConversions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ProjectConversion{}
+	for rows.Next() {
+		var i ProjectConversion
+		if err := rows.Scan(
+			&i.RequestID,
+			&i.SourceID,
+			&i.PreviewDigest,
+			&i.CurrentPreview,
+			&i.ProjectID,
+			&i.ProjectName,
+			&i.Phase,
+			&i.CreatedAt,
+			&i.InstructionsOwned,
+			&i.WorkdirResult,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const verifiedConversionProject = `-- name: VerifiedConversionProject :one
+SELECT p.id, p.name, p.icon, p.description, p.instructions, p.main_session_id, p.creation_hash, p.workdir, p.created_at, p.updated_at FROM projects p
+JOIN project_storage r ON r.project_id=p.id
+JOIN main_sessions m ON m.id=p.main_session_id AND m.project_id=p.id
+JOIN session_storage b ON b.session_id=m.id AND b.project_id=p.id AND b.storage_key=r.storage_key
+JOIN execution_profiles e ON e.id=r.storage_key
+WHERE p.id=?1 AND r.storage_key=?2 AND p.creation_hash=?3
+AND NOT EXISTS (SELECT 1 FROM bots WHERE id=r.storage_key)
+`
+
+type VerifiedConversionProjectParams struct {
+	Project string `json:"project"`
+	Source  string `json:"source"`
+	Hash    []byte `json:"hash"`
+}
+
+func (q *Queries) VerifiedConversionProject(ctx context.Context, arg VerifiedConversionProjectParams) (Project, error) {
+	row := q.db.QueryRowContext(ctx, verifiedConversionProject, arg.Project, arg.Source, arg.Hash)
+	var i Project
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Icon,
+		&i.Description,
+		&i.Instructions,
+		&i.MainSessionID,
+		&i.CreationHash,
+		&i.Workdir,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }

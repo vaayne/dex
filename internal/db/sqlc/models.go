@@ -611,14 +611,16 @@ type Project struct {
 }
 
 type ProjectConversion struct {
-	RequestID      string `json:"request_id"`
-	SourceID       string `json:"source_id"`
-	PreviewDigest  string `json:"preview_digest"`
-	CurrentPreview string `json:"current_preview"`
-	ProjectID      string `json:"project_id"`
-	ProjectName    string `json:"project_name"`
-	Phase          string `json:"phase"`
-	CreatedAt      int64  `json:"created_at"`
+	RequestID         string        `json:"request_id"`
+	SourceID          string        `json:"source_id"`
+	PreviewDigest     string        `json:"preview_digest"`
+	CurrentPreview    string        `json:"current_preview"`
+	ProjectID         string        `json:"project_id"`
+	ProjectName       string        `json:"project_name"`
+	Phase             string        `json:"phase"`
+	CreatedAt         int64         `json:"created_at"`
+	InstructionsOwned sql.NullInt64 `json:"instructions_owned"`
+	WorkdirResult     string        `json:"workdir_result"`
 }
 
 type ProjectRuntime struct {

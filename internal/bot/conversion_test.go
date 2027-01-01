@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"uuid"
@@ -213,7 +214,7 @@ func TestConvertedProjectBoundaries(t *testing.T) {
 	defer func() { _ = conn.Close() }()
 	q := sqlc.New(conn)
 	s := bot.New(q, conn, new(sync.Mutex), nil)
-	b, err := s.CreateBot(ctx, bot.Patch{Name: new("Research")})
+	b, err := s.CreateBot(ctx, bot.Patch{Name: new("Research"), Instructions: new("retained")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,8 +246,15 @@ func TestConvertedProjectBoundaries(t *testing.T) {
 	exec(`INSERT INTO exec_conversations(id,owner_conversation_id,record) VALUES (101,NULL,'{"id":101}'),(102,101,'{"id":102}'),(103,NULL,'{"id":103}')`)
 	exec(`INSERT INTO conversation_owners VALUES (101,?,0),(102,?,0),(103,?,0)`, b.ID, b.ID, b.ID)
 	exec(`INSERT INTO sessions(id,bot_id,channel_key,project_id,execution_id,created_at) VALUES (201,?,'chat:demo',?,101,0)`, b.ID, other.ID)
+	exec("INSERT INTO sessions(id,bot_id,channel_key,runner_id,cwd,created_at) VALUES (202,?,'main','remote','/fixture',0)", b.ID)
+	exec("INSERT INTO exec_record_ids VALUES (104,'conversation')")
+	exec(`INSERT INTO exec_conversations(id,record) VALUES (104,'{"id":104}')`)
+	exec("INSERT INTO conversation_owners VALUES (104,'coordinator',0)")
+	exec(`INSERT INTO sessions(id,bot_id,channel_key,parent_id,cwd,execution_id,created_at) VALUES
+ (203,'coordinator','chat:legacy',202,'/legacy',NULL,0),
+ (204,'coordinator','chat:local',203,'',104,0)`)
 	p, err := s.PreviewConversion(ctx, b.ID)
-	if err != nil || p.MainSessionID != 0 {
+	if err != nil || p.MainSessionID != 202 {
 		t.Fatalf("preview %+v %v", p, err)
 	}
 	job, err := s.ConfirmConversion(ctx, b.ID, uuid.NewV7().String(), p.Digest)
@@ -262,6 +270,12 @@ func TestConvertedProjectBoundaries(t *testing.T) {
 	}
 	if _, err := q.GetProject(ctx, job.ProjectID); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("partial project: %v", err)
+	}
+	if c, err := q.GetSession(ctx, 203); err != nil || c.ProjectID.Valid || c.RunnerID != "" {
+		t.Fatal("failed transfer changed descendant")
+	}
+	if r, err := s.Conversion(ctx, job.RequestID); err != nil || r.InstructionsOwned.Valid {
+		t.Fatal("failed transfer acquired instructions")
 	}
 	exec("DROP TRIGGER fail_transfer")
 	exec(`UPDATE exec_conversations SET record='{"id":102,"parent":{"conversationId":103}}' WHERE id=102`)
@@ -282,6 +296,15 @@ func TestConvertedProjectBoundaries(t *testing.T) {
 	dest, err := q.GetProject(ctx, job.ProjectID)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if dest.Instructions != b.Instructions || !dest.Workdir.Valid {
+		t.Fatal("retry lost defaults")
+	}
+	for id, want := range map[int64]string{201: "", 202: "remote", 203: "local", 204: "local"} {
+		c, err := q.GetSession(ctx, id)
+		if err != nil || c.RunnerID != want || id == 203 && c.Cwd != "/legacy" {
+			t.Fatalf("session %d runner=%q err=%v", id, c.RunnerID, err)
+		}
 	}
 	coordinator, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: "coordinator", ChannelKey: "main"})
 	if err != nil {
@@ -471,5 +494,129 @@ func TestUserCancelsOrRetriesConversion(t *testing.T) {
 	}
 	if got, err := s.Conversion(ctx, retry.RequestID); err != nil || got.Phase != "complete" {
 		t.Fatalf("recovered %+v %v", got, err)
+	}
+	if p, err := s.Project(ctx, retry.ProjectID); err != nil || p.Instructions != "" || p.Workdir != nil {
+		t.Fatal("conversion without Main must keep empty defaults")
+	}
+}
+
+func TestUserRecoversConvertedDefaults(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	conn, err := db.Open(ctx, filepath.Join(t.TempDir(), "control.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	q := sqlc.New(conn)
+	s := bot.New(q, conn, new(sync.Mutex), nil)
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := conn.ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const original = " first\nsecond  "
+	for _, tc := range []struct {
+		name, change, want, result string
+		owned                      int64
+	}{
+		{"release", "", original, "restored", 1},
+		{"synced", "instructions=?,updated_at=created_at+1", original, "edited", 1},
+		{"different", "instructions='custom'", "custom", "edited", 0},
+		{"cleared", "updated_at=created_at+1", "", "edited", 0},
+		{"renamed", "name='Different'", "", "edited", 0},
+		{"unknown", "creation_hash=randomblob(32)", "", "unverified", 0},
+		{"malformed", "", "", "unverified", 0},
+		{"mismatch", "", "", "unverified", 0},
+		{"rollback", "", original, "restored", 1},
+		{"moved", "", original, "unverified", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b, err := s.CreateBot(ctx, bot.Patch{Name: &tc.name, Instructions: new(original)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			main, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: b.ID, ChannelKey: "main"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			preview, err := s.PreviewConversion(ctx, b.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			exec("UPDATE sessions SET runner_id='remote',cwd='/fixture' WHERE id=?", main.ID)
+			stale, err := s.ConfirmConversion(ctx, b.ID, uuid.NewV7().String(), preview.Digest)
+			if err != nil || stale.Phase != "expired" {
+				t.Fatalf("stale location: %s %v", stale.Phase, err)
+			}
+			preview, err = s.PreviewConversion(ctx, b.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			job, err := s.ConfirmConversion(ctx, b.ID, uuid.NewV7().String(), preview.Digest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = s.ResumeConversions(ctx); err != nil {
+				t.Fatal(err)
+			}
+			project, err := s.Project(ctx, job.ProjectID)
+			if err != nil || project.Instructions != original || project.Workdir == nil || project.Workdir.RunnerID != "remote" {
+				t.Fatalf("initial defaults: %v", err)
+			}
+			// Reproduce a legacy transfer that committed before the upgrade.
+			exec("UPDATE projects SET instructions='',workdir=NULL WHERE id=?", job.ProjectID)
+			exec("UPDATE project_conversions SET instructions_owned=NULL,workdir_result='' WHERE request_id=?", job.RequestID)
+			switch tc.name {
+			case "release":
+				exec("UPDATE project_conversions SET phase='releasing' WHERE request_id=?", job.RequestID)
+			case "malformed":
+				// SQLite requires valid JSON. Keep the identity fields but break a typed field.
+				exec("UPDATE project_conversions SET current_preview=json_set(current_preview,'$.sessionsToMove','invalid') WHERE request_id=?", job.RequestID)
+			case "mismatch":
+				exec("UPDATE project_conversions SET current_preview=json_set(current_preview,'$.digest','different') WHERE request_id=?", job.RequestID)
+			case "rollback":
+				exec(`CREATE TRIGGER fail_defaults BEFORE UPDATE OF instructions_owned ON project_conversions
+					BEGIN SELECT RAISE(ABORT,'fixture defaults write failed'); END`)
+				if err := s.RecoverConversions(ctx); err == nil || !strings.Contains(err.Error(), "fixture defaults write failed") {
+					t.Fatalf("missing database error: %v", err)
+				}
+				got, err := s.Project(ctx, job.ProjectID)
+				if err != nil || got.Instructions != "" || got.Workdir != nil {
+					t.Fatalf("partial default restoration: %v", err)
+				}
+				receipt, err := s.Conversion(ctx, job.RequestID)
+				if err != nil || receipt.InstructionsOwned.Valid || receipt.WorkdirResult != "" {
+					t.Fatalf("partial recovery receipt: %v", err)
+				}
+				exec("DROP TRIGGER fail_defaults")
+			case "moved":
+				exec("UPDATE sessions SET cwd='/later' WHERE id=?", main.ID)
+			case "synced":
+				exec("UPDATE projects SET "+tc.change+" WHERE id=?", original, job.ProjectID)
+			default:
+				exec("UPDATE projects SET "+tc.change+" WHERE id=?", job.ProjectID)
+			}
+			if err = s.RecoverConversions(ctx); err != nil {
+				t.Fatal(err)
+			}
+			receipt, err := s.Conversion(ctx, job.RequestID)
+			if err != nil || receipt.Phase != "complete" || !receipt.InstructionsOwned.Valid || receipt.InstructionsOwned.Int64 != tc.owned || receipt.WorkdirResult != tc.result {
+				t.Fatalf("ownership=%v workdir=%s err=%v", receipt.InstructionsOwned, receipt.WorkdirResult, err)
+			}
+			got, err := s.Project(ctx, job.ProjectID)
+			if err != nil || got.Instructions != tc.want || (got.Workdir != nil) != (tc.result == "restored") {
+				t.Fatalf("legacy defaults mismatch: %v", err)
+			}
+			exec("UPDATE projects SET instructions='',workdir=NULL,updated_at=created_at WHERE id=?", job.ProjectID)
+			if err = s.RecoverConversions(ctx); err != nil {
+				t.Fatal(err)
+			}
+			got, err = s.Project(ctx, job.ProjectID)
+			if err != nil || got.Instructions != "" || got.Workdir != nil {
+				t.Fatal("repeated startup overwrote a clear")
+			}
+		})
 	}
 }

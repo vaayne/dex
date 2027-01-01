@@ -155,6 +155,23 @@ available for retry or cancellation. At startup, Dex restores committed
 transfers before scheduling. The worker retries uncommitted requests
 without blocking other Bots.
 
+Conversion copies the Bot instructions exactly into Project settings. Edit or
+clear them there. The next native or CLI turn uses the Project copy once.
+Other Bots keep their own instructions. Work in other Projects still uses
+the original execution profile. The original Main Runner and path become
+the Project defaults. Existing Sessions keep explicit locations and prior
+Local executions stay on Local.
+
+At startup, Dex checks each older completed conversion once. It verifies
+the receipt, creation hash, storage, execution profile and Main bindings.
+It accepts an identical nonempty copy or fills an empty field when creation
+and update times match and the other settings are unchanged. Millisecond
+timestamps cannot detect an edit and clear in the creation millisecond.
+Dex restores a missing location only if it can reproduce the preview digest
+with the original Main identity. Otherwise it keeps the location unchanged.
+Conflicts retain the previous behavior. Warnings identify the request and
+field status without instruction text or paths.
+
 Dex keeps the Main Session ID and its execution ID. If the Bot has no Main,
 Dex creates the Project Main. The transfer transaction binds the Sessions
 to their storage keys before it deletes the source identity. It leaves work

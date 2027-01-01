@@ -762,6 +762,11 @@ func TestUserConvertedCLIProjectGrants(t *testing.T) {
 	var main sessionListItem
 	d.must(t, "GET", "/api/bots/"+s.b.ID+"/sessions/main", nil, &main)
 	convertSource(t, d, s.b.ID)
+	project, err := sqlc.New(s.conn).ConvertedProject(t.Context(), s.b.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.must(t, "PATCH", "/api/projects/"+project.ID, map[string]string{"instructions": "CLI-replacement"}, nil)
 	// When a global speech grant is added, only the new Project can use it.
 	d.must(t, "PUT", "/api/settings/tool-models", map[string]string{"slot": "synthesis", "provider": "desk", "modelId": "gpt-4o-mini-tts"}, nil, 204)
 	d.applied(t)
@@ -773,6 +778,14 @@ func TestUserConvertedCLIProjectGrants(t *testing.T) {
 		d.must(t, "PUT", path+"/workdir", map[string]string{"cwd": dir}, nil)
 		turn := (botSession{bots: s, bot: "coordinator", id: id}).send("probe")
 		client := connectCLIMCP(t, awaitCLIMCP(t, dir))
+		prompt := cliSystemPrompt(t, dir)
+		want, absent := "CLI-replacement", "Instruction marker of Coder"
+		if id == child {
+			want, absent = absent, want
+		}
+		if strings.Count(prompt, want) != 1 || strings.Contains(prompt, absent) {
+			t.Fatal("CLI project instructions crossed profiles")
+		}
 		// Then both grants still permit the original decision model.
 		var args map[string]any
 		if err := json.Unmarshal([]byte(`{"state":{"ticket":"charge"},"questions":{"billing":{"type":"bool","instructions":"Billing?","criteria":{"true":"Payment","false":"Other"}}}}`), &args); err != nil {
@@ -993,4 +1006,87 @@ func TestUserTelegramSendAcrossConfirmation(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestUserConvertedInstructions(t *testing.T) {
+	t.Parallel()
+	s := startBots(t)
+	d := s.d
+	const initial = "Fixture-A\n  Fixture-B"
+	var source apiBot
+	d.must(t, "POST", "/api/bots", map[string]string{"name": "Lab", "provider": "faux", "modelId": "section", "instructions": initial}, &source, 201)
+	var main sessionListItem
+	d.must(t, "GET", "/api/bots/"+source.ID+"/sessions/main", nil, &main)
+	dir := t.TempDir()
+	d.must(t, "PUT", fmt.Sprintf("/api/bots/%s/sessions/%d/workdir", source.ID, main.ID), map[string]string{"cwd": dir}, nil)
+	convertSource(t, d, source.ID)
+	row, err := sqlc.New(s.conn).ConvertedProject(t.Context(), source.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p bot.Project
+	path := "/api/projects/" + row.ID
+	d.must(t, "GET", path, nil, &p)
+	if p.Instructions != initial {
+		t.Errorf("project instructions length %d, want %d", len(p.Instructions), len(initial))
+	}
+	if p.Workdir == nil || p.Workdir.RunnerID != "local" || p.Workdir.Path != dir {
+		t.Error("missing Main location")
+	}
+	check := func(id int64, want string) {
+		t.Helper()
+		got := taskTurnForBot(t, d, "coordinator", id, "instructions")
+		if strings.Count(got, "Fixture-") != strings.Count(want, "Fixture-") || !strings.Contains(got, want) || strings.Count(got, "Project "+p.Name+" ("+p.ID+")") != 1 {
+			t.Fatalf("session %d fixture markers=%d project IDs=%d section=%t", id, strings.Count(got, "Fixture-"), strings.Count(got, p.ID), strings.HasPrefix(got, "section:"))
+		}
+	}
+	check(main.ID, initial)
+	parent := botSession{bots: s, bot: "coordinator", id: main.ID}
+	w := parent.watch()
+	w.until(t, "Main answer", answeredWith("Fixture-A"))
+	var fork struct {
+		SessionID int64 `json:"sessionId"`
+	}
+	d.must(t, "POST", fmt.Sprintf("/api/bots/coordinator/sessions/%d/fork", main.ID), map[string]any{"entryId": w.tr.items[len(w.tr.items)-1].EntryID}, &fork, 201)
+	const edited = "Fixture-edited"
+	d.must(t, "PATCH", path, map[string]string{"instructions": edited}, nil)
+	check(main.ID, edited)
+	check(fork.SessionID, edited)
+	settings := func(id int64, botID, model string) {
+		d.must(t, "PUT", fmt.Sprintf("/api/bots/%s/sessions/%d/settings", botID, id), map[string]string{"provider": "faux", "modelId": model, "thinkingLevel": "off"}, nil)
+	}
+	settings(main.ID, "coordinator", "spawn")
+	for i, executor := range []string{"", s.b.ID} {
+		args := map[string]any{"title": "probe", "message": "instructions", "provider": "faux", "modelId": "section"}
+		if executor != "" {
+			args["bot"] = executor
+		}
+		parent.newChild(args)
+		rows := waitResults(t, s.conn, main.ID, i+1)
+		got, _ := resultBody(t, rows[i].content)["answer"].(string)
+		if strings.Count(got, edited) != 1 || strings.Contains(got, "Fixture-A") || strings.Contains(got, "Instruction marker of Coder") != (executor != "") {
+			t.Fatalf("incorrect child instructions for %q", executor)
+		}
+	}
+	// Observe the initial Task wake directly. User messages in this Session have a Task prefix.
+	requests := registerCLITestAPI(t, d, nil)
+	d.must(t, "PUT", "/api/bots/"+s.b.ID, map[string]string{"name": "Coder", "provider": "cli-test-api", "modelId": "test-api", "instructions": "Instruction marker of Coder"}, nil)
+	var task api.TaskSummary
+	d.must(t, "POST", "/api/tasks", map[string]string{"projectId": p.ID, "title": "Inspect", "assigneeBotId": s.b.ID, "status": "in_progress"}, &task, 201)
+	system, _, _ := dexSkillRequest(t, requests)
+	if strings.Count(system, edited) != 1 || strings.Contains(system, "Fixture-A") || strings.Count(system, "Instruction marker of Coder") != 1 {
+		t.Fatal("incorrect first Task instructions")
+	}
+	waitQuiet(t, s.conn)
+	delivery := *task.ResponsibleSessionId
+	settings(delivery, s.b.ID, "tool")
+	if got := taskTurnForBot(t, d, s.b.ID, delivery, `bash {"command":"pwd"}`); got != "tool: "+dir {
+		t.Fatal("task missed inherited Main workdir")
+	}
+	settings(main.ID, "coordinator", "section")
+	d.must(t, "PATCH", path, map[string]string{"instructions": ""}, nil)
+	check(main.ID, "")
+	d.stop()
+	d = startDex(t, s.dir, "")
+	check(main.ID, "")
 }
