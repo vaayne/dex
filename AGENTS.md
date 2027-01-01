@@ -1,5 +1,13 @@
 # Dex
 
+Keep the [core objects](docs/dev/glossary.md#core-objects) distinct. A Bot
+does the work. An optional Project supplies the context. A Task defines the
+outcome. A Session tracks one conversation or work process.
+
+The built-in Coordinator runs each Project Main. The Task Owner reviews and
+accepts work. The Executor is the Bot that runs the Task Session. Creation
+alone grants neither responsibility.
+
 Use `mise tasks` and `mise run <task>`. Reviews are read-only unless authorized.
 Never commit secrets, `.env` or `.local/`.
 

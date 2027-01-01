@@ -1,9 +1,12 @@
 # Tasks
 
-A Task is a work item with a stable key such as `T-42`. The Assignee Bot
-owns delivery. A Task Session under that Bot owns execution and is reused
-across delivery generations. For a Task in a Project, Main means the Project
-Main. For a Task outside a Project, Main means the Assignee Bot's Main.
+A Task defines an outcome and has a stable key such as `T-42`. The
+[Executor](glossary.md#task-responsibilities) is the assigned Bot. Its Task
+Session does the work and can serve multiple delivery generations.
+The **Task Owner** is the Project Main or, outside a Project, the Assignee
+Bot's Main. This guide calls that Session **Main**. The creator has no
+special authority.
+
 Main accepts Owner requests, handles Task wakes (`review`, `question`, `stopped`, `stalled`),
 sends instructions through the Timeline, and accepts verified `in_review`
 work as `done`.

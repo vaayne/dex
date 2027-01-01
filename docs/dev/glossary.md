@@ -7,21 +7,25 @@ storage, and execution boundaries.
 
 - **Owner**: The person who operates the Dex instance, its Bots, and its paired
   Channels.
-- **Bot**: An assistant with its own model, instructions, skills, default
-  Runner, Channels, and Automations. Its directory is `<data dir>/agents/<id>/`. A Telegram bot token belongs to a Channel.
-- **Session**: A Bot's transcript and execution context. **Main** is shared
-  by Web and Channels. The Owner can open a separate writable Web Session.
+- **Bot** answers “Who does the work?” It supplies the model, instructions
+  and skills. The same Bot can work in several Projects or in a direct chat.
+  Its directory is `<data dir>/agents/<id>/`. A Telegram bot token belongs to a Channel.
+- **Project** answers “In what context?” It groups work under a stable ID
+  and supplies instructions, memory and an optional default working directory.
+  A path alone never assigns work to a Project. The built-in **Coordinator**
+  runs a separate **Project Main** Session for each Project. It handles
+  planning, delegation and review. Projects need no Bot selection for Main.
+- **Task** answers “What must be done?” It records the goal, acceptance
+  criteria and an append-only Timeline under a stable key such as `T-42`.
+  See [Task responsibilities](#task-responsibilities).
+- **Session** tracks one conversation or a specific instance of work.
+  It holds the transcript and execution state. Web and Channels share
+  **Main**. The Owner can open a separate writable Web Session.
   A **child Session** has a parent, possibly in another Bot. A separate
   Automation Session is read-only and offers a bottom follow-up composer that
   starts a new writable Session.
 - **Event**: A fact from an external system. Dex deduplicates it at intake
   and stores it once. See [Event subscriptions and held events](tasks.md#event-subscriptions-and-held-events).
-- **Task**: An independent work item with a stable key and an append-only
-  Timeline. The **Assignee** is the Bot responsible for delivery. The Project
-  Main manages a Project Task. The Assignee Bot's Main manages other Tasks.
-  Only the current **Task Session** can submit
-  evidence for review. Main or the Owner can set the Task to `done`. See
-  [Delivery and review](tasks.md#delivery-and-review).
 - **Blocked**: A Task has an open question or an active event Monitor. Dex
   derives this label from the current delivery. A timer alone does not block it.
 - **Inbox**: Input that a Session must process. `control.sqlite` stores intent
@@ -32,10 +36,23 @@ storage, and execution boundaries.
   the Session and the input that caused it in `questions`.
 - **Automation**: A schedule that sends a prompt to its own Session
   or a bound Session. A run requires an explicit outcome report.
-- **Project**: A group of work with a stable ID and its own Main Session.
-  A Project can supply a default working directory. A path never assigns work to a Project.
 - **Working directory**: The path (`cwd`) where a Session or Automation runs on its
   Runner. Dex reads local skills and `AGENTS.md` from this directory.
+
+## Task responsibilities
+
+- **Task Owner** reviews evidence, requests changes and accepts the result.
+  For a Project Task, this is the Project Main. Outside a Project, Dex uses
+  the assigned Bot's Main. The instance **Owner** retains manual control.
+- **Executor** is the Bot that runs the **Task Session**. The Board calls it
+  the **Assignee** (`assigneeBotId`). Only the current delivery Session can
+  submit evidence for review. The Executor gains no acceptance rights from
+  the assignment.
+
+Dex records the creator for traceability. Creation grants no authority.
+For example, if Coder creates and executes a Task in the Dex Project, Dex
+Project Main reviews it. Reassigning that Task changes the Executor and
+keeps the same Task Owner. See [Delivery and review](tasks.md#delivery-and-review).
 
 ## Views and navigation
 
@@ -144,4 +161,4 @@ storage, and execution boundaries.
 | Event subscription, Event Session | Plugin subscription settings                               | `/api/settings/events`, `POST /hooks/events/{id}`, `event_subscriptions`, `event_batches`, `event:<subscriptionId>`     |
 
 **Responsible Session**: The dedicated execution context for one Task generation.
-The Assignee Bot owns delivery. A historical Session link is not this binding.
+Dex identifies it by `responsibleSessionId`. Historical Session links do not grant delivery rights.
