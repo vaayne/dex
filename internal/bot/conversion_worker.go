@@ -33,7 +33,10 @@ func (s *Service) RunConversions(ctx context.Context) {
 // RecoverConversions restores committed ownership before scheduling starts.
 // Uncommitted requests can drain in the worker without blocking unrelated Bots.
 func (s *Service) RecoverConversions(ctx context.Context) error {
-	return s.resumeConversions(ctx, true)
+	if err := s.resumeConversions(ctx, true); err != nil {
+		return err
+	}
+	return s.restoreConversionDefaults(ctx)
 }
 
 func (s *Service) ResumeConversions(ctx context.Context) error {
@@ -137,6 +140,14 @@ func (s *Service) convert(ctx context.Context, job sqlc.ProjectConversion) error
 			return err
 		}
 	}
+	sourceBot, err := q.GetBot(ctx, source)
+	if err != nil {
+		return err
+	}
+	workdir, err := conversionWorkdir(ctx, q, p.MainSessionID)
+	if err != nil {
+		return err
+	}
 	project := sql.NullString{String: job.ProjectID, Valid: true}
 	if err := q.MoveConversionDescendants(ctx, sqlc.MoveConversionDescendantsParams{Source: source, Project: project}); err != nil {
 		return err
@@ -155,8 +166,11 @@ func (s *Service) convert(ctx context.Context, job sqlc.ProjectConversion) error
 			return ErrProjectConflict
 		}
 	}
+	if err := q.PinConvertedLocations(ctx, project); err != nil {
+		return err
+	}
 	hash := sha256.Sum256([]byte("conversion/" + job.RequestID))
-	row, err := q.CreateProject(ctx, sqlc.CreateProjectParams{ID: job.ProjectID, Name: p.ProjectName, MainSessionID: p.MainSessionID, CreationHash: hash[:], Now: now})
+	row, err := q.CreateProject(ctx, sqlc.CreateProjectParams{ID: job.ProjectID, Name: p.ProjectName, Instructions: sourceBot.Instructions, Workdir: workdir, MainSessionID: p.MainSessionID, CreationHash: hash[:], Now: now})
 	if err != nil {
 		return err
 	}
