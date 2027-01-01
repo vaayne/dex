@@ -10,10 +10,17 @@ two-digit day, and `R` starts at `1` on each UTC release date; historical
 
 ## [Unreleased]
 
+## [v27.101.2] - 2027-01-01
+
+### Changed
+
+- Stream older Bot histories into `control.sqlite` to reduce repeated reads and writes during upgrades (#1015).
+- Sign the Mac app, server and agent with Developer ID. Notarize the disk image and command-line tools. Upload iOS builds to TestFlight when `VERSION` changes on `main` (#1016).
+
 ### Fixed
 
-- Preserve answers from tool results when Dex combines older Bot databases. This includes rounds in which one tool stopped the run and another supplied the answer.
-- Clean up temporary upgrade files on failed attempts before Dex replaces `control.sqlite`. Keep the backup for recovery if Dex cannot confirm that the replacement failed or that it owns the marker.
+- Keep recorded answers and tool links when importing older conversations, including answers from parallel tools and turns with multiple generations. Check answer selection for requests that still need recovery (#1014, #1017).
+- Remove temporary upgrade files after a failed attempt. Keep the backup if Dex cannot confirm that replacement failed or that it owns the recovery marker (#1014).
 
 ## [v27.101.1] - 2027-01-01
 
@@ -706,7 +713,8 @@ This release covers all changes since `v0.19.1`, including `v0.20.0-rc.1` to `v0
 
 - **Telegram**: Remove legacy text and delivery shims (#166).
 
-[Unreleased]: https://github.com/vaayne/dex/compare/v27.101.1...HEAD
+[Unreleased]: https://github.com/vaayne/dex/compare/v27.101.2...HEAD
+[v27.101.2]: https://github.com/vaayne/dex/compare/v27.101.1...v27.101.2
 [v27.101.1]: https://github.com/vaayne/dex/compare/v26.1230.1...v27.101.1
 [v26.1230.1]: https://github.com/vaayne/dex/compare/v26.1229.2...v26.1230.1
 [v26.1229.2]: https://github.com/vaayne/dex/compare/v26.1229.1...v26.1229.2
