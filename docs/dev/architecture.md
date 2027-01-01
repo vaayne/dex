@@ -197,6 +197,11 @@ Source: [task-board.html](../assets/src/task-board.html).
 See [Tasks](tasks.md) for Task access control and Event routing, and
 [Sessions](sessions.md#internal-delegation) for child delegation.
 
+The [proposed Project architecture](../design/project-architecture.md)
+keeps the default Bot for direct chat. A separate built-in Coordinator
+runs one Main per Project. The [storage proposal](../design/project-schema.md)
+keeps each Bot's home and makes the Project reference optional on work.
+
 ## Agent loop and extensions
 
 Around the core harness loop sit Dex's extension and file pipelines:

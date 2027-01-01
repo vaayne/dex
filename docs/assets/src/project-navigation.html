@@ -1,0 +1,58 @@
+<div style="max-width: 1040px; box-sizing: border-box; position: relative;">
+  <style>
+    .pn { font: 16px/1.45 'Segoe UI', sans-serif; background: #ffffff; color: #1f2937; display: grid; grid-template-columns: 25% 1fr; border: 1px solid #5b6b8c; border-radius: 14px; overflow: hidden; }
+    .pn * { box-sizing: border-box; }
+    .pn .side { padding: 14px; background: #f8fafc; border-right: 1px solid #5b6b8c; }
+    .pn .side > div { padding: 5px 12px; display: flex; align-items: center; gap: 10px; }
+    .pn .side .group { margin: 12px 0 4px; padding-top: 10px; border-top: 1px solid #d9e3f4; justify-content: space-between; color: #676f7e; font-size: 14px; font-weight: bold; }
+    .pn .side .selected { background: #dfe5fb; color: #265aac; border-radius: 7px; font-weight: bold; }
+    .pn .bot { background: #eef2fb; color: #265aac; font-weight: 700; line-height: 26px; width: 26px; border-radius: 50%; text-align: center; font-size: 13px; }
+    .pn .folder { position: relative; width: 19px; height: 14px; border: 1.5px solid currentColor; border-radius: 3px; margin: 4px 4px 0 3px; }
+    .pn .folder:before { content: ""; display: block; position: absolute; border: 1.5px solid currentColor; border-bottom: 0; width: 8px; height: 3px; top: -4px; left: -1.5px; border-radius: 3px 3px 0 0; }
+    .pn .chat { display: flex; flex-direction: column; padding: 0 32px 24px; }
+    .pn .bar, .pn .line { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .pn .bar { padding: 16px 0; border-bottom: 1px solid #d9e3f4; }
+    .pn .bar strong { font-size: 21px; }
+    .pn .small { color: #676f7e; font-size: 14px; }
+    .pn .message { margin: 26px 0; padding: 12px 18px; border-radius: 16px 16px 3px 16px; background: #eef2fb; align-self: flex-end; }
+    .pn .name { display: flex; align-items: center; gap: 10px; font-weight: 700; margin-bottom: 8px; }
+    .pn .task { margin: 18px 0 30px; border: 1px solid #d9e3f4; border-radius: 12px; padding: 16px 20px; }
+    .pn .link { color: #265aac; font-weight: 600; }
+    .pn .box { margin-top: auto; border: 1px solid #5b6b8c; padding: 14px 18px; border-radius: 16px; }
+    .pn .tabs { display: flex; gap: 26px; padding-top: 12px; font-size: 14px; border-bottom: 1px solid #d9e3f4; }
+    .pn .tabs > span { padding-bottom: 9px; }
+    .pn .tabs .link { border-bottom: 2px solid #265aac; }
+  </style>
+  <div class="pn">
+    <div class="side">
+      <div class="small">Search</div>
+      <div class="group">Projects <span>+</span></div>
+      <div class="selected"><span class="folder"></span> Cherry</div>
+      <div><span class="folder"></span> Dex</div>
+      <div><span class="folder"></span> Recall</div>
+      <div class="group">Bots <span>+</span></div>
+      <div><span class="bot">D</span> Dex</div>
+      <div><span class="bot">C</span> Coder</div>
+      <div><span class="bot">De</span> Designer</div>
+      <div class="group">Workspace</div>
+      <div>Board</div>
+      <div>Automations</div>
+      <div>Artifacts</div>
+      <div>Integrations</div>
+      <div>Settings</div>
+    </div>
+    <div class="chat">
+      <div class="bar"><strong>Cherry</strong><span class="small">Project settings</span></div>
+      <div class="tabs"><span class="link">Chat</span><span>Tasks</span><span>Automations</span><span>Artifacts</span></div>
+      <div class="message">Ask Coder to fix PDF export and check the result.</div>
+      <div class="name"><span class="bot">Co</span> Coordinator</div>
+      <div>Coder fixed the missing page numbers and tested the export.</div>
+      <div class="task">
+        <div class="line"><b>Fix PDF export</b><span class="link">In review</span></div>
+        <div class="small">T-42 &nbsp;·&nbsp; Cherry &nbsp;·&nbsp; Assigned to Coder</div>
+        <div class="line" style="margin-top: 18px;"><span>Test report and sample PDF</span><span class="link">Review Task</span></div>
+      </div>
+      <div class="box line"><span class="small">Message Coordinator in Cherry</span><span class="link">Send</span></div>
+    </div>
+  </div>
+</div>

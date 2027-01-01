@@ -1,0 +1,39 @@
+@startuml
+skinparam DefaultFontColor #1f2937
+skinparam ArrowColor #5b6b8c
+skinparam ArrowFontColor #1f2937
+skinparam ParticipantBackgroundColor #eef2fb
+skinparam ParticipantBorderColor #5b6b8c
+skinparam ParticipantFontColor #1f2937
+skinparam NoteBackgroundColor #dfe5fb
+skinparam NoteBorderColor #5b6b8c
+skinparam NoteFontColor #1f2937
+skinparam SequenceLifeLineBorderColor #5b6b8c
+skinparam BackgroundColor #ffffff
+title One Cherry Task assigned to Coder
+
+participant "Owner" as owner
+participant "Cherry Main\nCoordinator" as project
+participant "Control\nTask and Timeline" as ledger
+participant "Coder\nTask Session" as delivery
+participant "Coder\nBot Main" as review
+
+owner -> project : Fix PDF export
+project -> ledger : Create T-42 for Cherry and assign Coder
+ledger --> project : Show the T-42 card
+ledger -> delivery : Start with Cherry context
+delivery -> ledger : Submit evidence for review
+ledger --> review : Wake the Assignee for review
+ledger --> project : Update T-42 to In review
+
+opt Owner requests changes
+  owner -> ledger : Send feedback on T-42
+  ledger -> delivery : Resume the same Task Session
+  delivery -> ledger : Submit revised evidence
+  ledger --> review : Wake the Assignee again
+  ledger --> project : Refresh the same card
+end
+
+owner -> ledger : Accept T-42 from the card
+ledger --> project : Show T-42 as Done
+@enduml

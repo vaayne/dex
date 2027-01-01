@@ -54,6 +54,15 @@ For example, if Coder creates and executes a Task in the Dex Project, Dex
 Project Main reviews it. Reassigning that Task changes the Executor and
 keeps the same Task Owner. See [Delivery and review](tasks.md#delivery-and-review).
 
+### Proposed terms for Projects
+
+In the [proposed model](../design/projects.md#bot-and-project),
+**Dex** is the initial name of the default Bot for direct chat.
+**Coordinator** is a separate built-in Bot that runs each Project's
+own Main. A **Project** groups related work and supplies optional
+context. A Bot has its own home and can work without a Project.
+A **workdir** selects a Runner and a directory for execution.
+
 ## Views and navigation
 
 - **Bots**: Select a Bot. Its workspace has **Sessions**, **Automations**, and

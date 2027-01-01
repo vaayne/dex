@@ -6,6 +6,11 @@ Dex is for one Owner who runs personal AI Bots and reaches them from a browser,
 a native app, or a private chat. Dex keeps its records on the control host.
 Bots can use external model providers and run commands on other machines.
 
+[Projects and the built-in Coordinator](design/projects.md) describes a
+proposed way to use the same Bots across Projects. A new Owner starts
+in direct chat with Dex. Projects are optional. The scope below describes
+the current product.
+
 ## Scope
 
 - Run the server in the foreground or as a per-user macOS or Linux service.
