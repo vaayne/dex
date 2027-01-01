@@ -85,6 +85,11 @@ func conversionPreview(ctx context.Context, q *sqlc.Queries, id string) (Convers
 	if err != nil {
 		return ConversionPreview{}, err
 	}
+	return digestConversion(p, source, bindings)
+}
+
+func digestConversion(p ConversionPreview, source sqlc.Bot, bindings []string) (ConversionPreview, error) {
+	p.Digest = ""
 	data, err := json.Marshal([]any{p, source, bindings})
 	if err != nil {
 		return ConversionPreview{}, err

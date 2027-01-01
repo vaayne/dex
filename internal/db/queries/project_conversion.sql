@@ -98,7 +98,7 @@ AND NOT EXISTS (SELECT 1 FROM session_storage b JOIN sessions s ON s.id = b.sess
         OR (s.execution_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM conversation_profiles e WHERE e.conversation_id = s.execution_id AND e.storage_key = @source AND e.project_id = b.project_id))));
 
 -- name: FinishConversion :exec
-UPDATE project_conversions SET phase = 'releasing', current_preview = @preview, project_name = @name
+UPDATE project_conversions SET phase = 'releasing', instructions_owned = 1, workdir_result = 'converted', current_preview = @preview, project_name = @name
 WHERE request_id = @request;
 
 -- name: SessionStorage :one
@@ -286,3 +286,39 @@ SELECT EXISTS (
 SELECT EXISTS (
     SELECT 1 FROM tasks WHERE assignee_bot_id = @source OR owner_bot_id = @source
 );
+
+-- name: ProjectOwnsInstructions :one
+SELECT EXISTS(SELECT 1 FROM project_conversions c
+ JOIN project_storage r ON r.project_id=c.project_id AND r.storage_key=c.source_id
+ WHERE c.project_id=@project AND c.source_id=@source AND c.instructions_owned=1);
+
+-- name: PinConvertedLocations :exec
+UPDATE sessions SET runner_id='local'
+WHERE project_id=@project AND runner_id='' AND (cwd<>'' OR execution_id IS NOT NULL
+ OR EXISTS (SELECT 1 FROM cli_bindings c WHERE c.session_id=sessions.id));
+
+-- name: UncheckedConversions :many
+SELECT * FROM project_conversions WHERE phase='complete' AND instructions_owned IS NULL;
+
+-- name: RecordConversionDefaults :exec
+UPDATE project_conversions SET instructions_owned=@owned, workdir_result=@result
+WHERE request_id=@request;
+
+-- name: RestoreConversionDefaults :exec
+UPDATE projects SET instructions=@instructions, workdir=@workdir WHERE id=@project;
+
+-- name: OriginalMainBinding :one
+-- Reconstruct only the identity fields changed by TransferProjectMain.
+-- The original digest must authenticate the rest before using this candidate.
+SELECT CAST(json_array('session',s.id,r.storage_key,'main',NULL,s.parent_id,s.forked_from,
+ s.runner_id,s.cwd,s.model_provider,s.model_id,s.thinking_level) AS TEXT)
+FROM sessions s JOIN session_storage r ON r.session_id=s.id WHERE s.id=?;
+
+-- name: VerifiedConversionProject :one
+SELECT p.* FROM projects p
+JOIN project_storage r ON r.project_id=p.id
+JOIN main_sessions m ON m.id=p.main_session_id AND m.project_id=p.id
+JOIN session_storage b ON b.session_id=m.id AND b.project_id=p.id AND b.storage_key=r.storage_key
+JOIN execution_profiles e ON e.id=r.storage_key
+WHERE p.id=@project AND r.storage_key=@source AND p.creation_hash=@hash
+AND NOT EXISTS (SELECT 1 FROM bots WHERE id=r.storage_key);
