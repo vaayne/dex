@@ -230,3 +230,43 @@ test("iOS distribution limits signing to main and keeps manual TestFlight upload
   expect(job["runs-on"]).toBe("macos-26");
   expect(job.steps.find((step) => step.env?.TESTFLIGHT).env.TESTFLIGHT).toBe("${{ github.event_name == 'push' || inputs.testflight }}");
 });
+
+test("TestFlight checks each signed bundle and each architecture before upload", async () => {
+  const { mkdtempSync, rmSync, mkdirSync, writeFileSync } = await import("node:fs");
+  const dir = mkdtempSync("/tmp/dex-ipa-");
+  const app = dir + "/Dex.app";
+  try {
+    for (const name of ["NSGoShare", "Widgets"]) {
+      mkdirSync(app + "/PlugIns/" + name + ".appex", { recursive: true });
+    }
+    const command = (name, body) => writeFileSync(dir + "/" + name, "#!/bin/bash\n" + body, { mode: 0o755 });
+    command("plutil", `case "$2" in
+      CFBundleExecutable) echo Binary ;;
+      MinimumOSVersion) [[ "$6" == *Widgets* ]] && echo 15 || echo 17.0 ;;
+      *) exit 1 ;;
+    esac`);
+    command("xcrun", `case "$1" in
+      lipo) echo arm64 arm64e ;;
+      vtool)
+        if [[ "$*" == *Widgets* ]]; then echo "minos 15.0"
+        elif [[ "$*" == *NSGoShare* && "$3" == arm64e ]]; then echo "minos $SHARE"
+        else echo "minos 17.0.0"; fi ;;
+      *) exit 1 ;;
+    esac`);
+    command("codesign", '[[ "$*" != *"$INVALID"* ]]');
+    const verify = (SHARE = "17", INVALID = "none") => Bun.spawnSync({
+      cmd: ["bun", ".mise/scripts/verify-ios.ts", app],
+      env: { ...process.env, PATH: dir + ":" + process.env.PATH, SHARE, INVALID },
+    });
+    expect(verify().exitCode).toBe(0);
+    expect(verify("17.1").stderr.toString()).toContain("NSGoShare.appex");
+    expect(verify("17.1").exitCode).not.toBe(0);
+    expect(verify("unknown").exitCode).not.toBe(0);
+    expect(verify("17", "Widgets.appex").exitCode).not.toBe(0);
+    expect(verify("17", "--deep").exitCode).not.toBe(0);
+    rmSync(app + "/PlugIns/NSGoShare.appex", { recursive: true });
+    expect(verify().exitCode).not.toBe(0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

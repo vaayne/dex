@@ -57,13 +57,13 @@ unset DEX_APP_B64 DEX_SHARE_B64 DEX_WIDGETS_B64
 version=$(<VERSION)
 build=$(date -u +%s)
 cd apps/native
-go tool nsgo build -target ios -channel store -version "${version%%-*}" -build-number "$build" \
+../../.mise/scripts/nsgo-ios build -target ios -channel store -version "${version%%-*}" -build-number "$build" \
   -sign "$identity" -profile "$work/APP.mobileprovision" -share-profile "$work/SHARE.mobileprovision" \
   -widgets-profile "$work/WIDGETS.mobileprovision" -open=false -output "$work/ios"
 ipa=("$work"/ios/releases/*.ipa)
 [[ ${#ipa[@]} == 1 && -f ${ipa[0]} ]]
 ditto -x -k "${ipa[0]}" "$work/check"
-codesign --verify --deep --strict "$work/check/Payload/Dex.app"
+bun ../../.mise/scripts/verify-ios.ts "$work/check/Payload/Dex.app"
 go tool nsgo publish ios -dry-run "${ipa[0]}"
 if [[ $TESTFLIGHT == true ]]; then
   go tool nsgo publish ios "${ipa[0]}"
