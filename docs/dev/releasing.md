@@ -176,13 +176,14 @@ Never increment `R` or trigger a duplicate release before inspecting existing ta
    upgrade steps. The section must contain release text. Headings and HTML
    comments alone are insufficient.
 2. Open **Actions > Release Stable > Run workflow** and select `main`.
-   [Release Stable](../../.github/workflows/release-stable.yml) uses the Mac mini by default. Clear the Mac mini option to use GitHub-hosted macOS for the new Release run.
+   [Release Stable](../../.github/workflows/release-stable.yml) uses the Mac mini for the server smoke test by default. Clear the Mac mini option to run that test on GitHub-hosted macOS. Signing always runs on GitHub-hosted macOS.
    Keep the manual [Release](../../.github/workflows/release.yml) workflow for
    maintenance, candidates, and recovery. Finish any manual release before
    starting Release Stable.
 3. Open the run summary for the preparation PR, the fixed release commit, and
    the Release run. Wait for verification of the public tag, Linux and macOS
    archives, Android and Mac apps, checksums, and update feeds.
+4. Check [Apple distribution](#apple-distribution) separately. Release Stable does not wait for TestFlight.
 
 Release Stable pins the selected `main` commit. It uses the UTC date when it
 reserves `vYY.MDD.R` and keeps that date across retries. The first public
@@ -296,7 +297,15 @@ the evidence and publication conditions offline.
 
 ### Apple distribution
 
-[TestFlight](../../.github/workflows/apple-release.yml) runs when `VERSION` changes on `main`. It signs the iOS app and both extensions, checks the IPA and uploads it to TestFlight. A manual run on `main` only checks the IPA unless you select **Upload to TestFlight after signing**. Neither mode selects testers or submits the app for App Review.
+#### Verify a release
+
+- **Mac app**. Check the [Release](../../.github/workflows/release.yml) run. Verify that the notarized disk image and its checksum appear on the release. For a stable version, check that the XML and YAML update feeds point to that image. Test an upgrade from the previous stable version. Check that the app opens and can read saved credentials.
+- **Mac server and agent**. Wait for all four Darwin archives in `checksums.txt`. The smoke test runs the signed ARM64 binaries. If a Mac job fails after Linux publication, follow [Mac recovery](#mac-runners).
+- **iOS**. A change to `VERSION` on `main` starts [TestFlight](../../.github/workflows/apple-release.yml). The workflow signs the app and both extensions, checks the IPA and uploads it. In App Store Connect, check the version, build number and processing status before you assign testers. App Review and public release require separate actions.
+
+To check an iOS build without uploading it, run **Actions > TestFlight > Run workflow** on `main`. Select **Upload to TestFlight after signing** only when you want a new beta build. Check for an existing upload before you retry a failed run.
+
+#### Configure signing
 
 All release signing jobs use temporary keychains on GitHub-hosted macOS. For each environment, set `ASC_PRIVATE_KEY` to the PEM text of a Developer team key. Set `ASC_KEY_ID` and `ASC_ISSUER_ID` for that key. Store the PKCS#12 password in `DEX_P12_PASSWORD`.
 
