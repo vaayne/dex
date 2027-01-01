@@ -61,7 +61,10 @@ func Probe(ctx context.Context, c Config) (Health, error) {
 	var h Health
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	req, err := Request(ctx, c, http.MethodGet, "/api/health")
+	// Probe without authentication first so status checks never open control.sqlite
+	// while the server is stopped or running an offline storage upgrade.
+	//nolint:gosec // G704: user-selected local service address, with no redirects.
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.URL()+"/api/health", nil)
 	if err != nil {
 		return h, err
 	}
@@ -69,6 +72,19 @@ func Probe(ctx context.Context, c Config) (Health, error) {
 	resp, err := LoopbackClient.Do(req)
 	if err != nil {
 		return h, err
+	}
+	if resp.StatusCode == http.StatusUnauthorized && c.RequiresToken() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+		_ = resp.Body.Close()
+		req, err = Request(ctx, c, http.MethodGet, "/api/health")
+		if err != nil {
+			return h, err
+		}
+		//nolint:gosec // G704: user-selected local service address, with no redirects.
+		resp, err = LoopbackClient.Do(req)
+		if err != nil {
+			return h, err
+		}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {

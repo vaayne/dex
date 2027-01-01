@@ -10,6 +10,10 @@ two-digit day, and `R` starts at `1` on each UTC release date; historical
 
 ## [Unreleased]
 
+### Fixed
+
+- Keep `dex service status`, readiness probes and `dex token` from creating empty SQLite sidecar files while Dex is stopped or upgrading storage, and check `control.sqlite` sidecars right after snapshotting it.
+
 ## [v27.101.2] - 2027-01-01
 
 ### Changed

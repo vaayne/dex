@@ -20,10 +20,40 @@ func StoredToken(ctx context.Context, dataDir string) (string, error) {
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	}
+	return storedTokenAfterSidecarCheck(ctx, path, hasSidecar(path))
+}
+
+func storedTokenAfterSidecarCheck(ctx context.Context, path string, hadSidecar bool) (string, error) {
 	// Read-only and without migrations, so the CLI can read while a server of another version
-	// runs. The URI is escaped, because SQLite reads "?" and "#" in a path as URI syntax. Not
-	// immutable: the server writes the file at the same time.
-	u := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro&_pragma=busy_timeout(5000)"}
+	// runs. The URI is escaped, because SQLite reads "?" and "#" in a path as URI syntax.
+	// Use immutable=1 when no SQLite sidecar exists so closing the reader does not leave empty
+	// -wal/-shm files on a cleanly closed WAL database (for example during offline upgrades).
+	if !hadSidecar {
+		token, err := readStoredToken(ctx, path, true)
+		// Even a nonempty token can be stale if a writer committed to the WAL.
+		// Rechecking catches visible sidecars but cannot guarantee the main file stayed unchanged.
+		if !hasSidecar(path) {
+			return token, err
+		}
+	}
+	return readStoredToken(ctx, path, false)
+}
+
+func hasSidecar(path string) bool {
+	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
+		if _, err := os.Lstat(path + suffix); !errors.Is(err, os.ErrNotExist) {
+			return true
+		}
+	}
+	return false
+}
+
+func readStoredToken(ctx context.Context, path string, immutable bool) (string, error) {
+	query := "mode=ro&_pragma=busy_timeout(5000)"
+	if immutable {
+		query = "mode=ro&immutable=1"
+	}
+	u := url.URL{Scheme: "file", Path: path, RawQuery: query}
 	conn, err := sql.Open("sqlite", u.String())
 	if err != nil {
 		return "", fmt.Errorf("open %s: %w", path, err)

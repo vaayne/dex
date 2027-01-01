@@ -311,6 +311,9 @@ func prepareUpgrade(ctx context.Context, root, backup string, bots []string, uni
 	if err := snapshot(ctx, control, saved); err != nil {
 		return err
 	}
+	if err := checkSidecars(control); err != nil {
+		return err
+	}
 	for _, bot := range bots {
 		rel := filepath.Join("agents", bot, stateFile)
 		dst := filepath.Join(backup, rel)
