@@ -20,6 +20,7 @@ import {
   scheduleHoverPrefetch,
 } from "../lib/prefetch";
 import { cn } from "../lib/utils";
+import { sidebarCurrent, sidebarRow, sidebarRowLead } from "../lib/sidebar-styles";
 import { useShortcutHints } from "../lib/shortcut-hints";
 import { BotAvatar, usePrefersReducedMotion } from "./bot-avatar";
 import { BotCreateDialog } from "./bot-create-dialog";
@@ -28,23 +29,13 @@ import { SidebarResizer } from "./sidebar-resizer";
 import { ShortcutBadge } from "./shortcut-badge";
 import { buttonVariants } from "./ui/button";
 import { fieldClass } from "./ui/input";
-import { WorkspaceSwitcher } from "./workspace-settings";
+import { getWorkspaceInfo, WorkspaceSwitcher } from "./workspace-settings";
 
-const current =
-  "relative aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-semibold aria-[current=page]:text-sidebar-accent-foreground aria-[current=page]:ring-1 aria-[current=page]:ring-primary/15 aria-[current=page]:focus-visible:ring-2 aria-[current=page]:focus-visible:ring-ring";
-
-const currentExpanded = cn(
-  current,
-  'aria-[current=page]:before:content-[""] aria-[current=page]:before:absolute aria-[current=page]:before:left-0 aria-[current=page]:before:top-2 aria-[current=page]:before:bottom-2 aria-[current=page]:before:w-1 aria-[current=page]:before:rounded-full aria-[current=page]:before:bg-primary',
-);
-
-const row =
-  "h-9 min-w-0 justify-start gap-2.5 rounded-dex-field border-0 px-2 text-dex-detail dex-touch:text-dex-body font-medium text-muted-foreground hover:bg-accent/60 hover:text-foreground";
+const current = sidebarCurrent;
+const row = sidebarRow;
 
 const statusLabel = { needs: "Needs attention", working: "Working" } as const;
 
-/** First column: every sidebar row leads with a 28px slot so icons, logos, and Bloub avatars center alike. */
-export const sidebarRowLead = "flex w-7 shrink-0 items-center justify-center";
 export const sidebarWidth = { min: 180, max: 380, default: 260 } as const;
 
 type SidebarResize = {
@@ -80,6 +71,21 @@ export function Sidebar({
   const scrollRef = useRef<HTMLDivElement>(null);
   const scrolled = useScrollFade(scrollRef);
   const showHints = useShortcutHints() && Boolean(resize);
+  const workspace = getWorkspaceInfo();
+  const brandTitle = workspace?.label ?? "Dex";
+  const brandSubtitle = workspace?.subtitle ?? window.location.host;
+
+  const brandInner = (
+    <>
+      <img src="/assets/dex-avatar.png" alt="" className="size-12 shrink-0 rounded-full object-cover" />
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="truncate text-dex-title font-semibold leading-tight text-foreground">
+          {brandTitle}
+        </span>
+        <span className="truncate text-xs leading-tight text-muted-foreground">{brandSubtitle}</span>
+      </span>
+    </>
+  );
 
   const searchControl = (
     <button
@@ -122,6 +128,11 @@ export function Sidebar({
         {lead}
         {showHints ? <ShortcutBadge keys="⌘B" /> : null}
       </div>
+      <div className="shrink-0 px-2 pb-2">
+        <div className="dex-sidebar-brand flex min-w-0 items-center gap-3 rounded-dex-group px-2 py-1.5">
+          {brandInner}
+        </div>
+      </div>
       <div className="dex-sidebar-search shrink-0 px-2 pb-2">{searchControl}</div>
       <WorkspaceNav
         area={area}
@@ -131,7 +142,7 @@ export function Sidebar({
         onNavigate={onNavigate}
       />
       <div className="dex-scroll-fade-host relative flex min-h-0 flex-1 flex-col">
-        <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2 pb-3">
+        <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-3">
           <ProjectNav onNavigate={onNavigate} />
           <nav aria-label="Bots" className="flex flex-col gap-0.5">
             <div className="mt-2 flex items-center justify-between px-2 pt-1 pb-2">
@@ -220,7 +231,7 @@ export const workspaceNavItems = [
   },
 ] as const;
 
-/** Board and Integrations sit at the top of the sidebar as global destinations above Bots. */
+/** Board and the shared Workspace destinations sit above Projects and Bots. */
 function WorkspaceNav({
   area,
   attentionCount,
@@ -238,12 +249,7 @@ function WorkspaceNav({
     ? `Board, ${attentionCount} ${attentionCount === 1 ? "item needs" : "items need"} attention`
     : "Board";
 
-  const link = cn(
-    buttonVariants({ variant: "ghost", size: "sm" }),
-    row,
-    currentExpanded,
-    "dex-touch-row w-full",
-  );
+  const link = cn(buttonVariants({ variant: "ghost", size: "sm" }), row, current, "dex-touch-row w-full");
 
   return (
     <nav aria-label="Workspace" className="flex shrink-0 flex-col gap-1 px-2 pb-2">
@@ -312,12 +318,7 @@ function Footer({
   const { errors } = useNavigation();
   const label = `${errors} ${errors === 1 ? "provider needs" : "providers need"} attention`;
 
-  const link = cn(
-    buttonVariants({ variant: "ghost", size: "sm" }),
-    row,
-    currentExpanded,
-    "dex-touch-row w-full",
-  );
+  const link = cn(buttonVariants({ variant: "ghost", size: "sm" }), row, current, "dex-touch-row w-full");
 
   return (
     <nav aria-label="Settings" className="flex shrink-0 flex-col gap-1 border-t border-border p-2">
@@ -378,7 +379,12 @@ function BotGroup({
   const onPointerDown = () => prefetchBot(botId);
 
   return (
-    <div className="group/bot relative flex min-w-0 items-center">
+    <div
+      className={cn(
+        "@container/bot group/bot flex min-w-0 items-center rounded-dex-group transition-colors",
+        open ? "bg-sidebar-accent ring-1 ring-primary/15" : "hover:bg-accent/60",
+      )}
+    >
       <Link
         to="/b/$botId"
         params={{ botId }}
@@ -390,8 +396,7 @@ function BotGroup({
         onPointerLeave={onPointerLeave}
         onPointerDown={onPointerDown}
         className={cn(
-          "dex-nav-row dex-touch-row flex h-10 min-w-0 flex-1 items-center gap-2.5 rounded-dex-field px-2 text-dex-detail dex-touch:text-dex-body transition-colors outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring",
-          currentExpanded,
+          "dex-nav-row dex-touch-row flex h-10 min-w-0 flex-1 items-center gap-2.5 rounded-dex-group px-2 text-dex-detail dex-touch:text-dex-body outline-none focus-visible:ring-2 focus-visible:ring-ring",
           open ? "font-semibold text-foreground" : "font-medium text-muted-foreground hover:text-foreground",
         )}
       >
@@ -408,9 +413,9 @@ function BotGroup({
         {shortcut ? (
           <ShortcutBadge keys={shortcut} className="ml-auto" />
         ) : status === "needs" ? (
-          <span className="flex shrink-0 items-center gap-1.5 text-xs font-medium text-orange">
+          <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-orange">
             <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange-solid" />
-            <span>Needs you</span>
+            <span className="@max-[15rem]/bot:hidden">Needs you</span>
           </span>
         ) : status === "working" && !animatedWorkingAvatar ? (
           <span
@@ -427,7 +432,7 @@ function BotGroup({
         title={dirty ? `Bot settings (${bot.name} · Unsaved draft)` : `Bot settings (${bot.name})`}
         onClick={onNavigate}
         className={cn(
-          "relative flex size-7 shrink-0 items-center justify-center rounded-dex-row text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring pointer-fine:absolute pointer-fine:top-1/2 pointer-fine:right-1 pointer-fine:-translate-y-1/2 pointer-fine:bg-sidebar/95 pointer-fine:backdrop-blur-xs pointer-coarse:size-10",
+          "relative mr-1 flex size-7 shrink-0 items-center justify-center rounded-dex-row text-muted-foreground transition-colors hover:bg-accent focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:mr-2 pointer-coarse:size-11",
           !dirty &&
             "pointer-fine:opacity-0 group-hover/bot:opacity-100 group-has-[:focus-visible]/bot:opacity-100",
         )}
