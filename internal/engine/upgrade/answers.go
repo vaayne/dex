@@ -14,58 +14,74 @@ import (
 	"github.com/vaayne/dex/harness/durable"
 )
 
-// Successful settlement replaces pi.live with an empty base. Read the timeline
-// backwards so every input sees both its next assistant and the final assistant
-// of that generation, including inputs admitted between model calls.
-func validateAnswers(ctx context.Context, c *sql.DB) error {
+// A missing admission receipt can hide a settled native input. Only replay
+// settlement checks for answers that business recovery still needs. Include
+// the whole generation: even settled siblings can determine the reply route.
+func (m translation) validateAnswers(ctx context.Context, c *sql.DB) error {
 	rows, err := c.QueryContext(ctx, `
- select e.conversation_id,e.commit_seq,e.id,coalesce(e.record->>'byTaskId',0),0,0,0
- from old.exec_entries e where e.record->>'kind'='pi.assistant'
- union all
- select e.conversation_id,e.commit_seq,e.id,coalesce(a.record->>'byTaskId',0),coalesce(a.id,0),r.id,
+ with pending as materialized (
+ select distinct s.conversation_id,r.id answer,coalesce(t.record->>'$.input.assistant',r.id) assistant,
+ coalesce(t.record->>'owner',r.record->>'byTaskId',0) generation,
+ r.record->>'byTaskId' is not null and not exists(
+   select 1 from old.exec_tasks g where g.id=coalesce(t.record->>'owner',r.record->>'byTaskId')
+   and g.conversation_id=s.conversation_id and g.id<coalesce(t.record->>'$.input.assistant',r.id)
+   and g.kind='pi.generation' and g.status='terminal' and g.record->>'$.state.outcome.status'='completed') invalid_generation,
  (r.id in (select record->>'$.input.assistant' from old.exec_tasks
-           where kind='pi.tool' and record->>'$.input.kind'='model')) is true
- from old.exec_submissions s join old.exec_entries e on e.id=s.record->>'entry'
+           where kind='pi.tool' and record->>'$.input.kind'='model')) is true dispatched
+ from submissions u join sessions x on x.id=u.session_id
+ join old.exec_submissions s on s.conversation_id=x.execution_id-? and s.request_id=u.id
  join old.exec_entries r on r.id=s.record->>'answer'
  left join old.exec_tasks t on r.record->>'kind'='pi.tool-result' and t.id=r.record->>'byTaskId'
- left join old.exec_entries a on a.id=case when r.record->>'kind'='pi.assistant' then r.id else t.record->>'$.input.assistant' end
- and a.conversation_id=e.conversation_id and a.record->>'kind'='pi.assistant'
- where s.status='done' and s.record->>'type'='input'
- order by 1,2 desc,3 desc`)
+ where x.bot_id=? and u.status='pending' and s.status='done' and s.record->>'type'='input')
+ select e.conversation_id,e.commit_seq,e.id,
+ case when e.record->>'kind'='pi.assistant' and (e.record->>'byTaskId' in (select generation from pending)
+ or e.id in (select answer from pending)) then coalesce(e.record->>'byTaskId',0) else -1 end,0,0,0,0
+ from old.exec_entries e where e.conversation_id in (select conversation_id from pending)
+ and e.record->>'kind' in ('pi.assistant','pi.reset','dex.reset')
+ union all
+ select e.conversation_id,e.commit_seq,e.id,coalesce(p.generation,-1),coalesce(p.assistant,0),
+ s.record->>'answer',coalesce(p.dispatched,0),coalesce(p.invalid_generation,0)
+ from old.exec_submissions s join old.exec_entries e on e.id=s.record->>'entry'
+ left join pending p on p.answer=s.record->>'answer'
+ where s.conversation_id in (select conversation_id from pending) and s.status='done' and s.record->>'type'='input'
+ order by 1,3 desc`, m.offset, m.bot)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
-	var conversation, generation, last, shared int64
+	var conversation, generation, last, lastSeq, shared int64
+	var next, limit int64
 	seen := map[int64]bool{}
 	tools := map[int64]int64{}
 	for rows.Next() {
 		var conv, seq, id, gen, assistant, answer int64
-		var dispatched bool
-		if err = rows.Scan(&conv, &seq, &id, &gen, &assistant, &answer, &dispatched); err != nil {
+		var dispatched, invalidGeneration bool
+		if err = rows.Scan(&conv, &seq, &id, &gen, &assistant, &answer, &dispatched, &invalidGeneration); err != nil {
 			return err
 		}
 		if conv != conversation {
-			conversation, generation, last = conv, 0, 0
+			conversation, generation, next = conv, -1, math.MaxInt64
 		}
+		// Recovery scans by entry ID. A tool answer must precede the next
+		// reset, input or assistant after its dispatch.
+		boundary := next
+		next = id
 		if answer == 0 {
-			if gen != generation {
-				if gen != 0 && seen[gen] {
+			if gen != generation || gen == 0 {
+				if gen > 0 && seen[gen] {
 					return fmt.Errorf("interleaved generation %d", gen)
 				}
 				seen[gen] = true
-				generation, last, shared = gen, id, 0
+				generation, last, lastSeq, limit, shared = gen, id, seq, boundary, 0
 			}
 			continue
 		}
-		if assistant == 0 || gen != generation || gen != 0 && assistant != last {
+		// Unrelated assistants and resets delimit the run without replaying it.
+		if generation == -1 && gen == -1 {
+			continue
+		}
+		if invalidGeneration || gen != generation || assistant != last || seq > lastSeq || answer >= limit {
 			return fmt.Errorf("answer %d outside generation for input %d", answer, id)
-		}
-		if gen == 0 {
-			if assistant != answer {
-				return fmt.Errorf("invalid tool answer %d", answer)
-			}
-			continue
 		}
 		// Settlement assigns one answer to every input, including later additions.
 		if shared != 0 && shared != answer {
@@ -94,16 +110,8 @@ func validateToolAnswers(ctx context.Context, c *sql.DB, answers map[int64]int64
 	rows, err := c.QueryContext(ctx, `
  select a.id,a.record,t.id,t.record->>'$.input.callId',r.id,r.record->>'$.model[0].toolName',
  json_type(t.record,'$.state.outcome.result.control.terminate') is 'true',
- g.id<a.id and g.kind='pi.generation' and g.status='terminal' and g.record->>'$.state.outcome.status'='completed'
- and g.conversation_id=a.conversation_id and t.conversation_id=a.conversation_id
- and t.record->>'owner'=g.id and t.record->>'$.input.kind'='model'
- and t.status='terminal' and t.record->>'$.state.outcome.status'='completed'
- and t.record->>'$.state.outcome.result.kind'='model'
- and r.conversation_id=a.conversation_id and r.record->>'kind'='pi.tool-result'
- and json_array_length(r.record,'$.model')=1 and r.record->>'byTaskId'=t.id and r.record->>'$.model[0].role'='toolResult'
- and r.record->>'$.model[0].toolCallId'=t.record->>'$.input.callId'
+ t.status='terminal' and t.record->>'$.state.outcome.status'='completed'
  from old.exec_tasks t join old.exec_entries a on a.id=t.record->>'$.input.assistant'
- left join old.exec_tasks g on g.id=a.record->>'byTaskId'
  left join old.exec_entries r on r.id=t.record->>'$.state.outcome.result.entryId'
  where t.kind='pi.tool' and t.record->>'$.input.assistant' in (select value from json_each(?))
  order by a.id,t.id`, string(raw))

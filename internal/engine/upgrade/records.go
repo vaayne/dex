@@ -105,6 +105,16 @@ var splitTables = []struct {
 }
 
 func (s splitStore) copyRecords(ctx context.Context, c *sql.DB) error {
+	// PiG v1 had only model calls. A completing task retained its original
+	// result through settlement. Fill absent tags on the private work copy
+	// before checking dispatches and links, without replacing explicit values.
+	if _, err := c.ExecContext(ctx, `update old.exec_tasks set record=case
+ when status in ('completing','terminal') and json_type(record,'$.state.outcome.result')='object'
+ then json_insert(record,'$.input.kind','model','$.state.outcome.result.kind','model')
+ else json_insert(record,'$.input.kind','model') end
+ where kind='pi.tool' and record->>'version'=1`); err != nil {
+		return err
+	}
 	m := translation{s, map[int64]string{}}
 	rows, err := c.QueryContext(ctx, "select id,record_type from old.exec_record_ids")
 	if err != nil {
@@ -235,13 +245,30 @@ func (m translation) validate(ctx context.Context, c *sql.DB) error {
 		`entries e where e.record->>'kind' in ('dex.user','dex.task_result','dex.session_result','dex.wake','dex.task_wake')
  and not exists(select 1 from old.exec_submissions u where u.conversation_id=e.conversation_id
  and u.request_id=e.record->>'$.data.requestId' and u.record->>'entry'=e.id)`,
+		`tasks g where g.kind='pi.generation' and g.record->>'$.state.outcome.result.entryId' is not null
+ and not exists(select 1 from old.exec_entries a where a.id=g.record->>'$.state.outcome.result.entryId'
+ and a.conversation_id=g.conversation_id and a.record->>'kind'='pi.assistant' and a.record->>'byTaskId'=g.id)`,
+		`entries r where r.record->>'kind'='pi.tool-result' and not exists(
+ select 1 from old.exec_tasks t where t.id=r.record->>'byTaskId' and t.kind='pi.tool'
+ and t.record->>'$.input.kind'='model' and t.record->>'$.state.outcome.result.entryId'=r.id)`,
 		`tasks t where t.record->>'id' is not t.id or t.conversation_id<1 or (t.kind='pi.tool' and (
  json_type(t.record,'$.memos."dex.legacyTaskId"') is not null or
  coalesce(json_type(t.record,'$.memos'),'object')<>'object' or
- case when t.record->>'$.input.kind'='nested' then json_type(t.record,'$.input.call') is not 'object'
+ case when t.record->>'$.input.kind'='nested' then t.record->>'version'=1 or json_type(t.record,'$.input.call') is not 'object'
  else not exists(
- select 1 from old.exec_entries e,json_each(e.record,'$.model') m,json_each(m.value,'$.content') b
+ select 1 from old.exec_entries e
+ join old.exec_tasks g on g.id=t.record->>'owner' and g.kind='pi.generation' and g.conversation_id=t.conversation_id
+ left join old.exec_entries r on r.id=t.record->>'$.state.outcome.result.entryId',
+ json_each(e.record,'$.model') m,json_each(m.value,'$.content') b
  where e.id=t.record->>'$.input.assistant' and e.conversation_id=t.conversation_id
+ and t.record->>'$.input.kind'='model' and (e.record->>'byTaskId'=g.id
+ or (e.record->>'byTaskId' is null and t.record->>'$.state.outcome.result' is null))
+ and (t.record->>'$.state.outcome.result' is null or (
+ t.record->>'$.state.outcome.result.kind'='model' and r.conversation_id=t.conversation_id
+ and r.record->>'kind'='pi.tool-result' and r.record->>'byTaskId'=t.id
+ and json_array_length(r.record,'$.model')=1 and r.record->>'$.model[0].role'='toolResult'
+ and r.record->>'$.model[0].toolCallId'=t.record->>'$.input.callId'
+ and r.record->>'$.model[0].toolName'=b.value->>'name' and length(b.value->>'name')>0))
  and e.record->>'kind'='pi.assistant' and m.value->>'role'='assistant'
  and b.type='object' and b.value->>'type'='toolCall' and b.value->>'id'=t.record->>'$.input.callId'
  and json_type(t.record,'$.input.callId')='text' and length(t.record->>'$.input.callId')>0)
@@ -275,7 +302,7 @@ func (m translation) validate(ctx context.Context, c *sql.DB) error {
 			return err
 		}
 	}
-	return validateAnswers(ctx, c)
+	return m.validateAnswers(ctx, c)
 }
 
 const livePaths = `run.taskId:task run.inputs[]:submission run.first:entry run.afterRun.tasks[]:task
