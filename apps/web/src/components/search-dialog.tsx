@@ -1,3 +1,4 @@
+import { useProjectNavigation } from "../lib/project-navigation";
 import { useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -28,12 +29,13 @@ function OpenPalette({ onOpenChange, returnFocus }: Omit<SearchDialogProps, "ope
   const finalFocus = () => (navigated.current ? false : returnFocus());
   const [mobile] = useState(() => matchMedia("(width < 40rem)").matches);
   const navigate = useNavigate();
+  const resource = useProjectNavigation();
   const bots = useQuery(listBotsOptions()).data?.bots ?? [];
 
   function open(href: string) {
     navigated.current = true;
     onOpenChange(false);
-    void navigate({ href });
+    void navigate({ to: href, ...resource(href) });
   }
 
   const panel = (

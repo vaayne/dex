@@ -1,4 +1,4 @@
-import { ProjectTabs, ProjectSelect } from "../components/project-nav";
+import { ProjectSelect } from "../components/project-nav";
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { linkOptions, Link, useNavigate } from "@tanstack/react-router";
@@ -450,7 +450,6 @@ export function ArtifactsPage({
 
   return (
     <MainPane headerTitle="Artifacts">
-      <ProjectTabs project={project} bot={botFilter} />
       <div ref={listRef} className="flex h-full min-h-0">
         <aside
           aria-label="Artifacts"

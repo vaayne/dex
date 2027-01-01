@@ -145,6 +145,11 @@ function withPagePreload(
 const botSettings = botPage("/bot", BotPage);
 const bots = page("/bots", BotsPage);
 
+const projectSettings = page(
+  "/projects/$projectId/settings",
+  lazyRouteComponent(() => import("./routes/project-settings"), "ProjectSettingsPage"),
+);
+
 const skills = createRoute({
   getParentRoute: () => botPages,
   path: "/skills",
@@ -212,8 +217,12 @@ function AutomationsRoute() {
     <AutomationsPage
       botFilter={bot}
       project={project}
-      onProjectChange={(next) => void navigate({ search: { bot, project: next } })}
-      onBotFilterChange={(next) => void navigate({ search: { bot: next, project } })}
+      onProjectChange={(next) =>
+        void navigate({ state: true, replace: true, search: { bot, project: next } })
+      }
+      onBotFilterChange={(next) =>
+        void navigate({ state: true, replace: true, search: { bot: next, project } })
+      }
     />
   );
 }
@@ -242,6 +251,7 @@ function BoardRoute() {
         void navigate({
           search: (previous) => ({ ...previous, ...patch }),
           replace: true,
+          state: true,
         })
       }
     />
@@ -469,7 +479,9 @@ function ArtifactsRoute() {
     <ArtifactsPage
       artifactId={artifact}
       project={project}
-      onProjectChange={(next) => void navigate({ search: { bot, project: next } })}
+      onProjectChange={(next) =>
+        void navigate({ state: true, replace: true, search: { bot, project: next } })
+      }
       versionNumber={version}
       sessionId={sessionId}
       botFilter={bot}
@@ -477,12 +489,14 @@ function ArtifactsRoute() {
         void navigate({
           search: (prev) => ({ ...prev, artifact: id, version: undefined, session: undefined }),
           replace: true,
+          state: true,
         })
       }
       onSelectVersion={(nextVersion) =>
         void navigate({
           search: (prev) => ({ ...prev, version: nextVersion }),
           replace: true,
+          state: true,
         })
       }
       onBotFilterChange={(nextBot) =>
@@ -495,6 +509,7 @@ function ArtifactsRoute() {
             session: undefined,
           }),
           replace: true,
+          state: true,
         })
       }
     />
@@ -569,6 +584,7 @@ const router = createRouter({
     index,
     channelAccount,
     bots,
+    projectSettings,
     ...(supportsPhoneChats() ? [page("/projects", () => null)] : []),
     sessions,
     board,

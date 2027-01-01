@@ -1,4 +1,4 @@
-import { ProjectTabs } from "../components/project-nav";
+import { projectResources, useProjectNavigation } from "../lib/project-navigation";
 import { useCurrentCLI } from "../components/provider-quota";
 import { SessionStatusIcon } from "../components/session-status";
 import { BotAvatar } from "../components/bot-avatar";
@@ -15,7 +15,7 @@ import {
   useRef,
 } from "react";
 import { useIsMutating, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { ArrowDown, Check, GitBranch } from "lucide-react";
 import type {
   Attachment,
@@ -204,6 +204,9 @@ function Session({
 
   if (waitingSession !== nextWaiting) setWaitingSession(nextWaiting);
 
+  const projectId = confirmedSession?.projectId;
+  const resource = useProjectNavigation();
+  const href = useLocation({ select: (location) => location.href });
   const isAutomation = confirmedSession?.channel === "automation";
   const eventSession = readOnly || isEventSession(confirmedSession);
 
@@ -1205,7 +1208,6 @@ function Session({
       data-chat-width={chatWidth}
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-sidebar sm:bg-card dex-touch:bg-sidebar"
     >
-      {confirmedSession?.projectId ? <ProjectTabs project={confirmedSession.projectId} /> : null}
       <ThreadContext.Provider value={threads}>
         <div className="relative flex min-h-0 flex-1">
           <div ref={chatPane} className="flex min-w-0 flex-1 flex-col">
@@ -1296,7 +1298,28 @@ function Session({
                     </div>
                   ) : null}
                   {composer}
-                  {blank ? (
+                  {blank && projectId ? (
+                    <div className="mt-6 grid grid-cols-2 gap-3">
+                      <InsetCard>
+                        <Link
+                          to="/projects/$projectId/settings"
+                          params={{ projectId }}
+                          state={{ settingsFrom: href }}
+                          className={welcomeLinkClass}
+                        >
+                          <span className="font-medium">Project settings</span>
+                          <span className="text-muted-foreground">Channels</span>
+                        </Link>
+                      </InsetCard>
+                      {projectResources.map(({ to, label }) => (
+                        <InsetCard key={to}>
+                          <Link to={to} {...resource(to)} className={welcomeLinkClass}>
+                            <span className="font-medium">{label}</span>
+                          </Link>
+                        </InsetCard>
+                      ))}
+                    </div>
+                  ) : blank ? (
                     <>
                       <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <InsetCard className="hover:border-input transition-colors">

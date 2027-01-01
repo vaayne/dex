@@ -1,4 +1,4 @@
-import { ProjectTabs, ProjectSelect } from "../components/project-nav";
+import { ProjectSelect } from "../components/project-nav";
 import { playHaptic } from "../lib/native-host";
 import { useBotSettings, useBotId } from "../lib/bot-scope";
 import { useState } from "react";
@@ -182,7 +182,6 @@ function AutomationsSection({
 
   return (
     <>
-      <ProjectTabs project={project} bot={botFilter} />
       {onProjectChange ? (
         <div className="mb-3">
           <ProjectSelect filter value={project} onChange={onProjectChange} />

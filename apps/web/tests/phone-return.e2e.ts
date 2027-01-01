@@ -26,7 +26,7 @@ async function openPhone({ app, browser }: WebFixtures) {
   return { client, navigate, back };
 }
 
-test("Board tab restores the project for new tasks", async ({ app, browser, screen }) => {
+test("Global Board tab clears the previous project for new tasks", async ({ app, browser, screen }) => {
   const { client, navigate } = await openPhone({ app, browser });
 
   const { data: project } = await createProject({
@@ -52,8 +52,8 @@ test("Board tab restores the project for new tasks", async ({ app, browser, scre
     (await listTasks({ client, throwOnError: true })).data.tasks.find((t) => t.title === "Tab task");
 
   await expect.poll(async () => !!(await task())).toBe(true);
-  expect((await task())?.projectId).toBe(project.id);
-  await expect(browser).toHaveURL(board);
+  expect((await task())?.projectId).toBeFalsy();
+  await expect(browser).toHaveURL("/board");
   const { data: other } = await createProject({ client, body: { name: "Other board" }, throwOnError: true });
   await navigate("/board?project=" + other.id);
   await expect(screen.getByLabel("Filter by project")).toHaveValue(other.id);
@@ -133,7 +133,7 @@ test("landscape system Back returns to filtered Projects", async ({ app, browser
   const search = screen.getByLabel("Search projects");
   await search.fill("Turn");
   await browser.setViewport({ width: 844, height: 390 });
-  const row = 'nav[aria-label="Projects"] a:last-of-type';
+  const row = 'nav[aria-label="Projects"] > div:last-of-type a:first-of-type';
   await browser.locator(row).waitFor();
   await browser.evaluate((selector) => document.querySelector(selector)?.scrollIntoView(), row);
 
@@ -359,4 +359,51 @@ test("phone task shortcut from Chat does not inherit another Board project", asy
   await expect(browser).toHaveURL("/board/" + task.key);
   await back();
   await expect(browser).toHaveURL("/board");
+});
+
+test("phone project settings return through filtered resources and the project Board", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  const { client, navigate, back } = await openPhone({ app, browser });
+  const { data: a } = await createProject({ client, body: { name: "Snow" }, throwOnError: true });
+  const { data: b } = await createProject({ client, body: { name: "Sun" }, throwOnError: true });
+  await navigate("/projects");
+  await screen.getByRole("link", "Project settings for Snow").tap();
+  const settings = "/projects/" + a.id + "/settings";
+  await expect(browser).toHaveURL(settings);
+  const filter = screen.getByLabel("Filter by project");
+
+  async function checkResource(label: string) {
+    await screen.getByRole("link", label, { exact: true }).tap();
+    await expect(filter).toHaveValue(a.id);
+    await filter.selectOption({ value: b.id });
+    await expect(filter).toHaveValue(b.id);
+    await filter.selectOption({ value: "none" });
+    await expect(filter).toHaveValue("none");
+    await filter.selectOption({ value: "" });
+    await expect(browser).toHaveURL("/" + label.toLowerCase());
+    await browser.reload();
+    await expect(filter).toHaveValue("");
+    await back();
+    await expect(browser).toHaveURL(settings);
+  }
+
+  await checkResource("Automations");
+  await checkResource("Artifacts");
+
+  await back();
+  await expect(browser).toHaveURL("/projects");
+  await screen.getByRole("link", "Snow", { exact: true }).tap();
+  await screen.getByRole("button", { name: /^Board(?: |$)/ }).tap();
+  const expand = screen.getByRole("link", "Expand Board to full page");
+  await expand.tap();
+  await expect(filter).toHaveValue(a.id);
+  await back();
+  await expect(expand).toBeVisible();
+  await back();
+  await expect(expand).toBeHidden();
+  await navigate("/board");
+  await expect(filter).toHaveValue("");
 });

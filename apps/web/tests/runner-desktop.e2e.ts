@@ -418,14 +418,42 @@ test("native mobile fullscreen hides toolbar with unobstructed recall and no rec
 
     // Close desktop dismisses the overlay and posts a close message (no url/width/height).
     await view.getByRole("button", { name: "Close desktop", exact: true }).click();
-    await expect.poll(() => view.count()).toBe(0);
-    await expect
-      .poll(async () => {
-        const last = (await readTailRemoteMessages(page)).at(-1);
 
-        return Boolean(last && !last.url && !last.width && !last.height);
-      })
-      .toBe(true);
+    async function expectClosed() {
+      await expect.poll(() => view.count()).toBe(0);
+      await expect
+        .poll(async () => {
+          const last = (await readTailRemoteMessages(page)).at(-1);
+
+          return Boolean(last && !last.url && !last.width && !last.height);
+        })
+        .toBe(true);
+    }
+
+    await expectClosed();
+    const remote = page.getByRole("button", { name: "Remote desktop: Local", exact: true });
+    await expect.poll(() => remote.evaluate((el) => el === document.activeElement)).toBe(true);
+
+    async function switchToBoard(width: number) {
+      await page.setViewportSize({ width, height: 720 });
+      await remote.click();
+      await viewer.waitFor();
+      const board = view.getByRole("button", { name: "Open Board", exact: true });
+      const box = (await board.boundingBox())!;
+      expect(box.width).toBeGreaterThanOrEqual(44);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+      await board.click();
+      const drawer = page.getByRole("dialog", { name: "Board", exact: true });
+      await drawer.waitFor();
+      await expectClosed();
+      await drawer.getByRole("button", { name: "Close Board", exact: true }).click();
+      await expect
+        .poll(() => page.evaluate(() => document.activeElement?.getAttribute("aria-controls")))
+        .toBe("chat-session-rail");
+    }
+
+    await switchToBoard(390);
+    await switchToBoard(320);
   } finally {
     await chromiumBrowser.close();
   }

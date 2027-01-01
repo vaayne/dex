@@ -1,3 +1,4 @@
+import { chromium } from "playwright-core";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import { createClient } from "../src/api/generated/client";
@@ -152,4 +153,75 @@ test("Cherry and Dex track separate Tasks with one Coder", async ({ app, browser
 
   await approve(cherry);
   await approve(dex);
+});
+
+test("Project settings preserve one draft across breakpoints and isolate saves", async ({ app, browser }) => {
+  await app.open("/");
+  const baseURL = new URL(await browser.url()).origin;
+  const client = createClient({ baseUrl: baseURL });
+  const { data: a } = await createProject({ client, body: { name: "Aurora" }, throwOnError: true });
+  const { data: b } = await createProject({ client, body: { name: "Boreal" }, throwOnError: true });
+  const engine = await chromium.launch();
+
+  try {
+    const page = await engine.newPage({ baseURL, viewport: { width: 390, height: 844 }, hasTouch: true });
+    const patches: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() === "PATCH" && request.url().includes("/api/projects/"))
+        patches.push(new URL(request.url()).pathname);
+    });
+    const chat = "/b/coordinator/s/" + a.mainSessionId;
+    await page.goto(chat);
+    await page.getByRole("button", { name: /^Show sidebar/ }).click();
+    await page.getByRole("link", { name: "Project settings for Aurora" }).click();
+    const name = page.getByLabel("Project name", { exact: true });
+    const save = page.getByRole("button", { name: "Save changes", exact: true });
+    const runner = page.getByLabel("Default Runner");
+    const path = page.getByLabel("Working directory");
+    await name.fill("North");
+    await page.getByLabel("Project instructions").fill("Check the sky");
+    expect(await page.getByRole("button", { name: "Channels" }).isDisabled()).toBe(true);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const other = page.getByRole("link", { name: "Project settings for Boreal" });
+    const prompt = page.waitForEvent("dialog");
+    page.once("dialog", (dialog) => dialog.dismiss());
+    await other.click();
+    expect((await prompt).type()).toBe("confirm");
+    expect(await name.inputValue()).toBe("North");
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(new URL(page.url()).pathname).toBe("/projects/" + a.id + "/settings");
+    await runner.selectOption("local");
+    await save.click();
+    await page.getByText("Saved", { exact: true }).waitFor();
+    expect(patches).toEqual(["/api/projects/" + a.id]);
+    await page.reload();
+    await name.waitFor();
+    expect(await name.inputValue()).toBe("North");
+    expect(await runner.inputValue()).toBe("local");
+    expect(await page.getByLabel("Project instructions").inputValue()).toBe("Check the sky");
+    await path.fill("/missing-" + crypto.randomUUID());
+    await save.click();
+    await page.getByText("Could not save project").waitFor();
+    expect(await path.inputValue()).toMatch(/^\/missing-/);
+    await runner.selectOption("");
+    expect(await save.isDisabled()).toBe(true);
+    await path.fill("");
+    await save.click();
+    await page.getByText("Saved", { exact: true }).waitFor();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await other.click();
+    await page.getByRole("heading", { name: b.name, exact: true }).waitFor();
+    expect(await name.inputValue()).toBe(b.name);
+    await page.goBack();
+    await page.getByRole("heading", { name: "North", exact: true }).waitFor();
+    expect(await runner.inputValue()).toBe("");
+    await page.goto("/projects/missing/settings");
+    await page.getByRole("button", { name: "Try again" }).waitFor();
+    expect(await name.count()).toBe(0);
+    await page.goto("/projects/" + a.id + "/settings");
+    await page.getByRole("link", { name: "Back to project chat" }).click();
+    await page.waitForURL(chat);
+  } finally {
+    await engine.close();
+  }
 });

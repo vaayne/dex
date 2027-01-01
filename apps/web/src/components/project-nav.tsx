@@ -1,8 +1,7 @@
-import { ChannelPicker } from "./channel-destination";
 import { useState } from "react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Folder, Plus } from "lucide-react";
+import { Folder, Plus, Settings } from "lucide-react";
 import {
   createProjectMutation,
   listProjectsOptions,
@@ -11,7 +10,7 @@ import {
 import { boardAttentionOptions } from "../lib/board-attention";
 import { queryClient } from "../lib/queries";
 import { newId } from "../lib/utils";
-import { sidebarRowLead } from "../lib/sidebar-styles";
+import { sidebarRowLead, sidebarGear } from "../lib/sidebar-styles";
 import { usePhoneListScroll } from "./work-state";
 import { MainPane } from "./page";
 import { AdaptiveOverlay } from "./dialog";
@@ -23,12 +22,6 @@ export function projectRequestId() {
   const stamp = Date.now().toString(16).padStart(12, "0");
 
   return stamp.slice(0, 8) + "-" + stamp.slice(8) + "-7" + newId().slice(15);
-}
-
-declare module "@tanstack/history" {
-  interface HistoryState {
-    phoneProjectSession?: number;
-  }
 }
 
 export function projectRoute(id: number, phone = false) {
@@ -48,6 +41,7 @@ export function ProjectNav({
   phone?: boolean;
   active?: boolean;
 }) {
+  const href = useLocation({ select: (location) => location.href });
   const projects = useQuery(listProjectsOptions());
   const attention = useQuery(boardAttentionOptions());
 
@@ -76,7 +70,7 @@ export function ProjectNav({
           onChange={(event) => setSearch(event.target.value)}
         />
       ) : (
-        <div className="mt-2 flex items-center justify-between px-2 pt-1 pb-2">
+        <div className="dex-sidebar-group mt-2 flex items-center justify-between px-2 pt-1 pb-2">
           <h2 className="text-xs font-medium text-muted-foreground">Projects</h2>
           <button
             type="button"
@@ -96,41 +90,47 @@ export function ProjectNav({
         </p>
       ) : null}
       {rows?.map((p) => (
-        <Link
+        <div
           key={p.id}
-          {...projectRoute(p.mainSessionId, phone)}
-          onClick={onNavigate}
-          activeProps={{ className: "bg-accent text-accent-foreground" }}
-          className={
-            phone
-              ? "flex min-h-14 items-center gap-3 rounded-dex-row px-2 hover:bg-accent"
-              : "dex-touch-row flex h-9 min-w-0 w-full items-center gap-2.5 rounded-dex-group px-2 text-dex-detail dex-touch:text-dex-body font-medium transition-colors outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
-          }
+          className="group/nav flex min-w-0 items-center rounded-dex-group hover:bg-accent/60 has-[a[aria-current=page]]:bg-sidebar-accent"
         >
-          {phone ? (
-            <>
-              <Folder className="size-4 shrink-0" aria-hidden />
-              <span className="truncate">{p.name}</span>
-              {unread.has(p.mainSessionId) ? (
-                <span role="img" aria-label="Unread" className="ml-auto size-2 rounded-full bg-primary" />
-              ) : null}
-            </>
-          ) : (
-            <>
-              <span className={sidebarRowLead}>
+          <Link
+            {...projectRoute(p.mainSessionId, phone)}
+            onClick={onNavigate}
+            className={
+              phone
+                ? "flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-dex-row px-2"
+                : "dex-touch-row flex h-9 min-w-0 flex-1 items-center gap-2.5 rounded-dex-group px-2 text-dex-detail dex-touch:text-dex-body font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            }
+          >
+            <span className={sidebarRowLead}>
+              {p.icon ? (
+                <span aria-hidden className="truncate">
+                  {p.icon}
+                </span>
+              ) : (
                 <Folder className="size-4" aria-hidden />
-              </span>
-              <span className="min-w-0 flex-1 truncate" title={p.name}>
-                {p.name}
-              </span>
-              <span className="flex size-4 shrink-0 items-center justify-center">
-                {unread.has(p.mainSessionId) ? (
-                  <span role="img" aria-label="Unread" className="size-2 rounded-full bg-primary" />
-                ) : null}
-              </span>
-            </>
-          )}
-        </Link>
+              )}
+            </span>
+            <span className="min-w-0 flex-1 truncate" title={p.name}>
+              {p.name}
+            </span>
+            {unread.has(p.mainSessionId) ? (
+              <span role="img" aria-label="Unread" className="size-2 shrink-0 rounded-full bg-primary" />
+            ) : null}
+          </Link>
+          <Link
+            to="/projects/$projectId/settings"
+            params={{ projectId: p.id }}
+            state={{ settingsFrom: href }}
+            aria-label={`Project settings for ${p.name}`}
+            title={`Project settings (${p.name})`}
+            className={sidebarGear(phone)}
+            onClick={onNavigate}
+          >
+            <Settings className="size-3.5" aria-hidden />
+          </Link>
+        </div>
       ))}
       {projects.error ? <Failure error={projects.error} /> : null}
       {creating ? (
@@ -264,35 +264,5 @@ export function ProjectSelect({
         </option>
       ))}
     </Select>
-  );
-}
-
-export function ProjectTabs({ project, bot }: { project?: string; bot?: string }) {
-  const projects = useQuery({ ...listProjectsOptions(), enabled: !!project && project !== "none" });
-  const current = projects.data?.projects.find((p) => p.id === project);
-
-  if (!current) return null;
-  const search = { project, bot };
-
-  return (
-    <nav
-      aria-label="Project views"
-      className="flex items-center gap-3 overflow-x-auto px-3 py-2 text-sm text-muted-foreground"
-    >
-      <span className="truncate font-medium text-foreground">{current.name}</span>
-      <Link {...projectRoute(current.mainSessionId)} activeProps={{ className: "text-primary" }}>
-        Chat
-      </Link>
-      <Link to="/board" search={search} activeProps={{ className: "text-primary" }}>
-        Tasks
-      </Link>
-      <Link to="/automations" search={search} activeProps={{ className: "text-primary" }}>
-        Automations
-      </Link>
-      <Link to="/artifacts" search={search} activeProps={{ className: "text-primary" }}>
-        Artifacts
-      </Link>
-      <ChannelPicker owner={{ type: "project", id: current.id }} name={current.name} />
-    </nav>
   );
 }

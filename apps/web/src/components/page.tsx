@@ -22,6 +22,7 @@ export const ShellContext = createContext<{
   phoneTabs?: boolean;
   mobileBack?: { href: string; label: string };
   boardBack?: string;
+  sourceBack?: { label: string; go: () => void };
   openSearch: () => void;
   activity?: ReactNode;
   /** The desktop sidebar. Shows Board attention while the sidebar is hidden. */
@@ -81,9 +82,9 @@ function PageHeader({
   title: ReactNode;
   actions?: ReactNode;
 }) {
-  const { activity, sidebar } = useContext(ShellContext);
+  const { activity, sidebar, sourceBack } = useContext(ShellContext);
   const hasRight = Boolean(actions || activity);
-  const empty = title == null && !hasRight && !leading && (!sidebar || sidebar.open);
+  const empty = title == null && !hasRight && !leading && !sourceBack && (!sidebar || sidebar.open);
 
   return (
     <header
@@ -114,7 +115,36 @@ function PageHeader({
 export function MobileBackLink() {
   const layers = useNativeOverlayCount();
   const pressedLayers = useRef(0);
-  const { phone, phoneTabs, mobileBack } = useContext(ShellContext);
+  const { phone, phoneTabs, mobileBack, sourceBack } = useContext(ShellContext);
+
+  function recordLayers() {
+    pressedLayers.current = layers;
+  }
+
+  function consumeBack(detail: number) {
+    playHaptic("selection");
+
+    // An outside press can dismiss a popover before the link receives its click.
+    const dismissed = detail > 0 && pressedLayers.current > layers;
+    pressedLayers.current = 0;
+
+    return phoneTabs && (dismissed || closeTopNativeOverlay());
+  }
+
+  if (sourceBack)
+    return (
+      <button
+        type="button"
+        className="flex size-11 shrink-0 items-center justify-center rounded-dex-field hover:bg-accent sm:pointer-fine:size-8"
+        aria-label={sourceBack.label}
+        onPointerDown={recordLayers}
+        onClick={(event) => {
+          if (!consumeBack(event.detail)) sourceBack.go();
+        }}
+      >
+        <ArrowLeft className="size-5" aria-hidden />
+      </button>
+    );
 
   if (!phone) return null;
 
@@ -142,17 +172,9 @@ export function MobileBackLink() {
           : Object.fromEntries(new URLSearchParams(query))
       }
       aria-label={mobileBack.label}
-      onPointerDown={() => {
-        pressedLayers.current = layers;
-      }}
+      onPointerDown={recordLayers}
       onClick={(event) => {
-        playHaptic("selection");
-
-        // An outside press can dismiss a popover before the link receives its click.
-        const dismissed = event.detail > 0 && pressedLayers.current > layers;
-        pressedLayers.current = 0;
-
-        if (phoneTabs && (dismissed || closeTopNativeOverlay())) event.preventDefault();
+        if (consumeBack(event.detail)) event.preventDefault();
       }}
       className="flex size-11 shrink-0 items-center justify-center rounded-dex-field text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring sm:hidden"
     >

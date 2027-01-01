@@ -177,6 +177,7 @@ function BotPane({
 
   const [{ width: paneWidth, gap }, setPane] = useState({ width: 0, gap: 0 });
   const railToggle = useRef<HTMLButtonElement>(null);
+  const desktopToggle = useRef<HTMLButtonElement>(null);
   // Read the matched path with the Bot params. The pending location can already name another Bot.
   const path = useRouterState({ select: (s) => s.matches.at(-1)!.pathname });
 
@@ -447,6 +448,7 @@ function BotPane({
   const sessionShortcuts = view.shortcuts;
 
   const railProps = {
+    projectId: confirmedShown?.projectId,
     chatBot,
     view,
     bots,
@@ -774,6 +776,7 @@ function BotPane({
                     variant="ghost"
                     size="icon-sm"
                     aria-label={desktopRunnerName ? `Remote desktop: ${desktopRunnerName}` : "Remote desktop"}
+                    ref={desktopToggle}
                     aria-pressed={desktopOpen}
                     title={desktopRunnerName ? `Remote desktop · ${desktopRunnerName}` : "Remote desktop"}
                     onClick={() => {
@@ -842,7 +845,14 @@ function BotPane({
                   runnerId={effectiveRunnerId}
                   runnerName={desktopRunner.name}
                   online={desktopRunner.runner?.online ?? false}
-                  onClose={() => setDesktopOpen(false)}
+                  onClose={() => {
+                    setDesktopOpen(false);
+                    desktopToggle.current?.focus();
+                  }}
+                  onBoard={() => {
+                    railToggle.current?.focus();
+                    toggleRail();
+                  }}
                 />
               </Suspense>
             </aside>
