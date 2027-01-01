@@ -1,19 +1,24 @@
 # Testing
 
-- Start fixes with a failing regression test. Before user-visible changes,
-  write a `TestUser...` scenario (Given/When/Then). Record the command and
-  target assertion failure. Recover missing proof with a Go overlay or
-  isolated checkout. Leave shared files intact. Repeat after the change.
-- Assert observable behavior. Use real engine, SQLite, HTTP and MCP
-  (`internal/mcptest`). No mocks. Fake only external services or providers
-  ([faux](../../internal/engine/fake.go) with `DEX_FAKE_MODEL=1`).
-- Use `t.Parallel()` unless changing process state. Use `db.Open` under
-  `t.TempDir()`, explicit tool environments and isolated extension homes.
-  Never use production data. Only upgrade tests in `internal/db` seed old
-  databases with `sql.Open` and Goose.
-- Poll with deadlines (at least 10 s for engine or MCP turns). Do not use fixed sleeps.
-  Report the last state. Close apps, engines and watches.
-  Cover transcript deltas, block replacement,
-  tool ordering, resets, history, task markers, queued input and withdrawal.
-  Test recovery across reconnects and independent reader cancellation.
-  Keep Web and server imports out of engine and session race shards.
+Test observable behavior with the real engine, SQLite, HTTP and MCP.
+No mocks. Fake only external services and providers. Isolate test data
+and tool environments. Never use production data.
+
+Start fixes with a failing regression test. Record the command and failure,
+then rerun after the fix. For features, test the user scenario and contracts.
+
+## Checks
+
+Run `mise run check` before commits and PRs. It skips test suites.
+Report failures and verification gaps.
+
+- Docs only — check links, formatting and `git diff --check`. No runtime tests.
+- Go — test affected packages. For runtime or dependency changes add
+  `mise run check native`. Verify provider changes with a real provider.
+- SQL — `mise run generate --check db` and `go test ./internal/db`.
+- HTTP — `mise run generate --check api` and affected Go and Web tests.
+- Web code — `mise run check web`. For interactions add `mise run e2e`.
+- UI or bridge — `mise exec -- go test -race ./apps/native/...`.
+  Check host and keyboard behavior where affected.
+  For visual changes attach [before and after screenshots](../../docs/dev/design-system.md#browser-capture).
+  Explain skipped `dev:screenshots` in the PR's `## Test`.

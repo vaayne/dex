@@ -75,7 +75,7 @@ it does not demonstrate read state or selection.
    `data-host=ios`. Report a missing base control as absent. Review each
    image, correct the layout, and take it again. Keep PNGs and run reports
    out of Git. Add user interaction tests before changing behavior. Run the
-   [verification tasks](../../.agents/rules/verification.md).
+   [verification tasks](../../.agents/rules/testing.md#checks).
 
 ## Browser capture
 

@@ -85,7 +85,7 @@ tools, extensions, transcript projection, and direct subscriptions. The faux
 provider replaces only the model boundary. Platform tests use local HTTP or
 stdio servers. They do not call production services.
 
-See [Verification](../../.agents/rules/verification.md) to select checks.
+See [Verification](../../.agents/rules/testing.md#checks) to select checks.
 
 Run `mise run e2e` to run the browser end-to-end tests in `apps/web/tests/`.
 The suite builds `apps/web/dist`, starts `dex` with `DEX_FAKE_MODEL=1`, and

@@ -71,14 +71,14 @@ Web content uses exactly two density modes, `Pointer` and `Touch`. Never branch 
    hairline `border` token.
    Collapse completed tool calls into compact rows; highlight only human
    approvals as focal cards.
-3. **Verify** with the [repository checks](../../rules/verification.md) and
+3. **Verify** with the [repository checks](../../rules/testing.md#checks) and
    the capture matrix below.
 
 ## Visual self-critique checklist
 
 - [ ] **Cross-platform parity**: Check both Web (desktop and mobile) and native
   clients (the `DexShell/2` workspace and host bridge) per the
-  [cross-platform UI parity rule](../../rules/implementation.md#cross-platform-ui).
+  [cross-platform UI parity rule](../../../apps/web/AGENTS.md#cross-platform-ui).
 - [ ] **Focal discipline**: One primary focal anchor per screen.
 - [ ] **Contrast (WCAG AA)**: Body, metadata, primary buttons (rest + hover),
   and tinted badges meet `>= 4.5:1` in Light and Dark modes.

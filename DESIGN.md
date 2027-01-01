@@ -961,7 +961,7 @@ enabled.
 
 - Motion must communicate spatial continuity or state change only. Avoid
   decorative entrance animations. Respect `prefers-reduced-motion`.
-- Follow [verification](.agents/rules/verification.md) for Web checks,
+- Follow [verification](.agents/rules/testing.md#checks) for Web checks,
   screenshots, and native-host and keyboard checks.
 - Static gates run with `mise run check web` (and `mise run check native` for
   Go). The Web guard rejects bare status colors, business-layer platform
