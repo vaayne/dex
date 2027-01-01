@@ -272,24 +272,16 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
   await expect(rail).toBeVisible();
   await expect(screen.getByRole("button", { name: /^Switch session:/ })).toHaveCount(0);
 
-  // Phone Chat keeps only the minimal More menu, opens Board as a sheet drawer, and reopens after close.
-  const toggleBoardFromMore = async () => {
-    await screen.getByRole("button", { name: "More", exact: true }).click();
-    await expect(screen.getByRole("menuitem", { name: /^Sessions$/ })).toHaveCount(0);
-    await screen.getByRole("menuitem", { name: /^Board(?: |$)/ }).click();
-  };
-
   await browser.setViewport({ width: 390, height: 844 });
   await app.open(`/b/${bot.id}/s/${beta.id}`);
   const phoneTitle = browser.locator("#page-title");
   await expect(phoneTitle).toHaveText("Rail beta");
   await phoneTitle.click();
-  await expect(expandDrawer).toHaveCount(0);
-  await toggleBoardFromMore();
+  await expandDrawer.click();
   await expect(drawer).toBeVisible();
   await drawer.getByRole("button", "Close Board", { exact: true }).click();
   await expect(drawer).toBeHidden();
-  await toggleBoardFromMore();
+  await expandDrawer.click();
   await expect(drawer).toBeVisible();
   await drawer.getByRole("link", `Back to ${bot.name} Main`).click();
   await expect(browser).toHaveURL(main);
@@ -379,8 +371,13 @@ test("remote desktop temporarily yields the rail and restores it on close", asyn
   await expect(desktop).toHaveCount(0);
   await expect(rail).toBeVisible();
   await expect.poll(async () => (await rail.boundingBox())?.width ?? 0).toBe(sessionRailWidth);
+  await screen.getByRole("button", "Remote desktop: Local").click();
+  await expect(desktop).toBeVisible();
+  await screen.getByRole("button", "Expand Board", { exact: true }).click();
+  await expect(desktop).toHaveCount(0);
+  await expect(rail).toBeVisible();
 
-  await browser.setViewport({ width: 800, height: 900 });
+  await browser.setViewport({ width: 390, height: 844 });
   await screen.getByRole("button", { name: "Remote desktop: Local", exact: true }).click();
   await expect(desktop).toBeVisible();
   await screen.getByRole("button", { name: /^Board(?: |$)/ }).click();
@@ -1307,7 +1304,7 @@ test("Board shows one Task after delivery stops and after completion", async ({ 
   await checkDelivery();
 });
 
-test("phone Chat opens shared Board sheet from More, disables header Bot link, and keeps /board Tasks-only", async ({
+test("phone Chat opens shared Board drawer, disables header Bot link, and keeps /board Tasks-only", async ({
   app,
   browser,
   screen,
@@ -1363,8 +1360,6 @@ test("phone Chat opens shared Board sheet from More, disables header Bot link, a
   });
 
   try {
-    // Desktop and narrow viewports keep main's Board toggles without a More menu;
-    // phone keeps only a single minimal More trigger.
     await browser.setViewport({ width: 1280, height: 800 });
     await app.open(`/b/${bot.id}`);
     await expect(screen.getByRole("button", "More", { exact: true })).toHaveCount(0);
@@ -1377,23 +1372,8 @@ test("phone Chat opens shared Board sheet from More, disables header Bot link, a
 
     await browser.setViewport({ width: 390, height: 844 });
     await app.open(`/b/${bot.id}`);
-    await expect(screen.getByRole("button", "More", { exact: true })).toHaveCount(1);
-    await expect(screen.getByRole("button", { name: "Collapse Board", exact: true })).toHaveCount(0);
-    await expect(screen.getByRole("button", { name: "Expand Board", exact: true })).toHaveCount(0);
-    await expect(screen.getByRole("button", { name: /^Board(?: |$)/ })).toHaveCount(0);
-    await screen.getByRole("button", "More", { exact: true }).click();
-    const boardItem = screen.getByRole("menuitem", { name: /^Board(?: |$)/ });
-    await expect(boardItem).toHaveCount(1);
+    const boardItem = screen.getByRole("button", "Board", { exact: true });
     await expect(boardItem).toHaveAttribute("aria-expanded", "false");
-    await expect(screen.getByRole("menuitem", "Bot settings")).toBeVisible();
-    await expect(screen.getByRole("menuitem", "Bot settings")).toHaveText("Settings");
-    await expect(screen.getByRole("menuitem", "Artifacts")).toBeVisible();
-    await expect(screen.getByRole("menuitem", "Remote desktop")).toBeVisible();
-    await expect(screen.getByRole("menuitem", { name: /^Sessions$/ })).toHaveCount(0);
-    await expect(screen.getByRole("menuitem", "New session")).toHaveCount(0);
-    await expect(screen.getByRole("menuitem", "Main chat")).toHaveCount(0);
-    await expect(screen.getByRole("menuitem", "Automations")).toHaveCount(0);
-    await browser.keyboard.press("Escape");
 
     // Desktop child session header still links back to Main chat.
     await browser.setViewport({ width: 1280, height: 800 });
@@ -1401,8 +1381,7 @@ test("phone Chat opens shared Board sheet from More, disables header Bot link, a
     await browser.locator(`.dex-chat-titlebar a[href="/b/${bot.id}"]`).click();
     await expect(browser).toHaveURL(`/b/${bot.id}`);
 
-    // Phone Chat header Bot name/avatar has no settings link and clicking it does not navigate;
-    // Bot settings remain reachable via More -> Settings (Bot settings).
+    // The phone title stays static.
     await browser.addInitScript(() => {
       const matchMedia = window.matchMedia.bind(window);
 
@@ -1414,18 +1393,13 @@ test("phone Chat opens shared Board sheet from More, disables header Bot link, a
     await expect(screen.getByRole("link", `Bot settings for ${bot.name}`)).toHaveCount(0);
     await browser.locator(".dex-chat-titlebar").getByText(bot.name, { exact: true }).click();
     await expect(browser).toHaveURL(`/b/${bot.id}`);
-    await screen.getByRole("button", "More", { exact: true }).click();
-    await screen.getByRole("menuitem", "Bot settings").click();
-    await expect(browser).toHaveURL(`/b/${bot.id}/bot`);
-    await browser.evaluate(() => history.back());
-    await expect(browser).toHaveURL(`/b/${bot.id}`);
 
-    // The phone sheet keeps its Bot filter and restores focus to More on close.
+    // The phone drawer keeps its Bot filter and restores focus to Board on close.
     const composer = screen.getByRole("textbox", `Message ${bot.name}`, { exact: true });
     await composer.fill("Keep phone draft intact");
 
-    await screen.getByRole("button", "More", { exact: true }).click();
-    await screen.getByRole("menuitem", { name: /^Board(?: |$)/ }).click();
+    await boardItem.click();
+
     const drawer = screen.getByRole("dialog", "Board");
     await expect(drawer).toBeVisible();
     await expect(drawer.getByRole("combobox", "Filter Board by Bot")).toHaveCount(1);
@@ -1451,12 +1425,12 @@ test("phone Chat opens shared Board sheet from More, disables header Bot link, a
 
     await drawer.getByRole("button", "Close Board", { exact: true }).click();
     await expect(drawer).toBeHidden();
-    await expect(screen.getByRole("button", "More", { exact: true })).toBeFocused();
+    await expect(boardItem).toBeFocused();
     await expect(composer).toHaveValue("Keep phone draft intact");
 
-    // Reopen Board sheet after close and navigate to the child Session.
-    await screen.getByRole("button", "More", { exact: true }).click();
-    await screen.getByRole("menuitem", { name: /^Board(?: |$)/ }).click();
+    // Reopen Board after close and navigate to the child Session.
+    await boardItem.click();
+
     await expect(drawer).toBeVisible();
     await drawer.getByRole("link", new RegExp(childTitle)).click();
     await expect(browser).toHaveURL(`/b/${bot.id}/s/${childId}`);

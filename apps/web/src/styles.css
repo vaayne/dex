@@ -474,7 +474,7 @@ html.dex-thin-shell.dex-mobile .dex-nav-drawer .dex-sidebar {
 
   .dex-chat-titlebar {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1fr);
+    grid-template-columns: minmax(auto, 1fr) minmax(0, 1.5fr) minmax(auto, 1fr);
   }
 }
 

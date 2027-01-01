@@ -217,8 +217,7 @@ test("native mobile fullscreen hides toolbar with unobstructed recall and no rec
 
   try {
     await page.goto(`${origin}/b/${bot.id}`);
-    await page.getByRole("button", { name: "More", exact: true }).click();
-    await page.getByRole("menuitem", { name: "Remote desktop", exact: true }).click();
+    await page.getByRole("button", { name: "Remote desktop: Local", exact: true }).click();
 
     const view = page.locator("section.desktop-view");
     const viewer = page.locator('[data-slot="runner-desktop-viewer"]');
@@ -474,8 +473,7 @@ test("legacy native mobile shell falls back to unobstructed web recall bar witho
 
   try {
     await page.goto(`${origin}/b/${bot.id}`);
-    await page.getByRole("button", { name: "More", exact: true }).click();
-    await page.getByRole("menuitem", { name: "Remote desktop", exact: true }).click();
+    await page.getByRole("button", { name: "Remote desktop: Local", exact: true }).click();
 
     const view = page.locator("section.desktop-view");
     const viewer = page.locator('[data-slot="runner-desktop-viewer"]');

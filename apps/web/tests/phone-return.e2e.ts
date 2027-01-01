@@ -193,8 +193,7 @@ test("phone task Back keeps the Board project, Bot and search", async ({ app, br
 test("phone Chat expands the Board drawer with its own Bot and search", async ({ app, browser, screen }) => {
   const { navigate } = await openPhone({ app, browser });
   await navigate("/b/default");
-  await screen.getByRole("button", "More", { exact: true }).tap();
-  await screen.getByRole("menuitem", { name: /^Board(?: |$)/ }).tap();
+  await screen.getByRole("button", { name: /^Board(?: |$)/ }).tap();
   await screen.getByLabel("Filter Board by Bot").selectOption({ value: "default" });
   await screen.getByRole("button", "Search Board", { exact: true }).tap();
   await screen.getByLabel("Search tasks and sessions").fill("drawer");
@@ -355,7 +354,7 @@ test("phone task shortcut from Chat does not inherit another Board project", asy
   await navigate("/board?project=" + first.id);
   await expect(screen.getByLabel("Filter by project")).toHaveValue(first.id);
   await navigate("/b/default");
-  await screen.getByRole("button", "More", { exact: true }).waitFor();
+  await screen.getByRole("button", "Board", { exact: true }).waitFor();
   await browser.keyboard.press("Meta+Alt+1");
   await expect(browser).toHaveURL("/board/" + task.key);
   await back();

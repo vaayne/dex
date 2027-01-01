@@ -96,25 +96,16 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
       const toggle = button("Session settings");
       const settings = [model, location];
       const compact = width <= 520;
-      const more = button("More");
-      await more.waitFor();
+      const desktop = button("Remote desktop: Local");
+      await desktop.waitFor();
       // In a browser the entry opens the Viewer tab directly and closes the
       // panel again (covered by runner-desktop.e2e.ts). Block the popup so
       // the fallback panel stays mounted for the layout checks below.
       await page.evaluate(() => {
         window.open = () => null;
       });
-      // Remote desktop lives in the unified top-right More menu, never in the
-      // composer card, and the menu trigger renders above the draft at every width.
-      expect(await more.getAttribute("aria-label")).toBe("More");
-      await more.click();
-      const desktopItem = page.getByRole("menuitem", { name: /^Desktop\s*Local$/ });
-      await desktopItem.waitFor();
-      expect((await desktopItem.textContent())?.trim()).toBe("DesktopLocal");
-      expect(await card.getByRole("menuitem", { name: /Remote desktop/ }).count()).toBe(0);
-      await page.keyboard.press("Escape");
-      await expect.poll(() => desktopItem.isVisible()).toBe(false);
-      const headerBox = (await more.boundingBox())!;
+      expect(await card.getByRole("button", { name: /Remote desktop/ }).count()).toBe(0);
+      const headerBox = (await desktop.boundingBox())!;
       const draftBox = (await textbox.boundingBox())!;
       expect(headerBox.y + headerBox.height).toBeLessThanOrEqual(draftBox.y);
       expect(await activity.count()).toBe(0);
@@ -218,7 +209,7 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
         );
 
         const targets = await Promise.all(
-          [model, attach, send, remove, location, more, ...(toggleVisible ? [toggle] : [])].map(
+          [model, attach, send, remove, location, desktop, ...(toggleVisible ? [toggle] : [])].map(
             async (control) => ({
               box: (await control.boundingBox())!,
               name: await control.getAttribute("aria-label"),
@@ -290,11 +281,10 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
       await expect.poll(() => location.evaluate((el) => el === document.activeElement)).toBe(true);
       expect(await textbox.inputValue()).toBe("A draft");
 
-      // The More menu entry opens the desktop as the second column: beside the
+      // The header button opens the desktop as the second column: beside the
       // chat on wide landscape screens, folded above it on narrow ones. The
       // same entry closes it again.
-      await more.click();
-      await desktopItem.click();
+      await desktop.click();
       const aside = page.locator('aside[aria-label="Remote desktop of Local"]');
       await aside.waitFor();
       const asideBox = (await aside.boundingBox())!;
@@ -307,8 +297,7 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
         expect(asideBox.x).toBeGreaterThanOrEqual(chatBox.x + chatBox.width - 1);
       }
 
-      await more.click();
-      await desktopItem.click();
+      await desktop.click();
       await aside.waitFor({ state: "hidden" });
     }
 

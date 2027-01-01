@@ -922,17 +922,7 @@ test("shows structured Task sections with Sessions above Timeline and Task conte
     await expect(mobileHeader).toBeVisible();
     await expect(mobileHeader).not.toContainText(task.key);
     await expect(mobileHeader).not.toContainText(bot.name);
-    const mobileMore = screen.getByRole("button", "More", { exact: true });
-    await mobileMore.click();
-    await expect(screen.getByRole("menuitem", /Timeline/)).toHaveCount(0);
-    await expect(screen.getByRole("menuitem", "Automations")).toHaveCount(0);
-    await expect(screen.getByRole("menuitem", "Main chat")).toHaveCount(0);
-    await expect(screen.getByRole("menuitem", "New session")).toHaveCount(0);
-    await expect(screen.getByRole("menuitem", "Bot settings")).toBeVisible();
-    await expect(screen.getByRole("menuitem", "Bot settings")).toHaveText("Settings");
-    await expect(screen.getByRole("menuitem", "Artifacts")).toBeVisible();
-    await expect(screen.getByRole("menuitem", /^Board(?: |$)/)).toBeVisible();
-    await screen.getByRole("menuitem", /^Board(?: |$)/).click();
+    await screen.getByRole("button", "Board", { exact: true }).click();
     await expect(screen.getByTestId("session-rail")).toBeVisible();
     await expect(screen.getByRole("link", `Back to ${bot.name} Main`)).toBeVisible();
   } finally {
