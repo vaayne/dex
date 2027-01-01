@@ -93,9 +93,8 @@ Task context bar with status and an `Open Task Timeline` link.
 The Chat rail docks at 1024 px and above (touch and mouse alike) when at least
 840 px of space is available beside the left sidebar. Its default width is 320 px. Users
 can set a width from 280 to 480 px. The layout reserves 512 px for Chat.
-On narrow desktop and tablet windows Board opens from the Chat header `Board`
-button (`⌘⌥B`) into a right slide-over drawer. On phones it opens from `More` →
-`Board` into a bottom sheet drawer. On macOS and pointer Web at any
+The PanelRight icon and ⌘⌥B toggle the same Board rail at every width.
+Narrow screens use a right drawer. On macOS and pointer Web at any
 width, omit the Chat Bot filter. Ignore the saved Board Bot for Chat results,
 attention, and shortcuts even when the rail is closed. Keep the saved choice
 when updating search, pins, or child expansion. Touch tablets and phones
@@ -132,19 +131,15 @@ The Board, Sessions, Artifacts, Automations, and Integrations pages handle
 their own list navigation. Chat gives focus to the Composer after a Session
 change. Escape stops generation only when no overlay has focus or is open.
 
-Desktop and narrow desktop/tablet Chat headers keep the `PanelRight` / `Board`
-toggle (beside `Remote desktop` when available) with no `More` menu. On phones,
-the Chat header is a single non-interactive row (`Bot avatar + Bot name` on
-Main, `Bot avatar + current Session title` on other sessions) with no secondary
-Task context bar and a single trailing `More` menu holding only `Board` (which
-opens the shared `SessionRail` bottom sheet with `+` New task/session and
-`Back to Main`), `Settings` (accessible name `Bot settings`, with unsaved-draft
-dot and `Automations` inside), `Artifacts` (phone entry to `/artifacts`),
-and `Desktop` / `Hide desktop` (accessible name `Remote desktop` /
-`Hide remote desktop`) only when the effective Runner is online/available
-(including `local`) or already open. Only the legacy native phone directory omits per-row settings.
-Artifacts opens `/artifacts?bot=<current Bot>`. The Workspace sidebar opens
-the shared `/artifacts` directory. On Bot sub-pages the header shows a breadcrumb instead of the
+Chat shows a static title, an optional Remote desktop action and the Board icon.
+Compact layouts show Remote desktop for an online Runner or an open connection.
+Use the gear beside a Project to open `/projects/$projectId/settings`.
+This page edits the Project and manages its Channels. Links from Project settings
+or a confirmed Project Session set the project filter in the resource URL.
+Choosing All removes the filter. Global entries start without a Project.
+Back returns to the source entry. Direct Project settings links return to Projects
+on phone hosts that support it and to Project Main elsewhere.
+On Bot sub-pages the header shows a breadcrumb instead of the
 Chat title trigger or rail toggle and omits chat-only actions.
 
 The desktop Model Picker uses a Provider rail and a searchable model list.

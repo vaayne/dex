@@ -228,6 +228,7 @@ test("Project and Bot settings edit one channel", async ({ app, browser, screen 
   });
 
   await app.open(`/b/coordinator/s/${project.mainSessionId}`);
+  await screen.getByRole("link", "Project settings for Relay project").click();
   await screen.getByRole("button", "Channels").click();
 
   const picker = screen.getByRole("combobox", "Telegram · 459");

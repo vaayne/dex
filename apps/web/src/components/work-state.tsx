@@ -19,7 +19,6 @@ function useWorkState() {
   const [boardCompleted, setBoardCompleted] = useState<Record<string, boolean>>({});
   const scroll = useRef(0);
   const [drawerReturn, setDrawerReturn] = useState<string | null>(null);
-  const [fullBoardReturn, setFullBoardReturn] = useState<{ href: string; drawer: boolean } | null>(null);
   const [drawer, setDrawer] = useState(false);
   const [searchExpanded, setSearchExpanded] = useState(false);
   const [searchRequest, setSearchRequest] = useState(0);
@@ -41,8 +40,6 @@ function useWorkState() {
     setDrawer,
     drawerReturn,
     setDrawerReturn,
-    fullBoardReturn,
-    setFullBoardReturn,
     searchExpanded,
     setSearchExpanded,
     searchRequest,

@@ -733,9 +733,12 @@ test.describe("design contracts", () => {
       // Then each link owns the middle of all four edges of its 44px target.
       expect({
         board,
-        project: await reachable(drawer.getByRole("link", { name: project.name })),
+        project: await reachable(drawer.getByRole("link", { name: project.name, exact: true })),
+        projectSettings: await reachable(
+          drawer.getByRole("link", { name: `Project settings for ${project.name}`, exact: true }),
+        ),
         settings: await reachable(drawer.locator('a[href="/b/default/bot"]')),
-      }).toEqual({ board: true, project: true, settings: true });
+      }).toEqual({ board: true, project: true, projectSettings: true, settings: true });
     } finally {
       await touch.close();
     }

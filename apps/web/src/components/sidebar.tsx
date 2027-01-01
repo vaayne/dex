@@ -1,3 +1,4 @@
+import { useProjectNavigation } from "../lib/project-navigation";
 import { ProjectNav } from "./project-nav";
 import { QuotaButton } from "./provider-quota";
 import { useRef, useState, type ReactNode } from "react";
@@ -20,7 +21,7 @@ import {
   scheduleHoverPrefetch,
 } from "../lib/prefetch";
 import { cn } from "../lib/utils";
-import { sidebarCurrent, sidebarRow, sidebarRowLead } from "../lib/sidebar-styles";
+import { sidebarCurrent, sidebarRow, sidebarRowLead, sidebarGear } from "../lib/sidebar-styles";
 import { useShortcutHints } from "../lib/shortcut-hints";
 import { BotAvatar, usePrefersReducedMotion } from "./bot-avatar";
 import { BotCreateDialog } from "./bot-create-dialog";
@@ -105,7 +106,7 @@ export function Sidebar({
       <span className="truncate">Search</span>
       <kbd
         className={cn(
-          "ml-auto shrink-0 rounded-dex-row border border-border bg-card px-1.5 py-0.5 font-mono text-dex-micro text-muted-foreground",
+          "ml-auto shrink-0 pointer-coarse:hidden dex-touch:hidden rounded-dex-row border border-border bg-card px-1.5 py-0.5 font-mono text-dex-micro text-muted-foreground",
           showHints && "border-primary/40 text-foreground",
         )}
       >
@@ -124,13 +125,16 @@ export function Sidebar({
         className,
       )}
     >
-      <div className="dex-sidebar-header flex h-12 shrink-0 items-center gap-1.5 px-2">
-        {lead}
-        {showHints ? <ShortcutBadge keys="⌘B" /> : null}
-      </div>
+      {resize ? (
+        <div className="dex-sidebar-header flex h-12 shrink-0 items-center gap-1.5 px-2">
+          {lead}
+          {showHints ? <ShortcutBadge keys="⌘B" /> : null}
+        </div>
+      ) : null}
       <div className="shrink-0 px-2 pb-2">
         <div className="dex-sidebar-brand flex min-w-0 items-center gap-3 rounded-dex-group px-2 py-1.5">
           {brandInner}
+          {!resize ? lead : null}
         </div>
       </div>
       <div className="dex-sidebar-search shrink-0 px-2 pb-2">{searchControl}</div>
@@ -151,7 +155,7 @@ export function Sidebar({
             <ProjectNav onNavigate={onNavigate} />
           </div>
           <nav aria-label="Bots" className="flex shrink-0 flex-col gap-0.5">
-            <div className="mt-2 flex items-center justify-between px-2 pt-1 pb-2">
+            <div className="dex-sidebar-group mt-2 flex items-center justify-between px-2 pt-1 pb-2">
               <h2 className="text-xs font-medium text-muted-foreground">Bots</h2>
               <button
                 type="button"
@@ -183,7 +187,7 @@ export function Sidebar({
         </div>
         <ScrollFadeOverlay visible={scrolled} surface="sidebar" />
       </div>
-      <Footer area={area} showHints={showHints} onNavigate={onNavigate} />
+      <Footer drawer={!resize} area={area} showHints={showHints} onNavigate={onNavigate} />
       <WorkspaceSwitcher className="shrink-0 border-t border-border p-2" />
       {resize ? (
         <SidebarResizer
@@ -251,6 +255,8 @@ function WorkspaceNav({
   showHints?: boolean;
   onNavigate?: () => void;
 }) {
+  const resource = useProjectNavigation();
+
   const boardLabel = attentionCount
     ? `Board, ${attentionCount} ${attentionCount === 1 ? "item needs" : "items need"} attention`
     : "Board";
@@ -274,6 +280,7 @@ function WorkspaceNav({
           <Link
             key={item.to}
             to={item.to}
+            {...resource(item.to)}
             aria-current={area === item.area ? "page" : undefined}
             aria-label={itemLabel}
             onClick={onNavigate}
@@ -313,10 +320,12 @@ function WorkspaceNav({
 
 /** Settings stays anchored in a single compact row at the bottom of the sidebar. */
 function Footer({
+  drawer,
   area,
   showHints,
   onNavigate,
 }: {
+  drawer: boolean;
   area: string | undefined;
   showHints?: boolean;
   onNavigate?: () => void;
@@ -327,7 +336,13 @@ function Footer({
   const link = cn(buttonVariants({ variant: "ghost", size: "sm" }), row, current, "dex-touch-row w-full");
 
   return (
-    <nav aria-label="Settings" className="flex shrink-0 flex-col gap-1 border-t border-border p-2">
+    <nav
+      aria-label="Settings"
+      className={cn(
+        "flex shrink-0 gap-1 border-t border-border p-2",
+        drawer ? "items-center justify-end [&>button]:flex-1" : "flex-col",
+      )}
+    >
       <QuotaButton />
       <Link
         to="/settings"
@@ -337,16 +352,25 @@ function Footer({
         onPointerLeave={() => cancelHoverPrefetch("nav:settings")}
         onPointerDown={() => prefetchSettings()}
         onFocus={() => prefetchSettings()}
-        className={link}
+        className={
+          drawer
+            ? "relative flex size-11 shrink-0 items-center justify-center rounded-dex-row text-muted-foreground hover:bg-accent"
+            : link
+        }
       >
         <span className={sidebarRowLead}>
           <Settings size={16} aria-hidden />
         </span>
-        Settings
+        <span className={drawer ? "sr-only" : undefined}>Settings</span>
         {showHints ? (
           <ShortcutBadge keys="⌘," className="ml-auto" />
         ) : errors ? (
-          <span role="img" aria-label={label} title={label} className="size-2 rounded-full bg-red-solid" />
+          <span
+            role="img"
+            aria-label={label}
+            title={label}
+            className={cn("size-2 rounded-full bg-red-solid", drawer && "absolute right-1 top-1")}
+          />
         ) : null}
       </Link>
     </nav>
@@ -387,7 +411,7 @@ function BotGroup({
   return (
     <div
       className={cn(
-        "@container/bot group/bot flex min-w-0 items-center rounded-dex-group transition-colors",
+        "@container/bot group/nav flex min-w-0 items-center rounded-dex-group transition-colors",
         open ? "bg-sidebar-accent ring-1 ring-primary/15" : "hover:bg-accent/60",
       )}
     >
@@ -444,11 +468,7 @@ function BotGroup({
         aria-label={`Bot settings for ${bot.name}`}
         title={dirty ? `Bot settings (${bot.name} · Unsaved draft)` : `Bot settings (${bot.name})`}
         onClick={onNavigate}
-        className={cn(
-          "relative mr-1 flex size-7 shrink-0 items-center justify-center rounded-dex-row text-muted-foreground transition-colors hover:bg-accent focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:mr-2 pointer-coarse:size-11",
-          !dirty &&
-            "pointer-fine:opacity-0 group-hover/bot:opacity-100 group-has-[:focus-visible]/bot:opacity-100",
-        )}
+        className={sidebarGear(dirty)}
       >
         <Settings className="size-3.5" aria-hidden />
         {dirty ? (

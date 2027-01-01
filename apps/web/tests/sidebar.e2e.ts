@@ -40,32 +40,17 @@ test("narrow Chat opens the shared sidebar from the keyboard", async ({ app, bro
   await expect(browser).toHaveURL("/b/default");
 });
 
-test("phone Chat keeps minimal More menu for Board, Settings, and Artifacts", async ({
-  app,
-  browser,
-  screen,
-}) => {
+test("phone Chat opens Board directly on Main and a new session", async ({ app, browser, screen }) => {
   await browser.setViewport({ width: 390, height: 844 });
   await app.open("/b/default");
-  await expect(screen.getByRole("button", /^Board(?: |$)/)).toHaveCount(0);
-  const more = screen.getByRole("button", "More", { exact: true });
-  await more.click();
-  await screen.getByRole("menuitem", /^Board(?: |$)/).click();
+  const board = screen.getByRole("button", "Board", { exact: true });
+  await board.click();
   const drawer = screen.getByRole("dialog", "Board");
   await drawer.getByRole("button", "New task or session").click();
   await screen.getByRole("button", /^New session · /).click();
   await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
-  const session = await browser.url();
-  await more.click();
-  await screen.getByRole("menuitem", "Artifacts").click();
-  await expect(browser).toHaveURL(/\/artifacts\?bot=default$/);
-  await browser.evaluate(() => history.back());
-  await expect(browser).toHaveURL(session);
-  await more.click();
-  await screen.getByRole("menuitem", "Bot settings").click();
-  await expect(browser).toHaveURL("/b/default/bot");
-  await browser.evaluate(() => history.back());
-  await expect(browser).toHaveURL(session);
+  await board.click();
+  await expect(drawer).toBeVisible();
 });
 
 test("opens shared Artifacts from the Workspace after visiting Bot Artifacts", async ({
@@ -602,12 +587,11 @@ test("Board keeps the title read-only and supports ⌘[/⌘] cycling and mobile 
   await browser.keyboard.press("Control+[");
   await expect(browser).toHaveURL(pathD);
 
-  // Mobile Chat returns to Main chat via More -> Board -> Back to Main.
+  // Mobile Chat returns to Main chat via Board -> Back to Main.
   await browser.setViewport({ width: 390, height: 844 });
   await app.open(pathB);
   await expect(screen.getByRole("textbox", `Message ${botA.name}`)).toBeVisible();
-  await screen.getByRole("button", "More", { exact: true }).click();
-  await screen.getByRole("menuitem", /^Board(?: |$)/).click();
+  await screen.getByRole("button", "Board", { exact: true }).click();
   await screen.getByRole("dialog", "Board").getByRole("link", `Back to ${botA.name} Main`).click();
   await expect(browser).toHaveURL(`/b/${botA.id}`);
 });

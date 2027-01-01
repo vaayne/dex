@@ -204,49 +204,17 @@ test("narrow Web opens Workspace pages and Board attention from the drawer", asy
   await screen.getByRole("navigation", "Breadcrumb").getByRole("link", "Board").click();
   await expect(browser).toHaveURL("/board");
 
-  // Phone Chat keeps only the single More menu.
   await app.open(`/b/${bot.id}`);
-  const more = screen.getByRole("button", "More", { exact: true });
-  await expect(more).toBeVisible();
-  await expect(screen.getByRole("button", { name: /^Board(?: |$)/ })).toHaveCount(0);
-  const moreBox = (await more.boundingBox())!;
-  expect(moreBox.width).toBeGreaterThanOrEqual(44);
-  expect(moreBox.height).toBeGreaterThanOrEqual(44);
-  await more.click();
-  await expect(screen.getByRole("menuitem", /^Board(?: |$)/)).toBeVisible();
-  await expect(screen.getByRole("menuitem", "Bot settings")).toBeVisible();
-  await expect(screen.getByRole("menuitem", "Bot settings")).toHaveText("Settings");
-  await expect(screen.getByRole("menuitem", "Artifacts")).toBeVisible();
-  await expect(screen.getByRole("menuitem", "Remote desktop")).toBeVisible();
-  await expect(screen.getByRole("menuitem", "Remote desktop")).toHaveText("Desktop");
-  await expect(screen.getByRole("menuitem", "New session")).toHaveCount(0);
-  await expect(screen.getByRole("menuitem", "Automations")).toHaveCount(0);
-  await expect(screen.getByRole("menuitem", "Main chat")).toHaveCount(0);
+  const actions = browser.locator(".dex-chat-titlebar > :last-child button");
+  await expect(actions).toHaveCount(2);
+  await expect(actions.nth(0)).toHaveAttribute("aria-label", "Remote desktop: Local");
+  await expect(actions.nth(1)).toHaveAttribute("aria-label", "Board");
+  const boxes = await Promise.all([actions.nth(0).boundingBox(), actions.nth(1).boundingBox()]);
 
-  await browser.evaluate(async () => {
-    const menu = document.querySelector<HTMLElement>('[role="menu"]');
-    const popup = menu?.closest<HTMLElement>('[data-slot="dropdown-menu-content"]') ?? menu;
-
-    if (popup) {
-      await Promise.allSettled(popup.getAnimations({ subtree: true }).map((animation) => animation.finished));
-    }
-  });
-
-  const menuItemHeights = await browser.evaluate(() =>
-    Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).map(
-      (item) => item.getBoundingClientRect().height,
-    ),
-  );
-
-  expect(menuItemHeights.length).toBe(4);
-
-  for (const height of menuItemHeights) expect(height).toBeGreaterThanOrEqual(44);
-
-  await screen.getByRole("menuitem", "Bot settings").click();
-  await expect(browser).toHaveURL(`/b/${bot.id}/bot`);
-  await expect(screen.getByRole("link", /Automations/)).toBeVisible();
-  await browser.evaluate(() => history.back());
-  await expect(browser).toHaveURL(`/b/${bot.id}`);
+  for (const box of boxes) {
+    expect(box!.width).toBeGreaterThanOrEqual(44);
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+  }
 
   // Phone Chat header stays single-line with non-interactive Bot avatar + name.
   await expect(browser.locator("header.dex-chat-titlebar #page-title")).toHaveText(bot.name);
@@ -275,7 +243,10 @@ test("narrow Web opens Workspace pages and Board attention from the drawer", asy
   await expect(workspace.getByRole("link", /^Board, .+ attention$/)).toBeVisible();
 
   await browser.setViewport({ width: 800, height: 900 });
-  await expect(screen.getByRole("button", { name: /^Board \d/ })).toBeVisible();
+  await expect(screen.getByRole("button", "Board", { exact: true })).toHaveAttribute(
+    "aria-description",
+    /^\d+ need attention/,
+  );
   await expect(screen.getByRole("button", "Show sidebar", { exact: true })).toBeVisible();
   await app.open("/settings");
   await expect(screen.getByRole("button", "Show sidebar, Board needs attention")).toBeVisible();
@@ -336,10 +307,8 @@ test("narrow Web search opens another Bot and keeps navigation on detail pages",
   const heading = browser.locator("#page-title");
   await expect(heading).toHaveText(title);
   await heading.click();
-  await expect(screen.getByRole("button", { name: /^Board(?: |$)/ })).toHaveCount(0);
   expect(await browser.evaluate(() => document.documentElement.scrollWidth)).toBe(phone.width);
-  await screen.getByRole("button", "More", { exact: true }).click();
-  await screen.getByRole("menuitem", /^Board(?: |$)/).click();
+  await screen.getByRole("button", "Board", { exact: true }).click();
   await screen.getByRole("dialog", "Board").getByRole("link", `Back to ${bot.name} Main`).click();
   await expect(browser).toHaveURL(`/b/${bot.id}`);
 
@@ -793,8 +762,8 @@ test("mobile thin shell restores its route, reports Back, and opens a shared dra
   await expect(screen.getByRole("textbox", "Message Share target")).toHaveValue("Shared notes");
   await expect.poll(backState).toEqual({ op: "canGoBack", canGoBack: true });
 
-  await screen.getByRole("button", "More", { exact: true }).click();
-  const boardItem = screen.getByRole("menuitem", /^Board(?: |$)/);
+  await screen.getByRole("button", "Board", { exact: true }).click();
+  const boardItem = screen.getByRole("dialog", "Board");
   await expect(boardItem).toBeVisible();
   await back();
   await expect(boardItem).toBeHidden();

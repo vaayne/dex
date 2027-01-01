@@ -8,6 +8,7 @@ import {
   Maximize2,
   MessageSquare,
   Minimize2,
+  PanelRight,
   RefreshCw,
   X,
 } from "lucide-react";
@@ -124,7 +125,8 @@ export function RunnerDesktop({
   online,
   autoOpen,
   onClose,
-}: Props & { onClose?: () => void }) {
+  onBoard,
+}: Props & { onClose?: () => void; onBoard?: () => void }) {
   const [manualOpen, setManualOpen] = useState(false);
   const [dismissed, setDismissed] = useState<string | undefined>(undefined);
   const [full, setFull] = useState(false);
@@ -549,6 +551,19 @@ export function RunnerDesktop({
                 {full ? <Minimize2 /> : <Maximize2 />}
               </Button>
             ))}
+          {onBoard && layout === "full" ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-11"
+              aria-label="Open Board"
+              title="Open Board"
+              onClick={onBoard}
+            >
+              <PanelRight aria-hidden />
+            </Button>
+          ) : null}
           {canImmersive && (
             <Button
               variant="ghost"
