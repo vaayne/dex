@@ -11,9 +11,13 @@ submission through the same queue. The producer, kind and parent reference
 identify the source. A wake can inherit a Web or channel route without becoming
 a user request. A tool must still check the route and the live receipt where required.
 
-Main keeps its role for each source. A child uses its destination Bot's Work
-instructions and reports to its direct parent. Only the responsible Task
-Session receives the current decision brief. Each Automation input carries
+Bot Main and Project Main both use front-desk guidance on native and
+Connected CLI turns. They verify evidence against Task criteria and use
+`task_post` to request changes. Offline CLI keeps the short Main role without
+tool instructions. Ordinary Project chats and Task delivery sessions keep
+the Work role. Child guidance takes priority and directs replies to the
+immediate parent. Only the responsible Task Session receives the current
+decision brief. Each Automation input carries
 its own reporting rules. It cannot ask questions or notify the Owner directly.
 A local CLI without a Dex bridge keeps the role and trust rules. It cannot
 submit a report, so the run fails. A remote working directory requires a bridge.
@@ -156,6 +160,91 @@ For CLI sessions without categories, the difference between measured usage
 and the message estimate belongs to System & runtime. Cache statistics use
 recorded counters only. Divide cache reads by the sum of new input, cache reads,
 and cache writes. The rate is absent when the denominator is zero.
+
+The Owner can open **Inspect snapshots** in this panel. The client requests
+`GET /api/bots/{botId}/sessions/{sessionId}/context/details` only while the
+inspector is open. It requires a verified host token or session cookie, even
+when the host allows anonymous use of the summary. CLI grants do not qualify.
+
+Dex shows up to eight changed system snapshots from the active transcript.
+Each ID identifies a saved entry. The input ID marks the preceding input in
+transcript order. Neither ID identifies a final provider request. The harness
+saves changes before request hooks. External CLI contents remain unknown.
+System and tool schema estimates use the same counters as the summary before
+usage scaling. Unchanged compares a section with the previous snapshot.
+Only an exact match for the public built-in guide can expand. Other text,
+custom tool names and definitions stay private. Source labels list possible
+settings and standard filenames. They never include private paths or values.
+The inspector stores no new text.
+
+The original [desktop](../assets/context-desktop-before.png) and
+[phone](../assets/context-phone-before.png) panels show the previous entry.
+The updated views use the same synthetic session on both screen sizes.
+
+- Desktop — Open the [summary](../assets/context-desktop-summary.png),
+  then inspect [sections](../assets/context-desktop-sections.png) and
+  [schemas](../assets/context-desktop-schemas.png). [Scroll to the end](../assets/context-desktop-schemas-bottom.png)
+  to see `memory_search` on demand.
+- Phone — Open the [summary](../assets/context-phone-summary.png), then
+  inspect [sections](../assets/context-phone-sections.png) and
+  [schemas](../assets/context-phone-schemas.png). The full tool list fits on one screen.
+
+### Measure prompt changes
+
+Start with a clean checkout of this branch. Use the repository toolchain
+and include commit `03c96be5ded17b669d796ca9b79494c97bbfea1a` in the
+local Git history. From the repository root, build the embedded assets
+and run the same synthetic fixtures twice. On a shared Linux host, prefix
+each install, build and test command with `flock "$HOME/.dex-project-checks.lock"`.
+
+```sh
+mise run install web
+mise run install dexoar
+mise run build web
+mise run build dexoar
+out=$(mktemp -d)
+mise exec -- node .mise/scripts/context-samples.mjs base > "$out/base.json"
+mise exec -- node .mise/scripts/context-samples.mjs candidate > "$out/candidate.json"
+mise exec -- node .mise/scripts/context-samples.mjs compare "$out/base.json" "$out/candidate.json" > "$out/samples.csv"
+```
+
+The base run restores nine prompt sources from the pinned commit with a
+Go build overlay. These include session admission and the offline CLI role
+selection. The candidate runs the working tree directly. Both runs use the
+same tests with the test cache disabled. Expect delegation and Project Main
+assertions to fail on the base. The candidate must pass. The comparison
+checks source digests, fixture coverage, guide changes and the transition
+from Work to Main on both Project paths. It writes sizes and fixed labels
+without prompt text or tool arguments.
+
+Each CSV row identifies a provider path, fixture, request number and field.
+A missing section counts as zero. Counts have no byte or token value.
+Bytes measure UTF-8. Token estimates use `ai.EstimateTextTokens`, which
+divides the UTF-16 length by four and rounds up. Independent rounding
+and separators can make totals differ from the sum of the rows.
+
+| Field                        | Measurement                                                                                                                        |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `system`                     | Decoded native system text or visible CLI setup, including tags and separators                                                     |
+| `section.*`                  | Rendered section with its opening and closing tags                                                                                 |
+| `schema`                     | Bytes of the full native tool array or reserialized CLI bridge list. Estimate each JSON definition separately and sum the results. |
+| `history`, `user`, `results` | Earlier message text including retained summaries, latest input, and tool results. Estimate each message separately.               |
+| `wire`                       | Actual native HTTP body bytes and a text estimate of that JSON, including framing and replayed inputs                              |
+
+For cumulative native traffic, sum only `wire` across the requests in one
+fixture. The wire estimate is not a provider token count. The CLI bridge
+can show its own tool list and search results. External CLI requests,
+reuse on later turns, billing and cache effects remain unknown.
+
+The inspector counts the saved internal `ai.ToolSchema` objects individually
+before request hooks. Provider adapters can change names, wrappers and
+parameters. The summary can scale its categories to reported usage. Current
+occupancy, cumulative traffic and cache counters are separate quantities.
+
+For example, the deferred tool test reads a repository skill, searches
+for a Gmail tool, calls it and continues on the next turn. The first two
+requests omit the MCP schemas. The next three contain only the selected
+MCP tool in addition to the direct tools.
 
 ### Inputs during conversion
 
@@ -573,16 +662,18 @@ and prepare a review draft. Main asks the Owner before publication.
 
 ## Internal delegation
 
-Main is a front desk. A person waits for each main reply. A channel receives
-the reply only when the turn ends, and later input waits for that turn. So main
-answers short requests directly. It sends work that needs many tool calls, long
-commands, code changes or research to a child session with `session_new`. It
-then ends the turn with a short reply. When the user writes while a child runs,
-Main answers first and steers a child whose goal changed.
+Main and Work sessions handle requests directly by default. Owner, Bot and
+Project instructions determine delegation. After delegation, wait for the
+result without polling. A general publication preference cannot satisfy a
+repository rule that requires authorization for the current task.
 
-A work Session continues until it completes the work or finds a blocker. It does
-ordinary work itself. It uses child sessions only for independent parallel work,
-long commands whose output would flood its context, and independent review.
+Main replies promptly. A channel receives the reply when the turn ends, and
+later input waits for that turn. When delegation is appropriate, Main starts a
+child with `session_new` and ends the turn with a short reply. When the user
+writes while a child runs, Main answers first and steers a child whose goal
+changed. Main verifies the evidence against the Task criteria before acceptance.
+
+A Work Session continues until it completes the work or finds a blocker.
 
 A child session is a Session with `sessions.parent_id`. It has its own context
 and runs at once. There is no count limit and no cwd lock. Children in one

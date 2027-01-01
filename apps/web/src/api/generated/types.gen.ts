@@ -1542,6 +1542,47 @@ export type SessionTotals = TurnUsage & {
     compactions: number;
 };
 
+export type ContextDetails = {
+    external: boolean;
+    snapshots: Array<ContextSnapshot>;
+};
+
+export type ContextSnapshot = {
+    id: string;
+    /**
+     * Nearest preceding active input entry when known.
+     */
+    afterInput?: string;
+    systemTokens: number;
+    schemaTokens: number;
+    sections: Array<ContextSection>;
+    tools: Array<ContextTool>;
+};
+
+export type ContextSection = {
+    name: string;
+    source: string;
+    dynamic: boolean;
+    tokens: number;
+    /**
+     * Same section value as in the previous retained snapshot.
+     */
+    repeated: boolean;
+    /**
+     * Exact match to a public built-in constant only.
+     */
+    content?: string;
+};
+
+export type ContextTool = {
+    name: string;
+    mode: 'direct' | 'onDemand' | 'unknown';
+    /**
+     * Unscaled estimate for this complete tool definition.
+     */
+    tokens: number;
+};
+
 export type SessionContext = CliContextBreakdown & {
     /**
      * Indicates estimated categories even when the total is measured.
@@ -7507,6 +7548,42 @@ export type GetSessionContextResponses = {
 };
 
 export type GetSessionContextResponse = GetSessionContextResponses[keyof GetSessionContextResponses];
+
+export type GetSessionContextDetailsData = {
+    body?: never;
+    path: {
+        botId: string;
+        sessionId: number;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/sessions/{sessionId}/context/details';
+};
+
+export type GetSessionContextDetailsErrors = {
+    /**
+     * The request failed.
+     */
+    403: Error;
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type GetSessionContextDetailsError = GetSessionContextDetailsErrors[keyof GetSessionContextDetailsErrors];
+
+export type GetSessionContextDetailsResponses = {
+    /**
+     * Recent active snapshots, newest first. External CLI requests are unknown.
+     */
+    200: ContextDetails;
+};
+
+export type GetSessionContextDetailsResponse = GetSessionContextDetailsResponses[keyof GetSessionContextDetailsResponses];
 
 export type GetSessionCliRuntimeData = {
     body?: never;

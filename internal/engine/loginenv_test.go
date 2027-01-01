@@ -94,6 +94,12 @@ func TestUserBotUsesOnePasswordThroughTheCLI(t *testing.T) {
 	if err != nil || guide == nil || !strings.Contains(*guide, "op read") || strings.Contains(*guide, "ops-token") {
 		t.Fatalf("guide: %v %v", guide, err)
 	}
+	// Older snapshots can include a private directory list before the same guidance.
+	current := inspectSection("extension-guide", "<extension-guide>\n"+*guide+"\n</extension-guide>")
+	legacy := inspectSection("extension-guide", "<extension-guide>\n- bot: /private-fixture/\n"+*guide+"\n</extension-guide>")
+	if current.Source != "Integrations → Secrets → 1Password" || legacy.Source != "Integrations" || current.Content != nil || legacy.Content != nil {
+		t.Error("inspector must identify only the current 1Password guide and hide both bodies")
+	}
 	// When op is not installed, then the prompt does not mention it and the page warns.
 	env = newToolEnv(home, map[string]string{"PATH": t.TempDir()}, nil)
 	env.setOnePassword(OnePassword{Mode: "connect", ConnectHost: "http://connect", ConnectToken: "c-token"})
@@ -103,10 +109,10 @@ func TestUserBotUsesOnePasswordThroughTheCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer missing.Close(t.Context())
-	guide, _ = missing.Extension.Sections[0].Render(t.Context(), durable.PromptInput{})
+	guide, err = missing.Extension.Sections[0].Render(t.Context(), durable.PromptInput{})
 	info, _ := a.Info(t.Context())
-	if strings.Contains(*guide, "op read") || !strings.Contains(strings.Join(info.Warnings, "\n"), "op CLI is not in the PATH") {
-		t.Fatalf("missing op: %s %v", *guide, info.Warnings)
+	if err != nil || guide != nil || !strings.Contains(strings.Join(info.Warnings, "\n"), "op CLI is not in the PATH") {
+		t.Fatalf("missing op: guide present=%t, err=%v, warnings=%v", guide != nil, err, info.Warnings)
 	}
 }
 

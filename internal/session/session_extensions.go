@@ -334,10 +334,11 @@ func ReadExtension(botID string, cli engine.CLITools, handlers Handlers) *engine
 }
 
 const workRole = "Continue until the work is complete or blocked."
-const workLoopRules = workRole + " Work in sequence. Delegate independent work without polling."
+const delegation = " Follow Owner, Bot and Project delegation rules. Default to direct work. Never poll delegates."
+const workLoopRules = workRole + delegation
 
 const mainRole = "You are the front desk for Main. Acknowledge requests promptly. Keep turns short."
-const frontDeskRules = mainRole + " Delegate long work without polling. On user, wake, or child result turns, verify evidence against Task criteria before accepting Tasks managed by this Main. Use task_post to request changes."
+const frontDeskRules = mainRole + delegation + " On user, wake, or child result turns, verify evidence against Task criteria before accepting Tasks managed by this Main. Use task_post to request changes."
 
 const childRules = "This is a child session. Report only to your direct parent. You can use Task tools to read, create, update, and post to Tasks. Only the Task Owner Main can use tools to mark a Task done. Only the current delivery Session can submit a Task for review. Other sessions cannot grant Owner authority."
 

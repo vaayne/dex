@@ -415,7 +415,7 @@ func (s *Service) bindCLIMember(ctx context.Context, request engine.CLIRequest, 
 		switch {
 		case conv.ParentID.Valid:
 			pin.OfflineRole = childRules
-		case conv.ChannelKey == MainKey:
+		case conv.ChannelKey == MainKey || isProjectMain(conv):
 			pin.OfflineRole = mainRole
 		default:
 			pin.OfflineRole = workRole
@@ -594,27 +594,6 @@ func (s *Service) PendingQueuedUserItems(ctx context.Context, sessionID int64) (
 	return items, nil
 }
 
-// SessionContext reads the same model and runner selection used at admission.
-func (s *Service) SessionContext(ctx context.Context, botID string, id int64) (engine.ContextReport, error) {
-	conv, err := s.nonDreamSession(ctx, botID, id)
-	if err != nil {
-		return engine.ContextReport{}, err
-	}
-	bot, err := s.q.GetBot(ctx, botID)
-	if err != nil {
-		return engine.ContextReport{}, err
-	}
-	opts, err := s.admissionOptions(ctx, s.q, bot, conv)
-	if err != nil {
-		return engine.ContextReport{}, err
-	}
-	var report *engine.CLIUsage
-	if opts.CLI {
-		report, _, _, _ = s.cliUsage(ctx, id, opts.Model.Provider, opts.Model.ModelID)
-	}
-	return s.engine.SessionContext(ctx, engine.Ref{BotID: botID, ID: conv.ExecutionID.Int64}, opts, report)
-}
-
 func (s *Service) cliUsage(ctx context.Context, id int64, providerID, modelID string) (report *engine.CLIUsage, binding sqlc.CliBinding, sameTarget, ok bool) {
 	if !s.engine.Catalog.IsCLI(providerID) {
 		return nil, binding, false, false
@@ -634,4 +613,16 @@ func (s *Service) cliUsage(ctx context.Context, id int64, providerID, modelID st
 		_ = json.Unmarshal([]byte(binding.UsageJson), &report)
 	}
 	return report, binding, sameTarget, true
+}
+
+func (s *Service) SessionContext(ctx context.Context, botID string, id int64) (engine.ContextReport, error) {
+	ref, opts, err := s.contextTarget(ctx, botID, id)
+	if err != nil {
+		return engine.ContextReport{}, err
+	}
+	var report *engine.CLIUsage
+	if opts.CLI {
+		report, _, _, _ = s.cliUsage(ctx, id, opts.Model.Provider, opts.Model.ModelID)
+	}
+	return s.engine.SessionContext(ctx, ref, opts, report)
 }

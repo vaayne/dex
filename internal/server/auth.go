@@ -11,6 +11,8 @@ import (
 	"github.com/vaayne/dex/internal/engine"
 )
 
+type verifiedOwnerKey struct{}
+
 const sessionCookie = "dex_session"
 
 const signIn = "sign in with the access token; run `dex token` on the dex host to print it"
@@ -30,9 +32,12 @@ func requireToken(token string, next http.Handler) http.Handler {
 			return
 		}
 		public := !strings.HasPrefix(r.URL.Path, "/api/") || r.Method == http.MethodPost && r.URL.Path == "/api/session"
-		if !public && token != "" && !authorized(r, token) {
-			writeError(w, http.StatusUnauthorized, signIn)
-			return
+		if !public && token != "" {
+			if !authorized(r, token) {
+				writeError(w, http.StatusUnauthorized, signIn)
+				return
+			}
+			r = r.WithContext(context.WithValue(r.Context(), verifiedOwnerKey{}, true))
 		}
 		next.ServeHTTP(w, r)
 	})

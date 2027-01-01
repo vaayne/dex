@@ -135,6 +135,12 @@ func TestUserReadsAnotherBuiltinSkillWithoutChangingSkillPrecedence(t *testing.T
 	if got, err := invoke(ctx, TaskContext{}); err != nil || got != refText {
 		t.Fatalf("CLI skill_read = %q, %v", got, err)
 	}
+	for id, marker := range map[string]string{"builtin/quickstart": "Quickstart fixture", "dex/quickstart": "dex fixture", "agent/quickstart": "agent fixture"} {
+		got, err := read.Execute(ctx, map[string]any{"path": id}, nil)
+		if err != nil || !strings.Contains(ai.ContentText(got.Output), marker) {
+			t.Errorf("scoped read %s: %v", id, err)
+		}
+	}
 	managed, err := read.Execute(ctx, map[string]any{"path": "agent/quickstart/SKILL.md"}, nil)
 	if err != nil || !strings.Contains(ai.ContentText(managed.Output), "agent fixture") {
 		t.Fatalf("same-name managed skill_read = %q, %v", ai.ContentText(managed.Output), err)

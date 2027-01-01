@@ -2719,6 +2719,30 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/bots/{botId}/sessions/{sessionId}/context/details:
+    parameters:
+      - in: path
+        name: botId
+        required: true
+        schema: { type: string }
+      - $ref: "#/components/parameters/SessionId"
+    get:
+      operationId: getSessionContextDetails
+      description: Returns safe estimates for active context snapshots to a verified Owner. Snapshots precede request hooks and provider conversion.
+      responses:
+        "200":
+          description: Recent active snapshots, newest first. External CLI requests are unknown.
+          headers:
+            Cache-Control:
+              required: true
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ContextDetails" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
   /api/bots/{botId}/sessions/{sessionId}/cli-runtime:
     parameters:
       - in: path
@@ -6076,6 +6100,59 @@ components:
           properties:
             turns: { type: integer }
             compactions: { type: integer }
+
+    ContextDetails:
+      type: object
+      required: [external, snapshots]
+      properties:
+        external: { type: boolean }
+        snapshots:
+          type: array
+          items: { $ref: "#/components/schemas/ContextSnapshot" }
+
+    ContextSnapshot:
+      type: object
+      required: [id, systemTokens, schemaTokens, sections, tools]
+      properties:
+        id: { type: string }
+        afterInput:
+          type: string
+          description: Nearest preceding active input entry when known.
+        systemTokens: { type: integer }
+        schemaTokens: { type: integer }
+        sections:
+          type: array
+          items: { $ref: "#/components/schemas/ContextSection" }
+        tools:
+          type: array
+          items: { $ref: "#/components/schemas/ContextTool" }
+
+    ContextSection:
+      type: object
+      required: [name, source, dynamic, tokens, repeated]
+      properties:
+        name: { type: string }
+        source: { type: string }
+        dynamic: { type: boolean }
+        tokens: { type: integer }
+        repeated:
+          type: boolean
+          description: Same section value as in the previous retained snapshot.
+        content: {
+          type: string,
+          description: Exact match to a public built-in constant only.,
+        }
+
+    ContextTool:
+      type: object
+      required: [name, mode, tokens]
+      properties:
+        name: { type: string }
+        mode: { type: string, enum: [direct, onDemand, unknown] }
+        tokens: {
+          type: integer,
+          description: Unscaled estimate for this complete tool definition.,
+        }
 
     SessionContext:
       allOf:

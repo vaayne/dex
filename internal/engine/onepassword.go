@@ -47,12 +47,14 @@ func findOp(env map[string]string) string {
 	return ""
 }
 
+const opCLIGuide = "The tool environment has a signed-in 1Password CLI: resolve references with op read and never print secrets."
+
 // secretsGuide tells the bot where secrets come from.
 func secretsGuide(op OnePassword, opPath string) string {
 	if op.Mode == "" || opPath == "" {
 		return ""
 	}
-	return "The tool environment has a signed-in 1Password CLI: resolve references with op read and never print secrets."
+	return opCLIGuide
 }
 
 // ResolveProviderAPIKey keeps an explicit 1Password reference out of HTTP headers and storage.

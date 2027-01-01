@@ -183,7 +183,11 @@ The [engine extension loader](../../internal/engine/extensions.go) connects
 servers before it resumes the bot Harness. This is a shared wait for all
 Sessions of a Bot, including Sessions that use another Runner. MCP servers
 use control-host configuration and do not need a lease on the default Runner.
-The loader adds the current skill paths and the Bot's extension levels to the native prompt.
+The native prompt lists skill triggers with scoped `skill_read` IDs for local
+managed skills, relative workdir files where possible, and Runner paths for
+remote skills. For example, `agent/review` opens `agent/review/SKILL.md`.
+Nested skills keep the full file key. Use `skill_list` for managed disk paths.
+The prompt omits installation directories.
 MCP tools use the names `mcp__<server>__<tool>`. A call has a 600-second
 limit. Cancellation stops the local wait but does not confirm remote exit. In owner sessions, `tool_search` searches the built-in
 and MCP tools available to the current model. It adds only matching deferred

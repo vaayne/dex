@@ -301,18 +301,39 @@ func (e ConnectionFieldKey) Valid() bool {
 	}
 }
 
+// Defines values for ContextToolMode.
+const (
+	ContextToolModeDirect   ContextToolMode = "direct"
+	ContextToolModeOnDemand ContextToolMode = "onDemand"
+	ContextToolModeUnknown  ContextToolMode = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the ContextToolMode enum.
+func (e ContextToolMode) Valid() bool {
+	switch e {
+	case ContextToolModeDirect:
+		return true
+	case ContextToolModeOnDemand:
+		return true
+	case ContextToolModeUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for DesktopAddressKind.
 const (
-	Direct    DesktopAddressKind = "direct"
-	Tailscale DesktopAddressKind = "tailscale"
+	DesktopAddressKindDirect    DesktopAddressKind = "direct"
+	DesktopAddressKindTailscale DesktopAddressKind = "tailscale"
 )
 
 // Valid indicates whether the value is a known member of the DesktopAddressKind enum.
 func (e DesktopAddressKind) Valid() bool {
 	switch e {
-	case Direct:
+	case DesktopAddressKindDirect:
 		return true
-	case Tailscale:
+	case DesktopAddressKindTailscale:
 		return true
 	default:
 		return false
@@ -2242,6 +2263,48 @@ type ConnectionField struct {
 
 // ConnectionFieldKey defines model for ConnectionField.Key.
 type ConnectionFieldKey string
+
+// ContextDetails defines model for ContextDetails.
+type ContextDetails struct {
+	External  bool              `json:"external"`
+	Snapshots []ContextSnapshot `json:"snapshots"`
+}
+
+// ContextSection defines model for ContextSection.
+type ContextSection struct {
+	// Content Exact match to a public built-in constant only.
+	Content *string `json:"content,omitempty"`
+	Dynamic bool    `json:"dynamic"`
+	Name    string  `json:"name"`
+
+	// Repeated Same section value as in the previous retained snapshot.
+	Repeated bool   `json:"repeated"`
+	Source   string `json:"source"`
+	Tokens   int    `json:"tokens"`
+}
+
+// ContextSnapshot defines model for ContextSnapshot.
+type ContextSnapshot struct {
+	// AfterInput Nearest preceding active input entry when known.
+	AfterInput   *string          `json:"afterInput,omitempty"`
+	Id           string           `json:"id"`
+	SchemaTokens int              `json:"schemaTokens"`
+	Sections     []ContextSection `json:"sections"`
+	SystemTokens int              `json:"systemTokens"`
+	Tools        []ContextTool    `json:"tools"`
+}
+
+// ContextTool defines model for ContextTool.
+type ContextTool struct {
+	Mode ContextToolMode `json:"mode"`
+	Name string          `json:"name"`
+
+	// Tokens Unscaled estimate for this complete tool definition.
+	Tokens int `json:"tokens"`
+}
+
+// ContextToolMode defines model for ContextTool.Mode.
+type ContextToolMode string
 
 // ContextWindowInput defines model for ContextWindowInput.
 type ContextWindowInput struct {
@@ -5866,6 +5929,9 @@ type ServerInterface interface {
 	// (GET /api/bots/{botId}/sessions/{sessionId}/context)
 	GetSessionContext(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
 
+	// (GET /api/bots/{botId}/sessions/{sessionId}/context/details)
+	GetSessionContextDetails(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
+
 	// (POST /api/bots/{botId}/sessions/{sessionId}/continue)
 	ContinueSession(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
 
@@ -7999,6 +8065,41 @@ func (siw *ServerInterfaceWrapper) GetSessionContext(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetSessionContext(w, r, botId, sessionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetSessionContextDetails operation middleware
+func (siw *ServerInterfaceWrapper) GetSessionContextDetails(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "botId" -------------
+	var botId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "sessionId" -------------
+	var sessionId SessionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sessionId", r.PathValue("sessionId"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sessionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSessionContextDetails(w, r, botId, sessionId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -12279,6 +12380,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/history", wrapper.GetSessionHistory)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/items/{itemId}", wrapper.GetSessionItem)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/context", wrapper.GetSessionContext)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/context/details", wrapper.GetSessionContextDetails)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/cli-runtime", wrapper.GetSessionCliRuntime)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/cli-tasks/{taskId}/stop", wrapper.StopSessionCliTask)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/abort", wrapper.AbortSession)
@@ -15669,6 +15771,88 @@ type GetSessionContextdefaultJSONResponse struct {
 }
 
 func (response GetSessionContextdefaultJSONResponse) VisitGetSessionContextResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSessionContextDetailsRequestObject struct {
+	BotId     string    `json:"botId"`
+	SessionId SessionId `json:"sessionId"`
+}
+
+type GetSessionContextDetailsResponseObject interface {
+	VisitGetSessionContextDetailsResponse(w http.ResponseWriter) error
+}
+
+type GetSessionContextDetails200ResponseHeaders struct {
+	CacheControl string
+}
+
+type GetSessionContextDetails200JSONResponse struct {
+	Body    ContextDetails
+	Headers GetSessionContextDetails200ResponseHeaders
+}
+
+func (response GetSessionContextDetails200JSONResponse) VisitGetSessionContextDetailsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Cache-Control: %w", err)
+		}
+		w.Header().Set("Cache-Control", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSessionContextDetails403JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetSessionContextDetails403JSONResponse) VisitGetSessionContextDetailsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSessionContextDetails404JSONResponse Error
+
+func (response GetSessionContextDetails404JSONResponse) VisitGetSessionContextDetailsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSessionContextDetailsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetSessionContextDetailsdefaultJSONResponse) VisitGetSessionContextDetailsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -23024,6 +23208,9 @@ type StrictServerInterface interface {
 	// (GET /api/bots/{botId}/sessions/{sessionId}/context)
 	GetSessionContext(ctx context.Context, request GetSessionContextRequestObject) (GetSessionContextResponseObject, error)
 
+	// (GET /api/bots/{botId}/sessions/{sessionId}/context/details)
+	GetSessionContextDetails(ctx context.Context, request GetSessionContextDetailsRequestObject) (GetSessionContextDetailsResponseObject, error)
+
 	// (POST /api/bots/{botId}/sessions/{sessionId}/continue)
 	ContinueSession(ctx context.Context, request ContinueSessionRequestObject) (ContinueSessionResponseObject, error)
 
@@ -25037,6 +25224,33 @@ func (sh *strictHandler) GetSessionContext(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetSessionContextResponseObject); ok {
 		if err := validResponse.VisitGetSessionContextResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSessionContextDetails operation middleware
+func (sh *strictHandler) GetSessionContextDetails(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId) {
+	var request GetSessionContextDetailsRequestObject
+
+	request.BotId = botId
+	request.SessionId = sessionId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetSessionContextDetails(ctx, request.(GetSessionContextDetailsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSessionContextDetails")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSessionContextDetailsResponseObject); ok {
+		if err := validResponse.VisitGetSessionContextDetailsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
