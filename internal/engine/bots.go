@@ -18,6 +18,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vaayne/dex/internal/db/sqlc"
+
 	"github.com/vaayne/dex/harness"
 	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/harness/codemode"
@@ -1958,6 +1960,7 @@ func (a *Bots) close(ctx context.Context) {
 
 func (a *Bots) files(botID string, handle runner.Handle) *botExtensions {
 	files := newBotExtensions(a.config.Home, a.config.DataDir, botID, handle, a.env, a.vault)
+	files.q = sqlc.New(a.control)
 	files.mcp = a.config.MCPServers
 	files.onSkillChange = func(scope string) { a.markExtensionChange(botID, scope, "skill write") }
 	for _, level := range files.levels {

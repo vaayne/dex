@@ -13,6 +13,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
+
 	"github.com/vaayne/dex/internal/runner"
 )
 
@@ -422,6 +425,9 @@ func (a *Bots) getWorkdirSkill(ctx context.Context, botID, name string, override
 }
 
 func (a *Bots) CreateBotSkill(ctx context.Context, botID, dirName, content string) (SkillDetail, error) {
+	if err := db.CheckBotWrite(ctx, sqlc.New(a.control), botID); err != nil {
+		return SkillDetail{}, err
+	}
 	if !botIDPattern.MatchString(botID) {
 		return SkillDetail{}, ErrInvalidInput
 	}
@@ -434,6 +440,9 @@ func (a *Bots) CreateBotSkill(ctx context.Context, botID, dirName, content strin
 }
 
 func (a *Bots) UpdateBotSkill(ctx context.Context, botID, name, content string) (SkillDetail, error) {
+	if err := db.CheckBotWrite(ctx, sqlc.New(a.control), botID); err != nil {
+		return SkillDetail{}, err
+	}
 	if !botIDPattern.MatchString(botID) {
 		return SkillDetail{}, ErrInvalidInput
 	}
@@ -446,6 +455,9 @@ func (a *Bots) UpdateBotSkill(ctx context.Context, botID, name, content string) 
 }
 
 func (a *Bots) DeleteBotSkill(ctx context.Context, botID, name string) error {
+	if err := db.CheckBotWrite(ctx, sqlc.New(a.control), botID); err != nil {
+		return err
+	}
 	if !botIDPattern.MatchString(botID) {
 		return ErrInvalidInput
 	}

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vaayne/dex/internal/db/sqlc"
+
 	"github.com/vaayne/dex/harness/mcp"
 	"github.com/vaayne/dex/harness/mcp/oauth"
 	"github.com/vaayne/dex/internal/db"
@@ -127,6 +129,9 @@ func (a *Bots) mcpOAuthEntry(ctx context.Context, botID, scope, name string) (se
 	}
 	for _, entry := range entries {
 		if entry.info.Name == name && entry.info.Scope == scope && entry.config.OAuth != nil && !entry.config.Disabled {
+			if err := db.CheckBotWrite(ctx, sqlc.New(a.config.MCPServers.db), entry.scopeID); err != nil {
+				return serverEntry{}, err
+			}
 			return entry, validateMCPOAuth(entry.config)
 		}
 	}

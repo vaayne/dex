@@ -112,6 +112,12 @@ IDs are protected from deletion. Each Project has a separate Main Session
 with key `project:<id>`. Only the Bot's own `main` key grants Bot Main access.
 Creation commits the Bot, Session and Project together without a model call.
 
+The shared Coordinator reports `settingsReadOnly: true` in Bot details and lists.
+Its saved settings, Bot memory, summary and integrations remain available.
+Bot-level writes fail before they change data. Use Project instructions and
+memory for local guidance. Select a model in the Session. Global settings
+and converted Projects' private storage keep their existing scope.
+
 Use `GET /api/projects` to list Projects. Use `GET` or `PATCH` on
 `/api/projects/{projectId}` to read or change a Project. A rename preserves
 both `id` and `mainSessionId`. Set `icon`, `description` or `instructions` to

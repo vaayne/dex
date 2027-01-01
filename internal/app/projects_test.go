@@ -157,7 +157,12 @@ func TestUserKeepsBotOnCoordinatorIDCollision(t *testing.T) {
 	d.must(t, "POST", "/api/projects", map[string]string{"name": "test"}, nil, 409)
 	var existing apiBot
 	d.must(t, "GET", "/api/bots/coordinator", nil, &existing)
-	if existing.Name != "Existing" || existing.ModelID != "echo" {
+	if existing.Name != "Existing" {
+		t.Fatal(existing)
+	}
+	existing.Name = "Legacy"
+	d.must(t, "PUT", "/api/bots/coordinator", existing, &existing)
+	if existing.Name != "Legacy" || existing.ModelID != "echo" {
 		t.Fatal(existing)
 	}
 	d.mainSession(t)
@@ -998,5 +1003,75 @@ func TestUserOutsideProjectCannotEnterItThroughCreationTools(t *testing.T) {
 	}
 	if count(t, conn, "SELECT count(*) FROM sessions") != before || count(t, conn, "SELECT count(*) FROM tasks") != 0 {
 		t.Fatal("rejected creation left a Session or Task")
+	}
+}
+
+func requireCoordinatorReadOnly(t *testing.T, d *dex, method, path string, body any) {
+	t.Helper()
+	var response api.Error
+	d.must(t, method, path, body, &response, 400)
+	if !strings.Contains(response.Error, "Coordinator is read-only") {
+		t.Fatalf("%s %s: %s", method, path, response.Error)
+	}
+}
+
+func TestSharedCoordinatorReadOnly(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	d := startDex(t, root, "")
+	d.setModel(t, "echo")
+	var a, b bot.Project
+	d.must(t, "POST", "/api/projects", map[string]string{"name": "A"}, &a, 201)
+	d.must(t, "POST", "/api/projects", map[string]string{"name": "B"}, &b, 201)
+	d.must(t, "PATCH", "/api/projects/"+a.ID, map[string]string{"instructions": "A only"}, nil)
+	requireCoordinatorReadOnly(t, d, "PUT", "/api/bots/coordinator", apiBot{Name: "A", Provider: "faux", ModelID: "shout"})
+	const path = "/api/bots/coordinator"
+	if status, raw := putAvatarImage(t, d, "coordinator", pngImage(t)); status != 400 || !strings.Contains(string(raw), "Coordinator is read-only") {
+		t.Fatal(status, string(raw))
+	}
+	d.must(t, "GET", path+"/avatar-image", nil, nil, 404)
+	requireCoordinatorReadOnly(t, d, "PUT", path+"/tool-models", map[string]string{"slot": "image", "provider": "", "modelId": ""})
+	requireCoordinatorReadOnly(t, d, "PUT", path+"/notification-targets", map[string]string{"targetId": ""})
+	requireCoordinatorReadOnly(t, d, "PUT", path+"/vault", map[string]string{"scope": "agent", "name": "TEST", "value": "synthetic"})
+	requireCoordinatorReadOnly(t, d, "POST", path+"/integrations/skills", map[string]string{"name": "release", "content": "---\ndescription: Release\n---\n"})
+	requireCoordinatorReadOnly(t, d, "POST", path+"/integrations/mcp", map[string]string{"name": "docs", "url": "https://example.com/mcp"})
+	requireCoordinatorReadOnly(t, d, "PUT", path+"/integrations/plugin-tools", map[string]any{"tools": []string{}})
+	if got := taskTool(t, d, d.mainSession(t), "bot_update", map[string]string{"bot": "Coordinator", "instructions": "A only"}); !strings.Contains(got, "read-only") {
+		t.Fatal(got)
+	}
+	d.stop()
+	d = startDex(t, root, "")
+	var saved bot.Bot
+	d.must(t, "GET", path, nil, &saved)
+	if !saved.SettingsReadOnly || saved.Name != "Coordinator" || saved.Instructions != "" || saved.Avatar != "" {
+		t.Fatal(saved)
+	}
+	c := botSession{bots: &bots{t: t, d: d}, bot: "coordinator", id: b.MainSessionID}
+	c.send("probe")
+	c.watch().until(t, "B retains model", answered("echo: probe"))
+}
+
+func TestCoordinatorMemoryAndSkills(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	d.setModel(t, "tool")
+	var p bot.Project
+	d.must(t, "POST", "/api/projects", map[string]string{"name": "Atlas"}, &p, 201)
+	var main sessionListItem
+	d.must(t, "GET", "/api/bots/coordinator/sessions/main", nil, &main)
+	for _, input := range []string{
+		`memory_write {"scope":"bot","path":"note.md","content":"blocked"}`,
+		`memory_write {"path":"agents/coordinator/note.md","content":"blocked"}`,
+		`memory_write {"scope":"bot_summary","path":"SUMMARY.md","content":"blocked"}`,
+		`skill_write {"path":"agent/guide/SKILL.md","content":"blocked"}`,
+		`mcp_server_set {"level":"agent","name":"guide","config":{"disabled":true}}`,
+	} {
+		if got := taskTurnForBot(t, d, "coordinator", main.ID, input); !strings.Contains(got, "read-only") {
+			t.Fatalf("%s: %s", input, got)
+		}
+	}
+	taskTurnForBot(t, d, "coordinator", p.MainSessionID, `memory_write {"scope":"project","path":"note.md","content":"Atlas only"}`)
+	if got := taskTurnForBot(t, d, "coordinator", p.MainSessionID, `memory_read {"scope":"project","path":"note.md"}`); !strings.Contains(got, "Atlas only") {
+		t.Fatal(got)
 	}
 }
