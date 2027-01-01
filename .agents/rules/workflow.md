@@ -1,59 +1,16 @@
 # Workflow
 
-Read this for every task.
+Follow [setup](../../docs/dev/development.md#set-up). Keep short tasks in
+`mise.toml`, multi-command tasks in `.mise/tasks/` with `#MISE description=`,
+and helpers in `.mise/scripts/`. Reuse tasks.
 
-## Commands
-
-- Run commands through mise: `mise tasks` lists them, `mise run <task>` runs
-  one. Do not copy a task's commands into a shell or a document.
-- Put a new public task with more than one command in `.mise/tasks/<name>`
-  (or `.mise/tasks/<group>/<name>`), with a `#MISE description=` line. Put
-  CI-only or internal helper scripts in `.mise/scripts/`. Keep short tasks in
-  `mise.toml`.
-- After a clone, run `mise install` and `mise run install all` (which installs
-  dependencies, Git hooks, and pinned agent skills).
-
-## Commits
-
-- Format the subject as `<scope>: <description>`. The scope is the area that
-  changed: `control`, `web`, `db`, `docs`, `ci`, `treewide`. Do not
-  use Conventional Commit types such as `feat:` or `fix:`. Emoji are allowed.
-- Write the subject in the imperative, with at most 72 characters. Use the
-  body for the reason when the diff does not show it.
-- Make each commit one logical change. Commit formatter output separately from
-  behavior changes.
-- Follow [verification](verification.md) for local and CI checks.
-  Mark a PR ready or merge it only when CI passes.
-- Do not amend or force-push unless the user asks. Use
-  `git push --force-with-lease`, never `--force`.
-- Do not add `Signed-off-by`. Run `mise run install hooks` to install the
-  `commit-msg` hook. It checks the subject and rejects sign-off trailers.
-  It skips Git-generated merge, revert, fixup, and squash subjects.
-- Never commit secrets, `.env`, or `.local/`.
-- Before you commit, read the staged diff. After you commit, read
-  `git show --stat HEAD`.
-
-## Issues and pull requests
-
-Creating or editing an issue, a PR, a comment, a release, or a label publishes
-content. Do it only when the user asks for it in the current task. Use `gh`
-with `--body-file`. Use the templates in `.github/`.
-
-- Use issues to track work that is not yet scheduled for implementation.
-  Write acceptance criteria as user scenarios.
-- One PR has one purpose. No PR requires an issue or an explanation for its
-  absence. You can link an existing issue in `## Refs` (`Closes #123`,
-  `Fixes #123`, or `Refs #123`).
-- Use the commit subject format for the PR title. Fill all required sections in the
-  [PR template](../../.github/pull_request_template.md). For non-test files
-  under `apps/web/src/components/` or `apps/web/src/routes/`, attach GitHub
-  screenshots or state in `## Test` why you skipped `dev:screenshots`.
-- [PR policy](../../.github/workflows/pr-policy.yml) checks these rules on
-  drafts too. It skips PRs that a bot opens, such as Dependabot updates. A
-  PR that is ready for review must also have at least one checklist item,
-  with all items checked. Run `mise run check pr <number>`
-  to check an open PR locally.
-- Merge only when the user authorizes it, with
-  `gh pr merge --match-head-commit <reviewed sha>`.
-- Releases: follow [releasing](../../docs/dev/releasing.md) (`mise run
-  release:bump` updates `VERSION` and `CHANGELOG.md`).
+- Commit one change. Separate formatting. Review the staged diff, then check
+  `git show --stat HEAD` after commit. Use an imperative `<area>: <description>`
+  (72 characters max, no type prefix or sign-off) for commits and PR titles.
+- For authorized development, open a [PR](../../.github/pull_request_template.md)
+  after local checks pass unless the task limits delivery. No issue or separate
+  approval is required. Use `gh` with `--body-file`. Follow [PR policy](../../docs/dev/releasing.md#ci-checks)
+  even for drafts. Publish issues, comments or labels only on request.
+- Require green CI before ready or merge. Get explicit permission for each
+  merge (`gh pr merge --match-head-commit <reviewed-sha>`), amend, force push
+  (`--force-with-lease` only) or [release](../../docs/dev/releasing.md#releases).
