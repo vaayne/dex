@@ -177,16 +177,17 @@ custom tool names and definitions stay private. Source labels list possible
 settings and standard filenames. They never include private paths or values.
 The inspector stores no new text.
 
-Compare the same synthetic session in the
-[original desktop panel](../assets/context-desktop-before.png) and the
-[desktop inspector](../assets/context-desktop-sections.png).
-The [schema list](../assets/context-desktop-schemas.png) shows direct tools.
-[Scroll to the end](../assets/context-desktop-schemas-bottom.png) to see
-`memory_search` on demand, also visible on the [narrow screen](../assets/context-phone-schemas-bottom.png).
-On a phone, compare the [original panel](../assets/context-phone-before.png)
-with the [updated summary](../assets/context-phone-summary.png), then open
-[sections](../assets/context-phone-sections.png) or
-[schemas](../assets/context-phone-schemas.png).
+The original [desktop](../assets/context-desktop-before.png) and
+[phone](../assets/context-phone-before.png) panels show the previous entry.
+The updated views use the same synthetic session on both screen sizes.
+
+- Desktop — Open the [summary](../assets/context-desktop-summary.png),
+  then inspect [sections](../assets/context-desktop-sections.png) and
+  [schemas](../assets/context-desktop-schemas.png). [Scroll to the end](../assets/context-desktop-schemas-bottom.png)
+  to see `memory_search` on demand.
+- Phone — Open the [summary](../assets/context-phone-summary.png), then
+  inspect [sections](../assets/context-phone-sections.png) and
+  [schemas](../assets/context-phone-schemas.png). The full tool list fits on one screen.
 
 ### Measure prompt changes
 
