@@ -362,6 +362,17 @@ func TestUserUpgradesToolResultAnswerAndCleansFailedBackup(t *testing.T) {
 	_, err = child.ExecContext(ctx, terminalHistory)
 	check(err)
 	check(child.Close())
+	t.Run("undispatched", func(t *testing.T) {
+		t.Parallel()
+		// A tool call in the message does not imply that the harness dispatched it.
+		dir := splitHistoryCopy(t, root, `update submissions set record=json_set(record,'$.answer',26) where request_id='q3';
+ delete from entries where id in (28,30);
+ delete from tasks where id in (27,29);
+ delete from record_ids where id in (27,28,29,30)`)
+		if err := upgrade.Storage(t.Context(), dir); err != nil {
+			t.Fatal(err)
+		}
+	})
 	for _, tc := range []struct{ name, mutation string }{
 		{"answer-user-entry", "update submissions set record=json_set(record,'$.answer',16) where request_id='q1'"},
 		{"answer-missing-entry", "update submissions set record=json_set(record,'$.answer',999) where request_id='q1'"},
@@ -370,6 +381,9 @@ func TestUserUpgradesToolResultAnswerAndCleansFailedBackup(t *testing.T) {
 		{"forward", "update submissions set record=json_set(record,'$.answer',30) where request_id='q1'"},
 		{"backward", "update submissions set record=json_set(record,'$.answer',21) where request_id='q3'"},
 		{"assistant", "update submissions set record=json_set(record,'$.answer',26) where request_id='q1'"},
+		{"mixed-answer", "update submissions set record=json_set(record,'$.answer',18) where request_id='q1'"},
+		{"single-assistant", "update submissions set record=json_set(record,'$.answer',26) where request_id='q3'"},
+		{"shared-assistant", "update submissions set record=json_set(record,'$.answer',18) where request_id in ('q0','q1','q2')"},
 		{"intermediate", "update submissions set record=json_set(record,'$.answer',11) where request_id='q1'"},
 		{"conversation", "update submissions set conversation_id=3,record=json_set(record,'$.conversationId',3) where request_id='q3'"},
 		{"input", "update submissions set record=json_set(record,'$.entry',15) where request_id='q1'"},
@@ -401,6 +415,15 @@ func TestUserUpgradesToolResultAnswerAndCleansFailedBackup(t *testing.T) {
 				t.Fatal(e)
 			}
 			defer c.Close()
+			if tc.name == "shared-assistant" {
+				// Keep the child receipt consistent so the execution check must reject the answer.
+				if _, e = c.ExecContext(t.Context(), "attach ? as control", filepath.Join(dir, "control.sqlite")); e != nil {
+					t.Fatal(e)
+				}
+				if _, e = c.ExecContext(t.Context(), "update control.submissions set native_answer_id=18 where id='result:q0'"); e != nil {
+					t.Fatal(e)
+				}
+			}
 			if _, e = c.ExecContext(t.Context(), tc.mutation); e != nil {
 				t.Fatal(e)
 			}

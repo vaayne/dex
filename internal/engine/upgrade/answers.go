@@ -19,10 +19,12 @@ import (
 // of that generation, including inputs admitted between model calls.
 func validateAnswers(ctx context.Context, c *sql.DB) error {
 	rows, err := c.QueryContext(ctx, `
- select e.conversation_id,e.commit_seq,e.id,coalesce(e.record->>'byTaskId',0),0,0
+ select e.conversation_id,e.commit_seq,e.id,coalesce(e.record->>'byTaskId',0),0,0,0
  from old.exec_entries e where e.record->>'kind'='pi.assistant'
  union all
- select e.conversation_id,e.commit_seq,e.id,coalesce(a.record->>'byTaskId',0),coalesce(a.id,0),r.id
+ select e.conversation_id,e.commit_seq,e.id,coalesce(a.record->>'byTaskId',0),coalesce(a.id,0),r.id,
+ (r.id in (select record->>'$.input.assistant' from old.exec_tasks
+           where kind='pi.tool' and record->>'$.input.kind'='model')) is true
  from old.exec_submissions s join old.exec_entries e on e.id=s.record->>'entry'
  join old.exec_entries r on r.id=s.record->>'answer'
  left join old.exec_tasks t on r.record->>'kind'='pi.tool-result' and t.id=r.record->>'byTaskId'
@@ -34,12 +36,13 @@ func validateAnswers(ctx context.Context, c *sql.DB) error {
 		return err
 	}
 	defer rows.Close()
-	var conversation, generation, last int64
+	var conversation, generation, last, shared int64
 	seen := map[int64]bool{}
 	tools := map[int64]int64{}
 	for rows.Next() {
 		var conv, seq, id, gen, assistant, answer int64
-		if err = rows.Scan(&conv, &seq, &id, &gen, &assistant, &answer); err != nil {
+		var dispatched bool
+		if err = rows.Scan(&conv, &seq, &id, &gen, &assistant, &answer, &dispatched); err != nil {
 			return err
 		}
 		if conv != conversation {
@@ -51,18 +54,28 @@ func validateAnswers(ctx context.Context, c *sql.DB) error {
 					return fmt.Errorf("interleaved generation %d", gen)
 				}
 				seen[gen] = true
-				generation, last = gen, id
+				generation, last, shared = gen, id, 0
 			}
 			continue
 		}
 		if assistant == 0 || gen != generation || gen != 0 && assistant != last {
 			return fmt.Errorf("answer %d outside generation for input %d", answer, id)
 		}
-		if assistant != answer {
-			if gen == 0 || tools[assistant] != 0 && tools[assistant] != answer {
+		if gen == 0 {
+			if assistant != answer {
 				return fmt.Errorf("invalid tool answer %d", answer)
 			}
+			continue
+		}
+		// Settlement assigns one answer to every input, including later additions.
+		if shared != 0 && shared != answer {
+			return fmt.Errorf("conflicting answers for generation %d", gen)
+		}
+		shared = answer
+		if assistant != answer {
 			tools[assistant] = answer
+		} else if dispatched {
+			return fmt.Errorf("assistant %d dispatched tools and cannot be the answer", assistant)
 		}
 	}
 	if err = rows.Err(); err != nil || len(tools) == 0 {
