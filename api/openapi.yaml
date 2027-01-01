@@ -6757,6 +6757,11 @@ components:
       ]
       properties:
         id: { type: string, readOnly: true, description: The bot ID. }
+        settingsReadOnly: {
+          type: boolean,
+          readOnly: true,
+          description: Bot settings are shared across Projects and cannot be changed.,
+        }
         activity:
           allOf:
             - $ref: "#/components/schemas/BotActivity"

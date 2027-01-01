@@ -14,6 +14,8 @@ import (
 	"sync"
 	"uuid"
 
+	"github.com/vaayne/dex/internal/db"
+
 	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
@@ -117,6 +119,9 @@ func (s *MCPStore) write(ctx context.Context, botID, name string, c serverConfig
 		if err := q.LockBotWriter(ctx); err != nil {
 			return err
 		}
+		if err := db.CheckBotWrite(ctx, q, botID); err != nil {
+			return err
+		}
 		exists, err := q.BotExists(ctx, botID)
 		if err != nil {
 			return err
@@ -184,6 +189,9 @@ func (s *MCPStore) write(ctx context.Context, botID, name string, c serverConfig
 func (s *MCPStore) remove(ctx context.Context, botID, name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := db.CheckBotWrite(ctx, sqlc.New(s.db), botID); err != nil {
+		return err
+	}
 	// One SQL statement is a transaction. The revision changes only after it commits.
 	count, err := sqlc.New(s.db).RemoveMCPServer(ctx, sqlc.RemoveMCPServerParams{BotID: botID, Name: name})
 	if err != nil {

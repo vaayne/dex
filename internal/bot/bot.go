@@ -15,6 +15,7 @@ import (
 	"uuid"
 
 	"github.com/vaayne/dex/internal/change"
+	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/runner"
@@ -72,6 +73,7 @@ type Activity struct {
 
 // Bot holds the settings of one bot. An empty ModelID means no model is chosen.
 type Bot struct {
+	SettingsReadOnly bool      `json:"settingsReadOnly,omitzero"`
 	Activity         *Activity `json:"activity,omitzero"`
 	ID               string    `json:"id"`
 	Name             string    `json:"name"`
@@ -94,7 +96,17 @@ func (s *Service) Bot(ctx context.Context, id string) (Bot, error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		return Bot{}, ErrNotFound
 	}
-	return botView(row), err
+	if err != nil {
+		return Bot{}, err
+	}
+	return s.settingsView(ctx, row)
+}
+
+func (s *Service) settingsView(ctx context.Context, row sqlc.Bot) (Bot, error) {
+	b := botView(row)
+	readOnly, err := db.IsCoordinator(ctx, s.q, row.ID)
+	b.SettingsReadOnly = readOnly
+	return b, err
 }
 
 func botView(row sqlc.Bot) Bot {
@@ -118,7 +130,10 @@ func (s *Service) ListBots(ctx context.Context) ([]Bot, error) {
 	}
 	bots := make([]Bot, len(rows))
 	for i, row := range rows {
-		bots[i] = botView(row.Bot)
+		bots[i], err = s.settingsView(ctx, row.Bot)
+		if err != nil {
+			return nil, err
+		}
 		current := Activity{
 			MainSessionID: row.MainSessionID, AutomationFailed: row.AutomationFailed == 1,
 			ActiveSessions: row.ActiveSessions, EnabledAutomations: row.EnabledAutomations,
@@ -138,7 +153,7 @@ func (s *Service) SaveBot(ctx context.Context, id string, a Bot, o SaveOptions) 
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		var getErr error
-		oldRow, getErr = s.q.GetBot(ctx, id)
+		oldRow, getErr = s.writableBot(ctx, id)
 		if errors.Is(getErr, sql.ErrNoRows) {
 			return ErrNotFound
 		}

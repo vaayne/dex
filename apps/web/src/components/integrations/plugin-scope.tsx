@@ -49,7 +49,7 @@ export function ScopePicker({
         <Select value={value} onChange={(e) => change(e.target.value)} disabled={pending}>
           <option value="">All current and future Bots</option>
           {bots.data?.bots
-            .filter((bot) => bot.id)
+            .filter((bot) => bot.id && !bot.settingsReadOnly)
             .map((bot) => (
               <option key={bot.id} value={bot.id}>
                 Only {bot.id && botLabel(bots.data?.bots, bot.id)}

@@ -153,3 +153,18 @@ test("Cherry and Dex track separate Tasks with one Coder", async ({ app, browser
   await approve(cherry);
   await approve(dex);
 });
+
+test("Coordinator settings link only to the selected Project", async ({ app, browser, screen }) => {
+  await app.open("/");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+  const { data: first } = await createProject({ client, body: { name: "North" }, throwOnError: true });
+  const { data: second } = await createProject({ client, body: { name: "South" }, throwOnError: true });
+
+  await app.open("/b/coordinator/bot");
+  await expect(screen.getByText("All projects share these read-only settings.")).toBeVisible();
+  await expect(screen.getByRole("textbox", "Name", { exact: true })).toHaveCount(0);
+  await expect(screen.getByRole("link", "Open " + first.name)).toHaveCount(0);
+  await app.open("/b/coordinator/bot?project=" + second.id);
+  await screen.getByRole("link", "Open " + second.name).tap();
+  await expect(browser).toHaveURL("/b/coordinator/s/" + second.mainSessionId);
+});

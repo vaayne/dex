@@ -1,13 +1,16 @@
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { useBotSettings, useBotId } from "../lib/bot-scope";
 import { useState } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, useSearch } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import {
   getBotIntegrationsOptions,
   listBotPluginToolsOptions,
   listModelsOptions,
+  listProjectsOptions,
+  getToolModelsOptions,
+  getNotificationTargetsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
 
 import { findModel, saveBot, useBotModel } from "../lib/bot";
@@ -19,6 +22,8 @@ import { Input } from "../components/form";
 import { InstructionsEditor } from "../components/instructions-editor";
 import { Badge } from "../components/ui/badge";
 
+import { BotAvatar } from "../components/bot-avatar";
+import { projectRoute } from "../components/project-nav";
 import { ConvertBot } from "../components/convert-bot";
 import { BotAvatarSettings } from "../components/bot-avatar-settings";
 import { BotChannelsSection } from "./channels";
@@ -66,8 +71,92 @@ export function BotPage() {
   );
 }
 
+function CoordinatorSettings({ bot }: { bot: Settings["bot"] }) {
+  const botId = useBotId();
+  const { project } = useSearch({ from: "/b/$botId/bot" });
+  const projects = useQuery({ ...listProjectsOptions(), enabled: !!project });
+  const current = projects.data?.projects.find((p) => p.id === project);
+  const models = useQuery(getToolModelsOptions({ path: { botId } }));
+  const targets = useQuery(getNotificationTargetsOptions({ path: { botId } }));
+
+  const rows = [
+    ["Model", [bot.provider, bot.modelId].filter(Boolean).join(" / ") || "None"],
+    ["Thinking", bot.thinkingLevel || "Default"],
+    ["Fallback", [bot.fallbackProvider, bot.fallbackModelId].filter(Boolean).join(" / ") || "None"],
+    ["Context window", bot.contextWindow?.toLocaleString() || "Default"],
+    ["Instructions", bot.instructions || "None"],
+  ];
+
+  return (
+    <>
+      <Section title="Shared Coordinator">
+        <Panel>
+          <div className="flex items-center gap-3 px-4 py-4">
+            <BotAvatar bot={bot} size={40} className="size-10 shrink-0" />
+            <div className="min-w-0 text-sm">
+              <p className="font-medium break-words">{bot.name}</p>
+              <p className="text-muted-foreground">All projects share these read-only settings.</p>
+            </div>
+          </div>
+          <dl className="divide-y divide-border border-t border-border">
+            {rows.map(([label, value]) => (
+              <div key={label} className="flex flex-wrap justify-between gap-2 px-4 py-3 text-sm">
+                <dt className="text-muted-foreground">{label}</dt>
+                <dd className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </Panel>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Keep instructions and memory in your project. Choose a model in the session.{" "}
+          {current ? (
+            <Link className="underline" {...projectRoute(current.mainSessionId)}>
+              Open {current.name}
+            </Link>
+          ) : (
+            "Open your project from Projects."
+          )}
+        </p>
+      </Section>
+      <Section title="Tool models">
+        {models.isError ? (
+          <Failure error={models.error} />
+        ) : models.data ? (
+          <Panel>
+            {models.data
+              .filter((m) => m.selected)
+              .map((m) => (
+                <div
+                  key={m.slot}
+                  className="flex flex-wrap justify-between gap-2 border-b border-border px-4 py-3 text-sm last:border-0"
+                >
+                  <span className="capitalize text-muted-foreground">{m.slot}</span>
+                  <span>
+                    {m.inherited ? "Global · " : ""}
+                    {m.modelId || "Off"}
+                  </span>
+                </div>
+              ))}
+          </Panel>
+        ) : (
+          <Loading />
+        )}
+      </Section>
+      <Section title="Channels">
+        <p className="text-sm text-muted-foreground">
+          {targets.data?.targets.map((t) => t.platform + " · " + t.peer).join(", ") ||
+            "No notification targets"}
+        </p>
+      </Section>
+      <CapabilitiesSection bot={bot} />
+    </>
+  );
+}
+
 function Bot({ settings }: { settings: Settings }) {
   const botId = useBotId();
+
+  if (settings.bot.settingsReadOnly) return <CoordinatorSettings bot={settings.bot} />;
 
   return (
     <>

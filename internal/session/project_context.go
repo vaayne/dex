@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/vaayne/dex/internal/db"
+
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
 )
@@ -125,5 +127,6 @@ func (s *Service) MemoryContext(ctx context.Context, ref engine.Ref) (engine.Mem
 		}
 		return access, nil
 	}
-	return engine.MemoryContext{}, nil
+	shared, err := db.IsCoordinator(ctx, s.q, c.BotID)
+	return engine.MemoryContext{BotReadOnly: shared}, err
 }

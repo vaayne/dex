@@ -156,6 +156,9 @@ func (s *Service) requestChannelChange(ctx context.Context, caller string, sessi
 	if err != nil {
 		return nil, ErrChannelApproval
 	}
+	if err := db.CheckBotWrite(ctx, s.q, id); err != nil {
+		return nil, err
+	}
 	p.BotName, p.BotID, p.target = bot.Name, bot.ID, target
 	p.expires = time.Now().Add(channelApprovalTTL)
 	switch op {

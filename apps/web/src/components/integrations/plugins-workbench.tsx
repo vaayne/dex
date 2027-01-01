@@ -550,7 +550,7 @@ function PluginRow({
                 <Select value={selectedBot} onChange={(e) => setSelectedBot(e.target.value)}>
                   <option value="">Choose a Bot</option>
                   {bots.data?.bots
-                    .filter((bot) => bot.id)
+                    .filter((bot) => bot.id && !bot.settingsReadOnly)
                     .map((bot) => (
                       <option key={bot.id} value={bot.id}>
                         {bot.id && botName(bot.id)}

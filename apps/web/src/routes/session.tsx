@@ -1300,7 +1300,12 @@ function Session({
                     <>
                       <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <InsetCard className="hover:border-input transition-colors">
-                          <Link to="/b/$botId/bot" params={{ botId }} className={welcomeLinkClass}>
+                          <Link
+                            to="/b/$botId/bot"
+                            search={{ project: confirmedSession?.projectId }}
+                            params={{ botId }}
+                            className={welcomeLinkClass}
+                          >
                             <span className="font-medium">Model</span>
                             <span className="truncate text-muted-foreground">
                               {model.ok ? model.label : "None chosen"}
@@ -1311,6 +1316,7 @@ function Session({
                           <Link
                             to="/b/$botId/bot"
                             params={{ botId }}
+                            search={{ project: confirmedSession?.projectId }}
                             hash="channels"
                             className={welcomeLinkClass}
                           >

@@ -34,6 +34,27 @@ func MCPGrantKey(scopeID, serverName string) [32]byte {
 	return sha256.Sum256([]byte(scopeID + "\x00" + serverName))
 }
 
+var ErrCoordinatorReadOnly = errors.New("the shared Coordinator is read-only. Edit instructions in the Project settings")
+
+// A legacy Bot can have this ID. The first Project and its Coordinator commit together.
+func IsCoordinator(ctx context.Context, q *sqlc.Queries, id string) (bool, error) {
+	if id != "coordinator" {
+		return false, nil
+	}
+	return q.HasProjects(ctx)
+}
+
+func CheckBotWrite(ctx context.Context, q *sqlc.Queries, id string) error {
+	shared, err := IsCoordinator(ctx, q, id)
+	if err != nil {
+		return err
+	}
+	if shared {
+		return ErrCoordinatorReadOnly
+	}
+	return nil
+}
+
 func RequireBotExists(ctx context.Context, q *sqlc.Queries, id string) error {
 	exists, err := q.BotExists(ctx, id)
 	if err == nil && !exists {

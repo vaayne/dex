@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/vaayne/dex/internal/db"
+
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/db/sqlc"
 )
@@ -60,6 +62,11 @@ func (s *Service) InstallPlugin(ctx context.Context, req api.InstallPluginReques
 	pkg, err := s.loadPackage(ctx, *req.Body)
 	if err != nil {
 		return nil, err
+	}
+	if scope := req.Body.ToolScope; scope != nil && scope.BotId != nil {
+		if err := db.CheckBotWrite(ctx, s.q, *scope.BotId); err != nil {
+			return nil, err
+		}
 	}
 	name := pkg.view.Manifest.Name
 	s.mu.Lock()
