@@ -362,6 +362,40 @@ func TestUserUpgradesToolResultAnswerAndCleansFailedBackup(t *testing.T) {
 	_, err = child.ExecContext(ctx, terminalHistory)
 	check(err)
 	check(child.Close())
+	// The receipt can be missing even after native settlement. Only q0 and
+	// q3 need recovery. q1 and q2 still determine who owns the shared reply.
+	pending := func(t *testing.T, dir string) {
+		t.Helper()
+		c, err := sql.Open("sqlite", filepath.Join(dir, "control.sqlite"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		_, err = c.ExecContext(t.Context(), `insert into submissions(id,session_id,content,attachments,origin,source,status,created_at)
+ values('q0',2,'q0','null','web','user','pending',1),('q1',2,'q1','null','web','user','done',2),
+ ('q2',2,'q2','null','web','user','done',3),('q3',2,'q3','null','web','user','pending',4),
+ ('legacy',2,'legacy','null','web','user','done',5),('parent',1,'delegate','null','web','user','done',1);
+ update submissions set parent_request_id='parent' where id='q0'`)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct{ name, history string }{
+		{"settled-mixed", legacyRounds + legacyMixed},
+		{"settled-interleaved", legacyRounds + `insert into entries select 111,2,null,111,json_set(record,'$.id',111,'$.byTaskId',99) from entries where id=105; insert into record_ids values(111,'entry')`},
+		{"settled-independent", `update tasks set record=json_remove(record,'$.state.outcome.result.control') where id=19`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := splitHistoryCopy(t, root, tc.history)
+			if tc.name != "settled-independent" {
+				pending(t, dir)
+			}
+			if err := upgrade.Storage(t.Context(), dir); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
 	t.Run("undispatched", func(t *testing.T) {
 		t.Parallel()
 		// A tool call in the message does not imply that the harness dispatched it.
@@ -377,6 +411,15 @@ func TestUserUpgradesToolResultAnswerAndCleansFailedBackup(t *testing.T) {
 		{"answer-user-entry", "update submissions set record=json_set(record,'$.answer',16) where request_id='q1'"},
 		{"answer-missing-entry", "update submissions set record=json_set(record,'$.answer',999) where request_id='q1'"},
 		{"native-answer-user-entry", "update submissions set native_answer_id=6"},
+		{"legacy-generation-link", legacyRounds + `update tasks set record=json_set(record,'$.state.outcome.result.entryId',105) where id=99`},
+		{"legacy-tool-link", legacyRounds + `update tasks set record=json_remove(record,'$.state.outcome.result.entryId') where id=102`},
+		{"legacy-missing-owner", legacyRounds + `update entries set record=json_remove(record,'$.byTaskId') where id=101`},
+		{"reset-after-dispatch", `update durable_metadata set next_id=32,next_seq=32;
+ update entries set id=31,commit_seq=31,record=json_set(record,'$.id',31) where id=30;
+ update tasks set record=json_set(record,'$.state.outcome.result.entryId',31) where id=29;
+ update submissions set record=json_set(record,'$.answer',31) where request_id='q3';
+ insert into entries values(30,2,null,30,'{"id":30,"conversationId":2,"kind":"pi.reset"}'); insert into record_ids values(31,'entry')`},
+		{"reset", `insert into entries values(10,2,null,10,'{"id":10,"conversationId":2,"kind":"pi.reset"}'); insert into record_ids values(10,'entry')`},
 		{"orphan-result", "update entries set record=json_remove(record,'$.byTaskId') where id=21"},
 		{"forward", "update submissions set record=json_set(record,'$.answer',30) where request_id='q1'"},
 		{"backward", "update submissions set record=json_set(record,'$.answer',21) where request_id='q3'"},
@@ -406,6 +449,11 @@ func TestUserUpgradesToolResultAnswerAndCleansFailedBackup(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			dir := splitHistoryCopy(t, root, "")
+			switch tc.name {
+			case "reset-after-dispatch", "reset", "forward", "backward", "assistant", "mixed-answer", "single-assistant", "shared-assistant", "intermediate",
+				"generation", "unfinished", "prefix", "parallel-order", "serial-order", "wrong-group", "no-terminate":
+				pending(t, dir)
+			}
 			path := filepath.Join(dir, "agents/b/state.sqlite")
 			if strings.HasPrefix(tc.name, "native") {
 				path = filepath.Join(dir, "control.sqlite")
@@ -454,7 +502,9 @@ func TestUserUpgradesToolResultAnswerAndCleansFailedBackup(t *testing.T) {
 		})
 	}
 	// When two restarts import and then reopen the same history.
-	dir := splitHistoryCopy(t, root, "")
+	dir := splitHistoryCopy(t, root, legacyRounds)
+	pending(t, dir)
+	before := splitDigests(t, dir)
 	for range 2 {
 		a, e := app.Start(ctx, app.Config{DataDir: dir, Home: t.TempDir(), FakeModel: true, ToolEnv: map[string]string{"PATH": "/usr/bin:/bin"}})
 		check(e)
@@ -464,6 +514,13 @@ func TestUserUpgradesToolResultAnswerAndCleansFailedBackup(t *testing.T) {
 	check(err)
 	if len(backups) != 1 {
 		t.Fatal("expected one backup after two starts", backups)
+	}
+	for i, bot := range []string{"a", "b"} {
+		data, err := os.ReadFile(filepath.Join(backups[0], "agents", bot, "original"))
+		check(err)
+		if sha256.Sum256(data) != before[i+1] {
+			t.Fatalf("upgrade changed source for %s", bot)
+		}
 	}
 	// Then the native key, task identity and both directions of the result link agree.
 	c, err := sql.Open("sqlite", filepath.Join(dir, "control.sqlite"))
@@ -477,7 +534,9 @@ func TestUserUpgradesToolResultAnswerAndCleansFailedBackup(t *testing.T) {
  and exists(select 1 from exec_submissions where conversation_id=2 and request_id='q0' and record->>'answer'=21)
  and exists(select 1 from exec_submissions where conversation_id=s.execution_id and request_id='q0' and record->>'answer'=e.id) and t.record->>'$.memos."dex.legacyTaskId"'=20
  and (select count(*) from exec_submissions where conversation_id=s.execution_id and record->>'answer'=e.id)=3
- and (select count(*) from exec_submissions)=5 and (select count(*) from exec_tasks)=7`).Scan(&conversation))
+ and (select count(*) from submissions where id in ('q0','q3') and status='done')=2
+ and (select count(*) from submissions where result_child_id=s.id)=1
+ and (select count(*) from exec_submissions)=6 and (select count(*) from exec_tasks)=10`).Scan(&conversation))
 	b, err := engine.New(engine.Config{DataDir: dir, Home: t.TempDir(), BaseEnv: map[string]string{"PATH": "/usr/bin:/bin"}, Vault: vaulttest.New(t, dir), FakeModel: true})
 	check(err)
 	defer b.Close(t.Context())
@@ -490,12 +549,19 @@ func TestUserUpgradesToolResultAnswerAndCleansFailedBackup(t *testing.T) {
 			ids = append(ids, item.ID)
 		}
 	}
-	if !slices.Equal(ids, []string{"q0", "q1", "q2", "q3"}) {
+	if !slices.Equal(ids, []string{"q0", "q1", "q2", "q3", "legacy"}) {
 		t.Fatal("lost original inputs", items)
 	}
-	sub, err := b.Submit(ctx, ref, engine.Input{RequestID: "q0", Kind: "message", Origin: "web", Content: "q0", Model: engine.ModelRef{Provider: "faux", ModelID: "echo"}})
+	sub, err := b.Submit(ctx, ref, engine.Input{RequestID: "legacy", Kind: "message", Origin: "web", Content: "legacy", Model: engine.ModelRef{Provider: "faux", ModelID: "echo"}})
 	check(err)
 	out, err := sub.Wait(ctx)
+	check(err)
+	if out.Status != "done" || out.AnswerID != conversation+103 || len(history()) != len(items) {
+		t.Fatal(out, items)
+	}
+	sub, err = b.Submit(ctx, ref, engine.Input{RequestID: "q0", Kind: "message", Origin: "web", Content: "q0", Model: engine.ModelRef{Provider: "faux", ModelID: "echo"}})
+	check(err)
+	out, err = sub.Wait(ctx)
 	check(err)
 	if out.Status != "done" || out.AnswerID != conversation+19 || !slices.Equal(out.RunInputIDs, ids[:3]) || len(history()) != len(items) {
 		t.Fatal(out, items)
@@ -524,3 +590,27 @@ const terminalHistory = `
  insert into entries select id,2,null,id,json_object('id',id,'conversationId',2,'kind','pi.tool-result','byTaskId',task,
  'model',json_array(json_object('role','toolResult','toolCallId',call,'toolName',name,'content',json_array(json_object('type','text','text',name))))) from results;
  insert into record_ids select id,'conversation' from conversations union all select id,'entry' from entries union all select id,'task' from tasks union all select id,'submission' from submissions;`
+
+// A legacy run spans two model tasks. The first assistant (101) dispatches
+// a tool and the next assistant (105) answers the original input.
+const legacyRounds = `
+ update durable_metadata set next_id=120,next_seq=120;
+ insert into submissions values(97,2,'legacy','done','{"id":97,"conversationId":2,"requestId":"legacy","type":"input","status":"done","entry":98,"answer":105}');
+ insert into entries values
+ (98,2,null,98,'{"id":98,"conversationId":2,"kind":"dex.user","data":{"requestId":"legacy","kind":"message","origin":"web"},"model":[{"role":"user","content":"legacy","timestamp":1}]}'),
+ (101,2,null,101,'{"id":101,"conversationId":2,"kind":"pi.assistant","byTaskId":99,"model":[{"role":"assistant","content":[{"type":"toolCall","id":"c1","name":"hold","arguments":{}}]}]}'),
+ (103,2,null,103,'{"id":103,"conversationId":2,"kind":"pi.tool-result","byTaskId":102,"model":[{"role":"toolResult","toolCallId":"c1","toolName":"hold","content":[]}]}'),
+ (105,2,null,105,'{"id":105,"conversationId":2,"kind":"pi.assistant","byTaskId":104,"model":[{"role":"assistant","content":[{"type":"text","text":"done"}],"stopReason":"stop"}]}');
+ insert into tasks select 102,2,kind,status,0,0,json_set(record,'$.id',102,'$.owner',99,'$.input.assistant',101,'$.state.outcome.result.entryId',103) from tasks where id=12;
+ update tasks set record=json_set(json_remove(record,'$.state.outcome.result.control'),'$.state.outcome.status','failed',
+ '$.state.outcome.error',json_object('message','Tool hold threw')) where id=102;
+ update entries set record=json_set(record,'$.model[0].isError',json('true')) where id=103;
+ with gens(g,a) as (values(99,101),(104,105))
+ insert into tasks select g,2,kind,status,0,0,json_set(record,'$.id',g,'$.state.outcome.result',json_object('entryId',a)) from tasks,gens where id=8;
+ insert into record_ids values(97,'submission'),(98,'entry'),(99,'task'),(101,'entry'),(102,'task'),(103,'entry'),(104,'task'),(105,'entry');`
+
+const legacyMixed = `
+ update entries set record=json_set(record,'$.model[0].content',json('[{"type":"toolCall","id":"c1","name":"stop","arguments":{}},{"type":"toolCall","id":"c2","name":"plain","arguments":{}}]'),'$.model[0].stopReason','toolUse') where id=105;
+ insert into tasks select id+87,2,kind,status,0,0,json_set(record,'$.id',id+87,'$.owner',104,'$.input.assistant',105,'$.state.outcome.result.entryId',(record->>'$.state.outcome.result.entryId')+87) from tasks where id in (19,20);
+ insert into entries select id+87,2,null,id+87,json_set(record,'$.id',id+87,'$.byTaskId',(record->>'byTaskId')+87) from entries where id in (21,22);
+ insert into record_ids values(106,'task'),(107,'task'),(108,'entry'),(109,'entry');`
