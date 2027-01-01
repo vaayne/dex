@@ -39,7 +39,13 @@ export function BotIntegrationsPage({
   onSectionChange: (section: BotIntegrationSection) => void;
 }) {
   const botId = useBotId();
-  const readOnly = useQuery(getBotOptions({ path: { botId } })).data?.settingsReadOnly;
+  const bot = useQuery(getBotOptions({ path: { botId } }));
+
+  if (bot.isError) return <Failure error={bot.error} retry={() => void bot.refetch()} />;
+
+  if (bot.isPending) return <Loading />;
+
+  const readOnly = bot.data.settingsReadOnly;
   const mode = section ?? "mcp";
 
   return (

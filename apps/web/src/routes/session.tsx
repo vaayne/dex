@@ -516,6 +516,16 @@ function Session({
 
   const settingsPending = locationPending || savingModel;
 
+  const chooseModel = (
+    <button
+      type="button"
+      className="font-medium text-sidebar-accent-foreground underline dex-touch-row"
+      disabled={savingModel}
+    >
+      Choose a model
+    </button>
+  );
+
   const sendPaused = connection !== "ready" || session.isError;
 
   const reason = !modelReady
@@ -1050,16 +1060,13 @@ function Session({
                 </button>
               ) : null
             ) : settings.providers.length ? (
-              <ModelPicker
-                trigger={
-                  <button
-                    type="button"
-                    className="font-medium text-sidebar-accent-foreground underline dex-touch-row"
-                  >
-                    Choose a model
-                  </button>
-                }
-              />
+              settings.bot.settingsReadOnly ? (
+                confirmedSession ? (
+                  <SessionModel session={confirmedSession} settings={settings} trigger={chooseModel} />
+                ) : null
+              ) : (
+                <ModelPicker trigger={chooseModel} />
+              )
             ) : (
               <Link
                 className="inline-flex items-center font-medium text-sidebar-accent-foreground underline dex-touch-row"

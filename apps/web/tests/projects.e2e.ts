@@ -168,4 +168,24 @@ test("Coordinator settings stay read-only on a direct visit", async ({ app, brow
   await expect(screen.getByRole("textbox", "Name", { exact: true })).toHaveCount(0);
   await expect(screen.getByRole("link", /^Open (North|South)$/)).toHaveCount(0);
   await expect(browser).toHaveURL("/b/coordinator/bot");
+
+  const release = Promise.withResolvers<void>();
+  let held = false;
+  await browser.route("**/api/bots/coordinator", async (route) => {
+    held = true;
+    await release.promise;
+
+    return route.continue();
+  });
+
+  try {
+    await app.open("/b/coordinator/integrations?section=secrets");
+    await expect.poll(() => held).toBe(true);
+    await expect(screen.getByRole("button", "Add secret")).toHaveCount(0);
+  } finally {
+    release.resolve();
+  }
+
+  await expect(screen.getByText("All projects share these read-only integrations.")).toBeVisible();
+  await expect(screen.getByRole("button", "Add secret")).toHaveCount(0);
 });
