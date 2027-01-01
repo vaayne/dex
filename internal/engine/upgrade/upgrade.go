@@ -218,15 +218,9 @@ func Storage(ctx context.Context, root string) error {
 		return err
 	}
 	if err = prepareUpgrade(ctx, root, backup, bots, state.unified); err != nil {
-		return fmt.Errorf("prepare %s: %w", backup, err)
+		return discardCandidate(root, backup, fmt.Errorf("prepare %s: %w", backup, err))
 	}
-	if err = os.Symlink(filepath.Base(backup), pending); err != nil {
-		return err
-	}
-	if err = syncPath(root); err != nil {
-		return err
-	}
-	if err = os.Rename(filepath.Join(backup, "candidate"), control); err != nil {
+	if err = installCandidate(root, backup); err != nil {
 		return err
 	}
 	if err = syncPath(root); err != nil {
@@ -235,10 +229,51 @@ func Storage(ctx context.Context, root string) error {
 	if err = archiveStates(root, backup); err != nil {
 		return err
 	}
+	return clearMarker(root, backup)
+}
+
+func discardCandidate(root, backup string, cause error) error {
+	return errors.Join(cause, os.RemoveAll(backup), syncPath(root))
+}
+
+// The data directory lock excludes other Dex writers. Only remove the link
+// if it still names the unique directory created by this attempt.
+func clearMarker(root, backup string) error {
+	pending := filepath.Join(root, ".execution-upgrade")
+	name, err := os.Readlink(pending)
+	if err != nil {
+		return err
+	}
+	if name != filepath.Base(backup) {
+		return errors.New("execution upgrade marker changed")
+	}
 	if err = os.Remove(pending); err != nil {
 		return err
 	}
 	return syncPath(root)
+}
+
+func installCandidate(root, backup string) error {
+	candidate := filepath.Join(backup, "candidate")
+	if err := os.Symlink(filepath.Base(backup), filepath.Join(root, ".execution-upgrade")); err != nil {
+		return discardCandidate(root, backup, err)
+	}
+	err := syncPath(root)
+	if err == nil {
+		err = os.Rename(candidate, filepath.Join(root, controlFile))
+	}
+	if err == nil {
+		return nil
+	}
+	// An I/O error can leave the outcome of rename uncertain. Keep recovery
+	// state unless the candidate still exists and the marker is ours.
+	if exists, e := regular(candidate); e != nil || !exists {
+		return errors.Join(err, e)
+	}
+	if e := clearMarker(root, backup); e != nil {
+		return errors.Join(err, e)
+	}
+	return discardCandidate(root, backup, err)
 }
 
 func archiveStates(root, backup string) error {

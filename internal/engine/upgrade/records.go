@@ -244,7 +244,9 @@ func (m translation) validate(ctx context.Context, c *sql.DB) error {
  or (a.record->>'entry' is not null and e.id is null)
  or (a.status='done' and a.record->>'type'='input' and (r.id is null or e.id is null))
  or (e.record->>'kind' in ('dex.user','dex.task_result','dex.session_result','dex.wake','dex.task_wake') and e.record->>'$.data.requestId' is not a.request_id)
- or (a.record->>'answer' is not null and r.record->>'kind' is not 'pi.assistant')`,
+ or (a.status='done' and a.record->>'type'='input' and e.record->>'kind' not in ('pi.user','dex.user','dex.task_result','dex.session_result','dex.wake','dex.task_wake'))
+ or (a.record->>'answer' is not null and r.record->>'kind' is not 'pi.assistant'
+ and (a.status='done' and a.record->>'type'='input' and r.record->>'kind'='pi.tool-result') is not true)`,
 		`submissions where request_id is not null group by conversation_id,request_id having count(*)>1`,
 		`conversations where record->>'$.owner.conversationId' is not owner_conversation_id or record->>'$.owner.taskId' is not owner_task_id`,
 		`entries where record->>'conversationId' is not conversation_id or record->>'head' is not head or
@@ -261,7 +263,7 @@ func (m translation) validate(ctx context.Context, c *sql.DB) error {
 			return err
 		}
 	}
-	return nil
+	return validateAnswers(ctx, c)
 }
 
 const livePaths = `run.taskId:task run.inputs[]:submission run.first:entry run.afterRun.tasks[]:task

@@ -10,6 +10,11 @@ two-digit day, and `R` starts at `1` on each UTC release date; historical
 
 ## [Unreleased]
 
+### Fixed
+
+- Preserve answers from tool results when Dex combines older Bot databases. This includes rounds in which one tool stopped the run and another supplied the answer.
+- Clean up temporary upgrade files on failed attempts before Dex replaces `control.sqlite`. Keep the backup for recovery if Dex cannot confirm that the replacement failed or that it owns the marker.
+
 ## [v27.101.1] - 2027-01-01
 
 ### Upgrade notes
