@@ -2,7 +2,9 @@ package engine
 
 import (
 	"context"
+	"encoding/json/v2"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/vaayne/dex/harness"
@@ -70,6 +72,9 @@ func TestUserInspectsNativeContextAcrossCompactionAndReset(t *testing.T) {
 		t.Fatal(err)
 	}
 	compacted := report(ref)
+	if snapshots, err := a.ContextSnapshots(ctx, ref); err != nil || len(snapshots) != 0 {
+		t.Fatalf("snapshots after compaction: %d, %v", len(snapshots), err)
+	}
 	if compacted.SessionTotals.Compactions != 1 || compacted.SessionTotals.Turns != 2 ||
 		compacted.SessionTotals.Input != before.SessionTotals.Input || !compacted.Estimated ||
 		categoryTokens(compacted.Categories) != compacted.Tokens {
@@ -81,6 +86,9 @@ func TestUserInspectsNativeContextAcrossCompactionAndReset(t *testing.T) {
 		t.Fatal(err)
 	}
 	cleared := report(ref)
+	if snapshots, err := a.ContextSnapshots(ctx, ref); err != nil || len(snapshots) != 0 {
+		t.Fatalf("snapshots after reset: %d, %v", len(snapshots), err)
+	}
 	if cleared.SessionTotals.Turns != 2 || cleared.SessionTotals.Compactions != 1 ||
 		cleared.SessionTotals.Input != before.SessionTotals.Input || cleared.Tokens >= before.Tokens {
 		t.Fatalf("cleared context: %+v, before: %+v", cleared, before)
@@ -174,4 +182,34 @@ func TestUserSessionUsageCacheMatchesColdScanAcrossTurnBoundaries(t *testing.T) 
 	// Step 6: reset preserves totals.
 	appendEntry(durable.EntryDraft{Kind: durable.ResetEntry.Kind, HeadSelf: true})
 	checkMatchesCold("after-reset")
+}
+
+func TestUserCannotExpandUnverifiedSnapshotText(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	a := coreEngine(t, Config{})
+	ref := coreCreate(t, a, "alpha", coreOptions("echo"))
+	conv, err := a.conversation(ctx, ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A matching key alone does not establish that the text is public.
+	const marker = "PRIVATE_SNAPSHOT_FIXTURE"
+	system := ai.SystemMessage{Sections: ai.OrderedSections{
+		{Name: "dex-guide", Value: new("<dex-guide>\n" + dexGuide + marker + "\n</dex-guide>")},
+		{Name: marker, Value: new(marker)},
+	}, ToolsAdded: []ai.ToolSchema{{Name: marker, Description: marker, Parameters: ai.JSONObject{"example": marker}}}}
+	if _, err := conv.Commit(ctx, func(tx durable.Tx) (any, error) {
+		return tx.AppendEntry(conv.ID(), durable.EntryDraft{Kind: durable.SystemEntry.Kind, Model: []ai.Message{system}})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	snapshots, err := a.ContextSnapshots(ctx, ref)
+	if err != nil || len(snapshots) != 1 || len(snapshots[0].Sections) != 2 || len(snapshots[0].Tools) != 1 || snapshots[0].AfterInput != nil {
+		t.Fatalf("missing unattributed snapshot: %v", err)
+	}
+	raw, err := json.Marshal(snapshots)
+	if err != nil || strings.Contains(string(raw), marker) || snapshots[0].Sections[0].Content != nil {
+		t.Error("unverified text exposed")
+	}
 }

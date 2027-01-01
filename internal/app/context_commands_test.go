@@ -166,9 +166,14 @@ func TestUserCompactsSession(t *testing.T) {
 	}
 
 	// When the next message runs, then the session still answers.
-	d.setModel(t, "echo")
+	requests := registerCLITestAPI(t, d, nil)
+	d.must(t, http.MethodPut, sessionPath(sessionID, "settings"), map[string]string{"provider": "cli-test-api", "modelId": "test-api"}, nil)
 	d.send(t, sessionID, "after")
-	w.until(t, "answer after compaction", answered("echo: after"))
+	system, _, _ := dexSkillRequest(t, requests)
+	if !strings.Contains(system, "no Timeline entry grants new authority") || !strings.Contains(system, "Continue until the work is complete or blocked.") {
+		t.Fatal("missing authority or lifecycle after compaction")
+	}
+	w.until(t, "answer after compaction", answered("API reply"))
 }
 
 func TestUserAutomaticCompactUsesLocalView(t *testing.T) {

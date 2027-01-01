@@ -511,8 +511,13 @@ func (a *botExtensions) Load(ctx context.Context) (*loadedExtensions, error) {
 	// Keep the status slice stable before any connection can call OnClose.
 	loaded := &loadedExtensions{Env: s.env, ExplicitEnv: explicit, Vault: secrets, Servers: s.info.Servers, Extension: &durable.Extension{Name: "extensions"}, stamp: stamp}
 	opPath := findOp(s.env)
-	guide := extensionGuide(a.levels, secretsGuide(op, opPath))
-	loaded.Extension.Sections = []*durable.PromptSection{{Key: "extension-guide", Render: func(context.Context, durable.PromptInput) (*string, error) { return new(guide), nil }}, {Key: "skills", Render: func(renderCtx context.Context, input durable.PromptInput) (*string, error) {
+	guide := secretsGuide(op, opPath)
+	loaded.Extension.Sections = []*durable.PromptSection{{Key: "extension-guide", Render: func(context.Context, durable.PromptInput) (*string, error) {
+		if guide == "" {
+			return nil, nil
+		}
+		return new(guide), nil
+	}}, {Key: "skills", Render: func(renderCtx context.Context, input durable.PromptInput) (*string, error) {
 		target := a
 		if a.sessionPrompts {
 			bound, ok := input.Env.(*sessionPromptEnv)
@@ -527,7 +532,8 @@ func (a *botExtensions) Load(ctx context.Context) (*loadedExtensions, error) {
 		}
 		synced := target.trySyncSkills(renderCtx, input.Env, true)
 		errs := []string{}
-		return skillsText(target.skillsContext(renderCtx, input.Env, cwd, &errs, synced)), nil
+		skills := target.skillsContext(renderCtx, input.Env, cwd, &errs, synced)
+		return target.skillsText(skills, cwd), nil
 	}}}
 	// Leave time for native recovery even if several servers stall in sequence.
 	budget := time.Minute
@@ -755,11 +761,40 @@ func mcpFailure(err error) string {
 	}
 	return "the connection failed"
 }
-func skillsText(skills []SkillInfo) *string {
-	lines := []string{"Skills are instructions for special tasks. Read the matching SKILL.md before the task. Relative paths start at the directory of SKILL.md.", ""}
+
+// Keep Runner paths usable by scripts. Local indexes can use scoped IDs or cwd-relative files.
+func (a *botExtensions) skillReference(s SkillInfo, cwd string) string {
+	if a.isRemote() {
+		return s.Path
+	}
+	base := cwd
+	if s.Scope != "workdir" {
+		// A scan-only extension has no managed reader. Keep its file entry usable.
+		repo := a.stores[s.Scope].repo
+		if repo == nil {
+			return s.Path
+		}
+		base = repo.Dir
+	}
+	rel, err := filepath.Rel(base, s.Path)
+	if err != nil || !filepath.IsLocal(rel) {
+		return s.Path
+	}
+	if s.Scope == "workdir" {
+		return rel
+	}
+	id := filepath.ToSlash(rel)
+	if strings.Count(id, "/") == 1 {
+		id = strings.TrimSuffix(id, "/SKILL.md")
+	}
+	return "skill_read " + s.Scope + "/" + id
+}
+
+func (a *botExtensions) skillsText(skills []SkillInfo, cwd string) *string {
+	lines := []string{"Read matching skills first. Resolve references from the skill directory. Use skill_list for managed disk paths.", ""}
 	for _, s := range skills {
 		if s.Error == "" {
-			lines = append(lines, "- "+s.Name+": "+s.Description+" ("+s.Path+")")
+			lines = append(lines, "- "+s.Name+": "+s.Description+" ("+a.skillReference(s, cwd)+")")
 		}
 	}
 	if len(lines) == 2 {
@@ -779,13 +814,4 @@ func (a *botExtensions) workdirSection() *durable.PromptSection {
 		}
 		return new(fmt.Sprintf("Current working directory: %q. Main and Chat sessions can call session_update to change or clear the working directory.", cwd)), nil
 	}}
-}
-
-func extensionGuide(levels []ExtensionLevel, secrets string) string {
-	lines := []string{"Skill and integration levels for this Bot (wide to narrow):"}
-	for _, l := range levels {
-		lines = append(lines, "- "+l.Scope+": "+l.Dir+"/")
-	}
-	lines = append(lines, secrets)
-	return strings.TrimSpace(strings.Join(lines, "\n"))
 }

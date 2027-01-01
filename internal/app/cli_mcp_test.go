@@ -399,6 +399,8 @@ func TestUserSeesCLIToolsForEachSessionKind(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			logPromptSizes(t, text)
+			t.Logf("native available=%d CLI eligible=%d", len(strings.Split(native, ",")), len(want))
 			t.Logf("CLI wire fixture (%s): system=%d bytes; MCP tool definitions (JSON)=%d bytes (%d tools)", kind, len(text), len(schema), len(got))
 			assertDexGuide(t, text)
 			child := strings.HasPrefix(kind, "Child")

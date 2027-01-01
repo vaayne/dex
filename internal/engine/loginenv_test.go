@@ -103,10 +103,10 @@ func TestUserBotUsesOnePasswordThroughTheCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer missing.Close(t.Context())
-	guide, _ = missing.Extension.Sections[0].Render(t.Context(), durable.PromptInput{})
+	guide, err = missing.Extension.Sections[0].Render(t.Context(), durable.PromptInput{})
 	info, _ := a.Info(t.Context())
-	if strings.Contains(*guide, "op read") || !strings.Contains(strings.Join(info.Warnings, "\n"), "op CLI is not in the PATH") {
-		t.Fatalf("missing op: %s %v", *guide, info.Warnings)
+	if err != nil || guide != nil || !strings.Contains(strings.Join(info.Warnings, "\n"), "op CLI is not in the PATH") {
+		t.Fatalf("missing op: guide present=%t, err=%v, warnings=%v", guide != nil, err, info.Warnings)
 	}
 }
 

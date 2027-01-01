@@ -68,6 +68,10 @@ test("inspect context usage on desktop and phone", async ({ app, browser, screen
         await app.screenshot("context-" + width + "-" + theme);
       }
 
+      await panel.getByRole("button", "Inspect snapshots").click();
+      await expect(screen.getByText(/Details unavailable/)).toBeVisible();
+      await screen.getByRole("button", "Back to context usage").click();
+
       const cell = browser.locator(grid + " > *").first();
 
       if (width === 390) await cell.tap();

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Check, ChevronRight } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties } from "react";
 import { getSessionContextOptions } from "../api/generated/@tanstack/react-query.gen";
 import type { BoundaryItem, CliContextCategory, SessionContext } from "../api/generated/types.gen";
@@ -13,6 +13,7 @@ import {
   type ContextUsage,
 } from "./context-usage-data";
 import { ProviderLogo, type ProviderKind } from "./provider-logo";
+import { ContextInspector } from "./context-inspector";
 import { Button } from "./ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible";
 import { PopoverTitle } from "./ui/popover";
@@ -72,6 +73,7 @@ export function ContextRing({
   provider?: ProviderKind;
 }) {
   const [open, setOpen] = useState(false);
+  const [inspecting, setInspecting] = useState(false);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -163,7 +165,11 @@ export function ContextRing({
   return (
     <ComposerPopover
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={(next) => {
+        setOpen(next);
+
+        if (!next) setInspecting(false);
+      }}
       title="Context window"
       trigger={<Button {...triggerProps} />}
       anchor={anchor}
@@ -173,6 +179,29 @@ export function ContextRing({
     >
       {({ sheet: drawer }) => {
         const Title = drawer ? "span" : PopoverTitle;
+
+        if (inspecting)
+          return (
+            <div className="min-h-0 overflow-y-auto overscroll-contain p-3.5 text-xs tabular-nums">
+              <div className="mb-3 flex items-center gap-2 border-b border-border pb-2">
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="dex-touch:size-11"
+                  aria-label="Back to context usage"
+                  onClick={() => setInspecting(false)}
+                >
+                  <ChevronLeft />
+                </Button>
+                <Title className="text-sm font-semibold">Context inspector</Title>
+              </div>
+              <ContextInspector
+                key={JSON.stringify([botId, sessionId, provider, modelName])}
+                botId={botId}
+                sessionId={sessionId}
+              />
+            </div>
+          );
 
         return (
           <div className="@container/context min-h-0 overflow-y-auto overscroll-contain p-3.5">
@@ -228,6 +257,17 @@ export function ContextRing({
               <p role="status" className="pt-2 text-xs text-muted-foreground">
                 Context details could not refresh.
               </p>
+            )}
+            {breakdown && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="mt-2 w-full justify-between px-1 text-xs dex-touch:min-h-11"
+                onClick={() => setInspecting(true)}
+              >
+                Inspect snapshots
+                <ChevronRight />
+              </Button>
             )}
             {breakdown && <SessionUsageStats context={breakdown} />}
             {(onCompact || busy || compacted) && (

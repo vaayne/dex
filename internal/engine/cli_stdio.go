@@ -127,7 +127,7 @@ func (binding CLIBinding) cliInstructions(instructions string, connected bool) s
 	return strings.Join(slices.DeleteFunc(parts, func(s string) bool { return s == "" }), "\n\n")
 }
 
-const cliToolRouting = `The Dex MCP prefix may be mcp__dex__<tool>. Find tools with tool_search. Use call_tool with an exact tool name and arguments for single calls, Owner approval, images, or when code mode is unavailable. Use codemode to combine calls with await tools["name"](args).
+const cliToolRouting = `Dex MCP may use mcp__dex__<tool>. Use call_tool with an exact tool name and arguments for single calls, Owner approval, images or unavailable codemode. Batch via await tools["name"](args).
 Use Dex session_* for delegation and monitor_* for background work. Do not use CLI built-in subagent, agent, swarm, workflow, timer, cron, or background-task tools, or Bash run_in_background. The CLI process ends with the turn.`
 
 func cliInstructionsHash(instructions string) string {

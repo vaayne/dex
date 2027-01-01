@@ -157,6 +157,49 @@ and the message estimate belongs to System & runtime. Cache statistics use
 recorded counters only. Divide cache reads by the sum of new input, cache reads,
 and cache writes. The rate is absent when the denominator is zero.
 
+The Owner can open **Inspect snapshots** in this panel. The client requests
+`GET /api/bots/{botId}/sessions/{sessionId}/context/details` only while the
+inspector is open. It requires a verified host token or session cookie, even
+when the host allows anonymous use of the summary. CLI grants do not qualify.
+
+Dex shows up to eight changed system snapshots from the active transcript.
+Each ID identifies a saved entry. The input ID marks the preceding input in
+transcript order. Neither ID identifies a final provider request. The harness
+saves changes before request hooks. External CLI contents remain unknown.
+System and tool schema estimates use the same counters as the summary before
+usage scaling. Unchanged compares a section with the previous snapshot.
+Only an exact match for the public built-in guide can expand. Other text,
+custom tool names and definitions stay private. The inspector stores no new text.
+
+Compare the same synthetic session in the
+[original desktop panel](../assets/context-desktop-before.png) and the
+[desktop inspector](../assets/context-desktop-sections.png).
+On a phone, compare the [original panel](../assets/context-phone-before.png)
+with the [updated summary](../assets/context-phone-summary.png), then open
+[sections](../assets/context-phone-sections.png) or
+[schemas](../assets/context-phone-schemas.png).
+
+### Measure prompt changes
+
+Run the following command from the repository root with the Web client
+and dex-oar built. It uses synthetic conversations and local providers.
+
+```sh
+go test ./internal/app -v -count=1 -run 'TestUser(FindsDexGuidance|KeepsMainPrompt|Measures|SeesCLIToolsForEachSessionKind|RunsProjectMainOnCLI|CompactsSession$)'
+```
+
+Compare the same fixture and request number across builds. The native
+fixture measures system text after JSON decoding, the serialized tool array
+and the entire HTTP request body. Add only the last measure across requests.
+It includes replayed history and tool results. The CLI fixture measures the
+Dex setup and the definitions the bridge lists. The external CLI controls
+its own model requests. Neither fixture measures billing or model decisions.
+
+For example, the deferred tool test reads a repository skill, searches
+for a Gmail tool, calls it and continues on the next turn. The first two
+requests omit the MCP schemas. The next three contain only the selected
+MCP tool in addition to the direct tools.
+
 ### Inputs during conversion
 
 During [conversion](bots.md#convert-a-bot-to-a-project), Dex records new
@@ -573,16 +616,18 @@ and prepare a review draft. Main asks the Owner before publication.
 
 ## Internal delegation
 
-Main is a front desk. A person waits for each main reply. A channel receives
-the reply only when the turn ends, and later input waits for that turn. So main
-answers short requests directly. It sends work that needs many tool calls, long
-commands, code changes or research to a child session with `session_new`. It
-then ends the turn with a short reply. When the user writes while a child runs,
-Main answers first and steers a child whose goal changed.
+Main and Work sessions handle requests directly by default. Owner, Bot and
+Project instructions determine delegation. After delegation, wait for the
+result without polling. A general publication preference cannot satisfy a
+repository rule that requires authorization for the current task.
 
-A work Session continues until it completes the work or finds a blocker. It does
-ordinary work itself. It uses child sessions only for independent parallel work,
-long commands whose output would flood its context, and independent review.
+Main replies promptly. A channel receives the reply when the turn ends, and
+later input waits for that turn. When delegation is appropriate, Main starts a
+child with `session_new` and ends the turn with a short reply. When the user
+writes while a child runs, Main answers first and steers a child whose goal
+changed. Main verifies the evidence against the Task criteria before acceptance.
+
+A Work Session continues until it completes the work or finds a blocker.
 
 A child session is a Session with `sessions.parent_id`. It has its own context
 and runs at once. There is no count limit and no cwd lock. Children in one

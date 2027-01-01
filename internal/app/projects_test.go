@@ -364,6 +364,8 @@ func TestUserRunsProjectMainOnCLI(t *testing.T) {
 	receipt := c.send("project CLI")
 	client := connectCLIMCP(t, awaitCLIMCP(t, dir))
 	prompt := cliSystemPrompt(t, dir)
+	logPromptSizes(t, prompt)
+	t.Logf("CLI Project bytes=%d", len(prompt))
 	if strings.Contains(prompt, "private-") || !strings.Contains(prompt, "concise replies") || !strings.Contains(prompt, "confirm assumptions") || !strings.Contains(prompt, "project note") {
 		t.Fatal("incorrect CLI Project memory")
 	}
@@ -866,5 +868,45 @@ func TestUserKeepsProjectHistoryWithinProject(t *testing.T) {
 	toolJSON(t, global.call("session_read", map[string]any{"id": fmt.Sprint(foreign.id)}), &allowed)
 	if len(allowed.Turns) == 0 {
 		t.Fatal("Bot Main lost access")
+	}
+}
+
+func TestUserMeasuresProjectPrompt(t *testing.T) {
+	t.Parallel()
+	for _, policy := range []string{"", "Delegate coding to Coder.", "Delegate only if benefits exceed costs."} {
+		t.Run(fmt.Sprintf("policy%d", len(policy)), func(t *testing.T) {
+			t.Parallel()
+			// Given a Project with a shared preference and private financial notes.
+			dir, repo := t.TempDir(), t.TempDir()
+			d := startDex(t, dir, "")
+			requests := registerCLITestAPI(t, d, nil)
+			d.must(t, "PUT", "/api/bots/default", apiBot{Name: "Dex", Provider: "cli-test-api", ModelID: "test-api", Instructions: "Usually open a PR."}, nil)
+			var p bot.Project
+			d.must(t, "POST", "/api/projects", map[string]any{"name": "Go", "instructions": policy, "workdir": bot.Workdir{RunnerID: "local", Path: repo}}, &p, 201)
+			writeFile(t, filepath.Join(repo, "AGENTS.md"), "Require current task authorization to publish.")
+			root := filepath.Join(dir, "memory")
+			writeFile(t, filepath.Join(root, "MEMORY.md"), "private-finance")
+			writeFile(t, filepath.Join(root, "agents", ".project-shared", "global.md"), "Prefer Chinese")
+			writeFile(t, filepath.Join(root, "agents", "project-"+p.ID, "MEMORY.md"), "Go checks")
+			for _, name := range []string{"archify", "diagram-design", "dex-design"} {
+				writeSkill(t, filepath.Join(repo, ".agents", "skills"), name, "description: "+map[string]string{"archify": "Trace code flows", "diagram-design": "Standalone diagrams", "dex-design": "Design Dex UI"}[name])
+			}
+			c := botSession{bots: &bots{t: t, d: d}, bot: "coordinator", id: p.MainSessionID}
+			// When the Owner changes publication authority on the follow-up.
+			for _, msg := range []string{"Fix Go locally.", "Publish this fix as a PR."} {
+				c.send(msg)
+				system, _, _ := dexSkillRequest(t, requests)
+				c.watch().until(t, "reply", func(tr *transcript) bool { return !tr.running && answeredWith("API reply")(tr) })
+				// Then policy and scope survive both requests.
+				for _, marker := range []string{policy, "Prefer Chinese", "Go checks", "Require current task authorization", "Trace code flows", "Standalone diagrams"} {
+					if !strings.Contains(system, marker) {
+						t.Errorf("missing %q", marker)
+					}
+				}
+				if strings.Contains(system, "private-finance") {
+					t.Error("private memory crossed into Project")
+				}
+			}
+		})
 	}
 }

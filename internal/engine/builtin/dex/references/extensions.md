@@ -16,7 +16,8 @@ The embedded Dex skill has a separate, read-only `builtin/dex/` path and
 cannot be shadowed. It is not a disk path.
 
 - Use `skill_list` and `skill_read` for managed skills. A managed path is
-  `<dex|agent>/<name>/<file>`. Use `skill_write`, `skill_edit`, or `skill_delete`
+  `<dex|agent>/<name>/<file>`. Omit the file for a top-level skill index.
+  Use `skill_list` for disk paths. Use `skill_write`, `skill_edit`, or `skill_delete`
   to change these skills, and normal file tools for working directory skills. Start
   `SKILL.md` with YAML front matter: `description` is required; `name` defaults
   to the directory name.
