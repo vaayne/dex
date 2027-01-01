@@ -149,3 +149,12 @@ func (a Actor) manages(ctx context.Context, q *sqlc.Queries, t sqlc.Task) (bool,
 	}
 	return id == a.sessionID, err
 }
+
+// CheckProject enforces the same Project boundary as ListToolTasks.
+// Management and delivery permissions are checked separately.
+func (a Actor) CheckProject(t sqlc.Task) error {
+	if a.projectID != t.ProjectID {
+		return ErrForbidden
+	}
+	return nil
+}

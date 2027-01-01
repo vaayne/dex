@@ -28,9 +28,17 @@ func InDream(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (bool, error)
 
 // Create reuses an empty Session without opening an execution context or requiring a model.
 func (s *Service) Create(ctx context.Context, botID string) (Session, error) {
+	return s.CreateInProject(ctx, botID, db.ProjectChoice{})
+}
+
+func (s *Service) CreateInProject(ctx context.Context, botID string, choice db.ProjectChoice) (Session, error) {
+	project, err := choice.OwnerProject(ctx, s.q)
+	if err != nil {
+		return Session{}, err
+	}
 	key := sessionPrefix + uuid.NewV7().String()
 	c, err := s.q.EnsureEmptySession(ctx, sqlc.EnsureEmptySessionParams{
-		BotID: botID, ChannelKey: key, CreatedAt: s.now().UnixMilli(),
+		ProjectID: project, BotID: botID, ChannelKey: key, CreatedAt: s.now().UnixMilli(),
 	})
 	if err != nil {
 		return Session{}, err

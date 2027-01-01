@@ -1141,8 +1141,12 @@ The editor sends `expectedRunnerId` to check the stored selection. An empty
 value means no Session override. Both endpoints accept `expectedEffectiveRunnerId`
 to check the machine in the preview. A mismatch returns HTTP 409 before
 path resolution. Both checks are optional.
-`session_new` takes `runnerId`. If omitted, a child of the same Bot uses the
-parent's Runner. A child of another Bot uses Local. `runner_list`
+`session_new` uses the Project Runner and directory for any Bot. Without a
+Project default it uses the target Bot workspace on Local. Outside Projects,
+a same-Bot child keeps its parent’s private location when no Runner is supplied. An explicit Runner
+uses that machine’s Bot workspace unless a directory is also supplied. A path
+alone is checked on the Project Runner. The first input pins this location.
+Editing a Project preserves pending and executed Sessions. `runner_list`
 returns Local and the registered Runners in `runners`, with ID, name, kind, and status, with
 Local first. The stored kind `runner` identifies an Outbound
 Machine that connects through `dex-agent`. An offline Machine remains listed. The tool includes

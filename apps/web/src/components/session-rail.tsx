@@ -33,9 +33,8 @@ import { refreshBoardAttention, queryClient } from "../lib/queries";
 import { useShortcutHints } from "../lib/shortcut-hints";
 import { switcherTime } from "../lib/session-switcher";
 import { cn } from "../lib/utils";
-import { QuickAddTask } from "./quick-add-task";
 import { BotAvatar } from "./bot-avatar";
-import { useNewSession } from "./bot-navigation";
+import { SessionCreation } from "./bot-navigation";
 import { Failure, Loading } from "./feedback";
 import { ScrollFadeOverlay, useScrollFade } from "./scroll-fade";
 import { SidebarResizer } from "./sidebar-resizer";
@@ -60,6 +59,8 @@ type SessionRailProps = {
   full?: boolean;
   footer?: React.ReactNode;
   bots: WorkBot[];
+  projectId?: string;
+  projectLoading?: boolean;
   currentSessionId?: number;
   view: ReturnType<typeof workView>;
   now: number;
@@ -91,6 +92,8 @@ export function SessionRail({
   botId,
   chatBot,
   bots,
+  projectId,
+  projectLoading,
   currentSessionId,
   view,
   now,
@@ -152,15 +155,8 @@ export function SessionRail({
   const [preferredWidth, setPreferredWidth] = useState(readSessionRailWidth);
   const width = resize ? Math.min(preferredWidth, resize.max) : undefined;
   const [add, setAdd] = useState(false);
-  const [taskForm, setTaskForm] = useState(false);
   const desktop = chatBot === undefined;
   const target = bots.find((b) => b.id === (chatBot || botId)) ?? (desktop ? undefined : bots[0]);
-
-  const newSession = useNewSession((targetBotId, id) => {
-    setAdd(false);
-    onNavigate?.();
-    void navigate({ to: "/b/$botId/s/$sessionId", params: { botId: targetBotId, sessionId: String(id) } });
-  });
 
   const unreadCount = unreadRows.length + unreadResults.length;
   const readLabel = `Mark this page as read (${unreadCount})`;
@@ -584,15 +580,9 @@ export function SessionRail({
               {unreadCount}
             </Button>
           ) : null}
-          <Popover
-            open={add}
-            onOpenChange={(value) => {
-              setAdd(value);
-              setTaskForm(false);
-            }}
-          >
+          <Popover open={add} onOpenChange={setAdd}>
             <PopoverTrigger
-              disabled={desktop && !target}
+              disabled={projectLoading || !target}
               render={
                 <Button
                   variant="ghost"
@@ -606,37 +596,21 @@ export function SessionRail({
             </PopoverTrigger>
             {add ? (
               <PopoverContent align="end" className="w-84 max-w-[94vw] p-2">
-                {taskForm && (!desktop || target) ? (
-                  <QuickAddTask
-                    key={desktop ? target?.id : undefined}
-                    bot={target?.id}
-                    requireTarget={desktop}
+                {target && !projectLoading ? (
+                  <SessionCreation
+                    menu
                     bots={bots}
-                    selectionActive
-                    onCreated={() => setAdd(false)}
+                    botId={target.id}
+                    projectId={projectId}
+                    onClose={() => setAdd(false)}
+                    open={(targetBotId, id) => {
+                      onNavigate?.();
+                      void navigate({
+                        to: "/b/$botId/s/$sessionId",
+                        params: { botId: targetBotId, sessionId: String(id) },
+                      });
+                    }}
                   />
-                ) : (
-                  <>
-                    <Button
-                      variant="ghost"
-                      className="w-full justify-start"
-                      disabled={desktop && !target}
-                      onClick={() => setTaskForm(true)}
-                    >
-                      New task
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      className="w-full justify-start"
-                      disabled={!target || newSession.isPending}
-                      onClick={() => target && newSession.mutate(target.id)}
-                    >
-                      New session · {target?.name}
-                    </Button>
-                  </>
-                )}
-                {newSession.error ? (
-                  <Failure title="Could not create session" error={newSession.error} />
                 ) : null}
               </PopoverContent>
             ) : null}

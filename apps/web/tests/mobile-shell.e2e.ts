@@ -638,6 +638,7 @@ test("thin macOS shell reserves title bar space, expands narrow rail safely, and
   await back();
   await expect(browser).toHaveURL("/settings/general");
   await command("new-session");
+  await screen.getByRole("button", "New session", { exact: true }).click();
   await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
   await expect(browser.locator("#page-title")).toBeVisible();
   await command("switcher");

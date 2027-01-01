@@ -195,6 +195,11 @@ func (s *Service) EnqueueAutomation(ctx context.Context, in AutomationInput) (Au
 // history when the Runner changes or when session mode is "new".
 func bindAutomationSession(ctx context.Context, q *sqlc.Queries, in AutomationInput) (sqlc.Session, error) {
 	var conv sqlc.Session
+	runnerID, cwd := in.Expected.RunnerID, in.Expected.Cwd
+	if in.Expected.ProjectID.Valid {
+		// Compare the pinned execution location with this run’s resolved target.
+		runnerID, cwd = in.Target.RunnerID, in.Target.Cwd
+	}
 	key := in.Expected.BotID
 	if _, err := q.ConvertedProject(ctx, key); err == nil {
 		in.Expected.BotID = "coordinator"
@@ -215,9 +220,9 @@ func bindAutomationSession(ctx context.Context, q *sqlc.Queries, in AutomationIn
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return conv, err
 			}
-			startNew = err == nil && last.RunnerID != in.Target.RunnerID
-			if !startNew && prev.RunnerID != in.Expected.RunnerID {
-				n, err := q.SetSessionRunner(ctx, sqlc.SetSessionRunnerParams{RunnerID: in.Expected.RunnerID, ID: prev.ID, BotID: in.Expected.BotID})
+			startNew = err == nil && (last.RunnerID != in.Target.RunnerID || prev.ProjectID.Valid && last.Cwd != cwd)
+			if !startNew && prev.RunnerID != runnerID {
+				n, err := q.SetSessionRunner(ctx, sqlc.SetSessionRunnerParams{RunnerID: runnerID, ID: prev.ID, BotID: in.Expected.BotID})
 				if err != nil {
 					return conv, err
 				}
@@ -244,17 +249,17 @@ func bindAutomationSession(ctx context.Context, q *sqlc.Queries, in AutomationIn
 				return conv, err
 			}
 		}
-		if conv.RunnerID != in.Expected.RunnerID {
-			n, err := q.SetSessionRunner(ctx, sqlc.SetSessionRunnerParams{RunnerID: in.Expected.RunnerID, ID: conv.ID, BotID: in.Expected.BotID})
+		if conv.RunnerID != runnerID {
+			n, err := q.SetSessionRunner(ctx, sqlc.SetSessionRunnerParams{RunnerID: runnerID, ID: conv.ID, BotID: in.Expected.BotID})
 			if err != nil {
 				return conv, err
 			}
 			if n != 1 {
-				return conv, fmt.Errorf("could not set Runner %q for Automation session %d", in.Expected.RunnerID, conv.ID)
+				return conv, fmt.Errorf("could not set Runner %q for Automation session %d", runnerID, conv.ID)
 			}
 		}
 	}
-	if err := q.SetSessionCwd(ctx, sqlc.SetSessionCwdParams{ID: conv.ID, BotID: in.Expected.BotID, Cwd: in.Expected.Cwd}); err != nil {
+	if err := q.SetSessionCwd(ctx, sqlc.SetSessionCwdParams{ID: conv.ID, BotID: in.Expected.BotID, Cwd: cwd}); err != nil {
 		return conv, err
 	}
 	return conv, nil

@@ -153,3 +153,34 @@ test("Cherry and Dex track separate Tasks with one Coder", async ({ app, browser
   await approve(cherry);
   await approve(dex);
 });
+
+test("New session keeps an explicit clear across Bot changes and resets it on reopen", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await app.open("/board");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: project } = await createProject({
+    client,
+    body: { name: "Session selection" },
+    throwOnError: true,
+  });
+
+  await app.open(`/b/coordinator/s/${project.mainSessionId}`);
+  await expect(browser.locator("#page-title")).toBeVisible();
+  await browser.keyboard.press("Meta+n");
+  const dialog = screen.getByRole("dialog", "New session");
+  const choice = dialog.getByRole("combobox", "Project", { exact: true });
+  const bot = dialog.getByRole("combobox", "Session Bot");
+  await expect(choice).toHaveValue(project.id);
+  await choice.selectOption({ value: "" });
+  await bot.selectOption({ value: "default" });
+  await expect(choice).toHaveValue("");
+  await browser.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await browser.keyboard.press("Meta+n");
+  await expect(choice).toHaveValue(project.id);
+  await expect(bot).toHaveValue("coordinator");
+});

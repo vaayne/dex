@@ -1,3 +1,4 @@
+import { projectFromFilter } from "../lib/creation";
 import { WorkContext, WorkProvider } from "./work-state";
 import { commandDigit, workspaceCommand, hasOpenOverlay, isEditable } from "../lib/keyboard";
 import { KeyboardHelp } from "./keyboard-help";
@@ -18,7 +19,7 @@ import { NavigationContext, useNavigationModel, useNavigation } from "../lib/nav
 import { Dialog, DialogClose, DialogContent } from "./ui/dialog";
 import { PanelLeft, X } from "lucide-react";
 
-import { useNewSession } from "./bot-navigation";
+import { NewSessionDialog } from "./bot-navigation";
 import {
   type NativeCommand,
   type NativeShare,
@@ -326,9 +327,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
     return () => source.close();
   }, [thinShell, watchedBot, mainId]);
 
-  const create = useNewSession(
-    (botId, id) => void router.navigate({ href: sessionRoute(botId, String(id)) }),
-  );
+  const [creatingSession, setCreatingSession] = useState(false);
 
   const receiveCommand = useEffectEvent((command: NativeCommand | "help", keyboard = false) => {
     const boardDrawer = command === "switcher" ? document.querySelector(".dex-session-drawer") : null;
@@ -377,7 +376,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
         else void router.navigate({ to: "/board" });
         break;
       case "new-session":
-        if (!create.isPending) create.mutate(routeBot ?? lastBot ?? "default");
+        setCreatingSession(true);
         break;
       case "new-bot":
         setCreatingBot(true);
@@ -722,6 +721,15 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
         </DialogContent>
       </Dialog>
       {helpOpen ? <KeyboardHelp onClose={() => setHelpOpen(false)} /> : null}
+      {creatingSession ? (
+        <NewSessionDialog
+          botId={watchedBot}
+          sessionId={Number(path.match(/\/s\/(\d+)/)?.[1]) || undefined}
+          projectId={projectFromFilter(new URLSearchParams(location.searchStr).get("project"))}
+          onClose={() => setCreatingSession(false)}
+          open={(bot, id) => void router.navigate({ href: sessionRoute(bot, String(id)) })}
+        />
+      ) : null}
       {nativeNav.active && creatingBot ? <BotCreateDialog onClose={() => setCreatingBot(false)} /> : null}
       <SearchDialog
         open={!!search}

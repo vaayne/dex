@@ -32,3 +32,15 @@ WHERE projects.id = @id AND (workdir IS @workdir OR NOT EXISTS (
             coalesce(json_extract(projects.workdir, '$.runnerId'), 'local') <>
             coalesce(json_extract(@workdir, '$.runnerId'), 'local')))
 )) RETURNING *;
+
+-- name: PinProjectLocations :execrows
+-- Freeze the old default before admission or a Project edit, including legacy executions.
+UPDATE sessions SET
+    runner_id = coalesce(json_extract(p.workdir, '$.runnerId'), 'local'),
+    cwd = coalesce(nullif(sessions.cwd, ''), json_extract(p.workdir, '$.path'), '')
+FROM projects p
+WHERE sessions.project_id = p.id AND p.id = @project AND sessions.runner_id = ''
+  AND (sessions.id = @session OR (@session = 0 AND
+    (sessions.execution_id IS NOT NULL OR EXISTS (
+      SELECT 1 FROM submissions u WHERE u.session_id = sessions.id AND u.status = 'pending'
+    ))));

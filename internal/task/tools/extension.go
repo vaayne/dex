@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 
+	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/engine"
 	tasksvc "github.com/vaayne/dex/internal/task"
 
@@ -37,11 +38,12 @@ type TaskReadArgs struct {
 }
 
 type TaskNewArgs struct {
-	AssigneeBotID      *string `json:"assigneeBotId,omitzero"`
-	AcceptanceCriteria string  `json:"acceptanceCriteria,omitempty"`
-	Title              string  `json:"title"`
-	Note               string  `json:"note,omitempty"`
-	Status             string  `json:"status,omitempty"`
+	Project            db.ProjectChoice `json:"projectId,omitzero"`
+	AssigneeBotID      *string          `json:"assigneeBotId,omitzero"`
+	AcceptanceCriteria string           `json:"acceptanceCriteria,omitempty"`
+	Title              string           `json:"title"`
+	Note               string           `json:"note,omitempty"`
+	Status             string           `json:"status,omitempty"`
 }
 
 type TaskUpdateArgs struct {
@@ -163,8 +165,8 @@ func TaskExtension(botID string, cli engine.CLITools, handlers TaskTools) *durab
 	tools = append(tools,
 		engine.NewContextJSONTool("task_list", "List up to 50 Tasks across Bots, newest update first. The default status filter is open. Set assigneeBotId to filter by Bot.",
 			engine.ObjectSchema(nil, map[string]any{"status": enum(append([]string{"open", "all"}, statuses...)...), "assigneeBotId": str}), handlers.List != nil, handlers.List).CLINative(botID, cli, true),
-		engine.NewContextJSONTool("task_new", "Create a Task. Project Main or the initial Executor Main owns acceptance across reassignments. The assignee defaults to this Bot. Set assigneeBotId to assign it to another active Bot. Use status=\"in_progress\" to start delivery under the assignee. Use ready to leave delivery idle.",
-			engine.ObjectSchema([]string{"title"}, map[string]any{"title": map[string]any{"type": "string", "minLength": 1, "maxLength": 160}, "note": str, "acceptanceCriteria": str, "status": enum(statuses[:2]...), "assigneeBotId": str}), handlers.New != nil, handlers.New).CLINative(botID, cli, false),
+		engine.NewContextJSONTool("task_new", "Create a Task. Omit projectId to inherit. A different Project is forbidden. Project Main or the initial Executor Main owns acceptance across reassignments. The assignee defaults to this Bot. Set assigneeBotId to assign it to another active Bot. Use status=\"in_progress\" to start delivery under the assignee. Use ready to leave delivery idle.",
+			engine.ObjectSchema([]string{"title"}, map[string]any{"projectId": str, "title": map[string]any{"type": "string", "minLength": 1, "maxLength": 160}, "note": str, "acceptanceCriteria": str, "status": enum(statuses[:2]...), "assigneeBotId": str}), handlers.New != nil, handlers.New).CLINative(botID, cli, false),
 		engine.NewContextJSONTool("task_update", "Update any Task title, Executor (assigneeBotId), or status. Reassignment keeps the Task Owner. Only the Task Owner Main can set done. Set in_progress to start delivery, ready to leave it idle, or cancelled to cancel it. The responsible delivery Session submits in_review on an input bound to the current Task generation. Supply verified evidence in result after all blockers and other live work clear. Submit done and in_review separately from title or assignee changes.",
 			engine.ObjectSchema([]string{"id"}, map[string]any{
 				"id":     id,

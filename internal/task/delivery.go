@@ -102,7 +102,7 @@ func (l *Ledger) startDeliveryFrom(ctx context.Context, t sqlc.Task, sourceID st
 			return t, err
 		}
 	}
-	if created && t.Generation == 1 {
+	if created && !t.ProjectID.Valid && t.Generation == 1 {
 		if sourceID == "" {
 			sourceID, err = l.q.TaskCreationSource(ctx, t.ID)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {

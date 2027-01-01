@@ -157,11 +157,25 @@ func (s *Service) UpdateProject(ctx context.Context, id string, patch ProjectPat
 	if err != nil {
 		return Project{}, err
 	}
-	row, err := s.q.UpdateProject(ctx, sqlc.UpdateProjectParams{ID: id, Name: p.Name, Icon: p.Icon, Description: p.Description, Instructions: p.Instructions, Workdir: w, UpdatedAt: time.Now().UnixMilli()})
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Project{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := s.q.WithTx(tx)
+	if patch.Workdir != nil {
+		if _, err = q.PinProjectLocations(ctx, sqlc.PinProjectLocationsParams{Project: id}); err != nil {
+			return Project{}, err
+		}
+	}
+	row, err := q.UpdateProject(ctx, sqlc.UpdateProjectParams{ID: id, Name: p.Name, Icon: p.Icon, Description: p.Description, Instructions: p.Instructions, Workdir: w, UpdatedAt: time.Now().UnixMilli()})
 	if errors.Is(err, sql.ErrNoRows) {
 		return Project{}, fmt.Errorf("%w: project workdir is in use or the Runner is locked", ErrProjectConflict)
 	}
 	if err != nil {
+		return Project{}, err
+	}
+	if err = tx.Commit(); err != nil {
 		return Project{}, err
 	}
 	s.Changes.Publish(change.TopicProjects, change.TopicSessions, change.TopicBoard)

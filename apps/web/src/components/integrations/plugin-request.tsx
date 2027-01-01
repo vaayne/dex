@@ -1,8 +1,10 @@
+import { useCreationProject } from "../creation-fields";
+import { openSession } from "../../lib/creation";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { listBotsOptions } from "../../api/generated/@tanstack/react-query.gen";
-import { createBotSession, sendMessage } from "../../api/generated/sdk.gen";
+import { sendMessage } from "../../api/generated/sdk.gen";
 import { pluginRequest } from "../../lib/plugin-request";
 import { refreshSessions } from "../../lib/queries";
 import { newId } from "../../lib/utils";
@@ -24,6 +26,7 @@ export function AgentRequest({
 }) {
   const bots = useQuery(listBotsOptions());
   const navigate = useNavigate();
+  const project = useCreationProject();
   const [request, setRequest] = useState(initial);
   const [picked, setPicked] = useState(target);
   const botId = picked ?? bots.data?.bots.find((bot) => bot.id === "default")?.id ?? bots.data?.bots[0]?.id;
@@ -36,7 +39,8 @@ export function AgentRequest({
       let input = attempt;
 
       if (!input) {
-        const { data } = await createBotSession({ path: { botId }, throwOnError: true });
+        const { data } = await openSession({ botId, projectId: project.projectId });
+
         input = { botId, sessionId: data.id, id: newId(), text: pluginRequest(kind, request.trim(), botId) };
         setAttempt(input);
       }
@@ -72,7 +76,9 @@ export function AgentRequest({
             Cancel
           </Button>
           <Button
-            disabled={!available?.modelId || !request.trim() || start.isPending}
+            disabled={
+              (!project.ready && !attempt) || !available?.modelId || !request.trim() || start.isPending
+            }
             onClick={() => start.mutate()}
           >
             {attempt ? "Retry" : "Start Session"}
@@ -81,6 +87,7 @@ export function AgentRequest({
       }
     >
       <div className="space-y-4">
+        {project.select(locked)}
         <Field label="Request">
           {({ id }) => (
             <Textarea

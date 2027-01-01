@@ -1,6 +1,7 @@
 -- name: ListToolTasks :many
 SELECT t.* FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE (CAST(@bot_id AS TEXT) = '' OR t.assignee_bot_id = @bot_id)
+AND t.project_id IS sqlc.narg(project_id)
 AND (CAST(@status_filter AS TEXT) = 'all' OR t.status = @status_filter
   OR (@status_filter = 'open' AND t.status NOT IN ('done', 'cancelled')))
 ORDER BY t.updated_at DESC, t.id DESC LIMIT 50;

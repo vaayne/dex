@@ -605,7 +605,8 @@ func TestUserConvertedChildModels(t *testing.T) {
 	s.d.must(t, "PUT", fmt.Sprintf("/api/bots/%s/sessions/%d/workdir", parent.bot, parent.id), map[string]string{"cwd": workdir}, nil)
 	convertSource(t, s.d, parent.bot)
 	parent.bot = "coordinator"
-	// When the converted Main starts children, only same-identity children inherit its defaults.
+	// Conversion saves the original Main's workdir as the Project default for all children.
+	// Only same-Bot children inherit the Main's model unless explicitly overridden.
 	for i, tc := range []struct {
 		name, bot, model string
 		args             map[string]any
@@ -618,8 +619,8 @@ func TestUserConvertedChildModels(t *testing.T) {
 		tc.args["message"] = "hello"
 		child := parent.newChild(tc.args).conversation(t)
 		waitResults(t, s.conn, parent.id, i+1)
-		if got := s.conversation(child); tc.name != "cross" && got.cwd != workdir || tc.name == "cross" && got.cwd != "" {
-			t.Errorf("%s child cwd %q", tc.name, got.cwd)
+		if got := s.conversation(child); got.cwd != workdir {
+			t.Errorf("%s child cwd %q, want %q", tc.name, got.cwd, workdir)
 		}
 		if got := s.conversation(child); got.bot != tc.bot || got.model != tc.model {
 			t.Errorf("%s child got %s/%s want %s/%s", tc.name, got.bot, got.model, tc.bot, tc.model)

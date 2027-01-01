@@ -459,6 +459,8 @@ function BotPane({
   const sessionShortcuts = view.shortcuts;
 
   const railProps = {
+    projectId: confirmedShown?.projectId,
+    projectLoading: isChat && !confirmedShown,
     chatBot,
     view,
     bots,

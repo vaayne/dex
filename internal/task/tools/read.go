@@ -28,10 +28,11 @@ func (s *Service) List(ctx context.Context, c engine.TaskContext, a TaskListArgs
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := s.q.WithTx(tx)
-	if _, _, err := caller(ctx, q, c); err != nil {
+	conv, _, err := caller(ctx, q, c)
+	if err != nil {
 		return nil, err
 	}
-	rows, err := q.ListToolTasks(ctx, sqlc.ListToolTasksParams{BotID: a.AssigneeBotID, StatusFilter: status})
+	rows, err := q.ListToolTasks(ctx, sqlc.ListToolTasksParams{ProjectID: conv.ProjectID, BotID: a.AssigneeBotID, StatusFilter: status})
 	if err != nil {
 		return nil, err
 	}
@@ -63,11 +64,19 @@ func (s *Service) Read(ctx context.Context, c engine.TaskContext, a TaskReadArgs
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := s.q.WithTx(tx)
-	if _, _, err := caller(ctx, q, c); err != nil {
+	conv, src, err := caller(ctx, q, c)
+	if err != nil {
 		return TaskDetail{}, err
 	}
 	task, err := lookupTask(ctx, q, a.ID)
 	if err != nil {
+		return TaskDetail{}, err
+	}
+	actor, err := tasksvc.BotForInput(ctx, q, conv, src)
+	if err != nil {
+		return TaskDetail{}, err
+	}
+	if err = actor.CheckProject(task); err != nil {
 		return TaskDetail{}, err
 	}
 	info, blockers, err := taskInfoAndBlockers(ctx, q, task, true)

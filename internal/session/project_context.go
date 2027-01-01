@@ -12,7 +12,7 @@ import (
 	"github.com/vaayne/dex/internal/engine"
 )
 
-// Resolve from the control row. The caller must never save inherited values as overrides.
+// Resolve from the control row. Admission pins the location separately.
 func projectContext(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (sqlc.Project, error) {
 	if !c.ProjectID.Valid {
 		return sqlc.Project{}, nil
@@ -126,4 +126,31 @@ func (s *Service) MemoryContext(ctx context.Context, ref engine.Ref) (engine.Mem
 		return access, nil
 	}
 	return engine.MemoryContext{}, nil
+}
+
+// Re-read under the writer because a concurrent Project edit can freeze the previous default.
+func (s *Service) pinLocation(ctx context.Context, c sqlc.Session) (sqlc.Session, error) {
+	tx, q, err := s.writeTransaction(ctx)
+	if err != nil {
+		return c, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	c, err = botSession(ctx, q, c.BotID, c.ID)
+	if err != nil {
+		return c, err
+	}
+	if c.RunnerID == "" {
+		n, err := q.PinProjectLocations(ctx, sqlc.PinProjectLocationsParams{Project: c.ProjectID.String, Session: c.ID})
+		if err != nil {
+			return c, err
+		}
+		if n != 1 {
+			return c, errLocationChanged
+		}
+		c, err = botSession(ctx, q, c.BotID, c.ID)
+		if err != nil {
+			return c, err
+		}
+	}
+	return c, tx.Commit()
 }

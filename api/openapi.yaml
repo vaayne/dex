@@ -2134,6 +2134,21 @@ paths:
         Opens a separate writable session. Reuses the newest session
         with no message, or creates one. No request body or model is needed.
         The first message sets its title. The session uses the bot's settings.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                projectId:
+                  type: string
+                  description: Empty or omitted means no Project. Otherwise supply an existing Project ID.
+                  x-go-type: db.ProjectChoice
+                  x-go-type-import:
+                    path: github.com/vaayne/dex/internal/db
+                  x-go-type-skip-optional-pointer: true
       responses:
         "201":
           description: The new or reused session.
@@ -4653,7 +4668,13 @@ components:
       type: object
       required: [assigneeBotId, title]
       properties:
-        projectId: { type: string }
+        projectId:
+          type: string
+          description: Empty or omitted means no Project. Otherwise supply an existing Project ID.
+          x-go-type: db.ProjectChoice
+          x-go-type-import:
+            path: github.com/vaayne/dex/internal/db
+          x-go-type-skip-optional-pointer: true
         title: { type: string, minLength: 1, maxLength: 160 }
         status: { type: string, enum: [ready, in_progress] }
         assigneeBotId: { type: string }

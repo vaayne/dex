@@ -1,3 +1,4 @@
+import { CreationFields, useCreationTarget } from "./creation-fields";
 import { useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -8,7 +9,7 @@ import { invalidateTasks } from "../lib/change-stream";
 import { playHaptic } from "../lib/native-host";
 import { AdaptiveOverlay } from "./dialog";
 import { Failure } from "./feedback";
-import { Field, Input, Select } from "./form";
+import { Field, Input } from "./form";
 import { Button } from "./ui/button";
 
 export function QuickAddTask({
@@ -33,26 +34,25 @@ export function QuickAddTask({
   onCreated?: () => void;
 }) {
   const [title, setTitle] = useState("");
-  const [selected, setSelected] = useState("");
   const [dialog, setDialog] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const client = useQueryClient();
 
-  const assigneeBotId = requireTarget
-    ? (bots.find((item) => item.id === (selected || bot))?.id ?? "")
-    : selected || bots.find((item) => item.id === bot)?.id || bots[0]?.id || "";
+  const target = useCreationTarget(bots, bot ?? (requireTarget ? undefined : bots[0]?.id), projectId);
+  const assigneeBotId = target.bot?.id;
 
   const create = useMutation({
     mutationFn: (body: TaskCreate) => createTask({ body, throwOnError: true }),
     onSuccess: async () => {
       setTitle("");
+      target.project.reset();
       setDialog(false);
       await invalidateTasks(client);
       onCreated?.();
     },
   });
 
-  const canSubmit = Boolean(assigneeBotId && title.trim() && !create.isPending);
+  const canSubmit = Boolean(target.ready && title.trim() && !create.isPending);
 
   const triggerButton = (
     <Button
@@ -85,12 +85,12 @@ export function QuickAddTask({
         )
       ) : (
         <form
-          className="flex items-center gap-2 rounded-dex-field border border-input bg-popover shadow-input px-3 py-1.5 transition-[color,box-shadow,background-color,border-color] hover:border-ring/50 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30"
+          className="flex flex-wrap items-center gap-2 rounded-dex-field border border-input bg-popover shadow-input px-3 py-1.5 transition-[color,box-shadow,background-color,border-color] hover:border-ring/50 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30"
           onSubmit={(event) => {
             event.preventDefault();
 
             if (canSubmit) {
-              submit({ title: title.trim(), assigneeBotId, status: "ready" });
+              submit(taskBody(title, target));
             }
           }}
         >
@@ -109,26 +109,7 @@ export function QuickAddTask({
             onChange={(event) => setTitle(event.target.value)}
             className="h-8 dex-touch-row dex-touch:min-h-dex-target min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground"
           />
-          {bots.length > 1 || (!assigneeBotId && requireTarget) ? (
-            <select
-              aria-label="Assignee Bot"
-              value={assigneeBotId}
-              disabled={create.isPending}
-              onChange={(event) => setSelected(event.target.value)}
-              className="h-8 dex-touch-row dex-touch:min-h-dex-target max-w-36 shrink-0 truncate rounded-dex-row border border-input bg-background px-2 text-xs text-muted-foreground transition-colors outline-none hover:border-ring/50 hover:text-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
-            >
-              {!assigneeBotId ? (
-                <option value="" disabled>
-                  Choose Bot
-                </option>
-              ) : null}
-              {bots.map((choice) => (
-                <option key={choice.id} value={choice.id}>
-                  {choice.name}
-                </option>
-              ))}
-            </select>
-          ) : null}
+          <CreationFields kind="quick" target={target} disabled={create.isPending} />
           {title.trim() ? (
             <Button
               type="submit"
@@ -145,6 +126,7 @@ export function QuickAddTask({
         <NewTaskDialog
           bots={bots}
           focusTitle={!!triggerContainer}
+          initialProject={target.project.projectId}
           initialTitle={title}
           initialAssignee={assigneeBotId}
           pending={create.isPending}
@@ -164,13 +146,23 @@ export function QuickAddTask({
 
   function submit(body: TaskCreate) {
     playHaptic("medium");
-    create.mutate({ ...body, projectId });
+    create.mutate(body);
   }
+}
+
+function taskBody(title: string, target: ReturnType<typeof useCreationTarget>): TaskCreate {
+  return {
+    title: title.trim(),
+    assigneeBotId: target.bot?.id ?? "",
+    projectId: target.project.projectId,
+    status: "ready",
+  };
 }
 
 function NewTaskDialog({
   bots,
   focusTitle,
+  initialProject,
   initialTitle,
   initialAssignee,
   pending,
@@ -181,8 +173,9 @@ function NewTaskDialog({
 }: {
   bots: Bot[];
   focusTitle: boolean;
+  initialProject: string;
   initialTitle: string;
-  initialAssignee: string;
+  initialAssignee?: string;
   pending: boolean;
   error: unknown;
   finalFocus: React.RefObject<HTMLButtonElement | null>;
@@ -191,10 +184,9 @@ function NewTaskDialog({
 }) {
   const formId = useId();
   const titleRef = useRef<HTMLInputElement>(null);
+  const target = useCreationTarget(bots, initialAssignee ?? bots[0]?.id, initialProject);
   const [title, setTitle] = useState(initialTitle);
-  const [selected, setAssignee] = useState(initialAssignee);
-  const assigneeBotId = bots.find((bot) => bot.id === selected)?.id ?? bots[0]?.id ?? "";
-  const canSubmit = title.trim() && assigneeBotId && !pending;
+  const canSubmit = title.trim() && target.ready && !pending;
 
   return (
     <AdaptiveOverlay
@@ -221,7 +213,7 @@ function NewTaskDialog({
 
           if (!canSubmit) return;
 
-          onSubmit({ title: title.trim(), assigneeBotId, status: "ready" });
+          onSubmit(taskBody(title, target));
         }}
       >
         <fieldset disabled={pending} className="min-w-0 space-y-3">
@@ -236,17 +228,7 @@ function NewTaskDialog({
               />
             )}
           </Field>
-          <Field label="Assignee Bot">
-            {({ id }) => (
-              <Select id={id} value={assigneeBotId} onChange={(event) => setAssignee(event.target.value)}>
-                {bots.map((bot) => (
-                  <option key={bot.id} value={bot.id}>
-                    {bot.name}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
+          <CreationFields kind="task" target={target} disabled={pending} />
         </fieldset>
       </form>
       {error ? <Failure title="Could not create task" error={error} /> : null}

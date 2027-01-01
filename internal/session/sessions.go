@@ -208,6 +208,9 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 	if err != nil {
 		return Ref{}, err
 	}
+	if !a.Project.Matches(caller.ProjectID) {
+		return Ref{}, errSessionInvalid
+	}
 	if eventInputOrigin(caller, source) == EventReportOrigin {
 		return s.newEventResearch(ctx, r, caller, source, a)
 	}
@@ -269,18 +272,18 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 			return Ref{}, err
 		}
 	}
-	environment := inherited.RunnerID
+	var environment string
 	if strings.TrimSpace(a.RunnerID) != "" {
 		var err error
 		if environment, err = checkRunner(ctx, s.q, a.RunnerID); err != nil {
 			return Ref{}, err
 		}
 	}
-	cwd := inherited.Cwd
-	if _, err := s.q.GetBot(ctx, parent.BotID); err != nil {
-		return Ref{}, err
-	} else if effectiveRunner(environment) != effectiveRunner(parent.RunnerID) {
-		cwd = ""
+	var cwd string
+	// Private same-Bot delegation keeps its legacy workspace. A Project child
+	// resolves the current default independently of the parent’s pinned location.
+	if !parent.ProjectID.Valid && environment == "" {
+		environment, cwd = inherited.RunnerID, inherited.Cwd
 	}
 	if a.Cwd != "" {
 		// Pin an explicit path to the machine that validated it.

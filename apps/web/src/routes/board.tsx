@@ -1,3 +1,4 @@
+import { projectFromFilter } from "../lib/creation";
 import { ProjectTabs, ProjectSelect } from "../components/project-nav";
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { Link } from "@tanstack/react-router";
@@ -226,8 +227,8 @@ export function BoardPage({
 
   const quickAdd = (
     <QuickAddTask
-      projectId={project === "none" ? undefined : project}
-      key={`quick-add:${bot ?? "all"}`}
+      projectId={projectFromFilter(project)}
+      key={`quick-add:${project}:${bot ?? "all"}`}
       bot={bot}
       bots={bots}
       withDialog
