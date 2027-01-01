@@ -4607,6 +4607,7 @@ components:
         title,
         status,
         assigneeBotId,
+        ownerBotId,
         revision,
         blocked,
         blockerCount,
@@ -4621,6 +4622,10 @@ components:
         title: { type: string, minLength: 1, maxLength: 160 }
         status: { $ref: "#/components/schemas/TaskStatus" }
         assigneeBotId: { type: string }
+        ownerBotId: {
+          type: string,
+          description: "Bot running the Task Owner Main. Project Tasks use the Coordinator.",
+        }
         revision: { type: integer, format: int64 }
         blocked: { type: boolean }
         blockers:

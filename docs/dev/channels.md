@@ -356,7 +356,7 @@ the selected Main. An explicit destination must match one paired address.
 With no explicit destination, Dex uses the latest source. If that source is
 no longer authorized, Dex keeps a default Web notice on Web only. A primary
 address applies only if the Main has no channel source. A Task question
-wakes the assigned Bot Main. The wake alone sends no channel message.
+wakes the Task Owner Main. The wake alone sends no channel message.
 A Project Task can send a notice through its Project Main.
 
 The app starts each configured Channel by Channel ID. Uploads

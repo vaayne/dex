@@ -230,6 +230,7 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
       <TaskPropertyStrip
         task={task}
         assignee={assignee}
+        ownerName={task.projectId ? "Project Main" : `${botOf(task.ownerBotId).name} Main`}
         bots={bots}
         latestSession={latestSession}
         pending={dirty || patchTask.isPending}
@@ -315,6 +316,7 @@ function statusDotClass(status: TaskStatus) {
 function TaskPropertyStrip({
   task,
   assignee,
+  ownerName,
   bots,
   latestSession,
   pending,
@@ -322,6 +324,7 @@ function TaskPropertyStrip({
 }: {
   task: TaskSummary;
   assignee: Pick<Bot, "id" | "name">;
+  ownerName: string;
   bots: Bot[];
   latestSession?: TaskSession;
   pending: boolean;
@@ -377,10 +380,19 @@ function TaskPropertyStrip({
           </PopoverContent>
         </Popover>
 
+        <span className="inline-flex max-w-full items-center gap-1.5 text-xs sm:text-sm">
+          <span className="text-muted-foreground">Owner</span>
+          <span className="truncate font-medium">{ownerName}</span>
+        </span>
         <Popover open={assigneeOpen} onOpenChange={setAssigneeOpen}>
-          <PopoverTrigger disabled={pending} className={pillClass} aria-label="Assignee Bot">
+          <PopoverTrigger
+            disabled={pending}
+            className={cn(pillClass, "max-w-full")}
+            aria-label="Executor Bot"
+          >
+            <span className="text-muted-foreground">Executor</span>
             <BotAvatar bot={assignee} className="size-4 text-xs sm:size-5" />
-            <span>{assignee.name}</span>
+            <span className="truncate">{assignee.name}</span>
             <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden />
           </PopoverTrigger>
           <PopoverContent align="start" className="w-48 p-1">

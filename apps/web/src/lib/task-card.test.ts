@@ -179,6 +179,7 @@ test("summarizeTask respects priority and extracts PR chip", () => {
     number: 44,
     title: "Live Task Card",
     status: "in_progress",
+    ownerBotId: "coder",
     assigneeBotId: "coder",
     revision: 1,
     blocked: false,

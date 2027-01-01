@@ -10,6 +10,21 @@ import (
 	"database/sql"
 )
 
+const canInitializeTaskMain = `-- name: CanInitializeTaskMain :one
+SELECT EXISTS (
+    SELECT 1 FROM bots b WHERE b.id = ?1
+      AND NOT EXISTS (SELECT 1 FROM sessions WHERE bot_id = ?1 AND channel_key = 'main')
+      AND NOT EXISTS (SELECT 1 FROM tasks WHERE owner_bot_id = ?1)
+)
+`
+
+func (q *Queries) CanInitializeTaskMain(ctx context.Context, botID string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, canInitializeTaskMain, botID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const clearTaskWakeAssociation = `-- name: ClearTaskWakeAssociation :exec
 DELETE FROM task_inputs WHERE submission_id = ?
 `
@@ -32,7 +47,7 @@ type CreateMainAttentionWakeParams struct {
 	CreatedAt int64  `json:"created_at"`
 }
 
-// Route Task attention to Project Main or, outside Projects, the assignee Bot Main.
+// Route Task attention to the Task Owner Main.
 func (q *Queries) CreateMainAttentionWake(ctx context.Context, arg CreateMainAttentionWakeParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, createMainAttentionWake,
 		arg.ID,
@@ -129,6 +144,40 @@ func (q *Queries) GetUnadmittedTaskWake(ctx context.Context, sessionID int64) (S
 		&i.SessionSenderID,
 	)
 	return i, err
+}
+
+const stopQueuedTaskAttention = `-- name: StopQueuedTaskAttention :exec
+UPDATE submissions SET status = 'unanswered', reason = 'stopped', settled_at = ?1
+WHERE source = 'wake' AND status = 'pending' AND admitted_at IS NULL
+  AND instr(id, CAST(?2 AS TEXT)) = 1
+`
+
+type StopQueuedTaskAttentionParams struct {
+	Now    sql.NullInt64 `json:"now"`
+	Prefix string        `json:"prefix"`
+}
+
+// Never interrupt a Main turn that has already started or unrelated Main inputs.
+func (q *Queries) StopQueuedTaskAttention(ctx context.Context, arg StopQueuedTaskAttentionParams) error {
+	_, err := q.db.ExecContext(ctx, stopQueuedTaskAttention, arg.Now, arg.Prefix)
+	return err
+}
+
+const taskOwnerMain = `-- name: TaskOwnerMain :one
+SELECT id FROM main_sessions
+WHERE bot_id = ?1 AND project_id IS ?2
+`
+
+type TaskOwnerMainParams struct {
+	BotID     string         `json:"bot_id"`
+	ProjectID sql.NullString `json:"project_id"`
+}
+
+func (q *Queries) TaskOwnerMain(ctx context.Context, arg TaskOwnerMainParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, taskOwnerMain, arg.BotID, arg.ProjectID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const updateUnadmittedTaskWake = `-- name: UpdateUnadmittedTaskWake :exec

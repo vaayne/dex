@@ -30,7 +30,7 @@ SELECT EXISTS (
 );
 
 -- name: BotWorkDependencies :many
-SELECT CAST('T-' || number AS TEXT) AS resource FROM tasks WHERE assignee_bot_id = @bot_id
+SELECT CAST('T-' || number AS TEXT) AS resource FROM tasks WHERE assignee_bot_id = @bot_id OR owner_bot_id = @bot_id
 UNION ALL
 SELECT 'Automation ' || name || ' (' || id || ')' FROM automations WHERE bot_id = @bot_id;
 

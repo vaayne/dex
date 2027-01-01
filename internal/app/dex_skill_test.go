@@ -117,6 +117,9 @@ func TestUserSeesTaskToolsInFirstNativeDeliveryRequest(t *testing.T) {
 
 func assertDexGuide(t *testing.T, prompt string) {
 	t.Helper()
+	if strings.Contains(prompt, "<child-rules>") && !strings.Contains(prompt, "Only the Task Owner Main can use tools to mark a Task done") {
+		t.Error("Child prompt lost the Task Owner acceptance boundary")
+	}
 	if strings.Contains(prompt, "System Turn") {
 		t.Error("static prompt contains System Turn guidance")
 	}

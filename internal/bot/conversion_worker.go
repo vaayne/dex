@@ -232,6 +232,13 @@ func (s *Service) convert(ctx context.Context, job sqlc.ProjectConversion) error
 	return s.releaseConversion(ctx, job)
 }
 func (s *Service) releaseConversion(ctx context.Context, job sqlc.ProjectConversion) error {
+	unmoved, err := s.q.ConversionHasUnmovedTasks(ctx, job.SourceID)
+	if err != nil {
+		return err
+	}
+	if unmoved {
+		return fmt.Errorf("%w: source still owns or executes Tasks", ErrProjectConflict)
+	}
 	if s.RefreshConverted != nil {
 		ids, err := s.q.ConvertedConversations(ctx, job.SourceID)
 		if err != nil {

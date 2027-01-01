@@ -76,6 +76,7 @@ const baseTask = (overrides: Partial<TaskSummary>): TaskSummary => ({
   workState: "working",
   blocked: false,
   blockerCount: 0,
+  ownerBotId: "coder",
   assigneeBotId: "coder",
   responsibleSessionId: 1731,
   revision: 3,

@@ -182,7 +182,7 @@ with the [updated summary](../assets/context-phone-summary.png), then open
 ### Measure prompt changes
 
 Start with a clean checkout of this branch. Use the repository toolchain
-and include commit `ba5035a8478d4fb2d7d0e1f45ddef0cb2d8fbbb7` in the
+and include commit `a6f8da682370cd7cae6c1c5ec74e539f696605d6` in the
 local Git history. From the repository root, build the embedded assets
 and run the same synthetic fixtures twice. On a shared Linux host, prefix
 each install, build and test command with `flock "$HOME/.dex-project-checks.lock"`.
@@ -826,7 +826,7 @@ effects and withdrawn inputs before notifying the user when permitted. A report
 for an Automation parent stays with that parent. A Task wake does not authorize
 creating or reopening a Task. The current delivery brief tells the responsible
 Session to submit verified work with evidence in `in_review`. Only the Project Main (or the
-Assignee Bot's Main for a Task without a Project) can accept work with `task_update`. See the
+initial Executor’s Main for a Task without a Project) can accept work with `task_update`. See the
 [Task access rules](tasks.md#session-admission-and-access).
 The guidance does not grant access and is not included in OAR handoff history.
 

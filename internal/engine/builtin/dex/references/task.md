@@ -7,7 +7,8 @@ Read before using the Task Timeline for instructions, decisions or results.
   `assigneeBotId` to select a Bot on `task_new` (default current Bot), filter
   `task_list` (default all Bots), or reassign on `task_update`. Reassignment
   fences the old delivery. For a Project Task, Main means the Project Main,
-  even after reassignment. Otherwise, Main means the Assignee Bot's Main.
+  even after reassignment. Otherwise, Main means the initial Executor’s Main.
+  Read `ownerBotId` for the Bot running Main. Reassignment keeps Main.
   Only Main can set `done` with a tool. The Owner retains HTTP control.
 - **Start delivery**: Set `status: "in_progress"` on `task_new` or `task_update`
   to start delivery under the Assignee Bot. Ready stays idle. Do not start a

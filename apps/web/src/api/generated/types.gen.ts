@@ -413,6 +413,10 @@ export type TaskSummary = {
     title: string;
     status: TaskStatus;
     assigneeBotId: string;
+    /**
+     * Bot running the Task Owner Main. Project Tasks use the Coordinator.
+     */
+    ownerBotId: string;
     revision: number;
     blocked: boolean;
     blockers?: Array<TaskBlocker>;

@@ -43,9 +43,9 @@ storage, and execution boundaries.
 
 - **Task Owner** reviews evidence, requests changes and accepts the result.
   For a Project Task, this is the Project Main. Outside a Project, Dex uses
-  the assigned Bot's Main. The instance **Owner** retains manual control.
-- **Executor** is the Bot that runs the **Task Session**. The Board calls it
-  the **Assignee** (`assigneeBotId`). Only the current delivery Session can
+  the initial Executor’s Main, even after reassignment. The instance **Owner** retains manual control.
+- **Executor** is the Bot that runs the **Task Session**. The API identifies it with
+  `assigneeBotId`. Only the current delivery Session can
   submit evidence for review. The Executor gains no acceptance rights from
   the assignment.
 

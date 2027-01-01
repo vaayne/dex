@@ -146,26 +146,9 @@ func (s *Service) ReconcileDue(ctx context.Context, now time.Time) error {
 }
 
 func (l *Ledger) wakeMain(ctx context.Context, t sqlc.Task, reason, key, body string, now int64) error {
-	var mainID int64
-	if t.ProjectID.Valid {
-		project, getErr := l.q.GetProject(ctx, t.ProjectID.String)
-		if getErr != nil {
-			return getErr
-		}
-		mainID = project.MainSessionID
-		valid, validErr := l.q.ValidProjectMain(ctx, sqlc.ValidProjectMainParams{SessionID: mainID, ProjectID: t.ProjectID})
-		if validErr != nil {
-			return validErr
-		}
-		if !valid {
-			return fmt.Errorf("project %s has no valid Main Session", t.ProjectID.String)
-		}
-	} else {
-		main, err := l.q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: t.AssigneeBotID, ChannelKey: "main", CreatedAt: now})
-		if err != nil {
-			return err
-		}
-		mainID = main.ID
+	mainID, err := l.requireOwnerMain(ctx, t, now)
+	if err != nil {
+		return err
 	}
 	wakeID := fmt.Sprintf("%s%s:%s", AttentionWakePrefix(t.ID, t.Generation), reason, key)
 	n, err := l.q.CreateMainAttentionWake(ctx, sqlc.CreateMainAttentionWakeParams{
@@ -282,4 +265,26 @@ func mainWakeBody(t sqlc.Task, reason, detail string) string {
 		)
 	}
 	return header + "\nIf Task tools are available, follow these steps. Otherwise leave the Task unchanged.\n" + guidance
+}
+
+// A new or legacy Bot may never have opened Main. Once pinned, a missing
+// Main is an integrity error. Never adopt an invalid channel as Main.
+func (l *Ledger) requireOwnerMain(ctx context.Context, t sqlc.Task, now int64) (int64, error) {
+	id, err := ownerMain(ctx, l.q, t)
+	if !errors.Is(err, sql.ErrNoRows) {
+		return id, err
+	}
+	if !t.ProjectID.Valid && !t.OwnerBotID.Valid {
+		canInit, err := l.q.CanInitializeTaskMain(ctx, t.AssigneeBotID)
+		if err != nil {
+			return 0, err
+		}
+		if canInit {
+			if _, err = l.q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: t.AssigneeBotID, ChannelKey: "main", CreatedAt: now}); err != nil {
+				return 0, err
+			}
+			return ownerMain(ctx, l.q, t)
+		}
+	}
+	return 0, fmt.Errorf("task %s has no valid Owner Main", FormatKey(t.Number))
 }

@@ -158,7 +158,7 @@ test("edits a Task and answers a delivery question from its Timeline", async ({ 
   await expect(screen.getByRole("link", "review notes", { exact: true })).toBeVisible();
   await expect(screen.getByRole("region", "Sessions", { exact: true })).toHaveCount(0);
 
-  const assigneeButton = screen.getByRole("button", "Assignee Bot", { exact: true });
+  const assigneeButton = screen.getByRole("button", "Executor Bot", { exact: true });
   await assigneeButton.tap();
   await screen.getByRole("button", assignee.name, { exact: true }).tap();
   await expect(assigneeButton).toContainText(assignee.name);

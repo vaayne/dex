@@ -57,6 +57,18 @@ func CheckDeleteBot(ctx context.Context, q *sqlc.Queries, id string) error {
 	if err := RequireBotExists(ctx, q, id); err != nil {
 		return err
 	}
+	if err := CheckBotWorkDependencies(ctx, q, id); err != nil {
+		return err
+	}
+	busy, err := q.BotDeleteBusy(ctx, id)
+	if err == nil && busy {
+		return ErrBotBusy
+	}
+	return err
+}
+
+// CheckBotWorkDependencies also protects recovery after the public Bot row is gone.
+func CheckBotWorkDependencies(ctx context.Context, q *sqlc.Queries, id string) error {
 	work, err := q.BotWorkDependencies(ctx, id)
 	if err != nil {
 		return err
@@ -64,11 +76,7 @@ func CheckDeleteBot(ctx context.Context, q *sqlc.Queries, id string) error {
 	if len(work) > 0 {
 		return fmt.Errorf("%w: %s", ErrBotBusy, strings.Join(work, ", "))
 	}
-	busy, err := q.BotDeleteBusy(ctx, id)
-	if err == nil && busy {
-		return ErrBotBusy
-	}
-	return err
+	return nil
 }
 
 // WriteActiveChannel serializes a channel setting write with deletion.
