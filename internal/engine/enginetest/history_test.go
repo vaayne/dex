@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -324,147 +325,179 @@ func splitDigests(t *testing.T, dir string) [3][32]byte {
 
 func TestUserUpgradesToolResultAnswerAndCleansFailedBackup(t *testing.T) {
 	t.Parallel()
-	// Given two split Bots where Bot b completes an input with a terminating tool-result entry
-	// referenced by both exec_submissions.answer and control.sqlite submissions.native_answer_id.
+	ctx := t.Context()
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Given two Bots and a child whose first generation admitted two more inputs.
 	root := t.TempDir()
 	control, err := sql.Open("sqlite", filepath.Join(root, "control.sqlite")+"?_pragma=foreign_keys(1)")
-	if err != nil {
-		t.Fatal(err)
-	}
+	check(err)
 	defer control.Close()
-	if err = db.PrepareSplitControl(t.Context(), control); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = control.ExecContext(t.Context(), `
+	check(db.PrepareSplitControl(ctx, control))
+	_, err = control.ExecContext(ctx, `
  insert into bots(id,name,model_provider,model_id,created_at) values('a','A','faux','echo',1),('b','B','faux','echo',1);
- insert into sessions(id,bot_id,channel_key,execution_id,created_at) values(1,'a','main',2,1),(2,'b','child',2,1);
- update sessions set parent_id=1 where id=2;
- insert into submissions(id,session_id,content,attachments,source_key,origin,source,status,created_at,result_child_id,native_answer_id,channel_context,channel_revoked)
- values('child-turn-result',1,'reported','null','child-turn-result','','child','pending',1,2,4,'{}',0);`); err != nil {
-		t.Fatal(err)
-	}
-	if err = control.Close(); err != nil {
-		t.Fatal(err)
-	}
-	for _, bot := range []string{"a", "b"} {
-		c := LegacyState(t, filepath.Join(root, "agents", bot, "state.sqlite"), "", "../../../harness/durable/storage/sqlite")
-		q := `
- update durable_metadata set next_id=6,next_seq=4;
- insert into record_ids values(2,'conversation'),(3,'entry'),(4,'entry'),(5,'submission');
+ insert into sessions(id,bot_id,channel_key,execution_id,created_at) values(1,'a','main',2,1);
+ insert into sessions(id,bot_id,channel_key,parent_id,execution_id,created_at) values(2,'b','child',1,2,1);
+ insert into submissions(id,session_id,content,attachments,source_key,origin,source,status,created_at,result_child_id,native_answer_id)
+ values('result:q0',1,'{}','null','result:q0','','child','done',1,2,21)`)
+	check(err)
+	check(control.Close())
+	const schema = "../../../harness/durable/storage/sqlite"
+	first := LegacyState(t, filepath.Join(root, "agents/a/state.sqlite"), "", schema)
+	_, err = first.ExecContext(ctx, `
+ update durable_metadata set next_id=22,next_seq=4;
+ insert into record_ids values(2,'conversation'),(3,'entry'),(21,'entry'),(5,'submission');
  insert into conversations values(2,null,null,'{"id":2}');
  insert into entries values
- (3,2,null,1,'{"id":3,"conversationId":2,"kind":"dex.user","data":{"requestId":"turn-1"},"model":[{"role":"user","content":"report","timestamp":1}]}'),
- (4,2,null,2,'{"id":4,"conversationId":2,"kind":"pi.assistant","model":[{"role":"assistant","content":[{"type":"text","text":"done"}],"stopReason":"stop","timestamp":2}]}');
- insert into submissions values(5,2,'turn-1','done','{"id":5,"conversationId":2,"requestId":"turn-1","type":"input","status":"done","entry":3,"answer":4}');`
-		if bot == "b" {
-			q = `
- update durable_metadata set next_id=6,next_seq=4;
- insert into record_ids values(2,'conversation'),(3,'entry'),(4,'entry'),(5,'submission');
- insert into conversations values(2,null,null,'{"id":2}');
- insert into entries values
- (3,2,null,1,'{"id":3,"conversationId":2,"kind":"dex.user","data":{"requestId":"turn-1"},"model":[{"role":"user","content":"report","timestamp":1}]}'),
- (4,2,null,2,'{"id":4,"conversationId":2,"kind":"pi.tool-result","model":[{"role":"toolResult","toolCallId":"call-1","toolName":"session_report","content":[{"type":"text","text":"Reported to parent"}],"isError":false,"timestamp":2}]}');
- insert into submissions values(5,2,'turn-1','done','{"id":5,"conversationId":2,"requestId":"turn-1","type":"input","status":"done","entry":3,"answer":4}');`
-		}
-		if _, err = c.ExecContext(t.Context(), q); err != nil {
-			t.Fatal(err)
-		}
-		if err = c.Close(); err != nil {
-			t.Fatal(err)
-		}
+ (3,2,null,1,'{"id":3,"conversationId":2,"kind":"dex.user","data":{"requestId":"q0"},"model":[{"role":"user","content":"report","timestamp":1}]}'),
+ (21,2,null,2,'{"id":21,"conversationId":2,"kind":"pi.assistant","model":[{"role":"assistant","content":[{"type":"text","text":"done"}],"stopReason":"stop","timestamp":2}]}');
+ insert into submissions values(5,2,'q0','done','{"id":5,"conversationId":2,"requestId":"q0","type":"input","status":"done","entry":3,"answer":21}');`)
+	check(err)
+	check(first.Close())
+	child := LegacyState(t, filepath.Join(root, "agents/b/state.sqlite"), "", schema)
+	_, err = child.ExecContext(ctx, terminalHistory)
+	check(err)
+	check(child.Close())
+	for _, tc := range []struct{ name, mutation string }{
+		{"answer-user-entry", "update submissions set record=json_set(record,'$.answer',16) where request_id='q1'"},
+		{"answer-missing-entry", "update submissions set record=json_set(record,'$.answer',999) where request_id='q1'"},
+		{"native-answer-user-entry", "update submissions set native_answer_id=6"},
+		{"orphan-result", "update entries set record=json_remove(record,'$.byTaskId') where id=21"},
+		{"forward", "update submissions set record=json_set(record,'$.answer',30) where request_id='q1'"},
+		{"backward", "update submissions set record=json_set(record,'$.answer',21) where request_id='q3'"},
+		{"assistant", "update submissions set record=json_set(record,'$.answer',26) where request_id='q1'"},
+		{"intermediate", "update submissions set record=json_set(record,'$.answer',11) where request_id='q1'"},
+		{"conversation", "update submissions set conversation_id=3,record=json_set(record,'$.conversationId',3) where request_id='q3'"},
+		{"input", "update submissions set record=json_set(record,'$.entry',15) where request_id='q1'"},
+		{"owner", "update tasks set record=json_set(record,'$.owner',25) where id=19"},
+		{"generation", "update tasks set record=json_set(record,'$.state.outcome.status','failed') where id=8"},
+		{"unfinished", "update tasks set record=json_set(record,'$.state.outcome.status','failed') where id=20"},
+		{"prefix", "update tasks set record=json_set(record,'$.input.callId','c3') where id=29; update entries set record=json_set(record,'$.model[0].toolCallId','c3','$.model[0].toolName','unused') where id=30"},
+		{"outcome", "update tasks set record=json_set(record,'$.state.outcome.result.entryId',21) where id=19"},
+		{"backlink", "update entries set record=json_set(record,'$.byTaskId',19) where id=21"},
+		{"name", "update entries set record=json_set(record,'$.model[0].toolName','stop') where id=21"},
+		{"call", "update entries set record=json_set(record,'$.model[0].toolCallId','c1') where id=21"},
+		{"parallel-order", "update submissions set record=json_set(record,'$.answer',22) where request_id='q2'"},
+		{"serial-order", "update submissions set record=json_set(record,'$.answer',28) where request_id='q3'"},
+		{"wrong-group", "update tasks set record=json_set(record,'$.state.outcome.result.control.terminate',json(iif(id=27,'true','false'))) where id in (27,29)"},
+		{"no-terminate", "update tasks set record=json_remove(record,'$.state.outcome.result.control') where id=19"},
+		{"native", "update submissions set native_answer_id=22"},
+		{"native-turn", "update submissions set native_answer_id=30"},
+		{"native-child", "update sessions set execution_id=3 where id=2"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := splitHistoryCopy(t, root, "")
+			path := filepath.Join(dir, "agents/b/state.sqlite")
+			if strings.HasPrefix(tc.name, "native") {
+				path = filepath.Join(dir, "control.sqlite")
+			}
+			c, e := sql.Open("sqlite", path)
+			if e != nil {
+				t.Fatal(e)
+			}
+			defer c.Close()
+			if _, e = c.ExecContext(t.Context(), tc.mutation); e != nil {
+				t.Fatal(e)
+			}
+			if e = c.Close(); e != nil {
+				t.Fatal(e)
+			}
+			keep := filepath.Join(dir, "execution-backup-keep")
+			if e := os.Mkdir(keep, 0700); e != nil {
+				t.Fatal(e)
+			}
+			before := splitDigests(t, dir)
+			attempts := 1
+			if tc.name == "owner" {
+				attempts = 3
+			}
+			for range attempts {
+				if e := upgrade.Storage(t.Context(), dir); e == nil {
+					t.Fatal("accepted inconsistent answer")
+				}
+				if _, err := os.Lstat(filepath.Join(dir, ".execution-upgrade")); !os.IsNotExist(err) {
+					t.Fatal("unexpected pending marker", err)
+				}
+				backups, e := filepath.Glob(filepath.Join(dir, "execution-backup-*"))
+				if e != nil || len(backups) != 1 || backups[0] != keep || splitDigests(t, dir) != before {
+					t.Fatal("failed upgrade changed source or left a backup", backups, e)
+				}
+			}
+		})
 	}
-
-	t.Run("tool-result-answer", func(t *testing.T) {
-		t.Parallel()
-		// When storage upgrade imports both Bots.
-		dir := splitHistoryCopy(t, root, "")
-		if err := upgrade.Storage(t.Context(), dir); err != nil {
-			t.Fatalf("expected tool-result answer to upgrade cleanly: %v", err)
-		}
-		// Then both exec_submissions.answer and submissions.native_answer_id shift to the same pi.tool-result entry,
-		// and one execution-backup-* directory is preserved.
-		backups, err := filepath.Glob(filepath.Join(dir, "execution-backup-*"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(backups) != 1 {
-			t.Fatalf("expected 1 backup directory after successful upgrade, got %v", backups)
-		}
-		c, err := sql.Open("sqlite", filepath.Join(dir, "control.sqlite"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer c.Close()
-		var subAnswer, nativeAnswer int64
-		var entryKind string
-		if err := c.QueryRowContext(t.Context(), `
- select cast(es.record->>'answer' as integer), u.native_answer_id, e.record->>'kind'
- from submissions u
- join sessions s on s.id=u.result_child_id
- join exec_submissions es on es.conversation_id=s.execution_id and es.request_id='turn-1'
+	// When two restarts import and then reopen the same history.
+	dir := splitHistoryCopy(t, root, "")
+	for range 2 {
+		a, e := app.Start(ctx, app.Config{DataDir: dir, Home: t.TempDir(), FakeModel: true, ToolEnv: map[string]string{"PATH": "/usr/bin:/bin"}})
+		check(e)
+		check(a.Close())
+	}
+	backups, err := filepath.Glob(filepath.Join(dir, "execution-backup-*"))
+	check(err)
+	if len(backups) != 1 {
+		t.Fatal("expected one backup after two starts", backups)
+	}
+	// Then the native key, task identity and both directions of the result link agree.
+	c, err := sql.Open("sqlite", filepath.Join(dir, "control.sqlite"))
+	check(err)
+	defer c.Close()
+	var conversation int64
+	check(c.QueryRowContext(ctx, `select s.execution_id from sessions s join submissions u on u.result_child_id=s.id
  join exec_entries e on e.id=u.native_answer_id and e.conversation_id=s.execution_id
- where u.id='child-turn-result'`).Scan(&subAnswer, &nativeAnswer, &entryKind); err != nil {
-			t.Fatal(err)
+ join exec_tasks t on t.id=e.record->>'byTaskId' and t.record->>'$.state.outcome.result.entryId'=e.id
+ where s.bot_id='b' and s.execution_id<>2 and e.id>21 and e.record->>'kind'='pi.tool-result'
+ and exists(select 1 from exec_submissions where conversation_id=2 and request_id='q0' and record->>'answer'=21)
+ and exists(select 1 from exec_submissions where conversation_id=s.execution_id and request_id='q0' and record->>'answer'=e.id) and t.record->>'$.memos."dex.legacyTaskId"'=20
+ and (select count(*) from exec_submissions where conversation_id=s.execution_id and record->>'answer'=e.id)=3
+ and (select count(*) from exec_submissions)=5 and (select count(*) from exec_tasks)=7`).Scan(&conversation))
+	b, err := engine.New(engine.Config{DataDir: dir, Home: t.TempDir(), BaseEnv: map[string]string{"PATH": "/usr/bin:/bin"}, Vault: vaulttest.New(t, dir), FakeModel: true})
+	check(err)
+	defer b.Close(t.Context())
+	ref := engine.Ref{BotID: "b", ID: conversation}
+	history := func() []engine.Item { h, e := b.History(ctx, ref, math.MaxInt64, 40); check(e); return h.Items }
+	items := history()
+	var ids []string
+	for _, item := range items {
+		if item.Kind == "user" {
+			ids = append(ids, item.ID)
 		}
-		if subAnswer <= 4 || subAnswer != nativeAnswer || entryKind != "pi.tool-result" {
-			t.Fatalf("got subAnswer=%d nativeAnswer=%d kind=%q; want shifted equal IDs > 4 with kind=pi.tool-result", subAnswer, nativeAnswer, entryKind)
-		}
-	})
-
-	t.Run("reject-invalid-answer-and-cleanup", func(t *testing.T) {
-		t.Parallel()
-		for _, tc := range []struct {
-			name, botMutation, controlMutation string
-		}{
-			{
-				name:        "answer-user-entry",
-				botMutation: `update submissions set record=json_set(record,'$.answer',3) where id=5`,
-			},
-			{
-				name:        "answer-missing-entry",
-				botMutation: `update submissions set record=json_set(record,'$.answer',999) where id=5`,
-			},
-			{
-				name:            "native-answer-user-entry",
-				controlMutation: `update submissions set native_answer_id=3 where id='child-turn-result'`,
-			},
-		} {
-			t.Run(tc.name, func(t *testing.T) {
-				t.Parallel()
-				dir := splitHistoryCopy(t, root, tc.botMutation)
-				if tc.controlMutation != "" {
-					c, err := sql.Open("sqlite", filepath.Join(dir, "control.sqlite"))
-					if err != nil {
-						t.Fatal(err)
-					}
-					if _, err = c.ExecContext(t.Context(), tc.controlMutation); err != nil {
-						t.Fatal(err)
-					}
-					if err = c.Close(); err != nil {
-						t.Fatal(err)
-					}
-				}
-				before := splitDigests(t, dir)
-				// When startup validates the invalid reference.
-				err := upgrade.Storage(t.Context(), dir)
-				// Then upgrade fails, originals stay byte-identical, and no temp backup or marker remains.
-				if err == nil {
-					t.Fatal("accepted invalid answer reference")
-				}
-				if splitDigests(t, dir) != before {
-					t.Fatal("modified original database")
-				}
-				backups, globErr := filepath.Glob(filepath.Join(dir, "execution-backup-*"))
-				if globErr != nil {
-					t.Fatal(globErr)
-				}
-				if len(backups) != 0 {
-					t.Fatalf("expected failed upgrade to clean up backup directories, left %v", backups)
-				}
-				if _, statErr := os.Lstat(filepath.Join(dir, ".execution-upgrade")); !os.IsNotExist(statErr) {
-					t.Fatalf("expected no .execution-upgrade marker, got err=%v", statErr)
-				}
-			})
-		}
-	})
+	}
+	if !slices.Equal(ids, []string{"q0", "q1", "q2", "q3"}) {
+		t.Fatal("lost original inputs", items)
+	}
+	sub, err := b.Submit(ctx, ref, engine.Input{RequestID: "q0", Kind: "message", Origin: "web", Content: "q0", Model: engine.ModelRef{Provider: "faux", ModelID: "echo"}})
+	check(err)
+	out, err := sub.Wait(ctx)
+	check(err)
+	if out.Status != "done" || out.AnswerID != conversation+19 || !slices.Equal(out.RunInputIDs, ids[:3]) || len(history()) != len(items) {
+		t.Fatal(out, items)
+	}
 }
+
+// Reduced bdea26ac records. Tasks 19 and 20 run together and finish in reverse.
+// Tasks 27 and 29 run sequentially. Termination leaves c3 unstarted.
+const terminalHistory = `
+ update durable_metadata set next_id='31',next_seq=31;
+ insert into conversations values(2,null,null,'{"id":2}'),(3,null,null,'{"id":3}');
+ with inputs(id,request,entry,answer) as (values(7,'q0',6,21),(13,'q1',16,21),(14,'q2',17,21),(24,'q3',23,30))
+ insert into submissions select id,2,request,'done',json_object('id',id,'conversationId',2,'requestId',request,'type','input','status','done','entry',entry,'answer',answer) from inputs;
+ insert into entries select record->>'entry',2,null,record->>'entry',json_object('id',record->>'entry','conversationId',2,'kind','dex.user',
+ 'data',json_object('requestId',request_id,'kind','message','origin','web'),'model',json_array(json_object('role','user','content',request_id,'timestamp',1))) from submissions;
+ insert into tasks select id,2,'pi.generation','terminal',0,0,json_object('id',id,'conversationId',2,'kind','pi.generation','version',3,'input',json('{}'),
+ 'background',json('false'),'abortRequested',json('false'),'state',json('{"status":"terminal","outcome":{"status":"completed"}}')) from (select 8 id union all select 25);
+ with assistants(id,gen,calls) as (values(11,8,'["hold"]'),(18,8,'["stop","plain"]'),(26,25,'["plain","stop","unused"]'))
+ insert into entries select id,2,null,id,json_object('id',id,'conversationId',2,'kind','pi.assistant','byTaskId',gen,
+ 'model',json_array(json_object('role','assistant','content',json((select json_group_array(json_object('type','toolCall','id','c'||(key+1),'name',value,'arguments',json('{}'))) from json_each(calls)))))) from assistants;
+ with tools(id,gen,assistant,call,result,stop) as (values(12,8,11,'c1',15,0),(19,8,18,'c1',22,1),(20,8,18,'c2',21,0),(27,25,26,'c1',28,0),(29,25,26,'c2',30,1))
+ insert into tasks select id,2,'pi.tool','terminal',0,0,json_object('id',id,'conversationId',2,'kind','pi.tool','version',5,'owner',gen,
+ 'input',json_object('kind','model','assistant',assistant,'callId',call),'background',json('false'),'abortRequested',json('false'),
+ 'state',json_object('status','terminal','outcome',json_object('status','completed','result',json_object('kind','model','entryId',result,'control',json_object('terminate',json(iif(stop,'true','false'))))))) from tools;
+ with results(id,task,call,name) as (values(15,12,'c1','hold'),(22,19,'c1','stop'),(21,20,'c2','plain'),(28,27,'c1','plain'),(30,29,'c2','stop'))
+ insert into entries select id,2,null,id,json_object('id',id,'conversationId',2,'kind','pi.tool-result','byTaskId',task,
+ 'model',json_array(json_object('role','toolResult','toolCallId',call,'toolName',name,'content',json_array(json_object('type','text','text',name))))) from results;
+ insert into record_ids select id,'conversation' from conversations union all select id,'entry' from entries union all select id,'task' from tasks union all select id,'submission' from submissions;`

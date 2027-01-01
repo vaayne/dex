@@ -329,22 +329,13 @@ func validateRound(ctx context.Context, tx *sql.Tx, generation, conversation int
 			return false, errors.New("invalid generation assistant")
 		}
 	}
-	var entry durable.EntryRecord
-	if err = json.Unmarshal(raw, &entry); err != nil {
+	ordered, err := assistantCalls(raw)
+	if err != nil {
 		return false, err
 	}
 	calls := map[string]string{}
-	for _, msg := range entry.Model {
-		if a, ok := msg.(ai.AssistantMessage); ok {
-			for _, block := range a.Content {
-				if call, ok := block.(ai.ToolCall); ok {
-					if call.ID == "" || call.Name == "" || calls[call.ID] != "" {
-						return false, errors.New("invalid assistant tool call")
-					}
-					calls[call.ID] = call.Name
-				}
-			}
-		}
+	for _, call := range ordered {
+		calls[call.ID] = call.Name
 	}
 	rows, err := tx.QueryContext(ctx, `select id,record->>'$.input.callId' from old.exec_tasks
  where conversation_id=? and kind='pi.tool' and record->>'owner'=? and record->>'$.input.assistant'=?`, conversation, generation, assistant)

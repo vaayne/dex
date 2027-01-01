@@ -148,9 +148,18 @@ func (s splitStore) control(ctx context.Context, c *sql.DB) error {
 			return err
 		}
 	}
-	if err := requireSQL(ctx, c, `not exists(select 1 from submissions u left join sessions c on c.id=u.result_child_id
- where u.native_answer_id>0 and (c.id is null or (c.bot_id=? and not exists(
- select 1 from old.exec_entries e where e.id=u.native_answer_id and e.conversation_id=c.execution_id and e.record->>'kind' in ('pi.assistant','pi.tool-result')))))`, s.bot); err != nil {
+	// Match the original child answer before remapping. A result:<request>
+	// receipt also identifies the specific input. Older keys only identify
+	// the child. copyRecords validates the execution chain before publication.
+	if err := requireSQL(ctx, c, `not exists(
+ with answers as materialized (
+   select conversation_id,request_id,record->>'answer' as answer from old.exec_submissions
+   where status='done' and record->>'type'='input' and record->>'answer' is not null
+ )
+ select 1 from submissions u left join sessions c on c.id=u.result_child_id
+ left join answers a on a.conversation_id=c.execution_id and a.answer=u.native_answer_id
+ and (u.id not glob 'result:*' or u.id='result:'||a.request_id)
+ where u.native_answer_id>0 and (c.id is null or (c.bot_id=? and a.answer is null)))`, s.bot); err != nil {
 		return err
 	}
 	// Stage unique columns outside the positive range to avoid update-order collisions.
