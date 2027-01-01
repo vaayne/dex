@@ -153,3 +153,46 @@ test("Cherry and Dex track separate Tasks with one Coder", async ({ app, browser
   await approve(cherry);
   await approve(dex);
 });
+
+test("Coordinator settings stay read-only on a direct visit", async ({ app, browser, screen }) => {
+  await app.open("/");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+  await createProject({ client, body: { name: "North" }, throwOnError: true });
+  await createProject({ client, body: { name: "South" }, throwOnError: true });
+
+  const targets = "**/api/bots/coordinator/notification-targets";
+  await browser.route(targets, (route) => route.abort());
+  await app.open("/b/coordinator/bot");
+  await expect(screen.getByText("All projects share these read-only settings.")).toBeVisible();
+  await expect(
+    screen.getByText("Manage instructions and memory in your current project.", { exact: false }),
+  ).toBeVisible();
+  await expect(screen.getByRole("textbox", "Name", { exact: true })).toHaveCount(0);
+  await expect(screen.getByRole("link", /^Open (North|South)$/)).toHaveCount(0);
+  await expect(browser).toHaveURL("/b/coordinator/bot");
+  await expect(screen.getByText("Could not load notification targets")).toBeVisible();
+  await expect(screen.getByText("No notification targets")).toHaveCount(0);
+  await browser.unroute(targets);
+  await screen.getByRole("button", "Try again").click();
+  await expect(screen.getByText("No notification targets")).toBeVisible();
+
+  const release = Promise.withResolvers<void>();
+  let held = false;
+  await browser.route("**/api/bots/coordinator", async (route) => {
+    held = true;
+    await release.promise;
+
+    return route.continue();
+  });
+
+  try {
+    await app.open("/b/coordinator/integrations?section=secrets");
+    await expect.poll(() => held).toBe(true);
+    await expect(screen.getByRole("button", "Add secret")).toHaveCount(0);
+  } finally {
+    release.resolve();
+  }
+
+  await expect(screen.getByText("All projects share these read-only integrations.")).toBeVisible();
+  await expect(screen.getByRole("button", "Add secret")).toHaveCount(0);
+});

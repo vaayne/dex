@@ -167,7 +167,7 @@ func (s *Service) SetAvatarImage(ctx context.Context, botID string, data []byte)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	row, err := s.q.GetBot(ctx, botID)
+	row, err := s.writableBot(ctx, botID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	}

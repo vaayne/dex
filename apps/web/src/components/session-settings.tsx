@@ -1,5 +1,5 @@
 import { useIsMutating, useMutation, useQuery } from "@tanstack/react-query";
-import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type ReactElement, type RefObject } from "react";
 import { Cpu, Folder } from "lucide-react";
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { useBotId } from "../lib/bot-scope";
@@ -48,7 +48,15 @@ function useSettingsSave(session: Session) {
   return { change, pending };
 }
 
-export function SessionModel({ session, settings }: { session: Session; settings: Settings }) {
+export function SessionModel({
+  session,
+  settings,
+  trigger,
+}: {
+  session: Session;
+  settings: Settings;
+  trigger?: ReactElement;
+}) {
   const { change, pending } = useSettingsSave(session);
   const models = useQuery(listModelsOptions());
   const own = session.settings;
@@ -72,19 +80,21 @@ export function SessionModel({ session, settings }: { session: Session; settings
           }),
       }}
       trigger={
-        <Button
-          variant="ghost"
-          size="sm"
-          className="dex-touch-row h-8 min-w-11 max-w-[55%] shrink gap-1 rounded-md px-1.5 text-xs text-muted-foreground hover:text-foreground"
-          aria-label="Set model"
-          disabled={pending}
-          title={effective.model?.reasoning ? `${effective.label} · ${thinking}` : effective.label}
-        >
-          <span className="truncate font-medium text-foreground">{effective.label}</span>
-          {effective.model?.reasoning ? (
-            <span className="shrink-0 text-muted-foreground">· {thinking}</span>
-          ) : null}
-        </Button>
+        trigger ?? (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="dex-touch-row h-8 min-w-11 max-w-[55%] shrink gap-1 rounded-md px-1.5 text-xs text-muted-foreground hover:text-foreground"
+            aria-label="Set model"
+            disabled={pending}
+            title={effective.model?.reasoning ? `${effective.label} · ${thinking}` : effective.label}
+          >
+            <span className="truncate font-medium text-foreground">{effective.label}</span>
+            {effective.model?.reasoning ? (
+              <span className="shrink-0 text-muted-foreground">· {thinking}</span>
+            ) : null}
+          </Button>
+        )
       }
     />
   );

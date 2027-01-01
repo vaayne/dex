@@ -45,6 +45,9 @@ func (s *Service) SetBotPluginTools(ctx context.Context, req api.SetBotPluginToo
 	if err := db.RequireBotExists(ctx, q, req.BotId); err != nil {
 		return nil, err
 	}
+	if err := db.CheckBotWrite(ctx, q, req.BotId); err != nil {
+		return nil, err
+	}
 	selected, err := selectedTools(ctx, q, req.BotId)
 	if err != nil {
 		return nil, err
@@ -152,6 +155,9 @@ func replaceScope(ctx context.Context, q *sqlc.Queries, m api.PluginManifest, sc
 		return invalid("choose shared access or one Bot")
 	}
 	if scope.BotId != nil {
+		if err := db.CheckBotWrite(ctx, q, *scope.BotId); err != nil {
+			return err
+		}
 		if err := db.RequireBotExists(ctx, q, *scope.BotId); err != nil {
 			return err
 		}
