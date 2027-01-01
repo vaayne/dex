@@ -10,6 +10,27 @@ two-digit day, and `R` starts at `1` on each UTC release date; historical
 
 ## [Unreleased]
 
+## [v27.101.1] - 2027-01-01
+
+### Upgrade notes
+
+- **Before you upgrade**, stop Dex and all other writers. Keep the old binary. Back up the entire data directory, including keys, Bot homes and SQLite sidecar files. Back up external working directories separately. Verify the backups. Allow space for snapshots, working copies and the merged database (#1006).
+- On first start, Dex imports execution history from each Bot's `state.sqlite` into `control.sqlite`. Session IDs stay the same. Dex checks the merged database before it replaces the original. Protect the `execution-backup-*` directory like the live database. If startup stops, keep the original files, snapshots and `.execution-upgrade` marker. Restart the new version to resume (#1006, #1007).
+- Each configured account gets a Channel ID and keeps its Bot Main, pairing and webhook URL. Check Session history, Channel destinations and notification routes before you resume work. See the [Channel upgrade guide](https://github.com/vaayne/dex/blob/v27.101.1/docs/dev/channels.md#shared-channels) (#1004).
+- **Do not run an older binary on the upgraded database.** Dex blocks in-place downgrade to preserve Channel revocation history. To roll back, stop all writers and restore the complete pre-upgrade backup before starting the old binary. This discards later changes. Check for revoked access and reapply any revocations before you reconnect Channels (#1004, #1006).
+
+### Added
+
+- In Bot settings, select **Preview conversion** to see which work will move to a new Project. **Convert to project** removes the source Bot but keeps its existing Main Session, history and paired Channels. Work in other Projects stays there. The default Bot and Coordinator cannot convert (#1008).
+- Route a paired Channel to a Bot or Project Main without pairing again. Switching destinations cancels pending deliveries and approvals. Switching back does not restore them. Check your notification and Automation routes after a switch (#1004).
+- Ask an agent to list or inspect Projects. A direct Owner message can authorize it to create or update a Project. Projects can read selected Global and Bot memory summaries. Memory writes and Session history searches stay within the calling Project (#1002, #1003, #1005).
+
+### Changed
+
+- Phones and desktops now share a sidebar organized around Projects and Bots. Below 1024 px, select **Show sidebar** to open the navigation drawer. Use search to open the Bots directory (#1011, #1012).
+- Install Dex as a Web app (PWA) from a supported browser over HTTPS or loopback. Use **Add to Home Screen** on phones. You may need to sign in again. The app requires a connection to the server (#1011).
+- Bots now share one execution engine. Each Bot keeps its own tools, models and conversation access (#1009).
+
 ## [v26.1230.1] - 2026-12-30
 
 ### Upgrade notes
@@ -680,7 +701,8 @@ This release covers all changes since `v0.19.1`, including `v0.20.0-rc.1` to `v0
 
 - **Telegram**: Remove legacy text and delivery shims (#166).
 
-[Unreleased]: https://github.com/vaayne/dex/compare/v26.1230.1...HEAD
+[Unreleased]: https://github.com/vaayne/dex/compare/v27.101.1...HEAD
+[v27.101.1]: https://github.com/vaayne/dex/compare/v26.1230.1...v27.101.1
 [v26.1230.1]: https://github.com/vaayne/dex/compare/v26.1229.2...v26.1230.1
 [v26.1229.2]: https://github.com/vaayne/dex/compare/v26.1229.1...v26.1229.2
 [v26.1229.1]: https://github.com/vaayne/dex/compare/v26.1228.1...v26.1229.1
