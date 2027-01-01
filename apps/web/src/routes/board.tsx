@@ -53,7 +53,7 @@ export function BoardPage({
   const [localCompleted, setLocalCompleted] = useState<boolean | null>(null);
   const [selectionActive, setSelectionActive] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const createAction = useRef<HTMLButtonElement>(null);
+  const [createSlot, setCreateSlot] = useState<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (phoneTabs || initialBot !== undefined || initialQuery !== undefined) {
@@ -81,7 +81,7 @@ export function BoardPage({
       if (key === "n") {
         if (compactWeb) {
           event.preventDefault();
-          createAction.current?.click();
+          createSlot?.querySelector("button")?.click();
         } else document.querySelector<HTMLInputElement>('input[aria-label="Task title"]')?.focus();
 
         return;
@@ -104,7 +104,7 @@ export function BoardPage({
     document.addEventListener("keydown", onKeyDown);
 
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [compactWeb]);
+  }, [compactWeb, createSlot]);
 
   const bot = filter.bot || undefined;
   const term = filter.query.trim().toLowerCase();
@@ -232,7 +232,7 @@ export function BoardPage({
       bots={bots}
       withDialog
       header={phoneTabs || compactWeb}
-      quickCreateTrigger={compactWeb ? createAction : undefined}
+      triggerContainer={compactWeb ? createSlot : null}
       selectionActive={selectionActive}
     />
   );
@@ -298,7 +298,7 @@ export function BoardPage({
                   }}
                 />
               </div>
-              {compactWeb ? quickAdd : null}
+              {compactWeb ? <div ref={setCreateSlot} /> : null}
             </div>
           </div>
         </div>
@@ -376,7 +376,7 @@ export function BoardPage({
         </div>
 
         <div className="min-w-0 space-y-5">
-          {phoneTabs || compactWeb ? null : quickAdd}
+          {phoneTabs ? null : quickAdd}
 
           {tasks.isError ? (
             <Failure title="Could not load tasks" error={tasks.error} retry={() => void tasks.refetch()} />

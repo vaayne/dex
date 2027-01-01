@@ -5,8 +5,10 @@ import { createClient } from "../src/api/generated/client";
 import {
   createBot,
   createBotSession,
+  createProject,
   createTask,
   listSessions,
+  listTasks,
   sendMessage,
 } from "../src/api/generated/sdk.gen";
 
@@ -66,6 +68,53 @@ test("TestUser can scan tasks and quick-add for the filtered Bot on phone Web", 
   await expect(screen.getByRole("button", "New task")).toBeFocused();
   await expect(browser.locator("[data-board-row]")).toHaveCount(6);
   expect(await browser.evaluate(() => document.documentElement.scrollWidth)).toBe(phone.width);
+});
+
+test("TestUser keeps the Board task draft and assignee across rotation", async ({ app, browser, screen }) => {
+  // Given an inline draft assigned to a different Bot in the current project.
+  const landscape = { width: 844, height: 390 };
+  await browser.setViewport(landscape);
+  await app.open("/bots");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+  const name = "Rotate " + randomUUID().slice(0, 8);
+  const { data: project } = await createProject({ client, body: { name }, throwOnError: true });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name, provider: "faux", modelId: "echo" },
+    throwOnError: true,
+  });
+
+  await app.open("/board?project=" + project.id + "&bot=default");
+  const title = screen.getByRole("textbox", "Task title");
+  const assignee = screen.getByRole("combobox", "Assignee Bot");
+  await expect(assignee).toHaveValue("default");
+  await title.fill(name);
+  await assignee.selectOption({ value: bot.id });
+
+  // When the inline form gives way to the phone toolbar and comes back.
+  await browser.setViewport(phone);
+  await expect(title).toHaveCount(0);
+  await browser.setViewport(landscape);
+  await expect(title).toHaveValue(name);
+  await expect(assignee).toHaveValue(bot.id);
+
+  // Then an open phone form also keeps its edits when the toolbar moves.
+  await browser.setViewport(phone);
+  await expect(title).toHaveCount(0);
+  const add = screen.getByRole("button", "New task");
+  await add.click();
+  const dialog = screen.getByRole("dialog", "New task");
+  const draft = dialog.getByRole("textbox", "Task title");
+  await draft.fill(name + " edited");
+  await browser.setViewport(landscape);
+  await expect(browser.locator('input[aria-label="Task title"]')).toHaveCount(1);
+  await expect(draft).toHaveValue(name + " edited");
+  await expect(dialog.getByRole("combobox", "Assignee Bot")).toHaveValue(bot.id);
+  await draft.press("Enter");
+  await expect(add).toBeFocused();
+  const { data } = await listTasks({ client, query: { projectId: project.id }, throwOnError: true });
+  expect(data.tasks.map((task) => [task.title, task.assigneeBotId])).toEqual([[name + " edited", bot.id]]);
 });
 
 test("narrow Web opens Workspace pages and Board attention from the drawer", async ({

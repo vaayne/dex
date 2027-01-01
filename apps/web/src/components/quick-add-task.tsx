@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { createTask } from "../api/generated/sdk.gen";
@@ -18,7 +19,7 @@ export function QuickAddTask({
   selectionActive = false,
   withDialog = false,
   header = false,
-  quickCreateTrigger,
+  triggerContainer,
   onCreated,
 }: {
   projectId?: string;
@@ -28,14 +29,13 @@ export function QuickAddTask({
   selectionActive?: boolean;
   withDialog?: boolean;
   header?: boolean;
-  quickCreateTrigger?: React.RefObject<HTMLButtonElement | null>;
+  triggerContainer?: HTMLElement | null;
   onCreated?: () => void;
 }) {
   const [title, setTitle] = useState("");
   const [selected, setSelected] = useState("");
   const [dialog, setDialog] = useState(false);
-  const localTrigger = useRef<HTMLButtonElement>(null);
-  const trigger = quickCreateTrigger ?? localTrigger;
+  const trigger = useRef<HTMLButtonElement>(null);
   const client = useQueryClient();
 
   const assigneeBotId = requireTarget
@@ -75,9 +75,14 @@ export function QuickAddTask({
   );
 
   return (
-    <div className="space-y-2">
+    <div className={triggerContainer ? "contents" : "space-y-2"}>
       {header ? (
-        triggerButton
+        // Move only the button so resizing keeps both drafts and the open dialog mounted.
+        triggerContainer ? (
+          createPortal(triggerButton, triggerContainer)
+        ) : (
+          triggerButton
+        )
       ) : (
         <form
           className="flex items-center gap-2 rounded-dex-field border border-input bg-popover shadow-input px-3 py-1.5 transition-[color,box-shadow,background-color,border-color] hover:border-ring/50 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30"
@@ -139,7 +144,7 @@ export function QuickAddTask({
       {dialog ? (
         <NewTaskDialog
           bots={bots}
-          focusTitle={!!quickCreateTrigger}
+          focusTitle={!!triggerContainer}
           initialTitle={title}
           initialAssignee={assigneeBotId}
           pending={create.isPending}
