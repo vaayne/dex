@@ -131,10 +131,6 @@ SELECT s.id, t.storage_key, t.project_id FROM converted_tasks t
 JOIN sessions s ON s.id = @session AND s.project_id = t.project_id AND s.bot_id = 'coordinator'
 WHERE t.task_id = @task;
 
--- name: ConvertedTaskMain :one
-SELECT p.main_session_id FROM converted_tasks t JOIN projects p ON p.id = t.project_id
-WHERE t.task_id = ?;
-
 -- name: ActiveProfileByKey :one
 SELECT * FROM active_profiles WHERE id = ?;
 

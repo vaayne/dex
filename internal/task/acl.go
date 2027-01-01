@@ -99,19 +99,16 @@ func (a Actor) canSubmitReview(ctx context.Context, q *sqlc.Queries, t sqlc.Task
 }
 
 func (a Actor) manages(ctx context.Context, q *sqlc.Queries, t sqlc.Task) (bool, error) {
-	if !a.isAssignee(t) || a.child || a.scoped || a.sourceID == "" {
+	if a.child || a.scoped || a.sourceID == "" {
 		return false, nil
 	}
-	if t.AssigneeBotID == "coordinator" && t.ProjectID.Valid {
-		main, err := q.ConvertedTaskMain(ctx, t.ID)
-		if err == nil {
-			return main == a.sessionID && a.projectID == t.ProjectID, nil
+	if t.ProjectID.Valid {
+		if !a.isBot() || a.botID != "coordinator" || a.projectID != t.ProjectID {
+			return false, nil
 		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return false, err
-		}
+		return q.ValidProjectMain(ctx, sqlc.ValidProjectMainParams{SessionID: a.sessionID, ProjectID: t.ProjectID})
 	}
-	return a.isMainInput(), nil
+	return a.isAssignee(t) && a.isMainInput(), nil
 }
 
 func isManager(ctx context.Context, q *sqlc.Queries, actor Actor, source string, task sqlc.Task) (bool, error) {
@@ -128,7 +125,7 @@ func isManager(ctx context.Context, q *sqlc.Queries, actor Actor, source string,
 
 // CanAct identifies the roles used to steer delivery, answer Task questions,
 // link plugin objects, and manage delivery Session settings.
-//   - RoleManager: Owner HTTP, or Assignee Main on user, wake, or child input.
+//   - RoleManager: Owner HTTP, the Project Main for project Tasks, or the Assignee Main for other Tasks.
 //   - RoleDelivery: responsible Session bound to the current generation of an
 //     in_progress Task.
 //   - RoleNone: forbidden.

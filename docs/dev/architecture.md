@@ -183,7 +183,8 @@ by request ID. It does not guarantee that external actions occur once.
 ## Multi-Bot and Board
 
 The [Board](tasks.md#board) shows Tasks across Bots. Each Task has one
-Assignee Bot. Its Main Session manages the Task. A Task Session executes the
+Assignee Bot. Project Main manages the Task when it belongs to a Project.
+Otherwise, the Assignee Bot's Main manages it. A Task Session executes the
 work and can delegate to child Sessions across Bots. The Task Session submits
 evidence for review. Main or the Owner can accept the work
 or send feedback through the Timeline. Feedback resumes the same Session

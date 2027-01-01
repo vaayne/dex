@@ -17,8 +17,9 @@ storage, and execution boundaries.
 - **Event**: A fact from an external system. Dex deduplicates it at intake
   and stores it once. See [Event subscriptions and held events](tasks.md#event-subscriptions-and-held-events).
 - **Task**: An independent work item with a stable key and an append-only
-  Timeline. The **Assignee** is the Bot responsible for delivery. Its Main
-  Session manages the Task. Only the current **Task Session** can submit
+  Timeline. The **Assignee** is the Bot responsible for delivery. The Project
+  Main manages a Project Task. The Assignee Bot's Main manages other Tasks.
+  Only the current **Task Session** can submit
   evidence for review. Main or the Owner can set the Task to `done`. See
   [Delivery and review](tasks.md#delivery-and-review).
 - **Blocked**: A Task has an open question or an active event Monitor. Dex

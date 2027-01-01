@@ -6,14 +6,15 @@ Read before using the Task Timeline for instructions, decisions or results.
   rename, reassign, start, cancel, or reopen Tasks across Bots. Use
   `assigneeBotId` to select a Bot on `task_new` (default current Bot), filter
   `task_list` (default all Bots), or reassign on `task_update`. Reassignment
-  fences the old delivery. Only the Assignee Bot’s Main can set `done` with
-  a tool. The Owner retains HTTP control.
+  fences the old delivery. For a Project Task, Main means the Project Main,
+  even after reassignment. Otherwise, Main means the Assignee Bot's Main.
+  Only Main can set `done` with a tool. The Owner retains HTTP control.
 - **Start delivery**: Set `status: "in_progress"` on `task_new` or `task_update`
   to start delivery under the Assignee Bot. Ready stays idle. Do not start a
   parallel delivery with `session_new`. Return the Task key and responsible
   Session ID.
 - **Timeline steering**: Every `task_post` writes to the
-  Timeline. Owner posts and posts from the Assignee Bot’s Main on user,
+  Timeline. Owner posts and posts from Main on user,
   wake, or child input steer the active Task Session. To answer a question,
   set `answersQuestionId` to its `questionId` from `task_read`.
   If the Task is `in_review`, a steering post
@@ -21,7 +22,7 @@ Read before using the Task Timeline for instructions, decisions or results.
   Owner in your own channel, not on the Timeline.
 - **Wait for a dependency**. During `in_progress`, use `monitor_create` with
   `wait: true` and a `prompt` that names the dependency and reason. Use the
-  current delivery input. Assignee Main can also set a manual or Event wait
+  current delivery input. Main can also set a manual or Event wait
   on user, wake or child input by supplying `taskId`. End the turn when idle.
   - Prefer a trusted Event. Supply `namespace`, `eventType`, `objectType`,
     `objectKey` and `revision`. Omit the deadline.

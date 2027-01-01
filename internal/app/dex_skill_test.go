@@ -56,7 +56,7 @@ func TestUserFindsDexGuidanceInNativeModelRequests(t *testing.T) {
 				"<work-loop>":            kind != "Main" && !strings.HasPrefix(kind, "Child"),
 				"channel_change_request": false,
 				"without tool_search":    false, "withdrawn inputs": false,
-				"accepting Tasks assigned to this Bot": kind == "Main",
+				"accepting Tasks managed by this Main": kind == "Main",
 				"You cannot set status to done":        false,
 				"Never create or reopen a Task":        false,
 				"You have no Task permissions":         false, "Tasks are read-only unless assigned": false,

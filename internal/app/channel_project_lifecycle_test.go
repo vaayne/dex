@@ -27,9 +27,9 @@ func TestUserProjectTaskChannelWake(t *testing.T) {
 			if err := os.MkdirAll(dir, 0700); err != nil {
 				t.Fatal(err)
 			}
-			main := d.mainSession(t)
+			d.mainSession(t)
 			d.setModel(t, "tool")
-			d.must(t, "POST", "/api/projects", map[string]string{"name": "Atlas"}, &a, 201)
+			d.must(t, "POST", "/api/projects", map[string]any{"name": "Atlas", "workdir": map[string]string{"runnerId": "local", "path": dir}}, &a, 201)
 			d.must(t, "POST", "/api/projects", map[string]string{"name": "Boreal"}, &b, 201)
 			bind := func(p bot.Project) {
 				switchChannel(t, d, d.channel(t, "default", platform), p.MainSessionID, 204)
@@ -37,14 +37,17 @@ func TestUserProjectTaskChannelWake(t *testing.T) {
 			d.setModel(t, "echo")
 			e.send("ready")
 			e.wait(t, "echo: ready")
+			bind(a)
+			e.send(`notify_user {"content":"Atlas connected"}`)
+			e.wait(t, "Atlas connected")
 			initial := len(e.sends())
 			waitQuiet(t, conn)
-			// A Project Task still asks the assignee Bot Main for decisions.
+			// A Project Task asks its Project Main for decisions, even when assigned to a Bot.
 			var work api.TaskSummary
 			d.must(t, "POST", "/api/tasks", map[string]string{"projectId": a.ID, "title": "Check Atlas", "assigneeBotId": "default", "status": "in_progress"}, &work, 201)
 			waitQuiet(t, conn)
 			d.setModel(t, "tool")
-			d.must(t, "PATCH", fmt.Sprintf("/api/bots/default/sessions/%d/settings", main), map[string]string{"provider": cliProviderID, "modelId": "default"}, nil)
+			d.must(t, "PATCH", fmt.Sprintf("/api/bots/coordinator/sessions/%d/settings", a.MainSessionID), map[string]string{"provider": cliProviderID, "modelId": "default"}, nil)
 			release := holdCLIMCP(t, dir)
 			sid := *work.ResponsibleSessionId
 			switchChannel(t, d, d.channel(t, "default", platform), sid, 400)
@@ -52,35 +55,31 @@ func TestUserProjectTaskChannelWake(t *testing.T) {
 			q := d.awaitQuestion(t, sid, "open")
 			wake := task.AttentionWakePrefix(work.Id, 1) + "question:" + q.ID
 			client := connectCLIMCP(t, awaitCLIMCP(t, dir))
-			if n := count(t, conn, "SELECT count(*) FROM submissions WHERE id=? AND source='wake' AND session_id=?", wake, main); n != 1 {
-				t.Fatalf("assignee wake count %d", n)
+			if n := count(t, conn, "SELECT count(*) FROM submissions WHERE id=? AND source='wake' AND session_id=?", wake, a.MainSessionID); n != 1 {
+				t.Fatalf("Project Main wake count %d", n)
 			}
 			if len(e.sends()) != initial {
 				t.Fatalf("question leaked: %v", e.sends())
 			}
-			// The notification must come from the wake itself, without a new user turn.
+			// The notification must come from the Project Main wake, without a new user turn.
 			requireCLIToolText(t, client, "notify_user", map[string]any{"content": "Atlas needs input", "final": false})
 			e.wait(t, "Atlas needs input")
 			if n := count(t, conn, "SELECT count(*) FROM outbox_messages WHERE source_submission_id=? AND channel=? AND body=?", wake, platform, "Atlas needs input"); n != 1 {
 				t.Fatalf("wake notices %d", n)
 			}
-			// The same turn loses the channel when the owner selects a Project.
-			bind(a)
-			requireCLIToolText(t, client, "notify_user", map[string]any{"content": "Bot private"})
+			// Selecting another Project redirects later notices from Atlas Main to Web.
+			bind(b)
+			requireCLIToolText(t, client, "notify_user", map[string]any{"content": "Atlas only"})
 			finishCLIMCP(t, release, d, wake)
-			if n := count(t, conn, "SELECT count(*) FROM outbox_messages WHERE source_submission_id=? AND channel='web' AND body='Bot private' AND session_id=?", wake, main); n != 1 {
-				t.Fatalf("private notices %d", n)
+			if n := count(t, conn, "SELECT count(*) FROM outbox_messages WHERE source_submission_id=? AND channel='web' AND body='Atlas only' AND session_id=?", wake, a.MainSessionID); n != 1 {
+				t.Fatalf("Project private notices %d", n)
 			}
+			bind(a)
+			d.must(t, "PATCH", fmt.Sprintf("/api/bots/coordinator/sessions/%d/settings", a.MainSessionID), map[string]string{"provider": "faux", "modelId": "tool"}, nil)
 			e.send(`notify_user {"content":"Atlas ready"}`)
 			e.wait(t, "Atlas ready")
 			bind(b)
-			c := botSession{bots: &bots{t: t, d: d}, bot: "coordinator", id: a.MainSessionID}
-			id := c.send(`notify_user {"content":"Atlas only"}`)
-			waitResultSubmission(t, conn, id, "done")
-			if n := count(t, conn, "SELECT count(*) FROM outbox_messages WHERE source_submission_id=? AND channel='web' AND body='Atlas only' AND session_id=?", id, a.MainSessionID); n != 1 {
-				t.Fatalf("Atlas private notices %d", n)
-			}
-			if n := count(t, conn, "SELECT count(*) FROM outbox_messages WHERE channel=? AND body IN ('Bot private','Atlas only')", platform); n != 0 {
+			if n := count(t, conn, "SELECT count(*) FROM outbox_messages WHERE channel=? AND body='Atlas only'", platform); n != 0 {
 				t.Fatalf("stale channel notices %d", n)
 			}
 			e.send(`notify_user {"content":"Boreal ready"}`)
