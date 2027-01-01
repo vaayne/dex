@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       self_hosted_mac:
-        description: "Use the Mac mini. Clear to use GitHub-hosted macOS."
+        description: "Run the Mac server smoke test on the Mac mini."
         type: boolean
         default: true
 

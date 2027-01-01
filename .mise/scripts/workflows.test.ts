@@ -175,7 +175,14 @@ esac
 test("the Mac app can start before the server and the smoke test uses the selected Mac", () => {
   expect(release.jobs["mac-app"].needs).toBe("prepare");
   const smoke = release.jobs["smoke-darwin"];
-  expect(smoke.needs).toEqual(["prepare", "server"]);
+  expect(smoke.needs).toEqual(["prepare", "sign-darwin"]);
+  expect(release.jobs["sign-darwin"].needs).toEqual(["prepare", "server"]);
+  for (const id of ["mac-app", "sign-darwin"]) {
+    expect(release.jobs[id].environment).toBe("apple-macos");
+    expect(release.jobs[id]["runs-on"]).toBe("macos-26");
+  }
+  expect(simulate({ results: { "sign-darwin": "failure", "mac-app": "failure" } }))
+    .toEqual(["check", "publish-stable"]);
   expect(smoke["runs-on"]).toBe("${{ fromJSON(needs.prepare.outputs.mac_runner) }}");
   expect(smoke.permissions).toEqual({ actions: "read" });
   const steps = release.jobs["add-mac"].steps;
@@ -210,4 +217,16 @@ test("server merge checks both archive digests for every target", async () => {
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("iOS distribution limits signing to main and keeps manual TestFlight uploads opt-in", async () => {
+  const workflow = Bun.YAML.parse(await Bun.file(workflows + "/apple-release.yml").text());
+  expect(Object.keys(workflow.on).sort()).toEqual(["push", "workflow_dispatch"]);
+  expect(workflow.on.push).toEqual({ branches: ["main"], paths: ["VERSION"] });
+  expect(workflow.on.workflow_dispatch.inputs.testflight.default).toBe(false);
+  const job = workflow.jobs.distribute;
+  expect(job.if).toBe("github.repository == 'vaayne/dex' && github.ref == 'refs/heads/main'");
+  expect(job.environment).toBe("apple-release");
+  expect(job["runs-on"]).toBe("macos-26");
+  expect(job.steps.find((step) => step.env?.TESTFLIGHT).env.TESTFLIGHT).toBe("${{ github.event_name == 'push' || inputs.testflight }}");
 });

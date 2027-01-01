@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Run on a fresh macOS runner after the Apple checks.
+set -euo pipefail
+umask 077
+work=$(mktemp -d)
+keychain="$work/dex.keychain-db"
+original=()
+while IFS= read -r path; do
+  original+=("${path//\"/}")
+done < <(security list-keychains -d user | sed 's/^ *//')
+cleanup() {
+  security list-keychains -d user -s "${original[@]}"
+  security delete-keychain "$keychain" || true
+  rm -rf "$work"
+}
+trap cleanup EXIT
+password=$(openssl rand -hex 32)
+security create-keychain -p "$password" "$keychain"
+security set-keychain-settings -lut 7200 "$keychain"
+security unlock-keychain -p "$password" "$keychain"
+security list-keychains -d user -s "$keychain" "${original[@]}"
+# Xcode can have the required intermediates even if the login keychain lacks them.
+resources="$(xcode-select -p)/../SharedFrameworks/DVTFoundation.framework/Versions/A/Resources"
+for ca in AppleWWDRCA-2030 DeveloperIDCA-G2; do
+  if [[ -f "$resources/$ca.cer" ]]; then
+    security add-certificates -k "$keychain" "$resources/$ca.cer"
+  fi
+done
+printf %s "${IDENTITY_B64:?}" | base64 -D > "$work/identity.p12"
+security import "$work/identity.p12" -k "$keychain" -P "${DEX_P12_PASSWORD:?}" -T /usr/bin/codesign
+unset DEX_P12_PASSWORD IDENTITY_B64
+security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
+identity=$(security find-identity -v -p codesigning "$keychain" |
+  awk '/^[[:space:]]*[0-9]+[)]/ { print $2; n++ } END { exit n != 1 }')
+printf '%s\n' "${ASC_PRIVATE_KEY:?}" > "$work/key.p8"
+unset ASC_PRIVATE_KEY
+export NSGO_NOTARY_KEY="$work/key.p8" NSGO_NOTARY_KEY_ID="${ASC_KEY_ID:?}" NSGO_NOTARY_ISSUER="${ASC_ISSUER_ID:?}"
+
+case "$1" in
+  mac)
+    DEX_DEVELOPER_ID="$identity" .mise/scripts/release-mac-app "${RELEASE_TAG:?}"
+    exit
+    ;;
+  server)
+    bash .mise/scripts/sign-darwin "$identity" "$work"
+    exit
+    ;;
+  ios) ;;
+  *) exit 2 ;;
+esac
+
+for target in APP SHARE WIDGETS; do
+  var="DEX_${target}_B64"
+  printf %s "${!var}" | base64 -D > "$work/$target.mobileprovision"
+done
+unset DEX_APP_B64 DEX_SHARE_B64 DEX_WIDGETS_B64
+version=$(<VERSION)
+build=$(date -u +%s)
+cd apps/native
+go tool nsgo build -target ios -channel store -version "${version%%-*}" -build-number "$build" \
+  -sign "$identity" -profile "$work/APP.mobileprovision" -share-profile "$work/SHARE.mobileprovision" \
+  -widgets-profile "$work/WIDGETS.mobileprovision" -open=false -output "$work/ios"
+ipa=("$work"/ios/releases/*.ipa)
+[[ ${#ipa[@]} == 1 && -f ${ipa[0]} ]]
+ditto -x -k "${ipa[0]}" "$work/check"
+codesign --verify --deep --strict "$work/check/Payload/Dex.app"
+go tool nsgo publish ios -dry-run "${ipa[0]}"
+if [[ $TESTFLIGHT == true ]]; then
+  go tool nsgo publish ios "${ipa[0]}"
+fi

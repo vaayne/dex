@@ -1,0 +1,48 @@
+name: TestFlight
+
+on:
+  push:
+    branches: [main]
+    paths: [VERSION]
+  workflow_dispatch:
+    inputs:
+      testflight:
+        description: Upload to TestFlight after signing
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-distribution
+
+jobs:
+  distribute:
+    if: github.repository == 'vaayne/dex' && github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    environment: apple-release
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v5.7.1
+        with:
+          install: true
+          cache: false
+      - run: mise run install
+      - run: mise run check apple
+      - run: mise run build catalog
+      - name: Sign and validate the IPA
+        env:
+          IDENTITY_B64: ${{ secrets.DEX_IOS_B64 }}
+          DEX_P12_PASSWORD: ${{ secrets.DEX_P12_PASSWORD }}
+          DEX_APP_B64: ${{ secrets.DEX_APP_B64 }}
+          DEX_SHARE_B64: ${{ secrets.DEX_SHARE_B64 }}
+          DEX_WIDGETS_B64: ${{ secrets.DEX_WIDGETS_B64 }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          TESTFLIGHT: ${{ github.event_name == 'push' || inputs.testflight }}
+        run: mise exec -- bash .mise/scripts/apple-distribution ios

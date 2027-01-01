@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# A single submission covers the four command-line executables.
+set -euo pipefail
+identity=$1
+work=$2
+cd dist
+export COPYFILE_DISABLE=1
+binaries=()
+for arch in amd64 arm64; do
+  mkdir "$work/$arch"
+  for name in dex dex-agent; do
+    archive="${name}_${RELEASE_TAG:?}_darwin_$arch.tar.gz"
+    dir="$work/$arch/$name"
+    mkdir "$dir"
+    tar -xzf "$archive" -C "$dir"
+    binary="$dir/$name"
+    codesign --force --timestamp --options runtime --sign "$identity" "$binary"
+    codesign --verify --strict "$binary"
+    (cd "$dir" && tar -czf "$OLDPWD/$archive" *)
+    binaries+=("$arch/$name/$name")
+  done
+done
+(
+  cd "$work"
+  zip -q tools.zip "${binaries[@]}"
+  xcrun notarytool submit tools.zip --key "$NSGO_NOTARY_KEY" --key-id "$NSGO_NOTARY_KEY_ID" \
+    --issuer "$NSGO_NOTARY_ISSUER" --wait --output-format json | jq -e '.status == "Accepted"'
+)
+shasum -a 256 *.tar.gz | LC_ALL=C sort -k2 > checksums.txt
