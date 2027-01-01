@@ -210,10 +210,12 @@ test("narrow Web opens Workspace pages and Board attention from the drawer", asy
   await expect(actions.nth(0)).toHaveAttribute("aria-label", "Remote desktop: Local");
   await expect(actions.nth(1)).toHaveAttribute("aria-label", "Board");
   const boxes = await Promise.all([actions.nth(0).boundingBox(), actions.nth(1).boundingBox()]);
+
   for (const box of boxes) {
     expect(box!.width).toBeGreaterThanOrEqual(44);
     expect(box!.height).toBeGreaterThanOrEqual(44);
   }
+
   // Phone Chat header stays single-line with non-interactive Bot avatar + name.
   await expect(browser.locator("header.dex-chat-titlebar #page-title")).toHaveText(bot.name);
   await expect(browser.locator("header.dex-chat-titlebar")).not.toContainText("Main chat");
