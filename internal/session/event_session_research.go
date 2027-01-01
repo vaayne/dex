@@ -35,6 +35,10 @@ func (s *Service) newEventResearch(ctx context.Context, call engine.TaskContext,
 		if err != nil {
 			return sqlc.Session{}, err
 		}
+		bot, err = executionProfile(ctx, q, main, bot)
+		if err != nil {
+			return sqlc.Session{}, err
+		}
 		key := eventResearchPrefix + turnID(call.Key)
 		options, err := s.eventOptions(ctx, q, bot, sqlc.Session{
 			ChannelKey: key, ModelProvider: main.ModelProvider, ModelID: main.ModelID, ThinkingLevel: main.ThinkingLevel,
@@ -43,7 +47,7 @@ func (s *Service) newEventResearch(ctx context.Context, call engine.TaskContext,
 			return sqlc.Session{}, err
 		}
 		return q.CreateRelatedSession(ctx, sqlc.CreateRelatedSessionParams{
-			BotID: main.BotID, ChannelKey: key, Title: "Event research",
+			BotID: main.BotID, ProjectID: main.ProjectID, ChannelKey: key, Title: "Event research",
 			ModelProvider: options.Model.Provider, ModelID: options.Model.ModelID, ThinkingLevel: options.ThinkingLevel,
 			ParentID: sql.NullInt64{Int64: main.ID, Valid: true}, CreatedAt: now,
 		})
@@ -53,7 +57,7 @@ func (s *Service) newEventResearch(ctx context.Context, call engine.TaskContext,
 // researchResultScope binds a draft read to the exact Main input emitted at settlement.
 func researchResultScope(ctx context.Context, q *sqlc.Queries, main sqlc.Session, source sqlc.Submission, target sqlc.Session) bool {
 	turn, ok := strings.CutPrefix(source.ID, "event-research-result:")
-	if !ok || source.Source != db.SourceEventReport || main.ChannelKey != MainKey ||
+	if !ok || source.Source != db.SourceEventReport || !eventParent(main, target) ||
 		main.BotID != target.BotID || target.ParentID.Int64 != main.ID ||
 		target.ChannelKey != eventResearchPrefix+turn {
 		return false

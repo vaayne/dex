@@ -508,12 +508,16 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 			}
 		}
 		if conv.ProjectID.Valid {
-			if source != db.SourceUser || (channelInput && conv.ID != m.ChannelContext.TargetID) {
+			if source != db.SourceUser && source != db.SourceEvent || (channelInput && conv.ID != m.ChannelContext.TargetID) {
 				return 0, errProjectExecution
 			}
 			if _, err := projectContext(ctx, q, conv); err != nil {
 				return 0, err
 			}
+		}
+		bot, err = executionProfile(ctx, q, conv, bot)
+		if err != nil {
+			return 0, err
 		}
 		if source == db.SourceEvent {
 			if err := checkSortingInput(ctx, q, conv, sqlc.Submission{ID: m.ID, Source: source}); err != nil {
@@ -924,7 +928,14 @@ func (s *Service) Get(ctx context.Context, botID string, id int64) (Session, err
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return Session{}, err
 		}
-		c.SubscriptionID, c.ReadOnly = id, errors.Is(err, sql.ErrNoRows) || src.BotID != botID
+		c.SubscriptionID, c.ReadOnly = id, true
+		if err == nil {
+			ok, err := eventSessionMatches(ctx, s.q, sqlc.Session{ID: r.ID, BotID: botID, ProjectID: r.ProjectID, ChannelKey: r.ChannelKey}, src)
+			if err != nil {
+				return Session{}, err
+			}
+			c.ReadOnly = !ok
+		}
 	}
 	c.Ended, c.EndedAt = lastEnd(r.LastStatus, r.LastReason, r.LastSettledAt)
 	c.ParentBotID, c.ParentBotName = otherBot(botID, r.ParentBotID, r.ParentBotName)
@@ -1456,6 +1467,7 @@ func (s *Service) signalLive(sessionID int64) {
 
 // createExecution binds a new conversation while admission holds the Session gate.
 func (s *Service) createExecution(ctx context.Context, id int64, botID string, options engine.Options) (engine.Ref, error) {
+	options.SessionID = id
 	ref, err := s.engine.Create(ctx, botID, options)
 	if err != nil {
 		return engine.Ref{}, err

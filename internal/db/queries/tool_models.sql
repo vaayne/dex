@@ -12,7 +12,7 @@ ON CONFLICT (bot_id, slot) DO UPDATE SET
     capability = excluded.capability, revision = excluded.revision;
 
 -- name: ListToolModelBots :many
-SELECT DISTINCT b.id FROM bots b
+SELECT DISTINCT b.id FROM active_profiles b
 JOIN bot_tool_models m ON m.bot_id IN ('', b.id)
 WHERE m.provider = ? AND (m.bot_id = b.id OR NOT EXISTS (
     SELECT 1 FROM bot_tool_models local
@@ -20,7 +20,10 @@ WHERE m.provider = ? AND (m.bot_id = b.id OR NOT EXISTS (
 ));
 
 -- name: ListInheritingBots :many
-SELECT b.id FROM bots b WHERE NOT EXISTS (
+SELECT b.id FROM active_profiles b WHERE NOT EXISTS (
     SELECT 1 FROM bot_tool_models local
     WHERE local.bot_id = b.id AND local.slot = ? AND local.capability != 'inherit'
 );
+
+-- name: RuntimeToolRevision :one
+SELECT revision FROM runtime_tool_models WHERE runtime_key = ? AND slot = ?;

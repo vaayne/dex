@@ -351,7 +351,7 @@ func (b *Bot) call(ctx context.Context, method string, params, result any) error
 
 func (b *Bot) request(ctx context.Context, method string, body io.Reader, contentType string, result any) error {
 	if err := b.waitRate(ctx); err != nil {
-		return err
+		return &channel.RetryError{Err: err}
 	}
 	return b.requestAPI(ctx, method, body, contentType, result, true)
 }
@@ -386,6 +386,9 @@ func (b *Bot) requestAPI(ctx context.Context, method string, body io.Reader, con
 		} `json:"parameters"`
 	}
 	if err := json.UnmarshalRead(resp.Body, &out); err != nil {
+		if resp.StatusCode == http.StatusTooManyRequests {
+			return &channel.RetryError{After: channel.RetryAfter(resp.Header.Get("Retry-After")), Err: &apiError{Code: resp.StatusCode, Description: "Telegram flood control"}}
+		}
 		return fmt.Errorf("telegram %s: HTTP %d: %w", method, resp.StatusCode, err)
 	}
 	if !out.OK {

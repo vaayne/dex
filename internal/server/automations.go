@@ -62,7 +62,11 @@ func (h *handler) PreviewSchedule(_ context.Context, req api.PreviewScheduleRequ
 }
 
 func (h *handler) GetAutomation(ctx context.Context, req api.GetAutomationRequestObject) (api.GetAutomationResponseObject, error) {
-	a, err := h.Automations.Get(ctx, botID(ctx), req.AutomationId)
+	profile, err := h.Automations.OwnerProfile(ctx, botID(ctx), req.AutomationId)
+	if err != nil {
+		return nil, err
+	}
+	a, err := h.Automations.Get(ctx, profile, req.AutomationId)
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +77,11 @@ func (h *handler) UpdateAutomation(ctx context.Context, req api.UpdateAutomation
 	if req.Body == nil {
 		return nil, errInvalid
 	}
-	a, err := h.Automations.Update(ctx, botID(ctx), req.AutomationId, *req.Body)
+	profile, err := h.Automations.OwnerProfile(ctx, botID(ctx), req.AutomationId)
+	if err != nil {
+		return nil, err
+	}
+	a, err := h.Automations.Update(ctx, profile, req.AutomationId, *req.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -81,14 +89,22 @@ func (h *handler) UpdateAutomation(ctx context.Context, req api.UpdateAutomation
 }
 
 func (h *handler) DeleteAutomation(ctx context.Context, req api.DeleteAutomationRequestObject) (api.DeleteAutomationResponseObject, error) {
-	if err := h.Automations.Delete(ctx, botID(ctx), req.AutomationId); err != nil {
+	profile, err := h.Automations.OwnerProfile(ctx, botID(ctx), req.AutomationId)
+	if err != nil {
+		return nil, err
+	}
+	if err := h.Automations.Delete(ctx, profile, req.AutomationId); err != nil {
 		return nil, err
 	}
 	return api.DeleteAutomation200JSONResponse(ok), nil
 }
 
 func (h *handler) RunAutomation(ctx context.Context, req api.RunAutomationRequestObject) (api.RunAutomationResponseObject, error) {
-	run, err := h.Automations.RunNow(ctx, botID(ctx), req.AutomationId)
+	profile, err := h.Automations.OwnerProfile(ctx, botID(ctx), req.AutomationId)
+	if err != nil {
+		return nil, err
+	}
+	run, err := h.Automations.RunNow(ctx, profile, req.AutomationId)
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +112,11 @@ func (h *handler) RunAutomation(ctx context.Context, req api.RunAutomationReques
 }
 
 func (h *handler) ListAutomationRuns(ctx context.Context, req api.ListAutomationRunsRequestObject) (api.ListAutomationRunsResponseObject, error) {
-	runs, err := h.Automations.Runs(ctx, botID(ctx), req.AutomationId, -1)
+	profile, err := h.Automations.OwnerProfile(ctx, botID(ctx), req.AutomationId)
+	if err != nil {
+		return nil, err
+	}
+	runs, err := h.Automations.Runs(ctx, profile, req.AutomationId, -1)
 	if err != nil {
 		return nil, err
 	}

@@ -368,3 +368,12 @@ func removeBotRecords(ctx context.Context, tx *sql.Tx, id string) error {
 	}
 	return nil
 }
+
+// RequireExecutionProfile accepts a retained storage key for scheduled work.
+func RequireExecutionProfile(ctx context.Context, q *sqlc.Queries, id string) error {
+	_, err := q.ActiveProfileByKey(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrBotMissing
+	}
+	return err
+}

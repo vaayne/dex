@@ -173,10 +173,17 @@ func TestUserSharesOnlySelectedMemoryWithProjects(t *testing.T) {
 			return MemoryContext{ProjectID: "alpha"}, nil
 		case 3:
 			return MemoryContext{ProjectID: "beta"}, nil
+		case 4:
+			return MemoryContext{ProjectID: "converted", PrivateOwner: "a"}, nil
 		default:
 			return MemoryContext{}, os.ErrNotExist
 		}
 	}
+	if got := call(4, read, map[string]any{"scope": "project", "path": "MEMORY.md"}, true); !strings.Contains(got, "private role") {
+		t.Fatal(got)
+	}
+	call(4, write, map[string]any{"scope": "bot_summary", "path": "SUMMARY.md", "content": "bad"}, false)
+	call(4, read, map[string]any{"scope": "project", "path": "../MEMORY.md"}, false)
 	checkRoot(2, "project", "agents/project-alpha")
 	call(2, write, map[string]any{"path": ".", "content": "bad"}, false)
 	call(2, write, map[string]any{"scope": "project", "path": "MEMORY.md", "content": "only alpha"}, true)
@@ -194,8 +201,8 @@ func TestUserSharesOnlySelectedMemoryWithProjects(t *testing.T) {
 	call(2, read, map[string]any{"scope": "bot", "path": "MEMORY.md"}, false)
 	call(2, search, map[string]any{"scope": "global", "query": "private"}, false)
 	call(2, write, map[string]any{"scope": "project", "path": "agents/project-beta/MEMORY.md", "content": "bad"}, false)
-	call(4, read, map[string]any{"path": "MEMORY.md"}, false)
-	if got, err := ext.Sections[0].Render(t.Context(), durable.PromptInput{ConversationID: 4}); err == nil || got != nil {
+	call(5, read, map[string]any{"path": "MEMORY.md"}, false)
+	if got, err := ext.Sections[0].Render(t.Context(), durable.PromptInput{ConversationID: 5}); err == nil || got != nil {
 		t.Fatal("missing Session received ordinary memory")
 	}
 }

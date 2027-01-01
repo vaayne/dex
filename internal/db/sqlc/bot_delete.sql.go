@@ -14,6 +14,8 @@ SELECT EXISTS (
     SELECT 1 FROM sessions s JOIN submissions i ON i.session_id = s.id
     WHERE s.bot_id = ?1 AND i.status = 'pending'
     UNION ALL
+    SELECT 1 FROM project_conversions WHERE source_id = ?1 AND phase IN ('draining','releasing')
+    UNION ALL
     -- A Monitor that waits for its turn, a check in flight, or a command that runs.
     SELECT 1 FROM monitors m
     WHERE m.bot_id = ?1 AND (m.running = 1 OR m.state IN ('starting', 'running'))

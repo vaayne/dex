@@ -645,3 +645,31 @@ func TestUserRejectsMissingSessionExecutionOnEmptyOrPopulatedV4(t *testing.T) {
 		assertQueryString(t, conn, `SELECT count(*) FROM pragma_table_info('exec_record_ids') WHERE name='bot_id'`, "0")
 	})
 }
+
+func TestUserAddsProjectProfilesAfterV5(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "control.sqlite")
+	// Given a v5 database with a later release marker and no Project profiles.
+	seedUnifiedV4(t, path, false)
+	c, migrations := openMigrationProvider(t, path)
+	if _, err := migrations.UpTo(ctx, sharedExecutionOwnerVersion); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.ExecContext(ctx, "INSERT INTO goose_db_version(version_id,is_applied) VALUES(20270110000000,1)"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// When Dex opens the database, Goose installs the missing lower migration.
+	conn, err := db.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	// Then private profiles stay empty and the existing owner and receipt survive.
+	assertQueryString(t, conn, "SELECT count(*) FROM conversation_profiles", "0")
+	assertQueryString(t, conn, "SELECT bot_id FROM conversation_owners WHERE conversation_id=12", "alpha")
+	assertQueryString(t, conn, "SELECT key_value FROM exec_documents WHERE id=30", "5:alphasame")
+}

@@ -107,12 +107,27 @@ func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams
 		}
 		actor.projectID = sql.NullString{String: p.ProjectID, Valid: true}
 	}
+	var binding sqlc.SessionStorage
+	if actor.botID == "coordinator" && actor.projectID.Valid {
+		binding, err = l.q.SessionStorage(ctx, actor.sessionID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return sqlc.Task{}, err
+		}
+		if binding.StorageKey != "" && p.AssigneeBotID == binding.StorageKey {
+			p.AssigneeBotID = actor.botID
+		}
+	}
 	task, err := l.createProjection(ctx, sqlc.CreateTaskParams{
 		ID: uuid.NewV7().String(), BotID: p.AssigneeBotID, Title: p.Title, At: now, Status: p.Status,
 		ProjectID: actor.projectID, CreatorKind: actor.kind, CreatorID: actor.botID,
 	})
 	if err != nil {
 		return sqlc.Task{}, err
+	}
+	if binding.StorageKey != "" && task.AssigneeBotID == "coordinator" {
+		if err := l.q.BindCreatedTask(ctx, sqlc.BindCreatedTaskParams{TaskID: task.ID, StorageKey: binding.StorageKey, ProjectID: binding.ProjectID}); err != nil {
+			return sqlc.Task{}, err
+		}
 	}
 	entry := sqlc.InsertTaskEntryParams{Kind: KindStatus, MetaJson: statusMeta(task.Status), CreatedAt: now}
 	if p.Note != "" {

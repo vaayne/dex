@@ -79,7 +79,7 @@ func (s *Service) subscriptionView(ctx context.Context, row sqlc.EventSubscripti
 		view.LastRun = new(row.LastRun.Int64)
 	}
 	view.LastError = optionalText(row.LastError)
-	conv, err := s.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{BotID: row.BotID, ChannelKey: "event:" + row.ID})
+	conv, err := s.q.GetProfileSession(ctx, sqlc.GetProfileSessionParams{Profile: row.BotID, Channel: "event:" + row.ID})
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return view, err
 	}
@@ -282,6 +282,10 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 			return out, err
 		}
 		exists, err := q.BotExists(ctx, target.String)
+		if err == nil && !exists && target == previous.NotifyBotID {
+			_, err = q.GetProfileSession(ctx, sqlc.GetProfileSessionParams{Profile: target.String, Channel: db.EventChannel(id, botID, target.String)})
+			exists = err == nil
+		}
 		if err != nil {
 			return out, err
 		}
@@ -367,7 +371,7 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 			return out, err
 		}
 	}
-	if target.Valid {
+	if target.Valid && target != previous.NotifyBotID {
 		if _, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: target.String, ChannelKey: db.EventChannel(id, botID, target.String), Title: settings.Name, CreatedAt: s.now().UnixMilli()}); err != nil {
 			return out, err
 		}
@@ -562,5 +566,5 @@ func (s *Service) EventSubscriptionSession(ctx context.Context, id string) (api.
 }
 
 func (s *Service) deliverySession(ctx context.Context, row sqlc.EventSubscription) (sqlc.Session, error) {
-	return s.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{BotID: row.NotifyBotID.String, ChannelKey: db.EventChannel(row.ID, row.BotID, row.NotifyBotID.String)})
+	return s.q.GetProfileSession(ctx, sqlc.GetProfileSessionParams{Profile: row.NotifyBotID.String, Channel: db.EventChannel(row.ID, row.BotID, row.NotifyBotID.String)})
 }

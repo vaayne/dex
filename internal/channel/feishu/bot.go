@@ -205,11 +205,11 @@ func (b *Bot) Send(ctx context.Context, peer, id string, part channel.Part) (cha
 	if part.File != nil {
 		return channel.Receipt{}, fmt.Errorf("%w: Feishu file delivery is unavailable", channel.ErrPermanent)
 	}
-	remote, err := b.sendText(ctx, peer, id, part.Text, part.Card)
+	remote, err := b.sendText(ctx, peer, id, part.Text, part.Card, part.SingleAttempt)
 	return channel.Receipt{MessageID: remote}, err
 }
 
-func (b *Bot) sendText(ctx context.Context, peer, id, text, card string) (string, error) {
+func (b *Bot) sendText(ctx context.Context, peer, id, text, card string, single bool) (string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	owner, ok := strings.CutPrefix(peer, "feishu:")
@@ -220,9 +220,9 @@ func (b *Bot) sendText(ctx context.Context, peer, id, text, card string) (string
 		card = legacyCardContent(text, strings.HasPrefix(text, "No answer: "))
 	}
 	uuid := deliveryUUID(id)
-	remote, err := b.client.Send(ctx, owner, "interactive", card, uuid)
+	remote, err := b.client.Send(ctx, owner, "interactive", card, uuid, single)
 	if e, ok := errors.AsType[*apiError](err); ok && e.Code == 230001 && (e.Status == http.StatusBadRequest || e.Status >= 200 && e.Status < 300) {
-		remote, err = b.client.Send(ctx, owner, "text", textContent(text), uuid)
+		remote, err = b.client.Send(ctx, owner, "text", textContent(text), uuid, single)
 	}
 	if err != nil {
 		b.manager.Report("feishu", channel.Status{State: "error", Reason: err.Error()})

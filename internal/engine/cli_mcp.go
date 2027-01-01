@@ -366,7 +366,7 @@ func (b *Bots) GrantCLIMCP(ctx context.Context, a *CLIMCP, input Input, source T
 	if source.ConversationID <= 0 {
 		return nil, nil
 	}
-	if err := b.checkRef(ctx, Ref{BotID: source.BotID, ID: source.ConversationID}); err != nil {
+	if err := b.checkProfile(ctx, Ref{BotID: source.BotID, ID: source.ConversationID}); err != nil {
 		return nil, err
 	}
 	command, endpoint := a.executable, a.url
@@ -377,9 +377,10 @@ func (b *Bots) GrantCLIMCP(ctx context.Context, a *CLIMCP, input Input, source T
 			return nil, nil
 		}
 	}
-	b.mu.Lock()
-	resource := b.resources[source.BotID]
-	b.mu.Unlock()
+	resource, err := b.toolResources(ctx, source)
+	if err != nil {
+		return nil, err
+	}
 	if resource == nil {
 		return nil, nil
 	}
@@ -547,4 +548,14 @@ func (a *CLIMCP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			grant.toolsCalled.Store(true)
 		}
 	}
+}
+
+func (b *Bots) toolResources(ctx context.Context, source TaskContext) (*botResources, error) {
+	key, err := b.resourceOwner(ctx, durable.ConversationID(source.ConversationID))
+	if err != nil {
+		return nil, err
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.resources[key], nil
 }

@@ -151,7 +151,10 @@ func (s *Service) UpdateWaitMonitor(ctx context.Context, bot string, id int64, k
 	if err != nil {
 		return MonitorInfo{}, err
 	}
-	if row.SessionID != id || row.BotID != bot || row.WaitFor == 0 {
+	if _, err := botSession(ctx, q, bot, id); err != nil {
+		return MonitorInfo{}, err
+	}
+	if row.SessionID != id || row.WaitFor == 0 {
 		return MonitorInfo{}, ErrNotFound
 	}
 	if row.State != "scheduled" {

@@ -44,6 +44,9 @@ type SaveOptions struct {
 
 // Service owns bot settings and activity.
 type Service struct {
+	WakeConvertedInputs func()
+	RefreshConverted    func(context.Context, string, []int64) error
+	HoldIdle            func(context.Context, string) (func(), error)
 	q                   *sqlc.Queries
 	resolveModel        func(context.Context, string, string, string) (string, error)
 	db                  *sql.DB

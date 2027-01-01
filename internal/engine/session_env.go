@@ -368,7 +368,7 @@ func (a *Bots) sessionRunnerID(ctx context.Context, ref Ref) (string, error) {
 	if ref.ID <= 0 || a.config.SessionRunner == nil {
 		return "", nil
 	}
-	if err := a.checkRef(ctx, ref); err != nil {
+	if err := a.checkProfile(ctx, ref); err != nil {
 		return "", err
 	}
 	id, err := a.config.SessionRunner(ctx, ref)

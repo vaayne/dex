@@ -107,8 +107,18 @@ SET status = 'superseded'
 WHERE id = @id AND status = 'pending';
 
 -- name: SetOutboxError :exec
-UPDATE outbox_messages SET retry_at = @retry_at, error = @reason, attempts = attempts + 1
-WHERE id = @id AND status = 'pending';
+-- A confirmation can arrive while the platform is processing the request.
+-- Decide whether to retry and clear the claim in one writer statement.
+WITH decision(stop) AS MATERIALIZED (
+ SELECT CAST(@uncertain AS INTEGER) AND EXISTS (
+    SELECT 1 FROM conversion_sends WHERE message_id=@id AND protected=1)
+)
+UPDATE outbox_messages SET
+    status=CASE WHEN (SELECT stop FROM decision) THEN 'failed' ELSE 'pending' END,
+    retry_at=CASE WHEN (SELECT stop FROM decision) THEN 0 ELSE CAST(@retry_at AS INTEGER) END,
+    error=CASE WHEN (SELECT stop FROM decision) THEN 'Delivery outcome unknown' ELSE CAST(@reason AS TEXT) END,
+    attempts=attempts+1
+WHERE id=@id AND status='pending';
 
 -- name: FailOutboxMessage :exec
 UPDATE outbox_messages SET status = 'failed', retry_at = 0, error = @reason
@@ -140,14 +150,14 @@ ON CONFLICT DO NOTHING;
 SELECT CAST(o.rowid AS INTEGER) AS position, o.id, o.body, o.created_at
 FROM outbox_messages o
 LEFT JOIN submissions s ON s.id = o.source_submission_id AND s.session_id = o.session_id
-JOIN sessions c ON c.id = o.session_id AND c.bot_id = o.bot_id
+JOIN sessions c ON c.id = o.session_id AND (c.bot_id = o.bot_id OR EXISTS (SELECT 1 FROM session_storage b WHERE b.session_id=c.id AND b.storage_key=o.bot_id))
 JOIN bots a ON a.id = c.bot_id
-WHERE o.channel = 'web' AND o.session_id = @session_id AND o.bot_id = @bot_id
+WHERE o.channel = 'web' AND o.session_id = @session_id AND c.bot_id = @bot_id
   AND (c.channel_key = 'main' OR c.channel_key LIKE 'chat:%' OR c.project_id IS NOT NULL)
   AND (o.source_submission_id IS NULL OR s.origin = 'web' OR s.source <> 'user')
   AND o.rowid > CAST(@after_position AS INTEGER)
   AND (CAST(@before_id AS TEXT) = '' OR o.rowid < (SELECT CAST(prior.rowid AS INTEGER) FROM outbox_messages prior
-      WHERE prior.id = @before_id AND prior.channel = 'web' AND prior.session_id = @session_id AND prior.bot_id = @bot_id))
+      WHERE prior.id = @before_id AND prior.channel = 'web' AND prior.session_id = @session_id AND prior.bot_id IN (@bot_id,coalesce((SELECT storage_key FROM session_storage WHERE session_id=c.id),c.bot_id))))
 ORDER BY o.rowid DESC
 LIMIT @page_size;
 
@@ -180,3 +190,30 @@ UPDATE outbox_messages
 SET remote_ids = json_insert(remote_ids, '$[#]', json_object('id', CAST(@remote_id AS TEXT), 'kind', CAST(@remote_kind AS TEXT)))
 WHERE id = @id AND status = 'failed'
   AND NOT EXISTS (SELECT 1 FROM json_each(remote_ids) r WHERE r.value ->> 'id' = @remote_id);
+
+-- name: ClaimConversionSend :one
+-- Record the source before the first network byte. Confirmation promotes
+-- outstanding attempts under the same SQLite writer as the conversion.
+INSERT INTO conversion_sends(message_id,source_id,protected)
+SELECT o.id,coalesce(b.storage_key,s.bot_id),EXISTS (
+    SELECT 1 FROM project_conversions j WHERE j.source_id=coalesce(b.storage_key,s.bot_id)
+    AND j.phase IN ('draining','releasing','complete'))
+FROM outbox_messages o JOIN channels c ON c.id=o.channel_id
+JOIN sessions s ON s.id=c.target_session_id
+LEFT JOIN session_storage b ON b.session_id=s.id AND b.project_id=s.project_id
+WHERE o.id=? AND o.status='pending' AND coalesce(b.storage_key,s.bot_id) NOT IN ('default','coordinator')
+ON CONFLICT(message_id) DO NOTHING
+RETURNING protected;
+
+-- name: ProtectConversionSends :exec
+UPDATE conversion_sends SET protected=1 WHERE source_id=?;
+
+-- name: FailUnconfirmedConversionSends :exec
+UPDATE outbox_messages SET status='failed', error='Delivery outcome unknown after interruption',retry_at=0
+WHERE status='pending' AND id IN (SELECT message_id FROM conversion_sends WHERE protected=1);
+
+-- name: ReleaseOrdinarySend :exec
+DELETE FROM conversion_sends WHERE message_id=? AND protected=0;
+
+-- name: ReleaseOrdinarySends :exec
+DELETE FROM conversion_sends WHERE protected=0;

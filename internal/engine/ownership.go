@@ -39,21 +39,40 @@ func (a *Bots) owner(ctx context.Context, id durable.ConversationID) (string, er
 	if id <= 0 {
 		return "", fmt.Errorf("%w: conversation ID", ErrInvalidInput)
 	}
-	return a.resolveOwner(ctx, id, map[durable.ConversationID]bool{})
+	for {
+		a.ownersMu.RLock()
+		epoch := a.ownerEpoch
+		cached, ok := a.owners[id]
+		a.ownersMu.RUnlock()
+		if ok {
+			return cached, nil
+		}
+		// A transfer can split a parent/child read across two ownership states.
+		// Recheck the whole chain before reporting even a missing or conflicting owner.
+		owner, err := a.resolveOwner(ctx, id, map[durable.ConversationID]bool{}, epoch)
+		a.ownersMu.RLock()
+		stable := epoch == a.ownerEpoch
+		a.ownersMu.RUnlock()
+		if stable {
+			return owner, err
+		}
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+	}
 }
 
-func (a *Bots) resolveOwner(ctx context.Context, id durable.ConversationID, seen map[durable.ConversationID]bool) (string, error) {
+func (a *Bots) resolveOwner(ctx context.Context, id durable.ConversationID, seen map[durable.ConversationID]bool, epoch uint64) (string, error) {
 	if seen[id] {
 		return "", fmt.Errorf("%w: cycle at conversation %d", errOwnerConflict, id)
 	}
 	if len(seen) > 64 {
 		return "", fmt.Errorf("%w: ownership chain too deep", errOwnerConflict)
 	}
-	a.ownersMu.RLock()
-	cached, ok := a.owners[id]
-	a.ownersMu.RUnlock()
-	if ok {
-		return cached, nil
+	if len(seen) != 0 {
+		if cached, ok := a.cachedOwner(id); ok {
+			return cached, nil
+		}
 	}
 	owner, hasDirect, err := a.ownerRow(ctx, id)
 	if err != nil {
@@ -75,30 +94,43 @@ func (a *Bots) resolveOwner(ctx context.Context, id durable.ConversationID, seen
 	}
 	seen[id] = true
 	defer delete(seen, id)
-	check := func(edge string, other string) error {
+	check := func(edge string, other string, edgeID durable.ConversationID) error {
+		if owner == "coordinator" && a.config.RuntimeStorage != nil {
+			here, err := a.executionKey(ctx, Ref{BotID: owner, ID: int64(id)})
+			if err != nil {
+				return err
+			}
+			there, err := a.executionKey(ctx, Ref{BotID: other, ID: int64(edgeID)})
+			if err != nil {
+				return err
+			}
+			if here != there {
+				return errOwnerConflict
+			}
+		}
 		if other != owner {
 			return fmt.Errorf("%w: %s of conversation %d", errOwnerConflict, edge, id)
 		}
 		return nil
 	}
 	if record.Parent != nil {
-		parentOwner, err := a.resolveOwner(ctx, record.Parent.ConversationID, seen)
+		parentOwner, err := a.resolveOwner(ctx, record.Parent.ConversationID, seen, epoch)
 		if err != nil {
 			if errors.Is(err, errOwnerNotFound) {
 				return "", fmt.Errorf("%w: parent of conversation %d", errOwnerNotFound, id)
 			}
 			return "", err
 		}
-		if err := check("parent", parentOwner); err != nil {
+		if err := check("parent", parentOwner, record.Parent.ConversationID); err != nil {
 			return "", err
 		}
 	}
 	if record.Owner != nil {
-		ownerOwner, err := a.resolveOwner(ctx, record.Owner.ConversationID, seen)
+		ownerOwner, err := a.resolveOwner(ctx, record.Owner.ConversationID, seen, epoch)
 		if err != nil {
 			return "", err
 		}
-		if err := check("owner", ownerOwner); err != nil {
+		if err := check("owner", ownerOwner, record.Owner.ConversationID); err != nil {
 			return "", err
 		}
 	}
@@ -106,7 +138,9 @@ func (a *Bots) resolveOwner(ctx context.Context, id durable.ConversationID, seen
 	if a.owners == nil {
 		a.owners = map[durable.ConversationID]string{}
 	}
-	a.owners[id] = owner
+	if epoch == a.ownerEpoch {
+		a.owners[id] = owner
+	}
 	a.ownersMu.Unlock()
 	return owner, nil
 }
@@ -204,17 +238,8 @@ func (a *Bots) ForgetConversations(botID string, ids []int64) {
 	if len(ids) == 0 {
 		return
 	}
-	if a.harnessOpen() {
-		convs := make([]durable.ConversationID, 0, len(ids))
-		for _, id := range ids {
-			convs = append(convs, durable.ConversationID(id))
-		}
-		a.sharedHarness.ReleaseConversations(convs)
-	}
+	a.releaseConversations(ids)
 	a.ownersMu.Lock()
-	for _, id := range ids {
-		delete(a.owners, durable.ConversationID(id))
-	}
 	if botID != "" {
 		rows, err := a.control.QueryContext(context.Background(), "SELECT conversation_id FROM conversation_owners WHERE bot_id = ?", botID)
 		if err == nil {
@@ -227,6 +252,22 @@ func (a *Bots) ForgetConversations(botID string, ids []int64) {
 			}
 			_ = rows.Err()
 		}
+	}
+	a.ownersMu.Unlock()
+}
+
+func (a *Bots) releaseConversations(ids []int64) {
+	if a.harnessOpen() {
+		convs := make([]durable.ConversationID, 0, len(ids))
+		for _, id := range ids {
+			convs = append(convs, durable.ConversationID(id))
+		}
+		a.sharedHarness.ReleaseConversations(convs)
+	}
+	a.ownersMu.Lock()
+	a.ownerEpoch++
+	for _, id := range ids {
+		delete(a.owners, durable.ConversationID(id))
 	}
 	a.ownersMu.Unlock()
 }

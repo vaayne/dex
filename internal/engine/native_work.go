@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/vaayne/dex/harness/durable"
+	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
 var engineLiveTaskStatuses = []durable.TaskStatus{
@@ -57,6 +58,9 @@ func (a *Bots) nativeBusy(ctx context.Context, botID *string) (bool, error) {
 	store := a.store
 	if store == nil {
 		return false, fmt.Errorf("execution storage is unavailable")
+	}
+	if botID != nil && a.config.RuntimeStorage != nil {
+		return sqlc.New(a.control).RuntimeBusy(ctx, *botID)
 	}
 	var allowed map[durable.ConversationID]bool
 	if botID != nil {

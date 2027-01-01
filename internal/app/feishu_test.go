@@ -31,6 +31,7 @@ type feishuSend struct {
 type fakeFeishu struct {
 	sends                []feishuSend
 	retryMessageOnce     string
+	dropReplyOnce        string
 	rejectCardCode       int
 	reactGate            *reactionGate
 	pingInterval         int
@@ -224,6 +225,10 @@ func (f *fakeFeishu) serve(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.sends = append(f.sends, feishuSend{body.MsgType, body.Content, body.UUID, len(raw)})
+		if f.dropReplyOnce != "" && strings.Contains(body.Content, f.dropReplyOnce) {
+			f.dropReplyOnce = ""
+			panic(http.ErrAbortHandler)
+		}
 		if f.retryMessageOnce != "" && strings.Contains(body.Content, f.retryMessageOnce) {
 			f.retryMessageOnce = ""
 			w.Header().Set("Retry-After", "60")

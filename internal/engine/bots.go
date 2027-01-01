@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -142,6 +143,7 @@ type Bots struct {
 	control             *sql.DB
 	controlOwned        bool
 	depsChanges         chan struct{}
+	ownerEpoch          uint64
 	ownersMu            sync.RWMutex
 	owners              map[durable.ConversationID]string
 	schedulingHeld      bool
@@ -273,15 +275,19 @@ func warnSlow(ref Ref, stage string, attrs ...any) *time.Timer {
 // mutation. Stop operations validate ownership before fencing recovery and use
 // the shared Harness directly without loading Bot resources.
 func (a *Bots) acquireConversation(ctx context.Context, ref Ref) (harness.Conversation, func(), error) {
-	if err := a.begin(ref.BotID); err != nil {
+	key, err := a.executionKey(ctx, ref)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := a.begin(key); err != nil {
 		return nil, nil, err
 	}
 	unlock, err := a.conversationGate(ctx, ref)
 	if err != nil {
-		a.end(ref.BotID)
+		a.end(key)
 		return nil, nil, err
 	}
-	release := func() { unlock(); a.end(ref.BotID) }
+	release := func() { unlock(); a.end(key) }
 	conversation, err := a.conversation(ctx, ref)
 	if err != nil {
 		release()
@@ -550,12 +556,16 @@ func (a *Bots) sharedHarnessOptions() harness.Options {
 }
 
 func (a *Bots) resolveDependencies(ctx context.Context, id durable.ConversationID) (harness.Dependencies, error) {
-	botID, err := a.owner(ctx, id)
+	botID, err := a.resourceOwner(ctx, id)
 	if err != nil {
 		return harness.Dependencies{}, err
 	}
 	a.mu.Lock()
 	res := a.resources[botID]
+	if slot := a.opening[botID]; slot != nil && slot.resetting {
+		a.mu.Unlock()
+		return harness.Dependencies{}, harness.ErrDependencyUnavailable
+	}
 	held := a.schedulingHeld
 	_, stopping := a.recovering[botID][id]
 	a.mu.Unlock()
@@ -594,7 +604,7 @@ func (a *Bots) resolveMediaFor(ctx context.Context, id durable.ConversationID, _
 	if id <= 0 {
 		return ai.ProviderConfig{}, false
 	}
-	botID, err := a.owner(ctx, id)
+	botID, err := a.resourceOwner(ctx, id)
 	if err != nil {
 		return ai.ProviderConfig{}, false
 	}
@@ -608,7 +618,7 @@ func (a *Bots) resolveMediaFor(ctx context.Context, id durable.ConversationID, _
 }
 
 func (a *Bots) resolveEnvironment(ctx context.Context, target harness.EnvTarget) (durableenv.ExecutionEnv, error) {
-	botID, err := a.owner(ctx, target.ConversationID)
+	botID, err := a.resourceOwner(ctx, target.ConversationID)
 	if err != nil {
 		return nil, err
 	}
@@ -853,6 +863,15 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool, store durabl
 	if err := a.Catalog.discoveryReady(); err != nil {
 		return nil, err
 	}
+	var runtimeKey string
+	if a.config.RuntimeStorage != nil {
+		runtimeKey = botID
+		physical, err := a.config.RuntimeStorage(ctx, runtimeKey)
+		if err != nil {
+			return nil, err
+		}
+		botID = physical
+	}
 	if a.config.BotExists != nil {
 		exists, err := a.config.BotExists(ctx, botID)
 		if err != nil {
@@ -884,6 +903,9 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool, store durabl
 		execStamp, _ = a.config.ExecEnv.Stamp(ctx, botID, "")
 	}
 	files := a.files(botID, execHandle)
+	if botID != runtimeKey {
+		files.runtimeKey = runtimeKey
+	}
 	files.defaultUnavailable = execHandle == nil
 	envs := &environments{
 		botID: botID, provider: a.config.ExecEnv, selected: a.sessionRunnerID, files: files,
@@ -926,8 +948,17 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool, store durabl
 	for _, tool := range loaded.Extension.Tools {
 		cliTools.tools[tool] = cliMCPTool{native: tool}
 	}
-	media, images, resolveMedia := a.mediaTools(ctx, botID, cliTools, a.config.ResolveToolModel, a.config.ToolProvider)
-	decisionsExt, classify, providers := a.decisionTools(ctx, botID, cliTools, a.config.ResolveToolModel, a.config.ToolProvider)
+	lookup, provider := a.config.ResolveToolModel, a.config.ToolProvider
+	if runtimeKey != "" && runtimeKey != botID && lookup != nil && provider != nil {
+		lookup = func(ctx context.Context, _ string, operation string) (string, string, string, error) {
+			return a.config.ResolveToolModel(ctx, runtimeKey, operation)
+		}
+		provider = func(ctx context.Context, _ string, operation, revision string) (ai.ProviderConfig, error) {
+			return a.config.ToolProvider(ctx, runtimeKey, operation, revision)
+		}
+	}
+	media, images, resolveMedia := a.mediaTools(ctx, botID, cliTools, lookup, provider)
+	decisionsExt, classify, providers := a.decisionTools(ctx, botID, cliTools, lookup, provider)
 	decisionMap := make(map[string]ai.ProviderConfig, len(providers))
 	for _, p := range providers {
 		if p.ID == "" {
@@ -950,7 +981,11 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool, store durabl
 		{Name: "workdir-context", Sections: []*durable.PromptSection{files.workdirSection()}},
 		runnerCoding,
 		memoryContextExtension(botID, cliTools, func(ctx context.Context, id durable.ConversationID) (string, error) {
-			return a.source(ctx, Ref{BotID: botID, ID: int64(id)})
+			owner, err := a.owner(ctx, id)
+			if err != nil {
+				return "", err
+			}
+			return a.source(ctx, Ref{BotID: owner, ID: int64(id)})
 		}),
 		{Name: "mcp-server-admin", Tools: a.mcpServerTools(botID, loaded)},
 		truncatedToolCallsExtension(),
@@ -964,7 +999,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool, store durabl
 	var app ExtensionSet
 	if a.config.Extensions != nil {
 		app = a.config.Extensions(ctx, ExtensionRuntime{
-			BotID: botID, BotDir: dir, Secrets: loaded.Vault, CLITools: cliTools,
+			RuntimeKey: runtimeKey, BotID: botID, BotDir: dir, Secrets: loaded.Vault, CLITools: cliTools,
 			Environment: func(ctx context.Context, id int64) (ToolEnvironment, error) {
 				var s sessionEnv
 				var err error
@@ -1002,7 +1037,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool, store durabl
 		Progress:       durable.ProgressPolicy{PersistWithinMs: 10_000},
 	}
 	deps := harness.Dependencies{
-		Models:    a.modelsFor(botID, store),
+		Models:    a.modelsFor(botID, cmp.Or(runtimeKey, botID), store),
 		Registry:  cli.registry,
 		Settings:  settings,
 		Decisions: decisionMap,
@@ -1044,7 +1079,14 @@ func (a *Bots) conversationResource(ctx context.Context, ref Ref) (harness.Conve
 	if err := a.checkRef(ctx, ref); err != nil {
 		return nil, nil, err
 	}
-	resource, err := a.ensureResource(ctx, ref.BotID)
+	key, err := a.executionKey(ctx, ref)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := a.checkProjectGrants(ref.BotID, key); err != nil {
+		return nil, nil, err
+	}
+	resource, err := a.ensureResource(ctx, key)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1100,7 +1142,15 @@ func (a *Bots) Create(ctx context.Context, botID string, options Options) (Ref, 
 		return Ref{}, err
 	}
 	defer a.end(botID)
-	h, err := a.harness(ctx, botID)
+	key := botID
+	if botID == "coordinator" && a.config.CoordinatorStorage != nil {
+		var err error
+		key, err = a.config.CoordinatorStorage(ctx, options.SessionID)
+		if err != nil {
+			return Ref{}, err
+		}
+	}
+	h, err := a.harness(ctx, key)
 	if err != nil {
 		return Ref{}, err
 	}
@@ -1111,7 +1161,7 @@ func (a *Bots) Create(ctx context.Context, botID string, options Options) (Ref, 
 	if err != nil {
 		return Ref{}, err
 	}
-	if err := a.bindOwner(ctx, conversation.ID(), botID); err != nil {
+	if err := a.bindCreated(ctx, conversation.ID(), botID, options.SessionID, 0); err != nil {
 		return Ref{}, err
 	}
 	return Ref{BotID: botID, ID: int64(conversation.ID())}, nil
@@ -1194,7 +1244,7 @@ func (a *Bots) Fork(ctx context.Context, ref Ref, entryID int64, before bool, mo
 	if err != nil {
 		return Ref{}, false, err
 	}
-	if err := a.bindOwner(ctx, copied.ID(), ref.BotID); err != nil {
+	if err := a.bindCreated(ctx, copied.ID(), ref.BotID, 0, ref.ID); err != nil {
 		return Ref{}, false, err
 	}
 	if m.Text != "" {
@@ -1361,6 +1411,10 @@ func (a *Bots) Continue(ctx context.Context, ref Ref, requestID string, input In
 		return nil, err
 	}
 	defer release()
+	key, err := a.executionKey(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
 	// The user can choose another model after a model error; the continued run uses it.
 	if err := a.configureAPI(ctx, ref, conversation, input); err != nil {
 		return nil, err
@@ -1377,7 +1431,7 @@ func (a *Bots) Continue(ctx context.Context, ref Ref, requestID string, input In
 	if input.Changed != nil {
 		input.Changed()
 	}
-	return a.settleSubmission(ctx, ref, conversation, input, native), nil
+	return a.settleSubmission(ctx, ref, key, conversation, input, native), nil
 }
 
 // Compact starts a manual compaction and returns its native task ID. It runs beside an active run;
@@ -1396,7 +1450,11 @@ func (a *Bots) Compact(ctx context.Context, ref Ref, instructions, requestID str
 	if err := a.configureAPI(ctx, ref, conversation, input); err != nil {
 		return err
 	}
-	h, err := a.harness(ctx, ref.BotID)
+	key, err := a.executionKey(ctx, ref)
+	if err != nil {
+		return err
+	}
+	h, err := a.harness(ctx, key)
 	if err != nil {
 		return err
 	}
@@ -1409,7 +1467,14 @@ func (a *Bots) Compact(ctx context.Context, ref Ref, instructions, requestID str
 		id, err = conversation.Compact(ctx, &harness.CompactionInput{Reason: durable.CompactionManual, Instructions: keep})
 	} else {
 		var admission compactAdmission
-		admission, err = compactOnce(ctx, conversation, ref.BotID, durable.ConversationID(ref.ID), requestID, instructions, input.BeforeAdmission)
+		namespace := key
+		if a.config.RuntimeStorage != nil {
+			namespace, err = a.config.RuntimeStorage(ctx, namespace)
+			if err != nil {
+				return err
+			}
+		}
+		admission, err = compactOnce(ctx, conversation, namespace, durable.ConversationID(ref.ID), requestID, instructions, input.BeforeAdmission)
 		id = admission.id
 		if err == nil && !admission.created {
 			return nil
@@ -1418,7 +1483,7 @@ func (a *Bots) Compact(ctx context.Context, ref Ref, instructions, requestID str
 	if err != nil {
 		return err
 	}
-	a.settle(ref.BotID, func() {
+	a.settle(key, func() {
 		if err := noteCompaction(context.WithoutCancel(ctx), h, conversation, id); err != nil {
 			slog.Error("note compaction outcome", "agent", ref.BotID, "conversation", ref.ID, "task", id, "error", err)
 		}
@@ -2151,8 +2216,20 @@ func (a *Bots) reload(ctx context.Context, botID string, automatic bool) (result
 	defer a.end(botID)
 	slow.Stop()
 	slow = warnSlow(ref, "reload_preflight")
-	files := a.files(botID, nil)
-	execStamp, _ := a.config.ExecEnv.Stamp(openCtx, botID, "")
+	physical := botID
+	if a.config.RuntimeStorage != nil {
+		var err error
+		physical, err = a.config.RuntimeStorage(openCtx, botID)
+		if err != nil {
+			a.finishOpening(botID, opening)
+			return err
+		}
+	}
+	files := a.files(physical, nil)
+	if physical != botID {
+		files.runtimeKey = botID
+	}
+	execStamp, _ := a.config.ExecEnv.Stamp(openCtx, physical, "")
 	stamp := files.stamp(openCtx) + "|" + execStamp
 	if automatic && refused == stamp {
 		a.finishOpening(botID, opening)

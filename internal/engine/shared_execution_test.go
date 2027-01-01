@@ -380,3 +380,55 @@ func TestUserDeletingAndReloadingOneBotKeepsAnotherWorking(t *testing.T) {
 		t.Fatalf("beta work after alpha delete = %+v", got)
 	}
 }
+
+func TestUserColdHistoryDuringOtherBotConversion(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	a := coreEngine(t, Config{})
+	ref := coreCreate(t, a, "reader", coreOptions("echo"))
+	other := coreCreate(t, a, "other", coreOptions("echo"))
+	// Given a cold reader waiting for the only control connection.
+	a.ForgetConversations("", []int64{ref.ID})
+	a.control.SetMaxOpenConns(1)
+	conn, err := a.control.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	waits := a.control.Stats().WaitCount
+	done := make(chan error, 1)
+	go func() {
+		_, err := a.History(ctx, ref, 100, 10)
+		done <- err
+	}()
+	for a.control.Stats().WaitCount == waits {
+		select {
+		case err := <-done:
+			t.Fatalf("read finished before control lookup: %v", err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-time.After(time.Millisecond):
+		}
+	}
+	// When another Bot transfers its conversation during the lookup.
+	if _, err := conn.ExecContext(ctx, "UPDATE conversation_owners SET bot_id='coordinator' WHERE conversation_id=?", other.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.RefreshConverted(ctx, other.BotID, []int64{other.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// Then the reader still has access and only the new owner sees the transfer.
+	if err := <-done; err != nil {
+		t.Fatalf("unrelated history rejected: %v", err)
+	}
+	if _, err := a.History(ctx, other, 100, 10); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("former owner: %v", err)
+	}
+	if _, err := a.History(ctx, Ref{BotID: "coordinator", ID: other.ID}, 100, 10); err != nil {
+		t.Fatalf("new owner: %v", err)
+	}
+}

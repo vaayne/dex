@@ -47,6 +47,7 @@ type ModelRef struct {
 	ModelID  string `json:"modelId"`
 }
 type Options struct {
+	SessionID     int64
 	CLIRunnerID   string
 	CLI           bool
 	Cwd           string
@@ -131,8 +132,10 @@ func (o Outcome) Equal(other Outcome) bool {
 }
 
 type Config struct {
-	ResolveToolModel func(ctx context.Context, botID, operation string) (providerID, modelID, revision string, err error)
-	ToolProvider     func(ctx context.Context, botID, operation, revision string) (ai.ProviderConfig, error)
+	RuntimeStorage     func(context.Context, string) (string, error)
+	CoordinatorStorage func(context.Context, int64) (string, error)
+	ResolveToolModel   func(ctx context.Context, botID, operation string) (providerID, modelID, revision string, err error)
+	ToolProvider       func(ctx context.Context, botID, operation, revision string) (ai.ProviderConfig, error)
 
 	MCPServers *MCPStore
 	// BotExists prevents a stale native reference from reopening deleted Bot state.

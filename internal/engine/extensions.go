@@ -69,6 +69,7 @@ func (e *extensionValidationError) Error() string { return e.Message }
 func (e *extensionValidationError) Unwrap() error { return ErrInvalidInput }
 
 type botExtensions struct {
+	runtimeKey        string
 	levels            []ExtensionLevel
 	workspace, botDir string
 	botID             string
@@ -424,7 +425,11 @@ func (a *botExtensions) scan(ctx context.Context, base map[string]string, remote
 	if !a.defaultUnavailable {
 		s.info.Skills = a.skillsContext(ctx, remoteEnv, a.workspace, &s.info.Warnings, true)
 	}
-	servers, mcpErr := a.mcp.list(ctx, a.botID)
+	scope := a.botID
+	if a.runtimeKey != "" {
+		scope = a.runtimeKey
+	}
+	servers, mcpErr := a.mcp.list(ctx, scope)
 	if mcpErr != nil {
 		s.info.Errors = append(s.info.Errors, "cannot load MCP declarations")
 	}
@@ -488,7 +493,13 @@ func (a *botExtensions) Load(ctx context.Context) (*loadedExtensions, error) {
 			return nil, err
 		}
 	}
-	secrets, err := a.vault.Load(ctx, a.botID)
+	var secrets vault.Snapshot
+	var err error
+	if a.runtimeKey != "" {
+		secrets, err = a.vault.LoadRuntime(ctx, a.runtimeKey)
+	} else {
+		secrets, err = a.vault.Load(ctx, a.botID)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("load vault: %w", err)
 	}

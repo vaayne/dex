@@ -112,9 +112,12 @@ WHERE s.status = 'pending' AND s.parent_request_id IS NOT NULL
 ORDER BY c.id;
 
 -- name: ListChannelChildren :many
-SELECT * FROM sessions
-WHERE parent_id = @parent_id AND bot_id = @bot_id
-ORDER BY id DESC
+-- Two converted Bots can share a Coordinator without sharing a Channel.
+SELECT c.* FROM sessions c
+WHERE c.parent_id = @parent_id AND c.bot_id = @bot_id
+  AND (SELECT storage_key FROM session_storage WHERE session_id=c.id)
+      IS (SELECT storage_key FROM session_storage WHERE session_id=c.parent_id)
+ORDER BY c.id DESC
 LIMIT 50;
 
 -- name: GetChildWorkflowSource :one
@@ -126,6 +129,7 @@ ORDER BY s.rowid LIMIT 1;
 SELECT id, parent_request_id IS NOT NULL AS from_parent, stop_requested
 FROM submissions
 WHERE session_id = ? AND status = 'pending'
+AND NOT EXISTS (SELECT 1 FROM conversion_inputs i WHERE i.submission_id = submissions.id)
 ORDER BY rowid;
 
 -- name: ListStopPendingSessions :many

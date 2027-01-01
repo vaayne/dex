@@ -13,8 +13,9 @@ SELECT context_window FROM system_settings WHERE id = 1;
 UPDATE system_settings SET context_window = ? WHERE id = 1;
 
 -- name: EffectiveContextWindow :one
-SELECT CAST(coalesce(bots.context_window, system_settings.context_window, 0) AS INTEGER)
-FROM bots CROSS JOIN system_settings WHERE bots.id = ? AND system_settings.id = 1;
+SELECT CAST(coalesce(e.context_window, system_settings.context_window, 0) AS INTEGER)
+FROM active_profiles e
+CROSS JOIN system_settings WHERE e.id = ? AND system_settings.id = 1;
 
 -- name: GetProviderGroups :one
 SELECT provider_groups FROM system_settings WHERE id = 1;

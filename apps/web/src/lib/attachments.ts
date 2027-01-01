@@ -36,6 +36,7 @@ export type DraftFile = {
 export type Uploads = Map<string, { abort: AbortController; preview?: string }>;
 
 type AttachmentStateOptions = {
+  sessionId?: number;
   files: DraftFile[];
   setFiles: Dispatch<SetStateAction<DraftFile[]>>;
   uploads: { current: Uploads };
@@ -44,6 +45,7 @@ type AttachmentStateOptions = {
 };
 
 function useAttachmentState({
+  sessionId,
   files,
   setFiles,
   uploads,
@@ -103,7 +105,13 @@ function useAttachmentState({
         return { key, name: file.name, size: file.size, preview, error: `Larger than ${limit}` };
       }
 
-      createUpload({ path: { botId }, body: { file }, signal: abort.signal, throwOnError: true }).then(
+      createUpload({
+        path: { botId },
+        query: botId === "coordinator" && sessionId ? { sessionId } : undefined,
+        body: { file },
+        signal: abort.signal,
+        throwOnError: true,
+      }).then(
         ({ data }) => update(key, { upload: data }),
         (cause: unknown) => {
           if (!abort.signal.aborted) update(key, { error: errorText(cause) });
@@ -176,8 +184,9 @@ export function useAttachments(persist = false, maxFileMiB?: number) {
  * Attachments for a persistent Chat composer. AppProvider owns their memory and
  * upload cleanup, so switching Sessions keeps an in-flight upload in its own draft.
  */
-export function useDraftAttachments(owner: ComposerDraftHandle, maxFileMiB?: number) {
+export function useDraftAttachments(owner: ComposerDraftHandle, sessionId?: number, maxFileMiB?: number) {
   return useAttachmentState({
+    sessionId,
     files: owner.files,
     setFiles: owner.setFiles,
     uploads: owner.uploads,

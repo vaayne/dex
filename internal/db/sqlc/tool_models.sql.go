@@ -33,7 +33,7 @@ func (q *Queries) GetToolModel(ctx context.Context, arg GetToolModelParams) (Bot
 }
 
 const listInheritingBots = `-- name: ListInheritingBots :many
-SELECT b.id FROM bots b WHERE NOT EXISTS (
+SELECT b.id FROM active_profiles b WHERE NOT EXISTS (
     SELECT 1 FROM bot_tool_models local
     WHERE local.bot_id = b.id AND local.slot = ? AND local.capability != 'inherit'
 )
@@ -63,7 +63,7 @@ func (q *Queries) ListInheritingBots(ctx context.Context, slot string) ([]string
 }
 
 const listToolModelBots = `-- name: ListToolModelBots :many
-SELECT DISTINCT b.id FROM bots b
+SELECT DISTINCT b.id FROM active_profiles b
 JOIN bot_tool_models m ON m.bot_id IN ('', b.id)
 WHERE m.provider = ? AND (m.bot_id = b.id OR NOT EXISTS (
     SELECT 1 FROM bot_tool_models local
@@ -126,6 +126,22 @@ func (q *Queries) ListToolModels(ctx context.Context, botID string) ([]BotToolMo
 		return nil, err
 	}
 	return items, nil
+}
+
+const runtimeToolRevision = `-- name: RuntimeToolRevision :one
+SELECT revision FROM runtime_tool_models WHERE runtime_key = ? AND slot = ?
+`
+
+type RuntimeToolRevisionParams struct {
+	RuntimeKey string `json:"runtime_key"`
+	Slot       string `json:"slot"`
+}
+
+func (q *Queries) RuntimeToolRevision(ctx context.Context, arg RuntimeToolRevisionParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, runtimeToolRevision, arg.RuntimeKey, arg.Slot)
+	var revision string
+	err := row.Scan(&revision)
+	return revision, err
 }
 
 const setToolModel = `-- name: SetToolModel :exec

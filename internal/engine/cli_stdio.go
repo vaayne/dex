@@ -90,7 +90,7 @@ func (a *Bots) PromptCLI(ctx context.Context, binding CLIBinding, prompt CLIProm
 		defer hooks.Revoke()
 	}
 	if prompt.Request.Ref.ID != 0 {
-		if err := a.checkRef(ctx, prompt.Request.Ref); err != nil {
+		if err := a.checkProfile(ctx, prompt.Request.Ref); err != nil {
 			return "", "The session is not available for this Bot."
 		}
 	}

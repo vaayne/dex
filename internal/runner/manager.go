@@ -138,7 +138,7 @@ func (m *Manager) ResolveForBot(ctx context.Context, botID, ref string) (Resolve
 	if m.q == nil {
 		return Resolved{}, nil
 	}
-	if _, err := m.q.GetBot(ctx, botID); err != nil {
+	if _, err := m.q.ActiveProfileByKey(ctx, botID); err != nil {
 		return Resolved{}, err
 	}
 	return Resolved{ID: LocalID, Name: LocalID, Kind: KindLocal}, nil

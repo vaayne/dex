@@ -7,7 +7,7 @@ SELECT CAST(peer AS TEXT) AS peer, account_id FROM configured_channel_addresses
 WHERE channel_id = @channel_id AND platform = @platform ORDER BY peer;
 
 -- name: CanSendOutbox :one
-SELECT EXISTS (SELECT 1 FROM outbox_messages WHERE id = ? AND status = 'pending');
+SELECT EXISTS (SELECT 1 FROM outbox_messages WHERE id = ? AND status = 'pending' AND NOT EXISTS (SELECT 1 FROM conversion_sends WHERE message_id=outbox_messages.id));
 
 -- name: GetLatestChannelIngress :one
 -- Compare just the newest direct message and completed command. A message
@@ -69,9 +69,10 @@ WHERE channels.id=@id AND channels.version=@version AND target_session_id<>@targ
 SELECT CAST(c.id AS TEXT) AS channel_id, CAST(a.peer AS TEXT) AS peer,
        CAST(a.account_id AS TEXT) AS account_id, CAST(c.version AS INTEGER) AS version
 FROM configured_channel_addresses a JOIN channel_destinations c ON c.id=a.channel_id AND c.platform=a.platform
-JOIN bots b ON b.id=c.bot_id
+LEFT JOIN project_storage r ON r.project_id=c.project_id
+JOIN active_profiles b ON b.id=coalesce(r.storage_key,c.bot_id)
 WHERE c.target_session_id = @main_id
-AND ((CAST(@destination AS TEXT) = '' AND a.id = b.primary_notification_target)
+AND ((CAST(@destination AS TEXT) = '' AND (c.project_id IS NULL OR r.storage_key IS NOT NULL) AND a.id = b.primary_notification_target)
     OR a.platform = @destination OR a.peer = @destination);
 
 -- name: PinChannelReceipt :one

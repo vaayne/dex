@@ -1,5 +1,7 @@
 -- name: GetSessionByExecution :one
-SELECT * FROM sessions WHERE bot_id = ? AND execution_id = ?;
+SELECT s.* FROM sessions s LEFT JOIN session_storage b ON s.id = b.session_id
+WHERE (s.bot_id = @bot_id OR (s.bot_id = 'coordinator' AND b.storage_key = @bot_id AND (SELECT project_id FROM execution_domains WHERE id=b.project_id) IS s.project_id))
+AND s.execution_id = @execution_id;
 
 -- name: GetBotSession :one
 SELECT * FROM sessions

@@ -256,9 +256,11 @@ func (q *Queries) LatestTurn(ctx context.Context, sessionID int64) (LatestTurnRo
 }
 
 const listChannelChildren = `-- name: ListChannelChildren :many
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, project_id FROM sessions
-WHERE parent_id = ?1 AND bot_id = ?2
-ORDER BY id DESC
+SELECT c.id, c.bot_id, c.channel_key, c.execution_id, c.created_at, c.title, c.model_provider, c.model_id, c.thinking_level, c.abort_pending, c.cwd, c.forked_from, c.parent_id, c.runner_id, c.seen_at, c.project_id FROM sessions c
+WHERE c.parent_id = ?1 AND c.bot_id = ?2
+  AND (SELECT storage_key FROM session_storage WHERE session_id=c.id)
+      IS (SELECT storage_key FROM session_storage WHERE session_id=c.parent_id)
+ORDER BY c.id DESC
 LIMIT 50
 `
 
@@ -267,6 +269,7 @@ type ListChannelChildrenParams struct {
 	BotID    string        `json:"bot_id"`
 }
 
+// Two converted Bots can share a Coordinator without sharing a Channel.
 func (q *Queries) ListChannelChildren(ctx context.Context, arg ListChannelChildrenParams) ([]Session, error) {
 	rows, err := q.db.QueryContext(ctx, listChannelChildren, arg.ParentID, arg.BotID)
 	if err != nil {
@@ -311,6 +314,7 @@ const listChildPending = `-- name: ListChildPending :many
 SELECT id, parent_request_id IS NOT NULL AS from_parent, stop_requested
 FROM submissions
 WHERE session_id = ? AND status = 'pending'
+AND NOT EXISTS (SELECT 1 FROM conversion_inputs i WHERE i.submission_id = submissions.id)
 ORDER BY rowid
 `
 

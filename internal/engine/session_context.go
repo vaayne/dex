@@ -32,7 +32,19 @@ type SessionTotals struct {
 func (a *Bots) SessionContext(ctx context.Context, ref Ref, opts Options, report *CLIUsage) (ContextReport, error) {
 	out := ContextReport{Estimated: true}
 	var active durable.ContextView
+	physical := ref.BotID
 	if ref.ID != 0 {
+		key, err := a.executionKey(ctx, ref)
+		if err != nil {
+			return out, err
+		}
+
+		if a.config.RuntimeStorage != nil {
+			physical, err = a.config.RuntimeStorage(ctx, key)
+			if err != nil {
+				return out, err
+			}
+		}
 		if err := a.begin(ref.BotID); err != nil {
 			return out, err
 		}
@@ -59,7 +71,7 @@ func (a *Bots) SessionContext(ctx context.Context, ref Ref, opts Options, report
 			}) {
 			out.ContextBreakdown, out.Estimated = cliContext(active, nil, nil)
 			// A reset clears occupancy, but the model still has the same capacity.
-			out.ContextWindow = a.modelContextWindow(ctx, ref.BotID, opts.Model)
+			out.ContextWindow = a.modelContextWindow(ctx, physical, opts.Model)
 			if report != nil && report.Size > 0 {
 				out.ContextWindow = report.Size
 			}
@@ -74,7 +86,7 @@ func (a *Bots) SessionContext(ctx context.Context, ref Ref, opts Options, report
 		return out, nil
 	}
 
-	out.ContextWindow = a.modelContextWindow(ctx, ref.BotID, opts.Model)
+	out.ContextWindow = a.modelContextWindow(ctx, physical, opts.Model)
 	system := ai.GetCurrentSystemMessage(active.Messages)
 	systemTokens := ai.EstimateTextTokens(opts.Instructions)
 	var toolTokens int

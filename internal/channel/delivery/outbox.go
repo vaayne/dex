@@ -121,13 +121,14 @@ func (m *Manager) flush(ctx context.Context, name string, rt *runtime) (time.Dur
 				return 0, qErr
 			}
 		}
+		claimed := false
 		progressAt := r.CreatedAt
 		if sendErr == nil {
 			batch, err := m.sendBatch(ctx, name, rt.bot, &r, frozen)
 			if err != nil {
 				return 0, err
 			}
-			sendErr, progressAt = batch.sendErr, batch.progressAt
+			sendErr, progressAt, claimed = batch.sendErr, batch.progressAt, batch.claimed
 			if batch.more {
 				blocked[r.Peer] = true
 				rt.peerNextAt[r.Peer] = m.now().Add(m.batchPace)
@@ -137,7 +138,7 @@ func (m *Manager) flush(ctx context.Context, name string, rt *runtime) (time.Dur
 				continue
 			}
 		}
-		wait, err := m.recordSendError(ctx, r, sendErr, progressAt)
+		wait, err := m.recordSendError(ctx, r, sendErr, progressAt, claimed)
 		if err != nil {
 			return 0, err
 		}
@@ -159,10 +160,19 @@ func unconfirmed(err error) error {
 	return err
 }
 
-func (m *Manager) recordSendError(ctx context.Context, r sqlc.ListPendingOutboxMessagesRow, err error, progressAt int64) (time.Duration, error) {
+func (m *Manager) recordSendError(ctx context.Context, r sqlc.ListPendingOutboxMessagesRow, err error, progressAt int64, claimed bool) (time.Duration, error) {
+	if claimed {
+		// Persist a known rejection even if shutdown has cancelled the sender.
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+	}
+	var uncertain int64
 	delay := 5 * time.Second << min(r.Attempts, 6)
 	if flood, ok := errors.AsType[*channel.RetryError](err); ok {
 		delay = max(delay, flood.After)
+	} else if claimed && !channel.DialFailed(err) && !errors.Is(err, channel.ErrPermanent) {
+		uncertain = 1
 	}
 	if r.Kind == "feedback" {
 		// A platform error can quote the private draft.
@@ -177,7 +187,7 @@ func (m *Manager) recordSendError(ctx context.Context, r sqlc.ListPendingOutboxM
 	if errors.Is(err, channel.ErrPermanent) || expired {
 		return 0, m.q.FailOutboxMessage(ctx, sqlc.FailOutboxMessageParams{ID: r.ID, Reason: err.Error()})
 	}
-	if stored := m.q.SetOutboxError(ctx, sqlc.SetOutboxErrorParams{ID: r.ID, RetryAt: now.Add(delay).UnixMilli(), Reason: err.Error()}); stored != nil {
+	if stored := m.q.SetOutboxError(ctx, sqlc.SetOutboxErrorParams{ID: r.ID, Uncertain: uncertain, RetryAt: now.Add(delay).UnixMilli(), Reason: err.Error()}); stored != nil {
 		return 0, errors.Join(err, stored)
 	}
 	return delay, nil

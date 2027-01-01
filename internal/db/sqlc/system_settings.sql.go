@@ -11,8 +11,9 @@ import (
 )
 
 const effectiveContextWindow = `-- name: EffectiveContextWindow :one
-SELECT CAST(coalesce(bots.context_window, system_settings.context_window, 0) AS INTEGER)
-FROM bots CROSS JOIN system_settings WHERE bots.id = ? AND system_settings.id = 1
+SELECT CAST(coalesce(e.context_window, system_settings.context_window, 0) AS INTEGER)
+FROM active_profiles e
+CROSS JOIN system_settings WHERE e.id = ? AND system_settings.id = 1
 `
 
 func (q *Queries) EffectiveContextWindow(ctx context.Context, id string) (int64, error) {

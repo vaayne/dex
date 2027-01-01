@@ -19,6 +19,7 @@ import { Input } from "../components/form";
 import { InstructionsEditor } from "../components/instructions-editor";
 import { Badge } from "../components/ui/badge";
 
+import { ConvertBot } from "../components/convert-bot";
 import { BotAvatarSettings } from "../components/bot-avatar-settings";
 import { BotChannelsSection } from "./channels";
 
@@ -96,6 +97,7 @@ function Bot({ settings }: { settings: Settings }) {
       </div>
       <BotChannelsSection />
       <CapabilitiesSection bot={settings.bot} />
+      {botId !== "default" && botId !== "coordinator" ? <ConvertBot key={botId} botId={botId} /> : null}
       <Section
         title="Delete"
         caption={

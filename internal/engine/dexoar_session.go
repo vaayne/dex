@@ -564,7 +564,11 @@ func (a *Bots) SteerDexOARInput(ctx context.Context, ref Ref, input Input) (dexo
 	if len(input.Attachments) == 0 {
 		text = inputText(input, "")
 	} else {
-		envs := a.environments(ref.BotID)
+		key, err := a.executionKey(ctx, ref)
+		if err != nil {
+			return dexoar.ControlOutcome{}, err
+		}
+		envs := a.environments(key)
 		if envs == nil {
 			return dexoar.ControlOutcome{}, ErrClosed
 		}
@@ -575,7 +579,7 @@ func (a *Bots) SteerDexOARInput(ctx context.Context, ref Ref, input Input) (dexo
 		if err != nil {
 			return dexoar.ControlOutcome{}, err
 		}
-		if err := a.stageAttachments(ctx, ref.BotID, target.Handle, target.Handle.Workspace(), input.Attachments); err != nil {
+		if err := a.stageAttachments(ctx, envs.botID, target.Handle, target.Handle.Workspace(), input.Attachments); err != nil {
 			return dexoar.ControlOutcome{}, err
 		}
 		text = inputText(input, target.Handle.Workspace())

@@ -1,6 +1,7 @@
 package pluginhost
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json/v2"
@@ -78,7 +79,8 @@ func (s *Service) ToolExtensions(ctx context.Context, rt engine.ExtensionRuntime
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	rows, err := s.q.ListBotToolPlugins(ctx, rt.BotID)
+	scope := cmp.Or(rt.RuntimeKey, rt.BotID)
+	rows, err := s.q.ListBotToolPlugins(ctx, scope)
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +106,7 @@ func (s *Service) ToolExtensions(ctx context.Context, rt engine.ExtensionRuntime
 			Replay: durable.ReplayUnsafe, Deferred: true,
 		}
 		rt.CLITools.RegisterContext(rt.BotID, registration, false, func(ctx context.Context, c engine.TaskContext, args map[string]any) (durable.ToolExecutionResult, error) {
-			return s.runTool(ctx, c, pkg, row.ToolName, args)
+			return s.runTool(ctx, c, scope, pkg, row.ToolName, args)
 		})
 		current.Tools = append(current.Tools, registration)
 	}
@@ -169,14 +171,14 @@ func (s *Service) toolInput(ctx context.Context, grant sqlc.GetPluginToolStatePa
 	return cfg, secrets, targets, nil
 }
 
-func (s *Service) runTool(ctx context.Context, call engine.TaskContext, pkg *bundle, tool string, args map[string]any) (durable.ToolExecutionResult, error) {
+func (s *Service) runTool(ctx context.Context, call engine.TaskContext, scope string, pkg *bundle, tool string, args map[string]any) (durable.ToolExecutionResult, error) {
 	callCtx, cancel := context.WithTimeout(ctx, toolTimeout)
 	defer cancel()
 	if err := s.taskTools.CheckPluginCall(callCtx, call); err != nil {
 		return toolResult("The Session or input cannot use this tool. "+toolNotRun, true), nil
 	}
 	plugin := pkg.view.Manifest.Name
-	grant := sqlc.GetPluginToolStateParams{BotID: call.BotID, PluginName: plugin, ToolName: tool}
+	grant := sqlc.GetPluginToolStateParams{BotID: scope, PluginName: plugin, ToolName: tool}
 	cfg, secrets, targets, err := s.toolInput(callCtx, grant, pkg)
 	if ctx.Err() != nil {
 		return durable.ToolExecutionResult{}, ctx.Err()

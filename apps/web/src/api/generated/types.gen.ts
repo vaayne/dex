@@ -1968,6 +1968,27 @@ export type BotActivity = {
     enabledAutomations: number;
 };
 
+export type ConversionPreview = {
+    sourceId: string;
+    projectName: string;
+    digest: string;
+    mainSessionId: number;
+    sessionsToMove: number;
+    sessionsInProjects: number;
+    tasksToMove: number;
+    automationsToMove: number;
+    subscriptionsOwned: number;
+    notificationTargets: number;
+};
+
+export type ConversionReceipt = {
+    requestId: string;
+    projectId: string;
+    phase: string;
+    preview: ConversionPreview;
+    changed: boolean;
+};
+
 export type Project = {
     name: string;
     icon: string;
@@ -6172,6 +6193,117 @@ export type PreviewScheduleResponses = {
 
 export type PreviewScheduleResponse = PreviewScheduleResponses[keyof PreviewScheduleResponses];
 
+export type PreviewConversionData = {
+    body?: never;
+    path: {
+        botId: string;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/conversion';
+};
+
+export type PreviewConversionErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type PreviewConversionError = PreviewConversionErrors[keyof PreviewConversionErrors];
+
+export type PreviewConversionResponses = {
+    /**
+     * A read-only preview of the new Project.
+     */
+    200: ConversionPreview;
+};
+
+export type PreviewConversionResponse = PreviewConversionResponses[keyof PreviewConversionResponses];
+
+export type CancelConversionData = {
+    body?: never;
+    path: {
+        requestId: string;
+    };
+    query?: never;
+    url: '/api/project-conversions/{requestId}';
+};
+
+export type CancelConversionErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type CancelConversionError = CancelConversionErrors[keyof CancelConversionErrors];
+
+export type CancelConversionResponses = {
+    /**
+     * The final receipt or the current status if the transfer has committed.
+     */
+    200: ConversionReceipt;
+};
+
+export type CancelConversionResponse = CancelConversionResponses[keyof CancelConversionResponses];
+
+export type GetConversionData = {
+    body?: never;
+    path: {
+        requestId: string;
+    };
+    query?: never;
+    url: '/api/project-conversions/{requestId}';
+};
+
+export type GetConversionErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type GetConversionError = GetConversionErrors[keyof GetConversionErrors];
+
+export type GetConversionResponses = {
+    /**
+     * The latest conversion status.
+     */
+    200: ConversionReceipt;
+};
+
+export type GetConversionResponse = GetConversionResponses[keyof GetConversionResponses];
+
+export type ConfirmConversionData = {
+    body: {
+        sourceId: string;
+        digest: string;
+    };
+    path: {
+        requestId: string;
+    };
+    query?: never;
+    url: '/api/project-conversions/{requestId}';
+};
+
+export type ConfirmConversionErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type ConfirmConversionError = ConfirmConversionErrors[keyof ConfirmConversionErrors];
+
+export type ConfirmConversionResponses = {
+    /**
+     * A durable conversion receipt.
+     */
+    202: ConversionReceipt;
+};
+
+export type ConfirmConversionResponse = ConfirmConversionResponses[keyof ConfirmConversionResponses];
+
 export type ListProjectsData = {
     body?: never;
     path?: never;
@@ -7720,7 +7852,12 @@ export type CreateUploadData = {
     path: {
         botId: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Resolve the workspace from this Session.
+         */
+        sessionId?: number;
+    };
     url: '/api/bots/{botId}/uploads';
 };
 
@@ -7760,7 +7897,12 @@ export type GetUploadData = {
         botId: string;
         uploadId: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Resolve the workspace from this Session.
+         */
+        sessionId?: number;
+    };
     url: '/api/bots/{botId}/uploads/{uploadId}';
 };
 

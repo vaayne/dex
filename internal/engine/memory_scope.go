@@ -17,7 +17,8 @@ import (
 
 // MemoryContext comes from the execution's persisted Session, never tool arguments.
 type MemoryContext struct {
-	ProjectID string
+	ProjectID    string
+	PrivateOwner string
 }
 
 func (m *memoryRepo) access(ctx context.Context, botID string, id int64) (MemoryContext, error) {
@@ -76,6 +77,15 @@ func (a MemoryContext) resolve(botID, scope, raw string, search, write bool) (me
 		t.global = scope == "global"
 	}
 	rel, err := resolveMemoryRelPath(t.owner, raw, search)
+	if err == nil && a.ProjectID != "" && a.PrivateOwner != "" {
+		// Validate under the stricter Project rules before selecting the original private directory.
+		prefix := "agents/" + t.owner
+		if rel != prefix && !strings.HasPrefix(rel, prefix+"/") {
+			return memoryTarget{}, errMemoryScope
+		}
+		t.owner = a.PrivateOwner
+		rel = "agents/" + t.owner + strings.TrimPrefix(rel, prefix)
+	}
 	t.rel = rel
 	return t, err
 }

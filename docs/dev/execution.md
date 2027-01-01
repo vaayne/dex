@@ -137,6 +137,48 @@ transaction commits, `ForgetConversations` calls `ReleaseConversations` and
 `CommitClose` evicts and closes only that Bot's idle (`!h.active`) DexOAR
 handles (`pool.evictBot`).
 
+### Converted Session storage
+
+The Coordinator owns each converted Session and its conversation. Dex
+uses the Session binding for the first input. Creation and fork bind the
+conversation owner and execution profile in one transaction. Each upload
+request uses the Session ID to select the workspace. See
+[Bot conversion](bots.md#convert-a-bot-to-a-project).
+
+A delegated Session follows the Project of the root Session. If the executor
+converts first, `execution_domains` keeps the delegation separate from the
+executor's Project. The child has no Project until the root converts.
+At that point, the binding keys follow the root into its Project. The
+executor keeps its runtime, grant snapshot and bound Automation. Neither
+conversion changes which parent can send a turn or receive its result.
+
+While a Bot exists, settings come from `bots`. The row in
+`execution_profiles` holds the resource key and the notification reference.
+The transfer reads the latest settings in the same transaction that deletes
+the Bot. Only a Project storage binding can expose the retained profile to
+the engine. The key cannot create a new Bot or Main.
+After the first conversion request, Dex blocks a schema downgrade that
+would drop the input queue or expose the private profile as a Bot.
+
+When a grant changes, new Project inputs wait for the runtime to load the
+updated grants. A reload failure keeps admission closed. Work already sent
+to an external service can still finish.
+
+A storage key can serve Sessions in several Projects. Each existing Project
+has a separate resource key for the source. Dex maps the conversation ID
+to the original profile and Project in `conversation_profiles`. The shared
+Harness resolves tools, environment and models through that binding.
+Compaction receipts use the original profile namespace. Conversion changes
+`conversation_owners` and business bindings. It keeps all execution records
+and IDs. Dex releases the affected conversation caches before it resumes
+admission. It retries interrupted cleanup from the committed receipt.
+
+For existing Projects, Dex records Vault and MCP references, plugin grants
+and tool model revisions during the transfer. Loading a runtime checks the
+references against the current configuration. A plugin call checks the
+live grant again. A tool model call must match the saved revision. A new
+grant on the source cannot add a tool to a different Project.
+
 ## Decisions in Go extensions
 
 Set `Options.DecisionProviders` to the instances that trusted extensions can use.

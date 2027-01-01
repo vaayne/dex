@@ -42,6 +42,7 @@ func renderedMessage(parts []channel.Part) (string, error) {
 }
 
 type partBatch struct {
+	claimed    bool
 	more       bool
 	sendErr    error
 	progressAt int64
@@ -77,25 +78,39 @@ func (m *Manager) sendBatch(ctx context.Context, name string, bot channel.Bot, r
 				return partBatch{}, err
 			}
 		}
-		active, err := m.q.CanSendOutbox(ctx, r.ID)
-		if err != nil || !active {
+		protected, err := m.q.ClaimConversionSend(ctx, r.ID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return partBatch{}, err
 		}
-		if err := ctx.Err(); err != nil {
-			return partBatch{}, err
+		claimed := err == nil
+		if !claimed {
+			active, err := m.q.CanSendOutbox(ctx, r.ID)
+			if err != nil || !active {
+				return partBatch{}, err
+			}
 		}
+		part.SingleAttempt = protected != 0
 		receipt, sendErr := bot.Send(ctx, r.Peer, partDeliveryID(r.ID, batch.Next), part)
 		if sendErr != nil || name != "wechat" && receipt.MessageID == "" {
-			return partBatch{sendErr: unconfirmed(sendErr), progressAt: batch.ProgressAt}, nil
+			return partBatch{claimed: claimed, sendErr: unconfirmed(sendErr), progressAt: batch.ProgressAt}, nil
 		}
-		if !multipart {
-			return partBatch{}, m.confirmDelivery(ctx, outboxMessage(*r), part, receipt)
+		var advanced bool
+		if multipart {
+			batch.Next++
+			batch.ProgressAt = m.now().UnixMilli()
+			batch.Parts = batch.Parts[1:]
+			advanced, err = m.confirmPartDelivery(ctx, r, batch, part, receipt)
+		} else {
+			err = m.confirmDelivery(ctx, outboxMessage(*r), part, receipt)
 		}
-		batch.Next++
-		batch.ProgressAt = m.now().UnixMilli()
-		batch.Parts = batch.Parts[1:]
-		advanced, err := m.confirmPartDelivery(ctx, r, batch, part, receipt)
 		if err != nil || !advanced {
+			if err != nil && claimed && !part.SingleAttempt {
+				// A receipt write failure must not stall ordinary delivery. A
+				// concurrently protected claim survives until recovery.
+				cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+				defer cancel()
+				err = errors.Join(err, m.q.ReleaseOrdinarySend(cleanup, r.ID))
+			}
 			return partBatch{}, err
 		}
 	}

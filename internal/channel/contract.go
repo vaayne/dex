@@ -6,13 +6,20 @@ package channel
 import (
 	"context"
 	"errors"
+	"net"
 	"strings"
 	"unicode"
 )
 
 // ErrPermanent marks a part the platform cannot accept. The sender fails the
-// delivery and does not send any remaining parts. Other errors keep the part for retry.
+// delivery and does not send any remaining parts.
 var ErrPermanent = errors.New("permanent channel delivery failure")
+
+// DialFailed identifies transport failures before any request could be sent.
+func DialFailed(err error) bool {
+	op, ok := errors.AsType[*net.OpError](err)
+	return ok && op.Op == "dial"
+}
 
 // Status is the public runtime state. Reason must contain no credentials.
 type Status struct {
@@ -36,8 +43,8 @@ type Bot interface {
 	// Send delivers one part with a stable delivery ID. The first part uses the
 	// Outbox ID. Later parts append the zero-based index. The receipt identifies
 	// the remote message where the platform provides an ID. ErrPermanent rejects
-	// the delivery; other errors keep this part for retry. Each adapter decides
-	// which Part variants its platform can deliver.
+	// the delivery. With SingleAttempt, only RetryError permits another attempt.
+	// Other errors can indicate an accepted message with a lost response.
 	Send(ctx context.Context, peer, deliveryID string, content Part) (Receipt, error)
 }
 

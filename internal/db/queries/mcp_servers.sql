@@ -1,6 +1,7 @@
 -- name: ListMCPServers :many
 SELECT bot_id, name, config FROM mcp_servers
-WHERE bot_id = '' OR bot_id = ?
+WHERE ((mcp_servers.bot_id = '' OR mcp_servers.bot_id = @key) AND NOT EXISTS (SELECT 1 FROM project_runtimes WHERE runtime_key = @key))
+ OR EXISTS (SELECT 1 FROM runtime_mcp r WHERE r.runtime_key = @key AND r.bot_id = mcp_servers.bot_id AND r.name = mcp_servers.name)
 ORDER BY bot_id, position;
 
 -- name: GetMCPServer :one

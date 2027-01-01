@@ -93,18 +93,33 @@ func ResolveAutomation(ctx context.Context, q *sqlc.Queries, row sqlc.Automation
 	var conv sqlc.Session
 	var workdir ScheduledWorkdir
 
-	bot, err := q.GetBot(ctx, row.BotID)
+	bot, err := q.ActiveProfileByKey(ctx, row.BotID)
 	if err != nil {
+		return conv, workdir, "", err
+	}
+	targetID := row.BotID
+	if _, err := q.ConvertedProject(ctx, row.BotID); err == nil {
+		targetID = "coordinator"
+	} else if !errors.Is(err, sql.ErrNoRows) {
 		return conv, workdir, "", err
 	}
 	runnerID, cwd := row.RunnerID, row.Cwd
 	if row.Session == "session" {
-		conv, err = AutomationTarget(ctx, q, row.BotID, row.ProjectID, row.TargetSessionID)
+		conv, err = AutomationTarget(ctx, q, targetID, row.ProjectID, row.TargetSessionID)
 		if errors.Is(err, ErrAutomationTarget) {
 			return conv, workdir, routineSkipTargetSession, nil
 		}
 		if err != nil {
 			return conv, workdir, "", err
+		}
+		if targetID != row.BotID {
+			binding, err := q.SessionStorage(ctx, conv.ID)
+			if err != nil {
+				return conv, workdir, "", err
+			}
+			if binding.StorageKey != row.BotID {
+				return conv, workdir, routineSkipTargetSession, nil
+			}
 		}
 		runnerID, cwd = conv.RunnerID, conv.Cwd
 	}
@@ -180,6 +195,12 @@ func (s *Service) EnqueueAutomation(ctx context.Context, in AutomationInput) (Au
 // history when the Runner changes or when session mode is "new".
 func bindAutomationSession(ctx context.Context, q *sqlc.Queries, in AutomationInput) (sqlc.Session, error) {
 	var conv sqlc.Session
+	key := in.Expected.BotID
+	if _, err := q.ConvertedProject(ctx, key); err == nil {
+		in.Expected.BotID = "coordinator"
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return conv, err
+	}
 	startNew := true
 	if in.Expected.Session == "reuse" {
 		prev, err := q.GetLatestAutomationSession(ctx, in.Expected.ID)
@@ -218,6 +239,11 @@ func bindAutomationSession(ctx context.Context, q *sqlc.Queries, in AutomationIn
 		if err != nil {
 			return conv, err
 		}
+		if key != in.Expected.BotID {
+			if err := q.BindProjectSession(ctx, sqlc.BindProjectSessionParams{SessionID: conv.ID, StorageKey: key, ProjectID: conv.ProjectID.String}); err != nil {
+				return conv, err
+			}
+		}
 		if conv.RunnerID != in.Expected.RunnerID {
 			n, err := q.SetSessionRunner(ctx, sqlc.SetSessionRunnerParams{RunnerID: in.Expected.RunnerID, ID: conv.ID, BotID: in.Expected.BotID})
 			if err != nil {
@@ -242,7 +268,7 @@ func StoreAutomationInput(ctx context.Context, q *sqlc.Queries, in AutomationInp
 	if err := q.LockOperations(ctx); err != nil {
 		return AutomationInputResult{}, err
 	}
-	if err := db.RequireBotExists(ctx, q, in.Expected.BotID); err != nil {
+	if err := db.RequireExecutionProfile(ctx, q, in.Expected.BotID); err != nil {
 		return AutomationInputResult{}, err
 	}
 	expected := in.Expected

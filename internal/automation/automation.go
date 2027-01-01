@@ -210,7 +210,15 @@ func millis(times []time.Time) []int64 {
 }
 
 func (s *Service) checkTarget(ctx context.Context, botID string, in Input) error {
-	if err := db.RequireBotExists(ctx, s.q, botID); err != nil {
+	target := botID
+	if _, err := s.q.ConvertedProject(ctx, botID); err == nil {
+		target = "coordinator"
+		if in.ProjectID == "" {
+			return ErrInvalid
+		}
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	} else if err := db.RequireBotExists(ctx, s.q, botID); err != nil {
 		return err
 	}
 	if in.ProjectID != "" {
@@ -223,7 +231,16 @@ func (s *Service) checkTarget(ctx context.Context, botID string, in Input) error
 	if in.Session != "session" {
 		return nil
 	}
-	_, err := session.AutomationTarget(ctx, s.q, botID, sql.NullString{String: in.ProjectID, Valid: in.ProjectID != ""}, targetID(in))
+	c, err := session.AutomationTarget(ctx, s.q, target, sql.NullString{String: in.ProjectID, Valid: in.ProjectID != ""}, targetID(in))
+	if err == nil && target != botID {
+		b, e := s.q.SessionStorage(ctx, c.ID)
+		if e != nil {
+			return e
+		}
+		if b.StorageKey != botID {
+			return ErrInvalid
+		}
+	}
 	if errors.Is(err, session.ErrAutomationTarget) {
 		return invalid(err.Error())
 	}
@@ -483,6 +500,11 @@ func (s *Service) view(ctx context.Context, row sqlc.Automation) (Automation, er
 		ProjectID:    row.ProjectID.String, Cwd: row.Cwd, Name: row.Name, Prompt: row.Prompt, TimeZone: row.TimeZone, Session: row.Session, Enabled: row.Enabled == 1, RunnerID: row.RunnerID, TargetSessionID: row.TargetSessionID.Int64,
 		ID: row.ID, BotID: row.BotID, NextRuns: []int64{}, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
 	}
+	if _, err := s.q.ConvertedProject(ctx, row.BotID); err == nil {
+		a.BotID = "coordinator"
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return a, err
+	}
 	if err := json.Unmarshal([]byte(row.Schedule), &a.Schedule); err != nil {
 		return a, fmt.Errorf("automation %s: %w", row.ID, err)
 	}
@@ -663,4 +685,13 @@ func (s *Service) preflight(ctx context.Context, row sqlc.Automation) (session.A
 // BoardSettings reads the model bindings without schedules or run history.
 func (s *Service) BoardSettings(ctx context.Context) ([]sqlc.ListBoardAutomationsRow, error) {
 	return s.q.ListBoardAutomations(ctx)
+}
+
+// OwnerProfile resolves the public route only for Owner HTTP handlers.
+// Tool callers keep the profile and Project of their persisted Session.
+func (s *Service) OwnerProfile(ctx context.Context, bot, id string) (string, error) {
+	if bot != "coordinator" {
+		return bot, nil
+	}
+	return s.q.OwnerAutomationProfile(ctx, sqlc.OwnerAutomationProfileParams{Bot: bot, ID: id})
 }

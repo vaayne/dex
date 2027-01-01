@@ -98,18 +98,31 @@ func (a Actor) canSubmitReview(ctx context.Context, q *sqlc.Queries, t sqlc.Task
 	return a.bound(ctx, q, t)
 }
 
-func isManager(actor Actor, source string, task sqlc.Task) bool {
-	if actor.kind == ActorOwner {
-		return source == db.SourceUser
+func (a Actor) manages(ctx context.Context, q *sqlc.Queries, t sqlc.Task) (bool, error) {
+	if !a.isAssignee(t) || a.child || a.scoped || a.sourceID == "" {
+		return false, nil
 	}
-	if !actor.isMainInput() || !actor.isAssignee(task) {
-		return false
+	if t.AssigneeBotID == "coordinator" && t.ProjectID.Valid {
+		main, err := q.ConvertedTaskMain(ctx, t.ID)
+		if err == nil {
+			return main == a.sessionID && a.projectID == t.ProjectID, nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return false, err
+		}
+	}
+	return a.isMainInput(), nil
+}
+
+func isManager(ctx context.Context, q *sqlc.Queries, actor Actor, source string, task sqlc.Task) (bool, error) {
+	if actor.kind == ActorOwner {
+		return source == db.SourceUser, nil
 	}
 	switch source {
 	case db.SourceUser, db.SourceWake, db.SourceChild:
-		return true
+		return actor.manages(ctx, q, task)
 	default:
-		return false
+		return false, nil
 	}
 }
 
@@ -120,7 +133,9 @@ func isManager(actor Actor, source string, task sqlc.Task) bool {
 //     in_progress Task.
 //   - RoleNone: forbidden.
 func CanAct(ctx context.Context, q *sqlc.Queries, actor Actor, source string, task sqlc.Task) (Role, error) {
-	if isManager(actor, source, task) {
+	if ok, err := isManager(ctx, q, actor, source, task); err != nil {
+		return RoleNone, err
+	} else if ok {
 		return RoleManager, nil
 	}
 	bound, err := actor.bound(ctx, q, task)

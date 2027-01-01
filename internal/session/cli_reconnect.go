@@ -115,7 +115,7 @@ func (s *Service) dispatchCLI(ctx context.Context, request engine.CLIRequest, tu
 		return errCLIDispatchDenied
 	}
 	if source.Source == db.SourceWake && source.SourceKey.String == source.ID {
-		if err := authorizeWake(ctx, q, source, request.Ref); err != nil {
+		if err := authorizeWake(ctx, q, source, turn.ownerRef()); err != nil {
 			return errCLIDispatchDenied
 		}
 	}

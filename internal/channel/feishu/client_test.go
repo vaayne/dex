@@ -104,7 +104,7 @@ func TestUserFeishuUnconfirmedCreateDoesNotSucceed(t *testing.T) {
 
 			// When Dex sends once with a stable UUID.
 			c := newClient(Config{AppID: "cli_fake", AppSecret: "fake", APIURL: server.URL})
-			id, err := c.Send(t.Context(), "owner", "interactive", "{}", "stable-id")
+			id, err := c.Send(t.Context(), "owner", "interactive", "{}", "stable-id", false)
 
 			// Then Dex does not report a platform confirmation or replay the send.
 			if got := creates.Load(); got != 1 || id != "" || err == nil {
@@ -132,7 +132,7 @@ func TestUserFeishuSendPreservesRetryAfter(t *testing.T) {
 	t.Cleanup(server.Close)
 	// When the message exhausts its local retries.
 	c := newClient(Config{AppID: "cli_fake", AppSecret: "fake", APIURL: server.URL})
-	id, err := c.Send(t.Context(), "owner", "interactive", "{}", "stable-id")
+	id, err := c.Send(t.Context(), "owner", "interactive", "{}", "stable-id", false)
 	// Then delivery receives the server delay without a false confirmation.
 	retry, ok := errors.AsType[*channel.RetryError](err)
 	if id != "" || !ok || retry.After != time.Minute || creates.Load() != 3 {

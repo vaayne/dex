@@ -13,6 +13,21 @@ type AccessToken struct {
 	Token string `json:"token"`
 }
 
+type ActiveProfile struct {
+	ID                        string         `json:"id"`
+	Name                      string         `json:"name"`
+	ModelProvider             string         `json:"model_provider"`
+	ModelID                   string         `json:"model_id"`
+	Instructions              string         `json:"instructions"`
+	CreatedAt                 int64          `json:"created_at"`
+	FallbackProvider          string         `json:"fallback_provider"`
+	FallbackModelID           string         `json:"fallback_model_id"`
+	ContextWindow             sql.NullInt64  `json:"context_window"`
+	PrimaryNotificationTarget sql.NullString `json:"primary_notification_target"`
+	ThinkingLevel             string         `json:"thinking_level"`
+	Avatar                    string         `json:"avatar"`
+}
+
 type Automation struct {
 	ID                 string         `json:"id"`
 	BotID              string         `json:"bot_id"`
@@ -217,6 +232,29 @@ type ConversationOwner struct {
 	CreatedAt      int64  `json:"created_at"`
 }
 
+type ConversationProfile struct {
+	ConversationID int64  `json:"conversation_id"`
+	StorageKey     string `json:"storage_key"`
+	ProjectID      string `json:"project_id"`
+}
+
+type ConversionInput struct {
+	SubmissionID string `json:"submission_id"`
+	RequestID    string `json:"request_id"`
+}
+
+type ConversionSend struct {
+	MessageID string `json:"message_id"`
+	SourceID  string `json:"source_id"`
+	Protected int64  `json:"protected"`
+}
+
+type ConvertedTask struct {
+	TaskID     string `json:"task_id"`
+	StorageKey string `json:"storage_key"`
+	ProjectID  string `json:"project_id"`
+}
+
 type Dream struct {
 	ID               string `json:"id"`
 	BotID            string `json:"bot_id"`
@@ -367,6 +405,26 @@ type ExecTask struct {
 	AbortRequested int64  `json:"abort_requested"`
 	Background     int64  `json:"background"`
 	Record         string `json:"record"`
+}
+
+type ExecutionDomain struct {
+	ID        string         `json:"id"`
+	ProjectID sql.NullString `json:"project_id"`
+}
+
+type ExecutionProfile struct {
+	ID                        string         `json:"id"`
+	Name                      string         `json:"name"`
+	ModelProvider             string         `json:"model_provider"`
+	ModelID                   string         `json:"model_id"`
+	Instructions              string         `json:"instructions"`
+	CreatedAt                 int64          `json:"created_at"`
+	FallbackProvider          string         `json:"fallback_provider"`
+	FallbackModelID           string         `json:"fallback_model_id"`
+	ContextWindow             sql.NullInt64  `json:"context_window"`
+	PrimaryNotificationTarget sql.NullString `json:"primary_notification_target"`
+	ThinkingLevel             string         `json:"thinking_level"`
+	Avatar                    string         `json:"avatar"`
 }
 
 type FeishuSetting struct {
@@ -552,6 +610,28 @@ type Project struct {
 	UpdatedAt     int64          `json:"updated_at"`
 }
 
+type ProjectConversion struct {
+	RequestID      string `json:"request_id"`
+	SourceID       string `json:"source_id"`
+	PreviewDigest  string `json:"preview_digest"`
+	CurrentPreview string `json:"current_preview"`
+	ProjectID      string `json:"project_id"`
+	ProjectName    string `json:"project_name"`
+	Phase          string `json:"phase"`
+	CreatedAt      int64  `json:"created_at"`
+}
+
+type ProjectRuntime struct {
+	RuntimeKey string `json:"runtime_key"`
+	StorageKey string `json:"storage_key"`
+	ProjectID  string `json:"project_id"`
+}
+
+type ProjectStorage struct {
+	StorageKey string `json:"storage_key"`
+	ProjectID  string `json:"project_id"`
+}
+
 type Prompt struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
@@ -621,6 +701,37 @@ type RunnerPairing struct {
 	PairingChangedAt int64  `json:"pairing_changed_at"`
 }
 
+type RuntimeMcp struct {
+	RuntimeKey string `json:"runtime_key"`
+	BotID      string `json:"bot_id"`
+	Name       string `json:"name"`
+}
+
+type RuntimePluginGrant struct {
+	RuntimeKey string `json:"runtime_key"`
+	PluginName string `json:"plugin_name"`
+	ToolName   string `json:"tool_name"`
+}
+
+type RuntimePluginTool struct {
+	BotID      string `json:"bot_id"`
+	PluginName string `json:"plugin_name"`
+	ToolName   string `json:"tool_name"`
+}
+
+type RuntimeToolModel struct {
+	RuntimeKey string `json:"runtime_key"`
+	Slot       string `json:"slot"`
+	Revision   string `json:"revision"`
+}
+
+type RuntimeVault struct {
+	RuntimeKey string `json:"runtime_key"`
+	Kind       string `json:"kind"`
+	Owner      string `json:"owner"`
+	Name       string `json:"name"`
+}
+
 type Session struct {
 	ID            int64          `json:"id"`
 	BotID         string         `json:"bot_id"`
@@ -651,6 +762,12 @@ type SessionAction struct {
 type SessionIDWatermark struct {
 	ID     int64 `json:"id"`
 	LastID int64 `json:"last_id"`
+}
+
+type SessionStorage struct {
+	SessionID  int64  `json:"session_id"`
+	StorageKey string `json:"storage_key"`
+	ProjectID  string `json:"project_id"`
 }
 
 type SharedPluginTool struct {

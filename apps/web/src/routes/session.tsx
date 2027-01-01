@@ -266,7 +266,7 @@ function Session({
   const queryClient = useQueryClient();
   const send = useMutation(sendMessageMutation());
   const models = useQuery(listModelsOptions());
-  const files = useDraftAttachments(draftState);
+  const files = useDraftAttachments(draftState, sessionId);
 
   const applyDraft = useEffectEvent((text: string, sharedFiles: File[]) => {
     if (text) setDraft((prior) => (prior ? `${prior}\n\n${text}` : text));

@@ -228,7 +228,7 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 		}
 		return s.ref(ctx, s.q, c)
 	}
-	target, err := s.q.GetBot(ctx, r.BotID)
+	target, err := s.q.GetBot(ctx, parent.BotID)
 	if err != nil {
 		return Ref{}, err
 	}
@@ -239,10 +239,16 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 	}
 	// Same-Bot children inherit Session overrides. Cross-Bot children keep the Project and use the target Bot model.
 	inherited := parent
-	if target.ID != r.BotID {
+	profile := target
+	if target.ID != parent.BotID {
 		inherited = sqlc.Session{}
+	} else {
+		profile, err = executionProfile(ctx, s.q, parent, target)
+		if err != nil {
+			return Ref{}, err
+		}
 	}
-	inheritedOptions := sessionOptions(target, inherited)
+	inheritedOptions := sessionOptions(profile, inherited)
 	settings := Settings{Provider: inheritedOptions.Model.Provider, ModelID: inheritedOptions.Model.ModelID, ThinkingLevel: cmp.Or(a.ThinkingLevel, inheritedOptions.ThinkingLevel)}
 	if a.Provider != "" || a.ModelID != "" {
 		if a.Provider == "" || a.ModelID == "" {
@@ -271,7 +277,7 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 		}
 	}
 	cwd := inherited.Cwd
-	if _, err := s.q.GetBot(ctx, r.BotID); err != nil {
+	if _, err := s.q.GetBot(ctx, parent.BotID); err != nil {
 		return Ref{}, err
 	} else if effectiveRunner(environment) != effectiveRunner(parent.RunnerID) {
 		cwd = ""
@@ -289,7 +295,7 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 			}
 			environment = effectiveRunner(loc.RunnerID)
 		}
-		if cwd, err = s.engine.ResolveWorkdirPath(ctx, target.ID, environment, a.Cwd); err != nil {
+		if cwd, err = s.engine.ResolveWorkdirPath(ctx, profile.ID, environment, a.Cwd); err != nil {
 			return Ref{}, err
 		}
 	}

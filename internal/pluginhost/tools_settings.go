@@ -171,7 +171,7 @@ func replaceScope(ctx context.Context, q *sqlc.Queries, m api.PluginManifest, sc
 			return err
 		}
 	}
-	return nil
+	return q.PruneRuntimePluginGrants(ctx, m.Name)
 }
 
 func (s *Service) SetPluginToolScope(ctx context.Context, req api.SetPluginToolScopeRequestObject) (api.SetPluginToolScopeResponseObject, error) {

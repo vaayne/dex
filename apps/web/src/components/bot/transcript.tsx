@@ -944,7 +944,16 @@ function CopyText({ text, label }: { text: string; label: string }) {
 function Files({ files }: { files: Attachment[] }) {
   const botId = useBotId();
 
-  return <MessageAttachments botId={botId} files={files} className="justify-end" />;
+  const sessionId = useContext(TranscriptSession);
+
+  return (
+    <MessageAttachments
+      sessionId={botId === "coordinator" ? sessionId : undefined}
+      botId={botId}
+      files={files}
+      className="justify-end"
+    />
+  );
 }
 
 const answerPrefix = "Answer to: ";

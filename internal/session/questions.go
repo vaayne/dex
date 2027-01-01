@@ -205,7 +205,7 @@ func (s *Service) askIn(ctx context.Context, q *sqlc.Queries, r engine.TaskConte
 		}
 		text = fmt.Sprintf("[Plan #%d] %s", planID, text)
 	}
-	params := sqlc.CreateQuestionParams{ID: id, BotID: r.BotID, SessionID: conv.ID, SourceSubmissionID: source.ID, ToolOperationKey: r.Key, Text: text, OptionsJson: encoded, CreatedAt: s.now().UnixMilli()}
+	params := sqlc.CreateQuestionParams{ID: id, BotID: conv.BotID, SessionID: conv.ID, SourceSubmissionID: source.ID, ToolOperationKey: r.Key, Text: text, OptionsJson: encoded, CreatedAt: s.now().UnixMilli()}
 	action.store(&params)
 	if err := q.CreateQuestion(ctx, params); err != nil {
 		return QuestionInfo{}, 0, err

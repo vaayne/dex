@@ -300,6 +300,12 @@ Main or select **Manage** to update credentials, pair the owner or scan a
 WeChat code. Several Channels can use the same Main. Projects with the same
 name show their Main Session IDs. Select the previous Main to switch back.
 
+[Converting a Bot](bots.md#convert-a-bot-to-a-project) keeps the Main
+Session ID. Each Channel keeps its ID, binding version, account, pairing
+state and cursor. The primary notification target stays with this Main.
+Switching a Channel to another Main invalidates the previous destination
+and clears references to it, including the primary notification target.
+
 `POST /api/channels` creates a Channel and returns its binding. For example,
 send `{"platform":"telegram","target":{"type":"bot","id":"default"}}`.
 Use `{"type":"project","id":"PROJECT_ID"}` for a Project. Dex creates a

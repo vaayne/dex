@@ -357,7 +357,7 @@ func (q *Queries) GetInstalledPlugin(ctx context.Context, name string) (Plugin, 
 
 const getPluginToolState = `-- name: GetPluginToolState :one
 SELECT p.tools_config
-FROM effective_plugin_tools g JOIN plugins p ON p.name = g.plugin_name
+FROM runtime_plugin_tools g JOIN plugins p ON p.name = g.plugin_name
 WHERE g.bot_id = ?1 AND g.plugin_name = ?2 AND g.tool_name = ?3 AND p.enabled = 1
 `
 
@@ -408,7 +408,7 @@ func (q *Queries) ListBotPluginTools(ctx context.Context, botID string) ([]ListB
 
 const listBotToolPlugins = `-- name: ListBotToolPlugins :many
 SELECT p.name, g.tool_name
-FROM effective_plugin_tools g JOIN plugins p ON p.name = g.plugin_name
+FROM runtime_plugin_tools g JOIN plugins p ON p.name = g.plugin_name
 WHERE g.bot_id = ? AND p.enabled = 1 ORDER BY p.name, g.tool_name
 `
 
@@ -641,6 +641,18 @@ func (q *Queries) ListSharedPluginTools(ctx context.Context, pluginName string) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const pruneRuntimePluginGrants = `-- name: PruneRuntimePluginGrants :exec
+DELETE FROM runtime_plugin_grants WHERE runtime_plugin_grants.plugin_name = ?1 AND NOT EXISTS (
+    SELECT 1 FROM project_runtimes h JOIN effective_plugin_tools t ON t.bot_id = h.storage_key
+    WHERE h.runtime_key = runtime_plugin_grants.runtime_key AND t.plugin_name = runtime_plugin_grants.plugin_name
+      AND t.tool_name = runtime_plugin_grants.tool_name)
+`
+
+func (q *Queries) PruneRuntimePluginGrants(ctx context.Context, pluginName string) error {
+	_, err := q.db.ExecContext(ctx, pruneRuntimePluginGrants, pluginName)
+	return err
 }
 
 const setEventSubscriptionPreferences = `-- name: SetEventSubscriptionPreferences :execrows

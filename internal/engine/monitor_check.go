@@ -27,6 +27,11 @@ func (a *Bots) MonitorCheck(ctx context.Context, ref Ref, cwd, command string, e
 	if ref.ID <= 0 {
 		return "", false, ErrInvalidInput
 	}
+	key, err := a.executionKey(ctx, ref)
+	if err != nil {
+		return "", false, err
+	}
+
 	if err := a.begin(ref.BotID); err != nil {
 		return "", false, err
 	}
@@ -34,7 +39,7 @@ func (a *Bots) MonitorCheck(ctx context.Context, ref Ref, cwd, command string, e
 	if _, err := a.conversation(ctx, ref); err != nil {
 		return "", false, err
 	}
-	envs := a.environments(ref.BotID)
+	envs := a.environments(key)
 	if envs == nil {
 		return "", false, ErrClosed
 	}

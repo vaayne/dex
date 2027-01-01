@@ -9,7 +9,7 @@ import (
 	"github.com/vaayne/dex/harness/durable"
 )
 
-func (a *Bots) modelsFor(botID string, store durable.Storage) durable.Models {
+func (a *Bots) modelsFor(botID, key string, store durable.Storage) durable.Models {
 	return &botModels{
 		Models:  a.Catalog.Models,
 		store:   store,
@@ -18,8 +18,8 @@ func (a *Bots) modelsFor(botID string, store durable.Storage) durable.Models {
 			return a.streamCLI(ctx, botID, model, ticket)
 		},
 		owned: func(ctx context.Context, id durable.ConversationID) bool {
-			owner, err := a.owner(ctx, id)
-			return err == nil && owner == botID
+			owner, err := a.resourceOwner(ctx, id)
+			return err == nil && owner == key
 		},
 		contextWindow: func(ctx context.Context) int {
 			if a.config.ContextWindow == nil {

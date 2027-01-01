@@ -155,6 +155,8 @@ SELECT
 FROM submissions s
 JOIN sessions c ON c.id = s.session_id
 WHERE s.status = 'pending' AND (CAST(@session_id AS INTEGER) = 0 OR s.session_id = @session_id)
+AND NOT EXISTS (SELECT 1 FROM conversion_inputs i JOIN project_conversions j ON j.request_id = i.request_id
+    WHERE i.submission_id = s.id AND j.phase IN ('draining','releasing'))
 ORDER BY CASE WHEN s.source = 'task' AND s.admitted_at IS NULL THEN EXISTS (
     SELECT 1 FROM submissions running
     WHERE running.session_id = s.session_id AND running.status = 'pending' AND running.admitted_at IS NOT NULL
@@ -240,7 +242,7 @@ SELECT
     tk.title AS task_title
 FROM target_sessions ts
 JOIN sessions c ON c.id = ts.id
-JOIN bots a ON a.id = c.bot_id
+JOIN active_profiles a ON a.id = coalesce((SELECT storage_key FROM session_storage b JOIN execution_domains d ON d.id=b.project_id WHERE session_id=c.id AND d.project_id IS c.project_id), c.bot_id)
 LEFT JOIN sessions p ON p.id = c.parent_id
 LEFT JOIN bots pa ON pa.id = p.bot_id
 LEFT JOIN pending b ON b.session_id = c.id
@@ -305,7 +307,7 @@ SELECT
     tk.number AS task_number,
     tk.title AS task_title
 FROM sessions c
-JOIN bots b ON b.id = c.bot_id
+JOIN active_profiles b ON b.id = coalesce((SELECT storage_key FROM session_storage b JOIN execution_domains d ON d.id=b.project_id WHERE session_id=c.id AND d.project_id IS c.project_id), c.bot_id)
 LEFT JOIN submissions s ON s.session_id = c.id
 -- The input that ended last decides the unread result.
 LEFT JOIN submissions e ON e.id = (
@@ -445,13 +447,13 @@ WHERE id = ? AND bot_id = ?;
 SELECT * FROM automations WHERE id = ? AND bot_id = ?;
 
 -- name: ListAllAutomations :many
-SELECT a.* FROM automations a JOIN bots b ON b.id = a.bot_id
+SELECT a.* FROM automations a JOIN active_profiles b ON b.id = a.bot_id
 WHERE (CAST(@bot_filter AS TEXT) = '' OR a.bot_id = @bot_filter)
   AND (CAST(@project_filter AS TEXT) = '' OR (@project_filter = 'none' AND a.project_id IS NULL) OR a.project_id = @project_filter)
 ORDER BY a.created_at, a.id;
 
 -- name: ListDueAutomations :many
-SELECT a.* FROM automations a JOIN bots b ON b.id = a.bot_id
+SELECT a.* FROM automations a JOIN active_profiles b ON b.id = a.bot_id
 WHERE a.enabled = 1 AND a.next_due_at <= ? ORDER BY a.next_due_at;
 
 -- name: SetAutomationNextDue :execrows
@@ -671,7 +673,7 @@ WHERE c.id = ? AND c.bot_id = ?
 SELECT a.id, a.bot_id, a.name, a.enabled, a.session, a.target_session_id,
     b.model_provider, b.model_id, b.fallback_provider, b.fallback_model_id,
     c.id AS target_id, c.model_provider AS target_provider, c.model_id AS target_model
-FROM automations a JOIN bots b ON b.id = a.bot_id
-LEFT JOIN sessions c ON c.id = a.target_session_id AND c.bot_id = a.bot_id AND c.project_id IS a.project_id
+FROM automations a JOIN active_profiles b ON b.id = a.bot_id
+LEFT JOIN sessions c ON c.id = a.target_session_id AND coalesce((SELECT storage_key FROM session_storage WHERE session_id=c.id),c.bot_id) = a.bot_id AND c.project_id IS a.project_id
     AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
 ORDER BY b.created_at, b.id, a.created_at, a.id;
