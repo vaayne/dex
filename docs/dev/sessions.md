@@ -181,19 +181,41 @@ with the [updated summary](../assets/context-phone-summary.png), then open
 
 ### Measure prompt changes
 
-Run the following command from the repository root with the Web client
-and dex-oar built. It uses synthetic conversations and local providers.
+Start with a clean checkout of this branch. Use the repository toolchain
+and include commit `ba5035a8478d4fb2d7d0e1f45ddef0cb2d8fbbb7` in the
+local Git history. From the repository root, build the embedded assets
+and run the same synthetic fixtures twice. On a shared Linux host, prefix
+each install, build and test command with `flock "$HOME/.dex-project-checks.lock"`.
 
 ```sh
-go test ./internal/app -v -count=1 -run 'TestUser(FindsDexGuidance|KeepsMainPrompt|Measures|SeesCLIToolsForEachSessionKind|RunsProjectMainOnCLI|CompactsSession$)'
+mise run install web
+mise run install dexoar
+mise run build web
+mise run build dexoar
+out=$(mktemp -d)
+mise exec -- node .mise/scripts/context-samples.mjs base > "$out/base.json"
+mise exec -- node .mise/scripts/context-samples.mjs candidate > "$out/candidate.json"
+mise exec -- node .mise/scripts/context-samples.mjs compare "$out/base.json" "$out/candidate.json" > "$out/samples.csv"
 ```
 
-Compare the same fixture and request number across builds. The native
-fixture measures system text after JSON decoding, the serialized tool array
-and the entire HTTP request body. Add only the last measure across requests.
-It includes replayed history and tool results. The CLI fixture measures the
-Dex setup and the definitions the bridge lists. The external CLI controls
-its own model requests. Neither fixture measures billing or model decisions.
+The base run restores the seven prompt sources from the pinned commit
+with a Go build overlay. The candidate runs the working tree directly.
+Both runs use the same tests with the test cache disabled. The base must
+reproduce the old delegation preference and fail the new assertions.
+The candidate must pass. The JSON files contain source digests and sizes.
+The comparison checks the source changes, fixture coverage and the measured
+guide size before it emits paired CSV rows.
+
+Each row identifies a provider path, fixture, request number and field.
+A missing section counts as zero. A count has no byte or token value.
+Token estimates round each UTF-8 byte length up to the next group of four.
+They are separate from the inspector estimates. The native `wire` field
+measures the entire HTTP body. Sum only this field across requests to include
+history and replayed results once per transmission. The `system` field
+measures decoded text with tags. Section sizes exclude the tags. The
+`schema` field measures the serialized tool array. CLI measurements cover
+Dex setup and the definitions listed by the bridge. External requests and
+billing remain unknown. Temporary directory lengths can vary between runs.
 
 For example, the deferred tool test reads a repository skill, searches
 for a Gmail tool, calls it and continues on the next turn. The first two

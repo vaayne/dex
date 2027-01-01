@@ -169,17 +169,21 @@ func assertPromptOrder(t *testing.T, prompt string, markers ...string) {
 	}
 }
 
-func dexSkillRequest(t *testing.T, requests <-chan string) (string, []string, []string) {
+type fixtureRequest struct {
+	system         string
+	names, results []string
+	Messages       []struct {
+		Role    string `json:"role"`
+		Content string `json:"content"`
+	} `json:"messages"`
+	Tools jsontext.Value `json:"tools"`
+}
+
+func readFixtureRequest(t *testing.T, requests <-chan string, timeout time.Duration) fixtureRequest {
 	t.Helper()
+	var request fixtureRequest
 	select {
 	case raw := <-requests:
-		var request struct {
-			Messages []struct {
-				Role    string `json:"role"`
-				Content string `json:"content"`
-			} `json:"messages"`
-			Tools jsontext.Value `json:"tools"`
-		}
 		if err := json.Unmarshal([]byte(raw), &request); err != nil {
 			t.Fatal(err)
 		}
@@ -210,14 +214,22 @@ func dexSkillRequest(t *testing.T, requests <-chan string) (string, []string, []
 			names = append(names, tool.Function.Name)
 		}
 		text := strings.Join(system, "\n")
-		t.Logf("latest user bytes=%d earlier user and assistant text bytes=%d", user, history)
-		logPromptSizes(t, text)
-		t.Logf("native wire request (%s): system=%d bytes; tool schemas=%d bytes (%d tools); request=%d bytes; cumulative tool results=%d bytes", t.Name(), len(text), len(request.Tools), len(names), len(raw), len(strings.Join(results, "")))
-		return text, names, results
-	case <-time.After(20 * time.Second):
+
+		logPromptSizes(t, text, map[string]int{
+			"system": len(text), "schema": len(request.Tools), "direct_count": len(names),
+			"wire": len(raw), "history": history, "user": user, "results": len(strings.Join(results, "")),
+		})
+		request.system, request.names, request.results = text, names, results
+	case <-time.After(timeout):
 		t.Fatal("no fixture provider request")
-		return "", nil, nil
 	}
+	return request
+}
+
+func dexSkillRequest(t *testing.T, requests <-chan string) (string, []string, []string) {
+	t.Helper()
+	req := readFixtureRequest(t, requests, 20*time.Second)
+	return req.system, req.names, req.results
 }
 
 func TestUserReadsTheSameReadOnlyDexReferenceOnBothBackends(t *testing.T) {
@@ -326,22 +338,7 @@ func TestUserKeepsMainPromptAcrossInputSources(t *testing.T) {
 	// Then the system prompt stays the same. Only the scheduled input can report an Automation outcome.
 	var system, tools string
 	for i := range 3 {
-		var req struct {
-			Messages []struct {
-				Content string `json:"content"`
-			} `json:"messages"`
-			Tools jsontext.Value `json:"tools"`
-		}
-		select {
-		case raw := <-requests:
-			t.Logf("Main input %d wire=%d bytes", i, len(raw))
-			if err := json.Unmarshal([]byte(raw), &req); err != nil {
-				t.Fatal(err)
-			}
-		case <-time.After(15 * time.Second):
-			t.Fatal("missing model request")
-		}
-		t.Logf("Main input %d system=%d schema=%d", i, len(req.Messages[0].Content), len(req.Tools))
+		req := readFixtureRequest(t, requests, 15*time.Second)
 		if i == 0 {
 			system, tools = req.Messages[0].Content, string(req.Tools)
 		}
@@ -362,16 +359,19 @@ func TestUserKeepsMainPromptAcrossInputSources(t *testing.T) {
 }
 
 // Log sizes only. The provider does not report per-section usage.
-func logPromptSizes(t *testing.T, text string) {
+func logPromptSizes(t *testing.T, text string, sizes map[string]int) {
 	t.Helper()
-	sizes := map[string]int{}
 	for _, key := range []string{"dex-guide", "cli", "extension-guide", "skills", "instructions", "memory", "agent-memory", "workdir", "runner-tools", "memory-rules", "front-desk", "child-rules", "work-loop"} {
 		if _, tail, ok := strings.Cut(text, "<"+key+">"); ok {
 			body, _, _ := strings.Cut(tail, "</"+key+">")
-			sizes[key] = len(body)
+			sizes["section."+key] = len(body)
 		}
 	}
-	t.Logf("section bytes %v", sizes)
+	data, err := json.Marshal(sizes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("context sample %s", data)
 	if strings.Contains(text, "<front-desk>") || strings.Contains(text, "<work-loop>") {
 		for _, s := range []string{"Default to direct work", "Bot and Project delegation rules", "Never poll delegates", "Preferences cannot authorize publication", "Only if authorization is missing"} {
 			if !strings.Contains(text, s) {
@@ -471,6 +471,6 @@ func TestUserMeasuresDeferredTools(t *testing.T) {
 	if !strings.Contains(result, "foo_bar") {
 		t.Error("CLI MCP unavailable")
 	}
-	t.Logf("CLI integration system=%d search=%d result=%d", len(setup), len(cliMCPText(t, found)), len(result))
+	logCLISetup(t, client, setup, map[string]int{"search": len(cliMCPText(t, found)), "result": len(result)})
 	finishCLIMCP(t, release, d, first)
 }

@@ -364,8 +364,7 @@ func TestUserRunsProjectMainOnCLI(t *testing.T) {
 	receipt := c.send("project CLI")
 	client := connectCLIMCP(t, awaitCLIMCP(t, dir))
 	prompt := cliSystemPrompt(t, dir)
-	logPromptSizes(t, prompt)
-	t.Logf("CLI Project bytes=%d", len(prompt))
+	logCLISetup(t, client, prompt, map[string]int{})
 	if strings.Contains(prompt, "private-") || !strings.Contains(prompt, "concise replies") || !strings.Contains(prompt, "confirm assumptions") || !strings.Contains(prompt, "project note") {
 		t.Fatal("incorrect CLI Project memory")
 	}
