@@ -150,7 +150,7 @@ func (s splitStore) control(ctx context.Context, c *sql.DB) error {
 	}
 	if err := requireSQL(ctx, c, `not exists(select 1 from submissions u left join sessions c on c.id=u.result_child_id
  where u.native_answer_id>0 and (c.id is null or (c.bot_id=? and not exists(
- select 1 from old.exec_entries e where e.id=u.native_answer_id and e.conversation_id=c.execution_id and e.record->>'kind'='pi.assistant'))))`, s.bot); err != nil {
+ select 1 from old.exec_entries e where e.id=u.native_answer_id and e.conversation_id=c.execution_id and e.record->>'kind' in ('pi.assistant','pi.tool-result')))))`, s.bot); err != nil {
 		return err
 	}
 	// Stage unique columns outside the positive range to avoid update-order collisions.

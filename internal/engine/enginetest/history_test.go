@@ -321,3 +321,150 @@ func splitDigests(t *testing.T, dir string) [3][32]byte {
 	}
 	return result
 }
+
+func TestUserUpgradesToolResultAnswerAndCleansFailedBackup(t *testing.T) {
+	t.Parallel()
+	// Given two split Bots where Bot b completes an input with a terminating tool-result entry
+	// referenced by both exec_submissions.answer and control.sqlite submissions.native_answer_id.
+	root := t.TempDir()
+	control, err := sql.Open("sqlite", filepath.Join(root, "control.sqlite")+"?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer control.Close()
+	if err = db.PrepareSplitControl(t.Context(), control); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = control.ExecContext(t.Context(), `
+ insert into bots(id,name,model_provider,model_id,created_at) values('a','A','faux','echo',1),('b','B','faux','echo',1);
+ insert into sessions(id,bot_id,channel_key,execution_id,created_at) values(1,'a','main',2,1),(2,'b','child',2,1);
+ update sessions set parent_id=1 where id=2;
+ insert into submissions(id,session_id,content,attachments,source_key,origin,source,status,created_at,result_child_id,native_answer_id,channel_context,channel_revoked)
+ values('child-turn-result',1,'reported','null','child-turn-result','','child','pending',1,2,4,'{}',0);`); err != nil {
+		t.Fatal(err)
+	}
+	if err = control.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, bot := range []string{"a", "b"} {
+		c := LegacyState(t, filepath.Join(root, "agents", bot, "state.sqlite"), "", "../../../harness/durable/storage/sqlite")
+		q := `
+ update durable_metadata set next_id=6,next_seq=4;
+ insert into record_ids values(2,'conversation'),(3,'entry'),(4,'entry'),(5,'submission');
+ insert into conversations values(2,null,null,'{"id":2}');
+ insert into entries values
+ (3,2,null,1,'{"id":3,"conversationId":2,"kind":"dex.user","data":{"requestId":"turn-1"},"model":[{"role":"user","content":"report","timestamp":1}]}'),
+ (4,2,null,2,'{"id":4,"conversationId":2,"kind":"pi.assistant","model":[{"role":"assistant","content":[{"type":"text","text":"done"}],"stopReason":"stop","timestamp":2}]}');
+ insert into submissions values(5,2,'turn-1','done','{"id":5,"conversationId":2,"requestId":"turn-1","type":"input","status":"done","entry":3,"answer":4}');`
+		if bot == "b" {
+			q = `
+ update durable_metadata set next_id=6,next_seq=4;
+ insert into record_ids values(2,'conversation'),(3,'entry'),(4,'entry'),(5,'submission');
+ insert into conversations values(2,null,null,'{"id":2}');
+ insert into entries values
+ (3,2,null,1,'{"id":3,"conversationId":2,"kind":"dex.user","data":{"requestId":"turn-1"},"model":[{"role":"user","content":"report","timestamp":1}]}'),
+ (4,2,null,2,'{"id":4,"conversationId":2,"kind":"pi.tool-result","model":[{"role":"toolResult","toolCallId":"call-1","toolName":"session_report","content":[{"type":"text","text":"Reported to parent"}],"isError":false,"timestamp":2}]}');
+ insert into submissions values(5,2,'turn-1','done','{"id":5,"conversationId":2,"requestId":"turn-1","type":"input","status":"done","entry":3,"answer":4}');`
+		}
+		if _, err = c.ExecContext(t.Context(), q); err != nil {
+			t.Fatal(err)
+		}
+		if err = c.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Run("tool-result-answer", func(t *testing.T) {
+		t.Parallel()
+		// When storage upgrade imports both Bots.
+		dir := splitHistoryCopy(t, root, "")
+		if err := upgrade.Storage(t.Context(), dir); err != nil {
+			t.Fatalf("expected tool-result answer to upgrade cleanly: %v", err)
+		}
+		// Then both exec_submissions.answer and submissions.native_answer_id shift to the same pi.tool-result entry,
+		// and one execution-backup-* directory is preserved.
+		backups, err := filepath.Glob(filepath.Join(dir, "execution-backup-*"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(backups) != 1 {
+			t.Fatalf("expected 1 backup directory after successful upgrade, got %v", backups)
+		}
+		c, err := sql.Open("sqlite", filepath.Join(dir, "control.sqlite"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		var subAnswer, nativeAnswer int64
+		var entryKind string
+		if err := c.QueryRowContext(t.Context(), `
+ select cast(es.record->>'answer' as integer), u.native_answer_id, e.record->>'kind'
+ from submissions u
+ join sessions s on s.id=u.result_child_id
+ join exec_submissions es on es.conversation_id=s.execution_id and es.request_id='turn-1'
+ join exec_entries e on e.id=u.native_answer_id and e.conversation_id=s.execution_id
+ where u.id='child-turn-result'`).Scan(&subAnswer, &nativeAnswer, &entryKind); err != nil {
+			t.Fatal(err)
+		}
+		if subAnswer <= 4 || subAnswer != nativeAnswer || entryKind != "pi.tool-result" {
+			t.Fatalf("got subAnswer=%d nativeAnswer=%d kind=%q; want shifted equal IDs > 4 with kind=pi.tool-result", subAnswer, nativeAnswer, entryKind)
+		}
+	})
+
+	t.Run("reject-invalid-answer-and-cleanup", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name, botMutation, controlMutation string
+		}{
+			{
+				name:        "answer-user-entry",
+				botMutation: `update submissions set record=json_set(record,'$.answer',3) where id=5`,
+			},
+			{
+				name:        "answer-missing-entry",
+				botMutation: `update submissions set record=json_set(record,'$.answer',999) where id=5`,
+			},
+			{
+				name:            "native-answer-user-entry",
+				controlMutation: `update submissions set native_answer_id=3 where id='child-turn-result'`,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				dir := splitHistoryCopy(t, root, tc.botMutation)
+				if tc.controlMutation != "" {
+					c, err := sql.Open("sqlite", filepath.Join(dir, "control.sqlite"))
+					if err != nil {
+						t.Fatal(err)
+					}
+					if _, err = c.ExecContext(t.Context(), tc.controlMutation); err != nil {
+						t.Fatal(err)
+					}
+					if err = c.Close(); err != nil {
+						t.Fatal(err)
+					}
+				}
+				before := splitDigests(t, dir)
+				// When startup validates the invalid reference.
+				err := upgrade.Storage(t.Context(), dir)
+				// Then upgrade fails, originals stay byte-identical, and no temp backup or marker remains.
+				if err == nil {
+					t.Fatal("accepted invalid answer reference")
+				}
+				if splitDigests(t, dir) != before {
+					t.Fatal("modified original database")
+				}
+				backups, globErr := filepath.Glob(filepath.Join(dir, "execution-backup-*"))
+				if globErr != nil {
+					t.Fatal(globErr)
+				}
+				if len(backups) != 0 {
+					t.Fatalf("expected failed upgrade to clean up backup directories, left %v", backups)
+				}
+				if _, statErr := os.Lstat(filepath.Join(dir, ".execution-upgrade")); !os.IsNotExist(statErr) {
+					t.Fatalf("expected no .execution-upgrade marker, got err=%v", statErr)
+				}
+			})
+		}
+	})
+}

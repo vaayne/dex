@@ -217,17 +217,28 @@ func Storage(ctx context.Context, root string) error {
 	if err != nil {
 		return err
 	}
+	cleanup := func(cause error) error {
+		removePending := os.Remove(pending)
+		if errors.Is(removePending, os.ErrNotExist) {
+			removePending = nil
+		}
+		var removeBackup error
+		if removePending == nil {
+			removeBackup = os.RemoveAll(backup)
+		}
+		return errors.Join(cause, removePending, removeBackup, syncPath(root))
+	}
 	if err = prepareUpgrade(ctx, root, backup, bots, state.unified); err != nil {
-		return fmt.Errorf("prepare %s: %w", backup, err)
+		return cleanup(fmt.Errorf("prepare %s: %w", backup, err))
 	}
 	if err = os.Symlink(filepath.Base(backup), pending); err != nil {
-		return err
+		return cleanup(err)
 	}
 	if err = syncPath(root); err != nil {
-		return err
+		return cleanup(err)
 	}
 	if err = os.Rename(filepath.Join(backup, "candidate"), control); err != nil {
-		return err
+		return cleanup(err)
 	}
 	if err = syncPath(root); err != nil {
 		return err
