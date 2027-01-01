@@ -161,7 +161,7 @@ func DecisionContext(ctx context.Context, q *sqlc.Queries, t sqlc.Task) (string,
 		Revision                                       int64
 		Blockers                                       []Blocker
 	}{title, FormatKey(t.Number), t.ID, goal, t.AcceptanceCriteria,
-		"Delivery Session. Use task_read for Task details and task_post for progress notes. Verify the outcome, then call task_update with status in_review and concrete evidence in result. The Owner or Project Main can accept the result. Without a Project, the Owner or assignee Bot Main can accept it. If questions are available and permitted, use ask_user for missing prerequisites or Owner decisions. No implied authorization for external effects.",
+		"Delivery Session. Use task_read for Task details and task_post for progress notes. Verify the outcome, then call task_update with status in_review and concrete evidence in result. The Owner or Task Owner Main can accept the result. If questions are available and permitted, use ask_user for missing prerequisites or Owner decisions. No implied authorization for external effects.",
 		t.AcceptanceResult, t.Revision, blockers[:min(len(blockers), 16)]}
 	for _, text := range []*string{&brief.Goal, &brief.Criteria, &brief.Result} {
 		r := []rune(*text)
@@ -184,6 +184,9 @@ func (l *Ledger) fenceDelivery(ctx context.Context, t sqlc.Task, now int64) (sql
 		return updated, err
 	}
 	if _, err := q.StopSupersededTaskInputs(ctx, sqlc.StopSupersededTaskInputsParams{TaskID: updated.ID, Now: sql.NullInt64{Int64: now, Valid: true}}); err != nil {
+		return updated, err
+	}
+	if err := q.StopQueuedTaskAttention(ctx, sqlc.StopQueuedTaskAttentionParams{Prefix: AttentionWakePrefix(t.ID, t.Generation), Now: nullableTime(now)}); err != nil {
 		return updated, err
 	}
 	return updated, l.retireSessions(ctx, ids, now)

@@ -24,7 +24,6 @@ type Actor struct {
 	kind      string
 	botID     string
 	child     bool
-	main      bool
 	sessionID int64
 	sourceID  string
 	runInputs []string
@@ -41,7 +40,7 @@ var (
 func Bot(botID string) Actor { return Actor{kind: ActorBot, botID: botID} }
 
 // BotForInput preserves the exact source for transaction-local authorization.
-// Main manages the Bot's Tasks. A Session in an active Task delivery
+// Main manages Tasks it owns. A Session in an active Task delivery
 // (in_progress or in_review) stays scoped to that delivery.
 func BotForInput(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, src sqlc.Submission, runInputs ...string) (Actor, error) {
 	inputs := runInputs
@@ -56,7 +55,6 @@ func BotForInput(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, src sq
 		sourceID:  src.ID,
 		runInputs: inputs,
 		child:     conv.ParentID.Valid,
-		main:      conv.ChannelKey == "main",
 		scoped:    scoped,
 	}, err
 }
@@ -86,29 +84,12 @@ func (a Actor) canWriteTask(source string) bool {
 	return a.kind == ActorOwner && source == db.SourceUser || a.isBot() && a.sourceID != ""
 }
 
-func (a Actor) isMainInput() bool {
-	return a.isBot() && a.main && !a.child && !a.scoped && a.sourceID != ""
-}
-
 // canSubmitReview requires the current input of the responsible delivery Session.
 func (a Actor) canSubmitReview(ctx context.Context, q *sqlc.Queries, t sqlc.Task) (bool, error) {
 	if !a.isAssignee(t) || !t.ResponsibleSessionID.Valid || a.sessionID != t.ResponsibleSessionID.Int64 {
 		return false, nil
 	}
 	return a.bound(ctx, q, t)
-}
-
-func (a Actor) manages(ctx context.Context, q *sqlc.Queries, t sqlc.Task) (bool, error) {
-	if a.child || a.scoped || a.sourceID == "" {
-		return false, nil
-	}
-	if t.ProjectID.Valid {
-		if !a.isBot() || a.botID != "coordinator" || a.projectID != t.ProjectID {
-			return false, nil
-		}
-		return q.ValidProjectMain(ctx, sqlc.ValidProjectMainParams{SessionID: a.sessionID, ProjectID: t.ProjectID})
-	}
-	return a.isAssignee(t) && a.isMainInput(), nil
 }
 
 func isManager(ctx context.Context, q *sqlc.Queries, actor Actor, source string, task sqlc.Task) (bool, error) {
@@ -125,7 +106,7 @@ func isManager(ctx context.Context, q *sqlc.Queries, actor Actor, source string,
 
 // CanAct identifies the roles used to steer delivery, answer Task questions,
 // link plugin objects, and manage delivery Session settings.
-//   - RoleManager: Owner HTTP, the Project Main for project Tasks, or the Assignee Main for other Tasks.
+//   - RoleManager: Owner HTTP, the Task Owner Main.
 //   - RoleDelivery: responsible Session bound to the current generation of an
 //     in_progress Task.
 //   - RoleNone: forbidden.
@@ -140,4 +121,31 @@ func CanAct(ctx context.Context, q *sqlc.Queries, actor Actor, source string, ta
 		return RoleNone, err
 	}
 	return RoleDelivery, nil
+}
+
+// OwnerBotID identifies the Bot running the Task Owner Main. Old Tasks
+// retain their last effective owner until UpdateTaskRoles pins it.
+func OwnerBotID(t sqlc.Task) string {
+	if t.ProjectID.Valid {
+		return "coordinator"
+	}
+	if t.OwnerBotID.Valid {
+		return t.OwnerBotID.String
+	}
+	return t.AssigneeBotID
+}
+
+func ownerMain(ctx context.Context, q *sqlc.Queries, t sqlc.Task) (int64, error) {
+	return q.TaskOwnerMain(ctx, sqlc.TaskOwnerMainParams{BotID: OwnerBotID(t), ProjectID: t.ProjectID})
+}
+
+func (a Actor) manages(ctx context.Context, q *sqlc.Queries, t sqlc.Task) (bool, error) {
+	if !a.isBot() || a.child || a.scoped || a.sourceID == "" || a.projectID != t.ProjectID || a.botID != OwnerBotID(t) {
+		return false, nil
+	}
+	id, err := ownerMain(ctx, q, t)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return id == a.sessionID, err
 }

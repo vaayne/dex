@@ -759,7 +759,7 @@ effects and withdrawn inputs before notifying the user when permitted. A report
 for an Automation parent stays with that parent. A Task wake does not authorize
 creating or reopening a Task. The current delivery brief tells the responsible
 Session to submit verified work with evidence in `in_review`. Only the Project Main (or the
-Assignee Bot's Main for a Task without a Project) can accept work with `task_update`. See the
+initial Executor’s Main for a Task without a Project) can accept work with `task_update`. See the
 [Task access rules](tasks.md#session-admission-and-access).
 The guidance does not grant access and is not included in OAR handoff history.
 

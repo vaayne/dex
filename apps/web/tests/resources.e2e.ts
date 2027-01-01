@@ -212,12 +212,14 @@ test("Board and Project show the same Task owner for duplicate titles", async ({
   const [{ data: assigned }, { data: other }] = await Promise.all([create(project.id), create()]);
 
   const heading = browser.locator("header");
-  const assignee = screen.getByRole("button", "Assignee Bot", { exact: true });
+  const assignee = screen.getByRole("button", "Executor Bot", { exact: true });
 
   async function inspect(key: string, label: string) {
     await browser.locator(`a[data-board-row][href="/board/${key}"]`).tap();
     await expect(heading.getByText(label, { exact: true })).toBeVisible();
     await expect(assignee).toContainText(bot.name);
+    const owner = key === assigned.key ? "Project Main" : `${bot.name} Main`;
+    await expect(screen.getByText(owner, { exact: true })).toBeVisible();
     await app.screenshot(key);
   }
 

@@ -140,6 +140,7 @@ func taskSummary(row tasksvc.Summary) api.TaskSummary {
 		ProjectId: optional(t.ProjectID.String),
 		Id:        t.ID, Key: tasksvc.FormatKey(t.Number), Number: t.Number, Title: t.Title, Status: api.TaskStatus(t.Status),
 		AssigneeBotId: t.AssigneeBotID,
+		OwnerBotId:    tasksvc.OwnerBotID(t),
 		Revision:      t.Revision, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
 		Blockers: new(taskBlockers(row.Blockers)), Blocked: len(row.Blockers) > 0, BlockerCount: int64(len(row.Blockers)),
 	}

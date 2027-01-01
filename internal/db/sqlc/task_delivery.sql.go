@@ -11,7 +11,7 @@ import (
 )
 
 const activeTaskInput = `-- name: ActiveTaskInput :one
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.project_id FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.project_id, t.owner_bot_id FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
 JOIN submissions s ON s.id = i.submission_id
 WHERE s.id = ?1 AND s.session_id = ?2 AND s.status = 'pending' AND s.stop_requested = 0
     AND (t.status = 'in_progress' OR (t.status = 'in_review' AND s.session_sender_id IS NOT NULL))
@@ -46,6 +46,7 @@ func (q *Queries) ActiveTaskInput(ctx context.Context, arg ActiveTaskInputParams
 		&i.AttentionReason,
 		&i.AcceptanceResult,
 		&i.ProjectID,
+		&i.OwnerBotID,
 	)
 	return i, err
 }
@@ -93,7 +94,7 @@ func (q *Queries) BindTaskInput(ctx context.Context, arg BindTaskInputParams) (i
 
 const clearTaskAcceptance = `-- name: ClearTaskAcceptance :one
 UPDATE tasks SET acceptance_result = ''
-WHERE id = ?1 AND generation = ?2 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, project_id
+WHERE id = ?1 AND generation = ?2 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, project_id, owner_bot_id
 `
 
 type ClearTaskAcceptanceParams struct {
@@ -124,6 +125,7 @@ func (q *Queries) ClearTaskAcceptance(ctx context.Context, arg ClearTaskAcceptan
 		&i.AttentionReason,
 		&i.AcceptanceResult,
 		&i.ProjectID,
+		&i.OwnerBotID,
 	)
 	return i, err
 }
@@ -181,7 +183,7 @@ func (q *Queries) CountTaskWork(ctx context.Context, arg CountTaskWorkParams) (C
 const fenceTaskScope = `-- name: FenceTaskScope :one
 UPDATE tasks SET generation = generation + 1, responsible_session_id = NULL,
     next_check_at = NULL, attention_reason = '', acceptance_result = ''
-WHERE id = ?1 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, project_id
+WHERE id = ?1 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, project_id, owner_bot_id
 `
 
 func (q *Queries) FenceTaskScope(ctx context.Context, id string) (Task, error) {
@@ -207,6 +209,7 @@ func (q *Queries) FenceTaskScope(ctx context.Context, id string) (Task, error) {
 		&i.AttentionReason,
 		&i.AcceptanceResult,
 		&i.ProjectID,
+		&i.OwnerBotID,
 	)
 	return i, err
 }
@@ -229,7 +232,7 @@ func (q *Queries) HasTaskDeliveryHistory(ctx context.Context, sessionID int64) (
 }
 
 const listDueTasks = `-- name: ListDueTasks :many
-SELECT id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, project_id FROM tasks WHERE next_check_at <= ?1 AND status = 'in_progress'
+SELECT id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, project_id, owner_bot_id FROM tasks WHERE next_check_at <= ?1 AND status = 'in_progress'
 ORDER BY next_check_at, id LIMIT 100
 `
 
@@ -262,6 +265,7 @@ func (q *Queries) ListDueTasks(ctx context.Context, at sql.NullInt64) ([]Task, e
 			&i.AttentionReason,
 			&i.AcceptanceResult,
 			&i.ProjectID,
+			&i.OwnerBotID,
 		); err != nil {
 			return nil, err
 		}
@@ -406,7 +410,7 @@ WITH RECURSIVE line(id, parent_id) AS (
     JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
     WHERE s.session_sender_id IS NOT NULL AND t.responsible_session_id IS NOT NULL
 )
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.project_id FROM scope JOIN tasks t ON t.id = scope.task_id
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.project_id, t.owner_bot_id FROM scope JOIN tasks t ON t.id = scope.task_id
 ORDER BY scope.priority LIMIT 1
 `
 
@@ -435,6 +439,7 @@ func (q *Queries) SessionDeliveryTask(ctx context.Context, sessionID int64) (Tas
 		&i.AttentionReason,
 		&i.AcceptanceResult,
 		&i.ProjectID,
+		&i.OwnerBotID,
 	)
 	return i, err
 }
@@ -442,7 +447,7 @@ func (q *Queries) SessionDeliveryTask(ctx context.Context, sessionID int64) (Tas
 const setTaskAcceptance = `-- name: SetTaskAcceptance :one
 UPDATE tasks SET acceptance_result = ?1,
     last_milestone_at = max(last_milestone_at, CAST(?2 AS INTEGER)), next_check_at = NULL, attention_reason = ''
-WHERE id = ?3 AND generation = ?4 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, project_id
+WHERE id = ?3 AND generation = ?4 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, project_id, owner_bot_id
 `
 
 type SetTaskAcceptanceParams struct {
@@ -480,6 +485,7 @@ func (q *Queries) SetTaskAcceptance(ctx context.Context, arg SetTaskAcceptancePa
 		&i.AttentionReason,
 		&i.AcceptanceResult,
 		&i.ProjectID,
+		&i.OwnerBotID,
 	)
 	return i, err
 }
@@ -487,7 +493,7 @@ func (q *Queries) SetTaskAcceptance(ctx context.Context, arg SetTaskAcceptancePa
 const setTaskBrief = `-- name: SetTaskBrief :one
 UPDATE tasks SET acceptance_criteria = ?1,
     last_milestone_at = ?2
-WHERE id = ?3 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, project_id
+WHERE id = ?3 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, project_id, owner_bot_id
 `
 
 type SetTaskBriefParams struct {
@@ -519,6 +525,7 @@ func (q *Queries) SetTaskBrief(ctx context.Context, arg SetTaskBriefParams) (Tas
 		&i.AttentionReason,
 		&i.AcceptanceResult,
 		&i.ProjectID,
+		&i.OwnerBotID,
 	)
 	return i, err
 }
@@ -549,7 +556,7 @@ const setTaskResponsibility = `-- name: SetTaskResponsibility :one
 UPDATE tasks SET responsible_session_id = ?1, attention_reason = '',
     last_milestone_at = ?2, next_check_at = ?3
 WHERE id = ?4 AND responsible_session_id IS NULL AND status = 'in_progress'
-RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, project_id
+RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, project_id, owner_bot_id
 `
 
 type SetTaskResponsibilityParams struct {
@@ -587,6 +594,7 @@ func (q *Queries) SetTaskResponsibility(ctx context.Context, arg SetTaskResponsi
 		&i.AttentionReason,
 		&i.AcceptanceResult,
 		&i.ProjectID,
+		&i.OwnerBotID,
 	)
 	return i, err
 }
@@ -670,7 +678,7 @@ func (q *Queries) TaskDeliverySession(ctx context.Context, arg TaskDeliverySessi
 }
 
 const taskForScopedReceipt = `-- name: TaskForScopedReceipt :one
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.project_id FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.project_id, t.owner_bot_id FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
 WHERE i.submission_id = ?1 AND t.status = 'in_progress'
 `
 
@@ -697,6 +705,7 @@ func (q *Queries) TaskForScopedReceipt(ctx context.Context, id string) (Task, er
 		&i.AttentionReason,
 		&i.AcceptanceResult,
 		&i.ProjectID,
+		&i.OwnerBotID,
 	)
 	return i, err
 }
@@ -727,7 +736,7 @@ const touchTaskMilestone = `-- name: TouchTaskMilestone :one
 UPDATE tasks SET last_milestone_at = max(last_milestone_at, CAST(?1 AS INTEGER)),
     attention_reason = CASE WHEN attention_reason = 'legacy_scope_unknown' THEN attention_reason ELSE '' END,
     next_check_at = CASE WHEN status = 'in_progress' THEN CAST(?2 AS INTEGER) ELSE next_check_at END
-WHERE tasks.id = ?3 AND tasks.generation = ?4 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, project_id
+WHERE tasks.id = ?3 AND tasks.generation = ?4 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, project_id, owner_bot_id
 `
 
 type TouchTaskMilestoneParams struct {
@@ -765,6 +774,7 @@ func (q *Queries) TouchTaskMilestone(ctx context.Context, arg TouchTaskMilestone
 		&i.AttentionReason,
 		&i.AcceptanceResult,
 		&i.ProjectID,
+		&i.OwnerBotID,
 	)
 	return i, err
 }

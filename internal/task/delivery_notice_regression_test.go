@@ -77,6 +77,10 @@ func TestUserSubmitForReviewWakesMainWithoutAutomaticOwnerOutbox(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := svc.UpdateTask(ctx, tasksvc.FormatKey(task.Number), tasksvc.UpdateParams{AssigneeBotID: new("other")}); err != nil {
+		t.Fatal(err)
+	}
+	task = storedTask(t, q, task.ID)
 	// An ordinary Event subscription does not hold delivery open.
 	input, err := q.GetUnadmittedTaskWake(ctx, task.ResponsibleSessionID.Int64)
 	if err != nil {
@@ -101,6 +105,12 @@ func TestUserSubmitForReviewWakesMainWithoutAutomaticOwnerOutbox(t *testing.T) {
 	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM submissions WHERE session_id = 1 AND source = 'wake' AND id LIKE ?`,
 		tasksvc.AttentionWakePrefix(task.ID, task.Generation)+"review:%").Scan(&wakes); err != nil || wakes != 1 {
 		t.Fatalf("Main review wakes = %d, %v; want 1", wakes, err)
+	}
+	if _, err := svc.UpdateTask(ctx, tasksvc.FormatKey(task.Number), tasksvc.UpdateParams{AssigneeBotID: new("assignee")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM submissions WHERE status='pending' AND id LIKE ?`, tasksvc.AttentionWakePrefix(task.ID, task.Generation)+"review:%").Scan(&wakes); err != nil || wakes != 0 {
+		t.Fatalf("superseded review wakes = %d, %v", wakes, err)
 	}
 	var outbox int
 	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_messages`).Scan(&outbox); err != nil || outbox != 0 {

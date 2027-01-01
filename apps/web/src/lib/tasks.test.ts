@@ -18,6 +18,7 @@ function makeTask(overrides: Partial<TaskSummary> & Pick<TaskSummary, "key" | "s
     number: Number(overrides.key.replace(/\D/g, "")) || 1,
     title: overrides.key,
     assigneeBotId: "default",
+    ownerBotId: "default",
     revision: 1,
     blocked: false,
     blockerCount: 0,

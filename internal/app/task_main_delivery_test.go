@@ -289,15 +289,24 @@ func TestUserTaskQuestionBlocksAndWakesMainOnce(t *testing.T) {
 	d := startDexWith(t, app.Config{DataDir: dir, AutomationCheck: 50 * time.Millisecond})
 	d.setModel(t, "echo")
 	conn := controlWriteDB(t, dir)
-	mainID := d.mainSession(t)
+	coder := d.createCoder(t)
+	var main sessionInfo
+	d.must(t, http.MethodGet, "/api/bots/"+coder.ID+"/sessions/main", nil, &main)
+	mainID := main.ID
 
 	var task api.TaskSummary
 	d.must(t, http.MethodPost, "/api/tasks", map[string]string{
-		"title": "Blocked on question", "assigneeBotId": "default", "status": "in_progress",
+		"title": "Blocked on question", "assigneeBotId": coder.ID,
 	}, &task, http.StatusCreated)
+	d.must(t, http.MethodPatch, "/api/tasks/"+task.Key, map[string]string{"assigneeBotId": "default", "status": "in_progress"}, &task)
+	if task.OwnerBotId != coder.ID || task.AssigneeBotId != "default" {
+		t.Fatalf("roles: %+v", task)
+	}
 	sid := *task.ResponsibleSessionId
 	waitQuiet(t, conn)
 
+	d.stop()
+	d = startDexWith(t, app.Config{DataDir: dir, AutomationCheck: 50 * time.Millisecond})
 	// Task Session asks a normal question via ask_user.
 	d.setModel(t, "tool")
 	d.send(t, sid, "ask_user "+taskJSON(t, map[string]any{"question": "Which region?", "options": []string{"EU", "US"}}))
@@ -305,7 +314,7 @@ func TestUserTaskQuestionBlocksAndWakesMainOnce(t *testing.T) {
 	d.awaitIdle(t, sid)
 
 	// Main receives exactly one question wake, and zero question outbox rows exist.
-	questionWakeID := tasksvc.AttentionWakePrefix(task.Id, 1) + "question:" + q.ID
+	questionWakeID := tasksvc.AttentionWakePrefix(task.Id, 2) + "question:" + q.ID
 	eventually(t, "Main woken once for question", func() (bool, any) {
 		var wakes int
 		err := conn.QueryRowContext(t.Context(), `SELECT count(*) FROM submissions WHERE session_id = ? AND id = ?`, mainID, questionWakeID).Scan(&wakes)
@@ -336,8 +345,8 @@ func TestUserTaskQuestionBlocksAndWakesMainOnce(t *testing.T) {
 		(SELECT count(*) FROM submissions WHERE session_id = ? AND id LIKE ?),
 		(SELECT count(*) FROM submissions WHERE session_id = ? AND (id LIKE ? OR id LIKE ?)),
 		(SELECT count(*) FROM outbox_messages WHERE kind = 'question')`,
-		mainID, tasksvc.AttentionWakePrefix(task.Id, 1)+"question:%",
-		mainID, tasksvc.AttentionWakePrefix(task.Id, 1)+"stopped:%", tasksvc.AttentionWakePrefix(task.Id, 1)+"stalled:%",
+		mainID, tasksvc.AttentionWakePrefix(task.Id, 2)+"question:%",
+		mainID, tasksvc.AttentionWakePrefix(task.Id, 2)+"stopped:%", tasksvc.AttentionWakePrefix(task.Id, 2)+"stalled:%",
 	).Scan(&totalQWake, &stoppedOrStalled, &qOutbox); err != nil {
 		t.Fatal(err)
 	}

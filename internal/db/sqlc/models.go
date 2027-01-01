@@ -848,6 +848,7 @@ type Task struct {
 	AttentionReason      string         `json:"attention_reason"`
 	AcceptanceResult     string         `json:"acceptance_result"`
 	ProjectID            sql.NullString `json:"project_id"`
+	OwnerBotID           sql.NullString `json:"owner_bot_id"`
 }
 
 type TaskEntry struct {

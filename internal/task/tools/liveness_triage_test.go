@@ -10,7 +10,7 @@ import (
 	tasksvc "github.com/vaayne/dex/internal/task"
 )
 
-func TestUserAssigneeMainCanCloseOnAutomationTurn(t *testing.T) {
+func TestUserTaskOwnerCanCloseOnAutomationTurn(t *testing.T) {
 	t.Parallel()
 	s, conn := openTools(t)
 	ctx := t.Context()
@@ -96,6 +96,9 @@ func TestUserMainCloseFencesActiveWorkAndTwoHourStallWakesMain(t *testing.T) {
 		Title: "Long execution", Status: tasksvc.StatusInProgress,
 	})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Update(ctx, toolCall("assignee", 1, "user", "reassign"), TaskUpdateArgs{ID: stalled.Key, AssigneeBotID: new("other")}); err != nil {
 		t.Fatal(err)
 	}
 	stallRow, err := q.GetTask(ctx, stalled.ID)

@@ -82,6 +82,7 @@ type TaskInfo struct {
 	Title                string        `json:"title"`
 	Status               string        `json:"status"`
 	Blocked              bool          `json:"blocked"`
+	OwnerBotID           string        `json:"ownerBotId"`
 	AssigneeBotID        string        `json:"assigneeBotId"`
 	UpdatedAt            int64         `json:"updatedAt"`
 	Sessions             []TaskSession `json:"sessions,omitzero"`
@@ -156,15 +157,15 @@ func TaskExtension(botID string, cli engine.CLITools, handlers TaskTools) *durab
 	statuses := []string{"ready", "in_progress", "in_review", "done", "cancelled"}
 	tools := []*durable.ToolRegistration{
 		readTool(handlers).CLINative(botID, cli, false),
-		engine.NewContextJSONTool("task_post", "Post a note, decision, or artifact on any Task. Posts from Project Main (assignee Bot Main outside Projects) on user, wake, or child input steer active delivery and return in_review to in_progress. On those inputs, use answersQuestionId from task_read to answer an ordinary question.",
+		engine.NewContextJSONTool("task_post", "Post a note, decision, or artifact on any Task. Posts from the Task Owner Main on user, wake, or child input steer active delivery and return in_review to in_progress. On those inputs, use answersQuestionId from task_read to answer an ordinary question.",
 			engine.ObjectSchema([]string{"id", "content"}, map[string]any{"id": id, "content": str, "review": review, "kind": enum("note", "decision", "artifact"), "answersQuestionId": str}), handlers.Post != nil, handlers.Post).CLINative(botID, cli, false),
 	}
 	tools = append(tools,
 		engine.NewContextJSONTool("task_list", "List up to 50 Tasks across Bots, newest update first. The default status filter is open. Set assigneeBotId to filter by Bot.",
 			engine.ObjectSchema(nil, map[string]any{"status": enum(append([]string{"open", "all"}, statuses...)...), "assigneeBotId": str}), handlers.List != nil, handlers.List).CLINative(botID, cli, true),
-		engine.NewContextJSONTool("task_new", "Create a Task. In a Project, its Main manages the Task even when another Bot is assigned. The assignee defaults to this Bot. Set assigneeBotId to assign it to another active Bot. Use status=\"in_progress\" to start delivery under the assignee. Use ready to leave delivery idle.",
+		engine.NewContextJSONTool("task_new", "Create a Task. Project Main or the initial Executor Main owns acceptance across reassignments. The assignee defaults to this Bot. Set assigneeBotId to assign it to another active Bot. Use status=\"in_progress\" to start delivery under the assignee. Use ready to leave delivery idle.",
 			engine.ObjectSchema([]string{"title"}, map[string]any{"title": map[string]any{"type": "string", "minLength": 1, "maxLength": 160}, "note": str, "acceptanceCriteria": str, "status": enum(statuses[:2]...), "assigneeBotId": str}), handlers.New != nil, handlers.New).CLINative(botID, cli, false),
-		engine.NewContextJSONTool("task_update", "Update any Task title, assigneeBotId, or status. Only Project Main (assignee Bot Main outside Projects) can set done. Set in_progress to start delivery, ready to leave it idle, or cancelled to cancel it. The responsible delivery Session submits in_review on an input bound to the current Task generation. Supply verified evidence in result after all blockers and other live work clear. Submit done and in_review separately from title or assignee changes.",
+		engine.NewContextJSONTool("task_update", "Update any Task title, Executor (assigneeBotId), or status. Reassignment keeps the Task Owner. Only the Task Owner Main can set done. Set in_progress to start delivery, ready to leave it idle, or cancelled to cancel it. The responsible delivery Session submits in_review on an input bound to the current Task generation. Supply verified evidence in result after all blockers and other live work clear. Submit done and in_review separately from title or assignee changes.",
 			engine.ObjectSchema([]string{"id"}, map[string]any{
 				"id":     id,
 				"title":  map[string]any{"type": "string", "minLength": 1, "maxLength": 160},

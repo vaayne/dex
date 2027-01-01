@@ -50,6 +50,7 @@ func reconcileBotDeletion(ctx context.Context, dataDir string, q *sqlc.Queries, 
 		name string
 		run  func() error
 	}{
+		{"verify work dependencies", func() error { return db.CheckBotWorkDependencies(ctx, q, id) }},
 		{"close runtime", closeBot},
 		{"remove Bot home", func() error { return bot.RemoveBotHome(dataDir, id) }},
 		{"remove Bot memory", func() error { return native.RemoveBotMemory(ctx, id) }},
