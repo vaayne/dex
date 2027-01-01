@@ -411,7 +411,8 @@ func TestConversionKeepsEventOwnershipAndDeliverySeparate(t *testing.T) {
 func TestUserCancelsOrRetriesConversion(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	c, err := db.Open(ctx, filepath.Join(t.TempDir(), "control.sqlite"))
+	path := filepath.Join(t.TempDir(), "control.sqlite")
+	c, err := db.Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -456,6 +457,12 @@ func TestUserCancelsOrRetriesConversion(t *testing.T) {
 		}
 	}
 	// Then cancellation after commit cannot undo ownership. Recovery finishes the same request.
+	if _, err = c.ExecContext(ctx, `INSERT INTO automations(id,bot_id,name,prompt,schedule,time_zone,enabled,created_at,updated_at,cwd) VALUES('auto',?,'Daily','check','{}','UTC',1,1,1,'')`, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.CheckDeleteBot(ctx, q, b.ID); !errors.Is(err, db.ErrBotBusy) {
+		t.Fatalf("delete with automation: %v", err)
+	}
 	retry := claim()
 	failure := errors.New("resource close failed")
 	s.RefreshConverted = func(context.Context, string, []int64) error { return failure }
@@ -465,12 +472,24 @@ func TestUserCancelsOrRetriesConversion(t *testing.T) {
 	if got, err := s.CancelConversion(ctx, retry.RequestID); err != nil || got.Phase != "releasing" {
 		t.Fatalf("committed %+v %v", got, err)
 	}
-	s = bot.New(q, c, new(sync.Mutex), nil)
-	if err = s.ResumeConversions(ctx); err != nil {
+	if err = c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := db.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reopened.Close() }()
+	q = sqlc.New(reopened)
+	s = bot.New(q, reopened, new(sync.Mutex), nil)
+	if err = s.RecoverConversions(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := s.Conversion(ctx, retry.RequestID); err != nil || got.Phase != "complete" {
 		t.Fatalf("recovered %+v %v", got, err)
+	}
+	if a, err := q.GetAutomation(ctx, sqlc.GetAutomationParams{ID: "auto", BotID: b.ID}); err != nil || a.ProjectID.String != retry.ProjectID {
+		t.Fatalf("converted automation project %q: %v", a.ProjectID.String, err)
 	}
 }
 

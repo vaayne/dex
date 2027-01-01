@@ -6,6 +6,7 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -599,5 +600,29 @@ func TestLegacyTaskPinsEffectiveOwner(t *testing.T) {
 	boardExec(t, conn, `UPDATE sessions SET channel_key='chat:retired' WHERE id=2`)
 	if _, err := svc.UpdateTask(ctx, key, tasksvc.UpdateParams{AssigneeBotID: new("other")}); err == nil {
 		t.Fatal("missing Main silently replaced")
+	}
+}
+
+func TestInvalidMainCannotAcceptOrReceiveReview(t *testing.T) {
+	conn, q, svc := openBoardTest(t)
+	ctx := t.Context()
+	item := createBoardTestTask(t, svc, "Review", "in_progress")
+	// A channel named main that also carries a historical delivery is not a Main.
+	boardExec(t, conn, `INSERT INTO task_sessions(task_id,session_id,linked_at) VALUES(?,1,1)`, item.ID)
+	main, err := q.GetSession(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	actor := botForInput(ctx, t, q, main, sqlc.Submission{ID: "turn"})
+	if _, err := transitionTaskWithLedger(t, conn, svc, item.ID, actor, tasksvc.StatusDone); !errors.Is(err, tasksvc.ErrForbidden) {
+		t.Fatalf("invalid Main accepted: %v", err)
+	}
+	delivery := scopedActor(ctx, t, q, item.ResponsibleSessionID.Int64)
+	err = commitLedger(ctx, t, conn, svc, func(_ *sqlc.Queries, l *tasksvc.Ledger) error {
+		_, err := l.TransitionStatus(ctx, delivery, db.SourceTask, item, tasksvc.StatusInReview, "Verified", time.Now().UnixMilli())
+		return err
+	})
+	if err == nil || !strings.Contains(err.Error(), "no valid Owner Main") || storedTask(t, q, item.ID).Status != tasksvc.StatusInProgress {
+		t.Fatalf("review without valid Main: %v", err)
 	}
 }

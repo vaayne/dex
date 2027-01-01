@@ -280,3 +280,9 @@ SELECT EXISTS (
         SELECT 1 FROM main_sessions WHERE bot_id = @source AND project_id IS NULL
       )))
 );
+
+-- name: ConversionHasUnmovedTasks :one
+-- Automations retain their execution profile. Both Task roles must move.
+SELECT EXISTS (
+    SELECT 1 FROM tasks WHERE assignee_bot_id = @source OR owner_bot_id = @source
+);

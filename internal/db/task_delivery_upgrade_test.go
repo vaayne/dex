@@ -31,6 +31,7 @@ func TestUserKeepsLegacyTaskReceiptsWithoutGrantingDelivery(t *testing.T) {
 	}
 	for _, stmt := range []string{
 		`INSERT INTO bots (id, name, model_provider, model_id, created_at) VALUES ('assignee', 'Assignee', 'faux', 'echo', 1)`,
+		`INSERT INTO bots (id, name, model_provider, model_id, created_at) VALUES ('executor', 'Executor', 'faux', 'echo', 1)`,
 		`INSERT INTO sessions (id, bot_id, channel_key, created_at) VALUES (1, 'assignee', 'main', 1)`,
 		`INSERT INTO task_numbers (number) VALUES (99), (100)`,
 		`INSERT INTO tasks (id, assignee_bot_id, title, status, number, created_at, updated_at) VALUES
@@ -68,5 +69,21 @@ func TestUserKeepsLegacyTaskReceiptsWithoutGrantingDelivery(t *testing.T) {
 	wake, err := q.GetSubmission(ctx, "legacy-wake")
 	if err != nil || wake.Source != db.SourceTask || !wake.AdmittedAt.Valid || wake.Content != `{"items":[{"taskKey":"T-99","reason":"assigned"}]}` {
 		t.Fatalf("upgrade lost the original snapshot: %+v, %v", wake, err)
+	}
+	// The first reassignment pins the pre-upgrade identity, including across restart.
+	if _, err := q.UpdateTaskRoles(ctx, sqlc.UpdateTaskRolesParams{ID: "old-ready", AssigneeBotID: "executor"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := db.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reopened.Close() }()
+	got, err := sqlc.New(reopened).GetTask(ctx, "old-ready")
+	if err != nil || got.OwnerBotID.String != "assignee" || got.AssigneeBotID != "executor" {
+		t.Fatalf("upgraded roles: %+v, %v", got, err)
 	}
 }

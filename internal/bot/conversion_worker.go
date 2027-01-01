@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/vaayne/dex/internal/change"
-	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
 )
@@ -219,8 +218,12 @@ func (s *Service) convert(ctx context.Context, job sqlc.ProjectConversion) error
 	return s.releaseConversion(ctx, job)
 }
 func (s *Service) releaseConversion(ctx context.Context, job sqlc.ProjectConversion) error {
-	if err := db.CheckBotWorkDependencies(ctx, s.q, job.SourceID); err != nil {
+	unmoved, err := s.q.ConversionHasUnmovedTasks(ctx, job.SourceID)
+	if err != nil {
 		return err
+	}
+	if unmoved {
+		return fmt.Errorf("%w: source still owns or executes Tasks", ErrProjectConflict)
 	}
 	if s.RefreshConverted != nil {
 		ids, err := s.q.ConvertedConversations(ctx, job.SourceID)

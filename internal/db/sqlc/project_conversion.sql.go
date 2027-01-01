@@ -342,6 +342,20 @@ func (q *Queries) ConversionConversations(ctx context.Context, source string) ([
 	return items, nil
 }
 
+const conversionHasUnmovedTasks = `-- name: ConversionHasUnmovedTasks :one
+SELECT EXISTS (
+    SELECT 1 FROM tasks WHERE assignee_bot_id = ?1 OR owner_bot_id = ?1
+)
+`
+
+// Automations retain their execution profile. Both Task roles must move.
+func (q *Queries) ConversionHasUnmovedTasks(ctx context.Context, source string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, conversionHasUnmovedTasks, source)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const conversionInventory = `-- name: ConversionInventory :one
 SELECT
     CAST(coalesce((SELECT s.id FROM sessions s WHERE s.bot_id = ?1 AND s.channel_key = 'main'), 0) AS INTEGER) AS main_id,
