@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useState } from "react";
-import { getSessionContextDetailsOptions } from "../api/generated/@tanstack/react-query.gen";
+import { getSessionContextDetailsQueryKey } from "../api/generated/@tanstack/react-query.gen";
+import { getSessionContextDetails } from "../api/generated/sdk.gen";
 import type { ContextSnapshot, ContextTool } from "../api/generated/types.gen";
 import { SegmentedControl } from "./segmented-control";
 import { Button } from "./ui/button";
@@ -17,8 +18,17 @@ const mode: Record<ContextTool["mode"], string> = {
 const tokens = new Intl.NumberFormat("en-US");
 
 export function ContextInspector({ botId, sessionId }: { botId: string; sessionId: number }) {
+  const path = { botId, sessionId };
+
   const query = useQuery({
-    ...getSessionContextDetailsOptions({ path: { botId, sessionId } }),
+    queryKey: getSessionContextDetailsQueryKey({ path }),
+    queryFn: async ({ signal }) => {
+      const { data, response } = await getSessionContextDetails({ path, signal });
+
+      if (!data) throw new Error("Details unavailable.", { cause: response?.status });
+
+      return data;
+    },
     gcTime: 0,
     staleTime: 0,
     retry: false,
@@ -27,8 +37,18 @@ export function ContextInspector({ botId, sessionId }: { botId: string; sessionI
   if (query.isFetching || query.isPending)
     return <Skeleton className="h-48 w-full" aria-label="Loading snapshots" />;
 
-  if (query.isError)
-    return <p role="status">Details unavailable. Sign in as the Owner on a token-protected host.</p>;
+  if (query.isError) {
+    switch (query.error.cause) {
+      case 403:
+        return <p role="status">Details unavailable. Sign in as the Owner on a token-protected host.</p>;
+      case 404:
+        return <p role="status">Session unavailable.</p>;
+      case 503:
+        return <p role="status">Models are not ready. Try again shortly.</p>;
+      default:
+        return <p role="status">Details unavailable.</p>;
+    }
+  }
 
   if (query.data.external) return <p>External CLI request contents and tool definitions are unknown.</p>;
 

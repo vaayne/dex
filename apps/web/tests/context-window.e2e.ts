@@ -69,7 +69,7 @@ test("inspect context usage on desktop and phone", async ({ app, browser, screen
       }
 
       await panel.getByRole("button", "Inspect snapshots").click();
-      await expect(screen.getByText(/Details unavailable/)).toBeVisible();
+      await expect(screen.getByText(/Sign in as the Owner/)).toBeVisible();
       await screen.getByRole("button", "Back to context usage").click();
 
       const cell = browser.locator(grid + " > *").first();
@@ -109,6 +109,23 @@ test("inspect context usage on desktop and phone", async ({ app, browser, screen
     });
     await expect(panel.getByText("User messages", { exact: true })).toBeVisible();
     await expect(panel.getByText("MCP tools", { exact: true })).toHaveCount(0);
+
+    let status = 503;
+    await browser.route("**/context/details", (route) =>
+      route.fulfill({ status, json: { error: "Private diagnostic" } }),
+    );
+
+    const checkFailure = async (message: string) => {
+      await panel.getByRole("button", "Inspect snapshots").click();
+      await expect(browser.locator('[role="dialog"] [role="status"]')).toHaveText(message);
+      await screen.getByRole("button", "Back to context usage").click();
+    };
+
+    await checkFailure("Models are not ready. Try again shortly.");
+    status = 404;
+    await checkFailure("Session unavailable.");
+    status = 500;
+    await checkFailure("Details unavailable.");
   } finally {
     await deleteProvider({ client, path: { providerId }, throwOnError: true });
   }

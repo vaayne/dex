@@ -174,6 +174,9 @@ custom tool names and definitions stay private. The inspector stores no new text
 Compare the same synthetic session in the
 [original desktop panel](../assets/context-desktop-before.png) and the
 [desktop inspector](../assets/context-desktop-sections.png).
+The [schema list](../assets/context-desktop-schemas.png) shows direct tools.
+[Scroll to the end](../assets/context-desktop-schemas-bottom.png) to see
+`memory_search` on demand, also visible on the [narrow screen](../assets/context-phone-schemas-bottom.png).
 On a phone, compare the [original panel](../assets/context-phone-before.png)
 with the [updated summary](../assets/context-phone-summary.png), then open
 [sections](../assets/context-phone-sections.png) or
