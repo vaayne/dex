@@ -370,6 +370,7 @@ func TestUserRunsProjectMainOnCLI(t *testing.T) {
 	client := connectCLIMCP(t, awaitCLIMCP(t, dir))
 	prompt := cliSystemPrompt(t, dir)
 	logCLISetup(t, client, prompt, map[string]int{})
+	assertProjectMainGuidance(t, prompt)
 	if strings.Contains(prompt, "private-") || !strings.Contains(prompt, "concise replies") || !strings.Contains(prompt, "confirm assumptions") || !strings.Contains(prompt, "project note") {
 		t.Fatal("incorrect CLI Project memory")
 	}
@@ -690,6 +691,11 @@ func TestUserRetriesProjectFork(t *testing.T) {
 	fork := botSession{bots: parent.bots, bot: parent.bot, id: id}
 	fork.send("follow-up")
 	fork.watch().until(t, "fork answer", answered("echo: follow-up"))
+	// A fork in the same Project is an ordinary chat, even on the Coordinator.
+	d.must(t, "PUT", fmt.Sprintf("/api/bots/coordinator/sessions/%d/settings", id), map[string]string{"provider": "faux", "modelId": "section"}, nil)
+	if !strings.Contains(taskTurnForBot(t, d, fork.bot, id, "work-loop"), "<work-loop>") {
+		t.Error("Project fork lost its Work role")
+	}
 }
 
 func TestUserDirectChatSkipsEmptyProjectSession(t *testing.T) {
@@ -972,6 +978,7 @@ func TestUserMeasuresProjectPrompt(t *testing.T) {
 				system, _, _ := dexSkillRequest(t, requests)
 				c.watch().until(t, "reply", func(tr *transcript) bool { return !tr.running && answeredWith("API reply")(tr) })
 				// Then policy and scope survive both requests.
+				assertProjectMainGuidance(t, system)
 				for _, marker := range []string{policy, "Prefer Chinese", "Go checks", "Require current task authorization", "Trace code flows", "Standalone diagrams"} {
 					if !strings.Contains(system, marker) {
 						t.Errorf("missing %q", marker)
@@ -982,5 +989,48 @@ func TestUserMeasuresProjectPrompt(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func assertProjectMainGuidance(t *testing.T, prompt string) {
+	t.Helper()
+	if !strings.Contains(prompt, "<front-desk>") || strings.Contains(prompt, "<work-loop>") ||
+		!strings.Contains(prompt, "verify evidence against Task criteria before accepting Tasks managed by this Main") ||
+		!strings.Contains(prompt, "Use task_post to request changes") {
+		t.Error("Project Main missing front-desk acceptance guidance")
+	}
+}
+
+func TestUserRunsProjectMainOffline(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	src := strings.Replace(dexoarFixtureScript, `{ mcpTransports: ["stdio"] }`, `{ mcpTransports: [] }`, 1)
+	d.app.SetDexOARScript(writeTestDexOAR(t, src))
+	d.must(t, "PUT", cliSettingsPath, api.ProviderInput{Api: "oar", Args: new("demo"), Models: &[]string{"default"}}, nil)
+	d.must(t, "PUT", "/api/bots/default", apiBot{Name: "Dex", Provider: cliProviderID, ModelID: "default"}, nil)
+	dir := t.TempDir()
+	var p bot.Project
+	d.must(t, "POST", "/api/projects", map[string]any{"name": "Offline", "workdir": bot.Workdir{RunnerID: "local", Path: dir}}, &p, 201)
+	c := botSession{bots: &bots{t: t, d: d}, bot: "coordinator", id: p.MainSessionID}
+	waitSettled(t, sessionDB(t, d), c.send("project offline"))
+	prompt := cliSystemPrompt(t, dir)
+	if !strings.Contains(prompt, "front desk for Main") || strings.Contains(prompt, "task_post") || strings.Contains(prompt, "task_update") {
+		t.Error("offline Project Main needs the tool-free Main role")
+	}
+}
+
+func TestUserKeepsProjectDeliveryWorkRole(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	requests := registerCLITestAPI(t, d, nil)
+	d.must(t, "PUT", "/api/bots/default", apiBot{Name: "Dex", Provider: "cli-test-api", ModelID: "test-api"}, nil)
+	var p bot.Project
+	d.must(t, "POST", "/api/projects", map[string]string{"name": "Delivery"}, &p, 201)
+	var work api.TaskSummary
+	d.must(t, "POST", "/api/tasks", map[string]string{"projectId": p.ID, "assigneeBotId": "default", "title": "Review", "status": "in_progress"}, &work, 201)
+	waitQuiet(t, sessionDB(t, d))
+	system, _, _ := dexSkillRequest(t, requests)
+	if !strings.Contains(system, "<work-loop>") || strings.Contains(system, "<front-desk>") {
+		t.Error("Project delivery lost its Work role")
 	}
 }

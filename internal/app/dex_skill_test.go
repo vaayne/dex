@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/app"
 	"github.com/vaayne/dex/internal/mcptest"
@@ -199,17 +200,22 @@ func readFixtureRequest(t *testing.T, requests <-chan string, timeout time.Durat
 			t.Fatal(err)
 		}
 		var system, results, names []string
-		history, user := 0, 0
+		sizes := promptSizes{"direct_count": len(tools)}
+		sizes.add("wire", raw)
+		sizes.add("history", "")
+		sizes.add("results", "")
+		var user string
 		for _, msg := range request.Messages {
 			switch msg.Role {
 			case "system", "developer":
 				system = append(system, msg.Content)
 			case "user":
-				history += user
-				user = len(msg.Content)
+				sizes.add("history", user)
+				user = msg.Content
 			case "assistant":
-				history += len(msg.Content)
+				sizes.add("history", msg.Content)
 			case "tool":
+				sizes.add("results", msg.Content)
 				results = append(results, msg.Content)
 			}
 		}
@@ -218,10 +224,8 @@ func readFixtureRequest(t *testing.T, requests <-chan string, timeout time.Durat
 		}
 		text := strings.Join(system, "\n")
 
-		logPromptSizes(t, text, map[string]int{
-			"system": len(text), "schema": len(request.Tools), "direct_count": len(names),
-			"wire": len(raw), "history": history, "user": user, "results": len(strings.Join(results, "")),
-		})
+		sizes.add("user", user)
+		logPromptSizes(t, text, request.Tools, sizes)
 		request.system, request.names, request.results = text, names, results
 	case <-time.After(timeout):
 		t.Fatal("no fixture provider request")
@@ -361,13 +365,35 @@ func TestUserKeepsMainPromptAcrossInputSources(t *testing.T) {
 	}
 }
 
-// Log sizes only. The provider does not report per-section usage.
-func logPromptSizes(t *testing.T, text string, sizes map[string]int) {
+// Keep only sizes and fixed labels. These estimates are independent of provider usage.
+type promptSizes map[string]int
+
+func (s promptSizes) add(key, text string) {
+	s[key] += len(text)
+	s["tokens."+key] += ai.EstimateTextTokens(text)
+}
+
+func logPromptSizes(t *testing.T, text string, schema []byte, sizes promptSizes) {
 	t.Helper()
+	sizes.add("system", text)
+	// Keep array punctuation in the wire size. Round each serialized definition separately.
+	var definitions []jsontext.Value
+	if err := json.Unmarshal(schema, &definitions); err != nil {
+		t.Fatal(err)
+	}
+	sizes["schema"] = len(schema)
+	sizes["tokens.schema"] = 0
+	for _, def := range definitions {
+		sizes["tokens.schema"] += ai.EstimateTextTokens(string(def))
+	}
 	for _, key := range []string{"dex-guide", "cli", "extension-guide", "skills", "instructions", "memory", "agent-memory", "workdir", "runner-tools", "memory-rules", "front-desk", "child-rules", "work-loop"} {
-		if _, tail, ok := strings.Cut(text, "<"+key+">"); ok {
-			body, _, _ := strings.Cut(tail, "</"+key+">")
-			sizes["section."+key] = len(body)
+		open, closeTag := "<"+key+">", "</"+key+">"
+		if _, tail, ok := strings.Cut(text, open); ok {
+			body, _, closed := strings.Cut(tail, closeTag)
+			if !closed {
+				t.Fatalf("unclosed fixture section %s", key)
+			}
+			sizes.add("section."+key, open+body+closeTag)
 		}
 	}
 	data, err := json.Marshal(sizes)
@@ -474,6 +500,9 @@ func TestUserMeasuresDeferredTools(t *testing.T) {
 	if !strings.Contains(result, "foo_bar") {
 		t.Error("CLI MCP unavailable")
 	}
-	logCLISetup(t, client, setup, map[string]int{"search": len(cliMCPText(t, found)), "result": len(result)})
+	sizes := promptSizes{}
+	sizes.add("search", cliMCPText(t, found))
+	sizes.add("result", result)
+	logCLISetup(t, client, setup, sizes)
 	finishCLIMCP(t, release, d, first)
 }

@@ -304,7 +304,7 @@ func TestUserCallsTaskToolsDirectlyInCLIDelivery(t *testing.T) {
 }
 
 // Count only the bridge definitions visible to this CLI. Its provider request is private.
-func logCLISetup(t *testing.T, client *mcp.ClientSession, text string, sizes map[string]int) *mcp.ListToolsResult {
+func logCLISetup(t *testing.T, client *mcp.ClientSession, text string, sizes promptSizes) *mcp.ListToolsResult {
 	t.Helper()
 	list, err := client.ListTools(t.Context(), nil)
 	if err != nil {
@@ -314,8 +314,8 @@ func logCLISetup(t *testing.T, client *mcp.ClientSession, text string, sizes map
 	if err != nil {
 		t.Fatal(err)
 	}
-	sizes["system"], sizes["schema"], sizes["direct_count"] = len(text), len(schema), len(list.Tools)
-	logPromptSizes(t, text, sizes)
+	sizes["direct_count"] = len(list.Tools)
+	logPromptSizes(t, text, schema, sizes)
 	return list
 }
 

@@ -11,9 +11,13 @@ submission through the same queue. The producer, kind and parent reference
 identify the source. A wake can inherit a Web or channel route without becoming
 a user request. A tool must still check the route and the live receipt where required.
 
-Main keeps its role for each source. A child uses its destination Bot's Work
-instructions and reports to its direct parent. Only the responsible Task
-Session receives the current decision brief. Each Automation input carries
+Bot Main and Project Main both use front-desk guidance on native and
+Connected CLI turns. They verify evidence against Task criteria and use
+`task_post` to request changes. Offline CLI keeps the short Main role without
+tool instructions. Ordinary Project chats and Task delivery sessions keep
+the Work role. Child guidance takes priority and directs replies to the
+immediate parent. Only the responsible Task Session receives the current
+decision brief. Each Automation input carries
 its own reporting rules. It cannot ask questions or notify the Owner directly.
 A local CLI without a Dex bridge keeps the role and trust rules. It cannot
 submit a report, so the run fails. A remote working directory requires a bridge.
@@ -169,7 +173,9 @@ saves changes before request hooks. External CLI contents remain unknown.
 System and tool schema estimates use the same counters as the summary before
 usage scaling. Unchanged compares a section with the previous snapshot.
 Only an exact match for the public built-in guide can expand. Other text,
-custom tool names and definitions stay private. The inspector stores no new text.
+custom tool names and definitions stay private. Source labels list possible
+settings and standard filenames. They never include private paths or values.
+The inspector stores no new text.
 
 Compare the same synthetic session in the
 [original desktop panel](../assets/context-desktop-before.png) and the
@@ -201,24 +207,38 @@ mise exec -- node .mise/scripts/context-samples.mjs candidate > "$out/candidate.
 mise exec -- node .mise/scripts/context-samples.mjs compare "$out/base.json" "$out/candidate.json" > "$out/samples.csv"
 ```
 
-The base run restores the seven prompt sources from the pinned commit
-with a Go build overlay. The candidate runs the working tree directly.
-Both runs use the same tests with the test cache disabled. The base must
-reproduce the old delegation preference and fail the new assertions.
-The candidate must pass. The JSON files contain source digests and sizes.
-The comparison checks the source changes, fixture coverage and the measured
-guide size before it emits paired CSV rows.
+The base run restores nine prompt sources from the pinned commit with a
+Go build overlay. These include session admission and the offline CLI role
+selection. The candidate runs the working tree directly. Both runs use the
+same tests with the test cache disabled. Expect delegation and Project Main
+assertions to fail on the base. The candidate must pass. The comparison
+checks source digests, fixture coverage, guide changes and the transition
+from Work to Main on both Project paths. It writes sizes and fixed labels
+without prompt text or tool arguments.
 
-Each row identifies a provider path, fixture, request number and field.
-A missing section counts as zero. A count has no byte or token value.
-Token estimates round each UTF-8 byte length up to the next group of four.
-They are separate from the inspector estimates. The native `wire` field
-measures the entire HTTP body. Sum only this field across requests to include
-history and replayed results once per transmission. The `system` field
-measures decoded text with tags. Section sizes exclude the tags. The
-`schema` field measures the serialized tool array. CLI measurements cover
-Dex setup and the definitions listed by the bridge. External requests and
-billing remain unknown. Temporary directory lengths can vary between runs.
+Each CSV row identifies a provider path, fixture, request number and field.
+A missing section counts as zero. Counts have no byte or token value.
+Bytes measure UTF-8. Token estimates use `ai.EstimateTextTokens`, which
+divides the UTF-16 length by four and rounds up. Independent rounding
+and separators can make totals differ from the sum of the rows.
+
+| Field                        | Measurement                                                                                                                        |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `system`                     | Decoded native system text or visible CLI setup, including tags and separators                                                     |
+| `section.*`                  | Rendered section with its opening and closing tags                                                                                 |
+| `schema`                     | Bytes of the full native tool array or reserialized CLI bridge list. Estimate each JSON definition separately and sum the results. |
+| `history`, `user`, `results` | Earlier message text including retained summaries, latest input, and tool results. Estimate each message separately.               |
+| `wire`                       | Actual native HTTP body bytes and a text estimate of that JSON, including framing and replayed inputs                              |
+
+For cumulative native traffic, sum only `wire` across the requests in one
+fixture. The wire estimate is not a provider token count. The CLI bridge
+can show its own tool list and search results. External CLI requests,
+reuse on later turns, billing and cache effects remain unknown.
+
+The inspector counts the saved internal `ai.ToolSchema` objects individually
+before request hooks. Provider adapters can change names, wrappers and
+parameters. The summary can scale its categories to reported usage. Current
+occupancy, cumulative traffic and cache counters are separate quantities.
 
 For example, the deferred tool test reads a repository skill, searches
 for a Gmail tool, calls it and continues on the next turn. The first two

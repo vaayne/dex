@@ -113,28 +113,28 @@ func inspectSection(key, value string) ContextSection {
 	row := ContextSection{Name: "Other section", Source: "Unverified source", Dynamic: true, Tokens: ai.EstimateTextTokens(value)}
 	switch key {
 	case "dex-guide":
-		row.Name, row.Source, row.Dynamic = "Dex guide", "Built-in guidance", false
+		row.Name, row.Source, row.Dynamic = "Dex guide", "Dex built-in · read-only", false
 		if value == "<dex-guide>\n"+dexGuide+"\n</dex-guide>" {
 			row.Content = new(dexGuide)
 		}
 	case "front-desk", "work-loop", "child-rules":
-		row.Name, row.Source, row.Dynamic = "Session role", "Dex session rules", false
+		row.Name, row.Source, row.Dynamic = "Session role", "Dex session rules · automatic", false
 	case "instructions":
-		row.Name, row.Source = "Instructions", "Bot, project and workspace rules"
+		row.Name, row.Source = "Instructions", "Bot or Project settings · Instructions and AGENTS.md"
 	case "memory":
-		row.Name, row.Source = "Shared memory", "Global index or shared summaries"
+		row.Name, row.Source = "Shared memory", "Global MEMORY.md or shared SUMMARY.md"
 	case "agent-memory":
-		row.Name, row.Source = "Scoped memory", "Bot or project index"
+		row.Name, row.Source = "Scoped memory", "Bot or Project MEMORY.md"
 	case "memory-rules":
-		row.Name, row.Source = "Memory scope", "Session identity and provenance"
+		row.Name, row.Source = "Memory scope", "Session identity · automatic"
 	case "skills":
-		row.Name, row.Source = "Skills", "Integrations and workspace skills"
+		row.Name, row.Source = "Skills", "Integrations → Skills or workspace SKILL.md"
 	case "extension-guide":
-		row.Name, row.Source = "Integrations", "Tool environment"
+		row.Name, row.Source = "Integrations", "Integrations · Skills and MCP"
 	case "workdir":
-		row.Name, row.Source = "Working directory", "Session settings"
+		row.Name, row.Source = "Working directory", "Session or Project settings · Working directory"
 	case "runner-tools":
-		row.Name, row.Source = "Runner", "Session runner settings"
+		row.Name, row.Source = "Runner", "Session or Project settings · Runner"
 	}
 	return row
 }

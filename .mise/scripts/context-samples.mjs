@@ -13,6 +13,8 @@ const files = [
   "internal/engine/extensions.go",
   "internal/engine/skills.go",
   "internal/session/session_extensions.go",
+  "internal/session/session.go",
+  "internal/session/cli.go",
   "internal/engine/builtin/dex/references/session.md",
   "internal/engine/builtin/dex/references/extensions.md",
 ];
@@ -81,6 +83,10 @@ function validate(samples) {
     if (group === "SeesCLIToolsForEachSessionKind") required.push("available_count", "eligible_count");
     if (provider === "cli" && group === "MeasuresDeferredTools") required.push("search", "result");
     for (const values of requests) {
+      for (const field of Object.keys(values)) {
+        if (field.startsWith("tokens.") || field.endsWith("_count")) continue;
+        assert(Number.isInteger(values["tokens." + field]), key + " missing token estimate for " + field);
+      }
       for (const field of required) assert(Number.isInteger(values[field]), key + " missing " + field);
     }
   }
@@ -104,12 +110,17 @@ function compare(before, after) {
     for (const [i, a] of left.entries()) {
       const b = right[i];
       assert.notEqual(a["section.dex-guide"], b["section.dex-guide"], "unchanged guide in " + key);
+      if (key.includes("MeasuresProjectPrompt") || key.endsWith(",RunsProjectMainOnCLI")) {
+        assert(a["section.work-loop"] && !a["section.front-desk"], "unexpected baseline Project role");
+        assert(b["section.front-desk"] && !b["section.work-loop"], "missing Project Main role");
+      }
       for (const field of Object.keys({ ...a, ...b }).sort()) {
+        if (field.startsWith("tokens.")) continue;
         const x = a[field], y = b[field];
         if (!field.startsWith("section.")) assert(Number.isInteger(x) && Number.isInteger(y), field);
         const metrics = field.endsWith("_count")
           ? ["", "", "", "", "", x, y]
-          : [x ?? 0, y ?? 0, (y ?? 0) - (x ?? 0), Math.ceil((x ?? 0) / 4), Math.ceil((y ?? 0) / 4), "", ""];
+          : [x ?? 0, y ?? 0, (y ?? 0) - (x ?? 0), a["tokens." + field] ?? 0, b["tokens." + field] ?? 0, "", ""];
         rows.push([key, i + 1, field, ...metrics].join(","));
       }
     }
