@@ -20,19 +20,21 @@ func StoredToken(ctx context.Context, dataDir string) (string, error) {
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	}
+	return storedTokenAfterSidecarCheck(ctx, path, hasSidecar(path))
+}
+
+func storedTokenAfterSidecarCheck(ctx context.Context, path string, hadSidecar bool) (string, error) {
 	// Read-only and without migrations, so the CLI can read while a server of another version
 	// runs. The URI is escaped, because SQLite reads "?" and "#" in a path as URI syntax.
 	// Use immutable=1 when no SQLite sidecar exists so closing the reader does not leave empty
 	// -wal/-shm files on a cleanly closed WAL database (for example during offline upgrades).
-	if !hasSidecar(path) {
+	if !hadSidecar {
 		token, err := readStoredToken(ctx, path, true)
-		if err == nil && token != "" {
-			return token, nil
-		}
+		// Even a nonempty token can be stale if a writer committed to the WAL.
+		// Rechecking catches visible sidecars but cannot guarantee the main file stayed unchanged.
 		if !hasSidecar(path) {
 			return token, err
 		}
-		// A writer created sidecars concurrently; fall back to normal mode=ro.
 	}
 	return readStoredToken(ctx, path, false)
 }

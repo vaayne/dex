@@ -151,4 +151,25 @@ func TestUserStatusAndTokenDoNotCreateSQLiteSidecars(t *testing.T) {
 			t.Fatalf("token = %q, want %q", got, liveToken)
 		}
 	})
+
+	t.Run("WriterStartsAfterSidecarCheck", func(t *testing.T) {
+		// Keep the writer open so the new token stays in the WAL after the first check.
+		hadSidecar := hasSidecar(dbPath)
+		writer, err := db.Open(t.Context(), dbPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = writer.Close() })
+		if _, err := writer.ExecContext(t.Context(), "UPDATE access_token SET token = ? WHERE id = 1", liveToken); err != nil {
+			t.Fatal(err)
+		}
+
+		got, err := storedTokenAfterSidecarCheck(t.Context(), dbPath, hadSidecar)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != liveToken {
+			t.Fatalf("token = %q, want %q", got, liveToken)
+		}
+	})
 }
