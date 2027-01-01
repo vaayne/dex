@@ -11,6 +11,7 @@ import {
 import { boardAttentionOptions } from "../lib/board-attention";
 import { queryClient } from "../lib/queries";
 import { newId } from "../lib/utils";
+import { sidebarRowLead } from "../lib/sidebar-styles";
 import { usePhoneListScroll } from "./work-state";
 import { MainPane } from "./page";
 import { AdaptiveOverlay } from "./dialog";
@@ -103,14 +104,32 @@ export function ProjectNav({
           className={
             phone
               ? "flex min-h-14 items-center gap-3 rounded-dex-row px-2 hover:bg-accent"
-              : "flex items-center gap-2 rounded-dex-field px-2 py-2 text-sm hover:bg-accent"
+              : "dex-touch-row flex h-9 min-w-0 w-full items-center gap-2.5 rounded-dex-group px-2 text-dex-detail dex-touch:text-dex-body font-medium transition-colors outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
           }
         >
-          <Folder className="size-4 shrink-0" aria-hidden />
-          <span className="truncate">{p.name}</span>
-          {unread.has(p.mainSessionId) ? (
-            <span role="img" aria-label="Unread" className="ml-auto size-2 rounded-full bg-primary" />
-          ) : null}
+          {phone ? (
+            <>
+              <Folder className="size-4 shrink-0" aria-hidden />
+              <span className="truncate">{p.name}</span>
+              {unread.has(p.mainSessionId) ? (
+                <span role="img" aria-label="Unread" className="ml-auto size-2 rounded-full bg-primary" />
+              ) : null}
+            </>
+          ) : (
+            <>
+              <span className={sidebarRowLead}>
+                <Folder className="size-4" aria-hidden />
+              </span>
+              <span className="min-w-0 flex-1 truncate" title={p.name}>
+                {p.name}
+              </span>
+              <span className="flex size-4 shrink-0 items-center justify-center">
+                {unread.has(p.mainSessionId) ? (
+                  <span role="img" aria-label="Unread" className="size-2 rounded-full bg-primary" />
+                ) : null}
+              </span>
+            </>
+          )}
         </Link>
       ))}
       {projects.error ? <Failure error={projects.error} /> : null}
