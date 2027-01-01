@@ -88,6 +88,10 @@ func enqueueChannelNotice(t *testing.T, conn *sql.DB, session int64, peer, id, b
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	// Reserve the writer before EnqueueInTx reads receipts, as the production writeTransaction does.
+	if _, err := tx.ExecContext(t.Context(), "UPDATE sessions SET id = id WHERE 0"); err != nil {
+		t.Fatal(err)
+	}
 	_, err = notify.EnqueueInTx(t.Context(), sqlc.New(tx), notify.Message{ID: id, EventID: id, BotID: "default", SessionID: session, Kind: "proactive", Peer: peer, ChannelID: channelID, ChannelContext: route, Body: body, Now: time.Now()})
 	if err != nil {
 		t.Fatal(err)

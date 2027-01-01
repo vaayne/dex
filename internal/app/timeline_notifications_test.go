@@ -118,6 +118,12 @@ func TestUserCannotReadTimelineNotificationsUnderAnotherOrDeletedBot(t *testing.
 	}
 
 	// When the Owner deletes that Bot, its own endpoints no longer authorize it.
+	// The delete tool refuses a Bot with pending work, so wait for the target Session to settle first.
+	eventually(t, "Coder idle before delete", func() (bool, any) {
+		var current sessionInfo
+		s.d.must(t, http.MethodGet, base, nil, &current)
+		return !current.Busy, current
+	})
 	deleteCoder(t, s.d)
 	for _, path := range []string{"/events", "/history?beforeNotification=" + url.QueryEscape(notice.Id), "/monitors"} {
 		s.d.must(t, http.MethodGet, base+path, nil, nil, http.StatusNotFound)
