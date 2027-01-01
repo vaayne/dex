@@ -18,6 +18,7 @@ export function QuickAddTask({
   selectionActive = false,
   withDialog = false,
   header = false,
+  quickCreateTrigger,
   onCreated,
 }: {
   projectId?: string;
@@ -27,12 +28,14 @@ export function QuickAddTask({
   selectionActive?: boolean;
   withDialog?: boolean;
   header?: boolean;
+  quickCreateTrigger?: React.RefObject<HTMLButtonElement | null>;
   onCreated?: () => void;
 }) {
   const [title, setTitle] = useState("");
   const [selected, setSelected] = useState("");
   const [dialog, setDialog] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
+  const localTrigger = useRef<HTMLButtonElement>(null);
+  const trigger = quickCreateTrigger ?? localTrigger;
   const client = useQueryClient();
 
   const assigneeBotId = requireTarget
@@ -136,6 +139,7 @@ export function QuickAddTask({
       {dialog ? (
         <NewTaskDialog
           bots={bots}
+          focusTitle={!!quickCreateTrigger}
           initialTitle={title}
           initialAssignee={assigneeBotId}
           pending={create.isPending}
@@ -161,6 +165,7 @@ export function QuickAddTask({
 
 function NewTaskDialog({
   bots,
+  focusTitle,
   initialTitle,
   initialAssignee,
   pending,
@@ -170,6 +175,7 @@ function NewTaskDialog({
   onSubmit,
 }: {
   bots: Bot[];
+  focusTitle: boolean;
   initialTitle: string;
   initialAssignee: string;
   pending: boolean;
@@ -179,6 +185,7 @@ function NewTaskDialog({
   onSubmit: (body: TaskCreate) => void;
 }) {
   const formId = useId();
+  const titleRef = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState(initialTitle);
   const [selected, setAssignee] = useState(initialAssignee);
   const assigneeBotId = bots.find((bot) => bot.id === selected)?.id ?? bots[0]?.id ?? "";
@@ -188,6 +195,7 @@ function NewTaskDialog({
     <AdaptiveOverlay
       title="New task"
       pending={pending}
+      initialFocus={focusTitle ? titleRef : undefined}
       finalFocus={finalFocus}
       onClose={onClose}
       footer={
@@ -215,6 +223,7 @@ function NewTaskDialog({
           <Field label="Task title">
             {({ id }) => (
               <Input
+                ref={titleRef}
                 id={id}
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}

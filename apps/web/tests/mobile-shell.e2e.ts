@@ -12,17 +12,59 @@ import {
 
 const phone = { width: 390, height: 844 };
 
-test("the full Board keeps its quick-add bar usable on a phone", async ({ app, browser, screen }) => {
+test("TestUser can scan tasks and quick-add for the filtered Bot on phone Web", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  // Given five ready tasks for one Bot.
   await browser.setViewport(phone);
-  await app.open("/board");
-  const add = screen.getByRole("button", "New task");
-  const input = screen.getByRole("textbox", "Task title");
-  await expect(add).toBeVisible();
-  await expect(input).toBeVisible();
-  const addBox = (await add.boundingBox())!;
-  const inputBox = (await input.boundingBox())!;
-  expect(addBox.height).toBeGreaterThanOrEqual(44);
-  expect(inputBox.width).toBeGreaterThanOrEqual(120);
+  await app.open("/bots");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Scan " + randomUUID().slice(0, 8), provider: "faux", modelId: "echo" },
+    throwOnError: true,
+  });
+
+  await Promise.all(
+    Array.from({ length: 5 }, (_, index) =>
+      createTask({
+        client,
+        body: { title: "Scan row " + index, status: "ready", assigneeBotId: bot.id },
+        throwOnError: true,
+      }),
+    ),
+  );
+
+  // When the user opens the filtered Board at the top.
+  await app.open("/board?bot=" + bot.id);
+  await expect(browser.locator("[data-board-row]")).toHaveCount(5);
+
+  // Then four tasks fit above the fold and Queue takes focus to Up Next.
+  const positions = await browser.evaluate(() =>
+    Array.from(document.querySelectorAll("[data-board-row]"), (row) => {
+      const { top, bottom } = row.getBoundingClientRect();
+
+      return { top, bottom };
+    }),
+  );
+
+  expect(positions[0]!.top).toBeLessThanOrEqual(280);
+  expect(positions[3]!.bottom).toBeLessThanOrEqual(phone.height);
+  await screen.getByRole("button", /Queue.*5 up next/).click();
+  await expect(screen.getByRole("region", "Up Next")).toBeFocused();
+
+  // N opens the same form as the touch trigger, with the current Bot.
+  await browser.keyboard.press("n");
+  const title = screen.getByRole("textbox", "Task title");
+  await expect(title).toBeFocused();
+  await expect(screen.getByRole("combobox", "Assignee Bot")).toHaveValue(bot.id);
+  await title.fill("Added from phone");
+  await title.press("Enter");
+  await expect(screen.getByRole("button", "New task")).toBeFocused();
+  await expect(browser.locator("[data-board-row]")).toHaveCount(6);
   expect(await browser.evaluate(() => document.documentElement.scrollWidth)).toBe(phone.width);
 });
 

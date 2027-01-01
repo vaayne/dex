@@ -3,11 +3,12 @@ import { randomUUID } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
-import { chromium } from "playwright-core";
+import { chromium, type Locator } from "playwright-core";
 import { createClient } from "../src/api/generated/client";
 import {
   createBot,
   createBotSession,
+  createProject,
   createTask,
   getMainSession,
   getTask,
@@ -679,6 +680,67 @@ test.describe("design contracts", () => {
     expect(panel.shadow).toContain(panel.warmShadow);
   });
 
+  test("TestUser can hit the Board breadcrumb, project and Bot settings on a touch screen", async ({
+    app,
+    browser,
+  }) => {
+    // Given a task and a project in a narrow touch browser.
+    await app.open("/");
+    const origin = new URL(await browser.url()).origin;
+    const client = createClient({ baseUrl: origin });
+
+    const { data: project } = await createProject({
+      client,
+      body: { name: "Touch " + randomUUID() },
+      throwOnError: true,
+    });
+
+    const { data: task } = await createTask({
+      client,
+      body: { title: "Touch " + randomUUID(), assigneeBotId: "default" },
+      throwOnError: true,
+    });
+
+    const touch = await chromium.launch();
+
+    try {
+      const page = await touch.newPage({
+        viewport: { width: 390, height: 844 },
+        hasTouch: true,
+        isMobile: true,
+      });
+
+      const reachable = async (link: Locator) => {
+        await link.scrollIntoViewIfNeeded();
+
+        return link.evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          const x = box.x + box.width / 2;
+          const y = box.y + box.height / 2;
+          const hit = (dx: number, dy: number) => el.contains(document.elementFromPoint(x + dx, y + dy));
+
+          return hit(0, -21.5) && hit(0, 21.5) && hit(-21.5, 0) && hit(21.5, 0);
+        });
+      };
+
+      // When the user visits a task and opens the sidebar.
+      await page.goto(origin + "/board/" + task.key);
+      await page.getByRole("heading", { name: task.title }).waitFor();
+      const board = await reachable(page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link"));
+      await page.getByRole("button", { name: /^Show sidebar/ }).tap();
+      const drawer = page.getByRole("dialog", { name: "Navigation" });
+
+      // Then each link owns the middle of all four edges of its 44px target.
+      expect({
+        board,
+        project: await reachable(drawer.getByRole("link", { name: project.name })),
+        settings: await reachable(drawer.locator('a[href="/b/default/bot"]')),
+      }).toEqual({ board: true, project: true, settings: true });
+    } finally {
+      await touch.close();
+    }
+  });
+
   test("narrow Web keeps the drawer inside the safe area after rotation", async ({
     app,
     browser,
@@ -885,28 +947,30 @@ test.describe("design contracts", () => {
     }
   });
 
-  test("Board quick-add and Bot filter controls meet touch targets on a phone", async ({ app, browser }) => {
+  test("TestUser can reach the phone Board controls with 44px touch targets", async ({ app, browser }) => {
+    // Given a narrow Board with all four summaries.
     await browser.setViewport({ width: 390, height: 844 });
     await app.open("/board");
 
-    const quickAdd = browser.locator('input[aria-label="Task title"]');
-    const filter = browser.locator('select[aria-label="Filter Board by Bot"]');
+    // When the filters and actions are visible.
+    await expect(browser.locator("[data-board-kpi-strip] button")).toHaveCount(4);
 
-    await expect(quickAdd).toBeVisible();
-    await expect(filter).toBeVisible();
+    const targets = await browser.evaluate(() =>
+      Array.from(
+        document.querySelectorAll(
+          'main select, [data-board-search], button[aria-label="New task"], [data-board-kpi-strip] button',
+        ),
+        (el) => {
+          const { width, height } = el.getBoundingClientRect();
 
-    const heights = await browser.evaluate(() => {
-      const quick = document.querySelector<HTMLElement>('input[aria-label="Task title"]');
-      const botFilter = document.querySelector<HTMLElement>('select[aria-label="Filter Board by Bot"]');
+          return Math.min(width, height);
+        },
+      ),
+    );
 
-      return {
-        quickAdd: quick?.getBoundingClientRect().height ?? 0,
-        filter: botFilter?.getBoundingClientRect().height ?? 0,
-      };
-    });
-
-    expect(heights.quickAdd, "quick-add input meets the 44px height").toBeGreaterThanOrEqual(44);
-    expect(heights.filter, "Bot filter control meets the 44px height").toBeGreaterThanOrEqual(44);
+    // Then each control has a full touch target.
+    expect(targets).toHaveLength(8);
+    expect(Math.min(...targets)).toBeGreaterThanOrEqual(44);
   });
 
   test("AdaptiveOverlay restores focus to its trigger", async ({ app, browser, screen }) => {

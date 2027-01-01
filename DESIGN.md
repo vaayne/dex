@@ -254,9 +254,14 @@ Cards use 16px inner list padding and one
 shared hairline between adjacent rows; titles, card edges, and page
 toolbars share the content boundary. Board task titles are the row's
 primary text (number, owner, time secondary), desktop rows at least 44px
-with columns aligned across groups. Board shows a single visible
-"Board" title (the content heading); its pane title bar keeps only the
-keyboard hint and bot filter actions, never a second heading. Needs you is the page's one
+with columns aligned across groups. Show the Board title once, in the
+phone header or the wider content heading. On phone Web and installed Web
+apps below 640px, pair the Project and Bot filters. Put search and New task
+on the next row. Use a two-column grid of status buttons with counts and
+visible breakdowns. Keep each target at least 44px tall. Use 4px gaps
+between these blocks so the first tasks stay in view.
+
+Needs you is the page's one
 high-attention group — a section dot plus the per-row reason tag carry it,
 with no left bar, so its card edge aligns with every other group's, and
 narrow screens wrap secondary fields first.

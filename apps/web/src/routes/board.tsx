@@ -44,7 +44,8 @@ export function BoardPage({
   initialQuery?: string;
   onSearchChange?: (patch: BoardSearchPatch) => void;
 }) {
-  const { compact, phoneTabs } = useContext(ShellContext);
+  const { compact = false, phone, phoneTabs } = useContext(ShellContext);
+  const compactWeb = compact && !phone;
 
   const { boardCompleted, setBoardCompleted, filter, setFilter, searchRequest, consumedSearchRef } =
     useContext(WorkContext)!;
@@ -52,6 +53,7 @@ export function BoardPage({
   const [localCompleted, setLocalCompleted] = useState<boolean | null>(null);
   const [selectionActive, setSelectionActive] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const createAction = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (phoneTabs || initialBot !== undefined || initialQuery !== undefined) {
@@ -77,7 +79,10 @@ export function BoardPage({
       const key = event.key.toLowerCase();
 
       if (key === "n") {
-        document.querySelector<HTMLInputElement>('input[aria-label="Task title"]')?.focus();
+        if (compactWeb) {
+          event.preventDefault();
+          createAction.current?.click();
+        } else document.querySelector<HTMLInputElement>('input[aria-label="Task title"]')?.focus();
 
         return;
       }
@@ -99,7 +104,7 @@ export function BoardPage({
     document.addEventListener("keydown", onKeyDown);
 
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [compactWeb]);
 
   const bot = filter.bot || undefined;
   const term = filter.query.trim().toLowerCase();
@@ -209,10 +214,13 @@ export function BoardPage({
     onSearchChange?.({ bot: nextBot || undefined });
   };
 
-  const scrollToCompleted = () => {
-    setCompletedOverride(true);
+  const jumpTo = (title: string) => {
+    if (title === "Completed") setCompletedOverride(true);
     requestAnimationFrame(() => {
-      document.querySelector('section[aria-label="Completed"]')?.scrollIntoView({ behavior: "smooth" });
+      const section = boardContent.current?.querySelector<HTMLElement>(`section[aria-label="${title}"]`);
+
+      if (compactWeb) section?.focus({ preventScroll: true });
+      section?.scrollIntoView({ behavior: compactWeb ? "auto" : "smooth" });
     });
   };
 
@@ -223,14 +231,21 @@ export function BoardPage({
       bot={bot}
       bots={bots}
       withDialog
-      header={phoneTabs}
+      header={phoneTabs || compactWeb}
+      quickCreateTrigger={compactWeb ? createAction : undefined}
       selectionActive={selectionActive}
     />
   );
 
   return (
     <MainPane headerTitle={compact ? "Board" : null} headerActions={phoneTabs ? quickAdd : undefined}>
-      <div ref={boardContent} className="mx-auto w-full max-w-[816px] space-y-5 px-4 py-5 sm:px-6 sm:py-6">
+      <div
+        ref={boardContent}
+        className={cn(
+          "mx-auto w-full max-w-[816px] px-4 sm:px-6 sm:py-6",
+          compactWeb ? "dex-compact-board space-y-1 pt-1 pb-5" : "space-y-5 py-5",
+        )}
+      >
         <ProjectTabs project={project} bot={bot} />
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <h1
@@ -240,7 +255,13 @@ export function BoardPage({
           >
             Board
           </h1>
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div
+            className={
+              compactWeb
+                ? "grid grid-cols-2 gap-x-2 gap-y-1 [&>select]:max-w-full [&>select]:truncate"
+                : "flex flex-col gap-2 sm:flex-row sm:items-center"
+            }
+          >
             <ProjectSelect filter value={project} onChange={(next) => onSearchChange?.({ project: next })} />
             <select
               aria-label="Filter Board by Bot"
@@ -255,33 +276,46 @@ export function BoardPage({
                 </option>
               ))}
             </select>
-            <div className="relative min-w-0 sm:w-64">
-              <Search
-                aria-hidden
-                className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-              />
-              <Input
-                ref={searchInputRef}
-                data-board-search=""
-                type="search"
-                aria-label="Search tasks"
-                placeholder="Search tasks"
-                className="pl-8 max-sm:min-h-11 pointer-coarse:min-h-11"
-                value={filter.query}
-                onChange={(event) => {
-                  const nextQuery = event.target.value;
+            <div className={compactWeb ? "col-span-2 flex items-center gap-2" : "contents"}>
+              <div className={cn("relative min-w-0 sm:w-64", compactWeb && "flex-1")}>
+                <Search
+                  aria-hidden
+                  className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+                />
+                <Input
+                  ref={searchInputRef}
+                  data-board-search=""
+                  type="search"
+                  aria-label="Search tasks"
+                  placeholder="Search tasks"
+                  className="pl-8 max-sm:min-h-11 pointer-coarse:min-h-11"
+                  value={filter.query}
+                  onChange={(event) => {
+                    const nextQuery = event.target.value;
 
-                  setFilter({ ...filter, query: nextQuery });
-                  onSearchChange?.({ q: nextQuery || undefined });
-                }}
-              />
+                    setFilter({ ...filter, query: nextQuery });
+                    onSearchChange?.({ q: nextQuery || undefined });
+                  }}
+                />
+              </div>
+              {compactWeb ? quickAdd : null}
             </div>
           </div>
         </div>
 
-        <div data-board-kpi-strip className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div
+          data-board-kpi-strip
+          className={cn(
+            "grid grid-cols-2 lg:grid-cols-4",
+            compactWeb ? "gap-x-2 border-b border-border" : "gap-3",
+          )}
+        >
           <BoardKpiCard
             name="needs-you"
+            compact={compactWeb}
+            onClick={
+              compactWeb && needsReady && boardNeedsYouCount > 0 ? () => jumpTo("Needs you") : undefined
+            }
             label="Needs you"
             count={needsReady ? boardNeedsYouCount : "—"}
             dotClass={boardNeedsYouCount > 0 ? "bg-orange-solid" : "bg-muted-foreground/35"}
@@ -294,6 +328,10 @@ export function BoardPage({
           />
           <BoardKpiCard
             name="in-progress"
+            compact={compactWeb}
+            onClick={
+              compactWeb && kpiReady && groups.inProgress.length > 0 ? () => jumpTo("In progress") : undefined
+            }
             label="In progress"
             count={kpiReady ? groups.inProgress.length : "—"}
             dotClass={groups.inProgress.length > 0 ? "bg-green-solid" : "bg-muted-foreground/35"}
@@ -305,6 +343,12 @@ export function BoardPage({
           />
           <BoardKpiCard
             name="queue"
+            compact={compactWeb}
+            onClick={
+              compactWeb && kpiReady && groups.waiting.length + groups.upNextReady.length > 0
+                ? () => jumpTo(groups.waiting.length ? "Waiting" : "Up Next")
+                : undefined
+            }
             label="Queue"
             count={kpiReady ? groups.waiting.length + groups.upNextReady.length : "—"}
             dotClass="border-[1.5px] border-foreground/60"
@@ -319,7 +363,10 @@ export function BoardPage({
             label="Completed"
             count={kpiReady ? completedDoneCount : "—"}
             dotClass="bg-green-solid"
-            onClick={groups.completed.length > 0 ? scrollToCompleted : undefined}
+            compact={compactWeb}
+            onClick={
+              groups.completed.length > 0 && (!compactWeb || kpiReady) ? () => jumpTo("Completed") : undefined
+            }
             caption={
               kpiReady && cancelledCount > 0
                 ? `${completedDoneCount} done · ${cancelledCount} cancelled`
@@ -329,7 +376,7 @@ export function BoardPage({
         </div>
 
         <div className="min-w-0 space-y-5">
-          {phoneTabs ? null : quickAdd}
+          {phoneTabs || compactWeb ? null : quickAdd}
 
           {tasks.isError ? (
             <Failure title="Could not load tasks" error={tasks.error} retry={() => void tasks.refetch()} />
@@ -434,6 +481,7 @@ function BoardKpiCard({
   count,
   dotClass,
   caption,
+  compact,
   highlight = false,
   onClick,
 }: {
@@ -442,9 +490,35 @@ function BoardKpiCard({
   count: number | "—";
   dotClass: string;
   caption?: string;
+  compact: boolean;
   highlight?: boolean;
   onClick?: () => void;
 }) {
+  if (compact) {
+    return (
+      <button
+        type="button"
+        data-board-kpi={name}
+        disabled={!onClick}
+        onClick={onClick}
+        className={cn(
+          "flex min-h-11 min-w-0 flex-col justify-center rounded-dex-row px-1 text-left text-xs text-muted-foreground tabular-nums outline-none enabled:hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring",
+          highlight && "bg-orange-tint/15",
+        )}
+      >
+        <span className="flex w-full flex-wrap items-center gap-x-1.5 font-medium">
+          <span aria-hidden className={cn("size-2 shrink-0 rounded-full", dotClass)} />
+          {label}
+          {onClick ? <ChevronRight className="size-3 shrink-0" aria-hidden /> : null}
+          <span className="ml-auto font-display text-2xl leading-none font-dex-display text-foreground">
+            {count}
+          </span>
+        </span>
+        {caption ? <span>{caption}</span> : null}
+      </button>
+    );
+  }
+
   const inner = (
     <>
       <div className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
@@ -628,12 +702,19 @@ function BoardSection({
   footer?: React.ReactNode;
   children: React.ReactNode;
 }) {
+  const { compact, phone } = useContext(ShellContext);
+  const compactWeb = compact && !phone;
+
   const countLabel = (
     <span className="font-sans text-sm font-medium text-muted-foreground tabular-nums">{count}</span>
   );
 
   return (
-    <section aria-label={title} className="dex-section flex min-w-0 flex-col gap-2">
+    <section
+      aria-label={title}
+      tabIndex={compactWeb ? -1 : undefined}
+      className={cn("dex-section flex min-w-0 flex-col", !compactWeb && "gap-2")}
+    >
       <h2 className="dex-section-label font-display text-lg font-dex-display tracking-[-0.015em] text-foreground">
         {disclosure ? (
           <button

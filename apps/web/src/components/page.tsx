@@ -48,14 +48,17 @@ export function HeaderBreadcrumb({
   if (phone && boardBack && items.some(({ to }) => to === "/board")) return <span>{current}</span>;
 
   return (
-    <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-sm font-normal">
+    <nav
+      aria-label="Breadcrumb"
+      className="dex-breadcrumb flex min-w-0 items-center gap-1 text-sm font-normal"
+    >
       {items.map((item) => (
         <span key={item.to} className="flex shrink-0 items-center gap-1">
           <Link
             href={item.to === "/board" && boardBack ? boardBack : undefined}
             to={item.to === "/board" && boardBack ? undefined : item.to}
             aria-label={item.to === "/board" && boardBack ? "Back to Board" : undefined}
-            className="rounded-dex-row px-1.5 py-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            className="flex items-center justify-center rounded-dex-row px-1.5 py-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           >
             {item.label}
           </Link>

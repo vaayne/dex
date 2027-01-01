@@ -71,10 +71,17 @@ state from the Runner list. The user can close the drawer while Dex waits.
 ## Board and Session navigation
 
 Board (`/board`) is a single-column Task and Attention workspace across Bots,
-shared identically across desktop and mobile. It shows the KPI strip, Bot
+shared across desktop and mobile. It shows the KPI strip, Bot
 filter, search, `QuickAddTask`, **Needs you**, **In progress**, **Waiting**,
 **Up Next**, **Updates**, and collapsed **Completed**. Opening `/sessions`
 redirects to `/board` with its Bot and query filters.
+
+Below 640 px in a browser or installed Web app, use **New task** or `N` to
+open the task form with the selected Project and Bot. Press Enter in the
+title field to create the Task. Each status button moves focus to its
+section. **Queue** goes to **Waiting** first, or **Up Next** if no Task is
+waiting. **Completed** expands the section, including cancelled Tasks.
+Empty sections and counts that are not ready have disabled buttons.
 
 Task details (`/board/$taskKey`) use a spacious 7:3 desktop layout (`≥ 64rem`):
 structured **Result**, **Goal**, and **Acceptance criteria** sit above a
