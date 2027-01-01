@@ -260,8 +260,10 @@ function RemoveProvider({
 }) {
   const { notify } = useApp();
   const models = useQuery(listModelsOptions({ query: { excludeProvider: provider.id } }));
-  const current = users.length > 0;
-  const names = users.map((bot) => bot.name).join(", ");
+  const readOnly = users.filter((bot) => bot.settingsReadOnly);
+  const editable = users.filter((bot) => !bot.settingsReadOnly);
+  const current = editable.length > 0;
+  const names = editable.map((bot) => bot.name).join(", ");
   const others = models.data?.models ?? [];
   const [next, setNext] = useState("");
 
@@ -277,7 +279,7 @@ function RemoveProvider({
       const model = others.find((m) => `${m.provider}/${m.id}` === next);
 
       await Promise.all(
-        users.map((user) =>
+        editable.map((user) =>
           saveBot(user.id!, (bot) => {
             const none = { provider: "", modelId: "" };
 
@@ -318,7 +320,7 @@ function RemoveProvider({
     onRemoved();
     notify(
       current && !next
-        ? `Removed ${provider.name}. ${names} ${users.length === 1 ? "has" : "have"} no model now.`
+        ? `Removed ${provider.name}. ${names} ${editable.length === 1 ? "has" : "have"} no model now.`
         : `Removed ${provider.name}.`,
     );
   }
@@ -334,15 +336,23 @@ function RemoveProvider({
       disabled={current && !models.data}
       error={remove.error ?? replace.error ?? (current ? models.error : null)}
     >
+      {readOnly.length ? (
+        <Note tone="warn">
+          {readOnly.map((bot) => bot.name).join(", ")} has read-only settings. Models from this provider will
+          stop working. Choose another model in the session.
+        </Note>
+      ) : null}
       {remove.isSuccess && replace.isError ? (
         <Note tone="warn">The provider is removed. Some bot models did not change; try again.</Note>
       ) : null}
       {current ? (
         <div className="flex flex-col gap-3 rounded-md bg-orange-tint p-3">
           <p className="text-sm font-medium text-foreground">
-            {names} {users.length === 1 ? "uses" : "use"} this provider now.
+            {names} {editable.length === 1 ? "uses" : "use"} this provider now.
           </p>
-          <Field label={users.length === 1 ? "After removal, the bot uses" : "After removal, these bots use"}>
+          <Field
+            label={editable.length === 1 ? "After removal, the bot uses" : "After removal, these bots use"}
+          >
             {({ id }) => (
               <Select
                 id={id}

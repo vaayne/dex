@@ -44,8 +44,11 @@ func (a *botExtensions) skillImportTool() *durable.ToolRegistration {
 			if name == "" {
 				name = path.Base(filepath.ToSlash(absolute))
 			}
-			scope, dir, rel, err := a.skillPath(args.Level+"/"+name, true)
-			if err != nil || strings.Contains(rel, "/") {
+			scope, dir, rel, err := a.skillPath(ctx, args.Level+"/"+name, true, true)
+			if err != nil {
+				return durable.ToolExecutionResult{}, err
+			}
+			if strings.Contains(rel, "/") {
 				return durable.ToolExecutionResult{}, errors.New("select dex or bot and a single skill directory name")
 			}
 			start, err := env.CanonicalPath(ctx, absolute)

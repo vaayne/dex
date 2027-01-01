@@ -20,6 +20,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vaayne/dex/internal/db"
+
 	"filippo.io/age"
 
 	"github.com/vaayne/dex/internal/db/sqlc"
@@ -146,6 +148,9 @@ func (s *Store) Edit(ctx context.Context, botID, scope, name string, value *stri
 	}
 	owner := ""
 	if scope == kindAgent {
+		if err := db.CheckBotWrite(ctx, s.q, botID); err != nil {
+			return err
+		}
 		owner = botID
 	}
 	return s.edit(ctx, scope, owner, name, value, true)

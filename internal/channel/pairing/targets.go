@@ -6,6 +6,8 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/vaayne/dex/internal/db"
+
 	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
@@ -59,6 +61,9 @@ func (s *Service) SetPrimaryNotificationTarget(ctx context.Context, botID, id st
 
 // An approval must match both the current target ID and the peer on the review page.
 func (s *Service) setPrimaryNotificationTargetLocked(ctx context.Context, botID, id, expectedPeer string) error {
+	if err := db.CheckBotWrite(ctx, s.q, botID); err != nil {
+		return err
+	}
 	list, err := s.notificationTargetsLocked(ctx, botID)
 	if err != nil {
 		return err

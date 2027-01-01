@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	durableenv "github.com/vaayne/dex/harness/env"
+	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/vault"
 )
 
@@ -19,6 +20,7 @@ import (
 type MemoryContext struct {
 	ProjectID    string
 	PrivateOwner string
+	BotReadOnly  bool
 }
 
 func (m *memoryRepo) access(ctx context.Context, botID string, id int64) (MemoryContext, error) {
@@ -41,6 +43,9 @@ type memoryTarget struct {
 
 func (a MemoryContext) resolve(botID, scope, raw string, search, write bool) (memoryTarget, error) {
 	var t memoryTarget
+	if write && scope == "bot_summary" && a.BotReadOnly {
+		return t, db.ErrCoordinatorReadOnly
+	}
 	if scope == "global_summary" || scope == "bot_summary" {
 		validPath := raw == "SUMMARY.md" || search && raw == ""
 		if write && a.ProjectID != "" || !validPath {
@@ -85,6 +90,9 @@ func (a MemoryContext) resolve(botID, scope, raw string, search, write bool) (me
 		}
 		t.owner = a.PrivateOwner
 		rel = "agents/" + t.owner + strings.TrimPrefix(rel, prefix)
+	}
+	if _, scoped := memoryAgentOwner(rel); write && scoped && a.BotReadOnly {
+		return t, db.ErrCoordinatorReadOnly
 	}
 	t.rel = rel
 	return t, err

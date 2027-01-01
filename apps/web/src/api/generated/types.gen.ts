@@ -2097,6 +2097,10 @@ export type Bot = {
      */
     readonly id?: string;
     /**
+     * Bot settings are shared across Projects and cannot be changed.
+     */
+    readonly settingsReadOnly?: boolean;
+    /**
      * Activity counts returned by GET /api/bots.
      */
     activity?: BotActivity;

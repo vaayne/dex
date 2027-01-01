@@ -11,6 +11,8 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/vaayne/dex/internal/db"
+
 	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/change"
@@ -202,6 +204,9 @@ func (s *Service) setToolModel(ctx context.Context, botID, slot, provider, model
 	defer s.mu.Unlock()
 	if !slices.Contains(toolSlots, slot) {
 		return ErrInvalid
+	}
+	if err := db.CheckBotWrite(ctx, s.q, botID); err != nil {
+		return err
 	}
 	affected := []string{botID}
 	if botID != "" {

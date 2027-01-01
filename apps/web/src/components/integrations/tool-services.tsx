@@ -57,12 +57,12 @@ export function ToolServices({
               onChange={(event) => setSelected(event.target.value)}
             >
               {bots.data?.bots.map((bot) => (
-                <option key={bot.id} value={bot.id}>
+                <option key={bot.id} value={bot.id} disabled={bot.settingsReadOnly}>
                   {bot.name}
                 </option>
               ))}
             </Select>
-            {botId && bots.data?.bots.some((bot) => bot.id === botId) ? (
+            {botId && bots.data?.bots.some((bot) => bot.id === botId && !bot.settingsReadOnly) ? (
               <Link
                 className={buttonVariants({ size: "sm", variant: "outline" })}
                 to="/b/$botId/integrations"

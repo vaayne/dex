@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vaayne/dex/internal/db"
+
 	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/harness/durable"
 	durableenv "github.com/vaayne/dex/harness/env"
@@ -242,8 +244,13 @@ func validSkillRel(rel string) bool {
 	return true
 }
 
-func (a *botExtensions) skillPath(raw string, whole bool) (scope, dir, rel string, err error) {
+func (a *botExtensions) skillPath(ctx context.Context, raw string, whole, write bool) (scope, dir, rel string, err error) {
 	scope, rel, _ = strings.Cut(raw, "/")
+	if write && scope == "agent" {
+		if err := db.CheckBotWrite(ctx, a.q, a.botID); err != nil {
+			return "", "", "", err
+		}
+	}
 	store := a.stores[scope]
 	if store == nil || !validSkillRel(rel) || (!whole && !strings.Contains(rel, "/")) {
 		return "", "", "", errors.New("use a skill path of the form <dex|agent>/<name>/<file>")
@@ -353,7 +360,7 @@ func (a *botExtensions) wrapSkillFileTool(builtins builtinSkillStore, base *dura
 			}
 			return builtins.read(args)
 		}
-		scope, dir, rel, err := a.skillPath(rawPath, name == "skill_delete")
+		scope, dir, rel, err := a.skillPath(ctx, rawPath, name == "skill_delete", !read)
 		if err != nil {
 			return durable.ToolExecutionResult{}, err
 		}

@@ -16,6 +16,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vaayne/dex/internal/db/sqlc"
+
 	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/harness/durable"
 	durableenv "github.com/vaayne/dex/harness/env"
@@ -69,6 +71,7 @@ func (e *extensionValidationError) Error() string { return e.Message }
 func (e *extensionValidationError) Unwrap() error { return ErrInvalidInput }
 
 type botExtensions struct {
+	q                 *sqlc.Queries
 	runtimeKey        string
 	levels            []ExtensionLevel
 	workspace, botDir string
@@ -186,7 +189,7 @@ func (a *Bots) SharedIntegrations(ctx context.Context) (SharedIntegrations, erro
 }
 
 func (a *botExtensions) forHandle(h runner.Handle) *botExtensions {
-	return &botExtensions{levels: a.levels, botID: a.botID, botDir: a.botDir, mcp: a.mcp, vault: a.vault, home: a.home, env: a.env, workspace: h.Workspace(), execHandle: h, stores: a.stores}
+	return &botExtensions{q: a.q, levels: a.levels, botID: a.botID, botDir: a.botDir, mcp: a.mcp, vault: a.vault, home: a.home, env: a.env, workspace: h.Workspace(), execHandle: h, stores: a.stores}
 }
 
 func (a *botExtensions) isRemote() bool {

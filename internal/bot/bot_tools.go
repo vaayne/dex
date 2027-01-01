@@ -52,7 +52,7 @@ func (s *Service) patchBot(ctx context.Context, id string, p Patch) (Bot, error)
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		var getErr error
-		oldRow, getErr = s.q.GetBot(ctx, id)
+		oldRow, getErr = s.writableBot(ctx, id)
 		if errors.Is(getErr, sql.ErrNoRows) {
 			return ErrNotFound
 		}
