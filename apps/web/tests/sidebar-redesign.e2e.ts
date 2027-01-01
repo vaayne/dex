@@ -41,6 +41,16 @@ test("TestUser sidebar shows Dex brand identity, original ground color and every
       botWeight: activeBot ? getComputedStyle(activeBot).fontWeight : "",
       botRadius: activeBot ? getComputedStyle(activeBot).borderRadius : "",
       botPillBg: activeBot?.parentElement ? getComputedStyle(activeBot.parentElement).backgroundColor : "",
+      botTextColor: activeBot ? getComputedStyle(activeBot).color : "",
+      sidebarAccentFg: (() => {
+        const probe = document.createElement("div");
+        probe.className = "text-sidebar-accent-foreground";
+        document.body.append(probe);
+        const color = getComputedStyle(probe).color;
+        probe.remove();
+
+        return color;
+      })(),
       sidebarAccentBg: (() => {
         const probe = document.createElement("div");
         probe.className = "bg-sidebar-accent";
@@ -76,6 +86,7 @@ test("TestUser sidebar shows Dex brand identity, original ground color and every
   expect(measured.botWeight).toBe("600");
   expect(measured.botRadius).toBe("12px");
   expect(measured.botPillBg).toBe(measured.sidebarAccentBg);
+  expect(measured.botTextColor).toBe(measured.sidebarAccentFg);
   expect(measured.beforeContent).toBe("none");
 });
 
@@ -329,15 +340,33 @@ test("TestUser at 180px keeps long CJK/English names, status, draft and gear wit
   const cjkGear = browser.locator(`#desktop-sidebar a[href="/b/${cjkBot.id}/bot"]`);
   await expect.poll(() => cjkGear.getAttribute("title")).toContain("Unsaved draft");
 
-  const focusedRing = await browser.evaluate(() => {
-    const el = document.activeElement;
+  await expect
+    .poll(() =>
+      browser.evaluate(
+        (id) => document.activeElement === document.querySelector(`#desktop-sidebar a[href="/b/${id}/bot"]`),
+        cjkBot.id,
+      ),
+    )
+    .toBe(true);
 
-    return el
-      ? getComputedStyle(el).boxShadow !== "none" || getComputedStyle(el).outlineStyle !== "none"
-      : false;
+  const gearRing = await browser.evaluate((id) => {
+    const el = document.querySelector(`#desktop-sidebar a[href="/b/${id}/bot"]`);
+    const s = el ? getComputedStyle(el) : null;
+
+    return {
+      isTargetGear: Boolean(el && document.activeElement === el),
+      ariaLabel: el?.getAttribute("aria-label") ?? "",
+      ringVisible: Boolean(
+        s && (s.boxShadow !== "none" || (s.outlineStyle !== "none" && Number.parseFloat(s.outlineWidth) > 0)),
+      ),
+    };
+  }, cjkBot.id);
+
+  expect(gearRing).toEqual({
+    isTargetGear: true,
+    ariaLabel: "Bot settings for 跨平台性能与稳定性工程助手",
+    ringVisible: true,
   });
-
-  expect(focusedRing).toBe(true);
 
   const narrowStatus = await browser.evaluate((id) => {
     const link = document.querySelector(`#desktop-sidebar a[href="/b/${id}"]`);
@@ -555,5 +584,310 @@ test("TestUser coarse pointer at 180px keeps visible name width, status dot and 
     expect(touchMetrics.ariaHasStatus).toBe(true);
   } finally {
     await touchBrowser.close();
+  }
+});
+
+test("TestUser short 390px window scrolls all navigation to the last Bot with Settings and keyboard reachable", async ({
+  app,
+  browser,
+}) => {
+  await browser.setViewport({ width: 1280, height: 900 });
+  await app.open("/b/default");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+  await Promise.all(
+    ["Alpha", "Bravo", "Charlie", "Delta", "Echo"].map((name) =>
+      createBot({
+        client,
+        body: { name: `${name} Bot`, provider: "faux", modelId: "echo" },
+        throwOnError: true,
+      }),
+    ),
+  );
+
+  await browser.setViewport({ width: 1280, height: 390 });
+  await app.open("/b/default");
+  await browser.locator("#desktop-sidebar [data-sidebar-scroller]").waitFor({ state: "visible" });
+
+  const initial = await browser.evaluate(() => {
+    const aside = document.querySelector("#desktop-sidebar")!;
+    const scroller = aside.querySelector<HTMLElement>("[data-sidebar-scroller]")!;
+    const board = aside.querySelector('nav[aria-label="Workspace"] a[href="/board"]')!;
+    const settings = aside.querySelector('nav[aria-label="Settings"] a[href="/settings"]')!;
+    const sr = scroller.getBoundingClientRect();
+    const br = board.getBoundingClientRect();
+    const settingsR = settings.getBoundingClientRect();
+    const asideR = aside.getBoundingClientRect();
+
+    return {
+      asideHeight: asideR.height,
+      clientHeight: scroller.clientHeight,
+      scrollHeight: scroller.scrollHeight,
+      scrollTop: scroller.scrollTop,
+      boardInsideScroller: br.top >= sr.top - 1 && br.bottom <= sr.bottom + 1,
+      settingsInsideAside: settingsR.top >= asideR.top && settingsR.bottom <= asideR.bottom + 1,
+    };
+  });
+
+  expect(initial.asideHeight).toBeLessThanOrEqual(380);
+  expect(initial.clientHeight).toBeGreaterThan(60);
+  expect(initial.scrollHeight).toBeGreaterThan(initial.clientHeight);
+  expect(initial.scrollTop).toBe(0);
+  expect(initial.boardInsideScroller).toBe(true);
+  expect(initial.settingsInsideAside).toBe(true);
+
+  await browser.evaluate(() => {
+    const scroller = document.querySelector<HTMLElement>("[data-sidebar-scroller]")!;
+    scroller.scrollTop = scroller.scrollHeight;
+  });
+
+  const bottomState = await browser.evaluate(() => {
+    const scroller = document.querySelector<HTMLElement>("#desktop-sidebar [data-sidebar-scroller]")!;
+    const sr = scroller.getBoundingClientRect();
+
+    const bots = [
+      ...scroller.querySelectorAll<HTMLElement>('nav[aria-label="Bots"] a[href^="/b/"]:not([href*="/bot"])'),
+    ];
+
+    const lastBot = bots.at(-1)!;
+    const lb = lastBot.getBoundingClientRect();
+
+    const settings = scroller
+      .closest("aside")!
+      .querySelector('nav[aria-label="Settings"] a[href="/settings"]')!;
+
+    const st = settings.getBoundingClientRect();
+
+    return {
+      lastBotHref: lastBot.getAttribute("href")!,
+      lastBotInScroller: lb.top >= sr.top - 1 && lb.bottom <= sr.bottom + 1,
+      lastBotAboveSettings: lb.bottom <= st.top + 1,
+      scrollTop: scroller.scrollTop,
+    };
+  });
+
+  expect(bottomState.scrollTop).toBeGreaterThan(0);
+  expect(bottomState.lastBotInScroller).toBe(true);
+  expect(bottomState.lastBotAboveSettings).toBe(true);
+
+  // Tab from the last Bot row lands on its own settings gear and keeps it scrolled into view.
+  await browser.evaluate((href) => {
+    document.querySelector<HTMLElement>(`#desktop-sidebar nav[aria-label="Bots"] a[href="${href}"]`)?.focus();
+  }, bottomState.lastBotHref);
+  await browser.keyboard.press("Tab");
+
+  const afterTab = await browser.evaluate((href) => {
+    const gear = document.querySelector<HTMLElement>(`#desktop-sidebar a[href="${href}/bot"]`)!;
+    const active = document.activeElement;
+    const asideR = document.querySelector("#desktop-sidebar")!.getBoundingClientRect();
+
+    const settingsTop = document
+      .querySelector('nav[aria-label="Settings"] a[href="/settings"]')!
+      .getBoundingClientRect().top;
+
+    const gr = gear.getBoundingClientRect();
+    const s = getComputedStyle(gear);
+
+    return {
+      isTargetGear: active === gear,
+      ringVisible: s.boxShadow !== "none" || s.outlineStyle !== "none",
+      inView: gr.top >= asideR.top && gr.bottom <= settingsTop + 1,
+    };
+  }, bottomState.lastBotHref);
+
+  expect(afterTab).toEqual({ isTargetGear: true, ringVisible: true, inView: true });
+
+  // Normal height keeps Footer pinned to the sidebar bottom.
+  await browser.setViewport({ width: 1440, height: 900 });
+  await expect
+    .poll(() =>
+      browser.evaluate(() => {
+        const aside = document.querySelector("#desktop-sidebar")!.getBoundingClientRect();
+
+        const settings = document
+          .querySelector('nav[aria-label="Settings"] a[href="/settings"]')!
+          .getBoundingClientRect();
+
+        return Math.abs(settings.bottom - aside.bottom) < 20 && aside.height > 800;
+      }),
+    )
+    .toBe(true);
+});
+
+test("TestUser narrow Needs square and Working circle markers keep shape, token and label semantics under reduced motion and touch", async ({
+  app,
+  browser,
+}) => {
+  await browser.setViewport({ width: 1440, height: 900 });
+  await app.open("/b/default");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: needsBot } = await createBot({
+    client,
+    body: { name: "Needs Shape Bot", provider: "faux", modelId: "tool" },
+    throwOnError: true,
+  });
+
+  const { data: needsMain } = await getMainSession({
+    client,
+    path: { botId: needsBot.id },
+    throwOnError: true,
+  });
+
+  await sendMessage({
+    client,
+    path: { botId: needsBot.id, sessionId: needsMain.id },
+    body: { id: randomUUID(), text: 'ask_user {"question":"Shape check?","options":["Yes","No"]}' },
+    throwOnError: true,
+  });
+
+  const { data: workBot } = await createBot({
+    client,
+    body: { name: "Work Shape Bot", provider: "faux", modelId: "bash" },
+    throwOnError: true,
+  });
+
+  const { data: workMain } = await getMainSession({
+    client,
+    path: { botId: workBot.id },
+    throwOnError: true,
+  });
+
+  await sendMessage({
+    client,
+    path: { botId: workBot.id, sessionId: workMain.id },
+    body: { id: randomUUID(), text: "sleep 15" },
+    throwOnError: true,
+  });
+
+  const measureStatusMarkers = () =>
+    browser.evaluate(
+      ([nb, wb]) => {
+        const probe = (cls: string) => {
+          const d = document.createElement("div");
+          d.className = cls;
+          document.body.append(d);
+          const bg = getComputedStyle(d).backgroundColor;
+          d.remove();
+
+          return bg;
+        };
+
+        const needsRow = document.querySelector(`#desktop-sidebar a[href="/b/${nb}"]`)!;
+        const workRow = document.querySelector(`#desktop-sidebar a[href="/b/${wb}"]`)!;
+        const needsMark = needsRow.querySelector<HTMLElement>('[data-status-marker="needs"]')!;
+        const workMark = workRow.querySelector<HTMLElement>("[data-working-fallback-dot]")!;
+        const needsName = needsRow.querySelector<HTMLElement>("span.truncate")!;
+        const workName = workRow.querySelector<HTMLElement>("span.truncate")!;
+
+        const needsGear = needsRow.parentElement!.querySelector<HTMLElement>(
+          'a[aria-label^="Bot settings for"]',
+        )!;
+
+        const workGear = workRow.parentElement!.querySelector<HTMLElement>(
+          'a[aria-label^="Bot settings for"]',
+        )!;
+
+        return {
+          needsRadius: getComputedStyle(needsMark).borderRadius,
+          workRadius: getComputedStyle(workMark).borderRadius,
+          needsBg: getComputedStyle(needsMark).backgroundColor,
+          workBg: getComputedStyle(workMark).backgroundColor,
+          orangeToken: probe("bg-orange-solid"),
+          greenToken: probe("bg-green-solid"),
+          needsAria: needsRow.getAttribute("aria-label") ?? "",
+          workAria: workRow.getAttribute("aria-label") ?? "",
+          needsNameWidth: needsName.getBoundingClientRect().width,
+          workNameWidth: workName.getBoundingClientRect().width,
+          needsClearsGear:
+            needsName.getBoundingClientRect().right <= needsGear.getBoundingClientRect().left + 1,
+          workClearsGear: workName.getBoundingClientRect().right <= workGear.getBoundingClientRect().left + 1,
+        };
+      },
+      [needsBot.id, workBot.id],
+    );
+
+  try {
+    await browser.emulateMedia({ reducedMotion: "reduce" });
+    await browser.evaluate(() => {
+      localStorage.setItem("dex-sidebar", "open");
+      localStorage.setItem("dex-sidebar-width", "180");
+    });
+    await app.open("/b/default");
+    await browser.locator(`#desktop-sidebar a[href="/b/${workBot.id}"] [data-working-fallback-dot]`).waitFor({
+      state: "attached",
+      timeout: 15000,
+    });
+
+    const expectStatusMarkers = (m: Awaited<ReturnType<typeof measureStatusMarkers>>) => {
+      expect(m.needsRadius).toBe("0px");
+      expect(Number.parseFloat(m.workRadius)).toBeGreaterThan(0);
+      expect(m.needsBg).toBe(m.orangeToken);
+      expect(m.workBg).toBe(m.greenToken);
+      expect(m.needsAria).toContain("Needs attention");
+      expect(m.workAria).toContain("Working");
+      expect(m.needsNameWidth).toBeGreaterThanOrEqual(32);
+      expect(m.workNameWidth).toBeGreaterThanOrEqual(32);
+      expect(m.needsClearsGear && m.workClearsGear).toBe(true);
+    };
+
+    expectStatusMarkers(await measureStatusMarkers());
+
+    // Coarse pointer + reduced motion keeps distinct shapes, labels and 44px touch clearance at 180px.
+    const origin = new URL(await browser.url()).origin;
+    const touchBrowser = await chromium.launch();
+
+    try {
+      const touchPage = await touchBrowser.newPage({
+        viewport: { width: 1280, height: 900 },
+        hasTouch: true,
+        isMobile: true,
+        reducedMotion: "reduce",
+      });
+
+      await touchPage.addInitScript(() => {
+        localStorage.setItem("dex-sidebar", "open");
+        localStorage.setItem("dex-sidebar-width", "180");
+      });
+      await touchPage.goto(`${origin}/b/default`, { waitUntil: "networkidle" });
+      await touchPage
+        .locator(`#desktop-sidebar a[href="/b/${workBot.id}"] [data-working-fallback-dot]`)
+        .waitFor({ state: "attached", timeout: 10000 });
+
+      const touch = await touchPage.evaluate(
+        ([nb, wb]) => {
+          const needsRow = document.querySelector<HTMLElement>(`#desktop-sidebar a[href="/b/${nb}"]`)!;
+          const workRow = document.querySelector<HTMLElement>(`#desktop-sidebar a[href="/b/${wb}"]`)!;
+          const needsMark = needsRow.querySelector<HTMLElement>('[data-status-marker="needs"]')!;
+          const workMark = workRow.querySelector<HTMLElement>("[data-working-fallback-dot]")!;
+
+          const gearH = workRow
+            .parentElement!.querySelector<HTMLElement>('a[aria-label^="Bot settings for"]')!
+            .getBoundingClientRect().height;
+
+          return {
+            needsRadius: getComputedStyle(needsMark).borderRadius,
+            workRadius: Number.parseFloat(getComputedStyle(workMark).borderRadius),
+            gearHeight: gearH,
+            needsAria: needsRow.getAttribute("aria-label") ?? "",
+            workAria: workRow.getAttribute("aria-label") ?? "",
+            needsNameWidth: needsRow.querySelector("span.truncate")!.getBoundingClientRect().width,
+            workNameWidth: workRow.querySelector("span.truncate")!.getBoundingClientRect().width,
+          };
+        },
+        [needsBot.id, workBot.id],
+      );
+
+      expect(touch.needsRadius).toBe("0px");
+      expect(touch.workRadius).toBeGreaterThan(0);
+      expect(touch.gearHeight).toBeGreaterThanOrEqual(44);
+      expect(touch.needsAria).toContain("Needs attention");
+      expect(touch.workAria).toContain("Working");
+      expect(touch.needsNameWidth).toBeGreaterThanOrEqual(32);
+      expect(touch.workNameWidth).toBeGreaterThanOrEqual(32);
+    } finally {
+      await touchBrowser.close();
+    }
+  } finally {
+    await browser.emulateMedia({ reducedMotion: "no-preference" });
   }
 });

@@ -134,17 +134,23 @@ export function Sidebar({
         </div>
       </div>
       <div className="dex-sidebar-search shrink-0 px-2 pb-2">{searchControl}</div>
-      <WorkspaceNav
-        area={area}
-        attentionCount={attentionCount}
-        automationFailed={(bots.data?.bots ?? []).some((bot) => bot.activity?.automationFailed)}
-        showHints={showHints}
-        onNavigate={onNavigate}
-      />
       <div className="dex-scroll-fade-host relative flex min-h-0 flex-1 flex-col">
-        <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-3">
-          <ProjectNav onNavigate={onNavigate} />
-          <nav aria-label="Bots" className="flex flex-col gap-0.5">
+        <div
+          ref={scrollRef}
+          data-sidebar-scroller=""
+          className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-3"
+        >
+          <WorkspaceNav
+            area={area}
+            attentionCount={attentionCount}
+            automationFailed={(bots.data?.bots ?? []).some((bot) => bot.activity?.automationFailed)}
+            showHints={showHints}
+            onNavigate={onNavigate}
+          />
+          <div className="shrink-0">
+            <ProjectNav onNavigate={onNavigate} />
+          </div>
+          <nav aria-label="Bots" className="flex shrink-0 flex-col gap-0.5">
             <div className="mt-2 flex items-center justify-between px-2 pt-1 pb-2">
               <h2 className="text-xs font-medium text-muted-foreground">Bots</h2>
               <button
@@ -252,7 +258,7 @@ function WorkspaceNav({
   const link = cn(buttonVariants({ variant: "ghost", size: "sm" }), row, current, "dex-touch-row w-full");
 
   return (
-    <nav aria-label="Workspace" className="flex shrink-0 flex-col gap-1 px-2 pb-2">
+    <nav aria-label="Workspace" className="flex shrink-0 flex-col gap-1">
       {workspaceNavItems.map((item) => {
         const Icon = item.icon;
         const prefetch = "prefetch" in item ? item.prefetch : undefined;
@@ -397,7 +403,9 @@ function BotGroup({
         onPointerDown={onPointerDown}
         className={cn(
           "dex-nav-row dex-touch-row flex h-10 min-w-0 flex-1 items-center gap-2.5 rounded-dex-group px-2 text-dex-detail dex-touch:text-dex-body outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          open ? "font-semibold text-foreground" : "font-medium text-muted-foreground hover:text-foreground",
+          open
+            ? "font-semibold text-sidebar-accent-foreground"
+            : "font-medium text-muted-foreground hover:text-foreground",
         )}
       >
         <span className={sidebarRowLead}>
@@ -414,13 +422,18 @@ function BotGroup({
           <ShortcutBadge keys={shortcut} className="ml-auto" />
         ) : status === "needs" ? (
           <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-orange">
-            <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange-solid" />
+            <span
+              aria-hidden
+              data-status-marker="needs"
+              className="size-2 shrink-0 rounded-none bg-orange-solid"
+            />
             <span className="@max-[15rem]/bot:hidden">Needs you</span>
           </span>
         ) : status === "working" && !animatedWorkingAvatar ? (
           <span
             aria-hidden
             data-working-fallback-dot=""
+            data-status-marker="working"
             className="size-2 shrink-0 rounded-full bg-green-solid"
           />
         ) : null}
