@@ -1,3 +1,4 @@
+import { useProjectNavigation } from "../../lib/project-navigation";
 import {
   ArrowRight,
   Brain,
@@ -1273,13 +1274,7 @@ const TranscriptItem = memo(function TranscriptItem({
     }
 
     case "task_wake":
-      return (
-        <SystemMarker>
-          <Link to="/board" className="font-semibold text-foreground underline-offset-3 hover:underline">
-            {item.title}
-          </Link>
-        </SystemMarker>
-      );
+      return <TaskWake title={item.title} />;
     case "assistant":
       if (!live && !item.text.trim()) return null;
 
@@ -1712,6 +1707,22 @@ function notificationRow(notice: TimelineNotification) {
       </header>
       <Markdown text={notice.text} />
     </article>
+  );
+}
+
+function TaskWake({ title }: { title: string }) {
+  const resource = useProjectNavigation();
+
+  return (
+    <SystemMarker>
+      <Link
+        to="/board"
+        {...resource("/board")}
+        className="font-semibold text-foreground underline-offset-3 hover:underline"
+      >
+        {title}
+      </Link>
+    </SystemMarker>
   );
 }
 

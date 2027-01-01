@@ -186,7 +186,9 @@ export function ArtifactsPage({
   const artifacts = matching.filter((item) => typeFilter === "All" || fileType(item.fileName) === typeFilter);
   // Explicit deep links can name older versions from a different Bot than the list row.
   const explicit = artifactId ? all.find((item) => item.id === artifactId) : undefined;
-  const active = artifactId ? explicit : desktop && !previewDismissed ? artifacts[0] : undefined;
+  const selected = artifactId ? explicit : desktop && !previewDismissed ? artifacts[0] : undefined;
+  // A Task can cite a deliverable outside the source Project. Keep the list scoped.
+  const historyId = project && artifactId && !botFilter ? artifactId : selected?.id;
   const mobileDetailOpen = !desktop && Boolean(artifactId);
 
   function reset() {
@@ -201,18 +203,19 @@ export function ArtifactsPage({
   useNativeBackOverlay(versionsOpen, () => setVersionsOpen(false));
 
   const history = useQuery({
-    ...listArtifactVersionsOptions({ path: { artifactId: active?.id ?? "" } }),
-    enabled: Boolean(active),
+    ...listArtifactVersionsOptions({ path: { artifactId: historyId ?? "" } }),
+    enabled: Boolean(historyId),
     staleTime: 0,
   });
 
+  const active = selected ?? history.data?.artifact;
   const versions = [...(history.data?.versions ?? [])].reverse();
 
   const current = history.isError
     ? undefined
     : versionNumber
       ? versions.find((entry) => entry.version === versionNumber)
-      : ((explicit && sessionId ? versions.find((entry) => entry.sessionId === sessionId) : undefined) ??
+      : ((artifactId && sessionId ? versions.find((entry) => entry.sessionId === sessionId) : undefined) ??
         versions[0]);
 
   const fileName = current?.fileName ?? active?.fileName ?? "";
@@ -583,9 +586,9 @@ export function ArtifactsPage({
                 <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
                   {active && current ? (
                     <FilePreview entry={current} />
-                  ) : active && history.isPending ? (
+                  ) : historyId && history.isPending ? (
                     <Loading />
-                  ) : active && history.isError ? (
+                  ) : historyId && history.isError ? (
                     <Failure title="Could not load version history" error={history.error}>
                       <ArtifactRetry onClick={() => void history.refetch()} />
                     </Failure>

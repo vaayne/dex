@@ -37,3 +37,15 @@ export function useProjectNavigation() {
     return { search: { project }, state: { resourceFrom: href } };
   };
 }
+
+export function useArtifactNavigation() {
+  const resource = useProjectNavigation();
+  const to = "/artifacts" as const;
+  const { search, state } = resource(to);
+
+  return (artifact: string, version: number, session?: number) => ({
+    to,
+    search: { ...search, artifact, version, session },
+    state,
+  });
+}
