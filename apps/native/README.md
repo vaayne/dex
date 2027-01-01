@@ -69,6 +69,7 @@ MCP OAuth uses the system authentication session on macOS, iOS, and Android. It 
 
 The root `go.mod` pins NSGo. Run `mise exec -- go tool nsgo` from
 `apps/native/` to use `nsgo.yaml`.
+For iOS builds, use the commands below. They build a temporary NSGo v0.8.0 CLI so the share extension declares the same minimum iOS version as its executable. The app dependencies do not change.
 
 - `apps/native/` owns app startup, workspace selection, theme, and platform build inputs.
 - `internal/webview/` hosts the platform views and handles navigation. The stub on other platforms exists for Go builds and headless tests.
@@ -117,7 +118,7 @@ Use a valid Apple Development signing identity with its private key in an unlock
 Enable App Group `group.io.recally.dex` for `io.recally.dex`, the share extension `io.recally.dex.share`, and the widget extension `io.recally.dex.widgets`. Use a profile for each ID that grants the same group. Set `IOS_SHARE_PROFILE` and `IOS_WIDGETS_PROFILE` to the absolute paths of the share and widget extension profiles. The `-share-profile` and `-widgets-profile` flags supply the profiles without storing their paths in `nsgo.yaml`.
 
 ```sh
-mise exec -- go tool nsgo build -target ios -channel none \
+mise exec -- ../../.mise/scripts/nsgo-ios build -target ios -channel none \
   -sign "${IOS_SIGN_ID:?Set the iOS signing identity}" \
   -profile "${IOS_PROFILE:?Set the iOS development or Ad Hoc profile path}" \
   -share-profile "${IOS_SHARE_PROFILE:?Set the iOS share extension profile path}" \
@@ -128,7 +129,7 @@ mise exec -- go tool nsgo build -target ios -channel none \
 The build creates a signed iPhoneOS `.app` and an `.ipa` in the target directory. NSGo also copies the IPA and its SHA-256 checksum to the output's `releases/` directory. Verify the app before you keep or hand off the IPA. Set `DEVICE_APP` to the `.app` path from that build:
 
 ```sh
-codesign --verify --deep --strict "${DEVICE_APP:?Set the iPhoneOS app path}"
+mise exec -- bun ../../.mise/scripts/verify-ios.ts "${DEVICE_APP:?Set the iPhoneOS app path}"
 codesign -dvv "$DEVICE_APP"
 plutil -extract CFBundleSupportedPlatforms xml1 -o - "$DEVICE_APP/Info.plist"
 test -f "$DEVICE_APP/embedded.mobileprovision"
@@ -175,7 +176,7 @@ xcrun stapler validate "${MAC_DMG:?Set the notarized DMG path}"
 Register the bundle ID and create the matching App Store Connect app record. Use an App Store distribution provisioning profile and its Apple Distribution identity. A development or Ad Hoc IPA cannot be used. The build uses the same 1024 × 1024 [app icon](../assets/dex.png) as macOS and the web UI. Confirm privacy and export compliance. Use a new build number for the app version. Set `IOS_STORE_PROFILE` to the absolute app profile path. Set `IOS_SHARE_PROFILE` and `IOS_WIDGETS_PROFILE` to the App Store profiles for the share and widget extensions. All three profiles must grant `group.io.recally.dex`. Set `IOS_DISTRIBUTION_ID` to the signing identity. Set `IOS_BUILD_NUMBER` to the next build number.
 
 ```sh
-mise exec -- go tool nsgo build -target ios -channel store \
+mise exec -- ../../.mise/scripts/nsgo-ios build -target ios -channel store \
   -sign "${IOS_DISTRIBUTION_ID:?Set the Apple Distribution identity}" \
   -profile "${IOS_STORE_PROFILE:?Set the App Store profile path}" \
   -share-profile "${IOS_SHARE_PROFILE:?Set the App Store share extension profile path}" \
@@ -187,7 +188,15 @@ mise exec -- go tool nsgo build -target ios -channel store \
 For upload, provide an authorized App Store Connect team API key through `NSGO_APP_STORE_KEY` (the `.p8` path), `NSGO_APP_STORE_KEY_ID`, and `NSGO_APP_STORE_ISSUER`. Set `IOS_STORE_IPA` to the signed IPA from the `testflight` output. Run the next command only when you intend to upload the build:
 
 ```sh
-mise exec -- go tool nsgo publish ios "${IOS_STORE_IPA:?Set the App Store IPA path}"
+(
+  set -e
+  ipa="${IOS_STORE_IPA:?Set the App Store IPA path}"
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  ditto -x -k "$ipa" "$work"
+  mise exec -- bun ../../.mise/scripts/verify-ios.ts "$work/Payload/Dex.app"
+  mise exec -- go tool nsgo publish ios "$ipa"
+)
 ```
 
 Wait for processing in App Store Connect. Complete any required compliance or beta review steps there. Then assign the build to the intended TestFlight testers. A successful upload does not release the app on the App Store.
