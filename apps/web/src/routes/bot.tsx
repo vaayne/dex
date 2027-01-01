@@ -1,14 +1,13 @@
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { useBotSettings, useBotId } from "../lib/bot-scope";
 import { useState } from "react";
-import { Link, useSearch } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import {
   getBotIntegrationsOptions,
   listBotPluginToolsOptions,
   listModelsOptions,
-  listProjectsOptions,
   getToolModelsOptions,
   getNotificationTargetsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
@@ -23,7 +22,6 @@ import { InstructionsEditor } from "../components/instructions-editor";
 import { Badge } from "../components/ui/badge";
 
 import { BotAvatar } from "../components/bot-avatar";
-import { projectRoute } from "../components/project-nav";
 import { ConvertBot } from "../components/convert-bot";
 import { BotAvatarSettings } from "../components/bot-avatar-settings";
 import { BotChannelsSection } from "./channels";
@@ -73,9 +71,6 @@ export function BotPage() {
 
 function CoordinatorSettings({ bot }: { bot: Settings["bot"] }) {
   const botId = useBotId();
-  const { project } = useSearch({ from: "/b/$botId/bot" });
-  const projects = useQuery({ ...listProjectsOptions(), enabled: !!project });
-  const current = projects.data?.projects.find((p) => p.id === project);
   const models = useQuery(getToolModelsOptions({ path: { botId } }));
   const targets = useQuery(getNotificationTargetsOptions({ path: { botId } }));
 
@@ -108,14 +103,7 @@ function CoordinatorSettings({ bot }: { bot: Settings["bot"] }) {
           </dl>
         </Panel>
         <p className="mt-2 text-sm text-muted-foreground">
-          Keep instructions and memory in your project. Choose a model in the session.{" "}
-          {current ? (
-            <Link className="underline" {...projectRoute(current.mainSessionId)}>
-              Open {current.name}
-            </Link>
-          ) : (
-            "Open your project from Projects."
-          )}
+          Manage instructions and memory in your current project. Choose a model in the session.
         </p>
       </Section>
       <Section title="Tool models">

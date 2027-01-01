@@ -826,13 +826,7 @@ function BotPane({
                     <DropdownMenuItem
                       className={menuItemClass}
                       aria-label="Bot settings"
-                      onClick={() =>
-                        void navigate({
-                          to: "/b/$botId/bot",
-                          params: { botId },
-                          search: { project: confirmedShown?.projectId },
-                        })
-                      }
+                      onClick={() => void navigate({ to: "/b/$botId/bot", params: { botId } })}
                     >
                       <SettingsIcon className="size-4" aria-hidden />
                       <span className="flex-1">Settings</span>

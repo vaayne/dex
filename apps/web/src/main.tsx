@@ -131,6 +131,9 @@ function EventSessionRoute() {
 const page = <P extends string>(path: P, component: RouteComponent) =>
   createRoute({ getParentRoute: () => root, path, component });
 
+const botPage = <P extends string>(path: P, component: RouteComponent) =>
+  createRoute({ getParentRoute: () => botPages, path, component });
+
 // Router preloads only the registered component, not the lazy page it renders.
 function withPagePreload(
   component: RouteComponent,
@@ -139,13 +142,7 @@ function withPagePreload(
   return Object.assign(component, { preload: () => lazyPage.preload?.() });
 }
 
-const botSettings = createRoute({
-  getParentRoute: () => botPages,
-  path: "/bot",
-  validateSearch: z.object({ project: z.string().optional().catch(undefined) }),
-  component: BotPage,
-});
-
+const botSettings = botPage("/bot", BotPage);
 const bots = page("/bots", BotsPage);
 
 const skills = createRoute({
