@@ -94,6 +94,12 @@ func TestUserBotUsesOnePasswordThroughTheCLI(t *testing.T) {
 	if err != nil || guide == nil || !strings.Contains(*guide, "op read") || strings.Contains(*guide, "ops-token") {
 		t.Fatalf("guide: %v %v", guide, err)
 	}
+	// Older snapshots can include a private directory list before the same guidance.
+	current := inspectSection("extension-guide", "<extension-guide>\n"+*guide+"\n</extension-guide>")
+	legacy := inspectSection("extension-guide", "<extension-guide>\n- bot: /private-fixture/\n"+*guide+"\n</extension-guide>")
+	if current.Source != "Integrations → Secrets → 1Password" || legacy.Source != "Integrations" || current.Content != nil || legacy.Content != nil {
+		t.Error("inspector must identify only the current 1Password guide and hide both bodies")
+	}
 	// When op is not installed, then the prompt does not mention it and the page warns.
 	env = newToolEnv(home, map[string]string{"PATH": t.TempDir()}, nil)
 	env.setOnePassword(OnePassword{Mode: "connect", ConnectHost: "http://connect", ConnectToken: "c-token"})

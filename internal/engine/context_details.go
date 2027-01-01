@@ -130,7 +130,10 @@ func inspectSection(key, value string) ContextSection {
 	case "skills":
 		row.Name, row.Source = "Skills", "Integrations → Skills or workspace SKILL.md"
 	case "extension-guide":
-		row.Name, row.Source = "Integrations", "Integrations · Skills and MCP"
+		row.Name, row.Source = "Extension guide", "Integrations"
+		if value == "<extension-guide>\n"+opCLIGuide+"\n</extension-guide>" {
+			row.Source = "Integrations → Secrets → 1Password"
+		}
 	case "workdir":
 		row.Name, row.Source = "Working directory", "Session or Project settings · Working directory"
 	case "runner-tools":
