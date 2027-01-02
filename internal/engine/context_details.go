@@ -8,6 +8,7 @@ import (
 
 	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/harness/durable"
+	"github.com/vaayne/dex/internal/prompts"
 )
 
 // These are the only fields allowed across the inspection boundary. Never return
@@ -117,8 +118,18 @@ func inspectSection(key, value string) ContextSection {
 		if value == "<dex-guide>\n"+dexGuide+"\n</dex-guide>" {
 			row.Content = new(dexGuide)
 		}
-	case "front-desk", "work-loop", "child-rules":
-		row.Name, row.Source, row.Dynamic = "Session role", "Dex session rules · automatic", false
+	case "front-desk", "coordinator", "task-delivery", "child-rules", "work-loop":
+		role := map[string]struct{ name, label, body string }{
+			"front-desk":    {"Main role", "Main", prompts.MainRole()},
+			"coordinator":   {"Project coordinator", "Project Main", prompts.CoordinatorRole()},
+			"task-delivery": {"Task delivery role", "Task delivery", prompts.DeliveryRole()},
+			"work-loop":     {"Work role", "Work", prompts.WorkRole()},
+			"child-rules":   {"Child role", "Child", prompts.ChildRole()},
+		}[key]
+		row.Name, row.Source, row.Dynamic = role.name, "Dex role prompt · "+role.label, false
+		if value == "<"+key+">\n"+role.body+"\n</"+key+">" {
+			row.Content = &role.body
+		}
 	case "instructions":
 		row.Name, row.Source = "Instructions", "Bot or Project settings · Instructions and AGENTS.md"
 	case "memory":

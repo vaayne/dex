@@ -98,3 +98,13 @@ Read before using the Task Timeline for instructions, decisions or results.
   permission for each action and version. Do not relay reviews, attachments
   or controls to external channels. Without a verified recipient and safe
   authenticated entry point, send nothing.
+
+## Working environment
+
+Use `task_new` or `task_update` with `workdir` to pin a Runner and directory.
+For example, use `{"runnerId":"local","path":"/work/repo"}` as the value.
+Use an empty path for the Runner workspace. Update the environment separately
+from status and assignment. Stop delivery before changing the Runner.
+The responsible Session can bind a worktree on the current Runner when no
+other work is active. New Children inherit the Task environment by default.
+Review, restart and reassignment keep the same environment.

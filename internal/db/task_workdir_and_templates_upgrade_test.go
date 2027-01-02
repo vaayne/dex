@@ -32,14 +32,14 @@ func TestUserUpgradesToTaskWorkdirAndBotTemplates(t *testing.T) {
 
 	for _, stmt := range []string{
 		`INSERT INTO bots (id, name, model_provider, model_id, created_at) VALUES ('coder', 'Coder', 'faux', 'echo', 1), ('coordinator', 'Coordinator', '', '', 1)`,
-		`INSERT INTO runners (id, name, kind, config, secret, created_at, updated_at) VALUES ('r-netcup', 'Netcup', 'runner', '{}', '', 1, 1)`,
+		`INSERT INTO runners (id, name, kind, config, secret, created_at, updated_at) VALUES ('r-remote', 'Remote', 'runner', '{}', '', 1, 1)`,
 		`BEGIN;
 		 INSERT INTO sessions (id, bot_id, channel_key, project_id, title, runner_id, cwd, created_at) VALUES
 			(10, 'coder', 'chat:10', NULL, 'nonproj-implicit-local', '', '/wt/nonproj', 1),
-			(11, 'coder', 'chat:11', NULL, 'explicit-remote', 'r-netcup', '/wt/remote', 1),
+			(11, 'coder', 'chat:11', NULL, 'explicit-remote', 'r-remote', '/wt/remote', 1),
 			(20, 'coordinator', 'project:p1', 'p1', 'p1 main', '', '', 1);
 		 INSERT INTO projects (id, name, icon, description, instructions, workdir, main_session_id, created_at, updated_at, creation_hash)
-			VALUES ('p1', 'Dex', '', '', '', '{"runnerId":"r-netcup","path":"/repo/main"}', 20, 1, 1, X'01020304');
+			VALUES ('p1', 'Dex', '', '', '', '{"runnerId":"r-remote","path":"/repo/main"}', 20, 1, 1, X'01020304');
 		 COMMIT;`,
 		`INSERT INTO sessions (id, bot_id, channel_key, project_id, title, runner_id, cwd, created_at) VALUES
 			(21, 'coder', 'chat:21', 'p1', 'proj-inherit', '', '', 1),
@@ -70,9 +70,9 @@ func TestUserUpgradesToTaskWorkdirAndBotTemplates(t *testing.T) {
 
 	want := map[string]struct{ runner, cwd string }{
 		"t-nonproj":      {runner: "local", cwd: "/wt/nonproj"},
-		"t-remote":       {runner: "r-netcup", cwd: "/wt/remote"},
-		"t-proj-inherit": {runner: "r-netcup", cwd: "/repo/main"},
-		"t-proj-cwd":     {runner: "r-netcup", cwd: "/wt/custom"},
+		"t-remote":       {runner: "r-remote", cwd: "/wt/remote"},
+		"t-proj-inherit": {runner: "r-remote", cwd: "/repo/main"},
+		"t-proj-cwd":     {runner: "r-remote", cwd: "/wt/custom"},
 		"t-ready":        {runner: "", cwd: ""},
 		"t-done":         {runner: "", cwd: ""},
 	}

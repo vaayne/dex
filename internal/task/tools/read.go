@@ -177,7 +177,11 @@ func entryInfo(e sqlc.ListTaskTimelineRow) (TaskEntryInfo, error) {
 }
 
 func summary(task sqlc.Task) TaskInfo {
-	return TaskInfo{ProjectID: task.ProjectID.String, Revision: task.Revision, ResponsibleSessionID: task.ResponsibleSessionID.Int64, AcceptanceCriteria: task.AcceptanceCriteria, AcceptanceResult: task.AcceptanceResult, ID: task.ID, Key: tasksvc.FormatKey(task.Number), Title: task.Title, Status: task.Status, UpdatedAt: task.UpdatedAt,
+	var w *tasksvc.Workdir
+	if task.RunnerID != "" {
+		w = &tasksvc.Workdir{RunnerID: task.RunnerID, Path: task.Cwd}
+	}
+	return TaskInfo{Workdir: w, ProjectID: task.ProjectID.String, Revision: task.Revision, ResponsibleSessionID: task.ResponsibleSessionID.Int64, AcceptanceCriteria: task.AcceptanceCriteria, AcceptanceResult: task.AcceptanceResult, ID: task.ID, Key: tasksvc.FormatKey(task.Number), Title: task.Title, Status: task.Status, UpdatedAt: task.UpdatedAt,
 		AssigneeBotID: task.AssigneeBotID, OwnerBotID: tasksvc.OwnerBotID(task)}
 }
 

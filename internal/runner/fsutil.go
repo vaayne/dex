@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	durableenv "github.com/vaayne/dex/harness/env"
+	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
 const (
@@ -212,6 +213,13 @@ func ResolveWorkdirPath(ctx context.Context, h Handle, raw string) (string, erro
 	return resolveWorkdirPath(ctx, env, h.Home(), raw)
 }
 
+func workdirPathError(err error) error {
+	if errors.Is(err, outbound.ErrOffline) || errors.Is(err, outbound.ErrUnknown) || errors.Is(err, ErrUnavailable) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	return fmt.Errorf("%w: directory is unavailable", ErrInvalidPath)
+}
+
 func resolveWorkdirPath(ctx context.Context, env durableenv.ExecutionEnv, home, raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -226,7 +234,7 @@ func resolveWorkdirPath(ctx context.Context, env durableenv.ExecutionEnv, home, 
 		} else {
 			joined, err := env.JoinPath(ctx, []string{home, strings.TrimPrefix(raw, "~/")})
 			if err != nil {
-				return "", fmt.Errorf("%w: directory is unavailable", ErrInvalidPath)
+				return "", workdirPathError(err)
 			}
 			raw = joined
 		}
@@ -237,7 +245,7 @@ func resolveWorkdirPath(ctx context.Context, env durableenv.ExecutionEnv, home, 
 	clean := cleanAbsPath(raw)
 	info, err := StatFollow(ctx, env, clean)
 	if err != nil {
-		return "", fmt.Errorf("%w: directory is unavailable", ErrInvalidPath)
+		return "", workdirPathError(err)
 	}
 	if info.Kind != durableenv.FileKindDirectory {
 		return "", fmt.Errorf("%w: path must be a directory", ErrInvalidPath)

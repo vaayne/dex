@@ -2,12 +2,15 @@ package session
 
 import (
 	"context"
+	"encoding/json/v2"
 	"fmt"
 
 	"github.com/vaayne/dex/internal/change"
+	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/runner"
+	tasksvc "github.com/vaayne/dex/internal/task"
 )
 
 var (
@@ -34,7 +37,7 @@ func (s *Service) SetWorkdirOnRunner(ctx context.Context, botID string, id int64
 	if isolatedEventSession(conv.ChannelKey) {
 		return "", eventScopeError()
 	}
-	target, err := workdirTarget(ctx, s.q, conv)
+	target, err := editTarget(ctx, s.q, conv)
 	if err != nil {
 		return "", err
 	}
@@ -52,13 +55,13 @@ func (s *Service) SetWorkdirOnRunner(ctx context.Context, botID string, id int64
 		return "", err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := saveWorkdir(ctx, q, botID, id, conv.RunnerID, path, target); err != nil {
+	if err := s.saveWorkdir(ctx, q, botID, id, conv.RunnerID, path, target, engine.TaskContext{}); err != nil {
 		return "", err
 	}
 	if err := tx.Commit(); err != nil {
 		return "", err
 	}
-	s.Changes.Publish(change.TopicSessions)
+	s.Changes.Publish(change.TopicSessions, change.TopicBoard)
 	return path, nil
 }
 
@@ -91,31 +94,87 @@ func workdirTarget(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (Schedu
 	return scheduledWorkdir(ctx, q, c.RunnerID, c.Cwd)
 }
 
-func saveWorkdir(ctx context.Context, q *sqlc.Queries, botID string, id int64, runnerID, path string, target ScheduledWorkdir) error {
+type workdirEdit struct {
+	ScheduledWorkdir
+	taskID               string
+	generation, revision int64
+}
+
+func editTarget(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (workdirEdit, error) {
+	w, err := workdirTarget(ctx, q, c)
+	if err != nil {
+		return workdirEdit{}, err
+	}
+	target := workdirEdit{ScheduledWorkdir: w}
+	t, active, err := tasksvc.ActiveDeliveryTask(ctx, q, c.ID)
+	if active && t.ResponsibleSessionID.Int64 == c.ID {
+		target.taskID, target.generation, target.revision = t.ID, t.Generation, t.Revision
+	}
+	return target, err
+}
+
+func (s *Service) saveWorkdir(ctx context.Context, q *sqlc.Queries, botID string, id int64, runnerID, path string, target workdirEdit, r engine.TaskContext) error {
 	conv, err := botSession(ctx, q, botID, id)
 	if err != nil {
 		return err
 	}
-	if conv.ProjectID.Valid {
-		n, err := q.CountPendingSession(ctx, id)
-		if err != nil {
-			return err
-		}
-		if n > 0 {
-			return errLocationChanged
-		}
-	}
-	if conv.RunnerID != runnerID {
-		return errLocationChanged
-	}
-	current, err := workdirTarget(ctx, q, conv)
+	current, err := editTarget(ctx, q, conv)
 	if err != nil {
 		return err
 	}
-	if current != target {
+	if current != target || conv.RunnerID != runnerID {
 		return errLocationChanged
 	}
-	// An edited path belongs to the machine where it was validated.
+	if target.taskID != "" {
+		t, err := q.GetTask(ctx, target.taskID)
+		if err != nil {
+			return err
+		}
+		actor, source := tasksvc.Owner, db.SourceUser
+		if r.ConversationID != 0 {
+			caller, src, err := liveWorkSource(ctx, q, r)
+			if err != nil {
+				return err
+			}
+			actor, err = tasksvc.BotForInput(ctx, q, caller, src, r.RunInputIDs...)
+			if err != nil {
+				return err
+			}
+			source = ToolInput(src, s.UserOrigin)
+		}
+		_, err = tasksvc.NewLedger(q).SetWorkdir(ctx, actor, source, t, tasksvc.WorkdirChange{
+			RunnerID: target.RunnerID, Path: path, ExpectedRevision: &target.revision, ExpectedGen: &target.generation, ExpectedSession: &id, ExpectedRunnerID: &target.RunnerID, ExpectedRunnerRev: &target.Revision}, s.now().UnixMilli())
+		return err
+	}
+	if conv.ProjectID.Valid || conv.ParentID.Valid {
+		var exclude []string
+		if r.ConversationID != 0 {
+			caller, src, err := liveWorkSource(ctx, q, r)
+			if err != nil {
+				return err
+			}
+			if caller.ID == id {
+				exclude = r.RunInputIDs
+				if len(exclude) == 0 {
+					exclude = []string{src.ID}
+				}
+			}
+		}
+		ids, err := json.Marshal(exclude)
+		if err != nil {
+			return err
+		}
+		n, err := q.CountPendingSessionExcluding(ctx, sqlc.CountPendingSessionExcludingParams{SessionID: id, ExcludeIds: string(ids)})
+		if err != nil {
+			return err
+		}
+		if n > 0 || conv.AbortPending != 0 {
+			return errLocationChanged
+		}
+	}
+	if conv.ParentID.Valid {
+		return q.SetSessionLocationExplicit(ctx, sqlc.SetSessionLocationExplicitParams{ID: id, BotID: botID, RunnerID: target.RunnerID, Cwd: path, WorkdirExplicit: 1})
+	}
 	if path != "" && conv.ProjectID.Valid {
 		runnerID = target.RunnerID
 	}

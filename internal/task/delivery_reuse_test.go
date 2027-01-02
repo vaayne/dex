@@ -285,3 +285,38 @@ func TestUserTaskSourceDefaultsApplyOnlyWhenCreatingSession(t *testing.T) {
 		t.Fatalf("created Session defaults = %+v, %v; want source runner and cwd", createdSession, err)
 	}
 }
+
+func TestTaskWorkdirFiltersDeliveryCandidatesBeforeReuse(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	conn, q, svc := openBoardTest(t)
+	task := createBoardTestTask(t, svc, "Keep linked history", tasksvc.StatusReady)
+	boardExec(t, conn, "UPDATE tasks SET runner_id='local', cwd='/target' WHERE id=?", task.ID)
+	var ids []int64
+	for i, key := range []string{"other", "busy", "idle"} {
+		c, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: "assignee", ChannelKey: "chat:" + key, Title: key, CreatedAt: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, c.ID)
+		boardExec(t, conn, "INSERT INTO task_sessions(task_id,session_id,linked_at) VALUES(?,?,?)", task.ID, c.ID, i+1)
+		boardExec(t, conn, "UPDATE sessions SET runner_id='local',cwd='/old' WHERE id=?", c.ID)
+	}
+	boardExec(t, conn, "UPDATE sessions SET runner_id='other-runner' WHERE id=?", ids[0])
+	boardExec(t, conn, "INSERT INTO submissions(id,session_id,content,status,created_at,source,origin) VALUES('chat-busy',?,'chat','pending',1,'user','web')", ids[1])
+	for range 2 {
+		started, err := svc.UpdateTask(ctx, task.ID, tasksvc.UpdateParams{Status: new(tasksvc.StatusInProgress)})
+		if err != nil || started.Task.ResponsibleSessionID.Int64 != ids[2] {
+			t.Fatalf("selected %v, want %d: %v", started.Task.ResponsibleSessionID, ids[2], err)
+		}
+		for i, id := range ids {
+			c, err := q.GetSession(ctx, id)
+			if err != nil || c.Cwd != []string{"/old", "/old", "/target"}[i] {
+				t.Fatalf("candidate %d: %q, %v", id, c.Cwd, err)
+			}
+		}
+		if _, err := svc.UpdateTask(ctx, task.ID, tasksvc.UpdateParams{DeliveryAction: "stop"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

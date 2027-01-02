@@ -140,6 +140,8 @@ func checkRevision(task sqlc.Task, expected *int64) error {
 }
 
 type UpdateParams struct {
+	Workdir                      *Workdir
+	Prepared                     *WorkdirChange
 	Review                       *Review
 	Title, Status, AssigneeBotID *string
 	Revision                     *int64
@@ -147,6 +149,19 @@ type UpdateParams struct {
 }
 
 func (s *Service) UpdateTask(ctx context.Context, key string, p UpdateParams) (out Summary, err error) {
+	if p.Workdir != nil {
+		if p.DeliveryAction != "" || p.AssigneeBotID != nil || p.Status != nil {
+			return out, ErrInvalid
+		}
+		t, err := Lookup(ctx, s.q, key)
+		if err != nil {
+			return out, err
+		}
+		p.Prepared, err = s.PrepareWorkdir(ctx, t.AssigneeBotID, *p.Workdir, &t)
+		if err != nil {
+			return out, err
+		}
+	}
 	err = s.write(ctx, func(l *Ledger, now int64) error {
 		task, err := Lookup(ctx, l.q, key)
 		if err != nil {
@@ -192,6 +207,16 @@ func (l *Ledger) UpdateFromBot(ctx context.Context, actor Actor, source string, 
 }
 
 func (l *Ledger) updateFields(ctx context.Context, actor Actor, source string, task sqlc.Task, p UpdateParams, result string, now int64) (sqlc.Task, error) {
+	if p.Prepared != nil {
+		if p.DeliveryAction != "" || p.AssigneeBotID != nil || p.Status != nil {
+			return task, ErrInvalid
+		}
+		var err error
+		task, err = l.SetWorkdir(ctx, actor, source, task, *p.Prepared, now)
+		if err != nil {
+			return task, err
+		}
+	}
 	assignee := task.AssigneeBotID
 	if p.AssigneeBotID != nil {
 		assignee = *p.AssigneeBotID

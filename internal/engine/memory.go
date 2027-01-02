@@ -20,6 +20,7 @@ import (
 	envnode "github.com/vaayne/dex/harness/env/node"
 	"github.com/vaayne/dex/harness/tools"
 	"github.com/vaayne/dex/internal/privatepath"
+	"github.com/vaayne/dex/internal/prompts"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/vault"
 )
@@ -159,12 +160,19 @@ func (m *memoryRepo) Extension(botID string, cliTools CLITools, secrets vault.Sn
 	}
 }
 
-func memoryContextExtension(botID string, cliTools CLITools, source func(context.Context, durable.ConversationID) (string, error)) *Extension {
+func (m *memoryRepo) memoryContextExtension(botID string, cliTools CLITools, source func(context.Context, durable.ConversationID) (string, error)) *Extension {
 	return &Extension{
 		Name: "memory-context",
 		Sections: []*durable.PromptSection{
 			cliTools.ExposeSection(&durable.PromptSection{Key: "memory-rules", Render: func(ctx context.Context, input durable.PromptInput) (*string, error) {
 				rules := "Bot ID: " + botID + "."
+				access, err := m.access(ctx, botID, int64(input.ConversationID))
+				if err != nil {
+					return nil, err
+				}
+				if access.ProjectID != "" {
+					rules += "\n" + prompts.ProjectMemoryRole() + "\n"
+				}
 				if source != nil {
 					from, err := source(ctx, input.ConversationID)
 					if err != nil {

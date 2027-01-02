@@ -6966,17 +6966,20 @@ components:
         templateId: {
           type: string,
           readOnly: true,
-          description: Linked built-in template ID, if any.,
+          description: Linked built-in template ID,
+          if any.,
         }
         templateVersion: {
           type: integer,
           readOnly: true,
-          description: Applied template version, or 0 when linked without applying.,
+          description: Applied template version,
+          or 0 when linked without applying.,
         }
         templateLatestVersion: {
           type: integer,
           readOnly: true,
-          description: Latest built-in version of the linked template, if known.,
+          description: Latest built-in version of the linked template,
+          if known.,
         }
         templateCustomized: {
           type: boolean,

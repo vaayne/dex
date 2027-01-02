@@ -282,6 +282,12 @@ func (s *Service) runAction(ctx context.Context, botID string, sessionID int64, 
 			if created == 0 {
 				return ErrOperationID
 			}
+			if c.RunnerID != conv.RunnerID || c.Cwd != conv.Cwd {
+				return errLocationChanged
+			}
+			if err := checkInheritedTaskWorkdir(ctx, q, c); err != nil {
+				return err
+			}
 			if err := q.AdmitSubmission(ctx, sqlc.AdmitSubmissionParams{
 				ID:         requestID,
 				AdmittedAt: sql.NullInt64{Int64: now, Valid: true},

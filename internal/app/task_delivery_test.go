@@ -205,6 +205,8 @@ func TestUserRestartsTaskInTheSameNativeSession(t *testing.T) {
 	d.must(t, http.MethodPut, sessionPath(id, "settings"), map[string]string{
 		"provider": "faux", "modelId": "bash", "thinkingLevel": "off",
 	}, nil)
+	// The transcript can finish before the receipt settles. Directory edits require an idle Task.
+	waitQuiet(t, conn)
 	gate := t.TempDir()
 	workdir := t.TempDir()
 	d.must(t, http.MethodPut, fmt.Sprintf("/api/bots/default/sessions/%d/workdir", id), map[string]string{"cwd": workdir}, nil)

@@ -33,7 +33,7 @@ func inputExtensions(input engine.Input) engine.ExtensionEdit {
 	case strings.HasPrefix(input.Origin, "event"):
 		return edit // The engine selects the Event extensions and scopes.
 	case input.Origin == "dream" || strings.Contains(input.Source, "/dream/"):
-		edit.Remove = []string{"sessions", "session-reading", "monitors", "work-loop", "automations", "artifact-tools", "outbox", "tasks", engine.TaskDeliveryToolsExtension, pluginManagement}
+		edit.Remove = []string{"sessions", "session-reading", "monitors", "coordinator", "front-desk", "child-rules", "task-delivery", "work-loop", "automations", "artifact-tools", "outbox", "tasks", engine.TaskDeliveryToolsExtension, pluginManagement}
 		edit.Add = []string{"dream-message"}
 		return edit
 	default:
@@ -42,13 +42,27 @@ func inputExtensions(input engine.Input) engine.ExtensionEdit {
 		// restore automations so persisted pre-upgrade Automation sessions work
 		// seamlessly when the Owner joins the conversation.
 		edit.Remove = append(edit.Remove, "automation-check")
-		if input.FrontDesk && !input.Child {
-			edit.Remove = append(edit.Remove, "work-loop")
-			edit.Add = append(edit.Add, "front-desk")
+		role := "work-loop"
+		switch {
+		case input.Child:
+			role = "child-rules"
+		case input.FrontDesk:
+			role = "front-desk"
+		case input.TaskDelivery:
+			role = "task-delivery"
+		}
+		for _, name := range []string{"work-loop", "child-rules", "front-desk", "coordinator", "task-delivery"} {
+			if name == role || (name == "coordinator" && role == "front-desk" && input.ProjectMain) {
+				edit.Add = append(edit.Add, name)
+			} else {
+				edit.Remove = append(edit.Remove, name)
+			}
 		}
 		edit.Add = append(edit.Add, "automations", "channel-read", "channel-manage", "ask-user", "outbox", "artifact-tools", "bots", "bot-manage", "providers", "tasks")
-		if input.TaskDelivery {
+		if role == "task-delivery" {
 			edit.Add = append(edit.Add, engine.TaskDeliveryToolsExtension)
+		} else {
+			edit.Remove = append(edit.Remove, engine.TaskDeliveryToolsExtension)
 		}
 		edit.Add = append(edit.Add, "genui")
 		edit.Plugins = true
@@ -59,10 +73,7 @@ func inputExtensions(input engine.Input) engine.ExtensionEdit {
 		}
 	}
 	switch {
-	case input.Child:
-		edit.Remove = append(edit.Remove, "work-loop", "front-desk")
-		edit.Add = append(edit.Add, "child-rules", "child-outbox")
-	case input.ReportToMain:
+	case input.Child || input.ReportToMain:
 		edit.Add = append(edit.Add, "child-outbox")
 	default:
 		edit.Remove = append(edit.Remove, "child-outbox")

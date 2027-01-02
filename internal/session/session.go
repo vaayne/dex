@@ -644,6 +644,9 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 			}
 			return replay(prior)
 		}
+		if err := checkInheritedTaskWorkdir(ctx, q, conv); err != nil {
+			return 0, err
+		}
 		if answers {
 			bound, err := q.AnswerQuestion(ctx, sqlc.AnswerQuestionParams{ID: m.AnswersQuestion, BotID: conv.BotID, SessionID: conv.ID, SubmissionID: sql.NullString{String: m.ID, Valid: true}, Outcome: decision.Outcome})
 			if err != nil {
@@ -1098,7 +1101,7 @@ func (s *Service) admitPending(parent context.Context, p sqlc.ListPendingSubmiss
 		input.WhenBusy = "reject"
 	}
 	taskWake := source == db.SourceTask
-	delivery, scoped, err := tasksvc.ActiveDeliveryTask(ctx, s.q, conv.ID)
+	_, scoped, err := tasksvc.ActiveDeliveryTask(ctx, s.q, conv.ID)
 	if err != nil {
 		return err
 	}
@@ -1191,7 +1194,6 @@ func (s *Service) admitPending(parent context.Context, p sqlc.ListPendingSubmiss
 			return err
 		}
 	}
-	input.TaskDelivery = scoped && delivery.ResponsibleSessionID.Int64 == conv.ID
 	if input.ReportToMain, err = reportsToMain(ctx, s.q, conv, current); err != nil {
 		return err
 	}
@@ -1382,7 +1384,14 @@ func inputForSession(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, op
 		return engine.Input{}, err
 	}
 	input := engine.Input{
-		Options: options, Child: conv.ParentID.Valid, FrontDesk: conv.ChannelKey == MainKey || isProjectMain(conv),
+		Options: options, ProjectMain: isProjectMain(conv), Child: conv.ParentID.Valid, FrontDesk: conv.ChannelKey == MainKey || isProjectMain(conv),
+	}
+	if !input.Child {
+		delivery, scoped, err := tasksvc.ActiveDeliveryTask(ctx, q, conv.ID)
+		if err != nil {
+			return engine.Input{}, err
+		}
+		input.TaskDelivery = scoped && delivery.ResponsibleSessionID.Int64 == conv.ID
 	}
 	// Dream entries cite the sessions they read instead of using the chat source.
 	if o.DreamID != "" {

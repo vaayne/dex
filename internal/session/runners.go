@@ -118,10 +118,20 @@ func (s *Service) SetRunnerWorkdir(ctx context.Context, botID string, id int64, 
 			return Session{}, err
 		}
 	}
-	var target ScheduledWorkdir
+	original := current
+	before, err := editTarget(ctx, s.q, current)
+	if err != nil {
+		return Session{}, err
+	}
+	if before.taskID != "" && runnerID != before.RunnerID {
+		return Session{}, ErrRunnerLocked
+	}
+	var target workdirEdit
 	if path != "" || machineID != nil {
-		current.RunnerID, current.Cwd = runnerID, ""
-		target, err = workdirTarget(ctx, s.q, current)
+		if before.taskID == "" {
+			current.RunnerID, current.Cwd = runnerID, ""
+		}
+		target, err = editTarget(ctx, s.q, current)
 		if err != nil {
 			return Session{}, err
 		}
@@ -151,21 +161,41 @@ func (s *Service) SetRunnerWorkdir(ctx context.Context, botID string, id int64, 
 	if err != nil {
 		return Session{}, err
 	}
-	n, err := q.SetSessionRunner(ctx, sqlc.SetSessionRunnerParams{RunnerID: runnerID, ID: id, BotID: botID})
+	checked, err := editTarget(ctx, q, conv)
 	if err != nil {
 		return Session{}, err
 	}
-	if n == 0 && (conv.RunnerID != runnerID || path != "") {
-		return Session{}, ErrRunnerLocked
+	if before != checked {
+		return Session{}, errLocationChanged
 	}
-	if n > 0 && (path != "" || machineID != nil) {
-		if err := saveWorkdir(ctx, q, botID, id, runnerID, path, target); err != nil {
+	if before.taskID != "" {
+		if path != "" || machineID != nil {
+			if err := s.saveWorkdir(ctx, q, botID, id, original.RunnerID, path, before, engine.TaskContext{}); err != nil {
+				return Session{}, err
+			}
+		}
+	} else {
+		n, err := q.SetSessionRunner(ctx, sqlc.SetSessionRunnerParams{RunnerID: runnerID, ID: id, BotID: botID})
+		if err != nil {
 			return Session{}, err
+		}
+		if n == 0 && (conv.RunnerID != runnerID || path != "") {
+			return Session{}, ErrRunnerLocked
+		}
+		if n > 0 && (path != "" || machineID != nil) {
+			if err := s.saveWorkdir(ctx, q, botID, id, runnerID, path, target, engine.TaskContext{}); err != nil {
+				return Session{}, err
+			}
+		}
+		if n > 0 && conv.ParentID.Valid && path == "" && machineID == nil {
+			if err := q.SetSessionLocationExplicit(ctx, sqlc.SetSessionLocationExplicitParams{ID: id, BotID: botID, RunnerID: runnerID, WorkdirExplicit: 1}); err != nil {
+				return Session{}, err
+			}
 		}
 	}
 	if err := tx.Commit(); err != nil {
 		return Session{}, err
 	}
-	s.Changes.Publish(change.TopicSessions, change.TopicAutomations)
+	s.Changes.Publish(change.TopicSessions, change.TopicAutomations, change.TopicBoard)
 	return s.Get(ctx, botID, id)
 }

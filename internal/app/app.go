@@ -306,7 +306,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			artifactTools := sessions.ArtifactTools()
 			botHandlers := botTools.Handlers()
 			optional := []*engine.Extension{
-				session.FrontDeskExtension(rt.CLITools), session.OutboxExtension(id, rt.CLITools, outbox), session.ChildOutboxExtension(id, rt.CLITools, outbox),
+				session.FrontDeskExtension(rt.CLITools), session.CoordinatorExtension(rt.CLITools), session.DeliveryExtension(rt.CLITools), session.OutboxExtension(id, rt.CLITools, outbox), session.ChildOutboxExtension(id, rt.CLITools, outbox),
 				session.AskUserExtension(id, rt.CLITools, sessions.ToolAskUser), bot.ReadExtension(id, rt.CLITools, botHandlers), bot.ManageExtension(id, rt.CLITools, botHandlers), prefs.ProviderTools(id, rt.CLITools, sessions),
 			}
 			optional = append(optional, pairing.ChannelExtensions(id, pairing.ChannelTools{
@@ -370,6 +370,8 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		return nil, errors.Join(err, envs.Close(context.WithoutCancel(ctx)), conn.Close())
 	}
 	native.HoldScheduling()
+	tasks.ResolveWorkdir = native.ProbeWorkdir
+	tasks.SessionsChanged = func() { changes.Publish(change.TopicSessions) }
 	if cfg.DexOARScript != "" {
 		native.Catalog.SetDexOARConfig(dexoar.Config{ScriptPath: cfg.DexOARScript})
 	}

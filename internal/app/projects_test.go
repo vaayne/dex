@@ -17,6 +17,7 @@ import (
 	"github.com/vaayne/dex/internal/bot"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/prompts"
 	"github.com/vaayne/dex/internal/runner/runnertest"
 	"github.com/vaayne/dex/internal/task"
 )
@@ -1126,9 +1127,14 @@ func TestUserMeasuresProjectPrompt(t *testing.T) {
 
 func assertProjectMainGuidance(t *testing.T, prompt string) {
 	t.Helper()
+	_, tail, _ := strings.Cut(prompt, "<memory-rules>")
+	rules, _, _ := strings.Cut(tail, "</memory-rules>")
+	if strings.Count(prompt, prompts.ProjectMemoryRole()) != 1 || !strings.Contains(rules, prompts.ProjectMemoryRole()) {
+		t.Error("Project policy must appear once in memory-rules")
+	}
 	if !strings.Contains(prompt, "<front-desk>") || strings.Contains(prompt, "<work-loop>") ||
-		!strings.Contains(prompt, "verify evidence against Task criteria before accepting Tasks managed by this Main") ||
-		!strings.Contains(prompt, "Use task_post to request changes") {
+		!strings.Contains(prompt, "<coordinator>") ||
+		!strings.Contains(prompt, "use task_post to request changes") {
 		t.Error("Project Main missing front-desk acceptance guidance")
 	}
 }
@@ -1151,7 +1157,7 @@ func TestUserRunsProjectMainOffline(t *testing.T) {
 	}
 }
 
-func TestUserKeepsProjectDeliveryWorkRole(t *testing.T) {
+func TestUserKeepsProjectDeliveryRole(t *testing.T) {
 	t.Parallel()
 	d := startDex(t, t.TempDir(), "")
 	requests := registerCLITestAPI(t, d, nil)
@@ -1162,7 +1168,7 @@ func TestUserKeepsProjectDeliveryWorkRole(t *testing.T) {
 	d.must(t, "POST", "/api/tasks", map[string]string{"projectId": p.ID, "assigneeBotId": "default", "title": "Review", "status": "in_progress"}, &work, 201)
 	waitQuiet(t, sessionDB(t, d))
 	system, _, _ := dexSkillRequest(t, requests)
-	if !strings.Contains(system, "<work-loop>") || strings.Contains(system, "<front-desk>") {
-		t.Error("Project delivery lost its Work role")
+	if !strings.Contains(system, "<task-delivery>") || strings.Contains(system, "<work-loop>") || strings.Contains(system, "<front-desk>") {
+		t.Error("Project delivery lost its delivery role")
 	}
 }

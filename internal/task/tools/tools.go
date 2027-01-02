@@ -81,6 +81,23 @@ func lookupTask(ctx context.Context, q *sqlc.Queries, id string) (sqlc.Task, err
 	return task, err
 }
 
+// Use the same identity checks before probing a Runner and after taking the writer.
+func replay[R any](ctx context.Context, q *sqlc.Queries, c engine.TaskContext, sessionID int64, action string) (R, bool, error) {
+	var out R
+	prior, err := q.GetOperation(ctx, c.Key)
+	if errors.Is(err, sql.ErrNoRows) {
+		return out, false, nil
+	}
+	if err != nil {
+		return out, false, err
+	}
+	if !strings.HasPrefix(c.Key, c.BotID+"/") || prior.BotID != c.BotID || prior.SessionID != sessionID || prior.SourceRequestID != c.SourceRequestID || prior.Action != action {
+		return out, false, invalid("the tool key belongs to another operation")
+	}
+	err = json.Unmarshal([]byte(prior.Result), &out)
+	return out, true, err
+}
+
 // mutate commits the change, its wake pointers, and its replay result together.
 func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action string, change func(*sqlc.Queries, *tasksvc.Ledger, tasksvc.Actor, string, int64) (R, error)) (R, error) {
 	var zero R
@@ -100,17 +117,8 @@ func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action
 	if err != nil {
 		return zero, err
 	}
-	prior, err := q.GetOperation(ctx, c.Key)
-	if err == nil {
-		if prior.BotID != c.BotID || prior.SessionID != conv.ID || prior.SourceRequestID != source.ID || prior.Action != action {
-			return zero, invalid("the tool key belongs to another operation")
-		}
-		var out R
-		err := json.Unmarshal([]byte(prior.Result), &out)
-		return out, err
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return zero, err
+	if prior, ok, err := replay[R](ctx, q, c, conv.ID, action); ok || err != nil {
+		return prior, err
 	}
 	if conv.AbortPending != 0 {
 		return zero, fmt.Errorf("%w: the source Session is stopping", tasksvc.ErrForbidden)
@@ -147,9 +155,26 @@ func (s *Service) New(ctx context.Context, c engine.TaskContext, a TaskNewArgs) 
 	if a.AssigneeBotID != nil {
 		assignee = *a.AssigneeBotID
 	}
+	var prepared *tasksvc.WorkdirChange
+	if a.Workdir != nil {
+		conv, src, err := caller(ctx, s.q, c)
+		if err != nil {
+			return TaskInfo{}, err
+		}
+		if info, ok, err := replay[TaskInfo](ctx, s.q, c, conv.ID, "new"); ok || err != nil {
+			return info, err
+		}
+		if err := session.CheckWorkWrite(ctx, s.q, conv, src); err != nil {
+			return TaskInfo{}, errors.Join(tasksvc.ErrForbidden, err)
+		}
+		prepared, err = s.tasks.PrepareWorkdir(ctx, assignee, *a.Workdir, nil)
+		if err != nil {
+			return TaskInfo{}, err
+		}
+	}
 	return mutate(ctx, s, c, "new", func(_ *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, source string, now int64) (TaskInfo, error) {
 		task, err := l.CreateTask(ctx, actor, source, tasksvc.CreateTaskParams{
-			Selection: a.Project, AssigneeBotID: assignee, Title: a.Title, Note: strings.TrimSpace(a.Note), Status: a.Status, AcceptanceCriteria: a.AcceptanceCriteria,
+			Prepared: prepared, Selection: a.Project, AssigneeBotID: assignee, Title: a.Title, Note: strings.TrimSpace(a.Note), Status: a.Status, AcceptanceCriteria: a.AcceptanceCriteria,
 		}, now)
 		if errors.Is(err, sql.ErrNoRows) {
 			return TaskInfo{}, invalid("assigneeBotId must identify an active Bot")
@@ -175,6 +200,21 @@ func (s *Service) Post(ctx context.Context, c engine.TaskContext, a TaskPostArgs
 }
 
 func (s *Service) Update(ctx context.Context, c engine.TaskContext, a TaskUpdateArgs) (TaskInfo, error) {
+	var conv sqlc.Session
+	var src sqlc.Submission
+	if a.Workdir != nil {
+		var err error
+		conv, src, err = caller(ctx, s.q, c)
+		if err != nil {
+			return TaskInfo{}, err
+		}
+		if prior, ok, err := replay[TaskInfo](ctx, s.q, c, conv.ID, "update"); ok || err != nil {
+			return prior.forSession(conv.ID), err
+		}
+		if err := session.CheckWorkWrite(ctx, s.q, conv, src); err != nil {
+			return TaskInfo{}, errors.Join(tasksvc.ErrForbidden, err)
+		}
+	}
 	p := tasksvc.UpdateParams{Review: a.Review, AssigneeBotID: a.AssigneeBotID}
 	if a.Title != "" {
 		title, err := tasksvc.Title(a.Title)
@@ -186,10 +226,30 @@ func (s *Service) Update(ctx context.Context, c engine.TaskContext, a TaskUpdate
 	if a.Status != "" {
 		p.Status = new(a.Status)
 	}
-	if p.Title == nil && p.Status == nil && p.AssigneeBotID == nil {
+	if a.Workdir != nil {
+		if p.Status != nil || p.AssigneeBotID != nil {
+			return TaskInfo{}, tasksvc.ErrInvalid
+		}
+		t, err := lookupTask(ctx, s.q, a.ID)
+		if err != nil {
+			return TaskInfo{}, err
+		}
+		actor, err := tasksvc.BotForInput(ctx, s.q, conv, src, c.RunInputIDs...)
+		if err != nil {
+			return TaskInfo{}, err
+		}
+		if _, err := actor.WorkdirAccess(ctx, s.q, session.ToolInput(src, s.channelUserOrigin), t); err != nil {
+			return TaskInfo{}, err
+		}
+		p.Prepared, err = s.tasks.PrepareWorkdir(ctx, t.AssigneeBotID, *a.Workdir, &t)
+		if err != nil {
+			return TaskInfo{}, err
+		}
+	}
+	if p.Prepared == nil && p.Title == nil && p.Status == nil && p.AssigneeBotID == nil {
 		return TaskInfo{}, invalid("give at least one field to change")
 	}
-	return mutate(ctx, s, c, "update", func(q *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, source string, now int64) (TaskInfo, error) {
+	info, err := mutate(ctx, s, c, "update", func(q *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, source string, now int64) (TaskInfo, error) {
 		task, err := lookupTask(ctx, q, a.ID)
 		if err != nil {
 			return TaskInfo{}, err
@@ -206,4 +266,15 @@ func (s *Service) Update(ctx context.Context, c engine.TaskContext, a TaskUpdate
 		}
 		return taskInfo(ctx, q, task)
 	})
+	if a.Workdir != nil {
+		info = info.forSession(conv.ID)
+	}
+	return info, err
+}
+
+func (info TaskInfo) forSession(id int64) TaskInfo {
+	if info.Workdir != nil && info.ResponsibleSessionID == id {
+		info.nativeCwd = &info.Workdir.Path
+	}
+	return info
 }

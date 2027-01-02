@@ -18,6 +18,7 @@ import (
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/runner"
+	"github.com/vaayne/dex/internal/runner/outbound"
 	tasksvc "github.com/vaayne/dex/internal/task"
 )
 
@@ -280,9 +281,26 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 		}
 	}
 	var cwd string
-	// Private same-Bot delegation keeps its legacy workspace. A Project child
-	// resolves the current default independently of the parent’s pinned location.
-	if !parent.ProjectID.Valid && environment == "" {
+	delivery, scoped, err := tasksvc.ActiveDeliveryTask(ctx, s.q, parent.ID)
+	if err != nil {
+		return Ref{}, err
+	}
+	var explicit int64
+	if environment != "" || a.Cwd != "" {
+		explicit = 1
+	}
+	if scoped && delivery.RunnerID != "" {
+		if environment == "" {
+			environment = delivery.RunnerID
+			if a.Cwd == "" && delivery.Cwd != "" {
+				cwd = delivery.Cwd
+				_, err = s.engine.ResolveWorkdirPath(ctx, profile.ID, environment, cwd)
+				if err != nil && !errors.Is(err, outbound.ErrOffline) && !errors.Is(err, outbound.ErrUnknown) && !errors.Is(err, runner.ErrUnavailable) {
+					return Ref{}, err
+				}
+			}
+		}
+	} else if !parent.ProjectID.Valid && environment == "" {
 		environment, cwd = inherited.RunnerID, inherited.Cwd
 	}
 	if a.Cwd != "" {
@@ -308,7 +326,7 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 		}
 		return q.CreateRelatedSession(ctx, sqlc.CreateRelatedSessionParams{
 			ProjectID: parent.ProjectID, BotID: target.ID, ChannelKey: sessionPrefix + uuid.NewV7().String(), Title: a.Title,
-			ModelProvider: settings.Provider, ModelID: settings.ModelID, ThinkingLevel: settings.ThinkingLevel, Cwd: cwd, RunnerID: environment,
+			ModelProvider: settings.Provider, ModelID: settings.ModelID, ThinkingLevel: settings.ThinkingLevel, Cwd: cwd, RunnerID: environment, WorkdirExplicit: explicit,
 			ParentID: sql.NullInt64{Int64: parent.ID, Valid: true}, CreatedAt: now,
 		})
 	})
@@ -368,6 +386,9 @@ func (s *Service) sendChildTurn(ctx context.Context, r engine.TaskContext, paren
 	now := s.now().UnixMilli()
 	child, err = destination(q, now)
 	if err != nil {
+		return Ref{}, err
+	}
+	if err := checkInheritedTaskWorkdir(ctx, q, child); err != nil {
 		return Ref{}, err
 	}
 	ledger, err := storeChildTurn(ctx, q, r, child, message, whenBusy, now)

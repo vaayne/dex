@@ -293,7 +293,7 @@ func (c cliCatalog) renderPrompt(ctx context.Context, extensions []*Extension, t
 		switch key {
 		case "dex-guide":
 			prompt.dex = append(prompt.dex, text)
-		case "front-desk", "work-loop", "child-rules":
+		case "front-desk", "coordinator", "task-delivery", "work-loop", "child-rules":
 			prompt.role = append(prompt.role, text)
 		case "runner-tools", "memory-rules":
 			prompt.session = append(prompt.session, text)

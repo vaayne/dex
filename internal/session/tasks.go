@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 
 	"github.com/vaayne/dex/internal/db/sqlc"
 	tasksvc "github.com/vaayne/dex/internal/task"
@@ -78,4 +79,25 @@ func bindTaskChild(ctx context.Context, q *sqlc.Queries, l *tasksvc.Ledger, pare
 // ConfigureTasks binds Task entry notifications before the session service starts.
 func (s *Service) ConfigureTasks(tasks *tasksvc.Service) {
 	s.tasks = tasks
+}
+
+func checkInheritedTaskWorkdir(ctx context.Context, q *sqlc.Queries, conv sqlc.Session) error {
+	if !conv.ParentID.Valid || conv.WorkdirExplicit != 0 {
+		return nil
+	}
+	delivery, scoped, err := tasksvc.ActiveDeliveryTask(ctx, q, conv.ID)
+	if err != nil || !scoped || delivery.RunnerID == "" {
+		return err
+	}
+	p, err := projectContext(ctx, q, conv)
+	if err != nil {
+		return err
+	}
+	if err := inheritLocation(&conv, p); err != nil {
+		return err
+	}
+	if effectiveRunner(conv.RunnerID) != delivery.RunnerID || conv.Cwd != delivery.Cwd {
+		return fmt.Errorf("this child session inherited an older Task working environment. Start a new child session or explicitly update its working directory: %w", ErrTaskConflict)
+	}
+	return nil
 }
