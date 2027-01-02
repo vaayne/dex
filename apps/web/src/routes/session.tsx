@@ -1,5 +1,5 @@
 import { projectBot } from "../lib/bot-scope";
-import { projectResources, useProjectNavigation } from "../lib/project-navigation";
+import { projectResources, useProjectRoutes } from "../lib/project-navigation";
 import { useCurrentCLI } from "../components/provider-quota";
 import { SessionStatusIcon } from "../components/session-status";
 import { BotAvatar } from "../components/bot-avatar";
@@ -206,7 +206,7 @@ function Session({
   if (waitingSession !== nextWaiting) setWaitingSession(nextWaiting);
 
   const projectId = confirmedSession?.projectId;
-  const resource = useProjectNavigation();
+  const { resource, projectLoading } = useProjectRoutes();
   const href = useLocation({ select: (location) => location.href });
   const isAutomation = confirmedSession?.channel === "automation";
   const eventSession = readOnly || isEventSession(confirmedSession);
@@ -1372,7 +1372,12 @@ function Session({
                               <span className="text-muted-foreground">{sessionTime(latest.updatedAt)}</span>
                             </Link>
                           ) : (
-                            <Link to="/board" className={welcomeLinkClass}>
+                            <Link
+                              to="/board"
+                              {...resource("/board")}
+                              disabled={projectLoading}
+                              className={welcomeLinkClass}
+                            >
                               <span className="font-medium">Board</span>
                               <span className="text-muted-foreground">Automations</span>
                             </Link>

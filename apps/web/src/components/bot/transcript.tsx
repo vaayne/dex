@@ -1,4 +1,4 @@
-import { useProjectNavigation } from "../../lib/project-navigation";
+import { useProjectRoutes } from "../../lib/project-navigation";
 import {
   ArrowRight,
   Brain,
@@ -1711,13 +1711,14 @@ function notificationRow(notice: TimelineNotification) {
 }
 
 function TaskWake({ title }: { title: string }) {
-  const resource = useProjectNavigation();
+  const { resource, projectLoading } = useProjectRoutes();
 
   return (
     <SystemMarker>
       <Link
         to="/board"
         {...resource("/board")}
+        disabled={projectLoading}
         className="font-semibold text-foreground underline-offset-3 hover:underline"
       >
         {title}

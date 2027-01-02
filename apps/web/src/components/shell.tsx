@@ -179,6 +179,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   const [creatingBot, setCreatingBot] = useState(false);
   const [search, setSearch] = useState<{ botId?: string } | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
+  const searchVersion = useRef(0);
   const searchOpener = useRef<HTMLElement | null>(null);
   const work = useContext(WorkContext)!;
   const [dockedBoard, setDockedBoard] = useState(false);
@@ -194,6 +195,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
       setMenu(false);
     }
 
+    searchVersion.current++;
     setSearch(open ? { botId } : null);
   }, []);
 
@@ -225,16 +227,22 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   const { resource, resolveBoard } = useProjectRoutes();
   const { notify } = useApp();
 
-  async function openBoard() {
+  async function openBoard(closeSearch?: () => void) {
     const origin = router.latestLocation;
+    const version = searchVersion.current;
+
+    const current = () =>
+      router.latestLocation === origin && (!closeSearch || version === searchVersion.current);
 
     try {
       const target = await resolveBoard();
 
-      if (router.latestLocation === origin) void router.navigate({ to: "/board", ...target });
+      if (!current()) return;
+
+      closeSearch?.();
+      void router.navigate({ to: "/board", ...target });
     } catch {
-      if (router.latestLocation === origin)
-        notify("Could not load the current session. Try opening Board again.");
+      if (current()) notify("Could not load the current session. Try opening Board again.");
     }
   }
 
@@ -778,6 +786,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
       {nativeNav.active && creatingBot ? <BotCreateDialog onClose={() => setCreatingBot(false)} /> : null}
       <SearchDialog
         open={!!search}
+        onBoard={openBoard}
         onOpenChange={(open) => changeSearch(open)}
         returnFocus={() => {
           const opener = searchOpener.current;

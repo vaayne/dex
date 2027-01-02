@@ -270,51 +270,60 @@ test("New session keeps an explicit clear across Bot changes and resets it on re
   await expect(choice).toHaveValue("");
 });
 
-test("Board shortcut waits for the current Session before choosing the Task project", async ({
-  app,
-  browser,
-  screen,
-}) => {
-  await app.open("/");
-  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
-  const { data: project } = await createProject({ client, body: { name: "Alpha" }, throwOnError: true });
-  const release = Promise.withResolvers<void>();
-  let held = false;
-  await browser.route("**/api/bots/coordinator/sessions/" + project.mainSessionId, async (route) => {
-    held = true;
-    await release.promise;
+for (const entry of ["shortcut", "workspace search"]) {
+  test(`Board ${entry} waits for the current Session before choosing the Task project`, async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await app.open("/");
+    const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+    const { data: project } = await createProject({ client, body: { name: "Alpha" }, throwOnError: true });
+    const release = Promise.withResolvers<void>();
+    let held = false;
+    await browser.route("**/api/bots/coordinator/sessions/" + project.mainSessionId, async (route) => {
+      held = true;
+      await release.promise;
 
-    return route.continue();
+      return route.continue();
+    });
+
+    try {
+      await app.open("/b/coordinator/s/" + project.mainSessionId);
+      await expect.poll(() => held).toBe(true);
+
+      const links = [
+        browser.locator('nav[aria-label="Workspace"] a[aria-label^="Board"]'),
+        browser.locator('a[aria-label="Expand Board to full page"]'),
+      ];
+
+      await Promise.all(
+        links.map(async (link) => {
+          await expect(link).toHaveAttribute("aria-disabled", "true");
+          expect(await link.getAttribute("href")).toBeNull();
+        }),
+      );
+
+      await expect(browser.locator("#page-title")).toBeVisible();
+
+      if (entry === "workspace search") {
+        await browser.keyboard.press("Meta+k");
+        const search = screen.getByRole("combobox", "Search workspace");
+        await search.fill("Board");
+        await search.press("Enter");
+        await expect(search).toBeVisible();
+      } else await browser.keyboard.press("Meta+Shift+b");
+    } finally {
+      release.resolve();
+    }
+
+    await expect(screen.getByRole("combobox", "Filter by project")).toHaveValue(project.id);
+    await screen.getByRole("button", "New task", { exact: true }).click();
+    await expect(
+      screen.getByRole("dialog", "New task").getByRole("combobox", "Project", { exact: true }),
+    ).toHaveValue(project.id);
   });
-
-  try {
-    await app.open("/b/coordinator/s/" + project.mainSessionId);
-    await expect.poll(() => held).toBe(true);
-
-    const links = [
-      browser.locator('nav[aria-label="Workspace"] a[aria-label^="Board"]'),
-      browser.locator('a[aria-label="Expand Board to full page"]'),
-    ];
-
-    await Promise.all(
-      links.map(async (link) => {
-        await expect(link).toHaveAttribute("aria-disabled", "true");
-        expect(await link.getAttribute("href")).toBeNull();
-      }),
-    );
-
-    await expect(browser.locator("#page-title")).toBeVisible();
-    await browser.keyboard.press("Meta+Shift+b");
-  } finally {
-    release.resolve();
-  }
-
-  await expect(screen.getByRole("combobox", "Filter by project")).toHaveValue(project.id);
-  await screen.getByRole("button", "New task", { exact: true }).click();
-  await expect(
-    screen.getByRole("dialog", "New task").getByRole("combobox", "Project", { exact: true }),
-  ).toHaveValue(project.id);
-});
+}
 
 test("Shared Bot links only open an explicitly identified project", async ({ app, browser, screen }) => {
   await app.open("/");

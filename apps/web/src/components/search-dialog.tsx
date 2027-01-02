@@ -11,6 +11,7 @@ import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from "./ui/draw
 
 type SearchDialogProps = {
   open: boolean;
+  onBoard: (onReady: () => void) => void;
   onOpenChange: (open: boolean) => void;
   returnFocus: () => HTMLElement | true;
 };
@@ -23,7 +24,7 @@ export function SearchDialog({ open, ...props }: SearchDialogProps) {
   return open ? <OpenPalette {...props} /> : null;
 }
 
-function OpenPalette({ onOpenChange, returnFocus }: Omit<SearchDialogProps, "open">) {
+function OpenPalette({ onOpenChange, returnFocus, onBoard }: Omit<SearchDialogProps, "open">) {
   const inputRef = useRef<HTMLInputElement>(null);
   const navigated = useRef(false);
   const finalFocus = () => (navigated.current ? false : returnFocus());
@@ -32,9 +33,15 @@ function OpenPalette({ onOpenChange, returnFocus }: Omit<SearchDialogProps, "ope
   const resource = useProjectNavigation();
   const bots = useQuery(editableBotsOptions()).data?.bots ?? [];
 
-  function open(href: string) {
+  function closeForNavigation() {
     navigated.current = true;
     onOpenChange(false);
+  }
+
+  function open(href: string) {
+    if (href === "/board") return onBoard(closeForNavigation);
+
+    closeForNavigation();
     void navigate({ to: href, ...resource(href) });
   }
 
