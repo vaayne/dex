@@ -351,6 +351,7 @@ else process.exit(1);
       const cleanEnv: Record<string, string | undefined> = {
         ...process.env,
         PATH: `${bin}:${process.env.PATH}`,
+        TMPDIR: dir,
         ACTIVE_DEV_DIR: x266.devDir,
         DEX_XCODE_APPS_DIR: appsDir,
       };
@@ -427,6 +428,10 @@ test("TestFlight checks each signed bundle, framework, actual SDK, and architect
     // Stale plist SDK / platform / Xcode metadata must fail even if binary sdk is 27.1.
     expect(verify({ DT_SDK_NAME: "iphoneos26.5" }).exitCode).not.toBe(0);
     expect(verify({ DT_PLATFORM_VERSION: "26.5" }).exitCode).not.toBe(0);
+    const mismatch = verify({ APP_SDK: "27.2" });
+    expect(mismatch.exitCode).not.toBe(0);
+    expect(mismatch.stderr.toString()).toContain("plist SDK=27.1");
+    expect(mismatch.stderr.toString()).toContain("27.2");
     expect(verify({ DT_XCODE: "2660" }).exitCode).not.toBe(0);
     expect(verify({ DT_XCODE: "27100" }).exitCode).not.toBe(0);
     expect(verify({ DT_PLATFORM: "iphonesimulator" }).exitCode).not.toBe(0);

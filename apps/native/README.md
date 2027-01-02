@@ -120,14 +120,17 @@ Enable App Group `group.io.recally.dex` for `io.recally.dex`, the share extensio
 Device and TestFlight builds require stable Xcode 27+ with an actual `iphoneos` SDK 27+. Minimum OS compatibility stays unchanged (`17.0` for `Dex.app` and `NSGoShare.appex`, `15.0` for `Widgets.appex`). Run `.mise/scripts/ios-xcode.ts` first to select and validate `DEVELOPER_DIR` (the script resolves symlinks and rejects prerelease bundle names such as beta or Release Candidate, but cannot detect a prerelease bundle that was manually renamed to `Xcode.app`).
 
 ```sh
-DEVELOPER_DIR="$(mise exec -- bun ../../.mise/scripts/ios-xcode.ts)"
-export DEVELOPER_DIR
-mise exec -- ../../.mise/scripts/nsgo-ios build -target ios -channel none \
-  -sign "${IOS_SIGN_ID:?Set the iOS signing identity}" \
-  -profile "${IOS_PROFILE:?Set the iOS development or Ad Hoc profile path}" \
-  -share-profile "${IOS_SHARE_PROFILE:?Set the iOS share extension profile path}" \
-  -widgets-profile "${IOS_WIDGETS_PROFILE:?Set the iOS widget extension profile path}" \
-  -output ../../.local/apple-v1/build/device
+(
+  set -e
+  DEVELOPER_DIR="$(mise exec -- bun ../../.mise/scripts/ios-xcode.ts)"
+  export DEVELOPER_DIR
+  mise exec -- ../../.mise/scripts/nsgo-ios build -target ios -channel none \
+    -sign "${IOS_SIGN_ID:?Set the iOS signing identity}" \
+    -profile "${IOS_PROFILE:?Set the iOS development or Ad Hoc profile path}" \
+    -share-profile "${IOS_SHARE_PROFILE:?Set the iOS share extension profile path}" \
+    -widgets-profile "${IOS_WIDGETS_PROFILE:?Set the iOS widget extension profile path}" \
+    -output ../../.local/apple-v1/build/device
+)
 ```
 
 The build creates a signed iPhoneOS `.app` and an `.ipa` in the target directory. NSGo also copies the IPA and its SHA-256 checksum to the output's `releases/` directory. Verify the app before you keep or hand off the IPA. `verify-ios.ts` checks `Dex.app`, `NSGoShare.appex`, `Widgets.appex`, and embedded `Frameworks/*.framework` bundles for `iPhoneOS` Mach-O `sdk` 27+, matching plist SDK metadata (`DTPlatformName`, `DTSDKName`, `DTPlatformVersion`, and `DTXcode` on app and extension bundles), matching `MinimumOSVersion` and `minos`, and strict signatures. Set `DEVICE_APP` to the `.app` path from that build:
@@ -180,15 +183,18 @@ xcrun stapler validate "${MAC_DMG:?Set the notarized DMG path}"
 Register the bundle ID and create the matching App Store Connect app record. Use an App Store distribution provisioning profile and its Apple Distribution identity. A development or Ad Hoc IPA cannot be used. The build uses the same 1024 × 1024 [app icon](../assets/dex.png) as macOS and the web UI. Confirm privacy and export compliance. Use a new build number for the app version. Set `IOS_STORE_PROFILE` to the absolute app profile path. Set `IOS_SHARE_PROFILE` and `IOS_WIDGETS_PROFILE` to the App Store profiles for the share and widget extensions. All three profiles must grant `group.io.recally.dex`. Set `IOS_DISTRIBUTION_ID` to the signing identity. Set `IOS_BUILD_NUMBER` to the next build number.
 
 ```sh
-DEVELOPER_DIR="$(mise exec -- bun ../../.mise/scripts/ios-xcode.ts)"
-export DEVELOPER_DIR
-mise exec -- ../../.mise/scripts/nsgo-ios build -target ios -channel store \
-  -sign "${IOS_DISTRIBUTION_ID:?Set the Apple Distribution identity}" \
-  -profile "${IOS_STORE_PROFILE:?Set the App Store profile path}" \
-  -share-profile "${IOS_SHARE_PROFILE:?Set the App Store share extension profile path}" \
-  -widgets-profile "${IOS_WIDGETS_PROFILE:?Set the App Store widget extension profile path}" \
-  -build-number "${IOS_BUILD_NUMBER:?Set the next build number}" \
-  -output ../../.local/apple-v1/build/testflight
+(
+  set -e
+  DEVELOPER_DIR="$(mise exec -- bun ../../.mise/scripts/ios-xcode.ts)"
+  export DEVELOPER_DIR
+  mise exec -- ../../.mise/scripts/nsgo-ios build -target ios -channel store \
+    -sign "${IOS_DISTRIBUTION_ID:?Set the Apple Distribution identity}" \
+    -profile "${IOS_STORE_PROFILE:?Set the App Store profile path}" \
+    -share-profile "${IOS_SHARE_PROFILE:?Set the App Store share extension profile path}" \
+    -widgets-profile "${IOS_WIDGETS_PROFILE:?Set the App Store widget extension profile path}" \
+    -build-number "${IOS_BUILD_NUMBER:?Set the next build number}" \
+    -output ../../.local/apple-v1/build/testflight
+)
 ```
 
 For upload, provide an authorized App Store Connect team API key through `NSGO_APP_STORE_KEY` (the `.p8` path), `NSGO_APP_STORE_KEY_ID`, and `NSGO_APP_STORE_ISSUER`. Set `IOS_STORE_IPA` to the signed IPA from the `testflight` output. Run the next command only when you intend to upload the build:
