@@ -154,7 +154,9 @@ overlay, else restore explicit `state.returnTo` / `WorkContext.drawerReturn`
 else fall back to `parentRoute(pathname, search)`. Root pages including
 `/settings/*` siblings return `undefined` when opened directly with no source;
 entering `/settings` or `/settings/providers` from outside `/settings` attaches
-`settingsReturnState(pathname, href)`.
+`settingsReturnState(pathname, href)`. Direct `/projects/$projectId/settings`
+visits return to Project Main when loaded and to `/projects` otherwise for both
+header Back and native system Back.
 On Bot sub-pages the header shows a breadcrumb instead of the
 Chat title trigger or rail toggle and omits chat-only actions.
 

@@ -123,8 +123,12 @@ function ProjectSettingsContent({ project }: { project: Project }) {
 
   const [detailsDraft, setDetailsDraft] = useState<DetailDraft>({});
   const [instructionsDraft, setInstructionsDraft] = useState<string | null>(null);
+  const instructionsDraftRef = useRef<string | null>(null);
+  const writingDetailsRef = useRef(false);
+  const writingInstructionsRef = useRef(false);
   const [editingLocation, setEditingLocation] = useState(false);
   const [managedChannel, setManagedChannel] = useState<{ id: string; label: string } | null>(null);
+  const [channelPending, setChannelPending] = useState(false);
 
   const saveProject = useSaveProject(project.id);
   const iconMutation = useMutation(updateProjectMutation());
@@ -181,20 +185,26 @@ function ProjectSettingsContent({ project }: { project: Project }) {
 
   function editDetail(key: "name" | "description", value: string) {
     const next: DetailDraft = { ...detailsDraft, [key]: value };
-    const writing = detailsMutation.isPending && detailsMutation.variables?.body?.[key] !== undefined;
+    const writing =
+      writingDetailsRef.current ||
+      (detailsMutation.isPending && detailsMutation.variables?.body?.[key] !== undefined);
 
     if (!writing && value === project[key]) delete next[key];
     setDetailsDraft(next);
-    detailsMutation.reset();
+
+    if (!writing && !detailsMutation.isPending) detailsMutation.reset();
   }
 
   function editInstructions(value: string) {
     const writing =
-      instructionsMutation.isPending && instructionsMutation.variables?.body?.instructions !== undefined;
+      writingInstructionsRef.current ||
+      (instructionsMutation.isPending && instructionsMutation.variables?.body?.instructions !== undefined);
 
-    if (!writing && value === project.instructions) setInstructionsDraft(null);
-    else setInstructionsDraft(value);
-    instructionsMutation.reset();
+    const next = !writing && value === project.instructions ? null : value;
+    instructionsDraftRef.current = next;
+    setInstructionsDraft(next);
+
+    if (!writing && !instructionsMutation.isPending) instructionsMutation.reset();
   }
 
   const workdir = project.workdir;
@@ -213,9 +223,15 @@ function ProjectSettingsContent({ project }: { project: Project }) {
   async function submitDetails(event: React.FormEvent) {
     event.preventDefault();
 
-    if (!detailsDirty || nameInvalid || detailsMutation.isPending) return;
+    if (!detailsDirty || nameInvalid || detailsMutation.isPending || writingDetailsRef.current) return;
     const submitted = { ...detailsChanges };
-    await saveProject(submitted, detailsMutation.mutateAsync);
+    writingDetailsRef.current = true;
+
+    try {
+      await saveProject(submitted, detailsMutation.mutateAsync);
+    } finally {
+      writingDetailsRef.current = false;
+    }
     setDetailsDraft((current) => {
       const remaining: DetailDraft = { ...current };
 
@@ -229,11 +245,28 @@ function ProjectSettingsContent({ project }: { project: Project }) {
   }
 
   async function submitInstructions() {
-    if (!instructionsDirty || instructionsMutation.isPending) return;
+    if (!instructionsDirty || instructionsMutation.isPending || writingInstructionsRef.current) return;
     const submitted = instructionsValue;
-    await saveProject({ instructions: submitted }, instructionsMutation.mutateAsync);
-    setInstructionsDraft((current) => (current === submitted ? null : current));
-    notify("Project instructions saved.");
+    writingInstructionsRef.current = true;
+
+    try {
+      await saveProject({ instructions: submitted }, instructionsMutation.mutateAsync);
+    } finally {
+      writingInstructionsRef.current = false;
+    }
+
+    const kept = instructionsDraftRef.current !== null && instructionsDraftRef.current !== submitted;
+
+    if (!kept) {
+      instructionsDraftRef.current = null;
+      setInstructionsDraft(null);
+    }
+
+    notify(
+      kept
+        ? "Project instructions saved. Your later edits are still an unsaved draft."
+        : "Project instructions saved.",
+    );
   }
 
   async function clearLocation() {
@@ -454,7 +487,9 @@ function ProjectSettingsContent({ project }: { project: Project }) {
               error={instructionsMutation.isError ? instructionsMutation.error : undefined}
               onChange={editInstructions}
               onDiscard={() => {
+                if (writingInstructionsRef.current || instructionsMutation.isPending) return;
                 instructionsMutation.reset();
+                instructionsDraftRef.current = null;
                 setInstructionsDraft(null);
               }}
               onSave={() => {
@@ -501,14 +536,22 @@ function ProjectSettingsContent({ project }: { project: Project }) {
       {managedChannel ? (
         <SettingsDrawer
           title={managedChannel.label}
-          onClose={() => setManagedChannel(null)}
+          pending={channelPending}
+          onClose={() => {
+            setChannelPending(false);
+            setManagedChannel(null);
+          }}
           finalFocus={() => (channelOpenerRef.current?.isConnected ? channelOpenerRef.current : null)}
           footer={null}
         >
           <ChannelAccountEditor
             id={managedChannel.id}
             projectId={project.id}
-            onClose={() => setManagedChannel(null)}
+            onPendingChange={setChannelPending}
+            onClose={() => {
+              setChannelPending(false);
+              setManagedChannel(null);
+            }}
           />
         </SettingsDrawer>
       ) : null}

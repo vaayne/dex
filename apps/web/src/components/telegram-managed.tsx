@@ -1,4 +1,4 @@
-import { useChannelId } from "./channel-kit";
+import { useChannelId, useChannelInDrawer, useChannelPending } from "./channel-kit";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 
@@ -13,7 +13,7 @@ import { refreshSettings } from "../lib/queries";
 import { AdaptiveOverlay } from "./dialog";
 import { Failure } from "./feedback";
 import { Field, Input } from "./form";
-import { Mono, Note, Section } from "./page";
+import { Mono, Note, Panel, Section } from "./page";
 import { Button } from "./ui/button";
 
 export function TelegramManagerSettings({ telegram }: { telegram: Telegram }) {
@@ -115,6 +115,8 @@ export function TelegramManagedCreation({
   replacing: boolean;
 }) {
   const channelId = useChannelId();
+  const inDrawer = useChannelInDrawer();
+  const setPending = useChannelPending();
   const [setup, setSetup] = useState<{ initial: TelegramManagedSetup; replacing: boolean }>();
 
   const begin = useMutation({
@@ -136,7 +138,14 @@ export function TelegramManagedCreation({
         </Button>
       ) : null}
       {begin.isError ? <Failure title="Could not start Telegram setup" error={begin.error} /> : null}
-      {setup ? <SetupDialog {...setup} onClose={() => setSetup(undefined)} /> : null}
+      {setup ? (
+        <SetupDialog
+          {...setup}
+          inline={inDrawer}
+          onPendingChange={setPending}
+          onClose={() => setSetup(undefined)}
+        />
+      ) : null}
     </>
   );
 }
@@ -144,10 +153,14 @@ export function TelegramManagedCreation({
 function SetupDialog({
   initial,
   replacing,
+  inline,
+  onPendingChange,
   onClose,
 }: {
   initial: TelegramManagedSetup;
   replacing: boolean;
+  inline: boolean;
+  onPendingChange?: (pending: boolean) => void;
   onClose: () => void;
 }) {
   const channelId = useChannelId();
@@ -168,27 +181,23 @@ function SetupDialog({
     if (connected) void refreshSettings();
   }, [connected]);
 
+  useEffect(() => {
+    onPendingChange?.(cancel.isPending);
+
+    return () => onPendingChange?.(false);
+  }, [cancel.isPending, onPendingChange]);
+
   function close() {
     if (pending) cancel.mutate({ path });
     else onClose();
   }
 
-  return (
-    <AdaptiveOverlay
-      title="Create a Telegram bot"
-      description={
-        replacing
-          ? "Dex keeps your saved connection if setup does not succeed."
-          : "Confirm each step in Telegram. Dex connects the bot without showing its token."
-      }
-      pending={cancel.isPending}
-      onClose={close}
-      footer={
-        <Button variant="outline" disabled={cancel.isPending} onClick={close}>
-          {pending ? "Cancel setup" : "Done"}
-        </Button>
-      }
-    >
+  const description = replacing
+    ? "Dex keeps your saved connection if setup does not succeed."
+    : "Confirm each step in Telegram. Dex connects the bot without showing its token.";
+
+  const body = (
+    <>
       {pending && !current.url ? (
         <Note tone="warn">The manager is unavailable. Wait or cancel this setup.</Note>
       ) : null}
@@ -225,6 +234,37 @@ function SetupDialog({
       )}
       {setup.isError ? <Failure title="Could not read setup status" error={setup.error} /> : null}
       {cancel.isError ? <Failure title="Could not cancel setup" error={cancel.error} /> : null}
+    </>
+  );
+
+  const action = (
+    <Button variant="outline" disabled={cancel.isPending} onClick={close}>
+      {pending ? "Cancel setup" : "Done"}
+    </Button>
+  );
+
+  if (inline) {
+    return (
+      <Panel trayClassName="mt-3 w-full" className="space-y-3 px-4 py-3.5">
+        <div className="space-y-1">
+          <h3 className="text-sm font-medium text-foreground">Create a Telegram bot</h3>
+          <p className="text-xs leading-relaxed text-muted-foreground">{description}</p>
+        </div>
+        {body}
+        <div className="flex justify-end">{action}</div>
+      </Panel>
+    );
+  }
+
+  return (
+    <AdaptiveOverlay
+      title="Create a Telegram bot"
+      description={description}
+      pending={cancel.isPending}
+      onClose={close}
+      footer={action}
+    >
+      {body}
     </AdaptiveOverlay>
   );
 }

@@ -43,4 +43,14 @@ test("Session settings show the inherited working directory on desktop and phone
   await button("Reset path").tap();
   await expect(path).toHaveValue("");
   await expect(screen.getByText("Local · /tmp", { exact: true })).toBeVisible();
+
+  // Keep a custom directory while using the default Runner.
+  await path.fill("/var/tmp");
+  await button("Apply").tap();
+  await expect(screen.getByRole("dialog", "Session location")).toBeHidden();
+
+  if (await settings.isVisible()) await settings.click();
+  await button("Session location").click();
+  await expect(screen.getByRole("textbox", "Directory path")).toHaveValue("/var/tmp");
+  await expect(screen.getByText("Local · /var/tmp", { exact: true })).toBeVisible();
 });

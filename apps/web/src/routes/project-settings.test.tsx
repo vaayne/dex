@@ -11,7 +11,7 @@ import {
 import type { Bot, ChannelBinding, Project, Runner } from "../api/generated/types.gen";
 import { ChannelList } from "../components/channel-destination";
 import { InstructionsEditorView } from "../components/instructions-editor";
-import { projectRunnerChoices } from "../components/workdir";
+import { projectRunnerChoices, resolveWorkdirSubmit } from "../components/workdir";
 
 describe("projectRunnerChoices", () => {
   test("lists Local first, maps SSH available, maps outbound online/offline, and skips unsupported kinds", () => {
@@ -68,6 +68,24 @@ describe("projectRunnerChoices", () => {
       { id: "out-online", name: "Mac mini", kind: "runner", default: false, status: "available" },
       { id: "out-offline", name: "Laptop", kind: "runner", default: false, status: "offline" },
     ]);
+  });
+});
+
+describe("resolveWorkdirSubmit", () => {
+  test("clears path only for project mode without a runner, and keeps trimmed custom paths for session and automation", () => {
+    expect(resolveWorkdirSubmit("project", "", " /tmp/old ")).toEqual({ runnerId: "", path: "" });
+    expect(resolveWorkdirSubmit("project", "local", " /tmp/proj ")).toEqual({
+      runnerId: "local",
+      path: "/tmp/proj",
+    });
+    expect(resolveWorkdirSubmit("session", "", " /var/tmp ")).toEqual({
+      runnerId: "",
+      path: "/var/tmp",
+    });
+    expect(resolveWorkdirSubmit("automation", "", " /opt/work ")).toEqual({
+      runnerId: "",
+      path: "/opt/work",
+    });
   });
 });
 

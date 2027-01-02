@@ -74,7 +74,6 @@ export function BloubIdentityPicker({
   summary,
   description,
   clearLabel,
-  allowUpload = false,
   alwaysBloub = false,
   renderPreview,
   onSelect,
@@ -95,7 +94,6 @@ export function BloubIdentityPicker({
   summary: string;
   description: string;
   clearLabel: string;
-  allowUpload?: boolean;
   alwaysBloub?: boolean;
   renderPreview: (opts: {
     previewValue: string;
@@ -114,6 +112,7 @@ export function BloubIdentityPicker({
   previewTestId?: string;
   showSummary?: boolean;
 }) {
+  const allowUpload = Boolean(onUpload);
   const file = useRef<HTMLInputElement>(null);
   const parsed = parseBloubAvatar(value);
   const fallback = resolveBloubAvatar({ id: entityId, name: entityName, avatar: value });
@@ -387,7 +386,6 @@ export function BotAvatarSettings({
       summary={avatarSummary(bot)}
       description="Plush and Flat animate during runs."
       clearLabel="Use default"
-      allowUpload
       alwaysBloub
       busy={choose.isPending || upload.isPending}
       error={choose.error ?? upload.error}
