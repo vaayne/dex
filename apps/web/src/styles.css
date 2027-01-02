@@ -391,10 +391,24 @@ html[data-visual-viewport="active"][data-visual-viewport-inset="true"]:not(.dex-
   padding-bottom: var(--dex-shell-inset);
 }
 
-/* On short viewports (e.g. landscape with an open keyboard), keep notices scrollable before clipping composer. */
+/* On short viewports (e.g. landscape with an open keyboard), keep header, transcript, notices, and composer balanced. */
+html[data-short-viewport="true"] .dex-pane-titlebar {
+  height: 44px;
+}
+
+html[data-short-viewport="true"] .dex-transcript-inner {
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
 html[data-short-viewport="true"] .dex-chat-footer {
-  padding-top: 6px;
-  padding-bottom: 6px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+html[data-short-viewport="true"] .dex-chat-notices {
+  margin-bottom: 4px;
+  max-height: max(2.75rem, calc(var(--dex-app-height) - 9rem));
 }
 
 @media (height < 500px) {

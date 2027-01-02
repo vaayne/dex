@@ -476,6 +476,8 @@ function Session({
     collapsing: boolean;
   } | null>(null);
 
+  const [composerFocusRequest, setComposerFocusRequest] = useState(0);
+
   // Leave the classic scrollbar space outside both the composer and the Jump control.
   const [gutter, setGutter] = useState(0);
 
@@ -510,7 +512,12 @@ function Session({
     const target = active.closest<HTMLElement>("form") ?? active;
     const targetRect = target.getBoundingClientRect();
     const containerRect = container.getBoundingClientRect();
-    const probe = targetRect.height <= containerRect.height ? targetRect : active.getBoundingClientRect();
+
+    // When the form itself is the scrolling container, probe the focused input so scrolling still engages.
+    const probe =
+      container !== target && targetRect.height <= containerRect.height
+        ? targetRect
+        : active.getBoundingClientRect();
 
     if (probe.bottom > containerRect.bottom) {
       container.scrollTop += probe.bottom - containerRect.bottom;
@@ -785,6 +792,7 @@ function Session({
             : current,
         );
         setSavedReceipt({ id: answersQuestionId, answer: text, collapsing: false });
+        setComposerFocusRequest((value) => value + 1);
       }
 
       const owns = retry.get()?.attempt === attempt;
@@ -932,7 +940,6 @@ function Session({
 
   const composerRevealed = Boolean(pendingKey && nextRevealedKey === pendingKey);
   const hideComposer = Boolean(pendingKey) && !composerRevealed;
-  const [composerFocusRequest, setComposerFocusRequest] = useState(0);
   const [wasComposerHidden, setWasComposerHidden] = useState(hideComposer);
   const [questionFocusUnclaimed, setQuestionFocusUnclaimed] = useState(false);
 
@@ -980,13 +987,10 @@ function Session({
 
   function toggleComposer() {
     if (!pendingKey) return;
-    setRevealedPendingKey((current) => {
-      const next = current === pendingKey ? null : pendingKey;
+    const revealing = revealedPendingKey !== pendingKey;
+    setRevealedPendingKey(revealing ? pendingKey : null);
 
-      if (next === pendingKey) setComposerFocusRequest((value) => value + 1);
-
-      return next;
-    });
+    if (revealing) setComposerFocusRequest((value) => value + 1);
   }
 
   const composer = !hasSession ? null : (
@@ -1341,7 +1345,7 @@ function Session({
                 {/* The padding sits outside the width cap, as for the composer, so both share one column. */}
                 <div
                   className={cn(
-                    "mx-auto flex min-h-full w-full flex-col justify-end gap-2 py-8",
+                    "dex-transcript-inner mx-auto flex min-h-full w-full flex-col justify-end gap-2 py-8",
                     chatWidth === "wide" ? "max-w-[1280px]" : "max-w-[760px]",
                   )}
                 >

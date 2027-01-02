@@ -1,5 +1,8 @@
 import { describe, test } from "@e2e-dev/web";
 import { expect } from "e2e";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { chromium, type Page } from "playwright-core";
 import { createClient } from "../src/api/generated/client";
@@ -236,13 +239,31 @@ async function readComposerGeometry(page: Page) {
       if (r.width <= 0 || r.height <= 0) return false;
       const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
 
-      return Boolean(hit && (hit === el || el.contains(hit) || hit.contains(el)));
+      return Boolean(hit && (hit === el || el.contains(hit)));
     };
 
     const formRect = form?.getBoundingClientRect();
     const textareaRect = textarea?.getBoundingClientRect();
     const actionRect = actionBtn?.getBoundingClientRect();
     const shellRect = shell?.getBoundingClientRect();
+    const scrollerRect = scroller?.getBoundingClientRect();
+    const inner = scroller?.querySelector<HTMLElement>(".dex-transcript-inner");
+
+    const lastEntry = [...(inner?.children ?? [])]
+      .reverse()
+      .find((el) => el.getBoundingClientRect().height > 0);
+
+    const lastRect = lastEntry?.getBoundingClientRect();
+
+    const lastMessageVisiblePx =
+      scrollerRect && lastRect
+        ? Math.max(
+            0,
+            Math.round(
+              Math.min(lastRect.bottom, scrollerRect.bottom) - Math.max(lastRect.top, scrollerRect.top),
+            ),
+          )
+        : 0;
 
     return {
       activeTag: document.activeElement?.tagName ?? null,
@@ -266,6 +287,7 @@ async function readComposerGeometry(page: Page) {
       actionBottom: actionRect ? Math.round(actionRect.bottom) : null,
       textareaHittable: hitTarget(textarea),
       actionHittable: hitTarget(actionBtn ?? null),
+      lastMessageVisiblePx,
       scrollTop: scroller ? Math.round(scroller.scrollTop) : null,
       scrollGap: scroller
         ? Math.round(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight)
@@ -347,9 +369,13 @@ describe("Touch auto-focus suppression and soft keyboard viewport adaptation", (
 
       // Switching Project B -> Bot A with delayed session load does NOT steal focus after load completes.
       const sessionRoute = `**/api/bots/${botA.id}/sessions/${mainA.id}`;
+      let delayedHits = 0;
 
       await page.route(sessionRoute, async (route) => {
-        if (route.request().method() === "GET") await new Promise((r) => setTimeout(r, 200));
+        if (route.request().method() === "GET") {
+          delayedHits += 1;
+          await new Promise((r) => setTimeout(r, 200));
+        }
 
         try {
           await route.continue();
@@ -359,6 +385,7 @@ describe("Touch auto-focus suppression and soft keyboard viewport adaptation", (
       });
       await page.locator(`#desktop-sidebar a[href="/b/${botA.id}"]`).tap();
       await page.getByText(`echo: ${tag} turn 8`, { exact: false }).waitFor();
+      await expect.poll(() => delayedHits).toBeGreaterThanOrEqual(1);
       await waitTwoFrames(page);
       await page.unroute(sessionRoute);
       state = await readComposerGeometry(page);
@@ -471,9 +498,13 @@ describe("Touch auto-focus suppression and soft keyboard viewport adaptation", (
       });
 
       const botBRoute = `**/api/bots/${botB.id}/sessions/${mainB.id}`;
+      let botBIntercepted = false;
 
       await deskPage.route(botBRoute, async (route) => {
-        if (route.request().method() === "GET") await botBGate;
+        if (route.request().method() === "GET") {
+          botBIntercepted = true;
+          await botBGate;
+        }
 
         try {
           await route.continue();
@@ -483,6 +514,7 @@ describe("Touch auto-focus suppression and soft keyboard viewport adaptation", (
       });
 
       await deskPage.locator(`#desktop-sidebar a[href="/b/${botB.id}"]`).click();
+      await expect.poll(() => botBIntercepted).toBe(true);
       await deskPage.getByRole("button", { name: "Search Board", exact: true }).click();
       const boardSearch = deskPage.locator("[data-board-search]");
       await expectFocused(boardSearch, "desk-board-search-before-load");
@@ -492,7 +524,8 @@ describe("Touch auto-focus suppression and soft keyboard viewport adaptation", (
       await deskPage.unroute(botBRoute);
       await expectFocused(boardSearch, "desk-board-search-after-load");
 
-      // QuestionCard -> "Message <Bot> instead" focuses composer on desktop.
+      // QuestionCard -> "Message <Bot> instead" focuses composer on desktop,
+      // and answering the question restores focus to the remounted composer on desktop.
       await deskPage.locator(`#desktop-sidebar a[href="/b/${qBot.id}"]`).click();
       await deskPage
         .getByRole("region", { name: "Question from the bot" })
@@ -500,6 +533,10 @@ describe("Touch auto-focus suppression and soft keyboard viewport adaptation", (
         .waitFor();
       await deskPage.getByRole("button", { name: `Message ${qBot.name} instead`, exact: true }).click();
       await expectFocused(deskPage.locator(".dex-composer-textarea"), "desk-question-reveal-composer");
+      await deskPage.getByRole("button", { name: "Hide composer", exact: true }).click();
+      await deskPage.getByRole("button", { name: "A Alpha", exact: true }).click();
+      await deskPage.locator(".dex-composer-textarea").waitFor();
+      await expectFocused(deskPage.locator(".dex-composer-textarea"), "desk-question-answer-composer");
 
       await deskCtx.close();
     } finally {
@@ -537,8 +574,10 @@ describe("Touch auto-focus suppression and soft keyboard viewport adaptation", (
       expect(meta).not.toContain("user-scalable=no");
       expect(meta).not.toContain("maximum-scale");
 
-      // Pinned at bottom -> tap composer -> visualViewport shrinks to 610px.
-      await widePage.locator(".dex-composer-textarea").tap();
+      // Pinned at bottom -> tap composer & type draft (enabling Send) -> visualViewport shrinks to 610px.
+      const wideBox = widePage.locator(".dex-composer-textarea");
+      await wideBox.tap();
+      await wideBox.fill("Ready to send");
       await setSimulatedVisualViewport(widePage, { height: 610, offsetTop: 0, scale: 1 });
       const wideOpen = await readComposerGeometry(widePage);
       expect(wideOpen.vvState).toBe("active");
@@ -598,7 +637,9 @@ describe("Touch auto-focus suppression and soft keyboard viewport adaptation", (
       await phonePage.goto(`${origin}/b/${botA.id}`);
       await phonePage.getByText(`echo: ${tag} turn 8`, { exact: false }).waitFor();
 
-      await phonePage.locator(".dex-composer-textarea").tap();
+      const phoneBox = phonePage.locator(".dex-composer-textarea");
+      await phoneBox.tap();
+      await phoneBox.fill("Phone draft");
       await setSimulatedVisualViewport(phonePage, { height: 450, offsetTop: 40, scale: 1 });
       const phoneOpen = await readComposerGeometry(phonePage);
       expect(phoneOpen.vvState).toBe("active");
@@ -610,10 +651,17 @@ describe("Touch auto-focus suppression and soft keyboard viewport adaptation", (
       expect(phoneOpen.textareaHittable).toBe(true);
       expect(phoneOpen.actionHittable).toBe(true);
 
-      // Rotate to 820x390 and open keyboard leaving 200px visible (resizes-visual) -> compact single-row composer fits & hits!
+      // Rotate to 820x390, expand Session settings, then open keyboard leaving 200px (resizes-visual):
+      // settings auto-collapse on focus so compact single-row composer + latest message stay visible and hittable.
       await setSimulatedVisualViewport(phonePage, null);
       await phonePage.setViewportSize({ width: 820, height: 390 });
+      await waitTwoFrames(phonePage);
+      const settingsToggle = phonePage.getByRole("button", { name: "Session settings", exact: true });
+      await settingsToggle.tap();
+      expect(await settingsToggle.getAttribute("aria-expanded")).toBe("true");
+      await phonePage.locator(".dex-composer-textarea").tap();
       await setSimulatedVisualViewport(phonePage, { height: 200, offsetTop: 0, scale: 1 });
+      expect(await settingsToggle.getAttribute("aria-expanded")).toBe("false");
       const shortVisual = await readComposerGeometry(phonePage);
       expect(shortVisual.shortViewport).toBe("true");
       expect(shortVisual.formBottom!).toBeLessThanOrEqual(200);
@@ -621,6 +669,7 @@ describe("Touch auto-focus suppression and soft keyboard viewport adaptation", (
       expect(shortVisual.textareaTop!).toBeGreaterThanOrEqual(0);
       expect(shortVisual.textareaHittable).toBe(true);
       expect(shortVisual.actionHittable).toBe(true);
+      expect(shortVisual.lastMessageVisiblePx).toBeGreaterThanOrEqual(16);
 
       // Same 820x200 via already-resized layout viewport (Android resizes-content): zero double compensation, fits & hits!
       await setSimulatedVisualViewport(phonePage, null);
@@ -633,7 +682,68 @@ describe("Touch auto-focus suppression and soft keyboard viewport adaptation", (
       expect(shortResized.actionBottom!).toBeLessThanOrEqual(200);
       expect(shortResized.textareaHittable).toBe(true);
       expect(shortResized.actionHittable).toBe(true);
+      expect(shortResized.lastMessageVisiblePx).toBeGreaterThanOrEqual(16);
       await phoneCtx.close();
+
+      // 2b. Short landscape (820x200) during a live run: Stop button and latest message both stay visible and hittable.
+      const runClient = createClient({ baseUrl: origin });
+
+      const { data: runBot } = await createBot({
+        client: runClient,
+        body: { name: `Run ${tag}`, provider: "faux", modelId: "tool" },
+        throwOnError: true,
+      });
+
+      const { data: runMain } = await getMainSession({
+        client: runClient,
+        path: { botId: runBot.id },
+        throwOnError: true,
+      });
+
+      await sendMessage({
+        client: runClient,
+        path: { botId: runBot.id, sessionId: runMain.id },
+        body: { id: randomUUID(), text: "Seed message before active run" },
+        throwOnError: true,
+      });
+
+      const gateDir = await mkdtemp(join(tmpdir(), "dex-touch-stop-"));
+
+      try {
+        const command = `deadline=$((SECONDS+45)); while test -d '${gateDir}'; do if (( SECONDS >= deadline )); then exit 1; fi; sleep 0.05; done`;
+
+        await sendMessage({
+          client: runClient,
+          path: { botId: runBot.id, sessionId: runMain.id },
+          body: { id: randomUUID(), text: `bash ${JSON.stringify({ command })}` },
+          throwOnError: true,
+        });
+
+        const runCtx = await pw.newContext({
+          viewport: { width: 820, height: 200 },
+          isMobile: true,
+          hasTouch: true,
+        });
+
+        const runPage = await runCtx.newPage();
+
+        try {
+          await runPage.goto(`${origin}/b/${runBot.id}`);
+          await runPage.locator("[data-stop-run]").waitFor();
+          await waitTwoFrames(runPage);
+          const runGeo = await readComposerGeometry(runPage);
+          expect(runGeo.shortViewport).toBe("true");
+          expect(runGeo.formBottom!).toBeLessThanOrEqual(200);
+          expect(runGeo.actionBottom!).toBeLessThanOrEqual(200);
+          expect(runGeo.textareaHittable).toBe(true);
+          expect(runGeo.actionHittable).toBe(true);
+          expect(runGeo.lastMessageVisiblePx).toBeGreaterThanOrEqual(16);
+        } finally {
+          await runCtx.close();
+        }
+      } finally {
+        await rm(gateDir, { recursive: true, force: true });
+      }
 
       // 3. Native Android thin-shell host (DexShell/2) with already-resized WebView + dex-native-geometry: zero double compensation.
       const nativeCtx = await pw.newContext({

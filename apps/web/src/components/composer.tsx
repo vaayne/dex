@@ -270,6 +270,11 @@ export function Composer({
     };
   }, [visible, focusRequest, disabledReason]);
 
+  // Collapse expanded session settings if the viewport becomes short while typing so textarea + Send/Stop stay in one row.
+  useEffect(() => {
+    if (shortViewport && expanded && document.activeElement === area.current) setExpanded(false);
+  }, [shortViewport, expanded]);
+
   useLayoutEffect(() => {
     const element = area.current;
 
@@ -467,6 +472,9 @@ export function Composer({
           aria-activedescendant={highlighted ? `${menuId}-${highlighted.name}` : undefined}
           value={text}
           disabled={!!disabledReason}
+          onFocus={() => {
+            if (shortViewport && expanded) setExpanded(false);
+          }}
           onChange={(e) => {
             expansion.current?.abort();
             expansion.current = null;
