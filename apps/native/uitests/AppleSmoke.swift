@@ -213,7 +213,8 @@ final class AppleSmoke: XCTestCase {
     func testUserConnectsSignsInAndCatchesUpAfterBackground() async throws {
         connect(try XCTUnwrap(fixture["open"]))
         wait(control("Retry"))
-        XCTAssertFalse(app.webViews.firstMatch.exists)
+        // Only the trusted local DexShellWebView may exist when a server without auth is rejected.
+        XCTAssertFalse(composer.exists)
         capture("03-no-auth-rejected")
         connect(try XCTUnwrap(fixture["primary"]))
         wait(tokenInput)
@@ -282,7 +283,8 @@ final class AppleSmoke: XCTestCase {
         connect(primary)
         wait(tokenInput)
         wait(address)
-        XCTAssertFalse(app.webViews.firstMatch.exists)
+        // Only the trusted local DexShellWebView may exist before sign-in; no remote workspace composer.
+        XCTAssertFalse(composer.exists)
         signIn(token)
         openChat()
         app.terminate()

@@ -74,9 +74,11 @@ type HostController struct {
 }
 
 type Config struct {
-	Origin      string `json:"origin"`
-	InitialPath string `json:"path"`
-	AuthToken   string `json:"token"`
+	Origin              string `json:"origin"`
+	InitialPath         string `json:"path"`
+	AuthToken           string `json:"token"`
+	DisableViewer       bool   `json:"disableViewer,omitempty"`
+	AllowSharedFallback bool   `json:"allowSharedFallback,omitempty"`
 }
 
 func validInitialPath(raw string) bool {

@@ -1,9 +1,9 @@
-import { useId, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { AlertCircle, ArrowLeft, Globe, Laptop, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import { postNativeShell, useNativeShellState, type NativeShellState } from "../lib/native-shell-bridge";
 import { cn } from "../lib/utils";
 import { Button } from "./ui/button";
-import { Field, Input } from "./form";
+import { Input } from "./ui/input";
 
 export function WorkspaceAccessCard({
   title,
@@ -137,7 +137,8 @@ function ServerForm({
   const [address, setAddress] = useState(initialAddress);
   const [token, setToken] = useState("");
   const [lastNeedToken, setLastNeedToken] = useState(state.needTokenTarget);
-  const addressId = useId();
+  const addressId = "server-address";
+  const tokenId = "server-token";
 
   if (state.needTokenTarget !== lastNeedToken) {
     setLastNeedToken(state.needTokenTarget);
@@ -198,25 +199,29 @@ function ServerForm({
       </div>
 
       {needsToken ? (
-        <Field label="Access token" hint="Run dex token on the host, or use DEX_TOKEN if configured.">
-          {({ id, describedBy }) => (
-            <Input
-              id={id}
-              data-testid="server-token"
-              aria-label="Access token"
-              aria-describedby={describedBy}
-              type="password"
-              autoComplete="off"
-              autoCapitalize="none"
-              autoCorrect="off"
-              spellCheck={false}
-              className="h-10 max-lg:h-11 pointer-coarse:h-11 pointer-coarse:text-base"
-              value={token}
-              disabled={state.busy}
-              onChange={(event) => setToken(event.target.value)}
-            />
-          )}
-        </Field>
+        <div className="space-y-1.5">
+          <label htmlFor={tokenId} className="text-xs font-medium text-foreground">
+            Access token
+          </label>
+          <Input
+            id={tokenId}
+            data-testid="server-token"
+            aria-label="Access token"
+            aria-describedby={`${tokenId}-hint`}
+            type="password"
+            autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            className="h-10 max-lg:h-11 pointer-coarse:h-11 pointer-coarse:text-base"
+            value={token}
+            disabled={state.busy}
+            onChange={(event) => setToken(event.target.value)}
+          />
+          <p id={`${tokenId}-hint`} className="text-xs text-muted-foreground">
+            Run dex token on the host, or use DEX_TOKEN if configured.
+          </p>
+        </div>
       ) : null}
 
       <div className={cn("flex flex-wrap items-center gap-2", compact && "pt-1")}>
@@ -272,6 +277,7 @@ function SavedWorkspaceRow({
     <div className="flex min-w-0 items-center gap-2 rounded-dex-field border border-border bg-card px-3 py-2">
       <button
         type="button"
+        id={`workspace-item-${target}`}
         data-testid={`workspace-item-${target}`}
         disabled={busy}
         onClick={() => postNativeShell({ op: "selectWorkspace", target })}
@@ -299,6 +305,7 @@ function SavedWorkspaceRow({
           type="button"
           variant="ghost"
           size="icon-sm"
+          id={`workspace-item-${target}-forget`}
           data-testid={`workspace-item-${target}-forget`}
           aria-label={`Forget ${label}`}
           title={`Forget ${label}`}
@@ -419,6 +426,7 @@ function SwitcherSurface({ state }: { state: NativeShellState }) {
               <Button
                 type="button"
                 variant="secondary"
+                id="add-server-button"
                 data-testid="add-server-button"
                 disabled={state.busy}
                 className="max-lg:h-11 pointer-coarse:h-11"
@@ -515,7 +523,7 @@ export function WorkspaceAccessSurface() {
           statusText={state.statusText}
           isError={state.isError}
           primaryLabel="Switch workspace"
-          onPrimary={() => postNativeShell({ op: "closeSwitcher" })}
+          onPrimary={() => postNativeShell({ op: "openSwitcher" })}
           secondaryLabel={state.canRetry ? "Retry" : undefined}
           onSecondary={state.canRetry ? () => postNativeShell({ op: "retry" }) : undefined}
         />

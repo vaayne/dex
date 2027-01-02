@@ -9,23 +9,24 @@ import (
 )
 
 type workspaceShell struct {
-	ctx             context.Context
-	client          *workspaceClient
-	host            *workspaceHost
-	local           *localWorkspace
-	notices         *nativeNotifications
-	store           *workspaceStore
-	artifactViewer  *artifactViewer
-	artifactAction  viewAction
-	switcherOpen    *core.Signal[bool]
-	switchWorkspace func()
-	authExpired     func()
-	paneFailed      func()
-	appearance      *core.Signal[core.Appearance]
-	setAppearance   func(core.Appearance)
-	webCanGoBack    *core.Signal[bool]
-	sendCommand     func(string)
-	sendBack        func()
+	ctx                 context.Context
+	client              *workspaceClient
+	host                *workspaceHost
+	local               *localWorkspace
+	notices             *nativeNotifications
+	store               *workspaceStore
+	artifactViewer      *artifactViewer
+	artifactAction      viewAction
+	switcherOpen        *core.Signal[bool]
+	allowSharedFallback bool
+	switchWorkspace     func()
+	authExpired         func()
+	paneFailed          func()
+	appearance          *core.Signal[core.Appearance]
+	setAppearance       func(core.Appearance)
+	webCanGoBack        *core.Signal[bool]
+	sendCommand         func(string)
+	sendBack            func()
 }
 
 func (s *workspaceShell) workspace(cx *core.Scope) core.Node {

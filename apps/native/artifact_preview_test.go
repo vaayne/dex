@@ -81,10 +81,10 @@ func TestUserPreviewsHTMLAndCancelsOnBackReplacementAndWorkspaceSwitch(t *testin
 	// Opening the workspace switcher closes the viewer and aborts the old workspace's transfer.
 	start()
 	app.OpenLinks(webview.SettingsURL)
-	app.WaitFor("id:workspace-switcher-dialog", 10*time.Second)
+	app.WaitFor("id:workspace-switcher-shell", 10*time.Second)
 	app.WaitForGone(dialog, 10*time.Second)
 	waitQuickAsk(t, stopSlow)
-	app.AccessibilityAction("id:workspace-item-local", core.ActionActivate)
+	emitShellMessage(t, app, "workspace-switcher-shell", nativeShellMessage{Op: "selectWorkspace", Target: "local"})
 	app.WaitForGone("id:workspace-switcher-dialog", 15*time.Second)
 	app.WaitUntil(15*time.Second, func() bool { return app.Exists(workspaceView) && app.Find(workspaceView).ID != canvas })
 	if app.Exists(dialog) {

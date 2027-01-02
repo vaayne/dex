@@ -119,7 +119,7 @@ func startArtifactWorkspace(t *testing.T, handler http.Handler) *artifactWorkspa
 	result := make(chan error, 1)
 	runApplePreviewMain(t, func() {
 		origin, _ := dexParseOrigin(fixture.address)
-		openDexAppleWebView(origin, uuid.Nil(), func(name string, data any) {
+		openDexAppleWebView(origin, uuid.Nil(), true, func(name string, data any) {
 			switch name {
 			case "localMessage", "localStatic":
 				local.HandleMessage(ctx, data.(string), name == "localStatic", func(command string, value any) {

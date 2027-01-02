@@ -9,7 +9,6 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
-	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/updater"
 	"github.com/vaayne/dex/apps/native/internal/webview"
 	"github.com/vaayne/dex/apps/native/locales"
@@ -264,7 +263,12 @@ func (s *workspaceShell) thinWebView(cx *core.Scope) core.Node {
 		}
 	}
 	client := s.client
-	config := webview.Config{Origin: client.origin, InitialPath: "/", AuthToken: client.token}
+	config := webview.Config{
+		Origin:              client.origin,
+		InitialPath:         "/",
+		AuthToken:           client.token,
+		AllowSharedFallback: s.allowSharedFallback,
+	}
 	web := webview.View(cx, config, client.local, s.paneFailed, s.switchWorkspace, controller)
 	h.send = controller.Send
 	cx.Effect(func() {
@@ -289,6 +293,14 @@ func (s *workspaceShell) thinWebView(cx *core.Scope) core.Node {
 			return
 		}
 		info := buildNativeAppInfo(core.App(), state)
+		switch cx.Env().OS() {
+		case core.OSMacOS:
+			info.Platform = "macos"
+		case core.OSIOS:
+			info.Platform = "ios"
+		case core.OSAndroid:
+			info.Platform = "android"
+		}
 		if info.Managed == "page" && info.Store == "" && cx.Env().OS() == core.OSIOS {
 			info.Store = "App Store"
 		}
@@ -307,16 +319,26 @@ func (s *workspaceShell) thinWebView(cx *core.Scope) core.Node {
 			TestID: "incompatible-server",
 			Style: core.Style{
 				Position: core.Absolute, Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Left: core.Pt(0),
-				AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.All(24),
 			},
-			StyleFunc: func() core.Style { return core.Style{Background: cx.Palette().Background} },
-			Children: []core.Node{core.View{
-				Style: core.Style{MaxWidth: core.Pt(400), Gap: 16},
-				Children: []core.Node{
-					core.Text{Role: core.RoleHeader, Content: locales.IncompatibleServer(cx), Style: ui.TypeHeading},
-					ui.Button{Text: locales.SwitchWorkspace(cx), OnPress: s.switchWorkspace, Variant: ui.ButtonSecondary},
-				},
-			}},
+			Children: []core.Node{
+				webview.ShellView(cx, "incompatible-server-shell", func() string {
+					return webview.MarshalShellState(nativeShellState{
+						Surface:     "incompatible",
+						Phase:       "online",
+						Mac:         cx.Env().OS() == core.OSMacOS,
+						NoticeTitle: locales.IncompatibleServer(cx),
+						Appearance:  appearanceName(s.appearance.Get()),
+					})
+				}, func(raw string) {
+					var msg nativeShellMessage
+					if json.Unmarshal([]byte(raw), &msg) != nil {
+						return
+					}
+					if msg.Op == "openSwitcher" {
+						s.switchWorkspace()
+					}
+				}),
+			},
 		}
 	}}}
 }

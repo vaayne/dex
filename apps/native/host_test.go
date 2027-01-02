@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"net/url"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -124,6 +125,21 @@ func TestUserGetsCurrentContextOnlyFromReadyWorkspace(t *testing.T) {
 				want = append(want, "dex-native-window-focus true")
 			}
 			assertEvents(append(want, snapshot())...)
+			// Confirm platform field is emitted in dex-native-app-info.
+			foundPlatform := false
+			for _, command := range app.FindMounted(web).NativeCommands {
+				var event struct {
+					Name   string         `json:"name"`
+					Detail jsontext.Value `json:"detail"`
+				}
+				if raw, ok := command.Args.(string); ok && json.Unmarshal([]byte(raw), &event) == nil &&
+					event.Name == "dex-native-app-info" && strings.Contains(string(event.Detail), `"platform"`) {
+					foundPlatform = true
+				}
+			}
+			if !foundPlatform {
+				t.Fatal("expected platform in dex-native-app-info")
+			}
 		})
 	}
 }

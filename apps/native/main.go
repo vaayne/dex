@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -12,7 +13,6 @@ import (
 	"slices"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
@@ -27,6 +27,11 @@ import (
 
 const savedOriginKey = "dex.origin"
 const localWorkspaceTarget = webview.LocalTarget
+
+type workspaceMount struct {
+	id     uint64
+	client *workspaceClient
+}
 
 type connectionPhase uint8
 
@@ -115,10 +120,27 @@ func root(cx *core.Scope) core.Node {
 		return a == nil && b == nil
 	})
 	var confirmAttempt, requestedSettings bool
-	mountSig := core.NewSignal(cx, uint64(0))
+	activeMount := core.NewSignal(cx, workspaceMount{})
+	nextMount := func(client *workspaceClient) {
+		cur := activeMount.GetUntracked()
+		activeMount.Set(workspaceMount{id: cur.id + 1, client: client})
+	}
 	var local localWorkspace
 	var localHandler http.Handler
-	var activeClient *workspaceClient
+	android := androidPlatform(cx)
+	lastSharedOrigin, hasLastShared := store.GetItem(lastSharedOriginKey)
+	if android && !hasLastShared && stored != "" {
+		// Migrate legacy pre-MULTI_PROFILE installs so first switch clears unknown shared cookies.
+		lastSharedOrigin = stored
+		_ = store.SetItem(lastSharedOriginKey, lastSharedOrigin)
+	}
+	sharedCleanupOrigin := func(origin string) string {
+		if origin == localWorkspaceTarget {
+			return "https://local.dex.internal"
+		}
+		return origin
+	}
+	allowSharedFallback := core.NewSignal(cx, false)
 	host := workspaceHost{target: initial, status: startNativeStatus()}
 	appearance, setAppearance := nativeAppearance(cx)
 	var shell *workspaceShell
@@ -169,6 +191,7 @@ func root(cx *core.Scope) core.Node {
 			switcherClearing.Set(true)
 		} else {
 			canReturn.Set(false)
+			nextMount(nil)
 			phase.Set(clearingSignIn)
 		}
 		message.Set(nil)
@@ -200,16 +223,11 @@ func root(cx *core.Scope) core.Node {
 						switcherBusy.Set(false)
 						switcherClearing.Set(false)
 					} else {
-						activeClient = nil
+						nextMount(nil)
 					}
 					done()
 				})
 			}()
-		}
-		// WebKit can only clear the active store after the workspace view unmounts.
-		if !inPlace && cx.Env().OS() == core.OSIOS {
-			cx.Run(func() { cx.RequestAnimationFrame(func(time.Time) { webview.ClearSiteData(cx, target, cleared) }) })
-			return
 		}
 		webview.ClearSiteData(cx, target, cleared)
 	}
@@ -328,12 +346,41 @@ func root(cx *core.Scope) core.Node {
 							phase.Set(editAddress)
 							return
 						}
-						activeClient = client
-						clearTokenInput()
-						switcherOpen.Set(false)
-						addingServer.Set(false)
-						mountSig.Set(mountSig.GetUntracked() + 1)
-						phase.Set(online)
+						commitOnline := func(usedShared bool) {
+							allowSharedFallback.Set(usedShared)
+							if android && usedShared {
+								lastSharedOrigin = target
+								_ = store.SetItem(lastSharedOriginKey, target)
+							}
+							clearTokenInput()
+							switcherOpen.Set(false)
+							addingServer.Set(false)
+							nextMount(client)
+							phase.Set(online)
+						}
+						// Unified Android shared-storage cleanup gate: covers online A->B, authRequired,
+						// offline recovery, and editing the address to reach a different origin/port.
+						if android && lastSharedOrigin != "" && lastSharedOrigin != target {
+							oldOrigin := lastSharedOrigin
+							if !inPlace {
+								phase.Set(clearingSignIn)
+							}
+							nextMount(nil)
+							webview.ClearSiteData(cx, sharedCleanupOrigin(oldOrigin), func(err error) {
+								if err != nil {
+									message.Set(locales.ClearFailed)
+									switcherBusy.Set(false)
+									switcherClearing.Set(false)
+									showForm()
+									return
+								}
+								lastSharedOrigin = ""
+								store.RemoveItem(lastSharedOriginKey)
+								commitOnline(true)
+							})
+							return
+						}
+						commitOnline(false)
 					}
 					if target != localWorkspaceTarget && localHandler != nil {
 						if !inPlace {
@@ -433,6 +480,23 @@ func root(cx *core.Scope) core.Node {
 			if target == localWorkspaceTarget {
 				return
 			}
+			if android {
+				// Never call global ClearWebsiteData while another workspace is active.
+				go func() {
+					_ = secrets.Delete(tokenAccount(target))
+					cx.Post(func() {
+						removeFromSaved()
+						if lastSharedOrigin == target {
+							lastSharedOrigin = ""
+							store.RemoveItem(lastSharedOriginKey)
+						}
+						if needToken.GetUntracked() == target {
+							clearTokenInput()
+						}
+					})
+				}()
+				return
+			}
 			clearOriginSignIn(target, true, func() {
 				removeFromSaved()
 				if needToken.GetUntracked() == target {
@@ -448,8 +512,12 @@ func root(cx *core.Scope) core.Node {
 		reset := func() {
 			removeFromSaved()
 			store.RemoveItem(savedOriginKey)
+			if android && lastSharedOrigin == target {
+				lastSharedOrigin = ""
+				store.RemoveItem(lastSharedOriginKey)
+			}
 			stored = ""
-			activeClient = nil
+			nextMount(nil)
 			clearTokenInput()
 			setTarget("")
 			attempt.Set("")
@@ -457,14 +525,12 @@ func root(cx *core.Scope) core.Node {
 			phase.Set(editAddress)
 		}
 		if target == localWorkspaceTarget {
+			nextMount(nil)
 			phase.Set(clearingSignIn)
 			leaveLocal(reset)
 		} else {
 			clearOriginSignIn(target, false, reset)
 		}
-	}
-	forget := func() {
-		forgetTarget(storeOwner.Get())
 	}
 	cx.OnNotificationPress(func(id string) {
 		if window := cx.CurrentWindow(); window != nil {
@@ -506,11 +572,12 @@ func root(cx *core.Scope) core.Node {
 		}
 	}
 	requireSignIn := func() {
-		if phase.Get() != online || activeClient == nil || activeClient.local != nil {
+		cur := activeMount.GetUntracked()
+		if phase.Get() != online || cur.client == nil || cur.client.local != nil {
 			return
 		}
-		target := activeClient.origin
-		activeClient = nil
+		target := cur.client.origin
+		nextMount(nil)
 		host.reset()
 		notices.clearPending()
 		recovering.Set(false)
@@ -537,7 +604,10 @@ func root(cx *core.Scope) core.Node {
 		}
 		message.Set(nil)
 		clearTokenInput()
-		mountSig.Set(mountSig.GetUntracked() + 1)
+		cur := activeMount.GetUntracked()
+		if cur.client != nil {
+			nextMount(cur.client)
+		}
 		phase.Set(online)
 	}
 	canTakeBack := func() bool {
@@ -549,7 +619,9 @@ func root(cx *core.Scope) core.Node {
 			return true
 		}
 		if switcherOpen.Get() {
-			switcherOpen.Set(false)
+			if !busy() {
+				switcherOpen.Set(false)
+			}
 			return true
 		}
 		return phase.Get() == online && shellBack != nil && shellBack()
@@ -571,14 +643,25 @@ func root(cx *core.Scope) core.Node {
 			}
 		}
 	})
+	// Quick Ask keeps its own panel WebView; main workspace passes AllowViewer (default).
 	if mac {
 		workspace := core.NewMemoFunc(cx, func() quickAskWorkspace {
 			if phase.Get() != online {
 				return quickAskWorkspace{needsAuth: needToken.Get() != ""}
 			}
-			return quickAskWorkspace{client: activeClient, onAuthExpired: requireSignIn}
+			cur := activeMount.Get()
+			if cur.client == nil {
+				return quickAskWorkspace{}
+			}
+			return quickAskWorkspace{mountID: cur.id, client: cur.client, onAuthExpired: requireSignIn}
 		}, nil)
-		panel := openQuickAsk(cx, workspace.Get, showWindow, host.openRoute)
+		panel := openQuickAsk(cx, workspace.Get, appearance, showWindow, func(mountID uint64, route string, draft *sessionDraftEvent) {
+			cur := activeMount.GetUntracked()
+			if phase.GetUntracked() != online || cur.id != mountID || cur.client == nil {
+				return
+			}
+			host.openMainTarget(route, draft)
+		})
 		setupMacDesktop(cx, func() bool { return phase.Get() == online }, func(command string) {
 			if shell != nil {
 				shell.sendCommand(command)
@@ -586,52 +669,6 @@ func root(cx *core.Scope) core.Node {
 		}, openSettings, panel.Toggle)
 	}
 
-	label := func(text func(*core.Scope) string) func() string { return func() string { return text(cx) } }
-	colors := ui.ColorsOf(cx)
-	muted := colorStyle(colors.Muted)
-	sizes := shellSizes(cx)
-	padding, controlHeight, ghostHeight, inputFontSize := core.Points(24), core.Points(42), core.Points(42), core.Points(16)
-	if mac {
-		padding, controlHeight, ghostHeight, inputFontSize = 32, 36, 28, 14
-	}
-	buttonStyle := core.Style{AlignSelf: core.AlignStart, Height: core.Pt(controlHeight), CornerRadius: sizes.RadiusField}
-	buttonText := core.Style{FontWeight: ui.Medium}
-	ghostStyle := buttonStyle.Merge(core.Style{Height: core.Pt(ghostHeight)})
-	section := func(title, caption func(*core.Scope) string, current func() bool, content ...core.Node) core.Node {
-		return core.View{Style: core.Style{Gap: 12}, Children: []core.Node{
-			core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
-				core.View{
-					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
-					Children: []core.Node{
-						core.Text{ContentFunc: label(title), Role: core.RoleHeader, Style: core.Style{FontSize: sizes.Body, FontWeight: ui.Semibold, FlexShrink: core.Shrink(1)}},
-						core.Show{When: current, Then: func(*core.Scope) core.Node {
-							return core.View{
-								Style: core.Style{Padding: core.Symmetric(2, 6), CornerRadius: sizes.RadiusRow, BorderWidth: 1},
-								StyleFunc: func() core.Style {
-									p := cx.Palette()
-									return core.Style{Background: p.SurfaceHover, BorderColor: p.Border}
-								},
-								Children: []core.Node{labelText(label(locales.CurrentWorkspace), 11, ui.Medium, colors.Muted)},
-							}
-						}},
-					},
-				},
-				core.Text{ContentFunc: label(caption), Style: ui.TypeBody, StyleFunc: muted},
-			}},
-			core.View{
-				Style: core.Style{Padding: core.All(16), Gap: 12, BorderWidth: 1, CornerRadius: sizes.RadiusGroup},
-				StyleFunc: func() core.Style {
-					p := cx.Palette()
-					return core.Style{Background: p.Surface, BorderColor: p.Border}
-				},
-				Children: content,
-			},
-		}}
-	}
-	remoteHelp := locales.RemoteHelp
-	if mac {
-		remoteHelp = locales.MacHelp
-	}
 	status := core.NewMemo(cx, func() string {
 		if m := message.Get(); m != nil {
 			return m(cx)
@@ -665,8 +702,6 @@ func root(cx *core.Scope) core.Node {
 		}
 		return ""
 	})
-	showStatus := func() bool { return status.Get() != "" || phase.Get() == offline }
-	showForget := func() bool { return storeOwner.Get() != "" && !busy() }
 	return core.View{
 		Style: core.Style{FlexGrow: 1},
 		StyleFunc: func() core.Style {
@@ -701,18 +736,23 @@ func root(cx *core.Scope) core.Node {
 					Style: ui.FillRest,
 					Children: []core.Node{
 						core.Dynamic(func(view *core.Scope) core.Node {
-							id := mountSig.Get()
+							mount := activeMount.Get()
+							if mount.client == nil {
+								return nil
+							}
+							id := mount.id
 							target := storeOwner.GetUntracked()
-							active := func() bool { return phase.Get() == online && id == mountSig.GetUntracked() }
+							active := func() bool { return phase.Get() == online && id == activeMount.GetUntracked().id }
 							authExpired := func() {
 								if active() {
 									requireSignIn()
 								}
 							}
 							s := &workspaceShell{
-								ctx: view.Context(), client: activeClient, host: &host, local: &local, notices: &notices,
+								ctx: view.Context(), client: mount.client, host: &host, local: &local, notices: &notices,
 								switcherOpen: switcherOpen, switchWorkspace: openSettings,
-								authExpired: authExpired, appearance: appearance, setAppearance: setAppearance,
+								allowSharedFallback: allowSharedFallback.GetUntracked(),
+								authExpired:         authExpired, appearance: appearance, setAppearance: setAppearance,
 								webCanGoBack: core.NewSignal(view, false), artifactViewer: newArtifactViewer(view),
 								paneFailed: func() {
 									if !active() {
@@ -728,7 +768,7 @@ func root(cx *core.Scope) core.Node {
 								},
 							}
 							s.artifactAction = newViewAction(view, s)
-							s.store = startWorkspaceStore(view, activeClient, &host, &notices, authExpired)
+							s.store = startWorkspaceStore(view, mount.client, &host, &notices, authExpired)
 							host.nativeStore = s.store
 							shell = s
 							shellCanBack = func() bool { return s.artifactViewer.open() || mac || s.webCanGoBack.Get() }
@@ -765,9 +805,11 @@ func root(cx *core.Scope) core.Node {
 							addingServer:    addingServer,
 							storeOwner:      storeOwner,
 							savedWorkspaces: savedWorkspaces,
+							attempt:         attempt,
 							draft:           draft,
 							needToken:       needToken,
-							tokenDraft:      tokenDraft,
+							appearance:      appearance,
+							mac:             mac,
 							status:          status.Get,
 							isError:         func() bool { return switcherOffline.Get() || message.Get() != nil },
 							canRetry:        switcherOffline.Get,
@@ -783,9 +825,18 @@ func root(cx *core.Scope) core.Node {
 								draft.Set(origin)
 								connect(origin, true, "")
 							},
-							onSubmitRemote: submit,
-							onRetry:        retry,
-							onForget:       forgetTarget,
+							onSubmitRemote: func(address, token string) {
+								if busy() {
+									return
+								}
+								draft.Set(address)
+								if token != "" {
+									tokenDraft.Set(token)
+								}
+								submit()
+							},
+							onRetry:  retry,
+							onForget: forgetTarget,
 							onClearMessage: func() {
 								message.Set(nil)
 							},
@@ -794,118 +845,102 @@ func root(cx *core.Scope) core.Node {
 					},
 				}
 			},
-			Else: func(*core.Scope) core.Node {
-				connectionStyle := core.Style{Width: core.Pct(100), MaxWidth: core.Pt(520), AlignSelf: core.AlignCenter, Padding: core.All(padding), Gap: 24}
-				return core.Scroll{
-					Style: core.Style{FlexGrow: 1, PaddingEnv: core.EnvEdges{Bottom: core.EnvKeyboard}},
-					Children: []core.Node{core.Show{
-						When: recovering.Get,
-						Then: func(*core.Scope) core.Node {
-							return core.View{
-								TestID: "workspace-recovery",
-								Style:  connectionStyle.Merge(core.Style{Gap: 12}),
-								Children: []core.Node{
-									core.Text{Role: core.RoleHeader, Style: ui.TypeHeading, ContentFunc: label(locales.RemoteServer)},
-									core.Text{Content: stored, Style: ui.TypeBody, StyleFunc: muted},
-									core.Text{ContentFunc: status.Get, Style: ui.TypeBody, StyleFunc: muted},
-									ui.Button{TextFunc: label(locales.Retry), OnPress: retryWorkspace, Disabled: busy, Variant: ui.ButtonSecondary, Style: buttonStyle, TextStyle: buttonText},
-									ui.Button{TextFunc: label(locales.SwitchWorkspace), OnPress: openSettings, Variant: ui.ButtonGhost, Style: ghostStyle, TextStyle: buttonText},
-								},
+			Else: func(view *core.Scope) core.Node {
+				connectState := func() string {
+					curPhase := phase.Get()
+					saved := savedListWithLocal(savedWorkspaces.Get())
+					if recovering.Get() {
+						return webview.MarshalShellState(nativeShellState{
+							Surface:         "connect",
+							Phase:           phaseName(curPhase),
+							Mac:             mac,
+							CurrentTarget:   storeOwner.Get(),
+							AttemptTarget:   attempt.Get(),
+							SavedWorkspaces: saved,
+							NeedTokenTarget: needToken.Get(),
+							StatusText:      status.Get(),
+							IsError:         true,
+							CanRetry:        !busy(),
+							CanReturn:       canReturnNow(),
+							Busy:            busy(),
+							DefaultAddress:  stored,
+							Appearance:      appearanceName(appearance.Get()),
+						})
+					}
+					return webview.MarshalShellState(nativeShellState{
+						Surface:         "connect",
+						Phase:           phaseName(curPhase),
+						Mac:             mac,
+						CurrentTarget:   storeOwner.Get(),
+						AttemptTarget:   attempt.Get(),
+						SavedWorkspaces: saved,
+						NeedTokenTarget: needToken.Get(),
+						StatusText:      status.Get(),
+						IsError:         curPhase == offline || message.Get() != nil,
+						CanRetry:        curPhase == offline && !busy(),
+						CanReturn:       canReturnNow(),
+						Busy:            busy(),
+						DefaultAddress:  draft.Get(),
+						Appearance:      appearanceName(appearance.Get()),
+					})
+				}
+				handleConnect := func(raw string) {
+					var msg nativeShellMessage
+					if json.Unmarshal([]byte(raw), &msg) != nil {
+						return
+					}
+					switch msg.Op {
+					case "connect":
+						if busy() {
+							return
+						}
+						target, ok := webview.CanonicalOrigin(msg.Address, mac)
+						if !ok {
+							message.Set(locales.InvalidAddress)
+							return
+						}
+						draft.Set(target)
+						if msg.Token != "" {
+							tokenDraft.Set(msg.Token)
+						}
+						submit()
+					case "selectWorkspace":
+						if busy() {
+							return
+						}
+						if msg.Target == localWorkspaceTarget {
+							mobile.PlayHaptic(cx, mobile.HapticLight)
+							clearTokenInput()
+							connect(localWorkspaceTarget, true, "")
+						} else if origin, ok := webview.CanonicalOrigin(msg.Target, mac); ok && origin == msg.Target {
+							mobile.PlayHaptic(cx, mobile.HapticLight)
+							clearTokenInput()
+							draft.Set(origin)
+							connect(origin, true, "")
+						}
+					case "forgetWorkspace":
+						if msg.Target != "" && msg.Target != localWorkspaceTarget {
+							if origin, ok := webview.CanonicalOrigin(msg.Target, mac); ok && origin == msg.Target {
+								forgetTarget(origin)
 							}
-						},
-						Else: func(*core.Scope) core.Node {
-							return core.View{
-								Style: connectionStyle,
-								Children: []core.Node{
-									core.View{Style: core.Style{Gap: 6}, Children: []core.Node{
-										core.Show{When: canReturnNow, Then: func(*core.Scope) core.Node {
-											return ui.Button{
-												TextFunc: label(locales.BackToWorkspace), Variant: ui.ButtonGhost,
-												Style: ghostStyle, TextStyle: buttonText,
-												OnPress: backToWorkspace,
-											}
-										}},
-										core.Text{Role: core.RoleHeader, Style: ui.TypeHeading, ContentFunc: func() string {
-											if canReturnNow() {
-												return locales.SwitchWorkspace(cx)
-											}
-											return locales.Connection(cx)
-										}},
-									}},
-									section(locales.LocalWorkspace, locales.LocalHelp, func() bool { return storeOwner.Get() == localWorkspaceTarget },
-										ui.Button{TextFunc: label(locales.OpenLocal), OnPress: func() {
-											if !busy() {
-												mobile.PlayHaptic(cx, mobile.HapticLight)
-												clearTokenInput()
-												connect(localWorkspaceTarget, true, "")
-											}
-										}, Disabled: busy, Style: buttonStyle, TextStyle: buttonText}),
-									section(locales.RemoteServer, remoteHelp, func() bool {
-										owner := storeOwner.Get()
-										return owner != "" && owner != localWorkspaceTarget
-									},
-										ui.Input{Value: draft.Get, Disabled: busy, OnChange: func(value string) {
-											if value != draft.Get() {
-												clearTokenInput()
-											}
-											draft.Set(value)
-											message.Set(nil)
-										}, OnSubmit: func(value string) {
-											if !busy() {
-												draft.Set(value)
-												submit()
-											}
-										}, PlaceholderFunc: label(locales.AddressPlaceholder), LabelFunc: label(locales.Address),
-											KeyboardType: core.KeyboardURL, AutoCapitalize: core.AutoCapitalizeNone, NoAutoCorrect: true, ReturnKeyType: core.ReturnKeyGo,
-											Style: core.Style{Height: core.Pt(controlHeight), FontSize: inputFontSize, CornerRadius: sizes.RadiusField}, TestID: "server-address"},
-										core.Show{When: func() bool { return needToken.Get() != "" }, Then: func(*core.Scope) core.Node {
-											return ui.Input{Value: tokenDraft.Get, OnChange: tokenDraft.Set, Disabled: busy, Masked: true,
-												OnSubmit: func(value string) { tokenDraft.Set(value); submit() }, NoAutoCorrect: true,
-												AutoComplete: core.AutoCompleteOff, AutoCapitalize: core.AutoCapitalizeNone, ReturnKeyType: core.ReturnKeyGo,
-												PlaceholderFunc: label(locales.TokenPlaceholder), LabelFunc: label(locales.TokenLabel),
-												Style: core.Style{Height: core.Pt(controlHeight), FontSize: inputFontSize, CornerRadius: sizes.RadiusField}, TestID: "server-token"}
-										}},
-										ui.Button{TextFunc: func() string {
-											if needToken.Get() != "" {
-												return locales.SignIn(cx)
-											}
-											return locales.Connect(cx)
-										}, OnPress: submit, Disabled: busy, Variant: ui.ButtonSecondary, Style: buttonStyle, TextStyle: buttonText}),
-									core.Show{When: func() bool { return showStatus() || showForget() }, Then: func(*core.Scope) core.Node {
-										return core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
-											core.Show{When: showStatus, Then: func(*core.Scope) core.Node {
-												return core.View{
-													Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12},
-													Children: []core.Node{
-														core.Text{ContentFunc: status.Get, TestID: "connection-status",
-															Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1}),
-															StyleFunc: colorStyle(func() core.Color {
-																if phase.Get() == offline || message.Get() != nil {
-																	return colors.Danger()
-																}
-																return colors.Muted()
-															})},
-														core.Show{When: func() bool { return phase.Get() == offline }, Then: func(*core.Scope) core.Node {
-															return ui.Button{TextFunc: label(locales.Retry), OnPress: retry, Variant: ui.ButtonSecondary, Style: buttonStyle, TextStyle: buttonText}
-														}},
-													},
-												}
-											}},
-											core.Show{When: showForget, Then: func(*core.Scope) core.Node {
-												return ui.Button{TextFunc: func() string {
-													if storeOwner.Get() == localWorkspaceTarget {
-														return locales.ForgetLocal(cx)
-													}
-													return locales.Forget(cx)
-												}, OnPress: forget, Variant: ui.ButtonGhost, TextStyle: buttonText,
-													Style: ghostStyle.Merge(core.Style{Opacity: core.Alpha(0.65)})}
-											}},
-										}}
-									}},
-								},
-							}
-						},
-					}},
+						}
+					case "retry":
+						if recovering.GetUntracked() {
+							retryWorkspace()
+						} else {
+							retry()
+						}
+					case "returnToWorkspace":
+						if canReturnNow() {
+							backToWorkspace()
+						}
+					}
+				}
+				return core.View{
+					Style: ui.FillRest,
+					Children: []core.Node{
+						webview.ShellView(view, "workspace-connect-shell", connectState, handleConnect),
+					},
 				}
 			},
 		}},

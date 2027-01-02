@@ -41,6 +41,7 @@ export type NativeShellMessage =
   | { op: "retry" }
   | { op: "returnToWorkspace" }
   | { op: "showAddServer"; show: boolean }
+  | { op: "openSwitcher" }
   | { op: "closeSwitcher" }
   | { op: "openMain" }
   | { op: "hideQuickAsk" };

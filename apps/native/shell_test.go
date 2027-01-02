@@ -259,8 +259,8 @@ func TestUserCanSwitchFromAnIncompatibleRemoteWorkspace(t *testing.T) {
 				app.Advance(time.Second)
 			}
 			app.Find(card)
-			app.Press(card + " >> role:button Switch Workspace")
-			app.Find("id:workspace-switcher-dialog")
+			app.Emit("id:incompatible-server-shell", "shellMessage", `{"op":"openSwitcher"}`)
+			app.WaitFor("id:workspace-switcher-dialog", time.Second)
 			app.Key("escape")
 			app.WaitForGone("id:workspace-switcher-dialog", time.Second)
 			thinReady(app)

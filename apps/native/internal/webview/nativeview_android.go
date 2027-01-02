@@ -13,7 +13,7 @@ func Options() []nsgo.Option {
 		return androidWorkspace{emit: cx.Emit}
 	}), nsgo.Component(dexArtifactPreviewComponent, func(cx *core.NativeContext) core.NativeComponent {
 		return androidArtifactPreview{emit: cx.Emit}
-	})}
+	}), androidShellOption()}
 }
 
 type androidArtifactPreview struct{ emit func(string, any) }

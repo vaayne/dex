@@ -28,7 +28,7 @@ webkit="$work/webkit"
 curl -fsSL "https://dl.google.com/dl/android/maven2/androidx/webkit/webkit/1.12.1/webkit-1.12.1.aar" -o "$webkit.aar"
 echo "18a0a51ad129e0c8563f031d46c8a7e61169f56ae84e562a0d75686941262111  $webkit.aar" | shasum -a 256 -c -
 unzip -p "$webkit.aar" classes.jar > "$webkit.jar"
-javac --release 8 -classpath "$platform:$webkit.jar" -d "$work/classes" android/WorkspaceView.java android/ArtifactPreviewView.java
+javac --release 8 -classpath "$platform:$webkit.jar" -d "$work/classes" android/WorkspaceView.java android/ArtifactPreviewView.java android/ShellView.java
 "$tools/d8" --min-api 28 --lib "$platform" --output "$work/WorkspaceView.jar" "$webkit.jar" "$work/classes/io/recally/dex/"*.class
 mv "$work/WorkspaceView.jar" .nsgo/android/
 args=(-channel none -target "$target" -output "$work/build")
