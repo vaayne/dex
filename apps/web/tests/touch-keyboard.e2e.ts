@@ -10,7 +10,9 @@ import {
   createBot,
   createProject,
   getMainSession,
+  listSessionMonitors,
   sendMessage,
+  stopSessionMonitor,
   patchSessionSettings,
 } from "../src/api/generated/sdk.gen";
 
@@ -254,16 +256,28 @@ async function readComposerGeometry(page: Page) {
       .find((el) => el.getBoundingClientRect().height > 0);
 
     const lastRect = lastEntry?.getBoundingClientRect();
+    const markdownNodes = [...(scroller?.querySelectorAll<HTMLElement>(".dex-markdown") ?? [])];
+    const lastProse = markdownNodes.reverse().find((el) => el.getBoundingClientRect().height > 0);
+    const lastProseRect = lastProse?.getBoundingClientRect();
+    const actionFooters = [...(scroller?.querySelectorAll<HTMLElement>(".dex-message-actions") ?? [])];
+    const lastActions = actionFooters.at(-1) ?? null;
 
-    const lastMessageVisiblePx =
-      scrollerRect && lastRect
+    const visibleHeight = (rect: DOMRect | undefined) =>
+      scrollerRect && rect
         ? Math.max(
             0,
-            Math.round(
-              Math.min(lastRect.bottom, scrollerRect.bottom) - Math.max(lastRect.top, scrollerRect.top),
-            ),
+            Math.round(Math.min(rect.bottom, scrollerRect.bottom) - Math.max(rect.top, scrollerRect.top)),
           )
         : 0;
+
+    const lastMessageVisiblePx = visibleHeight(lastRect);
+    const lastProseVisiblePx = visibleHeight(lastProseRect);
+
+    const actionsVisible = Boolean(
+      lastActions &&
+      getComputedStyle(lastActions).display !== "none" &&
+      lastActions.getBoundingClientRect().height > 0,
+    );
 
     return {
       activeTag: document.activeElement?.tagName ?? null,
@@ -288,6 +302,8 @@ async function readComposerGeometry(page: Page) {
       textareaHittable: hitTarget(textarea),
       actionHittable: hitTarget(actionBtn ?? null),
       lastMessageVisiblePx,
+      lastProseVisiblePx,
+      actionsVisible,
       scrollTop: scroller ? Math.round(scroller.scrollTop) : null,
       scrollGap: scroller
         ? Math.round(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight)
@@ -370,11 +386,16 @@ describe("Touch auto-focus suppression and soft keyboard viewport adaptation", (
       // Switching Project B -> Bot A with delayed session load does NOT steal focus after load completes.
       const sessionRoute = `**/api/bots/${botA.id}/sessions/${mainA.id}`;
       let delayedHits = 0;
+      let releaseDelayed!: () => void;
+
+      const delayedGate = new Promise<void>((resolve) => {
+        releaseDelayed = resolve;
+      });
 
       await page.route(sessionRoute, async (route) => {
         if (route.request().method() === "GET") {
           delayedHits += 1;
-          await new Promise((r) => setTimeout(r, 200));
+          await delayedGate;
         }
 
         try {
@@ -383,9 +404,19 @@ describe("Touch auto-focus suppression and soft keyboard viewport adaptation", (
           // Route may already be aborted when navigating away.
         }
       });
+
+      const delayedResponse = page.waitForResponse(
+        (res) =>
+          res.request().method() === "GET" &&
+          res.url().includes(`/api/bots/${botA.id}/sessions/${mainA.id}`) &&
+          res.ok(),
+      );
+
       await page.locator(`#desktop-sidebar a[href="/b/${botA.id}"]`).tap();
-      await page.getByText(`echo: ${tag} turn 8`, { exact: false }).waitFor();
       await expect.poll(() => delayedHits).toBeGreaterThanOrEqual(1);
+      releaseDelayed();
+      await delayedResponse;
+      await page.getByText(`echo: ${tag} turn 8`, { exact: false }).waitFor();
       await waitTwoFrames(page);
       await page.unroute(sessionRoute);
       state = await readComposerGeometry(page);
@@ -424,7 +455,8 @@ describe("Touch auto-focus suppression and soft keyboard viewport adaptation", (
     const origin = new URL(await browser.url()).origin;
     const tag = `mod-${Date.now()}`;
     const { botA, botB, projA, mainB } = await seedChatFixture(origin, tag);
-    const { bot: qBot, question } = await seedQuestionBot(origin, tag);
+    const { bot: qBot, question } = await seedQuestionBot(origin, `${tag}-reveal`);
+    const { bot: qBotAnswer, question: questionAnswer } = await seedQuestionBot(origin, `${tag}-answer`);
 
     const pw = await chromium.launch();
 
@@ -524,8 +556,7 @@ describe("Touch auto-focus suppression and soft keyboard viewport adaptation", (
       await deskPage.unroute(botBRoute);
       await expectFocused(boardSearch, "desk-board-search-after-load");
 
-      // QuestionCard -> "Message <Bot> instead" focuses composer on desktop,
-      // and answering the question restores focus to the remounted composer on desktop.
+      // QuestionCard -> "Message <Bot> instead" focuses composer on desktop.
       await deskPage.locator(`#desktop-sidebar a[href="/b/${qBot.id}"]`).click();
       await deskPage
         .getByRole("region", { name: "Question from the bot" })
@@ -533,7 +564,13 @@ describe("Touch auto-focus suppression and soft keyboard viewport adaptation", (
         .waitFor();
       await deskPage.getByRole("button", { name: `Message ${qBot.name} instead`, exact: true }).click();
       await expectFocused(deskPage.locator(".dex-composer-textarea"), "desk-question-reveal-composer");
-      await deskPage.getByRole("button", { name: "Hide composer", exact: true }).click();
+
+      // Answering a first-seen QuestionCard directly restores focus to the remounted composer on desktop.
+      await deskPage.locator(`#desktop-sidebar a[href="/b/${qBotAnswer.id}"]`).click();
+      await deskPage
+        .getByRole("region", { name: "Question from the bot" })
+        .getByText(questionAnswer, { exact: true })
+        .waitFor();
       await deskPage.getByRole("button", { name: "A Alpha", exact: true }).click();
       await deskPage.locator(".dex-composer-textarea").waitFor();
       await expectFocused(deskPage.locator(".dex-composer-textarea"), "desk-question-answer-composer");
@@ -669,7 +706,7 @@ describe("Touch auto-focus suppression and soft keyboard viewport adaptation", (
       expect(shortVisual.textareaTop!).toBeGreaterThanOrEqual(0);
       expect(shortVisual.textareaHittable).toBe(true);
       expect(shortVisual.actionHittable).toBe(true);
-      expect(shortVisual.lastMessageVisiblePx).toBeGreaterThanOrEqual(16);
+      expect(shortVisual.lastProseVisiblePx).toBeGreaterThanOrEqual(20);
 
       // Same 820x200 via already-resized layout viewport (Android resizes-content): zero double compensation, fits & hits!
       await setSimulatedVisualViewport(phonePage, null);
@@ -682,10 +719,12 @@ describe("Touch auto-focus suppression and soft keyboard viewport adaptation", (
       expect(shortResized.actionBottom!).toBeLessThanOrEqual(200);
       expect(shortResized.textareaHittable).toBe(true);
       expect(shortResized.actionHittable).toBe(true);
-      expect(shortResized.lastMessageVisiblePx).toBeGreaterThanOrEqual(16);
+      expect(shortResized.lastProseVisiblePx).toBeGreaterThanOrEqual(20);
       await phoneCtx.close();
 
-      // 2b. Short landscape (820x200) during a live run: Stop button and latest message both stay visible and hittable.
+      // 2b. Short landscape (820x200) with a REAL background Monitor + live run:
+      //     Activity pill, latest reply prose (.dex-markdown), composer, and Send/Stop all stay visible and hittable;
+      //     message actions return as soon as keyboard closes back to 820x390.
       const runClient = createClient({ baseUrl: origin });
 
       const { data: runBot } = await createBot({
@@ -700,27 +739,44 @@ describe("Touch auto-focus suppression and soft keyboard viewport adaptation", (
         throwOnError: true,
       });
 
+      const runPath = { botId: runBot.id, sessionId: runMain.id };
+
       await sendMessage({
         client: runClient,
-        path: { botId: runBot.id, sessionId: runMain.id },
-        body: { id: randomUUID(), text: "Seed message before active run" },
+        path: runPath,
+        body: {
+          id: randomUUID(),
+          text: `monitor_create ${JSON.stringify({ command: "exec sleep 60", wake: "none", label: "Build pipeline" })}`,
+        },
+        throwOnError: true,
+      });
+
+      await expect
+        .poll(
+          async () =>
+            (await listSessionMonitors({ client: runClient, path: runPath, throwOnError: true })).data
+              .monitors[0]?.state,
+          {
+            timeout: 10000,
+          },
+        )
+        .toBe("running");
+
+      await sendMessage({
+        client: runClient,
+        path: runPath,
+        body: {
+          id: randomUUID(),
+          text: `bash ${JSON.stringify({ command: `printf 'Latest reply prose line 1 ${tag}\\nLatest reply prose line 2 ${tag}\\n'` })}`,
+        },
         throwOnError: true,
       });
 
       const gateDir = await mkdtemp(join(tmpdir(), "dex-touch-stop-"));
 
       try {
-        const command = `deadline=$((SECONDS+45)); while test -d '${gateDir}'; do if (( SECONDS >= deadline )); then exit 1; fi; sleep 0.05; done`;
-
-        await sendMessage({
-          client: runClient,
-          path: { botId: runBot.id, sessionId: runMain.id },
-          body: { id: randomUUID(), text: `bash ${JSON.stringify({ command })}` },
-          throwOnError: true,
-        });
-
         const runCtx = await pw.newContext({
-          viewport: { width: 820, height: 200 },
+          viewport: { width: 820, height: 390 },
           isMobile: true,
           hasTouch: true,
         });
@@ -729,6 +785,48 @@ describe("Touch auto-focus suppression and soft keyboard viewport adaptation", (
 
         try {
           await runPage.goto(`${origin}/b/${runBot.id}`);
+          await runPage.getByText(`tool: Latest reply prose line 1 ${tag}`, { exact: false }).waitFor();
+          const monitorBtn = runPage.getByRole("button", { name: /^Monitors: 1 active/ });
+          await monitorBtn.waitFor();
+          await waitTwoFrames(runPage);
+
+          // At 820x390 (keyboard closed), message actions remain visible and accessible.
+          const openGeo = await readComposerGeometry(runPage);
+          expect(openGeo.actionsVisible).toBe(true);
+          expect(openGeo.lastProseVisiblePx).toBeGreaterThanOrEqual(20);
+
+          // Shrink to 820x200 with real Activity pill visible: prose, composer, and Send stay visible & hittable.
+          await runPage.setViewportSize({ width: 820, height: 200 });
+          await waitTwoFrames(runPage);
+          const runBox = runPage.locator(".dex-composer-textarea");
+          await runBox.tap();
+          await runBox.fill("Ready over monitor");
+          await waitTwoFrames(runPage);
+
+          const monitorBottom = await monitorBtn.evaluate((el) =>
+            Math.round(el.getBoundingClientRect().bottom),
+          );
+
+          expect(monitorBottom).toBeLessThanOrEqual(200);
+          const monitorGeo = await readComposerGeometry(runPage);
+          expect(monitorGeo.shortViewport).toBe("true");
+          expect(monitorGeo.formBottom!).toBeLessThanOrEqual(200);
+          expect(monitorGeo.actionBottom!).toBeLessThanOrEqual(200);
+          expect(monitorGeo.textareaHittable).toBe(true);
+          expect(monitorGeo.actionHittable).toBe(true);
+          expect(monitorGeo.lastProseVisiblePx).toBeGreaterThanOrEqual(20);
+
+          // Start a live run while the Monitor is active: Stop button + Activity + live transcript entry all fit and Stop is hittable.
+          await runBox.fill("");
+          const command = `deadline=$((SECONDS+45)); while test -d '${gateDir}'; do if (( SECONDS >= deadline )); then exit 1; fi; sleep 0.05; done`;
+
+          await sendMessage({
+            client: runClient,
+            path: runPath,
+            body: { id: randomUUID(), text: `bash ${JSON.stringify({ command })}` },
+            throwOnError: true,
+          });
+
           await runPage.locator("[data-stop-run]").waitFor();
           await waitTwoFrames(runPage);
           const runGeo = await readComposerGeometry(runPage);
@@ -737,12 +835,28 @@ describe("Touch auto-focus suppression and soft keyboard viewport adaptation", (
           expect(runGeo.actionBottom!).toBeLessThanOrEqual(200);
           expect(runGeo.textareaHittable).toBe(true);
           expect(runGeo.actionHittable).toBe(true);
-          expect(runGeo.lastMessageVisiblePx).toBeGreaterThanOrEqual(16);
+          expect(runGeo.lastMessageVisiblePx).toBeGreaterThanOrEqual(20);
+
+          // Dismiss keyboard back to 820x390 -> message actions immediately return.
+          await runPage.setViewportSize({ width: 820, height: 390 });
+          await waitTwoFrames(runPage);
+          expect((await readComposerGeometry(runPage)).actionsVisible).toBe(true);
         } finally {
           await runCtx.close();
         }
       } finally {
         await rm(gateDir, { recursive: true, force: true });
+        const { data } = await listSessionMonitors({ client: runClient, path: runPath, throwOnError: true });
+
+        await Promise.all(
+          data.monitors
+            .filter((m) => m.state === "running")
+            .map((m) =>
+              stopSessionMonitor({ client: runClient, path: { ...runPath, monitorId: m.id } }).catch(
+                () => {},
+              ),
+            ),
+        );
       }
 
       // 3. Native Android thin-shell host (DexShell/2) with already-resized WebView + dex-native-geometry: zero double compensation.

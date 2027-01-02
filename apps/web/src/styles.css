@@ -397,8 +397,19 @@ html[data-short-viewport="true"] .dex-pane-titlebar {
 }
 
 html[data-short-viewport="true"] .dex-transcript-inner {
-  padding-top: 8px;
-  padding-bottom: 8px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+/* Query the actual remaining transcript height so cramped viewports yield per-message action bars to prose. */
+[data-transcript-scroll] {
+  container-type: size;
+}
+
+@container (height < 6rem) {
+  .dex-message-actions {
+    display: none;
+  }
 }
 
 html[data-short-viewport="true"] .dex-chat-footer {

@@ -1289,7 +1289,7 @@ const TranscriptItem = memo(function TranscriptItem({
           {ending ? (
             // With a mouse, the actions show on hover in the 32px gap below the turn, so they
             // take no space. A touch screen has no hover, so there they always show.
-            <footer className="mt-1 flex h-7 items-center gap-1.5 text-xs font-medium text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 max-lg:h-11 max-lg:opacity-100 pointer-coarse:h-11 pointer-coarse:opacity-100 lg:pointer-fine:absolute lg:pointer-fine:inset-x-0 lg:pointer-fine:top-full">
+            <footer className="dex-message-actions mt-1 flex h-7 items-center gap-1.5 text-xs font-medium text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 max-lg:h-11 max-lg:opacity-100 pointer-coarse:h-11 pointer-coarse:opacity-100 lg:pointer-fine:absolute lg:pointer-fine:inset-x-0 lg:pointer-fine:top-full">
               {item.model ? (
                 // The last segment names the model; the provider path is in the tooltip.
                 <span title={item.model} className="min-w-0 truncate">
