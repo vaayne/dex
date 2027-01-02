@@ -15,8 +15,9 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import androidx.webkit.ProfileStore;
+import androidx.webkit.WebViewFeature;
 import java.io.ByteArrayInputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
@@ -34,8 +35,10 @@ import org.json.JSONObject;
 /** Isolated local-only WebView hosting shared connection, sign-in, switcher, and notice UI. */
 public final class ShellView extends FrameLayout {
     public interface Listener {
+        void attached();
         void localStatic(String json);
         void shellMessage(String json);
+        void profileCleared(String json);
     }
 
     private static final String SHELL_HOST = "shell.dex.internal";
@@ -54,7 +57,14 @@ public final class ShellView extends FrameLayout {
         super(context);
     }
 
-    public void setOnShellListener(Listener listener) { events = listener; }
+    public void setOnShellListener(Listener listener) {
+        events = listener;
+        if (events != null && isAttachedToWindow()) {
+            post(() -> {
+                if (events != null && isAttachedToWindow()) events.attached();
+            });
+        }
+    }
 
     public void setDark(boolean dark) {}
 
@@ -97,6 +107,9 @@ public final class ShellView extends FrameLayout {
         page.addJavascriptInterface(new ShellInterface(page), "dexShell");
         addView(page, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         page.loadUrl(SHELL_URL);
+        if (events != null) post(() -> {
+            if (events != null) events.attached();
+        });
     }
 
     @Override protected void onDetachedFromWindow() {
@@ -113,6 +126,43 @@ public final class ShellView extends FrameLayout {
         requests.values().forEach(f -> f.cancel(true));
         requests.clear();
         super.onDetachedFromWindow();
+    }
+
+    public void clearProfile(String raw) {
+        String id = "";
+        boolean supported = WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE);
+        boolean ok = false;
+        String error = "";
+        try {
+            JSONObject req = new JSONObject(raw == null ? "{}" : raw);
+            id = req.optString("id", "");
+            String target = req.optString("target", "");
+            if (!supported) {
+                ok = true;
+            } else if (target.isEmpty()) {
+                error = "missing target origin";
+            } else {
+                String profileName = WorkspaceView.profileNameFor(target);
+                ProfileStore.getInstance().deleteProfile(profileName);
+                ok = true;
+            }
+        } catch (JSONException | RuntimeException | LinkageError err) {
+            error = err.getMessage() != null ? err.getMessage() : err.getClass().getSimpleName();
+        }
+        String payload;
+        try {
+            payload = new JSONObject()
+                .put("id", id)
+                .put("supported", supported)
+                .put("ok", ok)
+                .put("error", error)
+                .toString();
+        } catch (JSONException ignored) {
+            return;
+        }
+        post(() -> {
+            if (events != null) events.profileCleared(payload);
+        });
     }
 
     public void staticResult(String json) {
@@ -137,29 +187,49 @@ public final class ShellView extends FrameLayout {
         return new WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", null, new ByteArrayInputStream(new byte[0]));
     }
 
-    private WebResourceResponse localResource(WebResourceRequest req) {
+    private static WebResourceResponse unavailable() {
+        return new WebResourceResponse("text/plain", "UTF-8", 503, "Unavailable", null, new ByteArrayInputStream(new byte[0]));
+    }
+
+    private WebResourceResponse localResource(WebView owner, WebResourceRequest req) {
         String method = req.getMethod();
         if (!"GET".equals(method) && !"HEAD".equals(method)) return blocked();
         String id = Long.toString(requestID.incrementAndGet());
         CompletableFuture<JSONObject> pending = new CompletableFuture<>();
         requests.put(id, pending);
         try {
-            JSONObject envelope = new JSONObject();
-            envelope.put("id", id);
-            envelope.put("method", method);
-            envelope.put("url", req.getUrl().getEncodedPath());
-            envelope.put("headers", new JSONObject());
-            if (events != null) post(() -> events.localStatic(envelope.toString()));
+            JSONObject headers = new JSONObject();
+            for (Map.Entry<String, String> entry : req.getRequestHeaders().entrySet()) {
+                headers.put(entry.getKey(), new JSONArray().put(entry.getValue()));
+            }
+            String path = req.getUrl().getEncodedPath();
+            if (path == null || path.isEmpty()) path = "/";
+            String query = req.getUrl().getEncodedQuery();
+            // Send a relative path so localbridge accepts shell.html without injecting the workspace API shim.
+            String targetUrl = query != null && !query.isEmpty() ? path + "?" + query : path;
+            String message = new JSONObject()
+                .put("op", "static")
+                .put("id", id)
+                .put("method", method)
+                .put("url", targetUrl)
+                .put("headers", headers)
+                .toString();
+            if (!post(() -> {
+                if (page == owner && events != null) events.localStatic(message);
+                else pending.cancel(false);
+            })) return unavailable();
             JSONObject response = pending.get(10, TimeUnit.SECONDS);
             int status = response.getInt("status");
+            // WebResourceResponse rejects redirects. Local resources do not redirect.
+            if (status < 200 || (status >= 300 && status < 400)) return unavailable();
             Map<String, String> fields = new HashMap<>();
             String contentType = "text/plain";
-            JSONObject headers = response.optJSONObject("headers");
-            if (headers != null) {
-                Iterator<String> keys = headers.keys();
+            JSONObject responseHeaders = response.optJSONObject("headers");
+            if (responseHeaders != null) {
+                Iterator<String> keys = responseHeaders.keys();
                 while (keys.hasNext()) {
                     String key = keys.next();
-                    JSONArray values = headers.getJSONArray(key);
+                    JSONArray values = responseHeaders.getJSONArray(key);
                     StringBuilder joined = new StringBuilder();
                     for (int i = 0; i < values.length(); i++) {
                         if (i != 0) joined.append(", ");
@@ -175,9 +245,9 @@ public final class ShellView extends FrameLayout {
             return new WebResourceResponse(type[0].trim(), encoding, status, "Shell response", fields, new ByteArrayInputStream(body));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return new WebResourceResponse("text/plain", "UTF-8", 503, "Unavailable", null, new ByteArrayInputStream(new byte[0]));
-        } catch (ExecutionException | TimeoutException | JSONException | IllegalArgumentException e) {
-            return new WebResourceResponse("text/plain", "UTF-8", 503, "Unavailable", null, new ByteArrayInputStream(new byte[0]));
+            return unavailable();
+        } catch (ExecutionException | TimeoutException | JSONException | IllegalStateException | IllegalArgumentException e) {
+            return unavailable();
         } finally {
             requests.remove(id);
         }
@@ -213,7 +283,7 @@ public final class ShellView extends FrameLayout {
 
         @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
             if (!allowedOrigin(req.getUrl())) return blocked();
-            return localResource(req);
+            return localResource(view, req);
         }
 
         @Override public void onPageStarted(WebView view, String url, Bitmap favicon) {

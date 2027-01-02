@@ -39,11 +39,35 @@ func (w androidWorkspace) ViewEvent(name string, args []any) {
 	switch name {
 	case "settings", "failure", "blocked", "hostReset", "finished", "authRequired":
 		w.emit(name, nil)
-	case "external", "localMessage", "localStatic", "hostMessage":
+	case "external", "localMessage", "localStatic", "hostMessage", "storageMode":
 		if len(args) == 1 {
 			w.emit(name, args[0])
 		}
 	}
+}
+
+// ClearProfile deletes the workspace's isolated Android WebView Profile when
+// MULTI_PROFILE is supported. On shared-storage devices it clears global site
+// data only for the active workspace so forgetting another server never signs
+// the current workspace out.
+func ClearProfile(cx *core.Scope, target string, isCurrent bool, done func(supported bool, err error)) {
+	requestAndroidProfileClear(cx, target, isCurrent, func(supported bool, err error) {
+		if err != nil {
+			done(supported, err)
+			return
+		}
+		if supported {
+			done(true, nil)
+			return
+		}
+		if !isCurrent {
+			done(false, nil)
+			return
+		}
+		ClearSiteData(cx, target, func(clearErr error) {
+			done(false, clearErr)
+		})
+	})
 }
 
 // ClearSiteData removes the previous workspace's sign-in data.

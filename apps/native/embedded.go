@@ -171,6 +171,7 @@ func (s *workspaceShell) thinWebView(cx *core.Scope) core.Node {
 		}
 	}
 	controller.OnAuthRequired = s.authExpired
+	controller.OnStorageMode = s.onStorageMode
 	publishGeometry := func() {
 		controller.Send("dex-native-geometry", workspaceGeometry(cx, s.client.local != nil, controller.HTMLPreview))
 	}

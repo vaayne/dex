@@ -185,7 +185,7 @@ func root(cx *core.Scope) core.Node {
 		phase.Set(editAddress)
 	}
 
-	clearOriginSignIn := func(target string, inPlace bool, done func()) {
+	clearOriginSignIn := func(target string, isCurrent bool, inPlace bool, done func(supported bool)) {
 		if inPlace {
 			switcherBusy.Set(true)
 			switcherClearing.Set(true)
@@ -195,7 +195,7 @@ func root(cx *core.Scope) core.Node {
 			phase.Set(clearingSignIn)
 		}
 		message.Set(nil)
-		cleared := func(err error) {
+		cleared := func(supported bool, err error) {
 			if err != nil {
 				message.Set(locales.ClearFailed)
 				if inPlace {
@@ -225,11 +225,11 @@ func root(cx *core.Scope) core.Node {
 					} else {
 						nextMount(nil)
 					}
-					done()
+					done(supported)
 				})
 			}()
 		}
-		webview.ClearSiteData(cx, target, cleared)
+		webview.ClearProfile(cx, sharedCleanupOrigin(target), isCurrent, cleared)
 	}
 
 	connect := func(target string, confirm bool, token string) {
@@ -267,6 +267,9 @@ func root(cx *core.Scope) core.Node {
 					return
 				}
 				if probe.authRequired {
+					if needToken.GetUntracked() != target {
+						tokenDraft.Set("")
+					}
 					needToken.Set(target)
 					recovering.Set(false)
 					switch {
@@ -374,13 +377,13 @@ func root(cx *core.Scope) core.Node {
 									showForm()
 									return
 								}
-								lastSharedOrigin = ""
-								store.RemoveItem(lastSharedOriginKey)
 								commitOnline(true)
 							})
 							return
 						}
-						commitOnline(false)
+						// Safe to mount on first install, same-origin reconnect, or legacy upgrade on the
+						// same origin. MULTI_PROFILE devices report "isolated" and clear lastSharedOrigin.
+						commitOnline(android)
 					}
 					if target != localWorkspaceTarget && localHandler != nil {
 						if !inPlace {
@@ -451,12 +454,17 @@ func root(cx *core.Scope) core.Node {
 		if busy() || attempt.Get() == "" {
 			return
 		}
-		if current := attempt.Get(); current != localWorkspaceTarget && strings.TrimSpace(draft.Get()) != current {
+		current := attempt.Get()
+		if current != localWorkspaceTarget && strings.TrimSpace(draft.Get()) != current {
 			submit()
 			return
 		}
 		mobile.PlayHaptic(cx, mobile.HapticLight)
-		connect(attempt.Get(), confirmAttempt, strings.TrimSpace(tokenDraft.Get()))
+		token := ""
+		if needToken.Get() == current {
+			token = strings.TrimSpace(tokenDraft.Get())
+		}
+		connect(current, confirmAttempt, token)
 	}
 	retryWorkspace := func() {
 		if !busy() {
@@ -480,25 +488,12 @@ func root(cx *core.Scope) core.Node {
 			if target == localWorkspaceTarget {
 				return
 			}
-			if android {
-				// Never call global ClearWebsiteData while another workspace is active.
-				go func() {
-					_ = secrets.Delete(tokenAccount(target))
-					cx.Post(func() {
-						removeFromSaved()
-						if lastSharedOrigin == target {
-							lastSharedOrigin = ""
-							store.RemoveItem(lastSharedOriginKey)
-						}
-						if needToken.GetUntracked() == target {
-							clearTokenInput()
-						}
-					})
-				}()
-				return
-			}
-			clearOriginSignIn(target, true, func() {
+			clearOriginSignIn(target, false, true, func(supported bool) {
 				removeFromSaved()
+				if android && supported && lastSharedOrigin == target {
+					lastSharedOrigin = ""
+					store.RemoveItem(lastSharedOriginKey)
+				}
 				if needToken.GetUntracked() == target {
 					clearTokenInput()
 				}
@@ -529,7 +524,7 @@ func root(cx *core.Scope) core.Node {
 			phase.Set(clearingSignIn)
 			leaveLocal(reset)
 		} else {
-			clearOriginSignIn(target, false, reset)
+			clearOriginSignIn(target, true, false, func(_ bool) { reset() })
 		}
 	}
 	cx.OnNotificationPress(func(id string) {
@@ -752,7 +747,22 @@ func root(cx *core.Scope) core.Node {
 								ctx: view.Context(), client: mount.client, host: &host, local: &local, notices: &notices,
 								switcherOpen: switcherOpen, switchWorkspace: openSettings,
 								allowSharedFallback: allowSharedFallback.GetUntracked(),
-								authExpired:         authExpired, appearance: appearance, setAppearance: setAppearance,
+								onStorageMode: func(mode string) {
+									if !active() || !android {
+										return
+									}
+									switch mode {
+									case "isolated":
+										if lastSharedOrigin == target {
+											lastSharedOrigin = ""
+											store.RemoveItem(lastSharedOriginKey)
+										}
+									case "shared":
+										lastSharedOrigin = target
+										_ = store.SetItem(lastSharedOriginKey, target)
+									}
+								},
+								authExpired: authExpired, appearance: appearance, setAppearance: setAppearance,
 								webCanGoBack: core.NewSignal(view, false), artifactViewer: newArtifactViewer(view),
 								paneFailed: func() {
 									if !active() {
@@ -829,8 +839,13 @@ func root(cx *core.Scope) core.Node {
 								if busy() {
 									return
 								}
-								draft.Set(address)
-								if token != "" {
+								target, ok := webview.CanonicalOrigin(address, mac)
+								if !ok {
+									message.Set(locales.InvalidAddress)
+									return
+								}
+								draft.Set(target)
+								if token != "" && needToken.GetUntracked() == target {
 									tokenDraft.Set(token)
 								}
 								submit()
@@ -900,7 +915,7 @@ func root(cx *core.Scope) core.Node {
 							return
 						}
 						draft.Set(target)
-						if msg.Token != "" {
+						if msg.Token != "" && needToken.GetUntracked() == target {
 							tokenDraft.Set(msg.Token)
 						}
 						submit()

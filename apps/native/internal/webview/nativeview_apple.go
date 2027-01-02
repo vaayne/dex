@@ -68,6 +68,12 @@ func dexNotifyStoreUnmounted(id uuid.UUID) {
 	}
 }
 
+// ClearProfile delegates to ClearSiteData because Apple isolates each workspace
+// in its own persistent WKWebsiteDataStore.
+func ClearProfile(cx *core.Scope, oldOrigin string, _ bool, done func(supported bool, err error)) {
+	ClearSiteData(cx, oldOrigin, func(err error) { done(true, err) })
+}
+
 // ClearSiteData removes the previous workspace's sign-in data.
 // When views still hold the store, waits deterministically for the last unmount.
 func ClearSiteData(cx *core.Scope, oldOrigin string, done func(error)) {

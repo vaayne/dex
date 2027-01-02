@@ -24,7 +24,6 @@ func ShellHandler() http.Handler {
 // Stored tokens MUST NEVER be included in stateJSON.
 func ShellView(cx *core.Scope, testID string, stateJSON func() string, onMessage func(raw string)) core.Node {
 	active := true
-	cx.Cleanup(func() { active = false })
 	ref := new(core.Ref)
 	local := bridge.New(ShellHandler())
 	ctx := cx.Context()
@@ -35,6 +34,11 @@ func ShellView(cx *core.Scope, testID string, stateJSON func() string, onMessage
 			}
 		})
 	}
+	unregister := registerShellInstance(testID, send)
+	cx.Cleanup(func() {
+		active = false
+		unregister()
+	})
 	return core.Native{
 		Component: dexShellComponent,
 		PropsFunc: func() map[string]any {
@@ -48,6 +52,12 @@ func ShellView(cx *core.Scope, testID string, stateJSON func() string, onMessage
 				return
 			}
 			switch event {
+			case "attached":
+				onShellAttached(testID)
+			case "profileCleared":
+				if raw, ok := data.(string); ok {
+					onShellProfileCleared(raw)
+				}
 			case "localStatic":
 				if raw, ok := data.(string); ok {
 					local.HandleMessage(ctx, raw, true, send)

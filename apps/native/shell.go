@@ -19,6 +19,7 @@ type workspaceShell struct {
 	artifactAction      viewAction
 	switcherOpen        *core.Signal[bool]
 	allowSharedFallback bool
+	onStorageMode       func(string)
 	switchWorkspace     func()
 	authExpired         func()
 	paneFailed          func()

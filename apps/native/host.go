@@ -116,6 +116,7 @@ type hostMessage struct {
 	SessionID  int64  `json:"sessionId"`
 	Draft      string `json:"draft"`
 	TaskKey    string `json:"taskKey"`
+	Section    string `json:"section"`
 	SessionSeg string `json:"sessionSeg"`
 	ItemID     string `json:"itemId"`
 	Title      string `json:"title"`

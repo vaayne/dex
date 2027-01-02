@@ -56,6 +56,27 @@ func openMainDestination(msg hostMessage) (string, *sessionDraftEvent, bool) {
 			q.Set("version", strconv.Itoa(msg.Version))
 		}
 		return "/artifacts?" + q.Encode(), nil, true
+	case "providers":
+		return "/settings/providers", nil, true
+	case "runners":
+		return "/settings/runners", nil, true
+	case "bot-settings":
+		if !notificationSegment(msg.BotID) {
+			return "", nil, false
+		}
+		if msg.Section != "" && msg.Section != "channels" {
+			return "", nil, false
+		}
+		route := "/b/" + msg.BotID + "/bot"
+		if msg.Section == "channels" {
+			route += "#channels"
+		}
+		return route, nil, true
+	case "sessions":
+		if !notificationSegment(msg.BotID) {
+			return "", nil, false
+		}
+		return "/board?bot=" + url.QueryEscape(msg.BotID), nil, true
 	default:
 		return "", nil, false
 	}

@@ -43,6 +43,14 @@ func TestOpenMainDestinationValidation(t *testing.T) {
 		{"badTask", hostMessage{Kind: "task", TaskKey: "not-a-task"}, false, "", ""},
 		{"artifact", hostMessage{Kind: "artifact", ArtifactID: "01900000-0000-7000-8000-000000000001", Version: 3}, true, "/artifacts?artifact=01900000-0000-7000-8000-000000000001&version=3", ""},
 		{"badArtifact", hostMessage{Kind: "artifact", ArtifactID: "bad"}, false, "", ""},
+		{"providers", hostMessage{Kind: "providers"}, true, "/settings/providers", ""},
+		{"runners", hostMessage{Kind: "runners"}, true, "/settings/runners", ""},
+		{"botSettings", hostMessage{Kind: "bot-settings", BotID: "coder"}, true, "/b/coder/bot", ""},
+		{"botSettingsChannels", hostMessage{Kind: "bot-settings", BotID: "coder", Section: "channels"}, true, "/b/coder/bot#channels", ""},
+		{"botSettingsBadSection", hostMessage{Kind: "bot-settings", BotID: "coder", Section: "other"}, false, "", ""},
+		{"botSettingsBadBot", hostMessage{Kind: "bot-settings", BotID: "../etc"}, false, "", ""},
+		{"sessions", hostMessage{Kind: "sessions", BotID: "coder"}, true, "/board?bot=coder", ""},
+		{"sessionsBadBot", hostMessage{Kind: "sessions", BotID: "../etc"}, false, "", ""},
 		{"unknown", hostMessage{Kind: "unknown"}, false, "", ""},
 	}
 	for _, tc := range cases {

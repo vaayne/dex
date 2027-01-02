@@ -71,6 +71,7 @@ type HostController struct {
 	OnReset        func()
 	OnFinished     func()
 	OnAuthRequired func()
+	OnStorageMode  func(string)
 }
 
 type Config struct {
@@ -190,6 +191,11 @@ func View(cx *core.Scope, config Config, handler http.Handler, onFailure, onSett
 			case "authRequired":
 				if host.OnAuthRequired != nil {
 					host.OnAuthRequired()
+				}
+				return
+			case "storageMode":
+				if mode, ok := data.(string); ok && host.OnStorageMode != nil {
+					host.OnStorageMode(mode)
 				}
 				return
 			case "failure":

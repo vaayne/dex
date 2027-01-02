@@ -34,7 +34,6 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 import androidx.webkit.Profile;
-import androidx.webkit.ProfileStore;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 import java.io.ByteArrayInputStream;
@@ -69,6 +68,7 @@ public final class WorkspaceView extends FrameLayout {
         void hostReset();
         void finished();
         void authRequired();
+        void storageMode(String mode);
     }
 
     private Uri origin;
@@ -90,16 +90,8 @@ public final class WorkspaceView extends FrameLayout {
 
     public void setOnWorkspaceListener(Listener listener) { events = listener; }
 
-    public void clearProfile(String target) {
-        if (target == null || target.isEmpty() || !WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-            return;
-        }
-        try {
-            String profileName = "dex-ws-" + UUID.nameUUIDFromBytes(target.getBytes(StandardCharsets.UTF_8));
-            ProfileStore.getInstance().deleteProfile(profileName);
-        } catch (RuntimeException | LinkageError ignored) {
-            // Non-current profile may not exist yet or the provider rejected deletion.
-        }
+    static String profileNameFor(String target) {
+        return "dex-ws-" + UUID.nameUUIDFromBytes(target.getBytes(StandardCharsets.UTF_8));
     }
 
     public void setDark(boolean dark) {}
@@ -136,9 +128,10 @@ public final class WorkspaceView extends FrameLayout {
         if (page != null) return;
         WebView view = new WebView(getContext());
         CookieManager cookies = null;
+        String mode;
         if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
             String workspace = local ? "local" : origin.toString();
-            String profileName = "dex-ws-" + UUID.nameUUIDFromBytes(workspace.getBytes(StandardCharsets.UTF_8));
+            String profileName = profileNameFor(workspace);
             boolean isolated = false;
             try {
                 WebViewCompat.setProfile(view, profileName);
@@ -151,14 +144,12 @@ public final class WorkspaceView extends FrameLayout {
                 isolated = false;
             }
             if (!isolated) {
+                // Fail closed when MULTI_PROFILE is advertised but isolation cannot be verified.
                 view.destroy();
-                if (!allowSharedFallback) {
-                    events.failure();
-                    return;
-                }
-                view = new WebView(getContext());
-                cookies = CookieManager.getInstance();
+                events.failure();
+                return;
             }
+            mode = "isolated";
         } else {
             if (!allowSharedFallback) {
                 view.destroy();
@@ -166,9 +157,14 @@ public final class WorkspaceView extends FrameLayout {
                 return;
             }
             cookies = CookieManager.getInstance();
+            mode = "shared";
         }
         page = view;
         cookieManager = cookies;
+        final String storageMode = mode;
+        post(() -> {
+            if (page == view && events != null) events.storageMode(storageMode);
+        });
         // Until the page paints, show the NSGo workspace canvas behind this view.
         page.setBackgroundColor(Color.TRANSPARENT);
         WebSettings prefs = page.getSettings();

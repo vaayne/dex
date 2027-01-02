@@ -250,6 +250,28 @@ final class AppleSmoke: XCTestCase {
         app.activate()
         waitForReply(to: background)
         capture("06-background-catch-up")
+        verifyDirectBoardTap()
+    }
+
+    private func verifyDirectBoardTap() {
+        let menu = app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Show sidebar")).firstMatch
+        if menu.waitForExistence(timeout: 3) {
+            menu.tap()
+        }
+        let board = app.webViews.links.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", "Board", "Board")).firstMatch
+        wait(board)
+        // Re-verify #1032 directly with a standard element tap (no coordinate fallback).
+        board.tap()
+        let search = app.webViews.descendants(matching: .any).matching(
+            NSPredicate(format: "label == %@ OR placeholderValue == %@", "Search tasks", "Search tasks")
+        ).firstMatch
+        if !search.waitForExistence(timeout: 15) {
+            capture("17-board-direct-tap-failed")
+            XCTFail("Expected Board Search tasks after direct Board link tap. \(app.debugDescription)")
+            return
+        }
+        XCTAssertFalse(composer.exists, "Direct Board link tap must navigate away from Chat.")
+        capture("17-board-direct-tap")
     }
 
     private func openSettings() {
@@ -270,7 +292,9 @@ final class AppleSmoke: XCTestCase {
         wait(switcher)
         capture("16-workspace-switcher")
         switcher.tap()
-        let add = control("add-server-button")
+        let add = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label == %@ OR identifier == %@", "Add server", "add-server-button")
+        ).firstMatch
         wait(add)
         add.tap()
         wait(address)
@@ -301,7 +325,9 @@ final class AppleSmoke: XCTestCase {
 
         // A server without a Settings link can still open the native switcher.
         app.open(try XCTUnwrap(URL(string: "dex-workspace://settings")))
-        let forget = control("workspace-item-" + alternate + "-forget")
+        let forget = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label == %@ OR identifier == %@", "Forget " + alternate, "workspace-item-" + alternate + "-forget")
+        ).firstMatch
         wait(forget)
         forget.tap()
         wait(address)
