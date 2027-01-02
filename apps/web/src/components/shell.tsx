@@ -5,6 +5,7 @@ import { settingsReturnState, useProjectRoutes } from "../lib/project-navigation
 import { backLabel, parentRoute } from "../lib/route-parent";
 import { WorkContext, WorkProvider } from "./work-state";
 import { commandDigit, workspaceCommand, hasOpenOverlay, isEditable } from "../lib/keyboard";
+import { allowsAutoFocus, beginChatVisit } from "../lib/input-focus";
 import { KeyboardHelp } from "./keyboard-help";
 import { buttonVariants } from "./ui/button";
 import { BotCreateDialog } from "./bot-create-dialog";
@@ -14,7 +15,16 @@ import { useChangeStream } from "../lib/change-stream";
 import { scheduleWorkspaceWarmup } from "../lib/prefetch";
 import { queryClient } from "../lib/queries";
 import { preloadCoreRoutes } from "../lib/route-preload";
-import { useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Outlet, useBlocker, useRouter, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { getMainSessionOptions, getProjectOptions } from "../api/generated/@tanstack/react-query.gen";
@@ -278,6 +288,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   }, [path, searchStr, location.state.returnTo]);
 
   const shown = useRef(path);
+  const visitedChatPath = useRef(path);
   // The drawer closes when the page changes.
   const [menuPath, setMenuPath] = useState(path);
   const [lastBot, setLastBot] = useState<string>();
@@ -549,6 +560,25 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   }
 
   if (isDesktop && menu) setMenu(false);
+
+  // Start a fresh chat-visit focus lifecycle as soon as the route commits, before async session
+  // queries finish, so any user interaction during loading cancels pending auto-focus.
+  useLayoutEffect(() => {
+    if (visitedChatPath.current === path) return;
+    visitedChatPath.current = path;
+
+    if (!/^\/b\/[^/]+(?:\/s\/\d+)?$/.test(path)) return;
+
+    beginChatVisit();
+
+    if (
+      !allowsAutoFocus() &&
+      document.activeElement instanceof HTMLElement &&
+      document.activeElement.matches("[data-board-search]")
+    ) {
+      document.activeElement.blur();
+    }
+  }, [path]);
 
   // After navigation, focus moves to the page title, so keyboard and screen reader users land on
   // the new page.

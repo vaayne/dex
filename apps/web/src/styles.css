@@ -44,6 +44,7 @@
   --dex-traffic-light-width: 0px;
   --dex-titlebar-height: 0px;
   --dex-shell-inset: 0px;
+  --dex-app-height: var(--dex-viewport-height, 100dvh);
   --radius: 0.6875rem;
   color-scheme: light;
   --dex-chat-prose-max: 680px;
@@ -375,6 +376,42 @@ html.dex-macos-vibrancy .dex-session-rail {
 .dex-shell {
   padding: max(var(--dex-shell-inset), var(--dex-safe-top)) max(var(--dex-shell-inset), var(--dex-safe-right))
     max(var(--dex-shell-inset), var(--dex-safe-bottom)) max(var(--dex-shell-inset), var(--dex-safe-left));
+}
+
+/* Align the shell to the visual viewport when the browser shrinks or pans only the visual viewport. */
+html[data-visual-viewport="active"] .dex-shell {
+  position: fixed;
+  inset-inline: 0;
+  top: var(--dex-viewport-top, 0px);
+  height: var(--dex-viewport-height, 100dvh);
+}
+
+/* When a browser keyboard covers the bottom of the layout viewport, bottom safe area sits beneath it. */
+html[data-visual-viewport="active"][data-visual-viewport-inset="true"]:not(.dex-thin-shell) .dex-shell {
+  padding-bottom: var(--dex-shell-inset);
+}
+
+/* On short viewports (e.g. landscape with an open keyboard), keep notices scrollable before clipping composer. */
+html[data-short-viewport="true"] .dex-chat-footer {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+@media (height < 500px) {
+  .dex-chat-notices {
+    min-height: 0;
+    flex: 0 1 auto;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+html[data-visual-viewport="active"] .dex-chat-notices,
+html[data-short-viewport="true"] .dex-chat-notices {
+  min-height: 0;
+  flex: 0 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 /* The navigation dialog mounts outside the shell. */
@@ -1236,7 +1273,7 @@ p:has(+ .stream-caret) {
 /* Override Tailwind Preflight's @layer base [hidden] !important on wide composer cards. */
 @layer base {
   @container composer (width >= 32rem) {
-    .dex-composer-controls[hidden] {
+    html:not([data-short-viewport="true"]) .dex-composer-controls[hidden] {
       display: flex !important;
     }
   }

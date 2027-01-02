@@ -75,7 +75,7 @@ import {
   type QuickAskHandoff,
 } from "../lib/native-host";
 import { useChatWidth } from "../lib/chat-width";
-import { hasOpenOverlay, isPlainKey } from "../lib/keyboard";
+import { hasOpenOverlay, isEditable, isPlainKey } from "../lib/keyboard";
 import { usePinnedScroll } from "../lib/use-pinned-scroll";
 import { Composer } from "../components/composer";
 import { automationResultsOptions, useDismissResults, useReadResultsOnOpen } from "../lib/automation-results";
@@ -465,6 +465,7 @@ function Session({
   );
 
   const chatPane = useRef<HTMLDivElement>(null);
+  const footerRef = useRef<HTMLDivElement>(null);
   const locationTriggerRef = useRef<HTMLButtonElement>(null);
   const [locationOpen, setLocationOpen] = useState(false);
   const [revealedPendingKey, setRevealedPendingKey] = useState<string | null>(null);
@@ -478,6 +479,46 @@ function Session({
   // Leave the classic scrollbar space outside both the composer and the Jump control.
   const [gutter, setGutter] = useState(0);
 
+  const keepFocusedInputVisible = useCallback(() => {
+    const footer = footerRef.current;
+
+    if (!footer) return;
+
+    const active = document.activeElement;
+
+    if (!(active instanceof HTMLElement) || !isEditable(active) || !footer.contains(active)) return;
+
+    let container: HTMLElement | null = active.parentElement;
+
+    while (container && footer.contains(container)) {
+      if (container.scrollHeight > container.clientHeight + 1) {
+        const overflowY = getComputedStyle(container).overflowY;
+
+        if (overflowY === "auto" || overflowY === "scroll") break;
+      }
+
+      if (container === footer) {
+        container = null;
+        break;
+      }
+
+      container = container.parentElement;
+    }
+
+    if (!container) return;
+
+    const target = active.closest<HTMLElement>("form") ?? active;
+    const targetRect = target.getBoundingClientRect();
+    const containerRect = container.getBoundingClientRect();
+    const probe = targetRect.height <= containerRect.height ? targetRect : active.getBoundingClientRect();
+
+    if (probe.bottom > containerRect.bottom) {
+      container.scrollTop += probe.bottom - containerRect.bottom;
+    } else if (probe.top < containerRect.top) {
+      container.scrollTop -= containerRect.top - probe.top;
+    }
+  }, []);
+
   useLayoutEffect(() => {
     const pane = chatPane.current;
     const container = scroller.current;
@@ -488,6 +529,7 @@ function Session({
     const measure = () => {
       if (scroll.pinned.current) scroll.scrollToBottom(container);
       setGutter(container.offsetWidth - container.clientWidth);
+      keepFocusedInputVisible();
     };
 
     measure();
@@ -497,7 +539,7 @@ function Session({
     observer.observe(container);
 
     return () => observer.disconnect();
-  }, [scroll]);
+  }, [scroll, keepFocusedInputVisible]);
 
   const openQuestion = confirmedSession?.question?.status === "open" ? confirmedSession.question : undefined;
   const openQuestionId = openQuestion?.id;
@@ -890,6 +932,14 @@ function Session({
 
   const composerRevealed = Boolean(pendingKey && nextRevealedKey === pendingKey);
   const hideComposer = Boolean(pendingKey) && !composerRevealed;
+  const [composerFocusRequest, setComposerFocusRequest] = useState(0);
+  const [wasComposerHidden, setWasComposerHidden] = useState(hideComposer);
+  const [questionFocusUnclaimed, setQuestionFocusUnclaimed] = useState(false);
+
+  if (hideComposer !== wasComposerHidden) {
+    setWasComposerHidden(hideComposer);
+    setQuestionFocusUnclaimed(hideComposer);
+  }
 
   if ((!visible || (hideComposer && !locationPending)) && locationOpen) setLocationOpen(false);
 
@@ -930,12 +980,18 @@ function Session({
 
   function toggleComposer() {
     if (!pendingKey) return;
-    setRevealedPendingKey((current) => (current === pendingKey ? null : pendingKey));
+    setRevealedPendingKey((current) => {
+      const next = current === pendingKey ? null : pendingKey;
+
+      if (next === pendingKey) setComposerFocusRequest((value) => value + 1);
+
+      return next;
+    });
   }
 
   const composer = !hasSession ? null : (
     <>
-      <div className="@container mb-2 flex min-h-0 flex-col gap-2 empty:hidden">
+      <div className="dex-chat-notices @container mb-2 flex min-h-0 flex-col gap-2 empty:hidden">
         {isAutomation ? <AutomationResultStrip sessionId={sessionId} /> : null}
         {withdraw.error ? (
           <div role="alert">
@@ -1031,7 +1087,8 @@ function Session({
             question={openQuestion}
             botName={displayBot.name}
             pending={sendPaused || send.isPending || !!runnerBlock || settingsPending}
-            autoFocus={visible}
+            autoFocus={visible && !composerRevealed}
+            focusUnclaimed={questionFocusUnclaimed}
             stoppable={stoppable}
             stopPending={pending}
             composerRevealed={composerRevealed}
@@ -1139,6 +1196,7 @@ function Session({
           sendPaused={sendPaused}
           placeholder={`Message ${displayBot.name}`}
           visible={visible}
+          focusRequest={composerFocusRequest}
           onSend={(text, mode) => sendFromComposer(text, mode)}
           onStop={handleStop}
           text={draft}
@@ -1317,19 +1375,20 @@ function Session({
             </div>
             {hasSession && !eventSession ? (
               <div
+                ref={footerRef}
+                onFocusCapture={() => requestAnimationFrame(keepFocusedInputVisible)}
                 className={cn(
-                  "shrink-0 px-4 pb-3 pt-2 lg:px-6 lg:pb-5 lg:pt-3",
+                  "dex-chat-footer flex max-h-full shrink-0 flex-col px-4 pb-3 pt-2 lg:px-6 lg:pb-5 lg:pt-3",
                   !blank && "bg-sidebar lg:bg-card",
-                  openQuestion && "flex max-h-full flex-col overflow-y-auto",
-                  blank && "flex min-h-0 flex-1 flex-col overflow-y-auto",
+                  openQuestion && "overflow-y-auto overscroll-contain",
+                  blank && "min-h-0 flex-1 overflow-y-auto overscroll-contain",
                 )}
                 style={gutter ? { marginRight: gutter } : undefined}
               >
                 <div
                   className={cn(
                     "relative mx-auto w-full",
-                    blank && "my-auto",
-                    openQuestion && !composerRevealed && "flex min-h-0 flex-col",
+                    blank ? "my-auto" : "flex min-h-0 flex-1 flex-col",
                     chatWidth === "wide" ? "max-w-[1280px]" : "max-w-[760px]",
                   )}
                 >
